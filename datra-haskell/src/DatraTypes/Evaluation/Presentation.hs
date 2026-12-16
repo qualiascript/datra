@@ -2,7 +2,10 @@
 -- is the only boundary which projects that capability to source text.
 module Evaluation.Presentation
   ( canonicalValueText
+  , canonicalPrimitiveText
   , selectValuePresentation
+  , primitiveValuePresentation
+  , negateValuePresentation
   , renderValuePresentation
   ) where
 
@@ -10,8 +13,7 @@ import BooleanType (DatraBoolean (DatraTrue))
 import Control.Applicative ((<|>))
 import DatraLanguage.AST
   ( Expression
-      ( AsciiStringLiteral
-      , BooleanLiteral
+      ( BooleanLiteral
       , EllipsisNatural
       , IdentifierExpression
       , IdentifierReference
@@ -23,9 +25,20 @@ import DatraLanguage.AST
   )
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraOrdinal (naturalAtOrdinal)
+import DatraTypes.Strings.Value (stringToSourceLiteral)
 import Evaluation.Error
   ( InterpretingError (TemporaryCanonicalPresentationUnavailable) )
 import Evaluation.Value
+
+-- | Canonical presentation of unary negation applied to a presented value.
+negateValuePresentation :: ValuePresentation -> ValuePresentation
+negateValuePresentation presentation = case presentation of
+  DeclarationPresentation name ->
+    ASTPresentation (Minus (IdentifierReference name))
+  ASTPresentation (Minus (IdentifierReference name)) ->
+    DeclarationPresentation name
+  ASTPresentation (Minus inner) -> ASTPresentation inner
+  ASTPresentation expression -> ASTPresentation (Minus expression)
 
 selectValuePresentation
   :: InterpretedValue
@@ -46,11 +59,11 @@ primitiveValuePresentation value =
     IntegerForm integer | integer < 0 ->
       Just (ASTPresentation (Minus (EllipsisNatural (fromInteger (negate integer)))))
     IntegerLimitForm NegativeInfinity ->
-      Just (ASTPresentation (Minus (IdentifierReference (SimpleIdentifierString "Infinity"))))
-    AsciiStringForm characters ->
-      Just (ASTPresentation (AsciiStringLiteral characters))
-    IdentifierExpressionForm identifier ->
-      Just (ASTPresentation (IdentifierExpression (IdentifierReference identifier)))
+      Just (negateValuePresentation positiveInfinityPresentation)
+    NonEmptyStringForm text ->
+      Just (ASTPresentation (stringToSourceLiteral text))
+    IdentifierExpressionForm text ->
+      Just (ASTPresentation (IdentifierExpression (stringToSourceLiteral text)))
     SkipForm _ ->
       Just (ASTPresentation Skip)
     NothingForm ->
@@ -58,14 +71,20 @@ primitiveValuePresentation value =
     BooleanForm flag ->
       Just (ASTPresentation (BooleanLiteral (flag == DatraTrue)))
     _ | IntegerLimitSemantics PositiveInfinity <- interpretedSemantics value ->
-      Just (ASTPresentation (IdentifierReference (SimpleIdentifierString "Infinity")))
+      Just positiveInfinityPresentation
     _ -> Nothing
+  where
+    positiveInfinityPresentation =
+      ASTPresentation (IdentifierReference (SimpleIdentifierString "Infinity"))
 
 renderValuePresentation :: ValuePresentation -> String
 renderValuePresentation presentation =
   case presentation of
     DeclarationPresentation (SimpleIdentifierString name) -> name
     ASTPresentation expressionValue -> renderSourceExpression expressionValue
+
+canonicalPrimitiveText :: InterpretedValue -> Maybe String
+canonicalPrimitiveText = fmap renderValuePresentation . primitiveValuePresentation
 
 canonicalValueText
   :: InterpretedValue

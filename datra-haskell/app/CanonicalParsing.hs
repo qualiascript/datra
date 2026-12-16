@@ -30,10 +30,10 @@ import DatraLanguage.Diagnostics.Application
 import DatraLanguage.Identifier (isIdentifierCharacter)
 import DatraLanguage.Scoping (hasPrivateStaticIdentifier)
 import Parsing.Common (bareIdentifierToken, located)
-import StringParsing (standardStringToken, stringTemplateToken)
+import StringParsing (standardStringToken)
 import Text.Megaparsec
   ( Parsec, between, choice, chunk, eof, errorBundlePretty
-  , lookAhead, many, notFollowedBy, runParser, satisfy, try
+  , lookAhead, many, notFollowedBy, runParser, satisfy, some, try
   )
 import Text.Megaparsec.Char (char, space1)
 import Text.Megaparsec.Char.Lexer qualified as Lexer
@@ -78,16 +78,26 @@ astString = astLexeme
   (sourceOperatorCharacter AST.IdentifierExpressionCharacterOperator *>
     bareIdentifierToken <|> standardStringToken)
 
-astStringTemplateToken :: Parser Expression
-astStringTemplateToken = stringTemplateToken (const astExpression) astAtom
-
 astAtomicExpressionToken :: Parser Expression
 astAtomicExpressionToken =
   choice
     [ EllipsisLiteral <$ chunk (Text.pack AST.ellipsisSymbol)
-    , astStringTemplateToken
+    , AsciiStringLiteral <$> standardStringToken
     , EllipsisNatural <$> Lexer.decimal
     ]
+
+astStringTemplate :: Parser Expression
+astStringTemplate = do
+  _ <- astCanonicalForm StringTemplateForm
+  parts <- some astStringTemplateSegment
+  case stringTemplateBodyFromSegments parts of
+    Right body -> pure (StringTemplate body)
+    Left _ -> empty
+  where
+    astStringTemplateSegment =
+      TemplateLiteral <$> astLexeme standardStringToken
+        <|> between (astDelimiter OpenParenthesis) (astDelimiter CloseParenthesis)
+              (TemplateInterpolation <$> (astCanonicalForm TemplateInterpolationForm *> astExpression))
 
 astForm :: Parser Expression
 astForm =
@@ -102,6 +112,7 @@ astForm =
       , astAssignment
       , astDependentArgumentType
       , astDeclarationForm
+      , astStringTemplate
       , astDeclarationBranchReference
       , astCanonicalForm DeclarationBranchApplicationForm *>
           (DeclarationBranchApplication <$> astBranchReference <*> many astExpression)

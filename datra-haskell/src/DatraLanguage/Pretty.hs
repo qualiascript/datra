@@ -7,6 +7,7 @@ module DatraLanguage.Pretty
   , renderAsciiStringLiteral
   , renderIdentifierString
   , renderStringTemplate
+  , compactExpressionStringInterpolation
   ) where
 
 import Data.Char (ord, toUpper)
@@ -33,10 +34,18 @@ import DatraLanguage.ConcreteSyntax
   , delimiterText
   , escapeCharacter
   , interpolationCharacter
+  , lineFeedEscapeCharacter
+  , sourceLineFeedCharacter
   , stringQuoteCharacter
   )
 import DatraLanguage.AST.Reserved qualified as Reserved
-import DatraLanguage.Identifier (isIdentifierCharacter, isIdentifierValue)
+import DatraLanguage.Identifier
+  ( decimalZeroCharacter
+  , isAsciiCharacter
+  , isIdentifierCharacter
+  , isIdentifierValue
+  , isPrintableAsciiCharacter
+  )
 import Numeric (showHex)
 import Prettyprinter
   ( Doc
@@ -65,8 +74,14 @@ prettyExpression (AsciiStringLiteral value) =
   pretty (renderStandardStringLiteral value)
 prettyExpression NothingLiteral =
   pretty (Reserved.reservedSymbolIdentifierString Reserved.NothingSymbol)
-prettyExpression (StringTemplate parts) =
-  pretty (renderExpressionStringTemplate (NonEmpty.toList parts))
+prettyExpression (StringTemplate body) =
+  prettyCanonicalForm StringTemplateForm
+    (map prettyTemplateSegment (NonEmpty.toList (stringTemplateBodySegments body)))
+  where
+    prettyTemplateSegment (TemplateLiteral literal) =
+      pretty (renderStandardStringLiteral literal)
+    prettyTemplateSegment (TemplateInterpolation expressionValue) =
+      prettyCanonicalForm TemplateInterpolationForm [prettyExpression expressionValue]
 prettyExpression (IdentifierExpression operand) =
   prettyFormFor IdentifierExpressionOperator [prettyExpression operand]
 prettyExpression (AtlasMap []) = pretty
@@ -325,8 +340,9 @@ renderStandardStringLiteral value =
 renderStringLiteralContents :: String -> String
 renderStringLiteralContents = foldr escape ""
   where
-    escape '\n' rest = escapeCharacter : 'n' : rest
     escape character rest
+      | character == sourceLineFeedCharacter =
+          escapeCharacter : lineFeedEscapeCharacter : rest
       | character == stringQuoteCharacter =
           escapeCharacter : stringQuoteCharacter : rest
       | character == escapeCharacter =
@@ -335,54 +351,34 @@ renderStringLiteralContents = foldr escape ""
           escapeCharacter : commentCharacter : rest
       | character == interpolationCharacter =
           escapeCharacter : interpolationCharacter : rest
-    escape character rest
-      | isAsciiByte character && not (isKeyboardCharacter character) =
+      | isAsciiCharacter character && not (isPrintableAsciiCharacter character) =
           escapeCharacter : hexadecimalByte character <> rest
-    escape character rest = character : rest
+      | otherwise = character : rest
 
     hexadecimalByte character =
       case map toUpper (showHex (ord character) "") of
-        [digit] -> ['0', digit]
+        [digit] -> [decimalZeroCharacter, digit]
         digits -> digits
-
-    isAsciiByte character = ord character < 256
-    isKeyboardCharacter character =
-      0x20 <= ord character && ord character <= 0x7e
-
-renderExpressionStringTemplate
-  :: [StringTemplateInterpolation Expression]
-  -> String
-renderExpressionStringTemplate =
-  renderStringTemplate
-    renderLoweredExpression
-    expressionStringLiteral
-    compactExpressionStringInterpolation
 
 renderStringTemplate
   :: (expression -> String)
   -> (expression -> Maybe String)
-  -> (expression -> Maybe String)
   -> [StringTemplateInterpolation expression]
   -> String
-renderStringTemplate renderExpressionValue literalInterpolation
-    compactInterpolation parts =
+renderStringTemplate renderExpressionValue compactInterpolation parts =
   stringQuoteCharacter : foldr renderPart [stringQuoteCharacter] parts
   where
-    renderPart (StringTemplateInterpolation expressionValue) rest =
-      case literalInterpolation expressionValue of
-        Just value -> renderStringLiteralContents value <> rest
-        Nothing -> renderInterpolation [interpolationCharacter] expressionValue rest
+    renderPart (TemplateLiteral value) rest =
+      renderStringLiteralContents value <> rest
+    renderPart (TemplateInterpolation expressionValue) rest =
+      renderInterpolation [interpolationCharacter] expressionValue rest
 
     renderInterpolation prefix expressionValue rest =
       case compactInterpolation expressionValue of
         Just symbol
           | compactInterpolationBoundary rest ->
               prefix <> symbol <> rest
-        Nothing ->
-          prefix <> delimiterText OpenParenthesis <>
-            renderExpressionValue expressionValue <>
-            delimiterText CloseParenthesis <> rest
-        Just _ ->
+        _ ->
           prefix <> delimiterText OpenParenthesis <>
             renderExpressionValue expressionValue <>
             delimiterText CloseParenthesis <> rest
@@ -391,15 +387,13 @@ renderStringTemplate renderExpressionValue literalInterpolation
     compactInterpolationBoundary (character : _) =
       not (isIdentifierCharacter character)
 
-expressionStringLiteral :: Expression -> Maybe String
-expressionStringLiteral (AsciiStringLiteral value) = Just value
-expressionStringLiteral _ = Nothing
-
 compactExpressionStringInterpolation
   :: Expression
   -> Maybe String
 compactExpressionStringInterpolation expressionValue =
   case expressionValue of
+    IdentifierReference (SimpleIdentifierString name)
+      | isIdentifierValue name -> Just name
     NothingLiteral -> reserved Reserved.NothingSymbol
     AnyType -> reserved Reserved.AnyTypeSymbol
     NaturalType -> reserved Reserved.NaturalTypeSymbol

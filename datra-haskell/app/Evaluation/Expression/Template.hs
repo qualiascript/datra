@@ -8,27 +8,29 @@ module Evaluation.Expression.Template
   , templateNameSourceOrder
   , recoverTemplateName
   , requireNameWitness
-  , canonicalDeclarationDescriptorText
   ) where
 
 import DatraOrdinal (Ordinal)
 import DatraTypes
+import DatraTypes.Strings qualified as Strings
 
 data PreparedTemplateNameInverse = PreparedTemplateNameInverse
   { templateNameSourceOrder :: Ordinal
-  , recoverTemplateName :: String -> Either InterpretingError (Decision (Ordinal, [InterpretedValue]))
+  , recoverTemplateName
+      :: Strings.NonEmptyDatraString
+      -> Either InterpretingError (Decision (Ordinal, [InterpretedValue]))
   }
 
 -- | Lookup additionally requires positions in the template's source order.
 prepareTemplateNameInverse
-  :: EvaluatedStringTemplate
+  :: Strings.CompiledStringTemplate InterpretedValue
   -> Either InterpretingError PreparedTemplateNameInverse
 prepareTemplateNameInverse template = do
   family <- requireTemplateOrdinalFamily template
-  names <- prepareTemplateNames template (Just family)
+  evidence <- Strings.prepareTemplateEvidence template (Just family)
   recover <- maybe (Left AmbiguousStringTemplate) Right
-    (preparedTemplateNamePositions names)
-  pure (PreparedTemplateNameInverse (ordinalIndexedProductOrderType family) recover)
+    (Strings.compiledTemplatePositions evidence)
+  pure (PreparedTemplateNameInverse (ordinalIndexedProductOrderType family) (recover . Just))
 
 requireNameWitness :: Decision witness -> Either InterpretingError (Maybe witness)
 requireNameWitness decision = case decision of
@@ -36,20 +38,9 @@ requireNameWitness decision = case decision of
   DecisionRefuted -> Right Nothing
   DecisionUndecidable -> Left AmbiguousStringTemplate
 
-canonicalDeclarationDescriptorText
-  :: EvaluatedStringTemplate
-  -> Either InterpretingError String
-canonicalDeclarationDescriptorText template =
-  concat <$> traverse projectSegment
-    (evaluatedStringTemplateSegments template)
-  where
-    projectSegment (EvaluatedStringTemplateLiteral literal) = Right literal
-    projectSegment (EvaluatedStringTemplateCapture _ schema _) =
-      canonicalValueText schema
-
 requireTemplateOrdinalFamily
-  :: EvaluatedStringTemplate
+  :: Strings.CompiledStringTemplate InterpretedValue
   -> Either InterpretingError OrdinalIndexedProductFamily
-requireTemplateOrdinalFamily template = case templateOrdinalFamily template of
+requireTemplateOrdinalFamily template = case Strings.templateOrdinalFamily template of
   Right family -> Right family
   Left (index, schema) -> Left (LookupCaptureHasNoGenericMapView index (canonicalValueText schema))

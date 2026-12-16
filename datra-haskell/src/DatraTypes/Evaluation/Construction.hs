@@ -3,8 +3,6 @@ module Evaluation.Construction
   ( makeNothing
   , makeNatural
   , makeInteger
-  , makeAsciiString
-  , asciiStringValue
   , makeIdentifierExpression
   , makeExplicit
   , makeExplicitValue
@@ -13,11 +11,8 @@ module Evaluation.Construction
   , mapFromInsertion
   ) where
 
-import Data.Char (ord)
-import Data.List (find)
-import DatraLanguage.AST (SimpleIdentifierString (..))
 import DatraOrdinal (Ordinal, finiteOrdinal)
-import Evaluation.Error (InterpretingError (InvalidAsciiStringCharacter))
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import Evaluation.Value
 import IntegerRange.Encoding (integerSingletonInsertion)
 import Numeric.Natural (Natural)
@@ -55,50 +50,14 @@ makeInteger integer
                 semantics
         in value
 
--- | Construct the semantic two-page presentation of a nonempty ASCII string,
--- or the canonical empty presentation for an empty string.
-makeAsciiString :: String -> InterpretedValue
-makeAsciiString characters = value
+makeIdentifierExpression :: NonEmptyDatraString -> InterpretedValue
+makeIdentifierExpression text = value
   where
-    characterValues =
-      map (makeNatural . fromIntegral . ord) characters
-    finalValues =
-      foldl'
-        appendOrdinalOrderedValues
-        emptyOrdinalOrderedValues
-        (map singletonOrdinalOrderedValues characterValues)
-    semantics = AsciiStringSemantics characters
-    valueMap =
-      InterpretedMap
-        (if null characters then 0 else 2)
-        finalValues
-        (Right . ordinalOrderedValueAt finalValues)
-        [semantics]
+    semantics = IdentifierExpressionSemantics text
     value =
       makeSingletonInterpretedValue
         structuralDatraType
-        (AsciiStringForm characters)
-        NoInsertion
-        valueMap
-        TotalInterpretedMap
-        semantics
-
--- | Validate that every character is ASCII (code point < 256) and construct
--- the corresponding string value.
-asciiStringValue :: String -> Either InterpretingError InterpretedValue
-asciiStringValue characters =
-  case find ((>= 256) . ord) characters of
-    Just character -> Left (InvalidAsciiStringCharacter character)
-    Nothing -> Right (makeAsciiString characters)
-
-makeIdentifierExpression :: SimpleIdentifierString -> InterpretedValue
-makeIdentifierExpression identifier@(SimpleIdentifierString name) = value
-  where
-    semantics = IdentifierExpressionSemantics name
-    value =
-      makeSingletonInterpretedValue
-        structuralDatraType
-        (IdentifierExpressionForm identifier)
+        (IdentifierExpressionForm text)
         NoInsertion
         (singletonMap semantics value)
         TotalInterpretedMap

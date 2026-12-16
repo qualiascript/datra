@@ -1,41 +1,37 @@
--- | AST capture supplied by explicitly declared syntax-category types.
+-- | Structural syntax capture classification for Datra AST categories.
 module Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
+  , captureSyntaxExpression
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
   ) where
 
-import Control.Applicative ((<|>))
+import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( Expression
-      ( AsciiStringLiteral
-      , AtlasMap
+      ( AtlasMap
       , DependentArgument
+      , IdentifierExpression
       , IdentifierReference
       , MapConcatenation
       , MapSequence
       , NothingLiteral
       , OptionalType
-      , StringTemplate
       , SyntaxBoundary
       )
   )
 import DatraLanguage.Application (applicationPhrase)
 import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
-import DatraOrdinal (finiteOrdinal)
-import Evaluation.IdentifierErasure (stripOuterIdentifierType)
+import Evaluation.Identifier (identifierUnderlyingValue)
 import Evaluation.Optional (optionalUnderlying)
 import Evaluation.Value
-  ( SyntaxCategory (..)
+  ( InterpretedValue
   , PrimitiveType (SyntaxPrimitive)
-  , EvaluatedEither (..)
-  , InterpretedValue
-  , ValueForm (DeclarationExpressionTypeForm, PrimitiveTypeForm, EitherForm)
+  , SyntaxCategory (..)
+  , ValueForm (DeclarationExpressionTypeForm, PrimitiveTypeForm)
+  , dependentSumElementType
   , interpretedForm
-  , interpretedMap
-  , interpretedMapFinalOrderType
-  , interpretedMapValueAt
   )
 
 data SyntaxCaptureDecision
@@ -51,9 +47,9 @@ prepareSyntaxCapture
 prepareSyntaxCapture target captured =
   case optionalUnderlying normalized of
     Just present -> case captured of
-      NothingLiteral -> case prepareSyntaxCapture present (AtlasMap []) of
-        NotSyntaxCapture -> NotSyntaxCapture
-        _ -> SyntaxCaptureAccepted (AtlasMap [])
+      NothingLiteral
+        | isSyntaxCaptureTarget present -> SyntaxCaptureAccepted (AtlasMap [])
+        | otherwise -> NotSyntaxCapture
       _ -> case prepareSyntaxCapture present captured of
         SyntaxCaptureRejected | AtlasMap [] <- captured -> SyntaxCaptureAccepted captured
         result -> result
@@ -76,6 +72,15 @@ prepareSyntaxCapture target captured =
     isNonDeclarationMap (AtlasMap _) = True
     isNonDeclarationMap (MapSequence _) = True
     isNonDeclarationMap _ = False
+
+isSyntaxCaptureTarget :: InterpretedValue -> Bool
+isSyntaxCaptureTarget target =
+  let normalized = syntaxCategoryTarget target
+  in case optionalUnderlying normalized of
+      Just present -> isSyntaxCaptureTarget present
+      Nothing -> case interpretedForm normalized of
+        DeclarationExpressionTypeForm -> True
+        _ -> isJust (syntaxListElement normalized) || isJust (syntaxCategory normalized)
 
 captureSyntaxExpression
   :: InterpretedValue
@@ -104,16 +109,18 @@ captureSyntaxCategory category captured = case category of
     MapSequence {} -> Just captured
     _ -> Just (AtlasMap (applicationPhrase captured))
   DependentArgumentAST -> dependentArgument captured
-  IdentifierExpressionAST -> case captured of
-    IdentifierReference {} -> Just captured
-    _ -> Nothing
+  IdentifierExpressionAST -> identifierExpression captured
   where
     dependentArgument value = case value of
+      SyntaxBoundary inner -> SyntaxBoundary <$> dependentArgument inner
       IdentifierReference {} -> Just value
-      AsciiStringLiteral {} -> Just value
-      StringTemplate {} -> Just value
       DependentArgument {} -> Just value
       OptionalType inner -> OptionalType <$> dependentArgument inner
+      _ -> Nothing
+    identifierExpression value = case value of
+      SyntaxBoundary inner -> SyntaxBoundary <$> identifierExpression inner
+      IdentifierReference {} -> Just value
+      IdentifierExpression {} -> Just value
       _ -> Nothing
 
 -- | Test whether a capture target (after stripping outer identifier and
@@ -155,33 +162,11 @@ captureSyntaxList element captured = case captured of
     captureMember = captureSyntaxExpression element
 
 syntaxListElement :: InterpretedValue -> Maybe InterpretedValue
-syntaxListElement target = direct target <|> do
-  unwrapped <- either (const Nothing) Just (stripOuterIdentifierType target)
-  syntaxListElement unwrapped
-  where
-    direct value = case interpretedForm value of
-      EitherForm alternatives
-        | emptyBranch left -> listBranch right
-        | emptyBranch right -> listBranch left
-        | otherwise -> Nothing
-        where
-          left = evaluatedEitherLeft alternatives
-          right = evaluatedEitherRight alternatives
-      _ -> Nothing
-    listBranch branch
-      = interpretedMapValueAt branchMap (finiteOrdinal 0) >>= syntaxElement
-      where
-        branchMap = interpretedMap branch
-    emptyBranch branch =
-      interpretedMapFinalOrderType (interpretedMap branch) == finiteOrdinal 0
-    syntaxElement value = case interpretedForm value of
-      PrimitiveTypeForm (SyntaxPrimitive _) -> Just value
-      _ -> syntaxListElement value <|> do
-        unwrapped <- either
-          (const Nothing) Just (stripOuterIdentifierType value)
-        syntaxElement unwrapped
+syntaxListElement target = do
+  element <- dependentSumElementType (syntaxCategoryTarget target)
+  if isSyntaxCaptureTarget element then Just element else Nothing
 
 syntaxCategoryTarget :: InterpretedValue -> InterpretedValue
-syntaxCategoryTarget target = case stripOuterIdentifierType target of
-  Right unwrapped -> syntaxCategoryTarget unwrapped
-  Left _ -> target
+syntaxCategoryTarget target = case identifierUnderlyingValue target of
+  Just unwrapped -> syntaxCategoryTarget unwrapped
+  Nothing -> target

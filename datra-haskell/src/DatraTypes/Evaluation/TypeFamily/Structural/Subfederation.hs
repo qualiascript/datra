@@ -3,27 +3,23 @@ module Evaluation.TypeFamily.Structural.Subfederation
   ( decideStructuralSubfederation
   ) where
 
-import AtlasMapFederationExpression
-  ( AtlasMapFederationDecision (..)
-  , AtlasMapFederationExpression (..)
-  )
+import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
+import Data.Maybe (isJust)
 import Evaluation.Arguments (argumentSourceHasConcreteMembers)
-import Evaluation.Federation (decidePrimitiveSubfederation)
 import Evaluation.Federation.Structure
   ( concatenationOperands
   , expansionOperands
   , sequenceOperands
   )
-import Evaluation.Map (makeAtlasMap)
-import Evaluation.LimitRange (integerLimitRangeIsSubfederationOf)
 import Evaluation.Identifier
   ( evaluatedIdentifierType
   , identifierFixedNames
   , identifierNameFederationFor
   , privateIdentifierUnderlying
   )
-import Evaluation.Numerical
-  ( nonnegativeFederationInComplementedInteger )
+import Evaluation.LimitRange (integerRangeKindOf)
+import Evaluation.Map (makeAtlasMap)
+import Evaluation.Numerical (nonnegativeFederationInComplementedInteger)
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision
 import Evaluation.Value
@@ -31,16 +27,15 @@ import Evaluation.Value
 type SubfederationDecider =
   InterpretedValue -> InterpretedValue -> Decision ()
 
--- | Decide inclusion for the structural family. Recursive comparisons are
--- routed back through the central decider so nested values can change family.
+-- | Decide inclusion for the structural family. Algebraic laws ('Never',
+-- 'EitherForm', 'StringLang', 'List'/'Stream', and range inclusion) are owned
+-- by 'Evaluation.Specification.Subfederation'; recursive calls route back there.
 decideStructuralSubfederation
   :: SubfederationDecider
   -> InterpretedValue
   -> InterpretedValue
   -> Decision ()
 decideStructuralSubfederation decideSubfederation source target
-  | Just included <- integerLimitRangeIsSubfederationOf source target =
-      if included then DecisionProved () else DecisionRefuted
   | SkipForm sourcePayload <- interpretedForm source
   , SkipForm targetPayload <- interpretedForm target =
       decideSubfederation sourcePayload targetPayload
@@ -60,9 +55,6 @@ decideStructuralSubfederation decideSubfederation source target
       mapDecision (const ()) (selectFederationMember source target)
   | CoalizationForm targetOperand <- interpretedForm target =
       decideSubfederation source targetOperand
-  | Just _ <- interpretedFunction source
-  , EitherForm targetEither <- interpretedForm target =
-      decideAnyEitherAlternative decideSubfederation source targetEither
   | PrimitiveTypeForm _ <- interpretedForm source = DecisionRefuted
   | Just _ <- interpretedFunction source = DecisionRefuted
   | Just sourceUnderlying <- privateIdentifierUnderlying source
@@ -80,13 +72,9 @@ decideStructuralSubfederation decideSubfederation source target
   | FederationSpecificationForm _ previousTarget _ <- interpretedForm source =
       decideSubfederation previousTarget target
   | SpecificationForm specification <- interpretedForm source =
-      decideSubfederation
-        (evaluatedSpecificationTarget specification)
-        target
+      decideSubfederation (evaluatedSpecificationTarget specification) target
   | AssignmentForm assignment <- interpretedForm source =
-      decideSubfederation
-        (evaluatedSpecificationTarget assignment)
-        target
+      decideSubfederation (evaluatedSpecificationTarget assignment) target
   | Just targetMembers <- sequenceOperands target =
       decideSequenceSubfederation
         decideSubfederation
@@ -94,24 +82,22 @@ decideStructuralSubfederation decideSubfederation source target
         targetMembers
   | interpretedValueHasTotalMap source =
       mapDecision (const ()) (selectFederationMember source target)
+  | DependentArgumentTypeForm sourceIdentifier <- interpretedForm source
+  , DependentArgumentTypeForm targetIdentifier <- interpretedForm target =
+      decideIdentifierSubfederation decideSubfederation sourceIdentifier targetIdentifier
+  | DependentArgumentTypeForm _ <- interpretedForm source
+  , isJust (integerRangeKindOf target) = DecisionRefuted
+  | isJust (integerRangeKindOf source)
+  , DependentArgumentTypeForm _ <- interpretedForm target = DecisionRefuted
   | otherwise =
-      case (interpretedForm source, interpretedForm target) of
-        (EitherForm sourceEither, _) ->
-          decideAllEitherAlternatives
-            decideSubfederation sourceEither target
-        (_, EitherForm targetEither) ->
-          decideAnyEitherAlternative
-            decideSubfederation source targetEither
-        _ ->
-          decideNonEitherSubfederation
-            decideSubfederation source target
+      decideCompoundSubfederation decideSubfederation source target
 
-decideNonEitherSubfederation
+decideCompoundSubfederation
   :: SubfederationDecider
   -> InterpretedValue
   -> InterpretedValue
   -> Decision ()
-decideNonEitherSubfederation decideSubfederation source target =
+decideCompoundSubfederation decideSubfederation source target =
   case targetFederation of
     ConcatenatedAtlasMapFederation _ _
       | not (isConcatenatedFederation sourceFederation)
@@ -122,76 +108,21 @@ decideNonEitherSubfederation decideSubfederation source target =
             ]
     _ ->
       case (sourceFederation, targetFederation) of
-        ( PrimitiveAtlasMapFederation
-            (DependentArgumentTypeAtlasMapFederation sourceIdentifier)
-          , PrimitiveAtlasMapFederation
-            (DependentArgumentTypeAtlasMapFederation targetIdentifier)
-          ) ->
-            decideIdentifierSubfederation
-              decideSubfederation sourceIdentifier targetIdentifier
-        ( PrimitiveAtlasMapFederation sourcePrimitive
-          , PrimitiveAtlasMapFederation targetPrimitive
-          ) ->
-            primitiveSubfederationDecision sourcePrimitive targetPrimitive
-        (SequentialAtlasMapFederation _, SequentialAtlasMapFederation _) ->
+        (ExpansionAtlasMapFederation _ _, ExpansionAtlasMapFederation _ _) ->
+          decideExpansionSubfederation decideSubfederation source target
+        (ConcatenatedAtlasMapFederation _ _, ConcatenatedAtlasMapFederation _ _) ->
           decidePointwiseSubfederation
             decideSubfederation
-            (sequenceOperands source)
-            (sequenceOperands target)
-        ( SequentialAtlasMapFederation _
-          , ConcatenatedAtlasMapFederation _ _
-          ) -> DecisionRefuted
-        ( ConcatenatedAtlasMapFederation _ _
-          , SequentialAtlasMapFederation _
-          ) -> DecisionRefuted
-        ( ExpansionAtlasMapFederation _ _
-          , ExpansionAtlasMapFederation _ _
-          ) ->
-            decideExpansionSubfederation
-              decideSubfederation source target
-        ( ConcatenatedAtlasMapFederation _ _
-          , ConcatenatedAtlasMapFederation _ _
-          ) ->
-            decidePointwiseSubfederation
-              decideSubfederation
-              (Just (concatenationOperands source))
-              (Just (concatenationOperands target))
+            (Just (concatenationOperands source))
+            (Just (concatenationOperands target))
         _ -> DecisionUndecidable
   where
     sourceFederation = interpretedAtlasMapFederation source
     targetFederation = interpretedAtlasMapFederation target
-    isConcatenatedFederation federation =
-      case federation of
-        ConcatenatedAtlasMapFederation _ _ -> True
-        _ -> False
-    isSequentialFederation federation =
-      case federation of
-        SequentialAtlasMapFederation _ -> True
-        _ -> False
-
-decideAllEitherAlternatives
-  :: SubfederationDecider
-  -> EvaluatedEither
-  -> InterpretedValue
-  -> Decision ()
-decideAllEitherAlternatives decideSubfederation source target =
-  mapDecision
-    (const ())
-    (decideAll
-      [ decideSubfederation (evaluatedEitherLeft source) target
-      , decideSubfederation (evaluatedEitherRight source) target
-      ])
-
-decideAnyEitherAlternative
-  :: SubfederationDecider
-  -> InterpretedValue
-  -> EvaluatedEither
-  -> Decision ()
-decideAnyEitherAlternative decideSubfederation source target =
-  decideAny
-    [ decideSubfederation source (evaluatedEitherLeft target)
-    , decideSubfederation source (evaluatedEitherRight target)
-    ]
+    isConcatenatedFederation (ConcatenatedAtlasMapFederation _ _) = True
+    isConcatenatedFederation _ = False
+    isSequentialFederation (SequentialAtlasMapFederation _) = True
+    isSequentialFederation _ = False
 
 decideIdentifierSubfederation
   :: SubfederationDecider
@@ -241,16 +172,6 @@ decideExpansionSubfederation decideSubfederation source target =
           ])
     _ -> DecisionRefuted
 
-primitiveSubfederationDecision
-  :: InterpretedAtlasMapFederationPrimitive
-  -> InterpretedAtlasMapFederationPrimitive
-  -> Decision ()
-primitiveSubfederationDecision source target =
-  case decidePrimitiveSubfederation source target of
-    AtlasMapFederationProved () -> DecisionProved ()
-    AtlasMapFederationRefuted _ -> DecisionRefuted
-    AtlasMapFederationUndecidable _ -> DecisionUndecidable
-
 decidePointwiseSubfederation
   :: SubfederationDecider
   -> Maybe [InterpretedValue]
@@ -263,8 +184,7 @@ decidePointwiseSubfederation
   | length sourceMembers == length targetMembers =
       mapDecision
         (const ())
-        (decideAll
-          (zipWith decideSubfederation sourceMembers targetMembers))
+        (decideAll (zipWith decideSubfederation sourceMembers targetMembers))
 decidePointwiseSubfederation _ _ _ = DecisionRefuted
 
 decideSequenceSubfederation

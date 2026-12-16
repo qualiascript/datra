@@ -11,7 +11,6 @@ module StringInterpolation
   , DeclarativeCapture (..)
   , declarativeCaptureSlot
   , StringTemplateInterpolation (..)
-  , identifierExpressionMatchingBranches
   , declarationNameSegment
   , declarationBranchMatcherPlan
   , declarationBranchApplication
@@ -26,13 +25,11 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchSimpleIdentifier
   , dependentDeclarationBranchTemplate
-  , identifierExpressionBranches
   )
 import DatraLanguage.Scoping (declarationCaptureNames)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import Numeric.Natural (Natural)
-import StringInterpolation.Exact (matchesExactSkeleton)
 
 data DeclarativeMatcherPlan capture
   = IdentifierApplicationMatcher (IdentifierApplicationPattern capture)
@@ -132,38 +129,21 @@ literalExpressionPattern
 literalExpressionPattern = LiteralExpressionPattern . go 0
   where
     go _ [] = []
-    go nextSlot (StringTemplateInterpolation expressionValue : rest) =
-      case expressionValue of
-        AsciiStringLiteral literal ->
-          LiteralExpressionPatternLiteral literal : go nextSlot rest
-        -- Preserve the slot when its schema admits an omitted capture.
-        _ ->
-          let capture = TargetCapture (CaptureSlot nextSlot) (captureDescriptor expressionValue)
-              part = case captureDescriptor expressionValue of
-                DependentSlot _ (OptionalType _) ->
-                  LiteralExpressionPatternOptionalCapture capture
-                _ -> LiteralExpressionPatternCapture capture
-          in part : go (nextSlot + 1) rest
-
--- | Retain exactly the alternatives whose literal components can consume the
--- requested identifier. Interpolations remain unevaluated wildcards here;
--- typed capture evaluation belongs to the later exact-selection phase.
-identifierExpressionMatchingBranches
-  :: IdentifierExpression Expression
-  -> String
-  -> [NonEmpty.NonEmpty (StringTemplateInterpolation Expression)]
-identifierExpressionMatchingBranches identifier requested =
-  filter
-    (\branch -> matchesExactSkeleton declarationNameSegment
-      (NonEmpty.toList branch) requested)
-    (identifierExpressionBranches identifier)
+    go nextSlot (TemplateLiteral literal : rest) =
+      LiteralExpressionPatternLiteral literal : go nextSlot rest
+    go nextSlot (TemplateInterpolation expressionValue : rest) =
+      let descriptor = captureDescriptor expressionValue
+          capture = TargetCapture (CaptureSlot nextSlot) descriptor
+          part = case descriptor of
+            DependentSlot _ (OptionalType _) ->
+              LiteralExpressionPatternOptionalCapture capture
+            _ -> LiteralExpressionPatternCapture capture
+      in part : go (nextSlot + 1) rest
 
 declarationNameSegment
   :: StringTemplateInterpolation Expression -> Either Expression String
-declarationNameSegment (StringTemplateInterpolation expressionValue) =
-  case expressionValue of
-    AsciiStringLiteral literal -> Right literal
-    capture -> Left capture
+declarationNameSegment (TemplateLiteral literal) = Right literal
+declarationNameSegment (TemplateInterpolation capture) = Left capture
 
 captureDescriptor
   :: Expression

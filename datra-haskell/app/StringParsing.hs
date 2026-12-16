@@ -25,6 +25,7 @@ import Data.Text qualified as Text
 import DatraLanguage.AST
   ( Expression (..)
   , StringTemplateInterpolation (..)
+  , stringTemplateExpression
   )
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.ConcreteSyntax
@@ -37,7 +38,6 @@ import DatraLanguage.ConcreteSyntax
   , lineFeedEscapeCharacter
   , literalTemplateDelimiterCharacter
   , sourceLineFeedCharacter
-  , sourceSpace
   , sourceSpaceCharacter
   , stringQuoteCharacter
   )
@@ -118,76 +118,31 @@ compositionNullable nullable composition = case composition of
     compositionNullable nullable left || compositionNullable nullable right
   TemplateOptional _ -> True
 
-literalTemplateFederation :: ParsedLiteralTemplate -> Maybe Expression
-literalTemplateFederation template = do
-  branches <- traverse stringBranch (templateBranches template)
-  case branches of
-    first : remaining -> Just (foldl EitherType first remaining)
-    [] -> Nothing
-  where
-    stringBranch parts = case coalesceLiterals parts of
-      [] -> Nothing
-      [StringTemplateInterpolation literal@(AsciiStringLiteral _)] ->
-        Just literal
-      first : remaining -> Just (StringTemplate (first :| remaining))
-
-    coalesceLiterals = foldr prepend []
-    prepend
-        (StringTemplateInterpolation (AsciiStringLiteral prefix))
-        (StringTemplateInterpolation (AsciiStringLiteral suffix) : remaining) =
-      StringTemplateInterpolation
-        (AsciiStringLiteral (prefix <> suffix)) : remaining
-    prepend part remaining = part : remaining
-
-templateBranches
-  :: ParsedLiteralTemplate
-  -> [[StringTemplateInterpolation Expression]]
-templateBranches (ParsedLiteralTemplate body) =
+literalTemplateFederation :: ParsedLiteralTemplate -> Expression
+literalTemplateFederation (ParsedLiteralTemplate body) =
   compileComposition compileSequence body
   where
+    compileComposition compileValue composition = case composition of
+      TemplateValue value -> compileValue value
+      TemplateEither left right ->
+        EitherType (compileComposition compileValue left) (compileComposition compileValue right)
+      TemplateOptional present ->
+        OptionalType (compileComposition compileValue present)
+
+    compileSequence (ParsedTemplateSequence (single :| [])) =
+      compileComposition compileAtom single
     compileSequence (ParsedTemplateSequence parts) =
-      foldl combine [[]]
-        (map (compileComposition compileAtom) (toList parts))
+      MapSequence (map (compileComposition compileAtom) (toList parts))
 
     compileAtom atom = case atom of
-      ParsedTemplateLiteral literal ->
-        [[StringTemplateInterpolation (AsciiStringLiteral literal)]]
-      ParsedTemplateCapture expressionValue ->
-        [[StringTemplateInterpolation expressionValue]]
-      ParsedTemplateGroup group -> templateBranches group
-
-    combine prefixes suffixes =
-      [ join prefix suffix
-      | prefix <- prefixes
-      , suffix <- suffixes
-      ]
-    join [] suffix = suffix
-    join prefix [] = prefix
-    join prefix suffix = prefix
-      <> [StringTemplateInterpolation (AsciiStringLiteral sourceSpace)]
-      <> suffix
-
-compileComposition
-  :: (value -> [[StringTemplateInterpolation Expression]])
-  -> TemplateComposition value
-  -> [[StringTemplateInterpolation Expression]]
-compileComposition compileValue composition = case composition of
-  TemplateValue value -> compileValue value
-  TemplateEither left right ->
-    compileComposition compileValue left
-      <> compileComposition compileValue right
-  TemplateOptional present ->
-    compileComposition compileValue present <> [[]]
+      ParsedTemplateLiteral literal -> AsciiStringLiteral literal
+      ParsedTemplateCapture expressionValue -> expressionValue
+      ParsedTemplateGroup group -> literalTemplateFederation group
 
 data ParsedStringTemplatePart
   = ParsedStringTemplateCharacter Char
   | ParsedStringTemplateInterpolation
       (StringTemplateInterpolation Expression)
-
-data CollectedStringTemplate
-  = CollectedStringLiteral [StringTemplateInterpolation Expression]
-  | CollectedInterpolatedTemplate
-      (NonEmpty (StringTemplateInterpolation Expression))
 
 standardStringToken :: Ord error => Parser error String
 standardStringToken = parsedLiteralText <$> quotedStringParts Nothing
@@ -201,7 +156,7 @@ stringTemplateToken compoundInterpolation simpleInterpolation =
   buildStringTemplate <$> quotedStringParts (Just stringInterpolation)
   where
     stringInterpolation =
-      ParsedStringTemplateInterpolation . StringTemplateInterpolation
+      ParsedStringTemplateInterpolation . TemplateInterpolation
         <$> interpolationToken InterpolationParsers
           { compoundInterpolationParser = compoundInterpolation
           , simpleInterpolationParser = simpleInterpolation
@@ -238,8 +193,7 @@ literalTemplateToken parsers = between
     template <- literalTemplateBody parsers
     when (literalTemplateNullable template)
       (rejectLiteralTemplate parsers NullableLiteralTemplate)
-    maybe empty (pure . IdentifierExpression)
-      (literalTemplateFederation template))
+    pure (IdentifierExpression (literalTemplateFederation template)))
 
 literalTemplateBody
   :: Ord error
@@ -413,44 +367,10 @@ quotedStringParts interpolation =
       )
 
 buildStringTemplate :: [ParsedStringTemplatePart] -> Expression
-buildStringTemplate parsedParts =
-  case foldr collect (CollectedStringLiteral []) parsedParts of
-    CollectedStringLiteral parts -> AsciiStringLiteral
-      (concat
-        [ value
-        | StringTemplateInterpolation (AsciiStringLiteral value) <- parts
-        ])
-    CollectedInterpolatedTemplate parts -> StringTemplate parts
+buildStringTemplate = stringTemplateExpression . map toSegment
   where
-    collect (ParsedStringTemplateCharacter character)
-        (CollectedStringLiteral parts) =
-      CollectedStringLiteral (prependCharacter character parts)
-    collect (ParsedStringTemplateCharacter character)
-        (CollectedInterpolatedTemplate (first :| remaining)) =
-      CollectedInterpolatedTemplate
-        (case first of
-          StringTemplateInterpolation (AsciiStringLiteral value) ->
-            StringTemplateInterpolation
-              (AsciiStringLiteral (character : value)) :| remaining
-          _ ->
-            StringTemplateInterpolation
-              (AsciiStringLiteral [character]) :| (first : remaining))
-    collect (ParsedStringTemplateInterpolation interpolation)
-        (CollectedStringLiteral parts) =
-      CollectedInterpolatedTemplate (interpolation :| parts)
-    collect (ParsedStringTemplateInterpolation interpolation)
-        (CollectedInterpolatedTemplate (first :| remaining)) =
-      CollectedInterpolatedTemplate
-        (interpolation :| (first : remaining))
-
-    prependCharacter character parts =
-      case parts of
-        StringTemplateInterpolation (AsciiStringLiteral value) : remaining ->
-          StringTemplateInterpolation
-            (AsciiStringLiteral (character : value)) : remaining
-        _ ->
-          StringTemplateInterpolation
-            (AsciiStringLiteral [character]) : parts
+    toSegment (ParsedStringTemplateCharacter character) = TemplateLiteral [character]
+    toSegment (ParsedStringTemplateInterpolation interpolation) = interpolation
 
 parsedLiteralText :: [ParsedStringTemplatePart] -> String
 parsedLiteralText parts =
@@ -464,7 +384,7 @@ standardStringComment =
     (manyTill anySingle
       (lookAhead
         ( void (char stringQuoteCharacter)
-          <|> void (char sourceLineFeedCharacter)
+          <|> void (satisfy isSourceLineBreakCharacter)
           <|> eof
         )))
 
@@ -490,8 +410,6 @@ escapedStringCharacter additional = char escapeCharacter *>
            , escapeCharacter <$ char escapeCharacter
            , commentCharacter <$ char commentCharacter
            , interpolationCharacter <$ char interpolationCharacter
-           , AST.sourceOperatorCharacter AST.OptionalCharacterOperator
-               <$ char (AST.sourceOperatorCharacter AST.OptionalCharacterOperator)
            , sourceLineFeedCharacter <$ char lineFeedEscapeCharacter
            , hexadecimalAsciiCharacter
            ]

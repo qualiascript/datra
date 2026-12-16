@@ -13,7 +13,7 @@ module Evaluation.Expression
   , evalWithDeclarationOwner
   , evaluateWithExpression
   , dependentDeclarationFamilyValueForBindings
-  , evaluateScopedDeclarationValue
+  , evaluateSingletonDeclarationValue
   , evaluateDeclarationScope
   , executeExpressionBlock
   , executeExpressionBlockAt
@@ -22,7 +22,8 @@ module Evaluation.Expression
 import DatraTypes.Contextual (RecursiveCollection (..))
 import DatraTypes.Evaluation
 import DatraTypes.Scope
-import Evaluation.Declaration hiding (evaluateScopedDeclarationValue)
+import DatraTypes.Strings qualified as Strings
+import Evaluation.Declaration hiding (evaluateSingletonDeclarationValue)
 import Evaluation.Declaration qualified as Declaration
 import Evaluation.Declaration.Admission (admitDeclarationNames)
 import Evaluation.Declaration.Projection
@@ -183,7 +184,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     EllipsisNatural value -> Right (naturalValue value)
     EllipsisLiteral -> Right (formulationValue 1)
     Skip -> Right skipValue
-    AsciiStringLiteral value -> asciiStringValue value
+    AsciiStringLiteral value -> Strings.stringValue value
     NothingLiteral -> Right nothingValue
     StringTemplate parts ->
       evaluateStringTemplate protection interpret parts
@@ -439,12 +440,9 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       leftValue <- interpretAt 0 left
       rightValue <- interpretAt 1 right
       runProtected2 protection leftValue rightValue $ \actualLeft actualRight -> do
-        (result, equivalenceView) <-
-          concatenateValuesWithEquivalenceView actualLeft actualRight
+        result <- concatenateValues actualLeft actualRight
         equivalent <-
-          equalValues
-            equivalenceView
-            (comparison actualLeft actualRight)
+          equalValues result (comparison actualLeft actualRight)
             >>= booleanCondition
         if equivalent then Left rejection else Right result
     checkedUnary operation operand = do
@@ -535,6 +533,6 @@ withReferencedDeclarationBranch scope resolving reference consume =
     demand = maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)) consume
 
 
--- | Demand a retained declaration through the recursive evaluator.
-evaluateScopedDeclarationValue :: ScopedDependentDeclaration -> String -> Either InterpretingError InterpretedValue
-evaluateScopedDeclarationValue = Declaration.evaluateScopedDeclarationValue evalWithDeclarationOwner
+-- | Demand a retained singleton literal declaration directly through the recursive evaluator.
+evaluateSingletonDeclarationValue :: ScopedDependentDeclaration -> Either InterpretingError (Maybe InterpretedValue)
+evaluateSingletonDeclarationValue = Declaration.evaluateSingletonDeclarationValue evalWithDeclarationOwner

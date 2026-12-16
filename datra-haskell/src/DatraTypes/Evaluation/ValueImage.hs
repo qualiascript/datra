@@ -2,6 +2,7 @@
 -- pairwise disjointness proofs for canonical @val@ declarations.
 module Evaluation.ValueImage
   ( projectDeclarationSourceName
+  , projectDeclarationBranchDescriptor
   , presentCanonicalValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
@@ -35,9 +36,6 @@ module Evaluation.ValueImage
   ) where
 
 import Control.Monad (zipWithM)
-import Data.List (nubBy)
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST (Expression, SimpleIdentifierString (..))
@@ -49,10 +47,39 @@ import Evaluation.Arguments
   , unpackPositionalArguments
   , unpackPositionalArgumentsChecked
   )
+import DatraTypes.Strings.Internal.Codec
+  ( canonicalTemplateResultText
+  , provedStringTemplateValue
+  , templateOrdinalFamily
+  )
+import DatraTypes.Strings.Internal.Lang (stringFederationMember)
+import DatraTypes.Strings.Internal.Template
+  ( CompiledTemplateEvidence (..)
+  , CompiledTemplateResult (..)
+  , CompiledTemplateSegment (..)
+  , compiledTemplateEvidence
+  , compiledTemplateSegments
+  , makeCompiledStringTemplate
+  )
+import DatraTypes.Strings.Internal.Text
+  ( fromByte
+  , isSingleByte
+  , nonEmptyStringToText
+  , toBytes
+  )
+import DatraTypes.Strings.Value
+  ( maybeStringValue
+  , nonEmptyStringValue
+  , valueString
+  )
+import Evaluation.Cardinality
+  ( CardinalityWitness (..)
+  , cardinalityRepresentative
+  , valueCardinalityWitness
+  )
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Construction
-  ( makeAsciiString
-  , makeExplicit
+  ( makeExplicit
   , makeInteger
   , makeNatural
   )
@@ -68,6 +95,7 @@ import Evaluation.Error
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Identifier (simpleIdentifierTypeValue)
+import Evaluation.Map (makeAtlasMap)
 import Evaluation.Numerical
   ( ConstantNumericalAnalysis (..)
   , ConstantNumericalOperation (..)
@@ -100,11 +128,8 @@ import Evaluation.Range
   , valuedIntegerRangeValue
   )
 import Evaluation.Specification.Composition (selectFederationMember)
-import Evaluation.Specification.Decision (Decision (..), StringImage (..))
-import Evaluation.Specification.String (stringFederationDistinctMembers)
+import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
-import Evaluation.TemplateNames (canonicalTemplateText, templateOrdinalFamily)
-import Evaluation.ToString (provedStringTemplateValue)
 import Evaluation.Value
 import IntegerRange.Interval (IntegerRangeTarget (..))
 import NaturalRange.Interval (NaturalRangeTarget (..))
@@ -120,9 +145,22 @@ projectDeclarationSourceName
   :: DeclarationSourceWitness
   -> Either InterpretingError String
 projectDeclarationSourceName witness =
-  canonicalTemplateText
+  canonicalTemplateResultText
     (preparedDeclarationTemplate (sourceWitnessBranch witness))
     (sourceWitnessValues witness)
+
+projectDeclarationBranchDescriptor
+  :: PreparedDependentDeclaration
+  -> Either InterpretingError String
+projectDeclarationBranchDescriptor (LiteralDeclarationBranch literal) =
+  Right (nonEmptyStringToText literal)
+projectDeclarationBranchDescriptor (ParameterizedDeclarationBranch _ template) =
+  concat <$> traverse projectSegment (compiledTemplateSegments template)
+  where
+    projectSegment (CompiledTemplateLiteral literal) =
+      Right (nonEmptyStringToText literal)
+    projectSegment (CompiledTemplateCapture _ schema _) =
+      canonicalValueText schema
 
 presentCanonicalValue
   :: DeclarationCanonicalEvidence
@@ -236,12 +274,18 @@ finiteExhaustiveValueImage
   -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError ValueImageProofDecision
 finiteExhaustiveValueImage branchOrdinal branch evaluateTuple =
-  case templateOrdinalFamily (preparedDeclarationTemplate branch) of
-    Left _ -> Right ValueImageUndecided
-    Right family ->
-      case naturalAtOrdinal (ordinalIndexedProductOrderType family) of
-        Nothing -> Right ValueImageUndecided
-        Just size -> collect family [] (naturalsBelow size)
+  case branch of
+    LiteralDeclarationBranch _ -> do
+      value <- evaluateTuple []
+      let witness = DeclarationSourceWitness branchOrdinal branch []
+      pure (ValueImageProved (singletonValueImage witness value))
+    ParameterizedDeclarationBranch _ template ->
+      case templateOrdinalFamily template of
+        Left _ -> Right ValueImageUndecided
+        Right family ->
+          case naturalAtOrdinal (ordinalIndexedProductOrderType family) of
+            Nothing -> Right ValueImageUndecided
+            Just size -> collect family [] (naturalsBelow size)
   where
     collect _ entries [] =
       let ordered = reverse entries
@@ -390,6 +434,10 @@ coalizationSlotInverter inner =
     , branchSlotInvert = \probe ->
         case interpretedForm probe of
           CoalizationForm underlying -> branchSlotInvert inner underlying
+          NonEmptyStringForm text
+            | Nothing <- isSingleByte text ->
+                branchSlotInvert inner
+                  (makeAtlasMap 2 (map (nonEmptyStringValue . fromByte) (toBytes text)))
           _ -> Right DecisionRefuted
     , branchSlotUsed = branchSlotUsed inner
     }
@@ -425,44 +473,40 @@ orderedProductSlotInverter components =
     , branchSlotUsed = concatMap branchSlotUsed components
     }
 
--- | Invert a string template using the unified 'TemplateNames' matcher
--- (powered by 'StringInterpolation.Exact.matchExactSegments').
+-- | Invert a compiled string template using the unified 'DatraTypes.Strings' matcher.
 stringTemplateSlotInverter
-  :: NonEmpty (Either String BranchSlotInverter)
+  :: CompiledTemplateResult BranchSlotInverter
   -> Either InterpretingError BranchSlotInverter
-stringTemplateSlotInverter parts = do
-  let (segments, inverters) = buildSegments 0 parts
-      template = makeEvaluatedStringTemplate segments
-  templateVal <- provedStringTemplateValue template
-  image <- maybe (Left AmbiguousStringTemplate) (Right . preparedTemplateNameImage)
-    (interpretedStringTemplate templateVal >>= evaluatedTemplateNames)
-  pure BranchSlotInverter
-    { branchSlotDescriptor = FederationValueImage templateVal
-    , branchSlotInvert = \probe ->
-        case interpretedSemanticResult probe of
-          CanonicalAsciiString text ->
-            case selectStringImageMember image text of
-              DecisionRefuted -> Right DecisionRefuted
-              DecisionUndecidable -> Right DecisionUndecidable
-              DecisionProved capturedValues ->
-                invertComponentList inverters capturedValues
-          _ -> Right DecisionRefuted
-    , branchSlotUsed = concatMap branchSlotUsed inverters
-    }
+stringTemplateSlotInverter (StaticTemplateLiteral literal) =
+  pure (constantSlotInverter (maybeStringValue literal))
+stringTemplateSlotInverter (ParameterizedTemplate compiled) = do
+  let inverters = [inv | CompiledTemplateCapture _ inv _ <- compiledTemplateSegments compiled]
+      domainSegments = map projectSegment (compiledTemplateSegments compiled)
+  case makeCompiledStringTemplate domainSegments of
+    StaticTemplateLiteral literal ->
+      pure (constantSlotInverter (maybeStringValue literal))
+    ParameterizedTemplate domainTemplate -> do
+      templateVal <- provedStringTemplateValue domainTemplate
+      image <- maybe (Left AmbiguousStringTemplate) (Right . compiledTemplateImage)
+        (interpretedStringTemplate templateVal >>= compiledTemplateEvidence)
+      pure BranchSlotInverter
+        { branchSlotDescriptor = FederationValueImage templateVal
+        , branchSlotInvert = \probe ->
+            case valueString probe of
+              Just text ->
+                case stringFederationMember image text of
+                  DecisionRefuted -> Right DecisionRefuted
+                  DecisionUndecidable -> Right DecisionUndecidable
+                  DecisionProved capturedValues ->
+                    invertComponentList inverters capturedValues
+              Nothing -> Right DecisionRefuted
+        , branchSlotUsed = concatMap branchSlotUsed inverters
+        }
   where
-    buildSegments idx (firstPart :| []) = case firstPart of
-      Left lit -> (EvaluatedStringTemplateLiteral lit :| [], [])
-      Right inv ->
-        let dom = descriptorCodomain (branchSlotDescriptor inv)
-        in (EvaluatedStringTemplateCapture idx dom dom :| [], [inv])
-    buildSegments idx (firstPart :| (next : rest)) = case firstPart of
-      Left lit ->
-        let (tailSegs, invs) = buildSegments idx (next :| rest)
-        in (EvaluatedStringTemplateLiteral lit :| NonEmpty.toList tailSegs, invs)
-      Right inv ->
-        let dom = descriptorCodomain (branchSlotDescriptor inv)
-            (tailSegs, invs) = buildSegments (idx + 1) (next :| rest)
-        in (EvaluatedStringTemplateCapture idx dom dom :| NonEmpty.toList tailSegs, inv : invs)
+    projectSegment (CompiledTemplateLiteral lit) = CompiledTemplateLiteral lit
+    projectSegment (CompiledTemplateCapture idx inv _) =
+      let dom = descriptorCodomain (branchSlotDescriptor inv)
+      in CompiledTemplateCapture idx dom dom
 
 -- | Invert or classify a unary/constant-operand numerical operation using the
 -- single authority in 'Evaluation.Numerical.analyzeConstantNumericalOperation'.
@@ -523,6 +567,44 @@ composeInverseSlotInverter inverse input =
     , branchSlotUsed = branchSlotUsed input
     }
 
+data FinalizedSlotInverter
+  = FinalizedSlotCollision [InterpretedValue] [InterpretedValue] InterpretedValue
+  | FinalizedSlotUndecided
+  | FinalizedSlotProved (InterpretedValue -> Either InterpretingError (Decision [InterpretedValue]))
+
+finalizeSlotInverter
+  :: [PreparedDependentSlot]
+  -> BranchSlotInverter
+  -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
+  -> Either InterpretingError FinalizedSlotInverter
+finalizeSlotInverter slots inverter evaluateTuple =
+  case checkUnrecoveredSlots slots (branchSlotUsed inverter) of
+    UnrecoveredCollision slotIndex firstVal secondVal ->
+      case buildCollisionWitnesses slots slotIndex firstVal secondVal of
+        Nothing -> Right FinalizedSlotUndecided
+        Just (leftValues, rightValues) -> do
+          leftOut <- evaluateTuple leftValues
+          rightOut <- evaluateTuple rightValues
+          case decideValueEquality leftOut rightOut of
+            DecisionProved () -> Right (FinalizedSlotCollision leftValues rightValues leftOut)
+            _ -> Right FinalizedSlotUndecided
+    UnrecoveredUndecidable -> Right FinalizedSlotUndecided
+    UnrecoveredSingletons singletons ->
+      let slotIndices = take (length slots) [0 ..]
+      in Right $ FinalizedSlotProved $ \probe -> do
+          recovered <- branchSlotInvert inverter probe
+          case recovered of
+            DecisionRefuted -> Right DecisionRefuted
+            DecisionUndecidable -> Right DecisionUndecidable
+            DecisionProved slotMap ->
+              let combined = Map.union slotMap singletons
+              in case traverse (`Map.lookup` combined) slotIndices of
+                Nothing -> Right DecisionRefuted
+                Just values ->
+                  case prepareDependentSlotWitnesses slots values of
+                    Left _ -> Right DecisionRefuted
+                    Right _ -> Right (DecisionProved values)
+
 -- | Close a single branch inverter into a proved 'DeclarationValueImage',
 -- checking that every capture slot is either recovered or singleton.
 finalizeBranchSlotInverter
@@ -531,44 +613,25 @@ finalizeBranchSlotInverter
   -> BranchSlotInverter
   -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError ValueImageProofDecision
-finalizeBranchSlotInverter branchOrdinal branch inverter evaluateTuple =
-  case checkUnrecoveredSlots captures (branchSlotUsed inverter) of
-    UnrecoveredCollision slotIndex firstVal secondVal ->
-      case buildCollisionWitnesses captures slotIndex firstVal secondVal of
-        Nothing -> Right ValueImageUndecided
-        Just (leftValues, rightValues) -> do
-          leftOut <- evaluateTuple leftValues
-          rightOut <- evaluateTuple rightValues
-          case decideValueEquality leftOut rightOut of
-            DecisionProved () ->
-              let leftWitness = DeclarationSourceWitness branchOrdinal branch leftValues
-                  rightWitness = DeclarationSourceWitness branchOrdinal branch rightValues
-              in Right (ValueImageRefutedCollision
-                (ValueImageCollision (Just (leftWitness, rightWitness))
-                  (Just leftOut)))
-            _ -> Right ValueImageUndecided
-    UnrecoveredUndecidable -> Right ValueImageUndecided
-    UnrecoveredSingletons singletons ->
-      Right (ValueImageProved DeclarationValueImage
-        { recoverValueImageMember = \probe -> do
-            recovered <- branchSlotInvert inverter probe
-            case recovered of
-              DecisionRefuted -> Right DecisionRefuted
-              DecisionUndecidable -> Right DecisionUndecidable
-              DecisionProved slotMap ->
-                let combined = Map.union slotMap singletons
-                in case traverse (`Map.lookup` combined) slotIndices of
-                  Nothing -> Right DecisionRefuted
-                  Just values ->
-                    case prepareDependentSlotWitnesses captures values of
-                      Left _ -> Right DecisionRefuted
-                      Right _ -> Right (DecisionProved (DeclarationSourceWitness branchOrdinal branch values))
+finalizeBranchSlotInverter branchOrdinal branch inverter evaluateTuple = do
+  finalized <- finalizeSlotInverter (preparedDeclarationCaptures branch) inverter evaluateTuple
+  pure $ case finalized of
+    FinalizedSlotUndecided -> ValueImageUndecided
+    FinalizedSlotCollision leftValues rightValues outVal ->
+      ValueImageRefutedCollision
+        (ValueImageCollision
+          (Just
+            ( DeclarationSourceWitness branchOrdinal branch leftValues
+            , DeclarationSourceWitness branchOrdinal branch rightValues
+            ))
+          (Just outVal))
+    FinalizedSlotProved recover ->
+      ValueImageProved DeclarationValueImage
+        { recoverValueImageMember = \probe ->
+            fmap (fmap (DeclarationSourceWitness branchOrdinal branch)) (recover probe)
         , finiteValueImageEntries = Nothing
         , valueImageDescriptors = [branchSlotDescriptor inverter]
-        })
-  where
-    captures = preparedDeclarationCaptures branch
-    slotIndices = take (length captures) [0 ..]
+        }
 
 -- | Close a source function's 'BranchSlotInverter' into a 'FunctionInverseProof'
 -- using the same unrecovered-slot and verified-collision check as declarations.
@@ -578,44 +641,22 @@ finalizeFunctionSlotInverter
   -> BranchSlotInverter
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError FunctionInverseProof
-finalizeFunctionSlotInverter insertionId slots inverter applyInput =
-  case checkUnrecoveredSlots slots (branchSlotUsed inverter) of
-    UnrecoveredCollision slotIndex firstVal secondVal ->
-      case buildCollisionWitnesses slots slotIndex firstVal secondVal of
-        Nothing -> Right FunctionInverseUndecidable
-        Just (leftValues, rightValues) -> do
-          let leftArg = packPositionalArguments leftValues
-              rightArg = packPositionalArguments rightValues
-          leftOut <- applyInput leftArg
-          rightOut <- applyInput rightArg
-          case decideValueEquality leftOut rightOut of
-            DecisionProved () ->
-              Right (FunctionInverseRefuted
-                (Just (leftArg, rightArg))
-                (Just leftOut))
-            _ -> Right FunctionInverseUndecidable
-    UnrecoveredUndecidable -> Right FunctionInverseUndecidable
-    UnrecoveredSingletons singletons ->
-      Right (FunctionInverseProved FunctionInverseEvidence
+finalizeFunctionSlotInverter insertionId slots inverter applyInput = do
+  finalized <- finalizeSlotInverter slots inverter (applyInput . packPositionalArguments)
+  pure $ case finalized of
+    FinalizedSlotUndecided -> FunctionInverseUndecidable
+    FinalizedSlotCollision leftValues rightValues outVal ->
+      FunctionInverseRefuted
+        (Just (packPositionalArguments leftValues, packPositionalArguments rightValues))
+        (Just outVal)
+    FinalizedSlotProved recover ->
+      FunctionInverseProved FunctionInverseEvidence
         { inverseInsertionId = insertionId
         , inverseCodomain = descriptorCodomain (branchSlotDescriptor inverter)
-        , inverseRecoverInput = \probe -> do
-            recovered <- branchSlotInvert inverter probe
-            case recovered of
-              DecisionRefuted -> Right DecisionRefuted
-              DecisionUndecidable -> Right DecisionUndecidable
-              DecisionProved slotMap ->
-                let combined = Map.union slotMap singletons
-                in case traverse (`Map.lookup` combined) slotIndices of
-                  Nothing -> Right DecisionRefuted
-                  Just values ->
-                    case prepareDependentSlotWitnesses slots values of
-                      Left _ -> Right DecisionRefuted
-                      Right _ -> Right (DecisionProved (packPositionalArguments values))
+        , inverseRecoverInput = \probe ->
+            fmap (fmap packPositionalArguments) (recover probe)
         , inverseApplyInput = applyInput
-        })
-  where
-    slotIndices = take (length slots) [0 ..]
+        }
 
 -- | Exhaustively check injectivity of a function over a finite input domain
 -- without inspecting its body.
@@ -763,7 +804,7 @@ buildCollisionWitnesses
   -> InterpretedValue
   -> Maybe ([InterpretedValue], [InterpretedValue])
 buildCollisionWitnesses captures slotIndex firstVal secondVal = do
-  base <- traverse (slotRepresentative . preparedDependentSlotPositionalDomain) captures
+  base <- traverse (cardinalityRepresentative . valueCardinalityWitness . preparedDependentSlotPositionalDomain) captures
   let replaceAt i val xs = take (fromIntegral i) xs <> [val] <> drop (fromIntegral i + 1) xs
   pure (replaceAt slotIndex firstVal base, replaceAt slotIndex secondVal base)
 
@@ -778,9 +819,9 @@ checkUnrecoveredSlots captures used = go Map.empty (zip [0 ..] captures)
     go acc [] = UnrecoveredSingletons acc
     go acc ((idx, slot) : rest)
       | idx `elem` used = go acc rest
-      | otherwise = case domainDistinctRepresentatives (preparedDependentSlotPositionalDomain slot) of
-          Just [only] -> go (Map.insert idx only acc) rest
-          Just (firstVal : secondVal : _) -> UnrecoveredCollision idx firstVal secondVal
+      | otherwise = case valueCardinalityWitness (preparedDependentSlotPositionalDomain slot) of
+          CardSingleton only -> go (Map.insert idx only acc) rest
+          CardMultiple firstVal secondVal -> UnrecoveredCollision idx firstVal secondVal
           _ -> UnrecoveredUndecidable
 
 data BranchImageCandidate = BranchImageCandidate
@@ -1088,65 +1129,3 @@ transformIntegerFederation f value = case interpretedForm value of
         in either (const valuedRangeTypeValue) id
             (if increasing then valuedIntegerRangeUpwardsValue a else valuedIntegerRangeDownwardsValue a)
       AllIntegersTarget -> valuedRangeTypeValue
-
-slotRepresentative :: InterpretedValue -> Maybe InterpretedValue
-slotRepresentative domain = case domainDistinctRepresentatives domain of
-  Just (first : _) -> Just first
-  _ -> Nothing
-
--- | Extract up to two provably distinct operational members of a capture domain
--- (used only to decide whether an unused capture is a singleton or yields a
--- concrete collision). Never invents unverified members.
-domainDistinctRepresentatives :: InterpretedValue -> Maybe [InterpretedValue]
-domainDistinctRepresentatives domain
-  | interpretedValueHasTotalMap domain = Just [domain]
-  | Just strings <- stringFederationDistinctMembers domain =
-      Just (map makeAsciiString strings)
-  | Just template <- interpretedStringTemplate domain =
-      templateDistinctRepresentatives template
-  | otherwise = case interpretedForm domain of
-      NeverForm -> Just []
-      EitherForm alternatives -> do
-        left <- domainDistinctRepresentatives (evaluatedEitherLeft alternatives)
-        right <- domainDistinctRepresentatives (evaluatedEitherRight alternatives)
-        pure (take 2 (nubBy valuesProveEqual (left <> right)))
-      ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r) ->
-        let start = ValuedNaturalRange.valuedNaturalRangeStart r
-        in case ValuedNaturalRange.valuedNaturalRangeTarget r of
-          UpwardsTarget -> Just [makeNatural start, makeNatural (start + 1)]
-          FiniteNaturalTarget end
-            | start == end -> Just [makeNatural start]
-            | otherwise -> Just [makeNatural start, makeNatural end]
-      ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r) ->
-        let start = ValuedIntegerRange.valuedIntegerRangeStart r
-        in case ValuedIntegerRange.valuedIntegerRangeTarget r of
-          UpwardsIntegerTarget -> Just [makeInteger start, makeInteger (start + 1)]
-          DownwardsIntegerTarget -> Just [makeInteger start, makeInteger (start - 1)]
-          AllIntegersTarget -> Just [makeInteger start, makeInteger (start + 1)]
-          FiniteIntegerTarget end
-            | start == end -> Just [makeInteger start]
-            | otherwise -> Just [makeInteger start, makeInteger end]
-      _
-        | Just family <- ordinalIndexedValueFamily domain ->
-            case naturalAtOrdinal (ordinalIndexedFamilyOrderType family) of
-              Just 0 -> Just []
-              Just 1 -> do
-                v0 <- either (const Nothing) id (ordinalIndexedFamilyValueAt family (finiteOrdinal 0))
-                pure [v0]
-              _ -> do
-                v0 <- either (const Nothing) id (ordinalIndexedFamilyValueAt family (finiteOrdinal 0))
-                v1 <- either (const Nothing) id (ordinalIndexedFamilyValueAt family (finiteOrdinal 1))
-                pure (nubBy valuesProveEqual [v0, v1])
-        | otherwise -> Nothing
-
-templateDistinctRepresentatives :: EvaluatedStringTemplate -> Maybe [InterpretedValue]
-templateDistinctRepresentatives template = do
-  let bounds =
-        [ bound
-        | EvaluatedStringTemplateCapture _ _ bound <-
-            NonEmpty.toList (evaluatedStringTemplateSegments template)
-        ]
-  perSlot <- traverse domainDistinctRepresentatives bounds
-  let tuples = take 2 (sequence perSlot)
-  texts <- traverse (either (const Nothing) Just . canonicalTemplateText template) tuples
-  pure (map makeAsciiString (nubBy (==) texts))

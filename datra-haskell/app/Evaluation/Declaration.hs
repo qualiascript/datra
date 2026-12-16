@@ -6,20 +6,21 @@ module Evaluation.Declaration
   , DeclarationInterpreter
   , invokeSelectedDeclarationApplication
   , evaluateSelectedDeclarationBranch
-  , evaluateScopedDeclarationValue
+  , evaluateSingletonDeclarationValue
   , selectDependentDeclarationMember
   , prepareDependentDeclarationBranches
   , evaluateDependentDeclarationMember
   , evaluateDependentDeclarationPayload
   , makeDeclarationFamilyFunction
-  , selectedDeclarationMember
+  , evaluatePreparedSourceBranch
+  , evaluatePreparedValueBranch
   , attachDeclarationCanonicalEvidence
   , attachCanonicalWitness
   , withDeclarationProvisionalSeed
   ) where
 
 import Control.Monad (zipWithM)
-import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
   ( DeclarationBranchReference, DependentDeclaration (..)
   , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation
@@ -85,7 +86,7 @@ evaluateDeclarationPayload
   -> [InterpretedValue]
   -> [(String, InterpretedValue)]
   -> [DependentDeclarationBinding]
-  -> EvaluatedStringTemplate
+  -> CompiledTemplateResult InterpretedValue
   -> Either InterpretingError InterpretedValue
 evaluateDeclarationPayload evaluateDefinition captured implementation
     captures values bindings syntaxBindings template = do
@@ -366,8 +367,8 @@ attachCanonicalWitness
 attachCanonicalWitness evaluate resolving scoped admitted witness payload
   | not (scopedDependentDeclarationIsCanonicalValue scoped) = Right payload
   | otherwise = do
-      case (scopedIdentifierBranches scoped, preparedDeclarationCaptures (sourceWitnessBranch witness), sourceWitnessValues witness) of
-        ([_], [], []) -> pure ()
+      case (scopedIdentifierBranches scoped, sourceWitnessBranch witness, sourceWitnessValues witness) of
+        ([_], LiteralDeclarationBranch _, []) -> pure ()
         _ -> () <$ requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
       name <- projectDeclarationSourceName witness
       let canonicalWitness = DeclarationCanonicalWitness
@@ -391,8 +392,8 @@ evaluateDeclarationDefinitionActive evaluate scoped captured resolving expressio
 
 resolveInferredEitherAlias :: InterpretedValue -> InterpretedValue
 resolveInferredEitherAlias value =
-  case stripOuterIdentifierType value of
-    Right underlying
+  case stripOuterIdentifierValue value of
+    Just underlying
       | interpretedValueKind underlying == EitherValueKind -> underlying
     _ -> value
 
@@ -415,8 +416,9 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
       let seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
       prepared <- prepareSelectedDeclarationBranch evaluate seededResolving selected targets
       let slots = preparedDeclarationCaptures prepared
-          apply branch bindings arguments = do
-            callable <- selectedDeclarationBranchValue evaluate resolving reference selected branch bindings
+          apply remainingSlots bindings arguments = do
+            callable <- selectedDeclarationBranchValue evaluate resolving reference selected
+              prepared remainingSlots bindings
             invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve callable arguments
           evaluateEntry index entryScope entry =
             evaluate Nothing (childEvaluationIdentity index identity) entryScope resolving entry
@@ -440,17 +442,16 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
               structuralArguments = [entry | Left entry <- classified]
               semanticArguments = [entry | Right entry <- classified]
           case structuralArguments of
-            [] -> apply prepared [] (map snd semanticArguments)
+            [] -> apply slots [] (map snd semanticArguments)
             _ -> do
-              let branch = prepared { preparedDeclarationCaptures = map fst semanticArguments }
-                  syntaxBindings =
+              let syntaxBindings =
                     [ DependentDeclarationBinding (literalIdentifierExpression (SimpleIdentifierString name))
                         [] (BoundDeclarationSyntax origin expressionValue)
                     | (slot, origin, expressionValue) <- structuralArguments
                     , Just name <- [preparedDependentSlotName slot]
                     ]
-              apply branch syntaxBindings (map snd semanticArguments)
-        _ -> apply prepared [] captures
+              apply (map fst semanticArguments) syntaxBindings (map snd semanticArguments)
+        _ -> apply slots [] captures
   where
     scoped = scopedDependentDeclarationBranchDeclaration selected
 
@@ -467,7 +468,8 @@ evaluateSelectedDeclarationBranch evaluate resolving reference selected targets 
     Nothing -> do
       let seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
       prepared <- prepareSelectedDeclarationBranch evaluate seededResolving selected targets
-      selectedDeclarationBranchValue evaluate resolving reference selected prepared []
+      selectedDeclarationBranchValue evaluate resolving reference selected
+        prepared (preparedDeclarationCaptures prepared) []
   where
     scoped = scopedDependentDeclarationBranchDeclaration selected
 
@@ -494,33 +496,73 @@ selectedDeclarationBranchValue
   -> DeclarationBranchReference Expression
   -> ScopedDependentDeclarationBranch
   -> PreparedDependentDeclaration
+  -> [PreparedDependentSlot]
   -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
-selectedDeclarationBranchValue evaluate resolving reference selected prepared syntaxBindings = do
+selectedDeclarationBranchValue evaluate resolving reference selected prepared remainingSlots syntaxBindings = do
   let scoped = scopedDependentDeclarationBranchDeclaration selected
       admitted = scopedDependentDeclarationBranchEvidence selected
       branchOrdinal = fromIntegral
         (dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue selected))
   case scopedDependentDeclarationValue scoped of
-    Just declaration -> do
-      let implementation = dependentDeclarationImplementation declaration
-          template = preparedDeclarationTemplate prepared
-      if null (preparedDeclarationCaptures prepared)
-        then do
-          raw <- evaluateDependentDeclarationPayload evaluate scoped resolving
-            implementation [] [] [] syntaxBindings template
-          attachCanonicalWitness evaluate resolving scoped admitted
-            (DeclarationSourceWitness branchOrdinal prepared []) raw
-        else makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
-          implementation (DeclarationBranchExpression reference) prepared syntaxBindings
+    Just declaration ->
+      evaluatePreparedSourceBranch evaluate resolving scoped admitted branchOrdinal
+        (dependentDeclarationImplementation declaration)
+        (DeclarationBranchExpression reference)
+        prepared
+        remainingSlots
+        syntaxBindings
     Nothing -> do
       implementation <- maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
         Right (scopedDependentDeclarationEvaluatedImplementation scoped)
-      case (preparedDeclarationCaptures prepared, implementation) of
-        ([], InterpretedDependentDeclarationValue payload) ->
-          attachCanonicalWitness evaluate resolving scoped admitted
-            (DeclarationSourceWitness branchOrdinal prepared []) payload
-        _ -> pure (preparedDeclarationValue prepared implementation)
+      evaluatePreparedValueBranch evaluate resolving scoped admitted branchOrdinal
+        prepared implementation
+
+-- | Single shared branch evaluator for both direct selection and descriptor
+-- projections: 0 remaining captures evaluate directly and attach canonical
+-- witness; parameterized branches construct the family function.
+evaluatePreparedSourceBranch
+  :: DeclarationInterpreter
+  -> ResolutionStack
+  -> ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
+  -> Natural
+  -> Expression
+  -> Expression
+  -> PreparedDependentDeclaration
+  -> [PreparedDependentSlot]
+  -> [DependentDeclarationBinding]
+  -> Either InterpretingError InterpretedValue
+evaluatePreparedSourceBranch evaluate resolving scoped admitted branchOrdinal
+    implementation source prepared remainingSlots syntaxBindings =
+  case (prepared, remainingSlots) of
+    (_, []) -> do
+      raw <- evaluateDependentDeclarationPayload evaluate scoped resolving
+        implementation [] [] [] syntaxBindings (preparedDeclarationTemplate prepared)
+      attachCanonicalWitness evaluate resolving scoped admitted
+        (DeclarationSourceWitness branchOrdinal prepared []) raw
+    (ParameterizedDeclarationBranch _ template, first : rest) ->
+      makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
+        implementation source (ParameterizedDeclarationBranch (first :| rest) template) syntaxBindings
+    (LiteralDeclarationBranch _, _) ->
+      makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
+        implementation source prepared syntaxBindings
+
+evaluatePreparedValueBranch
+  :: DeclarationInterpreter
+  -> ResolutionStack
+  -> ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
+  -> Natural
+  -> PreparedDependentDeclaration
+  -> EvaluatedDependentDeclarationImplementation
+  -> Either InterpretingError InterpretedValue
+evaluatePreparedValueBranch evaluate resolving scoped admitted branchOrdinal prepared implementation =
+  case (prepared, implementation) of
+    (LiteralDeclarationBranch _, InterpretedDependentDeclarationValue payload) ->
+      attachCanonicalWitness evaluate resolving scoped admitted
+        (DeclarationSourceWitness branchOrdinal prepared []) payload
+    _ -> pure (preparedDeclarationValue prepared implementation)
 
 makeDeclarationFamilyFunction
   :: DeclarationInterpreter
@@ -543,7 +585,7 @@ makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
         pure (PreparedFunctionArgument
           argument
           (preparedDependentSlotAggregate prepared)
-          (preparedDependentSlotBindings prepared)
+          (MatchedArgumentBindings [] (preparedDependentSlotBindings prepared))
           (Just (preparedDependentSlotValues prepared)))
       unwrapSlot slot val = case preparedDependentSlotName slot of
         Just _ -> snd (suppliedArgumentValue val)
@@ -556,7 +598,7 @@ makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
         raw <- evaluateDependentDeclarationPayload evaluate
           scoped resolving
           implementation
-          captures slotValues (functionPreparedBindings prepared) syntaxBindings template
+          captures slotValues (matchedNamedBindings (functionPreparedBindings prepared)) syntaxBindings template
         let rawValues = zipWith unwrapSlot captures slotValues
             witness = DeclarationSourceWitness branchOrdinal branch rawValues
         payload <- attachCanonicalWitness evaluate resolving scoped admitted witness raw
@@ -607,19 +649,35 @@ selectEvaluatedDeclarationMember evaluate resolving scoped implementation admitt
             (scopeChildEvaluationIdentity 0 captured) captured payload values
           NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted witness result
         (_, []) ->
-          pure (selectedDeclarationMember name branch implementation)
+          pure (NamedMember name (preparedDeclarationValue branch implementation))
         _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
--- | Demand one already selected declaration at an explicit runtime boundary.
--- Its original lexical scope still owns schema and implementation evaluation.
-evaluateScopedDeclarationValue
+-- | Demand a 0-capture singleton literal declaration directly at an explicit
+-- runtime boundary (such as module preparation) without string re-lookup.
+evaluateSingletonDeclarationValue
   :: DeclarationInterpreter
   -> ScopedDependentDeclaration
-  -> String
-  -> Either InterpretingError InterpretedValue
-evaluateScopedDeclarationValue evaluate scoped name = do
-  selection <- selectDependentDeclarationMember evaluate [] scoped Nothing name
-  maybe (Left (UnknownIdentifier name)) (fmap namedMemberValue) selection
+  -> Either InterpretingError (Maybe InterpretedValue)
+evaluateSingletonDeclarationValue evaluate scoped =
+  case scopedIdentifierBranches scoped of
+    [branch] -> do
+      prepared <- prepareDependentDeclarationBranch evaluate
+        (scopedDependentDeclarationFamilyScope scoped) [] branch
+      case prepared of
+        LiteralDeclarationBranch _ -> case scopedDependentDeclarationImplementation scoped of
+          BoundGenericWitness _ witness -> Right (Just witness)
+          _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
+            Just implementation ->
+              Just <$> evaluatePreparedValueBranch evaluate [] scoped Nothing 0 prepared implementation
+            Nothing -> case scopedDependentDeclarationValue scoped of
+              Just declaration ->
+                Just <$> evaluatePreparedSourceBranch evaluate [] scoped Nothing 0
+                  (dependentDeclarationImplementation declaration)
+                  (DeclarationExpression declaration)
+                  prepared [] []
+              Nothing -> Right Nothing
+        ParameterizedDeclarationBranch {} -> Right Nothing
+    _ -> Right Nothing
 
 -- | Prepare a name match and retain its payload computation until the caller
 -- has resolved competing declarations.
@@ -633,7 +691,7 @@ selectDependentDeclarationMember
 selectDependentDeclarationMember evaluate resolving scoped admitted name =
   case scopedDependentDeclarationImplementation scoped of
     BoundGenericWitness names witness ->
-      Right (if genericNameMember name names then Just (Right (NamedMember name witness)) else Nothing)
+      Right (if identifierMember name names then Just (Right (NamedMember name witness)) else Nothing)
     _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
       Just implementation ->
         selectEvaluatedDeclarationMember evaluate resolving scoped implementation admitted name
@@ -729,32 +787,20 @@ evaluateDependentDeclarationPayload
   -> [InterpretedValue]
   -> [(String, InterpretedValue)]
   -> [DependentDeclarationBinding]
-  -> EvaluatedStringTemplate
+  -> CompiledTemplateResult InterpretedValue
   -> Either InterpretingError InterpretedValue
 evaluateDependentDeclarationPayload evaluate scoped resolving =
   evaluateDeclarationPayload evaluateDefinition (scopedDependentDeclarationScope scoped)
   where
     evaluateDefinition scope = evaluateDeclarationDefinitionActive evaluate scoped scope resolving
 
-selectedDeclarationMember
-  :: String
-  -> PreparedDependentDeclaration
-  -> EvaluatedDependentDeclarationImplementation
-  -> NamedMember
-selectedDeclarationMember name branch implementation =
-  NamedMember name (preparedDeclarationValue branch implementation)
-
 preparedDeclarationValue
   :: PreparedDependentDeclaration
   -> EvaluatedDependentDeclarationImplementation
   -> InterpretedValue
 preparedDeclarationValue branch implementation =
-  case (captures, implementation) of
-    ([], InterpretedDependentDeclarationValue payload) -> payload
-    _ -> makeDependentDeclarationBranchValue
-      (EvaluatedDependentDeclarationBranch
-        (preparedDeclarationTemplate branch)
-        captures
-        implementation)
-  where
-    captures = preparedDeclarationCaptures branch
+  makeDependentDeclarationBranchValue
+    (EvaluatedDependentDeclarationBranch
+      (preparedDeclarationTemplate branch)
+      (preparedDeclarationCaptures branch)
+      implementation)

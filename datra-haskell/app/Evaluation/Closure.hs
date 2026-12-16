@@ -35,8 +35,8 @@ import DatraLanguage.Scoping
 import DatraTypes
   ( EvaluatedExpressionBlockClosure (..)
   , FunctionSource
-  , GenericNameFamily
-  , genericNameMember
+  , NonEmptyStringLang
+  , identifierMember
   , makeBlockFunctionSource
   , makeExpressionBlock
   )
@@ -63,7 +63,7 @@ pushContextualDepth ContextualIt (ContextualDepths thisDepth itDepth) =
 
 data BoundName
   = LexicalBound String
-  | GenericNameBound GenericNameFamily
+  | GenericNameBound NonEmptyStringLang
   | DeclarationProviderBound
 
 data ClosureEnv effect = ClosureEnv
@@ -152,7 +152,7 @@ closeExpressionBlockWith target = do
 
 closeFunctionSignature
   :: Monad effect
-  => [GenericNameFamily]
+  => [NonEmptyStringLang]
   -> [String]
   -> Expression
   -> Expression
@@ -394,7 +394,7 @@ isLocallyBound name = do
   pure (any matches bound || any (contextualRoleBound depths) [minBound .. maxBound])
   where
     matches (LexicalBound localName) = name == localName
-    matches (GenericNameBound names) = genericNameMember name names
+    matches (GenericNameBound names) = identifierMember name names
     matches DeclarationProviderBound = False
     contextualRoleBound depths role =
       contextualDepth role depths > 0 && name `elem` contextualRoleNames role

@@ -6,7 +6,7 @@ module Evaluation.Expression.Lookup
   ) where
 
 import Data.List (genericDrop, sortOn)
-import Data.Maybe (catMaybes, listToMaybe)
+import Data.Maybe (catMaybes, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import DatraLanguage.AST (simpleIdentifierStringText)
 import DatraLanguage.Scoping (staticIdentifierNames)
@@ -15,11 +15,12 @@ import DatraTypes
 import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
 import DatraTypes.Scope
   ( DependentDeclarationBinding (dependentDeclarationBindingHead)
+  , DependentDeclarationImplementation (BoundGenericWitness)
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   , dependentDeclarationLayerMembers
-  , DependentDeclarationImplementation (BoundGenericWitness)
   )
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression.Template
   ( prepareTemplateNameInverse
   , recoverTemplateName
@@ -43,13 +44,19 @@ evaluateLookup
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 evaluateLookup select scope query =
-  case interpretedSemanticResult query of
-    CanonicalAsciiString key -> do
+  case Strings.valueString query of
+    Just Nothing -> Right (makeAtlasMap 0 [])
+    Just (Just literal) -> do
+      let key = Strings.nonEmptyStringToText literal
       exists <- contains key
-      pure (lookupResult resolve [key | exists])
-    _ -> case interpretedStringTemplate query of
+      pure (lookupResult resolve [(literal, key) | exists])
+    Nothing -> case interpretedStringTemplate query of
       Just template -> evaluateTemplateLookup contains resolve scope template
-      Nothing -> Left (LookupRequiresString (interpretedValueKind query))
+      Nothing
+        | Strings.valueProducesStrings query ->
+            evaluateTemplateLookup contains resolve scope
+              (Strings.singletonCaptureTemplate query query)
+        | otherwise -> Left (LookupRequiresString (interpretedValueKind query))
   where
     contains = scopeLookupNameExists select scope
     resolve = resolveIdentifierAccess select scope
@@ -58,30 +65,25 @@ evaluateTemplateLookup
   :: (String -> Either InterpretingError Bool)
   -> (String -> Either InterpretingError InterpretedValue)
   -> Scope
-  -> EvaluatedStringTemplate
+  -> Strings.CompiledStringTemplate InterpretedValue
   -> Either InterpretingError InterpretedValue
 evaluateTemplateLookup contains resolve scope template = do
-  inverse <- if any isCapture (evaluatedStringTemplateSegments template)
-    then prepareTemplateNameInverse template
-    else Left AmbiguousStringTemplate
+  inverse <- prepareTemplateNameInverse template
   let traversal = foliageMap (templateNameSourceOrder inverse)
-      ranked key = do
-        witness <- recoverTemplateName inverse key >>= requireNameWitness
+      ranked entry@(literal, key) = do
+        witness <- recoverTemplateName inverse literal >>= requireNameWitness
         case witness of
           Just (position, _)
             | Just rank <- foliageMapRankOf traversal position -> do
                 visible <- contains key
-                pure (if visible then Just (rank, key) else Nothing)
+                pure (if visible then Just (rank, entry) else Nothing)
           _ -> pure Nothing
   matches <- catMaybes <$> traverse ranked (scopeLookupKeys scope)
   pure (lookupResult resolve (map snd (sortOn fst matches)))
-  where
-    isCapture EvaluatedStringTemplateCapture {} = True
-    isCapture EvaluatedStringTemplateLiteral {} = False
 
 lookupResult
   :: (String -> Either InterpretingError InterpretedValue)
-  -> [String]
+  -> [(Strings.NonEmptyDatraString, String)]
   -> InterpretedValue
 lookupResult _ [] = makeAtlasMap 0 []
 lookupResult resolve keys =
@@ -89,37 +91,38 @@ lookupResult resolve keys =
     (finiteOrdinal (fromIntegral (length keys)))
     (\position -> case naturalAtOrdinal position of
       Just index -> case listToMaybe (genericDrop index keys) of
-        Just key -> Just <$> (resolve key >>= lookupRowValue key)
+        Just (literal, key) -> Just . lookupRowValue literal <$> resolve key
         Nothing -> Right Nothing
       Nothing -> Right Nothing)
 
 lookupRowValue
-  :: String
+  :: Strings.NonEmptyDatraString
   -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-lookupRowValue key resolved = do
-  keyValue <- asciiStringValue key
-  pure (makeAtlasMapPreservingSingleton 2
+  -> InterpretedValue
+lookupRowValue literal resolved =
+  makeAtlasMapPreservingSingleton 2
     [ simpleIdentifierTypeValue
-        (simpleIdentifierStringText lookupKeyFieldName) keyValue
+        (simpleIdentifierStringText lookupKeyFieldName)
+        (Strings.nonEmptyStringValue literal)
     , simpleIdentifierTypeValue
         (simpleIdentifierStringText lookupValueFieldName) resolved
-    ])
+    ]
 
-scopeLookupKeys :: Scope -> [String]
+scopeLookupKeys :: Scope -> [(Strings.NonEmptyDatraString, String)]
 scopeLookupKeys scope = stableUnique
-  [ name
+  [ (literal, Strings.nonEmptyStringToText literal)
   | layer <- scopeDependentDeclarationLayers scope
   , scoped <- dependentDeclarationLayerMembers layer
   , not (scopedDependentDeclarationIsRule scoped)
-  , name <- case scopedDependentDeclarationImplementation scoped of
-      BoundGenericWitness names _ -> maybe [] id (finiteStringImageKeys (genericNameImage names))
-      _ -> map simpleIdentifierStringText
+  , literal <- case scopedDependentDeclarationImplementation scoped of
+      BoundGenericWitness names _ -> identifierFiniteKeys names
+      _ -> mapMaybe
+        (Strings.nonEmptyFromText . simpleIdentifierStringText)
         (staticIdentifierNames (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
   ]
   where
     stableUnique = go Set.empty
     go _ [] = []
-    go seen (name : remaining)
-      | Set.member name seen = go seen remaining
-      | otherwise = name : go (Set.insert name seen) remaining
+    go seen (entry@(literal, _) : remaining)
+      | Set.member literal seen = go seen remaining
+      | otherwise = entry : go (Set.insert literal seen) remaining

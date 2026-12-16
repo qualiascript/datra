@@ -85,7 +85,7 @@ declarationCaptureNames
 declarationCaptureNames headExpression = nub
   [ name
   | template <- identifierExpressionBranches headExpression
-  , StringTemplateInterpolation value <- NonEmpty.toList template
+  , TemplateInterpolation value <- NonEmpty.toList template
   , Just name <- [captureSlotName value]
   ]
   where

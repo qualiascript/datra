@@ -181,11 +181,10 @@ library
         DatraTypes.Lookup
         DatraTypes.Scope
         DatraTypes.Scope.Protection
+        DatraTypes.Strings
         StringInterpolation
         StringInterpolation.Exact
         StringInterpolation.Matching
-        AsciiMap
-        AsciiString
         MapOperators
         MapOperators.AccessOperator
         MapOperators.IndexedAtlasMap
@@ -206,7 +205,6 @@ library
         SuperEllipsisRange
         SuperEllipsisValue
         Ellipsis
-        EllipsisInsertion
         EllipsisRange
         EllipsisNatural
         EllipsisInteger
@@ -217,13 +215,9 @@ library
         IntegerRange
         ValuedIntegerRange
         IntegerType
-        DependentArgumentType
-        SimpleIdentifierType
         AtlasMapFederation
         AtlasMapFederationExpression
-        AtlasMapSubfederation
         TotalAtlasMap
-        SpecificationOperator
         DatraLanguage.Diagnostics
         DatraLanguage.Diagnostics.Application
         DatraLanguage.Diagnostics.Locales.English
@@ -435,6 +429,8 @@ library
         Evaluation.Access.Identifier
         Evaluation.Access.RangeSelection
         Evaluation.Access.Specification
+        Evaluation.Cardinality
+        Evaluation.Cardinality.Witness
         Evaluation.Construction
         Evaluation.Coalization
         Evaluation.Boolean
@@ -444,7 +440,6 @@ library
         Evaluation.Federation.Structure
         Evaluation.FunctionArguments
         Evaluation.Identifier
-        Evaluation.IdentifierErasure
         Evaluation.OrdinalIndexedFamily
         Evaluation.Length
         Evaluation.LimitRange
@@ -462,11 +457,8 @@ library
         Evaluation.Specification.Composition
         Evaluation.Specification.Decision
         Evaluation.Specification.Federation
-        Evaluation.Specification.String
         Evaluation.SyntaxCapture
         Evaluation.Specification.Subfederation
-        Evaluation.TemplateNames
-        Evaluation.ToString
         Evaluation.TypeFamily.Primitive
         Evaluation.TypeFamily
         Evaluation.TypeFamily.Function
@@ -480,10 +472,17 @@ library
         Evaluation.Value.Semantics
         Evaluation.ValueImage
         Evaluation.Arguments
-        Evaluation.Eval
+        DatraTypes.Strings.Internal.Byte
+        DatraTypes.Strings.Internal.Codec
+        DatraTypes.Strings.Internal.Decimal
+        DatraTypes.Strings.Internal.Lang
+        DatraTypes.Strings.Internal.Template
+        DatraTypes.Strings.Internal.Text
+        DatraTypes.Strings.Value
         DatraLanguage.Diagnostics.Locales.Rendering
     build-depends:
         base >= 4.14 && < 5,
+        bytestring >= 0.11 && < 0.13,
         containers >= 0.6 && < 0.9,
         prettyprinter >= 1.7 && < 1.8,
         transformers >= 0.5 && < 0.7
@@ -535,12 +534,10 @@ library
         src/DatraCore/Atlases/Derived/Coalitions/Coalition
         src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion
         src/DatraTypes
-        src/DatraTypes/Strings
         src/DatraTypes/Ellipses
         src/DatraTypes/NaturalRanges
         src/DatraTypes/IntegerRanges
         src/DatraTypes/Booleans
-        src/DatraTypes/Identifiers
         src/DatraTypes/AtlasMapFederations
         src/DatraCore/Atlases/Derived/AtlasTransposals
         src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal

@@ -44,7 +44,6 @@ concatenationOperands value =
       concatenationOperands (evaluatedSpecificationTarget specification)
     AssignmentForm specification ->
       concatenationOperands (evaluatedSpecificationTarget specification)
-    TemplateForm underlying -> concatenationOperands underlying
     _ -> [value]
 
 finiteMapValues :: InterpretedValue -> Maybe [InterpretedValue]

@@ -18,6 +18,8 @@ data CanonicalForm
   | DeclarationBranchForm
   | DeclarationBranchApplicationForm
   | DeclarationForm
+  | StringTemplateForm
+  | TemplateInterpolationForm
   deriving (Bounded, Enum, Eq, Show)
 
 canonicalFormName :: CanonicalForm -> String
@@ -30,6 +32,8 @@ canonicalFormName UnresolvedSyntaxForm = "unresolved-syntax"
 canonicalFormName DeclarationBranchForm = "declaration-branch"
 canonicalFormName DeclarationBranchApplicationForm = "declaration-application"
 canonicalFormName DeclarationForm = "declaration"
+canonicalFormName StringTemplateForm = "string-template"
+canonicalFormName TemplateInterpolationForm = "interpolate"
 
 data DeclarationModifierForm
   = BlockWideModifierForm

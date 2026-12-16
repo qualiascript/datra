@@ -23,6 +23,8 @@ module Evaluation.Value.Semantics
 import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvidence)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
+import DatraTypes.Strings.Internal.Lang (NonEmptyStringLang, StringLang)
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, IdentifierExpression)
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
@@ -120,7 +122,7 @@ data ValueSemantics
   | DeclarationExpressionTypeSemantics
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
-      [Either String Natural]
+      [Either NonEmptyDatraString Natural]
       [(Maybe String, ValueSemantics, ValueSemantics)]
   | ExplicitSemantics Natural Ordinal
   | IntegerSemantics Integer
@@ -138,11 +140,13 @@ data ValueSemantics
   | SkipSemantics ValueSemantics
   | RangeConcatenationSemantics [Range.SuperEllipsisRangeDescription]
   | ConcatenationSemantics [ValueSemantics]
-  | AsciiStringSemantics String
-  | IdentifierExpressionSemantics String
-  | ToStringSemantics ValueSemantics
-  | TemplateSemantics ValueSemantics
-  | DependentSumSemantics
+  | NonEmptyStringSemantics NonEmptyDatraString
+  | StringFederationSemantics StringLang
+  | StringTemplateSemantics [Either NonEmptyDatraString ValueSemantics]
+  | IdentifierExpressionSemantics NonEmptyDatraString
+  | IdentifierFederationSemantics NonEmptyStringLang
+  | ListSemantics ValueSemantics
+  | StreamSemantics ValueSemantics
   | DependentArgumentTypeSemantics
       IdentifierDependency
       ValueSemantics
@@ -179,7 +183,7 @@ data CanonicalResult
   | CanonicalDeclarationExpressionType
   | CanonicalNativeDependentDeclarationBranch
       NativeDeclarationHook
-      [Either String Natural]
+      [Either NonEmptyDatraString Natural]
       [(Maybe String, CanonicalResult, CanonicalResult)]
   | CanonicalExplicit Natural Ordinal
   | CanonicalInteger Integer
@@ -197,11 +201,13 @@ data CanonicalResult
   | CanonicalSkip CanonicalResult
   | CanonicalRangeConcatenation [Range.SuperEllipsisRangeDescription]
   | CanonicalConcatenation [CanonicalResult]
-  | CanonicalAsciiString String
-  | CanonicalIdentifierExpression String
-  | CanonicalToString CanonicalResult
-  | CanonicalTemplate CanonicalResult
-  | CanonicalDependentSum
+  | CanonicalNonEmptyString NonEmptyDatraString
+  | CanonicalStringFederation StringLang
+  | CanonicalStringTemplate [Either NonEmptyDatraString CanonicalResult]
+  | CanonicalIdentifierExpression NonEmptyDatraString
+  | CanonicalIdentifierFederation NonEmptyStringLang
+  | CanonicalList CanonicalResult
+  | CanonicalStream CanonicalResult
   | CanonicalSimpleIdentifierType
       { canonicalIdentifierString :: String
       , canonicalSimpleIdentifierTypeAnnotation :: CanonicalResult
@@ -246,8 +252,9 @@ canonicalResultComparable value = case value of
   CanonicalEither left right -> comparable left && comparable right
   CanonicalSkip payload -> comparable payload
   CanonicalConcatenation members -> all comparable members
-  CanonicalToString source -> comparable source
-  CanonicalTemplate source -> comparable source
+  CanonicalStringTemplate segments -> all (either (const True) comparable) segments
+  CanonicalList element -> comparable element
+  CanonicalStream element -> comparable element
   CanonicalSimpleIdentifierType _ annotation -> comparable annotation
   CanonicalDependentArgumentType identity underlying ->
     nameIdentityComparable identity && comparable underlying
@@ -310,13 +317,16 @@ canonicalResult semantics =
       CanonicalRangeConcatenation descriptions
     ConcatenationSemantics members ->
       CanonicalConcatenation (map recur members)
-    AsciiStringSemantics characters -> CanonicalAsciiString characters
+    NonEmptyStringSemantics text -> CanonicalNonEmptyString text
+    StringFederationSemantics lang -> CanonicalStringFederation lang
+    StringTemplateSemantics segments ->
+      CanonicalStringTemplate (map (fmap recur) segments)
     IdentifierExpressionSemantics identifier ->
       CanonicalIdentifierExpression identifier
-    ToStringSemantics source -> CanonicalToString (recur source)
-    TemplateSemantics source ->
-      CanonicalTemplate (recur source)
-    DependentSumSemantics -> CanonicalDependentSum
+    IdentifierFederationSemantics lang ->
+      CanonicalIdentifierFederation lang
+    ListSemantics element -> CanonicalList (recur element)
+    StreamSemantics element -> CanonicalStream (recur element)
     DependentArgumentTypeSemantics dependency underlying isTotal ->
       let underlyingResult = recur underlying
       in case dependency of

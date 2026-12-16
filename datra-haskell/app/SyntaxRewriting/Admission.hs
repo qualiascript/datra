@@ -36,15 +36,14 @@ import DatraTypes
   , DeclarationSourceWitness (..)
   , InterpretedValue
   , InterpretingError (UnknownIdentifier)
-  , PreparedDependentDeclaration (..)
   , ValuePresentation (DeclarationPresentation)
-  , canonicalTemplateText
   , declarationExpressionTypeValue
   , interpretedCanonicalValueWitness
   , interpretedDatraType
   , interpretedDeclarationExpression
   , interpretedValuePresentation
   , isBlockCaptureTarget
+  , projectDeclarationSourceName
   , withValuePresentation
   )
 import DatraTypes.Scope
@@ -149,7 +148,7 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
         applyStep currentValue modifier = do
           branch <- lookup modifier branchesByModifier
           rendered <- either (const Nothing) Just
-            (canonicalTemplateText (preparedDeclarationTemplate branch) [currentValue])
+            (projectDeclarationSourceName (DeclarationSourceWitness 0 branch [currentValue]))
           pure
             (withValuePresentation
               (DeclarationPresentation (SimpleIdentifierString rendered))

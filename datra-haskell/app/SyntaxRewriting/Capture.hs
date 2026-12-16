@@ -12,14 +12,14 @@ import DatraTypes
   ( Decision (DecisionProved)
   , InterpretedValue
   , SyntaxCaptureDecision (..)
-  , asciiStringValue
   , decideValueSubfederation
   , isDeclarationExpressionTarget
-  , makeIdentifierExpression
+  , isEmptyMap
+  , makeIdentifierExpressionFromString
   , prepareSyntaxCapture
   , valueProducesIdentifiers
-  , valueProducesStrings
   )
+import DatraTypes.Strings qualified as Strings
 import StringInterpolation
   ( DeclarativeCapture (..), declarationCaptureNames
   )
@@ -51,9 +51,10 @@ prepareCapture scope extent kind expected captured
         Nothing -> CaptureRejected
         Just target
           | WholeCaptureExtent <- extent
-          , valueProducesStrings target -> case captured of
+          , Strings.valueProducesStrings target
+          , not (isEmptyMap target) -> case captured of
               IdentifierReference (SimpleIdentifierString name) ->
-                case asciiStringValue name of
+                case Strings.stringValue name of
                   Right literal
                     | DecisionProved () <- decideValueSubfederation literal target ->
                         CaptureValuePrepared (AsciiStringLiteral name) literal
@@ -61,14 +62,16 @@ prepareCapture scope extent kind expected captured
               _ -> CaptureRejected
           | valueProducesIdentifiers target -> case captured of
               IdentifierExpression {} -> CaptureRejected
-              IdentifierReference ident@(SimpleIdentifierString name) ->
-                let identifierValue = makeIdentifierExpression ident
-                in case decideValueSubfederation identifierValue target of
-                  DecisionProved () ->
-                    CaptureValuePrepared
-                      (IdentifierExpression (AsciiStringLiteral name))
-                      identifierValue
-                  _ -> CaptureRequiresSemantic
+              IdentifierReference (SimpleIdentifierString name) ->
+                case makeIdentifierExpressionFromString name of
+                  Right identifierValue ->
+                    case decideValueSubfederation identifierValue target of
+                      DecisionProved () ->
+                        CaptureValuePrepared
+                          (IdentifierExpression (AsciiStringLiteral name))
+                          identifierValue
+                      _ -> CaptureRequiresSemantic
+                  Left _ -> CaptureRejected
               _ -> CaptureRequiresSemantic
           | otherwise -> case prepareSyntaxCapture target captured of
               SyntaxCaptureAccepted prepared -> CaptureSyntaxPrepared prepared

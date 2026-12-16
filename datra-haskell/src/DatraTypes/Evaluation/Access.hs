@@ -41,7 +41,8 @@ import Evaluation.Map
   , makeAtlasExpansion
   , makeAtlasMap
   )
-import Evaluation.Construction (makeAsciiString, makeExplicit, makeFormulation)
+import DatraTypes.Strings.Value (accessStringValue, emptyStringValue)
+import Evaluation.Construction (makeExplicit, makeFormulation)
 import Evaluation.Numerical (requireIntegerLimit)
 import Evaluation.Access.RangeSelection
   ( AccessSource (..)
@@ -184,7 +185,7 @@ accessSingleValue mapValue insertionValue =
           attempts =
             [ accessValues member insertionValue
             | member <- members
-            , not (emptyMapValue member && not (emptyMapValue insertionValue))
+            , not (isEmptyMap member && not (isEmptyMap insertionValue))
             ]
       in case [value | Right value <- attempts] of
         [] -> case attempts of
@@ -206,9 +207,6 @@ accessSingleValue mapValue insertionValue =
     DependentArgumentTypeForm identifier ->
       accessDependentArgumentType mapValue identifier insertionValue
     _ -> accessFederationValues mapValue insertionValue
-  where
-    emptyMapValue value =
-      interpretedMapFinalOrderType (interpretedMap value) == finiteOrdinal 0
 
 specificationSource :: InterpretedValue -> InterpretedValue
 specificationSource value =
@@ -240,10 +238,19 @@ accessFederationValues mapValue insertionValue =
       naturalRangeAccessResult selected
     Right (ClippedRangeSelectionAccess selectionRange) ->
       accessClippedRange mapValue selectionRange
-    Right EmptyFederationAccess ->
-      finishAccess mapValue emptyInterpretedMap
+    Right EmptyFederationAccess -> emptySliceResult mapValue
     Right (SingletonFederationAccess insertion) ->
-      accessSingleton mapValue insertionValue insertion
+      case interpretedForm mapValue of
+        NonEmptyStringForm text -> accessStringValue text insertion
+        _ -> accessSingleton mapValue insertionValue insertion
+
+emptySliceResult :: InterpretedValue -> Either InterpretingError InterpretedValue
+emptySliceResult mapValue = case interpretedForm mapValue of
+  NonEmptyStringForm _ -> Right emptyStringValue
+  _ | isEmptyMap mapValue
+    , interpretedValuePresentation mapValue == interpretedValuePresentation emptyStringValue ->
+      Right emptyStringValue
+  _ -> finishAccess mapValue emptyInterpretedMap
 
 accessSingleton
   :: InterpretedValue
@@ -252,15 +259,7 @@ accessSingleton
   -> Either InterpretingError InterpretedValue
 accessSingleton mapValue insertionValue insertion = do
   selected <- accessMap (accessMapFor mapValue) insertion
-  let source = accessSource mapValue
-  case accessSelection insertionValue of
-    Just selectionRanges
-      | not (valueIsCoalition mapValue)
-          && (sourceIsRangeLike source
-          || naturalAtOrdinal
-              (someSuperEllipsisInsertionOrderType insertion) == Nothing) ->
-        finishStaticAccess mapValue selected source selectionRanges
-    _ -> finishAccess mapValue selected
+  finishSelectedAccess mapValue selected (accessSelection insertionValue)
 
 accessNaturalRanges
   :: InterpretedValue
@@ -321,7 +320,7 @@ accessClippedRange mapValue selectionRange =
   case clipDescribedRangeToOrderType
       (interpretedMapFinalOrderType (accessMapFor mapValue))
       (evaluatedDescribedRange selectionRange) of
-    Nothing -> finishAccess mapValue emptyInterpretedMap
+    Nothing -> emptySliceResult mapValue
     Just clipped -> do
       clippedRange <-
         RangeEvaluation.makeEvaluatedRangeAtWithPolicy
@@ -337,23 +336,31 @@ accessWithRange
   :: InterpretedValue
   -> EvaluatedRange
   -> Either InterpretingError InterpretedValue
-accessWithRange mapValue selectionRange = do
-  selected <-
-    accessMap
-      (accessMapFor mapValue)
-      (rangeInsertion selectionRange)
+accessWithRange mapValue selectionRange =
+  case interpretedForm mapValue of
+    NonEmptyStringForm text ->
+      accessStringValue text (rangeInsertion selectionRange)
+    _ -> do
+      selected <-
+        accessMap
+          (accessMapFor mapValue)
+          (rangeInsertion selectionRange)
+      finishSelectedAccess mapValue selected (Just [evaluatedDescribedRange selectionRange])
+
+finishSelectedAccess
+  :: InterpretedValue
+  -> InterpretedMap
+  -> Maybe [DescribedRange]
+  -> Either InterpretingError InterpretedValue
+finishSelectedAccess mapValue selected selectionRanges =
   let source = accessSource mapValue
-  if not (valueIsCoalition mapValue)
-      && (sourceIsRangeLike source
-        || naturalAtOrdinal
-            (interpretedMapFinalOrderType selected) == Nothing)
-    then
-      finishStaticAccess
-        mapValue
-        selected
-        source
-        [evaluatedDescribedRange selectionRange]
-    else finishAccess mapValue selected
+  in case selectionRanges of
+      Just ranges
+        | not (valueIsCoalition mapValue)
+            && (sourceIsRangeLike source
+              || naturalAtOrdinal (interpretedMapFinalOrderType selected) == Nothing) ->
+          finishStaticAccess mapValue selected source ranges
+      _ -> finishAccess mapValue selected
 
 finishStaticAccess
   :: InterpretedValue
@@ -426,12 +433,7 @@ finishAccess mapValue selected = do
             then TotalInterpretedMap
             else NonTotalInterpretedMap)
           semantics
-  pure
-    (case interpretedForm mapValue of
-      AsciiStringForm _ ->
-        maybe ordinaryResult makeAsciiString
-          (asciiStringFromInterpretedMap selected)
-      _ -> ordinaryResult)
+  pure ordinaryResult
   where
     selectedValueList cardinality =
       fmap sequence . traverse
@@ -492,7 +494,6 @@ accessMap
   -> SomeSuperEllipsisInsertion
   -> Either InterpretingError InterpretedMap
 accessMap sourceMap insertion
-  | sourceOrderType == finiteOrdinal 0 = Right emptyInterpretedMap
   | insertionOrderType == finiteOrdinal 0 = Right emptyInterpretedMap
   | otherwise = do
       Bifunctor.first AccessRejected

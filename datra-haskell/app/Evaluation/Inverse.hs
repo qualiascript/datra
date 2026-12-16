@@ -16,6 +16,7 @@ import Data.Map.Strict qualified as Map
 import Data.Monoid (Any (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
+import DatraTypes.Strings qualified as Strings
 import DatraLanguage.AST
   ( DeclarationBranchReference (..)
   , DependentDeclaration
@@ -25,6 +26,7 @@ import DatraLanguage.AST
   , StringTemplateInterpolation (..)
   , literalIdentifierName
   , simpleIdentifierStringText
+  , stringTemplateBodySegments
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
@@ -256,16 +258,18 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
     go (MapSequence entries) = do
       invs <- traverse go entries
       pure (orderedProductSlotInverter <$> sequence invs)
-    go (StringTemplate parts) = do
-      resolved <- traverse resolveTemplatePart parts
+    go (StringTemplate body) = do
+      resolved <- traverse resolveTemplatePart (stringTemplateBodySegments body)
       case sequence resolved of
         Nothing -> Right Nothing
-        Just nonEmptyParts -> Just <$> stringTemplateSlotInverter nonEmptyParts
+        Just nonEmptyPieces -> do
+          compiled <- Strings.compileStringTemplate pure nonEmptyPieces
+          Just <$> stringTemplateSlotInverter compiled
       where
-        resolveTemplatePart (StringTemplateInterpolation (AsciiStringLiteral lit)) =
-          Right (Just (Left lit))
-        resolveTemplatePart (StringTemplateInterpolation inner) =
-          fmap Right <$> go inner
+        resolveTemplatePart (TemplateLiteral lit) =
+          Just . Strings.TemplateLiteralPiece <$> Strings.validateDatraString lit
+        resolveTemplatePart (TemplateInterpolation inner) =
+          fmap (\inv -> Strings.TemplateCapturePiece inv inv) <$> go inner
     -- Temporary primitive-insertion bridge for ad-hoc super-ellipsis ranges.
     go (SuperEllipsisRange lower upper) = do
       mLower <- go lower

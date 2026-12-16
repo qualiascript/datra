@@ -13,11 +13,10 @@ import DatraTypes.Scope
 import Evaluation.Expression
   ( executeExpressionBlockAt
   , executeExpressionInScopeAt
-  , evaluateScopedDeclarationValue
+  , evaluateSingletonDeclarationValue
   )
 import Evaluation.Scope
-  ( dependentDeclarationSingletonName
-  , dependentDeclarationsForValue
+  ( dependentDeclarationsForValue
   , extendImportedDependentDeclarations
   )
 
@@ -44,24 +43,29 @@ prepareModule mode base (ModuleSource path expression) = do
     (childEvaluationIdentity 0 identity) base expression
   declarations <- dependentDeclarationsForValue yielded
   selected <- case declarationGroupMembers declarations of
-    [declaration] | Just name <- dependentDeclarationSingletonName declaration -> do
-      value <- evaluateScopedDeclarationValue declaration name
-      prepared <- case interpretedExpressionBlock value of
-        Nothing -> Right value
-        Just block ->
-          executeExpressionBlockAt (childEvaluationIdentity 1 identity)
-            base [] block
-      case mode of
-        UnqualifiedModuleImport -> dependentDeclarationsForValue prepared
-        QualifiedModuleImport -> pure (retainPreparedWrapper declarations declaration prepared)
-    _ -> case mode of
-      QualifiedModuleImport -> Right declarations
-      UnqualifiedModuleImport -> Left
-        (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)
+    [declaration] -> do
+      singletonValue <- evaluateSingletonDeclarationValue declaration
+      case singletonValue of
+        Just value -> do
+          prepared <- case interpretedExpressionBlock value of
+            Nothing -> Right value
+            Just block ->
+              executeExpressionBlockAt (childEvaluationIdentity 1 identity)
+                base [] block
+          case mode of
+            UnqualifiedModuleImport -> dependentDeclarationsForValue prepared
+            QualifiedModuleImport -> pure (retainPreparedWrapper declarations declaration prepared)
+        Nothing -> fallbackDeclarations declarations
+    _ -> fallbackDeclarations declarations
   pure PreparedModule
     { preparedModuleIdentity = path
     , preparedModuleDeclarations = selected
     }
+  where
+    fallbackDeclarations declarations = case mode of
+      QualifiedModuleImport -> Right declarations
+      UnqualifiedModuleImport -> Left
+        (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)
 
 retainPreparedWrapper
   :: DeclarationGroup

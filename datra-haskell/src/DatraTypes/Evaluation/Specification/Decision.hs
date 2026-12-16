@@ -1,8 +1,6 @@
 -- | Internal decision type shared by specification procedures.
 module Evaluation.Specification.Decision
   ( Decision (..)
-  , StringImage (..)
-  , mapStringImage
   , decideAll
   , decideAny
   , mapDecision
@@ -15,22 +13,8 @@ data Decision proof
   | DecisionUndecidable
   deriving (Eq, Show)
 
--- | An image's decision procedure retains its own membership witness.
-data StringImage witness = StringImage
-  { finiteStringImageKeys :: Maybe [String]
-  , stringImagePrefix :: String
-  , stringImageSuffix :: String
-  , stringImageRequiredLiterals :: [String]
-  , stringImageAllowedCharacter :: Maybe (Char -> Bool)
-  , selectStringImageMember :: String -> Decision witness
-  }
-
-instance Functor StringImage where
-  fmap = mapStringImage
-
-mapStringImage :: (left -> right) -> StringImage left -> StringImage right
-mapStringImage transform image =
-  image { selectStringImageMember = mapDecision transform . selectStringImageMember image }
+instance Functor Decision where
+  fmap = mapDecision
 
 decideAll :: [Decision proof] -> Decision [proof]
 decideAll decisions

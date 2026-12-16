@@ -12,14 +12,17 @@ module Evaluation.Declaration.Admission
   , requireDisjointAlternatives
   , prepareDeclarationNameImage
   , selectAdmittedDeclarationName
-  , skeletonImage
+  , skeletonLang
   ) where
 
+import Control.Applicative ((<|>))
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (isJust)
 import DatraLanguage.AST
-  ( Expression (StringTemplate)
+  ( Expression
   , StringTemplateInterpolation
+  , stringTemplateExpression
   )
 import DatraTypes
   ( DeclarationNameEvidence (..)
@@ -29,17 +32,15 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (..)
   , NameOverlap (..)
-  , PreparedDependentDeclaration (preparedDeclarationTemplate)
-  , StringImage (..)
+  , PreparedDependentDeclaration (..)
   , checkDistinctPairs
-  , decideStringImageOverlap
-  , prepareTemplateNameImage
-  , requireDisjointImageOverlap
+  , identifierLangOverlap
+  , identifierOverlap
   , requireDisjointNameOverlap
-  , selectStringImageMember
   )
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope (ScopedDependentDeclaration)
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Expression.Template (requireNameWitness)
 import Evaluation.Scope
@@ -48,7 +49,6 @@ import Evaluation.Scope
   )
 import Numeric.Natural (Natural)
 import StringInterpolation (declarationNameSegment)
-import StringInterpolation.Exact (matchesExactSkeleton)
 
 -- | Whether a declaration participates in frame-wide pairwise string-name
 -- disjointness (ordinary declarations) or skips pairwise stringification at
@@ -68,9 +68,12 @@ data DeclarationNameAlternatives = DeclarationNameAlternatives
 
 data DeclarationNameAlternative = DeclarationNameAlternative
   { writtenNameAlternative :: Expression
-  , nameAlternativeSkeleton :: StringImage ()
+  , nameAlternativeSkeleton :: Strings.StringLang
   , preparedNameBranch :: Either InterpretingError PreparedDependentDeclaration
-  , preparedNameImage :: Either InterpretingError (StringImage [InterpretedValue])
+  , preparedNameLang :: Either InterpretingError Strings.NonEmptyStringLang
+  , matchNameCandidate
+      :: Strings.NonEmptyDatraString
+      -> Either InterpretingError (Decision [InterpretedValue])
   }
 
 declarationAdmissionKindFor :: ScopedDependentDeclaration -> DeclarationAdmissionKind
@@ -87,12 +90,25 @@ declarationNameAlternatives kind evaluate =
   DeclarationNameAlternatives kind . map alternative
   where
     alternative parts =
-      let prepared = prepareDependentDeclarationBranchWith evaluate parts
+      let partList = NonEmpty.toList parts
+          prepared = prepareDependentDeclarationBranchWith evaluate parts
+          (nameLang, matchCandidate) = case prepared of
+            Left failure -> (Left failure, const (Left failure))
+            Right (LiteralDeclarationBranch literal) ->
+              ( Right (Strings.nonEmptyLangLiteral literal)
+              , \candidate -> Right (if candidate == literal then DecisionProved [] else DecisionRefuted)
+              )
+            Right (ParameterizedDeclarationBranch _ template) ->
+              let image = Strings.prepareTemplateIdentifierImage template
+              in ( Strings.nonEmptyFederationLang <$> image
+                 , \candidate -> flip Strings.nonEmptyFederationMember candidate <$> image
+                 )
       in DeclarationNameAlternative
-        (StringTemplate parts)
-        (skeletonImage (NonEmpty.toList parts))
+        (stringTemplateExpression partList)
+        (skeletonLang partList)
         prepared
-        (prepared >>= prepareTemplateNameImage . preparedDeclarationTemplate)
+        nameLang
+        matchCandidate
 
 -- | Admit an ordered lexical frame using the shared name-image evidence.
 admitDeclarationNames
@@ -106,11 +122,6 @@ admitDeclarationNames evaluate = admitDeclarationNameAlternatives . map alternat
       (evaluate declaration)
       (scopedIdentifierBranches declaration)
 
--- | Compare the written alternatives within and across the ordinary
--- declarations of one frame. @rule@ declarations still receive lazy
--- 'DeclarationNameEvidence' so projections and concrete lookup share the same
--- witness path, without requiring static stringification of syntax-category,
--- optional-prefix, or non-stringifiable rule templates.
 admitDeclarationNameAlternatives
   :: [DeclarationNameAlternatives] -> Either InterpretingError [DeclarationNameEvidence]
 admitDeclarationNameAlternatives declarations = do
@@ -140,52 +151,50 @@ checkNameAlternatives
   -> DeclarationNameAlternative
   -> Either InterpretingError ()
 checkNameAlternatives left right =
-  case decideStringImageOverlap (nameAlternativeSkeleton left) (nameAlternativeSkeleton right) of
+  case skeletonOverlap (nameAlternativeSkeleton left) (nameAlternativeSkeleton right) of
     DecisionUndecidable -> refine
-    decision -> requireDisjointImageOverlap providers decision
+    decision -> requireDisjointNameOverlap decision (Just providers)
   where
     providers = (writtenNameAlternative left, writtenNameAlternative right)
-    refine = case preparedNameImage left of
-      Right leftImage
-        | DecisionRefuted <- decideStringImageOverlap leftImage (nameAlternativeSkeleton right) ->
+    skeletonOverlap leftSkel rightSkel =
+      case Strings.langOverlapWitness leftSkel rightSkel of
+        DecisionRefuted -> DecisionRefuted
+        DecisionProved witness
+          | isJust (Strings.langSingleLiteral leftSkel)
+          , isJust (Strings.langSingleLiteral rightSkel) ->
+              DecisionProved (Strings.nonEmptyStringToText <$> witness)
+          | otherwise -> DecisionUndecidable
+        DecisionUndecidable -> DecisionUndecidable
+    refine = case preparedNameLang left of
+      Right leftLang
+        | DecisionRefuted <- identifierOverlap leftLang (nameAlternativeSkeleton right) ->
             Right ()
-        | otherwise -> case preparedNameImage right of
-            Right rightImage -> requireDisjointImageOverlap providers
-              (decideStringImageOverlap leftImage rightImage)
+        | otherwise -> case preparedNameLang right of
+            Right rightLang -> requireDisjointNameOverlap
+              (identifierLangOverlap leftLang rightLang)
+              (Just providers)
             Left failure -> unavailable failure
-      Left leftFailure -> case preparedNameImage right of
-        Right rightImage
-          | DecisionRefuted <- decideStringImageOverlap (nameAlternativeSkeleton left) rightImage ->
+      Left leftFailure -> case preparedNameLang right of
+        Right rightLang
+          | DecisionRefuted <- identifierOverlap rightLang (nameAlternativeSkeleton left) ->
               Right ()
         Left rightFailure
           | AmbiguousStringTemplate <- leftFailure -> unavailable rightFailure
         _ -> unavailable leftFailure
 
     unavailable AmbiguousStringTemplate =
-      requireDisjointNameOverlap providers DecisionUndecidable
+      requireDisjointNameOverlap DecisionUndecidable (Just providers)
     unavailable failure = Left failure
 
-skeletonImage :: [StringTemplateInterpolation Expression] -> StringImage ()
-skeletonImage parts = StringImage
-  (pure <$> exactName)
-  (concat (leadingLiterals segments))
-  (concat (reverse (leadingLiterals (reverse segments))))
-  [literal | Right literal <- segments, not (null literal)]
-  Nothing
-  select
-  where
-    segments = map declarationNameSegment parts
-    exactName = either (const Nothing) (Just . concat) (sequence segments)
-    leadingLiterals (Right literal : rest) = literal : leadingLiterals rest
-    leadingLiterals _ = []
-    select key = case exactName of
-      Just name | key == name -> DecisionProved ()
-      Nothing | matchesExactSkeleton declarationNameSegment parts key -> DecisionUndecidable
-      _ -> DecisionRefuted
+skeletonLang :: [StringTemplateInterpolation Expression] -> Strings.StringLang
+skeletonLang parts =
+  Strings.declarationSkeletonLang
+    [ case declarationNameSegment part of
+        Right literal -> Left literal
+        Left _ -> Right ()
+    | part <- parts
+    ]
 
--- | Require the same disjointness evidence as block admission for ordinary
--- declarations, then expose the inverse of the whole declaration. An exact
--- query prepares only the alternatives whose skeleton can accept that name.
 prepareDeclarationNameImage
   :: DeclarationNameAlternatives
   -> Either InterpretingError DeclarationNameSelector
@@ -196,25 +205,22 @@ prepareDeclarationNameImage declaration = do
   pure (selectAdmittedDeclarationName declaration)
 
 -- | Concrete string lookup over a declaration's alternatives.
---
--- Non-matching skeletons are refuted in O(1) without forcing schemas.
--- Matching skeletons strictly demand 'preparedNameImage' so temporary
--- stringification boundaries propagate explicitly rather than looking absent.
--- For 'RuleDeclarationAdmission', remaining branches continue to be checked
--- after a match so intra-@rule@ branch collisions report 'OverlappingNames'.
+-- Empty keys are rejected immediately because declaration names are strictly nonempty.
 selectAdmittedDeclarationName :: DeclarationNameAlternatives -> DeclarationNameSelector
 selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
-  recover Nothing Nothing (zip [0 ..] branches)
+  case Strings.nonEmptyFromText key of
+    Just candidate -> recover candidate Nothing Nothing (zip [0 ..] branches)
+    Nothing -> Right Nothing
   where
-    recover selected undecidable [] = case selected of
+    recover _ selected undecidable [] = case selected of
       Just (witness, _) -> Right (Just witness)
       Nothing -> requireNameWitness (maybe DecisionRefuted (const DecisionUndecidable) undecidable)
-    recover selected undecidable ((branchOrdinal, alternative) : remaining)
-      | DecisionRefuted <- selectStringImageMember (nameAlternativeSkeleton alternative) key =
-          recover selected undecidable remaining
+    recover candidate selected undecidable ((branchOrdinal, alternative) : remaining)
+      | DecisionRefuted <- Strings.langMember (nameAlternativeSkeleton alternative) (Just candidate) =
+          recover candidate selected undecidable remaining
       | otherwise = do
-          image <- preparedNameImage alternative
-          case selectStringImageMember image key of
+          matched <- matchNameCandidate alternative candidate
+          case matched of
             DecisionProved values -> case (kind, selected, undecidable) of
               (_, Just (_, firstWritten), _) ->
                 overlap firstWritten (writtenNameAlternative alternative)
@@ -226,13 +232,13 @@ selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
               (RuleDeclarationAdmission, Nothing, Nothing) -> do
                 branch <- preparedNameBranch alternative
                 let witness = DeclarationSourceWitness branchOrdinal branch values
-                recover (Just (witness, writtenNameAlternative alternative)) undecidable remaining
-            DecisionRefuted -> recover selected undecidable remaining
+                recover candidate (Just (witness, writtenNameAlternative alternative)) undecidable remaining
+            DecisionRefuted -> recover candidate selected undecidable remaining
             DecisionUndecidable -> case selected of
               Just (_, firstWritten) ->
                 overlap firstWritten (writtenNameAlternative alternative)
               Nothing ->
-                recover selected (Just (maybe (writtenNameAlternative alternative) id undecidable)) remaining
+                recover candidate selected (undecidable <|> Just (writtenNameAlternative alternative)) remaining
 
     overlap leftWritten rightWritten =
       Left (OverlappingNames (NameOverlap (Just key) (Just (leftWritten, rightWritten))))

@@ -1,16 +1,15 @@
--- | Central dispatch for inclusion between evaluated Datra types.
+-- | Central algebraic dispatch for inclusion between evaluated Datra types.
 module Evaluation.Specification.Subfederation
   ( decideValueSubfederation
   , requireValueSubfederation
-  , IdentifierNameDisjointness (..)
-  , identifierNameDisjointness
-  , identifierNameImage
   ) where
 
 import AtlasMapFederationExpression
   ( AtlasMapFederationDecision (..)
   , AtlasMapFederationExpression (..)
   )
+import DatraTypes.Strings.Internal.Lang (langIsSubset, nonEmptyLangToLang)
+import DatraTypes.Strings.Value (stringLanguageOf)
 import Evaluation.Error
   ( AtlasMapFederationOperation (AtlasMapFederationSubfederation)
   , AtlasMapFederationRefutation
@@ -20,42 +19,14 @@ import Evaluation.Error
   , InterpretingError (AtlasMapFederationOperationUndecidable)
   )
 import Evaluation.Federation (requireFederationDecision)
-import Evaluation.Identifier (evaluatedIdentifierType, identifierObservedNames)
-import Evaluation.Specification.Composition (evaluatedStringNameImage)
+import Evaluation.Identifier (identifierExpressionLang)
+import Evaluation.LimitRange (integerLimitRangeIsSubfederationOf)
 import Evaluation.Specification.Decision
-import Evaluation.Specification.String (acceptsAllAsciiStrings, valueProducesStrings)
 import Evaluation.TypeFamily
   ( TypeFamilyOperations (decideTypeFamilySubfederation)
   , typeFamilyOperations
   )
 import Evaluation.Value
-
--- | Whether one literal identifier name can occur anywhere in an evaluated
--- identifier family. Generic-scope validation deliberately distinguishes an
--- undecidable family from a proven-disjoint one: failing to find one witness
--- is not a proof that moving a generic into the domain prefix is safe.
-data IdentifierNameDisjointness
-  = IdentifierNameDisjoint
-  | IdentifierNameOverlap
-  | IdentifierNameDisjointnessUndecidable
-  deriving (Eq, Show)
-
-identifierNameDisjointness
-  :: String
-  -> InterpretedValue
-  -> IdentifierNameDisjointness
-identifierNameDisjointness candidate value =
-  case identifierNameImage value of
-    Nothing -> IdentifierNameDisjointnessUndecidable
-    Just image -> case selectStringImageMember image candidate of
-      DecisionProved () -> IdentifierNameOverlap
-      DecisionRefuted -> IdentifierNameDisjoint
-      DecisionUndecidable -> IdentifierNameDisjointnessUndecidable
-
-identifierNameImage :: InterpretedValue -> Maybe (StringImage ())
-identifierNameImage value = do
-  names <- evaluatedIdentifierType value >>= identifierObservedNames
-  pure (fmap (const ()) (evaluatedStringNameImage names))
 
 decideValueSubfederation
   :: InterpretedValue
@@ -68,51 +39,48 @@ decideValueSubfederation source target
   | Just _ <- interpretedFunction source
   , Just _ <- interpretedFunction target =
       decideTypeFamilySubfederation
-        (typeFamilyOperations
-          (datraTypeFamily (interpretedDatraType target)))
-      decideValueSubfederation
+        (typeFamilyOperations (datraTypeFamily (interpretedDatraType target)))
+        decideValueSubfederation
         source
         target
-
-  | valuesProveEqual source target =
-      DecisionProved ()
-  | acceptsAllAsciiStrings target, valueProducesStrings source = DecisionProved ()
+  | valuesProveEqual source target = DecisionProved ()
+  | Just included <- integerLimitRangeIsSubfederationOf source target =
+      if included then DecisionProved () else DecisionRefuted
+  | Just sourceLang <- stringLanguageOf source
+  , Just targetLang <- stringLanguageOf target =
+      langIsSubset sourceLang targetLang
+  | Just sourceIdLang <- identifierExpressionLang source
+  , Just targetIdLang <- identifierExpressionLang target =
+      langIsSubset (nonEmptyLangToLang sourceIdLang) (nonEmptyLangToLang targetIdLang)
   | Just sourceDependent <- dependentSumView source
   , Just targetDependent <- dependentSumView target
-  , ListDependentSum sourceElement <-
-      evaluatedDependentSumStructure sourceDependent
-  , ListDependentSum targetElement <-
-      evaluatedDependentSumStructure targetDependent =
+  , ListDependentSum sourceElement <- evaluatedDependentSumStructure sourceDependent
+  , ListDependentSum targetElement <- evaluatedDependentSumStructure targetDependent =
       decideValueSubfederation sourceElement targetElement
   | Just sourceDependent <- dependentSumView source
   , Just targetDependent <- dependentSumView target
-  , StreamDependentSum sourceElement <-
-      evaluatedDependentSumStructure sourceDependent
-  , StreamDependentSum targetElement <-
-      evaluatedDependentSumStructure targetDependent =
+  , StreamDependentSum sourceElement <- evaluatedDependentSumStructure sourceDependent
+  , StreamDependentSum targetElement <- evaluatedDependentSumStructure targetDependent =
       decideValueSubfederation sourceElement targetElement
+  | EitherForm alternatives <- interpretedForm source =
+      mapDecision (const ())
+        (decideAll
+          [ decideValueSubfederation (evaluatedEitherLeft alternatives) target
+          , decideValueSubfederation (evaluatedEitherRight alternatives) target
+          ])
   | Just dependent <- dependentSumView target =
       case evaluatedDependentSumSpecify dependent source of
         Right _ -> DecisionProved ()
-        Left (AtlasMapFederationOperationUndecidable _) ->
-          DecisionUndecidable
+        Left (AtlasMapFederationOperationUndecidable _) -> DecisionUndecidable
         Left _ -> DecisionRefuted
-  | EitherForm alternatives <- interpretedForm target
-  , eitherContainsDependentSum alternatives =
+  | EitherForm alternatives <- interpretedForm target =
       decideAny
-        [ decideValueSubfederation source alternative
-        | alternative <- flattenEither target
+        [ decideValueSubfederation source (evaluatedEitherLeft alternatives)
+        , decideValueSubfederation source (evaluatedEitherRight alternatives)
         ]
-  | EitherForm alternatives <- interpretedForm source
-  , isFunctionFamily source =
-      decideAllEitherAlternatives alternatives target
-  | EitherForm alternatives <- interpretedForm target
-  , isFunctionFamily target =
-      decideAnyEitherAlternative source alternatives
   | otherwise =
       decideTypeFamilySubfederation
-        (typeFamilyOperations
-          (datraTypeFamily (interpretedDatraType target)))
+        (typeFamilyOperations (datraTypeFamily (interpretedDatraType target)))
         decideValueSubfederation
         source
         target
@@ -143,55 +111,7 @@ productFederationFormsConflict
   -> InterpretedValue
   -> Bool
 productFederationFormsConflict left right =
-  case
-      ( interpretedAtlasMapFederation left
-      , interpretedAtlasMapFederation right
-      ) of
-    (SequentialAtlasMapFederation _, ConcatenatedAtlasMapFederation _ _) ->
-      True
-    (ConcatenatedAtlasMapFederation _ _, SequentialAtlasMapFederation _) ->
-      True
+  case (interpretedAtlasMapFederation left, interpretedAtlasMapFederation right) of
+    (SequentialAtlasMapFederation _, ConcatenatedAtlasMapFederation _ _) -> True
+    (ConcatenatedAtlasMapFederation _ _, SequentialAtlasMapFederation _) -> True
     _ -> False
-
-eitherContainsDependentSum :: EvaluatedEither -> Bool
-eitherContainsDependentSum alternatives =
-  any isDependentSum
-    (flattenEither (evaluatedEitherLeft alternatives)
-      <> flattenEither (evaluatedEitherRight alternatives))
-  where
-    isDependentSum value =
-      case interpretedForm value of
-        DependentSumForm _ -> True
-        _ -> False
-
-flattenEither :: InterpretedValue -> [InterpretedValue]
-flattenEither value =
-  case interpretedForm value of
-    EitherForm alternatives ->
-      flattenEither (evaluatedEitherLeft alternatives)
-        <> flattenEither (evaluatedEitherRight alternatives)
-    _ -> [value]
-
--- Function alternatives are handled before family dispatch because the
--- enclosing Either is structural while every member has function behavior.
-decideAllEitherAlternatives
-  :: EvaluatedEither
-  -> InterpretedValue
-  -> Decision ()
-decideAllEitherAlternatives source target =
-  mapDecision
-    (const ())
-    (decideAll
-      [ decideValueSubfederation (evaluatedEitherLeft source) target
-      , decideValueSubfederation (evaluatedEitherRight source) target
-      ])
-
-decideAnyEitherAlternative
-  :: InterpretedValue
-  -> EvaluatedEither
-  -> Decision ()
-decideAnyEitherAlternative source target =
-  decideAny
-    [ decideValueSubfederation source (evaluatedEitherLeft target)
-    , decideValueSubfederation source (evaluatedEitherRight target)
-    ]

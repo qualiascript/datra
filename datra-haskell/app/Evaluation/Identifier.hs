@@ -1,30 +1,27 @@
 module Evaluation.Identifier
-  ( IdentifierNameRule (..)
-  , interpretIdentifierExpression
+  ( interpretIdentifierExpression
   , interpretSimpleDependentArgument
   , interpretDependentArgumentName
   , interpretDependentArgumentNameFamily
-  , identifierNameRuleEvidence
   ) where
 
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt), contextualSurfaceName, isContextualAccessOf )
-import DatraLanguage.Identifier (isIdentifierValue)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
 import Evaluation.Scope.Protection (runProtected1)
 
 -- | Whether a structurally inspectable dependent argument name rule is static
 -- or depends on the contextual witness @it@.
-data IdentifierNameRule
+data SourceIdentifierNameRule
   = StaticIdentifierNameRule Expression
   | DependentIdentifierNameRule Expression
   deriving (Eq, Show)
 
 -- | A structural identity is available when all free reads are of the
 -- supplied witness.
-identifierNameRuleEvidence :: Expression -> Maybe IdentifierNameRule
+identifierNameRuleEvidence :: Expression -> Maybe SourceIdentifierNameRule
 identifierNameRuleEvidence source =
   let normalized = normalizeExpression source
   in (\depends -> if depends
@@ -56,26 +53,22 @@ identifierNameRuleEvidence source =
       where
         children = or <$> traverse readsWitness (expressionChildren expressionValue)
 
+-- | Single authority for evaluating @$expr@ into a strictly nonempty
+-- identifier expression or identifier federation.
 interpretIdentifierExpression
   :: Interpreter
   -> Expression
   -> Either InterpretingError InterpretedValue
-interpretIdentifierExpression interpret body = case body of
-  AsciiStringLiteral name ->
-    Right (makeIdentifierExpression (SimpleIdentifierString name))
-  _ -> do
-    value <- interpret body
-    case interpretedSemanticResult value of
-      CanonicalAsciiString name -> Right
-        (makeIdentifierExpression (SimpleIdentifierString name))
-      _ -> Left (LookupRequiresString (interpretedValueKind value))
+interpretIdentifierExpression interpret body =
+  interpret body >>= identifierValueFromStringValue
 
 interpretSimpleDependentArgument
   :: ScopeActivation
   -> String
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-interpretSimpleDependentArgument protection identifierString typeAnnotation =
+interpretSimpleDependentArgument protection identifierString typeAnnotation = do
+  _ <- makeIdentifierExpressionFromString identifierString
   runProtected1 protection typeAnnotation $ \actualAnnotation ->
     Right (simpleIdentifierTypeValue identifierString actualAnnotation)
 
@@ -100,12 +93,17 @@ interpretDependentArgumentNameFamily
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 interpretDependentArgumentNameFamily protection evaluateInItScope body typeAnnotation = do
-  let nameFamily supplied = evaluateInItScope supplied body
+  let nameFamily supplied = do
+        raw <- evaluateInItScope supplied body
+        _ <- identifierValueFromStringValue raw
+        Right raw
   identifier <- nameFamily typeAnnotation
-  case (identifierNameRuleEvidence body, interpretedSemanticResult identifier) of
-    (Just (StaticIdentifierNameRule _), CanonicalAsciiString identifierString)
-      | isIdentifierValue identifierString ->
-          interpretSimpleDependentArgument protection identifierString typeAnnotation
+  let simpleStaticName = do
+        evaluated <- either (const Nothing) Just (identifierValueFromStringValue identifier)
+        identifierExpressionLang evaluated >>= identifierSingletonSimpleName
+  case (identifierNameRuleEvidence body, simpleStaticName) of
+    (Just (StaticIdentifierNameRule _), Just identifierString) ->
+      interpretSimpleDependentArgument protection identifierString typeAnnotation
     (Just (StaticIdentifierNameRule _), _) ->
       Right (identifierTemplateTypeValue identifier typeAnnotation)
     (Just (DependentIdentifierNameRule ruleExpression), _) ->

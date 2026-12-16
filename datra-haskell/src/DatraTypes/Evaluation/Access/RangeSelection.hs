@@ -12,7 +12,6 @@ module Evaluation.Access.RangeSelection
   , rangeAccessDescriptions
   ) where
 
-import Data.Char (ord)
 import Data.Maybe (fromMaybe)
 import DatraOrdinal
   ( Ordinal
@@ -106,14 +105,11 @@ accessSource value
       combineAccessSources
         (map semanticAccessSource
           (interpretedMapComponents (interpretedMap value)))
-    AsciiStringForm characters ->
-      ordinarySource
-        (map
-          (singletonDescribedRange 1 . finiteOrdinal . fromIntegral . ord)
-          characters)
+    NonEmptyStringForm _ -> ordinarySource []
+    StringFederationForm _ -> ordinarySource []
+    StringTemplateForm _ -> ordinarySource []
     IdentifierExpressionForm _ -> ordinarySource []
-    ToStringForm -> ordinarySource []
-    TemplateForm _ -> ordinarySource []
+    IdentifierFederationForm _ -> ordinarySource []
     SpecificationForm _ -> ordinarySource []
     AssignmentForm _ -> ordinarySource []
     DependentArgumentTypeForm _ -> ordinarySource []
@@ -208,20 +204,18 @@ semanticAccessSource semantics =
       rangeSource (map describedRangeFromDescription descriptions)
     ConcatenationSemantics members ->
       combineAccessSources (map semanticAccessSource members)
-    AsciiStringSemantics characters ->
-      ordinarySource
-        (map
-          (singletonDescribedRange 1 . finiteOrdinal . fromIntegral . ord)
-          characters)
+    NonEmptyStringSemantics _ -> ordinarySource []
+    StringFederationSemantics _ -> ordinarySource []
+    StringTemplateSemantics _ -> ordinarySource []
     IdentifierExpressionSemantics _ -> ordinarySource []
-    ToStringSemantics _ -> ordinarySource []
-    TemplateSemantics _ -> ordinarySource []
+    IdentifierFederationSemantics _ -> ordinarySource []
     MapSemantics _ components ->
       combineAccessSources (map semanticAccessSource components)
     SpecificationSemantics _ _ -> ordinarySource []
     DependentArgumentTypeSemantics _ _ _ -> ordinarySource []
     AssignmentSemantics _ _ _ -> ordinarySource []
-    DependentSumSemantics -> ordinarySource []
+    ListSemantics _ -> ordinarySource []
+    StreamSemantics _ -> ordinarySource []
     CoalizationSemantics operand -> semanticAccessSource operand
   where
     ordinarySource ranges = AccessSource ranges False Nothing

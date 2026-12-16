@@ -1,10 +1,8 @@
--- | Shared decision procedures for evaluated Atlas-map federations.
+-- | Shared concatenation and range-selection procedures for evaluated
+-- Atlas-map federations.
 module Evaluation.Federation
   ( decideFederationConcatenation
-  , decideValueConcatenation
-  , decidePrimitiveSubfederation
   , requireFederationDecision
-  , undecidableFederationOperation
   , selectNaturalRangeMember
   , selectValuedNaturalRangeMember
   , selectIntegerRangeMember
@@ -16,27 +14,14 @@ import AtlasMapFederationExpression
   , AtlasMapFederationExpression (..)
   , atlasMapFederationExpressionIsSingleton
   )
-import Evaluation.Error
 import Evaluation.Coalization (federationIsCoalized)
+import Evaluation.Error
 import Evaluation.Value
-import NaturalRange qualified
 import IntegerRange qualified
+import NaturalRange qualified
 import Numeric.Natural (Natural)
-import ValuedNaturalRange qualified
 import ValuedIntegerRange qualified
-
-decideValueConcatenation
-  :: InterpretedValue
-  -> InterpretedValue
-  -> AtlasMapFederationDecision
-       AtlasMapFederationRefutation
-       AtlasMapFederationUncertainty
-       ()
-decideValueConcatenation leftValue rightValue =
-  decideFederationConcatenation left right
-  where
-    left = interpretedAtlasMapFederation leftValue
-    right = interpretedAtlasMapFederation rightValue
+import ValuedNaturalRange qualified
 
 decideFederationConcatenation
   :: InterpretedAtlasMapFederation
@@ -58,9 +43,6 @@ decideFederationConcatenation
 decideFederationConcatenation _
     (PrimitiveAtlasMapFederation (EitherAtlasMapFederation _)) =
   AtlasMapFederationProved ()
--- Reassociation preserves already checked concatenations. Check the new
--- operand against both components instead of treating the retained tree as
--- an unknown primitive federation.
 decideFederationConcatenation left
     (ConcatenatedAtlasMapFederation first second) =
   case decideFederationConcatenation left first of
@@ -71,9 +53,6 @@ decideFederationConcatenation
   case decideFederationConcatenation first right of
     AtlasMapFederationProved () -> decideFederationConcatenation second right
     rejection -> rejection
--- Distinct constant names occupy disjoint named positions. A source-level
--- dependent name family is not nominal: different expressions may still
--- produce a common name, so differing family keys alone prove no separation.
 decideFederationConcatenation
     (PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation left))
     (PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation right))
@@ -81,151 +60,40 @@ decideFederationConcatenation
   , SimpleIdentifierDependency rightName <- evaluatedIdentifierDependency right
   , leftName /= rightName = AtlasMapFederationProved ()
 decideFederationConcatenation
-    (PrimitiveAtlasMapFederation
-      (NaturalRangeAtlasMapFederation
-        (EvaluatedNaturalRange leftRange)))
-    (PrimitiveAtlasMapFederation
-      (NaturalRangeAtlasMapFederation
-        (EvaluatedNaturalRange rightRange))) =
-  overlapDecision
-    (NaturalRange.naturalRangeOverlapWitness leftRange rightRange)
+    (PrimitiveAtlasMapFederation (NaturalRangeAtlasMapFederation (EvaluatedNaturalRange leftRange)))
+    (PrimitiveAtlasMapFederation (NaturalRangeAtlasMapFederation (EvaluatedNaturalRange rightRange))) =
+  overlapDecision (NaturalRange.naturalRangeOverlapWitness leftRange rightRange)
 decideFederationConcatenation
-    (PrimitiveAtlasMapFederation
-      (ValuedNaturalRangeAtlasMapFederation
-        (EvaluatedValuedNaturalRange leftRange)))
-    (PrimitiveAtlasMapFederation
-      (ValuedNaturalRangeAtlasMapFederation
-        (EvaluatedValuedNaturalRange rightRange))) =
-  overlapDecision
-    (ValuedNaturalRange.valuedNaturalRangesOverlapWitness
-      leftRange rightRange)
+    (PrimitiveAtlasMapFederation (ValuedNaturalRangeAtlasMapFederation (EvaluatedValuedNaturalRange leftRange)))
+    (PrimitiveAtlasMapFederation (ValuedNaturalRangeAtlasMapFederation (EvaluatedValuedNaturalRange rightRange))) =
+  overlapDecision (ValuedNaturalRange.valuedNaturalRangesOverlapWitness leftRange rightRange)
 decideFederationConcatenation
-    (PrimitiveAtlasMapFederation
-      (NaturalRangeAtlasMapFederation
-        (EvaluatedNaturalRange naturalRange)))
-    (PrimitiveAtlasMapFederation
-      (ValuedNaturalRangeAtlasMapFederation
-        (EvaluatedValuedNaturalRange valuedRange))) =
-  overlapDecision
-    (ValuedNaturalRange.valuedNaturalRangeOverlapNaturalRange
-      valuedRange naturalRange)
+    (PrimitiveAtlasMapFederation (NaturalRangeAtlasMapFederation (EvaluatedNaturalRange naturalRange)))
+    (PrimitiveAtlasMapFederation (ValuedNaturalRangeAtlasMapFederation (EvaluatedValuedNaturalRange valuedRange))) =
+  overlapDecision (ValuedNaturalRange.valuedNaturalRangeOverlapNaturalRange valuedRange naturalRange)
 decideFederationConcatenation
-    (PrimitiveAtlasMapFederation
-      (IntegerRangeAtlasMapFederation
-        (EvaluatedIntegerRange leftRange)))
-    (PrimitiveAtlasMapFederation
-      (IntegerRangeAtlasMapFederation
-        (EvaluatedIntegerRange rightRange))) =
-  integerOverlapDecision
-    (IntegerRange.integerRangeOverlapWitness leftRange rightRange)
+    (PrimitiveAtlasMapFederation (ValuedNaturalRangeAtlasMapFederation (EvaluatedValuedNaturalRange valuedRange)))
+    (PrimitiveAtlasMapFederation (NaturalRangeAtlasMapFederation (EvaluatedNaturalRange naturalRange))) =
+  overlapDecision (ValuedNaturalRange.valuedNaturalRangeOverlapNaturalRange valuedRange naturalRange)
 decideFederationConcatenation
-    (PrimitiveAtlasMapFederation
-      (ValuedIntegerRangeAtlasMapFederation
-        (EvaluatedValuedIntegerRange leftRange)))
-    (PrimitiveAtlasMapFederation
-      (ValuedIntegerRangeAtlasMapFederation
-        (EvaluatedValuedIntegerRange rightRange))) =
-  integerOverlapDecision
-    (ValuedIntegerRange.valuedIntegerRangesOverlapWitness
-      leftRange rightRange)
+    (PrimitiveAtlasMapFederation (IntegerRangeAtlasMapFederation (EvaluatedIntegerRange leftRange)))
+    (PrimitiveAtlasMapFederation (IntegerRangeAtlasMapFederation (EvaluatedIntegerRange rightRange))) =
+  integerOverlapDecision (IntegerRange.integerRangeOverlapWitness leftRange rightRange)
 decideFederationConcatenation
-    (PrimitiveAtlasMapFederation
-      (IntegerRangeAtlasMapFederation
-        (EvaluatedIntegerRange integerRange)))
-    (PrimitiveAtlasMapFederation
-      (ValuedIntegerRangeAtlasMapFederation
-        (EvaluatedValuedIntegerRange valuedRange))) =
-  integerOverlapDecision
-    (ValuedIntegerRange.valuedIntegerRangeOverlapIntegerRange
-      valuedRange integerRange)
+    (PrimitiveAtlasMapFederation (ValuedIntegerRangeAtlasMapFederation (EvaluatedValuedIntegerRange leftRange)))
+    (PrimitiveAtlasMapFederation (ValuedIntegerRangeAtlasMapFederation (EvaluatedValuedIntegerRange rightRange))) =
+  integerOverlapDecision (ValuedIntegerRange.valuedIntegerRangesOverlapWitness leftRange rightRange)
 decideFederationConcatenation
-    (PrimitiveAtlasMapFederation
-      (ValuedIntegerRangeAtlasMapFederation
-        (EvaluatedValuedIntegerRange valuedRange)))
-    (PrimitiveAtlasMapFederation
-      (IntegerRangeAtlasMapFederation
-        (EvaluatedIntegerRange integerRange))) =
-  integerOverlapDecision
-    (ValuedIntegerRange.valuedIntegerRangeOverlapIntegerRange
-      valuedRange integerRange)
+    (PrimitiveAtlasMapFederation (IntegerRangeAtlasMapFederation (EvaluatedIntegerRange integerRange)))
+    (PrimitiveAtlasMapFederation (ValuedIntegerRangeAtlasMapFederation (EvaluatedValuedIntegerRange valuedRange))) =
+  integerOverlapDecision (ValuedIntegerRange.valuedIntegerRangeOverlapIntegerRange valuedRange integerRange)
 decideFederationConcatenation
-    (PrimitiveAtlasMapFederation
-      (ValuedNaturalRangeAtlasMapFederation
-        (EvaluatedValuedNaturalRange valuedRange)))
-    (PrimitiveAtlasMapFederation
-      (NaturalRangeAtlasMapFederation
-        (EvaluatedNaturalRange naturalRange))) =
-  overlapDecision
-    (ValuedNaturalRange.valuedNaturalRangeOverlapNaturalRange
-      valuedRange naturalRange)
+    (PrimitiveAtlasMapFederation (ValuedIntegerRangeAtlasMapFederation (EvaluatedValuedIntegerRange valuedRange)))
+    (PrimitiveAtlasMapFederation (IntegerRangeAtlasMapFederation (EvaluatedIntegerRange integerRange))) =
+  integerOverlapDecision (ValuedIntegerRange.valuedIntegerRangeOverlapIntegerRange valuedRange integerRange)
 decideFederationConcatenation _ _ =
   AtlasMapFederationUndecidable
-    (NoAtlasMapFederationDecisionProcedure
-      AtlasMapFederationConcatenation)
-
-decidePrimitiveSubfederation
-  :: InterpretedAtlasMapFederationPrimitive
-  -> InterpretedAtlasMapFederationPrimitive
-  -> AtlasMapFederationDecision
-       AtlasMapFederationRefutation
-       AtlasMapFederationUncertainty
-       ()
-decidePrimitiveSubfederation
-    (NaturalRangeAtlasMapFederation
-      (EvaluatedNaturalRange sourceRange))
-    (NaturalRangeAtlasMapFederation
-      (EvaluatedNaturalRange targetRange))
-  | NaturalRange.naturalRangeIsSubfederationOf sourceRange targetRange =
-      AtlasMapFederationProved ()
-  | otherwise = missingMember
-decidePrimitiveSubfederation
-    (IntegerRangeAtlasMapFederation
-      (EvaluatedIntegerRange sourceRange))
-    (IntegerRangeAtlasMapFederation
-      (EvaluatedIntegerRange targetRange))
-  | IntegerRange.integerRangeIsSubfederationOf sourceRange targetRange =
-      AtlasMapFederationProved ()
-  | otherwise = missingMember
-decidePrimitiveSubfederation
-    (ValuedIntegerRangeAtlasMapFederation
-      (EvaluatedValuedIntegerRange sourceRange))
-    (ValuedIntegerRangeAtlasMapFederation
-      (EvaluatedValuedIntegerRange targetRange))
-  | ValuedIntegerRange.valuedIntegerRangeIsSubfederationOf
-      sourceRange targetRange = AtlasMapFederationProved ()
-  | otherwise = missingMember
-decidePrimitiveSubfederation
-    (ValuedNaturalRangeAtlasMapFederation
-      (EvaluatedValuedNaturalRange sourceRange))
-    (ValuedIntegerRangeAtlasMapFederation
-      (EvaluatedValuedIntegerRange targetRange))
-  | valuedNaturalContainedInInteger sourceRange targetRange =
-      AtlasMapFederationProved ()
-  | otherwise = missingMember
-decidePrimitiveSubfederation
-    (ValuedIntegerRangeAtlasMapFederation
-      (EvaluatedValuedIntegerRange sourceRange))
-    (ValuedNaturalRangeAtlasMapFederation
-      (EvaluatedValuedNaturalRange targetRange))
-  | valuedIntegerContainedInNatural sourceRange targetRange =
-      AtlasMapFederationProved ()
-  | otherwise = missingMember
-decidePrimitiveSubfederation
-    (ValuedNaturalRangeAtlasMapFederation
-      (EvaluatedValuedNaturalRange sourceRange))
-    (ValuedNaturalRangeAtlasMapFederation
-      (EvaluatedValuedNaturalRange targetRange))
-  | ValuedNaturalRange.valuedNaturalRangeIsSubfederationOf
-      sourceRange targetRange =
-      AtlasMapFederationProved ()
-  | otherwise = missingMember
-decidePrimitiveSubfederation
-    (DependentArgumentTypeAtlasMapFederation _)
-    (DependentArgumentTypeAtlasMapFederation _) =
-  AtlasMapFederationUndecidable
-    (NoAtlasMapFederationDecisionProcedure
-      AtlasMapFederationSubfederation)
-decidePrimitiveSubfederation _ _ = missingMember
+    (NoAtlasMapFederationDecisionProcedure AtlasMapFederationConcatenation)
 
 requireFederationDecision
   :: AtlasMapFederationDecision
@@ -240,14 +108,6 @@ requireFederationDecision decision =
     AtlasMapFederationUndecidable uncertainty ->
       Left (AtlasMapFederationOperationUndecidable uncertainty)
     AtlasMapFederationProved () -> Right ()
-
-undecidableFederationOperation
-  :: AtlasMapFederationOperation
-  -> Either InterpretingError result
-undecidableFederationOperation operation =
-  Left
-    (AtlasMapFederationOperationUndecidable
-      (NoAtlasMapFederationDecisionProcedure operation))
 
 selectNaturalRangeMember
   :: NaturalRange.NaturalRange rangeScope federationScope
@@ -318,52 +178,3 @@ integerOverlapDecision Nothing = AtlasMapFederationProved ()
 integerOverlapDecision (Just witness) =
   AtlasMapFederationRefuted
     (AtlasMapFederationConcatenationCollision witness)
-
-valuedNaturalContainedInInteger
-  :: ValuedNaturalRange.ValuedNaturalRange sourceRange sourceFederation
-  -> ValuedIntegerRange.ValuedIntegerRange targetRange targetFederation
-  -> Bool
-valuedNaturalContainedInInteger source target =
-  case ValuedNaturalRange.valuedNaturalRangeTarget source of
-    NaturalRange.FiniteNaturalTarget final ->
-      contains (toInteger (ValuedNaturalRange.valuedNaturalRangeStart source))
-        && contains (toInteger final)
-    NaturalRange.UpwardsTarget ->
-      contains (toInteger (ValuedNaturalRange.valuedNaturalRangeStart source))
-        && ValuedIntegerRange.valuedIntegerRangeTarget target
-          `elem` [ IntegerRange.UpwardsIntegerTarget
-                 , IntegerRange.AllIntegersTarget
-                 ]
-  where
-    contains = ValuedIntegerRange.valuedIntegerRangeContains target
-
-valuedIntegerContainedInNatural
-  :: ValuedIntegerRange.ValuedIntegerRange sourceRange sourceFederation
-  -> ValuedNaturalRange.ValuedNaturalRange targetRange targetFederation
-  -> Bool
-valuedIntegerContainedInNatural source target =
-  case ValuedIntegerRange.valuedIntegerRangeTarget source of
-    IntegerRange.FiniteIntegerTarget final ->
-      contains (ValuedIntegerRange.valuedIntegerRangeStart source)
-        && contains final
-    IntegerRange.UpwardsIntegerTarget ->
-      contains (ValuedIntegerRange.valuedIntegerRangeStart source)
-        && ValuedNaturalRange.valuedNaturalRangeTarget target
-          == NaturalRange.UpwardsTarget
-    IntegerRange.DownwardsIntegerTarget -> False
-    IntegerRange.AllIntegersTarget -> False
-  where
-    contains value
-      | value < 0 = False
-      | otherwise =
-          ValuedNaturalRange.valuedNaturalRangeContains
-            target (fromInteger value)
-
-missingMember
-  :: AtlasMapFederationDecision
-       AtlasMapFederationRefutation
-       AtlasMapFederationUncertainty
-       ()
-missingMember =
-  AtlasMapFederationRefuted
-    AtlasMapFederationSubfederationHasMissingMember

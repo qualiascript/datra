@@ -11,7 +11,6 @@ import Evaluation.Specification.Decision
   , decideAll
   , mapDecision
   )
-import Evaluation.Specification.String (valueProducesStrings)
 import Evaluation.Value
 
 decideClosedPublicResultContract
@@ -25,8 +24,6 @@ decideClosedPublicResultContract = go 256
       | interpretedScopeProtection value /= Nothing = DecisionRefuted
       | Just _ <- dependentDeclarationBranchApplication value =
           DecisionRefuted
-      | Just _ <- interpretedStringTemplate value = DecisionRefuted
-      | valueProducesStrings value = DecisionProved ()
       | otherwise =
           case interpretedForm value of
             NeverForm -> eligible
@@ -58,10 +55,11 @@ decideClosedPublicResultContract = go 256
             FederationSpecificationForm _ target branches ->
               combine (descend target : map descend branches)
             RangeConcatenationForm _ _ -> eligible
-            AsciiStringForm _ -> eligible
+            NonEmptyStringForm _ -> eligible
+            StringFederationForm _ -> eligible
+            StringTemplateForm _ -> ineligible
             IdentifierExpressionForm _ -> eligible
-            ToStringForm -> eligible
-            TemplateForm underlying -> descend underlying
+            IdentifierFederationForm _ -> eligible
             SpecificationForm specification ->
               descend (evaluatedSpecificationTarget specification)
             AssignmentForm specification ->
@@ -71,7 +69,11 @@ decideClosedPublicResultContract = go 256
                 SimpleIdentifierDependency _ ->
                   descend (evaluatedIdentifierUnderlying identifier)
                 DependentArgumentDependency {} -> ineligible
-            DependentSumForm _ -> ineligible
+            DependentSumForm dependent ->
+              case evaluatedDependentSumStructure dependent of
+                ListDependentSum elementType -> descend elementType
+                StreamDependentSum _ -> ineligible
+                ExistentialDependentSum -> ineligible
             CoalizationForm operand -> descend operand
             SequentialMapForm -> finiteMapMembers value
             ExpansionMapForm left right ->

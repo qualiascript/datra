@@ -4,6 +4,9 @@ module Evaluation.Specification.Projection
   ) where
 
 import BooleanType (DatraBoolean (..))
+import Data.Maybe (isJust)
+import DatraTypes.Strings.Internal.Template (compiledTemplateCaptures)
+import DatraTypes.Strings.Value (valueString)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Map (makeAtlasMapPreservingSingleton)
 import Evaluation.Specification (specifyValues)
@@ -61,17 +64,9 @@ projectionFor source target member =
     (_, _, EvaluatedStringTemplateMember captures)
       | Just plan <- interpretedStringTemplate target
       , Just sourceString <- concreteString source -> do
-          let domains = foldr captureDomain [] (evaluatedStringTemplateSegments plan)
-              captureDomain (EvaluatedStringTemplateCapture _ _ bound) rest = bound : rest
-              captureDomain EvaluatedStringTemplateLiteral {} rest = rest
+          let domains = [bound | (_, _, bound) <- compiledTemplateCaptures plan]
           holes <- sequence (zipWith specifyValues captures domains)
           pure (Just (selectionProjection sourceString holes))
-    (_, TemplateForm underlying, _) -> do
-      maybeHoles <- templateHoles underlying member
-      pure $ do
-        holes <- maybeHoles
-        sourceString <- concreteString source
-        pure (selectionProjection sourceString holes)
     _ -> pure Nothing
 
 selectionProjection :: InterpretedValue -> [InterpretedValue] -> InterpretedValue
@@ -81,43 +76,12 @@ selectionProjection source captures =
 concreteString
   :: InterpretedValue
   -> Maybe InterpretedValue
-concreteString value =
-  case interpretedForm value of
-    AsciiStringForm _ -> Just value
-    SpecificationForm specification ->
-      concreteString (evaluatedSpecificationSourceValue specification)
-    AssignmentForm specification ->
-      concreteString (evaluatedSpecificationSourceValue specification)
-    DependentArgumentTypeForm identifier ->
-      concreteString (evaluatedIdentifierUnderlying identifier)
-    _ -> Nothing
-
-templateHoles
-  :: InterpretedValue
-  -> EvaluatedAtlasMapFederationMember
-  -> Either InterpretingError (Maybe [InterpretedValue])
-templateHoles target member =
-  case interpretedForm target of
-    TemplateForm underlying -> templateHoles underlying member
-    CoalizationForm underlying ->
-      case member of
-        EvaluatedDependentSumMember selected ->
-          Just . pure <$> specifyValues selected target
-        _ -> templateHoles underlying member
-    DependentSumForm _ ->
-      case member of
-        EvaluatedDependentSumMember selected ->
-          Just . pure <$> specifyValues selected target
-        _ -> pure Nothing
-    ConcatenatedMapForm left right ->
-      case member of
-        EvaluatedConcatenatedAtlasMapMember [leftMember, rightMember] ->
-          combineHoles
-            <$> templateHoles left leftMember
-            <*> templateHoles right rightMember
-        _ -> pure Nothing
-    AsciiStringForm _ -> pure (Just [])
-    _ -> pure Nothing
-
-combineHoles :: Maybe [value] -> Maybe [value] -> Maybe [value]
-combineHoles left right = (<>) <$> left <*> right
+concreteString value = case interpretedForm value of
+  SpecificationForm specification ->
+    concreteString (evaluatedSpecificationSourceValue specification)
+  AssignmentForm specification ->
+    concreteString (evaluatedSpecificationSourceValue specification)
+  DependentArgumentTypeForm identifier ->
+    concreteString (evaluatedIdentifierUnderlying identifier)
+  _ | isJust (valueString value) -> Just value
+    | otherwise -> Nothing

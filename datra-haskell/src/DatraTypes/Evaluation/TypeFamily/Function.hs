@@ -9,6 +9,7 @@ import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
   )
+import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Specification.Decision
   ( Decision (..)
   , decideAll
@@ -36,7 +37,7 @@ specifyFunction decideSubfederation specify source target =
                   validateFunctionInput
                     decideSubfederation specify argument
                     (functionDomain original)
-                  pure (PreparedFunctionArgument argument argument [] Nothing)
+                  pure (PreparedFunctionArgument argument argument mempty Nothing)
               validateFunctionInput
                 decideSubfederation specify
                 (functionSuppliedArgument preparedCall)
@@ -47,9 +48,13 @@ specifyFunction decideSubfederation specify source target =
           FunctionSignatureVarianceViolation)
         DecisionUndecidable -> Left (FunctionEvaluationFailed
           (FunctionSpecificationUndecidable
-            (show (interpretedSemanticResult source))
-            (show (interpretedSemanticResult target))))
+            (describeValue source)
+            (describeValue target)))
     _ -> Left (FunctionEvaluationFailed ExpectedFunctionValue)
+  where
+    describeValue value =
+      either (const (show (interpretedSemanticResult value))) id
+        (canonicalValueText value)
 
 validateFunctionInput
   :: (InterpretedValue -> InterpretedValue -> Decision ())
@@ -94,8 +99,8 @@ decideFunctionSubfederation decideSubfederation source target
   | otherwise = DecisionRefuted
 
 patternCompatible
-  :: Maybe EvaluatedStringTemplate
-  -> Maybe EvaluatedStringTemplate
+  :: Maybe (CompiledTemplateResult InterpretedValue)
+  -> Maybe (CompiledTemplateResult InterpretedValue)
   -> Bool
 patternCompatible _ Nothing = True
 patternCompatible (Just source) (Just target) =

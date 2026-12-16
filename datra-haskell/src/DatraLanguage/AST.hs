@@ -5,6 +5,10 @@ module DatraLanguage.AST
   , GenericPolarity (..)
   , GenericArgument (..)
   , StringTemplateInterpolation (..)
+  , StringTemplateBody (..)
+  , stringTemplateBodySegments
+  , stringTemplateBodyFromSegments
+  , stringTemplateExpression
   , IdentifierExpression (..)
   , DeclarationModifier (..)
   , DependentDeclaration (..)
@@ -51,7 +55,12 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST.Operator (Operator (..))
 import DatraLanguage.IdentifierExpression
-import DatraLanguage.StringTemplate (StringTemplateInterpolation (..))
+import DatraLanguage.StringTemplate
+  ( StringTemplateBody (..)
+  , StringTemplateInterpolation (..)
+  , stringTemplateBodyFromSegments
+  , stringTemplateBodySegments
+  )
 import Numeric.Natural (Natural)
 
 -- | The quantifier-like polarity of a function-owned generic binder.
@@ -142,8 +151,8 @@ traverseIdentifierExpressionInterpolations visit
   where
     traverseStringFederation expressionValue = case expressionValue of
       AsciiStringLiteral {} -> pure expressionValue
-      StringTemplate parts ->
-        StringTemplate <$> traverse traversePart parts
+      StringTemplate templateBody ->
+        StringTemplate <$> traverse visit templateBody
       EitherType left right -> EitherType
         <$> traverseStringFederation left
         <*> traverseStringFederation right
@@ -160,11 +169,6 @@ traverseIdentifierExpressionInterpolations visit
         IdentifierExpression <$> traverseStringFederation nested
       SyntaxBoundary dynamic -> SyntaxBoundary <$> visit dynamic
       capture -> visit capture
-
-    traversePart interpolation@(StringTemplateInterpolation part) =
-      case part of
-        AsciiStringLiteral {} -> pure interpolation
-        capture -> StringTemplateInterpolation <$> visit capture
 
 canonicalDeclarationModifierApplications
   :: [DeclarationModifier]
@@ -214,7 +218,7 @@ data Expression
   | Skip
   | AsciiStringLiteral String
   | NothingLiteral
-  | StringTemplate (NonEmpty (StringTemplateInterpolation Expression))
+  | StringTemplate (StringTemplateBody Expression)
   | IdentifierExpression Expression
   | AtlasMap [Expression]
   | ArgumentativeMap [Expression]
@@ -458,10 +462,13 @@ literalIdentifierName
 literalIdentifierName expressionValue = case expressionValue of
   IdentifierExpressionBody (AsciiStringLiteral name) ->
     Just (SimpleIdentifierString name)
-  IdentifierExpressionBody (StringTemplate
-      (StringTemplateInterpolation (AsciiStringLiteral name) :| [])) ->
-    Just (SimpleIdentifierString name)
   _ -> Nothing
+
+stringTemplateExpression
+  :: [StringTemplateInterpolation Expression]
+  -> Expression
+stringTemplateExpression =
+  either AsciiStringLiteral StringTemplate . stringTemplateBodyFromSegments
 
 identifierExpressionExpression
   :: IdentifierExpression Expression
@@ -681,7 +688,7 @@ traverseExpressionWith selection visit expression = case expression of
     DependentArgument
       <$> identifier name
       <*> traverse visit annotation
-  StringTemplate parts -> StringTemplate <$> traverse part parts
+  StringTemplate body -> StringTemplate <$> traverse visit body
   IdentifierExpression operand ->
     identifierExpressionExpression <$> identifier (IdentifierExpressionBody operand)
   _ -> pure expression
@@ -695,10 +702,6 @@ traverseExpressionWith selection visit expression = case expression of
         (\provider -> reference { declarationReferenceProvider = provider })
           <$> traverse (traverse visit) (declarationReferenceProvider reference)
       RewriteChildren -> pure reference
-    part interpolation@(StringTemplateInterpolation value) = case (selection, value) of
-      (AllSyntaxChildren, _) -> StringTemplateInterpolation <$> visit value
-      (_, AsciiStringLiteral {}) -> pure interpolation
-      _ -> StringTemplateInterpolation <$> visit value
 
 mapExpressionChildren :: (Expression -> Expression) -> Expression -> Expression
 mapExpressionChildren visit = runIdentity . traverseExpressionChildren (Identity . visit)

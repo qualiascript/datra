@@ -6,7 +6,6 @@ module Evaluation.Map
   , isEmptyMap
   , makeAtlasExpansion
   , concatenateValues
-  , concatenateValuesWithEquivalenceView
   ) where
 
 import AtlasMapFederationExpression
@@ -14,12 +13,12 @@ import AtlasMapFederationExpression
   , atlasMapFederationExpressionIsSingleton
   )
 import DatraOrdinal (Ordinal, finiteOrdinal, ordinalLT, subtractOrdinal)
+import DatraTypes.Strings.Value (tryConcatStringValues)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Federation
-  ( decideValueConcatenation
+  ( decideFederationConcatenation
   , requireFederationDecision
   )
-import Evaluation.Construction (makeAsciiString)
 import Evaluation.Range
   ( canonicalizeRanges
   , concatenateRangeCapability
@@ -122,19 +121,8 @@ concatenateValues
   :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-concatenateValues left right =
-  fst <$> concatenateValuesWithEquivalenceView left right
-
--- | Evaluate concatenation and also return the same result without syntax-
--- preserving comma boundaries. The interpreter uses the latter only to decide
--- whether a written comma changes the denoted Atlas-map federation.
-concatenateValuesWithEquivalenceView
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError (InterpretedValue, InterpretedValue)
-concatenateValuesWithEquivalenceView sourceLeft sourceRight = do
-  (result, equivalence) <- concatenateProjectedValues left right
-  pure (retainCoalizedView result, retainCoalizedView equivalence)
+concatenateValues sourceLeft sourceRight =
+  retainCoalizedView <$> concatenateProjectedValues left right
   where
     hasCoalizedOperand =
       maybe False (const True) (interpretedCoalizedMapView sourceLeft)
@@ -150,15 +138,19 @@ concatenateValuesWithEquivalenceView sourceLeft sourceRight = do
 concatenateProjectedValues
   :: InterpretedValue
   -> InterpretedValue
-  -> Either InterpretingError (InterpretedValue, InterpretedValue)
+  -> Either InterpretingError InterpretedValue
 concatenateProjectedValues left right
   | isEmptyMap left
-  , hasConcreteSource right = Right (right, right)
+  , not (hasDependentArgumentFamily right) = Right right
   | isEmptyMap right
-  , hasConcreteSource left = Right (left, left)
+  , not (hasDependentArgumentFamily left) = Right left
+  | Just concatenated <- tryConcatStringValues left right =
+      Right concatenated
 concatenateProjectedValues left right = do
   requireFederationDecision
-    (decideValueConcatenation left right)
+    (decideFederationConcatenation
+      (interpretedAtlasMapFederation left)
+      (interpretedAtlasMapFederation right))
   normalizedRanges <-
     traverse canonicalizeRanges (concatenatedRanges left right)
   let insertionCapability =
@@ -210,82 +202,57 @@ concatenateProjectedValues left right = do
       baseResultMap = InterpretedMap cardinality finalValues
         (checkedMapValueAt checkedSourceMaps)
         components
-      resultFederation valueMap
+      flattenOperands =
+        case normalizedRanges of
+          Just _ -> True
+          Nothing ->
+            not (isEmptyMap left || isEmptyMap right)
+              && canFlattenConcatenationOperand left
+              && canFlattenConcatenationOperand right
+      preservedSemantics =
+        ConcatenationSemantics
+          (concatenationMembers (interpretedSemantics left)
+            <> concatenationMembers (interpretedSemantics right))
+      finalSemantics
+        | flattenOperands = resultSemantics
+        | otherwise = preservedSemantics
+      resultMap
+        | flattenOperands = baseResultMap
+        | otherwise = baseResultMap { interpretedMapComponents = [preservedSemantics] }
+      federation
         | operandsAreTotal
-        , atlasMapFederationExpressionIsSingleton
-            (interpretedAtlasMapFederation left)
-        , atlasMapFederationExpressionIsSingleton
-              (interpretedAtlasMapFederation right) =
-            SingletonAtlasMapFederation valueMap
+        , atlasMapFederationExpressionIsSingleton (interpretedAtlasMapFederation left)
+        , atlasMapFederationExpressionIsSingleton (interpretedAtlasMapFederation right) =
+            SingletonAtlasMapFederation resultMap
         | otherwise =
             ConcatenatedAtlasMapFederation
               (interpretedAtlasMapFederation left)
               (interpretedAtlasMapFederation right)
-      preserveFederationSyntax =
-        isEmptyMap left
-          || isEmptyMap right
-          || semanticsContainsRange
-            (interpretedSemantics left)
-          || semanticsContainsRange
-            (interpretedSemantics right)
-          || preservesConcatenationBoundary left
-          || preservesConcatenationBoundary right
-      preservedSemantics =
-        ConcatenationSemantics
-          (concatenationMembers
-            (interpretedSemantics left)
-            <> concatenationMembers (interpretedSemantics right))
-      finalSemantics
-        | preserveFederationSyntax = preservedSemantics
-        | otherwise = resultSemantics
-      resultMap
-        | preserveFederationSyntax =
-            baseResultMap
-              { interpretedMapComponents = [preservedSemantics] }
-        | otherwise = baseResultMap
-      makeResult valueMap federation valueSemantics =
+      lengthCapability =
+        case (interpretedLengthable left, interpretedLengthable right) of
+          (Just _, Just _) -> DefinedInterpretedMapLength
+          _ -> IndeterminateInterpretedMapLength
+      result =
         makeInterpretedValue
-          (composedStructuralDatraType
-            (map interpretedDatraType [left, right]))
+          (composedStructuralDatraType (map interpretedDatraType [left, right]))
           form
           insertionCapability
-          valueMap
+          resultMap
           federation
-          (if operandsAreTotal
-                && atlasMapFederationExpressionIsSingleton federation
+          (if operandsAreTotal && atlasMapFederationExpressionIsSingleton federation
             then TotalInterpretedMap
             else NonTotalInterpretedMap)
-          DefinedInterpretedMapLength
-          valueSemantics
-      ordinaryResult =
-        makeResult resultMap (resultFederation resultMap) finalSemantics
-      equivalenceResult =
-        makeResult
-          baseResultMap
-          (resultFederation baseResultMap)
-          resultSemantics
-      finish result valueMap =
-        preserveNamedMapView (withOrderedAtlasMapView
-          (case (interpretedForm left, interpretedForm right) of
-          (AsciiStringForm _, AsciiStringForm _) ->
-            maybe result makeAsciiString
-              (asciiStringFromInterpretedMap valueMap)
-          _ -> result))
-      preserveNamedMapView result =
-        maybe result (`withNamedMapView` result) concatenatedNamedMapView
+          lengthCapability
+          finalSemantics
       concatenatedNamedMapView =
         case (namedMapViewForValue left, namedMapViewForValue right) of
           (Just leftView, Just rightView) ->
             Just (appendNamedMapViews leftView rightView)
-          (Just leftView, Nothing)
-            | isEmptyMap right -> Just leftView
-          (Nothing, Just rightView)
-            | isEmptyMap left -> Just rightView
+          (Just leftView, Nothing) | isEmptyMap right -> Just leftView
+          (Nothing, Just rightView) | isEmptyMap left -> Just rightView
           _ -> Nothing
-  pure
-    ( finish ordinaryResult resultMap
-    , finish equivalenceResult baseResultMap
-    )
+      ordered = withOrderedAtlasMapView result
+  pure (maybe ordered (`withNamedMapView` ordered) concatenatedNamedMapView)
   where
     operandsAreTotal =
       hasConcreteSource left && hasConcreteSource right
@@ -324,14 +291,6 @@ concatenateInsertionCapabilities left right =
     (_, RejectedInsertion rejection) -> RejectedInsertion rejection
     _ -> NoInsertion
 
-isEmptyMap :: InterpretedValue -> Bool
-isEmptyMap value =
-  case interpretedForm value of
-    SequentialMapForm ->
-      interpretedMapPageCardinality (interpretedMap value) == 0
-        && interpretedSemanticResult value == CanonicalMap 0 []
-    _ -> False
-
 -- A specification retains the certified total map that originally selected
 -- its target. When it is embedded in a concatenation, that concrete source is
 -- still available as data even though the standalone specification itself is
@@ -344,33 +303,26 @@ hasConcreteSource value
         AssignmentForm _ -> True
         _ -> False
 
--- Tagged alternatives and identifier specifications are semantic components,
--- not merely the final-page entries of their representative maps. Flattening
--- those entries would erase Either injections or turn @b := 23@ into @$b, 23@.
-preservesConcatenationBoundary :: InterpretedValue -> Bool
-preservesConcatenationBoundary value =
-  case interpretedForm value of
-    EitherForm _ -> True
-    DependentArgumentTypeForm _ -> True
-    ToStringForm -> True
-    TemplateForm _ -> True
-    AssignmentForm _ -> True
-    SpecificationForm _ -> True
-    _ -> False
-
-semanticsContainsRange :: ValueSemantics -> Bool
-semanticsContainsRange (NaturalRangeSemantics _ _) = True
-semanticsContainsRange (ValuedNaturalRangeSemantics _ _) = True
-semanticsContainsRange (IntegerRangeSemantics _ _) = True
-semanticsContainsRange (ValuedIntegerRangeSemantics _ _) = True
-semanticsContainsRange (IntegerLimitRangeSemantics _ _) = True
-semanticsContainsRange NaturalTypeSemantics = True
-semanticsContainsRange IntegerTypeSemantics = True
-semanticsContainsRange (ConcatenationSemantics members) =
-  any semanticsContainsRange members
-semanticsContainsRange (MapSemantics _ members) =
-  any semanticsContainsRange members
-semanticsContainsRange _ = False
+-- | Opt-in flattening into 'MapSemantics': only plain total maps/atoms (and
+-- coalized maps whose 'interpretedMapComponents' carry their single semantic
+-- operand) flatten; federations, tagged wrappers, and dependent arguments stay
+-- in 'ConcatenationSemantics'.
+canFlattenConcatenationOperand :: InterpretedValue -> Bool
+canFlattenConcatenationOperand value = case interpretedForm value of
+  CoalizationForm _ -> True
+  DependentArgumentTypeForm _ -> False
+  SpecificationForm _ -> False
+  AssignmentForm _ -> False
+  EitherForm _ -> False
+  StringFederationForm _ -> False
+  StringTemplateForm _ -> False
+  DependentSumForm _ -> False
+  NeverForm -> False
+  ExpressionBlockForm _ -> False
+  DeclarationExpressionForm _ -> False
+  FunctionForm _ -> False
+  SkipForm _ -> False
+  _ -> interpretedValueHasTotalMap value
 
 concatenationMembers :: ValueSemantics -> [ValueSemantics]
 concatenationMembers (ConcatenationSemantics members) = members

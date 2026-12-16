@@ -13,7 +13,7 @@ import DatraLanguage.AST
   , Expression (..)
   , IdentifierExpression (IdentifierExpressionBody)
   , SimpleIdentifierString (SimpleIdentifierString)
-  , StringTemplateInterpolation (StringTemplateInterpolation)
+  , StringTemplateBody (..)
   , literalIdentifierExpression
   )
 import DatraTypes
@@ -36,7 +36,10 @@ hostValue = do
 
 hostDeclarations :: Either InterpretingError [EvaluatedDependentDeclaration]
 hostDeclarations = do
-  charType <- charTypeValue
+  parseNatural <- parseNaturalFunctionBody
+  upDirection <- makeIdentifierExpressionFromString "up"
+  downDirection <- makeIdentifierExpressionFromString "down"
+  let directionTokens = RangeDirectionTokens upDirection downDirection
   pure
     [ canonicalMember "Expr" (syntaxCategoryTypeValue ExpressionAST)
     , canonicalMember "Argument"
@@ -50,16 +53,16 @@ hostDeclarations = do
     , canonicalMember "Any" anyTypeValue
     , canonicalMember "Never" neverValue
     , canonicalMember "Ordinal" ordinalTypeValue
-    , canonicalMember "Char" charType
+    , canonicalMember "Char" charTypeValue
     , canonicalMember "Infinity" positiveInfinityValue
     , canonicalMember "Range" rangeTypeValue
     , canonicalMember "ValuedRange" valuedRangeTypeValue
     , canonicalMember "let_body" (declarationModifierFunctionBody DeclarationLet)
     , canonicalMember "def_body" (declarationModifierFunctionBody DeclarationDef)
     , canonicalMember "rule_body" (declarationModifierFunctionBody DeclarationRule)
-    , canonicalMember "parse_natural_body" parseNaturalFunctionBody
-    , canonicalMember "from_body" (integerRangeFunctionBody ValuedIntegerRangeKind)
-    , canonicalMember "range_body" (integerRangeFunctionBody IntegerRangeKind)
+    , canonicalMember "parse_natural_body" parseNatural
+    , canonicalMember "from_body" (integerRangeFunctionBody directionTokens ValuedIntegerRangeKind)
+    , canonicalMember "range_body" (integerRangeFunctionBody directionTokens IntegerRangeKind)
     , DependentDeclaration
         doHead
         [DeclarationRule]
@@ -74,13 +77,11 @@ canonicalMember name value = DependentDeclaration
 
 doHead :: IdentifierExpression Expression
 doHead = IdentifierExpressionBody (StringTemplate
-  ( literal "do " :|
-    [ capture "_b" (OptionalType (reference "Block"))
-    , literal " yield "
-    , capture "_e" (reference "Expr")
-    ]))
+  (StringTemplateBody (Just "do ")
+    ( (capture "_b" (OptionalType (reference "Block")), Just " yield ") :|
+      [(capture "_e" (reference "Expr"), Nothing)]
+    )))
   where
-    literal = StringTemplateInterpolation . AsciiStringLiteral
-    capture name target = StringTemplateInterpolation
-      (DependentArgument (literalIdentifierExpression (SimpleIdentifierString name)) (Just target))
+    capture name target =
+      DependentArgument (literalIdentifierExpression (SimpleIdentifierString name)) (Just target)
     reference = IdentifierReference . SimpleIdentifierString

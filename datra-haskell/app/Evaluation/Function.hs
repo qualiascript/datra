@@ -59,7 +59,7 @@ import Evaluation.Scope.Protection
 
 data PreparedFunctionSignature = PreparedFunctionSignature
   { signatureParameterSchema :: ArgumentSchema
-  , signatureGenericBinders :: [GenericBinder GenericNameFamily]
+  , signatureGenericBinders :: [GenericBinder NonEmptyStringLang]
   , signatureOrdinaryDomain :: [Expression]
   , signatureUpperBounds :: [(Int, InterpretedValue)]
   , signatureStaticCodomain :: Either InterpretingError InterpretedValue
@@ -78,7 +78,7 @@ prepareFunctionSignature evaluate identity captured resolving domain codomain = 
   validateGenericFunctionType (interpret captured) generics domain codomain
   (prepared, boundedScope) <- runStateT
     (traverse bindUpperBound (prepareFunctionDomain
-      (SimpleIdentifierString . genericNameRepresentative) generics domain)) captured
+      (SimpleIdentifierString . identifierRepresentative) generics domain)) captured
   schema <- compileParametersWithGenerics (interpret boundedScope) prepared
   pure PreparedFunctionSignature
     { signatureParameterSchema = schema
@@ -124,7 +124,7 @@ evaluateFunctionType protection written signature attachBlock = do
   let signatureSource = makeFunctionSource (makeClosedExpression [] written)
       prepare argument = do
         (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
-        pure (PreparedFunctionArgument argument prepared bindings Nothing)
+        pure (PreparedFunctionArgument argument prepared (MatchedArgumentBindings [] bindings) Nothing)
   runProtected2 protection input output $ \actualInput actualOutput ->
     pure (makeFunctionValue
       (EvaluatedFunction actualInput actualOutput Nothing Nothing []
@@ -153,7 +153,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
   let schema = signatureParameterSchema signature
       domain = signatureOrdinaryDomain signature
       generics = signatureGenericBinders signature
-      inferredGenericNames = argumentSchemaInferredGenericNames schema
+      inferredGenericPositions = argumentSchemaInferredGenericPositions schema
   let parameters = parameterBindings schema
       names = map fst parameters
   case [ name
@@ -171,14 +171,8 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
           overloadArgumentSchemaCompleteWithTrustedGenerics
           (inferGenericArgument evaluate captured resolving generics)
           trusted schema argument
-        let trustedNames =
-              [ name
-              | binder <- generics
-              , Just _ <- [lookup (genericBinderPosition binder) trusted]
-              , let (name, _, _) = genericBinderParts binder
-              ]
         _ <- validateGenericArgumentsExcept evaluate
-          (trustedNames <> inferredGenericNames)
+          (map fst trusted <> inferredGenericPositions)
           captured resolving generics domain selectedBindings
         supplied <- if argumentSchemaHasInferredGenerics schema
           then argumentSchemaValidationArgument schema prepared
@@ -202,7 +196,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
               bodyIdentity callerActivation
               genericFunctionReturnHandoff callBodyCaptured
         validateGenericArgumentsExcept evaluate
-          (map (genericNameRepresentative . genericBinderNames) generics)
+          (map genericBinderPosition generics)
           callCaptured resolving generics
           domain selectedBindings
         protectedDomain <- prepareProtectedDomain evaluate
@@ -212,17 +206,19 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
               [ genericWitnessDeclarations binder value
               | binder <- generics
               , genericArgumentPolarity (genericBinderArgument binder) == GenericProduct
-              , let (name, _, _) = genericBinderParts binder
-              , Just value <- [lookup name protectedDomain]
+              , Just value <- [lookup (genericBinderPosition binder) (matchedGenericBindings protectedDomain)]
               , not (valueIsScopeProtected value) ]
-            bodyImported = protectedDomain <>
-              [ (name, value)
-              | (name, value) <- selectedBindings
-              , name `notElem` map fst protectedDomain
-              ]
+            protectedNamed = matchedNamedBindings protectedDomain
+            bodyImported = MatchedArgumentBindings
+              (matchedGenericBindings protectedDomain)
+              (protectedNamed <>
+                [ (name, value)
+                | (name, value) <- matchedNamedBindings selectedBindings
+                , name `notElem` map fst protectedNamed
+                ])
             bodyArgument = protectWithPoliciesOf
               (scopeActivation bodySeed)
-              (map snd bodyImported)
+              (map snd (matchedGenericBindings bodyImported) <> map snd (matchedNamedBindings bodyImported))
               argument
         let localDeclarations = genericDomainBindings generics bodyImported
             bodyBase = extendDependentDeclarations localDeclarations
@@ -299,16 +295,14 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         let fibreSource = makeAtlasMap 2 fibreMembers
         _ <- specifyValues fibreSource fibre
         pure source
-      existentialView
+      existentialFunction
         | any
             ((== GenericSum)
               . genericArgumentPolarity
               . genericBinderArgument)
             generics =
-            Just (makeDependentSumValue input validateExistentialPackage)
-        | otherwise = Nothing
-      existentialFunction = maybe functionValue
-        (`withDependentSumView` functionValue) existentialView
+            attachExistentialDependentSum input validateExistentialPackage functionValue
+        | otherwise = functionValue
   reservationTarget <- case genericFamilyEnvelope generics result of
     Nothing -> Right Nothing
     Just envelopeResult ->
@@ -370,7 +364,7 @@ seedCallableValue evaluate installBody identity captured _resolving value
             Just install -> install base decls
             Nothing -> Right (installUncheckedDeclarationScope
               (childEvaluationIdentity 0 (scopeEvaluationIdentity base)) base decls)
-          prepare arg = Right (PreparedFunctionArgument arg arg [] Nothing)
+          prepare arg = Right (PreparedFunctionArgument arg arg mempty Nothing)
           invoke invocationIdentity callerActivation preparedCall = do
             let callBodyCaptured = bodyResultScope
                   { scopeActivation = callerActivation
@@ -460,10 +454,10 @@ applyFunction identity activation callable input =
         Right prepared -> Right prepared
         Left failure@(OverloadError OverloadNamedPrivateSlot) -> Left failure
         Left original -> case stripOuterIdentifierValue input of
-          Right erased -> attempt erased
-          Left _ -> Left original
+          Just erased -> attempt erased
+          Nothing -> Left original
       where
         attempt argument = case functionPrepare function of
           Just operation -> operation argument
-          Nothing -> PreparedFunctionArgument argument argument [] Nothing
+          Nothing -> PreparedFunctionArgument argument argument mempty Nothing
             <$ validateFunctionInput argument (functionDomain function)

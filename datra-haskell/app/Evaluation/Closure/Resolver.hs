@@ -15,10 +15,10 @@ import DatraLanguage.DependentDeclaration (dependentDeclarationBranchTemplate)
 import DatraTypes
   ( EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue)
   , InterpretingError
-  , PreparedDependentDeclaration (preparedDeclarationCaptures)
   , PreparedDependentSlot (preparedDependentSlotTarget)
   , isBlockCaptureTarget
   , optionalUnderlying
+  , preparedDeclarationCaptures
   )
 import DatraTypes.Closure
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
