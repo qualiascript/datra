@@ -76,13 +76,6 @@ module Evaluation.Value
   , DependentSumStructure (..)
   , EvaluatedDependentSum (..)
   , InterpretedTotalAtlasMap (..)
-  , EvaluatedStringTemplate
-  , evaluatedStringTemplateSegments
-  , makeEvaluatedStringTemplate
-  , EvaluatedStringTemplateSegment (..)
-  , PreparedTemplateNames (..)
-  , evaluatedTemplateNames
-  , withPreparedTemplateNames
   , EvaluatedAtlasMapFederationMember (..)
   , EvaluatedSpecification (..)
   , ValueForm (..)
@@ -186,12 +179,12 @@ module Evaluation.Value
   , protectInterpretedValue
   , withoutScopeProtection
   , makeSingletonInterpretedValue
-  , makeDependentSumValue
+  , makeListDependentSumValue
+  , makeStreamDependentSumValue
+  , attachExistentialDependentSum
   , dependentSumView
   , dependentSumElementType
-  , finiteDependentSumElementType
   , finiteDependentSumView
-  , withDependentSumView
   , withSpecificationTargetEvidence
   , orderedAtlasMapView
   , withOrderedAtlasMapView
@@ -199,7 +192,6 @@ module Evaluation.Value
   , CoalizedMapView (..)
   , withCoalizedMapView
   , interpretedCoalizedMapView
-  , withDependentSumStructure
   , withDependentSumAccess
   , withDependentSumReservationTarget
   , makeLazyMapValue
@@ -231,7 +223,6 @@ module Evaluation.Value
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
   , withNamedMapView
-  , withStringTemplatePlan
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedSpecificationValues
@@ -245,7 +236,6 @@ module Evaluation.Value
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
   , interpretedMapValueAtChecked
-  , asciiStringFromInterpretedMap
   , explicitOrdinal
   , explicitInsertion
   , rangeDescription
@@ -267,7 +257,6 @@ import Control.Monad (guard)
 import BooleanType (DatraBoolean)
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
-import Data.Char (chr)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
@@ -287,8 +276,25 @@ import DatraTypes.FunctionSource
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.ContextualRole (ContextualRole)
-import DatraLanguage.Identifier (isPrivateIdentifier)
-import Evaluation.Specification.Decision (Decision (..), StringImage (..))
+import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
+import DatraTypes.Strings.Internal.Byte (datraByteFromChar)
+import DatraTypes.Strings.Internal.Lang
+  ( StringFederation (..)
+  , StringLang (..)
+  , langIsSubset
+  , langStartsWithByte
+  , stringFederationMember
+  )
+import DatraTypes.Strings.Internal.Template
+  ( CompiledStringTemplate (..)
+  , CompiledTemplateSegment (..)
+  )
+import DatraTypes.Strings.Internal.Text
+  ( NonEmptyDatraString
+  , datraStringToChars
+  , fromCharString
+  )
+import Evaluation.Specification.Decision (Decision (..))
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
   ( Ordinal
@@ -391,7 +397,6 @@ data EvaluatedEither = EvaluatedEither
 data IdentifierNameRule
   = LiteralIdentifierName String
   | FixedIdentifierNames InterpretedValue
-  | HostIdentifierNames (CanonicalResult -> String)
   | SourceIdentifierNames (Maybe Expression)
       (InterpretedValue -> Either InterpretingError InterpretedValue)
 
@@ -406,7 +411,6 @@ evaluatedIdentifierDependency identifier = case evaluatedIdentifierNameRule iden
   LiteralIdentifierName name -> SimpleIdentifierDependency name
   FixedIdentifierNames names ->
     DependentArgumentDependency (FixedIdentifierNameIdentity (interpretedSemanticResult names))
-  HostIdentifierNames _ -> DependentArgumentDependency OpaqueIdentifierNameIdentity
   SourceIdentifierNames identity _ ->
     DependentArgumentDependency (maybe OpaqueIdentifierNameIdentity SourceIdentifierNameIdentity identity)
 
@@ -425,9 +429,7 @@ decideValueEquality left right =
 -- their ordinary expression shape; it does not retain or inspect a binding
 -- name from the standard library.
 data DependentSumStructure
-  = OrdinaryDependentSum
-  | CharacterDependentSum
-  | NaturalLiteralDependentSum
+  = ExistentialDependentSum
   | ListDependentSum InterpretedValue
   | StreamDependentSum InterpretedValue
 
@@ -507,7 +509,7 @@ data EvaluatedFunctionInvocation = EvaluatedFunctionInvocation
 data EvaluatedFunction = EvaluatedFunction
   { functionDomain :: InterpretedValue
   , functionCodomain :: InterpretedValue
-  , functionSyntax :: Maybe EvaluatedStringTemplate
+  , functionSyntax :: Maybe (CompiledStringTemplate InterpretedValue)
   , functionSource :: Maybe FunctionSource
   , functionSourceInputs :: [ScopedDependentDeclaration]
   , functionSignatureSource :: FunctionSource
@@ -525,22 +527,22 @@ data EvaluatedFunction = EvaluatedFunction
   }
 
 functionSyntaxEquivalent
-  :: EvaluatedStringTemplate
-  -> EvaluatedStringTemplate
+  :: CompiledStringTemplate InterpretedValue
+  -> CompiledStringTemplate InterpretedValue
   -> Bool
 functionSyntaxEquivalent left right =
   length leftSegments == length rightSegments
     && and (NonEmpty.zipWith equivalentSegment leftSegments rightSegments)
   where
-    leftSegments = evaluatedStringTemplateSegments left
-    rightSegments = evaluatedStringTemplateSegments right
+    leftSegments = compiledTemplateSegments left
+    rightSegments = compiledTemplateSegments right
     equivalentSegment
-        (EvaluatedStringTemplateLiteral leftLiteral)
-        (EvaluatedStringTemplateLiteral rightLiteral) =
+        (CompiledTemplateLiteral leftLiteral)
+        (CompiledTemplateLiteral rightLiteral) =
       leftLiteral == rightLiteral
     equivalentSegment
-        (EvaluatedStringTemplateCapture leftIndex leftSchema leftBound)
-        (EvaluatedStringTemplateCapture rightIndex rightSchema rightBound) =
+        (CompiledTemplateCapture leftIndex leftSchema leftBound)
+        (CompiledTemplateCapture rightIndex rightSchema rightBound) =
       leftIndex == rightIndex
         && equivalent leftSchema rightSchema
         && equivalent leftBound rightBound
@@ -591,9 +593,15 @@ makeRefinedFunctionValue
   -> EvaluatedFunction
   -> InterpretedValue
 makeRefinedFunctionValue source original signature
-  | equivalent = withDependentSumView source (preserveNamedView projected)
+  | equivalent = preserveDependentSum (preserveNamedView projected)
   | otherwise = refined
   where
+    preserveDependentSum value = case interpretedForm value of
+      FunctionForm function -> value
+        { interpretedStoredForm = FunctionForm function
+            { functionDependentSum = dependentSumView source }
+        }
+      _ -> value
     equivalent =
       same (functionDomain original) (functionDomain signature)
         && same (functionCodomain original) (functionCodomain signature)
@@ -625,7 +633,7 @@ retainedFunctionSource function =
 -- Reconstructing through 'makeFunctionValue' would discard auxiliary runtime
 -- capabilities such as dependent-sum, map, and specification evidence views.
 withFunctionSyntax
-  :: EvaluatedStringTemplate
+  :: CompiledStringTemplate InterpretedValue
   -> InterpretedValue
   -> InterpretedValue
 withFunctionSyntax evaluated value =
@@ -850,11 +858,11 @@ nativeDependentDeclarationBranchSemantics hook branch =
   NativeDependentDeclarationBranchSemantics hook template captures
   where
     template = foldr ((:) . segment) []
-      (evaluatedStringTemplateSegments
+      (compiledTemplateSegments
         (evaluatedDependentDeclarationBranchTemplate branch))
     segment value = case value of
-      EvaluatedStringTemplateLiteral literal -> Left literal
-      EvaluatedStringTemplateCapture index _ _ -> Right index
+      CompiledTemplateLiteral literal -> Left (datraStringToChars literal)
+      CompiledTemplateCapture index _ _ -> Right index
     captures =
       [ ( preparedDependentSlotName capture
         , interpretedSemantics (preparedDependentSlotTarget capture)
@@ -951,10 +959,10 @@ data ValueForm
   | RangeConcatenationForm
       [EvaluatedRange]
       (Maybe (InterpretedValue, InterpretedValue))
-  | AsciiStringForm String
+  | NonEmptyStringForm NonEmptyDatraString
+  | StringFederationForm StringLang
+  | StringTemplateForm (CompiledStringTemplate InterpretedValue)
   | IdentifierExpressionForm SimpleIdentifierString
-  | ToStringForm
-  | TemplateForm InterpretedValue
   | SpecificationForm EvaluatedSpecification
   | AssignmentForm EvaluatedSpecification
   | DependentArgumentTypeForm EvaluatedDependentArgumentType
@@ -1006,7 +1014,7 @@ data PreparedDependentSlot = PreparedDependentSlot
 
 data PreparedDependentDeclaration = PreparedDependentDeclaration
   { preparedDeclarationCaptures :: [PreparedDependentSlot]
-  , preparedDeclarationTemplate :: EvaluatedStringTemplate
+  , preparedDeclarationTemplate :: CompiledStringTemplate InterpretedValue
   }
 
 -- | One element of the common source C of a dependent declaration: the
@@ -1155,20 +1163,22 @@ data EvaluatedDependentDeclarationImplementation
 data GenericNameFamily = GenericNameFamily
   { genericNameRepresentative :: String
   , genericNameFederation :: InterpretedValue
-  , genericNameImage :: StringImage ()
+  , genericNameImage :: StringFederation ()
   }
 
 genericNameMember :: String -> GenericNameFamily -> Bool
-genericNameMember name family = case selectStringImageMember (genericNameImage family) name of
-  DecisionProved () -> True
-  _ -> False
+genericNameMember name family = case fromCharString name of
+  Left _ -> False
+  Right candidate -> case stringFederationMember (genericNameImage family) candidate of
+    DecisionProved () -> True
+    _ -> False
 
 genericNameIsPrivate :: GenericNameFamily -> Bool
-genericNameIsPrivate family = case finiteStringImageKeys image of
-  Just members -> all isPrivateIdentifier members
-  Nothing -> isPrivateIdentifier (stringImagePrefix image)
-  where
-    image = genericNameImage family
+genericNameIsPrivate family = case datraByteFromChar privateIdentifierPrefixCharacter of
+  Just prefixByte ->
+    langIsSubset (stringFederationLang (genericNameImage family)) (langStartsWithByte prefixByte)
+      == DecisionProved ()
+  Nothing -> False
 
 type EvaluatedDependentDeclaration =
   DependentDeclaration Expression EvaluatedDependentDeclarationImplementation
@@ -1178,7 +1188,7 @@ type EvaluatedDependentDeclaration =
 -- declaration families remain a separate value capability.
 data EvaluatedDependentDeclarationBranch = EvaluatedDependentDeclarationBranch
   { evaluatedDependentDeclarationBranchTemplate
-      :: EvaluatedStringTemplate
+      :: CompiledStringTemplate InterpretedValue
   , evaluatedDependentDeclarationBranchCaptures
       :: [PreparedDependentSlot]
   , evaluatedDependentDeclarationBranchImplementation
@@ -1537,67 +1547,13 @@ foliageOrdinalProjection source =
           namedOrdinalProjectionMemberAt source sourcePosition
         Nothing -> Right Nothing
 
--- | The evaluated, non-total holes retained by a string template. Total
--- interpolations are folded into adjacent literal chunks before this plan is
--- attached, so every capture here participates in lookup enumeration.
-data EvaluatedStringTemplate = EvaluatedStringTemplate
-  (NonEmpty EvaluatedStringTemplateSegment)
-  (Maybe PreparedTemplateNames)
-
-data PreparedTemplateNames = PreparedTemplateNames
-  { preparedTemplateNameImage :: StringImage [InterpretedValue]
-  , preparedTemplateNamePositions
-      :: Maybe (String -> Either InterpretingError (Decision (Ordinal, [InterpretedValue])))
-  }
-
-evaluatedStringTemplateSegments
-  :: EvaluatedStringTemplate
-  -> NonEmpty EvaluatedStringTemplateSegment
-evaluatedStringTemplateSegments (EvaluatedStringTemplate segments _) =
-  segments
-
-evaluatedTemplateNames :: EvaluatedStringTemplate -> Maybe PreparedTemplateNames
-evaluatedTemplateNames (EvaluatedStringTemplate _ names) = names
-
-withPreparedTemplateNames :: PreparedTemplateNames -> EvaluatedStringTemplate -> EvaluatedStringTemplate
-withPreparedTemplateNames names (EvaluatedStringTemplate segments _) =
-  EvaluatedStringTemplate segments (Just names)
-
-data EvaluatedStringTemplateSegment
-  = EvaluatedStringTemplateLiteral String
-  | EvaluatedStringTemplateCapture
-      Natural
-      InterpretedValue
-      InterpretedValue
-
--- | Construct the only normalized evaluated-template representation. The
--- source template is non-empty and that invariant remains present after
--- evaluation; adjacent literal chunks are represented by one segment.
-makeEvaluatedStringTemplate
-  :: NonEmpty EvaluatedStringTemplateSegment
-  -> EvaluatedStringTemplate
-makeEvaluatedStringTemplate (first NonEmpty.:| remaining) =
-  EvaluatedStringTemplate
-    (foldl appendOne (first NonEmpty.:| []) remaining) Nothing
-  where
-    appendOne segments (EvaluatedStringTemplateLiteral literal) =
-      case NonEmpty.reverse segments of
-        EvaluatedStringTemplateLiteral previous NonEmpty.:| earlier ->
-          NonEmpty.reverse
-            (EvaluatedStringTemplateLiteral (previous <> literal)
-              NonEmpty.:| earlier)
-        _ -> segments <>
-          (EvaluatedStringTemplateLiteral literal NonEmpty.:| [])
-    appendOne segments capture@EvaluatedStringTemplateCapture {} =
-      segments <> (capture NonEmpty.:| [])
-
 -- | Primitive Atlas-map federation kinds understood by the interpreter.
 data InterpretedAtlasMapFederationPrimitive
   = NaturalRangeAtlasMapFederation EvaluatedNaturalRange
   | ValuedNaturalRangeAtlasMapFederation EvaluatedValuedNaturalRange
   | IntegerRangeAtlasMapFederation EvaluatedIntegerRange
   | ValuedIntegerRangeAtlasMapFederation EvaluatedValuedIntegerRange
-  | StringTemplateAtlasMapFederation
+  | StringFederationAtlasMapFederation StringLang
   | EitherAtlasMapFederation EvaluatedEither
   | DependentArgumentTypeAtlasMapFederation EvaluatedDependentArgumentType
 
@@ -1624,7 +1580,6 @@ data InterpretedValue = InterpretedValue
   , interpretedOrderedAtlasMapView
       :: Maybe (OrdinalOrderedValues (Either InterpretingError InterpretedValue))
   , interpretedCoalizedMapView :: Maybe CoalizedMapView
-  , interpretedStringTemplate :: Maybe EvaluatedStringTemplate
   , interpretedNamedMapView :: Maybe NamedMapView
   , interpretedDependentDeclarationFamily
       :: Maybe DependentDeclarationFamily
@@ -1700,7 +1655,6 @@ makeInterpretedValue datraType form capability valueMap federation totality
     , interpretedSpecificationTargetEvidence = Nothing
     , interpretedOrderedAtlasMapView = Nothing
     , interpretedCoalizedMapView = Nothing
-    , interpretedStringTemplate = Nothing
     , interpretedNamedMapView = Nothing
     , interpretedDependentDeclarationFamily = Nothing
     , interpretedDependentDeclarationApplication = Nothing
@@ -1739,12 +1693,12 @@ withDependentDeclarationFamily
 withDependentDeclarationFamily family value = value
   { interpretedDependentDeclarationFamily = Just family }
 
-withStringTemplatePlan
-  :: EvaluatedStringTemplate
-  -> InterpretedValue
-  -> InterpretedValue
-withStringTemplatePlan plan value =
-  value { interpretedStringTemplate = Just plan }
+interpretedStringTemplate
+  :: InterpretedValue
+  -> Maybe (CompiledStringTemplate InterpretedValue)
+interpretedStringTemplate value = case interpretedForm value of
+  StringTemplateForm template -> Just template
+  _ -> Nothing
 
 neverValue :: InterpretedValue
 neverValue =
@@ -1797,22 +1751,59 @@ makeSingletonInterpretedValue datraType form capability valueMap totality =
       totality
       DefinedInterpretedMapLength
 
-makeDependentSumValue
+makeListDependentSumValue
   :: InterpretedValue
+  -> InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
-makeDependentSumValue staticTarget specify =
+makeListDependentSumValue elementType staticTarget specify =
   makeInterpretedValue
     structuralDatraType
     (DependentSumForm
       (EvaluatedDependentSum
-        staticTarget specify Nothing Nothing OrdinaryDependentSum))
+        staticTarget specify Nothing Nothing (ListDependentSum elementType)))
     (interpretedInsertionCapability staticTarget)
     (interpretedMap staticTarget)
     (interpretedAtlasMapFederation staticTarget)
     NonTotalInterpretedMap
     IndeterminateInterpretedMapLength
-    DependentSumSemantics
+    (ListSemantics (interpretedSemantics elementType))
+
+makeStreamDependentSumValue
+  :: InterpretedValue
+  -> InterpretedValue
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+makeStreamDependentSumValue elementType staticTarget specify =
+  makeInterpretedValue
+    structuralDatraType
+    (DependentSumForm
+      (EvaluatedDependentSum
+        staticTarget specify Nothing Nothing (StreamDependentSum elementType)))
+    (interpretedInsertionCapability staticTarget)
+    (interpretedMap staticTarget)
+    (interpretedAtlasMapFederation staticTarget)
+    NonTotalInterpretedMap
+    IndeterminateInterpretedMapLength
+    (StreamSemantics (interpretedSemantics elementType))
+
+-- | Attach an existential dependent-sum capability directly to a function
+-- value without wrapping it in a standalone 'DependentSumForm'.
+attachExistentialDependentSum
+  :: InterpretedValue
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+  -> InterpretedValue
+attachExistentialDependentSum staticTarget specify value =
+  case interpretedForm value of
+    FunctionForm function -> value
+      { interpretedStoredForm = FunctionForm function
+          { functionDependentSum = Just
+              (EvaluatedDependentSum
+                staticTarget specify Nothing Nothing ExistentialDependentSum)
+          }
+      }
+    _ -> value
 
 -- | Observe the existential capability of a value independently of its
 -- primary runtime form. Ordinary dependent sums carry the capability in their
@@ -1857,13 +1848,6 @@ dependentSumElementType value =
     commonElementTypes [] = Nothing
     commonElementTypes (first : remaining) =
       foldl commonElementType first remaining
-
--- | Recover the member type of a finite recursive collection. Besides the
--- empty-or-step fixed point itself, a finite homogeneous prefix followed by
--- the same collection is another presentation of that family (for example
--- @T; List T@). This observes evaluated map structure, not parser encodings.
-finiteDependentSumElementType :: InterpretedValue -> Maybe InterpretedValue
-finiteDependentSumElementType = fmap snd . finiteDependentSumView
 
 -- | The guaranteed finite prefix length and homogeneous member type of a
 -- recursive finite collection.
@@ -1936,17 +1920,6 @@ withSpecificationTargetEvidence
 withSpecificationTargetEvidence target value = value
   { interpretedSpecificationTargetEvidence = Just target }
 
--- | Attach the dependent-sum capability of the first value to a function
--- without replacing the function's primary form.
-withDependentSumView :: InterpretedValue -> InterpretedValue -> InterpretedValue
-withDependentSumView view value =
-  case interpretedForm value of
-    FunctionForm function -> value
-      { interpretedStoredForm = FunctionForm function
-          { functionDependentSum = dependentSumView view }
-      }
-    _ -> value
-
 -- | The semantic, ordinal-indexed view of a genuinely ordered Atlas map.
 -- This is separate from 'interpretedMap': every runtime value has an erased
 -- map presentation, but not every value denotes an ordered family whose
@@ -2007,18 +1980,6 @@ attachCoalizedMapView projection value = value
   }
   where
     view = coalizedMapOrdinalValue projection
-
--- | Attach source-independent structure to a dependent sum.  Constructors
--- such as recursive lists use this instead of making later consumers infer a
--- standard-library identifier from rendered text.
-withDependentSumStructure
-  :: DependentSumStructure
-  -> InterpretedValue
-  -> InterpretedValue
-withDependentSumStructure structure value =
-  mapDependentSumView
-    (\dependent -> dependent { evaluatedDependentSumStructure = structure })
-    value
 
 -- | Attach the exact access map of a dependent family.  The structural
 -- target remains available for ordinary static reasoning, while projection
@@ -2246,10 +2207,10 @@ interpretedValueKind value
     SkipForm _ -> FormulationValueKind
     FederationSpecificationForm _ _ _ -> SpecificationValueKind
     RangeConcatenationForm _ _ -> RangeConcatenationValueKind
-    AsciiStringForm _ -> AsciiStringValueKind
+    NonEmptyStringForm _ -> AsciiStringValueKind
+    StringFederationForm _ -> MapValueKind
+    StringTemplateForm _ -> AsciiStringValueKind
     IdentifierExpressionForm _ -> IdentifierExpressionValueKind
-    ToStringForm -> AsciiStringValueKind
-    TemplateForm _ -> AsciiStringValueKind
     SpecificationForm _ -> SpecificationValueKind
     AssignmentForm _ -> SpecificationValueKind
     DependentArgumentTypeForm _ -> DependentArgumentTypeValueKind
@@ -2358,22 +2319,6 @@ interpretedMapValueAtChecked
   -> Ordinal
   -> Either InterpretingError (Maybe InterpretedValue)
 interpretedMapValueAtChecked = interpretedMapCheckedValueAt
-
--- | Recover ASCII characters from a finite interpreted map. String operators
--- use this after delegating their ordering to the ordinary map operations.
-asciiStringFromInterpretedMap :: InterpretedMap -> Maybe String
-asciiStringFromInterpretedMap valueMap = do
-  cardinality <- naturalAtOrdinal (interpretedMapFinalOrderType valueMap)
-  traverse characterAt (finitePositions cardinality)
-  where
-    characterAt position = do
-      value <- interpretedMapValueAt valueMap position
-      (_, ordinalValue) <- interpretedExplicitOrdinal value
-      characterCode <- naturalAtOrdinal ordinalValue
-      guard (characterCode < 256)
-      pure (chr (fromIntegral characterCode))
-
-    finitePositions = map finiteOrdinal . naturalsBelow
 
 explicitOrdinal :: EvaluatedExplicit -> (Natural, Ordinal)
 explicitOrdinal (EvaluatedExplicit level _ value) =

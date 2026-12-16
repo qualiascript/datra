@@ -2,6 +2,10 @@
 module DatraLanguage.Identifier
   ( privateIdentifierPrefixCharacter
   , identifierPrimeCharacter
+  , minusCharacter
+  , decimalZeroCharacter
+  , decimalOneCharacter
+  , decimalNineCharacter
   , isPrivateIdentifier
   , isIdentifierValue
   , identifierNaturalValue
@@ -49,7 +53,7 @@ identifierNaturalValue value = go 0 value
       | isAsciiDigit character =
           go
             (result * 10
-              + fromIntegral (ord character - ord '0'))
+              + fromIntegral (ord character - ord decimalZeroCharacter))
             remaining
       | otherwise = Nothing
 
@@ -58,7 +62,8 @@ identifierNaturalValue value = go 0 value
 -- may contain leading zeroes, while an inverse string codec must accept only
 -- the presentation produced by its renderer.
 canonicalNaturalValue :: String -> Maybe Natural
-canonicalNaturalValue ('0' : _ : _) = Nothing
+canonicalNaturalValue (first : _ : _)
+  | first == decimalZeroCharacter = Nothing
 canonicalNaturalValue value = identifierNaturalValue value
 
 -- | Decode the sign and magnitude of a canonical finite integer.
@@ -81,6 +86,15 @@ splitDecimalIntegerPrefix value = span isAsciiDigit value
 minusCharacter :: Char
 minusCharacter = sourceOperatorCharacter MinusCharacterOperator
 
+decimalZeroCharacter :: Char
+decimalZeroCharacter = '0'
+
+decimalOneCharacter :: Char
+decimalOneCharacter = '1'
+
+decimalNineCharacter :: Char
+decimalNineCharacter = '9'
+
 isIdentifierCharacter :: Char -> Bool
 isIdentifierCharacter character =
   isAsciiLetter character
@@ -94,7 +108,8 @@ isAsciiLetter character =
     || ('A' <= character && character <= 'Z')
 
 isAsciiDigit :: Char -> Bool
-isAsciiDigit character = '0' <= character && character <= '9'
+isAsciiDigit character =
+  decimalZeroCharacter <= character && character <= decimalNineCharacter
 
 isAsciiCharacter :: Char -> Bool
 isAsciiCharacter character = ord character < 256
