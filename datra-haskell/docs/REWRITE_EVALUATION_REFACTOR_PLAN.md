@@ -2,10 +2,11 @@
 
 This document specifies the architectural guardrails, separation boundaries, baseline known test failures, and PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
-- **Part 1 (Current PR — Milestones `1.1`–`1.5`)**: Sealed `DatraTypes.Strings` architecture & complete string-subsystem refactor (`1.1`: Cabal-hidden domain-agnostic `Byte`/`Text`/`Lang` + `Decimal`/`Value`/`Codec`/`Template`, `Evaluation.Cardinality.Witness` + `Evaluation.Cardinality`, position-keyed `MatchedArgumentBindings`, string-agnostic `Coalization`, single-authority concatenation/`List T` alphabet law, 6-layer universe `Either.hs`, `LimitRange`-unified subfederation, `ListSemantics`/`StreamSemantics`, `Evaluation.Presentation` limit rule, and removal of 11 dead/superseded modules), lexical/escape/host-hook/typed-`StringTemplate`/`SyntaxCapture` cleanup (`1.2`), structural AST phrase matching, per-branch lazy `DeclarationNameEvidence`, and stale-knot/canonical/block fixes (`1.3`), general `NonEmptyStringLang`/`StringLang` dependent names keeping `DependentArgument` AST separate (`1.4`), and uniform `StringLang`-keyed `NamedMapView` + Part 1 test verification (`1.5`).
-- **Part 2 (`PR 2A.1` – `PR 2D`)**: Singleton-RHS rule flip (`a : b` rejects singleton `b`; `a := b` for singletons, `PR 2A.1`, provisional), `DependentArgument` AST unification into `DependentDeclaration` with bidirectional `it` & structural `IdentifierExpression` sum (`PR 2A.2`, provisional), generic scoping & `^T` protection (`PR 2B`), lean `ClosureContext` removing `ClosureSelf` and `selfRecursive` (`PR 2C`), and shared AST/scope authorities for `Inverse` & `Recursion` (`PR 2D`).
-- **Part 3 (`PR 3A` – `PR 3B`)**: Unified `EvalM` + acyclic `Declaration`/`Function`/`Scope` splits, and per-scope lazy memoization (Issue 3).
-- **Part 4 (`PR 4A` – `PR 4B`)**: Parser/canonical-parser/escape-syntax & standalone semantic/IO/diagnostic fixes, unified parse/rewrite pipeline, `Stack/Machine.hs` split, and outer monads.
+- **Part 1 (Current PR — Milestones `1.1`–`1.3`)**: Sealed `DatraTypes.Strings` architecture & complete string-subsystem refactor (`1.1`: Cabal-hidden domain-agnostic `Byte`/`Text`/`Lang` + `Decimal`/`Value`/`Codec`/`Template`, `Evaluation.Cardinality.Witness` + `Evaluation.Cardinality`, position-keyed `MatchedArgumentBindings`, string-agnostic `Coalization`, single-authority concatenation/`List T` alphabet law, 6-layer universe `Either.hs`, `LimitRange`-unified subfederation, `ListSemantics`/`StreamSemantics`, `Evaluation.Presentation` limit rule, and removal of 11 dead/superseded modules), lexical/escape/host-hook/typed-`StringTemplate`/`SyntaxCapture` cleanup (`1.2`), and remaining stale-path removals (`1.3`).
+- **Part 2 (`PR 2A` – `PR 2C`)**: Structural AST phrase matching, per-branch lazy `DeclarationNameEvidence`, lazy canonical witness presentation, stale-knot fixes, `BooleanType` structural presentation & Part 1–2 test migrations/regressions (`PR 2A`), general `NonEmptyStringLang`/`StringLang` dependent names keeping `DependentArgument` AST separate (`PR 2B`), and uniform `StringLang`-keyed `NamedMapView` deleting `Access.hs`'s positional page-scanner fallback (`PR 2C`).
+- **Part 3 (`PR 3A.1` – `PR 3D`)**: Singleton-RHS rule flip (`a : b` rejects singleton `b`; `a := b` for singletons, `PR 3A.1`, provisional), `DependentArgument` AST unification into `DependentDeclaration` with bidirectional `it` & structural `IdentifierExpression` sum (`PR 3A.2`, provisional), generic scoping & `^T` protection (`PR 3B`), lean `ClosureContext` removing `ClosureSelf` and `selfRecursive` (`PR 3C`), and shared AST/scope authorities for `Inverse` & `Recursion` (`PR 3D`).
+- **Part 4 (`PR 4A` – `PR 4B`)**: Unified `EvalM` + acyclic `Declaration`/`Function`/`Scope` splits (`PR 4A`), and per-scope lazy `DeclarationEvaluationMemo` (`PR 4B`, Issue 3).
+- **Part 5 (`PR 5A` – `PR 5B`)**: Parser/canonical-parser/escape-syntax & standalone semantic/IO/diagnostic fixes (`PR 5A`), and unified parse/rewrite pipeline, `Stack/Machine.hs` split (including `WholeCaptureExtent` separation), and outer monads (`PR 5B`).
 
 ---
 
@@ -42,39 +43,39 @@ Every PR must preserve the following invariants and boundaries:
 7. **Test rigor & verification**:
    - Pair every static-refutation or negative/exclusion test with a non-vacuous positive control proving the active branch triggers.
    - Exercise ordinary declarations independently of `std.datra`, covering optional names (`a? : T`), optional values (`T?`), non-singleton/template names (`($"a" | $"b") : T`, `$"a_{Nat}" : T`), specification (`~>`/`<~`), and subfederation (`of`).
-   - Run focused `-f-liquid` tests after each PR, and one full `cabal test all -f-liquid` check at the end of `PR 4B`.
+   - Run focused `-f-liquid` tests after each PR, and one full `cabal test all -f-liquid` check at the end of `PR 5B`.
 
 ---
 
-## Baseline Known Test Failures (Resolved in Part 1)
+## Baseline Known Test Failures
 
-These baseline failures are resolved across Part 1 milestones `1.2`, `1.3`, and `1.5`:
+These baseline failures are resolved across Part 1 (`1.2`), Part 2 (`PR 2A`), and Part 5 (`PR 5B`):
 
-1. **`datra-types-test` compile failure (`OwnedAtlasInsertion`) — resolved in `1.5`**:
+1. **`datra-types-test` compile failure (`OwnedAtlasInsertion`) — resolved in `PR 2A`**:
    - **Symptom**: Compile error at `test/DatraTypesTests.hs:1578–1594`.
    - **Mechanism**: Test passes a 2-arg lambda `(\targetCell component -> ...)` to `withAtlasMorphismImage`, which expects a 1-arg `OwnedAtlasInsertion` packet (`ownedInsertionTarget` / `ownedInsertionMapping`).
-2. **`AST.stringType` (`Str`) and `AST.booleanType` (`Bool`) evaluated in bare `rootScope` — resolved in `1.2`, `1.3` & `1.5`**:
+2. **`AST.stringType` (`Str`) and `AST.booleanType` (`Bool`) evaluated in bare `rootScope` — resolved in `1.2` & `PR 2A`**:
    - **Symptom**: `Str type` (`test/DatraInterpretingTests.hs:807`) fails with `UnknownIdentifier "Str"` (with additional bare-`rootScope` `AST.stringType` sites at lines 815, 1683, 1735, 1742, 1791, 1799, 2705); `Boolean type` (`testBooleansAndEither` at line 2617) fails with `TemporaryCanonicalPresentationUnavailable EitherValueKind`.
-   - **Mechanism**: `AST.stringType` (`IdentifierReference "Str"` in `AST/Syntax.hs:83`) is evaluated in empty `rootScope` without loading `libs/std.datra` or binding `Str`, and `BooleanType` evaluates to `makeBooleanType` (`EitherForm` without `ValuePresentation`) rather than `std.datra`'s `Bool`.
-3. **`NaturalLiteral` `WholeCaptureExtent` rejection during `std.datra` syntax rewriting — deferred to `PR 4B` (with `Stack/Machine.hs` split)**:
+   - **Mechanism**: `AST.stringType` (`IdentifierReference "Str"`) was evaluated in empty `rootScope` without loading `libs/std.datra` or binding `Str`, and `BooleanType` evaluates to `makeBooleanType` (`EitherForm` of `BooleanForm DatraFalse | BooleanForm DatraTrue` with no `ValuePresentation`, matching `std.datra`'s `Bool := false | true`). `primitiveValuePresentation` in `Evaluation/Presentation.hs` handles structural `BooleanForm DatraFalse | BooleanForm DatraTrue` -> `ASTPresentation BooleanType`, and bare-`rootScope` `AST.stringType` tests migrate in `PR 2A`.
+3. **`NaturalLiteral` `WholeCaptureExtent` rejection during `std.datra` syntax rewriting — deferred to `PR 5B` (with `Stack/Machine.hs` split)**:
    - **Symptom**: `StandardLibraryTests`, `argumentative maps`, `string templates`, and `std.datra`-parsed `shared argument-schema matrix` cases fail with `RejectedSyntaxCandidates [CandidateRejectionReport { rejectedCandidateExpected = Just (Right "NaturalLiteral"), rejectedCandidateReason = RequiredChildExhausted, ... }]`.
    - **Mechanism**: `libs/std.datra` defines `def $"%(Datra.NaturalLiteral)" := ...` (`WholeCaptureExtent`). `StringInterpolation/Matching.hs` matches it against every AST node, `SyntaxRewriting/Capture.hs` returns `CaptureRejected` for non-`IdentifierReference` nodes, and `SyntaxRewriting/Admission.hs` (`filterFallbackRejectionsAndBlocked`) only filters fallback rejections on `UnresolvedApplication` of length $\ge 2$ (while `enterSequence []` and `finalizeSequenceTree` bypass it). Single-node root expressions fail rewriting, and non-empty `rejections` forces `finalizeNodeEffects` to invoke `observeSemantic` eagerly on every non-numeral AST node.
-4. **Eager canonical value evidence across non-`rule` declarations — resolved in `1.3`**:
+4. **Non-`rule` canonical-value test fixtures — resolved in `PR 2A`**:
    - **Symptom**:
      - `testDeclarationNameImage`: `Left (UnknownIdentifier "missing_schema")`
      - `testCallableBranchSyntax`: `Left AmbiguousStringTemplate`
      - `testDeclarationWitnessOrder` (`open numeric images use the same invocation`): `Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable ...))`
      - `modulePreparationTests` (`ordered module inputs retain their imported provider`): `expected Right "\"retained\""`, got `Right "member"`
-   - **Mechanism**: `Evaluation.Scope.scopedDependentDeclarationIsCanonicalValue` returns `True` for every non-`rule` source/evaluated value declaration (not only `val`-marked declarations). `attachCanonicalWitness` demands `prepareDeclarationCanonicalEvidence`: `declarationPreparedBranches` eagerly traverses all branches (`traverse preparedNameBranch branches`), forcing unrelated `missing_schema`/`Expr` branches; non-`rule` open-domain numeric expressions (`10 * _first + second` on `[2..] × [8..]`) hit `ValueImageUndecided`; and `member := First.member` (`test/fixtures/modules/retained_second.datra`) wraps `"retained"` with canonical presentation `"member"`.
-5. **Detached `makeExpressionBlockValue` isolation in `modulePreparationTests` — resolved in `1.3`**:
-   - **Symptom**: `modulePreparationTests` (`test/Datra/Interpreter/ScopeTests.hs`) using `outerBlock` fail with `UnknownIdentifier "module_exports"`.
-   - **Mechanism**: `outerBlock = makeExpressionBlockValue (makeExpressionBlock [] [] (ref "module_exports"))` has `evaluatedExpressionBlockOrigin = Nothing` and empty captures `[]`, while `module_exports` lives in the ambient `moduleScope`. `prepareModule` -> `executeExpressionInScopeAt` -> `resolveExpressionBlock` -> `replayClosedBlockScope` runs `isolateContextualScope` whenever origin is `Nothing`, stripping all non-contextual layers from `moduleScope`.
+   - **Mechanism**: By design, `Evaluation.Scope.scopedDependentDeclarationIsCanonicalValue` treats every non-`rule` source/evaluated declaration as a canonical value (`rule` is the opt-out modifier for transparent/non-canonical rules). These four test fixtures are stale expectations from before non-`rule` declarations became canonical by default: `testDeclarationNameImage`, `testCallableBranchSyntax`, and `testDeclarationWitnessOrder` construct non-injective or syntax-capture declarations without `[DeclarationRule]`, and `modulePreparationTests` asserts `renderInterpretedValue == "\"retained\""` on a non-`rule` declaration `member := First.member` (`test/fixtures/modules/retained_second.datra`) whose canonical name is `"member"` while its semantic string value is `"retained"`. Migrate those test expectations and make `DeclarationNameEvidence.declarationPreparedBranches` lazy per branch in `PR 2A`.
+5. **Detached `outerBlock` test fixture in `modulePreparationTests` — resolved in `PR 2A`**:
+   - **Symptom**: `modulePreparationTests` (`test/Datra/Interpreter/ScopeTests.hs:746`) using `outerBlock` fail with `UnknownIdentifier "module_exports"`.
+   - **Mechanism**: `replayClosedBlockScope` (`Evaluation/Expression/Block.hs`) intentionally runs `isolateContextualScope` so closed blocks never leak ambient declarations. The fixture `outerBlock = makeExpressionBlockValue (makeExpressionBlock [] [] (ref "module_exports"))` omits `module_exports` from its closure inputs instead of constructing a closed block via `makeClosedExpressionBlock` (matching `executeScopeLayersIn` in the same file). Update the test fixture in `PR 2A`.
 
 ---
 
-## Part 1 (Current PR) — Sealed `DatraTypes.Strings`, Structural Matching, General Name Families & Uniform `NamedMapView`
+## Part 1 (Current PR) — Sealed `DatraTypes.Strings`, Lexical/Template Cleanup & Stale-Path Removal
 
-Part 1 replaces all scattered string, character, template, string-federation, singleton-name, and named-access code across `src/` and `app/` in one cohesive PR organized into milestones **`1.1`–`1.5`**. Strings are immutable, validated by construction, and indivisible at runtime except through `DatraTypes.Strings` itself — turning escape hatches (raw `String`/`Char`/`ord`/`chr` access, unvalidated construction, ad hoc slicing/splitting, and presentation leakage) into compile-time errors. `DependentArgument` stays intact as its own AST construct throughout Part 1 while sharing the unified `NonEmptyStringLang` / `StringLang` name machinery (`1.4`) and uniform `NamedMapView` (`1.5`).
+Part 1 replaces all scattered string, character, template, and string-federation code across `src/` and `app/` in one cohesive PR organized into milestones **`1.1`–`1.3`**. Strings are immutable, validated by construction, and indivisible at runtime except through `DatraTypes.Strings` itself — turning escape hatches (raw `String`/`Char`/`ord`/`chr` access, unvalidated construction, ad hoc slicing/splitting, and presentation leakage) into compile-time errors. Broader structural/semantic follow-ups (`SyntaxRegion.hs` replacement, per-branch lazy `DeclarationNameEvidence`, general `NonEmptyStringLang` dependent names, and uniform `StringLang`-keyed `NamedMapView`) live cleanly in **Part 2 (`PR 2A`–`PR 2C`)**.
 
 ### Sealed Functional Architecture & Ownership Model (`DatraTypes.Strings`)
 
@@ -137,7 +138,7 @@ src/DatraTypes/
    - Controlled, named boundary projections are the **only** way bytes leave `DatraTypes.Strings` (no generic `datraStringToText` escape hatch exposed):
      - `stringToSourceLiteral :: NonEmptyDatraString -> Expression` (used only by `Evaluation/Presentation.hs`)
      - `stringToIdentifierName :: NonEmptyDatraString -> Maybe SimpleIdentifierString` (validated lexical identifier conversion)
-     - `nonEmptyStringToText :: NonEmptyDatraString -> String` (internal/diagnostic boundary only, e.g. `NameOverlap` / legacy `SimpleIdentifierDependency` until `1.4`)
+     - `nonEmptyStringToText :: NonEmptyDatraString -> String` (internal/diagnostic boundary only, e.g. `NameOverlap` / legacy `SimpleIdentifierDependency` until `PR 2B`)
 3. **Strict Projection Separation & Canonical `Infinity` / `-Infinity` Ownership**:
    - `Strings.Internal.{Byte,Text,Lang,Decimal}` and `Strings.Value` **never import `Evaluation.Presentation`**, `BooleanType`, `Evaluation.Numerical`, or range modules.
    - `Evaluation.Presentation` owns `Infinity` and `-Infinity` presentation structurally: `Infinity` is a non-`rule` stdlib/host declaration (`DeclarationPresentation`), and unary negation composes `ASTPresentation (Minus ...)` via `negateValuePresentation :: ValuePresentation -> ValuePresentation` (never hardcoding `"-Infinity"` anywhere in the codebase).
@@ -164,7 +165,7 @@ src/DatraTypes/
 3. **Strict Projection Separation**: Keep semantic identity (`CanonicalResult`), semantic interpolation text (`StringCodec`), and surface/diagnostic rendering (`Presentation.hs` / `DeclarationPresentation`) strictly distinct and enforced by acyclic imports.
 4. **Extensionality & Soundness Over Representation Artifacts**: Keep `Evaluation.Coalization` 100% string-agnostic (`NonEmptyStringForm` has `pageCardinality = 1` and `valueIsCoalition = True`; `Strings.Value` recognizes coalized single-`Char` sequences/lists in `stringLanguageOf`/`valueString`), normalize string concatenations (`Char , Char`) at construction time inside `DatraTypes.Strings.Value`, route all identifier expressions & generic name families through `Evaluation.Identifier` (`IdentifierExpressionForm`/`IdentifierFederationForm`), layer `Either.hs` by disjoint semantic universes (deleting `structuralSlotOrdinal` and `isNumericalRange`), and layer `Subfederation.hs` cleanly by algebraic laws (deleting duplicate `EitherForm`/`StringLang` checks and `Evaluation.Federation.decidePrimitiveSubfederation`). Never hardcode arbitrary state/fuel or finite-enumeration caps in the regular-language engine (rely on exact ACI-normalized Brzozowski termination and lazy DAG enumeration; values with `stringLanguageOf _ == Nothing` degrade cleanly to `DecisionUndecidable`). All standalone canonical characters (`_`, `-`, `0`..`9`, escapes, delimiters) come from the centralized `DatraLanguage` authorities (`ConcreteSyntax` / `Identifier` / `AST.Operator`), never duplicated literals.
 5. **Preserve Structural AST & Grouping Across Phases**: Preserve structured template syntax instead of exploding `|`/`?` into exponential Cartesian products at parse time.
-6. **Net LoC Reduction as a Hard Quality Bar**: Part 1 removes stale modules, ad hoc string/range/disjointness/syntax-region/page-scanner engines, and redundant wrappers so production LoC decreases substantially overall, with additional structural decouplings across `PR 2A.2`–`PR 2D`.
+6. **Net LoC Reduction as a Hard Quality Bar**: Part 1 removes stale modules, ad hoc string/range/disjointness engines, and redundant wrappers so production LoC decreases substantially overall, with additional structural decouplings across Part 2 (`PR 2A`–`PR 2C`) and Part 3 (`PR 3A.2`–`PR 3D`).
 7. **Lock Every Invariant With Positive & Negative Controls**: Test every invariant independently of `std.datra` (plus `std.datra` integration) with both positive admissions and negative refutations.
 
 ---
@@ -184,7 +185,7 @@ These 9 settled contracts are encoded directly in `DatraTypes.Strings` and verif
 8. **`evalValues` (`Evaluation/Eval.hs`) and `toStringValue` (`Evaluation/ToString.hs`) retired**: Zero production callers exist in `src/` or `app/`, and `testEval` relies on unsupported `ArgumentativeMapForm`/`IdenStr` string parsing. Delete `Evaluation/Eval.hs` (28 LoC), `ToString.toStringValue`, `ToString.templateValue`, `ToString.stringConversionIsIdentity`, `TemplateForm`, `Projection.templateHoles`, and `testEval`, migrating pointwise template decoding tests directly to `specifyValues` against `CompiledStringTemplate`.
 9. **Structural ASTs for `StringTemplate`, `IdentifierExpression`, backtick templates, `SyntaxCapture`, and syntax matching**:
    - `StringTemplateInterpolation` becomes a typed sum (`TemplateLiteral String | TemplateInterpolation expr`), eliminating `AsciiStringLiteral` inspection across 6+ modules.
-   - `SyntaxRegion.hs` (260 LoC, which calls `renderSourceExpression`/`renderIdentifierString` during semantic matching) and `Matching.hs` character-cursor/space-surgery (68 LoC) are replaced by direct structural AST phrase matching (`1.3`); `StringInterpolation/Exact.hs` moves into `DatraTypes.Strings` for runtime string templates only.
+   - `SyntaxRegion.hs` (260 LoC, which calls `renderSourceExpression`/`renderIdentifierString` during semantic matching) and `Matching.hs` character-cursor/space-surgery (68 LoC) are replaced by direct structural AST phrase matching (`PR 2A`); `StringInterpolation/Exact.hs` remains shared polymorphically with `DatraTypes.Strings`.
    - Backtick templates preserve structured grouping instead of parse-time Cartesian string flattening (`app/StringParsing.hs:82–180`); `DependentArgumentAST` requires genuine dependent arguments/assignments (removing `AsciiStringLiteral`/`StringTemplate` string-lowering artifacts and unwrapping `SyntaxBoundary`), and `IdentifierExpressionAST` matches structural `IdentifierExpression` consistently.
    - Core `DatraTypes`/`DatraLanguage` eliminate hardcoded stdlib strings (`AST.stringType = IdentifierReference "Str"` deleted; `integerRangeFunctionBody` parameterized on host-supplied direction tokens instead of `"up"`/`"down"`; `Presentation.hs` composes `Minus` over value presentation instead of fabricating `IdentifierReference "Infinity"`).
 
@@ -205,10 +206,10 @@ All `src/DatraTypes/` modules have **zero** LiquidHaskell annotations or `datra-
 | `Evaluation/TemplateNames.hs` (573), `Evaluation/ToString.hs` (108), `DatraLanguage/Identifier.hs` (dead `splitDecimalIntegerPrefix`) | Delete `TemplateNames.hs` (573 LoC) and `ToString.hs` (108 LoC) completely; `Codec.hs` reuses `StringInterpolation.Exact.matchExactSegments`, `LimitRange.integerRangeDescriptionOf`, and `OrdinalIndexedFamily.ordinalIndexedValueFamily` | ~680 | `1.1` |
 | `app/Evaluation/Expression/StringTemplate.hs`, `Declaration/Branch.hs`, `Inverse.hs`, `Scope.hs`, `Expression/Template.hs`, `Function/Generics.hs`, `Expression/Lookup.hs`, `Declaration/Admission.hs` | 4-way duplicated template-segment walking, `canonicalDeclarationDescriptorText`, direct `StringImage` construction/mutation (`skeletonImage`, `prepareGenericBinders`), raw `CanonicalAsciiString` matching | ~150 | `1.1` |
 | `DatraLanguage/AST/Syntax.hs`, `Evaluation/IdentifierErasure.hs`, `Pretty.hs`, `AST/Source.hs`, `Diagnostics/Locales/*`, `Evaluation/SyntaxCapture.hs`, `app/Parsing.hs`, `app/StringParsing.hs`, `app/Evaluation/Scope.hs`, `app/Evaluation/Module.hs`, `app/Evaluation/Declaration/Projection.hs` | Delete `AST.stringType` (`"Str"`), redundant `IdentifierErasure.hs`, `dependentDeclarationSingletonName` string re-lookup (`Scope.hs`/`Module.hs`), `Parsing.hs` `templateConcatenation`, `StringParsing.hs` `\?` escape & parse-time backtick Cartesian flattening (~100 LoC), duplicate rendering/hardcoded `"up"`/`"down"`, `SyntaxCapture` `EitherForm` list heuristic & `AtlasMap []` probe & string-lowering arms | ~310–380 | `1.2` |
-| `StringInterpolation/SyntaxRegion.hs` (260), `StringInterpolation/Matching.hs` (68), `Scope.hs`/`StringInterpolation.hs`/`Scope/Lookup.hs`/`Declaration.hs` | Delete `SyntaxRegion.hs`, char-cursor/space-surgery in `Matching.hs`, `scopedIdentifierMatchingBranches`/`identifierExpressionMatchingBranches`/`nameCandidates`, eager `canonicalWitnessPresentation` | ~380 | `1.3` |
-| `Evaluation/{Identifier,Overload,Access}.hs`, `Value/Semantics.hs`, `app/Evaluation/{Identifier,Expression/Lookup}.hs` | Delete `SimpleIdentifierDependency`, `LiteralIdentifierName`, `literalNameValue`, `staticDependentArgument`, `namedDomainParameter`, `Maybe String` slot names, `scopeLookupKeys` static harvesting, and `Access.hs` positional page-scanner fallback | ~250 | `1.4`–`1.5` |
-| **Part 1 Totals** | **~3,700–3,900 LoC removed/replaced vs. ~1,900–2,100 LoC added** | **Net: −1,600 to −1,900 LoC** | **Part 1 (Current PR)** |
-| **Follow-on Part 2 decouplings (`PR 2A.2`–`PR 2D`)** | `AST.hs` `traverseIdentifierExpressionInterpolations`/`literalIdentifierName`/`requiredIdentifierExpression` + `DependentDeclaration.hs` `identifierExpressionBranches`, `FunctionType.prepareFunctionDomain` synthetic `representative` rewriting & `domainGenericStaticNames`, 7× `isPrivateIdentifier` runtime re-checks, unused `DependencyPath` tail, `Inverse.hs` `canonicalRecoverValue` string round-trip, hardcoded `contextualSurfaceName`/`contextualRoleNames` checks | **Additional −300 to −450 LoC** | **`PR 2A.2`–`PR 2D`** |
+| `DatraTypes/Strings.hs`, `Strings/Internal/Lang.hs`, `StringInterpolation.hs`, `StringInterpolation/Exact.hs`, `Scope.hs`, `Declaration/Admission.hs` | Prune internal-only `Strings.hs` exports (`langEmptyString`, `langFiniteEnumeration`, `langFiniteKeys`), delete `stringFederationLiteral` and `listSplits` export, delete duplicated syntactic skeleton wrappers (`scopedIdentifierMatchingBranches`, `identifierExpressionMatchingBranches`), and skip `StringLang`/`StringFederation` skeletons for `RuleDeclarationAdmission` & literal singletons | ~45 | `1.3` |
+| **Part 1 Totals** | **~3,100–3,250 LoC removed/replaced vs. ~1,800–1,950 LoC added** | **Net: −1,200 to −1,450 LoC** | **Part 1 (Current PR)** |
+| **Part 2 decouplings (`PR 2A`–`PR 2C`)** | Delete `SyntaxRegion.hs` (260), `Matching.hs` char-cursor/space-surgery (68), eager `canonicalWitnessPresentation`; delete `SimpleIdentifierDependency`, `LiteralIdentifierName`, `literalNameValue`, `staticDependentArgument`, `namedDomainParameter`, `Maybe String` slot names, `scopeLookupKeys` static harvesting; delete `Access.hs` positional page-scanner fallback & retire `NamedFieldMapNotInspectable`/`NamedAccessRequiresFiniteMap` | **Additional −550 to −650 LoC** | **`PR 2A`–`PR 2C`** |
+| **Part 3 decouplings (`PR 3A.2`–`PR 3D`)** | `AST.hs` `traverseIdentifierExpressionInterpolations`/`literalIdentifierName`/`requiredIdentifierExpression` + `DependentDeclaration.hs` `identifierExpressionBranches`, `FunctionType.prepareFunctionDomain` synthetic `representative` rewriting & `domainGenericStaticNames`, 7× `isPrivateIdentifier` runtime re-checks, unused `DependencyPath` tail, `Inverse.hs` `canonicalRecoverValue` string round-trip, hardcoded `contextualSurfaceName`/`contextualRoleNames` checks | **Additional −300 to −450 LoC** | **`PR 3A.2`–`PR 3D`** |
 
 *(Out-of-scope follow-up audit note: `DependentTypes.hs` (73 LoC), `MapOperators.hs` + `ExpansionOperator.hs` (186 LoC), and 6 `NumericalOperators/*.hs` modules (479 LoC) also have 0 `app/` callers and are only imported by `test/DatraTypesTests.hs` — 738 LoC total; keep separate from Part 1 and evaluate in a dedicated post-Part-1 cleanup if their algebraic law tests are superseded.)*
 
@@ -263,24 +264,38 @@ Lands the complete sealed `DatraTypes.Strings` subsystem with **zero temporary b
 - **`SyntaxCapture.hs` & `StringInterpolation.hs` cleanup**:
   - Remove `AsciiStringLiteral` and `StringTemplate` string-lowering arms from `DependentArgumentAST` (`SyntaxCapture.hs:113–114`, requiring genuine `DependentArgument`/defaulted form with `SyntaxBoundary` unwrapping), fix `IdentifierExpressionAST` (`107–109`) to match structural `IdentifierExpression`, deduplicate `syntaxCategoryTarget`, replace `syntaxListElement`'s `EitherForm` + `finiteOrdinal 0` reverse-engineering (`157–182`) with `dependentSumElementType` (`ListDependentSum`), handle `DeclarationExpressionTypeForm`, remove the dummy `NothingLiteral -> AtlasMap []` probe (`52–59`), and remove the double `captureDescriptor` call in `StringInterpolation.hs:141–145`.
 
-### 1.3 — Structural AST Phrase Matching, Per-Branch Lazy `DeclarationNameEvidence` & Stale-Knot Fixes
+### 1.3 — Remaining Stale-Path Removals
+
+- **Delete remaining stale/duplicated paths orphaned by `1.1`–`1.2`**:
+  - Prune zero-external-caller exports from `DatraTypes.Strings` (`langEmptyString`, `langFiniteEnumeration`, `langFiniteKeys`) and keep `listSplits` private inside `StringInterpolation/Exact.hs`.
+  - Delete duplicated syntactic skeleton matching wrappers (`app/Evaluation/Scope.hs` `scopedIdentifierMatchingBranches`, `src/DatraTypes/StringInterpolation.hs` `identifierExpressionMatchingBranches`), checking `matchesExactSkeleton` directly in `declarationAcceptsName`.
+  - Skip `StringFederation` construction for literal declaration branches (`LiteralBranchImage` vs `ParameterizedBranchImage` in `app/Evaluation/Declaration/Admission.hs`, deleting `stringFederationLiteral` from `DatraTypes.Strings` and `Strings.Internal.Lang`) and skip `StringLang` skeleton construction for `RuleDeclarationAdmission` in `selectAdmittedDeclarationName`.
+  - Verify `cabal build lib:datra-haskell lib:datra-runtime -f-liquid` compiles cleanly with 0 errors and 0 warnings.
+
+---
+
+## Part 2 — Structural AST Matching, Lazy Declaration Evidence, General Name Families, Uniform `NamedMapView` & Test Suite
+
+### PR 2A — Structural AST Phrase Matching, Per-Branch Lazy `DeclarationNameEvidence`, Stale-Knot Fixes, `BooleanType` Presentation & Test Migration
 
 - **Per-branch lazy `DeclarationNameEvidence`** (`src/DatraTypes/Evaluation/Value.hs`):
-  - Store `[Either InterpretingError PreparedDependentDeclaration]` (per-branch lazy thunks) with `declarationPreparedBranches = sequence` so selecting one branch or projecting descriptors/ordinals never forces sibling branches.
-  - Reuse cached per-branch schemas in `prepareSelectedDeclarationBranch`, `Evaluation/Declaration/Projection.hs` (`sourceDeclarationProjections`, `declarationDescriptorProjection`), and `Closure/Resolver.hs`.
+  - Store `[Either InterpretingError PreparedDependentDeclaration]` (per-branch lazy thunks) with `sequence` only at whole-declaration sites (`Inverse.hs`, `ValueImage.hs`) so selecting one branch or projecting descriptors/ordinals never forces sibling branches.
+  - Reuse cached per-branch schemas in `prepareSelectedDeclarationBranch` (`Declaration.hs`), `sourceDeclarationProjections`/`declarationDescriptorProjection` (`Declaration/Projection.hs`), and `scopeClosureResolver` (`Closure/Resolver.hs`).
+- **Lazy canonical witness presentation & `BooleanType` structural presentation**:
+  - Remove eager `projectDeclarationSourceName` in `attachCanonicalWitness` (`Declaration.hs`), computing `DeclarationCanonicalWitness` presentation lazily when `Evaluation.Presentation.selectValuePresentation` demands it (and routing `SyntaxRewriting/Admission.hs`'s `modifierPresentations` through `selectValuePresentation`).
+  - Recognize `EitherForm` over `BooleanForm DatraFalse | BooleanForm DatraTrue` in `Evaluation.Presentation.primitiveValuePresentation` -> `ASTPresentation BooleanType`, matching `BooleanForm`, `NothingForm`, and `IntegerLimitForm` without storing presentation on `makeBooleanType`.
 - **Fix stale provisional/pre-rewrite knots**:
-  - Fix `buildDeclarationScope` (`Scope/DependentDeclarations.hs:20–58`) tying `provisional` (`UncheckedDeclarations`) and `completed` (`AdmittedDeclarations`) separately so admitted `evidence` selectors/branches do not permanently close over unchecked `provisional` scopes.
-  - Fix `Module.retainPreparedWrapper` (`Module.hs:66–81`) leaving stale `evidence` (closing over pre-rewrite `SourceDependentDeclarationImplementation`) attached when replacing the implementation with `EvaluatedDependentDeclarationImplementation`.
-- **Delete string-unparsing AST matcher & duplicated syntactic skeleton matching**:
+  - Fix `buildDeclarationScope` (`Scope/DependentDeclarations.hs:20–58`) so admitted `DeclarationNameEvidence` selectors and prepared branches close over finalized `AdmittedDeclarations` scopes instead of unchecked `provisional` scopes.
+  - Fix `Module.retainPreparedWrapper` (`Module.hs:66–85`) so wrapping an evaluated module value clears stale pre-rewrite `declarationCanonicalEvidence`.
+- **Delete string-unparsing AST matcher**:
   - Delete `src/DatraTypes/StringInterpolation/SyntaxRegion.hs` (260 LoC, which calls `renderSourceExpression` and `renderIdentifierString` during semantic matching) and `Matching.hs`'s character-cursor/space-surgery (`literalExpressionCaptures`, `shareGap`, `dropWhileEnd`, `mergeLiterals`, 68 LoC), matching parsed AST phrases structurally with original grouping and layout.
-  - Delete duplicated syntactic string-skeleton matching (`Scope.hs:238–248` `scopedIdentifierMatchingBranches`, `StringInterpolation.hs:151–160` `identifierExpressionMatchingBranches`, `Scope/Lookup.hs:205–207` `nameCandidates`); skip `StringFederation` skeleton construction for `RuleDeclarationAdmission` (matched by `DeclarationBranchReference`) and plain singleton identifiers in `Declaration/Admission.hs`.
-  - Delete eager `projectDeclarationSourceName` in `attachCanonicalWitness` (`Declaration.hs`, `Value.hs` `canonicalWitnessPresentation`), computing presentation lazily from `DeclarationSourceWitness` inside `Evaluation/Presentation.hs`.
-- **Clear remaining baseline test failures (#2–#5)**:
-  - Tighten `scopedDependentDeclarationIsCanonicalValue` (`Scope.hs`) so non-`rule` declarations do not eagerly force open-domain injectivity proofs or attach unintended canonical presentations.
-  - Fix detached `makeExpressionBlockValue` replay isolation (`replayClosedBlockScope` when `evaluatedExpressionBlockOrigin == Nothing`) in `modulePreparationTests`.
-  - Resolve `testBooleansAndEither:2617` (`AST.booleanType` presentation in bare `rootScope`).
+- **Test migration & Part 1–2A regression suite**:
+  - Fix `datra-types-test` (`OwnedAtlasInsertion` at `test/DatraTypesTests.hs:1578–1594`).
+  - Delete obsolete `AsciiMap`/`AsciiString`/`testEval` tests, migrate bare-`rootScope` `AST.stringType` / stale `IdenStr` / `$ident` assertions, and remove `withCanonicalValueName` once tests migrate off it.
+  - Update the 4 pre-`rule`-default test fixtures (`testDeclarationNameImage`, `testCallableBranchSyntax`, `testDeclarationWitnessOrder`, and `modulePreparationTests`'s `retained_first`/`retained_second` assertion) and the detached `outerBlock` test fixture (`test/Datra/Interpreter/ScopeTests.hs:746` -> `makeClosedExpressionBlock`).
+  - Add the Part 1 & `PR 2A` regression matrix and verify `-f-liquid` tests green (excluding `std.datra` `WholeCaptureExtent` cases deferred to `PR 5B`).
 
-### 1.4 — General `NonEmptyStringLang` / `StringLang` Dependent Names (Keeping `DependentArgument` AST Separate)
+### PR 2B — General `NonEmptyStringLang` / `StringLang` Dependent Names (Keeping `DependentArgument` AST Separate)
 
 Keeps `DependentArgument` AST, `DependentArgumentTypeForm`, and `AssignmentForm` intact as separate constructs while eliminating every singleton-name bottleneck across `src/` and `app/`:
 
@@ -305,32 +320,30 @@ Keeps `DependentArgument` AST, `DependentArgumentTypeForm`, and `AssignmentForm`
      - Capture slots (`StringInterpolation.hs`, `PreparedDependentSlot`, `Declaration.hs`, `Observe.hs` `expectedCaptureType`, `Admission.hs` `precedingCauses`): replace `Maybe String` slot names with general `NonEmptyStringLang` name families (fixing `%(($"a" | $"b") : Nat)`).
      - `Inverse.hs` & `ValueImage.hs`: support non-singleton tagged inversion.
 
-### 1.5 — Uniform `StringLang`-Keyed `NamedMapView` & Part 1 Test Suite
+### PR 2C — Uniform `StringLang`-Keyed `NamedMapView`
 
 - **Lift `NamedMapView` uniformly across map constructors**:
   - Pair `NamedMapView`'s lazy `selectMember :: String -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))` with its key domain (`StringLang`).
   - Compose `NamedMapView` uniformly across single/template/multi-branch declarations, `ArgumentativeMap`, `AtlasMap`, `ConcatenatedMap`, `EitherForm` (combining matching branches with `makeDistinctUnion`), and `SpecificationForm` (projecting `source.k ~> target.k` directly by key); unnamed/positional maps have `keyDomain = LangEmpty` and return `NamedFieldNotFound`.
-- **Delete/replace in the same milestone**:
+- **Delete/replace in the same PR**:
   - Delete `namedAccessValue`'s positional page-scanner fallback (`pages`, `positionalSpecificationCandidates`, `argumentEvidenceCandidates` in `Evaluation/Access.hs:537–631`).
   - Audit existing tests/diagnostics and retire `NamedFieldMapNotInspectable` and `NamedAccessRequiresFiniteMap` from `NamedAccessFailure` (retaining `NamedFieldNotFound` and `OverlappingNames`).
-- **Part 1 test migration & regression suite**:
-  - Fix `datra-types-test` (`OwnedAtlasInsertion` at `test/DatraTypesTests.hs:1578–1594`), remove obsolete `AsciiMap`/`AsciiString`/`testEval` tests, migrate bare-`rootScope` `AST.stringType` / stale `IdenStr` / `$ident` assertions, add the complete Part 1 regression matrix covering `1.1`–`1.5`, and verify `-f-liquid` tests green.
 
 ---
 
-## Part 2 — Singleton-RHS Rule Flip, `DependentArgument` AST Unification, Generic Scoping, `^T` Protection, Lean `ClosureContext`, `Inverse` & `Recursion`
+## Part 3 — Singleton-RHS Rule Flip, `DependentArgument` AST Unification, Generic Scoping, `^T` Protection, Lean `ClosureContext`, `Inverse` & `Recursion`
 
-### PR 2A.1 — Singleton-RHS Rule Flip (`a : b` vs. `a := b`) *(Provisional)*
+### PR 3A.1 — Singleton-RHS Rule Flip (`a : b` vs. `a := b`) *(Provisional)*
 - Built directly on Part 1's sound `CardinalityWitness`:
   - `a : b` fails iff `b` is a singleton (`CardSingleton _`), requiring `a := b` for singleton RHS values.
   - `a := b` binds singleton values (kept as its own isolated PR before AST unification so stdlib and test updates stay easy to review).
 
-### PR 2A.2 — Unify `DependentArgument` AST into `DependentDeclaration` & Structural `IdentifierExpression` Sum *(Provisional)*
+### PR 3A.2 — Unify `DependentArgument` AST into `DependentDeclaration` & Structural `IdentifierExpression` Sum *(Provisional)*
 - Remove `DependentArgument` / `DependentArgumentTypeForm` / `AssignmentForm` as separate parallel constructs by unifying them with `DependentDeclaration`, allowing `it` on **both** LHS and RHS.
 - Replace `newtype IdentifierExpression expr` (which lowers bare names to `AsciiStringLiteral` and optional names to `OptionalType`) with a structural sum (simple identifier vs structural syntax pattern vs dynamic identifier expression, with optionality as a typed field), deleting `traverseIdentifierExpressionInterpolations` (`AST.hs:134–167`, 34 LoC), 2-case `literalIdentifierName` (`AST.hs:455–464`), `requiredIdentifierExpression` (`AST.hs:498–504`), and duplicate Cartesian `identifierExpressionBranches` (`DependentDeclaration.hs:79–115`, 37 LoC).
 - Delete `AssignmentSemantics`, `CanonicalAssignment`, and `assignIdentifierValues`.
 
-### PR 2B — Generic Scoping, Hoisted `GenericNames` & `^T` Existential Protection
+### PR 3B — Generic Scoping, Hoisted `GenericNames` & `^T` Existential Protection
 - **Delete static-only generic name helpers, `FunctionType.hs` synthetic `representative` rewriting & runtime `isPrivateIdentifier` re-checks**:
   - Remove `domainGenericStaticNames` and `domainParameterNames` (`src/DatraLanguage/Scoping.hs`) and replace `FunctionType.prepareFunctionDomain`'s synthetic `IdentifierReference` rewriting (`FunctionType.hs:104–139`).
   - Carry a structural privacy attribute on slots/binders instead of re-checking `isPrivateIdentifier` (`head == '_'`) across runtime sites (`Overload.hs`, `FunctionArguments.hs`, `Evaluation/Identifier.hs`, `Value.hs`).
@@ -344,32 +357,32 @@ Keeps `DependentArgument` AST, `DependentArgumentTypeForm`, and `AssignmentForm`
     - Fix **`^T` protection leak 2 (nested sub-maps & `EitherType`)**: `ordinaryDomain` (`Function.hs:99–112`) flattens only one level of `ArgumentativeMap`/`AtlasMap`/`MapSequence`, letting parameters inside nested maps or `EitherType` bypass both `validateEntries` and `protectEntries`.
     - Fix **error & undecidability swallowing**: Stop dropping errors/undecidability in `inferGenericArgument` (`Generics.hs:238`) and `isSubfederation` (`Generics.hs:245–246`), propagating `Either InterpretingError` / `Decision` cleanly and rejecting ambiguous generic bindings.
 
-### PR 2C — Lean `ClosureContext` & Removal of `ClosureSelf` / `selfRecursive`
+### PR 3C — Lean `ClosureContext` & Removal of `ClosureSelf` / `selfRecursive`
 - **Delete `ClosureSelf`, `selfRecursive :: Bool`, unused `DependencyPath` tail & string contextual matching**: Remove `ClosureSelf` `_this 0` rewriting (`app/Evaluation/Closure.hs:47, 346–363`), dead `selfRecursive :: Bool` (`src/DatraTypes/FunctionSource.hs:32`), unused multi-segment `DependencyPath` tail (`Closure.hs:405–409`, `DatraTypes/Closure.hs:18`, discarded at `Closure/Resolver.hs:53`), `functionClosureParameterNames :: [String]`, and `Closure.hs:399–400` `contextualRoleNames` string matching (resolving contextual roles structurally).
 - **Replace 10-field `Resolver` with concrete `ClosureContext`**: Replace the callback record (`app/Evaluation/Closure/Resolver.hs`) with a concrete `ClosureContext` holding `Scope` (and the evaluator/policy for lazy schema queries), removing eager `evaluate` calls on `CallerProvider` expressions (`Closure/Resolver.hs:92–97`).
 - **Fix closure correctness & laziness bugs**:
-  - **Branch schema scope**: Evaluate branch capture schemas in `scopedDependentDeclarationFamilyScope` with `withDeclarationProvisionalSeed` (reusing Part 1's cached per-branch schemas and fixing silent failure swallowing in `Closure/Resolver.hs:76–87`).
+  - **Branch schema scope**: Evaluate branch capture schemas in `scopedDependentDeclarationFamilyScope` with `withDeclarationProvisionalSeed` (reusing `PR 2A`'s cached per-branch schemas and fixing silent failure swallowing in `Closure/Resolver.hs:76–87`).
   - **Self-recursive cycle seeding**: Seed `envActive` with the owning `DeclarationOccurrence` so self-recursive declarations terminate cleanly while preserving all references (single-name, multi-branch, template, qualified `M.f`, `DeclarationBranchApplication`) as written.
   - **Non-forcing `ContextualLevel`**: Store `Maybe DeclarationGroup` separately from the lazy value thunk on `ContextualLevel` (`Value.hs:1211–1214`, `Scope/Contextual.hs`) so static provider walking never forces recursive `Fun` `this` thunks (`<<loop>>`).
   - **Live-scope degradation**: Mark `closureRequiresLiveScope = True` (`UnresolvedFunctionSource`) for dynamic `Lookup`, bare/dynamic `_this`/`_it` not statically proved within local depth, and dynamic `ScopedExpression` providers (including `PreferentialImport` fallthrough and compound branch captures). Keep finite static `Lookup`s self-contained when all keys resolve statically.
   - **Complete capture & shadowing handling**: Collect ambient `DeclarationBranchExpression` / `DeclarationBranchApplication` captures; resolve local template/dynamic block declarations against the block's own declaration occurrences (instead of `declarationStaticNames` in `Closure.hs:279–280`); handle `EitherType` domain parameters in `closeFunctionSignature`.
 
-### PR 2D — Shared AST/Scope Authorities, `Inverse.hs`, `Recursion.hs` & `Identifier.hs`
+### PR 3D — Shared AST/Scope Authorities, `Inverse.hs`, `Recursion.hs` & `Identifier.hs`
 - **Shared AST & scope authorities**: Reuse `AST.stripSyntaxBoundary`, `AST.functionTypeSignature`, `AST.staticReferencePath`, `ContextualDeclaration.bareContextualPrivateRole`, `Scoping.traverseScopedBlockItems`, and `Scope.isExpressionBlockDeclarationBranch` across `Closure.hs`, `Inverse.hs`, `Recursion.hs`, and `Expression.hs`.
 - **`app/Evaluation/Inverse.hs`**:
   - Delete the `DeclarationSourceWitness` → `projectDeclarationSourceName` → `canonicalRecoverValue` string round-trip (`Inverse.hs:367–372`, `Value.hs:1124–1126`, `ValueImage.hs:144–160`), exposing direct witness evaluation on `DeclarationCanonicalEvidence`.
   - Delete hardcoded `contextualSurfaceName`/`contextualRoleNames` string checks (`Inverse.hs:217, 227, 380, 389, 398`), resolving `it`/`_it` structurally via `ContextualRole` / scope (respecting lexical shadowing and `_it` at `itDepth > 0`).
   - Respect `childScopeOpensProvider` and `BlockCapture` scoping; use `isBlockCaptureTarget` instead of hardcoded `[blockCapture, yieldCapture]`.
   - Share scoped traversal helpers instead of duplicating `Closure.hs`.
-  - Expose three-valued `decideCaptureReference :: ... -> Decision ()` (`DecisionRefuted` = proved capture-independent; `DecisionProved ()` / `DecisionUndecidable` = may reference captures, including dynamic `Lookup`, bare `_it`, dynamic `_it k`, and unqualified branch heads) for reuse by `PR 3B`.
+  - Expose three-valued `decideCaptureReference :: ... -> Decision ()` (`DecisionRefuted` = proved capture-independent; `DecisionProved ()` / `DecisionUndecidable` = may reference captures, including dynamic `Lookup`, bare `_it`, dynamic `_it k`, and unqualified branch heads) for reuse by `PR 4B`.
 - **`app/Evaluation/Expression/Recursion.hs`**: Unify zero-capture alias following by `DeclarationOccurrence` (supporting multi-branch heads and `def self := this`), check `ContextualThis` occurrence identity on `withThis`'s layer, and strip `SyntaxBoundary`.
 - **`app/Evaluation/Identifier.hs`**: Resolve contextual `it` through the scope/contextual layer rather than raw string comparison against `contextualSurfaceName ContextualIt`.
 
 ---
 
-## Part 3 — Unified `EvalM`, Acyclic Splits & Lazy Memoization (Issue 3)
+## Part 4 — Unified `EvalM`, Acyclic Splits & Lazy Memoization (Issue 3)
 
-### PR 3A — Unified `EvalM`, Acyclic `Declaration`/`Function`/`Scope` Splits & Telescope Collapse
+### PR 4A — Unified `EvalM`, Acyclic `Declaration`/`Function`/`Scope` Splits & Telescope Collapse
 - **Unified `EvalM` (`app/DatraTypes/Evaluation.hs`)** replacing manual 3–10 parameter threading (`DeclarationInterpreter`, `ScopedInterpreter`, `DeclarationScopeInstaller`, `evaluate`, `identity`, `scope`, `resolving`, `owner`):
   ```haskell
   data EvalCapabilities = EvalCapabilities
@@ -408,21 +421,21 @@ Keeps `DependentArgument` AST, `DependentArgumentTypeForm`, and `AssignmentForm`
   - Decompose `Evaluation/Function.hs` & `Evaluation/Function/Generics.hs`: move `validateExistentialPackage` and `genericReservationTarget` into `Function/Generics.hs`; collapse the **3×** call-time re-evaluation of ordinary parameter annotations across `prepareWith` and `evaluatePreparedBodyWith` into a single telescope walk (calling `authorizeProtectedValue domainActivation target` before `specifyValues` while passing the protected `target` to `protectWithPoliciesOf domainActivation [target] value`); decompose `createFunctionWithEvaluatedTypes`; separate `attachBodyToSignature` from overloaded call dispatch in `applyFunction`; replace `O(n²)` duplicate checks with `Set`.
   - Local monad upgrades: `MaybeT (Either InterpretingError)` in `Inverse.hs` and `Scope/Lookup.hs` (`selectLexicalMember`, `selectFirstLayer`); `StateT` + local `BlockSlot` ADT in `Expression/Block.hs`; replace bare `Bool` in `Projection.hs`.
 
-### PR 3B — Per-Scope Lazy `DeclarationEvaluationMemo` (Issue 3)
+### PR 4B — Per-Scope Lazy `DeclarationEvaluationMemo` (Issue 3)
 - Add `DeclarationEvaluationMemo` on `ScopedDependentDeclaration` (`src/DatraTypes/Evaluation/Value.hs`):
   - Holds lazy `memoPreparedBranches :: [Either InterpretingError PreparedDependentDeclaration]` and `memoClosedImplementation :: Maybe (Either InterpretingError InterpretedValue)`.
   - Populated uniformly in `buildDeclarationScope` and `tieFrameDeclarations`, and reset cleanly in `retainPreparedWrapper`.
   - Strictly gated on `null resolving` for both memo reads and memo installations (never caches provisionally-seeded evaluations; prevents `<<loop>>` on cyclic definitions).
   - Caches pre-application `implementationValue` (before `applyDeclarationCallableToValues` and `withFunctionSyntax`):
     - Zero-capture source declarations (`null captures`): memoize unconditionally when `null resolving`.
-    - Parameterized source declarations (`not (null captures)`): memoize when `null resolving` and `decideCaptureReference ... == DecisionRefuted` (`PR 2D`).
+    - Parameterized source declarations (`not (null captures)`): memoize when `null resolving` and `decideCaptureReference ... == DecisionRefuted` (`PR 3D`).
   - Reused across `evaluateDependentDeclarationPayload`, `prepareSelectedDeclarationBranch`, and canonical evidence preparation.
 
 ---
 
-## Part 4 — Parser Bug Fixes, Pipeline Unification, `Stack/Machine.hs` Split & Outer Monads
+## Part 5 — Parser Bug Fixes, Pipeline Unification, `Stack/Machine.hs` Split & Outer Monads
 
-### PR 4A — Parser, Canonical Parser & Standalone Bug Fixes
+### PR 5A — Parser, Canonical Parser & Standalone Bug Fixes
 1. **Critical parser regression (`app/Parsing.hs:424–434`)**: Restore `notFollowedBy (try dependentArgumentStart)` in `assignmentEitherExpressionWith` so `False := 0 | True := 1` parses as `(False := 0) | (True := 1)` instead of `False := (0 | (True := 1))` (retaining `eitherExpressionWithOperator`).
 2. **Reverse-specification parsing (`app/Parsing.hs:351–371`)**: Fix `reverseSpecificationAfter` to emit `ReverseMapSpecification target source` and parse `source <- parenthesizedOrReverse`.
 3. **Canonical parser digit-prefixed identifier lexing (`app/CanonicalParsing.hs:84–90`)**: Add `notFollowedBy (satisfy isIdentifierCharacter)` after `Lexer.decimal` in `astAtomicExpressionToken` so `0abc` is not split into `0` + `abc`.
@@ -433,7 +446,7 @@ Keeps `DependentArgument` AST, `DependentArgumentTypeForm`, and `AssignmentForm`
 8. **CLI diagnostics & locale (`app/cli/Main.hs`)**: Route all 3 `canonicalValueText` failures (`Build`, `Evaluate`, `InterpretAst`) through `diagnosticOrFail` instead of `show`; wire `localeOption` into `GenerateAst`.
 9. **Localization fixes (`src/DatraLanguage/Diagnostics/Locales/`)**: Translate Romanian `valueKind FunctionValueKind = "funcție"`; render `LookupRequiresString` via `valueKind kind` in both English and Romanian.
 
-### PR 4B — Unified Parse/Rewrite Pipeline, `Stack/Machine.hs` Split, Outer Monads & Cleanup
+### PR 5B — Unified Parse/Rewrite Pipeline, `Stack/Machine.hs` Split, Outer Monads & Cleanup
 - **Single parse+rewrite pipeline (`app/Interpreting/Rewrite.hs`)**: Move `rewriteDatraSourceInScope` & `parseAndRewriteDatraSourceInScope` below `StandardLibrary.hs` so `StandardLibrary.hs`, `ModuleInputs.hs`, `Interpreting/Source.hs`, and `cli/Main.hs` share one authority (preserving `Main.hs`'s intentional module-vs-raw-source error ordering when `--module` is supplied).
 - **`SyntaxRewriting/Stack/Machine.hs` & `Stack/Container.hs` cleanup**: Split `Stack/Machine.hs` (885 LoC) into candidate search vs. container engine; separate lexical `WholeCaptureExtent` non-match from committed `ProperCaptureExtent` rejection across `Capture.hs`, `Candidates.hs`, `Stack/Machine.hs`, and `Admission.hs` (resolving Baseline Failure #3); remove the `UnadmittedSequenceDeclarations` side-channel, `askMode` hooks (4 sites), and `reverse frames`; eliminate quadratic `tieContainerSlots` / `buildCursors` in `Stack/Container.hs:154–256`; separate fallback rejection policy from declaration admission in `SyntaxRewriting/Admission.hs`.
 - **Outer pipeline monads**: `ExceptT ModuleInputFailure IO` (`foldM`) in `ModuleInputs.hs`; `MaybeT IO` in `LibraryFiles.hs`; `ExceptT ParseFailure IO` in `Interpreting/Source.hs`; `CommonOptions`, `CliM = ReaderT CliContext IO`, and shared `writeEvaluatedValue` in `cli/Main.hs` (adding `transformers` to `exe:datra-haskell`).
@@ -443,7 +456,7 @@ Keeps `DependentArgument` AST, `DependentArgumentTypeForm`, and `AssignmentForm`
 
 ## Regression Tests & PR Checklist
 
-- [ ] **Part 1 (Current PR) — Sealed `DatraTypes.Strings`, Structural Matching, General Name Families & Uniform `NamedMapView`**
+- [ ] **Part 1 (Current PR) — Sealed `DatraTypes.Strings`, Lexical/Template Cleanup & Stale-Path Removal**
   - **Milestone `1.1` (production code complete & compiling cleanly)**:
     - **Ownership, encapsulation & purity guards**: `Strings.Internal.*` live in Cabal `other-modules`; `Byte`/`Text`/`Lang` are 100% domain-agnostic (zero `_`/`-`/`0..9` literals, zero fuel/enumeration caps, single exact `StringLang` + sealed `NonEmptyStringLang`, zero `OpaqueStringLang` or `listSplits`); `NonEmptyDatraString` (`Semigroup`) is the single concrete byte-string type (empty byte strings are `Nothing :: Maybe NonEmptyDatraString` and `emptyMapValue` at runtime; zero separate `DatraString` ADT or public `datraStringToText`/`DatraByte` escape hatches); `IdentifierExpressionForm NonEmptyDatraString`, `IdentifierFederationForm NonEmptyStringLang`, & `LiteralDeclarationBranch !NonEmptyDatraString` enforce non-emptiness at the type level; `Evaluation.Cardinality.Witness` unifies `CardinalityWitness` directly with `Lang.hs` (zero `LangCardinality` ADT); `MatchedArgumentBindings` keys generic witnesses strictly by `genericBinderPosition :: Int`; `Strings.Value` has zero `BooleanType`/`Numerical`/`Range`/`Presentation` imports and zero partial `error`; `Codec.hs` reuses `StringInterpolation.Exact.matchExactSegments`, `LimitRange.integerRangeDescriptionOf`, and `OrdinalIndexedFamily.ordinalIndexedValueFamily`; 11 dead/superseded modules (`AsciiMap`, `AsciiString`, `SimpleIdentifierType`, `DependentArgumentType`, `AtlasMapSubfederation`, `SpecificationOperator`, `EllipsisInsertion`, `Eval`, `ToString`, `Specification/String`, `TemplateNames`) deleted; zero hardcoded `"Infinity"`, `"-Infinity"`, `"true"`, `"false"`, or `"nothing"` in `DatraTypes.Strings`.
     - **Representation & algebraic laws (stdlib-independent + `std.datra`)**:
@@ -467,28 +480,30 @@ Keeps `DependentArgument` AST, `DependentArgumentTypeForm`, and `AssignmentForm`
   - **Milestone `1.2` — Lexical/Escape Authority, Host-Hook Decoupling, Typed `StringTemplate` & `SyntaxCapture`**:
     - Standalone canonical characters centralized in `DatraLanguage`; hardcoded `"up"`/`"down"` parameterized via `RangeDirectionTokens`; `AST.stringType = IdentifierReference "Str"`, `dependentDeclarationSingletonName` string re-lookup, and `IdentifierErasure.hs` deleted; `IdentifierStringMismatch` carries raw names, `FunctionSpecificationUndecidable` uses `canonicalValueText`, and locales share `renderValuePresentation`.
     - `Parsing.hs` `templateConcatenation`, `\?` escape, and parse-time backtick Cartesian flattening deleted; `StringTemplate (StringTemplateBody Expression)` is strictly disjoint from `AsciiStringLiteral` ($\ge 1$ interpolation by construction) with structural canonical AST form; 256-byte escape round-trip property passes; `\r\n` terminates string `#` comments; `"a", "b"[0]` and `$a, $b, 3` parse via `mapOperatorTable`; backtick templates preserve structure and `%( x )` spacing; `SyntaxCapture` removes `AsciiStringLiteral`/`StringTemplate` arms from `DependentArgumentAST`, accepts structural `IdentifierExpression` in `IdentifierExpressionAST`, and deletes `EitherForm` list heuristics & `AtlasMap []` probing.
-  - **Milestone `1.3` — Structural AST Matching, Per-Branch Lazy `DeclarationNameEvidence` & Stale-Knot Fixes**:
-    - `SyntaxRegion.hs` (260 LoC) and `Matching.hs` char-cursor/space-surgery (68 LoC) deleted (zero `renderSourceExpression`/`renderIdentifierString` calls during syntax matching); `scopedIdentifierMatchingBranches`/`identifierExpressionMatchingBranches`/`nameCandidates` deleted; `RuleDeclarationAdmission` and literal singletons skip `StringFederation` skeletons; `attachCanonicalWitness` stops eagerly calling `projectDeclarationSourceName`.
-    - Sibling branches remain unevaluated on branch selection, projection, and closure resolution; admitted declarations close over completed scopes; `retainPreparedWrapper` never leaks stale evidence; baseline test failures (#2, #4, #5) resolved.
-  - **Milestone `1.4` — General `NonEmptyStringLang` / `StringLang` Dependent Names (Keeping `DependentArgument` AST Separate)**:
-    - Stale singleton-name parallel paths deleted; non-singleton/template named entries work across: `$"a_{Nat}" : Nat == $"a_{Nat}" : Nat`, `$("a" | "b")`, `1 ~> ($"_a" | $"_b") : Nat`, `($"_a" | $"_b") : Nat of Nat`, `($"a" | $"b")? : Nat`, `(1, 2) ~> (($"a" | $"b") : Nat, c : Nat)`, `($"a" | $"b") : 1 of a : 1` refutation, `(($"a" | $"b") : Nat), (($"c" | $"d") : Nat)`, `(a : Nat) | (($"a" | $"b") : Nat)` overlap, `ResultContract`, `OrdinalIndexedFamily` product order on `($"a" | $"b") : (0 to 2)`, `~("a" | "b")` & dynamic `scopeLookupKeys`, multi-name capture slots `%(($"a" | $"b") : Nat)`, and tagged inversion.
-  - **Milestone `1.5` — Uniform `StringLang`-Keyed `NamedMapView` & Part 1 Test Suite**:
-    - `.field` works uniformly across finite and transfinite named maps (`x := v`, `($"a" | $"b") : Nat`, `$"a_{Nat}" : T`, `ArgumentativeMap`, `AtlasMap`, `ConcatenatedMap`, `Either`, `Specification`, blocks); unnamed maps return `NamedFieldNotFound`; positional page-scanner fallback deleted; `NamedFieldMapNotInspectable` and `NamedAccessRequiresFiniteMap` retired; `datra-types-test` (`OwnedAtlasInsertion`) fixed, obsolete tests migrated, and full Part 1 `-f-liquid` suite green.
-- [ ] **PR 2A.1 — Singleton-RHS Rule Flip (`a : b` vs. `a := b`)** *(provisional)*
+  - **Milestone `1.3` — Remaining Stale-Path Removals**:
+    - Internal-only `Strings.hs` exports (`langEmptyString`, `langFiniteEnumeration`, `langFiniteKeys`), `listSplits` export, `stringFederationLiteral`, and duplicated syntactic skeleton wrappers (`scopedIdentifierMatchingBranches`, `identifierExpressionMatchingBranches`) deleted; `RuleDeclarationAdmission` and literal singletons skip `StringLang`/`StringFederation` skeletons; `lib:datra-haskell` and `lib:datra-runtime` compile cleanly with `-f-liquid`.
+- [ ] **PR 2A — Structural AST Phrase Matching, Per-Branch Lazy `DeclarationNameEvidence`, Stale-Knot Fixes, `BooleanType` Presentation & Test Migration**
+  - `SyntaxRegion.hs` (260 LoC) and `Matching.hs` char-cursor/space-surgery (68 LoC) deleted (zero `renderSourceExpression`/`renderIdentifierString` calls during syntax matching); `attachCanonicalWitness` projects presentation lazily via `selectValuePresentation`; `primitiveValuePresentation` handles structural `BooleanForm DatraFalse | BooleanForm DatraTrue` (`AST.booleanType` renders as `"Bool"`); sibling branches remain unevaluated on branch selection, projection, and closure resolution; admitted declarations close over finalized `AdmittedDeclarations` scopes; `retainPreparedWrapper` never leaks stale `declarationCanonicalEvidence`.
+  - `datra-types-test` (`OwnedAtlasInsertion`) fixed; obsolete `AsciiMap`/`AsciiString`/`testEval` tests deleted; `withCanonicalValueName`, bare-`rootScope` `AST.stringType`/`IdenStr`/`$ident`, 4 pre-`rule`-default tests, and detached `outerBlock` fixture migrated; Part 1–`2A` regression matrix passes under `-f-liquid` (excluding `std.datra` `WholeCaptureExtent` cases deferred to `PR 5B`).
+- [ ] **PR 2B — General `NonEmptyStringLang` / `StringLang` Dependent Names (Keeping `DependentArgument` AST Separate)**
+  - Stale singleton-name parallel paths deleted; non-singleton/template named entries work across: `$"a_{Nat}" : Nat == $"a_{Nat}" : Nat`, `$("a" | "b")`, `1 ~> ($"_a" | $"_b") : Nat`, `($"_a" | $"_b") : Nat of Nat`, `($"a" | $"b")? : Nat`, `(1, 2) ~> (($"a" | $"b") : Nat, c : Nat)`, `($"a" | $"b") : 1 of a : 1` refutation, `(($"a" | $"b") : Nat), (($"c" | $"d") : Nat)`, `(a : Nat) | (($"a" | $"b") : Nat)` overlap, `ResultContract`, `OrdinalIndexedFamily` product order on `($"a" | $"b") : (0 to 2)`, `~("a" | "b")` & dynamic `scopeLookupKeys`, multi-name capture slots `%(($"a" | $"b") : Nat)`, and tagged inversion.
+- [ ] **PR 2C — Uniform `StringLang`-Keyed `NamedMapView`**
+  - `.field` works uniformly across finite and transfinite named maps (`x := v`, `($"a" | $"b") : Nat`, `$"a_{Nat}" : T`, `ArgumentativeMap`, `AtlasMap`, `ConcatenatedMap`, `Either`, `Specification`, blocks); unnamed maps return `NamedFieldNotFound`; positional page-scanner fallback deleted; `NamedFieldMapNotInspectable` and `NamedAccessRequiresFiniteMap` retired.
+- [ ] **PR 3A.1 — Singleton-RHS Rule Flip (`a : b` vs. `a := b`)** *(provisional)*
   - `a : b` rejects singleton `b` (`a : 1`, `a : "x"`, `a : 0..0`) and accepts non-singleton `b` (`a : Nat`, `a : 0..1`); `a := b` accepts singleton `b`.
-- [ ] **PR 2A.2 — Unify `DependentArgument` AST into `DependentDeclaration` & Structural `IdentifierExpression` Sum** *(provisional)*
+- [ ] **PR 3A.2 — Unify `DependentArgument` AST into `DependentDeclaration` & Structural `IdentifierExpression` Sum** *(provisional)*
   - `DependentArgument`/`DependentArgumentTypeForm`/`AssignmentForm` unified into `DependentDeclaration` with bidirectional `it` on LHS and RHS; structural `IdentifierExpression` sum replaces `newtype IdentifierExpression`.
-- [ ] **PR 2B — Generic Scoping, `GenericNames` & `^T` Protection**
+- [ ] **PR 3B — Generic Scoping, `GenericNames` & `^T` Protection**
   - Dynamic/multi-branch/template generic binders shadow outer generics without `domainGenericStaticNames`; `identifierIsPrivate` catches private members in multi-branch optional generic families; ordinary params do not shadow in `domain`/`codomain` or non-block bodies; `^T` protection holds on dynamic, nested-map, and `EitherType` parameters; `inferGenericArgument` and `isSubfederation` propagate errors and `DecisionUndecidable`.
-- [ ] **PR 2C — Lean `ClosureContext` & Removal of `ClosureSelf` / `selfRecursive`**
+- [ ] **PR 3C — Lean `ClosureContext` & Removal of `ClosureSelf` / `selfRecursive`**
   - Self-recursive (direct, multi-branch, template, qualified `M.f`) and mutually recursive declarations preserve references and terminate without `_this 0` rewriting; `let name := (person : Person -> Str) (do person.name)` remains valid; `Fun` `this` and `CallerProvider` never `<<loop>>` or eagerly evaluate; ambient branch captures, local template shadowing, `EitherType` domains, and `UnresolvedFunctionSource` degradation verified.
-- [ ] **PR 2D — Shared Authorities, `Inverse.hs`, `Recursion.hs` & `Identifier.hs`**
+- [ ] **PR 3D — Shared Authorities, `Inverse.hs`, `Recursion.hs` & `Identifier.hs`**
   - Capture slot `"it"` shadows contextual `it`; `_it` at `itDepth > 0`, `childScopeOpensProvider`, `BlockCapture`, and `isBlockCaptureTarget` respected; `decideCaptureReference` distinguishes capture-independent vs. dynamic `Lookup`/`_it`/unqualified heads; `lazyRecursivePrefix` handles `this`, zero-capture aliases, multi-branch heads, and `SyntaxBoundary`.
-- [ ] **PR 3A — Unified `EvalM`, Acyclic `Declaration`/`Function`/`Scope` Splits & Telescope Collapse**
+- [ ] **PR 4A — Unified `EvalM`, Acyclic `Declaration`/`Function`/`Scope` Splits & Telescope Collapse**
   - All laziness/cyclic-knot invariants preserved under `EvalM`; collapsed generic telescope walk evaluates parameter annotations once per call while preserving `^T` protection (`authorizeProtectedValue` before `specifyValues`); `DatraHost`/`Module` decoupled from `Expression.hs`.
-- [ ] **PR 3B — Per-Scope Lazy `DeclarationEvaluationMemo` (Issue 3)**
+- [ ] **PR 4B — Per-Scope Lazy `DeclarationEvaluationMemo` (Issue 3)**
   - Cyclic `let` chains (zero-capture and capture-independent parameterized RHS, e.g. `from`/`range`) run in linear work; cyclic errors report without `<<loop>>`; memoization disabled when `decideCaptureReference /= DecisionRefuted`.
-- [ ] **PR 4A — Parser, Canonical Parser & Standalone Bug Fixes**
+- [ ] **PR 5A — Parser, Canonical Parser & Standalone Bug Fixes**
   - `False := 0 | True := 1`, right-associative `(a) <~ (b) <~ (c)`, `0abc` canonical lexing, `specifyExpressionBlock`, distinct child identities, local-over-bundled precedence with permission errors, localized `LookupRequiresString`/`FunctionValueKind`, CLI `canonicalValueText` diagnostics & `--locale`.
-- [ ] **PR 4B — Unified Parse/Rewrite Pipeline, `Stack/Machine.hs` Split & Outer Monads**
-  - Single `Interpreting/Rewrite.hs`, split `Stack/Machine.hs` + non-quadratic `Stack/Container.hs`, `ExceptT`/`MaybeT`/`CliM`, final full `cabal test all -f-liquid` verification.
+- [ ] **PR 5B — Unified Parse/Rewrite Pipeline, `Stack/Machine.hs` Split & Outer Monads**
+  - Single `Interpreting/Rewrite.hs`, split `Stack/Machine.hs` + `WholeCaptureExtent` separation + non-quadratic `Stack/Container.hs`, `ExceptT`/`MaybeT`/`CliM`, final full `cabal test all -f-liquid` verification.
