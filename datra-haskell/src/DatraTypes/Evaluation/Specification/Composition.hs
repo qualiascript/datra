@@ -5,8 +5,6 @@
 -- and expansions.
 module Evaluation.Specification.Composition
   ( selectFederationMember
-  , decideStringNameOverlap
-  , evaluatedStringNameImage
   ) where
 
 import AtlasMapFederationExpression
@@ -35,40 +33,20 @@ import Evaluation.Specification.Federation
   ( selectAtomicFederationMember
   )
 import DatraTypes.Strings.Internal.Lang
-  ( StringFederation (..)
-  , langEmpty
-  , langMember
+  ( langMember
   , stringFederationMember
-  , stringFederationOverlap
   )
 import DatraTypes.Strings.Internal.Template
   ( CompiledTemplateEvidence (..)
   , compiledTemplateEvidence
   )
-import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import DatraTypes.Strings.Value
-  ( stringFederationOf
-  , stringLanguageOf
+  ( stringLanguageOf
   , valueProducesStrings
   , valueString
   )
 import Evaluation.TypeFamily.Primitive qualified as Primitive
 import Evaluation.Value
-
--- | Name images use the same concrete membership evidence as specification.
-decideStringNameOverlap
-  :: InterpretedValue -> InterpretedValue -> Decision (Maybe NonEmptyDatraString)
-decideStringNameOverlap left right =
-  mapDecision (\(witness, _, _) -> witness)
-    (stringFederationOverlap
-      (evaluatedStringNameImage left)
-      (evaluatedStringNameImage right))
-
-evaluatedStringNameImage :: InterpretedValue -> StringFederation EvaluatedAtlasMapFederationMember
-evaluatedStringNameImage value =
-  case stringFederationOf selectFederationMember value of
-    Just federation -> federation
-    Nothing -> StringFederation langEmpty (const DecisionRefuted)
 
 -- | Select a total source map from any target federation. Atomic targets are
 -- delegated to the leaf rule table; this module only supplies structural
@@ -83,12 +61,6 @@ selectFederationMember source target
       selectFederationMember sourcePayload targetPayload
   | SkipForm _ <- interpretedForm source = DecisionRefuted
   | SkipForm _ <- interpretedForm target = DecisionRefuted
-  | Just plan <- interpretedStringTemplate target
-  , Just evidence <- compiledTemplateEvidence plan =
-      case valueString source of
-        Just key -> mapDecision EvaluatedStringTemplateMember
-          (stringFederationMember (compiledTemplateImage evidence) key)
-        Nothing -> DecisionRefuted
   | CoalizationForm sourceOperand <- interpretedForm source
   , CoalizationForm targetOperand <- interpretedForm target =
       selectFederationMember sourceOperand targetOperand
@@ -128,29 +100,36 @@ selectFederationMember source target
           case interpretedForm target of
             EitherForm alternatives ->
               selectEitherMember source alternatives
-            _ ->
-              case stringLanguageOf target of
-                Just targetLang ->
+            _
+              | Just plan <- interpretedStringTemplate target
+              , Just evidence <- compiledTemplateEvidence plan ->
                   case valueString source of
-                    Just key ->
-                      mapDecision
-                        (const (EvaluatedSingletonAtlasMapMember (interpretedSemanticResult source)))
-                        (langMember targetLang key)
+                    Just key -> mapDecision EvaluatedStringTemplateMember
+                      (stringFederationMember (compiledTemplateImage evidence) key)
                     Nothing -> DecisionRefuted
-                Nothing ->
-                  case selectAtomicFederationMember source target of
-                    Just decision -> decision
+              | otherwise ->
+                  case stringLanguageOf target of
+                    Just targetLang ->
+                      case valueString source of
+                        Just key ->
+                          mapDecision
+                            (const (EvaluatedSingletonAtlasMapMember (interpretedSemanticResult source)))
+                            (langMember targetLang key)
+                        Nothing -> DecisionRefuted
                     Nothing ->
-                      case interpretedAtlasMapFederation target of
-                        SequentialAtlasMapFederation _ ->
-                          selectSequentialMember source target
-                        ConcatenatedAtlasMapFederation _ _ ->
-                          selectConcatenatedMember source target
-                        ExpansionAtlasMapFederation _ _ ->
-                          selectExpansionMember source target
-                        CoalizedAtlasMapFederation _ -> DecisionUndecidable
-                        SingletonAtlasMapFederation _ -> DecisionUndecidable
-                        PrimitiveAtlasMapFederation _ -> DecisionUndecidable
+                      case selectAtomicFederationMember source target of
+                        Just decision -> decision
+                        Nothing ->
+                          case interpretedAtlasMapFederation target of
+                            SequentialAtlasMapFederation _ ->
+                              selectSequentialMember source target
+                            ConcatenatedAtlasMapFederation _ _ ->
+                              selectConcatenatedMember source target
+                            ExpansionAtlasMapFederation _ _ ->
+                              selectExpansionMember source target
+                            CoalizedAtlasMapFederation _ -> DecisionUndecidable
+                            SingletonAtlasMapFederation _ -> DecisionUndecidable
+                            PrimitiveAtlasMapFederation _ -> DecisionUndecidable
 
 selectEitherMember
   :: InterpretedValue

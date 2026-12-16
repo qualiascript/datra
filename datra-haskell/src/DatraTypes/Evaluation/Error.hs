@@ -7,6 +7,8 @@ module Evaluation.Error
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
   , NameOverlap (..)
+  , checkDistinctPairs
+  , requireDisjointNameOverlap
   , DeclarationInjectivityFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
@@ -18,6 +20,7 @@ module Evaluation.Error
 
 import DatraLanguage.AST (Expression)
 import DatraOrdinal (Ordinal)
+import Evaluation.Specification.Decision (Decision (..))
 import MapOperators.AccessOperator (AccessError)
 import Numeric.Natural (Natural)
 import SuperEllipsisRange
@@ -179,3 +182,18 @@ data InterpretingError
   | LookupCaptureHasNoGenericMapView Natural (Either InterpretingError String)
   | InvalidAsciiStringCharacter Char
   deriving (Eq, Show)
+
+checkDistinctPairs :: (a -> a -> Either e ()) -> [a] -> Either e ()
+checkDistinctPairs _ [] = Right ()
+checkDistinctPairs check (first : rest) = do
+  mapM_ (check first) rest
+  checkDistinctPairs check rest
+
+requireDisjointNameOverlap
+  :: Decision (Maybe String)
+  -> Maybe (Expression, Expression)
+  -> Either InterpretingError ()
+requireDisjointNameOverlap decision providers = case decision of
+  DecisionRefuted -> Right ()
+  DecisionProved witness -> Left (OverlappingNames (NameOverlap witness providers))
+  DecisionUndecidable -> Left (OverlappingNames (NameOverlap Nothing providers))

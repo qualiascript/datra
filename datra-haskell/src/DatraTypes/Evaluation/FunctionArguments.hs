@@ -29,6 +29,7 @@ import DatraTypes.FunctionType
   )
 import Data.Foldable (toList, traverse_)
 import Data.List (find)
+import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (..)
@@ -110,7 +111,7 @@ compileParametersWithGenerics evaluate domain =
     validateArgumentativeMember member = case member of
       PreparedGenericFunctionDomainMember (binder, _) ->
         validateOptionalName False
-          (genericNameRepresentative (genericBinderNames binder))
+          (nonEmptyStringToText (genericNameRepresentative (genericBinderNames binder)))
           (genericArgumentOptional (genericBinderArgument binder))
       PreparedOrdinaryFunctionDomainMember expressionValue ->
         validateArgumentativeMapName expressionValue

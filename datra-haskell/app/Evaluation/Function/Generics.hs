@@ -17,7 +17,8 @@ module Evaluation.Function.Generics
 import Control.Applicative ((<|>))
 import Control.Monad (foldM, unless, zipWithM)
 import Data.Either (isRight)
-import Data.List (find, nub)
+import Data.List (find)
+import Data.Set qualified as Set
 import DatraLanguage.AST
   ( Expression (..)
   , GenericArgument (..)
@@ -56,19 +57,25 @@ prepareGenericBinders evaluate = zipWithM prepare [0 ..] . genericBinders
     prepare position argument = do
       let IdentifierExpressionBody name = genericArgumentName argument
       values <- evaluateNameParts name
-      federation <- case traverse (Strings.stringFederationFiniteKeys . evaluatedStringNameImage) values of
-        Just parts -> unionNames (map Strings.maybeStringValue (nub (concat parts)))
+      partLangs <- traverse requireNonEmptyLang values
+      federation <- case traverse Strings.nonEmptyLangFiniteKeys partLangs of
+        Just parts -> unionNames (map Strings.nonEmptyStringValue (stableUnique (concat parts)))
         Nothing -> unionNames values
-      let names = () <$ evaluatedStringNameImage federation
-      representativeKey <- case Strings.stringFederationCardinality names of
-        Strings.LangCardFinite _ (first : _) -> Right first
-        Strings.LangCardInfinite first _ -> Right first
-        _ -> Left AmbiguousStringTemplate
-      let representative = foldMap Strings.nonEmptyStringToText representativeKey
-      case Strings.stringFederationMember names representativeKey of
-        DecisionProved () -> pure (GenericBinder position argument
-          (GenericNameFamily representative federation names))
-        _ -> Left AmbiguousStringTemplate
+      let names = Strings.nonEmptyLangUnion partLangs
+      representative <- maybe (Left AmbiguousStringTemplate) Right
+        (Strings.nonEmptyLangRepresentative names)
+      pure (GenericBinder position argument (GenericNameFamily representative federation names))
+
+    requireNonEmptyLang value = case Strings.stringLanguageOf value of
+      Nothing -> Left AmbiguousStringTemplate
+      Just lang -> maybe (Left Strings.emptyIdentifierError) Right (Strings.nonEmptyStringLang lang)
+
+    stableUnique = go Set.empty
+      where
+        go _ [] = []
+        go seen (x : xs)
+          | Set.member x seen = go seen xs
+          | otherwise = x : go (Set.insert x seen) xs
 
     evaluateNameParts expressionValue = case expressionValue of
       IdentifierExpression body -> evaluateNameParts body
@@ -87,7 +94,7 @@ validateGenericFunctionType
 validateGenericFunctionType evaluate generics domain codomain = do
   checkDistinctPairs validatePeer generics
   case forwardGenericBoundReference
-      (SimpleIdentifierString . genericNameRepresentative)
+      (SimpleIdentifierString . Strings.nonEmptyStringToText . genericNameRepresentative)
       (\names -> flip genericNameMember names . simpleIdentifierStringText) generics of
     Just (SimpleIdentifierString owner, SimpleIdentifierString referenced) ->
       Left (ForwardGenericBoundReference owner referenced)
@@ -95,12 +102,13 @@ validateGenericFunctionType evaluate generics domain codomain = do
   let introduced = functionTypeIdentifiers domain <> functionTypeIdentifiers codomain
   mapM_ (\binder -> mapM_ (validateIdentifier binder) introduced) generics
   where
+    repText = Strings.nonEmptyStringToText . genericNameRepresentative . genericBinderNames
     validatePeer binder peer =
-      case find shared representatives of
+      case find shared (map repText [binder, peer]) of
         Just witness -> collision binder (binderSource peer) (Just witness)
-        Nothing -> compareNames binder (binderSource peer) (genericNameImage (genericBinderNames peer))
+        Nothing -> compareNames binder (binderSource peer)
+          (Strings.nonEmptyLangToLang (genericNameImage (genericBinderNames peer)))
       where
-        representatives = map (genericNameRepresentative . genericBinderNames) [binder, peer]
         shared name = genericBinderAcceptsName name binder && genericBinderAcceptsName name peer
 
     validateIdentifier binder introduced = case introduced of
@@ -110,14 +118,17 @@ validateGenericFunctionType evaluate generics domain codomain = do
           else pure ()
       DependentFunctionTypeIdentifier expressionValue -> do
         identifier <- evaluate expressionValue
-        case identifierNameImage identifier of
+        case identifierNameLanguage identifier of
           Nothing -> collision binder expressionValue Nothing
-          Just image -> compareNames binder expressionValue image
+          Just lang -> compareNames binder expressionValue lang
 
     compareNames binder provider other =
-      requireDisjointNameOverlap (binderSource binder, provider)
-        ((\(witness, _, _) -> Strings.nonEmptyStringToText <$> witness)
-          <$> Strings.stringFederationOverlap (genericNameImage (genericBinderNames binder)) other)
+      requireDisjointNameOverlap
+        (fmap (fmap Strings.nonEmptyStringToText)
+          (Strings.langOverlapWitness
+            (Strings.nonEmptyLangToLang (genericNameImage (genericBinderNames binder)))
+            other))
+        (Just (binderSource binder, provider))
 
     binderSource = GenericIntroductionExpression . genericBinderArgument
     collision binder provider witness =
@@ -138,7 +149,7 @@ genericDomainBindings
   :: [GenericBinder GenericNameFamily] -> [(String, InterpretedValue)] -> [DependentDeclarationBinding]
 genericDomainBindings binders = concatMap binding
   where
-    binding (name, value) = case find ((== name) . genericNameRepresentative . genericBinderNames) binders of
+    binding (name, value) = case find ((== name) . Strings.nonEmptyStringToText . genericNameRepresentative . genericBinderNames) binders of
       Just binder -> genericWitnessDeclarations binder value
       Nothing -> [evaluatedDependentDeclaration name value]
 
@@ -146,7 +157,7 @@ genericBinderParts
   :: GenericBinder GenericNameFamily
   -> (String, Bool, Expression)
 genericBinderParts binder =
-  ( genericNameRepresentative (genericBinderNames binder)
+  ( Strings.nonEmptyStringToText (genericNameRepresentative (genericBinderNames binder))
   , genericArgumentOptional argument
   , genericArgumentBound argument
   )

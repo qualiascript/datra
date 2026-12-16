@@ -23,7 +23,7 @@ module Evaluation.Value.Semantics
 import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvidence)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
-import DatraTypes.Strings.Internal.Lang (RegularLang)
+import DatraTypes.Strings.Internal.Lang (StringLang)
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, IdentifierExpression)
 import BooleanType (DatraBoolean)
@@ -141,9 +141,9 @@ data ValueSemantics
   | RangeConcatenationSemantics [Range.SuperEllipsisRangeDescription]
   | ConcatenationSemantics [ValueSemantics]
   | NonEmptyStringSemantics NonEmptyDatraString
-  | StringFederationSemantics RegularLang
+  | StringFederationSemantics StringLang
   | StringTemplateSemantics [Either NonEmptyDatraString ValueSemantics]
-  | IdentifierExpressionSemantics String
+  | IdentifierExpressionSemantics NonEmptyDatraString
   | ListSemantics ValueSemantics
   | StreamSemantics ValueSemantics
   | DependentArgumentTypeSemantics
@@ -201,9 +201,9 @@ data CanonicalResult
   | CanonicalRangeConcatenation [Range.SuperEllipsisRangeDescription]
   | CanonicalConcatenation [CanonicalResult]
   | CanonicalNonEmptyString NonEmptyDatraString
-  | CanonicalStringFederation RegularLang
+  | CanonicalStringFederation StringLang
   | CanonicalStringTemplate [Either NonEmptyDatraString CanonicalResult]
-  | CanonicalIdentifierExpression String
+  | CanonicalIdentifierExpression NonEmptyDatraString
   | CanonicalList CanonicalResult
   | CanonicalStream CanonicalResult
   | CanonicalSimpleIdentifierType

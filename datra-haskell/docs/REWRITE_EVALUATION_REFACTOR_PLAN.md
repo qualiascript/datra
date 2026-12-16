@@ -89,7 +89,7 @@ src/DatraTypes/
                                   -- APIs, and explicit named boundary projections (never raw constructors).
   Strings/
     Internal/
-      Byte.hs                     -- [other-modules] Pure DatraByte (newtype Word8) + 256-bit CharSet (4xWord64).
+      Byte.hs                     -- [other-modules] Pure DatraByte (newtype Word8) + IntSet-backed CharSet.
                                   -- 100% domain-agnostic (zero _, -, 0..9 literals).
       Text.hs                     -- [other-modules] Pure immutable NonEmptyDatraString (ShortByteString, len >= 1,
                                   -- Semigroup). Empty strings are represented strictly as Nothing :: Maybe NonEmptyDatraString

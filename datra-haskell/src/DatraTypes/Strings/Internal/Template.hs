@@ -15,11 +15,11 @@ module DatraTypes.Strings.Internal.Template
   , compiledTemplateEvidence
   , compiledTemplateResultSegments
   , makeCompiledStringTemplate
+  , singletonCaptureTemplate
   , compileStringTemplate
   , withCompiledTemplateEvidence
   , compiledTemplateCaptures
   , compiledTemplateLang
-  , compiledTemplateSkeleton
   ) where
 
 import Data.List (foldl')
@@ -30,7 +30,6 @@ import DatraTypes.Strings.Internal.Lang
   ( StringFederation
   , StringLang
   , stringFederationLang
-  , stringFederationSkeleton
   )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import Evaluation.Error (InterpretingError)
@@ -86,9 +85,15 @@ makeCompiledStringTemplate segments =
       CompiledTemplateLiteral (previous <> literal) : earlier
     push acc segment = segment : acc
 
+-- | Construct a guaranteed 1-capture template directly (no unreachable
+-- 'StaticTemplateLiteral' branch at call sites).
+singletonCaptureTemplate :: value -> value -> CompiledStringTemplate value
+singletonCaptureTemplate schema bound =
+  CompiledStringTemplate [CompiledTemplateCapture 0 schema bound] Nothing
+
 -- | Single catamorphic compiler for template segments across expressions,
--- declaration branches, and inverses. Assigns sequential capture indices,
--- drops empty literal pieces, and coalesces adjacent nonempty literals.
+-- declaration branches, scopes, and inverses. Assigns sequential capture
+-- indices, drops empty literal pieces, and coalesces adjacent nonempty literals.
 compileStringTemplate
   :: Monad m
   => (a -> m (TemplatePiece value))
@@ -122,13 +127,3 @@ compiledTemplateCaptures template =
 compiledTemplateLang :: CompiledStringTemplate value -> Maybe StringLang
 compiledTemplateLang template =
   stringFederationLang . compiledTemplateImage <$> compiledTemplateEvidence template
-
--- | O(1)-lazy skeleton federation from literal chunks without inspecting capture schemas.
-compiledTemplateSkeleton :: CompiledStringTemplate value -> StringFederation ()
-compiledTemplateSkeleton template =
-  stringFederationSkeleton
-    [ case segment of
-        CompiledTemplateLiteral literal -> Left (Just literal)
-        CompiledTemplateCapture {} -> Right ()
-    | segment <- compiledTemplateSegments template
-    ]

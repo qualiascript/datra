@@ -17,7 +17,8 @@ import DatraTypes.Strings qualified as Strings
 data PreparedTemplateNameInverse = PreparedTemplateNameInverse
   { templateNameSourceOrder :: Ordinal
   , recoverTemplateName
-      :: String -> Either InterpretingError (Decision (Ordinal, [InterpretedValue]))
+      :: Strings.NonEmptyDatraString
+      -> Either InterpretingError (Decision (Ordinal, [InterpretedValue]))
   }
 
 -- | Lookup additionally requires positions in the template's source order.
@@ -29,11 +30,7 @@ prepareTemplateNameInverse template = do
   evidence <- Strings.prepareTemplateEvidence template (Just family)
   recover <- maybe (Left AmbiguousStringTemplate) Right
     (Strings.compiledTemplatePositions evidence)
-  pure (PreparedTemplateNameInverse (ordinalIndexedProductOrderType family) (recoverText recover))
-  where
-    recoverText recover key = case Strings.fromCharString key of
-      Left _ -> Right DecisionRefuted
-      Right validated -> recover validated
+  pure (PreparedTemplateNameInverse (ordinalIndexedProductOrderType family) (recover . Just))
 
 requireNameWitness :: Decision witness -> Either InterpretingError (Maybe witness)
 requireNameWitness decision = case decision of

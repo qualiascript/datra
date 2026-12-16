@@ -11,7 +11,6 @@ module DatraLanguage.Identifier
   , identifierNaturalValue
   , canonicalNaturalValue
   , canonicalIntegerValue
-  , splitDecimalIntegerPrefix
   , isIdentifierCharacter
   , isAsciiCharacter
   , isAsciiDigit
@@ -73,15 +72,6 @@ canonicalIntegerValue (sign : digits)
       magnitude <- canonicalNaturalValue digits
       if magnitude == 0 then Nothing else Just (negate (toInteger magnitude))
 canonicalIntegerValue value = toInteger <$> canonicalNaturalValue value
-
--- | Delimit the decimal token of a signed value at the start of a string.
--- The inverse still checks the resulting token for canonical spelling.
-splitDecimalIntegerPrefix :: String -> (String, String)
-splitDecimalIntegerPrefix (sign : digits)
-  | sign == minusCharacter =
-      let (prefix, suffix) = span isAsciiDigit digits
-      in (sign : prefix, suffix)
-splitDecimalIntegerPrefix value = span isAsciiDigit value
 
 minusCharacter :: Char
 minusCharacter = sourceOperatorCharacter MinusCharacterOperator

@@ -172,11 +172,11 @@ module Evaluation.Value
   , InterpretedValue
   , InterpretedValueTotality (..)
   , InterpretedValueLength (..)
-  , Lengthable
   , lengthableOrderType
   , interpretedLengthable
   , makeInterpretedValue
   , neverValue
+  , isEmptyMap
   , interpretedScopeProtection
   , protectInterpretedValue
   , withoutScopeProtection
@@ -186,7 +186,7 @@ module Evaluation.Value
   , attachExistentialDependentSum
   , dependentSumView
   , dependentSumElementType
-  , finiteDependentSumView
+  , hasDependentArgumentFamily
   , withSpecificationTargetEvidence
   , orderedAtlasMapView
   , withOrderedAtlasMapView
@@ -255,7 +255,6 @@ module Evaluation.Value
   , appendSomeSuperEllipsisInsertion
   ) where
 
-import Control.Monad (guard)
 import BooleanType (DatraBoolean)
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
@@ -281,11 +280,10 @@ import DatraLanguage.ContextualRole (ContextualRole)
 import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
 import DatraTypes.Strings.Internal.Byte (datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
-  ( StringFederation (..)
-  , StringLang (..)
-  , langIsSubset
-  , langStartsWithByte
-  , stringFederationMember
+  ( NonEmptyStringLang
+  , StringLang
+  , nonEmptyLangMember
+  , nonEmptyLangStartsWithByte
   )
 import DatraTypes.Strings.Internal.Template
   ( CompiledStringTemplate
@@ -297,7 +295,7 @@ import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
   , fromCharString
   )
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
   ( Ordinal
@@ -483,9 +481,7 @@ data EvaluatedAtlasMapFederationMember
       EvaluatedAtlasMapFederationMember
   | EvaluatedConcatenatedAtlasMapMember [EvaluatedAtlasMapFederationMember]
 
--- | Erased semantic witness for a successful specification.  The core
--- 'SpecificationOperator' module carries the non-erased categorical form used
--- when concrete Atlas witnesses remain available.
+-- | Erased semantic witness for a successful specification.
 data EvaluatedSpecification = EvaluatedSpecification
   { evaluatedSpecificationSourceValue :: InterpretedValue
   , evaluatedSpecificationSource :: InterpretedTotalAtlasMap
@@ -965,7 +961,7 @@ data ValueForm
   | NonEmptyStringForm NonEmptyDatraString
   | StringFederationForm StringLang
   | StringTemplateForm (CompiledStringTemplate InterpretedValue)
-  | IdentifierExpressionForm SimpleIdentifierString
+  | IdentifierExpressionForm NonEmptyDatraString
   | SpecificationForm EvaluatedSpecification
   | AssignmentForm EvaluatedSpecification
   | DependentArgumentTypeForm EvaluatedDependentArgumentType
@@ -1016,7 +1012,7 @@ data PreparedDependentSlot = PreparedDependentSlot
   }
 
 data PreparedDependentDeclaration
-  = LiteralDeclarationBranch !(Maybe NonEmptyDatraString)
+  = LiteralDeclarationBranch !NonEmptyDatraString
   | ParameterizedDeclarationBranch
       (NonEmpty PreparedDependentSlot)
       (CompiledStringTemplate InterpretedValue)
@@ -1029,7 +1025,7 @@ preparedDeclarationTemplate
   :: PreparedDependentDeclaration
   -> CompiledTemplateResult InterpretedValue
 preparedDeclarationTemplate (LiteralDeclarationBranch literal) =
-  StaticTemplateLiteral literal
+  StaticTemplateLiteral (Just literal)
 preparedDeclarationTemplate (ParameterizedDeclarationBranch _ template) =
   ParameterizedTemplate template
 
@@ -1052,17 +1048,10 @@ decideSourceWitnessEquality left right
   | length (sourceWitnessValues left) /= length (sourceWitnessValues right) =
       DecisionRefuted
   | otherwise =
-      decideAll (zipWith decideValueEquality
-        (sourceWitnessValues left)
-        (sourceWitnessValues right))
-  where
-    decideAll [] = DecisionProved ()
-    decideAll (DecisionRefuted : _) = DecisionRefuted
-    decideAll (DecisionProved () : rest) = decideAll rest
-    decideAll (DecisionUndecidable : rest) =
-      case decideAll rest of
-        DecisionRefuted -> DecisionRefuted
-        _ -> DecisionUndecidable
+      mapDecision (const ())
+        (decideAll (zipWith decideValueEquality
+          (sourceWitnessValues left)
+          (sourceWitnessValues right)))
 
 data ValueImageCollision = ValueImageCollision
   { collisionWitnesses :: Maybe (DeclarationSourceWitness, DeclarationSourceWitness)
@@ -1177,24 +1166,20 @@ data EvaluatedDependentDeclarationImplementation
 -- | All accepted spellings address the same generic witness. The
 -- representative labels the completed slot and belongs to the image.
 data GenericNameFamily = GenericNameFamily
-  { genericNameRepresentative :: String
+  { genericNameRepresentative :: !NonEmptyDatraString
   , genericNameFederation :: InterpretedValue
-  , genericNameImage :: StringFederation ()
+  , genericNameImage :: !NonEmptyStringLang
   }
 
 genericNameMember :: String -> GenericNameFamily -> Bool
 genericNameMember name family = case fromCharString name of
-  Left _ -> False
-  Right candidate -> case stringFederationMember (genericNameImage family) candidate of
-    DecisionProved () -> True
-    _ -> False
+  Right (Just candidate) -> nonEmptyLangMember (genericNameImage family) candidate == DecisionProved ()
+  _ -> False
 
 genericNameIsPrivate :: GenericNameFamily -> Bool
-genericNameIsPrivate family = case datraByteFromChar privateIdentifierPrefixCharacter of
-  Just prefixByte ->
-    langIsSubset (stringFederationLang (genericNameImage family)) (langStartsWithByte prefixByte)
-      == DecisionProved ()
-  Nothing -> False
+genericNameIsPrivate family =
+  maybe False (`nonEmptyLangStartsWithByte` genericNameImage family)
+    (datraByteFromChar privateIdentifierPrefixCharacter)
 
 type EvaluatedDependentDeclaration =
   DependentDeclaration Expression EvaluatedDependentDeclarationImplementation
@@ -1569,7 +1554,6 @@ data InterpretedAtlasMapFederationPrimitive
   | ValuedNaturalRangeAtlasMapFederation EvaluatedValuedNaturalRange
   | IntegerRangeAtlasMapFederation EvaluatedIntegerRange
   | ValuedIntegerRangeAtlasMapFederation EvaluatedValuedIntegerRange
-  | StringFederationAtlasMapFederation StringLang
   | EitherAtlasMapFederation EvaluatedEither
   | DependentArgumentTypeAtlasMapFederation EvaluatedDependentArgumentType
 
@@ -1767,22 +1751,38 @@ makeSingletonInterpretedValue datraType form capability valueMap totality =
       totality
       DefinedInterpretedMapLength
 
-makeListDependentSumValue
-  :: InterpretedValue
+-- | Whether an evaluated value denotes the canonical empty map / empty string (@()@ / @""@).
+isEmptyMap :: InterpretedValue -> Bool
+isEmptyMap value =
+  interpretedValueHasTotalMap value
+    && interpretedMapPageCardinality (interpretedMap value) == 0
+    && interpretedSemanticResult value == CanonicalMap 0 []
+
+makeDependentSumCollectionValue
+  :: DependentSumStructure
+  -> ValueSemantics
   -> InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
-makeListDependentSumValue elementType staticTarget specify =
+makeDependentSumCollectionValue structure semantics staticTarget specify =
   makeInterpretedValue
     structuralDatraType
-    (DependentSumForm
-      (EvaluatedDependentSum
-        staticTarget specify Nothing Nothing (ListDependentSum elementType)))
+    (DependentSumForm (EvaluatedDependentSum staticTarget specify Nothing Nothing structure))
     (interpretedInsertionCapability staticTarget)
     (interpretedMap staticTarget)
     (interpretedAtlasMapFederation staticTarget)
     NonTotalInterpretedMap
     IndeterminateInterpretedMapLength
+    semantics
+
+makeListDependentSumValue
+  :: InterpretedValue
+  -> InterpretedValue
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+makeListDependentSumValue elementType =
+  makeDependentSumCollectionValue
+    (ListDependentSum elementType)
     (ListSemantics (interpretedSemantics elementType))
 
 makeStreamDependentSumValue
@@ -1790,17 +1790,9 @@ makeStreamDependentSumValue
   -> InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
-makeStreamDependentSumValue elementType staticTarget specify =
-  makeInterpretedValue
-    structuralDatraType
-    (DependentSumForm
-      (EvaluatedDependentSum
-        staticTarget specify Nothing Nothing (StreamDependentSum elementType)))
-    (interpretedInsertionCapability staticTarget)
-    (interpretedMap staticTarget)
-    (interpretedAtlasMapFederation staticTarget)
-    NonTotalInterpretedMap
-    IndeterminateInterpretedMapLength
+makeStreamDependentSumValue elementType =
+  makeDependentSumCollectionValue
+    (StreamDependentSum elementType)
     (StreamSemantics (interpretedSemantics elementType))
 
 -- | Attach an existential dependent-sum capability directly to a function
@@ -1865,65 +1857,15 @@ dependentSumElementType value =
     commonElementTypes (first : remaining) =
       foldl commonElementType first remaining
 
--- | The guaranteed finite prefix length and homogeneous member type of a
--- recursive finite collection.
-finiteDependentSumView
-  :: InterpretedValue
-  -> Maybe (Natural, InterpretedValue)
-finiteDependentSumView value =
-  case interpretedSpecificationTargetEvidence value
-      >>= finiteDependentSumView of
-    Just description -> Just description
-    Nothing ->
-      case evaluatedDependentSumStructure <$> dependentSumView value of
-        Just (ListDependentSum elementType) -> Just (0, elementType)
-        _ -> case interpretedForm value of
-          EitherForm alternatives -> commonElementType
-            (finiteDependentSumView
-              (evaluatedEitherLeft alternatives))
-            (finiteDependentSumView
-              (evaluatedEitherRight alternatives))
-          SpecificationForm specification ->
-            finiteDependentSumView
-              (evaluatedSpecificationTarget specification)
-          AssignmentForm specification ->
-            finiteDependentSumView
-              (evaluatedSpecificationTarget specification)
-          FederationSpecificationForm _ _ branches ->
-            commonElementTypes
-              (map finiteDependentSumView branches)
-          ConcatenatedMapForm left right -> do
-            (minimumLength, elementType) <- finiteDependentSumView right
-            guard (sameElementType elementType left)
-            Just (minimumLength + 1, elementType)
-          SequentialMapForm -> finitePrefixElementType value
-          MapForm -> finitePrefixElementType value
-          _ -> Nothing
-  where
-    commonElementType
-        (Just (leftMinimum, left))
-        (Just (rightMinimum, right))
-      | sameElementType left right =
-          Just (min leftMinimum rightMinimum, left)
-    commonElementType _ _ = Nothing
-    commonElementTypes [] = Nothing
-    commonElementTypes (first : remaining) =
-      foldl commonElementType first remaining
-    finitePrefixElementType sequenceValue = do
-      count <- naturalAtOrdinal
-        (interpretedMapFinalOrderType (interpretedMap sequenceValue))
-      guard (count >= 2)
-      members <- traverse
-        (interpretedMapValueAt (interpretedMap sequenceValue) . finiteOrdinal)
-        (naturalsBelow count)
-      (prefix, tailValue) <- splitLast members
-      (minimumLength, elementType) <- finiteDependentSumView tailValue
-      guard (all (sameElementType elementType) prefix)
-      Just (minimumLength + fromIntegral (length prefix), elementType)
-    splitLast [] = Nothing
-    splitLast members = Just (init members, last members)
-    sameElementType left right =
-      valuesProveEqual left right
+hasDependentArgumentFamily :: InterpretedValue -> Bool
+hasDependentArgumentFamily value =
+  case dependentSumView value of
+    Just _ -> True
+    Nothing -> case interpretedForm value of
+      EitherForm alternatives ->
+        hasDependentArgumentFamily (evaluatedEitherLeft alternatives)
+          || hasDependentArgumentFamily (evaluatedEitherRight alternatives)
+      _ -> False
 
 -- | Retain the target established by successful specification without
 -- replacing the source's runtime representation. Evaluation paths that need

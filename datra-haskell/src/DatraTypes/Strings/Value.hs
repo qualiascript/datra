@@ -1,5 +1,6 @@
 -- | Thin runtime bridge between sealed @DatraTypes.Strings.Internal.*@ types
--- and 'InterpretedValue'.
+-- and 'InterpretedValue', owning concrete string construction, coalization,
+-- concatenation, access, and @List T@ element validation.
 --
 -- Hidden in Cabal @other-modules@; knows no booleans, numerical limits,
 -- ranges, or presentation rules, and contains zero partial @error@ calls.
@@ -9,28 +10,29 @@ module DatraTypes.Strings.Value
   , nonEmptyStringValue
   , maybeStringValue
   , validateDatraString
+  , validateNonEmptyDatraString
   , stringValue
   , valueString
   , valueNonEmptyString
   , stringFederationValue
+  , stringLangValue
   , charTypeValue
   , naturalLiteralTypeValue
   , parseNaturalFunctionBody
-  , isCharType
-  , isNaturalLiteralType
   , stringLanguageOf
-  , stringFederationOf
   , valueProducesStrings
+  , tryCoalizeStringValue
   , tryConcatStringValues
+  , decideStringElementsIn
   , accessStringValue
   , stringToSourceLiteral
   , stringToIdentifierName
-  , declarationSkeletonFederation
-  , SelectStringMember
+  , declarationSkeletonLang
+  , emptyIdentifierError
   ) where
 
 import AtlasMapFederationExpression
-  ( AtlasMapFederationExpression (PrimitiveAtlasMapFederation)
+  ( AtlasMapFederationExpression (SingletonAtlasMapFederation)
   )
 import Data.List (foldl')
 import Data.Maybe (isJust)
@@ -46,26 +48,26 @@ import DatraOrdinal
   , omegaPower
   )
 import DatraTypes.FunctionSource (parseNaturalFunctionSource)
-import DatraTypes.Strings.Internal.Byte (charSetSize)
+import DatraTypes.Strings.Internal.Byte
+  ( charSetNull
+  , charSetSize
+  , charSetToBytes
+  )
 import DatraTypes.Strings.Internal.Decimal
   ( decodeCanonicalNatural
   , encodeNatural
   , langNaturalLiteral
-  , regNaturalLiteral
   )
 import DatraTypes.Strings.Internal.Lang
-import DatraTypes.Strings.Internal.Template
-  ( CompiledTemplateEvidence (..)
-  , compiledTemplateEvidence
-  , compiledTemplateLang
-  )
+import DatraTypes.Strings.Internal.Template (compiledTemplateLang)
 import DatraTypes.Strings.Internal.Text
 import Evaluation.Construction (makeNatural)
 import Evaluation.Error
-  ( FunctionFailure (NoApplicableFunctionAlternative)
+  ( AtlasMapFederationRefutation (AtlasMapFederationSubfederationHasMissingMember)
+  , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretingError (..)
   )
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import Evaluation.Value
 import MapOperators.AccessOperator (AccessError (..))
 import SuperEllipsisInsertion
@@ -92,6 +94,12 @@ emptyMapValue =
 emptyStringValue :: InterpretedValue
 emptyStringValue =
   withValuePresentation (ASTPresentation (AsciiStringLiteral "")) emptyMapValue
+
+-- | Subfederation refutation used when an empty or nullable string violates
+-- the non-empty identifier/declaration-name invariant (@InhabitedStr@).
+emptyIdentifierError :: InterpretingError
+emptyIdentifierError =
+  AtlasMapFederationOperationRefuted AtlasMapFederationSubfederationHasMissingMember
 
 -- | Construct a validated nonempty string value.
 -- Length-1 strings are single-element 'Char' values; length @>= 2@ strings
@@ -135,29 +143,35 @@ validateDatraString characters =
     Left invalid -> Left (InvalidAsciiStringCharacter invalid)
     Right validated -> Right validated
 
+-- | Validated conversion requiring a strictly nonempty Datra string.
+validateNonEmptyDatraString :: String -> Either InterpretingError NonEmptyDatraString
+validateNonEmptyDatraString characters = do
+  validated <- validateDatraString characters
+  maybe (Left emptyIdentifierError) Right validated
+
 -- | Single validated construction boundary for concrete Datra strings.
 stringValue :: String -> Either InterpretingError InterpretedValue
 stringValue = fmap maybeStringValue . validateDatraString
 
 -- | Extract a concrete string (@Just Nothing@ for @""@/@()@, @Just (Just t)@
--- for nonempty strings, @Nothing@ for non-strings).
+-- for nonempty strings, @Nothing@ for non-strings). Reads concrete sources on
+-- specification/assignment wrappers for runtime evaluation.
 valueString :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
-valueString value = case interpretedForm value of
-  NonEmptyStringForm text -> Just (Just text)
-  SequentialMapForm
-    | interpretedMapPageCardinality (interpretedMap value) == 0
-    , interpretedSemanticResult value == CanonicalMap 0 [] ->
-        Just Nothing
-  SpecificationForm spec -> valueString (evaluatedSpecificationSourceValue spec)
-  AssignmentForm spec -> valueString (evaluatedSpecificationSourceValue spec)
-  _ -> Nothing
+valueString value
+  | NonEmptyStringForm text <- interpretedForm value = Just (Just text)
+  | isEmptyMap value = Just Nothing
+  | SpecificationForm spec <- interpretedForm value =
+      valueString (evaluatedSpecificationSourceValue spec)
+  | AssignmentForm spec <- interpretedForm value =
+      valueString (evaluatedSpecificationSourceValue spec)
+  | otherwise = Nothing
 
 valueNonEmptyString :: InterpretedValue -> Maybe NonEmptyDatraString
 valueNonEmptyString value = case valueString value of
   Just (Just text) -> Just text
   _ -> Nothing
 
--- | First-class evaluated string federation value backed by 'StringLang'.
+-- | First-class evaluated string federation value backed by exact 'StringLang'.
 stringFederationValue :: StringLang -> InterpretedValue
 stringFederationValue lang =
   makeInterpretedValue
@@ -165,10 +179,20 @@ stringFederationValue lang =
     (StringFederationForm lang)
     NoInsertion
     emptyInterpretedMap
-    (PrimitiveAtlasMapFederation (StringFederationAtlasMapFederation lang))
+    (SingletonAtlasMapFederation emptyInterpretedMap)
     NonTotalInterpretedMap
     IndeterminateInterpretedMapLength
-    (StringFederationSemantics (langSuperset lang))
+    (StringFederationSemantics lang)
+
+-- | Canonical materialization of any 'StringLang' into its tightest
+-- 'InterpretedValue' (@Never@, @""@, concrete @NonEmptyStringForm@, or
+-- @StringFederationForm@).
+stringLangValue :: StringLang -> InterpretedValue
+stringLangValue LangEmpty = neverValue
+stringLangValue lang = case langSingleLiteral lang of
+  Just Nothing -> emptyStringValue
+  Just (Just literal) -> nonEmptyStringValue literal
+  Nothing -> stringFederationValue lang
 
 -- | @Datra.Char@: 256-element domain of 1-byte characters (length-1 strings).
 charTypeValue :: InterpretedValue
@@ -206,103 +230,91 @@ parseNaturalFunctionBody naturalType =
             , inverseApplyInput = parseArgument
             })
 
-isCharType :: InterpretedValue -> Bool
-isCharType value = case interpretedForm value of
-  StringFederationForm (RegularStringLang r) -> r == regAnyChar
-  SpecificationForm spec -> isCharType (evaluatedSpecificationTarget spec)
-  AssignmentForm spec -> isCharType (evaluatedSpecificationTarget spec)
-  _ -> False
-
-isNaturalLiteralType :: InterpretedValue -> Bool
-isNaturalLiteralType value = case interpretedForm value of
-  StringFederationForm (RegularStringLang r) -> r == regNaturalLiteral
-  SpecificationForm spec -> isNaturalLiteralType (evaluatedSpecificationTarget spec)
-  AssignmentForm spec -> isNaturalLiteralType (evaluatedSpecificationTarget spec)
-  _ -> False
-
--- | Pure string-domain compiler from 'InterpretedValue' to 'StringLang'.
+-- | Pure exact string-domain compiler from 'InterpretedValue' to 'StringLang'.
+-- Specification and assignment wrappers project their target type.
 stringLanguageOf :: InterpretedValue -> Maybe StringLang
-stringLanguageOf value = case interpretedForm value of
-  NeverForm -> Just langEmpty
-  NonEmptyStringForm text -> Just (langLiteral text)
-  StringFederationForm lang -> Just lang
-  StringTemplateForm plan -> compiledTemplateLang plan
-  SequentialMapForm
-    | interpretedMapPageCardinality (interpretedMap value) == 0
-    , interpretedSemanticResult value == CanonicalMap 0 [] ->
-        Just langEmptyString
-  CoalizationForm operand ->
-    case finiteDependentSumView operand of
-      Just (minimumLength, elementType)
-        | Just elemLang <- stringLanguageOf elementType
-        , isSingleCharLang elemLang ->
-            Just (langRepeat minimumLength elemLang)
-      _ -> stringLanguageOf operand
-  EitherForm alternatives ->
-    (\l r -> langUnion [l, r])
-      <$> stringLanguageOf (evaluatedEitherLeft alternatives)
-      <*> stringLanguageOf (evaluatedEitherRight alternatives)
-  ConcatenatedMapForm left right ->
-    (\l r -> langConcat [l, r])
-      <$> stringLanguageOf left
-      <*> stringLanguageOf right
-  SpecificationForm spec ->
-    stringLanguageOf (evaluatedSpecificationSourceValue spec)
-  AssignmentForm spec ->
-    stringLanguageOf (evaluatedSpecificationSourceValue spec)
-  FederationSpecificationForm _ prevTarget _ ->
-    stringLanguageOf prevTarget
-  _ -> Nothing
-
-isSingleCharLang :: StringLang -> Bool
-isSingleCharLang (RegularStringLang (RegCharSet cs)) = charSetSize cs > 0
-isSingleCharLang _ = False
-
-type SelectStringMember =
-  InterpretedValue
-  -> InterpretedValue
-  -> Decision EvaluatedAtlasMapFederationMember
-
--- | Lift any string-producing 'InterpretedValue' into its witness-bearing
--- 'StringFederation'.
-stringFederationOf
-  :: SelectStringMember
-  -> InterpretedValue
-  -> Maybe (StringFederation EvaluatedAtlasMapFederationMember)
-stringFederationOf selectMember target
-  | StringTemplateForm plan <- interpretedForm target
-  , Just evidence <- compiledTemplateEvidence plan =
-      Just (EvaluatedStringTemplateMember <$> compiledTemplateImage evidence)
-  | Just lang <- stringLanguageOf target =
-      Just
-        (StringFederation lang $ \candidate ->
-          case langMember lang candidate of
-            DecisionRefuted -> DecisionRefuted
-            DecisionUndecidable -> DecisionUndecidable
-            DecisionProved () ->
-              if isSimpleLeaf target
-                then
-                  DecisionProved
-                    (EvaluatedSingletonAtlasMapMember
-                      (interpretedSemanticResult (maybeStringValue candidate)))
-                else selectMember (maybeStringValue candidate) target)
-  | otherwise = Nothing
-  where
-    isSimpleLeaf value = case interpretedForm value of
-      NonEmptyStringForm _ -> True
-      StringFederationForm _ -> True
-      NeverForm -> True
-      SequentialMapForm -> True
-      CoalizationForm operand ->
-        case finiteDependentSumView operand of
-          Just (_, elemType) -> isJust (stringLanguageOf elemType)
-          Nothing -> False
-      _ -> False
+stringLanguageOf value
+  | isEmptyMap value = Just langEmptyString
+  | otherwise = case interpretedForm value of
+      NeverForm -> Just langEmpty
+      NonEmptyStringForm text -> Just (langLiteral text)
+      StringFederationForm lang -> Just lang
+      StringTemplateForm plan -> compiledTemplateLang plan
+      CoalizationForm operand -> stringLanguageOf operand
+      EitherForm alternatives ->
+        (\l r -> langUnion [l, r])
+          <$> stringLanguageOf (evaluatedEitherLeft alternatives)
+          <*> stringLanguageOf (evaluatedEitherRight alternatives)
+      ConcatenatedMapForm left right ->
+        (\l r -> langConcat [l, r])
+          <$> stringLanguageOf left
+          <*> stringLanguageOf right
+      SpecificationForm spec ->
+        stringLanguageOf (evaluatedSpecificationTarget spec)
+      AssignmentForm spec ->
+        stringLanguageOf (evaluatedSpecificationTarget spec)
+      FederationSpecificationForm _ prevTarget _ ->
+        stringLanguageOf prevTarget
+      _ -> Nothing
 
 valueProducesStrings :: InterpretedValue -> Bool
 valueProducesStrings = isJust . stringLanguageOf
 
--- | O(n+m) concatenation for two nonempty concrete strings.
+isSingleCharLang :: StringLang -> Bool
+isSingleCharLang (LangCharSet cs) = charSetSize cs > 0
+isSingleCharLang _ = False
+
+-- | Single-authority construction-time coalization for strings and char
+-- sequences/lists:
+--   * Idempotent on 'NonEmptyStringForm' and 'StringFederationForm'
+--   * Preserves @>< ()@ and multi-char sequences like @>< ("ab"; "c")@ as 'CoalizationForm'
+--   * Normalizes @>< ("a"; "b"; "c")@ -> @"abc"@, @>< (List Char)@ -> @Str@,
+--     @>< (Char; List Char)@ -> @InhabitedStr@, @>< (Char; Char)@ -> @Char , Char@
+tryCoalizeStringValue :: InterpretedValue -> Maybe InterpretedValue
+tryCoalizeStringValue value
+  | isEmptyMap value = Nothing
+  | NonEmptyStringForm _ <- interpretedForm value = Just value
+  | StringFederationForm _ <- interpretedForm value = Just value
+  | otherwise = stringLangValue <$> coalizedCharSequenceLang value
+  where
+    coalizedCharSequenceLang current
+      | isEmptyMap current = Just langEmptyString
+      | otherwise = case interpretedForm current of
+          DependentSumForm dependent
+            | ListDependentSum elementType <- evaluatedDependentSumStructure dependent
+            , Just elemLang <- stringLanguageOf elementType
+            , isSingleCharLang elemLang ->
+                Just (langRepeat 0 elemLang)
+          SequentialMapForm -> do
+            members <- sequentialMembers current
+            if length members >= 2
+              then langConcat <$> traverse coalizedCharSequenceLang members
+              else Nothing
+          ConcatenatedMapForm left right ->
+            (\l r -> langConcat [l, r])
+              <$> coalizedCharSequenceLang left
+              <*> coalizedCharSequenceLang right
+          EitherForm alternatives ->
+            (\l r -> langUnion [l, r])
+              <$> coalizedCharSequenceLang (evaluatedEitherLeft alternatives)
+              <*> coalizedCharSequenceLang (evaluatedEitherRight alternatives)
+          SpecificationForm spec ->
+            coalizedCharSequenceLang (evaluatedSpecificationTarget spec)
+          AssignmentForm spec ->
+            coalizedCharSequenceLang (evaluatedSpecificationTarget spec)
+          CoalizationForm inner ->
+            coalizedCharSequenceLang inner
+          _ -> do
+            elemLang <- stringLanguageOf current
+            if isSingleCharLang elemLang then Just elemLang else Nothing
+
+    sequentialMembers mapVal = do
+      count <- naturalAtOrdinal (interpretedMapFinalOrderType (interpretedMap mapVal))
+      traverse (interpretedMapValueAt (interpretedMap mapVal) . finiteOrdinal) (naturalsBelow count)
+
+-- | Single-authority concatenation for concrete strings and string federations.
+-- Specification/assignment wrappers stay in 'ConcatenatedMapForm' so their
+-- target wrapper is not discarded.
 tryConcatStringValues
   :: InterpretedValue
   -> InterpretedValue
@@ -311,7 +323,39 @@ tryConcatStringValues left right =
   case (interpretedForm left, interpretedForm right) of
     (NonEmptyStringForm l, NonEmptyStringForm r) ->
       Just (nonEmptyStringValue (l <> r))
-    _ -> Nothing
+    (SpecificationForm _, _) -> Nothing
+    (_, SpecificationForm _) -> Nothing
+    (AssignmentForm _, _) -> Nothing
+    (_, AssignmentForm _) -> Nothing
+    _ -> do
+      lLang <- stringLanguageOf left
+      rLang <- stringLanguageOf right
+      pure (stringLangValue (langConcat [lLang, rLang]))
+
+-- | Exact algebraic @List T@ law for strings:
+-- @L ⊆ List T ⇔ alphabet(L) ⊆ T@ (empty string / empty language inhabit every @List T@).
+decideStringElementsIn
+  :: (InterpretedValue -> InterpretedValue -> Decision ())
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Maybe (Decision ())
+decideStringElementsIn decideSub source elementType = do
+  lang <- stringLanguageOf source
+  let alpha = langAlphabet lang
+  pure $
+    if charSetNull alpha
+      then DecisionProved ()
+      else case decideSub (stringFederationValue (langCharSet alpha)) elementType of
+        DecisionProved () -> DecisionProved ()
+        other
+          | EitherForm _ <- interpretedForm elementType
+          , Nothing <- stringLanguageOf elementType ->
+              mapDecision (const ())
+                (decideAll
+                  [ decideSub (nonEmptyStringValue (fromByte byte)) elementType
+                  | byte <- charSetToBytes alpha
+                  ])
+          | otherwise -> other
 
 -- | Total single-pass indexing and slicing of a concrete 'NonEmptyDatraString'
 -- directly over its immutable byte buffer (zero partial @error@).
@@ -353,15 +397,16 @@ stringToIdentifierName text =
       then Just (SimpleIdentifierString raw)
       else Nothing
 
--- | O(1)-lazy skeleton federation for unevaluated template declaration heads.
-declarationSkeletonFederation :: [Either String ()] -> StringFederation ()
-declarationSkeletonFederation pieces =
-  stringFederationSkeleton
+-- | O(1)-lazy skeleton 'StringLang' for unevaluated template declaration heads:
+-- literal chunks are exact while capture holes remain @Σ*@.
+declarationSkeletonLang :: [Either String ()] -> StringLang
+declarationSkeletonLang pieces =
+  langConcat
     [ case piece of
         Left literal ->
           case fromCharString literal of
-            Right text -> Left text
-            Left _ -> Right ()
-        Right () -> Right ()
+            Right text -> langString text
+            Left _ -> langStr
+        Right () -> langStr
     | piece <- pieces
     ]

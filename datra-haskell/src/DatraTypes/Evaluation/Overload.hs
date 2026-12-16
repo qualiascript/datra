@@ -8,7 +8,6 @@ module Evaluation.Overload
   , genericArgumentBinderPosition
   , genericArgumentBinderName
   , genericArgumentBinderOptional
-  , genericArgumentBinderIsInferred
   , argumentSchemaFromValue
   , argumentSlotSchema
   , prepareDependentSlot
@@ -94,7 +93,8 @@ import Evaluation.Specification
   , contextuallySpecifyValues
   , specifyValues
   )
-import DatraTypes.Strings.Internal.Lang (stringFederationFiniteKeys)
+import DatraTypes.Strings.Internal.Lang (nonEmptyLangFiniteKeys)
+import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import Evaluation.Specification.ArgumentativeMap qualified as ArgumentativeMap
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision (Decision (..))
@@ -119,11 +119,11 @@ genericArgumentBinder binder optional = GenericArgumentBinder
   (genericBinderNames binder)
 
 genericArgumentBinderName :: GenericArgumentBinder -> String
-genericArgumentBinderName = genericNameRepresentative . genericArgumentBinderNames
+genericArgumentBinderName = nonEmptyStringToText . genericNameRepresentative . genericArgumentBinderNames
 
 genericIdentifierType :: GenericArgumentBinder -> InterpretedValue -> InterpretedValue
-genericIdentifierType binder = case stringFederationFiniteKeys (genericNameImage names) of
-  Just [_] -> simpleIdentifierTypeValue (genericNameRepresentative names)
+genericIdentifierType binder = case nonEmptyLangFiniteKeys (genericNameImage names) of
+  Just [_] -> simpleIdentifierTypeValue (nonEmptyStringToText (genericNameRepresentative names))
   _ -> identifierTemplateTypeValue (genericNameFederation names)
   where
     names = genericArgumentBinderNames binder
@@ -778,16 +778,6 @@ projectedArgumentSchema target
       argumentSchemaFromValue operand
   | hasDependentArgumentFamily target = ProjectedArgumentSchema target
   | otherwise = argumentSchemaFromValue target
-
-hasDependentArgumentFamily :: InterpretedValue -> Bool
-hasDependentArgumentFamily value =
-  case dependentSumView value of
-    Just _ -> True
-    Nothing -> case interpretedForm value of
-      EitherForm alternatives ->
-        hasDependentArgumentFamily (evaluatedEitherLeft alternatives)
-          || hasDependentArgumentFamily (evaluatedEitherRight alternatives)
-      _ -> False
 
 argumentSchemaBindings :: ArgumentSchema -> [(String, InterpretedValue)]
 argumentSchemaBindings schema =

@@ -13,8 +13,7 @@ import BooleanType (DatraBoolean (DatraTrue))
 import Control.Applicative ((<|>))
 import DatraLanguage.AST
   ( Expression
-      ( AsciiStringLiteral
-      , BooleanLiteral
+      ( BooleanLiteral
       , EllipsisNatural
       , IdentifierExpression
       , IdentifierReference
@@ -63,8 +62,8 @@ primitiveValuePresentation value =
       Just (negateValuePresentation positiveInfinityPresentation)
     NonEmptyStringForm text ->
       Just (ASTPresentation (stringToSourceLiteral text))
-    IdentifierExpressionForm (SimpleIdentifierString name) ->
-      Just (ASTPresentation (IdentifierExpression (AsciiStringLiteral name)))
+    IdentifierExpressionForm text ->
+      Just (ASTPresentation (IdentifierExpression (stringToSourceLiteral text)))
     SkipForm _ ->
       Just (ASTPresentation Skip)
     NothingForm ->

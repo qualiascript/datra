@@ -9,6 +9,7 @@ module Evaluation.LimitRange
   , integerLimitRangeValue
   , integerLimitRangeForTarget
   , integerRangeDescriptionOf
+  , integerRangeKindOf
   , recoverIntegerLimitRange
   , integerLimitRangeIsSubfederationOf
   ) where
@@ -117,22 +118,49 @@ recoverIntegerLimitRange expectedKind value = do
     then Just (origin, endpoint)
     else Nothing
 
+integerRangeKindOf :: InterpretedValue -> Maybe IntegerRangeKind
+integerRangeKindOf value = case integerRangeDescriptionOf value of
+  Just (IntegerRangeDescription kind _ _) -> Just kind
+  Nothing -> case interpretedForm value of
+    IntegerRangeForm _ -> Just IntegerRangeKind
+    ValuedIntegerRangeForm _ -> Just ValuedIntegerRangeKind
+    _ -> Nothing
+
 integerLimitRangeIsSubfederationOf
   :: InterpretedValue
   -> InterpretedValue
   -> Maybe Bool
 integerLimitRangeIsSubfederationOf source target = do
-  IntegerRangeDescription sourceKind sourceOrigin sourceEndpoint <-
-    integerRangeDescriptionOf source
-  IntegerRangeDescription targetKind targetOrigin targetEndpoint <-
-    integerRangeDescriptionOf target
-  if sourceKind /= targetKind
-    then Nothing
-    else Just (case sourceKind of
-      IntegerRangeKind ->
-        directedSubrangeFits targetOrigin targetEndpoint sourceOrigin sourceEndpoint
-      ValuedIntegerRangeKind ->
-        valuedRangeContainedIn sourceOrigin sourceEndpoint targetOrigin targetEndpoint)
+  sourceRange <- classifyRange source
+  targetRange <- classifyRange target
+  case (sourceRange, targetRange) of
+    ((sourceKind, _), (targetKind, _))
+      | sourceKind /= targetKind -> Just False
+    ((IntegerRangeKind, sourceSpec), (IntegerRangeKind, targetSpec)) ->
+      Just $ case (sourceSpec, targetSpec) of
+        (_, Nothing) -> True
+        (Nothing, Just _) -> False
+        (Just (sourceOrigin, sourceEndpoint), Just (targetOrigin, targetEndpoint)) ->
+          directedSubrangeFits targetOrigin targetEndpoint sourceOrigin sourceEndpoint
+    ((ValuedIntegerRangeKind, sourceSpec), (ValuedIntegerRangeKind, targetSpec)) ->
+      let (sourceLower, sourceUpper) = valuedSpecBounds sourceSpec
+          (targetLower, targetUpper) = valuedSpecBounds targetSpec
+      in Just (targetLower <= sourceLower && sourceUpper <= targetUpper)
+    _ -> Just False
+  where
+    classifyRange value = case integerRangeDescriptionOf value of
+      Just (IntegerRangeDescription kind origin endpoint) ->
+        Just (kind, Just (origin, endpoint))
+      Nothing -> case interpretedForm value of
+        IntegerRangeForm (EvaluatedIntegerRange range)
+          | IntegerRange.integerRangeTarget range == AllIntegersTarget ->
+              Just (IntegerRangeKind, Nothing)
+        ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range)
+          | ValuedIntegerRange.valuedIntegerRangeTarget range == AllIntegersTarget ->
+              Just (ValuedIntegerRangeKind, Nothing)
+        _ -> Nothing
+    valuedSpecBounds Nothing = (DownwardsOpenLower, UpwardsOpenUpper)
+    valuedSpecBounds (Just (origin, endpoint)) = valuedRangeBounds origin endpoint
 
 data RangeLowerBound
   = NegativeInfinityLower

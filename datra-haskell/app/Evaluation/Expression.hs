@@ -440,12 +440,9 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       leftValue <- interpretAt 0 left
       rightValue <- interpretAt 1 right
       runProtected2 protection leftValue rightValue $ \actualLeft actualRight -> do
-        (result, equivalenceView) <-
-          concatenateValuesWithEquivalenceView actualLeft actualRight
+        result <- concatenateValues actualLeft actualRight
         equivalent <-
-          equalValues
-            equivalenceView
-            (comparison actualLeft actualRight)
+          equalValues result (comparison actualLeft actualRight)
             >>= booleanCondition
         if equivalent then Left rejection else Right result
     checkedUnary operation operand = do

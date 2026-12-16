@@ -35,9 +35,6 @@ module Evaluation.ValueImage
   ) where
 
 import Control.Monad (zipWithM)
-import Data.List (nubBy)
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST (Expression, SimpleIdentifierString (..))
@@ -58,13 +55,19 @@ import DatraTypes.Strings.Internal.Lang (stringFederationMember)
 import DatraTypes.Strings.Internal.Template
   ( CompiledTemplateEvidence (..)
   , CompiledTemplateResult (..)
-  , TemplatePiece (..)
-  , compileStringTemplate
+  , CompiledTemplateSegment (..)
   , compiledTemplateEvidence
+  , compiledTemplateSegments
+  , makeCompiledStringTemplate
+  )
+import DatraTypes.Strings.Internal.Text
+  ( fromByte
+  , isSingleByte
+  , toBytes
   )
 import DatraTypes.Strings.Value
   ( maybeStringValue
-  , validateDatraString
+  , nonEmptyStringValue
   , valueString
   )
 import Evaluation.Cardinality
@@ -90,6 +93,7 @@ import Evaluation.Error
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Identifier (simpleIdentifierTypeValue)
+import Evaluation.Map (makeAtlasMap)
 import Evaluation.Numerical
   ( ConstantNumericalAnalysis (..)
   , ConstantNumericalOperation (..)
@@ -415,6 +419,10 @@ coalizationSlotInverter inner =
     , branchSlotInvert = \probe ->
         case interpretedForm probe of
           CoalizationForm underlying -> branchSlotInvert inner underlying
+          NonEmptyStringForm text
+            | Nothing <- isSingleByte text ->
+                branchSlotInvert inner
+                  (makeAtlasMap 2 (map (nonEmptyStringValue . fromByte) (toBytes text)))
           _ -> Right DecisionRefuted
     , branchSlotUsed = branchSlotUsed inner
     }
@@ -450,18 +458,20 @@ orderedProductSlotInverter components =
     , branchSlotUsed = concatMap branchSlotUsed components
     }
 
--- | Invert a string template using the unified 'DatraTypes.Strings' matcher.
+-- | Invert a compiled string template using the unified 'DatraTypes.Strings' matcher.
 stringTemplateSlotInverter
-  :: NonEmpty (Either String BranchSlotInverter)
+  :: CompiledTemplateResult BranchSlotInverter
   -> Either InterpretingError BranchSlotInverter
-stringTemplateSlotInverter parts = do
-  compiled <- compileStringTemplate classify parts
-  case compiled of
+stringTemplateSlotInverter (StaticTemplateLiteral literal) =
+  pure (constantSlotInverter (maybeStringValue literal))
+stringTemplateSlotInverter (ParameterizedTemplate compiled) = do
+  let inverters = [inv | CompiledTemplateCapture _ inv _ <- compiledTemplateSegments compiled]
+      domainSegments = map projectSegment (compiledTemplateSegments compiled)
+  case makeCompiledStringTemplate domainSegments of
     StaticTemplateLiteral literal ->
       pure (constantSlotInverter (maybeStringValue literal))
-    ParameterizedTemplate template -> do
-      let inverters = [inv | Right inv <- NonEmpty.toList parts]
-      templateVal <- provedStringTemplateValue template
+    ParameterizedTemplate domainTemplate -> do
+      templateVal <- provedStringTemplateValue domainTemplate
       image <- maybe (Left AmbiguousStringTemplate) (Right . compiledTemplateImage)
         (interpretedStringTemplate templateVal >>= compiledTemplateEvidence)
       pure BranchSlotInverter
@@ -478,10 +488,10 @@ stringTemplateSlotInverter parts = do
         , branchSlotUsed = concatMap branchSlotUsed inverters
         }
   where
-    classify (Left lit) = TemplateLiteralPiece <$> validateDatraString lit
-    classify (Right inv) =
+    projectSegment (CompiledTemplateLiteral lit) = CompiledTemplateLiteral lit
+    projectSegment (CompiledTemplateCapture idx inv _) =
       let dom = descriptorCodomain (branchSlotDescriptor inv)
-      in Right (TemplateCapturePiece dom dom)
+      in CompiledTemplateCapture idx dom dom
 
 -- | Invert or classify a unary/constant-operand numerical operation using the
 -- single authority in 'Evaluation.Numerical.analyzeConstantNumericalOperation'.
@@ -542,6 +552,44 @@ composeInverseSlotInverter inverse input =
     , branchSlotUsed = branchSlotUsed input
     }
 
+data FinalizedSlotInverter
+  = FinalizedSlotCollision [InterpretedValue] [InterpretedValue] InterpretedValue
+  | FinalizedSlotUndecided
+  | FinalizedSlotProved (InterpretedValue -> Either InterpretingError (Decision [InterpretedValue]))
+
+finalizeSlotInverter
+  :: [PreparedDependentSlot]
+  -> BranchSlotInverter
+  -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
+  -> Either InterpretingError FinalizedSlotInverter
+finalizeSlotInverter slots inverter evaluateTuple =
+  case checkUnrecoveredSlots slots (branchSlotUsed inverter) of
+    UnrecoveredCollision slotIndex firstVal secondVal ->
+      case buildCollisionWitnesses slots slotIndex firstVal secondVal of
+        Nothing -> Right FinalizedSlotUndecided
+        Just (leftValues, rightValues) -> do
+          leftOut <- evaluateTuple leftValues
+          rightOut <- evaluateTuple rightValues
+          case decideValueEquality leftOut rightOut of
+            DecisionProved () -> Right (FinalizedSlotCollision leftValues rightValues leftOut)
+            _ -> Right FinalizedSlotUndecided
+    UnrecoveredUndecidable -> Right FinalizedSlotUndecided
+    UnrecoveredSingletons singletons ->
+      let slotIndices = take (length slots) [0 ..]
+      in Right $ FinalizedSlotProved $ \probe -> do
+          recovered <- branchSlotInvert inverter probe
+          case recovered of
+            DecisionRefuted -> Right DecisionRefuted
+            DecisionUndecidable -> Right DecisionUndecidable
+            DecisionProved slotMap ->
+              let combined = Map.union slotMap singletons
+              in case traverse (`Map.lookup` combined) slotIndices of
+                Nothing -> Right DecisionRefuted
+                Just values ->
+                  case prepareDependentSlotWitnesses slots values of
+                    Left _ -> Right DecisionRefuted
+                    Right _ -> Right (DecisionProved values)
+
 -- | Close a single branch inverter into a proved 'DeclarationValueImage',
 -- checking that every capture slot is either recovered or singleton.
 finalizeBranchSlotInverter
@@ -550,44 +598,25 @@ finalizeBranchSlotInverter
   -> BranchSlotInverter
   -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError ValueImageProofDecision
-finalizeBranchSlotInverter branchOrdinal branch inverter evaluateTuple =
-  case checkUnrecoveredSlots captures (branchSlotUsed inverter) of
-    UnrecoveredCollision slotIndex firstVal secondVal ->
-      case buildCollisionWitnesses captures slotIndex firstVal secondVal of
-        Nothing -> Right ValueImageUndecided
-        Just (leftValues, rightValues) -> do
-          leftOut <- evaluateTuple leftValues
-          rightOut <- evaluateTuple rightValues
-          case decideValueEquality leftOut rightOut of
-            DecisionProved () ->
-              let leftWitness = DeclarationSourceWitness branchOrdinal branch leftValues
-                  rightWitness = DeclarationSourceWitness branchOrdinal branch rightValues
-              in Right (ValueImageRefutedCollision
-                (ValueImageCollision (Just (leftWitness, rightWitness))
-                  (Just leftOut)))
-            _ -> Right ValueImageUndecided
-    UnrecoveredUndecidable -> Right ValueImageUndecided
-    UnrecoveredSingletons singletons ->
-      Right (ValueImageProved DeclarationValueImage
-        { recoverValueImageMember = \probe -> do
-            recovered <- branchSlotInvert inverter probe
-            case recovered of
-              DecisionRefuted -> Right DecisionRefuted
-              DecisionUndecidable -> Right DecisionUndecidable
-              DecisionProved slotMap ->
-                let combined = Map.union slotMap singletons
-                in case traverse (`Map.lookup` combined) slotIndices of
-                  Nothing -> Right DecisionRefuted
-                  Just values ->
-                    case prepareDependentSlotWitnesses captures values of
-                      Left _ -> Right DecisionRefuted
-                      Right _ -> Right (DecisionProved (DeclarationSourceWitness branchOrdinal branch values))
+finalizeBranchSlotInverter branchOrdinal branch inverter evaluateTuple = do
+  finalized <- finalizeSlotInverter (preparedDeclarationCaptures branch) inverter evaluateTuple
+  pure $ case finalized of
+    FinalizedSlotUndecided -> ValueImageUndecided
+    FinalizedSlotCollision leftValues rightValues outVal ->
+      ValueImageRefutedCollision
+        (ValueImageCollision
+          (Just
+            ( DeclarationSourceWitness branchOrdinal branch leftValues
+            , DeclarationSourceWitness branchOrdinal branch rightValues
+            ))
+          (Just outVal))
+    FinalizedSlotProved recover ->
+      ValueImageProved DeclarationValueImage
+        { recoverValueImageMember = \probe ->
+            fmap (fmap (DeclarationSourceWitness branchOrdinal branch)) (recover probe)
         , finiteValueImageEntries = Nothing
         , valueImageDescriptors = [branchSlotDescriptor inverter]
-        })
-  where
-    captures = preparedDeclarationCaptures branch
-    slotIndices = take (length captures) [0 ..]
+        }
 
 -- | Close a source function's 'BranchSlotInverter' into a 'FunctionInverseProof'
 -- using the same unrecovered-slot and verified-collision check as declarations.
@@ -597,44 +626,22 @@ finalizeFunctionSlotInverter
   -> BranchSlotInverter
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError FunctionInverseProof
-finalizeFunctionSlotInverter insertionId slots inverter applyInput =
-  case checkUnrecoveredSlots slots (branchSlotUsed inverter) of
-    UnrecoveredCollision slotIndex firstVal secondVal ->
-      case buildCollisionWitnesses slots slotIndex firstVal secondVal of
-        Nothing -> Right FunctionInverseUndecidable
-        Just (leftValues, rightValues) -> do
-          let leftArg = packPositionalArguments leftValues
-              rightArg = packPositionalArguments rightValues
-          leftOut <- applyInput leftArg
-          rightOut <- applyInput rightArg
-          case decideValueEquality leftOut rightOut of
-            DecisionProved () ->
-              Right (FunctionInverseRefuted
-                (Just (leftArg, rightArg))
-                (Just leftOut))
-            _ -> Right FunctionInverseUndecidable
-    UnrecoveredUndecidable -> Right FunctionInverseUndecidable
-    UnrecoveredSingletons singletons ->
-      Right (FunctionInverseProved FunctionInverseEvidence
+finalizeFunctionSlotInverter insertionId slots inverter applyInput = do
+  finalized <- finalizeSlotInverter slots inverter (applyInput . packPositionalArguments)
+  pure $ case finalized of
+    FinalizedSlotUndecided -> FunctionInverseUndecidable
+    FinalizedSlotCollision leftValues rightValues outVal ->
+      FunctionInverseRefuted
+        (Just (packPositionalArguments leftValues, packPositionalArguments rightValues))
+        (Just outVal)
+    FinalizedSlotProved recover ->
+      FunctionInverseProved FunctionInverseEvidence
         { inverseInsertionId = insertionId
         , inverseCodomain = descriptorCodomain (branchSlotDescriptor inverter)
-        , inverseRecoverInput = \probe -> do
-            recovered <- branchSlotInvert inverter probe
-            case recovered of
-              DecisionRefuted -> Right DecisionRefuted
-              DecisionUndecidable -> Right DecisionUndecidable
-              DecisionProved slotMap ->
-                let combined = Map.union slotMap singletons
-                in case traverse (`Map.lookup` combined) slotIndices of
-                  Nothing -> Right DecisionRefuted
-                  Just values ->
-                    case prepareDependentSlotWitnesses slots values of
-                      Left _ -> Right DecisionRefuted
-                      Right _ -> Right (DecisionProved (packPositionalArguments values))
+        , inverseRecoverInput = \probe ->
+            fmap (fmap packPositionalArguments) (recover probe)
         , inverseApplyInput = applyInput
-        })
-  where
-    slotIndices = take (length slots) [0 ..]
+        }
 
 -- | Exhaustively check injectivity of a function over a finite input domain
 -- without inspecting its body.

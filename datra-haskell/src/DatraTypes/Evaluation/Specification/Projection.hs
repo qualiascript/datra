@@ -5,10 +5,7 @@ module Evaluation.Specification.Projection
 
 import BooleanType (DatraBoolean (..))
 import Data.Maybe (isJust)
-import DatraTypes.Strings.Internal.Template
-  ( CompiledTemplateSegment (..)
-  , compiledTemplateSegments
-  )
+import DatraTypes.Strings.Internal.Template (compiledTemplateCaptures)
 import DatraTypes.Strings.Value (valueString)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Map (makeAtlasMapPreservingSingleton)
@@ -67,9 +64,7 @@ projectionFor source target member =
     (_, _, EvaluatedStringTemplateMember captures)
       | Just plan <- interpretedStringTemplate target
       , Just sourceString <- concreteString source -> do
-          let domains = foldr captureDomain [] (compiledTemplateSegments plan)
-              captureDomain (CompiledTemplateCapture _ _ bound) rest = bound : rest
-              captureDomain CompiledTemplateLiteral {} rest = rest
+          let domains = [bound | (_, _, bound) <- compiledTemplateCaptures plan]
           holes <- sequence (zipWith specifyValues captures domains)
           pure (Just (selectionProjection sourceString holes))
     _ -> pure Nothing
@@ -81,13 +76,12 @@ selectionProjection source captures =
 concreteString
   :: InterpretedValue
   -> Maybe InterpretedValue
-concreteString value
-  | isJust (valueString value) = Just value
-  | otherwise = case interpretedForm value of
-      SpecificationForm specification ->
-        concreteString (evaluatedSpecificationSourceValue specification)
-      AssignmentForm specification ->
-        concreteString (evaluatedSpecificationSourceValue specification)
-      DependentArgumentTypeForm identifier ->
-        concreteString (evaluatedIdentifierUnderlying identifier)
-      _ -> Nothing
+concreteString value = case interpretedForm value of
+  SpecificationForm specification ->
+    concreteString (evaluatedSpecificationSourceValue specification)
+  AssignmentForm specification ->
+    concreteString (evaluatedSpecificationSourceValue specification)
+  DependentArgumentTypeForm identifier ->
+    concreteString (evaluatedIdentifierUnderlying identifier)
+  _ | isJust (valueString value) -> Just value
+    | otherwise -> Nothing

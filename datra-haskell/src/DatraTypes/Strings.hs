@@ -1,169 +1,108 @@
--- | Public sealed facade for the Datra string, character, string-federation,
+-- | Sealed public facade for Datra's string, character, regular string-language,
 -- and string-template subsystem.
 --
--- All internal modules (@DatraTypes.Strings.Internal.*@ and
--- @DatraTypes.Strings.Value@) remain hidden in Cabal @other-modules@.
+-- All internal representations (@DatraTypes.Strings.Internal.*@ and
+-- @DatraTypes.Strings.Value@) are hidden in Cabal @other-modules@. Concrete
+-- strings ('NonEmptyDatraString') are immutable, validated by construction,
+-- and indivisible outside this subsystem; empty strings are represented
+-- strictly as @Nothing :: Maybe NonEmptyDatraString@ and 'emptyMapValue' at
+-- runtime. Identifier and declaration name families are sealed as
+-- 'NonEmptyStringLang' (proven to reject @""@).
 module DatraTypes.Strings
-  ( -- * Opaque byte and nonempty string types
-    DatraByte
-  , asciiCardinality
-  , isAsciiByte
-  , datraByteFromChar
-  , datraByteToChar
-  , NonEmptyDatraString
+  ( -- * Opaque nonempty byte string & controlled boundary projections
+    NonEmptyDatraString
   , fromCharString
-  , nonEmptyLength
   , nonEmptyStringToText
-    -- * Regular string-language & federation algebra
+  , stringToIdentifierName
+    -- * Exact regular string languages & sealed non-empty name languages
   , StringLang
-  , LangCardinality (..)
-  , langEmpty
   , langEmptyString
-  , langLiteral
-  , langString
-  , langAnyChar
-  , langStr
-  , langInhabitedStr
-  , langStartsWithByte
-  , langConcat
-  , langUnion
-  , langRepeat
-  , langOpaque
+  , langSingleLiteral
   , langMember
   , langOverlapWitness
   , langIsSubset
-  , langEquals
+  , LangCardinality (..)
   , langCardinality
-  , langUnambiguousConcat
-  , StringFederation
-  , stringFederationLang
+  , langFiniteKeys
+  , NonEmptyStringLang
+  , nonEmptyStringLang
+  , nonEmptyLangToLang
+  , nonEmptyLangLiteral
+  , nonEmptyLangUnion
+  , nonEmptyLangMember
+  , nonEmptyLangOverlapWitness
+  , nonEmptyLangFiniteKeys
+  , nonEmptyLangRepresentative
+  , StringFederation (..)
   , stringFederationLiteral
   , stringFederationMember
-  , stringFederationOverlap
-  , stringFederationCardinality
-  , stringFederationFiniteKeys
-  , stringFederationSkeleton
-    -- * Decimal authority
-  , langNaturalLiteral
-  , encodeNatural
-  , encodeInteger
-  , decodeCanonicalNatural
-  , decodeCanonicalInteger
     -- * Runtime string values & host builtins
-  , emptyMapValue
   , emptyStringValue
   , nonEmptyStringValue
   , maybeStringValue
   , validateDatraString
+  , validateNonEmptyDatraString
   , stringValue
   , valueString
   , valueNonEmptyString
-  , stringFederationValue
   , charTypeValue
   , naturalLiteralTypeValue
   , parseNaturalFunctionBody
-  , isCharType
-  , isNaturalLiteralType
   , stringLanguageOf
-  , stringFederationOf
   , valueProducesStrings
-  , tryConcatStringValues
-  , accessStringValue
-  , stringToSourceLiteral
-  , stringToIdentifierName
-  , declarationSkeletonFederation
-    -- * Compiled string templates & bidirectional codecs
+  , decideStringElementsIn
+  , declarationSkeletonLang
+  , emptyIdentifierError
+    -- * Compiled string templates & semantic codecs
   , CompiledTemplateSegment (..)
   , CompiledTemplateEvidence (..)
   , CompiledStringTemplate
   , CompiledTemplateResult (..)
-  , compiledTemplateSegments
-  , compiledTemplateEvidence
-  , compiledTemplateResultSegments
   , TemplatePiece (..)
+  , compiledTemplateSegments
   , makeCompiledStringTemplate
+  , singletonCaptureTemplate
   , compileStringTemplate
-  , withCompiledTemplateEvidence
-  , compiledTemplateCaptures
-  , compiledTemplateLang
-  , compiledTemplateSkeleton
-  , StringCodec
-  , codecLanguage
-  , codecDecode
-  , codecOrdinal
-  , codecInjective
-  , codecForDomain
   , constantStringValue
-  , encodeInterpolatedValue
   , canonicalTemplateText
-  , canonicalTemplateString
   , canonicalTemplateResultText
   , templateOrdinalFamily
   , prepareTemplateEvidence
-  , prepareTemplateImage
+  , prepareTemplateIdentifierImage
   , provedStringTemplateValue
   ) where
 
-import DatraTypes.Strings.Internal.Byte
-  ( DatraByte
-  , asciiCardinality
-  , datraByteFromChar
-  , datraByteToChar
-  , isAsciiByte
-  )
 import DatraTypes.Strings.Internal.Codec
-  ( StringCodec
-  , canonicalTemplateResultText
-  , canonicalTemplateString
+  ( canonicalTemplateResultText
   , canonicalTemplateText
-  , codecDecode
-  , codecForDomain
-  , codecInjective
-  , codecLanguage
-  , codecOrdinal
   , constantStringValue
-  , encodeInterpolatedValue
   , prepareTemplateEvidence
-  , prepareTemplateImage
+  , prepareTemplateIdentifierImage
   , provedStringTemplateValue
   , templateOrdinalFamily
   )
-import DatraTypes.Strings.Internal.Decimal
-  ( decodeCanonicalInteger
-  , decodeCanonicalNatural
-  , encodeInteger
-  , encodeNatural
-  , langNaturalLiteral
-  )
 import DatraTypes.Strings.Internal.Lang
   ( LangCardinality (..)
-  , StringFederation
+  , NonEmptyStringLang
+  , StringFederation (..)
   , StringLang
-  , langAnyChar
   , langCardinality
-  , langConcat
-  , langEmpty
   , langEmptyString
-  , langEquals
-  , langInhabitedStr
+  , langFiniteKeys
   , langIsSubset
-  , langLiteral
   , langMember
-  , langOpaque
   , langOverlapWitness
-  , langRepeat
-  , langStartsWithByte
-  , langStr
-  , langString
-  , langUnambiguousConcat
-  , langUnion
-  , stringFederationCardinality
-  , stringFederationFiniteKeys
-  , stringFederationLang
+  , langSingleLiteral
+  , nonEmptyLangFiniteKeys
+  , nonEmptyLangLiteral
+  , nonEmptyLangMember
+  , nonEmptyLangOverlapWitness
+  , nonEmptyLangRepresentative
+  , nonEmptyLangToLang
+  , nonEmptyLangUnion
+  , nonEmptyStringLang
   , stringFederationLiteral
   , stringFederationMember
-  , stringFederationOverlap
-  , stringFederationSkeleton
   )
 import DatraTypes.Strings.Internal.Template
   ( CompiledStringTemplate
@@ -172,41 +111,30 @@ import DatraTypes.Strings.Internal.Template
   , CompiledTemplateSegment (..)
   , TemplatePiece (..)
   , compileStringTemplate
-  , compiledTemplateCaptures
-  , compiledTemplateEvidence
-  , compiledTemplateLang
-  , compiledTemplateResultSegments
   , compiledTemplateSegments
-  , compiledTemplateSkeleton
   , makeCompiledStringTemplate
-  , withCompiledTemplateEvidence
+  , singletonCaptureTemplate
   )
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
   , fromCharString
-  , nonEmptyLength
   , nonEmptyStringToText
   )
 import DatraTypes.Strings.Value
-  ( accessStringValue
-  , charTypeValue
-  , declarationSkeletonFederation
-  , emptyMapValue
+  ( charTypeValue
+  , decideStringElementsIn
+  , declarationSkeletonLang
+  , emptyIdentifierError
   , emptyStringValue
-  , isCharType
-  , isNaturalLiteralType
   , maybeStringValue
   , naturalLiteralTypeValue
   , nonEmptyStringValue
   , parseNaturalFunctionBody
-  , stringFederationOf
-  , stringFederationValue
   , stringLanguageOf
   , stringToIdentifierName
-  , stringToSourceLiteral
   , stringValue
-  , tryConcatStringValues
   , validateDatraString
+  , validateNonEmptyDatraString
   , valueNonEmptyString
   , valueProducesStrings
   , valueString

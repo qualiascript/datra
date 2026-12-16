@@ -3,23 +3,16 @@
 -- Internal to @DatraTypes.Strings@ (hidden in Cabal @other-modules@) and
 -- 100% domain-agnostic: knows no Datra lexical characters or surface syntax.
 module DatraTypes.Strings.Internal.Byte
-  ( asciiCardinality
-  , maxAsciiCode
-  , isAsciiByte
-  , DatraByte (..)
+  ( DatraByte (..)
   , datraByteFromChar
   , datraByteToChar
-  , CharSet (..)
+  , CharSet
   , emptyCharSet
   , allCharSet
   , singletonCharSet
   , charSetFromRange
-  , charSetFromBytes
   , charSetMember
   , charSetUnion
-  , charSetIntersection
-  , charSetComplement
-  , charSetDifference
   , charSetNull
   , charSetSize
   , charSetMinByte
@@ -27,29 +20,13 @@ module DatraTypes.Strings.Internal.Byte
   , charSetMinterms
   ) where
 
-import Data.Bits
-  ( bit
-  , complement
-  , countTrailingZeros
-  , popCount
-  , testBit
-  , (.&.)
-  , (.|.)
-  )
 import Data.Char (chr, ord)
+import Data.IntSet (IntSet)
+import Data.IntSet qualified as IntSet
 import Data.List (foldl')
-import Data.Word (Word64, Word8)
+import Data.Word (Word8)
 import DatraLanguage.Identifier (isAsciiCharacter)
 import Numeric.Natural (Natural)
-
-asciiCardinality :: Natural
-asciiCardinality = 256
-
-maxAsciiCode :: Word8
-maxAsciiCode = 255
-
-isAsciiByte :: Char -> Bool
-isAsciiByte = isAsciiCharacter
 
 -- | A validated Datra character byte (@0..255@ by construction).
 newtype DatraByte = DatraByte
@@ -59,110 +36,58 @@ newtype DatraByte = DatraByte
 
 datraByteFromChar :: Char -> Maybe DatraByte
 datraByteFromChar character
-  | isAsciiByte character = Just (DatraByte (fromIntegral (ord character)))
+  | isAsciiCharacter character = Just (DatraByte (fromIntegral (ord character)))
   | otherwise = Nothing
 
 datraByteToChar :: DatraByte -> Char
 datraByteToChar (DatraByte byte) = chr (fromIntegral byte)
 
--- | Exact 256-bit set of 'DatraByte' values.
-data CharSet = CharSet !Word64 !Word64 !Word64 !Word64
+-- | Exact set of 8-bit 'DatraByte' values (@0..255@).
+newtype CharSet = CharSet IntSet
   deriving (Eq, Ord, Show)
 
 emptyCharSet :: CharSet
-emptyCharSet = CharSet 0 0 0 0
+emptyCharSet = CharSet IntSet.empty
 
 allCharSet :: CharSet
-allCharSet =
-  CharSet maxBound maxBound maxBound maxBound
+allCharSet = CharSet (IntSet.fromList [0 .. 255])
 
 singletonCharSet :: DatraByte -> CharSet
-singletonCharSet (DatraByte byte) =
-  let index = fromIntegral byte :: Int
-      lane = index `div` 64
-      offset = index `mod` 64
-      mask = bit offset :: Word64
-  in case lane of
-      0 -> CharSet mask 0 0 0
-      1 -> CharSet 0 mask 0 0
-      2 -> CharSet 0 0 mask 0
-      _ -> CharSet 0 0 0 mask
+singletonCharSet (DatraByte byte) = CharSet (IntSet.singleton (fromIntegral byte))
 
 charSetFromRange :: DatraByte -> DatraByte -> CharSet
-charSetFromRange (DatraByte lo) (DatraByte hi)
-  | lo > hi = emptyCharSet
-  | otherwise = charSetFromBytes [DatraByte byte | byte <- [lo .. hi]]
-
-charSetFromBytes :: [DatraByte] -> CharSet
-charSetFromBytes =
-  foldl' (\acc byte -> charSetUnion acc (singletonCharSet byte)) emptyCharSet
+charSetFromRange (DatraByte lo) (DatraByte hi) =
+  CharSet (IntSet.fromList [fromIntegral lo .. fromIntegral hi])
 
 charSetMember :: DatraByte -> CharSet -> Bool
-charSetMember (DatraByte byte) (CharSet w0 w1 w2 w3) =
-  let index = fromIntegral byte :: Int
-      lane = index `div` 64
-      offset = index `mod` 64
-  in case lane of
-      0 -> testBit w0 offset
-      1 -> testBit w1 offset
-      2 -> testBit w2 offset
-      _ -> testBit w3 offset
+charSetMember (DatraByte byte) (CharSet s) = IntSet.member (fromIntegral byte) s
 
 charSetUnion :: CharSet -> CharSet -> CharSet
-charSetUnion (CharSet a0 a1 a2 a3) (CharSet b0 b1 b2 b3) =
-  CharSet (a0 .|. b0) (a1 .|. b1) (a2 .|. b2) (a3 .|. b3)
-
-charSetIntersection :: CharSet -> CharSet -> CharSet
-charSetIntersection (CharSet a0 a1 a2 a3) (CharSet b0 b1 b2 b3) =
-  CharSet (a0 .&. b0) (a1 .&. b1) (a2 .&. b2) (a3 .&. b3)
-
-charSetComplement :: CharSet -> CharSet
-charSetComplement (CharSet w0 w1 w2 w3) =
-  CharSet (complement w0) (complement w1) (complement w2) (complement w3)
-
-charSetDifference :: CharSet -> CharSet -> CharSet
-charSetDifference left right =
-  charSetIntersection left (charSetComplement right)
+charSetUnion (CharSet a) (CharSet b) = CharSet (IntSet.union a b)
 
 charSetNull :: CharSet -> Bool
-charSetNull (CharSet w0 w1 w2 w3) =
-  w0 == 0 && w1 == 0 && w2 == 0 && w3 == 0
+charSetNull (CharSet s) = IntSet.null s
 
 charSetSize :: CharSet -> Natural
-charSetSize (CharSet w0 w1 w2 w3) =
-  fromIntegral (popCount w0 + popCount w1 + popCount w2 + popCount w3)
+charSetSize (CharSet s) = fromIntegral (IntSet.size s)
 
 charSetMinByte :: CharSet -> Maybe DatraByte
-charSetMinByte (CharSet w0 w1 w2 w3)
-  | w0 /= 0 = Just (DatraByte (fromIntegral (countTrailingZeros w0)))
-  | w1 /= 0 = Just (DatraByte (fromIntegral (64 + countTrailingZeros w1)))
-  | w2 /= 0 = Just (DatraByte (fromIntegral (128 + countTrailingZeros w2)))
-  | w3 /= 0 = Just (DatraByte (fromIntegral (192 + countTrailingZeros w3)))
-  | otherwise = Nothing
+charSetMinByte (CharSet s) = DatraByte . fromIntegral <$> IntSet.lookupMin s
 
 charSetToBytes :: CharSet -> [DatraByte]
-charSetToBytes (CharSet w0 w1 w2 w3) =
-  laneBytes 0 w0 <> laneBytes 64 w1 <> laneBytes 128 w2 <> laneBytes 192 w3
-  where
-    laneBytes :: Int -> Word64 -> [DatraByte]
-    laneBytes base word
-      | word == 0 = []
-      | otherwise =
-          let offset = countTrailingZeros word
-              cleared = word .&. (word - 1)
-          in DatraByte (fromIntegral (base + offset)) : laneBytes base cleared
+charSetToBytes (CharSet s) = map (DatraByte . fromIntegral) (IntSet.toList s)
 
 -- | Partition 'allCharSet' into pairwise-disjoint nonempty equivalence classes
 -- (minterms) induced by the supplied character sets.
 charSetMinterms :: [CharSet] -> [CharSet]
 charSetMinterms = foldl' refine [allCharSet]
   where
-    refine :: [CharSet] -> CharSet -> [CharSet]
-    refine classes target
-      | charSetNull target = classes
+    refine classes (CharSet target)
+      | IntSet.null target = classes
       | otherwise = concatMap splitOne classes
       where
-        splitOne cls =
-          let inside = charSetIntersection cls target
-              outside = charSetDifference cls target
-          in [part | part <- [inside, outside], not (charSetNull part)]
+        splitOne (CharSet cls) =
+          [ CharSet part
+          | part <- [IntSet.intersection cls target, IntSet.difference cls target]
+          , not (IntSet.null part)
+          ]

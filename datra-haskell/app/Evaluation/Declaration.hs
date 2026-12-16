@@ -14,7 +14,6 @@ module Evaluation.Declaration
   , makeDeclarationFamilyFunction
   , evaluatePreparedSourceBranch
   , evaluatePreparedValueBranch
-  , selectedDeclarationMember
   , attachDeclarationCanonicalEvidence
   , attachCanonicalWitness
   , withDeclarationProvisionalSeed
@@ -537,19 +536,18 @@ evaluatePreparedSourceBranch
   -> Either InterpretingError InterpretedValue
 evaluatePreparedSourceBranch evaluate resolving scoped admitted branchOrdinal
     implementation source prepared remainingSlots syntaxBindings =
-  case remainingSlots of
-    [] -> do
+  case (prepared, remainingSlots) of
+    (_, []) -> do
       raw <- evaluateDependentDeclarationPayload evaluate scoped resolving
         implementation [] [] [] syntaxBindings (preparedDeclarationTemplate prepared)
       attachCanonicalWitness evaluate resolving scoped admitted
         (DeclarationSourceWitness branchOrdinal prepared []) raw
-    first : rest ->
-      let activeBranch = case prepared of
-            LiteralDeclarationBranch _ -> prepared
-            ParameterizedDeclarationBranch _ template ->
-              ParameterizedDeclarationBranch (first :| rest) template
-      in makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
-          implementation source activeBranch syntaxBindings
+    (ParameterizedDeclarationBranch _ template, first : rest) ->
+      makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
+        implementation source (ParameterizedDeclarationBranch (first :| rest) template) syntaxBindings
+    (LiteralDeclarationBranch _, _) ->
+      makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
+        implementation source prepared syntaxBindings
 
 evaluatePreparedValueBranch
   :: DeclarationInterpreter
@@ -652,7 +650,7 @@ selectEvaluatedDeclarationMember evaluate resolving scoped implementation admitt
             (scopeChildEvaluationIdentity 0 captured) captured payload values
           NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted witness result
         (_, []) ->
-          pure (selectedDeclarationMember name branch implementation)
+          pure (NamedMember name (preparedDeclarationValue branch implementation))
         _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 -- | Demand one already selected declaration at an explicit runtime boundary.
@@ -781,25 +779,13 @@ evaluateDependentDeclarationPayload evaluate scoped resolving =
   where
     evaluateDefinition scope = evaluateDeclarationDefinitionActive evaluate scoped scope resolving
 
-selectedDeclarationMember
-  :: String
-  -> PreparedDependentDeclaration
-  -> EvaluatedDependentDeclarationImplementation
-  -> NamedMember
-selectedDeclarationMember name branch implementation =
-  NamedMember name (preparedDeclarationValue branch implementation)
-
 preparedDeclarationValue
   :: PreparedDependentDeclaration
   -> EvaluatedDependentDeclarationImplementation
   -> InterpretedValue
 preparedDeclarationValue branch implementation =
-  case (captures, implementation) of
-    ([], InterpretedDependentDeclarationValue payload) -> payload
-    _ -> makeDependentDeclarationBranchValue
-      (EvaluatedDependentDeclarationBranch
-        (preparedDeclarationTemplate branch)
-        captures
-        implementation)
-  where
-    captures = preparedDeclarationCaptures branch
+  makeDependentDeclarationBranchValue
+    (EvaluatedDependentDeclarationBranch
+      (preparedDeclarationTemplate branch)
+      (preparedDeclarationCaptures branch)
+      implementation)

@@ -6,7 +6,7 @@ module Evaluation.Expression.Lookup
   ) where
 
 import Data.List (genericDrop, sortOn)
-import Data.Maybe (catMaybes, listToMaybe, mapMaybe)
+import Data.Maybe (catMaybes, fromMaybe, listToMaybe, mapMaybe)
 import Data.Set qualified as Set
 import DatraLanguage.AST (simpleIdentifierStringText)
 import DatraLanguage.Scoping (staticIdentifierNames)
@@ -15,10 +15,10 @@ import DatraTypes
 import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
 import DatraTypes.Scope
   ( DependentDeclarationBinding (dependentDeclarationBindingHead)
+  , DependentDeclarationImplementation (BoundGenericWitness)
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   , dependentDeclarationLayerMembers
-  , DependentDeclarationImplementation (BoundGenericWitness)
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression.Template
@@ -54,10 +54,8 @@ evaluateLookup select scope query =
       Just template -> evaluateTemplateLookup contains resolve scope template
       Nothing
         | Strings.valueProducesStrings query ->
-            case Strings.makeCompiledStringTemplate [Strings.CompiledTemplateCapture 0 query query] of
-              Strings.ParameterizedTemplate template ->
-                evaluateTemplateLookup contains resolve scope template
-              Strings.StaticTemplateLiteral _ -> Right (makeAtlasMap 0 [])
+            evaluateTemplateLookup contains resolve scope
+              (Strings.singletonCaptureTemplate query query)
         | otherwise -> Left (LookupRequiresString (interpretedValueKind query))
   where
     contains = scopeLookupNameExists select scope
@@ -72,8 +70,8 @@ evaluateTemplateLookup
 evaluateTemplateLookup contains resolve scope template = do
   inverse <- prepareTemplateNameInverse template
   let traversal = foliageMap (templateNameSourceOrder inverse)
-      ranked entry@(_, key) = do
-        witness <- recoverTemplateName inverse key >>= requireNameWitness
+      ranked entry@(literal, key) = do
+        witness <- recoverTemplateName inverse literal >>= requireNameWitness
         case witness of
           Just (position, _)
             | Just rank <- foliageMapRankOf traversal position -> do
@@ -118,8 +116,7 @@ scopeLookupKeys scope = stableUnique
   , not (scopedDependentDeclarationIsRule scoped)
   , literal <- case scopedDependentDeclarationImplementation scoped of
       BoundGenericWitness names _ ->
-        maybe [] catMaybes
-          (Strings.stringFederationFiniteKeys (genericNameImage names))
+        fromMaybe [] (Strings.nonEmptyLangFiniteKeys (genericNameImage names))
       _ -> mapMaybe
         (either (const Nothing) id . Strings.fromCharString . simpleIdentifierStringText)
         (staticIdentifierNames (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))

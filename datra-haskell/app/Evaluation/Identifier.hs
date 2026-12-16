@@ -56,27 +56,25 @@ identifierNameRuleEvidence source =
       where
         children = or <$> traverse readsWitness (expressionChildren expressionValue)
 
+-- | Evaluate @$expr@ uniformly into a strictly nonempty identifier expression.
 interpretIdentifierExpression
   :: Interpreter
   -> Expression
   -> Either InterpretingError InterpretedValue
-interpretIdentifierExpression interpret body = case body of
-  AsciiStringLiteral name -> do
-    _ <- Strings.validateDatraString name
-    Right (makeIdentifierExpression (SimpleIdentifierString name))
-  _ -> do
-    value <- interpret body
-    case Strings.valueNonEmptyString value of
-      Just text -> Right
-        (makeIdentifierExpression (SimpleIdentifierString (Strings.nonEmptyStringToText text)))
-      Nothing -> Left (LookupRequiresString (interpretedValueKind value))
+interpretIdentifierExpression interpret body = do
+  value <- interpret body
+  case Strings.valueString value of
+    Just (Just text) -> Right (makeIdentifierExpression text)
+    Just Nothing -> Left Strings.emptyIdentifierError
+    Nothing -> Left (LookupRequiresString (interpretedValueKind value))
 
 interpretSimpleDependentArgument
   :: ScopeActivation
   -> String
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-interpretSimpleDependentArgument protection identifierString typeAnnotation =
+interpretSimpleDependentArgument protection identifierString typeAnnotation = do
+  _ <- Strings.validateNonEmptyDatraString identifierString
   runProtected1 protection typeAnnotation $ \actualAnnotation ->
     Right (simpleIdentifierTypeValue identifierString actualAnnotation)
 
@@ -94,6 +92,13 @@ interpretDependentArgumentName protection evaluateInItScope nameExpression typeA
       IdentifierExpressionBody body ->
         interpretDependentArgumentNameFamily protection evaluateInItScope body typeAnnotation
 
+requireNonEmptyNameValue :: InterpretedValue -> Either InterpretingError InterpretedValue
+requireNonEmptyNameValue value =
+  case Strings.stringLanguageOf value of
+    Just lang
+      | Nothing <- Strings.nonEmptyStringLang lang -> Left Strings.emptyIdentifierError
+    _ -> Right value
+
 interpretDependentArgumentNameFamily
   :: ScopeActivation
   -> (InterpretedValue -> Interpreter)
@@ -101,7 +106,7 @@ interpretDependentArgumentNameFamily
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 interpretDependentArgumentNameFamily protection evaluateInItScope body typeAnnotation = do
-  let nameFamily supplied = evaluateInItScope supplied body
+  let nameFamily supplied = evaluateInItScope supplied body >>= requireNonEmptyNameValue
   identifier <- nameFamily typeAnnotation
   case (identifierNameRuleEvidence body, Strings.valueNonEmptyString identifier >>= Strings.stringToIdentifierName) of
     (Just (StaticIdentifierNameRule _), Just (SimpleIdentifierString identifierString)) ->

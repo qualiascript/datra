@@ -14,12 +14,14 @@ module Evaluation.Coalization
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   )
+import DatraTypes.Strings.Value (tryCoalizeStringValue)
 import Evaluation.Value
 import Numeric.Natural (Natural)
 
 coalizeValue :: InterpretedValue -> InterpretedValue
 coalizeValue value
   | CoalizationForm _ <- interpretedForm value = value
+  | Just coalizedString <- tryCoalizeStringValue value = coalizedString
   | otherwise = preserveOrderedView
       (makeInterpretedValue
         (interpretedDatraType value)
@@ -85,4 +87,7 @@ federationIsCoalized (CoalizedAtlasMapFederation _) = True
 federationIsCoalized _ = False
 
 valueIsCoalition :: InterpretedValue -> Bool
-valueIsCoalition = federationIsCoalition . interpretedAtlasMapFederation
+valueIsCoalition value = case interpretedForm value of
+  StringFederationForm _ -> True
+  StringTemplateForm _ -> True
+  _ -> federationIsCoalition (interpretedAtlasMapFederation value)

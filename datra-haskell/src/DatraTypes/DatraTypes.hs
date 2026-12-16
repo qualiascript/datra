@@ -227,14 +227,12 @@ module DatraTypes
   , listTypeValue
   , streamTypeValue
   , valueProducesIdentifiers
-  , evaluatedStringNameImage
   , checkDistinctPairs
   , requireDisjointNameOverlap
   , stripOuterIdentifierValue
   , stripOuterIdentifierType
   , requireFiniteInteger
   , requireNaturalExponent
-  , hasDecimalNameImage
   , ConstantNumericalOperation (..)
   , IntegerLimit (..)
   , integerLimitProjection
@@ -305,7 +303,6 @@ module DatraTypes
   , argumentPresentations
   , makeAtlasExpansion
   , concatenateValues
-  , concatenateValuesWithEquivalenceView
   , mapLengthValue
   , ArgumentSchema
   , argumentSchemaFromValue
@@ -359,9 +356,7 @@ module DatraTypes
   , specifyValues
   , specifyDependentSumElement
   , contextuallySpecifyValues
-  , IdentifierNameDisjointness (..)
-  , identifierNameDisjointness
-  , identifierNameImage
+  , identifierNameLanguage
   , interpretedValueKind
   , interpretedValuePresentation
   , withValuePresentation
@@ -406,6 +401,8 @@ import Evaluation.Error
   , ModuleEvaluationFailure (..)
   , NamedAccessFailure (..)
   , NameOverlap (..)
+  , checkDistinctPairs
+  , requireDisjointNameOverlap
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
   )
@@ -505,7 +502,6 @@ import Evaluation.Optional
   , optionalPresentType
   , optionalUnderlying
   )
-import Evaluation.Specification.Composition (evaluatedStringNameImage)
 import Evaluation.Presentation
   ( canonicalValueText
   , selectValuePresentation
@@ -522,12 +518,10 @@ import DatraTypes.ClosedExpression
   , closedExpressionCapturedDeclarations
   , closedExpressionBody
   )
-import DatraLanguage.AST (Expression, SimpleIdentifierString (SimpleIdentifierString))
 import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
   , makeBlockFunctionSource
-  , parseNaturalFunctionSource
   , integerRangeFunctionSource
   , contextualFunctionSource
   , applyFunctionSource
@@ -553,7 +547,6 @@ import DatraTypes.WithExpression
 import BooleanType qualified
 import Evaluation.Map
   ( concatenateValues
-  , concatenateValuesWithEquivalenceView
   , isEmptyMap
   , makeAtlasExpansion
   , makeAtlasMap
@@ -602,7 +595,6 @@ import Evaluation.Numerical
   ( addValues
   , compareIntegerLimitValues
   , ConstantNumericalOperation (..)
-  , hasDecimalNameImage
   , IntegerLimit (..)
   , integerLimitProjection
   , makeIntegerLimit
@@ -655,6 +647,7 @@ import Evaluation.LimitRange
 import Evaluation.Length (mapLengthValue)
 import Evaluation.Identifier
   ( dependentArgumentTemplateTypeValue
+  , identifierNameLanguage
   , identifierTemplateTypeValue
   , simpleIdentifierName
   , identifierUnderlyingValue
@@ -677,9 +670,6 @@ import Evaluation.Specification
   )
 import Evaluation.Specification.Subfederation
   ( decideValueSubfederation
-  , IdentifierNameDisjointness (..)
-  , identifierNameDisjointness
-  , identifierNameImage
   , requireValueSubfederation
   )
 import Evaluation.Specification.Decision (Decision (..))
@@ -691,7 +681,6 @@ import Evaluation.Value
   , PreparedFunctionArgument (..)
   , EvaluatedFunction (..)
   , EvaluatedFunctionInvocation (..)
-  , DependentSumStructure (..)
   , functionSyntaxEquivalent
   , makeFunctionValue
   , withFunctionSyntax
@@ -712,16 +701,7 @@ import Evaluation.Value
   , declarationExpressionTypeValue
   , interpretedDeclarationExpression
   , ValueForm (..)
-  , EvaluatedEither (..)
-  , InterpretedValueTotality (..)
-  , InterpretedValueLength (..)
-  , InsertionCapability (..)
-  , InterpretedAtlasMapFederationPrimitive (..)
-  , ValueSemantics (..)
-  , emptyInterpretedMap
   , interpretedForm
-  , makeInterpretedValue
-  , structuralDatraType
   , makeListDependentSumValue
   , makeStreamDependentSumValue
   , attachExistentialDependentSum
@@ -904,21 +884,6 @@ naturalLiteralTypeValue = Strings.naturalLiteralTypeValue
 parseNaturalFunctionBody :: Either InterpretingError InterpretedValue
 parseNaturalFunctionBody = Strings.parseNaturalFunctionBody <$> naturalTypeValue
 
-checkDistinctPairs :: Monad m => (a -> a -> m ()) -> [a] -> m ()
-checkDistinctPairs _ [] = pure ()
-checkDistinctPairs check (first : rest) = do
-  mapM_ (check first) rest
-  checkDistinctPairs check rest
-
-requireDisjointNameOverlap
-  :: (Expression, Expression)
-  -> Decision (Maybe String)
-  -> Either InterpretingError ()
-requireDisjointNameOverlap providers decision = case decision of
-  DecisionRefuted -> Right ()
-  DecisionProved name -> Left (OverlappingNames (NameOverlap name (Just providers)))
-  DecisionUndecidable -> Left (OverlappingNames (NameOverlap Nothing (Just providers)))
-
 positiveInfinityValue :: InterpretedValue
 positiveInfinityValue = makeIntegerLimit PositiveInfinity
 
@@ -936,23 +901,22 @@ integerRangeFunctionBody kind =
         Just (snd (suppliedArgumentValue origin), snd (suppliedArgumentValue second))
       _ -> Nothing
     classifyRangeTarget value = case interpretedSemanticResult value of
-      CanonicalIdentifierExpression "up" -> DirectionalRangeTarget RangeUpwards
-      CanonicalIdentifierExpression "down" -> DirectionalRangeTarget RangeDownwards
+      CanonicalIdentifierExpression name
+        | Strings.nonEmptyStringToText name == "up" -> DirectionalRangeTarget RangeUpwards
+        | Strings.nonEmptyStringToText name == "down" -> DirectionalRangeTarget RangeDownwards
       _ -> BoundedRangeTarget value
-    directionValue RangeUpwards = makeIdentifierExpression (SimpleIdentifierString "up")
-    directionValue RangeDownwards = makeIdentifierExpression (SimpleIdentifierString "down")
-    endpointValue (IntegerRangeBounded limit) = makeIntegerLimit limit
-    endpointValue (IntegerRangeDirectional direction) = directionValue direction
+    directionValue RangeUpwards = Strings.validateNonEmptyDatraString "up"
+    directionValue RangeDownwards = Strings.validateNonEmptyDatraString "down"
+    endpointValue (IntegerRangeBounded limit) = Right (makeIntegerLimit limit)
+    endpointValue (IntegerRangeDirectional direction) = makeIdentifierExpression <$> directionValue direction
     inverseProof = Right (FunctionInverseProved FunctionInverseEvidence
       { inverseInsertionId = PrimitiveInsertionId (IntegerRangeInsertionKey kind)
       , inverseCodomain = rangePrimitiveTypeValue kind
       , inverseRecoverInput = \probe -> case recoverIntegerLimitRange kind probe of
           Nothing -> Right DecisionRefuted
-          Just (origin, endpoint) ->
-            Right (DecisionProved (packPositionalArguments
-              [ makeInteger origin
-              , endpointValue endpoint
-              ]))
+          Just (origin, endpoint) -> do
+            target <- endpointValue endpoint
+            Right (DecisionProved (packPositionalArguments [makeInteger origin, target]))
       , inverseApplyInput = applyRange
       })
 
@@ -970,11 +934,14 @@ listTypeValue elementType = value
         NaturalValueKind -> Right elementType
         _ -> Right value
     validate source = do
-      case interpretedForm source of
-        NonEmptyStringForm _ -> validateMembers source
-        _ | Just lang <- Strings.stringLanguageOf source
-          , not (isEmptyMap source) -> validateStringFederation source lang
-        _ -> case interpretedValueKind source of
+      case Strings.decideStringElementsIn decideValueSubfederation source elementType of
+        Just (DecisionProved ()) -> pure ()
+        Just DecisionUndecidable ->
+          Left (AtlasMapFederationOperationUndecidable
+            (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
+        Just DecisionRefuted ->
+          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+        Nothing -> case interpretedValueKind source of
           MapValueKind -> validateMembers source
           _ -> case interpretedCoalizedMapView source of
             Just view -> validateMembers (coalizedMapOrdinalValue view)
@@ -983,12 +950,6 @@ listTypeValue elementType = value
             -- of the same recursive list, not a separate special case in source.
             Nothing -> () <$ specifyDependentSumElement source elementType
       pure source
-    validateStringFederation source lang
-      | Strings.langIsSubset lang Strings.langEmptyString == DecisionProved () = pure ()
-      | decideValueSubfederation Strings.charTypeValue elementType == DecisionProved () = pure ()
-      | decideValueSubfederation source elementType == DecisionProved () = pure ()
-      | otherwise =
-          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
     validateMembers source = do
       count <- maybe
         (Left (FunctionEvaluationFailed

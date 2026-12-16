@@ -11,7 +11,6 @@ import Evaluation.Specification.Decision
   , decideAll
   , mapDecision
   )
-import DatraTypes.Strings.Value (valueProducesStrings)
 import Evaluation.Value
 
 decideClosedPublicResultContract
@@ -25,8 +24,6 @@ decideClosedPublicResultContract = go 256
       | interpretedScopeProtection value /= Nothing = DecisionRefuted
       | Just _ <- dependentDeclarationBranchApplication value =
           DecisionRefuted
-      | Just _ <- interpretedStringTemplate value = DecisionRefuted
-      | valueProducesStrings value = DecisionProved ()
       | otherwise =
           case interpretedForm value of
             NeverForm -> eligible
@@ -71,7 +68,11 @@ decideClosedPublicResultContract = go 256
                 SimpleIdentifierDependency _ ->
                   descend (evaluatedIdentifierUnderlying identifier)
                 DependentArgumentDependency {} -> ineligible
-            DependentSumForm _ -> ineligible
+            DependentSumForm dependent ->
+              case evaluatedDependentSumStructure dependent of
+                ListDependentSum elementType -> descend elementType
+                StreamDependentSum _ -> ineligible
+                ExistentialDependentSum -> ineligible
             CoalizationForm operand -> descend operand
             SequentialMapForm -> finiteMapMembers value
             ExpansionMapForm left right ->

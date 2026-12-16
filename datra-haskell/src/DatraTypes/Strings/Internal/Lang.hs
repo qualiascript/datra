@@ -1,153 +1,147 @@
--- | Pure regular string-language algebra and exact ACI-normalized
+-- | Pure exact regular string-language algebra and ACI-normalized
 -- Brzozowski-derivative decision engine over 256-bit 'CharSet' minterms.
 --
 -- Domain-agnostic: knows no Datra digits, signs, underscores, or surface
 -- syntax, and imposes no arbitrary fuel or finite-enumeration caps.
 module DatraTypes.Strings.Internal.Lang
-  ( RegularLang (..)
-  , regEmpty
-  , regEps
-  , regCharSet
-  , regByte
-  , regBytes
-  , regNonEmptyString
-  , regAnyChar
-  , regStr
-  , regInhabitedStr
-  , regRepeat
-  , regConcat
-  , regUnion
-  , regStar
-  , regNullable
-  , regDeriv
-  , OpaqueBounds (..)
-  , StringLang (..)
+  ( StringLang (..)
   , langEmpty
   , langEmptyString
+  , langCharSet
+  , langByte
+  , langBytes
   , langLiteral
   , langString
-  , langCharSet
   , langAnyChar
   , langStr
   , langInhabitedStr
-  , langStartsWithByte
+  , langStar
+  , langRepeat
   , langConcat
   , langUnion
-  , langRepeat
-  , langOpaque
-  , langSuperset
+  , langNullable
+  , langAlphabet
+  , langSingleLiteral
+  , langStartsWithByte
   , langMember
   , langOverlapWitness
   , langIsSubset
-  , langEquals
   , LangCardinality (..)
   , langCardinality
-  , langUnambiguousConcat
+  , langFiniteKeys
+  , langConcatCollision
+  , NonEmptyStringLang
+  , nonEmptyStringLang
+  , nonEmptyLangToLang
+  , nonEmptyLangLiteral
+  , nonEmptyLangUnion
+  , nonEmptyLangMember
+  , nonEmptyLangOverlapWitness
+  , nonEmptyLangFiniteKeys
+  , nonEmptyLangRepresentative
+  , nonEmptyLangStartsWithByte
   , StringFederation (..)
   , stringFederationLiteral
   , stringFederationMember
-  , stringFederationOverlap
-  , stringFederationCardinality
-  , stringFederationFiniteKeys
-  , stringFederationSkeleton
   ) where
 
 import Data.List (foldl', genericReplicate, sort)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (catMaybes, mapMaybe)
 import Data.Sequence (Seq (..))
 import Data.Sequence qualified as Seq
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraTypes.Strings.Internal.Byte
 import DatraTypes.Strings.Internal.Text
-import Evaluation.Specification.Decision (Decision (..), decideAll, decideAny, mapDecision)
+import Evaluation.Specification.Decision (Decision (..), mapDecision)
 import Numeric.Natural (Natural)
-import StringInterpolation.Exact (listSplits)
 
--- | ACI-normalized regular expressions over 8-bit 'DatraByte's.
-data RegularLang
-  = RegEmpty
-  | RegEps
-  | RegCharSet !CharSet
-  | RegConcat [RegularLang]
-  | RegUnion [RegularLang]
-  | RegStar RegularLang
+-- | Exact ACI-normalized regular string language over 8-bit 'DatraByte's.
+data StringLang
+  = LangEmpty
+  | LangEps
+  | LangCharSet !CharSet
+  | LangConcat [StringLang]
+  | LangUnion [StringLang]
+  | LangStar StringLang
   deriving (Eq, Ord, Show)
 
-regEmpty :: RegularLang
-regEmpty = RegEmpty
+langEmpty :: StringLang
+langEmpty = LangEmpty
 
-regEps :: RegularLang
-regEps = RegEps
+langEmptyString :: StringLang
+langEmptyString = LangEps
 
-regCharSet :: CharSet -> RegularLang
-regCharSet cs
-  | charSetNull cs = RegEmpty
-  | otherwise = RegCharSet cs
+langCharSet :: CharSet -> StringLang
+langCharSet cs
+  | charSetNull cs = LangEmpty
+  | otherwise = LangCharSet cs
 
-regByte :: DatraByte -> RegularLang
-regByte = RegCharSet . singletonCharSet
+langByte :: DatraByte -> StringLang
+langByte = LangCharSet . singletonCharSet
 
-regBytes :: [DatraByte] -> RegularLang
-regBytes [] = RegEps
-regBytes [byte] = regByte byte
-regBytes bytes = RegConcat (map regByte bytes)
+langBytes :: [DatraByte] -> StringLang
+langBytes [] = LangEps
+langBytes [byte] = langByte byte
+langBytes bytes = LangConcat (map langByte bytes)
 
-regNonEmptyString :: NonEmptyDatraString -> RegularLang
-regNonEmptyString = regBytes . toBytes
+langLiteral :: NonEmptyDatraString -> StringLang
+langLiteral = langBytes . toBytes
 
-regAnyChar :: RegularLang
-regAnyChar = RegCharSet allCharSet
+langString :: Maybe NonEmptyDatraString -> StringLang
+langString = maybe LangEps langLiteral
 
-regStr :: RegularLang
-regStr = RegStar regAnyChar
+langAnyChar :: StringLang
+langAnyChar = LangCharSet allCharSet
 
-regInhabitedStr :: RegularLang
-regInhabitedStr = regConcat [regAnyChar, regStr]
+langStr :: StringLang
+langStr = LangStar langAnyChar
 
-regStar :: RegularLang -> RegularLang
-regStar RegEmpty = RegEps
-regStar RegEps = RegEps
-regStar (RegStar inner) = RegStar inner
-regStar inner = RegStar inner
+langInhabitedStr :: StringLang
+langInhabitedStr = langConcat [langAnyChar, langStr]
 
-regRepeat :: Natural -> RegularLang -> RegularLang
-regRepeat minimumCount inner
-  | inner == RegEmpty = if minimumCount == 0 then RegEps else RegEmpty
-  | inner == RegEps = RegEps
+langStar :: StringLang -> StringLang
+langStar LangEmpty = LangEps
+langStar LangEps = LangEps
+langStar (LangStar inner) = LangStar inner
+langStar inner = LangStar inner
+
+langRepeat :: Natural -> StringLang -> StringLang
+langRepeat minimumCount inner
+  | inner == LangEmpty = if minimumCount == 0 then LangEps else LangEmpty
+  | inner == LangEps = LangEps
   | otherwise =
-      regConcat (genericReplicate minimumCount inner <> [regStar inner])
+      langConcat (genericReplicate minimumCount inner <> [langStar inner])
 
-regConcat :: [RegularLang] -> RegularLang
-regConcat pieces =
+langConcat :: [StringLang] -> StringLang
+langConcat pieces =
   let flat = concatMap flatten pieces
-  in if RegEmpty `elem` flat
-      then RegEmpty
-      else case filter (/= RegEps) flat of
-        [] -> RegEps
+  in if LangEmpty `elem` flat
+      then LangEmpty
+      else case filter (/= LangEps) flat of
+        [] -> LangEps
         [single] -> single
-        many -> RegConcat many
+        many -> LangConcat many
   where
-    flatten (RegConcat nested) = nested
+    flatten (LangConcat nested) = nested
     flatten other = [other]
 
-regUnion :: [RegularLang] -> RegularLang
-regUnion branches =
-  let flat = filter (/= RegEmpty) (concatMap flatten branches)
+langUnion :: [StringLang] -> StringLang
+langUnion branches =
+  let flat = filter (/= LangEmpty) (concatMap flatten branches)
       (charSets, others) = foldr splitCharSet ([], []) flat
-      mergedChars = case charSets of
-        [] -> []
-        _ -> [regCharSet (foldl' charSetUnion emptyCharSet charSets)]
+      mergedChars = [langCharSet (foldl' charSetUnion emptyCharSet charSets) | not (null charSets)]
       normalized = dedupSorted (sort (mergedChars <> others))
   in case normalized of
-      [] -> RegEmpty
+      [] -> LangEmpty
       [single] -> single
-      many -> RegUnion many
+      many -> LangUnion many
   where
-    flatten (RegUnion nested) = nested
+    flatten (LangUnion nested) = nested
     flatten other = [other]
-    splitCharSet (RegCharSet cs) (css, rest) = (cs : css, rest)
+    splitCharSet (LangCharSet cs) (css, rest) = (cs : css, rest)
     splitCharSet other (css, rest) = (css, other : rest)
     dedupSorted [] = []
     dedupSorted [x] = [x]
@@ -155,284 +149,162 @@ regUnion branches =
       | x == y = dedupSorted (y : rest)
       | otherwise = x : dedupSorted (y : rest)
 
--- | Whether a 'RegularLang' accepts the empty string.
-regNullable :: RegularLang -> Bool
-regNullable lang = case lang of
-  RegEmpty -> False
-  RegEps -> True
-  RegCharSet _ -> False
-  RegConcat pieces -> all regNullable pieces
-  RegUnion branches -> any regNullable branches
-  RegStar _ -> True
+langNullable :: StringLang -> Bool
+langNullable lang = case lang of
+  LangEmpty -> False
+  LangEps -> True
+  LangCharSet _ -> False
+  LangConcat pieces -> all langNullable pieces
+  LangUnion branches -> any langNullable branches
+  LangStar _ -> True
 
--- | Brzozowski derivative with respect to one byte.
-regDeriv :: DatraByte -> RegularLang -> RegularLang
-regDeriv byte lang = case lang of
-  RegEmpty -> RegEmpty
-  RegEps -> RegEmpty
-  RegCharSet cs -> if charSetMember byte cs then RegEps else RegEmpty
-  RegUnion branches -> regUnion (map (regDeriv byte) branches)
-  RegConcat [] -> RegEmpty
-  RegConcat (first : rest) ->
-    let stepped = regConcat (regDeriv byte first : rest)
-    in if regNullable first
-        then regUnion [stepped, regDeriv byte (regConcat rest)]
+langDeriv :: DatraByte -> StringLang -> StringLang
+langDeriv byte lang = case lang of
+  LangEmpty -> LangEmpty
+  LangEps -> LangEmpty
+  LangCharSet cs -> if charSetMember byte cs then LangEps else LangEmpty
+  LangUnion branches -> langUnion (map (langDeriv byte) branches)
+  LangConcat [] -> LangEmpty
+  LangConcat (first : rest) ->
+    let stepped = langConcat (langDeriv byte first : rest)
+    in if langNullable first
+        then langUnion [stepped, langDeriv byte (langConcat rest)]
         else stepped
-  RegStar inner -> regConcat [regDeriv byte inner, RegStar inner]
+  LangStar inner -> langConcat [langDeriv byte inner, LangStar inner]
 
-regCharSets :: RegularLang -> [CharSet]
-regCharSets lang = case lang of
-  RegEmpty -> []
-  RegEps -> []
-  RegCharSet cs -> [cs]
-  RegConcat pieces -> concatMap regCharSets pieces
-  RegUnion branches -> concatMap regCharSets branches
-  RegStar inner -> regCharSets inner
+langCharSets :: StringLang -> [CharSet]
+langCharSets lang = case lang of
+  LangEmpty -> []
+  LangEps -> []
+  LangCharSet cs -> [cs]
+  LangConcat pieces -> concatMap langCharSets pieces
+  LangUnion branches -> concatMap langCharSets branches
+  LangStar inner -> langCharSets inner
 
--- | Conservative regular over-approximation for opaque string predicates.
-newtype OpaqueBounds = OpaqueBounds
-  { opaqueSuperset :: RegularLang
-  }
-  deriving (Eq, Ord, Show)
+-- | Exact byte alphabet of a normalized 'StringLang': every 'LangCharSet'
+-- remaining after smart-constructor normalization is reachable.
+langAlphabet :: StringLang -> CharSet
+langAlphabet = foldl' charSetUnion emptyCharSet . langCharSets
 
--- | Unified string language: exact 'RegularLang' or opaque predicate bounded
--- by a regular superset.
-data StringLang
-  = RegularStringLang !RegularLang
-  | OpaqueStringLang !OpaqueBounds !(Maybe NonEmptyDatraString -> Decision ())
-
-langEmpty :: StringLang
-langEmpty = RegularStringLang RegEmpty
-
-langEmptyString :: StringLang
-langEmptyString = RegularStringLang RegEps
-
-langLiteral :: NonEmptyDatraString -> StringLang
-langLiteral = RegularStringLang . regNonEmptyString
-
-langString :: Maybe NonEmptyDatraString -> StringLang
-langString = maybe langEmptyString langLiteral
-
-langCharSet :: CharSet -> StringLang
-langCharSet = RegularStringLang . regCharSet
-
-langAnyChar :: StringLang
-langAnyChar = RegularStringLang regAnyChar
-
-langStr :: StringLang
-langStr = RegularStringLang regStr
-
-langInhabitedStr :: StringLang
-langInhabitedStr = RegularStringLang regInhabitedStr
+-- | Extract a concrete literal in O(n) when a normalized language is
+-- structurally a single literal string (used to materialize exact strings
+-- without running DFA cardinality).
+langSingleLiteral :: StringLang -> Maybe (Maybe NonEmptyDatraString)
+langSingleLiteral LangEps = Just Nothing
+langSingleLiteral (LangCharSet cs)
+  | charSetSize cs == 1 = Just . Just . fromByte <$> charSetMinByte cs
+  | otherwise = Nothing
+langSingleLiteral (LangConcat pieces) =
+  fmap mconcat (traverse langSingleLiteral pieces)
+langSingleLiteral _ = Nothing
 
 langStartsWithByte :: DatraByte -> StringLang
-langStartsWithByte byte = RegularStringLang (regConcat [regByte byte, regStr])
+langStartsWithByte byte = langConcat [langByte byte, langStr]
 
-langOpaque :: RegularLang -> (Maybe NonEmptyDatraString -> Decision ()) -> StringLang
-langOpaque superset = OpaqueStringLang (OpaqueBounds superset)
+mintermReps :: [StringLang] -> [(CharSet, DatraByte)]
+mintermReps langs =
+  [ (cs, rep)
+  | cs <- charSetMinterms (concatMap langCharSets langs)
+  , Just rep <- [charSetMinByte cs]
+  ]
 
-langSuperset :: StringLang -> RegularLang
-langSuperset (RegularStringLang r) = r
-langSuperset (OpaqueStringLang (OpaqueBounds r) _) = r
-
-langConcat :: [StringLang] -> StringLang
-langConcat pieces
-  | any isLangEmpty pieces = langEmpty
-  | otherwise = case traverse extractRegular pieces of
-      Just regs -> RegularStringLang (regConcat regs)
-      Nothing ->
-        let superset = regConcat (map langSuperset pieces)
-        in OpaqueStringLang (OpaqueBounds superset) (concatPredicate pieces)
-  where
-    isLangEmpty (RegularStringLang RegEmpty) = True
-    isLangEmpty _ = False
-    extractRegular (RegularStringLang r) = Just r
-    extractRegular _ = Nothing
-    concatPredicate [] Nothing = DecisionProved ()
-    concatPredicate [] (Just _) = DecisionRefuted
-    concatPredicate [single] candidate = langMember single candidate
-    concatPredicate (first : rest) candidate =
-      decideAny
-        [ mapDecision (const ())
-            (decideAll [langMember first (nonEmptyFromBytes left), concatPredicate rest (nonEmptyFromBytes right)])
-        | (left, right) <- listSplits (maybe [] toBytes candidate)
-        ]
-
-langUnion :: [StringLang] -> StringLang
-langUnion branches =
-  let nonEmptyBranches = filter (not . isLangEmpty) branches
-  in case nonEmptyBranches of
-      [] -> langEmpty
-      [single] -> single
-      _ -> case traverse extractRegular nonEmptyBranches of
-        Just regs -> RegularStringLang (regUnion regs)
-        Nothing ->
-          let superset = regUnion (map langSuperset nonEmptyBranches)
-          in OpaqueStringLang (OpaqueBounds superset) $ \candidate ->
-              decideAny (map (`langMember` candidate) nonEmptyBranches)
-  where
-    isLangEmpty (RegularStringLang RegEmpty) = True
-    isLangEmpty _ = False
-    extractRegular (RegularStringLang r) = Just r
-    extractRegular _ = Nothing
-
-langRepeat :: Natural -> StringLang -> StringLang
-langRepeat minimumCount (RegularStringLang inner) =
-  RegularStringLang (regRepeat minimumCount inner)
-langRepeat minimumCount (OpaqueStringLang (OpaqueBounds superset) predicate) =
-  let repeatedSuperset = regRepeat minimumCount superset
-  in OpaqueStringLang (OpaqueBounds repeatedSuperset) $ \candidate ->
-      case langMember (RegularStringLang repeatedSuperset) candidate of
-        DecisionRefuted -> DecisionRefuted
-        _ ->
-          if minimumCount == 0 && candidate == Nothing
-            then DecisionProved ()
-            else
-              if minimumCount == 1 && candidate /= Nothing
-                then case predicate candidate of
-                  DecisionProved () -> DecisionProved ()
-                  _ -> DecisionUndecidable
-                else DecisionUndecidable
-
--- | Exact @O(|s|)@ membership for regular languages; predicate check for opaque.
+-- | Exact @O(|s|)@ membership via Brzozowski derivatives.
 langMember :: StringLang -> Maybe NonEmptyDatraString -> Decision ()
-langMember (RegularStringLang reg) candidate =
-  let finalState = foldl' (flip regDeriv) reg (maybe [] toBytes candidate)
-  in if regNullable finalState then DecisionProved () else DecisionRefuted
-langMember (OpaqueStringLang (OpaqueBounds superset) predicate) candidate =
-  case langMember (RegularStringLang superset) candidate of
-    DecisionRefuted -> DecisionRefuted
-    _ -> predicate candidate
+langMember lang candidate =
+  if langNullable (foldl' (flip langDeriv) lang (maybe [] toBytes candidate))
+    then DecisionProved ()
+    else DecisionRefuted
 
--- | Decide whether @L1 ∩ L2@ is inhabited, returning the shortest concrete
--- overlapping string witness when proved non-empty, 'DecisionRefuted' when
--- proved disjoint, or 'DecisionUndecidable' for unresolved opaque predicates.
-langOverlapWitness :: StringLang -> StringLang -> Decision (Maybe NonEmptyDatraString)
-langOverlapWitness (RegularStringLang left) (RegularStringLang right) =
-  regOverlapWitness left right
-langOverlapWitness left right =
-  case regOverlapWitness (langSuperset left) (langSuperset right) of
-    DecisionRefuted -> DecisionRefuted
-    DecisionProved candidate ->
-      case (langMember left candidate, langMember right candidate) of
-        (DecisionProved (), DecisionProved ()) -> DecisionProved candidate
-        _ -> DecisionUndecidable
-    DecisionUndecidable -> DecisionUndecidable
-
-regOverlapWitness :: RegularLang -> RegularLang -> Decision (Maybe NonEmptyDatraString)
-regOverlapWitness left0 right0
-  | left0 == RegEmpty || right0 == RegEmpty = DecisionRefuted
-  | otherwise = bfs Set.empty (Seq.singleton ((left0, right0), []))
+-- | Shared BFS over reachable product states @(StringLang, StringLang)@.
+bfsProduct
+  :: StringLang
+  -> StringLang
+  -> (StringLang -> StringLang -> [DatraByte] -> Maybe a)
+  -> (StringLang -> StringLang -> Bool)
+  -> Maybe a
+bfsProduct left0 right0 goal keep =
+  go Set.empty (Seq.singleton ((left0, right0), []))
   where
-    minterms = charSetMinterms (regCharSets left0 <> regCharSets right0)
-    representatives = [b | cs <- minterms, Just b <- [charSetMinByte cs]]
-    bfs _ Seq.Empty = DecisionRefuted
-    bfs visited (((left, right), revPath) :<| queue)
-      | left == RegEmpty || right == RegEmpty = bfs visited queue
-      | regNullable left && regNullable right =
-          DecisionProved (nonEmptyFromBytes (reverse revPath))
-      | Set.member (left, right) visited = bfs visited queue
+    reps = map snd (mintermReps [left0, right0])
+    go _ Seq.Empty = Nothing
+    go visited (((left, right), revPath) :<| queue)
+      | not (keep left right) = go visited queue
+      | Just hit <- goal left right revPath = Just hit
+      | Set.member (left, right) visited = go visited queue
       | otherwise =
           let visited' = Set.insert (left, right) visited
               nextStates =
                 [ ((dl, dr), byte : revPath)
-                | byte <- representatives
-                , let dl = regDeriv byte left
-                      dr = regDeriv byte right
-                , dl /= RegEmpty && dr /= RegEmpty
+                | byte <- reps
+                , let dl = langDeriv byte left
+                      dr = langDeriv byte right
+                , keep dl dr
                 , not (Set.member (dl, dr) visited')
                 ]
-          in bfs visited' (queue <> Seq.fromList nextStates)
+          in go visited' (queue <> Seq.fromList nextStates)
 
--- | Decide @L1 ⊆ L2@ via exact product BFS over @(L1, L2)@ checking for any
--- reachable counterexample @(nullable L1 && not (nullable L2))@.
+-- | Decide whether @L1 ∩ L2@ is inhabited, returning the shortest concrete
+-- overlapping string witness when proved non-empty or 'DecisionRefuted' when disjoint.
+langOverlapWitness :: StringLang -> StringLang -> Decision (Maybe NonEmptyDatraString)
+langOverlapWitness left0 right0 =
+  maybe DecisionRefuted DecisionProved
+    (bfsProduct left0 right0
+      (\l r revPath ->
+        if langNullable l && langNullable r
+          then Just (nonEmptyFromBytes (reverse revPath))
+          else Nothing)
+      (\l r -> l /= LangEmpty && r /= LangEmpty))
+
+-- | Decide @L1 ⊆ L2@ via exact product BFS checking for any reachable
+-- counterexample @(nullable L1 && not (nullable L2))@.
 langIsSubset :: StringLang -> StringLang -> Decision ()
-langIsSubset (RegularStringLang left) (RegularStringLang right) =
-  regIsSubset left right
-langIsSubset left (RegularStringLang right) =
-  case regIsSubset (langSuperset left) right of
-    DecisionProved () -> DecisionProved ()
-    _ -> DecisionUndecidable
-langIsSubset (RegularStringLang RegEmpty) _ = DecisionProved ()
-langIsSubset _ _ = DecisionUndecidable
-
-regIsSubset :: RegularLang -> RegularLang -> Decision ()
-regIsSubset left0 right0
-  | left0 == RegEmpty = DecisionProved ()
-  | left0 == right0 = DecisionProved ()
-  | otherwise = bfs Set.empty (Seq.singleton (left0, right0))
-  where
-    minterms = charSetMinterms (regCharSets left0 <> regCharSets right0)
-    representatives = [b | cs <- minterms, Just b <- [charSetMinByte cs]]
-    bfs _ Seq.Empty = DecisionProved ()
-    bfs visited ((left, right) :<| queue)
-      | left == RegEmpty = bfs visited queue
-      | regNullable left && not (regNullable right) = DecisionRefuted
-      | Set.member (left, right) visited = bfs visited queue
-      | otherwise =
-          let visited' = Set.insert (left, right) visited
-              nextStates =
-                [ (dl, dr)
-                | byte <- representatives
-                , let dl = regDeriv byte left
-                      dr = regDeriv byte right
-                , dl /= RegEmpty
-                , not (Set.member (dl, dr) visited')
-                ]
-          in bfs visited' (queue <> Seq.fromList nextStates)
-
-langEquals :: StringLang -> StringLang -> Decision ()
-langEquals left right =
-  mapDecision (const ()) (decideAll [langIsSubset left right, langIsSubset right left])
+langIsSubset left0 right0
+  | left0 == LangEmpty || left0 == right0 = DecisionProved ()
+  | otherwise =
+      maybe (DecisionProved ()) (const DecisionRefuted)
+        (bfsProduct left0 right0
+          (\l r _ -> if langNullable l && not (langNullable r) then Just () else Nothing)
+          (\l _ -> l /= LangEmpty))
 
 data LangCardinality
   = LangCardEmpty
   | LangCardFinite !Natural [Maybe NonEmptyDatraString]
   | LangCardInfinite !(Maybe NonEmptyDatraString) !(Maybe NonEmptyDatraString)
-  | LangCardUnknown
   deriving (Eq, Show)
 
--- | Exact deduplicated cardinality and lazy members / witnesses for a 'StringLang'.
-langCardinality :: StringLang -> LangCardinality
-langCardinality (OpaqueStringLang (OpaqueBounds superset) _) =
-  case langCardinality (RegularStringLang superset) of
-    LangCardEmpty -> LangCardEmpty
-    _ -> LangCardUnknown
-langCardinality (RegularStringLang RegEmpty) = LangCardEmpty
-langCardinality (RegularStringLang RegEps) =
-  LangCardFinite 1 [Nothing]
-langCardinality (RegularStringLang reg0) =
-  let (startId, accepting, edges) = buildDfa reg0
-      live = coaccessible accepting edges
-  in if not (Set.member startId live)
-      then LangCardEmpty
-      else
-        let liveEdges =
-              Map.map (filter (\(_, target) -> Set.member target live))
-                (Map.restrictKeys edges live)
-            liveAccepting = Set.intersection accepting live
-        in case topoOrder live liveEdges of
-            Nothing ->
-              case takeTwoWitnesses startId liveAccepting liveEdges of
-                first : second : _ -> LangCardInfinite first second
-                _ -> LangCardUnknown
-            Just ordered ->
-              let counts = foldl' (accumulateCount liveAccepting liveEdges) Map.empty (reverse ordered)
-                  total = Map.findWithDefault 0 startId counts
-              in LangCardFinite total (enumerateDfa startId liveAccepting liveEdges)
-  where
-    minterms = charSetMinterms (regCharSets reg0)
-    mintermReps = [(cs, b) | cs <- minterms, Just b <- [charSetMinByte cs]]
+data NodeCount
+  = CountFinite !Natural
+  | CountInfinite
+  deriving (Eq)
 
-    buildDfa :: RegularLang -> (Int, Set Int, Map Int [(CharSet, Int)])
+-- | Exact deduplicated cardinality and lazy members / witnesses for a 'StringLang'.
+-- Every reachable DFA state in a normalized 'StringLang' is non-empty by
+-- structural induction, so any cycle implies infinitely many accepting paths.
+langCardinality :: StringLang -> LangCardinality
+langCardinality LangEmpty = LangCardEmpty
+langCardinality LangEps = LangCardFinite 1 [Nothing]
+langCardinality lang0 =
+  let (accepting, edges) = buildDfa lang0
+      (memo, _) = analyzeNode accepting edges Set.empty Map.empty 0
+  in case Map.findWithDefault (CountFinite 0) 0 memo of
+      CountFinite 0 -> LangCardEmpty
+      CountFinite total -> LangCardFinite total (enumerateDfa 0 accepting edges)
+      CountInfinite ->
+        case takeTwoWitnesses 0 accepting edges of
+          first : second : _ -> LangCardInfinite first second
+          [only] -> LangCardFinite 1 [only]
+          [] -> LangCardEmpty
+  where
+    reps = mintermReps [lang0]
+
     buildDfa initial = go (Map.singleton initial 0) 1 (Seq.singleton (initial, 0)) Set.empty Map.empty
       where
-        go _ _ Seq.Empty acc edg = (0, acc, edg)
+        go _ _ Seq.Empty acc edg = (acc, edg)
         go ids nextId ((state, sid) :<| queue) acc edg =
-          let acc' = if regNullable state then Set.insert sid acc else acc
+          let acc' = if langNullable state then Set.insert sid acc else acc
               step (m, nid, q, out) (cs, repByte) =
-                let nextState = regDeriv repByte state
-                in if nextState == RegEmpty
+                let nextState = langDeriv repByte state
+                in if nextState == LangEmpty
                     then (m, nid, q, out)
                     else case Map.lookup nextState m of
                       Just tid -> (m, nid, q, (cs, tid) : out)
@@ -443,64 +315,30 @@ langCardinality (RegularStringLang reg0) =
                         , (cs, nid) : out
                         )
               (ids', nextId', queue', revTransitions) =
-                foldl' step (ids, nextId, queue, []) mintermReps
-              edg' = Map.insert sid (reverse revTransitions) edg
-          in go ids' nextId' queue' acc' edg'
+                foldl' step (ids, nextId, queue, []) reps
+          in go ids' nextId' queue' acc' (Map.insert sid (reverse revTransitions) edg)
 
-    coaccessible :: Set Int -> Map Int [(CharSet, Int)] -> Set Int
-    coaccessible accepting edges =
-      let revAdj =
-            Map.foldrWithKey
-              (\src outs acc ->
-                foldl' (\m (_, dst) -> Map.insertWith (<>) dst [src] m) acc outs)
-              Map.empty
-              edges
-          bfs seen Seq.Empty = seen
-          bfs seen (u :<| q) =
-            let preds = filter (`Set.notMember` seen) (Map.findWithDefault [] u revAdj)
-                seen' = foldl' (flip Set.insert) seen preds
-            in bfs seen' (q <> Seq.fromList preds)
-      in bfs accepting (Seq.fromList (Set.toList accepting))
+    analyzeNode accepting edges visiting memo node
+      | Just cached <- Map.lookup node memo = (memo, cached)
+      | Set.member node visiting = (memo, CountInfinite)
+      | otherwise =
+          let visiting' = Set.insert node visiting
+              outs = Map.findWithDefault [] node edges
+              (memo', childResults) =
+                foldl'
+                  (\(m, acc) (cs, dst) ->
+                    let (m', res) = analyzeNode accepting edges visiting' m dst
+                    in (m', (cs, res) : acc))
+                  (memo, [])
+                  outs
+              here = if Set.member node accepting then 1 else 0
+              result
+                | any (\(_, c) -> c == CountInfinite) childResults = CountInfinite
+                | otherwise =
+                    CountFinite
+                      (here + sum [charSetSize cs * n | (cs, CountFinite n) <- childResults])
+          in (Map.insert node result memo', result)
 
-    topoOrder :: Set Int -> Map Int [(CharSet, Int)] -> Maybe [Int]
-    topoOrder nodes edges =
-      let zeroIn = Map.fromSet (const (0 :: Int)) nodes
-          inDeg =
-            Map.foldr
-              (\outs acc ->
-                foldl' (\m (_, dst) -> Map.adjust (+ 1) dst m) acc outs)
-              zeroIn
-              edges
-          initial = Seq.fromList [u | (u, d) <- Map.toList inDeg, d == 0]
-          go Seq.Empty _ out
-            | length out == Set.size nodes = Just (reverse out)
-            | otherwise = Nothing
-          go (u :<| q) degs out =
-            let targets = map snd (Map.findWithDefault [] u edges)
-                step (dMap, qq) dst =
-                  let d' = Map.findWithDefault 0 dst dMap - 1
-                      dMap' = Map.insert dst d' dMap
-                  in (dMap', if d' == 0 then qq :|> dst else qq)
-                (degs', q') = foldl' step (degs, q) targets
-            in go q' degs' (u : out)
-      in go initial inDeg []
-
-    accumulateCount
-      :: Set Int
-      -> Map Int [(CharSet, Int)]
-      -> Map Int Natural
-      -> Int
-      -> Map Int Natural
-    accumulateCount accepting edges counts node =
-      let here = if Set.member node accepting then 1 else 0
-          outgoing =
-            sum
-              [ charSetSize cs * Map.findWithDefault 0 dst counts
-              | (cs, dst) <- Map.findWithDefault [] node edges
-              ]
-      in Map.insert node (here + outgoing) counts
-
-    takeTwoWitnesses :: Int -> Set Int -> Map Int [(CharSet, Int)] -> [Maybe NonEmptyDatraString]
     takeTwoWitnesses startId accepting edges =
       go (Seq.singleton (startId, [])) []
       where
@@ -522,9 +360,6 @@ langCardinality (RegularStringLang reg0) =
                       ]
                 in go (q <> Seq.fromList nextEntries) found'
 
-    -- Deterministic DFA transitions use pairwise-disjoint CharSets, so each
-    -- accepting path in the DAG yields a unique string lazily without duplicates.
-    enumerateDfa :: Int -> Set Int -> Map Int [(CharSet, Int)] -> [Maybe NonEmptyDatraString]
     enumerateDfa startId accepting edges =
       map nonEmptyFromBytes (go startId)
       where
@@ -538,91 +373,149 @@ langCardinality (RegularStringLang reg0) =
                 ]
           in self <> rest
 
--- | Decide whether concatenation @L_0 · L_1 · ... · L_{k-1}@ is unambiguous.
-langUnambiguousConcat :: [StringLang] -> Decision ()
-langUnambiguousConcat [] = DecisionProved ()
-langUnambiguousConcat [_] = DecisionProved ()
-langUnambiguousConcat pieces =
-  case traverse extractRegular pieces of
-    Nothing -> DecisionUndecidable
-    Just regs -> go regs
-  where
-    extractRegular (RegularStringLang r) = Just r
-    extractRegular _ = Nothing
-    go [] = DecisionProved ()
-    go [_] = DecisionProved ()
-    go (first : rest) =
-      case regUnambiguousPair first (regConcat rest) of
-        DecisionProved () -> go rest
-        other -> other
+langFiniteKeys :: StringLang -> Maybe [Maybe NonEmptyDatraString]
+langFiniteKeys lang = case langCardinality lang of
+  LangCardEmpty -> Just []
+  LangCardFinite _ members -> Just members
+  LangCardInfinite _ _ -> Nothing
 
 data AmbiguityState
-  = BothInA !RegularLang
-  | FirstInB !RegularLang !RegularLang
-  | BothInB !RegularLang !RegularLang
+  = BothInA !StringLang
+  | FirstInB !StringLang !StringLang
+  | BothInB !StringLang !StringLang
   deriving (Eq, Ord)
 
-regUnambiguousPair :: RegularLang -> RegularLang -> Decision ()
-regUnambiguousPair langA langB
-  | langA == RegEmpty || langB == RegEmpty = DecisionProved ()
-  | otherwise = bfs Set.empty (Seq.singleton (BothInA langA))
+-- | Decide whether concatenation @L_0 · L_1 · ... · L_{k-1}@ is unambiguous.
+-- Returns @Nothing@ when unambiguous, or @Just witness@ with a concrete
+-- colliding string when two distinct factorizations spell the same string.
+langConcatCollision :: [StringLang] -> Maybe (Maybe NonEmptyDatraString)
+langConcatCollision pieces
+  | length pieces < 2 = Nothing
+  | otherwise = case traverse shortestMember pieces of
+      Nothing -> Nothing
+      Just reps -> go Nothing (zip pieces reps)
   where
-    minterms = charSetMinterms (regCharSets langA <> regCharSets langB)
-    representatives = [b | cs <- minterms, Just b <- [charSetMinByte cs]]
+    shortestMember lang = case langOverlapWitness lang lang of
+      DecisionProved witness -> Just witness
+      _ -> Nothing
+    go _ [] = Nothing
+    go _ [_] = Nothing
+    go prefix ((first, firstRep) : rest) =
+      case pairCollision first (langConcat (map fst rest)) of
+        Just suffix -> Just (prefix <> suffix)
+        Nothing -> go (prefix <> firstRep) rest
 
-    bfs _ Seq.Empty = DecisionProved ()
-    bfs visited (state :<| queue)
+pairCollision :: StringLang -> StringLang -> Maybe (Maybe NonEmptyDatraString)
+pairCollision langA langB
+  | langA == LangEmpty || langB == LangEmpty = Nothing
+  | otherwise = bfs Set.empty (Seq.singleton (BothInA langA, []))
+  where
+    reps = map snd (mintermReps [langA, langB])
+
+    bfs _ Seq.Empty = Nothing
+    bfs visited ((state, revPath) :<| queue)
       | Set.member state visited = bfs visited queue
       | BothInB b1 b2 <- state
-      , regNullable b1 && regNullable b2 = DecisionRefuted
+      , langNullable b1 && langNullable b2 =
+          Just (nonEmptyFromBytes (reverse revPath))
       | otherwise =
           let visited' = Set.insert state visited
               nextStates =
-                filter (`Set.notMember` visited') (expandState state)
+                [ entry
+                | entry@(nextState, _) <- expandState state revPath
+                , Set.notMember nextState visited'
+                ]
           in bfs visited' (queue <> Seq.fromList nextStates)
 
-    expandState :: AmbiguityState -> [AmbiguityState]
-    expandState state = case state of
+    expandState state revPath = case state of
       BothInA a ->
         let stayInA =
-              [ BothInA d
-              | byte <- representatives
-              , let d = regDeriv byte a
-              , d /= RegEmpty
+              [ (BothInA d, byte : revPath)
+              | byte <- reps
+              , let d = langDeriv byte a
+              , d /= LangEmpty
               ]
             splitFirstNow =
-              if regNullable a
+              if langNullable a
                 then
-                  [ FirstInB db da2
-                  | byte <- representatives
-                  , let db = regDeriv byte langB
-                        da2 = regDeriv byte a
-                  , db /= RegEmpty && da2 /= RegEmpty
+                  [ (FirstInB db da2, byte : revPath)
+                  | byte <- reps
+                  , let db = langDeriv byte langB
+                        da2 = langDeriv byte a
+                  , db /= LangEmpty && da2 /= LangEmpty
                   ]
                 else []
         in stayInA <> splitFirstNow
       FirstInB b1 a2 ->
         let staySplit =
-              [ FirstInB db da2
-              | byte <- representatives
-              , let db = regDeriv byte b1
-                    da2 = regDeriv byte a2
-              , db /= RegEmpty && da2 /= RegEmpty
+              [ (FirstInB db da2, byte : revPath)
+              | byte <- reps
+              , let db = langDeriv byte b1
+                    da2 = langDeriv byte a2
+              , db /= LangEmpty && da2 /= LangEmpty
               ]
             splitSecondNow =
-              if regNullable a2
-                then [BothInB b1 langB]
-                else []
+              [(BothInB b1 langB, revPath) | langNullable a2]
         in staySplit <> splitSecondNow
       BothInB b1 b2 ->
-        [ BothInB d1 d2
-        | byte <- representatives
-        , let d1 = regDeriv byte b1
-              d2 = regDeriv byte b2
-        , d1 /= RegEmpty && d2 /= RegEmpty
+        [ (BothInB d1 d2, byte : revPath)
+        | byte <- reps
+        , let d1 = langDeriv byte b1
+              d2 = langDeriv byte b2
+        , d1 /= LangEmpty && d2 /= LangEmpty
         ]
 
--- | Opaque witness-bearing string federation replacing @StringImage@.
+-- | Sealed regular string language proven to reject the empty string
+-- (@langNullable == False@), used for identifier and declaration name families.
+newtype NonEmptyStringLang = NonEmptyStringLang
+  { nonEmptyLangToLang :: StringLang
+  }
+  deriving (Eq, Ord, Show)
+
+nonEmptyStringLang :: StringLang -> Maybe NonEmptyStringLang
+nonEmptyStringLang lang
+  | langNullable lang = Nothing
+  | otherwise = Just (NonEmptyStringLang lang)
+
+nonEmptyLangLiteral :: NonEmptyDatraString -> NonEmptyStringLang
+nonEmptyLangLiteral = NonEmptyStringLang . langLiteral
+
+nonEmptyLangUnion :: [NonEmptyStringLang] -> NonEmptyStringLang
+nonEmptyLangUnion = NonEmptyStringLang . langUnion . map nonEmptyLangToLang
+
+nonEmptyLangMember :: NonEmptyStringLang -> NonEmptyDatraString -> Decision ()
+nonEmptyLangMember (NonEmptyStringLang lang) = langMember lang . Just
+
+nonEmptyLangOverlapWitness
+  :: NonEmptyStringLang
+  -> NonEmptyStringLang
+  -> Decision NonEmptyDatraString
+nonEmptyLangOverlapWitness (NonEmptyStringLang left) (NonEmptyStringLang right) =
+  case langOverlapWitness left right of
+    DecisionProved (Just witness) -> DecisionProved witness
+    _ -> DecisionRefuted
+
+nonEmptyLangFiniteKeys :: NonEmptyStringLang -> Maybe [NonEmptyDatraString]
+nonEmptyLangFiniteKeys (NonEmptyStringLang lang) =
+  catMaybes <$> langFiniteKeys lang
+
+nonEmptyLangRepresentative :: NonEmptyStringLang -> Maybe NonEmptyDatraString
+nonEmptyLangRepresentative (NonEmptyStringLang lang) =
+  case langCardinality lang of
+    LangCardEmpty -> Nothing
+    LangCardFinite _ members -> case mapMaybe id members of
+      first : _ -> Just first
+      [] -> Nothing
+    LangCardInfinite (Just first) _ -> Just first
+    LangCardInfinite Nothing (Just second) -> Just second
+    LangCardInfinite Nothing Nothing -> Nothing
+
+nonEmptyLangStartsWithByte :: DatraByte -> NonEmptyStringLang -> Bool
+nonEmptyLangStartsWithByte byte (NonEmptyStringLang lang) =
+  langIsSubset lang (langStartsWithByte byte) == DecisionProved ()
+
+-- | Minimal 2-field witness-bearing decoder reserved strictly for compiled
+-- string template images.
 data StringFederation witness = StringFederation
   { stringFederationLang :: !StringLang
   , stringFederationSelect :: Maybe NonEmptyDatraString -> Decision witness
@@ -644,40 +537,3 @@ stringFederationMember federation candidate =
   case langMember (stringFederationLang federation) candidate of
     DecisionRefuted -> DecisionRefuted
     _ -> stringFederationSelect federation candidate
-
-stringFederationOverlap
-  :: StringFederation left
-  -> StringFederation right
-  -> Decision (Maybe NonEmptyDatraString, left, right)
-stringFederationOverlap left right =
-  case langOverlapWitness (stringFederationLang left) (stringFederationLang right) of
-    DecisionRefuted -> DecisionRefuted
-    DecisionUndecidable -> DecisionUndecidable
-    DecisionProved witness ->
-      case (stringFederationSelect left witness, stringFederationSelect right witness) of
-        (DecisionProved leftWitness, DecisionProved rightWitness) ->
-          DecisionProved (witness, leftWitness, rightWitness)
-        _ -> DecisionUndecidable
-
-stringFederationCardinality :: StringFederation witness -> LangCardinality
-stringFederationCardinality = langCardinality . stringFederationLang
-
-stringFederationFiniteKeys :: StringFederation witness -> Maybe [Maybe NonEmptyDatraString]
-stringFederationFiniteKeys federation =
-  case stringFederationCardinality federation of
-    LangCardEmpty -> Just []
-    LangCardFinite _ members -> Just members
-    _ -> Nothing
-
--- | O(1)-lazy skeleton federation for unevaluated template heads: literal
--- chunks are exact while capture holes remain @Σ*@.
-stringFederationSkeleton :: [Either (Maybe NonEmptyDatraString) ()] -> StringFederation ()
-stringFederationSkeleton pieces =
-  let lang =
-        langConcat
-          [ case piece of
-              Left literal -> langString literal
-              Right () -> langStr
-          | piece <- pieces
-          ]
-  in StringFederation lang (langMember lang)

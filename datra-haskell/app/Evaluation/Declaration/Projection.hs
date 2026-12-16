@@ -10,7 +10,6 @@ import Data.Foldable qualified as Foldable
 import Data.List (genericDrop)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (listToMaybe)
 import DatraLanguage.AST (Expression (StringTemplate), StringTemplateInterpolation)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
@@ -79,7 +78,7 @@ sourceDeclarationProjections canonical writtenBranches prepared describe evaluat
     branchProjection branchOrdinal branch =
       case branch of
         LiteralDeclarationBranch literal ->
-          let name = foldMap Strings.nonEmptyStringToText literal
+          let name = Strings.nonEmptyStringToText literal
           in NamedMapOrdinalAvailable
               (NamedMapOrdinalProjection (finiteOrdinal 1) $ \position ->
                 if position == finiteOrdinal 0
@@ -104,15 +103,15 @@ declarationDescriptorProjection
 declarationDescriptorProjection branches describe = NamedMapOrdinalProjection
   (finiteOrdinal (fromIntegral (length branches))) memberAt
   where
-    memberAt position = case naturalAtOrdinal position >>= \idx -> listToMaybe (genericDrop idx branches) of
-      Just (written, branch) -> do
+    memberAt position = case naturalAtOrdinal position of
+      Just idx | (written, branch) : _ <- genericDrop idx branches -> do
         name <- branchDescriptorName branch
-        Just <$> describe (maybe 0 id (naturalAtOrdinal position)) name (StringTemplate written) branch
-      Nothing -> Right Nothing
+        Just <$> describe idx name (StringTemplate written) branch
+      _ -> Right Nothing
 
 branchDescriptorName :: PreparedDependentDeclaration -> Either InterpretingError String
 branchDescriptorName (LiteralDeclarationBranch literal) =
-  Right (foldMap Strings.nonEmptyStringToText literal)
+  Right (Strings.nonEmptyStringToText literal)
 branchDescriptorName (ParameterizedDeclarationBranch _ template) =
   concat <$> traverse projectSegment (Strings.compiledTemplateSegments template)
   where

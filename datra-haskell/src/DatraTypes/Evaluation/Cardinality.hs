@@ -2,13 +2,8 @@
 -- transfinite Datra families.
 module Evaluation.Cardinality
   ( CardinalityWitness (..)
-  , unionCardinalityWitness
-  , productCardinalityWitness
-  , langCardinalityWitness
-  , ordinalFamilyCardinality
   , valueCardinalityWitness
   , cardinalityRepresentative
-  , cardinalityDistinctPair
   ) where
 
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
@@ -18,15 +13,12 @@ import DatraTypes.Strings.Value
   ( maybeStringValue
   , stringLanguageOf
   )
-import Evaluation.Construction (makeInteger, makeNatural)
 import Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)
   , ordinalIndexedValueFamily
   )
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
-import ValuedIntegerRange qualified
-import ValuedNaturalRange qualified
 
 -- | Certified cardinality with concrete witnesses.
 --
@@ -50,10 +42,6 @@ cardinalityRepresentative witness = case witness of
   CardNonEmpty a -> Just a
   CardUnknown -> Nothing
 
-cardinalityDistinctPair :: CardinalityWitness a -> Maybe (a, a)
-cardinalityDistinctPair (CardMultiple a b) = Just (a, b)
-cardinalityDistinctPair _ = Nothing
-
 -- | Non-strict monoidal union across federation branches: a 'CardMultiple'
 -- witness on either side succeeds even if the sibling is 'CardUnknown'.
 unionCardinalityWitness
@@ -70,57 +58,14 @@ unionCardinalityWitness eqDecider (CardSingleton a) (CardSingleton b) =
     DecisionProved () -> CardSingleton a
     DecisionRefuted -> CardMultiple a b
     DecisionUndecidable -> CardNonEmpty a
-unionCardinalityWitness eqDecider (CardSingleton a) (CardNonEmpty b) =
-  case eqDecider a b of
-    DecisionRefuted -> CardMultiple a b
-    _ -> CardNonEmpty a
-unionCardinalityWitness eqDecider (CardNonEmpty a) (CardSingleton b) =
-  case eqDecider a b of
-    DecisionRefuted -> CardMultiple a b
-    _ -> CardNonEmpty a
-unionCardinalityWitness eqDecider (CardNonEmpty a) (CardNonEmpty b) =
-  case eqDecider a b of
-    DecisionRefuted -> CardMultiple a b
-    _ -> CardNonEmpty a
-unionCardinalityWitness _ (CardSingleton a) CardUnknown = CardNonEmpty a
-unionCardinalityWitness _ CardUnknown (CardSingleton b) = CardNonEmpty b
-unionCardinalityWitness _ (CardNonEmpty a) CardUnknown = CardNonEmpty a
-unionCardinalityWitness _ CardUnknown (CardNonEmpty b) = CardNonEmpty b
-unionCardinalityWitness _ CardUnknown CardUnknown = CardUnknown
-
--- | Product / concatenation combinator for cardinality witnesses.
-productCardinalityWitness
-  :: (a -> b -> c)
-  -> (c -> c -> Decision ())
-  -> CardinalityWitness a
-  -> CardinalityWitness b
-  -> CardinalityWitness c
-productCardinalityWitness _ _ CardEmpty _ = CardEmpty
-productCardinalityWitness _ _ _ CardEmpty = CardEmpty
-productCardinalityWitness combine _ (CardSingleton a) (CardSingleton b) =
-  CardSingleton (combine a b)
-productCardinalityWitness combine eqDecider (CardMultiple a1 a2) right =
-  case cardinalityRepresentative right of
-    Nothing -> CardUnknown
-    Just b ->
-      let c1 = combine a1 b
-          c2 = combine a2 b
-      in case eqDecider c1 c2 of
-          DecisionRefuted -> CardMultiple c1 c2
-          _ -> CardNonEmpty c1
-productCardinalityWitness combine eqDecider left (CardMultiple b1 b2) =
-  case cardinalityRepresentative left of
-    Nothing -> CardUnknown
-    Just a ->
-      let c1 = combine a b1
-          c2 = combine a b2
-      in case eqDecider c1 c2 of
-          DecisionRefuted -> CardMultiple c1 c2
-          _ -> CardNonEmpty c1
-productCardinalityWitness combine _ left right =
+unionCardinalityWitness eqDecider left right =
   case (cardinalityRepresentative left, cardinalityRepresentative right) of
-    (Just a, Just b) -> CardNonEmpty (combine a b)
-    _ -> CardUnknown
+    (Just a, Just b) -> case eqDecider a b of
+      DecisionRefuted -> CardMultiple a b
+      _ -> CardNonEmpty a
+    (Just a, Nothing) -> CardNonEmpty a
+    (Nothing, Just b) -> CardNonEmpty b
+    (Nothing, Nothing) -> CardUnknown
 
 langCardinalityWitness :: LangCardinality -> CardinalityWitness (Maybe NonEmptyDatraString)
 langCardinalityWitness card = case card of
@@ -131,7 +76,6 @@ langCardinalityWitness card = case card of
   LangCardFinite _ [first] -> CardNonEmpty first
   LangCardFinite _ [] -> CardUnknown
   LangCardInfinite first second -> CardMultiple first second
-  LangCardUnknown -> CardUnknown
 
 -- | Sound cardinality extraction for an 'OrdinalIndexedFamily':
 --   * order 0 -> 'CardEmpty'
@@ -147,14 +91,9 @@ ordinalFamilyCardinality
 ordinalFamilyCardinality eqDecider family =
   case naturalAtOrdinal (ordinalIndexedFamilyOrderType family) of
     Just 0 -> CardEmpty
-    Just 1 ->
-      case valueAt 0 of
-        Just v0 -> CardSingleton v0
-        Nothing -> CardUnknown
+    Just 1 -> maybe CardUnknown CardSingleton (valueAt 0)
     Just count ->
-      case valueAt 0 of
-        Nothing -> CardUnknown
-        Just v0 -> scanFinite v0 True (drop 1 (naturalsBelow count))
+      maybe CardUnknown (\v0 -> scanFinite v0 True (drop 1 (naturalsBelow count))) (valueAt 0)
     Nothing ->
       case (valueAt 0, valueAt 1) of
         (Just v0, Just v1) ->
@@ -191,22 +130,11 @@ valueCardinalityWitness value
           decideValueEquality
           (valueCardinalityWitness (evaluatedEitherLeft alternatives))
           (valueCardinalityWitness (evaluatedEitherRight alternatives))
-      ValuedNaturalRangeForm (EvaluatedValuedNaturalRange range) ->
-        let start = ValuedNaturalRange.valuedNaturalRangeStart range
-        in case ordinalIndexedValueFamily value of
-            Just family -> ordinalFamilyCardinality decideValueEquality family
-            Nothing -> CardNonEmpty (makeNatural start)
-      ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range) ->
-        let start = ValuedIntegerRange.valuedIntegerRangeStart range
-        in case ordinalIndexedValueFamily value of
-            Just family -> ordinalFamilyCardinality decideValueEquality family
-            Nothing -> CardNonEmpty (makeInteger start)
       CoalizationForm operand ->
         valueCardinalityWitness operand
       SpecificationForm spec ->
         valueCardinalityWitness (evaluatedSpecificationTarget spec)
       AssignmentForm spec ->
         valueCardinalityWitness (evaluatedSpecificationTarget spec)
-      _ -> case ordinalIndexedValueFamily value of
-        Just family -> ordinalFamilyCardinality decideValueEquality family
-        Nothing -> CardUnknown
+      _ -> maybe CardUnknown (ordinalFamilyCardinality decideValueEquality)
+        (ordinalIndexedValueFamily value)

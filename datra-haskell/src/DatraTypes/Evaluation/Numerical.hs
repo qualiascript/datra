@@ -11,7 +11,6 @@ module Evaluation.Numerical
   , integerLimitProjection
   , requireIntegerLimit
   , complementedIntegerTypeIncludesInfinity
-  , hasDecimalNameImage
   , integerLimitNameImage
   , nonnegativeFederationInComplementedInteger
   , makeIntegerLimit
@@ -670,77 +669,62 @@ domainIncludesAnyInfinity :: InterpretedValue -> Bool
 domainIncludesAnyInfinity domain =
   domainIncludesPositiveInfinity domain || domainIncludesNegativeInfinity domain
 
+anyDomainLeaf :: (InterpretedValue -> Bool) -> InterpretedValue -> Bool
+anyDomainLeaf check = go
+  where
+    go value
+      | check value = True
+      | otherwise = case interpretedForm value of
+          EitherForm alternatives ->
+            go (evaluatedEitherLeft alternatives) || go (evaluatedEitherRight alternatives)
+          CoalizationForm underlying -> go underlying
+          DependentArgumentTypeForm identifier -> go (evaluatedIdentifierUnderlying identifier)
+          AssignmentForm spec -> go (evaluatedSpecificationSourceValue spec)
+          SpecificationForm spec -> go (evaluatedSpecificationSourceValue spec)
+          _ -> False
+
 domainIncludesPositiveInfinity :: InterpretedValue -> Bool
-domainIncludesPositiveInfinity value
-  | Just PositiveInfinity <- integerLimitProjection value = True
-  | Just True <- complementedIntegerTypeIncludesInfinity (interpretedSemantics value) = True
-  | Just True <- nonnegativeMagnitude (interpretedSemantics value) = True
-  | Just (IntegerRangeDescription ValuedIntegerRangeKind _ (IntegerRangeBounded PositiveInfinity)) <-
-      interpretedIntegerRangeDescription value = True
-  | otherwise = case interpretedForm value of
-      EitherForm alternatives ->
-        domainIncludesPositiveInfinity (evaluatedEitherLeft alternatives)
-          || domainIncludesPositiveInfinity (evaluatedEitherRight alternatives)
-      CoalizationForm underlying -> domainIncludesPositiveInfinity underlying
-      DependentArgumentTypeForm identifier ->
-        domainIncludesPositiveInfinity (evaluatedIdentifierUnderlying identifier)
-      AssignmentForm spec ->
-        domainIncludesPositiveInfinity (evaluatedSpecificationSourceValue spec)
-      SpecificationForm spec ->
-        domainIncludesPositiveInfinity (evaluatedSpecificationSourceValue spec)
-      _ -> False
+domainIncludesPositiveInfinity = anyDomainLeaf $ \value ->
+  case integerLimitProjection value of
+    Just PositiveInfinity -> True
+    _ -> complementedIntegerTypeIncludesInfinity (interpretedSemantics value) == Just True
+      || nonnegativeMagnitude (interpretedSemantics value) == Just True
+      || case interpretedIntegerRangeDescription value of
+          Just (IntegerRangeDescription ValuedIntegerRangeKind _ (IntegerRangeBounded PositiveInfinity)) -> True
+          _ -> False
 
 domainIncludesNegativeInfinity :: InterpretedValue -> Bool
-domainIncludesNegativeInfinity value
-  | Just NegativeInfinity <- integerLimitProjection value = True
-  | Just True <- complementedIntegerTypeIncludesInfinity (interpretedSemantics value) = True
-  | Just (IntegerRangeDescription ValuedIntegerRangeKind _ (IntegerRangeBounded NegativeInfinity)) <-
-      interpretedIntegerRangeDescription value = True
-  | otherwise = case interpretedForm value of
-      EitherForm alternatives ->
-        domainIncludesNegativeInfinity (evaluatedEitherLeft alternatives)
-          || domainIncludesNegativeInfinity (evaluatedEitherRight alternatives)
-      CoalizationForm underlying -> domainIncludesNegativeInfinity underlying
-      DependentArgumentTypeForm identifier ->
-        domainIncludesNegativeInfinity (evaluatedIdentifierUnderlying identifier)
-      AssignmentForm spec ->
-        domainIncludesNegativeInfinity (evaluatedSpecificationSourceValue spec)
-      SpecificationForm spec ->
-        domainIncludesNegativeInfinity (evaluatedSpecificationSourceValue spec)
-      _ -> False
+domainIncludesNegativeInfinity = anyDomainLeaf $ \value ->
+  case integerLimitProjection value of
+    Just NegativeInfinity -> True
+    _ -> complementedIntegerTypeIncludesInfinity (interpretedSemantics value) == Just True
+      || case interpretedIntegerRangeDescription value of
+          Just (IntegerRangeDescription ValuedIntegerRangeKind _ (IntegerRangeBounded NegativeInfinity)) -> True
+          _ -> False
 
 domainIncludesZero :: InterpretedValue -> Bool
-domainIncludesZero value
-  | Just (FiniteInteger 0) <- integerLimitProjection value = True
-  | Just _ <- complementedIntegerTypeIncludesInfinity (interpretedSemantics value) = True
-  | Just _ <- nonnegativeMagnitude (interpretedSemantics value) = True
-  | Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) <-
-      interpretedIntegerRangeDescription value =
-      case endpoint of
-        IntegerRangeBounded (FiniteInteger target) ->
-          min origin target <= 0 && 0 <= max origin target
-        IntegerRangeBounded PositiveInfinity -> origin <= 0
-        IntegerRangeDirectional RangeUpwards -> origin <= 0
-        IntegerRangeBounded NegativeInfinity -> origin >= 0
-        IntegerRangeDirectional RangeDownwards -> origin >= 0
-  | otherwise = case interpretedForm value of
-      EitherForm alternatives ->
-        domainIncludesZero (evaluatedEitherLeft alternatives)
-          || domainIncludesZero (evaluatedEitherRight alternatives)
-      CoalizationForm underlying -> domainIncludesZero underlying
-      ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r) ->
-        ValuedNaturalRange.valuedNaturalRangeStart r == 0
-      ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r) ->
-        let start = ValuedIntegerRange.valuedIntegerRangeStart r
-        in case ValuedIntegerRange.valuedIntegerRangeTarget r of
-          FiniteIntegerTarget end -> min start end <= 0 && 0 <= max start end
-          UpwardsIntegerTarget -> start <= 0
-          DownwardsIntegerTarget -> start >= 0
-          AllIntegersTarget -> True
-      DependentArgumentTypeForm identifier ->
-        domainIncludesZero (evaluatedIdentifierUnderlying identifier)
-      AssignmentForm spec ->
-        domainIncludesZero (evaluatedSpecificationSourceValue spec)
-      SpecificationForm spec ->
-        domainIncludesZero (evaluatedSpecificationSourceValue spec)
-      _ -> False
+domainIncludesZero = anyDomainLeaf $ \value ->
+  case integerLimitProjection value of
+    Just (FiniteInteger 0) -> True
+    _ -> case (complementedIntegerTypeIncludesInfinity (interpretedSemantics value), nonnegativeMagnitude (interpretedSemantics value)) of
+      (Just _, _) -> True
+      (_, Just _) -> True
+      _ -> case interpretedIntegerRangeDescription value of
+        Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) ->
+          case endpoint of
+            IntegerRangeBounded (FiniteInteger target) -> min origin target <= 0 && 0 <= max origin target
+            IntegerRangeBounded PositiveInfinity -> origin <= 0
+            IntegerRangeDirectional RangeUpwards -> origin <= 0
+            IntegerRangeBounded NegativeInfinity -> origin >= 0
+            IntegerRangeDirectional RangeDownwards -> origin >= 0
+        _ -> case interpretedForm value of
+          ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r) ->
+            ValuedNaturalRange.valuedNaturalRangeStart r == 0
+          ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r) ->
+            let start = ValuedIntegerRange.valuedIntegerRangeStart r
+            in case ValuedIntegerRange.valuedIntegerRangeTarget r of
+              FiniteIntegerTarget end -> min start end <= 0 && 0 <= max start end
+              UpwardsIntegerTarget -> start <= 0
+              DownwardsIntegerTarget -> start >= 0
+              AllIntegersTarget -> True
+          _ -> False

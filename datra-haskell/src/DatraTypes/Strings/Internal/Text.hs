@@ -6,7 +6,7 @@
 -- NonEmptyDatraString@ (gaining 'Monoid' from @base@) and as 'emptyMapValue'
 -- at the runtime value level.
 module DatraTypes.Strings.Internal.Text
-  ( NonEmptyDatraString (..)
+  ( NonEmptyDatraString
   , fromCharString
   , fromByte
   , fromNonEmptyBytes
@@ -30,9 +30,7 @@ import DatraTypes.Strings.Internal.Byte
 import Numeric.Natural (Natural)
 
 -- | Immutable, validated nonempty Datra byte sequence (@length >= 1@).
-newtype NonEmptyDatraString = NonEmptyDatraString
-  { unNonEmptyDatraString :: ShortByteString
-  }
+newtype NonEmptyDatraString = NonEmptyDatraString ShortByteString
   deriving (Eq, Ord, Show)
 
 instance Semigroup NonEmptyDatraString where

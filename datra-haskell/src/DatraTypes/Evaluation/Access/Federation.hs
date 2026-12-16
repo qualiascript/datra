@@ -62,55 +62,57 @@ atomicAccessLayout = fmap atomicFederationLayout . atomicFederationAccess
 atomicFederationAccess
   :: InterpretedValue
   -> Maybe AtomicFederationAccess
-atomicFederationAccess value =
-  case interpretedAtlasMapFederation value of
-    SingletonAtlasMapFederation _ ->
-      Just (directRule (fixedLayout (interpretedMap value)))
-    CoalizedAtlasMapFederation _ ->
-      Just (directRule (fixedLayout (interpretedMap value)))
-    PrimitiveAtlasMapFederation (StringFederationAtlasMapFederation _) ->
+atomicFederationAccess value
+  | StringFederationForm _ <- interpretedForm value = Nothing
+  | StringTemplateForm _ <- interpretedForm value =
       directRule (fixedLayout (interpretedMap value)) <$ orderedAtlasMapView value
-    PrimitiveAtlasMapFederation
-        (ValuedNaturalRangeAtlasMapFederation _) ->
-      let coalitionMap =
-            InterpretedMap
-              1
-              values
-              (Right . ordinalOrderedValueAt values)
-              [interpretedSemantics value]
-          values = singletonOrdinalOrderedValues value
-      in Just (directRule (fixedLayout coalitionMap))
-    PrimitiveAtlasMapFederation
-        (ValuedIntegerRangeAtlasMapFederation _) ->
-      let coalitionMap =
-            InterpretedMap
-              1
-              values
-              (Right . ordinalOrderedValueAt values)
-              [interpretedSemantics value]
-          values = singletonOrdinalOrderedValues value
-      in Just (directRule (fixedLayout coalitionMap))
-    PrimitiveAtlasMapFederation
-        (NaturalRangeAtlasMapFederation sourceRange) ->
-      Just
-        AtomicFederationAccess
-          { atomicFederationLayout =
-              AccessLayout
-                { accessLayoutRepresentativeMap = interpretedMap value
-                , accessLayoutFixedOrderType = Nothing
-                , accessLayoutAccessibleRegions = []
-                }
-          , atomicFederationDecision =
-              decideNaturalRangeAccess sourceRange
-          }
-    PrimitiveAtlasMapFederation (IntegerRangeAtlasMapFederation _) ->
-      Nothing
-    PrimitiveAtlasMapFederation (EitherAtlasMapFederation _) -> Nothing
-    PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation _) ->
-      Nothing
-    SequentialAtlasMapFederation _ -> Nothing
-    ExpansionAtlasMapFederation _ _ -> Nothing
-    ConcatenatedAtlasMapFederation _ _ -> Nothing
+  | otherwise =
+      case interpretedAtlasMapFederation value of
+        SingletonAtlasMapFederation _ ->
+          Just (directRule (fixedLayout (interpretedMap value)))
+        CoalizedAtlasMapFederation _ ->
+          Just (directRule (fixedLayout (interpretedMap value)))
+        PrimitiveAtlasMapFederation
+            (ValuedNaturalRangeAtlasMapFederation _) ->
+          let coalitionMap =
+                InterpretedMap
+                  1
+                  values
+                  (Right . ordinalOrderedValueAt values)
+                  [interpretedSemantics value]
+              values = singletonOrdinalOrderedValues value
+          in Just (directRule (fixedLayout coalitionMap))
+        PrimitiveAtlasMapFederation
+            (ValuedIntegerRangeAtlasMapFederation _) ->
+          let coalitionMap =
+                InterpretedMap
+                  1
+                  values
+                  (Right . ordinalOrderedValueAt values)
+                  [interpretedSemantics value]
+              values = singletonOrdinalOrderedValues value
+          in Just (directRule (fixedLayout coalitionMap))
+        PrimitiveAtlasMapFederation
+            (NaturalRangeAtlasMapFederation sourceRange) ->
+          Just
+            AtomicFederationAccess
+              { atomicFederationLayout =
+                  AccessLayout
+                    { accessLayoutRepresentativeMap = interpretedMap value
+                    , accessLayoutFixedOrderType = Nothing
+                    , accessLayoutAccessibleRegions = []
+                    }
+              , atomicFederationDecision =
+                  decideNaturalRangeAccess sourceRange
+              }
+        PrimitiveAtlasMapFederation (IntegerRangeAtlasMapFederation _) ->
+          Nothing
+        PrimitiveAtlasMapFederation (EitherAtlasMapFederation _) -> Nothing
+        PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation _) ->
+          Nothing
+        SequentialAtlasMapFederation _ -> Nothing
+        ExpansionAtlasMapFederation _ _ -> Nothing
+        ConcatenatedAtlasMapFederation _ _ -> Nothing
   where
     directRule layout =
       AtomicFederationAccess layout decideDirectFederationAccess

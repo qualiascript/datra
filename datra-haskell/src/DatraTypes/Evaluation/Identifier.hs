@@ -14,7 +14,7 @@ module Evaluation.Identifier
   , simpleIdentifierTypeValue
   , inferredIdentifierAssignmentValue
   , valueProducesIdentifiers
-  , finiteIdentifierFederationMembers
+  , identifierNameLanguage
   ) where
 
 import AtlasMapFederationExpression
@@ -23,12 +23,14 @@ import AtlasMapFederationExpression
       , SingletonAtlasMapFederation
       )
   )
-import DatraLanguage.AST (Expression, SimpleIdentifierString)
+import DatraLanguage.AST (Expression)
 import DatraLanguage.Identifier (isPrivateIdentifier)
+import DatraTypes.Strings.Internal.Lang (StringLang)
 import DatraTypes.Strings.Internal.Text (fromCharString, nonEmptyStringToText)
 import DatraTypes.Strings.Value
   ( emptyStringValue
   , maybeStringValue
+  , stringLanguageOf
   , valueNonEmptyString
   )
 import Evaluation.Error (InterpretingError)
@@ -48,19 +50,11 @@ valueProducesIdentifiers value = case interpretedForm value of
     valueProducesIdentifiers (evaluatedSpecificationTarget specification)
   _ -> False
 
--- | Enumerate the finite identifier members of a closed identifier federation.
-finiteIdentifierFederationMembers :: InterpretedValue -> Maybe [SimpleIdentifierString]
-finiteIdentifierFederationMembers value = case interpretedForm value of
-  NeverForm -> Just []
-  IdentifierExpressionForm identifier -> Just [identifier]
-  EitherForm alternatives -> (<>)
-    <$> finiteIdentifierFederationMembers (evaluatedEitherLeft alternatives)
-    <*> finiteIdentifierFederationMembers (evaluatedEitherRight alternatives)
-  SpecificationForm specification ->
-    finiteIdentifierFederationMembers (evaluatedSpecificationTarget specification)
-  AssignmentForm specification ->
-    finiteIdentifierFederationMembers (evaluatedSpecificationTarget specification)
-  _ -> Nothing
+-- | Extract the exact regular string language of an identifier family's
+-- observed names, or 'Nothing' when the name family is not a known string federation.
+identifierNameLanguage :: InterpretedValue -> Maybe StringLang
+identifierNameLanguage value =
+  evaluatedIdentifierType value >>= identifierObservedNames >>= stringLanguageOf
 
 evaluatedIdentifierType
   :: InterpretedValue
@@ -215,17 +209,15 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying = value
         [ interpretedSemantics identifierStringValue
         , interpretedSemantics underlying
         ]
-    base =
+    value =
       makeEvaluatedIdentifierValue
-        canonicalType
+        structuralDatraType
         (DependentArgumentTypeForm evaluated)
         (DependentArgumentTypeAtlasMapFederation evaluated)
         isTotal
         DefinedInterpretedMapLength
         valueMap
         semantics
-    value = base
-    canonicalType = structuralDatraType
 
 -- | Totality is established by the caller from every component of the
 -- identifier's two-position map. This is also the exact boundary between its

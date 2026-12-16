@@ -36,7 +36,6 @@ import DatraTypes
   , DeclarationSourceWitness (..)
   , InterpretedValue
   , InterpretingError (UnknownIdentifier)
-  , PreparedDependentDeclaration (..)
   , ValuePresentation (DeclarationPresentation)
   , declarationExpressionTypeValue
   , interpretedCanonicalValueWitness
@@ -44,6 +43,7 @@ import DatraTypes
   , interpretedDeclarationExpression
   , interpretedValuePresentation
   , isBlockCaptureTarget
+  , preparedDeclarationTemplate
   , withValuePresentation
   )
 import DatraTypes.Scope

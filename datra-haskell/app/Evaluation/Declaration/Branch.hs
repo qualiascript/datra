@@ -1,15 +1,14 @@
 -- | Template-branch preparation for dependent declarations.
 -- Every @%expr@ interpolation in a declaration head remains a capture slot
 -- (binding @it@ even when @expr@ evaluates to a singleton), while literal
--- segments are validated and coalesced through 'DatraTypes.Strings'.
+-- segments are validated and coalesced through 'Strings.compileStringTemplate'.
 module Evaluation.Declaration.Branch
   ( prepareDependentDeclarationBranchWith
   ) where
 
 import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.State.Strict (StateT, evalStateT, state)
+import Control.Monad.Trans.State.Strict (StateT, runStateT, state)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( Expression (AsciiStringLiteral)
   , SimpleIdentifierString (simpleIdentifierStringText)
@@ -34,36 +33,29 @@ prepareDependentDeclarationBranchWith
   -> NonEmpty (StringTemplateInterpolation Expression)
   -> Either InterpretingError PreparedDependentDeclaration
 prepareDependentDeclarationBranchWith evaluateTarget parts = do
-  prepared <- evalStateT (traverse preparePart (NonEmpty.toList parts)) 0
-  case [capture | Right capture <- prepared] of
-    [] -> pure (LiteralDeclarationBranch (mconcat [literal | Left literal <- prepared]))
-    first : rest ->
-      case Strings.makeCompiledStringTemplate (toSegments 0 prepared) of
-        Strings.ParameterizedTemplate template ->
-          pure (ParameterizedDeclarationBranch (first :| rest) template)
-        Strings.StaticTemplateLiteral literal ->
-          pure (LiteralDeclarationBranch literal)
+  (compiled, (_, revCaptures)) <- runStateT (Strings.compileStringTemplate classify parts) (0, [])
+  case (compiled, reverse revCaptures) of
+    (Strings.StaticTemplateLiteral (Just literal), []) ->
+      Right (LiteralDeclarationBranch literal)
+    (Strings.StaticTemplateLiteral Nothing, []) ->
+      Left Strings.emptyIdentifierError
+    (Strings.ParameterizedTemplate template, first : rest) ->
+      Right (ParameterizedDeclarationBranch (first :| rest) template)
+    _ -> Left Strings.emptyIdentifierError
   where
-    preparePart
+    classify
       :: StringTemplateInterpolation Expression
-      -> StateT Natural (Either InterpretingError)
-          (Either (Maybe Strings.NonEmptyDatraString) PreparedDependentSlot)
-    preparePart (StringTemplateInterpolation value) = case value of
+      -> StateT (Natural, [PreparedDependentSlot]) (Either InterpretingError)
+          (Strings.TemplatePiece _)
+    classify (StringTemplateInterpolation value) = case value of
       AsciiStringLiteral literal ->
-        Left <$> lift (Strings.validateDatraString literal)
+        Strings.TemplateLiteralPiece <$> lift (Strings.validateDatraString literal)
       _ -> do
-        index <- state (\current -> (current, current + 1))
+        index <- state (\(i, cs) -> (i, (i + 1, cs)))
         let DependentSlot name expressionValue = captureDescriptor value
         schema <- lift (evaluateTarget index expressionValue)
-        pure (Right (prepareDependentSlot (simpleIdentifierStringText <$> name) schema))
-
-    toSegments _ [] = []
-    toSegments index (Left Nothing : rest) = toSegments index rest
-    toSegments index (Left (Just literal) : rest) =
-      Strings.CompiledTemplateLiteral literal : toSegments index rest
-    toSegments index (Right capture : rest) =
-      Strings.CompiledTemplateCapture
-        index
-        (preparedDependentSlotTarget capture)
-        (preparedDependentSlotPositionalDomain capture)
-        : toSegments (index + 1) rest
+        let capture = prepareDependentSlot (simpleIdentifierStringText <$> name) schema
+        state (\(i, cs) -> ((), (i, capture : cs)))
+        pure (Strings.TemplateCapturePiece
+          (preparedDependentSlotTarget capture)
+          (preparedDependentSlotPositionalDomain capture))

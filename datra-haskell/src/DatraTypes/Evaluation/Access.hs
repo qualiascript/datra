@@ -185,7 +185,7 @@ accessSingleValue mapValue insertionValue =
           attempts =
             [ accessValues member insertionValue
             | member <- members
-            , not (emptyMapValue member && not (emptyMapValue insertionValue))
+            , not (isEmptyMap member && not (isEmptyMap insertionValue))
             ]
       in case [value | Right value <- attempts] of
         [] -> case attempts of
@@ -207,9 +207,6 @@ accessSingleValue mapValue insertionValue =
     DependentArgumentTypeForm identifier ->
       accessDependentArgumentType mapValue identifier insertionValue
     _ -> accessFederationValues mapValue insertionValue
-  where
-    emptyMapValue value =
-      interpretedMapFinalOrderType (interpretedMap value) == finiteOrdinal 0
 
 specificationSource :: InterpretedValue -> InterpretedValue
 specificationSource value =
@@ -241,14 +238,19 @@ accessFederationValues mapValue insertionValue =
       naturalRangeAccessResult selected
     Right (ClippedRangeSelectionAccess selectionRange) ->
       accessClippedRange mapValue selectionRange
-    Right EmptyFederationAccess ->
-      case interpretedForm mapValue of
-        NonEmptyStringForm _ -> Right emptyStringValue
-        _ -> finishAccess mapValue emptyInterpretedMap
+    Right EmptyFederationAccess -> emptySliceResult mapValue
     Right (SingletonFederationAccess insertion) ->
       case interpretedForm mapValue of
         NonEmptyStringForm text -> accessStringValue text insertion
         _ -> accessSingleton mapValue insertionValue insertion
+
+emptySliceResult :: InterpretedValue -> Either InterpretingError InterpretedValue
+emptySliceResult mapValue = case interpretedForm mapValue of
+  NonEmptyStringForm _ -> Right emptyStringValue
+  _ | isEmptyMap mapValue
+    , interpretedValuePresentation mapValue == interpretedValuePresentation emptyStringValue ->
+      Right emptyStringValue
+  _ -> finishAccess mapValue emptyInterpretedMap
 
 accessSingleton
   :: InterpretedValue
@@ -326,9 +328,7 @@ accessClippedRange mapValue selectionRange =
   case clipDescribedRangeToOrderType
       (interpretedMapFinalOrderType (accessMapFor mapValue))
       (evaluatedDescribedRange selectionRange) of
-    Nothing -> case interpretedForm mapValue of
-      NonEmptyStringForm _ -> Right emptyStringValue
-      _ -> finishAccess mapValue emptyInterpretedMap
+    Nothing -> emptySliceResult mapValue
     Just clipped -> do
       clippedRange <-
         RangeEvaluation.makeEvaluatedRangeAtWithPolicy

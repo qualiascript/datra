@@ -11,8 +11,8 @@ module Evaluation.Construction
   , mapFromInsertion
   ) where
 
-import DatraLanguage.AST (SimpleIdentifierString (..))
 import DatraOrdinal (Ordinal, finiteOrdinal)
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import Evaluation.Value
 import IntegerRange.Encoding (integerSingletonInsertion)
 import Numeric.Natural (Natural)
@@ -50,14 +50,14 @@ makeInteger integer
                 semantics
         in value
 
-makeIdentifierExpression :: SimpleIdentifierString -> InterpretedValue
-makeIdentifierExpression identifier@(SimpleIdentifierString name) = value
+makeIdentifierExpression :: NonEmptyDatraString -> InterpretedValue
+makeIdentifierExpression text = value
   where
-    semantics = IdentifierExpressionSemantics name
+    semantics = IdentifierExpressionSemantics text
     value =
       makeSingletonInterpretedValue
         structuralDatraType
-        (IdentifierExpressionForm identifier)
+        (IdentifierExpressionForm text)
         NoInsertion
         (singletonMap semantics value)
         TotalInterpretedMap
