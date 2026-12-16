@@ -49,6 +49,7 @@ import Control.Monad (foldM)
 import Control.Monad.Trans.State.Strict (State, evalState, state)
 import Data.Foldable (traverse_)
 import Data.List (find, nub, nubBy, permutations, sortOn)
+import Data.Maybe (fromMaybe)
 import DatraTypes.FunctionType (GenericBinder (..))
 import DatraOrdinal
   ( finiteOrdinal
@@ -81,7 +82,13 @@ import Evaluation.Error
   , InterpretingError (..)
   , OverloadFailure (..)
   )
-import Evaluation.Identifier (identifierTemplateTypeValue, simpleIdentifierTypeValue)
+import Evaluation.Identifier
+  ( identifierAsArgumentType
+  , identifierIsPrivate
+  , identifierMember
+  , identifierRepresentative
+  , simpleIdentifierTypeValue
+  )
 import Evaluation.Map
   ( concatenateValues
   , isEmptyMap
@@ -93,8 +100,6 @@ import Evaluation.Specification
   , contextuallySpecifyValues
   , specifyValues
   )
-import DatraTypes.Strings.Internal.Lang (nonEmptyLangFiniteKeys)
-import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import Evaluation.Specification.ArgumentativeMap qualified as ArgumentativeMap
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision (Decision (..))
@@ -106,11 +111,11 @@ import Numeric.Natural (Natural)
 data GenericArgumentBinder = GenericArgumentBinder
   { genericArgumentBinderPosition :: Int
   , genericArgumentBinderOptional :: Bool
-  , genericArgumentBinderNames :: GenericNameFamily
+  , genericArgumentBinderNames :: NonEmptyStringLang
   }
 
 genericArgumentBinder
-  :: GenericBinder GenericNameFamily
+  :: GenericBinder NonEmptyStringLang
   -> Bool
   -> GenericArgumentBinder
 genericArgumentBinder binder optional = GenericArgumentBinder
@@ -119,18 +124,14 @@ genericArgumentBinder binder optional = GenericArgumentBinder
   (genericBinderNames binder)
 
 genericArgumentBinderName :: GenericArgumentBinder -> String
-genericArgumentBinderName = nonEmptyStringToText . genericNameRepresentative . genericArgumentBinderNames
+genericArgumentBinderName = fromMaybe "" . identifierRepresentative . genericArgumentBinderNames
 
 genericIdentifierType :: GenericArgumentBinder -> InterpretedValue -> InterpretedValue
-genericIdentifierType binder = case nonEmptyLangFiniteKeys (genericNameImage names) of
-  Just [_] -> simpleIdentifierTypeValue (nonEmptyStringToText (genericNameRepresentative names))
-  _ -> identifierTemplateTypeValue (genericNameFederation names)
-  where
-    names = genericArgumentBinderNames binder
+genericIdentifierType = identifierAsArgumentType . genericArgumentBinderNames
 
 genericArgumentBinderIsInferred :: GenericArgumentBinder -> Bool
 genericArgumentBinderIsInferred binder =
-  genericNameIsPrivate (genericArgumentBinderNames binder)
+  identifierIsPrivate (genericArgumentBinderNames binder)
     && not (genericArgumentBinderOptional binder)
 
 data ArgumentSchema
@@ -421,7 +422,7 @@ slotsAcceptName slots name = any accepts slots
 slotAcceptsName :: String -> Slot -> Bool
 slotAcceptsName name slot =
   case slotGenericBinder slot of
-    Just binder -> genericNameMember name (genericArgumentBinderNames binder)
+    Just binder -> identifierMember name (genericArgumentBinderNames binder)
     Nothing -> slotName slot == Just name
 
 matchSlot :: (String -> Bool) -> Slot -> InterpretedValue -> Maybe InterpretedValue

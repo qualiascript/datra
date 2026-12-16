@@ -23,7 +23,7 @@ module Evaluation.Value.Semantics
 import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvidence)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
-import DatraTypes.Strings.Internal.Lang (StringLang)
+import DatraTypes.Strings.Internal.Lang (NonEmptyStringLang, StringLang)
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, IdentifierExpression)
 import BooleanType (DatraBoolean)
@@ -144,6 +144,7 @@ data ValueSemantics
   | StringFederationSemantics StringLang
   | StringTemplateSemantics [Either NonEmptyDatraString ValueSemantics]
   | IdentifierExpressionSemantics NonEmptyDatraString
+  | IdentifierFederationSemantics NonEmptyStringLang
   | ListSemantics ValueSemantics
   | StreamSemantics ValueSemantics
   | DependentArgumentTypeSemantics
@@ -204,6 +205,7 @@ data CanonicalResult
   | CanonicalStringFederation StringLang
   | CanonicalStringTemplate [Either NonEmptyDatraString CanonicalResult]
   | CanonicalIdentifierExpression NonEmptyDatraString
+  | CanonicalIdentifierFederation NonEmptyStringLang
   | CanonicalList CanonicalResult
   | CanonicalStream CanonicalResult
   | CanonicalSimpleIdentifierType
@@ -321,6 +323,8 @@ canonicalResult semantics =
       CanonicalStringTemplate (map (fmap recur) segments)
     IdentifierExpressionSemantics identifier ->
       CanonicalIdentifierExpression identifier
+    IdentifierFederationSemantics lang ->
+      CanonicalIdentifierFederation lang
     ListSemantics element -> CanonicalList (recur element)
     StreamSemantics element -> CanonicalStream (recur element)
     DependentArgumentTypeSemantics dependency underlying isTotal ->

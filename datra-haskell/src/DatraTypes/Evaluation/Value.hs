@@ -23,6 +23,8 @@ module Evaluation.Value
   , specifyFunctionSource
   , functionSourcePresentation
   , EvaluatedFunction (..)
+  , CompiledTemplateResult
+  , NonEmptyStringLang
   , functionSyntaxEquivalent
   , makeFunctionValue
   , makeRefinedFunctionValue
@@ -105,9 +107,6 @@ module Evaluation.Value
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
-  , GenericNameFamily (..)
-  , genericNameMember
-  , genericNameIsPrivate
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
@@ -277,13 +276,9 @@ import DatraTypes.FunctionSource
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.ContextualRole (ContextualRole)
-import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
-import DatraTypes.Strings.Internal.Byte (datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
   , StringLang
-  , nonEmptyLangMember
-  , nonEmptyLangStartsWithByte
   )
 import DatraTypes.Strings.Internal.Template
   ( CompiledStringTemplate
@@ -291,10 +286,7 @@ import DatraTypes.Strings.Internal.Template
   , CompiledTemplateSegment (..)
   , compiledTemplateResultSegments
   )
-import DatraTypes.Strings.Internal.Text
-  ( NonEmptyDatraString
-  , fromCharString
-  )
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
@@ -962,6 +954,7 @@ data ValueForm
   | StringFederationForm StringLang
   | StringTemplateForm (CompiledStringTemplate InterpretedValue)
   | IdentifierExpressionForm NonEmptyDatraString
+  | IdentifierFederationForm NonEmptyStringLang
   | SpecificationForm EvaluatedSpecification
   | AssignmentForm EvaluatedSpecification
   | DependentArgumentTypeForm EvaluatedDependentArgumentType
@@ -1163,24 +1156,6 @@ data EvaluatedDependentDeclarationImplementation
   = InterpretedDependentDeclarationValue InterpretedValue
   | NativeDependentDeclarationHook NativeDeclarationHook
 
--- | All accepted spellings address the same generic witness. The
--- representative labels the completed slot and belongs to the image.
-data GenericNameFamily = GenericNameFamily
-  { genericNameRepresentative :: !NonEmptyDatraString
-  , genericNameFederation :: InterpretedValue
-  , genericNameImage :: !NonEmptyStringLang
-  }
-
-genericNameMember :: String -> GenericNameFamily -> Bool
-genericNameMember name family = case fromCharString name of
-  Right (Just candidate) -> nonEmptyLangMember (genericNameImage family) candidate == DecisionProved ()
-  _ -> False
-
-genericNameIsPrivate :: GenericNameFamily -> Bool
-genericNameIsPrivate family =
-  maybe False (`nonEmptyLangStartsWithByte` genericNameImage family)
-    (datraByteFromChar privateIdentifierPrefixCharacter)
-
 type EvaluatedDependentDeclaration =
   DependentDeclaration Expression EvaluatedDependentDeclarationImplementation
 
@@ -1238,7 +1213,7 @@ data DependentDeclarationImplementation
   | BoundEvaluatedValue InterpretedValue
   | DeclarationCaptureParameter
   | BoundDeclarationSyntax Scope Expression
-  | BoundGenericWitness GenericNameFamily InterpretedValue
+  | BoundGenericWitness NonEmptyStringLang InterpretedValue
 
 -- | The head, modifiers, and implementation carried by a declaration.
 data DependentDeclarationBinding = DependentDeclarationBinding
@@ -2169,6 +2144,7 @@ interpretedValueKind value
     StringFederationForm _ -> MapValueKind
     StringTemplateForm _ -> AsciiStringValueKind
     IdentifierExpressionForm _ -> IdentifierExpressionValueKind
+    IdentifierFederationForm _ -> IdentifierExpressionValueKind
     SpecificationForm _ -> SpecificationValueKind
     AssignmentForm _ -> SpecificationValueKind
     DependentArgumentTypeForm _ -> DependentArgumentTypeValueKind

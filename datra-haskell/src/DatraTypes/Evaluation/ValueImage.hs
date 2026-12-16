@@ -2,6 +2,7 @@
 -- pairwise disjointness proofs for canonical @val@ declarations.
 module Evaluation.ValueImage
   ( projectDeclarationSourceName
+  , projectDeclarationBranchDescriptor
   , presentCanonicalValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
@@ -63,6 +64,7 @@ import DatraTypes.Strings.Internal.Template
 import DatraTypes.Strings.Internal.Text
   ( fromByte
   , isSingleByte
+  , nonEmptyStringToText
   , toBytes
   )
 import DatraTypes.Strings.Value
@@ -146,6 +148,19 @@ projectDeclarationSourceName witness =
   canonicalTemplateResultText
     (preparedDeclarationTemplate (sourceWitnessBranch witness))
     (sourceWitnessValues witness)
+
+projectDeclarationBranchDescriptor
+  :: PreparedDependentDeclaration
+  -> Either InterpretingError String
+projectDeclarationBranchDescriptor (LiteralDeclarationBranch literal) =
+  Right (nonEmptyStringToText literal)
+projectDeclarationBranchDescriptor (ParameterizedDeclarationBranch _ template) =
+  concat <$> traverse projectSegment (compiledTemplateSegments template)
+  where
+    projectSegment (CompiledTemplateLiteral literal) =
+      Right (nonEmptyStringToText literal)
+    projectSegment (CompiledTemplateCapture _ schema _) =
+      canonicalValueText schema
 
 presentCanonicalValue
   :: DeclarationCanonicalEvidence

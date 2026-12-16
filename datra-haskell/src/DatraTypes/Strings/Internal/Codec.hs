@@ -56,7 +56,7 @@ import DatraTypes.Strings.Value
   , valueNonEmptyString
   , valueString
   )
-import Evaluation.Construction (makeInteger)
+import Evaluation.Construction (makeIdentifierExpression, makeInteger)
 import Evaluation.Error
   ( InterpretingError (AmbiguousStringTemplate, OverlappingNames)
   , NameOverlap (..)
@@ -119,6 +119,8 @@ codecForDomain bound = case interpretedForm bound of
     unionCodec
       <$> codecForDomain (evaluatedEitherLeft alternatives)
       <*> codecForDomain (evaluatedEitherRight alternatives)
+  IdentifierFederationForm nonEmptyLang ->
+    Just (identifierFederationCodec nonEmptyLang)
   _
     | Just lang <- stringLanguageOf bound ->
         Just (stringLangCodec lang)
@@ -157,6 +159,30 @@ stringLangCodec lang = StringCodec
       DecisionRefuted -> DecisionRefuted
       DecisionUndecidable -> DecisionUndecidable
   , codecOrdinal = stringLangOrdinal lang
+  , codecInjective = Right ()
+  }
+
+identifierFederationCodec :: NonEmptyStringLang -> StringCodec
+identifierFederationCodec nonEmptyLang = StringCodec
+  { codecLanguage = nonEmptyLangToLang nonEmptyLang
+  , codecDecode = \candidate -> case candidate of
+      Just text -> case nonEmptyLangMember nonEmptyLang text of
+        DecisionProved () -> DecisionProved (makeIdentifierExpression text)
+        DecisionRefuted -> DecisionRefuted
+        DecisionUndecidable -> DecisionUndecidable
+      Nothing -> DecisionRefuted
+  , codecOrdinal = case nonEmptyLangFiniteKeys nonEmptyLang of
+      Nothing -> Nothing
+      Just keys -> Just OrdinalIndexedFamily
+        { ordinalIndexedFamilyOrderType = finiteOrdinal (fromIntegral (length keys))
+        , ordinalIndexedFamilyValueAt = \position ->
+            Right (makeIdentifierExpression <$> (naturalAtOrdinal position >>= \idx -> listToMaybe (genericDrop idx keys)))
+        , ordinalIndexedFamilyPositionsOf = Just $ \witness ->
+            Right $ case interpretedForm witness of
+              IdentifierExpressionForm text ->
+                [finiteOrdinal index | (index, member) <- zip [0 ..] keys, text == member]
+              _ -> []
+        }
   , codecInjective = Right ()
   }
 

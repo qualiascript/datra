@@ -21,7 +21,6 @@ module DatraTypes.Strings.Value
   , parseNaturalFunctionBody
   , stringLanguageOf
   , valueProducesStrings
-  , tryCoalizeStringValue
   , tryConcatStringValues
   , decideStringElementsIn
   , accessStringValue
@@ -119,7 +118,7 @@ nonEmptyStringValue text = value
                   emptyOrdinalOrderedValues
                   (map singletonOrdinalOrderedValues charValues)
           in InterpretedMap
-              2
+              1
               finalValues
               (Right . ordinalOrderedValueAt finalValues)
               [semantics]
@@ -160,6 +159,8 @@ valueString :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
 valueString value
   | NonEmptyStringForm text <- interpretedForm value = Just (Just text)
   | isEmptyMap value = Just Nothing
+  | CoalizationForm operand <- interpretedForm value =
+      coalizedCharSequenceLang operand >>= langSingleLiteral
   | SpecificationForm spec <- interpretedForm value =
       valueString (evaluatedSpecificationSourceValue spec)
   | AssignmentForm spec <- interpretedForm value =
@@ -240,7 +241,10 @@ stringLanguageOf value
       NonEmptyStringForm text -> Just (langLiteral text)
       StringFederationForm lang -> Just lang
       StringTemplateForm plan -> compiledTemplateLang plan
-      CoalizationForm operand -> stringLanguageOf operand
+      CoalizationForm operand ->
+        case coalizedCharSequenceLang operand of
+          Just lang -> Just lang
+          Nothing -> stringLanguageOf operand
       EitherForm alternatives ->
         (\l r -> langUnion [l, r])
           <$> stringLanguageOf (evaluatedEitherLeft alternatives)
@@ -264,50 +268,41 @@ isSingleCharLang :: StringLang -> Bool
 isSingleCharLang (LangCharSet cs) = charSetSize cs > 0
 isSingleCharLang _ = False
 
--- | Single-authority construction-time coalization for strings and char
--- sequences/lists:
---   * Idempotent on 'NonEmptyStringForm' and 'StringFederationForm'
---   * Preserves @>< ()@ and multi-char sequences like @>< ("ab"; "c")@ as 'CoalizationForm'
---   * Normalizes @>< ("a"; "b"; "c")@ -> @"abc"@, @>< (List Char)@ -> @Str@,
---     @>< (Char; List Char)@ -> @InhabitedStr@, @>< (Char; Char)@ -> @Char , Char@
-tryCoalizeStringValue :: InterpretedValue -> Maybe InterpretedValue
-tryCoalizeStringValue value
-  | isEmptyMap value = Nothing
-  | NonEmptyStringForm _ <- interpretedForm value = Just value
-  | StringFederationForm _ <- interpretedForm value = Just value
-  | otherwise = stringLangValue <$> coalizedCharSequenceLang value
+-- | Recognize coalized single-'Char' sequences and lists (e.g.
+-- @>< ("a"; "b"; "c")@, @>< (List Char)@, @>< (Char; List Char)@, @>< (Char; Char)@)
+-- while leaving uncoalized sequences and multi-char sequences (@>< ("ab"; "c")@) untouched.
+coalizedCharSequenceLang :: InterpretedValue -> Maybe StringLang
+coalizedCharSequenceLang current
+  | isEmptyMap current = Just langEmptyString
+  | otherwise = case interpretedForm current of
+      DependentSumForm dependent
+        | ListDependentSum elementType <- evaluatedDependentSumStructure dependent
+        , Just elemLang <- stringLanguageOf elementType
+        , isSingleCharLang elemLang ->
+            Just (langRepeat 0 elemLang)
+      SequentialMapForm -> do
+        members <- sequentialMembers current
+        if length members >= 2
+          then langConcat <$> traverse coalizedCharSequenceLang members
+          else Nothing
+      ConcatenatedMapForm left right ->
+        (\l r -> langConcat [l, r])
+          <$> coalizedCharSequenceLang left
+          <*> coalizedCharSequenceLang right
+      EitherForm alternatives ->
+        (\l r -> langUnion [l, r])
+          <$> coalizedCharSequenceLang (evaluatedEitherLeft alternatives)
+          <*> coalizedCharSequenceLang (evaluatedEitherRight alternatives)
+      SpecificationForm spec ->
+        coalizedCharSequenceLang (evaluatedSpecificationTarget spec)
+      AssignmentForm spec ->
+        coalizedCharSequenceLang (evaluatedSpecificationTarget spec)
+      CoalizationForm inner ->
+        coalizedCharSequenceLang inner
+      _ -> do
+        elemLang <- stringLanguageOf current
+        if isSingleCharLang elemLang then Just elemLang else Nothing
   where
-    coalizedCharSequenceLang current
-      | isEmptyMap current = Just langEmptyString
-      | otherwise = case interpretedForm current of
-          DependentSumForm dependent
-            | ListDependentSum elementType <- evaluatedDependentSumStructure dependent
-            , Just elemLang <- stringLanguageOf elementType
-            , isSingleCharLang elemLang ->
-                Just (langRepeat 0 elemLang)
-          SequentialMapForm -> do
-            members <- sequentialMembers current
-            if length members >= 2
-              then langConcat <$> traverse coalizedCharSequenceLang members
-              else Nothing
-          ConcatenatedMapForm left right ->
-            (\l r -> langConcat [l, r])
-              <$> coalizedCharSequenceLang left
-              <*> coalizedCharSequenceLang right
-          EitherForm alternatives ->
-            (\l r -> langUnion [l, r])
-              <$> coalizedCharSequenceLang (evaluatedEitherLeft alternatives)
-              <*> coalizedCharSequenceLang (evaluatedEitherRight alternatives)
-          SpecificationForm spec ->
-            coalizedCharSequenceLang (evaluatedSpecificationTarget spec)
-          AssignmentForm spec ->
-            coalizedCharSequenceLang (evaluatedSpecificationTarget spec)
-          CoalizationForm inner ->
-            coalizedCharSequenceLang inner
-          _ -> do
-            elemLang <- stringLanguageOf current
-            if isSingleCharLang elemLang then Just elemLang else Nothing
-
     sequentialMembers mapVal = do
       count <- naturalAtOrdinal (interpretedMapFinalOrderType (interpretedMap mapVal))
       traverse (interpretedMapValueAt (interpretedMap mapVal) . finiteOrdinal) (naturalsBelow count)

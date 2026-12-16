@@ -7,12 +7,17 @@ module Evaluation.Cardinality
   ) where
 
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
-import DatraTypes.Strings.Internal.Lang (LangCardinality (..), langCardinality)
+import DatraTypes.Strings.Internal.Lang
+  ( LangCardinality (..)
+  , langCardinality
+  , nonEmptyLangToLang
+  )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import DatraTypes.Strings.Value
   ( maybeStringValue
   , stringLanguageOf
   )
+import Evaluation.Construction (makeIdentifierExpression)
 import Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)
   , ordinalIndexedValueFamily
@@ -124,6 +129,14 @@ valueCardinalityWitness value
   | interpretedValueHasTotalMap value = CardSingleton value
   | Just lang <- stringLanguageOf value =
       maybeStringValue <$> langCardinalityWitness (langCardinality lang)
+  | IdentifierFederationForm nonEmptyLang <- interpretedForm value =
+      case langCardinalityWitness (langCardinality (nonEmptyLangToLang nonEmptyLang)) of
+        CardEmpty -> CardEmpty
+        CardSingleton (Just x) -> CardSingleton (makeIdentifierExpression x)
+        CardMultiple (Just a) (Just b) ->
+          CardMultiple (makeIdentifierExpression a) (makeIdentifierExpression b)
+        CardNonEmpty (Just x) -> CardNonEmpty (makeIdentifierExpression x)
+        _ -> CardUnknown
   | otherwise = case interpretedForm value of
       EitherForm alternatives ->
         unionCardinalityWitness

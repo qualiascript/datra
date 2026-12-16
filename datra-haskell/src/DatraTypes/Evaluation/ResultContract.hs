@@ -59,6 +59,7 @@ decideClosedPublicResultContract = go 256
             StringFederationForm _ -> eligible
             StringTemplateForm _ -> ineligible
             IdentifierExpressionForm _ -> eligible
+            IdentifierFederationForm _ -> eligible
             SpecificationForm specification ->
               descend (evaluatedSpecificationTarget specification)
             AssignmentForm specification ->

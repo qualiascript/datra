@@ -34,6 +34,7 @@ import Evaluation.Specification.Federation
   )
 import DatraTypes.Strings.Internal.Lang
   ( langMember
+  , nonEmptyLangMember
   , stringFederationMember
   )
 import DatraTypes.Strings.Internal.Template
@@ -42,7 +43,6 @@ import DatraTypes.Strings.Internal.Template
   )
 import DatraTypes.Strings.Value
   ( stringLanguageOf
-  , valueProducesStrings
   , valueString
   )
 import Evaluation.TypeFamily.Primitive qualified as Primitive
@@ -100,6 +100,13 @@ selectFederationMember source target
           case interpretedForm target of
             EitherForm alternatives ->
               selectEitherMember source alternatives
+            IdentifierFederationForm nonEmptyLang ->
+              case interpretedForm source of
+                IdentifierExpressionForm text ->
+                  mapDecision
+                    (const (EvaluatedSingletonAtlasMapMember (interpretedSemanticResult source)))
+                    (nonEmptyLangMember nonEmptyLang text)
+                _ -> DecisionRefuted
             _
               | Just plan <- interpretedStringTemplate target
               , Just evidence <- compiledTemplateEvidence plan ->
@@ -275,7 +282,6 @@ selectCoalizationMember source operand =
       | otherwise = DecisionRefuted
     sourceRetainsCarrierBoundary =
       valueIsCoalition source
-        || valueProducesStrings source
         -- Coalization keeps a semicolon sequence as one positional value, but
         -- a comma concatenation still denotes the union of its carriers. This
         -- is how @from 0 to Infinity@ admits both its finite range and limit.

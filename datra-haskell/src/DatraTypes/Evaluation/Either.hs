@@ -18,6 +18,7 @@ import DatraTypes.Strings.Internal.Lang
   , langEmpty
   , langNullable
   , langOverlapWitness
+  , nonEmptyLangToLang
   )
 import DatraTypes.Strings.Internal.Template
   ( CompiledTemplateResult
@@ -33,11 +34,12 @@ import DatraTypes.Strings.Value
   , valueProducesStrings
   )
 import Evaluation.Cardinality (cardinalityRepresentative, valueCardinalityWitness)
-import Evaluation.Construction (makeInteger, makeNatural)
+import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatural)
 import Evaluation.Error (InterpretingError (EitherAlternativesNotDistinct))
 import Evaluation.Federation.Structure (sequenceOperands)
 import Evaluation.Identifier
-  ( privateIdentifierUnderlying
+  ( identifierExpressionLang
+  , privateIdentifierUnderlying
   , simpleIdentifierTypeValue
   )
 import Evaluation.Map (makeAtlasMap)
@@ -142,6 +144,14 @@ decideFederationDisjointness = decide
             DecisionProved overlap ->
               DisjointnessOverlap (Just (maybeStringValue overlap))
             DecisionUndecidable -> DisjointnessUndecidable
+      | Just leftIdLang <- identifierExpressionLang l
+      , Just rightIdLang <- identifierExpressionLang r =
+          case langOverlapWitness (nonEmptyLangToLang leftIdLang) (nonEmptyLangToLang rightIdLang) of
+            DecisionRefuted -> DisjointnessProved
+            DecisionProved (Just overlap) ->
+              DisjointnessOverlap (Just (makeIdentifierExpression overlap))
+            DecisionProved Nothing -> DisjointnessOverlap Nothing
+            DecisionUndecidable -> DisjointnessUndecidable
       | EitherForm leftEither <- interpretedForm l =
           bothDisjoint
             (decide (evaluatedEitherLeft leftEither) r)
@@ -243,8 +253,18 @@ decideUniverseDisjointness l r = case (interpretedForm l, interpretedForm r) of
     | Just _ <- interpretedFunction r -> Just DisjointnessProved
     | Just lang <- stringLanguageOf l -> stringAgainstOther lang r
     | Just lang <- stringLanguageOf r -> stringAgainstOther lang l
+    | Just _ <- identifierExpressionLang l -> identifierAgainstOther r
+    | Just _ <- identifierExpressionLang r -> identifierAgainstOther l
     | otherwise -> Nothing
   where
+    identifierAgainstOther other
+      | isValuedNumericFederation other
+          || isIndexRangeFederation other
+          || valueProducesStrings other = Just DisjointnessProved
+      | Just (StreamDependentSum _) <-
+          evaluatedDependentSumStructure <$> dependentSumView other =
+          Just DisjointnessProved
+      | otherwise = Nothing
     namedAgainstOther named other =
       case evaluatedDependentSumStructure <$> dependentSumView other of
         Just (ListDependentSum elemT) -> decideFederationDisjointness named elemT

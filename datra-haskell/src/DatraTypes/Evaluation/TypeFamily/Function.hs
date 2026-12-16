@@ -9,7 +9,6 @@ import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
   )
-import DatraTypes.Strings.Internal.Template (CompiledTemplateResult)
 import Evaluation.Specification.Decision
   ( Decision (..)
   , decideAll

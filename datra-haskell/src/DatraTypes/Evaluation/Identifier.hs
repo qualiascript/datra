@@ -1,6 +1,22 @@
--- | Evaluated dependent and constant identifier types.
+-- | Evaluated identifier expressions, identifier federations, generic name
+-- families, and dependent/constant identifier types.
+--
+-- Single authority for non-empty identifier values and federations
+-- ('NonEmptyDatraString' / 'NonEmptyStringLang'), keeping callers like
+-- 'Function/Generics', 'Overload', and 'FunctionArguments' decoupled from
+-- 'DatraTypes.Strings'.
 module Evaluation.Identifier
-  ( dependentArgumentTemplateTypeValue
+  ( makeIdentifierFederationValue
+  , makeIdentifierExpressionFromString
+  , identifierExpressionLang
+  , identifierValueFromStringValue
+  , identifierMember
+  , identifierIsPrivate
+  , identifierRepresentative
+  , identifierFiniteKeys
+  , identifierOverlap
+  , identifierAsArgumentType
+  , dependentArgumentTemplateTypeValue
   , identifierTemplateTypeValue
   , identifierNameFederationFor
   , identifierFixedNames
@@ -23,24 +39,135 @@ import AtlasMapFederationExpression
       , SingletonAtlasMapFederation
       )
   )
+import Data.Maybe (fromMaybe)
 import DatraLanguage.AST (Expression)
-import DatraLanguage.Identifier (isPrivateIdentifier)
-import DatraTypes.Strings.Internal.Lang (StringLang)
-import DatraTypes.Strings.Internal.Text (fromCharString, nonEmptyStringToText)
-import DatraTypes.Strings.Value
-  ( emptyStringValue
-  , maybeStringValue
-  , stringLanguageOf
-  , valueNonEmptyString
+import DatraLanguage.Identifier
+  ( isPrivateIdentifier
+  , privateIdentifierPrefixCharacter
   )
-import Evaluation.Error (InterpretingError)
+import DatraTypes.Strings.Internal.Byte (datraByteFromChar)
+import DatraTypes.Strings.Internal.Lang
+  ( NonEmptyStringLang
+  , StringLang
+  , langOverlapWitness
+  , langSingleLiteral
+  , nonEmptyLangFiniteKeys
+  , nonEmptyLangLiteral
+  , nonEmptyLangMember
+  , nonEmptyLangRepresentative
+  , nonEmptyLangStartsWithByte
+  , nonEmptyLangToLang
+  , nonEmptyLangUnion
+  , nonEmptyStringLang
+  )
+import DatraTypes.Strings.Internal.Text
+  ( NonEmptyDatraString
+  , fromCharString
+  , nonEmptyStringToText
+  )
+import DatraTypes.Strings.Value
+  ( emptyIdentifierError
+  , emptyStringValue
+  , maybeStringValue
+  , stringLangValue
+  , stringLanguageOf
+  , validateNonEmptyDatraString
+  , valueNonEmptyString
+  , valueString
+  )
+import Evaluation.Construction (makeIdentifierExpression)
+import Evaluation.Error
+  ( InterpretingError (LookupRequiresString)
+  )
+import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
 
+-- | Materialize a strictly nonempty identifier language into its tightest
+-- evaluated identifier value (singleton 'IdentifierExpressionForm' or
+-- 'IdentifierFederationForm').
+makeIdentifierFederationValue :: NonEmptyStringLang -> InterpretedValue
+makeIdentifierFederationValue nonEmptyLang =
+  case langSingleLiteral (nonEmptyLangToLang nonEmptyLang) of
+    Just (Just literal) -> makeIdentifierExpression literal
+    _ ->
+      makeInterpretedValue
+        structuralDatraType
+        (IdentifierFederationForm nonEmptyLang)
+        NoInsertion
+        emptyInterpretedMap
+        (SingletonAtlasMapFederation emptyInterpretedMap)
+        NonTotalInterpretedMap
+        IndeterminateInterpretedMapLength
+        (IdentifierFederationSemantics nonEmptyLang)
+
+makeIdentifierExpressionFromString :: String -> Either InterpretingError InterpretedValue
+makeIdentifierExpressionFromString = fmap makeIdentifierExpression . validateNonEmptyDatraString
+
+-- | Extract the strictly nonempty identifier language of an evaluated
+-- identifier expression or identifier federation (including unions like @$A | $B@).
+identifierExpressionLang :: InterpretedValue -> Maybe NonEmptyStringLang
+identifierExpressionLang value = case interpretedForm value of
+  IdentifierExpressionForm text -> Just (nonEmptyLangLiteral text)
+  IdentifierFederationForm lang -> Just lang
+  EitherForm alternatives ->
+    (\l r -> nonEmptyLangUnion [l, r])
+      <$> identifierExpressionLang (evaluatedEitherLeft alternatives)
+      <*> identifierExpressionLang (evaluatedEitherRight alternatives)
+  SpecificationForm specification ->
+    identifierExpressionLang (evaluatedSpecificationTarget specification)
+  AssignmentForm specification ->
+    identifierExpressionLang (evaluatedSpecificationTarget specification)
+  _ -> Nothing
+
+-- | Single authority for evaluating @$expr@: converts a string or string
+-- federation into a strictly nonempty identifier expression or federation
+-- (idempotent on already-evaluated identifier expressions/federations like @$A | $B@).
+identifierValueFromStringValue :: InterpretedValue -> Either InterpretingError InterpretedValue
+identifierValueFromStringValue value
+  | Just _ <- identifierExpressionLang value = Right value
+  | Just (Just text) <- valueString value = Right (makeIdentifierExpression text)
+  | Just Nothing <- valueString value = Left emptyIdentifierError
+  | Just lang <- stringLanguageOf value =
+      case nonEmptyStringLang lang of
+        Just nonEmptyLang -> Right (makeIdentifierFederationValue nonEmptyLang)
+        Nothing -> Left emptyIdentifierError
+  | otherwise = Left (LookupRequiresString (interpretedValueKind value))
+
+identifierMember :: String -> NonEmptyStringLang -> Bool
+identifierMember name lang = case fromCharString name of
+  Right (Just candidate) -> nonEmptyLangMember lang candidate == DecisionProved ()
+  _ -> False
+
+identifierIsPrivate :: NonEmptyStringLang -> Bool
+identifierIsPrivate lang =
+  maybe False (`nonEmptyLangStartsWithByte` lang)
+    (datraByteFromChar privateIdentifierPrefixCharacter)
+
+identifierRepresentative :: NonEmptyStringLang -> Maybe String
+identifierRepresentative lang =
+  nonEmptyStringToText <$> case langSingleLiteral (nonEmptyLangToLang lang) of
+    Just (Just literal) -> Just literal
+    _ -> nonEmptyLangRepresentative lang
+
+identifierFiniteKeys :: NonEmptyStringLang -> [NonEmptyDatraString]
+identifierFiniteKeys = fromMaybe [] . nonEmptyLangFiniteKeys
+
+identifierOverlap :: NonEmptyStringLang -> StringLang -> Decision (Maybe String)
+identifierOverlap lang otherLang =
+  fmap (fmap nonEmptyStringToText)
+    (langOverlapWitness (nonEmptyLangToLang lang) otherLang)
+
+identifierAsArgumentType :: NonEmptyStringLang -> InterpretedValue -> InterpretedValue
+identifierAsArgumentType lang = case langSingleLiteral (nonEmptyLangToLang lang) of
+  Just (Just literal) -> simpleIdentifierTypeValue (nonEmptyStringToText literal)
+  _ -> identifierTemplateTypeValue (stringLangValue (nonEmptyLangToLang lang))
+
 -- | Whether every member of the value's federation is an evaluated identifier
--- expression (for example @$up@ or @$up | $down@).
+-- expression (for example @$up@, @$up | $down@, or @$("up" | "down")@).
 valueProducesIdentifiers :: InterpretedValue -> Bool
 valueProducesIdentifiers value = case interpretedForm value of
   IdentifierExpressionForm _ -> True
+  IdentifierFederationForm _ -> True
   EitherForm alternatives ->
     valueProducesIdentifiers (evaluatedEitherLeft alternatives)
       && valueProducesIdentifiers (evaluatedEitherRight alternatives)
@@ -88,8 +215,6 @@ privateIdentifierUnderlying value = do
     then Just (evaluatedIdentifierUnderlying identifier)
     else Nothing
 
--- | A source name retains the current projection and the rule that computes
--- names for narrower witnesses. A closed expression can identify the rule.
 dependentArgumentTemplateTypeValue
   :: Maybe Expression
   -> InterpretedValue
@@ -121,8 +246,6 @@ identifierFixedNames identifier = case evaluatedIdentifierNameRule identifier of
   FixedIdentifierNames names -> Just names
   _ -> Nothing
 
--- | Read the full name image of a fixed rule or the name projected at a
--- single, already-selected underlying witness.
 identifierObservedNames :: EvaluatedDependentArgumentType -> Maybe InterpretedValue
 identifierObservedNames identifier = case identifierFixedNames identifier of
   Just names -> Just names
@@ -131,10 +254,6 @@ identifierObservedNames identifier = case identifierFixedNames identifier of
         Just (evaluatedIdentifierName identifier)
     | otherwise -> Nothing
 
--- | Select one underlying member of an identifier family without erasing
--- the identifier that distinguishes that member. Canonical aliases are
--- resolved before reaching this operation; values that still have an
--- identifier form therefore denote identifier-family members themselves.
 identifierValueAtUnderlying
   :: InterpretedValue
   -> InterpretedValue
@@ -156,9 +275,6 @@ simpleIdentifierTypeValue identifierString underlying =
     (literalNameValue identifierString)
     underlying
 
--- | An inferred assignment may bind a non-total value such as a type.  Its
--- federation remains the dependent argument family, while its canonical
--- presentation records that the value was explicitly supplied.
 inferredIdentifierAssignmentValue
   :: String
   -> InterpretedValue
@@ -219,9 +335,6 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying = value
         valueMap
         semantics
 
--- | Totality is established by the caller from every component of the
--- identifier's two-position map. This is also the exact boundary between its
--- singleton and primitive federation representations.
 makeEvaluatedIdentifierValue
   :: DatraType
   -> ValueForm

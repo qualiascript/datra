@@ -29,15 +29,16 @@ import DatraTypes.FunctionType
   )
 import Data.Foldable (toList, traverse_)
 import Data.List (find)
-import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
+import Data.Maybe (fromMaybe)
 import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
   )
+import Evaluation.Identifier (identifierMember, identifierRepresentative)
 import Evaluation.Overload
-import Evaluation.Value (GenericNameFamily (..), InterpretedValue, genericNameMember)
+import Evaluation.Value (InterpretedValue, NonEmptyStringLang)
 
 compileParameters
   :: (Expression -> Either InterpretingError InterpretedValue)
@@ -50,7 +51,7 @@ compileParameters evaluate expressionValue =
 
 compileParametersWithGenerics
   :: (Expression -> Either InterpretingError InterpretedValue)
-  -> PreparedFunctionDomain (GenericBinder GenericNameFamily, InterpretedValue)
+  -> PreparedFunctionDomain (GenericBinder NonEmptyStringLang, InterpretedValue)
   -> Either InterpretingError ArgumentSchema
 compileParametersWithGenerics evaluate domain =
   case preparedFunctionDomainKind domain of
@@ -96,7 +97,7 @@ compileParametersWithGenerics evaluate domain =
         visit shadowed current = case current of
           IdentifierReference name
             | name `notElem` shadowed -> maybe [] (pure . genericBinderPosition)
-                (find (genericNameMember (simpleIdentifierStringText name) . genericBinderNames) generics)
+                (find (identifierMember (simpleIdentifierStringText name) . genericBinderNames) generics)
           FunctionTypeExpression nestedDomain nestedCodomain ->
             let local = domainGenericStaticNames nestedDomain <> shadowed
             in visit local nestedDomain <> visit local nestedCodomain
@@ -111,7 +112,7 @@ compileParametersWithGenerics evaluate domain =
     validateArgumentativeMember member = case member of
       PreparedGenericFunctionDomainMember (binder, _) ->
         validateOptionalName False
-          (nonEmptyStringToText (genericNameRepresentative (genericBinderNames binder)))
+          (fromMaybe "" (identifierRepresentative (genericBinderNames binder)))
           (genericArgumentOptional (genericBinderArgument binder))
       PreparedOrdinaryFunctionDomainMember expressionValue ->
         validateArgumentativeMapName expressionValue
