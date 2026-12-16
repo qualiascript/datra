@@ -7,9 +7,10 @@ module DatraTypes.Strings.Value
   ( emptyMapValue
   , emptyStringValue
   , nonEmptyStringValue
-  , datraStringValue
+  , maybeStringValue
+  , validateDatraString
   , stringValue
-  , valueDatraString
+  , valueString
   , valueNonEmptyString
   , stringFederationValue
   , charTypeValue
@@ -23,8 +24,6 @@ module DatraTypes.Strings.Value
   , tryConcatStringValues
   , accessStringValue
   , stringToSourceLiteral
-  , datraStringToText
-  , nonEmptyStringToText
   , stringToIdentifierName
   , declarationSkeletonFederation
   , SelectStringMember
@@ -55,7 +54,11 @@ import DatraTypes.Strings.Internal.Decimal
   , regNaturalLiteral
   )
 import DatraTypes.Strings.Internal.Lang
-import DatraTypes.Strings.Internal.Template (compiledTemplateLang)
+import DatraTypes.Strings.Internal.Template
+  ( CompiledTemplateEvidence (..)
+  , compiledTemplateEvidence
+  , compiledTemplateLang
+  )
 import DatraTypes.Strings.Internal.Text
 import Evaluation.Construction (makeNatural)
 import Evaluation.Error
@@ -122,33 +125,36 @@ nonEmptyStringValue text = value
           TotalInterpretedMap
           semantics)
 
-datraStringValue :: DatraString -> InterpretedValue
-datraStringValue EmptyDatraString = emptyStringValue
-datraStringValue (NonEmptyDatraStringValue text) = nonEmptyStringValue text
+maybeStringValue :: Maybe NonEmptyDatraString -> InterpretedValue
+maybeStringValue = maybe emptyStringValue nonEmptyStringValue
+
+-- | Single validated conversion from raw Haskell 'String' to @Maybe NonEmptyDatraString@.
+validateDatraString :: String -> Either InterpretingError (Maybe NonEmptyDatraString)
+validateDatraString characters =
+  case fromCharString characters of
+    Left invalid -> Left (InvalidAsciiStringCharacter invalid)
+    Right validated -> Right validated
 
 -- | Single validated construction boundary for concrete Datra strings.
 stringValue :: String -> Either InterpretingError InterpretedValue
-stringValue characters =
-  case fromCharString characters of
-    Left invalid -> Left (InvalidAsciiStringCharacter invalid)
-    Right validated -> Right (datraStringValue validated)
+stringValue = fmap maybeStringValue . validateDatraString
 
--- | Extract a concrete 'DatraString' from a nonempty string, empty map (@()@),
--- or a specified/assigned concrete string.
-valueDatraString :: InterpretedValue -> Maybe DatraString
-valueDatraString value = case interpretedForm value of
-  NonEmptyStringForm text -> Just (NonEmptyDatraStringValue text)
+-- | Extract a concrete string (@Just Nothing@ for @""@/@()@, @Just (Just t)@
+-- for nonempty strings, @Nothing@ for non-strings).
+valueString :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
+valueString value = case interpretedForm value of
+  NonEmptyStringForm text -> Just (Just text)
   SequentialMapForm
     | interpretedMapPageCardinality (interpretedMap value) == 0
     , interpretedSemanticResult value == CanonicalMap 0 [] ->
-        Just EmptyDatraString
-  SpecificationForm spec -> valueDatraString (evaluatedSpecificationSourceValue spec)
-  AssignmentForm spec -> valueDatraString (evaluatedSpecificationSourceValue spec)
+        Just Nothing
+  SpecificationForm spec -> valueString (evaluatedSpecificationSourceValue spec)
+  AssignmentForm spec -> valueString (evaluatedSpecificationSourceValue spec)
   _ -> Nothing
 
 valueNonEmptyString :: InterpretedValue -> Maybe NonEmptyDatraString
-valueNonEmptyString value = case interpretedForm value of
-  NonEmptyStringForm text -> Just text
+valueNonEmptyString value = case valueString value of
+  Just (Just text) -> Just text
   _ -> Nothing
 
 -- | First-class evaluated string federation value backed by 'StringLang'.
@@ -180,7 +186,7 @@ parseNaturalFunctionBody naturalType =
     (makePrimitiveFunctionBody parseNaturalFunctionSource parseArgument)
   where
     parseArgument argument =
-      case valueDatraString argument >>= decodeCanonicalNatural of
+      case valueNonEmptyString argument >>= decodeCanonicalNatural of
         Just number -> Right (makeNatural number)
         Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
     inverseProof =
@@ -278,8 +284,8 @@ stringFederationOf selectMember target
                 then
                   DecisionProved
                     (EvaluatedSingletonAtlasMapMember
-                      (interpretedSemanticResult (datraStringValue candidate)))
-                else selectMember (datraStringValue candidate) target)
+                      (interpretedSemanticResult (maybeStringValue candidate)))
+                else selectMember (maybeStringValue candidate) target)
   | otherwise = Nothing
   where
     isSimpleLeaf value = case interpretedForm value of
@@ -304,7 +310,7 @@ tryConcatStringValues
 tryConcatStringValues left right =
   case (interpretedForm left, interpretedForm right) of
     (NonEmptyStringForm l, NonEmptyStringForm r) ->
-      Just (nonEmptyStringValue (concatNonEmpty l r))
+      Just (nonEmptyStringValue (l <> r))
     _ -> Nothing
 
 -- | Total single-pass indexing and slicing of a concrete 'NonEmptyDatraString'
@@ -319,7 +325,7 @@ accessStringValue text insertion
       Nothing ->
         Left (AccessRejected (AccessInsertionRankExceedsMap rankOrderType sourceOrderType))
       Just count ->
-        datraStringValue . fromBytes <$> traverse selectByteAt (naturalsBelow count)
+        maybeStringValue . nonEmptyFromBytes <$> traverse selectByteAt (naturalsBelow count)
   where
     sourceOrderType = finiteOrdinal (nonEmptyLength text)
     insertionOrderType = someSuperEllipsisInsertionOrderType insertion
@@ -337,19 +343,12 @@ accessStringValue text insertion
 
 -- | Controlled boundary projection for surface presentation only.
 stringToSourceLiteral :: NonEmptyDatraString -> Expression
-stringToSourceLiteral = AsciiStringLiteral . toRawString
-
--- | Controlled boundary projection for lookup keys and diagnostics.
-datraStringToText :: DatraString -> String
-datraStringToText = datraStringToRaw
-
-nonEmptyStringToText :: NonEmptyDatraString -> String
-nonEmptyStringToText = toRawString
+stringToSourceLiteral = AsciiStringLiteral . nonEmptyStringToText
 
 -- | Controlled validated conversion to a bare lexical identifier.
 stringToIdentifierName :: NonEmptyDatraString -> Maybe SimpleIdentifierString
 stringToIdentifierName text =
-  let raw = toRawString text
+  let raw = nonEmptyStringToText text
   in if isIdentifierValue raw
       then Just (SimpleIdentifierString raw)
       else Nothing

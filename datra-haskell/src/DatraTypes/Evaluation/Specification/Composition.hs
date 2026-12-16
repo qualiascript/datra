@@ -36,6 +36,7 @@ import Evaluation.Specification.Federation
   )
 import DatraTypes.Strings.Internal.Lang
   ( StringFederation (..)
+  , langEmpty
   , langMember
   , stringFederationMember
   , stringFederationOverlap
@@ -44,26 +45,30 @@ import DatraTypes.Strings.Internal.Template
   ( CompiledTemplateEvidence (..)
   , compiledTemplateEvidence
   )
-import DatraTypes.Strings.Internal.Text (DatraString)
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import DatraTypes.Strings.Value
   ( stringFederationOf
   , stringLanguageOf
-  , valueDatraString
   , valueProducesStrings
+  , valueString
   )
 import Evaluation.TypeFamily.Primitive qualified as Primitive
 import Evaluation.Value
 
 -- | Name images use the same concrete membership evidence as specification.
 decideStringNameOverlap
-  :: InterpretedValue -> InterpretedValue -> Decision DatraString
+  :: InterpretedValue -> InterpretedValue -> Decision (Maybe NonEmptyDatraString)
 decideStringNameOverlap left right =
-  stringFederationOverlap
-    (evaluatedStringNameImage left)
-    (evaluatedStringNameImage right)
+  mapDecision (\(witness, _, _) -> witness)
+    (stringFederationOverlap
+      (evaluatedStringNameImage left)
+      (evaluatedStringNameImage right))
 
 evaluatedStringNameImage :: InterpretedValue -> StringFederation EvaluatedAtlasMapFederationMember
-evaluatedStringNameImage = stringFederationOf selectFederationMember
+evaluatedStringNameImage value =
+  case stringFederationOf selectFederationMember value of
+    Just federation -> federation
+    Nothing -> StringFederation langEmpty (const DecisionRefuted)
 
 -- | Select a total source map from any target federation. Atomic targets are
 -- delegated to the leaf rule table; this module only supplies structural
@@ -80,7 +85,7 @@ selectFederationMember source target
   | SkipForm _ <- interpretedForm target = DecisionRefuted
   | Just plan <- interpretedStringTemplate target
   , Just evidence <- compiledTemplateEvidence plan =
-      case valueDatraString source of
+      case valueString source of
         Just key -> mapDecision EvaluatedStringTemplateMember
           (stringFederationMember (compiledTemplateImage evidence) key)
         Nothing -> DecisionRefuted
@@ -126,7 +131,7 @@ selectFederationMember source target
             _ ->
               case stringLanguageOf target of
                 Just targetLang ->
-                  case valueDatraString source of
+                  case valueString source of
                     Just key ->
                       mapDecision
                         (const (EvaluatedSingletonAtlasMapMember (interpretedSemanticResult source)))

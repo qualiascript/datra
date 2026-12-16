@@ -13,9 +13,9 @@ module Evaluation.Cardinality
 
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import DatraTypes.Strings.Internal.Lang (LangCardinality (..), langCardinality)
-import DatraTypes.Strings.Internal.Text (DatraString)
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import DatraTypes.Strings.Value
-  ( datraStringValue
+  ( maybeStringValue
   , stringLanguageOf
   )
 import Evaluation.Construction (makeInteger, makeNatural)
@@ -122,7 +122,7 @@ productCardinalityWitness combine _ left right =
     (Just a, Just b) -> CardNonEmpty (combine a b)
     _ -> CardUnknown
 
-langCardinalityWitness :: LangCardinality -> CardinalityWitness DatraString
+langCardinalityWitness :: LangCardinality -> CardinalityWitness (Maybe NonEmptyDatraString)
 langCardinalityWitness card = case card of
   LangCardEmpty -> CardEmpty
   LangCardFinite 0 _ -> CardEmpty
@@ -184,7 +184,7 @@ valueCardinalityWitness value
   | NeverForm <- interpretedForm value = CardEmpty
   | interpretedValueHasTotalMap value = CardSingleton value
   | Just lang <- stringLanguageOf value =
-      datraStringValue <$> langCardinalityWitness (langCardinality lang)
+      maybeStringValue <$> langCardinalityWitness (langCardinality lang)
   | otherwise = case interpretedForm value of
       EitherForm alternatives ->
         unionCardinalityWitness

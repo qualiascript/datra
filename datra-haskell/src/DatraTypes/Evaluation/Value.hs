@@ -291,7 +291,6 @@ import DatraTypes.Strings.Internal.Template
   )
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
-  , datraStringToChars
   , fromCharString
   )
 import Evaluation.Specification.Decision (Decision (..))
@@ -532,7 +531,7 @@ functionSyntaxEquivalent
   -> Bool
 functionSyntaxEquivalent left right =
   length leftSegments == length rightSegments
-    && and (NonEmpty.zipWith equivalentSegment leftSegments rightSegments)
+    && and (zipWith equivalentSegment leftSegments rightSegments)
   where
     leftSegments = compiledTemplateSegments left
     rightSegments = compiledTemplateSegments right
@@ -861,7 +860,7 @@ nativeDependentDeclarationBranchSemantics hook branch =
       (compiledTemplateSegments
         (evaluatedDependentDeclarationBranchTemplate branch))
     segment value = case value of
-      CompiledTemplateLiteral literal -> Left (datraStringToChars literal)
+      CompiledTemplateLiteral literal -> Left literal
       CompiledTemplateCapture index _ _ -> Right index
     captures =
       [ ( preparedDependentSlotName capture

@@ -4,14 +4,17 @@
 -- Purely semantic interpolation: primitive values encode via 'Decimal' or
 -- 'Evaluation.Presentation.canonicalPrimitiveText' and never leak user
 -- 'DeclarationPresentation' aliases. Contains zero hardcoded Datra surface
--- names (@"Infinity"@, @"-Infinity"@, @"true"@, @"false"@, @"nothing"@).
+-- names (@"Infinity"@, @"-Infinity"@, @"true"@, @"false"@, @"nothing"@),
+-- reuses 'StringInterpolation.Exact.matchExactSegments',
+-- 'Evaluation.LimitRange.integerRangeDescriptionOf', and
+-- 'Evaluation.OrdinalIndexedFamily.ordinalIndexedValueFamily'.
 module DatraTypes.Strings.Internal.Codec
   ( StringCodec (..)
   , codecForDomain
   , constantStringValue
   , encodeInterpolatedValue
   , canonicalTemplateText
-  , canonicalTemplateDatraString
+  , canonicalTemplateString
   , templateOrdinalFamily
   , prepareTemplateEvidence
   , prepareTemplateImage
@@ -22,10 +25,9 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (PrimitiveAtlasMapFederation)
   )
 import Control.Monad (foldM)
-import Data.List (nubBy)
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
+import Data.List (genericDrop, nubBy)
 import Data.Map.Strict qualified as Map
+import Data.Maybe (listToMaybe)
 import DatraLanguage.AST (SimpleIdentifierString (..))
 import DatraOrdinal
   ( Ordinal
@@ -44,27 +46,26 @@ import DatraTypes.Strings.Internal.Decimal
   , regIntegerDownTo
   , regIntegerFrom
   , regIntegerRange
-  , regNaturalFrom
   , regNaturalLiteral
-  , regNaturalRange
   )
 import DatraTypes.Strings.Internal.Lang
 import DatraTypes.Strings.Internal.Template
 import DatraTypes.Strings.Internal.Text
 import DatraTypes.Strings.Value
-  ( datraStringValue
+  ( emptyMapValue
+  , maybeStringValue
+  , nonEmptyStringValue
   , stringLanguageOf
-  , valueDatraString
+  , validateDatraString
+  , valueNonEmptyString
+  , valueString
   )
-import Evaluation.Construction (makeInteger, makeNatural)
+import Evaluation.Construction (makeInteger)
 import Evaluation.Error
-  ( InterpretingError
-      ( AmbiguousStringTemplate
-      , InvalidAsciiStringCharacter
-      , OverlappingNames
-      )
+  ( InterpretingError (AmbiguousStringTemplate, OverlappingNames)
   , NameOverlap (..)
   )
+import Evaluation.LimitRange (integerRangeDescriptionOf)
 import Evaluation.Numerical
   ( IntegerLimit (..)
   , complementedIntegerTypeIncludesInfinity
@@ -76,47 +77,41 @@ import Evaluation.OrdinalIndexedFamily
 import Evaluation.Presentation (canonicalPrimitiveText, canonicalValueText)
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
-import IntegerRange.Interval (IntegerRangeTarget (..))
-import NaturalRange (NaturalRangeTarget (..))
 import Numeric.Natural (Natural)
-import ValuedIntegerRange qualified
-import ValuedNaturalRange qualified
+import StringInterpolation.Exact (matchExactSegments)
 
 -- | Bidirectional semantic string codec for an interpolation capture domain.
 data StringCodec = StringCodec
   { codecLanguage :: StringLang
-  , codecDecode :: DatraString -> Decision InterpretedValue
+  , codecDecode :: Maybe NonEmptyDatraString -> Decision InterpretedValue
   , codecOrdinal :: Maybe OrdinalIndexedFamily
   , codecInjective :: Either InterpretingError ()
   }
 
--- | Project a total value into its semantic interpolated 'DatraString'.
+-- | Project a total value into its semantic interpolated byte string.
 -- Non-total values return @Right Nothing@ so template compilation retains them
 -- as capture holes.
-constantStringValue :: InterpretedValue -> Either InterpretingError (Maybe DatraString)
+constantStringValue :: InterpretedValue -> Either InterpretingError (Maybe (Maybe NonEmptyDatraString))
 constantStringValue value
-  | Just text <- valueDatraString value = Right (Just text)
+  | Just text <- valueString value = Right (Just text)
   | IdentifierExpressionForm (SimpleIdentifierString name) <- interpretedForm value =
-      Just <$> validateChars name
+      Just <$> validateDatraString name
   | Just (FiniteInteger n) <- integerLimitProjection value =
-      Right (Just (NonEmptyDatraStringValue (encodeInteger n)))
+      Right (Just (Just (encodeInteger n)))
   | BooleanForm _ <- interpretedForm value = primitiveText value
   | NothingForm <- interpretedForm value = primitiveText value
   | Just limit <- integerLimitProjection value =
       primitiveText (makeIntegerLimit limit)
   | interpretedTypeIsTotal value =
-      Just <$> (canonicalValueText value >>= validateChars)
+      Just <$> (canonicalValueText value >>= validateDatraString)
   | otherwise = Right Nothing
   where
-    validateChars chars = case fromCharString chars of
-      Left invalid -> Left (InvalidAsciiStringCharacter invalid)
-      Right text -> Right text
     primitiveText target = case canonicalPrimitiveText target of
-      Just rendered -> Just <$> validateChars rendered
-      Nothing -> Just <$> (canonicalValueText target >>= validateChars)
+      Just rendered -> Just <$> validateDatraString rendered
+      Nothing -> Just <$> (canonicalValueText target >>= validateDatraString)
 
 -- | Encode a concrete value for semantic string interpolation.
-encodeInterpolatedValue :: InterpretedValue -> Either InterpretingError DatraString
+encodeInterpolatedValue :: InterpretedValue -> Either InterpretingError (Maybe NonEmptyDatraString)
 encodeInterpolatedValue value = do
   encoded <- constantStringValue value
   maybe (Left AmbiguousStringTemplate) Right encoded
@@ -128,7 +123,7 @@ codecForDomain bound = case interpretedForm bound of
     Just StringCodec
       { codecLanguage = langEmpty
       , codecDecode = const DecisionRefuted
-      , codecOrdinal = Just emptyOrdinalFamily
+      , codecOrdinal = ordinalIndexedValueFamily emptyMapValue
       , codecInjective = Right ()
       }
   EitherForm alternatives ->
@@ -139,44 +134,6 @@ codecForDomain bound = case interpretedForm bound of
     case fromCharString name of
       Right text -> Just (singletonCodec text bound)
       Left _ -> Nothing
-  ValuedNaturalRangeForm (EvaluatedValuedNaturalRange range) ->
-    let start = ValuedNaturalRange.valuedNaturalRangeStart range
-        (reg, inBounds) = case ValuedNaturalRange.valuedNaturalRangeTarget range of
-          FiniteNaturalTarget end ->
-            let lo = min start end
-                hi = max start end
-            in (regNaturalRange lo hi, \n -> lo <= n && n <= hi)
-          UpwardsTarget ->
-            (regNaturalFrom start, (>= start))
-    in Just StringCodec
-        { codecLanguage = RegularStringLang reg
-        , codecDecode = \candidate -> case decodeCanonicalNatural candidate of
-            Just n | inBounds n -> DecisionProved (makeNatural n)
-            _ -> DecisionRefuted
-        , codecOrdinal = ordinalIndexedValueFamily bound
-        , codecInjective = Right ()
-        }
-  ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range) ->
-    let start = ValuedIntegerRange.valuedIntegerRangeStart range
-        (reg, inBounds) = case ValuedIntegerRange.valuedIntegerRangeTarget range of
-          FiniteIntegerTarget end ->
-            let lo = min start end
-                hi = max start end
-            in (regIntegerRange lo hi, \n -> lo <= n && n <= hi)
-          UpwardsIntegerTarget ->
-            (regIntegerFrom start, (>= start))
-          DownwardsIntegerTarget ->
-            (regIntegerDownTo start, (<= start))
-          AllIntegersTarget ->
-            (regIntegerAll, const True)
-    in Just StringCodec
-        { codecLanguage = RegularStringLang reg
-        , codecDecode = \candidate -> case decodeCanonicalInteger candidate of
-            Just n | inBounds n -> DecisionProved (makeInteger n)
-            _ -> DecisionRefuted
-        , codecOrdinal = ordinalIndexedValueFamily bound
-        , codecInjective = Right ()
-        }
   BooleanForm _ ->
     primitiveSingletonCodec bound
   NothingForm ->
@@ -185,9 +142,9 @@ codecForDomain bound = case interpretedForm bound of
     | Just lang <- stringLanguageOf bound ->
         Just (stringLangCodec lang)
     | Just (posInf, negInf) <- integerLimitNameImage bound ->
-        Just (integerLimitDomainCodec bound posInf negInf)
+        Just (integerDomainCodec bound posInf negInf)
     | Just (FiniteInteger n) <- integerLimitProjection bound ->
-        Just (singletonCodec (NonEmptyDatraStringValue (encodeInteger n)) bound)
+        Just (singletonCodec (Just (encodeInteger n)) bound)
     | Just limit <- integerLimitProjection bound ->
         primitiveSingletonCodec (makeIntegerLimit limit)
     | interpretedTypeIsTotal bound ->
@@ -215,7 +172,7 @@ unionCodec left right = StringCodec
       case langOverlapWitness (codecLanguage left) (codecLanguage right) of
         DecisionRefuted -> Right ()
         DecisionProved witness ->
-          Left (OverlappingNames (NameOverlap (Just (datraStringToChars witness)) Nothing))
+          Left (OverlappingNames (NameOverlap (nonEmptyStringToText <$> witness) Nothing))
         DecisionUndecidable -> Left AmbiguousStringTemplate
   }
 
@@ -223,7 +180,7 @@ stringLangCodec :: StringLang -> StringCodec
 stringLangCodec lang = StringCodec
   { codecLanguage = lang
   , codecDecode = \candidate -> case langMember lang candidate of
-      DecisionProved () -> DecisionProved (datraStringValue candidate)
+      DecisionProved () -> DecisionProved (maybeStringValue candidate)
       DecisionRefuted -> DecisionRefuted
       DecisionUndecidable -> DecisionUndecidable
   , codecOrdinal = stringLangOrdinal lang
@@ -234,12 +191,13 @@ stringLangOrdinal :: StringLang -> Maybe OrdinalIndexedFamily
 stringLangOrdinal lang
   | lang == langNaturalLiteral = Just naturalLiteralOrdinalFamily
   | otherwise = case langCardinality lang of
-      LangFinite keys -> Just OrdinalIndexedFamily
-        { ordinalIndexedFamilyOrderType = finiteOrdinal (fromIntegral (length keys))
+      LangCardEmpty -> ordinalIndexedValueFamily emptyMapValue
+      LangCardFinite count keys -> Just OrdinalIndexedFamily
+        { ordinalIndexedFamilyOrderType = finiteOrdinal count
         , ordinalIndexedFamilyValueAt = \position ->
-            Right (datraStringValue <$> (naturalAtOrdinal position >>= (`naturalListAt` keys)))
+            Right (maybeStringValue <$> (naturalAtOrdinal position >>= \idx -> listToMaybe (genericDrop idx keys)))
         , ordinalIndexedFamilyPositionsOf = Just $ \witness ->
-            Right $ case valueDatraString witness of
+            Right $ case valueString witness of
               Just key ->
                 [finiteOrdinal index | (index, member) <- zip [0 ..] keys, key == member]
               Nothing -> []
@@ -250,26 +208,28 @@ naturalLiteralOrdinalFamily :: OrdinalIndexedFamily
 naturalLiteralOrdinalFamily = OrdinalIndexedFamily
   { ordinalIndexedFamilyOrderType = omega
   , ordinalIndexedFamilyValueAt = \position ->
-      Right (datraStringValue . NonEmptyDatraStringValue . encodeNatural <$> naturalAtOrdinal position)
+      Right (nonEmptyStringValue . encodeNatural <$> naturalAtOrdinal position)
   , ordinalIndexedFamilyPositionsOf = Just $ \witness ->
-      Right $ case valueDatraString witness >>= decodeCanonicalNatural of
+      Right $ case valueNonEmptyString witness >>= decodeCanonicalNatural of
         Just n -> [finiteOrdinal n]
         Nothing -> []
   }
 
-integerLimitDomainCodec :: InterpretedValue -> Bool -> Bool -> StringCodec
-integerLimitDomainCodec bound posInf negInf = StringCodec
+-- | Unified decimal & integer-limit domain codec covering valued natural
+-- ranges, valued integer ranges, @Nat@, @Int@, @NatLimit@, and @IntLimit@.
+integerDomainCodec :: InterpretedValue -> Bool -> Bool -> StringCodec
+integerDomainCodec bound posInf negInf = StringCodec
   { codecLanguage = langUnion
       ( [RegularStringLang finiteReg]
-          <> [langDatraString text | Just text <- [posInfText]]
-          <> [langDatraString text | Just text <- [negInfText]]
+          <> [langString text | Just text <- [posInfText]]
+          <> [langString text | Just text <- [negInfText]]
       )
   , codecDecode = \candidate ->
       if Just candidate == posInfText
         then DecisionProved (makeIntegerLimit PositiveInfinity)
       else if Just candidate == negInfText
         then DecisionProved (makeIntegerLimit NegativeInfinity)
-      else case decodeCanonicalInteger candidate of
+      else case candidate >>= decodeCanonicalInteger of
         Just n | inFiniteBounds n -> DecisionProved (makeInteger n)
         _ -> DecisionRefuted
   , codecOrdinal = ordinalIndexedValueFamily bound
@@ -277,12 +237,12 @@ integerLimitDomainCodec bound posInf negInf = StringCodec
   }
   where
     posInfText
-      | posInf = primitiveDatraString (makeIntegerLimit PositiveInfinity)
+      | posInf = primitiveString (makeIntegerLimit PositiveInfinity)
       | otherwise = Nothing
     negInfText
-      | negInf = primitiveDatraString (makeIntegerLimit NegativeInfinity)
+      | negInf = primitiveString (makeIntegerLimit NegativeInfinity)
       | otherwise = Nothing
-    (finiteReg, inFiniteBounds) = case interpretedIntegerRangeDescription bound of
+    (finiteReg, inFiniteBounds) = case integerRangeDescriptionOf bound of
       Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) ->
         case endpoint of
           IntegerRangeBounded (FiniteInteger hi) ->
@@ -300,57 +260,41 @@ integerLimitDomainCodec bound posInf negInf = StringCodec
       _
         | Just _ <- complementedIntegerTypeIncludesInfinity (interpretedSemantics bound) ->
             (regIntegerAll, const True)
+        | ValuedIntegerRangeForm _ <- interpretedForm bound ->
+            (regIntegerAll, const True)
         | otherwise ->
             (regNaturalLiteral, (>= 0))
 
-primitiveDatraString :: InterpretedValue -> Maybe DatraString
-primitiveDatraString value = do
+primitiveString :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
+primitiveString value = do
   rendered <- canonicalPrimitiveText value
   either (const Nothing) Just (fromCharString rendered)
 
 primitiveSingletonCodec :: InterpretedValue -> Maybe StringCodec
 primitiveSingletonCodec value = do
-  text <- primitiveDatraString value
+  text <- primitiveString value
   Just (singletonCodec text value)
 
-singletonCodec :: DatraString -> InterpretedValue -> StringCodec
+singletonCodec :: Maybe NonEmptyDatraString -> InterpretedValue -> StringCodec
 singletonCodec text value = StringCodec
-  { codecLanguage = langDatraString text
+  { codecLanguage = langString text
   , codecDecode = \candidate ->
       if candidate == text then DecisionProved value else DecisionRefuted
-  , codecOrdinal = Just (singletonOrdinalFamily value)
+  , codecOrdinal = ordinalIndexedValueFamily value
   , codecInjective = Right ()
   }
 
-emptyOrdinalFamily :: OrdinalIndexedFamily
-emptyOrdinalFamily = OrdinalIndexedFamily
-  { ordinalIndexedFamilyOrderType = finiteOrdinal 0
-  , ordinalIndexedFamilyValueAt = const (Right Nothing)
-  , ordinalIndexedFamilyPositionsOf = Just (const (Right []))
-  }
-
-singletonOrdinalFamily :: InterpretedValue -> OrdinalIndexedFamily
-singletonOrdinalFamily member = OrdinalIndexedFamily
-  { ordinalIndexedFamilyOrderType = finiteOrdinal 1
-  , ordinalIndexedFamilyValueAt = \position ->
-      Right (if position == zero then Just member else Nothing)
-  , ordinalIndexedFamilyPositionsOf =
-      Just (\witness -> Right [zero | valuesProveEqual witness member])
-  }
-  where
-    zero = finiteOrdinal 0
-
 -- | Forward projection of a compiled template at concrete capture values.
-canonicalTemplateDatraString
+canonicalTemplateString
   :: CompiledStringTemplate InterpretedValue
   -> [InterpretedValue]
-  -> Either InterpretingError DatraString
-canonicalTemplateDatraString template values =
-  concatDatraStrings <$> traverse projectSegment (NonEmpty.toList (compiledTemplateSegments template))
+  -> Either InterpretingError (Maybe NonEmptyDatraString)
+canonicalTemplateString template values =
+  mconcat <$> traverse projectSegment (compiledTemplateSegments template)
   where
-    projectSegment (CompiledTemplateLiteral literal) = Right literal
+    projectSegment (CompiledTemplateLiteral literal) = Right (Just literal)
     projectSegment (CompiledTemplateCapture index _ _) = do
-      selected <- maybe (Left AmbiguousStringTemplate) Right (naturalListAt index values)
+      selected <- maybe (Left AmbiguousStringTemplate) Right (listToMaybe (genericDrop index values))
       encodeInterpolatedValue selected
 
 canonicalTemplateText
@@ -358,7 +302,7 @@ canonicalTemplateText
   -> [InterpretedValue]
   -> Either InterpretingError String
 canonicalTemplateText template values =
-  datraStringToChars <$> canonicalTemplateDatraString template values
+  foldMap nonEmptyStringToText <$> canonicalTemplateString template values
 
 -- | Ordinal-indexed product family over the template's capture domains.
 templateOrdinalFamily
@@ -392,7 +336,7 @@ prepareTemplateEvidence template source
       codecs <- traverse requireCodec segments
       let segLangs = map segmentLang codecs
           wholeLang = langConcat segLangs
-      verifyInjectivity codecs segLangs
+      verifyInjectivity segLangs
       let decode = matchCompiledTemplate codecs
           image = StringFederation
             { stringFederationLang = wholeLang
@@ -407,7 +351,7 @@ prepareTemplateEvidence template source
         , compiledTemplatePositions = positions
         }
   where
-    segments = NonEmpty.toList (compiledTemplateSegments template)
+    segments = compiledTemplateSegments template
     indices = [index | CompiledTemplateCapture index _ _ <- segments]
 
     requireCodec (CompiledTemplateLiteral literal) = Right (Left literal)
@@ -417,10 +361,10 @@ prepareTemplateEvidence template source
         codecInjective codec
         Right (Right codec)
 
-    segmentLang (Left literal) = langDatraString literal
+    segmentLang (Left literal) = langLiteral literal
     segmentLang (Right codec) = codecLanguage codec
 
-    verifyInjectivity _ segLangs =
+    verifyInjectivity segLangs =
       case langUnambiguousConcat segLangs of
         DecisionProved () -> Right ()
         _ -> case finiteSource of
@@ -457,41 +401,50 @@ verifyFiniteTemplateKeys template family size = do
       let position = finiteOrdinal index
       values <- maybe (Left AmbiguousStringTemplate) Right
         =<< ordinalIndexedProductValuesAt family position
-      name <- canonicalTemplateDatraString template values
+      name <- canonicalTemplateString template values
       case Map.lookup name inverse of
         Nothing -> Right (Map.insert name (position, values) inverse)
         Just (_, previous)
           | sameCaptureTuple previous values -> Right inverse
           | otherwise ->
-              Left (OverlappingNames (NameOverlap (Just (datraStringToChars name)) Nothing))
+              Left (OverlappingNames (NameOverlap (nonEmptyStringToText <$> name) Nothing))
+
+data MatchAttempt a = MatchAttempt !Bool a
+
+instance Functor MatchAttempt where
+  fmap f (MatchAttempt u x) = MatchAttempt u (f x)
+
+instance Applicative MatchAttempt where
+  pure = MatchAttempt False
+  MatchAttempt u1 f <*> MatchAttempt u2 x = MatchAttempt (u1 || u2) (f x)
+
+instance Monad MatchAttempt where
+  MatchAttempt u1 x >>= f =
+    let MatchAttempt u2 y = f x
+    in MatchAttempt (u1 || u2) y
 
 matchCompiledTemplate
-  :: [Either DatraString StringCodec]
-  -> DatraString
+  :: [Either NonEmptyDatraString StringCodec]
+  -> Maybe NonEmptyDatraString
   -> Decision [InterpretedValue]
 matchCompiledTemplate segments input =
-  let splits = templateExactSplitBytes segments input
-      evaluateSplit pairs = foldr combine (DecisionProved []) (map decodePair pairs)
-      decodePair (codec, slice) = codecDecode codec slice
-      combine DecisionRefuted _ = DecisionRefuted
-      combine _ DecisionRefuted = DecisionRefuted
-      combine DecisionUndecidable _ = DecisionUndecidable
-      combine _ DecisionUndecidable = DecisionUndecidable
-      combine (DecisionProved v) (DecisionProved vs) = DecisionProved (v : vs)
-      step (undecidable, acc) split = case evaluateSplit split of
-        DecisionRefuted -> (undecidable, acc)
-        DecisionUndecidable -> (True, acc)
-        DecisionProved tuple -> (undecidable, tuple : acc)
-      (hadUndecidable, rawMatches) = foldl step (False, []) splits
-      distinct = nubBy sameCaptureTuple (reverse rawMatches)
-  in case distinct of
-      [single]
-        | not hadUndecidable -> DecisionProved single
-        | otherwise -> DecisionUndecidable
-      []
-        | not hadUndecidable -> DecisionRefuted
-        | otherwise -> DecisionUndecidable
-      _ -> DecisionUndecidable
+  case nubBy sameCaptureTuple matches of
+    [single]
+      | not undecidable -> DecisionProved single
+      | otherwise -> DecisionUndecidable
+    []
+      | not undecidable -> DecisionRefuted
+      | otherwise -> DecisionUndecidable
+    _ -> DecisionUndecidable
+  where
+    MatchAttempt undecidable matches =
+      matchExactSegments segmentView decode segments (maybe [] toBytes input)
+    segmentView (Left literal) = Right (toBytes literal)
+    segmentView (Right codec) = Left codec
+    decode codec sliceBytes = case codecDecode codec (nonEmptyFromBytes sliceBytes) of
+      DecisionProved value -> MatchAttempt False [value]
+      DecisionRefuted -> MatchAttempt False []
+      DecisionUndecidable -> MatchAttempt True []
 
 -- | Admit a compiled string template with captures into a first-class
 -- 'StringTemplateForm' runtime value.
@@ -511,7 +464,7 @@ provedStringTemplateValue template = do
         (PrimitiveAtlasMapFederation (StringFederationAtlasMapFederation lang))
         NonTotalInterpretedMap
         IndeterminateInterpretedMapLength
-        (StringTemplateSemantics (map segmentSemantics (NonEmpty.toList (compiledTemplateSegments plan))))
+        (StringTemplateSemantics (map segmentSemantics (compiledTemplateSegments plan)))
   pure (maybe result (`withOrderedAtlasMapValues` result)
     (carrier >>= orderedAtlasMapView))
   where
@@ -519,15 +472,10 @@ provedStringTemplateValue template = do
     forwardMap family = makeCheckedLazyMapValue
       (ordinalIndexedProductOrderType family) $ \position -> do
         selected <- ordinalIndexedProductValuesAt family position
-        traverse (fmap datraStringValue . canonicalTemplateDatraString template) selected
+        traverse (fmap maybeStringValue . canonicalTemplateString template) selected
     segmentSemantics (CompiledTemplateLiteral text) = Left text
     segmentSemantics (CompiledTemplateCapture _ _ bound) = Right (interpretedSemantics bound)
 
 sameCaptureTuple :: [InterpretedValue] -> [InterpretedValue] -> Bool
 sameCaptureTuple left right =
   length left == length right && and (zipWith valuesProveEqual left right)
-
-naturalListAt :: Natural -> [value] -> Maybe value
-naturalListAt 0 (value : _) = Just value
-naturalListAt index (_ : remaining) = naturalListAt (index - 1) remaining
-naturalListAt _ [] = Nothing

@@ -10,9 +10,9 @@ module Evaluation.Identifier
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt), contextualSurfaceName, isContextualAccessOf )
-import DatraLanguage.Identifier (isIdentifierValue)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Protection (runProtected1)
 
 -- | Whether a structurally inspectable dependent argument name rule is static
@@ -61,14 +61,15 @@ interpretIdentifierExpression
   -> Expression
   -> Either InterpretingError InterpretedValue
 interpretIdentifierExpression interpret body = case body of
-  AsciiStringLiteral name ->
+  AsciiStringLiteral name -> do
+    _ <- Strings.validateDatraString name
     Right (makeIdentifierExpression (SimpleIdentifierString name))
   _ -> do
     value <- interpret body
-    case interpretedSemanticResult value of
-      CanonicalAsciiString name -> Right
-        (makeIdentifierExpression (SimpleIdentifierString name))
-      _ -> Left (LookupRequiresString (interpretedValueKind value))
+    case Strings.valueNonEmptyString value of
+      Just text -> Right
+        (makeIdentifierExpression (SimpleIdentifierString (Strings.nonEmptyStringToText text)))
+      Nothing -> Left (LookupRequiresString (interpretedValueKind value))
 
 interpretSimpleDependentArgument
   :: ScopeActivation
@@ -102,10 +103,9 @@ interpretDependentArgumentNameFamily
 interpretDependentArgumentNameFamily protection evaluateInItScope body typeAnnotation = do
   let nameFamily supplied = evaluateInItScope supplied body
   identifier <- nameFamily typeAnnotation
-  case (identifierNameRuleEvidence body, interpretedSemanticResult identifier) of
-    (Just (StaticIdentifierNameRule _), CanonicalAsciiString identifierString)
-      | isIdentifierValue identifierString ->
-          interpretSimpleDependentArgument protection identifierString typeAnnotation
+  case (identifierNameRuleEvidence body, Strings.valueNonEmptyString identifier >>= Strings.stringToIdentifierName) of
+    (Just (StaticIdentifierNameRule _), Just (SimpleIdentifierString identifierString)) ->
+      interpretSimpleDependentArgument protection identifierString typeAnnotation
     (Just (StaticIdentifierNameRule _), _) ->
       Right (identifierTemplateTypeValue identifier typeAnnotation)
     (Just (DependentIdentifierNameRule ruleExpression), _) ->

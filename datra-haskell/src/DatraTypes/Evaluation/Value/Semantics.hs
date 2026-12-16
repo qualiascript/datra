@@ -24,7 +24,7 @@ import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvide
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraTypes.Strings.Internal.Lang (RegularLang)
-import DatraTypes.Strings.Internal.Text (DatraString, NonEmptyDatraString)
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, IdentifierExpression)
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
@@ -122,7 +122,7 @@ data ValueSemantics
   | DeclarationExpressionTypeSemantics
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
-      [Either String Natural]
+      [Either NonEmptyDatraString Natural]
       [(Maybe String, ValueSemantics, ValueSemantics)]
   | ExplicitSemantics Natural Ordinal
   | IntegerSemantics Integer
@@ -142,7 +142,7 @@ data ValueSemantics
   | ConcatenationSemantics [ValueSemantics]
   | NonEmptyStringSemantics NonEmptyDatraString
   | StringFederationSemantics RegularLang
-  | StringTemplateSemantics [Either DatraString ValueSemantics]
+  | StringTemplateSemantics [Either NonEmptyDatraString ValueSemantics]
   | IdentifierExpressionSemantics String
   | ListSemantics ValueSemantics
   | StreamSemantics ValueSemantics
@@ -182,7 +182,7 @@ data CanonicalResult
   | CanonicalDeclarationExpressionType
   | CanonicalNativeDependentDeclarationBranch
       NativeDeclarationHook
-      [Either String Natural]
+      [Either NonEmptyDatraString Natural]
       [(Maybe String, CanonicalResult, CanonicalResult)]
   | CanonicalExplicit Natural Ordinal
   | CanonicalInteger Integer
@@ -202,7 +202,7 @@ data CanonicalResult
   | CanonicalConcatenation [CanonicalResult]
   | CanonicalNonEmptyString NonEmptyDatraString
   | CanonicalStringFederation RegularLang
-  | CanonicalStringTemplate [Either DatraString CanonicalResult]
+  | CanonicalStringTemplate [Either NonEmptyDatraString CanonicalResult]
   | CanonicalIdentifierExpression String
   | CanonicalList CanonicalResult
   | CanonicalStream CanonicalResult

@@ -54,10 +54,9 @@ module DatraTypes
   , makeWithExpression
   , withExpressionOperands
   , withExpressionBody
-  , makeDependentSumValue
+  , attachExistentialDependentSum
   , dependentSumView
   , dependentSumElementType
-  , withDependentSumView
   , orderedAtlasMapView
   , withOrderedAtlasMapView
   , withOrderedAtlasMapValues
@@ -94,15 +93,6 @@ module DatraTypes
   , canonicalValueText
   , selectValuePresentation
   , renderValuePresentation
-  , EvaluatedStringTemplate
-  , evaluatedStringTemplateSegments
-  , makeEvaluatedStringTemplate
-  , EvaluatedStringTemplateSegment (..)
-  , canonicalTemplateText
-  , templateOrdinalFamily
-  , prepareTemplateNameImage
-  , prepareTemplateNames
-  , preparedTemplateNamePositions
   , EvaluationIdentity
   , rootEvaluationIdentity
   , hostEvaluationIdentity
@@ -229,34 +219,17 @@ module DatraTypes
   , optionalUnderlying
   , nothingValue
   , isNothingValue
-  , asciiStringValue
   , makeIdentifierExpression
   , charTypeValue
   , naturalLiteralTypeValue
   , listTypeValue
   , streamTypeValue
-  , valueProducesStrings
   , valueProducesIdentifiers
-  , finiteIdentifierFederationMembers
-  , stringConversionIsIdentity
-  , toStringValue
-  , constantStringText
-  , provedStringTemplateValue
-  , templateValue
-  , finiteStringFederationMembers
   , evaluatedStringNameImage
-  , stringFederationRepresentative
-  , StringFederationOverlap (..)
-  , StringImage (..)
-  , mapStringImage
-  , decideStringImageOverlap
-  , decideStringNameOverlap
   , checkDistinctPairs
-  , requireDisjointImageOverlap
   , requireDisjointNameOverlap
   , stripOuterIdentifierValue
   , stripOuterIdentifierType
-  , evalValues
   , requireFiniteInteger
   , requireNaturalExponent
   , hasDecimalNameImage
@@ -307,7 +280,6 @@ module DatraTypes
   , integerLimitRangeValue
   , integerLimitRangeIsSubfederationOf
   , integerTypeValue
-  , dependentArgumentTypeValue
   , dependentArgumentTemplateTypeValue
   , identifierTemplateTypeValue
   , simpleIdentifierName
@@ -394,7 +366,6 @@ module DatraTypes
   , interpretedStringTemplate
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
-  , withStringTemplatePlan
   , interpretedDatraType
   , interpretedValueHasTotalMap
   , interpretedTypeIsTotal
@@ -413,7 +384,6 @@ module DatraTypes
   , interpretedFormulationLevel
   , interpretedRangeDescription
   , interpretedMap
-  , asciiStringFromInterpretedMap
   , interpretedMapPageCardinality
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
@@ -437,11 +407,10 @@ import Evaluation.Error
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
   )
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Access (accessValues, namedAccessValue)
 import Evaluation.Construction
-  ( asciiStringValue
-  , makeAsciiString
-  , makeIdentifierExpression
+  ( makeIdentifierExpression
   , makeFormulation
   , makeSkip
   , makeNatural
@@ -534,34 +503,7 @@ import Evaluation.Optional
   , optionalPresentType
   , optionalUnderlying
   )
-import Evaluation.Specification.Composition (decideStringNameOverlap, evaluatedStringNameImage)
-import Evaluation.Specification.String
-  ( StringFederationOverlap (..)
-  , StringImage (..)
-  , acceptsAllAsciiStrings
-  , checkDistinctPairs
-  , decideStringImageOverlap
-  , finiteStringFederationMembers
-  , isNaturalLiteralType
-  , requireDisjointImageOverlap
-  , requireDisjointNameOverlap
-  , stringFederationDistinctMembers
-  , stringFederationRepresentative
-  , valueProducesStrings
-  )
-import Evaluation.ToString
-  ( constantStringText
-  , provedStringTemplateValue
-  , stringConversionIsIdentity
-  , templateValue
-  , toStringValue
-  )
-import Evaluation.TemplateNames
-  ( canonicalTemplateText
-  , templateOrdinalFamily
-  , prepareTemplateNameImage
-  , prepareTemplateNames
-  )
+import Evaluation.Specification.Composition (evaluatedStringNameImage)
 import Evaluation.Presentation
   ( canonicalValueText
   , selectValuePresentation
@@ -571,7 +513,6 @@ import Evaluation.IdentifierErasure
   ( stripOuterIdentifierValue
   , stripOuterIdentifierType
   )
-import Evaluation.Eval (evalValues)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
 import DatraTypes.ClosedExpression
   ( ClosedExpression
@@ -711,15 +652,13 @@ import Evaluation.LimitRange
   )
 import Evaluation.Length (mapLengthValue)
 import Evaluation.Identifier
-  ( dependentArgumentTypeValue
-  , dependentArgumentTemplateTypeValue
+  ( dependentArgumentTemplateTypeValue
   , identifierTemplateTypeValue
   , simpleIdentifierName
   , identifierUnderlyingValue
   , simpleIdentifierTypeValue
   , inferredIdentifierAssignmentValue
   , valueProducesIdentifiers
-  , finiteIdentifierFederationMembers
   )
 import Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)
@@ -741,7 +680,7 @@ import Evaluation.Specification.Subfederation
   , identifierNameImage
   , requireValueSubfederation
   )
-import Evaluation.Specification.Decision (Decision (..), mapStringImage)
+import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.ResultContract
   ( decideClosedPublicResultContract )
 import Evaluation.Value
@@ -781,17 +720,17 @@ import Evaluation.Value
   , interpretedForm
   , makeInterpretedValue
   , structuralDatraType
-  , makeDependentSumValue
+  , makeListDependentSumValue
+  , makeStreamDependentSumValue
+  , attachExistentialDependentSum
   , dependentSumView
   , dependentSumElementType
-  , withDependentSumView
   , orderedAtlasMapView
   , withOrderedAtlasMapView
   , withOrderedAtlasMapValues
   , CoalizedMapView (..)
   , withCoalizedMapView
   , interpretedCoalizedMapView
-  , withDependentSumStructure
   , withDependentSumAccess
   , withDependentSumReservationTarget
   , makeLazyMapValue
@@ -860,11 +799,6 @@ import Evaluation.Value
   , coalizeNamedMapView
   , coalizePreferredNamedMapView
   , withNamedMapView
-  , EvaluatedStringTemplate
-  , evaluatedStringTemplateSegments
-  , makeEvaluatedStringTemplate
-  , EvaluatedStringTemplateSegment (..)
-  , preparedTemplateNamePositions
   , EvaluationIdentity
   , rootEvaluationIdentity
   , hostEvaluationIdentity
@@ -903,7 +837,6 @@ import Evaluation.Value
   , interpretedInteger
   , interpretedFormulationLevel
   , interpretedMap
-  , asciiStringFromInterpretedMap
   , interpretedMapPageCardinality
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
@@ -913,7 +846,6 @@ import Evaluation.Value
   , interpretedTypeIsTotal
   , interpretedValueKind
   , interpretedStringTemplate
-  , withStringTemplatePlan
   )
 import Numeric.Natural (Natural)
 import DatraOrdinal
@@ -930,10 +862,6 @@ import MapOperators.OrderedAtlasMap
   , emptyOrdinalOrderedValues
   , singletonOrdinalOrderedValues
   )
-
-import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
-import Data.Maybe (isJust, isNothing)
-import DatraLanguage.Identifier (canonicalNaturalValue)
 
 naturalValue :: Natural -> InterpretedValue
 naturalValue = makeNatural
@@ -963,79 +891,29 @@ optionalValue = makeOptionalValue
 nothingValue :: InterpretedValue
 nothingValue = makeNothing
 
-charTypeValue :: Either InterpretingError InterpretedValue
-charTypeValue = do
-  characters <- valuedNaturalRangeValue 0 255
-  pure
-    (withDependentSumStructure CharacterDependentSum
-      (makeDependentSumValue characters $ \source -> do
-        _ <- specifyValues source characters
-        pure source))
+charTypeValue :: InterpretedValue
+charTypeValue = Strings.charTypeValue
 
--- | String federation of canonical decimal natural-number spellings
--- (@"0"@, @"1"@, @"2"@, ...; no leading zeroes on multi-digit spellings).
 naturalLiteralTypeValue :: InterpretedValue
-naturalLiteralTypeValue =
-  withDependentSumStructure NaturalLiteralDependentSum
-    (makeDependentSumValue staticTarget validate)
-  where
-    staticTarget =
-      makeInterpretedValue
-        structuralDatraType
-        ToStringForm
-        NoInsertion
-        emptyInterpretedMap
-        (PrimitiveAtlasMapFederation StringTemplateAtlasMapFederation)
-        NonTotalInterpretedMap
-        IndeterminateInterpretedMapLength
-        DependentSumSemantics
-    refuted = Left (AtlasMapFederationOperationRefuted
-      AtlasMapFederationSpecificationHasNoMatchingMember)
-    undecidable = Left (AtlasMapFederationOperationUndecidable
-      (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSpecification))
-    validate source
-      | CanonicalAsciiString characters <- interpretedSemanticResult source =
-          if isJust (canonicalNaturalValue characters)
-            then Right source
-            else refuted
-      | NeverForm <- interpretedForm source = Right source
-      | isNaturalLiteralType source = Right source
-      | EitherForm alternatives <- interpretedForm source = do
-          _ <- validate (evaluatedEitherLeft alternatives)
-          _ <- validate (evaluatedEitherRight alternatives)
-          Right source
-      | Just members <- finiteStringFederationMembers source =
-          if all (isJust . canonicalNaturalValue) members
-            then Right source
-            else refuted
-      | acceptsAllAsciiStrings source = refuted
-      | valueProducesStrings source =
-          case stringFederationDistinctMembers source of
-            Just members
-              | any (isNothing . canonicalNaturalValue) members -> refuted
-            _ -> undecidable
-      | otherwise = refuted
+naturalLiteralTypeValue = Strings.naturalLiteralTypeValue
 
-parseNaturalFunctionBody :: InterpretedValue
-parseNaturalFunctionBody =
-  withFunctionInverse inverseProof
-    (makePrimitiveFunctionBody parseNaturalFunctionSource parseArgument)
-  where
-    parseArgument argument = case interpretedSemanticResult argument of
-      CanonicalAsciiString text
-        | Just number <- canonicalNaturalValue text -> Right (naturalValue number)
-      _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-    inverseProof = do
-      codomain <- naturalTypeValue
-      pure (FunctionInverseProved FunctionInverseEvidence
-        { inverseInsertionId = PrimitiveInsertionId ParseNaturalInsertionKey
-        , inverseCodomain = codomain
-        , inverseRecoverInput = \value -> case interpretedSemanticResult value of
-            CanonicalInteger number
-              | number >= 0 -> DecisionProved <$> asciiStringValue (show number)
-            _ -> Right DecisionRefuted
-        , inverseApplyInput = parseArgument
-        })
+parseNaturalFunctionBody :: Either InterpretingError InterpretedValue
+parseNaturalFunctionBody = Strings.parseNaturalFunctionBody <$> naturalTypeValue
+
+checkDistinctPairs :: Monad m => (a -> a -> m ()) -> [a] -> m ()
+checkDistinctPairs _ [] = pure ()
+checkDistinctPairs check (first : rest) = do
+  mapM_ (check first) rest
+  checkDistinctPairs check rest
+
+requireDisjointNameOverlap
+  :: (String, String)
+  -> Decision (Maybe String)
+  -> Either InterpretingError ()
+requireDisjointNameOverlap providers decision = case decision of
+  DecisionRefuted -> Right ()
+  DecisionProved name -> Left (OverlappingNames (NameOverlap name (Just providers)))
+  DecisionUndecidable -> Left (OverlappingNames (NameOverlap Nothing (Just providers)))
 
 positiveInfinityValue :: InterpretedValue
 positiveInfinityValue = makeIntegerLimit PositiveInfinity
@@ -1078,27 +956,35 @@ integerRangeFunctionBody kind =
 -- canonical source of the evaluated @fun@ expression; this semantic helper
 -- has no knowledge of surface binders or standard-library names.
 listTypeValue :: InterpretedValue -> InterpretedValue
-listTypeValue elementType =
-  withDependentSumStructure (ListDependentSum elementType) value
+listTypeValue elementType = value
   where
     value = withDependentSumAccess project
-      (makeDependentSumValue staticTarget validate)
+      (makeListDependentSumValue elementType staticTarget validate)
     staticTarget = makeLazyMapValue omega (const (Just elementType))
     project insertion =
       case interpretedValueKind insertion of
         NaturalValueKind -> Right elementType
         _ -> Right value
     validate source = do
-      case interpretedValueKind source of
-        MapValueKind -> validateMembers source
-        AsciiStringValueKind -> pure ()
-        _ -> case interpretedCoalizedMapView source of
-          Just view -> validateMembers (coalizedMapOrdinalValue view)
-          -- Atlas normalization erases a singleton sequence, so @T; ()@ is
-          -- represented by the element itself.  This is the one-element fibre
-          -- of the same recursive list, not a separate special case in source.
-          Nothing -> () <$ specifyDependentSumElement source elementType
+      case interpretedForm source of
+        NonEmptyStringForm _ -> validateMembers source
+        _ | Just lang <- Strings.stringLanguageOf source
+          , not (isEmptyMap source) -> validateStringFederation source lang
+        _ -> case interpretedValueKind source of
+          MapValueKind -> validateMembers source
+          _ -> case interpretedCoalizedMapView source of
+            Just view -> validateMembers (coalizedMapOrdinalValue view)
+            -- Atlas normalization erases a singleton sequence, so @T; ()@ is
+            -- represented by the element itself.  This is the one-element fibre
+            -- of the same recursive list, not a separate special case in source.
+            Nothing -> () <$ specifyDependentSumElement source elementType
       pure source
+    validateStringFederation source lang
+      | Strings.langIsSubset lang Strings.langEmptyString == DecisionProved () = pure ()
+      | decideValueSubfederation Strings.charTypeValue elementType == DecisionProved () = pure ()
+      | decideValueSubfederation source elementType == DecisionProved () = pure ()
+      | otherwise =
+          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
     validateMembers source = do
       count <- maybe
         (Left (FunctionEvaluationFailed
@@ -1116,11 +1002,10 @@ listTypeValue elementType =
 -- when that position is demanded. This preserves type checking without
 -- attempting to traverse an infinite source during specification.
 streamTypeValue :: InterpretedValue -> InterpretedValue
-streamTypeValue elementType =
-  withDependentSumStructure (StreamDependentSum elementType) value
+streamTypeValue elementType = value
   where
     value = withDependentSumAccess project
-      (makeDependentSumValue staticTarget validate)
+      (makeStreamDependentSumValue elementType staticTarget validate)
     staticTarget = makeLazyMapValue omega (const (Just elementType))
     project insertion =
       case interpretedValueKind insertion of

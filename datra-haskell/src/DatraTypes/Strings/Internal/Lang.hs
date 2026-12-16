@@ -11,7 +11,6 @@ module DatraTypes.Strings.Internal.Lang
   , regByte
   , regBytes
   , regNonEmptyString
-  , regDatraString
   , regAnyChar
   , regStr
   , regInhabitedStr
@@ -26,7 +25,7 @@ module DatraTypes.Strings.Internal.Lang
   , langEmpty
   , langEmptyString
   , langLiteral
-  , langDatraString
+  , langString
   , langCharSet
   , langAnyChar
   , langStr
@@ -64,6 +63,7 @@ import DatraTypes.Strings.Internal.Byte
 import DatraTypes.Strings.Internal.Text
 import Evaluation.Specification.Decision (Decision (..), decideAll, decideAny, mapDecision)
 import Numeric.Natural (Natural)
+import StringInterpolation.Exact (listSplits)
 
 -- | ACI-normalized regular expressions over 8-bit 'DatraByte's.
 data RegularLang
@@ -96,10 +96,6 @@ regBytes bytes = RegConcat (map regByte bytes)
 
 regNonEmptyString :: NonEmptyDatraString -> RegularLang
 regNonEmptyString = regBytes . toBytes
-
-regDatraString :: DatraString -> RegularLang
-regDatraString EmptyDatraString = RegEps
-regDatraString (NonEmptyDatraStringValue text) = regNonEmptyString text
 
 regAnyChar :: RegularLang
 regAnyChar = RegCharSet allCharSet
@@ -203,7 +199,7 @@ newtype OpaqueBounds = OpaqueBounds
 -- by a regular superset.
 data StringLang
   = RegularStringLang !RegularLang
-  | OpaqueStringLang !OpaqueBounds !(DatraString -> Decision ())
+  | OpaqueStringLang !OpaqueBounds !(Maybe NonEmptyDatraString -> Decision ())
 
 langEmpty :: StringLang
 langEmpty = RegularStringLang RegEmpty
@@ -214,8 +210,8 @@ langEmptyString = RegularStringLang RegEps
 langLiteral :: NonEmptyDatraString -> StringLang
 langLiteral = RegularStringLang . regNonEmptyString
 
-langDatraString :: DatraString -> StringLang
-langDatraString = RegularStringLang . regDatraString
+langString :: Maybe NonEmptyDatraString -> StringLang
+langString = maybe langEmptyString langLiteral
 
 langCharSet :: CharSet -> StringLang
 langCharSet = RegularStringLang . regCharSet
@@ -232,7 +228,7 @@ langInhabitedStr = RegularStringLang regInhabitedStr
 langStartsWithByte :: DatraByte -> StringLang
 langStartsWithByte byte = RegularStringLang (regConcat [regByte byte, regStr])
 
-langOpaque :: RegularLang -> (DatraString -> Decision ()) -> StringLang
+langOpaque :: RegularLang -> (Maybe NonEmptyDatraString -> Decision ()) -> StringLang
 langOpaque superset = OpaqueStringLang (OpaqueBounds superset)
 
 langSuperset :: StringLang -> RegularLang
@@ -252,22 +248,15 @@ langConcat pieces
     isLangEmpty _ = False
     extractRegular (RegularStringLang r) = Just r
     extractRegular _ = Nothing
-    concatPredicate [] candidate =
-      case candidate of
-        EmptyDatraString -> DecisionProved ()
-        _ -> DecisionRefuted
+    concatPredicate [] Nothing = DecisionProved ()
+    concatPredicate [] (Just _) = DecisionRefuted
     concatPredicate [single] candidate = langMember single candidate
     concatPredicate (first : rest) candidate =
-      let bytes = datraStringToBytes candidate
-          splits =
-            [ (fromBytes (take i bytes), fromBytes (drop i bytes))
-            | i <- [0 .. length bytes]
-            ]
-      in decideAny
-          [ mapDecision (const ())
-              (decideAll [langMember first left, concatPredicate rest right])
-          | (left, right) <- splits
-          ]
+      decideAny
+        [ mapDecision (const ())
+            (decideAll [langMember first (nonEmptyFromBytes left), concatPredicate rest (nonEmptyFromBytes right)])
+        | (left, right) <- listSplits (maybe [] toBytes candidate)
+        ]
 
 langUnion :: [StringLang] -> StringLang
 langUnion branches =
@@ -296,19 +285,19 @@ langRepeat minimumCount (OpaqueStringLang (OpaqueBounds superset) predicate) =
       case langMember (RegularStringLang repeatedSuperset) candidate of
         DecisionRefuted -> DecisionRefuted
         _ ->
-          if minimumCount == 0 && candidate == EmptyDatraString
+          if minimumCount == 0 && candidate == Nothing
             then DecisionProved ()
             else
-              if minimumCount == 1 && candidate /= EmptyDatraString
+              if minimumCount == 1 && candidate /= Nothing
                 then case predicate candidate of
                   DecisionProved () -> DecisionProved ()
                   _ -> DecisionUndecidable
                 else DecisionUndecidable
 
 -- | Exact @O(|s|)@ membership for regular languages; predicate check for opaque.
-langMember :: StringLang -> DatraString -> Decision ()
+langMember :: StringLang -> Maybe NonEmptyDatraString -> Decision ()
 langMember (RegularStringLang reg) candidate =
-  let finalState = foldl' (flip regDeriv) reg (datraStringToBytes candidate)
+  let finalState = foldl' (flip regDeriv) reg (maybe [] toBytes candidate)
   in if regNullable finalState then DecisionProved () else DecisionRefuted
 langMember (OpaqueStringLang (OpaqueBounds superset) predicate) candidate =
   case langMember (RegularStringLang superset) candidate of
@@ -318,7 +307,7 @@ langMember (OpaqueStringLang (OpaqueBounds superset) predicate) candidate =
 -- | Decide whether @L1 ∩ L2@ is inhabited, returning the shortest concrete
 -- overlapping string witness when proved non-empty, 'DecisionRefuted' when
 -- proved disjoint, or 'DecisionUndecidable' for unresolved opaque predicates.
-langOverlapWitness :: StringLang -> StringLang -> Decision DatraString
+langOverlapWitness :: StringLang -> StringLang -> Decision (Maybe NonEmptyDatraString)
 langOverlapWitness (RegularStringLang left) (RegularStringLang right) =
   regOverlapWitness left right
 langOverlapWitness left right =
@@ -330,7 +319,7 @@ langOverlapWitness left right =
         _ -> DecisionUndecidable
     DecisionUndecidable -> DecisionUndecidable
 
-regOverlapWitness :: RegularLang -> RegularLang -> Decision DatraString
+regOverlapWitness :: RegularLang -> RegularLang -> Decision (Maybe NonEmptyDatraString)
 regOverlapWitness left0 right0
   | left0 == RegEmpty || right0 == RegEmpty = DecisionRefuted
   | otherwise = bfs Set.empty (Seq.singleton ((left0, right0), []))
@@ -341,7 +330,7 @@ regOverlapWitness left0 right0
     bfs visited (((left, right), revPath) :<| queue)
       | left == RegEmpty || right == RegEmpty = bfs visited queue
       | regNullable left && regNullable right =
-          DecisionProved (fromBytes (reverse revPath))
+          DecisionProved (nonEmptyFromBytes (reverse revPath))
       | Set.member (left, right) visited = bfs visited queue
       | otherwise =
           let visited' = Set.insert (left, right) visited
@@ -398,8 +387,8 @@ langEquals left right =
 
 data LangCardinality
   = LangCardEmpty
-  | LangCardFinite !Natural [DatraString]
-  | LangCardInfinite !DatraString !DatraString
+  | LangCardFinite !Natural [Maybe NonEmptyDatraString]
+  | LangCardInfinite !(Maybe NonEmptyDatraString) !(Maybe NonEmptyDatraString)
   | LangCardUnknown
   deriving (Eq, Show)
 
@@ -411,7 +400,7 @@ langCardinality (OpaqueStringLang (OpaqueBounds superset) _) =
     _ -> LangCardUnknown
 langCardinality (RegularStringLang RegEmpty) = LangCardEmpty
 langCardinality (RegularStringLang RegEps) =
-  LangCardFinite 1 [EmptyDatraString]
+  LangCardFinite 1 [Nothing]
 langCardinality (RegularStringLang reg0) =
   let (startId, accepting, edges) = buildDfa reg0
       live = coaccessible accepting edges
@@ -511,14 +500,14 @@ langCardinality (RegularStringLang reg0) =
               ]
       in Map.insert node (here + outgoing) counts
 
-    takeTwoWitnesses :: Int -> Set Int -> Map Int [(CharSet, Int)] -> [DatraString]
+    takeTwoWitnesses :: Int -> Set Int -> Map Int [(CharSet, Int)] -> [Maybe NonEmptyDatraString]
     takeTwoWitnesses startId accepting edges =
       go (Seq.singleton (startId, [])) []
       where
         go _ found | length found >= 2 = reverse found
         go Seq.Empty found = reverse found
         go ((u, revBytes) :<| q) found =
-          let candidate = fromBytes (reverse revBytes)
+          let candidate = nonEmptyFromBytes (reverse revBytes)
               found' =
                 if Set.member u accepting && candidate `notElem` found
                   then candidate : found
@@ -535,9 +524,9 @@ langCardinality (RegularStringLang reg0) =
 
     -- Deterministic DFA transitions use pairwise-disjoint CharSets, so each
     -- accepting path in the DAG yields a unique string lazily without duplicates.
-    enumerateDfa :: Int -> Set Int -> Map Int [(CharSet, Int)] -> [DatraString]
+    enumerateDfa :: Int -> Set Int -> Map Int [(CharSet, Int)] -> [Maybe NonEmptyDatraString]
     enumerateDfa startId accepting edges =
-      map fromBytes (go startId)
+      map nonEmptyFromBytes (go startId)
       where
         go u =
           let self = [[] | Set.member u accepting]
@@ -636,7 +625,7 @@ regUnambiguousPair langA langB
 -- | Opaque witness-bearing string federation replacing @StringImage@.
 data StringFederation witness = StringFederation
   { stringFederationLang :: !StringLang
-  , stringFederationSelect :: DatraString -> Decision witness
+  , stringFederationSelect :: Maybe NonEmptyDatraString -> Decision witness
   }
 
 instance Functor StringFederation where
@@ -645,12 +634,12 @@ instance Functor StringFederation where
       { stringFederationSelect = mapDecision transform . stringFederationSelect federation
       }
 
-stringFederationLiteral :: DatraString -> witness -> StringFederation witness
+stringFederationLiteral :: Maybe NonEmptyDatraString -> witness -> StringFederation witness
 stringFederationLiteral expected witness =
-  StringFederation (langDatraString expected) $ \candidate ->
+  StringFederation (langString expected) $ \candidate ->
     if candidate == expected then DecisionProved witness else DecisionRefuted
 
-stringFederationMember :: StringFederation witness -> DatraString -> Decision witness
+stringFederationMember :: StringFederation witness -> Maybe NonEmptyDatraString -> Decision witness
 stringFederationMember federation candidate =
   case langMember (stringFederationLang federation) candidate of
     DecisionRefuted -> DecisionRefuted
@@ -659,7 +648,7 @@ stringFederationMember federation candidate =
 stringFederationOverlap
   :: StringFederation left
   -> StringFederation right
-  -> Decision (DatraString, left, right)
+  -> Decision (Maybe NonEmptyDatraString, left, right)
 stringFederationOverlap left right =
   case langOverlapWitness (stringFederationLang left) (stringFederationLang right) of
     DecisionRefuted -> DecisionRefuted
@@ -673,7 +662,7 @@ stringFederationOverlap left right =
 stringFederationCardinality :: StringFederation witness -> LangCardinality
 stringFederationCardinality = langCardinality . stringFederationLang
 
-stringFederationFiniteKeys :: StringFederation witness -> Maybe [DatraString]
+stringFederationFiniteKeys :: StringFederation witness -> Maybe [Maybe NonEmptyDatraString]
 stringFederationFiniteKeys federation =
   case stringFederationCardinality federation of
     LangCardEmpty -> Just []
@@ -682,12 +671,12 @@ stringFederationFiniteKeys federation =
 
 -- | O(1)-lazy skeleton federation for unevaluated template heads: literal
 -- chunks are exact while capture holes remain @Σ*@.
-stringFederationSkeleton :: [Either DatraString ()] -> StringFederation ()
+stringFederationSkeleton :: [Either (Maybe NonEmptyDatraString) ()] -> StringFederation ()
 stringFederationSkeleton pieces =
   let lang =
         langConcat
           [ case piece of
-              Left literal -> langDatraString literal
+              Left literal -> langString literal
               Right () -> langStr
           | piece <- pieces
           ]

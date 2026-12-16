@@ -4,7 +4,6 @@ module Evaluation.Expression.StringTemplate
 
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Traversable (mapAccumL)
 import DatraLanguage.AST
   ( Expression
   , SimpleIdentifierString (..)
@@ -12,6 +11,7 @@ import DatraLanguage.AST
   )
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression.Protected (checkedResult, contextuallySpecify)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Protection (runProtectedOperationWithContract)
@@ -19,10 +19,6 @@ import StringInterpolation
   ( DependentSlot (..)
   , captureDescriptor
   )
-
-data EvaluatedTemplatePart
-  = EvaluatedTemplateLiteral String
-  | EvaluatedTemplateCapture InterpretedValue InterpretedValue
 
 evaluateStringTemplate
   :: ScopeActivation
@@ -34,28 +30,20 @@ evaluateStringTemplate protection interpret parts = do
   values <- traverse interpret expressions
   runProtectedOperationWithContract protection
     genericOperationResultDecision contextuallySpecify values $ \actuals -> do
-      evaluated <- traverse (uncurry evaluatePart) (NonEmpty.zip expressions actuals)
-      let (count, segments) = mapAccumL segmentAt 0 evaluated
-          plan = makeEvaluatedStringTemplate segments
-      if count == 0
-        then checkedResult (canonicalTemplateText plan [] >>= asciiStringValue)
-        else do
-          family <- provedStringTemplateValue plan
+      plan <- Strings.compileStringTemplate classifyPart (NonEmpty.zip expressions actuals)
+      case Strings.compiledTemplateStaticLiteral plan of
+        Just literal -> checkedResult (Right (Strings.maybeStringValue literal))
+        Nothing -> do
+          family <- Strings.provedStringTemplateValue plan
           pure (family, Nothing)
   where
-    evaluatePart expression value = do
-      constant <- constantStringText value
-      pure (maybe (capturePart expression value) EvaluatedTemplateLiteral constant)
+    classifyPart (expression, value) = do
+      constant <- Strings.constantStringValue value
+      pure (maybe (capturePart expression value) Strings.TemplateLiteralPiece constant)
 
     capturePart expression value =
       case captureDescriptor expression of
         DependentSlot (Just (SimpleIdentifierString name)) _
           | Just underlying <- identifierUnderlyingValue value ->
-              EvaluatedTemplateCapture (simpleIdentifierTypeValue name underlying) underlying
-        _ -> EvaluatedTemplateCapture value value
-
-    segmentAt index part = case part of
-      EvaluatedTemplateLiteral literal ->
-        (index, EvaluatedStringTemplateLiteral literal)
-      EvaluatedTemplateCapture schema bound ->
-        (index + 1, EvaluatedStringTemplateCapture index schema bound)
+              Strings.TemplateCapturePiece (simpleIdentifierTypeValue name underlying) underlying
+        _ -> Strings.TemplateCapturePiece value value

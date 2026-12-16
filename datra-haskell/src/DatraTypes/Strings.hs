@@ -4,30 +4,23 @@
 -- All internal modules (@DatraTypes.Strings.Internal.*@ and
 -- @DatraTypes.Strings.Value@) remain hidden in Cabal @other-modules@.
 module DatraTypes.Strings
-  ( -- * Opaque byte and string types
+  ( -- * Opaque byte and nonempty string types
     DatraByte
   , asciiCardinality
   , isAsciiByte
   , datraByteFromChar
   , datraByteToChar
   , NonEmptyDatraString
-  , DatraString
-  , emptyDatraString
-  , fromNonEmptyString
   , fromCharString
-  , nonEmptyFromCharString
-  , datraStringToChars
-  , nonEmptyDatraStringToChars
-  , datraStringLength
-  , concatDatraString
-  , concatDatraStrings
+  , nonEmptyLength
+  , nonEmptyStringToText
     -- * Regular string-language & federation algebra
   , StringLang
   , LangCardinality (..)
   , langEmpty
   , langEmptyString
   , langLiteral
-  , langDatraString
+  , langString
   , langAnyChar
   , langStr
   , langInhabitedStr
@@ -44,12 +37,8 @@ module DatraTypes.Strings
   , langUnambiguousConcat
   , StringFederation
   , stringFederationLang
-  , stringFederationEmpty
   , stringFederationLiteral
-  , stringFederationUnion
-  , stringFederationConcat
   , stringFederationMember
-  , stringFederationSubset
   , stringFederationOverlap
   , stringFederationCardinality
   , stringFederationFiniteKeys
@@ -64,9 +53,10 @@ module DatraTypes.Strings
   , emptyMapValue
   , emptyStringValue
   , nonEmptyStringValue
-  , datraStringValue
+  , maybeStringValue
+  , validateDatraString
   , stringValue
-  , valueDatraString
+  , valueString
   , valueNonEmptyString
   , stringFederationValue
   , charTypeValue
@@ -80,8 +70,6 @@ module DatraTypes.Strings
   , tryConcatStringValues
   , accessStringValue
   , stringToSourceLiteral
-  , datraStringToText
-  , nonEmptyStringToText
   , stringToIdentifierName
   , declarationSkeletonFederation
     -- * Compiled string templates & bidirectional codecs
@@ -108,7 +96,7 @@ module DatraTypes.Strings
   , constantStringValue
   , encodeInterpolatedValue
   , canonicalTemplateText
-  , canonicalTemplateDatraString
+  , canonicalTemplateString
   , templateOrdinalFamily
   , prepareTemplateEvidence
   , prepareTemplateImage
@@ -124,7 +112,7 @@ import DatraTypes.Strings.Internal.Byte
   )
 import DatraTypes.Strings.Internal.Codec
   ( StringCodec
-  , canonicalTemplateDatraString
+  , canonicalTemplateString
   , canonicalTemplateText
   , codecDecode
   , codecForDomain
@@ -152,7 +140,6 @@ import DatraTypes.Strings.Internal.Lang
   , langAnyChar
   , langCardinality
   , langConcat
-  , langDatraString
   , langEmpty
   , langEmptyString
   , langEquals
@@ -165,19 +152,16 @@ import DatraTypes.Strings.Internal.Lang
   , langRepeat
   , langStartsWithByte
   , langStr
+  , langString
   , langUnambiguousConcat
   , langUnion
   , stringFederationCardinality
-  , stringFederationConcat
-  , stringFederationEmpty
   , stringFederationFiniteKeys
   , stringFederationLang
   , stringFederationLiteral
   , stringFederationMember
   , stringFederationOverlap
   , stringFederationSkeleton
-  , stringFederationSubset
-  , stringFederationUnion
   )
 import DatraTypes.Strings.Internal.Template
   ( CompiledStringTemplate
@@ -196,30 +180,21 @@ import DatraTypes.Strings.Internal.Template
   , withCompiledTemplateEvidence
   )
 import DatraTypes.Strings.Internal.Text
-  ( DatraString
-  , NonEmptyDatraString
-  , concatDatraString
-  , concatDatraStrings
-  , datraStringLength
-  , datraStringToChars
-  , emptyDatraString
+  ( NonEmptyDatraString
   , fromCharString
-  , fromNonEmptyString
-  , nonEmptyDatraStringToChars
-  , nonEmptyFromCharString
+  , nonEmptyLength
+  , nonEmptyStringToText
   )
 import DatraTypes.Strings.Value
   ( accessStringValue
   , charTypeValue
-  , datraStringToText
-  , datraStringValue
   , declarationSkeletonFederation
   , emptyMapValue
   , emptyStringValue
   , isCharType
   , isNaturalLiteralType
+  , maybeStringValue
   , naturalLiteralTypeValue
-  , nonEmptyStringToText
   , nonEmptyStringValue
   , parseNaturalFunctionBody
   , stringFederationOf
@@ -229,7 +204,8 @@ import DatraTypes.Strings.Value
   , stringToSourceLiteral
   , stringValue
   , tryConcatStringValues
-  , valueDatraString
+  , validateDatraString
   , valueNonEmptyString
   , valueProducesStrings
+  , valueString
   )

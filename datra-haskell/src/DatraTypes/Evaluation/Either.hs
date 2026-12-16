@@ -20,7 +20,7 @@ import DatraTypes.Strings.Internal.Template
   , compiledTemplateSegments
   )
 import DatraTypes.Strings.Value
-  ( datraStringValue
+  ( maybeStringValue
   , stringLanguageOf
   , valueProducesStrings
   )
@@ -176,7 +176,7 @@ decideFederationDisjointness = decide
           case langOverlapWitness leftLang rightLang of
             DecisionRefuted -> DisjointnessProved
             DecisionProved overlap ->
-              DisjointnessOverlap (Just (datraStringValue overlap))
+              DisjointnessOverlap (Just (maybeStringValue overlap))
             DecisionUndecidable -> DisjointnessUndecidable
       | Just leftSlots <- structuralSlotOrdinal l
       , Just rightSlots <- structuralSlotOrdinal r
@@ -237,7 +237,7 @@ decideFederationDisjointness = decide
           case decideStringNameOverlap l r of
             DecisionRefuted -> DisjointnessProved
             DecisionProved overlap ->
-              DisjointnessOverlap (Just (datraStringValue overlap))
+              DisjointnessOverlap (Just (maybeStringValue overlap))
             DecisionUndecidable -> DisjointnessUndecidable
       | otherwise = rangeAlternativesDisjointness l r
 
@@ -359,7 +359,7 @@ decideSyntaxFunctionAlternatives
     rightSegments = compiledTemplateSegments rightSyntax
     syntaxRoutesDistinct =
       length leftSegments /= length rightSegments
-        || or (NonEmpty.zipWith literalsConflict leftSegments rightSegments)
+        || or (zipWith literalsConflict leftSegments rightSegments)
         || alternativesAreDistinct
           (functionDomain leftFunction)
           (functionDomain rightFunction)

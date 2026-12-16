@@ -94,9 +94,10 @@ import Evaluation.Specification
   , contextuallySpecifyValues
   , specifyValues
   )
+import DatraTypes.Strings.Internal.Lang (stringFederationFiniteKeys)
 import Evaluation.Specification.ArgumentativeMap qualified as ArgumentativeMap
 import Evaluation.Specification.Composition (selectFederationMember)
-import Evaluation.Specification.Decision (Decision (..), finiteStringImageKeys)
+import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
 import FoliageMap (foliageMap, foliageMapPositionAt)
@@ -121,7 +122,7 @@ genericArgumentBinderName :: GenericArgumentBinder -> String
 genericArgumentBinderName = genericNameRepresentative . genericArgumentBinderNames
 
 genericIdentifierType :: GenericArgumentBinder -> InterpretedValue -> InterpretedValue
-genericIdentifierType binder = case finiteStringImageKeys (genericNameImage names) of
+genericIdentifierType binder = case stringFederationFiniteKeys (genericNameImage names) of
   Just [_] -> simpleIdentifierTypeValue (genericNameRepresentative names)
   _ -> identifierTemplateTypeValue (genericNameFederation names)
   where

@@ -299,16 +299,14 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         let fibreSource = makeAtlasMap 2 fibreMembers
         _ <- specifyValues fibreSource fibre
         pure source
-      existentialView
+      existentialFunction
         | any
             ((== GenericSum)
               . genericArgumentPolarity
               . genericBinderArgument)
             generics =
-            Just (makeDependentSumValue input validateExistentialPackage)
-        | otherwise = Nothing
-      existentialFunction = maybe functionValue
-        (`withDependentSumView` functionValue) existentialView
+            attachExistentialDependentSum input validateExistentialPackage functionValue
+        | otherwise = functionValue
   reservationTarget <- case genericFamilyEnvelope generics result of
     Nothing -> Right Nothing
     Just envelopeResult ->

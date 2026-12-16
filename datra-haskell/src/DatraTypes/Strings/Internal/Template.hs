@@ -2,6 +2,8 @@
 --
 -- Parameterized over @value@ so 'Evaluation.Value' can hold
 -- @CompiledStringTemplate InterpretedValue@ without import cycles.
+-- Literal segments are strictly nonempty ('NonEmptyDatraString'); an empty
+-- segment list @[]@ denotes the empty template @""@.
 module DatraTypes.Strings.Internal.Template
   ( CompiledTemplateSegment (..)
   , CompiledTemplateEvidence (..)
@@ -18,7 +20,7 @@ module DatraTypes.Strings.Internal.Template
   ) where
 
 import Data.List (foldl')
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraOrdinal (Ordinal)
 import DatraTypes.Strings.Internal.Lang
@@ -27,74 +29,62 @@ import DatraTypes.Strings.Internal.Lang
   , stringFederationLang
   , stringFederationSkeleton
   )
-import DatraTypes.Strings.Internal.Text
-  ( DatraString (..)
-  , concatDatraString
-  )
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Specification.Decision (Decision)
 import Numeric.Natural (Natural)
 
 data CompiledTemplateSegment value
-  = CompiledTemplateLiteral !DatraString
+  = CompiledTemplateLiteral !NonEmptyDatraString
   | CompiledTemplateCapture !Natural value value
 
 data CompiledTemplateEvidence value = CompiledTemplateEvidence
   { compiledTemplateImage :: StringFederation [value]
   , compiledTemplatePositions
-      :: Maybe (DatraString -> Either InterpretingError (Decision (Ordinal, [value])))
+      :: Maybe (Maybe NonEmptyDatraString -> Either InterpretingError (Decision (Ordinal, [value])))
   }
 
 data CompiledStringTemplate value = CompiledStringTemplate
-  { compiledTemplateSegments :: NonEmpty (CompiledTemplateSegment value)
+  { compiledTemplateSegments :: [CompiledTemplateSegment value]
   , compiledTemplateEvidence :: Maybe (CompiledTemplateEvidence value)
   }
 
 -- | One piece yielded by a caller's template-segment algebra.
 data TemplatePiece value
-  = TemplateLiteralPiece !DatraString
+  = TemplateLiteralPiece !(Maybe NonEmptyDatraString)
   | TemplateCapturePiece value value
 
 -- | Coalesce adjacent literal segments into one normalized template.
+-- Empty literal chunks are never represented.
 makeCompiledStringTemplate
-  :: NonEmpty (CompiledTemplateSegment value)
+  :: [CompiledTemplateSegment value]
   -> CompiledStringTemplate value
-makeCompiledStringTemplate (first :| remaining) =
-  CompiledStringTemplate (foldl' appendOne (first :| []) remaining) Nothing
+makeCompiledStringTemplate segments =
+  CompiledStringTemplate (reverse (foldl' push [] segments)) Nothing
   where
-    appendOne segments (CompiledTemplateLiteral literal) =
-      case NonEmpty.reverse segments of
-        CompiledTemplateLiteral previous :| earlier ->
-          NonEmpty.reverse
-            (CompiledTemplateLiteral (concatDatraString previous literal) :| earlier)
-        _ -> segments <> (CompiledTemplateLiteral literal :| [])
-    appendOne segments capture@CompiledTemplateCapture {} =
-      segments <> (capture :| [])
+    push (CompiledTemplateLiteral previous : earlier) (CompiledTemplateLiteral literal) =
+      CompiledTemplateLiteral (previous <> literal) : earlier
+    push acc segment = segment : acc
 
 -- | Single catamorphic compiler for template segments across expressions,
--- declaration branches, and inverses. Assigns sequential capture indices and
--- coalesces adjacent literals uniformly.
+-- declaration branches, and inverses. Assigns sequential capture indices,
+-- drops empty literal pieces, and coalesces adjacent nonempty literals.
 compileStringTemplate
   :: Monad m
   => (a -> m (TemplatePiece value))
   -> NonEmpty a
   -> m (CompiledStringTemplate value)
 compileStringTemplate classify parts = do
-  pieces <- traverse classify parts
+  pieces <- traverse classify (NonEmpty.toList parts)
   pure (makeCompiledStringTemplate (assignIndices 0 pieces))
   where
-    assignIndices :: Natural -> NonEmpty (TemplatePiece value) -> NonEmpty (CompiledTemplateSegment value)
-    assignIndices index (piece :| rest) =
-      let (segment, nextIndex) = toSegment index piece
-      in segment :| go nextIndex rest
-    go :: Natural -> [TemplatePiece value] -> [CompiledTemplateSegment value]
-    go _ [] = []
-    go index (piece : rest) =
-      let (segment, nextIndex) = toSegment index piece
-      in segment : go nextIndex rest
-    toSegment index (TemplateLiteralPiece text) = (CompiledTemplateLiteral text, index)
-    toSegment index (TemplateCapturePiece schema bound) =
-      (CompiledTemplateCapture index schema bound, index + 1)
+    assignIndices _ [] = []
+    assignIndices index (TemplateLiteralPiece Nothing : rest) =
+      assignIndices index rest
+    assignIndices index (TemplateLiteralPiece (Just text) : rest) =
+      CompiledTemplateLiteral text : assignIndices index rest
+    assignIndices index (TemplateCapturePiece schema bound : rest) =
+      CompiledTemplateCapture index schema bound : assignIndices (index + 1) rest
 
 withCompiledTemplateEvidence
   :: CompiledTemplateEvidence value
@@ -112,13 +102,16 @@ compiledTemplateHasCaptures = any isCapture . compiledTemplateSegments
 compiledTemplateCaptures :: CompiledStringTemplate value -> [(Natural, value, value)]
 compiledTemplateCaptures template =
   [ (index, schema, bound)
-  | CompiledTemplateCapture index schema bound <- NonEmpty.toList (compiledTemplateSegments template)
+  | CompiledTemplateCapture index schema bound <- compiledTemplateSegments template
   ]
 
-compiledTemplateStaticLiteral :: CompiledStringTemplate value -> Maybe DatraString
+-- | Returns @Just Nothing@ for @""@, @Just (Just text)@ for a concrete nonempty
+-- template, and @Nothing@ if the template retains captures.
+compiledTemplateStaticLiteral :: CompiledStringTemplate value -> Maybe (Maybe NonEmptyDatraString)
 compiledTemplateStaticLiteral template =
   case compiledTemplateSegments template of
-    CompiledTemplateLiteral literal :| [] -> Just literal
+    [] -> Just Nothing
+    [CompiledTemplateLiteral literal] -> Just (Just literal)
     _ -> Nothing
 
 compiledTemplateLang :: CompiledStringTemplate value -> Maybe StringLang
@@ -130,7 +123,7 @@ compiledTemplateSkeleton :: CompiledStringTemplate value -> StringFederation ()
 compiledTemplateSkeleton template =
   stringFederationSkeleton
     [ case segment of
-        CompiledTemplateLiteral literal -> Left literal
+        CompiledTemplateLiteral literal -> Left (Just literal)
         CompiledTemplateCapture {} -> Right ()
-    | segment <- NonEmpty.toList (compiledTemplateSegments template)
+    | segment <- compiledTemplateSegments template
     ]

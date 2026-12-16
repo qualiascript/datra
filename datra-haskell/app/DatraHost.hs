@@ -36,7 +36,7 @@ hostValue = do
 
 hostDeclarations :: Either InterpretingError [EvaluatedDependentDeclaration]
 hostDeclarations = do
-  charType <- charTypeValue
+  parseNatural <- parseNaturalFunctionBody
   pure
     [ canonicalMember "Expr" (syntaxCategoryTypeValue ExpressionAST)
     , canonicalMember "Argument"
@@ -50,14 +50,14 @@ hostDeclarations = do
     , canonicalMember "Any" anyTypeValue
     , canonicalMember "Never" neverValue
     , canonicalMember "Ordinal" ordinalTypeValue
-    , canonicalMember "Char" charType
+    , canonicalMember "Char" charTypeValue
     , canonicalMember "Infinity" positiveInfinityValue
     , canonicalMember "Range" rangeTypeValue
     , canonicalMember "ValuedRange" valuedRangeTypeValue
     , canonicalMember "let_body" (declarationModifierFunctionBody DeclarationLet)
     , canonicalMember "def_body" (declarationModifierFunctionBody DeclarationDef)
     , canonicalMember "rule_body" (declarationModifierFunctionBody DeclarationRule)
-    , canonicalMember "parse_natural_body" parseNaturalFunctionBody
+    , canonicalMember "parse_natural_body" parseNatural
     , canonicalMember "from_body" (integerRangeFunctionBody ValuedIntegerRangeKind)
     , canonicalMember "range_body" (integerRangeFunctionBody IntegerRangeKind)
     , DependentDeclaration

@@ -25,12 +25,11 @@ import AtlasMapFederationExpression
   )
 import DatraLanguage.AST (Expression, SimpleIdentifierString)
 import DatraLanguage.Identifier (isPrivateIdentifier)
-import DatraTypes.Strings.Internal.Text (fromCharString)
+import DatraTypes.Strings.Internal.Text (fromCharString, nonEmptyStringToText)
 import DatraTypes.Strings.Value
-  ( datraStringToText
-  , datraStringValue
-  , emptyStringValue
-  , valueDatraString
+  ( emptyStringValue
+  , maybeStringValue
+  , valueNonEmptyString
   )
 import Evaluation.Error (InterpretingError)
 import Evaluation.Value
@@ -183,7 +182,7 @@ inferredIdentifierAssignmentValue identifierString underlying =
 
 literalNameValue :: String -> InterpretedValue
 literalNameValue name =
-  either (const emptyStringValue) datraStringValue (fromCharString name)
+  either (const emptyStringValue) maybeStringValue (fromCharString name)
 
 makeDependentArgumentTypeValue
   :: IdentifierNameRule
@@ -196,7 +195,7 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying = value
     isTotal = interpretedValueHasTotalMap underlying && interpretedValueHasTotalMap identifierStringValue
     dependency
       | isTotal
-      , Just name <- datraStringToText <$> valueDatraString identifierStringValue =
+      , Just name <- nonEmptyStringToText <$> valueNonEmptyString identifierStringValue =
           SimpleIdentifierDependency name
       | otherwise = evaluatedIdentifierDependency evaluated
     finalValues =

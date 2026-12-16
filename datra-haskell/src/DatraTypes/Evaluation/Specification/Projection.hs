@@ -9,7 +9,7 @@ import DatraTypes.Strings.Internal.Template
   ( CompiledTemplateSegment (..)
   , compiledTemplateSegments
   )
-import DatraTypes.Strings.Value (valueDatraString)
+import DatraTypes.Strings.Value (valueString)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Map (makeAtlasMapPreservingSingleton)
 import Evaluation.Specification (specifyValues)
@@ -82,7 +82,7 @@ concreteString
   :: InterpretedValue
   -> Maybe InterpretedValue
 concreteString value
-  | isJust (valueDatraString value) = Just value
+  | isJust (valueString value) = Just value
   | otherwise = case interpretedForm value of
       SpecificationForm specification ->
         concreteString (evaluatedSpecificationSourceValue specification)
