@@ -2,8 +2,7 @@
 -- Callers retain ownership of their segment and capture representations; this
 -- module only supplies the shared, terminating boundary search.
 module StringInterpolation.Exact
-  ( listSplits
-  , matchExactSegments
+  ( matchExactSegments
   , matchesExactSkeleton
   ) where
 

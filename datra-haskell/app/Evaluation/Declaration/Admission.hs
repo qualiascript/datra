@@ -70,8 +70,10 @@ data DeclarationNameAlternative = DeclarationNameAlternative
   { writtenNameAlternative :: Expression
   , nameAlternativeSkeleton :: Strings.StringLang
   , preparedNameBranch :: Either InterpretingError PreparedDependentDeclaration
-  , preparedNameImage
-      :: Either InterpretingError (Strings.NonEmptyStringLang, Strings.StringFederation [InterpretedValue])
+  , preparedNameLang :: Either InterpretingError Strings.NonEmptyStringLang
+  , matchNameCandidate
+      :: Strings.NonEmptyDatraString
+      -> Either InterpretingError (Decision [InterpretedValue])
   }
 
 declarationAdmissionKindFor :: ScopedDependentDeclaration -> DeclarationAdmissionKind
@@ -88,16 +90,25 @@ declarationNameAlternatives kind evaluate =
   DeclarationNameAlternatives kind . map alternative
   where
     alternative parts =
-      let prepared = prepareDependentDeclarationBranchWith evaluate parts
+      let partList = NonEmpty.toList parts
+          prepared = prepareDependentDeclarationBranchWith evaluate parts
+          (nameLang, matchCandidate) = case prepared of
+            Left failure -> (Left failure, const (Left failure))
+            Right (LiteralDeclarationBranch literal) ->
+              ( Right (Strings.nonEmptyLangLiteral literal)
+              , \candidate -> Right (if candidate == literal then DecisionProved [] else DecisionRefuted)
+              )
+            Right (ParameterizedDeclarationBranch _ template) ->
+              let image = Strings.prepareTemplateIdentifierImage template
+              in ( Strings.nonEmptyFederationLang <$> image
+                 , \candidate -> flip Strings.nonEmptyFederationMember candidate <$> image
+                 )
       in DeclarationNameAlternative
-        (stringTemplateExpression (NonEmpty.toList parts))
-        (skeletonLang (NonEmpty.toList parts))
+        (stringTemplateExpression partList)
+        (skeletonLang partList)
         prepared
-        (prepared >>= branchNameImage)
-    branchNameImage (LiteralDeclarationBranch literal) =
-      Right (Strings.nonEmptyLangLiteral literal, Strings.stringFederationLiteral (Just literal) [])
-    branchNameImage (ParameterizedDeclarationBranch _ template) =
-      Strings.prepareTemplateIdentifierImage template
+        nameLang
+        matchCandidate
 
 -- | Admit an ordered lexical frame using the shared name-image evidence.
 admitDeclarationNames
@@ -154,17 +165,17 @@ checkNameAlternatives left right =
               DecisionProved (Strings.nonEmptyStringToText <$> witness)
           | otherwise -> DecisionUndecidable
         DecisionUndecidable -> DecisionUndecidable
-    refine = case preparedNameImage left of
-      Right (leftLang, _)
+    refine = case preparedNameLang left of
+      Right leftLang
         | DecisionRefuted <- identifierOverlap leftLang (nameAlternativeSkeleton right) ->
             Right ()
-        | otherwise -> case preparedNameImage right of
-            Right (rightLang, _) -> requireDisjointNameOverlap
+        | otherwise -> case preparedNameLang right of
+            Right rightLang -> requireDisjointNameOverlap
               (identifierLangOverlap leftLang rightLang)
               (Just providers)
             Left failure -> unavailable failure
-      Left leftFailure -> case preparedNameImage right of
-        Right (rightLang, _)
+      Left leftFailure -> case preparedNameLang right of
+        Right rightLang
           | DecisionRefuted <- identifierOverlap rightLang (nameAlternativeSkeleton left) ->
               Right ()
         Left rightFailure
@@ -208,8 +219,8 @@ selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
       | DecisionRefuted <- Strings.langMember (nameAlternativeSkeleton alternative) (Just candidate) =
           recover candidate selected undecidable remaining
       | otherwise = do
-          (_, image) <- preparedNameImage alternative
-          case Strings.stringFederationMember image (Just candidate) of
+          matched <- matchNameCandidate alternative candidate
+          case matched of
             DecisionProved values -> case (kind, selected, undecidable) of
               (_, Just (_, firstWritten), _) ->
                 overlap firstWritten (writtenNameAlternative alternative)

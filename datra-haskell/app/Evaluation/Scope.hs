@@ -61,8 +61,10 @@ import DatraTypes.Contextual (emptyScopeContextualLevels)
 import DatraTypes.Scope
 import DatraTypes.Scope.Protection
 import Evaluation.Scope.Protection
-import StringInterpolation (identifierExpressionMatchingBranches)
+import StringInterpolation (declarationNameSegment)
+import StringInterpolation.Exact (matchesExactSkeleton)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Numeric.Natural (Natural)
 
 -- | One branch of one scoped source declaration. The constructor is private,
@@ -234,18 +236,6 @@ scopedIdentifierBranches = identifierExpressionBranches
   . dependentDeclarationBindingHead
   . scopedDeclarationBinding
 
-scopedIdentifierMatchingBranches
-  :: String
-  -> ScopedDependentDeclaration
-  -> [NonEmpty (StringTemplateInterpolation Expression)]
-scopedIdentifierMatchingBranches requested =
-  identifierExpressionMatchingBranchesFor requested
-    . dependentDeclarationBindingHead
-    . scopedDeclarationBinding
-  where
-    identifierExpressionMatchingBranchesFor name identifier =
-      identifierExpressionMatchingBranches identifier name
-
 scopedDependentDeclarationImplementation
   :: ScopedDependentDeclaration
   -> DependentDeclarationImplementation
@@ -344,7 +334,8 @@ dependentDeclarationCandidates name layer =
 declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
 declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
   BoundGenericWitness names _ -> identifierMember name names
-  _ -> not (null (scopedIdentifierMatchingBranches name scoped))
+  _ -> any (\branch -> matchesExactSkeleton declarationNameSegment (NonEmpty.toList branch) name)
+    (scopedIdentifierBranches scoped)
 
 scopeHasDeclarationName :: String -> Scope -> Bool
 scopeHasDeclarationName name =

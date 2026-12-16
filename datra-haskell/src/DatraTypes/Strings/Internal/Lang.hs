@@ -28,7 +28,6 @@ module DatraTypes.Strings.Internal.Lang
   , langIsSubset
   , langCardinalityWitness
   , langFiniteEnumeration
-  , langFiniteKeys
   , langConcatCollision
   , NonEmptyStringLang
   , nonEmptyStringLang
@@ -42,8 +41,11 @@ module DatraTypes.Strings.Internal.Lang
   , nonEmptyLangRepresentative
   , nonEmptyLangStartsWithByte
   , StringFederation (..)
-  , stringFederationLiteral
   , stringFederationMember
+  , NonEmptyStringFederation
+  , nonEmptyStringFederation
+  , nonEmptyFederationLang
+  , nonEmptyFederationMember
   ) where
 
 import Data.List (genericReplicate, sort)
@@ -391,9 +393,6 @@ langFiniteEnumeration lang0 =
                 ]
           in self <> rest
 
-langFiniteKeys :: StringLang -> Maybe [Maybe NonEmptyDatraString]
-langFiniteKeys = fmap snd . langFiniteEnumeration
-
 data AmbiguityState
   = BothInA !StringLang
   | FirstInB !StringLang !StringLang
@@ -531,7 +530,7 @@ nonEmptyLangCardinalityWitness lang =
 
 nonEmptyLangFiniteKeys :: NonEmptyStringLang -> Maybe [NonEmptyDatraString]
 nonEmptyLangFiniteKeys lang =
-  catMaybes <$> langFiniteKeys (nonEmptyLangToLang lang)
+  catMaybes . snd <$> langFiniteEnumeration (nonEmptyLangToLang lang)
 
 nonEmptyLangStartsWithByte :: DatraByte -> NonEmptyStringLang -> Bool
 nonEmptyLangStartsWithByte byte lang =
@@ -550,13 +549,28 @@ instance Functor StringFederation where
       { stringFederationSelect = mapDecision transform . stringFederationSelect federation
       }
 
-stringFederationLiteral :: Maybe NonEmptyDatraString -> witness -> StringFederation witness
-stringFederationLiteral expected witness =
-  StringFederation (langString expected) $ \candidate ->
-    if candidate == expected then DecisionProved witness else DecisionRefuted
-
 stringFederationMember :: StringFederation witness -> Maybe NonEmptyDatraString -> Decision witness
 stringFederationMember federation candidate =
   case langMember (stringFederationLang federation) candidate of
     DecisionRefuted -> DecisionRefuted
     _ -> stringFederationSelect federation candidate
+
+-- | Sealed non-empty witness-bearing decoder for declaration-head template images.
+data NonEmptyStringFederation witness = NonEmptyStringFederation
+  { nonEmptyFederationLang :: !NonEmptyStringLang
+  , nonEmptyFederationSelect :: NonEmptyDatraString -> Decision witness
+  }
+
+nonEmptyStringFederation :: StringFederation witness -> Maybe (NonEmptyStringFederation witness)
+nonEmptyStringFederation federation = do
+  lang <- nonEmptyStringLang (stringFederationLang federation)
+  pure (NonEmptyStringFederation lang (stringFederationSelect federation . Just))
+
+nonEmptyFederationMember
+  :: NonEmptyStringFederation witness
+  -> NonEmptyDatraString
+  -> Decision witness
+nonEmptyFederationMember federation candidate =
+  case nonEmptyLangMember (nonEmptyFederationLang federation) candidate of
+    DecisionRefuted -> DecisionRefuted
+    _ -> nonEmptyFederationSelect federation candidate

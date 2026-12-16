@@ -320,13 +320,10 @@ templateOrdinalFamily template =
 -- strictly non-empty identifier-name invariant ('NonEmptyStringLang').
 prepareTemplateIdentifierImage
   :: CompiledStringTemplate InterpretedValue
-  -> Either InterpretingError (NonEmptyStringLang, StringFederation [InterpretedValue])
+  -> Either InterpretingError (NonEmptyStringFederation [InterpretedValue])
 prepareTemplateIdentifierImage template = do
   evidence <- prepareTemplateEvidence template family
-  let image = compiledTemplateImage evidence
-  case nonEmptyStringLang (stringFederationLang image) of
-    Just nonEmptyLang -> Right (nonEmptyLang, image)
-    Nothing -> Left emptyIdentifierError
+  maybe (Left emptyIdentifierError) Right (nonEmptyStringFederation (compiledTemplateImage evidence))
   where
     family = either (const Nothing) Just (templateOrdinalFamily template)
 

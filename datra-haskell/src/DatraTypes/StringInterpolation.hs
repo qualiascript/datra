@@ -11,7 +11,6 @@ module StringInterpolation
   , DeclarativeCapture (..)
   , declarativeCaptureSlot
   , StringTemplateInterpolation (..)
-  , identifierExpressionMatchingBranches
   , declarationNameSegment
   , declarationBranchMatcherPlan
   , declarationBranchApplication
@@ -26,13 +25,11 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchSimpleIdentifier
   , dependentDeclarationBranchTemplate
-  , identifierExpressionBranches
   )
 import DatraLanguage.Scoping (declarationCaptureNames)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import Numeric.Natural (Natural)
-import StringInterpolation.Exact (matchesExactSkeleton)
 
 data DeclarativeMatcherPlan capture
   = IdentifierApplicationMatcher (IdentifierApplicationPattern capture)
@@ -142,19 +139,6 @@ literalExpressionPattern = LiteralExpressionPattern . go 0
               LiteralExpressionPatternOptionalCapture capture
             _ -> LiteralExpressionPatternCapture capture
       in part : go (nextSlot + 1) rest
-
--- | Retain exactly the alternatives whose literal components can consume the
--- requested identifier. Interpolations remain unevaluated wildcards here;
--- typed capture evaluation belongs to the later exact-selection phase.
-identifierExpressionMatchingBranches
-  :: IdentifierExpression Expression
-  -> String
-  -> [NonEmpty.NonEmpty (StringTemplateInterpolation Expression)]
-identifierExpressionMatchingBranches identifier requested =
-  filter
-    (\branch -> matchesExactSkeleton declarationNameSegment
-      (NonEmpty.toList branch) requested)
-    (identifierExpressionBranches identifier)
 
 declarationNameSegment
   :: StringTemplateInterpolation Expression -> Either Expression String
