@@ -2,7 +2,7 @@
 
 This document specifies the architectural guardrails, separation boundaries, baseline known test failures, and PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
-- **Phase 1A (`PR 1A.1` – `PR 1A.3`)**: Assertive string-subsystem refactor — dead/orphaned string & `TemplateForm` removal, nullary `DependentSumSemantics` & string subfederation/disjointness/collection soundness fixes, unified 256-bit `StringLang` + `CardinalityWitness` + `StringCodec` authorities, `StringTemplateForm` unification, presentation/identifier/escape/parsing alignment, and `datra-types-test` compile fix (~1,100–1,350 net production LoC removed).
+- **Phase 1A (`PR 1A.1` – `PR 1A.3`)**: Sealed `DatraTypes.Strings` architecture & assertive string-subsystem refactor — Cabal-hidden immutable/indivisible `DatraByte`/`NonEmptyDatraString` (with `"" == ()` by representation), dead/orphaned module & `TemplateForm` removal, nullary `DependentSumSemantics` & string subfederation/disjointness/collection soundness fixes, unified `StringLang` + `CardinalityWitness` + `StringCodec` + `CompiledStringTemplate` authorities, presentation/identifier/escape/parsing alignment, and `datra-types-test` compile fix (~1,350–1,600 net production LoC removed).
 - **Phase 1B (`PR 1B`)**: Per-branch lazy `DeclarationNameEvidence`, stale-knot fixes, `WholeCaptureExtent` lexical-skip vs. committed-rejection separation, and canonical/block policy (clearing all remaining baseline test failures before declaration unification).
 - **Phase 1C–1E (`PR 1C` – `PR 1E`)** *(provisional, up for revision)*: Singleton-RHS rule flip (`a : b` fails iff `b` is singleton; `a := b` for singletons), unifying `DependentArgument` into `DependentDeclaration` (bidirectional `it` + eliminating all singleton-name assumptions), and uniform `StringLang`-keyed `NamedMapView`.
 - **Phase 2 (`PR 2A` – `PR 2C`)**: Generic scoping & `^T` protection, lean `ClosureContext` (removing `ClosureSelf` and `selfRecursive`), `Inverse`, and `Recursion`.
@@ -74,143 +74,161 @@ These test failures exist on the base branch and are resolved before Phase 1C be
 
 ---
 
-## Phase 1A — Complete String Subsystem Refactor (`src/DatraLanguage/`, `src/DatraTypes/`, `app/`)
+## Phase 1A — Sealed `DatraTypes.Strings` Architecture & Complete String Refactor (`src/DatraLanguage/`, `src/DatraTypes/`, `app/`)
 
-The string subsystem is currently fragmented across 4 value forms (`AsciiStringForm`, `IdentifierExpressionForm`, `ToStringForm`, `TemplateForm`), 2 dead core modules (`AsciiMap`, `AsciiString`), 10+ ad hoc recursive traversals in `Evaluation/Specification/String.hs`, 4 disagreeing capture classifiers across `ToString.hs` and `TemplateNames.hs`, 209 LoC of ad hoc spelling-shape/image heuristics in `TemplateNames.hs`, and 4-way duplicated template-segment walking in `app/`. Phase 1A replaces all of these with three composable authorities (`StringLang`, `CardinalityWitness`, `StringCodec`), fixes every string soundness bug discovered in the codebase audit, and deletes all superseded pathways in place.
+Phase 1A replaces all scattered string, character, template, and string-federation code across `src/DatraTypes/` and `app/` with a **single, Cabal-encapsulated `DatraTypes.Strings` subsystem**. Strings are immutable, validated by construction, and indivisible at runtime except through `DatraTypes.Strings` itself — turning escape hatches (raw `String`/`Char`/`ord`/`chr` access, unvalidated construction, ad hoc slicing/splitting, and presentation leakage) into compile-time errors.
+
+### Sealed Functional Architecture & Ownership Model (`DatraTypes.Strings`)
+
+#### Module Tree & Cabal Visibility Boundary
+All internal representations live in Cabal `other-modules` (invisible to `app/` and `test/`). Only the facade `DatraTypes.Strings` is exposed (and re-exported by `DatraTypes.hs`):
+
+```text
+src/DatraTypes/
+  Strings.hs                      -- [EXPOSED FACADE] Opaque types, smart constructors, total query/combinator
+                                  -- APIs, and explicit named boundary projections (never raw constructors).
+  Strings/
+    Internal/
+      Byte.hs                     -- [other-modules] DatraByte (newtype Word8), CharSet (256-bit 4xWord64 bitset).
+      Text.hs                     -- [other-modules] NonEmptyDatraString (opaque immutable ShortByteString, len >= 1),
+                                  -- DatraString (Empty | NonEmpty NonEmptyDatraString).
+                                  -- SOLE module permitted to slice, index, split, or concatenate runtime strings.
+      Lang.hs                     -- [other-modules] StringLang regular algebra + Brzozowski derivative engine
+                                  -- (minterms, fuel-guarded membership/subset/overlap/cardinality/privacy/unambiguous-concat).
+      Template.hs                 -- [other-modules] CompiledStringTemplate (opaque), compileStringTemplate catamorphism,
+                                  -- exact match/decode, lazy skeleton federation, injectivity & ordinal family.
+      Codec.hs                    -- [other-modules] Bidirectional StringCodec (semantic-only; NEVER imports Presentation.hs).
+    Value.hs                      -- [other-modules] Bridges Strings.Internal.* <-> InterpretedValue:
+                                  -- charTypeValue, naturalLiteralTypeValue, parseNaturalFunctionBody, stringValue,
+                                  -- tryConcatStringValues, accessStringValue, stringFederationOf,
+                                  -- compileExpressionTemplate, compileDeclarationTemplate, stringLookupMatcher,
+                                  -- genericNameFamilyFromValue, declarationSkeletonFederation.
+```
+
+#### Seven Compile-Time FP Guarantees (Zero Escape Hatches)
+
+1. **Parse, Don't Validate — Unrepresentable Invalid States**:
+   - `newtype DatraByte = DatraByte Word8` encodes `0..255` by construction; invalid code points (`>= 256`) cannot be constructed.
+   - `newtype NonEmptyDatraString = NonEmptyDatraString ShortByteString` (constructor private to `Strings.Internal.Text`) is immutable, $O(1)$-length, and **strictly nonempty (`len >= 1`)**.
+   - **Empty string = empty list by representation**: `stringValue ""` returns canonical `emptyMapValue` (`SequentialMapForm`, `CanonicalMap 0 []`, `isEmptyMap == True`, optionally tagged with `ASTPresentation (AsciiStringLiteral "")` for surface rendering). `NonEmptyStringForm` cannot hold `""`, making `""` vs `()` divergence structurally impossible across `isEmptyMap`, `Map.hs`, `Access.hs`, `Overload.hs`, `Either.hs`, `Subfederation.hs`, and `listTypeValue`.
+   - **Length-1 string = `Char` by representation**: A 1-byte `NonEmptyDatraString` IS a `Char` (`pageCardinality = 1`, `finalOrderType = 1`, disjoint from `Nat`). A length-$\ge 2$ `NonEmptyDatraString` has `InterpretedMap` elements that are 1-byte `Char`s (never `Natural` code points).
+   - **Zero raw `String` in `ValueForm`, `ValueSemantics`, or `CanonicalResult`**: `ValueForm` holds only opaque `NonEmptyStringForm NonEmptyDatraString` and `StringTemplateForm CompiledStringTemplate`; `ValueSemantics`/`CanonicalResult` hold `NonEmptyStringSemantics NonEmptyDatraString` / `CanonicalNonEmptyString NonEmptyDatraString` and `StringTemplateSemantics` / `CanonicalStringTemplate` (with `CanonicalDependentSum` parameterized by `DependentSumStructure`). `AsciiStringForm`, `CanonicalAsciiString`, `ToStringForm`, `TemplateForm`, `makeAsciiString`, and `asciiStringFromInterpretedMap` are deleted completely.
+2. **Immutable & Indivisible Outside `Strings.Internal.Text` (Capability-Based Ownership)**:
+   - No module outside `Strings.Internal.Text` can unpack a `NonEmptyDatraString` into `[Char]`, slice it with `listSplits`/`splitAt`, call `ord`/`chr`, or rebuild strings from `InterpretedMap`.
+   - Runtime division and composition are total capabilities owned exclusively by `DatraTypes.Strings`:
+     - `indexStringValue`: returns length-1 `NonEmptyStringForm` (`Char`) or `AccessRejected` when out of bounds (including `""[0]`).
+     - `sliceStringValue`: applies a `SuperEllipsisInsertion` directly on the immutable byte buffer, returning `emptyMapValue` when empty or `NonEmptyStringForm` otherwise — keeping `Access.hs`, `unconsList`, and `Recursion.hs` (`fun ("hi:", this)[0..7]`) closed on strings without `InterpretedMap` round-trips.
+     - `tryConcatStringValues`: $O(n+m)$ byte-buffer append for concrete strings and `StringLang` concatenation for string federations.
+   - Controlled, named boundary projections are the **only** way bytes leave `DatraTypes.Strings`:
+     - `stringToSourceLiteral :: NonEmptyDatraString -> Expression` (used only by `Evaluation/Presentation.hs`)
+     - `stringToLookupKey :: NonEmptyDatraString -> LookupKey` (typed key for `Scope`/`NamedMapView`/`Lookup`)
+     - `stringToIdentifierName :: NonEmptyDatraString -> Maybe SimpleIdentifierString` (validated lexical identifier conversion)
+3. **Acyclic Import Graph Enforcing Projection Separation**:
+   - `Strings.Internal.Codec` **must not import `Evaluation.Presentation`**. `DeclarationPresentation` is strictly an output projection and cannot leak into evaluated string values, template keys, or error payloads at compile time.
+   - `Evaluation.Presentation` imports only `stringToSourceLiteral` and `integerLimitPresentation` from `DatraTypes.Strings`.
+4. **Opaque `StringFederation` Algebraic Core (Monoid + Regular Semiring + Derivatives)**:
+   - `StringLang` normalizes via smart constructors (`LangEmpty` annihilates concat / identity of union; `LangLiteral ""` identity of concat; adjacent literals coalesce; `LangCharSet` unions fold via bitwise OR).
+   - Opaque `StringFederation witness` replaces `StringImage (..)`, payloadless `StringTemplateAtlasMapFederation`, `Specification/String.hs`, and `TemplateNames.AtomicSpellingShape`. Its sole total decision surface:
+     - `decideMember :: StringFederation w -> DatraString -> Decision w`
+     - `decideSubset :: StringFederation a -> StringFederation b -> Decision ()`
+     - `decideOverlap :: StringFederation a -> StringFederation b -> Decision DatraString`
+     - `cardinality :: StringFederation w -> CardinalityWitness DatraString`
+     - `isPrivate :: StringFederation w -> Decision ()`
+     - `decideUnambiguousConcat :: [StringLang] -> Decision ()`
+   - `app/Evaluation/Declaration/Admission.hs` and `app/Evaluation/Function/Generics.hs` cannot construct or mutate internal fields; they use `declarationSkeletonFederation` (preserving $O(1)$ lazy refutation without forcing capture schemas) and `eraseFederationWitness`.
+5. **Catamorphism / Eliminator for Template Compilation (`compileStringTemplate`)**:
+   - One parameterized fold `compileStringTemplate :: Monad m => (Expression -> m (TemplatePiece a)) -> NonEmpty (StringTemplateInterpolation Expression) -> m (CompiledTemplate a)` replaces all 4 duplicated segment walkers in `app/` (`Expression/StringTemplate.hs`, `Declaration/Branch.hs`, `Inverse.hs`, `Scope.hs`), guaranteeing uniform literal coalescing and constant folding across expressions, declaration branches, and inverses.
+6. **Single-Authority Bidirectional `StringCodec` (Partial Prism + `StringLang` + Ordinal)**:
+   - One record `(codecLanguage :: StringLang, codecEncode, codecDecode, codecOrdinal, codecInjective)` compiled by `codecForDomain :: InterpretedValue -> Maybe StringCodec` is the **sole** classifier for interpolatable domains.
+   - `EitherForm` unions compose algebraically via `unionCodec` (taking `LangUnion`, proving disjointness via `decideOverlap`, dispatching decode by membership, and summing ordinals), unifying all 4 previously diverging capture classifiers into one projection.
+7. **Pruned `DatraTypes.hs` Public Surface**:
+   - Remove all raw/internal string re-exports from `DatraTypes.hs` (`asciiStringFromInterpretedMap`, `StringImage (..)`, `EvaluatedStringTemplateSegment (..)`, `CanonicalAsciiString`, `withStringTemplatePlan`, `toStringValue`, `templateValue`, `stringConversionIsIdentity`, `mapStringImage`, `StringFederationOverlap`, `finiteIdentifierFederationMembers`, `decideStringNameOverlap`, `evalValues` unless retained as a thin codec wrapper). `app/` communicates with strings strictly through `DatraTypes.Strings`.
 
 ### Decision Principles for the String Refactor
 
-Every design and implementation choice in Phase 1A must satisfy these rules:
-
-1. **One Algebraic Authority Per Responsibility**:
-   - **String set algebra (`StringLang`)**: Membership, emptiness, inclusion (`of`), extensional equality (`==`), disjointness with shortest witness (`|`, `OverlappingNames`), exact deduplicated cardinality/witnesses, privacy (`_`-prefix), and unambiguous concatenation all flow through one `StringLang` engine. No caller may inspect prefix/suffix/allowed-character heuristics or manually recurse over string `InterpretedValue` shapes.
-   - **Interpolation & capture decoding (`StringCodec`)**: Forward interpolation text, inverse capture decoding, domain `StringLang`, and ordinal family all come from one codec table. Expression templates, declaration branch templates, lookup queries, and `evalValues` must agree on every domain.
-   - **Validated byte boundary (`0..255`)**: Every concrete string enters through one validated construction boundary. No internal bypass constructor (`makeAsciiString`) may remain exported.
-   - **Single lexical & rendering authority**: Character predicates (`isAsciiCharacter`, `isIdentifierValue`), escape sequences (`ConcreteSyntax`), hardcoded builtin/limit names (`AST/Reserved`), and `renderValuePresentation` each live in one place in `src/DatraLanguage/` or `src/DatraTypes/`.
-2. **Delete Old Paths in the Same PR (Zero Coexistence)**:
-   - Never keep an old constructor, fallback branch, heuristic helper, or orphaned module alongside its replacement. When `StringLang` lands, `Specification/String.hs`, `StringImage`, and `TemplateForm` are deleted in the same PR; when `StringCodec` lands, `AtomicSpellingShape`, `verifySpellingDisjoint`, `decimalBoundary`, `templateStringImage`, and `supportedCapture` are deleted in the same PR.
-3. **Strict Projection Separation**:
-   - **Semantic identity** (`ValueSemantics`/`CanonicalResult`), **semantic interpolation text** (`StringCodec`), and **surface/diagnostic presentation** (`Presentation.hs` / `DeclarationPresentation`) must never bleed into one another. `DeclarationPresentation` is strictly an output projection and must never alter evaluated string values, template keys, or error payloads.
-4. **Extensionality & Law Preservation Over Representation Artifacts**:
-   - Two string federations denoting the same set of strings (e.g. `("a", ("b", Str))` vs `("ab", Str)`, `$"%(0 | 1)"` vs `"0" | "1"`, `$"%Nat"` vs `NaturalLiteral`, `""` vs empty list once settled) must agree under `of`, `==`, `|`, and concatenation. Subfederation and disjointness must dispatch string-producing pairs to `StringLang` **before** structural slot-count (`structuralSlotOrdinal`), `CoalizationForm`, `sequenceOperands`, or `ConcatenatedAtlasMapFederation` rules.
-   - Soundness over optimism: every positive proof (`CardSingleton`, `DisjointnessProved`, `DecisionProved`, unambiguous concatenation) must be sound across finite and transfinite domains; fuel exhaustion or `LangOpaque` degrades cleanly to `DecisionUndecidable`, never to false refutation or false proof.
-5. **Preserve Structural AST & Grouping Across Phases**:
-   - Do not eagerly explode template syntax into exponential Cartesian products at parse time or erase lexical grouping; preserve structured template ASTs and evaluate/expand lazily at semantic demand.
-6. **Net LoC Reduction as a Hard Quality Bar**:
-   - Phase 1A targets **~1,100–1,350 net production LoC removed** (~1,885–2,035 LoC deleted/replaced vs ~640–780 LoC added across `StringLang`, `CardinalityWitness`, `StringCodec`, and thin hooks). Any helper or type that does not eliminate more duplicated/ad hoc code than it introduces requires explicit justification.
-7. **Settle Genuine Semantic Invariants Explicitly & Lock Them With Laws**:
-   - Whenever two plausible semantic contracts produce different observable outcomes on a small input, settle the contract explicitly before coding, encode the law directly in the core types/decision procedures, and pair positive and negative regression tests independently of `std.datra`.
+1. **One Algebraic Authority Per Responsibility**: `StringLang` owns string sets; `StringCodec` owns semantic interpolation/decoding; `DatraByte`/`NonEmptyDatraString` own concrete bytes/strings; `DatraLanguage` owns lexical/escape/reserved-name rules.
+2. **Delete Old Paths in the Same PR (Zero Coexistence)**: Never preserve superseded constructors, heuristic helpers, compatibility branches, or orphaned modules alongside their replacements.
+3. **Strict Projection Separation**: Keep semantic identity (`CanonicalResult`), semantic interpolation text (`StringCodec`), and surface/diagnostic rendering (`Presentation.hs` / `DeclarationPresentation`) strictly distinct and enforced by acyclic imports.
+4. **Extensionality & Soundness Over Representation Artifacts**: Dispatch string-producing pairs to `StringLang` **before** `structuralSlotOrdinal`, `CoalizationForm`, `sequenceOperands`, or `ConcatenatedAtlasMapFederation` rules. Fuel exhaustion or `LangOpaque` degrades cleanly to `DecisionUndecidable`, never false proof or false refutation.
+5. **Preserve Structural AST & Grouping Across Phases**: Preserve structured template syntax instead of exploding `|`/`?` into exponential Cartesian products at parse time.
+6. **Net LoC Reduction as a Hard Quality Bar**: Phase 1A targets **~1,350–1,600 net production LoC removed** (~2,110–2,260 LoC deleted/replaced vs ~640–780 LoC added across `DatraTypes.Strings.*` and thin hooks).
+7. **Lock Every Invariant With Positive & Negative Controls**: Test every invariant independently of `std.datra` (plus `std.datra` integration) with both positive admissions and negative refutations.
 
 ---
 
-### Open Semantic Invariants to Settle Before Implementing Phase 1A
+### Encoded Semantic Invariants
 
-The audit surfaced 9 genuine semantic choices where current code is internally contradictory or under-specified. Each choice should be locked down (and encoded as a law in Phase 1A tests) before the corresponding PR:
+These 9 settled contracts are encoded directly in `DatraTypes.Strings` and verified by the Phase 1A regression matrix:
 
-1. **Empty string `""` vs. empty list/map `()`** *(Critical — impacts `PR 1A.1`)*:
-   - **Current contradiction**: `Str := >< (List Char)` where `List T := fun (() | (T; this))`, so logically `""` is the empty list `()`. Today both `"" of Str` and `() of Str` are `true`, `len "" = len () = 0`, `"" !? f = () !? f = nothing`, and `"a" , () = "a"`; yet `"" = ()` is `false`, `isEmptyMap "" == False`, `"" , (1; 2)` fails to reduce to `(1; 2)` (corrupting `MapSemantics` components), and `() + 3 = 3` (`Numerical.hs:368, 421`) while `"" + 3` fails.
-   - **Small distinguishing examples**: `"" = ()`, `"" of List Bool`, `"" , (1; 2)`, `"" + 3`, `canonicalValueText ""`.
-   - **Options**:
-     - **(A — Recommended) Semantic unity (`""` IS `()`)**: `""` has canonical empty-map semantics (`isEmptyMap "" == True`, `"" = ()` is `true`, `"" of List T` is `true` for all `T`, `"" , x = x` and `x , "" = x` universally). Keep `""` surface presentation via `ValuePresentation` only if `"\"\""` rendering is desired when constructed from a string literal; decide separately whether `() + 3 = 3` (empty map as ordinal `0`) applies to `""` or whether `0` and `()` are distinct in arithmetic.
-     - **(B) Nominal/distinct empty string**: `""` is strictly a string (distinct from `()`), in which case `() of Str` must become `false` and `"" , ()` / `() , ""` must not silently coerce. (Breaks `Str := >< (List Char)` unless `List` is not the carrier of `Str`.)
-2. **`Char` (`0..255`) vs. 1-character string (`"a"`) vs. string indexing (`"abc"[0]`)** *(Critical — impacts `PR 1A.1`)*:
-   - **Current contradiction**: `Char := Datra.Char` (`0..255` `Natural`), so `97 of Char = true` and `"a" of Char = false`; `makeAsciiString "abc"` stores `[Natural 97, 98, 99]` in `InterpretedMap` and `orderedAtlasMapView`; YET `finishAccess` (`Access.hs:430–434`) wraps any finite slice of `AsciiStringForm` back into `AsciiStringForm`, so `"abc"[0] = "a"` (`"abc"[0] of Char = false`, violating `x of List T => x[0] of T`!), while `(97; 98; 99) of Str = true` yet `"abc" = (97; 98; 99)` is `false`.
-   - **Small distinguishing examples**: `"abc"[0]`, `"abc"[0] of Char`, `"a" of Char`, `97 of Char`, `"a" = 97`, `Str | Nat` disjointness.
-   - **Options**:
-     - **(A — Recommended) `Char` is a distinct 1-byte character domain (1-char string = `Char`, disjoint from `Nat`)**: `"a" of Char = true`, `97 of Char = false`, `"abc"[0] = "a"` (`of Char = true`), `"abc" = >< ("a"; "b"; "c")`, `Str := >< (List Char)` holds extensionally, `"abc" of List Nat = false`, and `Str | Nat` is disjoint on all nonempty strings. Byte-code conversion (`ord`/`chr`) becomes an explicit operation rather than silent identity with `Nat`.
-     - **(B) `Char` remains `0..255` (`Natural`) and `"abc"[0] = 97`**: Fix `finishAccess` so singleton index access on `AsciiStringForm` yields `Char` (`97`), while range access `"abc"[0..1]` yields `"a"`. Note: under Atlas singleton-sequence erasure (`T; () = T`), if `"a" = 97`, `Str` and `Nat` overlap on `0..255`, breaking `Str | Nat` unions unless strings carry a distinct semantic tag (which breaks extensional `Str := >< (List Char)`).
-     - **(C) `Str` is a primitive byte-sequence carrier distinct from `List Char`**: `"abc"[0] = "a"`, `97 of Char = true`, `(97; 98; 99) of Str = false`, `"abc" of List T = false` (except 1-element `List Str`). Requires redefining `Str` in `std.datra` rather than `>< (List Char)`.
-3. **Out-of-bounds singleton access on empty strings/maps (`""[0]`, `()[0]`)** *(impacts `PR 1A.1`)*:
-   - **Current behavior**: `Access.hs:495` short-circuits `sourceOrderType == 0 -> Right emptyInterpretedMap` before `validateAccessSelection`, so `""[0]` returns `""` instead of `AccessRejected`.
-   - **Recommendation**: Reject out-of-bounds singleton index access (`""[0]` -> `AccessRejected`) while keeping range slicing (`""[0..0]`, `""[0..+]`) clipping cleanly to empty.
-4. **String concatenation with `Char`, empty maps, other maps, and non-total templates** *(impacts `PR 1A.1`)*:
-   - **Small distinguishing examples**: `"a" , "b"`, `"a" , ()`, `"" , (1; 2)`, `"a" , 98`, `"%Nat" , "%Nat"`, `NaturalLiteral , NaturalLiteral`.
-   - **Recommendation**: Concatenation of any two string-producing federations (concrete strings, templates, `NaturalLiteral`, `Str`, `InhabitedStr`, `Char` under Option 2A) produces a string federation governed by `StringLang` concatenation (fixing `"%Nat" , "%Nat"` and `NaturalLiteral , NaturalLiteral`); empty map/string is the universal neutral element under Option 1A; mixing strings with non-string maps produces ordinary map concatenation without silent coercion.
-5. **Interpolation of `IdentifierExpression` (`"%($up)"` vs. `"%($up | $down)"`)** *(impacts `PR 1A.2`)*:
-   - **Current contradiction**: `"%($up)"` evaluates to `"$(up)"` (singleton via `constantStringText` -> broken `Presentation.hs:52–53`), while `"%($up | $down)"` evaluates to `"up" | "down"` (via `captureNameText`).
-   - **Recommendation**: Both singleton and union `IdentifierExpression` interpolation use `StringCodec` and project to the identifier's underlying text (`"up"`), keeping `$up` strictly for surface source presentation (`Presentation.hs`).
-6. **`DeclarationPresentation` vs. semantic interpolation (`let five := 5; "%five"`)** *(impacts `PR 1A.2`)*:
-   - **Current contradiction**: `constantStringText` calls `canonicalValueText`, which prefers `DeclarationPresentation`, so `"%five"` evaluates to `"five"` while inside `"%Int"` it evaluates to `"5"`.
-   - **Recommendation**: String interpolation ALWAYS projects semantic value via `StringCodec` (`"%five"` == `"5"`). `DeclarationPresentation` is strictly for user-facing / diagnostic / `@val` presentation.
-7. **Lexical scope of `IdentifierExpression` (`$("a b")` and `"%(0 | true)"`)** *(impacts `PR 1A.2`)*:
-   - **Current contradictions**:
-     - `interpretIdentifierExpression` admits `$("a b")` (arbitrary ASCII string), `captureSpellingShapes` admits it, yet `decodeTemplateCapture` rejects `"a b"` via `isIdentifierValue`.
-     - `ToString.supportedCapture` rejects singleton-in-union captures like `"%(0 | true)"`, `"%(0 | 1)"`, `"%(nothing | 1)"`, `"%(Infinity | -Infinity)"`, whereas `TemplateNames.hs` already handles them.
-   - **Recommendation**: Allow any valid 8-bit ASCII string in `$("...")` (matching Datra's general string-keyed identifiers such as `$"a b" := 1` and removing the spurious `isIdentifierValue` guard in `decodeTemplateCapture` while keeping `SimpleIdentifierString` strictly for validated bare identifiers); admit any finite union of `StringCodec`-supported total or federated domains uniformly.
-8. **Fate of `Evaluation/Eval.hs` (`evalValues`)** *(impacts `PR 1A.2`)*:
-   - **Current state**: Zero production callers in `src/` or `app/` (only 3 test callers in `DatraInterpretingTests.hs`); broken on total non-string targets (indexes char 1 of `"7"` / `"77"`).
-   - **Recommendation**: If `evalValues` is a planned host primitive for typed string decoding, rewrite it in ~10 LoC directly on `StringCodec` + `CardinalityWitness` (removing `templateValue` and char-1 indexing); if it is superseded by `specifyValues` against string templates, delete `Eval.hs` and migrate its 3 tests to template specification.
-9. **Backtick literal template representation (`app/StringParsing.hs`) & `SyntaxCapture` AST shapes** *(impacts `PR 1A.3`)*:
-   - **Current state**: `StringParsing.hs` expands backtick `|`/`?` templates into an exponential Cartesian product at parse time (269 LoC), erasing grouping/round-trip structure and duplicating `DependentDeclaration.hs:86–115`; `SyntaxCapture.hs:111–112` accepts bare `IdentifierReference` for `DependentArgumentAST` (contradicting `DatraTypesTests.hs:547–549`) and rejects `$x` for `IdentifierExpressionAST`.
-   - **Recommendation**: Represent backtick templates structurally (preserving `|` and `?` grouping without parse-time Cartesian blowup) or unify on a single branch-expansion utility shared with `DependentDeclaration.hs` if eager branch lists remain required; fix `SyntaxCapture` so `DependentArgumentAST` requires an actual dependent argument / assignment (unwrapping `SyntaxBoundary`) and `IdentifierExpressionAST` accepts `IdentifierExpression` / `AsciiStringLiteral` / `StringTemplate` / `IdentifierReference` consistently.
+1. **Empty string `""` IS empty list/map `()`**: `stringValue ""` normalizes to `emptyMapValue` (`isEmptyMap "" == True`, `"" == ()`, `"" of List T` for all `T`, `"" of Str`, `not ("" of InhabitedStr)`, `"" , x == x` and `x , "" == x` universally, `len "" == 0`, `"" !? f == nothing`, `stringLanguageOf () = Just (LangLiteral "")`). Surface rendering of string literals retains `"\"\""` via `ValuePresentation` without altering canonical identity.
+2. **`Char` is a distinct 1-byte character domain (length-1 `NonEmptyDatraString`, disjoint from `Nat`)**: `"a" of Char`, `not (97 of Char)`, `"abc"[0] == "a"` (`of Char`), `"abc" == >< ("a"; "b"; "c")`, `"abc" of List Char`, `"abc" of List Str`, `not ("abc" of List Nat)`, `not ("abc" of List Bool)`, `not ("abc" of List Never)`, and `"a" | 97` is disjoint. Byte-code conversion (`ord`/`chr`) is explicit rather than silent identity with `Nat`.
+3. **Out-of-bounds singleton access rejects (`""[0]`, `()[0]` → `AccessRejected`)**: `Access.hs:495` validates singleton index selections on 0-length maps/strings instead of silently returning empty, while range slicing (`""[0..0]`, `""[0..+]`, `"abc"[2..2]`) clips cleanly to empty.
+4. **String concatenation closure**: Concatenating any two string-producing federations (concrete strings, `Char`, templates, `NaturalLiteral`, `Str`, `InhabitedStr`, unions) stays closed in `StringLang` concatenation (admitting `"%Nat" , "%Nat"` and `NaturalLiteral , NaturalLiteral`); empty map/string is the universal neutral element; mixing strings with non-string maps yields ordinary map concatenation without silent coercion.
+5. **Uniform `IdentifierExpression` interpolation**: Both `"%($up)"` and `"%($up | $down)"` interpolate via `StringCodec` to `"up"` / `("up" | "down")`, while `Presentation.hs` renders `$up` as `"$up"` (fixing the `"$(up)"` bug).
+6. **Purely semantic interpolation (zero `DeclarationPresentation` leakage)**: `let five := 5; "%five"` evaluates to `"5"` (enforced by `Codec` never importing `Presentation.hs`).
+7. **General 8-bit `IdentifierExpression` & uniform union captures**: `$("a b")` is valid for any 8-bit `NonEmptyDatraString` (dropping `decodeTemplateCapture`'s spurious `isIdentifierValue` guard while keeping `SimpleIdentifierString` strictly for validated bare identifiers); any finite union of `StringCodec`-supported total or federated domains (`"%(0 | true)"`, `"%(0 | 1)"`, `"%(nothing | 1)"`, `"%(Infinity | -Infinity)"`) is admitted uniformly.
+8. **`evalValues` (`Evaluation/Eval.hs`)**: Rewrite in ~10 LoC directly on `StringCodec` + `CardinalityWitness` (or retire if unused by host primitives), eliminating dead `templateValue`, char-1 indexing, and `canonicalValueText` fallback.
+9. **Structured backtick templates & consistent `SyntaxCapture` AST shapes**: Replace parse-time Cartesian explosion in `app/StringParsing.hs` with structured grouping (or one shared branch expander with `DependentDeclaration.hs`), require actual dependent arguments/assignments (unwrapping `SyntaxBoundary`) for `DependentArgumentAST`, and accept `IdentifierExpression` / `AsciiStringLiteral` / `StringTemplate` / `IdentifierReference` consistently in `IdentifierExpressionAST`.
 
 ---
 
-### Stale-Pathway Removal Manifest & LoC Budget
+### Complete Removal, Absorption & Migration Manifest
 
-Every item below is deleted or replaced in place during Phase 1A (never left behind as a fallback):
+All `src/DatraTypes/` modules have **zero** LiquidHaskell annotations or `datra-lean/` references, so every deletion below is safe w.r.t. Lean–LiquidHaskell alignment.
 
-| Subsystem / File(s) | Stale / Duplicated Symbols & Pathways to Remove | Est. LoC Removed | Target PR |
+| Subsystem / File(s) | Stale / Superseded Code to Delete or Absorb | Est. LoC Removed | Target PR |
 |---|---|---:|---|
-| `src/DatraTypes/Strings/AsciiMap.hs`, `AsciiString.hs` (+ `.cabal` & dead tests) | Entire unused core `AsciiMap`/`AsciiString` stack (0 production callers, 0 Lean-alignment refs) | 358 (+104 test) | `PR 1A.1` |
-| `src/DatraTypes/Identifiers/SimpleIdentifierType.hs`, `DependentArgumentType.hs` (+ `.cabal`) | Orphaned identifier-type modules (0 production callers) | 98 | `PR 1A.1` |
-| `Evaluation/ToString.hs`, `Value.hs`, `Value/Semantics.hs`, `Specification/Projection.hs`, `String.hs`, `Composition.hs`, `Federation/Structure.hs`, `Map.hs`, `ResultContract.hs`, `RangeSelection.hs`, `DatraTypes.hs` | Dead `TemplateForm`, `templateValue`, `templateHoles`, `combineHoles`, `TemplateSemantics`, `CanonicalTemplate`, and 11 dead arms | ~110 | `PR 1A.1` |
-| `Evaluation/Specification/String.hs` (422) + `Specification/Decision.hs` (`StringImage`, 17) | All 10 ad hoc recursive string traversals, dead `federationProducesStrings`, dead `isNaturalLiteralType` arm, dead `selectCharacters`/`selectConcatenatedCharacters`, exponential `listSplits`, heuristic `decideStringImageOverlap` | 439 | `PR 1A.1` |
+| `src/DatraTypes/AtlasMapFederations/AtlasMapSubfederation.hs` (30), `SpecificationOperator.hs` (188), `Ellipses/EllipsisInsertion.hs` (9) (+ `.cabal`) | 100% unreachable modules (0 callers in `src/`, `app/`, `test/`) | 227 | `PR 1A.1` |
+| `src/DatraTypes/Strings/AsciiMap.hs` (88), `AsciiString.hs` (270) (+ `.cabal` & dead tests) | Unused legacy string stack (0 production callers) | 358 (+104 test) | `PR 1A.1` |
+| `src/DatraTypes/Identifiers/SimpleIdentifierType.hs` (34), `DependentArgumentType.hs` (64) (+ `.cabal`) | Orphaned identifier-type modules (0 production callers) | 98 | `PR 1A.1` |
+| `Evaluation/Value.hs`, `Value/Semantics.hs`, `Construction.hs`, `Access/RangeSelection.hs`, `Specification/Projection.hs`, `DatraTypes.hs`, `Map.hs`, `ResultContract.hs`, `Federation/Structure.hs`, `Composition.hs` | Dead `TemplateForm`/`templateValue`/`templateHoles`/`combineHoles`/`TemplateSemantics`/`CanonicalTemplate` + 11 dead arms; unvalidated `makeAsciiString`; `asciiStringFromInterpretedMap`; `RangeSelection` `ord` mapping; `EvaluatedStringTemplate` & `StringTemplateAtlasMapFederation` escape hatches; raw `DatraTypes.hs` string re-exports | ~215 | `PR 1A.1` |
+| `Evaluation/Specification/String.hs` (422) + `Specification/Decision.hs` (`StringImage`, 17) | Entire ad hoc string-federation/image module (10 recursive traversals, dead `federationProducesStrings`, dead `isNaturalLiteralType`, dead `selectCharacters`, exponential `listSplits`) | 439 | `PR 1A.1` |
 | `Evaluation/ValueImage.hs`, `Evaluation/Either.hs`, `DatraTypes.hs` | `domainDistinctRepresentatives`, `templateDistinctRepresentatives`, `federationRepresentative`, manual `EitherForm` string-overlap distribution, `naturalLiteralTypeValue` hand-rolled `validate` + fake `ToStringForm` `staticTarget` | ~104 | `PR 1A.1` |
-| `Evaluation/TemplateNames.hs`, `Evaluation/ToString.hs`, `Evaluation/Numerical.hs`, `Evaluation/Eval.hs` | `AtomicSpellingShape`, `proveStructuralInjectivity`, `verifySpellingDisjoint`, `decimalBoundary`, `templateStringImage`, `captureAllowed`, `supportedCapture`, duplicate `decodeTemplateCapture`/`captureOrdinalFamily` dispatch, duplicate `domainIncludes*Infinity` vs `integerLimitNameImage`, `ToStringForm`/`ToStringSemantics` split, broken `evalValues` plumbing | ~450 | `PR 1A.2` |
-| `app/Evaluation/Expression/StringTemplate.hs`, `Declaration/Branch.hs`, `Inverse.hs`, `Scope.hs`, `Expression/Template.hs`, `Function/Generics.hs`, `Expression/Lookup.hs` | 4-way duplicated template-segment walking, `canonicalDeclarationDescriptorText`, ad hoc `prepareGenericBinders` string normalization, narrow `Lookup` string dispatch | ~120 | `PR 1A.2` |
-| `DatraLanguage/Identifier.hs`, `Evaluation/IdentifierErasure.hs`, `Pretty.hs`, `AST/Source.hs`, `Diagnostics/Locales/*`, `Evaluation/SyntaxCapture.hs`, `app/Parsing.hs`, `app/StringParsing.hs` | Dead `splitDecimalIntegerPrefix`, redundant `IdentifierErasure.hs` alias, `Parsing.hs` `templateConcatenation`, `StringParsing.hs` `\?` escape & duplicated `join`/parse-time Cartesian expansion, duplicate `expressionStringLiteral` / `renderValuePresentation` / `isAsciiCharacter` / hardcoded `"Infinity"`/`"-Infinity"`/`"up"`/`"down"`/`"Str"`, `SyntaxCapture` `EitherForm` list heuristic & dummy `AtlasMap []` probe | ~250–355 | `PR 1A.3` |
-| **Totals** | **~1,885–2,035 LoC removed/replaced vs. ~640–780 LoC added (`StringLang` ~320, `CardinalityWitness` ~90, `StringCodec` ~160, hooks ~140)** | **Net: −1,100 to −1,350 LoC** | **Phase 1A** |
+| `Evaluation/TemplateNames.hs` (573), `Evaluation/ToString.hs` (108), `Evaluation/Numerical.hs` (38), `Evaluation/Eval.hs` (28) | Absorbed into `DatraTypes.Strings.Internal.{Template,Codec}`: deletes `AtomicSpellingShape`, `proveStructuralInjectivity`, `verifySpellingDisjoint`, `decimalBoundary`, `templateStringImage`, `captureAllowed`, `supportedCapture`, duplicate `decodeTemplateCapture`/`captureOrdinalFamily`, duplicate `domainIncludes*Infinity` vs `integerLimitNameImage`, `ToStringForm`/`ToStringSemantics` | ~450–500 | `PR 1A.2` |
+| `app/Evaluation/Expression/StringTemplate.hs`, `Declaration/Branch.hs`, `Inverse.hs`, `Scope.hs`, `Expression/Template.hs`, `Function/Generics.hs`, `Expression/Lookup.hs`, `Declaration/Admission.hs` | 4-way duplicated template-segment walking, `canonicalDeclarationDescriptorText`, direct `StringImage` construction/mutation (`skeletonImage`, `prepareGenericBinders`), raw `CanonicalAsciiString` matching | ~140 | `PR 1A.2` |
+| `DatraLanguage/Identifier.hs`, `Evaluation/IdentifierErasure.hs`, `Pretty.hs`, `AST/Source.hs`, `Diagnostics/Locales/*`, `Evaluation/SyntaxCapture.hs`, `app/Parsing.hs`, `app/StringParsing.hs` | Dead `splitDecimalIntegerPrefix`, redundant `IdentifierErasure.hs`, `Parsing.hs` `templateConcatenation`, `StringParsing.hs` `\?` escape & parse-time backtick Cartesian expansion / duplicated `join`, duplicate `expressionStringLiteral` / `renderValuePresentation` / `isAsciiCharacter` / hardcoded `"Infinity"`/`"-Infinity"`/`"up"`/`"down"`/`"Str"`, `SyntaxCapture` `EitherForm` heuristic & dummy `AtlasMap []` probe | ~250–355 | `PR 1A.3` |
+| **Phase 1A Totals** | **~2,110–2,260 LoC removed/replaced vs. ~640–780 LoC added (`DatraTypes.Strings.*` + `CardinalityWitness` + hooks)** | **Net: −1,350 to −1,600 LoC** | **Phase 1A** |
+
+*(Out-of-scope follow-up audit note: `DependentTypes.hs` (73 LoC), `MapOperators.hs` + `ExpansionOperator.hs` (186 LoC), and 6 `NumericalOperators/*.hs` modules (479 LoC) also have 0 `app/` callers and are only imported by `test/DatraTypesTests.hs` — 738 LoC total; keep separate from Phase 1A and evaluate in a dedicated post-Phase-1A cleanup if their algebraic law tests are superseded.)*
+
+#### `src/` & `app/` Migration Boundary Map
+Every remaining consumer migrates to the opaque `DatraTypes.Strings` facade:
+- **`src/DatraTypes/`**: `Evaluation/Map.hs` (`tryConcatStringValues`), `Evaluation/Access.hs` (`accessStringValue` / `indexStringValue` / `sliceStringValue`), `Evaluation/Access/RangeSelection.hs` (`ordinarySource []` for strings), `Evaluation/Either.hs` (dispatch `stringFederationOf` before `structuralSlotOrdinal` + `decideOverlap` + `functionSyntaxEquivalent`), `Evaluation/Specification/{Composition,Subfederation,Federation,Projection}.hs` & `TypeFamily/Structural/Subfederation.hs` (dispatch `stringFederationOf` via `decideSubset`/`decideMember`), `Evaluation/Identifier.hs` (opaque string/identifier helpers), `Evaluation/Overload.hs` (`isPrivate` + `cardinality`), `Evaluation/ResultContract.hs` (`StringFederation`), `Evaluation/ValueImage.hs` (`CardinalityWitness` + `stringTemplateSlotInverter`), `Evaluation/Presentation.hs` (`stringToSourceLiteral`), `DatraTypes.hs` (`listTypeValue` validates `Char` / `StringLang` elements; host `Char`/`NaturalLiteral`/`parse_natural_body` re-exported from `DatraTypes.Strings`).
+- **`app/`**: `DatraHost.hs` (wire host builtins from `DatraTypes.Strings`), `Evaluation/Expression.hs` (`stringValue`; `unconsList` uses `accessValues` closed on strings), `Evaluation/Expression/Recursion.hs` (`fun ("hi:", this)` relies only on `interpretedMapFinalOrderType`, `concatenateValues`, and `accessValues` staying closed on `NonEmptyDatraString`), `Evaluation/Expression/StringTemplate.hs` & `Declaration/Branch.hs` & `Inverse.hs` & `Scope.hs` (`compileStringTemplate`), `Evaluation/Expression/Lookup.hs` (`matchStringQuery`), `Evaluation/Identifier.hs` (`extractIdentifierString`), `Evaluation/Declaration/Admission.hs` (`declarationSkeletonFederation`), `Evaluation/Function/Generics.hs` (`genericNameFamilyFromValue`), `SyntaxRewriting/Capture.hs` (`stringFederationOf` / `stringValue`).
 
 ---
 
-### PR 1A.1 — Core Soundness Fixes, Dead-Code/Orphan Deletion, 256-Bit `StringLang` & `CardinalityWitness`
+### PR 1A.1 — Sealed `DatraTypes.Strings` Core, Dead-Code/Orphan Deletion, `StringLang`, `CardinalityWitness` & Soundness Fixes
 
 - **Restore `datra-types-test` (`test/DatraTypesTests.hs:1578–1594`)**: Update `withAtlasMorphismImage` call site to 1-arg `OwnedAtlasInsertion` (`ownedInsertionTarget` / `ownedInsertionMapping`) so `datra-types-test` compiles and verifies this PR.
 - **Assertive dead-code & orphan deletion**:
-  - Delete `src/DatraTypes/Strings/AsciiMap.hs`, `src/DatraTypes/Strings/AsciiString.hs`, `src/DatraTypes/Identifiers/SimpleIdentifierType.hs`, and `src/DatraTypes/Identifiers/DependentArgumentType.hs` (remove from `datra-haskell.cabal` and delete their unused unit tests in `test/DatraTypesTests.hs:966–980, 1802–1894`).
-  - Delete unreachable `TemplateForm` (`Value.hs:957`), `TemplateSemantics`, `CanonicalTemplate`, `ToString.templateValue`, `Projection.templateHoles`/`combineHoles`, and all 11 dead branches across 10 modules (migrating `test/DatraTypesTests.hs:562` to test `provedStringTemplateValue`).
-- **Single 8-bit byte authority (`0..255`) & sealed string construction**:
-  - Export one `asciiCardinality = 256` / `maxAsciiCode = 255` / `isAsciiByte` authority used across all sites (`DatraLanguage/Identifier.hs`, `Pretty.hs`, `DatraTypes.hs`, `Evaluation/Construction.hs`, `Evaluation/Value.hs`, `Evaluation/StringLang.hs`).
-  - Remove the exported unvalidated `makeAsciiString` bypass (`Evaluation/Construction.hs:60–85`, currently bypassed at 14 sites across 8 modules) so every concrete `AsciiString` is validated (`< 256`) at construction.
+  - Delete 7 dead modules + `.cabal` entries: `Strings/AsciiMap.hs`, `Strings/AsciiString.hs`, `Identifiers/SimpleIdentifierType.hs`, `Identifiers/DependentArgumentType.hs`, `AtlasMapFederations/AtlasMapSubfederation.hs`, `AtlasMapFederations/SpecificationOperator.hs`, `Ellipses/EllipsisInsertion.hs` (and dead `AsciiMap`/`AsciiString` tests in `test/DatraTypesTests.hs:966–980, 1802–1894`).
+  - Delete unreachable `TemplateForm` (`Value.hs:957`), `TemplateSemantics`, `CanonicalTemplate`, `ToString.templateValue`, `Projection.templateHoles`/`combineHoles`, and all 11 dead branches across 10 modules (migrating `test/DatraTypesTests.hs:562` to test `CompiledStringTemplate`).
+- **Introduce Cabal-hidden `Strings.Internal.{Byte,Text,Lang}` + `Strings.Value` + exposed `DatraTypes.Strings` facade**:
+  - `DatraByte` (`Word8`), 256-bit `CharSet` (4 × `Word64`), opaque immutable `NonEmptyDatraString` (`ShortByteString`, len ≥ 1), and `DatraString` (`Empty | NonEmpty NonEmptyDatraString`).
+  - Remove `AsciiStringForm String`, `CanonicalAsciiString String`, `makeAsciiString`, `asciiStringFromInterpretedMap`, and `RangeSelection.hs`'s `ord` mapping.
+  - Encode Invariants #1–#4: `""` → `emptyMapValue` (with `ASTPresentation (AsciiStringLiteral "")`), length-1 `NonEmptyDatraString` = `Char` (disjoint from `Nat`), `indexStringValue` / `sliceStringValue` (rejecting `""[0]`, returning `"a" of Char` for `"abc"[0]`, keeping `fun ("hi:", this)` closed), and `tryConcatStringValues`. Update `test/DatraInterpretingTests.hs:786–800` (`testLiteralsAndArithmetic`) for `Char` elements.
 - **Fix critical nullary `DependentSumSemantics` / `CanonicalDependentSum` soundness bug (`Value/Semantics.hs:145, 204, 259`; `Value.hs:1804–1815`)**:
-  - Parameterize `DependentSumSemantics` / `CanonicalDependentSum` by `DependentSumStructure` (carrying distinct tags for `CharacterDependentSum`, `NaturalLiteralDependentSum`, element semantics for `ListDependentSum` / `StreamDependentSum`, and non-comparable `OpaqueDependentSum` for generic existentials).
-  - Unblocks previously dead covariant `ListDependentSum` / `StreamDependentSum` subfederation (`Specification/Subfederation.hs:80–93`) and stops `valuesProveEqual`, `==`, `|`, `~>`, and `finiteDependentSumView` from collapsing `Char`, `NaturalLiteral`, `List T`, `Stream T`, and `Str` vs `>< (List Nat)`.
-- **Unified Regular/Template String Language IR (`StringLang` + 256-bit `CharSet`)**:
+  - Parameterize `DependentSumSemantics` / `CanonicalDependentSum` by `DependentSumStructure` (distinct tags for `CharacterDependentSum`, `NaturalLiteralDependentSum`, element semantics for `ListDependentSum` / `StreamDependentSum`, and non-comparable `OpaqueDependentSum` for generic existentials), unblocking covariant `List`/`Stream` subfederation (`Specification/Subfederation.hs:80–93`) and fixing `Char /= NaturalLiteral`, `List Char /= List Nat`, `Str /= >< (List Nat)`.
+- **Unified Regular/Template String Language IR (`StringLang`) & Opaque `StringFederation`**:
   ```haskell
   data StringLang
     = LangEmpty
-    | LangLiteral String
+    | LangLiteral NonEmptyDatraString
+    | LangEmptyString                     -- {""} (identity of concat; represents () / "")
     | LangCharSet CharSet                 -- 256-bit (4 x Word64) Datra byte bitset
     | LangConcat [StringLang]
     | LangUnion [StringLang]
-    | LangRepeat Natural StringLang       -- L^{\ge k} (e.g. Str = LangRepeat 0 allAscii, InhabitedStr = LangRepeat 1 allAscii)
-    | LangOpaque (String -> Decision ())  -- fallback for arbitrary DependentSum predicates
+    | LangRepeat Natural StringLang       -- L^{\ge k} (e.g. Str = LangRepeat 0 allBytes, InhabitedStr = LangRepeat 1 allBytes)
+    | LangOpaque (DatraString -> Decision ())
   ```
-  - Single compiler `stringLanguageOf :: InterpretedValue -> Maybe StringLang` compiling `Never`, concrete strings, `Char`, `Str`, `InhabitedStr`, `List>=k Char`, `NaturalLiteral` (`"0" | [1-9][0-9]*`), `Nat`, `Int`, `IntLimit`, `IdentifierExpression`, `Bool`, `EitherForm`, `ConcatenatedMapForm`, `CoalizationForm`, `SpecificationForm`, `FederationSpecificationForm`, `StringTemplate`, and finite/half-infinite integer intervals (in $O(\log_{10} |N|)$ nodes, without enumeration) into `StringLang`.
-  - Replace payloadless `StringTemplateAtlasMapFederation` (`Value.hs:1600`) with a typed `StringFederationAtlasMapFederation` carrying its compiled `StringLang` (giving `naturalLiteralTypeValue` its real `StringLang` instead of a fake `ToStringForm` `staticTarget` and fixing `ResultContract.hs:28–29, 61–64`).
-  - Provide one Brzozowski-derivative engine over character equivalence classes (minterms, with a fuel guard returning `DecisionUndecidable`) deciding:
-    1. **Membership (`s ∈ L`)** in $O(|s|)$ (eliminating exponential $O(n^k)$ `listSplits` and `selectCharacters`; polymorphic `StringInterpolation/Exact.hs` continues to extract concrete template capture tuples).
-    2. **Intersection / Disjointness (`L1 ∩ L2 = ∅?`)** returning the shortest concrete overlap witness `String`.
-    3. **Inclusion (`L1 ⊆ L2`, i.e., `of`)** and **Extensional Equality (`L1 == L2`)** via $L_1 \cap \overline{L_2} = \emptyset$.
-    4. **Exact Deduplicated Cardinality & Witnesses** (`CardEmpty | CardFinite Natural [String] | CardInfinite String String`) — fixing duplicate concatenation members (`("a" | "ab"), ("bc" | "c")`) corrupting `captureOrdinalFamily` order types and giving guaranteed 2 distinct witnesses for infinite templates (`^$"_T%Nat"`).
-    5. **Privacy (`isPrivateLanguage`)**: `L ⊆ "_" · Σ*`, fixing `genericNameIsPrivate` on `$"_a%Nat" | $"_b%Nat"` and `Overload.hs:130–133`.
-    6. **Unambiguous concatenation**: product-automaton check on `L_0 · ... · L_k` (ready for `PR 1A.2`).
-    7. Fast conservative prefix/suffix/alphabet/length bounds when `LangOpaque` is present.
-- **String, collection, disjointness & subfederation soundness fixes wired directly to `StringLang`**:
-  - **Dispatch string-producing pairs to `StringLang` first**:
-    - In `Either.hs:167–169`: check `stringLanguageOf` **before** `structuralSlotOrdinal` (fixing `("a", NaturalLiteral) | "a0"`, `("a", ("b" | "c")) | "ab"`, `("a", NaturalLiteral) | Str`, and `("a", NaturalLiteral) | $"a%Nat"` falsely returning `DisjointnessProved`).
-    - In `TypeFamily/Structural/Subfederation.hs` & `Evaluation/Federation.hs:166–228`: dispatch `stringLanguageOf` pairs via `L1 ⊆ L2` **before** `CoalizationForm`, `sequenceOperands`, `ConcatenatedAtlasMapFederation`, and `decidePrimitiveSubfederation`. Fixes:
-      - `NaturalLiteral of ("a", NaturalLiteral)`, `$"%Nat" of ("a", $"%Nat")`, `Str of ("a", Str)` false proofs (`Structural/Subfederation.hs:115–122` treating concat as union).
-      - `$"x%(0..5)" of $"x%Nat"`, `$"%Nat" of $"%Int"`, `NaturalLiteral of $"%Nat"`, `$"a%(0 | 1)" == $"a%(1 | 0)"` false refutations (`Federation.hs:228`).
-      - `("a" | "b") of InhabitedStr`, `NaturalLiteral of InhabitedStr`, `$"a%Nat" of InhabitedStr` false refutations (`CoalizationForm`/`sequenceOperands` preceding source `EitherForm`).
-      - `("a", ("b", Str)) of ("ab", Str)` and `("a", $"b%Nat") of ("ab", $"%Nat")` false refutations (pointwise operand-count mismatch).
-      - `$"%(0 | 1)" of ("0" | "1")`, `$"%Nat" == NaturalLiteral`, `$"a%Nat" of NaturalLiteral`, `("1", NaturalLiteral) of NaturalLiteral` false undecidability.
-    - In `Specification/Subfederation.hs:100–105`: handle source `EitherForm` **before** `eitherContainsDependentSum` (fixing `("0" | false) of (NaturalLiteral | Bool)`) and use `dependentSumView` consistently.
-    - In `Federation.hs:41–164` (`decideFederationConcatenation`): admit string-federation concatenation (fixing `"%Nat" , "%Nat"` and `NaturalLiteral , NaturalLiteral`).
-    - Stop accepting strings against uncoalized `(Char; List Char)` without `CoalizationForm` (`Specification/String.hs:306–313` removed).
-  - **Fix `listTypeValue` ignoring `elementType` on strings (`src/DatraTypes/DatraTypes.hs:1094`)**: Delete the blind `AsciiStringValueKind -> pure ()` bypass; validate characters / `StringLang` alphabets against `elementType` per the settled Invariants #1 and #2 (rejecting `"abc" ~> List Bool`, `"abc" ~> List Int`, `"abc" ~> List Never`, and `$"x%Nat" ~> List Bool`, while preserving 1-element list fibre `"abc" ~> List Str` and valid `List Char` / `Str`).
-  - **Encode settled Invariants #1–#4**: Align `""` vs `()` (`isEmptyMap`, `Value/Semantics.hs`, `Map.hs`, `Overload.hs`, `ArgumentativeMap.hs`, `Function/Generics.hs`), `Char` vs `"abc"[0]` (`Access.hs:429–434`, `DatraTypes.hs:966–973`, `OrdinalIndexedFamily.hs`), `""[0]` out-of-bounds validation (`Access.hs:495`), and `Map.hs:269–273` string concatenation (eliminating `AsciiStringForm` -> `Natural` -> `InterpretedMap` -> `Char` round-trips).
+  - Single compiler `stringFederationOf :: InterpretedValue -> Maybe (StringFederation EvaluatedAtlasMapFederationMember)` covering `Never`, `()`/`""`, `NonEmptyDatraString`, `Char`, `Str`, `InhabitedStr`, `List>=k Char`, `NaturalLiteral` (`"0" | [1-9][0-9]*`), `Nat`, `Int`, `IntLimit`, `IdentifierExpression`, `Bool`, `EitherForm`, `ConcatenatedMapForm`, `CoalizationForm`, `SpecificationForm`, `FederationSpecificationForm`, `StringTemplateForm`, and finite/half-infinite integer intervals ($O(\log_{10} |N|)$ nodes).
+  - Replace payloadless `StringTemplateAtlasMapFederation` (`Value.hs:1600`) with typed `StringFederationAtlasMapFederation` carrying its compiled `StringLang` (giving `naturalLiteralTypeValue` its real `StringLang` and fixing `ResultContract.hs:28–29, 61–64`).
+  - Brzozowski-derivative decision engine over minterms (with fuel guard → `DecisionUndecidable`) deciding $O(|s|)$ membership, intersection/disjointness with shortest witness, inclusion (`of`), extensional equality (`==`), exact deduplicated cardinality/witnesses, privacy (`L ⊆ "_" · Σ*`), and unambiguous concatenation.
+- **String, collection, disjointness & subfederation soundness fixes**:
+  - Dispatch `stringFederationOf` pairs **first** in `Either.hs:167–169` (before `structuralSlotOrdinal`), `TypeFamily/Structural/Subfederation.hs` (before `CoalizationForm`, `sequenceOperands`, `ConcatenatedAtlasMapFederation`), and `Evaluation/Federation.hs:166–228` (replacing `missingMember` fallback).
+  - Handle source `EitherForm` before `eitherContainsDependentSum` in `Specification/Subfederation.hs:100–105` (using `dependentSumView` consistently); admit string-federation concatenation in `Federation.hs:41–164` (`"%Nat" , "%Nat"`, `NaturalLiteral , NaturalLiteral`); stop accepting strings against uncoalized `(Char; List Char)` without `CoalizationForm`.
+  - Fix `listTypeValue` (`DatraTypes.hs:1094`): remove blind `AsciiStringValueKind -> pure ()`; validate `NonEmptyDatraString` / `StringFederation` elements against `elementType` (rejecting `"abc" ~> List Bool`/`List Int`/`List Never` and `$"x%Nat" ~> List Bool`, accepting `"" ~> List T`, `"abc" ~> List Char`, `"abc" ~> List Str`).
 - **Unified Federation Cardinality & Witnesses (`CardinalityWitness`)**:
   ```haskell
   data CardinalityWitness a
@@ -220,52 +238,43 @@ Every item below is deleted or replaced in place during Phase 1A (never left beh
     | CardNonEmpty a     -- proved |S| >= 1, cardinality unknown
     | CardUnknown
   ```
-  - Total monoidal union (`EitherForm`, non-strict across branches so one branch with 2+ members succeeds even if the sibling is unknown) and product/concatenation combinators.
-  - Sound `OrdinalIndexedFamily` cardinality: order `0` -> `CardEmpty`; order `1` -> `CardSingleton v0`; finite order `n >= 2` scans for any `vi /= v0` (only certifying `CardSingleton` if all `n` elements prove equal); transfinite order ($\ge \omega$) returns `CardMultiple` when proved injective or `v0 /= v1`, and otherwise `CardNonEmpty` (**never** `CardSingleton`).
-  - Covers `StringLang` (via exact cardinality/witnesses, unblocking `^$"_T%Nat"` in `Generics.prepareGenericBinders`), `CoalizationForm` (`Int`/`IntLimit`), `Char`, and `NaturalLiteral`.
-- **Delete in the same PR**:
-  - `Evaluation/Specification/String.hs` (422 LoC), `StringImage` (`Specification/Decision.hs`), `domainDistinctRepresentatives` & `templateDistinctRepresentatives` (`ValueImage.hs:1092–1153`), `federationRepresentative` & manual `EitherForm` string-overlap distribution (`Either.hs:192–199, 291–314`), `naturalLiteralTypeValue`'s hand-rolled validator (`DatraTypes.hs:982–1017`), plus the 4 orphaned modules and dead `TemplateForm` stack above.
+  - Total non-strict `EitherForm` union and product/concatenation combinators; sound `OrdinalIndexedFamily` cardinality (finite $n \ge 2$ scans for distinct element; transfinite $\ge \omega$ never returns `CardSingleton`); wired to `StringLang`, `CoalizationForm`, `Char`, and `NaturalLiteral` (unblocking `^$"_T%Nat"`).
+- **Delete in the same PR**: `Evaluation/Specification/String.hs` (422 LoC), `StringImage` (`Decision.hs`), `domainDistinctRepresentatives` & `templateDistinctRepresentatives` (`ValueImage.hs:1092–1153`), `federationRepresentative` & manual `EitherForm` string-overlap distribution (`Either.hs:192–199, 291–314`), `naturalLiteralTypeValue`'s hand-rolled validator (`DatraTypes.hs:982–1017`), the 7 dead modules, and the dead `TemplateForm` stack.
 
-### PR 1A.2 — Unified `StringCodec`, `StringTemplateForm`, `TemplateNames`/`ToString` Unification & `app/` Template-Walker Consolidation
+### PR 1A.2 — Unified `StringCodec`, Opaque `CompiledStringTemplate`, `TemplateNames`/`ToString` Absorption & `app/` Consolidation
 
-- **Single `StringCodec` authority (`src/DatraTypes/Evaluation/StringCodec.hs`)**:
-  - One codec table mapping any interpolatable Datra domain (`Str`, `Char`, `NaturalLiteral`, `Nat`, `Int`, `IntLimit`, `Bool`, `IdentifierExpression`, `Nothing`, concrete singletons, nested string templates, and `EitherForm` unions thereof) to `(toText, fromText, textLanguage :: StringLang, ordinalFamily)`.
-  - Strictly semantic: `toText` NEVER consults `ValuePresentation` / `DeclarationPresentation` (fixing `let five := 5; "%five"` returning `"five"` instead of `"5"` and fixing `"%($up)"` vs `"%($up | $down)"`).
-  - Single decimal-natural / integer-limit parser & formatter shared across `DatraTypes.hs` (`parseNaturalFunctionBody`), `StringCodec.hs`, `Presentation.hs`, and `Numerical.hs`; unify `integerLimitNameImage` (`Numerical.hs:291–304`) with `domainIncludesPositiveInfinity` / `domainIncludesNegativeInfinity` (`Numerical.hs:673–710`).
-  - Unify all 4 previously disagreeing capture classifiers (`ToString.supportedCapture`, `TemplateNames.captureSpellingShapes`, `TemplateNames.decodeTemplateCapture`, `TemplateNames.captureOrdinalFamily`) onto `StringCodec`:
-    - Admits singleton-in-union captures (`"%(0 | true)"`, `"%(0 | 1)"`, `"%(nothing | 1)"`, `"%(Infinity | -Infinity)"`).
-    - Aligns `$("a b")` handling between `interpretIdentifierExpression` and `decodeTemplateCapture` (settled Invariant #7).
-    - Proves template injectivity directly via slot-codec injectivity + `StringLang` unambiguous concatenation (fixing false `AmbiguousStringTemplate` rejections on `$"x%(\$"a%Nat" | \$"b%Nat")y"`, `$"%(\$"a%Nat" | Nat)"`, `-5..-1 | NaturalLiteral`, and `LiteralSpelling "-Infinity"`).
-- **Collapse `ToStringForm` + `interpretedStringTemplate` into one `StringTemplateForm EvaluatedStringTemplate`**:
-  - Eliminate the split between `ValueForm.ToStringForm`, `ToStringSemantics`, `CanonicalToString`, and the auxiliary `interpretedStringTemplate :: Maybe EvaluatedStringTemplate` field (and give string templates a distinct `InterpretedValueKind`, e.g. `StringTemplateValueKind`, so diagnostics and validators never conflate non-total templates with concrete strings).
-- **Resolve `evalValues` (`src/DatraTypes/Evaluation/Eval.hs:16–28`)**:
-  - Per settled Invariant #8, either rewrite in ~10 LoC directly on `StringCodec` + `CardinalityWitness` (handling constant non-string targets `5`, `12`, `true`, `$up` cleanly without char-1 indexing or `canonicalValueText`) or delete `Eval.hs` and migrate its 3 test cases.
-- **Consolidate `app/` template & string-query pathways**:
-  - Replace the 4 duplicated template-segment walkers (`app/Evaluation/Expression/StringTemplate.hs`, `app/Evaluation/Declaration/Branch.hs`, `app/Evaluation/Inverse.hs:259–268`, `app/Evaluation/Scope.hs:302–317`) and `canonicalDeclarationDescriptorText` (`app/Evaluation/Expression/Template.hs:39–48`) with one shared template-compilation/folding helper so constant folding (e.g. `$"arg%(2+2)"`) and segment handling agree across expressions, declaration branches, and inverses.
-  - Generalize `app/Evaluation/Expression/Lookup.hs` (`evaluateLookup`) to accept any `StringLang`-producing query federation (not only `CanonicalAsciiString` and `EvaluatedStringTemplate`) and consolidate `app/Evaluation/Function/Generics.hs:51–81` (`prepareGenericBinders`) onto `StringLang` + `CardinalityWitness`.
+- **Single `StringCodec` (`Strings.Internal.Codec`) & Opaque `CompiledStringTemplate` (`Strings.Internal.Template`)**:
+  - One codec table (`codecForDomain`) mapping `Str`, `Char`, `NaturalLiteral`, `Nat`, `Int`, `IntLimit`, `Bool`, `IdentifierExpression`, `Nothing`, concrete singletons, nested templates, and `EitherForm` unions (via algebraic `unionCodec`) to `(codecLanguage, codecEncode, codecDecode, codecOrdinal, codecInjective)`.
+  - Enforces acyclic isolation from `Evaluation/Presentation.hs` (Invariant #6: `let five := 5; "%five" == "5"`), uniform `IdentifierExpression` interpolation (Invariant #5: `"%($up)" == "up"`), general 8-bit `$("a b")` decoding and singleton-in-union captures (Invariant #7: `"%(0 | true)"`, `"%(0 | 1)"`, `"%(nothing | 1)"`, `"%(Infinity | -Infinity)"`).
+  - Single decimal-natural / integer-limit parser & formatter shared across `parseNaturalFunctionBody`, `Codec.hs`, `Presentation.hs`, and `Numerical.hs`; unify `integerLimitNameImage` (`Numerical.hs:291–304`) with `domainIncludesPositiveInfinity` / `domainIncludesNegativeInfinity` (`Numerical.hs:673–710`).
+  - Prove template injectivity directly via slot `codecInjective` + `StringLang` `decideUnambiguousConcat` (fixing false `AmbiguousStringTemplate` rejections on `$"x%(\$"a%Nat" | \$"b%Nat")y"`, `$"%(\$"a%Nat" | Nat)"`, `-5..-1 | NaturalLiteral`, and `LiteralSpelling "-Infinity"`).
+- **Collapse `ToStringForm` + `interpretedStringTemplate` into `StringTemplateForm CompiledStringTemplate`**:
+  - Delete `ToStringForm`, `ToStringSemantics`, `CanonicalToString`, and the auxiliary `interpretedStringTemplate` field on `InterpretedValue`; assign `StringTemplateValueKind` so non-total templates are never conflated with concrete strings.
+- **Resolve `evalValues` (`Evaluation/Eval.hs:16–28`)**: Rewrite in ~10 LoC directly on `StringCodec` + `CardinalityWitness` (or delete if retired), eliminating char-1 indexing and `canonicalValueText`.
+- **Consolidate `app/` onto `DatraTypes.Strings` & `compileStringTemplate`**:
+  - Replace all 4 duplicated template-segment walkers (`Expression/StringTemplate.hs`, `Declaration/Branch.hs`, `Inverse.hs:259–268`, `Scope.hs:302–317`) and `canonicalDeclarationDescriptorText` (`Expression/Template.hs:39–48`) with `compileStringTemplate` (folding constant segments like `$"arg%(2+2)"` consistently).
+  - Migrate `Expression/Lookup.hs` (`matchStringQuery` accepting general `StringFederation`s), `Declaration/Admission.hs` (`declarationSkeletonFederation`), `Function/Generics.hs` (`genericNameFamilyFromValue`), and `app/Evaluation/Identifier.hs` (`extractIdentifierString`).
   - Consolidate the 5 ad hoc deduplication helpers (`distinctStrings`, `stableUnique`, `nubBy`, `nub`, `allDifferent`).
-- **Delete in the same PR**:
-  - `AtomicSpellingShape`, `proveStructuralInjectivity`, `captureSpellingShapes`, `verifySpellingDisjoint`, `decimalBoundary`, `templateStringImage`, `captureAllowed`, and duplicate `captureOrdinalFamily` branches in `TemplateNames.hs`; `supportedCapture` in `ToString.hs`; `ToStringForm`/`ToStringSemantics`/`CanonicalToString`.
+- **Delete in the same PR**: `Evaluation/ToString.hs` (108 LoC), `Evaluation/TemplateNames.hs` (573 LoC), `ToStringForm`/`ToStringSemantics`/`CanonicalToString`, and raw template/string re-exports in `DatraTypes.hs`.
 
 ### PR 1A.3 — Presentation/Identifier Hygiene, Lexical/Escape Alignment, Backtick Templates, `SyntaxCapture` & Test Cleanup
 
 - **Presentation & identifier hygiene**:
   - Fix `$up` rendering in `Presentation.hs:52–53` (wrap `AsciiStringLiteral` instead of `IdentifierReference` so `$up` renders as `"$up"`, not `"$(up)"`).
-  - Make `Numerical.integerLimitNameImage` (or its `StringCodec` replacement) recurse into `EitherForm` so `IntLimit | "none"` renders without `TemporaryCanonicalPresentationUnavailable`.
-  - Separate `DeclarationPresentation` from `SimpleIdentifierString` (use a dedicated presentation carrier instead of stuffing rendered template strings like `"let def x := 1"` into `SimpleIdentifierString`), tighten genuine identifier fields in `Evaluation/Value/Semantics.hs` and `Evaluation/Value.hs` onto `SimpleIdentifierString`, and resolve the duplicate `IdentifierNameRule` type name between `src/` and `app/`.
-  - Fold `src/DatraTypes/Evaluation/IdentifierErasure.hs` (33 LoC, pure alias) into `Evaluation/Identifier.hs` and share one helper for unwrapping `IdentifierExpressionForm`, `CanonicalIdentifierExpression`, and `NothingForm`.
-  - Stop baking pre-rendered strings into `IdentifierStringMismatch` (`TypeFamily/Structural/Specification.hs:150–163`) and replace raw `show (interpretedSemanticResult ...)` in `Evaluation/TypeFamily/Function.hs:50–51` (`FunctionSpecificationUndecidable`) with `canonicalValueText`; reuse `renderValuePresentation` in `Diagnostics/Locales/{English,Romanian}.hs`.
+  - Recurse into `EitherForm` for `IntLimit | "none"` presentation so it renders without `TemporaryCanonicalPresentationUnavailable`.
+  - Separate `DeclarationPresentation` from `SimpleIdentifierString` (dedicated rendered-presentation carrier instead of stuffing template text like `"let def x := 1"` into `SimpleIdentifierString`), tighten genuine identifier fields in `Evaluation/Value/Semantics.hs` and `Evaluation/Value.hs` onto `SimpleIdentifierString`, and resolve the duplicate `IdentifierNameRule` name between `src/` and `app/`.
+  - Fold `Evaluation/IdentifierErasure.hs` (33 LoC) into `Evaluation/Identifier.hs` and share one helper for unwrapping `IdentifierExpressionForm`, `CanonicalIdentifierExpression`, and `NothingForm`.
+  - Stop baking pre-rendered strings into `IdentifierStringMismatch` (`TypeFamily/Structural/Specification.hs:150–163`), replace raw `show (interpretedSemanticResult ...)` in `Evaluation/TypeFamily/Function.hs:50–51` with `canonicalValueText`, and reuse `renderValuePresentation` in `Diagnostics/Locales/{English,Romanian}.hs`.
 - **Single lexical, reserved-name, escape & rendering authority**:
-  - Centralize hardcoded names & operators (`"Infinity"`, `"-Infinity"`, `"up"`, `"down"`, `"Str"`, `"0"`, duplicate `"Any"`, `'-'`/`minusSign`) into `DatraLanguage/AST/Reserved.hs` / one builtin-names authority.
-  - Delete dead `splitDecimalIntegerPrefix` (`DatraLanguage/Identifier.hs:74–79`).
+  - Centralize hardcoded names & operators (`"Infinity"`, `"-Infinity"`, `"up"`, `"down"`, `"Str"`, `"0"`, duplicate `"Any"`, `'-'`/`minusSign`) into `DatraLanguage/AST/Reserved.hs` / one builtin-names authority; delete dead `splitDecimalIntegerPrefix` (`DatraLanguage/Identifier.hs:74–79`).
   - Align `Pretty.hs`, `AST/Source.hs`, `CanonicalParsing.hs`, and `app/StringParsing.hs`:
     - Use `ConcreteSyntax` constants (`sourceLineFeedCharacter`, `lineFeedEscapeCharacter`) and `Identifier.isAsciiCharacter`/`isIdentifierValue` everywhere (deleting render-and-compare `renderIdentifierString name == name` in `AST/Source.hs:183, 187`).
     - Share `expressionStringLiteral` and align compact `%x` interpolation between `Pretty.hs` and `AST/Source.hs`.
-    - Delete stale `\?` escape (`StringParsing.hs:493–494`), reconcile 1-digit vs 2-digit hex escapes so render/parse round-trips agree, handle `\r` in `standardStringComment` (`StringParsing.hs:461–469`), align `interpolationLayoutParser` in `Parsing.hs:696` with `stringTemplateToken`, and delete stale `templateConcatenation` (`app/Parsing.hs:336–350`) so `$a, $b, 3`, `$a, $b[0]`, and `$a, $b : Nat` flow through `rangeExpression` and right-associative `mapOperatorTable`.
-    - Replace `StringParsing.hs`'s 269-LoC ad hoc parse-time backtick Cartesian-product expansion (and duplicated `join` / `isTemplateSymbolCharacter`) per settled Invariant #9.
-  - Align `finishAccess`/`finishStaticAccess` (`Evaluation/Access.hs:257–262, 350–356, 430–434`) and deduplicate `ord` mapping in `RangeSelection.hs:109–113, 211–215`.
+    - Delete stale `\?` escape (`StringParsing.hs:493–494`), reconcile 1-digit vs 2-digit hex escapes so render/parse round-trips agree across all 256 bytes, handle `\r` in `standardStringComment` (`StringParsing.hs:461–469`), align `interpolationLayoutParser` in `Parsing.hs:696` with `stringTemplateToken`, and delete stale `templateConcatenation` (`app/Parsing.hs:336–350`).
+    - Replace `StringParsing.hs`'s 269-LoC ad hoc parse-time backtick Cartesian-product expansion (and duplicated `join` / `isTemplateSymbolCharacter`) with structured template grouping (or one shared branch expander with `DependentDeclaration.hs`).
+  - Align `finishAccess`/`finishStaticAccess` (`Evaluation/Access.hs:257–262, 350–356, 430–434`).
 - **`SyntaxCapture.hs` & `StringInterpolation.hs` cleanup**:
-  - Deduplicate `syntaxCategoryTarget`, replace the fragile `EitherForm` list heuristic in `syntaxListElement` with `dependentSumElementType` (`ListDependentSum`), handle `DeclarationExpressionTypeForm`, remove the dummy `AtlasMap []` probe in `prepareSyntaxCapture`, fix `DependentArgumentAST`/`IdentifierExpressionAST` capture shapes per settled Invariant #9, and remove the double `captureDescriptor` call in `StringInterpolation.hs:141–145`.
+  - Deduplicate `syntaxCategoryTarget`, replace the `EitherForm` list heuristic in `syntaxListElement` with `dependentSumElementType` (`ListDependentSum`), handle `DeclarationExpressionTypeForm`, remove the dummy `AtlasMap []` probe in `prepareSyntaxCapture`, fix `DependentArgumentAST`/`IdentifierExpressionAST` capture shapes (Invariant #9), and remove the double `captureDescriptor` call in `StringInterpolation.hs:141–145`.
 - **Test suite alignment**:
   - Migrate bare-`rootScope` `AST.stringType` sites in `test/DatraInterpretingTests.hs` (lines 807, 815, 1683, 1735, 1742, 1791, 1799, 2705) to load `std.datra` or bind `Str` explicitly.
   - Clean up stale `IdenStr` assertions (~25 sites across `DatraInterpretingTests.hs`, `DatraParsingTests.hs`, `DatraTypeLawTests.hs`) and outdated `$ident` rendering expectations for `AsciiStringLiteral`.
@@ -450,21 +459,29 @@ Clears all remaining `app/` baseline test failures and ensures `DependentDeclara
 
 ## Regression Tests & PR Checklist
 
-- [ ] **PR 1A.1 — Core Soundness Fixes, Dead-Code/Orphan Deletion, 256-Bit `StringLang` & `CardinalityWitness`**
+- [ ] **PR 1A.1 — Sealed `DatraTypes.Strings` Core, Dead-Code/Orphan Deletion, `StringLang`, `CardinalityWitness` & Soundness Fixes**
   - `datra-types-test` compiles and passes (`OwnedAtlasInsertion`).
-  - Orphaned modules (`AsciiMap`, `AsciiString`, `SimpleIdentifierType`, `DependentArgumentType`), dead `TemplateForm`/`templateValue`/`templateHoles`, `Evaluation/Specification/String.hs`, and `StringImage` deleted; single 8-bit (`0..255`) authority & sealed validated string constructor enforced.
-  - Parameterized `DependentSumSemantics`/`CanonicalDependentSum`: `Char /= NaturalLiteral`, `List Char /= List Nat`, `Str /= >< (List Nat)`, `Char | NaturalLiteral` disjoint, and covariant `List`/`Stream` subfederation active.
-  - `StringLang` decides membership ($O(|s|)$), overlap (with shortest witness), inclusion (`of`), extensional equality (`==`), deduplicated exact cardinality/witnesses, privacy (`isPrivateLanguage`), and unambiguous concatenation across `Never`, literals, `Char`, `Str`, `InhabitedStr`, `NaturalLiteral`, `Nat`, `Int`, `IntLimit`, integer intervals, `Either`, concatenation, templates, and `LangOpaque`.
-  - Disjointness & subfederation soundness: `("a", NaturalLiteral) | "a0"` and `("a", NaturalLiteral) | Str` rejected as overlapping; `NaturalLiteral of ("a", NaturalLiteral)` and `Str of ("a", Str)` refuted; `("a" | "b") of InhabitedStr`, `NaturalLiteral of InhabitedStr`, `("a", ("b", Str)) of ("ab", Str)`, `$"%(0 | 1)" == ("0" | "1")`, `$"%Nat" == NaturalLiteral`, `("1", NaturalLiteral) of NaturalLiteral`, `$"x%(0..5)" of $"x%Nat"`, and `("%Nat" , "%Nat")` all decide cleanly; `("0" | false) of (NaturalLiteral | Bool)` proves; `("a" | "ab"), ("bc" | "c")` has exact deduplicated cardinality 3; `genericNameIsPrivate` holds on `$"_a%Nat" | $"_b%Nat"`.
-  - Collection & settled string invariants: `"abc" ~> List Bool`, `"abc" ~> List Int`, `"abc" ~> List Never`, and `$"x%Nat" ~> List Bool` fail while `"abc" ~> List Str` and valid `List Char`/`Str` succeed; settled `""` vs `()`, `Char` vs `"abc"[0]`, and `""[0]` laws verified with positive and negative controls.
-  - `CardinalityWitness` never falsely certifies a length $\ge 3$ family with `v0 == v1 /= v2` as `CardSingleton`; `^$"_T%Nat"` succeeds; `$"abc%Nat" of NaturalLiteral` refutes; `ResultContract` consistent.
-- [ ] **PR 1A.2 — Unified `StringCodec`, `StringTemplateForm`, `TemplateNames`/`ToString` Unification & `app/` Template-Walker Consolidation**
-  - Single `StringCodec` drives both expression and declaration templates; `DeclarationPresentation` never leaks into interpolation (`let five := 5; "%five" == "5"`); `"%($up)" == "up"` agrees with `"%($up | $down)"`; singleton-in-union captures (`"%(0 | true)"`, `"%(0 | 1)"`, `"%(nothing | 1)"`, `"%(Infinity | -Infinity)"`) and `$("a b")` behave consistently across admission and decoding.
-  - Unambiguous concatenation replaces `AtomicSpellingShape`/`verifySpellingDisjoint`/`decimalBoundary`/`templateStringImage`/`captureAllowed`, accepting `$"x%(\$"a%Nat" | \$"b%Nat")y"`, `$"%(\$"a%Nat" | Nat)"`, and `-5..-1 | NaturalLiteral`.
-  - Single `StringTemplateForm EvaluatedStringTemplate` (with distinct `ValueKind`); `evalValues` resolved per Invariant #8; `app/` 4-way template-segment walking unified (`$"arg%(2+2)"` folds consistently); `Lookup` accepts general string-producing federations; `Numerical.hs` infinity/decimal predicates deduplicated.
+  - **Ownership & encapsulation guards**: `Strings.Internal.*` live in Cabal `other-modules` (inaccessible to `app/`/`test/`); 7 dead modules (`AsciiMap`, `AsciiString`, `SimpleIdentifierType`, `DependentArgumentType`, `AtlasMapSubfederation`, `SpecificationOperator`, `EllipsisInsertion`), `TemplateForm`/`templateValue`/`templateHoles`, `Evaluation/Specification/String.hs`, `StringImage`, `makeAsciiString`, `asciiStringFromInterpretedMap`, and `RangeSelection.hs` `ord` mapping deleted; zero `ord`/`chr`/`AsciiStringForm`/`CanonicalAsciiString` escape hatches outside `Strings.Internal.*`.
+  - **Representation & algebraic laws (stdlib-independent + `std.datra`)**:
+    - Empty string = empty list: `"" == ()`, `isEmptyMap "" == True`, `"" , "a" == "a"`, `"a" , "" == "a"`, `"" , (1; 2) == (1; 2)`, `"" of List Bool`, `"" of List Never`, `"" of List Char`, `"" of Str`, `not ("" of InhabitedStr)`, `len "" == 0`, `"" !? f == nothing`, `() | Str` rejected, `() | InhabitedStr` accepted.
+    - `Char` & indexing (`x of List T => x[0] of T`): `"a" of Char`, `not (97 of Char)`, `"a" | 97` disjoint, `"abc"[0] == "a"`, `"abc"[0] of Char`, `"abc"[1..3] == "bc"`, `"abc"[2..2] == ""`, `"abc" == >< ("a"; "b"; "c")`, `"abc" !? f == Just ("a"; "bc")`, `""[0]` -> `AccessRejected`, `""[0..0] == ""`, `""[0..+] == ""`, `fun ("hi:", this)[0..7] == "hi:hi:hi"`.
+    - Byte bounds (`0..255`): `"\0"` and `"\255"` accepted; `"\x100"` rejected across literals, `$("...")`, templates, and `Char`.
+    - `listTypeValue`: `"abc" ~> List Bool`, `"abc" ~> List Int`, `"abc" ~> List Never`, and `$"x%Nat" ~> List Bool` fail while `"abc" ~> List Char`, `"abc" ~> List Str`, and `"" ~> List Bool` succeed.
+  - **Parameterized `DependentSumSemantics`/`CanonicalDependentSum`**: `Char /= NaturalLiteral`, `List Char /= List Nat`, `List Char /= Stream Char`, `Str /= >< (List Nat)`, `Char | NaturalLiteral` disjoint, `List (0..5) of List Nat` proves, `List Nat of List (0..5)` refutes.
+  - **`StringLang` soundness, extensionality & performance**:
+    - `("a", NaturalLiteral) | "a0"`, `("a", ("b" | "c")) | "ab"`, `("a", NaturalLiteral) | Str`, and `("a", NaturalLiteral) | $"a%Nat"` rejected as overlapping.
+    - `NaturalLiteral of ("a", NaturalLiteral)`, `$"%Nat" of ("a", $"%Nat")`, and `Str of ("a", Str)` refuted.
+    - `("a" | "b") of InhabitedStr`, `NaturalLiteral of InhabitedStr`, `$"a%Nat" of InhabitedStr`, `("a", ("b", Str)) == ("ab", Str)`, `("a", $"b%Nat") == ("ab", $"%Nat")`, `$"%(0 | 1)" == ("0" | "1")`, `$"%Nat" == NaturalLiteral`, `("1", NaturalLiteral) of NaturalLiteral`, `$"x%(0..5)" of $"x%Nat"` (proves), `$"x%Nat" of $"x%(0..5)"` (refutes), `$"a%Nat" of NaturalLiteral` (refutes), `("0" | false) of (NaturalLiteral | Bool)` (proves), and `("%Nat" , "%Nat")` / `NaturalLiteral , NaturalLiteral` all decide cleanly.
+    - `("a" | "ab"), ("bc" | "c")` has exact deduplicated cardinality 3; `genericNameIsPrivate` returns `True` on `$"_a%Nat" | $"_b%Nat"` and `False` on `$"_a%Nat" | $"b%Nat"`; depth-20 nested string concatenation matches in linear time (no exponential `listSplits` blowup).
+  - **`CardinalityWitness`**: never falsely certifies a length $\ge 3$ family with `v0 == v1 /= v2` as `CardSingleton`; `^$"_T%Nat"` succeeds; `ResultContract` consistent.
+- [ ] **PR 1A.2 — Unified `StringCodec`, Opaque `CompiledStringTemplate`, `TemplateNames`/`ToString` Absorption & `app/` Consolidation**
+  - **Import-graph isolation**: `Strings.Internal.Codec` does not import `Evaluation/Presentation.hs`; `Evaluation/ToString.hs` and `Evaluation/TemplateNames.hs` deleted.
+  - **Semantic interpolation & codecs**: `let five := 5; "%five" == "5"` and `let five := 5; "%(five | true)"` yields `"5" | "true"` (no `DeclarationPresentation` leak); `"%($up)" == "up"` agrees with `"%($up | $down)"`; singleton-in-union captures (`"%(0 | true)"`, `"%(0 | 1)"`, `"%(nothing | 1)"`, `"%(Infinity | -Infinity)"`) and `$("a b")` admitted and round-trip decoded consistently.
+  - **Unambiguous concatenation**: `$"x%(\$"a%Nat" | \$"b%Nat")y"`, `$"%(\$"a%Nat" | Nat)"`, and `-5..-1 | NaturalLiteral` accepted; genuinely ambiguous `$"%Str%Str"` and `$"%Nat%Nat"` rejected with `AmbiguousStringTemplate`.
+  - **Single `StringTemplateForm CompiledStringTemplate` (`StringTemplateValueKind`)**; `evalValues` resolved; `compileStringTemplate` unifies all 4 `app/` walkers (`$"arg%(2+2)"` folds consistently in expressions and declaration branches); `Lookup` accepts `~("a" | "b")` and `~$"arg%Nat"`; `Numerical.hs` infinity/decimal predicates deduplicated.
 - [ ] **PR 1A.3 — Presentation/Identifier Hygiene, Lexical/Escape Alignment, Backtick Templates, `SyntaxCapture` & Test Cleanup**
   - `$up` renders as `"$up"` (not `"$(up)"`); `IntLimit | "none"` renders cleanly; `DeclarationPresentation` separated from `SimpleIdentifierString`; `IdentifierErasure.hs` folded; `IdentifierStringMismatch` carries raw names and `FunctionSpecificationUndecidable` uses `canonicalValueText`; locales share `renderValuePresentation`.
-  - Zero hardcoded `"Infinity"`/`"-Infinity"`/`"up"`/`"down"`/`"Str"` duplicates; `splitDecimalIntegerPrefix`, `Parsing.hs` `templateConcatenation`, and `\?` escape deleted; hex escapes, `\r` string comments, compact `%x` interpolation, and backtick templates round-trip cleanly; `SyntaxCapture` cleaned up; bare-`rootScope` `AST.stringType` and stale `IdenStr`/`$ident` tests migrated.
+  - Zero hardcoded `"Infinity"`/`"-Infinity"`/`"up"`/`"down"`/`"Str"` duplicates; `splitDecimalIntegerPrefix`, `Parsing.hs` `templateConcatenation`, and `\?` escape deleted; 256-byte escape round-trip property passes; `\r\n` terminates string `#` comments; `"a", "b"[0]` and `$a, $b, 3` parse via `mapOperatorTable`; backtick templates preserve structure and `%( x )` spacing; `SyntaxCapture` rejects bare `IdentifierReference` for `DependentArgumentAST` and accepts `$x`/`"x"`/`"%x"` for `IdentifierExpressionAST`; bare-`rootScope` `AST.stringType` and stale `IdenStr`/`$ident` tests migrated.
 - [ ] **PR 1B — Per-Branch Lazy `DeclarationNameEvidence`, `WholeCaptureExtent`, Stale-Knot Fixes & Canonical/Block Policy**
   - `WholeCaptureExtent` skips non-matching root non-applications without failing or triggering eager `observeSemantic`, while committed `ProperCaptureExtent` rejections fail.
   - Sibling branches remain unevaluated on branch selection, projection, and closure resolution; admitted declarations close over completed scopes; `retainPreparedWrapper` never leaks stale evidence; all remaining baseline test failures (#2–#5, including `AST.booleanType` presentation) resolved (**full suite green**).
