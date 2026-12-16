@@ -26,13 +26,11 @@ import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
 import Evaluation.Identifier (identifierUnderlyingValue)
 import Evaluation.Optional (optionalUnderlying)
 import Evaluation.Value
-  ( DependentSumKind (ListDependentSum)
-  , EvaluatedDependentSum (evaluatedDependentSumKind)
-  , InterpretedValue
+  ( InterpretedValue
   , PrimitiveType (SyntaxPrimitive)
   , SyntaxCategory (..)
   , ValueForm (DeclarationExpressionTypeForm, PrimitiveTypeForm)
-  , dependentSumView
+  , dependentSumElementType
   , interpretedForm
   )
 
@@ -166,11 +164,8 @@ captureSyntaxList element captured = case captured of
 
 syntaxListElement :: InterpretedValue -> Maybe InterpretedValue
 syntaxListElement target = do
-  dependentSum <- dependentSumView (syntaxCategoryTarget target)
-  case evaluatedDependentSumKind dependentSum of
-    ListDependentSum element
-      | isSyntaxCaptureTarget element -> Just element
-    _ -> Nothing
+  element <- dependentSumElementType (syntaxCategoryTarget target)
+  if isSyntaxCaptureTarget element then Just element else Nothing
 
 syntaxCategoryTarget :: InterpretedValue -> InterpretedValue
 syntaxCategoryTarget target = case identifierUnderlyingValue target of

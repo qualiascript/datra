@@ -143,11 +143,6 @@ data ParsedStringTemplatePart
   | ParsedStringTemplateInterpolation
       (StringTemplateInterpolation Expression)
 
-data CollectedStringTemplate
-  = CollectedStringLiteral String
-  | CollectedInterpolatedTemplate
-      (NonEmpty (StringTemplateInterpolation Expression))
-
 standardStringToken :: Ord error => Parser error String
 standardStringToken = parsedLiteralText <$> quotedStringParts Nothing
 
@@ -371,29 +366,21 @@ quotedStringParts interpolation =
       )
 
 buildStringTemplate :: [ParsedStringTemplatePart] -> Expression
-buildStringTemplate parsedParts =
-  case foldr collect (CollectedStringLiteral "") parsedParts of
-    CollectedStringLiteral text -> AsciiStringLiteral text
-    CollectedInterpolatedTemplate parts -> StringTemplate parts
+buildStringTemplate = either AsciiStringLiteral StringTemplate . foldr collect (Left [])
   where
-    collect (ParsedStringTemplateCharacter character) (CollectedStringLiteral text) =
-      CollectedStringLiteral (character : text)
+    collect (ParsedStringTemplateCharacter character) (Left characters) =
+      Left (character : characters)
     collect (ParsedStringTemplateCharacter character)
-        (CollectedInterpolatedTemplate (first :| remaining)) =
-      CollectedInterpolatedTemplate
-        (case first of
-          TemplateLiteral value -> TemplateLiteral (character : value) :| remaining
-          _ -> TemplateLiteral [character] :| (first : remaining))
-    collect (ParsedStringTemplateInterpolation interpolation)
-        (CollectedStringLiteral "") =
-      CollectedInterpolatedTemplate (interpolation :| [])
-    collect (ParsedStringTemplateInterpolation interpolation)
-        (CollectedStringLiteral text) =
-      CollectedInterpolatedTemplate (interpolation :| [TemplateLiteral text])
-    collect (ParsedStringTemplateInterpolation interpolation)
-        (CollectedInterpolatedTemplate (first :| remaining)) =
-      CollectedInterpolatedTemplate
-        (interpolation :| (first : remaining))
+        (Right (TemplateLiteral characters :| remaining)) =
+      Right (TemplateLiteral (character : characters) :| remaining)
+    collect (ParsedStringTemplateCharacter character) (Right parts) =
+      Right (TemplateLiteral [character] :| toList parts)
+    collect (ParsedStringTemplateInterpolation interpolation) (Left []) =
+      Right (interpolation :| [])
+    collect (ParsedStringTemplateInterpolation interpolation) (Left characters) =
+      Right (interpolation :| [TemplateLiteral characters])
+    collect (ParsedStringTemplateInterpolation interpolation) (Right parts) =
+      Right (interpolation :| toList parts)
 
 parsedLiteralText :: [ParsedStringTemplatePart] -> String
 parsedLiteralText parts =
