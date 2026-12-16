@@ -54,8 +54,10 @@ evaluateLookup select scope query =
       Just template -> evaluateTemplateLookup contains resolve scope template
       Nothing
         | Strings.valueProducesStrings query ->
-            evaluateTemplateLookup contains resolve scope
-              (Strings.makeCompiledStringTemplate [Strings.CompiledTemplateCapture 0 query query])
+            case Strings.makeCompiledStringTemplate [Strings.CompiledTemplateCapture 0 query query] of
+              Strings.ParameterizedTemplate template ->
+                evaluateTemplateLookup contains resolve scope template
+              Strings.StaticTemplateLiteral _ -> Right (makeAtlasMap 0 [])
         | otherwise -> Left (LookupRequiresString (interpretedValueKind query))
   where
     contains = scopeLookupNameExists select scope
@@ -68,9 +70,7 @@ evaluateTemplateLookup
   -> Strings.CompiledStringTemplate InterpretedValue
   -> Either InterpretingError InterpretedValue
 evaluateTemplateLookup contains resolve scope template = do
-  inverse <- if Strings.compiledTemplateHasCaptures template
-    then prepareTemplateNameInverse template
-    else Left AmbiguousStringTemplate
+  inverse <- prepareTemplateNameInverse template
   let traversal = foliageMap (templateNameSourceOrder inverse)
       ranked entry@(_, key) = do
         witness <- recoverTemplateName inverse key >>= requireNameWitness

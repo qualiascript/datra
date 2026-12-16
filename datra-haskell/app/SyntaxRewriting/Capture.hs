@@ -12,14 +12,13 @@ import DatraTypes
   ( Decision (DecisionProved)
   , InterpretedValue
   , SyntaxCaptureDecision (..)
-  , asciiStringValue
   , decideValueSubfederation
   , isDeclarationExpressionTarget
   , makeIdentifierExpression
   , prepareSyntaxCapture
   , valueProducesIdentifiers
-  , valueProducesStrings
   )
+import DatraTypes.Strings qualified as Strings
 import StringInterpolation
   ( DeclarativeCapture (..), declarationCaptureNames
   )
@@ -51,9 +50,9 @@ prepareCapture scope extent kind expected captured
         Nothing -> CaptureRejected
         Just target
           | WholeCaptureExtent <- extent
-          , valueProducesStrings target -> case captured of
+          , Strings.valueProducesStrings target -> case captured of
               IdentifierReference (SimpleIdentifierString name) ->
-                case asciiStringValue name of
+                case Strings.stringValue name of
                   Right literal
                     | DecisionProved () <- decideValueSubfederation literal target ->
                         CaptureValuePrepared (AsciiStringLiteral name) literal

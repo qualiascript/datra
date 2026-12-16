@@ -15,9 +15,9 @@ import Data.List.NonEmpty qualified as NonEmpty
 import DatraOrdinal (Ordinal, finiteOrdinal, naturalAtOrdinal, omega)
 import DatraTypes.Strings.Internal.Lang (langOverlapWitness)
 import DatraTypes.Strings.Internal.Template
-  ( CompiledStringTemplate
+  ( CompiledTemplateResult
   , CompiledTemplateSegment (..)
-  , compiledTemplateSegments
+  , compiledTemplateResultSegments
   )
 import DatraTypes.Strings.Value
   ( maybeStringValue
@@ -341,9 +341,9 @@ mapLengthDomainsAreDisjoint left right =
 -- domains must independently be disjoint as well.
 decideSyntaxFunctionAlternatives
   :: EvaluatedFunction
-  -> CompiledStringTemplate InterpretedValue
+  -> CompiledTemplateResult InterpretedValue
   -> EvaluatedFunction
-  -> CompiledStringTemplate InterpretedValue
+  -> CompiledTemplateResult InterpretedValue
   -> Decision ()
 decideSyntaxFunctionAlternatives
     leftFunction leftSyntax rightFunction rightSyntax
@@ -355,8 +355,8 @@ decideSyntaxFunctionAlternatives
   | ordinaryRoutesNotProvedDistinct = DecisionUndecidable
   | otherwise = DecisionProved ()
   where
-    leftSegments = compiledTemplateSegments leftSyntax
-    rightSegments = compiledTemplateSegments rightSyntax
+    leftSegments = compiledTemplateResultSegments leftSyntax
+    rightSegments = compiledTemplateResultSegments rightSyntax
     syntaxRoutesDistinct =
       length leftSegments /= length rightSegments
         || or (zipWith literalsConflict leftSegments rightSegments)

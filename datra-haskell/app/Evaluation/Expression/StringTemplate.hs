@@ -30,10 +30,11 @@ evaluateStringTemplate protection interpret parts = do
   values <- traverse interpret expressions
   runProtectedOperationWithContract protection
     genericOperationResultDecision contextuallySpecify values $ \actuals -> do
-      plan <- Strings.compileStringTemplate classifyPart (NonEmpty.zip expressions actuals)
-      case Strings.compiledTemplateStaticLiteral plan of
-        Just literal -> checkedResult (Right (Strings.maybeStringValue literal))
-        Nothing -> do
+      compiled <- Strings.compileStringTemplate classifyPart (NonEmpty.zip expressions actuals)
+      case compiled of
+        Strings.StaticTemplateLiteral literal ->
+          checkedResult (Right (Strings.maybeStringValue literal))
+        Strings.ParameterizedTemplate plan -> do
           family <- Strings.provedStringTemplateValue plan
           pure (family, Nothing)
   where

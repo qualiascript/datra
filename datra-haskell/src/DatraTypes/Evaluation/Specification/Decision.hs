@@ -13,6 +13,9 @@ data Decision proof
   | DecisionUndecidable
   deriving (Eq, Show)
 
+instance Functor Decision where
+  fmap = mapDecision
+
 decideAll :: [Decision proof] -> Decision [proof]
 decideAll decisions
   | any isRefuted decisions = DecisionRefuted

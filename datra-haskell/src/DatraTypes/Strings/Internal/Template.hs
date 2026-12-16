@@ -2,19 +2,22 @@
 --
 -- Parameterized over @value@ so 'Evaluation.Value' can hold
 -- @CompiledStringTemplate InterpretedValue@ without import cycles.
--- Literal segments are strictly nonempty ('NonEmptyDatraString'); an empty
--- segment list @[]@ denotes the empty template @""@.
+-- Literal segments are strictly nonempty ('NonEmptyDatraString'), and
+-- 'CompiledStringTemplate' is guaranteed by construction to contain @>= 1@
+-- capture; 0-capture templates collapse to 'StaticTemplateLiteral'.
 module DatraTypes.Strings.Internal.Template
   ( CompiledTemplateSegment (..)
   , CompiledTemplateEvidence (..)
-  , CompiledStringTemplate (..)
+  , CompiledStringTemplate
+  , CompiledTemplateResult (..)
   , TemplatePiece (..)
+  , compiledTemplateSegments
+  , compiledTemplateEvidence
+  , compiledTemplateResultSegments
   , makeCompiledStringTemplate
   , compileStringTemplate
   , withCompiledTemplateEvidence
-  , compiledTemplateHasCaptures
   , compiledTemplateCaptures
-  , compiledTemplateStaticLiteral
   , compiledTemplateLang
   , compiledTemplateSkeleton
   ) where
@@ -44,23 +47,40 @@ data CompiledTemplateEvidence value = CompiledTemplateEvidence
       :: Maybe (Maybe NonEmptyDatraString -> Either InterpretingError (Decision (Ordinal, [value])))
   }
 
+-- | Compiled string template guaranteed to contain @>= 1@ capture segment.
 data CompiledStringTemplate value = CompiledStringTemplate
   { compiledTemplateSegments :: [CompiledTemplateSegment value]
   , compiledTemplateEvidence :: Maybe (CompiledTemplateEvidence value)
   }
+
+-- | Type-level split between 0-capture static literals and parameterized
+-- (@>= 1@ capture) templates.
+data CompiledTemplateResult value
+  = StaticTemplateLiteral !(Maybe NonEmptyDatraString)
+  | ParameterizedTemplate !(CompiledStringTemplate value)
 
 -- | One piece yielded by a caller's template-segment algebra.
 data TemplatePiece value
   = TemplateLiteralPiece !(Maybe NonEmptyDatraString)
   | TemplateCapturePiece value value
 
--- | Coalesce adjacent literal segments into one normalized template.
--- Empty literal chunks are never represented.
+compiledTemplateResultSegments :: CompiledTemplateResult value -> [CompiledTemplateSegment value]
+compiledTemplateResultSegments (StaticTemplateLiteral Nothing) = []
+compiledTemplateResultSegments (StaticTemplateLiteral (Just literal)) =
+  [CompiledTemplateLiteral literal]
+compiledTemplateResultSegments (ParameterizedTemplate template) =
+  compiledTemplateSegments template
+
+-- | Coalesce adjacent literal segments and classify statically into a
+-- 0-capture literal or a guaranteed-parameterized 'CompiledStringTemplate'.
 makeCompiledStringTemplate
   :: [CompiledTemplateSegment value]
-  -> CompiledStringTemplate value
+  -> CompiledTemplateResult value
 makeCompiledStringTemplate segments =
-  CompiledStringTemplate (reverse (foldl' push [] segments)) Nothing
+  case reverse (foldl' push [] segments) of
+    [] -> StaticTemplateLiteral Nothing
+    [CompiledTemplateLiteral literal] -> StaticTemplateLiteral (Just literal)
+    normalized -> ParameterizedTemplate (CompiledStringTemplate normalized Nothing)
   where
     push (CompiledTemplateLiteral previous : earlier) (CompiledTemplateLiteral literal) =
       CompiledTemplateLiteral (previous <> literal) : earlier
@@ -73,7 +93,7 @@ compileStringTemplate
   :: Monad m
   => (a -> m (TemplatePiece value))
   -> NonEmpty a
-  -> m (CompiledStringTemplate value)
+  -> m (CompiledTemplateResult value)
 compileStringTemplate classify parts = do
   pieces <- traverse classify (NonEmpty.toList parts)
   pure (makeCompiledStringTemplate (assignIndices 0 pieces))
@@ -93,26 +113,11 @@ withCompiledTemplateEvidence
 withCompiledTemplateEvidence evidence template =
   template { compiledTemplateEvidence = Just evidence }
 
-compiledTemplateHasCaptures :: CompiledStringTemplate value -> Bool
-compiledTemplateHasCaptures = any isCapture . compiledTemplateSegments
-  where
-    isCapture CompiledTemplateCapture {} = True
-    isCapture CompiledTemplateLiteral {} = False
-
 compiledTemplateCaptures :: CompiledStringTemplate value -> [(Natural, value, value)]
 compiledTemplateCaptures template =
   [ (index, schema, bound)
   | CompiledTemplateCapture index schema bound <- compiledTemplateSegments template
   ]
-
--- | Returns @Just Nothing@ for @""@, @Just (Just text)@ for a concrete nonempty
--- template, and @Nothing@ if the template retains captures.
-compiledTemplateStaticLiteral :: CompiledStringTemplate value -> Maybe (Maybe NonEmptyDatraString)
-compiledTemplateStaticLiteral template =
-  case compiledTemplateSegments template of
-    [] -> Just Nothing
-    [CompiledTemplateLiteral literal] -> Just (Just literal)
-    _ -> Nothing
 
 compiledTemplateLang :: CompiledStringTemplate value -> Maybe StringLang
 compiledTemplateLang template =

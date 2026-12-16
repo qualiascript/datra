@@ -50,19 +50,21 @@ import Evaluation.Arguments
   , unpackPositionalArgumentsChecked
   )
 import DatraTypes.Strings.Internal.Codec
-  ( canonicalTemplateText
+  ( canonicalTemplateResultText
   , provedStringTemplateValue
   , templateOrdinalFamily
   )
 import DatraTypes.Strings.Internal.Lang (stringFederationMember)
 import DatraTypes.Strings.Internal.Template
   ( CompiledTemplateEvidence (..)
+  , CompiledTemplateResult (..)
   , TemplatePiece (..)
   , compileStringTemplate
   , compiledTemplateEvidence
   )
 import DatraTypes.Strings.Value
-  ( validateDatraString
+  ( maybeStringValue
+  , validateDatraString
   , valueString
   )
 import Evaluation.Cardinality
@@ -137,7 +139,7 @@ projectDeclarationSourceName
   :: DeclarationSourceWitness
   -> Either InterpretingError String
 projectDeclarationSourceName witness =
-  canonicalTemplateText
+  canonicalTemplateResultText
     (preparedDeclarationTemplate (sourceWitnessBranch witness))
     (sourceWitnessValues witness)
 
@@ -253,12 +255,18 @@ finiteExhaustiveValueImage
   -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError ValueImageProofDecision
 finiteExhaustiveValueImage branchOrdinal branch evaluateTuple =
-  case templateOrdinalFamily (preparedDeclarationTemplate branch) of
-    Left _ -> Right ValueImageUndecided
-    Right family ->
-      case naturalAtOrdinal (ordinalIndexedProductOrderType family) of
-        Nothing -> Right ValueImageUndecided
-        Just size -> collect family [] (naturalsBelow size)
+  case branch of
+    LiteralDeclarationBranch _ -> do
+      value <- evaluateTuple []
+      let witness = DeclarationSourceWitness branchOrdinal branch []
+      pure (ValueImageProved (singletonValueImage witness value))
+    ParameterizedDeclarationBranch _ template ->
+      case templateOrdinalFamily template of
+        Left _ -> Right ValueImageUndecided
+        Right family ->
+          case naturalAtOrdinal (ordinalIndexedProductOrderType family) of
+            Nothing -> Right ValueImageUndecided
+            Just size -> collect family [] (naturalsBelow size)
   where
     collect _ entries [] =
       let ordered = reverse entries
@@ -447,24 +455,28 @@ stringTemplateSlotInverter
   :: NonEmpty (Either String BranchSlotInverter)
   -> Either InterpretingError BranchSlotInverter
 stringTemplateSlotInverter parts = do
-  template <- compileStringTemplate classify parts
-  let inverters = [inv | Right inv <- NonEmpty.toList parts]
-  templateVal <- provedStringTemplateValue template
-  image <- maybe (Left AmbiguousStringTemplate) (Right . compiledTemplateImage)
-    (interpretedStringTemplate templateVal >>= compiledTemplateEvidence)
-  pure BranchSlotInverter
-    { branchSlotDescriptor = FederationValueImage templateVal
-    , branchSlotInvert = \probe ->
-        case valueString probe of
-          Just text ->
-            case stringFederationMember image text of
-              DecisionRefuted -> Right DecisionRefuted
-              DecisionUndecidable -> Right DecisionUndecidable
-              DecisionProved capturedValues ->
-                invertComponentList inverters capturedValues
-          Nothing -> Right DecisionRefuted
-    , branchSlotUsed = concatMap branchSlotUsed inverters
-    }
+  compiled <- compileStringTemplate classify parts
+  case compiled of
+    StaticTemplateLiteral literal ->
+      pure (constantSlotInverter (maybeStringValue literal))
+    ParameterizedTemplate template -> do
+      let inverters = [inv | Right inv <- NonEmpty.toList parts]
+      templateVal <- provedStringTemplateValue template
+      image <- maybe (Left AmbiguousStringTemplate) (Right . compiledTemplateImage)
+        (interpretedStringTemplate templateVal >>= compiledTemplateEvidence)
+      pure BranchSlotInverter
+        { branchSlotDescriptor = FederationValueImage templateVal
+        , branchSlotInvert = \probe ->
+            case valueString probe of
+              Just text ->
+                case stringFederationMember image text of
+                  DecisionRefuted -> Right DecisionRefuted
+                  DecisionUndecidable -> Right DecisionUndecidable
+                  DecisionProved capturedValues ->
+                    invertComponentList inverters capturedValues
+              Nothing -> Right DecisionRefuted
+        , branchSlotUsed = concatMap branchSlotUsed inverters
+        }
   where
     classify (Left lit) = TemplateLiteralPiece <$> validateDatraString lit
     classify (Right inv) =

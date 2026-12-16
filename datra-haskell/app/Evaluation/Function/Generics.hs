@@ -30,6 +30,7 @@ import DatraLanguage.AST
 import DatraLanguage.Scoping (staticDependentArgument)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter, ResolutionStack, ScopedInterpreter)
+import DatraTypes.Strings qualified as Strings
 import DatraTypes.FunctionType
   ( FunctionTypeIdentifier (..)
   , GenericBinder (..)
@@ -55,14 +56,16 @@ prepareGenericBinders evaluate = zipWithM prepare [0 ..] . genericBinders
     prepare position argument = do
       let IdentifierExpressionBody name = genericArgumentName argument
       values <- evaluateNameParts name
-      federation <- case traverse finiteStringFederationMembers values of
-        Just parts -> traverse asciiStringValue (nub (concat parts)) >>= unionNames
+      federation <- case traverse (Strings.stringFederationFiniteKeys . evaluatedStringNameImage) values of
+        Just parts -> unionNames (map Strings.maybeStringValue (nub (concat parts)))
         Nothing -> unionNames values
-      representative <- maybe (Left AmbiguousStringTemplate) Right
-        (stringFederationRepresentative federation)
-      let image = evaluatedStringNameImage federation
-          names = image { selectStringImageMember = eraseWitness . selectStringImageMember image }
-      case selectStringImageMember names representative of
+      let names = () <$ evaluatedStringNameImage federation
+      representativeKey <- case Strings.stringFederationCardinality names of
+        Strings.LangCardFinite _ (first : _) -> Right first
+        Strings.LangCardInfinite first _ -> Right first
+        _ -> Left AmbiguousStringTemplate
+      let representative = foldMap Strings.nonEmptyStringToText representativeKey
+      case Strings.stringFederationMember names representativeKey of
         DecisionProved () -> pure (GenericBinder position argument
           (GenericNameFamily representative federation names))
         _ -> Left AmbiguousStringTemplate
@@ -74,10 +77,6 @@ prepareGenericBinders evaluate = zipWithM prepare [0 ..] . genericBinders
       _ -> pure <$> evaluate expressionValue
     unionNames [] = Left AmbiguousStringTemplate
     unionNames (first : rest) = foldM eitherValue first rest
-    eraseWitness decision = case decision of
-      DecisionProved _ -> DecisionProved ()
-      DecisionRefuted -> DecisionRefuted
-      DecisionUndecidable -> DecisionUndecidable
 
 validateGenericFunctionType
   :: Interpreter
@@ -116,8 +115,9 @@ validateGenericFunctionType evaluate generics domain codomain = do
           Just image -> compareNames binder expressionValue image
 
     compareNames binder provider other =
-      requireDisjointImageOverlap (binderSource binder, provider)
-        (decideStringImageOverlap (genericNameImage (genericBinderNames binder)) other)
+      requireDisjointNameOverlap (binderSource binder, provider)
+        ((\(witness, _, _) -> Strings.nonEmptyStringToText <$> witness)
+          <$> Strings.stringFederationOverlap (genericNameImage (genericBinderNames binder)) other)
 
     binderSource = GenericIntroductionExpression . genericBinderArgument
     collision binder provider witness =

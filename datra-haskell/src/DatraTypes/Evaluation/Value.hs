@@ -87,6 +87,8 @@ module Evaluation.Value
   , NamedMember (..)
   , PreparedDependentSlot (..)
   , PreparedDependentDeclaration (..)
+  , preparedDeclarationCaptures
+  , preparedDeclarationTemplate
   , DeclarationSourceWitness (..)
   , decideSourceWitnessEquality
   , ValueImageCollision (..)
@@ -286,8 +288,10 @@ import DatraTypes.Strings.Internal.Lang
   , stringFederationMember
   )
 import DatraTypes.Strings.Internal.Template
-  ( CompiledStringTemplate (..)
+  ( CompiledStringTemplate
+  , CompiledTemplateResult (..)
   , CompiledTemplateSegment (..)
+  , compiledTemplateResultSegments
   )
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
@@ -508,7 +512,7 @@ data EvaluatedFunctionInvocation = EvaluatedFunctionInvocation
 data EvaluatedFunction = EvaluatedFunction
   { functionDomain :: InterpretedValue
   , functionCodomain :: InterpretedValue
-  , functionSyntax :: Maybe (CompiledStringTemplate InterpretedValue)
+  , functionSyntax :: Maybe (CompiledTemplateResult InterpretedValue)
   , functionSource :: Maybe FunctionSource
   , functionSourceInputs :: [ScopedDependentDeclaration]
   , functionSignatureSource :: FunctionSource
@@ -526,15 +530,15 @@ data EvaluatedFunction = EvaluatedFunction
   }
 
 functionSyntaxEquivalent
-  :: CompiledStringTemplate InterpretedValue
-  -> CompiledStringTemplate InterpretedValue
+  :: CompiledTemplateResult InterpretedValue
+  -> CompiledTemplateResult InterpretedValue
   -> Bool
 functionSyntaxEquivalent left right =
   length leftSegments == length rightSegments
     && and (zipWith equivalentSegment leftSegments rightSegments)
   where
-    leftSegments = compiledTemplateSegments left
-    rightSegments = compiledTemplateSegments right
+    leftSegments = compiledTemplateResultSegments left
+    rightSegments = compiledTemplateResultSegments right
     equivalentSegment
         (CompiledTemplateLiteral leftLiteral)
         (CompiledTemplateLiteral rightLiteral) =
@@ -632,7 +636,7 @@ retainedFunctionSource function =
 -- Reconstructing through 'makeFunctionValue' would discard auxiliary runtime
 -- capabilities such as dependent-sum, map, and specification evidence views.
 withFunctionSyntax
-  :: CompiledStringTemplate InterpretedValue
+  :: CompiledTemplateResult InterpretedValue
   -> InterpretedValue
   -> InterpretedValue
 withFunctionSyntax evaluated value =
@@ -857,7 +861,7 @@ nativeDependentDeclarationBranchSemantics hook branch =
   NativeDependentDeclarationBranchSemantics hook template captures
   where
     template = foldr ((:) . segment) []
-      (compiledTemplateSegments
+      (compiledTemplateResultSegments
         (evaluatedDependentDeclarationBranchTemplate branch))
     segment value = case value of
       CompiledTemplateLiteral literal -> Left literal
@@ -1011,10 +1015,23 @@ data PreparedDependentSlot = PreparedDependentSlot
   , preparedDependentSlotPositionalDomain :: InterpretedValue
   }
 
-data PreparedDependentDeclaration = PreparedDependentDeclaration
-  { preparedDeclarationCaptures :: [PreparedDependentSlot]
-  , preparedDeclarationTemplate :: CompiledStringTemplate InterpretedValue
-  }
+data PreparedDependentDeclaration
+  = LiteralDeclarationBranch !(Maybe NonEmptyDatraString)
+  | ParameterizedDeclarationBranch
+      (NonEmpty PreparedDependentSlot)
+      (CompiledStringTemplate InterpretedValue)
+
+preparedDeclarationCaptures :: PreparedDependentDeclaration -> [PreparedDependentSlot]
+preparedDeclarationCaptures (LiteralDeclarationBranch _) = []
+preparedDeclarationCaptures (ParameterizedDeclarationBranch captures _) = NonEmpty.toList captures
+
+preparedDeclarationTemplate
+  :: PreparedDependentDeclaration
+  -> CompiledTemplateResult InterpretedValue
+preparedDeclarationTemplate (LiteralDeclarationBranch literal) =
+  StaticTemplateLiteral literal
+preparedDeclarationTemplate (ParameterizedDeclarationBranch _ template) =
+  ParameterizedTemplate template
 
 -- | One element of the common source C of a dependent declaration: the
 -- selected alternative ordinal (0-based in written order), its prepared
@@ -1187,7 +1204,7 @@ type EvaluatedDependentDeclaration =
 -- declaration families remain a separate value capability.
 data EvaluatedDependentDeclarationBranch = EvaluatedDependentDeclarationBranch
   { evaluatedDependentDeclarationBranchTemplate
-      :: CompiledStringTemplate InterpretedValue
+      :: CompiledTemplateResult InterpretedValue
   , evaluatedDependentDeclarationBranchCaptures
       :: [PreparedDependentSlot]
   , evaluatedDependentDeclarationBranchImplementation

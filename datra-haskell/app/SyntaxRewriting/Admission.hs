@@ -38,7 +38,6 @@ import DatraTypes
   , InterpretingError (UnknownIdentifier)
   , PreparedDependentDeclaration (..)
   , ValuePresentation (DeclarationPresentation)
-  , canonicalTemplateText
   , declarationExpressionTypeValue
   , interpretedCanonicalValueWitness
   , interpretedDatraType
@@ -54,6 +53,7 @@ import DatraTypes.Scope
   , scopedDeclarationOccurrence
   )
 import DatraTypes.Evaluation (SyntaxEvaluator (..))
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Admission (admitDeclarationNames)
 import Evaluation.Scope
   ( resolveLocalDeclarationBranch
@@ -149,7 +149,7 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
         applyStep currentValue modifier = do
           branch <- lookup modifier branchesByModifier
           rendered <- either (const Nothing) Just
-            (canonicalTemplateText (preparedDeclarationTemplate branch) [currentValue])
+            (Strings.canonicalTemplateResultText (preparedDeclarationTemplate branch) [currentValue])
           pure
             (withValuePresentation
               (DeclarationPresentation (SimpleIdentifierString rendered))

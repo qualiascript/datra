@@ -15,6 +15,7 @@ module DatraTypes.Strings.Internal.Codec
   , encodeInterpolatedValue
   , canonicalTemplateText
   , canonicalTemplateString
+  , canonicalTemplateResultText
   , templateOrdinalFamily
   , prepareTemplateEvidence
   , prepareTemplateImage
@@ -303,6 +304,15 @@ canonicalTemplateText
   -> Either InterpretingError String
 canonicalTemplateText template values =
   foldMap nonEmptyStringToText <$> canonicalTemplateString template values
+
+canonicalTemplateResultText
+  :: CompiledTemplateResult InterpretedValue
+  -> [InterpretedValue]
+  -> Either InterpretingError String
+canonicalTemplateResultText (StaticTemplateLiteral literal) _ =
+  Right (foldMap nonEmptyStringToText literal)
+canonicalTemplateResultText (ParameterizedTemplate template) values =
+  canonicalTemplateText template values
 
 -- | Ordinal-indexed product family over the template's capture domains.
 templateOrdinalFamily

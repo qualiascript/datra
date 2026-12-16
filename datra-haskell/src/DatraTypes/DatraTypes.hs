@@ -115,6 +115,8 @@ module DatraTypes
   , NamedMember (..)
   , PreparedDependentSlot (..)
   , PreparedDependentDeclaration (..)
+  , preparedDeclarationCaptures
+  , preparedDeclarationTemplate
   , DeclarationSourceWitness (..)
   , decideSourceWitnessEquality
   , ValueImageCollision (..)
@@ -520,7 +522,7 @@ import DatraTypes.ClosedExpression
   , closedExpressionCapturedDeclarations
   , closedExpressionBody
   )
-import DatraLanguage.AST (SimpleIdentifierString (SimpleIdentifierString))
+import DatraLanguage.AST (Expression, SimpleIdentifierString (SimpleIdentifierString))
 import DatraTypes.FunctionSource
   ( FunctionSource
   , makeFunctionSource
@@ -753,6 +755,8 @@ import Evaluation.Value
   , NamedMember (..)
   , PreparedDependentSlot (..)
   , PreparedDependentDeclaration (..)
+  , preparedDeclarationCaptures
+  , preparedDeclarationTemplate
   , DeclarationSourceWitness (..)
   , decideSourceWitnessEquality
   , ValueImageCollision (..)
@@ -907,7 +911,7 @@ checkDistinctPairs check (first : rest) = do
   checkDistinctPairs check rest
 
 requireDisjointNameOverlap
-  :: (String, String)
+  :: (Expression, Expression)
   -> Decision (Maybe String)
   -> Either InterpretingError ()
 requireDisjointNameOverlap providers decision = case decision of

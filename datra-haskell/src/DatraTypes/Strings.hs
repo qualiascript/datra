@@ -76,15 +76,15 @@ module DatraTypes.Strings
   , CompiledTemplateSegment (..)
   , CompiledTemplateEvidence (..)
   , CompiledStringTemplate
+  , CompiledTemplateResult (..)
   , compiledTemplateSegments
   , compiledTemplateEvidence
+  , compiledTemplateResultSegments
   , TemplatePiece (..)
   , makeCompiledStringTemplate
   , compileStringTemplate
   , withCompiledTemplateEvidence
-  , compiledTemplateHasCaptures
   , compiledTemplateCaptures
-  , compiledTemplateStaticLiteral
   , compiledTemplateLang
   , compiledTemplateSkeleton
   , StringCodec
@@ -97,6 +97,7 @@ module DatraTypes.Strings
   , encodeInterpolatedValue
   , canonicalTemplateText
   , canonicalTemplateString
+  , canonicalTemplateResultText
   , templateOrdinalFamily
   , prepareTemplateEvidence
   , prepareTemplateImage
@@ -112,6 +113,7 @@ import DatraTypes.Strings.Internal.Byte
   )
 import DatraTypes.Strings.Internal.Codec
   ( StringCodec
+  , canonicalTemplateResultText
   , canonicalTemplateString
   , canonicalTemplateText
   , codecDecode
@@ -166,16 +168,16 @@ import DatraTypes.Strings.Internal.Lang
 import DatraTypes.Strings.Internal.Template
   ( CompiledStringTemplate
   , CompiledTemplateEvidence (..)
+  , CompiledTemplateResult (..)
   , CompiledTemplateSegment (..)
   , TemplatePiece (..)
   , compileStringTemplate
   , compiledTemplateCaptures
   , compiledTemplateEvidence
-  , compiledTemplateHasCaptures
   , compiledTemplateLang
+  , compiledTemplateResultSegments
   , compiledTemplateSegments
   , compiledTemplateSkeleton
-  , compiledTemplateStaticLiteral
   , makeCompiledStringTemplate
   , withCompiledTemplateEvidence
   )

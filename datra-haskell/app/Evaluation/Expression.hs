@@ -22,6 +22,7 @@ module Evaluation.Expression
 import DatraTypes.Contextual (RecursiveCollection (..))
 import DatraTypes.Evaluation
 import DatraTypes.Scope
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration hiding (evaluateScopedDeclarationValue)
 import Evaluation.Declaration qualified as Declaration
 import Evaluation.Declaration.Admission (admitDeclarationNames)
@@ -183,7 +184,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     EllipsisNatural value -> Right (naturalValue value)
     EllipsisLiteral -> Right (formulationValue 1)
     Skip -> Right skipValue
-    AsciiStringLiteral value -> asciiStringValue value
+    AsciiStringLiteral value -> Strings.stringValue value
     NothingLiteral -> Right nothingValue
     StringTemplate parts ->
       evaluateStringTemplate protection interpret parts
