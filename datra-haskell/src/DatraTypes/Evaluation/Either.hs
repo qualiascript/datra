@@ -14,15 +14,15 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraOrdinal (Ordinal, naturalAtOrdinal, omega)
 import DatraTypes.Strings.Internal.Lang
-  ( StringLang
+  ( NonEmptyStringLang
+  , StringLang
   , langEmpty
   , langNullable
   , langOverlapWitness
   , nonEmptyLangToLang
   )
 import DatraTypes.Strings.Internal.Template
-  ( CompiledTemplateResult
-  , CompiledTemplateSegment (..)
+  ( CompiledTemplateSegment (..)
   , compiledTemplateResultSegments
   )
 import DatraTypes.Strings.Value
@@ -33,7 +33,7 @@ import DatraTypes.Strings.Value
   , stringLanguageOf
   , valueProducesStrings
   )
-import Evaluation.Cardinality (cardinalityRepresentative, valueCardinalityWitness)
+import Evaluation.Cardinality (CardinalityWitness (..), cardinalityRepresentative, valueCardinalityWitness)
 import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatural)
 import Evaluation.Error (InterpretingError (EitherAlternativesNotDistinct))
 import Evaluation.Federation.Structure (sequenceOperands)
@@ -139,19 +139,10 @@ decideFederationDisjointness = decide
       , not (isNamedForm l) = decide l rUnderlying
       | Just leftLang <- stringLanguageOf l
       , Just rightLang <- stringLanguageOf r =
-          case langOverlapWitness leftLang rightLang of
-            DecisionRefuted -> DisjointnessProved
-            DecisionProved overlap ->
-              DisjointnessOverlap (Just (maybeStringValue overlap))
-            DecisionUndecidable -> DisjointnessUndecidable
+          decideStringLangDisjointness leftLang rightLang
       | Just leftIdLang <- identifierExpressionLang l
       , Just rightIdLang <- identifierExpressionLang r =
-          case langOverlapWitness (nonEmptyLangToLang leftIdLang) (nonEmptyLangToLang rightIdLang) of
-            DecisionRefuted -> DisjointnessProved
-            DecisionProved (Just overlap) ->
-              DisjointnessOverlap (Just (makeIdentifierExpression overlap))
-            DecisionProved Nothing -> DisjointnessOverlap Nothing
-            DecisionUndecidable -> DisjointnessUndecidable
+          decideIdentifierLangDisjointness leftIdLang rightIdLang
       | EitherForm leftEither <- interpretedForm l =
           bothDisjoint
             (decide (evaluatedEitherLeft leftEither) r)
@@ -221,6 +212,26 @@ decideFederationDisjointness = decide
     isNamedForm v = case interpretedForm v of
       DependentArgumentTypeForm _ -> True
       _ -> False
+
+decideStringLangDisjointness :: StringLang -> StringLang -> DisjointnessDecision
+decideStringLangDisjointness leftLang rightLang =
+  case langOverlapWitness leftLang rightLang of
+    DecisionRefuted -> DisjointnessProved
+    DecisionProved overlap ->
+      DisjointnessOverlap (Just (maybeStringValue overlap))
+    DecisionUndecidable -> DisjointnessUndecidable
+
+decideIdentifierLangDisjointness
+  :: NonEmptyStringLang
+  -> NonEmptyStringLang
+  -> DisjointnessDecision
+decideIdentifierLangDisjointness leftIdLang rightIdLang =
+  case langOverlapWitness (nonEmptyLangToLang leftIdLang) (nonEmptyLangToLang rightIdLang) of
+    DecisionRefuted -> DisjointnessProved
+    DecisionProved (Just overlap) ->
+      DisjointnessOverlap (Just (makeIdentifierExpression overlap))
+    DecisionProved Nothing -> DisjointnessOverlap Nothing
+    DecisionUndecidable -> DisjointnessUndecidable
 
 -- | Disjoint semantic universes for non-total federations.
 -- Critically distinguishes valued numeric types (never containing @()@) from

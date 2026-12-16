@@ -17,7 +17,7 @@ import Evaluation.Federation.Structure
   ( concatenationOperands
   , sequenceOperands
   )
-import Evaluation.Map (isEmptyMap, makeAtlasMap)
+import Evaluation.Map (makeAtlasMap)
 import Evaluation.Identifier (evaluatedIdentifierType, identifierFixedNames, identifierNameFederationFor)
 import Evaluation.Specification.Decision
 import Evaluation.Value

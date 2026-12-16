@@ -254,6 +254,7 @@ module Evaluation.Value
   , appendSomeSuperEllipsisInsertion
   ) where
 
+import Control.Monad (guard)
 import BooleanType (DatraBoolean)
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
@@ -294,7 +295,6 @@ import DatraOrdinal
   , addOrdinals
   , finiteOrdinal
   , naturalAtOrdinal
-  , naturalsBelow
   , ordinalLT
   , subtractOrdinal
   , omega

@@ -14,7 +14,8 @@ import DatraTypes
   , SyntaxCaptureDecision (..)
   , decideValueSubfederation
   , isDeclarationExpressionTarget
-  , makeIdentifierExpression
+  , isEmptyMap
+  , makeIdentifierExpressionFromString
   , prepareSyntaxCapture
   , valueProducesIdentifiers
   )

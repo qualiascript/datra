@@ -15,7 +15,7 @@ module Evaluation.Function.Generics
   ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (unless, zipWithM)
+import Control.Monad (foldM, unless, zipWithM)
 import Data.Either (isRight)
 import Data.List (find)
 import DatraLanguage.AST

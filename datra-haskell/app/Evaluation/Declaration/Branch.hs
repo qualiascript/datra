@@ -46,7 +46,7 @@ prepareDependentDeclarationBranchWith evaluateTarget parts = do
     classify
       :: StringTemplateInterpolation Expression
       -> StateT (Natural, [PreparedDependentSlot]) (Either InterpretingError)
-          (Strings.TemplatePiece _)
+          (Strings.TemplatePiece InterpretedValue)
     classify (StringTemplateInterpolation value) = case value of
       AsciiStringLiteral literal ->
         Strings.TemplateLiteralPiece <$> lift (Strings.validateDatraString literal)

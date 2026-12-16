@@ -22,7 +22,6 @@ module DatraTypes.Strings.Internal.Template
   , compiledTemplateLang
   ) where
 
-import Data.List (foldl')
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraOrdinal (Ordinal)

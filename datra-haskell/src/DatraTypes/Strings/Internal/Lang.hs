@@ -45,15 +45,13 @@ module DatraTypes.Strings.Internal.Lang
   , stringFederationMember
   ) where
 
-import Data.List (foldl', genericReplicate, sort)
+import Data.List (genericReplicate, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
 import Data.Sequence (Seq (..))
 import Data.Sequence qualified as Seq
-import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraTypes.Strings.Internal.Byte
 import DatraTypes.Strings.Internal.Text
@@ -287,8 +285,8 @@ langCardinality LangEmpty = LangCardEmpty
 langCardinality LangEps = LangCardFinite 1 [Nothing]
 langCardinality lang0 =
   let (accepting, edges) = buildDfa lang0
-      (memo, _) = analyzeNode accepting edges Set.empty Map.empty 0
-  in case Map.findWithDefault (CountFinite 0) 0 memo of
+      (memo, _) = analyzeNode accepting edges Set.empty Map.empty (0 :: Int)
+  in case Map.findWithDefault (CountFinite 0) (0 :: Int) memo of
       CountFinite 0 -> LangCardEmpty
       CountFinite total -> LangCardFinite total (enumerateDfa 0 accepting edges)
       CountInfinite ->

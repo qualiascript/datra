@@ -238,17 +238,6 @@ valuedRangeBounds origin endpoint = case endpoint of
   IntegerRangeBounded NegativeInfinity ->
     (NegativeInfinityLower, FiniteUpper origin)
 
-valuedRangeContainedIn
-  :: Integer
-  -> IntegerRangeEndpoint
-  -> Integer
-  -> IntegerRangeEndpoint
-  -> Bool
-valuedRangeContainedIn sourceOrigin sourceEndpoint targetOrigin targetEndpoint =
-  let (sourceLower, sourceUpper) = valuedRangeBounds sourceOrigin sourceEndpoint
-      (targetLower, targetUpper) = valuedRangeBounds targetOrigin targetEndpoint
-  in targetLower <= sourceLower && sourceUpper <= targetUpper
-
 directionalRange
   :: IntegerRangeKind
   -> Integer

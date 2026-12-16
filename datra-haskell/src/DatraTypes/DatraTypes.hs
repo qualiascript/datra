@@ -725,8 +725,6 @@ import Evaluation.Value
   , makeDeclarationExpressionValue
   , declarationExpressionTypeValue
   , interpretedDeclarationExpression
-  , ValueForm (..)
-  , interpretedForm
   , makeListDependentSumValue
   , makeStreamDependentSumValue
   , attachExistentialDependentSum

@@ -90,7 +90,6 @@ import Evaluation.Identifier
   )
 import Evaluation.Map
   ( concatenateValues
-  , isEmptyMap
   , makeAtlasMap
   , makeAtlasMapPreservingSingleton
   )

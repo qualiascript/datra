@@ -118,18 +118,19 @@ selectNaturalRangeMember targetRange candidate =
     NaturalRange.EmptyNaturalSubrange -> Just candidate
     NaturalRange.FiniteNaturalSubrange start final ->
       NaturalRange.naturalSubrangeDescription
-        <$> NaturalRange.selectNaturalSubrange targetRange start final
+        <$> NaturalRange.naturalRangeFiniteSubrange
+              targetRange start final
     NaturalRange.UpwardsNaturalSubrange start ->
       NaturalRange.naturalSubrangeDescription
-        <$> NaturalRange.selectUpwardsNaturalSubrange targetRange start
+        <$> NaturalRange.naturalRangeUpwardsSubrange targetRange start
 
 selectValuedNaturalRangeMember
   :: ValuedNaturalRange.ValuedNaturalRange rangeScope federationScope
   -> Natural
   -> Maybe Natural
 selectValuedNaturalRangeMember targetRange candidate =
-  ValuedNaturalRange.valuedNaturalRangeMemberValue
-    <$> ValuedNaturalRange.selectValuedNaturalRangeMember targetRange candidate
+  candidate
+    <$ ValuedNaturalRange.valuedNaturalRangeValue targetRange candidate
 
 selectIntegerRangeMember
   :: IntegerRange.IntegerRange rangeScope federationScope
@@ -140,24 +141,21 @@ selectIntegerRangeMember targetRange candidate =
     IntegerRange.EmptyIntegerSubrange -> Just candidate
     IntegerRange.FiniteIntegerSubrange start final ->
       IntegerRange.integerSubrangeDescription
-        <$> IntegerRange.selectIntegerSubrange targetRange start final
+        <$> IntegerRange.integerRangeFiniteSubrange targetRange start final
     IntegerRange.UpwardsIntegerSubrange start ->
       IntegerRange.integerSubrangeDescription
-        <$> IntegerRange.selectUpwardsIntegerSubrange targetRange start
+        <$> IntegerRange.integerRangeUpwardsSubrange targetRange start
     IntegerRange.DownwardsIntegerSubrange start ->
       IntegerRange.integerSubrangeDescription
-        <$> IntegerRange.selectDownwardsIntegerSubrange targetRange start
-    IntegerRange.AllIntegersSubrange ->
-      IntegerRange.integerSubrangeDescription
-        <$> IntegerRange.selectAllIntegersSubrange targetRange
+        <$> IntegerRange.integerRangeDownwardsSubrange targetRange start
 
 selectValuedIntegerRangeMember
   :: ValuedIntegerRange.ValuedIntegerRange rangeScope federationScope
   -> Integer
   -> Maybe Integer
 selectValuedIntegerRangeMember targetRange candidate =
-  ValuedIntegerRange.valuedIntegerRangeMemberValue
-    <$> ValuedIntegerRange.selectValuedIntegerRangeMember targetRange candidate
+  candidate
+    <$ ValuedIntegerRange.valuedIntegerRangeValue targetRange candidate
 
 overlapDecision
   :: Maybe Natural

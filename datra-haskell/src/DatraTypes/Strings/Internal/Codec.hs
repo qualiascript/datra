@@ -27,8 +27,7 @@ import Data.Functor.Identity (runIdentity)
 import Data.List (genericDrop, nubBy)
 import Data.Maybe (listToMaybe)
 import DatraOrdinal
-  ( Ordinal
-  , finiteOrdinal
+  ( finiteOrdinal
   , naturalAtOrdinal
   , omega
   )
@@ -63,8 +62,7 @@ import Evaluation.Error
   )
 import Evaluation.LimitRange (integerRangeDescriptionOf)
 import Evaluation.Numerical
-  ( IntegerLimit (..)
-  , complementedIntegerTypeIncludesInfinity
+  ( complementedIntegerTypeIncludesInfinity
   , integerLimitNameImage
   , integerLimitProjection
   , makeIntegerLimit
