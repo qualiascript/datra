@@ -81,26 +81,23 @@ identifierExpressionBranches
   -> [NonEmpty (StringTemplateInterpolation Expression)]
 identifierExpressionBranches identifier = case identifier of
   IdentifierExpressionBody body ->
-    mapMaybe NonEmpty.nonEmpty (identifierBranches body)
+    mapMaybe (NonEmpty.nonEmpty . coalesceLiterals) (identifierBranches body)
   where
     identifierBranches (AsciiStringLiteral name) =
-      [[stringLiteral name]]
+      [[TemplateLiteral name]]
     identifierBranches (AtlasMap members) = identifierSequence members
     identifierBranches (MapSequence members) = identifierSequence members
     identifierBranches (EitherType left right) =
       identifierBranches left <> identifierBranches right
     identifierBranches (OptionalType present) =
       identifierBranches present <> [[]]
-    -- An interpolation is one slot. An optional schema inside it admits
-    -- an empty capture through the matcher; template parts are composed
-    -- separately by the literal-template parser.
     identifierBranches (StringTemplate parts) = [NonEmpty.toList parts]
     identifierBranches identifierValue@(IdentifierExpression expressionValue) =
       case expressionValue of
-        AsciiStringLiteral literal -> [[stringLiteral literal]]
-        _ -> [[StringTemplateInterpolation identifierValue]]
+        AsciiStringLiteral literal -> [[TemplateLiteral literal]]
+        _ -> [[TemplateInterpolation identifierValue]]
     identifierBranches expressionValue =
-      [[StringTemplateInterpolation expressionValue]]
+      [[TemplateInterpolation expressionValue]]
 
     identifierSequence = foldl combine [[]] . map identifierBranches
     combine prefixes suffixes =
@@ -111,8 +108,12 @@ identifierExpressionBranches identifier = case identifier of
     join [] suffix = suffix
     join prefix [] = prefix
     join prefix suffix =
-      prefix <> [stringLiteral sourceSpace] <> suffix
-    stringLiteral = StringTemplateInterpolation . AsciiStringLiteral
+      prefix <> [TemplateLiteral sourceSpace] <> suffix
+
+    coalesceLiterals = foldr prepend []
+    prepend (TemplateLiteral prefix) (TemplateLiteral suffix : rest) =
+      TemplateLiteral (prefix <> suffix) : rest
+    prepend segment rest = segment : rest
 
 -- A declaration is an inferred assignment in block position. Identifier
 -- annotations and dependent arguments remain expressions until an explicit

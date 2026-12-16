@@ -13,7 +13,7 @@ module Evaluation.Expression
   , evalWithDeclarationOwner
   , evaluateWithExpression
   , dependentDeclarationFamilyValueForBindings
-  , evaluateScopedDeclarationValue
+  , evaluateSingletonDeclarationValue
   , evaluateDeclarationScope
   , executeExpressionBlock
   , executeExpressionBlockAt
@@ -23,7 +23,7 @@ import DatraTypes.Contextual (RecursiveCollection (..))
 import DatraTypes.Evaluation
 import DatraTypes.Scope
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Declaration hiding (evaluateScopedDeclarationValue)
+import Evaluation.Declaration hiding (evaluateSingletonDeclarationValue)
 import Evaluation.Declaration qualified as Declaration
 import Evaluation.Declaration.Admission (admitDeclarationNames)
 import Evaluation.Declaration.Projection
@@ -533,6 +533,6 @@ withReferencedDeclarationBranch scope resolving reference consume =
     demand = maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)) consume
 
 
--- | Demand a retained declaration through the recursive evaluator.
-evaluateScopedDeclarationValue :: ScopedDependentDeclaration -> String -> Either InterpretingError InterpretedValue
-evaluateScopedDeclarationValue = Declaration.evaluateScopedDeclarationValue evalWithDeclarationOwner
+-- | Demand a retained singleton literal declaration directly through the recursive evaluator.
+evaluateSingletonDeclarationValue :: ScopedDependentDeclaration -> Either InterpretingError (Maybe InterpretedValue)
+evaluateSingletonDeclarationValue = Declaration.evaluateSingletonDeclarationValue evalWithDeclarationOwner

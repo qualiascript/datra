@@ -259,15 +259,7 @@ accessSingleton
   -> Either InterpretingError InterpretedValue
 accessSingleton mapValue insertionValue insertion = do
   selected <- accessMap (accessMapFor mapValue) insertion
-  let source = accessSource mapValue
-  case accessSelection insertionValue of
-    Just selectionRanges
-      | not (valueIsCoalition mapValue)
-          && (sourceIsRangeLike source
-          || naturalAtOrdinal
-              (someSuperEllipsisInsertionOrderType insertion) == Nothing) ->
-        finishStaticAccess mapValue selected source selectionRanges
-    _ -> finishAccess mapValue selected
+  finishSelectedAccess mapValue selected (accessSelection insertionValue)
 
 accessNaturalRanges
   :: InterpretedValue
@@ -353,18 +345,22 @@ accessWithRange mapValue selectionRange =
         accessMap
           (accessMapFor mapValue)
           (rangeInsertion selectionRange)
-      let source = accessSource mapValue
-      if not (valueIsCoalition mapValue)
-          && (sourceIsRangeLike source
-            || naturalAtOrdinal
-                (interpretedMapFinalOrderType selected) == Nothing)
-        then
-          finishStaticAccess
-            mapValue
-            selected
-            source
-            [evaluatedDescribedRange selectionRange]
-        else finishAccess mapValue selected
+      finishSelectedAccess mapValue selected (Just [evaluatedDescribedRange selectionRange])
+
+finishSelectedAccess
+  :: InterpretedValue
+  -> InterpretedMap
+  -> Maybe [DescribedRange]
+  -> Either InterpretingError InterpretedValue
+finishSelectedAccess mapValue selected selectionRanges =
+  let source = accessSource mapValue
+  in case selectionRanges of
+      Just ranges
+        | not (valueIsCoalition mapValue)
+            && (sourceIsRangeLike source
+              || naturalAtOrdinal (interpretedMapFinalOrderType selected) == Nothing) ->
+          finishStaticAccess mapValue selected source ranges
+      _ -> finishAccess mapValue selected
 
 finishStaticAccess
   :: InterpretedValue

@@ -454,8 +454,8 @@ applyFunction identity activation callable input =
         Right prepared -> Right prepared
         Left failure@(OverloadError OverloadNamedPrivateSlot) -> Left failure
         Left original -> case stripOuterIdentifierValue input of
-          Right erased -> attempt erased
-          Left _ -> Left original
+          Just erased -> attempt erased
+          Nothing -> Left original
       where
         attempt argument = case functionPrepare function of
           Just operation -> operation argument

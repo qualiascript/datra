@@ -2,6 +2,7 @@
 module Evaluation.Expression.StringTemplate
   ( evaluateStringTemplate ) where
 
+import Control.Monad.Trans.State.Strict (evalState, state)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
@@ -26,11 +27,11 @@ evaluateStringTemplate
   -> NonEmpty (StringTemplateInterpolation Expression)
   -> Either InterpretingError InterpretedValue
 evaluateStringTemplate protection interpret parts = do
-  let expressions = fmap (\(StringTemplateInterpolation expression) -> expression) parts
-  values <- traverse interpret expressions
+  evaluated <- traverse evaluatePart parts
+  let actualValues = [value | Right (_, value) <- NonEmpty.toList evaluated]
   runProtectedOperationWithContract protection
-    genericOperationResultDecision contextuallySpecify values $ \actuals -> do
-      compiled <- Strings.compileStringTemplate classifyPart (NonEmpty.zip expressions actuals)
+    genericOperationResultDecision contextuallySpecify actualValues $ \actuals -> do
+      compiled <- Strings.compileStringTemplate classifyPart (recombine evaluated actuals)
       case compiled of
         Strings.StaticTemplateLiteral literal ->
           checkedResult (Right (Strings.maybeStringValue literal))
@@ -38,7 +39,20 @@ evaluateStringTemplate protection interpret parts = do
           family <- Strings.provedStringTemplateValue plan
           pure (family, Nothing)
   where
-    classifyPart (expression, value) = do
+    evaluatePart (TemplateLiteral literal) = Right (Left literal)
+    evaluatePart (TemplateInterpolation expression) =
+      Right . (expression,) <$> interpret expression
+
+    recombine evaluated = evalState (traverse replace evaluated)
+      where
+        replace (Left literal) = pure (Left literal)
+        replace (Right (expression, fallback)) = state $ \vals -> case vals of
+          actual : rest -> (Right (expression, actual), rest)
+          [] -> (Right (expression, fallback), [])
+
+    classifyPart (Left literal) =
+      Strings.TemplateLiteralPiece <$> Strings.validateDatraString literal
+    classifyPart (Right (expression, value)) = do
       constant <- Strings.constantStringValue value
       pure (maybe (capturePart expression value) Strings.TemplateLiteralPiece constant)
 

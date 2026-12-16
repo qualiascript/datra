@@ -1,10 +1,8 @@
 module Evaluation.Identifier
-  ( IdentifierNameRule (..)
-  , interpretIdentifierExpression
+  ( interpretIdentifierExpression
   , interpretSimpleDependentArgument
   , interpretDependentArgumentName
   , interpretDependentArgumentNameFamily
-  , identifierNameRuleEvidence
   ) where
 
 import DatraLanguage.AST
@@ -16,14 +14,14 @@ import Evaluation.Scope.Protection (runProtected1)
 
 -- | Whether a structurally inspectable dependent argument name rule is static
 -- or depends on the contextual witness @it@.
-data IdentifierNameRule
+data SourceIdentifierNameRule
   = StaticIdentifierNameRule Expression
   | DependentIdentifierNameRule Expression
   deriving (Eq, Show)
 
 -- | A structural identity is available when all free reads are of the
 -- supplied witness.
-identifierNameRuleEvidence :: Expression -> Maybe IdentifierNameRule
+identifierNameRuleEvidence :: Expression -> Maybe SourceIdentifierNameRule
 identifierNameRuleEvidence source =
   let normalized = normalizeExpression source
   in (\depends -> if depends

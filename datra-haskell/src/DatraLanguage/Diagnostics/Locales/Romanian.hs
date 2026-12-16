@@ -27,10 +27,10 @@ import DatraLanguage.Diagnostics.Application
   )
 import DatraLanguage.AST
   ( DeclarationModifier (..)
-  , simpleIdentifierStringText
   )
 import DatraLanguage.AST.Source (renderSourceExpression)
-import Evaluation.Value (ValuePresentation (..))
+import DatraLanguage.Pretty (renderAsciiStringLiteral)
+import Evaluation.Presentation (renderValuePresentation)
 import Evaluation.Error
   ( InterpretedValueKind (..)
   , InterpretingError (..)
@@ -144,10 +144,7 @@ localizeSyntaxRewriteFailure failure = case failure of
       , "așteptat: " <> renderForm correct
       ]
     where
-      renderForm (Right (DeclarationPresentation name)) =
-        simpleIdentifierStringText name
-      renderForm (Right (ASTPresentation expressionValue)) =
-        renderSourceExpression expressionValue
+      renderForm (Right presentation) = renderValuePresentation presentation
       renderForm (Left modifiers) = intercalate ", " (map renderRole modifiers)
       renderRole DeclarationLet = "de bloc"
       renderRole DeclarationDef = "protejat"
@@ -330,8 +327,8 @@ localizeInterpretingError reason =
     IdentifierStringMismatch expected given ->
       LocalizedMessage
         "șirul identificatorului nu corespunde"
-        [ "așteptat: " <> expected
-        , "dat: " <> given
+        [ "așteptat: " <> renderAsciiStringLiteral expected
+        , "dat: " <> renderAsciiStringLiteral given
         ]
     IntermediateTypeAnnotationOutsideTarget expected given ->
       LocalizedMessage

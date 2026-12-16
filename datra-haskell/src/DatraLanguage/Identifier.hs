@@ -13,6 +13,7 @@ module DatraLanguage.Identifier
   , canonicalIntegerValue
   , isIdentifierCharacter
   , isAsciiCharacter
+  , isPrintableAsciiCharacter
   , isAsciiDigit
   ) where
 
@@ -103,3 +104,7 @@ isAsciiDigit character =
 
 isAsciiCharacter :: Char -> Bool
 isAsciiCharacter character = ord character < 256
+
+isPrintableAsciiCharacter :: Char -> Bool
+isPrintableAsciiCharacter character =
+  0x20 <= ord character && ord character <= 0x7e

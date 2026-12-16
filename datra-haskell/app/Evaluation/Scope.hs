@@ -20,7 +20,6 @@ module Evaluation.Scope
   , scopedDependentDeclarationIsDefinition
   , scopedDependentDeclarationIsRule
   , scopedDependentDeclarationIsCanonicalValue
-  , dependentDeclarationSingletonName
   , scopedDeclarationHasNoCaptures
   , dependentDeclarationLayer
   , reserveDeclarationOccurrences
@@ -297,14 +296,6 @@ scopedDependentDeclarationIsCanonicalValue scoped
       BoundDeclarationSyntax {} -> False
       BoundGenericWitness {} -> False
 
-dependentDeclarationSingletonName
-  :: ScopedDependentDeclaration
-  -> Maybe String
-dependentDeclarationSingletonName scoped =
-  case scopedIdentifierBranches scoped of
-    [StringTemplateInterpolation (AsciiStringLiteral name) :| []] -> Just name
-    _ -> Nothing
-
 -- | Whether every branch of this declaration is a literal with no capture
 -- slots (so its implementation does not depend on captured arguments).
 scopedDeclarationHasNoCaptures :: ScopedDependentDeclaration -> Bool
@@ -313,7 +304,7 @@ scopedDeclarationHasNoCaptures scoped =
     [] -> False
     branches -> all (all isLiteralSegment) branches
   where
-    isLiteralSegment (StringTemplateInterpolation (AsciiStringLiteral _)) = True
+    isLiteralSegment (TemplateLiteral _) = True
     isLiteralSegment _ = False
 
 dependentDeclarationLayer

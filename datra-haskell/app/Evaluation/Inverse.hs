@@ -265,9 +265,9 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
           compiled <- Strings.compileStringTemplate pure nonEmptyPieces
           Just <$> stringTemplateSlotInverter compiled
       where
-        resolveTemplatePart (StringTemplateInterpolation (AsciiStringLiteral lit)) =
+        resolveTemplatePart (TemplateLiteral lit) =
           Just . Strings.TemplateLiteralPiece <$> Strings.validateDatraString lit
-        resolveTemplatePart (StringTemplateInterpolation inner) =
+        resolveTemplatePart (TemplateInterpolation inner) =
           fmap (\inv -> Strings.TemplateCapturePiece inv inv) <$> go inner
     -- Temporary primitive-insertion bridge for ad-hoc super-ellipsis ranges.
     go (SuperEllipsisRange lower upper) = do

@@ -440,7 +440,6 @@ library
         Evaluation.Federation.Structure
         Evaluation.FunctionArguments
         Evaluation.Identifier
-        Evaluation.IdentifierErasure
         Evaluation.OrdinalIndexedFamily
         Evaluation.Length
         Evaluation.LimitRange

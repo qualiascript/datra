@@ -13,7 +13,7 @@ import DatraLanguage.AST
   , Expression (..)
   , IdentifierExpression (IdentifierExpressionBody)
   , SimpleIdentifierString (SimpleIdentifierString)
-  , StringTemplateInterpolation (StringTemplateInterpolation)
+  , StringTemplateInterpolation (..)
   , literalIdentifierExpression
   )
 import DatraTypes
@@ -37,6 +37,9 @@ hostValue = do
 hostDeclarations :: Either InterpretingError [EvaluatedDependentDeclaration]
 hostDeclarations = do
   parseNatural <- parseNaturalFunctionBody
+  upDirection <- makeIdentifierExpressionFromString "up"
+  downDirection <- makeIdentifierExpressionFromString "down"
+  let directionTokens = RangeDirectionTokens upDirection downDirection
   pure
     [ canonicalMember "Expr" (syntaxCategoryTypeValue ExpressionAST)
     , canonicalMember "Argument"
@@ -58,8 +61,8 @@ hostDeclarations = do
     , canonicalMember "def_body" (declarationModifierFunctionBody DeclarationDef)
     , canonicalMember "rule_body" (declarationModifierFunctionBody DeclarationRule)
     , canonicalMember "parse_natural_body" parseNatural
-    , canonicalMember "from_body" (integerRangeFunctionBody ValuedIntegerRangeKind)
-    , canonicalMember "range_body" (integerRangeFunctionBody IntegerRangeKind)
+    , canonicalMember "from_body" (integerRangeFunctionBody directionTokens ValuedIntegerRangeKind)
+    , canonicalMember "range_body" (integerRangeFunctionBody directionTokens IntegerRangeKind)
     , DependentDeclaration
         doHead
         [DeclarationRule]
@@ -80,7 +83,7 @@ doHead = IdentifierExpressionBody (StringTemplate
     , capture "_e" (reference "Expr")
     ]))
   where
-    literal = StringTemplateInterpolation . AsciiStringLiteral
-    capture name target = StringTemplateInterpolation
+    literal = TemplateLiteral
+    capture name target = TemplateInterpolation
       (DependentArgument (literalIdentifierExpression (SimpleIdentifierString name)) (Just target))
     reference = IdentifierReference . SimpleIdentifierString

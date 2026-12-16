@@ -9,6 +9,7 @@ import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
   )
+import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Specification.Decision
   ( Decision (..)
   , decideAll
@@ -47,9 +48,13 @@ specifyFunction decideSubfederation specify source target =
           FunctionSignatureVarianceViolation)
         DecisionUndecidable -> Left (FunctionEvaluationFailed
           (FunctionSpecificationUndecidable
-            (show (interpretedSemanticResult source))
-            (show (interpretedSemanticResult target))))
+            (describeValue source)
+            (describeValue target)))
     _ -> Left (FunctionEvaluationFailed ExpectedFunctionValue)
+  where
+    describeValue value =
+      either (const (show (interpretedSemanticResult value))) id
+        (canonicalValueText value)
 
 validateFunctionInput
   :: (InterpretedValue -> InterpretedValue -> Decision ())

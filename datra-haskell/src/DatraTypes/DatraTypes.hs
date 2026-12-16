@@ -51,6 +51,7 @@ module DatraTypes
   , interpretedDeclarationExpression
   , declarationModifierFunctionBody
   , parseNaturalFunctionBody
+  , RangeDirectionTokens (..)
   , integerRangeFunctionBody
   , positiveInfinityValue
   , WithExpression
@@ -242,7 +243,6 @@ module DatraTypes
   , checkDistinctPairs
   , requireDisjointNameOverlap
   , stripOuterIdentifierValue
-  , stripOuterIdentifierType
   , requireFiniteInteger
   , requireNaturalExponent
   , ConstantNumericalOperation (..)
@@ -519,10 +519,6 @@ import Evaluation.Presentation
   , selectValuePresentation
   , renderValuePresentation
   )
-import Evaluation.IdentifierErasure
-  ( stripOuterIdentifierValue
-  , stripOuterIdentifierType
-  )
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
 import DatraTypes.ClosedExpression
   ( ClosedExpression
@@ -676,6 +672,7 @@ import Evaluation.Identifier
   , simpleIdentifierTypeValue
   , inferredIdentifierAssignmentValue
   , valueProducesIdentifiers
+  , stripOuterIdentifierValue
   )
 import Evaluation.OrdinalIndexedFamily
   ( OrdinalIndexedFamily (..)
@@ -907,8 +904,13 @@ parseNaturalFunctionBody = Strings.parseNaturalFunctionBody <$> naturalTypeValue
 positiveInfinityValue :: InterpretedValue
 positiveInfinityValue = makeIntegerLimit PositiveInfinity
 
-integerRangeFunctionBody :: IntegerRangeKind -> InterpretedValue
-integerRangeFunctionBody kind =
+data RangeDirectionTokens = RangeDirectionTokens
+  { rangeUpwardsDirection :: InterpretedValue
+  , rangeDownwardsDirection :: InterpretedValue
+  }
+
+integerRangeFunctionBody :: RangeDirectionTokens -> IntegerRangeKind -> InterpretedValue
+integerRangeFunctionBody tokens kind =
   withFunctionInverse inverseProof
     (makePrimitiveFunctionBody (integerRangeFunctionSource kind) applyRange)
   where
@@ -920,23 +922,22 @@ integerRangeFunctionBody kind =
       Just [origin, second] ->
         Just (snd (suppliedArgumentValue origin), snd (suppliedArgumentValue second))
       _ -> Nothing
-    classifyRangeTarget value = case interpretedSemanticResult value of
-      CanonicalIdentifierExpression name
-        | Strings.nonEmptyStringToText name == "up" -> DirectionalRangeTarget RangeUpwards
-        | Strings.nonEmptyStringToText name == "down" -> DirectionalRangeTarget RangeDownwards
-      _ -> BoundedRangeTarget value
-    directionValue RangeUpwards = Strings.validateNonEmptyDatraString "up"
-    directionValue RangeDownwards = Strings.validateNonEmptyDatraString "down"
-    endpointValue (IntegerRangeBounded limit) = Right (makeIntegerLimit limit)
-    endpointValue (IntegerRangeDirectional direction) = makeIdentifierExpression <$> directionValue direction
+    classifyRangeTarget value
+      | valuesProveEqual value (rangeUpwardsDirection tokens) =
+          DirectionalRangeTarget RangeUpwards
+      | valuesProveEqual value (rangeDownwardsDirection tokens) =
+          DirectionalRangeTarget RangeDownwards
+      | otherwise = BoundedRangeTarget value
+    endpointValue (IntegerRangeBounded limit) = makeIntegerLimit limit
+    endpointValue (IntegerRangeDirectional RangeUpwards) = rangeUpwardsDirection tokens
+    endpointValue (IntegerRangeDirectional RangeDownwards) = rangeDownwardsDirection tokens
     inverseProof = Right (FunctionInverseProved FunctionInverseEvidence
       { inverseInsertionId = PrimitiveInsertionId (IntegerRangeInsertionKey kind)
       , inverseCodomain = rangePrimitiveTypeValue kind
       , inverseRecoverInput = \probe -> case recoverIntegerLimitRange kind probe of
           Nothing -> Right DecisionRefuted
-          Just (origin, endpoint) -> do
-            target <- endpointValue endpoint
-            Right (DecisionProved (packPositionalArguments [makeInteger origin, target]))
+          Just (origin, endpoint) ->
+            Right (DecisionProved (packPositionalArguments [makeInteger origin, endpointValue endpoint]))
       , inverseApplyInput = applyRange
       })
 

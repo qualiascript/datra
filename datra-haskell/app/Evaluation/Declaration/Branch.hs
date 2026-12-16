@@ -12,7 +12,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
   ( Expression (AsciiStringLiteral)
   , SimpleIdentifierString (simpleIdentifierStringText)
-  , StringTemplateInterpolation (StringTemplateInterpolation)
+  , StringTemplateInterpolation (..)
   )
 import DatraTypes
   ( InterpretedValue
@@ -48,15 +48,14 @@ prepareDependentDeclarationBranchWith evaluateTarget parts = do
       :: StringTemplateInterpolation Expression
       -> StateT (Natural, [PreparedDependentSlot]) (Either InterpretingError)
           (Strings.TemplatePiece InterpretedValue)
-    classify (StringTemplateInterpolation value) = case value of
-      AsciiStringLiteral literal ->
-        Strings.TemplateLiteralPiece <$> lift (Strings.validateDatraString literal)
-      _ -> do
-        index <- state (\(i, cs) -> (i, (i + 1, cs)))
-        let DependentSlot name expressionValue = captureDescriptor value
-        schema <- lift (evaluateTarget index expressionValue)
-        let capture = prepareDependentSlot (simpleIdentifierStringText <$> name) schema
-        state (\(i, cs) -> ((), (i, capture : cs)))
-        pure (Strings.TemplateCapturePiece
-          (preparedDependentSlotTarget capture)
-          (preparedDependentSlotPositionalDomain capture))
+    classify (TemplateLiteral literal) =
+      Strings.TemplateLiteralPiece <$> lift (Strings.validateDatraString literal)
+    classify (TemplateInterpolation value) = do
+      index <- state (\(i, cs) -> (i, (i + 1, cs)))
+      let DependentSlot name expressionValue = captureDescriptor value
+      schema <- lift (evaluateTarget index expressionValue)
+      let capture = prepareDependentSlot (simpleIdentifierStringText <$> name) schema
+      state (\(i, cs) -> ((), (i, capture : cs)))
+      pure (Strings.TemplateCapturePiece
+        (preparedDependentSlotTarget capture)
+        (preparedDependentSlotPositionalDomain capture))

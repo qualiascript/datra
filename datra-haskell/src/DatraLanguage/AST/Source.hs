@@ -19,8 +19,10 @@ import DatraLanguage.ConcreteSyntax
   , sourceLineFeed
   , sourceSpace
   )
+import DatraLanguage.Identifier (isIdentifierValue)
 import DatraLanguage.Pretty
-  ( renderIdentifierString
+  ( compactExpressionStringInterpolation
+  , renderIdentifierString
   , renderLoweredExpression
   , renderStringTemplate
   )
@@ -136,7 +138,7 @@ sourceExpression context expression =
     SuperEllipsisRangePlus operand -> source 11 operand <> op AST.RangePlusOperator
     SuperEllipsisRangeMinus operand -> source 11 operand <> op AST.RangeMinusOperator
     StringTemplate parts -> renderStringTemplate
-      (source 0) stringLiteral compactStringInterpolation
+      (source 0) compactExpressionStringInterpolation
       (NonEmpty.toList parts)
     IdentifierExpression operand -> identifierExpressionSource operand
     -- Atomic AST notation is also its source notation.
@@ -153,8 +155,6 @@ sourceExpression context expression =
   where
     source = sourceExpression
     atom = renderLoweredExpression expression
-    stringLiteral (AsciiStringLiteral value) = Just value
-    stringLiteral _ = Nothing
     wrapped precedence text
       | context > precedence = delimit OpenParenthesis CloseParenthesis text
       | otherwise = text
@@ -175,17 +175,13 @@ sourceExpression context expression =
       op AST.IdentifierExpressionOperator <> case operand of
         AsciiStringLiteral value -> renderIdentifierString value
         StringTemplate parts -> renderStringTemplate
-          (source 0) stringLiteral compactStringInterpolation
+          (source 0) compactExpressionStringInterpolation
           (NonEmpty.toList parts)
         _ -> delimit OpenParenthesis CloseParenthesis (source 0 operand)
     scopeSelectorSource selector = case selector of
       AsciiStringLiteral name
-        | renderIdentifierString name == name -> name
+        | isIdentifierValue name -> name
       _ -> identifierExpressionSource selector
-    compactStringInterpolation value = case value of
-      IdentifierReference (SimpleIdentifierString name)
-        | renderIdentifierString name == name -> Just name
-      _ -> Nothing
     functionTypeOutput output@FunctionTypeExpression {} = source 11 output
     functionTypeOutput output = source 12 output
     binderName name optional =

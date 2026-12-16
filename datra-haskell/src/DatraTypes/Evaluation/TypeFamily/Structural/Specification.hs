@@ -4,7 +4,6 @@ module Evaluation.TypeFamily.Structural.Specification
   , specifyStructural
   ) where
 
-import DatraLanguage.Pretty (renderAsciiStringLiteral)
 import Evaluation.Arguments (argumentAlternatives)
 import Evaluation.Error
   ( AtlasMapFederationOperation
@@ -156,11 +155,7 @@ identifierStringMismatch source target = do
   expected <- simpleIdentifierStringFromSemantics (interpretedSemantics target)
   if given == expected
     then Nothing
-    else
-      Just
-        ( renderAsciiStringLiteral expected
-        , renderAsciiStringLiteral given
-        )
+    else Just (expected, given)
 
 simpleIdentifierStringFromSemantics :: ValueSemantics -> Maybe String
 simpleIdentifierStringFromSemantics semantics =

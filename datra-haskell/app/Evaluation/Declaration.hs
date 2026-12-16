@@ -6,7 +6,7 @@ module Evaluation.Declaration
   , DeclarationInterpreter
   , invokeSelectedDeclarationApplication
   , evaluateSelectedDeclarationBranch
-  , evaluateScopedDeclarationValue
+  , evaluateSingletonDeclarationValue
   , selectDependentDeclarationMember
   , prepareDependentDeclarationBranches
   , evaluateDependentDeclarationMember
@@ -392,8 +392,8 @@ evaluateDeclarationDefinitionActive evaluate scoped captured resolving expressio
 
 resolveInferredEitherAlias :: InterpretedValue -> InterpretedValue
 resolveInferredEitherAlias value =
-  case stripOuterIdentifierType value of
-    Right underlying
+  case stripOuterIdentifierValue value of
+    Just underlying
       | interpretedValueKind underlying == EitherValueKind -> underlying
     _ -> value
 
@@ -652,16 +652,32 @@ selectEvaluatedDeclarationMember evaluate resolving scoped implementation admitt
           pure (NamedMember name (preparedDeclarationValue branch implementation))
         _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
--- | Demand one already selected declaration at an explicit runtime boundary.
--- Its original lexical scope still owns schema and implementation evaluation.
-evaluateScopedDeclarationValue
+-- | Demand a 0-capture singleton literal declaration directly at an explicit
+-- runtime boundary (such as module preparation) without string re-lookup.
+evaluateSingletonDeclarationValue
   :: DeclarationInterpreter
   -> ScopedDependentDeclaration
-  -> String
-  -> Either InterpretingError InterpretedValue
-evaluateScopedDeclarationValue evaluate scoped name = do
-  selection <- selectDependentDeclarationMember evaluate [] scoped Nothing name
-  maybe (Left (UnknownIdentifier name)) (fmap namedMemberValue) selection
+  -> Either InterpretingError (Maybe InterpretedValue)
+evaluateSingletonDeclarationValue evaluate scoped =
+  case scopedIdentifierBranches scoped of
+    [branch] -> do
+      prepared <- prepareDependentDeclarationBranch evaluate
+        (scopedDependentDeclarationFamilyScope scoped) [] branch
+      case prepared of
+        LiteralDeclarationBranch _ -> case scopedDependentDeclarationImplementation scoped of
+          BoundGenericWitness _ witness -> Right (Just witness)
+          _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
+            Just implementation ->
+              Just <$> evaluatePreparedValueBranch evaluate [] scoped Nothing 0 prepared implementation
+            Nothing -> case scopedDependentDeclarationValue scoped of
+              Just declaration ->
+                Just <$> evaluatePreparedSourceBranch evaluate [] scoped Nothing 0
+                  (dependentDeclarationImplementation declaration)
+                  (dependentDeclarationExpression declaration)
+                  prepared [] []
+              Nothing -> Right Nothing
+        ParameterizedDeclarationBranch {} -> Right Nothing
+    _ -> Right Nothing
 
 -- | Prepare a name match and retain its payload computation until the caller
 -- has resolved competing declarations.

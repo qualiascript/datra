@@ -327,27 +327,10 @@ eitherExpressionWithOperator eitherOperator operand =
 mapExpression :: Parser Expression
 mapExpression =
   makeExprParser
-    ( try templateConcatenation
-        <|> try dependentArgumentExpressionParser
+    ( try dependentArgumentExpressionParser
         <|> rangeExpression
     )
     mapOperatorTable
-
--- Strings and identifier expressions use the ordinary comma expression.
-templateConcatenation :: Parser Expression
-templateConcatenation = do
-  first <- templateConcatenationOperand
-  _ <- infixComma
-  second <- templateConcatenationOperand
-  value <- continue second
-  pure (MapConcatenation first value)
-  where
-    templateConcatenationOperand =
-      try dollarIdentifierExpression <|> sourceStringTemplateToken
-    continue left = do
-      remaining <- optional (try
-        (infixComma *> templateConcatenationOperand >>= continue))
-      pure (maybe left (MapConcatenation left) remaining)
 
 -- A literal-expression operator introduces a direct non-bare name, while
 -- parentheses retain the existing syntax boundary and therefore evaluate the
@@ -693,7 +676,7 @@ literalTemplateExpression = do
     { literalTemplateInterpolation = InterpolationParsers
         { compoundInterpolationParser = sourceInterpolationExpression
         , simpleInterpolationParser = runReaderT sourceSimpleInterpolation openingLine
-        , interpolationLayoutParser = pure ()
+        , interpolationLayoutParser = Lexer.space space1 empty empty
         }
     , rejectLiteralTemplate =
         customFailure . SourceLiteralTemplateFailure

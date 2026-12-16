@@ -8,7 +8,6 @@ module DatraLanguage.AST.Syntax
   , asciiString
   , nothing
   , stringTemplate
-  , stringType
   , emptyMap
   , (...)
   , (<:>)
@@ -78,9 +77,6 @@ stringTemplate
   :: NonEmpty (StringTemplateInterpolation Expression)
   -> Expression
 stringTemplate = StringTemplate
-
-stringType :: Expression
-stringType = IdentifierReference (SimpleIdentifierString "Str")
 
 emptyMap :: Expression
 emptyMap = AtlasMap []

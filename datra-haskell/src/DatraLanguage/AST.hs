@@ -161,10 +161,9 @@ traverseIdentifierExpressionInterpolations visit
       SyntaxBoundary dynamic -> SyntaxBoundary <$> visit dynamic
       capture -> visit capture
 
-    traversePart interpolation@(StringTemplateInterpolation part) =
-      case part of
-        AsciiStringLiteral {} -> pure interpolation
-        capture -> StringTemplateInterpolation <$> visit capture
+    traversePart part = case part of
+      TemplateLiteral {} -> pure part
+      TemplateInterpolation capture -> TemplateInterpolation <$> visit capture
 
 canonicalDeclarationModifierApplications
   :: [DeclarationModifier]
@@ -458,8 +457,7 @@ literalIdentifierName
 literalIdentifierName expressionValue = case expressionValue of
   IdentifierExpressionBody (AsciiStringLiteral name) ->
     Just (SimpleIdentifierString name)
-  IdentifierExpressionBody (StringTemplate
-      (StringTemplateInterpolation (AsciiStringLiteral name) :| [])) ->
+  IdentifierExpressionBody (StringTemplate (TemplateLiteral name :| [])) ->
     Just (SimpleIdentifierString name)
   _ -> Nothing
 
@@ -695,10 +693,9 @@ traverseExpressionWith selection visit expression = case expression of
         (\provider -> reference { declarationReferenceProvider = provider })
           <$> traverse (traverse visit) (declarationReferenceProvider reference)
       RewriteChildren -> pure reference
-    part interpolation@(StringTemplateInterpolation value) = case (selection, value) of
-      (AllSyntaxChildren, _) -> StringTemplateInterpolation <$> visit value
-      (_, AsciiStringLiteral {}) -> pure interpolation
-      _ -> StringTemplateInterpolation <$> visit value
+    part segment = case segment of
+      TemplateLiteral {} -> pure segment
+      TemplateInterpolation value -> TemplateInterpolation <$> visit value
 
 mapExpressionChildren :: (Expression -> Expression) -> Expression -> Expression
 mapExpressionChildren visit = runIdentity . traverseExpressionChildren (Identity . visit)

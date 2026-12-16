@@ -33,6 +33,7 @@ module Evaluation.Identifier
   , inferredIdentifierAssignmentValue
   , valueProducesIdentifiers
   , identifierNameLanguage
+  , stripOuterIdentifierValue
   ) where
 
 import AtlasMapFederationExpression
@@ -373,3 +374,21 @@ makeEvaluatedIdentifierValue canonicalType form primitive isTotal
       else NonTotalInterpretedMap)
     lengthCapability
     semantics
+
+-- | Remove one identifier wrapped around the complete value. This does not
+-- erase identifiers nested inside an argumentative map.
+stripOuterIdentifierValue :: InterpretedValue -> Maybe InterpretedValue
+stripOuterIdentifierValue value = case interpretedForm value of
+  AssignmentForm specification
+    | isIdentifier (evaluatedSpecificationTarget specification) ->
+        Just (evaluatedSpecificationSourceValue specification)
+  SpecificationForm specification
+    | isIdentifier (evaluatedSpecificationTarget specification) ->
+        Just (evaluatedSpecificationSourceValue specification)
+  DependentArgumentTypeForm identifier ->
+    Just (evaluatedIdentifierUnderlying identifier)
+  _ -> Nothing
+  where
+    isIdentifier candidate = case interpretedForm candidate of
+      DependentArgumentTypeForm _ -> True
+      _ -> False
