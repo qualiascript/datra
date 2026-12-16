@@ -133,7 +133,8 @@ stringValue characters =
     Left invalid -> Left (InvalidAsciiStringCharacter invalid)
     Right validated -> Right (datraStringValue validated)
 
--- | Extract a concrete 'DatraString' from a nonempty string or empty map (@()@).
+-- | Extract a concrete 'DatraString' from a nonempty string, empty map (@()@),
+-- or a specified/assigned concrete string.
 valueDatraString :: InterpretedValue -> Maybe DatraString
 valueDatraString value = case interpretedForm value of
   NonEmptyStringForm text -> Just (NonEmptyDatraStringValue text)
@@ -141,6 +142,8 @@ valueDatraString value = case interpretedForm value of
     | interpretedMapPageCardinality (interpretedMap value) == 0
     , interpretedSemanticResult value == CanonicalMap 0 [] ->
         Just EmptyDatraString
+  SpecificationForm spec -> valueDatraString (evaluatedSpecificationSourceValue spec)
+  AssignmentForm spec -> valueDatraString (evaluatedSpecificationSourceValue spec)
   _ -> Nothing
 
 valueNonEmptyString :: InterpretedValue -> Maybe NonEmptyDatraString
@@ -238,9 +241,9 @@ stringLanguageOf value = case interpretedForm value of
       <$> stringLanguageOf left
       <*> stringLanguageOf right
   SpecificationForm spec ->
-    stringLanguageOf (evaluatedSpecificationTarget spec)
+    stringLanguageOf (evaluatedSpecificationSourceValue spec)
   AssignmentForm spec ->
-    stringLanguageOf (evaluatedSpecificationTarget spec)
+    stringLanguageOf (evaluatedSpecificationSourceValue spec)
   FederationSpecificationForm _ prevTarget _ ->
     stringLanguageOf prevTarget
   _ -> Nothing

@@ -7,6 +7,8 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationDecision (..)
   , AtlasMapFederationExpression (..)
   )
+import DatraTypes.Strings.Internal.Lang (langIsSubset)
+import DatraTypes.Strings.Value (stringLanguageOf)
 import Evaluation.Arguments (argumentSourceHasConcreteMembers)
 import Evaluation.Federation (decidePrimitiveSubfederation)
 import Evaluation.Federation.Structure
@@ -46,6 +48,9 @@ decideStructuralSubfederation decideSubfederation source target
       decideSubfederation sourcePayload targetPayload
   | SkipForm _ <- interpretedForm source = DecisionRefuted
   | SkipForm _ <- interpretedForm target = DecisionRefuted
+  | Just sourceLang <- stringLanguageOf source
+  , Just targetLang <- stringLanguageOf target =
+      langIsSubset sourceLang targetLang
   | CoalizationForm sourceOperand <- interpretedForm source
   , CoalizationForm targetOperand <- interpretedForm target =
       decideSubfederation sourceOperand targetOperand

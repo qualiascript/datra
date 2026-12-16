@@ -11,7 +11,7 @@ import Evaluation.Specification.Decision
   , decideAll
   , mapDecision
   )
-import Evaluation.Specification.String (valueProducesStrings)
+import DatraTypes.Strings.Value (valueProducesStrings)
 import Evaluation.Value
 
 decideClosedPublicResultContract
@@ -58,10 +58,10 @@ decideClosedPublicResultContract = go 256
             FederationSpecificationForm _ target branches ->
               combine (descend target : map descend branches)
             RangeConcatenationForm _ _ -> eligible
-            AsciiStringForm _ -> eligible
+            NonEmptyStringForm _ -> eligible
+            StringFederationForm _ -> eligible
+            StringTemplateForm _ -> ineligible
             IdentifierExpressionForm _ -> eligible
-            ToStringForm -> eligible
-            TemplateForm underlying -> descend underlying
             SpecificationForm specification ->
               descend (evaluatedSpecificationTarget specification)
             AssignmentForm specification ->

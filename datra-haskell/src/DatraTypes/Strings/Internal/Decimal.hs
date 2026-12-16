@@ -38,7 +38,7 @@ import DatraTypes.Strings.Internal.Lang
 import DatraTypes.Strings.Internal.Text
   ( DatraString
   , NonEmptyDatraString
-  , datraStringToRaw
+  , datraStringToText
   , fromNonEmptyBytes
   )
 import Numeric.Natural (Natural)
@@ -204,7 +204,7 @@ encodeInteger n
   | otherwise = fromNonEmptyBytes (minusByte :| NonEmpty.toList (naturalDigits (fromInteger (negate n))))
 
 decodeCanonicalNatural :: DatraString -> Maybe Natural
-decodeCanonicalNatural = canonicalNaturalValue . datraStringToRaw
+decodeCanonicalNatural = canonicalNaturalValue . datraStringToText
 
 decodeCanonicalInteger :: DatraString -> Maybe Integer
-decodeCanonicalInteger = canonicalIntegerValue . datraStringToRaw
+decodeCanonicalInteger = canonicalIntegerValue . datraStringToText

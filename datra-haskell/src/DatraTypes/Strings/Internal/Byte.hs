@@ -7,10 +7,8 @@ module DatraTypes.Strings.Internal.Byte
   , maxAsciiCode
   , isAsciiByte
   , DatraByte (..)
-  , datraByteFromWord8
   , datraByteFromChar
   , datraByteToChar
-  , datraByteFromNatural
   , CharSet (..)
   , emptyCharSet
   , allCharSet
@@ -59,9 +57,6 @@ newtype DatraByte = DatraByte
   }
   deriving (Eq, Ord, Show)
 
-datraByteFromWord8 :: Word8 -> DatraByte
-datraByteFromWord8 = DatraByte
-
 datraByteFromChar :: Char -> Maybe DatraByte
 datraByteFromChar character
   | isAsciiByte character = Just (DatraByte (fromIntegral (ord character)))
@@ -69,11 +64,6 @@ datraByteFromChar character
 
 datraByteToChar :: DatraByte -> Char
 datraByteToChar (DatraByte byte) = chr (fromIntegral byte)
-
-datraByteFromNatural :: Natural -> Maybe DatraByte
-datraByteFromNatural code
-  | code < asciiCardinality = Just (DatraByte (fromIntegral code))
-  | otherwise = Nothing
 
 -- | Exact 256-bit set of 'DatraByte' values.
 data CharSet = CharSet !Word64 !Word64 !Word64 !Word64

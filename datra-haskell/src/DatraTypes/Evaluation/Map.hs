@@ -19,7 +19,7 @@ import Evaluation.Federation
   ( decideValueConcatenation
   , requireFederationDecision
   )
-import Evaluation.Construction (makeAsciiString)
+import DatraTypes.Strings.Value (tryConcatStringValues)
 import Evaluation.Range
   ( canonicalizeRanges
   , concatenateRangeCapability
@@ -156,6 +156,8 @@ concatenateProjectedValues left right
   , hasConcreteSource right = Right (right, right)
   | isEmptyMap right
   , hasConcreteSource left = Right (left, left)
+  | Just concatenated <- tryConcatStringValues left right =
+      Right (concatenated, concatenated)
 concatenateProjectedValues left right = do
   requireFederationDecision
     (decideValueConcatenation left right)
@@ -264,13 +266,8 @@ concatenateProjectedValues left right = do
           baseResultMap
           (resultFederation baseResultMap)
           resultSemantics
-      finish result valueMap =
-        preserveNamedMapView (withOrderedAtlasMapView
-          (case (interpretedForm left, interpretedForm right) of
-          (AsciiStringForm _, AsciiStringForm _) ->
-            maybe result makeAsciiString
-              (asciiStringFromInterpretedMap valueMap)
-          _ -> result))
+      finish result =
+        preserveNamedMapView (withOrderedAtlasMapView result)
       preserveNamedMapView result =
         maybe result (`withNamedMapView` result) concatenatedNamedMapView
       concatenatedNamedMapView =
@@ -283,8 +280,8 @@ concatenateProjectedValues left right = do
             | isEmptyMap left -> Just rightView
           _ -> Nothing
   pure
-    ( finish ordinaryResult resultMap
-    , finish equivalenceResult baseResultMap
+    ( finish ordinaryResult
+    , finish equivalenceResult
     )
   where
     operandsAreTotal =
@@ -352,8 +349,7 @@ preservesConcatenationBoundary value =
   case interpretedForm value of
     EitherForm _ -> True
     DependentArgumentTypeForm _ -> True
-    ToStringForm -> True
-    TemplateForm _ -> True
+    StringTemplateForm _ -> True
     AssignmentForm _ -> True
     SpecificationForm _ -> True
     _ -> False

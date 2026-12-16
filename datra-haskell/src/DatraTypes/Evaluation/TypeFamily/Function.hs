@@ -9,6 +9,7 @@ import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
   )
+import DatraTypes.Strings.Internal.Template (CompiledStringTemplate)
 import Evaluation.Specification.Decision
   ( Decision (..)
   , decideAll
@@ -94,8 +95,8 @@ decideFunctionSubfederation decideSubfederation source target
   | otherwise = DecisionRefuted
 
 patternCompatible
-  :: Maybe EvaluatedStringTemplate
-  -> Maybe EvaluatedStringTemplate
+  :: Maybe (CompiledStringTemplate InterpretedValue)
+  -> Maybe (CompiledStringTemplate InterpretedValue)
   -> Bool
 patternCompatible _ Nothing = True
 patternCompatible (Just source) (Just target) =

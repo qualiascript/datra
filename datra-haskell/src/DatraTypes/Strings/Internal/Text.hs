@@ -2,7 +2,7 @@
 --
 -- This module is internal to @DatraTypes.Strings@ (hidden in Cabal
 -- @other-modules@) and is the ONLY module permitted to construct, inspect,
--- index, slice, or concatenate concrete Datra strings.
+-- index, or concatenate concrete Datra strings.
 module DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString (..)
   , DatraString (..)
@@ -10,26 +10,24 @@ module DatraTypes.Strings.Internal.Text
   , fromByte
   , fromNonEmptyBytes
   , fromBytes
-  , nonEmptyFromBytes
   , toBytes
   , datraStringToBytes
-  , toRawString
-  , datraStringToRaw
+  , nonEmptyStringToText
+  , datraStringToText
   , nonEmptyLength
   , datraStringLength
   , isSingleByte
   , concatNonEmpty
   , concatDatraString
+  , concatDatraStrings
   , indexNonEmpty
-  , sliceNonEmptyAtPositions
-  , startsWithByte
   ) where
 
 import Data.ByteString.Short (ShortByteString)
 import Data.ByteString.Short qualified as SBS
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.List (foldl')
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Word (Word8)
 import DatraTypes.Strings.Internal.Byte
   ( DatraByte (..)
   , datraByteFromChar
@@ -53,14 +51,10 @@ data DatraString
   deriving (Eq, Ord, Show)
 
 fromCharString :: String -> Either Char DatraString
-fromCharString characters = do
-  bytes <- traverse validateOne characters
-  pure (fromBytes bytes)
+fromCharString characters = fromBytes <$> traverse validateOne characters
   where
     validateOne character =
-      case datraByteFromChar character of
-        Just byte -> Right byte
-        Nothing -> Left character
+      maybe (Left character) Right (datraByteFromChar character)
 
 fromByte :: DatraByte -> NonEmptyDatraString
 fromByte (DatraByte byte) = NonEmptyDatraString (SBS.singleton byte)
@@ -70,15 +64,9 @@ fromNonEmptyBytes bytes =
   NonEmptyDatraString (SBS.pack (map datraByteWord8 (NonEmpty.toList bytes)))
 
 fromBytes :: [DatraByte] -> DatraString
-fromBytes [] = EmptyDatraString
-fromBytes bytes =
-  NonEmptyDatraStringValue
-    (NonEmptyDatraString (SBS.pack (map datraByteWord8 bytes)))
-
-nonEmptyFromBytes :: [DatraByte] -> Maybe NonEmptyDatraString
-nonEmptyFromBytes [] = Nothing
-nonEmptyFromBytes bytes =
-  Just (NonEmptyDatraString (SBS.pack (map datraByteWord8 bytes)))
+fromBytes =
+  maybe EmptyDatraString (NonEmptyDatraStringValue . fromNonEmptyBytes)
+    . NonEmpty.nonEmpty
 
 toBytes :: NonEmptyDatraString -> [DatraByte]
 toBytes (NonEmptyDatraString bytes) = map DatraByte (SBS.unpack bytes)
@@ -87,12 +75,12 @@ datraStringToBytes :: DatraString -> [DatraByte]
 datraStringToBytes EmptyDatraString = []
 datraStringToBytes (NonEmptyDatraStringValue text) = toBytes text
 
-toRawString :: NonEmptyDatraString -> String
-toRawString = map datraByteToChar . toBytes
+nonEmptyStringToText :: NonEmptyDatraString -> String
+nonEmptyStringToText = map datraByteToChar . toBytes
 
-datraStringToRaw :: DatraString -> String
-datraStringToRaw EmptyDatraString = ""
-datraStringToRaw (NonEmptyDatraStringValue text) = toRawString text
+datraStringToText :: DatraString -> String
+datraStringToText EmptyDatraString = ""
+datraStringToText (NonEmptyDatraStringValue text) = nonEmptyStringToText text
 
 nonEmptyLength :: NonEmptyDatraString -> Natural
 nonEmptyLength (NonEmptyDatraString bytes) = fromIntegral (SBS.length bytes)
@@ -116,23 +104,11 @@ concatDatraString left EmptyDatraString = left
 concatDatraString (NonEmptyDatraStringValue left) (NonEmptyDatraStringValue right) =
   NonEmptyDatraStringValue (concatNonEmpty left right)
 
+concatDatraStrings :: [DatraString] -> DatraString
+concatDatraStrings = foldl' concatDatraString EmptyDatraString
+
 indexNonEmpty :: NonEmptyDatraString -> Natural -> Maybe DatraByte
 indexNonEmpty (NonEmptyDatraString bytes) position
   | position < fromIntegral (SBS.length bytes) =
       Just (DatraByte (SBS.index bytes (fromIntegral position)))
   | otherwise = Nothing
-
-sliceNonEmptyAtPositions :: NonEmptyDatraString -> [Natural] -> Maybe DatraString
-sliceNonEmptyAtPositions (NonEmptyDatraString bytes) positions = do
-  selected <- traverse lookupByte positions
-  pure (fromBytes selected)
-  where
-    len = fromIntegral (SBS.length bytes) :: Natural
-    lookupByte :: Natural -> Maybe DatraByte
-    lookupByte position
-      | position < len = Just (DatraByte (SBS.index bytes (fromIntegral position)))
-      | otherwise = Nothing
-
-startsWithByte :: DatraByte -> NonEmptyDatraString -> Bool
-startsWithByte (DatraByte target) (NonEmptyDatraString bytes) =
-  SBS.length bytes > 0 && SBS.index bytes 0 == (target :: Word8)

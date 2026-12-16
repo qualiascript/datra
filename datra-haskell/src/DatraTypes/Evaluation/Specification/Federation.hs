@@ -87,7 +87,7 @@ selectAtomicFederationMember source target =
     PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation _) ->
       Nothing
     PrimitiveAtlasMapFederation (EitherAtlasMapFederation _) -> Nothing
-    PrimitiveAtlasMapFederation StringTemplateAtlasMapFederation -> Nothing
+    PrimitiveAtlasMapFederation (StringFederationAtlasMapFederation _) -> Nothing
     SequentialAtlasMapFederation _ -> Nothing
     ConcatenatedAtlasMapFederation _ _ -> Nothing
     ExpansionAtlasMapFederation _ _ -> Nothing

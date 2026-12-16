@@ -16,8 +16,12 @@ import AtlasMapFederationExpression
   , AtlasMapFederationExpression (..)
   , atlasMapFederationExpressionIsSingleton
   )
+import Data.Maybe (isJust)
+import DatraTypes.Strings.Internal.Lang (langIsSubset)
+import DatraTypes.Strings.Value (stringLanguageOf)
 import Evaluation.Error
 import Evaluation.Coalization (federationIsCoalized)
+import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
 import NaturalRange qualified
 import IntegerRange qualified
@@ -32,8 +36,10 @@ decideValueConcatenation
        AtlasMapFederationRefutation
        AtlasMapFederationUncertainty
        ()
-decideValueConcatenation leftValue rightValue =
-  decideFederationConcatenation left right
+decideValueConcatenation leftValue rightValue
+  | isJust (stringLanguageOf leftValue) && isJust (stringLanguageOf rightValue) =
+      AtlasMapFederationProved ()
+  | otherwise = decideFederationConcatenation left right
   where
     left = interpretedAtlasMapFederation leftValue
     right = interpretedAtlasMapFederation rightValue
@@ -158,6 +164,10 @@ decideFederationConcatenation
   overlapDecision
     (ValuedNaturalRange.valuedNaturalRangeOverlapNaturalRange
       valuedRange naturalRange)
+decideFederationConcatenation
+    (PrimitiveAtlasMapFederation (StringFederationAtlasMapFederation _))
+    (PrimitiveAtlasMapFederation (StringFederationAtlasMapFederation _)) =
+  AtlasMapFederationProved ()
 decideFederationConcatenation _ _ =
   AtlasMapFederationUndecidable
     (NoAtlasMapFederationDecisionProcedure
@@ -219,6 +229,16 @@ decidePrimitiveSubfederation
       sourceRange targetRange =
       AtlasMapFederationProved ()
   | otherwise = missingMember
+decidePrimitiveSubfederation
+    (StringFederationAtlasMapFederation sourceLang)
+    (StringFederationAtlasMapFederation targetLang) =
+  case langIsSubset sourceLang targetLang of
+    DecisionProved () -> AtlasMapFederationProved ()
+    DecisionRefuted -> missingMember
+    DecisionUndecidable ->
+      AtlasMapFederationUndecidable
+        (NoAtlasMapFederationDecisionProcedure
+          AtlasMapFederationSubfederation)
 decidePrimitiveSubfederation
     (DependentArgumentTypeAtlasMapFederation _)
     (DependentArgumentTypeAtlasMapFederation _) =

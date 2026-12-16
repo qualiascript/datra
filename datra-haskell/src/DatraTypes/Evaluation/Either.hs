@@ -13,8 +13,20 @@ import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraOrdinal (Ordinal, finiteOrdinal, naturalAtOrdinal, omega)
+import DatraTypes.Strings.Internal.Lang (langOverlapWitness)
+import DatraTypes.Strings.Internal.Template
+  ( CompiledStringTemplate
+  , CompiledTemplateSegment (..)
+  , compiledTemplateSegments
+  )
+import DatraTypes.Strings.Value
+  ( datraStringValue
+  , stringLanguageOf
+  , valueProducesStrings
+  )
+import Evaluation.Cardinality (cardinalityRepresentative, valueCardinalityWitness)
 import Evaluation.Coalization (valueIsCoalition)
-import Evaluation.Construction (makeAsciiString, makeInteger, makeNatural)
+import Evaluation.Construction (makeInteger, makeNatural)
 import Evaluation.Error
   ( InterpretingError
       ( AtlasMapFederationOperationUndecidable
@@ -29,11 +41,6 @@ import Evaluation.Specification.Composition
   , selectFederationMember
   )
 import Evaluation.Specification.Decision (Decision (..))
-import Evaluation.Specification.String
-  ( StringFederationOverlap (..)
-  , stringFederationRepresentative
-  , valueProducesStrings
-  )
 import Evaluation.Value
 import IntegerRange.Interval
   ( IntegerInterval
@@ -140,7 +147,7 @@ decideFederationDisjointness = decide
             DecisionRefuted -> DisjointnessProved
             DecisionUndecidable -> DisjointnessUndecidable
       | valuesProveEqual l r =
-          DisjointnessOverlap (federationRepresentative l)
+          DisjointnessOverlap (cardinalityRepresentative (valueCardinalityWitness l))
       | Just a <- interpretedFunction l, Just b <- interpretedFunction r =
           decideFederationDisjointness (functionDomain a) (functionDomain b)
       | AssignmentForm leftAssignment <- interpretedForm l =
@@ -164,6 +171,13 @@ decideFederationDisjointness = decide
           identifierAlternativesDisjointness leftIdentifier rightIdentifier
       | DependentArgumentTypeForm _ <- interpretedForm l = DisjointnessProved
       | DependentArgumentTypeForm _ <- interpretedForm r = DisjointnessProved
+      | Just leftLang <- stringLanguageOf l
+      , Just rightLang <- stringLanguageOf r =
+          case langOverlapWitness leftLang rightLang of
+            DecisionRefuted -> DisjointnessProved
+            DecisionProved overlap ->
+              DisjointnessOverlap (Just (datraStringValue overlap))
+            DecisionUndecidable -> DisjointnessUndecidable
       | Just leftSlots <- structuralSlotOrdinal l
       , Just rightSlots <- structuralSlotOrdinal r
       , leftSlots /= rightSlots = DisjointnessProved
@@ -223,7 +237,7 @@ decideFederationDisjointness = decide
           case decideStringNameOverlap l r of
             DecisionRefuted -> DisjointnessProved
             DecisionProved overlap ->
-              DisjointnessOverlap (Just (makeAsciiString (overlappingString overlap)))
+              DisjointnessOverlap (Just (datraStringValue overlap))
             DecisionUndecidable -> DisjointnessUndecidable
       | otherwise = rangeAlternativesDisjointness l r
 
@@ -288,31 +302,6 @@ rangePrimitiveDisjointFromValue (RangePrimitive kind) value
             _ -> False
 rangePrimitiveDisjointFromValue _ _ = False
 
-federationRepresentative :: InterpretedValue -> Maybe InterpretedValue
-federationRepresentative value
-  | interpretedValueHasTotalMap value = Just value
-  | otherwise = case interpretedForm value of
-      NeverForm -> Nothing
-      ValuedNaturalRangeForm (EvaluatedValuedNaturalRange range) ->
-        Just (makeNatural (ValuedNaturalRange.valuedNaturalRangeStart range))
-      ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range) ->
-        Just (makeInteger (ValuedIntegerRange.valuedIntegerRangeStart range))
-      EitherForm alternatives ->
-        case federationRepresentative (evaluatedEitherLeft alternatives) of
-          Just member -> Just member
-          Nothing -> federationRepresentative (evaluatedEitherRight alternatives)
-      DependentArgumentTypeForm identifier
-        | SimpleIdentifierDependency name <- evaluatedIdentifierDependency identifier ->
-            simpleIdentifierTypeValue name
-              <$> federationRepresentative (evaluatedIdentifierUnderlying identifier)
-      ArgumentativeMapForm members _ ->
-        (\ws -> makeAtlasMap (fromIntegral (length ws)) ws)
-          <$> traverse federationRepresentative members
-      _
-        | valueProducesStrings value ->
-            makeAsciiString <$> stringFederationRepresentative value
-        | otherwise -> Nothing
-
 -- Map families with disjoint possible final-page lengths cannot share a
 -- member. This is the ordinary structural map-length separation lifted to
 -- dependent sums whose validators constrain member length.
@@ -352,9 +341,9 @@ mapLengthDomainsAreDisjoint left right =
 -- domains must independently be disjoint as well.
 decideSyntaxFunctionAlternatives
   :: EvaluatedFunction
-  -> EvaluatedStringTemplate
+  -> CompiledStringTemplate InterpretedValue
   -> EvaluatedFunction
-  -> EvaluatedStringTemplate
+  -> CompiledStringTemplate InterpretedValue
   -> Decision ()
 decideSyntaxFunctionAlternatives
     leftFunction leftSyntax rightFunction rightSyntax
@@ -366,8 +355,8 @@ decideSyntaxFunctionAlternatives
   | ordinaryRoutesNotProvedDistinct = DecisionUndecidable
   | otherwise = DecisionProved ()
   where
-    leftSegments = evaluatedStringTemplateSegments leftSyntax
-    rightSegments = evaluatedStringTemplateSegments rightSyntax
+    leftSegments = compiledTemplateSegments leftSyntax
+    rightSegments = compiledTemplateSegments rightSyntax
     syntaxRoutesDistinct =
       length leftSegments /= length rightSegments
         || or (NonEmpty.zipWith literalsConflict leftSegments rightSegments)
@@ -375,8 +364,8 @@ decideSyntaxFunctionAlternatives
           (functionDomain leftFunction)
           (functionDomain rightFunction)
     literalsConflict
-        (EvaluatedStringTemplateLiteral leftLiteral)
-        (EvaluatedStringTemplateLiteral rightLiteral) =
+        (CompiledTemplateLiteral leftLiteral)
+        (CompiledTemplateLiteral rightLiteral) =
       leftLiteral /= rightLiteral
     literalsConflict _ _ = False
     ordinaryRoutesIdentical =

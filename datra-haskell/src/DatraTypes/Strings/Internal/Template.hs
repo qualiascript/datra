@@ -15,14 +15,12 @@ module DatraTypes.Strings.Internal.Template
   , compiledTemplateStaticLiteral
   , compiledTemplateLang
   , compiledTemplateSkeleton
-  , templateExactSplitBytes
   ) where
 
-import Data.List (foldl', stripPrefix)
+import Data.List (foldl')
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraOrdinal (Ordinal)
-import DatraTypes.Strings.Internal.Byte (DatraByte)
 import DatraTypes.Strings.Internal.Lang
   ( StringFederation
   , StringLang
@@ -32,8 +30,6 @@ import DatraTypes.Strings.Internal.Lang
 import DatraTypes.Strings.Internal.Text
   ( DatraString (..)
   , concatDatraString
-  , datraStringToBytes
-  , fromBytes
   )
 import Evaluation.Error (InterpretingError)
 import Evaluation.Specification.Decision (Decision)
@@ -138,44 +134,3 @@ compiledTemplateSkeleton template =
         CompiledTemplateCapture {} -> Right ()
     | segment <- NonEmpty.toList (compiledTemplateSegments template)
     ]
-
--- | Literal-guided exact boundary splitting for runtime capture decoding.
-templateExactSplitBytes
-  :: [Either DatraString capture]
-  -> DatraString
-  -> [[(capture, DatraString)]]
-templateExactSplitBytes segments input =
-  go segments (datraStringToBytes input)
-  where
-    go [] [] = [[]]
-    go [] (_ : _) = []
-    go (Left literal : rest) remaining =
-      case stripPrefix (datraStringToBytes literal) remaining of
-        Just after -> go rest after
-        Nothing -> []
-    go [Right capture] remaining =
-      [[(capture, fromBytes remaining)]]
-    go (Right capture : Left delimiter : rest) remaining =
-      [ (capture, fromBytes prefix) : tailMatches
-      | (prefix, afterDelimiter) <- delimiterSplits (datraStringToBytes delimiter) remaining
-      , tailMatches <- go rest afterDelimiter
-      ]
-    go (Right capture : rest) remaining =
-      [ (capture, fromBytes prefix) : tailMatches
-      | i <- [0 .. length remaining]
-      , let (prefix, suffix) = splitAt i remaining
-      , tailMatches <- go rest suffix
-      ]
-
-    delimiterSplits :: [DatraByte] -> [DatraByte] -> [([DatraByte], [DatraByte])]
-    delimiterSplits [] bytes =
-      [(take i bytes, drop i bytes) | i <- [0 .. length bytes]]
-    delimiterSplits delim bytes = scan [] bytes
-      where
-        scan revPrefix rest =
-          let here = case stripPrefix delim rest of
-                Just after -> [(reverse revPrefix, after)]
-                Nothing -> []
-          in case rest of
-              [] -> here
-              b : bs -> here <> scan (b : revPrefix) bs

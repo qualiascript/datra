@@ -11,6 +11,14 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationDecision (..)
   , AtlasMapFederationExpression (..)
   )
+import Data.Maybe (isJust)
+import DatraTypes.Strings.Internal.Lang
+  ( StringFederation
+  , langIsSubset
+  , stringFederationMember
+  )
+import DatraTypes.Strings.Internal.Text (fromCharString)
+import DatraTypes.Strings.Value (stringLanguageOf)
 import Evaluation.Error
   ( AtlasMapFederationOperation (AtlasMapFederationSubfederation)
   , AtlasMapFederationRefutation
@@ -23,7 +31,6 @@ import Evaluation.Federation (requireFederationDecision)
 import Evaluation.Identifier (evaluatedIdentifierType, identifierObservedNames)
 import Evaluation.Specification.Composition (evaluatedStringNameImage)
 import Evaluation.Specification.Decision
-import Evaluation.Specification.String (acceptsAllAsciiStrings, valueProducesStrings)
 import Evaluation.TypeFamily
   ( TypeFamilyOperations (decideTypeFamilySubfederation)
   , typeFamilyOperations
@@ -47,12 +54,14 @@ identifierNameDisjointness
 identifierNameDisjointness candidate value =
   case identifierNameImage value of
     Nothing -> IdentifierNameDisjointnessUndecidable
-    Just image -> case selectStringImageMember image candidate of
-      DecisionProved () -> IdentifierNameOverlap
-      DecisionRefuted -> IdentifierNameDisjoint
-      DecisionUndecidable -> IdentifierNameDisjointnessUndecidable
+    Just image -> case fromCharString candidate of
+      Left _ -> IdentifierNameDisjoint
+      Right validated -> case stringFederationMember image validated of
+        DecisionProved () -> IdentifierNameOverlap
+        DecisionRefuted -> IdentifierNameDisjoint
+        DecisionUndecidable -> IdentifierNameDisjointnessUndecidable
 
-identifierNameImage :: InterpretedValue -> Maybe (StringImage ())
+identifierNameImage :: InterpretedValue -> Maybe (StringFederation ())
 identifierNameImage value = do
   names <- evaluatedIdentifierType value >>= identifierObservedNames
   pure (fmap (const ()) (evaluatedStringNameImage names))
@@ -76,7 +85,9 @@ decideValueSubfederation source target
 
   | valuesProveEqual source target =
       DecisionProved ()
-  | acceptsAllAsciiStrings target, valueProducesStrings source = DecisionProved ()
+  | Just sourceLang <- stringLanguageOf source
+  , Just targetLang <- stringLanguageOf target =
+      langIsSubset sourceLang targetLang
   | Just sourceDependent <- dependentSumView source
   , Just targetDependent <- dependentSumView target
   , ListDependentSum sourceElement <-
@@ -91,6 +102,8 @@ decideValueSubfederation source target
   , StreamDependentSum targetElement <-
       evaluatedDependentSumStructure targetDependent =
       decideValueSubfederation sourceElement targetElement
+  | EitherForm alternatives <- interpretedForm source =
+      decideAllEitherAlternatives alternatives target
   | Just dependent <- dependentSumView target =
       case evaluatedDependentSumSpecify dependent source of
         Right _ -> DecisionProved ()
@@ -103,9 +116,6 @@ decideValueSubfederation source target
         [ decideValueSubfederation source alternative
         | alternative <- flattenEither target
         ]
-  | EitherForm alternatives <- interpretedForm source
-  , isFunctionFamily source =
-      decideAllEitherAlternatives alternatives target
   | EitherForm alternatives <- interpretedForm target
   , isFunctionFamily target =
       decideAnyEitherAlternative source alternatives
@@ -155,14 +165,9 @@ productFederationFormsConflict left right =
 
 eitherContainsDependentSum :: EvaluatedEither -> Bool
 eitherContainsDependentSum alternatives =
-  any isDependentSum
+  any (isJust . dependentSumView)
     (flattenEither (evaluatedEitherLeft alternatives)
       <> flattenEither (evaluatedEitherRight alternatives))
-  where
-    isDependentSum value =
-      case interpretedForm value of
-        DependentSumForm _ -> True
-        _ -> False
 
 flattenEither :: InterpretedValue -> [InterpretedValue]
 flattenEither value =

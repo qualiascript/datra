@@ -1,7 +1,6 @@
 -- | Evaluated dependent and constant identifier types.
 module Evaluation.Identifier
-  ( dependentArgumentTypeValue
-  , dependentArgumentTemplateTypeValue
+  ( dependentArgumentTemplateTypeValue
   , identifierTemplateTypeValue
   , identifierNameFederationFor
   , identifierFixedNames
@@ -24,11 +23,17 @@ import AtlasMapFederationExpression
       , SingletonAtlasMapFederation
       )
   )
-import Evaluation.Construction (makeAsciiString)
 import DatraLanguage.AST (Expression, SimpleIdentifierString)
+import DatraLanguage.Identifier (isPrivateIdentifier)
+import DatraTypes.Strings.Internal.Text (fromCharString)
+import DatraTypes.Strings.Value
+  ( datraStringToText
+  , datraStringValue
+  , emptyStringValue
+  , valueDatraString
+  )
 import Evaluation.Error (InterpretingError)
 import Evaluation.Value
-import DatraLanguage.Identifier (isPrivateIdentifier)
 
 -- | Whether every member of the value's federation is an evaluated identifier
 -- expression (for example @$up@ or @$up | $down@).
@@ -90,16 +95,6 @@ privateIdentifierUnderlying value = do
     then Just (evaluatedIdentifierUnderlying identifier)
     else Nothing
 
-dependentArgumentTypeValue
-  :: (CanonicalResult -> String)
-  -> InterpretedValue
-  -> InterpretedValue
-dependentArgumentTypeValue identifierStringFor underlying =
-  makeDependentArgumentTypeValue
-    (HostIdentifierNames identifierStringFor)
-    (makeAsciiString (identifierStringFor (interpretedSemanticResult underlying)))
-    underlying
-
 -- | A source name retains the current projection and the rule that computes
 -- names for narrower witnesses. A closed expression can identify the rule.
 dependentArgumentTemplateTypeValue
@@ -123,9 +118,8 @@ identifierNameFederationFor
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 identifierNameFederationFor identifier supplied = case evaluatedIdentifierNameRule identifier of
-  LiteralIdentifierName name -> Right (makeAsciiString name)
+  LiteralIdentifierName name -> Right (literalNameValue name)
   FixedIdentifierNames names -> Right names
-  HostIdentifierNames nameFor -> Right (makeAsciiString (nameFor (interpretedSemanticResult supplied)))
   SourceIdentifierNames _ nameFor -> nameFor supplied
 
 identifierFixedNames :: EvaluatedDependentArgumentType -> Maybe InterpretedValue
@@ -166,7 +160,7 @@ simpleIdentifierTypeValue
 simpleIdentifierTypeValue identifierString underlying =
   makeDependentArgumentTypeValue
     (LiteralIdentifierName identifierString)
-    (makeAsciiString identifierString)
+    (literalNameValue identifierString)
     underlying
 
 -- | An inferred assignment may bind a non-total value such as a type.  Its
@@ -184,8 +178,12 @@ inferredIdentifierAssignmentValue identifierString underlying =
       (interpretedSemantics underlying))
     (makeDependentArgumentTypeValue
       (LiteralIdentifierName identifierString)
-      (makeAsciiString identifierString)
+      (literalNameValue identifierString)
       underlying)
+
+literalNameValue :: String -> InterpretedValue
+literalNameValue name =
+  either (const emptyStringValue) datraStringValue (fromCharString name)
 
 makeDependentArgumentTypeValue
   :: IdentifierNameRule
@@ -198,7 +196,7 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying = value
     isTotal = interpretedValueHasTotalMap underlying && interpretedValueHasTotalMap identifierStringValue
     dependency
       | isTotal
-      , CanonicalAsciiString name <- interpretedSemanticResult identifierStringValue =
+      , Just name <- datraStringToText <$> valueDatraString identifierStringValue =
           SimpleIdentifierDependency name
       | otherwise = evaluatedIdentifierDependency evaluated
     finalValues =

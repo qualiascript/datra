@@ -34,11 +34,21 @@ import Evaluation.Specification.Decision
 import Evaluation.Specification.Federation
   ( selectAtomicFederationMember
   )
-import Evaluation.Specification.String
-  ( StringFederationOverlap
-  , decideStringFederationOverlap
-  , selectStringFederationMember
-  , stringFederationImage
+import DatraTypes.Strings.Internal.Lang
+  ( StringFederation (..)
+  , langMember
+  , stringFederationMember
+  , stringFederationOverlap
+  )
+import DatraTypes.Strings.Internal.Template
+  ( CompiledTemplateEvidence (..)
+  , compiledTemplateEvidence
+  )
+import DatraTypes.Strings.Internal.Text (DatraString)
+import DatraTypes.Strings.Value
+  ( stringFederationOf
+  , stringLanguageOf
+  , valueDatraString
   , valueProducesStrings
   )
 import Evaluation.TypeFamily.Primitive qualified as Primitive
@@ -46,11 +56,14 @@ import Evaluation.Value
 
 -- | Name images use the same concrete membership evidence as specification.
 decideStringNameOverlap
-  :: InterpretedValue -> InterpretedValue -> Decision StringFederationOverlap
-decideStringNameOverlap = decideStringFederationOverlap selectFederationMember
+  :: InterpretedValue -> InterpretedValue -> Decision DatraString
+decideStringNameOverlap left right =
+  stringFederationOverlap
+    (evaluatedStringNameImage left)
+    (evaluatedStringNameImage right)
 
-evaluatedStringNameImage :: InterpretedValue -> StringImage EvaluatedAtlasMapFederationMember
-evaluatedStringNameImage = stringFederationImage selectFederationMember
+evaluatedStringNameImage :: InterpretedValue -> StringFederation EvaluatedAtlasMapFederationMember
+evaluatedStringNameImage = stringFederationOf selectFederationMember
 
 -- | Select a total source map from any target federation. Atomic targets are
 -- delegated to the leaf rule table; this module only supplies structural
@@ -66,12 +79,11 @@ selectFederationMember source target
   | SkipForm _ <- interpretedForm source = DecisionRefuted
   | SkipForm _ <- interpretedForm target = DecisionRefuted
   | Just plan <- interpretedStringTemplate target
-  , Just names <- evaluatedTemplateNames plan = case interpretedSemanticResult source of
-      CanonicalAsciiString key -> mapDecision EvaluatedStringTemplateMember
-        (selectStringImageMember (preparedTemplateNameImage names) key)
-      _ -> DecisionRefuted
-  | TemplateForm underlying <- interpretedForm target =
-      selectFederationMember source underlying
+  , Just evidence <- compiledTemplateEvidence plan =
+      case valueDatraString source of
+        Just key -> mapDecision EvaluatedStringTemplateMember
+          (stringFederationMember (compiledTemplateImage evidence) key)
+        Nothing -> DecisionRefuted
   | CoalizationForm sourceOperand <- interpretedForm source
   , CoalizationForm targetOperand <- interpretedForm target =
       selectFederationMember sourceOperand targetOperand
@@ -112,9 +124,14 @@ selectFederationMember source target
             EitherForm alternatives ->
               selectEitherMember source alternatives
             _ ->
-              case selectStringFederationMember
-                  selectFederationMember source target of
-                Just decision -> decision
+              case stringLanguageOf target of
+                Just targetLang ->
+                  case valueDatraString source of
+                    Just key ->
+                      mapDecision
+                        (const (EvaluatedSingletonAtlasMapMember (interpretedSemanticResult source)))
+                        (langMember targetLang key)
+                    Nothing -> DecisionRefuted
                 Nothing ->
                   case selectAtomicFederationMember source target of
                     Just decision -> decision

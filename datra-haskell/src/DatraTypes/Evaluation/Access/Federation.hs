@@ -68,7 +68,7 @@ atomicFederationAccess value =
       Just (directRule (fixedLayout (interpretedMap value)))
     CoalizedAtlasMapFederation _ ->
       Just (directRule (fixedLayout (interpretedMap value)))
-    PrimitiveAtlasMapFederation StringTemplateAtlasMapFederation ->
+    PrimitiveAtlasMapFederation (StringFederationAtlasMapFederation _) ->
       directRule (fixedLayout (interpretedMap value)) <$ orderedAtlasMapView value
     PrimitiveAtlasMapFederation
         (ValuedNaturalRangeAtlasMapFederation _) ->

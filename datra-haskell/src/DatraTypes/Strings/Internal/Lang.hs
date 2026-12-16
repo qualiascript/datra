@@ -45,12 +45,8 @@ module DatraTypes.Strings.Internal.Lang
   , langCardinality
   , langUnambiguousConcat
   , StringFederation (..)
-  , stringFederationEmpty
   , stringFederationLiteral
-  , stringFederationUnion
-  , stringFederationConcat
   , stringFederationMember
-  , stringFederationSubset
   , stringFederationOverlap
   , stringFederationCardinality
   , stringFederationFiniteKeys
@@ -649,64 +645,16 @@ instance Functor StringFederation where
       { stringFederationSelect = mapDecision transform . stringFederationSelect federation
       }
 
-stringFederationEmpty :: StringFederation witness
-stringFederationEmpty = StringFederation langEmpty (const DecisionRefuted)
-
 stringFederationLiteral :: DatraString -> witness -> StringFederation witness
 stringFederationLiteral expected witness =
   StringFederation (langDatraString expected) $ \candidate ->
     if candidate == expected then DecisionProved witness else DecisionRefuted
-
-stringFederationUnion
-  :: StringFederation witness
-  -> StringFederation witness
-  -> StringFederation witness
-stringFederationUnion left right =
-  StringFederation
-    (langUnion [stringFederationLang left, stringFederationLang right])
-    (\candidate ->
-      decideAny
-        [ stringFederationSelect left candidate
-        , stringFederationSelect right candidate
-        ])
-
-stringFederationConcat
-  :: (a -> b -> c)
-  -> StringFederation a
-  -> StringFederation b
-  -> StringFederation c
-stringFederationConcat combine left right =
-  StringFederation
-    combinedLang
-    (\candidate ->
-      case langMember combinedLang candidate of
-        DecisionRefuted -> DecisionRefuted
-        _ ->
-          let bytes = datraStringToBytes candidate
-              splits =
-                [ (fromBytes (take i bytes), fromBytes (drop i bytes))
-                | i <- [0 .. length bytes]
-                ]
-          in decideAny
-              [ case (stringFederationSelect left l, stringFederationSelect right r) of
-                  (DecisionProved lw, DecisionProved rw) -> DecisionProved (combine lw rw)
-                  (DecisionRefuted, _) -> DecisionRefuted
-                  (_, DecisionRefuted) -> DecisionRefuted
-                  _ -> DecisionUndecidable
-              | (l, r) <- splits
-              ])
-  where
-    combinedLang = langConcat [stringFederationLang left, stringFederationLang right]
 
 stringFederationMember :: StringFederation witness -> DatraString -> Decision witness
 stringFederationMember federation candidate =
   case langMember (stringFederationLang federation) candidate of
     DecisionRefuted -> DecisionRefuted
     _ -> stringFederationSelect federation candidate
-
-stringFederationSubset :: StringFederation a -> StringFederation b -> Decision ()
-stringFederationSubset left right =
-  langIsSubset (stringFederationLang left) (stringFederationLang right)
 
 stringFederationOverlap
   :: StringFederation left
