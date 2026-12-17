@@ -5,6 +5,7 @@ module DatraLanguage.ContextualDeclaration
   , contextualPrivateName
   , contextualRoleNames
   , contextualIdentifier
+  , contextualSurfaceIdentifier
   , contextualRoleForIdentifier
   , contextualAccess
   , contextualAccessAt
@@ -25,6 +26,9 @@ import Numeric.Natural (Natural)
 
 contextualIdentifier :: ContextualRole -> SimpleIdentifierString
 contextualIdentifier = SimpleIdentifierString . contextualPrivateName
+
+contextualSurfaceIdentifier :: ContextualRole -> SimpleIdentifierString
+contextualSurfaceIdentifier = SimpleIdentifierString . contextualSurfaceName
 
 contextualRoleForIdentifier :: SimpleIdentifierString -> Maybe ContextualRole
 contextualRoleForIdentifier identifier = case

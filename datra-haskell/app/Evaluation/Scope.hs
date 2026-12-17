@@ -35,7 +35,7 @@ module Evaluation.Scope
   , sourceDependentDeclarationBinding
   , bindBinderName
   , bindParameterSlot
-  , evaluatedDependentDeclaration
+  , bindSyntaxSlot
   , evaluatedDependentDeclarationBinding
   , extendDependentDeclarations
   , extendImportedDependentDeclarations
@@ -60,7 +60,7 @@ import DatraLanguage.DependentDeclaration
   , identifierExpressionBranches
   )
 import DatraLanguage.IdentifierExpression (mapIdentifierExpression)
-import DatraLanguage.SlotIndex (listSlotAt)
+import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
 import Data.List (find)
 import Data.Maybe (isNothing)
 import DatraTypes
@@ -322,7 +322,9 @@ dependentDeclarationLayer =
 reserveDeclarationOccurrences :: [a] -> Scope -> (Scope, [(DeclarationOccurrence, a)])
 reserveDeclarationOccurrences items scope =
   ( scope { scopeNextDeclarationSlot = first + fromIntegral (length items) }
-  , zipWith (\offset item -> (DeclarationOccurrence owner (first + offset), item)) [0 ..] items
+  , [ (DeclarationOccurrence owner (first + slotOffset slot), item)
+    | (slot, item) <- indexedSlots items
+    ]
   )
   where
     owner = scopeActivationLabel (scopeActivation scope)
@@ -413,22 +415,22 @@ bindParameterSlot binderName =
     (literalIdentifierExpression (SimpleIdentifierString (binderNameDiagnosticLabel binderName)))
     binderName
 
--- | Internal evaluated binding for fixed concrete runtime names (such as
--- contextual @_this@ / @_it@). Uses 'BoundEvaluatedValue' so internal bindings
--- never hijack their value's canonical presentation or require injectivity
--- proofs, while remaining ordinary non-@rule@ bindings visible to @~@ lookup.
-evaluatedDependentDeclaration
-  :: String
-  -> InterpretedValue
+bindSyntaxSlot
+  :: Maybe (IdentifierExpression Expression)
+  -> BinderName
+  -> Scope
+  -> Expression
   -> DependentDeclarationBinding
-evaluatedDependentDeclaration name value =
-  case Strings.nonEmptyFromText name of
-    Just literal ->
-      bindBinderName
-        (literalIdentifierExpression (SimpleIdentifierString name))
-        (makeBinderName (Strings.nonEmptyLangLiteral literal))
-        value
-    Nothing -> error ("invalid empty runtime declaration name: " <> show name)
+bindSyntaxSlot writtenHead binderName origin expressionValue = DependentDeclarationBinding
+  { dependentDeclarationBindingHead =
+      maybe
+        (literalIdentifierExpression (SimpleIdentifierString (binderNameDiagnosticLabel binderName)))
+        id
+        writtenHead
+  , dependentDeclarationBindingModifiers = []
+  , dependentDeclarationBindingImplementation =
+      BoundDeclarationSyntax (binderNameLanguage binderName) origin expressionValue
+  }
 
 evaluatedDependentDeclarationBinding
   :: EvaluatedDependentDeclaration

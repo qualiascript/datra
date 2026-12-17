@@ -16,7 +16,6 @@ module Evaluation.ValueImage
   , captureSlotInverter
   , contextualItSlotInverter
   , assignmentSlotInverter
-  , dependentArgumentSlotInverter
   , specificationSlotInverter
   , coalizationSlotInverter
   , argumentativeProductSlotInverter
@@ -411,9 +410,6 @@ assignmentSlotInverter name inner =
           Nothing -> Right DecisionRefuted
     , branchSlotUsed = branchSlotUsed inner
     }
-
-dependentArgumentSlotInverter :: BinderName -> BranchSlotInverter -> BranchSlotInverter
-dependentArgumentSlotInverter = assignmentSlotInverter
 
 specificationSlotInverter :: BranchSlotInverter -> InterpretedValue -> BranchSlotInverter
 specificationSlotInverter inner target =

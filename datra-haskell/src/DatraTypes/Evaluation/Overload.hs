@@ -14,7 +14,6 @@ module Evaluation.Overload
   , argumentSlotSchemaWithExpression
   , argumentSchemaOrdinarySlots
   , prepareDependentSlot
-  , preparedDependentSlotArgumentSchema
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
@@ -63,7 +62,6 @@ import DatraOrdinal
   , ordinalGTE
   , ordinalLTE
   )
-import DatraTypes.Strings.Internal.Lang (nonEmptyLangIsSubset)
 import Evaluation.Arguments
   ( argumentRows
   , makeArgumentativeMap
@@ -102,7 +100,6 @@ import Evaluation.Specification
   , specifyValues
   )
 import Evaluation.Specification.ArgumentativeMap qualified as ArgumentativeMap
-import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
@@ -606,14 +603,14 @@ nextSlotIndex = state (\next -> (next, nextSlot next))
 namedSlotFromValue :: InterpretedValue -> Maybe (State ParameterSlotIndex ArgumentSchema)
 namedSlotFromValue current =
   case optionalNamedParts current of
-    Just (_, targetNames, annotation, defaultValue) -> Just $ do
+    Just (_, targetBinder, annotation, defaultValue) -> Just $ do
       index <- nextSlotIndex
-      pure (ArgumentSlotSchema index (Just (makeBinderName targetNames)) True False annotation Nothing defaultValue)
+      pure (ArgumentSlotSchema index (Just targetBinder) True False annotation Nothing defaultValue)
     Nothing ->
       case namedParts current of
-        Just (_, targetNames, annotation, defaultValue) -> Just $ do
+        Just (_, targetBinder, annotation, defaultValue) -> Just $ do
           index <- nextSlotIndex
-          pure (ArgumentSlotSchema index (Just (makeBinderName targetNames)) False False annotation Nothing defaultValue)
+          pure (ArgumentSlotSchema index (Just targetBinder) False False annotation Nothing defaultValue)
         Nothing -> Nothing
 
 argumentSchemaFromValue :: InterpretedValue -> ArgumentSchema
@@ -706,6 +703,8 @@ prepareDependentSlot
   -> InterpretedValue
   -> PreparedDependentSlot
 prepareDependentSlot name target = PreparedDependentSlot
+  Nothing
+  False
   name
   target
   (argumentSchemaPositionalDomain (argumentSchemaFromValue target))
@@ -1075,8 +1074,7 @@ foliageArgumentValuesCompleteWith
 foliageArgumentValuesCompleteWith complete family supplied = do
   ordered <- maybe undecidable Right (orderedAtlasMapView ordinalFamily)
   reservations <- decisionEither
-    (ArgumentativeMap.argumentReservations
-      selectFederationMember supplied [family])
+    (ArgumentativeMap.argumentReservations supplied [family])
   let positional =
         ArgumentativeMap.positionalArgumentSource reservations supplied
   rows <- argumentRows supplied
@@ -1114,8 +1112,7 @@ foliageArgumentValuesCompleteWith complete family supplied = do
               conclusive = monotonic
                 && candidateOrder `ordinalGTE` suppliedOrder
           case decisionEither
-              (ArgumentativeMap.argumentReservations
-                selectFederationMember supplied [candidate]) of
+              (ArgumentativeMap.argumentReservations supplied [candidate]) of
             Left _ -> undecidable
             Right candidateReservations -> case reservationsAdmit
                 reservations candidateReservations of
@@ -1409,7 +1406,7 @@ argumentSchemaValidationArgument schema prepared =
 
 optionalNamedParts
   :: InterpretedValue
-  -> Maybe (NonEmptyStringLang, NonEmptyStringLang, InterpretedValue, Maybe InterpretedValue)
+  -> Maybe (NonEmptyStringLang, BinderName, InterpretedValue, Maybe InterpretedValue)
 optionalNamedParts value = do
   alternatives <-
     case interpretedForm value of
@@ -1423,24 +1420,24 @@ optionalNamedParts value = do
 
 namedParts
   :: InterpretedValue
-  -> Maybe (NonEmptyStringLang, NonEmptyStringLang, InterpretedValue, Maybe InterpretedValue)
+  -> Maybe (NonEmptyStringLang, BinderName, InterpretedValue, Maybe InterpretedValue)
 namedParts value =
   case interpretedForm value of
     DependentArgumentTypeForm identifier -> do
       names <- identifierFixedNames identifier
-      pure (names, names, evaluatedIdentifierUnderlying identifier, Nothing)
+      pure (names, makeBinderName names, evaluatedIdentifierUnderlying identifier, Nothing)
     AssignmentForm specification -> specificationParts specification
     SpecificationForm specification -> specificationParts specification
     _ -> Nothing
   where
     specificationParts specification = do
-      (_, targetNames, annotation, _) <-
+      (_, targetBinder, annotation, _) <-
         namedParts (evaluatedSpecificationTarget specification)
       (sourceNames, _, supplied, _) <-
         namedParts (evaluatedSpecificationSourceValue specification)
-      case nonEmptyLangIsSubset sourceNames targetNames of
-        DecisionProved () -> Just (sourceNames, targetNames, annotation, Just supplied)
-        _ -> Nothing
+      if binderNameAdmitsSupplied targetBinder sourceNames
+        then Just (sourceNames, targetBinder, annotation, Just supplied)
+        else Nothing
 
 completeSlot
   :: Replacements

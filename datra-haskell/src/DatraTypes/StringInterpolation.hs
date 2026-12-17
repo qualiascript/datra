@@ -19,7 +19,6 @@ module StringInterpolation
   , selectedDeclarationBranchApplication
   , literalExpressionPattern
   , captureDescriptor
-  , declarationCaptureNames
   , declarationCaptureHeads
   ) where
 import DatraLanguage.DependentDeclaration
@@ -29,7 +28,7 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchSimpleIdentifier
   , dependentDeclarationBranchTemplate
   )
-import DatraLanguage.Scoping (declarationCaptureHeads, declarationCaptureNames)
+import DatraLanguage.Scoping (declarationCaptureHeads)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotOffset, zeroSlot)

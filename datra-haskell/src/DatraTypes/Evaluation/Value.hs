@@ -16,7 +16,10 @@ module Evaluation.Value
   , expressionBlockDatraType
   , datraTypeFamily
   , NamePrivacy (..)
-  , BinderName (..)
+  , BinderName
+  , makeBinderName
+  , binderNameLanguage
+  , binderNamePrivacy
   , ParameterSlotTag
   , ParameterSlotIndex
   , MatchedNamedBinding (..)
@@ -276,11 +279,14 @@ import DatraTypes.FunctionSource
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.ContextualRole (ContextualRole)
+import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
 import DatraLanguage.SlotIndex (SlotIndex)
+import DatraTypes.Strings.Internal.Byte (datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
   , StringLang
   , nonEmptyLangSingleLiteral
+  , nonEmptyLangStartsWithByte
   )
 import DatraTypes.Strings.Internal.Template
   ( CompiledStringTemplate
@@ -499,6 +505,18 @@ data BinderName = BinderName
   , binderNamePrivacy :: !NamePrivacy
   }
   deriving (Show)
+
+-- | Construct an opaque 'BinderName', precomputing its structural privacy once
+-- via universal underscore-prefix inclusion.
+makeBinderName :: NonEmptyStringLang -> BinderName
+makeBinderName lang =
+  BinderName
+    { binderNameLanguage = lang
+    , binderNamePrivacy =
+        if maybe False (`nonEmptyLangStartsWithByte` lang) (datraByteFromChar privateIdentifierPrefixCharacter)
+          then PrivateName
+          else PublicName
+    }
 
 data ParameterSlotTag
 
@@ -1037,7 +1055,9 @@ data NamedMember = NamedMember
 -- dependent-argument schema compiler. The target remains the semantic type;
 -- its positional domain is derived once and retained as evidence.
 data PreparedDependentSlot = PreparedDependentSlot
-  { preparedDependentSlotName :: Maybe BinderName
+  { preparedDependentSlotHead :: Maybe (IdentifierExpression Expression)
+  , preparedDependentSlotOptional :: !Bool
+  , preparedDependentSlotName :: Maybe BinderName
   , preparedDependentSlotTarget :: InterpretedValue
   , preparedDependentSlotPositionalDomain :: InterpretedValue
   }

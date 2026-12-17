@@ -1,6 +1,5 @@
 module SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
-  , reportCandidateRejections
   , syntaxRejectionFailure
   , rejectQualifiedSource
   ) where

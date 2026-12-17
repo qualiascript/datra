@@ -8,7 +8,6 @@ module SyntaxRewriting.Observe
   , decideCandidate
   , observeSemantic
   , observeCandidateReturn
-  , branchCapture
   , observeOutcome
   , openFinalizedScopedSource
   , finalizeOrdinary
@@ -16,11 +15,9 @@ module SyntaxRewriting.Observe
 
 import Data.Bifunctor qualified as Bifunctor
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( DeclarationBranchProvider (CallerProvider, EnclosingProvider)
   , Expression (FunctionApplication, Skip)
-  , requiredIdentifierExpression
   )
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (TypedHoleMismatch)
@@ -118,7 +115,7 @@ expectedHole
   -> DeclarativeCapture
   -> SemanticObservationOf (PreparedDependentSlot, InterpretedValue)
 expectedHole evaluate selectedEnvironment candidate kind = case kind of
-  TargetCapture slot dependentSlot@(DependentSlot mNameExpr _) ->
+  TargetCapture slot dependentSlot ->
     let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
           (structuralCandidateDeclarationBranch candidate)
         outcome = do
@@ -130,7 +127,7 @@ expectedHole evaluate selectedEnvironment candidate kind = case kind of
           expectedType <- case preparedDependentSlotName prepared of
             Just binder | binderNamePrivacy binder == PublicName ->
               let named = binderNameTypeValue binder (preparedDependentSlotTarget prepared)
-              in if maybe False (isJust . requiredIdentifierExpression) mNameExpr
+              in if preparedDependentSlotOptional prepared
                   then eitherValue named (preparedDependentSlotTarget prepared)
                   else Right named
             _ -> Right (preparedDependentSlotTarget prepared)

@@ -14,6 +14,8 @@ module DatraTypes.FunctionType
   , inferredFunction
   ) where
 
+import Data.Foldable (asum)
+import Data.Maybe (fromMaybe)
 import DatraLanguage.AST
 import DatraLanguage.Scoping (domainGenericStaticNames)
 
@@ -66,7 +68,7 @@ functionTypeIdentifiers expressionValue =
   case expressionValue of
     FunctionTypeExpression {} -> []
     dependent@(DependentArgument nameExpression _) ->
-      [ ( maybe nameExpression id (requiredIdentifierExpression nameExpression)
+      [ ( fromMaybe nameExpression (requiredIdentifierExpression nameExpression)
         , dependent
         )
       ]
@@ -157,15 +159,10 @@ forwardGenericBoundReference representative accepts = go
         FunctionTypeExpression domain codomain ->
           let nested = domainGenericStaticNames domain
               visible name = name `notElem` nested && unavailable name
-          in firstFrom (map (firstMatchingReference visible) [domain, codomain])
-        _ -> firstFrom
+          in asum (map (firstMatchingReference visible) [domain, codomain])
+        _ -> asum
           (map (firstMatchingReference unavailable)
             (expressionChildren expressionValue))
-    firstFrom [] = Nothing
-    firstFrom (result : remaining) =
-      case result of
-        Just value -> Just value
-        Nothing -> firstFrom remaining
 
 
 inferredFunction :: Expression -> Expression -> Expression

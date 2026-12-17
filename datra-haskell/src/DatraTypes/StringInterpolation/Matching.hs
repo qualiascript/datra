@@ -333,7 +333,7 @@ matchCompiledPattern (StructuredPattern steps) _ root =
       [ MatchedCapture kind captured extent : captures
       | end <- ends rest cursor
       , Just (captured, extent) <- [captureSpan root cursor end]
-      , not (isJust (traverse optionalKind rest) && cursorFinished end)
+      , not (all (isJust . optionalKind) rest && cursorFinished end)
           || LineBreak `notElem` rawApplicationPhrase captured
       , captures <- match Nothing rest end
       ]
@@ -346,9 +346,14 @@ matchCompiledPattern (StructuredPattern steps) _ root =
     shareGap _ rest = rest
 
     ends [] _ = [rootEnd]
-    ends (StepTokens tokens : _) cursor =
+    ends (StepTokens tokens : rest) cursor =
       [ end
       | end <- reverse (cursorLater cursor)
       , isJust (cursorConsumeWith matchesToken tokens end)
+          || (all (isJust . optionalKind) rest
+              && NonEmpty.last tokens == PatSpace
+              && maybe False
+                   (\trimmed -> maybe False cursorFinished (cursorConsumeWith matchesToken trimmed end))
+                   (NonEmpty.nonEmpty (init (NonEmpty.toList tokens))))
       ]
     ends _ cursor = reverse (cursorLater cursor)

@@ -15,14 +15,24 @@ module DatraLanguage.Scoping
   , dependentArgumentParts
   , domainGenericStaticNames
   , domainParameterNames
+  , expressionContextualItUsage
   , traverseScopedDeclaration
   , traverseScopedExpressionChildren
   ) where
 
+import Data.Functor.Const (Const (..))
 import Data.List (nub)
 import qualified Data.List.NonEmpty as NonEmpty
+import Data.Maybe (mapMaybe)
+import Data.Monoid (Any (..))
+import qualified Data.Set as Set
 import DatraLanguage.AST
-import DatraLanguage.ContextualDeclaration (ContextualRole (..))
+import DatraLanguage.ContextualDeclaration
+  ( ContextualRole (..)
+  , contextualAccessRole
+  , contextualRoleForIdentifier
+  , contextualSurfaceIdentifier
+  )
 import DatraLanguage.DependentDeclaration (identifierExpressionBranches)
 import DatraLanguage.IdentifierExpression (traverseIdentifierExpression)
 
@@ -74,17 +84,7 @@ declarationStaticNames = staticIdentifierNames . dependentDeclarationHead
 declarationCaptureNames
   :: IdentifierExpression Expression
   -> [SimpleIdentifierString]
-declarationCaptureNames headExpression = nub
-  [ name
-  | template <- identifierExpressionBranches headExpression
-  , TemplateInterpolation value <- NonEmpty.toList template
-  , Just name <- [captureSlotName value]
-  ]
-  where
-    captureSlotName (SyntaxBoundary inner) = captureSlotName inner
-    captureSlotName (DependentArgument nameExpression (Just _)) =
-      literalIdentifierName nameExpression
-    captureSlotName _ = Nothing
+declarationCaptureNames = mapMaybe literalIdentifierName . declarationCaptureHeads
 
 -- | Raw identifier head expressions of every named capture slot (@%(name : T)@)
 -- declared in a declaration head, preserving non-singleton and template heads.
@@ -213,3 +213,35 @@ traverseScopedExpressionChildren visit expression = case expression of
   DeclarationExpression declaration ->
     DeclarationExpression <$> traverseScopedDeclaration visit declaration
   _ -> traverseExpressionChildren (visit emptyChildScope) expression
+
+-- | Classify whether an expression references the enclosing @ContextualIt@
+-- witness and whether it references any other free ambient identifier or
+-- ambient lookup (which prevents closed structural AST identity).
+expressionContextualItUsage :: Expression -> (Bool, Bool)
+expressionContextualItUsage expr =
+  let (Any usesIt, Any usesAmbient) = go (0 :: Int) False Set.empty expr
+  in (usesIt, usesAmbient)
+  where
+    itSurface = contextualSurfaceIdentifier ContextualIt
+
+    go itDepth inProvider shadowed current
+      | Just (ContextualIt, depth) <- contextualAccessRole current =
+          (Any (fromIntegral depth >= itDepth), Any False)
+      | Just (ContextualThis, _) <- contextualAccessRole current =
+          (Any False, Any (not inProvider))
+      | otherwise = case current of
+          Lookup inner ->
+            (Any False, Any (not inProvider)) <> go itDepth inProvider shadowed inner
+          IdentifierReference name
+            | Set.member name shadowed -> (Any False, Any False)
+            | name == itSurface && not inProvider ->
+                (Any (itDepth == 0), Any False)
+            | contextualRoleForIdentifier name == Just ContextualIt ->
+                (Any True, Any False)
+            | otherwise -> (Any False, Any (not inProvider))
+          _ -> getConst $ traverseScopedExpressionChildren visitChild current
+      where
+        visitChild scope child = Const $
+          let nextShadowed = Set.union shadowed (Set.fromList (childScopeLexicalNames scope))
+              itDelta = length (filter (== ContextualIt) (childScopeContextualRoles scope))
+          in go (itDepth + itDelta) (inProvider || childScopeOpensProvider scope) nextShadowed child

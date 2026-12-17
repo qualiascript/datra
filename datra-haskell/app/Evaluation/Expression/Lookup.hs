@@ -7,25 +7,21 @@ module Evaluation.Expression.Lookup
 
 import Data.List (sortOn)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (catMaybes, mapMaybe)
+import Data.Maybe (catMaybes)
 import Data.Set qualified as Set
 import DatraLanguage.AST
   ( Expression
-  , SimpleIdentifierString (..)
   , StringTemplateInterpolation
-  , simpleIdentifierStringText
   )
-import DatraLanguage.Scoping (staticIdentifierNames)
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
 import DatraTypes.Scope
-  ( DependentDeclarationBinding (dependentDeclarationBindingHead)
-  , DependentDeclarationImplementation (BoundEvaluatedValue)
+  ( DependentDeclarationImplementation (BoundDeclarationSyntax, BoundEvaluatedValue)
   , DependentDeclarationLayer (dependentDeclarationLayerGroup)
   , Scope (scopeDependentDeclarationLayers)
-  , ScopedDependentDeclaration (scopedDeclarationBinding)
+  , ScopedDependentDeclaration
   , declarationGroupEntries
   )
 import DatraTypes.Strings qualified as Strings
@@ -117,10 +113,8 @@ lookupRowValue literal resolved =
     , fieldType lookupValueFieldName resolved
     ]
   where
-    fieldType (SimpleIdentifierString raw) underlying =
-      case Strings.nonEmptyFromText raw of
-        Just fieldLit -> identifierTypeValue (Strings.nonEmptyLangLiteral fieldLit) underlying
-        Nothing -> underlying
+    fieldType ident underlying =
+      either (const underlying) (`identifierTypeValue` underlying) (simpleIdentifierNameLang ident)
 
 layerLookupKeys
   :: Strings.StringLang
@@ -136,7 +130,7 @@ entryLookupKeys
   -> Either InterpretingError [Strings.NonEmptyDatraString]
 entryLookupKeys queryLang (scoped, mEvidence)
   | scopedDependentDeclarationIsRule scoped = Right []
-  | BoundEvaluatedValue names _ <- scopedDependentDeclarationImplementation scoped =
+  | Just names <- boundNames =
       case Strings.langOverlapWitness (Strings.nonEmptyLangToLang names) queryLang of
         DecisionRefuted -> Right []
         _ -> maybe (Left AmbiguousStringTemplate) Right (Strings.nonEmptyLangFiniteKeys names)
@@ -144,9 +138,25 @@ entryLookupKeys queryLang (scoped, mEvidence)
       concat <$> traverse (branchKeys queryLang)
         (zip (scopedIdentifierBranches scoped) (declarationPreparedBranches evidence))
   | otherwise =
-      Right (mapMaybe
-        (Strings.nonEmptyFromText . simpleIdentifierStringText)
-        (staticIdentifierNames (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))))
+      concat <$> traverse (uncheckedBranchKeys queryLang . NonEmpty.toList)
+        (scopedIdentifierBranches scoped)
+  where
+    boundNames = case scopedDependentDeclarationImplementation scoped of
+      BoundEvaluatedValue names _ -> Just names
+      BoundDeclarationSyntax names _ _ -> Just names
+      _ -> Nothing
+
+uncheckedBranchKeys
+  :: Strings.StringLang
+  -> [StringTemplateInterpolation Expression]
+  -> Either InterpretingError [Strings.NonEmptyDatraString]
+uncheckedBranchKeys queryLang parts =
+  let skel = declarationBranchSkeletonLang parts
+  in case Strings.langOverlapWitness skel queryLang of
+    DecisionRefuted -> Right []
+    _ -> case Strings.langSingleLiteral skel of
+      Just (Just lit) -> Right [lit]
+      _ -> Left AmbiguousStringTemplate
 
 branchKeys
   :: Strings.StringLang

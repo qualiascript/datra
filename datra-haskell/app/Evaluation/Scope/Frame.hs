@@ -5,7 +5,6 @@ module Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , tieFrameDeclarations
   , frameLayerScopeAt
-  , installDeclarationGroupLayer
   , installFrameLayer
   , admitDeclarationFrame
   , enterDependentDeclarationScope
@@ -191,17 +190,15 @@ installBlockPublications publications parent =
     stripLayer layer
       | dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer =
           case dependentDeclarationLayerGroup layer of
-            UncheckedDeclarations members
-              | any isReplaced members ->
-                  let kept = filter (not . isReplaced) members
-                  in [layer { dependentDeclarationLayerGroup = UncheckedDeclarations kept } | not (null kept)]
-              | otherwise -> [layer]
-            AdmittedDeclarations entries
-              | any (isReplaced . fst) entries ->
-                  let kept = filter (not . isReplaced . fst) entries
-                  in [layer { dependentDeclarationLayerGroup = AdmittedDeclarations kept } | not (null kept)]
-              | otherwise -> [layer]
+            UncheckedDeclarations members -> stripWith UncheckedDeclarations id members
+            AdmittedDeclarations entries -> stripWith AdmittedDeclarations fst entries
       | otherwise = [layer]
+      where
+        stripWith wrap project items
+          | any (isReplaced . project) items =
+              let kept = filter (not . isReplaced . project) items
+              in [layer { dependentDeclarationLayerGroup = wrap kept } | not (null kept)]
+          | otherwise = [layer]
 
 publishedDeclarations :: [DeclarationPublication] -> Scope -> [ScopedDependentDeclaration]
 publishedDeclarations publications scope =

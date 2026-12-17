@@ -2,14 +2,11 @@
 -- attribution, and rewrite-time admission.
 module SyntaxRewriting.Admission
   ( declarationEffectsForOutcome
-  , modifierPresentations
   , hasUnadmittedBlockCapture
   , admitCandidateBlockCaptures
   , admitBlockEffects
-  , admitRewrittenDeclarations
   , finalizeNodeEffects
   , blockedPublicationFor
-  , filterFallbackRejectionsAndBlocked
   ) where
 
 import Control.Monad (foldM)

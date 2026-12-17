@@ -170,11 +170,7 @@ data CandidateContinuationEffect
   | CandidateNamedBindings [(BinderName, InterpretedValue)]
 
 extendNamedBindings :: [(BinderName, InterpretedValue)] -> Scope -> Scope
-extendNamedBindings [] scope = scope
-extendNamedBindings bindings scope = extendDependentDeclarations
-  [ bindParameterSlot name value
-  | (name, value) <- bindings
-  ] scope
+extendNamedBindings = extendDependentDeclarations . map (uncurry bindParameterSlot)
 
 initialCandidateContinuation :: Scope -> CandidateContinuation
 initialCandidateContinuation environment = CandidateContinuation environment []

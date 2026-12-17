@@ -6,7 +6,6 @@ module DatraLanguage.ConcreteSyntax
   , SyntaxLexeme (..)
   , PatternToken (..)
   , delimiterCharacter
-  , delimiterFromCharacter
   , delimiterText
   , closingDelimiters
   , commentCharacter

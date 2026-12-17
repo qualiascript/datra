@@ -17,6 +17,7 @@ import Control.Monad.Trans.Reader (ReaderT, asks, local, runReaderT)
 import Control.Monad.Trans.State.Strict (StateT, get, modify', put, runStateT)
 import Data.List (findIndex)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (mapMaybe)
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt, ContextualThis)
@@ -39,6 +40,7 @@ import DatraTypes
   , identifierMember
   , makeBlockFunctionSource
   , makeExpressionBlock
+  , simpleIdentifierNameLang
   )
 import DatraTypes.Closure
 import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider (..), ScopedDependentDeclaration (..))
@@ -61,17 +63,16 @@ pushContextualDepth ContextualThis (ContextualDepths thisDepth itDepth) =
 pushContextualDepth ContextualIt (ContextualDepths thisDepth itDepth) =
   ContextualDepths thisDepth (itDepth + 1)
 
-data BoundName
-  = LexicalBound String
-  | NameLangBound NonEmptyStringLang
-  | DeclarationProviderBound
-
 data ClosureEnv effect = ClosureEnv
   { envActive :: [(DeclarationOccurrence, ActiveReference)]
   , envResolver :: Resolver effect
-  , envBound :: [BoundName]
+  , envBound :: [NonEmptyStringLang]
+  , envProviderDepth :: !Natural
   , envContextualDepths :: ContextualDepths
   }
+
+staticBoundNames :: [SimpleIdentifierString] -> [NonEmptyStringLang]
+staticBoundNames = mapMaybe (either (const Nothing) Just . simpleIdentifierNameLang)
 
 data ClosureState = ClosureState
   { closureSelfReferenced :: Bool
@@ -113,6 +114,7 @@ closeFunctionBlock target = do
       { envActive = [(key, ClosureSelf) | Just key <- [functionClosureSelf target]]
       , envResolver = functionClosureSignatureResolver target
       , envBound = []
+      , envProviderDepth = 0
       , envContextualDepths = emptyContextualDepths
       }
     closeParts = do
@@ -147,6 +149,7 @@ closeExpressionBlockWith target = do
       { envActive = []
       , envResolver = blockClosureDeclarationsResolver target
       , envBound = []
+      , envProviderDepth = 0
       , envContextualDepths = emptyContextualDepths
       }
 
@@ -156,12 +159,12 @@ closeFunctionSignature
   -> [NonEmptyStringLang]
   -> Expression
   -> Expression
-  -> CloseM effect (Expression, Expression, [BoundName])
+  -> CloseM effect (Expression, Expression, [NonEmptyStringLang])
 closeFunctionSignature genericNames evaluatedParams domain codomain = do
-  let staticNames = map (LexicalBound . simpleIdentifierStringText)
-        (domainParameterNames domain <> domainGenericStaticNames domain)
-      writtenScope = map NameLangBound evaluatedParams <> staticNames
-      completedScope = map NameLangBound genericNames <> writtenScope
+  let writtenScope =
+        evaluatedParams
+          <> staticBoundNames (domainParameterNames domain <> domainGenericStaticNames domain)
+      completedScope = genericNames <> writtenScope
   closedDomain <- withBound writtenScope (closeExpr domain)
   closedCodomain <- withBound completedScope (closeExpr codomain)
   pure (closedDomain, closedCodomain, completedScope)
@@ -226,9 +229,10 @@ closeScopedChild scope = withChildScope scope . closeExpr
 
 withChildScope :: ChildScope -> CloseM effect a -> CloseM effect a
 withChildScope scope =
-  withBound
-    (map (LexicalBound . simpleIdentifierStringText) (childScopeLexicalNames scope)
-      <> [DeclarationProviderBound | childScopeOpensProvider scope])
+  withBound (staticBoundNames (childScopeLexicalNames scope))
+    . (if childScopeOpensProvider scope
+        then local (\env -> env { envProviderDepth = envProviderDepth env + 1 })
+        else id)
     . flip (foldr withContextual) (childScopeContextualRoles scope)
 
 closeProvider
@@ -241,9 +245,8 @@ closeProvider reference =
   where
     closeAddress (CallerProvider source) = CallerProvider <$> closeExpr source
     closeAddress address@(EnclosingProvider depth) = do
-      bound <- asks envBound
+      localDepth <- asks envProviderDepth
       resolver <- asks envResolver
-      let localDepth = fromIntegral (length [() | DeclarationProviderBound <- bound])
       case () of
         _ | depth >= localDepth
           , Just opened <- resolveOpenedDeclarationProvider resolver (depth - localDepth) -> do
@@ -273,10 +276,10 @@ fromBlockItem (BlockExpr expr) = expr
 closeBlockItems
   :: Monad effect
   => [BlockItem]
-  -> CloseM effect ([BlockItem], [BoundName])
+  -> CloseM effect ([BlockItem], [NonEmptyStringLang])
 closeBlockItems items = step letBound items
   where
-    boundOf decl = map (LexicalBound . simpleIdentifierStringText) (declarationStaticNames decl)
+    boundOf = staticBoundNames . declarationStaticNames
     letBound = concatMap boundOf [decl | BlockDecl decl <- items, dependentDeclarationIsLet decl]
 
     step introduced [] = pure ([], introduced)
@@ -376,7 +379,7 @@ retainEvaluatedInput declaration captured
   | any ((== scopedDeclarationOccurrence declaration) . scopedDeclarationOccurrence) captured = captured
   | otherwise = captured <> [declaration]
 
-withBound :: [BoundName] -> CloseM effect a -> CloseM effect a
+withBound :: [NonEmptyStringLang] -> CloseM effect a -> CloseM effect a
 withBound [] = id
 withBound names = local (\env -> env { envBound = names <> envBound env })
 
@@ -391,11 +394,8 @@ isLocallyBound :: Monad effect => String -> CloseM effect Bool
 isLocallyBound name = do
   bound <- asks envBound
   depths <- asks envContextualDepths
-  pure (any matches bound || any (contextualRoleBound depths) [minBound .. maxBound])
+  pure (any (identifierMember name) bound || any (contextualRoleBound depths) [minBound .. maxBound])
   where
-    matches (LexicalBound localName) = name == localName
-    matches (NameLangBound names) = identifierMember name names
-    matches DeclarationProviderBound = False
     contextualRoleBound depths role =
       contextualDepth role depths > 0 && name `elem` contextualRoleNames role
 

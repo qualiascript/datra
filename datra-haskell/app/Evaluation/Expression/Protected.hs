@@ -121,7 +121,7 @@ identifierValueMismatch
   -> InterpretedValue
   -> Maybe (String, String)
 identifierValueMismatch scope givenValueFor source target =
-  case (givenValueFor source, identifierExpectedValue target) of
+  case (givenValueFor source, evaluatedIdentifierNameAndUnderlying target) of
     (Just (givenNames, givenValue), Just (expectedNames, expectedValue))
       | Strings.nonEmptyLangIsSubset givenNames expectedNames == DecisionProved () ->
           case (canonicalValueTextInScope scope expectedValue, canonicalValueTextInScope scope givenValue) of
@@ -141,22 +141,12 @@ identifierGivenValue value =
       Just (source, _) -> identifierGivenValue source
       Nothing -> evaluatedIdentifierNameAndUnderlying value
 
-identifierExpectedValue
-  :: InterpretedValue
-  -> Maybe (NonEmptyStringLang, InterpretedValue)
-identifierExpectedValue value =
-  case interpretedAssignmentValues value of
-    Just (_, target) -> identifierExpectedValue target
-    Nothing -> case interpretedSpecificationValues value of
-      Just (_, target) -> identifierExpectedValue target
-      Nothing -> evaluatedIdentifierNameAndUnderlying value
-
 identifierIntermediateValue
   :: InterpretedValue
   -> Maybe (NonEmptyStringLang, InterpretedValue)
 identifierIntermediateValue value =
   case interpretedAssignmentValues value of
-    Just (_, target) -> identifierExpectedValue target
+    Just (_, target) -> evaluatedIdentifierNameAndUnderlying target
     Nothing -> case interpretedSpecificationValues value of
-      Just (_, intermediate) -> identifierExpectedValue intermediate
+      Just (_, intermediate) -> evaluatedIdentifierNameAndUnderlying intermediate
       Nothing -> Nothing

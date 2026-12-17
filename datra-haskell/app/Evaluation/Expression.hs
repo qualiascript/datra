@@ -43,7 +43,7 @@ import Evaluation.Function
 import Evaluation.Identifier (interpretIdentifierExpression)
 import Evaluation.Identifier qualified as Identifier
 import Evaluation.Scope
-import Evaluation.Scope.Contextual (extendContextualScope, isolateContextualScope)
+import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.Frame (admitDeclarationFrame)
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
@@ -128,9 +128,7 @@ dependentDeclarationFamilyValueForBindings identity bindings = do
   dependentDeclarationFamilyValue
     (dependentDeclarationFamilyForScope [] admitted)
   where
-    evalSchema declaration index =
-      let captured = scopedDependentDeclarationFamilyScope declaration
-      in evalInScopeWith (scopeChildEvaluationIdentity index captured) captured []
+    evalSchema = evaluateDeclarationSchemaFor evalWithDeclarationOwner []
 
 evalInContextualContinuationScopeWith
   :: EvaluationIdentity
@@ -437,14 +435,11 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     interpretDependentArgumentName =
       Identifier.interpretDependentArgumentName
         protection
+        (interpretAt 0)
         (\supplied -> evalInContextualContinuationScopeWith
           (childEvaluationIdentity 0 identity)
           ContextualIt supplied
           scope resolving)
-        (\supplied -> evalInContextualContinuationScopeWith
-          (childEvaluationIdentity 0 identity)
-          ContextualIt supplied
-          (isolateContextualScope [] scope) resolving)
     unary operation operand = do
       value <- interpret operand
       runProtected1 protection value operation
@@ -526,11 +521,7 @@ evaluateDeclarationScopeWithin enclosing resolving entries =
     | entry <- entries
     ]
   where
-    evalSchema declaration index =
-      let captured = scopedDependentDeclarationFamilyScope declaration
-          seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration resolving
-      in evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        captured seeded
+    evalSchema = evaluateDeclarationSchemaFor evalWithDeclarationOwner resolving
     withThis declarations = extendContextualScope ContextualThis
       (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope resolving declarations))
 
@@ -556,5 +547,8 @@ withReferencedDeclarationBranch scope resolving reference consume =
 
 
 -- | Demand a retained singleton literal declaration directly through the recursive evaluator.
-evaluateSingletonDeclarationValue :: ScopedDependentDeclaration -> Either InterpretingError (Maybe InterpretedValue)
+evaluateSingletonDeclarationValue
+  :: ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
+  -> Either InterpretingError (Maybe InterpretedValue)
 evaluateSingletonDeclarationValue = Declaration.evaluateSingletonDeclarationValue evalWithDeclarationOwner

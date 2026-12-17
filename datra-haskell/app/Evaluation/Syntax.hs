@@ -2,8 +2,6 @@
 module Evaluation.Syntax
   ( syntaxEvaluator
   , syntaxExpressionType
-  , comparisonType
-  , invokeSelectedSyntax
   ) where
 
 import DatraLanguage.AST (Expression (..))
@@ -20,19 +18,14 @@ import DatraTypes.Evaluation
   )
 import DatraTypes.Scope (Scope)
 import Evaluation.Declaration
-  ( invokeSelectedDeclarationApplication
-  , withDeclarationProvisionalSeed
+  ( evaluateDeclarationSchemaFor
+  , invokeSelectedDeclarationApplication
   )
 import Evaluation.Expression
-  ( evalInScopeWith
-  , evalWithDeclarationOwner
+  ( evalWithDeclarationOwner
   , evaluateExpressionInScope
   )
-import Evaluation.Scope
-  ( ScopedDependentDeclarationBranch
-  , scopeChildEvaluationIdentity
-  , scopedDependentDeclarationFamilyScope
-  )
+import Evaluation.Scope (ScopedDependentDeclarationBranch)
 
 syntaxExpressionType
   :: Scope
@@ -55,11 +48,7 @@ comparisonType expressionValue = case expressionValue of
 syntaxEvaluator :: SyntaxEvaluator
 syntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression = syntaxExpressionType
-  , observeSyntaxTarget = \declaration index ->
-      let captured = scopedDependentDeclarationFamilyScope declaration
-          seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration []
-      in evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        captured seeded
+  , observeSyntaxTarget = evaluateDeclarationSchemaFor evalWithDeclarationOwner []
   , invokeSyntaxBranch = invokeSelectedSyntax
   }
 

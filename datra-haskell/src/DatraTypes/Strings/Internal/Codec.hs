@@ -7,10 +7,7 @@
 -- 'Evaluation.LimitRange.integerRangeDescriptionOf', and
 -- 'Evaluation.OrdinalIndexedFamily.ordinalIndexedValueFamily'.
 module DatraTypes.Strings.Internal.Codec
-  ( StringCodec (..)
-  , codecForDomain
-  , constantStringValue
-  , canonicalTemplateText
+  ( constantStringValue
   , canonicalTemplateResultText
   , templateOrdinalFamily
   , prepareTemplateEvidence
@@ -42,7 +39,6 @@ import DatraTypes.Strings.Internal.Template
 import DatraTypes.Strings.Internal.Text
 import DatraTypes.Strings.Value
   ( emptyIdentifierError
-  , emptyMapValue
   , maybeStringValue
   , stringLanguageOf
   , validateDatraString
@@ -58,7 +54,6 @@ import Evaluation.Numerical
   ( complementedIntegerTypeIncludesInfinity
   , integerLimitNameImage
   , integerLimitProjection
-  , makeIntegerLimit
   )
 import Evaluation.OrdinalIndexedFamily
 import Evaluation.Presentation (canonicalValueText)
@@ -84,17 +79,11 @@ constantStringValue value
   | IdentifierExpressionForm text <- interpretedForm value = Right (Just (Just text))
   | Just (FiniteInteger n) <- integerLimitProjection value =
       Right (Just (Just (encodeInteger n)))
-  | BooleanForm _ <- interpretedForm value = semanticAtomValue value
-  | NothingForm <- interpretedForm value = semanticAtomValue value
-  | Just limit <- integerLimitProjection value =
-      semanticAtomValue (makeIntegerLimit limit)
+  | Just rendered <- semanticAtomText value =
+      Just <$> validateDatraString rendered
   | interpretedTypeIsTotal value =
-      Just <$> (canonicalValueText value >>= validateDatraString)
+      Just <$> (canonicalValueText (value { interpretedCanonicalValueWitness = Nothing }) >>= validateDatraString)
   | otherwise = Right Nothing
-  where
-    semanticAtomValue target = case semanticAtomText target of
-      Just rendered -> Just <$> validateDatraString rendered
-      Nothing -> Just <$> (canonicalValueText target >>= validateDatraString)
 
 -- | Derive the exact bidirectional 'StringCodec' for a capture domain.
 codecForDomain :: InterpretedValue -> Maybe StringCodec
@@ -103,7 +92,7 @@ codecForDomain bound = case interpretedForm bound of
     Just StringCodec
       { codecLanguage = langEmpty
       , codecDecode = const DecisionRefuted
-      , codecOrdinal = ordinalIndexedValueFamily emptyMapValue
+      , codecOrdinal = stringLangOrdinalFamily langEmpty
       , codecInjective = Right ()
       }
   EitherForm alternatives ->
@@ -221,11 +210,10 @@ semanticAtomText value = case interpretedForm value of
   BooleanForm flag -> Just $ reservedSymbolIdentifierString
     (if flag == DatraTrue then TrueSymbol else FalseSymbol)
   NothingForm -> Just (reservedSymbolIdentifierString NothingSymbol)
-  IntegerLimitForm NegativeInfinity ->
-    Just (operatorPreferredSymbol MinusOperator <> "Infinity")
-  _ | IntegerLimitSemantics PositiveInfinity <- interpretedSemantics value ->
-      Just "Infinity"
-  _ -> Nothing
+  _ -> case integerLimitProjection value of
+    Just PositiveInfinity -> Just "Infinity"
+    Just NegativeInfinity -> Just (operatorPreferredSymbol MinusOperator <> "Infinity")
+    _ -> Nothing
 
 semanticAtomString :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
 semanticAtomString value = do

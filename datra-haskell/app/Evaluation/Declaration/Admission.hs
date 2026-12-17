@@ -51,10 +51,8 @@ data DeclarationAdmissionKind
 -- | Written alternatives and the evidence available when their lexical
 -- schemas are demanded. The skeleton can exclude a match without evaluating
 -- either the schema or the declaration implementation.
-data DeclarationNameAlternatives = DeclarationNameAlternatives
-  { declarationAdmissionKind :: DeclarationAdmissionKind
-  , _declarationNameAlternativeEntries :: [DeclarationNameAlternative]
-  }
+data DeclarationNameAlternatives
+  = DeclarationNameAlternatives DeclarationAdmissionKind [DeclarationNameAlternative]
 
 data DeclarationNameAlternative = DeclarationNameAlternative
   { writtenNameAlternative :: Expression

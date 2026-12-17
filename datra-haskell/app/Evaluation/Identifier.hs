@@ -3,8 +3,8 @@ module Evaluation.Identifier
   , interpretDependentArgumentName
   ) where
 
-import Data.Either (isRight)
 import DatraLanguage.AST
+import DatraLanguage.Scoping (expressionContextualItUsage)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
 import Evaluation.Scope.Protection (runProtected1, runProtected2)
@@ -22,58 +22,42 @@ interpretIdentifierExpression interpret body =
 -- @it@-dependent argument type while preserving @^T@ scope protection.
 --
 -- Simple literal heads short-circuit through 'evaluateStaticIdentifierName'.
--- General heads are probed semantically with a lazy @Left OperationHasNoEffect@
--- @ContextualIt@ binding: if the probe is never demanded, the name is proved
--- independent of @it@ and normalizes to 'FixedIdentifierNames'; otherwise it
--- becomes 'SourceIdentifierNames', retaining structural AST identity only when
--- evaluation also succeeds in the isolated contextual scope (zero free ambient
--- bindings).
+-- General heads are classified statically via 'expressionContextualItUsage':
+-- expressions without free @ContextualIt@ evaluate once to
+-- 'FixedIdentifierNames'; @it@-dependent expressions become
+-- 'SourceIdentifierNames', retaining structural AST identity only when free of
+-- ambient identifiers and lookups.
 interpretDependentArgumentName
   :: ScopeActivation
-  -> (Either InterpretingError InterpretedValue -> Interpreter)
+  -> Interpreter
   -> (Either InterpretingError InterpretedValue -> Interpreter)
   -> IdentifierExpression Expression
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-interpretDependentArgumentName protection evaluateInItScope evaluateInIsolatedItScope nameExpression typeAnnotation =
+interpretDependentArgumentName protection evaluateStatic evaluateInItScope nameExpression typeAnnotation =
   case literalIdentifierName nameExpression of
-    Just _ -> do
-      mName <- evaluateStaticIdentifierName
-        (evaluateInItScope (Left OperationHasNoEffect))
-        nameExpression
+    Just ident -> do
+      names <- simpleIdentifierNameLang ident
       runProtected1 protection typeAnnotation $ \actualAnnotation ->
-        Right (maybe neverValue (`binderNameTypeValue` actualAnnotation) mName)
+        Right (identifierTypeValue names actualAnnotation)
     Nothing -> case nameExpression of
       IdentifierExpressionBody body ->
-        interpretDependentArgumentNameFamily
-          protection evaluateInItScope evaluateInIsolatedItScope body typeAnnotation
-
-interpretDependentArgumentNameFamily
-  :: ScopeActivation
-  -> (Either InterpretingError InterpretedValue -> Interpreter)
-  -> (Either InterpretingError InterpretedValue -> Interpreter)
-  -> Expression
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-interpretDependentArgumentNameFamily
-    protection evaluateInItScope evaluateInIsolatedItScope body typeAnnotation =
-  case evaluateInItScope (Left OperationHasNoEffect) body of
-    Right staticRaw ->
-      runProtected2 protection staticRaw typeAnnotation $ \actualRaw actualAnnotation -> do
-        evaluated <- identifierValueFromStringValue actualRaw
-        Right (maybe neverValue (`identifierTypeValue` actualAnnotation) (identifierExpressionLang evaluated))
-    Left OperationHasNoEffect -> do
-      let nameFamily supplied =
-            evaluateInItScope (Right supplied) body >>= identifierValueFromStringValue
-      raw <- evaluateInItScope (Right typeAnnotation) body
-      runProtected2 protection raw typeAnnotation $ \actualRaw actualAnnotation -> do
-        evaluated <- identifierValueFromStringValue actualRaw
-        case identifierExpressionLang evaluated of
-          Nothing -> Right neverValue
-          Just _ ->
-            let identity
-                  | isRight (evaluateInIsolatedItScope (Right actualAnnotation) body) =
-                      Just (normalizeExpression body)
-                  | otherwise = Nothing
-            in Right (dependentArgumentTemplateTypeValue identity evaluated nameFamily actualAnnotation)
-    Left failure -> Left failure
+        let (usesIt, hasFreeAmbient) = expressionContextualItUsage body
+        in if not usesIt
+          then do
+            staticRaw <- evaluateStatic body
+            runProtected2 protection staticRaw typeAnnotation $ \actualRaw actualAnnotation -> do
+              evaluated <- identifierValueFromStringValue actualRaw
+              Right (maybe neverValue (`identifierTypeValue` actualAnnotation) (identifierExpressionLang evaluated))
+          else do
+            let nameFamily supplied =
+                  evaluateInItScope (Right supplied) body >>= identifierValueFromStringValue
+                identity
+                  | hasFreeAmbient = Nothing
+                  | otherwise = Just (normalizeExpression body)
+            raw <- evaluateInItScope (Right typeAnnotation) body
+            runProtected2 protection raw typeAnnotation $ \actualRaw actualAnnotation -> do
+              evaluated <- identifierValueFromStringValue actualRaw
+              case identifierExpressionLang evaluated of
+                Nothing -> Right neverValue
+                Just _ -> Right (dependentArgumentTemplateTypeValue identity evaluated nameFamily actualAnnotation)

@@ -41,8 +41,12 @@ recoverDirectInScope :: Scope -> InterpretedValue -> Maybe ValuePresentation
 recoverDirectInScope scope value =
   foldr ((<|>) . recoverInLayer) Nothing (zipperPositions (scopeDependentDeclarationLayers scope))
   where
-    recoverInLayer (Zipper innerLayersRev layer _) =
-      let isLocal = dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
+    recoverInLayer (Zipper innerLayersRev layer outerLayers) =
+      let policy = dependentDeclarationLayerImportPolicy layer
+          isLocal = policy == LocalDeclarationLayer
+          conflictingLayers =
+            innerLayersRev
+              <> [peer | policy == StrictImport, peer <- outerLayers, dependentDeclarationLayerImportPolicy peer == StrictImport]
           (literalEntries, parameterizedEntries) = partition (scopedDeclarationHasNoCaptures . fst)
             [ entry
             | entry@(scoped, _) <- declarationGroupEntries (dependentDeclarationLayerGroup layer)
@@ -51,7 +55,7 @@ recoverDirectInScope scope value =
           tryEntry (_, admitted) = do
             canonical <- either (const Nothing) Just =<< declarationCanonicalEvidence =<< admitted
             DecisionProved name <- either (const Nothing) Just (presentCanonicalValue canonical value)
-            if (not isLocal && isPrivateIdentifier name) || any (layerBindsName name) innerLayersRev
+            if (not isLocal && isPrivateIdentifier name) || any (layerBindsName name) conflictingLayers
               then Nothing
               else Just (DeclarationPresentation (SimpleIdentifierString name))
       in foldr ((<|>) . tryEntry) Nothing (literalEntries <> parameterizedEntries)

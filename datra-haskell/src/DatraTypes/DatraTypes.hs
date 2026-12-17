@@ -17,6 +17,7 @@ module DatraTypes
   , binderNamesOverlap
   , binderNameTypeValue
   , requirePublicOptionalBinder
+  , simpleIdentifierNameLang
   , evaluateStaticIdentifierName
   , ParameterSlotTag
   , ParameterSlotIndex
@@ -173,7 +174,6 @@ module DatraTypes
   , captureSlotInverter
   , contextualItSlotInverter
   , assignmentSlotInverter
-  , dependentArgumentSlotInverter
   , specificationSlotInverter
   , coalizationSlotInverter
   , argumentativeProductSlotInverter
@@ -242,14 +242,11 @@ module DatraTypes
   , isNothingValue
   , makeIdentifierExpression
   , makeIdentifierExpressionFromString
-  , makeIdentifierFederationValue
   , identifierExpressionLang
   , identifierValueFromStringValue
   , identifierMember
   , identifierIsPrivate
-  , identifierHasPrivateMember
   , requireNonPrivateOptionalName
-  , identifierRepresentative
   , charTypeValue
   , naturalLiteralTypeValue
   , listTypeValue
@@ -335,7 +332,6 @@ module DatraTypes
   , argumentSlotSchema
   , argumentSchemaOrdinarySlots
   , prepareDependentSlot
-  , preparedDependentSlotArgumentSchema
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
@@ -473,7 +469,6 @@ import Evaluation.ValueImage
   , captureSlotInverter
   , contextualItSlotInverter
   , assignmentSlotInverter
-  , dependentArgumentSlotInverter
   , specificationSlotInverter
   , coalizationSlotInverter
   , argumentativeProductSlotInverter
@@ -591,7 +586,6 @@ import Evaluation.Overload
   , foliageArgumentValuesComplete
   , argumentSlotSchema
   , prepareDependentSlot
-  , preparedDependentSlotArgumentSchema
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
@@ -673,20 +667,18 @@ import Evaluation.Identifier
   , binderNamesOverlap
   , binderNameTypeValue
   , requirePublicOptionalBinder
+  , simpleIdentifierNameLang
   , evaluateStaticIdentifierName
   , dependentArgumentTemplateTypeValue
   , evaluatedIdentifierNameAndUnderlying
   , identifierExpressionLang
-  , identifierHasPrivateMember
   , identifierIsPrivate
   , identifierMember
   , identifierNameLang
-  , identifierRepresentative
   , identifierTypeValue
   , identifierUnderlyingValue
   , identifierValueFromStringValue
   , makeIdentifierExpressionFromString
-  , makeIdentifierFederationValue
   , requireNonPrivateOptionalName
   , stripOuterIdentifierValue
   )

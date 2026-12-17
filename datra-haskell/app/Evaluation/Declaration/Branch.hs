@@ -19,10 +19,12 @@ import DatraLanguage.AST
   )
 import DatraTypes
   ( InterpretedValue
-  , InterpretingError
+  , InterpretingError (AmbiguousStringTemplate)
   , PreparedDependentDeclaration (..)
   , PreparedDependentSlot
-      ( preparedDependentSlotPositionalDomain
+      ( preparedDependentSlotHead
+      , preparedDependentSlotOptional
+      , preparedDependentSlotPositionalDomain
       , preparedDependentSlotTarget
       )
   , evaluateStaticIdentifierName
@@ -40,16 +42,20 @@ prepareDependentSlotWith
   -> Either InterpretingError PreparedDependentSlot
 prepareDependentSlotWith evaluate (DependentSlot mNameExpr expressionValue) = do
   schema <- evaluate expressionValue
-  slotName <- traverse evaluateSlotName mNameExpr
-  pure (prepareDependentSlot (slotName >>= id) schema)
-  where
-    evaluateSlotName nameExpr = do
-      let (stripped, isOptional) = case requiredIdentifierExpression nameExpr of
+  (isOptional, slotName) <- case mNameExpr of
+    Nothing -> pure (False, Nothing)
+    Just nameExpr -> do
+      let (stripped, optional) = case requiredIdentifierExpression nameExpr of
             Just present -> (present, True)
             Nothing -> (nameExpr, False)
       mBinder <- evaluateStaticIdentifierName evaluate stripped
-      when isOptional (maybe (Right ()) requirePublicOptionalBinder mBinder)
-      pure mBinder
+      binder <- maybe (Left AmbiguousStringTemplate) Right mBinder
+      when optional (requirePublicOptionalBinder binder)
+      pure (optional, Just binder)
+  pure (prepareDependentSlot slotName schema)
+    { preparedDependentSlotHead = mNameExpr
+    , preparedDependentSlotOptional = isOptional
+    }
 
 prepareDependentDeclarationBranchWith
   :: (Natural -> Interpreter)

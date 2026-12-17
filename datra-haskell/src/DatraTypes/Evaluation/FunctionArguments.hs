@@ -14,7 +14,8 @@ module Evaluation.FunctionArguments
 import Control.Applicative ((<|>))
 import Control.Monad (when)
 import Data.Foldable (toList)
-import Data.List (find)
+import Data.List (find, nub)
+import Data.Maybe (isNothing)
 import DatraLanguage.AST
 import DatraLanguage.Scoping
   ( dependentArgumentParts
@@ -39,7 +40,11 @@ import Evaluation.Identifier
   , requirePublicOptionalBinder
   )
 import Evaluation.Overload
-import Evaluation.Value (BinderName, InterpretedValue, MatchedNamedBinding)
+import Evaluation.Value
+  ( BinderName
+  , InterpretedValue (interpretedScopeProtection)
+  , MatchedNamedBinding
+  )
 
 compileParameters
   :: (Expression -> Either InterpretingError InterpretedValue)
@@ -84,8 +89,14 @@ compileParametersWithGenerics evaluate domain =
           , Just effective <- annotation <|> given -> do
               evaluatedType <- evaluate (DependentArgument nameExpression (Just effective))
               case evaluatedIdentifierNameAndUnderlying evaluatedType of
-                Just (names, annotationValue) -> do
+                Just (names, rawAnnotation) -> do
                   let binderName = makeBinderName names
+                      annotationValue =
+                        rawAnnotation
+                          { interpretedScopeProtection =
+                              interpretedScopeProtection rawAnnotation
+                                <|> interpretedScopeProtection evaluatedType
+                          }
                   when isOptional (requirePublicOptionalBinder binderName)
                   givenValue <- case annotation of
                     Just _ -> traverse evaluate given
@@ -94,7 +105,10 @@ compileParametersWithGenerics evaluate domain =
                     (argumentSlotSchemaWithExpression
                       (Just binderName) isOptional annotationValue effective givenValue))
                 Nothing -> do
-                  evaluated <- evaluate parameter
+                  evaluated <-
+                    if not isOptional && isNothing given
+                      then pure evaluatedType
+                      else evaluate parameter
                   pure (withEvidence (argumentSchemaFromValue evaluated))
         AtlasMap entries -> orderedArgumentSchema 2 <$> traverse compileWith entries
         MapSequence entries -> orderedArgumentSchema 2 <$> traverse compileWith entries
@@ -106,7 +120,7 @@ compileParametersWithGenerics evaluate domain =
       where
         withEvidence = genericEvidenceArgumentSchema (genericReferences writtenValue)
 
-    genericReferences expressionValue = nubBinderIds (go expressionValue)
+    genericReferences expressionValue = nub (go expressionValue)
       where
         go = visit []
         visit shadowed current = case current of
@@ -117,9 +131,6 @@ compileParametersWithGenerics evaluate domain =
             let local = domainGenericStaticNames nestedDomain <> shadowed
             in visit local nestedDomain <> visit local nestedCodomain
           _ -> concatMap (visit shadowed) (expressionChildren current)
-        nubBinderIds [] = []
-        nubBinderIds (binderId : remaining) =
-          binderId : nubBinderIds (filter (/= binderId) remaining)
 
 parameterBindings :: ArgumentSchema -> [(BinderName, InterpretedValue)]
 parameterBindings = argumentSchemaBindings

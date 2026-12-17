@@ -16,7 +16,6 @@ module DatraTypes.Strings.Internal.Lang
   , langString
   , langAnyChar
   , langStr
-  , langInhabitedStr
   , langStar
   , langRepeat
   , langConcat
@@ -28,7 +27,6 @@ module DatraTypes.Strings.Internal.Lang
   , langMember
   , langOverlapWitness
   , langIsSubset
-  , langEqual
   , langCardinalityWitness
   , langFiniteEnumeration
   , langConcatCollision
@@ -132,9 +130,6 @@ langAnyChar = StringLang (LangCharSet allCharSet)
 
 langStr :: StringLang
 langStr = StringLang (LangStar (LangCharSet allCharSet))
-
-langInhabitedStr :: StringLang
-langInhabitedStr = langConcat [langAnyChar, langStr]
 
 langStar :: StringLang -> StringLang
 langStar (StringLang raw) = StringLang (rawStar raw)

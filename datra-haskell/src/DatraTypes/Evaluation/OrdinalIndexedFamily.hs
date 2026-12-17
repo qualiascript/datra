@@ -40,8 +40,7 @@ import DatraTypes.Strings.Internal.Lang
   , nonEmptyLangLiteral
   )
 import DatraTypes.Strings.Value
-  ( emptyMapValue
-  , maybeStringValue
+  ( maybeStringValue
   , nonEmptyStringValue
   , valueNonEmptyString
   )
@@ -165,7 +164,6 @@ finiteValueListOrdinalFamily values = OrdinalIndexedFamily
 
 stringLangOrdinalFamily :: StringLang -> Maybe OrdinalIndexedFamily
 stringLangOrdinalFamily lang = case langFiniteEnumeration lang of
-  Just (0, _) -> ordinalIndexedValueFamily emptyMapValue
   Just (_, keys) -> Just (finiteValueListOrdinalFamily (map maybeStringValue keys))
   Nothing
     | lang == langNaturalLiteral -> Just naturalLiteralOrdinalFamily
