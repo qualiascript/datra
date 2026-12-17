@@ -73,7 +73,8 @@ retainPreparedWrapper
   -> InterpretedValue
   -> DeclarationGroup
 retainPreparedWrapper group declaration value = case group of
-  AdmittedDeclarations [(_, evidence)] -> AdmittedDeclarations [(wrapper, evidence)]
+  AdmittedDeclarations [(_, evidence)] ->
+    AdmittedDeclarations [(wrapper, evidence { declarationCanonicalEvidence = Nothing })]
   _ -> UncheckedDeclarations [wrapper]
   where
     wrapper = declaration

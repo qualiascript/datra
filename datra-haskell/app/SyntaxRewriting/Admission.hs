@@ -41,9 +41,9 @@ import DatraTypes
   , interpretedCanonicalValueWitness
   , interpretedDatraType
   , interpretedDeclarationExpression
-  , interpretedValuePresentation
   , isBlockCaptureTarget
   , projectDeclarationSourceName
+  , selectValuePresentation
   , withValuePresentation
   )
 import DatraTypes.Scope
@@ -53,7 +53,7 @@ import DatraTypes.Scope
   , scopedDeclarationOccurrence
   )
 import DatraTypes.Evaluation (SyntaxEvaluator (..))
-import Evaluation.Declaration.Admission (admitDeclarationNames)
+import Evaluation.Declaration.Admission (proveDeclarationNames)
 import Evaluation.Scope
   ( resolveLocalDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
@@ -118,7 +118,7 @@ modifierPresentations
 modifierPresentations observed writtenModifiers canonicalModifiers =
   case observed >>= unwindModifierWitnesses writtenModifiers of
     Just (branchesByModifier, baseValue)
-      | Just writtenPresentation <- observed >>= interpretedValuePresentation
+      | Just writtenPresentation <- observed >>= (either (const Nothing) Just . selectValuePresentation)
       , Just canonicalPresentation <-
           foldCanonicalPresentation branchesByModifier baseValue canonicalModifiers ->
           (Right writtenPresentation, Right canonicalPresentation)
@@ -143,7 +143,7 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
 
     foldCanonicalPresentation branchesByModifier baseValue modifiers = do
       folded <- foldM applyStep baseValue (reverse modifiers)
-      interpretedValuePresentation folded
+      either (const Nothing) Just (selectValuePresentation folded)
       where
         applyStep currentValue modifier = do
           branch <- lookup modifier branchesByModifier
@@ -234,7 +234,7 @@ admitRewrittenDeclarations evaluate environment tiedDeclarations effects =
   case [(written, canonical) | DeclarationInvalidModifiers written canonical <- effects] of
     (written, canonical) : _ -> Left (InvalidDependentDeclarationModifiers written canonical)
     [] -> Bifunctor.first DeclarationAdmissionFailure
-      (() <$ admitDeclarationNames evaluateTarget tiedDeclarations)
+      (proveDeclarationNames evaluateTarget tiedDeclarations)
   where
     evaluateTarget declaration index expression =
       let result = observeSyntaxTarget evaluate declaration index expression

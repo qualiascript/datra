@@ -106,7 +106,7 @@ prepareDeclarationCanonicalEvidence
   -> DeclarationNameEvidence
   -> Either InterpretingError DeclarationCanonicalEvidence
 prepareDeclarationCanonicalEvidence evaluateStaticInScope evaluateWitness scoped nameEvidence = do
-  branches <- declarationPreparedBranches nameEvidence
+  branches <- sequence (declarationPreparedBranches nameEvidence)
   let occurrence = scopedDeclarationOccurrence scoped
       captured = scopedDependentDeclarationScope scoped
       writtenHead = case dependentDeclarationBindingHead (scopedDeclarationBinding scoped) of

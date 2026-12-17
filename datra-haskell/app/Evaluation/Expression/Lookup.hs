@@ -5,11 +5,12 @@ module Evaluation.Expression.Lookup
   ( evaluateLookup
   ) where
 
-import Data.List (genericDrop, sortOn)
-import Data.Maybe (catMaybes, listToMaybe, mapMaybe)
+import Data.List (sortOn)
+import Data.Maybe (catMaybes, mapMaybe)
 import Data.Set qualified as Set
 import DatraLanguage.AST (simpleIdentifierStringText)
 import DatraLanguage.Scoping (staticIdentifierNames)
+import DatraLanguage.SlotIndex (listSlotAt)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
@@ -89,10 +90,8 @@ lookupResult _ [] = makeAtlasMap 0 []
 lookupResult resolve keys =
   makeCheckedLazyMapValue
     (finiteOrdinal (fromIntegral (length keys)))
-    (\position -> case naturalAtOrdinal position of
-      Just index -> case listToMaybe (genericDrop index keys) of
-        Just (literal, key) -> Just . lookupRowValue literal <$> resolve key
-        Nothing -> Right Nothing
+    (\position -> case naturalAtOrdinal position >>= (`listSlotAt` keys) of
+      Just (literal, key) -> Just . lookupRowValue literal <$> resolve key
       Nothing -> Right Nothing)
 
 lookupRowValue

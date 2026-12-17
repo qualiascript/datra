@@ -8,7 +8,7 @@ module Evaluation.Declaration
   , evaluateSelectedDeclarationBranch
   , evaluateSingletonDeclarationValue
   , selectDependentDeclarationMember
-  , prepareDependentDeclarationBranches
+  , prepareDependentDeclarationBranch
   , evaluateDependentDeclarationMember
   , evaluateDependentDeclarationPayload
   , makeDeclarationFamilyFunction
@@ -21,6 +21,7 @@ module Evaluation.Declaration
 
 import Control.Monad (zipWithM)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (isNothing)
 import DatraLanguage.AST
   ( DeclarationBranchReference, DependentDeclaration (..)
   , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation
@@ -30,6 +31,7 @@ import DatraLanguage.DependentDeclaration
   ( dependentDeclaration, dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate )
 import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
+import DatraLanguage.SlotIndex (listSlotAt)
 import DatraTypes
 import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation
@@ -55,6 +57,7 @@ import Evaluation.Function (applyFunction, seedCallableValue)
 import Evaluation.Inverse (prepareDeclarationCanonicalEvidence)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
+  , cachedPreparedDeclarationBranch
   , evaluatedDependentDeclaration
   , extendDependentDeclarations
   , scopeChildEvaluationIdentity
@@ -370,11 +373,10 @@ attachCanonicalWitness evaluate resolving scoped admitted witness payload
       case (scopedIdentifierBranches scoped, sourceWitnessBranch witness, sourceWitnessValues witness) of
         ([_], LiteralDeclarationBranch _, []) -> pure ()
         _ -> () <$ requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
-      name <- projectDeclarationSourceName witness
       let canonicalWitness = DeclarationCanonicalWitness
             (scopedDeclarationOccurrence scoped)
             witness
-            (SimpleIdentifierString name)
+            (SimpleIdentifierString <$> projectDeclarationSourceName witness)
       pure (withCanonicalValueWitness canonicalWitness payload)
 
 evaluateDeclarationDefinitionActive
@@ -413,8 +415,7 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
   case declarationOccurrenceSeed (scopedDeclarationOccurrence scoped) resolving of
     Just seed -> invokeSeededDeclarationBranch identity caller interpret seed captures
     Nothing -> do
-      let seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
-      prepared <- prepareSelectedDeclarationBranch evaluate seededResolving selected targets
+      prepared <- prepareSelectedDeclarationBranch evaluate resolving selected targets
       let slots = preparedDeclarationCaptures prepared
           apply remainingSlots bindings arguments = do
             callable <- selectedDeclarationBranchValue evaluate resolving reference selected
@@ -466,8 +467,7 @@ evaluateSelectedDeclarationBranch evaluate resolving reference selected targets 
   case declarationOccurrenceSeed (scopedDeclarationOccurrence scoped) resolving of
     Just seed -> seed
     Nothing -> do
-      let seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
-      prepared <- prepareSelectedDeclarationBranch evaluate seededResolving selected targets
+      prepared <- prepareSelectedDeclarationBranch evaluate resolving selected targets
       selectedDeclarationBranchValue evaluate resolving reference selected
         prepared (preparedDeclarationCaptures prepared) []
   where
@@ -479,16 +479,21 @@ prepareSelectedDeclarationBranch
   -> ScopedDependentDeclarationBranch
   -> [Maybe InterpretedValue]
   -> Either InterpretingError PreparedDependentDeclaration
-prepareSelectedDeclarationBranch evaluate resolving selected targets =
-  prepareDependentDeclarationBranchWith
-    (\index expression -> case drop (fromIntegral index) targets of
-      Just target : _ -> Right target
-      _ -> evaluate Nothing (scopeChildEvaluationIdentity index familyCaptured)
-        familyCaptured resolving expression)
-    (dependentDeclarationBranchTemplate (scopedDependentDeclarationBranchValue selected))
+prepareSelectedDeclarationBranch evaluate resolving selected targets
+  | null resolving
+  , all isNothing targets
+  , Just cached <- cachedPreparedDeclarationBranch selected = cached
+  | otherwise =
+      prepareDependentDeclarationBranchWith
+        (\index expression -> case listSlotAt index targets of
+          Just (Just target) -> Right target
+          _ -> evaluate Nothing (scopeChildEvaluationIdentity index familyCaptured)
+            familyCaptured seededResolving expression)
+        (dependentDeclarationBranchTemplate (scopedDependentDeclarationBranchValue selected))
   where
-    familyCaptured = scopedDependentDeclarationFamilyScope
-      (scopedDependentDeclarationBranchDeclaration selected)
+    scoped = scopedDependentDeclarationBranchDeclaration selected
+    familyCaptured = scopedDependentDeclarationFamilyScope scoped
+    seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
 
 selectedDeclarationBranchValue
   :: DeclarationInterpreter
@@ -709,16 +714,6 @@ selectDependentDeclarationMember evaluate resolving scoped admitted name =
     evaluateSelection declaration witness =
       evaluateDependentDeclarationMember evaluate
         scoped resolving admitted declaration witness name
-
-prepareDependentDeclarationBranches
-  :: DeclarationInterpreter
-  -> Scope
-  -> ResolutionStack
-  -> [NonEmpty (StringTemplateInterpolation Expression)]
-  -> Either InterpretingError
-      [PreparedDependentDeclaration]
-prepareDependentDeclarationBranches evaluate captured resolving =
-  traverse (prepareDependentDeclarationBranch evaluate captured resolving)
 
 prepareDependentDeclarationBranch
   :: DeclarationInterpreter

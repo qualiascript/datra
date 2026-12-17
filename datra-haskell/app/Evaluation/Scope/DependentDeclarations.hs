@@ -4,50 +4,53 @@ module Evaluation.Scope.DependentDeclarations
   ) where
 
 import DatraLanguage.AST
+import DatraLanguage.Cursor (Zipper (..), zipperPositions)
 import DatraTypes
 import DatraTypes.Scope
 import Evaluation.Scope
 
 -- | Install declarations in source order with block-wide visibility for
--- @let@. The caller supplies the contextual view for each lexical position.
+-- @let@. Proves disjointness on provisional scopes, then builds lazy per-branch
+-- evidence over the finalized scopes so cached schemas see the complete frame.
 buildDeclarationScope
   :: (DeclarationGroup -> Scope -> Scope)
-  -> ([ScopedDependentDeclaration] -> Either InterpretingError [DeclarationNameEvidence])
+  -> ([ScopedDependentDeclaration] -> Either InterpretingError ())
+  -> (ScopedDependentDeclaration -> DeclarationNameEvidence)
   -> (ScopedDependentDeclaration -> DeclarationNameEvidence -> Maybe (Either InterpretingError DeclarationCanonicalEvidence))
   -> Scope
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
-buildDeclarationScope contextualize prove attachCanonical enclosing entries = do
-  selectors <- prove provisional
-  let completed = zipWith3 complete [0 ..] provisional selectors
-      complete position scoped evidence =
+buildDeclarationScope contextualize prove buildEvidence attachCanonical enclosing entries = do
+  prove provisional
+  let completed = zipWith complete entryZippers provisional
+      complete zipper scoped =
         let finalizedScoped = scoped
-              { scopedDeclarationCapturedScope = scopeAt position
+              { scopedDeclarationCapturedScope =
+                  install (AdmittedDeclarations (visibleIn completed zipper))
               }
-            finalizedEvidence = evidence
+            rawEvidence = buildEvidence finalizedScoped
+            finalizedEvidence = rawEvidence
               { declarationCanonicalEvidence =
                   attachCanonical finalizedScoped finalizedEvidence
               }
         in (finalizedScoped, finalizedEvidence)
-      scopeAt position = install (AdmittedDeclarations (visibleAt position completed))
-  pure (scopeAt count)
+  pure (install (AdmittedDeclarations completed))
   where
-    count = length entries
-    (allocated, occurrenceAt) = reserveDeclarationOccurrences count enclosing
-    -- Schemas use the same lexical bindings while the name proof is being
-    -- constructed. The completed scopes attach that proof for runtime lookup.
+    (allocated, occurrenceAt) = reserveDeclarationOccurrences (length entries) enclosing
+    entryZippers = zipperPositions entries
     provisional =
-      [ ScopedDependentDeclaration (occurrenceAt position) captured
+      [ ScopedDependentDeclaration (occurrenceAt position)
+          (install (UncheckedDeclarations (visibleIn provisional zipper)))
           (sourceDependentDeclarationBinding declaration)
-      | (position, declaration) <- zip [0 ..] entries
-      , let captured = schemaScopeAt position
+      | (position, zipper, declaration) <- zip3 [0 ..] entryZippers entries
       ]
-    schemaScopeAt position = install (UncheckedDeclarations (visibleAt position provisional))
-    visibleAt position declarations =
-      [ scoped
-      | (declaredAt, declaration, scoped) <- zip3 [0 ..] entries declarations
-      , declaredAt < position || dependentDeclarationIsLet declaration
-      ]
+    visibleIn declarations (Zipper leftRev focus right) =
+      let prefixLen = length leftRev
+      in take prefixLen declarations
+           <> [ item
+              | (decl, item) <- zip (focus : right) (drop prefixLen declarations)
+              , dependentDeclarationIsLet decl
+              ]
     install group = contextual
       { scopeDependentDeclarationLayers =
           [dependentDeclarationLayer group | not (null (declarationGroupMembers group))]

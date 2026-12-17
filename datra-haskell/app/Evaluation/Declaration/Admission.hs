@@ -7,12 +7,13 @@ module Evaluation.Declaration.Admission
   , declarationAdmissionKindFor
   , declarationNameAlternatives
   , admitDeclarationNames
+  , proveDeclarationNames
+  , declarationNameEvidenceFor
   , admitDeclarationNameAlternatives
   , admittedDeclarationNameEvidence
   , requireDisjointAlternatives
   , prepareDeclarationNameImage
   , selectAdmittedDeclarationName
-  , skeletonLang
   ) where
 
 import Control.Applicative ((<|>))
@@ -24,6 +25,7 @@ import DatraLanguage.AST
   , StringTemplateInterpolation
   , stringTemplateExpression
   )
+import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes
   ( DeclarationNameEvidence (..)
   , DeclarationNameSelector
@@ -38,17 +40,20 @@ import DatraTypes
   , identifierOverlap
   , requireDisjointNameOverlap
   )
+import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes.Evaluation (Interpreter)
+import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes.Scope (ScopedDependentDeclaration)
+import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Expression.Template (requireNameWitness)
 import Evaluation.Scope
-  ( scopedDependentDeclarationIsRule
+  ( declarationBranchSkeletonLang
+  , scopedDependentDeclarationIsRule
   , scopedIdentifierBranches
   )
 import Numeric.Natural (Natural)
-import StringInterpolation (declarationNameSegment)
 
 -- | Whether a declaration participates in frame-wide pairwise string-name
 -- disjointness (ordinary declarations) or skips pairwise stringification at
@@ -105,22 +110,49 @@ declarationNameAlternatives kind evaluate =
                  )
       in DeclarationNameAlternative
         (stringTemplateExpression partList)
-        (skeletonLang partList)
+        (declarationBranchSkeletonLang partList)
         prepared
         nameLang
         matchCandidate
+
+declarationNameAlternativesFor
+  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
+  -> ScopedDependentDeclaration
+  -> DeclarationNameAlternatives
+declarationNameAlternativesFor evaluate declaration =
+  declarationNameAlternatives
+    (declarationAdmissionKindFor declaration)
+    (evaluate declaration)
+    (scopedIdentifierBranches declaration)
 
 -- | Admit an ordered lexical frame using the shared name-image evidence.
 admitDeclarationNames
   :: (ScopedDependentDeclaration -> Natural -> Interpreter)
   -> [ScopedDependentDeclaration]
   -> Either InterpretingError [DeclarationNameEvidence]
-admitDeclarationNames evaluate = admitDeclarationNameAlternatives . map alternatives
-  where
-    alternatives declaration = declarationNameAlternatives
-      (declarationAdmissionKindFor declaration)
-      (evaluate declaration)
-      (scopedIdentifierBranches declaration)
+admitDeclarationNames evaluate =
+  admitDeclarationNameAlternatives . map (declarationNameAlternativesFor evaluate)
+
+-- | Verify frame-wide name disjointness for ordinary declarations without
+-- retaining per-declaration evidence built over provisional scopes.
+proveDeclarationNames
+  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
+  -> [ScopedDependentDeclaration]
+  -> Either InterpretingError ()
+proveDeclarationNames evaluate declarations =
+  requireDisjointAlternatives
+    [ declarationNameAlternativesFor evaluate declaration
+    | declaration <- declarations
+    , declarationAdmissionKindFor declaration == OrdinaryDeclarationAdmission
+    ]
+
+-- | Build lazy per-branch name evidence bound to a finalized declaration.
+declarationNameEvidenceFor
+  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
+  -> ScopedDependentDeclaration
+  -> DeclarationNameEvidence
+declarationNameEvidenceFor evaluate =
+  admittedDeclarationNameEvidence . declarationNameAlternativesFor evaluate
 
 admitDeclarationNameAlternatives
   :: [DeclarationNameAlternatives] -> Either InterpretingError [DeclarationNameEvidence]
@@ -135,7 +167,7 @@ admitDeclarationNameAlternatives declarations = do
 admittedDeclarationNameEvidence :: DeclarationNameAlternatives -> DeclarationNameEvidence
 admittedDeclarationNameEvidence declaration@(DeclarationNameAlternatives _ branches) =
   DeclarationNameEvidence (selectAdmittedDeclarationName declaration)
-    (traverse preparedNameBranch branches)
+    (map preparedNameBranch branches)
     Nothing
 
 requireDisjointAlternatives :: [DeclarationNameAlternatives] -> Either InterpretingError ()
@@ -186,15 +218,6 @@ checkNameAlternatives left right =
       requireDisjointNameOverlap DecisionUndecidable (Just providers)
     unavailable failure = Left failure
 
-skeletonLang :: [StringTemplateInterpolation Expression] -> Strings.StringLang
-skeletonLang parts =
-  Strings.declarationSkeletonLang
-    [ case declarationNameSegment part of
-        Right literal -> Left literal
-        Left _ -> Right ()
-    | part <- parts
-    ]
-
 prepareDeclarationNameImage
   :: DeclarationNameAlternatives
   -> Either InterpretingError DeclarationNameSelector
@@ -209,17 +232,18 @@ prepareDeclarationNameImage declaration = do
 selectAdmittedDeclarationName :: DeclarationNameAlternatives -> DeclarationNameSelector
 selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
   case Strings.nonEmptyFromText key of
-    Just candidate -> recover candidate Nothing Nothing (zip [0 ..] branches)
+    Just candidate -> recover candidate Nothing Nothing (indexedSlots branches)
     Nothing -> Right Nothing
   where
     recover _ selected undecidable [] = case selected of
       Just (witness, _) -> Right (Just witness)
       Nothing -> requireNameWitness (maybe DecisionRefuted (const DecisionUndecidable) undecidable)
-    recover candidate selected undecidable ((branchOrdinal, alternative) : remaining)
+    recover candidate selected undecidable ((branchSlot, alternative) : remaining)
       | DecisionRefuted <- Strings.langMember (nameAlternativeSkeleton alternative) (Just candidate) =
           recover candidate selected undecidable remaining
       | otherwise = do
           matched <- matchNameCandidate alternative candidate
+          let branchOrdinal = slotOffset branchSlot
           case matched of
             DecisionProved values -> case (kind, selected, undecidable) of
               (_, Just (_, firstWritten), _) ->

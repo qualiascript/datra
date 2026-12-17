@@ -25,7 +25,8 @@ import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Scope
-  ( dependentDeclarationsForValue
+  ( cachedPreparedDeclarationBranch
+  , dependentDeclarationsForValue
   , openedDeclarationProviderAt
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
@@ -73,14 +74,18 @@ scopeClosureResolver evaluate resolving select scope = Resolver
       pure $ case maybeBranch of
         Nothing -> defaultCaptures
         Just branch ->
-          let branchScope = scopedDependentDeclarationScope
-                (scopedDependentDeclarationBranchDeclaration branch)
-              template = dependentDeclarationBranchTemplate
-                (scopedDependentDeclarationBranchValue branch)
-              evaluateTarget index targetExpr = evaluate
-                (scopeChildEvaluationIdentity index branchScope)
-                branchScope resolving targetExpr
-          in case prepareDependentDeclarationBranchWith evaluateTarget template of
+          let preparedBranch = case cachedPreparedDeclarationBranch branch of
+                Just cached -> cached
+                Nothing ->
+                  let branchScope = scopedDependentDeclarationScope
+                        (scopedDependentDeclarationBranchDeclaration branch)
+                      template = dependentDeclarationBranchTemplate
+                        (scopedDependentDeclarationBranchValue branch)
+                      evaluateTarget index targetExpr = evaluate
+                        (scopeChildEvaluationIdentity index branchScope)
+                        branchScope resolving targetExpr
+                  in prepareDependentDeclarationBranchWith evaluateTarget template
+          in case preparedBranch of
               Right prepared ->
                 maybe defaultCaptures id
                   (pairBranchCaptures (preparedDeclarationCaptures prepared) captures)

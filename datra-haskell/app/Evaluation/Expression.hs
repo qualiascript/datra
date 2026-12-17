@@ -25,7 +25,7 @@ import DatraTypes.Scope
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration hiding (evaluateSingletonDeclarationValue)
 import Evaluation.Declaration qualified as Declaration
-import Evaluation.Declaration.Admission (admitDeclarationNames)
+import Evaluation.Declaration.Admission (declarationNameEvidenceFor, proveDeclarationNames)
 import Evaluation.Declaration.Projection
 import Evaluation.Expression.Block qualified as Block
 import Evaluation.Expression.Lookup (evaluateLookup)
@@ -501,14 +501,16 @@ evaluateDeclarationScopeWithin
   -> Either InterpretingError Scope
 evaluateDeclarationScopeWithin enclosing resolving =
   buildDeclarationScope withThis
-    (admitDeclarationNames (\declaration index ->
-      let captured = scopedDependentDeclarationFamilyScope declaration
-          seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration resolving
-      in evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        captured seeded))
+    (proveDeclarationNames evalSchema)
+    (declarationNameEvidenceFor evalSchema)
     (attachDeclarationCanonicalEvidence evalWithDeclarationOwner resolving)
     enclosing
   where
+    evalSchema declaration index =
+      let captured = scopedDependentDeclarationFamilyScope declaration
+          seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration resolving
+      in evalInScopeWith (scopeChildEvaluationIdentity index captured)
+        captured seeded
     withThis declarations = extendContextualScope ContextualThis
       (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope resolving declarations))
 

@@ -8,8 +8,10 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchEvidence
+  , cachedPreparedDeclarationBranch
   , scopeDependentDeclarationBranches
   , resolveLocalDeclarationBranch
+  , scopeLocalDeclarationEntries
   , scopeLocalDeclarationMembers
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
@@ -27,6 +29,7 @@ module Evaluation.Scope
   , openDeclarationProvider
   , dependentDeclarationFamilyValue
   , dependentDeclarationCandidates
+  , declarationBranchSkeletonLang
   , declarationAcceptsName
   , scopeHasDeclarationName
   , sourceDependentDeclarationBinding
@@ -45,6 +48,7 @@ module Evaluation.Scope
   , scopeProtectedValues
   ) where
 
+import Control.Applicative ((<|>))
 import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
@@ -54,15 +58,16 @@ import DatraLanguage.DependentDeclaration
   , identifierExpressionBranches
   )
 import DatraLanguage.IdentifierExpression (mapIdentifierExpression)
-import Data.List (find, genericDrop)
+import DatraLanguage.SlotIndex (listSlotAt)
+import Data.List (find)
 import Data.Maybe (isNothing)
 import DatraTypes
 import DatraTypes.Contextual (emptyScopeContextualLevels)
 import DatraTypes.Scope
 import DatraTypes.Scope.Protection
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Protection
 import StringInterpolation (declarationNameSegment)
-import StringInterpolation.Exact (matchesExactSkeleton)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Numeric.Natural (Natural)
@@ -100,6 +105,15 @@ scopedDependentDeclarationBranchEvidence
 scopedDependentDeclarationBranchEvidence
     (ScopedDependentDeclarationBranch _ _ _ evidence) = evidence
 
+cachedPreparedDeclarationBranch
+  :: ScopedDependentDeclarationBranch
+  -> Maybe (Either InterpretingError PreparedDependentDeclaration)
+cachedPreparedDeclarationBranch selected = do
+  evidence <- scopedDependentDeclarationBranchEvidence selected
+  listSlotAt
+    (dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue selected))
+    (declarationPreparedBranches evidence)
+
 scopeDependentDeclarationBranches
   :: Scope
   -> [ScopedDependentDeclarationBranch]
@@ -136,19 +150,23 @@ resolveLocalDeclarationBranch
   -> ScopedDependentDeclarationBranch
 resolveLocalDeclarationBranch scope branch@(ScopedDependentDeclarationBranch scoped declBranch provider evidence)
   | Just _ <- provider = branch
-  | otherwise = case find matching (scopeLocalDeclarationMembers scope) of
-      Just current -> ScopedDependentDeclarationBranch current declBranch provider evidence
+  | otherwise = case find matching (scopeLocalDeclarationEntries scope) of
+      Just (current, currentEvidence) ->
+        ScopedDependentDeclarationBranch current declBranch provider (currentEvidence <|> evidence)
       Nothing -> branch
   where
     occurrence = scopedDeclarationOccurrence scoped
-    matching candidate = scopedDeclarationOccurrence candidate == occurrence
+    matching (candidate, _) = scopedDeclarationOccurrence candidate == occurrence
 
-scopeLocalDeclarationMembers :: Scope -> [ScopedDependentDeclaration]
-scopeLocalDeclarationMembers scope = concat
-  [ dependentDeclarationLayerMembers layer
+scopeLocalDeclarationEntries :: Scope -> [(ScopedDependentDeclaration, Maybe DeclarationNameEvidence)]
+scopeLocalDeclarationEntries scope = concat
+  [ declarationGroupEntries (dependentDeclarationLayerGroup layer)
   | layer <- scopeDependentDeclarationLayers scope
   , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
   ]
+
+scopeLocalDeclarationMembers :: Scope -> [ScopedDependentDeclaration]
+scopeLocalDeclarationMembers = map fst . scopeLocalDeclarationEntries
 
 resolveDeclarationBranchReference
   :: DeclarationBranchReference Expression
@@ -191,9 +209,7 @@ matchesDeclarationBranch reference selected =
     branch = scopedDependentDeclarationBranchValue selected
 
 openedDeclarationProviderAt :: Natural -> Scope -> Maybe OpenedDeclarationProvider
-openedDeclarationProviderAt depth scope = case genericDrop depth providers of
-  provider : _ -> Just provider
-  [] -> Nothing
+openedDeclarationProviderAt depth scope = listSlotAt depth providers
   where
     providers =
       [ OpenedDeclarationProvider identity (dependentDeclarationLayerGroup layer)
@@ -331,11 +347,27 @@ dependentDeclarationCandidates
 dependentDeclarationCandidates name layer =
   filter (declarationAcceptsName name) (dependentDeclarationLayerMembers layer)
 
+declarationBranchSkeletonLang
+  :: [StringTemplateInterpolation Expression]
+  -> Strings.StringLang
+declarationBranchSkeletonLang parts =
+  Strings.declarationSkeletonLang
+    [ case declarationNameSegment part of
+        Right literal -> Left literal
+        Left _ -> Right ()
+    | part <- parts
+    ]
+
 declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
 declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
   BoundGenericWitness names _ -> identifierMember name names
-  _ -> any (\branch -> matchesExactSkeleton declarationNameSegment (NonEmpty.toList branch) name)
-    (scopedIdentifierBranches scoped)
+  _ -> case Strings.nonEmptyFromText name of
+    Nothing -> False
+    Just candidate -> any
+      (\branch -> Strings.langMember
+        (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just candidate)
+          /= DecisionRefuted)
+      (scopedIdentifierBranches scoped)
 
 scopeHasDeclarationName :: String -> Scope -> Bool
 scopeHasDeclarationName name =
