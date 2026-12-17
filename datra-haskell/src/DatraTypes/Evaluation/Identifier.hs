@@ -13,9 +13,7 @@ module Evaluation.Identifier
   , binderNameLanguage
   , binderNamePrivacy
   , binderNameDiagnosticLabel
-  , binderNameSingleLiteral
   , binderNameMatchesReference
-  , binderNameMatchesString
   , binderNameAdmitsSupplied
   , binderNamesOverlap
   , binderNameTypeValue
@@ -32,22 +30,17 @@ module Evaluation.Identifier
   , identifierHasPrivateMember
   , requireNonPrivateOptionalName
   , identifierRepresentative
-  , identifierFiniteKeys
-  , identifierOverlap
-  , identifierLangOverlap
     -- * Dependent argument types & centralized unwrapping/comparison
   , identifierTypeValue
   , dependentArgumentTemplateTypeValue
   , identifierNameLangFor
   , identifierFixedNames
-  , identifierObservedNames
   , identifierValueAtUnderlying
   , evaluatedIdentifierType
   , evaluatedIdentifierNameAndUnderlying
   , evaluatedIdentifierSingleLiteral
   , evaluatedIdentifierIsPrivate
   , identifierNameLang
-  , identifierNameLanguage
   , identifierUnderlyingValue
   , privateIdentifierUnderlying
   , decideIdentifierNameSubfederation
@@ -62,7 +55,6 @@ import AtlasMapFederationExpression
       )
   )
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (fromMaybe)
 import DatraLanguage.AST
   ( Expression
   , IdentifierExpression (..)
@@ -72,10 +64,8 @@ import DatraLanguage.AST
 import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
 import DatraTypes.Strings.Internal.Byte (DatraByte, datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
-  ( StringLang
-  , langIsEmpty
+  ( langIsEmpty
   , langOverlapWitness
-  , nonEmptyLangFiniteKeys
   , nonEmptyLangHasBytePrefix
   , nonEmptyLangIsSubset
   , nonEmptyLangLiteral
@@ -126,15 +116,8 @@ makeBinderName lang =
 binderNameDiagnosticLabel :: BinderName -> String
 binderNameDiagnosticLabel = identifierRepresentative . binderNameLanguage
 
-binderNameSingleLiteral :: BinderName -> Maybe NonEmptyDatraString
-binderNameSingleLiteral = nonEmptyLangSingleLiteral . binderNameLanguage
-
 binderNameMatchesReference :: BinderName -> SimpleIdentifierString -> Bool
 binderNameMatchesReference binder (SimpleIdentifierString name) =
-  identifierMember name (binderNameLanguage binder)
-
-binderNameMatchesString :: BinderName -> String -> Bool
-binderNameMatchesString binder name =
   identifierMember name (binderNameLanguage binder)
 
 binderNameAdmitsSupplied :: BinderName -> NonEmptyStringLang -> Bool
@@ -250,29 +233,17 @@ requireNonPrivateOptionalName lang =
 identifierRepresentative :: NonEmptyStringLang -> String
 identifierRepresentative = nonEmptyStringToText . nonEmptyLangRepresentative
 
-identifierFiniteKeys :: NonEmptyStringLang -> [NonEmptyDatraString]
-identifierFiniteKeys = fromMaybe [] . nonEmptyLangFiniteKeys
-
-identifierOverlap :: NonEmptyStringLang -> StringLang -> Decision (Maybe String)
-identifierOverlap lang otherLang =
-  fmap (fmap nonEmptyStringToText)
-    (langOverlapWitness (nonEmptyLangToLang lang) otherLang)
-
-identifierLangOverlap :: NonEmptyStringLang -> NonEmptyStringLang -> Decision (Maybe String)
-identifierLangOverlap left right =
-  fmap (Just . nonEmptyStringToText) (nonEmptyLangOverlapWitness left right)
+nonEmptyLangNameValue :: NonEmptyStringLang -> InterpretedValue
+nonEmptyLangNameValue names = case nonEmptyLangSingleLiteral names of
+  Just literal -> nonEmptyStringValue literal
+  Nothing -> stringLangValue (nonEmptyLangToLang names)
 
 -- | Construct a fixed-name dependent argument type value from any
 -- 'NonEmptyStringLang' (taking the O(1) 'NonEmptyLangSingle' path for
 -- singleton names).
 identifierTypeValue :: NonEmptyStringLang -> InterpretedValue -> InterpretedValue
-identifierTypeValue names underlying =
-  makeDependentArgumentTypeValue
-    (FixedIdentifierNames names)
-    (case nonEmptyLangSingleLiteral names of
-      Just literal -> nonEmptyStringValue literal
-      Nothing -> stringLangValue (nonEmptyLangToLang names))
-    underlying
+identifierTypeValue names =
+  makeDependentArgumentTypeValue (FixedIdentifierNames names) (nonEmptyLangNameValue names)
 
 dependentArgumentTemplateTypeValue
   :: Maybe Expression
@@ -301,14 +272,6 @@ identifierFixedNames identifier = case evaluatedIdentifierNameRule identifier of
   FixedIdentifierNames names -> Just names
   SourceIdentifierNames {} -> Nothing
 
-identifierObservedNames :: EvaluatedDependentArgumentType -> Maybe InterpretedValue
-identifierObservedNames identifier = case evaluatedIdentifierNameRule identifier of
-  FixedIdentifierNames _ -> Just (evaluatedIdentifierName identifier)
-  SourceIdentifierNames {}
-    | interpretedValueHasTotalMap (evaluatedIdentifierUnderlying identifier) ->
-        Just (evaluatedIdentifierName identifier)
-    | otherwise -> Nothing
-
 identifierValueAtUnderlying
   :: InterpretedValue
   -> InterpretedValue
@@ -322,9 +285,7 @@ identifierValueAtUnderlying family underlying = do
       names <- either (const Nothing) id (identifierNameLangFor identifier underlying)
       pure (makeDependentArgumentTypeValue
         (SourceIdentifierNames identity nameFor)
-        (case nonEmptyLangSingleLiteral names of
-          Just literal -> nonEmptyStringValue literal
-          Nothing -> stringLangValue (nonEmptyLangToLang names))
+        (nonEmptyLangNameValue names)
         underlying)
 
 evaluatedIdentifierType
@@ -360,22 +321,6 @@ evaluatedIdentifierNameAndUnderlying value = do
   identifier <- evaluatedIdentifierType value
   names <- identifierFixedNames identifier
   pure (names, evaluatedIdentifierUnderlying identifier)
-
--- | Extract the exact regular string language of an identifier family's
--- observed names, or 'Nothing' when the name family is not a known string federation.
-identifierNameLanguage :: InterpretedValue -> Maybe StringLang
-identifierNameLanguage value =
-  case identifierNameLang value of
-    Just names -> Just (nonEmptyLangToLang names)
-    Nothing ->
-      evaluatedIdentifierType value
-        >>= identifierObservedNames
-        >>= (\observed ->
-              (nonEmptyLangToLang <$> identifierExpressionLang observed)
-                `orElse` stringLanguageOf observed)
-  where
-    orElse (Just x) _ = Just x
-    orElse Nothing y = y
 
 identifierUnderlyingValue :: InterpretedValue -> Maybe InterpretedValue
 identifierUnderlyingValue value =
@@ -443,32 +388,43 @@ decideIdentifierNameDisjointness left right
         DecisionUndecidable -> DecisionUndecidable
   | otherwise = DecisionUndecidable
   where
-    observedLang identifier = case identifierFixedNames identifier of
-      Just names -> Just (nonEmptyLangToLang names)
-      Nothing -> identifierObservedNames identifier >>= \observed ->
-        case identifierExpressionLang observed of
-          Just names -> Just (nonEmptyLangToLang names)
-          Nothing -> stringLanguageOf observed
+    observedLang identifier = case evaluatedIdentifierNameRule identifier of
+      FixedIdentifierNames names -> Just (nonEmptyLangToLang names)
+      SourceIdentifierNames {}
+        | interpretedValueHasTotalMap (evaluatedIdentifierUnderlying identifier) ->
+            let observed = evaluatedIdentifierName identifier
+            in case identifierExpressionLang observed of
+                Just names -> Just (nonEmptyLangToLang names)
+                Nothing -> stringLanguageOf observed
+        | otherwise -> Nothing
 
 makeDependentArgumentTypeValue
   :: IdentifierNameRule
   -> InterpretedValue
   -> InterpretedValue
   -> InterpretedValue
-makeDependentArgumentTypeValue nameRule identifierStringValue underlying = value
+makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
+  makeInterpretedValue
+    structuralDatraType
+    (DependentArgumentTypeForm evaluated)
+    NoInsertion
+    valueMap
+    (if isTotal
+      then SingletonAtlasMapFederation valueMap
+      else PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
+    (if isTotal then TotalInterpretedMap else NonTotalInterpretedMap)
+    DefinedInterpretedMapLength
+    (DependentArgumentTypeSemantics
+      (evaluatedIdentifierIdentity evaluated)
+      (interpretedSemantics underlying)
+      isTotal)
   where
     evaluated = EvaluatedDependentArgumentType nameRule identifierStringValue underlying
     isTotal = interpretedValueHasTotalMap underlying && interpretedValueHasTotalMap identifierStringValue
-    identity = evaluatedIdentifierIdentity evaluated
     finalValues =
       appendOrdinalOrderedValues
         (singletonOrdinalOrderedValues identifierStringValue)
         (singletonOrdinalOrderedValues underlying)
-    semantics =
-      DependentArgumentTypeSemantics
-        identity
-        (interpretedSemantics underlying)
-        isTotal
     valueMap =
       InterpretedMap
         2
@@ -477,40 +433,6 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying = value
         [ interpretedSemantics identifierStringValue
         , interpretedSemantics underlying
         ]
-    value =
-      makeEvaluatedIdentifierValue
-        structuralDatraType
-        (DependentArgumentTypeForm evaluated)
-        (DependentArgumentTypeAtlasMapFederation evaluated)
-        isTotal
-        DefinedInterpretedMapLength
-        valueMap
-        semantics
-
-makeEvaluatedIdentifierValue
-  :: DatraType
-  -> ValueForm
-  -> InterpretedAtlasMapFederationPrimitive
-  -> Bool
-  -> InterpretedValueLength
-  -> InterpretedMap
-  -> ValueSemantics
-  -> InterpretedValue
-makeEvaluatedIdentifierValue canonicalType form primitive isTotal
-    lengthCapability valueMap semantics =
-  makeInterpretedValue
-    canonicalType
-    form
-    NoInsertion
-    valueMap
-    (if isTotal
-      then SingletonAtlasMapFederation valueMap
-      else PrimitiveAtlasMapFederation primitive)
-    (if isTotal
-      then TotalInterpretedMap
-      else NonTotalInterpretedMap)
-    lengthCapability
-    semantics
 
 -- | Remove one identifier wrapped around the complete value. This does not
 -- erase identifiers nested inside an argumentative map.

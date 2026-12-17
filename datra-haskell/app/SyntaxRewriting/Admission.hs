@@ -30,7 +30,6 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.Diagnostics (datraErrorReason)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (..))
-import DatraLanguage.Scoping (staticIdentifierNames)
 import DatraTypes
   ( DeclarationCanonicalWitness (..)
   , DeclarationSourceWitness (..)
@@ -55,7 +54,8 @@ import DatraTypes.Scope
 import DatraTypes.Evaluation (SyntaxEvaluator (..))
 import Evaluation.Declaration.Admission (proveDeclarationNames)
 import Evaluation.Scope
-  ( resolveLocalDeclarationBranch
+  ( identifierHeadAcceptsName
+  , resolveLocalDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationValue
   )
@@ -76,7 +76,8 @@ import SyntaxRewriting.Types
   , RewriteDeclarationEffect (..)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
-  , SemanticObservation (..)
+  , SemanticObservation
+  , SemanticObservationOf (..)
   , StructuralCandidate (..)
   , SyntaxObservationRequest (ObserveExpression)
   , completedCaptureExpected
@@ -245,7 +246,7 @@ admitRewrittenDeclarations evaluate environment tiedDeclarations effects =
     precedingCauses occurrence name =
       [ blockedPublicationCause blocked
       | DeclarationPublicationBlocked blocked <- takeWhile (precedes occurrence) effects
-      , SimpleIdentifierString name `elem` staticIdentifierNames (blockedPublicationHead blocked)
+      , identifierHeadAcceptsName name (blockedPublicationHead blocked)
       , expectsDeclarationResult (blockedPublicationBranch blocked)
       ]
     precedes occurrence (DeclarationPublished publication) = publicationOccurrence publication /= occurrence

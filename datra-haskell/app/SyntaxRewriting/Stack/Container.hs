@@ -27,7 +27,7 @@ import DatraLanguage.AST
   , traverseRewriteChildren
   )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
-import DatraTypes (InterpretedValue)
+import DatraTypes (BinderName, InterpretedValue)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (rootScope, scopeChildEvaluationIdentity)
 import Evaluation.Scope.Frame
@@ -64,7 +64,7 @@ import SyntaxRewriting.Types
   )
 
 type TiedEntry = (DeclarationPublication, ScopedDependentDeclaration)
-type SlotTraversalState = ([TiedEntry], [TiedEntry], [(String, InterpretedValue)])
+type SlotTraversalState = ([TiedEntry], [TiedEntry], [(BinderName, InterpretedValue)])
 
 singleDeclarationScope :: ScopedDependentDeclaration -> Scope
 singleDeclarationScope decl = installFrameLayer rootScope [decl]
@@ -137,7 +137,7 @@ containerSlotScope
   -> Scope
   -> [TiedEntry]
   -> [TiedEntry]
-  -> [(String, InterpretedValue)]
+  -> [(BinderName, InterpretedValue)]
   -> ContainerSlotKind
   -> Scope
 containerSlotScope kind base seenRev remTied prefixBindings sKind =

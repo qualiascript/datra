@@ -9,7 +9,12 @@ import Data.List (sortOn)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (catMaybes, mapMaybe)
 import Data.Set qualified as Set
-import DatraLanguage.AST (SimpleIdentifierString (..), simpleIdentifierStringText)
+import DatraLanguage.AST
+  ( Expression
+  , SimpleIdentifierString (..)
+  , StringTemplateInterpolation
+  , simpleIdentifierStringText
+  )
 import DatraLanguage.Scoping (staticIdentifierNames)
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
@@ -53,9 +58,8 @@ evaluateLookup select scope query =
   case Strings.valueString query of
     Just Nothing -> Right (makeAtlasMap 0 [])
     Just (Just literal) -> do
-      let key = Strings.nonEmptyStringToText literal
-      exists <- contains key
-      pure (lookupResult resolve [(literal, key) | exists])
+      exists <- contains (Strings.nonEmptyStringToText literal)
+      pure (lookupResult resolve [literal | exists])
     Nothing -> case interpretedStringTemplate query of
       Just template -> evaluateTemplateLookup contains resolve scope template
       Nothing
@@ -77,32 +81,30 @@ evaluateTemplateLookup contains resolve scope template = do
   inverse <- prepareTemplateNameInverse scope template
   let queryLang = templateNameLanguage inverse
       traversal = foliageMap (templateNameSourceOrder inverse)
-      ranked entry@(literal, key) = do
+      ranked literal = do
         witness <- recoverTemplateName inverse literal >>= requireNameWitness
         case witness of
           Just (position, _)
             | Just rank <- foliageMapRankOf traversal position -> do
-                visible <- contains key
-                pure (if visible then Just (rank, entry) else Nothing)
+                visible <- contains (Strings.nonEmptyStringToText literal)
+                pure (if visible then Just (rank, literal) else Nothing)
           _ -> pure Nothing
   candidates <- case Strings.langFiniteEnumeration queryLang of
-    Just (_, keys) ->
-      pure [(lit, Strings.nonEmptyStringToText lit) | Just lit <- keys]
-    Nothing ->
-      scopeLayerCandidates queryLang (scopeDependentDeclarationLayers scope)
+    Just (_, keys) -> pure (catMaybes keys)
+    Nothing -> concat <$> traverse (layerLookupKeys queryLang) (scopeDependentDeclarationLayers scope)
   matches <- catMaybes <$> traverse ranked (stableUnique candidates)
   pure (lookupResult resolve (map snd (sortOn fst matches)))
 
 lookupResult
   :: (String -> Either InterpretingError InterpretedValue)
-  -> [(Strings.NonEmptyDatraString, String)]
+  -> [Strings.NonEmptyDatraString]
   -> InterpretedValue
 lookupResult _ [] = makeAtlasMap 0 []
 lookupResult resolve keys =
   makeCheckedLazyMapValue
     (finiteOrdinal (fromIntegral (length keys)))
     (\position -> case naturalAtOrdinal position >>= (`listSlotAt` keys) of
-      Just (literal, key) -> Just . lookupRowValue literal <$> resolve key
+      Just literal -> Just . lookupRowValue literal <$> resolve (Strings.nonEmptyStringToText literal)
       Nothing -> Right Nothing)
 
 lookupRowValue
@@ -119,14 +121,6 @@ lookupRowValue literal resolved =
       case Strings.nonEmptyFromText raw of
         Just fieldLit -> identifierTypeValue (Strings.nonEmptyLangLiteral fieldLit) underlying
         Nothing -> underlying
-
-scopeLayerCandidates
-  :: Strings.StringLang
-  -> [DependentDeclarationLayer]
-  -> Either InterpretingError [(Strings.NonEmptyDatraString, String)]
-scopeLayerCandidates queryLang layers =
-  map (\lit -> (lit, Strings.nonEmptyStringToText lit)) . concat
-    <$> traverse (layerLookupKeys queryLang) layers
 
 layerLookupKeys
   :: Strings.StringLang
@@ -172,10 +166,10 @@ branchKeys queryLang (writtenBranch, preparedEither) =
             DecisionRefuted -> Right []
             _ -> maybe (Left AmbiguousStringTemplate) Right (Strings.nonEmptyLangFiniteKeys branchLang)
 
-stableUnique :: [(Strings.NonEmptyDatraString, String)] -> [(Strings.NonEmptyDatraString, String)]
+stableUnique :: [Strings.NonEmptyDatraString] -> [Strings.NonEmptyDatraString]
 stableUnique = go Set.empty
   where
     go _ [] = []
-    go seen (entry@(literal, _) : remaining)
+    go seen (literal : remaining)
       | Set.member literal seen = go seen remaining
-      | otherwise = entry : go (Set.insert literal seen) remaining
+      | otherwise = literal : go (Set.insert literal seen) remaining

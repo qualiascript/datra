@@ -575,12 +575,10 @@ nonEmptyLangUnion langs@(first :| rest) =
     NonEmptyLangSingle lit
       | all (sameSingle lit) rest -> NonEmptyLangSingle lit
     _ ->
-      let combined = langUnion (map nonEmptyLangToLang (NonEmpty.toList langs))
-          rep = minimumBy (comparing (\s -> (nonEmptyLength s, s)))
-            (fmap nonEmptyLangRepresentative langs)
-      in case langSingleLiteral combined of
-          Just (Just lit) -> NonEmptyLangSingle lit
-          _ -> NonEmptyLangGeneral combined rep
+      NonEmptyLangGeneral
+        (langUnion (map nonEmptyLangToLang (NonEmpty.toList langs)))
+        (minimumBy (comparing (\s -> (nonEmptyLength s, s)))
+          (fmap nonEmptyLangRepresentative langs))
   where
     sameSingle lit (NonEmptyLangSingle other) = lit == other
     sameSingle _ (NonEmptyLangGeneral _ _) = False
@@ -596,17 +594,10 @@ nonEmptyLangOverlapWitness
   :: NonEmptyStringLang
   -> NonEmptyStringLang
   -> Decision NonEmptyDatraString
-nonEmptyLangOverlapWitness (NonEmptyLangSingle left) (NonEmptyLangSingle right)
-  | left == right = DecisionProved left
-  | otherwise = DecisionRefuted
-nonEmptyLangOverlapWitness (NonEmptyLangSingle left) (NonEmptyLangGeneral right _) =
-  case langMember right (Just left) of
-    DecisionProved () -> DecisionProved left
-    _ -> DecisionRefuted
-nonEmptyLangOverlapWitness (NonEmptyLangGeneral left _) (NonEmptyLangSingle right) =
-  case langMember left (Just right) of
-    DecisionProved () -> DecisionProved right
-    _ -> DecisionRefuted
+nonEmptyLangOverlapWitness (NonEmptyLangSingle left) right =
+  left <$ nonEmptyLangMember right left
+nonEmptyLangOverlapWitness left@NonEmptyLangGeneral {} right@NonEmptyLangSingle {} =
+  nonEmptyLangOverlapWitness right left
 nonEmptyLangOverlapWitness (NonEmptyLangGeneral left _) (NonEmptyLangGeneral right _) =
   case langOverlapWitness left right of
     DecisionProved (Just witness) -> DecisionProved witness

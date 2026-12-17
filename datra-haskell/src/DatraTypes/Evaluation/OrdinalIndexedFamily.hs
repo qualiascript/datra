@@ -164,12 +164,12 @@ finiteValueListOrdinalFamily values = OrdinalIndexedFamily
   }
 
 stringLangOrdinalFamily :: StringLang -> Maybe OrdinalIndexedFamily
-stringLangOrdinalFamily lang
-  | lang == langNaturalLiteral = Just naturalLiteralOrdinalFamily
-  | otherwise = case langFiniteEnumeration lang of
-      Just (0, _) -> ordinalIndexedValueFamily emptyMapValue
-      Just (_, keys) -> Just (finiteValueListOrdinalFamily (map maybeStringValue keys))
-      Nothing -> Nothing
+stringLangOrdinalFamily lang = case langFiniteEnumeration lang of
+  Just (0, _) -> ordinalIndexedValueFamily emptyMapValue
+  Just (_, keys) -> Just (finiteValueListOrdinalFamily (map maybeStringValue keys))
+  Nothing
+    | lang == langNaturalLiteral -> Just naturalLiteralOrdinalFamily
+    | otherwise -> Nothing
 
 naturalLiteralOrdinalFamily :: OrdinalIndexedFamily
 naturalLiteralOrdinalFamily = OrdinalIndexedFamily

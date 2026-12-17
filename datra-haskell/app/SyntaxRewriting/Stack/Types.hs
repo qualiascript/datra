@@ -38,7 +38,7 @@ module SyntaxRewriting.Stack.Types
 
 import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST (DependentDeclaration, Expression (..))
-import DatraTypes (EvaluationIdentity, InterpretedValue)
+import DatraTypes (BinderName, EvaluationIdentity, InterpretedValue)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import StringInterpolation (DeclarativeCapture)
 import SyntaxRewriting.Candidates
@@ -149,7 +149,7 @@ data SlotDeferredWork
 data ContainerSlot = ContainerSlot
   { slotKind :: ContainerSlotKind
   , slotTree :: RewriteTree
-  , slotBindings :: [(String, InterpretedValue)]
+  , slotBindings :: [(BinderName, InterpretedValue)]
   , slotDeferred :: [SlotDeferredWork]
   }
 

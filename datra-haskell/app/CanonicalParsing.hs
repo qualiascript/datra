@@ -4,7 +4,6 @@
 module CanonicalParsing (parseDatraAstLocatedWithSourceName) where
 
 import Control.Applicative (empty, optional, (<|>))
-import Control.Monad (guard)
 import Data.Bifunctor qualified as Bifunctor
 import Data.List (find)
 import Data.Text (Text)

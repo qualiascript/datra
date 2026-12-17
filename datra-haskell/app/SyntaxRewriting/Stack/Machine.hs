@@ -132,7 +132,7 @@ import SyntaxRewriting.Types
   , OutcomeSelection (..)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
-  , SemanticObservation (..)
+  , SemanticObservationOf (..)
   , StructuralCandidate (..)
   , candidateContinuationScope
   , downgradeOutcomeSelection

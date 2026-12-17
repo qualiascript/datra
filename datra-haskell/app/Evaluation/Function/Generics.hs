@@ -22,6 +22,7 @@ import Control.Applicative ((<|>))
 import Control.Monad (foldM, unless, when, zipWithM)
 import Data.Either (isRight)
 import Data.List (find)
+import Data.Maybe (isNothing)
 import DatraLanguage.AST
   ( Expression (..)
   , GenericArgument (..)
@@ -226,7 +227,7 @@ splitExistentialRow binders = select [] binders
           remaining
           <|> if optionalName
             then removeFirst
-              ((== Nothing) . fst . suppliedArgumentValue)
+              (isNothing . fst . suppliedArgumentValue)
               remaining
             else Nothing
       select (witness : selected) later rest

@@ -26,8 +26,6 @@ import DatraTypes
   , NameOverlap (..)
   , PreparedDependentDeclaration (..)
   , checkDistinctPairs
-  , identifierLangOverlap
-  , identifierOverlap
   , requireDisjointNameOverlap
   )
 import DatraTypes.Evaluation (Interpreter)
@@ -183,16 +181,16 @@ checkNameAlternatives left right =
         DecisionUndecidable -> DecisionUndecidable
     refine = case preparedNameLang left of
       Right leftLang
-        | DecisionRefuted <- identifierOverlap leftLang (nameAlternativeSkeleton right) ->
+        | DecisionRefuted <- Strings.langOverlapWitness (Strings.nonEmptyLangToLang leftLang) (nameAlternativeSkeleton right) ->
             Right ()
         | otherwise -> case preparedNameLang right of
             Right rightLang -> requireDisjointNameOverlap
-              (identifierLangOverlap leftLang rightLang)
+              (Just . Strings.nonEmptyStringToText <$> Strings.nonEmptyLangOverlapWitness leftLang rightLang)
               (Just providers)
             Left failure -> unavailable failure
       Left leftFailure -> case preparedNameLang right of
         Right rightLang
-          | DecisionRefuted <- identifierOverlap rightLang (nameAlternativeSkeleton left) ->
+          | DecisionRefuted <- Strings.langOverlapWitness (Strings.nonEmptyLangToLang rightLang) (nameAlternativeSkeleton left) ->
               Right ()
         Left rightFailure
           | AmbiguousStringTemplate <- leftFailure -> unavailable rightFailure

@@ -10,7 +10,7 @@ module Evaluation.Function
 
 import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Foldable (toList)
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, isNothing)
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression (..)

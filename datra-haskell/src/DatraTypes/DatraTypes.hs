@@ -12,9 +12,7 @@ module DatraTypes
   , binderNameLanguage
   , binderNamePrivacy
   , binderNameDiagnosticLabel
-  , binderNameSingleLiteral
   , binderNameMatchesReference
-  , binderNameMatchesString
   , binderNameAdmitsSupplied
   , binderNamesOverlap
   , binderNameTypeValue
@@ -252,9 +250,6 @@ module DatraTypes
   , identifierHasPrivateMember
   , requireNonPrivateOptionalName
   , identifierRepresentative
-  , identifierFiniteKeys
-  , identifierOverlap
-  , identifierLangOverlap
   , charTypeValue
   , naturalLiteralTypeValue
   , listTypeValue
@@ -385,7 +380,6 @@ module DatraTypes
   , specifyValues
   , specifyDependentSumElement
   , contextuallySpecifyValues
-  , identifierNameLanguage
   , interpretedValueKind
   , interpretedStringTemplate
   , interpretedNamedMapView
@@ -674,9 +668,7 @@ import Evaluation.Identifier
   , binderNameLanguage
   , binderNamePrivacy
   , binderNameDiagnosticLabel
-  , binderNameSingleLiteral
   , binderNameMatchesReference
-  , binderNameMatchesString
   , binderNameAdmitsSupplied
   , binderNamesOverlap
   , binderNameTypeValue
@@ -685,14 +677,10 @@ import Evaluation.Identifier
   , dependentArgumentTemplateTypeValue
   , evaluatedIdentifierNameAndUnderlying
   , identifierExpressionLang
-  , identifierFiniteKeys
   , identifierHasPrivateMember
   , identifierIsPrivate
   , identifierMember
   , identifierNameLang
-  , identifierNameLanguage
-  , identifierOverlap
-  , identifierLangOverlap
   , identifierRepresentative
   , identifierTypeValue
   , identifierUnderlyingValue
@@ -1094,7 +1082,7 @@ specifyDependentSumElement source target =
             seek position
               | not (position `ordinalLT` orderType) = Right Nothing
               | not (position `ordinalLT` interpretedMapFinalOrderType values) = Right Nothing
-              | maybe False (`binderNameMatchesString` name) (ordinalOrderedValueAt names position) =
+              | maybe False (identifierMember name . binderNameLanguage) (ordinalOrderedValueAt names position) =
                   Right (Just (memberAt position >>=
                     maybe (Left (NamedAccessFailed (NamedFieldNotFound name))) Right))
               | otherwise = seek (addOrdinals position (finiteOrdinal 1))

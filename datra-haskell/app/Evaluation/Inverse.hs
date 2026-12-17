@@ -158,7 +158,7 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
   pure (BranchImageCandidate (Just writtenHead) image)
   where
     captures = preparedDeclarationCaptures branch
-    captureNames = slotNameSet captures
+    captureNames = slotNameBinders captures
     evaluateStatic = evaluateStaticInScope captured
 
     proveEvaluatedPayload payload

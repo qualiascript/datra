@@ -15,7 +15,6 @@ import Control.Applicative ((<|>))
 import Control.Monad (when)
 import Data.Foldable (toList)
 import Data.List (find)
-import Data.Maybe (isJust)
 import DatraLanguage.AST
 import DatraLanguage.Scoping
   ( dependentArgumentParts
@@ -36,7 +35,6 @@ import Evaluation.Error
 import Evaluation.Identifier
   ( binderNameMatchesReference
   , evaluatedIdentifierNameAndUnderlying
-  , evaluateStaticIdentifierName
   , makeBinderName
   , requirePublicOptionalBinder
   )
@@ -83,30 +81,21 @@ compileParametersWithGenerics evaluate domain =
         parameter
           | Just (nameExpression, isOptional, annotation, given) <-
               dependentArgumentParts parameter
-          , Just effective <- annotation <|> given ->
-              if isJust (literalIdentifierName nameExpression)
-                then do
-                  mName <- evaluateStaticIdentifierName evaluate nameExpression
-                  case mName of
-                    Just binderName -> do
-                      when isOptional (requirePublicOptionalBinder binderName)
-                      withEvidence <$> parameterSlot (Just binderName) isOptional effective given
-                    Nothing -> do
-                      evaluated <- evaluate parameter
-                      pure (withEvidence (argumentSchemaFromValue evaluated))
-                else do
-                  evaluatedType <- evaluate (DependentArgument nameExpression (Just effective))
-                  case evaluatedIdentifierNameAndUnderlying evaluatedType of
-                    Just (names, annotationValue) -> do
-                      let binderName = makeBinderName names
-                      when isOptional (requirePublicOptionalBinder binderName)
-                      givenValue <- traverse evaluate given
-                      pure (withEvidence
-                        (argumentSlotSchemaWithExpression
-                          (Just binderName) isOptional annotationValue effective givenValue))
-                    Nothing -> do
-                      evaluated <- evaluate parameter
-                      pure (withEvidence (argumentSchemaFromValue evaluated))
+          , Just effective <- annotation <|> given -> do
+              evaluatedType <- evaluate (DependentArgument nameExpression (Just effective))
+              case evaluatedIdentifierNameAndUnderlying evaluatedType of
+                Just (names, annotationValue) -> do
+                  let binderName = makeBinderName names
+                  when isOptional (requirePublicOptionalBinder binderName)
+                  givenValue <- case annotation of
+                    Just _ -> traverse evaluate given
+                    Nothing -> pure (Just annotationValue)
+                  pure (withEvidence
+                    (argumentSlotSchemaWithExpression
+                      (Just binderName) isOptional annotationValue effective givenValue))
+                Nothing -> do
+                  evaluated <- evaluate parameter
+                  pure (withEvidence (argumentSchemaFromValue evaluated))
         AtlasMap entries -> orderedArgumentSchema 2 <$> traverse compileWith entries
         MapSequence entries -> orderedArgumentSchema 2 <$> traverse compileWith entries
         ArgumentativeMap entries ->
@@ -131,11 +120,6 @@ compileParametersWithGenerics evaluate domain =
         nubBinderIds [] = []
         nubBinderIds (binderId : remaining) =
           binderId : nubBinderIds (filter (/= binderId) remaining)
-
-    parameterSlot name optional annotation given = do
-      annotationValue <- evaluate annotation
-      argumentSlotSchemaWithExpression name optional annotationValue annotation
-        <$> traverse evaluate given
 
 parameterBindings :: ArgumentSchema -> [(BinderName, InterpretedValue)]
 parameterBindings = argumentSchemaBindings
