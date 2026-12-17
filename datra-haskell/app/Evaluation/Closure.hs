@@ -63,7 +63,7 @@ pushContextualDepth ContextualIt (ContextualDepths thisDepth itDepth) =
 
 data BoundName
   = LexicalBound String
-  | GenericNameBound NonEmptyStringLang
+  | NameLangBound NonEmptyStringLang
   | DeclarationProviderBound
 
 data ClosureEnv effect = ClosureEnv
@@ -153,15 +153,15 @@ closeExpressionBlockWith target = do
 closeFunctionSignature
   :: Monad effect
   => [NonEmptyStringLang]
-  -> [String]
+  -> [NonEmptyStringLang]
   -> Expression
   -> Expression
   -> CloseM effect (Expression, Expression, [BoundName])
 closeFunctionSignature genericNames evaluatedParams domain codomain = do
-  let staticNames = map simpleIdentifierStringText
+  let staticNames = map (LexicalBound . simpleIdentifierStringText)
         (domainParameterNames domain <> domainGenericStaticNames domain)
-      writtenScope = map LexicalBound (evaluatedParams <> staticNames)
-      completedScope = map GenericNameBound genericNames <> writtenScope
+      writtenScope = map NameLangBound evaluatedParams <> staticNames
+      completedScope = map NameLangBound genericNames <> writtenScope
   closedDomain <- withBound writtenScope (closeExpr domain)
   closedCodomain <- withBound completedScope (closeExpr codomain)
   pure (closedDomain, closedCodomain, completedScope)
@@ -394,7 +394,7 @@ isLocallyBound name = do
   pure (any matches bound || any (contextualRoleBound depths) [minBound .. maxBound])
   where
     matches (LexicalBound localName) = name == localName
-    matches (GenericNameBound names) = identifierMember name names
+    matches (NameLangBound names) = identifierMember name names
     matches DeclarationProviderBound = False
     contextualRoleBound depths role =
       contextualDepth role depths > 0 && name `elem` contextualRoleNames role

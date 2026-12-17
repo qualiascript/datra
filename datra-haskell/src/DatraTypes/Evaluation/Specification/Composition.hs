@@ -21,9 +21,10 @@ import Evaluation.Federation.Structure
   )
 import Evaluation.Map (concatenateValues, makeAtlasMap)
 import Evaluation.Identifier
-  ( evaluatedIdentifierType
-  , identifierNameFederationFor
-  , privateSimpleIdentifier
+  ( decideIdentifierNameSubfederation
+  , evaluatedIdentifierIsPrivate
+  , evaluatedIdentifierSingleLiteral
+  , evaluatedIdentifierType
   )
 import Evaluation.Numerical
   ( complementedIntegerTypeIncludesInfinity )
@@ -178,18 +179,18 @@ selectPrivateIdentifierMember
 selectPrivateIdentifierMember source target =
   case (evaluatedIdentifierType source, evaluatedIdentifierType target) of
     (Just sourceIdentifier, Just targetIdentifier)
-      | privateSimpleIdentifier sourceIdentifier
-          || privateSimpleIdentifier targetIdentifier ->
+      | evaluatedIdentifierIsPrivate sourceIdentifier
+          || evaluatedIdentifierIsPrivate targetIdentifier ->
               Just (selectMatchingIdentifierMember
                 sourceIdentifier targetIdentifier)
     (Nothing, Just targetIdentifier)
-      | privateSimpleIdentifier targetIdentifier ->
+      | evaluatedIdentifierIsPrivate targetIdentifier ->
           Just (mapDecision
             (EvaluatedDependentArgumentTypeMember Nothing)
             (selectFederationMember source
               (evaluatedIdentifierUnderlying targetIdentifier)))
     (Just sourceIdentifier, Nothing)
-      | privateSimpleIdentifier sourceIdentifier ->
+      | evaluatedIdentifierIsPrivate sourceIdentifier ->
           Just (selectFederationMember
             (evaluatedIdentifierUnderlying sourceIdentifier) target)
     _ -> Nothing
@@ -211,18 +212,21 @@ selectMatchingIdentifierMember
 selectMatchingIdentifierMember sourceIdentifier targetIdentifier =
   case selectFederationMember sourceUnderlying targetUnderlying of
     DecisionProved underlyingMember ->
-      case (evaluatedIdentifierNameRule sourceIdentifier, evaluatedIdentifierNameRule targetIdentifier) of
-        (LiteralIdentifierName sourceName, LiteralIdentifierName targetName)
-          | sourceName == targetName -> DecisionProved
-              (EvaluatedDependentArgumentTypeMember Nothing underlyingMember)
+      case (evaluatedIdentifierSingleLiteral sourceIdentifier, evaluatedIdentifierSingleLiteral targetIdentifier) of
+        (Just sourceLit, Just targetLit)
+          | sourceLit == targetLit ->
+              DecisionProved (EvaluatedDependentArgumentTypeMember Nothing underlyingMember)
           | otherwise -> DecisionRefuted
         _ ->
-          case identifierNameFederationFor targetIdentifier sourceUnderlying of
-            Right targetName ->
-              mapDecision (\nameMember -> EvaluatedDependentArgumentTypeMember
-                (Just nameMember) underlyingMember)
-                (selectFederationMember (evaluatedIdentifierName sourceIdentifier) targetName)
-            _ -> DecisionUndecidable
+          case decideIdentifierNameSubfederation sourceIdentifier targetIdentifier of
+            DecisionProved () ->
+              DecisionProved
+                (EvaluatedDependentArgumentTypeMember
+                  (Just (EvaluatedSingletonAtlasMapMember
+                    (interpretedSemanticResult (evaluatedIdentifierName sourceIdentifier))))
+                  underlyingMember)
+            DecisionRefuted -> DecisionRefuted
+            DecisionUndecidable -> DecisionUndecidable
     DecisionRefuted -> DecisionRefuted
     DecisionUndecidable -> DecisionUndecidable
   where

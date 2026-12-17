@@ -29,9 +29,12 @@ module Evaluation.Scope
   , dependentDeclarationFamilyValue
   , dependentDeclarationCandidates
   , declarationBranchSkeletonLang
+  , identifierHeadAcceptsName
   , declarationAcceptsName
   , scopeHasDeclarationName
   , sourceDependentDeclarationBinding
+  , bindBinderName
+  , bindParameterSlot
   , evaluatedDependentDeclaration
   , evaluatedDependentDeclarationBinding
   , extendDependentDeclarations
@@ -135,7 +138,8 @@ branchesOf
 branchesOf provider scoped evidence = case scopedDependentDeclarationImplementation scoped of
   DeclarationCaptureParameter -> []
   BoundDeclarationSyntax {} -> []
-  BoundGenericWitness {} -> []
+  BoundEvaluatedValue names _
+    | Nothing <- Strings.nonEmptyLangSingleLiteral names -> []
   _ -> map (\branch -> ScopedDependentDeclarationBranch scoped branch provider evidence)
     (dependentDeclarationHeadBranches
       (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
@@ -218,7 +222,7 @@ openedDeclarationProviderAt depth scope = listSlotAt depth providers
 
 scopedDependentDeclarationScope :: ScopedDependentDeclaration -> Scope
 scopedDependentDeclarationScope scoped = case scopedDependentDeclarationImplementation scoped of
-  BoundDeclarationSyntax captured _ -> captured
+  BoundDeclarationSyntax _ captured _ -> captured
   _ -> scopedDeclarationCapturedScope scoped
 
 scopedDependentDeclarationFamilyScope :: ScopedDependentDeclaration -> Scope
@@ -231,10 +235,9 @@ scopedDependentDeclarationValue scoped = case
     scopedDependentDeclarationImplementation scoped of
   SourceDependentDeclarationImplementation implementation ->
     Just (declaration implementation)
-  BoundDeclarationSyntax _ implementation -> Just (declaration implementation)
+  BoundDeclarationSyntax _ _ implementation -> Just (declaration implementation)
   EvaluatedDependentDeclarationImplementation _ -> Nothing
-  BoundEvaluatedValue _ -> Nothing
-  BoundGenericWitness {} -> Nothing
+  BoundEvaluatedValue {} -> Nothing
   DeclarationCaptureParameter -> Nothing
   where
     declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped)
@@ -263,8 +266,7 @@ scopedDependentDeclarationEvaluatedImplementation
 scopedDependentDeclarationEvaluatedImplementation scoped = case
     scopedDependentDeclarationImplementation scoped of
   EvaluatedDependentDeclarationImplementation evaluated -> Just evaluated
-  BoundEvaluatedValue value -> Just (InterpretedDependentDeclarationValue value)
-  BoundGenericWitness _ witness -> Just (InterpretedDependentDeclarationValue witness)
+  BoundEvaluatedValue _ value -> Just (InterpretedDependentDeclarationValue value)
   SourceDependentDeclarationImplementation _ -> Nothing
   DeclarationCaptureParameter -> Nothing
   BoundDeclarationSyntax {} -> Nothing
@@ -296,10 +298,9 @@ scopedDependentDeclarationIsCanonicalValue scoped
           (InterpretedDependentDeclarationValue _) -> True
       EvaluatedDependentDeclarationImplementation
           (NativeDependentDeclarationHook _) -> False
-      BoundEvaluatedValue _ -> False
+      BoundEvaluatedValue {} -> False
       DeclarationCaptureParameter -> False
       BoundDeclarationSyntax {} -> False
-      BoundGenericWitness {} -> False
 
 -- | Whether every branch of this declaration is a literal with no capture
 -- slots (so its implementation does not depend on captured arguments).
@@ -358,16 +359,22 @@ declarationBranchSkeletonLang parts =
     | part <- parts
     ]
 
-declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
-declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
-  BoundGenericWitness names _ -> identifierMember name names
-  _ -> case Strings.nonEmptyFromText name of
+identifierHeadAcceptsName :: String -> IdentifierExpression Expression -> Bool
+identifierHeadAcceptsName name headExpression =
+  case Strings.nonEmptyFromText name of
     Nothing -> False
     Just candidate -> any
       (\branch -> Strings.langMember
         (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just candidate)
           /= DecisionRefuted)
-      (scopedIdentifierBranches scoped)
+      (identifierExpressionBranches headExpression)
+
+declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
+declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
+  BoundEvaluatedValue names _ -> identifierMember name names
+  BoundDeclarationSyntax names _ _ -> identifierMember name names
+  _ -> identifierHeadAcceptsName name
+    (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))
 
 scopeHasDeclarationName :: String -> Scope -> Bool
 scopeHasDeclarationName name =
@@ -385,20 +392,43 @@ sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
         (dependentDeclarationImplementation declaration)
   }
 
--- | Internal evaluated binding (function parameter, declaration capture slot,
--- rewrite named binding). Uses 'BoundEvaluatedValue' so internal bindings never
--- hijack their value's canonical presentation or require injectivity proofs,
--- while remaining ordinary non-@rule@ bindings visible to @~@ lookup.
+bindBinderName
+  :: IdentifierExpression Expression
+  -> BinderName
+  -> InterpretedValue
+  -> DependentDeclarationBinding
+bindBinderName writtenHead binderName value = DependentDeclarationBinding
+  { dependentDeclarationBindingHead = writtenHead
+  , dependentDeclarationBindingModifiers = []
+  , dependentDeclarationBindingImplementation =
+      BoundEvaluatedValue (binderNameLanguage binderName) value
+  }
+
+bindParameterSlot
+  :: BinderName
+  -> InterpretedValue
+  -> DependentDeclarationBinding
+bindParameterSlot binderName =
+  bindBinderName
+    (literalIdentifierExpression (SimpleIdentifierString (binderNameDiagnosticLabel binderName)))
+    binderName
+
+-- | Internal evaluated binding for fixed concrete runtime names (such as
+-- contextual @_this@ / @_it@). Uses 'BoundEvaluatedValue' so internal bindings
+-- never hijack their value's canonical presentation or require injectivity
+-- proofs, while remaining ordinary non-@rule@ bindings visible to @~@ lookup.
 evaluatedDependentDeclaration
   :: String
   -> InterpretedValue
   -> DependentDeclarationBinding
-evaluatedDependentDeclaration name value = DependentDeclarationBinding
-  { dependentDeclarationBindingHead = literalIdentifierExpression
-      (SimpleIdentifierString name)
-  , dependentDeclarationBindingModifiers = []
-  , dependentDeclarationBindingImplementation = BoundEvaluatedValue value
-  }
+evaluatedDependentDeclaration name value =
+  case Strings.nonEmptyFromText name of
+    Just literal ->
+      bindBinderName
+        (literalIdentifierExpression (SimpleIdentifierString name))
+        (makeBinderName (Strings.nonEmptyLangLiteral literal))
+        value
+    Nothing -> error ("invalid empty runtime declaration name: " <> show name)
 
 evaluatedDependentDeclarationBinding
   :: EvaluatedDependentDeclaration

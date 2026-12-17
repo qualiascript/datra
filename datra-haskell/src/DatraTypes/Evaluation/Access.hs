@@ -35,7 +35,9 @@ import Evaluation.Access.Specification
   , specificationTargetPresentation
   )
 import Evaluation.Access.Identifier (accessDependentArgumentType)
-import Evaluation.Identifier (simpleIdentifierName)
+import DatraTypes.Strings.Internal.Lang (nonEmptyLangSingleLiteral)
+import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
+import Evaluation.Identifier (identifierNameLang)
 import Evaluation.Map
   ( concatenateValues
   , makeAtlasExpansion
@@ -543,7 +545,8 @@ namedAccessValue source name = candidates source >>= requiredCandidate >>= id
       | Just target <- interpretedSpecificationTargetEvidence value
       , ArgumentativeMapForm members _ <- interpretedForm target =
           argumentEvidenceCandidates value members
-      | Just actual <- simpleIdentifierName value =
+      | Just names <- identifierNameLang value
+      , Just actual <- nonEmptyStringToText <$> nonEmptyLangSingleLiteral names =
           Right [Right value | actual == name]
       | matchesName (interpretedSemanticResult value) = Right [Right value]
       | otherwise = case interpretedForm value of
@@ -618,7 +621,9 @@ namedAccessValue source name = candidates source >>= requiredCandidate >>= id
         candidates field) (naturalsBelow count)
       Nothing -> Left (NamedAccessFailed NamedAccessRequiresFiniteMap)
     matchesName canonical = case canonical of
-      CanonicalSimpleIdentifierType actual _ -> actual == name
-      CanonicalAssignment actual _ _ -> actual == name
+      CanonicalDependentArgumentType (FixedIdentifierNameIdentity names) _ ->
+        fmap nonEmptyStringToText (nonEmptyLangSingleLiteral names) == Just name
+      CanonicalAssignment names _ _ ->
+        fmap nonEmptyStringToText (nonEmptyLangSingleLiteral names) == Just name
       CanonicalSpecification original _ -> matchesName original
       _ -> False

@@ -6,9 +6,10 @@ module Evaluation.Expression.Lookup
   ) where
 
 import Data.List (sortOn)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (catMaybes, mapMaybe)
 import Data.Set qualified as Set
-import DatraLanguage.AST (simpleIdentifierStringText)
+import DatraLanguage.AST (SimpleIdentifierString (..), simpleIdentifierStringText)
 import DatraLanguage.Scoping (staticIdentifierNames)
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
@@ -16,21 +17,25 @@ import DatraTypes
 import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
 import DatraTypes.Scope
   ( DependentDeclarationBinding (dependentDeclarationBindingHead)
-  , DependentDeclarationImplementation (BoundGenericWitness)
+  , DependentDeclarationImplementation (BoundEvaluatedValue)
+  , DependentDeclarationLayer (dependentDeclarationLayerGroup)
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
-  , dependentDeclarationLayerMembers
+  , declarationGroupEntries
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression.Template
   ( prepareTemplateNameInverse
   , recoverTemplateName
   , requireNameWitness
+  , templateNameLanguage
   , templateNameSourceOrder
   )
 import Evaluation.Scope
-  ( scopedDependentDeclarationImplementation
+  ( declarationBranchSkeletonLang
+  , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationIsRule
+  , scopedIdentifierBranches
   )
 import Evaluation.Scope.Lookup
   ( SelectMember
@@ -70,7 +75,8 @@ evaluateTemplateLookup
   -> Either InterpretingError InterpretedValue
 evaluateTemplateLookup contains resolve scope template = do
   inverse <- prepareTemplateNameInverse scope template
-  let traversal = foliageMap (templateNameSourceOrder inverse)
+  let queryLang = templateNameLanguage inverse
+      traversal = foliageMap (templateNameSourceOrder inverse)
       ranked entry@(literal, key) = do
         witness <- recoverTemplateName inverse literal >>= requireNameWitness
         case witness of
@@ -79,7 +85,12 @@ evaluateTemplateLookup contains resolve scope template = do
                 visible <- contains key
                 pure (if visible then Just (rank, entry) else Nothing)
           _ -> pure Nothing
-  matches <- catMaybes <$> traverse ranked (scopeLookupKeys scope)
+  candidates <- case Strings.langFiniteEnumeration queryLang of
+    Just (_, keys) ->
+      pure [(lit, Strings.nonEmptyStringToText lit) | Just lit <- keys]
+    Nothing ->
+      scopeLayerCandidates queryLang (scopeDependentDeclarationLayers scope)
+  matches <- catMaybes <$> traverse ranked (stableUnique candidates)
   pure (lookupResult resolve (map snd (sortOn fst matches)))
 
 lookupResult
@@ -100,27 +111,70 @@ lookupRowValue
   -> InterpretedValue
 lookupRowValue literal resolved =
   makeAtlasMapPreservingSingleton 2
-    [ simpleIdentifierTypeValue
-        (simpleIdentifierStringText lookupKeyFieldName)
-        (Strings.nonEmptyStringValue literal)
-    , simpleIdentifierTypeValue
-        (simpleIdentifierStringText lookupValueFieldName) resolved
+    [ fieldType lookupKeyFieldName (Strings.nonEmptyStringValue literal)
+    , fieldType lookupValueFieldName resolved
     ]
-
-scopeLookupKeys :: Scope -> [(Strings.NonEmptyDatraString, String)]
-scopeLookupKeys scope = stableUnique
-  [ (literal, Strings.nonEmptyStringToText literal)
-  | layer <- scopeDependentDeclarationLayers scope
-  , scoped <- dependentDeclarationLayerMembers layer
-  , not (scopedDependentDeclarationIsRule scoped)
-  , literal <- case scopedDependentDeclarationImplementation scoped of
-      BoundGenericWitness names _ -> identifierFiniteKeys names
-      _ -> mapMaybe
-        (Strings.nonEmptyFromText . simpleIdentifierStringText)
-        (staticIdentifierNames (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
-  ]
   where
-    stableUnique = go Set.empty
+    fieldType (SimpleIdentifierString raw) underlying =
+      case Strings.nonEmptyFromText raw of
+        Just fieldLit -> identifierTypeValue (Strings.nonEmptyLangLiteral fieldLit) underlying
+        Nothing -> underlying
+
+scopeLayerCandidates
+  :: Strings.StringLang
+  -> [DependentDeclarationLayer]
+  -> Either InterpretingError [(Strings.NonEmptyDatraString, String)]
+scopeLayerCandidates queryLang layers =
+  map (\lit -> (lit, Strings.nonEmptyStringToText lit)) . concat
+    <$> traverse (layerLookupKeys queryLang) layers
+
+layerLookupKeys
+  :: Strings.StringLang
+  -> DependentDeclarationLayer
+  -> Either InterpretingError [Strings.NonEmptyDatraString]
+layerLookupKeys queryLang layer =
+  concat <$> traverse (entryLookupKeys queryLang)
+    (declarationGroupEntries (dependentDeclarationLayerGroup layer))
+
+entryLookupKeys
+  :: Strings.StringLang
+  -> (ScopedDependentDeclaration, Maybe DeclarationNameEvidence)
+  -> Either InterpretingError [Strings.NonEmptyDatraString]
+entryLookupKeys queryLang (scoped, mEvidence)
+  | scopedDependentDeclarationIsRule scoped = Right []
+  | BoundEvaluatedValue names _ <- scopedDependentDeclarationImplementation scoped =
+      case Strings.langOverlapWitness (Strings.nonEmptyLangToLang names) queryLang of
+        DecisionRefuted -> Right []
+        _ -> maybe (Left AmbiguousStringTemplate) Right (Strings.nonEmptyLangFiniteKeys names)
+  | Just evidence <- mEvidence =
+      concat <$> traverse (branchKeys queryLang)
+        (zip (scopedIdentifierBranches scoped) (declarationPreparedBranches evidence))
+  | otherwise =
+      Right (mapMaybe
+        (Strings.nonEmptyFromText . simpleIdentifierStringText)
+        (staticIdentifierNames (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))))
+
+branchKeys
+  :: Strings.StringLang
+  -> (NonEmpty.NonEmpty (StringTemplateInterpolation Expression), Either InterpretingError PreparedDependentDeclaration)
+  -> Either InterpretingError [Strings.NonEmptyDatraString]
+branchKeys queryLang (writtenBranch, preparedEither) =
+  case Strings.langOverlapWitness (declarationBranchSkeletonLang (NonEmpty.toList writtenBranch)) queryLang of
+    DecisionRefuted -> Right []
+    _ -> do
+      prepared <- preparedEither
+      case prepared of
+        LiteralDeclarationBranch lit -> Right [lit]
+        ParameterizedDeclarationBranch _ branchTemplate -> do
+          federation <- Strings.prepareTemplateIdentifierImage branchTemplate
+          let branchLang = Strings.nonEmptyFederationLang federation
+          case Strings.langOverlapWitness (Strings.nonEmptyLangToLang branchLang) queryLang of
+            DecisionRefuted -> Right []
+            _ -> maybe (Left AmbiguousStringTemplate) Right (Strings.nonEmptyLangFiniteKeys branchLang)
+
+stableUnique :: [(Strings.NonEmptyDatraString, String)] -> [(Strings.NonEmptyDatraString, String)]
+stableUnique = go Set.empty
+  where
     go _ [] = []
     go seen (entry@(literal, _) : remaining)
       | Set.member literal seen = go seen remaining

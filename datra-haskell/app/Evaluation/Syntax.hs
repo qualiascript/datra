@@ -10,6 +10,7 @@ import DatraLanguage.AST (Expression (..))
 import DatraTypes
   ( InterpretedValue
   , InterpretingError
+  , PreparedDependentSlot
   , childEvaluationIdentity
   , rootEvaluationIdentity
   )
@@ -66,7 +67,7 @@ invokeSelectedSyntax
   :: Scope
   -> ScopedDependentDeclarationBranch
   -> Expression
-  -> [(Maybe InterpretedValue, DeclarationCapture)]
+  -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
   -> Either InterpretingError InterpretedValue
 invokeSelectedSyntax caller selected expressionValue captures =
   case expressionValue of

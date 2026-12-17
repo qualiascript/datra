@@ -15,17 +15,29 @@ module DatraTypes.Strings
   , nonEmptyStringToText
     -- * Exact regular string languages & sealed non-empty name languages
   , StringLang
+  , langEmpty
+  , langIsEmpty
+  , langUnion
+  , langConcat
+  , langLiteral
+  , langString
+  , langStr
   , langSingleLiteral
   , langMember
   , langOverlapWitness
   , langIsSubset
   , langCardinalityWitness
+  , langFiniteEnumeration
+  , stringFederationLang
   , NonEmptyStringLang
   , nonEmptyStringLang
   , nonEmptyLangToLang
   , nonEmptyLangLiteral
+  , nonEmptyLangSingleLiteral
+  , nonEmptyLangUnion
   , nonEmptyLangMember
   , nonEmptyLangOverlapWitness
+  , nonEmptyLangIsSubset
   , nonEmptyLangCardinalityWitness
   , nonEmptyLangFiniteKeys
   , nonEmptyLangRepresentative
@@ -75,20 +87,32 @@ import DatraTypes.Strings.Internal.Lang
   , NonEmptyStringLang
   , StringLang
   , langCardinalityWitness
+  , langConcat
+  , langEmpty
+  , langFiniteEnumeration
+  , langIsEmpty
   , langIsSubset
+  , langLiteral
   , langMember
   , langOverlapWitness
   , langSingleLiteral
+  , langStr
+  , langString
+  , langUnion
   , nonEmptyFederationLang
   , nonEmptyFederationMember
   , nonEmptyLangCardinalityWitness
   , nonEmptyLangFiniteKeys
+  , nonEmptyLangIsSubset
   , nonEmptyLangLiteral
   , nonEmptyLangMember
   , nonEmptyLangOverlapWitness
   , nonEmptyLangRepresentative
+  , nonEmptyLangSingleLiteral
   , nonEmptyLangToLang
+  , nonEmptyLangUnion
   , nonEmptyStringLang
+  , stringFederationLang
   )
 import DatraTypes.Strings.Internal.Template
   ( CompiledStringTemplate

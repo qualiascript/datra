@@ -5,7 +5,6 @@
 module DatraTypes.FunctionType
   ( GenericBinder (..)
   , genericBinders
-  , FunctionTypeIdentifier (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
   , PreparedFunctionDomain (..)
@@ -17,11 +16,6 @@ module DatraTypes.FunctionType
 
 import DatraLanguage.AST
 import DatraLanguage.Scoping (domainGenericStaticNames)
-
-data FunctionTypeIdentifier
-  = SimpleFunctionTypeIdentifier SimpleIdentifierString
-  | DependentFunctionTypeIdentifier Expression
-  deriving (Eq, Show)
 
 -- | Container behavior retained while generic binders become real leading
 -- domain members. Both parenthesized Atlas maps and semicolon map sequences
@@ -64,21 +58,18 @@ genericBinders = introductions
       _ -> concatMap introductions (expressionChildren expressionValue)
 
 -- Identifier declarations buried in a domain combinator still contribute to
--- that function type's completed scope. An identifier declaration owns its
--- annotation, so names nested inside that annotation are not members of the
--- surrounding scope. Nested function types likewise establish a fresh
--- ownership boundary.
-functionTypeIdentifiers :: Expression -> [FunctionTypeIdentifier]
+-- that function type's completed scope. Return the stripped name expression
+-- separately from its enclosing dependent argument so callers validate only
+-- the name without prematurely forcing the annotation before generics bind.
+functionTypeIdentifiers :: Expression -> [(IdentifierExpression Expression, Expression)]
 functionTypeIdentifiers expressionValue =
   case expressionValue of
     FunctionTypeExpression {} -> []
-    DependentArgument nameExpression _
-      | Just name <- literalIdentifierName
-          (maybe nameExpression id
-            (requiredIdentifierExpression nameExpression)) ->
-          [SimpleFunctionTypeIdentifier name]
-    dependent@DependentArgument {} ->
-      [DependentFunctionTypeIdentifier dependent]
+    dependent@(DependentArgument nameExpression _) ->
+      [ ( maybe nameExpression id (requiredIdentifierExpression nameExpression)
+        , dependent
+        )
+      ]
     SyntaxBoundary value -> functionTypeIdentifiers value
     OptionalType value -> functionTypeIdentifiers value
     EitherType left right -> both left right

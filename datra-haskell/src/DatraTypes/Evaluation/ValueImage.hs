@@ -97,7 +97,12 @@ import Evaluation.Error
   , overloadFailureIsAmbiguous
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
-import Evaluation.Identifier (simpleIdentifierTypeValue)
+import Evaluation.Identifier
+  ( binderNameAdmitsSupplied
+  , binderNameTypeValue
+  , identifierFixedNames
+  , identifierNameLang
+  )
 import Evaluation.Map (makeAtlasMap)
 import Evaluation.Numerical
   ( ConstantNumericalAnalysis (..)
@@ -396,10 +401,10 @@ contextualItSlotInverter captures = do
       AtlasMapFederationOperationUndecidable _ -> DecisionUndecidable
       _ -> DecisionUndecidable
 
-assignmentSlotInverter :: String -> BranchSlotInverter -> BranchSlotInverter
+assignmentSlotInverter :: BinderName -> BranchSlotInverter -> BranchSlotInverter
 assignmentSlotInverter name inner =
   BranchSlotInverter
-    { branchSlotDescriptor = FederationValueImage (simpleIdentifierTypeValue name (descriptorCodomain (branchSlotDescriptor inner)))
+    { branchSlotDescriptor = FederationValueImage (binderNameTypeValue name (descriptorCodomain (branchSlotDescriptor inner)))
     , branchSlotInvert = \probe ->
         case unwrapTaggedValue name probe of
           Just underlying -> branchSlotInvert inner underlying
@@ -407,7 +412,7 @@ assignmentSlotInverter name inner =
     , branchSlotUsed = branchSlotUsed inner
     }
 
-dependentArgumentSlotInverter :: String -> BranchSlotInverter -> BranchSlotInverter
+dependentArgumentSlotInverter :: BinderName -> BranchSlotInverter -> BranchSlotInverter
 dependentArgumentSlotInverter = assignmentSlotInverter
 
 specificationSlotInverter :: BranchSlotInverter -> InterpretedValue -> BranchSlotInverter
@@ -1051,22 +1056,21 @@ decideFederationMembership value domain =
     DecisionRefuted -> DecisionRefuted
     DecisionUndecidable -> decideValueSubfederation value domain
 
-unwrapTaggedValue :: String -> InterpretedValue -> Maybe InterpretedValue
+unwrapTaggedValue :: BinderName -> InterpretedValue -> Maybe InterpretedValue
 unwrapTaggedValue expected value = do
-  (actual, underlying) <- extractTagged value
-  if actual == expected then Just underlying else Nothing
+  (actualNames, underlying) <- extractTagged value
+  if binderNameAdmitsSupplied expected actualNames then Just underlying else Nothing
 
-extractTagged :: InterpretedValue -> Maybe (String, InterpretedValue)
+extractTagged :: InterpretedValue -> Maybe (NonEmptyStringLang, InterpretedValue)
 extractTagged value = case interpretedForm value of
   AssignmentForm assignment -> do
-    name <- interpretedSimpleIdentifierName (evaluatedSpecificationTarget assignment)
+    names <- identifierNameLang (evaluatedSpecificationTarget assignment)
     let src = evaluatedSpecificationSourceValue assignment
         underlying = maybe src snd (extractTagged src)
-    pure (name, underlying)
-  DependentArgumentTypeForm identifier ->
-    case evaluatedIdentifierDependency identifier of
-      SimpleIdentifierDependency name -> Just (name, evaluatedIdentifierUnderlying identifier)
-      _ -> Nothing
+    pure (names, underlying)
+  DependentArgumentTypeForm identifier -> do
+    names <- identifierFixedNames identifier
+    pure (names, evaluatedIdentifierUnderlying identifier)
   _ -> Nothing
 
 invertComponentList

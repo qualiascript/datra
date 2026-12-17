@@ -107,7 +107,7 @@ selectForwardedDeclarationSyntax select scope = forward
         BoundDeclarationSyntax {} -> declarationAcceptsName name candidate
         _ -> False
     forwardedImplementation candidate = case scopedDependentDeclarationImplementation candidate of
-      BoundDeclarationSyntax scopeAtCapture expression -> Just (scopeAtCapture, expression)
+      BoundDeclarationSyntax _ scopeAtCapture expression -> Just (scopeAtCapture, expression)
       _ -> Nothing
 
 -- | An optimized unfolding can use the lexical owner when access needs no

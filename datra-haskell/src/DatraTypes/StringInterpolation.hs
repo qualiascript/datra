@@ -20,6 +20,7 @@ module StringInterpolation
   , literalExpressionPattern
   , captureDescriptor
   , declarationCaptureNames
+  , declarationCaptureHeads
   ) where
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
@@ -28,7 +29,7 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchSimpleIdentifier
   , dependentDeclarationBranchTemplate
   )
-import DatraLanguage.Scoping (declarationCaptureNames)
+import DatraLanguage.Scoping (declarationCaptureHeads, declarationCaptureNames)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotOffset, zeroSlot)
@@ -60,7 +61,7 @@ data LiteralExpressionPatternPart capture
 -- Matching, evaluation, and later argument-schema compilation all consume the
 -- same named target rather than rediscovering a binder from rendered text.
 data DependentSlot target = DependentSlot
-  { dependentSlotName :: Maybe SimpleIdentifierString
+  { dependentSlotName :: Maybe (IdentifierExpression Expression)
   , dependentSlotTarget :: target
   }
   deriving (Eq, Show)
@@ -154,7 +155,6 @@ captureDescriptor
   :: Expression
   -> DependentSlot Expression
 captureDescriptor (SyntaxBoundary inner) = captureDescriptor inner
-captureDescriptor (DependentArgument nameExpression (Just annotation))
-  | Just name <- literalIdentifierName nameExpression =
-      DependentSlot (Just name) annotation
+captureDescriptor (DependentArgument nameExpression (Just annotation)) =
+  DependentSlot (Just nameExpression) annotation
 captureDescriptor value = DependentSlot Nothing value

@@ -3,7 +3,6 @@
 module Evaluation.FunctionArguments
   ( compileParameters
   , compileParametersWithGenerics
-  , compileDependentParameter
   , parameterBindings
   , parameterDomain
   , parameterPositionalDomain
@@ -12,14 +11,15 @@ module Evaluation.FunctionArguments
   , selectFunctionCandidate
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (when)
+import Data.Foldable (toList)
+import Data.List (find)
+import Data.Maybe (isJust)
 import DatraLanguage.AST
-import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraLanguage.Scoping
   ( dependentArgumentParts
   , domainGenericStaticNames
-  , staticDependentArgument
-  , staticIdentifierNames
   )
 import DatraTypes.FunctionType
   ( GenericBinder (..)
@@ -27,8 +27,6 @@ import DatraTypes.FunctionType
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
   )
-import Data.Foldable (toList, traverse_)
-import Data.List (find)
 import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (..)
@@ -36,12 +34,14 @@ import Evaluation.Error
   , overloadFailureIsAmbiguous
   )
 import Evaluation.Identifier
-  ( identifierIsPrivate
-  , identifierMember
-  , identifierRepresentative
+  ( binderNameMatchesReference
+  , evaluatedIdentifierNameAndUnderlying
+  , evaluateStaticIdentifierName
+  , makeBinderName
+  , requirePublicOptionalBinder
   )
 import Evaluation.Overload
-import Evaluation.Value (InterpretedValue, NonEmptyStringLang)
+import Evaluation.Value (BinderName, InterpretedValue, MatchedNamedBinding)
 
 compileParameters
   :: (Expression -> Either InterpretingError InterpretedValue)
@@ -54,53 +54,76 @@ compileParameters evaluate expressionValue =
 
 compileParametersWithGenerics
   :: (Expression -> Either InterpretingError InterpretedValue)
-  -> PreparedFunctionDomain (GenericBinder NonEmptyStringLang, InterpretedValue)
+  -> PreparedFunctionDomain (GenericBinder BinderName, InterpretedValue)
   -> Either InterpretingError ArgumentSchema
 compileParametersWithGenerics evaluate domain =
   case preparedFunctionDomainKind domain of
-    PreparedArgumentFunctionDomain -> do
-      traverse_ validateArgumentativeMember members
-      unorderedArgumentSchema <$> traverse (compileMember False) members
+    PreparedArgumentFunctionDomain ->
+      unorderedArgumentSchema <$> traverse compileMember members
     PreparedScalarFunctionDomain
       | [PreparedOrdinaryFunctionDomainMember expressionValue] <- members ->
-          compileWith False expressionValue
-    _ -> orderedArgumentSchema 2 <$> traverse (compileMember True) members
+          compileWith expressionValue
+    _ -> orderedArgumentSchema 2 <$> traverse compileMember members
   where
     members = preparedFunctionDomainMembers domain
     generics = map fst (toList domain)
     inferenceBoundary = preparedFunctionDomainKind domain == PreparedArgumentFunctionDomain
 
-    compileMember allowPrivateOptional member = case member of
-      PreparedGenericFunctionDomainMember (binder, bound) ->
+    compileMember member = case member of
+      PreparedGenericFunctionDomainMember (binder, bound) -> do
+        let isOptional = genericArgumentOptional (genericBinderArgument binder)
+        when isOptional (requirePublicOptionalBinder (genericBinderNames binder))
         pure (genericArgumentSlotSchema (genericArgumentBinder binder
-          (genericArgumentOptional (genericBinderArgument binder) || not inferenceBoundary)) bound)
+          (isOptional || not inferenceBoundary)) bound)
       PreparedOrdinaryFunctionDomainMember expressionValue ->
-        compileWith allowPrivateOptional expressionValue
+        compileWith expressionValue
 
-    compileWith allowPrivateOptional writtenValue =
+    compileWith writtenValue =
       case writtenValue of
         parameter
-          | Just (SimpleIdentifierString name, isOptional, annotation, given) <-
-              staticDependentArgument parameter -> do
-              when isOptional (validateOptionalName allowPrivateOptional name True)
-              withEvidence <$> parameterSlot (Just name) isOptional annotation given
-        AtlasMap entries -> orderedArgumentSchema 2 <$> traverse (compileWith True) entries
-        MapSequence entries -> orderedArgumentSchema 2 <$> traverse (compileWith True) entries
-        ArgumentativeMap entries -> do
-          traverse_ validateArgumentativeMapName entries
-          unorderedArgumentSchema <$> traverse (compileWith False) entries
+          | Just (nameExpression, isOptional, annotation, given) <-
+              dependentArgumentParts parameter
+          , Just effective <- annotation <|> given ->
+              if isJust (literalIdentifierName nameExpression)
+                then do
+                  mName <- evaluateStaticIdentifierName evaluate nameExpression
+                  case mName of
+                    Just binderName -> do
+                      when isOptional (requirePublicOptionalBinder binderName)
+                      withEvidence <$> parameterSlot (Just binderName) isOptional effective given
+                    Nothing -> do
+                      evaluated <- evaluate parameter
+                      pure (withEvidence (argumentSchemaFromValue evaluated))
+                else do
+                  evaluatedType <- evaluate (DependentArgument nameExpression (Just effective))
+                  case evaluatedIdentifierNameAndUnderlying evaluatedType of
+                    Just (names, annotationValue) -> do
+                      let binderName = makeBinderName names
+                      when isOptional (requirePublicOptionalBinder binderName)
+                      givenValue <- traverse evaluate given
+                      pure (withEvidence
+                        (argumentSlotSchemaWithExpression
+                          (Just binderName) isOptional annotationValue effective givenValue))
+                    Nothing -> do
+                      evaluated <- evaluate parameter
+                      pure (withEvidence (argumentSchemaFromValue evaluated))
+        AtlasMap entries -> orderedArgumentSchema 2 <$> traverse compileWith entries
+        MapSequence entries -> orderedArgumentSchema 2 <$> traverse compileWith entries
+        ArgumentativeMap entries ->
+          unorderedArgumentSchema <$> traverse compileWith entries
         _ -> do
           annotation <- evaluate writtenValue
           pure (withEvidence (argumentSchemaFromValue annotation))
       where
         withEvidence = genericEvidenceArgumentSchema (genericReferences writtenValue)
+
     genericReferences expressionValue = nubBinderIds (go expressionValue)
       where
         go = visit []
         visit shadowed current = case current of
           IdentifierReference name
             | name `notElem` shadowed -> maybe [] (pure . genericBinderPosition)
-                (find (identifierMember (simpleIdentifierStringText name) . genericBinderNames) generics)
+                (find ((`binderNameMatchesReference` name) . genericBinderNames) generics)
           FunctionTypeExpression nestedDomain nestedCodomain ->
             let local = domainGenericStaticNames nestedDomain <> shadowed
             in visit local nestedDomain <> visit local nestedCodomain
@@ -108,40 +131,13 @@ compileParametersWithGenerics evaluate domain =
         nubBinderIds [] = []
         nubBinderIds (binderId : remaining) =
           binderId : nubBinderIds (filter (/= binderId) remaining)
-    validateOptionalName allowPrivate name optional
-      | optional && not allowPrivate && isPrivateIdentifier name =
-          Left (PrivateParameterCannotBeOptional name)
-      | otherwise = Right ()
-    validateArgumentativeMember member = case member of
-      PreparedGenericFunctionDomainMember (binder, _) ->
-        let names = genericBinderNames binder
-        in when (genericArgumentOptional (genericBinderArgument binder) && identifierIsPrivate names) $
-            Left (PrivateParameterCannotBeOptional (identifierRepresentative names))
-      PreparedOrdinaryFunctionDomainMember expressionValue ->
-        validateArgumentativeMapName expressionValue
-    validateArgumentativeMapName member =
-      case dependentArgumentParts member of
-        Just (nameExpression, True, _, _)
-          | Just (SimpleIdentifierString name) <-
-              find (isPrivateIdentifier . simpleIdentifierStringText)
-                (staticIdentifierNames nameExpression) ->
-              Left (PrivateParameterCannotBeOptional name)
-        _ -> Right ()
+
     parameterSlot name optional annotation given = do
       annotationValue <- evaluate annotation
-      argumentSlotSchema name optional annotationValue
+      argumentSlotSchemaWithExpression name optional annotationValue annotation
         <$> traverse evaluate given
 
-compileDependentParameter
-  :: String
-  -> Bool
-  -> InterpretedValue
-  -> ArgumentSchema
-compileDependentParameter name optional target =
-  preparedDependentSlotArgumentSchema optional
-    (prepareDependentSlot (Just name) target)
-
-parameterBindings :: ArgumentSchema -> [(String, InterpretedValue)]
+parameterBindings :: ArgumentSchema -> [(BinderName, InterpretedValue)]
 parameterBindings = argumentSchemaBindings
 
 -- | The callable type intentionally excludes defaults. Defaults are behavior
@@ -164,7 +160,7 @@ prepareArguments schema input =
 matchArguments
   :: ArgumentSchema
   -> InterpretedValue
-  -> Either InterpretingError [(String, InterpretedValue)]
+  -> Either InterpretingError [MatchedNamedBinding]
 matchArguments schema input =
   snd <$> overloadArgumentSchemaComplete schema input
 

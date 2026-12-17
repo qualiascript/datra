@@ -4,8 +4,10 @@
 -- Domain-agnostic: knows no Datra digits, signs, underscores, or surface
 -- syntax, and imposes no arbitrary fuel or finite-enumeration caps.
 module DatraTypes.Strings.Internal.Lang
-  ( StringLang (..)
+  ( StringLang
   , langEmpty
+  , langIsEmpty
+  , langIsSingleChar
   , langEmptyString
   , langCharSet
   , langByte
@@ -26,6 +28,7 @@ module DatraTypes.Strings.Internal.Lang
   , langMember
   , langOverlapWitness
   , langIsSubset
+  , langEqual
   , langCardinalityWitness
   , langFiniteEnumeration
   , langConcatCollision
@@ -33,13 +36,16 @@ module DatraTypes.Strings.Internal.Lang
   , nonEmptyStringLang
   , nonEmptyLangToLang
   , nonEmptyLangLiteral
+  , nonEmptyLangSingleLiteral
   , nonEmptyLangUnion
   , nonEmptyLangMember
   , nonEmptyLangOverlapWitness
+  , nonEmptyLangIsSubset
   , nonEmptyLangCardinalityWitness
   , nonEmptyLangFiniteKeys
   , nonEmptyLangRepresentative
   , nonEmptyLangStartsWithByte
+  , nonEmptyLangHasBytePrefix
   , StringFederation (..)
   , stringFederationMember
   , NonEmptyStringFederation
@@ -64,65 +70,92 @@ import Evaluation.Cardinality.Witness (CardinalityWitness (..))
 import Evaluation.Specification.Decision (Decision (..), mapDecision)
 import Numeric.Natural (Natural)
 
--- | Exact ACI-normalized regular string language over 8-bit 'DatraByte's.
-data StringLang
+-- | Internal normalized syntax tree with derived structural 'Eq'/'Ord' for
+-- ACI deduplication and BFS state caching. Public 'StringLang' wraps this
+-- opaquely with exact extensional 'Eq' and no exported structural 'Ord'.
+data RawStringLang
   = LangEmpty
   | LangEps
   | LangCharSet !CharSet
-  | LangConcat [StringLang]
-  | LangUnion [StringLang]
-  | LangStar StringLang
+  | LangConcat [RawStringLang]
+  | LangUnion [RawStringLang]
+  | LangStar RawStringLang
   deriving (Eq, Ord, Show)
 
+newtype StringLang = StringLang { unStringLang :: RawStringLang }
+  deriving (Show)
+
+instance Eq StringLang where
+  (==) = langEqual
+
+langEqual :: StringLang -> StringLang -> Bool
+langEqual left@(StringLang rawL) right@(StringLang rawR) =
+  rawL == rawR
+    || (langIsSubset left right == DecisionProved ()
+          && langIsSubset right left == DecisionProved ())
+
 langEmpty :: StringLang
-langEmpty = LangEmpty
+langEmpty = StringLang LangEmpty
+
+langIsEmpty :: StringLang -> Bool
+langIsEmpty (StringLang LangEmpty) = True
+langIsEmpty _ = False
+
+langIsSingleChar :: StringLang -> Bool
+langIsSingleChar (StringLang (LangCharSet cs)) = charSetSize cs > 0
+langIsSingleChar _ = False
 
 langEmptyString :: StringLang
-langEmptyString = LangEps
+langEmptyString = StringLang LangEps
 
 langCharSet :: CharSet -> StringLang
 langCharSet cs
-  | charSetNull cs = LangEmpty
-  | otherwise = LangCharSet cs
+  | charSetNull cs = langEmpty
+  | otherwise = StringLang (LangCharSet cs)
 
 langByte :: DatraByte -> StringLang
-langByte = LangCharSet . singletonCharSet
+langByte = StringLang . LangCharSet . singletonCharSet
 
 langBytes :: [DatraByte] -> StringLang
-langBytes [] = LangEps
+langBytes [] = langEmptyString
 langBytes [byte] = langByte byte
-langBytes bytes = LangConcat (map langByte bytes)
+langBytes bytes = StringLang (LangConcat (map (LangCharSet . singletonCharSet) bytes))
 
 langLiteral :: NonEmptyDatraString -> StringLang
 langLiteral = langBytes . toBytes
 
 langString :: Maybe NonEmptyDatraString -> StringLang
-langString = maybe LangEps langLiteral
+langString = maybe langEmptyString langLiteral
 
 langAnyChar :: StringLang
-langAnyChar = LangCharSet allCharSet
+langAnyChar = StringLang (LangCharSet allCharSet)
 
 langStr :: StringLang
-langStr = LangStar langAnyChar
+langStr = StringLang (LangStar (LangCharSet allCharSet))
 
 langInhabitedStr :: StringLang
 langInhabitedStr = langConcat [langAnyChar, langStr]
 
 langStar :: StringLang -> StringLang
-langStar LangEmpty = LangEps
-langStar LangEps = LangEps
-langStar (LangStar inner) = LangStar inner
-langStar inner = LangStar inner
+langStar (StringLang raw) = StringLang (rawStar raw)
+  where
+    rawStar LangEmpty = LangEps
+    rawStar LangEps = LangEps
+    rawStar (LangStar inner) = LangStar inner
+    rawStar inner = LangStar inner
 
 langRepeat :: Natural -> StringLang -> StringLang
-langRepeat minimumCount inner
-  | inner == LangEmpty = if minimumCount == 0 then LangEps else LangEmpty
-  | inner == LangEps = LangEps
+langRepeat minimumCount inner@(StringLang raw)
+  | raw == LangEmpty = if minimumCount == 0 then langEmptyString else langEmpty
+  | raw == LangEps = langEmptyString
   | otherwise =
       langConcat (genericReplicate minimumCount inner <> [langStar inner])
 
 langConcat :: [StringLang] -> StringLang
-langConcat pieces =
+langConcat = StringLang . rawConcat . map unStringLang
+
+rawConcat :: [RawStringLang] -> RawStringLang
+rawConcat pieces =
   let flat = concatMap flatten pieces
   in if LangEmpty `elem` flat
       then LangEmpty
@@ -135,10 +168,18 @@ langConcat pieces =
     flatten other = [other]
 
 langUnion :: [StringLang] -> StringLang
-langUnion branches =
+langUnion = StringLang . rawUnion . map unStringLang
+
+rawUnion :: [RawStringLang] -> RawStringLang
+rawUnion branches =
   let flat = filter (/= LangEmpty) (concatMap flatten branches)
       (charSets, others) = foldr splitCharSet ([], []) flat
-      mergedChars = [langCharSet (foldl' charSetUnion emptyCharSet charSets) | not (null charSets)]
+      mergedChars =
+        [ LangCharSet combined
+        | not (null charSets)
+        , let combined = foldl' charSetUnion emptyCharSet charSets
+        , not (charSetNull combined)
+        ]
       normalized = dedupSorted (sort (mergedChars <> others))
   in case normalized of
       [] -> LangEmpty
@@ -156,77 +197,82 @@ langUnion branches =
       | otherwise = x : dedupSorted (y : rest)
 
 langNullable :: StringLang -> Bool
-langNullable lang = case lang of
+langNullable = rawNullable . unStringLang
+
+rawNullable :: RawStringLang -> Bool
+rawNullable lang = case lang of
   LangEmpty -> False
   LangEps -> True
   LangCharSet _ -> False
-  LangConcat pieces -> all langNullable pieces
-  LangUnion branches -> any langNullable branches
+  LangConcat pieces -> all rawNullable pieces
+  LangUnion branches -> any rawNullable branches
   LangStar _ -> True
 
-langDeriv :: DatraByte -> StringLang -> StringLang
-langDeriv byte lang = case lang of
+rawDeriv :: DatraByte -> RawStringLang -> RawStringLang
+rawDeriv byte lang = case lang of
   LangEmpty -> LangEmpty
   LangEps -> LangEmpty
   LangCharSet cs -> if charSetMember byte cs then LangEps else LangEmpty
-  LangUnion branches -> langUnion (map (langDeriv byte) branches)
+  LangUnion branches -> rawUnion (map (rawDeriv byte) branches)
   LangConcat [] -> LangEmpty
   LangConcat (first : rest) ->
-    let stepped = langConcat (langDeriv byte first : rest)
-    in if langNullable first
-        then langUnion [stepped, langDeriv byte (langConcat rest)]
+    let stepped = rawConcat (rawDeriv byte first : rest)
+    in if rawNullable first
+        then rawUnion [stepped, rawDeriv byte (rawConcat rest)]
         else stepped
-  LangStar inner -> langConcat [langDeriv byte inner, LangStar inner]
+  LangStar inner -> rawConcat [rawDeriv byte inner, LangStar inner]
 
-langCharSets :: StringLang -> [CharSet]
-langCharSets lang = case lang of
+rawCharSets :: RawStringLang -> [CharSet]
+rawCharSets lang = case lang of
   LangEmpty -> []
   LangEps -> []
   LangCharSet cs -> [cs]
-  LangConcat pieces -> concatMap langCharSets pieces
-  LangUnion branches -> concatMap langCharSets branches
-  LangStar inner -> langCharSets inner
+  LangConcat pieces -> concatMap rawCharSets pieces
+  LangUnion branches -> concatMap rawCharSets branches
+  LangStar inner -> rawCharSets inner
 
 -- | Exact byte alphabet of a normalized 'StringLang': every 'LangCharSet'
 -- remaining after smart-constructor normalization is reachable.
 langAlphabet :: StringLang -> CharSet
-langAlphabet = foldl' charSetUnion emptyCharSet . langCharSets
+langAlphabet = foldl' charSetUnion emptyCharSet . rawCharSets . unStringLang
 
 -- | Extract a concrete literal in O(n) when a normalized language is
 -- structurally a single literal string (used to materialize exact strings
 -- without running DFA cardinality).
 langSingleLiteral :: StringLang -> Maybe (Maybe NonEmptyDatraString)
-langSingleLiteral LangEps = Just Nothing
-langSingleLiteral (LangCharSet cs)
-  | charSetSize cs == 1 = Just . fromByte <$> charSetMinByte cs
-  | otherwise = Nothing
-langSingleLiteral (LangConcat pieces) =
-  fmap mconcat (traverse langSingleLiteral pieces)
-langSingleLiteral _ = Nothing
+langSingleLiteral = rawSingleLiteral . unStringLang
+  where
+    rawSingleLiteral LangEps = Just Nothing
+    rawSingleLiteral (LangCharSet cs)
+      | charSetSize cs == 1 = Just . fromByte <$> charSetMinByte cs
+      | otherwise = Nothing
+    rawSingleLiteral (LangConcat pieces) =
+      fmap mconcat (traverse rawSingleLiteral pieces)
+    rawSingleLiteral _ = Nothing
 
 langStartsWithByte :: DatraByte -> StringLang
 langStartsWithByte byte = langConcat [langByte byte, langStr]
 
-mintermReps :: [StringLang] -> [(CharSet, DatraByte)]
+mintermReps :: [RawStringLang] -> [(CharSet, DatraByte)]
 mintermReps langs =
   [ (cs, rep)
-  | cs <- charSetMinterms (concatMap langCharSets langs)
+  | cs <- charSetMinterms (concatMap rawCharSets langs)
   , Just rep <- [charSetMinByte cs]
   ]
 
 -- | Exact @O(|s|)@ membership via Brzozowski derivatives.
 langMember :: StringLang -> Maybe NonEmptyDatraString -> Decision ()
-langMember lang candidate =
-  if langNullable (foldl' (flip langDeriv) lang (maybe [] toBytes candidate))
+langMember (StringLang lang) candidate =
+  if rawNullable (foldl' (flip rawDeriv) lang (maybe [] toBytes candidate))
     then DecisionProved ()
     else DecisionRefuted
 
--- | Shared BFS over reachable product states @(StringLang, StringLang)@.
+-- | Shared BFS over reachable product states @(RawStringLang, RawStringLang)@.
 bfsProduct
-  :: StringLang
-  -> StringLang
-  -> (StringLang -> StringLang -> [DatraByte] -> Maybe a)
-  -> (StringLang -> StringLang -> Bool)
+  :: RawStringLang
+  -> RawStringLang
+  -> (RawStringLang -> RawStringLang -> [DatraByte] -> Maybe a)
+  -> (RawStringLang -> RawStringLang -> Bool)
   -> Maybe a
 bfsProduct left0 right0 goal keep =
   go Set.empty (Seq.singleton ((left0, right0), []))
@@ -242,8 +288,8 @@ bfsProduct left0 right0 goal keep =
               nextStates =
                 [ ((dl, dr), byte : revPath)
                 | byte <- reps
-                , let dl = langDeriv byte left
-                      dr = langDeriv byte right
+                , let dl = rawDeriv byte left
+                      dr = rawDeriv byte right
                 , keep dl dr
                 , not (Set.member (dl, dr) visited')
                 ]
@@ -252,11 +298,11 @@ bfsProduct left0 right0 goal keep =
 -- | Decide whether @L1 ∩ L2@ is inhabited, returning the shortest concrete
 -- overlapping string witness when proved non-empty or 'DecisionRefuted' when disjoint.
 langOverlapWitness :: StringLang -> StringLang -> Decision (Maybe NonEmptyDatraString)
-langOverlapWitness left0 right0 =
+langOverlapWitness (StringLang left0) (StringLang right0) =
   maybe DecisionRefuted DecisionProved
     (bfsProduct left0 right0
       (\l r revPath ->
-        if langNullable l && langNullable r
+        if rawNullable l && rawNullable r
           then Just (nonEmptyFromBytes (reverse revPath))
           else Nothing)
       (\l r -> l /= LangEmpty && r /= LangEmpty))
@@ -264,12 +310,12 @@ langOverlapWitness left0 right0 =
 -- | Decide @L1 ⊆ L2@ via exact product BFS checking for any reachable
 -- counterexample @(nullable L1 && not (nullable L2))@.
 langIsSubset :: StringLang -> StringLang -> Decision ()
-langIsSubset left0 right0
+langIsSubset (StringLang left0) (StringLang right0)
   | left0 == LangEmpty || left0 == right0 = DecisionProved ()
   | otherwise =
       maybe (DecisionProved ()) (const DecisionRefuted)
         (bfsProduct left0 right0
-          (\l r _ -> if langNullable l && not (langNullable r) then Just () else Nothing)
+          (\l r _ -> if rawNullable l && not (rawNullable r) then Just () else Nothing)
           (\l _ -> l /= LangEmpty))
 
 data NodeCount
@@ -278,7 +324,7 @@ data NodeCount
   deriving (Eq)
 
 buildLangDfa
-  :: StringLang
+  :: RawStringLang
   -> (Set.Set Int, Map.Map Int [(CharSet, Int)])
 buildLangDfa initial =
   go (Map.singleton initial 0) 1 (Seq.singleton (initial, 0)) Set.empty Map.empty
@@ -287,9 +333,9 @@ buildLangDfa initial =
 
     go _ _ Seq.Empty acc edg = (acc, edg)
     go ids nextId ((state, sid) :<| queue) acc edg =
-      let acc' = if langNullable state then Set.insert sid acc else acc
+      let acc' = if rawNullable state then Set.insert sid acc else acc
           step (m, nid, q, out) (cs, repByte) =
-            let nextState = langDeriv repByte state
+            let nextState = rawDeriv repByte state
             in if nextState == LangEmpty
                 then (m, nid, q, out)
                 else case Map.lookup nextState m of
@@ -338,9 +384,9 @@ takeTwoDfaWitnesses accepting edges =
 
 -- | Exact certified cardinality witness for a 'StringLang'.
 langCardinalityWitness :: StringLang -> CardinalityWitness (Maybe NonEmptyDatraString)
-langCardinalityWitness LangEmpty = CardEmpty
-langCardinalityWitness LangEps = CardSingleton Nothing
-langCardinalityWitness lang0 =
+langCardinalityWitness (StringLang LangEmpty) = CardEmpty
+langCardinalityWitness (StringLang LangEps) = CardSingleton Nothing
+langCardinalityWitness (StringLang lang0) =
   let (accepting, edges) = buildLangDfa lang0
   in case takeTwoDfaWitnesses accepting edges of
       first : second : _ -> CardMultiple first second
@@ -352,9 +398,9 @@ langCardinalityWitness lang0 =
 -- Every reachable DFA state in a normalized 'StringLang' is non-empty by
 -- structural induction, so any cycle implies infinitely many accepting paths.
 langFiniteEnumeration :: StringLang -> Maybe (Natural, [Maybe NonEmptyDatraString])
-langFiniteEnumeration LangEmpty = Just (0, [])
-langFiniteEnumeration LangEps = Just (1, [Nothing])
-langFiniteEnumeration lang0 =
+langFiniteEnumeration (StringLang LangEmpty) = Just (0, [])
+langFiniteEnumeration (StringLang LangEps) = Just (1, [Nothing])
+langFiniteEnumeration (StringLang lang0) =
   let (accepting, edges) = buildLangDfa lang0
       (memo, _) = analyzeNode accepting edges Set.empty Map.empty (0 :: Int)
   in case Map.findWithDefault (CountFinite 0) (0 :: Int) memo of
@@ -396,9 +442,9 @@ langFiniteEnumeration lang0 =
           in self <> rest
 
 data AmbiguityState
-  = BothInA !StringLang
-  | FirstInB !StringLang !StringLang
-  | BothInB !StringLang !StringLang
+  = BothInA !RawStringLang
+  | FirstInB !RawStringLang !RawStringLang
+  | BothInB !RawStringLang !RawStringLang
   deriving (Eq, Ord)
 
 -- | Decide whether concatenation @L_0 · L_1 · ... · L_{k-1}@ is unambiguous.
@@ -417,11 +463,11 @@ langConcatCollision pieces
     go _ [] = Nothing
     go _ [_] = Nothing
     go prefix ((first, firstRep) : rest) =
-      case pairCollision first (langConcat (map fst rest)) of
+      case pairCollision (unStringLang first) (unStringLang (langConcat (map fst rest))) of
         Just suffix -> Just (prefix <> suffix)
         Nothing -> go (prefix <> firstRep) rest
 
-pairCollision :: StringLang -> StringLang -> Maybe (Maybe NonEmptyDatraString)
+pairCollision :: RawStringLang -> RawStringLang -> Maybe (Maybe NonEmptyDatraString)
 pairCollision langA langB
   | langA == LangEmpty || langB == LangEmpty = Nothing
   | otherwise = bfs Set.empty (Seq.singleton (BothInA langA, []))
@@ -432,7 +478,7 @@ pairCollision langA langB
     bfs visited ((state, revPath) :<| queue)
       | Set.member state visited = bfs visited queue
       | BothInB b1 b2 <- state
-      , langNullable b1 && langNullable b2 =
+      , rawNullable b1 && rawNullable b2 =
           Just (nonEmptyFromBytes (reverse revPath))
       | otherwise =
           let visited' = Set.insert state visited
@@ -448,16 +494,16 @@ pairCollision langA langB
         let stayInA =
               [ (BothInA d, byte : revPath)
               | byte <- reps
-              , let d = langDeriv byte a
+              , let d = rawDeriv byte a
               , d /= LangEmpty
               ]
             splitFirstNow =
-              if langNullable a
+              if rawNullable a
                 then
                   [ (FirstInB db da2, byte : revPath)
                   | byte <- reps
-                  , let db = langDeriv byte langB
-                        da2 = langDeriv byte a
+                  , let db = rawDeriv byte langB
+                        da2 = rawDeriv byte a
                   , db /= LangEmpty && da2 /= LangEmpty
                   ]
                 else []
@@ -466,76 +512,143 @@ pairCollision langA langB
         let staySplit =
               [ (FirstInB db da2, byte : revPath)
               | byte <- reps
-              , let db = langDeriv byte b1
-                    da2 = langDeriv byte a2
+              , let db = rawDeriv byte b1
+                    da2 = rawDeriv byte a2
               , db /= LangEmpty && da2 /= LangEmpty
               ]
             splitSecondNow =
-              [(BothInB b1 langB, revPath) | langNullable a2]
+              [(BothInB b1 langB, revPath) | rawNullable a2]
         in staySplit <> splitSecondNow
       BothInB b1 b2 ->
         [ (BothInB d1 d2, byte : revPath)
         | byte <- reps
-        , let d1 = langDeriv byte b1
-              d2 = langDeriv byte b2
+        , let d1 = rawDeriv byte b1
+              d2 = rawDeriv byte b2
         , d1 /= LangEmpty && d2 /= LangEmpty
         ]
 
 -- | Sealed regular string language proven to be both inhabited and
--- non-nullable (@lang /= LangEmpty && not (langNullable lang)@), carrying its
--- deterministic shortest nonempty representative by construction.
-data NonEmptyStringLang = NonEmptyStringLang
-  { nonEmptyLangRepresentative :: !NonEmptyDatraString
-  , nonEmptyLangToLang :: !StringLang
-  }
-  deriving (Eq, Ord, Show)
+-- non-nullable (@not (langIsEmpty lang) && not (langNullable lang)@),
+-- centralizing the single-literal fast path in 'NonEmptyLangSingle'
+-- (invariant: @NonEmptyLangSingle lit@ iff cardinality is 1).
+data NonEmptyStringLang
+  = NonEmptyLangSingle !NonEmptyDatraString
+  | NonEmptyLangGeneral !StringLang !NonEmptyDatraString
+  deriving (Show)
+
+instance Eq NonEmptyStringLang where
+  NonEmptyLangSingle left == NonEmptyLangSingle right = left == right
+  NonEmptyLangGeneral left _ == NonEmptyLangGeneral right _ = langEqual left right
+  _ == _ = False
+
+nonEmptyLangRepresentative :: NonEmptyStringLang -> NonEmptyDatraString
+nonEmptyLangRepresentative (NonEmptyLangSingle lit) = lit
+nonEmptyLangRepresentative (NonEmptyLangGeneral _ rep) = rep
+
+nonEmptyLangToLang :: NonEmptyStringLang -> StringLang
+nonEmptyLangToLang (NonEmptyLangSingle lit) = langLiteral lit
+nonEmptyLangToLang (NonEmptyLangGeneral lang _) = lang
+
+nonEmptyLangSingleLiteral :: NonEmptyStringLang -> Maybe NonEmptyDatraString
+nonEmptyLangSingleLiteral (NonEmptyLangSingle lit) = Just lit
+nonEmptyLangSingleLiteral (NonEmptyLangGeneral _ _) = Nothing
 
 nonEmptyStringLang :: StringLang -> Maybe NonEmptyStringLang
 nonEmptyStringLang lang
-  | lang == LangEmpty || langNullable lang = Nothing
+  | langIsEmpty lang || langNullable lang = Nothing
   | Just (Just literal) <- langSingleLiteral lang =
-      Just (NonEmptyStringLang literal lang)
-  | otherwise = case langOverlapWitness lang lang of
-      DecisionProved (Just rep) -> Just (NonEmptyStringLang rep lang)
+      Just (NonEmptyLangSingle literal)
+  | otherwise = case langCardinalityWitness lang of
+      CardEmpty -> Nothing
+      CardSingleton (Just literal) -> Just (NonEmptyLangSingle literal)
+      CardSingleton Nothing -> Nothing
+      CardMultiple (Just rep) _ -> Just (NonEmptyLangGeneral lang rep)
       _ -> Nothing
 
 nonEmptyLangLiteral :: NonEmptyDatraString -> NonEmptyStringLang
-nonEmptyLangLiteral text = NonEmptyStringLang text (langLiteral text)
+nonEmptyLangLiteral = NonEmptyLangSingle
 
 nonEmptyLangUnion :: NonEmpty NonEmptyStringLang -> NonEmptyStringLang
-nonEmptyLangUnion langs =
-  let combined = langUnion (map nonEmptyLangToLang (NonEmpty.toList langs))
-      rep = minimumBy (comparing (\s -> (nonEmptyLength s, s)))
-        (fmap nonEmptyLangRepresentative langs)
-  in NonEmptyStringLang rep combined
+nonEmptyLangUnion (single :| []) = single
+nonEmptyLangUnion langs@(first :| rest) =
+  case first of
+    NonEmptyLangSingle lit
+      | all (sameSingle lit) rest -> NonEmptyLangSingle lit
+    _ ->
+      let combined = langUnion (map nonEmptyLangToLang (NonEmpty.toList langs))
+          rep = minimumBy (comparing (\s -> (nonEmptyLength s, s)))
+            (fmap nonEmptyLangRepresentative langs)
+      in case langSingleLiteral combined of
+          Just (Just lit) -> NonEmptyLangSingle lit
+          _ -> NonEmptyLangGeneral combined rep
+  where
+    sameSingle lit (NonEmptyLangSingle other) = lit == other
+    sameSingle _ (NonEmptyLangGeneral _ _) = False
 
 nonEmptyLangMember :: NonEmptyStringLang -> NonEmptyDatraString -> Decision ()
-nonEmptyLangMember lang = langMember (nonEmptyLangToLang lang) . Just
+nonEmptyLangMember (NonEmptyLangSingle lit) candidate
+  | lit == candidate = DecisionProved ()
+  | otherwise = DecisionRefuted
+nonEmptyLangMember (NonEmptyLangGeneral lang _) candidate =
+  langMember lang (Just candidate)
 
 nonEmptyLangOverlapWitness
   :: NonEmptyStringLang
   -> NonEmptyStringLang
   -> Decision NonEmptyDatraString
-nonEmptyLangOverlapWitness left right =
-  case langOverlapWitness (nonEmptyLangToLang left) (nonEmptyLangToLang right) of
+nonEmptyLangOverlapWitness (NonEmptyLangSingle left) (NonEmptyLangSingle right)
+  | left == right = DecisionProved left
+  | otherwise = DecisionRefuted
+nonEmptyLangOverlapWitness (NonEmptyLangSingle left) (NonEmptyLangGeneral right _) =
+  case langMember right (Just left) of
+    DecisionProved () -> DecisionProved left
+    _ -> DecisionRefuted
+nonEmptyLangOverlapWitness (NonEmptyLangGeneral left _) (NonEmptyLangSingle right) =
+  case langMember left (Just right) of
+    DecisionProved () -> DecisionProved right
+    _ -> DecisionRefuted
+nonEmptyLangOverlapWitness (NonEmptyLangGeneral left _) (NonEmptyLangGeneral right _) =
+  case langOverlapWitness left right of
     DecisionProved (Just witness) -> DecisionProved witness
     _ -> DecisionRefuted
+
+nonEmptyLangIsSubset
+  :: NonEmptyStringLang
+  -> NonEmptyStringLang
+  -> Decision ()
+nonEmptyLangIsSubset (NonEmptyLangSingle left) right = nonEmptyLangMember right left
+nonEmptyLangIsSubset (NonEmptyLangGeneral _ _) (NonEmptyLangSingle _) = DecisionRefuted
+nonEmptyLangIsSubset (NonEmptyLangGeneral left _) (NonEmptyLangGeneral right _) =
+  langIsSubset left right
 
 nonEmptyLangCardinalityWitness
   :: NonEmptyStringLang
   -> CardinalityWitness NonEmptyDatraString
-nonEmptyLangCardinalityWitness lang =
-  case langCardinalityWitness (nonEmptyLangToLang lang) of
+nonEmptyLangCardinalityWitness (NonEmptyLangSingle lit) = CardSingleton lit
+nonEmptyLangCardinalityWitness (NonEmptyLangGeneral lang rep) =
+  case langCardinalityWitness lang of
     CardMultiple (Just a) (Just b) -> CardMultiple a b
-    _ -> CardSingleton (nonEmptyLangRepresentative lang)
+    _ -> CardSingleton rep
 
 nonEmptyLangFiniteKeys :: NonEmptyStringLang -> Maybe [NonEmptyDatraString]
-nonEmptyLangFiniteKeys lang =
-  catMaybes . snd <$> langFiniteEnumeration (nonEmptyLangToLang lang)
+nonEmptyLangFiniteKeys (NonEmptyLangSingle lit) = Just [lit]
+nonEmptyLangFiniteKeys (NonEmptyLangGeneral lang _) =
+  catMaybes . snd <$> langFiniteEnumeration lang
 
 nonEmptyLangStartsWithByte :: DatraByte -> NonEmptyStringLang -> Bool
-nonEmptyLangStartsWithByte byte lang =
-  langIsSubset (nonEmptyLangToLang lang) (langStartsWithByte byte) == DecisionProved ()
+nonEmptyLangStartsWithByte byte (NonEmptyLangSingle lit) =
+  nonEmptyHeadByte lit == byte
+nonEmptyLangStartsWithByte byte (NonEmptyLangGeneral lang _) =
+  langIsSubset lang (langStartsWithByte byte) == DecisionProved ()
+
+nonEmptyLangHasBytePrefix :: DatraByte -> NonEmptyStringLang -> Maybe NonEmptyDatraString
+nonEmptyLangHasBytePrefix byte (NonEmptyLangSingle lit)
+  | nonEmptyHeadByte lit == byte = Just lit
+  | otherwise = Nothing
+nonEmptyLangHasBytePrefix byte (NonEmptyLangGeneral lang _) =
+  case langOverlapWitness lang (langStartsWithByte byte) of
+    DecisionProved (Just witness) -> Just witness
+    _ -> Nothing
 
 -- | Minimal 2-field witness-bearing decoder reserved strictly for compiled
 -- string template images.

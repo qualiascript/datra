@@ -54,7 +54,7 @@ data FunctionClosureTarget effect = FunctionClosureTarget
   , functionClosureBlock :: BlockClosureTarget effect
   , functionClosureSelf :: Maybe DeclarationOccurrence
   , functionClosureGenericNames :: [NonEmptyStringLang]
-  , functionClosureParameterNames :: [String]
+  , functionClosureParameterNames :: [NonEmptyStringLang]
   , functionClosureDomain :: Expression
   , functionClosureCodomain :: Expression
   }

@@ -6,6 +6,23 @@
 module DatraTypes
   ( SyntaxCategory (..)
   , DatraType
+  , NamePrivacy (..)
+  , BinderName
+  , makeBinderName
+  , binderNameLanguage
+  , binderNamePrivacy
+  , binderNameDiagnosticLabel
+  , binderNameSingleLiteral
+  , binderNameMatchesReference
+  , binderNameMatchesString
+  , binderNameAdmitsSupplied
+  , binderNamesOverlap
+  , binderNameTypeValue
+  , requirePublicOptionalBinder
+  , evaluateStaticIdentifierName
+  , ParameterSlotTag
+  , ParameterSlotIndex
+  , MatchedNamedBinding (..)
   , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
@@ -232,8 +249,9 @@ module DatraTypes
   , identifierValueFromStringValue
   , identifierMember
   , identifierIsPrivate
+  , identifierHasPrivateMember
+  , requireNonPrivateOptionalName
   , identifierRepresentative
-  , identifierSingletonSimpleName
   , identifierFiniteKeys
   , identifierOverlap
   , identifierLangOverlap
@@ -241,7 +259,6 @@ module DatraTypes
   , naturalLiteralTypeValue
   , listTypeValue
   , streamTypeValue
-  , valueProducesIdentifiers
   , checkDistinctPairs
   , requireDisjointNameOverlap
   , stripOuterIdentifierValue
@@ -294,12 +311,11 @@ module DatraTypes
   , integerLimitRangeValue
   , integerLimitRangeIsSubfederationOf
   , integerTypeValue
+  , identifierTypeValue
   , dependentArgumentTemplateTypeValue
-  , identifierTemplateTypeValue
-  , simpleIdentifierName
+  , evaluatedIdentifierNameAndUnderlying
+  , identifierNameLang
   , identifierUnderlyingValue
-  , simpleIdentifierTypeValue
-  , inferredIdentifierAssignmentValue
   , assignIdentifierValues
   , makeAtlasMap
   , makeAtlasMapPreservingSingleton
@@ -319,8 +335,10 @@ module DatraTypes
   , concatenateValues
   , mapLengthValue
   , ArgumentSchema
+  , CompiledOrdinarySlot (..)
   , argumentSchemaFromValue
   , argumentSlotSchema
+  , argumentSchemaOrdinarySlots
   , prepareDependentSlot
   , preparedDependentSlotArgumentSchema
   , preparedDependentSlotsArgumentSchema
@@ -338,13 +356,11 @@ module DatraTypes
   , argumentSchemaPositionalDomain
   , argumentSchemaVariadicElementType
   , argumentSchemaValuesComplete
-  , optionalArgumentSlot
   , argumentValuesComplete
   , suppliedArgumentValue
   , foliageArgumentValuesComplete
   , compileParameters
   , compileParametersWithGenerics
-  , compileDependentParameter
   , parameterBindings
   , parameterDomain
   , parameterPositionalDomain
@@ -353,7 +369,7 @@ module DatraTypes
   , selectFunctionCandidate
   , GenericArgumentBinder
   , genericArgumentBinderPosition
-  , genericArgumentBinderNames
+  , genericArgumentBinderName
   , genericArgumentBinderOptional
   , overloadArgumentSchemaComplete
   , overloadArgumentSchemaCompleteWithTrustedGenerics
@@ -484,7 +500,6 @@ import Evaluation.ValueImage
 import Evaluation.FunctionArguments
   ( compileParameters
   , compileParametersWithGenerics
-  , compileDependentParameter
   , matchArguments
   , parameterBindings
   , parameterDomain
@@ -563,9 +578,10 @@ import Evaluation.Map
   )
 import Evaluation.Overload
   ( ArgumentSchema
+  , CompiledOrdinarySlot (..)
   , GenericArgumentBinder
   , genericArgumentBinderPosition
-  , genericArgumentBinderNames
+  , genericArgumentBinderName
   , genericArgumentBinderOptional
   , argumentSchemaFromValue
   , argumentSchemaBindings
@@ -575,7 +591,7 @@ import Evaluation.Overload
   , argumentSchemaPositionalDomain
   , argumentSchemaVariadicElementType
   , argumentSchemaValuesComplete
-  , optionalArgumentSlot
+  , argumentSchemaOrdinarySlots
   , argumentValuesComplete
   , suppliedArgumentValue
   , foliageArgumentValuesComplete
@@ -654,25 +670,36 @@ import Evaluation.LimitRange
   )
 import Evaluation.Length (mapLengthValue)
 import Evaluation.Identifier
-  ( dependentArgumentTemplateTypeValue
+  ( makeBinderName
+  , binderNameLanguage
+  , binderNamePrivacy
+  , binderNameDiagnosticLabel
+  , binderNameSingleLiteral
+  , binderNameMatchesReference
+  , binderNameMatchesString
+  , binderNameAdmitsSupplied
+  , binderNamesOverlap
+  , binderNameTypeValue
+  , requirePublicOptionalBinder
+  , evaluateStaticIdentifierName
+  , dependentArgumentTemplateTypeValue
+  , evaluatedIdentifierNameAndUnderlying
   , identifierExpressionLang
   , identifierFiniteKeys
+  , identifierHasPrivateMember
   , identifierIsPrivate
   , identifierMember
+  , identifierNameLang
   , identifierNameLanguage
   , identifierOverlap
   , identifierLangOverlap
   , identifierRepresentative
-  , identifierSingletonSimpleName
-  , identifierTemplateTypeValue
+  , identifierTypeValue
+  , identifierUnderlyingValue
   , identifierValueFromStringValue
   , makeIdentifierExpressionFromString
   , makeIdentifierFederationValue
-  , simpleIdentifierName
-  , identifierUnderlyingValue
-  , simpleIdentifierTypeValue
-  , inferredIdentifierAssignmentValue
-  , valueProducesIdentifiers
+  , requireNonPrivateOptionalName
   , stripOuterIdentifierValue
   )
 import Evaluation.OrdinalIndexedFamily
@@ -698,6 +725,11 @@ import Evaluation.ResultContract
 import Evaluation.Value
   ( SyntaxCategory (..)
   , DatraType
+  , NamePrivacy (..)
+  , BinderName
+  , ParameterSlotTag
+  , ParameterSlotIndex
+  , MatchedNamedBinding (..)
   , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
   , EvaluatedFunction (..)
@@ -1055,14 +1087,14 @@ specifyDependentSumElement source target =
         memberAt position = case ordinalOrderedValueAt names position of
           Nothing -> Right Nothing
           Just name -> fmap
-            (fmap (NamedMember name . simpleIdentifierTypeValue name))
+            (fmap (NamedMember (binderNameDiagnosticLabel name) . binderNameTypeValue name))
             (interpretedMapValueAtChecked values position)
         selectMember name = seek (finiteOrdinal 0)
           where
             seek position
               | not (position `ordinalLT` orderType) = Right Nothing
               | not (position `ordinalLT` interpretedMapFinalOrderType values) = Right Nothing
-              | Just name == ordinalOrderedValueAt names position =
+              | maybe False (`binderNameMatchesString` name) (ordinalOrderedValueAt names position) =
                   Right (Just (memberAt position >>=
                     maybe (Left (NamedAccessFailed (NamedFieldNotFound name))) Right))
               | otherwise = seek (addOrdinals position (finiteOrdinal 1))

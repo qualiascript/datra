@@ -65,10 +65,12 @@ decideClosedPublicResultContract = go 256
             AssignmentForm specification ->
               descend (evaluatedSpecificationTarget specification)
             DependentArgumentTypeForm identifier ->
-              case evaluatedIdentifierDependency identifier of
-                SimpleIdentifierDependency _ ->
+              case evaluatedIdentifierIdentity identifier of
+                FixedIdentifierNameIdentity _ ->
                   descend (evaluatedIdentifierUnderlying identifier)
-                DependentArgumentDependency {} -> ineligible
+                SourceIdentifierNameIdentity _ ->
+                  descend (evaluatedIdentifierUnderlying identifier)
+                OpaqueIdentifierNameIdentity -> ineligible
             DependentSumForm dependent ->
               case evaluatedDependentSumStructure dependent of
                 ListDependentSum elementType -> descend elementType

@@ -6,6 +6,7 @@ module Evaluation.Expression.Template
   , PreparedTemplateNameInverse
   , prepareTemplateNameInverse
   , templateNameSourceOrder
+  , templateNameLanguage
   , recoverTemplateName
   , requireNameWitness
   ) where
@@ -18,6 +19,7 @@ import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 
 data PreparedTemplateNameInverse = PreparedTemplateNameInverse
   { templateNameSourceOrder :: Ordinal
+  , templateNameLanguage :: Strings.StringLang
   , recoverTemplateName
       :: Strings.NonEmptyDatraString
       -> Either InterpretingError (Decision (Ordinal, [InterpretedValue]))
@@ -33,7 +35,10 @@ prepareTemplateNameInverse scope template = do
   evidence <- Strings.prepareTemplateEvidence template (Just family)
   recover <- maybe (Left AmbiguousStringTemplate) Right
     (Strings.compiledTemplatePositions evidence)
-  pure (PreparedTemplateNameInverse (ordinalIndexedProductOrderType family) (recover . Just))
+  pure (PreparedTemplateNameInverse
+    (ordinalIndexedProductOrderType family)
+    (Strings.stringFederationLang (Strings.compiledTemplateImage evidence))
+    (recover . Just))
 
 requireNameWitness :: Decision witness -> Either InterpretingError (Maybe witness)
 requireNameWitness decision = case decision of

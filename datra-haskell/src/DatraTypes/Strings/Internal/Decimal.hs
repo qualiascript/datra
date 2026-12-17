@@ -62,13 +62,13 @@ langNaturalLiteral :: StringLang
 langNaturalLiteral =
   langUnion
     [ langByte zeroByte
-    , langConcat [LangCharSet nonzeroDigitCharSet, LangStar (LangCharSet digitCharSet)]
+    , langConcat [langCharSet nonzeroDigitCharSet, langStar (langCharSet digitCharSet)]
     ]
 
 -- | Exact decimal regular language for @[lo..hi]@ in @O(log_10(hi))@ nodes.
 langNaturalRange :: Natural -> Natural -> StringLang
 langNaturalRange lo hi
-  | lo > hi = LangEmpty
+  | lo > hi = langEmpty
   | otherwise =
       let dLo = NonEmpty.toList (naturalDigits lo)
           dHi = NonEmpty.toList (naturalDigits hi)
@@ -80,8 +80,8 @@ langNaturalRange lo hi
             langUnion
               ( [langSameLenDecimal dLo (replicate lenLo nineByte)]
                   <> [ langConcat
-                        (LangCharSet nonzeroDigitCharSet
-                          : replicate (k - 1) (LangCharSet digitCharSet))
+                        (langCharSet nonzeroDigitCharSet
+                          : replicate (k - 1) (langCharSet digitCharSet))
                      | k <- [lenLo + 1 .. lenHi - 1]
                      ]
                   <> [langSameLenDecimal (oneByte : replicate (lenHi - 1) zeroByte) dHi]
@@ -96,14 +96,14 @@ langNaturalFrom lo =
   in langUnion
       [ langSameLenDecimal dLo (replicate k nineByte)
       , langConcat
-          (LangCharSet nonzeroDigitCharSet
-            : replicate k (LangCharSet digitCharSet)
-            <> [LangStar (LangCharSet digitCharSet)])
+          (langCharSet nonzeroDigitCharSet
+            : replicate k (langCharSet digitCharSet)
+            <> [langStar (langCharSet digitCharSet)])
       ]
 
 langIntegerRange :: Integer -> Integer -> StringLang
 langIntegerRange lo hi
-  | lo > hi = LangEmpty
+  | lo > hi = langEmpty
   | lo >= 0 = langNaturalRange (fromInteger lo) (fromInteger hi)
   | hi < 0 = negateLang (langNaturalRange (fromInteger (negate hi)) (fromInteger (negate lo)))
   | otherwise =
@@ -134,7 +134,7 @@ langIntegerAll :: StringLang
 langIntegerAll = langUnion [langNaturalLiteral, negateLang (langNaturalFrom 1)]
 
 langSameLenDecimal :: [DatraByte] -> [DatraByte] -> StringLang
-langSameLenDecimal [] [] = LangEps
+langSameLenDecimal [] [] = langEmptyString
 langSameLenDecimal [a] [b] = langCharSet (charSetFromRange a b)
 langSameLenDecimal (a : as) (b : bs)
   | a == b = langConcat [langByte a, langSameLenDecimal as bs]
@@ -146,13 +146,13 @@ langSameLenDecimal (a : as) (b : bs)
           middle =
             [ langConcat
                 (langCharSet (charSetFromRange nextA prevB)
-                  : replicate (length as) (LangCharSet digitCharSet))
+                  : replicate (length as) (langCharSet digitCharSet))
             | nextA <= prevB
             ]
           upperEdge =
             langConcat [langByte b, langSameLenDecimal (replicate (length bs) zeroByte) bs]
       in langUnion (lowerEdge : middle <> [upperEdge])
-langSameLenDecimal _ _ = LangEmpty
+langSameLenDecimal _ _ = langEmpty
 
 naturalDigits :: Natural -> NonEmpty DatraByte
 naturalDigits 0 = zeroByte :| []

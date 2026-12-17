@@ -19,7 +19,12 @@ import Evaluation.Error
   , InterpretingError (..)
   , FunctionFailure (ExpectedFunctionType)
   )
-import Evaluation.Identifier (simpleIdentifierTypeValue)
+import DatraTypes.Strings.Internal.Lang
+  ( nonEmptyLangIsSubset
+  , nonEmptyLangSingleLiteral
+  )
+import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
+import Evaluation.Identifier (identifierTypeValue)
 import Evaluation.Map (concatenateValues)
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision
@@ -151,43 +156,47 @@ identifierStringMismatch
   -> InterpretedValue
   -> Maybe (String, String)
 identifierStringMismatch source target = do
-  given <- simpleIdentifierStringFromSemantics (interpretedSemantics source)
-  expected <- simpleIdentifierStringFromSemantics (interpretedSemantics target)
-  if given == expected
-    then Nothing
-    else Just (expected, given)
-
-simpleIdentifierStringFromSemantics :: ValueSemantics -> Maybe String
-simpleIdentifierStringFromSemantics semantics =
-  case semantics of
-    DependentArgumentTypeSemantics
-        (SimpleIdentifierDependency identifierString) _ _ ->
-          Just identifierString
-    AssignmentSemantics identifierString _ _ -> Just identifierString
-    SpecificationSemantics source target -> do
-      sourceString <- simpleIdentifierStringFromSemantics source
-      targetString <- simpleIdentifierStringFromSemantics target
-      if sourceString == targetString then Just sourceString else Nothing
+  givenNames <- identifierNamesFromSemantics (interpretedSemantics source)
+  expectedNames <- identifierNamesFromSemantics (interpretedSemantics target)
+  case nonEmptyLangIsSubset givenNames expectedNames of
+    DecisionRefuted -> do
+      givenLit <- nonEmptyLangSingleLiteral givenNames
+      expectedLit <- nonEmptyLangSingleLiteral expectedNames
+      Just (nonEmptyStringToText expectedLit, nonEmptyStringToText givenLit)
     _ -> Nothing
 
--- | Assignment is specification between two constant-string identifier types,
+identifierNamesFromSemantics :: ValueSemantics -> Maybe NonEmptyStringLang
+identifierNamesFromSemantics semantics =
+  case semantics of
+    DependentArgumentTypeSemantics
+        (FixedIdentifierNameIdentity names) _ _ -> Just names
+    AssignmentSemantics names _ _ -> Just names
+    SpecificationSemantics source target -> do
+      sourceNames <- identifierNamesFromSemantics source
+      targetNames <- identifierNamesFromSemantics target
+      case nonEmptyLangIsSubset sourceNames targetNames of
+        DecisionProved () -> Just sourceNames
+        _ -> Nothing
+    _ -> Nothing
+
+-- | Assignment is specification between two fixed-name identifier types,
 -- but remains marked for canonical assignment rendering even when its source
 -- and target coincide.
 assignIdentifierValues
   :: Specifier
   -> SubfederationDecider
-  -> String
+  -> NonEmptyStringLang
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 assignIdentifierValues
     specify
     decideSubfederation
-    identifierString
+    names
     typeAnnotation
     givenValue = do
-  let source = simpleIdentifierTypeValue identifierString givenValue
-      target = simpleIdentifierTypeValue identifierString typeAnnotation
+  let source = identifierTypeValue names givenValue
+      target = identifierTypeValue names typeAnnotation
   specified <-
     specifyValuesWithoutIdentity
       specify decideSubfederation source target
@@ -204,7 +213,7 @@ assignIdentifierValues
           NonTotalInterpretedMap
           DefinedInterpretedMapLength
           (AssignmentSemantics
-            identifierString
+            names
             (interpretedSemantics typeAnnotation)
             (interpretedSemantics givenValue)))
     _ -> Right specified
@@ -339,9 +348,9 @@ originalSpecificationSourceSemantics :: InterpretedValue -> ValueSemantics
 originalSpecificationSourceSemantics value =
   case interpretedSemantics value of
     SpecificationSemantics source _ -> source
-    AssignmentSemantics identifierString _ givenValueSemantics ->
+    AssignmentSemantics names _ givenValueSemantics ->
       DependentArgumentTypeSemantics
-        (SimpleIdentifierDependency identifierString)
+        (FixedIdentifierNameIdentity names)
         givenValueSemantics
         True
     semantics -> semantics

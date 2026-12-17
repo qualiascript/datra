@@ -18,7 +18,10 @@ import Evaluation.Federation.Structure
   , sequenceOperands
   )
 import Evaluation.Map (makeAtlasMap)
-import Evaluation.Identifier (evaluatedIdentifierType, identifierFixedNames, identifierNameFederationFor)
+import Evaluation.Identifier
+  ( decideIdentifierNameSubfederation
+  , evaluatedIdentifierType
+  )
 import Evaluation.Specification.Decision
 import Evaluation.Value
 
@@ -294,12 +297,9 @@ selectPositionalSlot select identifierIsReserved source target =
       Nothing ->
         case interpretedForm target of
           DependentArgumentTypeForm targetIdentifier ->
-            case evaluatedIdentifierDependency targetIdentifier of
-              SimpleIdentifierDependency _ ->
-                mapDecision
-                  (EvaluatedDependentArgumentTypeMember Nothing)
-                  (select source (evaluatedIdentifierUnderlying targetIdentifier))
-              DependentArgumentDependency {} -> select source target
+            mapDecision
+              (EvaluatedDependentArgumentTypeMember Nothing)
+              (select source (evaluatedIdentifierUnderlying targetIdentifier))
           _ -> select source target
 
 sourceIdentifierParts
@@ -382,35 +382,11 @@ identifierMatchesTarget
   -> EvaluatedDependentArgumentType
   -> InterpretedValue
   -> Decision Bool
-identifierMatchesTarget select source target =
-  case map (identifierAdmitsSource select source)
+identifierMatchesTarget _ source target =
+  case map (decideIdentifierNameSubfederation source)
       (identifierCandidates target) of
     [] -> DecisionRefuted
     decisions -> mapDecision (const True) (decideAny decisions)
-
-identifierAdmitsSource
-  :: FederationSelector
-  -> EvaluatedDependentArgumentType
-  -> EvaluatedDependentArgumentType
-  -> Decision ()
-identifierAdmitsSource select source target
-  | identifierDependenciesCompatible
-      (evaluatedIdentifierDependency source)
-      (evaluatedIdentifierDependency target) = DecisionProved ()
-  | Just sourceNames <- identifierFixedNames source
-  , Just targetNames <- identifierFixedNames target =
-      selectNames sourceNames targetNames
-  | interpretedValueHasTotalMap supplied =
-      case identifierNameFederationFor target supplied of
-        Right targetNames -> selectNames (evaluatedIdentifierName source) targetNames
-        _ -> DecisionUndecidable
-  | otherwise = DecisionUndecidable
-  where
-    supplied = evaluatedIdentifierUnderlying source
-    selectNames sourceNames targetNames
-      | interpretedValueHasTotalMap sourceNames =
-          mapDecision (const ()) (select sourceNames targetNames)
-      | otherwise = DecisionUndecidable
 
 -- Simple identifiers reduce this relation to string equality.  Dependent
 -- identifiers use their stable family dependency, which is the identifier

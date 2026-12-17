@@ -16,6 +16,7 @@ module DatraTypes.Strings.Internal.Text
   , nonEmptyStringToText
   , nonEmptyLength
   , isSingleByte
+  , nonEmptyHeadByte
   , indexNonEmpty
   ) where
 
@@ -72,6 +73,9 @@ isSingleByte :: NonEmptyDatraString -> Maybe DatraByte
 isSingleByte (NonEmptyDatraString bytes)
   | SBS.length bytes == 1 = Just (DatraByte (SBS.index bytes 0))
   | otherwise = Nothing
+
+nonEmptyHeadByte :: NonEmptyDatraString -> DatraByte
+nonEmptyHeadByte (NonEmptyDatraString bytes) = DatraByte (SBS.index bytes 0)
 
 indexNonEmpty :: NonEmptyDatraString -> Natural -> Maybe DatraByte
 indexNonEmpty (NonEmptyDatraString bytes) position

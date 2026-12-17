@@ -26,17 +26,11 @@ import Data.Functor.Identity (runIdentity)
 import Data.List (nubBy)
 import DatraLanguage.AST.Operator (Operator (MinusOperator), operatorPreferredSymbol)
 import DatraLanguage.AST.Reserved (ReservedSymbol (..), reservedSymbolIdentifierString)
-import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
-import DatraOrdinal
-  ( finiteOrdinal
-  , naturalAtOrdinal
-  , omega
-  )
+import DatraLanguage.SlotIndex (listSlotAt)
+import DatraOrdinal (naturalAtOrdinal)
 import DatraTypes.Strings.Internal.Decimal
   ( decodeCanonicalInteger
-  , decodeCanonicalNatural
   , encodeInteger
-  , encodeNatural
   , langIntegerAll
   , langIntegerDownTo
   , langIntegerFrom
@@ -50,10 +44,8 @@ import DatraTypes.Strings.Value
   ( emptyIdentifierError
   , emptyMapValue
   , maybeStringValue
-  , nonEmptyStringValue
   , stringLanguageOf
   , validateDatraString
-  , valueNonEmptyString
   , valueString
   )
 import Evaluation.Construction (makeIdentifierExpression, makeInteger)
@@ -157,7 +149,7 @@ stringLangCodec lang = StringCodec
       DecisionProved () -> DecisionProved (maybeStringValue candidate)
       DecisionRefuted -> DecisionRefuted
       DecisionUndecidable -> DecisionUndecidable
-  , codecOrdinal = stringLangOrdinal lang
+  , codecOrdinal = stringLangOrdinalFamily lang
   , codecInjective = Right ()
   }
 
@@ -170,47 +162,8 @@ identifierFederationCodec nonEmptyLang = StringCodec
         DecisionRefuted -> DecisionRefuted
         DecisionUndecidable -> DecisionUndecidable
       Nothing -> DecisionRefuted
-  , codecOrdinal = case nonEmptyLangFiniteKeys nonEmptyLang of
-      Nothing -> Nothing
-      Just keys -> Just OrdinalIndexedFamily
-        { ordinalIndexedFamilyOrderType = finiteOrdinal (fromIntegral (length keys))
-        , ordinalIndexedFamilyValueAt = \position ->
-            Right (makeIdentifierExpression <$> (naturalAtOrdinal position >>= (`listSlotAt` keys)))
-        , ordinalIndexedFamilyPositionsOf = Just $ \witness ->
-            Right $ case interpretedForm witness of
-              IdentifierExpressionForm text ->
-                [finiteOrdinal (slotOffset index) | (index, member) <- indexedSlots keys, text == member]
-              _ -> []
-        }
+  , codecOrdinal = nonEmptyLangOrdinalFamily nonEmptyLang
   , codecInjective = Right ()
-  }
-
-stringLangOrdinal :: StringLang -> Maybe OrdinalIndexedFamily
-stringLangOrdinal lang
-  | lang == langNaturalLiteral = Just naturalLiteralOrdinalFamily
-  | otherwise = case langFiniteEnumeration lang of
-      Just (0, _) -> ordinalIndexedValueFamily emptyMapValue
-      Just (count, keys) -> Just OrdinalIndexedFamily
-        { ordinalIndexedFamilyOrderType = finiteOrdinal count
-        , ordinalIndexedFamilyValueAt = \position ->
-            Right (maybeStringValue <$> (naturalAtOrdinal position >>= (`listSlotAt` keys)))
-        , ordinalIndexedFamilyPositionsOf = Just $ \witness ->
-            Right $ case valueString witness of
-              Just key ->
-                [finiteOrdinal (slotOffset index) | (index, member) <- indexedSlots keys, key == member]
-              Nothing -> []
-        }
-      Nothing -> Nothing
-
-naturalLiteralOrdinalFamily :: OrdinalIndexedFamily
-naturalLiteralOrdinalFamily = OrdinalIndexedFamily
-  { ordinalIndexedFamilyOrderType = omega
-  , ordinalIndexedFamilyValueAt = \position ->
-      Right (nonEmptyStringValue . encodeNatural <$> naturalAtOrdinal position)
-  , ordinalIndexedFamilyPositionsOf = Just $ \witness ->
-      Right $ case valueNonEmptyString witness >>= decodeCanonicalNatural of
-        Just n -> [finiteOrdinal n]
-        Nothing -> []
   }
 
 -- | Unified decimal & integer-limit domain codec covering valued natural

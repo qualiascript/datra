@@ -75,7 +75,6 @@ import DatraLanguage.AST
   , literalIdentifierExpression
   , constructDependentArgument
   )
-import DatraLanguage.Scoping (hasPrivateStaticIdentifier)
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
@@ -357,7 +356,6 @@ dependentArgumentExpressionParser :: Parser Expression
 dependentArgumentExpressionParser = do
   dependentName <- dependentArgumentName
   isOptional <- isJust <$> optional (operatorToken AST.OptionalOperator)
-  guard (not (isOptional && hasPrivateStaticIdentifier dependentName))
   (annotation, given) <- dependentArgumentSuffix
   pure (constructDependentArgument
     dependentName isOptional annotation given)
@@ -521,7 +519,6 @@ genericIntroduction = do
   name <- try dependentArgumentName <|>
     (IdentifierExpressionBody <$> sourceStringTemplateToken)
   optionalName <- isJust <$> optional (operatorToken AST.OptionalOperator)
-  guard (not (optionalName && hasPrivateStaticIdentifier name))
   bound <- fromMaybe AnyType
     <$> optional
       (try

@@ -133,12 +133,13 @@ dependentDeclarationProjections evaluate resolving scoped admitted =
   case scopedDependentDeclarationImplementation scoped of
     EvaluatedDependentDeclarationImplementation implementation ->
       evaluatedProjections implementation
-    BoundEvaluatedValue value ->
-      evaluatedProjections (InterpretedDependentDeclarationValue value)
+    BoundEvaluatedValue names value ->
+      case Strings.nonEmptyLangSingleLiteral names of
+        Just _ -> evaluatedProjections (InterpretedDependentDeclarationValue value)
+        Nothing -> DeclarationProjections unavailable unavailable
     SourceDependentDeclarationImplementation implementation -> sourceProjections implementation
-    BoundDeclarationSyntax _ implementation -> sourceProjections implementation
+    BoundDeclarationSyntax _ _ implementation -> sourceProjections implementation
     DeclarationCaptureParameter -> DeclarationProjections unavailable unavailable
-    BoundGenericWitness {} -> DeclarationProjections unavailable unavailable
   where
     writtenBranches = scopedIdentifierBranches scoped
     branchEntries = zipWith

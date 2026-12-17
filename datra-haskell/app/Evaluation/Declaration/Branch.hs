@@ -3,16 +3,19 @@
 -- (binding @it@ even when @expr@ evaluates to a singleton), while literal
 -- segments are validated and coalesced through 'Strings.compileStringTemplate'.
 module Evaluation.Declaration.Branch
-  ( prepareDependentDeclarationBranchWith
+  ( prepareDependentSlotWith
+  , prepareDependentDeclarationBranchWith
+  , prepareDependentDeclarationBranchWithSlots
   ) where
 
+import Control.Monad (when)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, runStateT, state)
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
   ( Expression
-  , SimpleIdentifierString (simpleIdentifierStringText)
   , StringTemplateInterpolation (..)
+  , requiredIdentifierExpression
   )
 import DatraTypes
   ( InterpretedValue
@@ -22,18 +25,45 @@ import DatraTypes
       ( preparedDependentSlotPositionalDomain
       , preparedDependentSlotTarget
       )
+  , evaluateStaticIdentifierName
   , prepareDependentSlot
+  , requirePublicOptionalBinder
   )
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Strings qualified as Strings
 import Numeric.Natural (Natural)
 import StringInterpolation (DependentSlot (DependentSlot), captureDescriptor)
 
+prepareDependentSlotWith
+  :: Interpreter
+  -> DependentSlot Expression
+  -> Either InterpretingError PreparedDependentSlot
+prepareDependentSlotWith evaluate (DependentSlot mNameExpr expressionValue) = do
+  schema <- evaluate expressionValue
+  slotName <- traverse evaluateSlotName mNameExpr
+  pure (prepareDependentSlot (slotName >>= id) schema)
+  where
+    evaluateSlotName nameExpr = do
+      let (stripped, isOptional) = case requiredIdentifierExpression nameExpr of
+            Just present -> (present, True)
+            Nothing -> (nameExpr, False)
+      mBinder <- evaluateStaticIdentifierName evaluate stripped
+      when isOptional (maybe (Right ()) requirePublicOptionalBinder mBinder)
+      pure mBinder
+
 prepareDependentDeclarationBranchWith
   :: (Natural -> Interpreter)
   -> NonEmpty (StringTemplateInterpolation Expression)
   -> Either InterpretingError PreparedDependentDeclaration
-prepareDependentDeclarationBranchWith evaluateTarget parts = do
+prepareDependentDeclarationBranchWith evaluateTarget =
+  prepareDependentDeclarationBranchWithSlots
+    (\index -> prepareDependentSlotWith (evaluateTarget index))
+
+prepareDependentDeclarationBranchWithSlots
+  :: (Natural -> DependentSlot Expression -> Either InterpretingError PreparedDependentSlot)
+  -> NonEmpty (StringTemplateInterpolation Expression)
+  -> Either InterpretingError PreparedDependentDeclaration
+prepareDependentDeclarationBranchWithSlots evaluateSlot parts = do
   (compiled, (_, revCaptures)) <- runStateT (Strings.compileStringTemplate classify parts) (0, [])
   case (compiled, reverse revCaptures) of
     (Strings.StaticTemplateLiteral (Just literal), []) ->
@@ -52,9 +82,7 @@ prepareDependentDeclarationBranchWith evaluateTarget parts = do
       Strings.TemplateLiteralPiece <$> lift (Strings.validateDatraString literal)
     classify (TemplateInterpolation value) = do
       index <- state (\(i, cs) -> (i, (i + 1, cs)))
-      let DependentSlot name expressionValue = captureDescriptor value
-      schema <- lift (evaluateTarget index expressionValue)
-      let capture = prepareDependentSlot (simpleIdentifierStringText <$> name) schema
+      capture <- lift (evaluateSlot index (captureDescriptor value))
       state (\(i, cs) -> ((), (i, capture : cs)))
       pure (Strings.TemplateCapturePiece
         (preparedDependentSlotTarget capture)

@@ -6,7 +6,7 @@
 module DatraLanguage.SlotIndex
   ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, slotOffset, slotDelta
   , slotSpanStart, slotSpanEnd, makeSlotSpan, slotSpanCovers, subSlotSpan
-  , indexedSlots, listSlotAt
+  , indexedSlots, listSlotAt, matchingSlotIndices
   ) where
 
 import Data.List (genericDrop)
@@ -62,3 +62,7 @@ listSlotAt :: Integral n => n -> [a] -> Maybe a
 listSlotAt idx xs
   | idx < 0 = Nothing
   | otherwise = listToMaybe (genericDrop idx xs)
+
+matchingSlotIndices :: (a -> Bool) -> [a] -> [SlotIndex tag]
+matchingSlotIndices predicate items =
+  [index | (index, item) <- indexedSlots items, predicate item]

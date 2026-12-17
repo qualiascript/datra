@@ -3,13 +3,16 @@
 -- defaults erased, then replaces only the slots it supplies.
 module Evaluation.Overload
   ( ArgumentSchema
+  , CompiledOrdinarySlot (..)
   , GenericArgumentBinder
   , genericArgumentBinder
   , genericArgumentBinderPosition
-  , genericArgumentBinderNames
+  , genericArgumentBinderName
   , genericArgumentBinderOptional
   , argumentSchemaFromValue
   , argumentSlotSchema
+  , argumentSlotSchemaWithExpression
+  , argumentSchemaOrdinarySlots
   , prepareDependentSlot
   , preparedDependentSlotArgumentSchema
   , preparedDependentSlotsArgumentSchema
@@ -29,7 +32,6 @@ module Evaluation.Overload
   , argumentSchemaPositionalDomain
   , argumentSchemaVariadicElementType
   , argumentSchemaValuesComplete
-  , optionalArgumentSlot
   , argumentValuesComplete
   , suppliedArgumentValue
   , foliageArgumentValuesComplete
@@ -48,7 +50,9 @@ import Control.Monad (foldM)
 import Control.Monad.Trans.State.Strict (State, evalState, state)
 import Data.Foldable (traverse_)
 import Data.List (find, nub, nubBy, permutations, sortOn)
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, isNothing)
+import DatraLanguage.AST (Expression)
+import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
 import DatraTypes.FunctionType (GenericBinder (..))
 import DatraOrdinal
   ( finiteOrdinal
@@ -59,7 +63,7 @@ import DatraOrdinal
   , ordinalGTE
   , ordinalLTE
   )
-import DatraLanguage.Identifier (isPrivateIdentifier)
+import DatraTypes.Strings.Internal.Lang (nonEmptyLangIsSubset)
 import Evaluation.Arguments
   ( argumentRows
   , makeArgumentativeMap
@@ -82,10 +86,10 @@ import Evaluation.Error
   , OverloadFailure (..)
   )
 import Evaluation.Identifier
-  ( identifierAsArgumentType
-  , identifierIsPrivate
-  , identifierMember
-  , simpleIdentifierTypeValue
+  ( binderNameAdmitsSupplied
+  , binderNameTypeValue
+  , identifierFixedNames
+  , makeBinderName
   )
 import Evaluation.Map
   ( concatenateValues
@@ -108,11 +112,11 @@ import Numeric.Natural (Natural)
 data GenericArgumentBinder = GenericArgumentBinder
   { genericArgumentBinderPosition :: Int
   , genericArgumentBinderOptional :: Bool
-  , genericArgumentBinderNames :: NonEmptyStringLang
+  , genericArgumentBinderName :: BinderName
   }
 
 genericArgumentBinder
-  :: GenericBinder NonEmptyStringLang
+  :: GenericBinder BinderName
   -> Bool
   -> GenericArgumentBinder
 genericArgumentBinder binder optional = GenericArgumentBinder
@@ -121,23 +125,33 @@ genericArgumentBinder binder optional = GenericArgumentBinder
   (genericBinderNames binder)
 
 genericIdentifierType :: GenericArgumentBinder -> InterpretedValue -> InterpretedValue
-genericIdentifierType = identifierAsArgumentType . genericArgumentBinderNames
+genericIdentifierType = binderNameTypeValue . genericArgumentBinderName
 
 genericArgumentBinderIsInferred :: GenericArgumentBinder -> Bool
 genericArgumentBinderIsInferred binder =
-  identifierIsPrivate (genericArgumentBinderNames binder)
+  binderNamePrivacy (genericArgumentBinderName binder) == PrivateName
     && not (genericArgumentBinderOptional binder)
+
+-- | One ordinary (non-generic) parameter slot keyed by its normalized slot
+-- index, retaining its optional written annotation expression for telescope
+-- validation and @^T@ protection without re-parsing domain ASTs or touching names.
+data CompiledOrdinarySlot = CompiledOrdinarySlot
+  { ordinarySlotIndex :: !ParameterSlotIndex
+  , ordinarySlotName :: !(Maybe BinderName)
+  , ordinarySlotAnnotation :: !(Maybe Expression)
+  }
 
 data ArgumentSchema
   = ArgumentSlotSchema
-      Int
-      (Maybe String)
+      ParameterSlotIndex
+      (Maybe BinderName)
       Bool
       Bool
       InterpretedValue
+      (Maybe Expression)
       (Maybe InterpretedValue)
   | GenericArgumentSlotSchema
-      Int GenericArgumentBinder InterpretedValue
+      ParameterSlotIndex GenericArgumentBinder InterpretedValue
   | GenericEvidenceArgumentSchema [Int] ArgumentSchema
   | OrderedArgumentSchema Natural [ArgumentSchema]
   | UnorderedArgumentSchema [ArgumentSchema]
@@ -146,13 +160,14 @@ data ArgumentSchema
   | EmptyArgumentSchema
 
 data Slot = Slot
-  { slotIndex :: Int
-  , slotName :: Maybe String
+  { slotIndex :: ParameterSlotIndex
+  , slotName :: Maybe BinderName
   , slotOptionalName :: Bool
   , slotDependentBinder :: Bool
   , slotGenericBinder :: Maybe GenericArgumentBinder
   , slotEvidenceBinders :: [Int]
   , slotAnnotation :: InterpretedValue
+  , slotAnnotationExpression :: Maybe Expression
   , slotDefault :: Maybe InterpretedValue
   }
 
@@ -173,7 +188,7 @@ slotRouting slot =
     Nothing -> case slotName slot of
       Nothing -> UnnamedSlot
       Just name
-        | isPrivateIdentifier name -> PrivatePositionalSlot
+        | binderNamePrivacy name == PrivateName -> PrivatePositionalSlot
         | slotOptionalName slot -> OptionalNamedSlot
         | otherwise -> RequiredNamedSlot
 
@@ -193,7 +208,7 @@ slotIsPrivatePositional slot =
 -- 'Nothing' records an explicit positional @*@.  Keeping it distinct from an
 -- absent entry lets complete calls diagnose a skipped required slot while
 -- partial overload expressions may still leave that slot as a type.
-type Replacements = [(Int, Maybe InterpretedValue)]
+type Replacements = [(ParameterSlotIndex, Maybe InterpretedValue)]
 
 -- | Overload the defaults and supplied values in a runtime value. Missing
 -- non-defaulted slots remain types, which makes the operator useful for
@@ -223,7 +238,7 @@ safeOverloadValues templateValue supplied = do
 
 preserveDefault
   :: [Slot]
-  -> (Int, Maybe InterpretedValue)
+  -> (ParameterSlotIndex, Maybe InterpretedValue)
   -> Either InterpretingError ()
 preserveDefault slots (index, replacement) =
   case replacement of
@@ -242,7 +257,7 @@ preserveDefault slots (index, replacement) =
 overloadValuesComplete
   :: InterpretedValue
   -> InterpretedValue
-  -> Either InterpretingError (InterpretedValue, [(String, InterpretedValue)])
+  -> Either InterpretingError (InterpretedValue, [MatchedNamedBinding])
 overloadValuesComplete templateValue =
   overloadArgumentSchemaComplete (argumentSchemaFromValue templateValue)
 
@@ -389,7 +404,7 @@ matchInputs slots inputs =
 -- positional pass.  Erase it before collecting several remaining inputs into
 -- one variadic slot; otherwise the grouped value still carries labels and
 -- cannot inhabit an ordinary sequence such as @List T@.
-positionalInput :: (String -> Bool) -> InterpretedValue -> Maybe InterpretedValue
+positionalInput :: (NonEmptyStringLang -> Bool) -> InterpretedValue -> Maybe InterpretedValue
 positionalInput acceptsName input =
   case suppliedValue input of
     (Nothing, value) -> positionalContents acceptsName value
@@ -397,7 +412,7 @@ positionalInput acceptsName input =
       | not (acceptsName name) -> positionalContents acceptsName value
       | otherwise -> Nothing
 
-positionalContents :: (String -> Bool) -> InterpretedValue -> Maybe InterpretedValue
+positionalContents :: (NonEmptyStringLang -> Bool) -> InterpretedValue -> Maybe InterpretedValue
 positionalContents acceptsName value =
   case interpretedForm value of
     CoalizationForm operand -> positionalContents acceptsName operand
@@ -410,7 +425,7 @@ positionalContents acceptsName value =
         <$> traverse (positionalInput acceptsName) members
     _ -> Just value
 
-slotsAcceptName :: [Slot] -> String -> Bool
+slotsAcceptName :: [Slot] -> NonEmptyStringLang -> Bool
 slotsAcceptName slots name = any accepts slots
   where
     accepts slot = case slotRouting slot of
@@ -418,13 +433,13 @@ slotsAcceptName slots name = any accepts slots
       OptionalNamedSlot -> slotAcceptsName name slot
       _ -> False
 
-slotAcceptsName :: String -> Slot -> Bool
+slotAcceptsName :: NonEmptyStringLang -> Slot -> Bool
 slotAcceptsName name slot =
   case slotGenericBinder slot of
-    Just binder -> identifierMember name (genericArgumentBinderNames binder)
-    Nothing -> slotName slot == Just name
+    Just binder -> binderNameAdmitsSupplied (genericArgumentBinderName binder) name
+    Nothing -> maybe False (`binderNameAdmitsSupplied` name) (slotName slot)
 
-matchSlot :: (String -> Bool) -> Slot -> InterpretedValue -> Maybe InterpretedValue
+matchSlot :: (NonEmptyStringLang -> Bool) -> Slot -> InterpretedValue -> Maybe InterpretedValue
 matchSlot acceptsName slot input = do
   case slotRouting slot of
     PrivatePositionalSlot ->
@@ -476,7 +491,7 @@ matchSlotValue slot input = case specifySlot input annotation of
       UnnamedSlot -> contextuallySpecifyValues
       _ -> specifyValues
 
-suppliedValue :: InterpretedValue -> (Maybe String, InterpretedValue)
+suppliedValue :: InterpretedValue -> (Maybe NonEmptyStringLang, InterpretedValue)
 suppliedValue value =
   case interpretedForm value of
     CoalizationForm operand ->
@@ -487,11 +502,11 @@ suppliedValue value =
   where
     ordinary =
       case optionalNamedParts value of
-        Just (name, _, Just supplied) -> (Just name, supplied)
+        Just (sourceNames, _, _, Just supplied) -> (Just sourceNames, supplied)
         _ ->
           case namedParts value of
-            Just (name, annotation, supplied) ->
-              (Just name, maybe annotation id supplied)
+            Just (sourceNames, _, annotation, supplied) ->
+              (Just sourceNames, maybe annotation id supplied)
             Nothing -> (Nothing, value)
 
 -- | Observe the routing name and underlying value of one supplied argument.
@@ -499,7 +514,7 @@ suppliedValue value =
 -- before splitting the generic prefix from its dependent fibre.
 suppliedArgumentValue
   :: InterpretedValue
-  -> (Maybe String, InterpretedValue)
+  -> (Maybe NonEmptyStringLang, InterpretedValue)
 suppliedArgumentValue = suppliedValue
 
 suppliedAsNamedIdentifier :: InterpretedValue -> Bool
@@ -508,21 +523,22 @@ suppliedAsNamedIdentifier value =
     AssignmentForm _ -> True
     _ -> case interpretedSemanticResult value of
       CanonicalAssignment {} -> True
-      CanonicalSimpleIdentifierType {} -> True
+      CanonicalDependentArgumentType {} -> True
       _ -> False
 
 argumentSlot
-  :: Int
-  -> Maybe String
+  :: ParameterSlotIndex
+  -> Maybe BinderName
   -> Bool
   -> Bool
   -> InterpretedValue
+  -> Maybe Expression
   -> Maybe InterpretedValue
   -> Slot
-argumentSlot index name optional dependent annotation defaultValue =
-  Slot index name optional dependent Nothing [] annotation defaultValue
+argumentSlot index name optional dependent annotation annotationExpr defaultValue =
+  Slot index name optional dependent Nothing [] annotation annotationExpr defaultValue
 
-genericSlot :: Int -> GenericArgumentBinder -> InterpretedValue -> Slot
+genericSlot :: ParameterSlotIndex -> GenericArgumentBinder -> InterpretedValue -> Slot
 genericSlot index binder annotation =
   Slot
     index
@@ -532,6 +548,7 @@ genericSlot index binder annotation =
     (Just binder)
     []
     annotation
+    Nothing
     (if genericArgumentBinderIsInferred binder then Just annotation else Nothing)
 
 withEvidenceBinders :: [Int] -> Slot -> Slot
@@ -543,8 +560,8 @@ templateSlots :: ArgumentSchema -> [Slot]
 templateSlots = slots
   where
     slots template = case template of
-      ArgumentSlotSchema index name optional dependent annotation defaultValue ->
-        [argumentSlot index name optional dependent annotation defaultValue]
+      ArgumentSlotSchema index name optional dependent annotation annotationExpr defaultValue ->
+        [argumentSlot index name optional dependent annotation annotationExpr defaultValue]
       GenericArgumentSlotSchema index binder annotation ->
         [genericSlot index binder annotation]
       GenericEvidenceArgumentSchema binderIds child ->
@@ -563,8 +580,8 @@ templateSlotOrders :: ArgumentSchema -> [[Slot]]
 templateSlotOrders = orders
   where
     orders template = case template of
-      ArgumentSlotSchema index name optional dependent annotation defaultValue ->
-        [[argumentSlot index name optional dependent annotation defaultValue]]
+      ArgumentSlotSchema index name optional dependent annotation annotationExpr defaultValue ->
+        [[argumentSlot index name optional dependent annotation annotationExpr defaultValue]]
       GenericArgumentSlotSchema index binder annotation
         | genericArgumentBinderIsInferred binder -> [[]]
         | otherwise -> [[genericSlot index binder annotation]]
@@ -583,24 +600,24 @@ templateSlotOrders = orders
       EmptyArgumentSchema -> [[]]
     combine children = map concat (sequence (map orders children))
 
-nextSlotIndex :: State Int Int
-nextSlotIndex = state (\next -> (next, next + 1))
+nextSlotIndex :: State ParameterSlotIndex ParameterSlotIndex
+nextSlotIndex = state (\next -> (next, nextSlot next))
 
-namedSlotFromValue :: InterpretedValue -> Maybe (State Int ArgumentSchema)
+namedSlotFromValue :: InterpretedValue -> Maybe (State ParameterSlotIndex ArgumentSchema)
 namedSlotFromValue current =
   case optionalNamedParts current of
-    Just (name, annotation, defaultValue) -> Just $ do
+    Just (_, targetNames, annotation, defaultValue) -> Just $ do
       index <- nextSlotIndex
-      pure (ArgumentSlotSchema index (Just name) True False annotation defaultValue)
+      pure (ArgumentSlotSchema index (Just (makeBinderName targetNames)) True False annotation Nothing defaultValue)
     Nothing ->
       case namedParts current of
-        Just (name, annotation, defaultValue) -> Just $ do
+        Just (_, targetNames, annotation, defaultValue) -> Just $ do
           index <- nextSlotIndex
-          pure (ArgumentSlotSchema index (Just name) False False annotation defaultValue)
+          pure (ArgumentSlotSchema index (Just (makeBinderName targetNames)) False False annotation Nothing defaultValue)
         Nothing -> Nothing
 
 argumentSchemaFromValue :: InterpretedValue -> ArgumentSchema
-argumentSchemaFromValue value = evalState (fromValue value) 0
+argumentSchemaFromValue value = evalState (fromValue value) zeroSlot
   where
     fromValue current = maybe (fromComposite current) id (namedSlotFromValue current)
     fromComposite current =
@@ -624,7 +641,7 @@ argumentSchemaFromValue value = evalState (fromValue value) 0
         Nothing -> positionalSlot current
     positionalSlot current = do
       index <- nextSlotIndex
-      pure (ArgumentSlotSchema index Nothing False False current Nothing)
+      pure (ArgumentSlotSchema index Nothing False False current Nothing Nothing)
     fromProjected current
       | isEmptyMap current = pure EmptyArgumentSchema
       | CoalizationForm operand <- interpretedForm current = fromValue operand
@@ -633,13 +650,13 @@ argumentSchemaFromValue value = evalState (fromValue value) 0
     directSlot current = maybe (positionalSlot current) id (namedSlotFromValue current)
 
 normalizeArgumentSchema :: ArgumentSchema -> ArgumentSchema
-normalizeArgumentSchema schema = evalState (go schema) 0
+normalizeArgumentSchema schema = evalState (go schema) zeroSlot
   where
     go current =
       case current of
-        ArgumentSlotSchema _ name optional dependent annotation defaultValue -> do
+        ArgumentSlotSchema _ name optional dependent annotation annotationExpr defaultValue -> do
           index <- nextSlotIndex
-          pure (ArgumentSlotSchema index name optional dependent annotation defaultValue)
+          pure (ArgumentSlotSchema index name optional dependent annotation annotationExpr defaultValue)
         GenericArgumentSlotSchema _ binder annotation -> do
           index <- nextSlotIndex
           pure (GenericArgumentSlotSchema index binder annotation)
@@ -656,16 +673,36 @@ normalizeArgumentSchema schema = evalState (go schema) 0
         EmptyArgumentSchema -> pure EmptyArgumentSchema
 
 argumentSlotSchema
-  :: Maybe String
+  :: Maybe BinderName
   -> Bool
   -> InterpretedValue
   -> Maybe InterpretedValue
   -> ArgumentSchema
 argumentSlotSchema name optional annotation defaultValue =
-  ArgumentSlotSchema 0 name optional False annotation defaultValue
+  ArgumentSlotSchema zeroSlot name optional False annotation Nothing defaultValue
+
+argumentSlotSchemaWithExpression
+  :: Maybe BinderName
+  -> Bool
+  -> InterpretedValue
+  -> Expression
+  -> Maybe InterpretedValue
+  -> ArgumentSchema
+argumentSlotSchemaWithExpression name optional annotation annotationExpr defaultValue =
+  ArgumentSlotSchema zeroSlot name optional False annotation (Just annotationExpr) defaultValue
+
+argumentSchemaOrdinarySlots :: ArgumentSchema -> [CompiledOrdinarySlot]
+argumentSchemaOrdinarySlots schema =
+  [ CompiledOrdinarySlot
+      (slotIndex slot)
+      (slotName slot)
+      (slotAnnotationExpression slot)
+  | slot <- templateSlots (normalizeArgumentSchema schema)
+  , isNothing (slotGenericBinder slot)
+  ]
 
 prepareDependentSlot
-  :: Maybe String
+  :: Maybe BinderName
   -> InterpretedValue
   -> PreparedDependentSlot
 prepareDependentSlot name target = PreparedDependentSlot
@@ -679,13 +716,14 @@ preparedDependentSlotArgumentSchema
   -> ArgumentSchema
 preparedDependentSlotArgumentSchema optional slot =
   ArgumentSlotSchema
-    0
+    zeroSlot
     (preparedDependentSlotName slot)
     optional
     (case preparedDependentSlotName slot of
       Just _ -> True
       Nothing -> False)
     (preparedDependentSlotTarget slot)
+    Nothing
     Nothing
 
 preparedDependentSlotsArgumentSchema
@@ -697,7 +735,7 @@ preparedDependentSlotsArgumentSchema = orderedArgumentSchema 2
 data PreparedDependentSlotApplication = PreparedDependentSlotApplication
   { preparedDependentSlotAggregate :: InterpretedValue
   , preparedDependentSlotValues :: [InterpretedValue]
-  , preparedDependentSlotBindings :: [(String, InterpretedValue)]
+  , preparedDependentSlotBindings :: [MatchedNamedBinding]
   }
 
 prepareDependentSlotApplication
@@ -725,11 +763,14 @@ prepareDependentSlotWitnesses
   -> [InterpretedValue]
   -> Either InterpretingError PreparedDependentSlotApplication
 prepareDependentSlotWitnesses captures supplied = do
-  let slots = templateSlots schema
+  let slots = templateSlots (normalizeArgumentSchema schema)
   completed <- align slots supplied
   let members = zipWith namedSlotValue slots completed
   pure (PreparedDependentSlotApplication (bodyAggregate schema members) members
-    [(name, value) | (slot, value) <- zip slots completed, Just name <- [slotName slot]])
+    [ MatchedNamedBinding (slotIndex slot) name value
+    | (slot, value) <- zip slots completed
+    , Just name <- [slotName slot]
+    ])
   where
     schema = preparedDependentSlotsArgumentSchema captures
     align [] [] = Right []
@@ -743,7 +784,7 @@ genericArgumentSlotSchema
   -> InterpretedValue
   -> ArgumentSchema
 genericArgumentSlotSchema binder annotation =
-  GenericArgumentSlotSchema 0 binder annotation
+  GenericArgumentSlotSchema zeroSlot binder annotation
 
 genericEvidenceArgumentSchema
   :: [Int]
@@ -779,7 +820,7 @@ projectedArgumentSchema target
   | hasDependentArgumentFamily target = ProjectedArgumentSchema target
   | otherwise = argumentSchemaFromValue target
 
-argumentSchemaBindings :: ArgumentSchema -> [(String, InterpretedValue)]
+argumentSchemaBindings :: ArgumentSchema -> [(BinderName, InterpretedValue)]
 argumentSchemaBindings schema =
   [(name, slotAnnotation slot) | slot <- templateSlots schema, Just name <- [slotName slot]]
 
@@ -804,9 +845,9 @@ argumentSchemaDomain schema =
         Nothing -> Left (OverloadError OverloadNoMatch)
     ordinary current =
       case current of
-        ArgumentSlotSchema _ Nothing _ _ annotation _ -> pure annotation
-        ArgumentSlotSchema _ (Just name) optional _ annotation _ -> do
-          let named = simpleIdentifierTypeValue name annotation
+        ArgumentSlotSchema _ Nothing _ _ annotation _ _ -> pure annotation
+        ArgumentSlotSchema _ (Just name) optional _ annotation _ _ -> do
+          let named = binderNameTypeValue name annotation
           if optional then makeEitherValue named annotation else pure named
         GenericArgumentSlotSchema _ binder annotation -> do
           let named = genericIdentifierType binder annotation
@@ -888,7 +929,7 @@ projectedBodyDomain target =
 namedSlotValue :: Slot -> InterpretedValue -> InterpretedValue
 namedSlotValue slot value = case slotGenericBinder slot of
   Just binder -> genericIdentifierType binder value
-  Nothing -> maybe value (`simpleIdentifierTypeValue` value) (slotName slot)
+  Nothing -> maybe value (`binderNameTypeValue` value) (slotName slot)
 
 argumentSchemaBodyValues
   :: ArgumentSchema -> InterpretedValue
@@ -915,7 +956,7 @@ argumentSchemaBodyValues schema supplied = case schema of
 bodyAggregate :: ArgumentSchema -> [InterpretedValue] -> InterpretedValue
 bodyAggregate schema values =
   case schema of
-    ArgumentSlotSchema _ Nothing _ _ _ _ -> makeAtlasMap 2 values
+    ArgumentSlotSchema _ Nothing _ _ _ _ _ -> makeAtlasMap 2 values
     GenericEvidenceArgumentSchema _ child -> bodyAggregate child values
     _ -> packPositionalAggregate values
 
@@ -1125,7 +1166,7 @@ foliageArgumentValuesCompleteWith complete family supplied = do
 overloadArgumentSchemaComplete
   :: ArgumentSchema
   -> InterpretedValue
-  -> Either InterpretingError (InterpretedValue, [(String, InterpretedValue)])
+  -> Either InterpretingError (InterpretedValue, [MatchedNamedBinding])
 overloadArgumentSchemaComplete schema supplied = do
   (prepared, bindings) <- overloadArgumentSchemaCompleteWithTrustedGenerics
     (\_ annotation _ _ -> Right annotation)
@@ -1193,7 +1234,8 @@ overloadArgumentSchemaCompleteWithTrustedGenerics
                 named
             Nothing -> case slotName slot of
               Just selected ->
-                MatchedArgumentBindings generics ((selected, value) : named)
+                MatchedArgumentBindings generics
+                  (MatchedNamedBinding (slotIndex slot) selected value : named)
               Nothing -> MatchedArgumentBindings generics named
         align _ _ = Left (OverloadError OverloadNoMatch)
     trustedBindingValue slot fallback =
@@ -1367,49 +1409,38 @@ argumentSchemaValidationArgument schema prepared =
 
 optionalNamedParts
   :: InterpretedValue
-  -> Maybe (String, InterpretedValue, Maybe InterpretedValue)
+  -> Maybe (NonEmptyStringLang, NonEmptyStringLang, InterpretedValue, Maybe InterpretedValue)
 optionalNamedParts value = do
   alternatives <-
     case interpretedForm value of
       EitherForm eitherValue -> Just eitherValue
       _ -> Nothing
-  parts@(_, annotation, _) <-
+  parts@(_, _, annotation, _) <-
     namedParts (evaluatedEitherLeft alternatives)
   if valuesProveEqual annotation (evaluatedEitherRight alternatives)
     then Just parts
     else Nothing
 
--- | Observe an optional identifier slot without exposing its internal Either
--- representation across the DatraTypes boundary.
-optionalArgumentSlot :: InterpretedValue -> Maybe (String, InterpretedValue)
-optionalArgumentSlot value = do
-  (name, annotation, _) <- optionalNamedParts value
-  pure (name, annotation)
-
 namedParts
   :: InterpretedValue
-  -> Maybe (String, InterpretedValue, Maybe InterpretedValue)
+  -> Maybe (NonEmptyStringLang, NonEmptyStringLang, InterpretedValue, Maybe InterpretedValue)
 namedParts value =
   case interpretedForm value of
     DependentArgumentTypeForm identifier -> do
-      name <- simpleName (evaluatedIdentifierDependency identifier)
-      pure (name, evaluatedIdentifierUnderlying identifier, Nothing)
+      names <- identifierFixedNames identifier
+      pure (names, names, evaluatedIdentifierUnderlying identifier, Nothing)
     AssignmentForm specification -> specificationParts specification
     SpecificationForm specification -> specificationParts specification
     _ -> Nothing
   where
     specificationParts specification = do
-      (name, annotation, _) <-
+      (_, targetNames, annotation, _) <-
         namedParts (evaluatedSpecificationTarget specification)
-      (sourceName, supplied, _) <-
+      (sourceNames, _, supplied, _) <-
         namedParts (evaluatedSpecificationSourceValue specification)
-      if name == sourceName
-        then Just (name, annotation, Just supplied)
-        else Nothing
-    simpleName dependency =
-      case dependency of
-        SimpleIdentifierDependency name -> Just name
-        DependentArgumentDependency {} -> Nothing
+      case nonEmptyLangIsSubset sourceNames targetNames of
+        DecisionProved () -> Just (sourceNames, targetNames, annotation, Just supplied)
+        _ -> Nothing
 
 completeSlot
   :: Replacements
@@ -1439,7 +1470,7 @@ buildTemplate
   -> Either InterpretingError InterpretedValue
 buildTemplate replacements template =
   case template of
-    ArgumentSlotSchema index name optional dependent annotation defaultValue ->
+    ArgumentSlotSchema index name optional dependent annotation _ defaultValue ->
       buildSlot name optional dependent annotation
         (replacementAt index replacements <|> defaultValue)
     GenericArgumentSlotSchema index binder annotation ->
@@ -1459,7 +1490,7 @@ buildTemplate replacements template =
     ProjectedArgumentSchema target -> Right target
     EmptyArgumentSchema -> Right (makeAtlasMap 0 [])
 
-replacementAt :: Int -> Replacements -> Maybe InterpretedValue
+replacementAt :: ParameterSlotIndex -> Replacements -> Maybe InterpretedValue
 replacementAt index replacements =
   case lookup index replacements of
     Just (Just value) -> Just value
@@ -1481,7 +1512,7 @@ buildGenericSlot binder annotation supplied = do
     else Right present
 
 buildSlot
-  :: Maybe String
+  :: Maybe BinderName
   -> Bool
   -> Bool
   -> InterpretedValue
@@ -1492,13 +1523,13 @@ buildSlot Nothing _ _ annotation supplied =
 buildSlot (Just name) optional dependent annotation supplied = do
   present <-
     case supplied of
-      Nothing -> Right (simpleIdentifierTypeValue name annotation)
+      Nothing -> Right (binderNameTypeValue name annotation)
       Just value
-        | isPrivateIdentifier name && not dependent -> do
+        | binderNamePrivacy name == PrivateName && not dependent -> do
             _ <- specifyValues value annotation
-            Right (simpleIdentifierTypeValue name value)
+            Right (binderNameTypeValue name value)
       Just value ->
-        case assignIdentifierValues name annotation value of
+        case assignIdentifierValues (binderNameLanguage name) annotation value of
           Right assigned -> Right assigned
           Left _ -> do
             -- Some non-total values (notably functions and AST adapters) are
@@ -1506,7 +1537,7 @@ buildSlot (Just name) optional dependent annotation supplied = do
             -- identifier assignment. Preserve their name after validating the
             -- same annotation used during matching.
             _ <- specifyValues value annotation
-            Right (simpleIdentifierTypeValue name value)
+            Right (binderNameTypeValue name value)
   if optional
     then makeEitherValue present annotation
     else Right present

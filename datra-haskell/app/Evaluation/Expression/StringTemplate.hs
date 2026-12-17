@@ -6,7 +6,6 @@ import Control.Monad.Trans.State.Strict (evalState, state)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( Expression
-  , SimpleIdentifierString (..)
   , StringTemplateBody
   , StringTemplateInterpolation (..)
   , stringTemplateBodySegments
@@ -60,7 +59,7 @@ evaluateStringTemplate protection interpret body = do
 
     capturePart expression value =
       case captureDescriptor expression of
-        DependentSlot (Just (SimpleIdentifierString name)) _
+        DependentSlot (Just _) _
           | Just underlying <- identifierUnderlyingValue value ->
-              Strings.TemplateCapturePiece (simpleIdentifierTypeValue name underlying) underlying
+              Strings.TemplateCapturePiece value underlying
         _ -> Strings.TemplateCapturePiece value value

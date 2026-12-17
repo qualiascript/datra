@@ -15,6 +15,11 @@ module Evaluation.Value
   , primitiveDatraType
   , expressionBlockDatraType
   , datraTypeFamily
+  , NamePrivacy (..)
+  , BinderName (..)
+  , ParameterSlotTag
+  , ParameterSlotIndex
+  , MatchedNamedBinding (..)
   , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
@@ -66,11 +71,10 @@ module Evaluation.Value
   , EvaluatedValuedIntegerRange (..)
   , EvaluatedEither (..)
   , DependentArgumentIdentity (..)
-  , IdentifierDependency (..)
-  , identifierDependenciesCompatible
+  , identifierIdentitiesCompatible
   , IdentifierNameRule (..)
   , EvaluatedDependentArgumentType (..)
-  , evaluatedIdentifierDependency
+  , evaluatedIdentifierIdentity
   , valuesProveEqual
   , decideValueEquality
   , canonicalResultsProveEqual
@@ -133,7 +137,6 @@ module Evaluation.Value
   , appendNamedMapOrdinalAvailability
   , coalizeNamedMapView
   , coalizePreferredNamedMapView
-  , interpretedSimpleIdentifierName
   , InterpretedAtlasMapFederationPrimitive (..)
   , InterpretedAtlasMapFederation
   , IntegerLimit (..)
@@ -273,9 +276,11 @@ import DatraTypes.FunctionSource
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.ContextualRole (ContextualRole)
+import DatraLanguage.SlotIndex (SlotIndex)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
   , StringLang
+  , nonEmptyLangSingleLiteral
   )
 import DatraTypes.Strings.Internal.Template
   ( CompiledStringTemplate
@@ -283,7 +288,10 @@ import DatraTypes.Strings.Internal.Template
   , CompiledTemplateSegment (..)
   , compiledTemplateResultSegments
   )
-import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
+import DatraTypes.Strings.Internal.Text
+  ( NonEmptyDatraString
+  , nonEmptyStringToText
+  )
 import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
@@ -384,8 +392,7 @@ data EvaluatedEither = EvaluatedEither
   }
 
 data IdentifierNameRule
-  = LiteralIdentifierName String
-  | FixedIdentifierNames InterpretedValue
+  = FixedIdentifierNames NonEmptyStringLang
   | SourceIdentifierNames (Maybe Expression)
       (InterpretedValue -> Either InterpretingError InterpretedValue)
 
@@ -395,13 +402,11 @@ data EvaluatedDependentArgumentType = EvaluatedDependentArgumentType
   , evaluatedIdentifierUnderlying :: InterpretedValue
   }
 
-evaluatedIdentifierDependency :: EvaluatedDependentArgumentType -> IdentifierDependency
-evaluatedIdentifierDependency identifier = case evaluatedIdentifierNameRule identifier of
-  LiteralIdentifierName name -> SimpleIdentifierDependency name
-  FixedIdentifierNames names ->
-    DependentArgumentDependency (FixedIdentifierNameIdentity (interpretedSemanticResult names))
+evaluatedIdentifierIdentity :: EvaluatedDependentArgumentType -> DependentArgumentIdentity
+evaluatedIdentifierIdentity identifier = case evaluatedIdentifierNameRule identifier of
+  FixedIdentifierNames names -> FixedIdentifierNameIdentity names
   SourceIdentifierNames identity _ ->
-    DependentArgumentDependency (maybe OpaqueIdentifierNameIdentity SourceIdentifierNameIdentity identity)
+    maybe OpaqueIdentifierNameIdentity SourceIdentifierNameIdentity identity
 
 valuesProveEqual :: InterpretedValue -> InterpretedValue -> Bool
 valuesProveEqual left right =
@@ -477,9 +482,37 @@ data EvaluatedSpecification = EvaluatedSpecification
   , evaluatedSpecificationMember :: EvaluatedAtlasMapFederationMember
   }
 
+-- | Structural privacy attribute precomputed once when a binder or parameter
+-- name family is evaluated. Generic binding and slot-routing logic inspects
+-- this attribute instead of strings or underscores.
+data NamePrivacy
+  = PublicName
+  | PrivateName
+  deriving (Eq, Show)
+
+-- | Opaque evaluated binder namespace. Deliberately has no 'Eq' instance so
+-- generic binding, slot routing, and callers cannot compare binder names with
+-- raw equality and must use explicit semantic operations (overlap, subset,
+-- reference membership, or slot-index identity).
+data BinderName = BinderName
+  { binderNameLanguage :: !NonEmptyStringLang
+  , binderNamePrivacy :: !NamePrivacy
+  }
+  deriving (Show)
+
+data ParameterSlotTag
+
+type ParameterSlotIndex = SlotIndex ParameterSlotTag
+
+data MatchedNamedBinding = MatchedNamedBinding
+  { matchedBindingSlotIndex :: !ParameterSlotIndex
+  , matchedBindingName :: !BinderName
+  , matchedBindingValue :: !InterpretedValue
+  }
+
 data MatchedArgumentBindings = MatchedArgumentBindings
   { matchedGenericBindings :: [(Int, InterpretedValue)]
-  , matchedNamedBindings :: [(String, InterpretedValue)]
+  , matchedNamedBindings :: [MatchedNamedBinding]
   }
 
 instance Semigroup MatchedArgumentBindings where
@@ -551,19 +584,19 @@ functionSyntaxEquivalent left right =
 
 evaluatedInputSemantics
   :: ScopedDependentDeclaration
-  -> Maybe (IdentifierExpression Expression, [DeclarationModifier], ValueSemantics)
+  -> Maybe (Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)
 evaluatedInputSemantics scoped = do
   let binding = scopedDeclarationBinding scoped
   case dependentDeclarationBindingImplementation binding of
     EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
       Just
-        ( dependentDeclarationBindingHead binding
+        ( Right (dependentDeclarationBindingHead binding)
         , dependentDeclarationBindingModifiers binding
         , interpretedSemantics value
         )
-    BoundEvaluatedValue value ->
+    BoundEvaluatedValue names value ->
       Just
-        ( dependentDeclarationBindingHead binding
+        ( Left names
         , dependentDeclarationBindingModifiers binding
         , interpretedSemantics value
         )
@@ -860,7 +893,7 @@ nativeDependentDeclarationBranchSemantics hook branch =
       CompiledTemplateLiteral literal -> Left literal
       CompiledTemplateCapture index _ _ -> Right index
     captures =
-      [ ( preparedDependentSlotName capture
+      [ ( binderNameLanguage <$> preparedDependentSlotName capture
         , interpretedSemantics (preparedDependentSlotTarget capture)
         , interpretedSemantics (preparedDependentSlotPositionalDomain capture)
         )
@@ -1004,7 +1037,7 @@ data NamedMember = NamedMember
 -- dependent-argument schema compiler. The target remains the semantic type;
 -- its positional domain is derived once and retained as evidence.
 data PreparedDependentSlot = PreparedDependentSlot
-  { preparedDependentSlotName :: Maybe String
+  { preparedDependentSlotName :: Maybe BinderName
   , preparedDependentSlotTarget :: InterpretedValue
   , preparedDependentSlotPositionalDomain :: InterpretedValue
   }
@@ -1216,10 +1249,9 @@ data DependentDeclarationImplementation
   = SourceDependentDeclarationImplementation Expression
   | EvaluatedDependentDeclarationImplementation
       EvaluatedDependentDeclarationImplementation
-  | BoundEvaluatedValue InterpretedValue
+  | BoundEvaluatedValue NonEmptyStringLang InterpretedValue
   | DeclarationCaptureParameter
-  | BoundDeclarationSyntax Scope Expression
-  | BoundGenericWitness NonEmptyStringLang InterpretedValue
+  | BoundDeclarationSyntax NonEmptyStringLang Scope Expression
 
 -- | The head, modifiers, and implementation carried by a declaration.
 data DependentDeclarationBinding = DependentDeclarationBinding
@@ -1331,29 +1363,6 @@ newtype NamedMapView = NamedMapView
   { namedMapProjection :: NamedMapProjection
   }
 
--- | Recover a simple declaration name from its identifier value. The name is
--- already represented by the first slot, so lookup does not need a parallel
--- metadata record.
-interpretedSimpleIdentifierName :: InterpretedValue -> Maybe String
-interpretedSimpleIdentifierName value =
-  case interpretedForm value of
-    DependentArgumentTypeForm identifier -> dependencyName identifier
-    AssignmentForm specification ->
-      interpretedSimpleIdentifierName (evaluatedSpecificationTarget specification)
-    SpecificationForm specification ->
-      interpretedSimpleIdentifierName (evaluatedSpecificationTarget specification)
-    _ -> semanticName (interpretedSemantics value)
-  where
-    dependencyName identifier =
-      case evaluatedIdentifierDependency identifier of
-        SimpleIdentifierDependency name -> Just name
-        DependentArgumentDependency {} -> Nothing
-    semanticName semantics = case semantics of
-      AssignmentSemantics name _ _ -> Just name
-      DependentArgumentTypeSemantics
-          (SimpleIdentifierDependency name) _ _ -> Just name
-      _ -> Nothing
-
 namedMapView
   :: Ordinal
   -> (Ordinal -> Either InterpretingError (Maybe NamedMember))
@@ -1419,7 +1428,7 @@ namedMapViewForValue :: InterpretedValue -> Maybe NamedMapView
 namedMapViewForValue value =
   case interpretedNamedMapView value of
     Just view -> Just view
-    Nothing -> case interpretedSimpleIdentifierName value of
+    Nothing -> case singleLiteralName value of
       Just name -> Just (namedMapView (finiteOrdinal 1) memberAt memberByName)
         where
           member = NamedMember name value
@@ -1428,6 +1437,18 @@ namedMapViewForValue value =
           memberByName candidate =
             Right (if candidate == name then Just member else Nothing)
       Nothing -> Nothing
+  where
+    singleLiteralName candidate = case interpretedForm candidate of
+      DependentArgumentTypeForm identifier -> case evaluatedIdentifierNameRule identifier of
+        FixedIdentifierNames names -> nonEmptyStringToText <$> nonEmptyLangSingleLiteral names
+        _ -> Nothing
+      AssignmentForm specification -> singleLiteralName (evaluatedSpecificationTarget specification)
+      SpecificationForm specification -> singleLiteralName (evaluatedSpecificationTarget specification)
+      _ -> case interpretedSemantics candidate of
+        AssignmentSemantics names _ _ -> nonEmptyStringToText <$> nonEmptyLangSingleLiteral names
+        DependentArgumentTypeSemantics (FixedIdentifierNameIdentity names) _ _ ->
+          nonEmptyStringToText <$> nonEmptyLangSingleLiteral names
+        _ -> Nothing
 
 appendNamedMapViews :: NamedMapView -> NamedMapView -> NamedMapView
 appendNamedMapViews left right = NamedMapView (appendNamedMapProjections

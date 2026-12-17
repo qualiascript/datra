@@ -43,7 +43,7 @@ import Evaluation.Function
 import Evaluation.Identifier (interpretIdentifierExpression)
 import Evaluation.Identifier qualified as Identifier
 import Evaluation.Scope
-import Evaluation.Scope.Contextual (extendContextualScope)
+import Evaluation.Scope.Contextual (extendContextualScope, isolateContextualScope)
 import Evaluation.Scope.Frame (admitDeclarationFrame)
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
@@ -384,8 +384,14 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
         Nothing -> binary accessValues mapOperand insertionOperand
     optionalName
       | Just (present, missing) <-
-          optionalIdentifierExpression optionalName ->
-            binary eitherValue present missing
+          optionalIdentifierExpression optionalName -> do
+            presentValue <- interpretAt 0 present
+            missingValue <- interpretAt 1 missing
+            runProtected2 protection presentValue missingValue $ \actualPresent actualMissing -> do
+              case identifierNameLang actualPresent of
+                Just names -> requireNonPrivateOptionalName names
+                Nothing -> Right ()
+              eitherValue actualPresent actualMissing
     MapSpecification sourceOperand (DependentArgument name Nothing) -> do
       source <- interpret sourceOperand
       runProtected1 protection source $ \actualSource -> do
@@ -433,8 +439,12 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
         protection
         (\supplied -> evalInContextualContinuationScopeWith
           (childEvaluationIdentity 0 identity)
-          ContextualIt (Right supplied)
+          ContextualIt supplied
           scope resolving)
+        (\supplied -> evalInContextualContinuationScopeWith
+          (childEvaluationIdentity 0 identity)
+          ContextualIt supplied
+          (isolateContextualScope [] scope) resolving)
     unary operation operand = do
       value <- interpret operand
       runProtected1 protection value operation

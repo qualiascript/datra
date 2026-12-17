@@ -28,7 +28,6 @@ import DatraLanguage.Diagnostics (Located)
 import DatraLanguage.Diagnostics.Application
   ( ParseFailure (DatraSourceParseFailure) )
 import DatraLanguage.Identifier (isIdentifierCharacter)
-import DatraLanguage.Scoping (hasPrivateStaticIdentifier)
 import Parsing.Common (bareIdentifierToken, located)
 import StringParsing (standardStringToken)
 import Text.Megaparsec
@@ -163,7 +162,6 @@ astGenericArgument polarity expressionValue bound = do
   (name, optionalName) <- case expressionValue of
     OptionalType inner -> (, True) <$> nameExpression inner
     target -> (, False) <$> nameExpression target
-  guard (not (optionalName && hasPrivateStaticIdentifier name))
   pure GenericArgument
     { genericArgumentPolarity = polarity
     , genericArgumentName = name

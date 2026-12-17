@@ -10,23 +10,20 @@ module DatraLanguage.Scoping
   , providerChildScope
   , staticIdentifierNames
   , declarationStaticNames
-  , hasPrivateStaticIdentifier
   , declarationCaptureNames
+  , declarationCaptureHeads
   , dependentArgumentParts
-  , staticDependentArgument
   , domainGenericStaticNames
   , domainParameterNames
   , traverseScopedDeclaration
   , traverseScopedExpressionChildren
   ) where
 
-import Control.Applicative ((<|>))
 import Data.List (nub)
 import qualified Data.List.NonEmpty as NonEmpty
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration (ContextualRole (..))
 import DatraLanguage.DependentDeclaration (identifierExpressionBranches)
-import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraLanguage.IdentifierExpression (traverseIdentifierExpression)
 
 -- | Scope additions introduced by an AST node for one of its direct children.
@@ -73,11 +70,6 @@ declarationStaticNames
   -> [SimpleIdentifierString]
 declarationStaticNames = staticIdentifierNames . dependentDeclarationHead
 
--- | Whether any statically literal identifier in the head is private (@_...@).
-hasPrivateStaticIdentifier :: IdentifierExpression Expression -> Bool
-hasPrivateStaticIdentifier =
-  any (isPrivateIdentifier . simpleIdentifierStringText) . staticIdentifierNames
-
 -- | Named capture slots (@%(x : T)@) declared in a declaration head.
 declarationCaptureNames
   :: IdentifierExpression Expression
@@ -93,6 +85,22 @@ declarationCaptureNames headExpression = nub
     captureSlotName (DependentArgument nameExpression (Just _)) =
       literalIdentifierName nameExpression
     captureSlotName _ = Nothing
+
+-- | Raw identifier head expressions of every named capture slot (@%(name : T)@)
+-- declared in a declaration head, preserving non-singleton and template heads.
+declarationCaptureHeads
+  :: IdentifierExpression Expression
+  -> [IdentifierExpression Expression]
+declarationCaptureHeads headExpression = nub
+  [ nameExpression
+  | template <- identifierExpressionBranches headExpression
+  , TemplateInterpolation value <- NonEmpty.toList template
+  , Just nameExpression <- [captureSlotHead value]
+  ]
+  where
+    captureSlotHead (SyntaxBoundary inner) = captureSlotHead inner
+    captureSlotHead (DependentArgument nameExpression (Just _)) = Just nameExpression
+    captureSlotHead _ = Nothing
 
 -- | Decompose a dependent-argument parameter expression (including optional
 -- postfix @?@ and default specification @given ~> (name : T)@).
@@ -111,18 +119,6 @@ dependentArgumentParts expressionValue =
         Just present -> Just (present, True, annotation, given)
         Nothing -> Just (nameExpression, False, annotation, given)
     Nothing -> Nothing
-
--- | Match a dependent-argument parameter whose name is a single standalone
--- literal identifier and which carries an annotation or default expression.
-staticDependentArgument
-  :: Expression
-  -> Maybe (SimpleIdentifierString, Bool, Expression, Maybe Expression)
-staticDependentArgument expressionValue = do
-  (nameExpression, isOptional, annotation, given) <-
-    dependentArgumentParts expressionValue
-  effective <- annotation <|> given
-  name <- literalIdentifierName nameExpression
-  pure (name, isOptional, effective, given)
 
 -- | Statically literal generic binder names introduced directly by a function
 -- domain (stopping at nested function types and declarations).

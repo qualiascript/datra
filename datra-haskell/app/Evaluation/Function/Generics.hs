@@ -1,4 +1,9 @@
 -- | Prepare generic names and enforce telescope, witness and projection rules.
+--
+-- Isolated from raw string / 'NonEmptyStringLang' logic: generic binders and
+-- ordinary parameters are tracked strictly by position ('genericBinderPosition'
+-- / 'ParameterSlotIndex') and opaque 'BinderName' capabilities (precomputed
+-- 'NamePrivacy', overlap, admittance, and reference matching — no 'Eq').
 module Evaluation.Function.Generics
   ( prepareGenericBinders
   , validateGenericFunctionType
@@ -14,33 +19,29 @@ module Evaluation.Function.Generics
   ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (foldM, unless, zipWithM)
+import Control.Monad (foldM, unless, when, zipWithM)
 import Data.Either (isRight)
 import Data.List (find)
 import DatraLanguage.AST
   ( Expression (..)
   , GenericArgument (..)
   , GenericPolarity (..)
-  , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   , mapExpressionChildren
-  , simpleIdentifierStringText
   )
-import DatraLanguage.Scoping (staticDependentArgument)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter, ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType
-  ( FunctionTypeIdentifier (..)
-  , GenericBinder (..)
+  ( GenericBinder (..)
   , forwardGenericBoundReference
   , functionTypeIdentifiers
   , genericBinders
   )
-import DatraTypes.Scope (DependentDeclarationBinding (..), DependentDeclarationImplementation (..), Scope (..))
-import Evaluation.Identifier (interpretIdentifierExpression)
+import DatraTypes.Scope (DependentDeclarationBinding, Scope (..))
 import Evaluation.Scope
-  ( enterScopeWithReceiver
-  , evaluatedDependentDeclaration
+  ( bindBinderName
+  , bindParameterSlot
+  , enterScopeWithReceiver
   , extendDependentDeclarations
   , handoffScopeValue
   , scopeChildEvaluationIdentity
@@ -48,27 +49,29 @@ import Evaluation.Scope
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff, protectGenericExistential)
 import Evaluation.Scope.Protection (currentScopeLabel, protectWithPoliciesOf)
 
-prepareGenericBinders :: Interpreter -> Expression
-  -> Either InterpretingError [GenericBinder NonEmptyStringLang]
+prepareGenericBinders
+  :: Interpreter
+  -> Expression
+  -> Either InterpretingError [GenericBinder BinderName]
 prepareGenericBinders evaluate = zipWithM prepare [0 ..] . genericBinders
   where
     prepare position argument = do
-      let IdentifierExpressionBody name = genericArgumentName argument
-      identifier <- interpretIdentifierExpression evaluate name
-      lang <- maybe (Left AmbiguousStringTemplate) Right (identifierExpressionLang identifier)
-      pure (GenericBinder position argument lang)
+      mName <- evaluateStaticIdentifierName evaluate (genericArgumentName argument)
+      binderName <- maybe (Left AmbiguousStringTemplate) Right mName
+      when (genericArgumentOptional argument) (requirePublicOptionalBinder binderName)
+      pure (GenericBinder position argument binderName)
 
 validateGenericFunctionType
   :: Interpreter
-  -> [GenericBinder NonEmptyStringLang]
+  -> [GenericBinder BinderName]
   -> Expression
   -> Expression
   -> Either InterpretingError ()
 validateGenericFunctionType evaluate generics domain codomain = do
   checkDistinctPairs validatePeer generics
   case forwardGenericBoundReference
-      (SimpleIdentifierString . identifierRepresentative)
-      (\names -> flip identifierMember names . simpleIdentifierStringText) generics of
+      (SimpleIdentifierString . binderNameDiagnosticLabel)
+      binderNameMatchesReference generics of
     Just (SimpleIdentifierString owner, SimpleIdentifierString referenced) ->
       Left (ForwardGenericBoundReference owner referenced)
     Nothing -> pure ()
@@ -77,49 +80,36 @@ validateGenericFunctionType evaluate generics domain codomain = do
   where
     validatePeer binder peer =
       requireDisjointNameOverlap
-        (identifierLangOverlap (genericBinderNames binder) (genericBinderNames peer))
+        (Just <$> binderNamesOverlap (genericBinderNames binder) (genericBinderNames peer))
         (Just (binderSource binder, binderSource peer))
 
-    validateIdentifier binder introduced = case introduced of
-      SimpleFunctionTypeIdentifier name ->
-        if genericBinderAcceptsName (simpleIdentifierStringText name) binder
-          then collision binder (IdentifierReference name) (Just (simpleIdentifierStringText name))
-          else pure ()
-      DependentFunctionTypeIdentifier expressionValue -> do
-        identifier <- evaluate expressionValue
-        case identifierNameLanguage identifier of
-          Nothing -> collision binder expressionValue Nothing
-          Just lang -> compareNames binder expressionValue lang
-
-    compareNames binder provider other =
-      requireDisjointNameOverlap
-        (identifierOverlap (genericBinderNames binder) other)
-        (Just (binderSource binder, provider))
+    validateIdentifier binder (nameExpr, providerExpr) = do
+      mOther <- evaluateStaticIdentifierName evaluate nameExpr
+      case mOther of
+        Nothing -> pure ()
+        Just otherName ->
+          requireDisjointNameOverlap
+            (Just <$> binderNamesOverlap (genericBinderNames binder) otherName)
+            (Just (binderSource binder, providerExpr))
 
     binderSource = GenericIntroductionExpression . genericBinderArgument
-    collision binder provider witness =
-      Left (OverlappingNames (NameOverlap witness (Just (binderSource binder, provider))))
-
-genericBinderAcceptsName :: String -> GenericBinder NonEmptyStringLang -> Bool
-genericBinderAcceptsName name = identifierMember name . genericBinderNames
 
 genericWitnessDeclarations
-  :: GenericBinder NonEmptyStringLang -> InterpretedValue -> [DependentDeclarationBinding]
+  :: GenericBinder BinderName -> InterpretedValue -> [DependentDeclarationBinding]
 genericWitnessDeclarations binder witness =
-  [DependentDeclarationBinding (genericArgumentName (genericBinderArgument binder)) []
-    (BoundGenericWitness (genericBinderNames binder) witness)]
+  [bindBinderName (genericArgumentName (genericBinderArgument binder)) (genericBinderNames binder) witness]
 
--- | Install completed witness slots directly by binder position and ordinary
--- parameter name, retaining the full lexical namespace for each generic slot.
+-- | Install completed witness slots directly by binder position and compiled
+-- parameter slot, retaining each opaque 'BinderName' namespace.
 genericDomainBindings
-  :: [GenericBinder NonEmptyStringLang] -> MatchedArgumentBindings -> [DependentDeclarationBinding]
+  :: [GenericBinder BinderName] -> MatchedArgumentBindings -> [DependentDeclarationBinding]
 genericDomainBindings binders (MatchedArgumentBindings generics named) =
   concat
     [ genericWitnessDeclarations binder value
     | (position, value) <- generics
     , Just binder <- [find ((== position) . genericBinderPosition) binders]
     ]
-    <> [evaluatedDependentDeclaration name value | (name, value) <- named]
+    <> [bindParameterSlot (matchedBindingName binding) (matchedBindingValue binding) | binding <- named]
 
 evaluateGenericBound
   :: ScopedInterpreter
@@ -127,35 +117,33 @@ evaluateGenericBound
   -> Scope
   -> ResolutionStack
   -> [DependentDeclarationBinding]
-  -> GenericBinder NonEmptyStringLang
+  -> GenericBinder BinderName
   -> Either InterpretingError InterpretedValue
 evaluateGenericBound evaluate identity scope resolving prior binder =
   evaluate identity (extendDependentDeclarations prior scope)
     resolving (genericArgumentBound (genericBinderArgument binder))
 
 -- | Validate the generic telescope from left to right, then validate ordinary
--- named parameters in the resulting scope. Polarity affects protection, not
--- telescope name resolution.
+-- parameter slots strictly by 'ParameterSlotIndex' in the resulting scope.
 validateGenericArgumentsExcept
   :: ScopedInterpreter
   -> [Int]
   -> Scope
   -> ResolutionStack
-  -> [GenericBinder NonEmptyStringLang]
-  -> [Expression]
+  -> [GenericBinder BinderName]
+  -> [CompiledOrdinarySlot]
   -> MatchedArgumentBindings
   -> Either InterpretingError ()
 validateGenericArgumentsExcept
-    evaluate trustedPositions captured resolving generics domain supplied =
+    evaluate trustedPositions captured resolving generics ordinarySlots supplied =
   validateGenerics [] generics
   where
-    isGenericName name = any (genericBinderAcceptsName name) generics
     validateGenerics genericScope [] =
-      validateEntries genericScope domain
+      validateSlots genericScope ordinarySlots
     validateGenerics genericScope (binder : remaining) = do
       let position = genericBinderPosition binder
       witness <- maybe
-        (Left (UnknownIdentifier (identifierRepresentative (genericBinderNames binder))))
+        (Left (UnknownIdentifier (binderNameDiagnosticLabel (genericBinderNames binder))))
         Right
         (lookup position (matchedGenericBindings supplied))
       unless (position `elem` trustedPositions) $ do
@@ -166,35 +154,34 @@ validateGenericArgumentsExcept
       validateGenerics
         (genericWitnessDeclarations binder witness <> genericScope)
         remaining
-    validateEntries _ [] = Right ()
-    validateEntries genericScope (entry : remaining) = do
-      case namedDomainParameter entry of
-        Just (name, annotation)
-          | not (isGenericName name) -> validateNamed genericScope name annotation
-        _ -> Right ()
-      validateEntries genericScope remaining
-    validateNamed genericScope name annotation =
-      case lookup name (matchedNamedBindings supplied) of
-        Nothing -> Right ()
-        Just value -> do
+
+    validateSlots _ [] = Right ()
+    validateSlots genericScope (slot : remaining) = do
+      case (ordinarySlotAnnotation slot, findSlotBinding (ordinarySlotIndex slot)) of
+        (Just annotation, Just binding) -> do
           target <- evaluate
             (scopeChildEvaluationIdentity
               (fromIntegral (length genericScope)) captured)
             (extendDependentDeclarations genericScope captured) resolving annotation
-          () <$ specifyValues value target
+          () <$ specifyValues (matchedBindingValue binding) target
+        _ -> Right ()
+      validateSlots genericScope remaining
+
+    findSlotBinding slotIdx =
+      find ((== slotIdx) . matchedBindingSlotIndex) (matchedNamedBindings supplied)
 
 inferGenericArgument
   :: ScopedInterpreter
   -> Scope
   -> ResolutionStack
-  -> [GenericBinder NonEmptyStringLang]
+  -> [GenericBinder BinderName]
   -> GenericArgumentBinder
   -> InterpretedValue
   -> [InterpretedValue]
   -> [(GenericArgumentBinder, InterpretedValue)]
   -> Either InterpretingError InterpretedValue
 inferGenericArgument evaluate captured resolving generics binder _ evidence prior = do
-  selected <- maybe (Left (UnknownIdentifier name)) Right
+  selected <- maybe (Left (UnknownIdentifier label)) Right
     (find ((== genericArgumentBinderPosition binder) . genericBinderPosition) generics)
   let currentBindings =
         [ binding
@@ -210,7 +197,7 @@ inferGenericArgument evaluate captured resolving generics binder _ evidence prio
     [] -> Left (OverloadError OverloadNoMatch)
     first : remaining -> foldM combineInferenceEvidence first remaining
   where
-    name = identifierRepresentative (genericArgumentBinderNames binder)
+    label = binderNameDiagnosticLabel (genericArgumentBinderName binder)
 
     isSubfederation source target =
       either (const False) id (subfederationValues source target >>= booleanCondition)
@@ -220,13 +207,12 @@ inferGenericArgument evaluate captured resolving generics binder _ evidence prio
       | isSubfederation right left = Right left
       | otherwise = eitherValue left right
 
-
 -- | Split a dependent-sum package without letting an optional generic slot
 -- consume the entire package as one positional value. Explicitly named
 -- witnesses win; optional names may otherwise consume the next unnamed
 -- member. The unconsumed members form the dependent fibre.
 splitExistentialRow
-  :: [GenericBinder NonEmptyStringLang]
+  :: [GenericBinder BinderName]
   -> [InterpretedValue]
   -> Maybe ([InterpretedValue], [InterpretedValue])
 splitExistentialRow binders = select [] binders
@@ -236,7 +222,7 @@ splitExistentialRow binders = select [] binders
       let optionalName = genericArgumentOptional (genericBinderArgument binder)
       (witness, rest) <-
         removeFirst
-          (maybe False (`genericBinderAcceptsName` binder) . fst . suppliedArgumentValue)
+          (maybe False (binderNameAdmitsSupplied (genericBinderNames binder)) . fst . suppliedArgumentValue)
           remaining
           <|> if optionalName
             then removeFirst
@@ -262,7 +248,7 @@ genericFunctionCoalizedMapView
   -> EvaluationIdentity
   -> Scope
   -> ResolutionStack
-  -> [GenericBinder NonEmptyStringLang]
+  -> [GenericBinder BinderName]
   -> ( [(Int, InterpretedValue)]
        -> InterpretedValue
        -> Either InterpretingError PreparedFunctionArgument)
@@ -342,8 +328,6 @@ genericFunctionCoalizedMapView
           : selected
           )
           remaining
-      -- The source member's name indexes the mapped family independently of
-      -- any names carried by the mapped value itself.
       pure (NamedMember (namedMemberName member) <$> mapped)
 
 -- | Replace a prefix ending at a generic-sum witness with its open-prefix
@@ -351,7 +335,7 @@ genericFunctionCoalizedMapView
 -- the family, which lets argument matching reserve such names before choosing
 -- one concrete page.
 genericFamilyEnvelope
-  :: [GenericBinder NonEmptyStringLang]
+  :: [GenericBinder BinderName]
   -> Expression
   -> Maybe Expression
 genericFamilyEnvelope generics expressionValue =
@@ -365,30 +349,35 @@ genericFamilyEnvelope generics expressionValue =
       ((== GenericSum) . genericArgumentPolarity . genericBinderArgument) generics
     go current =
       case current of
-        SuperEllipsisRange lower
-            (IdentifierReference (SimpleIdentifierString name))
-          | any (genericBinderAcceptsName name) sumBinders -> SuperEllipsisRangePlus (go lower)
+        SuperEllipsisRange lower (IdentifierReference name)
+          | any ((`binderNameMatchesReference` name) . genericBinderNames) sumBinders ->
+              SuperEllipsisRangePlus (go lower)
         FunctionTypeExpression {} -> current
         _ -> mapExpressionChildren go current
 
+-- | Protect every generic witness and ordinary parameter slot by
+-- 'ParameterSlotIndex' in telescope order, returning the complete protected
+-- 'MatchedArgumentBindings' for body installation.
 prepareProtectedDomain
   :: ScopedInterpreter
   -> Scope
   -> Scope
   -> ResolutionStack
-  -> [GenericBinder NonEmptyStringLang]
-  -> [Expression]
+  -> [GenericBinder BinderName]
+  -> [CompiledOrdinarySlot]
   -> MatchedArgumentBindings
   -> Either InterpretingError MatchedArgumentBindings
 prepareProtectedDomain
-    evaluate bodyScope parent resolving generics domain supplied = do
+    evaluate bodyScope parent resolving generics ordinarySlots supplied = do
   preparedGenerics <- go [] generics
-  preparedNamed <- protectEntries preparedGenerics [] domain
+  preparedNamed <- protectBindings preparedGenerics [] (matchedNamedBindings supplied)
   pure MatchedArgumentBindings
     { matchedGenericBindings =
         [(position, handoffScopeValue domainScope value) | (position, value) <- preparedGenerics]
     , matchedNamedBindings =
-        [(name, handoffScopeValue domainScope value) | (name, value) <- preparedNamed]
+        [ binding { matchedBindingValue = handoffScopeValue domainScope (matchedBindingValue binding) }
+        | binding <- preparedNamed
+        ]
     }
   where
     domainScope = enterScopeWithReceiver
@@ -404,7 +393,7 @@ prepareProtectedDomain
       let position = genericBinderPosition binder
           dependentScope = genericDomainBindings generics (MatchedArgumentBindings prepared [])
       witness <- maybe
-        (Left (UnknownIdentifier (identifierRepresentative (genericBinderNames binder))))
+        (Left (UnknownIdentifier (binderNameDiagnosticLabel (genericBinderNames binder))))
         Right
         (lookup position (matchedGenericBindings supplied))
       protectedWitness <- case genericArgumentPolarity (genericBinderArgument binder) of
@@ -416,34 +405,22 @@ prepareProtectedDomain
           pure (protectWithPoliciesOf domainActivation [target] witness)
       go ((position, protectedWitness) : prepared) remaining
 
-    -- An ordinary parameter inherits every protection policy carried by its
-    -- evaluated annotation.  For example, after protecting the existential
-    -- witness in @^T@, both @marker : T@ and @value : T@ must enter the body
-    -- protected as well.  Merely validating them against T is insufficient:
-    -- it would install their raw values and allow the existential to escape.
-    protectEntries _ prepared [] = Right prepared
-    protectEntries preparedGenerics prepared (entry : remaining) = do
-      extended <- case namedDomainParameter entry of
-        Just (name, annotation)
-          | not (isGenericName name)
-          , Just value <- lookup name (matchedNamedBindings supplied) -> do
-              target <- evaluate
-                (scopeChildEvaluationIdentity
-                  (fromIntegral (length preparedGenerics + length prepared)) domainScope)
-                (extendDependentDeclarations
-                  (genericDomainBindings generics (MatchedArgumentBindings preparedGenerics prepared))
-                  domainScope)
-                resolving
-                annotation
-              let protected = protectWithPoliciesOf
-                    domainActivation [target] value
-              pure ((name, protected) : prepared)
-        _ -> Right prepared
-      protectEntries preparedGenerics extended remaining
+    protectBindings _ prepared [] = Right (reverse prepared)
+    protectBindings preparedGenerics prepared (binding : remaining) = do
+      protectedBinding <- case findSlotAnnotation (matchedBindingSlotIndex binding) of
+        Just annotation -> do
+          target <- evaluate
+            (scopeChildEvaluationIdentity
+              (fromIntegral (length preparedGenerics + length prepared)) domainScope)
+            (extendDependentDeclarations
+              (genericDomainBindings generics (MatchedArgumentBindings preparedGenerics (reverse prepared)))
+              domainScope)
+            resolving
+            annotation
+          let protected = protectWithPoliciesOf domainActivation [target] (matchedBindingValue binding)
+          pure (binding { matchedBindingValue = protected })
+        Nothing -> Right binding
+      protectBindings preparedGenerics (protectedBinding : prepared) remaining
 
-    isGenericName name = any (genericBinderAcceptsName name) generics
-
-namedDomainParameter :: Expression -> Maybe (String, Expression)
-namedDomainParameter entry = do
-  (SimpleIdentifierString name, _, annotation, _) <- staticDependentArgument entry
-  pure (name, annotation)
+    findSlotAnnotation slotIdx =
+      find ((== slotIdx) . ordinarySlotIndex) ordinarySlots >>= ordinarySlotAnnotation
