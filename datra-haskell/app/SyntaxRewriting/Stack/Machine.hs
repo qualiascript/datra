@@ -194,7 +194,7 @@ captureCandidate env expr maybeOcc search storedStep frames = do
       SelectOperand ->
         returnOperandRefuted env frames
       RewriteQualifiedPhrase provider ->
-        liftEither (Left (rejectQualifiedSource provider (candidateSearchRejections search)))
+        liftEither (Left (rejectQualifiedSource env provider (candidateSearchRejections search)))
     candidate : _ ->
       let step = case storedStep of
             Just existing -> existing

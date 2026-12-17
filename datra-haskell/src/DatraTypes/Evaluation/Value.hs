@@ -219,6 +219,7 @@ module Evaluation.Value
   , interpretedSemanticResult
   , withInterpretedSemantics
   , withCanonicalValueWitness
+  , withoutCanonicalValueWitness
   , interpretedValueKind
   , interpretedStringTemplate
   , interpretedNamedMapView
@@ -1137,11 +1138,12 @@ data DeclarationValueImage = DeclarationValueImage
 -- @val@ declaration. Canonical presentation and recovery are their
 -- composition.
 data DeclarationCanonicalEvidence = DeclarationCanonicalEvidence
-  { canonicalNameEvidence :: DeclarationNameEvidence
+  { canonicalOccurrence :: DeclarationOccurrence
+  , canonicalNameEvidence :: DeclarationNameEvidence
   , canonicalValueImage :: DeclarationValueImage
-  , canonicalRecoverValue
-      :: String
-      -> Either InterpretingError (Decision InterpretedValue)
+  , canonicalEvaluateWitness
+      :: DeclarationSourceWitness
+      -> Either InterpretingError InterpretedValue
   }
 
 -- | Concrete canonical-value witness attached when a @val@ declaration
@@ -2109,6 +2111,13 @@ withCanonicalValueWitness
   -> InterpretedValue
 withCanonicalValueWitness witness value = value
   { interpretedCanonicalValueWitness = Just witness
+  }
+
+withoutCanonicalValueWitness
+  :: InterpretedValue
+  -> InterpretedValue
+withoutCanonicalValueWitness value = value
+  { interpretedCanonicalValueWitness = Nothing
   }
 
 interpretedValueKind :: InterpretedValue -> InterpretedValueKind

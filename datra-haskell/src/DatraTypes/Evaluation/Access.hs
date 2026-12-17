@@ -247,9 +247,7 @@ accessFederationValues mapValue insertionValue =
 emptySliceResult :: InterpretedValue -> Either InterpretingError InterpretedValue
 emptySliceResult mapValue = case interpretedForm mapValue of
   NonEmptyStringForm _ -> Right emptyStringValue
-  _ | isEmptyMap mapValue
-    , interpretedValuePresentation mapValue == interpretedValuePresentation emptyStringValue ->
-      Right emptyStringValue
+  _ | isEmptyMap mapValue -> Right (withoutCanonicalValueWitness mapValue)
   _ -> finishAccess mapValue emptyInterpretedMap
 
 accessSingleton

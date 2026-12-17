@@ -37,7 +37,10 @@ import Evaluation.Construction
   , makeFormulation
   , makeInteger
   )
-import Evaluation.Presentation (canonicalValueText)
+import Evaluation.Presentation
+  ( canonicalValueText
+  , carrySignedPresentation
+  )
 import Evaluation.Value
 import IntegerRange.Interval (IntegerRangeTarget (..))
 import NaturalRange qualified
@@ -86,15 +89,18 @@ plusValue
   -> Either InterpretingError InterpretedValue
 plusValue value =
   case integerLimitProjection value of
-    Just integer -> Right (makeIntegerLimit integer)
+    Just (FiniteInteger integer) -> Right (makeInteger integer)
+    Just _ -> Right value
     Nothing -> makeNumericalResult <$> requireFiniteNumerical value
 
 minusValue
   :: InterpretedValue
   -> Either InterpretingError InterpretedValue
-minusValue value =
-  makeIntegerLimit . negateIntegerLimit
-    <$> requireIntegerLimit value
+minusValue value = do
+  limit <- requireIntegerLimit value
+  pure $ case limit of
+    FiniteInteger n -> makeInteger (negate n)
+    _ -> preserveLimitResult value (negateIntegerLimit limit)
 
 multiplyValues
   :: InterpretedValue
@@ -120,8 +126,15 @@ exponentiateValues
 exponentiateValues base exponentValue = do
   naturalPower <- requireNaturalExponent exponentValue
   case integerLimitProjection base of
-    Just integer ->
-      pure (makeIntegerLimit (powerIntegerLimit integer naturalPower))
+    Just (FiniteInteger integer) ->
+      pure (makeInteger (integer ^ naturalPower))
+    Just PositiveInfinity ->
+      pure (if naturalPower == 0 then makeInteger 1 else base)
+    Just NegativeInfinity ->
+      pure $
+        if naturalPower == 0
+          then makeInteger 1
+          else preserveLimitResult base (if even naturalPower then PositiveInfinity else NegativeInfinity)
     Nothing -> do
       baseValue <- requireFiniteNumerical base
       pure (makeNumericalResult
@@ -147,14 +160,14 @@ addIntegerLimits leftValue rightValue PositiveInfinity NegativeInfinity =
   indeterminate leftValue rightValue
 addIntegerLimits leftValue rightValue NegativeInfinity PositiveInfinity =
   indeterminate leftValue rightValue
-addIntegerLimits _ _ PositiveInfinity _ =
-  Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ _ PositiveInfinity =
-  Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ NegativeInfinity _ =
-  Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ _ _ NegativeInfinity =
-  Right (makeIntegerLimit NegativeInfinity)
+addIntegerLimits leftValue _ PositiveInfinity _ =
+  Right (preserveLimitResult leftValue PositiveInfinity)
+addIntegerLimits _ rightValue _ PositiveInfinity =
+  Right (preserveLimitResult rightValue PositiveInfinity)
+addIntegerLimits leftValue _ NegativeInfinity _ =
+  Right (preserveLimitResult leftValue NegativeInfinity)
+addIntegerLimits _ rightValue _ NegativeInfinity =
+  Right (preserveLimitResult rightValue NegativeInfinity)
 addIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
   Right (makeInteger (left + right))
 
@@ -174,11 +187,22 @@ multiplyIntegerLimits leftValue rightValue NegativeInfinity (FiniteInteger 0) =
   indeterminate leftValue rightValue
 multiplyIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
   Right (makeInteger (left * right))
-multiplyIntegerLimits _ _ left right =
-  Right (makeIntegerLimit
-    (if integerLimitSign left == integerLimitSign right
-      then PositiveInfinity
-      else NegativeInfinity))
+multiplyIntegerLimits leftValue rightValue left right =
+  let resultLimit =
+        if integerLimitSign left == integerLimitSign right
+          then PositiveInfinity
+          else NegativeInfinity
+      infiniteSource = case left of
+        FiniteInteger _ -> rightValue
+        _ -> leftValue
+  in Right (preserveLimitResult infiniteSource resultLimit)
+
+preserveLimitResult :: InterpretedValue -> IntegerLimit -> InterpretedValue
+preserveLimitResult source targetLimit =
+  carrySignedPresentation
+    (integerLimitProjection source /= Just targetLimit)
+    source
+    (makeIntegerLimit targetLimit)
 
 indeterminate
   :: InterpretedValue
@@ -205,15 +229,6 @@ negateIntegerLimit :: IntegerLimit -> IntegerLimit
 negateIntegerLimit NegativeInfinity = PositiveInfinity
 negateIntegerLimit PositiveInfinity = NegativeInfinity
 negateIntegerLimit (FiniteInteger integer) = FiniteInteger (negate integer)
-
-powerIntegerLimit :: IntegerLimit -> Natural -> IntegerLimit
-powerIntegerLimit _ 0 = FiniteInteger 1
-powerIntegerLimit (FiniteInteger integer) power =
-  FiniteInteger (integer ^ power)
-powerIntegerLimit PositiveInfinity _ = PositiveInfinity
-powerIntegerLimit NegativeInfinity power
-  | even power = PositiveInfinity
-  | otherwise = NegativeInfinity
 
 makeIntegerLimit :: IntegerLimit -> InterpretedValue
 makeIntegerLimit NegativeInfinity = makeNegativeInfinity

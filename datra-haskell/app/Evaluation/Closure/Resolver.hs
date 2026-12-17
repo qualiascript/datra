@@ -5,7 +5,7 @@ module Evaluation.Closure.Resolver
 
 import Control.Applicative ((<|>))
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (isNothing)
+import Data.Maybe (fromMaybe, isNothing)
 import DatraLanguage.AST
   ( DeclarationBranchProvider (CallerProvider)
   , DeclarationBranchReference (declarationReferenceProvider)
@@ -74,17 +74,16 @@ scopeClosureResolver evaluate resolving select scope = Resolver
       pure $ case maybeBranch of
         Nothing -> defaultCaptures
         Just branch ->
-          let preparedBranch = case cachedPreparedDeclarationBranch branch of
-                Just cached -> cached
-                Nothing ->
-                  let branchScope = scopedDependentDeclarationScope
-                        (scopedDependentDeclarationBranchDeclaration branch)
-                      template = dependentDeclarationBranchTemplate
-                        (scopedDependentDeclarationBranchValue branch)
-                      evaluateTarget index targetExpr = evaluate
-                        (scopeChildEvaluationIdentity index branchScope)
-                        branchScope resolving targetExpr
-                  in prepareDependentDeclarationBranchWith evaluateTarget template
+          let branchScope = scopedDependentDeclarationScope
+                (scopedDependentDeclarationBranchDeclaration branch)
+              template = dependentDeclarationBranchTemplate
+                (scopedDependentDeclarationBranchValue branch)
+              evaluateTarget index targetExpr = evaluate
+                (scopeChildEvaluationIdentity index branchScope)
+                branchScope resolving targetExpr
+              preparedBranch = fromMaybe
+                (prepareDependentDeclarationBranchWith evaluateTarget template)
+                (cachedPreparedDeclarationBranch branch)
           in case preparedBranch of
               Right prepared ->
                 maybe defaultCaptures id

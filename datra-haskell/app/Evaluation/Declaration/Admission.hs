@@ -6,13 +6,11 @@ module Evaluation.Declaration.Admission
   , DeclarationNameAlternatives (..)
   , declarationAdmissionKindFor
   , declarationNameAlternatives
-  , admitDeclarationNames
   , proveDeclarationNames
   , declarationNameEvidenceFor
-  , admitDeclarationNameAlternatives
+  , admitSingleDeclaration
   , admittedDeclarationNameEvidence
   , requireDisjointAlternatives
-  , prepareDeclarationNameImage
   , selectAdmittedDeclarationName
   ) where
 
@@ -125,14 +123,6 @@ declarationNameAlternativesFor evaluate declaration =
     (evaluate declaration)
     (scopedIdentifierBranches declaration)
 
--- | Admit an ordered lexical frame using the shared name-image evidence.
-admitDeclarationNames
-  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
-  -> [ScopedDependentDeclaration]
-  -> Either InterpretingError [DeclarationNameEvidence]
-admitDeclarationNames evaluate =
-  admitDeclarationNameAlternatives . map (declarationNameAlternativesFor evaluate)
-
 -- | Verify frame-wide name disjointness for ordinary declarations without
 -- retaining per-declaration evidence built over provisional scopes.
 proveDeclarationNames
@@ -154,15 +144,20 @@ declarationNameEvidenceFor
 declarationNameEvidenceFor evaluate =
   admittedDeclarationNameEvidence . declarationNameAlternativesFor evaluate
 
-admitDeclarationNameAlternatives
-  :: [DeclarationNameAlternatives] -> Either InterpretingError [DeclarationNameEvidence]
-admitDeclarationNameAlternatives declarations = do
-  requireDisjointAlternatives
-    [ decl
-    | decl <- declarations
-    , declarationAdmissionKind decl == OrdinaryDeclarationAdmission
-    ]
-  pure (map admittedDeclarationNameEvidence declarations)
+-- | Admit a single unchecked declaration and build its lazy name evidence.
+admitSingleDeclaration
+  :: (Natural -> Interpreter)
+  -> ScopedDependentDeclaration
+  -> Either InterpretingError DeclarationNameEvidence
+admitSingleDeclaration evaluate declaration = do
+  let alternatives = declarationNameAlternatives
+        (declarationAdmissionKindFor declaration)
+        evaluate
+        (scopedIdentifierBranches declaration)
+  case declarationAdmissionKind alternatives of
+    OrdinaryDeclarationAdmission -> requireDisjointAlternatives [alternatives]
+    RuleDeclarationAdmission -> Right ()
+  pure (admittedDeclarationNameEvidence alternatives)
 
 admittedDeclarationNameEvidence :: DeclarationNameAlternatives -> DeclarationNameEvidence
 admittedDeclarationNameEvidence declaration@(DeclarationNameAlternatives _ branches) =
@@ -217,15 +212,6 @@ checkNameAlternatives left right =
     unavailable AmbiguousStringTemplate =
       requireDisjointNameOverlap DecisionUndecidable (Just providers)
     unavailable failure = Left failure
-
-prepareDeclarationNameImage
-  :: DeclarationNameAlternatives
-  -> Either InterpretingError DeclarationNameSelector
-prepareDeclarationNameImage declaration = do
-  case declarationAdmissionKind declaration of
-    OrdinaryDeclarationAdmission -> requireDisjointAlternatives [declaration]
-    RuleDeclarationAdmission -> Right ()
-  pure (selectAdmittedDeclarationName declaration)
 
 -- | Concrete string lookup over a declaration's alternatives.
 -- Empty keys are rejected immediately because declaration names are strictly nonempty.

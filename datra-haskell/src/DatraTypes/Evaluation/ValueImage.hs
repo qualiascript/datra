@@ -4,6 +4,7 @@ module Evaluation.ValueImage
   ( projectDeclarationSourceName
   , projectDeclarationBranchDescriptor
   , presentCanonicalValue
+  , canonicalRecoverValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
   , requireProvedValueImage
@@ -21,6 +22,7 @@ module Evaluation.ValueImage
   , orderedProductSlotInverter
   , stringTemplateSlotInverter
   , numericalSlotInverter
+  , numericalSlotInverterWith
   , composeInverseSlotInverter
   , finalizeBranchSlotInverter
   , finalizeFunctionSlotInverter
@@ -102,7 +104,7 @@ import Evaluation.Numerical
   , analyzeConstantNumericalOperation
   , integerLimitProjection
   , makeIntegerLimit
-  , numericalOperationImpossibleError
+  , numericalOperationImpossibleErrorWith
   , requireFiniteInteger
   )
 import Evaluation.OrdinalIndexedFamily
@@ -179,34 +181,34 @@ makeDeclarationCanonicalEvidence
   -> DeclarationValueImage
   -> (DeclarationSourceWitness -> Either InterpretingError InterpretedValue)
   -> DeclarationCanonicalEvidence
-makeDeclarationCanonicalEvidence occurrence nameEvidence valueImage evaluateWitness =
-  DeclarationCanonicalEvidence
-    { canonicalNameEvidence = nameEvidence
-    , canonicalValueImage = valueImage
-    , canonicalRecoverValue = recoverValue
-    }
-  where
-    recoverValue name = do
-      selected <- declarationNameSelector nameEvidence name
-      case selected of
-        Nothing -> Right DecisionRefuted
-        Just witness -> do
-          payload <- evaluateWitness witness
-          pure (DecisionProved
-            (withCanonicalValueWitness
-              (DeclarationCanonicalWitness occurrence witness (Right (SimpleIdentifierString name)))
-              payload))
+makeDeclarationCanonicalEvidence = DeclarationCanonicalEvidence
+
+canonicalRecoverValue
+  :: DeclarationCanonicalEvidence
+  -> String
+  -> Either InterpretingError (Decision InterpretedValue)
+canonicalRecoverValue evidence name = do
+  selected <- declarationNameSelector (canonicalNameEvidence evidence) name
+  case selected of
+    Nothing -> Right DecisionRefuted
+    Just witness -> do
+      payload <- canonicalEvaluateWitness evidence witness
+      pure (DecisionProved
+        (withCanonicalValueWitness
+          (DeclarationCanonicalWitness
+            (canonicalOccurrence evidence)
+            witness
+            (Right (SimpleIdentifierString name)))
+          payload))
 
 -- | Project a proved @val@ declaration's canonical evidence into the general
 -- 'FunctionInverseEvidence' interface for composition inside other @val@s.
 declarationCanonicalInverse
-  :: DeclarationOccurrence
-  -> DeclarationCanonicalEvidence
-  -> (DeclarationSourceWitness -> Either InterpretingError InterpretedValue)
+  :: DeclarationCanonicalEvidence
   -> FunctionInverseEvidence
-declarationCanonicalInverse occurrence evidence evaluateWitness =
+declarationCanonicalInverse evidence =
   FunctionInverseEvidence
-    { inverseInsertionId = DeclarationInsertionId occurrence
+    { inverseInsertionId = DeclarationInsertionId (canonicalOccurrence evidence)
     , inverseCodomain = codomain
     , inverseRecoverInput = \probe -> do
         recovered <- recoverValueImageMember image probe
@@ -220,7 +222,7 @@ declarationCanonicalInverse occurrence evidence evaluateWitness =
         case branches of
           [single] ->
             case unpackFunctionArgForCaptures (preparedDeclarationCaptures single) packed of
-              Just values -> evaluateWitness (DeclarationSourceWitness 0 single values)
+              Just values -> canonicalEvaluateWitness evidence (DeclarationSourceWitness 0 single values)
               Nothing -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
           _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
     }
@@ -514,7 +516,14 @@ numericalSlotInverter
   :: ConstantNumericalOperation
   -> BranchSlotInverter
   -> Either InterpretingError (Maybe BranchSlotInverter)
-numericalSlotInverter op inner =
+numericalSlotInverter = numericalSlotInverterWith canonicalValueText
+
+numericalSlotInverterWith
+  :: (InterpretedValue -> Either InterpretingError String)
+  -> ConstantNumericalOperation
+  -> BranchSlotInverter
+  -> Either InterpretingError (Maybe BranchSlotInverter)
+numericalSlotInverterWith present op inner =
   let domain = descriptorCodomain (branchSlotDescriptor inner)
   in case analyzeConstantNumericalOperation op domain of
     NumericalOperationBijection forward inverse ->
@@ -532,7 +541,7 @@ numericalSlotInverter op inner =
     NumericalOperationConstant constant ->
       Right (Just (constantSlotInverter (makeIntegerLimit constant)))
     NumericalOperationImpossibleForDomain leftVal rightVal ->
-      numericalOperationImpossibleError leftVal rightVal
+      numericalOperationImpossibleErrorWith present leftVal rightVal
     NumericalOperationUndecidable ->
       Right Nothing
 

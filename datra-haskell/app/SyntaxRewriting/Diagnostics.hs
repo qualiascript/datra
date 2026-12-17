@@ -19,26 +19,27 @@ import DatraLanguage.Diagnostics.Application
 import DatraTypes
   ( FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretingError (FunctionEvaluationFailed)
-  , canonicalValueText
   )
+import DatraTypes.Scope (Scope)
 import DatraLanguage.DependentDeclaration
   ( dependentDeclarationBranchOrdinal )
 import Evaluation.Scope
   ( scopedDependentDeclarationBranchValue )
+import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import StringInterpolation (captureSlotOrdinal)
 import SyntaxRewriting.Types
   ( CandidateRejection (..)
   , CandidateRejectionDetails (..)
   )
 
-syntaxRejectionFailure :: [CandidateRejection] -> SyntaxRewriteFailure
-syntaxRejectionFailure =
-  RejectedSyntaxCandidates . reportCandidateRejections
+syntaxRejectionFailure :: Scope -> [CandidateRejection] -> SyntaxRewriteFailure
+syntaxRejectionFailure scope =
+  RejectedSyntaxCandidates . reportCandidateRejections scope
 
-rejectQualifiedSource :: Expression -> [CandidateRejection] -> SyntaxRewriteFailure
-rejectQualifiedSource provider [] =
+rejectQualifiedSource :: Scope -> Expression -> [CandidateRejection] -> SyntaxRewriteFailure
+rejectQualifiedSource _ provider [] =
   ScopedSourceOpenFailed provider (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-rejectQualifiedSource _ rejections = syntaxRejectionFailure rejections
+rejectQualifiedSource scope _ rejections = syntaxRejectionFailure scope rejections
 
 candidateRejectionAt
   :: Maybe SourceSpan
@@ -54,9 +55,10 @@ candidateRejectionAt sourceSpan details children = CandidateRejection
   }
 
 reportCandidateRejections
-  :: [CandidateRejection]
+  :: Scope
+  -> [CandidateRejection]
   -> [DatraError CandidateRejectionReport]
-reportCandidateRejections = map report . flattenCandidateRejections
+reportCandidateRejections scope = map report . flattenCandidateRejections
   where
     report = fmap summarize . candidateRejectionDiagnostic
     summarize details = CandidateRejectionReport
@@ -65,10 +67,10 @@ reportCandidateRejections = map report . flattenCandidateRejections
           (candidateRejectionDeclarationBranch details))
       , rejectedCandidateCapture = captureSlotOrdinal (candidateRejectionCapture details)
       , rejectedCandidateSource = candidateRejectionSource details
-      , rejectedCandidateExpected = canonicalValueText <$> candidateRejectionExpected details
-      , rejectedCandidateActual = canonicalValueText <$> candidateRejectionActual details
+      , rejectedCandidateExpected = canonicalValueTextInScope scope <$> candidateRejectionExpected details
+      , rejectedCandidateActual = canonicalValueTextInScope scope <$> candidateRejectionActual details
       , rejectedCandidateInputs =
-          [ (captureSlotOrdinal slot, canonicalValueText value)
+          [ (captureSlotOrdinal slot, canonicalValueTextInScope scope value)
           | (slot, value) <- candidateRejectionInputs details
           ]
       , rejectedCandidateReason = candidateRejectionReason details

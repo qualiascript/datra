@@ -118,12 +118,13 @@ modifierPresentations
 modifierPresentations observed writtenModifiers canonicalModifiers =
   case observed >>= unwindModifierWitnesses writtenModifiers of
     Just (branchesByModifier, baseValue)
-      | Just writtenPresentation <- observed >>= (either (const Nothing) Just . selectValuePresentation)
+      | Just writtenPresentation <- observed >>= selectPresentation
       , Just canonicalPresentation <-
           foldCanonicalPresentation branchesByModifier baseValue canonicalModifiers ->
           (Right writtenPresentation, Right canonicalPresentation)
     _ -> (Left writtenModifiers, Left canonicalModifiers)
   where
+    selectPresentation = either (const Nothing) Just . selectValuePresentation
     unwindModifierWitnesses [] value = do
       baseDeclaration <- interpretedDeclarationExpression value
       if null (dependentDeclarationModifierApplications baseDeclaration)
@@ -143,7 +144,7 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
 
     foldCanonicalPresentation branchesByModifier baseValue modifiers = do
       folded <- foldM applyStep baseValue (reverse modifiers)
-      either (const Nothing) Just (selectValuePresentation folded)
+      selectPresentation folded
       where
         applyStep currentValue modifier = do
           branch <- lookup modifier branchesByModifier

@@ -366,15 +366,7 @@ resolveBranchInverse activeOccurrence scope reference =
           then Right Nothing
           else case scopedDependentDeclarationBranchEvidence selected >>= declarationCanonicalEvidence of
             Nothing -> Right Nothing
-            Just evidenceEither -> do
-              canonical <- evidenceEither
-              let evalWitness witness = do
-                    name <- projectDeclarationSourceName witness
-                    recovered <- canonicalRecoverValue canonical name
-                    case recovered of
-                      DecisionProved val -> Right val
-                      _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
-              Right (Just (declarationCanonicalInverse targetOcc canonical evalWitness))
+            Just evidenceEither -> Right . Just . declarationCanonicalInverse <$> evidenceEither
   where
     resolveTarget = resolveStaticDeclarationBranch reference scope
 

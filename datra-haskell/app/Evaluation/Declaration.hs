@@ -41,14 +41,7 @@ import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..), Scope, ScopedDependentDeclaration (..), scopeActivation )
 import Evaluation.Closure.Resolver (scopeClosureResolver)
-import Evaluation.Declaration.Admission
-  ( DeclarationAdmissionKind
-  , admittedDeclarationNameEvidence
-  , declarationAdmissionKindFor
-  , declarationNameAlternatives
-  , prepareDeclarationNameImage
-  , requireDisjointAlternatives
-  )
+import Evaluation.Declaration.Admission (admitSingleDeclaration)
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Expression.Block (constructExpressionBlock)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
@@ -316,12 +309,9 @@ requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
   | otherwise = do
       let familyCaptured = scopedDependentDeclarationFamilyScope scoped
           seededResolving = withDeclarationProvisionalSeed evaluate scoped resolving
-          alternatives = declarationNameAlternatives
-            (declarationAdmissionKindFor scoped)
-            (evaluateDeclarationSchema evaluate familyCaptured seededResolving)
-            (scopedIdentifierBranches scoped)
-      requireDisjointAlternatives [alternatives]
-      let freshEvidence = admittedDeclarationNameEvidence alternatives
+      freshEvidence <- admitSingleDeclaration
+        (evaluateDeclarationSchema evaluate familyCaptured seededResolving)
+        scoped
       prepareDeclarationCanonicalEvidence
         (\scope -> evaluateDeclarationDefinitionActive evaluate scoped scope resolving)
         (evaluateCanonicalWitnessPayload evaluate resolving scoped)
@@ -626,9 +616,7 @@ makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
     then
       let lazyProof = do
             canonical <- requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
-            pure (FunctionInverseProved
-              (declarationCanonicalInverse (scopedDeclarationOccurrence scoped) canonical
-                (evaluateCanonicalWitnessPayload evaluate resolving scoped)))
+            pure (FunctionInverseProved (declarationCanonicalInverse canonical))
       in pure (withFunctionInverse lazyProof fnVal)
     else pure fnVal
 
@@ -642,9 +630,8 @@ selectEvaluatedDeclarationMember
   -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
 selectEvaluatedDeclarationMember evaluate resolving scoped implementation admitted name =
   fmap concreteMember <$> selectDeclarationName evaluate
-    (declarationAdmissionKindFor scoped)
     (scopedDependentDeclarationFamilyScope scoped) resolving
-    admitted name (scopedIdentifierBranches scoped)
+    admitted scoped name
   where
     concreteMember witness@(DeclarationSourceWitness _ branch values) =
       case (implementation, values) of
@@ -708,8 +695,7 @@ selectDependentDeclarationMember evaluate resolving scoped admitted name =
     sourceMember declaration = do
       let seeded = withDeclarationProvisionalSeed evaluate scoped resolving
       selected <- selectDeclarationName evaluate
-        (declarationAdmissionKindFor scoped) familyCaptured seeded admitted name
-        (scopedIdentifierBranches scoped)
+        familyCaptured seeded admitted scoped name
       pure (evaluateSelection declaration <$> selected)
     evaluateSelection declaration witness =
       evaluateDependentDeclarationMember evaluate
@@ -730,19 +716,17 @@ evaluateDeclarationSchema evaluate captured resolving index =
 
 selectDeclarationName
   :: DeclarationInterpreter
-  -> DeclarationAdmissionKind
   -> Scope
   -> ResolutionStack
   -> Maybe DeclarationNameEvidence
+  -> ScopedDependentDeclaration
   -> String
-  -> [NonEmpty (StringTemplateInterpolation Expression)]
   -> Either InterpretingError (Maybe DeclarationSourceWitness)
-selectDeclarationName evaluate kind captured resolving admitted name branches = do
-  recover <- maybe prepare (Right . declarationNameSelector) admitted
-  recover name
-  where
-    prepare = prepareDeclarationNameImage (declarationNameAlternatives
-      kind (evaluateDeclarationSchema evaluate captured resolving) branches)
+selectDeclarationName evaluate captured resolving admitted scoped name = do
+  evidence <- maybe
+    (admitSingleDeclaration (evaluateDeclarationSchema evaluate captured resolving) scoped)
+    Right admitted
+  declarationNameSelector evidence name
 
 evaluateDependentDeclarationMember
   :: DeclarationInterpreter

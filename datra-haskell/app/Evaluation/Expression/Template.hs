@@ -12,7 +12,9 @@ module Evaluation.Expression.Template
 
 import DatraOrdinal (Ordinal)
 import DatraTypes
+import DatraTypes.Scope (Scope)
 import DatraTypes.Strings qualified as Strings
+import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 
 data PreparedTemplateNameInverse = PreparedTemplateNameInverse
   { templateNameSourceOrder :: Ordinal
@@ -23,10 +25,11 @@ data PreparedTemplateNameInverse = PreparedTemplateNameInverse
 
 -- | Lookup additionally requires positions in the template's source order.
 prepareTemplateNameInverse
-  :: Strings.CompiledStringTemplate InterpretedValue
+  :: Scope
+  -> Strings.CompiledStringTemplate InterpretedValue
   -> Either InterpretingError PreparedTemplateNameInverse
-prepareTemplateNameInverse template = do
-  family <- requireTemplateOrdinalFamily template
+prepareTemplateNameInverse scope template = do
+  family <- requireTemplateOrdinalFamily scope template
   evidence <- Strings.prepareTemplateEvidence template (Just family)
   recover <- maybe (Left AmbiguousStringTemplate) Right
     (Strings.compiledTemplatePositions evidence)
@@ -39,8 +42,10 @@ requireNameWitness decision = case decision of
   DecisionUndecidable -> Left AmbiguousStringTemplate
 
 requireTemplateOrdinalFamily
-  :: Strings.CompiledStringTemplate InterpretedValue
+  :: Scope
+  -> Strings.CompiledStringTemplate InterpretedValue
   -> Either InterpretingError OrdinalIndexedProductFamily
-requireTemplateOrdinalFamily template = case Strings.templateOrdinalFamily template of
+requireTemplateOrdinalFamily scope template = case Strings.templateOrdinalFamily template of
   Right family -> Right family
-  Left (index, schema) -> Left (LookupCaptureHasNoGenericMapView index (canonicalValueText schema))
+  Left (index, schema) ->
+    Left (LookupCaptureHasNoGenericMapView index (canonicalValueTextInScope scope schema))

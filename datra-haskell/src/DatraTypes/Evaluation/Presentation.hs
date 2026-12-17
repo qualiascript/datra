@@ -1,25 +1,24 @@
--- | Canonical text is a capability owned by an evaluated value. This module
--- is the only boundary which projects that capability to source text.
+-- | Sole canonical presentation engine in @datra-haskell@.
+--
+-- Owns witness precedence, scope-independent atomic literals, and structural
+-- unary negation uniformly so no other module can inspect presentation fields
+-- or invent ad-hoc negation/fallback rules. Callers with a live lexical 'Scope'
+-- plug in scope recovery through 'presentValueWith' (via
+-- @Evaluation.Scope.Presentation@).
 module Evaluation.Presentation
-  ( canonicalValueText
-  , canonicalPrimitiveText
+  ( presentValueWith
   , selectValuePresentation
-  , primitiveValuePresentation
-  , negateValuePresentation
   , renderValuePresentation
+  , canonicalValueText
   ) where
 
-import BooleanType (DatraBoolean (DatraFalse, DatraTrue))
 import Control.Applicative ((<|>))
 import DatraLanguage.AST
   ( Expression
-      ( BooleanLiteral
-      , BooleanType
-      , EllipsisNatural
+      ( EllipsisNatural
       , IdentifierExpression
       , IdentifierReference
       , Minus
-      , NothingLiteral
       , Skip
       )
   , SimpleIdentifierString (..)
@@ -27,11 +26,72 @@ import DatraLanguage.AST
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraOrdinal (naturalAtOrdinal)
 import DatraTypes.Strings.Value (stringToSourceLiteral)
+import Evaluation.Construction (makeIntegerLimit, makeNatural)
 import Evaluation.Error
   ( InterpretingError (TemporaryCanonicalPresentationUnavailable) )
 import Evaluation.Value
 
--- | Canonical presentation of unary negation applied to a presented value.
+-- | Unified canonical presentation:
+--   1. Attached 'DeclarationCanonicalWitness' (lazy source name),
+--   2. Attached 'ASTPresentation' or atomic core syntax literal,
+--   3. Caller-supplied scope recovery (@DeclarationCanonicalEvidence@),
+--   4. Structural decomposition (unary negation over the recursive presentation
+--      of its negated value, covering both negative integers and @-Infinity@).
+presentValueWith
+  :: (InterpretedValue -> Maybe ValuePresentation)
+  -> InterpretedValue
+  -> Either InterpretingError ValuePresentation
+presentValueWith resolveInScope value =
+  case interpretedCanonicalValueWitness value of
+    Just witness -> DeclarationPresentation <$> canonicalWitnessName witness
+    Nothing ->
+      case interpretedValuePresentation value
+        <|> atomicLiteralPresentation value
+        <|> resolveInScope value
+        <|> structuralPresentation resolveInScope value of
+        Just presentation -> Right presentation
+        Nothing -> Left
+          (TemporaryCanonicalPresentationUnavailable
+            (interpretedValueKind value))
+
+selectValuePresentation
+  :: InterpretedValue
+  -> Either InterpretingError ValuePresentation
+selectValuePresentation = presentValueWith (const Nothing)
+
+-- | Scope-independent atomic syntax literals.
+atomicLiteralPresentation :: InterpretedValue -> Maybe ValuePresentation
+atomicLiteralPresentation value =
+  case interpretedForm value of
+    ExplicitForm explicitValue@(EvaluatedExplicit _ NaturalOrigin _)
+      | Just naturalNumber <- naturalAtOrdinal (snd (explicitOrdinal explicitValue)) ->
+          Just (ASTPresentation (EllipsisNatural naturalNumber))
+    NonEmptyStringForm text ->
+      Just (ASTPresentation (stringToSourceLiteral text))
+    IdentifierExpressionForm text ->
+      Just (ASTPresentation (IdentifierExpression (stringToSourceLiteral text)))
+    SkipForm _ ->
+      Just (ASTPresentation Skip)
+    _ -> Nothing
+
+-- | Structural unary negation over the recursively presented positive operand.
+structuralPresentation
+  :: (InterpretedValue -> Maybe ValuePresentation)
+  -> InterpretedValue
+  -> Maybe ValuePresentation
+structuralPresentation resolveInScope value =
+  negateValuePresentation <$> (negatedOperand value >>= present)
+  where
+    present = either (const Nothing) Just . presentValueWith resolveInScope
+
+negatedOperand :: InterpretedValue -> Maybe InterpretedValue
+negatedOperand value = case interpretedForm value of
+  IntegerForm integer | integer < 0 ->
+    Just (makeNatural (fromInteger (negate integer)))
+  IntegerLimitForm NegativeInfinity ->
+    Just (makeIntegerLimit PositiveInfinity)
+  _ -> Nothing
+
 negateValuePresentation :: ValuePresentation -> ValuePresentation
 negateValuePresentation presentation = case presentation of
   DeclarationPresentation name ->
@@ -41,59 +101,11 @@ negateValuePresentation presentation = case presentation of
   ASTPresentation (Minus inner) -> ASTPresentation inner
   ASTPresentation expression -> ASTPresentation (Minus expression)
 
-selectValuePresentation
-  :: InterpretedValue
-  -> Either InterpretingError ValuePresentation
-selectValuePresentation value =
-  case interpretedCanonicalValueWitness value of
-    Just witness -> DeclarationPresentation <$> canonicalWitnessName witness
-    Nothing ->
-      case interpretedValuePresentation value <|> primitiveValuePresentation value of
-        Just presentation -> Right presentation
-        Nothing -> Left
-          (TemporaryCanonicalPresentationUnavailable
-            (interpretedValueKind value))
-
-primitiveValuePresentation :: InterpretedValue -> Maybe ValuePresentation
-primitiveValuePresentation value =
-  case interpretedForm value of
-    ExplicitForm explicitValue@(EvaluatedExplicit _ NaturalOrigin _)
-      | Just naturalNumber <- naturalAtOrdinal (snd (explicitOrdinal explicitValue)) ->
-          Just (ASTPresentation (EllipsisNatural naturalNumber))
-    IntegerForm integer | integer < 0 ->
-      Just (ASTPresentation (Minus (EllipsisNatural (fromInteger (negate integer)))))
-    IntegerLimitForm NegativeInfinity ->
-      Just (negateValuePresentation positiveInfinityPresentation)
-    NonEmptyStringForm text ->
-      Just (ASTPresentation (stringToSourceLiteral text))
-    IdentifierExpressionForm text ->
-      Just (ASTPresentation (IdentifierExpression (stringToSourceLiteral text)))
-    SkipForm _ ->
-      Just (ASTPresentation Skip)
-    NothingForm ->
-      Just (ASTPresentation NothingLiteral)
-    BooleanForm flag ->
-      Just (ASTPresentation (BooleanLiteral (flag == DatraTrue)))
-    EitherForm (EvaluatedEither left right)
-      | (BooleanForm DatraFalse, BooleanForm DatraTrue) <- (interpretedForm left, interpretedForm right) ->
-          Just (ASTPresentation BooleanType)
-      | (BooleanForm DatraTrue, BooleanForm DatraFalse) <- (interpretedForm left, interpretedForm right) ->
-          Just (ASTPresentation BooleanType)
-    _ | IntegerLimitSemantics PositiveInfinity <- interpretedSemantics value ->
-      Just positiveInfinityPresentation
-    _ -> Nothing
-  where
-    positiveInfinityPresentation =
-      ASTPresentation (IdentifierReference (SimpleIdentifierString "Infinity"))
-
 renderValuePresentation :: ValuePresentation -> String
 renderValuePresentation presentation =
   case presentation of
     DeclarationPresentation (SimpleIdentifierString name) -> name
     ASTPresentation expressionValue -> renderSourceExpression expressionValue
-
-canonicalPrimitiveText :: InterpretedValue -> Maybe String
-canonicalPrimitiveText = fmap renderValuePresentation . primitiveValuePresentation
 
 canonicalValueText
   :: InterpretedValue

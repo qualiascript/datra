@@ -2,10 +2,8 @@
 -- admission engine.
 --
 -- Purely semantic interpolation: primitive values encode via 'Decimal' or
--- 'Evaluation.Presentation.canonicalPrimitiveText' and never leak user
--- 'DeclarationPresentation' aliases. Contains zero hardcoded Datra surface
--- names (@"Infinity"@, @"-Infinity"@, @"true"@, @"false"@, @"nothing"@),
--- reuses 'StringInterpolation.Exact.matchExactSegments',
+-- semantic atom tokens and never leak user 'DeclarationPresentation' aliases.
+-- Reuses 'StringInterpolation.Exact.matchExactSegments',
 -- 'Evaluation.LimitRange.integerRangeDescriptionOf', and
 -- 'Evaluation.OrdinalIndexedFamily.ordinalIndexedValueFamily'.
 module DatraTypes.Strings.Internal.Codec
@@ -23,8 +21,11 @@ module DatraTypes.Strings.Internal.Codec
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation)
   )
+import BooleanType (DatraBoolean (DatraTrue))
 import Data.Functor.Identity (runIdentity)
 import Data.List (nubBy)
+import DatraLanguage.AST.Operator (Operator (MinusOperator), operatorPreferredSymbol)
+import DatraLanguage.AST.Reserved (ReservedSymbol (..), reservedSymbolIdentifierString)
 import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
 import DatraOrdinal
   ( finiteOrdinal
@@ -68,7 +69,7 @@ import Evaluation.Numerical
   , makeIntegerLimit
   )
 import Evaluation.OrdinalIndexedFamily
-import Evaluation.Presentation (canonicalPrimitiveText, canonicalValueText)
+import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
 import Numeric.Natural (Natural)
@@ -91,15 +92,15 @@ constantStringValue value
   | IdentifierExpressionForm text <- interpretedForm value = Right (Just (Just text))
   | Just (FiniteInteger n) <- integerLimitProjection value =
       Right (Just (Just (encodeInteger n)))
-  | BooleanForm _ <- interpretedForm value = primitiveText value
-  | NothingForm <- interpretedForm value = primitiveText value
+  | BooleanForm _ <- interpretedForm value = semanticAtomValue value
+  | NothingForm <- interpretedForm value = semanticAtomValue value
   | Just limit <- integerLimitProjection value =
-      primitiveText (makeIntegerLimit limit)
+      semanticAtomValue (makeIntegerLimit limit)
   | interpretedTypeIsTotal value =
       Just <$> (canonicalValueText value >>= validateDatraString)
   | otherwise = Right Nothing
   where
-    primitiveText target = case canonicalPrimitiveText target of
+    semanticAtomValue target = case semanticAtomText target of
       Just rendered -> Just <$> validateDatraString rendered
       Nothing -> Just <$> (canonicalValueText target >>= validateDatraString)
 
@@ -234,10 +235,10 @@ integerDomainCodec bound posInf negInf = StringCodec
   }
   where
     posInfText
-      | posInf = primitiveString (makeIntegerLimit PositiveInfinity)
+      | posInf = semanticAtomString (makeIntegerLimit PositiveInfinity)
       | otherwise = Nothing
     negInfText
-      | negInf = primitiveString (makeIntegerLimit NegativeInfinity)
+      | negInf = semanticAtomString (makeIntegerLimit NegativeInfinity)
       | otherwise = Nothing
     (finiteLang, inFiniteBounds) = case integerRangeDescriptionOf bound of
       Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) ->
@@ -262,9 +263,20 @@ integerDomainCodec bound posInf negInf = StringCodec
         | otherwise ->
             (langNaturalLiteral, (>= 0))
 
-primitiveString :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
-primitiveString value = do
-  rendered <- canonicalPrimitiveText value
+semanticAtomText :: InterpretedValue -> Maybe String
+semanticAtomText value = case interpretedForm value of
+  BooleanForm flag -> Just $ reservedSymbolIdentifierString
+    (if flag == DatraTrue then TrueSymbol else FalseSymbol)
+  NothingForm -> Just (reservedSymbolIdentifierString NothingSymbol)
+  IntegerLimitForm NegativeInfinity ->
+    Just (operatorPreferredSymbol MinusOperator <> "Infinity")
+  _ | IntegerLimitSemantics PositiveInfinity <- interpretedSemantics value ->
+      Just "Infinity"
+  _ -> Nothing
+
+semanticAtomString :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
+semanticAtomString value = do
+  rendered <- semanticAtomText value
   either (const Nothing) Just (fromCharString rendered)
 
 singletonCodec :: Maybe NonEmptyDatraString -> InterpretedValue -> StringCodec

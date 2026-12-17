@@ -589,6 +589,7 @@ library datra-runtime
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.DependentDeclarations
         Evaluation.Scope.Lookup
+        Evaluation.Scope.Presentation
         Evaluation.Scope.Protection
         LibraryFiles
         Parsing

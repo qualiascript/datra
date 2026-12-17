@@ -15,7 +15,7 @@ import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack)
 import DatraTypes.Scope
-  ( DeclarationGroup, declarationGroupEntries
+  ( DeclarationGroup, Scope, declarationGroupEntries
   , DependentDeclarationImplementation (..), ScopedDependentDeclaration (scopedDeclarationBinding) )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration
@@ -59,13 +59,14 @@ declarationFamily select project group = DependentDeclarationFamily group
 -- | Build a finite descriptor collection and an independent ordinal view.
 -- Their shared branch preparation is demanded only by the view in use.
 sourceDeclarationProjections
-  :: Bool
+  :: Scope
+  -> Bool
   -> [NonEmpty (StringTemplateInterpolation Expression)]
   -> [Either InterpretingError PreparedDependentDeclaration]
   -> (Natural -> String -> Expression -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
   -> (Natural -> String -> PreparedDependentDeclaration -> [InterpretedValue] -> Either InterpretingError NamedMember)
   -> DeclarationProjections
-sourceDeclarationProjections canonical writtenBranches prepared describe evaluateMember = DeclarationProjections
+sourceDeclarationProjections familyScope canonical writtenBranches prepared describe evaluateMember = DeclarationProjections
   { declarationCollectionProjection = if canonical
       then ordinal >>= requireNamedOrdinalProjection
       else Right (declarationDescriptorProjection (zip writtenBranches prepared) describe)
@@ -85,7 +86,7 @@ sourceDeclarationProjections canonical writtenBranches prepared describe evaluat
                 then Just <$> evaluateMember branchOrdinal (Strings.nonEmptyStringToText literal) branch []
                 else Right Nothing)
         ParameterizedDeclarationBranch _ template ->
-          case requireTemplateOrdinalFamily template of
+          case requireTemplateOrdinalFamily familyScope template of
             Left failure -> NamedMapOrdinalUnavailable failure
             Right family -> NamedMapOrdinalAvailable
               (NamedMapOrdinalProjection (ordinalIndexedProductOrderType family)
@@ -155,6 +156,7 @@ dependentDeclarationProjections evaluate resolving scoped admitted =
       Nothing -> map (prepareDependentDeclarationBranch evaluate familyCaptured resolving) writtenBranches
 
     sourceProjections implementation = sourceDeclarationProjections
+      familyCaptured
       (scopedDependentDeclarationIsCanonicalValue scoped)
       writtenBranches
       branches

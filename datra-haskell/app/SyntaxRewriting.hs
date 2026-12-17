@@ -48,5 +48,5 @@ runRewriteExpression evaluate sourceSpan environment value = do
   (outcome, rejections) <- runRewriteStack evaluate sourceSpan environment value
   case rejections of
     _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
-      Left (syntaxRejectionFailure rejections)
+      Left (syntaxRejectionFailure environment rejections)
     _ -> Right (outcomeExpression outcome)

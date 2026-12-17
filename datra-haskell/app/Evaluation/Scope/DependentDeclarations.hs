@@ -41,14 +41,14 @@ buildDeclarationScope contextualize prove buildEvidence attachCanonical enclosin
     provisional =
       [ ScopedDependentDeclaration (occurrenceAt position)
           (install (UncheckedDeclarations (visibleIn provisional zipper)))
-          (sourceDependentDeclarationBinding declaration)
-      | (position, zipper, declaration) <- zip3 [0 ..] entryZippers entries
+          (sourceDependentDeclarationBinding (zipperFocus zipper))
+      | (position, zipper) <- zip [0 ..] entryZippers
       ]
     visibleIn declarations (Zipper leftRev focus right) =
-      let prefixLen = length leftRev
-      in take prefixLen declarations
+      let (before, fromHere) = splitAt (length leftRev) declarations
+      in before
            <> [ item
-              | (decl, item) <- zip (focus : right) (drop prefixLen declarations)
+              | (decl, item) <- zip (focus : right) fromHere
               , dependentDeclarationIsLet decl
               ]
     install group = contextual

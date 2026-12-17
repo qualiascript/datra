@@ -69,7 +69,7 @@ evaluateTemplateLookup
   -> Strings.CompiledStringTemplate InterpretedValue
   -> Either InterpretingError InterpretedValue
 evaluateTemplateLookup contains resolve scope template = do
-  inverse <- prepareTemplateNameInverse template
+  inverse <- prepareTemplateNameInverse scope template
   let traversal = foliageMap (templateNameSourceOrder inverse)
       ranked entry@(literal, key) = do
         witness <- recoverTemplateName inverse literal >>= requireNameWitness

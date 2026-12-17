@@ -11,7 +11,6 @@ module Evaluation.Scope
   , cachedPreparedDeclarationBranch
   , scopeDependentDeclarationBranches
   , resolveLocalDeclarationBranch
-  , scopeLocalDeclarationEntries
   , scopeLocalDeclarationMembers
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch

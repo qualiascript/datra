@@ -96,6 +96,8 @@ module DatraTypes
   , ValuePresentation (..)
   , canonicalValueText
   , selectValuePresentation
+  , negateValuePresentation
+  , isNegatedPositiveInfinity
   , renderValuePresentation
   , EvaluationIdentity
   , rootEvaluationIdentity
@@ -146,6 +148,7 @@ module DatraTypes
   , projectDeclarationSourceName
   , projectDeclarationBranchDescriptor
   , presentCanonicalValue
+  , canonicalRecoverValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
   , requireProvedValueImage
@@ -369,7 +372,6 @@ module DatraTypes
   , contextuallySpecifyValues
   , identifierNameLanguage
   , interpretedValueKind
-  , interpretedValuePresentation
   , withValuePresentation
   , interpretedStringTemplate
   , interpretedNamedMapView
@@ -451,6 +453,7 @@ import Evaluation.ValueImage
   ( projectDeclarationSourceName
   , projectDeclarationBranchDescriptor
   , presentCanonicalValue
+  , canonicalRecoverValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
   , requireProvedValueImage
@@ -516,6 +519,8 @@ import Evaluation.Optional
 import Evaluation.Presentation
   ( canonicalValueText
   , selectValuePresentation
+  , negateValuePresentation
+  , isNegatedPositiveInfinity
   , renderValuePresentation
   )
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
@@ -817,7 +822,6 @@ import Evaluation.Value
   , interpretedSemanticResult
   , valuesProveEqual
   , decideValueEquality
-  , interpretedValuePresentation
   , interpretedCanonicalValueWitness
   , interpretedFunctionInverse
   , withFunctionInverse

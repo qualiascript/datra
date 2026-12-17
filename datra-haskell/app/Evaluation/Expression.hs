@@ -115,15 +115,37 @@ dependentDeclarationFamilyValueForBindings
   :: EvaluationIdentity
   -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
-dependentDeclarationFamilyValueForBindings identity bindings =
+dependentDeclarationFamilyValueForBindings identity bindings = do
+  proveDeclarationNames evalSchema provisional
+  let admitted =
+        [ let finalized = scoped { scopedDeclarationCapturedScope = admittedScope }
+              rawEvidence = declarationNameEvidenceFor evalSchema finalized
+              finalizedEvidence = rawEvidence
+                { declarationCanonicalEvidence =
+                    attachDeclarationCanonicalEvidence evalWithDeclarationOwner [] finalized finalizedEvidence
+                }
+          in (finalized, finalizedEvidence)
+        | scoped <- provisional
+        ]
+      admittedScope = allocated
+        { scopeDependentDeclarationLayers =
+            [dependentDeclarationLayer (AdmittedDeclarations admitted) | not (null admitted)]
+        }
   dependentDeclarationFamilyValue
-    (dependentDeclarationFamilyForScope [] scoped)
+    (dependentDeclarationFamilyForScope [] (AdmittedDeclarations admitted))
   where
-    scope = enterScopeWithDeclarations identity bindings
-      genericContinuationHandoff rootScope
-    scoped = case scopeDependentDeclarationLayers scope of
-      layer : _ -> dependentDeclarationLayerGroup layer
-      [] -> UncheckedDeclarations []
+    base = enterScope identity genericContinuationHandoff rootScope
+    (allocated, occurrenceAt) = reserveDeclarationOccurrences (length bindings) base
+    provisional = zipWith
+      (\position -> ScopedDependentDeclaration (occurrenceAt position) provisionalScope)
+      [0 ..] bindings
+    provisionalScope = allocated
+      { scopeDependentDeclarationLayers =
+          [dependentDeclarationLayer (UncheckedDeclarations provisional) | not (null provisional)]
+      }
+    evalSchema declaration index =
+      let captured = scopedDependentDeclarationFamilyScope declaration
+      in evalInScopeWith (scopeChildEvaluationIdentity index captured) captured []
 
 evalInContextualContinuationScopeWith
   :: EvaluationIdentity
@@ -387,7 +409,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     MapSpecification sourceOperand targetOperand -> do
       source <- interpretAt 0 sourceOperand
       target <- interpretSignatureWith 1 (seedValue source) targetOperand
-      specifyProtectedValues protection source target
+      specifyProtectedValues scope source target
     DependentArgument _ Nothing -> Left OperationHasNoEffect
     DependentArgument nameExpression (Just typeAnnotationExpression) -> do
       typeAnnotation <- interpret typeAnnotationExpression
