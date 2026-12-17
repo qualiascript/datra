@@ -218,7 +218,6 @@ module Evaluation.Value
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , withInterpretedSemantics
-  , withCanonicalValueName
   , withCanonicalValueWitness
   , interpretedValueKind
   , interpretedStringTemplate
@@ -1146,22 +1145,22 @@ data DeclarationCanonicalEvidence = DeclarationCanonicalEvidence
   }
 
 -- | Concrete canonical-value witness attached when a @val@ declaration
--- produces a value.
+-- produces a value. Its source name is projected lazily on presentation demand.
 data DeclarationCanonicalWitness = DeclarationCanonicalWitness
   { canonicalWitnessOccurrence :: DeclarationOccurrence
   , canonicalWitnessSource :: DeclarationSourceWitness
-  , canonicalWitnessPresentation :: SimpleIdentifierString
+  , canonicalWitnessName :: Either InterpretingError SimpleIdentifierString
   }
 
 type DeclarationNameSelector = String
   -> Either InterpretingError (Maybe DeclarationSourceWitness)
 
--- | Projections and the name inverse share the prepared branches. A
--- descriptor can demand the branches without demanding their name images, and
--- canonical value evidence stays lazy until a @val@ declaration is demanded.
+-- | Projections and the name inverse share the prepared branches. Each branch
+-- stays individually lazy so selecting one branch or projecting a single
+-- descriptor never forces sibling branches.
 data DeclarationNameEvidence = DeclarationNameEvidence
   { declarationNameSelector :: DeclarationNameSelector
-  , declarationPreparedBranches :: Either InterpretingError [PreparedDependentDeclaration]
+  , declarationPreparedBranches :: [Either InterpretingError PreparedDependentDeclaration]
   , declarationCanonicalEvidence :: Maybe (Either InterpretingError DeclarationCanonicalEvidence)
   }
 
@@ -2083,7 +2082,9 @@ withValuePresentation
   -> InterpretedValue
   -> InterpretedValue
 withValuePresentation presentation value = value
-  { interpretedValuePresentation = Just presentation }
+  { interpretedValuePresentation = Just presentation
+  , interpretedCanonicalValueWitness = Nothing
+  }
 
 withIntegerRangeDescription
   :: IntegerRangeDescription
@@ -2099,28 +2100,15 @@ withFunctionInverse
 withFunctionInverse inverse value = value
   { interpretedFunctionInverse = Just inverse }
 
--- | Attach canonical-value presentation without changing semantic identity or
--- any operational capability of the selected value. Re-aliasing replaces only
--- the outer presentation and witness; envelopes never accumulate.
-withCanonicalValueName
-  :: SimpleIdentifierString
-  -> InterpretedValue
-  -> InterpretedValue
-withCanonicalValueName name value = value
-  { interpretedValuePresentation = Just (DeclarationPresentation name)
-  , interpretedCanonicalValueWitness = Nothing
-  }
-
 -- | Attach the complete canonical-value witness produced by a non-@rule@
--- declaration alongside its canonical presentation without altering semantic
+-- declaration without forcing presentation formatting or altering semantic
 -- equality, specification, or subfederation.
 withCanonicalValueWitness
   :: DeclarationCanonicalWitness
   -> InterpretedValue
   -> InterpretedValue
 withCanonicalValueWitness witness value = value
-  { interpretedValuePresentation = Just (DeclarationPresentation (canonicalWitnessPresentation witness))
-  , interpretedCanonicalValueWitness = Just witness
+  { interpretedCanonicalValueWitness = Just witness
   }
 
 interpretedValueKind :: InterpretedValue -> InterpretedValueKind

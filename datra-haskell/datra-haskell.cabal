@@ -155,6 +155,8 @@ library
         DatraLanguage.AST
         DatraLanguage.Application
         DatraLanguage.ConcreteSyntax
+        DatraLanguage.Cursor
+        DatraLanguage.SlotIndex
         DatraLanguage.AST.CanonicalForm
         DatraLanguage.AST.Source
         DatraLanguage.AST.Operator

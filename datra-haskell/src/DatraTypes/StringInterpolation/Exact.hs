@@ -3,35 +3,10 @@
 -- module only supplies the shared, terminating boundary search.
 module StringInterpolation.Exact
   ( matchExactSegments
-  , matchesExactSkeleton
   ) where
 
-import Data.List (inits, isPrefixOf, stripPrefix, tails)
-
--- | All prefix/suffix decompositions of a list, in increasing prefix order.
-listSplits :: [a] -> [([a], [a])]
-listSplits = zip <$> inits <*> tails
-
--- | Decide whether the literal segments of a template can consume the whole
--- input, treating every capture as an unevaluated wildcard. This is the
--- structural phase of exact matching: callers can reject impossible
--- candidates without decoding or evaluating a capture.
-matchesExactSkeleton
-  :: Eq token
-  => (segment -> Either capture [token])
-  -> [segment]
-  -> [token]
-  -> Bool
-matchesExactSkeleton view = match
-  where
-    match [] remaining = null remaining
-    match (segment : remaining) tokens = case view segment of
-      Right literal -> case stripPrefix literal tokens of
-        Nothing -> False
-        Just suffix -> match remaining suffix
-      Left _ -> any
-        (\(_, suffix) -> match remaining suffix)
-        (captureSplits view remaining tokens)
+import Data.List (isPrefixOf, stripPrefix)
+import DatraLanguage.Cursor (cursorSplits)
 
 -- | Match a sequence of literal and capture segments against the complete
 -- input.  A segment is viewed as either @Right literal@ or @Left capture@.
@@ -72,8 +47,8 @@ captureSplits
 captureSplits view (next : _) tokens = case view next of
   Right literal ->
     [ split
-    | split@(_, suffix) <- listSplits tokens
+    | split@(_, suffix) <- cursorSplits tokens
     , literal `isPrefixOf` suffix
     ]
-  Left _ -> listSplits tokens
+  Left _ -> cursorSplits tokens
 captureSplits _ [] tokens = [(tokens, [])]

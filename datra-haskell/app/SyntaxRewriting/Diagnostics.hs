@@ -25,7 +25,7 @@ import DatraLanguage.DependentDeclaration
   ( dependentDeclarationBranchOrdinal )
 import Evaluation.Scope
   ( scopedDependentDeclarationBranchValue )
-import StringInterpolation (CaptureSlot (captureSlotOrdinal))
+import StringInterpolation (captureSlotOrdinal)
 import SyntaxRewriting.Types
   ( CandidateRejection (..)
   , CandidateRejectionDetails (..)
@@ -63,12 +63,12 @@ reportCandidateRejections = map report . flattenCandidateRejections
       { rejectedCandidateBranch = dependentDeclarationBranchOrdinal
         (scopedDependentDeclarationBranchValue
           (candidateRejectionDeclarationBranch details))
-      , rejectedCandidateCapture = fromIntegral (captureSlotOrdinal (candidateRejectionCapture details))
+      , rejectedCandidateCapture = captureSlotOrdinal (candidateRejectionCapture details)
       , rejectedCandidateSource = candidateRejectionSource details
       , rejectedCandidateExpected = canonicalValueText <$> candidateRejectionExpected details
       , rejectedCandidateActual = canonicalValueText <$> candidateRejectionActual details
       , rejectedCandidateInputs =
-          [ (fromIntegral (captureSlotOrdinal slot), canonicalValueText value)
+          [ (captureSlotOrdinal slot, canonicalValueText value)
           | (slot, value) <- candidateRejectionInputs details
           ]
       , rejectedCandidateReason = candidateRejectionReason details

@@ -9,11 +9,12 @@ module Evaluation.Presentation
   , renderValuePresentation
   ) where
 
-import BooleanType (DatraBoolean (DatraTrue))
+import BooleanType (DatraBoolean (DatraFalse, DatraTrue))
 import Control.Applicative ((<|>))
 import DatraLanguage.AST
   ( Expression
       ( BooleanLiteral
+      , BooleanType
       , EllipsisNatural
       , IdentifierExpression
       , IdentifierReference
@@ -44,11 +45,14 @@ selectValuePresentation
   :: InterpretedValue
   -> Either InterpretingError ValuePresentation
 selectValuePresentation value =
-  case interpretedValuePresentation value <|> primitiveValuePresentation value of
-    Just presentation -> Right presentation
-    Nothing -> Left
-      (TemporaryCanonicalPresentationUnavailable
-        (interpretedValueKind value))
+  case interpretedCanonicalValueWitness value of
+    Just witness -> DeclarationPresentation <$> canonicalWitnessName witness
+    Nothing ->
+      case interpretedValuePresentation value <|> primitiveValuePresentation value of
+        Just presentation -> Right presentation
+        Nothing -> Left
+          (TemporaryCanonicalPresentationUnavailable
+            (interpretedValueKind value))
 
 primitiveValuePresentation :: InterpretedValue -> Maybe ValuePresentation
 primitiveValuePresentation value =
@@ -70,6 +74,11 @@ primitiveValuePresentation value =
       Just (ASTPresentation NothingLiteral)
     BooleanForm flag ->
       Just (ASTPresentation (BooleanLiteral (flag == DatraTrue)))
+    EitherForm (EvaluatedEither left right)
+      | (BooleanForm DatraFalse, BooleanForm DatraTrue) <- (interpretedForm left, interpretedForm right) ->
+          Just (ASTPresentation BooleanType)
+      | (BooleanForm DatraTrue, BooleanForm DatraFalse) <- (interpretedForm left, interpretedForm right) ->
+          Just (ASTPresentation BooleanType)
     _ | IntegerLimitSemantics PositiveInfinity <- interpretedSemantics value ->
       Just positiveInfinityPresentation
     _ -> Nothing

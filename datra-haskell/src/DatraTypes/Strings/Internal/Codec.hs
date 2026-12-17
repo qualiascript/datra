@@ -24,8 +24,8 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation)
   )
 import Data.Functor.Identity (runIdentity)
-import Data.List (genericDrop, nubBy)
-import Data.Maybe (listToMaybe)
+import Data.List (nubBy)
+import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
 import DatraOrdinal
   ( finiteOrdinal
   , naturalAtOrdinal
@@ -174,11 +174,11 @@ identifierFederationCodec nonEmptyLang = StringCodec
       Just keys -> Just OrdinalIndexedFamily
         { ordinalIndexedFamilyOrderType = finiteOrdinal (fromIntegral (length keys))
         , ordinalIndexedFamilyValueAt = \position ->
-            Right (makeIdentifierExpression <$> (naturalAtOrdinal position >>= \idx -> listToMaybe (genericDrop idx keys)))
+            Right (makeIdentifierExpression <$> (naturalAtOrdinal position >>= (`listSlotAt` keys)))
         , ordinalIndexedFamilyPositionsOf = Just $ \witness ->
             Right $ case interpretedForm witness of
               IdentifierExpressionForm text ->
-                [finiteOrdinal index | (index, member) <- zip [0 ..] keys, text == member]
+                [finiteOrdinal (slotOffset index) | (index, member) <- indexedSlots keys, text == member]
               _ -> []
         }
   , codecInjective = Right ()
@@ -192,11 +192,11 @@ stringLangOrdinal lang
       Just (count, keys) -> Just OrdinalIndexedFamily
         { ordinalIndexedFamilyOrderType = finiteOrdinal count
         , ordinalIndexedFamilyValueAt = \position ->
-            Right (maybeStringValue <$> (naturalAtOrdinal position >>= \idx -> listToMaybe (genericDrop idx keys)))
+            Right (maybeStringValue <$> (naturalAtOrdinal position >>= (`listSlotAt` keys)))
         , ordinalIndexedFamilyPositionsOf = Just $ \witness ->
             Right $ case valueString witness of
               Just key ->
-                [finiteOrdinal index | (index, member) <- zip [0 ..] keys, key == member]
+                [finiteOrdinal (slotOffset index) | (index, member) <- indexedSlots keys, key == member]
               Nothing -> []
         }
       Nothing -> Nothing
@@ -286,7 +286,7 @@ canonicalTemplateString template values =
   where
     projectSegment (CompiledTemplateLiteral literal) = Right (Just literal)
     projectSegment (CompiledTemplateCapture index _ _) = do
-      selected <- maybe (Left AmbiguousStringTemplate) Right (listToMaybe (genericDrop index values))
+      selected <- maybe (Left AmbiguousStringTemplate) Right (listSlotAt index values)
       encoded <- constantStringValue selected
       maybe (Left AmbiguousStringTemplate) Right encoded
 

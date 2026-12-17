@@ -194,7 +194,7 @@ makeDeclarationCanonicalEvidence occurrence nameEvidence valueImage evaluateWitn
           payload <- evaluateWitness witness
           pure (DecisionProved
             (withCanonicalValueWitness
-              (DeclarationCanonicalWitness occurrence witness (SimpleIdentifierString name))
+              (DeclarationCanonicalWitness occurrence witness (Right (SimpleIdentifierString name)))
               payload))
 
 -- | Project a proved @val@ declaration's canonical evidence into the general
@@ -216,7 +216,7 @@ declarationCanonicalInverse occurrence evidence evaluateWitness =
           DecisionProved witness ->
             Right (DecisionProved (packPositionalArguments (sourceWitnessValues witness)))
     , inverseApplyInput = \packed -> do
-        branches <- declarationPreparedBranches (canonicalNameEvidence evidence)
+        branches <- sequence (declarationPreparedBranches (canonicalNameEvidence evidence))
         case branches of
           [single] ->
             case unpackFunctionArgForCaptures (preparedDeclarationCaptures single) packed of

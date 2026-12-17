@@ -56,7 +56,7 @@ import Evaluation.Scope
   )
 import Evaluation.Scope.Frame
   ( DeclarationPublication, installBlockPublications )
-import StringInterpolation (CaptureSlot (..), DeclarativeCapture, declarativeCaptureSlot)
+import StringInterpolation (CaptureSlot, DeclarativeCapture, declarativeCaptureSlot)
 import StringInterpolation.Matching (MatchedCapture (..))
 
 data CapturePreparation

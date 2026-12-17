@@ -48,11 +48,13 @@ module DatraTypes.Strings.Internal.Lang
   , nonEmptyFederationMember
   ) where
 
+import Data.Foldable (minimumBy)
 import Data.List (genericReplicate, sort)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
+import Data.Ord (comparing)
 import Data.Sequence (Seq (..))
 import Data.Sequence qualified as Seq
 import Data.Set qualified as Set
@@ -501,11 +503,10 @@ nonEmptyLangLiteral :: NonEmptyDatraString -> NonEmptyStringLang
 nonEmptyLangLiteral text = NonEmptyStringLang text (langLiteral text)
 
 nonEmptyLangUnion :: NonEmpty NonEmptyStringLang -> NonEmptyStringLang
-nonEmptyLangUnion langs@(first :| _) =
+nonEmptyLangUnion langs =
   let combined = langUnion (map nonEmptyLangToLang (NonEmpty.toList langs))
-      rep = case langOverlapWitness combined combined of
-        DecisionProved (Just shortest) -> shortest
-        _ -> nonEmptyLangRepresentative first
+      rep = minimumBy (comparing (\s -> (nonEmptyLength s, s)))
+        (fmap nonEmptyLangRepresentative langs)
   in NonEmptyStringLang rep combined
 
 nonEmptyLangMember :: NonEmptyStringLang -> NonEmptyDatraString -> Decision ()

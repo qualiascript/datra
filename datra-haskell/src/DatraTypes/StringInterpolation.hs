@@ -7,7 +7,9 @@ module StringInterpolation
   , IdentifierApplicationPattern (..), LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
   , DependentSlot (..)
-  , CaptureSlot (..)
+  , CaptureSlotTag
+  , CaptureSlot
+  , captureSlotOrdinal
   , DeclarativeCapture (..)
   , declarativeCaptureSlot
   , StringTemplateInterpolation (..)
@@ -29,7 +31,7 @@ import DatraLanguage.DependentDeclaration
 import DatraLanguage.Scoping (declarationCaptureNames)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-import Numeric.Natural (Natural)
+import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotOffset, zeroSlot)
 
 data DeclarativeMatcherPlan capture
   = IdentifierApplicationMatcher (IdentifierApplicationPattern capture)
@@ -64,12 +66,15 @@ data DependentSlot target = DependentSlot
   deriving (Eq, Show)
 
 -- | Structural capture slot identity assigned once when compiling a declaration
--- branch template into its matcher plan. Matches the evaluation identity used
--- by 'prepareDependentDeclarationBranchWith' without requiring stateful counters.
-newtype CaptureSlot = CaptureSlot
-  { captureSlotOrdinal :: Natural
-  }
-  deriving (Eq, Ord, Show)
+-- branch template into its matcher plan. Backed by the shared phantom-tagged
+-- 'SlotIndex' so capture positions cannot be confused with branch or binder
+-- ordinals.
+data CaptureSlotTag
+
+type CaptureSlot = SlotIndex CaptureSlotTag
+
+captureSlotOrdinal :: Integral n => CaptureSlot -> n
+captureSlotOrdinal = slotOffset
 
 data DeclarativeCapture
   = AnyExpressionCapture
@@ -77,7 +82,7 @@ data DeclarativeCapture
   deriving (Eq, Show)
 
 declarativeCaptureSlot :: DeclarativeCapture -> CaptureSlot
-declarativeCaptureSlot AnyExpressionCapture = CaptureSlot 0
+declarativeCaptureSlot AnyExpressionCapture = zeroSlot
 declarativeCaptureSlot (TargetCapture slot _) = slot
 
 -- | Compile only the matching view of a declaration branch. The branch keeps
@@ -126,19 +131,19 @@ selectedDeclarationBranchApplication provider branch captures =
 literalExpressionPattern
   :: [StringTemplateInterpolation Expression]
   -> LiteralExpressionPattern DeclarativeCapture
-literalExpressionPattern = LiteralExpressionPattern . go 0
+literalExpressionPattern = LiteralExpressionPattern . go zeroSlot
   where
     go _ [] = []
-    go nextSlot (TemplateLiteral literal : rest) =
-      LiteralExpressionPatternLiteral literal : go nextSlot rest
-    go nextSlot (TemplateInterpolation expressionValue : rest) =
+    go slot (TemplateLiteral literal : rest) =
+      LiteralExpressionPatternLiteral literal : go slot rest
+    go slot (TemplateInterpolation expressionValue : rest) =
       let descriptor = captureDescriptor expressionValue
-          capture = TargetCapture (CaptureSlot nextSlot) descriptor
+          capture = TargetCapture slot descriptor
           part = case descriptor of
             DependentSlot _ (OptionalType _) ->
               LiteralExpressionPatternOptionalCapture capture
             _ -> LiteralExpressionPatternCapture capture
-      in part : go (nextSlot + 1) rest
+      in part : go (nextSlot slot) rest
 
 declarationNameSegment
   :: StringTemplateInterpolation Expression -> Either Expression String

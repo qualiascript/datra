@@ -44,10 +44,12 @@ import Evaluation.Scope
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchValue
   )
+import DatraLanguage.SlotIndex (zeroSlot)
 import StringInterpolation
-  ( CaptureSlot (..)
+  ( CaptureSlot
   , DeclarativeCapture (..)
   , DependentSlot (..)
+  , captureSlotOrdinal
   , declarationBranchApplication
   , declarativeCaptureSlot
   , selectedDeclarationBranchApplication
@@ -177,7 +179,7 @@ decideCandidate selected =
       _ -> []
     blockers = captureBlockers <> returnBlockers
 
-    fallback = rejectionDetails (CaptureSlot 0)
+    fallback = rejectionDetails zeroSlot
       (structuralCandidateSource candidate)
       Nothing Nothing TypedHoleMismatch
     rejectionDetails slot captureSource expected actual =

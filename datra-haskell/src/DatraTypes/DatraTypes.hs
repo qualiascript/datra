@@ -381,7 +381,6 @@ module DatraTypes
   , interpretedSemanticResult
   , valuesProveEqual
   , decideValueEquality
-  , withCanonicalValueName
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedSpecificationValues
@@ -823,7 +822,6 @@ import Evaluation.Value
   , interpretedFunctionInverse
   , withFunctionInverse
   , withValuePresentation
-  , withCanonicalValueName
   , withCanonicalValueWitness
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
