@@ -135,11 +135,12 @@ admitSingleDeclaration
   -> ScopedDependentDeclaration
   -> Either InterpretingError DeclarationNameEvidence
 admitSingleDeclaration evaluate declaration = do
-  let alternatives = declarationNameAlternatives
-        (declarationAdmissionKindFor declaration)
+  let kind = declarationAdmissionKindFor declaration
+      alternatives = declarationNameAlternatives
+        kind
         evaluate
         (scopedIdentifierBranches declaration)
-  case declarationAdmissionKind alternatives of
+  case kind of
     OrdinaryDeclarationAdmission -> requireDisjointAlternatives [alternatives]
     RuleDeclarationAdmission -> Right ()
   pure (admittedDeclarationNameEvidence alternatives)

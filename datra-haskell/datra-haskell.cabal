@@ -160,8 +160,6 @@ library
         DatraLanguage.AST.CanonicalForm
         DatraLanguage.AST.Source
         DatraLanguage.AST.Operator
-        DatraLanguage.AST.Reserved
-        DatraLanguage.AST.Reserved.Bootstrap
         DatraLanguage.AST.Syntax
         DatraLanguage.DependentDeclaration
         DatraTypes.FunctionType

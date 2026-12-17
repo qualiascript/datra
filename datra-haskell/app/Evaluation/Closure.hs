@@ -313,7 +313,7 @@ closeBranchCaptures ((BlockCapture, capture) : rest) = do
 closeBlockCapture
   :: Monad effect
   => Expression
-  -> CloseM effect (Expression, [BoundName])
+  -> CloseM effect (Expression, [NonEmptyStringLang])
 closeBlockCapture capture = case capture of
   DeclarationExpression decl -> do
     (closedItems, introduced) <- closeBlockItems [BlockDecl decl]
@@ -362,6 +362,7 @@ collectDependency dependency = do
             { envActive = (key, ClosingCapture) : envActive env
             , envResolver = dependencyResolver dependency
             , envBound = []
+            , envProviderDepth = 0
             , envContextualDepths = emptyContextualDepths
             }) (closeDeclaration declaration)
           lift $ do

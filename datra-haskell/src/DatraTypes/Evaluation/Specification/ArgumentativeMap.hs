@@ -12,6 +12,7 @@ module Evaluation.Specification.ArgumentativeMap
 
 import BooleanType (DatraBoolean (..))
 import Data.List (permutations, sortOn)
+import DatraLanguage.SlotIndex (indexedSlots)
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Federation.Structure
   ( concatenationOperands
@@ -201,7 +202,7 @@ selectSlots select sources targets
         ]
   where
     (positionalSources, positionalTargets, named) =
-      selectNamed (zip [0 :: Int ..] sources) targets [] []
+      selectNamed (indexedSlots sources) targets [] []
     positional = zipWith
       (\(sourceIndex, source) target ->
         (sourceIndex, selectPositionalSlot select False source target))

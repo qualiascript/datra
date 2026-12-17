@@ -123,7 +123,7 @@ accessContextualLevels
   -> Either InterpretingError InterpretedValue
 accessContextualLevels depth levels
   | depth < 0 = unavailable
-  | Just (ContextualLevel value) <- listSlotAt (fromInteger depth) levels = value
+  | Just (ContextualLevel value) <- listSlotAt depth levels = value
   | otherwise = unavailable
   where
     unavailable = Left

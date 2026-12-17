@@ -11,7 +11,6 @@ import DatraLanguage.AST.CanonicalForm
   , canonicalFormName
   )
 import DatraLanguage.AST.Operator qualified as AST
-import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
   , delimiterText
@@ -85,13 +84,6 @@ sourceExpression context expression =
       binary 1 (op AST.OverloadOperator) defaults supplied
     ReverseSafeOverload supplied defaults ->
       binary 1 (op AST.SafeOverloadOperator) defaults supplied
-    Conditional condition yes no -> wrapped 0
-      ( reservedSymbol Reserved.IfSymbol <> sourceSpace <> source 0 condition
-          <> sourceSpace <> reservedWord Reserved.ThenWord
-          <> sourceSpace <> source 0 yes
-          <> sourceSpace <> reservedWord Reserved.ElseWord
-          <> sourceSpace <> source 0 no
-      )
     Multiplication left right -> wrapped 8
       (multiplicand left <> spaced AST.MultiplicationOperator <> multiplicand right)
     Plus operand -> unary (op AST.AdditionOperator) operand
@@ -174,9 +166,7 @@ sourceExpression context expression =
       case genericArgumentPolarity introduction of
         GenericProduct -> op AST.GenericProductOperator
         GenericSum -> op AST.ExponentiationOperator
-    renderGenericBound bound = case bound of
-      AnyType -> ""
-      _ -> spaced AST.GenericBoundOperator <> source 0 bound
+    renderGenericBound = maybe "" (\b -> spaced AST.GenericBoundOperator <> source 0 b)
     dependentArgument name optional annotation given = wrapped 1
       (name <> (if optional then op AST.OptionalOperator else "")
         <> maybe "" (\value -> spaced AST.DependentArgumentTypeOperator <> source 13 value) annotation
@@ -218,9 +208,6 @@ sourceExpression context expression =
     spaced operator = sourceSpace <> op operator <> sourceSpace
     delimit opening closing body =
       delimiterText opening <> body <> delimiterText closing
-
-    reservedWord = Reserved.reservedWordText
-    reservedSymbol = Reserved.reservedSymbolIdentifierString
 
 scopeBody :: (Int -> Expression -> String) -> Expression -> String
 scopeBody render body = case body of

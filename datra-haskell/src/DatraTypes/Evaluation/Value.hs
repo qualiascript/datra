@@ -280,7 +280,7 @@ import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.ContextualRole (ContextualRole)
 import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
-import DatraLanguage.SlotIndex (SlotIndex)
+import DatraLanguage.SlotIndex (SlotIndex, slotOffset)
 import DatraTypes.Strings.Internal.Byte (datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
@@ -909,7 +909,7 @@ nativeDependentDeclarationBranchSemantics hook branch =
         (evaluatedDependentDeclarationBranchTemplate branch))
     segment value = case value of
       CompiledTemplateLiteral literal -> Left literal
-      CompiledTemplateCapture index _ _ -> Right index
+      CompiledTemplateCapture slot _ _ -> Right (slotOffset slot)
     captures =
       [ ( binderNameLanguage <$> preparedDependentSlotName capture
         , interpretedSemantics (preparedDependentSlotTarget capture)

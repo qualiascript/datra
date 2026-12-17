@@ -87,7 +87,6 @@ import Evaluation.Identifier
   ( binderNameAdmitsSupplied
   , binderNameTypeValue
   , identifierFixedNames
-  , makeBinderName
   )
 import Evaluation.Map
   ( concatenateValues

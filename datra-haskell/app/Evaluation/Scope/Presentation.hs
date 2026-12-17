@@ -18,7 +18,7 @@ import DatraTypes
   , presentCanonicalValue, presentValueWith, renderValuePresentation
   )
 import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy (LocalDeclarationLayer), DependentDeclarationLayer (..)
+  ( DeclarationLayerImportPolicy (LocalDeclarationLayer, StrictImport), DependentDeclarationLayer (..)
   , Scope (scopeDependentDeclarationLayers), declarationGroupEntries
   )
 import Evaluation.Scope

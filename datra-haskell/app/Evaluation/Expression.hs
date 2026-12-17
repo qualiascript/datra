@@ -190,7 +190,6 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     EllipsisLiteral -> Right (formulationValue 1)
     Skip -> Right skipValue
     AsciiStringLiteral value -> Strings.stringValue value
-    NothingLiteral -> Right nothingValue
     StringTemplate parts ->
       evaluateStringTemplate protection interpret parts
     IdentifierExpression body -> interpretIdentifierExpression interpret body
@@ -220,11 +219,6 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       checkedUnary openPlusRangeValue lower
     SuperEllipsisRangeMinus upper ->
       checkedUnary openMinusRangeValue upper
-    AnyType -> Right anyTypeValue
-    NaturalType -> naturalTypeValue
-    IntegerType -> integerTypeValue
-    BooleanLiteral value -> Right (booleanValue value)
-    BooleanType -> booleanTypeValue
     EitherType left right -> binaryWith interpretOwnedAt eitherValue left right
     OptionalType operand -> interpretOwnedAt 0 operand >>= optionalValue
     MaybeThen optional branch -> do
@@ -242,11 +236,6 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
               then Right nothingValue
               else Left (FunctionEvaluationFailed
                 NoApplicableFunctionAlternative)
-    Conditional condition consequent alternative -> do
-      conditionValue <- interpret condition
-      runProtected1 protection conditionValue $ \actualCondition -> do
-        conditionFlag <- booleanCondition actualCondition
-        interpret (if conditionFlag then consequent else alternative)
     Addition left right ->
       checkedBinary (addValues (canonicalValueTextInScope scope)) left right
     Subtraction left right ->

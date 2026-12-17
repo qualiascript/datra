@@ -31,7 +31,6 @@ import DatraLanguage.AST
       , IdentifierExpression
       , AtlasMap
       , ArgumentativeMap
-      , AnyType
       , Skip
       , EllipsisLiteral
       , Exponentiation
@@ -519,11 +518,10 @@ genericIntroduction = do
   name <- try dependentArgumentName <|>
     (IdentifierExpressionBody <$> sourceStringTemplateToken)
   optionalName <- isJust <$> optional (operatorToken AST.OptionalOperator)
-  bound <- fromMaybe AnyType
-    <$> optional
-      (try
-        (continuedOperator AST.GenericBoundOperator *>
-          identifierValueExpression))
+  bound <- optional
+    (try
+      (continuedOperator AST.GenericBoundOperator *>
+        identifierValueExpression))
   pure (GenericIntroductionExpression
     GenericArgument
       { genericArgumentPolarity = polarity

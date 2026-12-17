@@ -17,6 +17,7 @@ import DatraLanguage.AST
   , StringTemplateInterpolation (..)
   , requiredIdentifierExpression
   )
+import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotOffset, zeroSlot)
 import DatraTypes
   ( InterpretedValue
   , InterpretingError (AmbiguousStringTemplate)
@@ -70,7 +71,7 @@ prepareDependentDeclarationBranchWithSlots
   -> NonEmpty (StringTemplateInterpolation Expression)
   -> Either InterpretingError PreparedDependentDeclaration
 prepareDependentDeclarationBranchWithSlots evaluateSlot parts = do
-  (compiled, (_, revCaptures)) <- runStateT (Strings.compileStringTemplate classify parts) (0, [])
+  (compiled, (_, revCaptures)) <- runStateT (Strings.compileStringTemplate classify parts) (zeroSlot, [])
   case (compiled, reverse revCaptures) of
     (Strings.StaticTemplateLiteral (Just literal), []) ->
       Right (LiteralDeclarationBranch literal)
@@ -82,14 +83,14 @@ prepareDependentDeclarationBranchWithSlots evaluateSlot parts = do
   where
     classify
       :: StringTemplateInterpolation Expression
-      -> StateT (Natural, [PreparedDependentSlot]) (Either InterpretingError)
+      -> StateT (SlotIndex (), [PreparedDependentSlot]) (Either InterpretingError)
           (Strings.TemplatePiece InterpretedValue)
     classify (TemplateLiteral literal) =
       Strings.TemplateLiteralPiece <$> lift (Strings.validateDatraString literal)
     classify (TemplateInterpolation value) = do
-      index <- state (\(i, cs) -> (i, (i + 1, cs)))
-      capture <- lift (evaluateSlot index (captureDescriptor value))
-      state (\(i, cs) -> ((), (i, capture : cs)))
+      slot <- state (\(s, cs) -> (s, (nextSlot s, cs)))
+      capture <- lift (evaluateSlot (slotOffset slot) (captureDescriptor value))
+      state (\(s, cs) -> ((), (s, capture : cs)))
       pure (Strings.TemplateCapturePiece
         (preparedDependentSlotTarget capture)
         (preparedDependentSlotPositionalDomain capture))

@@ -76,7 +76,7 @@ data GenericArgument expression = GenericArgument
   { genericArgumentPolarity :: GenericPolarity
   , genericArgumentName :: IdentifierExpression expression
   , genericArgumentOptional :: Bool
-  , genericArgumentBound :: expression
+  , genericArgumentBound :: Maybe expression
   }
   deriving (Eq, Ord, Show)
 
@@ -218,7 +218,6 @@ data Expression
   | EllipsisLiteral
   | Skip
   | AsciiStringLiteral String
-  | NothingLiteral
   | StringTemplate (StringTemplateBody Expression)
   | IdentifierExpression Expression
   | AtlasMap [Expression]
@@ -234,15 +233,9 @@ data Expression
   | SuperEllipsisRange Expression Expression
   | SuperEllipsisRangePlus Expression
   | SuperEllipsisRangeMinus Expression
-  | AnyType
-  | NaturalType
-  | IntegerType
-  | BooleanLiteral Bool
-  | BooleanType
   | EitherType Expression Expression
   | OptionalType Expression
   | MaybeThen Expression Expression
-  | Conditional Expression Expression Expression
   | Addition Expression Expression
   | Subtraction Expression Expression
   | Plus Expression
@@ -690,7 +683,7 @@ traverseExpressionWith selection visit expression = case expression of
     (\name bound -> GenericIntroductionExpression introduction
       { genericArgumentName = name, genericArgumentBound = bound })
       <$> identifier (genericArgumentName introduction)
-      <*> visit (genericArgumentBound introduction)
+      <*> traverse visit (genericArgumentBound introduction)
   FunctionTypeExpression domain codomain ->
     FunctionTypeExpression <$> visit domain <*> visit codomain
   FunctionApplication a b -> FunctionApplication <$> visit a <*> visit b
@@ -713,7 +706,6 @@ traverseExpressionWith selection visit expression = case expression of
     ReverseMapSpecification <$> visit a <*> visit b
   ReverseOverload a b -> ReverseOverload <$> visit a <*> visit b
   ReverseSafeOverload a b -> ReverseSafeOverload <$> visit a <*> visit b
-  Conditional a b c -> Conditional <$> visit a <*> visit b <*> visit c
   ScopedExpression source body ->
     ScopedExpression <$> visit source <*> visit body
   ProviderQualifiedExpression source body ->

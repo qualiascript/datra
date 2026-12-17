@@ -11,7 +11,6 @@ module DatraTypes.FunctionType
   , functionTypeIdentifiers
   , prepareFunctionDomain
   , forwardGenericBoundReference
-  , inferredFunction
   ) where
 
 import Data.Foldable (asum)
@@ -144,13 +143,11 @@ forwardGenericBoundReference representative accepts = go
   where
     go [] = Nothing
     go remaining@(binder : later) =
-      case firstMatchingReference unavailable bound of
+      case genericArgumentBound (genericBinderArgument binder) >>= firstMatchingReference unavailable of
         Just referenced -> Just (owner, referenced)
         Nothing -> go later
       where
-        argument = genericBinderArgument binder
         owner = representative (genericBinderNames binder)
-        bound = genericArgumentBound argument
         unavailable name = any (\entry -> accepts (genericBinderNames entry) name) remaining
     firstMatchingReference unavailable expressionValue =
       case expressionValue of
@@ -163,39 +160,6 @@ forwardGenericBoundReference representative accepts = go
         _ -> asum
           (map (firstMatchingReference unavailable)
             (expressionChildren expressionValue))
-
-
-inferredFunction :: Expression -> Expression -> Expression
-inferredFunction body (Fun signature) =
-  Fun (FunctionApplication (inferredFunctionSignature signature) body)
-inferredFunction body (SyntaxBoundary signature) =
-  SyntaxBoundary (inferredFunction body signature)
-inferredFunction body signature =
-  FunctionApplication (inferredFunctionSignature signature) body
-
-inferredFunctionSignature :: Expression -> Expression
-inferredFunctionSignature signature =
-  case appliedFunctionType signature of
-    Just functionType -> functionType
-    Nothing -> FunctionType signature AnyType
-  where
-    appliedFunctionType functionType@FunctionTypeExpression {} =
-      Just functionType
-    appliedFunctionType (SyntaxBoundary inner) =
-      SyntaxBoundary <$> appliedFunctionType inner
-    appliedFunctionType (FunctionApplication function argument) = do
-      functionType <- appliedFunctionType function
-      pure (applyCodomainArgument functionType argument)
-    appliedFunctionType _ = Nothing
-
-    applyCodomainArgument
-        (FunctionTypeExpression domain codomain) argument =
-      FunctionTypeExpression domain
-        (FunctionApplication codomain argument)
-    applyCodomainArgument (SyntaxBoundary inner) argument =
-      SyntaxBoundary (applyCodomainArgument inner argument)
-    applyCodomainArgument functionType argument =
-      FunctionApplication functionType argument
 
 
 

@@ -40,7 +40,7 @@ import Control.Monad (zipWithM)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST (Expression, SimpleIdentifierString (..))
-import DatraLanguage.SlotIndex (listSlotAt)
+import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import Evaluation.Arguments
   ( argumentativeMapMembers
@@ -61,7 +61,7 @@ import DatraTypes.Strings.Internal.Template
   , CompiledTemplateSegment (..)
   , compiledTemplateEvidence
   , compiledTemplateSegments
-  , makeCompiledStringTemplate
+  , mapCompiledTemplateCaptures
   , renderCompiledTemplate
   )
 import DatraTypes.Strings.Internal.Text
@@ -388,9 +388,9 @@ contextualItSlotInverter captures = do
         case prepareDependentSlotApplication captures probe of
           Right prepared ->
             let values = unwrapSlotValues captures (preparedDependentSlotValues prepared)
-            in Right (DecisionProved (Map.fromList (zip [0 ..] values)))
+            in Right (DecisionProved (Map.fromList [(slotOffset s, v) | (s, v) <- indexedSlots values]))
           Left err -> Right (classifyOverloadError err)
-    , branchSlotUsed = take (length captures) [0 ..]
+    , branchSlotUsed = map (slotOffset . fst) (indexedSlots captures)
     }
   where
     classifyOverloadError err = case err of
@@ -488,32 +488,25 @@ stringTemplateSlotInverter (StaticTemplateLiteral literal) =
   pure (constantSlotInverter (maybeStringValue literal))
 stringTemplateSlotInverter (ParameterizedTemplate compiled) = do
   let inverters = [inv | CompiledTemplateCapture _ inv _ <- compiledTemplateSegments compiled]
-      domainSegments = map projectSegment (compiledTemplateSegments compiled)
-  case makeCompiledStringTemplate domainSegments of
-    StaticTemplateLiteral literal ->
-      pure (constantSlotInverter (maybeStringValue literal))
-    ParameterizedTemplate domainTemplate -> do
-      templateVal <- provedStringTemplateValue domainTemplate
-      image <- maybe (Left AmbiguousStringTemplate) (Right . compiledTemplateImage)
-        (interpretedStringTemplate templateVal >>= compiledTemplateEvidence)
-      pure BranchSlotInverter
-        { branchSlotDescriptor = FederationValueImage templateVal
-        , branchSlotInvert = \probe ->
-            case valueString probe of
-              Just text ->
-                case stringFederationMember image text of
-                  DecisionRefuted -> Right DecisionRefuted
-                  DecisionUndecidable -> Right DecisionUndecidable
-                  DecisionProved capturedValues ->
-                    invertComponentList inverters capturedValues
-              Nothing -> Right DecisionRefuted
-        , branchSlotUsed = concatMap branchSlotUsed inverters
-        }
-  where
-    projectSegment (CompiledTemplateLiteral lit) = CompiledTemplateLiteral lit
-    projectSegment (CompiledTemplateCapture idx inv _) =
-      let dom = descriptorCodomain (branchSlotDescriptor inv)
-      in CompiledTemplateCapture idx dom dom
+      domainTemplate = mapCompiledTemplateCaptures
+        (\inv -> let dom = descriptorCodomain (branchSlotDescriptor inv) in (dom, dom))
+        compiled
+  templateVal <- provedStringTemplateValue domainTemplate
+  image <- maybe (Left AmbiguousStringTemplate) (Right . compiledTemplateImage)
+    (interpretedStringTemplate templateVal >>= compiledTemplateEvidence)
+  pure BranchSlotInverter
+    { branchSlotDescriptor = FederationValueImage templateVal
+    , branchSlotInvert = \probe ->
+        case valueString probe of
+          Just text ->
+            case stringFederationMember image text of
+              DecisionRefuted -> Right DecisionRefuted
+              DecisionUndecidable -> Right DecisionUndecidable
+              DecisionProved capturedValues ->
+                invertComponentList inverters capturedValues
+          Nothing -> Right DecisionRefuted
+    , branchSlotUsed = concatMap branchSlotUsed inverters
+    }
 
 -- | Invert or classify a unary/constant-operand numerical operation using the
 -- single authority in 'Evaluation.Numerical.analyzeConstantNumericalOperation'.
@@ -598,7 +591,7 @@ finalizeSlotInverter slots inverter evaluateTuple =
             _ -> Right FinalizedSlotUndecided
     UnrecoveredUndecidable -> Right FinalizedSlotUndecided
     UnrecoveredSingletons singletons ->
-      let slotIndices = take (length slots) [0 ..]
+      let slotIndices = map (slotOffset . fst) (indexedSlots slots)
       in Right $ FinalizedSlotProved $ \probe -> do
           recovered <- branchSlotInvert inverter probe
           case recovered of
@@ -774,9 +767,9 @@ positionalCapturesSlotInverter captures =
           (map (FederationValueImage . preparedDependentSlotPositionalDomain) captures)
     , branchSlotInvert = \probe ->
         case unpackFunctionArgForCaptures captures probe of
-          Just values -> Right (DecisionProved (Map.fromList (zip [0 ..] values)))
+          Just values -> Right (DecisionProved (Map.fromList [(slotOffset s, v) | (s, v) <- indexedSlots values]))
           Nothing -> Right DecisionRefuted
-    , branchSlotUsed = take (length captures) [0 ..]
+    , branchSlotUsed = map (slotOffset . fst) (indexedSlots captures)
     }
 
 unpackFunctionArgForCaptures
@@ -822,15 +815,17 @@ data UnrecoveredCheck
   | UnrecoveredUndecidable
 
 checkUnrecoveredSlots :: [PreparedDependentSlot] -> [Natural] -> UnrecoveredCheck
-checkUnrecoveredSlots captures used = go Map.empty (zip [0 ..] captures)
+checkUnrecoveredSlots captures used = go Map.empty (indexedSlots captures)
   where
     go acc [] = UnrecoveredSingletons acc
-    go acc ((idx, slot) : rest)
+    go acc ((slotIdx, slot) : rest)
       | idx `elem` used = go acc rest
       | otherwise = case valueCardinalityWitness (preparedDependentSlotPositionalDomain slot) of
           CardSingleton only -> go (Map.insert idx only acc) rest
           CardMultiple firstVal secondVal -> UnrecoveredCollision idx firstVal secondVal
           _ -> UnrecoveredUndecidable
+      where
+        idx = slotOffset slotIdx
 
 data BranchImageCandidate = BranchImageCandidate
   { branchCandidateExpression :: Maybe Expression

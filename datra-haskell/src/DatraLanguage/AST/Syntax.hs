@@ -6,7 +6,6 @@ module DatraLanguage.AST.Syntax
   , dependentArgumentType
   , assignment
   , asciiString
-  , nothing
   , stringTemplate
   , emptyMap
   , (...)
@@ -15,14 +14,8 @@ module DatraLanguage.AST.Syntax
   , (<..>)
   , (..+)
   , (..-)
-  , naturalType
-  , integerType
-  , boolean
-  , booleanType
   , eitherType
   , optional
-  , conditional
-  , conditionalWithoutElse
   , equal
   , less
   , lessOrEqual
@@ -72,9 +65,6 @@ assignment identifierString typeAnnotation givenValue =
 asciiString :: String -> Expression
 asciiString = AsciiStringLiteral
 
-nothing :: Expression
-nothing = NothingLiteral
-
 stringTemplate
   :: NonEmpty (StringTemplateInterpolation Expression)
   -> Expression
@@ -112,30 +102,11 @@ infixl 5 ..+, ..-
 (..-) :: Expression -> Expression
 (..-) = SuperEllipsisRangeMinus
 
-naturalType :: Expression
-naturalType = NaturalType
-
-integerType :: Expression
-integerType = IntegerType
-
-boolean :: Bool -> Expression
-boolean = BooleanLiteral
-
-booleanType :: Expression
-booleanType = BooleanType
-
 eitherType :: Expression -> Expression -> Expression
 eitherType = EitherType
 
 optional :: Expression -> Expression
 optional = OptionalType
-
-conditional :: Expression -> Expression -> Expression -> Expression
-conditional = Conditional
-
-conditionalWithoutElse :: Expression -> Expression -> Expression
-conditionalWithoutElse condition consequent =
-  Conditional condition consequent (AtlasMap [])
 
 equal :: Expression -> Expression -> Expression
 equal = Equality

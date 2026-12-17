@@ -43,7 +43,6 @@ import DatraOrdinal
 import DatraTypes.FunctionSource (parseNaturalFunctionSource)
 import DatraTypes.Strings.Internal.Byte
   ( charSetNull
-  , charSetSize
   , charSetToBytes
   )
 import DatraTypes.Strings.Internal.Decimal

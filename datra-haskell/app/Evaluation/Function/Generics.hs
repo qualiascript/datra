@@ -122,8 +122,9 @@ evaluateGenericBound
   -> GenericBinder BinderName
   -> Either InterpretingError InterpretedValue
 evaluateGenericBound evaluate identity scope resolving prior binder =
-  evaluate identity (extendDependentDeclarations prior scope)
-    resolving (genericArgumentBound (genericBinderArgument binder))
+  maybe (Right anyTypeValue)
+    (evaluate identity (extendDependentDeclarations prior scope) resolving)
+    (genericArgumentBound (genericBinderArgument binder))
 
 requireGenericWitness
   :: GenericBinder BinderName

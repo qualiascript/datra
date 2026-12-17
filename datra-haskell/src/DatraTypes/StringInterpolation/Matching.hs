@@ -310,7 +310,7 @@ matchCompiledPattern (StructuredPattern steps) _ root =
       | Just suffix <- [cursorConsumeWith matchesToken tokens cursor]
       , captures <- match (Just tokens) rest suffix
       ] <>
-      [ map (\kind -> MatchedCapture kind NothingLiteral OmittedCaptureExtent) optionalRest
+      [ map (\kind -> MatchedCapture kind (AtlasMap []) OmittedCaptureExtent) optionalRest
       | not (null rest)
       , Just optionalRest <- [traverse optionalKind rest]
       , Just trimmed <- [NonEmpty.nonEmpty (dropWhileEnd (== PatSpace) (NonEmpty.toList tokens))]
@@ -322,7 +322,7 @@ matchCompiledPattern (StructuredPattern steps) _ root =
       capture kind rest cursor
     match preceding (StepOptionalCapture kind : rest) cursor =
       capture kind rest cursor <>
-        [ MatchedCapture kind NothingLiteral OmittedCaptureExtent : captures
+        [ MatchedCapture kind (AtlasMap []) OmittedCaptureExtent : captures
         | captures <- match preceding (shareGap preceding rest) cursor
         ]
 

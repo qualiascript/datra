@@ -355,7 +355,7 @@ seedCallableValue evaluate installBody identity captured _resolving value
             pure (EvaluatedFunctionInvocation (handoffScopeValue bodyScope val) Nothing)
       Right (makeFunctionValue (EvaluatedFunction
         anyTypeValue anyTypeValue Nothing Nothing []
-        (makeFunctionSource (makeClosedExpression [] (FunctionTypeExpression AnyType AnyType)))
+        (unresolvedFunctionSource result)
         (Just prepare) (Just invoke) False Nothing Nothing))
   | otherwise = Right value
 

@@ -1,6 +1,6 @@
--- | Canonical names for AST forms which are not ordinary language operators
--- or reserved source words.  Canonical rendering and decoding share this
--- vocabulary so neither side owns stringly node-name dispatch.
+-- | Canonical names for AST forms which are not ordinary language operators.
+-- Canonical rendering and decoding share this vocabulary so neither side owns
+-- stringly node-name dispatch.
 module DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (..)
   , canonicalFormName

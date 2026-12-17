@@ -18,12 +18,9 @@ module DatraTypes.Strings.Internal.Codec
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation)
   )
-import BooleanType (DatraBoolean (DatraTrue))
 import Data.Functor.Identity (runIdentity)
 import Data.List (nubBy)
-import DatraLanguage.AST.Operator (Operator (MinusOperator), operatorPreferredSymbol)
-import DatraLanguage.AST.Reserved (ReservedSymbol (..), reservedSymbolIdentifierString)
-import DatraLanguage.SlotIndex (listSlotAt)
+import DatraLanguage.SlotIndex (listSlotAt, slotOffset)
 import DatraOrdinal (naturalAtOrdinal)
 import DatraTypes.Strings.Internal.Decimal
   ( decodeCanonicalInteger
@@ -79,10 +76,8 @@ constantStringValue value
   | IdentifierExpressionForm text <- interpretedForm value = Right (Just (Just text))
   | Just (FiniteInteger n) <- integerLimitProjection value =
       Right (Just (Just (encodeInteger n)))
-  | Just rendered <- semanticAtomText value =
-      Just <$> validateDatraString rendered
   | interpretedTypeIsTotal value =
-      Just <$> (canonicalValueText (value { interpretedCanonicalValueWitness = Nothing }) >>= validateDatraString)
+      Just <$> (canonicalValueText value >>= validateDatraString)
   | otherwise = Right Nothing
 
 -- | Derive the exact bidirectional 'StringCodec' for a capture domain.
@@ -104,8 +99,8 @@ codecForDomain bound = case interpretedForm bound of
   _
     | Just lang <- stringLanguageOf bound ->
         Just (stringLangCodec lang)
-    | Just (posInf, negInf) <- integerLimitNameImage bound ->
-        Just (integerDomainCodec bound posInf negInf)
+    | Just (False, False) <- integerLimitNameImage bound ->
+        Just (integerDomainCodec bound)
     | Right (Just text) <- constantStringValue bound ->
         Just (singletonCodec text bound)
     | otherwise -> Nothing
@@ -155,33 +150,18 @@ identifierFederationCodec nonEmptyLang = StringCodec
   , codecInjective = Right ()
   }
 
--- | Unified decimal & integer-limit domain codec covering valued natural
--- ranges, valued integer ranges, @Nat@, @Int@, @NatLimit@, and @IntLimit@.
-integerDomainCodec :: InterpretedValue -> Bool -> Bool -> StringCodec
-integerDomainCodec bound posInf negInf = StringCodec
-  { codecLanguage = langUnion
-      ( [finiteLang]
-          <> [langString text | Just text <- [posInfText]]
-          <> [langString text | Just text <- [negInfText]]
-      )
-  , codecDecode = \candidate ->
-      if Just candidate == posInfText
-        then DecisionProved (makeIntegerLimit PositiveInfinity)
-      else if Just candidate == negInfText
-        then DecisionProved (makeIntegerLimit NegativeInfinity)
-      else case candidate >>= decodeCanonicalInteger of
-        Just n | inFiniteBounds n -> DecisionProved (makeInteger n)
-        _ -> DecisionRefuted
+-- | Unified decimal domain codec covering valued natural ranges, valued
+-- integer ranges, @Nat@, and @Int@.
+integerDomainCodec :: InterpretedValue -> StringCodec
+integerDomainCodec bound = StringCodec
+  { codecLanguage = finiteLang
+  , codecDecode = \candidate -> case candidate >>= decodeCanonicalInteger of
+      Just n | inFiniteBounds n -> DecisionProved (makeInteger n)
+      _ -> DecisionRefuted
   , codecOrdinal = ordinalIndexedValueFamily bound
   , codecInjective = Right ()
   }
   where
-    posInfText
-      | posInf = semanticAtomString (makeIntegerLimit PositiveInfinity)
-      | otherwise = Nothing
-    negInfText
-      | negInf = semanticAtomString (makeIntegerLimit NegativeInfinity)
-      | otherwise = Nothing
     (finiteLang, inFiniteBounds) = case integerRangeDescriptionOf bound of
       Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) ->
         case endpoint of
@@ -205,21 +185,6 @@ integerDomainCodec bound posInf negInf = StringCodec
         | otherwise ->
             (langNaturalLiteral, (>= 0))
 
-semanticAtomText :: InterpretedValue -> Maybe String
-semanticAtomText value = case interpretedForm value of
-  BooleanForm flag -> Just $ reservedSymbolIdentifierString
-    (if flag == DatraTrue then TrueSymbol else FalseSymbol)
-  NothingForm -> Just (reservedSymbolIdentifierString NothingSymbol)
-  _ -> case integerLimitProjection value of
-    Just PositiveInfinity -> Just "Infinity"
-    Just NegativeInfinity -> Just (operatorPreferredSymbol MinusOperator <> "Infinity")
-    _ -> Nothing
-
-semanticAtomString :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
-semanticAtomString value = do
-  rendered <- semanticAtomText value
-  either (const Nothing) Just (fromCharString rendered)
-
 singletonCodec :: Maybe NonEmptyDatraString -> InterpretedValue -> StringCodec
 singletonCodec text value = StringCodec
   { codecLanguage = langString text
@@ -238,8 +203,8 @@ canonicalTemplateString template values =
   mconcat <$> traverse projectSegment (compiledTemplateSegments template)
   where
     projectSegment (CompiledTemplateLiteral literal) = Right (Just literal)
-    projectSegment (CompiledTemplateCapture index _ _) = do
-      selected <- maybe (Left AmbiguousStringTemplate) Right (listSlotAt index values)
+    projectSegment (CompiledTemplateCapture slot _ _) = do
+      selected <- maybe (Left AmbiguousStringTemplate) Right (listSlotAt (slotOffset slot :: Int) values)
       encoded <- constantStringValue selected
       maybe (Left AmbiguousStringTemplate) Right encoded
 
@@ -266,8 +231,8 @@ templateOrdinalFamily
 templateOrdinalFamily template =
   ordinalIndexedProductOfFamilies <$> traverse requireFamily (compiledTemplateCaptures template)
   where
-    requireFamily (index, schema, bound) =
-      maybe (Left (index, schema)) Right (codecForDomain bound >>= codecOrdinal)
+    requireFamily (slot, schema, bound) =
+      maybe (Left (slotOffset slot, schema)) Right (codecForDomain bound >>= codecOrdinal)
 
 -- | Name-membership federation for a declaration-head template, enforcing the
 -- strictly non-empty identifier-name invariant ('NonEmptyStringLang').
@@ -288,7 +253,6 @@ prepareTemplateEvidence
   -> Either InterpretingError (CompiledTemplateEvidence InterpretedValue)
 prepareTemplateEvidence template source
   | Just evidence <- compiledTemplateEvidence template = Right evidence
-  | indices /= take (length indices) [0 ..] = Left AmbiguousStringTemplate
   | otherwise = do
       codecs <- traverse requireCodec segments
       let segLangs = map segmentLang codecs
@@ -313,7 +277,6 @@ prepareTemplateEvidence template source
         }
   where
     segments = compiledTemplateSegments template
-    indices = [index | CompiledTemplateCapture index _ _ <- segments]
 
     requireCodec (CompiledTemplateLiteral literal) = Right (Left literal)
     requireCodec (CompiledTemplateCapture _ _ bound) = case codecForDomain bound of

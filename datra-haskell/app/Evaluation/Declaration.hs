@@ -21,7 +21,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isNothing)
 import DatraLanguage.AST
   ( DeclarationBranchReference, DependentDeclaration (..)
-  , Expression (..), StringTemplateInterpolation
+  , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation
   , attachedFunctionSignature
   )
 import DatraLanguage.DependentDeclaration
@@ -661,7 +661,7 @@ evaluateSingletonDeclarationValue evaluate scoped admitted
   | not (scopedDeclarationHasNoCaptures scoped) = Right Nothing
   | otherwise = case scopedIdentifierBranches scoped of
       [branch] -> do
-        prepared <- case admitted >>= listSlotAt 0 . declarationPreparedBranches of
+        prepared <- case admitted >>= listSlotAt (0 :: Natural) . declarationPreparedBranches of
           Just cached -> cached
           Nothing -> prepareDependentDeclarationBranchWith
             (evaluateDeclarationSchemaFor evaluate [] scoped)
