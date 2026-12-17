@@ -12,7 +12,7 @@ module DatraTypes.Evaluation
 import Data.List (find)
 import DatraLanguage.AST (Expression)
 import DatraTypes
-  ( EvaluationIdentity, InterpretedValue, InterpretingError )
+  ( EvaluationIdentity, InterpretedValue, InterpretingError, PreparedDependentSlot )
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (ScopedDependentDeclarationBranch)
 import Numeric.Natural (Natural)
@@ -32,7 +32,7 @@ data SyntaxEvaluator = SyntaxEvaluator
       :: Scope
       -> ScopedDependentDeclarationBranch
       -> Expression
-      -> [(Maybe InterpretedValue, DeclarationCapture)]
+      -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
       -> Either InterpretingError InterpretedValue
   }
 

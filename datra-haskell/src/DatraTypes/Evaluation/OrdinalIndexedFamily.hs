@@ -10,8 +10,11 @@ module Evaluation.OrdinalIndexedFamily
   , ordinalIndexedProductOfFamilies
   , ordinalIndexedSumFamily
   , ordinalIndexedValueFamily
+  , stringLangOrdinalFamily
+  , nonEmptyLangOrdinalFamily
   ) where
 
+import DatraLanguage.SlotIndex (listSlotAt, matchingSlotIndices, slotOffset)
 import DatraOrdinal
   ( Ordinal
   , addOrdinals
@@ -19,21 +22,43 @@ import DatraOrdinal
   , multiplyOrdinals
   , naturalAtOrdinal
   , naturalsBelow
+  , omega
   , ordinal
   , ordinalCoefficients
   , ordinalLT
   , subtractOrdinal
   )
+import DatraTypes.Strings.Internal.Decimal
+  ( decodeCanonicalNatural
+  , encodeNatural
+  , langNaturalLiteral
+  )
+import DatraTypes.Strings.Internal.Lang
+  ( StringLang
+  , langFiniteEnumeration
+  , nonEmptyLangFiniteKeys
+  , nonEmptyLangLiteral
+  )
+import DatraTypes.Strings.Value
+  ( maybeStringValue
+  , nonEmptyStringValue
+  , valueNonEmptyString
+  )
+import Evaluation.Construction (makeIdentifierExpression)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Federation.Structure (finiteMapValuesChecked, sequenceOperands)
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Identifier
-  ( identifierUnderlyingValue
+  ( decideIdentifierNameSubfederation
+  , evaluatedIdentifierSingleLiteral
+  , evaluatedIdentifierType
+  , identifierTypeValue
   , identifierValueAtUnderlying
   )
 import Evaluation.Map (makeAtlasMap)
 import Evaluation.Numerical (requireFiniteInteger)
 import Evaluation.Ordinal (requireRangeUpperBoundary)
+import Evaluation.Specification.Decision (Decision (DecisionProved))
 import Evaluation.Value
 import IntegerRange.Interval (integerOffset)
 import Numeric.Natural (Natural)
@@ -61,18 +86,11 @@ ordinalIndexedValueFamily
   :: InterpretedValue
   -> Maybe OrdinalIndexedFamily
 ordinalIndexedValueFamily value =
-  case identifierUnderlyingValue value of
-    Just underlying -> do
-      family <- ordinalIndexedValueFamily underlying
-      pure family
-        { ordinalIndexedFamilyValueAt = fmap (>>= identifierValueAtUnderlying value)
-            . ordinalIndexedFamilyValueAt family
-        , ordinalIndexedFamilyPositionsOf =
-            (\positions selected ->
-              maybe (Right []) positions (identifierUnderlyingValue selected))
-              <$> ordinalIndexedFamilyPositionsOf family
-        }
+  case evaluatedIdentifierType value of
+    Just identifier -> dependentArgumentOrdinalFamily value identifier
     Nothing -> case interpretedForm value of
+      StringFederationForm lang -> stringLangOrdinalFamily lang
+      IdentifierFederationForm lang -> nonEmptyLangOrdinalFamily lang
       CoalizationForm operand -> do
         family <- ordinalIndexedValueFamily operand
         pure family
@@ -91,6 +109,81 @@ ordinalIndexedValueFamily value =
         right <- ordinalIndexedValueFamily (evaluatedEitherRight alternatives)
         pure (ordinalIndexedSumFamily left right)
       _ -> atomicFamily value
+
+dependentArgumentOrdinalFamily
+  :: InterpretedValue
+  -> EvaluatedDependentArgumentType
+  -> Maybe OrdinalIndexedFamily
+dependentArgumentOrdinalFamily familyValue identifier = do
+  underlyingFamily <- ordinalIndexedValueFamily (evaluatedIdentifierUnderlying identifier)
+  case evaluatedIdentifierNameRule identifier of
+    FixedIdentifierNames nameLang -> do
+      nameFamily <- nonEmptyLangOrdinalFamily nameLang
+      let productOrd = ordinalIndexedProductOfFamilies [nameFamily, underlyingFamily]
+      pure OrdinalIndexedFamily
+        { ordinalIndexedFamilyOrderType = ordinalIndexedProductOrderType productOrd
+        , ordinalIndexedFamilyValueAt = \position -> do
+            pair <- ordinalIndexedProductValuesAt productOrd position
+            pure $ case pair of
+              Just [nameVal, underlyingVal]
+                | IdentifierExpressionForm lit <- interpretedForm nameVal ->
+                    Just (identifierTypeValue (nonEmptyLangLiteral lit) underlyingVal)
+              _ -> Nothing
+        , ordinalIndexedFamilyPositionsOf =
+            (\positions selected ->
+              case evaluatedIdentifierType selected of
+                Just selectedId
+                  | Just lit <- evaluatedIdentifierSingleLiteral selectedId ->
+                      positions [makeIdentifierExpression lit, evaluatedIdentifierUnderlying selectedId]
+                _ -> Right [])
+              <$> ordinalIndexedProductPositionsOf productOrd
+        }
+    SourceIdentifierNames {} ->
+      pure underlyingFamily
+        { ordinalIndexedFamilyValueAt =
+            fmap (>>= identifierValueAtUnderlying familyValue)
+              . ordinalIndexedFamilyValueAt underlyingFamily
+        , ordinalIndexedFamilyPositionsOf =
+            (\positions selected ->
+              case evaluatedIdentifierType selected of
+                Just selectedId
+                  | decideIdentifierNameSubfederation selectedId identifier == DecisionProved () ->
+                      positions (evaluatedIdentifierUnderlying selectedId)
+                _ -> Right [])
+              <$> ordinalIndexedFamilyPositionsOf underlyingFamily
+        }
+
+finiteValueListOrdinalFamily :: [InterpretedValue] -> OrdinalIndexedFamily
+finiteValueListOrdinalFamily values = OrdinalIndexedFamily
+  { ordinalIndexedFamilyOrderType = finiteOrdinal (fromIntegral (length values))
+  , ordinalIndexedFamilyValueAt = \position ->
+      Right (naturalAtOrdinal position >>= (`listSlotAt` values))
+  , ordinalIndexedFamilyPositionsOf = Just $ \witness ->
+      Right (map (finiteOrdinal . slotOffset) (matchingSlotIndices (`valuesProveEqual` witness) values))
+  }
+
+stringLangOrdinalFamily :: StringLang -> Maybe OrdinalIndexedFamily
+stringLangOrdinalFamily lang = case langFiniteEnumeration lang of
+  Just (_, keys) -> Just (finiteValueListOrdinalFamily (map maybeStringValue keys))
+  Nothing
+    | lang == langNaturalLiteral -> Just naturalLiteralOrdinalFamily
+    | otherwise -> Nothing
+
+naturalLiteralOrdinalFamily :: OrdinalIndexedFamily
+naturalLiteralOrdinalFamily = OrdinalIndexedFamily
+  { ordinalIndexedFamilyOrderType = omega
+  , ordinalIndexedFamilyValueAt = \position ->
+      Right (nonEmptyStringValue . encodeNatural <$> naturalAtOrdinal position)
+  , ordinalIndexedFamilyPositionsOf = Just $ \witness ->
+      Right $ case valueNonEmptyString witness >>= decodeCanonicalNatural of
+        Just n -> [finiteOrdinal n]
+        Nothing -> []
+  }
+
+nonEmptyLangOrdinalFamily :: NonEmptyStringLang -> Maybe OrdinalIndexedFamily
+nonEmptyLangOrdinalFamily =
+  fmap (finiteValueListOrdinalFamily . map makeIdentifierExpression)
+    . nonEmptyLangFiniteKeys
 
 -- | Form the lexicographic product without first erasing its components into
 -- an Atlas map. This matters for infinite coordinates: the map's flattened

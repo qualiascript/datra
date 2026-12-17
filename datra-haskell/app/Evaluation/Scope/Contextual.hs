@@ -8,14 +8,17 @@ module Evaluation.Scope.Contextual
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
-import DatraLanguage.AST (DeclarationModifier (DeclarationDef, DeclarationRule))
+import DatraLanguage.AST
+  ( DeclarationModifier (DeclarationDef, DeclarationRule)
+  , literalIdentifierExpression
+  )
 import DatraLanguage.ContextualDeclaration
+import DatraLanguage.SlotIndex (listSlotAt)
 import DatraTypes
 import DatraTypes.Contextual
 import DatraTypes.Scope
 import Evaluation.Scope
-  ( evaluatedDependentDeclaration
-  , replaceDependentDeclarationLayer
+  ( replaceDependentDeclarationLayer
   , sourceDependentDeclarationBinding
   )
 
@@ -45,10 +48,13 @@ extendContextualScope role value parent =
   let level = ContextualLevel value
       levels = level :| contextualLevelsFor role
         (scopeContextualLevels parent)
-      private = (evaluatedDependentDeclaration
-        (contextualPrivateName role)
-        (contextualFunction role levels))
-        { dependentDeclarationBindingModifiers = [DeclarationRule, DeclarationDef] }
+      private = DependentDeclarationBinding
+        { dependentDeclarationBindingHead = literalIdentifierExpression (contextualIdentifier role)
+        , dependentDeclarationBindingModifiers = [DeclarationRule, DeclarationDef]
+        , dependentDeclarationBindingImplementation =
+            EvaluatedDependentDeclarationImplementation
+              (InterpretedDependentDeclarationValue (contextualFunction role levels))
+        }
       surface = sourceDependentDeclarationBinding
         (contextualSurfaceDeclaration role)
       withLevel = parent
@@ -117,10 +123,8 @@ accessContextualLevels
   -> Either InterpretingError InterpretedValue
 accessContextualLevels depth levels
   | depth < 0 = unavailable
-  | otherwise = select depth levels
+  | Just (ContextualLevel value) <- listSlotAt depth levels = value
+  | otherwise = unavailable
   where
-    select _ [] = unavailable
-    select 0 (ContextualLevel value : _) = value
-    select remaining (_ : outer) = select (remaining - 1) outer
     unavailable = Left
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)

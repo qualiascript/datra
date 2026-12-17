@@ -5,7 +5,7 @@ module Evaluation.Closure.Resolver
 
 import Control.Applicative ((<|>))
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (isNothing)
+import Data.Maybe (fromMaybe, isNothing)
 import DatraLanguage.AST
   ( DeclarationBranchProvider (CallerProvider)
   , DeclarationBranchReference (declarationReferenceProvider)
@@ -25,7 +25,8 @@ import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Scope
-  ( dependentDeclarationsForValue
+  ( cachedPreparedDeclarationBranch
+  , dependentDeclarationsForValue
   , openedDeclarationProviderAt
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
@@ -80,7 +81,10 @@ scopeClosureResolver evaluate resolving select scope = Resolver
               evaluateTarget index targetExpr = evaluate
                 (scopeChildEvaluationIdentity index branchScope)
                 branchScope resolving targetExpr
-          in case prepareDependentDeclarationBranchWith evaluateTarget template of
+              preparedBranch = fromMaybe
+                (prepareDependentDeclarationBranchWith evaluateTarget template)
+                (cachedPreparedDeclarationBranch branch)
+          in case preparedBranch of
               Right prepared ->
                 maybe defaultCaptures id
                   (pairBranchCaptures (preparedDeclarationCaptures prepared) captures)

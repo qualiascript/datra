@@ -6,7 +6,9 @@
 -- 'CompiledStringTemplate' is guaranteed by construction to contain @>= 1@
 -- capture; 0-capture templates collapse to 'StaticTemplateLiteral'.
 module DatraTypes.Strings.Internal.Template
-  ( CompiledTemplateSegment (..)
+  ( TemplateSlotTag
+  , TemplateSlot
+  , CompiledTemplateSegment (..)
   , CompiledTemplateEvidence (..)
   , CompiledStringTemplate
   , CompiledTemplateResult (..)
@@ -14,7 +16,8 @@ module DatraTypes.Strings.Internal.Template
   , compiledTemplateSegments
   , compiledTemplateEvidence
   , compiledTemplateResultSegments
-  , makeCompiledStringTemplate
+  , renderCompiledTemplate
+  , mapCompiledTemplateCaptures
   , singletonCaptureTemplate
   , compileStringTemplate
   , withCompiledTemplateEvidence
@@ -24,20 +27,25 @@ module DatraTypes.Strings.Internal.Template
 
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotOffset, zeroSlot)
 import DatraOrdinal (Ordinal)
 import DatraTypes.Strings.Internal.Lang
   ( StringFederation
   , StringLang
   , stringFederationLang
   )
-import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString, nonEmptyStringToText)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Specification.Decision (Decision)
 import Numeric.Natural (Natural)
 
+data TemplateSlotTag
+
+type TemplateSlot = SlotIndex TemplateSlotTag
+
 data CompiledTemplateSegment value
   = CompiledTemplateLiteral !NonEmptyDatraString
-  | CompiledTemplateCapture !Natural value value
+  | CompiledTemplateCapture !TemplateSlot value value
 
 data CompiledTemplateEvidence value = CompiledTemplateEvidence
   { compiledTemplateImage :: StringFederation [value]
@@ -69,6 +77,34 @@ compiledTemplateResultSegments (StaticTemplateLiteral (Just literal)) =
 compiledTemplateResultSegments (ParameterizedTemplate template) =
   compiledTemplateSegments template
 
+-- | Render a compiled template by projecting each capture segment through the
+-- caller's text algebra while preserving literal segments directly.
+renderCompiledTemplate
+  :: (Natural -> value -> Either InterpretingError String)
+  -> CompiledTemplateResult value
+  -> Either InterpretingError String
+renderCompiledTemplate renderCapture =
+  fmap concat . traverse renderSegment . compiledTemplateResultSegments
+  where
+    renderSegment (CompiledTemplateLiteral literal) =
+      Right (nonEmptyStringToText literal)
+    renderSegment (CompiledTemplateCapture slot schema _) =
+      renderCapture (slotOffset slot) schema
+
+-- | Transform every capture payload of a compiled template while preserving
+-- its sealed sequential 'TemplateSlot' numbering and non-empty capture invariant.
+mapCompiledTemplateCaptures
+  :: (a -> (b, b))
+  -> CompiledStringTemplate a
+  -> CompiledStringTemplate b
+mapCompiledTemplateCaptures transform template =
+  CompiledStringTemplate (map mapSegment (compiledTemplateSegments template)) Nothing
+  where
+    mapSegment (CompiledTemplateLiteral literal) = CompiledTemplateLiteral literal
+    mapSegment (CompiledTemplateCapture slot schema _) =
+      let (nextSchema, nextBound) = transform schema
+      in CompiledTemplateCapture slot nextSchema nextBound
+
 -- | Coalesce adjacent literal segments and classify statically into a
 -- 0-capture literal or a guaranteed-parameterized 'CompiledStringTemplate'.
 makeCompiledStringTemplate
@@ -88,10 +124,10 @@ makeCompiledStringTemplate segments =
 -- 'StaticTemplateLiteral' branch at call sites).
 singletonCaptureTemplate :: value -> value -> CompiledStringTemplate value
 singletonCaptureTemplate schema bound =
-  CompiledStringTemplate [CompiledTemplateCapture 0 schema bound] Nothing
+  CompiledStringTemplate [CompiledTemplateCapture zeroSlot schema bound] Nothing
 
 -- | Single catamorphic compiler for template segments across expressions,
--- declaration branches, scopes, and inverses. Assigns sequential capture
+-- declaration branches, scopes, and inverses. Assigns sequential 'TemplateSlot'
 -- indices, drops empty literal pieces, and coalesces adjacent nonempty literals.
 compileStringTemplate
   :: Monad m
@@ -100,15 +136,15 @@ compileStringTemplate
   -> m (CompiledTemplateResult value)
 compileStringTemplate classify parts = do
   pieces <- traverse classify (NonEmpty.toList parts)
-  pure (makeCompiledStringTemplate (assignIndices 0 pieces))
+  pure (makeCompiledStringTemplate (assignIndices zeroSlot pieces))
   where
     assignIndices _ [] = []
-    assignIndices index (TemplateLiteralPiece Nothing : rest) =
-      assignIndices index rest
-    assignIndices index (TemplateLiteralPiece (Just text) : rest) =
-      CompiledTemplateLiteral text : assignIndices index rest
-    assignIndices index (TemplateCapturePiece schema bound : rest) =
-      CompiledTemplateCapture index schema bound : assignIndices (index + 1) rest
+    assignIndices slot (TemplateLiteralPiece Nothing : rest) =
+      assignIndices slot rest
+    assignIndices slot (TemplateLiteralPiece (Just text) : rest) =
+      CompiledTemplateLiteral text : assignIndices slot rest
+    assignIndices slot (TemplateCapturePiece schema bound : rest) =
+      CompiledTemplateCapture slot schema bound : assignIndices (nextSlot slot) rest
 
 withCompiledTemplateEvidence
   :: CompiledTemplateEvidence value
@@ -117,10 +153,10 @@ withCompiledTemplateEvidence
 withCompiledTemplateEvidence evidence template =
   template { compiledTemplateEvidence = Just evidence }
 
-compiledTemplateCaptures :: CompiledStringTemplate value -> [(Natural, value, value)]
+compiledTemplateCaptures :: CompiledStringTemplate value -> [(TemplateSlot, value, value)]
 compiledTemplateCaptures template =
-  [ (index, schema, bound)
-  | CompiledTemplateCapture index schema bound <- compiledTemplateSegments template
+  [ (slot, schema, bound)
+  | CompiledTemplateCapture slot schema bound <- compiledTemplateSegments template
   ]
 
 compiledTemplateLang :: CompiledStringTemplate value -> Maybe StringLang

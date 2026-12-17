@@ -5,23 +5,23 @@ module SyntaxRewriting.Capture
   , forwardsCapturePublications
   ) where
 
+import Data.Maybe (isJust)
 import DatraLanguage.AST
-  ( DependentDeclaration (..), Expression (..), SimpleIdentifierString (..)
-  , literalIdentifierExpression )
+  ( DependentDeclaration (..), Expression (..), SimpleIdentifierString (..) )
 import DatraTypes
   ( Decision (DecisionProved)
   , InterpretedValue
   , SyntaxCaptureDecision (..)
   , decideValueSubfederation
+  , identifierExpressionLang
   , isDeclarationExpressionTarget
   , isEmptyMap
   , makeIdentifierExpressionFromString
   , prepareSyntaxCapture
-  , valueProducesIdentifiers
   )
 import DatraTypes.Strings qualified as Strings
 import StringInterpolation
-  ( DeclarativeCapture (..), declarationCaptureNames
+  ( DeclarativeCapture (..), declarationCaptureHeads
   )
 import StringInterpolation.Matching (CaptureExtent (..))
 import DatraTypes.Scope
@@ -60,7 +60,7 @@ prepareCapture scope extent kind expected captured
                         CaptureValuePrepared (AsciiStringLiteral name) literal
                   _ -> CaptureRejected
               _ -> CaptureRejected
-          | valueProducesIdentifiers target -> case captured of
+          | isJust (identifierExpressionLang target) -> case captured of
               IdentifierExpression {} -> CaptureRejected
               IdentifierReference (SimpleIdentifierString name) ->
                 case makeIdentifierExpressionFromString name of
@@ -83,8 +83,8 @@ prepareCapture scope extent kind expected captured
 bindDeclarationCaptureParameters
   :: DependentDeclaration Expression Expression -> Scope -> Scope
 bindDeclarationCaptureParameters declaration = extendDependentDeclarations
-  [ DependentDeclarationBinding (literalIdentifierExpression name) [] DeclarationCaptureParameter
-  | name <- declarationCaptureNames (dependentDeclarationHead declaration)
+  [ DependentDeclarationBinding headExpr [] DeclarationCaptureParameter
+  | headExpr <- declarationCaptureHeads (dependentDeclarationHead declaration)
   ]
 
 -- | Detect a capture placeholder in the rewrite environment. A nearer

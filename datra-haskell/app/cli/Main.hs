@@ -26,13 +26,13 @@ import Interpreting.Source
   )
 import DatraTypes.Scope (Scope)
 import Evaluation.Module (installPreparedModules)
+import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import ModuleInputs (loadRequestedModules)
 import Options.Applicative
 import Parsing (parseDatraRawLocatedWithSourceName)
 import StandardLibrary (standardLibraryScope)
 import CanonicalParsing
   ( parseDatraAstLocatedWithSourceName )
-import DatraTypes (canonicalValueText)
 import System.Exit (die)
 import System.FilePath ((</>), takeDirectory)
 
@@ -272,7 +272,7 @@ runCommand commandValue =
       interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
         (executeLocatedInScope scope locatedExpression)
       rendered <- either (failWithOutput errorPath . show) pure
-        (canonicalValueText interpreted)
+        (canonicalValueTextInScope scope interpreted)
       writeOutput outputPath rendered
     Evaluate input modulePaths outputPath locale
         standardLibraryVisibility -> do
@@ -282,7 +282,7 @@ runCommand commandValue =
       evaluated <- either (failWithOutput errorPath . renderDatraError locale) pure
         (evaluateLocatedInScope scope locatedExpression)
       rendered <- either (failWithOutput errorPath . show) pure
-        (canonicalValueText evaluated)
+        (canonicalValueTextInScope scope evaluated)
       writeOutput outputPath rendered
     GenerateAst input modulePaths outputPath standardLibraryVisibility -> do
       let errorPath = errorPathFor input [outputPath]
@@ -302,7 +302,7 @@ runCommand commandValue =
       interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
         (executeLocatedInScope scope locatedExpression)
       rendered <- either (failWithOutput errorPath . show) pure
-        (canonicalValueText interpreted)
+        (canonicalValueTextInScope scope interpreted)
       writeOutput outputPath rendered
 
 prepareSource

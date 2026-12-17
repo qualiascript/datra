@@ -12,13 +12,17 @@ module Evaluation.Specification.ArgumentativeMap
 
 import BooleanType (DatraBoolean (..))
 import Data.List (permutations, sortOn)
+import DatraLanguage.SlotIndex (indexedSlots)
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Federation.Structure
   ( concatenationOperands
   , sequenceOperands
   )
 import Evaluation.Map (makeAtlasMap)
-import Evaluation.Identifier (evaluatedIdentifierType, identifierFixedNames, identifierNameFederationFor)
+import Evaluation.Identifier
+  ( decideIdentifierNameSubfederation
+  , evaluatedIdentifierType
+  )
 import Evaluation.Specification.Decision
 import Evaluation.Value
 
@@ -34,7 +38,7 @@ selectArgumentativeMapMember
   -> InterpretedValue
   -> Decision EvaluatedAtlasMapFederationMember
 selectArgumentativeMapMember select source writtenMembers alternatives =
-  case argumentReservations select source writtenMembers of
+  case argumentReservations source writtenMembers of
     DecisionProved reservations ->
       let selected = selection reservations
       in mapDecision
@@ -83,12 +87,11 @@ selectedDependentSource fallback member =
     _ -> fallback
 
 argumentReservations
-  :: FederationSelector
-  -> InterpretedValue
+  :: InterpretedValue
   -> [InterpretedValue]
   -> Decision [Bool]
-argumentReservations select source writtenMembers =
-  namedReservationFlags select sourceMembers targetSlots
+argumentReservations source writtenMembers =
+  namedReservationFlags sourceMembers targetSlots
   where
     sourceMembers = maybe [source] id (sourceComponents source)
     targetSlots = concatMap argumentTargetSlots writtenMembers
@@ -168,16 +171,14 @@ argumentTargetSlots target
 -- that is admitted by a remaining target slot claims that slot. Additional
 -- occurrences of the same identifier are left for positional matching.
 namedReservationFlags
-  :: FederationSelector
-  -> [InterpretedValue]
+  :: [InterpretedValue]
   -> [InterpretedValue]
   -> Decision [Bool]
-namedReservationFlags select sources targets =
-  go sources (zip [0 :: Int ..] targets)
+namedReservationFlags = go
   where
     go [] _ = DecisionProved []
     go (source:remainingSources) remainingTargets =
-      case removeNamedTarget select source remainingTargets of
+      case removeNamedTarget source remainingTargets of
         DecisionProved (Just (_, laterTargets)) ->
           mapDecision (True :) (go remainingSources laterTargets)
         DecisionProved Nothing ->
@@ -200,11 +201,10 @@ selectSlots select sources targets
         | (_, decision) <- sortOn fst (named <> positional)
         ]
   where
-    indexedTargets = zip [0 :: Int ..] targets
     (positionalSources, positionalTargets, named) =
-      selectNamed (zip [0 :: Int ..] sources) indexedTargets [] []
+      selectNamed (indexedSlots sources) targets [] []
     positional = zipWith
-      (\(sourceIndex, source) (_, target) ->
+      (\(sourceIndex, source) target ->
         (sourceIndex, selectPositionalSlot select False source target))
       positionalSources
       positionalTargets
@@ -213,8 +213,8 @@ selectSlots select sources targets
       (reverse positionalInputs, remaining, selected)
     selectNamed ((sourceIndex, source):remainingSources) remainingTargets
         positionalInputs selected =
-      case removeNamedTarget select source remainingTargets of
-        DecisionProved (Just ((_, target), laterTargets)) ->
+      case removeNamedTarget source remainingTargets of
+        DecisionProved (Just (target, laterTargets)) ->
           selectNamed remainingSources laterTargets positionalInputs
             ( ( sourceIndex
               , selectPositionalSlot select True source target
@@ -231,22 +231,17 @@ selectSlots select sources targets
             (sourceIndex, DecisionUndecidable) : selected)
 
 removeNamedTarget
-  :: FederationSelector
-  -> InterpretedValue
-  -> [(Int, InterpretedValue)]
-  -> Decision
-      (Maybe
-        ( (Int, InterpretedValue)
-        , [(Int, InterpretedValue)]
-        ))
-removeNamedTarget select source targets =
+  :: InterpretedValue
+  -> [InterpretedValue]
+  -> Decision (Maybe (InterpretedValue, [InterpretedValue]))
+removeNamedTarget source targets =
   case sourceIdentifierParts source of
     Nothing -> DecisionProved Nothing
     Just (sourceIdentifier, _) -> findTarget sourceIdentifier [] targets
   where
     findTarget _ _ [] = DecisionProved Nothing
     findTarget sourceIdentifier before (target:remaining) =
-      case identifierMatchesTarget select sourceIdentifier (snd target) of
+      case identifierMatchesTarget sourceIdentifier target of
         DecisionProved True ->
           DecisionProved (Just (target, reverse before <> remaining))
         DecisionProved False ->
@@ -279,7 +274,7 @@ selectPositionalSlot select identifierIsReserved source target =
     _ -> case sourceIdentifierParts source of
       Just (sourceIdentifier, sourcePayload) ->
         if identifierIsReserved
-          then case identifierMatchesTarget select sourceIdentifier target of
+          then case identifierMatchesTarget sourceIdentifier target of
             DecisionProved True -> select source target
             DecisionProved False -> DecisionRefuted
             DecisionRefuted -> DecisionRefuted
@@ -294,12 +289,9 @@ selectPositionalSlot select identifierIsReserved source target =
       Nothing ->
         case interpretedForm target of
           DependentArgumentTypeForm targetIdentifier ->
-            case evaluatedIdentifierDependency targetIdentifier of
-              SimpleIdentifierDependency _ ->
-                mapDecision
-                  (EvaluatedDependentArgumentTypeMember Nothing)
-                  (select source (evaluatedIdentifierUnderlying targetIdentifier))
-              DependentArgumentDependency {} -> select source target
+            mapDecision
+              (EvaluatedDependentArgumentTypeMember Nothing)
+              (select source (evaluatedIdentifierUnderlying targetIdentifier))
           _ -> select source target
 
 sourceIdentifierParts
@@ -378,39 +370,14 @@ sourceComponents source =
     _ -> sequenceOperands source
 
 identifierMatchesTarget
-  :: FederationSelector
-  -> EvaluatedDependentArgumentType
+  :: EvaluatedDependentArgumentType
   -> InterpretedValue
   -> Decision Bool
-identifierMatchesTarget select source target =
-  case map (identifierAdmitsSource select source)
+identifierMatchesTarget source target =
+  case map (decideIdentifierNameSubfederation source)
       (identifierCandidates target) of
     [] -> DecisionRefuted
     decisions -> mapDecision (const True) (decideAny decisions)
-
-identifierAdmitsSource
-  :: FederationSelector
-  -> EvaluatedDependentArgumentType
-  -> EvaluatedDependentArgumentType
-  -> Decision ()
-identifierAdmitsSource select source target
-  | identifierDependenciesCompatible
-      (evaluatedIdentifierDependency source)
-      (evaluatedIdentifierDependency target) = DecisionProved ()
-  | Just sourceNames <- identifierFixedNames source
-  , Just targetNames <- identifierFixedNames target =
-      selectNames sourceNames targetNames
-  | interpretedValueHasTotalMap supplied =
-      case identifierNameFederationFor target supplied of
-        Right targetNames -> selectNames (evaluatedIdentifierName source) targetNames
-        _ -> DecisionUndecidable
-  | otherwise = DecisionUndecidable
-  where
-    supplied = evaluatedIdentifierUnderlying source
-    selectNames sourceNames targetNames
-      | interpretedValueHasTotalMap sourceNames =
-          mapDecision (const ()) (select sourceNames targetNames)
-      | otherwise = DecisionUndecidable
 
 -- Simple identifiers reduce this relation to string equality.  Dependent
 -- identifiers use their stable family dependency, which is the identifier

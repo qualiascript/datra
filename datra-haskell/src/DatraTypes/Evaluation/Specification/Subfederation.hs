@@ -8,7 +8,7 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationDecision (..)
   , AtlasMapFederationExpression (..)
   )
-import DatraTypes.Strings.Internal.Lang (langIsSubset, nonEmptyLangToLang)
+import DatraTypes.Strings.Internal.Lang (langIsSubset, nonEmptyLangIsSubset)
 import DatraTypes.Strings.Value (stringLanguageOf)
 import Evaluation.Error
   ( AtlasMapFederationOperation (AtlasMapFederationSubfederation)
@@ -51,7 +51,7 @@ decideValueSubfederation source target
       langIsSubset sourceLang targetLang
   | Just sourceIdLang <- identifierExpressionLang source
   , Just targetIdLang <- identifierExpressionLang target =
-      langIsSubset (nonEmptyLangToLang sourceIdLang) (nonEmptyLangToLang targetIdLang)
+      nonEmptyLangIsSubset sourceIdLang targetIdLang
   | Just sourceDependent <- dependentSumView source
   , Just targetDependent <- dependentSumView target
   , ListDependentSum sourceElement <- evaluatedDependentSumStructure sourceDependent

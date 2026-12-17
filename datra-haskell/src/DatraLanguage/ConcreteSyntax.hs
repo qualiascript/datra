@@ -3,6 +3,8 @@
 -- markers so parser control flow never redispatches raw symbolic literals.
 module DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
+  , SyntaxLexeme (..)
+  , PatternToken (..)
   , delimiterCharacter
   , delimiterText
   , closingDelimiters
@@ -19,9 +21,11 @@ module DatraLanguage.ConcreteSyntax
   , sourceLineFeed
   , isSourceLineBreakCharacter
   , isSymbolicSourceCharacter
+  , tokenizePatternLiteral
   ) where
 
 import Data.Char (isSpace)
+import Data.List (find)
 import DatraLanguage.Identifier
   ( isAsciiCharacter
   , isIdentifierCharacter
@@ -43,6 +47,45 @@ delimiterCharacter OpenBrace = '{'
 delimiterCharacter CloseBrace = '}'
 delimiterCharacter OpenBracket = '['
 delimiterCharacter CloseBracket = ']'
+
+delimiterFromCharacter :: Char -> Maybe StructuralDelimiter
+delimiterFromCharacter character =
+  find (\delimiter -> delimiterCharacter delimiter == character) [minBound .. maxBound]
+
+-- | Lexical atoms shared between syntax template literals and parsed AST phrases.
+data SyntaxLexeme
+  = LexemeWord !String
+  | LexemeSymbol !String
+  | LexemeDelimiter !StructuralDelimiter
+  deriving (Eq, Show)
+
+-- | Tokens produced by lexing a syntax-template literal fragment. By
+-- construction, a pattern token can never represent an opaque AST leaf.
+data PatternToken
+  = PatLexeme !SyntaxLexeme
+  | PatSpace
+  | PatBreak
+  deriving (Eq, Show)
+
+-- | Tokenize a literal pattern fragment using the concrete lexical partition
+-- shared with the parser. Returns 'Nothing' if the fragment contains a
+-- character outside the matchable lexical vocabulary.
+tokenizePatternLiteral :: String -> Maybe [PatternToken]
+tokenizePatternLiteral [] = Just []
+tokenizePatternLiteral (character : rest)
+  | character == sourceSpaceCharacter =
+      (PatSpace :) <$> tokenizePatternLiteral rest
+  | character == sourceLineFeedCharacter =
+      (PatBreak :) <$> tokenizePatternLiteral rest
+  | Just delimiter <- delimiterFromCharacter character =
+      (PatLexeme (LexemeDelimiter delimiter) :) <$> tokenizePatternLiteral rest
+  | isIdentifierCharacter character =
+      let (wordRest, remaining) = span isIdentifierCharacter rest
+      in (PatLexeme (LexemeWord (character : wordRest)) :) <$> tokenizePatternLiteral remaining
+  | isSymbolicSourceCharacter character =
+      let (symRest, remaining) = span isSymbolicSourceCharacter rest
+      in (PatLexeme (LexemeSymbol (character : symRest)) :) <$> tokenizePatternLiteral remaining
+  | otherwise = Nothing
 
 delimiterText :: StructuralDelimiter -> String
 delimiterText = pure . delimiterCharacter

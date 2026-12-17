@@ -9,8 +9,11 @@ module Evaluation.Expression.Protected
 
 import Control.Monad (foldM)
 import DatraTypes
+import DatraTypes.Scope (Scope, scopeActivation)
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.GenericProtection
   ( genericOperationResultDecision )
+import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Evaluation.Scope.Protection
   ( runProtected1WithContract
   , runProtected2
@@ -81,16 +84,16 @@ checkedResult operation = do
   pure (result, Just result)
 
 specifyProtectedValues
-  :: ScopeActivation
+  :: Scope
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-specifyProtectedValues protection source target =
+specifyProtectedValues scope source target =
   case operation of
     Left
         (AtlasMapFederationOperationRefuted
           AtlasMapFederationSpecificationHasNoMatchingMember) ->
-      case identifierValueMismatch identifierGivenValue source target of
+      case identifierValueMismatch scope identifierGivenValue source target of
         Just (expected, given) -> Left
           (GivenValueOutsideTypeAnnotation
             { expectedTypeAnnotation = expected
@@ -100,7 +103,7 @@ specifyProtectedValues protection source target =
     Left
         (AtlasMapFederationOperationRefuted
           AtlasMapFederationSubfederationHasMissingMember) ->
-      case identifierValueMismatch identifierIntermediateValue source target of
+      case identifierValueMismatch scope identifierIntermediateValue source target of
         Just (expected, given) -> Left
           (IntermediateTypeAnnotationOutsideTarget
             { expectedTargetTypeAnnotation = expected
@@ -109,52 +112,41 @@ specifyProtectedValues protection source target =
         Nothing -> operation
     result -> result
   where
-    operation = runProtected2 protection source target specifyValues
+    operation = runProtected2 (scopeActivation scope) source target specifyValues
 
 identifierValueMismatch
-  :: (InterpretedValue -> Maybe (String, InterpretedValue))
+  :: Scope
+  -> (InterpretedValue -> Maybe (NonEmptyStringLang, InterpretedValue))
   -> InterpretedValue
   -> InterpretedValue
   -> Maybe (String, String)
-identifierValueMismatch givenValueFor source target =
-  case (givenValueFor source, identifierExpectedValue target) of
-    (Just (givenString, givenValue), Just (expectedString, expectedValue))
-      | givenString == expectedString ->
-          case (canonicalValueText expectedValue, canonicalValueText givenValue) of
+identifierValueMismatch scope givenValueFor source target =
+  case (givenValueFor source, evaluatedIdentifierNameAndUnderlying target) of
+    (Just (givenNames, givenValue), Just (expectedNames, expectedValue))
+      | Strings.nonEmptyLangIsSubset givenNames expectedNames == DecisionProved () ->
+          case (canonicalValueTextInScope scope expectedValue, canonicalValueTextInScope scope givenValue) of
             (Right expected, Right given) -> Just (expected, given)
             _ -> Nothing
     _ -> Nothing
 
 identifierGivenValue
   :: InterpretedValue
-  -> Maybe (String, InterpretedValue)
+  -> Maybe (NonEmptyStringLang, InterpretedValue)
 identifierGivenValue value =
   case interpretedAssignmentValues value of
     Just (given, target) -> do
-      name <- simpleIdentifierName target
-      pure (name, given)
+      names <- identifierNameLang target
+      pure (names, given)
     Nothing -> case interpretedSpecificationValues value of
       Just (source, _) -> identifierGivenValue source
-      Nothing -> (,) <$> simpleIdentifierName value
-        <*> identifierUnderlyingValue value
-
-identifierExpectedValue
-  :: InterpretedValue
-  -> Maybe (String, InterpretedValue)
-identifierExpectedValue value =
-  case interpretedAssignmentValues value of
-    Just (_, target) -> identifierExpectedValue target
-    Nothing -> case interpretedSpecificationValues value of
-      Just (_, target) -> identifierExpectedValue target
-      Nothing -> (,) <$> simpleIdentifierName value
-        <*> identifierUnderlyingValue value
+      Nothing -> evaluatedIdentifierNameAndUnderlying value
 
 identifierIntermediateValue
   :: InterpretedValue
-  -> Maybe (String, InterpretedValue)
+  -> Maybe (NonEmptyStringLang, InterpretedValue)
 identifierIntermediateValue value =
   case interpretedAssignmentValues value of
-    Just (_, target) -> identifierExpectedValue target
+    Just (_, target) -> evaluatedIdentifierNameAndUnderlying target
     Nothing -> case interpretedSpecificationValues value of
-      Just (_, intermediate) -> identifierExpectedValue intermediate
+      Just (_, intermediate) -> evaluatedIdentifierNameAndUnderlying intermediate
       Nothing -> Nothing

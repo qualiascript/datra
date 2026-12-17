@@ -5,23 +5,18 @@
 module DatraTypes.FunctionType
   ( GenericBinder (..)
   , genericBinders
-  , FunctionTypeIdentifier (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
   , PreparedFunctionDomain (..)
   , functionTypeIdentifiers
   , prepareFunctionDomain
   , forwardGenericBoundReference
-  , inferredFunction
   ) where
 
+import Data.Foldable (asum)
+import Data.Maybe (fromMaybe)
 import DatraLanguage.AST
 import DatraLanguage.Scoping (domainGenericStaticNames)
-
-data FunctionTypeIdentifier
-  = SimpleFunctionTypeIdentifier SimpleIdentifierString
-  | DependentFunctionTypeIdentifier Expression
-  deriving (Eq, Show)
 
 -- | Container behavior retained while generic binders become real leading
 -- domain members. Both parenthesized Atlas maps and semicolon map sequences
@@ -64,21 +59,18 @@ genericBinders = introductions
       _ -> concatMap introductions (expressionChildren expressionValue)
 
 -- Identifier declarations buried in a domain combinator still contribute to
--- that function type's completed scope. An identifier declaration owns its
--- annotation, so names nested inside that annotation are not members of the
--- surrounding scope. Nested function types likewise establish a fresh
--- ownership boundary.
-functionTypeIdentifiers :: Expression -> [FunctionTypeIdentifier]
+-- that function type's completed scope. Return the stripped name expression
+-- separately from its enclosing dependent argument so callers validate only
+-- the name without prematurely forcing the annotation before generics bind.
+functionTypeIdentifiers :: Expression -> [(IdentifierExpression Expression, Expression)]
 functionTypeIdentifiers expressionValue =
   case expressionValue of
     FunctionTypeExpression {} -> []
-    DependentArgument nameExpression _
-      | Just name <- literalIdentifierName
-          (maybe nameExpression id
-            (requiredIdentifierExpression nameExpression)) ->
-          [SimpleFunctionTypeIdentifier name]
-    dependent@DependentArgument {} ->
-      [DependentFunctionTypeIdentifier dependent]
+    dependent@(DependentArgument nameExpression _) ->
+      [ ( fromMaybe nameExpression (requiredIdentifierExpression nameExpression)
+        , dependent
+        )
+      ]
     SyntaxBoundary value -> functionTypeIdentifiers value
     OptionalType value -> functionTypeIdentifiers value
     EitherType left right -> both left right
@@ -151,13 +143,11 @@ forwardGenericBoundReference representative accepts = go
   where
     go [] = Nothing
     go remaining@(binder : later) =
-      case firstMatchingReference unavailable bound of
+      case genericArgumentBound (genericBinderArgument binder) >>= firstMatchingReference unavailable of
         Just referenced -> Just (owner, referenced)
         Nothing -> go later
       where
-        argument = genericBinderArgument binder
         owner = representative (genericBinderNames binder)
-        bound = genericArgumentBound argument
         unavailable name = any (\entry -> accepts (genericBinderNames entry) name) remaining
     firstMatchingReference unavailable expressionValue =
       case expressionValue of
@@ -166,48 +156,10 @@ forwardGenericBoundReference representative accepts = go
         FunctionTypeExpression domain codomain ->
           let nested = domainGenericStaticNames domain
               visible name = name `notElem` nested && unavailable name
-          in firstFrom (map (firstMatchingReference visible) [domain, codomain])
-        _ -> firstFrom
+          in asum (map (firstMatchingReference visible) [domain, codomain])
+        _ -> asum
           (map (firstMatchingReference unavailable)
             (expressionChildren expressionValue))
-    firstFrom [] = Nothing
-    firstFrom (result : remaining) =
-      case result of
-        Just value -> Just value
-        Nothing -> firstFrom remaining
-
-
-inferredFunction :: Expression -> Expression -> Expression
-inferredFunction body (Fun signature) =
-  Fun (FunctionApplication (inferredFunctionSignature signature) body)
-inferredFunction body (SyntaxBoundary signature) =
-  SyntaxBoundary (inferredFunction body signature)
-inferredFunction body signature =
-  FunctionApplication (inferredFunctionSignature signature) body
-
-inferredFunctionSignature :: Expression -> Expression
-inferredFunctionSignature signature =
-  case appliedFunctionType signature of
-    Just functionType -> functionType
-    Nothing -> FunctionType signature AnyType
-  where
-    appliedFunctionType functionType@FunctionTypeExpression {} =
-      Just functionType
-    appliedFunctionType (SyntaxBoundary inner) =
-      SyntaxBoundary <$> appliedFunctionType inner
-    appliedFunctionType (FunctionApplication function argument) = do
-      functionType <- appliedFunctionType function
-      pure (applyCodomainArgument functionType argument)
-    appliedFunctionType _ = Nothing
-
-    applyCodomainArgument
-        (FunctionTypeExpression domain codomain) argument =
-      FunctionTypeExpression domain
-        (FunctionApplication codomain argument)
-    applyCodomainArgument (SyntaxBoundary inner) argument =
-      SyntaxBoundary (applyCodomainArgument inner argument)
-    applyCodomainArgument functionType argument =
-      FunctionApplication functionType argument
 
 
 

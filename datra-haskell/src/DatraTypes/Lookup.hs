@@ -6,19 +6,13 @@ module DatraTypes.Lookup
   ) where
 
 import DatraLanguage.AST (SimpleIdentifierString (SimpleIdentifierString))
-import DatraLanguage.AST.Reserved
-  ( LookupField (LookupKeyField, LookupValueField)
-  , lookupFieldIdentifierString
-  )
 import Numeric.Natural (Natural)
 
 lookupKeyFieldName :: SimpleIdentifierString
-lookupKeyFieldName =
-  SimpleIdentifierString (lookupFieldIdentifierString LookupKeyField)
+lookupKeyFieldName = SimpleIdentifierString "key"
 
 lookupValueFieldName :: SimpleIdentifierString
-lookupValueFieldName =
-  SimpleIdentifierString (lookupFieldIdentifierString LookupValueField)
+lookupValueFieldName = SimpleIdentifierString "value"
 
 lookupKeyFieldPosition :: Natural
 lookupKeyFieldPosition = 0

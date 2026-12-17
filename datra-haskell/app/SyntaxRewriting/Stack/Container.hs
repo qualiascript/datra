@@ -18,6 +18,7 @@ module SyntaxRewriting.Stack.Container
   ) where
 
 import Control.Monad.Trans.State.Strict (evalState, state)
+import DatraLanguage.Cursor (Zipper (..), zipperPositionsFrom)
 import DatraLanguage.AST
   ( Expression (..)
   , expansionFrom
@@ -26,7 +27,7 @@ import DatraLanguage.AST
   , traverseRewriteChildren
   )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
-import DatraTypes (InterpretedValue)
+import DatraTypes (BinderName, InterpretedValue)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (rootScope, scopeChildEvaluationIdentity)
 import Evaluation.Scope.Frame
@@ -63,7 +64,7 @@ import SyntaxRewriting.Types
   )
 
 type TiedEntry = (DeclarationPublication, ScopedDependentDeclaration)
-type SlotTraversalState = ([TiedEntry], [TiedEntry], [(String, InterpretedValue)])
+type SlotTraversalState = ([TiedEntry], [TiedEntry], [(BinderName, InterpretedValue)])
 
 singleDeclarationScope :: ScopedDependentDeclaration -> Scope
 singleDeclarationScope decl = installFrameLayer rootScope [decl]
@@ -136,7 +137,7 @@ containerSlotScope
   -> Scope
   -> [TiedEntry]
   -> [TiedEntry]
-  -> [(String, InterpretedValue)]
+  -> [(BinderName, InterpretedValue)]
   -> ContainerSlotKind
   -> Scope
 containerSlotScope kind base seenRev remTied prefixBindings sKind =
@@ -232,14 +233,16 @@ buildCursors
   -> SlotTraversalState
   -> [ContainerSlot]
   -> ([SlotCursor], SlotTraversalState)
-buildCursors kind baseScope trailing = go
-  where
-    go _ st [] = ([], st)
-    go leftRev st@(seenRev, remTied, prefixBindings) (slot : rest) =
-      let scope = containerSlotScope kind baseScope seenRev remTied prefixBindings (slotKind slot)
-          cursor = SlotCursor leftRev slot (map VisitedSlot rest <> trailing) scope
-          (restCursors, finalSt) = go (slot : leftRev) (advanceSlotState kind slot st) rest
-      in (cursor : restCursors, finalSt)
+buildCursors kind baseScope trailing initialLeftRev initialState slots =
+  let rightTails = drop 1 (scanr (\slot acc -> VisitedSlot slot : acc) trailing slots)
+      go st [] = ([], st)
+      go st@(seenRev, remTied, prefixBindings) ((z, rightTail) : rest) =
+        let slot = zipperFocus z
+            scope = containerSlotScope kind baseScope seenRev remTied prefixBindings (slotKind slot)
+            cursor = SlotCursor (zipperLeftRev z) slot rightTail scope
+            (restCursors, finalSt) = go (advanceSlotState kind slot st) rest
+        in (cursor : restCursors, finalSt)
+  in go initialState (zip (zipperPositionsFrom initialLeftRev slots) rightTails)
 
 -- | Split a container's slots around its focus into tied publications,
 -- left/leading-right visited cursors, leading visited right slots, and the

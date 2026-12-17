@@ -17,6 +17,7 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT (..), get, put)
 import Data.Monoid (Any (..))
 import DatraLanguage.AST (Expression)
+import DatraTypes (InterpretedValue, PreparedDependentSlot (preparedDependentSlotTarget))
 import DatraTypes.Scope (Scope)
 import DatraTypes.Evaluation (SyntaxEvaluator)
 import Evaluation.Scope
@@ -58,7 +59,7 @@ import SyntaxRewriting.Types
   , MissingDeclaration
   , RewriteOutcome (..)
   , SelectedCandidate (..)
-  , SemanticObservation (..)
+  , SemanticObservationOf (..)
   , StructuralCandidate (..)
   , SyntaxObservationRequest (..)
   , candidateContinuationScope
@@ -101,7 +102,7 @@ rebaseCandidateState env st = st
   { csContinuation = rebaseCandidateContinuation env (csContinuation st) }
 
 data TargetResolution
-  = TargetObserved SemanticObservation
+  = TargetObserved (SemanticObservationOf (PreparedDependentSlot, InterpretedValue))
   | TargetDeferred MissingDeclaration
 
 data CandidateStep a
@@ -229,10 +230,11 @@ evaluateCandidateCaptures evaluate candidate = do
           SemanticNotRequested
             | TargetCapture {} <- kind -> rejectWith TypedHoleMismatch Nothing []
           _ ->
-            let expected = case obs of
-                  SemanticProved value -> Just value
+            let expectedPair = case obs of
+                  SemanticProved pair -> Just pair
                   _ -> Nothing
-                resolvedTarget = maybe CaptureTargetNone CaptureTargetProved expected
+                expected = preparedDependentSlotTarget . fst <$> expectedPair
+                resolvedTarget = maybe CaptureTargetNone (uncurry CaptureTargetProved) expectedPair
             in case prepareCapture contScope extent kind expected (outcomeExpression outcome) of
               CaptureSyntaxPrepared preparedExpression ->
                 recordCapture matched (outcome { outcomeExpression = preparedExpression }) childRejs
@@ -331,8 +333,9 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
           capExpr = outcomeExpression (completedCaptureOutcome capture)
       (capAdvanced, updatedCapture) <- lift $ case completedCaptureTarget capture of
         CaptureTargetDeferred prevMissing -> case expectedHole evaluate contEnv candidate capKind of
-          SemanticProved expectedVal ->
-            case prepareCapture contEnv capExtent capKind (Just expectedVal) capExpr of
+          SemanticProved (expectedSlot, expectedType) ->
+            let expectedVal = preparedDependentSlotTarget expectedSlot
+            in case prepareCapture contEnv capExtent capKind (Just expectedVal) capExpr of
               CaptureRequiresSemantic ->
                 let actualObs = case completedCaptureObservation capture of
                       CaptureSemantic (SemanticProved value) -> SemanticProved value
@@ -340,7 +343,7 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
                 in Just
                      ( True
                      , capture
-                         { completedCaptureTarget = CaptureTargetProved expectedVal
+                         { completedCaptureTarget = CaptureTargetProved expectedSlot expectedType
                          , completedCaptureObservation = CaptureSemantic actualObs
                          }
                      )
@@ -349,7 +352,7 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
                     Just
                       ( True
                       , capture
-                          { completedCaptureTarget = CaptureTargetProved expectedVal
+                          { completedCaptureTarget = CaptureTargetProved expectedSlot expectedType
                           , completedCaptureObservation = CaptureStructural
                           }
                       )
@@ -358,7 +361,7 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
                     Just
                       ( True
                       , capture
-                          { completedCaptureTarget = CaptureTargetProved expectedVal
+                          { completedCaptureTarget = CaptureTargetProved expectedSlot expectedType
                           , completedCaptureObservation = CaptureSemantic (SemanticProved value)
                           }
                       )

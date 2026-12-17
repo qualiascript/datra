@@ -42,9 +42,9 @@ prepareModule mode base (ModuleSource path expression) = do
   yielded <- executeExpressionInScopeAt
     (childEvaluationIdentity 0 identity) base expression
   declarations <- dependentDeclarationsForValue yielded
-  selected <- case declarationGroupMembers declarations of
-    [declaration] -> do
-      singletonValue <- evaluateSingletonDeclarationValue declaration
+  selected <- case declarationGroupEntries declarations of
+    [(declaration, admitted)] -> do
+      singletonValue <- evaluateSingletonDeclarationValue declaration admitted
       case singletonValue of
         Just value -> do
           prepared <- case interpretedExpressionBlock value of
@@ -73,7 +73,8 @@ retainPreparedWrapper
   -> InterpretedValue
   -> DeclarationGroup
 retainPreparedWrapper group declaration value = case group of
-  AdmittedDeclarations [(_, evidence)] -> AdmittedDeclarations [(wrapper, evidence)]
+  AdmittedDeclarations [(_, evidence)] ->
+    AdmittedDeclarations [(wrapper, evidence { declarationCanonicalEvidence = Nothing })]
   _ -> UncheckedDeclarations [wrapper]
   where
     wrapper = declaration

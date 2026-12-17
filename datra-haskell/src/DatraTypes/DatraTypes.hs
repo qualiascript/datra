@@ -6,6 +6,22 @@
 module DatraTypes
   ( SyntaxCategory (..)
   , DatraType
+  , NamePrivacy (..)
+  , BinderName
+  , makeBinderName
+  , binderNameLanguage
+  , binderNamePrivacy
+  , binderNameDiagnosticLabel
+  , binderNameMatchesReference
+  , binderNameAdmitsSupplied
+  , binderNamesOverlap
+  , binderNameTypeValue
+  , requirePublicOptionalBinder
+  , simpleIdentifierNameLang
+  , evaluateStaticIdentifierName
+  , ParameterSlotTag
+  , ParameterSlotIndex
+  , MatchedNamedBinding (..)
   , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
@@ -19,7 +35,6 @@ module DatraTypes
   , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
-  , functionSourcePresentation
   , functionSourceClosedExpression
   , functionSourceClosedBlock
   , EvaluatedFunction (..)
@@ -95,6 +110,7 @@ module DatraTypes
   , InterpretedValue
   , ValuePresentation (..)
   , canonicalValueText
+  , presentValueWith
   , selectValuePresentation
   , renderValuePresentation
   , EvaluationIdentity
@@ -144,8 +160,10 @@ module DatraTypes
   , withFunctionInverse
   , withCanonicalValueWitness
   , projectDeclarationSourceName
+  , projectDeclarationBranchText
   , projectDeclarationBranchDescriptor
   , presentCanonicalValue
+  , canonicalRecoverValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
   , requireProvedValueImage
@@ -156,7 +174,6 @@ module DatraTypes
   , captureSlotInverter
   , contextualItSlotInverter
   , assignmentSlotInverter
-  , dependentArgumentSlotInverter
   , specificationSlotInverter
   , coalizationSlotInverter
   , argumentativeProductSlotInverter
@@ -225,21 +242,15 @@ module DatraTypes
   , isNothingValue
   , makeIdentifierExpression
   , makeIdentifierExpressionFromString
-  , makeIdentifierFederationValue
   , identifierExpressionLang
   , identifierValueFromStringValue
   , identifierMember
   , identifierIsPrivate
-  , identifierRepresentative
-  , identifierSingletonSimpleName
-  , identifierFiniteKeys
-  , identifierOverlap
-  , identifierLangOverlap
+  , requireNonPrivateOptionalName
   , charTypeValue
   , naturalLiteralTypeValue
   , listTypeValue
   , streamTypeValue
-  , valueProducesIdentifiers
   , checkDistinctPairs
   , requireDisjointNameOverlap
   , stripOuterIdentifierValue
@@ -292,12 +303,11 @@ module DatraTypes
   , integerLimitRangeValue
   , integerLimitRangeIsSubfederationOf
   , integerTypeValue
+  , identifierTypeValue
   , dependentArgumentTemplateTypeValue
-  , identifierTemplateTypeValue
-  , simpleIdentifierName
+  , evaluatedIdentifierNameAndUnderlying
+  , identifierNameLang
   , identifierUnderlyingValue
-  , simpleIdentifierTypeValue
-  , inferredIdentifierAssignmentValue
   , assignIdentifierValues
   , makeAtlasMap
   , makeAtlasMapPreservingSingleton
@@ -317,10 +327,11 @@ module DatraTypes
   , concatenateValues
   , mapLengthValue
   , ArgumentSchema
+  , CompiledOrdinarySlot (..)
   , argumentSchemaFromValue
   , argumentSlotSchema
+  , argumentSchemaOrdinarySlots
   , prepareDependentSlot
-  , preparedDependentSlotArgumentSchema
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
@@ -336,13 +347,11 @@ module DatraTypes
   , argumentSchemaPositionalDomain
   , argumentSchemaVariadicElementType
   , argumentSchemaValuesComplete
-  , optionalArgumentSlot
   , argumentValuesComplete
   , suppliedArgumentValue
   , foliageArgumentValuesComplete
   , compileParameters
   , compileParametersWithGenerics
-  , compileDependentParameter
   , parameterBindings
   , parameterDomain
   , parameterPositionalDomain
@@ -351,7 +360,7 @@ module DatraTypes
   , selectFunctionCandidate
   , GenericArgumentBinder
   , genericArgumentBinderPosition
-  , genericArgumentBinderNames
+  , genericArgumentBinderName
   , genericArgumentBinderOptional
   , overloadArgumentSchemaComplete
   , overloadArgumentSchemaCompleteWithTrustedGenerics
@@ -367,10 +376,7 @@ module DatraTypes
   , specifyValues
   , specifyDependentSumElement
   , contextuallySpecifyValues
-  , identifierNameLanguage
   , interpretedValueKind
-  , interpretedValuePresentation
-  , withValuePresentation
   , interpretedStringTemplate
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
@@ -381,7 +387,6 @@ module DatraTypes
   , interpretedSemanticResult
   , valuesProveEqual
   , decideValueEquality
-  , withCanonicalValueName
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedSpecificationValues
@@ -450,8 +455,10 @@ import Evaluation.Either
   )
 import Evaluation.ValueImage
   ( projectDeclarationSourceName
+  , projectDeclarationBranchText
   , projectDeclarationBranchDescriptor
   , presentCanonicalValue
+  , canonicalRecoverValue
   , makeDeclarationCanonicalEvidence
   , declarationCanonicalInverse
   , requireProvedValueImage
@@ -462,7 +469,6 @@ import Evaluation.ValueImage
   , captureSlotInverter
   , contextualItSlotInverter
   , assignmentSlotInverter
-  , dependentArgumentSlotInverter
   , specificationSlotInverter
   , coalizationSlotInverter
   , argumentativeProductSlotInverter
@@ -483,7 +489,6 @@ import Evaluation.ValueImage
 import Evaluation.FunctionArguments
   ( compileParameters
   , compileParametersWithGenerics
-  , compileDependentParameter
   , matchArguments
   , parameterBindings
   , parameterDomain
@@ -516,6 +521,7 @@ import Evaluation.Optional
   )
 import Evaluation.Presentation
   ( canonicalValueText
+  , presentValueWith
   , selectValuePresentation
   , renderValuePresentation
   )
@@ -534,7 +540,6 @@ import DatraTypes.FunctionSource
   , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
-  , functionSourcePresentation
   , functionSourceClosedExpression
   , functionSourceClosedBlock
   )
@@ -562,9 +567,10 @@ import Evaluation.Map
   )
 import Evaluation.Overload
   ( ArgumentSchema
+  , CompiledOrdinarySlot (..)
   , GenericArgumentBinder
   , genericArgumentBinderPosition
-  , genericArgumentBinderNames
+  , genericArgumentBinderName
   , genericArgumentBinderOptional
   , argumentSchemaFromValue
   , argumentSchemaBindings
@@ -574,13 +580,12 @@ import Evaluation.Overload
   , argumentSchemaPositionalDomain
   , argumentSchemaVariadicElementType
   , argumentSchemaValuesComplete
-  , optionalArgumentSlot
+  , argumentSchemaOrdinarySlots
   , argumentValuesComplete
   , suppliedArgumentValue
   , foliageArgumentValuesComplete
   , argumentSlotSchema
   , prepareDependentSlot
-  , preparedDependentSlotArgumentSchema
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
@@ -653,25 +658,28 @@ import Evaluation.LimitRange
   )
 import Evaluation.Length (mapLengthValue)
 import Evaluation.Identifier
-  ( dependentArgumentTemplateTypeValue
+  ( makeBinderName
+  , binderNameLanguage
+  , binderNamePrivacy
+  , binderNameDiagnosticLabel
+  , binderNameMatchesReference
+  , binderNameAdmitsSupplied
+  , binderNamesOverlap
+  , binderNameTypeValue
+  , requirePublicOptionalBinder
+  , simpleIdentifierNameLang
+  , evaluateStaticIdentifierName
+  , dependentArgumentTemplateTypeValue
+  , evaluatedIdentifierNameAndUnderlying
   , identifierExpressionLang
-  , identifierFiniteKeys
   , identifierIsPrivate
   , identifierMember
-  , identifierNameLanguage
-  , identifierOverlap
-  , identifierLangOverlap
-  , identifierRepresentative
-  , identifierSingletonSimpleName
-  , identifierTemplateTypeValue
+  , identifierNameLang
+  , identifierTypeValue
+  , identifierUnderlyingValue
   , identifierValueFromStringValue
   , makeIdentifierExpressionFromString
-  , makeIdentifierFederationValue
-  , simpleIdentifierName
-  , identifierUnderlyingValue
-  , simpleIdentifierTypeValue
-  , inferredIdentifierAssignmentValue
-  , valueProducesIdentifiers
+  , requireNonPrivateOptionalName
   , stripOuterIdentifierValue
   )
 import Evaluation.OrdinalIndexedFamily
@@ -697,6 +705,11 @@ import Evaluation.ResultContract
 import Evaluation.Value
   ( SyntaxCategory (..)
   , DatraType
+  , NamePrivacy (..)
+  , BinderName
+  , ParameterSlotTag
+  , ParameterSlotIndex
+  , MatchedNamedBinding (..)
   , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
   , EvaluatedFunction (..)
@@ -818,12 +831,9 @@ import Evaluation.Value
   , interpretedSemanticResult
   , valuesProveEqual
   , decideValueEquality
-  , interpretedValuePresentation
   , interpretedCanonicalValueWitness
   , interpretedFunctionInverse
   , withFunctionInverse
-  , withValuePresentation
-  , withCanonicalValueName
   , withCanonicalValueWitness
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
@@ -1057,14 +1067,14 @@ specifyDependentSumElement source target =
         memberAt position = case ordinalOrderedValueAt names position of
           Nothing -> Right Nothing
           Just name -> fmap
-            (fmap (NamedMember name . simpleIdentifierTypeValue name))
+            (fmap (NamedMember (binderNameDiagnosticLabel name) . binderNameTypeValue name))
             (interpretedMapValueAtChecked values position)
         selectMember name = seek (finiteOrdinal 0)
           where
             seek position
               | not (position `ordinalLT` orderType) = Right Nothing
               | not (position `ordinalLT` interpretedMapFinalOrderType values) = Right Nothing
-              | Just name == ordinalOrderedValueAt names position =
+              | maybe False (identifierMember name . binderNameLanguage) (ordinalOrderedValueAt names position) =
                   Right (Just (memberAt position >>=
                     maybe (Left (NamedAccessFailed (NamedFieldNotFound name))) Right))
               | otherwise = seek (addOrdinals position (finiteOrdinal 1))

@@ -13,7 +13,8 @@ module SyntaxRewriting.Types
   , CandidateDecision (..)
   , SyntaxObservationRequest (..)
   , MissingDeclaration (..)
-  , SemanticObservation (..)
+  , SemanticObservationOf (..)
+  , SemanticObservation
   , observationAdvanced
   , CandidateContinuation
   , initialCandidateContinuation
@@ -24,7 +25,9 @@ module SyntaxRewriting.Types
   , CompletedCaptureTarget (..)
   , CompletedCaptureObservation (..)
   , CompletedCandidateCapture (..)
+  , completedCaptureSlot
   , completedCaptureExpected
+  , completedCaptureType
   , completedCaptureInputValues
   , CandidateRejectionReason (..)
   , CandidateRejectionDetails (..)
@@ -44,19 +47,21 @@ import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..) )
 import DatraTypes
-  ( InterpretedValue
+  ( BinderName
+  , InterpretedValue
   , InterpretingError
+  , PreparedDependentSlot (preparedDependentSlotTarget)
   , ValuePresentation
   )
 import DatraTypes.Scope (Scope)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
-  , evaluatedDependentDeclaration
+  , bindParameterSlot
   , extendDependentDeclarations
   )
 import Evaluation.Scope.Frame
   ( DeclarationPublication, installBlockPublications )
-import StringInterpolation (CaptureSlot (..), DeclarativeCapture, declarativeCaptureSlot)
+import StringInterpolation (CaptureSlot, DeclarativeCapture, declarativeCaptureSlot)
 import StringInterpolation.Matching (MatchedCapture (..))
 
 data CapturePreparation
@@ -135,19 +140,20 @@ newtype MissingDeclaration = MissingDeclaration String
 
 data SyntaxObservationRequest
   = ObserveExpression Expression
-  | ObserveCaptureTarget ScopedDependentDeclarationBranch CaptureSlot Expression
   | ObserveSelectedBranch SelectedCandidate
 
 -- | Semantic evaluation is an observation requested by a specific consumer.
 -- Absence is never overloaded to mean failure, deferral, or irrelevance.
-data SemanticObservation
+data SemanticObservationOf a
   = SemanticNotRequested
   | SemanticRequiresInvocation
-  | SemanticProved InterpretedValue
+  | SemanticProved a
   | SemanticPublicationBlocked MissingDeclaration
   | SemanticRefuted InterpretingError
 
-observationAdvanced :: MissingDeclaration -> SemanticObservation -> Bool
+type SemanticObservation = SemanticObservationOf InterpretedValue
+
+observationAdvanced :: MissingDeclaration -> SemanticObservationOf a -> Bool
 observationAdvanced prevMissing obs = case obs of
   SemanticPublicationBlocked nextMissing -> nextMissing /= prevMissing
   _ -> True
@@ -161,14 +167,10 @@ data CandidateContinuation = CandidateContinuation
 
 data CandidateContinuationEffect
   = CandidateBlockPublications [DeclarationPublication]
-  | CandidateNamedBindings [(String, InterpretedValue)]
+  | CandidateNamedBindings [(BinderName, InterpretedValue)]
 
-extendNamedBindings :: [(String, InterpretedValue)] -> Scope -> Scope
-extendNamedBindings [] scope = scope
-extendNamedBindings bindings scope = extendDependentDeclarations
-  [ evaluatedDependentDeclaration name value
-  | (name, value) <- bindings
-  ] scope
+extendNamedBindings :: [(BinderName, InterpretedValue)] -> Scope -> Scope
+extendNamedBindings = extendDependentDeclarations . map (uncurry bindParameterSlot)
 
 initialCandidateContinuation :: Scope -> CandidateContinuation
 initialCandidateContinuation environment = CandidateContinuation environment []
@@ -184,7 +186,7 @@ applyCandidateContinuationEffects = foldl applyEffect
 
 completeCandidateContinuation
   :: [DeclarationPublication]
-  -> [(String, InterpretedValue)]
+  -> [(BinderName, InterpretedValue)]
   -> CandidateContinuation
   -> CandidateContinuation
 completeCandidateContinuation publications bindings continuation =
@@ -208,7 +210,7 @@ rebaseCandidateContinuation environment continuation = continuation
 
 data CompletedCaptureTarget
   = CaptureTargetNone
-  | CaptureTargetProved InterpretedValue
+  | CaptureTargetProved PreparedDependentSlot InterpretedValue
   | CaptureTargetDeferred MissingDeclaration
 
 data CompletedCaptureObservation
@@ -222,9 +224,18 @@ data CompletedCandidateCapture = CompletedCandidateCapture
   , completedCaptureObservation :: CompletedCaptureObservation
   }
 
+completedCaptureSlot :: CompletedCandidateCapture -> Maybe PreparedDependentSlot
+completedCaptureSlot capture = case completedCaptureTarget capture of
+  CaptureTargetProved slot _ -> Just slot
+  _ -> Nothing
+
 completedCaptureExpected :: CompletedCandidateCapture -> Maybe InterpretedValue
-completedCaptureExpected capture = case completedCaptureTarget capture of
-  CaptureTargetProved value -> Just value
+completedCaptureExpected capture =
+  preparedDependentSlotTarget <$> completedCaptureSlot capture
+
+completedCaptureType :: CompletedCandidateCapture -> Maybe InterpretedValue
+completedCaptureType capture = case completedCaptureTarget capture of
+  CaptureTargetProved _ expectedType -> Just expectedType
   _ -> Nothing
 
 completedCaptureInputValues :: [CompletedCandidateCapture] -> [(CaptureSlot, InterpretedValue)]

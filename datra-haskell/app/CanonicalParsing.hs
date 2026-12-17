@@ -4,9 +4,7 @@
 module CanonicalParsing (parseDatraAstLocatedWithSourceName) where
 
 import Control.Applicative (empty, optional, (<|>))
-import Control.Monad (guard)
 import Data.Bifunctor qualified as Bifunctor
-import Data.List (find)
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Void (Void)
@@ -18,8 +16,6 @@ import DatraLanguage.AST.CanonicalForm
   , declarationModifierFormName
   )
 import DatraLanguage.AST.Operator qualified as AST
-import DatraLanguage.AST.Reserved qualified as Reserved
-import DatraLanguage.AST.Reserved.Bootstrap (reservedSymbolReplacements)
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..), delimiterText )
 import DatraLanguage.DependentDeclaration
@@ -28,7 +24,6 @@ import DatraLanguage.Diagnostics (Located)
 import DatraLanguage.Diagnostics.Application
   ( ParseFailure (DatraSourceParseFailure) )
 import DatraLanguage.Identifier (isIdentifierCharacter)
-import DatraLanguage.Scoping (hasPrivateStaticIdentifier)
 import Parsing.Common (bareIdentifierToken, located)
 import StringParsing (standardStringToken)
 import Text.Megaparsec
@@ -61,17 +56,7 @@ astEmptyMap = AtlasMap [] <$
 astAtom :: Parser Expression
 astAtom = astLexeme
   (Skip <$ chunk (Text.pack AST.skipSourceSymbol)
-    <|> astAtomicExpressionToken
-    <|> astNamedAtom)
-
-astNamedAtom :: Parser Expression
-astNamedAtom = do
-  name <- bareIdentifierToken
-  pure (maybe
-    (IdentifierReference (SimpleIdentifierString name))
-    snd
-    (find ((== name) . Reserved.reservedSymbolIdentifierString . fst)
-      reservedSymbolReplacements))
+    <|> astAtomicExpressionToken)
 
 astString :: Parser String
 astString = astLexeme
@@ -121,7 +106,6 @@ astForm =
       , LineBreak <$ astCanonicalForm LineBreakForm
       , UnresolvedSyntaxLiteral <$>
           (astCanonicalForm UnresolvedSyntaxForm *> astString)
-      , astConditional
       , try astRegisteredBinary
       , astRegisteredUnary
       ])
@@ -139,7 +123,7 @@ astGenericIntroduction = do
   _ <- astCanonicalForm GenericIntroductionForm
   polarity <- astGenericPolarity
   identifier <- astExpression
-  bound <- astExpression
+  bound <- optional astExpression
   GenericIntroductionExpression <$> astGenericArgument
     polarity identifier bound
 
@@ -157,13 +141,12 @@ astGenericPolarity = choice
 astGenericArgument
   :: GenericPolarity
   -> Expression
-  -> Expression
+  -> Maybe Expression
   -> Parser (GenericArgument Expression)
 astGenericArgument polarity expressionValue bound = do
   (name, optionalName) <- case expressionValue of
     OptionalType inner -> (, True) <$> nameExpression inner
     target -> (, False) <$> nameExpression target
-  guard (not (optionalName && hasPrivateStaticIdentifier name))
   pure GenericArgument
     { genericArgumentPolarity = polarity
     , genericArgumentName = name
@@ -197,14 +180,6 @@ astDependentArgumentType = do
   name <- astDependentName
   annotation <- astExpression
   pure (constructDependentArgument name False (Just annotation) Nothing)
-
-astConditional :: Parser Expression
-astConditional = do
-  _ <- astReservedSymbol Reserved.IfSymbol
-  condition <- astExpression
-  consequent <- astExpression
-  alternative <- astExpression
-  pure (Conditional condition consequent alternative)
 
 astSequence :: Parser Expression
 astSequence = do
@@ -264,10 +239,6 @@ astCanonicalForm form = astLexeme $ try $ do
   token <- chunk (Text.pack (canonicalFormName form))
   notFollowedBy (satisfy (\character -> isIdentifierCharacter character || character == '-'))
   pure token
-
-astReservedSymbol :: Reserved.ReservedSymbol -> Parser Text
-astReservedSymbol =
-  astSymbol . Text.pack . Reserved.reservedSymbolIdentifierString
 
 astDelimiter :: StructuralDelimiter -> Parser Text
 astDelimiter = astSymbol . Text.pack . delimiterText

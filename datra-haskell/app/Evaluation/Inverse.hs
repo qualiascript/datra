@@ -11,8 +11,6 @@ module Evaluation.Inverse
   ) where
 
 import Data.Functor.Const (Const (..))
-import Data.Map.Strict (Map)
-import Data.Map.Strict qualified as Map
 import Data.Monoid (Any (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -22,23 +20,23 @@ import DatraLanguage.AST
   , DependentDeclaration
   , Expression (..)
   , IdentifierExpression (..)
-  , SimpleIdentifierString (..)
+  , SimpleIdentifierString
   , StringTemplateInterpolation (..)
-  , literalIdentifierName
-  , simpleIdentifierStringText
+  , identifierExpressionExpression
   , stringTemplateBodySegments
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
   , contextualAccessRole
-  , contextualRoleNames
-  , contextualSurfaceName
+  , contextualRoleForIdentifier
+  , contextualSurfaceIdentifier
   , isContextualAccessOf
   )
 import DatraLanguage.Scoping
   ( ChildScope (..)
   , traverseScopedExpressionChildren
   )
+import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType (GenericBinder)
@@ -56,6 +54,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationScope
   )
+import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Numeric.Natural (Natural)
 
 -- | Build a lazy 'FunctionInverseProof' for a source function block.
@@ -66,7 +65,7 @@ deriveFunctionInverse
   -> ResolutionStack
   -> InsertionIdentity
   -> [GenericBinder a]
-  -> [(String, InterpretedValue)]
+  -> [(BinderName, InterpretedValue)]
   -> InterpretedValue
   -> InterpretedValue
   -> [DependentDeclaration Expression Expression]
@@ -83,7 +82,7 @@ deriveFunctionInverse evaluate captured resolving insertionId generics parameter
             [] -> [prepareDependentSlot Nothing inputDomain]
             _ -> [prepareDependentSlot (Just name) domain | (name, domain) <- parameters]
           evaluateStatic = evaluate (scopeChildIdentity 0) captured resolving
-      analyzed <- analyzeExpressionInverter slots evaluateStatic
+      analyzed <- analyzeExpressionInverter captured slots evaluateStatic
         (resolveBranchInverse Nothing captured) result
       case analyzed of
         Just inverter -> do
@@ -106,7 +105,7 @@ prepareDeclarationCanonicalEvidence
   -> DeclarationNameEvidence
   -> Either InterpretingError DeclarationCanonicalEvidence
 prepareDeclarationCanonicalEvidence evaluateStaticInScope evaluateWitness scoped nameEvidence = do
-  branches <- declarationPreparedBranches nameEvidence
+  branches <- sequence (declarationPreparedBranches nameEvidence)
   let occurrence = scopedDeclarationOccurrence scoped
       captured = scopedDependentDeclarationScope scoped
       writtenHead = case dependentDeclarationBindingHead (scopedDeclarationBinding scoped) of
@@ -114,11 +113,12 @@ prepareDeclarationCanonicalEvidence evaluateStaticInScope evaluateWitness scoped
       evaluateBranchTuple branchOrdinal branch values =
         evaluateWitness (DeclarationSourceWitness branchOrdinal branch values)
   candidates <- traverse
-    (\(branchOrdinal, branch) ->
-      proveBranch occurrence captured writtenHead evaluateStaticInScope
-        (evaluateBranchTuple branchOrdinal branch)
-        scoped branchOrdinal branch)
-    (zip [0 ..] branches)
+    (\(branchSlot, branch) ->
+      let branchOrdinal = slotOffset branchSlot
+      in proveBranch occurrence captured writtenHead evaluateStaticInScope
+           (evaluateBranchTuple branchOrdinal branch)
+           scoped branchOrdinal branch)
+    (indexedSlots branches)
   combined <- sumValueImages candidates
   valueImage <- case combined of
     Right proved -> Right proved
@@ -147,21 +147,19 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
         proveEvaluatedPayload payload
       EvaluatedDependentDeclarationImplementation _ ->
         Right ValueImageUndecided
-      BoundEvaluatedValue payload ->
+      BoundEvaluatedValue _ payload ->
         proveEvaluatedPayload payload
       SourceDependentDeclarationImplementation impl ->
         proveSourceExpression impl
-      BoundDeclarationSyntax _ impl ->
+      BoundDeclarationSyntax _ _ impl ->
         proveSourceExpression impl
       DeclarationCaptureParameter ->
-        Right ValueImageUndecided
-      BoundGenericWitness {} ->
         Right ValueImageUndecided
   image <- requireProvedValueImage providers decision
   pure (BranchImageCandidate (Just writtenHead) image)
   where
     captures = preparedDeclarationCaptures branch
-    captureNames = slotNameSet captures
+    captureNames = slotNameBinders captures
     evaluateStatic = evaluateStaticInScope captured
 
     proveEvaluatedPayload payload
@@ -185,7 +183,7 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
           rhsVal <- evaluateStatic impl
           proveEvaluatedPayload rhsVal
       | otherwise = do
-          analyzed <- analyzeExpressionInverter captures evaluateStatic
+          analyzed <- analyzeExpressionInverter captured captures evaluateStatic
             (resolveBranchInverse (Just occurrence) captured) impl
           case analyzed of
             Just inverter -> do
@@ -202,21 +200,38 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
 --------------------------------------------------------------------------------
 
 analyzeExpressionInverter
-  :: [PreparedDependentSlot]
+  :: Scope
+  -> [PreparedDependentSlot]
   -> (Expression -> Either InterpretingError InterpretedValue)
   -> (DeclarationBranchReference Expression -> Either InterpretingError (Maybe FunctionInverseEvidence))
   -> Expression
   -> Either InterpretingError (Maybe BranchSlotInverter)
-analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
+analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go expr
   where
-    captureNames = slotNameSet slots
-    slotByName :: Map String (Natural, PreparedDependentSlot)
-    slotByName = Map.fromList
-      [ (name, (idx, slot))
-      | (idx, slot) <- zip [0 ..] slots
+    captureNames = slotNameBinders slots
+    indexedNamedSlots :: [(Natural, BinderName, PreparedDependentSlot)]
+    indexedNamedSlots =
+      [ (slotOffset slotIdx, name, slot)
+      | (slotIdx, slot) <- indexedSlots slots
       , Just name <- [preparedDependentSlotName slot]
       ]
-    itName = contextualSurfaceName ContextualIt
+    findSlotFor name = case
+        [ (idx, slot)
+        | (idx, binderName, slot) <- indexedNamedSlots
+        , binderNameMatchesReference binderName name
+        ] of
+      hit : _ -> Just hit
+      [] -> Nothing
+    itSurface = contextualSurfaceIdentifier ContextualIt
+    invertTagged nameExpr operand
+      | not (exprReferencesCaptures captureNames (identifierExpressionExpression nameExpr)) = do
+          mTag <- evaluateStaticIdentifierName evaluateStatic nameExpr
+          case mTag of
+            Just tag -> fmap (assignmentSlotInverter tag) <$> go operand
+            Nothing -> Right Nothing
+      | otherwise = Right Nothing
+    invertOrdered entries =
+      fmap orderedProductSlotInverter . sequence <$> traverse go entries
 
     go (SyntaxBoundary inner) = go inner
     go current
@@ -225,15 +240,13 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
       | not (exprReferencesCaptures captureNames current) = do
           value <- evaluateStatic current
           Right (Just (constantSlotInverter value))
-    go (IdentifierReference (SimpleIdentifierString name))
-      | name == itName = Just <$> contextualItSlotInverter slots
-      | Just (idx, slot) <- Map.lookup name slotByName =
+    go (IdentifierReference refName)
+      | refName == itSurface = Just <$> contextualItSlotInverter slots
+      | Just (idx, slot) <- findSlotFor refName =
           Right (Just (captureSlotInverter idx (preparedDependentSlotPositionalDomain slot)))
       | otherwise = Right Nothing
-    go (MapSpecification sourceOperand (DependentArgument nameExpr Nothing))
-      | Just (SimpleIdentifierString tag) <- literalIdentifierName nameExpr =
-          fmap (assignmentSlotInverter tag) <$> go sourceOperand
-      | otherwise = Right Nothing
+    go (MapSpecification sourceOperand (DependentArgument nameExpr Nothing)) =
+      invertTagged nameExpr sourceOperand
     go (ReverseMapSpecification target source) =
       go (MapSpecification source target)
     go (MapSpecification sourceOperand targetOperand)
@@ -241,10 +254,8 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
           targetVal <- evaluateStatic targetOperand
           fmap (`specificationSlotInverter` targetVal) <$> go sourceOperand
       | otherwise = Right Nothing
-    go (DependentArgument nameExpr (Just typeExpr))
-      | Just (SimpleIdentifierString tag) <- literalIdentifierName nameExpr =
-          fmap (dependentArgumentSlotInverter tag) <$> go typeExpr
-      | otherwise = Right Nothing
+    go (DependentArgument nameExpr (Just typeExpr)) =
+      invertTagged nameExpr typeExpr
     go (Coalization inner) =
       fmap coalizationSlotInverter <$> go inner
     go (ArgumentativeMap entries) = do
@@ -252,12 +263,8 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
       case sequence invs of
         Nothing -> Right Nothing
         Just resolved -> Just <$> argumentativeProductSlotInverter resolved
-    go (AtlasMap entries) = do
-      invs <- traverse go entries
-      pure (orderedProductSlotInverter <$> sequence invs)
-    go (MapSequence entries) = do
-      invs <- traverse go entries
-      pure (orderedProductSlotInverter <$> sequence invs)
+    go (AtlasMap entries) = invertOrdered entries
+    go (MapSequence entries) = invertOrdered entries
     go (StringTemplate body) = do
       resolved <- traverse resolveTemplatePart (stringTemplateBodySegments body)
       case sequence resolved of
@@ -345,7 +352,7 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
       mInner <- go innerExpr
       case mInner of
         Nothing -> Right Nothing
-        Just innerInv -> numericalSlotInverter op innerInv
+        Just innerInv -> numericalSlotInverter (canonicalValueTextInScope captured) op innerInv
 
     applyNumericConstOp mkOp constExpr innerExpr = do
       constVal <- evaluateStatic constExpr
@@ -366,45 +373,36 @@ resolveBranchInverse activeOccurrence scope reference =
           then Right Nothing
           else case scopedDependentDeclarationBranchEvidence selected >>= declarationCanonicalEvidence of
             Nothing -> Right Nothing
-            Just evidenceEither -> do
-              canonical <- evidenceEither
-              let evalWitness witness = do
-                    name <- projectDeclarationSourceName witness
-                    recovered <- canonicalRecoverValue canonical name
-                    case recovered of
-                      DecisionProved val -> Right val
-                      _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
-              Right (Just (declarationCanonicalInverse targetOcc canonical evalWitness))
+            Just evidenceEither -> Just . declarationCanonicalInverse <$> evidenceEither
   where
     resolveTarget = resolveStaticDeclarationBranch reference scope
 
-slotNameSet :: [PreparedDependentSlot] -> Set String
-slotNameSet slots =
-  Set.fromList
-    (contextualRoleNames ContextualIt
-      <> [name | slot <- slots, Just name <- [preparedDependentSlotName slot]])
+slotNameBinders :: [PreparedDependentSlot] -> [BinderName]
+slotNameBinders slots =
+  [name | slot <- slots, Just name <- [preparedDependentSlotName slot]]
 
 -- | Exhaustively check whether an expression mentions any capture slot or @it@
 -- from the enclosing declaration scope, delegating all lexical and contextual
 -- scope transitions to 'DatraLanguage.Scoping.traverseScopedExpressionChildren'.
-exprReferencesCaptures :: Set String -> Expression -> Bool
-exprReferencesCaptures names = go 0 names
+exprReferencesCaptures :: [BinderName] -> Expression -> Bool
+exprReferencesCaptures captureBinders = go 0 Set.empty
   where
-    itSurface = contextualSurfaceName ContextualIt
+    itSurface = contextualSurfaceIdentifier ContextualIt
 
-    go :: Natural -> Set String -> Expression -> Bool
-    go itDepth active expr
+    go :: Natural -> Set SimpleIdentifierString -> Expression -> Bool
+    go itDepth shadowed expr
       | Just (ContextualIt, depth) <- contextualAccessRole expr =
           depth >= itDepth
       | otherwise = case expr of
           GenericIntroductionExpression _ -> True
-          IdentifierReference (SimpleIdentifierString name)
-            | name == itSurface -> itDepth == 0 && Set.member name active
-            | otherwise -> Set.member name active
+          IdentifierReference refName
+            | Set.member refName shadowed -> False
+            | refName == itSurface -> itDepth == 0
+            | contextualRoleForIdentifier refName == Just ContextualIt -> True
+            | otherwise -> any (`binderNameMatchesReference` refName) captureBinders
           _ -> getAny . getConst $ traverseScopedExpressionChildren visitChild expr
       where
         visitChild scope child = Const . Any $
-          let shadowed = Set.fromList (map simpleIdentifierStringText (childScopeLexicalNames scope))
-              nextActive = Set.difference active shadowed
+          let nextShadowed = Set.union shadowed (Set.fromList (childScopeLexicalNames scope))
               itDelta = fromIntegral (length (filter (== ContextualIt) (childScopeContextualRoles scope)))
-          in go (itDepth + itDelta) nextActive child
+          in go (itDepth + itDelta) nextShadowed child

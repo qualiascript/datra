@@ -35,13 +35,15 @@ import Evaluation.Access.Specification
   , specificationTargetPresentation
   )
 import Evaluation.Access.Identifier (accessDependentArgumentType)
-import Evaluation.Identifier (simpleIdentifierName)
+import DatraTypes.Strings.Internal.Lang (nonEmptyLangSingleLiteral)
+import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
+import Evaluation.Identifier (identifierNameLang)
 import Evaluation.Map
   ( concatenateValues
   , makeAtlasExpansion
   , makeAtlasMap
   )
-import DatraTypes.Strings.Value (accessStringValue, emptyStringValue)
+import DatraTypes.Strings.Value (accessStringValue)
 import Evaluation.Construction (makeExplicit, makeFormulation)
 import Evaluation.Numerical (requireIntegerLimit)
 import Evaluation.Access.RangeSelection
@@ -238,19 +240,11 @@ accessFederationValues mapValue insertionValue =
       naturalRangeAccessResult selected
     Right (ClippedRangeSelectionAccess selectionRange) ->
       accessClippedRange mapValue selectionRange
-    Right EmptyFederationAccess -> emptySliceResult mapValue
+    Right EmptyFederationAccess -> finishAccess mapValue emptyInterpretedMap
     Right (SingletonFederationAccess insertion) ->
       case interpretedForm mapValue of
         NonEmptyStringForm text -> accessStringValue text insertion
         _ -> accessSingleton mapValue insertionValue insertion
-
-emptySliceResult :: InterpretedValue -> Either InterpretingError InterpretedValue
-emptySliceResult mapValue = case interpretedForm mapValue of
-  NonEmptyStringForm _ -> Right emptyStringValue
-  _ | isEmptyMap mapValue
-    , interpretedValuePresentation mapValue == interpretedValuePresentation emptyStringValue ->
-      Right emptyStringValue
-  _ -> finishAccess mapValue emptyInterpretedMap
 
 accessSingleton
   :: InterpretedValue
@@ -320,7 +314,7 @@ accessClippedRange mapValue selectionRange =
   case clipDescribedRangeToOrderType
       (interpretedMapFinalOrderType (accessMapFor mapValue))
       (evaluatedDescribedRange selectionRange) of
-    Nothing -> emptySliceResult mapValue
+    Nothing -> finishAccess mapValue emptyInterpretedMap
     Just clipped -> do
       clippedRange <-
         RangeEvaluation.makeEvaluatedRangeAtWithPolicy
@@ -551,7 +545,8 @@ namedAccessValue source name = candidates source >>= requiredCandidate >>= id
       | Just target <- interpretedSpecificationTargetEvidence value
       , ArgumentativeMapForm members _ <- interpretedForm target =
           argumentEvidenceCandidates value members
-      | Just actual <- simpleIdentifierName value =
+      | Just names <- identifierNameLang value
+      , Just actual <- nonEmptyStringToText <$> nonEmptyLangSingleLiteral names =
           Right [Right value | actual == name]
       | matchesName (interpretedSemanticResult value) = Right [Right value]
       | otherwise = case interpretedForm value of
@@ -626,7 +621,9 @@ namedAccessValue source name = candidates source >>= requiredCandidate >>= id
         candidates field) (naturalsBelow count)
       Nothing -> Left (NamedAccessFailed NamedAccessRequiresFiniteMap)
     matchesName canonical = case canonical of
-      CanonicalSimpleIdentifierType actual _ -> actual == name
-      CanonicalAssignment actual _ _ -> actual == name
+      CanonicalDependentArgumentType (FixedIdentifierNameIdentity names) _ ->
+        fmap nonEmptyStringToText (nonEmptyLangSingleLiteral names) == Just name
+      CanonicalAssignment names _ _ ->
+        fmap nonEmptyStringToText (nonEmptyLangSingleLiteral names) == Just name
       CanonicalSpecification original _ -> matchesName original
       _ -> False

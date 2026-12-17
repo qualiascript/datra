@@ -1,57 +1,13 @@
 module Evaluation.Identifier
   ( interpretIdentifierExpression
-  , interpretSimpleDependentArgument
   , interpretDependentArgumentName
-  , interpretDependentArgumentNameFamily
   ) where
 
 import DatraLanguage.AST
-import DatraLanguage.ContextualDeclaration
-  ( ContextualRole (ContextualIt), contextualSurfaceName, isContextualAccessOf )
+import DatraLanguage.Scoping (expressionContextualItUsage)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
-import Evaluation.Scope.Protection (runProtected1)
-
--- | Whether a structurally inspectable dependent argument name rule is static
--- or depends on the contextual witness @it@.
-data SourceIdentifierNameRule
-  = StaticIdentifierNameRule Expression
-  | DependentIdentifierNameRule Expression
-  deriving (Eq, Show)
-
--- | A structural identity is available when all free reads are of the
--- supplied witness.
-identifierNameRuleEvidence :: Expression -> Maybe SourceIdentifierNameRule
-identifierNameRuleEvidence source =
-  let normalized = normalizeExpression source
-  in (\depends -> if depends
-      then DependentIdentifierNameRule normalized
-      else StaticIdentifierNameRule normalized)
-    <$> readsWitness normalized
-  where
-    readsWitness expressionValue
-      | isContextualAccessOf ContextualIt expressionValue = Just True
-    readsWitness expressionValue = case expressionValue of
-      IdentifierReference name
-        | simpleIdentifierStringText name == contextualSurfaceName ContextualIt -> Just True
-      AsciiStringLiteral {} -> Just False
-      EllipsisNatural {} -> Just False
-      BooleanLiteral {} -> Just False
-      NothingLiteral -> Just False
-      IdentifierExpression {} -> children
-      StringTemplate {} -> children
-      SyntaxBoundary {} -> children
-      MapConcatenation {} -> children
-      MapSequence {} -> children
-      AtlasMap {} -> children
-      MapAccess {} -> children
-      EitherType {} -> children
-      OptionalType {} -> children
-      Equality {} -> children
-      Conditional {} -> children
-      _ -> Nothing
-      where
-        children = or <$> traverse readsWitness (expressionChildren expressionValue)
+import Evaluation.Scope.Protection (runProtected1, runProtected2)
 
 -- | Single authority for evaluating @$expr@ into a strictly nonempty
 -- identifier expression or identifier federation.
@@ -62,51 +18,46 @@ interpretIdentifierExpression
 interpretIdentifierExpression interpret body =
   interpret body >>= identifierValueFromStringValue
 
-interpretSimpleDependentArgument
-  :: ScopeActivation
-  -> String
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-interpretSimpleDependentArgument protection identifierString typeAnnotation = do
-  _ <- makeIdentifierExpressionFromString identifierString
-  runProtected1 protection typeAnnotation $ \actualAnnotation ->
-    Right (simpleIdentifierTypeValue identifierString actualAnnotation)
-
+-- | Evaluate a dependent argument's name expression into a fixed or
+-- @it@-dependent argument type while preserving @^T@ scope protection.
+--
+-- Simple literal heads short-circuit through 'evaluateStaticIdentifierName'.
+-- General heads are classified statically via 'expressionContextualItUsage':
+-- expressions without free @ContextualIt@ evaluate once to
+-- 'FixedIdentifierNames'; @it@-dependent expressions become
+-- 'SourceIdentifierNames', retaining structural AST identity only when free of
+-- ambient identifiers and lookups.
 interpretDependentArgumentName
   :: ScopeActivation
-  -> (InterpretedValue -> Interpreter)
+  -> Interpreter
+  -> (Either InterpretingError InterpretedValue -> Interpreter)
   -> IdentifierExpression Expression
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-interpretDependentArgumentName protection evaluateInItScope nameExpression typeAnnotation =
+interpretDependentArgumentName protection evaluateStatic evaluateInItScope nameExpression typeAnnotation =
   case literalIdentifierName nameExpression of
-    Just (SimpleIdentifierString identifierString) ->
-      interpretSimpleDependentArgument protection identifierString typeAnnotation
+    Just ident -> do
+      names <- simpleIdentifierNameLang ident
+      runProtected1 protection typeAnnotation $ \actualAnnotation ->
+        Right (identifierTypeValue names actualAnnotation)
     Nothing -> case nameExpression of
       IdentifierExpressionBody body ->
-        interpretDependentArgumentNameFamily protection evaluateInItScope body typeAnnotation
-
-interpretDependentArgumentNameFamily
-  :: ScopeActivation
-  -> (InterpretedValue -> Interpreter)
-  -> Expression
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-interpretDependentArgumentNameFamily protection evaluateInItScope body typeAnnotation = do
-  let nameFamily supplied = do
-        raw <- evaluateInItScope supplied body
-        _ <- identifierValueFromStringValue raw
-        Right raw
-  identifier <- nameFamily typeAnnotation
-  let simpleStaticName = do
-        evaluated <- either (const Nothing) Just (identifierValueFromStringValue identifier)
-        identifierExpressionLang evaluated >>= identifierSingletonSimpleName
-  case (identifierNameRuleEvidence body, simpleStaticName) of
-    (Just (StaticIdentifierNameRule _), Just identifierString) ->
-      interpretSimpleDependentArgument protection identifierString typeAnnotation
-    (Just (StaticIdentifierNameRule _), _) ->
-      Right (identifierTemplateTypeValue identifier typeAnnotation)
-    (Just (DependentIdentifierNameRule ruleExpression), _) ->
-      Right (dependentArgumentTemplateTypeValue (Just ruleExpression) identifier nameFamily typeAnnotation)
-    (Nothing, _) ->
-      Right (dependentArgumentTemplateTypeValue Nothing identifier nameFamily typeAnnotation)
+        let (usesIt, hasFreeAmbient) = expressionContextualItUsage body
+        in if not usesIt
+          then do
+            staticRaw <- evaluateStatic body
+            runProtected2 protection staticRaw typeAnnotation $ \actualRaw actualAnnotation -> do
+              evaluated <- identifierValueFromStringValue actualRaw
+              Right (maybe neverValue (`identifierTypeValue` actualAnnotation) (identifierExpressionLang evaluated))
+          else do
+            let nameFamily supplied =
+                  evaluateInItScope (Right supplied) body >>= identifierValueFromStringValue
+                identity
+                  | hasFreeAmbient = Nothing
+                  | otherwise = Just (normalizeExpression body)
+            raw <- evaluateInItScope (Right typeAnnotation) body
+            runProtected2 protection raw typeAnnotation $ \actualRaw actualAnnotation -> do
+              evaluated <- identifierValueFromStringValue actualRaw
+              case identifierExpressionLang evaluated of
+                Nothing -> Right neverValue
+                Just _ -> Right (dependentArgumentTemplateTypeValue identity evaluated nameFamily actualAnnotation)

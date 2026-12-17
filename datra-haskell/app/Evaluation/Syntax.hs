@@ -2,14 +2,14 @@
 module Evaluation.Syntax
   ( syntaxEvaluator
   , syntaxExpressionType
-  , comparisonType
-  , invokeSelectedSyntax
   ) where
 
 import DatraLanguage.AST (Expression (..))
 import DatraTypes
   ( InterpretedValue
   , InterpretingError
+  , PreparedDependentSlot
+  , booleanTypeValue
   , childEvaluationIdentity
   , rootEvaluationIdentity
   )
@@ -19,46 +19,37 @@ import DatraTypes.Evaluation
   )
 import DatraTypes.Scope (Scope)
 import Evaluation.Declaration
-  ( invokeSelectedDeclarationApplication
-  , withDeclarationProvisionalSeed
+  ( evaluateDeclarationSchemaFor
+  , invokeSelectedDeclarationApplication
   )
 import Evaluation.Expression
-  ( evalInScopeWith
-  , evalWithDeclarationOwner
+  ( evalWithDeclarationOwner
   , evaluateExpressionInScope
   )
-import Evaluation.Scope
-  ( ScopedDependentDeclarationBranch
-  , scopeChildEvaluationIdentity
-  , scopedDependentDeclarationFamilyScope
-  )
+import Evaluation.Scope (ScopedDependentDeclarationBranch)
 
 syntaxExpressionType
   :: Scope
   -> Expression
   -> Either InterpretingError InterpretedValue
-syntaxExpressionType scope expressionValue =
-  evaluateExpressionInScope scope
-    (maybe expressionValue id (comparisonType expressionValue))
+syntaxExpressionType scope expressionValue
+  | isComparisonExpression expressionValue = booleanTypeValue
+  | otherwise = evaluateExpressionInScope scope expressionValue
 
-comparisonType :: Expression -> Maybe Expression
-comparisonType expressionValue = case expressionValue of
-  Equality {} -> Just BooleanType
-  Inequality {} -> Just BooleanType
-  LessThan {} -> Just BooleanType
-  LessThanOrEqual {} -> Just BooleanType
-  GreaterThan {} -> Just BooleanType
-  GreaterThanOrEqual {} -> Just BooleanType
-  _ -> Nothing
+isComparisonExpression :: Expression -> Bool
+isComparisonExpression expressionValue = case expressionValue of
+  Equality {} -> True
+  Inequality {} -> True
+  LessThan {} -> True
+  LessThanOrEqual {} -> True
+  GreaterThan {} -> True
+  GreaterThanOrEqual {} -> True
+  _ -> False
 
 syntaxEvaluator :: SyntaxEvaluator
 syntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression = syntaxExpressionType
-  , observeSyntaxTarget = \declaration index ->
-      let captured = scopedDependentDeclarationFamilyScope declaration
-          seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration []
-      in evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        captured seeded
+  , observeSyntaxTarget = evaluateDeclarationSchemaFor evalWithDeclarationOwner []
   , invokeSyntaxBranch = invokeSelectedSyntax
   }
 
@@ -66,7 +57,7 @@ invokeSelectedSyntax
   :: Scope
   -> ScopedDependentDeclarationBranch
   -> Expression
-  -> [(Maybe InterpretedValue, DeclarationCapture)]
+  -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
   -> Either InterpretingError InterpretedValue
 invokeSelectedSyntax caller selected expressionValue captures =
   case expressionValue of
@@ -83,5 +74,5 @@ invokeSelectedSyntax caller selected expressionValue captures =
     -- A comparison's rewrite observation supplies its type. A declaration
     -- implementation that takes its result still needs the concrete value.
     invocationCapture (ValueCapture source _)
-      | Just _ <- comparisonType source = SourceCapture source
+      | isComparisonExpression source = SourceCapture source
     invocationCapture capture = capture

@@ -8,6 +8,7 @@ module Evaluation.Scope
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchEvidence
+  , cachedPreparedDeclarationBranch
   , scopeDependentDeclarationBranches
   , resolveLocalDeclarationBranch
   , scopeLocalDeclarationMembers
@@ -27,10 +28,14 @@ module Evaluation.Scope
   , openDeclarationProvider
   , dependentDeclarationFamilyValue
   , dependentDeclarationCandidates
+  , declarationBranchSkeletonLang
+  , identifierHeadAcceptsName
   , declarationAcceptsName
   , scopeHasDeclarationName
   , sourceDependentDeclarationBinding
-  , evaluatedDependentDeclaration
+  , bindBinderName
+  , bindParameterSlot
+  , bindSyntaxSlot
   , evaluatedDependentDeclarationBinding
   , extendDependentDeclarations
   , extendImportedDependentDeclarations
@@ -45,6 +50,7 @@ module Evaluation.Scope
   , scopeProtectedValues
   ) where
 
+import Control.Applicative ((<|>))
 import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
@@ -54,15 +60,16 @@ import DatraLanguage.DependentDeclaration
   , identifierExpressionBranches
   )
 import DatraLanguage.IdentifierExpression (mapIdentifierExpression)
-import Data.List (find, genericDrop)
+import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
+import Data.List (find)
 import Data.Maybe (isNothing)
 import DatraTypes
 import DatraTypes.Contextual (emptyScopeContextualLevels)
 import DatraTypes.Scope
 import DatraTypes.Scope.Protection
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Protection
 import StringInterpolation (declarationNameSegment)
-import StringInterpolation.Exact (matchesExactSkeleton)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Numeric.Natural (Natural)
@@ -100,6 +107,15 @@ scopedDependentDeclarationBranchEvidence
 scopedDependentDeclarationBranchEvidence
     (ScopedDependentDeclarationBranch _ _ _ evidence) = evidence
 
+cachedPreparedDeclarationBranch
+  :: ScopedDependentDeclarationBranch
+  -> Maybe (Either InterpretingError PreparedDependentDeclaration)
+cachedPreparedDeclarationBranch selected = do
+  evidence <- scopedDependentDeclarationBranchEvidence selected
+  listSlotAt
+    (dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue selected))
+    (declarationPreparedBranches evidence)
+
 scopeDependentDeclarationBranches
   :: Scope
   -> [ScopedDependentDeclarationBranch]
@@ -122,7 +138,8 @@ branchesOf
 branchesOf provider scoped evidence = case scopedDependentDeclarationImplementation scoped of
   DeclarationCaptureParameter -> []
   BoundDeclarationSyntax {} -> []
-  BoundGenericWitness {} -> []
+  BoundEvaluatedValue names _
+    | Nothing <- Strings.nonEmptyLangSingleLiteral names -> []
   _ -> map (\branch -> ScopedDependentDeclarationBranch scoped branch provider evidence)
     (dependentDeclarationHeadBranches
       (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
@@ -136,19 +153,23 @@ resolveLocalDeclarationBranch
   -> ScopedDependentDeclarationBranch
 resolveLocalDeclarationBranch scope branch@(ScopedDependentDeclarationBranch scoped declBranch provider evidence)
   | Just _ <- provider = branch
-  | otherwise = case find matching (scopeLocalDeclarationMembers scope) of
-      Just current -> ScopedDependentDeclarationBranch current declBranch provider evidence
+  | otherwise = case find matching (scopeLocalDeclarationEntries scope) of
+      Just (current, currentEvidence) ->
+        ScopedDependentDeclarationBranch current declBranch provider (currentEvidence <|> evidence)
       Nothing -> branch
   where
     occurrence = scopedDeclarationOccurrence scoped
-    matching candidate = scopedDeclarationOccurrence candidate == occurrence
+    matching (candidate, _) = scopedDeclarationOccurrence candidate == occurrence
 
-scopeLocalDeclarationMembers :: Scope -> [ScopedDependentDeclaration]
-scopeLocalDeclarationMembers scope = concat
-  [ dependentDeclarationLayerMembers layer
+scopeLocalDeclarationEntries :: Scope -> [(ScopedDependentDeclaration, Maybe DeclarationNameEvidence)]
+scopeLocalDeclarationEntries scope = concat
+  [ declarationGroupEntries (dependentDeclarationLayerGroup layer)
   | layer <- scopeDependentDeclarationLayers scope
   , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
   ]
+
+scopeLocalDeclarationMembers :: Scope -> [ScopedDependentDeclaration]
+scopeLocalDeclarationMembers = map fst . scopeLocalDeclarationEntries
 
 resolveDeclarationBranchReference
   :: DeclarationBranchReference Expression
@@ -191,9 +212,7 @@ matchesDeclarationBranch reference selected =
     branch = scopedDependentDeclarationBranchValue selected
 
 openedDeclarationProviderAt :: Natural -> Scope -> Maybe OpenedDeclarationProvider
-openedDeclarationProviderAt depth scope = case genericDrop depth providers of
-  provider : _ -> Just provider
-  [] -> Nothing
+openedDeclarationProviderAt depth scope = listSlotAt depth providers
   where
     providers =
       [ OpenedDeclarationProvider identity (dependentDeclarationLayerGroup layer)
@@ -203,7 +222,7 @@ openedDeclarationProviderAt depth scope = case genericDrop depth providers of
 
 scopedDependentDeclarationScope :: ScopedDependentDeclaration -> Scope
 scopedDependentDeclarationScope scoped = case scopedDependentDeclarationImplementation scoped of
-  BoundDeclarationSyntax captured _ -> captured
+  BoundDeclarationSyntax _ captured _ -> captured
   _ -> scopedDeclarationCapturedScope scoped
 
 scopedDependentDeclarationFamilyScope :: ScopedDependentDeclaration -> Scope
@@ -216,10 +235,9 @@ scopedDependentDeclarationValue scoped = case
     scopedDependentDeclarationImplementation scoped of
   SourceDependentDeclarationImplementation implementation ->
     Just (declaration implementation)
-  BoundDeclarationSyntax _ implementation -> Just (declaration implementation)
+  BoundDeclarationSyntax _ _ implementation -> Just (declaration implementation)
   EvaluatedDependentDeclarationImplementation _ -> Nothing
-  BoundEvaluatedValue _ -> Nothing
-  BoundGenericWitness {} -> Nothing
+  BoundEvaluatedValue {} -> Nothing
   DeclarationCaptureParameter -> Nothing
   where
     declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped)
@@ -248,8 +266,7 @@ scopedDependentDeclarationEvaluatedImplementation
 scopedDependentDeclarationEvaluatedImplementation scoped = case
     scopedDependentDeclarationImplementation scoped of
   EvaluatedDependentDeclarationImplementation evaluated -> Just evaluated
-  BoundEvaluatedValue value -> Just (InterpretedDependentDeclarationValue value)
-  BoundGenericWitness _ witness -> Just (InterpretedDependentDeclarationValue witness)
+  BoundEvaluatedValue _ value -> Just (InterpretedDependentDeclarationValue value)
   SourceDependentDeclarationImplementation _ -> Nothing
   DeclarationCaptureParameter -> Nothing
   BoundDeclarationSyntax {} -> Nothing
@@ -281,10 +298,9 @@ scopedDependentDeclarationIsCanonicalValue scoped
           (InterpretedDependentDeclarationValue _) -> True
       EvaluatedDependentDeclarationImplementation
           (NativeDependentDeclarationHook _) -> False
-      BoundEvaluatedValue _ -> False
+      BoundEvaluatedValue {} -> False
       DeclarationCaptureParameter -> False
       BoundDeclarationSyntax {} -> False
-      BoundGenericWitness {} -> False
 
 -- | Whether every branch of this declaration is a literal with no capture
 -- slots (so its implementation does not depend on captured arguments).
@@ -303,10 +319,13 @@ dependentDeclarationLayer
 dependentDeclarationLayer =
   DependentDeclarationLayer LocalDeclarationLayer Nothing Nothing
 
-reserveDeclarationOccurrences :: Int -> Scope -> (Scope, Int -> DeclarationOccurrence)
-reserveDeclarationOccurrences count scope =
-  (scope { scopeNextDeclarationSlot = first + fromIntegral count },
-    \offset -> DeclarationOccurrence owner (first + fromIntegral offset))
+reserveDeclarationOccurrences :: [a] -> Scope -> (Scope, [(DeclarationOccurrence, a)])
+reserveDeclarationOccurrences items scope =
+  ( scope { scopeNextDeclarationSlot = first + fromIntegral (length items) }
+  , [ (DeclarationOccurrence owner (first + slotOffset slot), item)
+    | (slot, item) <- indexedSlots items
+    ]
+  )
   where
     owner = scopeActivationLabel (scopeActivation scope)
     first = scopeNextDeclarationSlot scope
@@ -331,11 +350,33 @@ dependentDeclarationCandidates
 dependentDeclarationCandidates name layer =
   filter (declarationAcceptsName name) (dependentDeclarationLayerMembers layer)
 
+declarationBranchSkeletonLang
+  :: [StringTemplateInterpolation Expression]
+  -> Strings.StringLang
+declarationBranchSkeletonLang parts =
+  Strings.declarationSkeletonLang
+    [ case declarationNameSegment part of
+        Right literal -> Left literal
+        Left _ -> Right ()
+    | part <- parts
+    ]
+
+identifierHeadAcceptsName :: String -> IdentifierExpression Expression -> Bool
+identifierHeadAcceptsName name headExpression =
+  case Strings.nonEmptyFromText name of
+    Nothing -> False
+    Just candidate -> any
+      (\branch -> Strings.langMember
+        (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just candidate)
+          /= DecisionRefuted)
+      (identifierExpressionBranches headExpression)
+
 declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
 declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
-  BoundGenericWitness names _ -> identifierMember name names
-  _ -> any (\branch -> matchesExactSkeleton declarationNameSegment (NonEmpty.toList branch) name)
-    (scopedIdentifierBranches scoped)
+  BoundEvaluatedValue names _ -> identifierMember name names
+  BoundDeclarationSyntax names _ _ -> identifierMember name names
+  _ -> identifierHeadAcceptsName name
+    (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))
 
 scopeHasDeclarationName :: String -> Scope -> Bool
 scopeHasDeclarationName name =
@@ -353,19 +394,42 @@ sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
         (dependentDeclarationImplementation declaration)
   }
 
--- | Internal evaluated binding (function parameter, declaration capture slot,
--- rewrite named binding). Uses 'BoundEvaluatedValue' so internal bindings never
--- hijack their value's canonical presentation or require injectivity proofs,
--- while remaining ordinary non-@rule@ bindings visible to @~@ lookup.
-evaluatedDependentDeclaration
-  :: String
+bindBinderName
+  :: IdentifierExpression Expression
+  -> BinderName
   -> InterpretedValue
   -> DependentDeclarationBinding
-evaluatedDependentDeclaration name value = DependentDeclarationBinding
-  { dependentDeclarationBindingHead = literalIdentifierExpression
-      (SimpleIdentifierString name)
+bindBinderName writtenHead binderName value = DependentDeclarationBinding
+  { dependentDeclarationBindingHead = writtenHead
   , dependentDeclarationBindingModifiers = []
-  , dependentDeclarationBindingImplementation = BoundEvaluatedValue value
+  , dependentDeclarationBindingImplementation =
+      BoundEvaluatedValue (binderNameLanguage binderName) value
+  }
+
+bindParameterSlot
+  :: BinderName
+  -> InterpretedValue
+  -> DependentDeclarationBinding
+bindParameterSlot binderName =
+  bindBinderName
+    (literalIdentifierExpression (SimpleIdentifierString (binderNameDiagnosticLabel binderName)))
+    binderName
+
+bindSyntaxSlot
+  :: Maybe (IdentifierExpression Expression)
+  -> BinderName
+  -> Scope
+  -> Expression
+  -> DependentDeclarationBinding
+bindSyntaxSlot writtenHead binderName origin expressionValue = DependentDeclarationBinding
+  { dependentDeclarationBindingHead =
+      maybe
+        (literalIdentifierExpression (SimpleIdentifierString (binderNameDiagnosticLabel binderName)))
+        id
+        writtenHead
+  , dependentDeclarationBindingModifiers = []
+  , dependentDeclarationBindingImplementation =
+      BoundDeclarationSyntax (binderNameLanguage binderName) origin expressionValue
   }
 
 evaluatedDependentDeclarationBinding
@@ -415,13 +479,14 @@ installLocalDeclarationLayer
   -> Scope
 installLocalDeclarationLayer identity declarations parent = scope
   where
-    (allocated, occurrenceAt) = reserveDeclarationOccurrences (length declarations) parent
+    (allocated, allocatedDeclarations) = reserveDeclarationOccurrences declarations parent
     scope = allocated
       { scopeDependentDeclarationLayers = layer : remainingLayers }
     layer = DependentDeclarationLayer LocalDeclarationLayer identity Nothing (UncheckedDeclarations members)
-    members = zipWith
-      (\position -> ScopedDependentDeclaration (occurrenceAt position) scope)
-      [0 ..] declarations
+    members =
+      [ ScopedDependentDeclaration occ scope declaration
+      | (occ, declaration) <- allocatedDeclarations
+      ]
     remainingLayers = case identity of
       Nothing -> scopeDependentDeclarationLayers parent
       Just owned -> filter ((/= Just owned) . dependentDeclarationLayerIdentity)

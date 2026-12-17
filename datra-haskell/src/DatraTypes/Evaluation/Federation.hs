@@ -16,6 +16,8 @@ import AtlasMapFederationExpression
   )
 import Evaluation.Coalization (federationIsCoalized)
 import Evaluation.Error
+import Evaluation.Identifier (decideIdentifierNameDisjointness)
+import Evaluation.Specification.Decision (Decision (DecisionRefuted))
 import Evaluation.Value
 import IntegerRange qualified
 import NaturalRange qualified
@@ -56,9 +58,8 @@ decideFederationConcatenation
 decideFederationConcatenation
     (PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation left))
     (PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation right))
-  | SimpleIdentifierDependency leftName <- evaluatedIdentifierDependency left
-  , SimpleIdentifierDependency rightName <- evaluatedIdentifierDependency right
-  , leftName /= rightName = AtlasMapFederationProved ()
+  | DecisionRefuted <- decideIdentifierNameDisjointness left right =
+      AtlasMapFederationProved ()
 decideFederationConcatenation
     (PrimitiveAtlasMapFederation (NaturalRangeAtlasMapFederation (EvaluatedNaturalRange leftRange)))
     (PrimitiveAtlasMapFederation (NaturalRangeAtlasMapFederation (EvaluatedNaturalRange rightRange))) =

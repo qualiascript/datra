@@ -15,9 +15,10 @@ import Data.Maybe (isJust)
 import DatraOrdinal (Ordinal, naturalAtOrdinal, omega)
 import DatraTypes.Strings.Internal.Lang
   ( StringLang
-  , langEmpty
+  , langIsEmpty
   , langNullable
   , langOverlapWitness
+  , nonEmptyLangLiteral
   , nonEmptyLangOverlapWitness
   )
 import DatraTypes.Strings.Internal.Template
@@ -37,9 +38,10 @@ import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatur
 import Evaluation.Error (InterpretingError (EitherAlternativesNotDistinct))
 import Evaluation.Federation.Structure (sequenceOperands)
 import Evaluation.Identifier
-  ( identifierExpressionLang
+  ( decideIdentifierNameDisjointness
+  , identifierExpressionLang
+  , identifierTypeValue
   , privateIdentifierUnderlying
-  , simpleIdentifierTypeValue
   )
 import Evaluation.Map (makeAtlasMap)
 import Evaluation.Numerical (integerLimitNameImage)
@@ -197,7 +199,7 @@ decideFederationDisjointness = decide
 
     isBottom v = case interpretedForm v of
       NeverForm -> True
-      _ -> stringLanguageOf v == Just langEmpty
+      _ -> maybe False langIsEmpty (stringLanguageOf v)
 
     overlapWithAny other = case valueCardinalityWitness other of
       CardEmpty -> DisjointnessProved
@@ -437,37 +439,28 @@ identifierAlternativesDisjointness
   :: EvaluatedDependentArgumentType
   -> EvaluatedDependentArgumentType
   -> DisjointnessDecision
-identifierAlternativesDisjointness left right
-  | SimpleIdentifierDependency leftName <- evaluatedIdentifierDependency left
-  , SimpleIdentifierDependency rightName <- evaluatedIdentifierDependency right
-  , leftName /= rightName = DisjointnessProved
-  | SimpleIdentifierDependency name <- evaluatedIdentifierDependency left
-  , SimpleIdentifierDependency rightName <- evaluatedIdentifierDependency right
-  , name == rightName =
-      wrapWitness name
-        (decideFederationDisjointness
-          (evaluatedIdentifierUnderlying left)
-          (evaluatedIdentifierUnderlying right))
-  | Just leftLang <- stringLanguageOf (evaluatedIdentifierName left)
-  , Just rightLang <- stringLanguageOf (evaluatedIdentifierName right)
-  , DecisionRefuted <- langOverlapWitness leftLang rightLang = DisjointnessProved
-  | DisjointnessProved <- underlyingDecision = DisjointnessProved
-  | identifierDependenciesCompatible
-      (evaluatedIdentifierDependency left)
-      (evaluatedIdentifierDependency right) =
+identifierAlternativesDisjointness left right =
+  case decideIdentifierNameDisjointness left right of
+    DecisionRefuted -> DisjointnessProved
+    DecisionProved mWitness ->
       case underlyingDecision of
-        DisjointnessOverlap _ -> DisjointnessOverlap Nothing
-        other -> other
-  | otherwise = DisjointnessUndecidable
+        DisjointnessProved -> DisjointnessProved
+        DisjointnessOverlap mMember ->
+          DisjointnessOverlap
+            (case (mWitness, mMember) of
+              (Just nameWitness, Just member) ->
+                Just (identifierTypeValue (nonEmptyLangLiteral nameWitness) member)
+              _ -> Nothing)
+        DisjointnessUndecidable -> DisjointnessUndecidable
+    DecisionUndecidable ->
+      case underlyingDecision of
+        DisjointnessProved -> DisjointnessProved
+        _ -> DisjointnessUndecidable
   where
     underlyingDecision =
       decideFederationDisjointness
         (evaluatedIdentifierUnderlying left)
         (evaluatedIdentifierUnderlying right)
-    wrapWitness name decision = case decision of
-      DisjointnessOverlap (Just member) ->
-        DisjointnessOverlap (Just (simpleIdentifierTypeValue name member))
-      other -> other
 
 memberDisjointness :: InterpretedValue -> InterpretedValue -> DisjointnessDecision
 memberDisjointness member federation =

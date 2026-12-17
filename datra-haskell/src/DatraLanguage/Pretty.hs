@@ -38,7 +38,6 @@ import DatraLanguage.ConcreteSyntax
   , sourceLineFeedCharacter
   , stringQuoteCharacter
   )
-import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.Identifier
   ( decimalZeroCharacter
   , isAsciiCharacter
@@ -72,8 +71,6 @@ prettyExpression EllipsisLiteral = pretty ellipsisSymbol
 prettyExpression Skip = pretty skipSourceSymbol
 prettyExpression (AsciiStringLiteral value) =
   pretty (renderStandardStringLiteral value)
-prettyExpression NothingLiteral =
-  pretty (Reserved.reservedSymbolIdentifierString Reserved.NothingSymbol)
 prettyExpression (StringTemplate body) =
   prettyCanonicalForm StringTemplateForm
     (map prettyTemplateSegment (NonEmpty.toList (stringTemplateBodySegments body)))
@@ -107,14 +104,6 @@ prettyExpression (SuperEllipsisRangePlus lowerBound) =
   prettyUnary RangePlusOperator lowerBound
 prettyExpression (SuperEllipsisRangeMinus upperBound) =
   prettyUnary RangeMinusOperator upperBound
-prettyExpression AnyType = reservedSymbolDoc Reserved.AnyTypeSymbol
-prettyExpression NaturalType = reservedSymbolDoc Reserved.NaturalTypeSymbol
-prettyExpression IntegerType = reservedSymbolDoc Reserved.IntegerTypeSymbol
-prettyExpression (BooleanLiteral False) =
-  pretty (Reserved.reservedSymbolIdentifierString Reserved.FalseSymbol)
-prettyExpression (BooleanLiteral True) =
-  pretty (Reserved.reservedSymbolIdentifierString Reserved.TrueSymbol)
-prettyExpression BooleanType = reservedSymbolDoc Reserved.BooleanTypeSymbol
 prettyExpression (EitherType left right) =
   prettyBinary EitherOperator left right
 prettyExpression (OptionalType operand) =
@@ -122,13 +111,6 @@ prettyExpression (OptionalType operand) =
 prettyExpression (MaybeThen optional branch) =
   prettyForm (operatorCanonicalSymbol MaybeThenOperator)
     [prettyExpression optional, prettyExpression branch]
-prettyExpression (Conditional condition consequent alternative) =
-  prettyForm
-    (Reserved.reservedSymbolIdentifierString Reserved.IfSymbol)
-    [ prettyExpression condition
-    , prettyExpression consequent
-    , prettyExpression alternative
-    ]
 prettyExpression (Addition left right) =
   prettyBinary AdditionOperator left right
 prettyExpression (Subtraction left right) =
@@ -296,9 +278,8 @@ prettyGenericArgument
   :: GenericArgument Expression
   -> [Doc annotation]
 prettyGenericArgument argument =
-  [ prettyExpression name
-  , prettyExpression (genericArgumentBound argument)
-  ]
+  prettyExpression name
+    : maybe [] ((: []) . prettyExpression) (genericArgumentBound argument)
   where
     reference = case genericArgumentName argument of
       IdentifierExpressionBody (AsciiStringLiteral literalName) ->
@@ -313,9 +294,6 @@ genericPolaritySymbol GenericProduct =
   operatorCanonicalSymbol GenericProductOperator
 genericPolaritySymbol GenericSum =
   operatorCanonicalSymbol ExponentiationOperator
-
-reservedSymbolDoc :: Reserved.ReservedSymbol -> Doc annotation
-reservedSymbolDoc = pretty . Reserved.reservedSymbolIdentifierString
 
 -- | Render an identifier string when possible, otherwise use the standard
 -- quoted spelling. Standard strings leave the keyboard-visible ASCII range
@@ -394,13 +372,4 @@ compactExpressionStringInterpolation expressionValue =
   case expressionValue of
     IdentifierReference (SimpleIdentifierString name)
       | isIdentifierValue name -> Just name
-    NothingLiteral -> reserved Reserved.NothingSymbol
-    AnyType -> reserved Reserved.AnyTypeSymbol
-    NaturalType -> reserved Reserved.NaturalTypeSymbol
-    IntegerType -> reserved Reserved.IntegerTypeSymbol
-    BooleanLiteral False -> reserved Reserved.FalseSymbol
-    BooleanLiteral True -> reserved Reserved.TrueSymbol
-    BooleanType -> reserved Reserved.BooleanTypeSymbol
     _ -> Nothing
-  where
-    reserved = Just . Reserved.reservedSymbolIdentifierString

@@ -1,18 +1,9 @@
 -- | Declaration name-image admission (exclude @rule@ declarations from
 -- pairwise string-name disjointness while keeping concrete lookup strict).
 module Evaluation.Declaration.Admission
-  ( DeclarationAdmissionKind (..)
-  , DeclarationNameAlternative (..)
-  , DeclarationNameAlternatives (..)
-  , declarationAdmissionKindFor
-  , declarationNameAlternatives
-  , admitDeclarationNames
-  , admitDeclarationNameAlternatives
-  , admittedDeclarationNameEvidence
-  , requireDisjointAlternatives
-  , prepareDeclarationNameImage
-  , selectAdmittedDeclarationName
-  , skeletonLang
+  ( proveDeclarationNames
+  , declarationNameEvidenceFor
+  , admitSingleDeclaration
   ) where
 
 import Control.Applicative ((<|>))
@@ -24,6 +15,7 @@ import DatraLanguage.AST
   , StringTemplateInterpolation
   , stringTemplateExpression
   )
+import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes
   ( DeclarationNameEvidence (..)
   , DeclarationNameSelector
@@ -34,8 +26,6 @@ import DatraTypes
   , NameOverlap (..)
   , PreparedDependentDeclaration (..)
   , checkDistinctPairs
-  , identifierLangOverlap
-  , identifierOverlap
   , requireDisjointNameOverlap
   )
 import DatraTypes.Evaluation (Interpreter)
@@ -44,11 +34,11 @@ import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Expression.Template (requireNameWitness)
 import Evaluation.Scope
-  ( scopedDependentDeclarationIsRule
+  ( declarationBranchSkeletonLang
+  , scopedDependentDeclarationIsRule
   , scopedIdentifierBranches
   )
 import Numeric.Natural (Natural)
-import StringInterpolation (declarationNameSegment)
 
 -- | Whether a declaration participates in frame-wide pairwise string-name
 -- disjointness (ordinary declarations) or skips pairwise stringification at
@@ -61,10 +51,8 @@ data DeclarationAdmissionKind
 -- | Written alternatives and the evidence available when their lexical
 -- schemas are demanded. The skeleton can exclude a match without evaluating
 -- either the schema or the declaration implementation.
-data DeclarationNameAlternatives = DeclarationNameAlternatives
-  { declarationAdmissionKind :: DeclarationAdmissionKind
-  , declarationNameAlternativeEntries :: [DeclarationNameAlternative]
-  }
+data DeclarationNameAlternatives
+  = DeclarationNameAlternatives DeclarationAdmissionKind [DeclarationNameAlternative]
 
 data DeclarationNameAlternative = DeclarationNameAlternative
   { writtenNameAlternative :: Expression
@@ -105,37 +93,62 @@ declarationNameAlternatives kind evaluate =
                  )
       in DeclarationNameAlternative
         (stringTemplateExpression partList)
-        (skeletonLang partList)
+        (declarationBranchSkeletonLang partList)
         prepared
         nameLang
         matchCandidate
 
--- | Admit an ordered lexical frame using the shared name-image evidence.
-admitDeclarationNames
+declarationNameAlternativesFor
+  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
+  -> ScopedDependentDeclaration
+  -> DeclarationNameAlternatives
+declarationNameAlternativesFor evaluate declaration =
+  declarationNameAlternatives
+    (declarationAdmissionKindFor declaration)
+    (evaluate declaration)
+    (scopedIdentifierBranches declaration)
+
+-- | Verify frame-wide name disjointness for ordinary declarations without
+-- retaining per-declaration evidence built over provisional scopes.
+proveDeclarationNames
   :: (ScopedDependentDeclaration -> Natural -> Interpreter)
   -> [ScopedDependentDeclaration]
-  -> Either InterpretingError [DeclarationNameEvidence]
-admitDeclarationNames evaluate = admitDeclarationNameAlternatives . map alternatives
-  where
-    alternatives declaration = declarationNameAlternatives
-      (declarationAdmissionKindFor declaration)
-      (evaluate declaration)
-      (scopedIdentifierBranches declaration)
-
-admitDeclarationNameAlternatives
-  :: [DeclarationNameAlternatives] -> Either InterpretingError [DeclarationNameEvidence]
-admitDeclarationNameAlternatives declarations = do
+  -> Either InterpretingError ()
+proveDeclarationNames evaluate declarations =
   requireDisjointAlternatives
-    [ decl
-    | decl <- declarations
-    , declarationAdmissionKind decl == OrdinaryDeclarationAdmission
+    [ declarationNameAlternativesFor evaluate declaration
+    | declaration <- declarations
+    , declarationAdmissionKindFor declaration == OrdinaryDeclarationAdmission
     ]
-  pure (map admittedDeclarationNameEvidence declarations)
+
+-- | Build lazy per-branch name evidence bound to a finalized declaration.
+declarationNameEvidenceFor
+  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
+  -> ScopedDependentDeclaration
+  -> DeclarationNameEvidence
+declarationNameEvidenceFor evaluate =
+  admittedDeclarationNameEvidence . declarationNameAlternativesFor evaluate
+
+-- | Admit a single unchecked declaration and build its lazy name evidence.
+admitSingleDeclaration
+  :: (Natural -> Interpreter)
+  -> ScopedDependentDeclaration
+  -> Either InterpretingError DeclarationNameEvidence
+admitSingleDeclaration evaluate declaration = do
+  let kind = declarationAdmissionKindFor declaration
+      alternatives = declarationNameAlternatives
+        kind
+        evaluate
+        (scopedIdentifierBranches declaration)
+  case kind of
+    OrdinaryDeclarationAdmission -> requireDisjointAlternatives [alternatives]
+    RuleDeclarationAdmission -> Right ()
+  pure (admittedDeclarationNameEvidence alternatives)
 
 admittedDeclarationNameEvidence :: DeclarationNameAlternatives -> DeclarationNameEvidence
 admittedDeclarationNameEvidence declaration@(DeclarationNameAlternatives _ branches) =
   DeclarationNameEvidence (selectAdmittedDeclarationName declaration)
-    (traverse preparedNameBranch branches)
+    (map preparedNameBranch branches)
     Nothing
 
 requireDisjointAlternatives :: [DeclarationNameAlternatives] -> Either InterpretingError ()
@@ -167,16 +180,16 @@ checkNameAlternatives left right =
         DecisionUndecidable -> DecisionUndecidable
     refine = case preparedNameLang left of
       Right leftLang
-        | DecisionRefuted <- identifierOverlap leftLang (nameAlternativeSkeleton right) ->
+        | DecisionRefuted <- Strings.langOverlapWitness (Strings.nonEmptyLangToLang leftLang) (nameAlternativeSkeleton right) ->
             Right ()
         | otherwise -> case preparedNameLang right of
             Right rightLang -> requireDisjointNameOverlap
-              (identifierLangOverlap leftLang rightLang)
+              (Just . Strings.nonEmptyStringToText <$> Strings.nonEmptyLangOverlapWitness leftLang rightLang)
               (Just providers)
             Left failure -> unavailable failure
       Left leftFailure -> case preparedNameLang right of
         Right rightLang
-          | DecisionRefuted <- identifierOverlap rightLang (nameAlternativeSkeleton left) ->
+          | DecisionRefuted <- Strings.langOverlapWitness (Strings.nonEmptyLangToLang rightLang) (nameAlternativeSkeleton left) ->
               Right ()
         Left rightFailure
           | AmbiguousStringTemplate <- leftFailure -> unavailable rightFailure
@@ -186,40 +199,23 @@ checkNameAlternatives left right =
       requireDisjointNameOverlap DecisionUndecidable (Just providers)
     unavailable failure = Left failure
 
-skeletonLang :: [StringTemplateInterpolation Expression] -> Strings.StringLang
-skeletonLang parts =
-  Strings.declarationSkeletonLang
-    [ case declarationNameSegment part of
-        Right literal -> Left literal
-        Left _ -> Right ()
-    | part <- parts
-    ]
-
-prepareDeclarationNameImage
-  :: DeclarationNameAlternatives
-  -> Either InterpretingError DeclarationNameSelector
-prepareDeclarationNameImage declaration = do
-  case declarationAdmissionKind declaration of
-    OrdinaryDeclarationAdmission -> requireDisjointAlternatives [declaration]
-    RuleDeclarationAdmission -> Right ()
-  pure (selectAdmittedDeclarationName declaration)
-
 -- | Concrete string lookup over a declaration's alternatives.
 -- Empty keys are rejected immediately because declaration names are strictly nonempty.
 selectAdmittedDeclarationName :: DeclarationNameAlternatives -> DeclarationNameSelector
 selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
   case Strings.nonEmptyFromText key of
-    Just candidate -> recover candidate Nothing Nothing (zip [0 ..] branches)
+    Just candidate -> recover candidate Nothing Nothing (indexedSlots branches)
     Nothing -> Right Nothing
   where
     recover _ selected undecidable [] = case selected of
       Just (witness, _) -> Right (Just witness)
       Nothing -> requireNameWitness (maybe DecisionRefuted (const DecisionUndecidable) undecidable)
-    recover candidate selected undecidable ((branchOrdinal, alternative) : remaining)
+    recover candidate selected undecidable ((branchSlot, alternative) : remaining)
       | DecisionRefuted <- Strings.langMember (nameAlternativeSkeleton alternative) (Just candidate) =
           recover candidate selected undecidable remaining
       | otherwise = do
           matched <- matchNameCandidate alternative candidate
+          let branchOrdinal = slotOffset branchSlot
           case matched of
             DecisionProved values -> case (kind, selected, undecidable) of
               (_, Just (_, firstWritten), _) ->

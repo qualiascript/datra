@@ -43,7 +43,6 @@ import DatraOrdinal
 import DatraTypes.FunctionSource (parseNaturalFunctionSource)
 import DatraTypes.Strings.Internal.Byte
   ( charSetNull
-  , charSetSize
   , charSetToBytes
   )
 import DatraTypes.Strings.Internal.Decimal
@@ -81,11 +80,9 @@ emptyMapValue =
       TotalInterpretedMap
       (MapSemantics 0 []))
 
--- | Empty string (@""@): identical in semantics to @()@, retaining @""@
--- surface presentation.
+-- | Empty string (@""@): identical to @()@ ('emptyMapValue').
 emptyStringValue :: InterpretedValue
-emptyStringValue =
-  withValuePresentation (ASTPresentation (AsciiStringLiteral "")) emptyMapValue
+emptyStringValue = emptyMapValue
 
 -- | Subfederation refutation used when an empty or nullable string violates
 -- the non-empty identifier/declaration-name invariant (@InhabitedStr@).
@@ -182,11 +179,12 @@ stringFederationValue lang =
 -- 'InterpretedValue' (@Never@, @""@, concrete @NonEmptyStringForm@, or
 -- @StringFederationForm@).
 stringLangValue :: StringLang -> InterpretedValue
-stringLangValue LangEmpty = neverValue
-stringLangValue lang = case langSingleLiteral lang of
-  Just Nothing -> emptyStringValue
-  Just (Just literal) -> nonEmptyStringValue literal
-  Nothing -> stringFederationValue lang
+stringLangValue lang
+  | langIsEmpty lang = neverValue
+  | otherwise = case langSingleLiteral lang of
+      Just Nothing -> emptyStringValue
+      Just (Just literal) -> nonEmptyStringValue literal
+      Nothing -> stringFederationValue lang
 
 -- | @Datra.Char@: 256-element domain of 1-byte characters (length-1 strings).
 charTypeValue :: InterpretedValue
@@ -258,8 +256,7 @@ valueProducesStrings :: InterpretedValue -> Bool
 valueProducesStrings = isJust . stringLanguageOf
 
 isSingleCharLang :: StringLang -> Bool
-isSingleCharLang (LangCharSet cs) = charSetSize cs > 0
-isSingleCharLang _ = False
+isSingleCharLang = langIsSingleChar
 
 -- | Recognize coalized single-'Char' sequences and lists (e.g.
 -- @>< ("a"; "b"; "c")@, @>< (List Char)@, @>< (Char; List Char)@, @>< (Char; Char)@)

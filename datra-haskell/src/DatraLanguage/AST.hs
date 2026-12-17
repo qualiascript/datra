@@ -38,6 +38,7 @@ module DatraLanguage.AST
   , applyUnaryExpressionOperator
   , binaryExpressionOperators
   , applyBinaryExpressionOperator
+  , infixExpressionParts
   , literalIdentifierExpression
   , literalIdentifierName
   , identifierExpressionExpression
@@ -75,7 +76,7 @@ data GenericArgument expression = GenericArgument
   { genericArgumentPolarity :: GenericPolarity
   , genericArgumentName :: IdentifierExpression expression
   , genericArgumentOptional :: Bool
-  , genericArgumentBound :: expression
+  , genericArgumentBound :: Maybe expression
   }
   deriving (Eq, Ord, Show)
 
@@ -217,7 +218,6 @@ data Expression
   | EllipsisLiteral
   | Skip
   | AsciiStringLiteral String
-  | NothingLiteral
   | StringTemplate (StringTemplateBody Expression)
   | IdentifierExpression Expression
   | AtlasMap [Expression]
@@ -233,15 +233,9 @@ data Expression
   | SuperEllipsisRange Expression Expression
   | SuperEllipsisRangePlus Expression
   | SuperEllipsisRangeMinus Expression
-  | AnyType
-  | NaturalType
-  | IntegerType
-  | BooleanLiteral Bool
-  | BooleanType
   | EitherType Expression Expression
   | OptionalType Expression
   | MaybeThen Expression Expression
-  | Conditional Expression Expression Expression
   | Addition Expression Expression
   | Subtraction Expression Expression
   | Plus Expression
@@ -438,6 +432,39 @@ applyBinaryExpressionOperator operator left right = case operator of
   SpecificationOperator -> Just (MapSpecification left right)
   SafeOverloadOperator -> Just (SafeOverload left right)
   OverloadOperator -> Just (Overload left right)
+  _ -> Nothing
+
+-- | Decompose an infix binary expression in written left-to-right source order,
+-- returning its operator, reconstructor, left operand, and right operand.
+-- Assignments (@target := given@) are returned in source order with
+-- @flip MapSpecification@ as their reconstructor.
+infixExpressionParts
+  :: Expression
+  -> Maybe (Operator, Expression -> Expression -> Expression, Expression, Expression)
+infixExpressionParts expression = case expression of
+  MapSpecification given target@(DependentArgument _ _) ->
+    Just (AssignmentOperator, flip MapSpecification, target, given)
+  MapSpecification left right -> Just (SpecificationOperator, MapSpecification, left, right)
+  ReverseMapSpecification left right -> Just (ReverseSpecificationOperator, ReverseMapSpecification, left, right)
+  Overload left right -> Just (OverloadOperator, Overload, left, right)
+  ReverseOverload left right -> Just (ReverseOverloadOperator, ReverseOverload, left, right)
+  SafeOverload left right -> Just (SafeOverloadOperator, SafeOverload, left, right)
+  ReverseSafeOverload left right -> Just (ReverseSafeOverloadOperator, ReverseSafeOverload, left, right)
+  Addition left right -> Just (AdditionOperator, Addition, left, right)
+  Subtraction left right -> Just (SubtractionOperator, Subtraction, left, right)
+  Multiplication left right -> Just (MultiplicationOperator, Multiplication, left, right)
+  Exponentiation left right -> Just (ExponentiationOperator, Exponentiation, left, right)
+  Equality left right -> Just (EqualityOperator, Equality, left, right)
+  Inequality left right -> Just (InequalityOperator, Inequality, left, right)
+  LessThan left right -> Just (LessThanOperator, LessThan, left, right)
+  LessThanOrEqual left right -> Just (LessThanOrEqualOperator, LessThanOrEqual, left, right)
+  GreaterThan left right -> Just (GreaterThanOperator, GreaterThan, left, right)
+  GreaterThanOrEqual left right -> Just (GreaterThanOrEqualOperator, GreaterThanOrEqual, left, right)
+  SuperEllipsisRange left right -> Just (RangeOperator, SuperEllipsisRange, left, right)
+  MapConcatenation left right -> Just (ConcatenationOperator, MapConcatenation, left, right)
+  EitherType left right -> Just (EitherOperator, EitherType, left, right)
+  FunctionTypeExpression left right -> Just (FunctionTypeOperator, FunctionTypeExpression, left, right)
+  MaybeThen left right -> Just (MaybeThenOperator, MaybeThen, left, right)
   _ -> Nothing
 
 qualifyDeclarationBranch :: DeclarationBranchProvider Expression -> Expression -> Maybe Expression
@@ -656,7 +683,7 @@ traverseExpressionWith selection visit expression = case expression of
     (\name bound -> GenericIntroductionExpression introduction
       { genericArgumentName = name, genericArgumentBound = bound })
       <$> identifier (genericArgumentName introduction)
-      <*> visit (genericArgumentBound introduction)
+      <*> traverse visit (genericArgumentBound introduction)
   FunctionTypeExpression domain codomain ->
     FunctionTypeExpression <$> visit domain <*> visit codomain
   FunctionApplication a b -> FunctionApplication <$> visit a <*> visit b
@@ -679,7 +706,6 @@ traverseExpressionWith selection visit expression = case expression of
     ReverseMapSpecification <$> visit a <*> visit b
   ReverseOverload a b -> ReverseOverload <$> visit a <*> visit b
   ReverseSafeOverload a b -> ReverseSafeOverload <$> visit a <*> visit b
-  Conditional a b c -> Conditional <$> visit a <*> visit b <*> visit c
   ScopedExpression source body ->
     ScopedExpression <$> visit source <*> visit body
   ProviderQualifiedExpression source body ->

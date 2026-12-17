@@ -10,8 +10,7 @@ module Evaluation.Value.Semantics
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
   , DependentArgumentIdentity (..)
-  , IdentifierDependency (..)
-  , identifierDependenciesCompatible
+  , identifierIdentitiesCompatible
   , FunctionSource
   , ValueSemantics (..)
   , CanonicalResult (..)
@@ -23,7 +22,11 @@ module Evaluation.Value.Semantics
 import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvidence)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
-import DatraTypes.Strings.Internal.Lang (NonEmptyStringLang, StringLang)
+import DatraTypes.Strings.Internal.Lang
+  ( NonEmptyStringLang
+  , StringLang
+  , nonEmptyLangIsSubset
+  )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, IdentifierExpression)
 import BooleanType (DatraBoolean)
@@ -62,38 +65,25 @@ data IntegerRangeDescription = IntegerRangeDescription
   deriving (Eq, Ord, Show)
 
 -- | A naming rule has structural identity when its complete federation is
--- fixed or its expression is closed over the supplied witness.
+-- a fixed 'NonEmptyStringLang' or its expression is closed over the supplied witness.
 data DependentArgumentIdentity
-  = FixedIdentifierNameIdentity CanonicalResult
+  = FixedIdentifierNameIdentity NonEmptyStringLang
   | SourceIdentifierNameIdentity Expression
   | OpaqueIdentifierNameIdentity
   deriving (Eq, Show)
 
-data IdentifierDependency
-  = SimpleIdentifierDependency
-      { simpleIdentifierString :: String
-      }
-  | DependentArgumentDependency DependentArgumentIdentity
-
--- | Constant dependencies agree by identifier string. Dependent dependencies
--- are comparable when their typed family witnesses agree.
-identifierDependenciesCompatible
-  :: IdentifierDependency
-  -> IdentifierDependency
+-- | Dependent argument naming rules agree when both carry comparable identity
+-- evidence and denote the same name family or closed witness rule.
+identifierIdentitiesCompatible
+  :: DependentArgumentIdentity
+  -> DependentArgumentIdentity
   -> Bool
-identifierDependenciesCompatible left right =
-  case (left, right) of
-    (SimpleIdentifierDependency leftString,
-      SimpleIdentifierDependency rightString) ->
-        leftString == rightString
-    (DependentArgumentDependency leftIdentity,
-      DependentArgumentDependency rightIdentity) ->
-        nameIdentityComparable leftIdentity && leftIdentity == rightIdentity
-    _ -> False
+identifierIdentitiesCompatible left right =
+  nameIdentityComparable left && left == right
 
 nameIdentityComparable :: DependentArgumentIdentity -> Bool
 nameIdentityComparable identity = case identity of
-  FixedIdentifierNameIdentity names -> canonicalResultComparable names
+  FixedIdentifierNameIdentity _ -> True
   SourceIdentifierNameIdentity _ -> True
   OpaqueIdentifierNameIdentity -> False
 
@@ -111,11 +101,11 @@ data ValueSemantics
       ValueSemantics
       ValueSemantics
       (Maybe FunctionSource)
-      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], ValueSemantics)])
+      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)])
   | FunctionBodySemantics FunctionSource
   | ExpressionBlockSemantics
       ExpressionBlock
-      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], ValueSemantics)])
+      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)])
   | UnresolvedExpressionBlockSemantics
   | ExpressionBlockTypeSemantics
   | DeclarationExpressionSemantics (DependentDeclaration Expression Expression)
@@ -123,7 +113,7 @@ data ValueSemantics
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
       [Either NonEmptyDatraString Natural]
-      [(Maybe String, ValueSemantics, ValueSemantics)]
+      [(Maybe NonEmptyStringLang, ValueSemantics, ValueSemantics)]
   | ExplicitSemantics Natural Ordinal
   | IntegerSemantics Integer
   | IntegerLimitSemantics IntegerLimit
@@ -148,11 +138,11 @@ data ValueSemantics
   | ListSemantics ValueSemantics
   | StreamSemantics ValueSemantics
   | DependentArgumentTypeSemantics
-      IdentifierDependency
+      DependentArgumentIdentity
       ValueSemantics
       Bool
   | AssignmentSemantics
-      { assignmentIdentifierString :: String
+      { assignmentIdentifierNames :: NonEmptyStringLang
       , assignmentTypeAnnotation :: ValueSemantics
       , assignmentGivenValue :: ValueSemantics
       }
@@ -172,11 +162,11 @@ data CanonicalResult
       CanonicalResult
       CanonicalResult
       (Maybe FunctionSource)
-      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], CanonicalResult)])
+      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], CanonicalResult)])
   | CanonicalFunctionBody FunctionSource
   | CanonicalExpressionBlock
       ExpressionBlock
-      (Maybe [(IdentifierExpression Expression, [DeclarationModifier], CanonicalResult)])
+      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], CanonicalResult)])
   | CanonicalUnresolvedExpressionBlock
   | CanonicalExpressionBlockType
   | CanonicalDeclarationExpression (DependentDeclaration Expression Expression)
@@ -184,7 +174,7 @@ data CanonicalResult
   | CanonicalNativeDependentDeclarationBranch
       NativeDeclarationHook
       [Either NonEmptyDatraString Natural]
-      [(Maybe String, CanonicalResult, CanonicalResult)]
+      [(Maybe NonEmptyStringLang, CanonicalResult, CanonicalResult)]
   | CanonicalExplicit Natural Ordinal
   | CanonicalInteger Integer
   | CanonicalFormulation Natural
@@ -208,14 +198,10 @@ data CanonicalResult
   | CanonicalIdentifierFederation NonEmptyStringLang
   | CanonicalList CanonicalResult
   | CanonicalStream CanonicalResult
-  | CanonicalSimpleIdentifierType
-      { canonicalIdentifierString :: String
-      , canonicalSimpleIdentifierTypeAnnotation :: CanonicalResult
-      }
   | CanonicalDependentArgumentType
       DependentArgumentIdentity CanonicalResult
   | CanonicalAssignment
-      { canonicalAssignmentIdentifierString :: String
+      { canonicalAssignmentIdentifierNames :: NonEmptyStringLang
       , canonicalAssignmentTypeAnnotation :: CanonicalResult
       , canonicalAssignmentGivenValue :: CanonicalResult
       }
@@ -255,7 +241,6 @@ canonicalResultComparable value = case value of
   CanonicalStringTemplate segments -> all (either (const True) comparable) segments
   CanonicalList element -> comparable element
   CanonicalStream element -> comparable element
-  CanonicalSimpleIdentifierType _ annotation -> comparable annotation
   CanonicalDependentArgumentType identity underlying ->
     nameIdentityComparable identity && comparable underlying
   CanonicalAssignment _ annotation given -> comparable annotation && comparable given
@@ -327,20 +312,16 @@ canonicalResult semantics =
       CanonicalIdentifierFederation lang
     ListSemantics element -> CanonicalList (recur element)
     StreamSemantics element -> CanonicalStream (recur element)
-    DependentArgumentTypeSemantics dependency underlying isTotal ->
+    DependentArgumentTypeSemantics identity underlying isTotal ->
       let underlyingResult = recur underlying
-      in case dependency of
-        SimpleIdentifierDependency identifierString
+      in case identity of
+        FixedIdentifierNameIdentity names
           | isTotal ->
-              CanonicalAssignment
-                identifierString underlyingResult underlyingResult
-          | otherwise ->
-              CanonicalSimpleIdentifierType identifierString underlyingResult
-        DependentArgumentDependency identity ->
-          CanonicalDependentArgumentType identity underlyingResult
-    AssignmentSemantics identifierString typeAnnotation givenValue ->
+              CanonicalAssignment names underlyingResult underlyingResult
+        _ -> CanonicalDependentArgumentType identity underlyingResult
+    AssignmentSemantics names typeAnnotation givenValue ->
       CanonicalAssignment
-        identifierString
+        names
         (recur typeAnnotation)
         (recur givenValue)
     CoalizationSemantics operand ->
@@ -387,36 +368,36 @@ optionalAssignment
   -> Maybe CanonicalResult
 optionalAssignment source (CanonicalEither present missing) =
   case present of
-    CanonicalSimpleIdentifierType identifierString typeAnnotation
+    CanonicalDependentArgumentType (FixedIdentifierNameIdentity names) typeAnnotation
       | canonicalResultsProveEqual typeAnnotation missing ->
           Just (CanonicalEither
             (CanonicalAssignment
-              identifierString
+              names
               typeAnnotation
-              (optionalAssignmentValue identifierString source))
+              (optionalAssignmentValue names source))
             missing)
-    CanonicalAssignment identifierString typeAnnotation _
+    CanonicalAssignment names typeAnnotation _
       | canonicalResultsProveEqual typeAnnotation missing ->
           Just (CanonicalEither
             (CanonicalAssignment
-              identifierString
+              names
               typeAnnotation
-              (optionalAssignmentValue identifierString source))
+              (optionalAssignmentValue names source))
             missing)
     _ -> Nothing
 optionalAssignment _ _ = Nothing
 
 optionalAssignmentValue
-  :: String
+  :: NonEmptyStringLang
   -> CanonicalResult
   -> CanonicalResult
-optionalAssignmentValue identifierString source =
+optionalAssignmentValue names source =
   case source of
-    CanonicalAssignment sourceString _ givenValue
-      | sourceString == identifierString -> givenValue
+    CanonicalAssignment sourceNames _ givenValue
+      | nonEmptyLangIsSubset sourceNames names == DecisionProved () -> givenValue
     CanonicalEither
-        (CanonicalAssignment sourceString sourceType givenValue)
+        (CanonicalAssignment sourceNames sourceType givenValue)
         sourceMissing
-      | sourceString == identifierString
-      , sourceType == sourceMissing -> givenValue
+      | nonEmptyLangIsSubset sourceNames names == DecisionProved ()
+      , canonicalResultsProveEqual sourceType sourceMissing -> givenValue
     _ -> source

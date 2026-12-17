@@ -2,14 +2,11 @@
 -- attribution, and rewrite-time admission.
 module SyntaxRewriting.Admission
   ( declarationEffectsForOutcome
-  , modifierPresentations
   , hasUnadmittedBlockCapture
   , admitCandidateBlockCaptures
   , admitBlockEffects
-  , admitRewrittenDeclarations
   , finalizeNodeEffects
   , blockedPublicationFor
-  , filterFallbackRejectionsAndBlocked
   ) where
 
 import Control.Monad (foldM)
@@ -30,7 +27,6 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.Diagnostics (datraErrorReason)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (..))
-import DatraLanguage.Scoping (staticIdentifierNames)
 import DatraTypes
   ( DeclarationCanonicalWitness (..)
   , DeclarationSourceWitness (..)
@@ -41,10 +37,10 @@ import DatraTypes
   , interpretedCanonicalValueWitness
   , interpretedDatraType
   , interpretedDeclarationExpression
-  , interpretedValuePresentation
   , isBlockCaptureTarget
-  , projectDeclarationSourceName
-  , withValuePresentation
+  , projectDeclarationBranchText
+  , renderValuePresentation
+  , selectValuePresentation
   )
 import DatraTypes.Scope
   ( DeclarationOccurrence
@@ -53,9 +49,10 @@ import DatraTypes.Scope
   , scopedDeclarationOccurrence
   )
 import DatraTypes.Evaluation (SyntaxEvaluator (..))
-import Evaluation.Declaration.Admission (admitDeclarationNames)
+import Evaluation.Declaration.Admission (proveDeclarationNames)
 import Evaluation.Scope
-  ( resolveLocalDeclarationBranch
+  ( identifierHeadAcceptsName
+  , resolveLocalDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationValue
   )
@@ -76,7 +73,8 @@ import SyntaxRewriting.Types
   , RewriteDeclarationEffect (..)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
-  , SemanticObservation (..)
+  , SemanticObservation
+  , SemanticObservationOf (..)
   , StructuralCandidate (..)
   , SyntaxObservationRequest (ObserveExpression)
   , completedCaptureExpected
@@ -118,12 +116,13 @@ modifierPresentations
 modifierPresentations observed writtenModifiers canonicalModifiers =
   case observed >>= unwindModifierWitnesses writtenModifiers of
     Just (branchesByModifier, baseValue)
-      | Just writtenPresentation <- observed >>= interpretedValuePresentation
+      | Just writtenPresentation <- observed >>= selectPresentation
       , Just canonicalPresentation <-
           foldCanonicalPresentation branchesByModifier baseValue canonicalModifiers ->
           (Right writtenPresentation, Right canonicalPresentation)
     _ -> (Left writtenModifiers, Left canonicalModifiers)
   where
+    selectPresentation = either (const Nothing) Just . selectValuePresentation
     unwindModifierWitnesses [] value = do
       baseDeclaration <- interpretedDeclarationExpression value
       if null (dependentDeclarationModifierApplications baseDeclaration)
@@ -142,17 +141,13 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
         _ -> Nothing
 
     foldCanonicalPresentation branchesByModifier baseValue modifiers = do
-      folded <- foldM applyStep baseValue (reverse modifiers)
-      interpretedValuePresentation folded
+      baseText <- renderValuePresentation <$> selectPresentation baseValue
+      rendered <- foldM applyStep baseText (reverse modifiers)
+      pure (DeclarationPresentation (SimpleIdentifierString rendered))
       where
-        applyStep currentValue modifier = do
+        applyStep currentText modifier = do
           branch <- lookup modifier branchesByModifier
-          rendered <- either (const Nothing) Just
-            (projectDeclarationSourceName (DeclarationSourceWitness 0 branch [currentValue]))
-          pure
-            (withValuePresentation
-              (DeclarationPresentation (SimpleIdentifierString rendered))
-              baseValue)
+          either (const Nothing) Just (projectDeclarationBranchText branch [currentText])
 
 data PendingCaptureAdmission
   = PendingBlockCaptureAdmission [RewriteDeclarationEffect]
@@ -234,7 +229,7 @@ admitRewrittenDeclarations evaluate environment tiedDeclarations effects =
   case [(written, canonical) | DeclarationInvalidModifiers written canonical <- effects] of
     (written, canonical) : _ -> Left (InvalidDependentDeclarationModifiers written canonical)
     [] -> Bifunctor.first DeclarationAdmissionFailure
-      (() <$ admitDeclarationNames evaluateTarget tiedDeclarations)
+      (proveDeclarationNames evaluateTarget tiedDeclarations)
   where
     evaluateTarget declaration index expression =
       let result = observeSyntaxTarget evaluate declaration index expression
@@ -248,7 +243,7 @@ admitRewrittenDeclarations evaluate environment tiedDeclarations effects =
     precedingCauses occurrence name =
       [ blockedPublicationCause blocked
       | DeclarationPublicationBlocked blocked <- takeWhile (precedes occurrence) effects
-      , SimpleIdentifierString name `elem` staticIdentifierNames (blockedPublicationHead blocked)
+      , identifierHeadAcceptsName name (blockedPublicationHead blocked)
       , expectsDeclarationResult (blockedPublicationBranch blocked)
       ]
     precedes occurrence (DeclarationPublished publication) = publicationOccurrence publication /= occurrence

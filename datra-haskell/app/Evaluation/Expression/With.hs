@@ -4,6 +4,7 @@ module Evaluation.Expression.With
   ( evaluateWithExpressionAt
   ) where
 
+import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.Scope
@@ -28,13 +29,13 @@ evaluateWithExpressionAt
 evaluateWithExpressionAt interpret executeBlock
     identity scope resolving withExpression = do
   let operands = withExpressionOperands withExpression
-      evaluate (occurrence, operand) = do
-        let operandIdentity = childEvaluationIdentity occurrence identity
+      evaluate (slot, operand) = do
+        let operandIdentity = childEvaluationIdentity (slotOffset slot) identity
         value <- interpret operandIdentity scope resolving operand
         case interpretedExpressionBlock value of
           Nothing -> Right value
           Just block -> executeBlock operandIdentity scope resolving block
-  sources <- traverse evaluate (zip [0 ..] operands)
+  sources <- traverse evaluate (indexedSlots operands)
   runProtectedOperation (scopeActivation scope) sources $ \actuals -> do
     declarations <- traverse dependentDeclarationsForValue actuals
     let bodyIdentity = childEvaluationIdentity

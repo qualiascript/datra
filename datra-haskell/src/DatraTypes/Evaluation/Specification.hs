@@ -21,7 +21,11 @@ import Evaluation.Error
       , FunctionEvaluationFailed
       )
   )
-import Evaluation.Identifier (inferredIdentifierAssignmentValue)
+import DatraTypes.Strings.Internal.Lang (nonEmptyLangSingleLiteral)
+import Evaluation.Identifier
+  ( identifierNameLangFor
+  , identifierTypeValue
+  )
 import Evaluation.Optional
   ( isNothingValue
   , justUnderlying
@@ -133,15 +137,22 @@ contextuallySpecifyValues source target =
               pure (makeOptionalPresentValue given)
         _ -> case interpretedForm target of
           DependentArgumentTypeForm identifier
-            | sourceHasNoIdentifier source
-            , SimpleIdentifierDependency name <-
-                evaluatedIdentifierDependency identifier -> do
+            | sourceHasNoIdentifier source -> do
                 let underlying = evaluatedIdentifierUnderlying identifier
                 prepared <- contextuallySpecifyValues source underlying
                 let given = case decideValueSubfederation source underlying of
                       DecisionProved () -> source
                       _ -> prepared
-                pure (inferredIdentifierAssignmentValue name given)
+                case identifierNameLangFor identifier given of
+                  Right (Just names)
+                    | Just _ <- nonEmptyLangSingleLiteral names ->
+                        pure (withInterpretedSemantics
+                          (AssignmentSemantics
+                            names
+                            (interpretedSemantics given)
+                            (interpretedSemantics given))
+                          (identifierTypeValue names given))
+                  _ -> Left original
           EitherForm _ ->
             case
                 [ prepared
@@ -170,7 +181,7 @@ isDependentSum value =
     Nothing -> False
 
 assignIdentifierValues
-  :: String
+  :: NonEmptyStringLang
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue

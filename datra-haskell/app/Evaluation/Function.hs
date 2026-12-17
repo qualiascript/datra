@@ -10,7 +10,7 @@ module Evaluation.Function
 
 import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Foldable (toList)
-import Data.Maybe (isNothing)
+import Data.Maybe (isJust, isNothing)
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression (..)
@@ -23,9 +23,6 @@ import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
-  , PreparedFunctionDomain (..)
-  , PreparedFunctionDomainKind (..)
-  , PreparedFunctionDomainMember (..)
   , prepareFunctionDomain
   )
 import DatraTypes.FunctionSource (unresolvedFunctionSource)
@@ -59,8 +56,8 @@ import Evaluation.Scope.Protection
 
 data PreparedFunctionSignature = PreparedFunctionSignature
   { signatureParameterSchema :: ArgumentSchema
-  , signatureGenericBinders :: [GenericBinder NonEmptyStringLang]
-  , signatureOrdinaryDomain :: [Expression]
+  , signatureGenericBinders :: [GenericBinder BinderName]
+  , signatureOrdinarySlots :: [CompiledOrdinarySlot]
   , signatureUpperBounds :: [(Int, InterpretedValue)]
   , signatureStaticCodomain :: Either InterpretingError InterpretedValue
   }
@@ -78,12 +75,12 @@ prepareFunctionSignature evaluate identity captured resolving domain codomain = 
   validateGenericFunctionType (interpret captured) generics domain codomain
   (prepared, boundedScope) <- runStateT
     (traverse bindUpperBound (prepareFunctionDomain
-      (SimpleIdentifierString . identifierRepresentative) generics domain)) captured
+      (SimpleIdentifierString . binderNameDiagnosticLabel) generics domain)) captured
   schema <- compileParametersWithGenerics (interpret boundedScope) prepared
   pure PreparedFunctionSignature
     { signatureParameterSchema = schema
     , signatureGenericBinders = generics
-    , signatureOrdinaryDomain = ordinaryDomain prepared
+    , signatureOrdinarySlots = argumentSchemaOrdinarySlots schema
     , signatureUpperBounds =
         [(genericBinderPosition binder, bound) | (binder, bound) <- toList prepared]
     , signatureStaticCodomain = interpret boundedScope codomain
@@ -96,20 +93,6 @@ prepareFunctionSignature evaluate identity captured resolving domain codomain = 
         scope resolving [] binder
       pure ((binder, bound), extendDependentDeclarations
         (genericWitnessDeclarations binder bound) scope)
-    ordinaryDomain prepared =
-      case prepared of
-        PreparedFunctionDomain PreparedScalarFunctionDomain
-            [PreparedOrdinaryFunctionDomainMember expressionValue] -> domainEntries expressionValue
-        _ ->
-          [ expressionValue
-          | PreparedOrdinaryFunctionDomainMember expressionValue <- preparedFunctionDomainMembers prepared
-          ]
-    domainEntries expressionValue = case expressionValue of
-      ArgumentativeMap entries -> entries
-      AtlasMap entries -> entries
-      MapSequence entries -> entries
-      MapConcatenation left right -> domainEntries left <> domainEntries right
-      _ -> [expressionValue]
 
 evaluateFunctionType
   :: ScopeActivation
@@ -151,17 +134,16 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
     , resolvedBlockYielded = result
     } <- resolveExpressionBlock (childEvaluationIdentity 7 identity) captured evaluatedBlock
   let schema = signatureParameterSchema signature
-      domain = signatureOrdinaryDomain signature
+      ordinarySlots = signatureOrdinarySlots signature
       generics = signatureGenericBinders signature
       inferredGenericPositions = argumentSchemaInferredGenericPositions schema
-  let parameters = parameterBindings schema
-      names = map fst parameters
-  case [ name
-       | name <- names
-       , length (filter (== name) names) > 1
-       ] of
-    name : _ -> Left (OverlappingBindings name)
-    [] -> pure ()
+      parameters = parameterBindings schema
+  checkDistinctPairs
+    (\(leftName, _) (rightName, _) ->
+      case binderNamesOverlap leftName rightName of
+        DecisionProved witness -> Left (OverlappingBindings witness)
+        _ -> Right ())
+    parameters
   input <- parameterDomain schema
   output <- signatureStaticCodomain signature
   let (writtenDomain, writtenCodomain) = annotatedSignature
@@ -173,7 +155,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
           trusted schema argument
         _ <- validateGenericArgumentsExcept evaluate
           (map fst trusted <> inferredGenericPositions)
-          captured resolving generics domain selectedBindings
+          captured resolving generics ordinarySlots selectedBindings
         supplied <- if argumentSchemaHasInferredGenerics schema
           then argumentSchemaValidationArgument schema prepared
           else Right argument
@@ -198,29 +180,22 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         validateGenericArgumentsExcept evaluate
           (map genericBinderPosition generics)
           callCaptured resolving generics
-          domain selectedBindings
+          ordinarySlots selectedBindings
         protectedDomain <- prepareProtectedDomain evaluate
           bodySeed callCaptured resolving generics
-          domain selectedBindings
+          ordinarySlots selectedBindings
         let codomainScope = concat
               [ genericWitnessDeclarations binder value
               | binder <- generics
               , genericArgumentPolarity (genericBinderArgument binder) == GenericProduct
               , Just value <- [lookup (genericBinderPosition binder) (matchedGenericBindings protectedDomain)]
               , not (valueIsScopeProtected value) ]
-            protectedNamed = matchedNamedBindings protectedDomain
-            bodyImported = MatchedArgumentBindings
-              (matchedGenericBindings protectedDomain)
-              (protectedNamed <>
-                [ (name, value)
-                | (name, value) <- matchedNamedBindings selectedBindings
-                , name `notElem` map fst protectedNamed
-                ])
             bodyArgument = protectWithPoliciesOf
               (scopeActivation bodySeed)
-              (map snd (matchedGenericBindings bodyImported) <> map snd (matchedNamedBindings bodyImported))
+              (map snd (matchedGenericBindings protectedDomain)
+                <> map matchedBindingValue (matchedNamedBindings protectedDomain))
               argument
-        let localDeclarations = genericDomainBindings generics bodyImported
+        let localDeclarations = genericDomainBindings generics protectedDomain
             bodyBase = extendDependentDeclarations localDeclarations
               (extendConstantContextualScope
                 ContextualIt bodyArgument bodySeed)
@@ -259,8 +234,8 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
               , blockClosureYielded = result
               }
           , functionClosureSelf = declarationSelf
-          , functionClosureGenericNames = map genericBinderNames generics
-          , functionClosureParameterNames = map fst (parameterBindings schema)
+          , functionClosureGenericNames = map (binderNameLanguage . genericBinderNames) generics
+          , functionClosureParameterNames = map (binderNameLanguage . fst) parameters
           , functionClosureDomain = writtenDomain
           , functionClosureCodomain = writtenCodomain
           } of
@@ -326,10 +301,9 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
     captured resolving generics prepareWith invoke
   let projectedFunction = maybe reservedFunction
         (`withCoalizedMapView` reservedFunction) coalizedMapView
-      allBindings = parameterBindings schema
       inverseParameters =
-        if length allBindings == length (signatureOrdinaryDomain signature)
-          then allBindings
+        if all (isJust . ordinarySlotName) ordinarySlots
+          then parameters
           else []
       inverseProof = deriveFunctionInverse evaluate bodyResultScope resolving
         (FunctionInsertionId identity) generics inverseParameters input output
@@ -381,7 +355,7 @@ seedCallableValue evaluate installBody identity captured _resolving value
             pure (EvaluatedFunctionInvocation (handoffScopeValue bodyScope val) Nothing)
       Right (makeFunctionValue (EvaluatedFunction
         anyTypeValue anyTypeValue Nothing Nothing []
-        (makeFunctionSource (makeClosedExpression [] (FunctionTypeExpression AnyType AnyType)))
+        (unresolvedFunctionSource result)
         (Just prepare) (Just invoke) False Nothing Nothing))
   | otherwise = Right value
 

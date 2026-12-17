@@ -25,7 +25,7 @@ import DatraTypes.Scope
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration hiding (evaluateSingletonDeclarationValue)
 import Evaluation.Declaration qualified as Declaration
-import Evaluation.Declaration.Admission (admitDeclarationNames)
+import Evaluation.Declaration.Admission (declarationNameEvidenceFor, proveDeclarationNames)
 import Evaluation.Declaration.Projection
 import Evaluation.Expression.Block qualified as Block
 import Evaluation.Expression.Lookup (evaluateLookup)
@@ -44,12 +44,13 @@ import Evaluation.Identifier (interpretIdentifierExpression)
 import Evaluation.Identifier qualified as Identifier
 import Evaluation.Scope
 import Evaluation.Scope.Contextual (extendContextualScope)
-import Evaluation.Scope.DependentDeclarations (buildDeclarationScope)
+import Evaluation.Scope.Frame (admitDeclarationFrame)
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
   , selectClosureDeclaration
   , selectRecursiveDeclaration
   )
+import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST
   ( DependentDeclaration
@@ -60,6 +61,7 @@ import DatraLanguage.AST
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , attachedFunctionSignature
+  , dependentDeclarationIsLet
   , functionTypeSignature
   , optionalIdentifierExpression
   )
@@ -115,15 +117,18 @@ dependentDeclarationFamilyValueForBindings
   :: EvaluationIdentity
   -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
-dependentDeclarationFamilyValueForBindings identity bindings =
+dependentDeclarationFamilyValueForBindings identity bindings = do
+  (admitted, _) <- admitDeclarationFrame
+    (const id)
+    (proveDeclarationNames evalSchema)
+    (declarationNameEvidenceFor evalSchema)
+    (attachDeclarationCanonicalEvidence evalWithDeclarationOwner [])
+    (enterScope identity genericContinuationHandoff rootScope)
+    (map (True,) bindings)
   dependentDeclarationFamilyValue
-    (dependentDeclarationFamilyForScope [] scoped)
+    (dependentDeclarationFamilyForScope [] admitted)
   where
-    scope = enterScopeWithDeclarations identity bindings
-      genericContinuationHandoff rootScope
-    scoped = case scopeDependentDeclarationLayers scope of
-      layer : _ -> dependentDeclarationLayerGroup layer
-      [] -> UncheckedDeclarations []
+    evalSchema = evaluateDeclarationSchemaFor evalWithDeclarationOwner []
 
 evalInContextualContinuationScopeWith
   :: EvaluationIdentity
@@ -185,7 +190,6 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     EllipsisLiteral -> Right (formulationValue 1)
     Skip -> Right skipValue
     AsciiStringLiteral value -> Strings.stringValue value
-    NothingLiteral -> Right nothingValue
     StringTemplate parts ->
       evaluateStringTemplate protection interpret parts
     IdentifierExpression body -> interpretIdentifierExpression interpret body
@@ -215,11 +219,6 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       checkedUnary openPlusRangeValue lower
     SuperEllipsisRangeMinus upper ->
       checkedUnary openMinusRangeValue upper
-    AnyType -> Right anyTypeValue
-    NaturalType -> naturalTypeValue
-    IntegerType -> integerTypeValue
-    BooleanLiteral value -> Right (booleanValue value)
-    BooleanType -> booleanTypeValue
     EitherType left right -> binaryWith interpretOwnedAt eitherValue left right
     OptionalType operand -> interpretOwnedAt 0 operand >>= optionalValue
     MaybeThen optional branch -> do
@@ -237,19 +236,14 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
               then Right nothingValue
               else Left (FunctionEvaluationFailed
                 NoApplicableFunctionAlternative)
-    Conditional condition consequent alternative -> do
-      conditionValue <- interpret condition
-      runProtected1 protection conditionValue $ \actualCondition -> do
-        conditionFlag <- booleanCondition actualCondition
-        interpret (if conditionFlag then consequent else alternative)
     Addition left right ->
-      checkedBinary addValues left right
+      checkedBinary (addValues (canonicalValueTextInScope scope)) left right
     Subtraction left right ->
-      checkedBinary subtractValues left right
+      checkedBinary (subtractValues (canonicalValueTextInScope scope)) left right
     Plus operand -> checkedUnary plusValue operand
     Minus operand -> checkedUnary minusValue operand
     Multiplication left right ->
-      checkedBinary multiplyValues left right
+      checkedBinary (multiplyValues (canonicalValueTextInScope scope)) left right
     Exponentiation base exponentValue ->
       checkedBinary exponentiateValues base exponentValue
     Equality left right -> checkedBinary equalValues left right
@@ -377,8 +371,14 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
         Nothing -> binary accessValues mapOperand insertionOperand
     optionalName
       | Just (present, missing) <-
-          optionalIdentifierExpression optionalName ->
-            binary eitherValue present missing
+          optionalIdentifierExpression optionalName -> do
+            presentValue <- interpretAt 0 present
+            missingValue <- interpretAt 1 missing
+            runProtected2 protection presentValue missingValue $ \actualPresent actualMissing -> do
+              case identifierNameLang actualPresent of
+                Just names -> requireNonPrivateOptionalName names
+                Nothing -> Right ()
+              eitherValue actualPresent actualMissing
     MapSpecification sourceOperand (DependentArgument name Nothing) -> do
       source <- interpret sourceOperand
       runProtected1 protection source $ \actualSource -> do
@@ -387,7 +387,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     MapSpecification sourceOperand targetOperand -> do
       source <- interpretAt 0 sourceOperand
       target <- interpretSignatureWith 1 (seedValue source) targetOperand
-      specifyProtectedValues protection source target
+      specifyProtectedValues scope source target
     DependentArgument _ Nothing -> Left OperationHasNoEffect
     DependentArgument nameExpression (Just typeAnnotationExpression) -> do
       typeAnnotation <- interpret typeAnnotationExpression
@@ -424,9 +424,10 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     interpretDependentArgumentName =
       Identifier.interpretDependentArgumentName
         protection
+        (interpretAt 0)
         (\supplied -> evalInContextualContinuationScopeWith
           (childEvaluationIdentity 0 identity)
-          ContextualIt (Right supplied)
+          ContextualIt supplied
           scope resolving)
     unary operation operand = do
       value <- interpret operand
@@ -499,16 +500,17 @@ evaluateDeclarationScopeWithin
   -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
-evaluateDeclarationScopeWithin enclosing resolving =
-  buildDeclarationScope withThis
-    (admitDeclarationNames (\declaration index ->
-      let captured = scopedDependentDeclarationFamilyScope declaration
-          seeded = withDeclarationProvisionalSeed evalWithDeclarationOwner declaration resolving
-      in evalInScopeWith (scopeChildEvaluationIdentity index captured)
-        captured seeded))
+evaluateDeclarationScopeWithin enclosing resolving entries =
+  snd <$> admitDeclarationFrame withThis
+    (proveDeclarationNames evalSchema)
+    (declarationNameEvidenceFor evalSchema)
     (attachDeclarationCanonicalEvidence evalWithDeclarationOwner resolving)
     enclosing
+    [ (dependentDeclarationIsLet entry, sourceDependentDeclarationBinding entry)
+    | entry <- entries
+    ]
   where
+    evalSchema = evaluateDeclarationSchemaFor evalWithDeclarationOwner resolving
     withThis declarations = extendContextualScope ContextualThis
       (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope resolving declarations))
 
@@ -534,5 +536,8 @@ withReferencedDeclarationBranch scope resolving reference consume =
 
 
 -- | Demand a retained singleton literal declaration directly through the recursive evaluator.
-evaluateSingletonDeclarationValue :: ScopedDependentDeclaration -> Either InterpretingError (Maybe InterpretedValue)
+evaluateSingletonDeclarationValue
+  :: ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
+  -> Either InterpretingError (Maybe InterpretedValue)
 evaluateSingletonDeclarationValue = Declaration.evaluateSingletonDeclarationValue evalWithDeclarationOwner

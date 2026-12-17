@@ -8,7 +8,6 @@ module Evaluation.Expression.Block
   ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (zipWithM)
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression (..)
@@ -21,6 +20,7 @@ import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.Scope
   ( DeclarationGroup (UncheckedDeclarations)
   , DeclarationLayerImportPolicy (PreferentialImport)
+  , DeclarationOccurrence (..)
   , Scope (..)
   )
 import Evaluation.Closure (BlockClosureTarget (..), closeExpressionBlockWith)
@@ -92,16 +92,16 @@ capturedBlockDeclarations
   -> Either InterpretingError [DependentDeclaration Expression Expression]
 capturedBlockDeclarations evaluateEntry blockScope block = do
   let entries = blockEntries block
-      (allocated, occurrenceAt) = reserveDeclarationOccurrences (length entries) blockScope
-  initial <- zipWithM classify [0 ..] (zip entries (map occurrenceAt [0 ..]))
+      (allocated, allocatedEntries) = reserveDeclarationOccurrences entries blockScope
+  initial <- traverse classify allocatedEntries
   resolveAll allocated initial
   where
-    classify index (entry, occ) = case dependentDeclaration entry of
+    classify (occ, entry) = case dependentDeclaration entry of
       Just decl
         | dependentDeclarationIsValid decl ->
             Right (Right (DeclarationPublication occ decl))
         | otherwise -> Left OperationHasNoEffect
-      Nothing -> Right (Left (index, entry, occ))
+      Nothing -> Right (Left (occ, entry))
 
     resolveAll baseScope slots
       | null [() | Left _ <- slots] =
@@ -123,7 +123,7 @@ capturedBlockDeclarations evaluateEntry blockScope block = do
         in do
           (progressed, firstErr, restSlots) <- pass baseScope seenRev' remTied' rest
           Right (progressed, firstErr, Right pub : restSlots)
-      Left (index, entry, occ) ->
+      Left (occ@(DeclarationOccurrence _ index), entry) ->
         let slotScope = frameLayerScopeAt baseScope seenRev remTied
         in case evaluateEntry index slotScope entry of
           Right value -> case interpretedDeclarationExpression value of
@@ -134,7 +134,7 @@ capturedBlockDeclarations evaluateEntry blockScope block = do
             _ -> Left OperationHasNoEffect
           Left err -> do
             (progressed, restErr, restSlots) <- pass baseScope seenRev remTied rest
-            Right (progressed, Just err <|> restErr, Left (index, entry, occ) : restSlots)
+            Right (progressed, Just err <|> restErr, Left (occ, entry) : restSlots)
 
     blockEntries (SyntaxBoundary inner) = blockEntries inner
     blockEntries (AtlasMap entries) = entries
