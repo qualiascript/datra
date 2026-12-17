@@ -81,11 +81,9 @@ emptyMapValue =
       TotalInterpretedMap
       (MapSemantics 0 []))
 
--- | Empty string (@""@): identical in semantics to @()@, retaining @""@
--- surface presentation.
+-- | Empty string (@""@): identical to @()@ ('emptyMapValue').
 emptyStringValue :: InterpretedValue
-emptyStringValue =
-  withValuePresentation (ASTPresentation (AsciiStringLiteral "")) emptyMapValue
+emptyStringValue = emptyMapValue
 
 -- | Subfederation refutation used when an empty or nullable string violates
 -- the non-empty identifier/declaration-name invariant (@InhabitedStr@).

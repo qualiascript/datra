@@ -7,9 +7,8 @@ module Evaluation.Declaration.Projection
   ) where
 
 import Data.Foldable qualified as Foldable
-import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import DatraLanguage.AST (Expression, StringTemplateInterpolation, stringTemplateExpression)
+import DatraLanguage.AST (Expression, stringTemplateExpression)
 import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
@@ -61,21 +60,20 @@ declarationFamily select project group = DependentDeclarationFamily group
 sourceDeclarationProjections
   :: Scope
   -> Bool
-  -> [NonEmpty (StringTemplateInterpolation Expression)]
-  -> [Either InterpretingError PreparedDependentDeclaration]
+  -> [(Expression, Either InterpretingError PreparedDependentDeclaration)]
   -> (Natural -> String -> Expression -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
   -> (Natural -> String -> PreparedDependentDeclaration -> [InterpretedValue] -> Either InterpretingError NamedMember)
   -> DeclarationProjections
-sourceDeclarationProjections familyScope canonical writtenBranches prepared describe evaluateMember = DeclarationProjections
+sourceDeclarationProjections familyScope canonical branchEntries describe evaluateMember = DeclarationProjections
   { declarationCollectionProjection = if canonical
       then ordinal >>= requireNamedOrdinalProjection
-      else Right (declarationDescriptorProjection (zip writtenBranches prepared) describe)
+      else Right (declarationDescriptorProjection branchEntries describe)
   , declarationOrdinalProjection = ordinal
   }
   where
     ordinal = appendOrdinalProjections
       [ branchProjection (slotOffset branchSlot) <$> preparedBranch
-      | (branchSlot, preparedBranch) <- indexedSlots prepared
+      | (branchSlot, (_, preparedBranch)) <- indexedSlots branchEntries
       ]
     branchProjection branchOrdinal branch =
       case branch of
@@ -98,7 +96,7 @@ sourceDeclarationProjections familyScope canonical writtenBranches prepared desc
       evaluateMember branchOrdinal name branch values
 
 declarationDescriptorProjection
-  :: [(NonEmpty (StringTemplateInterpolation Expression), Either InterpretingError PreparedDependentDeclaration)]
+  :: [(Expression, Either InterpretingError PreparedDependentDeclaration)]
   -> (Natural -> String -> Expression -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
   -> NamedMapOrdinalProjection
 declarationDescriptorProjection branches describe = NamedMapOrdinalProjection
@@ -108,7 +106,7 @@ declarationDescriptorProjection branches describe = NamedMapOrdinalProjection
       Just idx | Just (written, preparedBranch) <- listSlotAt idx branches -> do
         branch <- preparedBranch
         name <- projectDeclarationBranchDescriptor branch
-        Just <$> describe idx name (stringTemplateExpression (NonEmpty.toList written)) branch
+        Just <$> describe idx name written branch
       _ -> Right Nothing
 
 appendProjections :: [NamedMapOrdinalProjection] -> NamedMapOrdinalProjection
@@ -143,9 +141,13 @@ dependentDeclarationProjections evaluate resolving scoped admitted =
     BoundGenericWitness {} -> DeclarationProjections unavailable unavailable
   where
     writtenBranches = scopedIdentifierBranches scoped
+    branchEntries = zipWith
+      (\written branch -> (stringTemplateExpression (NonEmpty.toList written), branch))
+      writtenBranches
+      branches
     evaluatedProjections implementation =
       let descriptors = Right
-            (declarationDescriptorProjection (zip writtenBranches branches) (\branchOrdinal name _ branch ->
+            (declarationDescriptorProjection branchEntries (\branchOrdinal name _ branch ->
               NamedMember name <$> evaluatePreparedValueBranch evaluate resolving scoped admitted
                 branchOrdinal branch implementation))
       in DeclarationProjections descriptors (NamedMapOrdinalAvailable <$> descriptors)
@@ -158,8 +160,7 @@ dependentDeclarationProjections evaluate resolving scoped admitted =
     sourceProjections implementation = sourceDeclarationProjections
       familyCaptured
       (scopedDependentDeclarationIsCanonicalValue scoped)
-      writtenBranches
-      branches
+      branchEntries
       describe evaluateMember
       where
         declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped) implementation

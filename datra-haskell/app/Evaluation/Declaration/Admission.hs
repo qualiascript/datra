@@ -1,17 +1,9 @@
 -- | Declaration name-image admission (exclude @rule@ declarations from
 -- pairwise string-name disjointness while keeping concrete lookup strict).
 module Evaluation.Declaration.Admission
-  ( DeclarationAdmissionKind (..)
-  , DeclarationNameAlternative (..)
-  , DeclarationNameAlternatives (..)
-  , declarationAdmissionKindFor
-  , declarationNameAlternatives
-  , proveDeclarationNames
+  ( proveDeclarationNames
   , declarationNameEvidenceFor
   , admitSingleDeclaration
-  , admittedDeclarationNameEvidence
-  , requireDisjointAlternatives
-  , selectAdmittedDeclarationName
   ) where
 
 import Control.Applicative ((<|>))
@@ -38,11 +30,8 @@ import DatraTypes
   , identifierOverlap
   , requireDisjointNameOverlap
   )
-import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes.Evaluation (Interpreter)
-import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes.Scope (ScopedDependentDeclaration)
-import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Expression.Template (requireNameWitness)
@@ -66,7 +55,7 @@ data DeclarationAdmissionKind
 -- either the schema or the declaration implementation.
 data DeclarationNameAlternatives = DeclarationNameAlternatives
   { declarationAdmissionKind :: DeclarationAdmissionKind
-  , declarationNameAlternativeEntries :: [DeclarationNameAlternative]
+  , _declarationNameAlternativeEntries :: [DeclarationNameAlternative]
   }
 
 data DeclarationNameAlternative = DeclarationNameAlternative

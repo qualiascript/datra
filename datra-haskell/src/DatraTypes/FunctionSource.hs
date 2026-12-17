@@ -10,7 +10,6 @@ module DatraTypes.FunctionSource
   , unresolvedFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
-  , functionSourcePresentation
   , functionSourceClosedExpression
   , functionSourceClosedBlock
   , functionSourceHasEqualityEvidence
@@ -68,25 +67,6 @@ applyFunctionSource = AppliedFunctionSource
 
 specifyFunctionSource :: FunctionSource -> FunctionSource -> FunctionSource
 specifyFunctionSource = SpecifiedFunctionSource
-
-functionSourcePresentation :: FunctionSource -> Maybe Expression
-functionSourcePresentation source = case source of
-  ClosedFunctionSource closed
-    | null (closedExpressionCapturedDeclarations closed) ->
-        Just (closedExpressionBody closed)
-    | otherwise -> Nothing
-  ClosedBlockFunctionSource _ _ _ -> Nothing
-  DeclarationModifierFunctionSource _ -> Nothing
-  ParseNaturalFunctionSource -> Nothing
-  IntegerRangeFunctionSource _ -> Nothing
-  ContextualFunctionSource _ _ -> Nothing
-  UnresolvedFunctionSource _ -> Nothing
-  AppliedFunctionSource function argument -> FunctionApplication
-    <$> functionSourcePresentation function
-    <*> functionSourcePresentation argument
-  SpecifiedFunctionSource presented target -> MapSpecification
-    <$> functionSourcePresentation presented
-    <*> functionSourcePresentation target
 
 functionSourceClosedExpression :: FunctionSource -> Maybe ClosedExpression
 functionSourceClosedExpression source = case source of

@@ -3,7 +3,6 @@ module Evaluation.Construction
   ( makeNothing
   , makeNatural
   , makeInteger
-  , makeIntegerLimit
   , makeIdentifierExpression
   , makeExplicit
   , makeExplicitValue
@@ -50,42 +49,6 @@ makeInteger integer
                 TotalInterpretedMap
                 semantics
         in value
-
-makeIntegerLimit :: IntegerLimit -> InterpretedValue
-makeIntegerLimit NegativeInfinity = makeNegativeInfinity
-makeIntegerLimit PositiveInfinity = makePositiveInfinity
-makeIntegerLimit (FiniteInteger integer) = makeInteger integer
-
--- Negative infinity is a typed numerical atom. Its sign is semantic data; it
--- must not be reconstructed through the source spellings of Std.Maybe or a
--- distinguished string payload.
-makeNegativeInfinity :: InterpretedValue
-makeNegativeInfinity = value
-  where
-    semantics = IntegerLimitSemantics NegativeInfinity
-    value = makeSingletonInterpretedValue
-      structuralDatraType
-      (IntegerLimitForm NegativeInfinity)
-      NoInsertion
-      (singletonMap semantics value)
-      TotalInterpretedMap
-      semantics
-
--- Infinity is a typed integer-limit atom. Keeping it to one map position lets
--- a closed valued range place the endpoint exactly at its transfinite boundary.
-makePositiveInfinity :: InterpretedValue
-makePositiveInfinity = value
-  where
-    underlying = FormulationSemantics 1
-    semantics = IntegerLimitSemantics PositiveInfinity
-    value =
-      makeSingletonInterpretedValue
-        structuralDatraType
-        (FormulationForm (someSuperEllipsis 1))
-        (ValidInsertion (fullSomeSuperEllipsisInsertion 0))
-        (singletonMap underlying value)
-        TotalInterpretedMap
-        semantics
 
 makeIdentifierExpression :: NonEmptyDatraString -> InterpretedValue
 makeIdentifierExpression text = value

@@ -14,6 +14,7 @@ module DatraTypes.Strings.Internal.Template
   , compiledTemplateSegments
   , compiledTemplateEvidence
   , compiledTemplateResultSegments
+  , renderCompiledTemplate
   , makeCompiledStringTemplate
   , singletonCaptureTemplate
   , compileStringTemplate
@@ -30,7 +31,7 @@ import DatraTypes.Strings.Internal.Lang
   , StringLang
   , stringFederationLang
   )
-import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString, nonEmptyStringToText)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Specification.Decision (Decision)
 import Numeric.Natural (Natural)
@@ -68,6 +69,20 @@ compiledTemplateResultSegments (StaticTemplateLiteral (Just literal)) =
   [CompiledTemplateLiteral literal]
 compiledTemplateResultSegments (ParameterizedTemplate template) =
   compiledTemplateSegments template
+
+-- | Render a compiled template by projecting each capture segment through the
+-- caller's text algebra while preserving literal segments directly.
+renderCompiledTemplate
+  :: (Natural -> value -> Either InterpretingError String)
+  -> CompiledTemplateResult value
+  -> Either InterpretingError String
+renderCompiledTemplate renderCapture =
+  fmap concat . traverse renderSegment . compiledTemplateResultSegments
+  where
+    renderSegment (CompiledTemplateLiteral literal) =
+      Right (nonEmptyStringToText literal)
+    renderSegment (CompiledTemplateCapture index schema _) =
+      renderCapture index schema
 
 -- | Coalesce adjacent literal segments and classify statically into a
 -- 0-capture literal or a guaranteed-parameterized 'CompiledStringTemplate'.

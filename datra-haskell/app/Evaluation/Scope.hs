@@ -318,10 +318,11 @@ dependentDeclarationLayer
 dependentDeclarationLayer =
   DependentDeclarationLayer LocalDeclarationLayer Nothing Nothing
 
-reserveDeclarationOccurrences :: Int -> Scope -> (Scope, Int -> DeclarationOccurrence)
-reserveDeclarationOccurrences count scope =
-  (scope { scopeNextDeclarationSlot = first + fromIntegral count },
-    \offset -> DeclarationOccurrence owner (first + fromIntegral offset))
+reserveDeclarationOccurrences :: [a] -> Scope -> (Scope, [(DeclarationOccurrence, a)])
+reserveDeclarationOccurrences items scope =
+  ( scope { scopeNextDeclarationSlot = first + fromIntegral (length items) }
+  , zipWith (\offset item -> (DeclarationOccurrence owner (first + offset), item)) [0 ..] items
+  )
   where
     owner = scopeActivationLabel (scopeActivation scope)
     first = scopeNextDeclarationSlot scope
@@ -446,13 +447,14 @@ installLocalDeclarationLayer
   -> Scope
 installLocalDeclarationLayer identity declarations parent = scope
   where
-    (allocated, occurrenceAt) = reserveDeclarationOccurrences (length declarations) parent
+    (allocated, allocatedDeclarations) = reserveDeclarationOccurrences declarations parent
     scope = allocated
       { scopeDependentDeclarationLayers = layer : remainingLayers }
     layer = DependentDeclarationLayer LocalDeclarationLayer identity Nothing (UncheckedDeclarations members)
-    members = zipWith
-      (\position -> ScopedDependentDeclaration (occurrenceAt position) scope)
-      [0 ..] declarations
+    members =
+      [ ScopedDependentDeclaration occ scope declaration
+      | (occ, declaration) <- allocatedDeclarations
+      ]
     remainingLayers = case identity of
       Nothing -> scopeDependentDeclarationLayers parent
       Just owned -> filter ((/= Just owned) . dependentDeclarationLayerIdentity)

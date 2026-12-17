@@ -41,7 +41,7 @@ import Evaluation.Map
   , makeAtlasExpansion
   , makeAtlasMap
   )
-import DatraTypes.Strings.Value (accessStringValue, emptyStringValue)
+import DatraTypes.Strings.Value (accessStringValue)
 import Evaluation.Construction (makeExplicit, makeFormulation)
 import Evaluation.Numerical (requireIntegerLimit)
 import Evaluation.Access.RangeSelection
@@ -238,17 +238,11 @@ accessFederationValues mapValue insertionValue =
       naturalRangeAccessResult selected
     Right (ClippedRangeSelectionAccess selectionRange) ->
       accessClippedRange mapValue selectionRange
-    Right EmptyFederationAccess -> emptySliceResult mapValue
+    Right EmptyFederationAccess -> finishAccess mapValue emptyInterpretedMap
     Right (SingletonFederationAccess insertion) ->
       case interpretedForm mapValue of
         NonEmptyStringForm text -> accessStringValue text insertion
         _ -> accessSingleton mapValue insertionValue insertion
-
-emptySliceResult :: InterpretedValue -> Either InterpretingError InterpretedValue
-emptySliceResult mapValue = case interpretedForm mapValue of
-  NonEmptyStringForm _ -> Right emptyStringValue
-  _ | isEmptyMap mapValue -> Right (withoutCanonicalValueWitness mapValue)
-  _ -> finishAccess mapValue emptyInterpretedMap
 
 accessSingleton
   :: InterpretedValue
@@ -318,7 +312,7 @@ accessClippedRange mapValue selectionRange =
   case clipDescribedRangeToOrderType
       (interpretedMapFinalOrderType (accessMapFor mapValue))
       (evaluatedDescribedRange selectionRange) of
-    Nothing -> emptySliceResult mapValue
+    Nothing -> finishAccess mapValue emptyInterpretedMap
     Just clipped -> do
       clippedRange <-
         RangeEvaluation.makeEvaluatedRangeAtWithPolicy

@@ -2,6 +2,7 @@
 -- pairwise disjointness proofs for canonical @val@ declarations.
 module Evaluation.ValueImage
   ( projectDeclarationSourceName
+  , projectDeclarationBranchText
   , projectDeclarationBranchDescriptor
   , presentCanonicalValue
   , canonicalRecoverValue
@@ -41,6 +42,7 @@ import Control.Monad (zipWithM)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST (Expression, SimpleIdentifierString (..))
+import DatraLanguage.SlotIndex (listSlotAt)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import Evaluation.Arguments
   ( argumentativeMapMembers
@@ -62,11 +64,11 @@ import DatraTypes.Strings.Internal.Template
   , compiledTemplateEvidence
   , compiledTemplateSegments
   , makeCompiledStringTemplate
+  , renderCompiledTemplate
   )
 import DatraTypes.Strings.Internal.Text
   ( fromByte
   , isSingleByte
-  , nonEmptyStringToText
   , toBytes
   )
 import DatraTypes.Strings.Value
@@ -151,18 +153,21 @@ projectDeclarationSourceName witness =
     (preparedDeclarationTemplate (sourceWitnessBranch witness))
     (sourceWitnessValues witness)
 
+projectDeclarationBranchText
+  :: PreparedDependentDeclaration
+  -> [String]
+  -> Either InterpretingError String
+projectDeclarationBranchText branch renderedValues =
+  renderCompiledTemplate
+    (\index _ -> maybe (Left AmbiguousStringTemplate) Right (listSlotAt index renderedValues))
+    (preparedDeclarationTemplate branch)
+
 projectDeclarationBranchDescriptor
   :: PreparedDependentDeclaration
   -> Either InterpretingError String
-projectDeclarationBranchDescriptor (LiteralDeclarationBranch literal) =
-  Right (nonEmptyStringToText literal)
-projectDeclarationBranchDescriptor (ParameterizedDeclarationBranch _ template) =
-  concat <$> traverse projectSegment (compiledTemplateSegments template)
-  where
-    projectSegment (CompiledTemplateLiteral literal) =
-      Right (nonEmptyStringToText literal)
-    projectSegment (CompiledTemplateCapture _ schema _) =
-      canonicalValueText schema
+projectDeclarationBranchDescriptor =
+  renderCompiledTemplate (\_ schema -> canonicalValueText schema)
+    . preparedDeclarationTemplate
 
 presentCanonicalValue
   :: DeclarationCanonicalEvidence

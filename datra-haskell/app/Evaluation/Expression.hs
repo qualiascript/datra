@@ -44,12 +44,13 @@ import Evaluation.Identifier (interpretIdentifierExpression)
 import Evaluation.Identifier qualified as Identifier
 import Evaluation.Scope
 import Evaluation.Scope.Contextual (extendContextualScope)
-import Evaluation.Scope.DependentDeclarations (buildDeclarationScope)
+import Evaluation.Scope.Frame (admitDeclarationFrame)
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
   , selectClosureDeclaration
   , selectRecursiveDeclaration
   )
+import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST
   ( DependentDeclaration
@@ -60,6 +61,7 @@ import DatraLanguage.AST
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , attachedFunctionSignature
+  , dependentDeclarationIsLet
   , functionTypeSignature
   , optionalIdentifierExpression
   )
@@ -116,33 +118,16 @@ dependentDeclarationFamilyValueForBindings
   -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
 dependentDeclarationFamilyValueForBindings identity bindings = do
-  proveDeclarationNames evalSchema provisional
-  let admitted =
-        [ let finalized = scoped { scopedDeclarationCapturedScope = admittedScope }
-              rawEvidence = declarationNameEvidenceFor evalSchema finalized
-              finalizedEvidence = rawEvidence
-                { declarationCanonicalEvidence =
-                    attachDeclarationCanonicalEvidence evalWithDeclarationOwner [] finalized finalizedEvidence
-                }
-          in (finalized, finalizedEvidence)
-        | scoped <- provisional
-        ]
-      admittedScope = allocated
-        { scopeDependentDeclarationLayers =
-            [dependentDeclarationLayer (AdmittedDeclarations admitted) | not (null admitted)]
-        }
+  (admitted, _) <- admitDeclarationFrame
+    (const id)
+    (proveDeclarationNames evalSchema)
+    (declarationNameEvidenceFor evalSchema)
+    (attachDeclarationCanonicalEvidence evalWithDeclarationOwner [])
+    (enterScope identity genericContinuationHandoff rootScope)
+    (map (True,) bindings)
   dependentDeclarationFamilyValue
-    (dependentDeclarationFamilyForScope [] (AdmittedDeclarations admitted))
+    (dependentDeclarationFamilyForScope [] admitted)
   where
-    base = enterScope identity genericContinuationHandoff rootScope
-    (allocated, occurrenceAt) = reserveDeclarationOccurrences (length bindings) base
-    provisional = zipWith
-      (\position -> ScopedDependentDeclaration (occurrenceAt position) provisionalScope)
-      [0 ..] bindings
-    provisionalScope = allocated
-      { scopeDependentDeclarationLayers =
-          [dependentDeclarationLayer (UncheckedDeclarations provisional) | not (null provisional)]
-      }
     evalSchema declaration index =
       let captured = scopedDependentDeclarationFamilyScope declaration
       in evalInScopeWith (scopeChildEvaluationIdentity index captured) captured []
@@ -265,13 +250,13 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
         conditionFlag <- booleanCondition actualCondition
         interpret (if conditionFlag then consequent else alternative)
     Addition left right ->
-      checkedBinary addValues left right
+      checkedBinary (addValuesWith (canonicalValueTextInScope scope)) left right
     Subtraction left right ->
-      checkedBinary subtractValues left right
+      checkedBinary (subtractValuesWith (canonicalValueTextInScope scope)) left right
     Plus operand -> checkedUnary plusValue operand
     Minus operand -> checkedUnary minusValue operand
     Multiplication left right ->
-      checkedBinary multiplyValues left right
+      checkedBinary (multiplyValuesWith (canonicalValueTextInScope scope)) left right
     Exponentiation base exponentValue ->
       checkedBinary exponentiateValues base exponentValue
     Equality left right -> checkedBinary equalValues left right
@@ -521,12 +506,15 @@ evaluateDeclarationScopeWithin
   -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
-evaluateDeclarationScopeWithin enclosing resolving =
-  buildDeclarationScope withThis
+evaluateDeclarationScopeWithin enclosing resolving entries =
+  snd <$> admitDeclarationFrame withThis
     (proveDeclarationNames evalSchema)
     (declarationNameEvidenceFor evalSchema)
     (attachDeclarationCanonicalEvidence evalWithDeclarationOwner resolving)
     enclosing
+    [ (dependentDeclarationIsLet entry, sourceDependentDeclarationBinding entry)
+    | entry <- entries
+    ]
   where
     evalSchema declaration index =
       let captured = scopedDependentDeclarationFamilyScope declaration

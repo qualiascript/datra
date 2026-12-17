@@ -22,7 +22,6 @@ module Evaluation.Value
   , makeFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
-  , functionSourcePresentation
   , EvaluatedFunction (..)
   , CompiledTemplateResult
   , NonEmptyStringLang
@@ -207,11 +206,9 @@ module Evaluation.Value
   , interpretedSemantics
   , interpretedIntegerRangeDescription
   , withIntegerRangeDescription
-  , interpretedValuePresentation
   , interpretedCanonicalValueWitness
   , interpretedFunctionInverse
   , withFunctionInverse
-  , withValuePresentation
   , interpretedDatraType
   , interpretedValueHasTotalMap
   , interpretedTypeIsTotal
@@ -219,7 +216,6 @@ module Evaluation.Value
   , interpretedSemanticResult
   , withInterpretedSemantics
   , withCanonicalValueWitness
-  , withoutCanonicalValueWitness
   , interpretedValueKind
   , interpretedStringTemplate
   , interpretedNamedMapView
@@ -264,7 +260,7 @@ import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( DeclarationModifier
   , DependentDeclaration
-  , Expression (DeclarationExpression)
+  , Expression
   , IdentifierExpression
   , SimpleIdentifierString (..)
   )
@@ -273,7 +269,6 @@ import DatraTypes.FunctionSource
   ( makeFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
-  , functionSourcePresentation
   )
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
@@ -576,15 +571,14 @@ evaluatedInputSemantics scoped = do
 
 makeFunctionValue :: EvaluatedFunction -> InterpretedValue
 makeFunctionValue function =
-  (makeInterpretedValue functionDatraType
+  makeInterpretedValue functionDatraType
     (FunctionForm function) NoInsertion emptyInterpretedMap
     (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
     IndeterminateInterpretedMapLength
     (FunctionSemantics (interpretedSemantics (functionDomain function))
       (interpretedSemantics (functionCodomain function))
       (Just canonicalSource)
-      (traverse evaluatedInputSemantics (functionSourceInputs function))))
-    { interpretedValuePresentation = ASTPresentation <$> functionSourcePresentation canonicalSource }
+      (traverse evaluatedInputSemantics (functionSourceInputs function)))
   where
     canonicalSource = retainedFunctionSource function
 
@@ -653,7 +647,7 @@ makePrimitiveFunctionBody
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
 makePrimitiveFunctionBody source body =
-  (makeInterpretedValue
+  makeInterpretedValue
     (primitiveDatraType PrimitiveFunctionBodyPrimitive)
     (FunctionForm implementation)
     NoInsertion
@@ -661,8 +655,7 @@ makePrimitiveFunctionBody source body =
     (SingletonAtlasMapFederation emptyInterpretedMap)
     TotalInterpretedMap
     IndeterminateInterpretedMapLength
-    (FunctionBodySemantics source))
-    { interpretedValuePresentation = ASTPresentation <$> functionSourcePresentation source }
+    (FunctionBodySemantics source)
   where
     implementation = EvaluatedFunction
       { functionDomain = anyTypeValue
@@ -797,16 +790,15 @@ makeDeclarationExpressionValue
   :: DependentDeclaration Expression Expression
   -> InterpretedValue
 makeDeclarationExpressionValue declaration =
-  withValuePresentation (ASTPresentation (DeclarationExpression declaration)) $
-    makeInterpretedValue
-      declarationExpressionDatraType
-      (DeclarationExpressionForm declaration)
-      NoInsertion
-      emptyInterpretedMap
-      (SingletonAtlasMapFederation emptyInterpretedMap)
-      TotalInterpretedMap
-      DefinedInterpretedMapLength
-      (DeclarationExpressionSemantics declaration)
+  makeInterpretedValue
+    declarationExpressionDatraType
+    (DeclarationExpressionForm declaration)
+    NoInsertion
+    emptyInterpretedMap
+    (SingletonAtlasMapFederation emptyInterpretedMap)
+    TotalInterpretedMap
+    DefinedInterpretedMapLength
+    (DeclarationExpressionSemantics declaration)
 
 -- | The Datra value denoting the family of all declaration expressions.
 declarationExpressionTypeValue :: InterpretedValue
@@ -1561,7 +1553,6 @@ data InterpretedValue = InterpretedValue
   , interpretedLengthable :: Maybe Lengthable
   , interpretedSemantics :: ValueSemantics
   , interpretedIntegerRangeDescription :: Maybe IntegerRangeDescription
-  , interpretedValuePresentation :: Maybe ValuePresentation
   , interpretedCanonicalValueWitness :: Maybe DeclarationCanonicalWitness
   , interpretedFunctionInverse :: Maybe (Either InterpretingError FunctionInverseProof)
   , interpretedScopeProtection :: Maybe ScopeProtection
@@ -1637,7 +1628,6 @@ makeInterpretedValue datraType form capability valueMap federation totality
         IndeterminateInterpretedMapLength -> Nothing
     , interpretedSemantics = semantics
     , interpretedIntegerRangeDescription = Nothing
-    , interpretedValuePresentation = Nothing
     , interpretedCanonicalValueWitness = Nothing
     , interpretedFunctionInverse = Nothing
     , interpretedScopeProtection = Nothing
@@ -2076,18 +2066,6 @@ withInterpretedSemantics
 withInterpretedSemantics semantics value = value
   { interpretedSemantics = semantics }
 
--- This is immutable capability attachment, not mutation of a shared runtime
--- value. Keeping the update here makes presentation ownership explicit and
--- prevents unrelated record reconstruction from inventing source text.
-withValuePresentation
-  :: ValuePresentation
-  -> InterpretedValue
-  -> InterpretedValue
-withValuePresentation presentation value = value
-  { interpretedValuePresentation = Just presentation
-  , interpretedCanonicalValueWitness = Nothing
-  }
-
 withIntegerRangeDescription
   :: IntegerRangeDescription
   -> InterpretedValue
@@ -2111,13 +2089,6 @@ withCanonicalValueWitness
   -> InterpretedValue
 withCanonicalValueWitness witness value = value
   { interpretedCanonicalValueWitness = Just witness
-  }
-
-withoutCanonicalValueWitness
-  :: InterpretedValue
-  -> InterpretedValue
-withoutCanonicalValueWitness value = value
-  { interpretedCanonicalValueWitness = Nothing
   }
 
 interpretedValueKind :: InterpretedValue -> InterpretedValueKind

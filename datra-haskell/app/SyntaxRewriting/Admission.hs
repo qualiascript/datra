@@ -42,9 +42,9 @@ import DatraTypes
   , interpretedDatraType
   , interpretedDeclarationExpression
   , isBlockCaptureTarget
-  , projectDeclarationSourceName
+  , projectDeclarationBranchText
+  , renderValuePresentation
   , selectValuePresentation
-  , withValuePresentation
   )
 import DatraTypes.Scope
   ( DeclarationOccurrence
@@ -143,17 +143,13 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
         _ -> Nothing
 
     foldCanonicalPresentation branchesByModifier baseValue modifiers = do
-      folded <- foldM applyStep baseValue (reverse modifiers)
-      selectPresentation folded
+      baseText <- renderValuePresentation <$> selectPresentation baseValue
+      rendered <- foldM applyStep baseText (reverse modifiers)
+      pure (DeclarationPresentation (SimpleIdentifierString rendered))
       where
-        applyStep currentValue modifier = do
+        applyStep currentText modifier = do
           branch <- lookup modifier branchesByModifier
-          rendered <- either (const Nothing) Just
-            (projectDeclarationSourceName (DeclarationSourceWitness 0 branch [currentValue]))
-          pure
-            (withValuePresentation
-              (DeclarationPresentation (SimpleIdentifierString rendered))
-              baseValue)
+          either (const Nothing) Just (projectDeclarationBranchText branch [currentText])
 
 data PendingCaptureAdmission
   = PendingBlockCaptureAdmission [RewriteDeclarationEffect]

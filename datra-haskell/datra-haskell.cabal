@@ -345,7 +345,6 @@ library
         Expedition
         DataTransformationMap
     other-modules:
-        StringInterpolation.SyntaxRegion
         PageElements.Internal
         Pagination.Internal
         Pagination.LiquidInternal
@@ -587,7 +586,6 @@ library datra-runtime
         Evaluation.Scope.Contextual
         Evaluation.Scope.Frame
         Evaluation.Scope.GenericProtection
-        Evaluation.Scope.DependentDeclarations
         Evaluation.Scope.Lookup
         Evaluation.Scope.Presentation
         Evaluation.Scope.Protection

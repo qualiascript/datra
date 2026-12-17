@@ -20,6 +20,7 @@ module Evaluation.Declaration
   ) where
 
 import Control.Monad (zipWithM)
+import Data.Either (partitionEithers)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isNothing)
 import DatraLanguage.AST
@@ -418,20 +419,8 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
           forward = selectForwardedDeclarationSyntax select caller
       case scopedDependentDeclarationValue scoped of
         Just _ | length slots == length captures -> do
-          let capturedSlots = zip slots captures
-          structural <- traverse (uncurry (prepareStructuralDeclarationCapture forward caller)) capturedSlots
-          let classify ((slot, capture), mStructural) = case mStructural of
-                Just (_, expressionValue)
-                  | isDeclarationExpressionTarget (preparedDependentSlotTarget slot)
-                  , Just decl <- dependentDeclaration expressionValue ->
-                      Right (slot, ValueCapture expressionValue (makeDeclarationExpressionValue decl))
-                Just (origin, expressionValue) ->
-                  Left (slot, origin, expressionValue)
-                Nothing ->
-                  Right (slot, capture)
-              classified = map classify (zip capturedSlots structural)
-              structuralArguments = [entry | Left entry <- classified]
-              semanticArguments = [entry | Right entry <- classified]
+          classified <- zipWithM (classifySlot forward) slots captures
+          let (structuralArguments, semanticArguments) = partitionEithers classified
           case structuralArguments of
             [] -> apply slots [] (map snd semanticArguments)
             _ -> do
@@ -445,6 +434,17 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
         _ -> apply slots [] captures
   where
     scoped = scopedDependentDeclarationBranchDeclaration selected
+    classifySlot forward slot capture = do
+      mStructural <- prepareStructuralDeclarationCapture forward caller slot capture
+      pure $ case mStructural of
+        Just (_, expressionValue)
+          | isDeclarationExpressionTarget (preparedDependentSlotTarget slot)
+          , Just decl <- dependentDeclaration expressionValue ->
+              Right (slot, ValueCapture expressionValue (makeDeclarationExpressionValue decl))
+        Just (origin, expressionValue) ->
+          Left (slot, origin, expressionValue)
+        Nothing ->
+          Right (slot, capture)
 
 evaluateSelectedDeclarationBranch
   :: DeclarationInterpreter

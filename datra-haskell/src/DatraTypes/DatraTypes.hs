@@ -19,7 +19,6 @@ module DatraTypes
   , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
-  , functionSourcePresentation
   , functionSourceClosedExpression
   , functionSourceClosedBlock
   , EvaluatedFunction (..)
@@ -95,9 +94,8 @@ module DatraTypes
   , InterpretedValue
   , ValuePresentation (..)
   , canonicalValueText
+  , presentValueWith
   , selectValuePresentation
-  , negateValuePresentation
-  , isNegatedPositiveInfinity
   , renderValuePresentation
   , EvaluationIdentity
   , rootEvaluationIdentity
@@ -146,6 +144,7 @@ module DatraTypes
   , withFunctionInverse
   , withCanonicalValueWitness
   , projectDeclarationSourceName
+  , projectDeclarationBranchText
   , projectDeclarationBranchDescriptor
   , presentCanonicalValue
   , canonicalRecoverValue
@@ -166,6 +165,7 @@ module DatraTypes
   , orderedProductSlotInverter
   , stringTemplateSlotInverter
   , numericalSlotInverter
+  , numericalSlotInverterWith
   , composeInverseSlotInverter
   , finalizeBranchSlotInverter
   , finalizeFunctionSlotInverter
@@ -256,10 +256,13 @@ module DatraTypes
   , formulationValue
   , skipValue
   , addValues
+  , addValuesWith
   , subtractValues
+  , subtractValuesWith
   , plusValue
   , minusValue
   , multiplyValues
+  , multiplyValuesWith
   , exponentiateValues
   , compareIntegerLimitValues
   , ordinalSumValues
@@ -372,7 +375,6 @@ module DatraTypes
   , contextuallySpecifyValues
   , identifierNameLanguage
   , interpretedValueKind
-  , withValuePresentation
   , interpretedStringTemplate
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
@@ -451,6 +453,7 @@ import Evaluation.Either
   )
 import Evaluation.ValueImage
   ( projectDeclarationSourceName
+  , projectDeclarationBranchText
   , projectDeclarationBranchDescriptor
   , presentCanonicalValue
   , canonicalRecoverValue
@@ -471,6 +474,7 @@ import Evaluation.ValueImage
   , orderedProductSlotInverter
   , stringTemplateSlotInverter
   , numericalSlotInverter
+  , numericalSlotInverterWith
   , composeInverseSlotInverter
   , finalizeBranchSlotInverter
   , finalizeFunctionSlotInverter
@@ -518,9 +522,8 @@ import Evaluation.Optional
   )
 import Evaluation.Presentation
   ( canonicalValueText
+  , presentValueWith
   , selectValuePresentation
-  , negateValuePresentation
-  , isNegatedPositiveInfinity
   , renderValuePresentation
   )
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
@@ -538,7 +541,6 @@ import DatraTypes.FunctionSource
   , contextualFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
-  , functionSourcePresentation
   , functionSourceClosedExpression
   , functionSourceClosedBlock
   )
@@ -604,6 +606,7 @@ import Evaluation.Overload
   )
 import Evaluation.Numerical
   ( addValues
+  , addValuesWith
   , compareIntegerLimitValues
   , ConstantNumericalOperation (..)
   , IntegerLimit (..)
@@ -613,10 +616,12 @@ import Evaluation.Numerical
   , requireFiniteInteger
   , requireNaturalExponent
   , subtractValues
+  , subtractValuesWith
   , plusValue
   , minusValue
   , exponentiateValues
   , multiplyValues
+  , multiplyValuesWith
   )
 import Evaluation.Ordinal
   ( ordinalSumValues
@@ -825,7 +830,6 @@ import Evaluation.Value
   , interpretedCanonicalValueWitness
   , interpretedFunctionInverse
   , withFunctionInverse
-  , withValuePresentation
   , withCanonicalValueWitness
   , interpretedNamedMapView
   , interpretedDependentDeclarationFamily

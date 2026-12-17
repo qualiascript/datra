@@ -1,10 +1,9 @@
 -- | Sole scope-indexed canonical presentation authority in @datra-runtime@.
 --
--- Recovers canonical source presentations for evaluated values from the live
--- lexical 'Scope' using each non-@rule@ declaration's
--- 'DeclarationCanonicalEvidence' and 'presentCanonicalValue'. Keeps shadowing,
--- laziness, privacy, and @-Infinity@ negation rules in one module so callers
--- never add ad-hoc presentation fallbacks.
+-- Supplies scope recovery (via each non-@rule@ declaration's
+-- 'DeclarationCanonicalEvidence' and 'presentCanonicalValue') and algebraic
+-- unary negation (via 'minusValue') to 'presentValueWith'. Keeps shadowing,
+-- laziness, and privacy rules in one place with zero value-kind special cases.
 module Evaluation.Scope.Presentation
   ( presentValueInScope
   , canonicalValueTextInScope
@@ -19,14 +18,14 @@ import DatraTypes
   ( Decision (DecisionProved)
   , DeclarationNameEvidence (..)
   , InterpretedValue
-  , InterpretingError (TemporaryCanonicalPresentationUnavailable)
+  , InterpretingError
   , ValuePresentation (DeclarationPresentation)
-  , isNegatedPositiveInfinity
-  , negateValuePresentation
-  , positiveInfinityValue
+  , compareIntegerLimitValues
+  , minusValue
+  , naturalValue
   , presentCanonicalValue
+  , presentValueWith
   , renderValuePresentation
-  , selectValuePresentation
   )
 import DatraTypes.Scope
   ( DeclarationLayerImportPolicy (LocalDeclarationLayer)
@@ -44,13 +43,8 @@ presentValueInScope
   :: Scope
   -> InterpretedValue
   -> Either InterpretingError ValuePresentation
-presentValueInScope scope value = case selectValuePresentation value of
-  Right presentation -> Right presentation
-  Left unavailable@(TemporaryCanonicalPresentationUnavailable _) ->
-    case recoverPresentationInScope scope value of
-      Just presentation -> Right presentation
-      Nothing -> Left unavailable
-  Left failure -> Left failure
+presentValueInScope scope =
+  presentValueWith (recoverDirectInScope scope) tryNegatedPositive
 
 canonicalValueTextInScope
   :: Scope
@@ -59,14 +53,11 @@ canonicalValueTextInScope
 canonicalValueTextInScope scope =
   fmap renderValuePresentation . presentValueInScope scope
 
-recoverPresentationInScope :: Scope -> InterpretedValue -> Maybe ValuePresentation
-recoverPresentationInScope scope value =
-  recoverDirectInScope scope value <|> recoverNegatedInfinity
-  where
-    recoverNegatedInfinity
-      | isNegatedPositiveInfinity value =
-          negateValuePresentation <$> recoverDirectInScope scope positiveInfinityValue
-      | otherwise = Nothing
+tryNegatedPositive :: InterpretedValue -> Maybe InterpretedValue
+tryNegatedPositive value
+  | compareIntegerLimitValues value (naturalValue 0) == Right LT =
+      either (const Nothing) Just (minusValue value)
+  | otherwise = Nothing
 
 recoverDirectInScope :: Scope -> InterpretedValue -> Maybe ValuePresentation
 recoverDirectInScope scope value =

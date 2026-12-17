@@ -46,8 +46,7 @@ import Evaluation.Scope
   )
 import DatraLanguage.SlotIndex (zeroSlot)
 import StringInterpolation
-  ( CaptureSlot
-  , DeclarativeCapture (..)
+  ( DeclarativeCapture (..)
   , DependentSlot (..)
   , captureSlotOrdinal
   , declarationBranchApplication

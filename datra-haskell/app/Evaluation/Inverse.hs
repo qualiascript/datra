@@ -56,6 +56,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationScope
   )
+import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Numeric.Natural (Natural)
 
 -- | Build a lazy 'FunctionInverseProof' for a source function block.
@@ -83,7 +84,7 @@ deriveFunctionInverse evaluate captured resolving insertionId generics parameter
             [] -> [prepareDependentSlot Nothing inputDomain]
             _ -> [prepareDependentSlot (Just name) domain | (name, domain) <- parameters]
           evaluateStatic = evaluate (scopeChildIdentity 0) captured resolving
-      analyzed <- analyzeExpressionInverter slots evaluateStatic
+      analyzed <- analyzeExpressionInverter captured slots evaluateStatic
         (resolveBranchInverse Nothing captured) result
       case analyzed of
         Just inverter -> do
@@ -185,7 +186,7 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
           rhsVal <- evaluateStatic impl
           proveEvaluatedPayload rhsVal
       | otherwise = do
-          analyzed <- analyzeExpressionInverter captures evaluateStatic
+          analyzed <- analyzeExpressionInverter captured captures evaluateStatic
             (resolveBranchInverse (Just occurrence) captured) impl
           case analyzed of
             Just inverter -> do
@@ -202,12 +203,13 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
 --------------------------------------------------------------------------------
 
 analyzeExpressionInverter
-  :: [PreparedDependentSlot]
+  :: Scope
+  -> [PreparedDependentSlot]
   -> (Expression -> Either InterpretingError InterpretedValue)
   -> (DeclarationBranchReference Expression -> Either InterpretingError (Maybe FunctionInverseEvidence))
   -> Expression
   -> Either InterpretingError (Maybe BranchSlotInverter)
-analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
+analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go expr
   where
     captureNames = slotNameSet slots
     slotByName :: Map String (Natural, PreparedDependentSlot)
@@ -345,7 +347,7 @@ analyzeExpressionInverter slots evaluateStatic resolveBranch expr = go expr
       mInner <- go innerExpr
       case mInner of
         Nothing -> Right Nothing
-        Just innerInv -> numericalSlotInverter op innerInv
+        Just innerInv -> numericalSlotInverterWith (canonicalValueTextInScope captured) op innerInv
 
     applyNumericConstOp mkOp constExpr innerExpr = do
       constVal <- evaluateStatic constExpr
@@ -366,7 +368,7 @@ resolveBranchInverse activeOccurrence scope reference =
           then Right Nothing
           else case scopedDependentDeclarationBranchEvidence selected >>= declarationCanonicalEvidence of
             Nothing -> Right Nothing
-            Just evidenceEither -> Right . Just . declarationCanonicalInverse <$> evidenceEither
+            Just evidenceEither -> Just . declarationCanonicalInverse <$> evidenceEither
   where
     resolveTarget = resolveStaticDeclarationBranch reference scope
 
