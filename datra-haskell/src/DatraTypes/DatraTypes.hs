@@ -165,7 +165,6 @@ module DatraTypes
   , orderedProductSlotInverter
   , stringTemplateSlotInverter
   , numericalSlotInverter
-  , numericalSlotInverterWith
   , composeInverseSlotInverter
   , finalizeBranchSlotInverter
   , finalizeFunctionSlotInverter
@@ -256,13 +255,10 @@ module DatraTypes
   , formulationValue
   , skipValue
   , addValues
-  , addValuesWith
   , subtractValues
-  , subtractValuesWith
   , plusValue
   , minusValue
   , multiplyValues
-  , multiplyValuesWith
   , exponentiateValues
   , compareIntegerLimitValues
   , ordinalSumValues
@@ -474,7 +470,6 @@ import Evaluation.ValueImage
   , orderedProductSlotInverter
   , stringTemplateSlotInverter
   , numericalSlotInverter
-  , numericalSlotInverterWith
   , composeInverseSlotInverter
   , finalizeBranchSlotInverter
   , finalizeFunctionSlotInverter
@@ -606,7 +601,6 @@ import Evaluation.Overload
   )
 import Evaluation.Numerical
   ( addValues
-  , addValuesWith
   , compareIntegerLimitValues
   , ConstantNumericalOperation (..)
   , IntegerLimit (..)
@@ -616,12 +610,10 @@ import Evaluation.Numerical
   , requireFiniteInteger
   , requireNaturalExponent
   , subtractValues
-  , subtractValuesWith
   , plusValue
   , minusValue
   , exponentiateValues
   , multiplyValues
-  , multiplyValuesWith
   )
 import Evaluation.Ordinal
   ( ordinalSumValues

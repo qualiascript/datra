@@ -347,7 +347,7 @@ analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go 
       mInner <- go innerExpr
       case mInner of
         Nothing -> Right Nothing
-        Just innerInv -> numericalSlotInverterWith (canonicalValueTextInScope captured) op innerInv
+        Just innerInv -> numericalSlotInverter (canonicalValueTextInScope captured) op innerInv
 
     applyNumericConstOp mkOp constExpr innerExpr = do
       constVal <- evaluateStatic constExpr

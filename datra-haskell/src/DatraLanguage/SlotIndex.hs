@@ -2,34 +2,20 @@
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
 
 -- | Opaque phantom-tagged zero-based slot indices and smart-constructed
--- non-empty spans. Tags prevent mixing unrelated index domains (capture slots,
--- token positions, branch ordinals) and centralize safe list indexing.
+-- non-empty spans, preventing domain mixups and centralizing safe indexing.
 module DatraLanguage.SlotIndex
-  ( SlotIndex
-  , SlotSpan
-  , zeroSlot
-  , nextSlot
-  , advanceSlot
-  , slotOffset
-  , slotDelta
-  , slotSpanStart
-  , slotSpanEnd
-  , makeSlotSpan
-  , slotSpanCovers
-  , subSlotSpan
-  , indexedSlots
-  , listSlotAt
+  ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, slotOffset, slotDelta
+  , slotSpanStart, slotSpanEnd, makeSlotSpan, slotSpanCovers, subSlotSpan
+  , indexedSlots, listSlotAt
   ) where
 
 import Data.List (genericDrop)
 import Data.Maybe (listToMaybe)
 
--- | Opaque zero-based non-negative slot index tagged by domain @tag@.
 newtype SlotIndex tag = SlotIndex Int
   deriving stock (Eq, Ord, Show)
   deriving newtype (Enum)
 
--- | Strictly non-empty half-open span @[slotSpanStart, slotSpanEnd)@.
 data SlotSpan tag = SlotSpan
   { slotSpanStart :: !(SlotIndex tag)
   , slotSpanEnd :: !(SlotIndex tag)
@@ -62,17 +48,12 @@ slotSpanCovers :: Int -> SlotSpan tag -> Bool
 slotSpanCovers totalWidth (SlotSpan (SlotIndex lo) (SlotIndex hi)) =
   lo == 0 && hi == totalWidth
 
-subSlotSpan
-  :: SlotSpan tag
-  -> SlotIndex tag
-  -> SlotIndex tag
-  -> Maybe (SlotSpan tag)
+subSlotSpan :: SlotSpan tag -> SlotIndex tag -> SlotIndex tag -> Maybe (SlotSpan tag)
 subSlotSpan (SlotSpan (SlotIndex lo) (SlotIndex hi)) (SlotIndex childOffset) (SlotIndex childEnd)
   | hi <= childOffset || lo >= childEnd = Nothing
-  | otherwise =
-      let localStart = if lo <= childOffset then 0 else lo - childOffset
-          localEnd = min hi childEnd - childOffset
-      in makeSlotSpan (SlotIndex localStart) (SlotIndex localEnd)
+  | otherwise = makeSlotSpan
+      (SlotIndex (if lo <= childOffset then 0 else lo - childOffset))
+      (SlotIndex (min hi childEnd - childOffset))
 
 indexedSlots :: [a] -> [(SlotIndex tag, a)]
 indexedSlots = zip (map SlotIndex [0 ..])

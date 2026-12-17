@@ -250,13 +250,13 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
         conditionFlag <- booleanCondition actualCondition
         interpret (if conditionFlag then consequent else alternative)
     Addition left right ->
-      checkedBinary (addValuesWith (canonicalValueTextInScope scope)) left right
+      checkedBinary (addValues (canonicalValueTextInScope scope)) left right
     Subtraction left right ->
-      checkedBinary (subtractValuesWith (canonicalValueTextInScope scope)) left right
+      checkedBinary (subtractValues (canonicalValueTextInScope scope)) left right
     Plus operand -> checkedUnary plusValue operand
     Minus operand -> checkedUnary minusValue operand
     Multiplication left right ->
-      checkedBinary (multiplyValuesWith (canonicalValueTextInScope scope)) left right
+      checkedBinary (multiplyValues (canonicalValueTextInScope scope)) left right
     Exponentiation base exponentValue ->
       checkedBinary exponentiateValues base exponentValue
     Equality left right -> checkedBinary equalValues left right

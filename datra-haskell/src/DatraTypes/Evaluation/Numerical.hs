@@ -1,13 +1,10 @@
 -- | Checked finite numerical coercions and arithmetic for evaluated values.
 module Evaluation.Numerical
   ( addValues
-  , addValuesWith
   , subtractValues
-  , subtractValuesWith
   , plusValue
   , minusValue
   , multiplyValues
-  , multiplyValuesWith
   , exponentiateValues
   , compareIntegerLimitValues
   , IntegerLimit (..)
@@ -24,7 +21,6 @@ module Evaluation.Numerical
   , ConstantNumericalAnalysis (..)
   , analyzeConstantNumericalOperation
   , numericalOperationImpossibleError
-  , numericalOperationImpossibleErrorWith
   ) where
 
 import DatraOrdinal
@@ -41,7 +37,6 @@ import Evaluation.Construction
   , makeFormulation
   , makeInteger
   )
-import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Value
 import IntegerRange.Interval (IntegerRangeTarget (..))
 import NaturalRange qualified
@@ -61,17 +56,11 @@ import SuperEllipsisInsertion (fullSomeSuperEllipsisInsertion)
 type ValuePresenter = InterpretedValue -> Either InterpretingError String
 
 addValues
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-addValues = addValuesWith canonicalValueText
-
-addValuesWith
   :: ValuePresenter
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-addValuesWith present left right = do
+addValues present left right = do
   case (integerLimitProjection left, integerLimitProjection right) of
     (Just leftLimit, Just rightLimit) ->
       addIntegerLimits present left right leftLimit rightLimit
@@ -85,17 +74,11 @@ addValuesWith present left right = do
           (addNumericalDenotations leftValue rightValue))
 
 subtractValues
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-subtractValues = subtractValuesWith canonicalValueText
-
-subtractValuesWith
   :: ValuePresenter
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-subtractValuesWith present left right = do
+subtractValues present left right = do
   leftValue <- requireIntegerLimit left
   rightValue <- requireIntegerLimit right
   addIntegerLimits present
@@ -117,17 +100,11 @@ minusValue value =
     <$> requireIntegerLimit value
 
 multiplyValues
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-multiplyValues = multiplyValuesWith canonicalValueText
-
-multiplyValuesWith
   :: ValuePresenter
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-multiplyValuesWith present left right = do
+multiplyValues present left right = do
   case (integerLimitProjection left, integerLimitProjection right) of
     (Just leftLimit, Just rightLimit) ->
       multiplyIntegerLimits present left right leftLimit rightLimit
@@ -172,9 +149,9 @@ addIntegerLimits
   -> IntegerLimit
   -> Either InterpretingError InterpretedValue
 addIntegerLimits present leftValue rightValue PositiveInfinity NegativeInfinity =
-  numericalOperationImpossibleErrorWith present leftValue rightValue
+  numericalOperationImpossibleError present leftValue rightValue
 addIntegerLimits present leftValue rightValue NegativeInfinity PositiveInfinity =
-  numericalOperationImpossibleErrorWith present leftValue rightValue
+  numericalOperationImpossibleError present leftValue rightValue
 addIntegerLimits _ _ _ PositiveInfinity _ =
   Right (makeIntegerLimit PositiveInfinity)
 addIntegerLimits _ _ _ _ PositiveInfinity =
@@ -194,13 +171,13 @@ multiplyIntegerLimits
   -> IntegerLimit
   -> Either InterpretingError InterpretedValue
 multiplyIntegerLimits present leftValue rightValue (FiniteInteger 0) PositiveInfinity =
-  numericalOperationImpossibleErrorWith present leftValue rightValue
+  numericalOperationImpossibleError present leftValue rightValue
 multiplyIntegerLimits present leftValue rightValue (FiniteInteger 0) NegativeInfinity =
-  numericalOperationImpossibleErrorWith present leftValue rightValue
+  numericalOperationImpossibleError present leftValue rightValue
 multiplyIntegerLimits present leftValue rightValue PositiveInfinity (FiniteInteger 0) =
-  numericalOperationImpossibleErrorWith present leftValue rightValue
+  numericalOperationImpossibleError present leftValue rightValue
 multiplyIntegerLimits present leftValue rightValue NegativeInfinity (FiniteInteger 0) =
-  numericalOperationImpossibleErrorWith present leftValue rightValue
+  numericalOperationImpossibleError present leftValue rightValue
 multiplyIntegerLimits _ _ _ (FiniteInteger left) (FiniteInteger right) =
   Right (makeInteger (left * right))
 multiplyIntegerLimits _ _ _ left right =
@@ -210,18 +187,11 @@ multiplyIntegerLimits _ _ _ left right =
       else NegativeInfinity))
 
 numericalOperationImpossibleError
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError value
-numericalOperationImpossibleError =
-  numericalOperationImpossibleErrorWith canonicalValueText
-
-numericalOperationImpossibleErrorWith
   :: ValuePresenter
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError value
-numericalOperationImpossibleErrorWith present left right = do
+numericalOperationImpossibleError present left right = do
   leftPresentation <- present left
   rightPresentation <- present right
   Left (NumericalOperationImpossible

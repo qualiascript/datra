@@ -23,7 +23,6 @@ module Evaluation.ValueImage
   , orderedProductSlotInverter
   , stringTemplateSlotInverter
   , numericalSlotInverter
-  , numericalSlotInverterWith
   , composeInverseSlotInverter
   , finalizeBranchSlotInverter
   , finalizeFunctionSlotInverter
@@ -106,7 +105,7 @@ import Evaluation.Numerical
   , analyzeConstantNumericalOperation
   , integerLimitProjection
   , makeIntegerLimit
-  , numericalOperationImpossibleErrorWith
+  , numericalOperationImpossibleError
   , requireFiniteInteger
   )
 import Evaluation.OrdinalIndexedFamily
@@ -518,17 +517,11 @@ stringTemplateSlotInverter (ParameterizedTemplate compiled) = do
 -- | Invert or classify a unary/constant-operand numerical operation using the
 -- single authority in 'Evaluation.Numerical.analyzeConstantNumericalOperation'.
 numericalSlotInverter
-  :: ConstantNumericalOperation
-  -> BranchSlotInverter
-  -> Either InterpretingError (Maybe BranchSlotInverter)
-numericalSlotInverter = numericalSlotInverterWith canonicalValueText
-
-numericalSlotInverterWith
   :: (InterpretedValue -> Either InterpretingError String)
   -> ConstantNumericalOperation
   -> BranchSlotInverter
   -> Either InterpretingError (Maybe BranchSlotInverter)
-numericalSlotInverterWith present op inner =
+numericalSlotInverter present op inner =
   let domain = descriptorCodomain (branchSlotDescriptor inner)
   in case analyzeConstantNumericalOperation op domain of
     NumericalOperationBijection forward inverse ->
@@ -546,7 +539,7 @@ numericalSlotInverterWith present op inner =
     NumericalOperationConstant constant ->
       Right (Just (constantSlotInverter (makeIntegerLimit constant)))
     NumericalOperationImpossibleForDomain leftVal rightVal ->
-      numericalOperationImpossibleErrorWith present leftVal rightVal
+      numericalOperationImpossibleError present leftVal rightVal
     NumericalOperationUndecidable ->
       Right Nothing
 

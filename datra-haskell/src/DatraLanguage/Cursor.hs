@@ -1,37 +1,19 @@
 {-# LANGUAGE DeriveTraversable #-}
 
--- | Pure structural cursors over sequences:
---   * 'Zipper': element-focused $O(n)$ neighbor view with shared tails.
---   * 'BoundaryCursor': opaque position between elements carrying a monotonic
---     'SlotIndex' so spans and prefix/suffix splits cannot drift out of bounds.
+-- | Pure structural cursors: $O(n)$ element-focused 'Zipper' and opaque
+-- 'BoundaryCursor' carrying a monotonic 'SlotIndex'.
 module DatraLanguage.Cursor
-  ( Zipper (..)
-  , zipperPositions
-  , zipperPositionsFrom
-  , BoundaryCursor
-  , cursorStart
-  , cursorEnd
-  , cursorFinished
-  , cursorLater
-  , cursorSplits
-  , cursorConsumeWith
-  , cursorTrimmedSpan
+  ( Zipper (..), zipperPositions, zipperPositionsFrom
+  , BoundaryCursor, cursorStart, cursorEnd, cursorFinished
+  , cursorLater, cursorSplits, cursorConsumeWith, cursorTrimmedSpan
   ) where
 
 import Data.List (dropWhileEnd, tails)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.SlotIndex
-  ( SlotIndex
-  , SlotSpan
-  , advanceSlot
-  , makeSlotSpan
-  , nextSlot
-  , slotDelta
-  , zeroSlot
-  )
+  ( SlotIndex, SlotSpan, advanceSlot, makeSlotSpan, nextSlot, slotDelta, zeroSlot )
 
--- | Element-focused list zipper with reversed left neighbors and shared right tail.
 data Zipper a = Zipper
   { zipperLeftRev :: ![a]
   , zipperFocus :: !a
@@ -43,16 +25,11 @@ zipperPositions :: [a] -> [Zipper a]
 zipperPositions = zipperPositionsFrom []
 
 zipperPositionsFrom :: [a] -> [a] -> [Zipper a]
-zipperPositionsFrom = go
-  where
-    go _ [] = []
-    go leftRev (focus : rest) = Zipper leftRev focus rest : go (focus : leftRev) rest
+zipperPositionsFrom _ [] = []
+zipperPositionsFrom leftRev (focus : rest) =
+  Zipper leftRev focus rest : zipperPositionsFrom (focus : leftRev) rest
 
--- | Opaque boundary cursor between elements of a sequence.
-data BoundaryCursor tag a = BoundaryCursor
-  { boundaryIndex :: !(SlotIndex tag)
-  , boundaryRemaining :: ![a]
-  }
+data BoundaryCursor tag a = BoundaryCursor !(SlotIndex tag) ![a]
   deriving (Eq, Show)
 
 cursorStart :: [a] -> BoundaryCursor tag a
@@ -62,7 +39,7 @@ cursorEnd :: [a] -> BoundaryCursor tag a
 cursorEnd items = BoundaryCursor (advanceSlot (length items) zeroSlot) []
 
 cursorFinished :: BoundaryCursor tag a -> Bool
-cursorFinished = null . boundaryRemaining
+cursorFinished (BoundaryCursor _ remaining) = null remaining
 
 cursorLater :: BoundaryCursor tag a -> [BoundaryCursor tag a]
 cursorLater (BoundaryCursor offset remaining) =
@@ -72,8 +49,7 @@ cursorSplits :: [a] -> [([a], [a])]
 cursorSplits = go []
   where
     go prefixRev [] = [(reverse prefixRev, [])]
-    go prefixRev suffix@(x : xs) =
-      (reverse prefixRev, suffix) : go (x : prefixRev) xs
+    go prefixRev suffix@(x : xs) = (reverse prefixRev, suffix) : go (x : prefixRev) xs
 
 cursorConsumeWith
   :: (pat -> a -> Bool)
@@ -99,5 +75,4 @@ cursorTrimmedSpan isNoise (BoundaryCursor start remaining) (BoundaryCursor end _
       leading = length (takeWhile isNoise slice)
       trimmed = dropWhileEnd isNoise (drop leading slice)
       trimmedStart = advanceSlot leading start
-      trimmedEnd = advanceSlot (length trimmed) trimmedStart
-  makeSlotSpan trimmedStart trimmedEnd
+  makeSlotSpan trimmedStart (advanceSlot (length trimmed) trimmedStart)

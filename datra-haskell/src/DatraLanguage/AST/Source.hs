@@ -1,7 +1,6 @@
 -- | Source rendering for retained, unevaluated block specifications.
 module DatraLanguage.AST.Source
   ( renderSourceExpression
-  , sourceOperatorSpelling
   ) where
 
 import Data.List (intercalate)
@@ -29,9 +28,6 @@ import DatraLanguage.Pretty
 
 renderSourceExpression :: Expression -> String
 renderSourceExpression = sourceExpression 0 . lowerExpression
-
-sourceOperatorSpelling :: AST.Operator -> String
-sourceOperatorSpelling = AST.operatorPreferredSymbol
 
 -- Parenthesize nested operations conservatively, while leaving each block
 -- entry and the yield expression readable at their own expression boundary.
@@ -80,17 +76,13 @@ sourceExpression context expression =
       (source 0 left <> spaced AST.SequentialOperator <> source 0 right)
     MapConcatenation left (AtlasMap []) -> wrapped 10
       (source 10 left <> op AST.ConcatenationOperator)
-    MapConcatenation left right -> binary 2 (op AST.ConcatenationOperator) left right
     MapSpecification given (DependentArgument name annotation) ->
       let (writtenName, optionalName) = dependentArgumentNameSource name
       in dependentArgument writtenName optionalName annotation (Just given)
-    MapSpecification left right -> binary 1 (op AST.SpecificationOperator) left right
     ReverseMapSpecification target sourceOperand ->
       source context (MapSpecification sourceOperand target)
-    Overload left right -> binary 1 (op AST.OverloadOperator) left right
     ReverseOverload supplied defaults ->
       binary 1 (op AST.OverloadOperator) defaults supplied
-    SafeOverload left right -> binary 1 (op AST.SafeOverloadOperator) left right
     ReverseSafeOverload supplied defaults ->
       binary 1 (op AST.SafeOverloadOperator) defaults supplied
     Conditional condition yes no -> wrapped 0
@@ -100,19 +92,8 @@ sourceExpression context expression =
           <> sourceSpace <> reservedWord Reserved.ElseWord
           <> sourceSpace <> source 0 no
       )
-    MaybeThen optional branch -> binary 1 (op AST.MaybeThenOperator) optional branch
-    EitherType left right -> binary 3 (op AST.EitherOperator) left right
-    Equality left right -> binary 6 (op AST.EqualityOperator) left right
-    Inequality left right -> binary 6 (op AST.InequalityOperator) left right
-    LessThan left right -> binary 6 (op AST.LessThanOperator) left right
-    LessThanOrEqual left right -> binary 6 (op AST.LessThanOrEqualOperator) left right
-    GreaterThan left right -> binary 6 (op AST.GreaterThanOperator) left right
-    GreaterThanOrEqual left right -> binary 6 (op AST.GreaterThanOrEqualOperator) left right
-    Addition left right -> binary 7 (op AST.AdditionOperator) left right
-    Subtraction left right -> binary 7 (op AST.SubtractionOperator) left right
     Multiplication left right -> wrapped 8
       (multiplicand left <> spaced AST.MultiplicationOperator <> multiplicand right)
-    Exponentiation left right -> binary 9 (op AST.ExponentiationOperator) left right
     Plus operand -> unary (op AST.AdditionOperator) operand
     Minus operand -> unary (op AST.MinusOperator) operand
     Coalization operand ->
@@ -134,24 +115,17 @@ sourceExpression context expression =
     -- precedence are still parenthesized by their own renderer.
     MapAccess operand position -> wrapped 10
       (source 10 operand <> delimit OpenBracket CloseBracket (source 0 position))
-    SuperEllipsisRange left right -> binary 9 (op AST.RangeOperator) left right
     SuperEllipsisRangePlus operand -> source 11 operand <> op AST.RangePlusOperator
     SuperEllipsisRangeMinus operand -> source 11 operand <> op AST.RangeMinusOperator
     StringTemplate body -> renderStringTemplate
       (source 0) compactExpressionStringInterpolation
       (NonEmpty.toList (stringTemplateBodySegments body))
     IdentifierExpression operand -> identifierExpressionSource operand
+    _ | Just (operator, _, left, right) <- infixExpressionParts expression
+      , Just precedence <- binaryPrecedence operator ->
+          binary precedence (op operator) left right
     -- Atomic AST notation is also its source notation.
-    EllipsisNatural _ -> atom
-    EllipsisLiteral -> atom
-    Skip -> atom
-    AsciiStringLiteral _ -> atom
-    NothingLiteral -> atom
-    AnyType -> atom
-    NaturalType -> atom
-    IntegerType -> atom
-    BooleanLiteral _ -> atom
-    BooleanType -> atom
+      | otherwise -> atom
   where
     source = sourceExpression
     atom = renderLoweredExpression expression
@@ -222,7 +196,25 @@ sourceExpression context expression =
     declarationHeadSource (IdentifierExpressionBody body) = scopeSelectorSource body
     argumentMembers = intercalate (spaced AST.SequentialOperator) . map (source 0)
 
-    op = sourceOperatorSpelling
+    op = AST.operatorPreferredSymbol
+    binaryPrecedence operator = case operator of
+      AST.SpecificationOperator -> Just 1
+      AST.OverloadOperator -> Just 1
+      AST.SafeOverloadOperator -> Just 1
+      AST.MaybeThenOperator -> Just 1
+      AST.ConcatenationOperator -> Just 2
+      AST.EitherOperator -> Just 3
+      AST.EqualityOperator -> Just 6
+      AST.InequalityOperator -> Just 6
+      AST.LessThanOperator -> Just 6
+      AST.LessThanOrEqualOperator -> Just 6
+      AST.GreaterThanOperator -> Just 6
+      AST.GreaterThanOrEqualOperator -> Just 6
+      AST.AdditionOperator -> Just 7
+      AST.SubtractionOperator -> Just 7
+      AST.ExponentiationOperator -> Just 9
+      AST.RangeOperator -> Just 9
+      _ -> Nothing
     spaced operator = sourceSpace <> op operator <> sourceSpace
     delimit opening closing body =
       delimiterText opening <> body <> delimiterText closing
