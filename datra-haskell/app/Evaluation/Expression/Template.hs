@@ -36,7 +36,7 @@ prepareTemplateNameInverse scope template = do
   recover <- maybe (Left AmbiguousStringTemplate) Right
     (Strings.compiledTemplatePositions evidence)
   pure (PreparedTemplateNameInverse
-    (ordinalIndexedProductOrderType family)
+    (ordinalFamilyOrderType family)
     (Strings.stringFederationLang (Strings.compiledTemplateImage evidence))
     (recover . Just))
 

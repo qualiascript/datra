@@ -4,7 +4,23 @@
 -- Constructors stay internal; the public 'DatraTypes' module exposes only the
 -- observations and checked operations needed by the AST interpreter.
 module Evaluation.Value
-  ( SyntaxCategory (..)
+  ( AtlasPageCountTag
+  , AtlasPageCount
+  , emptyAtlasPages
+  , singleAtlasPage
+  , flatAtlasPages
+  , nestAtlasPages
+  , isEmptyPages
+  , isFlatAtlasPages
+  , atlasPageCount
+  , FormulationLevelTag
+  , FormulationLevel
+  , dotFormulationLevel
+  , naturalFormulationLevel
+  , isNaturalFormulationLevel
+  , formulationLevelFromNatural
+  , formulationLevelNumber
+  , SyntaxCategory (..)
   , IntegerRangeKind (..)
   , PrimitiveType (..)
   , DatraType
@@ -104,7 +120,7 @@ module Evaluation.Value
   , ValuePresentation (..)
   , SomeSuperEllipsisInsertion
   , InsertionCapability (..)
-  , OrdinalOrderedValues (..)
+  , OrdinalSequence (..)
   , InterpretedMap (..)
   , NamedMember (..)
   , PreparedDependentSlot (..)
@@ -254,9 +270,10 @@ module Evaluation.Value
   , valueRanges
   , emptyInterpretedMap
   , singletonMap
-  , emptyOrdinalOrderedValues
-  , singletonOrdinalOrderedValues
-  , appendOrdinalOrderedValues
+  , emptyOrdinalSequence
+  , singletonOrdinalSequence
+  , appendOrdinalSequence
+  , ordinalSequenceFromList
   , appendSomeSuperEllipsisInsertion
   ) where
 
@@ -266,6 +283,7 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (isNothing, mapMaybe)
 import DatraLanguage.AST
   ( DeclarationModifier
   , DependentDeclaration
@@ -298,21 +316,27 @@ import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
   ( Ordinal
+  , isZeroOrdinal
   , naturalAtOrdinal
   , ordinalLT
   )
-import FoliageMap (FoliageMap, foliageMap, foliageMapPositionAt)
+import OrdinalEnumeration
+  ( OrdinalEnumeration
+  , ordinalEnumeration
+  , ordinalEnumerationPositions
+  )
 import Evaluation.Error
   ( InterpretedValueKind (..)
   , InterpretingError (..)
   )
 import Evaluation.DatraType
 import Evaluation.Value.Semantics
-import MapOperators.OrderedAtlasMap
-  ( OrdinalOrderedValues (..)
-  , appendOrdinalOrderedValues
-  , emptyOrdinalOrderedValues
-  , singletonOrdinalOrderedValues
+import OrdinalSequence
+  ( OrdinalSequence (..)
+  , appendOrdinalSequence
+  , emptyOrdinalSequence
+  , ordinalSequenceFromList
+  , singletonOrdinalSequence
   )
 import Numeric.Natural (Natural)
 import NaturalRange qualified
@@ -339,7 +363,7 @@ data ExplicitOrigin = NaturalOrigin | ComputedOrigin
 
 data EvaluatedExplicit where
   EvaluatedExplicit
-    :: Natural
+    :: FormulationLevel
     -> ExplicitOrigin
     -> SuperEllipsisValue target scope
     -> EvaluatedExplicit
@@ -355,7 +379,7 @@ data RangeAccessPolicy
 
 data EvaluatedRange where
   EvaluatedRange
-    :: Natural
+    :: FormulationLevel
     -> RangeAccessPolicy
     -> Range.SuperEllipsisRange target scope
     -> EvaluatedRange
@@ -1086,8 +1110,8 @@ data InsertionCapability
   | RejectedInsertion Range.SuperEllipsisRangeConcatError
 
 data InterpretedMap = InterpretedMap
-  { interpretedMapPageCardinality :: Natural
-  , interpretedMapFinalValues :: OrdinalOrderedValues InterpretedValue
+  { interpretedMapPageCount :: AtlasPageCount
+  , interpretedMapFinalValues :: OrdinalSequence InterpretedValue
   , interpretedMapCheckedValueAt
       :: Ordinal -> Either InterpretingError (Maybe InterpretedValue)
   , interpretedMapComponents :: [ValueSemantics]
@@ -1420,9 +1444,9 @@ data NamedNamespace = NamedNamespace
       :: String -> Either InterpretingError (Maybe LazyMember)
   }
 
--- | Ordinal-indexed projection of named members reusing 'OrdinalOrderedValues'.
+-- | Ordinal-indexed projection of named members reusing 'OrdinalSequence'.
 type OrdinalMemberProjection =
-  OrdinalOrderedValues (Either InterpretingError (Maybe NamedMember))
+  OrdinalSequence (Either InterpretingError (Maybe NamedMember))
 
 -- | Whether a declaration family admits ordinal enumeration or must fall back
 -- to descriptors (distinct from hard preparation failures).
@@ -1434,10 +1458,10 @@ instance Semigroup OrdinalAvailability where
   OrdinalUnavailable err <> _ = OrdinalUnavailable err
   _ <> OrdinalUnavailable err = OrdinalUnavailable err
   OrdinalAvailable left <> OrdinalAvailable right =
-    OrdinalAvailable (appendOrdinalOrderedValues left right)
+    OrdinalAvailable (left <> right)
 
 instance Monoid OrdinalAvailability where
-  mempty = OrdinalAvailable emptyOrdinalOrderedValues
+  mempty = OrdinalAvailable mempty
 
 -- | Enumeration capability attached only to enumerable families (declaration frames,
 -- generic-mapped bounds, and tuple-evidenced dependent-sum elements).
@@ -1484,7 +1508,7 @@ data InterpretedValue = InterpretedValue
   , interpretedScopeProtection :: Maybe ScopeProtection
   , interpretedSpecificationTargetEvidence :: Maybe InterpretedValue
   , interpretedOrderedAtlasMapView
-      :: Maybe (OrdinalOrderedValues (Either InterpretingError InterpretedValue))
+      :: Maybe (OrdinalSequence (Either InterpretingError InterpretedValue))
   , interpretedCoalizedMapView :: Maybe CoalizedMapView
   , interpretedDependentDeclarationFamily
       :: Maybe DependentDeclarationFamily
@@ -1655,8 +1679,8 @@ makeSingletonInterpretedValue datraType form capability valueMap totality =
 isEmptyMap :: InterpretedValue -> Bool
 isEmptyMap value =
   interpretedValueHasTotalMap value
-    && interpretedMapPageCardinality (interpretedMap value) == 0
-    && interpretedSemanticResult value == CanonicalMap 0 []
+    && isEmptyPages (interpretedMapPageCount (interpretedMap value))
+    && interpretedSemanticResult value == CanonicalMap emptyAtlasPages []
 
 makeDependentSumCollectionValue
   :: DependentSumStructure
@@ -1784,7 +1808,7 @@ withSpecificationTargetEvidence target value = value
 -- positions may be used as generic witnesses.
 orderedAtlasMapView
   :: InterpretedValue
-  -> Maybe (OrdinalOrderedValues (Either InterpretingError InterpretedValue))
+  -> Maybe (OrdinalSequence (Either InterpretingError InterpretedValue))
 orderedAtlasMapView = interpretedOrderedAtlasMapView
 
 -- | Expose the value's own final-page ordering as a semantic ordered-map
@@ -1792,7 +1816,7 @@ orderedAtlasMapView = interpretedOrderedAtlasMapView
 withOrderedAtlasMapView :: InterpretedValue -> InterpretedValue
 withOrderedAtlasMapView value =
   withOrderedAtlasMapValues
-    (OrdinalOrderedValues (interpretedMapFinalOrderType valueMap)
+    (OrdinalSequence (interpretedMapFinalOrderType valueMap)
       (sequence . interpretedMapValueAtChecked valueMap))
     value
   where
@@ -1802,29 +1826,29 @@ withOrderedAtlasMapView value =
 -- this when their erased insertion coordinates differ from their Datra
 -- witness values, as for descending integer ranges.
 withOrderedAtlasMapValues
-  :: OrdinalOrderedValues (Either InterpretingError InterpretedValue)
+  :: OrdinalSequence (Either InterpretingError InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
 withOrderedAtlasMapValues values value =
   value { interpretedOrderedAtlasMapView = Just values }
 
 -- | The single lazy map capability shared by product and sum generics.  The
--- ordinal carrier is authoritative for access and concatenation; foliage is
--- only its fair natural traversal, so it can never drift onto another family.
+-- ordinal carrier is authoritative for access and concatenation; enumeration is
+-- only its fair countable traversal, so it can never drift onto another family.
 data CoalizedMapView = CoalizedMapView
   { coalizedMapOrdinalValue :: InterpretedValue
-  , coalizedMapFoliageTraversal :: FoliageMap
+  , coalizedMapEnumeration :: OrdinalEnumeration
   }
 
 -- | Retain a value's primary behavior while exposing another value through
 -- ordinary Atlas access. Generic functions of either polarity use the same
 -- coalized view: direct access keeps the source ordinal indexing, while
--- consumers that enumerate use the attached foliage traversal.
+-- consumers that enumerate use the attached fair enumeration.
 withCoalizedMapView :: InterpretedValue -> InterpretedValue -> InterpretedValue
 withCoalizedMapView view =
   attachCoalizedMapView (CoalizedMapView
     view
-    (foliageMap (interpretedMapFinalOrderType (interpretedMap view))))
+    (ordinalEnumeration (interpretedMapFinalOrderType (interpretedMap view))))
 
 attachCoalizedMapView :: CoalizedMapView -> InterpretedValue -> InterpretedValue
 attachCoalizedMapView projection value = value
@@ -1906,15 +1930,18 @@ makeCheckedLazyMapValue orderType produce =
       (SingletonAtlasMapFederation valueMap)
       NonTotalInterpretedMap
       DefinedInterpretedMapLength
-      (MapSemantics 1 []))
+      (MapSemantics pageCount []))
   where
-    values = OrdinalOrderedValues orderType
+    pageCount
+      | isZeroOrdinal orderType = emptyAtlasPages
+      | otherwise = flatAtlasPages
+    values = OrdinalSequence orderType
       (either (const Nothing) id . valueAt)
     valueAt position
       | position `ordinalLT` orderType = produce position
       | otherwise = Right Nothing
     valueMap = InterpretedMap
-        1
+        pageCount
         values
         valueAt
         []
@@ -1943,38 +1970,22 @@ interpretedCanonicalResult value =
     Nothing -> canonicalResult (interpretedSemantics value)
 
 -- | Canonical rendering is a consumer of a coalized map, not part of its
--- construction. It follows the same foliage traversal for every ordinal
--- order: finite foliage terminates, while transfinite foliage stays lazy and
--- productive. Functions retain their callable presentation until
--- concatenation produces a map value.
+-- construction. It follows the same fair enumeration for every ordinal order:
+-- finite enumerations terminate, while transfinite enumerations stay lazy and
+-- productive. Functions retain their callable presentation until concatenation
+-- produces a map value.
 coalizedMapResult :: InterpretedValue -> Maybe CanonicalResult
 coalizedMapResult value = do
-  guard (case interpretedDependentDeclarationApplication value of
-    Nothing -> True
-    Just _ -> False)
+  guard (isNothing (interpretedDependentDeclarationApplication value))
   guard (case interpretedForm value of
     FunctionForm _ -> False
     _ -> True)
   coalized <- interpretedCoalizedMapView value
   let valueMap = interpretedMap (coalizedMapOrdinalValue coalized)
   pure (CanonicalMap
-    (interpretedMapPageCardinality valueMap)
-    (componentsAt coalized valueMap 0))
-
-componentsAt
-  :: CoalizedMapView
-  -> InterpretedMap
-  -> Natural
-  -> [CanonicalResult]
-componentsAt coalized valueMap rank =
-  case foliageMapPositionAt
-      (coalizedMapFoliageTraversal coalized) rank of
-    Nothing -> []
-    Just position ->
-      case interpretedMapValueAt valueMap position of
-        Nothing -> componentsAt coalized valueMap (rank + 1)
-        Just member -> interpretedCanonicalResult member
-          : componentsAt coalized valueMap (rank + 1)
+    (interpretedMapPageCount valueMap)
+    (mapMaybe (fmap interpretedCanonicalResult . interpretedMapValueAt valueMap)
+      (ordinalEnumerationPositions (coalizedMapEnumeration coalized))))
 
 -- | Structural identity for type checks and semantic comparisons.
 interpretedSemanticResult :: InterpretedValue -> CanonicalResult
@@ -2059,7 +2070,7 @@ interpretedValueKind value
 
 interpretedExplicitOrdinal
   :: InterpretedValue
-  -> Maybe (Natural, Ordinal)
+  -> Maybe (FormulationLevel, Ordinal)
 interpretedExplicitOrdinal value =
   case interpretedForm value of
     ExplicitForm explicitValue -> Just (explicitOrdinal explicitValue)
@@ -2117,15 +2128,16 @@ interpretedInteger value =
   case interpretedForm value of
     IntegerForm integer -> Just integer
     IntegerLimitForm (FiniteInteger integer) -> Just integer
-    ExplicitForm (EvaluatedExplicit 1 _ explicitValue) ->
-      toInteger <$> naturalAtOrdinal (superEllipsisValueOrdinal explicitValue)
+    ExplicitForm (EvaluatedExplicit level _ explicitValue)
+      | isNaturalFormulationLevel level ->
+          toInteger <$> naturalAtOrdinal (superEllipsisValueOrdinal explicitValue)
     _ -> Nothing
 
-interpretedFormulationLevel :: InterpretedValue -> Maybe Natural
+interpretedFormulationLevel :: InterpretedValue -> Maybe FormulationLevel
 interpretedFormulationLevel value =
   case interpretedForm value of
     FormulationForm formulation ->
-      Just (someSuperEllipsisLevel formulation)
+      Just (formulationLevelFromNatural (someSuperEllipsisLevel formulation))
     _ -> Nothing
 
 interpretedRangeDescription
@@ -2142,13 +2154,13 @@ interpretedRangeDescription value =
 
 interpretedMapFinalOrderType :: InterpretedMap -> Ordinal
 interpretedMapFinalOrderType =
-  ordinalOrderedValuesOrderType . interpretedMapFinalValues
+  ordinalSequenceOrderType . interpretedMapFinalValues
 
 interpretedMapValueAt
   :: InterpretedMap
   -> Ordinal
   -> Maybe InterpretedValue
-interpretedMapValueAt = ordinalOrderedValueAt . interpretedMapFinalValues
+interpretedMapValueAt = ordinalSequenceValueAt . interpretedMapFinalValues
 
 interpretedMapValueAtChecked
   :: InterpretedMap
@@ -2156,7 +2168,7 @@ interpretedMapValueAtChecked
   -> Either InterpretingError (Maybe InterpretedValue)
 interpretedMapValueAtChecked = interpretedMapCheckedValueAt
 
-explicitOrdinal :: EvaluatedExplicit -> (Natural, Ordinal)
+explicitOrdinal :: EvaluatedExplicit -> (FormulationLevel, Ordinal)
 explicitOrdinal (EvaluatedExplicit level _ value) =
   (level, superEllipsisValueOrdinal value)
 
@@ -2170,7 +2182,7 @@ rangeDescription
 rangeDescription (EvaluatedRange _ _ valueRange) =
   Range.describeSuperEllipsisRange valueRange
 
-evaluatedRangeLevel :: EvaluatedRange -> Natural
+evaluatedRangeLevel :: EvaluatedRange -> FormulationLevel
 evaluatedRangeLevel (EvaluatedRange level _ _) = level
 
 evaluatedRangeAccessPolicy :: EvaluatedRange -> RangeAccessPolicy
@@ -2184,7 +2196,7 @@ rangeInsertion (EvaluatedRange _ _ valueRange) =
 naturalRangeAsEvaluatedRange :: EvaluatedNaturalRange -> EvaluatedRange
 naturalRangeAsEvaluatedRange (EvaluatedNaturalRange valueRange) =
   EvaluatedRange
-    1
+    naturalFormulationLevel
     ClippableRangeFederation
     (NaturalRange.naturalRangeEllipsisRange valueRange)
 
@@ -2194,7 +2206,7 @@ valuedNaturalRangeAsEvaluatedRange
 valuedNaturalRangeAsEvaluatedRange
     (EvaluatedValuedNaturalRange valueRange) =
   EvaluatedRange
-    1
+    naturalFormulationLevel
     ExactRangeInsertion
     (ValuedNaturalRange.valuedNaturalRangeEllipsisRange valueRange)
 
@@ -2211,15 +2223,15 @@ valueRanges value =
 
 emptyInterpretedMap :: InterpretedMap
 emptyInterpretedMap = InterpretedMap
-  0
-  emptyOrdinalOrderedValues
+  emptyAtlasPages
+  emptyOrdinalSequence
   (const (Right Nothing))
   []
 
 singletonMap :: ValueSemantics -> InterpretedValue -> InterpretedMap
 singletonMap semantics value =
   InterpretedMap
-    1
-    (singletonOrdinalOrderedValues value)
-    (Right . ordinalOrderedValueAt (singletonOrdinalOrderedValues value))
+    singleAtlasPage
+    (singletonOrdinalSequence value)
+    (Right . ordinalSequenceValueAt (singletonOrdinalSequence value))
     [semantics]

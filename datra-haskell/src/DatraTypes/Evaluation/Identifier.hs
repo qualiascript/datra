@@ -411,15 +411,12 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
             Nothing -> Nothing
     evaluated = EvaluatedDependentArgumentType nameRule identifierStringValue underlying
     isTotal = interpretedValueHasTotalMap underlying && interpretedValueHasTotalMap identifierStringValue
-    finalValues =
-      appendOrdinalOrderedValues
-        (singletonOrdinalOrderedValues identifierStringValue)
-        (singletonOrdinalOrderedValues underlying)
+    finalValues = ordinalSequenceFromList [identifierStringValue, underlying]
     valueMap =
       InterpretedMap
-        2
+        flatAtlasPages
         finalValues
-        (Right . ordinalOrderedValueAt finalValues)
+        (Right . ordinalSequenceValueAt finalValues)
         [ interpretedSemantics identifierStringValue
         , interpretedSemantics underlying
         ]

@@ -87,8 +87,9 @@ module DatraTypes
   , CoalizedMapView (..)
   , withCoalizedMapView
   , interpretedCoalizedMapView
-  , OrdinalIndexedFamily (..)
-  , OrdinalIndexedProductFamily (..)
+  , OrdinalFamily (..)
+  , OrdinalIndexedFamily
+  , OrdinalIndexedProductFamily
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
   , ordinalIndexedProductOfFamilies
@@ -334,6 +335,25 @@ module DatraTypes
   , identifierNameLang
   , identifierUnderlyingValue
   , assignIdentifierValues
+  , AtlasPageCountTag
+  , AtlasPageCount
+  , emptyAtlasPages
+  , singleAtlasPage
+  , flatAtlasPages
+  , nestAtlasPages
+  , isEmptyPages
+  , isFlatAtlasPages
+  , atlasPageCount
+  , FormulationLevelTag
+  , FormulationLevel
+  , dotFormulationLevel
+  , naturalFormulationLevel
+  , isNaturalFormulationLevel
+  , formulationLevelFromNatural
+  , formulationLevelNumber
+  , emptyAtlasMap
+  , makeFlatAtlasMap
+  , makeFlatAtlasMapPreservingSingleton
   , makeAtlasMap
   , makeAtlasMapPreservingSingleton
   , isEmptyMap
@@ -374,7 +394,6 @@ module DatraTypes
   , argumentSchemaValuesComplete
   , argumentValuesComplete
   , suppliedArgumentValue
-  , foliageArgumentValuesComplete
   , compileParameters
   , compileParametersWithGenerics
   , parameterBindings
@@ -420,7 +439,7 @@ module DatraTypes
   , interpretedFormulationLevel
   , interpretedRangeDescription
   , interpretedMap
-  , interpretedMapPageCardinality
+  , interpretedMapPageCount
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
   , interpretedMapValueAtChecked
@@ -566,10 +585,13 @@ import DatraTypes.WithExpression
 import BooleanType qualified
 import Evaluation.Map
   ( concatenateValues
+  , emptyAtlasMap
   , isEmptyMap
   , makeAtlasExpansion
   , makeAtlasMap
   , makeAtlasMapPreservingSingleton
+  , makeFlatAtlasMap
+  , makeFlatAtlasMapPreservingSingleton
   )
 import Evaluation.Overload
   ( ArgumentSchema
@@ -589,7 +611,6 @@ import Evaluation.Overload
   , argumentSchemaOrdinarySlots
   , argumentValuesComplete
   , suppliedArgumentValue
-  , foliageArgumentValuesComplete
   , argumentSlotSchema
   , prepareDependentSlot
   , preparedDependentSlotsArgumentSchema
@@ -689,8 +710,9 @@ import Evaluation.Identifier
   , stripOuterIdentifierValue
   )
 import Evaluation.OrdinalIndexedFamily
-  ( OrdinalIndexedFamily (..)
-  , OrdinalIndexedProductFamily (..)
+  ( OrdinalFamily (..)
+  , OrdinalIndexedFamily
+  , OrdinalIndexedProductFamily
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
   , ordinalIndexedProductOfFamilies
@@ -851,10 +873,26 @@ import Evaluation.Value
   , interpretedInteger
   , interpretedFormulationLevel
   , interpretedMap
-  , interpretedMapPageCardinality
+  , interpretedMapPageCount
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
   , interpretedMapValueAtChecked
+  , AtlasPageCountTag
+  , AtlasPageCount
+  , emptyAtlasPages
+  , singleAtlasPage
+  , flatAtlasPages
+  , nestAtlasPages
+  , isEmptyPages
+  , isFlatAtlasPages
+  , atlasPageCount
+  , FormulationLevelTag
+  , FormulationLevel
+  , dotFormulationLevel
+  , naturalFormulationLevel
+  , isNaturalFormulationLevel
+  , formulationLevelFromNatural
+  , formulationLevelNumber
   , interpretedRangeDescription
   , interpretedValueHasTotalMap
   , interpretedTypeIsTotal
@@ -1061,13 +1099,13 @@ specifyDependentSumElement source target =
         Right
         (naturalAtOrdinal orderType)
       members <- traverse memberAt (naturalsBelow count)
-      pure (makeAtlasMap 2 members)
+      pure (makeFlatAtlasMap members)
       where
         sourceMap = interpretedMap value
         orderType = interpretedMapFinalOrderType sourceMap
         memberAt = requireArgumentPage sourceMap
 
-formulationValue :: Natural -> InterpretedValue
+formulationValue :: FormulationLevel -> InterpretedValue
 formulationValue = makeFormulation
 
 skipValue :: InterpretedValue

@@ -247,7 +247,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
               Left failure ->
                 tryPackageRows source (Just failure) remainingRows
       validatePackageRow source prefix fibreMembers = do
-        preparedCall <- prepare (makeAtlasMap 2 prefix)
+        preparedCall <- prepare (makeFlatAtlasMap prefix)
         (bodyScope, protectedFibre, _) <- evaluatePreparedBody
           (childEvaluationIdentity 3 identity)
           (scopeActivation captured) preparedCall
@@ -255,7 +255,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
             (scopeActivation bodyScope) protectedFibre of
           Right actual -> Right actual
           Left _ -> Left (OverloadError OverloadNoMatch)
-        let fibreSource = makeAtlasMap 2 fibreMembers
+        let fibreSource = makeFlatAtlasMap fibreMembers
         _ <- specifyValues fibreSource fibre
         pure source
       existentialFunction
@@ -269,7 +269,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
   reservationTarget <- case genericFamilyEnvelope generics result of
     Nothing -> Right Nothing
     Just envelopeResult ->
-      case prepareWith (signatureUpperBounds signature) (makeAtlasMap 0 []) of
+      case prepareWith (signatureUpperBounds signature) emptyAtlasMap of
         Left _ -> Right Nothing
         Right preparedCall ->
           case evaluatePreparedBodyWith envelopeResult

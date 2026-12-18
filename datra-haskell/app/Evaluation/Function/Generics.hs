@@ -278,7 +278,7 @@ genericFunctionCoalizedMapView
     _ -> build [] generics
   where
     build selected [] = do
-      prepared <- prepare (reverse selected) (makeAtlasMap 0 [])
+      prepared <- prepare (reverse selected) emptyAtlasMap
       invocation <- invoke
         (childEvaluationIdentity (fromIntegral (length selected)) identity)
         (scopeActivation captured) prepared
@@ -299,8 +299,8 @@ genericFunctionCoalizedMapView
         _ -> case ordinalIndexedValueFamily bound of
           Nothing -> pure Nothing
           Just family -> pure (Just (makeCheckedLazyMapValue
-            (ordinalIndexedFamilyOrderType family)
-            (\position -> ordinalIndexedFamilyValueAt family position >>= maybe (Right Nothing)
+            (ordinalFamilyOrderType family)
+            (\position -> ordinalFamilyValueAt family position >>= maybe (Right Nothing)
               (\witness -> build ((genericBinderPosition binder, witness) : selected) remaining))))
 
     mapNamedMember selected binder remaining bound member = do

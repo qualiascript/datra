@@ -22,7 +22,8 @@ import Evaluation.Cardinality.Witness
   )
 import Evaluation.Construction (makeIdentifierExpression)
 import Evaluation.OrdinalIndexedFamily
-  ( OrdinalIndexedFamily (..)
+  ( OrdinalFamily (..)
+  , OrdinalIndexedFamily
   , ordinalIndexedValueFamily
   )
 import Evaluation.Specification.Decision (Decision (..))
@@ -40,7 +41,7 @@ ordinalFamilyCardinality
   -> OrdinalIndexedFamily
   -> CardinalityWitness InterpretedValue
 ordinalFamilyCardinality eqDecider family =
-  case naturalAtOrdinal (ordinalIndexedFamilyOrderType family) of
+  case naturalAtOrdinal (ordinalFamilyOrderType family) of
     Just 0 -> CardEmpty
     Just 1 -> maybe CardUnknown CardSingleton (valueAt 0)
     Just count ->
@@ -55,7 +56,7 @@ ordinalFamilyCardinality eqDecider family =
         _ -> CardUnknown
   where
     valueAt index =
-      case ordinalIndexedFamilyValueAt family (finiteOrdinal index) of
+      case ordinalFamilyValueAt family (finiteOrdinal index) of
         Right (Just member) -> Just member
         _ -> Nothing
     scanFinite v0 allEqual [] =

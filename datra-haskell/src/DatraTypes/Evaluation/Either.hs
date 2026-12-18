@@ -47,7 +47,7 @@ import Evaluation.Identifier
   , identifierTypeValue
   , privateIdentifierUnderlying
   )
-import Evaluation.Map (makeAtlasMap)
+import Evaluation.Map (emptyAtlasMap, makeFlatAtlasMap)
 import Evaluation.Numerical (integerLimitNameImage)
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision (Decision (..))
@@ -335,16 +335,17 @@ decideComponentwiseDisjointness
   :: [InterpretedValue]
   -> [InterpretedValue]
   -> DisjointnessDecision
-decideComponentwiseDisjointness leftMembers rightMembers
-  | length leftMembers /= length rightMembers = DisjointnessProved
-  | otherwise =
-      let decisions = zipWith decideFederationDisjointness leftMembers rightMembers
+decideComponentwiseDisjointness leftMembers rightMembers =
+  case zipExact leftMembers rightMembers of
+    Nothing -> DisjointnessProved
+    Just pairs ->
+      let decisions = map (uncurry decideFederationDisjointness) pairs
       in if any isProved decisions
           then DisjointnessProved
           else case traverse overlapWitness decisions of
             Just witnesses ->
               DisjointnessOverlap
-                ((\ws -> makeAtlasMap (fromIntegral (length ws)) ws) <$> traverse id witnesses)
+                (makeFlatAtlasMap <$> traverse id witnesses)
             Nothing -> DisjointnessUndecidable
   where
     isProved DisjointnessProved = True
@@ -552,7 +553,7 @@ makeDistinctUnion
   :: [InterpretedValue] -> Either InterpretingError InterpretedValue
 makeDistinctUnion values =
   case nubBy valuesProveEqual (concatMap argumentAlternatives values) of
-    [] -> Right (makeAtlasMap 0 [])
+    [] -> Right emptyAtlasMap
     first : rest -> foldM makeEitherValue first rest
 
 argumentAlternatives :: InterpretedValue -> [InterpretedValue]

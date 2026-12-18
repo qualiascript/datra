@@ -9,7 +9,6 @@ module Evaluation.Presentation
   ) where
 
 import Control.Applicative ((<|>))
-import Data.Maybe (isNothing)
 import DatraLanguage.AST
   ( Expression (AtlasMap, DeclarationExpression, EllipsisNatural, FunctionTypeExpression
       , IdentifierExpression, IdentifierReference, Minus, Skip)
@@ -19,6 +18,7 @@ import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraOrdinal (naturalAtOrdinal)
 import DatraTypes.Strings.Value (stringToSourceLiteral)
 import Evaluation.Error (InterpretingError (TemporaryCanonicalPresentationUnavailable))
+import Evaluation.Namespace (isEmptyDependentDeclarationFamily)
 import Evaluation.Value
 
 -- | Unified canonical presentation: attached canonical witness, structural
@@ -58,8 +58,9 @@ presentValueWith resolveInScope tryPositiveOperand value =
             <$> (presentationExpression <$> presentSub (functionDomain fn))
             <*> (presentationExpression <$> presentSub (functionCodomain fn)))
       SequentialMapForm
-        | MapSemantics 0 [] <- interpretedSemantics target
-        , isNothing (interpretedDependentDeclarationFamily target) ->
+        | MapSemantics pages [] <- interpretedSemantics target
+        , isEmptyPages pages
+        , isEmptyDependentDeclarationFamily (interpretedDependentDeclarationFamily target) ->
             Just (ASTPresentation (AtlasMap []))
       _ -> Nothing
 

@@ -14,6 +14,7 @@ import DatraOrdinal
   ( Ordinal
   , addOrdinals
   , finiteOrdinal
+  , isZeroOrdinal
   , naturalAtOrdinal
   , naturalsBelow
   , omegaPower
@@ -51,7 +52,7 @@ decideCompositeFederationAccess
   -> Either InterpretingError FederationAccess
 decideCompositeFederationAccess mapValue insertionValue = do
   insertion <- requireInsertion insertionValue
-  if someSuperEllipsisInsertionOrderType insertion == finiteOrdinal 0
+  if isZeroOrdinal (someSuperEllipsisInsertionOrderType insertion)
     then Right EmptyFederationAccess
     else
       case interpretedAtlasMapFederation mapValue of
@@ -158,7 +159,7 @@ accessLayout value =
         _ -> fixedLayout (interpretedMap operand)
 
     fullRegion orderType
-      | orderType == finiteOrdinal 0 = []
+      | isZeroOrdinal orderType = []
       | otherwise =
           [AccessibleOrdinalRegion (finiteOrdinal 0) orderType]
 
@@ -173,7 +174,10 @@ accessMapFor = accessLayoutRepresentativeMap . accessLayout
 appendAccessMaps :: InterpretedMap -> InterpretedMap -> InterpretedMap
 appendAccessMaps left right =
   InterpretedMap
-    (if finalOrderType == finiteOrdinal 0 then 0 else 2)
+    (if isZeroOrdinal finalOrderType
+      then emptyAtlasPages
+      else max flatAtlasPages
+        (max (interpretedMapPageCount left) (interpretedMapPageCount right)))
     finalValues
     checkedValueAt
     (interpretedMapComponents left <> interpretedMapComponents right)
@@ -187,10 +191,8 @@ appendAccessMaps left right =
             interpretedMapCheckedValueAt right rightPosition
           Nothing -> Right Nothing
     finalValues =
-      appendOrdinalOrderedValues
-        (interpretedMapFinalValues left)
-        (interpretedMapFinalValues right)
-    finalOrderType = ordinalOrderedValuesOrderType finalValues
+      interpretedMapFinalValues left <> interpretedMapFinalValues right
+    finalOrderType = ordinalSequenceOrderType finalValues
 
 selectionCoveredByRegions
   :: [AccessibleOrdinalRegion]

@@ -228,7 +228,7 @@ library
         Chain
         Consolidation
         Folio
-        FoliageMap
+        OrdinalEnumeration
         PageElements
         Pagination
         Atlas

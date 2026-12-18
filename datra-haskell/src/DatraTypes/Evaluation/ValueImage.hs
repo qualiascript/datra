@@ -101,7 +101,7 @@ import Evaluation.Identifier
   , identifierFixedNames
   , identifierNameLang
   )
-import Evaluation.Map (makeAtlasMap)
+import Evaluation.Map (makeFlatAtlasMap)
 import Evaluation.Numerical
   ( ConstantNumericalAnalysis (..)
   , ConstantNumericalOperation (..)
@@ -112,8 +112,7 @@ import Evaluation.Numerical
   , requireFiniteInteger
   )
 import Evaluation.OrdinalIndexedFamily
-  ( OrdinalIndexedFamily (..)
-  , OrdinalIndexedProductFamily (..)
+  ( OrdinalFamily (..)
   , ordinalIndexedValueFamily
   )
 import Evaluation.Overload
@@ -292,7 +291,7 @@ finiteExhaustiveValueImage branchOrdinal branch evaluateTuple =
       case templateOrdinalFamily template of
         Left _ -> Right ValueImageUndecided
         Right family ->
-          case naturalAtOrdinal (ordinalIndexedProductOrderType family) of
+          case naturalAtOrdinal (ordinalFamilyOrderType family) of
             Nothing -> Right ValueImageUndecided
             Just size -> collect family [] (naturalsBelow size)
   where
@@ -306,7 +305,7 @@ finiteExhaustiveValueImage branchOrdinal branch evaluateTuple =
         , valueImageDescriptors = descriptors
         })
     collect family entries (index : remaining) = do
-      maybeValues <- ordinalIndexedProductValuesAt family (finiteOrdinal index)
+      maybeValues <- ordinalFamilyValueAt family (finiteOrdinal index)
       case maybeValues of
         Nothing -> Right ValueImageUndecided
         Just values -> do
@@ -443,7 +442,7 @@ coalizationSlotInverter inner =
           NonEmptyStringForm text
             | Nothing <- isSingleByte text ->
                 branchSlotInvert inner
-                  (makeAtlasMap 2 (map (nonEmptyStringValue . fromByte) (toBytes text)))
+                  (makeFlatAtlasMap (map (nonEmptyStringValue . fromByte) (toBytes text)))
           _ -> Right DecisionRefuted
     , branchSlotUsed = branchSlotUsed inner
     }
@@ -669,7 +668,7 @@ finiteExhaustiveFunctionInverse
 finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput =
   case ordinalIndexedValueFamily inputDomain of
     Nothing -> Right FunctionInverseUndecidable
-    Just family -> case naturalAtOrdinal (ordinalIndexedFamilyOrderType family) of
+    Just family -> case naturalAtOrdinal (ordinalFamilyOrderType family) of
       Nothing -> Right FunctionInverseUndecidable
       Just count -> collect [] (naturalsBelow count)
         where
@@ -687,7 +686,7 @@ finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput =
               , inverseApplyInput = applyInput
               })
           collect acc (idx : rest) = do
-            member <- ordinalIndexedFamilyValueAt family (finiteOrdinal idx)
+            member <- ordinalFamilyValueAt family (finiteOrdinal idx)
             case member of
               Nothing -> collect acc rest
               Just arg -> do

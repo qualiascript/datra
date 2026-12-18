@@ -1,4 +1,4 @@
--- | Query template preparation, 'FoliageMap' ranking, and lazy row assembly for
+-- | Query template preparation, 'OrdinalEnumeration' ranking, and lazy row assembly for
 -- @~@ lookup. All lexical visibility, @rule@ exclusion, and layer/namespace key
 -- discovery belong to 'Evaluation.Scope.Lookup'.
 module Evaluation.Expression.Lookup
@@ -27,7 +27,7 @@ import Evaluation.Scope.Lookup
   , scopeLookupCandidateKeys
   , scopeLookupNameVisible
   )
-import FoliageMap (foliageMap, foliageMapRankOf)
+import OrdinalEnumeration (enumerationRankOfOrdinal, ordinalEnumeration)
 
 evaluateLookup
   :: SelectMember
@@ -36,7 +36,7 @@ evaluateLookup
   -> Either InterpretingError InterpretedValue
 evaluateLookup select scope query =
   case Strings.valueString query of
-    Just Nothing -> Right (makeAtlasMap 0 [])
+    Just Nothing -> Right emptyAtlasMap
     Just (Just literal) -> lookupLiteral literal
     Nothing -> case interpretedStringTemplate query of
       Just template -> evaluateTemplateLookup contains resolve scope template
@@ -68,12 +68,12 @@ evaluateTemplateLookup
 evaluateTemplateLookup contains resolve scope template = do
   inverse <- prepareTemplateNameInverse scope template
   let queryLang = templateNameLanguage inverse
-      traversal = foliageMap (templateNameSourceOrder inverse)
+      traversal = ordinalEnumeration (templateNameSourceOrder inverse)
       ranked literal = do
         witness <- recoverTemplateName inverse literal >>= requireNameWitness
         case witness of
           Just (position, _)
-            | Just rank <- foliageMapRankOf traversal position -> do
+            | Just rank <- enumerationRankOfOrdinal traversal position -> do
                 visible <- contains (Strings.nonEmptyStringToText literal)
                 pure (if visible then Just (rank, literal) else Nothing)
           _ -> pure Nothing
@@ -87,7 +87,7 @@ lookupResult
   :: (String -> Either InterpretingError InterpretedValue)
   -> [Strings.NonEmptyDatraString]
   -> InterpretedValue
-lookupResult _ [] = makeAtlasMap 0 []
+lookupResult _ [] = emptyAtlasMap
 lookupResult resolve keys =
   makeCheckedLazyMapValue
     (finiteOrdinal (fromIntegral (length keys)))
@@ -100,7 +100,7 @@ lookupRowValue
   -> InterpretedValue
   -> InterpretedValue
 lookupRowValue literal resolved =
-  makeAtlasMapPreservingSingleton 2
+  makeFlatAtlasMapPreservingSingleton
     [ fieldType lookupKeyFieldName (Strings.nonEmptyStringValue literal)
     , fieldType lookupValueFieldName resolved
     ]

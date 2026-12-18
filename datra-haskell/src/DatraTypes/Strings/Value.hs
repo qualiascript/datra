@@ -79,7 +79,7 @@ emptyMapValue =
         NoInsertion
         emptyInterpretedMap
         TotalInterpretedMap
-        (MapSemantics 0 [])))
+        (MapSemantics emptyAtlasPages [])))
 
 -- | Empty string (@""@): identical to @()@ ('emptyMapValue').
 emptyStringValue :: InterpretedValue
@@ -103,15 +103,11 @@ nonEmptyStringValue text = value
         Just _ -> singletonMap semantics value
         Nothing ->
           let charValues = map (nonEmptyStringValue . fromByte) (toBytes text)
-              finalValues =
-                foldl'
-                  appendOrdinalOrderedValues
-                  emptyOrdinalOrderedValues
-                  (map singletonOrdinalOrderedValues charValues)
+              finalValues = ordinalSequenceFromList charValues
           in InterpretedMap
-              1
+              singleAtlasPage
               finalValues
-              (Right . ordinalOrderedValueAt finalValues)
+              (Right . ordinalSequenceValueAt finalValues)
               [semantics]
     value =
       withOrderedAtlasMapView
@@ -216,8 +212,9 @@ parseNaturalFunctionBody naturalType =
                 CanonicalInteger number
                   | number >= 0 ->
                       Right (DecisionProved (nonEmptyStringValue (encodeNatural (fromInteger number))))
-                CanonicalExplicit 1 ordinalValue
-                  | Just number <- naturalAtOrdinal ordinalValue ->
+                CanonicalExplicit level ordinalValue
+                  | isNaturalFormulationLevel level
+                  , Just number <- naturalAtOrdinal ordinalValue ->
                       Right (DecisionProved (nonEmptyStringValue (encodeNatural number)))
                 _ -> Right DecisionRefuted
             , inverseApplyInput = parseArgument

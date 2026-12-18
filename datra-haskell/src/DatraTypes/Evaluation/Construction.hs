@@ -71,7 +71,7 @@ makeExplicitValue origin ordinalValue =
   canonicalSuperEllipsisValue ordinalValue $ \value ->
     EvaluatedExplicit level origin value
   where
-    level = minimumSuperEllipsisValueRank ordinalValue
+    level = formulationLevelFromNatural (minimumSuperEllipsisValueRank ordinalValue)
 
 explicitInterpretedValue :: EvaluatedExplicit -> InterpretedValue
 explicitInterpretedValue explicitValue = value
@@ -89,19 +89,20 @@ explicitInterpretedValue explicitValue = value
         TotalInterpretedMap
         semantics
 
-makeFormulation :: Natural -> InterpretedValue
+makeFormulation :: FormulationLevel -> InterpretedValue
 makeFormulation level = value
   where
-    formulation = someSuperEllipsis level
-    insertion = fullSomeSuperEllipsisInsertion level
+    levelNum = formulationLevelNumber level
+    formulation = someSuperEllipsis levelNum
+    insertion = fullSomeSuperEllipsisInsertion levelNum
     values =
-      OrdinalOrderedValues
+      OrdinalSequence
         (someSuperEllipsisInsertionOrderType insertion)
         (\position -> do
           absolute <- someSuperEllipsisInsertionPositionAt insertion position
           pure (makeExplicit ComputedOrigin absolute))
-    valueMap = InterpretedMap 1 values
-      (Right . ordinalOrderedValueAt values)
+    valueMap = InterpretedMap singleAtlasPage values
+      (Right . ordinalSequenceValueAt values)
       [semantics]
     value =
       makeSingletonInterpretedValue
@@ -130,7 +131,7 @@ makeSkip =
     IndeterminateInterpretedMapLength
     semantics
   where
-    payload = makeFormulation 0
+    payload = makeFormulation dotFormulationLevel
     semantics = SkipSemantics (interpretedSemantics payload)
 
 mapFromInsertion
@@ -139,12 +140,12 @@ mapFromInsertion
   -> InterpretedMap
 mapFromInsertion insertion components =
   InterpretedMap
-    (if isEmpty then 0 else 1)
+    (if isEmpty then emptyAtlasPages else singleAtlasPage)
     values
-    (Right . ordinalOrderedValueAt values)
+    (Right . ordinalSequenceValueAt values)
     (if isEmpty then [] else components)
   where
-    values = OrdinalOrderedValues
+    values = OrdinalSequence
       (someSuperEllipsisInsertionOrderType insertion)
       (\position -> do
         absolute <- someSuperEllipsisInsertionPositionAt insertion position

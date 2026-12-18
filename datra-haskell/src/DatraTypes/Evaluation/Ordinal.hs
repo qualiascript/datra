@@ -32,7 +32,6 @@ import Evaluation.Error
   )
 import Evaluation.Numerical (requireNaturalExponent)
 import Evaluation.Value
-import Numeric.Natural (Natural)
 
 ordinalSumValues
   :: InterpretedValue
@@ -113,7 +112,7 @@ requireExplicit value =
 
 requireRangeUpperBoundary
   :: InterpretedValue
-  -> Either InterpretingError (Natural, Ordinal)
+  -> Either InterpretingError (FormulationLevel, Ordinal)
 requireRangeUpperBoundary value =
   case ordinalProjection (interpretedSemantics value) of
     Just boundary -> Right boundary
@@ -123,12 +122,12 @@ noApplicableAlternative :: Either InterpretingError value
 noApplicableAlternative =
   Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
-ordinalProjection :: ValueSemantics -> Maybe (Natural, Ordinal)
+ordinalProjection :: ValueSemantics -> Maybe (FormulationLevel, Ordinal)
 ordinalProjection semantics =
   case semantics of
     ExplicitSemantics level value -> Just (level, value)
-    FormulationSemantics level -> Just (level, omegaPower level)
-    MapSemantics 0 [] -> Just (1, finiteOrdinal 0)
+    FormulationSemantics level -> Just (level, omegaPower (formulationLevelNumber level))
+    MapSemantics pages [] | isEmptyPages pages -> Just (naturalFormulationLevel, finiteOrdinal 0)
     DependentArgumentTypeSemantics _ underlying _ ->
       ordinalProjection underlying
     AssignmentSemantics _ _ given -> ordinalProjection given

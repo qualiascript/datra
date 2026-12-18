@@ -147,7 +147,7 @@ positionalArgumentSource reservations source =
     Just members
       | length members == length reservations ->
           makeAtlasMap
-            (interpretedMapPageCardinality (interpretedMap source))
+            (interpretedMapPageCount (interpretedMap source))
             (zipWith positionalMember reservations members)
     _ -> positionalMember (or reservations) source
   where

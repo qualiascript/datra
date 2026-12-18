@@ -185,7 +185,7 @@ evalWithDeclarationOwner :: DeclarationInterpreter
 evalWithDeclarationOwner owner identity scope resolving expressionValue =
   case expressionValue of
     EllipsisNatural value -> Right (naturalValue value)
-    EllipsisLiteral -> Right (formulationValue 1)
+    EllipsisLiteral -> Right (formulationValue naturalFormulationLevel)
     Skip -> Right skipValue
     AsciiStringLiteral value -> Strings.stringValue value
     StringTemplate parts ->
@@ -208,9 +208,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     ReverseSafeOverload supplied defaults ->
       interpret (SafeOverload defaults supplied)
     MapExpansion left right ->
-      interpretProtectedAtlasMap
-        makeAtlasExpansion
-        [ensureMapLevel left, ensureMapLevel right]
+      interpretProtectedValues [left, right] (Right . buildAtlasExpansionFromValues)
     SuperEllipsisRange lower upper ->
       checkedBinary boundedRangeValue lower upper
     SuperEllipsisRangePlus lower ->
@@ -480,8 +478,8 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
           headValue <- accessValues value (naturalValue 0)
           tailRange <- naturalRangeUpwardsValue 1
           tailValue <- accessValues value tailRange
-          let pair = makeAtlasMap 2
-                (map (coalizeMapMemberAt 2) [headValue, tailValue])
+          let pair = makeFlatAtlasMap
+                (map (coalizeMapMemberAt flatAtlasPages) [headValue, tailValue])
           optionalValue pair >>= contextuallySpecify pair
 evaluateDeclarationScope
   :: EvaluationIdentity

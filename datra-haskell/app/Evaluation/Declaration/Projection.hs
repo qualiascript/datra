@@ -73,10 +73,10 @@ sourceDeclarationProjections familyScope canonical branchEntries describe evalua
           case requireTemplateOrdinalFamily familyScope template of
             Left failure -> ordinalUnavailable failure
             Right family -> ordinalAvailable $
-              ordinalProjection (ordinalIndexedProductOrderType family)
+              ordinalProjection (ordinalFamilyOrderType family)
                 (memberAt branchOrdinal branch family)
     memberAt branchOrdinal branch family position =
-      ordinalIndexedProductValuesAt family position >>= traverse (evaluateAt branchOrdinal branch)
+      ordinalFamilyValueAt family position >>= traverse (evaluateAt branchOrdinal branch)
     evaluateAt branchOrdinal branch values = do
       name <- projectDeclarationSourceName (DeclarationSourceWitness branchOrdinal branch values)
       evaluateMember branchOrdinal name branch values

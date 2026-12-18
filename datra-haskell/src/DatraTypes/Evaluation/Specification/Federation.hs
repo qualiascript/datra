@@ -96,7 +96,7 @@ sourceEllipsisNatural value =
   case interpretedForm value of
     ExplicitForm explicitValue ->
       let (level, ordinalValue) = explicitOrdinal explicitValue
-      in if level == 1 then naturalAtOrdinal ordinalValue else Nothing
+      in if isNaturalFormulationLevel level then naturalAtOrdinal ordinalValue else Nothing
     SequentialMapForm -> do
       cardinality <-
         naturalAtOrdinal
@@ -144,7 +144,7 @@ integerMapFormSubrange
   :: InterpretedValue
   -> Maybe IntegerRange.IntegerSubrangeDescription
 integerMapFormSubrange value
-  | interpretedMapPageCardinality (interpretedMap value) == 0 =
+  | isEmptyPages (interpretedMapPageCount (interpretedMap value)) =
       Just IntegerRange.EmptyIntegerSubrange
   | otherwise = do
       cardinality <-
@@ -187,11 +187,11 @@ mapFormSubrange
   :: InterpretedValue
   -> Maybe NaturalRange.NaturalSubrangeDescription
 mapFormSubrange value
-  | interpretedMapPageCardinality (interpretedMap value) == 0 =
-      Just NaturalRange.EmptyNaturalSubrange
-  | interpretedMapPageCardinality (interpretedMap value) == 2 =
-      mapSubrange value
+  | isEmptyPages pages = Just NaturalRange.EmptyNaturalSubrange
+  | isFlatAtlasPages pages = mapSubrange value
   | otherwise = Nothing
+  where
+    pages = interpretedMapPageCount (interpretedMap value)
 
 mapSubrange
   :: InterpretedValue
@@ -199,10 +199,10 @@ mapSubrange
 mapSubrange value =
   case interpretedSemantics value of
     MapSemantics _ [RangeSemantics description] ->
-      describedRangeSubrange 1 description
+      describedRangeSubrange naturalFormulationLevel description
     MapSemantics _ [ExplicitSemantics level ordinalValue] -> do
       natural <- naturalAtOrdinal ordinalValue
-      if level == 1
+      if isNaturalFormulationLevel level
         then Just (NaturalRange.FiniteNaturalSubrange natural natural)
         else Nothing
     _ -> do
@@ -218,7 +218,7 @@ mapSubrange value =
           (interpretedMap value)
           (finiteOrdinal position)
       (level, ordinalValue) <- interpretedExplicitOrdinal member
-      if level == 1 then naturalAtOrdinal ordinalValue else Nothing
+      if isNaturalFormulationLevel level then naturalAtOrdinal ordinalValue else Nothing
 
     finitePositions = naturalsBelow
 
@@ -231,11 +231,11 @@ rangeSubrange valueRange =
     (rangeDescription valueRange)
 
 describedRangeSubrange
-  :: Natural
+  :: FormulationLevel
   -> Range.SuperEllipsisRangeDescription
   -> Maybe NaturalRange.NaturalSubrangeDescription
 describedRangeSubrange level description
-  | level /= 1 = Nothing
+  | not (isNaturalFormulationLevel level) = Nothing
   | otherwise = do
       start <- naturalAtOrdinal (Range.describedRangeStart description)
       case Range.describedRangeTarget description of

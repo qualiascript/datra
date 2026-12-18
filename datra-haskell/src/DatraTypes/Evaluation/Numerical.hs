@@ -241,7 +241,7 @@ makeNegativeInfinity = value
 makePositiveInfinity :: InterpretedValue
 makePositiveInfinity = value
   where
-    underlying = FormulationSemantics 1
+    underlying = FormulationSemantics naturalFormulationLevel
     semantics = IntegerLimitSemantics PositiveInfinity
     value =
       makeSingletonInterpretedValue
@@ -308,10 +308,12 @@ requireFiniteNumerical
   -> Either InterpretingError NumericalDenotation
 requireFiniteNumerical value =
   case numericalProjection value of
-    Just (FormulationNumerical 0) ->
-      Right (ExplicitDenotation (finiteOrdinal 1))
-    Just (ExplicitNumerical 1 ordinalValue)
-      | Just _ <- naturalAtOrdinal ordinalValue ->
+    Just (FormulationNumerical level)
+      | level == dotFormulationLevel ->
+          Right (ExplicitDenotation (finiteOrdinal 1))
+    Just (ExplicitNumerical level ordinalValue)
+      | isNaturalFormulationLevel level
+      , Just _ <- naturalAtOrdinal ordinalValue ->
           Right (ExplicitDenotation ordinalValue)
     _ -> noApplicableAlternative
 
@@ -324,10 +326,11 @@ requireNaturalExponent
   -> Either InterpretingError Natural
 requireNaturalExponent value =
   case numericalProjection value of
-    Just (ExplicitNumerical 1 ordinalValue) ->
-      case naturalAtOrdinal ordinalValue of
-        Just natural -> Right natural
-        Nothing -> rejection
+    Just (ExplicitNumerical level ordinalValue)
+      | isNaturalFormulationLevel level ->
+          case naturalAtOrdinal ordinalValue of
+            Just natural -> Right natural
+            Nothing -> rejection
     _ -> rejection
   where
     rejection = Left (ExpectedNaturalExponent (interpretedValueKind value))
@@ -348,9 +351,9 @@ numericallyEquivalent left right =
            <*> (projectionOrdinal =<< numericalProjection right)
 
 data NumericalProjection
-  = ExplicitNumerical Natural Ordinal
+  = ExplicitNumerical FormulationLevel Ordinal
   | IntegerNumerical Integer
-  | FormulationNumerical Natural
+  | FormulationNumerical FormulationLevel
 
 integerLimitProjection :: InterpretedValue -> Maybe IntegerLimit
 integerLimitProjection = integerLimitSemantics . interpretedSemantics
@@ -361,11 +364,13 @@ integerLimitSemantics semantics =
     CoalizationSemantics operand -> integerLimitSemantics operand
     IntegerSemantics integer -> Just (FiniteInteger integer)
     IntegerLimitSemantics limit -> Just limit
-    ExplicitSemantics 1 ordinalValue ->
-      FiniteInteger . toInteger <$> naturalAtOrdinal ordinalValue
-    FormulationSemantics 1 -> Just PositiveInfinity
+    ExplicitSemantics level ordinalValue
+      | isNaturalFormulationLevel level ->
+          FiniteInteger . toInteger <$> naturalAtOrdinal ordinalValue
+    FormulationSemantics level
+      | isNaturalFormulationLevel level -> Just PositiveInfinity
     SkipSemantics _ -> Just (FiniteInteger 1)
-    MapSemantics 0 [] -> Just (FiniteInteger 0)
+    MapSemantics pages [] | isEmptyPages pages -> Just (FiniteInteger 0)
     MapSemantics _ [magnitude, complement] -> do
       nonnegative <- integerLimitSemantics magnitude >>= requireNonnegative
       complementedIntegerValue nonnegative complement
@@ -412,13 +417,15 @@ numericalSemantics semantics =
     ExplicitSemantics level ordinalValue ->
       Just (ExplicitNumerical level ordinalValue)
     IntegerSemantics integer -> Just (IntegerNumerical integer)
-    IntegerLimitSemantics PositiveInfinity -> Just (FormulationNumerical 1)
+    IntegerLimitSemantics PositiveInfinity ->
+      Just (FormulationNumerical naturalFormulationLevel)
     IntegerLimitSemantics NegativeInfinity -> Nothing
     IntegerLimitSemantics (FiniteInteger integer) ->
       Just (IntegerNumerical integer)
     FormulationSemantics level -> Just (FormulationNumerical level)
-    SkipSemantics _ -> Just (ExplicitNumerical 1 (finiteOrdinal 1))
-    MapSemantics 0 [] -> Just (ExplicitNumerical 1 (finiteOrdinal 0))
+    SkipSemantics _ -> Just (ExplicitNumerical naturalFormulationLevel (finiteOrdinal 1))
+    MapSemantics pages [] | isEmptyPages pages ->
+      Just (ExplicitNumerical naturalFormulationLevel (finiteOrdinal 0))
     _ -> do
       (source, target) <- numericalSpecification semantics
       if isValuedNumericalTarget target
@@ -457,7 +464,7 @@ isValuedNumericalTarget semantics
     NaturalTypeSemantics -> True
     ValuedIntegerRangeSemantics _ _ -> True
     IntegerTypeSemantics -> True
-    MapSemantics 0 [] -> True
+    MapSemantics pages [] | isEmptyPages pages -> True
     DependentArgumentTypeSemantics _ underlying True ->
       isValuedNumericalTarget underlying
     AssignmentSemantics _ target _ -> isValuedNumericalTarget target
@@ -504,7 +511,7 @@ nonnegativeMagnitude semantics =
     _ -> Nothing
   where
     isPositiveInfinity (IntegerLimitSemantics PositiveInfinity) = True
-    isPositiveInfinity (FormulationSemantics 1) = True
+    isPositiveInfinity (FormulationSemantics level) = isNaturalFormulationLevel level
     isPositiveInfinity _ = False
 
 optionalComplement :: ValueSemantics -> Bool
@@ -527,8 +534,9 @@ optionalComplement semantics =
 
 finiteInteger :: NumericalProjection -> Maybe Integer
 finiteInteger (IntegerNumerical integer) = Just integer
-finiteInteger (ExplicitNumerical 1 ordinalValue) =
-  toInteger <$> naturalAtOrdinal ordinalValue
+finiteInteger (ExplicitNumerical level ordinalValue)
+  | isNaturalFormulationLevel level =
+      toInteger <$> naturalAtOrdinal ordinalValue
 finiteInteger _ = Nothing
 
 projectionOrdinal :: NumericalProjection -> Maybe Ordinal
@@ -536,7 +544,7 @@ projectionOrdinal projection =
   case projection of
     ExplicitNumerical _ ordinalValue -> Just ordinalValue
     FormulationNumerical level ->
-      Just (numericalDenotationOrdinal (FormulationDenotation level))
+      Just (numericalDenotationOrdinal (FormulationDenotation (formulationLevelNumber level)))
     IntegerNumerical integer
       | integer >= 0 -> Just (finiteOrdinal (fromInteger integer))
       | otherwise -> Nothing
@@ -545,7 +553,7 @@ makeNumericalResult :: NumericalDenotation -> InterpretedValue
 makeNumericalResult (ExplicitDenotation value) =
   makeExplicit ComputedOrigin value
 makeNumericalResult (FormulationDenotation level) =
-  makeFormulation level
+  makeFormulation (formulationLevelFromNatural level)
 
 --------------------------------------------------------------------------------
 -- Unified constant-operand numerical analysis (bijections, constants, and

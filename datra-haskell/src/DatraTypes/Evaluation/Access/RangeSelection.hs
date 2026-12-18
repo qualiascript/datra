@@ -17,6 +17,7 @@ import DatraOrdinal
   ( Ordinal
   , addOrdinals
   , finiteOrdinal
+  , isZeroOrdinal
   , naturalAtOrdinal
   , ordinalCoefficients
   , omegaPower
@@ -33,7 +34,7 @@ import SuperEllipsisRange qualified as Range
 import SuperEllipsisRange.Description qualified as RangeDescription
 
 data DescribedRange = DescribedRange
-  { describedRangeLevel :: Natural
+  { describedRangeLevel :: FormulationLevel
   , describedRangeAccessPolicy :: RangeAccessPolicy
   , describedRangeDescription :: Range.SuperEllipsisRangeDescription
   }
@@ -41,7 +42,7 @@ data DescribedRange = DescribedRange
 data AccessSource = AccessSource
   { sourceDescribedRanges :: [DescribedRange]
   , sourceIsRangeLike :: Bool
-  , sourceFormulationLevel :: Maybe Natural
+  , sourceFormulationLevel :: Maybe FormulationLevel
   }
 
 accessSource :: InterpretedValue -> AccessSource
@@ -78,7 +79,7 @@ accessSource value
     RangeConcatenationForm ranges _ ->
       rangeSource (map evaluatedDescribedRange ranges)
     FormulationForm formulation ->
-      let level = someSuperEllipsisLevel formulation
+      let level = formulationLevelFromNatural (someSuperEllipsisLevel formulation)
       in AccessSource
           { sourceDescribedRanges = [formulationDescribedRange level]
           , sourceIsRangeLike = True
@@ -131,7 +132,7 @@ accessSelection :: InterpretedValue -> Maybe [DescribedRange]
 accessSelection value =
   case interpretedForm value of
     FormulationForm formulation ->
-      Just [formulationDescribedRange (someSuperEllipsisLevel formulation)]
+      Just [formulationDescribedRange (formulationLevelFromNatural (someSuperEllipsisLevel formulation))]
     _ -> map evaluatedDescribedRange <$> valueRanges value
 
 clippableSelectionRange :: InterpretedValue -> Maybe EvaluatedRange
@@ -172,9 +173,9 @@ semanticAccessSource semantics =
     IntegerSemantics _ -> ordinarySource []
     IntegerLimitSemantics PositiveInfinity ->
       AccessSource
-        { sourceDescribedRanges = [formulationDescribedRange 1]
+        { sourceDescribedRanges = [formulationDescribedRange naturalFormulationLevel]
         , sourceIsRangeLike = True
-        , sourceFormulationLevel = Just 1
+        , sourceFormulationLevel = Just naturalFormulationLevel
         }
     IntegerLimitSemantics _ -> ordinarySource []
     FormulationSemantics level ->
@@ -244,12 +245,12 @@ describedRangeFromDescription
   -> DescribedRange
 describedRangeFromDescription description =
   DescribedRange
-    (fromMaybe 1
+    (fromMaybe naturalFormulationLevel
       (pureOmegaPowerLevel (Range.describedRangeRankLimit description)))
     ClippableConcreteRange
     description
 
-formulationDescribedRange :: Natural -> DescribedRange
+formulationDescribedRange :: FormulationLevel -> DescribedRange
 formulationDescribedRange level =
   DescribedRange
     level
@@ -259,15 +260,15 @@ formulationDescribedRange level =
       (finiteOrdinal 0)
       (Range.GivenTarget rankLimit))
   where
-    rankLimit = omegaPower level
+    rankLimit = omegaPower (formulationLevelNumber level)
 
-singletonDescribedRange :: Natural -> Ordinal -> DescribedRange
+singletonDescribedRange :: FormulationLevel -> Ordinal -> DescribedRange
 singletonDescribedRange level value =
   DescribedRange
     level
     ExactRangeInsertion
     (Range.SuperEllipsisRangeDescription
-      (omegaPower level)
+      (omegaPower (formulationLevelNumber level))
       value
       (Range.GivenTarget (RangeDescription.successorOrdinal value)))
 
@@ -285,23 +286,23 @@ naturalDescribedRangeWithPolicy
   -> DescribedRange
 naturalDescribedRangeWithPolicy policy start target =
   DescribedRange
-    1
+    naturalFormulationLevel
     policy
     (Range.SuperEllipsisRangeDescription
       (omegaPower 1)
       (finiteOrdinal start)
       (NaturalInterval.naturalRangeTargetAsSuperEllipsisRangeTarget start target))
 
-pureOmegaPowerLevel :: Ordinal -> Maybe Natural
+pureOmegaPowerLevel :: Ordinal -> Maybe FormulationLevel
 pureOmegaPowerLevel value =
   case ordinalCoefficients value of
     1 : remaining
       | not (null remaining) && all (== 0) remaining ->
-          Just (fromIntegral (length remaining))
+          Just (formulationLevelFromNatural (fromIntegral (length remaining)))
     _ -> Nothing
 
 data OrdinalRangeSegment = OrdinalRangeSegment
-  { segmentLevel :: Natural
+  { segmentLevel :: FormulationLevel
   , segmentAccessPolicy :: RangeAccessPolicy
   , segmentStart :: Ordinal
   , segmentLowerBound :: Ordinal
@@ -407,7 +408,7 @@ locateSourceSegments = go (finiteOrdinal 0)
     go _ [] = []
     go offset (segment : rest) =
       let orderType = segmentOrderType segment
-      in if orderType == finiteOrdinal 0
+      in if isZeroOrdinal orderType
           then go offset rest
           else LocatedOrdinalRangeSegment offset segment
             : go (addOrdinals offset orderType) rest
@@ -417,7 +418,7 @@ sliceOrdinalSegment
   -> OrdinalRangeSegment
   -> [DescribedRange]
 sliceOrdinalSegment sources selection
-  | segmentOrderType selection == finiteOrdinal 0 = []
+  | isZeroOrdinal (segmentOrderType selection) = []
   | otherwise = foldMap slice orderedSources
   where
     selectionIsAscending =

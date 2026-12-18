@@ -729,5 +729,5 @@ dependentDeclarationFamilyValue
   :: DependentDeclarationFamily
   -> InterpretedValue
 dependentDeclarationFamilyValue family =
-  withDependentDeclarationFamily family (makeAtlasMap 0 [])
+  withDependentDeclarationFamily family emptyAtlasMap
 

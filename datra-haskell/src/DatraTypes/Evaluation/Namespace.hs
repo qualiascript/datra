@@ -30,6 +30,7 @@ module Evaluation.Namespace
   , unavailableDeclarationFamilyEnumeration
   , combineDeclarationFamilyEnumerations
   , emptyDependentDeclarationFamily
+  , isEmptyDependentDeclarationFamily
   , valueDeclarationFamily
   , declarationGroupFamily
   , indexedDeclarationFamily
@@ -42,12 +43,11 @@ module Evaluation.Namespace
   , specificationTargetPresentation
   , specifyDependentDeclarationFamily
   , coalizeDependentDeclarationFamily
-  , foliageOrdinalProjection
+  , enumerateOrdinalProjection
   ) where
 
 import BooleanType (DatraBoolean (..))
-import Data.Foldable qualified as Foldable
-import Data.Maybe (catMaybes)
+import Data.Maybe (catMaybes, isNothing)
 import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
 import DatraOrdinal
   ( Ordinal
@@ -73,8 +73,8 @@ import DatraTypes.Strings.Internal.Text
 import Evaluation.Error (InterpretingError (..), NameOverlap (..))
 import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted)
 import Evaluation.Value
-import FoliageMap (foliageMap, foliageMapPositionAt)
 import Numeric.Natural (Natural)
+import OrdinalEnumeration (enumerationRank, ordinalAtEnumerationRank, ordinalEnumeration)
 
 lazyMember :: Either InterpretingError NamedMember -> LazyMember
 lazyMember = LazyMember
@@ -186,28 +186,27 @@ ordinalProjection
   -> (Ordinal -> Either InterpretingError (Maybe NamedMember))
   -> OrdinalMemberProjection
 ordinalProjection orderType lookupAt =
-  OrdinalOrderedValues orderType (Just . lookupAt)
+  OrdinalSequence orderType (Just . lookupAt)
 
 singletonOrdinalProjection
   :: Either InterpretingError NamedMember
   -> OrdinalMemberProjection
 singletonOrdinalProjection member =
-  singletonOrdinalOrderedValues (Just <$> member)
+  singletonOrdinalSequence (Just <$> member)
 
 ordinalMemberAt
   :: OrdinalMemberProjection
   -> Ordinal
   -> Either InterpretingError (Maybe NamedMember)
 ordinalMemberAt proj position =
-  maybe (Right Nothing) id (ordinalOrderedValueAt proj position)
+  maybe (Right Nothing) id (ordinalSequenceValueAt proj position)
 
 mapOrdinalMemberProjection
   :: (NamedMember -> Either InterpretingError (Maybe NamedMember))
   -> OrdinalMemberProjection
   -> OrdinalMemberProjection
-mapOrdinalMemberProjection f source =
-  OrdinalOrderedValues (ordinalOrderedValuesOrderType source) $ \position ->
-    fmap (>>= maybe (Right Nothing) f) (ordinalOrderedValueAt source position)
+mapOrdinalMemberProjection f =
+  fmap (>>= maybe (Right Nothing) f)
 
 ordinalAvailable :: OrdinalMemberProjection -> OrdinalAvailability
 ordinalAvailable = OrdinalAvailable
@@ -250,8 +249,7 @@ combineDeclarationFamilyEnumerations
 combineDeclarationFamilyEnumerations [] = Nothing
 combineDeclarationFamilyEnumerations enumerations = Just $
   DeclarationFamilyEnumeration
-    (Foldable.foldl' appendOrdinalOrderedValues emptyOrdinalOrderedValues
-      <$> traverse familyCollectionProjection enumerations)
+    (mconcat <$> traverse familyCollectionProjection enumerations)
     (appendOrdinalAvailability (map familyOrdinalProjection enumerations))
 
 valueDeclarationFamily :: NamedNamespace -> DependentDeclarationFamily
@@ -259,6 +257,12 @@ valueDeclarationFamily ns = DependentDeclarationFamily Nothing ns Nothing
 
 emptyDependentDeclarationFamily :: DependentDeclarationFamily
 emptyDependentDeclarationFamily = valueDeclarationFamily emptyNamedNamespace
+
+isEmptyDependentDeclarationFamily :: Maybe DependentDeclarationFamily -> Bool
+isEmptyDependentDeclarationFamily Nothing = True
+isEmptyDependentDeclarationFamily (Just family) =
+  isNothing (dependentDeclarationFamilyDeclarations family)
+    && namedNamespaceIsEmpty (dependentDeclarationFamilyNamespace family)
 
 declarationGroupFamily
   :: DeclarationGroup
@@ -276,7 +280,7 @@ indexedDeclarationFamily names lookupAt =
   where
     domain = langUnion (map (nonEmptyLangToLang . snd) names)
     indexed = indexedSlots names
-    projection = OrdinalOrderedValues (finiteOrdinal (fromIntegral (length names))) $ \position -> do
+    projection = OrdinalSequence (finiteOrdinal (fromIntegral (length names))) $ \position -> do
       idx <- naturalAtOrdinal position
       (label, _) <- listSlotAt idx names
       pure (fmap (NamedMember label) <$> lookupAt idx)
@@ -315,7 +319,7 @@ foldDependentDeclarationFamilies
 foldDependentDeclarationFamilies step families =
   case [dependentDeclarationFamilyNamespace f | Just f <- families] of
     [] -> Nothing
-    first : rest -> Just (valueDeclarationFamily (Foldable.foldl' step first rest))
+    first : rest -> Just (valueDeclarationFamily (foldl' step first rest))
 
 appendDependentDeclarationFamilies
   :: [Maybe DependentDeclarationFamily]
@@ -426,21 +430,21 @@ coalizeDependentDeclarationFamily family =
       chosen <- case ordinal of
         OrdinalAvailable projection -> pure projection
         OrdinalUnavailable _ -> familyCollectionProjection enumeration
-      let normalized = foliageOrdinalProjection chosen
+      let normalized = enumerateOrdinalProjection chosen
       pure $ Just $ withDependentDeclarationFamily family $
         makeCheckedLazyMapValue
-          (ordinalOrderedValuesOrderType normalized)
+          (ordinalSequenceOrderType normalized)
           (fmap (fmap namedMemberValue) . ordinalMemberAt normalized)
 
-foliageOrdinalProjection :: OrdinalMemberProjection -> OrdinalMemberProjection
-foliageOrdinalProjection source =
+enumerateOrdinalProjection :: OrdinalMemberProjection -> OrdinalMemberProjection
+enumerateOrdinalProjection source =
   case naturalAtOrdinal sourceOrder of
     Just _ -> source
-    Nothing -> OrdinalOrderedValues omega memberAt
+    Nothing -> OrdinalSequence omega memberAt
   where
-    sourceOrder = ordinalOrderedValuesOrderType source
-    traversal = foliageMap sourceOrder
+    sourceOrder = ordinalSequenceOrderType source
+    traversal = ordinalEnumeration sourceOrder
     memberAt position = do
       rank <- naturalAtOrdinal position
-      sourcePosition <- foliageMapPositionAt traversal rank
-      ordinalOrderedValueAt source sourcePosition
+      sourcePosition <- ordinalAtEnumerationRank traversal (enumerationRank rank)
+      ordinalSequenceValueAt source sourcePosition

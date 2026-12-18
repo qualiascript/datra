@@ -5,6 +5,7 @@ module Evaluation.Access
 
 import DatraOrdinal
   ( finiteOrdinal
+  , isZeroOrdinal
   , naturalAtOrdinal
   , naturalsBelow
   , omegaPower
@@ -33,6 +34,7 @@ import Evaluation.Access.Specification
 import Evaluation.Access.Identifier (accessDependentArgumentType)
 import Evaluation.Map
   ( concatenateValues
+  , emptyAtlasMap
   , makeAtlasExpansion
   , makeAtlasMap
   )
@@ -61,7 +63,6 @@ import Evaluation.Arguments
 import Evaluation.Specification (specifyValues)
 import MapOperators.AccessOperator
   ( validateAccessSelection )
-import Numeric.Natural (Natural)
 import SuperEllipsisInsertion
   ( someSuperEllipsisInsertionOrderType
   , someSuperEllipsisInsertionPositionAt
@@ -96,7 +97,7 @@ accessUncoerced mapValue insertionValue =
         selectedRight <- accessValues mapValue right
         pure
           (makeAtlasExpansion
-            (interpretedMapPageCardinality (interpretedMap insertionValue))
+            (interpretedMapPageCount (interpretedMap insertionValue))
             [selectedLeft, selectedRight])
       ConcatenatedMapForm left right -> do
         selectedLeft <- accessValues mapValue left
@@ -113,7 +114,7 @@ isWholeSourceSelector value =
   case clippableSelectionRange value of
     Just valueRange ->
       let description = rangeDescription valueRange
-      in Range.describedRangeStart description == finiteOrdinal 0
+      in isZeroOrdinal (Range.describedRangeStart description)
           && Range.describedRangeTarget description == Range.PlusSign
     Nothing -> False
 
@@ -132,13 +133,13 @@ accessRangeConcatenation mapValue insertionValue ranges = do
       ranges
   case selected of
     first : remaining -> foldM concatenateValues first remaining
-    [] -> Right (makeAtlasMap 0 [])
+    [] -> Right emptyAtlasMap
 
 -- A map of selectors preserves the map's own structure. In particular,
 -- @source[first; rest]@ is a two-page map whose second page may itself be a
 -- map; it is not the flattened insertion denoted by @source[first, rest]@.
 accessMappedMembers
-  :: (Natural -> [InterpretedValue] -> InterpretedValue)
+  :: (AtlasPageCount -> [InterpretedValue] -> InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
@@ -147,21 +148,21 @@ accessMappedMembers build mapValue selectors = do
   case finite of
     Nothing -> accessSingleValue mapValue selectors
     Just members -> do
-      let cardinality = interpretedMapPageCardinality (interpretedMap selectors)
+      let pageCount = interpretedMapPageCount (interpretedMap selectors)
       selected <- traverse (accessValues mapValue) members
       pure
-        (build cardinality
-          (zipWith (preserveSelectorBoundary cardinality) members selected))
+        (build pageCount
+          (zipWith (preserveSelectorBoundary pageCount) members selected))
 
 preserveSelectorBoundary
-  :: Natural
+  :: AtlasPageCount
   -> InterpretedValue
   -> InterpretedValue
   -> InterpretedValue
-preserveSelectorBoundary outerCardinality selector selected =
+preserveSelectorBoundary outerPages selector selected =
   case clippableSelectionRange selector of
     Just _ -> coalizeValue selected
-    Nothing -> coalizeMapMemberAt outerCardinality selected
+    Nothing -> coalizeMapMemberAt outerPages selected
 
 accessSingleValue
   :: InterpretedValue
@@ -262,7 +263,7 @@ naturalRangeAccessResult
   -> Either InterpretingError InterpretedValue
 naturalRangeAccessResult selected =
   case interpretedSemantics selected of
-    MapSemantics 0 _ -> Right selected
+    MapSemantics pages _ | isEmptyPages pages -> Right selected
     ExplicitSemantics _ value ->
       case naturalAtOrdinal value of
         Just natural -> RangeEvaluation.naturalRangeValue natural natural
@@ -375,7 +376,7 @@ finishStaticAccess mapValue selected source selectionRanges =
 formulationAccessResult
   :: Bool
   -> InterpretedMap
-  -> Natural
+  -> FormulationLevel
   -> InterpretedValue
 formulationAccessResult sourceIsTotal selected level =
   makeSingletonInterpretedValue
@@ -401,13 +402,13 @@ finishAccess mapValue selected = do
     Nothing -> Right Nothing
   let semantics =
         MapSemantics
-          (interpretedMapPageCardinality selected)
+          (interpretedMapPageCount selected)
           (interpretedMapComponents selected)
       ordinaryResult =
         case materialized of
           Just values ->
             makeAtlasMap
-              (interpretedMapPageCardinality selected)
+              (interpretedMapPageCount selected)
               values
           Nothing -> fallbackResult
       fallbackResult =
@@ -444,7 +445,7 @@ rangeAccessResult sourceIsTotal selected describedRanges = do
             ( MapForm
             , NoInsertion
             , MapSemantics
-                (interpretedMapPageCardinality selected)
+                (interpretedMapPageCount selected)
                 semanticComponents
             )
           _ ->
@@ -481,7 +482,7 @@ accessMap
   -> SomeSuperEllipsisInsertion
   -> Either InterpretingError InterpretedMap
 accessMap sourceMap insertion
-  | insertionOrderType == finiteOrdinal 0 = Right emptyInterpretedMap
+  | isZeroOrdinal insertionOrderType = Right emptyInterpretedMap
   | otherwise = do
       Bifunctor.first AccessRejected
         (validateAccessSelection
@@ -490,20 +491,20 @@ accessMap sourceMap insertion
           sourceOrderType
           (someSuperEllipsisInsertionPositionAt insertion))
       let selectedValues =
-            OrdinalOrderedValues insertionOrderType $ \position -> do
+            OrdinalSequence insertionOrderType $ \position -> do
               selectedPosition <-
                 someSuperEllipsisInsertionPositionAt insertion position
-              ordinalOrderedValueAt sourceValues selectedPosition
+              ordinalSequenceValueAt sourceValues selectedPosition
           selectedValueAt position =
             case someSuperEllipsisInsertionPositionAt insertion position of
               Nothing -> Right Nothing
               Just selectedPosition ->
                 interpretedMapValueAtChecked sourceMap selectedPosition
           components = selectedComponents selectedValues insertionOrderType
-      Right (InterpretedMap 2 selectedValues selectedValueAt components)
+      Right (InterpretedMap flatAtlasPages selectedValues selectedValueAt components)
   where
     sourceValues = interpretedMapFinalValues sourceMap
-    sourceOrderType = ordinalOrderedValuesOrderType sourceValues
+    sourceOrderType = ordinalSequenceOrderType sourceValues
     insertionOrderType = someSuperEllipsisInsertionOrderType insertion
     rankOrderType = omegaPower (someSuperEllipsisInsertionRank insertion)
 
@@ -515,6 +516,6 @@ accessMap sourceMap insertion
           concatMap
             (maybe []
               (interpretedMapComponents . interpretedMap)
-              . ordinalOrderedValueAt selectedValues
+              . ordinalSequenceValueAt selectedValues
               . finiteOrdinal)
             (naturalsBelow cardinality)

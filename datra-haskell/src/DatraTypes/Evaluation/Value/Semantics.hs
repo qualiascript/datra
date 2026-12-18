@@ -5,7 +5,23 @@
 -- used by equality and specification. Source presentation is carried
 -- separately by evaluated values.
 module Evaluation.Value.Semantics
-  ( IntegerLimit (..)
+  ( AtlasPageCountTag
+  , AtlasPageCount
+  , emptyAtlasPages
+  , singleAtlasPage
+  , flatAtlasPages
+  , nestAtlasPages
+  , isEmptyPages
+  , isFlatAtlasPages
+  , atlasPageCount
+  , FormulationLevelTag
+  , FormulationLevel
+  , dotFormulationLevel
+  , naturalFormulationLevel
+  , isNaturalFormulationLevel
+  , formulationLevelFromNatural
+  , formulationLevelNumber
+  , IntegerLimit (..)
   , RangeDirection (..)
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
@@ -40,6 +56,13 @@ import DatraLanguage.AST
   , IdentifierExpression
   , normalizeExpression
   )
+import DatraLanguage.SlotIndex
+  ( SlotIndex
+  , nextSlot
+  , slotFromNatural
+  , slotOffset
+  , zeroSlot
+  )
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (IntegerRangeKind, PrimitiveType)
@@ -48,6 +71,54 @@ import IntegerRange qualified
 import NaturalRange qualified
 import Numeric.Natural (Natural)
 import SuperEllipsisRange qualified as Range
+
+-- | Page count of an Atlas map (0 = empty @()@, 1 = single-page / coalized,
+-- 2 = flat map, 3+ = nested map), kept type-distinct from element counts.
+data AtlasPageCountTag
+type AtlasPageCount = SlotIndex AtlasPageCountTag
+
+emptyAtlasPages :: AtlasPageCount
+emptyAtlasPages = zeroSlot
+
+singleAtlasPage :: AtlasPageCount
+singleAtlasPage = nextSlot zeroSlot
+
+flatAtlasPages :: AtlasPageCount
+flatAtlasPages = nextSlot singleAtlasPage
+
+nestAtlasPages :: AtlasPageCount -> AtlasPageCount
+nestAtlasPages pages
+  | pages <= singleAtlasPage = flatAtlasPages
+  | otherwise = nextSlot pages
+
+isEmptyPages :: AtlasPageCount -> Bool
+isEmptyPages = (== emptyAtlasPages)
+
+isFlatAtlasPages :: AtlasPageCount -> Bool
+isFlatAtlasPages = (== flatAtlasPages)
+
+atlasPageCount :: AtlasPageCount -> Natural
+atlasPageCount = slotOffset
+
+-- | Zero-based super-ellipsis formulation level: @dotFormulationLevel@ (0) is
+-- @Dot@, @naturalFormulationLevel@ (1) is @Ellipsis@.
+data FormulationLevelTag
+type FormulationLevel = SlotIndex FormulationLevelTag
+
+dotFormulationLevel :: FormulationLevel
+dotFormulationLevel = zeroSlot
+
+naturalFormulationLevel :: FormulationLevel
+naturalFormulationLevel = nextSlot zeroSlot
+
+isNaturalFormulationLevel :: FormulationLevel -> Bool
+isNaturalFormulationLevel = (== naturalFormulationLevel)
+
+formulationLevelFromNatural :: Natural -> FormulationLevel
+formulationLevelFromNatural = slotFromNatural
+
+formulationLevelNumber :: FormulationLevel -> Natural
+formulationLevelNumber = slotOffset
 
 data IntegerLimit
   = NegativeInfinity
@@ -158,10 +229,10 @@ data ValueSemantics
       NativeDeclarationHook
       [Either NonEmptyDatraString Natural]
       [(Maybe NonEmptyStringLang, ValueSemantics, ValueSemantics)]
-  | ExplicitSemantics Natural Ordinal
+  | ExplicitSemantics FormulationLevel Ordinal
   | IntegerSemantics Integer
   | IntegerLimitSemantics IntegerLimit
-  | FormulationSemantics Natural
+  | FormulationSemantics FormulationLevel
   | RangeSemantics Range.SuperEllipsisRangeDescription
   | NaturalRangeSemantics Natural NaturalRange.NaturalRangeTarget
   | ValuedNaturalRangeSemantics Natural NaturalRange.NaturalRangeTarget
@@ -191,7 +262,7 @@ data ValueSemantics
       , assignmentGivenValue :: ValueSemantics
       }
   | CoalizationSemantics ValueSemantics
-  | MapSemantics Natural [ValueSemantics]
+  | MapSemantics AtlasPageCount [ValueSemantics]
   | ArgumentativeMapSemantics Bool [ValueSemantics]
   | SpecificationSemantics ValueSemantics ValueSemantics
 
@@ -219,9 +290,9 @@ data CanonicalResult
       NativeDeclarationHook
       [Either NonEmptyDatraString Natural]
       [(Maybe NonEmptyStringLang, CanonicalResult, CanonicalResult)]
-  | CanonicalExplicit Natural Ordinal
+  | CanonicalExplicit FormulationLevel Ordinal
   | CanonicalInteger Integer
-  | CanonicalFormulation Natural
+  | CanonicalFormulation FormulationLevel
   | CanonicalRange Range.SuperEllipsisRangeDescription
   | CanonicalNaturalRange Natural NaturalRange.NaturalRangeTarget
   | CanonicalValuedNaturalRange Natural NaturalRange.NaturalRangeTarget
@@ -250,7 +321,7 @@ data CanonicalResult
       , canonicalAssignmentGivenValue :: CanonicalResult
       }
   | CanonicalCoalization CanonicalResult
-  | CanonicalMap Natural [CanonicalResult]
+  | CanonicalMap AtlasPageCount [CanonicalResult]
   | CanonicalArgumentativeMap Bool [CanonicalResult]
   | CanonicalSpecification CanonicalResult CanonicalResult
   deriving (Eq, Show)

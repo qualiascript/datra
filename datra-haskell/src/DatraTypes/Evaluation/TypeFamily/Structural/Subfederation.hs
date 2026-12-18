@@ -18,7 +18,7 @@ import Evaluation.Identifier
   , privateIdentifierUnderlying
   )
 import Evaluation.LimitRange (integerRangeKindOf)
-import Evaluation.Map (makeAtlasMap)
+import Evaluation.Map (emptyAtlasMap)
 import Evaluation.Numerical (nonnegativeFederationInComplementedInteger)
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision
@@ -197,7 +197,7 @@ decideSequenceSubfederation decideSubfederation sources
       mapDecision
         (const ())
         (decideAll
-          [ decideSubfederation (makeAtlasMap 0 []) target
+          [ decideSubfederation emptyAtlasMap target
           , decideSequenceSubfederation
               decideSubfederation sources remainingTargets
           ])
