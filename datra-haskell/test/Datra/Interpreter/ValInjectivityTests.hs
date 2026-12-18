@@ -690,23 +690,22 @@ stdlibFreeScope = do
   irangeM22 <- either (fail . show) pure (valuedIntegerRangeValue (-2) 2)
   irangeUp1 <- either (fail . show) pure (valuedIntegerRangeUpwardsValue 1)
   irangeDownM1 <- either (fail . show) pure (valuedIntegerRangeDownwardsValue (-1))
-  let posInf = makeIntegerLimit PositiveInfinity
-      negInf = makeIntegerLimit NegativeInfinity
-  infs <- either (fail . show) pure (eitherValue posInf negInf)
-  intLimit <- either (fail . show) pure (eitherValue intType infs)
-  pure (extendDependentDeclarations
-    [ evaluatedDependentDeclaration "Int" intType
-    , evaluatedDependentDeclaration "Nat" natType
-    , evaluatedDependentDeclaration "IntLimit" intLimit
-    , evaluatedDependentDeclaration "Infinity" posInf
-    , evaluatedDependentDeclaration "range_0_0" range00
-    , evaluatedDependentDeclaration "range_0_3" range03
-    , evaluatedDependentDeclaration "range_0_5" range05
-    , evaluatedDependentDeclaration "range_3_8" range38
-    , evaluatedDependentDeclaration "irange_m2_2" irangeM22
-    , evaluatedDependentDeclaration "irange_up_1" irangeUp1
-    , evaluatedDependentDeclaration "irange_down_m1" irangeDownM1
-    ] hostScope)
+  let base = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "Int" intType
+        , evaluatedDependentDeclaration "Nat" natType
+        , evaluatedDependentDeclaration "range_0_0" range00
+        , evaluatedDependentDeclaration "range_0_3" range03
+        , evaluatedDependentDeclaration "range_0_5" range05
+        , evaluatedDependentDeclaration "range_3_8" range38
+        , evaluatedDependentDeclaration "irange_m2_2" irangeM22
+        , evaluatedDependentDeclaration "irange_up_1" irangeUp1
+        , evaluatedDependentDeclaration "irange_down_m1" irangeDownM1
+        ] hostScope
+  either (fail . show) pure $
+    evaluateDeclarationScope rootEvaluationIdentity base []
+      [ declLit "Infinity" (ScopedExpression (ref "Datra") (ref "Infinity"))
+      , declLit "IntLimit" (EitherType (ref "Int") (EitherType (ref "Infinity") (Minus (ref "Infinity"))))
+      ]
 
 tryBlock
   :: Scope

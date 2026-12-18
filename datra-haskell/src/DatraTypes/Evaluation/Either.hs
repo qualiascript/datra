@@ -14,7 +14,7 @@ import Control.Monad (foldM)
 import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, isNothing)
 import DatraLanguage.SlotIndex (zipExact)
 import DatraOrdinal (Ordinal, isTransfiniteOrdinal, omega)
 import DatraTypes.Strings.Internal.Lang
@@ -135,10 +135,18 @@ decideFederationDisjointness = decide
     decide l r
       -- Layer 1: Bottom, Top & Normalization
       | isBottom l || isBottom r = DisjointnessProved
-      | PrimitiveTypeForm AnyPrimitive <- interpretedForm l = overlapWithAny r
-      | PrimitiveTypeForm AnyPrimitive <- interpretedForm r = overlapWithAny l
       | Just lTarget <- specificationOrAssignmentTarget l = decide lTarget r
       | Just rTarget <- specificationOrAssignmentTarget r = decide l rTarget
+      | EitherForm leftEither <- interpretedForm l =
+          bothDisjoint
+            (decide (evaluatedEitherLeft leftEither) r)
+            (decide (evaluatedEitherRight leftEither) r)
+      | EitherForm rightEither <- interpretedForm r =
+          bothDisjoint
+            (decide l (evaluatedEitherLeft rightEither))
+            (decide l (evaluatedEitherRight rightEither))
+      | PrimitiveTypeForm AnyPrimitive <- interpretedForm l = overlapWithAny r
+      | PrimitiveTypeForm AnyPrimitive <- interpretedForm r = overlapWithAny l
       | Just lUnderlying <- privateIdentifierUnderlying l
       , not (isNamedForm r) = decide lUnderlying r
       | Just rUnderlying <- privateIdentifierUnderlying r
@@ -149,14 +157,6 @@ decideFederationDisjointness = decide
       | Just leftIdLang <- identifierExpressionLang l
       , Just rightIdLang <- identifierExpressionLang r =
           decideIdentifierLangDisjointness leftIdLang rightIdLang
-      | EitherForm leftEither <- interpretedForm l =
-          bothDisjoint
-            (decide (evaluatedEitherLeft leftEither) r)
-            (decide (evaluatedEitherRight leftEither) r)
-      | EitherForm rightEither <- interpretedForm r =
-          bothDisjoint
-            (decide l (evaluatedEitherLeft rightEither))
-            (decide l (evaluatedEitherRight rightEither))
       | ArgumentativeMapForm leftMembers _ <- interpretedForm l
       , ArgumentativeMapForm rightMembers _ <- interpretedForm r =
           decideComponentwiseDisjointness leftMembers rightMembers
@@ -206,9 +206,12 @@ decideFederationDisjointness = decide
       NeverForm -> True
       _ -> maybe False langIsEmpty (stringLanguageOf v)
 
-    overlapWithAny other = case valueCardinalityWitness other of
-      CardEmpty -> DisjointnessProved
-      witness -> DisjointnessOverlap (cardinalityRepresentative witness)
+    overlapWithAny other
+      | isNamedForm other
+      , isNothing (privateIdentifierUnderlying other) = DisjointnessProved
+      | otherwise = case valueCardinalityWitness other of
+          CardEmpty -> DisjointnessProved
+          witness -> DisjointnessOverlap (cardinalityRepresentative witness)
 
     specificationOrAssignmentTarget v = case interpretedForm v of
       SpecificationForm spec -> Just (evaluatedSpecificationTarget spec)

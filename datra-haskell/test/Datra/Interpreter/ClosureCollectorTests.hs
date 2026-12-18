@@ -46,7 +46,8 @@ import DatraTypes
   , valuesProveEqual
   )
 import DatraTypes.Scope
-  ( Scope
+  ( DependentDeclarationBinding (..)
+  , Scope
   , ScopedDependentDeclaration (..)
   )
 import Evaluation.Expression
@@ -301,7 +302,8 @@ testDistinctSlots = do
   let same = declaration "same" (EllipsisNatural 1)
       binding = sourceDependentDeclarationBinding same
       scope = extendDependentDeclarations [binding, binding] hostScope
-  case scopeLocalDeclarationMembers scope of
+  case filter ((== dependentDeclarationHead same) . dependentDeclarationBindingHead . scopedDeclarationBinding)
+         (scopeLocalDeclarationMembers scope) of
     [left, right] ->
       assertBool "both source slots receive distinct occurrences"
         (scopedDeclarationOccurrence left /= scopedDeclarationOccurrence right)

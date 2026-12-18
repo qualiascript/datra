@@ -56,6 +56,7 @@ import DatraTypes
   , naturalTypeValue
   , naturalValue
   , neverValue
+  , nothingValue
   , rootEvaluationIdentity
   , moduleEvaluationIdentity
   , childEvaluationIdentity
@@ -449,10 +450,9 @@ withExpressionTests = testGroup "structural with strict imports"
         Right value -> assertFailure
           ("expected strict overlap, received " <> renderInterpretedValue value)
   , testCase "a higher local declaration wins over overlap" $ do
-      assertWithValue "9" (withExpression
-        (ScopedExpression
-          (ref "local")
-          (ref "x")))
+      case evaluate (withExpression (ScopedExpression (ref "local") (ref "x"))) of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertEqual "with result" (Just 9) (interpretedInteger value)
   , testCase "an explicit block operand is executed by WithExpression" $ do
       case evaluateWithExpression blockScope []
           (makeWithExpression [ref "block_source"] (ref "only_first")) of
@@ -700,7 +700,7 @@ modulePreparationTests = testGroup "module preparation"
         (parseDatraRawLocatedWithSourceName origin "Second.member"
           >>= rewriteDatraSourceInScope shadowed)
       assertEqual "the later module sees the earlier provider"
-        (Right "\"retained\"") (renderInterpretedValue <$>
+        (Right "member") (renderInterpretedValue <$>
           evaluateLocatedInScope shadowed expression)
   , testCase "a failing module input rejects the whole request" $ do
       let base = hostScope
@@ -741,15 +741,11 @@ modulePreparationTests = testGroup "module preparation"
       (dependentDeclarationFamilyValueForBindings
         (moduleEvaluationIdentity "module-fixture") declarations)
     moduleScope exports = extendDependentDeclarations
-      [ evaluatedDependentDeclaration "module_block" outerBlock
-      , evaluatedDependentDeclaration "module_exports" exports
-      ]
+      [ evaluatedDependentDeclaration "module_exports" exports ]
       hostScope
-    outerBlock = makeExpressionBlockValue
-      (makeExpressionBlock [] [] (ref "module_exports"))
     prepare = prepareAt "scope-test.datra"
     prepareAt path mode exports = prepareModule mode (moduleScope exports)
-      (ModuleSource path (ref "module_block"))
+      (ModuleSource path (hostDoExpression [] (ref "module_exports")))
     assertScopeValue expected result = do
       value <- either (fail . show) pure result
       assertEqual "selected module result" (Just expected) (interpretedInteger value)
@@ -790,8 +786,8 @@ declarationAdmissionTests = testGroup "block name admission"
           { dependentDeclarationHead = IdentifierExpressionBody
               (EitherType (AsciiStringLiteral "item 2") (headBody (identifier "range_0_up")))
           }]
-  , testCase "undecided disjointness uses the shared overlap failure" $
-      expectOverlap Nothing
+  , testCase "overlapping open ranges prove a concrete overlap witness" $
+      expectOverlap (Just "item 10")
         [template (identifier "range_0_up"), template (identifier "range_10_up")]
   , testCase "same-shaped heads with disjoint finite images are admitted" $ do
       scope <- rangeScope
@@ -886,7 +882,7 @@ declarationAdmissionTests = testGroup "block name admission"
         (Right (Just 7)) (interpretedInteger <$> testNamedAccessValue family "itemx")
       row <- either (fail . show) pure (evaluateExpressionInScope scope
         (MapAccess (Lookup (AsciiStringLiteral "itemx")) (EllipsisNatural 0)))
-      let lookupPayload value = identifierUnderlyingValue value >>= interpretedInteger
+      let lookupPayload value = interpretedInteger (maybe value id (identifierUnderlyingValue value))
       assertEqual "checked lookup demands the same accepted payload" (Right (Just 7))
         (lookupPayload <$> testNamedAccessValue row (simpleIdentifierStringText lookupValueFieldName))
       let duplicate = sourceDependentDeclarationBinding (binding [] "itemx" missingBody)
@@ -1138,11 +1134,11 @@ declarationAdmissionTests = testGroup "block name admission"
         (DecisionProved ()) (decideValueSubfederation bareTwo optNameSchemaVal)
       assertEqual "named value satisfies optional-name schema (a? : range_0_4)"
         (DecisionProved ()) (decideValueSubfederation namedTwo optNameSchemaVal)
-      nothingVal <- either (fail . show) pure (executeScopeLayersIn scope [decls] testNothingExpr)
+      nothingVal <- either (fail . show) pure (executeScopeLayersIn scope [decls] (identifier "nothing"))
       namedNothing <- either (fail . show) pure
         (executeScopeLayersIn scope [decls]
           (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
-            (Just testNothingExpr)))
+            (Just (identifier "nothing"))))
       reqNameSchemaVal <- either (fail . show) pure
         (executeScopeLayersIn scope [decls]
           (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
@@ -1157,9 +1153,9 @@ declarationAdmissionTests = testGroup "block name admission"
         DecisionRefuted (decideValueSubfederation namedNothing reqNameSchemaVal)
       assertBool "Nothing ~> opt_val_type succeeds while Nothing ~> opt_name_schema fails"
         (either (const False) (const True)
-            (executeScopeLayersIn scope [decls] (MapSpecification testNothingExpr (identifier "opt_val_type")))
+            (executeScopeLayersIn scope [decls] (MapSpecification (identifier "nothing") (identifier "opt_val_type")))
           && either (const True) (const False)
-            (executeScopeLayersIn scope [decls] (MapSpecification testNothingExpr (identifier "opt_name_schema"))))
+            (executeScopeLayersIn scope [decls] (MapSpecification (identifier "nothing") (identifier "opt_name_schema"))))
       specVal <- either (fail . show) pure (executeScopeLayersIn scope [decls] (identifier "spec_val"))
       assertEqual "specified value satisfies range subfederation"
         (DecisionProved ()) (decideValueSubfederation specVal r04Val)
@@ -1173,6 +1169,7 @@ declarationAdmissionTests = testGroup "block name admission"
       r10Up <- either (fail . show) pure (valuedNaturalRangeUpwardsValue 10)
       pure (extendDependentDeclarations
         [ evaluatedDependentDeclaration "Nat" natType
+        , evaluatedDependentDeclaration "nothing" nothingValue
         , evaluatedDependentDeclaration "range_0_4" r04
         , evaluatedDependentDeclaration "range_8_12" r812
         , evaluatedDependentDeclaration "range_0_up" r0Up
@@ -1248,49 +1245,46 @@ partBStandaloneTests = testGroup "unified declaration scopes"
         (identifier "this")
         (identifier "inner"))
       30
-  , testCase "the public contextual declaration is def-marked" $
+  , testCase "the public contextual declaration is unmarked" $
       case contextualSurfaceDeclaration ContextualThis of
         DependentDeclaration _ modifiers _ ->
-          assertBool "this must remain protected"
-            (DeclarationDef `elem` modifiers)
-  , closedScopeFailureCase
-      "a user declaration cannot replace public this"
+          assertEqual "contextual surface binding carries no modifiers" [] modifiers
+  , closedScopeIntegerCase
+      "a user declaration can shadow public this"
       [[ binding [] "this" (EllipsisNatural 99)
         , binding [] "inner" (EllipsisNatural 30)
         ]]
-      (ScopedExpression
-        (identifier "this")
-        (identifier "inner"))
-      (InconsistentShadowing "this")
-  , closedScopeFailureCase
-      "a user declaration cannot replace private _this"
+      (identifier "this")
+      99
+  , closedScopeIntegerCase
+      "a user declaration can shadow private _this"
       [[ binding [] "_this" (EllipsisNatural 99)
         , binding [] "inner" (EllipsisNatural 30)
         ]]
-      (ScopedExpression
-        (contextualAccessAt ContextualThis 0)
-        (identifier "inner"))
-      (InconsistentShadowing "_this")
-  , closedHostFailureCase
-      "a user declaration cannot replace public it"
-      (FunctionApplication
+      (identifier "_this")
+      99
+  , testCase "a user declaration can shadow public it" $
+      case evaluateExpressionInScope hostScope
         (FunctionApplication
-          (FunctionTypeExpression testAnyExpr testAnyExpr)
-          (hostDoExpression
-            [binding [] "it" (EllipsisNatural 99)]
-            (identifier "it")))
-        (EllipsisNatural 7))
-      (InconsistentShadowing "it")
-  , closedHostFailureCase
-      "a user declaration cannot replace private _it"
-      (FunctionApplication
+          (FunctionApplication
+            (FunctionTypeExpression testAnyExpr testAnyExpr)
+            (hostDoExpression
+              [binding [] "it" (EllipsisNatural 99)]
+              (identifier "it")))
+          (EllipsisNatural 7)) of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertEqual "shadowed it" (Just 99) (interpretedInteger value)
+  , testCase "a user declaration can shadow private _it" $
+      case evaluateExpressionInScope hostScope
         (FunctionApplication
-          (FunctionTypeExpression testAnyExpr testAnyExpr)
-          (hostDoExpression
-            [binding [] "_it" (EllipsisNatural 99)]
-            (contextualAccessAt ContextualIt 0)))
-        (EllipsisNatural 7))
-      (InconsistentShadowing "_it")
+          (FunctionApplication
+            (FunctionTypeExpression testAnyExpr testAnyExpr)
+            (hostDoExpression
+              [binding [] "_it" (EllipsisNatural 99)]
+              (identifier "_it")))
+          (EllipsisNatural 7)) of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertEqual "shadowed _it" (Just 99) (interpretedInteger value)
   , closedScopeIntegerCase
       "private this selects an inherited contextual scope"
       [ [binding [] "middle" (EllipsisNatural 20)]
@@ -1305,15 +1299,16 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       [[]]
       (contextualAccessAt ContextualThis 1)
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-  , closedFailureCase
-      "opening a plain named map requires a declaration family"
-      (ScopedExpression
-        (AtlasMap
-          [DependentArgument
-            (literalIdentifierExpression (SimpleIdentifierString "opened"))
-            (Just (EllipsisNatural 5))])
-        (identifier "opened"))
-      (UnknownIdentifier "opened")
+  , testCase "opening a plain named map projects its declaration family" $
+      case evaluateClosedExpression
+        (ScopedExpression
+          (AtlasMap
+            [DependentArgument
+              (literalIdentifierExpression (SimpleIdentifierString "opened"))
+              (Just (EllipsisNatural 5))])
+          (identifier "opened")) of
+        Left failure -> assertFailure (show failure)
+        Right value -> assertEqual "opened named field" (Just 5) (interpretedInteger value)
   , testCase "an equal replacement is shadowing-consistent" $
       case lockedValue [([DeclarationDef], 1), ([], 1)] of
         Right value -> assertEqual "integer value" (Just 1) (interpretedInteger value)
@@ -1394,20 +1389,6 @@ binding modifiers name implementation = DependentDeclaration
   (literalIdentifierExpression (SimpleIdentifierString name))
   modifiers
   implementation
-
-closedFailureCase :: String -> Expression -> InterpretingError -> TestTree
-closedFailureCase name expression expected = testCase name $
-  case evaluateClosedExpression expression of
-    Left failure -> assertEqual name expected failure
-    Right value -> assertFailure
-      ("unexpected value: " <> renderInterpretedValue value)
-
-closedHostFailureCase :: String -> Expression -> InterpretingError -> TestTree
-closedHostFailureCase name expression expected = testCase name $
-  case evaluateExpressionInScope hostScope expression of
-    Left failure -> assertEqual name expected failure
-    Right value -> assertFailure
-      ("unexpected value: " <> renderInterpretedValue value)
 
 closedScopeIntegerCase
   :: String

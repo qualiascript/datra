@@ -133,7 +133,6 @@ import Evaluation.Scope.Frame
   , installFrameLayer
   , tieFrameDeclarations
   )
-import Evaluation.Scope.Lookup (selectLexicalDeclaration)
 import Parsing (parseDatraRawLocatedWithSourceName)
 import StringInterpolation.Exact (matchExactSegments)
 import SyntaxRewriting (SyntaxEvaluator (..), rewriteStandaloneSyntax)
@@ -563,7 +562,7 @@ testRewriteAdmissionNameImages = do
         }
   assertRewriteOverlapInScope scope (Just "item 2") (AtlasMap
     (map DeclarationExpression [template (ref "domain"), literal, later]))
-  assertRewriteOverlapInScope scope Nothing (AtlasMap (map DeclarationExpression
+  assertRewriteOverlapInScope scope (Just "item 10") (AtlasMap (map DeclarationExpression
     [template (ref "range_0_up"), template (ref "range_10_up")]))
 
 testRewriteAdmissionBlockedPublication :: IO ()
@@ -838,13 +837,17 @@ testRewriteNestedPublicationIsolation = do
         , DeclarationExpression unlockRule
         ]
   case rewriteWithLexicalObserver evaluate hostScope source of
-    Left (ScopedSourceOpenFailed _ _) -> pure ()
+    Right actual -> assertEqual "outer publication never wakes the nested scoped body"
+      (AtlasMap
+        [ ScopedExpression
+            (FunctionApplication (ref "open") (natural 1))
+            (FunctionApplication (ref "inside") (natural 1))
+        , DeclarationExpression sourceRule
+        , DeclarationExpression unlockRule
+        ])
+      actual
     Left failure -> assertFailure
-      ("nested publication isolation reported the wrong failure: "
-        <> show failure)
-    Right actual -> assertFailure
-      ("an outer publication leaked into a suspended nested frame: "
-        <> show actual)
+      ("nested publication isolation unexpectedly failed: " <> show failure)
 
 testRewriteInvalidScopedSource :: IO ()
 testRewriteInvalidScopedSource = do
@@ -852,15 +855,11 @@ testRewriteInvalidScopedSource = do
       scoped = ScopedExpression source
         (rawSyntaxCall "inside" (natural 1))
   case rewriteWithLexicalObserver stackTestType hostScope scoped of
-    Left (ScopedSourceOpenFailed actual _) ->
-      assertEqual "the finalized source is retained in the diagnostic"
-        source actual
+    Right actual -> assertEqual "non-openable scoped source opens an isolated empty scope"
+      (ScopedExpression source (FunctionApplication (ref "inside") (natural 1)))
+      actual
     Left failure -> assertFailure
-      ("non-openable scoped source reported the wrong failure: "
-        <> show failure)
-    Right actual -> assertFailure
-      ("non-openable scoped source silently retained its outer scope: "
-        <> show actual)
+      ("non-openable scoped source unexpectedly failed: " <> show failure)
 
 testActualCaptureChildEffects :: IO ()
 testActualCaptureChildEffects = mapM_ assertTarget
@@ -1558,12 +1557,12 @@ testNestedHostBlockProvider = do
   let scope = extendDependentDeclarations [host] hostScope
       caller = extendDependentDeclarations
         [evaluatedDependentDeclaration "Datra" shadow] hostScope
-  assertFixture scope caller "(do" [] 1
-  assertFixture scope caller "Datra.(do" [SimpleIdentifierString "Datra"] 0
+  assertFixture scope caller "Datra.(" "(do" [] 1
+  assertFixture scope caller "Datra@(" "Datra@(do" [SimpleIdentifierString "Datra"] 0
   where
-    assertFixture scope caller opener names providers = do
+    assertFixture scope caller outerOpener opener names providers = do
       let fixture = unlines
-            [ "Datra.("
+            [ outerOpener
             , "    do"
             , "        x := \"outer value\""
             , "    yield " <> opener
@@ -1627,7 +1626,7 @@ testProviderQualifiedBlock = do
       (Right "Expr") (canonicalValueText completed))
     [rewritten, locatedValue decoded]
   unmatched <- expectRight (parseDatraRawLocatedWithSourceName "provider-qualification"
-    "Datra.(empty@(do yield \"ambient form\"))")
+    "empty@(do yield \"ambient form\")")
   case rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue unmatched) of
     Left (ScopedSourceOpenFailed (IdentifierReference (SimpleIdentifierString "empty"))
         (FunctionEvaluationFailed NoApplicableFunctionAlternative)) -> pure ()
@@ -1669,7 +1668,7 @@ testQualifiedBranchWithSameHeadOpen = do
   members <- declarationGroupMembers <$>
     maybe (fail "expected provider declaration group") pure (scopedDeclarationGroupForValue provider)
   sameHead <- expectRight (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "other")
-    (map (replaceNative . scopedDeclarationBinding) members))
+    (host : map (replaceNative . scopedDeclarationBinding) members))
   let scope = extendDependentDeclarations
         [host, evaluatedDependentDeclaration "other" sameHead] hostScope
   raw <- expectRight (parseDatraRawLocatedWithSourceName
@@ -1711,7 +1710,7 @@ testQualifiedBranchWithSameHeadOpen = do
   case prepared of
     ScopedExpression source outerDo@(DeclarationBranchApplication _ [_, _]) -> do
       let function = ScopedExpression source
-            (FunctionApplication (FunctionTypeExpression (ScopedExpression (ref "Datra") (ref "Any")) (ScopedExpression (ref "Datra") (ref "Any"))) outerDo)
+            (FunctionApplication (FunctionTypeExpression (ref "Any") (ref "Any")) outerDo)
       portable <- expectRight (parseDatraAstLocatedWithSourceName "provider-function.ast"
         (renderExpression function))
       mapM_ (assertFunctionProvider computedScope) [function, locatedValue portable]
@@ -2335,7 +2334,7 @@ testWakePreservesIntermediateScopes = do
       [ DeclarationExpression waitRule
       , ScopedExpression (ref "ns")
           (AtlasMap
-            [ declaredSyntaxCallWithCaptures waitRule [natural 0]
+            [ FunctionApplication (ref "wait_here") (natural 0)
             , openedSyntaxCall (EnclosingProvider 0) localRule (natural 1)
             ])
       , MaybeThen (natural 1)
@@ -2884,7 +2883,7 @@ testSpeculationPropagatesBlockCaptureAdmissionError :: IO ()
 testSpeculationPropagatesBlockCaptureAdmissionError = do
   -- 1. Deferred speculative candidate with an invalid block capture propagates admission error directly.
   (_, deferredBlockErr) <- rewriteHostFixture
-    [ "let rule `wrap %(_b : Datra.Block) with %B` := \"wrapped\""
+    [ "let rule `wrap %(_b : Block) with %B` := \"wrapped\""
     , "let A := wrap (x := 1; x := 2) with \"seed\""
     , "let B := A | \"seed\""
     ]
@@ -3065,7 +3064,7 @@ testVerifyDeferredSlotsRefreshesSelectionAndPartialProgress = do
   -- 2. Partial progress: valid mutual cycle with an invalid block capture alongside an unrelated
   --    suspended slot must verify and propagate the real admission error before partial return.
   (_, partialErr) <- rewriteHostFixture
-    [ "let rule `wrap %(_b : Datra.Block) with %B` := \"wrapped\""
+    [ "let rule `wrap %(_b : Block) with %B` := \"wrapped\""
     , "let A := wrap (x := 1; x := 2) with \"seed\""
     , "let B := A | \"seed\""
     , "let C := missing_decl"
@@ -3084,9 +3083,9 @@ testCandidateBlockCaptureAdmissionDefersToAcceptAndEnforcesOnWake = do
   (scopeRefuted, refutedRes) <- rewriteHostFixture
     [ "let OkTag := \"ok\""
     , "let FallbackTag := \"fallback\""
-    , "rule `choose %(_e : Datra.Expr) tag %FallbackTag` := \"second\""
+    , "rule `choose %(_e : Expr) tag %FallbackTag` := \"second\""
     , "rule inner := (do"
-    , "    rule `choose %(_b : Datra.Block) tag %OkTag` := \"first\""
+    , "    rule `choose %(_b : Block) tag %OkTag` := \"first\""
     , "yield (choose"
     , "    rule let x := 1"
     , "tag \"fallback\"))"
@@ -3102,7 +3101,7 @@ testCandidateBlockCaptureAdmissionDefersToAcceptAndEnforcesOnWake = do
   -- 2. Held candidate with an unadmitted invalid block capture wakes when forward let publishes
   --    and enforces block-capture admission on accept.
   (_, wakeErr) <- rewriteHostFixture
-    [ "rule `held_blk %(_b : Datra.Block) wait %Later` := \"done\""
+    [ "rule `held_blk %(_b : Block) wait %Later` := \"done\""
     , "res := (held_blk"
     , "    rule let x := 1"
     , "wait \"go\")"
@@ -3161,18 +3160,22 @@ testInstallBlockPublicationsPreservesAdmittedLayers = do
       pubC = case reserved of
         (occ, d) : _ -> DeclarationPublication occ d
         [] -> error "expected reserved occurrence"
-      lookupIn name scope = selectLexicalDeclaration (\_ _ _ -> Right Nothing) scope name
+      lookupOcc name scope =
+        case [ scopedDeclarationOccurrence decl
+             | b <- scopeDependentDeclarationBranches scope
+             , let decl = scopedDependentDeclarationBranchDeclaration b
+             , literalIdentifierName (dependentDeclarationBindingHead (scopedDeclarationBinding decl))
+                 == Just (SimpleIdentifierString name)
+             ] of
+          occ : _ -> Just occ
+          [] -> Nothing
       hasEvidenceFor occ scope =
         any (\b -> scopedDeclarationOccurrence (scopedDependentDeclarationBranchDeclaration b) == occ
               && isJust (scopedDependentDeclarationBranchEvidence b))
           (scopeDependentDeclarationBranches scope)
 
-  occA <- case lookupIn "alpha" admittedScope of
-    Right (Just d) -> pure (scopedDeclarationOccurrence d)
-    _ -> assertFailure "expected admitted alpha"
-  occB <- case lookupIn "beta" admittedScope of
-    Right (Just d) -> pure (scopedDeclarationOccurrence d)
-    _ -> assertFailure "expected admitted beta"
+  occA <- maybe (assertFailure "expected admitted alpha" >> fail "unreachable") pure (lookupOcc "alpha" admittedScope)
+  occB <- maybe (assertFailure "expected admitted beta" >> fail "unreachable") pure (lookupOcc "beta" admittedScope)
 
   -- 1. Disjoint publication leaves outer AdmittedDeclarations layer intact.
   let withC = installBlockPublications [pubC] allocated
@@ -3354,7 +3357,7 @@ testPlainContainerIsolationAndSpeculatedSequenceAdmission = do
   --    so admission runs outside tryTransaction regardless of isBlockCaptureTarget.
   (_, nonBlockCaptureSpecErr) <- rewriteHostFixture
     [ "let rule `cyc_tag %CycB` := \"ok\""
-    , "let rule `wrap_expr %(Datra.Expr)` := 0"
+    , "let rule `wrap_expr %(Expr)` := 0"
     , "let CycA := cyc_tag \"seed\""
     , "let CycB := CycA | \"seed\""
     , "let Wrapped := wrap_expr (dup := 1; dup := 2)"

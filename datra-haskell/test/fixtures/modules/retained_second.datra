@@ -1,6 +1,6 @@
-Datra.(
+Datra@(
     do
-        Second := (do
+        Second := Datra@(do
             member := First.member
         yield this)
     yield this

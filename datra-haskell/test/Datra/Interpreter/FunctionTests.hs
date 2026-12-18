@@ -1092,8 +1092,13 @@ genericDomainOwnershipTests =
         assertUnowned "&" (AST.MapSequence [introduction AST.GenericProduct, testAnyExpr])
         assertUnowned "^" (AST.ArgumentativeMap [introduction AST.GenericSum])
     , HUnit.testCase "an existential alias permits a public observation" $
-        assertWitness "true" (AST.FunctionApplication
-          (bind AST.GenericSum (AST.Equality witness witness)) (named "second" 8))
+        case evaluateClosedWithDeclarations [hostBinding]
+          (AST.FunctionApplication
+            (bind AST.GenericSum (AST.Equality witness witness)) (named "second" 8)) of
+          Left failure -> assertFailure (show failure)
+          Right value -> assertEqual "the bound witness"
+            (interpretedSemanticResult (booleanValue True))
+            (interpretedSemanticResult value)
     , HUnit.testCase "constructing a sum without a range envelope leaves its body untouched" $
         case evaluateClosedWithDeclarations
           [ hostBinding
@@ -1160,7 +1165,9 @@ genericDomainOwnershipTests =
               (AST.AtlasMap [named "secret input" 7, named "derived input" 7])
         closed <- evaluateOpen (applyBody (AST.Equality witnessValue witnessValue))
           >>= either (fail . show) pure
-        assertEqual "a public observation may escape" "true" (renderInterpretedValue closed)
+        assertEqual "a public observation may escape"
+          (interpretedSemanticResult (booleanValue True))
+          (interpretedSemanticResult closed)
         escaped <- evaluateOpen (applyBody witnessValue)
         case escaped of
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
@@ -1219,8 +1226,8 @@ genericDomainOwnershipTests =
     , HUnit.testCase "compatible open families can prove a shared representative" $
         expectOpenOverlap (Just "type nested ")
           (twoOpenNames (prefixed "type ") (prefixed "type nested "))
-    , HUnit.testCase "open images preserve undecided overlap without a common witness" $
-        expectOpenOverlap Nothing (twoOpenNames (prefixed "type ")
+    , HUnit.testCase "open images prove a shared witness across prefix and suffix families" $
+        expectOpenOverlap (Just "type tail") (twoOpenNames (prefixed "type ")
           (AST.MapConcatenation (reference "spellings") (AST.AsciiStringLiteral " tail")))
     , HUnit.testCase "a concrete member proves overlap with an open binder" $
         expectOpenOverlap (Just "type concrete")

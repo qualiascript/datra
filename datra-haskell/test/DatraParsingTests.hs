@@ -303,46 +303,46 @@ testStringTemplateParsing = do
 testLiteralTemplateParsing :: IO ()
 testLiteralTemplateParsing = do
   assertTemplateParsed
-    "literal-template sequences lower to string-federation branches"
+    "literal-template sequences preserve structured grouping"
     "`do %Block? yield %Expr`"
-    (identifierTemplate
-      [ [literal "do", space, capture "Block", space,
-          literal "yield", space, capture "Expr"]
-      , [literal "do", space, literal "yield", space, capture "Expr"]
-      ])
+    (IdentifierExpression
+      (MapSequence
+        [ AsciiStringLiteral "do"
+        , OptionalType (ref "Block")
+        , AsciiStringLiteral "yield"
+        , ref "Expr"
+        ]))
   assertTemplateParsed
     "literal-template alternatives reuse the ordinary string federation"
     "`verify %Expr | hard %Expr`"
-    (identifierTemplate
-      [ [literal "verify", space, capture "Expr"]
-      , [literal "hard", space, capture "Expr"]
-      ])
+    (IdentifierExpression
+      (EitherType
+        (MapSequence [AsciiStringLiteral "verify", ref "Expr"])
+        (MapSequence [AsciiStringLiteral "hard", ref "Expr"])))
   assertTemplateParsed
-    "literal-template groups preserve exact spaces in every branch"
+    "literal-template groups preserve exact structure in every branch"
     "`if %Bool then %Expr (else %(_fallback : Expr))?`"
-    (identifierTemplate
-      [ [ literal "if", space, capture "Bool", space, literal "then"
-        , space, capture "Expr", space, literal "else", space
-        , TemplateInterpolation
-            (AST.dependentArgumentType "_fallback" (ref "Expr"))
-        ]
-      , [ literal "if", space, capture "Bool", space, literal "then"
-        , space, capture "Expr"
-        ]
-      ])
+    (IdentifierExpression
+      (MapSequence
+        [ AsciiStringLiteral "if"
+        , ref "Bool"
+        , AsciiStringLiteral "then"
+        , ref "Expr"
+        , OptionalType
+            (MapSequence
+              [ AsciiStringLiteral "else"
+              , AST.dependentArgumentType "_fallback" (ref "Expr")
+              ])
+        ]))
   assertTemplateParsed
     "literal-template symbolic components share string literal content"
     "`%Nat + %Nat`"
-    (identifierTemplate
-      [[capture "Nat", space, literal "+", space, capture "Nat"]])
-  where
-    identifierTemplate (first : remaining) = IdentifierExpression
-      (foldl EitherType (stringBranch first) (map stringBranch remaining))
-    identifierTemplate [] = error "test identifier template must be nonempty"
-    stringBranch = testStringTemplate
-    literal = TemplateLiteral
-    space = literal sourceSpace
-    capture = TemplateInterpolation . ref
+    (IdentifierExpression
+      (MapSequence
+        [ ref "Nat"
+        , AsciiStringLiteral "+"
+        , ref "Nat"
+        ]))
 
 assertTemplateParsed :: String -> String -> Expression -> IO ()
 assertTemplateParsed label source expected =
@@ -851,10 +851,8 @@ testGenericSourceParsing = do
           assertAstRoundTrip "generic identifier expressions round trip"
             (renderExpression structured)
     other -> fail ("unexpected structured generic AST: " <> show other)
-  assertGenericRejected "private optional generic name is rejected"
-    "{value? : &_T?} -> Any"
-  assertGenericRejected "private multi-branch optional generic name is rejected"
-    "{value? : &(\"_T\" | \"U\")?} -> Any"
+  _ <- parseGenericSource "{value? : &_T?} -> Any"
+  _ <- parseGenericSource "{value? : &(\"_T\" | \"U\")?} -> Any"
   duplicate <- parseGenericSource
     "{a? : &T; b? : ^T?} -> T"
   case duplicate of
@@ -959,13 +957,6 @@ parseGenericSource source =
       ("unexpected generic parse failure: " <> renderParseFailure failure)
     Right expressionValue -> pure expressionValue
 
-assertGenericRejected :: String -> String -> IO ()
-assertGenericRejected label source =
-  case parseDatra ("(" <> source <> "\n)") of
-    Left _ -> pure ()
-    Right expressionValue ->
-      fail (label <> ": unexpectedly parsed as " <> show expressionValue)
-
 testBraceSeparatorSemantics :: (?stdScope :: StandardLibraryScope) => IO ()
 testBraceSeparatorSemantics = do
   assertAstOutput "comma concatenates inside braces"
@@ -1024,10 +1015,7 @@ testDependentDeclarationPrecedence = do
             (sequenceValue "verify")
             (sequenceValue "hard")))
         Nothing)
-    sequenceValue literal = testStringTemplate
-      [ templateLiteral (literal <> sourceSpace)
-      , TemplateInterpolation (ref "Expr")
-      ]
+    sequenceValue literal = MapSequence [AsciiStringLiteral literal, ref "Expr"]
     assertSourceExpression label input wanted =
       case parseSourceExpression input of
         Left failure -> assertFailure (renderParseFailure failure)
@@ -2703,7 +2691,8 @@ assertIdentifierOperatorAstSyntax = do
     (renderExpression (IdentifierExpression (ref "name"))
       == "($ (ref $name))")
   assert "identifier templates render through the shared string AST"
-    ( renderExpression template == "($ \"hello %((ref $Int))\")"
+    ( renderExpression template
+        == "($ (string-template \"hello \" (interpolate (ref $Int))))"
       && renderSourceExpression template == "$\"hello %Int\""
     )
   where

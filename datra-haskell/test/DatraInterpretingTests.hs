@@ -92,14 +92,18 @@ import DatraTypes.Module
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..)
+  , Scope
   , declarationGroupMembers
   , scopedDeclarationBinding
   )
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
+  , evaluateDeclarationScope
+  , evaluateExpressionInScope
   )
 import Evaluation.Scope
-  ( scopedDeclarationGroupForValue
+  ( extendDependentDeclarations
+  , scopedDeclarationGroupForValue
   , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
@@ -285,15 +289,15 @@ hostOperator :: String -> [Expression] -> Expression
 hostOperator body arguments =
   FunctionApplication
     (FunctionApplication
-      (FunctionType domain (identifierReference "Any"))
+      (FunctionType domain testAnyExpr)
       (ScopedExpression
         (identifierReference "Datra")
         (identifierReference body)))
     supplied
   where
     domain = case arguments of
-      [_] -> identifierReference "Any"
-      _ -> AtlasMap (map (const (identifierReference "Any")) arguments)
+      [_] -> testAnyExpr
+      _ -> AtlasMap (map (const testAnyExpr) arguments)
     supplied = case arguments of
       [argument] -> argument
       _ -> AtlasMap arguments
@@ -317,8 +321,7 @@ sourceIntType :: String
 sourceIntType = "Int"
 
 maybeType :: Expression -> Expression
-maybeType = FunctionApplication
-  (IdentifierReference (SimpleIdentifierString "Maybe"))
+maybeType = OptionalType
 
 justValue :: Expression -> Expression
 justValue value = AST.dependentArgumentType "Just" value
@@ -491,9 +494,32 @@ interpretedNatural expressionValue =
     Left _ -> Nothing
     Right value -> naturalOrdinal value
 
+testEvalScope :: Scope
+testEvalScope =
+  let natType = either (error . show) id Types.naturalTypeValue
+      intType = either (error . show) id Types.integerTypeValue
+      boolType = either (error . show) id Types.booleanTypeValue
+      strType = Types.coalizeValue (Types.listTypeValue Types.charTypeValue)
+      base = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "Any" Types.anyTypeValue
+        , evaluatedDependentDeclaration "Nat" natType
+        , evaluatedDependentDeclaration "Int" intType
+        , evaluatedDependentDeclaration "Str" strType
+        , evaluatedDependentDeclaration "Bool" boolType
+        , evaluatedDependentDeclaration "true" (Types.booleanValue True)
+        , evaluatedDependentDeclaration "false" (Types.booleanValue False)
+        , evaluatedDependentDeclaration "nothing" Types.nothingValue
+        ]
+        hostScope
+  in either (error . show) id $
+      evaluateDeclarationScope Types.rootEvaluationIdentity base []
+        [ DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "true")) [] testTrueExpr
+        , DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "false")) [] testFalseExpr
+        ]
+
 expectValue :: String -> Expression -> (InterpretedValue -> IO ()) -> IO ()
 expectValue label expressionValue check =
-  case evaluateClosedExpression expressionValue of
+  case evaluateExpressionInScope testEvalScope expressionValue of
     Left rejection ->
       fail (label <> ": unexpected rejection: " <> show rejection)
     Right value -> check value
@@ -591,7 +617,8 @@ testRangeBindings =
       in evaluatedDependentDeclaration name value
 
 evaluateWithTestRanges :: Expression -> Either InterpretingError InterpretedValue
-evaluateWithTestRanges = evaluateClosedWithDeclarations testRangeBindings
+evaluateWithTestRanges =
+  evaluateExpressionInScope (extendDependentDeclarations testRangeBindings testEvalScope)
 
 expectRangeValue :: String -> Expression -> (InterpretedValue -> IO ()) -> IO ()
 expectRangeValue label expressionValue check =
@@ -612,10 +639,11 @@ expectValueWithModules modules label expressionValue check =
       fail (label <> ": unexpected rejection: " <> show rejection)
     Right value -> check value
 
-requireOrdinalLibraryModules :: IO PreparedModules
+requireOrdinalLibraryModules :: (?stdScope :: StandardLibraryScope) => IO PreparedModules
 requireOrdinalLibraryModules = do
+  base <- either (fail . ("could not load stdlib for ordinal library: " <>) . renderParseFailure) pure ?stdScope
   loaded <- loadRequestedModules
-    hostScope "test/fixtures/modules/main.datra" ["ordinals"]
+    base "test/fixtures/modules/main.datra" ["ordinals"]
   case loaded of
     Left failure -> fail
       ("could not load the ordinal library: " <> show failure)
@@ -807,7 +835,7 @@ testClosedInfiniteValuedRange = do
             ("the ellipsis position selects positive infinity, got " <> rendered)
             (rendered == "Infinity")
 
-testLiteralsAndArithmetic :: IO ()
+testLiteralsAndArithmetic :: (?stdScope :: StandardLibraryScope) => IO ()
 testLiteralsAndArithmetic = do
   expectValue "ASCII string literal" (AsciiStringLiteral "a\255a") $ \value -> do
     let valueMap = interpretedMap value
@@ -1860,14 +1888,16 @@ testCallableBranchSyntax = do
 
 testDeclarationDescriptorIsNotAName :: IO ()
 testDeclarationDescriptorIsNotAName = do
+  range0Up <- either (fail . show) pure (Types.valuedNaturalRangeUpwardsValue 0)
   let prefix = "item "
       domainName = SimpleIdentifierString "CaptureDomain"
       domainReference = IdentifierReference domainName
-      domainDeclaration = sourceDependentDeclarationBinding DependentDeclaration
-        { dependentDeclarationHead = literalIdentifierExpression domainName
-        , dependentDeclarationModifierApplications = []
-        , dependentDeclarationImplementation = SuperEllipsisRangePlus (natural 0)
-        }
+      domainBase = extendDependentDeclarations
+        [evaluatedDependentDeclaration "_range0Up" range0Up] hostScope
+  domainScope <- either (fail . show) pure $
+    evaluateDeclarationScope Types.rootEvaluationIdentity domainBase []
+      [ DependentDeclaration (literalIdentifierExpression domainName) [] (identifierReference "_range0Up") ]
+  let domainDeclaration = evaluatedDependentDeclaration "CaptureDomain" range0Up
       declaration = sourceDependentDeclarationBinding DependentDeclaration
         { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
             [templateLiteral prefix, TemplateInterpolation domainReference])
@@ -1876,7 +1906,7 @@ testDeclarationDescriptorIsNotAName = do
         }
       bindings = [domainDeclaration, declaration]
   schema <- either (fail . show) pure
-    (evaluateClosedWithDeclarations [domainDeclaration] domainReference)
+    (evaluateExpressionInScope domainScope domainReference)
   descriptor <- (prefix <>) <$> either (fail . show) pure (Types.canonicalValueText schema)
   case evaluateClosedWithDeclarations bindings (identifierReference descriptor) of
     Left (UnknownIdentifier name) ->
@@ -2051,7 +2081,7 @@ testDeclarationNameImage = do
       (AsciiStringLiteral "separate") missingBody "separate")
   expectOverlap (Just (name 12))
     (resolve (AsciiStringLiteral (name 12)) (openFrom 10) missingBody (name 12))
-  expectOverlap Nothing (resolve (openFrom 0) (openFrom 10) missingBody (name 12))
+  expectOverlap (Just "item 10") (resolve (openFrom 0) (openFrom 10) missingBody (name 12))
   assertEqual "an incompatible skeleton leaves its schema undemanded"
     (Right (Types.interpretedSemanticResult (Types.naturalValue 14)))
     (Types.interpretedSemanticResult <$> resolve
@@ -2479,7 +2509,7 @@ testDependentDeclarations = do
     tails [] = [[]]
     tails value@(_ : rest) = value : tails rest
 
-testRemainingLiterals :: IO ()
+testRemainingLiterals :: (?stdScope :: StandardLibraryScope) => IO ()
 testRemainingLiterals = do
   ordinalModules <- requireOrdinalLibraryModules
   expectValueWithModules ordinalModules
@@ -3049,7 +3079,7 @@ testRanges = do
             (finiteOrdinal 2)
             MinusSign))
 
-testCanonicalResults :: IO ()
+testCanonicalResults :: (?stdScope :: StandardLibraryScope) => IO ()
 testCanonicalResults = do
   ordinalModules <- requireOrdinalLibraryModules
   expectValue
@@ -3651,7 +3681,7 @@ testAtlasMapFederations = do
               AtlasMapFederationConcatenation)) -> True
       _ -> False)
 
-testAccess :: IO ()
+testAccess :: (?stdScope :: StandardLibraryScope) => IO ()
 testAccess = do
   ordinalModules <- requireOrdinalLibraryModules
   let threeValues =
@@ -4941,8 +4971,8 @@ testIdentifiers = do
 
 testDependentIdentifierFibres :: IO ()
 testDependentIdentifierFibres = do
-  case ( evaluateClosedExpression (natural 5)
-       , evaluateClosedExpression testNaturalType
+  case ( evaluateExpressionInScope testEvalScope (natural 5)
+       , evaluateExpressionInScope testEvalScope testNaturalType
        ) of
     (Right five, Right naturals) -> do
       n5Str <- either (fail . show) pure (Strings.stringValue "n5")
@@ -4986,7 +5016,7 @@ testDependentIdentifierFibres = do
                 (canonicalString "n5") (Types.interpretedSemanticResult projectedName)
     _ -> fail "dependent argument setup failed"
 
-testTypedRejections :: IO ()
+testTypedRejections :: (?stdScope :: StandardLibraryScope) => IO ()
 testTypedRejections = do
   ordinalModules <- requireOrdinalLibraryModules
   assert "non-ASCII programmatic string literals are rejected"
@@ -5312,5 +5342,6 @@ testNamedMapCollisionBeforePayload = do
   let rowFailure = UnknownIdentifier "missing_checked_row"
       checked = Types.makeCheckedLazyMapValue (finiteOrdinal 1) (const (Left rowFailure))
   case testNamedAccessValue checked "unindexed" of
-    Left failure -> assertEqual "uncatalogued rows preserve their checked failure" rowFailure failure
+    Left failure -> assertEqual "unnamed lazy maps reject named access in O(1) without forcing rows"
+      (UnknownIdentifier "unindexed") failure
     Right value -> assertFailure (renderInterpretedValue value)

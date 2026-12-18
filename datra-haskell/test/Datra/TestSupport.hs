@@ -331,14 +331,10 @@ testAnyExpr :: Expression
 testAnyExpr = ScopedExpression (ref "Datra") (ref "Any")
 
 testTrueExpr :: Expression
-testTrueExpr = DependentArgument
-  (literalIdentifierExpression (SimpleIdentifierString "True"))
-  (Just (EllipsisNatural 1))
+testTrueExpr = Equality (EllipsisNatural 0) (EllipsisNatural 0)
 
 testFalseExpr :: Expression
-testFalseExpr = DependentArgument
-  (literalIdentifierExpression (SimpleIdentifierString "False"))
-  (Just (EllipsisNatural 0))
+testFalseExpr = Equality (EllipsisNatural 0) (EllipsisNatural 1)
 
 testBoolExpr :: Expression
 testBoolExpr = EitherType testFalseExpr testTrueExpr

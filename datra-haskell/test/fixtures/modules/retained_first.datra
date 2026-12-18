@@ -1,6 +1,6 @@
-Datra.(
+Datra@(
     do
-        First := (do
+        First := Datra@(do
             member := "retained"
         yield this)
     yield this

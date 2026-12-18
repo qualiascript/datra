@@ -803,9 +803,13 @@ testArgumentSchemas = do
   integerType <- expectRight "construct Int" Types.integerTypeValue
   let naturalExpression =
         AST.IdentifierReference (AST.SimpleIdentifierString "Nat")
-      evaluateNatural expression
-        | expression == naturalExpression = Right naturalType
-        | otherwise = Left (Types.UnknownIdentifier "unexpected test expression")
+      evaluateNatural expression = case expression of
+        AST.AsciiStringLiteral raw -> Strings.stringValue raw
+        AST.DependentArgument (AST.IdentifierExpressionBody (AST.AsciiStringLiteral raw)) (Just ann)
+          | ann == naturalExpression ->
+              (`Types.identifierTypeValue` naturalType) <$> Types.simpleIdentifierNameLang (AST.SimpleIdentifierString raw)
+        _ | expression == naturalExpression -> Right naturalType
+          | otherwise -> Left (Types.UnknownIdentifier "unexpected test expression")
       privateOptional = AST.DependentArgument
         (AST.IdentifierExpressionBody
           (AST.OptionalType (AST.AsciiStringLiteral "_value")))
