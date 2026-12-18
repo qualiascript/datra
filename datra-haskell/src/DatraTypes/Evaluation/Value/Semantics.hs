@@ -18,7 +18,6 @@ module Evaluation.Value.Semantics
   , opaqueFunctionBodyIdentity
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
-  , FunctionSemanticsIdentity (..)
   , ValueSemantics (..)
   , CanonicalResult (..)
   , canonicalResult
@@ -132,19 +131,6 @@ functionBodyClosedBlock body = case body of
 functionBodyHasEqualityEvidence :: FunctionBodyIdentity -> Bool
 functionBodyHasEqualityEvidence = (/= OpaqueBody)
 
--- | Structural identity carried by 'FunctionSemantics' / 'CanonicalFunction'.
-data FunctionSemanticsIdentity
-  = FunctionSignatureIdentity Expression
-  | OpaqueSignatureIdentity
-  | FunctionBodySemanticsIdentity FunctionBodyIdentity
-  deriving (Eq, Ord, Show)
-
-functionSemanticsIdentityComparable :: FunctionSemanticsIdentity -> Bool
-functionSemanticsIdentityComparable identity = case identity of
-  FunctionSignatureIdentity _ -> True
-  OpaqueSignatureIdentity -> False
-  FunctionBodySemanticsIdentity body -> functionBodyHasEqualityEvidence body
-
 -- | Semantic provenance retained after existential Atlas witnesses have been
 -- erased. Evaluation modules inspect this structure and derive its canonical
 -- result directly; preferred presentations belong to @val@ and are not stored
@@ -158,7 +144,7 @@ data ValueSemantics
   | FunctionSemantics
       ValueSemantics
       ValueSemantics
-      FunctionSemanticsIdentity
+      (Either Expression FunctionBodyIdentity)
       (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)])
   | FunctionBodySemantics PrimitiveFunctionBodyKind
   | ExpressionBlockSemantics
@@ -219,7 +205,7 @@ data CanonicalResult
   | CanonicalFunction
       CanonicalResult
       CanonicalResult
-      FunctionSemanticsIdentity
+      (Either Expression FunctionBodyIdentity)
       (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], CanonicalResult)])
   | CanonicalFunctionBody PrimitiveFunctionBodyKind
   | CanonicalExpressionBlock
@@ -286,7 +272,7 @@ canonicalResultComparable value = case value of
   CanonicalFunction domain codomain identity inputs ->
     comparable domain
       && comparable codomain
-      && functionSemanticsIdentityComparable identity
+      && either (const True) functionBodyHasEqualityEvidence identity
       && maybe False (all (\(_, _, payload) -> comparable payload)) inputs
   CanonicalFunctionBody _ -> True
   CanonicalExpressionBlock _ inputs -> maybe False (all (\(_, _, payload) -> comparable payload)) inputs

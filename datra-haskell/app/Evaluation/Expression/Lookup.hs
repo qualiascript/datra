@@ -44,7 +44,7 @@ evaluateLookup select scope query =
         Just idLang -> case Strings.nonEmptyLangSingleLiteral idLang of
           Just literal -> lookupLiteral literal
           Nothing ->
-            let asStrings = Strings.stringFederationValue (Strings.nonEmptyLangToLang idLang)
+            let asStrings = Strings.stringLangValue (Strings.nonEmptyLangToLang idLang)
             in evaluateTemplateLookup contains resolve scope
                 (Strings.singletonCaptureTemplate asStrings asStrings)
         Nothing

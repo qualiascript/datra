@@ -33,7 +33,6 @@ module Evaluation.Value
   , opaqueFunctionBodyIdentity
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
-  , FunctionSemanticsIdentity (..)
   , FunctionInvoker
   , FunctionKind (..)
   , EvaluatedFunction (..)
@@ -159,6 +158,8 @@ module Evaluation.Value
   , ScopeActivation (..)
   , Scope (..)
   , ScopeHandoff (..)
+  , ContextualTarget (..)
+  , ContextualChain
   , DependentDeclarationImplementation (..)
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence (..)
@@ -276,7 +277,7 @@ import DatraLanguage.AST
 import DatraTypes.EvaluationIdentity
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
-import DatraLanguage.ContextualRole (ContextualDepth, ContextualRole)
+import DatraLanguage.ContextualRole (ContextualRole)
 import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
 import DatraLanguage.SlotIndex (SlotIndex, slotOffset)
 import DatraTypes.Strings.Internal.Byte (DatraByte, datraByteFromChar)
@@ -292,14 +293,15 @@ import DatraTypes.Strings.Internal.Template
   , CompiledTemplateSegment (..)
   , compiledTemplateResultSegments
   )
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
   ( Ordinal
-  , finiteOrdinal
   , naturalAtOrdinal
+  , ordinalLT
   )
-import FoliageMap (FoliageMap)
+import FoliageMap (FoliageMap, foliageMap, foliageMapPositionAt)
 import Evaluation.Error
   ( InterpretedValueKind (..)
   , InterpretingError (..)
@@ -679,13 +681,13 @@ makeFunctionValue function =
   where
     (semanticsIdentity, closedInputs) = case functionKind function of
       FunctionSignature written _ ->
-        (FunctionSignatureIdentity (normalizeExpression written), [])
+        (Left (normalizeExpression written), [])
       DeclarationTemplateCallable (Just written) _ ->
-        (FunctionSignatureIdentity (normalizeExpression written), [])
+        (Left (normalizeExpression written), [])
       DeclarationTemplateCallable Nothing _ ->
-        (OpaqueSignatureIdentity, [])
+        (Right opaqueFunctionBodyIdentity, [])
       CallableFunction bodyId inputs _ _ ->
-        (FunctionBodySemanticsIdentity bodyId, inputs)
+        (Right bodyId, inputs)
 
 -- | A projection closes over the argument and result contracts used to build
 -- it. Preserve that evidence when those contracts are equivalent. A changed
@@ -1304,6 +1306,16 @@ data ScopeHandoff = ScopeHandoff
       :: ScopeProtectionPolicy -> ScopeHandoffDecision
   }
 
+-- | Whether a contextual binding targets the private indexed accessor
+-- (@_this@/@_it@) or the depth-0 surface alias (@this@/@it@).
+data ContextualTarget
+  = ContextualPrivate
+  | ContextualSurface
+  deriving (Eq, Ord, Enum, Bounded, Show)
+
+-- | Non-empty enclosing chain of lazy contextual values (head = depth 0).
+type ContextualChain = NonEmpty (Either InterpretingError InterpretedValue)
+
 -- | Source and evaluator-created declarations differ only in how their
 -- selected implementation is materialized. A source declaration permanently
 -- retains its expression; evaluation never overwrites it with a cached value.
@@ -1312,10 +1324,7 @@ data DependentDeclarationImplementation
   | EvaluatedDependentDeclarationImplementation
       EvaluatedDependentDeclarationImplementation
   | BoundEvaluatedValue NonEmptyStringLang InterpretedValue
-  | ContextualBinding
-      ContextualRole
-      (Maybe ContextualDepth)
-      (Either InterpretingError InterpretedValue)
+  | ContextualBinding ContextualRole ContextualTarget ContextualChain
   | DeclarationCaptureParameter
   | BoundDeclarationSyntax NonEmptyStringLang Scope Expression
 

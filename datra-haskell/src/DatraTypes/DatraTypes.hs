@@ -217,6 +217,7 @@ module DatraTypes
   , mapNamedNamespace
   , selectNamedNamespaceMember
   , namedNamespaceIsEmpty
+  , langFiniteKeysOverlapping
   , namedNamespaceMatchingKeys
   , appendNamedNamespaces
   , unionNamedNamespaces
@@ -441,7 +442,6 @@ import Evaluation.Error
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
   )
-import DatraLanguage.SlotIndex (listSlotAt)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Access (accessValues)
 import Evaluation.Construction
@@ -861,18 +861,10 @@ import Evaluation.Value
   )
 import Numeric.Natural (Natural)
 import DatraOrdinal
-  ( addOrdinals
-  , finiteOrdinal
+  ( finiteOrdinal
   , naturalAtOrdinal
   , naturalsBelow
-  , ordinalLT
   , omega
-  )
-import MapOperators.OrderedAtlasMap
-  ( OrdinalOrderedValues (..)
-  , appendOrdinalOrderedValues
-  , emptyOrdinalOrderedValues
-  , singletonOrdinalOrderedValues
   )
 
 naturalValue :: Natural -> InterpretedValue

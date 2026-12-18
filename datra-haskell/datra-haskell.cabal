@@ -178,6 +178,7 @@ library
         DatraTypes.DependentTypes
         DatraTypes.Lookup
         DatraTypes.Scope
+        DatraTypes.Scope.Internal
         DatraTypes.Scope.Protection
         DatraTypes.Strings
         StringInterpolation

@@ -8,8 +8,9 @@ import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.Foldable (asum, traverse_)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (catMaybes)
+import DatraTypes (rootEvaluationIdentity)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration (..))
-import Evaluation.Scope (rootScope, sourceDependentDeclarationBinding)
+import Evaluation.Scope (isolatedScopeAt, sourceDependentDeclarationBinding)
 import SyntaxRewriting.Admission
   ( admitBlockEffects
   , admitCandidateBlockCaptures
@@ -220,7 +221,7 @@ trySpeculateContainer seqKind selection baseScope maybeOcc rejections initSlots 
       let slotPendingProvider slot = case slotTree slot of
             SuspendedTree susp | slotCanPublish (slotKind slot) -> do
               decl <- suspendedSlotDeclaration susp
-              let synthScoped = ScopedDependentDeclaration synthOcc rootScope
+              let synthScoped = ScopedDependentDeclaration synthOcc (isolatedScopeAt rootEvaluationIdentity)
                     (sourceDependentDeclarationBinding decl)
               pure (synthScoped, singleDeclarationScope synthScoped)
             _ -> Nothing

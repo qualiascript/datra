@@ -4,7 +4,7 @@
 -- | Opaque phantom-tagged zero-based slot indices and smart-constructed
 -- non-empty spans, preventing domain mixups and centralizing safe indexing.
 module DatraLanguage.SlotIndex
-  ( SlotIndex, SlotSpan, zeroSlot, nextSlot, prevSlot, advanceSlot, slotOffset, slotDelta
+  ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, slotOffset, slotDelta
   , slotFromNatural, slotFromInteger
   , slotSpanStart, slotSpanEnd, makeSlotSpan, slotSpanCovers, subSlotSpan
   , indexedSlots, listSlotAt, matchingSlotIndices
@@ -29,11 +29,6 @@ zeroSlot = SlotIndex 0
 
 nextSlot :: SlotIndex tag -> SlotIndex tag
 nextSlot (SlotIndex n) = SlotIndex (n + 1)
-
-prevSlot :: SlotIndex tag -> Maybe (SlotIndex tag)
-prevSlot (SlotIndex n)
-  | n > 0 = Just (SlotIndex (n - 1))
-  | otherwise = Nothing
 
 advanceSlot :: Int -> SlotIndex tag -> SlotIndex tag
 advanceSlot delta (SlotIndex n) = SlotIndex (n + max 0 delta)

@@ -18,26 +18,23 @@ module Evaluation.Scope
   , scopedIdentifierBranches
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationEvaluatedImplementation
-  , scopedDependentDeclarationIsDefinition
-  , scopedDependentDeclarationIsRule
-  , scopedDependentDeclarationIsCanonicalValue
   , declarationParticipatesInPairwiseAdmission
   , declarationIsShadowProtected
   , declarationIsCanonicalValue
   , declarationVisibleToDynamicLookup
   , scopedDeclarationHasNoCaptures
-  , contextualBindingName
+  , contextualTargetName
   , reserveDeclarationOccurrences
   , scopedDeclarationGroupForValue
   , openIsolatedProvider
   , dependentDeclarationFamilyValue
-  , dependentDeclarationCandidates
   , declarationBranchSkeletonLang
-  , declarationSkeletonLang
+  , declarationStaticNameLang
   , declarationGroupSkeletonLang
   , identifierHeadAcceptsName
   , declarationAcceptsName
   , layerExposesName
+  , scopeVisibleDeclarationCandidates
   , scopeHasDeclarationName
   , scopeHasForwardedSyntax
   , sourceDependentDeclarationBinding
@@ -70,8 +67,7 @@ module Evaluation.Scope
 import Control.Applicative ((<|>))
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
-  ( ContextualDepth
-  , ContextualRole
+  ( ContextualRole
   , contextualPrivateName
   , contextualSurfaceDeclaration
   , contextualSurfaceName
@@ -89,6 +85,7 @@ import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
 import Data.List (find)
 import DatraTypes
 import DatraTypes.Scope
+import DatraTypes.Scope.Internal
 import DatraTypes.Scope.Protection
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Protection
@@ -257,8 +254,8 @@ scopedDependentDeclarationValue scoped = case
   SourceDependentDeclarationImplementation implementation ->
     Just (declaration implementation)
   BoundDeclarationSyntax _ _ implementation -> Just (declaration implementation)
-  ContextualBinding role Nothing _ -> Just (contextualSurfaceDeclaration role)
-  ContextualBinding _ (Just _) _ -> Nothing
+  ContextualBinding role ContextualSurface _ -> Just (contextualSurfaceDeclaration role)
+  ContextualBinding _ ContextualPrivate _ -> Nothing
   EvaluatedDependentDeclarationImplementation _ -> Nothing
   BoundEvaluatedValue {} -> Nothing
   DeclarationCaptureParameter -> Nothing
@@ -295,27 +292,21 @@ scopedDependentDeclarationEvaluatedImplementation scoped = case
   DeclarationCaptureParameter -> Nothing
   BoundDeclarationSyntax {} -> Nothing
 
-scopedDependentDeclarationIsDefinition
-  :: ScopedDependentDeclaration
-  -> Bool
-scopedDependentDeclarationIsDefinition =
-  elem DeclarationDef
-    . dependentDeclarationBindingModifiers
-    . scopedDeclarationBinding
+-- | Single-authority declaration modifier policies consumed across admission,
+-- lookup, presentation, and closure analysis.
+declarationHasModifier :: DeclarationModifier -> ScopedDependentDeclaration -> Bool
+declarationHasModifier modifier =
+  elem modifier . dependentDeclarationBindingModifiers . scopedDeclarationBinding
 
-scopedDependentDeclarationIsRule
-  :: ScopedDependentDeclaration
-  -> Bool
-scopedDependentDeclarationIsRule =
-  elem DeclarationRule
-    . dependentDeclarationBindingModifiers
-    . scopedDeclarationBinding
+declarationParticipatesInPairwiseAdmission :: ScopedDependentDeclaration -> Bool
+declarationParticipatesInPairwiseAdmission = not . declarationHasModifier DeclarationRule
 
-scopedDependentDeclarationIsCanonicalValue
-  :: ScopedDependentDeclaration
-  -> Bool
-scopedDependentDeclarationIsCanonicalValue scoped
-  | scopedDependentDeclarationIsRule scoped = False
+declarationIsShadowProtected :: ScopedDependentDeclaration -> Bool
+declarationIsShadowProtected = declarationHasModifier DeclarationDef
+
+declarationIsCanonicalValue :: ScopedDependentDeclaration -> Bool
+declarationIsCanonicalValue scoped
+  | declarationHasModifier DeclarationRule scoped = False
   | otherwise = case scopedDependentDeclarationImplementation scoped of
       SourceDependentDeclarationImplementation _ -> True
       EvaluatedDependentDeclarationImplementation
@@ -327,23 +318,12 @@ scopedDependentDeclarationIsCanonicalValue scoped
       DeclarationCaptureParameter -> False
       BoundDeclarationSyntax {} -> False
 
--- | Single-authority declaration modifier policies consumed across admission,
--- lookup, presentation, and closure analysis.
-declarationParticipatesInPairwiseAdmission :: ScopedDependentDeclaration -> Bool
-declarationParticipatesInPairwiseAdmission = not . scopedDependentDeclarationIsRule
-
-declarationIsShadowProtected :: ScopedDependentDeclaration -> Bool
-declarationIsShadowProtected = scopedDependentDeclarationIsDefinition
-
-declarationIsCanonicalValue :: ScopedDependentDeclaration -> Bool
-declarationIsCanonicalValue = scopedDependentDeclarationIsCanonicalValue
-
 declarationVisibleToDynamicLookup :: ScopedDependentDeclaration -> Bool
-declarationVisibleToDynamicLookup = not . scopedDependentDeclarationIsRule
+declarationVisibleToDynamicLookup = not . declarationHasModifier DeclarationRule
 
-contextualBindingName :: ContextualRole -> Maybe ContextualDepth -> String
-contextualBindingName role Nothing = contextualSurfaceName role
-contextualBindingName role (Just _) = contextualPrivateName role
+contextualTargetName :: ContextualRole -> ContextualTarget -> String
+contextualTargetName role ContextualSurface = contextualSurfaceName role
+contextualTargetName role ContextualPrivate = contextualPrivateName role
 
 -- | Whether every branch of this declaration is a literal with no capture
 -- slots (so its implementation does not depend on captured arguments).
@@ -471,13 +451,6 @@ rebindScopeActivation carrier target = target
   , scopeHandoff = scopeHandoff carrier
   }
 
-dependentDeclarationCandidates
-  :: String
-  -> DependentDeclarationLayer
-  -> [ScopedDependentDeclaration]
-dependentDeclarationCandidates name layer =
-  filter (declarationAcceptsName name) (dependentDeclarationLayerMembers layer)
-
 declarationBranchSkeletonLang
   :: [StringTemplateInterpolation Expression]
   -> Strings.StringLang
@@ -489,20 +462,27 @@ declarationBranchSkeletonLang parts =
     | part <- parts
     ]
 
-declarationSkeletonLang :: ScopedDependentDeclaration -> Strings.StringLang
-declarationSkeletonLang scoped = case scopedDependentDeclarationImplementation scoped of
-  BoundEvaluatedValue names _ -> Strings.nonEmptyLangToLang names
-  BoundDeclarationSyntax names _ _ -> Strings.nonEmptyLangToLang names
-  ContextualBinding role mDepth _ ->
-    maybe Strings.langEmpty Strings.langLiteral
-      (Strings.nonEmptyFromText (contextualBindingName role mDepth))
-  _ -> Strings.langUnion
-    [ declarationBranchSkeletonLang (NonEmpty.toList branch)
-    | branch <- scopedIdentifierBranches scoped
-    ]
+-- | Static exact name language for declarations whose name set does not depend
+-- on evaluating capture schemas ('BoundEvaluatedValue', 'BoundDeclarationSyntax',
+-- 'ContextualBinding').
+declarationStaticNameLang :: ScopedDependentDeclaration -> Maybe Strings.StringLang
+declarationStaticNameLang scoped = case scopedDependentDeclarationImplementation scoped of
+  BoundEvaluatedValue names _ -> Just (Strings.nonEmptyLangToLang names)
+  BoundDeclarationSyntax names _ _ -> Just (Strings.nonEmptyLangToLang names)
+  ContextualBinding role target _ ->
+    Just (maybe Strings.langEmpty Strings.langLiteral
+      (Strings.nonEmptyFromText (contextualTargetName role target)))
+  _ -> Nothing
 
 declarationGroupSkeletonLang :: DeclarationGroup -> Strings.StringLang
-declarationGroupSkeletonLang = Strings.langUnion . map declarationSkeletonLang . declarationGroupMembers
+declarationGroupSkeletonLang = Strings.langUnion . map entryLang . declarationGroupMembers
+  where
+    entryLang scoped = case declarationStaticNameLang scoped of
+      Just lang -> lang
+      Nothing -> Strings.langUnion
+        [ declarationBranchSkeletonLang (NonEmpty.toList branch)
+        | branch <- scopedIdentifierBranches scoped
+        ]
 
 identifierHeadAcceptsName :: String -> IdentifierExpression Expression -> Bool
 identifierHeadAcceptsName name headExpression =
@@ -518,7 +498,7 @@ declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
 declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
   BoundEvaluatedValue names _ -> identifierMember name names
   BoundDeclarationSyntax names _ _ -> identifierMember name names
-  ContextualBinding role mDepth _ -> name == contextualBindingName role mDepth
+  ContextualBinding role target _ -> name == contextualTargetName role target
   _ -> identifierHeadAcceptsName name
     (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))
 
@@ -528,18 +508,23 @@ declarationAcceptsName name scoped = case scopedDependentDeclarationImplementati
 layerExposesName :: DependentDeclarationLayer -> String -> Bool
 layerExposesName layer name = layerIsLocal layer || not (isPrivateIdentifier name)
 
+scopeVisibleDeclarationCandidates :: String -> Scope -> [ScopedDependentDeclaration]
+scopeVisibleDeclarationCandidates name scope =
+  [ decl
+  | layer <- scopeDependentDeclarationLayers scope
+  , layerExposesName layer name
+  , decl <- dependentDeclarationLayerMembers layer
+  , declarationAcceptsName name decl
+  ]
+
 scopeHasDeclarationName :: String -> Scope -> Bool
-scopeHasDeclarationName name =
-  any (\layer -> layerExposesName layer name && not (null (dependentDeclarationCandidates name layer)))
-    . scopeDependentDeclarationLayers
+scopeHasDeclarationName name = not . null . scopeVisibleDeclarationCandidates name
 
 scopeHasForwardedSyntax :: String -> Scope -> Bool
-scopeHasForwardedSyntax name =
-  any (\layer -> layerExposesName layer name && any isForwarded (dependentDeclarationLayerMembers layer))
-    . scopeDependentDeclarationLayers
+scopeHasForwardedSyntax name = any isForwarded . scopeVisibleDeclarationCandidates name
   where
     isForwarded candidate = case scopedDependentDeclarationImplementation candidate of
-      BoundDeclarationSyntax {} -> declarationAcceptsName name candidate
+      BoundDeclarationSyntax {} -> True
       _ -> False
 
 sourceDependentDeclarationBinding

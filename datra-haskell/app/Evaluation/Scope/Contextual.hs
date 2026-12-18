@@ -1,22 +1,19 @@
 -- | Install and isolate unmarked contextual bindings (@this@/@_this@, @it@/@_it@)
--- as ordinary 'LocalDeclarationLayer' declarations via 'ContextualBinding'.
+-- as ordinary local declarations backed directly by a 'NonEmpty' 'ContextualChain'.
 module Evaluation.Scope.Contextual
   ( extendContextualScope
   , extendConstantContextualScope
   , isolateContextualScope
+  , contextualFunction
   ) where
 
 import Data.List (find)
-import Data.Maybe (catMaybes)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (listToMaybe, mapMaybe)
 import DatraLanguage.AST (literalIdentifierExpression)
 import DatraLanguage.ContextualDeclaration
-import DatraLanguage.SlotIndex
-  ( nextSlot
-  , prevSlot
-  , slotFromInteger
-  , slotOffset
-  , zeroSlot
-  )
+import DatraLanguage.SlotIndex (listSlotAt)
 import DatraTypes
 import DatraTypes.Scope
 import Evaluation.Scope
@@ -27,24 +24,15 @@ import Evaluation.Scope
   )
 
 -- | Drop ambient user declarations while retaining the latest contextual
--- bindings for closed-block replay.
+-- binding for each @(ContextualRole, ContextualTarget)@ pair.
 isolateContextualScope :: [OpenedDeclarationProvider] -> Scope -> Scope
-isolateContextualScope = isolateLocalBindings keepLatestContextual
+isolateContextualScope = isolateLocalBindings keepLatest
   where
-    keepLatestContextual locals = concatMap latestRole [minBound .. maxBound]
-      where
-        latestRole role = catMaybes
-          [ find (isContextualPrivate role) locals
-          , find (isContextualSurface role) locals
-          ]
-        isContextualPrivate role scoped =
-          case scopedDependentDeclarationImplementation scoped of
-            ContextualBinding r (Just _) _ -> r == role
-            _ -> False
-        isContextualSurface role scoped =
-          case scopedDependentDeclarationImplementation scoped of
-            ContextualBinding r Nothing _ -> r == role
-            _ -> False
+    allKeys = [(r, t) | r <- [minBound .. maxBound], t <- [minBound .. maxBound]]
+    keepLatest locals = mapMaybe (\key -> find (hasKey key) locals) allKeys
+    hasKey (role, target) scoped = case scopedDependentDeclarationImplementation scoped of
+      ContextualBinding r t _ -> r == role && t == target
+      _ -> False
 
 extendContextualScope
   :: ContextualRole
@@ -52,22 +40,18 @@ extendContextualScope
   -> Scope
   -> Scope
 extendContextualScope role value parent =
-  let prev = findContextualAccessor role parent
-      maxDepth = maybe zeroSlot (nextSlot . fst) prev
-      private = DependentDeclarationBinding
-        { dependentDeclarationBindingHead = literalIdentifierExpression (contextualIdentifier role)
+  let prevChain = findContextualChain role parent
+      chain = value :| maybe [] NonEmpty.toList prevChain
+      mkBinding ident target = DependentDeclarationBinding
+        { dependentDeclarationBindingHead = literalIdentifierExpression ident
         , dependentDeclarationBindingModifiers = []
-        , dependentDeclarationBindingImplementation =
-            ContextualBinding role (Just maxDepth)
-              (Right (contextualFunction maxDepth value (snd <$> prev)))
+        , dependentDeclarationBindingImplementation = ContextualBinding role target chain
         }
-      surface = DependentDeclarationBinding
-        { dependentDeclarationBindingHead = literalIdentifierExpression (contextualSurfaceIdentifier role)
-        , dependentDeclarationBindingModifiers = []
-        , dependentDeclarationBindingImplementation =
-            ContextualBinding role Nothing value
-        }
-  in extendDependentDeclarations [private, surface] parent
+  in extendDependentDeclarations
+       [ mkBinding (contextualIdentifier role) ContextualPrivate
+       , mkBinding (contextualSurfaceIdentifier role) ContextualSurface
+       ]
+       parent
 
 extendConstantContextualScope
   :: ContextualRole
@@ -77,29 +61,19 @@ extendConstantContextualScope
 extendConstantContextualScope role value =
   extendContextualScope role (Right value)
 
-findContextualAccessor
-  :: ContextualRole
-  -> Scope
-  -> Maybe (ContextualDepth, FunctionInvoker)
-findContextualAccessor role scope =
-  case [ (depth, invoker)
-       | scoped <- scopeLocalDeclarationMembers scope
-       , ContextualBinding r (Just depth) (Right val) <- [scopedDependentDeclarationImplementation scoped]
-       , r == role
-       , Just fn <- [interpretedFunction val]
-       , Just invoker <- [functionInvoker fn]
-       ] of
-    found : _ -> Just found
-    [] -> Nothing
+findContextualChain :: ContextualRole -> Scope -> Maybe ContextualChain
+findContextualChain role scope = listToMaybe
+  [ chain
+  | scoped <- scopeLocalDeclarationMembers scope
+  , ContextualBinding r ContextualPrivate chain <- [scopedDependentDeclarationImplementation scoped]
+  , r == role
+  ]
 
--- | A contextual accessor has domain @0 .. maxDepth@ and chains depth @n > 0@
--- lazily to its enclosing contextual function without storing a parallel stack.
-contextualFunction
-  :: ContextualDepth
-  -> Either InterpretingError InterpretedValue
-  -> Maybe FunctionInvoker
-  -> InterpretedValue
-contextualFunction maxDepth currentValue prevInvoker =
+-- | Materialize a contextual accessor (@_this@/@_it@) directly from its
+-- 'ContextualChain'. Domain @0 .. maxDepth@ is derived from the chain length
+-- and depth @n@ indexes the chain directly.
+contextualFunction :: ContextualChain -> InterpretedValue
+contextualFunction chain =
   makeFunctionValue (EvaluatedFunction
     domain
     anyTypeValue
@@ -108,23 +82,16 @@ contextualFunction maxDepth currentValue prevInvoker =
     (CallableFunction opaqueFunctionBodyIdentity [] invoke False)
     Nothing)
   where
-    domain = either (const anyTypeValue) id
-      (valuedNaturalRangeValue 0 (slotOffset maxDepth))
+    maxDepth = fromIntegral (length (NonEmpty.tail chain))
+    domain = either (const anyTypeValue) id (valuedNaturalRangeValue 0 maxDepth)
     schema = argumentSlotSchema Nothing False domain (Just (naturalValue 0))
 
     prepare' supplied = do
       (depth, bindings) <- overloadArgumentSchemaComplete schema supplied
       pure (PreparedFunctionArgument supplied depth (MatchedArgumentBindings [] bindings) Nothing)
 
-    invoke ident activation prepared = do
-      depthInt <- requireFiniteInteger (functionPreparedArgument prepared)
-      depth <- maybe unavailable Right (slotFromInteger depthInt)
-      case prevSlot depth of
-        Nothing -> (\v -> EvaluatedFunctionInvocation v Nothing) <$> currentValue
-        Just parentDepth -> case prevInvoker of
-          Just invokeParent ->
-            let arg = naturalValue (slotOffset parentDepth)
-            in invokeParent ident activation (PreparedFunctionArgument arg arg mempty Nothing)
-          Nothing -> unavailable
-
-    unavailable = Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    invoke _ _ prepared = do
+      depth <- requireFiniteInteger (functionPreparedArgument prepared)
+      case listSlotAt depth (NonEmpty.toList chain) of
+        Just entry -> (\v -> EvaluatedFunctionInvocation v Nothing) <$> entry
+        Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)

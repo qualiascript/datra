@@ -16,6 +16,7 @@ module Evaluation.Namespace
   , mapNamedNamespace
   , selectNamedNamespaceMember
   , namedNamespaceIsEmpty
+  , langFiniteKeysOverlapping
   , namedNamespaceMatchingKeys
   , appendNamedNamespaces
   , unionNamedNamespaces
@@ -56,8 +57,7 @@ import DatraOrdinal
   , omega
   )
 import DatraTypes.Strings.Internal.Lang
-  ( NonEmptyStringLang
-  , StringLang
+  ( StringLang
   , langEmpty
   , langFiniteEnumeration
   , langIsEmpty
@@ -74,12 +74,6 @@ import Evaluation.Error (InterpretingError (..), NameOverlap (..))
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
 import FoliageMap (foliageMap, foliageMapPositionAt)
-import MapOperators.OrderedAtlasMap
-  ( OrdinalOrderedValues (..)
-  , appendOrdinalOrderedValues
-  , emptyOrdinalOrderedValues
-  , singletonOrdinalOrderedValues
-  )
 import Numeric.Natural (Natural)
 
 lazyMember :: Either InterpretingError NamedMember -> LazyMember
@@ -123,17 +117,23 @@ selectNamedNamespaceMember = namedNamespaceSelectMember
 namedNamespaceIsEmpty :: NamedNamespace -> Bool
 namedNamespaceIsEmpty = langIsEmpty . namedNamespaceKeyDomain
 
+langFiniteKeysOverlapping
+  :: StringLang
+  -> StringLang
+  -> Either InterpretingError [NonEmptyDatraString]
+langFiniteKeysOverlapping domain queryLang =
+  case langOverlapWitness domain queryLang of
+    DecisionRefuted -> Right []
+    _ -> case langFiniteEnumeration domain of
+      Just (_, keys) -> Right (catMaybes keys)
+      Nothing -> Left AmbiguousStringTemplate
+
 namedNamespaceMatchingKeys
   :: StringLang
   -> NamedNamespace
   -> Either InterpretingError [NonEmptyDatraString]
 namedNamespaceMatchingKeys queryLang ns =
-  let domain = namedNamespaceKeyDomain ns
-  in case langOverlapWitness domain queryLang of
-       DecisionRefuted -> Right []
-       _ -> case langFiniteEnumeration domain of
-         Just (_, keys) -> Right (catMaybes keys)
-         Nothing -> Left AmbiguousStringTemplate
+  langFiniteKeysOverlapping (namedNamespaceKeyDomain ns) queryLang
 
 mapNamedNamespace
   :: (NamedMember -> Either InterpretingError (Maybe NamedMember))

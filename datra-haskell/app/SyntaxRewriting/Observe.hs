@@ -9,7 +9,8 @@ module SyntaxRewriting.Observe
   , observeSemantic
   , observeCandidateReturn
   , observeOutcome
-  , openFinalizedScopedSource
+  , openFinalizedIsolatedSource
+  , openFinalizedProviderGroup
   , finalizeOrdinary
   ) where
 
@@ -26,8 +27,9 @@ import DatraLanguage.Diagnostics.Application
 import DatraTypes
   ( BinderName
   , Decision (..)
+  , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
-  , InterpretingError (UnknownIdentifier)
+  , InterpretingError (FunctionEvaluationFailed, UnknownIdentifier)
   , NamePrivacy (PublicName)
   , PreparedDependentSlot (..)
   , argumentSchemaBindings
@@ -41,8 +43,10 @@ import DatraTypes.Scope (Scope)
 import DatraTypes.Evaluation (DeclarationCapture (..), SyntaxEvaluator (..))
 import Evaluation.Declaration.Branch (prepareDependentSlotWith)
 import Evaluation.Scope
-  ( openDeclarationProvider
+  ( declarationGroupScope
+  , openIsolatedProvider
   , resolveLocalDeclarationBranch
+  , scopedDeclarationGroupForValue
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchValue
@@ -251,22 +255,43 @@ namedBindingsFor :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, 
 namedBindingsFor evaluate environment outcome =
   bindingsFromObservation (observeOutcome evaluate environment outcome)
 
-openFinalizedScopedSource
+observeFinalizedSource
   :: SyntaxEvaluator
   -> Scope
-  -> Scope
   -> RewriteOutcome
-  -> Either SyntaxRewriteFailure Scope
-openFinalizedScopedSource evaluate environment destination outcome =
-  Bifunctor.first (ScopedSourceOpenFailed source)
-    (observed >>= \value -> openDeclarationProvider value destination)
-  where
-    source = outcomeExpression outcome
-    observed = case observeOutcome evaluate environment outcome of
+  -> Either SyntaxRewriteFailure InterpretedValue
+observeFinalizedSource evaluate environment outcome =
+  Bifunctor.first (ScopedSourceOpenFailed source) $
+    case observeOutcome evaluate environment outcome of
       SemanticProved value -> Right value
       SemanticRefuted failure -> Left failure
       SemanticPublicationBlocked (MissingDeclaration name) -> Left (UnknownIdentifier name)
       _ -> observeSyntaxExpression evaluate environment source
+  where
+    source = outcomeExpression outcome
+
+-- | Isolated namespace projection for @source.body@ (@a.b === a.(b)@).
+openFinalizedIsolatedSource
+  :: SyntaxEvaluator
+  -> Scope
+  -> RewriteOutcome
+  -> Either SyntaxRewriteFailure Scope
+openFinalizedIsolatedSource evaluate environment outcome =
+  flip openIsolatedProvider environment <$> observeFinalizedSource evaluate environment outcome
+
+-- | Syntax-only provider opening for @provider@(body)@, requiring a lexical
+-- 'DeclarationGroup'.
+openFinalizedProviderGroup
+  :: SyntaxEvaluator
+  -> Scope
+  -> RewriteOutcome
+  -> Either SyntaxRewriteFailure Scope
+openFinalizedProviderGroup evaluate environment outcome = do
+  value <- observeFinalizedSource evaluate environment outcome
+  case scopedDeclarationGroupForValue value of
+    Just group -> Right (declarationGroupScope group)
+    Nothing -> Left (ScopedSourceOpenFailed (outcomeExpression outcome)
+      (FunctionEvaluationFailed NoApplicableFunctionAlternative))
 
 finalizeOrdinary :: Expression -> Either SyntaxRewriteFailure RewriteOutcome
 finalizeOrdinary expressionValue = case expressionValue of

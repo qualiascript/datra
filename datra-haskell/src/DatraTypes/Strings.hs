@@ -51,6 +51,7 @@ module DatraTypes.Strings
   , validateDatraString
   , validateNonEmptyDatraString
   , stringValue
+  , stringLangValue
   , valueString
   , valueNonEmptyString
   , charTypeValue
@@ -137,6 +138,7 @@ import DatraTypes.Strings.Value
   , naturalLiteralTypeValue
   , nonEmptyStringValue
   , parseNaturalFunctionBody
+  , stringLangValue
   , stringLanguageOf
   , stringValue
   , validateDatraString

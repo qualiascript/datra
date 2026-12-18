@@ -18,16 +18,16 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.List (partition)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, listToMaybe)
 import DatraLanguage.AST
   ( Expression (..)
   , IdentifierExpression (..)
   , SimpleIdentifierString (..)
-  , StringTemplateInterpolation
   )
 import DatraLanguage.Cursor (Zipper (..), zipperPositions)
 import DatraTypes
-  ( DeclarationNameEvidence (..)
+  ( DeclarationCanonicalEvidence
+  , DeclarationNameEvidence (..)
   , Decision (DecisionProved, DecisionRefuted)
   , InterpretedValue
   , InterpretingError (..)
@@ -36,40 +36,41 @@ import DatraTypes
   , NamedMember (..)
   , PreparedDependentDeclaration (..)
   , decideValueEquality
+  , langFiniteKeysOverlapping
   , namedNamespaceMatchingKeys
   , selectNamedNamespaceMember
   )
 import DatraTypes.Scope
   ( DeclarationGroup
-  , DeclarationLayerImportPolicy (StrictImport)
   , DependentDeclarationBinding (dependentDeclarationBindingHead)
-  , DependentDeclarationImplementation
-      ( BoundDeclarationSyntax
-      , BoundEvaluatedValue
-      , ContextualBinding
-      )
+  , DependentDeclarationImplementation (BoundDeclarationSyntax)
+  , Scope
+  , ScopedDependentDeclaration (scopedDeclarationBinding)
+  , declarationGroupEntries
+  )
+import DatraTypes.Scope.Internal
+  ( DeclarationLayerImportPolicy (StrictImport)
   , DependentDeclarationLayer (ImportedLayer)
   , DependentDeclarationLayerContent (..)
   , Scope (scopeDependentDeclarationLayers)
-  , ScopedDependentDeclaration (scopedDeclarationBinding)
-  , declarationGroupEntries
   , layerContent
   , layerDeclarationGroup
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
-  ( contextualBindingName
-  , declarationAcceptsName
+  ( declarationAcceptsName
   , declarationBranchSkeletonLang
   , declarationIsCanonicalValue
   , declarationIsShadowProtected
   , declarationParticipatesInPairwiseAdmission
+  , declarationStaticNameLang
   , declarationVisibleToDynamicLookup
   , layerExposesName
+  , scopeHasForwardedSyntax
+  , scopeVisibleDeclarationCandidates
   , scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationImplementation
   , scopedIdentifierBranches
-  , scopeHasForwardedSyntax
   )
 
 type SelectMember = ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> String
@@ -154,15 +155,7 @@ selectUnprotectedDeclaration select scope name =
 -- | Nearest visible declaration candidate for structural checks (e.g. rewrite
 -- capture-parameter shadowing), honoring 'layerExposesName'.
 scopeNearestVisibleDeclaration :: String -> Scope -> Maybe ScopedDependentDeclaration
-scopeNearestVisibleDeclaration name scope =
-  case [ decl
-       | layer <- scopeDependentDeclarationLayers scope
-       , layerExposesName layer name
-       , Just group <- [layerDeclarationGroup layer]
-       , (decl, _) <- nameCandidates name group
-       ] of
-    found : _ -> Just found
-    [] -> Nothing
+scopeNearestVisibleDeclaration name = listToMaybe . scopeVisibleDeclarationCandidates name
 
 -- | Recover a canonical declaration name in @scope@ using the exact same
 -- layer-visibility and @StrictImport@ conflict model as identifier resolution.
@@ -224,29 +217,15 @@ scopeLookupCandidateKeys queryLang scope =
 
     entryLookupKeys (scoped, mEvidence)
       | not (declarationVisibleToDynamicLookup scoped) = Right []
-      | Just names <- boundNames = finiteKeysOverlapping queryLang names
+      | Just domain <- declarationStaticNameLang scoped =
+          langFiniteKeysOverlapping domain queryLang
       | Just evidence <- mEvidence =
           concat <$> traverse branchKeys
             (zip (scopedIdentifierBranches scoped) (declarationPreparedBranches evidence))
       | otherwise =
-          concat <$> traverse (uncheckedBranchKeys . NonEmpty.toList)
+          concat <$> traverse
+            (\b -> langFiniteKeysOverlapping (declarationBranchSkeletonLang (NonEmpty.toList b)) queryLang)
             (scopedIdentifierBranches scoped)
-      where
-        boundNames = case scopedDependentDeclarationImplementation scoped of
-          BoundEvaluatedValue names _ -> Just names
-          BoundDeclarationSyntax names _ _ -> Just names
-          ContextualBinding role mDepth _ ->
-            Strings.nonEmptyLangLiteral <$> Strings.nonEmptyFromText (contextualBindingName role mDepth)
-          _ -> Nothing
-
-    uncheckedBranchKeys :: [StringTemplateInterpolation Expression] -> Either InterpretingError [Strings.NonEmptyDatraString]
-    uncheckedBranchKeys parts =
-      let skel = declarationBranchSkeletonLang parts
-      in case Strings.langOverlapWitness skel queryLang of
-        DecisionRefuted -> Right []
-        _ -> case Strings.langSingleLiteral skel of
-          Just (Just lit) -> Right [lit]
-          _ -> Left AmbiguousStringTemplate
 
     branchKeys (writtenBranch, preparedEither) =
       case Strings.langOverlapWitness (declarationBranchSkeletonLang (NonEmpty.toList writtenBranch)) queryLang of
@@ -257,16 +236,9 @@ scopeLookupCandidateKeys queryLang scope =
             LiteralDeclarationBranch lit -> Right [lit]
             ParameterizedDeclarationBranch _ branchTemplate -> do
               federation <- Strings.prepareTemplateIdentifierImage branchTemplate
-              finiteKeysOverlapping queryLang (Strings.nonEmptyFederationLang federation)
-
-finiteKeysOverlapping
-  :: Strings.StringLang
-  -> Strings.NonEmptyStringLang
-  -> Either InterpretingError [Strings.NonEmptyDatraString]
-finiteKeysOverlapping queryLang names =
-  case Strings.langOverlapWitness (Strings.nonEmptyLangToLang names) queryLang of
-    DecisionRefuted -> Right []
-    _ -> maybe (Left AmbiguousStringTemplate) Right (Strings.nonEmptyLangFiniteKeys names)
+              langFiniteKeysOverlapping
+                (Strings.nonEmptyLangToLang (Strings.nonEmptyFederationLang federation))
+                queryLang
 
 selectLexicalMember
   :: SelectMember -> Scope -> String

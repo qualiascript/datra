@@ -8,6 +8,7 @@ import DatraOrdinal
   , naturalAtOrdinal
   , naturalsBelow
   , omegaPower
+  , ordinalLT
   )
 import Data.Bifunctor qualified as Bifunctor
 import Control.Monad (foldM)
@@ -36,7 +37,7 @@ import Evaluation.Map
   , makeAtlasMap
   )
 import DatraTypes.Strings.Value (accessStringValue)
-import Evaluation.Construction (makeFormulation)
+import Evaluation.Construction (makeExplicit, makeFormulation)
 import Evaluation.Numerical (requireIntegerLimit)
 import Evaluation.Access.RangeSelection
   ( AccessSource (..)

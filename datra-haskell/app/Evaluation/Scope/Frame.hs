@@ -27,11 +27,14 @@ import DatraTypes
   , InterpretingError
   )
 import DatraTypes.Scope
-  ( DeclarationGroup (AdmittedDeclarations, UncheckedDeclarations)
+  ( DeclarationGroup
   , DeclarationOccurrence
   , DependentDeclarationBinding
   , Scope
   , ScopedDependentDeclaration (..)
+  )
+import DatraTypes.Scope.Internal
+  ( DeclarationGroup (AdmittedDeclarations, UncheckedDeclarations)
   )
 import Evaluation.Scope
   ( enterScope

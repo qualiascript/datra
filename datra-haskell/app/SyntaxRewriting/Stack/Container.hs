@@ -27,9 +27,9 @@ import DatraLanguage.AST
   , traverseRewriteChildren
   )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
-import DatraTypes (BinderName, InterpretedValue)
+import DatraTypes (BinderName, InterpretedValue, rootEvaluationIdentity)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
-import Evaluation.Scope (rootScope, scopeChildEvaluationIdentity)
+import Evaluation.Scope (isolatedScopeAt, scopeChildEvaluationIdentity)
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , enterDependentDeclarationScope
@@ -67,7 +67,7 @@ type TiedEntry = (DeclarationPublication, ScopedDependentDeclaration)
 type SlotTraversalState = ([TiedEntry], [TiedEntry], [(BinderName, InterpretedValue)])
 
 singleDeclarationScope :: ScopedDependentDeclaration -> Scope
-singleDeclarationScope decl = installFrameLayer rootScope [decl]
+singleDeclarationScope decl = installFrameLayer (isolatedScopeAt rootEvaluationIdentity) [decl]
 
 slotReadyPublications :: ContainerSlot -> RewriteOutcome -> [DeclarationPublication]
 slotReadyPublications slot outcome

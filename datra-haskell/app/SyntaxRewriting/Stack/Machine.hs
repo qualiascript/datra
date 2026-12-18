@@ -21,8 +21,7 @@ import DatraLanguage.Application
 import DatraTypes (InterpretingError (UnknownIdentifier))
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope
-  ( rootScope
-  , scopeChildEvaluationIdentity
+  ( scopeChildEvaluationIdentity
   , scopeHasDeclarationName
   )
 import Evaluation.Scope.Frame
@@ -56,7 +55,8 @@ import SyntaxRewriting.Observe
   , finalizeOrdinary
   , namedBindingsFor
   , observeCandidateReturn
-  , openFinalizedScopedSource
+  , openFinalizedIsolatedSource
+  , openFinalizedProviderGroup
   )
 import SyntaxRewriting.Stack.Container
   ( collectSlotEffects
@@ -642,13 +642,13 @@ returnToSingle single (ReadyTree childOutcome childRejs) restFrames = do
   case single of
     ProviderFrame env body maybeOcc -> do
       let providerExpr = outcomeExpression childOutcome
-      providerScope <- liftEither (openFinalizedScopedSource eval env rootScope childOutcome)
+      providerScope <- liftEither (openFinalizedProviderGroup eval env childOutcome)
       let candidates = candidatesFor enumerateDeclarationStructuralCandidates providerScope body
           search = CandidateSearch (RewriteQualifiedPhrase providerExpr) candidates []
       captureCandidate env body maybeOcc search Nothing restFrames
 
     ScopedSourceFrame env body maybeOcc rejections bodyIdent -> do
-      opened <- liftEither (openFinalizedScopedSource eval env env childOutcome)
+      opened <- liftEither (openFinalizedIsolatedSource eval env childOutcome)
       let bodyEnv = enterDependentDeclarationScope bodyIdent opened
           nextFrame = ScopedBodyFrame env childOutcome maybeOcc rejections bodyIdent
       evalExpr bodyEnv body Nothing (FrameSingle nextFrame : restFrames)

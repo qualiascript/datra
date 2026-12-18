@@ -10,7 +10,7 @@ module Evaluation.Function
 
 import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Foldable (toList)
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression (..)
@@ -147,7 +147,6 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
   input <- parameterDomain schema
   output <- signatureStaticCodomain signature
   let (writtenDomain, writtenCodomain) = annotatedSignature
-      writtenSignature = FunctionTypeExpression writtenDomain writtenCodomain
       prepareWith trusted argument = do
         (prepared, selectedBindings) <-
           overloadArgumentSchemaCompleteWithTrustedGenerics
