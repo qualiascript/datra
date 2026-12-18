@@ -19,7 +19,7 @@ import Evaluation.Federation.Structure
   , expansionOperands
   , sequenceOperands
   )
-import Evaluation.Map (concatenateValues, makeAtlasMap)
+import Evaluation.Map (concatenateValues, emptyAtlasMap)
 import Evaluation.Identifier
   ( decideIdentifierNameSubfederation
   , evaluatedIdentifierIsPrivate
@@ -326,7 +326,7 @@ selectSequenceMembers sources (target : remainingTargets) =
         ]
     consumeUnit =
       [ prependDecision
-          (selectFederationMember (makeAtlasMap 0 []) target)
+          (selectFederationMember emptyAtlasMap target)
           (selectSequenceMembers sources remainingTargets)
       ]
 
@@ -384,7 +384,7 @@ selectConcatenationPartitions sourceMembers (target : remainingTargets) =
       ]
     consumeUnit =
       [ prependDecision
-          (selectFederationMember (makeAtlasMap 0 []) target)
+          (selectFederationMember emptyAtlasMap target)
           (selectConcatenationPartitions sourceMembers remainingTargets)
       ]
     maximumPrefixLength = length sourceMembers

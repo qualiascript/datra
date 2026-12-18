@@ -239,7 +239,7 @@ interpretedNaturalRangeValue valueRange =
     evaluatedNaturalRange = EvaluatedNaturalRange valueRange
     evaluated =
       EvaluatedRange
-        1
+        naturalFormulationLevel
         ClippableRangeFederation
         (NaturalRange.naturalRangeEllipsisRange valueRange)
     insertion = rangeInsertion evaluated
@@ -268,7 +268,7 @@ interpretedValuedNaturalRangeValue semantics valueRange =
     evaluatedValuedNaturalRange = EvaluatedValuedNaturalRange valueRange
     evaluated =
       EvaluatedRange
-        1
+        naturalFormulationLevel
         ExactRangeInsertion
         (ValuedNaturalRange.valuedNaturalRangeEllipsisRange valueRange)
     insertion = rangeInsertion evaluated
@@ -319,7 +319,7 @@ interpretedValuedIntegerRangeValue semantics valueRange =
     insertion = eraseSuperEllipsisInsertion
       (ValuedIntegerRange.valuedIntegerRangeInsertion valueRange)
     valueMap = mapFromInsertion insertion [semantics]
-    orderedValues = OrdinalOrderedValues
+    orderedValues = OrdinalSequence
       (interpretedMapFinalOrderType valueMap)
       (\position -> do
         offset <- naturalAtOrdinal position
@@ -337,7 +337,7 @@ interpretedNaturalRangeFallback start target = do
   evaluated <-
     makeEvaluatedRangeAtWithPolicy
       ClippableRangeFederation
-      1
+      naturalFormulationLevel
       (finiteOrdinal start)
       (case target of
         NaturalRange.UpwardsTarget -> Range.PlusSign
@@ -359,7 +359,7 @@ interpretedNaturalRangeFallback start target = do
 
 makeBoundedRange
   :: EvaluatedExplicit
-  -> (Natural, Ordinal)
+  -> (FormulationLevel, Ordinal)
   -> Either InterpretingError InterpretedValue
 makeBoundedRange lower (upperLevel, upperOrdinal) =
   let (lowerLevel, lowerOrdinal) = explicitOrdinal lower
@@ -377,7 +377,7 @@ makeRange endpoint target =
   in makeRangeAt level ordinalValue target
 
 makeRangeAt
-  :: Natural
+  :: FormulationLevel
   -> Ordinal
   -> Range.SuperEllipsisRangeTarget
   -> Either InterpretingError InterpretedValue
@@ -385,7 +385,7 @@ makeRangeAt level start target =
   interpretedRangeValue <$> makeEvaluatedRangeAt level start target
 
 makeEvaluatedRangeAt
-  :: Natural
+  :: FormulationLevel
   -> Ordinal
   -> Range.SuperEllipsisRangeTarget
   -> Either InterpretingError EvaluatedRange
@@ -394,12 +394,12 @@ makeEvaluatedRangeAt =
 
 makeEvaluatedRangeAtWithPolicy
   :: RangeAccessPolicy
-  -> Natural
+  -> FormulationLevel
   -> Ordinal
   -> Range.SuperEllipsisRangeTarget
   -> Either InterpretingError EvaluatedRange
 makeEvaluatedRangeAtWithPolicy policy level start target =
-  withRank level $ \valueRank ->
+  withRank (formulationLevelNumber level) $ \valueRank ->
     case Range.superEllipsisRangeEither valueRank start target $ \valueRange ->
         EvaluatedRange level policy valueRange of
       Left rejection -> Left (RangeConstructionRejected rejection)
@@ -449,7 +449,7 @@ canonicalRangeLevel
   :: EvaluatedRange
   -> EvaluatedRange
   -> Range.SuperEllipsisRangeDescription
-  -> Natural
+  -> FormulationLevel
 canonicalRangeLevel previousRange nextRange description
   | Range.describedRangeRankLimit description
       == Range.describedRangeRankLimit (rangeDescription previousRange) =

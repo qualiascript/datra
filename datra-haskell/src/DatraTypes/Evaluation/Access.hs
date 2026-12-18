@@ -1,11 +1,11 @@
 -- | Checked access through an evaluated insertion capability.
 module Evaluation.Access
-  ( namedAccessValue
-  , accessValues
+  ( accessValues
   ) where
 
 import DatraOrdinal
   ( finiteOrdinal
+  , isZeroOrdinal
   , naturalAtOrdinal
   , naturalsBelow
   , omegaPower
@@ -15,8 +15,6 @@ import Data.Bifunctor qualified as Bifunctor
 import Control.Monad (foldM)
 import Evaluation.Error
   ( InterpretingError (..)
-  , NameOverlap (..)
-  , NamedAccessFailure (..)
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Access.Composition
@@ -32,14 +30,11 @@ import Evaluation.Coalization
   )
 import Evaluation.Access.Specification
   ( accessSpecification
-  , specificationTargetPresentation
   )
 import Evaluation.Access.Identifier (accessDependentArgumentType)
-import DatraTypes.Strings.Internal.Lang (nonEmptyLangSingleLiteral)
-import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
-import Evaluation.Identifier (identifierNameLang)
 import Evaluation.Map
   ( concatenateValues
+  , emptyAtlasMap
   , makeAtlasExpansion
   , makeAtlasMap
   )
@@ -68,7 +63,6 @@ import Evaluation.Arguments
 import Evaluation.Specification (specifyValues)
 import MapOperators.AccessOperator
   ( validateAccessSelection )
-import Numeric.Natural (Natural)
 import SuperEllipsisInsertion
   ( someSuperEllipsisInsertionOrderType
   , someSuperEllipsisInsertionPositionAt
@@ -103,7 +97,7 @@ accessUncoerced mapValue insertionValue =
         selectedRight <- accessValues mapValue right
         pure
           (makeAtlasExpansion
-            (interpretedMapPageCardinality (interpretedMap insertionValue))
+            (interpretedMapPageCount (interpretedMap insertionValue))
             [selectedLeft, selectedRight])
       ConcatenatedMapForm left right -> do
         selectedLeft <- accessValues mapValue left
@@ -120,7 +114,7 @@ isWholeSourceSelector value =
   case clippableSelectionRange value of
     Just valueRange ->
       let description = rangeDescription valueRange
-      in Range.describedRangeStart description == finiteOrdinal 0
+      in isZeroOrdinal (Range.describedRangeStart description)
           && Range.describedRangeTarget description == Range.PlusSign
     Nothing -> False
 
@@ -139,13 +133,13 @@ accessRangeConcatenation mapValue insertionValue ranges = do
       ranges
   case selected of
     first : remaining -> foldM concatenateValues first remaining
-    [] -> Right (makeAtlasMap 0 [])
+    [] -> Right emptyAtlasMap
 
 -- A map of selectors preserves the map's own structure. In particular,
 -- @source[first; rest]@ is a two-page map whose second page may itself be a
 -- map; it is not the flattened insertion denoted by @source[first, rest]@.
 accessMappedMembers
-  :: (Natural -> [InterpretedValue] -> InterpretedValue)
+  :: (AtlasPageCount -> [InterpretedValue] -> InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
@@ -154,21 +148,21 @@ accessMappedMembers build mapValue selectors = do
   case finite of
     Nothing -> accessSingleValue mapValue selectors
     Just members -> do
-      let cardinality = interpretedMapPageCardinality (interpretedMap selectors)
+      let pageCount = interpretedMapPageCount (interpretedMap selectors)
       selected <- traverse (accessValues mapValue) members
       pure
-        (build cardinality
-          (zipWith (preserveSelectorBoundary cardinality) members selected))
+        (build pageCount
+          (zipWith (preserveSelectorBoundary pageCount) members selected))
 
 preserveSelectorBoundary
-  :: Natural
+  :: AtlasPageCount
   -> InterpretedValue
   -> InterpretedValue
   -> InterpretedValue
-preserveSelectorBoundary outerCardinality selector selected =
+preserveSelectorBoundary outerPages selector selected =
   case clippableSelectionRange selector of
     Just _ -> coalizeValue selected
-    Nothing -> coalizeMapMemberAt outerCardinality selected
+    Nothing -> coalizeMapMemberAt outerPages selected
 
 accessSingleValue
   :: InterpretedValue
@@ -269,7 +263,7 @@ naturalRangeAccessResult
   -> Either InterpretingError InterpretedValue
 naturalRangeAccessResult selected =
   case interpretedSemantics selected of
-    MapSemantics 0 _ -> Right selected
+    MapSemantics pages _ | isEmptyPages pages -> Right selected
     ExplicitSemantics _ value ->
       case naturalAtOrdinal value of
         Just natural -> RangeEvaluation.naturalRangeValue natural natural
@@ -382,7 +376,7 @@ finishStaticAccess mapValue selected source selectionRanges =
 formulationAccessResult
   :: Bool
   -> InterpretedMap
-  -> Natural
+  -> FormulationLevel
   -> InterpretedValue
 formulationAccessResult sourceIsTotal selected level =
   makeSingletonInterpretedValue
@@ -408,13 +402,13 @@ finishAccess mapValue selected = do
     Nothing -> Right Nothing
   let semantics =
         MapSemantics
-          (interpretedMapPageCardinality selected)
+          (interpretedMapPageCount selected)
           (interpretedMapComponents selected)
       ordinaryResult =
         case materialized of
           Just values ->
             makeAtlasMap
-              (interpretedMapPageCardinality selected)
+              (interpretedMapPageCount selected)
               values
           Nothing -> fallbackResult
       fallbackResult =
@@ -451,7 +445,7 @@ rangeAccessResult sourceIsTotal selected describedRanges = do
             ( MapForm
             , NoInsertion
             , MapSemantics
-                (interpretedMapPageCardinality selected)
+                (interpretedMapPageCount selected)
                 semanticComponents
             )
           _ ->
@@ -488,7 +482,7 @@ accessMap
   -> SomeSuperEllipsisInsertion
   -> Either InterpretingError InterpretedMap
 accessMap sourceMap insertion
-  | insertionOrderType == finiteOrdinal 0 = Right emptyInterpretedMap
+  | isZeroOrdinal insertionOrderType = Right emptyInterpretedMap
   | otherwise = do
       Bifunctor.first AccessRejected
         (validateAccessSelection
@@ -497,20 +491,20 @@ accessMap sourceMap insertion
           sourceOrderType
           (someSuperEllipsisInsertionPositionAt insertion))
       let selectedValues =
-            OrdinalOrderedValues insertionOrderType $ \position -> do
+            OrdinalSequence insertionOrderType $ \position -> do
               selectedPosition <-
                 someSuperEllipsisInsertionPositionAt insertion position
-              ordinalOrderedValueAt sourceValues selectedPosition
+              ordinalSequenceValueAt sourceValues selectedPosition
           selectedValueAt position =
             case someSuperEllipsisInsertionPositionAt insertion position of
               Nothing -> Right Nothing
               Just selectedPosition ->
                 interpretedMapValueAtChecked sourceMap selectedPosition
           components = selectedComponents selectedValues insertionOrderType
-      Right (InterpretedMap 2 selectedValues selectedValueAt components)
+      Right (InterpretedMap flatAtlasPages selectedValues selectedValueAt components)
   where
     sourceValues = interpretedMapFinalValues sourceMap
-    sourceOrderType = ordinalOrderedValuesOrderType sourceValues
+    sourceOrderType = ordinalSequenceOrderType sourceValues
     insertionOrderType = someSuperEllipsisInsertionOrderType insertion
     rankOrderType = omegaPower (someSuperEllipsisInsertionRank insertion)
 
@@ -522,108 +516,6 @@ accessMap sourceMap insertion
           concatMap
             (maybe []
               (interpretedMapComponents . interpretedMap)
-              . ordinalOrderedValueAt selectedValues
+              . ordinalSequenceValueAt selectedValues
               . finiteOrdinal)
             (naturalsBelow cardinality)
-
--- | Select a named page without discarding its identifier or specification.
--- Inspect argumentative-map slots directly: permutation expansion is unnecessary
--- when selection is by name, and optional names retain their named branch.
-namedAccessValue :: InterpretedValue -> String -> Either InterpretingError InterpretedValue
-namedAccessValue source name = candidates source >>= requiredCandidate >>= id
-  where
-    requiredCandidate [] = Left (NamedAccessFailed (NamedFieldNotFound name))
-    requiredCandidate [selected] = Right selected
-    requiredCandidate _ = Left conflict
-    conflict = OverlappingNames (NameOverlap (Just name) Nothing)
-
-    candidates value
-      | SpecificationForm specification <- interpretedForm value =
-          specificationCandidates specification
-      | Just named <- interpretedNamedMapView value =
-          namedCandidates named
-      | Just target <- interpretedSpecificationTargetEvidence value
-      , ArgumentativeMapForm members _ <- interpretedForm target =
-          argumentEvidenceCandidates value members
-      | Just names <- identifierNameLang value
-      , Just actual <- nonEmptyStringToText <$> nonEmptyLangSingleLiteral names =
-          Right [Right value | actual == name]
-      | matchesName (interpretedSemanticResult value) = Right [Right value]
-      | otherwise = case interpretedForm value of
-          DependentArgumentTypeForm _ -> Right []
-          AssignmentForm _ -> Right []
-          ArgumentativeMapForm members _ -> concat <$> traverse candidates members
-          EitherForm alternatives -> do
-            values <- concat <$> traverse candidates
-              [evaluatedEitherLeft alternatives, evaluatedEitherRight alternatives]
-            pure [sequence values >>= makeDistinctUnion | not (null values)]
-          FederationSpecificationForm _ _ branches -> do
-            values <- traverse (\branch -> candidates branch >>= requiredCandidate) branches
-            pure [sequence values >>= makeDistinctUnion]
-          ConcatenatedMapForm left right -> (<>) <$> candidates left <*> candidates right
-          SequentialMapForm -> pages value
-          MapForm -> pages value
-          _ -> Right []
-
-    namedCandidates view =
-      maybe [] ((: []) . fmap namedMemberValue) <$> selectNamedMapMember view name
-
-    specificationCandidates specification = do
-      projected <- positionalSpecificationCandidates specification
-      case projected of
-        [] -> do
-          let original = evaluatedSpecificationSourceValue specification
-              target = evaluatedSpecificationTarget specification
-          originalField <- candidates original >>= requiredCandidate
-          targetFields <- candidates target
-          case targetFields of
-            [] -> pure [originalField]
-            [targetField] -> pure [do
-              given <- originalField
-              expected <- targetField
-              specifyValues given expected]
-            _ -> Left conflict
-        _ -> Right projected
-    positionalSpecificationCandidates specification =
-      case naturalAtOrdinal (interpretedMapFinalOrderType targetMap) of
-        Nothing -> Right []
-        Just count -> concat <$> traverse project (naturalsBelow count)
-      where
-        target = specificationTargetPresentation
-          (evaluatedSpecificationTarget specification)
-          (evaluatedSpecificationMember specification)
-        targetMap = interpretedMap target
-        project index = do
-          targetField <- interpretedMapValueAtChecked targetMap (finiteOrdinal index)
-            >>= maybe (Left (NamedAccessFailed NamedFieldMapNotInspectable)) Right
-          matches <- candidates targetField
-          pure
-            [ accessSpecification accessValues specification
-                (makeExplicit ComputedOrigin (finiteOrdinal index))
-            | not (null matches)
-            ]
-    argumentEvidenceCandidates value targetMembers =
-      concat <$> traverse project (zip [0 ..] targetMembers)
-      where
-        sourceMap = interpretedMap value
-        project (index, targetField) = do
-          matches <- candidates targetField
-          if null matches
-            then Right []
-            else case interpretedMapValueAtChecked sourceMap (finiteOrdinal index) of
-              Right Nothing -> Right []
-              Right (Just sourceField) -> Right [Right sourceField]
-              Left failure -> Right [Left failure]
-    pages value = case naturalAtOrdinal (interpretedMapFinalOrderType (interpretedMap value)) of
-      Just count -> concat <$> traverse (\index -> do
-        field <- interpretedMapValueAtChecked (interpretedMap value) (finiteOrdinal index)
-          >>= maybe (Left (NamedAccessFailed NamedFieldMapNotInspectable)) Right
-        candidates field) (naturalsBelow count)
-      Nothing -> Left (NamedAccessFailed NamedAccessRequiresFiniteMap)
-    matchesName canonical = case canonical of
-      CanonicalDependentArgumentType (FixedIdentifierNameIdentity names) _ ->
-        fmap nonEmptyStringToText (nonEmptyLangSingleLiteral names) == Just name
-      CanonicalAssignment names _ _ ->
-        fmap nonEmptyStringToText (nonEmptyLangSingleLiteral names) == Just name
-      CanonicalSpecification original _ -> matchesName original
-      _ -> False

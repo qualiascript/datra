@@ -42,7 +42,8 @@ import Evaluation.Identifier
 import Evaluation.Overload
 import Evaluation.Value
   ( BinderName
-  , InterpretedValue (interpretedScopeProtection)
+  , InterpretedValue
+  , inheritScopeProtection
   , MatchedNamedBinding
   )
 
@@ -66,7 +67,7 @@ compileParametersWithGenerics evaluate domain =
     PreparedScalarFunctionDomain
       | [PreparedOrdinaryFunctionDomainMember expressionValue] <- members ->
           compileWith expressionValue
-    _ -> orderedArgumentSchema 2 <$> traverse compileMember members
+    _ -> orderedArgumentSchema <$> traverse compileMember members
   where
     members = preparedFunctionDomainMembers domain
     generics = map fst (toList domain)
@@ -91,12 +92,7 @@ compileParametersWithGenerics evaluate domain =
               case evaluatedIdentifierNameAndUnderlying evaluatedType of
                 Just (names, rawAnnotation) -> do
                   let binderName = makeBinderName names
-                      annotationValue =
-                        rawAnnotation
-                          { interpretedScopeProtection =
-                              interpretedScopeProtection rawAnnotation
-                                <|> interpretedScopeProtection evaluatedType
-                          }
+                      annotationValue = inheritScopeProtection evaluatedType rawAnnotation
                   when isOptional (requirePublicOptionalBinder binderName)
                   givenValue <- case annotation of
                     Just _ -> traverse evaluate given
@@ -110,8 +106,8 @@ compileParametersWithGenerics evaluate domain =
                       then pure evaluatedType
                       else evaluate parameter
                   pure (withEvidence (argumentSchemaFromValue evaluated))
-        AtlasMap entries -> orderedArgumentSchema 2 <$> traverse compileWith entries
-        MapSequence entries -> orderedArgumentSchema 2 <$> traverse compileWith entries
+        AtlasMap entries -> orderedArgumentSchema <$> traverse compileWith entries
+        MapSequence entries -> orderedArgumentSchema <$> traverse compileWith entries
         ArgumentativeMap entries ->
           unorderedArgumentSchema <$> traverse compileWith entries
         _ -> do

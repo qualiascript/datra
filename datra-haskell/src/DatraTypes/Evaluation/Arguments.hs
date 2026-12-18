@@ -19,9 +19,8 @@ module Evaluation.Arguments
   , argumentAlternatives
   ) where
 
-import Control.Monad (foldM)
-import Data.List (nubBy, permutations)
-import Evaluation.Either (makeEitherValue)
+import Data.List (permutations)
+import Evaluation.Either (argumentAlternatives, makeDistinctUnion)
 import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
@@ -30,11 +29,13 @@ import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Map
   ( concatenateValues
+  , emptyAtlasMap
   , hasConcreteSource
-  , makeAtlasMap
-  , makeAtlasMapPreservingSingleton
+  , makeFlatAtlasMap
+  , makeFlatAtlasMapPreservingSingleton
   )
 import Evaluation.Coalization (valueIsCoalition)
+import Evaluation.Namespace (appendDependentDeclarationFamilies)
 import Evaluation.Value
 import Numeric.Natural (Natural)
 
@@ -43,14 +44,12 @@ import Numeric.Natural (Natural)
 -- 'makeArgumentativeMap', this is total and never permutes slots or fails on
 -- overlapping component federations.
 packPositionalArguments :: [InterpretedValue] -> InterpretedValue
-packPositionalArguments [value] = value
-packPositionalArguments values =
-  makeAtlasMap (fromIntegral (length values)) values
+packPositionalArguments = makeFlatAtlasMap
 
 -- | Pack positional values into an ordered Atlas map while preserving a
 -- singleton outer boundary (used for function/declaration @it@ aggregates).
 packPositionalAggregate :: [InterpretedValue] -> InterpretedValue
-packPositionalAggregate = makeAtlasMapPreservingSingleton 2
+packPositionalAggregate = makeFlatAtlasMapPreservingSingleton
 
 -- | Unpack a positional tuple of known arity without accepting unordered
 -- argumentative-map permutations.
@@ -70,7 +69,7 @@ unpackPositionalArguments expected =
   either (const Nothing) id . unpackPositionalArgumentsChecked expected
 
 makeArgumentativeMap :: [InterpretedValue] -> Either InterpretingError InterpretedValue
-makeArgumentativeMap [] = Right (makeAtlasMap 0 [])
+makeArgumentativeMap [] = Right emptyAtlasMap
 makeArgumentativeMap [value] = Right value
 makeArgumentativeMap members = makeArgumentativeMapPreservingSingleton members
 
@@ -80,26 +79,28 @@ makeArgumentativeMap members = makeArgumentativeMapPreservingSingleton members
 makeArgumentativeMapPreservingSingleton
   :: [InterpretedValue]
   -> Either InterpretingError InterpretedValue
-makeArgumentativeMapPreservingSingleton [] = Right (makeAtlasMap 0 [])
+makeArgumentativeMapPreservingSingleton [] = Right emptyAtlasMap
 makeArgumentativeMapPreservingSingleton originalMembers = do
   union <- makeDistinctUnion
-    [ makeAtlasMap 2 ordering
+    [ makeFlatAtlasMap ordering
     | choices <- sequence (map argumentAlternatives members)
     , ordering <- permutations choices
     ]
   pure
-    (makeInterpretedValue
-      (composedStructuralDatraType
-        (map interpretedDatraType members))
-      (ArgumentativeMapForm members union)
-      NoInsertion
-      (interpretedMap union)
-      (interpretedAtlasMapFederation union)
-      (if interpretedValueHasTotalMap union
-        then TotalInterpretedMap else NonTotalInterpretedMap)
-      DefinedInterpretedMapLength
-      (ArgumentativeMapSemantics
-        (all totalPage members) (map interpretedSemantics members)))
+    (maybe id withDependentDeclarationFamily
+      (appendDependentDeclarationFamilies (map interpretedDependentDeclarationFamily members))
+      (makeInterpretedValue
+        (composedStructuralDatraType
+          (map interpretedDatraType members))
+        (ArgumentativeMapForm members union)
+        NoInsertion
+        (interpretedMap union)
+        (interpretedAtlasMapFederation union)
+        (if interpretedValueHasTotalMap union
+          then TotalInterpretedMap else NonTotalInterpretedMap)
+        DefinedInterpretedMapLength
+        (ArgumentativeMapSemantics
+          (all totalPage members) (map interpretedSemantics members))))
   where
     members = concatMap flattenFiniteConcatenation originalMembers
     totalPage member =
@@ -139,26 +140,6 @@ flattenFiniteConcatenation value =
             containsDependentFamily left || containsDependentFamily right
           CoalizationForm operand -> containsDependentFamily operand
           _ -> False
-
--- The existing Either constructor still checks separation between different
--- members. Only identical alternatives are removed here.
-makeDistinctUnion
-  :: [InterpretedValue] -> Either InterpretingError InterpretedValue
-makeDistinctUnion values =
-  case nubBy sameValue (concatMap argumentAlternatives values) of
-    [] -> Right (makeAtlasMap 0 [])
-    first : rest -> foldM makeEitherValue first rest
-  where
-    sameValue left right =
-      valuesProveEqual left right
-
-argumentAlternatives :: InterpretedValue -> [InterpretedValue]
-argumentAlternatives value =
-  case interpretedForm value of
-    EitherForm alternatives ->
-      argumentAlternatives (evaluatedEitherLeft alternatives)
-        <> argumentAlternatives (evaluatedEitherRight alternatives)
-    _ -> [value]
 
 -- An assigned optional has already selected its present branch. Treating its
 -- missing annotation as another supplied argument makes a value produced by
@@ -251,5 +232,5 @@ overloadArgumentRows value =
 
 functionArgumentValue :: InterpretedValue -> Either InterpretingError InterpretedValue
 functionArgumentValue value = case interpretedForm value of
-  ConcatenatedMapForm _ _ -> argumentRows value >>= makeDistinctUnion . map (makeAtlasMap 2)
+  ConcatenatedMapForm _ _ -> argumentRows value >>= makeDistinctUnion . map makeFlatAtlasMap
   _ -> pure value

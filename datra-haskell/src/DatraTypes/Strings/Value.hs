@@ -36,11 +36,11 @@ import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression (AsciiStringLiteral))
 import DatraOrdinal
   ( finiteOrdinal
+  , isZeroOrdinal
   , naturalAtOrdinal
   , naturalsBelow
   , omegaPower
   )
-import DatraTypes.FunctionSource (parseNaturalFunctionSource)
 import DatraTypes.Strings.Internal.Byte
   ( charSetNull
   , charSetToBytes
@@ -59,6 +59,7 @@ import Evaluation.Error
   , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretingError (..)
   )
+import Evaluation.Namespace (emptyDependentDeclarationFamily)
 import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import Evaluation.Value
 import MapOperators.AccessOperator (AccessError (..))
@@ -71,14 +72,15 @@ import SuperEllipsisInsertion
 -- | Canonical empty map (@()@), semantically identical to @""@.
 emptyMapValue :: InterpretedValue
 emptyMapValue =
-  withOrderedAtlasMapView
-    (makeSingletonInterpretedValue
-      structuralDatraType
-      SequentialMapForm
-      NoInsertion
-      emptyInterpretedMap
-      TotalInterpretedMap
-      (MapSemantics 0 []))
+  withDependentDeclarationFamily emptyDependentDeclarationFamily
+    (withOrderedAtlasMapView
+      (makeSingletonInterpretedValue
+        structuralDatraType
+        SequentialMapForm
+        NoInsertion
+        emptyInterpretedMap
+        TotalInterpretedMap
+        (MapSemantics emptyAtlasPages [])))
 
 -- | Empty string (@""@): identical to @()@ ('emptyMapValue').
 emptyStringValue :: InterpretedValue
@@ -102,15 +104,11 @@ nonEmptyStringValue text = value
         Just _ -> singletonMap semantics value
         Nothing ->
           let charValues = map (nonEmptyStringValue . fromByte) (toBytes text)
-              finalValues =
-                foldl'
-                  appendOrdinalOrderedValues
-                  emptyOrdinalOrderedValues
-                  (map singletonOrdinalOrderedValues charValues)
+              finalValues = ordinalSequenceFromList charValues
           in InterpretedMap
-              1
+              singleAtlasPage
               finalValues
-              (Right . ordinalOrderedValueAt finalValues)
+              (Right . ordinalSequenceValueAt finalValues)
               [semantics]
     value =
       withOrderedAtlasMapView
@@ -199,7 +197,7 @@ naturalLiteralTypeValue = stringFederationValue langNaturalLiteral
 parseNaturalFunctionBody :: InterpretedValue -> InterpretedValue
 parseNaturalFunctionBody naturalType =
   withFunctionInverse inverseProof
-    (makePrimitiveFunctionBody parseNaturalFunctionSource parseArgument)
+    (makePrimitiveFunctionBody ParseNaturalBody parseArgument)
   where
     parseArgument argument =
       case valueNonEmptyString argument >>= decodeCanonicalNatural of
@@ -209,14 +207,15 @@ parseNaturalFunctionBody naturalType =
       Right
         (FunctionInverseProved
           FunctionInverseEvidence
-            { inverseInsertionId = PrimitiveInsertionId ParseNaturalInsertionKey
+            { inverseInsertionId = PrimitiveInsertionId (PrimitiveFunctionInsertionKey ParseNaturalBody)
             , inverseCodomain = naturalType
             , inverseRecoverInput = \value -> case interpretedSemanticResult value of
                 CanonicalInteger number
                   | number >= 0 ->
                       Right (DecisionProved (nonEmptyStringValue (encodeNatural (fromInteger number))))
-                CanonicalExplicit 1 ordinalValue
-                  | Just number <- naturalAtOrdinal ordinalValue ->
+                CanonicalExplicit level ordinalValue
+                  | isNaturalFormulationLevel level
+                  , Just number <- naturalAtOrdinal ordinalValue ->
                       Right (DecisionProved (nonEmptyStringValue (encodeNatural number)))
                 _ -> Right DecisionRefuted
             , inverseApplyInput = parseArgument
@@ -349,7 +348,7 @@ accessStringValue
   -> SomeSuperEllipsisInsertion
   -> Either InterpretingError InterpretedValue
 accessStringValue text insertion
-  | insertionOrderType == finiteOrdinal 0 = Right emptyStringValue
+  | isZeroOrdinal insertionOrderType = Right emptyStringValue
   | otherwise = case naturalAtOrdinal insertionOrderType of
       Nothing ->
         Left (AccessRejected (AccessInsertionRankExceedsMap rankOrderType sourceOrderType))

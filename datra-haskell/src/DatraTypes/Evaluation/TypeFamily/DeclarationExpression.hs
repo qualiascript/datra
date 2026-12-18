@@ -10,7 +10,6 @@ import DatraLanguage.AST
   , DependentDeclaration (dependentDeclarationModifierApplications)
   )
 import DatraLanguage.DependentDeclaration (addDeclarationModifier)
-import DatraTypes.FunctionSource (declarationModifierFunctionSource)
 import Evaluation.Error
   ( AtlasMapFederationOperation (AtlasMapFederationSpecification)
   , AtlasMapFederationRefutation
@@ -56,14 +55,14 @@ decideDeclarationExpressionSubfederation source target =
 declarationModifierFunctionBody :: DeclarationModifier -> InterpretedValue
 declarationModifierFunctionBody modifier =
   withFunctionInverse inverseProof
-    (makePrimitiveFunctionBody (declarationModifierFunctionSource modifier) applyModifier)
+    (makePrimitiveFunctionBody (DeclarationModifierBody modifier) applyModifier)
   where
     applyModifier argument = case interpretedDeclarationExpression argument of
       Just declaration -> Right
         (makeDeclarationExpressionValue (addDeclarationModifier modifier declaration))
       Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
     inverseProof = Right (FunctionInverseProved FunctionInverseEvidence
-      { inverseInsertionId = PrimitiveInsertionId (DeclarationModifierInsertionKey modifier)
+      { inverseInsertionId = PrimitiveInsertionId (PrimitiveFunctionInsertionKey (DeclarationModifierBody modifier))
       , inverseCodomain = declarationExpressionTypeValue
       , inverseRecoverInput = \value -> case interpretedDeclarationExpression value of
           Just declaration -> case reverse (dependentDeclarationModifierApplications declaration) of

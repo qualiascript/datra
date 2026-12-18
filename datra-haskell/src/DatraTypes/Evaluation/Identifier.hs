@@ -62,8 +62,6 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   , literalIdentifierName
   )
-import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
-import DatraTypes.Strings.Internal.Byte (DatraByte, datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
   ( langIsEmpty
   , nonEmptyLangHasBytePrefix
@@ -97,11 +95,9 @@ import Evaluation.Error
       , PrivateParameterCannotBeOptional
       )
   )
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Namespace (singletonNamedNamespace, valueDeclarationFamily)
+import Evaluation.Specification.Decision (Decision (..), decisionProved)
 import Evaluation.Value
-
-privatePrefixByte :: Maybe DatraByte
-privatePrefixByte = datraByteFromChar privateIdentifierPrefixCharacter
 
 binderNameDiagnosticLabel :: BinderName -> String
 binderNameDiagnosticLabel = identifierRepresentative . binderNameLanguage
@@ -112,7 +108,7 @@ binderNameMatchesReference binder (SimpleIdentifierString name) =
 
 binderNameAdmitsSupplied :: BinderName -> NonEmptyStringLang -> Bool
 binderNameAdmitsSupplied binder supplied =
-  nonEmptyLangIsSubset supplied (binderNameLanguage binder) == DecisionProved ()
+  decisionProved (nonEmptyLangIsSubset supplied (binderNameLanguage binder))
 
 binderNamesOverlap :: BinderName -> BinderName -> Decision String
 binderNamesOverlap left right =
@@ -207,7 +203,7 @@ identifierValueFromStringValue value
 
 identifierMember :: String -> NonEmptyStringLang -> Bool
 identifierMember name lang = case fromCharString name of
-  Right (Just candidate) -> nonEmptyLangMember lang candidate == DecisionProved ()
+  Right (Just candidate) -> decisionProved (nonEmptyLangMember lang candidate)
   _ -> False
 
 -- | Universal privacy: every member of the name family starts with @_@.
@@ -385,32 +381,42 @@ makeDependentArgumentTypeValue
   -> InterpretedValue
   -> InterpretedValue
 makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
-  makeInterpretedValue
-    structuralDatraType
-    (DependentArgumentTypeForm evaluated)
-    NoInsertion
-    valueMap
-    (if isTotal
-      then SingletonAtlasMapFederation valueMap
-      else PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
-    (if isTotal then TotalInterpretedMap else NonTotalInterpretedMap)
-    DefinedInterpretedMapLength
-    (DependentArgumentTypeSemantics
-      (evaluatedIdentifierIdentity evaluated)
-      (interpretedSemantics underlying)
-      isTotal)
+  maybe base (`withDependentDeclarationFamily` base) family
   where
+    base = makeInterpretedValue
+      structuralDatraType
+      (DependentArgumentTypeForm evaluated)
+      NoInsertion
+      valueMap
+      (if isTotal
+        then SingletonAtlasMapFederation valueMap
+        else PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
+      (if isTotal then TotalInterpretedMap else NonTotalInterpretedMap)
+      DefinedInterpretedMapLength
+      (DependentArgumentTypeSemantics
+        (evaluatedIdentifierIdentity evaluated)
+        (interpretedSemantics underlying)
+        isTotal)
+    family = case nameRule of
+      FixedIdentifierNames names ->
+        Just (valueDeclarationFamily
+          (singletonNamedNamespace (nonEmptyLangToLang names) (\k -> Right (NamedMember k underlying))))
+      SourceIdentifierNames {} ->
+        case nonEmptyLangToLang <$> identifierExpressionLang identifierStringValue of
+          Just lang -> Just (valueDeclarationFamily
+            (singletonNamedNamespace lang (\k -> Right (NamedMember k underlying))))
+          Nothing -> case stringLanguageOf identifierStringValue of
+            Just lang -> Just (valueDeclarationFamily
+              (singletonNamedNamespace lang (\k -> Right (NamedMember k underlying))))
+            Nothing -> Nothing
     evaluated = EvaluatedDependentArgumentType nameRule identifierStringValue underlying
     isTotal = interpretedValueHasTotalMap underlying && interpretedValueHasTotalMap identifierStringValue
-    finalValues =
-      appendOrdinalOrderedValues
-        (singletonOrdinalOrderedValues identifierStringValue)
-        (singletonOrdinalOrderedValues underlying)
+    finalValues = ordinalSequenceFromList [identifierStringValue, underlying]
     valueMap =
       InterpretedMap
-        2
+        flatAtlasPages
         finalValues
-        (Right . ordinalOrderedValueAt finalValues)
+        (Right . ordinalSequenceValueAt finalValues)
         [ interpretedSemantics identifierStringValue
         , interpretedSemantics underlying
         ]

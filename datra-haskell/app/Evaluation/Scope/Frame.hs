@@ -27,18 +27,20 @@ import DatraTypes
   , InterpretingError
   )
 import DatraTypes.Scope
-  ( DeclarationGroup (AdmittedDeclarations, UncheckedDeclarations)
-  , DeclarationLayerImportPolicy (LocalDeclarationLayer)
+  ( DeclarationGroup
   , DeclarationOccurrence
   , DependentDeclarationBinding
-  , DependentDeclarationLayer (..)
-  , Scope (scopeDependentDeclarationLayers)
+  , Scope
   , ScopedDependentDeclaration (..)
-  , declarationGroupMembers
+  )
+import DatraTypes.Scope.Internal
+  ( DeclarationGroup (AdmittedDeclarations, UncheckedDeclarations)
   )
 import Evaluation.Scope
-  ( dependentDeclarationLayer
-  , enterScope
+  ( enterScope
+  , pushEmptyLocalLayer
+  , pushLocalDeclarationGroup
+  , replaceLocalOccurrences
   , reserveDeclarationOccurrences
   , scopeLocalDeclarationMembers
   , sourceDependentDeclarationBinding
@@ -95,18 +97,8 @@ frameLayerScopeAt base seenRev remaining =
          ]
     )
 
--- | Install a non-empty 'DeclarationGroup' as a local lexical layer.
-installDeclarationGroupLayer :: DeclarationGroup -> Scope -> Scope
-installDeclarationGroupLayer group base
-  | null (declarationGroupMembers group) = base
-  | otherwise = base
-      { scopeDependentDeclarationLayers =
-          dependentDeclarationLayer group
-            : scopeDependentDeclarationLayers base
-      }
-
 installFrameLayer :: Scope -> [ScopedDependentDeclaration] -> Scope
-installFrameLayer base = flip installDeclarationGroupLayer base . UncheckedDeclarations
+installFrameLayer base = flip pushLocalDeclarationGroup base . UncheckedDeclarations
 
 -- | Admit a frame of @(isForwardVisible, binding)@ entries: proves name
 -- disjointness on provisional scopes, then builds lazy per-branch name and
@@ -146,16 +138,11 @@ admitDeclarationFrame contextualize prove buildEvidence attachCanonical enclosin
       | zipper <- zippers
       , let (occ, (_, binding)) = zipperFocus zipper
       ]
-    install group = installDeclarationGroupLayer group (contextualize group allocated)
+    install group = pushLocalDeclarationGroup group (contextualize group allocated)
 
 enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
-enterDependentDeclarationScope identity scope =
-  let entered = enterScope identity genericContinuationHandoff scope
-  in entered
-    { scopeDependentDeclarationLayers =
-        dependentDeclarationLayer (UncheckedDeclarations [])
-          : scopeDependentDeclarationLayers entered
-    }
+enterDependentDeclarationScope identity =
+  pushEmptyLocalLayer . enterScope identity genericContinuationHandoff
 
 -- | Install source declarations in a fresh frame with block-wide @let@
 -- visibility without admission or contextual @this@ (used for closed-block
@@ -181,24 +168,7 @@ installBlockPublications [] parent = parent
 installBlockPublications publications parent =
   installFrameLayer stripped (map snd (tieFrameDeclarations stripped publications))
   where
-    occurrences = map publicationOccurrence publications
-    isReplaced = (`elem` occurrences) . scopedDeclarationOccurrence
-    stripped = parent
-      { scopeDependentDeclarationLayers =
-          concatMap stripLayer (scopeDependentDeclarationLayers parent)
-      }
-    stripLayer layer
-      | dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer =
-          case dependentDeclarationLayerGroup layer of
-            UncheckedDeclarations members -> stripWith UncheckedDeclarations id members
-            AdmittedDeclarations entries -> stripWith AdmittedDeclarations fst entries
-      | otherwise = [layer]
-      where
-        stripWith wrap project items
-          | any (isReplaced . project) items =
-              let kept = filter (not . isReplaced . project) items
-              in [layer { dependentDeclarationLayerGroup = wrap kept } | not (null kept)]
-          | otherwise = [layer]
+    stripped = replaceLocalOccurrences (map publicationOccurrence publications) parent
 
 publishedDeclarations :: [DeclarationPublication] -> Scope -> [ScopedDependentDeclaration]
 publishedDeclarations publications scope =

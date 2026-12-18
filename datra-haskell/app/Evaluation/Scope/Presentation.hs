@@ -1,30 +1,26 @@
 -- | Sole scope-indexed canonical presentation authority in @datra-runtime@.
--- Plugs scope recovery ('DeclarationCanonicalEvidence' + 'presentCanonicalValue')
--- and algebraic unary negation ('minusValue') into 'presentValueWith'.
+-- Delegates layer visibility and @StrictImport@ conflict resolution to
+-- 'Evaluation.Scope.Lookup.recoverVisibleDeclarationInScope'.
 module Evaluation.Scope.Presentation
   ( presentValueInScope
   , canonicalValueTextInScope
   ) where
 
-import Control.Applicative ((<|>))
-import Data.List (partition)
 import DatraLanguage.AST (SimpleIdentifierString (..))
-import DatraLanguage.Cursor (Zipper (..), zipperPositions)
-import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraTypes
-  ( Decision (DecisionProved), DeclarationNameEvidence (..), InterpretedValue
-  , InterpretingError, ValuePresentation (DeclarationPresentation)
-  , compareIntegerLimitValues, minusValue, naturalValue
-  , presentCanonicalValue, presentValueWith, renderValuePresentation
+  ( Decision (DecisionProved)
+  , InterpretedValue
+  , InterpretingError
+  , ValuePresentation (DeclarationPresentation)
+  , compareIntegerLimitValues
+  , minusValue
+  , naturalValue
+  , presentCanonicalValue
+  , presentValueWith
+  , renderValuePresentation
   )
-import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy (LocalDeclarationLayer, StrictImport), DependentDeclarationLayer (..)
-  , Scope (scopeDependentDeclarationLayers), declarationGroupEntries
-  )
-import Evaluation.Scope
-  ( declarationAcceptsName, scopedDeclarationHasNoCaptures
-  , scopedDependentDeclarationIsCanonicalValue
-  )
+import DatraTypes.Scope (Scope)
+import Evaluation.Scope.Lookup (recoverVisibleDeclarationInScope)
 
 presentValueInScope :: Scope -> InterpretedValue -> Either InterpretingError ValuePresentation
 presentValueInScope scope = presentValueWith (recoverDirectInScope scope) tryNegatedPositive
@@ -39,32 +35,9 @@ canonicalValueTextInScope scope = fmap renderValuePresentation . presentValueInS
 
 recoverDirectInScope :: Scope -> InterpretedValue -> Maybe ValuePresentation
 recoverDirectInScope scope value =
-  foldr ((<|>) . recoverInLayer) Nothing (zipperPositions (scopeDependentDeclarationLayers scope))
+  DeclarationPresentation . SimpleIdentifierString
+    <$> recoverVisibleDeclarationInScope scope recoverFromCanonical
   where
-    recoverInLayer (Zipper innerLayersRev layer outerLayers) =
-      let policy = dependentDeclarationLayerImportPolicy layer
-          isLocal = policy == LocalDeclarationLayer
-          conflictingLayers =
-            innerLayersRev
-              <> [peer | policy == StrictImport, peer <- outerLayers, dependentDeclarationLayerImportPolicy peer == StrictImport]
-          (literalEntries, parameterizedEntries) = partition (scopedDeclarationHasNoCaptures . fst)
-            [ entry
-            | entry@(scoped, _) <- declarationGroupEntries (dependentDeclarationLayerGroup layer)
-            , scopedDependentDeclarationIsCanonicalValue scoped
-            ]
-          tryEntry (_, admitted) = do
-            canonical <- either (const Nothing) Just =<< declarationCanonicalEvidence =<< admitted
-            DecisionProved name <- either (const Nothing) Just (presentCanonicalValue canonical value)
-            if (not isLocal && isPrivateIdentifier name) || any (layerBindsName name) conflictingLayers
-              then Nothing
-              else Just (DeclarationPresentation (SimpleIdentifierString name))
-      in foldr ((<|>) . tryEntry) Nothing (literalEntries <> parameterizedEntries)
-
-layerBindsName :: String -> DependentDeclarationLayer -> Bool
-layerBindsName name =
-  any entryBinds . declarationGroupEntries . dependentDeclarationLayerGroup
-  where
-    entryBinds (scoped, admitted)
-      | not (declarationAcceptsName name scoped) = False
-      | Just evidence <- admitted, Right Nothing <- declarationNameSelector evidence name = False
-      | otherwise = True
+    recoverFromCanonical canonical = case presentCanonicalValue canonical value of
+      Right (DecisionProved name) -> Just name
+      _ -> Nothing

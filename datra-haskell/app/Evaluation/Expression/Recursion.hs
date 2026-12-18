@@ -2,7 +2,9 @@
 -- expressions. This module does not own evaluation; callers supply the
 -- interpreter for the lexical scope selected by the recognized recursion.
 module Evaluation.Expression.Recursion
-  ( lazyRecursivePrefix
+  ( RecursivePrefix (..)
+  , RecursiveCollection (..)
+  , lazyRecursivePrefix
   , accessRepeatedPrefix
   , recursiveCollection
   , recursiveCollectionElement
@@ -21,7 +23,6 @@ import DatraLanguage.ContextualDeclaration
 import DatraOrdinal
   ( naturalAtOrdinal )
 import DatraTypes
-import DatraTypes.Contextual
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
 import Evaluation.Scope
@@ -30,6 +31,15 @@ import Evaluation.Scope
   , scopedDependentDeclarationValue
   )
 import Numeric.Natural (Natural)
+
+data RecursivePrefix
+  = RecursiveConcatenation Expression
+  | RecursiveAtlasSequence [Expression]
+  | RecursiveMapSequence [Expression]
+
+data RecursiveCollection
+  = RecursiveList Expression
+  | RecursiveStream Expression
 
 type FindDeclaration = Scope -> String -> Maybe ScopedDependentDeclaration
 

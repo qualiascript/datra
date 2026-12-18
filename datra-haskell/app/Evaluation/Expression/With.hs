@@ -7,11 +7,10 @@ module Evaluation.Expression.With
 import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
-import DatraTypes.Scope
+import DatraTypes.Scope (Scope, scopeActivation)
 import Evaluation.Scope
-  ( dependentDeclarationsForValue
-  , enterScope
-  , extendImportedDependentDeclarations
+  ( enterScope
+  , extendStrictImports
   , handoffScopeValue
   )
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
@@ -37,14 +36,10 @@ evaluateWithExpressionAt interpret executeBlock
           Just block -> executeBlock operandIdentity scope resolving block
   sources <- traverse evaluate (indexedSlots operands)
   runProtectedOperation (scopeActivation scope) sources $ \actuals -> do
-    declarations <- traverse dependentDeclarationsForValue actuals
     let bodyIdentity = childEvaluationIdentity
           (fromIntegral (length operands)) identity
-        activated = enterScope bodyIdentity genericContinuationHandoff scope
-        child = foldl
-          (flip (extendImportedDependentDeclarations StrictImport))
-          activated
-          declarations
+        child = extendStrictImports actuals
+          (enterScope bodyIdentity genericContinuationHandoff scope)
     value <- interpret (childEvaluationIdentity 0 bodyIdentity)
       child resolving
       (withExpressionBody withExpression)

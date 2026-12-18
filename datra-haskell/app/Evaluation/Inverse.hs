@@ -26,7 +26,8 @@ import DatraLanguage.AST
   , stringTemplateBodySegments
   )
 import DatraLanguage.ContextualDeclaration
-  ( ContextualRole (ContextualIt)
+  ( ContextualDepth
+  , ContextualRole (ContextualIt)
   , contextualAccessRole
   , contextualRoleForIdentifier
   , contextualSurfaceIdentifier
@@ -36,7 +37,7 @@ import DatraLanguage.Scoping
   ( ChildScope (..)
   , traverseScopedExpressionChildren
   )
-import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
+import DatraLanguage.SlotIndex (advanceSlot, indexedSlots, slotOffset, zeroSlot)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType (GenericBinder)
@@ -154,6 +155,8 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
       BoundDeclarationSyntax _ _ impl ->
         proveSourceExpression impl
       DeclarationCaptureParameter ->
+        Right ValueImageUndecided
+      ContextualBinding {} ->
         Right ValueImageUndecided
   image <- requireProvedValueImage providers decision
   pure (BranchImageCandidate (Just writtenHead) image)
@@ -385,11 +388,11 @@ slotNameBinders slots =
 -- from the enclosing declaration scope, delegating all lexical and contextual
 -- scope transitions to 'DatraLanguage.Scoping.traverseScopedExpressionChildren'.
 exprReferencesCaptures :: [BinderName] -> Expression -> Bool
-exprReferencesCaptures captureBinders = go 0 Set.empty
+exprReferencesCaptures captureBinders = go zeroSlot Set.empty
   where
     itSurface = contextualSurfaceIdentifier ContextualIt
 
-    go :: Natural -> Set SimpleIdentifierString -> Expression -> Bool
+    go :: ContextualDepth -> Set SimpleIdentifierString -> Expression -> Bool
     go itDepth shadowed expr
       | Just (ContextualIt, depth) <- contextualAccessRole expr =
           depth >= itDepth
@@ -397,12 +400,12 @@ exprReferencesCaptures captureBinders = go 0 Set.empty
           GenericIntroductionExpression _ -> True
           IdentifierReference refName
             | Set.member refName shadowed -> False
-            | refName == itSurface -> itDepth == 0
+            | refName == itSurface -> itDepth == zeroSlot
             | contextualRoleForIdentifier refName == Just ContextualIt -> True
             | otherwise -> any (`binderNameMatchesReference` refName) captureBinders
           _ -> getAny . getConst $ traverseScopedExpressionChildren visitChild expr
       where
         visitChild scope child = Const . Any $
           let nextShadowed = Set.union shadowed (Set.fromList (childScopeLexicalNames scope))
-              itDelta = fromIntegral (length (filter (== ContextualIt) (childScopeContextualRoles scope)))
-          in go (itDepth + itDelta) nextShadowed child
+              itDelta = length (filter (== ContextualIt) (childScopeContextualRoles scope))
+          in go (advanceSlot itDelta itDepth) nextShadowed child

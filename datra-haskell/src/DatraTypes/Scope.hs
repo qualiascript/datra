@@ -1,37 +1,33 @@
+-- | Opaque public scope facade. Raw 'Scope', 'DeclarationGroup', and
+-- 'DependentDeclarationLayer' constructors stay in 'DatraTypes.Scope.Internal'
+-- so non-scope modules cannot accidentally mutate scope fields, forge admitted
+-- groups, or construct ad hoc import layers.
 module DatraTypes.Scope
-  ( Scope (..)
-  , ScopeHandoff (..)
-  , ContextualLevel (..)
-  , ScopeContextualLevels (..)
+  ( Scope
+  , scopeActivation
+  , ContextualTarget (..)
+  , ContextualChain
   , DependentDeclarationImplementation (..)
   , DependentDeclarationBinding (..)
-  , DeclarationOccurrence (..)
+  , DeclarationOccurrence
   , ScopedDependentDeclaration (..)
-  , DeclarationLayerImportPolicy (..)
-  , DeclarationLayerIdentity (..)
-  , DependentDeclarationLayer (..)
   , OpenedDeclarationProvider (..)
-  , dependentDeclarationLayerMembers
-  , DeclarationGroup (..)
+  , DeclarationGroup
   , declarationGroupMembers
   , declarationGroupEntries
   ) where
 
 import Evaluation.Value
-  ( Scope (..)
-  , ScopeHandoff (..)
-  , ContextualLevel (..)
-  , ScopeContextualLevels (..)
+  ( Scope
+  , scopeActivation
+  , ContextualTarget (..)
+  , ContextualChain
   , DependentDeclarationImplementation (..)
   , DependentDeclarationBinding (..)
-  , DeclarationOccurrence (..)
+  , DeclarationOccurrence
   , ScopedDependentDeclaration (..)
-  , DeclarationLayerImportPolicy (..)
-  , DeclarationLayerIdentity (..)
-  , DependentDeclarationLayer (..)
   , OpenedDeclarationProvider (..)
-  , dependentDeclarationLayerMembers
-  , DeclarationGroup (..)
+  , DeclarationGroup
   , declarationGroupMembers
   , declarationGroupEntries
   )

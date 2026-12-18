@@ -14,7 +14,7 @@ module Evaluation.Access.Federation
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   )
-import DatraOrdinal (Ordinal, finiteOrdinal)
+import DatraOrdinal (Ordinal, finiteOrdinal, isZeroOrdinal)
 import Evaluation.Error
 import Evaluation.Access.RangeSelection (clippableSelectionRange)
 import Evaluation.Value
@@ -74,24 +74,10 @@ atomicFederationAccess value
           Just (directRule (fixedLayout (interpretedMap value)))
         PrimitiveAtlasMapFederation
             (ValuedNaturalRangeAtlasMapFederation _) ->
-          let coalitionMap =
-                InterpretedMap
-                  1
-                  values
-                  (Right . ordinalOrderedValueAt values)
-                  [interpretedSemantics value]
-              values = singletonOrdinalOrderedValues value
-          in Just (directRule (fixedLayout coalitionMap))
+          Just (directRule (fixedLayout (singletonMap (interpretedSemantics value) value)))
         PrimitiveAtlasMapFederation
             (ValuedIntegerRangeAtlasMapFederation _) ->
-          let coalitionMap =
-                InterpretedMap
-                  1
-                  values
-                  (Right . ordinalOrderedValueAt values)
-                  [interpretedSemantics value]
-              values = singletonOrdinalOrderedValues value
-          in Just (directRule (fixedLayout coalitionMap))
+          Just (directRule (fixedLayout (singletonMap (interpretedSemantics value) value)))
         PrimitiveAtlasMapFederation
             (NaturalRangeAtlasMapFederation sourceRange) ->
           Just
@@ -122,7 +108,7 @@ atomicFederationAccess value
       in AccessLayout valueMap (Just orderType) (fullRegion orderType)
 
     fullRegion orderType
-      | orderType == finiteOrdinal 0 = []
+      | isZeroOrdinal orderType = []
       | otherwise =
           [AccessibleOrdinalRegion (finiteOrdinal 0) orderType]
 
@@ -200,5 +186,4 @@ requireInsertion value =
     ValidInsertion insertion -> Right insertion
 
 insertionIsEmpty :: SomeSuperEllipsisInsertion -> Bool
-insertionIsEmpty insertion =
-  someSuperEllipsisInsertionOrderType insertion == finiteOrdinal 0
+insertionIsEmpty = isZeroOrdinal . someSuperEllipsisInsertionOrderType

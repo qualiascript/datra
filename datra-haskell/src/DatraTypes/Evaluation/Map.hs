@@ -1,6 +1,9 @@
 -- | Atlas-map assembly and map/range concatenation.
 module Evaluation.Map
-  ( makeAtlasMap
+  ( emptyAtlasMap
+  , makeFlatAtlasMap
+  , makeFlatAtlasMapPreservingSingleton
+  , makeAtlasMap
   , makeAtlasMapPreservingSingleton
   , hasConcreteSource
   , isEmptyMap
@@ -12,12 +15,16 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   , atlasMapFederationExpressionIsSingleton
   )
-import DatraOrdinal (Ordinal, finiteOrdinal, ordinalLT, subtractOrdinal)
+import DatraOrdinal (Ordinal, isZeroOrdinal, ordinalLT, subtractOrdinal)
 import DatraTypes.Strings.Value (tryConcatStringValues)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Federation
   ( decideFederationConcatenation
   , requireFederationDecision
+  )
+import Evaluation.Namespace
+  ( appendDependentDeclarationFamilies
+  , emptyDependentDeclarationFamily
   )
 import Evaluation.Range
   ( canonicalizeRanges
@@ -25,37 +32,48 @@ import Evaluation.Range
   , interpretedRangeValue
   )
 import Evaluation.Value
-import Numeric.Natural (Natural)
 
-makeAtlasMap :: Natural -> [InterpretedValue] -> InterpretedValue
+emptyAtlasMap :: InterpretedValue
+emptyAtlasMap = makeAtlasMap emptyAtlasPages []
+
+makeFlatAtlasMap :: [InterpretedValue] -> InterpretedValue
+makeFlatAtlasMap [] = emptyAtlasMap
+makeFlatAtlasMap values = makeAtlasMap flatAtlasPages values
+
+makeFlatAtlasMapPreservingSingleton :: [InterpretedValue] -> InterpretedValue
+makeFlatAtlasMapPreservingSingleton [] = emptyAtlasMap
+makeFlatAtlasMapPreservingSingleton values =
+  makeAtlasMapPreservingSingleton flatAtlasPages values
+
+makeAtlasMap :: AtlasPageCount -> [InterpretedValue] -> InterpretedValue
 makeAtlasMap _ [value] = value
-makeAtlasMap cardinality values =
-  makeAtlasMapPreservingSingleton cardinality values
+makeAtlasMap pageCount values =
+  makeAtlasMapPreservingSingleton pageCount values
 
 -- | Construct an Atlas map while retaining a singleton outer boundary.
 -- Function-body argument aggregates require this because @_it[0]@ selects the
 -- first written parameter even when it is the only parameter.
 makeAtlasMapPreservingSingleton
-  :: Natural
+  :: AtlasPageCount
   -> [InterpretedValue]
   -> InterpretedValue
-makeAtlasMapPreservingSingleton cardinality values =
+makeAtlasMapPreservingSingleton pageCount values =
   makeProductMap
     SequentialProduct
     True
-    cardinality
+    pageCount
     values
     SequentialAtlasMapFederation
 
 makeAtlasExpansion
-  :: Natural
+  :: AtlasPageCount
   -> [InterpretedValue]
   -> InterpretedValue
-makeAtlasExpansion cardinality values =
+makeAtlasExpansion pageCount values =
   makeProductMap
     ExpansionProduct
     False
-    cardinality
+    pageCount
     values
     expansionFederation
   where
@@ -70,24 +88,20 @@ data ProductForm
 makeProductMap
   :: ProductForm
   -> Bool
-  -> Natural
+  -> AtlasPageCount
   -> [InterpretedValue]
   -> ([InterpretedAtlasMapFederation]
       -> InterpretedAtlasMapFederation)
   -> InterpretedValue
-makeProductMap productForm preserveSingleton cardinality values productFederation = value
+makeProductMap productForm preserveSingleton pageCount values productFederation = value
   where
     -- Both sequence and expansion preserve every operand structurally.
-    finalValues =
-      foldl'
-        appendOrdinalOrderedValues
-        emptyOrdinalOrderedValues
-        (map singletonOrdinalOrderedValues values)
+    finalValues = ordinalSequenceFromList values
     components =
       map interpretedSemantics values
-    semantics = MapSemantics cardinality components
-    valueMap = InterpretedMap cardinality finalValues
-      (Right . ordinalOrderedValueAt finalValues)
+    semantics = MapSemantics pageCount components
+    valueMap = InterpretedMap pageCount finalValues
+      (Right . ordinalSequenceValueAt finalValues)
       components
     memberFederations = map interpretedAtlasMapFederation values
     federation
@@ -97,25 +111,29 @@ makeProductMap productForm preserveSingleton cardinality values productFederatio
       | all atlasMapFederationExpressionIsSingleton memberFederations =
           SingletonAtlasMapFederation valueMap
       | otherwise = productFederation memberFederations
+    family
+      | null values = Just emptyDependentDeclarationFamily
+      | otherwise = appendDependentDeclarationFamilies (map interpretedDependentDeclarationFamily values)
     value =
-      withOrderedAtlasMapView (makeInterpretedValue
-        (composedStructuralDatraType
-          (map interpretedDatraType values))
-        (case productForm of
-          SequentialProduct -> SequentialMapForm
-          ExpansionProduct ->
-            case values of
-              [left, right] -> ExpansionMapForm left right
-              _ -> MapForm)
-        NoInsertion
-        valueMap
-        federation
-        (if all hasConcreteSource values
-              && atlasMapFederationExpressionIsSingleton federation
-          then TotalInterpretedMap
-          else NonTotalInterpretedMap)
-        DefinedInterpretedMapLength
-        semantics)
+      maybe id withDependentDeclarationFamily family
+        (withOrderedAtlasMapView (makeInterpretedValue
+          (composedStructuralDatraType
+            (map interpretedDatraType values))
+          (case productForm of
+            SequentialProduct -> SequentialMapForm
+            ExpansionProduct ->
+              case values of
+                [left, right] -> ExpansionMapForm left right
+                _ -> MapForm)
+          NoInsertion
+          valueMap
+          federation
+          (if all hasConcreteSource values
+                && atlasMapFederationExpressionIsSingleton federation
+            then TotalInterpretedMap
+            else NonTotalInterpretedMap)
+          DefinedInterpretedMapLength
+          semantics))
 
 concatenateValues
   :: InterpretedValue
@@ -162,9 +180,7 @@ concatenateProjectedValues left right = do
         case normalizedRanges of
           Just ranges ->
             ( canonicalRangeForm left right ranges
-            , foldl'
-                appendOrdinalOrderedValues
-                emptyOrdinalOrderedValues
+            , mconcat
                 (map
                   (interpretedMapFinalValues
                     . interpretedMap
@@ -175,31 +191,32 @@ concatenateProjectedValues left right = do
             )
           Nothing ->
             ( ConcatenatedMapForm left right
-            , appendOrdinalOrderedValues
-                (interpretedMapFinalValues (interpretedMap left))
-                (interpretedMapFinalValues (interpretedMap right))
+            , interpretedMapFinalValues (interpretedMap left)
+                <> interpretedMapFinalValues (interpretedMap right)
             , interpretedMapComponents (interpretedMap left)
                 <> interpretedMapComponents (interpretedMap right)
             , MapSemantics
-                2
+                flatAtlasPages
                 ( interpretedMapComponents (interpretedMap left)
                     <> interpretedMapComponents (interpretedMap right)
                 )
             )
-      cardinality
-        | ordinalOrderedValuesOrderType finalValues == finiteOrdinal 0 = 0
-        | otherwise = 2
+      pageCount
+        | isZeroOrdinal (ordinalSequenceOrderType finalValues) = emptyAtlasPages
+        | otherwise = max flatAtlasPages
+            (max (interpretedMapPageCount (interpretedMap left))
+                 (interpretedMapPageCount (interpretedMap right)))
       resultSemantics =
         case semantics of
           MapSemantics _ mapComponents ->
-            MapSemantics cardinality mapComponents
+            MapSemantics pageCount mapComponents
           _ -> semantics
       checkedSourceMaps = case normalizedRanges of
         Just ranges -> map
           (interpretedMap . interpretedRangeValue)
           ranges
         Nothing -> map interpretedMap [left, right]
-      baseResultMap = InterpretedMap cardinality finalValues
+      baseResultMap = InterpretedMap pageCount finalValues
         (checkedMapValueAt checkedSourceMaps)
         components
       flattenOperands =
@@ -244,21 +261,19 @@ concatenateProjectedValues left right = do
             else NonTotalInterpretedMap)
           lengthCapability
           finalSemantics
-      concatenatedNamedMapView =
-        case (namedMapViewForValue left, namedMapViewForValue right) of
-          (Just leftView, Just rightView) ->
-            Just (appendNamedMapViews leftView rightView)
-          (Just leftView, Nothing) | isEmptyMap right -> Just leftView
-          (Nothing, Just rightView) | isEmptyMap left -> Just rightView
-          _ -> Nothing
+      concatenatedFamily =
+        appendDependentDeclarationFamilies
+          [ interpretedDependentDeclarationFamily left
+          , interpretedDependentDeclarationFamily right
+          ]
       ordered = withOrderedAtlasMapView result
-  pure (maybe ordered (`withNamedMapView` ordered) concatenatedNamedMapView)
+  pure (maybe ordered (`withDependentDeclarationFamily` ordered) concatenatedFamily)
   where
     operandsAreTotal =
       hasConcreteSource left && hasConcreteSource right
 
 -- | Append checked ordinal callbacks with the same ordinal arithmetic used by
--- 'appendOrdinalOrderedValues'. Keeping this separate from the unchecked
+-- 'appendOrdinalSequence'. Keeping this separate from the unchecked
 -- structural view lets concatenation stay lazy without erasing a producer's
 -- failure.
 checkedMapValueAt

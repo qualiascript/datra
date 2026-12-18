@@ -8,7 +8,7 @@ import Data.Maybe (isJust)
 import DatraTypes.Strings.Internal.Template (compiledTemplateCaptures)
 import DatraTypes.Strings.Value (valueString)
 import Evaluation.Error (InterpretingError)
-import Evaluation.Map (makeAtlasMapPreservingSingleton)
+import Evaluation.Map (makeFlatAtlasMapPreservingSingleton)
 import Evaluation.Specification (specifyValues)
 import Evaluation.Value
 
@@ -71,7 +71,7 @@ projectionFor source target member =
 
 selectionProjection :: InterpretedValue -> [InterpretedValue] -> InterpretedValue
 selectionProjection source captures =
-  makeAtlasMapPreservingSingleton 2 (source : captures)
+  makeFlatAtlasMapPreservingSingleton (source : captures)
 
 concreteString
   :: InterpretedValue

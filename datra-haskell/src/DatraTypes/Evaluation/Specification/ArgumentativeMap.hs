@@ -12,7 +12,7 @@ module Evaluation.Specification.ArgumentativeMap
 
 import BooleanType (DatraBoolean (..))
 import Data.List (permutations, sortOn)
-import DatraLanguage.SlotIndex (indexedSlots)
+import DatraLanguage.SlotIndex (indexedSlots, zipExact)
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Federation.Structure
   ( concatenationOperands
@@ -121,13 +121,13 @@ selectPositionalAlternative select reservations source target =
         _ ->
           case sequenceOperands target of
             Just targetMembers
-              | length sourceMembers == length targetMembers
-              , length reservations == length sourceMembers ->
+              | Just _ <- zipExact sourceMembers targetMembers
+              , Just _ <- zipExact reservations sourceMembers ->
                   mapDecision EvaluatedSequentialAtlasMapMember
                     (selectSlots select sourceMembers targetMembers)
             Nothing
-              | length sourceMembers == 1
-              , length reservations == 1 ->
+              | [_] <- sourceMembers
+              , [_] <- reservations ->
                   singletonSelection
                     (selectSlots select sourceMembers [target])
             _ -> select
@@ -143,13 +143,12 @@ selectPositionalAlternative select reservations source target =
 
 positionalArgumentSource :: [Bool] -> InterpretedValue -> InterpretedValue
 positionalArgumentSource reservations source =
-  case sourceComponents source of
-    Just members
-      | length members == length reservations ->
-          makeAtlasMap
-            (interpretedMapPageCardinality (interpretedMap source))
-            (zipWith positionalMember reservations members)
-    _ -> positionalMember (or reservations) source
+  case sourceComponents source >>= zipExact reservations of
+    Just pairs ->
+      makeAtlasMap
+        (interpretedMapPageCount (interpretedMap source))
+        (map (uncurry positionalMember) pairs)
+    Nothing -> positionalMember (or reservations) source
   where
     positionalMember reserved member
       | reserved = member
@@ -279,20 +278,20 @@ selectPositionalSlot select identifierIsReserved source target =
             DecisionProved False -> DecisionRefuted
             DecisionRefuted -> DecisionRefuted
             DecisionUndecidable -> DecisionUndecidable
-          else case interpretedForm target of
-            DependentArgumentTypeForm targetIdentifier ->
+          else case evaluatedIdentifierType target of
+            Just targetIdentifier ->
               mapDecision
                 (EvaluatedDependentArgumentTypeMember Nothing)
                 (select sourcePayload
                   (evaluatedIdentifierUnderlying targetIdentifier))
-            _ -> select sourcePayload target
+            Nothing -> select sourcePayload target
       Nothing ->
-        case interpretedForm target of
-          DependentArgumentTypeForm targetIdentifier ->
+        case evaluatedIdentifierType target of
+          Just targetIdentifier ->
             mapDecision
               (EvaluatedDependentArgumentTypeMember Nothing)
               (select source (evaluatedIdentifierUnderlying targetIdentifier))
-          _ -> select source target
+          Nothing -> select source target
 
 sourceIdentifierParts
   :: InterpretedValue

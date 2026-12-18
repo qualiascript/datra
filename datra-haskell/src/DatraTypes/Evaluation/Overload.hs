@@ -33,7 +33,6 @@ module Evaluation.Overload
   , argumentSchemaValuesComplete
   , argumentValuesComplete
   , suppliedArgumentValue
-  , foliageArgumentValuesComplete
   , overloadArgumentSchemaComplete
   , overloadArgumentSchemaCompleteWithTrustedGenerics
   , argumentSchemaHasInferredGenerics
@@ -56,7 +55,6 @@ import DatraTypes.FunctionType (GenericBinder (..))
 import DatraOrdinal
   ( finiteOrdinal
   , naturalAtOrdinal
-  , naturalsBelow
   , omega
   , ordinalGT
   , ordinalGTE
@@ -90,8 +88,10 @@ import Evaluation.Identifier
   )
 import Evaluation.Map
   ( concatenateValues
+  , emptyAtlasMap
   , makeAtlasMap
-  , makeAtlasMapPreservingSingleton
+  , makeFlatAtlasMap
+  , makeFlatAtlasMapPreservingSingleton
   )
 import Evaluation.Specification
   ( assignIdentifierValues
@@ -102,8 +102,7 @@ import Evaluation.Specification.ArgumentativeMap qualified as ArgumentativeMap
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
-import FoliageMap (foliageMap, foliageMapPositionAt)
-import Numeric.Natural (Natural)
+import OrdinalEnumeration (ordinalEnumeration, ordinalEnumerationPositions)
 
 data GenericArgumentBinder = GenericArgumentBinder
   { genericArgumentBinderPosition :: Int
@@ -149,7 +148,7 @@ data ArgumentSchema
   | GenericArgumentSlotSchema
       ParameterSlotIndex GenericArgumentBinder InterpretedValue
   | GenericEvidenceArgumentSchema [Int] ArgumentSchema
-  | OrderedArgumentSchema Natural [ArgumentSchema]
+  | OrderedArgumentSchema AtlasPageCount [ArgumentSchema]
   | UnorderedArgumentSchema [ArgumentSchema]
   | ConcatenatedArgumentSchema ArgumentSchema ArgumentSchema
   | ProjectedArgumentSchema InterpretedValue
@@ -277,7 +276,7 @@ resolveReplacements template supplied
       writtenRows <-
         case interpretedForm rowSource of
           ArgumentativeMapForm members _ ->
-            overloadArgumentRows (makeAtlasMap 2 members)
+            overloadArgumentRows (makeFlatAtlasMap members)
           _ -> pure rows
       let writtenOrder = suppliedSlots
           slotOrders = templateSlotOrders template
@@ -380,7 +379,7 @@ matchInputs slots inputs =
           (>>= positionalInput acceptsName)
           positional
       , Just grouped <- matchSlot
-          acceptsName slot (makeAtlasMap 2 values) =
+          acceptsName slot (makeFlatAtlasMap values) =
           [[(slotIndex slot, Just grouped)]]
     matchPositional (slot : remainingSlots)
         (Nothing : remainingInputs) =
@@ -413,11 +412,11 @@ positionalContents acceptsName value =
   case interpretedForm value of
     CoalizationForm operand -> positionalContents acceptsName operand
     ArgumentativeMapForm members _ ->
-      makeAtlasMap 2 <$> traverse (positionalInput acceptsName) members
+      makeFlatAtlasMap <$> traverse (positionalInput acceptsName) members
     SequentialMapForm -> do
       members <- finiteMapValues value
       makeAtlasMap
-        (interpretedMapPageCardinality (interpretedMap value))
+        (interpretedMapPageCount (interpretedMap value))
         <$> traverse (positionalInput acceptsName) members
     _ -> Just value
 
@@ -632,7 +631,7 @@ argumentSchemaFromValue value = evalState (fromValue value) zeroSlot
         Just [] -> pure EmptyArgumentSchema
         Just members ->
           OrderedArgumentSchema
-            (interpretedMapPageCardinality (interpretedMap current))
+            (interpretedMapPageCount (interpretedMap current))
             <$> traverse directSlot members
         Nothing -> positionalSlot current
     positionalSlot current = do
@@ -727,7 +726,7 @@ preparedDependentSlotArgumentSchema optional slot =
 preparedDependentSlotsArgumentSchema
   :: [PreparedDependentSlot]
   -> ArgumentSchema
-preparedDependentSlotsArgumentSchema = orderedArgumentSchema 2
+preparedDependentSlotsArgumentSchema = orderedArgumentSchema
   . map (preparedDependentSlotArgumentSchema False)
 
 data PreparedDependentSlotApplication = PreparedDependentSlotApplication
@@ -792,8 +791,8 @@ genericEvidenceArgumentSchema [] schema = schema
 genericEvidenceArgumentSchema binderIds schema =
   GenericEvidenceArgumentSchema binderIds schema
 
-orderedArgumentSchema :: Natural -> [ArgumentSchema] -> ArgumentSchema
-orderedArgumentSchema = OrderedArgumentSchema
+orderedArgumentSchema :: [ArgumentSchema] -> ArgumentSchema
+orderedArgumentSchema = OrderedArgumentSchema flatAtlasPages
 
 unorderedArgumentSchema :: [ArgumentSchema] -> ArgumentSchema
 unorderedArgumentSchema schemas =
@@ -828,7 +827,7 @@ argumentSchemaDomain
 argumentSchemaDomain schema =
   case projectedGenericInferenceParts (normalizeArgumentSchema schema) of
     Just (genericSlots, _, ProjectedArgumentSchema target) -> do
-      prefix <- makeAtlasMapPreservingSingleton 2
+      prefix <- makeFlatAtlasMapPreservingSingleton
         <$> traverse genericSlotDomain genericSlots
       concatenateValues prefix target
     _ -> ordinary schema
@@ -859,12 +858,12 @@ argumentSchemaDomain schema =
           traverse argumentSchemaDomain children >>= makeUnorderedSchemaValue
         ConcatenatedArgumentSchema _ _ -> do
           alternatives <- schemaPages schema
-          let presentations = map (makeAtlasMap 2) alternatives
+          let presentations = map makeFlatAtlasMap alternatives
           case nubBy sameValue presentations of
-            [] -> pure (makeAtlasMap 0 [])
+            [] -> pure emptyAtlasMap
             first : remaining -> foldM makeEitherValue first remaining
         ProjectedArgumentSchema target -> pure target
-        EmptyArgumentSchema -> pure (makeAtlasMap 0 [])
+        EmptyArgumentSchema -> pure emptyAtlasMap
     sameValue left right =
       valuesProveEqual left right
     schemaPages current =
@@ -894,7 +893,7 @@ makeUnorderedSchemaValue
 makeUnorderedSchemaValue members =
   case makeArgumentativeMap members of
     Right domain -> Right domain
-    Left EitherAlternativesNotDistinct -> Right (makeAtlasMap 2 members)
+    Left EitherAlternativesNotDistinct -> Right (makeFlatAtlasMap members)
     Left failure -> Left failure
 
 -- | The body sees completed slots in written order, with names retained even
@@ -935,7 +934,7 @@ argumentSchemaBodyValues
 argumentSchemaBodyValues schema supplied = case schema of
   ProjectedArgumentSchema target ->
     case orderedAtlasMapView target of
-      Just _ -> foliageArgumentValuesComplete target supplied
+      Just _ -> enumeratedArgumentValuesComplete target supplied
       Nothing -> do
         selected <- specifyValues supplied target
         argumentSchemaBodyValues (argumentSchemaFromValue selected) selected
@@ -954,7 +953,7 @@ argumentSchemaBodyValues schema supplied = case schema of
 bodyAggregate :: ArgumentSchema -> [InterpretedValue] -> InterpretedValue
 bodyAggregate schema values =
   case schema of
-    ArgumentSlotSchema _ Nothing _ _ _ _ _ -> makeAtlasMap 2 values
+    ArgumentSlotSchema _ Nothing _ _ _ _ _ -> makeFlatAtlasMap values
     GenericEvidenceArgumentSchema _ child -> bodyAggregate child values
     _ -> packPositionalAggregate values
 
@@ -967,7 +966,7 @@ argumentSchemaPositionalDomain schema =
     ProjectedArgumentSchema target -> projectedPositionalDomain target
     GenericEvidenceArgumentSchema _ child ->
       argumentSchemaPositionalDomain child
-    _ -> makeAtlasMap 2
+    _ -> makeFlatAtlasMap
       [ slotAnnotation slot
       | slot <- templateSlots (normalizeArgumentSchema schema)
       ]
@@ -1026,7 +1025,7 @@ argumentSchemaValuesComplete schema supplied =
   case schema of
     ProjectedArgumentSchema target ->
       case orderedAtlasMapView target of
-        Just _ -> foliageArgumentValuesCompleteWith
+        Just _ -> enumeratedArgumentValuesCompleteWith
           argumentSchemaValuesComplete target supplied
         Nothing -> do
           selected <- specifyValues supplied target
@@ -1036,7 +1035,7 @@ argumentSchemaValuesComplete schema supplied =
       let normalized = normalizeArgumentSchema schema
       replacements <- resolveReplacements normalized supplied
       completed <- traverse (completeSlot replacements) (templateSlots normalized)
-      pure (makeAtlasMap 2 completed)
+      pure (makeFlatAtlasMap completed)
 
 -- | Complete an evaluated argumentative-map type and expose named slots in the
 -- type's canonical positional order. Dependent projections use this same
@@ -1048,60 +1047,58 @@ argumentValuesComplete
 argumentValuesComplete template =
   argumentSchemaBodyValues (argumentSchemaFromValue template)
 
--- | Select the first matching page in a generic family's canonical foliage
+-- | Select the first matching page in a generic family's canonical fair enumeration
 -- traversal. Finite families are exhausted and may therefore be refuted. An
 -- infinite family is observed only through a finite, source-derived frontier:
 -- finding a page proves the application, while exhausting that frontier is
 -- undecidable rather than a false refutation.
-foliageArgumentValuesComplete
+enumeratedArgumentValuesComplete
   :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-foliageArgumentValuesComplete =
-  foliageArgumentValuesCompleteWith argumentSchemaBodyValues
+enumeratedArgumentValuesComplete =
+  enumeratedArgumentValuesCompleteWith argumentSchemaBodyValues
 
 -- Page selection is independent of the representation exposed afterwards.
 -- Calls retain the selected page's identifiers for body bindings, while
 -- values-only conversions erase them into canonical positional order.
-foliageArgumentValuesCompleteWith
+enumeratedArgumentValuesCompleteWith
   :: (ArgumentSchema
       -> InterpretedValue
       -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-foliageArgumentValuesCompleteWith complete family supplied = do
+enumeratedArgumentValuesCompleteWith complete family supplied = do
   ordered <- maybe undecidable Right (orderedAtlasMapView ordinalFamily)
   reservations <- decisionEither
     (ArgumentativeMap.argumentReservations supplied [family])
   let positional =
         ArgumentativeMap.positionalArgumentSource reservations supplied
   rows <- argumentRows supplied
-  let orderType = ordinalOrderedValuesOrderType ordered
+  let orderType = ordinalSequenceOrderType ordered
       traversal = maybe
-        (foliageMap orderType)
-        coalizedMapFoliageTraversal
+        (ordinalEnumeration orderType)
+        coalizedMapEnumeration
         coalizedView
-      sourceFrontier = 1 + maximum (0 : map (fromIntegral . length) rows)
-      ranks = case naturalAtOrdinal orderType of
-        Just count -> naturalPositions count
-        Nothing -> naturalPositions sourceFrontier
+      sourceFrontier = 1 + maximum (0 : map length rows)
+      positions = case naturalAtOrdinal orderType of
+        Just _ -> ordinalEnumerationPositions traversal
+        Nothing -> take sourceFrontier (ordinalEnumerationPositions traversal)
       exhausted = case naturalAtOrdinal orderType of
         Just _ -> refuted
         Nothing -> undecidable
   suppliedOrder <- argumentOrder supplied
   search reservations positional suppliedOrder
-    (ordinalLTE orderType omega) Nothing ordered traversal ranks exhausted
+    (ordinalLTE orderType omega) Nothing ordered positions exhausted
   where
     coalizedView = interpretedCoalizedMapView family
     ordinalFamily = maybe family coalizedMapOrdinalValue coalizedView
 
-    search _ _ _ _ _ _ _ [] exhausted = exhausted
+    search _ _ _ _ _ _ [] exhausted = exhausted
     search reservations positional suppliedOrder monotonicFamily previousOrder
-        ordered traversal
-        (rank : remaining) exhausted =
-      case foliageMapPositionAt traversal rank
-          >>= ordinalOrderedValueAt ordered of
+        ordered (position : remaining) exhausted =
+      case ordinalSequenceValueAt ordered position of
         Nothing -> undecidable
         Just (Left failure) -> Left failure
         Just (Right candidate) -> do
@@ -1125,10 +1122,8 @@ foliageArgumentValuesCompleteWith complete family supplied = do
                     if conclusive then Left failure else later candidateOrder
       where
         later candidateOrder = search reservations positional suppliedOrder
-          monotonicFamily (Just candidateOrder) ordered traversal
+          monotonicFamily (Just candidateOrder) ordered
           remaining exhausted
-
-    naturalPositions = naturalsBelow
 
     reservationsAdmit [] [] = Just True
     reservationsAdmit (reserved : remainingReserved)
@@ -1200,7 +1195,7 @@ overloadArgumentSchemaCompleteWithTrustedGenerics
       completed <- completeGenericSlots trustedInfer
         evidence genericSlots provisional
       bindings <- completedBindings genericSlots completed
-      let prepared = makeAtlasMapPreservingSingleton 2
+      let prepared = makeFlatAtlasMapPreservingSingleton
             (zipWith namedSlotValue genericSlots completed <> projectedMembers)
       pure (prepared, bindings)
     Nothing -> case schema of
@@ -1395,12 +1390,12 @@ argumentSchemaValidationArgument schema prepared =
       let suffix = drop (length genericSlots) members
           representative = case suffix of
             first : _ -> eraseIdentifier first
-            [] -> makeAtlasMap 0 []
+            [] -> emptyAtlasMap
           prefix =
             [ namedSlotValue slot representative
             | slot <- genericSlots
             ]
-      pure (makeAtlasMapPreservingSingleton 2 (prefix <> suffix))
+      pure (makeFlatAtlasMapPreservingSingleton (prefix <> suffix))
     _ -> Right prepared
 
 optionalNamedParts
@@ -1455,7 +1450,7 @@ completeSlot replacements slot =
           | interpretedTypeIsTotal (slotAnnotation slot) ->
               Right (slotAnnotation slot)
           | otherwise ->
-              let empty = makeAtlasMap 0 []
+              let empty = emptyAtlasMap
               in case specifyValues empty (slotAnnotation slot) of
                 Right _ -> Right empty
                 Left _ -> Left (OverloadError failure)
@@ -1484,7 +1479,7 @@ buildTemplate replacements template =
         rightValue <- buildTemplate replacements right
         concatenateValues leftValue rightValue
     ProjectedArgumentSchema target -> Right target
-    EmptyArgumentSchema -> Right (makeAtlasMap 0 [])
+    EmptyArgumentSchema -> Right emptyAtlasMap
 
 replacementAt :: ParameterSlotIndex -> Replacements -> Maybe InterpretedValue
 replacementAt index replacements =

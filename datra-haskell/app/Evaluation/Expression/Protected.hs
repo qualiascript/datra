@@ -123,7 +123,7 @@ identifierValueMismatch
 identifierValueMismatch scope givenValueFor source target =
   case (givenValueFor source, evaluatedIdentifierNameAndUnderlying target) of
     (Just (givenNames, givenValue), Just (expectedNames, expectedValue))
-      | Strings.nonEmptyLangIsSubset givenNames expectedNames == DecisionProved () ->
+      | decisionProved (Strings.nonEmptyLangIsSubset givenNames expectedNames) ->
           case (canonicalValueTextInScope scope expectedValue, canonicalValueTextInScope scope givenValue) of
             (Right expected, Right given) -> Just (expected, given)
             _ -> Nothing

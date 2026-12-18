@@ -1,6 +1,8 @@
 -- | Ordinary dependent declarations implementing Datra's contextual roles.
 module DatraLanguage.ContextualDeclaration
   ( ContextualRole (..)
+  , ContextualDepthTag
+  , ContextualDepth
   , contextualSurfaceName
   , contextualPrivateName
   , contextualRoleNames
@@ -16,12 +18,12 @@ module DatraLanguage.ContextualDeclaration
 
 import DatraLanguage.AST
   ( DependentDeclaration (..)
-  , DeclarationModifier (DeclarationDef, DeclarationRule)
   , Expression (..)
   , SimpleIdentifierString (..)
   , literalIdentifierExpression
   )
 import DatraLanguage.ContextualRole
+import DatraLanguage.SlotIndex (slotFromNatural, zeroSlot)
 import Numeric.Natural (Natural)
 
 contextualIdentifier :: ContextualRole -> SimpleIdentifierString
@@ -49,28 +51,26 @@ contextualAccessAt role depth = FunctionApplication
 
 -- | Recognize an explicit private contextual accessor (@_this n@, @_it n@,
 -- or their empty-map depth-0 application).
-contextualAccessRole :: Expression -> Maybe (ContextualRole, Natural)
+contextualAccessRole :: Expression -> Maybe (ContextualRole, ContextualDepth)
 contextualAccessRole expression = case expression of
   FunctionApplication (IdentifierReference actual) argument
     | Just role <- contextualRoleForIdentifier actual -> case argument of
-        EllipsisNatural depth -> Just (role, depth)
-        AtlasMap [] -> Just (role, 0)
+        EllipsisNatural depth -> Just (role, slotFromNatural depth)
+        AtlasMap [] -> Just (role, zeroSlot)
         _ -> Nothing
   _ -> Nothing
 
 isContextualAccessOf :: ContextualRole -> Expression -> Bool
 isContextualAccessOf role expression =
-  contextualAccessRole expression == Just (role, 0)
+  contextualAccessRole expression == Just (role, zeroSlot)
 
--- | The surface definition installed beside its private primitive.
--- For example, @def rule this := _this 0@ is an ordinary singleton declaration;
--- the contextual name is not syntax, does not require template lookup, and does
--- not overwrite its underlying value's canonical presentation.
+-- | The unmarked surface alias installed beside its private primitive
+-- (e.g. @this := _this 0@).
 contextualSurfaceDeclaration
   :: ContextualRole
   -> DependentDeclaration Expression Expression
 contextualSurfaceDeclaration role = DependentDeclaration
   (literalIdentifierExpression
     (SimpleIdentifierString (contextualSurfaceName role)))
-  [DeclarationRule, DeclarationDef]
+  []
   (contextualAccessAt role 0)

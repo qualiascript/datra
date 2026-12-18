@@ -5,7 +5,6 @@ module Evaluation.Error
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
-  , NamedAccessFailure (..)
   , NameOverlap (..)
   , checkDistinctPairs
   , requireDisjointNameOverlap
@@ -102,12 +101,6 @@ data ModuleEvaluationFailure
   = ModuleRequiresIdentifierBinderFederation
   deriving (Eq, Show)
 
-data NamedAccessFailure
-  = NamedFieldNotFound String
-  | NamedFieldMapNotInspectable
-  | NamedAccessRequiresFiniteMap
-  deriving (Eq, Show)
-
 data NameOverlap = NameOverlap
   { nameOverlapWitness :: Maybe String
   , nameOverlapProviders :: Maybe (Expression, Expression)
@@ -131,8 +124,7 @@ data MapLengthFailure
   deriving (Eq, Show)
 
 data InterpretingError
-  = NamedAccessFailed NamedAccessFailure
-  | MapLengthFailed MapLengthFailure
+  = MapLengthFailed MapLengthFailure
   | FunctionEvaluationFailed FunctionFailure
   | ModuleEvaluationFailed ModuleEvaluationFailure
   | ExpectedPrimitiveType

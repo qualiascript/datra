@@ -5,13 +5,35 @@
 -- used by equality and specification. Source presentation is carried
 -- separately by evaluated values.
 module Evaluation.Value.Semantics
-  ( IntegerLimit (..)
+  ( AtlasPageCountTag
+  , AtlasPageCount
+  , emptyAtlasPages
+  , singleAtlasPage
+  , flatAtlasPages
+  , nestAtlasPages
+  , isEmptyPages
+  , isFlatAtlasPages
+  , atlasPageCount
+  , FormulationLevelTag
+  , FormulationLevel
+  , dotFormulationLevel
+  , naturalFormulationLevel
+  , isNaturalFormulationLevel
+  , formulationLevelFromNatural
+  , formulationLevelNumber
+  , IntegerLimit (..)
   , RangeDirection (..)
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
   , DependentArgumentIdentity (..)
   , identifierIdentitiesCompatible
-  , FunctionSource
+  , PrimitiveFunctionBodyKind (..)
+  , FunctionBodyIdentity
+  , makeClosedBlockBody
+  , makePrimitiveFunctionBodyIdentity
+  , opaqueFunctionBodyIdentity
+  , functionBodyClosedBlock
+  , functionBodyHasEqualityEvidence
   , ValueSemantics (..)
   , CanonicalResult (..)
   , canonicalResult
@@ -19,7 +41,6 @@ module Evaluation.Value.Semantics
   , decideCanonicalEquality
   ) where
 
-import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvidence)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraTypes.Strings.Internal.Lang
@@ -28,15 +49,77 @@ import DatraTypes.Strings.Internal.Lang
   , nonEmptyLangIsSubset
   )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
-import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, IdentifierExpression)
+import DatraLanguage.AST
+  ( DeclarationModifier
+  , DependentDeclaration
+  , Expression
+  , IdentifierExpression
+  , normalizeExpression
+  )
+import DatraLanguage.SlotIndex
+  ( SlotIndex
+  , nextSlot
+  , slotFromNatural
+  , slotOffset
+  , zeroSlot
+  , zipExact
+  )
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (IntegerRangeKind, PrimitiveType)
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision (..), decisionProved)
 import IntegerRange qualified
 import NaturalRange qualified
 import Numeric.Natural (Natural)
 import SuperEllipsisRange qualified as Range
+
+-- | Page count of an Atlas map (0 = empty @()@, 1 = single-page / coalized,
+-- 2 = flat map, 3+ = nested map), kept type-distinct from element counts.
+data AtlasPageCountTag
+type AtlasPageCount = SlotIndex AtlasPageCountTag
+
+emptyAtlasPages :: AtlasPageCount
+emptyAtlasPages = zeroSlot
+
+singleAtlasPage :: AtlasPageCount
+singleAtlasPage = nextSlot zeroSlot
+
+flatAtlasPages :: AtlasPageCount
+flatAtlasPages = nextSlot singleAtlasPage
+
+nestAtlasPages :: AtlasPageCount -> AtlasPageCount
+nestAtlasPages pages
+  | pages <= singleAtlasPage = flatAtlasPages
+  | otherwise = nextSlot pages
+
+isEmptyPages :: AtlasPageCount -> Bool
+isEmptyPages = (== emptyAtlasPages)
+
+isFlatAtlasPages :: AtlasPageCount -> Bool
+isFlatAtlasPages = (== flatAtlasPages)
+
+atlasPageCount :: AtlasPageCount -> Natural
+atlasPageCount = slotOffset
+
+-- | Zero-based super-ellipsis formulation level: @dotFormulationLevel@ (0) is
+-- @Dot@, @naturalFormulationLevel@ (1) is @Ellipsis@.
+data FormulationLevelTag
+type FormulationLevel = SlotIndex FormulationLevelTag
+
+dotFormulationLevel :: FormulationLevel
+dotFormulationLevel = zeroSlot
+
+naturalFormulationLevel :: FormulationLevel
+naturalFormulationLevel = nextSlot zeroSlot
+
+isNaturalFormulationLevel :: FormulationLevel -> Bool
+isNaturalFormulationLevel = (== naturalFormulationLevel)
+
+formulationLevelFromNatural :: Natural -> FormulationLevel
+formulationLevelFromNatural = slotFromNatural
+
+formulationLevelNumber :: FormulationLevel -> Natural
+formulationLevelNumber = slotOffset
 
 data IntegerLimit
   = NegativeInfinity
@@ -87,6 +170,39 @@ nameIdentityComparable identity = case identity of
   SourceIdentifierNameIdentity _ -> True
   OpaqueIdentifierNameIdentity -> False
 
+-- | Shared identity for primitive function bodies and their primitive
+-- insertion proofs.
+data PrimitiveFunctionBodyKind
+  = DeclarationModifierBody DeclarationModifier
+  | ParseNaturalBody
+  | IntegerRangeBody IntegerRangeKind
+  deriving (Eq, Ord, Show)
+
+-- | Opaque structural equality identity for concrete function values.
+data FunctionBodyIdentity
+  = ClosedBlockBody Bool Expression ExpressionBlock
+  | PrimitiveBody PrimitiveFunctionBodyKind
+  | OpaqueBody
+  deriving (Eq, Ord, Show)
+
+makeClosedBlockBody :: Bool -> Expression -> ExpressionBlock -> FunctionBodyIdentity
+makeClosedBlockBody selfRecursive signature =
+  ClosedBlockBody selfRecursive (normalizeExpression signature)
+
+makePrimitiveFunctionBodyIdentity :: PrimitiveFunctionBodyKind -> FunctionBodyIdentity
+makePrimitiveFunctionBodyIdentity = PrimitiveBody
+
+opaqueFunctionBodyIdentity :: FunctionBodyIdentity
+opaqueFunctionBodyIdentity = OpaqueBody
+
+functionBodyClosedBlock :: FunctionBodyIdentity -> Maybe (Bool, Expression, ExpressionBlock)
+functionBodyClosedBlock body = case body of
+  ClosedBlockBody selfRecursive signature block -> Just (selfRecursive, signature, block)
+  _ -> Nothing
+
+functionBodyHasEqualityEvidence :: FunctionBodyIdentity -> Bool
+functionBodyHasEqualityEvidence = (/= OpaqueBody)
+
 -- | Semantic provenance retained after existential Atlas witnesses have been
 -- erased. Evaluation modules inspect this structure and derive its canonical
 -- result directly; preferred presentations belong to @val@ and are not stored
@@ -100,9 +216,9 @@ data ValueSemantics
   | FunctionSemantics
       ValueSemantics
       ValueSemantics
-      (Maybe FunctionSource)
+      (Either Expression FunctionBodyIdentity)
       (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)])
-  | FunctionBodySemantics FunctionSource
+  | FunctionBodySemantics PrimitiveFunctionBodyKind
   | ExpressionBlockSemantics
       ExpressionBlock
       (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)])
@@ -114,10 +230,10 @@ data ValueSemantics
       NativeDeclarationHook
       [Either NonEmptyDatraString Natural]
       [(Maybe NonEmptyStringLang, ValueSemantics, ValueSemantics)]
-  | ExplicitSemantics Natural Ordinal
+  | ExplicitSemantics FormulationLevel Ordinal
   | IntegerSemantics Integer
   | IntegerLimitSemantics IntegerLimit
-  | FormulationSemantics Natural
+  | FormulationSemantics FormulationLevel
   | RangeSemantics Range.SuperEllipsisRangeDescription
   | NaturalRangeSemantics Natural NaturalRange.NaturalRangeTarget
   | ValuedNaturalRangeSemantics Natural NaturalRange.NaturalRangeTarget
@@ -147,7 +263,7 @@ data ValueSemantics
       , assignmentGivenValue :: ValueSemantics
       }
   | CoalizationSemantics ValueSemantics
-  | MapSemantics Natural [ValueSemantics]
+  | MapSemantics AtlasPageCount [ValueSemantics]
   | ArgumentativeMapSemantics Bool [ValueSemantics]
   | SpecificationSemantics ValueSemantics ValueSemantics
 
@@ -161,9 +277,9 @@ data CanonicalResult
   | CanonicalFunction
       CanonicalResult
       CanonicalResult
-      (Maybe FunctionSource)
+      (Either Expression FunctionBodyIdentity)
       (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], CanonicalResult)])
-  | CanonicalFunctionBody FunctionSource
+  | CanonicalFunctionBody PrimitiveFunctionBodyKind
   | CanonicalExpressionBlock
       ExpressionBlock
       (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], CanonicalResult)])
@@ -175,9 +291,9 @@ data CanonicalResult
       NativeDeclarationHook
       [Either NonEmptyDatraString Natural]
       [(Maybe NonEmptyStringLang, CanonicalResult, CanonicalResult)]
-  | CanonicalExplicit Natural Ordinal
+  | CanonicalExplicit FormulationLevel Ordinal
   | CanonicalInteger Integer
-  | CanonicalFormulation Natural
+  | CanonicalFormulation FormulationLevel
   | CanonicalRange Range.SuperEllipsisRangeDescription
   | CanonicalNaturalRange Natural NaturalRange.NaturalRangeTarget
   | CanonicalValuedNaturalRange Natural NaturalRange.NaturalRangeTarget
@@ -206,7 +322,7 @@ data CanonicalResult
       , canonicalAssignmentGivenValue :: CanonicalResult
       }
   | CanonicalCoalization CanonicalResult
-  | CanonicalMap Natural [CanonicalResult]
+  | CanonicalMap AtlasPageCount [CanonicalResult]
   | CanonicalArgumentativeMap Bool [CanonicalResult]
   | CanonicalSpecification CanonicalResult CanonicalResult
   deriving (Eq, Show)
@@ -225,12 +341,12 @@ decideCanonicalEquality left right
 canonicalResultComparable :: CanonicalResult -> Bool
 canonicalResultComparable value = case value of
   CanonicalOptionalPresent present -> comparable present
-  CanonicalFunction domain codomain source inputs ->
+  CanonicalFunction domain codomain identity inputs ->
     comparable domain
       && comparable codomain
-      && maybe True functionSourceHasEqualityEvidence source
+      && either (const True) functionBodyHasEqualityEvidence identity
       && maybe False (all (\(_, _, payload) -> comparable payload)) inputs
-  CanonicalFunctionBody source -> functionSourceHasEqualityEvidence source
+  CanonicalFunctionBody _ -> True
   CanonicalExpressionBlock _ inputs -> maybe False (all (\(_, _, payload) -> comparable payload)) inputs
   CanonicalUnresolvedExpressionBlock -> False
   CanonicalNativeDependentDeclarationBranch _ _ captures ->
@@ -350,9 +466,8 @@ canonicalSpecificationResult source target =
     Nothing ->
       case (canonicalComponents source, canonicalComponents target) of
         (Just sourceMembers, Just targetMembers)
-          | length sourceMembers == length targetMembers ->
-              case sequence
-                  (zipWith optionalAssignment sourceMembers targetMembers) of
+          | Just pairs <- zipExact sourceMembers targetMembers ->
+              case traverse (uncurry optionalAssignment) pairs of
                 Just assignments -> CanonicalConcatenation assignments
                 Nothing -> CanonicalSpecification source target
         _ -> CanonicalSpecification source target
@@ -394,10 +509,10 @@ optionalAssignmentValue
 optionalAssignmentValue names source =
   case source of
     CanonicalAssignment sourceNames _ givenValue
-      | nonEmptyLangIsSubset sourceNames names == DecisionProved () -> givenValue
+      | decisionProved (nonEmptyLangIsSubset sourceNames names) -> givenValue
     CanonicalEither
         (CanonicalAssignment sourceNames sourceType givenValue)
         sourceMissing
-      | nonEmptyLangIsSubset sourceNames names == DecisionProved ()
+      | decisionProved (nonEmptyLangIsSubset sourceNames names)
       , canonicalResultsProveEqual sourceType sourceMissing -> givenValue
     _ -> source

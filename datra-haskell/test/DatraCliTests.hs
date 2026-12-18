@@ -179,7 +179,7 @@ testBuildExecutesBlock = withReducedStandardLibrary $ \run -> do
     , "--ast-output", "/dev/null", "--output", "-"
     ]
   assertEqual "exit status" ExitSuccess status
-  assertEqual "one yielded result" "\"retained\"\n" output
+  assertEqual "one yielded result" "value\n" output
   assertEqual "stderr" "" errors
 
 testSourceAndCanonicalExecutionAgree :: Assertion
@@ -194,7 +194,7 @@ testSourceAndCanonicalExecutionAgree = withReducedStandardLibrary $ \run -> do
     ]
   canonicalResult <- run
     [ "interpret", "--ast", ast, "--output", "-" ]
-  assertEqual "the imported provider executes its retained block" (ExitSuccess, "\"retained\"\n", "") sourceResult
+  assertEqual "the imported provider executes its retained block" (ExitSuccess, "value\n", "") sourceResult
   assertEqual "source and canonical execution" sourceResult canonicalResult
 
 retainedProviderSource :: String

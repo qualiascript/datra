@@ -5,6 +5,7 @@ module Evaluation.TypeFamily.Structural.Subfederation
 
 import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
 import Data.Maybe (isJust)
+import DatraLanguage.SlotIndex (zipExact)
 import Evaluation.Arguments (argumentSourceHasConcreteMembers)
 import Evaluation.Federation.Structure
   ( concatenationOperands
@@ -17,7 +18,7 @@ import Evaluation.Identifier
   , privateIdentifierUnderlying
   )
 import Evaluation.LimitRange (integerRangeKindOf)
-import Evaluation.Map (makeAtlasMap)
+import Evaluation.Map (emptyAtlasMap)
 import Evaluation.Numerical (nonnegativeFederationInComplementedInteger)
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision
@@ -166,10 +167,8 @@ decidePointwiseSubfederation
     decideSubfederation
     (Just sourceMembers)
     (Just targetMembers)
-  | length sourceMembers == length targetMembers =
-      mapDecision
-        (const ())
-        (decideAll (zipWith decideSubfederation sourceMembers targetMembers))
+  | Just pairs <- zipExact sourceMembers targetMembers =
+      mapDecision (const ()) (decideAll (map (uncurry decideSubfederation) pairs))
 decidePointwiseSubfederation _ _ _ = DecisionRefuted
 
 decideSequenceSubfederation
@@ -198,7 +197,7 @@ decideSequenceSubfederation decideSubfederation sources
       mapDecision
         (const ())
         (decideAll
-          [ decideSubfederation (makeAtlasMap 0 []) target
+          [ decideSubfederation emptyAtlasMap target
           , decideSequenceSubfederation
               decideSubfederation sources remainingTargets
           ])

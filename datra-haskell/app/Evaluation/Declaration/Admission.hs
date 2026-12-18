@@ -35,7 +35,7 @@ import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Expression.Template (requireNameWitness)
 import Evaluation.Scope
   ( declarationBranchSkeletonLang
-  , scopedDependentDeclarationIsRule
+  , declarationParticipatesInPairwiseAdmission
   , scopedIdentifierBranches
   )
 import Numeric.Natural (Natural)
@@ -66,8 +66,8 @@ data DeclarationNameAlternative = DeclarationNameAlternative
 
 declarationAdmissionKindFor :: ScopedDependentDeclaration -> DeclarationAdmissionKind
 declarationAdmissionKindFor scoped
-  | scopedDependentDeclarationIsRule scoped = RuleDeclarationAdmission
-  | otherwise = OrdinaryDeclarationAdmission
+  | declarationParticipatesInPairwiseAdmission scoped = OrdinaryDeclarationAdmission
+  | otherwise = RuleDeclarationAdmission
 
 declarationNameAlternatives
   :: DeclarationAdmissionKind

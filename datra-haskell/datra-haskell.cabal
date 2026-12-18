@@ -165,9 +165,7 @@ library
         DatraTypes.FunctionType
         DatraTypes.ExpressionBlock
         DatraTypes.WithExpression
-      DatraTypes.ClosedExpression
-      DatraTypes.EvaluationIdentity
-      DatraTypes.FunctionSource
+        DatraTypes.EvaluationIdentity
         DatraTypes.NativeDeclarationHook
         DatraLanguage.ContextualRole
         DatraLanguage.ContextualDeclaration
@@ -180,6 +178,7 @@ library
         DatraTypes.DependentTypes
         DatraTypes.Lookup
         DatraTypes.Scope
+        DatraTypes.Scope.Internal
         DatraTypes.Scope.Protection
         DatraTypes.Strings
         StringInterpolation
@@ -229,7 +228,8 @@ library
         Chain
         Consolidation
         Folio
-        FoliageMap
+        OrdinalEnumeration
+        OrdinalSequence
         PageElements
         Pagination
         Atlas
@@ -420,7 +420,6 @@ library
         IntegerRange.Encoding
         EllipsisRange.Witness
         NaturalPairing
-        OrdinalSequence
         SuperEllipsisRange.Description
         Evaluation.Access
         Evaluation.Access.Composition
@@ -443,6 +442,7 @@ library
         Evaluation.Length
         Evaluation.LimitRange
         Evaluation.Map
+        Evaluation.Namespace
         Evaluation.Numerical
         Evaluation.Ordinal
         Evaluation.Optional
@@ -552,7 +552,6 @@ library datra-runtime
     exposed-modules:
         CanonicalParsing
         DatraTypes.Closure
-        DatraTypes.Contextual
         DatraTypes.Evaluation
         DatraTypes.Module
         DatraTypes.Module.Source

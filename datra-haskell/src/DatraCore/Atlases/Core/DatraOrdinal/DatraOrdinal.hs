@@ -15,6 +15,8 @@ module DatraOrdinal
   , powerOrdinal
   , subtractOrdinal
   , naturalAtOrdinal
+  , isZeroOrdinal
+  , isTransfiniteOrdinal
   , naturalsBelow
   , finiteOrdinalPositions
   , splitFiniteTail
@@ -55,6 +57,12 @@ finiteOrdinalPositions orderType =
 -- non-canonical ordinal by using this observation function.
 ordinalCoefficients :: Ordinal -> [Natural]
 ordinalCoefficients (Ordinal values) = values
+
+isZeroOrdinal :: Ordinal -> Bool
+isZeroOrdinal (Ordinal values) = null values
+
+isTransfiniteOrdinal :: Ordinal -> Bool
+isTransfiniteOrdinal = maybe True (const False) . naturalAtOrdinal
 
 ordinalLTE :: Ordinal -> Ordinal -> Bool
 ordinalLTE left right = not (ordinalLT right left)

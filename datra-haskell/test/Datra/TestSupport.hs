@@ -1,17 +1,21 @@
 module Datra.TestSupport
   ( SourceFailure (..)
-  , expressionCase
-  , expressionFailureCase
-  , programCase
-  , programFailureCase
-  , runExpression
-  , runProgram
+  , StandardLibraryScope
+  , loadStandardLibraryScope
+  , parseSourceIn
+  , expressionCaseIn
+  , expressionFailureCaseIn
+  , programCaseIn
+  , programFailureCaseIn
+  , runExpressionIn
+  , runProgramIn
   , evaluateClosedExpression
   , evaluateClosedLocatedExpression
   , evaluateClosedWithDeclarations
   , evaluateWithModules
   , executeWithModules
   , renderInterpretedValue
+  , renderInterpretedValueInScope
   , renderParseFailure
   , parseDatraWithSourceName
   , parseDatraAstWithSourceName
@@ -22,18 +26,28 @@ module Datra.TestSupport
   , hostDoExpression
   , hostBinding
   , hostScope
+  , evaluatedDependentDeclaration
+  , testNamedAccessValue
+  , testAnyExpr
+  , testTrueExpr
+  , testFalseExpr
+  , testBoolExpr
+  , testNothingExpr
+  , testConditional
   ) where
 
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
-import Data.List.NonEmpty qualified as NonEmpty
-import DatraHost (datraDeclaration, doHead)
+import DatraHost (datraDeclaration, datraHostScope, doHead)
 import DatraLanguage.AST
   ( DeclarationBranchProvider (CallerProvider)
   , DeclarationBranchReference (..)
-  , DependentDeclaration
+  , DependentDeclaration (..)
   , Expression (..)
+  , IdentifierExpression (IdentifierExpressionBody)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
+  , literalIdentifierExpression
+  , stringTemplateExpression
   )
 import DatraLanguage.Diagnostics
   ( DatraError
@@ -47,9 +61,14 @@ import DatraLanguage.Diagnostics.Localization
   )
 import DatraLanguage.Pretty (renderExpression)
 import DatraTypes
-  ( InterpretedValue
-  , InterpretingError
-  , canonicalValueText
+  ( EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue)
+  , InterpretedValue
+  , InterpretingError (UnknownIdentifier)
+  , demandNamedMember
+  , dependentDeclarationFamilyNamespace
+  , interpretedDependentDeclarationFamily
+  , namedMemberValue
+  , selectNamedNamespaceMember
   )
 import DatraTypes.Module (PreparedModules (..))
 import DatraTypes.Scope (DependentDeclarationBinding, Scope)
@@ -58,14 +77,19 @@ import Evaluation.Expression
   , executeExpressionInScope
   )
 import Evaluation.Module (installPreparedModules)
-import Evaluation.Scope (extendDependentDeclarations, rootScope)
+import Evaluation.Scope
+  ( evaluatedDependentDeclarationBinding
+  , extendDependentDeclarations
+  )
+import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary)
   , emptyPreparedModules
-  , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
+  , parseDatraSourceLocatedInScope
   )
 import Parsing (parseDatraRawLocatedWithSourceName)
 import Runtime (evaluateLocatedInScope)
+import StandardLibrary (standardLibraryScope)
 import Test.Tasty (TestName, TestTree)
 import Test.Tasty.HUnit
   ( Assertion
@@ -79,41 +103,55 @@ data SourceFailure
   | SourceEvaluationFailure InterpretingError
   deriving (Eq, Show)
 
-runExpression :: String -> IO (Either SourceFailure InterpretedValue)
-runExpression source = do
-  parsed <- parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-    AllStandardLibrary emptyPreparedModules
-    "test/Datra/TestSupport.hs" ("(" <> source <> "\n)")
-  pure $ do
-    expression <- first SourceParseFailure (locatedValue <$> parsed)
-    first SourceEvaluationFailure (evaluateClosedExpression expression)
+type StandardLibraryScope = Either ParseFailure Scope
 
-runProgram :: String -> IO (Either SourceFailure InterpretedValue)
-runProgram source = do
-  parsed <- parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-    AllStandardLibrary emptyPreparedModules
-    "test/Datra/TestSupport.hs" ("(do\n" <> source <> "\n)")
-  pure $ do
-    expression <- first SourceParseFailure (locatedValue <$> parsed)
-    first SourceEvaluationFailure
-      (executeWithModules emptyPreparedModules expression)
+loadStandardLibraryScope :: IO StandardLibraryScope
+loadStandardLibraryScope = standardLibraryScope AllStandardLibrary
+
+parseSourceIn
+  :: StandardLibraryScope
+  -> FilePath
+  -> String
+  -> Either ParseFailure Expression
+parseSourceIn stdScope sourceName source = do
+  scope <- stdScope
+  locatedValue <$> parseDatraSourceLocatedInScope scope sourceName source
+
+runExpressionIn
+  :: StandardLibraryScope
+  -> String
+  -> Either SourceFailure InterpretedValue
+runExpressionIn stdScope source = do
+  expression <- first SourceParseFailure
+    (parseSourceIn stdScope "test/Datra/TestSupport.hs" ("(" <> source <> "\n)"))
+  first SourceEvaluationFailure (evaluateClosedExpression expression)
+
+runProgramIn
+  :: StandardLibraryScope
+  -> String
+  -> Either SourceFailure InterpretedValue
+runProgramIn stdScope source = do
+  expression <- first SourceParseFailure
+    (parseSourceIn stdScope "test/Datra/TestSupport.hs" ("(do\n" <> source <> "\n)"))
+  first SourceEvaluationFailure
+    (executeWithModules emptyPreparedModules expression)
 
 hostBinding :: DependentDeclarationBinding
 hostBinding = either (error . show) id datraDeclaration
 
 hostScope :: Scope
-hostScope = extendDependentDeclarations [hostBinding] rootScope
+hostScope = either (error . show) id datraHostScope
 
 evaluateClosedExpression
   :: Expression
   -> Either InterpretingError InterpretedValue
 evaluateClosedExpression expression =
-  evaluateExpressionInScope rootScope expression
+  evaluateExpressionInScope hostScope expression
 
 evaluateClosedLocatedExpression
   :: Located Expression
   -> Either (DatraError InterpretingError) InterpretedValue
-evaluateClosedLocatedExpression = evaluateLocatedInScope rootScope
+evaluateClosedLocatedExpression = evaluateLocatedInScope hostScope
 
 evaluateClosedWithDeclarations
   :: [DependentDeclarationBinding]
@@ -121,7 +159,7 @@ evaluateClosedWithDeclarations
   -> Either InterpretingError InterpretedValue
 evaluateClosedWithDeclarations declarations expression =
   evaluateExpressionInScope
-    (extendDependentDeclarations declarations rootScope)
+    (extendDependentDeclarations declarations hostScope)
     expression
 
 evaluateWithModules
@@ -130,7 +168,7 @@ evaluateWithModules
   -> Either InterpretingError InterpretedValue
 evaluateWithModules modules expression = do
   evaluateExpressionInScope
-    (installPreparedModules modules rootScope) expression
+    (installPreparedModules modules hostScope) expression
 
 executeWithModules
   :: PreparedModules
@@ -138,41 +176,56 @@ executeWithModules
   -> Either InterpretingError InterpretedValue
 executeWithModules modules expression = do
   executeExpressionInScope
-    (installPreparedModules modules rootScope) expression
+    (installPreparedModules modules hostScope) expression
 
 -- Test assertions are intentionally strict: requesting presentation for an
 -- unmigrated value fails the test immediately instead of inventing text.
-renderInterpretedValue :: InterpretedValue -> String
-renderInterpretedValue value = case canonicalValueText value of
+renderInterpretedValueInScope :: Scope -> InterpretedValue -> String
+renderInterpretedValueInScope scope value = case canonicalValueTextInScope scope value of
   Right rendered -> rendered
   Left failure -> error
     ("test requested unavailable canonical presentation: " <> show failure)
 
-expressionCase :: TestName -> String -> String -> TestTree
-expressionCase name source expected =
-  testCase name (runExpression source >>= assertRendered expected)
+renderInterpretedValue :: InterpretedValue -> String
+renderInterpretedValue = renderInterpretedValueInScope hostScope
 
-programCase :: TestName -> String -> String -> TestTree
-programCase name source expected =
-  testCase name (runProgram source >>= assertRendered expected)
+expressionCaseIn
+  :: StandardLibraryScope
+  -> TestName
+  -> String
+  -> String
+  -> TestTree
+expressionCaseIn stdScope name source expected =
+  testCase name (assertRendered expected (runExpressionIn stdScope source))
 
-expressionFailureCase
-  :: TestName
+programCaseIn
+  :: StandardLibraryScope
+  -> TestName
+  -> String
+  -> String
+  -> TestTree
+programCaseIn stdScope name source expected =
+  testCase name (assertRendered expected (runProgramIn stdScope source))
+
+expressionFailureCaseIn
+  :: StandardLibraryScope
+  -> TestName
   -> String
   -> SourceFailure
   -> TestTree
-expressionFailureCase name source expected =
+expressionFailureCaseIn stdScope name source expected =
   testCase name
-    (runExpression source >>= assertFailureResult name expected)
+    (assertFailureResult name expected (runExpressionIn stdScope source))
 
-programFailureCase
-  :: TestName
+programFailureCaseIn
+  :: StandardLibraryScope
+  -> TestName
   -> String
   -> SourceFailure
   -> TestTree
-programFailureCase name source expected =
+programFailureCaseIn stdScope name source expected =
   testCase name
-    (runProgram source >>= assertFailureResult name expected)
+    (assertFailureResult name expected (runProgramIn stdScope source))
 
 assertRendered
   :: Show failure
@@ -236,13 +289,10 @@ ref :: String -> Expression
 ref = IdentifierReference . SimpleIdentifierString
 
 templateLiteral :: String -> StringTemplateInterpolation Expression
-templateLiteral = StringTemplateInterpolation . AsciiStringLiteral
+templateLiteral = TemplateLiteral
 
 testStringTemplate :: [StringTemplateInterpolation Expression] -> Expression
-testStringTemplate parts =
-  case NonEmpty.nonEmpty parts of
-    Just nonEmptyParts -> StringTemplate nonEmptyParts
-    Nothing -> error "test attempted to construct an empty string template"
+testStringTemplate = stringTemplateExpression
 
 hostDoExpression
   :: [DependentDeclaration Expression Expression]
@@ -252,3 +302,56 @@ hostDoExpression declarations yielded =
   DeclarationBranchApplication
     (DeclarationBranchReference doHead 0 (Just (CallerProvider (ref "Datra"))))
     [MapSequence (map DeclarationExpression declarations), yielded]
+
+evaluatedDependentDeclaration
+  :: String
+  -> InterpretedValue
+  -> DependentDeclarationBinding
+evaluatedDependentDeclaration name value =
+  evaluatedDependentDeclarationBinding
+    (DependentDeclaration
+      (literalIdentifierExpression (SimpleIdentifierString name))
+      []
+      (InterpretedDependentDeclarationValue value))
+
+testNamedAccessValue
+  :: InterpretedValue
+  -> String
+  -> Either InterpretingError InterpretedValue
+testNamedAccessValue value name =
+  case interpretedDependentDeclarationFamily value of
+    Nothing -> Left (UnknownIdentifier name)
+    Just family -> do
+      matched <- selectNamedNamespaceMember (dependentDeclarationFamilyNamespace family) name
+      case matched of
+        Nothing -> Left (UnknownIdentifier name)
+        Just lazy -> namedMemberValue <$> demandNamedMember lazy
+
+testAnyExpr :: Expression
+testAnyExpr = ScopedExpression (ref "Datra") (ref "Any")
+
+testTrueExpr :: Expression
+testTrueExpr = Equality (EllipsisNatural 0) (EllipsisNatural 0)
+
+testFalseExpr :: Expression
+testFalseExpr = Equality (EllipsisNatural 0) (EllipsisNatural 1)
+
+testBoolExpr :: Expression
+testBoolExpr = EitherType testFalseExpr testTrueExpr
+
+testNothingExpr :: Expression
+testNothingExpr = DependentArgument
+  (IdentifierExpressionBody (OptionalType (AsciiStringLiteral "Nothing")))
+  (Just (AtlasMap []))
+
+testConditional :: Expression -> Expression -> Expression -> Expression
+testConditional condition thenBranch elseBranch =
+  FunctionApplication
+    (EitherType
+      (FunctionApplication
+        (FunctionTypeExpression testTrueExpr testAnyExpr)
+        (hostDoExpression [] thenBranch))
+      (FunctionApplication
+        (FunctionTypeExpression testFalseExpr testAnyExpr)
+        (hostDoExpression [] elseBranch)))
+    condition

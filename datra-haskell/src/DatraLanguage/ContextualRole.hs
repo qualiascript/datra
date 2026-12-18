@@ -3,17 +3,24 @@
 -- representing them as ordinary declarations, identifiers, and applications.
 module DatraLanguage.ContextualRole
   ( ContextualRole (..)
+  , ContextualDepthTag
+  , ContextualDepth
   , contextualSurfaceName
   , contextualPrivateName
   , contextualRoleNames
   ) where
 
 import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
+import DatraLanguage.SlotIndex (SlotIndex)
 
 data ContextualRole
   = ContextualThis
   | ContextualIt
   deriving (Bounded, Enum, Eq, Ord, Show)
+
+data ContextualDepthTag
+
+type ContextualDepth = SlotIndex ContextualDepthTag
 
 contextualSurfaceName :: ContextualRole -> String
 contextualSurfaceName ContextualThis = "this"

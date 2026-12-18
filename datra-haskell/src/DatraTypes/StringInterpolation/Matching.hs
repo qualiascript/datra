@@ -354,6 +354,6 @@ matchCompiledPattern (StructuredPattern steps) _ root =
               && NonEmpty.last tokens == PatSpace
               && maybe False
                    (\trimmed -> maybe False cursorFinished (cursorConsumeWith matchesToken trimmed end))
-                   (NonEmpty.nonEmpty (init (NonEmpty.toList tokens))))
+                   (NonEmpty.nonEmpty (NonEmpty.init tokens)))
       ]
     ends _ cursor = reverse (cursorLater cursor)

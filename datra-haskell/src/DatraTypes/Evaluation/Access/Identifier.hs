@@ -7,13 +7,14 @@ import Data.Bifunctor qualified as Bifunctor
 import DatraOrdinal
   ( Ordinal
   , finiteOrdinal
+  , isZeroOrdinal
   , naturalAtOrdinal
   , naturalsBelow
   , omegaPower
   )
 import Evaluation.Access.Federation (requireInsertion)
 import Evaluation.Error (InterpretingError (AccessRejected))
-import Evaluation.Map (makeAtlasMap)
+import Evaluation.Map (emptyAtlasMap, makeFlatAtlasMap)
 import Evaluation.Value
 import MapOperators.AccessOperator (validateAccessSelection)
 import Numeric.Natural (Natural)
@@ -40,15 +41,15 @@ accessDependentArgumentType original identifier insertionValue = do
   case naturalAtOrdinal insertionOrderType of
     Nothing ->
       -- Validation against a two-position map always rejects this case.
-      pure (makeAtlasMap 0 [])
+      pure emptyAtlasMap
     Just cardinality -> do
       positions <- traverse (selectedPosition insertion) (finitePositions cardinality)
       accessPositions (evaluatedIdentifierName identifier) positions
   where
     underlying = evaluatedIdentifierUnderlying identifier
-    accessPositions _ [] = Right (makeAtlasMap 0 [])
+    accessPositions _ [] = Right emptyAtlasMap
     accessPositions identifierStringValue [position] = maybe
-      (Right (makeAtlasMap 0 []))
+      (Right emptyAtlasMap)
       Right
       (valueAt identifierStringValue position)
     accessPositions identifierStringValue positions
@@ -56,15 +57,14 @@ accessDependentArgumentType original identifier insertionValue = do
           Right original
       | otherwise =
           Right
-            (makeAtlasMap
-              2
+            (makeFlatAtlasMap
               [ value
               | position <- positions
               , Just value <- [valueAt identifierStringValue position]
               ])
 
     valueAt identifierStringValue position
-      | position == finiteOrdinal 0 = Just identifierStringValue
+      | isZeroOrdinal position = Just identifierStringValue
       | position == finiteOrdinal 1 = Just underlying
       | otherwise = interpretedMapValueAt sourceMap position
 

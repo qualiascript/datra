@@ -36,7 +36,7 @@ import SyntaxRewriting.Candidates
 import SyntaxRewriting.Observe
   ( expectedHole
   , namedBindingsFor
-  , openFinalizedScopedSource
+  , openFinalizedIsolatedSource
   )
 import SyntaxRewriting.Stack.Container
   ( containerSlotCursors
@@ -196,7 +196,7 @@ rebaseSingleFrame newParentEnv frame = case frame of
     pure (ScopedSourceFrame newParentEnv body occ rejs ident, newParentEnv)
   ScopedBodyFrame _ srcOutcome occ rejs ident -> do
     eval <- askEvaluator
-    opened <- liftEither (openFinalizedScopedSource eval newParentEnv newParentEnv srcOutcome)
+    opened <- liftEither (openFinalizedIsolatedSource eval newParentEnv srcOutcome)
     let bodyScope = enterDependentDeclarationScope ident opened
     pure (ScopedBodyFrame newParentEnv srcOutcome occ rejs ident, bodyScope)
   CaptureFrame _ expr occ search k cstate ->

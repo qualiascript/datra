@@ -36,11 +36,10 @@ module Evaluation.ValueImage
   , superEllipsisRangeInverse
   ) where
 
-import Control.Monad (zipWithM)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST (Expression, SimpleIdentifierString (..))
-import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
+import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, replaceSlotAt, slotOffset, zipExact)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import Evaluation.Arguments
   ( argumentativeMapMembers
@@ -102,7 +101,7 @@ import Evaluation.Identifier
   , identifierFixedNames
   , identifierNameLang
   )
-import Evaluation.Map (makeAtlasMap)
+import Evaluation.Map (makeFlatAtlasMap)
 import Evaluation.Numerical
   ( ConstantNumericalAnalysis (..)
   , ConstantNumericalOperation (..)
@@ -113,8 +112,7 @@ import Evaluation.Numerical
   , requireFiniteInteger
   )
 import Evaluation.OrdinalIndexedFamily
-  ( OrdinalIndexedFamily (..)
-  , OrdinalIndexedProductFamily (..)
+  ( OrdinalFamily (..)
   , ordinalIndexedValueFamily
   )
 import Evaluation.Overload
@@ -293,7 +291,7 @@ finiteExhaustiveValueImage branchOrdinal branch evaluateTuple =
       case templateOrdinalFamily template of
         Left _ -> Right ValueImageUndecided
         Right family ->
-          case naturalAtOrdinal (ordinalIndexedProductOrderType family) of
+          case naturalAtOrdinal (ordinalFamilyOrderType family) of
             Nothing -> Right ValueImageUndecided
             Just size -> collect family [] (naturalsBelow size)
   where
@@ -307,7 +305,7 @@ finiteExhaustiveValueImage branchOrdinal branch evaluateTuple =
         , valueImageDescriptors = descriptors
         })
     collect family entries (index : remaining) = do
-      maybeValues <- ordinalIndexedProductValuesAt family (finiteOrdinal index)
+      maybeValues <- ordinalFamilyValueAt family (finiteOrdinal index)
       case maybeValues of
         Nothing -> Right ValueImageUndecided
         Just values -> do
@@ -444,7 +442,7 @@ coalizationSlotInverter inner =
           NonEmptyStringForm text
             | Nothing <- isSingleByte text ->
                 branchSlotInvert inner
-                  (makeAtlasMap 2 (map (nonEmptyStringValue . fromByte) (toBytes text)))
+                  (makeFlatAtlasMap (map (nonEmptyStringValue . fromByte) (toBytes text)))
           _ -> Right DecisionRefuted
     , branchSlotUsed = branchSlotUsed inner
     }
@@ -458,10 +456,10 @@ argumentativeProductSlotInverter components = do
     { branchSlotDescriptor = FederationValueImage productFed
     , branchSlotInvert = \probe ->
         case argumentativeMapMembers probe of
-          Just members | length members == length components ->
+          Just members | Just _ <- zipExact members components ->
             invertComponentList components members
           _ -> case finiteMapValuesChecked probe of
-            Right (Just members) | length members == length components ->
+            Right (Just members) | Just _ <- zipExact members components ->
               invertComponentList components members
             _ -> Right DecisionRefuted
     , branchSlotUsed = concatMap branchSlotUsed components
@@ -670,7 +668,7 @@ finiteExhaustiveFunctionInverse
 finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput =
   case ordinalIndexedValueFamily inputDomain of
     Nothing -> Right FunctionInverseUndecidable
-    Just family -> case naturalAtOrdinal (ordinalIndexedFamilyOrderType family) of
+    Just family -> case naturalAtOrdinal (ordinalFamilyOrderType family) of
       Nothing -> Right FunctionInverseUndecidable
       Just count -> collect [] (naturalsBelow count)
         where
@@ -688,7 +686,7 @@ finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput =
               , inverseApplyInput = applyInput
               })
           collect acc (idx : rest) = do
-            member <- ordinalIndexedFamilyValueAt family (finiteOrdinal idx)
+            member <- ordinalFamilyValueAt family (finiteOrdinal idx)
             case member of
               Nothing -> collect acc rest
               Just arg -> do
@@ -806,8 +804,7 @@ buildCollisionWitnesses
   -> Maybe ([InterpretedValue], [InterpretedValue])
 buildCollisionWitnesses captures slotIndex firstVal secondVal = do
   base <- traverse (cardinalityRepresentative . valueCardinalityWitness . preparedDependentSlotPositionalDomain) captures
-  let replaceAt i val xs = take (fromIntegral i) xs <> [val] <> drop (fromIntegral i + 1) xs
-  pure (replaceAt slotIndex firstVal base, replaceAt slotIndex secondVal base)
+  pure (replaceSlotAt slotIndex firstVal base, replaceSlotAt slotIndex secondVal base)
 
 data UnrecoveredCheck
   = UnrecoveredSingletons (Map Natural InterpretedValue)
@@ -957,11 +954,9 @@ decideProductDisjointness
   :: [ValueImageDescriptor]
   -> [ValueImageDescriptor]
   -> Either InterpretingError DisjointnessDecision
-decideProductDisjointness lefts rights
-  | length lefts /= length rights = Right DisjointnessProved
-  | otherwise = do
-      decisions <- zipWithM decideDescriptorDisjointness lefts rights
-      pure (combine decisions)
+decideProductDisjointness lefts rights = case zipExact lefts rights of
+  Nothing -> Right DisjointnessProved
+  Just pairs -> combine <$> traverse (uncurry decideDescriptorDisjointness) pairs
   where
     combine decisions
       | any isProved decisions = DisjointnessProved
@@ -983,8 +978,8 @@ insertionsProveDisjoint
     (PrimitiveInsertionId (SuperEllipsisRangeInsertionKey p2 k2)) =
   p1 /= p2 || k1 /= k2
 insertionsProveDisjoint
-    (PrimitiveInsertionId (IntegerRangeInsertionKey k1))
-    (PrimitiveInsertionId (IntegerRangeInsertionKey k2)) =
+    (PrimitiveInsertionId (PrimitiveFunctionInsertionKey (IntegerRangeBody k1)))
+    (PrimitiveInsertionId (PrimitiveFunctionInsertionKey (IntegerRangeBody k2))) =
   k1 /= k2
 insertionsProveDisjoint _ _ = False
 

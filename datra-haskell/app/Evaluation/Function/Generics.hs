@@ -20,15 +20,17 @@ module Evaluation.Function.Generics
 
 import Control.Applicative ((<|>))
 import Control.Monad (foldM, unless, when)
+import Control.Monad.Trans.Writer.Strict (runWriter, tell)
 import Data.Either (isRight)
 import Data.List (find)
-import Data.Maybe (isNothing)
+import Data.Maybe (isJust, isNothing)
+import Data.Monoid (Any (..))
 import DatraLanguage.AST
   ( Expression (..)
   , GenericArgument (..)
   , GenericPolarity (..)
   , SimpleIdentifierString (..)
-  , mapExpressionChildren
+  , traverseExpressionChildren
   )
 import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes
@@ -39,7 +41,7 @@ import DatraTypes.FunctionType
   , functionTypeIdentifiers
   , genericBinders
   )
-import DatraTypes.Scope (DependentDeclarationBinding, Scope (..))
+import DatraTypes.Scope (DependentDeclarationBinding, Scope, scopeActivation)
 import Evaluation.Scope
   ( bindBinderName
   , bindParameterSlot
@@ -276,7 +278,7 @@ genericFunctionCoalizedMapView
     _ -> build [] generics
   where
     build selected [] = do
-      prepared <- prepare (reverse selected) (makeAtlasMap 0 [])
+      prepared <- prepare (reverse selected) emptyAtlasMap
       invocation <- invoke
         (childEvaluationIdentity (fromIntegral (length selected)) identity)
         (scopeActivation captured) prepared
@@ -287,44 +289,19 @@ genericFunctionCoalizedMapView
       bound <- evaluateGenericBound evaluate
         (childEvaluationIdentity (fromIntegral (length selected)) identity)
         captured resolving selectedScope binder
-      case namedMapViewForValue bound of
-        Just sourceView -> Just <$> coalizePreferredNamedMapView
-          (mapNamedView selected binder remaining bound sourceView)
-        Nothing -> case ordinalIndexedValueFamily bound of
+      case interpretedDependentDeclarationFamily bound of
+        Just sourceFamily
+          | isJust (dependentDeclarationFamilyEnumeration sourceFamily) ->
+              let mappedFamily = mapDependentDeclarationFamily
+                    (mapNamedMember selected binder remaining bound)
+                    sourceFamily
+              in coalizeDependentDeclarationFamily mappedFamily
+        _ -> case ordinalIndexedValueFamily bound of
           Nothing -> pure Nothing
           Just family -> pure (Just (makeCheckedLazyMapValue
-            (ordinalIndexedFamilyOrderType family)
-            (\position -> ordinalIndexedFamilyValueAt family position >>= maybe (Right Nothing)
+            (ordinalFamilyOrderType family)
+            (\position -> ordinalFamilyValueAt family position >>= maybe (Right Nothing)
               (\witness -> build ((genericBinderPosition binder, witness) : selected) remaining))))
-
-    mapNamedView selected binder remaining bound sourceView =
-      NamedMapView (NamedMapProjection
-        (mapOrdinalProjection
-          <$> namedProjectionCollection sourceProjection)
-        (mapAvailability <$> namedProjectionOrdinalAvailability sourceProjection)
-        (fmap (fmap Right) . mapMemberByName selected binder remaining bound sourceView))
-      where
-        sourceProjection = namedMapProjection sourceView
-        mapAvailability availability = case availability of
-          NamedMapOrdinalAvailable projection ->
-            NamedMapOrdinalAvailable (mapOrdinalProjection projection)
-          NamedMapOrdinalUnavailable _ -> availability
-        mapOrdinalProjection sourceOrdinal = NamedMapOrdinalProjection
-          (namedOrdinalProjectionOrderType sourceOrdinal)
-          (\position -> do
-            sourceMember <-
-              namedOrdinalProjectionMemberAt sourceOrdinal position
-            case sourceMember of
-              Nothing -> Right Nothing
-              Just member -> mapNamedMember
-                selected binder remaining bound member)
-
-    mapMemberByName selected binder remaining bound sourceView name = do
-      sourceMember <- namedMapMemberByName sourceView name
-      case sourceMember of
-        Nothing -> Right Nothing
-        Just member -> mapNamedMember
-          selected binder remaining bound member
 
     mapNamedMember selected binder remaining bound member = do
       witness <- case dependentSumElementType bound of
@@ -346,12 +323,11 @@ genericFamilyEnvelope
   :: [GenericBinder BinderName]
   -> Expression
   -> Maybe Expression
-genericFamilyEnvelope generics expressionValue =
-  if null sumBinders
-    then Nothing
-    else
-      let transformed = go expressionValue
-      in if transformed == expressionValue then Nothing else Just transformed
+genericFamilyEnvelope generics expressionValue
+  | null sumBinders = Nothing
+  | otherwise = case runWriter (go expressionValue) of
+      (transformed, Any True) -> Just transformed
+      (_, Any False) -> Nothing
   where
     sumBinders = filter
       ((== GenericSum) . genericArgumentPolarity . genericBinderArgument) generics
@@ -359,9 +335,9 @@ genericFamilyEnvelope generics expressionValue =
       case current of
         SuperEllipsisRange lower (IdentifierReference name)
           | any ((`binderNameMatchesReference` name) . genericBinderNames) sumBinders ->
-              SuperEllipsisRangePlus (go lower)
-        FunctionTypeExpression {} -> current
-        _ -> mapExpressionChildren go current
+              tell (Any True) >> SuperEllipsisRangePlus <$> go lower
+        FunctionTypeExpression {} -> pure current
+        _ -> traverseExpressionChildren go current
 
 -- | Protect every generic witness and ordinary parameter slot by
 -- 'ParameterSlotIndex' in telescope order, returning the complete protected

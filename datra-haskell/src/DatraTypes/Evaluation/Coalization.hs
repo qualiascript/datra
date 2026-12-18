@@ -14,14 +14,13 @@ module Evaluation.Coalization
 
 import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
 import Evaluation.Value
-import Numeric.Natural (Natural)
 
 coalizeValue :: InterpretedValue -> InterpretedValue
 coalizeValue value = case interpretedForm value of
   CoalizationForm _ -> value
   NonEmptyStringForm _ -> value
   StringFederationForm _ -> value
-  _ -> preserveOrderedView
+  _ -> preserveViews
     (makeInterpretedValue
       (interpretedDatraType value)
       (CoalizationForm value)
@@ -34,25 +33,24 @@ coalizeValue value = case interpretedForm value of
   where
     operandMap = interpretedMap value
     coalizedMap = operandMap
-      { interpretedMapPageCardinality = 1
+      { interpretedMapPageCount = singleAtlasPage
       , interpretedMapComponents = [interpretedSemantics value]
       }
     totality
       | interpretedValueHasTotalMap value = TotalInterpretedMap
       | otherwise = NonTotalInterpretedMap
-    preserveOrderedView coalized =
-      case orderedAtlasMapView value of
-        Just values -> withOrderedAtlasMapValues values coalized
-        Nothing -> coalized
+    preserveViews coalized =
+      maybe id withDependentDeclarationFamily (interpretedDependentDeclarationFamily value)
+        (maybe id withOrderedAtlasMapValues (orderedAtlasMapView value) coalized)
 
 -- | Materialize the boundary previously inferred by canonical rendering: a
 -- map-valued member whose page reaches the surrounding page must be coalized
 -- to remain one operand when its source is parsed again.
-coalizeMapMemberAt :: Natural -> InterpretedValue -> InterpretedValue
-coalizeMapMemberAt outerCardinality value =
+coalizeMapMemberAt :: AtlasPageCount -> InterpretedValue -> InterpretedValue
+coalizeMapMemberAt outerPages value =
   case interpretedSemantics value of
-    MapSemantics memberCardinality _
-      | memberCardinality >= outerCardinality -> coalizeValue value
+    MapSemantics memberPages _
+      | memberPages >= outerPages -> coalizeValue value
     _ -> value
 
 -- | A coalition federation contributes one stable position when used as an

@@ -9,28 +9,24 @@ module Evaluation.Module
 import DatraTypes
 import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
-import DatraTypes.Scope
+import DatraTypes.Scope (Scope, declarationGroupEntries)
 import Evaluation.Expression
   ( executeExpressionBlockAt
   , executeExpressionInScopeAt
   , evaluateSingletonDeclarationValue
   )
 import Evaluation.Scope
-  ( dependentDeclarationsForValue
-  , extendImportedDependentDeclarations
+  ( extendPreferentialGroup
+  , retainPreparedModuleWrapper
+  , scopedDeclarationGroupForValue
   )
 
 installPreparedModules
   :: PreparedModules
   -> Scope
   -> Scope
-installPreparedModules (PreparedModules modules) base =
-  foldl install base modules
-  where
-    install scope prepared = extendImportedDependentDeclarations
-      PreferentialImport
-      (preparedModuleDeclarations prepared)
-      scope
+installPreparedModules (PreparedModules modules) =
+  flip (foldl (\scope prepared -> extendPreferentialGroup (preparedModuleDeclarations prepared) scope)) modules
 
 prepareModule
   :: ModuleImportMode
@@ -41,7 +37,7 @@ prepareModule mode base (ModuleSource path expression) = do
   let identity = moduleEvaluationIdentity path
   yielded <- executeExpressionInScopeAt
     (childEvaluationIdentity 0 identity) base expression
-  declarations <- dependentDeclarationsForValue yielded
+  declarations <- requireDeclarations yielded
   selected <- case declarationGroupEntries declarations of
     [(declaration, admitted)] -> do
       singletonValue <- evaluateSingletonDeclarationValue declaration admitted
@@ -53,8 +49,8 @@ prepareModule mode base (ModuleSource path expression) = do
               executeExpressionBlockAt (childEvaluationIdentity 1 identity)
                 base [] block
           case mode of
-            UnqualifiedModuleImport -> dependentDeclarationsForValue prepared
-            QualifiedModuleImport -> pure (retainPreparedWrapper declarations declaration prepared)
+            UnqualifiedModuleImport -> requireDeclarations prepared
+            QualifiedModuleImport -> pure (retainPreparedModuleWrapper declarations declaration prepared)
         Nothing -> fallbackDeclarations declarations
     _ -> fallbackDeclarations declarations
   pure PreparedModule
@@ -62,25 +58,11 @@ prepareModule mode base (ModuleSource path expression) = do
     , preparedModuleDeclarations = selected
     }
   where
+    requireDeclarations = maybe
+      (Left (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation))
+      Right
+      . scopedDeclarationGroupForValue
     fallbackDeclarations declarations = case mode of
       QualifiedModuleImport -> Right declarations
       UnqualifiedModuleImport -> Left
         (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)
-
-retainPreparedWrapper
-  :: DeclarationGroup
-  -> ScopedDependentDeclaration
-  -> InterpretedValue
-  -> DeclarationGroup
-retainPreparedWrapper group declaration value = case group of
-  AdmittedDeclarations [(_, evidence)] ->
-    AdmittedDeclarations [(wrapper, evidence { declarationCanonicalEvidence = Nothing })]
-  _ -> UncheckedDeclarations [wrapper]
-  where
-    wrapper = declaration
-      { scopedDeclarationBinding = (scopedDeclarationBinding declaration)
-          { dependentDeclarationBindingImplementation =
-              EvaluatedDependentDeclarationImplementation
-                (InterpretedDependentDeclarationValue value)
-          }
-      }

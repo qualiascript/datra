@@ -19,7 +19,6 @@ module Evaluation.Expression
   , executeExpressionBlockAt
   ) where
 
-import DatraTypes.Contextual (RecursiveCollection (..))
 import DatraTypes.Evaluation
 import DatraTypes.Scope
 import DatraTypes.Strings qualified as Strings
@@ -47,8 +46,8 @@ import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.Frame (admitDeclarationFrame)
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
-  , selectClosureDeclaration
-  , selectRecursiveDeclaration
+  , selectLexicalDeclaration
+  , selectUnprotectedDeclaration
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import DatraLanguage.AST.Operator qualified as AST
@@ -71,7 +70,7 @@ import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import DatraLanguage.Application (applicationFrom)
 import DatraOrdinal
-  ( finiteOrdinal
+  ( isZeroOrdinal
   )
 
 evaluateExpressionInScope
@@ -123,10 +122,9 @@ dependentDeclarationFamilyValueForBindings identity bindings = do
     (proveDeclarationNames evalSchema)
     (declarationNameEvidenceFor evalSchema)
     (attachDeclarationCanonicalEvidence evalWithDeclarationOwner [])
-    (enterScope identity genericContinuationHandoff rootScope)
+    (isolatedScopeAt identity)
     (map (True,) bindings)
-  dependentDeclarationFamilyValue
-    (dependentDeclarationFamilyForScope [] admitted)
+  pure (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope [] admitted))
   where
     evalSchema = evaluateDeclarationSchemaFor evalWithDeclarationOwner []
 
@@ -187,7 +185,7 @@ evalWithDeclarationOwner :: DeclarationInterpreter
 evalWithDeclarationOwner owner identity scope resolving expressionValue =
   case expressionValue of
     EllipsisNatural value -> Right (naturalValue value)
-    EllipsisLiteral -> Right (formulationValue 1)
+    EllipsisLiteral -> Right (formulationValue naturalFormulationLevel)
     Skip -> Right skipValue
     AsciiStringLiteral value -> Strings.stringValue value
     StringTemplate parts ->
@@ -210,9 +208,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     ReverseSafeOverload supplied defaults ->
       interpret (SafeOverload defaults supplied)
     MapExpansion left right ->
-      interpretProtectedAtlasMap
-        makeAtlasExpansion
-        [ensureMapLevel left, ensureMapLevel right]
+      interpretProtectedValues [left, right] (Right . buildAtlasExpansionFromValues)
     SuperEllipsisRange lower upper ->
       checkedBinary boundedRangeValue lower upper
     SuperEllipsisRangePlus lower ->
@@ -395,12 +391,12 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
 
   where
     selectLexicalMember = selectDependentDeclarationMember evalWithDeclarationOwner resolving
-    recursiveDeclaration = selectRecursiveDeclaration selectLexicalMember
+    recursiveDeclaration = selectUnprotectedDeclaration selectLexicalMember
     protection = scopeActivation scope
     interpret = interpretAt 0
     constructFunction = createFunctionWithEvaluatedTypes evalInScopeWith
       (\body -> evaluateDeclarationScopeWithin body [])
-      (selectClosureDeclaration selectLexicalMember)
+      (selectLexicalDeclaration selectLexicalMember)
       declarationSelf identity scope resolving
     seedValue = seedCallableValue evalInScopeWith
       (Just (\body -> evaluateDeclarationScopeWithin body []))
@@ -455,7 +451,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       checkedProtectedBinary protection operation leftValue rightValue
     enterOpenedScope openedIdentity actual selectedBody = do
       let activated = enterScope openedIdentity genericContinuationHandoff scope
-      child <- openDeclarationProvider actual activated
+          child = openIsolatedProvider actual activated
       value <- evalInScopeWith (childEvaluationIdentity 0 openedIdentity)
         child resolving selectedBody
       pure (handoffScopeValue child value)
@@ -476,14 +472,14 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
           else optionalValue result >>= contextuallySpecify result
     unconsList value = do
       let orderType = interpretedMapFinalOrderType (interpretedMap value)
-      if orderType == finiteOrdinal 0
+      if isZeroOrdinal orderType
         then Right nothingValue
         else do
           headValue <- accessValues value (naturalValue 0)
           tailRange <- naturalRangeUpwardsValue 1
           tailValue <- accessValues value tailRange
-          let pair = makeAtlasMap 2
-                (map (coalizeMapMemberAt 2) [headValue, tailValue])
+          let pair = makeFlatAtlasMap
+                (map (coalizeMapMemberAt flatAtlasPages) [headValue, tailValue])
           optionalValue pair >>= contextuallySpecify pair
 evaluateDeclarationScope
   :: EvaluationIdentity
@@ -512,7 +508,7 @@ evaluateDeclarationScopeWithin enclosing resolving entries =
   where
     evalSchema = evaluateDeclarationSchemaFor evalWithDeclarationOwner resolving
     withThis declarations = extendContextualScope ContextualThis
-      (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope resolving declarations))
+      (Right (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope resolving declarations)))
 
 -- | Resolve the structural reference and prepare only its selected branch.
 -- The declaration implementation is forced by the callable's consumer.
@@ -528,8 +524,7 @@ withReferencedDeclarationBranch scope resolving reference consume =
       let providerIdentity = scopeChildEvaluationIdentity 0 scope
       value <- evalInScopeWith providerIdentity scope resolving provider
       runProtected1 (scopeActivation scope) value $ \actual ->
-        dependentDeclarationsForValue actual
-          >>= demand . resolveDeclarationBranchInGroup reference
+        demand (scopedDeclarationGroupForValue actual >>= resolveDeclarationBranchInGroup reference)
     _ -> demand (resolveStaticDeclarationBranch reference scope)
   where
     demand = maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)) consume

@@ -25,19 +25,24 @@ module DatraTypes
   , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
-  , ClosedExpression
-  , makeClosedExpression
-  , closedExpressionCapturedDeclarations
-  , closedExpressionBody
-  , FunctionSource
-  , makeFunctionSource
-  , makeBlockFunctionSource
-  , contextualFunctionSource
-  , applyFunctionSource
-  , specifyFunctionSource
-  , functionSourceClosedExpression
-  , functionSourceClosedBlock
+  , PrimitiveFunctionBodyKind (..)
+  , FunctionBodyIdentity
+  , makeClosedBlockBody
+  , makePrimitiveFunctionBodyIdentity
+  , opaqueFunctionBodyIdentity
+  , functionBodyClosedBlock
+  , functionBodyHasEqualityEvidence
+  , FunctionInvoker
+  , FunctionKind (..)
   , EvaluatedFunction (..)
+  , functionIsValue
+  , functionIsSignature
+  , functionInvoker
+  , functionValidatesResult
+  , functionBodyIdentity
+  , functionClosedBlock
+  , functionHasEqualityEvidence
+  , functionSignatureExpression
   , CompiledTemplateResult
   , NonEmptyStringLang
   , NativeDeclarationHook (..)
@@ -82,8 +87,9 @@ module DatraTypes
   , CoalizedMapView (..)
   , withCoalizedMapView
   , interpretedCoalizedMapView
-  , OrdinalIndexedFamily (..)
-  , OrdinalIndexedProductFamily (..)
+  , OrdinalFamily (..)
+  , OrdinalIndexedFamily
+  , OrdinalIndexedProductFamily
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
   , ordinalIndexedProductOfFamilies
@@ -124,6 +130,8 @@ module DatraTypes
   , ScopeProtectionPolicy (..)
   , ScopeProtection (..)
   , Decision (..)
+  , decisionProved
+  , decisionNotRefuted
   , decideValueSubfederation
   , neverValue
   , interpretedScopeProtection
@@ -153,6 +161,7 @@ module DatraTypes
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
+  , clearDeclarationCanonicalEvidence
   , DisjointnessDecision (..)
   , decideFederationDisjointness
   , interpretedCanonicalValueWitness
@@ -194,33 +203,50 @@ module DatraTypes
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
-  , DependentDeclarationFamily (..)
+  , LazyMember (demandNamedMember)
+  , lazyMember
+  , mapLazyMember
+  , NamedNamespace
+  , OrdinalMemberProjection
+  , OrdinalAvailability
+  , DeclarationFamilyEnumeration
+  , DependentDeclarationFamily
   , makeDependentDeclarationBranchValue
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
-  , NamedMapOrdinalProjection (..)
-  , NamedMapOrdinalAvailability (..)
-  , NamedMapProjection (..)
-  , NamedMapView (..)
-  , namedMapView
-  , namedMapOrderType
-  , namedMapMemberAt
-  , namedMapOrdinalOrderType
-  , namedMapOrdinalMemberAt
-  , namedProjectionOrdinal
-  , requireNamedOrdinalProjection
-  , namedMapMemberByName
-  , namedMapViewForValue
-  , appendNamedMapViews
-  , appendNamedMapOrdinals
-  , appendNamedMapOrdinalAvailability
-  , coalizeNamedMapView
-  , coalizePreferredNamedMapView
-  , withNamedMapView
+  , emptyNamedNamespace
+  , singletonNamedNamespace
+  , namedNamespaceFromSelector
+  , mapNamedNamespace
+  , selectNamedNamespaceMember
+  , namedNamespaceIsEmpty
+  , langFiniteKeysOverlapping
+  , namedNamespaceMatchingKeys
+  , appendNamedNamespaces
+  , unionNamedNamespaces
+  , ordinalProjection
+  , singletonOrdinalProjection
+  , ordinalAvailable
+  , ordinalUnavailable
+  , requireOrdinalAvailable
+  , appendOrdinalAvailability
+  , makeDeclarationFamilyEnumeration
+  , unavailableDeclarationFamilyEnumeration
+  , combineDeclarationFamilyEnumerations
+  , emptyDependentDeclarationFamily
+  , valueDeclarationFamily
+  , declarationGroupFamily
+  , indexedDeclarationFamily
+  , dependentDeclarationFamilyDeclarations
+  , dependentDeclarationFamilyNamespace
+  , dependentDeclarationFamilyEnumeration
+  , mapDependentDeclarationFamily
+  , appendDependentDeclarationFamilies
+  , unionDependentDeclarationFamilies
+  , coalizeDependentDeclarationFamily
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
-  , NamedAccessFailure (..)
   , NameOverlap (..)
   , DeclarationInjectivityFailure (..)
   , MapLengthFailure (..)
@@ -309,6 +335,25 @@ module DatraTypes
   , identifierNameLang
   , identifierUnderlyingValue
   , assignIdentifierValues
+  , AtlasPageCountTag
+  , AtlasPageCount
+  , emptyAtlasPages
+  , singleAtlasPage
+  , flatAtlasPages
+  , nestAtlasPages
+  , isEmptyPages
+  , isFlatAtlasPages
+  , atlasPageCount
+  , FormulationLevelTag
+  , FormulationLevel
+  , dotFormulationLevel
+  , naturalFormulationLevel
+  , isNaturalFormulationLevel
+  , formulationLevelFromNatural
+  , formulationLevelNumber
+  , emptyAtlasMap
+  , makeFlatAtlasMap
+  , makeFlatAtlasMapPreservingSingleton
   , makeAtlasMap
   , makeAtlasMapPreservingSingleton
   , isEmptyMap
@@ -349,7 +394,6 @@ module DatraTypes
   , argumentSchemaValuesComplete
   , argumentValuesComplete
   , suppliedArgumentValue
-  , foliageArgumentValuesComplete
   , compileParameters
   , compileParametersWithGenerics
   , parameterBindings
@@ -370,7 +414,6 @@ module DatraTypes
   , overloadValues
   , safeOverloadValues
   , overloadValuesComplete
-  , namedAccessValue
   , accessValues
   , validateFunctionInput
   , specifyValues
@@ -378,7 +421,6 @@ module DatraTypes
   , contextuallySpecifyValues
   , interpretedValueKind
   , interpretedStringTemplate
-  , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
   , interpretedDatraType
   , interpretedValueHasTotalMap
@@ -397,7 +439,7 @@ module DatraTypes
   , interpretedFormulationLevel
   , interpretedRangeDescription
   , interpretedMap
-  , interpretedMapPageCardinality
+  , interpretedMapPageCount
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
   , interpretedMapValueAtChecked
@@ -415,7 +457,6 @@ import Evaluation.Error
   , InterpretingError (..)
   , MapLengthFailure (..)
   , ModuleEvaluationFailure (..)
-  , NamedAccessFailure (..)
   , NameOverlap (..)
   , checkDistinctPairs
   , requireDisjointNameOverlap
@@ -423,7 +464,7 @@ import Evaluation.Error
   , overloadFailureIsAmbiguous
   )
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Access (accessValues, namedAccessValue)
+import Evaluation.Access (accessValues)
 import Evaluation.Construction
   ( makeIdentifierExpression
   , makeFormulation
@@ -526,23 +567,7 @@ import Evaluation.Presentation
   , renderValuePresentation
   )
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
-import DatraTypes.ClosedExpression
-  ( ClosedExpression
-  , makeClosedExpression
-  , closedExpressionCapturedDeclarations
-  , closedExpressionBody
-  )
-import DatraTypes.FunctionSource
-  ( FunctionSource
-  , makeFunctionSource
-  , makeBlockFunctionSource
-  , integerRangeFunctionSource
-  , contextualFunctionSource
-  , applyFunctionSource
-  , specifyFunctionSource
-  , functionSourceClosedExpression
-  , functionSourceClosedBlock
-  )
+import Evaluation.Namespace
 import Evaluation.TypeFamily.DeclarationExpression (declarationModifierFunctionBody)
 import DatraTypes.ExpressionBlock
   ( ExpressionBlock
@@ -560,10 +585,13 @@ import DatraTypes.WithExpression
 import BooleanType qualified
 import Evaluation.Map
   ( concatenateValues
+  , emptyAtlasMap
   , isEmptyMap
   , makeAtlasExpansion
   , makeAtlasMap
   , makeAtlasMapPreservingSingleton
+  , makeFlatAtlasMap
+  , makeFlatAtlasMapPreservingSingleton
   )
 import Evaluation.Overload
   ( ArgumentSchema
@@ -583,7 +611,6 @@ import Evaluation.Overload
   , argumentSchemaOrdinarySlots
   , argumentValuesComplete
   , suppliedArgumentValue
-  , foliageArgumentValuesComplete
   , argumentSlotSchema
   , prepareDependentSlot
   , preparedDependentSlotsArgumentSchema
@@ -683,8 +710,9 @@ import Evaluation.Identifier
   , stripOuterIdentifierValue
   )
 import Evaluation.OrdinalIndexedFamily
-  ( OrdinalIndexedFamily (..)
-  , OrdinalIndexedProductFamily (..)
+  ( OrdinalFamily (..)
+  , OrdinalIndexedFamily
+  , OrdinalIndexedProductFamily
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
   , ordinalIndexedProductOfFamilies
@@ -699,7 +727,7 @@ import Evaluation.Specification.Subfederation
   ( decideValueSubfederation
   , requireValueSubfederation
   )
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted, decisionProved)
 import Evaluation.ResultContract
   ( decideClosedPublicResultContract )
 import Evaluation.Value
@@ -712,7 +740,24 @@ import Evaluation.Value
   , MatchedNamedBinding (..)
   , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
+  , PrimitiveFunctionBodyKind (..)
+  , FunctionBodyIdentity
+  , makeClosedBlockBody
+  , makePrimitiveFunctionBodyIdentity
+  , opaqueFunctionBodyIdentity
+  , functionBodyClosedBlock
+  , functionBodyHasEqualityEvidence
+  , FunctionInvoker
+  , FunctionKind (..)
   , EvaluatedFunction (..)
+  , functionIsValue
+  , functionIsSignature
+  , functionInvoker
+  , functionValidatesResult
+  , functionBodyIdentity
+  , functionClosedBlock
+  , functionHasEqualityEvidence
+  , functionSignatureExpression
   , CompiledTemplateResult
   , NonEmptyStringLang
   , EvaluatedFunctionInvocation (..)
@@ -786,33 +831,14 @@ import Evaluation.Value
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
+  , clearDeclarationCanonicalEvidence
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
-  , DependentDeclarationFamily (..)
   , makeDependentDeclarationBranchValue
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
-  , NamedMapOrdinalProjection (..)
-  , NamedMapOrdinalAvailability (..)
-  , NamedMapProjection (..)
-  , NamedMapView (..)
-  , namedMapView
-  , namedMapOrderType
-  , namedMapMemberAt
-  , namedMapOrdinalOrderType
-  , namedMapOrdinalMemberAt
-  , namedProjectionOrdinal
-  , requireNamedOrdinalProjection
-  , namedMapMemberByName
-  , namedMapViewForValue
-  , appendNamedMapViews
-  , appendNamedMapOrdinals
-  , appendNamedMapOrdinalAvailability
-  , coalizeNamedMapView
-  , coalizePreferredNamedMapView
-  , withNamedMapView
   , EvaluationIdentity
   , rootEvaluationIdentity
   , hostEvaluationIdentity
@@ -835,7 +861,6 @@ import Evaluation.Value
   , interpretedFunctionInverse
   , withFunctionInverse
   , withCanonicalValueWitness
-  , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
   , withSpecificationTargetEvidence
   , interpretedDatraType
@@ -848,10 +873,26 @@ import Evaluation.Value
   , interpretedInteger
   , interpretedFormulationLevel
   , interpretedMap
-  , interpretedMapPageCardinality
+  , interpretedMapPageCount
   , interpretedMapFinalOrderType
   , interpretedMapValueAt
   , interpretedMapValueAtChecked
+  , AtlasPageCountTag
+  , AtlasPageCount
+  , emptyAtlasPages
+  , singleAtlasPage
+  , flatAtlasPages
+  , nestAtlasPages
+  , isEmptyPages
+  , isFlatAtlasPages
+  , atlasPageCount
+  , FormulationLevelTag
+  , FormulationLevel
+  , dotFormulationLevel
+  , naturalFormulationLevel
+  , isNaturalFormulationLevel
+  , formulationLevelFromNatural
+  , formulationLevelNumber
   , interpretedRangeDescription
   , interpretedValueHasTotalMap
   , interpretedTypeIsTotal
@@ -860,18 +901,10 @@ import Evaluation.Value
   )
 import Numeric.Natural (Natural)
 import DatraOrdinal
-  ( addOrdinals
-  , finiteOrdinal
+  ( finiteOrdinal
   , naturalAtOrdinal
   , naturalsBelow
-  , ordinalLT
   , omega
-  )
-import MapOperators.OrderedAtlasMap
-  ( OrdinalOrderedValues (..)
-  , appendOrdinalOrderedValues
-  , emptyOrdinalOrderedValues
-  , singletonOrdinalOrderedValues
   )
 
 naturalValue :: Natural -> InterpretedValue
@@ -922,7 +955,7 @@ data RangeDirectionTokens = RangeDirectionTokens
 integerRangeFunctionBody :: RangeDirectionTokens -> IntegerRangeKind -> InterpretedValue
 integerRangeFunctionBody tokens kind =
   withFunctionInverse inverseProof
-    (makePrimitiveFunctionBody (integerRangeFunctionSource kind) applyRange)
+    (makePrimitiveFunctionBody (IntegerRangeBody kind) applyRange)
   where
     applyRange argument = case extractRangeInputs argument of
       Just (origin, second) ->
@@ -942,7 +975,7 @@ integerRangeFunctionBody tokens kind =
     endpointValue (IntegerRangeDirectional RangeUpwards) = rangeUpwardsDirection tokens
     endpointValue (IntegerRangeDirectional RangeDownwards) = rangeDownwardsDirection tokens
     inverseProof = Right (FunctionInverseProved FunctionInverseEvidence
-      { inverseInsertionId = PrimitiveInsertionId (IntegerRangeInsertionKey kind)
+      { inverseInsertionId = PrimitiveInsertionId (PrimitiveFunctionInsertionKey (IntegerRangeBody kind))
       , inverseCodomain = rangePrimitiveTypeValue kind
       , inverseRecoverInput = \probe -> case recoverIntegerLimitRange kind probe of
           Nothing -> Right DecisionRefuted
@@ -1024,8 +1057,13 @@ streamTypeValue elementType = value
           traverse
             (\member -> member <$ specifyDependentSumElement member elementType)
             selected
-        checkedView = case interpretedNamedMapView sourceView of
-          Just named -> withNamedMapView named checkedMap
+        checkedView = case interpretedDependentDeclarationFamily sourceView of
+          Just sourceFamily ->
+            withDependentDeclarationFamily
+              (mapDependentDeclarationFamily
+                (\(NamedMember k v) -> Just . NamedMember k <$> specifyDependentSumElement v elementType)
+                sourceFamily)
+              checkedMap
           Nothing -> checkedMap
 
 -- | Recursive homogeneous collections retain each original value after type
@@ -1045,39 +1083,15 @@ specifyDependentSumElement source target =
       _ <- argumentSchemaValuesComplete schema sourceView
       let evidenced = withSpecificationTargetEvidence target source
       pure (case namedFields schema sourceView of
-        Just fields -> withNamedMapView fields evidenced
+        Just fields -> withDependentDeclarationFamily fields evidenced
         Nothing -> evidenced)
     else specifyValues source target
   where
-    namedFields schema value = do
-      let names = map fst (argumentSchemaBindings schema)
-          nameValues = foldl
-            appendOrdinalOrderedValues
-            emptyOrdinalOrderedValues
-            (map singletonOrdinalOrderedValues names)
-      if null names
-        then Nothing
-        else Just (viewFor nameValues (interpretedMap value))
-
-    viewFor names values = NamedMapView (NamedMapProjection
-      (Right ordinalProjection) (Right (NamedMapOrdinalAvailable ordinalProjection)) selectMember)
-      where
-        orderType = ordinalOrderedValuesOrderType names
-        ordinalProjection = NamedMapOrdinalProjection orderType memberAt
-        memberAt position = case ordinalOrderedValueAt names position of
-          Nothing -> Right Nothing
-          Just name -> fmap
-            (fmap (NamedMember (binderNameDiagnosticLabel name) . binderNameTypeValue name))
-            (interpretedMapValueAtChecked values position)
-        selectMember name = seek (finiteOrdinal 0)
-          where
-            seek position
-              | not (position `ordinalLT` orderType) = Right Nothing
-              | not (position `ordinalLT` interpretedMapFinalOrderType values) = Right Nothing
-              | maybe False (identifierMember name . binderNameLanguage) (ordinalOrderedValueAt names position) =
-                  Right (Just (memberAt position >>=
-                    maybe (Left (NamedAccessFailed (NamedFieldNotFound name))) Right))
-              | otherwise = seek (addOrdinals position (finiteOrdinal 1))
+    namedFields schema value = case map fst (argumentSchemaBindings schema) of
+      [] -> Nothing
+      names -> Just (indexedDeclarationFamily
+        [(binderNameDiagnosticLabel name, binderNameLanguage name) | name <- names]
+        (interpretedMapValueAtChecked (interpretedMap value) . finiteOrdinal))
 
     structuralMapView value = do
       count <- maybe
@@ -1085,13 +1099,13 @@ specifyDependentSumElement source target =
         Right
         (naturalAtOrdinal orderType)
       members <- traverse memberAt (naturalsBelow count)
-      pure (makeAtlasMap 2 members)
+      pure (makeFlatAtlasMap members)
       where
         sourceMap = interpretedMap value
         orderType = interpretedMapFinalOrderType sourceMap
         memberAt = requireArgumentPage sourceMap
 
-formulationValue :: Natural -> InterpretedValue
+formulationValue :: FormulationLevel -> InterpretedValue
 formulationValue = makeFormulation
 
 skipValue :: InterpretedValue

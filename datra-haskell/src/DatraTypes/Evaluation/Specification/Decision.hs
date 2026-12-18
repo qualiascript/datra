@@ -1,6 +1,8 @@
 -- | Internal decision type shared by specification procedures.
 module Evaluation.Specification.Decision
   ( Decision (..)
+  , decisionProved
+  , decisionNotRefuted
   , decideAll
   , decideAny
   , mapDecision
@@ -46,6 +48,14 @@ prependDecision (DecisionProved value) (DecisionProved values) =
 prependDecision DecisionRefuted _ = DecisionRefuted
 prependDecision _ DecisionRefuted = DecisionRefuted
 prependDecision _ _ = DecisionUndecidable
+
+decisionProved :: Decision proof -> Bool
+decisionProved (DecisionProved _) = True
+decisionProved _ = False
+
+decisionNotRefuted :: Decision proof -> Bool
+decisionNotRefuted DecisionRefuted = False
+decisionNotRefuted _ = True
 
 isRefuted :: Decision proof -> Bool
 isRefuted DecisionRefuted = True

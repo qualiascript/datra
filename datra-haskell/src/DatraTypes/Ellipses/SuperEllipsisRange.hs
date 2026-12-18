@@ -74,6 +74,7 @@ import DatraOrdinal
   ( Ordinal
   , addOrdinals
   , finiteOrdinal
+  , isZeroOrdinal
   , ordinalLT
   , splitFiniteTail
   , subtractOrdinal
@@ -464,7 +465,7 @@ rangeFirstElement
   :: SuperEllipsisRange target scope
   -> Maybe (SuperEllipsisRangeMember target scope)
 rangeFirstElement valueRange
-  | superEllipsisRangeOrderType valueRange == finiteOrdinal 0 = Nothing
+  | isZeroOrdinal (superEllipsisRangeOrderType valueRange) = Nothing
   | otherwise = Just (rangeSeedElement valueRange)
 
 definitionSeed
@@ -503,7 +504,7 @@ definitionElementAt valueRange offset = do
     descendingAt = do
       let (base, startTail) = splitFiniteTail start
           (offsetBase, offsetTail) = splitFiniteTail offset
-      if offsetBase == finiteOrdinal 0 && offsetTail <= startTail
+      if isZeroOrdinal offsetBase && offsetTail <= startTail
         then Just
           (addOrdinals base (finiteOrdinal (startTail - offsetTail)))
         else Nothing

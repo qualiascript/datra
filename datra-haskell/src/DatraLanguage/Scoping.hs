@@ -35,6 +35,7 @@ import DatraLanguage.ContextualDeclaration
   )
 import DatraLanguage.DependentDeclaration (identifierExpressionBranches)
 import DatraLanguage.IdentifierExpression (traverseIdentifierExpression)
+import DatraLanguage.SlotIndex (advanceSlot, zeroSlot)
 
 -- | Scope additions introduced by an AST node for one of its direct children.
 data ChildScope = ChildScope
@@ -219,14 +220,14 @@ traverseScopedExpressionChildren visit expression = case expression of
 -- ambient lookup (which prevents closed structural AST identity).
 expressionContextualItUsage :: Expression -> (Bool, Bool)
 expressionContextualItUsage expr =
-  let (Any usesIt, Any usesAmbient) = go (0 :: Int) False Set.empty expr
+  let (Any usesIt, Any usesAmbient) = go zeroSlot False Set.empty expr
   in (usesIt, usesAmbient)
   where
     itSurface = contextualSurfaceIdentifier ContextualIt
 
     go itDepth inProvider shadowed current
       | Just (ContextualIt, depth) <- contextualAccessRole current =
-          (Any (fromIntegral depth >= itDepth), Any False)
+          (Any (depth >= itDepth), Any False)
       | Just (ContextualThis, _) <- contextualAccessRole current =
           (Any False, Any (not inProvider))
       | otherwise = case current of
@@ -235,7 +236,7 @@ expressionContextualItUsage expr =
           IdentifierReference name
             | Set.member name shadowed -> (Any False, Any False)
             | name == itSurface && not inProvider ->
-                (Any (itDepth == 0), Any False)
+                (Any (itDepth == zeroSlot), Any False)
             | contextualRoleForIdentifier name == Just ContextualIt ->
                 (Any True, Any False)
             | otherwise -> (Any False, Any (not inProvider))
@@ -244,4 +245,4 @@ expressionContextualItUsage expr =
         visitChild scope child = Const $
           let nextShadowed = Set.union shadowed (Set.fromList (childScopeLexicalNames scope))
               itDelta = length (filter (== ContextualIt) (childScopeContextualRoles scope))
-          in go (itDepth + itDelta) (inProvider || childScopeOpensProvider scope) nextShadowed child
+          in go (advanceSlot itDelta itDepth) (inProvider || childScopeOpensProvider scope) nextShadowed child

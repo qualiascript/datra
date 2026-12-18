@@ -22,6 +22,7 @@ import Data.Functor.Identity (runIdentity)
 import Data.List (nubBy)
 import DatraLanguage.SlotIndex (listSlotAt, slotOffset)
 import DatraOrdinal (naturalAtOrdinal)
+import DatraLanguage.SlotIndex (zipExact)
 import DatraTypes.Strings.Internal.Decimal
   ( decodeCanonicalInteger
   , encodeInteger
@@ -269,7 +270,7 @@ prepareTemplateEvidence template source
             }
           positions = do
             family <- source
-            positionsOf <- ordinalIndexedProductPositionsOf family
+            positionsOf <- ordinalFamilyPositionsOf family
             pure (recoverPosition family decode positionsOf)
       pure CompiledTemplateEvidence
         { compiledTemplateImage = image
@@ -290,7 +291,7 @@ prepareTemplateEvidence template source
 
     finiteSource = do
       family <- source
-      size <- naturalAtOrdinal (ordinalIndexedProductOrderType family)
+      size <- naturalAtOrdinal (ordinalFamilyOrderType family)
       pure (family, size)
 
     recoverPosition family decode positionsOf key = case decode key of
@@ -300,7 +301,7 @@ prepareTemplateEvidence template source
       where
         findWitness _ [] = Right DecisionRefuted
         findWitness witness (position : remaining) = do
-          selected <- ordinalIndexedProductValuesAt family position
+          selected <- ordinalFamilyValueAt family position
           case selected of
             Just values | sameCaptureTuple values witness -> Right (DecisionProved (position, values))
             _ -> findWitness witness remaining
@@ -346,12 +347,12 @@ provedStringTemplateValue template = do
   where
     source = either (const Nothing) Just (templateOrdinalFamily template)
     forwardMap family = makeCheckedLazyMapValue
-      (ordinalIndexedProductOrderType family) $ \position -> do
-        selected <- ordinalIndexedProductValuesAt family position
+      (ordinalFamilyOrderType family) $ \position -> do
+        selected <- ordinalFamilyValueAt family position
         traverse (fmap maybeStringValue . canonicalTemplateString template) selected
     segmentSemantics (CompiledTemplateLiteral text) = Left text
     segmentSemantics (CompiledTemplateCapture _ _ bound) = Right (interpretedSemantics bound)
 
 sameCaptureTuple :: [InterpretedValue] -> [InterpretedValue] -> Bool
 sameCaptureTuple left right =
-  length left == length right && and (zipWith valuesProveEqual left right)
+  maybe False (all (uncurry valuesProveEqual)) (zipExact left right)

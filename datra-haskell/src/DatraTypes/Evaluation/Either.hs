@@ -5,14 +5,18 @@ module Evaluation.Either
   ( DisjointnessDecision (..)
   , decideFederationDisjointness
   , makeEitherValue
+  , makeDistinctUnion
+  , argumentAlternatives
   ) where
 
 import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
+import Control.Monad (foldM)
 import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
-import DatraOrdinal (Ordinal, naturalAtOrdinal, omega)
+import Data.Maybe (isJust, isNothing)
+import DatraLanguage.SlotIndex (zipExact)
+import DatraOrdinal (Ordinal, isTransfiniteOrdinal, omega)
 import DatraTypes.Strings.Internal.Lang
   ( StringLang
   , langIsEmpty
@@ -43,10 +47,11 @@ import Evaluation.Identifier
   , identifierTypeValue
   , privateIdentifierUnderlying
   )
-import Evaluation.Map (makeAtlasMap)
+import Evaluation.Map (emptyAtlasMap, makeFlatAtlasMap)
 import Evaluation.Numerical (integerLimitNameImage)
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Namespace (unionDependentDeclarationFamilies)
 import Evaluation.Value
 import IntegerRange.Interval
   ( IntegerInterval
@@ -130,10 +135,18 @@ decideFederationDisjointness = decide
     decide l r
       -- Layer 1: Bottom, Top & Normalization
       | isBottom l || isBottom r = DisjointnessProved
-      | PrimitiveTypeForm AnyPrimitive <- interpretedForm l = overlapWithAny r
-      | PrimitiveTypeForm AnyPrimitive <- interpretedForm r = overlapWithAny l
       | Just lTarget <- specificationOrAssignmentTarget l = decide lTarget r
       | Just rTarget <- specificationOrAssignmentTarget r = decide l rTarget
+      | EitherForm leftEither <- interpretedForm l =
+          bothDisjoint
+            (decide (evaluatedEitherLeft leftEither) r)
+            (decide (evaluatedEitherRight leftEither) r)
+      | EitherForm rightEither <- interpretedForm r =
+          bothDisjoint
+            (decide l (evaluatedEitherLeft rightEither))
+            (decide l (evaluatedEitherRight rightEither))
+      | PrimitiveTypeForm AnyPrimitive <- interpretedForm l = overlapWithAny r
+      | PrimitiveTypeForm AnyPrimitive <- interpretedForm r = overlapWithAny l
       | Just lUnderlying <- privateIdentifierUnderlying l
       , not (isNamedForm r) = decide lUnderlying r
       | Just rUnderlying <- privateIdentifierUnderlying r
@@ -144,14 +157,6 @@ decideFederationDisjointness = decide
       | Just leftIdLang <- identifierExpressionLang l
       , Just rightIdLang <- identifierExpressionLang r =
           decideIdentifierLangDisjointness leftIdLang rightIdLang
-      | EitherForm leftEither <- interpretedForm l =
-          bothDisjoint
-            (decide (evaluatedEitherLeft leftEither) r)
-            (decide (evaluatedEitherRight leftEither) r)
-      | EitherForm rightEither <- interpretedForm r =
-          bothDisjoint
-            (decide l (evaluatedEitherLeft rightEither))
-            (decide l (evaluatedEitherRight rightEither))
       | ArgumentativeMapForm leftMembers _ <- interpretedForm l
       , ArgumentativeMapForm rightMembers _ <- interpretedForm r =
           decideComponentwiseDisjointness leftMembers rightMembers
@@ -201,9 +206,12 @@ decideFederationDisjointness = decide
       NeverForm -> True
       _ -> maybe False langIsEmpty (stringLanguageOf v)
 
-    overlapWithAny other = case valueCardinalityWitness other of
-      CardEmpty -> DisjointnessProved
-      witness -> DisjointnessOverlap (cardinalityRepresentative witness)
+    overlapWithAny other
+      | isNamedForm other
+      , isNothing (privateIdentifierUnderlying other) = DisjointnessProved
+      | otherwise = case valueCardinalityWitness other of
+          CardEmpty -> DisjointnessProved
+          witness -> DisjointnessOverlap (cardinalityRepresentative witness)
 
     specificationOrAssignmentTarget v = case interpretedForm v of
       SpecificationForm spec -> Just (evaluatedSpecificationTarget spec)
@@ -330,16 +338,17 @@ decideComponentwiseDisjointness
   :: [InterpretedValue]
   -> [InterpretedValue]
   -> DisjointnessDecision
-decideComponentwiseDisjointness leftMembers rightMembers
-  | length leftMembers /= length rightMembers = DisjointnessProved
-  | otherwise =
-      let decisions = zipWith decideFederationDisjointness leftMembers rightMembers
+decideComponentwiseDisjointness leftMembers rightMembers =
+  case zipExact leftMembers rightMembers of
+    Nothing -> DisjointnessProved
+    Just pairs ->
+      let decisions = map (uncurry decideFederationDisjointness) pairs
       in if any isProved decisions
           then DisjointnessProved
           else case traverse overlapWitness decisions of
             Just witnesses ->
               DisjointnessOverlap
-                ((\ws -> makeAtlasMap (fromIntegral (length ws)) ws) <$> traverse id witnesses)
+                (makeFlatAtlasMap <$> traverse id witnesses)
             Nothing -> DisjointnessUndecidable
   where
     isProved DisjointnessProved = True
@@ -395,9 +404,9 @@ mapLengthDomainsAreDisjoint left right =
     (ExactMemberMapLength leftOrder, ExactMemberMapLength rightOrder) ->
       leftOrder /= rightOrder
     (FiniteMemberMapLength, ExactMemberMapLength rightOrder) ->
-      naturalAtOrdinal rightOrder == Nothing
+      isTransfiniteOrdinal rightOrder
     (ExactMemberMapLength leftOrder, FiniteMemberMapLength) ->
-      naturalAtOrdinal leftOrder == Nothing
+      isTransfiniteOrdinal leftOrder
     (FiniteMemberMapLength, FiniteMemberMapLength) -> False
 
 decideSyntaxFunctionAlternatives
@@ -419,8 +428,7 @@ decideSyntaxFunctionAlternatives
     leftSegments = compiledTemplateResultSegments leftSyntax
     rightSegments = compiledTemplateResultSegments rightSyntax
     syntaxRoutesDistinct =
-      length leftSegments /= length rightSegments
-        || or (zipWith literalsConflict leftSegments rightSegments)
+      maybe True (any (uncurry literalsConflict)) (zipExact leftSegments rightSegments)
         || alternativesAreDistinct
           (functionDomain leftFunction)
           (functionDomain rightFunction)
@@ -542,16 +550,33 @@ buildEither (member :| []) = member
 buildEither (member :| next : remaining) =
   rawEither member (buildEither (next :| remaining))
 
+-- | Union while collapsing provably identical alternatives; distinct
+-- alternatives remain subject to 'makeEitherValue' disjointness checks.
+makeDistinctUnion
+  :: [InterpretedValue] -> Either InterpretingError InterpretedValue
+makeDistinctUnion values =
+  case nubBy valuesProveEqual (concatMap argumentAlternatives values) of
+    [] -> Right emptyAtlasMap
+    first : rest -> foldM makeEitherValue first rest
+
+argumentAlternatives :: InterpretedValue -> [InterpretedValue]
+argumentAlternatives = NonEmpty.toList . eitherMembers
+
 rawEither :: InterpretedValue -> InterpretedValue -> InterpretedValue
 rawEither left right =
-  makeInterpretedValue
-    (composedStructuralDatraType (map interpretedDatraType [left, right]))
-    (EitherForm alternatives)
-    NoInsertion
-    emptyInterpretedMap
-    (PrimitiveAtlasMapFederation (EitherAtlasMapFederation alternatives))
-    NonTotalInterpretedMap
-    DefinedInterpretedMapLength
-    (EitherSemantics (interpretedSemantics left) (interpretedSemantics right))
+  maybe base (`withDependentDeclarationFamily` base) family
   where
     alternatives = EvaluatedEither left right
+    family = unionDependentDeclarationFamilies makeDistinctUnion
+      [ interpretedDependentDeclarationFamily left
+      , interpretedDependentDeclarationFamily right
+      ]
+    base = makeInterpretedValue
+      (composedStructuralDatraType (map interpretedDatraType [left, right]))
+      (EitherForm alternatives)
+      NoInsertion
+      emptyInterpretedMap
+      (PrimitiveAtlasMapFederation (EitherAtlasMapFederation alternatives))
+      NonTotalInterpretedMap
+      DefinedInterpretedMapLength
+      (EitherSemantics (interpretedSemantics left) (interpretedSemantics right))

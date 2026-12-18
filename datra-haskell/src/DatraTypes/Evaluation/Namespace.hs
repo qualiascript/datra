@@ -1,0 +1,450 @@
+-- | Single opaque authority for 'NamedNamespace', 'DependentDeclarationFamily',
+-- 'LazyMember', 'OrdinalAvailability', and 'DeclarationFamilyEnumeration'.
+-- Hidden in Cabal @other-modules@; re-exported opaquely through 'DatraTypes'.
+module Evaluation.Namespace
+  ( LazyMember (demandNamedMember)
+  , lazyMember
+  , mapLazyMember
+  , NamedNamespace
+  , OrdinalMemberProjection
+  , OrdinalAvailability
+  , DeclarationFamilyEnumeration
+  , DependentDeclarationFamily
+  , emptyNamedNamespace
+  , singletonNamedNamespace
+  , namedNamespaceFromSelector
+  , mapNamedNamespace
+  , selectNamedNamespaceMember
+  , namedNamespaceIsEmpty
+  , langFiniteKeysOverlapping
+  , namedNamespaceMatchingKeys
+  , appendNamedNamespaces
+  , unionNamedNamespaces
+  , ordinalProjection
+  , singletonOrdinalProjection
+  , ordinalAvailable
+  , ordinalUnavailable
+  , requireOrdinalAvailable
+  , appendOrdinalAvailability
+  , makeDeclarationFamilyEnumeration
+  , unavailableDeclarationFamilyEnumeration
+  , combineDeclarationFamilyEnumerations
+  , emptyDependentDeclarationFamily
+  , isEmptyDependentDeclarationFamily
+  , valueDeclarationFamily
+  , declarationGroupFamily
+  , indexedDeclarationFamily
+  , dependentDeclarationFamilyDeclarations
+  , dependentDeclarationFamilyNamespace
+  , dependentDeclarationFamilyEnumeration
+  , mapDependentDeclarationFamily
+  , appendDependentDeclarationFamilies
+  , unionDependentDeclarationFamilies
+  , specificationTargetPresentation
+  , specifyDependentDeclarationFamily
+  , coalizeDependentDeclarationFamily
+  , enumerateOrdinalProjection
+  ) where
+
+import BooleanType (DatraBoolean (..))
+import Data.Maybe (catMaybes, isNothing)
+import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
+import DatraOrdinal
+  ( Ordinal
+  , finiteOrdinal
+  , naturalAtOrdinal
+  , naturalsBelow
+  , omega
+  )
+import DatraTypes.Strings.Internal.Lang
+  ( StringLang
+  , langEmpty
+  , langFiniteEnumeration
+  , langIsEmpty
+  , langMember
+  , langOverlapWitness
+  , langUnion
+  , nonEmptyLangToLang
+  )
+import DatraTypes.Strings.Internal.Text
+  ( NonEmptyDatraString
+  , fromCharString
+  )
+import Evaluation.Error (InterpretingError (..), NameOverlap (..))
+import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted)
+import Evaluation.Value
+import Numeric.Natural (Natural)
+import OrdinalEnumeration (enumerationRank, ordinalAtEnumerationRank, ordinalEnumeration)
+
+lazyMember :: Either InterpretingError NamedMember -> LazyMember
+lazyMember = LazyMember
+
+mapLazyMember
+  :: (NamedMember -> Either InterpretingError NamedMember)
+  -> LazyMember
+  -> LazyMember
+mapLazyMember f (LazyMember demand) = LazyMember (demand >>= f)
+
+emptyNamedNamespace :: NamedNamespace
+emptyNamedNamespace = NamedNamespace langEmpty (const (Right Nothing))
+
+keyInDomain :: StringLang -> String -> Bool
+keyInDomain domain key = case fromCharString key of
+  Right (Just candidate) -> decisionNotRefuted (langMember domain (Just candidate))
+  _ -> False
+
+singletonNamedNamespace
+  :: StringLang
+  -> (String -> Either InterpretingError NamedMember)
+  -> NamedNamespace
+singletonNamedNamespace domain select = NamedNamespace domain $ \key ->
+  if keyInDomain domain key
+    then Right (Just (LazyMember (select key)))
+    else Right Nothing
+
+namedNamespaceFromSelector
+  :: StringLang
+  -> (String -> Either InterpretingError (Maybe LazyMember))
+  -> NamedNamespace
+namedNamespaceFromSelector = NamedNamespace
+
+selectNamedNamespaceMember
+  :: NamedNamespace
+  -> String
+  -> Either InterpretingError (Maybe LazyMember)
+selectNamedNamespaceMember = namedNamespaceSelectMember
+
+namedNamespaceIsEmpty :: NamedNamespace -> Bool
+namedNamespaceIsEmpty = langIsEmpty . namedNamespaceKeyDomain
+
+langFiniteKeysOverlapping
+  :: StringLang
+  -> StringLang
+  -> Either InterpretingError [NonEmptyDatraString]
+langFiniteKeysOverlapping domain queryLang =
+  case langOverlapWitness domain queryLang of
+    DecisionRefuted -> Right []
+    _ -> case langFiniteEnumeration domain of
+      Just (_, keys) -> Right (catMaybes keys)
+      Nothing -> Left AmbiguousStringTemplate
+
+namedNamespaceMatchingKeys
+  :: StringLang
+  -> NamedNamespace
+  -> Either InterpretingError [NonEmptyDatraString]
+namedNamespaceMatchingKeys queryLang ns =
+  langFiniteKeysOverlapping (namedNamespaceKeyDomain ns) queryLang
+
+mapNamedNamespace
+  :: (NamedMember -> Either InterpretingError (Maybe NamedMember))
+  -> NamedNamespace
+  -> NamedNamespace
+mapNamedNamespace f ns = NamedNamespace (namedNamespaceKeyDomain ns) $ \key -> do
+  matched <- namedNamespaceSelectMember ns key
+  case matched of
+    Nothing -> Right Nothing
+    Just (LazyMember demand) -> case demand >>= f of
+      Left failure -> Right (Just (LazyMember (Left failure)))
+      Right Nothing -> Right Nothing
+      Right (Just member) -> Right (Just (LazyMember (Right member)))
+
+combineNamedNamespaces
+  :: (String -> LazyMember -> LazyMember -> Either InterpretingError LazyMember)
+  -> NamedNamespace
+  -> NamedNamespace
+  -> NamedNamespace
+combineNamedNamespaces mergeCollision left right = NamedNamespace domain select
+  where
+    domain = langUnion [namedNamespaceKeyDomain left, namedNamespaceKeyDomain right]
+    select key
+      | not (keyInDomain domain key) = Right Nothing
+      | otherwise = do
+          l <- namedNamespaceSelectMember left key
+          r <- namedNamespaceSelectMember right key
+          case (l, r) of
+            (Nothing, m) -> Right m
+            (m, Nothing) -> Right m
+            (Just lMember, Just rMember) -> Just <$> mergeCollision key lMember rMember
+
+appendNamedNamespaces :: NamedNamespace -> NamedNamespace -> NamedNamespace
+appendNamedNamespaces = combineNamedNamespaces $ \key _ _ ->
+  Left (OverlappingNames (NameOverlap (Just key) Nothing))
+
+unionNamedNamespaces
+  :: ([InterpretedValue] -> Either InterpretingError InterpretedValue)
+  -> NamedNamespace
+  -> NamedNamespace
+  -> NamedNamespace
+unionNamedNamespaces combine = combineNamedNamespaces $ \key lMember rMember ->
+  Right $ LazyMember $ do
+    lv <- demandNamedMember lMember
+    rv <- demandNamedMember rMember
+    NamedMember key <$> combine [namedMemberValue lv, namedMemberValue rv]
+
+ordinalProjection
+  :: Ordinal
+  -> (Ordinal -> Either InterpretingError (Maybe NamedMember))
+  -> OrdinalMemberProjection
+ordinalProjection orderType lookupAt =
+  OrdinalSequence orderType (Just . lookupAt)
+
+singletonOrdinalProjection
+  :: Either InterpretingError NamedMember
+  -> OrdinalMemberProjection
+singletonOrdinalProjection member =
+  singletonOrdinalSequence (Just <$> member)
+
+ordinalMemberAt
+  :: OrdinalMemberProjection
+  -> Ordinal
+  -> Either InterpretingError (Maybe NamedMember)
+ordinalMemberAt proj position =
+  maybe (Right Nothing) id (ordinalSequenceValueAt proj position)
+
+mapOrdinalMemberProjection
+  :: (NamedMember -> Either InterpretingError (Maybe NamedMember))
+  -> OrdinalMemberProjection
+  -> OrdinalMemberProjection
+mapOrdinalMemberProjection f =
+  fmap (>>= maybe (Right Nothing) f)
+
+ordinalAvailable :: OrdinalMemberProjection -> OrdinalAvailability
+ordinalAvailable = OrdinalAvailable
+
+ordinalUnavailable :: InterpretingError -> OrdinalAvailability
+ordinalUnavailable = OrdinalUnavailable
+
+requireOrdinalAvailable
+  :: OrdinalAvailability
+  -> Either InterpretingError OrdinalMemberProjection
+requireOrdinalAvailable (OrdinalAvailable proj) = Right proj
+requireOrdinalAvailable (OrdinalUnavailable err) = Left err
+
+appendOrdinalAvailability
+  :: [Either InterpretingError OrdinalAvailability]
+  -> Either InterpretingError OrdinalAvailability
+appendOrdinalAvailability = foldr step (Right mempty)
+  where
+    step left right = do
+      l <- left
+      case l of
+        OrdinalUnavailable err -> Right (OrdinalUnavailable err)
+        OrdinalAvailable lp -> (OrdinalAvailable lp <>) <$> right
+
+makeDeclarationFamilyEnumeration
+  :: Either InterpretingError OrdinalMemberProjection
+  -> Either InterpretingError OrdinalAvailability
+  -> DeclarationFamilyEnumeration
+makeDeclarationFamilyEnumeration = DeclarationFamilyEnumeration
+
+unavailableDeclarationFamilyEnumeration
+  :: InterpretingError
+  -> DeclarationFamilyEnumeration
+unavailableDeclarationFamilyEnumeration err =
+  DeclarationFamilyEnumeration (Left err) (Right (OrdinalUnavailable err))
+
+combineDeclarationFamilyEnumerations
+  :: [DeclarationFamilyEnumeration]
+  -> Maybe DeclarationFamilyEnumeration
+combineDeclarationFamilyEnumerations [] = Nothing
+combineDeclarationFamilyEnumerations enumerations = Just $
+  DeclarationFamilyEnumeration
+    (mconcat <$> traverse familyCollectionProjection enumerations)
+    (appendOrdinalAvailability (map familyOrdinalProjection enumerations))
+
+valueDeclarationFamily :: NamedNamespace -> DependentDeclarationFamily
+valueDeclarationFamily ns = DependentDeclarationFamily Nothing ns Nothing
+
+emptyDependentDeclarationFamily :: DependentDeclarationFamily
+emptyDependentDeclarationFamily = valueDeclarationFamily emptyNamedNamespace
+
+isEmptyDependentDeclarationFamily :: Maybe DependentDeclarationFamily -> Bool
+isEmptyDependentDeclarationFamily Nothing = True
+isEmptyDependentDeclarationFamily (Just family) =
+  isNothing (dependentDeclarationFamilyDeclarations family)
+    && namedNamespaceIsEmpty (dependentDeclarationFamilyNamespace family)
+
+declarationGroupFamily
+  :: DeclarationGroup
+  -> NamedNamespace
+  -> Maybe DeclarationFamilyEnumeration
+  -> DependentDeclarationFamily
+declarationGroupFamily group = DependentDeclarationFamily (Just group)
+
+indexedDeclarationFamily
+  :: [(String, NonEmptyStringLang)]
+  -> (Natural -> Either InterpretingError (Maybe InterpretedValue))
+  -> DependentDeclarationFamily
+indexedDeclarationFamily names lookupAt =
+  DependentDeclarationFamily Nothing ns (Just enumeration)
+  where
+    domain = langUnion (map (nonEmptyLangToLang . snd) names)
+    indexed = indexedSlots names
+    projection = OrdinalSequence (finiteOrdinal (fromIntegral (length names))) $ \position -> do
+      idx <- naturalAtOrdinal position
+      (label, _) <- listSlotAt idx names
+      pure (fmap (NamedMember label) <$> lookupAt idx)
+    enumeration = DeclarationFamilyEnumeration
+      (Right projection)
+      (Right (OrdinalAvailable projection))
+    ns = NamedNamespace domain $ \key ->
+      if not (keyInDomain domain key)
+        then Right Nothing
+        else case [slot | (slot, (_, lang)) <- indexed, keyInDomain (nonEmptyLangToLang lang) key] of
+          [] -> Right Nothing
+          [slot] -> Right $ Just $ LazyMember $ do
+            val <- lookupAt (slotOffset slot) >>= maybe (Left (UnknownIdentifier key)) Right
+            Right (NamedMember key val)
+          _ -> Left (OverlappingNames (NameOverlap (Just key) Nothing))
+
+mapDependentDeclarationFamily
+  :: (NamedMember -> Either InterpretingError (Maybe NamedMember))
+  -> DependentDeclarationFamily
+  -> DependentDeclarationFamily
+mapDependentDeclarationFamily f source = DependentDeclarationFamily
+  Nothing
+  (mapNamedNamespace f (dependentDeclarationFamilyNamespace source))
+  (mapEnum <$> dependentDeclarationFamilyEnumeration source)
+  where
+    mapEnum enumeration = DeclarationFamilyEnumeration
+      (mapOrdinalMemberProjection f <$> familyCollectionProjection enumeration)
+      (fmap mapAvail (familyOrdinalProjection enumeration))
+    mapAvail (OrdinalUnavailable err) = OrdinalUnavailable err
+    mapAvail (OrdinalAvailable proj) = OrdinalAvailable (mapOrdinalMemberProjection f proj)
+
+foldDependentDeclarationFamilies
+  :: (NamedNamespace -> NamedNamespace -> NamedNamespace)
+  -> [Maybe DependentDeclarationFamily]
+  -> Maybe DependentDeclarationFamily
+foldDependentDeclarationFamilies step families =
+  case [dependentDeclarationFamilyNamespace f | Just f <- families] of
+    [] -> Nothing
+    first : rest -> Just (valueDeclarationFamily (foldl' step first rest))
+
+appendDependentDeclarationFamilies
+  :: [Maybe DependentDeclarationFamily]
+  -> Maybe DependentDeclarationFamily
+appendDependentDeclarationFamilies = foldDependentDeclarationFamilies appendNamedNamespaces
+
+unionDependentDeclarationFamilies
+  :: ([InterpretedValue] -> Either InterpretingError InterpretedValue)
+  -> [Maybe DependentDeclarationFamily]
+  -> Maybe DependentDeclarationFamily
+unionDependentDeclarationFamilies combine =
+  foldDependentDeclarationFamilies (unionNamedNamespaces combine)
+
+-- | An argumentative-map specification records which ordered target alternative
+-- matched this source. Fiber access and named projection follow that alternative.
+specificationTargetPresentation
+  :: InterpretedValue
+  -> EvaluatedAtlasMapFederationMember
+  -> InterpretedValue
+specificationTargetPresentation target member =
+  case (interpretedForm target, member) of
+    (ArgumentativeMapForm _ underlying, EvaluatedArgumentativeMapMember _ selected) ->
+      selectedAlternative underlying selected
+    (ArgumentativeMapForm _ underlying, _) -> selectedAlternative underlying member
+    _ -> target
+  where
+    selectedAlternative value witness =
+      case (interpretedForm value, witness) of
+        (EitherForm alternatives, EvaluatedEitherMember side selected) ->
+          selectedAlternative
+            (case side of
+              DatraFalse -> evaluatedEitherLeft alternatives
+              DatraTrue -> evaluatedEitherRight alternatives)
+            selected
+        _ -> value
+
+specifyDependentDeclarationFamily
+  :: (InterpretedValue -> InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+  -> InterpretedValue
+  -> EvaluatedAtlasMapFederationMember
+  -> Maybe DependentDeclarationFamily
+specifyDependentDeclarationFamily specify sourceValue target member =
+  case (mSourceNs, mTargetNs) of
+    (Nothing, Nothing) -> Nothing
+    _ -> Just (valueDeclarationFamily (NamedNamespace domain select))
+  where
+    targetPresentation = specificationTargetPresentation target member
+    mSourceNs = dependentDeclarationFamilyNamespace <$> interpretedDependentDeclarationFamily sourceValue
+    mTargetNs = dependentDeclarationFamilyNamespace <$> interpretedDependentDeclarationFamily targetPresentation
+    domain = langUnion (catMaybes [namedNamespaceKeyDomain <$> mSourceNs, namedNamespaceKeyDomain <$> mTargetNs])
+    targetMap = interpretedMap targetPresentation
+    sourceMap = interpretedMap sourceValue
+
+    -- An assignment or specification target (e.g. @a : Nat := 2@ top-level or
+    -- nested inside a sequential map) specifies against its target type
+    -- annotation (@Nat@), not its default value (@2 ~> Nat@).
+    specificationTargetType val = case interpretedForm val of
+      AssignmentForm spec -> specificationTargetType (evaluatedSpecificationTarget spec)
+      SpecificationForm spec -> specificationTargetType (evaluatedSpecificationTarget spec)
+      _ -> val
+
+    select key
+      | not (keyInDomain domain key) = Right Nothing
+      | otherwise = do
+          src <- maybe (Right Nothing) (`namedNamespaceSelectMember` key) mSourceNs
+          tgt <- maybe (Right Nothing) (`namedNamespaceSelectMember` key) mTargetNs
+          case (src, tgt) of
+            (Just sMember, Just tMember) ->
+              Right $ Just $ LazyMember $ do
+                s <- demandNamedMember sMember
+                t <- demandNamedMember tMember
+                NamedMember key <$> specify (namedMemberValue s) (specificationTargetType (namedMemberValue t))
+            (Just sMember, Nothing) -> Right (Just sMember)
+            (Nothing, Just _) -> selectPositional key
+            (Nothing, Nothing) -> Right Nothing
+
+    selectPositional key =
+      case naturalAtOrdinal (interpretedMapFinalOrderType targetMap) of
+        Nothing -> Right Nothing
+        Just count -> do
+          matches <- concat <$> traverse (matchSlot key) (naturalsBelow count)
+          case matches of
+            [] -> Right Nothing
+            [(index, tMember)] -> Right $ Just $ LazyMember $ do
+              sField <- interpretedMapValueAtChecked sourceMap (finiteOrdinal index)
+                >>= maybe (Left (UnknownIdentifier key)) Right
+              tVal <- demandNamedMember tMember
+              NamedMember key <$> specify sField (specificationTargetType (namedMemberValue tVal))
+            _ -> Left (OverlappingNames (NameOverlap (Just key) Nothing))
+
+    matchSlot key index = do
+      mField <- interpretedMapValueAtChecked targetMap (finiteOrdinal index)
+      case mField >>= interpretedDependentDeclarationFamily of
+        Nothing -> Right []
+        Just fieldFamily -> do
+          matched <- namedNamespaceSelectMember (dependentDeclarationFamilyNamespace fieldFamily) key
+          pure [(index, m) | Just m <- [matched]]
+
+coalizeDependentDeclarationFamily
+  :: DependentDeclarationFamily
+  -> Either InterpretingError (Maybe InterpretedValue)
+coalizeDependentDeclarationFamily family =
+  case dependentDeclarationFamilyEnumeration family of
+    Nothing -> Right Nothing
+    Just enumeration -> do
+      ordinal <- familyOrdinalProjection enumeration
+      chosen <- case ordinal of
+        OrdinalAvailable projection -> pure projection
+        OrdinalUnavailable _ -> familyCollectionProjection enumeration
+      let normalized = enumerateOrdinalProjection chosen
+      pure $ Just $ withDependentDeclarationFamily family $
+        makeCheckedLazyMapValue
+          (ordinalSequenceOrderType normalized)
+          (fmap (fmap namedMemberValue) . ordinalMemberAt normalized)
+
+enumerateOrdinalProjection :: OrdinalMemberProjection -> OrdinalMemberProjection
+enumerateOrdinalProjection source =
+  case naturalAtOrdinal sourceOrder of
+    Just _ -> source
+    Nothing -> OrdinalSequence omega memberAt
+  where
+    sourceOrder = ordinalSequenceOrderType source
+    traversal = ordinalEnumeration sourceOrder
+    memberAt position = do
+      rank <- naturalAtOrdinal position
+      sourcePosition <- ordinalAtEnumerationRank traversal (enumerationRank rank)
+      ordinalSequenceValueAt source sourcePosition

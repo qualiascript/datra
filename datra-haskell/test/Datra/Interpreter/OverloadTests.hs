@@ -10,16 +10,16 @@ import DatraTypes
   )
 import Test.Tasty (TestTree, testGroup)
 
-overloadTests :: TestTree
-overloadTests =
+overloadTests :: StandardLibraryScope -> TestTree
+overloadTests stdScope =
   testGroup "overloading"
-    [ overloadOperatorTests
-    , defaultedFunctionTests
-    , functionBodySpellingTests
+    [ overloadOperatorTests stdScope
+    , defaultedFunctionTests stdScope
+    , functionBodySpellingTests stdScope
     ]
 
-overloadOperatorTests :: TestTree
-overloadOperatorTests =
+overloadOperatorTests :: StandardLibraryScope -> TestTree
+overloadOperatorTests stdScope =
   testGroup "overload operators"
     [ programCase "left overload replaces a default"
         "yield {a? : Nat := 3} << 5"
@@ -112,9 +112,12 @@ overloadOperatorTests =
           ])
         "(true; true; true; true; true; true; true; true)"
     ]
+  where
+    programCase = programCaseIn stdScope
+    programFailureCase = programFailureCaseIn stdScope
 
-defaultedFunctionTests :: TestTree
-defaultedFunctionTests =
+defaultedFunctionTests :: StandardLibraryScope -> TestTree
+defaultedFunctionTests stdScope =
   testGroup "defaulted function arguments"
     [ programCase "unparenthesized my_pow can check a skipped default"
         (unlines
@@ -199,9 +202,12 @@ defaultedFunctionTests =
           ])
         "(true; true)"
     ]
+  where
+    programCase = programCaseIn stdScope
+    programFailureCase = programFailureCaseIn stdScope
 
-functionBodySpellingTests :: TestTree
-functionBodySpellingTests =
+functionBodySpellingTests :: StandardLibraryScope -> TestTree
+functionBodySpellingTests stdScope =
   testGroup "function body spellings"
     [ programCase "inline do yield function body"
         "f := ({n? : Nat} -> Nat do yield n + 1)\nyield f 4"
@@ -251,3 +257,6 @@ functionBodySpellingTests =
           ])
         "()"
     ]
+  where
+    programCase = programCaseIn stdScope
+    programFailureCase = programFailureCaseIn stdScope

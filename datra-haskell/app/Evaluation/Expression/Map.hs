@@ -1,45 +1,35 @@
 -- | Structural map construction used by the expression interpreter.
 module Evaluation.Expression.Map
   ( buildAtlasMapFromValues
-  , ensureMapLevel
+  , buildAtlasExpansionFromValues
   ) where
 
 import DatraLanguage.AST (Expression (..))
 import DatraTypes
-import Numeric.Natural (Natural)
 
 buildAtlasMapFromValues
-  :: (Natural -> [InterpretedValue] -> InterpretedValue)
+  :: (AtlasPageCount -> [InterpretedValue] -> InterpretedValue)
   -> [Expression]
   -> [InterpretedValue]
   -> InterpretedValue
+buildAtlasMapFromValues buildMap [] _ = buildMap emptyAtlasPages []
 buildAtlasMapFromValues buildMap expressions values =
-  let nestingDepths =
-        zipWith expressionNestingDepth expressions values
-      mapDepth
-        | null expressions = 0
-        | otherwise = 1 + maximum nestingDepths
-      cardinality
-        | mapDepth == 0 = 0
-        | otherwise = mapDepth + 1
-  in buildMap cardinality (map (coalizeMapMemberAt cardinality) values)
+  let pageCount = foldr max flatAtlasPages (zipWith expressionPageCount expressions values)
+  in buildMap pageCount (map (coalizeMapMemberAt pageCount) values)
 
-expressionNestingDepth :: Expression -> InterpretedValue -> Natural
-expressionNestingDepth expressionValue value =
-  case expressionValue of
-    AtlasMap _ -> mapNestingDepth
-    MapSequence _ -> mapNestingDepth
-    MapExpansion _ _ -> mapNestingDepth
-    _ -> 0
-  where
-    mapNestingDepth =
-      let cardinality = interpretedMapPageCardinality (interpretedMap value)
-      in if cardinality == 0 then 0 else cardinality - 1
+buildAtlasExpansionFromValues :: [InterpretedValue] -> InterpretedValue
+buildAtlasExpansionFromValues [] = emptyAtlasMap
+buildAtlasExpansionFromValues values =
+  let pageCount = foldr
+        (max . nestAtlasPages . interpretedMapPageCount . interpretedMap)
+        flatAtlasPages
+        values
+  in makeAtlasExpansion pageCount (map (coalizeMapMemberAt pageCount) values)
 
-ensureMapLevel :: Expression -> Expression
-ensureMapLevel expressionValue =
+expressionPageCount :: Expression -> InterpretedValue -> AtlasPageCount
+expressionPageCount expressionValue value =
   case expressionValue of
-    AtlasMap _ -> expressionValue
-    MapSequence _ -> expressionValue
-    MapExpansion _ _ -> expressionValue
-    _ -> AtlasMap [expressionValue]
+    AtlasMap _ -> nestAtlasPages (interpretedMapPageCount (interpretedMap value))
+    MapSequence _ -> nestAtlasPages (interpretedMapPageCount (interpretedMap value))
+    MapExpansion _ _ -> nestAtlasPages (interpretedMapPageCount (interpretedMap value))
+    _ -> flatAtlasPages

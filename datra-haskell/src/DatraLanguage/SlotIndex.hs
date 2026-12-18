@@ -5,12 +5,14 @@
 -- non-empty spans, preventing domain mixups and centralizing safe indexing.
 module DatraLanguage.SlotIndex
   ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, slotOffset, slotDelta
+  , slotFromNatural, slotFromInteger
   , slotSpanStart, slotSpanEnd, makeSlotSpan, slotSpanCovers, subSlotSpan
-  , indexedSlots, listSlotAt, matchingSlotIndices
+  , indexedSlots, listSlotAt, replaceSlotAt, zipExact, matchingSlotIndices
   ) where
 
 import Data.List (genericDrop)
 import Data.Maybe (listToMaybe)
+import Numeric.Natural (Natural)
 
 newtype SlotIndex tag = SlotIndex Int
   deriving stock (Eq, Ord, Show)
@@ -33,6 +35,16 @@ advanceSlot delta (SlotIndex n) = SlotIndex (n + max 0 delta)
 
 slotOffset :: Integral n => SlotIndex tag -> n
 slotOffset (SlotIndex n) = fromIntegral n
+
+slotFromNatural :: Natural -> SlotIndex tag
+slotFromNatural n
+  | toInteger n > toInteger (maxBound :: Int) = SlotIndex maxBound
+  | otherwise = SlotIndex (fromIntegral n)
+
+slotFromInteger :: Integer -> Maybe (SlotIndex tag)
+slotFromInteger n
+  | n < 0 || n > toInteger (maxBound :: Int) = Nothing
+  | otherwise = Just (SlotIndex (fromIntegral n))
 
 slotDelta :: SlotIndex tag -> SlotIndex tag -> Maybe Int
 slotDelta (SlotIndex start) (SlotIndex end)
@@ -62,6 +74,16 @@ listSlotAt :: Integral n => n -> [a] -> Maybe a
 listSlotAt idx xs
   | idx < 0 = Nothing
   | otherwise = listToMaybe (genericDrop idx xs)
+
+replaceSlotAt :: Natural -> a -> [a] -> [a]
+replaceSlotAt _ _ [] = []
+replaceSlotAt 0 replacement (_ : rest) = replacement : rest
+replaceSlotAt idx replacement (item : rest) = item : replaceSlotAt (idx - 1) replacement rest
+
+zipExact :: [a] -> [b] -> Maybe [(a, b)]
+zipExact [] [] = Just []
+zipExact (x : xs) (y : ys) = ((x, y) :) <$> zipExact xs ys
+zipExact _ _ = Nothing
 
 matchingSlotIndices :: (a -> Bool) -> [a] -> [SlotIndex tag]
 matchingSlotIndices predicate items =
