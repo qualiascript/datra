@@ -24,13 +24,16 @@ module Evaluation.Scope
   , scopedDeclarationHasNoCaptures
   , dependentDeclarationLayer
   , reserveDeclarationOccurrences
-  , dependentDeclarationsForValue
-  , openDeclarationProvider
+  , scopedDeclarationGroupForValue
+  , dependentDeclarationFamilyLayerContent
+  , openIsolatedProvider
   , dependentDeclarationFamilyValue
   , dependentDeclarationCandidates
   , declarationBranchSkeletonLang
+  , declarationGroupSkeletonLang
   , identifierHeadAcceptsName
   , declarationAcceptsName
+  , layerExposesName
   , scopeHasDeclarationName
   , sourceDependentDeclarationBinding
   , bindBinderName
@@ -39,8 +42,9 @@ module Evaluation.Scope
   , evaluatedDependentDeclarationBinding
   , extendDependentDeclarations
   , extendImportedDependentDeclarations
-  , replaceDependentDeclarationLayer
-  , rootScope
+  , extendImportedLayerContent
+  , isolatedScopeAt
+  , declarationGroupScope
   , scopeEvaluationIdentity
   , scopeChildEvaluationIdentity
   , enterScope
@@ -52,6 +56,10 @@ module Evaluation.Scope
 
 import Control.Applicative ((<|>))
 import DatraLanguage.AST
+import DatraLanguage.ContextualDeclaration
+  ( contextualSurfaceDeclaration
+  , contextualSurfaceName
+  )
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
   , dependentDeclarationBranchHead
@@ -59,12 +67,11 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationHeadBranches
   , identifierExpressionBranches
   )
+import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraLanguage.IdentifierExpression (mapIdentifierExpression)
 import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
 import Data.List (find)
-import Data.Maybe (isNothing)
 import DatraTypes
-import DatraTypes.Contextual (emptyScopeContextualLevels)
 import DatraTypes.Scope
 import DatraTypes.Scope.Protection
 import DatraTypes.Strings qualified as Strings
@@ -122,13 +129,12 @@ scopeDependentDeclarationBranches
 scopeDependentDeclarationBranches = go 0 . scopeDependentDeclarationLayers
   where
     go _ [] = []
-    go depth (layer : outer) = case dependentDeclarationLayerProvider layer of
-      Nothing -> branchesInLayer Nothing layer <> go depth outer
-      Just _ -> branchesInLayer (Just depth) layer <> go (depth + 1) outer
+    go depth (layer : outer) = case layer of
+      OpenedProviderLayer _ group -> branchesInGroup (Just depth) group <> go (depth + 1) outer
+      _ -> maybe [] (branchesInGroup Nothing) (layerDeclarationGroup layer) <> go depth outer
 
-branchesInLayer :: Maybe Natural -> DependentDeclarationLayer -> [ScopedDependentDeclarationBranch]
-branchesInLayer depth layer = concatMap (uncurry (branchesOf depth))
-  (declarationGroupEntries (dependentDeclarationLayerGroup layer))
+branchesInGroup :: Maybe Natural -> DeclarationGroup -> [ScopedDependentDeclarationBranch]
+branchesInGroup depth = concatMap (uncurry (branchesOf depth)) . declarationGroupEntries
 
 branchesOf
   :: Maybe Natural
@@ -138,6 +144,7 @@ branchesOf
 branchesOf provider scoped evidence = case scopedDependentDeclarationImplementation scoped of
   DeclarationCaptureParameter -> []
   BoundDeclarationSyntax {} -> []
+  ContextualSurfaceBinding {} -> []
   BoundEvaluatedValue names _
     | Nothing <- Strings.nonEmptyLangSingleLiteral names -> []
   _ -> map (\branch -> ScopedDependentDeclarationBranch scoped branch provider evidence)
@@ -163,9 +170,8 @@ resolveLocalDeclarationBranch scope branch@(ScopedDependentDeclarationBranch sco
 
 scopeLocalDeclarationEntries :: Scope -> [(ScopedDependentDeclaration, Maybe DeclarationNameEvidence)]
 scopeLocalDeclarationEntries scope = concat
-  [ declarationGroupEntries (dependentDeclarationLayerGroup layer)
-  | layer <- scopeDependentDeclarationLayers scope
-  , dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer
+  [ declarationGroupEntries group
+  | LocalDeclarationLayer group <- scopeDependentDeclarationLayers scope
   ]
 
 scopeLocalDeclarationMembers :: Scope -> [ScopedDependentDeclaration]
@@ -215,9 +221,8 @@ openedDeclarationProviderAt :: Natural -> Scope -> Maybe OpenedDeclarationProvid
 openedDeclarationProviderAt depth scope = listSlotAt depth providers
   where
     providers =
-      [ OpenedDeclarationProvider identity (dependentDeclarationLayerGroup layer)
-      | layer <- scopeDependentDeclarationLayers scope
-      , Just identity <- [dependentDeclarationLayerProvider layer]
+      [ OpenedDeclarationProvider identity group
+      | OpenedProviderLayer identity group <- scopeDependentDeclarationLayers scope
       ] <> scopeRetainedDeclarationProviders scope
 
 scopedDependentDeclarationScope :: ScopedDependentDeclaration -> Scope
@@ -236,6 +241,7 @@ scopedDependentDeclarationValue scoped = case
   SourceDependentDeclarationImplementation implementation ->
     Just (declaration implementation)
   BoundDeclarationSyntax _ _ implementation -> Just (declaration implementation)
+  ContextualSurfaceBinding role _ -> Just (contextualSurfaceDeclaration role)
   EvaluatedDependentDeclarationImplementation _ -> Nothing
   BoundEvaluatedValue {} -> Nothing
   DeclarationCaptureParameter -> Nothing
@@ -267,6 +273,7 @@ scopedDependentDeclarationEvaluatedImplementation scoped = case
     scopedDependentDeclarationImplementation scoped of
   EvaluatedDependentDeclarationImplementation evaluated -> Just evaluated
   BoundEvaluatedValue _ value -> Just (InterpretedDependentDeclarationValue value)
+  ContextualSurfaceBinding {} -> Nothing
   SourceDependentDeclarationImplementation _ -> Nothing
   DeclarationCaptureParameter -> Nothing
   BoundDeclarationSyntax {} -> Nothing
@@ -299,6 +306,7 @@ scopedDependentDeclarationIsCanonicalValue scoped
       EvaluatedDependentDeclarationImplementation
           (NativeDependentDeclarationHook _) -> False
       BoundEvaluatedValue {} -> False
+      ContextualSurfaceBinding {} -> False
       DeclarationCaptureParameter -> False
       BoundDeclarationSyntax {} -> False
 
@@ -316,8 +324,7 @@ scopedDeclarationHasNoCaptures scoped =
 dependentDeclarationLayer
   :: DeclarationGroup
   -> DependentDeclarationLayer
-dependentDeclarationLayer =
-  DependentDeclarationLayer LocalDeclarationLayer Nothing Nothing
+dependentDeclarationLayer = LocalDeclarationLayer
 
 reserveDeclarationOccurrences :: [a] -> Scope -> (Scope, [(DeclarationOccurrence, a)])
 reserveDeclarationOccurrences items scope =
@@ -330,18 +337,17 @@ reserveDeclarationOccurrences items scope =
     owner = scopeActivationLabel (scopeActivation scope)
     first = scopeNextDeclarationSlot scope
 
-extendImportedDeclarationLayer
+extendImportedLayerContent
   :: DeclarationLayerImportPolicy
-  -> Maybe EvaluationIdentity
-  -> DeclarationGroup
+  -> DependentDeclarationLayerContent
   -> Scope
   -> Scope
-extendImportedDeclarationLayer _ provider declarations scope
-  | isNothing provider, null (declarationGroupMembers declarations) = scope
-extendImportedDeclarationLayer policy provider declarations scope = scope
-  { scopeDependentDeclarationLayers =
-      DependentDeclarationLayer policy Nothing provider declarations
-        : scopeDependentDeclarationLayers scope }
+extendImportedLayerContent policy content scope
+  | layerContentIsEmpty content = scope
+  | otherwise = scope
+      { scopeDependentDeclarationLayers =
+          ImportedLayer policy content : scopeDependentDeclarationLayers scope
+      }
 
 dependentDeclarationCandidates
   :: String
@@ -361,6 +367,23 @@ declarationBranchSkeletonLang parts =
     | part <- parts
     ]
 
+declarationGroupSkeletonLang :: DeclarationGroup -> Strings.StringLang
+declarationGroupSkeletonLang group = Strings.langUnion
+  [ entryLang scoped
+  | scoped <- declarationGroupMembers group
+  ]
+  where
+    entryLang scoped = case scopedDependentDeclarationImplementation scoped of
+      BoundEvaluatedValue names _ -> Strings.nonEmptyLangToLang names
+      BoundDeclarationSyntax names _ _ -> Strings.nonEmptyLangToLang names
+      ContextualSurfaceBinding role _ ->
+        maybe Strings.langEmpty Strings.langLiteral
+          (Strings.nonEmptyFromText (contextualSurfaceName role))
+      _ -> Strings.langUnion
+        [ declarationBranchSkeletonLang (NonEmpty.toList branch)
+        | branch <- scopedIdentifierBranches scoped
+        ]
+
 identifierHeadAcceptsName :: String -> IdentifierExpression Expression -> Bool
 identifierHeadAcceptsName name headExpression =
   case Strings.nonEmptyFromText name of
@@ -375,8 +398,15 @@ declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
 declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
   BoundEvaluatedValue names _ -> identifierMember name names
   BoundDeclarationSyntax names _ _ -> identifierMember name names
+  ContextualSurfaceBinding role _ -> name == contextualSurfaceName role
   _ -> identifierHeadAcceptsName name
     (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))
+
+-- | Single visibility rule across direct lookup, @~@ lookup, and canonical
+-- presentation: local layers expose all names (including local @_private@),
+-- while opened and imported layers expose only public names.
+layerExposesName :: DependentDeclarationLayer -> String -> Bool
+layerExposesName layer name = layerIsLocal layer || not (isPrivateIdentifier name)
 
 scopeHasDeclarationName :: String -> Scope -> Bool
 scopeHasDeclarationName name =
@@ -446,9 +476,19 @@ evaluatedDependentDeclarationBinding declaration = DependentDeclarationBinding
   }
 
 extendDependentDeclarations :: [DependentDeclarationBinding] -> Scope -> Scope
-extendDependentDeclarations [] scope = scope
-extendDependentDeclarations declarations scope =
-  installLocalDeclarationLayer Nothing declarations scope
+extendDependentDeclarations [] parent = parent
+extendDependentDeclarations declarations parent = scope
+  where
+    (allocated, allocatedDeclarations) = reserveDeclarationOccurrences declarations parent
+    scope = allocated
+      { scopeDependentDeclarationLayers =
+          LocalDeclarationLayer (UncheckedDeclarations members)
+            : scopeDependentDeclarationLayers parent
+      }
+    members =
+      [ ScopedDependentDeclaration occ scope declaration
+      | (occ, declaration) <- allocatedDeclarations
+      ]
 
 extendImportedDependentDeclarations
   :: DeclarationLayerImportPolicy
@@ -456,50 +496,29 @@ extendImportedDependentDeclarations
   -> Scope
   -> Scope
 extendImportedDependentDeclarations policy =
-  extendImportedDeclarationLayer policy Nothing
+  extendImportedLayerContent policy . DeclarationGroupLayer
 
-extendOpenedDependentDeclarations
-  :: DeclarationGroup -> Scope -> Scope
-extendOpenedDependentDeclarations declarations scope =
-  extendImportedDeclarationLayer PreferentialImport
-    (Just (scopeEvaluationIdentity scope)) declarations scope
-
-replaceDependentDeclarationLayer
-  :: DeclarationLayerIdentity
-  -> [DependentDeclarationBinding]
-  -> Scope
-  -> Scope
-replaceDependentDeclarationLayer identity =
-  installLocalDeclarationLayer (Just identity)
-
-installLocalDeclarationLayer
-  :: Maybe DeclarationLayerIdentity
-  -> [DependentDeclarationBinding]
-  -> Scope
-  -> Scope
-installLocalDeclarationLayer identity declarations parent = scope
-  where
-    (allocated, allocatedDeclarations) = reserveDeclarationOccurrences declarations parent
-    scope = allocated
-      { scopeDependentDeclarationLayers = layer : remainingLayers }
-    layer = DependentDeclarationLayer LocalDeclarationLayer identity Nothing (UncheckedDeclarations members)
-    members =
-      [ ScopedDependentDeclaration occ scope declaration
-      | (occ, declaration) <- allocatedDeclarations
-      ]
-    remainingLayers = case identity of
-      Nothing -> scopeDependentDeclarationLayers parent
-      Just owned -> filter ((/= Just owned) . dependentDeclarationLayerIdentity)
-        (scopeDependentDeclarationLayers parent)
-
-rootScope :: Scope
-rootScope = Scope
+emptySeedScope :: Scope
+emptySeedScope = Scope
   { scopeDependentDeclarationLayers = []
   , scopeRetainedDeclarationProviders = []
-  , scopeContextualLevels = emptyScopeContextualLevels
   , scopeActivation = initialScopeActivation
   , scopeNextDeclarationSlot = 0
   , scopeHandoff = Nothing
+  }
+
+-- | Fresh isolated scope anchored at an explicit 'EvaluationIdentity' (used
+-- for standalone family construction and bootstrapping 'DatraHost').
+isolatedScopeAt :: EvaluationIdentity -> Scope
+isolatedScopeAt identity = emptySeedScope
+  { scopeActivation = enterScopeActivation identity initialScopeActivation }
+
+-- | Isolated single-layer scope holding one 'DeclarationGroup' (used for
+-- syntax candidate enumeration on @provider@(body)@ and demand matching).
+declarationGroupScope :: DeclarationGroup -> Scope
+declarationGroupScope group = emptySeedScope
+  { scopeDependentDeclarationLayers =
+      [OpenedProviderLayer rootEvaluationIdentity group]
   }
 
 scopeEvaluationIdentity :: Scope -> EvaluationIdentity
@@ -519,7 +538,6 @@ enterScope
 enterScope identity decide parent = Scope
   { scopeDependentDeclarationLayers = scopeDependentDeclarationLayers parent
   , scopeRetainedDeclarationProviders = scopeRetainedDeclarationProviders parent
-  , scopeContextualLevels = scopeContextualLevels parent
   , scopeActivation = enterScopeActivation identity (scopeActivation parent)
   , scopeNextDeclarationSlot = 0
   , scopeHandoff = Just (ScopeHandoff (scopeActivation parent) decide)
@@ -564,36 +582,45 @@ scopeProtectedValues scope =
   , valueIsScopeProtected value
   ]
 
--- | The one value-level scope-opening boundary. A value is openable exactly
--- when it carries the declaration-family capability produced by @this@ (or a
--- value-preserving projection of it). Its entries already retain their scopes.
-dependentDeclarationsForValue
-  :: InterpretedValue
-  -> Either InterpretingError DeclarationGroup
-dependentDeclarationsForValue value =
-  maybe
-    (Left (NamedAccessFailed NamedFieldMapNotInspectable))
-    (Right . dependentDeclarationFamilyDeclarations)
-    (interpretedDependentDeclarationFamily value)
+-- | Extract the lexical 'DeclarationGroup' required by syntax qualification
+-- (@provider@(body)@) and module preparation.
+scopedDeclarationGroupForValue :: InterpretedValue -> Maybe DeclarationGroup
+scopedDeclarationGroupForValue value =
+  interpretedDependentDeclarationFamily value >>= dependentDeclarationFamilyDeclarations
 
-openDeclarationProvider :: InterpretedValue -> Scope -> Either InterpretingError Scope
-openDeclarationProvider value scope = do
-  declarations <- dependentDeclarationsForValue value
-  pure (extendOpenedDependentDeclarations declarations scope)
+-- | Project any value's 'DependentDeclarationFamily' into a layer content for
+-- @with@ imports (non-family values project to an empty namespace).
+dependentDeclarationFamilyLayerContent :: InterpretedValue -> DependentDeclarationLayerContent
+dependentDeclarationFamilyLayerContent value =
+  case interpretedDependentDeclarationFamily value of
+    Nothing -> ValueNamespaceLayer emptyNamedNamespace
+    Just family -> case dependentDeclarationFamilyDeclarations family of
+      Just group -> DeclarationGroupLayer group
+      Nothing -> ValueNamespaceLayer (dependentDeclarationFamilyNamespace family)
+
+-- | Isolated namespace projection for @source.body@ (@a.b === a.(b)@): drops
+-- all ambient lexical, contextual, and imported layers while preserving the
+-- caller's activation and handoff policy for @^T@ protection.
+openIsolatedProvider :: InterpretedValue -> Scope -> Scope
+openIsolatedProvider value scope = scope
+  { scopeDependentDeclarationLayers = openedLayers
+  , scopeRetainedDeclarationProviders = []
+  , scopeNextDeclarationSlot = 0
+  }
+  where
+    openedLayers = case interpretedDependentDeclarationFamily value of
+      Nothing -> []
+      Just family -> case dependentDeclarationFamilyDeclarations family of
+        Just group -> [OpenedProviderLayer (scopeEvaluationIdentity scope) group]
+        Nothing ->
+          let content = ValueNamespaceLayer (dependentDeclarationFamilyNamespace family)
+          in [ImportedLayer PreferentialImport content | not (layerContentIsEmpty content)]
 
 -- | Construct the ordinary Datra value carried by a complete declaration
--- family. The family remains the authority and the named projection stays
--- lazy; constructing contextual @this@ must not enumerate declarations or
--- evaluate their capture schemas. Consumers that explicitly need a manifest
--- can coalize the attached named view at that boundary.
+-- family without forcing declarations or capture schemas.
 dependentDeclarationFamilyValue
   :: DependentDeclarationFamily
-  -> Either InterpretingError InterpretedValue
+  -> InterpretedValue
 dependentDeclarationFamilyValue family =
-  case dependentDeclarationFamilyNamedView family of
-    Nothing -> Right (attach (makeAtlasMap 0 []))
-    Just view -> Right
-      (attach (withNamedMapView view (makeAtlasMap 0 [])))
-  where
-    attach = withDependentDeclarationFamily family
+  withDependentDeclarationFamily family (makeAtlasMap 0 [])
 

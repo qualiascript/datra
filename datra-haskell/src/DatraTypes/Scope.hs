@@ -1,16 +1,18 @@
 module DatraTypes.Scope
   ( Scope (..)
   , ScopeHandoff (..)
-  , ContextualLevel (..)
-  , ScopeContextualLevels (..)
   , DependentDeclarationImplementation (..)
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
   , DeclarationLayerImportPolicy (..)
-  , DeclarationLayerIdentity (..)
+  , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)
   , OpenedDeclarationProvider (..)
+  , layerDeclarationGroup
+  , layerContent
+  , layerIsLocal
+  , layerContentIsEmpty
   , dependentDeclarationLayerMembers
   , DeclarationGroup (..)
   , declarationGroupMembers
@@ -20,16 +22,18 @@ module DatraTypes.Scope
 import Evaluation.Value
   ( Scope (..)
   , ScopeHandoff (..)
-  , ContextualLevel (..)
-  , ScopeContextualLevels (..)
   , DependentDeclarationImplementation (..)
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
   , DeclarationLayerImportPolicy (..)
-  , DeclarationLayerIdentity (..)
+  , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)
   , OpenedDeclarationProvider (..)
+  , layerDeclarationGroup
+  , layerContent
+  , layerIsLocal
+  , layerContentIsEmpty
   , dependentDeclarationLayerMembers
   , DeclarationGroup (..)
   , declarationGroupMembers

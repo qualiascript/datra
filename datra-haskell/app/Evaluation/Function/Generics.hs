@@ -287,44 +287,40 @@ genericFunctionCoalizedMapView
       bound <- evaluateGenericBound evaluate
         (childEvaluationIdentity (fromIntegral (length selected)) identity)
         captured resolving selectedScope binder
-      case namedMapViewForValue bound of
-        Just sourceView -> Just <$> coalizePreferredNamedMapView
-          (mapNamedView selected binder remaining bound sourceView)
-        Nothing -> case ordinalIndexedValueFamily bound of
+      case interpretedDependentDeclarationFamily bound of
+        Just sourceFamily
+          | Just sourceEnum <- dependentDeclarationFamilyEnumeration sourceFamily ->
+              let (mappedFamily, mappedEnum) = mapFamily selected binder remaining bound sourceFamily sourceEnum
+              in Just <$> coalizePreferredEnumeration mappedFamily mappedEnum
+        _ -> case ordinalIndexedValueFamily bound of
           Nothing -> pure Nothing
           Just family -> pure (Just (makeCheckedLazyMapValue
             (ordinalIndexedFamilyOrderType family)
             (\position -> ordinalIndexedFamilyValueAt family position >>= maybe (Right Nothing)
               (\witness -> build ((genericBinderPosition binder, witness) : selected) remaining))))
 
-    mapNamedView selected binder remaining bound sourceView =
-      NamedMapView (NamedMapProjection
-        (mapOrdinalProjection
-          <$> namedProjectionCollection sourceProjection)
-        (mapAvailability <$> namedProjectionOrdinalAvailability sourceProjection)
-        (fmap (fmap Right) . mapMemberByName selected binder remaining bound sourceView))
+    mapFamily selected binder remaining bound sourceFamily sourceEnum =
+      (DependentDeclarationFamily Nothing mappedNs (Just mappedEnum), mappedEnum)
       where
-        sourceProjection = namedMapProjection sourceView
-        mapAvailability availability = case availability of
-          NamedMapOrdinalAvailable projection ->
-            NamedMapOrdinalAvailable (mapOrdinalProjection projection)
-          NamedMapOrdinalUnavailable _ -> availability
-        mapOrdinalProjection sourceOrdinal = NamedMapOrdinalProjection
-          (namedOrdinalProjectionOrderType sourceOrdinal)
+        sourceNs = dependentDeclarationFamilyNamespace sourceFamily
+        mappedNs = NamedNamespace (namedNamespaceKeyDomain sourceNs) $ \name -> do
+          matched <- namedNamespaceSelectMember sourceNs name
+          case matched of
+            Nothing -> Right Nothing
+            Just demandSource -> case demandSource >>= mapNamedMember selected binder remaining bound of
+              Left failure -> Right (Just (Left failure))
+              Right Nothing -> Right Nothing
+              Right (Just member) -> Right (Just (Right member))
+        mappedEnum = DeclarationFamilyEnumeration
+          (mapOrdinalProjection <$> familyCollectionProjection sourceEnum)
+          (fmap (fmap mapOrdinalProjection) (familyOrdinalProjection sourceEnum))
+        mapOrdinalProjection sourceOrdinal = OrdinalMemberProjection
+          (ordinalMemberOrderType sourceOrdinal)
           (\position -> do
-            sourceMember <-
-              namedOrdinalProjectionMemberAt sourceOrdinal position
+            sourceMember <- ordinalMemberAt sourceOrdinal position
             case sourceMember of
               Nothing -> Right Nothing
-              Just member -> mapNamedMember
-                selected binder remaining bound member)
-
-    mapMemberByName selected binder remaining bound sourceView name = do
-      sourceMember <- namedMapMemberByName sourceView name
-      case sourceMember of
-        Nothing -> Right Nothing
-        Just member -> mapNamedMember
-          selected binder remaining bound member
+              Just member -> mapNamedMember selected binder remaining bound member)
 
     mapNamedMember selected binder remaining bound member = do
       witness <- case dependentSumElementType bound of

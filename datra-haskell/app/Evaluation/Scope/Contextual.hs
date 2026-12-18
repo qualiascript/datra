@@ -1,43 +1,58 @@
--- | Install, inspect, and isolate the ordinary declarations for contextual levels.
+-- | Install and isolate unmarked contextual bindings (@this@/@_this@, @it@/@_it@)
+-- as ordinary 'LocalDeclarationLayer' declarations whose depth chains directly
+-- through 'ContextualFunctionSource'.
 module Evaluation.Scope.Contextual
   ( extendContextualScope
   , extendConstantContextualScope
   , isolateContextualScope
   ) where
 
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
-import DatraLanguage.AST
-  ( DeclarationModifier (DeclarationDef, DeclarationRule)
-  , literalIdentifierExpression
-  )
+import Data.List (find)
+import Data.Maybe (catMaybes)
+import DatraLanguage.AST (literalIdentifierExpression)
 import DatraLanguage.ContextualDeclaration
-import DatraLanguage.SlotIndex (listSlotAt)
+import DatraLanguage.SlotIndex
+  ( nextSlot
+  , prevSlot
+  , slotFromInteger
+  , slotOffset
+  , zeroSlot
+  )
 import DatraTypes
-import DatraTypes.Contextual
 import DatraTypes.Scope
 import Evaluation.Scope
-  ( replaceDependentDeclarationLayer
-  , sourceDependentDeclarationBinding
+  ( extendDependentDeclarations
+  , scopedDependentDeclarationImplementation
   )
 
-contextualLayerRole :: DependentDeclarationLayer -> Maybe ContextualRole
-contextualLayerRole layer = case dependentDeclarationLayerIdentity layer of
-  Just (ContextualDeclarationLayer role) -> Just role
-  Nothing -> Nothing
-
-isContextualLayer :: DependentDeclarationLayer -> Bool
-isContextualLayer = isJust . contextualLayerRole
-
--- | Drop ambient user declarations while retaining contextual layers and
--- attaching closed opened-provider groups for closed-block replay.
+-- | Drop ambient user declarations while retaining the latest contextual
+-- bindings for closed-block replay.
 isolateContextualScope :: [OpenedDeclarationProvider] -> Scope -> Scope
 isolateContextualScope providers scope = scope
   { scopeDependentDeclarationLayers =
-      filter isContextualLayer (scopeDependentDeclarationLayers scope)
+      [LocalDeclarationLayer (UncheckedDeclarations kept) | not (null kept)]
   , scopeRetainedDeclarationProviders = providers
   }
+  where
+    locals =
+      [ scoped
+      | LocalDeclarationLayer group <- scopeDependentDeclarationLayers scope
+      , scoped <- declarationGroupMembers group
+      ]
+    kept = concatMap latestRole [minBound .. maxBound]
+    latestRole role = catMaybes
+      [ find (isContextualPrivate role) locals
+      , find (isContextualSurface role) locals
+      ]
+    isContextualPrivate role scoped =
+      case scopedDependentDeclarationImplementation scoped of
+        BoundEvaluatedValue _ val ->
+          fmap fst (contextualFunctionInfo val) == Just role
+        _ -> False
+    isContextualSurface role scoped =
+      case scopedDependentDeclarationImplementation scoped of
+        ContextualSurfaceBinding r _ -> r == role
+        _ -> False
 
 extendContextualScope
   :: ContextualRole
@@ -45,25 +60,23 @@ extendContextualScope
   -> Scope
   -> Scope
 extendContextualScope role value parent =
-  let level = ContextualLevel value
-      levels = level :| contextualLevelsFor role
-        (scopeContextualLevels parent)
+  let prev = findContextualFunction role parent
+      maxDepth = maybe zeroSlot (nextSlot . fst) prev
+      privateLang = either (error . show) id (simpleIdentifierNameLang (contextualIdentifier role))
       private = DependentDeclarationBinding
         { dependentDeclarationBindingHead = literalIdentifierExpression (contextualIdentifier role)
-        , dependentDeclarationBindingModifiers = [DeclarationRule, DeclarationDef]
+        , dependentDeclarationBindingModifiers = []
         , dependentDeclarationBindingImplementation =
-            EvaluatedDependentDeclarationImplementation
-              (InterpretedDependentDeclarationValue (contextualFunction role levels))
+            BoundEvaluatedValue privateLang
+              (contextualFunction role maxDepth value (snd <$> prev))
         }
-      surface = sourceDependentDeclarationBinding
-        (contextualSurfaceDeclaration role)
-      withLevel = parent
-        { scopeContextualLevels = prependContextualLevel role level
-            (scopeContextualLevels parent) }
-  in replaceDependentDeclarationLayer
-      (ContextualDeclarationLayer role)
-      [private, surface]
-      withLevel
+      surface = DependentDeclarationBinding
+        { dependentDeclarationBindingHead = literalIdentifierExpression (contextualSurfaceIdentifier role)
+        , dependentDeclarationBindingModifiers = []
+        , dependentDeclarationBindingImplementation =
+            ContextualSurfaceBinding role value
+        }
+  in extendDependentDeclarations [private, surface] parent
 
 extendConstantContextualScope
   :: ContextualRole
@@ -73,19 +86,40 @@ extendConstantContextualScope
 extendConstantContextualScope role value =
   extendContextualScope role (Right value)
 
--- | A contextual function has the exact valued-natural domain of its
--- available same-kind lexical levels. @_this n@ and @_it n@ lower inside the
--- native closure to @_inner_this @ n@ and @_inner_it @ n@ respectively.
+findContextualFunction
+  :: ContextualRole
+  -> Scope
+  -> Maybe (ContextualDepth, EvaluatedFunction)
+findContextualFunction role scope =
+  case [ (depth, fn)
+       | LocalDeclarationLayer group <- scopeDependentDeclarationLayers scope
+       , scoped <- declarationGroupMembers group
+       , BoundEvaluatedValue _ val <- [scopedDependentDeclarationImplementation scoped]
+       , Just fn <- [interpretedFunction val]
+       , Just (r, depth) <- [functionSource fn >>= functionSourceContextual]
+       , r == role
+       ] of
+    found : _ -> Just found
+    [] -> Nothing
+
+contextualFunctionInfo :: InterpretedValue -> Maybe (ContextualRole, ContextualDepth)
+contextualFunctionInfo val =
+  interpretedFunction val >>= functionSource >>= functionSourceContextual
+
+-- | A contextual accessor has domain @0 .. maxDepth@ and chains depth @n > 0@
+-- lazily to its enclosing contextual function without storing a parallel stack.
 contextualFunction
   :: ContextualRole
-  -> NonEmpty ContextualLevel
+  -> ContextualDepth
+  -> Either InterpretingError InterpretedValue
+  -> Maybe EvaluatedFunction
   -> InterpretedValue
-contextualFunction role retainedLevels =
+contextualFunction role maxDepth currentValue prevFn =
   makeFunctionValue (EvaluatedFunction
     domain
     anyTypeValue
     Nothing
-    Nothing
+    (Just signatureSource)
     []
     signatureSource
     (Just prepare')
@@ -94,37 +128,24 @@ contextualFunction role retainedLevels =
     Nothing
     Nothing)
   where
-    prepare' = prepare schema
-    levels = NonEmpty.toList retainedLevels
     domain = either (const anyTypeValue) id
-      (valuedNaturalRangeValue 0 maximumDepth)
+      (valuedNaturalRangeValue 0 (slotOffset maxDepth))
     schema = argumentSlotSchema Nothing False domain (Just (naturalValue 0))
-    maximumDepth = fromIntegral (length levels - 1)
-    signatureSource = contextualFunctionSource role maximumDepth
+    signatureSource = contextualFunctionSource role maxDepth
 
-    -- The surface spelling has no holes and therefore supplies the empty map.
-    -- Contextual depth zero is the function's ordinary default; explicit
-    -- @_this n@ and @_it n@ calls overload that default with @n@.
-    prepare selectedSchema supplied = do
-      (depth, bindings) <- overloadArgumentSchemaComplete selectedSchema supplied
+    prepare' supplied = do
+      (depth, bindings) <- overloadArgumentSchemaComplete schema supplied
       pure (PreparedFunctionArgument supplied depth (MatchedArgumentBindings [] bindings) Nothing)
 
-    invoke _ _ prepared = do
-      depth <- requireFiniteInteger
-        (functionPreparedArgument prepared)
-      value <- accessContextualLevels depth levels
-      pure (EvaluatedFunctionInvocation value Nothing)
+    invoke ident activation prepared = do
+      depthInt <- requireFiniteInteger (functionPreparedArgument prepared)
+      depth <- maybe unavailable Right (slotFromInteger depthInt)
+      case prevSlot depth of
+        Nothing -> (\v -> EvaluatedFunctionInvocation v Nothing) <$> currentValue
+        Just parentDepth -> case prevFn >>= functionInvoke of
+          Just invokeParent ->
+            let arg = naturalValue (slotOffset parentDepth)
+            in invokeParent ident activation (PreparedFunctionArgument arg arg mempty Nothing)
+          Nothing -> unavailable
 
--- | Access the closure-local @_inner_this@ or @_inner_it@ map without forcing
--- unrelated recursive levels.
-accessContextualLevels
-  :: Integer
-  -> [ContextualLevel]
-  -> Either InterpretingError InterpretedValue
-accessContextualLevels depth levels
-  | depth < 0 = unavailable
-  | Just (ContextualLevel value) <- listSlotAt depth levels = value
-  | otherwise = unavailable
-  where
-    unavailable = Left
-      (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    unavailable = Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)

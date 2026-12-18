@@ -7,6 +7,7 @@ module DatraTypes.FunctionSource
   , parseNaturalFunctionSource
   , integerRangeFunctionSource
   , contextualFunctionSource
+  , functionSourceContextual
   , unresolvedFunctionSource
   , applyFunctionSource
   , specifyFunctionSource
@@ -20,11 +21,10 @@ import DatraLanguage.AST
   , Expression (..)
   , normalizeExpression
   )
-import DatraLanguage.ContextualRole (ContextualRole)
+import DatraLanguage.ContextualRole (ContextualDepth, ContextualRole)
 import DatraTypes.ClosedExpression
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import Evaluation.DatraType (IntegerRangeKind)
-import Numeric.Natural (Natural)
 
 data FunctionSource
   = ClosedFunctionSource ClosedExpression
@@ -32,7 +32,7 @@ data FunctionSource
   | DeclarationModifierFunctionSource DeclarationModifier
   | ParseNaturalFunctionSource
   | IntegerRangeFunctionSource IntegerRangeKind
-  | ContextualFunctionSource ContextualRole Natural
+  | ContextualFunctionSource ContextualRole ContextualDepth
   | UnresolvedFunctionSource Expression
   | AppliedFunctionSource FunctionSource FunctionSource
   | SpecifiedFunctionSource FunctionSource FunctionSource
@@ -54,8 +54,12 @@ parseNaturalFunctionSource = ParseNaturalFunctionSource
 integerRangeFunctionSource :: IntegerRangeKind -> FunctionSource
 integerRangeFunctionSource = IntegerRangeFunctionSource
 
-contextualFunctionSource :: ContextualRole -> Natural -> FunctionSource
+contextualFunctionSource :: ContextualRole -> ContextualDepth -> FunctionSource
 contextualFunctionSource = ContextualFunctionSource
+
+functionSourceContextual :: FunctionSource -> Maybe (ContextualRole, ContextualDepth)
+functionSourceContextual (ContextualFunctionSource role depth) = Just (role, depth)
+functionSourceContextual _ = Nothing
 
 -- | The callable retains its live lexical scope when selection has no
 -- closed source that can be replayed in another scope.

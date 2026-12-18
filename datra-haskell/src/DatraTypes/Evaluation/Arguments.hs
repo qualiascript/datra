@@ -19,9 +19,8 @@ module Evaluation.Arguments
   , argumentAlternatives
   ) where
 
-import Control.Monad (foldM)
-import Data.List (nubBy, permutations)
-import Evaluation.Either (makeEitherValue)
+import Data.List (permutations)
+import Evaluation.Either (argumentAlternatives, makeDistinctUnion)
 import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
@@ -88,18 +87,20 @@ makeArgumentativeMapPreservingSingleton originalMembers = do
     , ordering <- permutations choices
     ]
   pure
-    (makeInterpretedValue
-      (composedStructuralDatraType
-        (map interpretedDatraType members))
-      (ArgumentativeMapForm members union)
-      NoInsertion
-      (interpretedMap union)
-      (interpretedAtlasMapFederation union)
-      (if interpretedValueHasTotalMap union
-        then TotalInterpretedMap else NonTotalInterpretedMap)
-      DefinedInterpretedMapLength
-      (ArgumentativeMapSemantics
-        (all totalPage members) (map interpretedSemantics members)))
+    (maybe id withDependentDeclarationFamily
+      (appendDependentDeclarationFamilies (map interpretedDependentDeclarationFamily members))
+      (makeInterpretedValue
+        (composedStructuralDatraType
+          (map interpretedDatraType members))
+        (ArgumentativeMapForm members union)
+        NoInsertion
+        (interpretedMap union)
+        (interpretedAtlasMapFederation union)
+        (if interpretedValueHasTotalMap union
+          then TotalInterpretedMap else NonTotalInterpretedMap)
+        DefinedInterpretedMapLength
+        (ArgumentativeMapSemantics
+          (all totalPage members) (map interpretedSemantics members))))
   where
     members = concatMap flattenFiniteConcatenation originalMembers
     totalPage member =
@@ -139,26 +140,6 @@ flattenFiniteConcatenation value =
             containsDependentFamily left || containsDependentFamily right
           CoalizationForm operand -> containsDependentFamily operand
           _ -> False
-
--- The existing Either constructor still checks separation between different
--- members. Only identical alternatives are removed here.
-makeDistinctUnion
-  :: [InterpretedValue] -> Either InterpretingError InterpretedValue
-makeDistinctUnion values =
-  case nubBy sameValue (concatMap argumentAlternatives values) of
-    [] -> Right (makeAtlasMap 0 [])
-    first : rest -> foldM makeEitherValue first rest
-  where
-    sameValue left right =
-      valuesProveEqual left right
-
-argumentAlternatives :: InterpretedValue -> [InterpretedValue]
-argumentAlternatives value =
-  case interpretedForm value of
-    EitherForm alternatives ->
-      argumentAlternatives (evaluatedEitherLeft alternatives)
-        <> argumentAlternatives (evaluatedEitherRight alternatives)
-    _ -> [value]
 
 -- An assigned optional has already selected its present branch. Treating its
 -- missing annotation as another supplied argument makes a value produced by

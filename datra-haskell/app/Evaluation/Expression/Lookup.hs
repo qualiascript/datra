@@ -13,16 +13,23 @@ import DatraLanguage.AST
   ( Expression
   , StringTemplateInterpolation
   )
+import DatraLanguage.ContextualDeclaration (contextualSurfaceName)
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
 import DatraTypes.Scope
-  ( DependentDeclarationImplementation (BoundDeclarationSyntax, BoundEvaluatedValue)
-  , DependentDeclarationLayer (dependentDeclarationLayerGroup)
+  ( DependentDeclarationImplementation
+      ( BoundDeclarationSyntax
+      , BoundEvaluatedValue
+      , ContextualSurfaceBinding
+      )
+  , DependentDeclarationLayer
+  , DependentDeclarationLayerContent (..)
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration
   , declarationGroupEntries
+  , layerContent
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression.Template
@@ -34,6 +41,7 @@ import Evaluation.Expression.Template
   )
 import Evaluation.Scope
   ( declarationBranchSkeletonLang
+  , layerExposesName
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationIsRule
   , scopedIdentifierBranches
@@ -53,19 +61,27 @@ evaluateLookup
 evaluateLookup select scope query =
   case Strings.valueString query of
     Just Nothing -> Right (makeAtlasMap 0 [])
-    Just (Just literal) -> do
-      exists <- contains (Strings.nonEmptyStringToText literal)
-      pure (lookupResult resolve [literal | exists])
+    Just (Just literal) -> lookupLiteral literal
     Nothing -> case interpretedStringTemplate query of
       Just template -> evaluateTemplateLookup contains resolve scope template
-      Nothing
-        | Strings.valueProducesStrings query ->
-            evaluateTemplateLookup contains resolve scope
-              (Strings.singletonCaptureTemplate query query)
-        | otherwise -> Left (LookupRequiresString (interpretedValueKind query))
+      Nothing -> case identifierExpressionLang query of
+        Just idLang -> case Strings.nonEmptyLangSingleLiteral idLang of
+          Just literal -> lookupLiteral literal
+          Nothing ->
+            let asStrings = Strings.stringFederationValue (Strings.nonEmptyLangToLang idLang)
+            in evaluateTemplateLookup contains resolve scope
+                (Strings.singletonCaptureTemplate asStrings asStrings)
+        Nothing
+          | Strings.valueProducesStrings query ->
+              evaluateTemplateLookup contains resolve scope
+                (Strings.singletonCaptureTemplate query query)
+          | otherwise -> Left (LookupRequiresString (interpretedValueKind query))
   where
     contains = scopeLookupNameExists select scope
     resolve = resolveIdentifierAccess select scope
+    lookupLiteral literal = do
+      exists <- contains (Strings.nonEmptyStringToText literal)
+      pure (lookupResult resolve [literal | exists])
 
 evaluateTemplateLookup
   :: (String -> Either InterpretingError Bool)
@@ -121,8 +137,17 @@ layerLookupKeys
   -> DependentDeclarationLayer
   -> Either InterpretingError [Strings.NonEmptyDatraString]
 layerLookupKeys queryLang layer =
-  concat <$> traverse (entryLookupKeys queryLang)
-    (declarationGroupEntries (dependentDeclarationLayerGroup layer))
+  filter (layerExposesName layer . Strings.nonEmptyStringToText) <$>
+    case layerContent layer of
+      DeclarationGroupLayer group ->
+        concat <$> traverse (entryLookupKeys queryLang) (declarationGroupEntries group)
+      ValueNamespaceLayer ns ->
+        let domain = namedNamespaceKeyDomain ns
+        in case Strings.langOverlapWitness domain queryLang of
+            DecisionRefuted -> Right []
+            _ -> case Strings.langFiniteEnumeration domain of
+              Just (_, keys) -> Right (catMaybes keys)
+              Nothing -> Left AmbiguousStringTemplate
 
 entryLookupKeys
   :: Strings.StringLang
@@ -144,6 +169,8 @@ entryLookupKeys queryLang (scoped, mEvidence)
     boundNames = case scopedDependentDeclarationImplementation scoped of
       BoundEvaluatedValue names _ -> Just names
       BoundDeclarationSyntax names _ _ -> Just names
+      ContextualSurfaceBinding role _ ->
+        Strings.nonEmptyLangLiteral <$> Strings.nonEmptyFromText (contextualSurfaceName role)
       _ -> Nothing
 
 uncheckedBranchKeys

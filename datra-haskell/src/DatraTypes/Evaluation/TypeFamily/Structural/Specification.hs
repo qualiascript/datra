@@ -4,7 +4,7 @@ module Evaluation.TypeFamily.Structural.Specification
   , specifyStructural
   ) where
 
-import Evaluation.Arguments (argumentAlternatives)
+import Evaluation.Arguments (argumentAlternatives, makeDistinctUnion)
 import Evaluation.Error
   ( AtlasMapFederationOperation
       ( AtlasMapFederationSpecification
@@ -22,6 +22,7 @@ import Evaluation.Error
 import DatraTypes.Strings.Internal.Lang
   ( nonEmptyLangIsSubset
   , nonEmptyLangSingleLiteral
+  , nonEmptyLangToLang
   )
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import Evaluation.Identifier (identifierTypeValue)
@@ -86,9 +87,9 @@ specifyValuesWithoutIdentity specify decideSubfederation source target =
                 (NoAtlasMapFederationDecisionProcedure
                   AtlasMapFederationSubfederation))
         SpecificationForm specification ->
-          widenSpecification decideSubfederation source specification target
+          widenSpecification specify decideSubfederation source specification target
         AssignmentForm specification ->
-          widenSpecification decideSubfederation source specification target
+          widenSpecification specify decideSubfederation source specification target
         DependentArgumentTypeForm _
           | DependentArgumentTypeForm _ <- interpretedForm target
           , not (interpretedValueHasTotalMap source) ->
@@ -102,8 +103,8 @@ specifyValuesWithoutIdentity specify decideSubfederation source target =
           presentations <- concatenatedSourcePresentations source
           case presentations of
             Just branches -> specifyFamily specify source branches target
-            Nothing -> specifyTotalAtlasMap source target
-        _ -> specifyTotalAtlasMap source target
+            Nothing -> specifyTotalAtlasMap specify source target
+        _ -> specifyTotalAtlasMap specify source target
 
 -- Concatenation preserves each operand's family of presentations. Distribute
 -- finite alternatives through its retained tree before requiring a total
@@ -138,18 +139,21 @@ specifyFamily
   -> Either InterpretingError InterpretedValue
 specifyFamily specify source branches target = do
   specified <- traverse (`specify` target) branches
+  let family = unionDependentDeclarationFamilies makeDistinctUnion
+        (map interpretedDependentDeclarationFamily specified)
   pure
-    (makeInterpretedValue
-      (composedStructuralDatraType
-        (map interpretedDatraType [source, target]))
-      (FederationSpecificationForm source target specified)
-      NoInsertion
-      emptyInterpretedMap
-      (interpretedAtlasMapFederation target)
-      NonTotalInterpretedMap
-      DefinedInterpretedMapLength
-      (SpecificationSemantics
-        (interpretedSemantics source) (interpretedSemantics target)))
+    (maybe id withDependentDeclarationFamily family
+      (makeInterpretedValue
+        (composedStructuralDatraType
+          (map interpretedDatraType [source, target]))
+        (FederationSpecificationForm source target specified)
+        NoInsertion
+        emptyInterpretedMap
+        (interpretedAtlasMapFederation target)
+        NonTotalInterpretedMap
+        DefinedInterpretedMapLength
+        (SpecificationSemantics
+          (interpretedSemantics source) (interpretedSemantics target))))
 
 identifierStringMismatch
   :: InterpretedValue
@@ -202,27 +206,32 @@ assignIdentifierValues
       specify decideSubfederation source target
   case interpretedForm specified of
     SpecificationForm specification ->
-      Right
-        (makeInterpretedValue
-          (composedStructuralDatraType
-            (map interpretedDatraType [typeAnnotation, givenValue]))
-          (AssignmentForm specification)
-          NoInsertion
-          (interpretedMap specified)
-          (interpretedAtlasMapFederation specified)
-          NonTotalInterpretedMap
-          DefinedInterpretedMapLength
-          (AssignmentSemantics
-            names
-            (interpretedSemantics typeAnnotation)
-            (interpretedSemantics givenValue)))
+      let assignmentFamily = valueDeclarationFamily
+            (singletonNamedNamespace (nonEmptyLangToLang names) (\k ->
+              NamedMember k <$> specify givenValue typeAnnotation))
+      in Right
+        (withDependentDeclarationFamily assignmentFamily
+          (makeInterpretedValue
+            (composedStructuralDatraType
+              (map interpretedDatraType [typeAnnotation, givenValue]))
+            (AssignmentForm specification)
+            NoInsertion
+            (interpretedMap specified)
+            (interpretedAtlasMapFederation specified)
+            NonTotalInterpretedMap
+            DefinedInterpretedMapLength
+            (AssignmentSemantics
+              names
+              (interpretedSemantics typeAnnotation)
+              (interpretedSemantics givenValue))))
     _ -> Right specified
 
 specifyTotalAtlasMap
-  :: InterpretedValue
+  :: Specifier
+  -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-specifyTotalAtlasMap source target = do
+specifyTotalAtlasMap specify source target = do
   (selectionSource, _) <-
     case concreteOptionalAssignmentSource source of
       Just concreteSource -> Right concreteSource
@@ -242,6 +251,7 @@ specifyTotalAtlasMap source target = do
         (interpretedTotalAtlasMap selectedSource)
       Right
         (specifiedValue
+          specify
           selectedSource
           selectedTotal
           (interpretedSemantics selectedSource)
@@ -281,12 +291,13 @@ concreteOptionalAssignmentSource source = do
     _ -> Nothing
 
 widenSpecification
-  :: SubfederationDecider
+  :: Specifier
+  -> SubfederationDecider
   -> InterpretedValue
   -> EvaluatedSpecification
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-widenSpecification decideSubfederation source specification target =
+widenSpecification specify decideSubfederation source specification target =
   if valuesProveEqual (evaluatedSpecificationTarget specification) target
     then Right source
     else
@@ -299,6 +310,7 @@ widenSpecification decideSubfederation source specification target =
             DecisionProved member ->
               Right
                 (specifiedValue
+                  specify
                   (evaluatedSpecificationSourceValue specification)
                   (evaluatedSpecificationSource specification)
                   (originalSpecificationSourceSemantics source)
@@ -319,14 +331,17 @@ widenSpecification decideSubfederation source specification target =
                 AtlasMapFederationSubfederation))
 
 specifiedValue
-  :: InterpretedValue
+  :: Specifier
+  -> InterpretedValue
   -> InterpretedTotalAtlasMap
   -> ValueSemantics
   -> InterpretedValue
   -> EvaluatedAtlasMapFederationMember
   -> InterpretedValue
-specifiedValue sourceValue totalSource sourceCanonical target member =
-  (makeInterpretedValue
+specifiedValue specify sourceValue totalSource sourceCanonical target member =
+  maybe id withDependentDeclarationFamily
+    (specifyDependentDeclarationFamily specify sourceValue target member)
+    (makeInterpretedValue
       (composedStructuralDatraType
         (map interpretedDatraType [sourceValue, target]))
       (SpecificationForm
@@ -342,7 +357,6 @@ specifiedValue sourceValue totalSource sourceCanonical target member =
       NonTotalInterpretedMap
       DefinedInterpretedMapLength
       (SpecificationSemantics sourceCanonical (interpretedSemantics target)))
-    { interpretedNamedMapView = interpretedNamedMapView sourceValue }
 
 originalSpecificationSourceSemantics :: InterpretedValue -> ValueSemantics
 originalSpecificationSourceSemantics value =

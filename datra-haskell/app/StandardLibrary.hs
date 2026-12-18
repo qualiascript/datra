@@ -4,22 +4,17 @@ module StandardLibrary
   ) where
 
 import Data.Bifunctor qualified as Bifunctor
-import DatraHost (datraDeclaration)
+import DatraHost (datraHostScope)
 import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Diagnostics.Application (ParseFailure (..))
 import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
-import DatraTypes.Scope
-  ( Scope )
-import Evaluation.Syntax (syntaxEvaluator)
+import DatraTypes.Scope (Scope)
 import Evaluation.Module
   ( installPreparedModules
   , prepareModule
   )
-import Evaluation.Scope
-  ( extendDependentDeclarations
-  , rootScope
-  )
+import Evaluation.Syntax (syntaxEvaluator)
 import LibraryFiles
   ( requiredBundledLibrarySource
   , standardLibraryFileName
@@ -31,12 +26,16 @@ standardLibraryScope
   :: StandardLibraryVisibility
   -> IO (Either ParseFailure Scope)
 standardLibraryScope visibility = case visibility of
-  NoStandardLibrary -> pure (Right rootScope)
+  NoStandardLibrary -> pure (Bifunctor.first SyntaxEnvironmentParseFailure datraHostScope)
   QualifiedStandardLibrary -> install QualifiedModuleImport
   AllStandardLibrary -> install UnqualifiedModuleImport
   where
-    install mode = fmap (\prepared -> installPreparedModules (PreparedModules [prepared]) rootScope)
-      <$> prepareStandardLibrary mode
+    install mode = do
+      prepared <- prepareStandardLibrary mode
+      pure $ do
+        base <- Bifunctor.first SyntaxEnvironmentParseFailure datraHostScope
+        stdModule <- prepared
+        pure (installPreparedModules (PreparedModules [stdModule]) base)
 
 prepareStandardLibrary
   :: ModuleImportMode
@@ -46,8 +45,7 @@ prepareStandardLibrary mode = do
   pure $ do
     raw <- Bifunctor.first parseFailure
       (parseDatraRawLocatedWithSourceName standardLibraryFileName sourceText)
-    host <- Bifunctor.first SyntaxEnvironmentParseFailure datraDeclaration
-    let base = extendDependentDeclarations [host] rootScope
+    base <- Bifunctor.first SyntaxEnvironmentParseFailure datraHostScope
     rewritten <- Bifunctor.first (parseFailure . SyntaxRewriteParseFailure)
       (rewriteResourceSyntaxLocated syntaxEvaluator base raw)
     Bifunctor.first SyntaxEnvironmentParseFailure

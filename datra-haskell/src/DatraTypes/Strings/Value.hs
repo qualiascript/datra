@@ -71,14 +71,15 @@ import SuperEllipsisInsertion
 -- | Canonical empty map (@()@), semantically identical to @""@.
 emptyMapValue :: InterpretedValue
 emptyMapValue =
-  withOrderedAtlasMapView
-    (makeSingletonInterpretedValue
-      structuralDatraType
-      SequentialMapForm
-      NoInsertion
-      emptyInterpretedMap
-      TotalInterpretedMap
-      (MapSemantics 0 []))
+  withDependentDeclarationFamily emptyDependentDeclarationFamily
+    (withOrderedAtlasMapView
+      (makeSingletonInterpretedValue
+        structuralDatraType
+        SequentialMapForm
+        NoInsertion
+        emptyInterpretedMap
+        TotalInterpretedMap
+        (MapSemantics 0 [])))
 
 -- | Empty string (@""@): identical to @()@ ('emptyMapValue').
 emptyStringValue :: InterpretedValue

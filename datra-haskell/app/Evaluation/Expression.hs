@@ -19,7 +19,6 @@ module Evaluation.Expression
   , executeExpressionBlockAt
   ) where
 
-import DatraTypes.Contextual (RecursiveCollection (..))
 import DatraTypes.Evaluation
 import DatraTypes.Scope
 import DatraTypes.Strings qualified as Strings
@@ -123,10 +122,9 @@ dependentDeclarationFamilyValueForBindings identity bindings = do
     (proveDeclarationNames evalSchema)
     (declarationNameEvidenceFor evalSchema)
     (attachDeclarationCanonicalEvidence evalWithDeclarationOwner [])
-    (enterScope identity genericContinuationHandoff rootScope)
+    (isolatedScopeAt identity)
     (map (True,) bindings)
-  dependentDeclarationFamilyValue
-    (dependentDeclarationFamilyForScope [] admitted)
+  pure (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope [] admitted))
   where
     evalSchema = evaluateDeclarationSchemaFor evalWithDeclarationOwner []
 
@@ -455,7 +453,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       checkedProtectedBinary protection operation leftValue rightValue
     enterOpenedScope openedIdentity actual selectedBody = do
       let activated = enterScope openedIdentity genericContinuationHandoff scope
-      child <- openDeclarationProvider actual activated
+          child = openIsolatedProvider actual activated
       value <- evalInScopeWith (childEvaluationIdentity 0 openedIdentity)
         child resolving selectedBody
       pure (handoffScopeValue child value)
@@ -512,7 +510,7 @@ evaluateDeclarationScopeWithin enclosing resolving entries =
   where
     evalSchema = evaluateDeclarationSchemaFor evalWithDeclarationOwner resolving
     withThis declarations = extendContextualScope ContextualThis
-      (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope resolving declarations))
+      (Right (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope resolving declarations)))
 
 -- | Resolve the structural reference and prepare only its selected branch.
 -- The declaration implementation is forced by the callable's consumer.
@@ -528,8 +526,7 @@ withReferencedDeclarationBranch scope resolving reference consume =
       let providerIdentity = scopeChildEvaluationIdentity 0 scope
       value <- evalInScopeWith providerIdentity scope resolving provider
       runProtected1 (scopeActivation scope) value $ \actual ->
-        dependentDeclarationsForValue actual
-          >>= demand . resolveDeclarationBranchInGroup reference
+        demand (scopedDeclarationGroupForValue actual >>= resolveDeclarationBranchInGroup reference)
     _ -> demand (resolveStaticDeclarationBranch reference scope)
   where
     demand = maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)) consume

@@ -28,10 +28,9 @@ import DatraTypes
   )
 import DatraTypes.Scope
   ( DeclarationGroup (AdmittedDeclarations, UncheckedDeclarations)
-  , DeclarationLayerImportPolicy (LocalDeclarationLayer)
   , DeclarationOccurrence
   , DependentDeclarationBinding
-  , DependentDeclarationLayer (..)
+  , DependentDeclarationLayer (LocalDeclarationLayer)
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (..)
   , declarationGroupMembers
@@ -187,17 +186,17 @@ installBlockPublications publications parent =
       { scopeDependentDeclarationLayers =
           concatMap stripLayer (scopeDependentDeclarationLayers parent)
       }
-    stripLayer layer
-      | dependentDeclarationLayerImportPolicy layer == LocalDeclarationLayer =
-          case dependentDeclarationLayerGroup layer of
-            UncheckedDeclarations members -> stripWith UncheckedDeclarations id members
-            AdmittedDeclarations entries -> stripWith AdmittedDeclarations fst entries
-      | otherwise = [layer]
+    stripLayer layer = case layer of
+      LocalDeclarationLayer (UncheckedDeclarations members) ->
+        stripWith UncheckedDeclarations id members
+      LocalDeclarationLayer (AdmittedDeclarations entries) ->
+        stripWith AdmittedDeclarations fst entries
+      _ -> [layer]
       where
         stripWith wrap project items
           | any (isReplaced . project) items =
               let kept = filter (not . isReplaced . project) items
-              in [layer { dependentDeclarationLayerGroup = wrap kept } | not (null kept)]
+              in [LocalDeclarationLayer (wrap kept) | not (null kept)]
           | otherwise = [layer]
 
 publishedDeclarations :: [DeclarationPublication] -> Scope -> [ScopedDependentDeclaration]

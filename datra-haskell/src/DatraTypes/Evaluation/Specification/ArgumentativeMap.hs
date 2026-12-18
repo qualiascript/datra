@@ -279,20 +279,20 @@ selectPositionalSlot select identifierIsReserved source target =
             DecisionProved False -> DecisionRefuted
             DecisionRefuted -> DecisionRefuted
             DecisionUndecidable -> DecisionUndecidable
-          else case interpretedForm target of
-            DependentArgumentTypeForm targetIdentifier ->
+          else case evaluatedIdentifierType target of
+            Just targetIdentifier ->
               mapDecision
                 (EvaluatedDependentArgumentTypeMember Nothing)
                 (select sourcePayload
                   (evaluatedIdentifierUnderlying targetIdentifier))
-            _ -> select sourcePayload target
+            Nothing -> select sourcePayload target
       Nothing ->
-        case interpretedForm target of
-          DependentArgumentTypeForm targetIdentifier ->
+        case evaluatedIdentifierType target of
+          Just targetIdentifier ->
             mapDecision
               (EvaluatedDependentArgumentTypeMember Nothing)
               (select source (evaluatedIdentifierUnderlying targetIdentifier))
-          _ -> select source target
+          Nothing -> select source target
 
 sourceIdentifierParts
   :: InterpretedValue

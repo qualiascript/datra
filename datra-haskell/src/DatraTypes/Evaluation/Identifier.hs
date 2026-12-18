@@ -62,8 +62,6 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   , literalIdentifierName
   )
-import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
-import DatraTypes.Strings.Internal.Byte (DatraByte, datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
   ( langIsEmpty
   , nonEmptyLangHasBytePrefix
@@ -99,9 +97,6 @@ import Evaluation.Error
   )
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
-
-privatePrefixByte :: Maybe DatraByte
-privatePrefixByte = datraByteFromChar privateIdentifierPrefixCharacter
 
 binderNameDiagnosticLabel :: BinderName -> String
 binderNameDiagnosticLabel = identifierRepresentative . binderNameLanguage
@@ -385,21 +380,34 @@ makeDependentArgumentTypeValue
   -> InterpretedValue
   -> InterpretedValue
 makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
-  makeInterpretedValue
-    structuralDatraType
-    (DependentArgumentTypeForm evaluated)
-    NoInsertion
-    valueMap
-    (if isTotal
-      then SingletonAtlasMapFederation valueMap
-      else PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
-    (if isTotal then TotalInterpretedMap else NonTotalInterpretedMap)
-    DefinedInterpretedMapLength
-    (DependentArgumentTypeSemantics
-      (evaluatedIdentifierIdentity evaluated)
-      (interpretedSemantics underlying)
-      isTotal)
+  maybe base (`withDependentDeclarationFamily` base) family
   where
+    base = makeInterpretedValue
+      structuralDatraType
+      (DependentArgumentTypeForm evaluated)
+      NoInsertion
+      valueMap
+      (if isTotal
+        then SingletonAtlasMapFederation valueMap
+        else PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
+      (if isTotal then TotalInterpretedMap else NonTotalInterpretedMap)
+      DefinedInterpretedMapLength
+      (DependentArgumentTypeSemantics
+        (evaluatedIdentifierIdentity evaluated)
+        (interpretedSemantics underlying)
+        isTotal)
+    family = case nameRule of
+      FixedIdentifierNames names ->
+        Just (valueDeclarationFamily
+          (singletonNamedNamespace (nonEmptyLangToLang names) (\k -> Right (NamedMember k underlying))))
+      SourceIdentifierNames {} ->
+        case nonEmptyLangToLang <$> identifierExpressionLang identifierStringValue of
+          Just lang -> Just (valueDeclarationFamily
+            (singletonNamedNamespace lang (\k -> Right (NamedMember k underlying))))
+          Nothing -> case stringLanguageOf identifierStringValue of
+            Just lang -> Just (valueDeclarationFamily
+              (singletonNamedNamespace lang (\k -> Right (NamedMember k underlying))))
+            Nothing -> Nothing
     evaluated = EvaluatedDependentArgumentType nameRule identifierStringValue underlying
     isTotal = interpretedValueHasTotalMap underlying && interpretedValueHasTotalMap identifierStringValue
     finalValues =

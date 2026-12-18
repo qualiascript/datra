@@ -97,25 +97,29 @@ makeProductMap productForm preserveSingleton cardinality values productFederatio
       | all atlasMapFederationExpressionIsSingleton memberFederations =
           SingletonAtlasMapFederation valueMap
       | otherwise = productFederation memberFederations
+    family
+      | null values = Just emptyDependentDeclarationFamily
+      | otherwise = appendDependentDeclarationFamilies (map interpretedDependentDeclarationFamily values)
     value =
-      withOrderedAtlasMapView (makeInterpretedValue
-        (composedStructuralDatraType
-          (map interpretedDatraType values))
-        (case productForm of
-          SequentialProduct -> SequentialMapForm
-          ExpansionProduct ->
-            case values of
-              [left, right] -> ExpansionMapForm left right
-              _ -> MapForm)
-        NoInsertion
-        valueMap
-        federation
-        (if all hasConcreteSource values
-              && atlasMapFederationExpressionIsSingleton federation
-          then TotalInterpretedMap
-          else NonTotalInterpretedMap)
-        DefinedInterpretedMapLength
-        semantics)
+      maybe id withDependentDeclarationFamily family
+        (withOrderedAtlasMapView (makeInterpretedValue
+          (composedStructuralDatraType
+            (map interpretedDatraType values))
+          (case productForm of
+            SequentialProduct -> SequentialMapForm
+            ExpansionProduct ->
+              case values of
+                [left, right] -> ExpansionMapForm left right
+                _ -> MapForm)
+          NoInsertion
+          valueMap
+          federation
+          (if all hasConcreteSource values
+                && atlasMapFederationExpressionIsSingleton federation
+            then TotalInterpretedMap
+            else NonTotalInterpretedMap)
+          DefinedInterpretedMapLength
+          semantics))
 
 concatenateValues
   :: InterpretedValue
@@ -244,15 +248,13 @@ concatenateProjectedValues left right = do
             else NonTotalInterpretedMap)
           lengthCapability
           finalSemantics
-      concatenatedNamedMapView =
-        case (namedMapViewForValue left, namedMapViewForValue right) of
-          (Just leftView, Just rightView) ->
-            Just (appendNamedMapViews leftView rightView)
-          (Just leftView, Nothing) | isEmptyMap right -> Just leftView
-          (Nothing, Just rightView) | isEmptyMap left -> Just rightView
-          _ -> Nothing
+      concatenatedFamily =
+        appendDependentDeclarationFamilies
+          [ interpretedDependentDeclarationFamily left
+          , interpretedDependentDeclarationFamily right
+          ]
       ordered = withOrderedAtlasMapView result
-  pure (maybe ordered (`withNamedMapView` ordered) concatenatedNamedMapView)
+  pure (maybe ordered (`withDependentDeclarationFamily` ordered) concatenatedFamily)
   where
     operandsAreTotal =
       hasConcreteSource left && hasConcreteSource right

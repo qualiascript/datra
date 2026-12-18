@@ -5,9 +5,12 @@ module Evaluation.Either
   ( DisjointnessDecision (..)
   , decideFederationDisjointness
   , makeEitherValue
+  , makeDistinctUnion
+  , argumentAlternatives
   ) where
 
 import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
+import Control.Monad (foldM)
 import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
@@ -542,16 +545,38 @@ buildEither (member :| []) = member
 buildEither (member :| next : remaining) =
   rawEither member (buildEither (next :| remaining))
 
+-- | Union while collapsing provably identical alternatives; distinct
+-- alternatives remain subject to 'makeEitherValue' disjointness checks.
+makeDistinctUnion
+  :: [InterpretedValue] -> Either InterpretingError InterpretedValue
+makeDistinctUnion values =
+  case nubBy valuesProveEqual (concatMap argumentAlternatives values) of
+    [] -> Right (makeAtlasMap 0 [])
+    first : rest -> foldM makeEitherValue first rest
+
+argumentAlternatives :: InterpretedValue -> [InterpretedValue]
+argumentAlternatives value =
+  case interpretedForm value of
+    EitherForm alternatives ->
+      argumentAlternatives (evaluatedEitherLeft alternatives)
+        <> argumentAlternatives (evaluatedEitherRight alternatives)
+    _ -> [value]
+
 rawEither :: InterpretedValue -> InterpretedValue -> InterpretedValue
 rawEither left right =
-  makeInterpretedValue
-    (composedStructuralDatraType (map interpretedDatraType [left, right]))
-    (EitherForm alternatives)
-    NoInsertion
-    emptyInterpretedMap
-    (PrimitiveAtlasMapFederation (EitherAtlasMapFederation alternatives))
-    NonTotalInterpretedMap
-    DefinedInterpretedMapLength
-    (EitherSemantics (interpretedSemantics left) (interpretedSemantics right))
+  maybe base (`withDependentDeclarationFamily` base) family
   where
     alternatives = EvaluatedEither left right
+    family = unionDependentDeclarationFamilies makeDistinctUnion
+      [ interpretedDependentDeclarationFamily left
+      , interpretedDependentDeclarationFamily right
+      ]
+    base = makeInterpretedValue
+      (composedStructuralDatraType (map interpretedDatraType [left, right]))
+      (EitherForm alternatives)
+      NoInsertion
+      emptyInterpretedMap
+      (PrimitiveAtlasMapFederation (EitherAtlasMapFederation alternatives))
+      NonTotalInterpretedMap
+      DefinedInterpretedMapLength
+      (EitherSemantics (interpretedSemantics left) (interpretedSemantics right))

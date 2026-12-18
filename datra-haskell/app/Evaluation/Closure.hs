@@ -20,11 +20,13 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (mapMaybe)
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
-  ( ContextualRole (ContextualIt, ContextualThis)
+  ( ContextualDepth
+  , ContextualRole (ContextualIt, ContextualThis)
   , contextualAccess
   , contextualAccessRole
   , contextualRoleNames
   )
+import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
 import DatraLanguage.Scoping
   ( ChildScope (..)
   , declarationStaticNames
@@ -48,20 +50,20 @@ import Numeric.Natural (Natural)
 
 data ActiveReference = ClosureSelf | ClosingCapture
 
-data ContextualDepths = ContextualDepths !Natural !Natural
+data ContextualDepths = ContextualDepths !ContextualDepth !ContextualDepth
 
 emptyContextualDepths :: ContextualDepths
-emptyContextualDepths = ContextualDepths 0 0
+emptyContextualDepths = ContextualDepths zeroSlot zeroSlot
 
-contextualDepth :: ContextualRole -> ContextualDepths -> Natural
+contextualDepth :: ContextualRole -> ContextualDepths -> ContextualDepth
 contextualDepth ContextualThis (ContextualDepths thisDepth _) = thisDepth
 contextualDepth ContextualIt (ContextualDepths _ itDepth) = itDepth
 
 pushContextualDepth :: ContextualRole -> ContextualDepths -> ContextualDepths
 pushContextualDepth ContextualThis (ContextualDepths thisDepth itDepth) =
-  ContextualDepths (thisDepth + 1) itDepth
+  ContextualDepths (nextSlot thisDepth) itDepth
 pushContextualDepth ContextualIt (ContextualDepths thisDepth itDepth) =
-  ContextualDepths thisDepth (itDepth + 1)
+  ContextualDepths thisDepth (nextSlot itDepth)
 
 data ClosureEnv effect = ClosureEnv
   { envActive :: [(DeclarationOccurrence, ActiveReference)]
@@ -398,7 +400,7 @@ isLocallyBound name = do
   pure (any (identifierMember name) bound || any (contextualRoleBound depths) [minBound .. maxBound])
   where
     contextualRoleBound depths role =
-      contextualDepth role depths > 0 && name `elem` contextualRoleNames role
+      contextualDepth role depths > zeroSlot && name `elem` contextualRoleNames role
 
 referencePath :: Expression -> Maybe DependencyPath
 referencePath (IdentifierReference (SimpleIdentifierString name)) =

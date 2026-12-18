@@ -3,6 +3,7 @@
 -- syntax registry.
 module DatraHost
   ( datraDeclaration
+  , datraHostScope
   , doHead
   ) where
 
@@ -17,16 +18,24 @@ import DatraLanguage.AST
   , literalIdentifierExpression
   )
 import DatraTypes
-import DatraTypes.Scope (DependentDeclarationBinding)
+import DatraTypes.Scope (DependentDeclarationBinding, Scope)
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings )
 import Evaluation.Scope
   ( evaluatedDependentDeclarationBinding
+  , extendDependentDeclarations
+  , isolatedScopeAt
   )
 
 datraDeclaration :: Either InterpretingError DependentDeclarationBinding
 datraDeclaration =
   evaluatedDependentDeclarationBinding . canonicalMember "Datra" <$> hostValue
+
+-- | Standard initial runtime and test scope containing the @Datra@ host family.
+datraHostScope :: Either InterpretingError Scope
+datraHostScope = do
+  host <- datraDeclaration
+  pure (extendDependentDeclarations [host] (isolatedScopeAt rootEvaluationIdentity))
 
 hostValue :: Either InterpretingError InterpretedValue
 hostValue = do

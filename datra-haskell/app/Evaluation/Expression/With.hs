@@ -9,9 +9,9 @@ import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.Scope
 import Evaluation.Scope
-  ( dependentDeclarationsForValue
+  ( dependentDeclarationFamilyLayerContent
   , enterScope
-  , extendImportedDependentDeclarations
+  , extendImportedLayerContent
   , handoffScopeValue
   )
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
@@ -37,14 +37,14 @@ evaluateWithExpressionAt interpret executeBlock
           Just block -> executeBlock operandIdentity scope resolving block
   sources <- traverse evaluate (indexedSlots operands)
   runProtectedOperation (scopeActivation scope) sources $ \actuals -> do
-    declarations <- traverse dependentDeclarationsForValue actuals
-    let bodyIdentity = childEvaluationIdentity
+    let contents = map dependentDeclarationFamilyLayerContent actuals
+        bodyIdentity = childEvaluationIdentity
           (fromIntegral (length operands)) identity
         activated = enterScope bodyIdentity genericContinuationHandoff scope
         child = foldl
-          (flip (extendImportedDependentDeclarations StrictImport))
+          (flip (extendImportedLayerContent StrictImport))
           activated
-          declarations
+          contents
     value <- interpret (childEvaluationIdentity 0 bodyIdentity)
       child resolving
       (withExpressionBody withExpression)

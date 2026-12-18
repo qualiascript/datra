@@ -1,7 +1,6 @@
 -- | Checked access through an evaluated insertion capability.
 module Evaluation.Access
-  ( namedAccessValue
-  , accessValues
+  ( accessValues
   ) where
 
 import DatraOrdinal
@@ -9,14 +8,11 @@ import DatraOrdinal
   , naturalAtOrdinal
   , naturalsBelow
   , omegaPower
-  , ordinalLT
   )
 import Data.Bifunctor qualified as Bifunctor
 import Control.Monad (foldM)
 import Evaluation.Error
   ( InterpretingError (..)
-  , NameOverlap (..)
-  , NamedAccessFailure (..)
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Access.Composition
@@ -32,19 +28,15 @@ import Evaluation.Coalization
   )
 import Evaluation.Access.Specification
   ( accessSpecification
-  , specificationTargetPresentation
   )
 import Evaluation.Access.Identifier (accessDependentArgumentType)
-import DatraTypes.Strings.Internal.Lang (nonEmptyLangSingleLiteral)
-import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
-import Evaluation.Identifier (identifierNameLang)
 import Evaluation.Map
   ( concatenateValues
   , makeAtlasExpansion
   , makeAtlasMap
   )
 import DatraTypes.Strings.Value (accessStringValue)
-import Evaluation.Construction (makeExplicit, makeFormulation)
+import Evaluation.Construction (makeFormulation)
 import Evaluation.Numerical (requireIntegerLimit)
 import Evaluation.Access.RangeSelection
   ( AccessSource (..)
@@ -525,105 +517,3 @@ accessMap sourceMap insertion
               . ordinalOrderedValueAt selectedValues
               . finiteOrdinal)
             (naturalsBelow cardinality)
-
--- | Select a named page without discarding its identifier or specification.
--- Inspect argumentative-map slots directly: permutation expansion is unnecessary
--- when selection is by name, and optional names retain their named branch.
-namedAccessValue :: InterpretedValue -> String -> Either InterpretingError InterpretedValue
-namedAccessValue source name = candidates source >>= requiredCandidate >>= id
-  where
-    requiredCandidate [] = Left (NamedAccessFailed (NamedFieldNotFound name))
-    requiredCandidate [selected] = Right selected
-    requiredCandidate _ = Left conflict
-    conflict = OverlappingNames (NameOverlap (Just name) Nothing)
-
-    candidates value
-      | SpecificationForm specification <- interpretedForm value =
-          specificationCandidates specification
-      | Just named <- interpretedNamedMapView value =
-          namedCandidates named
-      | Just target <- interpretedSpecificationTargetEvidence value
-      , ArgumentativeMapForm members _ <- interpretedForm target =
-          argumentEvidenceCandidates value members
-      | Just names <- identifierNameLang value
-      , Just actual <- nonEmptyStringToText <$> nonEmptyLangSingleLiteral names =
-          Right [Right value | actual == name]
-      | matchesName (interpretedSemanticResult value) = Right [Right value]
-      | otherwise = case interpretedForm value of
-          DependentArgumentTypeForm _ -> Right []
-          AssignmentForm _ -> Right []
-          ArgumentativeMapForm members _ -> concat <$> traverse candidates members
-          EitherForm alternatives -> do
-            values <- concat <$> traverse candidates
-              [evaluatedEitherLeft alternatives, evaluatedEitherRight alternatives]
-            pure [sequence values >>= makeDistinctUnion | not (null values)]
-          FederationSpecificationForm _ _ branches -> do
-            values <- traverse (\branch -> candidates branch >>= requiredCandidate) branches
-            pure [sequence values >>= makeDistinctUnion]
-          ConcatenatedMapForm left right -> (<>) <$> candidates left <*> candidates right
-          SequentialMapForm -> pages value
-          MapForm -> pages value
-          _ -> Right []
-
-    namedCandidates view =
-      maybe [] ((: []) . fmap namedMemberValue) <$> selectNamedMapMember view name
-
-    specificationCandidates specification = do
-      projected <- positionalSpecificationCandidates specification
-      case projected of
-        [] -> do
-          let original = evaluatedSpecificationSourceValue specification
-              target = evaluatedSpecificationTarget specification
-          originalField <- candidates original >>= requiredCandidate
-          targetFields <- candidates target
-          case targetFields of
-            [] -> pure [originalField]
-            [targetField] -> pure [do
-              given <- originalField
-              expected <- targetField
-              specifyValues given expected]
-            _ -> Left conflict
-        _ -> Right projected
-    positionalSpecificationCandidates specification =
-      case naturalAtOrdinal (interpretedMapFinalOrderType targetMap) of
-        Nothing -> Right []
-        Just count -> concat <$> traverse project (naturalsBelow count)
-      where
-        target = specificationTargetPresentation
-          (evaluatedSpecificationTarget specification)
-          (evaluatedSpecificationMember specification)
-        targetMap = interpretedMap target
-        project index = do
-          targetField <- interpretedMapValueAtChecked targetMap (finiteOrdinal index)
-            >>= maybe (Left (NamedAccessFailed NamedFieldMapNotInspectable)) Right
-          matches <- candidates targetField
-          pure
-            [ accessSpecification accessValues specification
-                (makeExplicit ComputedOrigin (finiteOrdinal index))
-            | not (null matches)
-            ]
-    argumentEvidenceCandidates value targetMembers =
-      concat <$> traverse project (zip [0 ..] targetMembers)
-      where
-        sourceMap = interpretedMap value
-        project (index, targetField) = do
-          matches <- candidates targetField
-          if null matches
-            then Right []
-            else case interpretedMapValueAtChecked sourceMap (finiteOrdinal index) of
-              Right Nothing -> Right []
-              Right (Just sourceField) -> Right [Right sourceField]
-              Left failure -> Right [Left failure]
-    pages value = case naturalAtOrdinal (interpretedMapFinalOrderType (interpretedMap value)) of
-      Just count -> concat <$> traverse (\index -> do
-        field <- interpretedMapValueAtChecked (interpretedMap value) (finiteOrdinal index)
-          >>= maybe (Left (NamedAccessFailed NamedFieldMapNotInspectable)) Right
-        candidates field) (naturalsBelow count)
-      Nothing -> Left (NamedAccessFailed NamedAccessRequiresFiniteMap)
-    matchesName canonical = case canonical of
-      CanonicalDependentArgumentType (FixedIdentifierNameIdentity names) _ ->
-        fmap nonEmptyStringToText (nonEmptyLangSingleLiteral names) == Just name
-      CanonicalAssignment names _ _ ->
-        fmap nonEmptyStringToText (nonEmptyLangSingleLiteral names) == Just name
-      CanonicalSpecification original _ -> matchesName original
-      _ -> False

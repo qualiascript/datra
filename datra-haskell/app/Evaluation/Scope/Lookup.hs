@@ -1,4 +1,4 @@
--- | Select lexical declaration members before demanding their implementations.
+-- | Select lexical declaration or value-namespace members before demanding their payloads.
 module Evaluation.Scope.Lookup
   ( SelectMember
   , scopeLookupNameExists
@@ -17,23 +17,26 @@ import DatraTypes
   , InterpretingError (..)
   , NameOverlap (..)
   , NamedMember (..)
-  , identifierUnderlyingValue
-  , interpretedCanonicalValueWitness
+  , NamedNamespace (..)
   , decideValueEquality
   )
 import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy (..)
-  , DeclarationGroup
-  , declarationGroupEntries
+  ( DeclarationGroup
+  , DeclarationLayerImportPolicy (StrictImport)
   , DependentDeclarationBinding (dependentDeclarationBindingHead)
   , DependentDeclarationImplementation (BoundDeclarationSyntax)
-  , DependentDeclarationLayer (dependentDeclarationLayerImportPolicy, dependentDeclarationLayerGroup)
-  , dependentDeclarationLayerMembers
+  , DependentDeclarationLayer (ImportedLayer)
+  , DependentDeclarationLayerContent (..)
   , Scope (scopeDependentDeclarationLayers)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
+  , declarationGroupEntries
+  , dependentDeclarationLayerMembers
+  , layerContent
+  , layerDeclarationGroup
   )
 import Evaluation.Scope
   ( declarationAcceptsName
+  , layerExposesName
   , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationIsDefinition
   , scopedDependentDeclarationIsRule
@@ -45,7 +48,7 @@ type SelectMember = ScopedDependentDeclaration -> Maybe DeclarationNameEvidence 
 type DeclarationCandidate = (ScopedDependentDeclaration, Maybe DeclarationNameEvidence)
 
 data LexicalMember = LexicalMember
-  { lexicalDeclaration :: ScopedDependentDeclaration
+  { lexicalDeclaration :: Maybe ScopedDependentDeclaration
   , lexicalDemand :: Either InterpretingError NamedMember
   , lexicalProtectedDeclarations :: [DeclarationCandidate]
   }
@@ -56,7 +59,7 @@ data LexicalMember = LexicalMember
 scopeLookupNameExists
   :: SelectMember -> Scope -> String -> Either InterpretingError Bool
 scopeLookupNameExists select scope name =
-  maybe False (not . scopedDependentDeclarationIsRule . lexicalDeclaration)
+  maybe False (maybe True (not . scopedDependentDeclarationIsRule) . lexicalDeclaration)
     <$> selectLexicalMember select scope name
 
 resolveIdentifierAccess
@@ -66,7 +69,7 @@ resolveIdentifierAccess select scope name = do
   case selection of
     Nothing -> Left (UnknownIdentifier name)
     Just member -> do
-      selected <- resolveNamedMember <$> lexicalDemand member
+      selected <- namedMemberValue <$> lexicalDemand member
       mapM_ (validateProtected selected)
         (lexicalProtectedDeclarations member)
       pure selected
@@ -76,7 +79,7 @@ resolveIdentifierAccess select scope name = do
       case protected of
         Nothing -> Right ()
         Just original
-          | DecisionProved () <- decideValueEquality (resolveNamedMember original) selected ->
+          | DecisionProved () <- decideValueEquality (namedMemberValue original) selected ->
               Right ()
           | otherwise -> Left (InconsistentShadowing name)
 
@@ -85,7 +88,7 @@ selectClosureDeclaration
   :: SelectMember -> Scope -> String
   -> Either InterpretingError (Maybe ScopedDependentDeclaration)
 selectClosureDeclaration select scope name =
-  fmap lexicalDeclaration <$> selectLexicalMember select scope name
+  (>>= lexicalDeclaration) <$> selectLexicalMember select scope name
 
 -- | Only an installed structural capture can be forwarded. Once a candidate
 -- exists, ordinary lexical selection determines whether it owns the name.
@@ -117,7 +120,7 @@ selectRecursiveDeclaration
 selectRecursiveDeclaration select scope name =
   case selectLexicalMember select scope name of
     Right (Just member) | null (lexicalProtectedDeclarations member) ->
-      Just (lexicalDeclaration member)
+      lexicalDeclaration member
     _ -> Nothing
 
 selectLexicalMember
@@ -132,7 +135,9 @@ selectLexicalMember select scope name = do
       let protected =
             [ guarded
             | outerLayer <- outer
-            , guarded <- nameCandidates name (dependentDeclarationLayerGroup outerLayer)
+            , layerExposesName outerLayer name
+            , Just group <- [layerDeclarationGroup outerLayer]
+            , guarded <- nameCandidates name group
             , scopedDependentDeclarationIsDefinition (fst guarded)
             ]
       if strictLayer layer
@@ -145,22 +150,23 @@ selectLexicalMember select scope name = do
         else Right ()
       pure (Just (LexicalMember declaration demand protected))
   where
-    strictLayer layer = dependentDeclarationLayerImportPolicy layer == StrictImport
-
-resolveNamedMember :: NamedMember -> InterpretedValue
-resolveNamedMember member =
-  case interpretedCanonicalValueWitness value of
-    Just _ -> value
-    Nothing -> maybe value id (identifierUnderlyingValue value)
-  where
-    value = namedMemberValue member
+    strictLayer (ImportedLayer StrictImport _) = True
+    strictLayer _ = False
 
 selectMember
   :: String -> SelectMember -> DependentDeclarationLayer
-  -> Either InterpretingError (Maybe (ScopedDependentDeclaration, Either InterpretingError NamedMember))
-selectMember name select = selectDeclarationMemberInGroup
-  (\declaration admitted -> select declaration admitted name) name
-  . dependentDeclarationLayerGroup
+  -> Either InterpretingError (Maybe (Maybe ScopedDependentDeclaration, Either InterpretingError NamedMember))
+selectMember name select layer
+  | not (layerExposesName layer name) = Right Nothing
+  | otherwise = case layerContent layer of
+      DeclarationGroupLayer group ->
+        fmap (\(decl, demand) -> (Just decl, demand))
+          <$> selectDeclarationMemberInGroup
+                (\declaration admitted -> select declaration admitted name)
+                name
+                group
+      ValueNamespaceLayer ns ->
+        fmap (Nothing,) <$> namedNamespaceSelectMember ns name
 
 selectFirstLayer
   :: (DependentDeclarationLayer -> Either InterpretingError (Maybe member))

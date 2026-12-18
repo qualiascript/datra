@@ -27,7 +27,10 @@ import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration, dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate )
-import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
+import DatraLanguage.ContextualDeclaration
+  ( ContextualRole (ContextualIt)
+  , contextualSurfaceName
+  )
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraTypes
 import DatraTypes.Closure (Resolver)
@@ -669,6 +672,7 @@ evaluateSingletonDeclarationValue evaluate scoped admitted
         case prepared of
           LiteralDeclarationBranch _ -> case scopedDependentDeclarationImplementation scoped of
             BoundEvaluatedValue _ value -> Right (Just value)
+            ContextualSurfaceBinding _ value -> Just <$> value
             _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
               Just implementation ->
                 Just <$> evaluatePreparedValueBranch evaluate [] scoped admitted 0 prepared implementation
@@ -695,6 +699,8 @@ selectDependentDeclarationMember evaluate resolving scoped admitted name =
   case scopedDependentDeclarationImplementation scoped of
     BoundEvaluatedValue names value ->
       Right (if identifierMember name names then Just (Right (NamedMember name value)) else Nothing)
+    ContextualSurfaceBinding role value ->
+      Right (if name == contextualSurfaceName role then Just (NamedMember name <$> value) else Nothing)
     BoundDeclarationSyntax names capturedSyntax implementation ->
       Right $ if identifierMember name names
         then Just (NamedMember name <$> evaluate Nothing (scopeChildEvaluationIdentity 0 capturedSyntax) capturedSyntax resolving implementation)

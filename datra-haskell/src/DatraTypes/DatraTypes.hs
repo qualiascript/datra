@@ -33,6 +33,7 @@ module DatraTypes
   , makeFunctionSource
   , makeBlockFunctionSource
   , contextualFunctionSource
+  , functionSourceContextual
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourceClosedExpression
@@ -194,33 +195,28 @@ module DatraTypes
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
+  , NamedNamespace (..)
+  , OrdinalMemberProjection (..)
+  , DeclarationFamilyEnumeration (..)
   , DependentDeclarationFamily (..)
   , makeDependentDeclarationBranchValue
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
-  , NamedMapOrdinalProjection (..)
-  , NamedMapOrdinalAvailability (..)
-  , NamedMapProjection (..)
-  , NamedMapView (..)
-  , namedMapView
-  , namedMapOrderType
-  , namedMapMemberAt
-  , namedMapOrdinalOrderType
-  , namedMapOrdinalMemberAt
-  , namedProjectionOrdinal
-  , requireNamedOrdinalProjection
-  , namedMapMemberByName
-  , namedMapViewForValue
-  , appendNamedMapViews
-  , appendNamedMapOrdinals
-  , appendNamedMapOrdinalAvailability
-  , coalizeNamedMapView
-  , coalizePreferredNamedMapView
-  , withNamedMapView
+  , emptyNamedNamespace
+  , emptyDependentDeclarationFamily
+  , valueDeclarationFamily
+  , singletonNamedNamespace
+  , appendNamedNamespaces
+  , appendDependentDeclarationFamilies
+  , unionNamedNamespaces
+  , unionDependentDeclarationFamilies
+  , emptyOrdinalMemberProjection
+  , appendOrdinalMemberProjections
+  , appendOrdinalMemberAvailability
+  , coalizePreferredEnumeration
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
-  , NamedAccessFailure (..)
   , NameOverlap (..)
   , DeclarationInjectivityFailure (..)
   , MapLengthFailure (..)
@@ -370,7 +366,6 @@ module DatraTypes
   , overloadValues
   , safeOverloadValues
   , overloadValuesComplete
-  , namedAccessValue
   , accessValues
   , validateFunctionInput
   , specifyValues
@@ -378,7 +373,6 @@ module DatraTypes
   , contextuallySpecifyValues
   , interpretedValueKind
   , interpretedStringTemplate
-  , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
   , interpretedDatraType
   , interpretedValueHasTotalMap
@@ -415,15 +409,15 @@ import Evaluation.Error
   , InterpretingError (..)
   , MapLengthFailure (..)
   , ModuleEvaluationFailure (..)
-  , NamedAccessFailure (..)
   , NameOverlap (..)
   , checkDistinctPairs
   , requireDisjointNameOverlap
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
   )
+import DatraLanguage.SlotIndex (listSlotAt)
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Access (accessValues, namedAccessValue)
+import Evaluation.Access (accessValues)
 import Evaluation.Construction
   ( makeIdentifierExpression
   , makeFormulation
@@ -538,6 +532,7 @@ import DatraTypes.FunctionSource
   , makeBlockFunctionSource
   , integerRangeFunctionSource
   , contextualFunctionSource
+  , functionSourceContextual
   , applyFunctionSource
   , specifyFunctionSource
   , functionSourceClosedExpression
@@ -790,29 +785,25 @@ import Evaluation.Value
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
+  , NamedNamespace (..)
+  , OrdinalMemberProjection (..)
+  , DeclarationFamilyEnumeration (..)
   , DependentDeclarationFamily (..)
   , makeDependentDeclarationBranchValue
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
-  , NamedMapOrdinalProjection (..)
-  , NamedMapOrdinalAvailability (..)
-  , NamedMapProjection (..)
-  , NamedMapView (..)
-  , namedMapView
-  , namedMapOrderType
-  , namedMapMemberAt
-  , namedMapOrdinalOrderType
-  , namedMapOrdinalMemberAt
-  , namedProjectionOrdinal
-  , requireNamedOrdinalProjection
-  , namedMapMemberByName
-  , namedMapViewForValue
-  , appendNamedMapViews
-  , appendNamedMapOrdinals
-  , appendNamedMapOrdinalAvailability
-  , coalizeNamedMapView
-  , coalizePreferredNamedMapView
-  , withNamedMapView
+  , emptyNamedNamespace
+  , emptyDependentDeclarationFamily
+  , valueDeclarationFamily
+  , singletonNamedNamespace
+  , appendNamedNamespaces
+  , appendDependentDeclarationFamilies
+  , unionNamedNamespaces
+  , unionDependentDeclarationFamilies
+  , emptyOrdinalMemberProjection
+  , appendOrdinalMemberProjections
+  , appendOrdinalMemberAvailability
+  , coalizePreferredEnumeration
   , EvaluationIdentity
   , rootEvaluationIdentity
   , hostEvaluationIdentity
@@ -835,7 +826,6 @@ import Evaluation.Value
   , interpretedFunctionInverse
   , withFunctionInverse
   , withCanonicalValueWitness
-  , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
   , withSpecificationTargetEvidence
   , interpretedDatraType
@@ -1024,8 +1014,14 @@ streamTypeValue elementType = value
           traverse
             (\member -> member <$ specifyDependentSumElement member elementType)
             selected
-        checkedView = case interpretedNamedMapView sourceView of
-          Just named -> withNamedMapView named checkedMap
+        checkedView = case interpretedDependentDeclarationFamily sourceView of
+          Just sourceFamily ->
+            let sourceNs = dependentDeclarationFamilyNamespace sourceFamily
+                checkedNs = NamedNamespace (namedNamespaceKeyDomain sourceNs) $ \key ->
+                  fmap (fmap (\demand -> demand >>= \(NamedMember k v) ->
+                    NamedMember k <$> specifyDependentSumElement v elementType))
+                    (namedNamespaceSelectMember sourceNs key)
+            in withDependentDeclarationFamily (valueDeclarationFamily checkedNs) checkedMap
           Nothing -> checkedMap
 
 -- | Recursive homogeneous collections retain each original value after type
@@ -1045,39 +1041,34 @@ specifyDependentSumElement source target =
       _ <- argumentSchemaValuesComplete schema sourceView
       let evidenced = withSpecificationTargetEvidence target source
       pure (case namedFields schema sourceView of
-        Just fields -> withNamedMapView fields evidenced
+        Just fields -> withDependentDeclarationFamily fields evidenced
         Nothing -> evidenced)
     else specifyValues source target
   where
-    namedFields schema value = do
-      let names = map fst (argumentSchemaBindings schema)
-          nameValues = foldl
-            appendOrdinalOrderedValues
-            emptyOrdinalOrderedValues
-            (map singletonOrdinalOrderedValues names)
-      if null names
-        then Nothing
-        else Just (viewFor nameValues (interpretedMap value))
+    namedFields schema value = case map fst (argumentSchemaBindings schema) of
+      [] -> Nothing
+      names -> Just (familyFor names (interpretedMap value))
 
-    viewFor names values = NamedMapView (NamedMapProjection
-      (Right ordinalProjection) (Right (NamedMapOrdinalAvailable ordinalProjection)) selectMember)
+    familyFor names values =
+      DependentDeclarationFamily Nothing ns (Just enumeration)
       where
-        orderType = ordinalOrderedValuesOrderType names
-        ordinalProjection = NamedMapOrdinalProjection orderType memberAt
-        memberAt position = case ordinalOrderedValueAt names position of
+        orderType = finiteOrdinal (fromIntegral (length names))
+        domain = Strings.langUnion (map (Strings.nonEmptyLangToLang . binderNameLanguage) names)
+        memberAt position = case naturalAtOrdinal position >>= (`listSlotAt` names) of
           Nothing -> Right Nothing
           Just name -> fmap
-            (fmap (NamedMember (binderNameDiagnosticLabel name) . binderNameTypeValue name))
+            (fmap (NamedMember (binderNameDiagnosticLabel name)))
             (interpretedMapValueAtChecked values position)
-        selectMember name = seek (finiteOrdinal 0)
-          where
-            seek position
-              | not (position `ordinalLT` orderType) = Right Nothing
-              | not (position `ordinalLT` interpretedMapFinalOrderType values) = Right Nothing
-              | maybe False (identifierMember name . binderNameLanguage) (ordinalOrderedValueAt names position) =
-                  Right (Just (memberAt position >>=
-                    maybe (Left (NamedAccessFailed (NamedFieldNotFound name))) Right))
-              | otherwise = seek (addOrdinals position (finiteOrdinal 1))
+        projection = OrdinalMemberProjection orderType memberAt
+        enumeration = DeclarationFamilyEnumeration (Right projection) (Right (Right projection))
+        ns = NamedNamespace domain $ \key ->
+          case [idx | (idx, name) <- zip [0 ..] names, identifierMember key (binderNameLanguage name)] of
+            [] -> Right Nothing
+            [idx] -> Right $ Just $ do
+              val <- interpretedMapValueAtChecked values (finiteOrdinal idx)
+                >>= maybe (Left (UnknownIdentifier key)) Right
+              Right (NamedMember key val)
+            _ -> Left (OverlappingNames (NameOverlap (Just key) Nothing))
 
     structuralMapView value = do
       count <- maybe

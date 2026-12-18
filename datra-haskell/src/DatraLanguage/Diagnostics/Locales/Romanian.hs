@@ -38,7 +38,6 @@ import Evaluation.Error
   , ModuleEvaluationFailure (..)
   , NameOverlap (..)
   , DeclarationInjectivityFailure (..)
-  , NamedAccessFailure (..)
   , MapLengthFailure (..)
   , OverloadFailure (..)
   , AtlasMapFederationOperation (..)
@@ -210,7 +209,6 @@ localizeAccessError reason =
 localizeInterpretingError :: InterpretingError -> LocalizedMessage
 localizeInterpretingError reason =
   case reason of
-    NamedAccessFailed failure -> localizeNamedAccessFailure failure
     MapLengthFailed failure -> localizeMapLengthFailure failure
     FunctionEvaluationFailed failure -> localizeFunctionFailure failure
     ModuleEvaluationFailed failure -> localizeModuleFailure failure
@@ -417,16 +415,6 @@ localizeFunctionFailure failure =
         ["poziție: " <> show position]
     ExpectedFunctionType ->
       LocalizedMessage "era așteptat un tip funcție" []
-
-localizeNamedAccessFailure :: NamedAccessFailure -> LocalizedMessage
-localizeNamedAccessFailure failure =
-  case failure of
-    NamedFieldNotFound name ->
-      LocalizedMessage "câmpul denumit nu există" ["câmp: " <> name]
-    NamedFieldMapNotInspectable ->
-      LocalizedMessage "harta de câmpuri nu poate fi inspectată" []
-    NamedAccessRequiresFiniteMap ->
-      LocalizedMessage "accesul prin nume necesită o hartă finită" []
 
 localizeMapLengthFailure :: MapLengthFailure -> LocalizedMessage
 localizeMapLengthFailure failure =

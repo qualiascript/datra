@@ -8,21 +8,22 @@ module Evaluation.Scope.Presentation
 
 import Control.Applicative ((<|>))
 import Data.List (partition)
+import Data.Maybe (isJust)
 import DatraLanguage.AST (SimpleIdentifierString (..))
 import DatraLanguage.Cursor (Zipper (..), zipperPositions)
-import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraTypes
   ( Decision (DecisionProved), DeclarationNameEvidence (..), InterpretedValue
-  , InterpretingError, ValuePresentation (DeclarationPresentation)
+  , InterpretingError, NamedNamespace (..), ValuePresentation (DeclarationPresentation)
   , compareIntegerLimitValues, minusValue, naturalValue
   , presentCanonicalValue, presentValueWith, renderValuePresentation
   )
 import DatraTypes.Scope
-  ( DeclarationLayerImportPolicy (LocalDeclarationLayer, StrictImport), DependentDeclarationLayer (..)
-  , Scope (scopeDependentDeclarationLayers), declarationGroupEntries
+  ( DeclarationLayerImportPolicy (StrictImport), DependentDeclarationLayer (ImportedLayer)
+  , DependentDeclarationLayerContent (..), Scope (scopeDependentDeclarationLayers)
+  , declarationGroupEntries, layerContent, layerDeclarationGroup
   )
 import Evaluation.Scope
-  ( declarationAcceptsName, scopedDeclarationHasNoCaptures
+  ( declarationAcceptsName, layerExposesName, scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationIsCanonicalValue
   )
 
@@ -41,28 +42,35 @@ recoverDirectInScope :: Scope -> InterpretedValue -> Maybe ValuePresentation
 recoverDirectInScope scope value =
   foldr ((<|>) . recoverInLayer) Nothing (zipperPositions (scopeDependentDeclarationLayers scope))
   where
+    isStrict (ImportedLayer StrictImport _) = True
+    isStrict _ = False
+
     recoverInLayer (Zipper innerLayersRev layer outerLayers) =
-      let policy = dependentDeclarationLayerImportPolicy layer
-          isLocal = policy == LocalDeclarationLayer
-          conflictingLayers =
-            innerLayersRev
-              <> [peer | policy == StrictImport, peer <- outerLayers, dependentDeclarationLayerImportPolicy peer == StrictImport]
-          (literalEntries, parameterizedEntries) = partition (scopedDeclarationHasNoCaptures . fst)
-            [ entry
-            | entry@(scoped, _) <- declarationGroupEntries (dependentDeclarationLayerGroup layer)
-            , scopedDependentDeclarationIsCanonicalValue scoped
-            ]
-          tryEntry (_, admitted) = do
-            canonical <- either (const Nothing) Just =<< declarationCanonicalEvidence =<< admitted
-            DecisionProved name <- either (const Nothing) Just (presentCanonicalValue canonical value)
-            if (not isLocal && isPrivateIdentifier name) || any (layerBindsName name) conflictingLayers
-              then Nothing
-              else Just (DeclarationPresentation (SimpleIdentifierString name))
-      in foldr ((<|>) . tryEntry) Nothing (literalEntries <> parameterizedEntries)
+      case layerDeclarationGroup layer of
+        Nothing -> Nothing
+        Just group ->
+          let conflictingLayers =
+                innerLayersRev
+                  <> [peer | isStrict layer, peer <- outerLayers, isStrict peer]
+              (literalEntries, parameterizedEntries) = partition (scopedDeclarationHasNoCaptures . fst)
+                [ entry
+                | entry@(scoped, _) <- declarationGroupEntries group
+                , scopedDependentDeclarationIsCanonicalValue scoped
+                ]
+              tryEntry (_, admitted) = do
+                canonical <- either (const Nothing) Just =<< declarationCanonicalEvidence =<< admitted
+                DecisionProved name <- either (const Nothing) Just (presentCanonicalValue canonical value)
+                if not (layerExposesName layer name) || any (layerBindsName name) conflictingLayers
+                  then Nothing
+                  else Just (DeclarationPresentation (SimpleIdentifierString name))
+          in foldr ((<|>) . tryEntry) Nothing (literalEntries <> parameterizedEntries)
 
 layerBindsName :: String -> DependentDeclarationLayer -> Bool
-layerBindsName name =
-  any entryBinds . declarationGroupEntries . dependentDeclarationLayerGroup
+layerBindsName name layer
+  | not (layerExposesName layer name) = False
+  | otherwise = case layerContent layer of
+      DeclarationGroupLayer group -> any entryBinds (declarationGroupEntries group)
+      ValueNamespaceLayer ns -> either (const False) isJust (namedNamespaceSelectMember ns name)
   where
     entryBinds (scoped, admitted)
       | not (declarationAcceptsName name scoped) = False

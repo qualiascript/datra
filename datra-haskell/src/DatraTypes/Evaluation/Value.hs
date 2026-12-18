@@ -117,29 +117,28 @@ module Evaluation.Value
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
+  , NamedNamespace (..)
+  , OrdinalMemberProjection (..)
+  , DeclarationFamilyEnumeration (..)
   , DependentDeclarationFamily (..)
   , makeDependentDeclarationBranchValue
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
-  , NamedMapOrdinalProjection (..)
-  , NamedMapOrdinalAvailability (..)
-  , NamedMapProjection (..)
-  , NamedMapView (..)
-  , namedMapView
-  , namedMapOrderType
-  , namedMapMemberAt
-  , namedMapOrdinalOrderType
-  , namedMapOrdinalMemberAt
-  , namedProjectionOrdinal
-  , requireNamedOrdinalProjection
-  , namedMapMemberByName
-  , selectNamedMapMember
-  , namedMapViewForValue
-  , appendNamedMapViews
-  , appendNamedMapOrdinals
-  , appendNamedMapOrdinalAvailability
-  , coalizeNamedMapView
-  , coalizePreferredNamedMapView
+  , emptyNamedNamespace
+  , emptyDependentDeclarationFamily
+  , valueDeclarationFamily
+  , singletonNamedNamespace
+  , appendNamedNamespaces
+  , appendDependentDeclarationFamilies
+  , unionNamedNamespaces
+  , unionDependentDeclarationFamilies
+  , specificationTargetPresentation
+  , specifyDependentDeclarationFamily
+  , emptyOrdinalMemberProjection
+  , appendOrdinalMemberProjections
+  , appendOrdinalMemberAvailability
+  , coalizePreferredEnumeration
+  , privatePrefixByte
   , InterpretedAtlasMapFederationPrimitive (..)
   , InterpretedAtlasMapFederation
   , IntegerLimit (..)
@@ -157,16 +156,18 @@ module Evaluation.Value
   , ScopeActivation (..)
   , Scope (..)
   , ScopeHandoff (..)
-  , ContextualLevel (..)
-  , ScopeContextualLevels (..)
   , DependentDeclarationImplementation (..)
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
   , DeclarationLayerImportPolicy (..)
-  , DeclarationLayerIdentity (..)
+  , DependentDeclarationLayerContent (..)
   , OpenedDeclarationProvider (..)
   , DependentDeclarationLayer (..)
+  , layerDeclarationGroup
+  , layerContent
+  , layerIsLocal
+  , layerContentIsEmpty
   , dependentDeclarationLayerMembers
   , DeclarationGroup (..)
   , declarationGroupMembers
@@ -224,9 +225,7 @@ module Evaluation.Value
   , withCanonicalValueWitness
   , interpretedValueKind
   , interpretedStringTemplate
-  , interpretedNamedMapView
   , interpretedDependentDeclarationFamily
-  , withNamedMapView
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedSpecificationValues
@@ -258,7 +257,9 @@ module Evaluation.Value
   ) where
 
 import Control.Monad (guard)
-import BooleanType (DatraBoolean)
+import Data.Foldable qualified as Foldable
+import Data.Maybe (catMaybes)
+import BooleanType (DatraBoolean (..))
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
 import Data.List.NonEmpty (NonEmpty)
@@ -281,11 +282,14 @@ import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.ContextualRole (ContextualRole)
 import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
 import DatraLanguage.SlotIndex (SlotIndex, slotOffset)
-import DatraTypes.Strings.Internal.Byte (datraByteFromChar)
+import DatraTypes.Strings.Internal.Byte (DatraByte, datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
   , StringLang
-  , nonEmptyLangSingleLiteral
+  , langEmpty
+  , langIsEmpty
+  , langMember
+  , langUnion
   , nonEmptyLangStartsWithByte
   )
 import DatraTypes.Strings.Internal.Template
@@ -296,7 +300,7 @@ import DatraTypes.Strings.Internal.Template
   )
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
-  , nonEmptyStringToText
+  , fromCharString
   )
 import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
@@ -305,6 +309,7 @@ import DatraOrdinal
   , addOrdinals
   , finiteOrdinal
   , naturalAtOrdinal
+  , naturalsBelow
   , ordinalLT
   , subtractOrdinal
   , omega
@@ -506,6 +511,9 @@ data BinderName = BinderName
   }
   deriving (Show)
 
+privatePrefixByte :: Maybe DatraByte
+privatePrefixByte = datraByteFromChar privateIdentifierPrefixCharacter
+
 -- | Construct an opaque 'BinderName', precomputing its structural privacy once
 -- via universal underscore-prefix inclusion.
 makeBinderName :: NonEmptyStringLang -> BinderName
@@ -513,7 +521,7 @@ makeBinderName lang =
   BinderName
     { binderNameLanguage = lang
     , binderNamePrivacy =
-        if maybe False (`nonEmptyLangStartsWithByte` lang) (datraByteFromChar privateIdentifierPrefixCharacter)
+        if maybe False (`nonEmptyLangStartsWithByte` lang) privatePrefixByte
           then PrivateName
           else PublicName
     }
@@ -670,7 +678,7 @@ makeRefinedFunctionValue source original signature
       Nothing -> refined
     preserveNamedView value =
       value
-        { interpretedNamedMapView = interpretedNamedMapView source
+        { interpretedDependentDeclarationFamily = interpretedDependentDeclarationFamily source
         , interpretedFunctionInverse = interpretedFunctionInverse source
         }
 
@@ -1241,7 +1249,6 @@ data DependentDeclarationBranchApplication
 data Scope = Scope
   { scopeDependentDeclarationLayers :: [DependentDeclarationLayer]
   , scopeRetainedDeclarationProviders :: [OpenedDeclarationProvider]
-  , scopeContextualLevels :: ScopeContextualLevels
   , scopeActivation :: ScopeActivation
   , scopeNextDeclarationSlot :: Natural
   , scopeHandoff :: Maybe ScopeHandoff
@@ -1253,15 +1260,6 @@ data ScopeHandoff = ScopeHandoff
       :: ScopeProtectionPolicy -> ScopeHandoffDecision
   }
 
-newtype ContextualLevel = ContextualLevel
-  { contextualLevelValue
-      :: Either InterpretingError InterpretedValue
-  }
-
-data ScopeContextualLevels = ScopeContextualLevels
-  [ContextualLevel]
-  [ContextualLevel]
-
 -- | Source and evaluator-created declarations differ only in how their
 -- selected implementation is materialized. A source declaration permanently
 -- retains its expression; evaluation never overwrites it with a cached value.
@@ -1270,6 +1268,7 @@ data DependentDeclarationImplementation
   | EvaluatedDependentDeclarationImplementation
       EvaluatedDependentDeclarationImplementation
   | BoundEvaluatedValue NonEmptyStringLang InterpretedValue
+  | ContextualSurfaceBinding ContextualRole (Either InterpretingError InterpretedValue)
   | DeclarationCaptureParameter
   | BoundDeclarationSyntax NonEmptyStringLang Scope Expression
 
@@ -1295,24 +1294,18 @@ data ScopedDependentDeclaration = ScopedDependentDeclaration
   }
 
 data DeclarationLayerImportPolicy
-  = LocalDeclarationLayer
-  | PreferentialImport
+  = PreferentialImport
   | StrictImport
   deriving (Eq)
 
--- | Identity for a scope-owned declaration slot. Reinstalling the same slot
--- replaces its previous layer before ordinary lookup; user-authored layers
--- have no identity and remain subject to normal shadowing validation.
-data DeclarationLayerIdentity
-  = ContextualDeclarationLayer ContextualRole
-  deriving (Eq)
+data DependentDeclarationLayerContent
+  = DeclarationGroupLayer DeclarationGroup
+  | ValueNamespaceLayer NamedNamespace
 
-data DependentDeclarationLayer = DependentDeclarationLayer
-  { dependentDeclarationLayerImportPolicy :: DeclarationLayerImportPolicy
-  , dependentDeclarationLayerIdentity :: Maybe DeclarationLayerIdentity
-  , dependentDeclarationLayerProvider :: Maybe EvaluationIdentity
-  , dependentDeclarationLayerGroup :: DeclarationGroup
-  }
+data DependentDeclarationLayer
+  = LocalDeclarationLayer DeclarationGroup
+  | OpenedProviderLayer EvaluationIdentity DeclarationGroup
+  | ImportedLayer DeclarationLayerImportPolicy DependentDeclarationLayerContent
 
 data OpenedDeclarationProvider = OpenedDeclarationProvider
   { openedDeclarationProviderIdentity :: EvaluationIdentity
@@ -1336,238 +1329,286 @@ declarationGroupEntries group = case group of
   UncheckedDeclarations declarations -> map (, Nothing) declarations
   AdmittedDeclarations declarations -> map (fmap Just) declarations
 
+layerDeclarationGroup :: DependentDeclarationLayer -> Maybe DeclarationGroup
+layerDeclarationGroup layer = case layer of
+  LocalDeclarationLayer group -> Just group
+  OpenedProviderLayer _ group -> Just group
+  ImportedLayer _ (DeclarationGroupLayer group) -> Just group
+  ImportedLayer _ (ValueNamespaceLayer _) -> Nothing
+
+layerContent :: DependentDeclarationLayer -> DependentDeclarationLayerContent
+layerContent layer = case layer of
+  LocalDeclarationLayer group -> DeclarationGroupLayer group
+  OpenedProviderLayer _ group -> DeclarationGroupLayer group
+  ImportedLayer _ content -> content
+
+layerIsLocal :: DependentDeclarationLayer -> Bool
+layerIsLocal (LocalDeclarationLayer _) = True
+layerIsLocal _ = False
+
+layerContentIsEmpty :: DependentDeclarationLayerContent -> Bool
+layerContentIsEmpty (DeclarationGroupLayer group) = null (declarationGroupMembers group)
+layerContentIsEmpty (ValueNamespaceLayer ns) = langIsEmpty (namedNamespaceKeyDomain ns)
+
 dependentDeclarationLayerMembers :: DependentDeclarationLayer -> [ScopedDependentDeclaration]
-dependentDeclarationLayerMembers = declarationGroupMembers . dependentDeclarationLayerGroup
+dependentDeclarationLayerMembers = maybe [] declarationGroupMembers . layerDeclarationGroup
 
--- | The complete declarations exported by a value. Each entry retains its
--- lexical owner and written head. The optional named view handles explicit
--- value projection independently of opening the family.
-data DependentDeclarationFamily = DependentDeclarationFamily
-  { dependentDeclarationFamilyDeclarations
-      :: DeclarationGroup
-  , dependentDeclarationFamilyNamedView :: Maybe NamedMapView
-  }
-
--- | A namespace-preserving view of an Atlas map. Ordinal access retains the
--- map's own order; direct name lookup must decide absence without enumerating
--- that order. The finite declaration manifest is metadata for syntax and
--- module interfaces, not a substitute for enumerating the value namespace.
-data NamedMapOrdinalProjection = NamedMapOrdinalProjection
-  { namedOrdinalProjectionOrderType :: Ordinal
-  , namedOrdinalProjectionMemberAt
-      :: Ordinal -> Either InterpretingError (Maybe NamedMember)
-  }
-
--- | A declaration may have a collection of descriptors even when it has no
--- concrete ordinal namespace. Keep the explanation lazy until ordinal
--- access asks for it.
-data NamedMapOrdinalAvailability
-  = NamedMapOrdinalAvailable NamedMapOrdinalProjection
-  | NamedMapOrdinalUnavailable InterpretingError
-
--- | Direct name projection is available independently of ordinal traversal.
--- Some namespaces, notably syntax-category declaration families, can decode a
--- concrete name without possessing a canonical enumeration of every name.
-data NamedMapProjection = NamedMapProjection
-  { namedProjectionCollection
-      :: Either InterpretingError NamedMapOrdinalProjection
-  , namedProjectionOrdinalAvailability
-      :: Either InterpretingError NamedMapOrdinalAvailability
-  -- The outer result establishes membership. Resolve the selected member's
-  -- value only after conflicting providers have been ruled out.
-  , namedProjectionSelectMember
+-- | Pure value-level or declaration-level named namespace. 'namedNamespaceKeyDomain'
+-- provides O(|k|) refutation before demanding payloads; 'namedNamespaceSelectMember'
+-- establishes membership and collision before forcing member values, returning
+-- unwrapped payloads at every leaf.
+data NamedNamespace = NamedNamespace
+  { namedNamespaceKeyDomain :: StringLang
+  , namedNamespaceSelectMember
       :: String -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
   }
 
-newtype NamedMapView = NamedMapView
-  { namedMapProjection :: NamedMapProjection
+-- | Ordinal-indexed projection of named members used only by enumerable families.
+data OrdinalMemberProjection = OrdinalMemberProjection
+  { ordinalMemberOrderType :: Ordinal
+  , ordinalMemberAt :: Ordinal -> Either InterpretingError (Maybe NamedMember)
   }
 
-namedMapView
-  :: Ordinal
-  -> (Ordinal -> Either InterpretingError (Maybe NamedMember))
-  -> (String -> Either InterpretingError (Maybe NamedMember))
-  -> NamedMapView
-namedMapView orderType memberAt memberByName =
-  NamedMapView (NamedMapProjection
-    (Right ordinalProjection)
-    (Right (NamedMapOrdinalAvailable ordinalProjection))
-    (fmap (fmap Right) . memberByName))
+-- | Enumeration capability attached only to enumerable families (declaration frames,
+-- generic-mapped bounds, and tuple-evidenced dependent-sum elements).
+data DeclarationFamilyEnumeration = DeclarationFamilyEnumeration
+  { familyCollectionProjection :: Either InterpretingError OrdinalMemberProjection
+  , familyOrdinalProjection
+      :: Either InterpretingError (Either InterpretingError OrdinalMemberProjection)
+  }
+
+-- | Single namespace authority on 'InterpretedValue', separating lexical
+-- declaration groups, O(|k|)-guarded named member lookup, and optional
+-- ordinal enumeration.
+data DependentDeclarationFamily = DependentDeclarationFamily
+  { dependentDeclarationFamilyDeclarations :: Maybe DeclarationGroup
+  , dependentDeclarationFamilyNamespace :: NamedNamespace
+  , dependentDeclarationFamilyEnumeration :: Maybe DeclarationFamilyEnumeration
+  }
+
+emptyNamedNamespace :: NamedNamespace
+emptyNamedNamespace = NamedNamespace langEmpty (const (Right Nothing))
+
+valueDeclarationFamily :: NamedNamespace -> DependentDeclarationFamily
+valueDeclarationFamily ns = DependentDeclarationFamily Nothing ns Nothing
+
+emptyDependentDeclarationFamily :: DependentDeclarationFamily
+emptyDependentDeclarationFamily = valueDeclarationFamily emptyNamedNamespace
+
+keyInDomain :: StringLang -> String -> Bool
+keyInDomain domain key = case fromCharString key of
+  Right (Just candidate) -> langMember domain (Just candidate) /= DecisionRefuted
+  _ -> False
+
+singletonNamedNamespace
+  :: StringLang
+  -> (String -> Either InterpretingError NamedMember)
+  -> NamedNamespace
+singletonNamedNamespace domain select = NamedNamespace domain $ \key ->
+  if keyInDomain domain key
+    then Right (Just (select key))
+    else Right Nothing
+
+appendNamedNamespaces :: NamedNamespace -> NamedNamespace -> NamedNamespace
+appendNamedNamespaces left right = NamedNamespace domain select
   where
-    ordinalProjection = NamedMapOrdinalProjection orderType memberAt
+    domain = langUnion [namedNamespaceKeyDomain left, namedNamespaceKeyDomain right]
+    select key
+      | not (keyInDomain domain key) = Right Nothing
+      | otherwise = do
+          l <- namedNamespaceSelectMember left key
+          r <- namedNamespaceSelectMember right key
+          case (l, r) of
+            (Nothing, m) -> Right m
+            (m, Nothing) -> Right m
+            (Just _, Just _) -> Left (OverlappingNames (NameOverlap (Just key) Nothing))
 
-namedMapOrderType :: NamedMapView -> Either InterpretingError Ordinal
-namedMapOrderType view = namedOrdinalProjectionOrderType
-  <$> namedProjectionCollection (namedMapProjection view)
+appendDependentDeclarationFamilies
+  :: [Maybe DependentDeclarationFamily]
+  -> Maybe DependentDeclarationFamily
+appendDependentDeclarationFamilies families =
+  case [dependentDeclarationFamilyNamespace f | Just f <- families] of
+    [] -> Nothing
+    first : rest -> Just (valueDeclarationFamily (Foldable.foldl' appendNamedNamespaces first rest))
 
-namedMapMemberAt
-  :: NamedMapView
-  -> Ordinal
-  -> Either InterpretingError (Maybe NamedMember)
-namedMapMemberAt view position = do
-  ordinalProjection <- namedProjectionCollection (namedMapProjection view)
-  namedOrdinalProjectionMemberAt ordinalProjection position
-
--- | Read the concrete ordinal namespace rather than the finite collection
--- manifest. Positional scope and generic-map operations use this projection.
-namedMapOrdinalOrderType :: NamedMapView -> Either InterpretingError Ordinal
-namedMapOrdinalOrderType view = namedOrdinalProjectionOrderType
-  <$> namedProjectionOrdinal (namedMapProjection view)
-
-namedMapOrdinalMemberAt
-  :: NamedMapView
-  -> Ordinal
-  -> Either InterpretingError (Maybe NamedMember)
-namedMapOrdinalMemberAt view position = do
-  ordinalProjection <- namedProjectionOrdinal (namedMapProjection view)
-  namedOrdinalProjectionMemberAt ordinalProjection position
-
-namedProjectionOrdinal
-  :: NamedMapProjection -> Either InterpretingError NamedMapOrdinalProjection
-namedProjectionOrdinal view = namedProjectionOrdinalAvailability view >>= requireNamedOrdinalProjection
-
-requireNamedOrdinalProjection
-  :: NamedMapOrdinalAvailability -> Either InterpretingError NamedMapOrdinalProjection
-requireNamedOrdinalProjection availability = case availability of
-  NamedMapOrdinalAvailable projection -> Right projection
-  NamedMapOrdinalUnavailable failure -> Left failure
-
-namedMapMemberByName
-  :: NamedMapView
-  -> String
-  -> Either InterpretingError (Maybe NamedMember)
-namedMapMemberByName view name = selectNamedMapMember view name >>= sequence
-
-selectNamedMapMember
-  :: NamedMapView
-  -> String
-  -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
-selectNamedMapMember = namedProjectionSelectMember . namedMapProjection
-
-namedMapViewForValue :: InterpretedValue -> Maybe NamedMapView
-namedMapViewForValue value =
-  case interpretedNamedMapView value of
-    Just view -> Just view
-    Nothing -> case singleLiteralName value of
-      Just name -> Just (namedMapView (finiteOrdinal 1) memberAt memberByName)
-        where
-          member = NamedMember name value
-          memberAt position =
-            Right (if position == finiteOrdinal 0 then Just member else Nothing)
-          memberByName candidate =
-            Right (if candidate == name then Just member else Nothing)
-      Nothing -> Nothing
+unionNamedNamespaces
+  :: ([InterpretedValue] -> Either InterpretingError InterpretedValue)
+  -> NamedNamespace
+  -> NamedNamespace
+  -> NamedNamespace
+unionNamedNamespaces combine left right = NamedNamespace domain select
   where
-    singleLiteralName candidate = case interpretedForm candidate of
-      DependentArgumentTypeForm identifier -> case evaluatedIdentifierNameRule identifier of
-        FixedIdentifierNames names -> nonEmptyStringToText <$> nonEmptyLangSingleLiteral names
-        _ -> Nothing
-      AssignmentForm specification -> singleLiteralName (evaluatedSpecificationTarget specification)
-      SpecificationForm specification -> singleLiteralName (evaluatedSpecificationTarget specification)
-      _ -> case interpretedSemantics candidate of
-        AssignmentSemantics names _ _ -> nonEmptyStringToText <$> nonEmptyLangSingleLiteral names
-        DependentArgumentTypeSemantics (FixedIdentifierNameIdentity names) _ _ ->
-          nonEmptyStringToText <$> nonEmptyLangSingleLiteral names
-        _ -> Nothing
+    domain = langUnion [namedNamespaceKeyDomain left, namedNamespaceKeyDomain right]
+    select key
+      | not (keyInDomain domain key) = Right Nothing
+      | otherwise = do
+          l <- namedNamespaceSelectMember left key
+          r <- namedNamespaceSelectMember right key
+          case (l, r) of
+            (Nothing, m) -> Right m
+            (m, Nothing) -> Right m
+            (Just lDemand, Just rDemand) -> Right $ Just $ do
+              lv <- lDemand
+              rv <- rDemand
+              NamedMember key <$> combine [namedMemberValue lv, namedMemberValue rv]
 
-appendNamedMapViews :: NamedMapView -> NamedMapView -> NamedMapView
-appendNamedMapViews left right = NamedMapView (appendNamedMapProjections
-  (namedMapProjection left)
-  (namedMapProjection right))
+unionDependentDeclarationFamilies
+  :: ([InterpretedValue] -> Either InterpretingError InterpretedValue)
+  -> [Maybe DependentDeclarationFamily]
+  -> Maybe DependentDeclarationFamily
+unionDependentDeclarationFamilies combine families =
+  case [dependentDeclarationFamilyNamespace f | Just f <- families] of
+    [] -> Nothing
+    first : rest ->
+      Just (valueDeclarationFamily (Foldable.foldl' (unionNamedNamespaces combine) first rest))
 
-appendNamedMapProjections
-  :: NamedMapProjection
-  -> NamedMapProjection
-  -> NamedMapProjection
-appendNamedMapProjections left right = NamedMapProjection
-  (appendNamedMapOrdinals
-    <$> namedProjectionCollection left
-    <*> namedProjectionCollection right)
-  (appendNamedMapOrdinalAvailability
-    (namedProjectionOrdinalAvailability left)
-    (namedProjectionOrdinalAvailability right))
-  selectMember
+-- | An argumentative-map specification records which ordered target alternative
+-- matched this source. Fiber access and named projection follow that alternative.
+specificationTargetPresentation
+  :: InterpretedValue
+  -> EvaluatedAtlasMapFederationMember
+  -> InterpretedValue
+specificationTargetPresentation target member =
+  case (interpretedForm target, member) of
+    (ArgumentativeMapForm _ underlying, EvaluatedArgumentativeMapMember _ selected) ->
+      selectedAlternative underlying selected
+    (ArgumentativeMapForm _ underlying, _) -> selectedAlternative underlying member
+    _ -> target
   where
-    selectMember name = do
-      leftMember <- namedProjectionSelectMember left name
-      rightMember <- namedProjectionSelectMember right name
-      case (leftMember, rightMember) of
-        (Nothing, member) -> Right member
-        (member, Nothing) -> Right member
-        (Just _, Just _) ->
-          Left (OverlappingNames (NameOverlap (Just name) Nothing))
+    selectedAlternative value witness =
+      case (interpretedForm value, witness) of
+        (EitherForm alternatives, EvaluatedEitherMember side selected) ->
+          selectedAlternative
+            (case side of
+              DatraFalse -> evaluatedEitherLeft alternatives
+              DatraTrue -> evaluatedEitherRight alternatives)
+            selected
+        _ -> value
 
-appendNamedMapOrdinals :: NamedMapOrdinalProjection -> NamedMapOrdinalProjection -> NamedMapOrdinalProjection
-appendNamedMapOrdinals left right = NamedMapOrdinalProjection
-  (addOrdinals leftOrder (namedOrdinalProjectionOrderType right)) memberAt
+specifyDependentDeclarationFamily
+  :: (InterpretedValue -> InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+  -> InterpretedValue
+  -> EvaluatedAtlasMapFederationMember
+  -> Maybe DependentDeclarationFamily
+specifyDependentDeclarationFamily specify sourceValue target member =
+  case (mSourceNs, mTargetNs) of
+    (Nothing, Nothing) -> Nothing
+    _ -> Just (valueDeclarationFamily (NamedNamespace domain select))
   where
-    leftOrder = namedOrdinalProjectionOrderType left
+    targetPresentation = specificationTargetPresentation target member
+    mSourceNs = dependentDeclarationFamilyNamespace <$> interpretedDependentDeclarationFamily sourceValue
+    mTargetNs = targetNamespaceOf targetPresentation
+    domain = langUnion (catMaybes [namedNamespaceKeyDomain <$> mSourceNs, namedNamespaceKeyDomain <$> mTargetNs])
+    targetMap = interpretedMap targetPresentation
+    sourceMap = interpretedMap sourceValue
+
+    -- An assignment target (e.g. @a : Nat := 2@) specifies against its type
+    -- annotation (@a : Nat@), not its default value (@2 ~> Nat@).
+    targetNamespaceOf val = case interpretedForm val of
+      AssignmentForm spec -> targetNamespaceOf (evaluatedSpecificationTarget spec)
+      _ -> dependentDeclarationFamilyNamespace <$> interpretedDependentDeclarationFamily val
+
+    select key
+      | not (keyInDomain domain key) = Right Nothing
+      | otherwise = do
+          src <- maybe (Right Nothing) (`namedNamespaceSelectMember` key) mSourceNs
+          tgt <- maybe (Right Nothing) (`namedNamespaceSelectMember` key) mTargetNs
+          case (src, tgt) of
+            (Just sDemand, Just tDemand) ->
+              Right $ Just $ do
+                s <- sDemand
+                t <- tDemand
+                NamedMember key <$> specify (namedMemberValue s) (namedMemberValue t)
+            (Just sDemand, Nothing) -> Right (Just sDemand)
+            (Nothing, Just _) -> selectPositional key
+            (Nothing, Nothing) -> Right Nothing
+
+    selectPositional key =
+      case naturalAtOrdinal (interpretedMapFinalOrderType targetMap) of
+        Nothing -> Right Nothing
+        Just count -> do
+          matches <- concat <$> traverse (matchSlot key) (naturalsBelow count)
+          case matches of
+            [] -> Right Nothing
+            [(index, tDemand)] -> Right $ Just $ do
+              sField <- interpretedMapValueAtChecked sourceMap (finiteOrdinal index)
+                >>= maybe (Left (UnknownIdentifier key)) Right
+              tMember <- tDemand
+              NamedMember key <$> specify sField (namedMemberValue tMember)
+            _ -> Left (OverlappingNames (NameOverlap (Just key) Nothing))
+
+    matchSlot key index = do
+      mField <- interpretedMapValueAtChecked targetMap (finiteOrdinal index)
+      case mField >>= targetNamespaceOf of
+        Nothing -> Right []
+        Just fieldNs -> do
+          matched <- namedNamespaceSelectMember fieldNs key
+          pure [(index, demand) | Just demand <- [matched]]
+
+emptyOrdinalMemberProjection :: OrdinalMemberProjection
+emptyOrdinalMemberProjection = OrdinalMemberProjection (finiteOrdinal 0) (const (Right Nothing))
+
+appendOrdinalMemberPair
+  :: OrdinalMemberProjection
+  -> OrdinalMemberProjection
+  -> OrdinalMemberProjection
+appendOrdinalMemberPair left right = OrdinalMemberProjection
+  (addOrdinals leftOrder (ordinalMemberOrderType right)) memberAt
+  where
+    leftOrder = ordinalMemberOrderType left
     memberAt position
-      | position `ordinalLT` leftOrder = namedOrdinalProjectionMemberAt left position
+      | position `ordinalLT` leftOrder = ordinalMemberAt left position
       | otherwise = case subtractOrdinal leftOrder position of
-          Just relative -> namedOrdinalProjectionMemberAt right relative
+          Just relative -> ordinalMemberAt right relative
           Nothing -> Right Nothing
 
-appendNamedMapOrdinalAvailability
-  :: Either InterpretingError NamedMapOrdinalAvailability
-  -> Either InterpretingError NamedMapOrdinalAvailability
-  -> Either InterpretingError NamedMapOrdinalAvailability
-appendNamedMapOrdinalAvailability left right = do
-  available <- left
-  case available of
-    NamedMapOrdinalUnavailable _ -> pure available
-    NamedMapOrdinalAvailable leftProjection -> do
-      next <- right
-      case next of
-        NamedMapOrdinalUnavailable _ -> pure next
-        NamedMapOrdinalAvailable rightProjection ->
-          pure (NamedMapOrdinalAvailable (appendNamedMapOrdinals leftProjection rightProjection))
+appendOrdinalMemberProjections :: [OrdinalMemberProjection] -> OrdinalMemberProjection
+appendOrdinalMemberProjections [] = emptyOrdinalMemberProjection
+appendOrdinalMemberProjections (first : rest) = Foldable.foldl' appendOrdinalMemberPair first rest
 
--- | Materialize the collection projection of a named namespace as an
--- ordinary Atlas-map shell. This projection is the finite declaration
--- manifest when the concrete namespace itself cannot be enumerated.
-coalizeNamedMapView :: NamedMapView -> Either InterpretingError InterpretedValue
-coalizeNamedMapView view =
-  coalizeOrdinalProjection view <$> namedProjectionCollection (namedMapProjection view)
+appendOrdinalMemberAvailability
+  :: [Either InterpretingError (Either InterpretingError OrdinalMemberProjection)]
+  -> Either InterpretingError (Either InterpretingError OrdinalMemberProjection)
+appendOrdinalMemberAvailability = foldr step (Right (Right emptyOrdinalMemberProjection))
+  where
+    step left right = do
+      l <- left
+      case l of
+        Left unavailable -> Right (Left unavailable)
+        Right lp -> do
+          r <- right
+          case r of
+            Left unavailable -> Right (Left unavailable)
+            Right rp -> Right (Right (appendOrdinalMemberPair lp rp))
 
--- | Generic maps use the ordinal namespace when it exists. The attached
--- collection remains independently available for syntax and module discovery.
-coalizePreferredNamedMapView :: NamedMapView -> Either InterpretingError InterpretedValue
-coalizePreferredNamedMapView view = do
-  ordinal <- namedProjectionOrdinalAvailability (namedMapProjection view)
-  case ordinal of
-    NamedMapOrdinalAvailable projection -> pure (coalizeOrdinalProjection view projection)
-    NamedMapOrdinalUnavailable _ -> coalizeNamedMapView view
+coalizePreferredEnumeration
+  :: DependentDeclarationFamily
+  -> DeclarationFamilyEnumeration
+  -> Either InterpretingError InterpretedValue
+coalizePreferredEnumeration family enumeration = do
+  ordinal <- familyOrdinalProjection enumeration
+  chosen <- case ordinal of
+    Right projection -> pure projection
+    Left _ -> familyCollectionProjection enumeration
+  let normalized = foliageOrdinalProjection chosen
+  pure $ withDependentDeclarationFamily family $
+    makeCheckedLazyMapValue
+      (ordinalMemberOrderType normalized)
+      (fmap (fmap namedMemberValue) . ordinalMemberAt normalized)
 
-coalizeOrdinalProjection :: NamedMapView -> NamedMapOrdinalProjection -> InterpretedValue
-coalizeOrdinalProjection view source =
-  let normalized = foliageOrdinalProjection source
-      shellOrderType = namedOrdinalProjectionOrderType normalized
-  in withNamedMapView view
-    (makeCheckedLazyMapValue
-      shellOrderType
-      (fmap (fmap namedMemberValue)
-        . namedOrdinalProjectionMemberAt normalized))
-
--- | Collections use natural positions even when their source namespace is a
--- transfinite ordinal sum. The ordinal projection remains available for
--- callers that need the source order; the ordinary Atlas shell follows the
--- same fair foliage traversal used by generic map views.
-foliageOrdinalProjection
-  :: NamedMapOrdinalProjection
-  -> NamedMapOrdinalProjection
+foliageOrdinalProjection :: OrdinalMemberProjection -> OrdinalMemberProjection
 foliageOrdinalProjection source =
   case naturalAtOrdinal sourceOrder of
     Just _ -> source
-    Nothing -> NamedMapOrdinalProjection omega memberAt
+    Nothing -> OrdinalMemberProjection omega memberAt
   where
-    sourceOrder = namedOrdinalProjectionOrderType source
+    sourceOrder = ordinalMemberOrderType source
     traversal = foliageMap sourceOrder
     memberAt position = case naturalAtOrdinal position of
       Nothing -> Right Nothing
       Just rank -> case foliageMapPositionAt traversal rank of
-        Just sourcePosition ->
-          namedOrdinalProjectionMemberAt source sourcePosition
+        Just sourcePosition -> ordinalMemberAt source sourcePosition
         Nothing -> Right Nothing
 
 -- | Primitive Atlas-map federation kinds understood by the interpreter.
@@ -1601,7 +1642,6 @@ data InterpretedValue = InterpretedValue
   , interpretedOrderedAtlasMapView
       :: Maybe (OrdinalOrderedValues (Either InterpretingError InterpretedValue))
   , interpretedCoalizedMapView :: Maybe CoalizedMapView
-  , interpretedNamedMapView :: Maybe NamedMapView
   , interpretedDependentDeclarationFamily
       :: Maybe DependentDeclarationFamily
   , interpretedDependentDeclarationApplication
@@ -1675,7 +1715,6 @@ makeInterpretedValue datraType form capability valueMap federation totality
     , interpretedSpecificationTargetEvidence = Nothing
     , interpretedOrderedAtlasMapView = Nothing
     , interpretedCoalizedMapView = Nothing
-    , interpretedNamedMapView = Nothing
     , interpretedDependentDeclarationFamily = Nothing
     , interpretedDependentDeclarationApplication = Nothing
     }
@@ -1702,9 +1741,6 @@ dependentDeclarationBranchApplication
   -> Maybe DependentDeclarationBranchApplication
 dependentDeclarationBranchApplication =
   interpretedDependentDeclarationApplication
-
-withNamedMapView :: NamedMapView -> InterpretedValue -> InterpretedValue
-withNamedMapView view value = value { interpretedNamedMapView = Just view }
 
 withDependentDeclarationFamily
   :: DependentDeclarationFamily
@@ -1953,7 +1989,7 @@ attachCoalizedMapView projection value = value
   , interpretedAtlasMapFederation = interpretedAtlasMapFederation view
   , interpretedTotalAtlasMap = interpretedTotalAtlasMap view
   , interpretedOrderedAtlasMapView = orderedAtlasMapView view
-  , interpretedNamedMapView = interpretedNamedMapView view
+  , interpretedDependentDeclarationFamily = interpretedDependentDeclarationFamily view
   , interpretedCoalizedMapView = Just projection
   }
   where
