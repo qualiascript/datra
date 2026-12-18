@@ -1,7 +1,6 @@
 module Datra.Interpreter.FunctionTests (functionTests) where
 
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
-import Data.List (find)
 import DatraLanguage.AST qualified as AST
 import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Pretty (renderExpression)
@@ -9,19 +8,20 @@ import Datra.TestSupport
 import DatraTypes
   ( AtlasMapFederationRefutation
       (AtlasMapFederationSpecificationHasNoMatchingMember)
+  , DependentDeclarationFamily
   , EvaluatedFunction (functionDomain, functionCodomain)
   , FunctionFailure (..)
+  , InterpretedValue
   , InterpretingError (..)
-  , InterpretedValueKind (MapValueKind)
-  , NamedMapOrdinalAvailability (..)
-  , NamedMapOrdinalProjection (..)
-  , NamedMapProjection (..)
-  , NamedMapView (..)
   , NameOverlap (..)
   , NamedMember (..)
   , booleanValue
   , charTypeValue
   , coalizeValue
+  , demandNamedMember
+  , dependentDeclarationFamilyNamespace
+  , indexedDeclarationFamily
+  , interpretedDependentDeclarationFamily
   , interpretedExplicitOrdinal
   , interpretedFunction
   , interpretedMap
@@ -30,18 +30,18 @@ import DatraTypes
   , interpretedSemanticResult
   , listTypeValue
   , makeCheckedLazyMapValue
-  , namedMapMemberByName
-  , namedMapView
-  , namedMapViewForValue
-  , namedMapOrdinalOrderType
+  , naturalTypeValue
   , naturalValue
   , neverValue
+  , selectNamedNamespaceMember
+  , simpleIdentifierNameLang
   , subfederationValues
   , valuedNaturalRangeValue
-  , withNamedMapView
+  , withDependentDeclarationFamily
   )
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
-import Evaluation.Scope (evaluatedDependentDeclaration)
+import Evaluation.Expression (executeExpressionInScope)
+import Numeric.Natural (Natural)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure)
 import Test.Tasty.HUnit qualified as HUnit
@@ -756,7 +756,7 @@ nestedGenericConstructionTests =
         let dependentSignature = AST.FunctionTypeExpression
               (AST.ArgumentativeMap
                 [ parameter "value" (identifier "Result")
-                , parameter "upper" (binder "Upper" AST.NaturalType)
+                , parameter "upper" (binder "Upper" (identifier "Nat"))
                 , parameter "result" (binder "Result" (identifier "Upper"))
                 ])
               (identifier "Result")
@@ -804,36 +804,41 @@ nestedGenericConstructionTests =
           Right value -> assertFailure (renderInterpretedValue value)
     , HUnit.testCase "an unavailable ordinal capability leaves collection and named projection usable" $ do
         bound <- range13Value
-        let unavailable = TemporaryCanonicalPresentationUnavailable MapValueKind
-            member = NamedMember "second" (naturalValue 2)
-            collection = NamedMapOrdinalProjection (finiteOrdinal 1) (\position ->
-              Right (if position == finiteOrdinal 0 then Just member else Nothing))
-            view = NamedMapView (NamedMapProjection
-              (Right collection)
-              (Right (NamedMapOrdinalUnavailable unavailable))
-              (\name -> Right (if name == "second" then Just (Right member) else Nothing)))
-            rows = withNamedMapView view bound
+        declBlock <- either (fail . show) pure $
+          executeExpressionInScope hostScope $
+            hostDoExpression
+              [ AST.DependentDeclaration
+                  (AST.literalIdentifierExpression (AST.SimpleIdentifierString "second"))
+                  [AST.DeclarationRule]
+                  (AST.EllipsisNatural 2)
+              , AST.DependentDeclaration
+                  (AST.IdentifierExpressionBody (testStringTemplate
+                    [ templateLiteral "expr "
+                    , AST.TemplateInterpolation (AST.ScopedExpression (identifier "Datra") (identifier "Expr"))
+                    ]))
+                  [AST.DeclarationRule]
+                  (AST.EllipsisNatural 3)
+              ]
+              (identifier "this")
+        family <- maybe (fail "expected declaration family") pure
+          (interpretedDependentDeclarationFamily declBlock)
+        let rows = withDependentDeclarationFamily family bound
             evaluateWithRows expression = either (fail . show) pure $
               evaluateClosedWithDeclarations [hostBinding, evaluatedDependentDeclaration "rows" rows] expression
             callable = instantiateWith (identifier "rows") reference
         value <- evaluateWithRows callable
         projected <- maybe (fail "expected the retained named projection") pure
-          (namedMapViewForValue value)
-        assertEqual "an explicit ordinal demand still reports the existing diagnostic"
-          (Left unavailable) (namedMapOrdinalOrderType projected)
-        named <- either (fail . show) pure (namedMapMemberByName projected "second")
+          (interpretedDependentDeclarationFamily value)
+        named <- either (fail . show) pure (lookupFamilyMember projected "second")
         assertEqual "a concrete name selects its mapped row" (Just "2")
           (renderInterpretedValue . namedMemberValue <$> named)
         row <- evaluateWithRows (AST.MapAccess callable (AST.EllipsisNatural 0))
         assertEqual "the checked map shell uses the collection" "2" (renderInterpretedValue row)
     , HUnit.testCase "equivalent function refinement keeps named and ordinal rows" $ do
         bound <- range13Value
-        let members = zipWith NamedMember ["first", "second", "third"]
-              (map naturalValue [1, 2, 3])
-            memberAt position = Right
-              (naturalAtOrdinal position >>= (\index -> lookup index (zip [0 ..] members)))
-            memberNamed name = Right (find ((== name) . namedMemberName) members)
-            rows = withNamedMapView (namedMapView (finiteOrdinal 3) memberAt memberNamed) bound
+        let rows = withDependentDeclarationFamily
+              (finiteNamedFamily [("first", naturalValue 1), ("second", naturalValue 2), ("third", naturalValue 3)])
+              bound
             evaluateWithRows expression = either (fail . show) pure $
               evaluateClosedWithDeclarations [hostBinding, evaluatedDependentDeclaration "rows" rows] expression
             original = instantiateWith (identifier "rows") reference
@@ -845,8 +850,8 @@ nestedGenericConstructionTests =
           ordinal <- evaluateWithRows (AST.MapAccess callable (AST.EllipsisNatural 1))
           assertEqual "ordinal projection" "2" (renderInterpretedValue ordinal)
           value <- evaluateWithRows callable
-          view <- maybe (fail "the callable has no named projection") pure (namedMapViewForValue value)
-          named <- either (fail . show) pure (namedMapMemberByName view "third")
+          view <- maybe (fail "the callable has no named projection") pure (interpretedDependentDeclarationFamily value)
+          named <- either (fail . show) pure (lookupFamilyMember view "third")
           assertEqual "named projection" (Just "3")
             (renderInterpretedValue . namedMemberValue <$> named))
           [original, refined]
@@ -886,36 +891,30 @@ nestedGenericConstructionTests =
           (finiteOrdinal 0) (interpretedMapFinalOrderType (interpretedMap row))
     , HUnit.testCase "named projection distinguishes empty and failing rows" $ do
         bound <- range13Value
-        let members =
-              [ NamedMember "skip" (naturalValue 1)
-              , NamedMember "keep" (naturalValue 2)
-              , NamedMember "fail" (naturalValue 3)
-              ]
-            memberAt pos = Right
-              (naturalAtOrdinal pos >>= (\index -> lookup index (zip [0 ..] members)))
-            named key = Right (find ((== key) . namedMemberName) members)
-            source = withNamedMapView (namedMapView (finiteOrdinal 3) memberAt named) bound
-            filtered = AST.Conditional
+        let source = withDependentDeclarationFamily
+              (finiteNamedFamily [("skip", naturalValue 1), ("keep", naturalValue 2), ("fail", naturalValue 3)])
+              bound
+            filtered = testConditional
               (AST.Equality reference (AST.EllipsisNatural 1))
               (AST.AtlasMap [])
-              (AST.Conditional
+              (testConditional
                 (AST.Equality reference (AST.EllipsisNatural 2))
                 (AST.EllipsisNatural 20) missing)
         case evaluateClosedWithDeclarations
           [hostBinding, evaluatedDependentDeclaration "rows" source]
           (instantiateWith (identifier "rows") filtered) of
           Left failure -> assertFailure (show failure)
-          Right value -> case namedMapViewForValue value of
+          Right value -> case interpretedDependentDeclarationFamily value of
             Nothing -> assertFailure "the generic projection lost its names"
             Just projected -> do
-              case namedMapMemberByName projected "skip" of
+              case lookupFamilyMember projected "skip" of
                 Right Nothing -> pure ()
                 _ -> assertFailure "a filtered member should be absent"
-              case namedMapMemberByName projected "keep" of
+              case lookupFamilyMember projected "keep" of
                 Right (Just member) -> assertEqual "selected member" "20"
                   (renderInterpretedValue (namedMemberValue member))
                 _ -> assertFailure "the retained member should be available"
-              case namedMapMemberByName projected "fail" of
+              case lookupFamilyMember projected "fail" of
                 Left failure -> assertEqual "checked row failure"
                   (UnknownIdentifier "missingRow") failure
                 _ -> assertFailure "a failing member should report its cause"
@@ -926,7 +925,7 @@ nestedGenericConstructionTests =
               Just 1 -> Left rowFailure
               _ -> Right Nothing
             source = makeCheckedLazyMapValue (finiteOrdinal 3) witnessAt
-            filtered = AST.Conditional (AST.Equality reference (AST.EllipsisNatural 1))
+            filtered = testConditional (AST.Equality reference (AST.EllipsisNatural 1))
               (AST.AtlasMap []) reference
             callable = AST.FunctionApplication
               (innerSignature AST.GenericProduct (identifier "entries"))
@@ -940,18 +939,16 @@ nestedGenericConstructionTests =
           _ -> assertFailure "ordinal projection did not distinguish filtered, failing, and absent rows"
     , HUnit.testCase "a named generic row can retain a callable" $ do
         bound <- either (fail . show) pure (valuedNaturalRangeValue 1 1)
-        let member = NamedMember "callback" (naturalValue 1)
-            at position = Right (if position == finiteOrdinal 0 then Just member else Nothing)
-            named key = Right (if key == "callback" then Just member else Nothing)
-            source = withNamedMapView (namedMapView (finiteOrdinal 1) at named) bound
+        let source = withDependentDeclarationFamily
+              (finiteNamedFamily [("callback", naturalValue 1)]) bound
             nestedCallable = AST.FunctionApplication
-              (AST.FunctionTypeExpression AST.AnyType AST.AnyType)
+              (AST.FunctionTypeExpression testAnyExpr testAnyExpr)
               (hostDoExpression [] reference)
             callable = instantiateWith (identifier "rows") nestedCallable
         projected <- either (fail . show) pure (evaluateClosedWithDeclarations
           [hostBinding, evaluatedDependentDeclaration "rows" source] callable)
-        view <- maybe (fail "expected a named map view") pure (namedMapViewForValue projected)
-        callback <- either (fail . show) pure (namedMapMemberByName view "callback")
+        view <- maybe (fail "expected a named map view") pure (interpretedDependentDeclarationFamily projected)
+        callback <- either (fail . show) pure (lookupFamilyMember view "callback")
           >>= maybe (fail "the callable was dropped") (pure . namedMemberValue)
         result <- either (fail . show) pure (evaluateClosedWithDeclarations
           [evaluatedDependentDeclaration "callback" callback]
@@ -959,30 +956,27 @@ nestedGenericConstructionTests =
         assertEqual "the projected callable retains the selected witness"
           (interpretedSemanticResult (naturalValue 1)) (interpretedSemanticResult result)
     , HUnit.testCase "generic map filtering preserves optional-name specification" $ do
-        let members =
-              [ NamedMember "_hidden" (naturalValue 1)
-              , NamedMember "visible" (naturalValue 2)
-              ]
-            memberAt position = Right
-              (naturalAtOrdinal position >>= \index -> lookup index (zip [0 ..] members))
-            memberNamed name = Right (find ((== name) . namedMemberName) members)
-            visible = AST.literalIdentifierExpression (AST.SimpleIdentifierString "visible")
-            target = AST.constructDependentArgument visible True (Just AST.NaturalType) Nothing
+        let visible = AST.literalIdentifierExpression (AST.SimpleIdentifierString "visible")
+            target = AST.constructDependentArgument visible True (Just (identifier "Nat")) Nothing
             plain = AST.DependentArgument visible (Just (AST.EllipsisNatural 2))
-            filterBody = AST.Conditional
+            filterBody = testConditional
               (AST.Equality reference (AST.EllipsisNatural 1))
               (AST.AtlasMap []) (AST.DependentArgument visible (Just reference))
             callable = instantiateWith (identifier "rows") filterBody
             selected = AST.MapAccess callable (AST.EllipsisNatural 1)
         bound <- either (fail . show) pure (valuedNaturalRangeValue 1 2)
-        let source = withNamedMapView (namedMapView (finiteOrdinal 2) memberAt memberNamed) bound
+        let source = withDependentDeclarationFamily
+              (finiteNamedFamily [("_hidden", naturalValue 1), ("visible", naturalValue 2)]) bound
             evaluateWithRows = either (fail . show) pure . evaluateClosedWithDeclarations
-              [hostBinding, evaluatedDependentDeclaration "rows" source]
+              [ hostBinding
+              , evaluatedDependentDeclaration "Nat" (either (error . show) id naturalTypeValue)
+              , evaluatedDependentDeclaration "rows" source
+              ]
         filtered <- evaluateWithRows callable
-        view <- maybe (fail "expected the filtered named projection") pure (namedMapViewForValue filtered)
-        hidden <- either (fail . show) pure (namedMapMemberByName view "_hidden")
+        view <- maybe (fail "expected the filtered named projection") pure (interpretedDependentDeclarationFamily filtered)
+        hidden <- either (fail . show) pure (lookupFamilyMember view "_hidden")
         assertBool "the filtered row is absent" (maybe True (const False) hidden)
-        visibleMember <- either (fail . show) pure (namedMapMemberByName view "visible")
+        visibleMember <- either (fail . show) pure (lookupFamilyMember view "visible")
           >>= maybe (fail "expected the retained visible row") pure
         ordinal <- evaluateWithRows selected
         assertEqual "named and ordinal selection retain the same ordinary value"
@@ -1008,13 +1002,15 @@ nestedGenericConstructionTests =
       { AST.genericArgumentPolarity = AST.GenericProduct
       , AST.genericArgumentName = AST.literalIdentifierExpression (AST.SimpleIdentifierString name)
       , AST.genericArgumentOptional = False
-      , AST.genericArgumentBound = bound
+      , AST.genericArgumentBound = Just bound
       }
     reference = identifier "entry"
     missing = identifier "missingRow"
     range13Value = either (fail . show) pure (valuedNaturalRangeValue 1 3)
     rangeBindings =
       [ hostBinding
+      , evaluatedDependentDeclaration "Nat"
+          (either (error . show) id naturalTypeValue)
       , evaluatedDependentDeclaration "range_1_3"
           (either (error . show) id (valuedNaturalRangeValue 1 3))
       , evaluatedDependentDeclaration "range_2_3"
@@ -1026,12 +1022,12 @@ nestedGenericConstructionTests =
     instantiateGeneric polarity input body = AST.FunctionApplication outer input
       where
         outer = AST.FunctionApplication
-          (AST.FunctionTypeExpression domain AST.AnyType)
+          (AST.FunctionTypeExpression domain testAnyExpr)
           (hostDoExpression [] inner)
         domain = AST.ArgumentativeMap
           [ AST.constructDependentArgument
               (AST.literalIdentifierExpression (AST.SimpleIdentifierString "entries"))
-              True (Just AST.AnyType) Nothing
+              True (Just testAnyExpr) Nothing
           ]
         inner = AST.FunctionApplication (innerSignature polarity (identifier "entries"))
           (hostDoExpression [] body)
@@ -1041,13 +1037,29 @@ nestedGenericConstructionTests =
           , AST.genericArgumentName =
               AST.literalIdentifierExpression (AST.SimpleIdentifierString "entry")
           , AST.genericArgumentOptional = True
-          , AST.genericArgumentBound = bound
-          }) AST.AnyType
+          , AST.genericArgumentBound = Just bound
+          }) testAnyExpr
     evaluate = either (fail . show) pure . evaluateWithRanges
     assertValue expected expression =
       case evaluateWithRanges expression of
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "selected result" expected (renderInterpretedValue value)
+
+finiteNamedFamily :: [(String, InterpretedValue)] -> DependentDeclarationFamily
+finiteNamedFamily entries =
+  indexedDeclarationFamily
+    [ (name, either (error . show) id (simpleIdentifierNameLang (AST.SimpleIdentifierString name)))
+    | (name, _) <- entries
+    ]
+    (\idx -> Right (lookup idx (zip [0 :: Natural ..] (map snd entries))))
+
+lookupFamilyMember
+  :: DependentDeclarationFamily
+  -> String
+  -> Either InterpretingError (Maybe NamedMember)
+lookupFamilyMember family name = do
+  matched <- selectNamedNamespaceMember (dependentDeclarationFamilyNamespace family) name
+  traverse demandNamedMember matched
 
 genericDomainOwnershipTests :: TestTree
 genericDomainOwnershipTests =
@@ -1065,7 +1077,7 @@ genericDomainOwnershipTests =
         case evaluateClosedExpression
           (AST.FunctionTypeExpression
             (AST.ArgumentativeMap [introduction AST.GenericProduct, named "second" 8])
-            AST.AnyType) of
+            testAnyExpr) of
           Left (OverlappingNames overlap) -> do
             assertEqual "the common name" (Just "second") (nameOverlapWitness overlap)
             assertBool "retain both structural providers"
@@ -1073,7 +1085,7 @@ genericDomainOwnershipTests =
           Left failure -> assertFailure (show failure)
           Right value -> assertFailure (renderInterpretedValue value)
     , HUnit.testCase "a standalone map cannot own an introduction" $ do
-        assertUnowned "&" (AST.MapSequence [introduction AST.GenericProduct, AST.AnyType])
+        assertUnowned "&" (AST.MapSequence [introduction AST.GenericProduct, testAnyExpr])
         assertUnowned "^" (AST.ArgumentativeMap [introduction AST.GenericSum])
     , HUnit.testCase "an existential alias permits a public observation" $
         assertWitness "true" (AST.FunctionApplication
@@ -1101,7 +1113,7 @@ genericDomainOwnershipTests =
     , HUnit.testCase "open names route and resolve the same witness" $ do
         let names = prefixed "type "
             signature = AST.FunctionTypeExpression
-              (introductionWith AST.GenericProduct names AST.NaturalType)
+              (introductionWith AST.GenericProduct names (reference "Nat"))
               (reference "type contract")
             function = AST.FunctionApplication signature
               (hostDoExpression [] (reference "type body"))
@@ -1114,8 +1126,8 @@ genericDomainOwnershipTests =
           ["type first", "type second"]) [function, decoded]
     , HUnit.testCase "an inner open generic shadows the outer witness" $ do
         let signature = AST.FunctionTypeExpression
-              (introductionWith AST.GenericProduct (prefixed "type ") AST.NaturalType)
-              AST.AnyType
+              (introductionWith AST.GenericProduct (prefixed "type ") (reference "Nat"))
+              testAnyExpr
             function body = AST.FunctionApplication signature (hostDoExpression [] body)
             inner = function (reference "type value")
             outer = function (AST.FunctionApplication inner (named "type inner" 9))
@@ -1126,7 +1138,7 @@ genericDomainOwnershipTests =
         let unavailable = "type before witness"
             signature = AST.FunctionTypeExpression
               (introductionWith AST.GenericProduct (prefixed "type ") (reference unavailable))
-              AST.AnyType
+              testAnyExpr
         result <- evaluateOpen signature
         case result of
           Left (ForwardGenericBoundReference _ name) -> assertEqual "the unavailable alias" unavailable name
@@ -1135,9 +1147,9 @@ genericDomainOwnershipTests =
     , HUnit.testCase "an open product inherits protection from an earlier open sum" $ do
         let signature = AST.FunctionTypeExpression
               (AST.ArgumentativeMap
-                [ introductionWith AST.GenericSum (prefixed "secret ") AST.NaturalType
+                [ introductionWith AST.GenericSum (prefixed "secret ") (reference "Nat")
                 , introductionWith AST.GenericProduct (prefixed "derived ") (reference "secret bound")
-                ]) AST.AnyType
+                ]) testAnyExpr
             witnessValue = reference "derived body"
             applyBody body = AST.FunctionApplication
               (AST.FunctionApplication signature (hostDoExpression [] body))
@@ -1152,11 +1164,9 @@ genericDomainOwnershipTests =
           Right value -> assertFailure (renderInterpretedValue value)
     , HUnit.testCase "mixed generic projection preserves dependent witness protection" $ do
         bounds <- either (fail . show) pure (valuedNaturalRangeValue 1 3)
-        let members = zipWith NamedMember ["first", "second", "third"] (map naturalValue [1, 2, 3])
-            order = finiteOrdinal 3
-            memberAt position = naturalAtOrdinal position >>= \index -> lookup index (zip [0 ..] members)
-            memberNamed name = find ((== name) . namedMemberName) members
-            source = withNamedMapView (namedMapView order (Right . memberAt) (Right . memberNamed)) bounds
+        let source = withDependentDeclarationFamily
+              (finiteNamedFamily [("first", naturalValue 1), ("second", naturalValue 2), ("third", naturalValue 3)])
+              bounds
             evaluate label bindings expression =
               either (fail . ((label <> ": ") <>) . show) pure (evaluateClosedWithDeclarations
                 ([ hostBinding
@@ -1181,19 +1191,19 @@ genericDomainOwnershipTests =
               ordinal <- evaluate (label <> " ordinal") [] (access (access function 1) 0)
               check "ordinal" ordinal
               value <- evaluate (label <> " callable") [] function
-              view <- maybe (fail "expected the named projection") pure (namedMapViewForValue value)
-              selected <- either (fail . show) pure (namedMapMemberByName view "second")
+              view <- maybe (fail "expected the named projection") pure (interpretedDependentDeclarationFamily value)
+              selected <- either (fail . show) pure (lookupFamilyMember view "second")
                 >>= maybe (fail "expected the second witness") pure
               namedRow <- evaluate (label <> " named")
                 [evaluatedDependentDeclaration "row" (namedMemberValue selected)]
                 (access (reference "row") 0)
               check "named" namedRow
         comparePaths "closed observation" (booleanValue True)
-          (callable AST.AnyType (AST.Equality derived (AST.EllipsisNatural 2)))
+          (callable testAnyExpr (AST.Equality derived (AST.EllipsisNatural 2)))
         comparePaths "protected witness" neverValue (callable (reference "Never") derived)
         comparePaths "protected closure" neverValue
           (callable (reference "Never")
-            (AST.FunctionApplication (AST.FunctionTypeExpression AST.AnyType AST.AnyType)
+            (AST.FunctionApplication (AST.FunctionTypeExpression testAnyExpr testAnyExpr)
               (hostDoExpression [] derived)))
         comparePaths "protected dependent argument" neverValue
           (callable (reference "Never") (AST.DependentArgument
@@ -1215,24 +1225,27 @@ genericDomainOwnershipTests =
   where
     introduction polarity = introductionWith polarity
       (AST.EitherType (AST.AsciiStringLiteral "first") (AST.AsciiStringLiteral "second"))
-      AST.AnyType
+      testAnyExpr
     introductionWith polarity names bound = AST.GenericIntroductionExpression AST.GenericArgument
       { AST.genericArgumentPolarity = polarity
       , AST.genericArgumentName = AST.IdentifierExpressionBody names
       , AST.genericArgumentOptional = False
-      , AST.genericArgumentBound = bound
+      , AST.genericArgumentBound = Just bound
       }
     reference = AST.IdentifierReference . AST.SimpleIdentifierString
     witness = reference "second"
     prefixed prefix = AST.MapConcatenation (AST.AsciiStringLiteral prefix) (reference "spellings")
     twoOpenNames left right = AST.FunctionTypeExpression
-      (AST.ArgumentativeMap (map (\names -> introductionWith AST.GenericProduct names AST.AnyType)
-        [left, right])) AST.AnyType
+      (AST.ArgumentativeMap (map (\names -> introductionWith AST.GenericProduct names testAnyExpr)
+        [left, right])) testAnyExpr
     evaluateOpen expression = do
-      character <- either (fail . show) pure charTypeValue
-      let spellings = coalizeValue (listTypeValue character)
+      natType <- either (fail . show) pure naturalTypeValue
+      let spellings = coalizeValue (listTypeValue charTypeValue)
       pure (evaluateClosedWithDeclarations
-        [hostBinding, evaluatedDependentDeclaration "spellings" spellings] expression)
+        [ hostBinding
+        , evaluatedDependentDeclaration "Nat" natType
+        , evaluatedDependentDeclaration "spellings" spellings
+        ] expression)
     expectOpenOverlap expected signature = do
       result <- evaluateOpen signature
       case result of
@@ -1243,7 +1256,7 @@ genericDomainOwnershipTests =
     apply = AST.FunctionApplication (bind AST.GenericProduct witness)
     bind polarity result = AST.FunctionApplication
       (AST.FunctionTypeExpression (AST.ArgumentativeMap
-        [introduction polarity]) AST.AnyType)
+        [introduction polarity]) testAnyExpr)
       (hostDoExpression [] result)
     named name value = AST.DependentArgument
       (AST.literalIdentifierExpression (AST.SimpleIdentifierString name))

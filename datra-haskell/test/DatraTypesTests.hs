@@ -6,9 +6,8 @@
 
 module Main (main) where
 
+import Data.Functor.Identity (runIdentity)
 import Data.List.NonEmpty (NonEmpty (..))
-import AsciiMap
-import qualified AsciiString
 import Atlas
   ( Atlas
   , AtlasObjectAtlasScope
@@ -19,6 +18,8 @@ import Atlas
   , atlasOriginCell
   , atlasPageElements
   , atlasWitness
+  , ownedInsertionMapping
+  , ownedInsertionTarget
   , withAtlasMorphismImage
   )
 import AtlasConfederation
@@ -65,6 +66,7 @@ import DatraOrdinal
   , ordinalLT
   )
 import qualified DatraTypes as Types
+import DatraTypes.Strings qualified as Strings
 import DatraTypes.DependentTypes qualified as Dependent
 import DatraLanguage.AST qualified as AST
 import DomanialInclusion (withDominionAtlas, dominionAtlas, dominionCellDataValue)
@@ -93,7 +95,8 @@ import DatraLanguage.Diagnostics.Localization
   , renderDatraError
   )
 import Ellipsis
-import FoliageMap
+import OrdinalEnumeration
+import OrdinalSequence qualified
 import EllipsisNatural qualified as DatraNatural
 import EllipsisInteger qualified as DatraInteger
 import BooleanType qualified as DatraBoolean
@@ -101,7 +104,6 @@ import IntegerRange qualified
 import IntegerType qualified
 import ValuedIntegerRange qualified
 import MapOperators
-import MapOperators.OrderedAtlasMap qualified as OrderedValues
 import NaturalRange
 import NaturalType qualified
 import Numeric.Natural (Natural)
@@ -144,7 +146,7 @@ import Hedgehog.Range qualified as Range
 import qualified NumericalOperators as Numeric
 import Test.Tasty (TestTree, defaultMain, testGroup)
 import Test.Tasty.Hedgehog (testProperty)
-import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
+import Test.Tasty.HUnit (assertBool, assertEqual, testCase)
 
 main :: IO ()
 main = defaultMain testTree
@@ -154,7 +156,7 @@ testTree =
   testGroup "Datra types"
     [ testGroup "examples"
         [ testCase "ordinal inspection" testOrdinalInspection
-        , testCase "foliage map traversal" testFoliageMapTraversal
+        , testCase "ordinal enumeration traversal" testOrdinalEnumerationTraversal
         , testCase "ordinal-indexed families use ordered-map capability"
             testOrdinalIndexedFamilyCapability
         , testCase "diagnostics" testDiagnostics
@@ -167,18 +169,13 @@ testTree =
         , testCase "collection length disjointness"
             testCollectionLengthDisjointness
         , testCase "evaluation boundary" testEvaluationBoundary
-        , testCase "canonical value name" testCanonicalValueName
         , testCase "closed expression block value" testExpressionBlockValue
         , testCase "structural with expression" testWithExpression
         , testCase "dependent declaration branch value"
             testDependentDeclarationBranchValue
-        , testCase "string conversion invariant"
-            testStringConversionInvariant
         , testCase "schema-driven syntax capture"
             testSchemaDrivenSyntaxCapture
         , testCase "map length" testMapLength
-        , testCase "ASCII map" testAsciiMap
-        , testCase "ASCII string" testAsciiString
         , testCase "access operator" testAccessOperator
         , testCase "dot" testDot
         , testCase "sequential operator" testSequentialOperator
@@ -205,14 +202,12 @@ testTree =
         , testCase "dependent type constructors" testDependentTypes
         ]
     , testGroup "properties"
-        [ testProperty "ASCII strings preserve every byte" propAsciiStringRoundTrip
-        , testProperty "ASCII map lookup agrees with character codes" propAsciiMapLookup
-        , testProperty "ordinal sequence append preserves order and lookup"
+        [ testProperty "ordinal sequence append preserves order and lookup"
             propOrdinalSequenceAppend
         , testProperty "argument schema skip preserves a default"
             propArgumentSchemaSkipDefault
-        , testProperty "foliage map positions round-trip"
-            propFoliageMapRoundTrip
+        , testProperty "ordinal enumeration positions round-trip"
+            propOrdinalEnumerationRoundTrip
         ]
     ]
 
@@ -223,10 +218,10 @@ testOrdinalInspection = do
   assert "zero has no canonical coefficients"
     (null (ordinalCoefficients (finiteOrdinal 0)))
 
-testFoliageMapTraversal :: IO ()
-testFoliageMapTraversal = do
+testOrdinalEnumerationTraversal :: IO ()
+testOrdinalEnumerationTraversal = do
   let orderType = ordinal [1, 1, 0]
-      traversal = foliageMap orderType
+      traversal = ordinalEnumeration orderType
       expected =
         [ finiteOrdinal 0
         , ordinal [1, 0, 0]
@@ -241,27 +236,28 @@ testFoliageMapTraversal = do
         , ordinal [2, 0]
         ]
   assert "Cantor-normal traversal diagonally interleaves infinite lanes"
-    (map (foliageMapPositionAt traversal) [0 .. 10] == map Just expected)
+    (take 11 (ordinalEnumerationPositions traversal) == expected)
   assert "Cantor-normal traversal and its inverse agree numerically"
     (and
-      [ (foliageMapPositionAt traversal code >>= foliageMapRankOf traversal)
-          == Just code
+      [ (ordinalAtEnumerationRank traversal (enumerationRank code) >>= enumerationRankOfOrdinal traversal)
+          == Just (enumerationRank code)
       | code <- [0 .. 100]
       ])
 
-propFoliageMapRoundTrip :: H.Property
-propFoliageMapRoundTrip = H.property $ do
+propOrdinalEnumerationRoundTrip :: H.Property
+propOrdinalEnumerationRoundTrip = H.property $ do
   coefficients <- H.forAll
     (Gen.list (Range.linear 0 5) (Gen.integral (Range.linear 0 8)))
   code <- H.forAll (Gen.integral (Range.linear 0 10000))
   let orderType = ordinal coefficients
-      traversal = foliageMap orderType
-  case foliageMapPositionAt traversal code of
+      traversal = ordinalEnumeration orderType
+      rankVal = enumerationRank code
+  case ordinalAtEnumerationRank traversal rankVal of
     Nothing -> H.assert
       (maybe True (code >=) (naturalAtOrdinal orderType))
     Just position -> do
       H.assert (ordinalLT position orderType)
-      foliageMapRankOf traversal position H.=== Just code
+      enumerationRankOfOrdinal traversal position H.=== Just rankVal
 
 testOrdinalIndexedFamilyCapability :: IO ()
 testOrdinalIndexedFamilyCapability = do
@@ -272,17 +268,17 @@ testOrdinalIndexedFamilyCapability = do
     Nothing -> assert "a non-range ordered map exposes an indexed family" False
     Just family -> do
       assert "the family preserves the ordered map's cardinality"
-        (Types.ordinalIndexedFamilyOrderType family == orderType)
+        (Types.ordinalFamilyOrderType family == orderType)
       assert "the family delegates to the ordered map's ordinal accessor"
         ((fmap (>>= Types.interpretedInteger)
-            (Types.ordinalIndexedFamilyValueAt family (finiteOrdinal 2))) == Right (Just 2))
+            (Types.ordinalFamilyValueAt family (finiteOrdinal 2))) == Right (Just 2))
   let aboveOmega = Types.makeLazyMapValue
         (addOrdinals omega (finiteOrdinal 1))
         (const Nothing)
   assert "an atomic ordered map above omega preserves its ordinal index"
     (case Types.ordinalIndexedValueFamily aboveOmega of
       Nothing -> False
-      Just family -> Types.ordinalIndexedFamilyOrderType family
+      Just family -> Types.ordinalFamilyOrderType family
         == addOrdinals omega (finiteOrdinal 1))
   let rowFailure = Types.UnknownIdentifier "unavailable_ordinal_witness"
       checked = Types.makeCheckedLazyMapValue orderType $ \position ->
@@ -300,15 +296,15 @@ testOrdinalIndexedFamilyCapability = do
     Nothing -> assert "the product retains the checked carrier" False
     Just productFamily -> do
       assert "a product propagates the selected coordinate's failure"
-        (case Types.ordinalIndexedProductValuesAt productFamily (finiteOrdinal 3) of
+        (case Types.ordinalFamilyValueAt productFamily (finiteOrdinal 3) of
           Left failure -> failure == rowFailure
           _ -> False)
       assert "a product distinguishes an absent coordinate"
-        (case Types.ordinalIndexedProductValuesAt productFamily (finiteOrdinal 6) of
+        (case Types.ordinalFamilyValueAt productFamily (finiteOrdinal 6) of
           Right Nothing -> True
           _ -> False)
       assert "an inverse cannot skip a failing coordinate while proving its preimage"
-        (case Types.ordinalIndexedProductPositionsOf productFamily of
+        (case Types.ordinalFamilyPositionsOf productFamily of
           Just recover -> recover [Types.naturalValue 7, Types.naturalValue 0] == Left rowFailure
           Nothing -> False)
   let assertRowFailure label result = assert label (case result of
@@ -322,11 +318,10 @@ testOrdinalIndexedFamilyCapability = do
 testEvaluationBoundary :: IO ()
 testEvaluationBoundary = do
   let nonemptyMap =
-        Types.makeAtlasMap
-          2
+        Types.makeFlatAtlasMap
           [Types.naturalValue 0, Types.naturalValue 1]
   assert "DatraTypes rejects non-finite operands without AST interpretation"
-    (case Types.addValues
+    (case Types.addValues Types.canonicalValueText
         nonemptyMap (Types.naturalValue 1) of
       Left
           (Types.FunctionEvaluationFailed
@@ -334,7 +329,7 @@ testEvaluationBoundary = do
       _ -> False)
   assert "DatraTypes owns checked range construction"
     (case Types.boundedRangeValue
-        (Types.formulationValue 1)
+        (Types.formulationValue Types.naturalFormulationLevel)
         (Types.naturalValue 2) of
       Left
           (Types.RangeConstructionRejected
@@ -343,42 +338,17 @@ testEvaluationBoundary = do
         start == omega && target == finiteOrdinal 2
       _ -> False)
 
-testCanonicalValueName :: IO ()
-testCanonicalValueName = do
-  let original = Types.naturalValue 7
-      name = AST.SimpleIdentifierString "Seven"
-      named = Types.withCanonicalValueName name original
-  assertEqual "val supplies typed identifier presentation"
-    (Just (Types.DeclarationPresentation name))
-    (Types.interpretedValuePresentation named)
-  assertEqual "val preserves semantic identity"
-    (Types.interpretedSemanticResult original)
-    (Types.interpretedSemanticResult named)
-  assertEqual "val preserves the operational form"
-    (Types.interpretedExplicitOrdinal original)
-    (Types.interpretedExplicitOrdinal named)
-  assertEqual "val preserves the Datra type"
-    (Types.interpretedDatraType original)
-    (Types.interpretedDatraType named)
-  let renamedName = AST.SimpleIdentifierString "Renamed"
-      renamed = Types.withCanonicalValueName renamedName named
-  assertEqual "renaming replaces rather than nests canonical presentation"
-    (Just (Types.DeclarationPresentation renamedName))
-    (Types.interpretedValuePresentation renamed)
-  assertEqual "renaming preserves semantic identity"
-    (Types.interpretedSemanticResult original)
-    (Types.interpretedSemanticResult renamed)
-
 testExpressionBlockValue :: IO ()
 testExpressionBlockValue = do
-  let headExpression = AST.literalIdentifierExpression
+  let natRef = AST.IdentifierReference (AST.SimpleIdentifierString "Nat")
+      headExpression = AST.literalIdentifierExpression
         (AST.SimpleIdentifierString "member")
       reversed = AST.ReverseMapSpecification
-        (AST.NaturalType)
+        natRef
         (AST.EllipsisNatural 1)
       normalized = AST.MapSpecification
         (AST.EllipsisNatural 1)
-        AST.NaturalType
+        natRef
       declaration implementation = AST.DependentDeclaration
         headExpression [] implementation
       source = Types.makeExpressionBlock
@@ -395,8 +365,6 @@ testExpressionBlockValue = do
         (AST.EllipsisNatural 2)
       value = Types.makeExpressionBlockValue source
       blockType = Types.expressionBlockTypeValue
-      namedBlockType = Types.withCanonicalValueName
-        (AST.SimpleIdentifierString "_ExpressionBlock") blockType
   assertEqual "block construction normalizes every structural field"
     canonical source
   assertBool "different yielded syntax changes block identity"
@@ -415,34 +383,30 @@ testExpressionBlockValue = do
       (Types.interpretedSemanticResult specified)
     Left failure -> fail
       ("equal expression-block specification failed: " <> show failure)
-  assertEqual "the unnamed block type has no presentation"
-    Nothing
-    (Types.interpretedValuePresentation blockType)
-  assertEqual "val is the only source spelling for the block type"
-    (Just (Types.DeclarationPresentation
-      (AST.SimpleIdentifierString "_ExpressionBlock")))
-    (Types.interpretedValuePresentation namedBlockType)
+  assertBool "the unnamed block type has no presentation"
+    (either (const True) (const False) (Types.canonicalValueText blockType))
   assertBool "the all-blocks value admits a concrete block"
-    (case Types.specifyValues value namedBlockType of
+    (case Types.specifyValues value blockType of
       Right _ -> True
       Left _ -> False)
   assertBool "the all-blocks value admits itself"
-    (case Types.specifyValues namedBlockType namedBlockType of
+    (case Types.specifyValues blockType blockType of
       Right _ -> True
       Left _ -> False)
   assertBool "a concrete block does not admit the all-blocks value"
-    (case Types.specifyValues namedBlockType value of
+    (case Types.specifyValues blockType value of
       Left _ -> True
       Right _ -> False)
 
 testWithExpression :: IO ()
 testWithExpression = do
-  let reversed = AST.ReverseMapSpecification
-        AST.NaturalType
+  let natRef = AST.IdentifierReference (AST.SimpleIdentifierString "Nat")
+      reversed = AST.ReverseMapSpecification
+        natRef
         (AST.EllipsisNatural 1)
       normalized = AST.MapSpecification
         (AST.EllipsisNatural 1)
-        AST.NaturalType
+        natRef
       source = Types.makeWithExpression [reversed] reversed
       canonical = Types.makeWithExpression [normalized] normalized
       different = Types.makeWithExpression
@@ -460,12 +424,14 @@ testWithExpression = do
 
 testDependentDeclarationBranchValue :: IO ()
 testDependentDeclarationBranchValue = do
+  bodyLang <- expectRight "body name"
+    (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "body"))
   let payload = Types.naturalValue 7
       capture schema = Types.PreparedDependentSlot
-        (Just "body") schema schema
-      template schema = Types.makeEvaluatedStringTemplate
-        ( Types.EvaluatedStringTemplateLiteral "do " :|
-          [Types.EvaluatedStringTemplateCapture 0 schema schema]
+        Nothing False (Just (Types.makeBinderName bodyLang)) schema schema
+      template schema = runIdentity $ Strings.compileStringTemplate pure
+        ( Strings.TemplateLiteralPiece (Strings.nonEmptyFromText "do ") :|
+          [Strings.TemplateCapturePiece schema schema]
         )
       branch implementation schema = Types.EvaluatedDependentDeclarationBranch
         (template schema)
@@ -504,23 +470,6 @@ testDependentDeclarationBranchValue = do
       Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
       _ -> False)
 
-testStringConversionInvariant :: IO ()
-testStringConversionInvariant = do
-  totalResult <- expectRight "convert total value to string"
-    (Types.toStringValue (Types.naturalValue 7))
-  stringResult <- expectRight "construct source string"
-    (Types.asciiStringValue "already a string")
-  identityResult <- expectRight "retain source string"
-    (Types.toStringValue stringResult)
-  assert "total values become concrete strings"
-    (Types.stringConversionIsIdentity totalResult)
-  assert "an unconstrained domain has no proved string conversion"
-    (case Types.toStringValue Types.anyTypeValue of
-      Left Types.AmbiguousStringTemplate -> True
-      _ -> False)
-  assert "string inputs remain unchanged"
-    (Types.stringConversionIsIdentity identityResult)
-
 testSchemaDrivenSyntaxCapture :: IO ()
 testSchemaDrivenSyntaxCapture = do
   let reference name = AST.IdentifierReference
@@ -553,13 +502,11 @@ testSchemaDrivenSyntaxCapture = do
 
 testMapLength :: IO ()
 testMapLength = do
-  let finiteMap = Types.makeAtlasMap
-        2
+  let finiteMap = Types.makeFlatAtlasMap
         [Types.naturalValue 0, Types.naturalValue 1, Types.naturalValue 2]
       omegaMap = Types.makeLazyMapValue omega (const Nothing)
       aboveOmega = addOrdinals omega (finiteOrdinal 1)
       aboveOmegaMap = Types.makeLazyMapValue aboveOmega (const Nothing)
-      templateMap = Types.templateValue finiteMap
   assert "finite final-page length is a natural"
     (case Types.mapLengthValue finiteMap of
       Right value -> Types.interpretedInteger value == Just 3
@@ -571,10 +518,6 @@ testMapLength = do
       Left _ -> False)
   assert "host meta-types have indeterminate map length"
     (case Types.mapLengthValue Types.anyTypeValue of
-      Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
-      _ -> False)
-  assert "template storage does not invent a map length capability"
-    (case Types.mapLengthValue templateMap of
       Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
       _ -> False)
   assert "ordered lengths above omega are not collapsed to Infinity"
@@ -720,14 +663,6 @@ testDiagnostics = do
           "modulul trebuie să producă o federație de identificatori"
           ["folosiți yield Nume : valoare sau o federație de identificatori"]
     )
-  assert "named-access failures are localized from semantic fields"
-    ( localizeDiagnostic English
-        (Types.NamedAccessFailed (Types.NamedFieldNotFound "field"))
-        == LocalizedMessage "named field does not exist" ["field: field"]
-      && localizeDiagnostic Romanian
-        (Types.NamedAccessFailed (Types.NamedFieldNotFound "field"))
-        == LocalizedMessage "câmpul denumit nu există" ["câmp: field"]
-    )
   assert "unowned generic introductions have a bilingual diagnostic"
     ( localizeDiagnostic English
         (Types.GenericIntroductionOutsideFunctionType "^")
@@ -774,17 +709,11 @@ testDiagnostics = do
     )
 testGenericIdentifierDisjointness :: IO ()
 testGenericIdentifierDisjointness = do
-  first <- expectRight "construct first identifier name"
-    (Types.asciiStringValue "T")
-  second <- expectRight "construct second identifier name"
-    (Types.asciiStringValue "U")
-  names <- expectRight "construct identifier-name federation"
-    (Types.eitherValue first second)
-  naturalType <- expectRight "construct dependent argument bound"
-    Types.naturalTypeValue
-  let family = Types.identifierTemplateTypeValue names naturalType
-      opaque = Types.dependentArgumentTypeValue (const "T") naturalType
-      namedAny = Types.simpleIdentifierTypeValue "T" Types.anyTypeValue
+  tLang <- expectRight "construct T lang" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "T"))
+  uLang <- expectRight "construct U lang" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "U"))
+  vLang <- expectRight "construct V lang" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "V"))
+  let tuLang = Strings.nonEmptyLangUnion (tLang :| [uLang])
+      namedAny = Types.identifierTypeValue tLang Types.anyTypeValue
   assert "a named Any remains a dependent argument type"
     (Types.interpretedValueKind namedAny
       == Types.DependentArgumentTypeValueKind)
@@ -793,24 +722,26 @@ testGenericIdentifierDisjointness = do
       Right _ -> True
       Left _ -> False)
   assert "a generic is rejected when any dependent-name fibre overlaps"
-    (Types.identifierNameDisjointness "T" family
-      == Types.IdentifierNameOverlap)
+    (Types.binderNamesOverlap (Types.makeBinderName tLang) (Types.makeBinderName tuLang)
+      == Types.DecisionProved "T")
   assert "a generic is accepted when the complete name federation is disjoint"
-    (Types.identifierNameDisjointness "V" family
-      == Types.IdentifierNameDisjoint)
-  assert "an open family without an all-fibre name proof stays undecidable"
-    (Types.identifierNameDisjointness "T" opaque
-      == Types.IdentifierNameDisjointnessUndecidable)
+    (Types.binderNamesOverlap (Types.makeBinderName vLang) (Types.makeBinderName tuLang)
+      == Types.DecisionRefuted)
 
 testOpaqueIdentifierRules :: IO ()
 testOpaqueIdentifierRules = do
   domain <- expectRight "construct the naming-rule domain" Types.naturalTypeValue
-  let nameFor suffix canonical = case canonical of
-        Types.CanonicalExplicit _ witness | witness == finiteOrdinal 1 -> suffix
-        _ -> "shared"
-      left = Types.dependentArgumentTypeValue (nameFor "left") domain
-      right = Types.dependentArgumentTypeValue (nameFor "right") domain
-      atOne suffix = Types.dependentArgumentTypeValue (nameFor suffix) (Types.naturalValue 1)
+  leftStr <- expectRight "construct left" (Strings.stringValue "left")
+  rightStr <- expectRight "construct right" (Strings.stringValue "right")
+  sharedStr <- expectRight "construct shared" (Strings.stringValue "shared")
+  leftNames <- expectRight "construct left names" (Types.eitherValue leftStr sharedStr)
+  rightNames <- expectRight "construct right names" (Types.eitherValue rightStr sharedStr)
+  let nameFor suffixVal val = case Types.interpretedSemanticResult val of
+        Types.CanonicalExplicit _ witness | witness == finiteOrdinal 1 -> Right suffixVal
+        _ -> Right sharedStr
+      left = Types.dependentArgumentTemplateTypeValue Nothing leftNames (nameFor leftStr) domain
+      right = Types.dependentArgumentTemplateTypeValue Nothing rightNames (nameFor rightStr) domain
+      atOne suffixVal = Types.dependentArgumentTemplateTypeValue Nothing suffixVal (nameFor suffixVal) (Types.naturalValue 1)
   assert "an opaque sample does not establish semantic identity"
     (not (Types.valuesProveEqual left right))
   assert "whole-family inclusion requires more than one sampled name"
@@ -819,41 +750,39 @@ testOpaqueIdentifierRules = do
     (case Types.specifyValues left right of
       Left Types.AtlasMapFederationOperationUndecidable {} -> True
       _ -> False)
-  _ <- expectRight "an actual matching witness can be selected" (Types.specifyValues (atOne "left") left)
+  _ <- expectRight "an actual matching witness can be selected" (Types.specifyValues (atOne leftStr) left)
   assert "a witness whose name diverges is excluded from the other family"
-    (case Types.specifyValues (atOne "left") right of
+    (case Types.specifyValues (atOne leftStr) right of
       Left Types.AtlasMapFederationOperationRefuted {} -> True
       _ -> False)
 
 testStringNameOverlap :: IO ()
 testStringNameOverlap = do
-  first <- expectRight "construct first name" (Types.asciiStringValue "item 1")
-  shared <- expectRight "construct the shared name" (Types.asciiStringValue "item 2")
-  other <- expectRight "construct a separate name" (Types.asciiStringValue "other 2")
+  first <- expectRight "construct first name" (Strings.stringValue "item 1")
+  shared <- expectRight "construct the shared name" (Strings.stringValue "item 2")
+  other <- expectRight "construct a separate name" (Strings.stringValue "other 2")
   finite <- expectRight "construct the finite name federation" (Types.eitherValue first shared)
   otherFinite <- expectRight "construct another finite name federation" (Types.eitherValue other shared)
-  case Types.decideStringNameOverlap finite otherFinite of
-    Types.DecisionProved overlap ->
-      assertEqual "the intersection carries a shared string" "item 2"
-        (Types.overlappingString overlap)
-    _ -> assertFailure "expected concrete membership evidence on both sides"
-  case Types.decideStringNameOverlap other finite of
-    Types.DecisionRefuted -> pure ()
-    _ -> assertFailure "expected disjoint finite images"
-  prefix <- expectRight "construct prefix" (Types.asciiStringValue "item ")
-  otherPrefix <- expectRight "construct incompatible prefix" (Types.asciiStringValue "idea ")
-  character <- expectRight "construct the character type" Types.charTypeValue
-  let characters = Types.coalizeValue (Types.listTypeValue character)
+  let langOf value = maybe Strings.langEmpty id (Strings.stringLanguageOf value)
+  assertEqual "the intersection carries a shared string"
+    (Types.DecisionProved "item 2")
+    (fmap (maybe "" Strings.nonEmptyStringToText)
+      (Strings.langOverlapWitness (langOf finite) (langOf otherFinite)))
+  assertEqual "expected disjoint finite images"
+    Types.DecisionRefuted
+    (Strings.langOverlapWitness (langOf other) (langOf finite))
+  prefix <- expectRight "construct prefix" (Strings.stringValue "item ")
+  otherPrefix <- expectRight "construct incompatible prefix" (Strings.stringValue "idea ")
+  let characters = Types.coalizeValue (Types.listTypeValue Strings.charTypeValue)
   open <- expectRight "construct first open image" (Types.concatenateValues prefix characters)
   openOther <- expectRight "construct second open image" (Types.concatenateValues otherPrefix characters)
   assert "the prefixed character image has no finite enumeration"
-    (Types.finiteStringFederationMembers open == Nothing)
-  case Types.decideStringNameOverlap open openOther of
-    Types.DecisionRefuted -> pure ()
-    _ -> assertFailure "incompatible prefixes should separate these open images"
-  case Types.decideStringNameOverlap Types.anyTypeValue Types.anyTypeValue of
-    Types.DecisionUndecidable -> pure ()
-    _ -> assertFailure "missing image evidence should leave the decision open"
+    (Strings.langFiniteEnumeration (langOf open) == Nothing)
+  assertEqual "incompatible prefixes should separate these open images"
+    Types.DecisionRefuted
+    (Strings.langOverlapWitness (langOf open) (langOf openOther))
+  assert "missing image evidence leaves stringLanguageOf as Nothing"
+    (Strings.stringLanguageOf Types.anyTypeValue == Nothing)
 
 testCollectionLengthDisjointness :: IO ()
 testCollectionLengthDisjointness = do
@@ -885,13 +814,17 @@ testArgumentSchemas = do
     (case Types.compileParameters evaluateNatural privateOptional of
       Left (Types.PrivateParameterCannotBeOptional "_value") -> True
       _ -> False)
+  baseBinder <- Types.makeBinderName <$> expectRight "base name" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "base"))
+  expBinder <- Types.makeBinderName <$> expectRight "exponent name" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "exponent"))
+  xBinder <- Types.makeBinderName <$> expectRight "x name" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "x"))
+  labelBinder <- Types.makeBinderName <$> expectRight "label name" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "label"))
   let defaultBase = Types.naturalValue 2
       exponentValue = Types.naturalValue 3
-      positionalSchema = Types.orderedArgumentSchema 2
+      positionalSchema = Types.orderedArgumentSchema
         [ Types.argumentSlotSchema
-            (Just "base") True naturalType (Just defaultBase)
+            (Just baseBinder) True naturalType (Just defaultBase)
         , Types.argumentSlotSchema
-            (Just "exponent") True naturalType Nothing
+            (Just expBinder) True naturalType Nothing
         ]
   skipped <- expectRight "construct skipped arguments"
     (Types.makeArgumentativeMap [Types.skipValue, exponentValue])
@@ -900,16 +833,16 @@ testArgumentSchemas = do
   assert "a skip consumes its slot and retains that slot's default"
     (Types.interpretedCanonicalResult completed
       == Types.interpretedCanonicalResult
-          (Types.makeAtlasMap 2 [defaultBase, exponentValue]))
+          (Types.makeFlatAtlasMap [defaultBase, exponentValue]))
   (_, bindings) <- expectRight "bind skipped positional arguments"
     (Types.overloadArgumentSchemaComplete positionalSchema skipped)
   assert "optional positional parameters still produce body bindings"
-    (map (\(name, value) -> (name, Types.interpretedCanonicalResult value)) bindings
+    (map (\b -> (Types.binderNameDiagnosticLabel (Types.matchedBindingName b), Types.interpretedCanonicalResult (Types.matchedBindingValue b))) bindings
       == [ ("base", Types.interpretedCanonicalResult defaultBase)
          , ("exponent", Types.interpretedCanonicalResult exponentValue)
          ])
 
-  let requiredSchema = Types.orderedArgumentSchema 2
+  let requiredSchema = Types.orderedArgumentSchema
         [ Types.argumentSlotSchema Nothing False naturalType Nothing
         , Types.argumentSlotSchema Nothing False naturalType Nothing
         ]
@@ -918,21 +851,20 @@ testArgumentSchemas = do
       Left (Types.OverloadError Types.OverloadSkippedRequiredSlot) -> True
       _ -> False)
 
-  text <- expectRight "construct ASCII string" (Types.asciiStringValue "value")
+  text <- expectRight "construct ASCII string" (Strings.stringValue "value")
   reordered <- expectRight "construct uniquely reorderable arguments"
     (Types.makeArgumentativeMap [text, Types.naturalValue 7])
-  characterType <- expectRight "construct Char" Types.charTypeValue
   let stringType = Types.coalizeValue
-        (Types.listTypeValue characterType)
+        (Types.listTypeValue Strings.charTypeValue)
   let reorderSchema = Types.unorderedArgumentSchema
-        [ Types.argumentSlotSchema (Just "x") True integerType Nothing
+        [ Types.argumentSlotSchema (Just xBinder) True integerType Nothing
         , Types.argumentSlotSchema
-            (Just "label") True stringType Nothing
+            (Just labelBinder) True stringType Nothing
         ]
   (_, reorderedBindings) <- expectRight "uniquely reorder arguments"
     (Types.overloadArgumentSchemaComplete reorderSchema reordered)
   assert "an argumentative map uses its sole type-correct reordering"
-    (map (\(name, value) -> (name, Types.interpretedCanonicalResult value))
+    (map (\b -> (Types.binderNameDiagnosticLabel (Types.matchedBindingName b), Types.interpretedCanonicalResult (Types.matchedBindingValue b)))
         reorderedBindings
       == [ ("x", Types.interpretedCanonicalResult (Types.naturalValue 7))
          , ("label", Types.interpretedCanonicalResult text)
@@ -951,33 +883,17 @@ propArgumentSchemaSkipDefault = H.property $ do
   naturalType <- H.evalEither Types.naturalTypeValue
   let expectedDefault = Types.naturalValue defaultValue
       expectedSupplied = Types.naturalValue suppliedValue
-      schema = Types.orderedArgumentSchema 2
+      schema = Types.orderedArgumentSchema
         [ Types.argumentSlotSchema Nothing False naturalType
             (Just expectedDefault)
         , Types.argumentSlotSchema Nothing False naturalType Nothing
         ]
-      supplied = Types.makeAtlasMap 2 [Types.skipValue, expectedSupplied]
+      supplied = Types.makeFlatAtlasMap [Types.skipValue, expectedSupplied]
   completed <- H.evalEither
     (Types.argumentSchemaValuesComplete schema supplied)
   Types.interpretedCanonicalResult completed H.===
     Types.interpretedCanonicalResult
-      (Types.makeAtlasMap 2 [expectedDefault, expectedSupplied])
-
-propAsciiStringRoundTrip :: H.Property
-propAsciiStringRoundTrip = H.property $ do
-  characters <- H.forAll
-    (Gen.list (Range.linear 0 64) (Gen.enum '\0' '\255'))
-  case AsciiString.asciiString characters AsciiString.asciiStringValue of
-    Nothing -> do
-      H.footnote "asciiString rejected generated byte characters"
-      H.failure
-    Just actual -> actual H.=== characters
-
-propAsciiMapLookup :: H.Property
-propAsciiMapLookup = H.property $ do
-  value <- H.forAll (Gen.integral (Range.linear 0 255))
-  asciiMap $ \ascii ->
-    asciiCharacterAt ascii value H.=== Just (toEnum (fromIntegral value))
+      (Types.makeFlatAtlasMap [expectedDefault, expectedSupplied])
 
 propOrdinalSequenceAppend :: H.Property
 propOrdinalSequenceAppend = H.property $ do
@@ -987,20 +903,20 @@ propOrdinalSequenceAppend = H.property $ do
     (Gen.list (Range.linear 0 30) (Gen.word8 Range.constantBounded))
   let makeSequence =
         foldr
-          ( OrderedValues.appendOrdinalOrderedValues
-              . OrderedValues.singletonOrdinalOrderedValues
+          ( OrdinalSequence.appendOrdinalSequence
+              . OrdinalSequence.singletonOrdinalSequence
           )
-          OrderedValues.emptyOrdinalOrderedValues
+          OrdinalSequence.emptyOrdinalSequence
       combined =
-        OrderedValues.appendOrdinalOrderedValues
+        OrdinalSequence.appendOrdinalSequence
           (makeSequence left)
           (makeSequence right)
       expected = left <> right
       actual =
         map
-          (OrderedValues.ordinalOrderedValueAt combined . finiteOrdinal)
+          (OrdinalSequence.ordinalSequenceValueAt combined . finiteOrdinal)
           [0 .. fromIntegral (length expected)]
-  OrderedValues.ordinalOrderedValuesOrderType combined
+  OrdinalSequence.ordinalSequenceOrderType combined
     H.=== finiteOrdinal (fromIntegral (length expected))
   actual H.=== map Just expected <> [Nothing]
 
@@ -1346,7 +1262,8 @@ testSuperEllipsis = do
               assert "super rankOneData constructs Ellipsis and its successor" True
 
 testSuperEllipsisRange :: IO ()
-testSuperEllipsisRange = asciiMap $ \ascii -> do
+testSuperEllipsisRange = do
+  let ascii = finiteByteIndexedMap
   let rankTwo = nextSuperEllipsisRank rankOneRank
       rankTwoDominion = superEllipsisDominion rankTwo
       positions =
@@ -1579,8 +1496,10 @@ testSequentialOperator = do
                       (mapOrderedAtlasTransposalData
                         (atlasWitness sourceAtlas)
                         inclusion
-                        extent) (\targetCell component ->
-                          case unrank (atlasDataAt sourceAtlas extent) 0 of
+                        extent) (\packet ->
+                          let targetCell = ownedInsertionTarget packet
+                              component = ownedInsertionMapping packet
+                          in case unrank (atlasDataAt sourceAtlas extent) 0 of
                             Nothing -> False
                             Just sourceDatum ->
                               let targetDatum =
@@ -1799,109 +1718,32 @@ testComplexOperatorStructure = do
             && mapsFiveLeavesToPageThree rightGroup rightTraversal 5
           )
 
-testAsciiMap :: IO ()
-testAsciiMap =
-  asciiMap $ \ascii ->
-    asciiAtlas ascii $ \valueAtlas -> do
-    assert "ASCII map has two pages and 256 final cells"
-      (asciiCardinality == 256
-        && indexedAtlasCardinality ascii
-          == finiteOrdinal asciiCardinality
-        && atlasCardinality valueAtlas == 2
-        && atlasPageHasExactly valueAtlas 1 asciiCardinality)
-    assert "ASCII map positions contain matching characters"
-      (map (asciiCharacterAt ascii) [0, 65, 97, 255, 256]
-        == [Just '\0', Just 'A', Just 'a', Just '\255', Nothing])
-
-testAsciiString :: IO ()
-testAsciiString = do
-  case AsciiString.asciiString "" $ \emptyString ->
-      assert "an empty ASCII string has the canonical empty presentation"
-        ( AsciiString.asciiStringLength emptyString == 0
-          && AsciiString.asciiStringValue emptyString == ""
-          && isNothing (AsciiString.asciiStringCharacterAt emptyString 0)
-          && case orderedAtlasMap emptyString of
-            EmptyOrderedAtlasMap -> True
-            NonEmptyOrderedAtlasMap _ -> False
-        ) of
-    Nothing -> fail "an empty ASCII string was rejected"
-    Just checks -> checks
-  case AsciiString.asciiString "aA_0'a\255" $ \value ->
-      case orderedAtlasMap value of
-        EmptyOrderedAtlasMap -> fail "a nonempty ASCII string produced an empty map"
-        NonEmptyOrderedAtlasMap valueMap ->
-          withIndexedAtlas valueMap $ \owner -> do
-          let valueAtlas = chainedDominionAtlas owner
-          assert "an ASCII string retains arbitrary and repeated characters"
-            ( AsciiString.asciiStringLength value == 7
-              && AsciiString.asciiStringValue value == "aA_0'a\255"
-              && map (AsciiString.asciiStringCharacterAt value) [0 .. 7]
-                == map Just "aA_0'a\255" <> [Nothing]
-            )
-          assert "a nonempty ASCII string is a finite two-page map"
-            ( indexedAtlasCardinality valueMap == finiteOrdinal 7
-              && atlasCardinality valueAtlas == 2
-              && atlasPageHasExactly valueAtlas 1 7
-            ) of
-    Nothing -> fail "a valid ASCII string was rejected"
-    Just checks -> checks
-  assert "an out-of-map character is rejected"
-    (isNothing (AsciiString.asciiString "\x100" (const ())))
-  case AsciiString.asciiString "left" $ \left ->
-      AsciiString.asciiString "" $ \emptyString ->
-        AsciiString.asciiString "right" $ \right ->
-          let unchanged = left `concatOperands` emptyString
-              combined = unchanged `concatOperands` right
-          in
-            ( AsciiString.asciiStringValue unchanged
-            , AsciiString.asciiStringValue combined
-            , orderedAtlasMapCardinality (orderedAtlasMap combined)
-            ) of
-    Just (Just (Just (unchanged, combined, cardinality))) ->
-      assert "ordinary concatenation retains ASCII-string behavior"
-        ( unchanged == "left"
-          && combined == "leftright"
-          && cardinality == finiteOrdinal 9
-        )
-    _ -> fail "valid ASCII-string concatenation was rejected"
-  case AsciiString.asciiString "abcd" $ \value -> do
-      withEllipsisNatural 2 $ \two ->
-        case AsciiString.accessAsciiString value two of
-          Nothing -> fail "valid ASCII-string access was rejected"
-          Just selected ->
-            assert "ordinary access retains ASCII-string behavior"
-              (AsciiString.asciiStringValue selected == "c")
-      withEllipsisNatural 1 $ \one ->
-        withEllipsisNatural 3 $ \three ->
-          do
-            case boundedSuperEllipsisRange one three $ \selection ->
-                AsciiString.asciiStringValue
-                  <$> AsciiString.accessAsciiString value selection of
-              Nothing -> fail "ASCII-string access range was rejected"
-              Just selected ->
-                assert "range access retains ASCII-string behavior"
-                  (selected == Just "bc")
-            case boundedSuperEllipsisRange one one $ \selection ->
-                AsciiString.asciiStringValue
-                  <$> AsciiString.accessAsciiString value selection of
-              Nothing -> fail "empty ASCII-string access was rejected"
-              Just selected ->
-                assert "empty access remains an empty ASCII string"
-                  (selected == Just "")
-    of
-    Nothing -> fail "ASCII-string access setup was rejected"
-    Just checks -> checks
+finiteByteIndexedMap :: IndexedAtlasMap Char
+finiteByteIndexedMap =
+  indexedAtlasMapFromChain
+    '\0'
+    (chain
+      (finiteOrdinal 256)
+      (finiteOrdinal . fromIntegral . fromEnum)
+      (\pos -> naturalAtOrdinal pos >>= \n -> if n < 256 then Just (toEnum (fromIntegral n)) else Nothing)
+      (const ())
+      (\_ _ -> ())
+      (const ()))
+    (dominion
+      (fromIntegral . fromEnum)
+      (\n -> if n < 256 then Just (toEnum (fromIntegral n)) else Nothing)
+      (const ()))
 
 testAccessOperator :: IO ()
-testAccessOperator =
-  asciiMap $ \ascii -> do
+testAccessOperator = do
+    let ascii = finiteByteIndexedMap
     case ascii `accessOperator` dot of
       Nothing -> fail "Dot's underlying range was rejected"
       Just selected ->
         assert "access interprets Dot as its full one-element range"
           ( orderedAtlasMapCardinality selected == finiteOrdinal 1
             && fmap
-              (asciiCharacterValue . accessElementValue)
+              accessElementValue
               (orderedAtlasMapValueAt selected 0) == Just '\0'
           )
     assert "a finite map reports Ellipsis's insertion rank mismatch"
@@ -1951,7 +1793,7 @@ testAccessOperator =
               Nothing -> fail "in-bounds reordered access was rejected"
               Just selected -> do
                 let selectedCharacter position =
-                      asciiCharacterValue . accessElementValue
+                      accessElementValue
                         <$> orderedAtlasMapValueAt selected position
                 assert "access follows insertion order and can reorder values"
                   (map selectedCharacter [0 .. 4]
@@ -2241,14 +2083,14 @@ testSuperEllipsisInsertion = do
 
 testSuperEllipsisInsertionDominion :: IO ()
 testSuperEllipsisInsertionDominion =
-  asciiMap $ \ascii ->
-    withRankOneRange 65 (Just 68) $ \valueRange -> do
+  let ascii = finiteByteIndexedMap
+  in withRankOneRange 65 (Just 68) $ \valueRange -> do
       let selected = superEllipsisInsertionDominion
             (indexedAtlasDominion ascii)
             (SuperRange.superEllipsisRangeInsertion valueRange)
           selectedCharacter =
             fmap
-              (asciiCharacterValue . superEllipsisInsertionElementValue)
+              superEllipsisInsertionElementValue
               . unrank selected
       assert "rankOneData insertion restricts a dominion to selected ranks"
         (map selectedCharacter [64, 65, 66, 67, 68]
@@ -2709,12 +2551,12 @@ testNumericalSemanticsAgreement = do
       evaluatedProduct =
         Types.interpretedCanonicalResult
           <$> Types.ordinalProductValues
-                (Types.formulationValue 1)
-                (Types.formulationValue 1)
+                (Types.formulationValue Types.naturalFormulationLevel)
+                (Types.formulationValue Types.naturalFormulationLevel)
   assert "typed and ordinal formulation multiplication share level policy"
     ( typedProductLevel == Just 2
       && evaluatedProduct
-        == Right (Types.CanonicalExplicit 3 (ordinal [1, 0, 0]))
+        == Right (Types.CanonicalExplicit (Types.formulationLevelFromNatural 3) (ordinal [1, 0, 0]))
     )
   case DatraNatural.ellipsisNatural 3 $ \three ->
       Numeric.exponentiationOperator
@@ -2724,10 +2566,10 @@ testNumericalSemanticsAgreement = do
         ( typedPowerLevel == 3
           && (Types.interpretedCanonicalResult
             <$> Types.ordinalExponentValues
-                  (Types.formulationValue 1)
+                  (Types.formulationValue Types.naturalFormulationLevel)
                   (Types.naturalValue 3))
             == Right
-              (Types.CanonicalExplicit 4 (ordinal [1, 0, 0, 0]))
+              (Types.CanonicalExplicit (Types.formulationLevelFromNatural 4) (ordinal [1, 0, 0, 0]))
         )
     _ -> fail "typed formulation exponentiation setup was rejected"
   case DatraNatural.ellipsisNatural 2 $ \two ->
@@ -2736,9 +2578,9 @@ testNumericalSemanticsAgreement = do
       assert "typed and evaluated addition share ordinal policy"
         ((Types.interpretedCanonicalResult
           <$> Types.ordinalSumValues
-                (Types.formulationValue 1)
+                (Types.formulationValue Types.naturalFormulationLevel)
                 (Types.naturalValue 2))
-          == Right (Types.CanonicalExplicit 2 typedSum))
+          == Right (Types.CanonicalExplicit (Types.formulationLevelFromNatural 2) typedSum))
     _ -> fail "typed addition setup was rejected"
 
 testTypingAbstractions :: IO ()

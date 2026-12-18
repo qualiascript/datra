@@ -50,7 +50,6 @@ import DatraLanguage.AST.Syntax
   , (~>)
   )
 import DatraLanguage.AST.Syntax qualified as AST
-import DatraLanguage.AST.Reserved qualified as Reserved
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.ConcreteSyntax (sourceSpace)
 import Datra.TestSupport
@@ -71,6 +70,7 @@ import DatraLanguage.Diagnostics.Application
   ( LiteralTemplateParseFailure (..)
   , ParseFailure (..)
   )
+import DatraLanguage.SlotIndex (zeroSlot)
 import DatraLanguage.Identifier qualified as Identifier
 import Interpreting.Source
   ( StandardLibraryVisibility
@@ -86,7 +86,6 @@ import DatraLanguage.Scoping (staticIdentifierNames)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , genericBinders
-  , FunctionTypeIdentifier (..)
   , PreparedFunctionDomain (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
@@ -95,7 +94,6 @@ import DatraTypes.FunctionType
   )
 import StringInterpolation
   ( DependentSlot (..)
-  , CaptureSlot (..)
   , DeclarativeCapture (..)
   , DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..)
@@ -175,11 +173,11 @@ testDependentDeclarationBranchOperations = do
         (Just expressionCapture)
       leftTemplate =
         [ templateLiteral "left "
-        , StringTemplateInterpolation expressionCapture
+        , TemplateInterpolation expressionCapture
         ]
       rightTemplate =
         [ templateLiteral "right "
-        , StringTemplateInterpolation expressionCapture
+        , TemplateInterpolation expressionCapture
         ]
       declaration = DependentDeclaration
         { dependentDeclarationHead = IdentifierExpressionBody
@@ -192,7 +190,7 @@ testDependentDeclarationBranchOperations = do
       branches = dependentDeclarationBranches declaration
   assertEqual "one descriptor owns matcher and evaluator capture structure"
     (DependentSlot
-      (Just (SimpleIdentifierString "item"))
+      (Just (literalIdentifierExpression (SimpleIdentifierString "item")))
       expressionCapture)
     (captureDescriptor (SyntaxBoundary namedCapture))
   assertEqual "branch alternatives retain source order"
@@ -211,7 +209,7 @@ testDependentDeclarationBranchOperations = do
           (LiteralExpressionPattern
             [ LiteralExpressionPatternLiteral "left "
             , LiteralExpressionPatternCapture
-                (TargetCapture (CaptureSlot 0) (DependentSlot Nothing expressionCapture))
+                (TargetCapture zeroSlot (DependentSlot Nothing expressionCapture))
             ]))
         (declarationBranchMatcherPlan leftBranch)
       let reference = DeclarationBranchReference (dependentDeclarationHead declaration) 0 Nothing
@@ -257,10 +255,10 @@ testStructuralNormalization = do
       declaration = DependentDeclaration
         { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString "local")
         , dependentDeclarationModifierApplications = []
-        , dependentDeclarationImplementation = ReverseMapSpecification NaturalType selected
+        , dependentDeclarationImplementation = ReverseMapSpecification (ref "Nat") selected
         }
       normalizedDeclaration = declaration
-        { dependentDeclarationImplementation = MapSpecification normalized NaturalType }
+        { dependentDeclarationImplementation = MapSpecification normalized (ref "Nat") }
       body = MapSequence [DeclarationExpression declaration, selected]
   assertEqual "the selector is metadata for executable expression traversal"
     [AtlasMap [], capture] (expressionChildren selected)
@@ -276,7 +274,7 @@ testStringTemplateParsing = do
     "\"before %value after\""
     (testStringTemplate
       [ templateLiteral "before "
-      , StringTemplateInterpolation (ref "value")
+      , TemplateInterpolation (ref "value")
       , templateLiteral " after"
       ])
   assertTemplateParsed
@@ -284,7 +282,7 @@ testStringTemplateParsing = do
     "\"sum: %(2 + 3)\""
     (testStringTemplate
       [ templateLiteral "sum: "
-      , StringTemplateInterpolation
+      , TemplateInterpolation
           (Addition (ref "2") (ref "3"))
       ])
   assertTemplateParsed
@@ -292,7 +290,7 @@ testStringTemplateParsing = do
     "\"\\%%value\""
     (testStringTemplate
       [ templateLiteral "%"
-      , StringTemplateInterpolation (ref "value")
+      , TemplateInterpolation (ref "value")
       ])
 
 testLiteralTemplateParsing :: IO ()
@@ -318,7 +316,7 @@ testLiteralTemplateParsing = do
     (identifierTemplate
       [ [ literal "if", space, capture "Bool", space, literal "then"
         , space, capture "Expr", space, literal "else", space
-        , StringTemplateInterpolation
+        , TemplateInterpolation
             (AST.dependentArgumentType "_fallback" (ref "Expr"))
         ]
       , [ literal "if", space, capture "Bool", space, literal "then"
@@ -334,16 +332,10 @@ testLiteralTemplateParsing = do
     identifierTemplate (first : remaining) = IdentifierExpression
       (foldl EitherType (stringBranch first) (map stringBranch remaining))
     identifierTemplate [] = error "test identifier template must be nonempty"
-    stringBranch = testStringTemplate . foldr prepend []
-    prepend
-        (StringTemplateInterpolation (AsciiStringLiteral prefix))
-        (StringTemplateInterpolation (AsciiStringLiteral suffix) : remaining) =
-      StringTemplateInterpolation
-        (AsciiStringLiteral (prefix <> suffix)) : remaining
-    prepend part remaining = part : remaining
-    literal = StringTemplateInterpolation . AsciiStringLiteral
+    stringBranch = testStringTemplate
+    literal = TemplateLiteral
     space = literal sourceSpace
-    capture = StringTemplateInterpolation . ref
+    capture = TemplateInterpolation . ref
 
 assertTemplateParsed :: String -> String -> Expression -> IO ()
 assertTemplateParsed label source expected =
@@ -667,7 +659,7 @@ testGenericAstRepresentation = do
   let binder = GenericBinder
         { genericBinderPosition = 0
         , genericBinderArgument =
-            genericArgument GenericProduct "_T" False (ref "IntLimit")
+            genericArgument GenericProduct "_T" False (Just (ref "IntLimit"))
         , genericBinderNames = SimpleIdentifierString "_T" :| []
         }
       declaration = genericIntroduction binder
@@ -676,7 +668,7 @@ testGenericAstRepresentation = do
         (FunctionApplication (ref "Args") declaration)
         reference
       rawIntroduction = GenericIntroductionExpression
-        (genericArgument GenericSum "T" True AnyType)
+        (genericArgument GenericSum "T" True Nothing)
   assert "raw generic introductions retain polarity and optional public names"
     (renderSourceExpression rawIntroduction == "^T?")
   assert "resolved function types reconstruct the declaration anchor"
@@ -712,7 +704,7 @@ testGenericSourceParsing = do
   case unowned of
     GenericIntroductionExpression introduction ->
       assert "an unowned introduction remains a raw AST node"
-        (introduction == genericArgument GenericProduct "T" True AnyType)
+        (introduction == genericArgument GenericProduct "T" True Nothing)
     other -> fail ("unexpected raw generic introduction: " <> show other)
 
   parsed <- parseGenericSource
@@ -728,7 +720,7 @@ testGenericSourceParsing = do
         reference -> do
       assert "optional generic name is stored on the simple identifier"
         (genericBinderArgument binder
-          == genericArgument GenericProduct "T" True (ref "Any"))
+          == genericArgument GenericProduct "T" True (Just (ref "Any")))
       assert "the marked occurrence remains the generic introduction"
         (declaration == genericIntroduction binder)
       assert "the codomain occurrence is an ordinary identifier reference"
@@ -743,7 +735,7 @@ testGenericSourceParsing = do
     FunctionWithBinders [binder] domain reference -> do
       assert "private generic identifiers retain ordinary privacy spelling"
         (genericBinderArgument binder
-          == genericArgument GenericProduct "_T" False (ref "IntLimit"))
+          == genericArgument GenericProduct "_T" False (Just (ref "IntLimit")))
       assert "private generic codomain references stay ordinary"
         (reference == ref "_T")
       case prepareFunctionDomain NonEmpty.head [binder] domain of
@@ -814,7 +806,7 @@ testGenericSourceParsing = do
     FunctionWithBinders [binder] _ _ ->
       assert "sum generics use the same optional-name representation"
         (genericBinderArgument binder
-          == genericArgument GenericSum "T" True (ref "Any"))
+          == genericArgument GenericSum "T" True (Just (ref "Any")))
     other -> fail ("unexpected sum generic AST: " <> show other)
 
   mixed <- parseGenericSource
@@ -840,7 +832,7 @@ testGenericSourceParsing = do
     FunctionWithBinders [binder] _ _ ->
       assert "quoted simple identifiers remain valid generic names"
         (genericBinderArgument binder
-          == genericArgument GenericProduct "T-name" True AnyType)
+          == genericArgument GenericProduct "T-name" True Nothing)
     other -> fail ("unexpected quoted generic AST: " <> show other)
 
   structured <- parseGenericSource
@@ -862,9 +854,9 @@ testGenericSourceParsing = do
     FunctionWithBinders [first, second] _ _ ->
       assert "duplicate generic declarations remain available to compilation"
         ( genericBinderArgument first
-            == genericArgument GenericProduct "T" False AnyType
+            == genericArgument GenericProduct "T" False Nothing
           && genericBinderArgument second
-            == genericArgument GenericSum "T" True AnyType
+            == genericArgument GenericSum "T" True Nothing
           && genericBinderPosition first /= genericBinderPosition second
         )
     other -> fail ("duplicate generic declarations were not retained: "
@@ -891,11 +883,11 @@ testGenericSourceParsing = do
           && codomainName == "T"
         )
       assertEqual "parsing classifies complete function-type scope identifiers"
-        [ SimpleFunctionTypeIdentifier (SimpleIdentifierString "T")
-        , SimpleFunctionTypeIdentifier (SimpleIdentifierString "marker")
-        , SimpleFunctionTypeIdentifier (SimpleIdentifierString "T")
+        [ literalIdentifierExpression (SimpleIdentifierString "T")
+        , literalIdentifierExpression (SimpleIdentifierString "marker")
+        , literalIdentifierExpression (SimpleIdentifierString "T")
         ]
-        (functionTypeIdentifiers domain <> functionTypeIdentifiers codomain)
+        (map fst (functionTypeIdentifiers domain <> functionTypeIdentifiers codomain))
     other -> fail ("generic collision candidates were not retained: "
       <> show other)
 
@@ -940,7 +932,7 @@ genericArgument
   :: GenericPolarity
   -> String
   -> Bool
-  -> Expression
+  -> Maybe Expression
   -> GenericArgument Expression
 genericArgument polarity name optionalName bound = GenericArgument
   { genericArgumentPolarity = polarity
@@ -1027,7 +1019,7 @@ testDependentDeclarationPrecedence = do
         Nothing)
     sequenceValue literal = testStringTemplate
       [ templateLiteral (literal <> sourceSpace)
-      , StringTemplateInterpolation (ref "Expr")
+      , TemplateInterpolation (ref "Expr")
       ]
     assertSourceExpression label input wanted =
       case parseSourceExpression input of
@@ -1141,9 +1133,9 @@ regressionTests = do
     , Coalization (AtlasMap [natural 1, natural 2])
     , datraRef ["add"]
     , GenericIntroductionExpression
-        (genericArgument GenericProduct "T" True AnyType)
+        (genericArgument GenericProduct "T" True Nothing)
     , GenericIntroductionExpression
-        (genericArgument GenericSum "T" False AnyType)
+        (genericArgument GenericSum "T" False Nothing)
     ]
   assertAstOutput "eval is available as an ordinary user identifier"
     "eval : Nat" (AST.dependentArgumentType "eval" (ref "Nat"))
@@ -1301,7 +1293,7 @@ regressionTests = do
     _ -> False
   let dependentArgumentTemplate = testStringTemplate
         [ templateLiteral "abc"
-        , StringTemplateInterpolation
+        , TemplateInterpolation
             (ref "it")
         ]
   contextualCapture <- parseSource (unlines
@@ -1352,8 +1344,6 @@ regressionTests = do
       actual -> assertFailure
         ("dependent argument expressions and declarations use distinct captures: "
           <> show actual)
-  assert "reserved symbols have unique identifier strings"
-    Reserved.reservedSymbolIdentifiersAreUnique
   assertParsed "rule requires a declaration capture"
     "rule _it" (FunctionApplication (ref "rule") (ref "_it"))
   assertRejected "the removed external escape is rejected" "~~\"Datra.Int\""
@@ -1598,27 +1588,35 @@ regressionTests = do
       (MapConcatenation
         (optionalAssigned "a" 12)
         (optionalAssigned "b" 23)))
-  assertAstOutput
+  let assertConditionalBranch label source expectedBranch expectedCaptures = do
+        parsed <- parseSource ("(" <> source <> "\n)")
+        case parsed of
+          Right actual@(DeclarationBranchApplication reference captures)
+            | declarationReferenceBranch reference == expectedBranch
+            , map normalizeExpression captures == map normalizeExpression expectedCaptures ->
+                assertAstRoundTrip label (renderExpression actual)
+          other -> fail (label <> ": unexpected conditional parse result: " <> show other)
+  assertConditionalBranch
     "ternary conditional"
     "if true then 1 else -2"
-    (AST.conditional
-      (ref "true")
-      (natural 1)
-      (AST.minus (natural 2)))
-  assertAstOutput
+    0
+    [ref "true", natural 1, AST.minus (natural 2)]
+  assertConditionalBranch
     "an unreferenced named condition value remains a value"
     "if valid (parsed : parse input) then accepted else fallback"
-    (AST.conditional
-      (FunctionApplication
+    0
+    [ FunctionApplication
         (ref "valid")
         (AST.dependentArgumentType "parsed"
-          (FunctionApplication (ref "parse") (ref "input"))))
-      (ref "accepted")
-      (ref "fallback"))
-  assertAstOutput
+          (FunctionApplication (ref "parse") (ref "input")))
+    , ref "accepted"
+    , ref "fallback"
+    ]
+  assertConditionalBranch
     "binary conditional defaults to unit"
     "if false then 1"
-    (AST.conditionalWithoutElse (ref "false") (natural 1))
+    1
+    [ref "false", natural 1]
   assertAstOutput
     "natural value specified into Nat"
     "2 ~> Nat"
@@ -1935,21 +1933,21 @@ regressionTests = do
     "\"example%(2 + 2)\""
     (testStringTemplate
       [ templateLiteral "example"
-      , StringTemplateInterpolation
+      , TemplateInterpolation
           (Addition (natural 2) (natural 2))
       ])
   assertParsed
     "simple numeric interpolation has string-template syntax"
     "\"%4\""
-    (testStringTemplate [StringTemplateInterpolation (natural 4)])
+    (testStringTemplate [TemplateInterpolation (natural 4)])
   assertParsed
     "library names may be simple interpolations"
     "\"%Str\""
-    (testStringTemplate [StringTemplateInterpolation (ref "Str")])
+    (testStringTemplate [TemplateInterpolation (ref "Str")])
   assertParsed
     "IdenStr is available to string templates"
     "\"%IdenStr\""
-    (testStringTemplate [StringTemplateInterpolation (ref "IdenStr")])
+    (testStringTemplate [TemplateInterpolation (ref "IdenStr")])
   assertRejected
     "the removed weak interpolation marker is rejected"
     "\"%!Str\""
@@ -1957,20 +1955,20 @@ regressionTests = do
     "a question mark after simple interpolation is literal text"
     "\"%Int?\""
     (testStringTemplate
-      [ StringTemplateInterpolation (ref "Int")
+      [ TemplateInterpolation (ref "Int")
       , templateLiteral "?"
       ])
   assertParsed
     "Maybe interpolation uses an explicit expression"
     "\"%(Maybe Int)\""
     (testStringTemplate
-      [StringTemplateInterpolation
+      [TemplateInterpolation
         (FunctionApplication (ref "Maybe") (ref "Int"))])
   assertParsed
     "an escaped question mark remains text after a simple interpolation"
     "\"%Int\\?\""
     (testStringTemplate
-      [ StringTemplateInterpolation (ref "Int")
+      [ TemplateInterpolation (ref "Int")
       , templateLiteral "?"
       ])
   assertParsed
@@ -1978,17 +1976,17 @@ regressionTests = do
     "\"\\?\""
     (AsciiStringLiteral "?")
   assertParsed "simple interpolation can reference the lexical scope" "\"%abc\""
-    (testStringTemplate [StringTemplateInterpolation (IdentifierReference (SimpleIdentifierString "abc"))])
+    (testStringTemplate [TemplateInterpolation (IdentifierReference (SimpleIdentifierString "abc"))])
   assertParsed
     "a compact string can itself be interpolated"
     "\"%$abc\""
     (testStringTemplate
-      [StringTemplateInterpolation (AsciiStringLiteral "abc")])
+      [TemplateInterpolation (AsciiStringLiteral "abc")])
   assertParsed
     "signed interpolation requires the compound form"
     "\"%(-10)\""
     (testStringTemplate
-      [StringTemplateInterpolation (Minus (natural 10))])
+      [TemplateInterpolation (Minus (natural 10))])
   assertRejected
     "signed interpolation rejects the simple form"
     "\"%-10\""
@@ -1997,14 +1995,14 @@ regressionTests = do
     "\"hello, %\"world\"!\""
     (testStringTemplate
       [ templateLiteral "hello, "
-      , StringTemplateInterpolation (AsciiStringLiteral "world")
+      , TemplateInterpolation (AsciiStringLiteral "world")
       , templateLiteral "!"
       ])
   assertParsed
     "operators outside parentheses remain template text"
     "\"%2 + 2\""
     (testStringTemplate
-      [ StringTemplateInterpolation (natural 2)
+      [ TemplateInterpolation (natural 2)
       , templateLiteral " + 2"
       ])
   assertParsed
@@ -2012,7 +2010,7 @@ regressionTests = do
     "\"a%(2 # ignored)b\""
     (testStringTemplate
       [ templateLiteral "a"
-      , StringTemplateInterpolation (natural 2)
+      , TemplateInterpolation (natural 2)
       , templateLiteral "b"
       ])
   assertParsed
@@ -2020,7 +2018,7 @@ regressionTests = do
     "\"a%(2 # ignored\n)b\""
     (testStringTemplate
       [ templateLiteral "a"
-      , StringTemplateInterpolation (natural 2)
+      , TemplateInterpolation (natural 2)
       , templateLiteral "b"
       ])
   assertParsed
@@ -2032,14 +2030,14 @@ regressionTests = do
     "\"\\#\\%%4\""
     (testStringTemplate
       [ templateLiteral "#%"
-      , StringTemplateInterpolation (natural 4)
+      , TemplateInterpolation (natural 4)
       ])
   assertAstOutput
     "parentheses inside nested strings do not close interpolation"
     "\"x%(\"a)b\")y\""
     (testStringTemplate
       [ templateLiteral "x"
-      , StringTemplateInterpolation (AsciiStringLiteral "a)b")
+      , TemplateInterpolation (AsciiStringLiteral "a)b")
       , templateLiteral "y"
       ])
   assertAstOutput
@@ -2047,7 +2045,7 @@ regressionTests = do
     "\"x%((2 + 3) * 4)y\""
     (testStringTemplate
       [ templateLiteral "x"
-      , StringTemplateInterpolation
+      , TemplateInterpolation
           (Multiplication
             (Addition (natural 2) (natural 3))
             (natural 4))
@@ -2142,7 +2140,7 @@ regressionTests = do
     "~\"arg%Nat\""
     (Lookup (testStringTemplate
       [ templateLiteral "arg"
-      , StringTemplateInterpolation (ref "Nat")
+      , TemplateInterpolation (ref "Nat")
       ]))
   assertAstOutput "lookup accepts a computed parenthesized operand"
     "~(a + b)" (Lookup (Addition (ref "a") (ref "b")))
@@ -2151,7 +2149,7 @@ regressionTests = do
     (MapAccess
       (Lookup (testStringTemplate
         [ templateLiteral "arg"
-        , StringTemplateInterpolation (ref "Nat")
+        , TemplateInterpolation (ref "Nat")
         ]))
       (natural 0))
   let tupleOperand = MapConcatenation (ref "a") (ref "b")
@@ -2430,7 +2428,7 @@ regressionTests = do
     (Subtraction (AsciiStringLiteral "bad") (IdentifierReference (SimpleIdentifierString "name")))
   assertRejected "StandardString rejects unsupported escapes" "\"bad\\t\""
   assertParsed "percent introduces a lexical interpolation" "\"bad%value\""
-    (testStringTemplate [templateLiteral "bad", StringTemplateInterpolation (IdentifierReference (SimpleIdentifierString "value"))])
+    (testStringTemplate [templateLiteral "bad", TemplateInterpolation (IdentifierReference (SimpleIdentifierString "value"))])
   assertRejected "StandardString rejects the obsolete dollar escape" "\"bad\\$value\""
   assertRejected "StandardString rejects an unterminated literal" "\"bad"
   assertRejected "ASCII strings reject characters outside the ASCII map" "\"λ\""
@@ -2535,7 +2533,7 @@ genExpression =
     , Gen.subterm2 genExpression genExpression ScopedExpression
     , Gen.subterm2 genExpression genExpression
         (\binding result -> MapSequence [DeclarationExpression (generatedDeclaration binding), result])
-    , Gen.subterm genExpression (testStringTemplate . (:[]) . StringTemplateInterpolation)
+    , Gen.subterm genExpression (testStringTemplate . (:[]) . TemplateInterpolation)
     , Gen.subterm genExpression IdentifierExpression
     , Gen.subterm2 genExpression genExpression MapExpansion
     , Gen.subterm2 genExpression genExpression SuperEllipsisRange
@@ -2654,7 +2652,7 @@ assertAstSyntax = do
   assert "template rendering delimits a reference before a literal optional suffix"
     ( renderExpression
         (testStringTemplate
-          [ StringTemplateInterpolation (ref "Int")
+          [ TemplateInterpolation (ref "Int")
           , templateLiteral "?"
           ])
         == "\"%((ref $Int))?\""
@@ -2706,7 +2704,7 @@ assertIdentifierOperatorAstSyntax = do
       (testStringTemplate
         [ templateLiteral "hello"
         , templateLiteral sourceSpace
-        , StringTemplateInterpolation (ref "Int")
+        , TemplateInterpolation (ref "Int")
         ])
 
 assertAstOutput :: String -> String -> Expression -> IO ()

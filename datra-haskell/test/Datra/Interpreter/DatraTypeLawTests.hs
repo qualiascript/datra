@@ -8,8 +8,8 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (..)
   , interpretedCanonicalResult
-  , toStringValue
   )
+import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
   ( Assertion
@@ -99,9 +99,9 @@ assertStringCapability
   :: InterpretedValue
   -> Assertion
 assertStringCapability value =
-  case toStringValue value of
+  case canonicalValueTextInScope hostScope value of
     Left rejection ->
-      assertFailure ("canonical toString failed: " <> show rejection)
+      assertFailure ("canonical presentation failed: " <> show rejection)
     Right _ -> assertCanonicalRoundTrip value
 
 assertCanonicalRoundTrip :: InterpretedValue -> Assertion

@@ -229,6 +229,7 @@ library
         Consolidation
         Folio
         OrdinalEnumeration
+        OrdinalSequence
         PageElements
         Pagination
         Atlas
@@ -419,7 +420,6 @@ library
         IntegerRange.Encoding
         EllipsisRange.Witness
         NaturalPairing
-        OrdinalSequence
         SuperEllipsisRange.Description
         Evaluation.Access
         Evaluation.Access.Composition
