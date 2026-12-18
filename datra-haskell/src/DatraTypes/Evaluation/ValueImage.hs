@@ -36,7 +36,6 @@ module Evaluation.ValueImage
   , superEllipsisRangeInverse
   ) where
 
-import Control.Monad (zipWithM)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST (Expression, SimpleIdentifierString (..))

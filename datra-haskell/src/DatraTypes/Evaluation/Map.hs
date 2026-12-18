@@ -12,7 +12,7 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   , atlasMapFederationExpressionIsSingleton
   )
-import DatraOrdinal (Ordinal, finiteOrdinal, isZeroOrdinal, ordinalLT, subtractOrdinal)
+import DatraOrdinal (Ordinal, isZeroOrdinal, ordinalLT, subtractOrdinal)
 import DatraTypes.Strings.Value (tryConcatStringValues)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Federation
