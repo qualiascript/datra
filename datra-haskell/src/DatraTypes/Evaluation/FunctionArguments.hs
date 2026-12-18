@@ -42,7 +42,8 @@ import Evaluation.Identifier
 import Evaluation.Overload
 import Evaluation.Value
   ( BinderName
-  , InterpretedValue (interpretedScopeProtection)
+  , InterpretedValue
+  , inheritScopeProtection
   , MatchedNamedBinding
   )
 
@@ -91,12 +92,7 @@ compileParametersWithGenerics evaluate domain =
               case evaluatedIdentifierNameAndUnderlying evaluatedType of
                 Just (names, rawAnnotation) -> do
                   let binderName = makeBinderName names
-                      annotationValue =
-                        rawAnnotation
-                          { interpretedScopeProtection =
-                              interpretedScopeProtection rawAnnotation
-                                <|> interpretedScopeProtection evaluatedType
-                          }
+                      annotationValue = inheritScopeProtection evaluatedType rawAnnotation
                   when isOptional (requirePublicOptionalBinder binderName)
                   givenValue <- case annotation of
                     Just _ -> traverse evaluate given

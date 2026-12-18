@@ -1047,7 +1047,7 @@ argumentValuesComplete
 argumentValuesComplete template =
   argumentSchemaBodyValues (argumentSchemaFromValue template)
 
--- | Select the first matching page in a generic family's canonical foliage
+-- | Select the first matching page in a generic family's canonical fair enumeration
 -- traversal. Finite families are exhausted and may therefore be refuted. An
 -- infinite family is observed only through a finite, source-derived frontier:
 -- finding a page proves the application, while exhausting that frontier is

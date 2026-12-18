@@ -22,6 +22,7 @@ import Data.Functor.Identity (runIdentity)
 import Data.List (nubBy)
 import DatraLanguage.SlotIndex (listSlotAt, slotOffset)
 import DatraOrdinal (naturalAtOrdinal)
+import DatraLanguage.SlotIndex (zipExact)
 import DatraTypes.Strings.Internal.Decimal
   ( decodeCanonicalInteger
   , encodeInteger
@@ -354,4 +355,4 @@ provedStringTemplateValue template = do
 
 sameCaptureTuple :: [InterpretedValue] -> [InterpretedValue] -> Bool
 sameCaptureTuple left right =
-  length left == length right && and (zipWith valuesProveEqual left right)
+  maybe False (all (uncurry valuesProveEqual)) (zipExact left right)

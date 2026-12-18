@@ -456,10 +456,10 @@ argumentativeProductSlotInverter components = do
     { branchSlotDescriptor = FederationValueImage productFed
     , branchSlotInvert = \probe ->
         case argumentativeMapMembers probe of
-          Just members | length members == length components ->
+          Just members | Just _ <- zipExact members components ->
             invertComponentList components members
           _ -> case finiteMapValuesChecked probe of
-            Right (Just members) | length members == length components ->
+            Right (Just members) | Just _ <- zipExact members components ->
               invertComponentList components members
             _ -> Right DecisionRefuted
     , branchSlotUsed = concatMap branchSlotUsed components

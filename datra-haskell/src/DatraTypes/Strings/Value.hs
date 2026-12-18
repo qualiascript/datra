@@ -36,6 +36,7 @@ import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression (AsciiStringLiteral))
 import DatraOrdinal
   ( finiteOrdinal
+  , isZeroOrdinal
   , naturalAtOrdinal
   , naturalsBelow
   , omegaPower
@@ -347,7 +348,7 @@ accessStringValue
   -> SomeSuperEllipsisInsertion
   -> Either InterpretingError InterpretedValue
 accessStringValue text insertion
-  | insertionOrderType == finiteOrdinal 0 = Right emptyStringValue
+  | isZeroOrdinal insertionOrderType = Right emptyStringValue
   | otherwise = case naturalAtOrdinal insertionOrderType of
       Nothing ->
         Left (AccessRejected (AccessInsertionRankExceedsMap rankOrderType sourceOrderType))

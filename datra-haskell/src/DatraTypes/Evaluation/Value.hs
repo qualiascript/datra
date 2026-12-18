@@ -205,6 +205,7 @@ module Evaluation.Value
   , isEmptyMap
   , interpretedScopeProtection
   , protectInterpretedValue
+  , inheritScopeProtection
   , withoutScopeProtection
   , makeSingletonInterpretedValue
   , makeListDependentSumValue
@@ -277,6 +278,7 @@ module Evaluation.Value
   , appendSomeSuperEllipsisInsertion
   ) where
 
+import Control.Applicative ((<|>))
 import Control.Monad (guard)
 import BooleanType (DatraBoolean (..))
 import AtlasMapFederationExpression
@@ -1653,6 +1655,12 @@ protectInterpretedValue label policies value = value
           | policy == first || policy `elem` accumulated = accumulated
           | otherwise = policy : accumulated
 
+inheritScopeProtection :: InterpretedValue -> InterpretedValue -> InterpretedValue
+inheritScopeProtection fallback value = value
+  { interpretedScopeProtection =
+      interpretedScopeProtection value <|> interpretedScopeProtection fallback
+  }
+
 withoutScopeProtection :: InterpretedValue -> InterpretedValue
 withoutScopeProtection value = value { interpretedScopeProtection = Nothing }
 
@@ -1920,28 +1928,35 @@ makeCheckedLazyMapValue
   :: Ordinal
   -> (Ordinal -> Either InterpretingError (Maybe InterpretedValue))
   -> InterpretedValue
-makeCheckedLazyMapValue orderType produce =
-  withOrderedAtlasMapView
-    (makeInterpretedValue
-      structuralDatraType
-      MapForm
-      NoInsertion
-      valueMap
-      (SingletonAtlasMapFederation valueMap)
-      NonTotalInterpretedMap
-      DefinedInterpretedMapLength
-      (MapSemantics pageCount []))
+makeCheckedLazyMapValue orderType produce
+  | isZeroOrdinal orderType =
+      withOrderedAtlasMapView
+        (makeSingletonInterpretedValue
+          structuralDatraType
+          SequentialMapForm
+          NoInsertion
+          emptyInterpretedMap
+          TotalInterpretedMap
+          (MapSemantics emptyAtlasPages []))
+  | otherwise =
+      withOrderedAtlasMapView
+        (makeInterpretedValue
+          structuralDatraType
+          MapForm
+          NoInsertion
+          valueMap
+          (SingletonAtlasMapFederation valueMap)
+          NonTotalInterpretedMap
+          DefinedInterpretedMapLength
+          (MapSemantics flatAtlasPages []))
   where
-    pageCount
-      | isZeroOrdinal orderType = emptyAtlasPages
-      | otherwise = flatAtlasPages
     values = OrdinalSequence orderType
       (either (const Nothing) id . valueAt)
     valueAt position
       | position `ordinalLT` orderType = produce position
       | otherwise = Right Nothing
     valueMap = InterpretedMap
-        pageCount
+        flatAtlasPages
         values
         valueAt
         []

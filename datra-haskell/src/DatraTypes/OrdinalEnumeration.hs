@@ -29,8 +29,12 @@ import DatraOrdinal
   )
 import Numeric.Natural (Natural)
 
-newtype OrdinalEnumeration = OrdinalEnumeration
-  { ordinalEnumerationOrderType :: Ordinal
+data OrdinalEnumeration = OrdinalEnumeration
+  { ordinalEnumerationOrderType :: !Ordinal
+  , enumLanes :: ![(Natural, Natural)]
+  , enumWidth :: !Natural
+  , enumLaneCount :: !Natural
+  , enumInfiniteLaneCount :: !Natural
   }
 
 -- | Opaque fair-traversal rank indexing an 'OrdinalEnumeration'.
@@ -44,7 +48,13 @@ enumerationRankNumber :: EnumerationRank -> Natural
 enumerationRankNumber (EnumerationRank n) = n
 
 ordinalEnumeration :: Ordinal -> OrdinalEnumeration
-ordinalEnumeration = OrdinalEnumeration
+ordinalEnumeration orderType =
+  let coefficients = ordinalCoefficients orderType
+      lanes = reverse (zip [0 :: Natural ..] (reverse coefficients))
+      width = genericLength coefficients
+      laneCount = sum coefficients
+      infiniteLaneCount = sum [c | (deg, c) <- lanes, deg > 0]
+  in OrdinalEnumeration orderType lanes width laneCount infiniteLaneCount
 
 -- | Lazily enumerate all ordinal positions below this order type in fair
 -- diagonal order.
@@ -57,13 +67,13 @@ ordinalEnumerationPositions enumeration = go 0
 
 -- | Select the ordinal position at a fair traversal rank.
 ordinalAtEnumerationRank :: OrdinalEnumeration -> EnumerationRank -> Maybe Ordinal
-ordinalAtEnumerationRank (OrdinalEnumeration orderType) (EnumerationRank rankCode) = do
-  let coefficients = ordinalCoefficients orderType
-      laneCount = sum coefficients
-      infiniteLaneCount = sum (dropFiniteCoefficient coefficients)
+ordinalAtEnumerationRank enumeration (EnumerationRank rankCode) = do
+  let lanes = enumLanes enumeration
+      laneCount = enumLaneCount enumeration
+      infiniteLaneCount = enumInfiniteLaneCount enumeration
   if rankCode < laneCount
     then do
-      lane <- laneAt coefficients True rankCode
+      lane <- laneAt lanes True rankCode
       valueInLane lane 0
     else if infiniteLaneCount == 0
       then Nothing
@@ -71,26 +81,26 @@ ordinalAtEnumerationRank (OrdinalEnumeration orderType) (EnumerationRank rankCod
         let shifted = rankCode - laneCount
             (laterRound, infiniteLane) =
               shifted `divMod` infiniteLaneCount
-        lane <- laneAt coefficients False infiniteLane
+        lane <- laneAt lanes False infiniteLane
         valueInLane lane (laterRound + 1)
 
 -- | Invert 'ordinalAtEnumerationRank' for positions below this order type.
 enumerationRankOfOrdinal :: OrdinalEnumeration -> Ordinal -> Maybe EnumerationRank
-enumerationRankOfOrdinal (OrdinalEnumeration orderType) position
-  | not (ordinalLT position orderType) = Nothing
+enumerationRankOfOrdinal enumeration position
+  | not (ordinalLT position (ordinalEnumerationOrderType enumeration)) = Nothing
   | otherwise = do
-      let coefficients = ordinalCoefficients orderType
-          laneCount = sum coefficients
-          infiniteLaneCount = sum (dropFiniteCoefficient coefficients)
-      lane <- laneContaining coefficients (ordinalCoefficients position)
+      lane <- laneContaining
+        (enumWidth enumeration)
+        (enumLanes enumeration)
+        (ordinalCoefficients position)
       localRank <- case laneExponent lane of
         0 -> Just 0
         degree -> naturalRankOfOrdinal degree (laneRemainder lane)
       pure . EnumerationRank $
         if localRank == 0
           then laneOverallIndex lane
-          else laneCount
-            + (localRank - 1) * infiniteLaneCount
+          else enumLaneCount enumeration
+            + (localRank - 1) * enumInfiniteLaneCount enumeration
             + laneInfiniteIndex lane
 
 data TraversalLane = TraversalLane
@@ -108,19 +118,16 @@ valueInLane lane localRank = do
     degree -> ordinalAtNaturalRank degree localRank
   pure (addOrdinals (lanePrefix lane) local)
 
-coefficientsWithExponents :: [Natural] -> [(Natural, Natural)]
-coefficientsWithExponents = reverse . zip [0 :: Natural ..] . reverse
-
-laneAt :: [Natural] -> Bool -> Natural -> Maybe TraversalLane
-laneAt coefficients includeFinite target =
-  go [] 0 0 target (coefficientsWithExponents coefficients)
+laneAt :: [(Natural, Natural)] -> Bool -> Natural -> Maybe TraversalLane
+laneAt lanes includeFinite target =
+  go [] 0 0 target lanes
   where
     go _ _ _ _ [] = Nothing
-    go higher overallIndex infiniteIndex remaining ((degree, coefficient) : lower)
+    go revHigher overallIndex infiniteIndex remaining ((degree, coefficient) : lower)
       | not includeFinite && degree == 0 = Nothing
       | remaining < coefficient = Just TraversalLane
           { lanePrefix = ordinal
-              (higher <> [remaining] <> genericReplicate degree 0)
+              (reverse (remaining : revHigher) <> genericReplicate degree 0)
           , laneExponent = degree
           , laneOverallIndex = overallIndex + remaining
           , laneInfiniteIndex = infiniteIndex + remaining
@@ -128,26 +135,25 @@ laneAt coefficients includeFinite target =
           }
       | otherwise =
           go
-            (higher <> [coefficient])
+            (coefficient : revHigher)
             (overallIndex + coefficient)
             (if degree == 0 then infiniteIndex else infiniteIndex + coefficient)
             (remaining - coefficient)
             lower
 
-laneContaining :: [Natural] -> [Natural] -> Maybe TraversalLane
-laneContaining orderCoefficients positionCoefficients =
-  go [] 0 0 (coefficientsWithExponents orderCoefficients) paddedPosition
+laneContaining :: Natural -> [(Natural, Natural)] -> [Natural] -> Maybe TraversalLane
+laneContaining width lanes positionCoefficients =
+  go [] 0 0 lanes paddedPosition
   where
-    width = genericLength orderCoefficients :: Natural
     posWidth = genericLength positionCoefficients :: Natural
     paddedPosition =
       genericReplicate (width - posWidth) 0 <> positionCoefficients
     go _ _ _ [] _ = Nothing
     go _ _ _ _ [] = Nothing
-    go higher overallIndex infiniteIndex ((degree, limit) : limits) (selected : selecteds)
+    go revHigher overallIndex infiniteIndex ((degree, limit) : limits) (selected : selecteds)
       | selected < limit = Just TraversalLane
           { lanePrefix = ordinal
-              (higher <> [selected] <> genericReplicate degree 0)
+              (reverse (selected : revHigher) <> genericReplicate degree 0)
           , laneExponent = degree
           , laneOverallIndex = overallIndex + selected
           , laneInfiniteIndex = infiniteIndex + selected
@@ -155,15 +161,9 @@ laneContaining orderCoefficients positionCoefficients =
           }
       | selected == limit =
           go
-            (higher <> [limit])
+            (limit : revHigher)
             (overallIndex + limit)
             (if degree == 0 then infiniteIndex else infiniteIndex + limit)
             limits
             selecteds
       | otherwise = Nothing
-
-dropFiniteCoefficient :: [Natural] -> [Natural]
-dropFiniteCoefficient [] = []
-dropFiniteCoefficient [_] = []
-dropFiniteCoefficient (coefficient : remaining) =
-  coefficient : dropFiniteCoefficient remaining

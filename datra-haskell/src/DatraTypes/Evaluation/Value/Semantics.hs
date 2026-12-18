@@ -62,6 +62,7 @@ import DatraLanguage.SlotIndex
   , slotFromNatural
   , slotOffset
   , zeroSlot
+  , zipExact
   )
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
@@ -465,9 +466,8 @@ canonicalSpecificationResult source target =
     Nothing ->
       case (canonicalComponents source, canonicalComponents target) of
         (Just sourceMembers, Just targetMembers)
-          | length sourceMembers == length targetMembers ->
-              case sequence
-                  (zipWith optionalAssignment sourceMembers targetMembers) of
+          | Just pairs <- zipExact sourceMembers targetMembers ->
+              case traverse (uncurry optionalAssignment) pairs of
                 Just assignments -> CanonicalConcatenation assignments
                 Nothing -> CanonicalSpecification source target
         _ -> CanonicalSpecification source target

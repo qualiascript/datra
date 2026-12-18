@@ -5,6 +5,7 @@ module Evaluation.Scope.Contextual
   , extendConstantContextualScope
   , isolateContextualScope
   , contextualFunction
+  , evaluateContextualBinding
   ) where
 
 import Data.List (find)
@@ -68,6 +69,13 @@ findContextualChain role scope = listToMaybe
   , ContextualBinding r ContextualPrivate chain <- [scopedDependentDeclarationImplementation scoped]
   , r == role
   ]
+
+evaluateContextualBinding
+  :: ContextualTarget
+  -> ContextualChain
+  -> Either InterpretingError InterpretedValue
+evaluateContextualBinding ContextualSurface chain = NonEmpty.head chain
+evaluateContextualBinding ContextualPrivate chain = Right (contextualFunction chain)
 
 -- | Materialize a contextual accessor (@_this@/@_it@) directly from its
 -- 'ContextualChain'. Domain @0 .. maxDepth@ is derived from the chain length

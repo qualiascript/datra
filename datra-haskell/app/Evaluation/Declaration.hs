@@ -15,10 +15,8 @@ module Evaluation.Declaration
   , evaluateDeclarationSchemaFor
   ) where
 
-import Control.Monad (zipWithM)
 import Data.Either (partitionEithers)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isNothing)
 import DatraLanguage.AST
   ( DeclarationBranchReference, DependentDeclaration (..)
@@ -38,8 +36,7 @@ import DatraTypes.Evaluation
   ( DeclarationCapture (..), Interpreter, ResolutionStack, ScopedInterpreter
   , declarationCaptureExpression, declarationOccurrenceSeed, withDeclarationSeed )
 import DatraTypes.Scope
-  ( ContextualTarget (..)
-  , DependentDeclarationBinding (..)
+  ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..), Scope, ScopedDependentDeclaration (..), scopeActivation )
 import Evaluation.Closure.Resolver (scopeClosureResolver)
 import Evaluation.Declaration.Admission (admitSingleDeclaration)
@@ -73,7 +70,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationValue
   , scopedIdentifierBranches
   )
-import Evaluation.Scope.Contextual (contextualFunction, extendContextualScope)
+import Evaluation.Scope.Contextual (evaluateContextualBinding, extendContextualScope)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Lookup (selectForwardedDeclarationSyntax, selectLexicalDeclaration)
 import Evaluation.Scope.Protection
@@ -213,8 +210,8 @@ invokeDeclarationBranch
 invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve callable captures =
   case dependentDeclarationBranchApplication callable of
     Just (InvokeNativeDeclarationBranch slots hook)
-      | length slots == length captures -> do
-          prepared <- zipWithM nativeCapture slots captures
+      | Just pairs <- zipExact slots captures -> do
+          prepared <- traverse (uncurry nativeCapture) pairs
           invokeNative hook prepared
       | otherwise -> noAlternative
     _ -> applyCallableToCaptures identity caller interpret callable captures
@@ -434,8 +431,8 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
           resolve = scopeClosureResolver (evaluate Nothing) resolving (selectLexicalDeclaration select)
           forward = selectForwardedDeclarationSyntax select caller
       case scopedDependentDeclarationValue scoped of
-        Just _ | length slots == length captures -> do
-          classified <- zipWithM (classifySlot forward) slots captures
+        Just _ | Just pairs <- zipExact slots captures -> do
+          classified <- traverse (uncurry (classifySlot forward)) pairs
           let (structuralArguments, semanticArguments) = partitionEithers classified
           case structuralArguments of
             [] -> apply slots [] (map snd semanticArguments)
@@ -667,8 +664,7 @@ evaluateSingletonDeclarationValue evaluate scoped admitted
         case prepared of
           LiteralDeclarationBranch _ -> case scopedDependentDeclarationImplementation scoped of
             BoundEvaluatedValue _ value -> Right (Just value)
-            ContextualBinding _ ContextualSurface chain -> Just <$> NonEmpty.head chain
-            ContextualBinding _ ContextualPrivate chain -> Right (Just (contextualFunction chain))
+            ContextualBinding _ target chain -> Just <$> evaluateContextualBinding target chain
             _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
               Just implementation ->
                 Just <$> evaluatePreparedValueBranch evaluate [] scoped admitted 0 prepared implementation
@@ -697,9 +693,7 @@ selectDependentDeclarationMember evaluate resolving scoped admitted name =
       Right (if identifierMember name names then Just (lazyMember (Right (NamedMember name value))) else Nothing)
     ContextualBinding role target chain ->
       Right $ if name == contextualTargetName role target
-        then Just (lazyMember (case target of
-          ContextualSurface -> NamedMember name <$> NonEmpty.head chain
-          ContextualPrivate -> Right (NamedMember name (contextualFunction chain))))
+        then Just (lazyMember (NamedMember name <$> evaluateContextualBinding target chain))
         else Nothing
     BoundDeclarationSyntax names capturedSyntax implementation ->
       Right $ if identifierMember name names

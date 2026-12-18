@@ -9,7 +9,8 @@ module OrdinalSequence
   , ordinalSequenceFromList
   ) where
 
-import DatraLanguage.SlotIndex (listSlotAt)
+import Control.Monad (guard)
+import Data.Sequence qualified as Seq
 import DatraOrdinal
   ( Ordinal
   , addOrdinals
@@ -65,5 +66,11 @@ ordinalSequenceFromList :: [value] -> OrdinalSequence value
 ordinalSequenceFromList [] = emptyOrdinalSequence
 ordinalSequenceFromList values =
   OrdinalSequence
-    (finiteOrdinal (fromIntegral (length values)))
-    (\position -> naturalAtOrdinal position >>= (`listSlotAt` values))
+    (finiteOrdinal count)
+    (\position -> do
+      idx <- naturalAtOrdinal position
+      guard (idx < count)
+      Seq.lookup (fromIntegral idx) items)
+  where
+    items = Seq.fromList values
+    count = fromIntegral (Seq.length items)
