@@ -11,7 +11,7 @@ module Evaluation.Construction
   , mapFromInsertion
   ) where
 
-import DatraOrdinal (Ordinal, finiteOrdinal)
+import DatraOrdinal (Ordinal, finiteOrdinal, isZeroOrdinal)
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import Evaluation.Value
 import IntegerRange.Encoding (integerSingletonInsertion)
@@ -150,7 +150,7 @@ mapFromInsertion insertion components =
         absolute <- someSuperEllipsisInsertionPositionAt insertion position
         pure (makeExplicit ComputedOrigin absolute))
     isEmpty =
-      someSuperEllipsisInsertionOrderType insertion == finiteOrdinal 0
+      isZeroOrdinal (someSuperEllipsisInsertionOrderType insertion)
 
 -- | The distinguished absent value, rendered canonically as @Nothing : ()@.
 makeNothing :: InterpretedValue

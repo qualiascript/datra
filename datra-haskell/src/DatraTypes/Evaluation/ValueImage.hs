@@ -40,7 +40,7 @@ import Control.Monad (zipWithM)
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST (Expression, SimpleIdentifierString (..))
-import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
+import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, replaceSlotAt, slotOffset, zipExact)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import Evaluation.Arguments
   ( argumentativeMapMembers
@@ -806,8 +806,7 @@ buildCollisionWitnesses
   -> Maybe ([InterpretedValue], [InterpretedValue])
 buildCollisionWitnesses captures slotIndex firstVal secondVal = do
   base <- traverse (cardinalityRepresentative . valueCardinalityWitness . preparedDependentSlotPositionalDomain) captures
-  let replaceAt i val xs = take (fromIntegral i) xs <> [val] <> drop (fromIntegral i + 1) xs
-  pure (replaceAt slotIndex firstVal base, replaceAt slotIndex secondVal base)
+  pure (replaceSlotAt slotIndex firstVal base, replaceSlotAt slotIndex secondVal base)
 
 data UnrecoveredCheck
   = UnrecoveredSingletons (Map Natural InterpretedValue)
@@ -957,11 +956,9 @@ decideProductDisjointness
   :: [ValueImageDescriptor]
   -> [ValueImageDescriptor]
   -> Either InterpretingError DisjointnessDecision
-decideProductDisjointness lefts rights
-  | length lefts /= length rights = Right DisjointnessProved
-  | otherwise = do
-      decisions <- zipWithM decideDescriptorDisjointness lefts rights
-      pure (combine decisions)
+decideProductDisjointness lefts rights = case zipExact lefts rights of
+  Nothing -> Right DisjointnessProved
+  Just pairs -> combine <$> traverse (uncurry decideDescriptorDisjointness) pairs
   where
     combine decisions
       | any isProved decisions = DisjointnessProved

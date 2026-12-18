@@ -129,6 +129,8 @@ module DatraTypes
   , ScopeProtectionPolicy (..)
   , ScopeProtection (..)
   , Decision (..)
+  , decisionProved
+  , decisionNotRefuted
   , decideValueSubfederation
   , neverValue
   , interpretedScopeProtection
@@ -703,7 +705,7 @@ import Evaluation.Specification.Subfederation
   ( decideValueSubfederation
   , requireValueSubfederation
   )
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted, decisionProved)
 import Evaluation.ResultContract
   ( decideClosedPublicResultContract )
 import Evaluation.Value

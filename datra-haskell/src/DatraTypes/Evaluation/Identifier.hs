@@ -96,7 +96,7 @@ import Evaluation.Error
       )
   )
 import Evaluation.Namespace (singletonNamedNamespace, valueDeclarationFamily)
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision (..), decisionProved)
 import Evaluation.Value
 
 binderNameDiagnosticLabel :: BinderName -> String
@@ -108,7 +108,7 @@ binderNameMatchesReference binder (SimpleIdentifierString name) =
 
 binderNameAdmitsSupplied :: BinderName -> NonEmptyStringLang -> Bool
 binderNameAdmitsSupplied binder supplied =
-  nonEmptyLangIsSubset supplied (binderNameLanguage binder) == DecisionProved ()
+  decisionProved (nonEmptyLangIsSubset supplied (binderNameLanguage binder))
 
 binderNamesOverlap :: BinderName -> BinderName -> Decision String
 binderNamesOverlap left right =
@@ -203,7 +203,7 @@ identifierValueFromStringValue value
 
 identifierMember :: String -> NonEmptyStringLang -> Bool
 identifierMember name lang = case fromCharString name of
-  Right (Just candidate) -> nonEmptyLangMember lang candidate == DecisionProved ()
+  Right (Just candidate) -> decisionProved (nonEmptyLangMember lang candidate)
   _ -> False
 
 -- | Universal privacy: every member of the name family starts with @_@.

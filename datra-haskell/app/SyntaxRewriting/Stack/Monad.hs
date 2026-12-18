@@ -24,14 +24,13 @@ import Control.Monad.Trans.State.Strict (StateT (..), get, put, state)
 import DatraLanguage.Diagnostics (SourceSpan)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (RewriteStackExhausted))
 import DatraTypes
-  ( DynamicScopeLabel (..)
-  , EvaluationIdentity
+  ( EvaluationIdentity
   , childEvaluationIdentity
   , rewriteEvaluationIdentity
   )
-import DatraTypes.Scope (DeclarationOccurrence (..), Scope)
+import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import DatraTypes.Evaluation (SyntaxEvaluator)
-import Evaluation.Scope (scopeEvaluationIdentity)
+import Evaluation.Scope (scopeEvaluationIdentity, syntheticDeclarationOccurrence)
 import Numeric.Natural (Natural)
 
 data StackMode
@@ -90,7 +89,7 @@ freshOccurrence :: StackM DeclarationOccurrence
 freshOccurrence = do
   initialEnv <- askInitialScope
   owner <- freshOwner
-  pure (DeclarationOccurrence (DynamicScopeLabel (ownerIdentity initialEnv owner)) 0)
+  pure (syntheticDeclarationOccurrence (ownerIdentity initialEnv owner))
 
 -- | Deterministic reserved occurrence (owner 0, disjoint from 'freshOccurrence'
 -- which starts at 'initialOwnerCounter') used for provisional pending-provider
@@ -98,7 +97,7 @@ freshOccurrence = do
 syntheticOccurrence :: StackM DeclarationOccurrence
 syntheticOccurrence = do
   initialEnv <- askInitialScope
-  pure (DeclarationOccurrence (DynamicScopeLabel (ownerIdentity initialEnv 0)) 0)
+  pure (syntheticDeclarationOccurrence (ownerIdentity initialEnv 0))
 
 -- | Run a speculative action transactionally, rolling back the owner counter
 -- and swallowing errors when the action returns 'Nothing' or fails.

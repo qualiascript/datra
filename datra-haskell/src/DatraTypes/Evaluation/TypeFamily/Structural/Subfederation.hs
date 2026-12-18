@@ -5,6 +5,7 @@ module Evaluation.TypeFamily.Structural.Subfederation
 
 import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
 import Data.Maybe (isJust)
+import DatraLanguage.SlotIndex (zipExact)
 import Evaluation.Arguments (argumentSourceHasConcreteMembers)
 import Evaluation.Federation.Structure
   ( concatenationOperands
@@ -166,10 +167,8 @@ decidePointwiseSubfederation
     decideSubfederation
     (Just sourceMembers)
     (Just targetMembers)
-  | length sourceMembers == length targetMembers =
-      mapDecision
-        (const ())
-        (decideAll (zipWith decideSubfederation sourceMembers targetMembers))
+  | Just pairs <- zipExact sourceMembers targetMembers =
+      mapDecision (const ()) (decideAll (map (uncurry decideSubfederation) pairs))
 decidePointwiseSubfederation _ _ _ = DecisionRefuted
 
 decideSequenceSubfederation

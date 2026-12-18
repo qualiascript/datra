@@ -58,7 +58,7 @@ import Evaluation.Identifier
 import Evaluation.Map (makeAtlasMap)
 import Evaluation.Numerical (requireFiniteInteger)
 import Evaluation.Ordinal (requireRangeUpperBoundary)
-import Evaluation.Specification.Decision (Decision (DecisionProved))
+import Evaluation.Specification.Decision (decisionProved)
 import Evaluation.Value
 import IntegerRange.Interval (integerOffset)
 import Numeric.Natural (Natural)
@@ -147,7 +147,7 @@ dependentArgumentOrdinalFamily familyValue identifier = do
             (\positions selected ->
               case evaluatedIdentifierType selected of
                 Just selectedId
-                  | decideIdentifierNameSubfederation selectedId identifier == DecisionProved () ->
+                  | decisionProved (decideIdentifierNameSubfederation selectedId identifier) ->
                       positions (evaluatedIdentifierUnderlying selectedId)
                 _ -> Right [])
               <$> ordinalIndexedFamilyPositionsOf underlyingFamily

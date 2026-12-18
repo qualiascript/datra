@@ -20,15 +20,17 @@ module Evaluation.Function.Generics
 
 import Control.Applicative ((<|>))
 import Control.Monad (foldM, unless, when)
+import Control.Monad.Trans.Writer.Strict (runWriter, tell)
 import Data.Either (isRight)
 import Data.List (find)
 import Data.Maybe (isJust, isNothing)
+import Data.Monoid (Any (..))
 import DatraLanguage.AST
   ( Expression (..)
   , GenericArgument (..)
   , GenericPolarity (..)
   , SimpleIdentifierString (..)
-  , mapExpressionChildren
+  , traverseExpressionChildren
   )
 import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes
@@ -321,12 +323,11 @@ genericFamilyEnvelope
   :: [GenericBinder BinderName]
   -> Expression
   -> Maybe Expression
-genericFamilyEnvelope generics expressionValue =
-  if null sumBinders
-    then Nothing
-    else
-      let transformed = go expressionValue
-      in if transformed == expressionValue then Nothing else Just transformed
+genericFamilyEnvelope generics expressionValue
+  | null sumBinders = Nothing
+  | otherwise = case runWriter (go expressionValue) of
+      (transformed, Any True) -> Just transformed
+      (_, Any False) -> Nothing
   where
     sumBinders = filter
       ((== GenericSum) . genericArgumentPolarity . genericBinderArgument) generics
@@ -334,9 +335,9 @@ genericFamilyEnvelope generics expressionValue =
       case current of
         SuperEllipsisRange lower (IdentifierReference name)
           | any ((`binderNameMatchesReference` name) . genericBinderNames) sumBinders ->
-              SuperEllipsisRangePlus (go lower)
-        FunctionTypeExpression {} -> current
-        _ -> mapExpressionChildren go current
+              tell (Any True) >> SuperEllipsisRangePlus <$> go lower
+        FunctionTypeExpression {} -> pure current
+        _ -> traverseExpressionChildren go current
 
 -- | Protect every generic witness and ordinary parameter slot by
 -- 'ParameterSlotIndex' in telescope order, returning the complete protected

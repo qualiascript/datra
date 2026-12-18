@@ -3,6 +3,7 @@
 module DatraTypes.Scope.Internal
   ( Scope (..)
   , ScopeHandoff (..)
+  , DeclarationOccurrence (..)
   , DeclarationLayerImportPolicy (..)
   , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)
@@ -17,6 +18,7 @@ module DatraTypes.Scope.Internal
 import Evaluation.Value
   ( Scope (..)
   , ScopeHandoff (..)
+  , DeclarationOccurrence (..)
   , DeclarationLayerImportPolicy (..)
   , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)

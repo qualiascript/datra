@@ -14,13 +14,11 @@ import DatraLanguage.AST
   , dependentDeclarationIsValid
   )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
+import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes
 import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
-import DatraTypes.Scope
-  ( DeclarationOccurrence (..)
-  , Scope
-  )
+import DatraTypes.Scope (Scope)
 import Evaluation.Closure (BlockClosureTarget (..), closeExpressionBlockWith)
 import Evaluation.Scope
   ( extendClosedBlockInputs
@@ -90,17 +88,17 @@ capturedBlockDeclarations
   -> Expression
   -> Either InterpretingError [DependentDeclaration Expression Expression]
 capturedBlockDeclarations evaluateEntry blockScope block = do
-  let entries = blockEntries block
+  let entries = indexedSlots (blockEntries block)
       (allocated, allocatedEntries) = reserveDeclarationOccurrences entries blockScope
   initial <- traverse classify allocatedEntries
   resolveAll allocated initial
   where
-    classify (occ, entry) = case dependentDeclaration entry of
+    classify (occ, (slot, entry)) = case dependentDeclaration entry of
       Just decl
         | dependentDeclarationIsValid decl ->
             Right (Right (DeclarationPublication occ decl))
         | otherwise -> Left OperationHasNoEffect
-      Nothing -> Right (Left (occ, entry))
+      Nothing -> Right (Left (occ, slot, entry))
 
     resolveAll baseScope slots
       | null [() | Left _ <- slots] =
@@ -122,9 +120,9 @@ capturedBlockDeclarations evaluateEntry blockScope block = do
         in do
           (progressed, firstErr, restSlots) <- pass baseScope seenRev' remTied' rest
           Right (progressed, firstErr, Right pub : restSlots)
-      Left (occ@(DeclarationOccurrence _ index), entry) ->
+      Left (occ, idxSlot, entry) ->
         let slotScope = frameLayerScopeAt baseScope seenRev remTied
-        in case evaluateEntry index slotScope entry of
+        in case evaluateEntry (slotOffset idxSlot) slotScope entry of
           Right value -> case interpretedDeclarationExpression value of
             Just decl | dependentDeclarationIsValid decl -> do
               let pub = DeclarationPublication occ decl
@@ -133,7 +131,7 @@ capturedBlockDeclarations evaluateEntry blockScope block = do
             _ -> Left OperationHasNoEffect
           Left err -> do
             (progressed, restErr, restSlots) <- pass baseScope seenRev remTied rest
-            Right (progressed, Just err <|> restErr, Left (occ, entry) : restSlots)
+            Right (progressed, Just err <|> restErr, Left (occ, idxSlot, entry) : restSlots)
 
     blockEntries (SyntaxBoundary inner) = blockEntries inner
     blockEntries (AtlasMap entries) = entries

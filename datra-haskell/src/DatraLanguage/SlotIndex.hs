@@ -7,7 +7,7 @@ module DatraLanguage.SlotIndex
   ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, slotOffset, slotDelta
   , slotFromNatural, slotFromInteger
   , slotSpanStart, slotSpanEnd, makeSlotSpan, slotSpanCovers, subSlotSpan
-  , indexedSlots, listSlotAt, matchingSlotIndices
+  , indexedSlots, listSlotAt, replaceSlotAt, zipExact, matchingSlotIndices
   ) where
 
 import Data.List (genericDrop)
@@ -74,6 +74,16 @@ listSlotAt :: Integral n => n -> [a] -> Maybe a
 listSlotAt idx xs
   | idx < 0 = Nothing
   | otherwise = listToMaybe (genericDrop idx xs)
+
+replaceSlotAt :: Natural -> a -> [a] -> [a]
+replaceSlotAt _ _ [] = []
+replaceSlotAt 0 replacement (_ : rest) = replacement : rest
+replaceSlotAt idx replacement (item : rest) = item : replaceSlotAt (idx - 1) replacement rest
+
+zipExact :: [a] -> [b] -> Maybe [(a, b)]
+zipExact [] [] = Just []
+zipExact (x : xs) (y : ys) = ((x, y) :) <$> zipExact xs ys
+zipExact _ _ = Nothing
 
 matchingSlotIndices :: (a -> Bool) -> [a] -> [SlotIndex tag]
 matchingSlotIndices predicate items =

@@ -31,7 +31,7 @@ import DatraLanguage.DependentDeclaration
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
   )
-import DatraLanguage.SlotIndex (listSlotAt)
+import DatraLanguage.SlotIndex (listSlotAt, zipExact)
 import DatraTypes
 import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation
@@ -113,10 +113,8 @@ evaluateDeclarationPayload evaluateDefinition captured implementation
       | otherwise = extendContextualScope ContextualIt contextualArgument captured
     contextualArgument = packPositionalAggregate <$> align captures values
 
-    align [] [] = Right []
-    align cs vs
-      | length cs == length vs = zipWithM contextualCapture cs vs
-      | otherwise = Left (OverloadError OverloadNoMatch)
+    align cs vs = maybe (Left (OverloadError OverloadNoMatch))
+      (traverse (uncurry contextualCapture)) (zipExact cs vs)
 
     contextualCapture capture value = case preparedDependentSlotName capture of
       Just name -> assignIdentifierValues (binderNameLanguage name) schema (snd (suppliedArgumentValue value))

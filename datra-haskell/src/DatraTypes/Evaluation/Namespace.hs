@@ -71,7 +71,7 @@ import DatraTypes.Strings.Internal.Text
   , fromCharString
   )
 import Evaluation.Error (InterpretingError (..), NameOverlap (..))
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted)
 import Evaluation.Value
 import FoliageMap (foliageMap, foliageMapPositionAt)
 import Numeric.Natural (Natural)
@@ -90,7 +90,7 @@ emptyNamedNamespace = NamedNamespace langEmpty (const (Right Nothing))
 
 keyInDomain :: StringLang -> String -> Bool
 keyInDomain domain key = case fromCharString key of
-  Right (Just candidate) -> langMember domain (Just candidate) /= DecisionRefuted
+  Right (Just candidate) -> decisionNotRefuted (langMember domain (Just candidate))
   _ -> False
 
 singletonNamedNamespace

@@ -9,7 +9,7 @@ module DatraTypes.Scope
   , ContextualChain
   , DependentDeclarationImplementation (..)
   , DependentDeclarationBinding (..)
-  , DeclarationOccurrence (..)
+  , DeclarationOccurrence
   , ScopedDependentDeclaration (..)
   , OpenedDeclarationProvider (..)
   , DeclarationGroup
@@ -24,7 +24,7 @@ import Evaluation.Value
   , ContextualChain
   , DependentDeclarationImplementation (..)
   , DependentDeclarationBinding (..)
-  , DeclarationOccurrence (..)
+  , DeclarationOccurrence
   , ScopedDependentDeclaration (..)
   , OpenedDeclarationProvider (..)
   , DeclarationGroup

@@ -15,7 +15,8 @@ import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
-import DatraOrdinal (Ordinal, naturalAtOrdinal, omega)
+import DatraLanguage.SlotIndex (zipExact)
+import DatraOrdinal (Ordinal, isTransfiniteOrdinal, omega)
 import DatraTypes.Strings.Internal.Lang
   ( StringLang
   , langIsEmpty
@@ -399,9 +400,9 @@ mapLengthDomainsAreDisjoint left right =
     (ExactMemberMapLength leftOrder, ExactMemberMapLength rightOrder) ->
       leftOrder /= rightOrder
     (FiniteMemberMapLength, ExactMemberMapLength rightOrder) ->
-      naturalAtOrdinal rightOrder == Nothing
+      isTransfiniteOrdinal rightOrder
     (ExactMemberMapLength leftOrder, FiniteMemberMapLength) ->
-      naturalAtOrdinal leftOrder == Nothing
+      isTransfiniteOrdinal leftOrder
     (FiniteMemberMapLength, FiniteMemberMapLength) -> False
 
 decideSyntaxFunctionAlternatives
@@ -423,8 +424,7 @@ decideSyntaxFunctionAlternatives
     leftSegments = compiledTemplateResultSegments leftSyntax
     rightSegments = compiledTemplateResultSegments rightSyntax
     syntaxRoutesDistinct =
-      length leftSegments /= length rightSegments
-        || or (zipWith literalsConflict leftSegments rightSegments)
+      maybe True (any (uncurry literalsConflict)) (zipExact leftSegments rightSegments)
         || alternativesAreDistinct
           (functionDomain leftFunction)
           (functionDomain rightFunction)

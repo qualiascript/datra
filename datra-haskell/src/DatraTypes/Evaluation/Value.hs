@@ -279,7 +279,7 @@ import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.ContextualRole (ContextualRole)
 import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
-import DatraLanguage.SlotIndex (SlotIndex, slotOffset)
+import DatraLanguage.SlotIndex (SlotIndex, slotOffset, zipExact)
 import DatraTypes.Strings.Internal.Byte (DatraByte, datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
@@ -629,11 +629,9 @@ functionSyntaxEquivalent
   -> CompiledTemplateResult InterpretedValue
   -> Bool
 functionSyntaxEquivalent left right =
-  length leftSegments == length rightSegments
-    && and (zipWith equivalentSegment leftSegments rightSegments)
+  maybe False (all (uncurry equivalentSegment))
+    (zipExact (compiledTemplateResultSegments left) (compiledTemplateResultSegments right))
   where
-    leftSegments = compiledTemplateResultSegments left
-    rightSegments = compiledTemplateResultSegments right
     equivalentSegment
         (CompiledTemplateLiteral leftLiteral)
         (CompiledTemplateLiteral rightLiteral) =
@@ -1148,13 +1146,9 @@ decideSourceWitnessEquality
 decideSourceWitnessEquality left right
   | sourceWitnessBranchOrdinal left /= sourceWitnessBranchOrdinal right =
       DecisionRefuted
-  | length (sourceWitnessValues left) /= length (sourceWitnessValues right) =
-      DecisionRefuted
-  | otherwise =
-      mapDecision (const ())
-        (decideAll (zipWith decideValueEquality
-          (sourceWitnessValues left)
-          (sourceWitnessValues right)))
+  | otherwise = case zipExact (sourceWitnessValues left) (sourceWitnessValues right) of
+      Nothing -> DecisionRefuted
+      Just pairs -> mapDecision (const ()) (decideAll (map (uncurry decideValueEquality) pairs))
 
 data ValueImageCollision = ValueImageCollision
   { collisionWitnesses :: Maybe (DeclarationSourceWitness, DeclarationSourceWitness)

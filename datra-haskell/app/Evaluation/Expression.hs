@@ -70,7 +70,7 @@ import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import DatraLanguage.Application (applicationFrom)
 import DatraOrdinal
-  ( finiteOrdinal
+  ( isZeroOrdinal
   )
 
 evaluateExpressionInScope
@@ -474,7 +474,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
           else optionalValue result >>= contextuallySpecify result
     unconsList value = do
       let orderType = interpretedMapFinalOrderType (interpretedMap value)
-      if orderType == finiteOrdinal 0
+      if isZeroOrdinal orderType
         then Right nothingValue
         else do
           headValue <- accessValues value (naturalValue 0)

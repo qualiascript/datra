@@ -43,7 +43,7 @@ import DatraLanguage.AST
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (IntegerRangeKind, PrimitiveType)
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision (..), decisionProved)
 import IntegerRange qualified
 import NaturalRange qualified
 import Numeric.Natural (Natural)
@@ -438,10 +438,10 @@ optionalAssignmentValue
 optionalAssignmentValue names source =
   case source of
     CanonicalAssignment sourceNames _ givenValue
-      | nonEmptyLangIsSubset sourceNames names == DecisionProved () -> givenValue
+      | decisionProved (nonEmptyLangIsSubset sourceNames names) -> givenValue
     CanonicalEither
         (CanonicalAssignment sourceNames sourceType givenValue)
         sourceMissing
-      | nonEmptyLangIsSubset sourceNames names == DecisionProved ()
+      | decisionProved (nonEmptyLangIsSubset sourceNames names)
       , canonicalResultsProveEqual sourceType sourceMissing -> givenValue
     _ -> source

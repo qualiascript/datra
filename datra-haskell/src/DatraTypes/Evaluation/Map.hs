@@ -12,7 +12,7 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   , atlasMapFederationExpressionIsSingleton
   )
-import DatraOrdinal (Ordinal, finiteOrdinal, ordinalLT, subtractOrdinal)
+import DatraOrdinal (Ordinal, finiteOrdinal, isZeroOrdinal, ordinalLT, subtractOrdinal)
 import DatraTypes.Strings.Value (tryConcatStringValues)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Federation
@@ -195,7 +195,7 @@ concatenateProjectedValues left right = do
                 )
             )
       cardinality
-        | ordinalOrderedValuesOrderType finalValues == finiteOrdinal 0 = 0
+        | isZeroOrdinal (ordinalOrderedValuesOrderType finalValues) = 0
         | otherwise = 2
       resultSemantics =
         case semantics of

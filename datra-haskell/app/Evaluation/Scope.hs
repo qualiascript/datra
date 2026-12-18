@@ -25,6 +25,7 @@ module Evaluation.Scope
   , scopedDeclarationHasNoCaptures
   , contextualTargetName
   , reserveDeclarationOccurrences
+  , syntheticDeclarationOccurrence
   , scopedDeclarationGroupForValue
   , openIsolatedProvider
   , dependentDeclarationFamilyValue
@@ -347,6 +348,10 @@ reserveDeclarationOccurrences items scope =
     owner = scopeActivationLabel (scopeActivation scope)
     first = scopeNextDeclarationSlot scope
 
+syntheticDeclarationOccurrence :: EvaluationIdentity -> DeclarationOccurrence
+syntheticDeclarationOccurrence identity =
+  DeclarationOccurrence (DynamicScopeLabel identity) 0
+
 pushLocalDeclarationGroup :: DeclarationGroup -> Scope -> Scope
 pushLocalDeclarationGroup group base
   | null (declarationGroupMembers group) = base
@@ -489,9 +494,8 @@ identifierHeadAcceptsName name headExpression =
   case Strings.nonEmptyFromText name of
     Nothing -> False
     Just candidate -> any
-      (\branch -> Strings.langMember
-        (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just candidate)
-          /= DecisionRefuted)
+      (\branch -> decisionNotRefuted
+        (Strings.langMember (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just candidate)))
       (identifierExpressionBranches headExpression)
 
 declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
