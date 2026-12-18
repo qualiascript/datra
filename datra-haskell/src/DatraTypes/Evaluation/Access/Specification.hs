@@ -5,6 +5,7 @@ module Evaluation.Access.Specification
   ) where
 
 import Evaluation.Error (InterpretingError)
+import Evaluation.Namespace (specificationTargetPresentation)
 import Evaluation.Specification.Projection (specificationProjection)
 import Evaluation.Specification (contextuallySpecifyValues)
 import Evaluation.Value

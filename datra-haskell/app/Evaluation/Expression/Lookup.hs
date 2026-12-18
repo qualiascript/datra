@@ -1,36 +1,18 @@
--- | Query template preparation and lazy row selection for @~@ lookup.
--- @rule@ declarations are excluded from @~@ results while still shadowing outer
--- bindings via lexical precedence.
+-- | Query template preparation, 'FoliageMap' ranking, and lazy row assembly for
+-- @~@ lookup. All lexical visibility, @rule@ exclusion, and layer/namespace key
+-- discovery belong to 'Evaluation.Scope.Lookup'.
 module Evaluation.Expression.Lookup
   ( evaluateLookup
   ) where
 
 import Data.List (sortOn)
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (catMaybes)
 import Data.Set qualified as Set
-import DatraLanguage.AST
-  ( Expression
-  , StringTemplateInterpolation
-  )
-import DatraLanguage.ContextualDeclaration (contextualSurfaceName)
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
-import DatraTypes.Scope
-  ( DependentDeclarationImplementation
-      ( BoundDeclarationSyntax
-      , BoundEvaluatedValue
-      , ContextualSurfaceBinding
-      )
-  , DependentDeclarationLayer
-  , DependentDeclarationLayerContent (..)
-  , Scope (scopeDependentDeclarationLayers)
-  , ScopedDependentDeclaration
-  , declarationGroupEntries
-  , layerContent
-  )
+import DatraTypes.Scope (Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression.Template
   ( prepareTemplateNameInverse
@@ -39,17 +21,11 @@ import Evaluation.Expression.Template
   , templateNameLanguage
   , templateNameSourceOrder
   )
-import Evaluation.Scope
-  ( declarationBranchSkeletonLang
-  , layerExposesName
-  , scopedDependentDeclarationImplementation
-  , scopedDependentDeclarationIsRule
-  , scopedIdentifierBranches
-  )
 import Evaluation.Scope.Lookup
   ( SelectMember
   , resolveIdentifierAccess
-  , scopeLookupNameExists
+  , scopeLookupCandidateKeys
+  , scopeLookupNameVisible
   )
 import FoliageMap (foliageMap, foliageMapRankOf)
 
@@ -77,7 +53,7 @@ evaluateLookup select scope query =
                 (Strings.singletonCaptureTemplate query query)
           | otherwise -> Left (LookupRequiresString (interpretedValueKind query))
   where
-    contains = scopeLookupNameExists select scope
+    contains = scopeLookupNameVisible select scope
     resolve = resolveIdentifierAccess select scope
     lookupLiteral literal = do
       exists <- contains (Strings.nonEmptyStringToText literal)
@@ -103,7 +79,7 @@ evaluateTemplateLookup contains resolve scope template = do
           _ -> pure Nothing
   candidates <- case Strings.langFiniteEnumeration queryLang of
     Just (_, keys) -> pure (catMaybes keys)
-    Nothing -> concat <$> traverse (layerLookupKeys queryLang) (scopeDependentDeclarationLayers scope)
+    Nothing -> scopeLookupCandidateKeys queryLang scope
   matches <- catMaybes <$> traverse ranked (stableUnique candidates)
   pure (lookupResult resolve (map snd (sortOn fst matches)))
 
@@ -131,77 +107,6 @@ lookupRowValue literal resolved =
   where
     fieldType ident underlying =
       either (const underlying) (`identifierTypeValue` underlying) (simpleIdentifierNameLang ident)
-
-layerLookupKeys
-  :: Strings.StringLang
-  -> DependentDeclarationLayer
-  -> Either InterpretingError [Strings.NonEmptyDatraString]
-layerLookupKeys queryLang layer =
-  filter (layerExposesName layer . Strings.nonEmptyStringToText) <$>
-    case layerContent layer of
-      DeclarationGroupLayer group ->
-        concat <$> traverse (entryLookupKeys queryLang) (declarationGroupEntries group)
-      ValueNamespaceLayer ns ->
-        let domain = namedNamespaceKeyDomain ns
-        in case Strings.langOverlapWitness domain queryLang of
-            DecisionRefuted -> Right []
-            _ -> case Strings.langFiniteEnumeration domain of
-              Just (_, keys) -> Right (catMaybes keys)
-              Nothing -> Left AmbiguousStringTemplate
-
-entryLookupKeys
-  :: Strings.StringLang
-  -> (ScopedDependentDeclaration, Maybe DeclarationNameEvidence)
-  -> Either InterpretingError [Strings.NonEmptyDatraString]
-entryLookupKeys queryLang (scoped, mEvidence)
-  | scopedDependentDeclarationIsRule scoped = Right []
-  | Just names <- boundNames =
-      case Strings.langOverlapWitness (Strings.nonEmptyLangToLang names) queryLang of
-        DecisionRefuted -> Right []
-        _ -> maybe (Left AmbiguousStringTemplate) Right (Strings.nonEmptyLangFiniteKeys names)
-  | Just evidence <- mEvidence =
-      concat <$> traverse (branchKeys queryLang)
-        (zip (scopedIdentifierBranches scoped) (declarationPreparedBranches evidence))
-  | otherwise =
-      concat <$> traverse (uncheckedBranchKeys queryLang . NonEmpty.toList)
-        (scopedIdentifierBranches scoped)
-  where
-    boundNames = case scopedDependentDeclarationImplementation scoped of
-      BoundEvaluatedValue names _ -> Just names
-      BoundDeclarationSyntax names _ _ -> Just names
-      ContextualSurfaceBinding role _ ->
-        Strings.nonEmptyLangLiteral <$> Strings.nonEmptyFromText (contextualSurfaceName role)
-      _ -> Nothing
-
-uncheckedBranchKeys
-  :: Strings.StringLang
-  -> [StringTemplateInterpolation Expression]
-  -> Either InterpretingError [Strings.NonEmptyDatraString]
-uncheckedBranchKeys queryLang parts =
-  let skel = declarationBranchSkeletonLang parts
-  in case Strings.langOverlapWitness skel queryLang of
-    DecisionRefuted -> Right []
-    _ -> case Strings.langSingleLiteral skel of
-      Just (Just lit) -> Right [lit]
-      _ -> Left AmbiguousStringTemplate
-
-branchKeys
-  :: Strings.StringLang
-  -> (NonEmpty.NonEmpty (StringTemplateInterpolation Expression), Either InterpretingError PreparedDependentDeclaration)
-  -> Either InterpretingError [Strings.NonEmptyDatraString]
-branchKeys queryLang (writtenBranch, preparedEither) =
-  case Strings.langOverlapWitness (declarationBranchSkeletonLang (NonEmpty.toList writtenBranch)) queryLang of
-    DecisionRefuted -> Right []
-    _ -> do
-      prepared <- preparedEither
-      case prepared of
-        LiteralDeclarationBranch lit -> Right [lit]
-        ParameterizedDeclarationBranch _ branchTemplate -> do
-          federation <- Strings.prepareTemplateIdentifierImage branchTemplate
-          let branchLang = Strings.nonEmptyFederationLang federation
-          case Strings.langOverlapWitness (Strings.nonEmptyLangToLang branchLang) queryLang of
-            DecisionRefuted -> Right []
-            _ -> maybe (Left AmbiguousStringTemplate) Right (Strings.nonEmptyLangFiniteKeys branchLang)
 
 stableUnique :: [Strings.NonEmptyDatraString] -> [Strings.NonEmptyDatraString]
 stableUnique = go Set.empty

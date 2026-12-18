@@ -34,6 +34,7 @@ import Evaluation.Map
   , makeAtlasMapPreservingSingleton
   )
 import Evaluation.Coalization (valueIsCoalition)
+import Evaluation.Namespace (appendDependentDeclarationFamilies)
 import Evaluation.Value
 import Numeric.Natural (Natural)
 

@@ -29,7 +29,6 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchTemplate )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
-  , contextualSurfaceName
   )
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraTypes
@@ -57,6 +56,8 @@ import Evaluation.Scope
   , bindParameterSlot
   , bindSyntaxSlot
   , cachedPreparedDeclarationBranch
+  , contextualBindingName
+  , declarationIsCanonicalValue
   , extendDependentDeclarations
   , scopeChildEvaluationIdentity
   , scopedDeclarationHasNoCaptures
@@ -66,14 +67,13 @@ import Evaluation.Scope
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationImplementation
-  , scopedDependentDeclarationIsCanonicalValue
   , scopedDependentDeclarationScope
   , scopedDependentDeclarationValue
   , scopedIdentifierBranches
   )
 import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
-import Evaluation.Scope.Lookup (selectClosureDeclaration, selectForwardedDeclarationSyntax)
+import Evaluation.Scope.Lookup (selectForwardedDeclarationSyntax, selectLexicalDeclaration)
 import Evaluation.Scope.Protection
   ( runProtected2WithContract, runProtectedOperation )
 import Numeric.Natural (Natural)
@@ -431,7 +431,7 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
           evaluateEntry index entryScope entry =
             evaluate Nothing (childEvaluationIdentity index identity) entryScope resolving entry
           select = selectDependentDeclarationMember evaluate resolving
-          resolve = scopeClosureResolver (evaluate Nothing) resolving (selectClosureDeclaration select)
+          resolve = scopeClosureResolver (evaluate Nothing) resolving (selectLexicalDeclaration select)
           forward = selectForwardedDeclarationSyntax select caller
       case scopedDependentDeclarationValue scoped of
         Just _ | length slots == length captures -> do
@@ -614,15 +614,10 @@ makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
           domain
           anyTypeValue
           (Just template)
-          Nothing
-          []
-          (makeFunctionSource (makeClosedExpression [] source))
           (Just prepare)
-          (Just invoke)
-          False
-          Nothing
+          (DeclarationTemplateCallable (Just source) invoke)
           Nothing)
-  if scopedDependentDeclarationIsCanonicalValue scoped
+  if declarationIsCanonicalValue scoped
     then
       let lazyProof = do
             canonical <- requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
@@ -637,9 +632,9 @@ selectEvaluatedDeclarationMember
   -> EvaluatedDependentDeclarationImplementation
   -> Maybe DeclarationNameEvidence
   -> String
-  -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
+  -> Either InterpretingError (Maybe LazyMember)
 selectEvaluatedDeclarationMember evaluate resolving scoped implementation admitted name =
-  fmap concreteMember <$> selectDeclarationName evaluate resolving
+  fmap (lazyMember . concreteMember) <$> selectDeclarationName evaluate resolving
     admitted scoped name
   where
     concreteMember witness@(DeclarationSourceWitness _ branch values) =
@@ -672,7 +667,7 @@ evaluateSingletonDeclarationValue evaluate scoped admitted
         case prepared of
           LiteralDeclarationBranch _ -> case scopedDependentDeclarationImplementation scoped of
             BoundEvaluatedValue _ value -> Right (Just value)
-            ContextualSurfaceBinding _ value -> Just <$> value
+            ContextualBinding _ _ value -> Just <$> value
             _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
               Just implementation ->
                 Just <$> evaluatePreparedValueBranch evaluate [] scoped admitted 0 prepared implementation
@@ -694,16 +689,16 @@ selectDependentDeclarationMember
   -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
   -> String
-  -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
+  -> Either InterpretingError (Maybe LazyMember)
 selectDependentDeclarationMember evaluate resolving scoped admitted name =
   case scopedDependentDeclarationImplementation scoped of
     BoundEvaluatedValue names value ->
-      Right (if identifierMember name names then Just (Right (NamedMember name value)) else Nothing)
-    ContextualSurfaceBinding role value ->
-      Right (if name == contextualSurfaceName role then Just (NamedMember name <$> value) else Nothing)
+      Right (if identifierMember name names then Just (lazyMember (Right (NamedMember name value))) else Nothing)
+    ContextualBinding role mDepth value ->
+      Right (if name == contextualBindingName role mDepth then Just (lazyMember (NamedMember name <$> value)) else Nothing)
     BoundDeclarationSyntax names capturedSyntax implementation ->
       Right $ if identifierMember name names
-        then Just (NamedMember name <$> evaluate Nothing (scopeChildEvaluationIdentity 0 capturedSyntax) capturedSyntax resolving implementation)
+        then Just (lazyMember (NamedMember name <$> evaluate Nothing (scopeChildEvaluationIdentity 0 capturedSyntax) capturedSyntax resolving implementation))
         else Nothing
     _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
       Just implementation ->
@@ -714,7 +709,7 @@ selectDependentDeclarationMember evaluate resolving scoped admitted name =
   where
     sourceMember declaration = do
       selected <- selectDeclarationName evaluate resolving admitted scoped name
-      pure (evaluateSelection declaration <$> selected)
+      pure (lazyMember . evaluateSelection declaration <$> selected)
     evaluateSelection declaration witness =
       evaluateDependentDeclarationMember evaluate
         scoped resolving admitted declaration witness name

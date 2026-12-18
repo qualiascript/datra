@@ -46,8 +46,8 @@ import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.Frame (admitDeclarationFrame)
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
-  , selectClosureDeclaration
-  , selectRecursiveDeclaration
+  , selectLexicalDeclaration
+  , selectUnprotectedDeclaration
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import DatraLanguage.AST.Operator qualified as AST
@@ -393,12 +393,12 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
 
   where
     selectLexicalMember = selectDependentDeclarationMember evalWithDeclarationOwner resolving
-    recursiveDeclaration = selectRecursiveDeclaration selectLexicalMember
+    recursiveDeclaration = selectUnprotectedDeclaration selectLexicalMember
     protection = scopeActivation scope
     interpret = interpretAt 0
     constructFunction = createFunctionWithEvaluatedTypes evalInScopeWith
       (\body -> evaluateDeclarationScopeWithin body [])
-      (selectClosureDeclaration selectLexicalMember)
+      (selectLexicalDeclaration selectLexicalMember)
       declarationSelf identity scope resolving
     seedValue = seedCallableValue evalInScopeWith
       (Just (\body -> evaluateDeclarationScopeWithin body []))

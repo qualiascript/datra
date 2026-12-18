@@ -165,9 +165,7 @@ library
         DatraTypes.FunctionType
         DatraTypes.ExpressionBlock
         DatraTypes.WithExpression
-      DatraTypes.ClosedExpression
-      DatraTypes.EvaluationIdentity
-      DatraTypes.FunctionSource
+        DatraTypes.EvaluationIdentity
         DatraTypes.NativeDeclarationHook
         DatraLanguage.ContextualRole
         DatraLanguage.ContextualDeclaration
@@ -443,6 +441,7 @@ library
         Evaluation.Length
         Evaluation.LimitRange
         Evaluation.Map
+        Evaluation.Namespace
         Evaluation.Numerical
         Evaluation.Ordinal
         Evaluation.Optional
@@ -552,7 +551,6 @@ library datra-runtime
     exposed-modules:
         CanonicalParsing
         DatraTypes.Closure
-        DatraTypes.Contextual
         DatraTypes.Evaluation
         DatraTypes.Module
         DatraTypes.Module.Source

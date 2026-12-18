@@ -26,11 +26,25 @@ module Evaluation.Value
   , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
-  , FunctionSource
-  , makeFunctionSource
-  , applyFunctionSource
-  , specifyFunctionSource
+  , PrimitiveFunctionBodyKind (..)
+  , FunctionBodyIdentity
+  , makeClosedBlockBody
+  , makePrimitiveFunctionBodyIdentity
+  , opaqueFunctionBodyIdentity
+  , functionBodyClosedBlock
+  , functionBodyHasEqualityEvidence
+  , FunctionSemanticsIdentity (..)
+  , FunctionInvoker
+  , FunctionKind (..)
   , EvaluatedFunction (..)
+  , functionIsValue
+  , functionIsSignature
+  , functionInvoker
+  , functionValidatesResult
+  , functionBodyIdentity
+  , functionClosedBlock
+  , functionHasEqualityEvidence
+  , functionSignatureExpression
   , CompiledTemplateResult
   , NonEmptyStringLang
   , functionSyntaxEquivalent
@@ -113,31 +127,20 @@ module Evaluation.Value
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
+  , clearDeclarationCanonicalEvidence
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
+  , LazyMember (..)
   , NamedNamespace (..)
-  , OrdinalMemberProjection (..)
+  , OrdinalMemberProjection
+  , OrdinalAvailability (..)
   , DeclarationFamilyEnumeration (..)
   , DependentDeclarationFamily (..)
   , makeDependentDeclarationBranchValue
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
-  , emptyNamedNamespace
-  , emptyDependentDeclarationFamily
-  , valueDeclarationFamily
-  , singletonNamedNamespace
-  , appendNamedNamespaces
-  , appendDependentDeclarationFamilies
-  , unionNamedNamespaces
-  , unionDependentDeclarationFamilies
-  , specificationTargetPresentation
-  , specifyDependentDeclarationFamily
-  , emptyOrdinalMemberProjection
-  , appendOrdinalMemberProjections
-  , appendOrdinalMemberAvailability
-  , coalizePreferredEnumeration
   , privatePrefixByte
   , InterpretedAtlasMapFederationPrimitive (..)
   , InterpretedAtlasMapFederation
@@ -257,8 +260,6 @@ module Evaluation.Value
   ) where
 
 import Control.Monad (guard)
-import Data.Foldable qualified as Foldable
-import Data.Maybe (catMaybes)
 import BooleanType (DatraBoolean (..))
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
@@ -270,26 +271,19 @@ import DatraLanguage.AST
   , Expression
   , IdentifierExpression
   , SimpleIdentifierString (..)
+  , normalizeExpression
   )
 import DatraTypes.EvaluationIdentity
-import DatraTypes.FunctionSource
-  ( makeFunctionSource
-  , applyFunctionSource
-  , specifyFunctionSource
-  )
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
-import DatraLanguage.ContextualRole (ContextualRole)
+import DatraLanguage.ContextualRole (ContextualDepth, ContextualRole)
 import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
 import DatraLanguage.SlotIndex (SlotIndex, slotOffset)
 import DatraTypes.Strings.Internal.Byte (DatraByte, datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
   , StringLang
-  , langEmpty
   , langIsEmpty
-  , langMember
-  , langUnion
   , nonEmptyLangStartsWithByte
   )
 import DatraTypes.Strings.Internal.Template
@@ -298,27 +292,17 @@ import DatraTypes.Strings.Internal.Template
   , CompiledTemplateSegment (..)
   , compiledTemplateResultSegments
   )
-import DatraTypes.Strings.Internal.Text
-  ( NonEmptyDatraString
-  , fromCharString
-  )
 import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
   ( Ordinal
-  , addOrdinals
   , finiteOrdinal
   , naturalAtOrdinal
-  , naturalsBelow
-  , ordinalLT
-  , subtractOrdinal
-  , omega
   )
-import FoliageMap (FoliageMap, foliageMap, foliageMapPositionAt)
+import FoliageMap (FoliageMap)
 import Evaluation.Error
   ( InterpretedValueKind (..)
   , InterpretingError (..)
-  , NameOverlap (..)
   )
 import Evaluation.DatraType
 import Evaluation.Value.Semantics
@@ -564,25 +548,79 @@ data EvaluatedFunctionInvocation = EvaluatedFunctionInvocation
   , functionInvocationContract :: Maybe InterpretedValue
   }
 
+type FunctionInvoker =
+  EvaluationIdentity
+  -> ScopeActivation
+  -> PreparedFunctionArgument
+  -> Either InterpretingError EvaluatedFunctionInvocation
+
+-- | Sum over function roles so impossible combinations (a function type with
+-- closed-block inputs or an invoker, or a function value with @attachBlock@)
+-- are unrepresentable at the type level.
+data FunctionKind
+  = FunctionSignature
+      Expression
+      (Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue))
+  | DeclarationTemplateCallable
+      (Maybe Expression)
+      FunctionInvoker
+  | CallableFunction
+      FunctionBodyIdentity
+      [ScopedDependentDeclaration]
+      FunctionInvoker
+      Bool
+
 data EvaluatedFunction = EvaluatedFunction
   { functionDomain :: InterpretedValue
   , functionCodomain :: InterpretedValue
   , functionSyntax :: Maybe (CompiledTemplateResult InterpretedValue)
-  , functionSource :: Maybe FunctionSource
-  , functionSourceInputs :: [ScopedDependentDeclaration]
-  , functionSignatureSource :: FunctionSource
   , functionPrepare :: Maybe
       (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
-  , functionInvoke :: Maybe
-      (EvaluationIdentity
-        -> ScopeActivation
-        -> PreparedFunctionArgument
-        -> Either InterpretingError EvaluatedFunctionInvocation)
-  , functionValidatesResult :: Bool
+  , functionKind :: FunctionKind
   , functionDependentSum :: Maybe EvaluatedDependentSum
-  , functionAttachBlock :: Maybe
-      (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
   }
+
+functionIsValue :: EvaluatedFunction -> Bool
+functionIsValue fn = case functionKind fn of
+  CallableFunction {} -> True
+  _ -> False
+
+functionIsSignature :: EvaluatedFunction -> Bool
+functionIsSignature fn = case functionKind fn of
+  FunctionSignature {} -> True
+  _ -> False
+
+functionInvoker :: EvaluatedFunction -> Maybe FunctionInvoker
+functionInvoker fn = case functionKind fn of
+  FunctionSignature {} -> Nothing
+  DeclarationTemplateCallable _ inv -> Just inv
+  CallableFunction _ _ inv _ -> Just inv
+
+functionValidatesResult :: EvaluatedFunction -> Bool
+functionValidatesResult fn = case functionKind fn of
+  CallableFunction _ _ _ validates -> validates
+  _ -> False
+
+functionBodyIdentity :: EvaluatedFunction -> Maybe FunctionBodyIdentity
+functionBodyIdentity fn = case functionKind fn of
+  CallableFunction bodyId _ _ _ -> Just bodyId
+  _ -> Nothing
+
+functionClosedBlock :: EvaluatedFunction -> Maybe (Bool, Expression, ExpressionBlock)
+functionClosedBlock fn = functionBodyIdentity fn >>= functionBodyClosedBlock
+
+functionHasEqualityEvidence :: EvaluatedFunction -> Bool
+functionHasEqualityEvidence fn = case functionKind fn of
+  FunctionSignature {} -> True
+  DeclarationTemplateCallable (Just _) _ -> True
+  DeclarationTemplateCallable Nothing _ -> False
+  CallableFunction bodyId _ _ _ -> functionBodyHasEqualityEvidence bodyId
+
+functionSignatureExpression :: EvaluatedFunction -> Maybe Expression
+functionSignatureExpression fn = case functionKind fn of
+  FunctionSignature written _ -> Just written
+  DeclarationTemplateCallable written _ -> written
+  CallableFunction {} -> Nothing
 
 functionSyntaxEquivalent
   :: CompiledTemplateResult InterpretedValue
@@ -636,10 +674,18 @@ makeFunctionValue function =
     IndeterminateInterpretedMapLength
     (FunctionSemantics (interpretedSemantics (functionDomain function))
       (interpretedSemantics (functionCodomain function))
-      (Just canonicalSource)
-      (traverse evaluatedInputSemantics (functionSourceInputs function)))
+      semanticsIdentity
+      (traverse evaluatedInputSemantics closedInputs))
   where
-    canonicalSource = retainedFunctionSource function
+    (semanticsIdentity, closedInputs) = case functionKind function of
+      FunctionSignature written _ ->
+        (FunctionSignatureIdentity (normalizeExpression written), [])
+      DeclarationTemplateCallable (Just written) _ ->
+        (FunctionSignatureIdentity (normalizeExpression written), [])
+      DeclarationTemplateCallable Nothing _ ->
+        (OpaqueSignatureIdentity, [])
+      CallableFunction bodyId inputs _ _ ->
+        (FunctionBodySemanticsIdentity bodyId, inputs)
 
 -- | A projection closes over the argument and result contracts used to build
 -- it. Preserve that evidence when those contracts are equivalent. A changed
@@ -663,15 +709,16 @@ makeRefinedFunctionValue source original signature
       same (functionDomain original) (functionDomain signature)
         && same (functionCodomain original) (functionCodomain signature)
     same left right = valuesProveEqual left right
-    implementationSource sourceDefinition
-      | equivalent = sourceDefinition
-      | otherwise = specifyFunctionSource
-          sourceDefinition (functionSignatureSource signature)
+    refinedKind = case functionKind original of
+      CallableFunction bodyId inputs invoker _ ->
+        CallableFunction bodyId inputs invoker True
+      DeclarationTemplateCallable written invoker ->
+        DeclarationTemplateCallable written invoker
+      FunctionSignature _ _ -> case functionKind signature of
+        FunctionSignature sigExpr _ -> FunctionSignature sigExpr Nothing
+        other -> other
     refined = (makeFunctionValue signature
-      { functionSource = implementationSource <$> functionSource original
-      , functionSourceInputs = functionSourceInputs original
-      , functionInvoke = functionInvoke original
-      , functionAttachBlock = Nothing
+      { functionKind = refinedKind
       }) { interpretedScopeProtection = interpretedScopeProtection source }
     projected = case interpretedCoalizedMapView source of
       Just view -> attachCoalizedMapView view refined
@@ -681,10 +728,6 @@ makeRefinedFunctionValue source original signature
         { interpretedDependentDeclarationFamily = interpretedDependentDeclarationFamily source
         , interpretedFunctionInverse = interpretedFunctionInverse source
         }
-
-retainedFunctionSource :: EvaluatedFunction -> FunctionSource
-retainedFunctionSource function =
-  maybe (functionSignatureSource function) id (functionSource function)
 
 -- | Add a declaration's callable syntax without rebuilding the function.
 -- Reconstructing through 'makeFunctionValue' would discard auxiliary runtime
@@ -702,10 +745,10 @@ withFunctionSyntax evaluated value =
     _ -> value
 
 makePrimitiveFunctionBody
-  :: FunctionSource
+  :: PrimitiveFunctionBodyKind
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
-makePrimitiveFunctionBody source body =
+makePrimitiveFunctionBody kind body =
   makeInterpretedValue
     (primitiveDatraType PrimitiveFunctionBodyPrimitive)
     (FunctionForm implementation)
@@ -714,22 +757,21 @@ makePrimitiveFunctionBody source body =
     (SingletonAtlasMapFederation emptyInterpretedMap)
     TotalInterpretedMap
     IndeterminateInterpretedMapLength
-    (FunctionBodySemantics source)
+    (FunctionBodySemantics kind)
   where
     implementation = EvaluatedFunction
       { functionDomain = anyTypeValue
       , functionCodomain = anyTypeValue
       , functionSyntax = Nothing
-      , functionSource = Just source
-      , functionSourceInputs = []
-      , functionSignatureSource = source
       , functionPrepare = Nothing
-      , functionInvoke = Just $ \_ _ prepared -> do
-          value <- body (functionPreparedArgument prepared)
-          pure (EvaluatedFunctionInvocation value Nothing)
-      , functionValidatesResult = False
+      , functionKind = CallableFunction
+          (makePrimitiveFunctionBodyIdentity kind)
+          []
+          (\_ _ prepared -> do
+            value <- body (functionPreparedArgument prepared)
+            pure (EvaluatedFunctionInvocation value Nothing))
+          False
       , functionDependentSum = Nothing
-      , functionAttachBlock = Nothing
       }
 
 interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
@@ -1133,9 +1175,7 @@ data SuperEllipsisRangeKind
 -- key with 'DeclarationInsertionId'.
 data PrimitiveInsertionKey
   = SuperEllipsisRangeInsertionKey RangeAccessPolicy SuperEllipsisRangeKind
-  | ParseNaturalInsertionKey
-  | DeclarationModifierInsertionKey DeclarationModifier
-  | IntegerRangeInsertionKey IntegerRangeKind
+  | PrimitiveFunctionInsertionKey PrimitiveFunctionBodyKind
   deriving (Eq)
 
 data InsertionIdentity
@@ -1219,6 +1259,10 @@ data DeclarationNameEvidence = DeclarationNameEvidence
   , declarationCanonicalEvidence :: Maybe (Either InterpretingError DeclarationCanonicalEvidence)
   }
 
+clearDeclarationCanonicalEvidence :: DeclarationNameEvidence -> DeclarationNameEvidence
+clearDeclarationCanonicalEvidence evidence =
+  evidence { declarationCanonicalEvidence = Nothing }
+
 data EvaluatedDependentDeclarationImplementation
   = InterpretedDependentDeclarationValue InterpretedValue
   | NativeDependentDeclarationHook NativeDeclarationHook
@@ -1268,7 +1312,10 @@ data DependentDeclarationImplementation
   | EvaluatedDependentDeclarationImplementation
       EvaluatedDependentDeclarationImplementation
   | BoundEvaluatedValue NonEmptyStringLang InterpretedValue
-  | ContextualSurfaceBinding ContextualRole (Either InterpretingError InterpretedValue)
+  | ContextualBinding
+      ContextualRole
+      (Maybe ContextualDepth)
+      (Either InterpretingError InterpretedValue)
   | DeclarationCaptureParameter
   | BoundDeclarationSyntax NonEmptyStringLang Scope Expression
 
@@ -1353,6 +1400,13 @@ layerContentIsEmpty (ValueNamespaceLayer ns) = langIsEmpty (namedNamespaceKeyDom
 dependentDeclarationLayerMembers :: DependentDeclarationLayer -> [ScopedDependentDeclaration]
 dependentDeclarationLayerMembers = maybe [] declarationGroupMembers . layerDeclarationGroup
 
+-- | Phase-2 deferred payload demand, separated at the type level from phase-1
+-- membership and collision checks so callers cannot accidentally force a
+-- member's payload while testing membership.
+newtype LazyMember = LazyMember
+  { demandNamedMember :: Either InterpretingError NamedMember
+  }
+
 -- | Pure value-level or declaration-level named namespace. 'namedNamespaceKeyDomain'
 -- provides O(|k|) refutation before demanding payloads; 'namedNamespaceSelectMember'
 -- establishes membership and collision before forcing member values, returning
@@ -1360,24 +1414,36 @@ dependentDeclarationLayerMembers = maybe [] declarationGroupMembers . layerDecla
 data NamedNamespace = NamedNamespace
   { namedNamespaceKeyDomain :: StringLang
   , namedNamespaceSelectMember
-      :: String -> Either InterpretingError (Maybe (Either InterpretingError NamedMember))
+      :: String -> Either InterpretingError (Maybe LazyMember)
   }
 
--- | Ordinal-indexed projection of named members used only by enumerable families.
-data OrdinalMemberProjection = OrdinalMemberProjection
-  { ordinalMemberOrderType :: Ordinal
-  , ordinalMemberAt :: Ordinal -> Either InterpretingError (Maybe NamedMember)
-  }
+-- | Ordinal-indexed projection of named members reusing 'OrdinalOrderedValues'.
+type OrdinalMemberProjection =
+  OrdinalOrderedValues (Either InterpretingError (Maybe NamedMember))
+
+-- | Whether a declaration family admits ordinal enumeration or must fall back
+-- to descriptors (distinct from hard preparation failures).
+data OrdinalAvailability
+  = OrdinalAvailable OrdinalMemberProjection
+  | OrdinalUnavailable InterpretingError
+
+instance Semigroup OrdinalAvailability where
+  OrdinalUnavailable err <> _ = OrdinalUnavailable err
+  _ <> OrdinalUnavailable err = OrdinalUnavailable err
+  OrdinalAvailable left <> OrdinalAvailable right =
+    OrdinalAvailable (appendOrdinalOrderedValues left right)
+
+instance Monoid OrdinalAvailability where
+  mempty = OrdinalAvailable emptyOrdinalOrderedValues
 
 -- | Enumeration capability attached only to enumerable families (declaration frames,
 -- generic-mapped bounds, and tuple-evidenced dependent-sum elements).
 data DeclarationFamilyEnumeration = DeclarationFamilyEnumeration
   { familyCollectionProjection :: Either InterpretingError OrdinalMemberProjection
-  , familyOrdinalProjection
-      :: Either InterpretingError (Either InterpretingError OrdinalMemberProjection)
+  , familyOrdinalProjection :: Either InterpretingError OrdinalAvailability
   }
 
--- | Single namespace authority on 'InterpretedValue', separating lexical
+-- | Single opaque namespace authority on 'InterpretedValue', separating lexical
 -- declaration groups, O(|k|)-guarded named member lookup, and optional
 -- ordinal enumeration.
 data DependentDeclarationFamily = DependentDeclarationFamily
@@ -1385,231 +1451,6 @@ data DependentDeclarationFamily = DependentDeclarationFamily
   , dependentDeclarationFamilyNamespace :: NamedNamespace
   , dependentDeclarationFamilyEnumeration :: Maybe DeclarationFamilyEnumeration
   }
-
-emptyNamedNamespace :: NamedNamespace
-emptyNamedNamespace = NamedNamespace langEmpty (const (Right Nothing))
-
-valueDeclarationFamily :: NamedNamespace -> DependentDeclarationFamily
-valueDeclarationFamily ns = DependentDeclarationFamily Nothing ns Nothing
-
-emptyDependentDeclarationFamily :: DependentDeclarationFamily
-emptyDependentDeclarationFamily = valueDeclarationFamily emptyNamedNamespace
-
-keyInDomain :: StringLang -> String -> Bool
-keyInDomain domain key = case fromCharString key of
-  Right (Just candidate) -> langMember domain (Just candidate) /= DecisionRefuted
-  _ -> False
-
-singletonNamedNamespace
-  :: StringLang
-  -> (String -> Either InterpretingError NamedMember)
-  -> NamedNamespace
-singletonNamedNamespace domain select = NamedNamespace domain $ \key ->
-  if keyInDomain domain key
-    then Right (Just (select key))
-    else Right Nothing
-
-appendNamedNamespaces :: NamedNamespace -> NamedNamespace -> NamedNamespace
-appendNamedNamespaces left right = NamedNamespace domain select
-  where
-    domain = langUnion [namedNamespaceKeyDomain left, namedNamespaceKeyDomain right]
-    select key
-      | not (keyInDomain domain key) = Right Nothing
-      | otherwise = do
-          l <- namedNamespaceSelectMember left key
-          r <- namedNamespaceSelectMember right key
-          case (l, r) of
-            (Nothing, m) -> Right m
-            (m, Nothing) -> Right m
-            (Just _, Just _) -> Left (OverlappingNames (NameOverlap (Just key) Nothing))
-
-appendDependentDeclarationFamilies
-  :: [Maybe DependentDeclarationFamily]
-  -> Maybe DependentDeclarationFamily
-appendDependentDeclarationFamilies families =
-  case [dependentDeclarationFamilyNamespace f | Just f <- families] of
-    [] -> Nothing
-    first : rest -> Just (valueDeclarationFamily (Foldable.foldl' appendNamedNamespaces first rest))
-
-unionNamedNamespaces
-  :: ([InterpretedValue] -> Either InterpretingError InterpretedValue)
-  -> NamedNamespace
-  -> NamedNamespace
-  -> NamedNamespace
-unionNamedNamespaces combine left right = NamedNamespace domain select
-  where
-    domain = langUnion [namedNamespaceKeyDomain left, namedNamespaceKeyDomain right]
-    select key
-      | not (keyInDomain domain key) = Right Nothing
-      | otherwise = do
-          l <- namedNamespaceSelectMember left key
-          r <- namedNamespaceSelectMember right key
-          case (l, r) of
-            (Nothing, m) -> Right m
-            (m, Nothing) -> Right m
-            (Just lDemand, Just rDemand) -> Right $ Just $ do
-              lv <- lDemand
-              rv <- rDemand
-              NamedMember key <$> combine [namedMemberValue lv, namedMemberValue rv]
-
-unionDependentDeclarationFamilies
-  :: ([InterpretedValue] -> Either InterpretingError InterpretedValue)
-  -> [Maybe DependentDeclarationFamily]
-  -> Maybe DependentDeclarationFamily
-unionDependentDeclarationFamilies combine families =
-  case [dependentDeclarationFamilyNamespace f | Just f <- families] of
-    [] -> Nothing
-    first : rest ->
-      Just (valueDeclarationFamily (Foldable.foldl' (unionNamedNamespaces combine) first rest))
-
--- | An argumentative-map specification records which ordered target alternative
--- matched this source. Fiber access and named projection follow that alternative.
-specificationTargetPresentation
-  :: InterpretedValue
-  -> EvaluatedAtlasMapFederationMember
-  -> InterpretedValue
-specificationTargetPresentation target member =
-  case (interpretedForm target, member) of
-    (ArgumentativeMapForm _ underlying, EvaluatedArgumentativeMapMember _ selected) ->
-      selectedAlternative underlying selected
-    (ArgumentativeMapForm _ underlying, _) -> selectedAlternative underlying member
-    _ -> target
-  where
-    selectedAlternative value witness =
-      case (interpretedForm value, witness) of
-        (EitherForm alternatives, EvaluatedEitherMember side selected) ->
-          selectedAlternative
-            (case side of
-              DatraFalse -> evaluatedEitherLeft alternatives
-              DatraTrue -> evaluatedEitherRight alternatives)
-            selected
-        _ -> value
-
-specifyDependentDeclarationFamily
-  :: (InterpretedValue -> InterpretedValue -> Either InterpretingError InterpretedValue)
-  -> InterpretedValue
-  -> InterpretedValue
-  -> EvaluatedAtlasMapFederationMember
-  -> Maybe DependentDeclarationFamily
-specifyDependentDeclarationFamily specify sourceValue target member =
-  case (mSourceNs, mTargetNs) of
-    (Nothing, Nothing) -> Nothing
-    _ -> Just (valueDeclarationFamily (NamedNamespace domain select))
-  where
-    targetPresentation = specificationTargetPresentation target member
-    mSourceNs = dependentDeclarationFamilyNamespace <$> interpretedDependentDeclarationFamily sourceValue
-    mTargetNs = targetNamespaceOf targetPresentation
-    domain = langUnion (catMaybes [namedNamespaceKeyDomain <$> mSourceNs, namedNamespaceKeyDomain <$> mTargetNs])
-    targetMap = interpretedMap targetPresentation
-    sourceMap = interpretedMap sourceValue
-
-    -- An assignment target (e.g. @a : Nat := 2@) specifies against its type
-    -- annotation (@a : Nat@), not its default value (@2 ~> Nat@).
-    targetNamespaceOf val = case interpretedForm val of
-      AssignmentForm spec -> targetNamespaceOf (evaluatedSpecificationTarget spec)
-      _ -> dependentDeclarationFamilyNamespace <$> interpretedDependentDeclarationFamily val
-
-    select key
-      | not (keyInDomain domain key) = Right Nothing
-      | otherwise = do
-          src <- maybe (Right Nothing) (`namedNamespaceSelectMember` key) mSourceNs
-          tgt <- maybe (Right Nothing) (`namedNamespaceSelectMember` key) mTargetNs
-          case (src, tgt) of
-            (Just sDemand, Just tDemand) ->
-              Right $ Just $ do
-                s <- sDemand
-                t <- tDemand
-                NamedMember key <$> specify (namedMemberValue s) (namedMemberValue t)
-            (Just sDemand, Nothing) -> Right (Just sDemand)
-            (Nothing, Just _) -> selectPositional key
-            (Nothing, Nothing) -> Right Nothing
-
-    selectPositional key =
-      case naturalAtOrdinal (interpretedMapFinalOrderType targetMap) of
-        Nothing -> Right Nothing
-        Just count -> do
-          matches <- concat <$> traverse (matchSlot key) (naturalsBelow count)
-          case matches of
-            [] -> Right Nothing
-            [(index, tDemand)] -> Right $ Just $ do
-              sField <- interpretedMapValueAtChecked sourceMap (finiteOrdinal index)
-                >>= maybe (Left (UnknownIdentifier key)) Right
-              tMember <- tDemand
-              NamedMember key <$> specify sField (namedMemberValue tMember)
-            _ -> Left (OverlappingNames (NameOverlap (Just key) Nothing))
-
-    matchSlot key index = do
-      mField <- interpretedMapValueAtChecked targetMap (finiteOrdinal index)
-      case mField >>= targetNamespaceOf of
-        Nothing -> Right []
-        Just fieldNs -> do
-          matched <- namedNamespaceSelectMember fieldNs key
-          pure [(index, demand) | Just demand <- [matched]]
-
-emptyOrdinalMemberProjection :: OrdinalMemberProjection
-emptyOrdinalMemberProjection = OrdinalMemberProjection (finiteOrdinal 0) (const (Right Nothing))
-
-appendOrdinalMemberPair
-  :: OrdinalMemberProjection
-  -> OrdinalMemberProjection
-  -> OrdinalMemberProjection
-appendOrdinalMemberPair left right = OrdinalMemberProjection
-  (addOrdinals leftOrder (ordinalMemberOrderType right)) memberAt
-  where
-    leftOrder = ordinalMemberOrderType left
-    memberAt position
-      | position `ordinalLT` leftOrder = ordinalMemberAt left position
-      | otherwise = case subtractOrdinal leftOrder position of
-          Just relative -> ordinalMemberAt right relative
-          Nothing -> Right Nothing
-
-appendOrdinalMemberProjections :: [OrdinalMemberProjection] -> OrdinalMemberProjection
-appendOrdinalMemberProjections [] = emptyOrdinalMemberProjection
-appendOrdinalMemberProjections (first : rest) = Foldable.foldl' appendOrdinalMemberPair first rest
-
-appendOrdinalMemberAvailability
-  :: [Either InterpretingError (Either InterpretingError OrdinalMemberProjection)]
-  -> Either InterpretingError (Either InterpretingError OrdinalMemberProjection)
-appendOrdinalMemberAvailability = foldr step (Right (Right emptyOrdinalMemberProjection))
-  where
-    step left right = do
-      l <- left
-      case l of
-        Left unavailable -> Right (Left unavailable)
-        Right lp -> do
-          r <- right
-          case r of
-            Left unavailable -> Right (Left unavailable)
-            Right rp -> Right (Right (appendOrdinalMemberPair lp rp))
-
-coalizePreferredEnumeration
-  :: DependentDeclarationFamily
-  -> DeclarationFamilyEnumeration
-  -> Either InterpretingError InterpretedValue
-coalizePreferredEnumeration family enumeration = do
-  ordinal <- familyOrdinalProjection enumeration
-  chosen <- case ordinal of
-    Right projection -> pure projection
-    Left _ -> familyCollectionProjection enumeration
-  let normalized = foliageOrdinalProjection chosen
-  pure $ withDependentDeclarationFamily family $
-    makeCheckedLazyMapValue
-      (ordinalMemberOrderType normalized)
-      (fmap (fmap namedMemberValue) . ordinalMemberAt normalized)
-
-foliageOrdinalProjection :: OrdinalMemberProjection -> OrdinalMemberProjection
-foliageOrdinalProjection source =
-  case naturalAtOrdinal sourceOrder of
-    Just _ -> source
-    Nothing -> OrdinalMemberProjection omega memberAt
-  where
-    sourceOrder = ordinalMemberOrderType source
-    traversal = foliageMap sourceOrder
-    memberAt position = case naturalAtOrdinal position of
-      Nothing -> Right Nothing
-      Just rank -> case foliageMapPositionAt traversal rank of
-        Just sourcePosition -> ordinalMemberAt source sourcePosition
-        Nothing -> Right Nothing
 
 -- | Primitive Atlas-map federation kinds understood by the interpreter.
 data InterpretedAtlasMapFederationPrimitive
@@ -2088,7 +1929,7 @@ interpretedTypeIsTotal value =
         DeclarationExpressionForm _ -> True
         _ -> False
       FunctionTypeFamily -> case interpretedFunction value of
-        Just function -> maybe False (const True) (functionSource function)
+        Just function -> functionIsValue function
         Nothing -> False
       _ -> False
 

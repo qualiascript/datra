@@ -52,7 +52,7 @@ presentValueWith resolveInScope tryPositiveOperand value =
       IdentifierExpressionForm text -> Just (ASTPresentation (IdentifierExpression (stringToSourceLiteral text)))
       SkipForm _ -> Just (ASTPresentation Skip)
       DeclarationExpressionForm decl -> Just (ASTPresentation (DeclarationExpression decl))
-      FunctionForm fn | isNothing (functionSource fn) ->
+      FunctionForm fn | not (functionIsValue fn) ->
         ASTPresentation <$>
           (FunctionTypeExpression
             <$> (presentationExpression <$> presentSub (functionDomain fn))

@@ -84,9 +84,8 @@ decideFunctionSubfederation decideSubfederation source target
         then DecisionRefuted
       else if valuesProveEqual source target
         then DecisionProved ()
-      else case functionSource targetFunction of
-        Just _ -> DecisionUndecidable
-        Nothing -> mapDecision (const ()) (decideAll
+      else if functionIsValue targetFunction then DecisionUndecidable
+      else mapDecision (const ()) (decideAll
           [ decideSubfederation
               (functionDomain targetFunction)
               (functionDomain sourceFunction)

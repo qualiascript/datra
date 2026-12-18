@@ -25,11 +25,11 @@ import DatraTypes.FunctionType
   ( GenericBinder (..)
   , prepareFunctionDomain
   )
-import DatraTypes.FunctionSource (unresolvedFunctionSource)
 import DatraTypes.Scope
   ( DeclarationOccurrence
-  , Scope (..)
+  , Scope
   , ScopedDependentDeclaration
+  , scopeActivation
   )
 import Evaluation.Closure (BlockClosureTarget (..), FunctionClosureTarget (..), closeFunctionBlock)
 import Evaluation.Closure.Resolver (scopeClosureResolver)
@@ -45,6 +45,7 @@ import Evaluation.Scope
   , scopeChildEvaluationIdentity
   , scopeEvaluationIdentity
   , scopeProtectedValues
+  , withDetachedActivation
   )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Evaluation.Scope.Frame (installUncheckedDeclarationScope)
@@ -104,14 +105,13 @@ evaluateFunctionType protection written signature attachBlock = do
   let schema = signatureParameterSchema signature
   input <- parameterDomain schema
   output <- signatureStaticCodomain signature
-  let signatureSource = makeFunctionSource (makeClosedExpression [] written)
-      prepare argument = do
+  let prepare argument = do
         (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
         pure (PreparedFunctionArgument argument prepared (MatchedArgumentBindings [] bindings) Nothing)
   runProtected2 protection input output $ \actualInput actualOutput ->
     pure (makeFunctionValue
-      (EvaluatedFunction actualInput actualOutput Nothing Nothing []
-        signatureSource (Just prepare) Nothing True Nothing attachBlock))
+      (EvaluatedFunction actualInput actualOutput Nothing (Just prepare)
+        (FunctionSignature written attachBlock) Nothing))
 
 createFunctionWithEvaluatedTypes
   :: ScopedInterpreter
@@ -165,14 +165,8 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
           callerActivation preparedCall = do
         let argument = functionPreparedArgument preparedCall
             selectedBindings = functionPreparedBindings preparedCall
-            callCaptured = captured
-              { scopeActivation = callerActivation
-              , scopeHandoff = Nothing
-              }
-            callBodyCaptured = bodyResultScope
-              { scopeActivation = callerActivation
-              , scopeHandoff = Nothing
-              }
+            callCaptured = withDetachedActivation callerActivation captured
+            callBodyCaptured = withDetachedActivation callerActivation bodyResultScope
             bodyIdentity = childEvaluationIdentity 0 invocationIdentity
             bodySeed = enterScopeWithReceiver
               bodyIdentity callerActivation
@@ -220,12 +214,8 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
               codomainEvaluationScope dynamicOutput
         specified <- contextuallySpecify handed handedOutput
         pure (EvaluatedFunctionInvocation specified (Just handedOutput))
-  let fallbackExpression = FunctionApplication writtenSignature
-        (MapSequence (map DeclarationExpression bindings <> [result]))
-      signatureSource = makeFunctionSource
-        (makeClosedExpression [] writtenSignature)
-      resolve = scopeClosureResolver evaluate resolving selectCapture
-      (retainedSource, retainedInputs) = case closeFunctionBlock FunctionClosureTarget
+  let resolve = scopeClosureResolver evaluate resolving selectCapture
+      (bodyIdentity, retainedInputs) = case closeFunctionBlock FunctionClosureTarget
           { functionClosureSignatureResolver = resolve captured
           , functionClosureBlock = BlockClosureTarget
               { blockClosureDeclarationsResolver = resolve bodyDeclsScope
@@ -239,11 +229,10 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
           , functionClosureDomain = writtenDomain
           , functionClosureCodomain = writtenCodomain
           } of
-        Right (Just (closedSource, evalInputs)) -> (closedSource, evalInputs)
-        _ -> (unresolvedFunctionSource fallbackExpression, [])
-      implementation = EvaluatedFunction input output Nothing
-        (Just retainedSource) retainedInputs signatureSource
-        (Just prepare) (Just invoke) False Nothing Nothing
+        Right (Just (closedBody, evalInputs)) -> (closedBody, evalInputs)
+        _ -> (opaqueFunctionBodyIdentity, [])
+      implementation = EvaluatedFunction input output Nothing (Just prepare)
+        (CallableFunction bodyIdentity retainedInputs invoke False) Nothing
       functionValue = makeFunctionValue implementation
       validateExistentialPackage source = do
         rows <- argumentRows source
@@ -340,10 +329,7 @@ seedCallableValue evaluate installBody identity captured _resolving value
               (childEvaluationIdentity 0 (scopeEvaluationIdentity base)) base decls)
           prepare arg = Right (PreparedFunctionArgument arg arg mempty Nothing)
           invoke invocationIdentity callerActivation preparedCall = do
-            let callBodyCaptured = bodyResultScope
-                  { scopeActivation = callerActivation
-                  , scopeHandoff = Nothing
-                  }
+            let callBodyCaptured = withDetachedActivation callerActivation bodyResultScope
                 bodyIdentity = childEvaluationIdentity 0 invocationIdentity
                 bodySeed = enterScopeWithReceiver
                   bodyIdentity callerActivation
@@ -354,9 +340,8 @@ seedCallableValue evaluate installBody identity captured _resolving value
             val <- evaluate (childEvaluationIdentity 1 bodyIdentity) bodyScope [] result
             pure (EvaluatedFunctionInvocation (handoffScopeValue bodyScope val) Nothing)
       Right (makeFunctionValue (EvaluatedFunction
-        anyTypeValue anyTypeValue Nothing Nothing []
-        (unresolvedFunctionSource result)
-        (Just prepare) (Just invoke) False Nothing Nothing))
+        anyTypeValue anyTypeValue Nothing (Just prepare)
+        (DeclarationTemplateCallable Nothing invoke) Nothing))
   | otherwise = Right value
 
 applyFunction
@@ -368,16 +353,14 @@ applyFunction
       (InterpretedValue, Maybe InterpretedValue)
 applyFunction _identity _activation callable input
   | Just sig <- interpretedFunction callable
-  , isNothing (functionInvoke sig)
-  , isNothing (functionSource sig)
-  , Just attach <- functionAttachBlock sig
+  , FunctionSignature _ (Just attach) <- functionKind sig
   , Just block <- interpretedExpressionBlock input = do
       attached <- attach block
       pure (attached, Just callable)
   | Just sig <- interpretedFunction callable
-  , isNothing (functionInvoke sig)
-  , isNothing (functionSource sig)
-  , Just body <- interpretedFunctionBody input =
+  , FunctionSignature _ Nothing <- functionKind sig
+  , Just body <- interpretedFunctionBody input
+  , CallableFunction bodyId bodyInputs bodyInvoke _ <- functionKind body =
       let composedPrepare = case (functionPrepare sig, functionPrepare body) of
             (Just prepSig, Just prepBody) -> Just $ \arg -> do
               sigArg <- prepSig arg
@@ -393,15 +376,9 @@ applyFunction _identity _activation callable input
             { functionDomain = functionDomain sig
             , functionCodomain = functionCodomain sig
             , functionSyntax = functionSyntax sig
-            , functionSource =
-                applyFunctionSource (functionSignatureSource sig) <$> functionSource body
-            , functionSourceInputs = functionSourceInputs body
-            , functionSignatureSource = functionSignatureSource sig
             , functionPrepare = composedPrepare
-            , functionInvoke = functionInvoke body
-            , functionValidatesResult = True
+            , functionKind = CallableFunction bodyId bodyInputs bodyInvoke True
             , functionDependentSum = maybe (functionDependentSum sig) Just (functionDependentSum body)
-            , functionAttachBlock = Nothing
             }
           withInverse = maybe combined (`withFunctionInverse` combined)
             (interpretedFunctionInverse input)
@@ -409,7 +386,7 @@ applyFunction _identity _activation callable input
 applyFunction identity activation callable input =
   case selectFunctionCandidate preparations of
     Right (function, preparedCall)
-      | Just invoke <- functionInvoke function -> do
+      | Just invoke <- functionInvoker function -> do
         invocation <- invoke identity activation preparedCall
         let value = functionInvocationValue invocation
         (result, contract) <- if functionValidatesResult function

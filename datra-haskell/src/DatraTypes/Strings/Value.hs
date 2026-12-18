@@ -40,7 +40,6 @@ import DatraOrdinal
   , naturalsBelow
   , omegaPower
   )
-import DatraTypes.FunctionSource (parseNaturalFunctionSource)
 import DatraTypes.Strings.Internal.Byte
   ( charSetNull
   , charSetToBytes
@@ -59,6 +58,7 @@ import Evaluation.Error
   , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretingError (..)
   )
+import Evaluation.Namespace (emptyDependentDeclarationFamily)
 import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import Evaluation.Value
 import MapOperators.AccessOperator (AccessError (..))
@@ -200,7 +200,7 @@ naturalLiteralTypeValue = stringFederationValue langNaturalLiteral
 parseNaturalFunctionBody :: InterpretedValue -> InterpretedValue
 parseNaturalFunctionBody naturalType =
   withFunctionInverse inverseProof
-    (makePrimitiveFunctionBody parseNaturalFunctionSource parseArgument)
+    (makePrimitiveFunctionBody ParseNaturalBody parseArgument)
   where
     parseArgument argument =
       case valueNonEmptyString argument >>= decodeCanonicalNatural of
@@ -210,7 +210,7 @@ parseNaturalFunctionBody naturalType =
       Right
         (FunctionInverseProved
           FunctionInverseEvidence
-            { inverseInsertionId = PrimitiveInsertionId ParseNaturalInsertionKey
+            { inverseInsertionId = PrimitiveInsertionId (PrimitiveFunctionInsertionKey ParseNaturalBody)
             , inverseCodomain = naturalType
             , inverseRecoverInput = \value -> case interpretedSemanticResult value of
                 CanonicalInteger number

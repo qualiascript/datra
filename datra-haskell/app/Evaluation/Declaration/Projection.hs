@@ -19,36 +19,30 @@ import Evaluation.Declaration
 import Evaluation.Expression.Template (requireTemplateOrdinalFamily)
 import Evaluation.Scope
   ( declarationGroupSkeletonLang
+  , declarationIsCanonicalValue
   , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationImplementation
-  , scopedDependentDeclarationIsCanonicalValue
   , scopedIdentifierBranches
   , sourceDeclarationFromBinding
   )
-import Evaluation.Scope.Lookup (selectDeclarationMemberInGroup)
+import Evaluation.Scope.Lookup (SelectMember, selectDeclarationMemberInGroup)
 import Numeric.Natural (Natural)
 
 declarationFamily
-  :: (ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> String
-       -> Either InterpretingError (Maybe (Either InterpretingError NamedMember)))
+  :: SelectMember
   -> (ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> DeclarationFamilyEnumeration)
   -> DeclarationGroup
   -> DependentDeclarationFamily
 declarationFamily select project group =
-  DependentDeclarationFamily (Just group) namespace enumeration
+  declarationGroupFamily group namespace enumeration
   where
     entries = declarationGroupEntries group
-    projections = map (uncurry project) entries
-    namespace = NamedNamespace (declarationGroupSkeletonLang group) selectMember
+    namespace = namedNamespaceFromSelector (declarationGroupSkeletonLang group) selectMember
     selectMember name = fmap snd <$> selectDeclarationMemberInGroup
       (\declaration admitted -> select declaration admitted name)
       name
       group
-    enumeration =
-      DeclarationFamilyEnumeration
-        (appendOrdinalMemberProjections <$> traverse familyCollectionProjection projections)
-        (appendOrdinalMemberAvailability (map familyOrdinalProjection projections))
-      <$ NonEmpty.nonEmpty entries
+    enumeration = combineDeclarationFamilyEnumerations (map (uncurry project) entries)
 
 -- | Build a finite descriptor collection and an independent ordinal view.
 -- Their shared branch preparation is demanded only by the view in use.
@@ -60,31 +54,27 @@ sourceDeclarationProjections
   -> (Natural -> String -> PreparedDependentDeclaration -> [InterpretedValue] -> Either InterpretingError NamedMember)
   -> DeclarationFamilyEnumeration
 sourceDeclarationProjections familyScope canonical branchEntries describe evaluateMember =
-  DeclarationFamilyEnumeration
-    { familyCollectionProjection = if canonical
-        then ordinal >>= id
-        else Right (declarationDescriptorProjection branchEntries describe)
-    , familyOrdinalProjection = ordinal
-    }
+  makeDeclarationFamilyEnumeration
+    (if canonical
+      then ordinal >>= requireOrdinalAvailable
+      else Right (declarationDescriptorProjection branchEntries describe))
+    ordinal
   where
-    ordinal = appendOrdinalMemberAvailability
+    ordinal = appendOrdinalAvailability
       [ branchProjection (slotOffset branchSlot) <$> preparedBranch
       | (branchSlot, (_, preparedBranch)) <- indexedSlots branchEntries
       ]
     branchProjection branchOrdinal branch =
       case branch of
         LiteralDeclarationBranch literal ->
-          Right
-            (OrdinalMemberProjection (finiteOrdinal 1) $ \position ->
-              if position == finiteOrdinal 0
-                then Just <$> evaluateMember branchOrdinal (Strings.nonEmptyStringToText literal) branch []
-                else Right Nothing)
+          ordinalAvailable $ singletonOrdinalProjection
+            (evaluateMember branchOrdinal (Strings.nonEmptyStringToText literal) branch [])
         ParameterizedDeclarationBranch _ template ->
           case requireTemplateOrdinalFamily familyScope template of
-            Left failure -> Left failure
-            Right family -> Right
-              (OrdinalMemberProjection (ordinalIndexedProductOrderType family)
-                (memberAt branchOrdinal branch family))
+            Left failure -> ordinalUnavailable failure
+            Right family -> ordinalAvailable $
+              ordinalProjection (ordinalIndexedProductOrderType family)
+                (memberAt branchOrdinal branch family)
     memberAt branchOrdinal branch family position =
       ordinalIndexedProductValuesAt family position >>= traverse (evaluateAt branchOrdinal branch)
     evaluateAt branchOrdinal branch values = do
@@ -95,7 +85,7 @@ declarationDescriptorProjection
   :: [(Expression, Either InterpretingError PreparedDependentDeclaration)]
   -> (Natural -> String -> Expression -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
   -> OrdinalMemberProjection
-declarationDescriptorProjection branches describe = OrdinalMemberProjection
+declarationDescriptorProjection branches describe = ordinalProjection
   (finiteOrdinal (fromIntegral (length branches))) memberAt
   where
     memberAt position = case naturalAtOrdinal position of
@@ -118,11 +108,11 @@ dependentDeclarationProjections evaluate resolving scoped admitted =
     BoundEvaluatedValue names value ->
       case Strings.nonEmptyLangSingleLiteral names of
         Just _ -> evaluatedProjections (InterpretedDependentDeclarationValue value)
-        Nothing -> DeclarationFamilyEnumeration unavailable unavailable
-    ContextualSurfaceBinding _ _ -> DeclarationFamilyEnumeration unavailable unavailable
+        Nothing -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
+    ContextualBinding {} -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
     SourceDependentDeclarationImplementation implementation -> sourceProjections implementation
     BoundDeclarationSyntax _ _ implementation -> sourceProjections implementation
-    DeclarationCaptureParameter -> DeclarationFamilyEnumeration unavailable unavailable
+    DeclarationCaptureParameter -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
   where
     writtenBranches = scopedIdentifierBranches scoped
     branchEntries = zipWith
@@ -134,16 +124,15 @@ dependentDeclarationProjections evaluate resolving scoped admitted =
             (declarationDescriptorProjection branchEntries (\branchOrdinal name _ branch ->
               NamedMember name <$> evaluatePreparedValueBranch evaluate resolving scoped admitted
                 branchOrdinal branch implementation))
-      in DeclarationFamilyEnumeration descriptors (Right <$> descriptors)
+      in makeDeclarationFamilyEnumeration descriptors (ordinalAvailable <$> descriptors)
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
-    unavailable = Left AmbiguousStringTemplate
     branches = case admitted of
       Just evidence -> declarationPreparedBranches evidence
       Nothing -> map (prepareDependentDeclarationBranch evaluate familyCaptured resolving) writtenBranches
 
     sourceProjections implementation = sourceDeclarationProjections
       familyCaptured
-      (scopedDependentDeclarationIsCanonicalValue scoped)
+      (declarationIsCanonicalValue scoped)
       branchEntries
       describe evaluateMember
       where

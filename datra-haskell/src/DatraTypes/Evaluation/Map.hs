@@ -19,6 +19,10 @@ import Evaluation.Federation
   ( decideFederationConcatenation
   , requireFederationDecision
   )
+import Evaluation.Namespace
+  ( appendDependentDeclarationFamilies
+  , emptyDependentDeclarationFamily
+  )
 import Evaluation.Range
   ( canonicalizeRanges
   , concatenateRangeCapability

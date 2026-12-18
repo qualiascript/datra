@@ -5,7 +5,7 @@
 -- non-empty spans, preventing domain mixups and centralizing safe indexing.
 module DatraLanguage.SlotIndex
   ( SlotIndex, SlotSpan, zeroSlot, nextSlot, prevSlot, advanceSlot, slotOffset, slotDelta
-  , slotFromNatural, slotFromInteger, slotAt
+  , slotFromNatural, slotFromInteger
   , slotSpanStart, slotSpanEnd, makeSlotSpan, slotSpanCovers, subSlotSpan
   , indexedSlots, listSlotAt, matchingSlotIndices
   ) where
@@ -50,9 +50,6 @@ slotFromInteger :: Integer -> Maybe (SlotIndex tag)
 slotFromInteger n
   | n < 0 || n > toInteger (maxBound :: Int) = Nothing
   | otherwise = Just (SlotIndex (fromIntegral n))
-
-slotAt :: SlotIndex tag -> [a] -> Maybe a
-slotAt (SlotIndex n) = listSlotAt n
 
 slotDelta :: SlotIndex tag -> SlotIndex tag -> Maybe Int
 slotDelta (SlotIndex start) (SlotIndex end)

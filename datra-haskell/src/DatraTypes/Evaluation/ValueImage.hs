@@ -983,8 +983,8 @@ insertionsProveDisjoint
     (PrimitiveInsertionId (SuperEllipsisRangeInsertionKey p2 k2)) =
   p1 /= p2 || k1 /= k2
 insertionsProveDisjoint
-    (PrimitiveInsertionId (IntegerRangeInsertionKey k1))
-    (PrimitiveInsertionId (IntegerRangeInsertionKey k2)) =
+    (PrimitiveInsertionId (PrimitiveFunctionInsertionKey (IntegerRangeBody k1)))
+    (PrimitiveInsertionId (PrimitiveFunctionInsertionKey (IntegerRangeBody k2))) =
   k1 /= k2
 insertionsProveDisjoint _ _ = False
 

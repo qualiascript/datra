@@ -27,6 +27,12 @@ import DatraTypes.Strings.Internal.Lang
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import Evaluation.Identifier (identifierTypeValue)
 import Evaluation.Map (concatenateValues)
+import Evaluation.Namespace
+  ( singletonNamedNamespace
+  , specifyDependentDeclarationFamily
+  , unionDependentDeclarationFamilies
+  , valueDeclarationFamily
+  )
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision
 import Evaluation.Value

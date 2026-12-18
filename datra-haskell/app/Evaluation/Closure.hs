@@ -37,10 +37,10 @@ import DatraLanguage.Scoping
   )
 import DatraTypes
   ( EvaluatedExpressionBlockClosure (..)
-  , FunctionSource
+  , FunctionBodyIdentity
   , NonEmptyStringLang
   , identifierMember
-  , makeBlockFunctionSource
+  , makeClosedBlockBody
   , makeExpressionBlock
   , simpleIdentifierNameLang
   )
@@ -92,7 +92,7 @@ type CloseM effect = ReaderT (ClosureEnv effect) (StateT ClosureState effect)
 closeFunctionBlock
   :: Monad effect
   => FunctionClosureTarget effect
-  -> effect (Maybe (FunctionSource, [ScopedDependentDeclaration]))
+  -> effect (Maybe (FunctionBodyIdentity, [ScopedDependentDeclaration]))
 closeFunctionBlock target = do
   ((closedDomain, closedCodomain, closedEntries, closedResult), finalState) <-
     runStateT (runReaderT closeParts initialEnv) emptyClosureState
@@ -105,11 +105,11 @@ closeFunctionBlock target = do
               closedEntries
               closedResult
             closedSignature = FunctionTypeExpression closedDomain closedCodomain
-            source = makeBlockFunctionSource
+            bodyIdentity = makeClosedBlockBody
               (closureSelfReferenced finalState)
               closedSignature
               closedBlock
-        in Just (source, closureEvaluatedInputs finalState)
+        in Just (bodyIdentity, closureEvaluatedInputs finalState)
   where
     blockTarget = functionClosureBlock target
     initialEnv = ClosureEnv

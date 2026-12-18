@@ -26,6 +26,7 @@ import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOcc
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Scope
   ( cachedPreparedDeclarationBranch
+  , declarationIsShadowProtected
   , openedDeclarationProviderAt
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
@@ -34,7 +35,6 @@ import Evaluation.Scope
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationEvaluatedImplementation
-  , scopedDependentDeclarationIsDefinition
   , scopedDependentDeclarationScope
   , scopedDependentDeclarationValue
   )
@@ -66,7 +66,7 @@ scopeClosureResolver evaluate resolving select scope = Resolver
       | Just (InterpretedDependentDeclarationValue _) <-
           scopedDependentDeclarationEvaluatedImplementation scoped =
           Just (EvaluatedDependency scoped)
-      | scopedDependentDeclarationIsDefinition scoped = Just DefinitionReference
+      | declarationIsShadowProtected scoped = Just DefinitionReference
       | otherwise = Nothing
 
     classifyCaptures reference captures = do

@@ -18,15 +18,14 @@ import DatraTypes
 import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.Scope
-  ( DeclarationGroup (UncheckedDeclarations)
-  , DeclarationLayerImportPolicy (PreferentialImport)
-  , DeclarationOccurrence (..)
-  , Scope (..)
+  ( DeclarationOccurrence (..)
+  , Scope
   )
 import Evaluation.Closure (BlockClosureTarget (..), closeExpressionBlockWith)
 import Evaluation.Scope
-  ( extendImportedDependentDeclarations
+  ( extendClosedBlockInputs
   , handoffScopeValue
+  , rebindScopeActivation
   , reserveDeclarationOccurrences
   , scopeEvaluationIdentity
   )
@@ -155,8 +154,7 @@ replayClosedBlockScope identity scope closure =
     (expressionBlockCapturedDeclarations (blockClosureSource closure))
   where
     isolated = isolateContextualScope (blockClosureProviders closure) scope
-    closedInputs = extendImportedDependentDeclarations PreferentialImport
-      (UncheckedDeclarations (blockClosureInputs closure)) isolated
+    closedInputs = extendClosedBlockInputs (blockClosureInputs closure) isolated
 
 -- | Resolve an 'EvaluatedExpressionBlock' to its execution scopes and body,
 -- preferring its live origin in the same scope and falling back to closed-block
@@ -200,10 +198,7 @@ executeExpressionBlockAt
 executeExpressionBlockAt interpret installBody
     identity scope resolving evaluatedBlock = do
   resolved <- resolveExpressionBlock (childEvaluationIdentity 0 identity) scope evaluatedBlock
-  let liveBase = (resolvedBlockResultScope resolved)
-        { scopeActivation = scopeActivation scope
-        , scopeHandoff = scopeHandoff scope
-        }
+  let liveBase = rebindScopeActivation scope (resolvedBlockResultScope resolved)
   completed <- installBody
     (childEvaluationIdentity 1 identity) liveBase resolving
     (resolvedBlockDeclarations resolved)

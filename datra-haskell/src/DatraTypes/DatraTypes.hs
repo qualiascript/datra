@@ -25,20 +25,24 @@ module DatraTypes
   , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
-  , ClosedExpression
-  , makeClosedExpression
-  , closedExpressionCapturedDeclarations
-  , closedExpressionBody
-  , FunctionSource
-  , makeFunctionSource
-  , makeBlockFunctionSource
-  , contextualFunctionSource
-  , functionSourceContextual
-  , applyFunctionSource
-  , specifyFunctionSource
-  , functionSourceClosedExpression
-  , functionSourceClosedBlock
+  , PrimitiveFunctionBodyKind (..)
+  , FunctionBodyIdentity
+  , makeClosedBlockBody
+  , makePrimitiveFunctionBodyIdentity
+  , opaqueFunctionBodyIdentity
+  , functionBodyClosedBlock
+  , functionBodyHasEqualityEvidence
+  , FunctionInvoker
+  , FunctionKind (..)
   , EvaluatedFunction (..)
+  , functionIsValue
+  , functionIsSignature
+  , functionInvoker
+  , functionValidatesResult
+  , functionBodyIdentity
+  , functionClosedBlock
+  , functionHasEqualityEvidence
+  , functionSignatureExpression
   , CompiledTemplateResult
   , NonEmptyStringLang
   , NativeDeclarationHook (..)
@@ -154,6 +158,7 @@ module DatraTypes
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
+  , clearDeclarationCanonicalEvidence
   , DisjointnessDecision (..)
   , decideFederationDisjointness
   , interpretedCanonicalValueWitness
@@ -195,25 +200,46 @@ module DatraTypes
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
-  , NamedNamespace (..)
-  , OrdinalMemberProjection (..)
-  , DeclarationFamilyEnumeration (..)
-  , DependentDeclarationFamily (..)
+  , LazyMember (demandNamedMember)
+  , lazyMember
+  , mapLazyMember
+  , NamedNamespace
+  , OrdinalMemberProjection
+  , OrdinalAvailability
+  , DeclarationFamilyEnumeration
+  , DependentDeclarationFamily
   , makeDependentDeclarationBranchValue
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
   , emptyNamedNamespace
+  , singletonNamedNamespace
+  , namedNamespaceFromSelector
+  , mapNamedNamespace
+  , selectNamedNamespaceMember
+  , namedNamespaceIsEmpty
+  , namedNamespaceMatchingKeys
+  , appendNamedNamespaces
+  , unionNamedNamespaces
+  , ordinalProjection
+  , singletonOrdinalProjection
+  , ordinalAvailable
+  , ordinalUnavailable
+  , requireOrdinalAvailable
+  , appendOrdinalAvailability
+  , makeDeclarationFamilyEnumeration
+  , unavailableDeclarationFamilyEnumeration
+  , combineDeclarationFamilyEnumerations
   , emptyDependentDeclarationFamily
   , valueDeclarationFamily
-  , singletonNamedNamespace
-  , appendNamedNamespaces
+  , declarationGroupFamily
+  , indexedDeclarationFamily
+  , dependentDeclarationFamilyDeclarations
+  , dependentDeclarationFamilyNamespace
+  , dependentDeclarationFamilyEnumeration
+  , mapDependentDeclarationFamily
   , appendDependentDeclarationFamilies
-  , unionNamedNamespaces
   , unionDependentDeclarationFamilies
-  , emptyOrdinalMemberProjection
-  , appendOrdinalMemberProjections
-  , appendOrdinalMemberAvailability
-  , coalizePreferredEnumeration
+  , coalizeDependentDeclarationFamily
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
@@ -520,24 +546,7 @@ import Evaluation.Presentation
   , renderValuePresentation
   )
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
-import DatraTypes.ClosedExpression
-  ( ClosedExpression
-  , makeClosedExpression
-  , closedExpressionCapturedDeclarations
-  , closedExpressionBody
-  )
-import DatraTypes.FunctionSource
-  ( FunctionSource
-  , makeFunctionSource
-  , makeBlockFunctionSource
-  , integerRangeFunctionSource
-  , contextualFunctionSource
-  , functionSourceContextual
-  , applyFunctionSource
-  , specifyFunctionSource
-  , functionSourceClosedExpression
-  , functionSourceClosedBlock
-  )
+import Evaluation.Namespace
 import Evaluation.TypeFamily.DeclarationExpression (declarationModifierFunctionBody)
 import DatraTypes.ExpressionBlock
   ( ExpressionBlock
@@ -707,7 +716,24 @@ import Evaluation.Value
   , MatchedNamedBinding (..)
   , MatchedArgumentBindings (..)
   , PreparedFunctionArgument (..)
+  , PrimitiveFunctionBodyKind (..)
+  , FunctionBodyIdentity
+  , makeClosedBlockBody
+  , makePrimitiveFunctionBodyIdentity
+  , opaqueFunctionBodyIdentity
+  , functionBodyClosedBlock
+  , functionBodyHasEqualityEvidence
+  , FunctionInvoker
+  , FunctionKind (..)
   , EvaluatedFunction (..)
+  , functionIsValue
+  , functionIsSignature
+  , functionInvoker
+  , functionValidatesResult
+  , functionBodyIdentity
+  , functionClosedBlock
+  , functionHasEqualityEvidence
+  , functionSignatureExpression
   , CompiledTemplateResult
   , NonEmptyStringLang
   , EvaluatedFunctionInvocation (..)
@@ -781,29 +807,14 @@ import Evaluation.Value
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
+  , clearDeclarationCanonicalEvidence
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
-  , NamedNamespace (..)
-  , OrdinalMemberProjection (..)
-  , DeclarationFamilyEnumeration (..)
-  , DependentDeclarationFamily (..)
   , makeDependentDeclarationBranchValue
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
-  , emptyNamedNamespace
-  , emptyDependentDeclarationFamily
-  , valueDeclarationFamily
-  , singletonNamedNamespace
-  , appendNamedNamespaces
-  , appendDependentDeclarationFamilies
-  , unionNamedNamespaces
-  , unionDependentDeclarationFamilies
-  , emptyOrdinalMemberProjection
-  , appendOrdinalMemberProjections
-  , appendOrdinalMemberAvailability
-  , coalizePreferredEnumeration
   , EvaluationIdentity
   , rootEvaluationIdentity
   , hostEvaluationIdentity
@@ -912,7 +923,7 @@ data RangeDirectionTokens = RangeDirectionTokens
 integerRangeFunctionBody :: RangeDirectionTokens -> IntegerRangeKind -> InterpretedValue
 integerRangeFunctionBody tokens kind =
   withFunctionInverse inverseProof
-    (makePrimitiveFunctionBody (integerRangeFunctionSource kind) applyRange)
+    (makePrimitiveFunctionBody (IntegerRangeBody kind) applyRange)
   where
     applyRange argument = case extractRangeInputs argument of
       Just (origin, second) ->
@@ -932,7 +943,7 @@ integerRangeFunctionBody tokens kind =
     endpointValue (IntegerRangeDirectional RangeUpwards) = rangeUpwardsDirection tokens
     endpointValue (IntegerRangeDirectional RangeDownwards) = rangeDownwardsDirection tokens
     inverseProof = Right (FunctionInverseProved FunctionInverseEvidence
-      { inverseInsertionId = PrimitiveInsertionId (IntegerRangeInsertionKey kind)
+      { inverseInsertionId = PrimitiveInsertionId (PrimitiveFunctionInsertionKey (IntegerRangeBody kind))
       , inverseCodomain = rangePrimitiveTypeValue kind
       , inverseRecoverInput = \probe -> case recoverIntegerLimitRange kind probe of
           Nothing -> Right DecisionRefuted
@@ -1016,12 +1027,11 @@ streamTypeValue elementType = value
             selected
         checkedView = case interpretedDependentDeclarationFamily sourceView of
           Just sourceFamily ->
-            let sourceNs = dependentDeclarationFamilyNamespace sourceFamily
-                checkedNs = NamedNamespace (namedNamespaceKeyDomain sourceNs) $ \key ->
-                  fmap (fmap (\demand -> demand >>= \(NamedMember k v) ->
-                    NamedMember k <$> specifyDependentSumElement v elementType))
-                    (namedNamespaceSelectMember sourceNs key)
-            in withDependentDeclarationFamily (valueDeclarationFamily checkedNs) checkedMap
+            withDependentDeclarationFamily
+              (mapDependentDeclarationFamily
+                (\(NamedMember k v) -> Just . NamedMember k <$> specifyDependentSumElement v elementType)
+                sourceFamily)
+              checkedMap
           Nothing -> checkedMap
 
 -- | Recursive homogeneous collections retain each original value after type
@@ -1047,28 +1057,9 @@ specifyDependentSumElement source target =
   where
     namedFields schema value = case map fst (argumentSchemaBindings schema) of
       [] -> Nothing
-      names -> Just (familyFor names (interpretedMap value))
-
-    familyFor names values =
-      DependentDeclarationFamily Nothing ns (Just enumeration)
-      where
-        orderType = finiteOrdinal (fromIntegral (length names))
-        domain = Strings.langUnion (map (Strings.nonEmptyLangToLang . binderNameLanguage) names)
-        memberAt position = case naturalAtOrdinal position >>= (`listSlotAt` names) of
-          Nothing -> Right Nothing
-          Just name -> fmap
-            (fmap (NamedMember (binderNameDiagnosticLabel name)))
-            (interpretedMapValueAtChecked values position)
-        projection = OrdinalMemberProjection orderType memberAt
-        enumeration = DeclarationFamilyEnumeration (Right projection) (Right (Right projection))
-        ns = NamedNamespace domain $ \key ->
-          case [idx | (idx, name) <- zip [0 ..] names, identifierMember key (binderNameLanguage name)] of
-            [] -> Right Nothing
-            [idx] -> Right $ Just $ do
-              val <- interpretedMapValueAtChecked values (finiteOrdinal idx)
-                >>= maybe (Left (UnknownIdentifier key)) Right
-              Right (NamedMember key val)
-            _ -> Left (OverlappingNames (NameOverlap (Just key) Nothing))
+      names -> Just (indexedDeclarationFamily
+        [(binderNameDiagnosticLabel name, binderNameLanguage name) | name <- names]
+        (interpretedMapValueAtChecked (interpretedMap value) . finiteOrdinal))
 
     structuralMapView value = do
       count <- maybe

@@ -22,7 +22,7 @@ import Control.Applicative ((<|>))
 import Control.Monad (foldM, unless, when)
 import Data.Either (isRight)
 import Data.List (find)
-import Data.Maybe (isNothing)
+import Data.Maybe (isJust, isNothing)
 import DatraLanguage.AST
   ( Expression (..)
   , GenericArgument (..)
@@ -39,7 +39,7 @@ import DatraTypes.FunctionType
   , functionTypeIdentifiers
   , genericBinders
   )
-import DatraTypes.Scope (DependentDeclarationBinding, Scope (..))
+import DatraTypes.Scope (DependentDeclarationBinding, Scope, scopeActivation)
 import Evaluation.Scope
   ( bindBinderName
   , bindParameterSlot
@@ -289,38 +289,17 @@ genericFunctionCoalizedMapView
         captured resolving selectedScope binder
       case interpretedDependentDeclarationFamily bound of
         Just sourceFamily
-          | Just sourceEnum <- dependentDeclarationFamilyEnumeration sourceFamily ->
-              let (mappedFamily, mappedEnum) = mapFamily selected binder remaining bound sourceFamily sourceEnum
-              in Just <$> coalizePreferredEnumeration mappedFamily mappedEnum
+          | isJust (dependentDeclarationFamilyEnumeration sourceFamily) ->
+              let mappedFamily = mapDependentDeclarationFamily
+                    (mapNamedMember selected binder remaining bound)
+                    sourceFamily
+              in coalizeDependentDeclarationFamily mappedFamily
         _ -> case ordinalIndexedValueFamily bound of
           Nothing -> pure Nothing
           Just family -> pure (Just (makeCheckedLazyMapValue
             (ordinalIndexedFamilyOrderType family)
             (\position -> ordinalIndexedFamilyValueAt family position >>= maybe (Right Nothing)
               (\witness -> build ((genericBinderPosition binder, witness) : selected) remaining))))
-
-    mapFamily selected binder remaining bound sourceFamily sourceEnum =
-      (DependentDeclarationFamily Nothing mappedNs (Just mappedEnum), mappedEnum)
-      where
-        sourceNs = dependentDeclarationFamilyNamespace sourceFamily
-        mappedNs = NamedNamespace (namedNamespaceKeyDomain sourceNs) $ \name -> do
-          matched <- namedNamespaceSelectMember sourceNs name
-          case matched of
-            Nothing -> Right Nothing
-            Just demandSource -> case demandSource >>= mapNamedMember selected binder remaining bound of
-              Left failure -> Right (Just (Left failure))
-              Right Nothing -> Right Nothing
-              Right (Just member) -> Right (Just (Right member))
-        mappedEnum = DeclarationFamilyEnumeration
-          (mapOrdinalProjection <$> familyCollectionProjection sourceEnum)
-          (fmap (fmap mapOrdinalProjection) (familyOrdinalProjection sourceEnum))
-        mapOrdinalProjection sourceOrdinal = OrdinalMemberProjection
-          (ordinalMemberOrderType sourceOrdinal)
-          (\position -> do
-            sourceMember <- ordinalMemberAt sourceOrdinal position
-            case sourceMember of
-              Nothing -> Right Nothing
-              Just member -> mapNamedMember selected binder remaining bound member)
 
     mapNamedMember selected binder remaining bound member = do
       witness <- case dependentSumElementType bound of

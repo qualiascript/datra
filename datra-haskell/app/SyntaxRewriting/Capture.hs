@@ -25,10 +25,10 @@ import StringInterpolation
   )
 import StringInterpolation.Matching (CaptureExtent (..))
 import DatraTypes.Scope
-  ( DependentDeclarationBinding (..), DependentDeclarationImplementation (..)
-  , Scope (scopeDependentDeclarationLayers) )
+  ( DependentDeclarationBinding (..), DependentDeclarationImplementation (..), Scope )
 import Evaluation.Scope
-  ( dependentDeclarationCandidates, extendDependentDeclarations, scopedDependentDeclarationImplementation )
+  ( extendDependentDeclarations, scopedDependentDeclarationImplementation )
+import Evaluation.Scope.Lookup (scopeNearestVisibleDeclaration)
 import SyntaxRewriting.Types (CapturePreparation (..))
 
 -- | Validate and normalize capture categories whose contracts are purely
@@ -88,13 +88,13 @@ bindDeclarationCaptureParameters declaration = extendDependentDeclarations
   ]
 
 -- | Detect a capture placeholder in the rewrite environment. A nearer
--- candidate shadows it for this structural observation.
+-- visible candidate shadows it for this structural observation.
 isDeclarationCaptureParameter :: Scope -> Expression -> Bool
 isDeclarationCaptureParameter scope expression = case expression of
   SyntaxBoundary inner -> isDeclarationCaptureParameter scope inner
   IdentifierReference (SimpleIdentifierString name) ->
-    case concatMap (dependentDeclarationCandidates name) (scopeDependentDeclarationLayers scope) of
-      candidate : _
+    case scopeNearestVisibleDeclaration name scope of
+      Just candidate
         | DeclarationCaptureParameter <- scopedDependentDeclarationImplementation candidate -> True
       _ -> False
   _ -> False

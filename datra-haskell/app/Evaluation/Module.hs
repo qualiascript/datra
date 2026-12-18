@@ -9,14 +9,15 @@ module Evaluation.Module
 import DatraTypes
 import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
-import DatraTypes.Scope
+import DatraTypes.Scope (Scope, declarationGroupEntries)
 import Evaluation.Expression
   ( executeExpressionBlockAt
   , executeExpressionInScopeAt
   , evaluateSingletonDeclarationValue
   )
 import Evaluation.Scope
-  ( extendImportedDependentDeclarations
+  ( extendPreferentialGroup
+  , retainPreparedModuleWrapper
   , scopedDeclarationGroupForValue
   )
 
@@ -24,13 +25,8 @@ installPreparedModules
   :: PreparedModules
   -> Scope
   -> Scope
-installPreparedModules (PreparedModules modules) base =
-  foldl install base modules
-  where
-    install scope prepared = extendImportedDependentDeclarations
-      PreferentialImport
-      (preparedModuleDeclarations prepared)
-      scope
+installPreparedModules (PreparedModules modules) =
+  flip (foldl (\scope prepared -> extendPreferentialGroup (preparedModuleDeclarations prepared) scope)) modules
 
 prepareModule
   :: ModuleImportMode
@@ -54,7 +50,7 @@ prepareModule mode base (ModuleSource path expression) = do
                 base [] block
           case mode of
             UnqualifiedModuleImport -> requireDeclarations prepared
-            QualifiedModuleImport -> pure (retainPreparedWrapper declarations declaration prepared)
+            QualifiedModuleImport -> pure (retainPreparedModuleWrapper declarations declaration prepared)
         Nothing -> fallbackDeclarations declarations
     _ -> fallbackDeclarations declarations
   pure PreparedModule
@@ -70,21 +66,3 @@ prepareModule mode base (ModuleSource path expression) = do
       QualifiedModuleImport -> Right declarations
       UnqualifiedModuleImport -> Left
         (ModuleEvaluationFailed ModuleRequiresIdentifierBinderFederation)
-
-retainPreparedWrapper
-  :: DeclarationGroup
-  -> ScopedDependentDeclaration
-  -> InterpretedValue
-  -> DeclarationGroup
-retainPreparedWrapper group declaration value = case group of
-  AdmittedDeclarations [(_, evidence)] ->
-    AdmittedDeclarations [(wrapper, evidence { declarationCanonicalEvidence = Nothing })]
-  _ -> UncheckedDeclarations [wrapper]
-  where
-    wrapper = declaration
-      { scopedDeclarationBinding = (scopedDeclarationBinding declaration)
-          { dependentDeclarationBindingImplementation =
-              EvaluatedDependentDeclarationImplementation
-                (InterpretedDependentDeclarationValue value)
-          }
-      }

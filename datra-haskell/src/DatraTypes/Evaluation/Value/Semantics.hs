@@ -11,7 +11,14 @@ module Evaluation.Value.Semantics
   , IntegerRangeDescription (..)
   , DependentArgumentIdentity (..)
   , identifierIdentitiesCompatible
-  , FunctionSource
+  , PrimitiveFunctionBodyKind (..)
+  , FunctionBodyIdentity
+  , makeClosedBlockBody
+  , makePrimitiveFunctionBodyIdentity
+  , opaqueFunctionBodyIdentity
+  , functionBodyClosedBlock
+  , functionBodyHasEqualityEvidence
+  , FunctionSemanticsIdentity (..)
   , ValueSemantics (..)
   , CanonicalResult (..)
   , canonicalResult
@@ -19,7 +26,6 @@ module Evaluation.Value.Semantics
   , decideCanonicalEquality
   ) where
 
-import DatraTypes.FunctionSource (FunctionSource, functionSourceHasEqualityEvidence)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraTypes.Strings.Internal.Lang
@@ -28,7 +34,13 @@ import DatraTypes.Strings.Internal.Lang
   , nonEmptyLangIsSubset
   )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
-import DatraLanguage.AST (DeclarationModifier, DependentDeclaration, Expression, IdentifierExpression)
+import DatraLanguage.AST
+  ( DeclarationModifier
+  , DependentDeclaration
+  , Expression
+  , IdentifierExpression
+  , normalizeExpression
+  )
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (IntegerRangeKind, PrimitiveType)
@@ -87,6 +99,52 @@ nameIdentityComparable identity = case identity of
   SourceIdentifierNameIdentity _ -> True
   OpaqueIdentifierNameIdentity -> False
 
+-- | Shared identity for primitive function bodies and their primitive
+-- insertion proofs.
+data PrimitiveFunctionBodyKind
+  = DeclarationModifierBody DeclarationModifier
+  | ParseNaturalBody
+  | IntegerRangeBody IntegerRangeKind
+  deriving (Eq, Ord, Show)
+
+-- | Opaque structural equality identity for concrete function values.
+data FunctionBodyIdentity
+  = ClosedBlockBody Bool Expression ExpressionBlock
+  | PrimitiveBody PrimitiveFunctionBodyKind
+  | OpaqueBody
+  deriving (Eq, Ord, Show)
+
+makeClosedBlockBody :: Bool -> Expression -> ExpressionBlock -> FunctionBodyIdentity
+makeClosedBlockBody selfRecursive signature =
+  ClosedBlockBody selfRecursive (normalizeExpression signature)
+
+makePrimitiveFunctionBodyIdentity :: PrimitiveFunctionBodyKind -> FunctionBodyIdentity
+makePrimitiveFunctionBodyIdentity = PrimitiveBody
+
+opaqueFunctionBodyIdentity :: FunctionBodyIdentity
+opaqueFunctionBodyIdentity = OpaqueBody
+
+functionBodyClosedBlock :: FunctionBodyIdentity -> Maybe (Bool, Expression, ExpressionBlock)
+functionBodyClosedBlock body = case body of
+  ClosedBlockBody selfRecursive signature block -> Just (selfRecursive, signature, block)
+  _ -> Nothing
+
+functionBodyHasEqualityEvidence :: FunctionBodyIdentity -> Bool
+functionBodyHasEqualityEvidence = (/= OpaqueBody)
+
+-- | Structural identity carried by 'FunctionSemantics' / 'CanonicalFunction'.
+data FunctionSemanticsIdentity
+  = FunctionSignatureIdentity Expression
+  | OpaqueSignatureIdentity
+  | FunctionBodySemanticsIdentity FunctionBodyIdentity
+  deriving (Eq, Ord, Show)
+
+functionSemanticsIdentityComparable :: FunctionSemanticsIdentity -> Bool
+functionSemanticsIdentityComparable identity = case identity of
+  FunctionSignatureIdentity _ -> True
+  OpaqueSignatureIdentity -> False
+  FunctionBodySemanticsIdentity body -> functionBodyHasEqualityEvidence body
+
 -- | Semantic provenance retained after existential Atlas witnesses have been
 -- erased. Evaluation modules inspect this structure and derive its canonical
 -- result directly; preferred presentations belong to @val@ and are not stored
@@ -100,9 +158,9 @@ data ValueSemantics
   | FunctionSemantics
       ValueSemantics
       ValueSemantics
-      (Maybe FunctionSource)
+      FunctionSemanticsIdentity
       (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)])
-  | FunctionBodySemantics FunctionSource
+  | FunctionBodySemantics PrimitiveFunctionBodyKind
   | ExpressionBlockSemantics
       ExpressionBlock
       (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)])
@@ -161,9 +219,9 @@ data CanonicalResult
   | CanonicalFunction
       CanonicalResult
       CanonicalResult
-      (Maybe FunctionSource)
+      FunctionSemanticsIdentity
       (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], CanonicalResult)])
-  | CanonicalFunctionBody FunctionSource
+  | CanonicalFunctionBody PrimitiveFunctionBodyKind
   | CanonicalExpressionBlock
       ExpressionBlock
       (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], CanonicalResult)])
@@ -225,12 +283,12 @@ decideCanonicalEquality left right
 canonicalResultComparable :: CanonicalResult -> Bool
 canonicalResultComparable value = case value of
   CanonicalOptionalPresent present -> comparable present
-  CanonicalFunction domain codomain source inputs ->
+  CanonicalFunction domain codomain identity inputs ->
     comparable domain
       && comparable codomain
-      && maybe True functionSourceHasEqualityEvidence source
+      && functionSemanticsIdentityComparable identity
       && maybe False (all (\(_, _, payload) -> comparable payload)) inputs
-  CanonicalFunctionBody source -> functionSourceHasEqualityEvidence source
+  CanonicalFunctionBody _ -> True
   CanonicalExpressionBlock _ inputs -> maybe False (all (\(_, _, payload) -> comparable payload)) inputs
   CanonicalUnresolvedExpressionBlock -> False
   CanonicalNativeDependentDeclarationBranch _ _ captures ->

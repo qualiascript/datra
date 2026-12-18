@@ -50,6 +50,7 @@ import Evaluation.Map (makeAtlasMap)
 import Evaluation.Numerical (integerLimitNameImage)
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Namespace (unionDependentDeclarationFamilies)
 import Evaluation.Value
 import IntegerRange.Interval
   ( IntegerInterval
@@ -555,12 +556,7 @@ makeDistinctUnion values =
     first : rest -> foldM makeEitherValue first rest
 
 argumentAlternatives :: InterpretedValue -> [InterpretedValue]
-argumentAlternatives value =
-  case interpretedForm value of
-    EitherForm alternatives ->
-      argumentAlternatives (evaluatedEitherLeft alternatives)
-        <> argumentAlternatives (evaluatedEitherRight alternatives)
-    _ -> [value]
+argumentAlternatives = NonEmpty.toList . eitherMembers
 
 rawEither :: InterpretedValue -> InterpretedValue -> InterpretedValue
 rawEither left right =

@@ -95,6 +95,7 @@ import Evaluation.Error
       , PrivateParameterCannotBeOptional
       )
   )
+import Evaluation.Namespace (singletonNamedNamespace, valueDeclarationFamily)
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
 
