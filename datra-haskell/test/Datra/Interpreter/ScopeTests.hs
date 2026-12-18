@@ -135,8 +135,8 @@ import Test.Tasty.HUnit
   , testCase
   )
 
-scopeTests :: TestTree
-scopeTests =
+scopeTests :: StandardLibraryScope -> TestTree
+scopeTests stdScope =
   testGroup "lexical scope"
     [ scopeProtectionTests
     , partBStandaloneTests
@@ -429,6 +429,11 @@ scopeTests =
             (SourceEvaluationFailure OperationHasNoEffect)
         ]
     ]
+  where
+    expressionCase = expressionCaseIn stdScope
+    expressionFailureCase = expressionFailureCaseIn stdScope
+    programCase = programCaseIn stdScope
+    programFailureCase = programFailureCaseIn stdScope
 
 withExpressionTests :: TestTree
 withExpressionTests = testGroup "structural with strict imports"

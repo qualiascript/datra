@@ -1,3 +1,4 @@
+{-# LANGUAGE ImplicitParams #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE PostfixOperators #-}
@@ -13,7 +14,8 @@ import Datra.Interpreter.ScopeTests (scopeTests)
 import Datra.Interpreter.StandardLibraryTests (standardLibraryTests)
 import Datra.Interpreter.ValInjectivityTests (valInjectivityTests)
 import Datra.TestSupport
-  ( evaluateClosedExpression
+  ( StandardLibraryScope
+  , evaluateClosedExpression
   , evaluateClosedLocatedExpression
   , evaluateClosedWithDeclarations
   , evaluateWithModules
@@ -21,8 +23,10 @@ import Datra.TestSupport
   , hostDoExpression
   , hostBinding
   , hostScope
+  , loadStandardLibraryScope
+  , parseSourceIn
   , renderInterpretedValue
-  , runProgram
+  , runProgramIn
   , templateLiteral
   , testAnyExpr
   , testBoolExpr
@@ -82,11 +86,6 @@ import DatraTypes
   )
 import DatraTypes qualified as Types
 import DatraTypes.Strings qualified as Strings
-import Interpreting.Source
-  ( StandardLibraryVisibility (AllStandardLibrary)
-  , emptyPreparedModules
-  , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-  )
 import DatraTypes.Module
   ( PreparedModules (..)
   )
@@ -116,7 +115,6 @@ import DatraLanguage.Diagnostics
   ( DatraError (DatraError)
   , Located (Located)
   , atSourceSpan
-  , locatedValue
   , SourcePosition (SourcePosition)
   , SourceSpan (SourceSpan)
   , withoutSourceSpan
@@ -146,13 +144,16 @@ import Test.Tasty.Hedgehog (testProperty)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 
 main :: IO ()
-main = defaultMain testTree
+main = do
+  stdScope <- loadStandardLibraryScope
+  let ?stdScope = stdScope
+  defaultMain (testTree stdScope)
 
 renderParseFailure :: ParseFailure -> String
 renderParseFailure = renderDatraError English . withoutSourceSpan
 
-testTree :: TestTree
-testTree =
+testTree :: (?stdScope :: StandardLibraryScope) => StandardLibraryScope -> TestTree
+testTree stdScope =
   testGroup "Datra interpreter"
     [ testGroup "examples"
         [ testCase "literals and arithmetic" testLiteralsAndArithmetic
@@ -219,13 +220,13 @@ testTree =
         , testCase "located rejection" testLocatedRejection
         ]
     , closureCollectorTests
-    , functionTests
-    , datraTypeLawTests
-    , integrationTests
-    , scopeTests
+    , functionTests stdScope
+    , datraTypeLawTests stdScope
+    , integrationTests stdScope
+    , scopeTests stdScope
     , valInjectivityTests
-        , overloadTests
-    , standardLibraryTests
+    , overloadTests stdScope
+    , standardLibraryTests stdScope
     , testGroup "properties"
         [ testProperty "natural addition agrees with Haskell" propNaturalAddition
         , testProperty "natural multiplication agrees with Haskell" propNaturalMultiplication
@@ -620,7 +621,7 @@ requireOrdinalLibraryModules = do
       ("could not load the ordinal library: " <> show failure)
     Right modules -> pure modules
 
-expectSourceValue :: String -> String -> (InterpretedValue -> IO ()) -> IO ()
+expectSourceValue :: (?stdScope :: StandardLibraryScope) => String -> String -> (InterpretedValue -> IO ()) -> IO ()
 expectSourceValue label source check = do
   parsed <- parseProductionSource ("(" <> source <> "\n)")
   case parsed of
@@ -629,7 +630,8 @@ expectSourceValue label source check = do
     Right expressionValue -> expectValue label expressionValue check
 
 expectSourceRejection
-  :: String
+  :: (?stdScope :: StandardLibraryScope)
+  => String
   -> String
   -> (InterpretingError -> Bool)
   -> IO ()
@@ -879,7 +881,7 @@ testLiteralsAndArithmetic = do
       (renderInterpretedValue value == "Infinity")
   testRemainingLiterals
 
-testArgumentativeMaps :: IO ()
+testArgumentativeMaps :: (?stdScope :: StandardLibraryScope) => IO ()
 testArgumentativeMaps = do
   mapM_ (\source -> expectSourceValue source source $ \value ->
     assert "argumentative-map relation holds" (renderInterpretedValue value == "true"))
@@ -983,7 +985,7 @@ testArgumentativeMaps = do
         == "{b : 8; b : 2} ~> {a? : " <> sourceNatType
           <> "; b? : " <> sourceNatType <> "}")
 
-testArgumentativeMapConcatenation :: IO ()
+testArgumentativeMapConcatenation :: (?stdScope :: StandardLibraryScope) => IO ()
 testArgumentativeMapConcatenation = do
   let source = "x : 3, {b : 8; 2}"
       target = "x : 3, {a? : Nat := 2; b? : Nat}"
@@ -1032,7 +1034,7 @@ testArgumentativeMapConcatenation = do
     , source <> " ~> x : 3, (b : Nat; Nat)"
     ]
 
-testArgumentativeMapTemplates :: IO ()
+testArgumentativeMapTemplates :: (?stdScope :: StandardLibraryScope) => IO ()
 testArgumentativeMapTemplates = do
   let template = "\"%({a? : Nat; b? : Nat})\""
   mapM_ (\member -> expectSourceValue "template accepts an argument ordering"
@@ -1073,7 +1075,7 @@ testArgumentativeMapTemplates = do
       assert "written order determines required-name template slots"
         (renderInterpretedValue value == "true")
 
-testDo :: IO ()
+testDo :: (?stdScope :: StandardLibraryScope) => IO ()
 testDo = do
   expectSourceValue "retained block canonicalizes strict quoted access"
     "do $\"value with spaces\" := 5; yield this.$\"value with spaces\" + 1" $ \value -> do
@@ -1145,7 +1147,7 @@ testDo = do
     , "(do T := Nat yield {b : 8; 2} ~> {a? : T := 2; b? : T}) of {b? : Int; a? : Int}"
     ]
 
-testCanonicalTypes :: IO ()
+testCanonicalTypes :: (?stdScope :: StandardLibraryScope) => IO ()
 testCanonicalTypes = do
   mapM_ expectCanonicalType
     [ "Any"
@@ -1185,7 +1187,7 @@ testCanonicalTypes = do
             (source <> " canonical conversion was rejected: " <> show rejection)
           Right _ -> pure ()
 
-testDoRejections :: IO ()
+testDoRejections :: (?stdScope :: StandardLibraryScope) => IO ()
 testDoRejections = do
   mapM_ (\source -> expectSourceRejection source source
     (\case OverlappingBindings "a" -> True; _ -> False))
@@ -1215,7 +1217,7 @@ testDoRejections = do
   expectSourceRejection "let rejects an annotated assignment"
     "do let a : Nat := \"bad\" yield 11" (== OperationHasNoEffect)
 
-testEvalBackedKeywords :: IO ()
+testEvalBackedKeywords :: (?stdScope :: StandardLibraryScope) => IO ()
 testEvalBackedKeywords = do
   mapM_ (\(source, expected) -> expectSourceValue source source $ \value ->
     assert (source <> " rendered as " <> renderInterpretedValue value)
@@ -1290,7 +1292,7 @@ testSlotOrdinalDistinctness = do
       Right _ -> True
       Left _ -> False)
 
-testGenericProductOrdinalIndexing :: IO ()
+testGenericProductOrdinalIndexing :: (?stdScope :: StandardLibraryScope) => IO ()
 testGenericProductOrdinalIndexing = do
   expectSourceValue
       "two natural coordinates"
@@ -1350,7 +1352,7 @@ testGenericProductOrdinalIndexing = do
               == finiteOrdinal 0
           )
 
-testStringTemplates :: IO ()
+testStringTemplates :: (?stdScope :: StandardLibraryScope) => IO ()
 testStringTemplates = do
   expectSourceValue
       "Int template excludes Infinity"
@@ -1767,9 +1769,9 @@ testStringTemplates = do
       Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
       _ -> False)
 
-testLookupFoliageTraversal :: IO ()
-testLookupFoliageTraversal = do
-  result <- runProgram (unlines
+testLookupFoliageTraversal :: (?stdScope :: StandardLibraryScope) => IO ()
+testLookupFoliageTraversal =
+  case runProgramIn ?stdScope (unlines
       [ "$\"cell2.0\" := 20"
       , "$\"cell0.2\" := 2"
       , "$\"cell1.1\" := 11"
@@ -1779,8 +1781,7 @@ testLookupFoliageTraversal = do
       , "rows := ~\"cell%Nat.%Nat\""
       , "yield (rows[0].key; rows[1].key; rows[2].key; "
           <> "rows[3].key; rows[4].key; rows[5].key)"
-      ])
-  case result of
+      ]) of
     Left failure -> assertFailure
       ("transfinite lookup failed: " <> show failure)
     Right value -> assertEqual
@@ -2356,7 +2357,7 @@ testTransfiniteTemplateLookup = do
     Left failure -> assertFailure ("unexpected adjacent capture failure: " <> show failure)
     Right _ -> assertFailure "adjacent open captures require unique segmentation evidence"
 
-testDependentDeclarations :: IO ()
+testDependentDeclarations :: (?stdScope :: StandardLibraryScope) => IO ()
 testDependentDeclarations = do
   expectProgram
     "dependent declaration binds captures as it"
@@ -2458,15 +2459,13 @@ testDependentDeclarations = do
       ])
   where
     expectProgram label source expected = do
-      result <- runProgram source
-      case result of
+      case runProgramIn ?stdScope source of
         Left failure -> assertFailure
           (label <> ": unexpected failure: " <> show failure)
         Right value -> assertEqual label expected
           (renderInterpretedValue value)
     expectFailure label expected source = do
-      result <- runProgram source
-      case result of
+      case runProgramIn ?stdScope source of
         Left failure -> assert
           (label <> ": " <> show failure)
           (expected `contains` show failure)
@@ -2644,7 +2643,7 @@ testBooleansAndEither = do
       Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
       _ -> False)
 
-testOptionalsAndConditionals :: IO ()
+testOptionalsAndConditionals :: (?stdScope :: StandardLibraryScope) => IO ()
 testOptionalsAndConditionals = do
   let nothingValue =
         AST.dependentArgumentType "Nothing" AST.emptyMap
@@ -2946,7 +2945,7 @@ testCombinatorialNumericalSystems = do
     assert "optional identifier ranges retain reflexive subfederation"
       (renderInterpretedValue value == "true")
 
-testRanges :: IO ()
+testRanges :: (?stdScope :: StandardLibraryScope) => IO ()
 testRanges = do
   expectSourceValue
       "inclusive natural range"
@@ -3296,7 +3295,7 @@ testIdentifierMismatchDiagnostics = do
           AtlasMapFederationSpecificationHasNoMatchingMember) -> True
       _ -> False)
 
-testRendering :: IO ()
+testRendering :: (?stdScope :: StandardLibraryScope) => IO ()
 testRendering = do
   ordinalModules <- requireOrdinalLibraryModules
   expectValue
@@ -3377,14 +3376,11 @@ testRendering = do
                             (interpretedMap roundTripped)
                       )
 
-parseProductionSource :: String -> IO (Either ParseFailure Expression)
+parseProductionSource :: (?stdScope :: StandardLibraryScope) => String -> IO (Either ParseFailure Expression)
 parseProductionSource source =
-  fmap locatedValue <$>
-    parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-    AllStandardLibrary emptyPreparedModules
-    "test/DatraInterpretingTests.hs" source
+  pure (parseSourceIn ?stdScope "test/DatraInterpretingTests.hs" source)
 
-testMaps :: IO ()
+testMaps :: (?stdScope :: StandardLibraryScope) => IO ()
 testMaps = do
   expectSourceRejection
     "redundant binary concatenation"
@@ -4570,7 +4566,7 @@ testSpecification = do
             AtlasMapFederationSubfederationHasMissingMember) -> True
       _ -> False)
 
-testIdentifiers :: IO ()
+testIdentifiers :: (?stdScope :: StandardLibraryScope) => IO ()
 testIdentifiers = do
   ordinalModules <- requireOrdinalLibraryModules
   expectSourceValue
@@ -5216,7 +5212,7 @@ testLocatedRejection = do
       Right _ -> False)
 
 
-testNamedAccess :: IO ()
+testNamedAccess :: (?stdScope :: StandardLibraryScope) => IO ()
 testNamedAccess = do
   mapM_ (\(source, expected) -> expectSourceValue source source $ \value ->
       assert (source <> " preserves the selected field") (renderInterpretedValue value == expected))

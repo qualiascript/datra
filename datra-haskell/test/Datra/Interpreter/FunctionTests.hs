@@ -46,10 +46,10 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure)
 import Test.Tasty.HUnit qualified as HUnit
 
-functionTests :: TestTree
-functionTests =
+functionTests :: StandardLibraryScope -> TestTree
+functionTests stdScope =
   testGroup "functions"
-    [ argumentSchemaMatrixTests
+    [ argumentSchemaMatrixTests stdScope
     , nestedGenericConstructionTests
     , genericDomainOwnershipTests
     , testGroup "application"
@@ -737,13 +737,17 @@ functionTests =
             )
             "true"
         ]
-    , recursionTests
+    , recursionTests stdScope
     ]
+  where
+    expressionCase = expressionCaseIn stdScope
+    programCase = programCaseIn stdScope
+    programFailureCase = programFailureCaseIn stdScope
+    genericOverlapCase = genericOverlapCaseIn stdScope
 
-genericOverlapCase :: String -> String -> String -> TestTree
-genericOverlapCase description source witness = HUnit.testCase description $ do
-  result <- runProgram source
-  case result of
+genericOverlapCaseIn :: StandardLibraryScope -> String -> String -> String -> TestTree
+genericOverlapCaseIn stdScope description source witness = HUnit.testCase description $ do
+  case runProgramIn stdScope source of
     Left (SourceEvaluationFailure (OverlappingNames overlap)) ->
       assertEqual "shared name" (Just witness) (nameOverlapWitness overlap)
     Left failure -> assertFailure (show failure)
@@ -1280,10 +1284,10 @@ data ArgumentSchemaCase = ArgumentSchemaCase
 -- This is the regression matrix for the shared overload/function argument
 -- schema.  Each row exercises a distinct routing rule rather than a separate
 -- call-only implementation.
-argumentSchemaMatrixTests :: TestTree
-argumentSchemaMatrixTests =
+argumentSchemaMatrixTests :: StandardLibraryScope -> TestTree
+argumentSchemaMatrixTests stdScope =
   testGroup "shared argument-schema matrix"
-    [ programCase (argumentCaseName testCase)
+    [ programCaseIn stdScope (argumentCaseName testCase)
         ( "f := (" <> argumentCaseDomain testCase
             <> " -> Int do yield " <> argumentCaseBody testCase <> ")\n"
             <> "yield f " <> argumentCaseInput testCase
@@ -1313,31 +1317,31 @@ argumentSchemaMatrixTests =
         ]
     ]
 
-recursionTests :: TestTree
-recursionTests =
+recursionTests :: StandardLibraryScope -> TestTree
+recursionTests stdScope =
   testGroup "recursion"
-    ( [ programCase ("factorial " <> show input)
+    ( [ programCaseIn stdScope ("factorial " <> show input)
           (factorialDeclaration <> "yield factorial " <> show input)
           expected
       | (input, expected) <-
           ([(0, "1"), (1, "1"), (5, "120"), (8, "40320")] :: [(Integer, String)])
       ]
-      <> [ programCase "named recursive argument"
+      <> [ programCaseIn stdScope "named recursive argument"
             (factorialDeclaration <> "yield factorial (n : 6)")
             "720"
-         , programCase "recursive function specification"
+         , programCaseIn stdScope "recursive function specification"
             (factorialDeclaration
               <> "f := (factorial ~> ({n? : Nat} -> Int))\nyield f 5")
             "120"
-         , programCase "recursive function subfederation"
+         , programCaseIn stdScope "recursive function subfederation"
             (factorialDeclaration
               <> "yield factorial of ({n? : Nat} -> Int)")
             "true"
-         , programFailureCase "recursive argument type mismatch"
+         , programFailureCaseIn stdScope "recursive argument type mismatch"
             (factorialDeclaration <> "yield factorial true")
             (SourceEvaluationFailure
               (FunctionEvaluationFailed NoApplicableFunctionAlternative))
-         , programFailureCase "recursive result type mismatch"
+         , programFailureCaseIn stdScope "recursive result type mismatch"
             (unlines
               [ "let factorial := ({n? : Int} -> Str do"
               , "  yield if n = 0 then 1 else factorial (n - 1))"
@@ -1346,11 +1350,11 @@ recursionTests =
             (SourceEvaluationFailure
               (AtlasMapFederationOperationRefuted
                 AtlasMapFederationSpecificationHasNoMatchingMember))
-         , programFailureCase "ordinary declarations cannot see later names"
+         , programFailureCaseIn stdScope "ordinary declarations cannot see later names"
             "a := b\nb := a\nyield a"
             (SourceEvaluationFailure
               (UnknownIdentifier "b"))
-         , programFailureCase "recursion requires let"
+         , programFailureCaseIn stdScope "recursion requires let"
             (dropLet factorialDeclaration <> "yield factorial 3")
             (SourceEvaluationFailure
               (UnknownIdentifier "factorial"))

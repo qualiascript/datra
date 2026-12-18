@@ -1,11 +1,14 @@
 module Datra.TestSupport
   ( SourceFailure (..)
-  , expressionCase
-  , expressionFailureCase
-  , programCase
-  , programFailureCase
-  , runExpression
-  , runProgram
+  , StandardLibraryScope
+  , loadStandardLibraryScope
+  , parseSourceIn
+  , expressionCaseIn
+  , expressionFailureCaseIn
+  , programCaseIn
+  , programFailureCaseIn
+  , runExpressionIn
+  , runProgramIn
   , evaluateClosedExpression
   , evaluateClosedLocatedExpression
   , evaluateClosedWithDeclarations
@@ -82,10 +85,11 @@ import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Interpreting.Source
   ( StandardLibraryVisibility (AllStandardLibrary)
   , emptyPreparedModules
-  , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
+  , parseDatraSourceLocatedInScope
   )
 import Parsing (parseDatraRawLocatedWithSourceName)
 import Runtime (evaluateLocatedInScope)
+import StandardLibrary (standardLibraryScope)
 import Test.Tasty (TestName, TestTree)
 import Test.Tasty.HUnit
   ( Assertion
@@ -99,24 +103,38 @@ data SourceFailure
   | SourceEvaluationFailure InterpretingError
   deriving (Eq, Show)
 
-runExpression :: String -> IO (Either SourceFailure InterpretedValue)
-runExpression source = do
-  parsed <- parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-    AllStandardLibrary emptyPreparedModules
-    "test/Datra/TestSupport.hs" ("(" <> source <> "\n)")
-  pure $ do
-    expression <- first SourceParseFailure (locatedValue <$> parsed)
-    first SourceEvaluationFailure (evaluateClosedExpression expression)
+type StandardLibraryScope = Either ParseFailure Scope
 
-runProgram :: String -> IO (Either SourceFailure InterpretedValue)
-runProgram source = do
-  parsed <- parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-    AllStandardLibrary emptyPreparedModules
-    "test/Datra/TestSupport.hs" ("(do\n" <> source <> "\n)")
-  pure $ do
-    expression <- first SourceParseFailure (locatedValue <$> parsed)
-    first SourceEvaluationFailure
-      (executeWithModules emptyPreparedModules expression)
+loadStandardLibraryScope :: IO StandardLibraryScope
+loadStandardLibraryScope = standardLibraryScope AllStandardLibrary
+
+parseSourceIn
+  :: StandardLibraryScope
+  -> FilePath
+  -> String
+  -> Either ParseFailure Expression
+parseSourceIn stdScope sourceName source = do
+  scope <- stdScope
+  locatedValue <$> parseDatraSourceLocatedInScope scope sourceName source
+
+runExpressionIn
+  :: StandardLibraryScope
+  -> String
+  -> Either SourceFailure InterpretedValue
+runExpressionIn stdScope source = do
+  expression <- first SourceParseFailure
+    (parseSourceIn stdScope "test/Datra/TestSupport.hs" ("(" <> source <> "\n)"))
+  first SourceEvaluationFailure (evaluateClosedExpression expression)
+
+runProgramIn
+  :: StandardLibraryScope
+  -> String
+  -> Either SourceFailure InterpretedValue
+runProgramIn stdScope source = do
+  expression <- first SourceParseFailure
+    (parseSourceIn stdScope "test/Datra/TestSupport.hs" ("(do\n" <> source <> "\n)"))
+  first SourceEvaluationFailure
+    (executeWithModules emptyPreparedModules expression)
 
 hostBinding :: DependentDeclarationBinding
 hostBinding = either (error . show) id datraDeclaration
@@ -171,31 +189,43 @@ renderInterpretedValueInScope scope value = case canonicalValueTextInScope scope
 renderInterpretedValue :: InterpretedValue -> String
 renderInterpretedValue = renderInterpretedValueInScope hostScope
 
-expressionCase :: TestName -> String -> String -> TestTree
-expressionCase name source expected =
-  testCase name (runExpression source >>= assertRendered expected)
+expressionCaseIn
+  :: StandardLibraryScope
+  -> TestName
+  -> String
+  -> String
+  -> TestTree
+expressionCaseIn stdScope name source expected =
+  testCase name (assertRendered expected (runExpressionIn stdScope source))
 
-programCase :: TestName -> String -> String -> TestTree
-programCase name source expected =
-  testCase name (runProgram source >>= assertRendered expected)
+programCaseIn
+  :: StandardLibraryScope
+  -> TestName
+  -> String
+  -> String
+  -> TestTree
+programCaseIn stdScope name source expected =
+  testCase name (assertRendered expected (runProgramIn stdScope source))
 
-expressionFailureCase
-  :: TestName
+expressionFailureCaseIn
+  :: StandardLibraryScope
+  -> TestName
   -> String
   -> SourceFailure
   -> TestTree
-expressionFailureCase name source expected =
+expressionFailureCaseIn stdScope name source expected =
   testCase name
-    (runExpression source >>= assertFailureResult name expected)
+    (assertFailureResult name expected (runExpressionIn stdScope source))
 
-programFailureCase
-  :: TestName
+programFailureCaseIn
+  :: StandardLibraryScope
+  -> TestName
   -> String
   -> SourceFailure
   -> TestTree
-programFailureCase name source expected =
+programFailureCaseIn stdScope name source expected =
   testCase name
-    (runProgram source >>= assertFailureResult name expected)
+    (assertFailureResult name expected (runProgramIn stdScope source))
 
 assertRendered
   :: Show failure

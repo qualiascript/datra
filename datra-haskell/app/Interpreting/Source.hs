@@ -5,6 +5,7 @@ module Interpreting.Source
   , preparedModuleContains
   , StandardLibraryVisibility (..)
   , rewriteDatraSourceInScope
+  , parseDatraSourceLocatedInScope
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   ) where
 
@@ -36,6 +37,15 @@ parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
       pure $ do
         base <- baseResult
         rewriteDatraSourceInScope (installPreparedModules prepared base) raw
+
+parseDatraSourceLocatedInScope
+  :: Scope
+  -> FilePath
+  -> String
+  -> Either ParseFailure (Located Expression)
+parseDatraSourceLocatedInScope scope sourceName source = do
+  raw <- parseDatraRawLocatedWithSourceName sourceName source
+  rewriteDatraSourceInScope scope raw
 
 rewriteDatraSourceInScope
   :: Scope

@@ -1,3 +1,4 @@
+{-# LANGUAGE ImplicitParams #-}
 {-# LANGUAGE PostfixOperators #-}
 {-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE ViewPatterns #-}
@@ -53,9 +54,12 @@ import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.ConcreteSyntax (sourceSpace)
 import Datra.TestSupport
-  ( assertAstRoundTripWithSourceName
+  ( StandardLibraryScope
+  , assertAstRoundTripWithSourceName
+  , loadStandardLibraryScope
   , parseDatraAstWithSourceName
   , parseDatraWithSourceName
+  , parseSourceIn
   , ref
   , renderParseFailure
   , templateLiteral
@@ -73,9 +77,9 @@ import DatraLanguage.Diagnostics.Application
 import DatraLanguage.SlotIndex (zeroSlot)
 import DatraLanguage.Identifier qualified as Identifier
 import Interpreting.Source
-  ( StandardLibraryVisibility
-      (AllStandardLibrary, NoStandardLibrary)
+  ( StandardLibraryVisibility (NoStandardLibrary)
   , emptyPreparedModules
+  , parseDatraSourceLocatedInScope
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   )
 import Parsing
@@ -118,7 +122,10 @@ import Test.Tasty.Hedgehog (testProperty)
 import Test.Tasty.HUnit (assertBool, assertEqual, assertFailure, testCase)
 
 main :: IO ()
-main = defaultMain testTree
+main = do
+  stdScope <- loadStandardLibraryScope
+  let ?stdScope = stdScope
+  defaultMain testTree
 
 testSourceName :: FilePath
 testSourceName = "test/DatraParsingTests.hs"
@@ -129,7 +136,7 @@ parseDatra = parseDatraWithSourceName testSourceName
 parseDatraAst :: String -> Either ParseFailure Expression
 parseDatraAst = parseDatraAstWithSourceName testSourceName
 
-testTree :: TestTree
+testTree :: (?stdScope :: StandardLibraryScope) => TestTree
 testTree =
   testGroup "Datra parser"
     [ testCase "brace separator semantics" testBraceSeparatorSemantics
@@ -370,7 +377,7 @@ testLiteralTemplateDiagnostics = do
         Right actual -> assertFailure
           (source <> ": unexpectedly parsed as " <> show actual)
 
-testRenamedArgumentConcepts :: IO ()
+testRenamedArgumentConcepts :: (?stdScope :: StandardLibraryScope) => IO ()
 testRenamedArgumentConcepts = do
   assertParsed "dependent argument source form"
     "value : Int"
@@ -959,7 +966,7 @@ assertGenericRejected label source =
     Right expressionValue ->
       fail (label <> ": unexpectedly parsed as " <> show expressionValue)
 
-testBraceSeparatorSemantics :: IO ()
+testBraceSeparatorSemantics :: (?stdScope :: StandardLibraryScope) => IO ()
 testBraceSeparatorSemantics = do
   assertAstOutput "comma concatenates inside braces"
     "{1, 2}"
@@ -1034,7 +1041,7 @@ testDependentDeclarationPrecedence = do
           (normalizeExpression wanted)
           (normalizeExpression actual)
 
-regressionTests :: IO ()
+regressionTests :: (?stdScope :: StandardLibraryScope) => IO ()
 regressionTests = do
   assert "compact underscore identifiers are private"
     (Identifier.isPrivateIdentifier "_private")
@@ -2501,7 +2508,7 @@ propAstRoundTrip = H.property $ do
       H.failure
     Right roundTripped -> renderExpression roundTripped H.=== rendered
 
-propNaturalMapParsing :: H.Property
+propNaturalMapParsing :: (?stdScope :: StandardLibraryScope) => H.Property
 propNaturalMapParsing = H.property $ do
   values <- H.forAll
     (Gen.list (Range.linear 0 40) (Gen.integral (Range.linear 0 100000)))
@@ -2592,7 +2599,7 @@ joinWith _ [value] = value
 joinWith separator (value : values) =
   value <> separator <> joinWith separator values
 
-assertAllHexadecimalAsciiEscapes :: IO ()
+assertAllHexadecimalAsciiEscapes :: (?stdScope :: StandardLibraryScope) => IO ()
 assertAllHexadecimalAsciiEscapes = do
   mapM_ assertTwoDigitEscape [0 .. 255]
   mapM_ assertOneDigitEscape [0 .. 15]
@@ -2623,9 +2630,9 @@ assertAllHexadecimalAsciiEscapes = do
     hexadecimalDigit byteValue =
       map toUpper (showHex byteValue "")
 
-assertLocatedParse :: IO ()
+assertLocatedParse :: (?stdScope :: StandardLibraryScope) => IO ()
 assertLocatedParse = do
-  result <- parseSourceLocated AllStandardLibrary testSourceName "(1; 2)"
+  let result = ?stdScope >>= \scope -> parseDatraSourceLocatedInScope scope testSourceName "(1; 2)"
   case result of
     Left message -> fail
       ("located parse unexpectedly failed: " <> renderParseFailure message)
@@ -2707,7 +2714,7 @@ assertIdentifierOperatorAstSyntax = do
         , TemplateInterpolation (ref "Int")
         ])
 
-assertAstOutput :: String -> String -> Expression -> IO ()
+assertAstOutput :: (?stdScope :: StandardLibraryScope) => String -> String -> Expression -> IO ()
 assertAstOutput label source expected = do
   result <- parseSource ("(" <> source <> "\n)")
   case result of
@@ -2730,7 +2737,7 @@ assertAstOutput label source expected = do
 assertAstRoundTrip :: String -> String -> IO ()
 assertAstRoundTrip = assertAstRoundTripWithSourceName testSourceName
 
-assertRejected :: String -> String -> IO ()
+assertRejected :: (?stdScope :: StandardLibraryScope) => String -> String -> IO ()
 assertRejected label source = do
   result <- parseSource ("(" <> source <> "\n)")
   case result of
@@ -2738,7 +2745,7 @@ assertRejected label source = do
     Right actual ->
       fail (label <> ": unexpectedly parsed as " <> show actual)
 
-assertParsed :: String -> String -> Expression -> IO ()
+assertParsed :: (?stdScope :: StandardLibraryScope) => String -> String -> Expression -> IO ()
 assertParsed label source expected = do
   result <- parseSource ("(" <> source <> "\n)")
   case result of
@@ -2755,18 +2762,8 @@ assertParsed label source expected = do
                 <> show actual
             )
 
-parseSource :: String -> IO (Either ParseFailure Expression)
-parseSource source =
-  fmap locatedValue <$> parseSourceLocated AllStandardLibrary testSourceName source
-
-parseSourceLocated
-  :: StandardLibraryVisibility
-  -> FilePath
-  -> String
-  -> IO (Either ParseFailure (Located Expression))
-parseSourceLocated visibility =
-  parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-    visibility emptyPreparedModules
+parseSource :: (?stdScope :: StandardLibraryScope) => String -> IO (Either ParseFailure Expression)
+parseSource source = pure (parseSourceIn ?stdScope testSourceName source)
 
 scopeAccess :: Expression -> String -> Expression
 scopeAccess source name = ScopedExpression source

@@ -23,16 +23,16 @@ data DatraTypeExample = DatraTypeExample
   , exampleSource :: String
   }
 
-datraTypeLawTests :: TestTree
-datraTypeLawTests =
+datraTypeLawTests :: StandardLibraryScope -> TestTree
+datraTypeLawTests stdScope =
   testGroup "Datra type laws"
     [ testGroup "standard-library declarations"
-        (map datraTypeExampleTests standardLibraryTypeExamples)
+        (map (datraTypeExampleTests stdScope) standardLibraryTypeExamples)
     , testGroup "composite capability propagation"
-        (map datraTypeExampleTests compositeTypeExamples)
-    , extensionalEqualityTests
-    , skipCoercionTests
-    , neverLawsTests
+        (map (datraTypeExampleTests stdScope) compositeTypeExamples)
+    , extensionalEqualityTests stdScope
+    , skipCoercionTests stdScope
+    , neverLawsTests stdScope
     ]
 
 -- Adding a standard-library type requires placing it in this table.  The
@@ -78,10 +78,10 @@ compositeTypeExamples =
 canonical :: String -> String -> DatraTypeExample
 canonical = DatraTypeExample
 
-datraTypeExampleTests :: DatraTypeExample -> TestTree
-datraTypeExampleTests example =
+datraTypeExampleTests :: StandardLibraryScope -> DatraTypeExample -> TestTree
+datraTypeExampleTests stdScope example =
   testGroup (exampleName example)
-    [ programCase "reflexive subfederation and self-specification"
+    [ programCaseIn stdScope "reflexive subfederation and self-specification"
         (unlines
           [ "yield ((" <> source <> ") of (" <> source <> ");"
           , "  ((" <> source <> ") ~> (" <> source
@@ -89,34 +89,35 @@ datraTypeExampleTests example =
           ])
         "(true; true)"
     , testCase "string capability" $ do
-        value <- requireExpression source
-        assertStringCapability value
+        value <- requireExpression stdScope source
+        assertStringCapability stdScope value
     ]
   where
     source = exampleSource example
 
 assertStringCapability
-  :: InterpretedValue
+  :: StandardLibraryScope
+  -> InterpretedValue
   -> Assertion
-assertStringCapability value =
+assertStringCapability stdScope value =
   case canonicalValueTextInScope hostScope value of
     Left rejection ->
       assertFailure ("canonical presentation failed: " <> show rejection)
-    Right _ -> assertCanonicalRoundTrip value
+    Right _ -> assertCanonicalRoundTrip stdScope value
 
-assertCanonicalRoundTrip :: InterpretedValue -> Assertion
-assertCanonicalRoundTrip original = do
+assertCanonicalRoundTrip :: StandardLibraryScope -> InterpretedValue -> Assertion
+assertCanonicalRoundTrip stdScope original = do
   let rendered = renderInterpretedValue original
-  roundTripped <- requireExpression rendered
+  roundTripped <- requireExpression stdScope rendered
   assertEqual
     ("canonical rendering changed meaning: " <> rendered)
     (interpretedCanonicalResult original)
     (interpretedCanonicalResult roundTripped)
 
-extensionalEqualityTests :: TestTree
-extensionalEqualityTests =
+extensionalEqualityTests :: StandardLibraryScope -> TestTree
+extensionalEqualityTests stdScope =
   testGroup "ordinary equality is mutual subfederation"
-    [ testCase name (assertEqualityLaw left right expectedLeft expectedRight)
+    [ testCase name (assertEqualityLaw stdScope left right expectedLeft expectedRight)
     | (name, left, right, expectedLeft, expectedRight) <-
         [ ("reordered federation", "0 | 1", "1 | 0", True, True)
         , ("proper numerical subtype", "from 0 to 3", "from 0 to 5", True, False)
@@ -127,61 +128,61 @@ extensionalEqualityTests =
     ]
 
 
-skipCoercionTests :: TestTree
-skipCoercionTests =
+skipCoercionTests :: StandardLibraryScope -> TestTree
+skipCoercionTests stdScope =
   testGroup "skip numerical coercion"
-    [ expressionCase "skip has numerical value one"
+    [ expressionCaseIn stdScope "skip has numerical value one"
         "* + 0 = 1"
         "true"
-    , expressionCase "coercion does not erase skip typing identity"
+    , expressionCaseIn stdScope "coercion does not erase skip typing identity"
         "not (* of Nat) and not (1 of *)"
         "true"
     ]
 
-neverLawsTests :: TestTree
-neverLawsTests =
+neverLawsTests :: StandardLibraryScope -> TestTree
+neverLawsTests stdScope =
   testGroup "Never laws"
-    [ expressionCase "Never is a subfederation of every type"
+    [ expressionCaseIn stdScope "Never is a subfederation of every type"
         "Never of (Nat; Str; (Nat -> Str))"
         "true"
-    , expressionCase "ordinary types are not subfederations of Never"
+    , expressionCaseIn stdScope "ordinary types are not subfederations of Never"
         "not (Nat of Never)"
         "true"
-    , expressionCase "Never is the identity of federation union"
+    , expressionCaseIn stdScope "Never is the identity of federation union"
         "(Nat | Never) = Nat"
         "true"
-    , expressionFailureCase "ordinary values cannot specify to Never"
+    , expressionFailureCaseIn stdScope "ordinary values cannot specify to Never"
         "1 ~> Never"
         (SourceEvaluationFailure
           (FunctionEvaluationFailed NoApplicableFunctionAlternative))
     ]
 
 assertEqualityLaw
-  :: String
+  :: StandardLibraryScope
+  -> String
   -> String
   -> Bool
   -> Bool
   -> Assertion
-assertEqualityLaw left right expectedLeft expectedRight = do
-  leftInRight <- requireBoolean (parenthesize left <> " of " <> parenthesize right)
-  rightInLeft <- requireBoolean (parenthesize right <> " of " <> parenthesize left)
-  equal <- requireBoolean (parenthesize left <> " = " <> parenthesize right)
+assertEqualityLaw stdScope left right expectedLeft expectedRight = do
+  leftInRight <- requireBoolean stdScope (parenthesize left <> " of " <> parenthesize right)
+  rightInLeft <- requireBoolean stdScope (parenthesize right <> " of " <> parenthesize left)
+  equal <- requireBoolean stdScope (parenthesize left <> " = " <> parenthesize right)
   assertEqual "left-to-right inclusion" expectedLeft leftInRight
   assertEqual "right-to-left inclusion" expectedRight rightInLeft
   assertEqual "equality agrees with mutual inclusion"
     (leftInRight && rightInLeft) equal
 
-requireExpression :: String -> IO InterpretedValue
-requireExpression source = do
-  result <- runExpression source
-  case result of
+requireExpression :: StandardLibraryScope -> String -> IO InterpretedValue
+requireExpression stdScope source = do
+  case runExpressionIn stdScope source of
     Left failure -> assertFailure
       ("expression failed: " <> source <> ": " <> show failure)
     Right value -> pure value
 
-requireBoolean :: String -> IO Bool
-requireBoolean source = do
-  value <- requireExpression source
+requireBoolean :: StandardLibraryScope -> String -> IO Bool
+requireBoolean stdScope source = do
+  value <- requireExpression stdScope source
   case renderInterpretedValue value of
     "true" -> pure True
     "false" -> pure False

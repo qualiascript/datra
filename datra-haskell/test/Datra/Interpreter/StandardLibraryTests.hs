@@ -23,8 +23,8 @@ import Test.Tasty.HUnit (assertFailure, testCase)
 canonicalForm :: String -> Either a ValuePresentation
 canonicalForm = Right . DeclarationPresentation . SimpleIdentifierString
 
-standardLibraryTests :: TestTree
-standardLibraryTests =
+standardLibraryTests :: StandardLibraryScope -> TestTree
+standardLibraryTests stdScope =
   testGroup "standard library and declarative syntax"
     [ testGroup "canonical value declarations"
         [ programCase "ordinary declarations retain their named member"
@@ -628,12 +628,17 @@ standardLibraryTests =
             )
             (SourceEvaluationFailure (UnknownIdentifier "T"))
         ]
-    , integerLimitTests
-    , declaredPatternTests
+    , integerLimitTests stdScope
+    , declaredPatternTests stdScope
     ]
+  where
+    expressionCase = expressionCaseIn stdScope
+    programCase = programCaseIn stdScope
+    programFailureCase = programFailureCaseIn stdScope
+    programOverlapCase = programOverlapCaseIn stdScope
 
-integerLimitTests :: TestTree
-integerLimitTests =
+integerLimitTests :: StandardLibraryScope -> TestTree
+integerLimitTests stdScope =
   testGroup "integer limits and infinity"
     [ testGroup "types"
         [ programCase "Nat is the open upward range"
@@ -768,9 +773,12 @@ integerLimitTests =
               (NumericalOperationImpossible "-Infinity" "-Infinity"))
         ]
     ]
+  where
+    programCase = programCaseIn stdScope
+    programFailureCase = programFailureCaseIn stdScope
 
-declaredPatternTests :: TestTree
-declaredPatternTests =
+declaredPatternTests :: StandardLibraryScope -> TestTree
+declaredPatternTests stdScope =
   testGroup "declared patterns"
     [ programCase "zero-hole syntax completes a total domain"
         ( "$\"the answer\" := (42 -> Nat) do yield it\n"
@@ -875,13 +883,15 @@ declaredPatternTests =
         (declaration <> declaration <> "yield this")
     ]
   where
+    programCase = programCaseIn stdScope
+    programFailureCase = programFailureCaseIn stdScope
+    programOverlapCase = programOverlapCaseIn stdScope
     declaration =
       "`step %Nat next` := ({value?:Nat} -> Int) do yield value+1\n"
 
-programOverlapCase :: String -> String -> TestTree
-programOverlapCase label source = testCase label $ do
-  result <- runProgram source
-  case result of
+programOverlapCaseIn :: StandardLibraryScope -> String -> String -> TestTree
+programOverlapCaseIn stdScope label source = testCase label $ do
+  case runProgramIn stdScope source of
     Left (SourceParseFailure (SyntaxRewriteParseFailure (DeclarationAdmissionFailure OverlappingNames {}))) ->
       pure ()
     Left failure -> assertFailure ("unexpected failure: " <> show failure)

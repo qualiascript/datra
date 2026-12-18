@@ -5,8 +5,8 @@ module Datra.Interpreter.IntegrationTests
 import Datra.TestSupport
 import Test.Tasty (TestTree, testGroup)
 
-integrationTests :: TestTree
-integrationTests =
+integrationTests :: StandardLibraryScope -> TestTree
+integrationTests stdScope =
   testGroup "cross-feature regression programs"
     [ programCase "recursive defaults, overloads, typing, and total blocks"
         recursiveDefaultProgram
@@ -18,6 +18,8 @@ integrationTests =
         scopedCheckProgram
         "(true; true)"
     ]
+  where
+    programCase = programCaseIn stdScope
 
 recursiveDefaultProgram :: String
 recursiveDefaultProgram = unlines
