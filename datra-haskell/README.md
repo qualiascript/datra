@@ -77,5 +77,8 @@ input or standard output.
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). Distributions and derivative
-works must preserve the attribution in [NOTICE](NOTICE).
+Licensed under the [Datra Source-Available License](LICENSE) (based on
+[MITNC-1.0](https://github.com/the-shop/mitnc)), which grants MIT-style
+permissions except to the excluded organizations listed in [LICENSE](LICENSE).
+Distributions and derivative works must preserve the license terms and
+attribution in [LICENSE](LICENSE) and [NOTICE](NOTICE).

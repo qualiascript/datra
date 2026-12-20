@@ -5,11 +5,11 @@ synopsis:           A new Haskell project
 description:
     A parser, interpreter, type system, and command-line implementation of the
     Datra language.
-license:            Apache-2.0
+license:            LicenseRef-Datra-MITNC-1.0
 license-file:       LICENSE
-author:             qualiascript
+author:             qualiascript, Base Change Labs
 maintainer:         qualiascript
-copyright:          2026 qualiascript
+copyright:          2026 qualiascript and Base Change Labs
 homepage:           https://github.com/qualiascript/datra
 bug-reports:        https://github.com/qualiascript/datra/issues
 category:           Development

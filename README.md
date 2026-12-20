@@ -71,6 +71,9 @@ and squash-PR history reconstruction.
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). Datra is authored by
-[qualiascript](https://github.com/qualiascript); distributions and derivative
-works must preserve the attribution in [NOTICE](NOTICE).
+Licensed under the [Datra Source-Available License](LICENSE) (based on
+[MITNC-1.0](https://github.com/the-shop/mitnc)), which grants MIT-style
+permissions except to the excluded organizations listed in [LICENSE](LICENSE).
+Datra is authored by [qualiascript](https://github.com/qualiascript) and Base
+Change Labs; distributions and derivative works must preserve the license terms
+and attribution in [LICENSE](LICENSE) and [NOTICE](NOTICE).
