@@ -2,6 +2,7 @@
 
 This document specifies the architectural guardrails, open baseline test failures, and upcoming PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
+- **Pre-Part-2 (`PR 1E`)**: Stratified federation layer peeling & total `IdentifierWrapper` / `FederationView` dispatch across `Subfederation`, `Composition`, `Either`, and `Cardinality`; opaque `SlotBinding` sum + shared `SlotSpec` replacing `(Maybe BinderName, Bool)` products and `SlotRouting` across `Value`, `Overload`, `FunctionArguments`, `Declaration/Branch`, and `SyntaxRewriting/Observe`; structural `LiteralTemplate` AST (`LiteralTemplatePart`) replacing `StringParsing.hs`'s lossy lowering into `MapSequence`/`OptionalType`/`EitherType` and `DependentDeclaration`'s guessing; and pure, presentation-free `StringCodec` severing `Codec.hs` from `Evaluation.Presentation`.
 - **Part 2 (`PR 2A.1` – `PR 2D`)**: Singleton-RHS rule flip (`a : b` rejects singleton `b`; `a := b` for singletons, `PR 2A.1`, provisional), `DependentArgument` AST unification into `DependentDeclaration` with bidirectional `it` & structural `IdentifierExpression` sum (`PR 2A.2`, provisional), generic scoping & `^T` protection (`PR 2B`), lean `ClosureContext` removing `ClosureSelf` and `selfRecursive` (`PR 2C`), and shared AST/scope authorities for `Inverse` & `Recursion` (`PR 2D`).
 - **Part 3 (`PR 3A` – `PR 3B`)**: Unified `EvalM` + acyclic `Declaration`/`Function`/`Scope` splits (`PR 3A`), and per-scope lazy `DeclarationEvaluationMemo` (`PR 3B`, Issue 3).
 - **Part 4 (`PR 4A` – `PR 4B`)**: Parser/canonical-parser & standalone semantic/IO/diagnostic fixes (`PR 4A`), and unified parse/rewrite pipeline, `Stack/Machine.hs` split (including `WholeCaptureExtent` separation), and outer monads (`PR 4B`).
@@ -79,6 +80,26 @@ Every PR must preserve the following invariants and boundaries:
 2. **Positional indexing and rendering of `this` (`this[i]` / `yield this`) — deferred post-Part-4 follow-up**:
    - **Symptom**: `StandardLibraryTests.hs:31–33` (`do x := 7; yield this` -> `"x : 7"`, `do def x := 7; yield this[0][2]` -> `"$def"`) and `ScopeTests.hs:228–236` (`this[y-x][1]` -> `"3"`, `this[y-x][0]` -> `"\"y\""`) fail independently once `std.datra` `WholeCaptureExtent` (`PR 4B`) is unblocked.
    - **Mechanism**: `dependentDeclarationFamilyValue` (`app/Evaluation/Scope.hs`) wraps `emptyAtlasMap` so constructing `this` stays lazy, `Declaration/Projection.hs` yields raw values rather than `(name : value)` / modifier tuples, and `Evaluation.Presentation` has no presentation for `this` / declaration-family map values. Track and restore separately after `PR 4B` without sacrificing lazy `this` construction.
+
+---
+
+## Pre-Part-2 — Stratified Federation Layering, Opaque `SlotBinding`, Structural `LiteralTemplate` AST & Pure `StringCodec` (`PR 1E`)
+
+Eliminates parallel, partially-overlapping encodings across federation decisions, parameter/capture slots, backtick literal templates, and string codecs so layer-ordering drift, missing refutations, illegal slot states, template/capture conflation, and presentation leaks become unrepresentable at compile time:
+
+1. **Stratified federation layer peeling & total `IdentifierWrapper` / `FederationView` dispatch**:
+   - Centralize canonical transparent-layer peeling (`peelFederationTarget`, `peelFederationSource` for `SpecificationForm`, `AssignmentForm`, `FederationSpecificationForm`, and `CoalizationForm`) and a total 3-way `IdentifierWrapper` sum (`UnnamedValue | PrivateNamedValue | PublicNamedValue`) so `Evaluation.Specification.Subfederation`, `Evaluation.Specification.Composition`, `Evaluation.Either`, `Evaluation.Cardinality`, and `Evaluation.Value` function-family helpers share one layer-precedence contract.
+   - Make `(UnnamedValue, PublicNamedValue)` and `(PublicNamedValue, UnnamedValue)` explicit refutations in `selectFederationMember` (fixing `a? : ("one" | "two")` / `EitherAlternativesNotDistinct` and eliminating silent `PrimitiveAtlasMapFederation _ -> DecisionUndecidable` fallthroughs); handle `FederationSpecificationForm` uniformly in `Cardinality.hs`; and delete duplicate specification/assignment unwrapping ladders from `Structural/Subfederation.hs`.
+2. **Opaque `SlotBinding` sum & shared `SlotSpec` (single authority for optional/named/private slots)**:
+   - Define `SlotNameRequirement = RequiredSlotName | OptionalSlotName` and `SlotBinding = UnnamedSlot | PrivateSlot !BinderName | PublicSlot !BinderName !SlotNameRequirement` with one checked smart constructor `makeSlotBinding :: Bool -> Maybe BinderName -> Either InterpretingError SlotBinding` (sole caller of `requirePublicOptionalBinder` for ordinary/capture slots).
+   - Replace `(Maybe BinderName, Bool)` across `PreparedDependentSlot`, `ArgumentSlotSchema`, and `Slot`; delete `SlotRouting` and `slotRouting`; share one `SlotSpec` record between `ArgumentSlotSchema` and `Slot`; make `prepareDependentSlot` total (deleting post-construction record mutation in `Declaration/Branch.hs`); and unify `slotBindingDomain` (function signatures) + `preparedDependentSlotExpectedType` (syntax capture holes) in `Evaluation.Overload` (removing duplicated optional/privacy domain logic from `SyntaxRewriting/Observe.hs`).
+3. **Structural `LiteralTemplate` AST (`LiteralTemplatePart`)**:
+   - Lift backtick literal-template structure directly into `DatraLanguage.AST` via `data LiteralTemplatePart expr = LiteralTemplateLiteral String | LiteralTemplateCapture expr | LiteralTemplateSequence (NonEmpty (LiteralTemplatePart expr)) | LiteralTemplateEither (LiteralTemplatePart expr) (LiteralTemplatePart expr) | LiteralTemplateOptional (LiteralTemplatePart expr)` (`deriving (Eq, Ord, Show, Functor, Foldable, Traversable)`) and `Expression.LiteralTemplate (LiteralTemplatePart Expression)`.
+   - Delete `StringParsing.hs`'s private `ParsedLiteralTemplate` / `TemplateComposition` / `ParsedTemplateSequence` / `ParsedTemplateAtom` types and lossy `literalTemplateFederation` lowering into `MapSequence`/`OptionalType`/`EitherType`.
+   - Support `LiteralTemplate` across `AST.hs` (`traverseIdentifierExpressionInterpolations`, `traverseExpressionWith`), `DependentDeclaration.hs` (`identifierExpressionBranches` as a direct unambiguous fold where `%(Block?)` and `%(Nat | Str)` can never be confused with `%Block?` and `%Nat | %Str`), `Pretty.hs`, `AST/Source.hs`, `CanonicalParsing.hs`, and `Scoping.hs`.
+4. **Module-graph enforced `StringCodec` purity**:
+   - Delete the stale `interpretedTypeIsTotal -> canonicalValueText` fallback and delete `import Evaluation.Presentation` from `src/DatraTypes/Strings/Internal/Codec.hs`.
+   - Make `constantStringValue :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)` pure and strictly structural (strings, identifier expressions, and finite integers only), preventing `ExpressionBlockValue` and canonical `val` witnesses from leaking into string interpolation or `~` template lookup.
 
 ---
 
@@ -207,6 +228,11 @@ Every PR must preserve the following invariants and boundaries:
 
 ## Regression Tests & PR Checklist
 
+- [ ] **PR 1E — Stratified Federation Layering, Opaque `SlotBinding`, Structural `LiteralTemplate` AST & Pure `StringCodec`**
+  - `peelFederationTarget`/`peelFederationSource`, total `IdentifierWrapper`, and unified layer peeling keep `Subfederation`, `Composition`, `Either`, and `Cardinality` consistent: `(3 ~> Int?) of Int?` proves; `"one" of (a : ("one" | "two"))` refutes and `a? : ("one" | "two")` (`tag_opt_name %(a? : Tag)`, `opt_name %(a? : B)`) succeeds; `("all"; >< Str) | >< Str` proves disjoint while `("a"; >< Str) | >< Str` stays overlapping; `FederationSpecificationForm` delegates cleanly in `Cardinality`.
+  - `SlotBinding` + `SlotSpec` delete `SlotRouting` and `(Maybe BinderName, Bool)` across `PreparedDependentSlot`, `ArgumentSlotSchema`, `Slot`, `FunctionArguments`, `Declaration/Branch`, and `SyntaxRewriting/Observe`; private `_b : Block` / `_b : Expr` captures and optional public `a? : Tag` captures work through one authority.
+  - `LiteralTemplate (LiteralTemplatePart Expression)` preserves `%(Block?)` as a single-branch optional unnamed capture slot (`testUnnamedOptionalBlockCapture`), keeps `%Block?` / `(else %Expr)?` as template-level optional branches, keeps `%(Nat | Str)` distinct from `%Nat | %Str`, and round-trips losslessly through `Pretty` and `CanonicalParsing`.
+  - Pure `constantStringValue` (zero `Evaluation.Presentation` import in `src/DatraTypes/Strings/`) rejects non-stringifiable `ExpressionBlockValue` in `Lookup "opaque %(opaqueSchema)"` (`testTransfinitePositionRecovery`) without leaking `"do yield 0"`.
 - [ ] **PR 2A.1 — Singleton-RHS Rule Flip (`a : b` vs. `a := b`)** *(provisional)*
   - `a : b` rejects singleton `b` (`a : 1`, `a : "x"`, `a : 0..0`) and accepts non-singleton `b` (`a : Nat`, `a : 0..1`); `a := b` accepts singleton `b`.
 - [ ] **PR 2A.2 — Unify `DependentArgument` AST into `DependentDeclaration` & Structural `IdentifierExpression` Sum** *(provisional)*
