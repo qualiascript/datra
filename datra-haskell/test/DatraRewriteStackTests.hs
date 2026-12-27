@@ -85,7 +85,6 @@ import DatraTypes
   , specifyValues
   , naturalTypeValue
   , naturalValue
-  , optionalValue
   , rangeTypeValue
   , syntaxCategoryTypeValue
   , valuedNaturalRangeUpwardsValue
@@ -2142,7 +2141,7 @@ testForwardTemplateOptionalSpecSubfederation = do
 
   (scopeOptVal, resOptVal) <- rewriteHostFixture
     [ "rule optValPresent := wrap_opt \"one\" end"
-    , "rule optValAbsent := wrap_opt () end"
+    , "rule optValAbsent := wrap_opt (Never?) end"
     , "rule optFragAbsent := wrap_opt_frag end"
     , "rule namedPresent := tag_named (x : \"one\")"
     , "let rule `wrap_opt %(_x : Tag?) end` := \"ok_val\""
@@ -2582,7 +2581,7 @@ testCyclicOptionalSpecAndSubfederation = do
     , "let rule A := opt_name \"seed\""
     , "let rule NamedA := opt_name (a : \"seed\")"
     , "let rule PresentV := opt_val \"seed\" end"
-    , "let rule AbsentV := opt_val () end"
+    , "let rule AbsentV := opt_val (Never?) end"
     , "let rule OmittedFrag := opt_frag end"
     , "let B := A | \"seed\""
     , "rule specFwd := (\"seed\" ~> B)"
