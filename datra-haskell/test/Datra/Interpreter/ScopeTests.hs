@@ -3,7 +3,7 @@ module Datra.Interpreter.ScopeTests (scopeTests) where
 import Datra.TestSupport
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import Data.List.NonEmpty (NonEmpty (..))
-import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
+import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, omega)
 import DatraTypes
   ( ScopeActivation
   , DynamicScopeLabel (..)
@@ -18,7 +18,6 @@ import DatraTypes
   , ScopeProtection (..)
   , ScopeProtectionPolicy (..)
   , InterpretedValue
-  , InterpretedValueKind (MapValueKind)
   , InterpretingError
       ( AmbiguousStrictImport
       , AmbiguousStringTemplate
@@ -27,7 +26,6 @@ import DatraTypes
       , ModuleEvaluationFailed
       , OperationHasNoEffect
       , OverlappingNames
-      , TemporaryCanonicalPresentationUnavailable
       , UnknownIdentifier
       )
   , anyTypeValue
@@ -50,6 +48,7 @@ import DatraTypes
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
   , makeFlatAtlasMap
+  , makeLazyMapValue
   , makeWithExpression
   , interpretedExpressionBlock
   , valuesProveEqual
@@ -60,6 +59,7 @@ import DatraTypes
   , rootEvaluationIdentity
   , moduleEvaluationIdentity
   , childEvaluationIdentity
+  , withoutScopeProtection
   , valuedNaturalRangeUpwardsValue
   , valuedNaturalRangeValue
   )
@@ -906,8 +906,9 @@ declarationAdmissionTests = testGroup "block name admission"
       rewritten <- either (fail . show) pure
         (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
       case rewritten of
-        DeclarationBranchApplication reference [_, yielded] -> do
-          let duplicateBlock = DeclarationBranchApplication reference
+        DeclarationBranchApplication reference [yielded] -> do
+          let duplicateBlock = DeclarationBranchApplication
+                (reference { declarationReferenceBranch = 0 })
                 [AtlasMap (map DeclarationExpression [literal, literal]), yielded]
           decoded <- either (fail . show) pure
             (parseDatraAstLocatedWithSourceName resource (renderExpression duplicateBlock))
@@ -1018,9 +1019,9 @@ declarationAdmissionTests = testGroup "block name admission"
         (evaluateDeclarationScope (childEvaluationIdentity 1 rootEvaluationIdentity) outerScope []
           [nonStringMapRule, exprRule])
       case evaluateExpressionInScope innerScope (identifier "map 1") of
-        Left (TemporaryCanonicalPresentationUnavailable MapValueKind) -> pure ()
+        Left AmbiguousStringTemplate -> pure ()
         other -> assertFailure
-          ("expected TemporaryCanonicalPresentationUnavailable MapValueKind without outer fallthrough, got: "
+          ("expected AmbiguousStringTemplate without outer fallthrough, got: "
             <> either show renderInterpretedValue other)
       case evaluateExpressionInScope innerScope (identifier "expr hello") of
         Left AmbiguousStringTemplate -> pure ()
@@ -1534,14 +1535,38 @@ scopeProtectionTests =
         assertEqual "function contract"
           DecisionRefuted
           (decideClosedPublicResultContract function)
-    , testCase "bounded contract analysis reports undecidable" $ do
+    , testCase "deep finite maps stay exact while lazy maps stay unforced" $ do
         let deeplyNested = foldr
               (\_ nested -> makeFlatAtlasMap [naturalValue 0, nested])
               (naturalValue 1)
               [1 :: Int .. 257]
-        assertEqual "analysis budget"
-          DecisionUndecidable
+            lazyFinite = makeLazyMapValue (finiteOrdinal 2)
+              (\_ -> error "finite lazy map contract must not force members")
+            lazyInfinite = makeLazyMapValue omega
+              (\_ -> error "infinite lazy map contract must not force members")
+            protectedChild = makeFlatAtlasMap
+              [ naturalValue 0
+              , protectGenericExistential
+                  (currentScopeLabel initialScopeActivation) (naturalValue 1)
+              ]
+            unwrapped = withoutScopeProtection
+              (protectGenericExistential
+                (currentScopeLabel initialScopeActivation) (naturalValue 3))
+        assertEqual "arbitrarily deep finite closed map"
+          (DecisionProved ())
           (decideClosedPublicResultContract deeplyNested)
+        assertEqual "finite lazy map is undecidable without forcing"
+          DecisionUndecidable
+          (decideClosedPublicResultContract lazyFinite)
+        assertEqual "infinite lazy map is ineligible without forcing"
+          DecisionRefuted
+          (decideClosedPublicResultContract lazyInfinite)
+        assertEqual "map containing protected child is ineligible"
+          DecisionRefuted
+          (decideClosedPublicResultContract protectedChild)
+        assertEqual "stripping outer protection restores intrinsic contract"
+          (DecisionProved ())
+          (decideClosedPublicResultContract unwrapped)
     , testCase "handoff preserves an ancestor-protected wrapper" $ do
         let root = initialScopeActivation
             child = testChildActivation 0 root

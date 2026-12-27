@@ -30,9 +30,9 @@ makeOptionalValue value =
 
 -- | Recover the tagged present branch of an internal Maybe type.
 optionalPresentType :: InterpretedValue -> Maybe InterpretedValue
-optionalPresentType value = case interpretedForm value of
-  EitherForm alternatives
-    | NothingForm <- interpretedForm (evaluatedEitherLeft alternatives)
+optionalPresentType value = case exactValueForm value of
+  Just (EitherForm alternatives)
+    | Just NothingForm <- exactValueForm (evaluatedEitherLeft alternatives)
     , let present = evaluatedEitherRight alternatives
     , Just _ <- justUnderlying present -> Just present
   _ -> Nothing
@@ -44,28 +44,22 @@ justUnderlying value =
   case interpretedSemantics value of
     OptionalPresentSemantics underlying ->
       Just (withInterpretedSemantics underlying value)
-    _ -> case interpretedForm value of
-      AssignmentForm specification
-        | Just _ <- justUnderlying
-            (evaluatedSpecificationTarget specification) ->
-              Just (evaluatedSpecificationSourceValue specification)
-      SpecificationForm specification
-        | Just _ <- justUnderlying
-            (evaluatedSpecificationTarget specification) ->
-              Just (evaluatedSpecificationSourceValue specification)
-      _ -> Nothing
+    _ -> do
+      spec <- interpretedSpecification value
+      _ <- justUnderlying (valueSpecificationTarget spec)
+      Just (valueSpecificationSourceValue spec)
 
 -- | Recover the value type from either a tagged Maybe or the untagged
 -- optional shape produced by potentially out-of-bounds map access.
 optionalUnderlying :: InterpretedValue -> Maybe InterpretedValue
-optionalUnderlying value = case interpretedForm value of
-  EitherForm alternatives
-    | NothingForm <- interpretedForm (evaluatedEitherLeft alternatives) ->
+optionalUnderlying value = case exactValueForm value of
+  Just (EitherForm alternatives)
+    | Just NothingForm <- exactValueForm (evaluatedEitherLeft alternatives) ->
         let present = evaluatedEitherRight alternatives
         in Just (maybe present id (justUnderlying present))
   _ -> Nothing
 
 isNothingValue :: InterpretedValue -> Bool
-isNothingValue value = case interpretedForm value of
-  NothingForm -> True
+isNothingValue value = case exactValueForm value of
+  Just NothingForm -> True
   _ -> False

@@ -48,7 +48,7 @@ import DatraTypes.Strings.Value
   )
 import Evaluation.Construction (makeIdentifierExpression)
 import Evaluation.Error (InterpretingError)
-import Evaluation.Federation.Structure (finiteMapValuesChecked, sequenceOperands)
+import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Identifier
   ( decideIdentifierNameSubfederation
@@ -85,23 +85,22 @@ ordinalIndexedValueFamily
 ordinalIndexedValueFamily value =
   case evaluatedIdentifierType value of
     Just identifier -> dependentArgumentOrdinalFamily value identifier
-    Nothing -> case interpretedForm value of
-      StringFederationForm lang -> stringLangOrdinalFamily lang
-      IdentifierFederationForm lang -> nonEmptyLangOrdinalFamily lang
-      CoalizationForm operand -> do
+    Nothing -> case exactValueForm value of
+      Just (StringFederationForm lang) -> stringLangOrdinalFamily lang
+      Just (IdentifierFederationForm lang) -> nonEmptyLangOrdinalFamily lang
+      Just (CoalizationForm operand) -> do
         family <- ordinalIndexedValueFamily operand
         pure family
           { ordinalFamilyValueAt =
               fmap (fmap coalizeValue) . ordinalFamilyValueAt family
           , ordinalFamilyPositionsOf =
-              (\positions selected -> case interpretedForm selected of
-                CoalizationForm source -> positions source
+              (\positions selected -> case exactValueForm selected of
+                Just (CoalizationForm source) -> positions source
                 _ -> Right []) <$> ordinalFamilyPositionsOf family
           }
-      SequentialMapForm -> do
-        members <- sequenceOperands value
+      Just (SequentialMapForm members) ->
         productFamily <$> traverse ordinalIndexedValueFamily members
-      EitherForm alternatives -> do
+      Just (EitherForm alternatives) -> do
         left <- ordinalIndexedValueFamily (evaluatedEitherLeft alternatives)
         right <- ordinalIndexedValueFamily (evaluatedEitherRight alternatives)
         pure (ordinalIndexedSumFamily left right)
@@ -123,7 +122,7 @@ dependentArgumentOrdinalFamily familyValue identifier = do
             pair <- ordinalFamilyValueAt productOrd position
             pure $ case pair of
               Just [nameVal, underlyingVal]
-                | IdentifierExpressionForm lit <- interpretedForm nameVal ->
+                | Just (IdentifierExpressionForm lit) <- exactValueForm nameVal ->
                     Just (identifierTypeValue (nonEmptyLangLiteral lit) underlyingVal)
               _ -> Nothing
         , ordinalFamilyPositionsOf =
@@ -255,8 +254,8 @@ finitePositions values size witness = concat <$> traverse findPosition (naturals
       pure [position | maybe False (`valuesProveEqual` witness) member]
 
 transfinitePositions :: InterpretedValue -> Maybe (InterpretedValue -> [Ordinal])
-transfinitePositions family = case interpretedForm family of
-  ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range) ->
+transfinitePositions family = case exactValueForm family of
+  Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range)) ->
     Just $ \member -> case requireFiniteInteger member of
       Right number
         | ValuedIntegerRange.valuedIntegerRangeContains range number

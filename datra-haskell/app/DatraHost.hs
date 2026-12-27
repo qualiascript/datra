@@ -13,8 +13,8 @@ import DatraLanguage.AST
   , DependentDeclaration (DependentDeclaration)
   , Expression (..)
   , IdentifierExpression (IdentifierExpressionBody)
+  , LiteralTemplatePart (..)
   , SimpleIdentifierString (SimpleIdentifierString)
-  , StringTemplateBody (..)
   , literalIdentifierExpression
   )
 import DatraTypes
@@ -85,11 +85,13 @@ canonicalMember name value = DependentDeclaration
   (InterpretedDependentDeclarationValue value)
 
 doHead :: IdentifierExpression Expression
-doHead = IdentifierExpressionBody (StringTemplate
-  (StringTemplateBody (Just "do ")
-    ( (capture "_b" (OptionalType (reference "Block")), Just " yield ") :|
-      [(capture "_e" (reference "Expr"), Nothing)]
-    )))
+doHead = IdentifierExpressionBody (LiteralTemplate
+  (LiteralTemplateSequence
+    ( LiteralTemplateLiteral "do"
+    :| [ LiteralTemplateOptional (LiteralTemplateCapture (capture "_b" (reference "Block")))
+       , LiteralTemplateLiteral "yield"
+       , LiteralTemplateCapture (capture "_e" (reference "Expr"))
+       ])))
   where
     capture name target =
       DependentArgument (literalIdentifierExpression (SimpleIdentifierString name)) (Just target)

@@ -80,8 +80,8 @@ deriveFunctionInverse evaluate captured resolving insertionId generics parameter
       finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput
   | otherwise = do
       let slots = case parameters of
-            [] -> [prepareDependentSlot Nothing inputDomain]
-            _ -> [prepareDependentSlot (Just name) domain | (name, domain) <- parameters]
+            [] -> [prepareDependentSlot Nothing UnnamedSlot inputDomain]
+            _ -> [prepareDependentSlot Nothing (requiredSlotBinding (Just name)) domain | (name, domain) <- parameters]
           evaluateStatic = evaluate (scopeChildIdentity 0) captured resolving
       analyzed <- analyzeExpressionInverter captured slots evaluateStatic
         (resolveBranchInverse Nothing captured) result

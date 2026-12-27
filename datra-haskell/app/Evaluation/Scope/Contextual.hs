@@ -92,7 +92,7 @@ contextualFunction chain =
   where
     maxDepth = fromIntegral (length (NonEmpty.tail chain))
     domain = either (const anyTypeValue) id (valuedNaturalRangeValue 0 maxDepth)
-    schema = argumentSlotSchema Nothing False domain (Just (naturalValue 0))
+    schema = argumentSlotSchema UnnamedSlot domain (Just (naturalValue 0))
 
     prepare' supplied = do
       (depth, bindings) <- overloadArgumentSchemaComplete schema supplied

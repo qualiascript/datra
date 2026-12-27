@@ -76,7 +76,7 @@ emptyMapValue =
     (withOrderedAtlasMapView
       (makeSingletonInterpretedValue
         structuralDatraType
-        SequentialMapForm
+        (SequentialMapForm [])
         NoInsertion
         emptyInterpretedMap
         TotalInterpretedMap
@@ -144,16 +144,18 @@ stringValue = fmap maybeStringValue . validateDatraString
 -- for nonempty strings, @Nothing@ for non-strings). Reads concrete sources on
 -- specification/assignment wrappers for runtime evaluation.
 valueString :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
-valueString value
-  | NonEmptyStringForm text <- interpretedForm value = Just (Just text)
-  | isEmptyMap value = Just Nothing
-  | CoalizationForm operand <- interpretedForm value =
+valueString value = case valueView value of
+  SpecifiedValue (DirectSpecification spec) _ ->
+    valueString (evaluatedSpecificationSourceValue spec)
+  SpecifiedValue (AssignmentSpecification spec) _ ->
+    valueString (evaluatedSpecificationSourceValue spec)
+  SpecifiedValue (FederationSpecification {}) _ -> Nothing
+  ExactValue form -> case form of
+    NonEmptyStringForm text -> Just (Just text)
+    CoalizationForm operand ->
       coalizedCharSequenceLang operand >>= langSingleLiteral
-  | SpecificationForm spec <- interpretedForm value =
-      valueString (evaluatedSpecificationSourceValue spec)
-  | AssignmentForm spec <- interpretedForm value =
-      valueString (evaluatedSpecificationSourceValue spec)
-  | otherwise = Nothing
+    _ | isEmptyMap value -> Just Nothing
+      | otherwise -> Nothing
 
 valueNonEmptyString :: InterpretedValue -> Maybe NonEmptyDatraString
 valueNonEmptyString value = case valueString value of
@@ -225,8 +227,8 @@ parseNaturalFunctionBody naturalType =
 -- Specification and assignment wrappers project their target type.
 stringLanguageOf :: InterpretedValue -> Maybe StringLang
 stringLanguageOf value
-  | isEmptyMap value = Just langEmptyString
-  | otherwise = case interpretedForm value of
+  | isEmptyMap fed = Just langEmptyString
+  | otherwise = case valueSourceForm fed of
       NeverForm -> Just langEmpty
       NonEmptyStringForm text -> Just (langLiteral text)
       StringFederationForm lang -> Just lang
@@ -243,13 +245,9 @@ stringLanguageOf value
         (\l r -> langConcat [l, r])
           <$> stringLanguageOf left
           <*> stringLanguageOf right
-      SpecificationForm spec ->
-        stringLanguageOf (evaluatedSpecificationTarget spec)
-      AssignmentForm spec ->
-        stringLanguageOf (evaluatedSpecificationTarget spec)
-      FederationSpecificationForm _ prevTarget _ ->
-        stringLanguageOf prevTarget
       _ -> Nothing
+  where
+    fed = valueFederation value
 
 valueProducesStrings :: InterpretedValue -> Bool
 valueProducesStrings = isJust . stringLanguageOf
@@ -262,18 +260,17 @@ isSingleCharLang = langIsSingleChar
 -- while leaving uncoalized sequences and multi-char sequences (@>< ("ab"; "c")@) untouched.
 coalizedCharSequenceLang :: InterpretedValue -> Maybe StringLang
 coalizedCharSequenceLang current
-  | isEmptyMap current = Just langEmptyString
-  | otherwise = case interpretedForm current of
+  | isEmptyMap fed = Just langEmptyString
+  | otherwise = case valueSourceForm fed of
       DependentSumForm dependent
         | ListDependentSum elementType <- evaluatedDependentSumStructure dependent
         , Just elemLang <- stringLanguageOf elementType
         , isSingleCharLang elemLang ->
             Just (langRepeat 0 elemLang)
-      SequentialMapForm -> do
-        members <- sequentialMembers current
-        if length members >= 2
-          then langConcat <$> traverse coalizedCharSequenceLang members
-          else Nothing
+      SequentialMapForm members
+        | length members >= 2 ->
+            langConcat <$> traverse coalizedCharSequenceLang members
+        | otherwise -> Nothing
       ConcatenatedMapForm left right ->
         (\l r -> langConcat [l, r])
           <$> coalizedCharSequenceLang left
@@ -282,19 +279,13 @@ coalizedCharSequenceLang current
         (\l r -> langUnion [l, r])
           <$> coalizedCharSequenceLang (evaluatedEitherLeft alternatives)
           <*> coalizedCharSequenceLang (evaluatedEitherRight alternatives)
-      SpecificationForm spec ->
-        coalizedCharSequenceLang (evaluatedSpecificationTarget spec)
-      AssignmentForm spec ->
-        coalizedCharSequenceLang (evaluatedSpecificationTarget spec)
       CoalizationForm inner ->
         coalizedCharSequenceLang inner
       _ -> do
-        elemLang <- stringLanguageOf current
+        elemLang <- stringLanguageOf fed
         if isSingleCharLang elemLang then Just elemLang else Nothing
   where
-    sequentialMembers mapVal = do
-      count <- naturalAtOrdinal (interpretedMapFinalOrderType (interpretedMap mapVal))
-      traverse (interpretedMapValueAt (interpretedMap mapVal) . finiteOrdinal) (naturalsBelow count)
+    fed = valueFederation current
 
 -- | Single-authority concatenation for concrete strings and string federations.
 -- Specification/assignment wrappers stay in 'ConcatenatedMapForm' so their
@@ -304,13 +295,13 @@ tryConcatStringValues
   -> InterpretedValue
   -> Maybe InterpretedValue
 tryConcatStringValues left right =
-  case (interpretedForm left, interpretedForm right) of
-    (NonEmptyStringForm l, NonEmptyStringForm r) ->
+  case (valueView left, valueView right) of
+    (ExactValue (NonEmptyStringForm l), ExactValue (NonEmptyStringForm r)) ->
       Just (nonEmptyStringValue (l <> r))
-    (SpecificationForm _, _) -> Nothing
-    (_, SpecificationForm _) -> Nothing
-    (AssignmentForm _, _) -> Nothing
-    (_, AssignmentForm _) -> Nothing
+    (SpecifiedValue (DirectSpecification _) _, _) -> Nothing
+    (_, SpecifiedValue (DirectSpecification _) _) -> Nothing
+    (SpecifiedValue (AssignmentSpecification _) _, _) -> Nothing
+    (_, SpecifiedValue (AssignmentSpecification _) _) -> Nothing
     _ -> do
       lLang <- stringLanguageOf left
       rLang <- stringLanguageOf right
@@ -332,7 +323,7 @@ decideStringElementsIn decideSub source elementType = do
       else case decideSub (stringFederationValue (langCharSet alpha)) elementType of
         DecisionProved () -> DecisionProved ()
         other
-          | EitherForm _ <- interpretedForm elementType
+          | Just (EitherForm _) <- exactValueForm elementType
           , Nothing <- stringLanguageOf elementType ->
               mapDecision (const ())
                 (decideAll

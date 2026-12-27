@@ -49,7 +49,7 @@ import Evaluation.Arguments
   , unpackPositionalArgumentsChecked
   )
 import DatraTypes.Strings.Internal.Codec
-  ( canonicalTemplateResultText
+  ( constantStringValue
   , provedStringTemplateValue
   , templateOrdinalFamily
   )
@@ -66,6 +66,7 @@ import DatraTypes.Strings.Internal.Template
 import DatraTypes.Strings.Internal.Text
   ( fromByte
   , isSingleByte
+  , nonEmptyStringToText
   , toBytes
   )
 import DatraTypes.Strings.Value
@@ -116,7 +117,7 @@ import Evaluation.OrdinalIndexedFamily
   , ordinalIndexedValueFamily
   )
 import Evaluation.Overload
-  ( PreparedDependentSlotApplication (preparedDependentSlotValues)
+  ( PreparedDependentSlotApplication (preparedDependentSlotRawValues)
   , argumentSchemaDomain
   , prepareDependentSlotApplication
   , prepareDependentSlotWitnesses
@@ -150,9 +151,14 @@ projectDeclarationSourceName
   :: DeclarationSourceWitness
   -> Either InterpretingError String
 projectDeclarationSourceName witness =
-  canonicalTemplateResultText
+  renderCompiledTemplate
+    (\index _ -> do
+      selected <- maybe (Left AmbiguousStringTemplate) Right
+        (listSlotAt index (sourceWitnessValues witness))
+      case constantStringValue selected of
+        Just mText -> Right (foldMap nonEmptyStringToText mText)
+        Nothing -> canonicalValueText selected)
     (preparedDeclarationTemplate (sourceWitnessBranch witness))
-    (sourceWitnessValues witness)
 
 projectDeclarationBranchText
   :: PreparedDependentDeclaration
@@ -385,7 +391,7 @@ contextualItSlotInverter captures = do
     , branchSlotInvert = \probe ->
         case prepareDependentSlotApplication captures probe of
           Right prepared ->
-            let values = unwrapSlotValues captures (preparedDependentSlotValues prepared)
+            let values = map unwrapSpecified (preparedDependentSlotRawValues prepared)
             in Right (DecisionProved (Map.fromList [(slotOffset s, v) | (s, v) <- indexedSlots values]))
           Left err -> Right (classifyOverloadError err)
     , branchSlotUsed = map (slotOffset . fst) (indexedSlots captures)
@@ -414,11 +420,11 @@ specificationSlotInverter inner target =
   BranchSlotInverter
     { branchSlotDescriptor = branchSlotDescriptor inner
     , branchSlotInvert = \probe ->
-        case interpretedForm probe of
-          SpecificationForm specification ->
+        case interpretedSpecification probe of
+          Just (DirectSpecification specification) ->
             invertWithTarget (evaluatedSpecificationTarget specification)
               (evaluatedSpecificationSourceValue specification)
-          AssignmentForm specification ->
+          Just (AssignmentSpecification specification) ->
             invertWithTarget (evaluatedSpecificationTarget specification)
               (evaluatedSpecificationSourceValue specification)
           _ ->
@@ -437,9 +443,9 @@ coalizationSlotInverter inner =
   BranchSlotInverter
     { branchSlotDescriptor = FederationValueImage (coalizeValue (descriptorCodomain (branchSlotDescriptor inner)))
     , branchSlotInvert = \probe ->
-        case interpretedForm probe of
-          CoalizationForm underlying -> branchSlotInvert inner underlying
-          NonEmptyStringForm text
+        case exactValueForm probe of
+          Just (CoalizationForm underlying) -> branchSlotInvert inner underlying
+          Just (NonEmptyStringForm text)
             | Nothing <- isSingleByte text ->
                 branchSlotInvert inner
                   (makeFlatAtlasMap (map (nonEmptyStringValue . fromByte) (toBytes text)))
@@ -777,24 +783,22 @@ unpackFunctionArgForCaptures
 unpackFunctionArgForCaptures captures arg =
   case prepareDependentSlotApplication captures arg of
     Right prepared ->
-      Just (unwrapSlotValues captures (preparedDependentSlotValues prepared))
+      Just (map unwrapSpecified (preparedDependentSlotRawValues prepared))
     Left _ -> do
       members <- unpackPositionalArguments (length captures) arg
       let rawValues = map (snd . suppliedArgumentValue) members
       either (const Nothing) (const (Just rawValues))
         (prepareDependentSlotWitnesses captures rawValues)
 
-unwrapSlotValues :: [PreparedDependentSlot] -> [InterpretedValue] -> [InterpretedValue]
-unwrapSlotValues = zipWith unwrapOne
-  where
-    unwrapOne slot value = case preparedDependentSlotName slot of
-      Just _ -> unwrapSpecified (snd (suppliedArgumentValue value))
-      Nothing -> unwrapSpecified value
-    unwrapSpecified value = case interpretedForm value of
-      SpecificationForm spec -> unwrapSpecified (evaluatedSpecificationSourceValue spec)
-      FederationSpecificationForm src _ _ -> unwrapSpecified src
-      ArgumentativeMapForm [single] _ -> unwrapSpecified single
-      _ -> value
+unwrapSpecified :: InterpretedValue -> InterpretedValue
+unwrapSpecified value = case valueView value of
+  SpecifiedValue (DirectSpecification spec) _ ->
+    unwrapSpecified (evaluatedSpecificationSourceValue spec)
+  SpecifiedValue (FederationSpecification src _ _) _ ->
+    unwrapSpecified src
+  SpecifiedValue (AssignmentSpecification _) _ -> value
+  ExactValue (ArgumentativeMapForm [single] _) -> unwrapSpecified single
+  ExactValue _ -> value
 
 buildCollisionWitnesses
   :: [PreparedDependentSlot]
@@ -1005,8 +1009,8 @@ superEllipsisRangeInverse policy kind =
     { inverseInsertionId = PrimitiveInsertionId (SuperEllipsisRangeInsertionKey policy kind)
     , inverseCodomain = rangeTypeValue
     , inverseRecoverInput = \probe ->
-        case interpretedForm probe of
-          RangeForm range
+        case exactValueForm probe of
+          Just (RangeForm range)
             | evaluatedRangeAccessPolicy range == policy ->
                 let SuperEllipsisRangeDescription _ start target = rangeDescription range
                     startVal = ordinalEndpointValue start
@@ -1048,13 +1052,13 @@ unwrapTaggedValue expected value = do
   if binderNameAdmitsSupplied expected actualNames then Just underlying else Nothing
 
 extractTagged :: InterpretedValue -> Maybe (NonEmptyStringLang, InterpretedValue)
-extractTagged value = case interpretedForm value of
-  AssignmentForm assignment -> do
+extractTagged value = case valueView value of
+  SpecifiedValue (AssignmentSpecification assignment) _ -> do
     names <- identifierNameLang (evaluatedSpecificationTarget assignment)
     let src = evaluatedSpecificationSourceValue assignment
         underlying = maybe src snd (extractTagged src)
     pure (names, underlying)
-  DependentArgumentTypeForm identifier -> do
+  ExactValue (DependentArgumentTypeForm identifier) -> do
     names <- identifierFixedNames identifier
     pure (names, evaluatedIdentifierUnderlying identifier)
   _ -> Nothing
@@ -1092,17 +1096,17 @@ mergeSlotMaps left right = go (Map.toList right) left
         DecisionUndecidable -> DecisionUndecidable
 
 transformIntegerFederation :: (Integer -> Integer) -> InterpretedValue -> InterpretedValue
-transformIntegerFederation f value = case interpretedForm value of
-  EitherForm alternatives ->
+transformIntegerFederation f value = case exactValueForm value of
+  Just (EitherForm alternatives) ->
     let left = transformIntegerFederation f (evaluatedEitherLeft alternatives)
         right = transformIntegerFederation f (evaluatedEitherRight alternatives)
     in either (const valuedRangeTypeValue) id (makeEitherValue left right)
-  ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r) ->
+  Just (ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r)) ->
     transformInterval (toInteger (ValuedNaturalRange.valuedNaturalRangeStart r))
       (case ValuedNaturalRange.valuedNaturalRangeTarget r of
         UpwardsTarget -> UpwardsIntegerTarget
         FiniteNaturalTarget t -> FiniteIntegerTarget (toInteger t))
-  ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r) ->
+  Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r)) ->
     transformInterval (ValuedIntegerRange.valuedIntegerRangeStart r)
       (ValuedIntegerRange.valuedIntegerRangeTarget r)
   _ -> case requireFiniteInteger value of

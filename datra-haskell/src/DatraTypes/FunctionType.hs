@@ -3,7 +3,9 @@
 
 -- | Function-type and generic normalization independent of concrete parsing.
 module DatraTypes.FunctionType
-  ( GenericBinder (..)
+  ( GenericBinderTag
+  , GenericBinderIndex
+  , GenericBinder (..)
   , genericBinders
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
@@ -17,6 +19,7 @@ import Data.Foldable (asum)
 import Data.Maybe (fromMaybe)
 import DatraLanguage.AST
 import DatraLanguage.Scoping (domainGenericStaticNames)
+import DatraLanguage.SlotIndex (SlotIndex)
 
 -- | Container behavior retained while generic binders become real leading
 -- domain members. Both parenthesized Atlas maps and semicolon map sequences
@@ -38,10 +41,14 @@ data PreparedFunctionDomain generic = PreparedFunctionDomain
   }
   deriving (Eq, Show, Functor, Foldable, Traversable)
 
+data GenericBinderTag
+
+type GenericBinderIndex = SlotIndex GenericBinderTag
+
 -- | An entry in one prepared function domain. Its position associates
 -- argument evidence with this telescope during preparation and invocation.
 data GenericBinder names = GenericBinder
-  { genericBinderPosition :: Int
+  { genericBinderPosition :: !GenericBinderIndex
   , genericBinderArgument :: GenericArgument Expression
   , genericBinderNames :: names
   }

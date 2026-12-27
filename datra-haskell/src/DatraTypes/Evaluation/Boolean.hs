@@ -71,8 +71,8 @@ equalValues left right =
   where
     hasSkipOperand = isSkip left || isSkip right
     isSkip value =
-      case interpretedForm value of
-        SkipForm _ -> True
+      case exactValueForm value of
+        Just (SkipForm _) -> True
         _ -> False
 
 subfederationFlag :: InterpretedValue -> InterpretedValue -> DatraBoolean

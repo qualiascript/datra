@@ -71,24 +71,22 @@ ordinalFamilyCardinality eqDecider family =
 
 -- | Unified cardinality witness for any evaluated Datra federation.
 valueCardinalityWitness :: InterpretedValue -> CardinalityWitness InterpretedValue
-valueCardinalityWitness value
-  | NeverForm <- interpretedForm value = CardEmpty
-  | interpretedValueHasTotalMap value = CardSingleton value
-  | Just lang <- stringLanguageOf value =
-      maybeStringValue <$> langCardinalityWitness lang
-  | IdentifierFederationForm nonEmptyLang <- interpretedForm value =
-      makeIdentifierExpression <$> nonEmptyLangCardinalityWitness nonEmptyLang
-  | otherwise = case interpretedForm value of
-      EitherForm alternatives ->
+valueCardinalityWitness value = case valueView value of
+  SpecifiedValue spec _ -> valueCardinalityWitness (valueSpecificationTarget spec)
+  ExactValue form
+    | NeverForm <- form -> CardEmpty
+    | interpretedValueHasTotalMap value -> CardSingleton value
+    | Just lang <- stringLanguageOf value ->
+        maybeStringValue <$> langCardinalityWitness lang
+    | IdentifierFederationForm nonEmptyLang <- form ->
+        makeIdentifierExpression <$> nonEmptyLangCardinalityWitness nonEmptyLang
+    | CoalizationForm operand <- form ->
+        valueCardinalityWitness operand
+    | EitherForm alternatives <- form ->
         unionCardinalityWitness
           decideValueEquality
           (valueCardinalityWitness (evaluatedEitherLeft alternatives))
           (valueCardinalityWitness (evaluatedEitherRight alternatives))
-      CoalizationForm operand ->
-        valueCardinalityWitness operand
-      SpecificationForm spec ->
-        valueCardinalityWitness (evaluatedSpecificationTarget spec)
-      AssignmentForm spec ->
-        valueCardinalityWitness (evaluatedSpecificationTarget spec)
-      _ -> maybe CardUnknown (ordinalFamilyCardinality decideValueEquality)
-        (ordinalIndexedValueFamily value)
+    | otherwise ->
+        maybe CardUnknown (ordinalFamilyCardinality decideValueEquality)
+          (ordinalIndexedValueFamily value)

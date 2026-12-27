@@ -17,12 +17,13 @@ module Evaluation.Declaration
 
 import Data.Either (partitionEithers)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (isNothing)
+import Data.Maybe (fromMaybe, isNothing, mapMaybe)
 import DatraLanguage.AST
   ( DeclarationBranchReference, DependentDeclaration (..)
   , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation
-  , attachedFunctionSignature
+  , attachedFunctionSignature, requiredIdentifierExpression
   )
+import DatraLanguage.Scoping (declarationCaptureHeads)
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration, dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate )
@@ -782,10 +783,44 @@ evaluateDependentDeclarationPayload
   -> [DependentDeclarationBinding]
   -> CompiledTemplateResult InterpretedValue
   -> Either InterpretingError InterpretedValue
-evaluateDependentDeclarationPayload evaluate scoped resolving =
+evaluateDependentDeclarationPayload evaluate scoped resolving implementation
+    captures values bindings syntaxBindings template = do
+  absentBindings <- absentBranchCaptureBindings evaluate resolving scoped captures syntaxBindings
   evaluateDeclarationPayload evaluateDefinition (scopedDependentDeclarationScope scoped)
+    implementation captures values bindings (syntaxBindings <> absentBindings) template
   where
     evaluateDefinition scope = evaluateDeclarationDefinitionActive evaluate scoped scope resolving
+
+-- | Bind any named capture declared in another branch of the same declaration
+-- head to @()@ (@AtlasMap []@) so both syntax forwarding (e.g. @Datra@(do _b yield _e)@)
+-- and value evaluation (e.g. @_x !? ...@) see a uniform, lexically-scoped absent binding.
+absentBranchCaptureBindings
+  :: DeclarationInterpreter
+  -> ResolutionStack
+  -> ScopedDependentDeclaration
+  -> [PreparedDependentSlot]
+  -> [DependentDeclarationBinding]
+  -> Either InterpretingError [DependentDeclarationBinding]
+absentBranchCaptureBindings evaluate resolving scoped captures syntaxBindings =
+  traverse bindAbsent absentHeads
+  where
+    presentHeads =
+      mapMaybe preparedDependentSlotHead captures
+        <> map dependentDeclarationBindingHead syntaxBindings
+    absentHeads =
+      [ headExpr
+      | headExpr <- declarationCaptureHeads
+          (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))
+      , headExpr `notElem` presentHeads
+      ]
+    captured = scopedDependentDeclarationScope scoped
+    bindAbsent headExpr = do
+      let stripped = fromMaybe headExpr (requiredIdentifierExpression headExpr)
+      mBinder <- evaluateStaticIdentifierName
+        (evaluateDeclarationSchemaFor evaluate resolving scoped 0)
+        stripped
+      binder <- maybe (Left AmbiguousStringTemplate) Right mBinder
+      pure (bindSyntaxSlot (Just headExpr) binder captured (AtlasMap []))
 
 preparedDeclarationValue
   :: PreparedDependentDeclaration

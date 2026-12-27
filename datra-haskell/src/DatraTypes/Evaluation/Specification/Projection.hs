@@ -32,9 +32,9 @@ projectionFor
   -> EvaluatedAtlasMapFederationMember
   -> Either InterpretingError (Maybe InterpretedValue)
 projectionFor source target member =
-  case (interpretedForm source, interpretedForm target, member) of
-    ( DependentArgumentTypeForm sourceIdentifier
-      , DependentArgumentTypeForm targetIdentifier
+  case (exactValueForm source, exactValueForm target, member) of
+    ( Just (DependentArgumentTypeForm sourceIdentifier)
+      , Just (DependentArgumentTypeForm targetIdentifier)
       , EvaluatedDependentArgumentTypeMember
           (Just _)
           _
@@ -44,8 +44,8 @@ projectionFor source target member =
           supplied
           (evaluatedIdentifierUnderlying targetIdentifier)
         pure (Just (selectionProjection (evaluatedIdentifierName sourceIdentifier) [underlying]))
-    ( DependentArgumentTypeForm sourceIdentifier
-      , DependentArgumentTypeForm targetIdentifier
+    ( Just (DependentArgumentTypeForm sourceIdentifier)
+      , Just (DependentArgumentTypeForm targetIdentifier)
       , EvaluatedDependentArgumentTypeMember
           Nothing
           underlyingMember
@@ -54,7 +54,7 @@ projectionFor source target member =
           (evaluatedIdentifierUnderlying sourceIdentifier)
           (evaluatedIdentifierUnderlying targetIdentifier)
           underlyingMember
-    (_, EitherForm alternatives, EvaluatedEitherMember side selected) ->
+    (_, Just (EitherForm alternatives), EvaluatedEitherMember side selected) ->
       projectionFor
         source
         (case side of
@@ -76,12 +76,14 @@ selectionProjection source captures =
 concreteString
   :: InterpretedValue
   -> Maybe InterpretedValue
-concreteString value = case interpretedForm value of
-  SpecificationForm specification ->
+concreteString value = case valueView value of
+  SpecifiedValue (DirectSpecification specification) _ ->
     concreteString (evaluatedSpecificationSourceValue specification)
-  AssignmentForm specification ->
+  SpecifiedValue (AssignmentSpecification specification) _ ->
     concreteString (evaluatedSpecificationSourceValue specification)
-  DependentArgumentTypeForm identifier ->
+  SpecifiedValue (FederationSpecification {}) _ -> Nothing
+  ExactValue (DependentArgumentTypeForm identifier) ->
     concreteString (evaluatedIdentifierUnderlying identifier)
-  _ | isJust (valueString value) -> Just value
+  ExactValue _
+    | isJust (valueString value) -> Just value
     | otherwise -> Nothing

@@ -450,7 +450,6 @@ library
         Evaluation.Presentation
         Evaluation.DatraType
         Evaluation.Range
-        Evaluation.ResultContract
         Evaluation.Specification
         Evaluation.Specification.ArgumentativeMap
         Evaluation.Specification.Composition

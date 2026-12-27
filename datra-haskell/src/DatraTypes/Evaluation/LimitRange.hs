@@ -76,19 +76,19 @@ integerLimitRangeForTarget kind startValue target = do
 integerRangeDescriptionOf :: InterpretedValue -> Maybe IntegerRangeDescription
 integerRangeDescriptionOf value
   | Just description <- interpretedIntegerRangeDescription value = Just description
-  | otherwise = case interpretedForm value of
-      NaturalRangeForm (EvaluatedNaturalRange range) ->
+  | otherwise = case exactValueForm value of
+      Just (NaturalRangeForm (EvaluatedNaturalRange range)) ->
         Just (IntegerRangeDescription IntegerRangeKind
           (toInteger (NaturalRange.naturalRangeStart range))
           (naturalTargetEndpoint (NaturalRange.naturalRangeTarget range)))
-      ValuedNaturalRangeForm (EvaluatedValuedNaturalRange range) ->
+      Just (ValuedNaturalRangeForm (EvaluatedValuedNaturalRange range)) ->
         Just (IntegerRangeDescription ValuedIntegerRangeKind
           (toInteger (ValuedNaturalRange.valuedNaturalRangeStart range))
           (naturalTargetEndpoint (ValuedNaturalRange.valuedNaturalRangeTarget range)))
-      IntegerRangeForm (EvaluatedIntegerRange range) ->
+      Just (IntegerRangeForm (EvaluatedIntegerRange range)) ->
         IntegerRangeDescription IntegerRangeKind (IntegerRange.integerRangeStart range)
           <$> integerTargetEndpoint (IntegerRange.integerRangeTarget range)
-      ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range) ->
+      Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range)) ->
         IntegerRangeDescription ValuedIntegerRangeKind (ValuedIntegerRange.valuedIntegerRangeStart range)
           <$> integerTargetEndpoint (ValuedIntegerRange.valuedIntegerRangeTarget range)
       _ -> Nothing
@@ -121,9 +121,9 @@ recoverIntegerLimitRange expectedKind value = do
 integerRangeKindOf :: InterpretedValue -> Maybe IntegerRangeKind
 integerRangeKindOf value = case integerRangeDescriptionOf value of
   Just (IntegerRangeDescription kind _ _) -> Just kind
-  Nothing -> case interpretedForm value of
-    IntegerRangeForm _ -> Just IntegerRangeKind
-    ValuedIntegerRangeForm _ -> Just ValuedIntegerRangeKind
+  Nothing -> case exactValueForm value of
+    Just (IntegerRangeForm _) -> Just IntegerRangeKind
+    Just (ValuedIntegerRangeForm _) -> Just ValuedIntegerRangeKind
     _ -> Nothing
 
 integerLimitRangeIsSubfederationOf
@@ -151,11 +151,11 @@ integerLimitRangeIsSubfederationOf source target = do
     classifyRange value = case integerRangeDescriptionOf value of
       Just (IntegerRangeDescription kind origin endpoint) ->
         Just (kind, Just (origin, endpoint))
-      Nothing -> case interpretedForm value of
-        IntegerRangeForm (EvaluatedIntegerRange range)
+      Nothing -> case exactValueForm value of
+        Just (IntegerRangeForm (EvaluatedIntegerRange range))
           | IntegerRange.integerRangeTarget range == AllIntegersTarget ->
               Just (IntegerRangeKind, Nothing)
-        ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range)
+        Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range))
           | ValuedIntegerRange.valuedIntegerRangeTarget range == AllIntegersTarget ->
               Just (ValuedIntegerRangeKind, Nothing)
         _ -> Nothing

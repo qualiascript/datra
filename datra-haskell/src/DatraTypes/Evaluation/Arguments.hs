@@ -107,24 +107,24 @@ makeArgumentativeMapPreservingSingleton originalMembers = do
       hasConcreteSource member || valueIsCoalition member
 
 argumentativeMapMembers :: InterpretedValue -> Maybe [InterpretedValue]
-argumentativeMapMembers value = case interpretedForm value of
-  ArgumentativeMapForm members _ -> Just members
+argumentativeMapMembers value = case exactValueForm value of
+  Just (ArgumentativeMapForm members _) -> Just members
   _ -> Nothing
 
 argumentSourceHasConcreteMembers :: InterpretedValue -> Bool
 argumentSourceHasConcreteMembers value =
-  case interpretedForm value of
-    ArgumentativeMapForm members _ ->
+  case exactValueForm value of
+    Just (ArgumentativeMapForm members _) ->
       all hasConcreteSource members
-    DependentArgumentTypeForm identifier ->
+    Just (DependentArgumentTypeForm identifier) ->
       hasConcreteSource (evaluatedIdentifierUnderlying identifier)
-    CoalizationForm operand -> argumentSourceHasConcreteMembers operand
+    Just (CoalizationForm operand) -> argumentSourceHasConcreteMembers operand
     _ -> hasConcreteSource value
 
 flattenFiniteConcatenation :: InterpretedValue -> [InterpretedValue]
 flattenFiniteConcatenation value =
-  case interpretedForm value of
-    ConcatenatedMapForm _ _
+  case exactValueForm value of
+    Just (ConcatenatedMapForm _ _)
       | not (containsDependentFamily value)
       , Right [row] <- argumentRows value -> row
     _ -> [value]
@@ -132,13 +132,13 @@ flattenFiniteConcatenation value =
     containsDependentFamily current =
       case dependentSumView current of
         Just _ -> True
-        Nothing -> case interpretedForm current of
-          EitherForm alternatives ->
+        Nothing -> case exactValueForm current of
+          Just (EitherForm alternatives) ->
             containsDependentFamily (evaluatedEitherLeft alternatives)
               || containsDependentFamily (evaluatedEitherRight alternatives)
-          ConcatenatedMapForm left right ->
+          Just (ConcatenatedMapForm left right) ->
             containsDependentFamily left || containsDependentFamily right
-          CoalizationForm operand -> containsDependentFamily operand
+          Just (CoalizationForm operand) -> containsDependentFamily operand
           _ -> False
 
 -- An assigned optional has already selected its present branch. Treating its
@@ -147,8 +147,8 @@ flattenFiniteConcatenation value =
 concreteOptionalArgument :: InterpretedValue -> Maybe InterpretedValue
 concreteOptionalArgument value = do
   alternatives <-
-    case interpretedForm value of
-      EitherForm evaluated -> Just evaluated
+    case exactValueForm value of
+      Just (EitherForm evaluated) -> Just evaluated
       _ -> Nothing
   let present = evaluatedEitherLeft alternatives
       missing = evaluatedEitherRight alternatives
@@ -162,38 +162,42 @@ argumentInputAlternatives value =
   case concreteOptionalArgument value of
     Just present -> [present]
     Nothing ->
-      case interpretedForm value of
-        EitherForm alternatives ->
+      case exactValueForm value of
+        Just (EitherForm alternatives) ->
           argumentInputAlternatives (evaluatedEitherLeft alternatives)
             <> argumentInputAlternatives (evaluatedEitherRight alternatives)
         _ -> [value]
 
 argumentPresentations :: InterpretedValue -> Either InterpretingError [InterpretedValue]
-argumentPresentations value = case interpretedForm value of
-  ArgumentativeMapForm _ underlying -> pure (argumentAlternatives underlying)
-  EitherForm _ -> pure (argumentAlternatives value)
-  ConcatenatedMapForm left right -> do
-    lefts <- argumentPresentations left
-    rights <- argumentPresentations right
-    sequence [concatenateValues a b | a <- lefts, b <- rights]
-  FederationSpecificationForm _ _ branches -> pure branches
-  _ -> pure [value]
+argumentPresentations value = case valueView value of
+  SpecifiedValue (FederationSpecification _ _ branches) _ -> pure branches
+  SpecifiedValue _ _ -> pure [value]
+  ExactValue form -> case form of
+    ArgumentativeMapForm _ underlying -> pure (argumentAlternatives underlying)
+    EitherForm _ -> pure (argumentAlternatives value)
+    ConcatenatedMapForm left right -> do
+      lefts <- argumentPresentations left
+      rights <- argumentPresentations right
+      sequence [concatenateValues a b | a <- lefts, b <- rights]
+    _ -> pure [value]
 
 
 argumentRows :: InterpretedValue -> Either InterpretingError [[InterpretedValue]]
-argumentRows value = case interpretedForm value of
-  ConcatenatedMapForm left right -> do
-    lefts <- concatenationOperandRows left
-    rights <- concatenationOperandRows right
-    pure [a <> b | a <- lefts, b <- rights]
-  ArgumentativeMapForm _ underlying ->
-    concat <$> traverse argumentRows (argumentInputAlternatives underlying)
-  EitherForm _ ->
-    concat <$> traverse argumentRows (argumentInputAlternatives value)
-  SequentialMapForm -> (:[]) <$> pages
-  MapForm -> (:[]) <$> pages
-  SpecificationForm _ -> (:[]) <$> pages
-  _ -> pure [[value]]
+argumentRows value = case valueView value of
+  SpecifiedValue (DirectSpecification _) _ -> (:[]) <$> pages
+  SpecifiedValue _ _ -> pure [[value]]
+  ExactValue form -> case form of
+    ConcatenatedMapForm left right -> do
+      lefts <- concatenationOperandRows left
+      rights <- concatenationOperandRows right
+      pure [a <> b | a <- lefts, b <- rights]
+    ArgumentativeMapForm _ underlying ->
+      concat <$> traverse argumentRows (argumentInputAlternatives underlying)
+    EitherForm _ ->
+      concat <$> traverse argumentRows (argumentInputAlternatives value)
+    SequentialMapForm _ -> (:[]) <$> pages
+    MapForm _ -> (:[]) <$> pages
+    _ -> pure [[value]]
   where
     pages = case naturalAtOrdinal (interpretedMapFinalOrderType (interpretedMap value)) of
       -- A transfinite map cannot be exhaustively reinterpreted as one row of
@@ -212,8 +216,8 @@ concatenationOperandRows
   :: InterpretedValue
   -> Either InterpretingError [[InterpretedValue]]
 concatenationOperandRows value =
-  case interpretedForm value of
-    CoalizationForm operand -> argumentRows operand
+  case exactValueForm value of
+    Just (CoalizationForm operand) -> argumentRows operand
     _ -> argumentRows value
 
 -- | Overload matching preserves ordinary argument rows but turns the tagged
@@ -226,11 +230,11 @@ overloadArgumentRows value =
   map (map supplied) <$> argumentRows value
   where
     supplied member =
-      case interpretedForm member of
-        SkipForm _ -> Nothing
+      case exactValueForm member of
+        Just (SkipForm _) -> Nothing
         _ -> Just member
 
 functionArgumentValue :: InterpretedValue -> Either InterpretingError InterpretedValue
-functionArgumentValue value = case interpretedForm value of
-  ConcatenatedMapForm _ _ -> argumentRows value >>= makeDistinctUnion . map makeFlatAtlasMap
+functionArgumentValue value = case exactValueForm value of
+  Just (ConcatenatedMapForm _ _) -> argumentRows value >>= makeDistinctUnion . map makeFlatAtlasMap
   _ -> pure value

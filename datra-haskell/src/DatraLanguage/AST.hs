@@ -6,6 +6,7 @@ module DatraLanguage.AST
   , GenericArgument (..)
   , StringTemplateInterpolation (..)
   , StringTemplateBody (..)
+  , LiteralTemplatePart (..)
   , stringTemplateBodySegments
   , stringTemplateBodyFromSegments
   , stringTemplateExpression
@@ -154,6 +155,8 @@ traverseIdentifierExpressionInterpolations visit
       AsciiStringLiteral {} -> pure expressionValue
       StringTemplate templateBody ->
         StringTemplate <$> traverse visit templateBody
+      LiteralTemplate part ->
+        LiteralTemplate <$> traverse visit part
       EitherType left right -> EitherType
         <$> traverseStringFederation left
         <*> traverseStringFederation right
@@ -211,6 +214,21 @@ traverseDeclarationBranchReference visit reference = DeclarationBranchReference
   <*> pure (declarationReferenceBranch reference)
   <*> traverse (traverse visit) (declarationReferenceProvider reference)
 
+-- | Structured body of a backtick literal template (@`...`@). Keeping
+-- template-level grouping, sequence, alternation, optionality, and capture
+-- boundaries distinct from ordinary expression operators ensures captures such
+-- as @%(Block?)@ or @%(Nat | Str)@ are never confused with @%Block?@ or
+-- @%Nat | %Str@.
+data LiteralTemplatePart expression
+  = LiteralTemplateLiteral String
+  | LiteralTemplateCapture expression
+  | LiteralTemplateSequence (NonEmpty (LiteralTemplatePart expression))
+  | LiteralTemplateEither
+      (LiteralTemplatePart expression)
+      (LiteralTemplatePart expression)
+  | LiteralTemplateOptional (LiteralTemplatePart expression)
+  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
+
 -- | Unevaluated Datra syntax. Capabilities and silent coercions are resolved
 -- later by the type checker and interpreter, not while constructing the AST.
 data Expression
@@ -219,6 +237,7 @@ data Expression
   | Skip
   | AsciiStringLiteral String
   | StringTemplate (StringTemplateBody Expression)
+  | LiteralTemplate (LiteralTemplatePart Expression)
   | IdentifierExpression Expression
   | AtlasMap [Expression]
   | ArgumentativeMap [Expression]
@@ -715,6 +734,7 @@ traverseExpressionWith selection visit expression = case expression of
       <$> identifier name
       <*> traverse visit annotation
   StringTemplate body -> StringTemplate <$> traverse visit body
+  LiteralTemplate part -> LiteralTemplate <$> traverse visit part
   IdentifierExpression operand ->
     identifierExpressionExpression <$> identifier (IdentifierExpressionBody operand)
   _ -> pure expression

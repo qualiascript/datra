@@ -14,7 +14,7 @@ import Control.Monad (foldM)
 import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust)
 import DatraLanguage.SlotIndex (zipExact)
 import DatraOrdinal (Ordinal, isTransfiniteOrdinal, omega)
 import DatraTypes.Strings.Internal.Lang
@@ -42,10 +42,11 @@ import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatur
 import Evaluation.Error (InterpretingError (EitherAlternativesNotDistinct))
 import Evaluation.Federation.Structure (sequenceOperands)
 import Evaluation.Identifier
-  ( decideIdentifierNameDisjointness
+  ( IdentifierWrapper (..)
+  , classifyIdentifierWrapper
+  , decideIdentifierNameDisjointness
   , identifierExpressionLang
   , identifierTypeValue
-  , privateIdentifierUnderlying
   )
 import Evaluation.Map (emptyAtlasMap, makeFlatAtlasMap)
 import Evaluation.Numerical (integerLimitNameImage)
@@ -87,8 +88,8 @@ makeEitherValue left right =
           then Right (buildEither retained)
           else Left EitherAlternativesNotDistinct
   where
-    isNever value = case interpretedForm value of
-      NeverForm -> True
+    isNever value = case exactValueForm value of
+      Just NeverForm -> True
       _ -> False
     members = case nubBy identicalLoweredSyntaxFunction
         (NonEmpty.toList (eitherMembers left <> eitherMembers right)) of
@@ -135,37 +136,41 @@ decideFederationDisjointness = decide
     decide l r
       -- Layer 1: Bottom, Top & Normalization
       | isBottom l || isBottom r = DisjointnessProved
-      | Just lTarget <- specificationOrAssignmentTarget l = decide lTarget r
-      | Just rTarget <- specificationOrAssignmentTarget r = decide l rTarget
-      | EitherForm leftEither <- interpretedForm l =
+      | Just spec <- interpretedSpecification l = decide (valueSpecificationTarget spec) r
+      | Just spec <- interpretedSpecification r = decide l (valueSpecificationTarget spec)
+      | Just (CoalizationForm operand) <- exactValueForm l
+      , Nothing <- stringLanguageOf l = decide operand r
+      | Just (CoalizationForm operand) <- exactValueForm r
+      , Nothing <- stringLanguageOf r = decide l operand
+      | Just (EitherForm leftEither) <- exactValueForm l =
           bothDisjoint
             (decide (evaluatedEitherLeft leftEither) r)
             (decide (evaluatedEitherRight leftEither) r)
-      | EitherForm rightEither <- interpretedForm r =
+      | Just (EitherForm rightEither) <- exactValueForm r =
           bothDisjoint
             (decide l (evaluatedEitherLeft rightEither))
             (decide l (evaluatedEitherRight rightEither))
-      | PrimitiveTypeForm AnyPrimitive <- interpretedForm l = overlapWithAny r
-      | PrimitiveTypeForm AnyPrimitive <- interpretedForm r = overlapWithAny l
-      | Just lUnderlying <- privateIdentifierUnderlying l
-      , not (isNamedForm r) = decide lUnderlying r
-      | Just rUnderlying <- privateIdentifierUnderlying r
-      , not (isNamedForm l) = decide l rUnderlying
+      | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm l = overlapWithAny r
+      | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm r = overlapWithAny l
+      | (PrivateNamedValue _ lUnderlying, UnnamedValue _) <-
+          (classifyIdentifierWrapper l, classifyIdentifierWrapper r) = decide lUnderlying r
+      | (UnnamedValue _, PrivateNamedValue _ rUnderlying) <-
+          (classifyIdentifierWrapper l, classifyIdentifierWrapper r) = decide l rUnderlying
       | Just leftLang <- stringLanguageOf l
       , Just rightLang <- stringLanguageOf r =
           decideStringLangDisjointness leftLang rightLang
       | Just leftIdLang <- identifierExpressionLang l
       , Just rightIdLang <- identifierExpressionLang r =
           decideIdentifierLangDisjointness leftIdLang rightIdLang
-      | ArgumentativeMapForm leftMembers _ <- interpretedForm l
-      , ArgumentativeMapForm rightMembers _ <- interpretedForm r =
+      | Just (ArgumentativeMapForm leftMembers _) <- exactValueForm l
+      , Just (ArgumentativeMapForm rightMembers _) <- exactValueForm r =
           decideComponentwiseDisjointness leftMembers rightMembers
-      | ArgumentativeMapForm _ _ <- interpretedForm l
-      , PrimitiveTypeForm (SyntaxPrimitive _) <- interpretedForm r = DisjointnessProved
-      | PrimitiveTypeForm (SyntaxPrimitive _) <- interpretedForm l
-      , ArgumentativeMapForm _ _ <- interpretedForm r = DisjointnessProved
-      | ArgumentativeMapForm _ underlying <- interpretedForm l = decide underlying r
-      | ArgumentativeMapForm _ underlying <- interpretedForm r = decide l underlying
+      | Just (ArgumentativeMapForm _ _) <- exactValueForm l
+      , Just (PrimitiveTypeForm (SyntaxPrimitive _)) <- exactValueForm r = DisjointnessProved
+      | Just (PrimitiveTypeForm (SyntaxPrimitive _)) <- exactValueForm l
+      , Just (ArgumentativeMapForm _ _) <- exactValueForm r = DisjointnessProved
+      | Just (ArgumentativeMapForm _ underlying) <- exactValueForm l = decide underlying r
+      | Just (ArgumentativeMapForm _ underlying) <- exactValueForm r = decide l underlying
 
       -- Layer 2: Total-member equality & membership
       | Just leftFunction <- interpretedFunction l
@@ -198,29 +203,33 @@ decideFederationDisjointness = decide
       | Just leftMembers <- sequenceOperands l
       , Just rightMembers <- sequenceOperands r =
           decideComponentwiseDisjointness leftMembers rightMembers
+      | Just members <- sequenceOperands l
+      , Just decision <- decideSequenceAgainstDependentSum members r = decision
+      | Just members <- sequenceOperands r
+      , Just decision <- decideSequenceAgainstDependentSum members l = decision
 
       -- Layer 5: Range interval overlap
       | otherwise = rangeAlternativesDisjointness l r
 
-    isBottom v = case interpretedForm v of
-      NeverForm -> True
+    isBottom v = case exactValueForm v of
+      Just NeverForm -> True
       _ -> maybe False langIsEmpty (stringLanguageOf v)
 
-    overlapWithAny other
-      | isNamedForm other
-      , isNothing (privateIdentifierUnderlying other) = DisjointnessProved
-      | otherwise = case valueCardinalityWitness other of
-          CardEmpty -> DisjointnessProved
-          witness -> DisjointnessOverlap (cardinalityRepresentative witness)
+    overlapWithAny other = case classifyIdentifierWrapper other of
+      PublicNamedValue _ _ -> DisjointnessProved
+      _ -> case valueCardinalityWitness other of
+        CardEmpty -> DisjointnessProved
+        witness -> DisjointnessOverlap (cardinalityRepresentative witness)
 
-    specificationOrAssignmentTarget v = case interpretedForm v of
-      SpecificationForm spec -> Just (evaluatedSpecificationTarget spec)
-      AssignmentForm spec -> Just (evaluatedSpecificationTarget spec)
-      _ -> Nothing
+    decideSequenceAgainstDependentSum members other =
+      case evaluatedDependentSumStructure <$> dependentSumView other of
+        Just (ListDependentSum elemT)
+          | any (isDisjointProved . (`decide` elemT)) members -> Just DisjointnessProved
+        Just (StreamDependentSum _) -> Just DisjointnessProved
+        _ -> Nothing
 
-    isNamedForm v = case interpretedForm v of
-      DependentArgumentTypeForm _ -> True
-      _ -> False
+    isDisjointProved DisjointnessProved = True
+    isDisjointProved _ = False
 
 decideStringLangDisjointness :: StringLang -> StringLang -> DisjointnessDecision
 decideStringLangDisjointness leftLang rightLang =
@@ -248,22 +257,22 @@ decideUniverseDisjointness
   :: InterpretedValue
   -> InterpretedValue
   -> Maybe DisjointnessDecision
-decideUniverseDisjointness l r = case (interpretedForm l, interpretedForm r) of
-  (DependentArgumentTypeForm leftId, DependentArgumentTypeForm rightId) ->
+decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
+  (Just (DependentArgumentTypeForm leftId), Just (DependentArgumentTypeForm rightId)) ->
     Just (identifierAlternativesDisjointness leftId rightId)
-  (DependentArgumentTypeForm _, _) ->
+  (Just (DependentArgumentTypeForm _), _) ->
     Just (namedAgainstOther l r)
-  (_, DependentArgumentTypeForm _) ->
+  (_, Just (DependentArgumentTypeForm _)) ->
     Just (namedAgainstOther r l)
-  (PrimitiveTypeForm leftPrim, PrimitiveTypeForm rightPrim) ->
+  (Just (PrimitiveTypeForm leftPrim), Just (PrimitiveTypeForm rightPrim)) ->
     Just (decidePrimitiveDisjointness leftPrim rightPrim)
-  (PrimitiveTypeForm OrdinalPrimitive, ValuedNaturalRangeForm _) ->
+  (Just (PrimitiveTypeForm OrdinalPrimitive), Just (ValuedNaturalRangeForm _)) ->
     Just DisjointnessProved
-  (ValuedNaturalRangeForm _, PrimitiveTypeForm OrdinalPrimitive) ->
+  (Just (ValuedNaturalRangeForm _), Just (PrimitiveTypeForm OrdinalPrimitive)) ->
     Just DisjointnessProved
-  (PrimitiveTypeForm leftPrim, _)
+  (Just (PrimitiveTypeForm leftPrim), _)
     | rangePrimitiveDisjointFromValue leftPrim r -> Just DisjointnessProved
-  (_, PrimitiveTypeForm rightPrim)
+  (_, Just (PrimitiveTypeForm rightPrim))
     | rangePrimitiveDisjointFromValue rightPrim l -> Just DisjointnessProved
   _
     | Just a <- interpretedFunction l, Just b <- interpretedFunction r ->
@@ -306,22 +315,27 @@ decideUniverseDisjointness l r = case (interpretedForm l, interpretedForm r) of
       | Just (StreamDependentSum _) <-
           evaluatedDependentSumStructure <$> dependentSumView other =
           Just DisjointnessProved
+      | Just members <- sequenceOperands other
+      , any (\member -> case decideFederationDisjointness member charTypeValue of
+          DisjointnessProved -> True
+          _ -> False) members =
+          Just DisjointnessProved
       | otherwise = Nothing
 
 isValuedNumericFederation :: InterpretedValue -> Bool
 isValuedNumericFederation value =
   isJust (integerLimitNameImage value)
-    || case interpretedForm value of
-      ValuedNaturalRangeForm _ -> True
-      ValuedIntegerRangeForm _ -> True
+    || case exactValueForm value of
+      Just (ValuedNaturalRangeForm _) -> True
+      Just (ValuedIntegerRangeForm _) -> True
       _ -> False
 
 isIndexRangeFederation :: InterpretedValue -> Bool
-isIndexRangeFederation value = case interpretedForm value of
-  NaturalRangeForm _ -> True
-  IntegerRangeForm _ -> True
-  RangeForm _ -> True
-  RangeConcatenationForm _ _ -> True
+isIndexRangeFederation value = case exactValueForm value of
+  Just (NaturalRangeForm _) -> True
+  Just (IntegerRangeForm _) -> True
+  Just (RangeForm _) -> True
+  Just (RangeConcatenationForm _ _) -> True
   _ -> False
 
 bothDisjoint
@@ -478,14 +492,14 @@ memberDisjointness member federation =
     DecisionUndecidable -> DisjointnessUndecidable
 
 valuedIntegerIntervalOf :: InterpretedValue -> Maybe IntegerInterval
-valuedIntegerIntervalOf value = case interpretedForm value of
-  ValuedNaturalRangeForm (EvaluatedValuedNaturalRange range) ->
+valuedIntegerIntervalOf value = case exactValueForm value of
+  Just (ValuedNaturalRangeForm (EvaluatedValuedNaturalRange range)) ->
     Just (integerInterval
       (toInteger (ValuedNaturalRange.valuedNaturalRangeStart range))
       (case ValuedNaturalRange.valuedNaturalRangeTarget range of
         UpwardsTarget -> UpwardsIntegerTarget
         FiniteNaturalTarget target -> FiniteIntegerTarget (toInteger target)))
-  ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range) ->
+  Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range)) ->
     Just (integerInterval
       (ValuedIntegerRange.valuedIntegerRangeStart range)
       (ValuedIntegerRange.valuedIntegerRangeTarget range))
@@ -502,34 +516,34 @@ rangeAlternativesDisjointness left right
         Nothing -> DisjointnessProved
         Just witness -> DisjointnessOverlap (Just (makeInteger witness))
 rangeAlternativesDisjointness left right =
-  case (interpretedForm left, interpretedForm right) of
-    ( NaturalRangeForm (EvaluatedNaturalRange naturalRange)
-      , ValuedNaturalRangeForm (EvaluatedValuedNaturalRange valuedRange)
+  case (exactValueForm left, exactValueForm right) of
+    ( Just (NaturalRangeForm (EvaluatedNaturalRange naturalRange))
+      , Just (ValuedNaturalRangeForm (EvaluatedValuedNaturalRange valuedRange))
       ) ->
         fromNaturalOverlap
           (ValuedNaturalRange.valuedNaturalRangeOverlapNaturalRange
             valuedRange naturalRange)
-    ( ValuedNaturalRangeForm (EvaluatedValuedNaturalRange valuedRange)
-      , NaturalRangeForm (EvaluatedNaturalRange naturalRange)
+    ( Just (ValuedNaturalRangeForm (EvaluatedValuedNaturalRange valuedRange))
+      , Just (NaturalRangeForm (EvaluatedNaturalRange naturalRange))
       ) ->
         fromNaturalOverlap
           (ValuedNaturalRange.valuedNaturalRangeOverlapNaturalRange
             valuedRange naturalRange)
-    ( IntegerRangeForm (EvaluatedIntegerRange integerRange)
-      , ValuedIntegerRangeForm (EvaluatedValuedIntegerRange valuedRange)
+    ( Just (IntegerRangeForm (EvaluatedIntegerRange integerRange))
+      , Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange valuedRange))
       ) ->
         fromIntegerOverlap
           (ValuedIntegerRange.valuedIntegerRangeOverlapIntegerRange
             valuedRange integerRange)
-    ( ValuedIntegerRangeForm (EvaluatedValuedIntegerRange valuedRange)
-      , IntegerRangeForm (EvaluatedIntegerRange integerRange)
+    ( Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange valuedRange))
+      , Just (IntegerRangeForm (EvaluatedIntegerRange integerRange))
       ) ->
         fromIntegerOverlap
           (ValuedIntegerRange.valuedIntegerRangeOverlapIntegerRange
             valuedRange integerRange)
     -- Two ordinary range federations always share their empty Atlas member.
-    (NaturalRangeForm _, NaturalRangeForm _) -> DisjointnessOverlap (Just emptyMapValue)
-    (IntegerRangeForm _, IntegerRangeForm _) -> DisjointnessOverlap (Just emptyMapValue)
+    (Just (NaturalRangeForm _), Just (NaturalRangeForm _)) -> DisjointnessOverlap (Just emptyMapValue)
+    (Just (IntegerRangeForm _), Just (IntegerRangeForm _)) -> DisjointnessOverlap (Just emptyMapValue)
     _ -> DisjointnessUndecidable
   where
     fromNaturalOverlap Nothing = DisjointnessProved
@@ -539,8 +553,8 @@ rangeAlternativesDisjointness left right =
 
 eitherMembers :: InterpretedValue -> NonEmpty InterpretedValue
 eitherMembers value =
-  case interpretedForm value of
-    EitherForm alternatives ->
+  case exactValueForm value of
+    Just (EitherForm alternatives) ->
       eitherMembers (evaluatedEitherLeft alternatives)
         <> eitherMembers (evaluatedEitherRight alternatives)
     _ -> value :| []

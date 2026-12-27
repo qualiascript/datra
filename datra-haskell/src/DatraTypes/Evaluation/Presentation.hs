@@ -42,22 +42,22 @@ presentValueWith resolveInScope tryPositiveOperand value =
       positive <- tryPositiveOperand target
       presented <- either (const Nothing) Just (presentValueWith resolveInScope (const Nothing) positive)
       pure (negateValuePresentation presented)
-    intrinsicPresentation target = case interpretedForm target of
-      ExplicitForm explicitValue@(EvaluatedExplicit _ NaturalOrigin _)
+    intrinsicPresentation target = case exactValueForm target of
+      Just (ExplicitForm explicitValue@(EvaluatedExplicit _ NaturalOrigin _))
         | Just n <- naturalAtOrdinal (snd (explicitOrdinal explicitValue)) ->
             Just (ASTPresentation (EllipsisNatural n))
-      IntegerForm n | n < 0 ->
+      Just (IntegerForm n) | n < 0 ->
         Just (ASTPresentation (Minus (EllipsisNatural (fromInteger (negate n)))))
-      NonEmptyStringForm text -> Just (ASTPresentation (stringToSourceLiteral text))
-      IdentifierExpressionForm text -> Just (ASTPresentation (IdentifierExpression (stringToSourceLiteral text)))
-      SkipForm _ -> Just (ASTPresentation Skip)
-      DeclarationExpressionForm decl -> Just (ASTPresentation (DeclarationExpression decl))
-      FunctionForm fn | not (functionIsValue fn) ->
+      Just (NonEmptyStringForm text) -> Just (ASTPresentation (stringToSourceLiteral text))
+      Just (IdentifierExpressionForm text) -> Just (ASTPresentation (IdentifierExpression (stringToSourceLiteral text)))
+      Just (SkipForm _) -> Just (ASTPresentation Skip)
+      Just (DeclarationExpressionForm decl) -> Just (ASTPresentation (DeclarationExpression decl))
+      Just (FunctionForm fn) | not (functionIsValue fn) ->
         ASTPresentation <$>
           (FunctionTypeExpression
             <$> (presentationExpression <$> presentSub (functionDomain fn))
             <*> (presentationExpression <$> presentSub (functionCodomain fn)))
-      SequentialMapForm
+      Just (SequentialMapForm [])
         | MapSemantics pages [] <- interpretedSemantics target
         , isEmptyPages pages
         , isEmptyDependentDeclarationFamily (interpretedDependentDeclarationFamily target) ->

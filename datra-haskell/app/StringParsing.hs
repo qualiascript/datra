@@ -18,12 +18,12 @@ import Control.Monad.Combinators.Expr
   , makeExprParser
   )
 import Data.Char (chr, digitToInt, isHexDigit, isSpace)
-import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
 import Data.Text qualified as Text
 import DatraLanguage.AST
   ( Expression (..)
+  , LiteralTemplatePart (..)
   , StringTemplateInterpolation (..)
   , stringTemplateExpression
   )
@@ -79,65 +79,14 @@ data LiteralTemplateParsers error = LiteralTemplateParsers
       :: forall value. LiteralTemplateParseFailure -> Parser error value
   }
 
-data TemplateComposition value
-  = TemplateValue value
-  | TemplateEither
-      (TemplateComposition value)
-      (TemplateComposition value)
-  | TemplateOptional (TemplateComposition value)
-
-newtype ParsedLiteralTemplate = ParsedLiteralTemplate
-  (TemplateComposition ParsedTemplateSequence)
-
-newtype ParsedTemplateSequence = ParsedTemplateSequence
-  (NonEmpty (TemplateComposition ParsedTemplateAtom))
-
-data ParsedTemplateAtom
-  = ParsedTemplateLiteral String
-  | ParsedTemplateCapture Expression
-  | ParsedTemplateGroup ParsedLiteralTemplate
-
-literalTemplateNullable :: ParsedLiteralTemplate -> Bool
-literalTemplateNullable (ParsedLiteralTemplate body) =
-  compositionNullable sequenceNullable body
-  where
-    sequenceNullable (ParsedTemplateSequence parts) =
-      all (compositionNullable atomNullable) parts
-    atomNullable atom = case atom of
-      ParsedTemplateLiteral _ -> False
-      ParsedTemplateCapture _ -> False
-      ParsedTemplateGroup group -> literalTemplateNullable group
-
-compositionNullable
-  :: (value -> Bool)
-  -> TemplateComposition value
-  -> Bool
-compositionNullable nullable composition = case composition of
-  TemplateValue value -> nullable value
-  TemplateEither left right ->
-    compositionNullable nullable left || compositionNullable nullable right
-  TemplateOptional _ -> True
-
-literalTemplateFederation :: ParsedLiteralTemplate -> Expression
-literalTemplateFederation (ParsedLiteralTemplate body) =
-  compileComposition compileSequence body
-  where
-    compileComposition compileValue composition = case composition of
-      TemplateValue value -> compileValue value
-      TemplateEither left right ->
-        EitherType (compileComposition compileValue left) (compileComposition compileValue right)
-      TemplateOptional present ->
-        OptionalType (compileComposition compileValue present)
-
-    compileSequence (ParsedTemplateSequence (single :| [])) =
-      compileComposition compileAtom single
-    compileSequence (ParsedTemplateSequence parts) =
-      MapSequence (map (compileComposition compileAtom) (toList parts))
-
-    compileAtom atom = case atom of
-      ParsedTemplateLiteral literal -> AsciiStringLiteral literal
-      ParsedTemplateCapture expressionValue -> expressionValue
-      ParsedTemplateGroup group -> literalTemplateFederation group
+literalTemplateNullable :: LiteralTemplatePart expression -> Bool
+literalTemplateNullable part = case part of
+  LiteralTemplateLiteral _ -> False
+  LiteralTemplateCapture _ -> False
+  LiteralTemplateSequence parts -> all literalTemplateNullable parts
+  LiteralTemplateEither left right ->
+    literalTemplateNullable left || literalTemplateNullable right
+  LiteralTemplateOptional _ -> True
 
 data ParsedStringTemplatePart
   = ParsedStringTemplateCharacter Char
@@ -193,15 +142,15 @@ literalTemplateToken parsers = between
     template <- literalTemplateBody parsers
     when (literalTemplateNullable template)
       (rejectLiteralTemplate parsers NullableLiteralTemplate)
-    pure (IdentifierExpression (literalTemplateFederation template)))
+    pure (IdentifierExpression (LiteralTemplate template)))
 
 literalTemplateBody
   :: Ord error
   => LiteralTemplateParsers error
-  -> Parser error ParsedLiteralTemplate
-literalTemplateBody parsers = ParsedLiteralTemplate <$> makeExprParser
+  -> Parser error (LiteralTemplatePart Expression)
+literalTemplateBody parsers = makeExprParser
   (literalTemplateSequence parsers)
-  [[InfixR (TemplateEither <$ literalTemplateEitherOperator)]]
+  [[InfixR (LiteralTemplateEither <$ literalTemplateEitherOperator)]]
 
 literalTemplateEitherOperator :: Ord error => Parser error ()
 literalTemplateEitherOperator = void $ do
@@ -213,13 +162,13 @@ literalTemplateEitherOperator = void $ do
 literalTemplateSequence
   :: Ord error
   => LiteralTemplateParsers error
-  -> Parser error
-      (TemplateComposition ParsedTemplateSequence)
+  -> Parser error (LiteralTemplatePart Expression)
 literalTemplateSequence parsers = do
   first <- literalTemplateComponent parsers
   remaining <- continue
-  pure (TemplateValue
-    (ParsedTemplateSequence (first :| remaining)))
+  pure $ case remaining of
+    [] -> first
+    _ -> LiteralTemplateSequence (first :| remaining)
   where
     continue = choice
       [ [] <$ try (lookAhead literalTemplateEitherOperator)
@@ -246,8 +195,7 @@ literalTemplateEnd = choice
 literalTemplateComponent
   :: Ord error
   => LiteralTemplateParsers error
-  -> Parser error
-      (TemplateComposition ParsedTemplateAtom)
+  -> Parser error (LiteralTemplatePart Expression)
 literalTemplateComponent parsers = do
   next <- lookAhead anySingle
   when (isSpace next)
@@ -267,43 +215,41 @@ literalTemplateSeparator parsers = do
 literalTemplatePart
   :: Ord error
   => LiteralTemplateParsers error
-  -> Parser error
-      (TemplateComposition ParsedTemplateAtom)
+  -> Parser error (LiteralTemplatePart Expression)
 literalTemplatePart parsers = makeExprParser
   (literalTemplateAtom parsers)
   [[Postfix
-      (TemplateOptional
+      (LiteralTemplateOptional
         <$ char (AST.sourceOperatorCharacter AST.OptionalCharacterOperator))]]
 
 literalTemplateAtom
   :: Ord error
   => LiteralTemplateParsers error
-  -> Parser error
-      (TemplateComposition ParsedTemplateAtom)
+  -> Parser error (LiteralTemplatePart Expression)
 literalTemplateAtom parsers = choice
-  [ TemplateValue <$> literalTemplateCapture parsers
-  , TemplateValue . ParsedTemplateGroup <$> between
+  [ literalTemplateCapture parsers
+  , between
       (char (delimiterCharacter OpenParenthesis))
       (char (delimiterCharacter CloseParenthesis))
       (literalTemplateBody parsers)
-  , TemplateValue <$> literalTemplateLiteral parsers
+  , literalTemplateLiteral parsers
   ]
 
 literalTemplateCapture
   :: Ord error
   => LiteralTemplateParsers error
-  -> Parser error ParsedTemplateAtom
+  -> Parser error (LiteralTemplatePart Expression)
 literalTemplateCapture parsers = do
   (sourceText, captured) <- match
     (interpolationToken (literalTemplateInterpolation parsers))
   when (Text.any isSourceLineBreakCharacter sourceText)
     (rejectLiteralTemplate parsers InvalidLiteralTemplateSpacing)
-  pure (ParsedTemplateCapture captured)
+  pure (LiteralTemplateCapture captured)
 
 literalTemplateLiteral
   :: Ord error
   => LiteralTemplateParsers error
-  -> Parser error ParsedTemplateAtom
+  -> Parser error (LiteralTemplatePart Expression)
 literalTemplateLiteral parsers = do
   characters <- some literalTemplateCharacter
   when (any isSpace characters)
@@ -314,7 +260,7 @@ literalTemplateLiteral parsers = do
       else if all isTemplateSymbolCharacter characters
         then pure characters
         else rejectLiteralTemplate parsers MixedTemplateLiteral
-  pure (ParsedTemplateLiteral literal)
+  pure (LiteralTemplateLiteral literal)
 
 literalTemplateCharacter :: Ord error => Parser error Char
 literalTemplateCharacter =

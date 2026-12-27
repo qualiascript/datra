@@ -18,6 +18,16 @@ data Decision proof
 instance Functor Decision where
   fmap = mapDecision
 
+instance Semigroup proof => Semigroup (Decision proof) where
+  DecisionRefuted <> _ = DecisionRefuted
+  _ <> DecisionRefuted = DecisionRefuted
+  DecisionUndecidable <> _ = DecisionUndecidable
+  _ <> DecisionUndecidable = DecisionUndecidable
+  DecisionProved left <> DecisionProved right = DecisionProved (left <> right)
+
+instance Monoid proof => Monoid (Decision proof) where
+  mempty = DecisionProved mempty
+
 decideAll :: [Decision proof] -> Decision [proof]
 decideAll decisions
   | any isRefuted decisions = DecisionRefuted

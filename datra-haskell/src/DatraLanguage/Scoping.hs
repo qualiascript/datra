@@ -33,7 +33,10 @@ import DatraLanguage.ContextualDeclaration
   , contextualRoleForIdentifier
   , contextualSurfaceIdentifier
   )
-import DatraLanguage.DependentDeclaration (identifierExpressionBranches)
+import DatraLanguage.DependentDeclaration
+  ( identifierExpressionBranches
+  , literalTemplateBranches
+  )
 import DatraLanguage.IdentifierExpression (traverseIdentifierExpression)
 import DatraLanguage.SlotIndex (advanceSlot, zeroSlot)
 
@@ -64,6 +67,10 @@ staticIdentifierNames
   -> [SimpleIdentifierString]
 staticIdentifierNames identifier@(IdentifierExpressionBody expressionValue) =
   case expressionValue of
+    LiteralTemplate part ->
+      [ SimpleIdentifierString literal
+      | TemplateLiteral literal NonEmpty.:| [] <- literalTemplateBranches part
+      ]
     EitherType left right ->
       staticIdentifierNames (IdentifierExpressionBody left)
         <> staticIdentifierNames (IdentifierExpressionBody right)

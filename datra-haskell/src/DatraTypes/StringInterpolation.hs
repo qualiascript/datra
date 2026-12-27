@@ -53,7 +53,6 @@ newtype LiteralExpressionPattern capture = LiteralExpressionPattern
 data LiteralExpressionPatternPart capture
   = LiteralExpressionPatternLiteral String
   | LiteralExpressionPatternCapture capture
-  | LiteralExpressionPatternOptionalCapture capture
   deriving (Eq, Show)
 
 -- | The common dependency-bearing part of a declaration interpolation.
@@ -137,13 +136,8 @@ literalExpressionPattern = LiteralExpressionPattern . go zeroSlot
     go slot (TemplateLiteral literal : rest) =
       LiteralExpressionPatternLiteral literal : go slot rest
     go slot (TemplateInterpolation expressionValue : rest) =
-      let descriptor = captureDescriptor expressionValue
-          capture = TargetCapture slot descriptor
-          part = case descriptor of
-            DependentSlot _ (OptionalType _) ->
-              LiteralExpressionPatternOptionalCapture capture
-            _ -> LiteralExpressionPatternCapture capture
-      in part : go (nextSlot slot) rest
+      let capture = TargetCapture slot (captureDescriptor expressionValue)
+      in LiteralExpressionPatternCapture capture : go (nextSlot slot) rest
 
 declarationNameSegment
   :: StringTemplateInterpolation Expression -> Either Expression String

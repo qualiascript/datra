@@ -93,49 +93,38 @@ selectAtomicFederationMember source target =
 
 sourceEllipsisNatural :: InterpretedValue -> Maybe Natural
 sourceEllipsisNatural value =
-  case interpretedForm value of
-    ExplicitForm explicitValue ->
+  case exactValueForm value of
+    Just (ExplicitForm explicitValue) ->
       let (level, ordinalValue) = explicitOrdinal explicitValue
       in if isNaturalFormulationLevel level then naturalAtOrdinal ordinalValue else Nothing
-    SequentialMapForm -> do
-      cardinality <-
-        naturalAtOrdinal
-          (interpretedMapFinalOrderType (interpretedMap value))
-      if cardinality /= 1
-        then Nothing
-        else do
-          member <-
-            interpretedMapValueAt
-              (interpretedMap value)
-              (finiteOrdinal 0)
-          sourceEllipsisNatural member
+    Just (SequentialMapForm [member]) -> sourceEllipsisNatural member
     _ -> Nothing
 
 sourceNaturalSubrange
   :: InterpretedValue
   -> Maybe NaturalRange.NaturalSubrangeDescription
 sourceNaturalSubrange value =
-  case interpretedForm value of
-    RangeForm valueRange -> rangeSubrange valueRange
-    SequentialMapForm -> mapFormSubrange value
-    ConcatenatedMapForm _ _ -> mapFormSubrange value
-    ExpansionMapForm _ _ -> mapFormSubrange value
-    MapForm -> mapFormSubrange value
+  case exactValueForm value of
+    Just (RangeForm valueRange) -> rangeSubrange valueRange
+    Just (SequentialMapForm _) -> mapFormSubrange value
+    Just (ConcatenatedMapForm _ _) -> mapFormSubrange value
+    Just (ExpansionMapForm _ _) -> mapFormSubrange value
+    Just (MapForm _) -> mapFormSubrange value
     _ -> Nothing
 
 sourceIntegerSubrange
   :: InterpretedValue
   -> Maybe IntegerRange.IntegerSubrangeDescription
 sourceIntegerSubrange value =
-  case interpretedForm value of
-    IntegerRangeForm (EvaluatedIntegerRange valueRange) ->
+  case exactValueForm value of
+    Just (IntegerRangeForm (EvaluatedIntegerRange valueRange)) ->
       Just
         (IntegerRange.integerSubrangeDescription
           (IntegerRange.integerRangeFullSubrange valueRange))
-    SequentialMapForm -> integerMapFormSubrange value
-    ConcatenatedMapForm _ _ -> integerMapFormSubrange value
-    ExpansionMapForm _ _ -> integerMapFormSubrange value
-    MapForm -> integerMapFormSubrange value
+    Just (SequentialMapForm _) -> integerMapFormSubrange value
+    Just (ConcatenatedMapForm _ _) -> integerMapFormSubrange value
+    Just (ExpansionMapForm _ _) -> integerMapFormSubrange value
+    Just (MapForm _) -> integerMapFormSubrange value
     _ ->
       IntegerRange.FiniteIntegerSubrange <$> interpretedInteger value
         <*> interpretedInteger value

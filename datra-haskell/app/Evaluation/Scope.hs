@@ -44,6 +44,7 @@ module Evaluation.Scope
   , bindSyntaxSlot
   , evaluatedDependentDeclarationBinding
   , extendDependentDeclarations
+  , uncheckedDeclarationGroup
   , pushLocalDeclarationGroup
   , pushEmptyLocalLayer
   , replaceLocalOccurrences
@@ -603,6 +604,22 @@ extendDependentDeclarations declarations parent = scope
     members =
       [ ScopedDependentDeclaration occ scope declaration
       | (occ, declaration) <- allocatedDeclarations
+      ]
+
+-- | Build an unadmitted, lazily-tied 'DeclarationGroup' in a fresh isolated
+-- scope without forcing the tail of the bindings list.
+uncheckedDeclarationGroup
+  :: EvaluationIdentity
+  -> [DependentDeclarationBinding]
+  -> DeclarationGroup
+uncheckedDeclarationGroup identity bindings = group
+  where
+    (allocated, allocatedBindings) =
+      reserveDeclarationOccurrences bindings (isolatedScopeAt identity)
+    scope = pushLocalDeclarationGroup group allocated
+    group = UncheckedDeclarations
+      [ ScopedDependentDeclaration occ scope binding
+      | (occ, binding) <- allocatedBindings
       ]
 
 emptySeedScope :: Scope

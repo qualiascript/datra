@@ -21,10 +21,10 @@ import Evaluation.Federation.Structure
   )
 import Evaluation.Map (concatenateValues, emptyAtlasMap)
 import Evaluation.Identifier
-  ( decideIdentifierNameSubfederation
-  , evaluatedIdentifierIsPrivate
+  ( IdentifierWrapper (..)
+  , classifyIdentifierWrapper
+  , decideIdentifierNameSubfederation
   , evaluatedIdentifierSingleLiteral
-  , evaluatedIdentifierType
   )
 import Evaluation.Numerical
   ( complementedIntegerTypeIncludesInfinity )
@@ -57,23 +57,23 @@ selectFederationMember
   -> InterpretedValue
   -> Decision EvaluatedAtlasMapFederationMember
 selectFederationMember source target
-  | SkipForm sourcePayload <- interpretedForm source
-  , SkipForm targetPayload <- interpretedForm target =
+  | Just (SkipForm sourcePayload) <- exactValueForm source
+  , Just (SkipForm targetPayload) <- exactValueForm target =
       selectFederationMember sourcePayload targetPayload
-  | SkipForm _ <- interpretedForm source = DecisionRefuted
-  | SkipForm _ <- interpretedForm target = DecisionRefuted
-  | CoalizationForm sourceOperand <- interpretedForm source
-  , CoalizationForm targetOperand <- interpretedForm target =
+  | Just (SkipForm _) <- exactValueForm source = DecisionRefuted
+  | Just (SkipForm _) <- exactValueForm target = DecisionRefuted
+  | Just (CoalizationForm sourceOperand) <- exactValueForm source
+  , Just (CoalizationForm targetOperand) <- exactValueForm target =
       selectFederationMember sourceOperand targetOperand
-  | CoalizationForm targetOperand <- interpretedForm target =
+  | Just (CoalizationForm targetOperand) <- exactValueForm target =
       selectCoalizationMember source targetOperand
-  | ArgumentativeMapForm members underlying <- interpretedForm target =
+  | Just (ArgumentativeMapForm members underlying) <- exactValueForm target =
       ArgumentativeMap.selectArgumentativeMapMember
         selectFederationMember source members underlying
-  | ArgumentativeMapForm _ underlying <- interpretedForm source =
+  | Just (ArgumentativeMapForm _ underlying) <- exactValueForm source =
       selectFederationMember underlying target
   | Just decision <- selectPrivateIdentifierMember source target = decision
-  | AssignmentForm assignment <- interpretedForm source =
+  | Just (AssignmentSpecification assignment) <- interpretedSpecification source =
       selectFederationMember
         (evaluatedSpecificationSourceValue assignment)
         target
@@ -85,25 +85,25 @@ selectFederationMember source target
         Left (AtlasMapFederationOperationUndecidable _) ->
           DecisionUndecidable
         Left _ -> DecisionRefuted
-  | PrimitiveTypeForm AnyPrimitive <- interpretedForm target =
+  | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm target =
       DecisionProved
         (EvaluatedCanonicalTypeMember (interpretedSemanticResult source))
-  | PrimitiveTypeForm OrdinalPrimitive <- interpretedForm target =
+  | Just (PrimitiveTypeForm OrdinalPrimitive) <- exactValueForm target =
       case Primitive.decidePrimitiveSubfederation source OrdinalPrimitive of
         DecisionProved () -> DecisionProved
           (EvaluatedCanonicalTypeMember (interpretedSemanticResult source))
         DecisionRefuted -> DecisionRefuted
         DecisionUndecidable -> DecisionUndecidable
   | otherwise =
-      case selectIdentifierMember source target of
+      case selectIdentifierWrapperMember source target of
         Just decision -> decision
         Nothing ->
-          case interpretedForm target of
-            EitherForm alternatives ->
+          case exactValueForm target of
+            Just (EitherForm alternatives) ->
               selectEitherMember source alternatives
-            IdentifierFederationForm nonEmptyLang ->
-              case interpretedForm source of
-                IdentifierExpressionForm text ->
+            Just (IdentifierFederationForm nonEmptyLang) ->
+              case exactValueForm source of
+                Just (IdentifierExpressionForm text) ->
                   mapDecision
                     (const (EvaluatedSingletonAtlasMapMember (interpretedSemanticResult source)))
                     (nonEmptyLangMember nonEmptyLang text)
@@ -153,22 +153,6 @@ selectEitherMember source alternatives =
         (selectFederationMember source (evaluatedEitherRight alternatives))
     ]
 
-selectIdentifierMember
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Maybe (Decision EvaluatedAtlasMapFederationMember)
-selectIdentifierMember source target =
-  case interpretedForm target of
-    SpecificationForm specification ->
-      selectIdentifierMember
-        source
-        (evaluatedSpecificationTarget specification)
-    AssignmentForm specification ->
-      selectIdentifierMember
-        source
-        (evaluatedSpecificationTarget specification)
-    _ -> selectDirectIdentifierMember source target
-
 -- A private regular-map name may be omitted, but a supplied name remains
 -- structural and must match. Argumentative maps handle relabeling before reaching
 -- this rule.
@@ -177,32 +161,35 @@ selectPrivateIdentifierMember
   -> InterpretedValue
   -> Maybe (Decision EvaluatedAtlasMapFederationMember)
 selectPrivateIdentifierMember source target =
-  case (evaluatedIdentifierType source, evaluatedIdentifierType target) of
-    (Just sourceIdentifier, Just targetIdentifier)
-      | evaluatedIdentifierIsPrivate sourceIdentifier
-          || evaluatedIdentifierIsPrivate targetIdentifier ->
-              Just (selectMatchingIdentifierMember
-                sourceIdentifier targetIdentifier)
-    (Nothing, Just targetIdentifier)
-      | evaluatedIdentifierIsPrivate targetIdentifier ->
-          Just (mapDecision
-            (EvaluatedDependentArgumentTypeMember Nothing)
-            (selectFederationMember source
-              (evaluatedIdentifierUnderlying targetIdentifier)))
-    (Just sourceIdentifier, Nothing)
-      | evaluatedIdentifierIsPrivate sourceIdentifier ->
-          Just (selectFederationMember
-            (evaluatedIdentifierUnderlying sourceIdentifier) target)
+  case (classifyIdentifierWrapper source, classifyIdentifierWrapper target) of
+    (PrivateNamedValue sourceId _, PrivateNamedValue targetId _) ->
+      Just (selectMatchingIdentifierMember sourceId targetId)
+    (PrivateNamedValue sourceId _, PublicNamedValue targetId _) ->
+      Just (selectMatchingIdentifierMember sourceId targetId)
+    (PublicNamedValue sourceId _, PrivateNamedValue targetId _) ->
+      Just (selectMatchingIdentifierMember sourceId targetId)
+    (UnnamedValue _, PrivateNamedValue _ targetUnderlying) ->
+      Just (mapDecision
+        (EvaluatedDependentArgumentTypeMember Nothing)
+        (selectFederationMember source targetUnderlying))
+    (PrivateNamedValue _ sourceUnderlying, UnnamedValue _) ->
+      Just (selectFederationMember sourceUnderlying target)
     _ -> Nothing
 
-selectDirectIdentifierMember
+-- | Exhaustive public-identifier wrapper decision after private wrappers and
+-- top/dependent-sum targets have been handled. An unnamed total value never
+-- inhabits a public named target ('DecisionRefuted' instead of falling through
+-- to 'PrimitiveAtlasMapFederation _ -> DecisionUndecidable').
+selectIdentifierWrapperMember
   :: InterpretedValue
   -> InterpretedValue
   -> Maybe (Decision EvaluatedAtlasMapFederationMember)
-selectDirectIdentifierMember source target =
-  case (evaluatedIdentifierType source, evaluatedIdentifierType target) of
-    (Just sourceIdentifier, Just targetIdentifier) ->
-      Just (selectMatchingIdentifierMember sourceIdentifier targetIdentifier)
+selectIdentifierWrapperMember source target =
+  case (classifyIdentifierWrapper source, classifyIdentifierWrapper target) of
+    (PublicNamedValue sourceId _, PublicNamedValue targetId _) ->
+      Just (selectMatchingIdentifierMember sourceId targetId)
+    (UnnamedValue _, PublicNamedValue _ _) ->
+      Just DecisionRefuted
     _ -> Nothing
 
 selectMatchingIdentifierMember
@@ -252,8 +239,8 @@ selectSequentialMember source target =
       case sequenceOperands source of
         Just members -> Just members
         Nothing ->
-          case interpretedForm source of
-            ConcatenatedMapForm _ _ -> Just (concatenationOperands source)
+          case exactValueForm source of
+            Just (ConcatenatedMapForm _ _) -> Just (concatenationOperands source)
             _ -> Just [source]
 
 -- A coalized target is one federation position even when its carrier was
@@ -289,14 +276,14 @@ selectCoalizationMember source operand =
         -- Coalization keeps a semicolon sequence as one positional value, but
         -- a comma concatenation still denotes the union of its carriers. This
         -- is how @from 0 to Infinity@ admits both its finite range and limit.
-        || case interpretedForm operand of
-          ConcatenatedMapForm _ _ -> True
+        || case exactValueForm operand of
+          Just (ConcatenatedMapForm _ _) -> True
           _ -> False
-        || case interpretedForm source of
-          SequentialMapForm -> True
-          ExpansionMapForm _ _ -> True
-          ConcatenatedMapForm _ _ -> True
-          MapForm -> True
+        || case exactValueForm source of
+          Just (SequentialMapForm _) -> True
+          Just (ExpansionMapForm _ _) -> True
+          Just (ConcatenatedMapForm _ _) -> True
+          Just (MapForm _) -> True
           _ -> False
 
 coalizedIntegerSource :: InterpretedValue -> Maybe IntegerLimit

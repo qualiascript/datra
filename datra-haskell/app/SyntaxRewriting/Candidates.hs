@@ -203,7 +203,6 @@ evaluateCandidateCaptures evaluate candidate = do
       (outcome, childRejs) <- case extent of
         ProperCaptureExtent -> needChildCapture source
         WholeCaptureExtent -> (, []) <$> needTerminalCapture source
-        OmittedCaptureExtent -> (, []) <$> needTerminalCapture source
       contScope <- candidateContinuationScope . csContinuation <$> getCandidateState
       resolveCapture matched outcome childRejs
         (TargetObserved (expectedHole evaluate contScope candidate kind))
@@ -401,7 +400,6 @@ enumerateOperandStructuralCandidates = enumerateCandidates proposesExtent
     proposesExtent (LiteralExpressionMatcher (LiteralExpressionPattern parts)) = any hasLiteral parts
     hasLiteral (LiteralExpressionPatternLiteral literal) = not (null literal)
     hasLiteral LiteralExpressionPatternCapture {} = False
-    hasLiteral LiteralExpressionPatternOptionalCapture {} = False
 
 enumerateCandidates
   :: (DeclarativeMatcherPlan DeclarativeCapture -> Bool)

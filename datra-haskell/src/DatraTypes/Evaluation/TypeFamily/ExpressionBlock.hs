@@ -35,7 +35,7 @@ decideExpressionBlockSubfederation
 -- all-blocks value is contained only by itself. The operational semantics
 -- ignore @val@ names and carry the available closure evidence.
 decideExpressionBlockSubfederation source target =
-  case (interpretedForm source, interpretedForm target) of
+  case (valueFederationForm source, valueFederationForm target) of
     (ExpressionBlockTypeForm, ExpressionBlockTypeForm) -> DecisionProved ()
     (ExpressionBlockForm _, ExpressionBlockTypeForm) -> DecisionProved ()
     (ExpressionBlockForm _, ExpressionBlockForm _) ->

@@ -79,6 +79,21 @@ prettyExpression (StringTemplate body) =
       pretty (renderStandardStringLiteral literal)
     prettyTemplateSegment (TemplateInterpolation expressionValue) =
       prettyCanonicalForm TemplateInterpolationForm [prettyExpression expressionValue]
+prettyExpression (LiteralTemplate part) =
+  prettyCanonicalForm LiteralTemplateForm [prettyLiteralTemplatePart part]
+  where
+    prettyLiteralTemplatePart (LiteralTemplateLiteral literal) =
+      pretty (renderStandardStringLiteral literal)
+    prettyLiteralTemplatePart (LiteralTemplateCapture expressionValue) =
+      prettyCanonicalForm TemplateInterpolationForm [prettyExpression expressionValue]
+    prettyLiteralTemplatePart (LiteralTemplateSequence parts) =
+      prettyFormFor SequentialOperator
+        (map prettyLiteralTemplatePart (NonEmpty.toList parts))
+    prettyLiteralTemplatePart (LiteralTemplateEither left right) =
+      prettyFormFor EitherOperator
+        [prettyLiteralTemplatePart left, prettyLiteralTemplatePart right]
+    prettyLiteralTemplatePart (LiteralTemplateOptional present) =
+      prettyFormFor OptionalOperator [prettyLiteralTemplatePart present]
 prettyExpression (IdentifierExpression operand) =
   prettyFormFor IdentifierExpressionOperator [prettyExpression operand]
 prettyExpression (AtlasMap []) = pretty

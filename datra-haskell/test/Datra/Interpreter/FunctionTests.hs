@@ -25,7 +25,6 @@ import DatraTypes
   , interpretedExplicitOrdinal
   , interpretedFunction
   , interpretedMap
-  , interpretedMapFinalOrderType
   , interpretedMapValueAtChecked
   , interpretedSemanticResult
   , listTypeValue
@@ -878,9 +877,10 @@ nestedGenericConstructionTests =
           (case evaluateWithRanges (AST.FunctionApplication refined (AST.EllipsisNatural 1)) of
             Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
             _ -> False)
-        row <- evaluate (AST.MapAccess refined (AST.EllipsisNatural 0))
-        assertEqual "ordinal access cannot recover the excluded witness"
-          (finiteOrdinal 0) (interpretedMapFinalOrderType (interpretedMap row))
+        assertBool "ordinal access cannot recover the excluded witness"
+          (case evaluateWithRanges (AST.MapAccess refined (AST.EllipsisNatural 0)) of
+            Left (AccessRejected _) -> True
+            _ -> False)
     , HUnit.testCase "narrowing a sum preserves existential protection" $ do
         let original = instantiateGeneric AST.GenericSum (identifier "range_1_3") reference
             refined = AST.MapSpecification original
@@ -890,9 +890,10 @@ nestedGenericConstructionTests =
           (case evaluateWithRanges (AST.FunctionApplication refined (AST.EllipsisNatural 2)) of
             Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
             _ -> False)
-        row <- evaluate (AST.MapAccess refined (AST.EllipsisNatural 0))
-        assertEqual "the old ordinal callback is unavailable for the narrowed sum"
-          (finiteOrdinal 0) (interpretedMapFinalOrderType (interpretedMap row))
+        assertBool "the old ordinal callback is unavailable for the narrowed sum"
+          (case evaluateWithRanges (AST.MapAccess refined (AST.EllipsisNatural 0)) of
+            Left (AccessRejected _) -> True
+            _ -> False)
     , HUnit.testCase "named projection distinguishes empty and failing rows" $ do
         bound <- range13Value
         let source = withDependentDeclarationFamily
