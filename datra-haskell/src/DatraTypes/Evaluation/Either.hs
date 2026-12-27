@@ -138,8 +138,10 @@ decideFederationDisjointness = decide
       | isBottom l || isBottom r = DisjointnessProved
       | Just spec <- interpretedSpecification l = decide (valueSpecificationTarget spec) r
       | Just spec <- interpretedSpecification r = decide l (valueSpecificationTarget spec)
-      | Just (CoalizationForm operand) <- exactValueForm l = decide operand r
-      | Just (CoalizationForm operand) <- exactValueForm r = decide l operand
+      | Just (CoalizationForm operand) <- exactValueForm l
+      , Nothing <- stringLanguageOf l = decide operand r
+      | Just (CoalizationForm operand) <- exactValueForm r
+      , Nothing <- stringLanguageOf r = decide l operand
       | Just (EitherForm leftEither) <- exactValueForm l =
           bothDisjoint
             (decide (evaluatedEitherLeft leftEither) r)
@@ -312,6 +314,11 @@ decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
               else decideFederationDisjointness charTypeValue elemT
       | Just (StreamDependentSum _) <-
           evaluatedDependentSumStructure <$> dependentSumView other =
+          Just DisjointnessProved
+      | Just members <- sequenceOperands other
+      , any (\member -> case decideFederationDisjointness member charTypeValue of
+          DisjointnessProved -> True
+          _ -> False) members =
           Just DisjointnessProved
       | otherwise = Nothing
 

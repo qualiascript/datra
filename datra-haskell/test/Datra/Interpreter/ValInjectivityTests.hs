@@ -235,16 +235,20 @@ valInjectivityTests =
             (ref "z_one 0")
             "z_one 0"
         , blockErrorCase "multiplying IntLimit capture by 0 reports NumericalOperationImpossible"
-            [declTemplate [tLit "inf_mul ", tCap "x" (ref "IntLimit")]
-              (Multiplication (ref "x") (nat 0))]
-            (ref "inf_mul 3")
+            (let mulHead = tplHead [tLit "inf_mul ", tCap "x" (ref "IntLimit")]
+             in [declHead mulHead (Multiplication (ref "x") (nat 0))])
+            (DeclarationBranchApplication
+              (DeclarationBranchReference (tplHead [tLit "inf_mul ", tCap "x" (ref "IntLimit")]) 0 Nothing)
+              [DependentArgument (litId "x") (Just (nat 3))])
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
         , blockErrorCase "adding Infinity to IntLimit capture reports NumericalOperationImpossible"
-            [declTemplate [tLit "inf_add ", tCap "x" (ref "IntLimit")]
-              (Addition (ref "x") (ref "Infinity"))]
-            (ref "inf_add 3")
+            (let addHead = tplHead [tLit "inf_add ", tCap "x" (ref "IntLimit")]
+             in [declHead addHead (Addition (ref "x") (ref "Infinity"))])
+            (DeclarationBranchApplication
+              (DeclarationBranchReference (tplHead [tLit "inf_add ", tCap "x" (ref "IntLimit")]) 0 Nothing)
+              [DependentArgument (litId "x") (Just (nat 3))])
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
