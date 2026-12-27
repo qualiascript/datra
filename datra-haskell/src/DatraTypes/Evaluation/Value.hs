@@ -91,8 +91,8 @@ module Evaluation.Value
   , functionAlternatives
   , isFunctionFamily
   , peelSpecificationTarget
+  , peelSpecificationSource
   , peelFederationTargetLayer
-  , peelFederationSourceLayer
   , anyTypeValue
   , ordinalTypeValue
   , rangePrimitiveTypeValue
@@ -1052,13 +1052,15 @@ peelFederationTargetLayer value = case interpretedForm value of
   CoalizationForm operand -> Just operand
   _ -> peelSpecificationTarget value
 
--- | Peel one transparent value wrapper layer to its underlying source value.
-peelFederationSourceLayer :: InterpretedValue -> Maybe InterpretedValue
-peelFederationSourceLayer value = case interpretedForm value of
+-- | Peel one transparent specification wrapper layer ('SpecificationForm',
+-- 'AssignmentForm', or 'FederationSpecificationForm') to its source value.
+-- Intentionally preserves 'CoalizationForm' so coalized functions (@>< fn@)
+-- remain non-callable values.
+peelSpecificationSource :: InterpretedValue -> Maybe InterpretedValue
+peelSpecificationSource value = case interpretedForm value of
   SpecificationForm spec -> Just (evaluatedSpecificationSourceValue spec)
   AssignmentForm spec -> Just (evaluatedSpecificationSourceValue spec)
   FederationSpecificationForm originalSource _ _ -> Just originalSource
-  CoalizationForm operand -> Just operand
   _ -> Nothing
 
 interpretedFunction :: InterpretedValue -> Maybe EvaluatedFunction
@@ -1068,7 +1070,7 @@ interpretedFunction value = case interpretedForm value of
 
 callableFunction :: InterpretedValue -> Maybe EvaluatedFunction
 callableFunction value
-  | Just source <- peelFederationSourceLayer value = callableFunction source
+  | Just source <- peelSpecificationSource value = callableFunction source
   | DependentArgumentTypeForm identifier <- interpretedForm value =
       callableFunction (evaluatedIdentifierUnderlying identifier)
   | otherwise = interpretedFunction value
@@ -1078,7 +1080,7 @@ functionSignature value = (\function -> (functionDomain function, functionCodoma
 
 functionAlternatives :: InterpretedValue -> [EvaluatedFunction]
 functionAlternatives value
-  | Just source <- peelFederationSourceLayer value = functionAlternatives source
+  | Just source <- peelSpecificationSource value = functionAlternatives source
   | otherwise = case interpretedForm value of
       EitherForm alternatives ->
         functionAlternatives (evaluatedEitherLeft alternatives)
@@ -1093,7 +1095,7 @@ functionAlternatives value
 -- use ordinary structural specification and subfederation rules.
 isFunctionFamily :: InterpretedValue -> Bool
 isFunctionFamily value
-  | Just source <- peelFederationSourceLayer value = isFunctionFamily source
+  | Just source <- peelSpecificationSource value = isFunctionFamily source
   | otherwise = case interpretedForm value of
       EitherForm alternatives ->
         isFunctionFamily (evaluatedEitherLeft alternatives)

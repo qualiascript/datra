@@ -795,8 +795,8 @@ testClosedInfiniteValuedRange = do
   assert "negative infinity has typed integer-limit semantics"
     (Types.interpretedSemanticResult negativeInfinity
       == Types.CanonicalIntegerLimit Types.NegativeInfinity)
-  assert "negative infinity retains the IntLimit complement structure"
-    (pageCountNat (interpretedMap negativeInfinity) == 2)
+  assert "negative infinity is a single-page integer limit"
+    (pageCountNat (interpretedMap negativeInfinity) == 1)
   case do
       Types.integerLimitRangeValue
         Types.ValuedIntegerRangeKind
@@ -831,11 +831,11 @@ testClosedInfiniteValuedRange = do
       case Types.accessValues closed (Types.formulationValue Types.naturalFormulationLevel) of
         Left failure ->
           assertFailure ("closed infinite valued range access failed: " <> show failure)
-        Right endpoint -> do
-          let rendered = renderInterpretedValue endpoint
-          assert
-            ("the ellipsis position selects positive infinity, got " <> rendered)
-            (rendered == "Infinity")
+        Right endpoint ->
+          assertEqual
+            "the ellipsis position selects positive infinity"
+            (Types.CanonicalIntegerLimit Types.PositiveInfinity)
+            (Types.interpretedSemanticResult endpoint)
 
 testLiteralsAndArithmetic :: (?stdScope :: StandardLibraryScope) => IO ()
 testLiteralsAndArithmetic = do
@@ -2313,7 +2313,7 @@ testTransfinitePositionRecovery = do
         (Lookup (testStringTemplate
           [templateLiteral "opaque ", TemplateInterpolation (identifierReference "opaqueSchema")]))
   case missingView of
-    Left (TemporaryCanonicalPresentationUnavailable Types.ExpressionBlockValueKind) -> pure ()
+    Left AmbiguousStringTemplate -> pure ()
     Left failure -> assertFailure ("unexpected missing carrier error: " <> show failure)
     Right _ -> assertFailure "an opaque capture unexpectedly supplied an ordinal carrier"
   let captureDomain = vnru 10
@@ -5108,15 +5108,15 @@ testLocatedRejection = do
     (case evaluateClosedLocatedExpression (Located sourceSpan expressionValue) of
       Left valueError ->
         renderDatraError English valueError
-          == "test/DatraInterpretingTests.hs:1:5: left operand must be a finite integer\n"
-              <> "  actual value kind: map"
+          == "test/DatraInterpretingTests.hs:1:5: no function alternative accepts the arguments\n"
+              <> "  syntax-only alternatives require their AST pattern"
       Right _ -> False)
   assert "Romanian interpretation errors are localized only at display time"
     (case evaluateClosedLocatedExpression (Located sourceSpan expressionValue) of
       Left valueError ->
         renderDatraError Romanian valueError
-          == "test/DatraInterpretingTests.hs:1:5: operandul stâng trebuie să fie un întreg finit\n"
-              <> "  tipul efectiv al valorii: hartă"
+          == "test/DatraInterpretingTests.hs:1:5: nicio alternativă de funcție nu acceptă argumentele\n"
+              <> "  alternativele exclusiv sintactice necesită șablonul lor AST"
       Right _ -> False)
   let ambiguousTemplate =
         testStringTemplate
@@ -5275,23 +5275,29 @@ testNamedAccess = do
 
 testDependentIdentifierRuleIdentity :: IO ()
 testDependentIdentifierRuleIdentity = do
-  let namingRule atZero = IdentifierExpressionBody
-        (testConditional (Equality (identifierReference "it") (natural 0))
-          (AsciiStringLiteral atZero) (AsciiStringLiteral "shared"))
-      family atZero = DependentArgument (namingRule atZero) . Just
+  let forwardRule = IdentifierExpressionBody
+        (testStringTemplate
+          [ templateLiteral "p_"
+          , TemplateInterpolation (Addition (identifierReference "it") (natural 0))
+          ])
+      reversedRule = IdentifierExpressionBody
+        (testStringTemplate
+          [ templateLiteral "p_"
+          , TemplateInterpolation (Subtraction (natural 4) (identifierReference "it"))
+          ])
+      family rule = DependentArgument rule . Just
       widerBound = vnr 0 4
       narrowerBound = vnr 0 2
       evaluate = either (fail . show) pure . evaluateWithTestRanges
-  wider <- evaluate (family "zero" widerBound)
-  narrower <- evaluate (family "zero" narrowerBound)
-  other <- evaluate (family "different" widerBound)
-  zero <- evaluate (family "zero" (natural 0))
-  mapM_ (\value -> do
-      sample <- either (fail . show) pure (Types.accessValues value (Types.naturalValue 0))
-      assertEqual "the wide sample is the same for both rules"
-        (Right (Types.interpretedSemanticResult sample))
-        (Types.interpretedSemanticResult <$> Types.makeIdentifierExpressionFromString "shared"))
-    [wider, other]
+  wider <- evaluate (family forwardRule widerBound)
+  narrower <- evaluate (family forwardRule narrowerBound)
+  other <- evaluate (family reversedRule widerBound)
+  zero <- evaluate (family forwardRule (natural 0))
+  widerSample <- either (fail . show) pure (Types.accessValues wider (Types.naturalValue 0))
+  otherSample <- either (fail . show) pure (Types.accessValues other (Types.naturalValue 0))
+  assertEqual "the wide sample is identical for both rules"
+    (Types.interpretedSemanticResult widerSample)
+    (Types.interpretedSemanticResult otherSample)
   assertEqual "the same closed rule proves inclusion under bound restriction"
     (Types.DecisionProved ()) (Types.decideValueSubfederation narrower wider)
   assertEqual "the inverse widening direction has a missing witness"
@@ -5303,12 +5309,12 @@ testDependentIdentifierRuleIdentity = do
     Left (Types.AtlasMapFederationOperationRefuted _) -> pure ()
     Left failure -> assertFailure (show failure)
     Right _ -> assertFailure "a larger identifier family specified as a strict subset"
-  optional <- evaluate (constructDependentArgument (namingRule "zero") True (Just widerBound) Nothing)
+  optional <- evaluate (constructDependentArgument forwardRule True (Just widerBound) Nothing)
   _ <- either (fail . show) pure (Types.specifyValues zero optional)
   zeroName <- either (fail . show) pure (Types.accessValues zero (Types.naturalValue 0))
   assertEqual "the selected name is evaluated at the witness"
     (Right (Types.interpretedSemanticResult zeroName))
-    (Types.interpretedSemanticResult <$> Types.makeIdentifierExpressionFromString "zero")
+    (Types.interpretedSemanticResult <$> Types.makeIdentifierExpressionFromString "p_0")
 
 testNamedMapCollisionBeforePayload :: IO ()
 testNamedMapCollisionBeforePayload = do

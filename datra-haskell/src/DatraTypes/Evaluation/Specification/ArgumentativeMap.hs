@@ -302,7 +302,7 @@ sourceIdentifierParts value =
     _ -> do
       target <- peelSpecificationTarget value
       identifier <- evaluatedIdentifierType target
-      source <- peelFederationSourceLayer value
+      source <- peelSpecificationSource value
       pure (identifier, stripSourceIdentifierPayload source)
 
 argumentPermutationDecision

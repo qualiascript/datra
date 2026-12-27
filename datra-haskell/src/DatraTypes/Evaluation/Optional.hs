@@ -47,7 +47,7 @@ justUnderlying value =
     _ -> do
       target <- peelSpecificationTarget value
       _ <- justUnderlying target
-      peelFederationSourceLayer value
+      peelSpecificationSource value
 
 -- | Recover the value type from either a tagged Maybe or the untagged
 -- optional shape produced by potentially out-of-bounds map access.

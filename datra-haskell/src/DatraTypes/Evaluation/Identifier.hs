@@ -368,7 +368,7 @@ stripSourceIdentifierPayload source = case interpretedForm source of
   DependentArgumentTypeForm identifier ->
     evaluatedIdentifierUnderlying identifier
   _
-    | Just inner <- peelFederationSourceLayer source ->
+    | Just inner <- peelSpecificationSource source ->
         stripSourceIdentifierPayload inner
     | otherwise -> source
 

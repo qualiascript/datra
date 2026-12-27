@@ -113,24 +113,15 @@ dependentDeclarationFamilyForScope resolving =
     (dependentDeclarationProjections evalWithDeclarationOwner resolving)
 
 -- | Project ordinary declaration bindings through the same complete-family
--- machinery used by contextual @this@. Bootstrap hosts use this boundary so
--- they do not construct a parallel named namespace or reproduce declaration
--- selection semantics.
+-- machinery used by contextual @this@. Keeps the bindings spine lazy and
+-- defers pairwise overlap checking to member demand.
 dependentDeclarationFamilyValueForBindings
   :: EvaluationIdentity
   -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
-dependentDeclarationFamilyValueForBindings identity bindings = do
-  (admitted, _) <- admitDeclarationFrame
-    (const id)
-    (proveDeclarationNames evalSchema)
-    (declarationNameEvidenceFor evalSchema)
-    (attachDeclarationCanonicalEvidence evalWithDeclarationOwner [])
-    (isolatedScopeAt identity)
-    (map (True,) bindings)
-  pure (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope [] admitted))
-  where
-    evalSchema = evaluateDeclarationSchemaFor evalWithDeclarationOwner []
+dependentDeclarationFamilyValueForBindings identity bindings =
+  Right (dependentDeclarationFamilyValue
+    (dependentDeclarationFamilyForScope [] (uncheckedDeclarationGroup identity bindings)))
 
 evalInContextualContinuationScopeWith
   :: EvaluationIdentity
