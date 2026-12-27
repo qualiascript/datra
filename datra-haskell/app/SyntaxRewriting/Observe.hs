@@ -30,14 +30,12 @@ import DatraTypes
   , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
   , InterpretingError (FunctionEvaluationFailed, UnknownIdentifier)
-  , NamePrivacy (PublicName)
-  , PreparedDependentSlot (..)
+  , PreparedDependentSlot
   , argumentSchemaBindings
+  , argumentSchemaDomain
   , argumentSchemaFromValue
-  , binderNamePrivacy
-  , binderNameTypeValue
   , decideValueSubfederation
-  , eitherValue
+  , preparedDependentSlotArgumentSchema
   )
 import DatraTypes.Scope (Scope)
 import DatraTypes.Evaluation (DeclarationCapture (..), SyntaxEvaluator (..))
@@ -127,13 +125,7 @@ expectedHole evaluate selectedEnvironment candidate kind = case kind of
               (scopedDependentDeclarationBranchDeclaration liveBranch)
               (captureSlotOrdinal slot))
             dependentSlot
-          expectedType <- case preparedDependentSlotName prepared of
-            Just binder | binderNamePrivacy binder == PublicName ->
-              let named = binderNameTypeValue binder (preparedDependentSlotTarget prepared)
-              in if preparedDependentSlotOptional prepared
-                  then eitherValue named (preparedDependentSlotTarget prepared)
-                  else Right named
-            _ -> Right (preparedDependentSlotTarget prepared)
+          expectedType <- argumentSchemaDomain (preparedDependentSlotArgumentSchema prepared)
           pure (prepared, expectedType)
     in case outcome of
       Right proved -> SemanticProved proved

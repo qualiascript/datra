@@ -493,9 +493,12 @@ testSchemaDrivenSyntaxCapture = do
       (AST.SyntaxBoundary (AST.AtlasMap [captured])))
     (Types.prepareSyntaxCapture blockType
       (AST.SyntaxBoundary captured))
+  assertEqual "a bare identifier satisfies DependentArgumentAST"
+    (Types.SyntaxCaptureAccepted captured)
+    (Types.prepareSyntaxCapture dependentArgType captured)
   assertEqual "the wrong AST shape refutes a syntax contract"
     Types.SyntaxCaptureRejected
-    (Types.prepareSyntaxCapture dependentArgType captured)
+    (Types.prepareSyntaxCapture dependentArgType (AST.EllipsisNatural 1))
   assertEqual "ordinary semantic targets are not syntax contracts"
     Types.NotSyntaxCapture
     (Types.prepareSyntaxCapture Types.anyTypeValue captured)

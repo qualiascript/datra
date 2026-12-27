@@ -135,6 +135,8 @@ decideFederationDisjointness = decide
     decide l r
       -- Layer 1: Bottom, Top & Normalization
       | isBottom l || isBottom r = DisjointnessProved
+      | CoalizationForm lInner <- interpretedForm l = decide lInner r
+      | CoalizationForm rInner <- interpretedForm r = decide l rInner
       | Just lTarget <- specificationOrAssignmentTarget l = decide lTarget r
       | Just rTarget <- specificationOrAssignmentTarget r = decide l rTarget
       | EitherForm leftEither <- interpretedForm l =
@@ -198,6 +200,10 @@ decideFederationDisjointness = decide
       | Just leftMembers <- sequenceOperands l
       , Just rightMembers <- sequenceOperands r =
           decideComponentwiseDisjointness leftMembers rightMembers
+      | Just members <- sequenceOperands l
+      , Just decision <- decideSequenceAgainstDependentSum members r = decision
+      | Just members <- sequenceOperands r
+      , Just decision <- decideSequenceAgainstDependentSum members l = decision
 
       -- Layer 5: Range interval overlap
       | otherwise = rangeAlternativesDisjointness l r
@@ -221,6 +227,16 @@ decideFederationDisjointness = decide
     isNamedForm v = case interpretedForm v of
       DependentArgumentTypeForm _ -> True
       _ -> False
+
+    decideSequenceAgainstDependentSum members other =
+      case evaluatedDependentSumStructure <$> dependentSumView other of
+        Just (ListDependentSum elemT)
+          | any (isDisjointProved . (`decide` elemT)) members -> Just DisjointnessProved
+        Just (StreamDependentSum _) -> Just DisjointnessProved
+        _ -> Nothing
+
+    isDisjointProved DisjointnessProved = True
+    isDisjointProved _ = False
 
 decideStringLangDisjointness :: StringLang -> StringLang -> DisjointnessDecision
 decideStringLangDisjointness leftLang rightLang =

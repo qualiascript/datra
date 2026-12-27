@@ -170,7 +170,7 @@ valInjectivityTests =
             (ref "bad 5")
             (\case
               NonInjectiveDeclaration
-                (DeclarationValueCollision (Just ("bad 0", "bad 1")) (Just "0") _) -> True
+                (DeclarationValueCollision (Just ("bad 0", "bad -1")) (Just "0") _) -> True
               _ -> False)
         , blockRenderedCase "singleton declaration domain rescues a non-injective function"
             [ declLit "const0" (fnUnary "x" (ref "Int") (ref "Int") (nat 0))
@@ -185,7 +185,7 @@ valInjectivityTests =
             (ref "fn_val 1")
             (\case
               NonInjectiveDeclaration
-                (DeclarationValueCollision (Just ("fn_val 0", "fn_val 1")) _ _) -> True
+                (DeclarationValueCollision (Just ("fn_val 0", "fn_val -1")) _ _) -> True
               _ -> False)
         , blockRenderedCase "coalized function succeeds on singleton declaration domain"
             [ declTemplate [tLit "fn_one ", tCap "x" (ref "range_0_0")]
@@ -220,14 +220,14 @@ valInjectivityTests =
             (ref "z 3")
             (\case
               NonInjectiveDeclaration
-                (DeclarationValueCollision (Just ("z 0", "z 1")) (Just "0") _) -> True
+                (DeclarationValueCollision (Just ("z 0", "z -1")) (Just "0") _) -> True
               _ -> False)
         , blockErrorCase "raising Int capture to 0 reports collision"
             [declTemplate [tLit "p0 ", tCap "x" (ref "Int")] (Exponentiation (ref "x") (nat 0))]
             (ref "p0 3")
             (\case
               NonInjectiveDeclaration
-                (DeclarationValueCollision (Just ("p0 0", "p0 1")) (Just "1") _) -> True
+                (DeclarationValueCollision (Just ("p0 0", "p0 -1")) (Just "1") _) -> True
               _ -> False)
         , blockRenderedCase "multiplying singleton capture by 0 succeeds"
             [declTemplate [tLit "z_one ", tCap "x" (ref "range_0_0")]
@@ -295,7 +295,7 @@ valInjectivityTests =
             (ref "drop 2 3")
             (\case
               NonInjectiveDeclaration
-                (DeclarationValueCollision (Just ("drop 0 0", "drop 0 1")) (Just "0") _) -> True
+                (DeclarationValueCollision (Just ("drop 0 0", "drop 0 -1")) (Just "0") _) -> True
               _ -> False)
         ]
     , testGroup "rule opt-out for non-injectivity and transparent presentation"

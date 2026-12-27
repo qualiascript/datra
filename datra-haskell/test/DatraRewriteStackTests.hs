@@ -1172,9 +1172,9 @@ testTerminalRewriteRejectionEvidence = do
       missingName = "missing_rule_result"
       rule = syntaxRule [] ruleName
       binding = sourceDependentDeclarationBinding rule
-      argument = SyntaxBoundary (AtlasMap [])
+      argument = SyntaxBoundary (Equality (natural 0) (natural 0))
       phrase = rawSyntaxCall ruleName argument
-      ordinary = FunctionApplication (ref ruleName) (AtlasMap [])
+      ordinary = FunctionApplication (ref ruleName) (Equality (natural 0) (natural 0))
       evaluator = syntaxEvaluator
         { observeSyntaxTarget = \_ _ _ -> Right anyTypeValue
         , observeSyntaxExpression = \environment expression ->
@@ -3260,7 +3260,7 @@ testDemandPhraseSyntaxGatedByPurpose = do
   let qualScope = extendDependentDeclarations
         [evaluatedDependentDeclaration "Prov" provVal] hostScope
       sourceQual = AtlasMap
-        [ ScopedExpression (ref "Prov") (UnresolvedApplication [ref "qcall", ref "Later"])
+        [ ProviderQualifiedExpression (ref "Prov") (UnresolvedApplication [ref "qcall", ref "Later"])
         , DeclarationExpression localQcallLet
         , DeclarationExpression laterLet
         ]
@@ -3280,9 +3280,9 @@ testDemandPhraseSyntaxGatedByPurpose = do
         , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
         }
   case rewriteStandaloneSyntax evaluatorQual qualScope sourceQual of
-    Right (AtlasMap [ScopedExpression _ actualCall, _, _]) ->
+    Right (AtlasMap [ProviderQualifiedExpression _ actualCall, _, _]) ->
       assertEqual "qualified phrase stays bound to explicit provider branch instead of local let"
-        (openedSyntaxCall (EnclosingProvider 0) provRule (ref "Later"))
+        (openedSyntaxCall (CallerProvider (ref "Prov")) provRule (ref "Later"))
         actualCall
     other -> assertFailure
       ("expected qualified phrase to stay bound to Prov across local let publication, got: " <> show other)

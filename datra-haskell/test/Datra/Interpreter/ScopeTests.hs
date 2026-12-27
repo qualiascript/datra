@@ -1018,9 +1018,9 @@ declarationAdmissionTests = testGroup "block name admission"
         (evaluateDeclarationScope (childEvaluationIdentity 1 rootEvaluationIdentity) outerScope []
           [nonStringMapRule, exprRule])
       case evaluateExpressionInScope innerScope (identifier "map 1") of
-        Left (TemporaryCanonicalPresentationUnavailable MapValueKind) -> pure ()
+        Left AmbiguousStringTemplate -> pure ()
         other -> assertFailure
-          ("expected TemporaryCanonicalPresentationUnavailable MapValueKind without outer fallthrough, got: "
+          ("expected AmbiguousStringTemplate without outer fallthrough, got: "
             <> either show renderInterpretedValue other)
       case evaluateExpressionInScope innerScope (identifier "expr hello") of
         Left AmbiguousStringTemplate -> pure ()

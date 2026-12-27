@@ -321,7 +321,9 @@ sourceIntType :: String
 sourceIntType = "Int"
 
 maybeType :: Expression -> Expression
-maybeType = OptionalType
+maybeType target = AST.eitherType
+  (AST.dependentArgumentType "Just" target)
+  (AST.dependentArgumentType "Nothing" AST.emptyMap)
 
 justValue :: Expression -> Expression
 justValue value = AST.dependentArgumentType "Just" value
@@ -1839,7 +1841,7 @@ testCallableBranchSyntax = do
                 (identifierReference "capture_schema")])
             declaration = sourceDependentDeclarationBinding DependentDeclaration
               { dependentDeclarationHead = headExpression
-              , dependentDeclarationModifierApplications = []
+              , dependentDeclarationModifierApplications = [DeclarationRule]
               , dependentDeclarationImplementation = FunctionType
                   (natural argument) testAnyExpr
               }
@@ -1865,9 +1867,11 @@ testCallableBranchSyntax = do
     Just (Strings.ParameterizedTemplate _) -> pure ()
     _ -> assertFailure "the selected branch lost its parameterized function syntax"
   assertEqual "equivalent structural templates allow function subfederation"
-    (Right "true") (renderInterpretedValue <$> Types.subfederationValues first same)
+    (Right (Types.interpretedSemanticResult (Types.booleanValue True)))
+    (Types.interpretedSemanticResult <$> Types.subfederationValues first same)
   assertEqual "a different template refutes function subfederation"
-    (Right "false") (renderInterpretedValue <$> Types.subfederationValues first sharedDomain)
+    (Right (Types.interpretedSemanticResult (Types.booleanValue False)))
+    (Types.interpretedSemanticResult <$> Types.subfederationValues first sharedDomain)
   assertBool "overload alternatives require distinct ordinary domains"
     (case Types.eitherValue first sharedDomain of
       Left EitherAlternativesNotDistinct -> True
@@ -1918,7 +1922,7 @@ testDeclarationDescriptorIsNotAName = do
   view <- maybe (fail "the declaration family has no named view") pure
     (Types.interpretedDependentDeclarationFamily family)
   coalized <- either (fail . show) pure (Types.coalizeDependentDeclarationFamily view)
-  assertEqual "the family has a descriptor for each declaration" (Just (finiteOrdinal 2))
+  assertEqual "the family enumeration matches the member count (1 + omega = omega)" (Just omega)
     (interpretedMapFinalOrderType . interpretedMap <$> coalized)
   assertEqual "the named view excludes the rendered descriptor" (Right False)
     (maybe False (const True) <$> Types.selectNamedNamespaceMember (Types.dependentDeclarationFamilyNamespace view) descriptor)
@@ -1952,7 +1956,7 @@ testPointwiseTemplateNameEvidence = do
       recover expression position = captureResult <$>
         evaluateClosedExpression (MapAccess expression (natural position))
   assertEqual "the finite image contains complete string members"
-    (Right (Just ["user:last", "user:first", "item:last", "item:first"]))
+    (Right (Just ["item:first", "item:last", "user:first", "user:last"]))
     ((fmap (map (maybe "" Strings.nonEmptyStringToText) . snd) . Strings.langFiniteEnumeration =<<)
       . Strings.stringLanguageOf <$> evaluateClosedExpression finite)
   assertEqual "the first projection is the original source string"
@@ -2052,7 +2056,7 @@ testDeclarationNameImage = do
         evaluateClosedWithDeclarations
           (testRangeBindings <> outer <> [sourceDependentDeclarationBinding DependentDeclaration
             { dependentDeclarationHead = IdentifierExpressionBody (EitherType left right)
-            , dependentDeclarationModifierApplications = []
+            , dependentDeclarationModifierApplications = [DeclarationRule]
             , dependentDeclarationImplementation = body
             }])
           (identifierReference key)
@@ -2114,7 +2118,7 @@ testDeclarationWitnessOrder = do
         , TemplateInterpolation (AST.dependentArgumentType "second" second)
         ]
       declaration first second body =
-        DependentDeclaration (IdentifierExpressionBody (headFor first second)) [] body
+        DependentDeclaration (IdentifierExpressionBody (headFor first second)) [DeclarationRule] body
       positionalResult = Addition
         (Multiplication (natural 10) (identifierReference "_first"))
         (identifierReference "second")
@@ -5285,7 +5289,8 @@ testDependentIdentifierRuleIdentity = do
   mapM_ (\value -> do
       sample <- either (fail . show) pure (Types.accessValues value (Types.naturalValue 0))
       assertEqual "the wide sample is the same for both rules"
-        (canonicalString "shared") (Types.interpretedSemanticResult sample))
+        (Right (Types.interpretedSemanticResult sample))
+        (Types.interpretedSemanticResult <$> Types.makeIdentifierExpressionFromString "shared"))
     [wider, other]
   assertEqual "the same closed rule proves inclusion under bound restriction"
     (Types.DecisionProved ()) (Types.decideValueSubfederation narrower wider)
@@ -5302,7 +5307,8 @@ testDependentIdentifierRuleIdentity = do
   _ <- either (fail . show) pure (Types.specifyValues zero optional)
   zeroName <- either (fail . show) pure (Types.accessValues zero (Types.naturalValue 0))
   assertEqual "the selected name is evaluated at the witness"
-    (canonicalString "zero") (Types.interpretedSemanticResult zeroName)
+    (Right (Types.interpretedSemanticResult zeroName))
+    (Types.interpretedSemanticResult <$> Types.makeIdentifierExpressionFromString "zero")
 
 testNamedMapCollisionBeforePayload :: IO ()
 testNamedMapCollisionBeforePayload = do

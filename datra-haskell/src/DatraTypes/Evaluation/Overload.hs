@@ -14,6 +14,7 @@ module Evaluation.Overload
   , argumentSlotSchemaWithExpression
   , argumentSchemaOrdinarySlots
   , prepareDependentSlot
+  , preparedDependentSlotArgumentSchema
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
@@ -708,14 +709,13 @@ prepareDependentSlot name target = PreparedDependentSlot
   (argumentSchemaPositionalDomain (argumentSchemaFromValue target))
 
 preparedDependentSlotArgumentSchema
-  :: Bool
-  -> PreparedDependentSlot
+  :: PreparedDependentSlot
   -> ArgumentSchema
-preparedDependentSlotArgumentSchema optional slot =
+preparedDependentSlotArgumentSchema slot =
   ArgumentSlotSchema
     zeroSlot
     (preparedDependentSlotName slot)
-    optional
+    (preparedDependentSlotOptional slot)
     (case preparedDependentSlotName slot of
       Just _ -> True
       Nothing -> False)
@@ -727,7 +727,7 @@ preparedDependentSlotsArgumentSchema
   :: [PreparedDependentSlot]
   -> ArgumentSchema
 preparedDependentSlotsArgumentSchema = orderedArgumentSchema
-  . map (preparedDependentSlotArgumentSchema False)
+  . map preparedDependentSlotArgumentSchema
 
 data PreparedDependentSlotApplication = PreparedDependentSlotApplication
   { preparedDependentSlotAggregate :: InterpretedValue

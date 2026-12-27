@@ -69,12 +69,6 @@ decideStructuralSubfederation decideSubfederation source target
         else decideSubfederation source underlying
   | ArgumentativeMapForm _ underlying <- interpretedForm source =
       decideSubfederation underlying target
-  | FederationSpecificationForm _ previousTarget _ <- interpretedForm source =
-      decideSubfederation previousTarget target
-  | SpecificationForm specification <- interpretedForm source =
-      decideSubfederation (evaluatedSpecificationTarget specification) target
-  | AssignmentForm assignment <- interpretedForm source =
-      decideSubfederation (evaluatedSpecificationTarget assignment) target
   | Just targetMembers <- sequenceOperands target =
       decideSequenceSubfederation
         decideSubfederation

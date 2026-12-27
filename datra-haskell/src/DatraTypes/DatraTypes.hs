@@ -377,6 +377,7 @@ module DatraTypes
   , argumentSlotSchema
   , argumentSchemaOrdinarySlots
   , prepareDependentSlot
+  , preparedDependentSlotArgumentSchema
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
@@ -613,6 +614,7 @@ import Evaluation.Overload
   , suppliedArgumentValue
   , argumentSlotSchema
   , prepareDependentSlot
+  , preparedDependentSlotArgumentSchema
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
