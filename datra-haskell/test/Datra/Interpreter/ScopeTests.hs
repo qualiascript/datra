@@ -18,7 +18,6 @@ import DatraTypes
   , ScopeProtection (..)
   , ScopeProtectionPolicy (..)
   , InterpretedValue
-  , InterpretedValueKind (MapValueKind)
   , InterpretingError
       ( AmbiguousStrictImport
       , AmbiguousStringTemplate

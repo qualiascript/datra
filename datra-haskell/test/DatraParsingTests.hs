@@ -53,6 +53,7 @@ import DatraLanguage.AST.Syntax
 import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.ConcreteSyntax (sourceSpace)
+import DatraLanguage.SlotIndex (indexedSlots, zeroSlot)
 import Datra.TestSupport
   ( StandardLibraryScope
   , assertAstRoundTripWithSourceName
@@ -664,7 +665,7 @@ matchesFor matcher = map snd . enumerateDeclarativeMatcherSelections [((), match
 testGenericAstRepresentation :: IO ()
 testGenericAstRepresentation = do
   let binder = GenericBinder
-        { genericBinderPosition = 0
+        { genericBinderPosition = zeroSlot
         , genericBinderArgument =
             genericArgument GenericProduct "_T" False (Just (ref "IntLimit"))
         , genericBinderNames = SimpleIdentifierString "_T" :| []
@@ -906,8 +907,8 @@ testGenericSourceParsing = do
           ] of
         [innerBinder] -> assert "nested functions each own their first generic slot"
           ( genericBinderArgument outerBinder == genericBinderArgument innerBinder
-            && genericBinderPosition outerBinder == 0
-            && genericBinderPosition innerBinder == 0
+            && genericBinderPosition outerBinder == zeroSlot
+            && genericBinderPosition innerBinder == zeroSlot
           )
         _ -> fail ("nested generic function was not preserved: " <> show domain)
     other -> fail ("unexpected nested generic AST: " <> show other)
@@ -929,7 +930,7 @@ pattern FunctionWithBinders binders domain codomain <-
 testBinders :: Expression -> [GenericBinder (NonEmpty SimpleIdentifierString)]
 testBinders domain =
   [ GenericBinder position argument names
-  | (position, argument) <- zip [0 ..] (genericBinders domain)
+  | (position, argument) <- indexedSlots (genericBinders domain)
   , Just names <- [NonEmpty.nonEmpty (staticIdentifierNames (genericArgumentName argument))]
   ]
 

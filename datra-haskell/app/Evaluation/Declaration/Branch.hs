@@ -8,7 +8,6 @@ module Evaluation.Declaration.Branch
   , prepareDependentDeclarationBranchWithSlots
   ) where
 
-import Control.Monad (when)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, runStateT, state)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -23,14 +22,13 @@ import DatraTypes
   , InterpretingError (AmbiguousStringTemplate)
   , PreparedDependentDeclaration (..)
   , PreparedDependentSlot
-      ( preparedDependentSlotHead
-      , preparedDependentSlotOptional
-      , preparedDependentSlotPositionalDomain
+      ( preparedDependentSlotPositionalDomain
       , preparedDependentSlotTarget
       )
+  , SlotBinding (UnnamedSlot)
   , evaluateStaticIdentifierName
+  , makeSlotBinding
   , prepareDependentSlot
-  , requirePublicOptionalBinder
   )
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Strings qualified as Strings
@@ -43,20 +41,16 @@ prepareDependentSlotWith
   -> Either InterpretingError PreparedDependentSlot
 prepareDependentSlotWith evaluate (DependentSlot mNameExpr expressionValue) = do
   schema <- evaluate expressionValue
-  (isOptional, slotName) <- case mNameExpr of
-    Nothing -> pure (False, Nothing)
+  binding <- case mNameExpr of
+    Nothing -> pure UnnamedSlot
     Just nameExpr -> do
       let (stripped, optional) = case requiredIdentifierExpression nameExpr of
             Just present -> (present, True)
             Nothing -> (nameExpr, False)
       mBinder <- evaluateStaticIdentifierName evaluate stripped
       binder <- maybe (Left AmbiguousStringTemplate) Right mBinder
-      when optional (requirePublicOptionalBinder binder)
-      pure (optional, Just binder)
-  pure (prepareDependentSlot slotName schema)
-    { preparedDependentSlotHead = mNameExpr
-    , preparedDependentSlotOptional = isOptional
-    }
+      makeSlotBinding optional (Just binder)
+  pure (prepareDependentSlot mNameExpr binding schema)
 
 prepareDependentDeclarationBranchWith
   :: (Natural -> Interpreter)

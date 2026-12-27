@@ -60,10 +60,6 @@ decideClosedPublicResultContract = go 256
             StringTemplateForm _ -> ineligible
             IdentifierExpressionForm _ -> eligible
             IdentifierFederationForm _ -> eligible
-            SpecificationForm specification ->
-              descend (evaluatedSpecificationTarget specification)
-            AssignmentForm specification ->
-              descend (evaluatedSpecificationTarget specification)
             DependentArgumentTypeForm identifier ->
               case evaluatedIdentifierIdentity identifier of
                 FixedIdentifierNameIdentity _ ->
@@ -76,13 +72,15 @@ decideClosedPublicResultContract = go 256
                 ListDependentSum elementType -> descend elementType
                 StreamDependentSum _ -> ineligible
                 ExistentialDependentSum -> ineligible
-            CoalizationForm operand -> descend operand
             SequentialMapForm -> finiteMapMembers value
             ExpansionMapForm left right ->
               combine [descend left, descend right]
             ConcatenatedMapForm left right ->
               combine [descend left, descend right]
             MapForm -> finiteMapMembers value
+            _
+              | Just peeled <- peelFederationTargetLayer value -> descend peeled
+              | otherwise -> ineligible
       where
         descend = go (fuel - 1)
         finiteMapMembers contract =

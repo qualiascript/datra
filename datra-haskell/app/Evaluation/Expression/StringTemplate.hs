@@ -53,9 +53,8 @@ evaluateStringTemplate protection interpret body = do
 
     classifyPart (Left literal) =
       Strings.TemplateLiteralPiece <$> Strings.validateDatraString literal
-    classifyPart (Right (expression, value)) = do
-      constant <- Strings.constantStringValue value
-      pure (maybe (capturePart expression value) Strings.TemplateLiteralPiece constant)
+    classifyPart (Right (expression, value)) =
+      Right (maybe (capturePart expression value) Strings.TemplateLiteralPiece (Strings.constantStringValue value))
 
     capturePart expression value =
       case captureDescriptor expression of

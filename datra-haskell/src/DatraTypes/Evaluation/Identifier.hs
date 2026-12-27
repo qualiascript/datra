@@ -18,6 +18,13 @@ module Evaluation.Identifier
   , binderNamesOverlap
   , binderNameTypeValue
   , requirePublicOptionalBinder
+  , SlotNameRequirement (..)
+  , SlotBinding (..)
+  , makeSlotBinding
+  , requiredSlotBinding
+  , slotBindingName
+  , slotBindingIsOptional
+  , slotBindingIsPrivate
     -- * Centralized AST simple-name hot-path evaluator
   , simpleIdentifierNameLang
   , evaluateStaticIdentifierName
@@ -32,6 +39,8 @@ module Evaluation.Identifier
   , requireNonPrivateOptionalName
   , identifierRepresentative
     -- * Dependent argument types & centralized unwrapping/comparison
+  , IdentifierWrapper (..)
+  , classifyIdentifierWrapper
   , identifierTypeValue
   , dependentArgumentTemplateTypeValue
   , identifierNameLangFor
@@ -43,7 +52,7 @@ module Evaluation.Identifier
   , evaluatedIdentifierIsPrivate
   , identifierNameLang
   , identifierUnderlyingValue
-  , privateIdentifierUnderlying
+  , stripSourceIdentifierPayload
   , decideIdentifierNameSubfederation
   , decideIdentifierNameDisjointness
   , stripOuterIdentifierValue
@@ -121,6 +130,27 @@ binderNameTypeValue = identifierTypeValue . binderNameLanguage
 requirePublicOptionalBinder :: BinderName -> Either InterpretingError ()
 requirePublicOptionalBinder = requireNonPrivateOptionalName . binderNameLanguage
 
+-- | Single authority enforcing privacy-vs-optionality when constructing a
+-- parameter or declaration capture slot binding.
+makeSlotBinding
+  :: Bool
+  -> Maybe BinderName
+  -> Either InterpretingError SlotBinding
+makeSlotBinding _ Nothing = Right UnnamedSlot
+makeSlotBinding optional (Just binder) = case binderNamePrivacy binder of
+  PrivateName
+    | optional -> requirePublicOptionalBinder binder >> Right (PrivateSlot binder)
+    | otherwise -> Right (PrivateSlot binder)
+  PublicName ->
+    Right (PublicSlot binder (if optional then OptionalSlotName else RequiredSlotName))
+
+-- | Total constructor for a required (non-optional) slot binding.
+requiredSlotBinding :: Maybe BinderName -> SlotBinding
+requiredSlotBinding Nothing = UnnamedSlot
+requiredSlotBinding (Just binder) = case binderNamePrivacy binder of
+  PrivateName -> PrivateSlot binder
+  PublicName -> PublicSlot binder RequiredSlotName
+
 -- | Single centralized conversion from a concrete static
 -- 'SimpleIdentifierString' into a single-literal 'NonEmptyStringLang'
 -- ('NonEmptyLangSingle').
@@ -181,11 +211,9 @@ identifierExpressionLang value = case interpretedForm value of
     (\l r -> nonEmptyLangUnion (l :| [r]))
       <$> identifierExpressionLang (evaluatedEitherLeft alternatives)
       <*> identifierExpressionLang (evaluatedEitherRight alternatives)
-  SpecificationForm specification ->
-    identifierExpressionLang (evaluatedSpecificationTarget specification)
-  AssignmentForm specification ->
-    identifierExpressionLang (evaluatedSpecificationTarget specification)
-  _ -> Nothing
+  _
+    | Just target <- peelSpecificationTarget value -> identifierExpressionLang target
+    | otherwise -> Nothing
 
 -- | Single authority for evaluating @$expr@: converts a string or string
 -- federation into a strictly nonempty identifier expression or federation
@@ -282,17 +310,30 @@ identifierValueAtUnderlying family underlying = do
         (nonEmptyLangNameValue names)
         underlying)
 
+-- | Total 3-way classification of an evaluated value's outer dependent-argument
+-- wrapper. Exhaustive matching makes missing (Unnamed, Public) refutations or
+-- inconsistent private-unwrapping rules unrepresentable.
+data IdentifierWrapper
+  = UnnamedValue !InterpretedValue
+  | PrivateNamedValue !EvaluatedDependentArgumentType !InterpretedValue
+  | PublicNamedValue !EvaluatedDependentArgumentType !InterpretedValue
+
+classifyIdentifierWrapper :: InterpretedValue -> IdentifierWrapper
+classifyIdentifierWrapper value = case evaluatedIdentifierType value of
+  Nothing -> UnnamedValue value
+  Just identifier
+    | evaluatedIdentifierIsPrivate identifier ->
+        PrivateNamedValue identifier (evaluatedIdentifierUnderlying identifier)
+    | otherwise ->
+        PublicNamedValue identifier (evaluatedIdentifierUnderlying identifier)
+
 evaluatedIdentifierType
   :: InterpretedValue
   -> Maybe EvaluatedDependentArgumentType
-evaluatedIdentifierType value =
-  case interpretedForm value of
-    DependentArgumentTypeForm identifier -> Just identifier
-    AssignmentForm specification ->
-      evaluatedIdentifierType (evaluatedSpecificationTarget specification)
-    SpecificationForm specification ->
-      evaluatedIdentifierType (evaluatedSpecificationTarget specification)
-    _ -> Nothing
+evaluatedIdentifierType value
+  | DependentArgumentTypeForm identifier <- interpretedForm value = Just identifier
+  | Just target <- peelSpecificationTarget value = evaluatedIdentifierType target
+  | otherwise = Nothing
 
 evaluatedIdentifierSingleLiteral
   :: EvaluatedDependentArgumentType
@@ -320,12 +361,16 @@ identifierUnderlyingValue :: InterpretedValue -> Maybe InterpretedValue
 identifierUnderlyingValue value =
   evaluatedIdentifierUnderlying <$> evaluatedIdentifierType value
 
-privateIdentifierUnderlying :: InterpretedValue -> Maybe InterpretedValue
-privateIdentifierUnderlying value = do
-  identifier <- evaluatedIdentifierType value
-  if evaluatedIdentifierIsPrivate identifier
-    then Just (evaluatedIdentifierUnderlying identifier)
-    else Nothing
+-- | Strip outer dependent-argument and specification/assignment source wrappers
+-- to recover the underlying payload value.
+stripSourceIdentifierPayload :: InterpretedValue -> InterpretedValue
+stripSourceIdentifierPayload source = case interpretedForm source of
+  DependentArgumentTypeForm identifier ->
+    evaluatedIdentifierUnderlying identifier
+  _
+    | Just inner <- peelFederationSourceLayer source ->
+        stripSourceIdentifierPayload inner
+    | otherwise -> source
 
 observedIdentifierNameLang :: EvaluatedDependentArgumentType -> Maybe NonEmptyStringLang
 observedIdentifierNameLang identifier = case evaluatedIdentifierNameRule identifier of

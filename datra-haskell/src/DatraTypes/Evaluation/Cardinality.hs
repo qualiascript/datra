@@ -78,17 +78,13 @@ valueCardinalityWitness value
       maybeStringValue <$> langCardinalityWitness lang
   | IdentifierFederationForm nonEmptyLang <- interpretedForm value =
       makeIdentifierExpression <$> nonEmptyLangCardinalityWitness nonEmptyLang
+  | Just peeled <- peelFederationTargetLayer value =
+      valueCardinalityWitness peeled
   | otherwise = case interpretedForm value of
       EitherForm alternatives ->
         unionCardinalityWitness
           decideValueEquality
           (valueCardinalityWitness (evaluatedEitherLeft alternatives))
           (valueCardinalityWitness (evaluatedEitherRight alternatives))
-      CoalizationForm operand ->
-        valueCardinalityWitness operand
-      SpecificationForm spec ->
-        valueCardinalityWitness (evaluatedSpecificationTarget spec)
-      AssignmentForm spec ->
-        valueCardinalityWitness (evaluatedSpecificationTarget spec)
       _ -> maybe CardUnknown (ordinalFamilyCardinality decideValueEquality)
         (ordinalIndexedValueFamily value)

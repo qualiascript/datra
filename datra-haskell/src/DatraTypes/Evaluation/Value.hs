@@ -36,6 +36,11 @@ module Evaluation.Value
   , makeBinderName
   , binderNameLanguage
   , binderNamePrivacy
+  , SlotNameRequirement (..)
+  , SlotBinding (..)
+  , slotBindingName
+  , slotBindingIsOptional
+  , slotBindingIsPrivate
   , ParameterSlotTag
   , ParameterSlotIndex
   , MatchedNamedBinding (..)
@@ -85,6 +90,9 @@ module Evaluation.Value
   , syntaxCategoryTypeValue
   , functionAlternatives
   , isFunctionFamily
+  , peelSpecificationTarget
+  , peelFederationTargetLayer
+  , peelFederationSourceLayer
   , anyTypeValue
   , ordinalTypeValue
   , rangePrimitiveTypeValue
@@ -124,6 +132,8 @@ module Evaluation.Value
   , InterpretedMap (..)
   , NamedMember (..)
   , PreparedDependentSlot (..)
+  , preparedDependentSlotName
+  , preparedDependentSlotOptional
   , PreparedDependentDeclaration (..)
   , preparedDeclarationCaptures
   , preparedDeclarationTemplate
@@ -296,6 +306,7 @@ import DatraLanguage.AST
   )
 import DatraTypes.EvaluationIdentity
 import DatraTypes.ExpressionBlock (ExpressionBlock)
+import DatraTypes.FunctionType (GenericBinderIndex)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.ContextualRole (ContextualRole)
 import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
@@ -538,6 +549,34 @@ makeBinderName lang =
           else PublicName
     }
 
+data SlotNameRequirement
+  = RequiredSlotName
+  | OptionalSlotName
+  deriving (Eq, Show)
+
+-- | Single semantic authority for how a parameter or declaration capture slot
+-- binds its name. Illegal combinations (optional unnamed or optional private
+-- slots) are unrepresentable by construction.
+data SlotBinding
+  = UnnamedSlot
+  | PrivateSlot !BinderName
+  | PublicSlot !BinderName !SlotNameRequirement
+  deriving (Show)
+
+slotBindingName :: SlotBinding -> Maybe BinderName
+slotBindingName binding = case binding of
+  UnnamedSlot -> Nothing
+  PrivateSlot name -> Just name
+  PublicSlot name _ -> Just name
+
+slotBindingIsOptional :: SlotBinding -> Bool
+slotBindingIsOptional (PublicSlot _ OptionalSlotName) = True
+slotBindingIsOptional _ = False
+
+slotBindingIsPrivate :: SlotBinding -> Bool
+slotBindingIsPrivate (PrivateSlot _) = True
+slotBindingIsPrivate _ = False
+
 data ParameterSlotTag
 
 type ParameterSlotIndex = SlotIndex ParameterSlotTag
@@ -549,7 +588,7 @@ data MatchedNamedBinding = MatchedNamedBinding
   }
 
 data MatchedArgumentBindings = MatchedArgumentBindings
-  { matchedGenericBindings :: [(Int, InterpretedValue)]
+  { matchedGenericBindings :: [(GenericBinderIndex, InterpretedValue)]
   , matchedNamedBindings :: [MatchedNamedBinding]
   }
 
@@ -994,47 +1033,73 @@ nativeDependentDeclarationBranchSemantics hook branch =
       | capture <- evaluatedDependentDeclarationBranchCaptures branch
       ]
 
+-- | Peel one specification/assignment wrapper layer to its target federation.
+peelSpecificationTarget :: InterpretedValue -> Maybe InterpretedValue
+peelSpecificationTarget value = case interpretedForm value of
+  SpecificationForm spec -> Just (evaluatedSpecificationTarget spec)
+  AssignmentForm spec -> Just (evaluatedSpecificationTarget spec)
+  FederationSpecificationForm _ previousTarget _ -> Just previousTarget
+  _ -> Nothing
+
+-- | Peel one transparent federation wrapper layer ('SpecificationForm',
+-- 'AssignmentForm', 'FederationSpecificationForm', or 'CoalizationForm') to
+-- its target federation. Shared across 'Subfederation', 'Either', and
+-- 'Cardinality' so no engine can omit a wrapper or unwrap layers out of order.
+peelFederationTargetLayer :: InterpretedValue -> Maybe InterpretedValue
+peelFederationTargetLayer value = case interpretedForm value of
+  CoalizationForm operand -> Just operand
+  _ -> peelSpecificationTarget value
+
+-- | Peel one transparent value wrapper layer to its underlying source value.
+peelFederationSourceLayer :: InterpretedValue -> Maybe InterpretedValue
+peelFederationSourceLayer value = case interpretedForm value of
+  SpecificationForm spec -> Just (evaluatedSpecificationSourceValue spec)
+  AssignmentForm spec -> Just (evaluatedSpecificationSourceValue spec)
+  FederationSpecificationForm originalSource _ _ -> Just originalSource
+  CoalizationForm operand -> Just operand
+  _ -> Nothing
+
 interpretedFunction :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunction value = case interpretedForm value of
   FunctionForm function -> Just function
   _ -> Nothing
 
 callableFunction :: InterpretedValue -> Maybe EvaluatedFunction
-callableFunction value = case interpretedForm value of
-  DependentArgumentTypeForm identifier -> callableFunction (evaluatedIdentifierUnderlying identifier)
-  AssignmentForm specification -> callableFunction (evaluatedSpecificationSourceValue specification)
-  SpecificationForm specification -> callableFunction (evaluatedSpecificationSourceValue specification)
-  _ -> interpretedFunction value
+callableFunction value
+  | Just source <- peelFederationSourceLayer value = callableFunction source
+  | DependentArgumentTypeForm identifier <- interpretedForm value =
+      callableFunction (evaluatedIdentifierUnderlying identifier)
+  | otherwise = interpretedFunction value
 
 functionSignature :: InterpretedValue -> Maybe (InterpretedValue, InterpretedValue)
 functionSignature value = (\function -> (functionDomain function, functionCodomain function)) <$> callableFunction value
 
 functionAlternatives :: InterpretedValue -> [EvaluatedFunction]
-functionAlternatives value = case interpretedForm value of
-  EitherForm alternatives -> functionAlternatives (evaluatedEitherLeft alternatives) <> functionAlternatives (evaluatedEitherRight alternatives)
-  DependentArgumentTypeForm identifier -> functionAlternatives (evaluatedIdentifierUnderlying identifier)
-  AssignmentForm specification -> functionAlternatives (evaluatedSpecificationSourceValue specification)
-  SpecificationForm specification -> functionAlternatives (evaluatedSpecificationSourceValue specification)
-  FunctionForm function -> [function]
-  _ -> []
+functionAlternatives value
+  | Just source <- peelFederationSourceLayer value = functionAlternatives source
+  | otherwise = case interpretedForm value of
+      EitherForm alternatives ->
+        functionAlternatives (evaluatedEitherLeft alternatives)
+          <> functionAlternatives (evaluatedEitherRight alternatives)
+      DependentArgumentTypeForm identifier ->
+        functionAlternatives (evaluatedIdentifierUnderlying identifier)
+      FunctionForm function -> [function]
+      _ -> []
 
 -- | True only when every branch of the value is callable.  Merely finding a
 -- function somewhere inside an Either is not enough: mixed federations still
 -- use ordinary structural specification and subfederation rules.
 isFunctionFamily :: InterpretedValue -> Bool
-isFunctionFamily value =
-  case interpretedForm value of
-    EitherForm alternatives ->
-      isFunctionFamily (evaluatedEitherLeft alternatives)
-        && isFunctionFamily (evaluatedEitherRight alternatives)
-    DependentArgumentTypeForm identifier ->
-      isFunctionFamily (evaluatedIdentifierUnderlying identifier)
-    AssignmentForm specification ->
-      isFunctionFamily (evaluatedSpecificationSourceValue specification)
-    SpecificationForm specification ->
-      isFunctionFamily (evaluatedSpecificationSourceValue specification)
-    FunctionForm _ -> True
-    _ -> False
+isFunctionFamily value
+  | Just source <- peelFederationSourceLayer value = isFunctionFamily source
+  | otherwise = case interpretedForm value of
+      EitherForm alternatives ->
+        isFunctionFamily (evaluatedEitherLeft alternatives)
+          && isFunctionFamily (evaluatedEitherRight alternatives)
+      DependentArgumentTypeForm identifier ->
+        isFunctionFamily (evaluatedIdentifierUnderlying identifier)
+      FunctionForm _ -> True
+      _ -> False
 
 primitiveTypeValue :: PrimitiveType -> InterpretedValue
 primitiveTypeValue kind = makeInterpretedValue
@@ -1132,11 +1197,16 @@ data NamedMember = NamedMember
 -- its positional domain is derived once and retained as evidence.
 data PreparedDependentSlot = PreparedDependentSlot
   { preparedDependentSlotHead :: Maybe (IdentifierExpression Expression)
-  , preparedDependentSlotOptional :: !Bool
-  , preparedDependentSlotName :: Maybe BinderName
+  , preparedDependentSlotBinding :: !SlotBinding
   , preparedDependentSlotTarget :: InterpretedValue
   , preparedDependentSlotPositionalDomain :: InterpretedValue
   }
+
+preparedDependentSlotName :: PreparedDependentSlot -> Maybe BinderName
+preparedDependentSlotName = slotBindingName . preparedDependentSlotBinding
+
+preparedDependentSlotOptional :: PreparedDependentSlot -> Bool
+preparedDependentSlotOptional = slotBindingIsOptional . preparedDependentSlotBinding
 
 data PreparedDependentDeclaration
   = LiteralDeclarationBranch !NonEmptyDatraString

@@ -14,7 +14,7 @@ import Control.Monad (foldM)
 import Data.List (nubBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust)
 import DatraLanguage.SlotIndex (zipExact)
 import DatraOrdinal (Ordinal, isTransfiniteOrdinal, omega)
 import DatraTypes.Strings.Internal.Lang
@@ -42,10 +42,11 @@ import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatur
 import Evaluation.Error (InterpretingError (EitherAlternativesNotDistinct))
 import Evaluation.Federation.Structure (sequenceOperands)
 import Evaluation.Identifier
-  ( decideIdentifierNameDisjointness
+  ( IdentifierWrapper (..)
+  , classifyIdentifierWrapper
+  , decideIdentifierNameDisjointness
   , identifierExpressionLang
   , identifierTypeValue
-  , privateIdentifierUnderlying
   )
 import Evaluation.Map (emptyAtlasMap, makeFlatAtlasMap)
 import Evaluation.Numerical (integerLimitNameImage)
@@ -135,10 +136,8 @@ decideFederationDisjointness = decide
     decide l r
       -- Layer 1: Bottom, Top & Normalization
       | isBottom l || isBottom r = DisjointnessProved
-      | CoalizationForm lInner <- interpretedForm l = decide lInner r
-      | CoalizationForm rInner <- interpretedForm r = decide l rInner
-      | Just lTarget <- specificationOrAssignmentTarget l = decide lTarget r
-      | Just rTarget <- specificationOrAssignmentTarget r = decide l rTarget
+      | Just peeled <- peelFederationTargetLayer l = decide peeled r
+      | Just peeled <- peelFederationTargetLayer r = decide l peeled
       | EitherForm leftEither <- interpretedForm l =
           bothDisjoint
             (decide (evaluatedEitherLeft leftEither) r)
@@ -149,10 +148,10 @@ decideFederationDisjointness = decide
             (decide l (evaluatedEitherRight rightEither))
       | PrimitiveTypeForm AnyPrimitive <- interpretedForm l = overlapWithAny r
       | PrimitiveTypeForm AnyPrimitive <- interpretedForm r = overlapWithAny l
-      | Just lUnderlying <- privateIdentifierUnderlying l
-      , not (isNamedForm r) = decide lUnderlying r
-      | Just rUnderlying <- privateIdentifierUnderlying r
-      , not (isNamedForm l) = decide l rUnderlying
+      | (PrivateNamedValue _ lUnderlying, UnnamedValue _) <-
+          (classifyIdentifierWrapper l, classifyIdentifierWrapper r) = decide lUnderlying r
+      | (UnnamedValue _, PrivateNamedValue _ rUnderlying) <-
+          (classifyIdentifierWrapper l, classifyIdentifierWrapper r) = decide l rUnderlying
       | Just leftLang <- stringLanguageOf l
       , Just rightLang <- stringLanguageOf r =
           decideStringLangDisjointness leftLang rightLang
@@ -212,21 +211,11 @@ decideFederationDisjointness = decide
       NeverForm -> True
       _ -> maybe False langIsEmpty (stringLanguageOf v)
 
-    overlapWithAny other
-      | isNamedForm other
-      , isNothing (privateIdentifierUnderlying other) = DisjointnessProved
-      | otherwise = case valueCardinalityWitness other of
-          CardEmpty -> DisjointnessProved
-          witness -> DisjointnessOverlap (cardinalityRepresentative witness)
-
-    specificationOrAssignmentTarget v = case interpretedForm v of
-      SpecificationForm spec -> Just (evaluatedSpecificationTarget spec)
-      AssignmentForm spec -> Just (evaluatedSpecificationTarget spec)
-      _ -> Nothing
-
-    isNamedForm v = case interpretedForm v of
-      DependentArgumentTypeForm _ -> True
-      _ -> False
+    overlapWithAny other = case classifyIdentifierWrapper other of
+      PublicNamedValue _ _ -> DisjointnessProved
+      _ -> case valueCardinalityWitness other of
+        CardEmpty -> DisjointnessProved
+        witness -> DisjointnessOverlap (cardinalityRepresentative witness)
 
     decideSequenceAgainstDependentSum members other =
       case evaluatedDependentSumStructure <$> dependentSumView other of

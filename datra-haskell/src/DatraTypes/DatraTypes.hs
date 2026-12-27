@@ -17,8 +17,17 @@ module DatraTypes
   , binderNamesOverlap
   , binderNameTypeValue
   , requirePublicOptionalBinder
+  , SlotNameRequirement (..)
+  , SlotBinding (..)
+  , makeSlotBinding
+  , requiredSlotBinding
+  , slotBindingName
+  , slotBindingIsOptional
+  , slotBindingIsPrivate
   , simpleIdentifierNameLang
   , evaluateStaticIdentifierName
+  , GenericBinderTag
+  , GenericBinderIndex
   , ParameterSlotTag
   , ParameterSlotIndex
   , MatchedNamedBinding (..)
@@ -142,6 +151,8 @@ module DatraTypes
   , InterpretedMap
   , NamedMember (..)
   , PreparedDependentSlot (..)
+  , preparedDependentSlotName
+  , preparedDependentSlotOptional
   , PreparedDependentDeclaration (..)
   , preparedDeclarationCaptures
   , preparedDeclarationTemplate
@@ -378,6 +389,7 @@ module DatraTypes
   , argumentSchemaOrdinarySlots
   , prepareDependentSlot
   , preparedDependentSlotArgumentSchema
+  , preparedDependentSlotExpectedType
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
@@ -406,7 +418,6 @@ module DatraTypes
   , GenericArgumentBinder
   , genericArgumentBinderPosition
   , genericArgumentBinderName
-  , genericArgumentBinderOptional
   , overloadArgumentSchemaComplete
   , overloadArgumentSchemaCompleteWithTrustedGenerics
   , argumentSchemaHasInferredGenerics
@@ -577,6 +588,10 @@ import DatraTypes.ExpressionBlock
   , expressionBlockYieldedExpression
   , makeExpressionBlock
   )
+import DatraTypes.FunctionType
+  ( GenericBinderTag
+  , GenericBinderIndex
+  )
 import DatraTypes.WithExpression
   ( WithExpression
   , makeWithExpression
@@ -600,7 +615,6 @@ import Evaluation.Overload
   , GenericArgumentBinder
   , genericArgumentBinderPosition
   , genericArgumentBinderName
-  , genericArgumentBinderOptional
   , argumentSchemaFromValue
   , argumentSchemaBindings
   , argumentSchemaDomain
@@ -615,6 +629,7 @@ import Evaluation.Overload
   , argumentSlotSchema
   , prepareDependentSlot
   , preparedDependentSlotArgumentSchema
+  , preparedDependentSlotExpectedType
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
   , prepareDependentSlotApplication
@@ -696,6 +711,13 @@ import Evaluation.Identifier
   , binderNamesOverlap
   , binderNameTypeValue
   , requirePublicOptionalBinder
+  , SlotNameRequirement (..)
+  , SlotBinding (..)
+  , makeSlotBinding
+  , requiredSlotBinding
+  , slotBindingName
+  , slotBindingIsOptional
+  , slotBindingIsPrivate
   , simpleIdentifierNameLang
   , evaluateStaticIdentifierName
   , dependentArgumentTemplateTypeValue
@@ -814,6 +836,8 @@ import Evaluation.Value
   , ValuePresentation (..)
   , NamedMember (..)
   , PreparedDependentSlot (..)
+  , preparedDependentSlotName
+  , preparedDependentSlotOptional
   , PreparedDependentDeclaration (..)
   , preparedDeclarationCaptures
   , preparedDeclarationTemplate

@@ -44,16 +44,10 @@ justUnderlying value =
   case interpretedSemantics value of
     OptionalPresentSemantics underlying ->
       Just (withInterpretedSemantics underlying value)
-    _ -> case interpretedForm value of
-      AssignmentForm specification
-        | Just _ <- justUnderlying
-            (evaluatedSpecificationTarget specification) ->
-              Just (evaluatedSpecificationSourceValue specification)
-      SpecificationForm specification
-        | Just _ <- justUnderlying
-            (evaluatedSpecificationTarget specification) ->
-              Just (evaluatedSpecificationSourceValue specification)
-      _ -> Nothing
+    _ -> do
+      target <- peelSpecificationTarget value
+      _ <- justUnderlying target
+      peelFederationSourceLayer value
 
 -- | Recover the value type from either a tagged Maybe or the untagged
 -- optional shape produced by potentially out-of-bounds map access.

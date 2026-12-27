@@ -67,6 +67,7 @@ import DatraTypes
   , InterpretingError (..)
   , NameOverlap (..)
   , PreparedDependentSlot (..)
+  , SlotBinding (UnnamedSlot)
   , SyntaxCategory (BlockAST)
   , ValuePresentation (DeclarationPresentation)
   , anyTypeValue
@@ -1113,7 +1114,7 @@ testSelectedBranchObservation = do
     [] -> fail "provider has no selected branch"
   observed <- either (fail . show) pure
     (invokeSyntaxBranch syntaxEvaluator caller chosen application
-      [(Just (PreparedDependentSlot Nothing False Nothing target target), ValueCapture unavailableSource (naturalValue 2))])
+      [(Just (PreparedDependentSlot Nothing UnnamedSlot target target), ValueCapture unavailableSource (naturalValue 2))])
   assertEqual "the selected provider receives the observed argument"
     (Right "0") (canonicalValueText observed)
 
@@ -3280,7 +3281,7 @@ testDemandPhraseSyntaxGatedByPurpose = do
         , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
         }
   case rewriteStandaloneSyntax evaluatorQual qualScope sourceQual of
-    Right (AtlasMap [ProviderQualifiedExpression _ actualCall, _, _]) ->
+    Right (AtlasMap [actualCall, _, _]) ->
       assertEqual "qualified phrase stays bound to explicit provider branch instead of local let"
         (openedSyntaxCall (CallerProvider (ref "Prov")) provRule (ref "Later"))
         actualCall

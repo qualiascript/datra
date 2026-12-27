@@ -428,7 +428,7 @@ testDependentDeclarationBranchValue = do
     (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "body"))
   let payload = Types.naturalValue 7
       capture schema = Types.PreparedDependentSlot
-        Nothing False (Just (Types.makeBinderName bodyLang)) schema schema
+        Nothing (Types.requiredSlotBinding (Just (Types.makeBinderName bodyLang))) schema schema
       template schema = runIdentity $ Strings.compileStringTemplate pure
         ( Strings.TemplateLiteralPiece (Strings.nonEmptyFromText "do ") :|
           [Strings.TemplateCapturePiece schema schema]
@@ -829,9 +829,9 @@ testArgumentSchemas = do
       exponentValue = Types.naturalValue 3
       positionalSchema = Types.orderedArgumentSchema
         [ Types.argumentSlotSchema
-            (Just baseBinder) True naturalType (Just defaultBase)
+            (Types.PublicSlot baseBinder Types.OptionalSlotName) naturalType (Just defaultBase)
         , Types.argumentSlotSchema
-            (Just expBinder) True naturalType Nothing
+            (Types.PublicSlot expBinder Types.OptionalSlotName) naturalType Nothing
         ]
   skipped <- expectRight "construct skipped arguments"
     (Types.makeArgumentativeMap [Types.skipValue, exponentValue])
@@ -850,8 +850,8 @@ testArgumentSchemas = do
          ])
 
   let requiredSchema = Types.orderedArgumentSchema
-        [ Types.argumentSlotSchema Nothing False naturalType Nothing
-        , Types.argumentSlotSchema Nothing False naturalType Nothing
+        [ Types.argumentSlotSchema Types.UnnamedSlot naturalType Nothing
+        , Types.argumentSlotSchema Types.UnnamedSlot naturalType Nothing
         ]
   assert "a complete call rejects an explicitly skipped required slot"
     (case Types.argumentSchemaValuesComplete requiredSchema skipped of
@@ -864,9 +864,9 @@ testArgumentSchemas = do
   let stringType = Types.coalizeValue
         (Types.listTypeValue Strings.charTypeValue)
   let reorderSchema = Types.unorderedArgumentSchema
-        [ Types.argumentSlotSchema (Just xBinder) True integerType Nothing
+        [ Types.argumentSlotSchema (Types.PublicSlot xBinder Types.OptionalSlotName) integerType Nothing
         , Types.argumentSlotSchema
-            (Just labelBinder) True stringType Nothing
+            (Types.PublicSlot labelBinder Types.OptionalSlotName) stringType Nothing
         ]
   (_, reorderedBindings) <- expectRight "uniquely reorder arguments"
     (Types.overloadArgumentSchemaComplete reorderSchema reordered)
@@ -891,9 +891,9 @@ propArgumentSchemaSkipDefault = H.property $ do
   let expectedDefault = Types.naturalValue defaultValue
       expectedSupplied = Types.naturalValue suppliedValue
       schema = Types.orderedArgumentSchema
-        [ Types.argumentSlotSchema Nothing False naturalType
+        [ Types.argumentSlotSchema Types.UnnamedSlot naturalType
             (Just expectedDefault)
-        , Types.argumentSlotSchema Nothing False naturalType Nothing
+        , Types.argumentSlotSchema Types.UnnamedSlot naturalType Nothing
         ]
       supplied = Types.makeFlatAtlasMap [Types.skipValue, expectedSupplied]
   completed <- H.evalEither

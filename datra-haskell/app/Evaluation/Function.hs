@@ -19,6 +19,7 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   )
 import DatraLanguage.ContextualDeclaration (ContextualRole (..))
+import DatraLanguage.SlotIndex (slotOffset)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType
@@ -59,7 +60,7 @@ data PreparedFunctionSignature = PreparedFunctionSignature
   { signatureParameterSchema :: ArgumentSchema
   , signatureGenericBinders :: [GenericBinder BinderName]
   , signatureOrdinarySlots :: [CompiledOrdinarySlot]
-  , signatureUpperBounds :: [(Int, InterpretedValue)]
+  , signatureUpperBounds :: [(GenericBinderIndex, InterpretedValue)]
   , signatureStaticCodomain :: Either InterpretingError InterpretedValue
   }
 
@@ -90,7 +91,7 @@ prepareFunctionSignature evaluate identity captured resolving domain codomain = 
     interpret scope = evaluate (childEvaluationIdentity 0 identity) scope resolving
     bindUpperBound binder = StateT $ \scope -> do
       bound <- evaluateGenericBound evaluate
-        (scopeChildEvaluationIdentity (fromIntegral (genericBinderPosition binder)) scope)
+        (scopeChildEvaluationIdentity (slotOffset (genericBinderPosition binder)) scope)
         scope resolving [] binder
       pure ((binder, bound), extendDependentDeclarations
         (genericWitnessDeclarations binder bound) scope)

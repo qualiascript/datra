@@ -116,7 +116,7 @@ import Evaluation.OrdinalIndexedFamily
   , ordinalIndexedValueFamily
   )
 import Evaluation.Overload
-  ( PreparedDependentSlotApplication (preparedDependentSlotValues)
+  ( PreparedDependentSlotApplication (preparedDependentSlotRawValues)
   , argumentSchemaDomain
   , prepareDependentSlotApplication
   , prepareDependentSlotWitnesses
@@ -385,7 +385,7 @@ contextualItSlotInverter captures = do
     , branchSlotInvert = \probe ->
         case prepareDependentSlotApplication captures probe of
           Right prepared ->
-            let values = unwrapSlotValues captures (preparedDependentSlotValues prepared)
+            let values = map unwrapSpecified (preparedDependentSlotRawValues prepared)
             in Right (DecisionProved (Map.fromList [(slotOffset s, v) | (s, v) <- indexedSlots values]))
           Left err -> Right (classifyOverloadError err)
     , branchSlotUsed = map (slotOffset . fst) (indexedSlots captures)
@@ -777,24 +777,19 @@ unpackFunctionArgForCaptures
 unpackFunctionArgForCaptures captures arg =
   case prepareDependentSlotApplication captures arg of
     Right prepared ->
-      Just (unwrapSlotValues captures (preparedDependentSlotValues prepared))
+      Just (map unwrapSpecified (preparedDependentSlotRawValues prepared))
     Left _ -> do
       members <- unpackPositionalArguments (length captures) arg
       let rawValues = map (snd . suppliedArgumentValue) members
       either (const Nothing) (const (Just rawValues))
         (prepareDependentSlotWitnesses captures rawValues)
 
-unwrapSlotValues :: [PreparedDependentSlot] -> [InterpretedValue] -> [InterpretedValue]
-unwrapSlotValues = zipWith unwrapOne
-  where
-    unwrapOne slot value = case preparedDependentSlotName slot of
-      Just _ -> unwrapSpecified (snd (suppliedArgumentValue value))
-      Nothing -> unwrapSpecified value
-    unwrapSpecified value = case interpretedForm value of
-      SpecificationForm spec -> unwrapSpecified (evaluatedSpecificationSourceValue spec)
-      FederationSpecificationForm src _ _ -> unwrapSpecified src
-      ArgumentativeMapForm [single] _ -> unwrapSpecified single
-      _ -> value
+unwrapSpecified :: InterpretedValue -> InterpretedValue
+unwrapSpecified value = case interpretedForm value of
+  SpecificationForm spec -> unwrapSpecified (evaluatedSpecificationSourceValue spec)
+  FederationSpecificationForm src _ _ -> unwrapSpecified src
+  ArgumentativeMapForm [single] _ -> unwrapSpecified single
+  _ -> value
 
 buildCollisionWitnesses
   :: [PreparedDependentSlot]

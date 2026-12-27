@@ -63,7 +63,7 @@ prepareGenericBinders evaluate = traverse prepare . indexedSlots . genericBinder
       mName <- evaluateStaticIdentifierName evaluate (genericArgumentName argument)
       binderName <- maybe (Left AmbiguousStringTemplate) Right mName
       when (genericArgumentOptional argument) (requirePublicOptionalBinder binderName)
-      pure (GenericBinder (slotOffset slot) argument binderName)
+      pure (GenericBinder slot argument binderName)
 
 validateGenericFunctionType
   :: Interpreter
@@ -130,7 +130,7 @@ evaluateGenericBound evaluate identity scope resolving prior binder =
 
 requireGenericWitness
   :: GenericBinder BinderName
-  -> [(Int, InterpretedValue)]
+  -> [(GenericBinderIndex, InterpretedValue)]
   -> Either InterpretingError InterpretedValue
 requireGenericWitness binder bindings =
   maybe
@@ -142,7 +142,7 @@ requireGenericWitness binder bindings =
 -- parameter slots strictly by 'ParameterSlotIndex' in the resulting scope.
 validateGenericArgumentsExcept
   :: ScopedInterpreter
-  -> [Int]
+  -> [GenericBinderIndex]
   -> Scope
   -> ResolutionStack
   -> [GenericBinder BinderName]
@@ -160,7 +160,7 @@ validateGenericArgumentsExcept
       witness <- requireGenericWitness binder (matchedGenericBindings supplied)
       unless (position `elem` trustedPositions) $ do
         target <- evaluateGenericBound evaluate
-          (scopeChildEvaluationIdentity (fromIntegral position) captured)
+          (scopeChildEvaluationIdentity (slotOffset position) captured)
           captured resolving genericScope binder
         () <$ specifyValues witness target
       validateGenerics
@@ -263,7 +263,7 @@ genericFunctionCoalizedMapView
   -> Scope
   -> ResolutionStack
   -> [GenericBinder BinderName]
-  -> ( [(Int, InterpretedValue)]
+  -> ( [(GenericBinderIndex, InterpretedValue)]
        -> InterpretedValue
        -> Either InterpretingError PreparedFunctionArgument)
   -> ( EvaluationIdentity
@@ -381,7 +381,7 @@ prepareProtectedDomain
         GenericSum -> pure (protectGenericExistential domainLabel witness)
         GenericProduct -> do
           target <- evaluateGenericBound evaluate
-            (scopeChildEvaluationIdentity (fromIntegral position) domainScope)
+            (scopeChildEvaluationIdentity (slotOffset position) domainScope)
             domainScope resolving dependentScope binder
           pure (protectWithPoliciesOf domainActivation [target] witness)
       go ((position, protectedWitness) : prepared) remaining

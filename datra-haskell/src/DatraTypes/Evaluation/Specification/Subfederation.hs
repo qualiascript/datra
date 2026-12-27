@@ -62,12 +62,8 @@ decideValueSubfederation source target
   , StreamDependentSum sourceElement <- evaluatedDependentSumStructure sourceDependent
   , StreamDependentSum targetElement <- evaluatedDependentSumStructure targetDependent =
       decideValueSubfederation sourceElement targetElement
-  | FederationSpecificationForm _ previousTarget _ <- interpretedForm source =
-      decideValueSubfederation previousTarget target
-  | SpecificationForm specification <- interpretedForm source =
-      decideValueSubfederation (evaluatedSpecificationTarget specification) target
-  | AssignmentForm assignment <- interpretedForm source =
-      decideValueSubfederation (evaluatedSpecificationTarget assignment) target
+  | Just peeled <- peelSpecificationTarget source =
+      decideValueSubfederation peeled target
   | EitherForm alternatives <- interpretedForm source =
       mapDecision (const ())
         (decideAll

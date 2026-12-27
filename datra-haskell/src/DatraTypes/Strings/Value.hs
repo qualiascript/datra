@@ -243,13 +243,9 @@ stringLanguageOf value
         (\l r -> langConcat [l, r])
           <$> stringLanguageOf left
           <*> stringLanguageOf right
-      SpecificationForm spec ->
-        stringLanguageOf (evaluatedSpecificationTarget spec)
-      AssignmentForm spec ->
-        stringLanguageOf (evaluatedSpecificationTarget spec)
-      FederationSpecificationForm _ prevTarget _ ->
-        stringLanguageOf prevTarget
-      _ -> Nothing
+      _
+        | Just target <- peelSpecificationTarget value -> stringLanguageOf target
+        | otherwise -> Nothing
 
 valueProducesStrings :: InterpretedValue -> Bool
 valueProducesStrings = isJust . stringLanguageOf

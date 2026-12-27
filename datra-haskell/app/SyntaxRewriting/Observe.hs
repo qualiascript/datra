@@ -32,10 +32,9 @@ import DatraTypes
   , InterpretingError (FunctionEvaluationFailed, UnknownIdentifier)
   , PreparedDependentSlot
   , argumentSchemaBindings
-  , argumentSchemaDomain
   , argumentSchemaFromValue
   , decideValueSubfederation
-  , preparedDependentSlotArgumentSchema
+  , preparedDependentSlotExpectedType
   )
 import DatraTypes.Scope (Scope)
 import DatraTypes.Evaluation (DeclarationCapture (..), SyntaxEvaluator (..))
@@ -125,7 +124,7 @@ expectedHole evaluate selectedEnvironment candidate kind = case kind of
               (scopedDependentDeclarationBranchDeclaration liveBranch)
               (captureSlotOrdinal slot))
             dependentSlot
-          expectedType <- argumentSchemaDomain (preparedDependentSlotArgumentSchema prepared)
+          expectedType <- preparedDependentSlotExpectedType prepared
           pure (prepared, expectedType)
     in case outcome of
       Right proved -> SemanticProved proved

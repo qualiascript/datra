@@ -22,6 +22,7 @@ import Evaluation.Map (makeAtlasMap)
 import Evaluation.Identifier
   ( decideIdentifierNameSubfederation
   , evaluatedIdentifierType
+  , stripSourceIdentifierPayload
   )
 import Evaluation.Specification.Decision
 import Evaluation.Value
@@ -271,27 +272,22 @@ selectPositionalSlot select identifierIsReserved source target =
               (evaluatedEitherRight alternatives))
         ]
     _ -> case sourceIdentifierParts source of
-      Just (sourceIdentifier, sourcePayload) ->
-        if identifierIsReserved
-          then case identifierMatchesTarget sourceIdentifier target of
-            DecisionProved True -> select source target
-            DecisionProved False -> DecisionRefuted
-            DecisionRefuted -> DecisionRefuted
-            DecisionUndecidable -> DecisionUndecidable
-          else case evaluatedIdentifierType target of
-            Just targetIdentifier ->
-              mapDecision
-                (EvaluatedDependentArgumentTypeMember Nothing)
-                (select sourcePayload
-                  (evaluatedIdentifierUnderlying targetIdentifier))
-            Nothing -> select sourcePayload target
-      Nothing ->
-        case evaluatedIdentifierType target of
-          Just targetIdentifier ->
-            mapDecision
-              (EvaluatedDependentArgumentTypeMember Nothing)
-              (select source (evaluatedIdentifierUnderlying targetIdentifier))
-          Nothing -> select source target
+      Just (sourceIdentifier, _) | identifierIsReserved ->
+        case identifierMatchesTarget sourceIdentifier target of
+          DecisionProved True -> select source target
+          DecisionProved False -> DecisionRefuted
+          DecisionRefuted -> DecisionRefuted
+          DecisionUndecidable -> DecisionUndecidable
+      Just (_, sourcePayload) -> selectUnreserved sourcePayload
+      Nothing -> selectUnreserved source
+  where
+    selectUnreserved payload =
+      case evaluatedIdentifierType target of
+        Just targetIdentifier ->
+          mapDecision
+            (EvaluatedDependentArgumentTypeMember Nothing)
+            (select payload (evaluatedIdentifierUnderlying targetIdentifier))
+        Nothing -> select payload target
 
 sourceIdentifierParts
   :: InterpretedValue
@@ -303,27 +299,11 @@ sourceIdentifierParts value =
     CoalizationForm operand -> do
       (identifier, payload) <- sourceIdentifierParts operand
       pure (identifier, coalizeValue payload)
-    AssignmentForm specification -> fromSpecification specification
-    SpecificationForm specification -> fromSpecification specification
-    _ -> Nothing
-  where
-    fromSpecification specification = do
-      identifier <- evaluatedIdentifierType
-        (evaluatedSpecificationTarget specification)
-      pure
-        ( identifier
-        , stripSourceIdentifier
-            (evaluatedSpecificationSourceValue specification)
-        )
-    stripSourceIdentifier source =
-      case interpretedForm source of
-        DependentArgumentTypeForm identifier ->
-          evaluatedIdentifierUnderlying identifier
-        AssignmentForm specification ->
-          stripSourceIdentifier (evaluatedSpecificationSourceValue specification)
-        SpecificationForm specification ->
-          stripSourceIdentifier (evaluatedSpecificationSourceValue specification)
-        _ -> source
+    _ -> do
+      target <- peelSpecificationTarget value
+      identifier <- evaluatedIdentifierType target
+      source <- peelFederationSourceLayer value
+      pure (identifier, stripSourceIdentifierPayload source)
 
 argumentPermutationDecision
   :: FederationSelector
@@ -392,20 +372,17 @@ identifierCandidates value
           (evaluatedDependentSumStaticTarget dependent)
           id
           (evaluatedDependentSumReservationTarget dependent))
+  | Just peeled <- peelFederationTargetLayer value =
+      identifierCandidates peeled
   | otherwise =
     case interpretedForm value of
-    DependentArgumentTypeForm identifier -> [identifier]
-    AssignmentForm specification ->
-      identifierCandidates (evaluatedSpecificationTarget specification)
-    SpecificationForm specification ->
-      identifierCandidates (evaluatedSpecificationTarget specification)
-    EitherForm alternatives ->
-      identifierCandidates (evaluatedEitherLeft alternatives)
-        <> identifierCandidates (evaluatedEitherRight alternatives)
-    SequentialMapForm ->
-      maybe [] (concatMap identifierCandidates) (sequenceOperands value)
-    ConcatenatedMapForm left right ->
-      identifierCandidates left <> identifierCandidates right
-    CoalizationForm operand -> identifierCandidates operand
-    ArgumentativeMapForm members _ -> concatMap identifierCandidates members
-    _ -> []
+      DependentArgumentTypeForm identifier -> [identifier]
+      EitherForm alternatives ->
+        identifierCandidates (evaluatedEitherLeft alternatives)
+          <> identifierCandidates (evaluatedEitherRight alternatives)
+      SequentialMapForm ->
+        maybe [] (concatMap identifierCandidates) (sequenceOperands value)
+      ConcatenatedMapForm left right ->
+        identifierCandidates left <> identifierCandidates right
+      ArgumentativeMapForm members _ -> concatMap identifierCandidates members
+      _ -> []

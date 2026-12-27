@@ -13,9 +13,9 @@ import Evaluation.Federation.Structure
   , sequenceOperands
   )
 import Evaluation.Identifier
-  ( decideIdentifierNameSubfederation
-  , evaluatedIdentifierType
-  , privateIdentifierUnderlying
+  ( IdentifierWrapper (..)
+  , classifyIdentifierWrapper
+  , decideIdentifierNameSubfederation
   )
 import Evaluation.LimitRange (integerRangeKindOf)
 import Evaluation.Map (emptyAtlasMap)
@@ -57,11 +57,11 @@ decideStructuralSubfederation decideSubfederation source target
       decideSubfederation source targetOperand
   | PrimitiveTypeForm _ <- interpretedForm source = DecisionRefuted
   | Just _ <- interpretedFunction source = DecisionRefuted
-  | Just sourceUnderlying <- privateIdentifierUnderlying source
-  , Nothing <- evaluatedIdentifierType target =
+  | (PrivateNamedValue _ sourceUnderlying, UnnamedValue _) <-
+      (classifyIdentifierWrapper source, classifyIdentifierWrapper target) =
       decideSubfederation sourceUnderlying target
-  | Nothing <- evaluatedIdentifierType source
-  , Just targetUnderlying <- privateIdentifierUnderlying target =
+  | (UnnamedValue _, PrivateNamedValue _ targetUnderlying) <-
+      (classifyIdentifierWrapper source, classifyIdentifierWrapper target) =
       decideSubfederation source targetUnderlying
   | ArgumentativeMapForm _ underlying <- interpretedForm target =
       if argumentSourceHasConcreteMembers source

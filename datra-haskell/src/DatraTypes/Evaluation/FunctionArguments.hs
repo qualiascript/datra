@@ -37,6 +37,7 @@ import Evaluation.Identifier
   ( binderNameMatchesReference
   , evaluatedIdentifierNameAndUnderlying
   , makeBinderName
+  , makeSlotBinding
   , requirePublicOptionalBinder
   )
 import Evaluation.Overload
@@ -93,13 +94,13 @@ compileParametersWithGenerics evaluate domain =
                 Just (names, rawAnnotation) -> do
                   let binderName = makeBinderName names
                       annotationValue = inheritScopeProtection evaluatedType rawAnnotation
-                  when isOptional (requirePublicOptionalBinder binderName)
+                  binding <- makeSlotBinding isOptional (Just binderName)
                   givenValue <- case annotation of
                     Just _ -> traverse evaluate given
                     Nothing -> pure (Just annotationValue)
                   pure (withEvidence
                     (argumentSlotSchemaWithExpression
-                      (Just binderName) isOptional annotationValue effective givenValue))
+                      binding annotationValue effective givenValue))
                 Nothing -> do
                   evaluated <-
                     if not isOptional && isNothing given

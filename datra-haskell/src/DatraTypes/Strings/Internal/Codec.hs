@@ -39,7 +39,6 @@ import DatraTypes.Strings.Value
   ( emptyIdentifierError
   , maybeStringValue
   , stringLanguageOf
-  , validateDatraString
   , valueString
   )
 import Evaluation.Construction (makeIdentifierExpression, makeInteger)
@@ -54,7 +53,6 @@ import Evaluation.Numerical
   , integerLimitProjection
   )
 import Evaluation.OrdinalIndexedFamily
-import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
 import Numeric.Natural (Natural)
@@ -68,18 +66,17 @@ data StringCodec = StringCodec
   , codecInjective :: Either InterpretingError ()
   }
 
--- | Project a total value into its semantic interpolated byte string.
--- Non-total values return @Right Nothing@ so template compilation retains them
--- as capture holes.
-constantStringValue :: InterpretedValue -> Either InterpretingError (Maybe (Maybe NonEmptyDatraString))
+-- | Project a structural stringifiable atom (string, identifier expression, or
+-- finite integer) into its interpolated byte string. Non-stringifiable and
+-- non-total values return @Nothing@ so template compilation retains them as
+-- capture holes rather than falling back to source presentation.
+constantStringValue :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
 constantStringValue value
-  | Just text <- valueString value = Right (Just text)
-  | IdentifierExpressionForm text <- interpretedForm value = Right (Just (Just text))
+  | Just text <- valueString value = Just text
+  | IdentifierExpressionForm text <- interpretedForm value = Just (Just text)
   | Just (FiniteInteger n) <- integerLimitProjection value =
-      Right (Just (Just (encodeInteger n)))
-  | interpretedTypeIsTotal value =
-      Just <$> (canonicalValueText value >>= validateDatraString)
-  | otherwise = Right Nothing
+      Just (Just (encodeInteger n))
+  | otherwise = Nothing
 
 -- | Derive the exact bidirectional 'StringCodec' for a capture domain.
 codecForDomain :: InterpretedValue -> Maybe StringCodec
@@ -102,7 +99,7 @@ codecForDomain bound = case interpretedForm bound of
         Just (stringLangCodec lang)
     | Just (False, False) <- integerLimitNameImage bound ->
         Just (integerDomainCodec bound)
-    | Right (Just text) <- constantStringValue bound ->
+    | Just text <- constantStringValue bound ->
         Just (singletonCodec text bound)
     | otherwise -> Nothing
 
@@ -206,8 +203,7 @@ canonicalTemplateString template values =
     projectSegment (CompiledTemplateLiteral literal) = Right (Just literal)
     projectSegment (CompiledTemplateCapture slot _ _) = do
       selected <- maybe (Left AmbiguousStringTemplate) Right (listSlotAt (slotOffset slot :: Int) values)
-      encoded <- constantStringValue selected
-      maybe (Left AmbiguousStringTemplate) Right encoded
+      maybe (Left AmbiguousStringTemplate) Right (constantStringValue selected)
 
 canonicalTemplateText
   :: CompiledStringTemplate InterpretedValue

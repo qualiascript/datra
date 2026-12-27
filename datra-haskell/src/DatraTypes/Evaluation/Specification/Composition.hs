@@ -21,10 +21,10 @@ import Evaluation.Federation.Structure
   )
 import Evaluation.Map (concatenateValues, emptyAtlasMap)
 import Evaluation.Identifier
-  ( decideIdentifierNameSubfederation
-  , evaluatedIdentifierIsPrivate
+  ( IdentifierWrapper (..)
+  , classifyIdentifierWrapper
+  , decideIdentifierNameSubfederation
   , evaluatedIdentifierSingleLiteral
-  , evaluatedIdentifierType
   )
 import Evaluation.Numerical
   ( complementedIntegerTypeIncludesInfinity )
@@ -95,7 +95,7 @@ selectFederationMember source target
         DecisionRefuted -> DecisionRefuted
         DecisionUndecidable -> DecisionUndecidable
   | otherwise =
-      case selectIdentifierMember source target of
+      case selectIdentifierWrapperMember source target of
         Just decision -> decision
         Nothing ->
           case interpretedForm target of
@@ -153,22 +153,6 @@ selectEitherMember source alternatives =
         (selectFederationMember source (evaluatedEitherRight alternatives))
     ]
 
-selectIdentifierMember
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Maybe (Decision EvaluatedAtlasMapFederationMember)
-selectIdentifierMember source target =
-  case interpretedForm target of
-    SpecificationForm specification ->
-      selectIdentifierMember
-        source
-        (evaluatedSpecificationTarget specification)
-    AssignmentForm specification ->
-      selectIdentifierMember
-        source
-        (evaluatedSpecificationTarget specification)
-    _ -> selectDirectIdentifierMember source target
-
 -- A private regular-map name may be omitted, but a supplied name remains
 -- structural and must match. Argumentative maps handle relabeling before reaching
 -- this rule.
@@ -177,32 +161,35 @@ selectPrivateIdentifierMember
   -> InterpretedValue
   -> Maybe (Decision EvaluatedAtlasMapFederationMember)
 selectPrivateIdentifierMember source target =
-  case (evaluatedIdentifierType source, evaluatedIdentifierType target) of
-    (Just sourceIdentifier, Just targetIdentifier)
-      | evaluatedIdentifierIsPrivate sourceIdentifier
-          || evaluatedIdentifierIsPrivate targetIdentifier ->
-              Just (selectMatchingIdentifierMember
-                sourceIdentifier targetIdentifier)
-    (Nothing, Just targetIdentifier)
-      | evaluatedIdentifierIsPrivate targetIdentifier ->
-          Just (mapDecision
-            (EvaluatedDependentArgumentTypeMember Nothing)
-            (selectFederationMember source
-              (evaluatedIdentifierUnderlying targetIdentifier)))
-    (Just sourceIdentifier, Nothing)
-      | evaluatedIdentifierIsPrivate sourceIdentifier ->
-          Just (selectFederationMember
-            (evaluatedIdentifierUnderlying sourceIdentifier) target)
+  case (classifyIdentifierWrapper source, classifyIdentifierWrapper target) of
+    (PrivateNamedValue sourceId _, PrivateNamedValue targetId _) ->
+      Just (selectMatchingIdentifierMember sourceId targetId)
+    (PrivateNamedValue sourceId _, PublicNamedValue targetId _) ->
+      Just (selectMatchingIdentifierMember sourceId targetId)
+    (PublicNamedValue sourceId _, PrivateNamedValue targetId _) ->
+      Just (selectMatchingIdentifierMember sourceId targetId)
+    (UnnamedValue _, PrivateNamedValue _ targetUnderlying) ->
+      Just (mapDecision
+        (EvaluatedDependentArgumentTypeMember Nothing)
+        (selectFederationMember source targetUnderlying))
+    (PrivateNamedValue _ sourceUnderlying, UnnamedValue _) ->
+      Just (selectFederationMember sourceUnderlying target)
     _ -> Nothing
 
-selectDirectIdentifierMember
+-- | Exhaustive public-identifier wrapper decision after private wrappers and
+-- top/dependent-sum targets have been handled. An unnamed total value never
+-- inhabits a public named target ('DecisionRefuted' instead of falling through
+-- to 'PrimitiveAtlasMapFederation _ -> DecisionUndecidable').
+selectIdentifierWrapperMember
   :: InterpretedValue
   -> InterpretedValue
   -> Maybe (Decision EvaluatedAtlasMapFederationMember)
-selectDirectIdentifierMember source target =
-  case (evaluatedIdentifierType source, evaluatedIdentifierType target) of
-    (Just sourceIdentifier, Just targetIdentifier) ->
-      Just (selectMatchingIdentifierMember sourceIdentifier targetIdentifier)
+selectIdentifierWrapperMember source target =
+  case (classifyIdentifierWrapper source, classifyIdentifierWrapper target) of
+    (PublicNamedValue sourceId _, PublicNamedValue targetId _) ->
+      Just (selectMatchingIdentifierMember sourceId targetId)
+    (UnnamedValue _, PublicNamedValue _ _) ->
+      Just DecisionRefuted
     _ -> Nothing
 
 selectMatchingIdentifierMember

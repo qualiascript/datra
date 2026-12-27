@@ -2051,12 +2051,12 @@ testDeclarationNameImage = do
         [ templateLiteral prefix
         , TemplateInterpolation (AST.dependentArgumentType "_member" domain)
         ]
-      resolve = resolveWith []
-      resolveWith outer left right body key =
+      resolve = resolveWith [] []
+      resolveWith modifiers outer left right body key =
         evaluateClosedWithDeclarations
           (testRangeBindings <> outer <> [sourceDependentDeclarationBinding DependentDeclaration
             { dependentDeclarationHead = IdentifierExpressionBody (EitherType left right)
-            , dependentDeclarationModifierApplications = [DeclarationRule]
+            , dependentDeclarationModifierApplications = modifiers
             , dependentDeclarationImplementation = body
             }])
           (identifierReference key)
@@ -2088,7 +2088,7 @@ testDeclarationNameImage = do
   expectOverlap (Just "item 10") (resolve (openFrom 0) (openFrom 10) missingBody (name 12))
   assertEqual "an incompatible skeleton leaves its schema undemanded"
     (Right (Types.interpretedSemanticResult (Types.naturalValue 14)))
-    (Types.interpretedSemanticResult <$> resolve
+    (Types.interpretedSemanticResult <$> resolveWith [DeclarationRule] []
       (testStringTemplate
         [templateLiteral "other ", TemplateInterpolation (identifierReference "missing_schema")])
       (AsciiStringLiteral "separate") (EllipsisNatural 14) "separate")
@@ -2105,7 +2105,7 @@ testDeclarationNameImage = do
   assertEqual "an open string uses the anchored suffix and retains its witness"
     (Right (canonicalString text))
     (Types.interpretedSemanticResult <$>
-      resolveWith [evaluatedDependentDeclaration "TextDomain" textDomain]
+      resolveWith [] [evaluatedDependentDeclaration "TextDomain" textDomain]
         stringBranch (AsciiStringLiteral "fallback") (identifierReference "_member")
         (prefix <> text <> suffix))
 
@@ -2149,7 +2149,7 @@ testDeclarationWitnessOrder = do
   let alternativeHead = EitherType
         (headFor (vnr 2 3) (vnr 8 9))
         (headFor (vnr 5 6) (vnr 8 9))
-      alternativeDecl = DependentDeclaration (IdentifierExpressionBody alternativeHead) [] positionalResult
+      alternativeDecl = DependentDeclaration (IdentifierExpressionBody alternativeHead) [DeclarationRule] positionalResult
   combinedMap <- makeFamily alternativeDecl >>= coalizedFamily
   let firstOrder = interpretedMapFinalOrderType (interpretedMap ordinalMap)
   laterRow <- either (fail . show) pure
@@ -2161,7 +2161,7 @@ testDeclarationWitnessOrder = do
   let transfiniteHead = EitherType
         (headFor (vnru 2) (vnr 8 8))
         (headFor (vnr 5 6) (vnr 9 9))
-      transfiniteDecl body = DependentDeclaration (IdentifierExpressionBody transfiniteHead) [] body
+      transfiniteDecl body = DependentDeclaration (IdentifierExpressionBody transfiniteHead) [DeclarationRule] body
   transfiniteMap <- makeFamily (transfiniteDecl positionalResult) >>= coalizedFamily
   laterInfinite <- either (fail . show) pure
     (Types.interpretedMapValueAtChecked (interpretedMap transfiniteMap) (finiteOrdinal 1))
