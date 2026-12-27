@@ -76,7 +76,6 @@ import DatraLanguage.Diagnostics.Application
   ( LiteralTemplateParseFailure (..)
   , ParseFailure (..)
   )
-import DatraLanguage.SlotIndex (zeroSlot)
 import DatraLanguage.Identifier qualified as Identifier
 import Interpreting.Source
   ( StandardLibraryVisibility (NoStandardLibrary)

@@ -35,7 +35,10 @@ import AtlasMapFederationExpression
 import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression (AsciiStringLiteral))
 import DatraOrdinal
-  ( isZeroOrdinal
+  ( finiteOrdinal
+  , isZeroOrdinal
+  , naturalAtOrdinal
+  , naturalsBelow
   , omegaPower
   )
 import DatraTypes.Strings.Internal.Byte

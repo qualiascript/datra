@@ -26,7 +26,6 @@ import DatraTypes
       , ModuleEvaluationFailed
       , OperationHasNoEffect
       , OverlappingNames
-      , TemporaryCanonicalPresentationUnavailable
       , UnknownIdentifier
       )
   , anyTypeValue

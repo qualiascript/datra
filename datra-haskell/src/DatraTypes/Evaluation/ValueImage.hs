@@ -49,7 +49,7 @@ import Evaluation.Arguments
   , unpackPositionalArgumentsChecked
   )
 import DatraTypes.Strings.Internal.Codec
-  ( canonicalTemplateResultText
+  ( constantStringValue
   , provedStringTemplateValue
   , templateOrdinalFamily
   )
@@ -66,6 +66,7 @@ import DatraTypes.Strings.Internal.Template
 import DatraTypes.Strings.Internal.Text
   ( fromByte
   , isSingleByte
+  , nonEmptyStringToText
   , toBytes
   )
 import DatraTypes.Strings.Value
@@ -150,9 +151,14 @@ projectDeclarationSourceName
   :: DeclarationSourceWitness
   -> Either InterpretingError String
 projectDeclarationSourceName witness =
-  canonicalTemplateResultText
+  renderCompiledTemplate
+    (\index _ -> do
+      selected <- maybe (Left AmbiguousStringTemplate) Right
+        (listSlotAt index (sourceWitnessValues witness))
+      case constantStringValue selected of
+        Just mText -> Right (foldMap nonEmptyStringToText mText)
+        Nothing -> canonicalValueText selected)
     (preparedDeclarationTemplate (sourceWitnessBranch witness))
-    (sourceWitnessValues witness)
 
 projectDeclarationBranchText
   :: PreparedDependentDeclaration

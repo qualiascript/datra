@@ -36,7 +36,7 @@ import StringInterpolation
   , LiteralExpressionPattern (..), LiteralExpressionPatternPart (..)
   )
 
-data CaptureExtent = WholeCaptureExtent | ProperCaptureExtent | OmittedCaptureExtent
+data CaptureExtent = WholeCaptureExtent | ProperCaptureExtent
   deriving (Eq, Show)
 
 data DeclarativeMatch capture = DeclarativeMatch
@@ -94,7 +94,6 @@ data TokenTag
 data CompiledStep capture
   = StepTokens !(NonEmpty PatternToken)
   | StepCapture !capture
-  | StepOptionalCapture !capture
 
 -- | Normalized literal matcher compiled once per branch: drops empty literals,
 -- pre-merges adjacent literals with shared-space normalization, and separates
@@ -121,7 +120,6 @@ compileLiteralPattern (LiteralExpressionPattern parts) =
             StepTokens (joinTokenSegments nonEmptyTokens nextTokens) : tailSteps
           _ -> StepTokens nonEmptyTokens : rest
     mergePart (LiteralExpressionPatternCapture kind) acc = (StepCapture kind :) <$> acc
-    mergePart (LiteralExpressionPatternOptionalCapture kind) acc = (StepOptionalCapture kind :) <$> acc
 
 joinTokenSegments :: NonEmpty PatternToken -> NonEmpty PatternToken -> NonEmpty PatternToken
 joinTokenSegments left right
@@ -300,60 +298,29 @@ matchCompiledPattern InvalidPattern _ _ = []
 matchCompiledPattern (WholePattern kind) source _ =
   [[MatchedCapture kind source WholeCaptureExtent]]
 matchCompiledPattern (StructuredPattern steps) _ root =
-  match Nothing (NonEmpty.toList steps) (cursorStart (nodeUnits root))
+  match (NonEmpty.toList steps) (cursorStart (nodeUnits root))
   where
     rootEnd = cursorEnd (nodeUnits root)
 
-    match _ [] cursor = [[] | cursorFinished cursor]
-    match _ (StepTokens tokens : rest) cursor =
+    match [] cursor = [[] | cursorFinished cursor]
+    match (StepTokens tokens : rest) cursor =
       [ captures
       | Just suffix <- [cursorConsumeWith matchesToken tokens cursor]
-      , captures <- match (Just tokens) rest suffix
-      ] <>
-      [ map (\kind -> MatchedCapture kind (AtlasMap []) OmittedCaptureExtent) optionalRest
-      | not (null rest)
-      , Just optionalRest <- [traverse optionalKind rest]
-      , Just trimmed <- [NonEmpty.nonEmpty (dropWhileEnd (== PatSpace) (NonEmpty.toList tokens))]
-      , trimmed /= tokens
-      , Just suffix <- [cursorConsumeWith matchesToken trimmed cursor]
-      , cursorFinished suffix
+      , captures <- match rest suffix
       ]
-    match _ (StepCapture kind : rest) cursor =
-      capture kind rest cursor
-    match preceding (StepOptionalCapture kind : rest) cursor =
-      capture kind rest cursor <>
-        [ MatchedCapture kind (AtlasMap []) OmittedCaptureExtent : captures
-        | captures <- match preceding (shareGap preceding rest) cursor
-        ]
-
-    optionalKind (StepOptionalCapture kind) = Just kind
-    optionalKind _ = Nothing
-
-    capture kind rest cursor =
+    match (StepCapture kind : rest) cursor =
       [ MatchedCapture kind captured extent : captures
       | end <- ends rest cursor
       , Just (captured, extent) <- [captureSpan root cursor end]
-      , not (all (isJust . optionalKind) rest && cursorFinished end)
+      , not (null rest && cursorFinished end)
           || LineBreak `notElem` rawApplicationPhrase captured
-      , captures <- match Nothing rest end
+      , captures <- match rest end
       ]
 
-    shareGap (Just leftTokens) (StepTokens rightTokens : rest)
-      | NonEmpty.last leftTokens == PatSpace && NonEmpty.head rightTokens == PatSpace =
-          case NonEmpty.nonEmpty (dropWhile (== PatSpace) (NonEmpty.toList rightTokens)) of
-            Nothing -> rest
-            Just trimmed -> StepTokens trimmed : rest
-    shareGap _ rest = rest
-
     ends [] _ = [rootEnd]
-    ends (StepTokens tokens : rest) cursor =
+    ends (StepTokens tokens : _) cursor =
       [ end
       | end <- reverse (cursorLater cursor)
       , isJust (cursorConsumeWith matchesToken tokens end)
-          || (all (isJust . optionalKind) rest
-              && NonEmpty.last tokens == PatSpace
-              && maybe False
-                   (\trimmed -> maybe False cursorFinished (cursorConsumeWith matchesToken trimmed end))
-                   (NonEmpty.nonEmpty (NonEmpty.init tokens)))
       ]
     ends _ cursor = reverse (cursorLater cursor)

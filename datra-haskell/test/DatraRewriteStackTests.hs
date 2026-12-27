@@ -22,6 +22,7 @@ import DatraLanguage.AST
   , DependentDeclaration (..)
   , Expression (..)
   , IdentifierExpression (IdentifierExpressionBody)
+  , LiteralTemplatePart (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
   , expressionChildren
@@ -1367,22 +1368,25 @@ testAbsentOptionalCaptureContinuation = do
   let name = "optional_continuation"
       outerRule = DependentDeclaration
         { dependentDeclarationHead = IdentifierExpressionBody
-            (testStringTemplate
-              [ templateLiteral (name <> " ")
-              , TemplateInterpolation
-                  (AST.dependentArgumentType "_b" (OptionalType (ref "Block")))
-              , templateLiteral " yield "
-              , TemplateInterpolation (ref "Expr")
-              ])
+            (LiteralTemplate
+              (LiteralTemplateSequence
+                ( LiteralTemplateLiteral name
+                :| [ LiteralTemplateOptional
+                       (LiteralTemplateCapture (AST.dependentArgumentType "_b" (ref "Block")))
+                   , LiteralTemplateLiteral "yield"
+                   , LiteralTemplateCapture (ref "Expr")
+                   ])))
         , dependentDeclarationModifierApplications = []
         , dependentDeclarationImplementation = natural 0
         }
       probe = ref "probe"
       source = UnresolvedApplication [ref name, ref "yield", probe]
-      expected = declaredSyntaxCallWithCaptures outerRule [AtlasMap [], probe]
+      expected = DeclarationBranchApplication
+        (DeclarationBranchReference (dependentDeclarationHead outerRule) 1 Nothing)
+        [probe]
       evaluate selected expressionValue
-        | expressionValue == OptionalType (ref "Block") =
-            optionalValue (syntaxCategoryTypeValue BlockAST)
+        | expressionValue == ref "Block" =
+            Right (syntaxCategoryTypeValue BlockAST)
         | expressionValue == probe = case
             ( publishedLiteralDeclaration "_b" selected
             , publishedLiteralDeclaration "inside" selected
@@ -1398,7 +1402,7 @@ testAbsentOptionalCaptureContinuation = do
       Left failure -> assertFailure
         ("absent optional continuation failed: " <> show failure)
       Right actual ->
-        assertEqual "the selected branch keeps the empty capture slot"
+        assertEqual "the omitted template capture selects branch 1 without leaking a continuation"
           expected actual
 
 testMultilineCandidateWhitespace :: IO ()
@@ -1475,12 +1479,15 @@ testHostBlockCaptureSlots = do
   omittedBlock <- rewriteFixture scope "Datra.(do yield \"scalar\")"
   case (rewritten, omittedBlock) of
     ( ScopedExpression _ (DeclarationBranchApplication supplied _)
-      , ScopedExpression _ (DeclarationBranchApplication omitted [AtlasMap [], result])
+      , ScopedExpression _ (DeclarationBranchApplication omitted [result])
       ) -> do
-        assertEqual "omitting the native block retains the same branch" supplied omitted
-        assertEqual "the omitted slot contains an empty map before the yield"
+        assertEqual "omitting the native block retains the same declaration head"
+          (declarationReferenceHead supplied) (declarationReferenceHead omitted)
+        assertEqual "omitting the native block selects the yield-only branch"
+          1 (declarationReferenceBranch omitted)
+        assertEqual "the omitted block alternative captures only the yield"
           (AsciiStringLiteral "scalar") result
-    _ -> assertFailure ("expected the same native branch with an empty block: " <> show omittedBlock)
+    _ -> assertFailure ("expected the yield-only native branch: " <> show omittedBlock)
   omittedValue <- expectRight (executeExpressionInScope scope omittedBlock)
   assertEqual "the absent block alternative yields its one capture"
     (Right "\"scalar\"") (canonicalValueText omittedValue)
@@ -1530,8 +1537,8 @@ testForwardedCaptureLexicalSelection = do
     "Datra@(do yield this)")
   rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator provider (locatedValue raw))
   invocation <- case rewritten of
-    DeclarationBranchApplication reference [AtlasMap [], yielded] ->
-      pure (DeclarationBranchApplication reference [ref "input", yielded])
+    DeclarationBranchApplication reference [yielded] ->
+      pure (DeclarationBranchApplication (reference { declarationReferenceBranch = 0 }) [ref "input", yielded])
     _ -> fail ("expected the native do branch, got " <> renderExpression rewritten)
   decoded <- expectRight (parseDatraAstLocatedWithSourceName "forwarding.ast"
     (renderExpression invocation))
@@ -1709,7 +1716,7 @@ testQualifiedBranchWithSameHeadOpen = do
     (renderExpression prepared))
   mapM_ (assertRetainedProvider computedScope) [prepared, locatedValue decodedBlock]
   case prepared of
-    ScopedExpression source outerDo@(DeclarationBranchApplication _ [_, _]) -> do
+    ScopedExpression source outerDo@(DeclarationBranchApplication _ [_]) -> do
       let function = ScopedExpression source
             (FunctionApplication (FunctionTypeExpression (ref "Any") (ref "Any")) outerDo)
       portable <- expectRight (parseDatraAstLocatedWithSourceName "provider-function.ast"
@@ -1808,7 +1815,7 @@ testDelegatedBlockCapture = do
         ([ "Datra.("
          , "    do"
          , "        `rule %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
-         , "        rule `do %(_b : Block?) yield %(_e : Expr)` := (do _b yield _e)"
+         , "        rule `do %(_b : Block)? yield %(_e : Expr)` := (do _b yield _e)"
          ] <> body <> [")"])
       delegate yielded = fixture
         [ "    yield (do"
@@ -1869,42 +1876,60 @@ testUnnamedOptionalBlockCapture :: IO ()
 testUnnamedOptionalBlockCapture = do
   host <- expectRight datraDeclaration
   let scope = extendDependentDeclarations [host] hostScope
-      fixture call = unlines
+      fixture ruleHead call = unlines
         ([ "Datra.("
          , "    do"
          , "        `rule %(DeclarationExpression)` := (DeclarationExpression -> DeclarationExpression) rule_body"
-         , "        rule `fixture %(Block?) yield %(_value : Expr)` := \"accepted\""
+         , "        rule " <> ruleHead <> " := \"accepted\""
          ] <> call <> [")"])
-      run call = do
-        raw <- expectRight (parseDatraRawLocatedWithSourceName "optional-slot" (fixture call))
+      run ruleHead call = do
+        raw <- expectRight (parseDatraRawLocatedWithSourceName "optional-slot" (fixture ruleHead call))
         rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
         decoded <- expectRight (parseDatraAstLocatedWithSourceName "optional-slot.ast"
           (renderExpression rewritten))
-        sourceBlock <- verify scope rewritten
-        canonicalBlock <- verify scope (locatedValue decoded)
-        assertEqual "canonical execution preserves the block slot"
-          (normalizeExpression sourceBlock) (normalizeExpression canonicalBlock)
-        pure sourceBlock
-  absent <- run ["    yield (fixture yield \"argument\")"]
-  explicitEmpty <- run ["    yield (fixture () yield \"argument\")"]
-  supplied <- run
+        sourceRes <- verify scope rewritten
+        canonicalRes <- verify scope (locatedValue decoded)
+        assertEqual "canonical execution preserves the selected branch and captures"
+          (fmap normalizeExpression <$> sourceRes) (fmap normalizeExpression <$> canonicalRes)
+        pure sourceRes
+      templateRule = "`fixture %Block? yield %(_value : Expr)`"
+      typeRule = "`fixture %(Block?) yield %(_value : Expr)`"
+  -- Template-level optional capture: omitted uses branch 1 (1 capture); present uses branch 0 (2 captures).
+  (absentBranch, absentBlock) <- run templateRule ["    yield (fixture yield \"argument\")"]
+  (explicitBranch, explicitBlock) <- run templateRule ["    yield (fixture () yield \"argument\")"]
+  (suppliedBranch, suppliedBlock) <- run templateRule
     [ "    yield (fixture"
     , "        member := \"present\""
     , "        other := \"also present\""
     , "    yield \"argument\")"
     ]
-  assertEqual "an omitted block is an empty map" (AtlasMap []) absent
-  assertEqual "written emptiness uses the same slot" absent explicitEmpty
-  assertEqual "both declarations stay inside the first slot" 2 (length (expressionChildren supplied))
+  assertEqual "template-level omitted capture selects branch 1" (1, Nothing) (absentBranch, absentBlock)
+  assertEqual "written empty block selects branch 0 with empty map" (0, Just (AtlasMap [])) (explicitBranch, explicitBlock)
+  assertEqual "supplied block selects branch 0 with both declarations" (0, Just 2)
+    (suppliedBranch, length . expressionChildren <$> suppliedBlock)
+  -- Type-level optional capture: always requires a syntactically present argument on branch 0.
+  (typedEmptyBranch, typedEmptyBlock) <- run typeRule ["    yield (fixture () yield \"argument\")"]
+  assertEqual "type-level %(Block?) accepts explicit empty map on branch 0"
+    (0, Just (AtlasMap [])) (typedEmptyBranch, typedEmptyBlock)
+  rawOmittedTyped <- expectRight (parseDatraRawLocatedWithSourceName "typed-omitted"
+    (fixture typeRule ["    yield (fixture yield \"argument\")"]))
+  rewrittenOmittedTyped <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue rawOmittedTyped))
+  case executeExpressionInScope scope rewrittenOmittedTyped of
+    Left (UnknownIdentifier "fixture") -> pure ()
+    other -> fail ("type-level %(Block?) must not syntactically omit its slot, got " <> show other)
   where
     verify scope expression = case expression of
       ScopedExpression _ (DeclarationBranchApplication _
-          [_, DeclarationBranchApplication reference [block, AsciiStringLiteral "argument"]]) -> do
-        assertEqual "the same branch consumes both slots" 0 (declarationReferenceBranch reference)
+          [_, DeclarationBranchApplication reference captures]) -> do
         value <- expectRight (executeExpressionInScope scope expression)
         assertEqual "the declaration implementation is selected"
           (Right "\"accepted\"") (canonicalValueText value)
-        pure block
+        case captures of
+          [AsciiStringLiteral "argument"] ->
+            pure (declarationReferenceBranch reference, Nothing)
+          [block, AsciiStringLiteral "argument"] ->
+            pure (declarationReferenceBranch reference, Just block)
+          _ -> fail ("unexpected captures: " <> show captures)
       _ -> fail ("expected the block and result captures, got " <> renderExpression expression)
     expectRight outcome = either (fail . show) pure outcome
 
@@ -2116,9 +2141,11 @@ testForwardTemplateOptionalSpecSubfederation = do
 
   (scopeOptVal, resOptVal) <- rewriteHostFixture
     [ "rule optValPresent := wrap_opt \"one\" end"
-    , "rule optValAbsent := wrap_opt end"
+    , "rule optValAbsent := wrap_opt () end"
+    , "rule optFragAbsent := wrap_opt_frag end"
     , "rule namedPresent := tag_named (x : \"one\")"
     , "let rule `wrap_opt %(_x : Tag?) end` := \"ok_val\""
+    , "let rule `wrap_opt_frag %(_x : Tag)? end` := \"ok_frag\""
     , "let rule `tag_named %(x : Tag)` := x"
     , "let Tag := \"one\" | \"two\""
     ]
@@ -2127,8 +2154,10 @@ testForwardTemplateOptionalSpecSubfederation = do
   valOptVal <- either (fail . show) pure (executeExpressionInScope scopeOptVal rewrittenOptVal)
   assertEqual "optional value accepts present value" (Right "\"ok_val\"")
     (namedAccessValue valOptVal "optValPresent" >>= canonicalValueText)
-  assertEqual "optional value accepts omitted absence as Nothing" (Right "\"ok_val\"")
+  assertEqual "optional value accepts explicit empty absence" (Right "\"ok_val\"")
     (namedAccessValue valOptVal "optValAbsent" >>= canonicalValueText)
+  assertEqual "template-level optional capture accepts syntactic omission" (Right "\"ok_frag\"")
+    (namedAccessValue valOptVal "optFragAbsent" >>= canonicalValueText)
   assertEqual "public named capture accepts named argument" (Right "\"one\"")
     (namedAccessValue valOptVal "namedPresent" >>= canonicalValueText)
 
@@ -2548,10 +2577,12 @@ testCyclicOptionalSpecAndSubfederation = do
   (scope, res) <- rewriteHostFixture
     [ "let rule `opt_name %(a? : B)` := \"ok_name\""
     , "let rule `opt_val %(_x : B?) end` := \"ok_val\""
+    , "let rule `opt_frag %(_x : B)? end` := \"ok_frag\""
     , "let rule A := opt_name \"seed\""
     , "let rule NamedA := opt_name (a : \"seed\")"
     , "let rule PresentV := opt_val \"seed\" end"
-    , "let rule AbsentV := opt_val end"
+    , "let rule AbsentV := opt_val () end"
+    , "let rule OmittedFrag := opt_frag end"
     , "let B := A | \"seed\""
     , "rule specFwd := (\"seed\" ~> B)"
     , "rule specRev := (B <~ \"ok_name\")"
@@ -2565,8 +2596,10 @@ testCyclicOptionalSpecAndSubfederation = do
     (Right "\"ok_name\"") (namedAccessValue executed "NamedA" >>= canonicalValueText)
   assertEqual "cyclic optional value accepts present value"
     (Right "\"ok_val\"") (namedAccessValue executed "PresentV" >>= canonicalValueText)
-  assertEqual "cyclic optional value accepts omitted value"
+  assertEqual "cyclic optional value accepts explicit empty absence"
     (Right "\"ok_val\"") (namedAccessValue executed "AbsentV" >>= canonicalValueText)
+  assertEqual "cyclic template-level optional capture accepts syntactic omission"
+    (Right "\"ok_frag\"") (namedAccessValue executed "OmittedFrag" >>= canonicalValueText)
   bValue <- either (fail . show) pure (namedAccessValue executed "B")
   seedValue <- either (fail . show) pure (asciiStringValue "seed")
   okNameValue <- either (fail . show) pure (asciiStringValue "ok_name")

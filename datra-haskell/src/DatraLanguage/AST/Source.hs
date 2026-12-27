@@ -153,7 +153,7 @@ sourceExpression context expression =
           (NonEmpty.toList (stringTemplateBodySegments body))
         _ -> delimit OpenParenthesis CloseParenthesis (source 0 operand)
     renderLiteralTemplate part =
-      literalTemplateDelimiterCharacter : renderTemplatePart 0 part
+      literalTemplateDelimiterCharacter : renderTemplatePart (0 :: Int) part
         <> [literalTemplateDelimiterCharacter]
     renderTemplatePart precedence part = case part of
       LiteralTemplateLiteral literal -> concatMap escapeTemplateChar literal

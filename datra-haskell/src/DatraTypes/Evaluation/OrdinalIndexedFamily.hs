@@ -48,7 +48,7 @@ import DatraTypes.Strings.Value
   )
 import Evaluation.Construction (makeIdentifierExpression)
 import Evaluation.Error (InterpretingError)
-import Evaluation.Federation.Structure (finiteMapValuesChecked, sequenceOperands)
+import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Identifier
   ( decideIdentifierNameSubfederation

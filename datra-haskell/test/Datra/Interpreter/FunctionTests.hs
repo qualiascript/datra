@@ -39,7 +39,7 @@ import DatraTypes
   , valuedNaturalRangeValue
   , withDependentDeclarationFamily
   )
-import DatraOrdinal (naturalAtOrdinal)
+import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import Evaluation.Expression (executeExpressionInScope)
 import Numeric.Natural (Natural)
 import Test.Tasty (TestTree, testGroup)
