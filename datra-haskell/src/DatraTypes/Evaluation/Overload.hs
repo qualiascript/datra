@@ -318,8 +318,8 @@ resolveReplacements template supplied
             _ -> supplied
       rows <- overloadArgumentRows rowSource
       writtenRows <-
-        case interpretedForm rowSource of
-          ArgumentativeMapForm members _ ->
+        case exactValueForm rowSource of
+          Just (ArgumentativeMapForm members _) ->
             overloadArgumentRows (makeFlatAtlasMap members)
           _ -> pure rows
       let writtenOrder = suppliedSlots
@@ -361,8 +361,8 @@ resolveReplacements template supplied
       routeResult
   where
     suppliedSlots = filter (not . slotIsInferred) (templateSlots template)
-    isSkip value = case interpretedForm value of
-      SkipForm _ -> True
+    isSkip value = case exactValueForm value of
+      Just (SkipForm _) -> True
       _ -> False
     sameReplacements left right = sameSlots (sortOn fst left) (sortOn fst right)
     sameSlots [] [] = True
@@ -453,11 +453,11 @@ positionalInput acceptsName input =
 
 positionalContents :: (NonEmptyStringLang -> Bool) -> InterpretedValue -> Maybe InterpretedValue
 positionalContents acceptsName value =
-  case interpretedForm value of
-    CoalizationForm operand -> positionalContents acceptsName operand
-    ArgumentativeMapForm members _ ->
+  case exactValueForm value of
+    Just (CoalizationForm operand) -> positionalContents acceptsName operand
+    Just (ArgumentativeMapForm members _) ->
       makeFlatAtlasMap <$> traverse (positionalInput acceptsName) members
-    SequentialMapForm members ->
+    Just (SequentialMapForm members) ->
       makeAtlasMap
         (interpretedMapPageCount (interpretedMap value))
         <$> traverse (positionalInput acceptsName) members
@@ -526,8 +526,8 @@ matchSlotValue slot input = case specifySlot input annotation of
 
 suppliedValue :: InterpretedValue -> (Maybe NonEmptyStringLang, InterpretedValue)
 suppliedValue value =
-  case interpretedForm value of
-    CoalizationForm operand ->
+  case exactValueForm value of
+    Just (CoalizationForm operand) ->
       case suppliedValue operand of
         (Just name, supplied) -> (Just name, coalizeValue supplied)
         _ -> ordinary
@@ -552,8 +552,8 @@ suppliedArgumentValue = suppliedValue
 
 suppliedAsNamedIdentifier :: InterpretedValue -> Bool
 suppliedAsNamedIdentifier value =
-  case interpretedForm value of
-    AssignmentForm _ -> True
+  case interpretedSpecification value of
+    Just (AssignmentSpecification _) -> True
     _ -> case interpretedSemanticResult value of
       CanonicalAssignment {} -> True
       CanonicalDependentArgumentType {} -> True
@@ -632,15 +632,15 @@ argumentSchemaFromValue value = evalState (fromValue value) zeroSlot
   where
     fromValue current = maybe (fromComposite current) id (namedSlotFromValue current)
     fromComposite current =
-      case interpretedForm current of
-        ArgumentativeMapForm members _ ->
+      case exactValueForm current of
+        Just (ArgumentativeMapForm members _) ->
           unorderedArgumentSchema <$> traverse fromValue members
-        ConcatenatedMapForm left right -> do
+        Just (ConcatenatedMapForm left right) -> do
           leftTemplate <- fromProjected left
           rightTemplate <- fromProjected right
           pure (concatenatedArgumentSchema [leftTemplate, rightTemplate])
-        SequentialMapForm _ -> fromFiniteMap current
-        MapForm _ -> fromFiniteMap current
+        Just (SequentialMapForm _) -> fromFiniteMap current
+        Just (MapForm _) -> fromFiniteMap current
         _ -> positionalSlot current
     fromFiniteMap current =
       case finiteMapValues current of
@@ -655,7 +655,7 @@ argumentSchemaFromValue value = evalState (fromValue value) zeroSlot
       pure (ArgumentSlotSchema index (OrdinarySlot UnnamedSlot Nothing Nothing) current)
     fromProjected current
       | isEmptyMap current = pure EmptyArgumentSchema
-      | CoalizationForm operand <- interpretedForm current = fromValue operand
+      | Just (CoalizationForm operand) <- exactValueForm current = fromValue operand
       | hasDependentArgumentFamily current = pure (ProjectedArgumentSchema current)
       | otherwise = fromValue current
     directSlot current = maybe (positionalSlot current) id (namedSlotFromValue current)
@@ -843,7 +843,7 @@ concatenatedArgumentSchema = foldl append EmptyArgumentSchema
 
 projectedArgumentSchema :: InterpretedValue -> ArgumentSchema
 projectedArgumentSchema target
-  | CoalizationForm operand <- interpretedForm target =
+  | Just (CoalizationForm operand) <- exactValueForm target =
       argumentSchemaFromValue operand
   | hasDependentArgumentFamily target = ProjectedArgumentSchema target
   | otherwise = argumentSchemaFromValue target
@@ -1025,8 +1025,8 @@ projectedPositionalDomain target =
       withDependentSumAccess
         (\insertion -> project insertion >>= eraseNames)
         target
-    Nothing -> case interpretedForm target of
-      EitherForm alternatives ->
+    Nothing -> case exactValueForm target of
+      Just (EitherForm alternatives) ->
         case makeDistinctUnion
             [ projectedPositionalDomain (evaluatedEitherLeft alternatives)
             , projectedPositionalDomain (evaluatedEitherRight alternatives)
@@ -1036,10 +1036,10 @@ projectedPositionalDomain target =
       _ -> target
   where
     eraseNames value =
-      case interpretedForm value of
-        DependentArgumentTypeForm identifier ->
+      case exactValueForm value of
+        Just (DependentArgumentTypeForm identifier) ->
           eraseNames (evaluatedIdentifierUnderlying identifier)
-        EitherForm alternatives ->
+        Just (EitherForm alternatives) ->
           traverse eraseNames
             [ evaluatedEitherLeft alternatives
             , evaluatedEitherRight alternatives
@@ -1322,8 +1322,8 @@ canonicalArgumentMembers
   :: InterpretedValue
   -> Either InterpretingError [InterpretedValue]
 canonicalArgumentMembers value =
-  case interpretedForm value of
-    ArgumentativeMapForm members _ -> Right members
+  case exactValueForm value of
+    Just (ArgumentativeMapForm members _) -> Right members
     _ -> do
       rows <- argumentRows value
       case rows of
@@ -1435,8 +1435,8 @@ optionalNamedParts
   -> Maybe (NonEmptyStringLang, BinderName, InterpretedValue, Maybe InterpretedValue)
 optionalNamedParts value = do
   alternatives <-
-    case interpretedForm value of
-      EitherForm eitherValue -> Just eitherValue
+    case exactValueForm value of
+      Just (EitherForm eitherValue) -> Just eitherValue
       _ -> Nothing
   parts@(_, _, annotation, _) <-
     namedParts (evaluatedEitherLeft alternatives)
@@ -1448,13 +1448,14 @@ namedParts
   :: InterpretedValue
   -> Maybe (NonEmptyStringLang, BinderName, InterpretedValue, Maybe InterpretedValue)
 namedParts value =
-  case interpretedForm value of
-    DependentArgumentTypeForm identifier -> do
+  case valueView value of
+    SpecifiedValue (AssignmentSpecification specification) _ -> specificationParts specification
+    SpecifiedValue (DirectSpecification specification) _ -> specificationParts specification
+    SpecifiedValue (FederationSpecification {}) _ -> Nothing
+    ExactValue (DependentArgumentTypeForm identifier) -> do
       names <- identifierFixedNames identifier
       pure (names, makeBinderName names, evaluatedIdentifierUnderlying identifier, Nothing)
-    AssignmentForm specification -> specificationParts specification
-    SpecificationForm specification -> specificationParts specification
-    _ -> Nothing
+    ExactValue _ -> Nothing
   where
     specificationParts specification = do
       (_, targetBinder, annotation, _) <-

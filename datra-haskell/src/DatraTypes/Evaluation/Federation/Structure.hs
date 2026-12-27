@@ -13,32 +13,28 @@ import Evaluation.Value
 
 sequenceOperands :: InterpretedValue -> Maybe [InterpretedValue]
 sequenceOperands value =
-  case interpretedForm value of
+  case valueFederationForm value of
     SequentialMapForm members -> Just members
-    _
-      | Just target <- peelSpecificationTarget value -> sequenceOperands target
-      | otherwise -> Nothing
+    _ -> Nothing
 
 expansionOperands
   :: InterpretedValue
   -> Maybe (InterpretedValue, InterpretedValue)
 expansionOperands value =
-  case interpretedForm value of
+  case valueFederationForm value of
     ExpansionMapForm left right -> Just (left, right)
-    _
-      | Just target <- peelSpecificationTarget value -> expansionOperands target
-      | otherwise -> Nothing
+    _ -> Nothing
 
 concatenationOperands :: InterpretedValue -> [InterpretedValue]
 concatenationOperands value =
-  case interpretedForm value of
+  case valueSourceForm fed of
     ConcatenatedMapForm left right ->
       concatenationOperands left <> concatenationOperands right
     RangeConcatenationForm _ (Just (left, right)) ->
       concatenationOperands left <> concatenationOperands right
-    _
-      | Just target <- peelSpecificationTarget value -> concatenationOperands target
-      | otherwise -> [value]
+    _ -> [fed]
+  where
+    fed = valueFederation value
 
 finiteMapValues :: InterpretedValue -> Maybe [InterpretedValue]
 finiteMapValues = either (const Nothing) id . finiteMapValuesChecked

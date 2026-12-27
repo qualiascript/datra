@@ -73,14 +73,14 @@ data StringCodec = StringCodec
 constantStringValue :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
 constantStringValue value
   | Just text <- valueString value = Just text
-  | IdentifierExpressionForm text <- interpretedForm value = Just (Just text)
+  | Just (IdentifierExpressionForm text) <- exactValueForm value = Just (Just text)
   | Just (FiniteInteger n) <- integerLimitProjection value =
       Just (Just (encodeInteger n))
   | otherwise = Nothing
 
 -- | Derive the exact bidirectional 'StringCodec' for a capture domain.
 codecForDomain :: InterpretedValue -> Maybe StringCodec
-codecForDomain bound = case interpretedForm bound of
+codecForDomain bound = case valueFederationForm bound of
   NeverForm ->
     Just StringCodec
       { codecLanguage = langEmpty
@@ -178,7 +178,7 @@ integerDomainCodec bound = StringCodec
       _
         | Just _ <- complementedIntegerTypeIncludesInfinity (interpretedSemantics bound) ->
             (langIntegerAll, const True)
-        | ValuedIntegerRangeForm _ <- interpretedForm bound ->
+        | Just (ValuedIntegerRangeForm _) <- exactValueForm bound ->
             (langIntegerAll, const True)
         | otherwise ->
             (langNaturalLiteral, (>= 0))

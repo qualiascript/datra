@@ -94,7 +94,6 @@ decideFunctionSubfederation decideSubfederation source target
               (functionCodomain targetFunction)
           ])
   | valuesProveEqual source target = DecisionProved ()
-  | PrimitiveTypeForm _ <- interpretedForm source = DecisionRefuted
   | otherwise = DecisionRefuted
 
 patternCompatible

@@ -204,23 +204,21 @@ makeIdentifierExpressionFromString =
 -- | Extract the strictly nonempty identifier language of an evaluated
 -- identifier expression or identifier federation (including unions like @$A | $B@).
 identifierExpressionLang :: InterpretedValue -> Maybe NonEmptyStringLang
-identifierExpressionLang value = case interpretedForm value of
+identifierExpressionLang value = case valueFederationForm value of
   IdentifierExpressionForm text -> Just (nonEmptyLangLiteral text)
   IdentifierFederationForm lang -> Just lang
   EitherForm alternatives ->
     (\l r -> nonEmptyLangUnion (l :| [r]))
       <$> identifierExpressionLang (evaluatedEitherLeft alternatives)
       <*> identifierExpressionLang (evaluatedEitherRight alternatives)
-  _
-    | Just target <- peelSpecificationTarget value -> identifierExpressionLang target
-    | otherwise -> Nothing
+  _ -> Nothing
 
 -- | Single authority for evaluating @$expr@: converts a string or string
 -- federation into a strictly nonempty identifier expression or federation
 -- (idempotent on already-evaluated identifier expressions/federations like @$A | $B@).
 identifierValueFromStringValue :: InterpretedValue -> Either InterpretingError InterpretedValue
 identifierValueFromStringValue value
-  | NeverForm <- interpretedForm value = Right neverValue
+  | NeverForm <- valueFederationForm value = Right neverValue
   | Just _ <- identifierExpressionLang value = Right value
   | Just lang <- stringLanguageOf value =
       if langIsEmpty lang
@@ -330,10 +328,9 @@ classifyIdentifierWrapper value = case evaluatedIdentifierType value of
 evaluatedIdentifierType
   :: InterpretedValue
   -> Maybe EvaluatedDependentArgumentType
-evaluatedIdentifierType value
-  | DependentArgumentTypeForm identifier <- interpretedForm value = Just identifier
-  | Just target <- peelSpecificationTarget value = evaluatedIdentifierType target
-  | otherwise = Nothing
+evaluatedIdentifierType value = case valueFederationForm value of
+  DependentArgumentTypeForm identifier -> Just identifier
+  _ -> Nothing
 
 evaluatedIdentifierSingleLiteral
   :: EvaluatedDependentArgumentType
@@ -364,13 +361,12 @@ identifierUnderlyingValue value =
 -- | Strip outer dependent-argument and specification/assignment source wrappers
 -- to recover the underlying payload value.
 stripSourceIdentifierPayload :: InterpretedValue -> InterpretedValue
-stripSourceIdentifierPayload source = case interpretedForm source of
-  DependentArgumentTypeForm identifier ->
+stripSourceIdentifierPayload source = case valueView source of
+  SpecifiedValue spec _ ->
+    stripSourceIdentifierPayload (valueSpecificationSourceValue spec)
+  ExactValue (DependentArgumentTypeForm identifier) ->
     evaluatedIdentifierUnderlying identifier
-  _
-    | Just inner <- peelSpecificationSource source ->
-        stripSourceIdentifierPayload inner
-    | otherwise -> source
+  ExactValue _ -> source
 
 observedIdentifierNameLang :: EvaluatedDependentArgumentType -> Maybe NonEmptyStringLang
 observedIdentifierNameLang identifier = case evaluatedIdentifierNameRule identifier of
@@ -469,17 +465,17 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
 -- | Remove one identifier wrapped around the complete value. This does not
 -- erase identifiers nested inside an argumentative map.
 stripOuterIdentifierValue :: InterpretedValue -> Maybe InterpretedValue
-stripOuterIdentifierValue value = case interpretedForm value of
-  AssignmentForm specification
+stripOuterIdentifierValue value = case valueView value of
+  SpecifiedValue (DirectSpecification specification) _
     | isIdentifier (evaluatedSpecificationTarget specification) ->
         Just (evaluatedSpecificationSourceValue specification)
-  SpecificationForm specification
+  SpecifiedValue (AssignmentSpecification specification) _
     | isIdentifier (evaluatedSpecificationTarget specification) ->
         Just (evaluatedSpecificationSourceValue specification)
-  DependentArgumentTypeForm identifier ->
+  ExactValue (DependentArgumentTypeForm identifier) ->
     Just (evaluatedIdentifierUnderlying identifier)
   _ -> Nothing
   where
-    isIdentifier candidate = case interpretedForm candidate of
-      DependentArgumentTypeForm _ -> True
+    isIdentifier candidate = case exactValueForm candidate of
+      Just (DependentArgumentTypeForm _) -> True
       _ -> False

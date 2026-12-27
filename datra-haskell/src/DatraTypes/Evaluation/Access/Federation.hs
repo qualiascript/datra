@@ -63,8 +63,8 @@ atomicFederationAccess
   :: InterpretedValue
   -> Maybe AtomicFederationAccess
 atomicFederationAccess value
-  | StringFederationForm _ <- interpretedForm value = Nothing
-  | StringTemplateForm _ <- interpretedForm value =
+  | Just (StringFederationForm _) <- exactValueForm value = Nothing
+  | Just (StringTemplateForm _) <- exactValueForm value =
       directRule (fixedLayout (interpretedMap value)) <$ orderedAtlasMapView value
   | otherwise =
       case interpretedAtlasMapFederation value of

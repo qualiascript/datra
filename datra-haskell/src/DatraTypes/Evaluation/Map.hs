@@ -314,8 +314,8 @@ hasConcreteSource :: InterpretedValue -> Bool
 hasConcreteSource value
   | interpretedValueHasTotalMap value = True
   | otherwise =
-      case interpretedForm value of
-        AssignmentForm _ -> True
+      case interpretedSpecification value of
+        Just (AssignmentSpecification _) -> True
         _ -> False
 
 -- | Opt-in flattening into 'MapSemantics': only plain total maps/atoms (and
@@ -323,21 +323,21 @@ hasConcreteSource value
 -- operand) flatten; federations, tagged wrappers, and dependent arguments stay
 -- in 'ConcatenationSemantics'.
 canFlattenConcatenationOperand :: InterpretedValue -> Bool
-canFlattenConcatenationOperand value = case interpretedForm value of
-  CoalizationForm _ -> True
-  DependentArgumentTypeForm _ -> False
-  SpecificationForm _ -> False
-  AssignmentForm _ -> False
-  EitherForm _ -> False
-  StringFederationForm _ -> False
-  StringTemplateForm _ -> False
-  DependentSumForm _ -> False
-  NeverForm -> False
-  ExpressionBlockForm _ -> False
-  DeclarationExpressionForm _ -> False
-  FunctionForm _ -> False
-  SkipForm _ -> False
-  _ -> interpretedValueHasTotalMap value
+canFlattenConcatenationOperand value = case valueView value of
+  SpecifiedValue _ _ -> False
+  ExactValue form -> case form of
+    CoalizationForm _ -> True
+    DependentArgumentTypeForm _ -> False
+    EitherForm _ -> False
+    StringFederationForm _ -> False
+    StringTemplateForm _ -> False
+    DependentSumForm _ -> False
+    NeverForm -> False
+    ExpressionBlockForm _ -> False
+    DeclarationExpressionForm _ -> False
+    FunctionForm _ -> False
+    SkipForm _ -> False
+    _ -> interpretedValueHasTotalMap value
 
 concatenationMembers :: ValueSemantics -> [ValueSemantics]
 concatenationMembers (ConcatenationSemantics members) = members

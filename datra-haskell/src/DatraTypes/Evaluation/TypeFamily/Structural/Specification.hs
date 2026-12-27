@@ -75,13 +75,8 @@ specifyValuesWithoutIdentity specify decideSubfederation source target =
           , givenIdentifierString = given
           })
     Nothing ->
-      case interpretedForm source of
-        ArgumentativeMapForm _ underlying ->
-          specifyFamily specify source (argumentAlternatives underlying) target
-        EitherForm _
-          | Nothing <- concreteOptionalAssignmentSource source ->
-              specifyFamily specify source (argumentAlternatives source) target
-        FederationSpecificationForm originalSource previousTarget branches ->
+      case valueView source of
+        SpecifiedValue (FederationSpecification originalSource previousTarget branches) _ ->
           case decideSubfederation previousTarget target of
             DecisionProved () ->
               specifyFamily specify originalSource branches target
@@ -92,25 +87,31 @@ specifyValuesWithoutIdentity specify decideSubfederation source target =
               Left (AtlasMapFederationOperationUndecidable
                 (NoAtlasMapFederationDecisionProcedure
                   AtlasMapFederationSubfederation))
-        SpecificationForm specification ->
+        SpecifiedValue (DirectSpecification specification) _ ->
           widenSpecification specify decideSubfederation source specification target
-        AssignmentForm specification ->
+        SpecifiedValue (AssignmentSpecification specification) _ ->
           widenSpecification specify decideSubfederation source specification target
-        DependentArgumentTypeForm _
-          | DependentArgumentTypeForm _ <- interpretedForm target
-          , not (interpretedValueHasTotalMap source) ->
-              case decideSubfederation source target of
-                DecisionProved () -> Right (withSpecificationTargetEvidence target source)
-                DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
-                  AtlasMapFederationSubfederationHasMissingMember)
-                DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
-                  (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
-        ConcatenatedMapForm _ _ -> do
-          presentations <- concatenatedSourcePresentations source
-          case presentations of
-            Just branches -> specifyFamily specify source branches target
-            Nothing -> specifyTotalAtlasMap specify source target
-        _ -> specifyTotalAtlasMap specify source target
+        ExactValue form -> case form of
+          ArgumentativeMapForm _ underlying ->
+            specifyFamily specify source (argumentAlternatives underlying) target
+          EitherForm _
+            | Nothing <- concreteOptionalAssignmentSource source ->
+                specifyFamily specify source (argumentAlternatives source) target
+          DependentArgumentTypeForm _
+            | Just (DependentArgumentTypeForm _) <- exactValueForm target
+            , not (interpretedValueHasTotalMap source) ->
+                case decideSubfederation source target of
+                  DecisionProved () -> Right (withSpecificationTargetEvidence target source)
+                  DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
+                    AtlasMapFederationSubfederationHasMissingMember)
+                  DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
+                    (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
+          ConcatenatedMapForm _ _ -> do
+            presentations <- concatenatedSourcePresentations source
+            case presentations of
+              Just branches -> specifyFamily specify source branches target
+              Nothing -> specifyTotalAtlasMap specify source target
+          _ -> specifyTotalAtlasMap specify source target
 
 -- Concatenation preserves each operand's family of presentations. Distribute
 -- finite alternatives through its retained tree before requiring a total
@@ -119,13 +120,13 @@ concatenatedSourcePresentations
   :: InterpretedValue
   -> Either InterpretingError (Maybe [InterpretedValue])
 concatenatedSourcePresentations value =
-  case interpretedForm value of
-    ArgumentativeMapForm _ underlying ->
+  case exactValueForm value of
+    Just (ArgumentativeMapForm _ underlying) ->
       Right (Just (argumentAlternatives underlying))
-    EitherForm _
+    Just (EitherForm _)
       | Nothing <- concreteOptionalAssignmentSource value ->
           Right (Just (argumentAlternatives value))
-    ConcatenatedMapForm left right -> do
+    Just (ConcatenatedMapForm left right) -> do
       leftPresentations <- concatenatedSourcePresentations left
       rightPresentations <- concatenatedSourcePresentations right
       case (leftPresentations, rightPresentations) of
@@ -149,17 +150,19 @@ specifyFamily specify source branches target = do
         (map interpretedDependentDeclarationFamily specified)
   pure
     (maybe id withDependentDeclarationFamily family
-      (makeInterpretedValue
-        (composedStructuralDatraType
-          (map interpretedDatraType [source, target]))
-        (FederationSpecificationForm source target specified)
-        NoInsertion
-        emptyInterpretedMap
-        (interpretedAtlasMapFederation target)
-        NonTotalInterpretedMap
-        DefinedInterpretedMapLength
-        (SpecificationSemantics
-          (interpretedSemantics source) (interpretedSemantics target))))
+      (withValueSpecification
+        (FederationSpecification source target specified)
+        (makeInterpretedValue
+          (composedStructuralDatraType
+            (map interpretedDatraType [source, target]))
+          (valueSourceForm source)
+          NoInsertion
+          emptyInterpretedMap
+          (interpretedAtlasMapFederation target)
+          NonTotalInterpretedMap
+          DefinedInterpretedMapLength
+          (SpecificationSemantics
+            (interpretedSemantics source) (interpretedSemantics target)))))
 
 identifierStringMismatch
   :: InterpretedValue
@@ -210,26 +213,28 @@ assignIdentifierValues
   specified <-
     specifyValuesWithoutIdentity
       specify decideSubfederation source target
-  case interpretedForm specified of
-    SpecificationForm specification ->
+  case interpretedSpecification specified of
+    Just (DirectSpecification specification) ->
       let assignmentFamily = valueDeclarationFamily
             (singletonNamedNamespace (nonEmptyLangToLang names) (\k ->
               NamedMember k <$> specify givenValue typeAnnotation))
       in Right
         (withDependentDeclarationFamily assignmentFamily
-          (makeInterpretedValue
-            (composedStructuralDatraType
-              (map interpretedDatraType [typeAnnotation, givenValue]))
-            (AssignmentForm specification)
-            NoInsertion
-            (interpretedMap specified)
-            (interpretedAtlasMapFederation specified)
-            NonTotalInterpretedMap
-            DefinedInterpretedMapLength
-            (AssignmentSemantics
-              names
-              (interpretedSemantics typeAnnotation)
-              (interpretedSemantics givenValue))))
+          (withValueSpecification
+            (AssignmentSpecification specification)
+            (makeInterpretedValue
+              (composedStructuralDatraType
+                (map interpretedDatraType [typeAnnotation, givenValue]))
+              (valueSourceForm (evaluatedSpecificationSourceValue specification))
+              NoInsertion
+              (interpretedMap specified)
+              (interpretedAtlasMapFederation specified)
+              NonTotalInterpretedMap
+              DefinedInterpretedMapLength
+              (AssignmentSemantics
+                names
+                (interpretedSemantics typeAnnotation)
+                (interpretedSemantics givenValue)))))
     _ -> Right specified
 
 specifyTotalAtlasMap
@@ -278,14 +283,14 @@ concreteOptionalAssignmentSource
   -> Maybe (InterpretedValue, InterpretedTotalAtlasMap)
 concreteOptionalAssignmentSource source = do
   alternatives <-
-    case interpretedForm source of
-      EitherForm value -> Just value
+    case exactValueForm source of
+      Just (EitherForm value) -> Just value
       _ -> Nothing
   let present = evaluatedEitherLeft alternatives
       missing = evaluatedEitherRight alternatives
   assignment <-
-    case interpretedForm present of
-      AssignmentForm value -> Just value
+    case interpretedSpecification present of
+      Just (AssignmentSpecification value) -> Just value
       _ -> Nothing
   case interpretedSemanticResult present of
     CanonicalAssignment _ typeAnnotation _
@@ -347,22 +352,24 @@ specifiedValue
 specifiedValue specify sourceValue totalSource sourceCanonical target member =
   maybe id withDependentDeclarationFamily
     (specifyDependentDeclarationFamily specify sourceValue target member)
-    (makeInterpretedValue
-      (composedStructuralDatraType
-        (map interpretedDatraType [sourceValue, target]))
-      (SpecificationForm
+    (withValueSpecification
+      (DirectSpecification
         EvaluatedSpecification
           { evaluatedSpecificationSourceValue = sourceValue
           , evaluatedSpecificationSource = totalSource
           , evaluatedSpecificationTarget = target
           , evaluatedSpecificationMember = member
           })
-      NoInsertion
-      (interpretedTotalAtlasMapUnderlying totalSource)
-      (interpretedAtlasMapFederation target)
-      NonTotalInterpretedMap
-      DefinedInterpretedMapLength
-      (SpecificationSemantics sourceCanonical (interpretedSemantics target)))
+      (makeInterpretedValue
+        (composedStructuralDatraType
+          (map interpretedDatraType [sourceValue, target]))
+        (valueSourceForm sourceValue)
+        NoInsertion
+        (interpretedTotalAtlasMapUnderlying totalSource)
+        (interpretedAtlasMapFederation target)
+        NonTotalInterpretedMap
+        DefinedInterpretedMapLength
+        (SpecificationSemantics sourceCanonical (interpretedSemantics target))))
 
 originalSpecificationSourceSemantics :: InterpretedValue -> ValueSemantics
 originalSpecificationSourceSemantics value =

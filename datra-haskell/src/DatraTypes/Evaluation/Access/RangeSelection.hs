@@ -48,90 +48,89 @@ data AccessSource = AccessSource
 accessSource :: InterpretedValue -> AccessSource
 accessSource value
   | Just _ <- dependentDeclarationBranchApplication value = ordinarySource []
-  | otherwise = case interpretedForm value of
-    NeverForm -> ordinarySource []
-    PrimitiveTypeForm _ -> ordinarySource []
-    FunctionForm _ -> ordinarySource []
-    ExpressionBlockForm _ -> ordinarySource []
-    ExpressionBlockTypeForm -> ordinarySource []
-    DeclarationExpressionForm _ -> ordinarySource []
-    DeclarationExpressionTypeForm -> ordinarySource []
-    RangeForm valueRange ->
-      rangeSource [evaluatedDescribedRange valueRange]
-    NaturalRangeForm valueRange ->
-      rangeSource
-        [evaluatedDescribedRange
-          (naturalRangeAsEvaluatedRange valueRange)]
-    ValuedNaturalRangeForm valueRange ->
-      rangeSource
-        [evaluatedDescribedRange
-          (valuedNaturalRangeAsEvaluatedRange valueRange)]
-    IntegerForm _ -> ordinarySource []
-    IntegerLimitForm _ -> semanticAccessSource (interpretedSemantics value)
-    IntegerRangeForm _ -> rangeSource []
-    ValuedIntegerRangeForm _ -> rangeSource []
-    BooleanForm _ -> ordinarySource []
-    NothingForm -> ordinarySource []
-    EitherForm _ -> ordinarySource []
-    SkipForm _ -> ordinarySource []
-    ArgumentativeMapForm _ _ -> ordinarySource []
-    FederationSpecificationForm _ _ _ -> ordinarySource []
-    RangeConcatenationForm ranges _ ->
-      rangeSource (map evaluatedDescribedRange ranges)
-    FormulationForm formulation ->
-      let level = formulationLevelFromNatural (someSuperEllipsisLevel formulation)
-      in AccessSource
-          { sourceDescribedRanges = [formulationDescribedRange level]
-          , sourceIsRangeLike = True
-          , sourceFormulationLevel = Just level
-          }
-    SequentialMapForm _ ->
-      let combined =
-            combineAccessSources
-              (map semanticAccessSource
-                (interpretedMapComponents (interpretedMap value)))
-      in combined
-          { sourceIsRangeLike = False
-          , sourceFormulationLevel = Nothing
-          }
-    ExpansionMapForm _ _ ->
-      combineAccessSources
-        (map semanticAccessSource
-          (interpretedMapComponents (interpretedMap value)))
-    ConcatenatedMapForm _ _ ->
-      combineAccessSources
-        (map semanticAccessSource
-          (interpretedMapComponents (interpretedMap value)))
-    MapForm _ ->
-      combineAccessSources
-        (map semanticAccessSource
-          (interpretedMapComponents (interpretedMap value)))
-    NonEmptyStringForm _ -> ordinarySource []
-    StringFederationForm _ -> ordinarySource []
-    StringTemplateForm _ -> ordinarySource []
-    IdentifierExpressionForm _ -> ordinarySource []
-    IdentifierFederationForm _ -> ordinarySource []
-    SpecificationForm _ -> ordinarySource []
-    AssignmentForm _ -> ordinarySource []
-    DependentArgumentTypeForm _ -> ordinarySource []
-    DependentSumForm _ -> ordinarySource []
-    CoalizationForm _ ->
-      let combined = semanticAccessSource (interpretedSemantics value)
-      in combined
-          { sourceIsRangeLike = False
-          , sourceFormulationLevel = Nothing
-          }
-    ExplicitForm explicitValue ->
-      let (level, ordinalValue) = explicitOrdinal explicitValue
-      in ordinarySource [singletonDescribedRange level ordinalValue]
+  | otherwise = case valueView value of
+      SpecifiedValue _ _ -> ordinarySource []
+      ExactValue form -> case form of
+        NeverForm -> ordinarySource []
+        PrimitiveTypeForm _ -> ordinarySource []
+        FunctionForm _ -> ordinarySource []
+        ExpressionBlockForm _ -> ordinarySource []
+        ExpressionBlockTypeForm -> ordinarySource []
+        DeclarationExpressionForm _ -> ordinarySource []
+        DeclarationExpressionTypeForm -> ordinarySource []
+        RangeForm valueRange ->
+          rangeSource [evaluatedDescribedRange valueRange]
+        NaturalRangeForm valueRange ->
+          rangeSource
+            [evaluatedDescribedRange
+              (naturalRangeAsEvaluatedRange valueRange)]
+        ValuedNaturalRangeForm valueRange ->
+          rangeSource
+            [evaluatedDescribedRange
+              (valuedNaturalRangeAsEvaluatedRange valueRange)]
+        IntegerForm _ -> ordinarySource []
+        IntegerLimitForm _ -> semanticAccessSource (interpretedSemantics value)
+        IntegerRangeForm _ -> rangeSource []
+        ValuedIntegerRangeForm _ -> rangeSource []
+        BooleanForm _ -> ordinarySource []
+        NothingForm -> ordinarySource []
+        EitherForm _ -> ordinarySource []
+        SkipForm _ -> ordinarySource []
+        ArgumentativeMapForm _ _ -> ordinarySource []
+        RangeConcatenationForm ranges _ ->
+          rangeSource (map evaluatedDescribedRange ranges)
+        FormulationForm formulation ->
+          let level = formulationLevelFromNatural (someSuperEllipsisLevel formulation)
+          in AccessSource
+              { sourceDescribedRanges = [formulationDescribedRange level]
+              , sourceIsRangeLike = True
+              , sourceFormulationLevel = Just level
+              }
+        SequentialMapForm _ ->
+          let combined =
+                combineAccessSources
+                  (map semanticAccessSource
+                    (interpretedMapComponents (interpretedMap value)))
+          in combined
+              { sourceIsRangeLike = False
+              , sourceFormulationLevel = Nothing
+              }
+        ExpansionMapForm _ _ ->
+          combineAccessSources
+            (map semanticAccessSource
+              (interpretedMapComponents (interpretedMap value)))
+        ConcatenatedMapForm _ _ ->
+          combineAccessSources
+            (map semanticAccessSource
+              (interpretedMapComponents (interpretedMap value)))
+        MapForm _ ->
+          combineAccessSources
+            (map semanticAccessSource
+              (interpretedMapComponents (interpretedMap value)))
+        NonEmptyStringForm _ -> ordinarySource []
+        StringFederationForm _ -> ordinarySource []
+        StringTemplateForm _ -> ordinarySource []
+        IdentifierExpressionForm _ -> ordinarySource []
+        IdentifierFederationForm _ -> ordinarySource []
+        DependentArgumentTypeForm _ -> ordinarySource []
+        DependentSumForm _ -> ordinarySource []
+        CoalizationForm _ ->
+          let combined = semanticAccessSource (interpretedSemantics value)
+          in combined
+              { sourceIsRangeLike = False
+              , sourceFormulationLevel = Nothing
+              }
+        ExplicitForm explicitValue ->
+          let (level, ordinalValue) = explicitOrdinal explicitValue
+          in ordinarySource [singletonDescribedRange level ordinalValue]
   where
     ordinarySource ranges = AccessSource ranges False Nothing
     rangeSource ranges = AccessSource ranges True Nothing
 
 accessSelection :: InterpretedValue -> Maybe [DescribedRange]
 accessSelection value =
-  case interpretedForm value of
-    FormulationForm formulation ->
+  case exactValueForm value of
+    Just (FormulationForm formulation) ->
       Just [formulationDescribedRange (formulationLevelFromNatural (someSuperEllipsisLevel formulation))]
     _ -> map evaluatedDescribedRange <$> valueRanges value
 

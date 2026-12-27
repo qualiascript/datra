@@ -57,23 +57,23 @@ selectFederationMember
   -> InterpretedValue
   -> Decision EvaluatedAtlasMapFederationMember
 selectFederationMember source target
-  | SkipForm sourcePayload <- interpretedForm source
-  , SkipForm targetPayload <- interpretedForm target =
+  | Just (SkipForm sourcePayload) <- exactValueForm source
+  , Just (SkipForm targetPayload) <- exactValueForm target =
       selectFederationMember sourcePayload targetPayload
-  | SkipForm _ <- interpretedForm source = DecisionRefuted
-  | SkipForm _ <- interpretedForm target = DecisionRefuted
-  | CoalizationForm sourceOperand <- interpretedForm source
-  , CoalizationForm targetOperand <- interpretedForm target =
+  | Just (SkipForm _) <- exactValueForm source = DecisionRefuted
+  | Just (SkipForm _) <- exactValueForm target = DecisionRefuted
+  | Just (CoalizationForm sourceOperand) <- exactValueForm source
+  , Just (CoalizationForm targetOperand) <- exactValueForm target =
       selectFederationMember sourceOperand targetOperand
-  | CoalizationForm targetOperand <- interpretedForm target =
+  | Just (CoalizationForm targetOperand) <- exactValueForm target =
       selectCoalizationMember source targetOperand
-  | ArgumentativeMapForm members underlying <- interpretedForm target =
+  | Just (ArgumentativeMapForm members underlying) <- exactValueForm target =
       ArgumentativeMap.selectArgumentativeMapMember
         selectFederationMember source members underlying
-  | ArgumentativeMapForm _ underlying <- interpretedForm source =
+  | Just (ArgumentativeMapForm _ underlying) <- exactValueForm source =
       selectFederationMember underlying target
   | Just decision <- selectPrivateIdentifierMember source target = decision
-  | AssignmentForm assignment <- interpretedForm source =
+  | Just (AssignmentSpecification assignment) <- interpretedSpecification source =
       selectFederationMember
         (evaluatedSpecificationSourceValue assignment)
         target
@@ -85,10 +85,10 @@ selectFederationMember source target
         Left (AtlasMapFederationOperationUndecidable _) ->
           DecisionUndecidable
         Left _ -> DecisionRefuted
-  | PrimitiveTypeForm AnyPrimitive <- interpretedForm target =
+  | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm target =
       DecisionProved
         (EvaluatedCanonicalTypeMember (interpretedSemanticResult source))
-  | PrimitiveTypeForm OrdinalPrimitive <- interpretedForm target =
+  | Just (PrimitiveTypeForm OrdinalPrimitive) <- exactValueForm target =
       case Primitive.decidePrimitiveSubfederation source OrdinalPrimitive of
         DecisionProved () -> DecisionProved
           (EvaluatedCanonicalTypeMember (interpretedSemanticResult source))
@@ -98,12 +98,12 @@ selectFederationMember source target
       case selectIdentifierWrapperMember source target of
         Just decision -> decision
         Nothing ->
-          case interpretedForm target of
-            EitherForm alternatives ->
+          case exactValueForm target of
+            Just (EitherForm alternatives) ->
               selectEitherMember source alternatives
-            IdentifierFederationForm nonEmptyLang ->
-              case interpretedForm source of
-                IdentifierExpressionForm text ->
+            Just (IdentifierFederationForm nonEmptyLang) ->
+              case exactValueForm source of
+                Just (IdentifierExpressionForm text) ->
                   mapDecision
                     (const (EvaluatedSingletonAtlasMapMember (interpretedSemanticResult source)))
                     (nonEmptyLangMember nonEmptyLang text)
@@ -239,8 +239,8 @@ selectSequentialMember source target =
       case sequenceOperands source of
         Just members -> Just members
         Nothing ->
-          case interpretedForm source of
-            ConcatenatedMapForm _ _ -> Just (concatenationOperands source)
+          case exactValueForm source of
+            Just (ConcatenatedMapForm _ _) -> Just (concatenationOperands source)
             _ -> Just [source]
 
 -- A coalized target is one federation position even when its carrier was
@@ -276,14 +276,14 @@ selectCoalizationMember source operand =
         -- Coalization keeps a semicolon sequence as one positional value, but
         -- a comma concatenation still denotes the union of its carriers. This
         -- is how @from 0 to Infinity@ admits both its finite range and limit.
-        || case interpretedForm operand of
-          ConcatenatedMapForm _ _ -> True
+        || case exactValueForm operand of
+          Just (ConcatenatedMapForm _ _) -> True
           _ -> False
-        || case interpretedForm source of
-          SequentialMapForm _ -> True
-          ExpansionMapForm _ _ -> True
-          ConcatenatedMapForm _ _ -> True
-          MapForm _ -> True
+        || case exactValueForm source of
+          Just (SequentialMapForm _) -> True
+          Just (ExpansionMapForm _ _) -> True
+          Just (ConcatenatedMapForm _ _) -> True
+          Just (MapForm _) -> True
           _ -> False
 
 coalizedIntegerSource :: InterpretedValue -> Maybe IntegerLimit

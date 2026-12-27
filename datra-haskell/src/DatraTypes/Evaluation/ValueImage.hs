@@ -420,11 +420,11 @@ specificationSlotInverter inner target =
   BranchSlotInverter
     { branchSlotDescriptor = branchSlotDescriptor inner
     , branchSlotInvert = \probe ->
-        case interpretedForm probe of
-          SpecificationForm specification ->
+        case interpretedSpecification probe of
+          Just (DirectSpecification specification) ->
             invertWithTarget (evaluatedSpecificationTarget specification)
               (evaluatedSpecificationSourceValue specification)
-          AssignmentForm specification ->
+          Just (AssignmentSpecification specification) ->
             invertWithTarget (evaluatedSpecificationTarget specification)
               (evaluatedSpecificationSourceValue specification)
           _ ->
@@ -443,9 +443,9 @@ coalizationSlotInverter inner =
   BranchSlotInverter
     { branchSlotDescriptor = FederationValueImage (coalizeValue (descriptorCodomain (branchSlotDescriptor inner)))
     , branchSlotInvert = \probe ->
-        case interpretedForm probe of
-          CoalizationForm underlying -> branchSlotInvert inner underlying
-          NonEmptyStringForm text
+        case exactValueForm probe of
+          Just (CoalizationForm underlying) -> branchSlotInvert inner underlying
+          Just (NonEmptyStringForm text)
             | Nothing <- isSingleByte text ->
                 branchSlotInvert inner
                   (makeFlatAtlasMap (map (nonEmptyStringValue . fromByte) (toBytes text)))
@@ -791,11 +791,14 @@ unpackFunctionArgForCaptures captures arg =
         (prepareDependentSlotWitnesses captures rawValues)
 
 unwrapSpecified :: InterpretedValue -> InterpretedValue
-unwrapSpecified value = case interpretedForm value of
-  SpecificationForm spec -> unwrapSpecified (evaluatedSpecificationSourceValue spec)
-  FederationSpecificationForm src _ _ -> unwrapSpecified src
-  ArgumentativeMapForm [single] _ -> unwrapSpecified single
-  _ -> value
+unwrapSpecified value = case valueView value of
+  SpecifiedValue (DirectSpecification spec) _ ->
+    unwrapSpecified (evaluatedSpecificationSourceValue spec)
+  SpecifiedValue (FederationSpecification src _ _) _ ->
+    unwrapSpecified src
+  SpecifiedValue (AssignmentSpecification _) _ -> value
+  ExactValue (ArgumentativeMapForm [single] _) -> unwrapSpecified single
+  ExactValue _ -> value
 
 buildCollisionWitnesses
   :: [PreparedDependentSlot]
@@ -1006,8 +1009,8 @@ superEllipsisRangeInverse policy kind =
     { inverseInsertionId = PrimitiveInsertionId (SuperEllipsisRangeInsertionKey policy kind)
     , inverseCodomain = rangeTypeValue
     , inverseRecoverInput = \probe ->
-        case interpretedForm probe of
-          RangeForm range
+        case exactValueForm probe of
+          Just (RangeForm range)
             | evaluatedRangeAccessPolicy range == policy ->
                 let SuperEllipsisRangeDescription _ start target = rangeDescription range
                     startVal = ordinalEndpointValue start
@@ -1049,13 +1052,13 @@ unwrapTaggedValue expected value = do
   if binderNameAdmitsSupplied expected actualNames then Just underlying else Nothing
 
 extractTagged :: InterpretedValue -> Maybe (NonEmptyStringLang, InterpretedValue)
-extractTagged value = case interpretedForm value of
-  AssignmentForm assignment -> do
+extractTagged value = case valueView value of
+  SpecifiedValue (AssignmentSpecification assignment) _ -> do
     names <- identifierNameLang (evaluatedSpecificationTarget assignment)
     let src = evaluatedSpecificationSourceValue assignment
         underlying = maybe src snd (extractTagged src)
     pure (names, underlying)
-  DependentArgumentTypeForm identifier -> do
+  ExactValue (DependentArgumentTypeForm identifier) -> do
     names <- identifierFixedNames identifier
     pure (names, evaluatedIdentifierUnderlying identifier)
   _ -> Nothing
@@ -1093,17 +1096,17 @@ mergeSlotMaps left right = go (Map.toList right) left
         DecisionUndecidable -> DecisionUndecidable
 
 transformIntegerFederation :: (Integer -> Integer) -> InterpretedValue -> InterpretedValue
-transformIntegerFederation f value = case interpretedForm value of
-  EitherForm alternatives ->
+transformIntegerFederation f value = case exactValueForm value of
+  Just (EitherForm alternatives) ->
     let left = transformIntegerFederation f (evaluatedEitherLeft alternatives)
         right = transformIntegerFederation f (evaluatedEitherRight alternatives)
     in either (const valuedRangeTypeValue) id (makeEitherValue left right)
-  ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r) ->
+  Just (ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r)) ->
     transformInterval (toInteger (ValuedNaturalRange.valuedNaturalRangeStart r))
       (case ValuedNaturalRange.valuedNaturalRangeTarget r of
         UpwardsTarget -> UpwardsIntegerTarget
         FiniteNaturalTarget t -> FiniteIntegerTarget (toInteger t))
-  ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r) ->
+  Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r)) ->
     transformInterval (ValuedIntegerRange.valuedIntegerRangeStart r)
       (ValuedIntegerRange.valuedIntegerRangeTarget r)
   _ -> case requireFiniteInteger value of

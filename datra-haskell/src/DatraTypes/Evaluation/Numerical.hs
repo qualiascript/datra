@@ -281,9 +281,9 @@ requireFiniteInteger value =
 -- codec. Inspect the operational carrier so a canonical alias has the very
 -- same name evidence as its underlying range.
 hasDecimalNameImage :: InterpretedValue -> Bool
-hasDecimalNameImage value = case interpretedForm value of
-  ValuedNaturalRangeForm {} -> True
-  ValuedIntegerRangeForm {} -> True
+hasDecimalNameImage value = case exactValueForm value of
+  Just ValuedNaturalRangeForm {} -> True
+  Just ValuedIntegerRangeForm {} -> True
   _ -> complementedIntegerTypeIncludesInfinity (interpretedSemantics value) == Just False
 
 -- | Integer and integer-limit carriers that use the decimal + optional
@@ -683,14 +683,18 @@ anyDomainLeaf check = go
   where
     go value
       | check value = True
-      | otherwise = case interpretedForm value of
-          EitherForm alternatives ->
-            go (evaluatedEitherLeft alternatives) || go (evaluatedEitherRight alternatives)
-          CoalizationForm underlying -> go underlying
-          DependentArgumentTypeForm identifier -> go (evaluatedIdentifierUnderlying identifier)
-          AssignmentForm spec -> go (evaluatedSpecificationSourceValue spec)
-          SpecificationForm spec -> go (evaluatedSpecificationSourceValue spec)
-          _ -> False
+      | otherwise = case valueView value of
+          SpecifiedValue (DirectSpecification spec) _ ->
+            go (evaluatedSpecificationSourceValue spec)
+          SpecifiedValue (AssignmentSpecification spec) _ ->
+            go (evaluatedSpecificationSourceValue spec)
+          SpecifiedValue (FederationSpecification {}) _ -> False
+          ExactValue form -> case form of
+            EitherForm alternatives ->
+              go (evaluatedEitherLeft alternatives) || go (evaluatedEitherRight alternatives)
+            CoalizationForm underlying -> go underlying
+            DependentArgumentTypeForm identifier -> go (evaluatedIdentifierUnderlying identifier)
+            _ -> False
 
 domainIncludesPositiveInfinity :: InterpretedValue -> Bool
 domainIncludesPositiveInfinity = anyDomainLeaf $ \value ->
@@ -726,10 +730,10 @@ domainIncludesZero = anyDomainLeaf $ \value ->
             IntegerRangeDirectional RangeUpwards -> origin <= 0
             IntegerRangeBounded NegativeInfinity -> origin >= 0
             IntegerRangeDirectional RangeDownwards -> origin >= 0
-        _ -> case interpretedForm value of
-          ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r) ->
+        _ -> case exactValueForm value of
+          Just (ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r)) ->
             ValuedNaturalRange.valuedNaturalRangeStart r == 0
-          ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r) ->
+          Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r)) ->
             let start = ValuedIntegerRange.valuedIntegerRangeStart r
             in case ValuedIntegerRange.valuedIntegerRangeTarget r of
               FiniteIntegerTarget end -> min start end <= 0 && 0 <= max start end

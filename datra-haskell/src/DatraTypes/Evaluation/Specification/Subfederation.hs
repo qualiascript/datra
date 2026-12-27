@@ -33,8 +33,8 @@ decideValueSubfederation
   -> InterpretedValue
   -> Decision ()
 decideValueSubfederation source target
-  | NeverForm <- interpretedForm source = DecisionProved ()
-  | NeverForm <- interpretedForm target = DecisionRefuted
+  | Just NeverForm <- exactValueForm source = DecisionProved ()
+  | Just NeverForm <- exactValueForm target = DecisionRefuted
   | productFederationFormsConflict source target = DecisionRefuted
   | Just _ <- interpretedFunction source
   , Just _ <- interpretedFunction target =
@@ -62,9 +62,9 @@ decideValueSubfederation source target
   , StreamDependentSum sourceElement <- evaluatedDependentSumStructure sourceDependent
   , StreamDependentSum targetElement <- evaluatedDependentSumStructure targetDependent =
       decideValueSubfederation sourceElement targetElement
-  | Just peeled <- peelSpecificationTarget source =
-      decideValueSubfederation peeled target
-  | EitherForm alternatives <- interpretedForm source =
+  | Just spec <- interpretedSpecification source =
+      decideValueSubfederation (valueSpecificationTarget spec) target
+  | Just (EitherForm alternatives) <- exactValueForm source =
       mapDecision (const ())
         (decideAll
           [ decideValueSubfederation (evaluatedEitherLeft alternatives) target
@@ -75,7 +75,7 @@ decideValueSubfederation source target
         Right _ -> DecisionProved ()
         Left (AtlasMapFederationOperationUndecidable _) -> DecisionUndecidable
         Left _ -> DecisionRefuted
-  | EitherForm alternatives <- interpretedForm target =
+  | Just (EitherForm alternatives) <- exactValueForm target =
       decideAny
         [ decideValueSubfederation source (evaluatedEitherLeft alternatives)
         , decideValueSubfederation source (evaluatedEitherRight alternatives)

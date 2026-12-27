@@ -56,11 +56,11 @@ specifyValuesWithoutEvidence
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 specifyValuesWithoutEvidence source target
-  | NeverForm <- interpretedForm source
-  , NeverForm <- interpretedForm target = Right neverValue
-  | NeverForm <- interpretedForm source = Left
+  | Just NeverForm <- exactValueForm source
+  , Just NeverForm <- exactValueForm target = Right neverValue
+  | Just NeverForm <- exactValueForm source = Left
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-  | NeverForm <- interpretedForm target = Left
+  | Just NeverForm <- exactValueForm target = Left
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   -- Generic functions retain an existential-package view for application,
   -- but function specification must continue to compare their signatures.
@@ -77,7 +77,7 @@ specifyValuesWithoutEvidence source target
         target
   | Just dependent <- dependentSumView target =
       evaluatedDependentSumSpecify dependent source
-  | EitherForm _ <- interpretedForm target
+  | Just (EitherForm _) <- exactValueForm target
   , any isDependentSum (argumentAlternatives target) =
       case
           [ prepared
@@ -87,14 +87,14 @@ specifyValuesWithoutEvidence source target
         [prepared] -> Right prepared
         _ -> Left (FunctionEvaluationFailed
           NoMatchingFunctionSpecificationAlternative)
-  | EitherForm _ <- interpretedForm source
+  | Just (EitherForm _) <- exactValueForm source
   , isFunctionFamily source = do
       specified <- traverse (`specifyValues` target) (argumentAlternatives source)
       case specified of
         first:rest -> foldM makeEitherValue first rest
         [] -> Left (FunctionEvaluationFailed EmptyFunctionSum)
   | Just _ <- interpretedFunction source
-  , EitherForm _ <- interpretedForm target =
+  , Just (EitherForm _) <- exactValueForm target =
       case [ signature
            | isFunctionFamily target
            , signature <- functionAlternatives target
@@ -135,8 +135,8 @@ contextuallySpecifyValues source target =
                     DecisionProved () -> source
                     _ -> prepared
               pure (makeOptionalPresentValue given)
-        _ -> case interpretedForm target of
-          DependentArgumentTypeForm identifier
+        _ -> case exactValueForm target of
+          Just (DependentArgumentTypeForm identifier)
             | sourceHasNoIdentifier source -> do
                 let underlying = evaluatedIdentifierUnderlying identifier
                 prepared <- contextuallySpecifyValues source underlying
@@ -153,7 +153,7 @@ contextuallySpecifyValues source target =
                             (interpretedSemantics given))
                           (identifierTypeValue names given))
                   _ -> Left original
-          EitherForm _ ->
+          Just (EitherForm _) ->
             case
                 [ prepared
                 | alternative <- argumentAlternatives target
@@ -167,12 +167,13 @@ contextuallySpecifyValues source target =
 
 sourceHasNoIdentifier :: InterpretedValue -> Bool
 sourceHasNoIdentifier source =
-  case interpretedForm source of
-    AssignmentForm _ -> False
-    DependentArgumentTypeForm _ -> False
-    SpecificationForm specification ->
+  case valueView source of
+    SpecifiedValue (AssignmentSpecification _) _ -> False
+    SpecifiedValue (DirectSpecification specification) _ ->
       sourceHasNoIdentifier (evaluatedSpecificationSourceValue specification)
-    _ -> True
+    SpecifiedValue (FederationSpecification {}) _ -> True
+    ExactValue (DependentArgumentTypeForm _) -> False
+    ExactValue _ -> True
 
 isDependentSum :: InterpretedValue -> Bool
 isDependentSum value =

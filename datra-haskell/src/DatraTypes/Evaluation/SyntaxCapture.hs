@@ -30,7 +30,7 @@ import Evaluation.Value
   , SyntaxCategory (..)
   , ValueForm (DeclarationExpressionTypeForm, PrimitiveTypeForm)
   , dependentSumElementType
-  , interpretedForm
+  , valueFederationForm
   )
 
 data SyntaxCaptureDecision
@@ -50,7 +50,7 @@ prepareSyntaxCapture target captured =
       result -> result
     Nothing -> case syntaxListElement normalized of
       Just element -> decision (captureSyntaxList element captured)
-      Nothing -> case interpretedForm normalized of
+      Nothing -> case valueFederationForm normalized of
         DeclarationExpressionTypeForm
           | dependentDeclarationCandidate captured -> SyntaxCaptureAccepted captured
           | isNonDeclarationMap captured -> SyntaxCaptureRejected
@@ -73,7 +73,7 @@ isSyntaxCaptureTarget target =
   let normalized = syntaxCategoryTarget target
   in case optionalUnderlying normalized of
       Just present -> isSyntaxCaptureTarget present
-      Nothing -> case interpretedForm normalized of
+      Nothing -> case valueFederationForm normalized of
         DeclarationExpressionTypeForm -> True
         _ -> isJust (syntaxListElement normalized) || isJust (syntaxCategory normalized)
 
@@ -88,7 +88,7 @@ captureSyntaxExpression target captured =
     SyntaxCaptureRejected -> Nothing
 
 syntaxCategory :: InterpretedValue -> Maybe SyntaxCategory
-syntaxCategory target = case interpretedForm target of
+syntaxCategory target = case valueFederationForm target of
   PrimitiveTypeForm (SyntaxPrimitive category) -> Just category
   _ -> Nothing
 
@@ -122,7 +122,7 @@ captureSyntaxCategory category captured = case category of
 -- optional wrappers) is @Datra.DeclarationExpression@.
 isDeclarationExpressionTarget :: InterpretedValue -> Bool
 isDeclarationExpressionTarget target =
-  case interpretedForm (unwrapSyntaxCaptureTarget target) of
+  case valueFederationForm (unwrapSyntaxCaptureTarget target) of
     DeclarationExpressionTypeForm -> True
     _ -> False
 

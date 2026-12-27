@@ -16,10 +16,10 @@ import AtlasMapFederationExpression (AtlasMapFederationExpression (..))
 import Evaluation.Value
 
 coalizeValue :: InterpretedValue -> InterpretedValue
-coalizeValue value = case interpretedForm value of
-  CoalizationForm _ -> value
-  NonEmptyStringForm _ -> value
-  StringFederationForm _ -> value
+coalizeValue value = case exactValueForm value of
+  Just (CoalizationForm _) -> value
+  Just (NonEmptyStringForm _) -> value
+  Just (StringFederationForm _) -> value
   _ -> preserveViews
     (makeInterpretedValue
       (interpretedDatraType value)
@@ -77,9 +77,9 @@ federationIsCoalized (CoalizedAtlasMapFederation _) = True
 federationIsCoalized _ = False
 
 valueIsCoalition :: InterpretedValue -> Bool
-valueIsCoalition value = case interpretedForm value of
-  NonEmptyStringForm _ -> True
-  StringFederationForm _ -> True
-  StringTemplateForm _ -> True
-  IdentifierFederationForm _ -> True
+valueIsCoalition value = case exactValueForm value of
+  Just (NonEmptyStringForm _) -> True
+  Just (StringFederationForm _) -> True
+  Just (StringTemplateForm _) -> True
+  Just (IdentifierFederationForm _) -> True
   _ -> federationIsCoalition (interpretedAtlasMapFederation value)

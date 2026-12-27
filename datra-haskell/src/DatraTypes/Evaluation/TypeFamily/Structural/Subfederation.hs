@@ -36,26 +36,26 @@ decideStructuralSubfederation
   -> InterpretedValue
   -> Decision ()
 decideStructuralSubfederation decideSubfederation source target
-  | SkipForm sourcePayload <- interpretedForm source
-  , SkipForm targetPayload <- interpretedForm target =
+  | Just (SkipForm sourcePayload) <- exactValueForm source
+  , Just (SkipForm targetPayload) <- exactValueForm target =
       decideSubfederation sourcePayload targetPayload
-  | SkipForm _ <- interpretedForm source = DecisionRefuted
-  | SkipForm _ <- interpretedForm target = DecisionRefuted
-  | CoalizationForm sourceOperand <- interpretedForm source
-  , CoalizationForm targetOperand <- interpretedForm target =
+  | Just (SkipForm _) <- exactValueForm source = DecisionRefuted
+  | Just (SkipForm _) <- exactValueForm target = DecisionRefuted
+  | Just (CoalizationForm sourceOperand) <- exactValueForm source
+  , Just (CoalizationForm targetOperand) <- exactValueForm target =
       decideSubfederation sourceOperand targetOperand
-  | CoalizationForm _ <- interpretedForm target
+  | Just (CoalizationForm _) <- exactValueForm target
   , Just included <- nonnegativeFederationInComplementedInteger
       (interpretedSemantics source) (interpretedSemantics target) =
       if included then DecisionProved () else DecisionRefuted
-  | CoalizationForm sourceOperand <- interpretedForm source =
+  | Just (CoalizationForm sourceOperand) <- exactValueForm source =
       decideSubfederation sourceOperand target
-  | CoalizationForm _ <- interpretedForm target
+  | Just (CoalizationForm _) <- exactValueForm target
   , interpretedValueHasTotalMap source =
       mapDecision (const ()) (selectFederationMember source target)
-  | CoalizationForm targetOperand <- interpretedForm target =
+  | Just (CoalizationForm targetOperand) <- exactValueForm target =
       decideSubfederation source targetOperand
-  | PrimitiveTypeForm _ <- interpretedForm source = DecisionRefuted
+  | Just (PrimitiveTypeForm _) <- exactValueForm source = DecisionRefuted
   | Just _ <- interpretedFunction source = DecisionRefuted
   | (PrivateNamedValue _ sourceUnderlying, UnnamedValue _) <-
       (classifyIdentifierWrapper source, classifyIdentifierWrapper target) =
@@ -63,26 +63,26 @@ decideStructuralSubfederation decideSubfederation source target
   | (UnnamedValue _, PrivateNamedValue _ targetUnderlying) <-
       (classifyIdentifierWrapper source, classifyIdentifierWrapper target) =
       decideSubfederation source targetUnderlying
-  | ArgumentativeMapForm _ underlying <- interpretedForm target =
+  | Just (ArgumentativeMapForm _ underlying) <- exactValueForm target =
       if argumentSourceHasConcreteMembers source
         then mapDecision (const ()) (selectFederationMember source target)
         else decideSubfederation source underlying
-  | ArgumentativeMapForm _ underlying <- interpretedForm source =
+  | Just (ArgumentativeMapForm _ underlying) <- exactValueForm source =
       decideSubfederation underlying target
   | Just targetMembers <- sequenceOperands target =
       decideSequenceSubfederation
         decideSubfederation
         (maybe [source] id (sequenceOperands source))
         targetMembers
-  | DependentArgumentTypeForm sourceIdentifier <- interpretedForm source
-  , DependentArgumentTypeForm targetIdentifier <- interpretedForm target =
+  | Just (DependentArgumentTypeForm sourceIdentifier) <- exactValueForm source
+  , Just (DependentArgumentTypeForm targetIdentifier) <- exactValueForm target =
       decideIdentifierSubfederation decideSubfederation sourceIdentifier targetIdentifier
   | interpretedValueHasTotalMap source =
       mapDecision (const ()) (selectFederationMember source target)
-  | DependentArgumentTypeForm _ <- interpretedForm source
+  | Just (DependentArgumentTypeForm _) <- exactValueForm source
   , isJust (integerRangeKindOf target) = DecisionRefuted
   | isJust (integerRangeKindOf source)
-  , DependentArgumentTypeForm _ <- interpretedForm target = DecisionRefuted
+  , Just (DependentArgumentTypeForm _) <- exactValueForm target = DecisionRefuted
   | otherwise =
       decideCompoundSubfederation decideSubfederation source target
 

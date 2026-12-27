@@ -45,7 +45,7 @@ decideDeclarationExpressionSubfederation
   -> InterpretedValue
   -> Decision ()
 decideDeclarationExpressionSubfederation source target =
-  case (interpretedForm source, interpretedForm target) of
+  case (valueFederationForm source, valueFederationForm target) of
     (DeclarationExpressionTypeForm, DeclarationExpressionTypeForm) -> DecisionProved ()
     (DeclarationExpressionForm _, DeclarationExpressionTypeForm) -> DecisionProved ()
     (DeclarationExpressionForm _, DeclarationExpressionForm _) ->

@@ -103,12 +103,12 @@ accessLayout value =
   case atomicAccessLayout value of
     Just layout -> layout
     Nothing ->
-      case interpretedForm value of
-        SequentialMapForm _ -> fixedLayout (interpretedMap value)
-        ConcatenatedMapForm left right -> combinedLayout left right
-        RangeConcatenationForm _ (Just (left, right)) ->
+      case exactValueForm value of
+        Just (SequentialMapForm _) -> fixedLayout (interpretedMap value)
+        Just (ConcatenatedMapForm left right) -> combinedLayout left right
+        Just (RangeConcatenationForm _ (Just (left, right))) ->
           combinedLayout left right
-        ExpansionMapForm left right -> combinedLayout left right
+        Just (ExpansionMapForm left right) -> combinedLayout left right
         _ ->
           AccessLayout
             { accessLayoutRepresentativeMap = interpretedMap value
@@ -146,12 +146,12 @@ accessLayout value =
     -- one-slot coalition when it appears in a semicolon sequence, but its
     -- actual values occupy their full ordinal extent when concatenated.
     concatenationOperandLayout operand =
-      case interpretedForm operand of
-        ConcatenatedMapForm first second -> combinedLayout first second
-        RangeConcatenationForm _ (Just (first, second)) ->
+      case exactValueForm operand of
+        Just (ConcatenatedMapForm first second) -> combinedLayout first second
+        Just (RangeConcatenationForm _ (Just (first, second))) ->
           combinedLayout first second
-        ExpansionMapForm first second -> combinedLayout first second
-        NaturalRangeForm _ ->
+        Just (ExpansionMapForm first second) -> combinedLayout first second
+        Just (NaturalRangeForm _) ->
           maybe
             (fixedLayout (interpretedMap operand))
             id

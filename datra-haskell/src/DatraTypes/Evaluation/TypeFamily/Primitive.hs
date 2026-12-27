@@ -26,8 +26,8 @@ decidePrimitiveSubfederation
 decidePrimitiveSubfederation source target =
   if accepted then DecisionProved () else DecisionRefuted
   where
-    accepted = case (interpretedForm source, target) of
-      (_, RangePrimitive kind) -> isRange source kind
+    accepted = case (valueFederationForm source, target) of
+      (_, RangePrimitive kind) -> isRange (valueFederation source) kind
       (CoalizationForm operand, expected) ->
         case decidePrimitiveSubfederation operand expected of
           DecisionProved () -> True
@@ -43,7 +43,7 @@ decidePrimitiveSubfederation source target =
     isRange value kind
       | Just description <- interpretedIntegerRangeDescription value =
           integerRangeDescriptionKind description == kind
-      | otherwise = case (interpretedForm value, kind) of
+      | otherwise = case (valueFederationForm value, kind) of
           (CoalizationForm operand, _) -> isRange operand kind
           (PrimitiveTypeForm (RangePrimitive actual), expected) -> actual == expected
           (NaturalRangeForm _, IntegerRangeKind) -> True

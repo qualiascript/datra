@@ -88,25 +88,25 @@ accessUncoerced
 accessUncoerced mapValue insertionValue =
   if isWholeSourceSelector insertionValue
     then Right mapValue
-    else case interpretedForm insertionValue of
-      SequentialMapForm _ ->
+    else case exactValueForm insertionValue of
+      Just (SequentialMapForm _) ->
         accessMappedMembers makeAtlasMap mapValue insertionValue
-      MapForm _ ->
+      Just (MapForm _) ->
         accessMappedMembers makeAtlasMap mapValue insertionValue
-      ExpansionMapForm left right -> do
+      Just (ExpansionMapForm left right) -> do
         selectedLeft <- accessValues mapValue left
         selectedRight <- accessValues mapValue right
         pure
           (makeAtlasExpansion
             (interpretedMapPageCount (interpretedMap insertionValue))
             [selectedLeft, selectedRight])
-      ConcatenatedMapForm left right -> do
+      Just (ConcatenatedMapForm left right) -> do
         selectedLeft <- accessValues mapValue left
         selectedRight <- accessValues mapValue right
         concatenateValues selectedLeft selectedRight
-      RangeConcatenationForm ranges _ ->
+      Just (RangeConcatenationForm ranges _) ->
         accessRangeConcatenation mapValue insertionValue ranges
-      ArgumentativeMapForm members _ ->
+      Just (ArgumentativeMapForm members _) ->
         traverse (accessValues mapValue) members >>= makeArgumentativeMap
       _ -> accessSingleValue mapValue insertionValue
 
@@ -170,53 +170,54 @@ accessSingleValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 accessSingleValue mapValue insertionValue =
-  case interpretedForm mapValue of
-    DependentSumForm dependent
-      | Just access <- evaluatedDependentSumAccess dependent ->
-          access insertionValue
-    EitherForm alternatives ->
-      let members =
-            [ evaluatedEitherLeft alternatives
-            , evaluatedEitherRight alternatives
-            ]
-          attempts =
-            [ accessValues member insertionValue
-            | member <- members
-            , not (isEmptyMap member && not (isEmptyMap insertionValue))
-            ]
-      in case [value | Right value <- attempts] of
-        [] -> case attempts of
-          Left failure : _ -> Left failure
-          _ -> accessFederationValues mapValue insertionValue
-        values -> makeDistinctUnion values
-    ArgumentativeMapForm _ underlying ->
-      traverse (`accessValues` insertionValue) (argumentAlternatives underlying)
-        >>= makeDistinctUnion
-    FederationSpecificationForm _ _ branches -> do
+  case valueView mapValue of
+    SpecifiedValue (FederationSpecification _ _ branches) _ -> do
       selected <- traverse (`accessValues` insertionValue) branches
       source <- makeDistinctUnion (map specificationSource selected)
       target <- makeDistinctUnion (map specificationTarget selected)
       specifyValues source target
-    SpecificationForm specification ->
+    SpecifiedValue (DirectSpecification specification) _ ->
       accessSpecification accessValues specification insertionValue
-    AssignmentForm specification ->
+    SpecifiedValue (AssignmentSpecification specification) _ ->
       accessSpecification accessValues specification insertionValue
-    DependentArgumentTypeForm identifier ->
-      accessDependentArgumentType mapValue identifier insertionValue
-    _ -> accessFederationValues mapValue insertionValue
+    ExactValue form -> case form of
+      DependentSumForm dependent
+        | Just access <- evaluatedDependentSumAccess dependent ->
+            access insertionValue
+      EitherForm alternatives ->
+        let members =
+              [ evaluatedEitherLeft alternatives
+              , evaluatedEitherRight alternatives
+              ]
+            attempts =
+              [ accessValues member insertionValue
+              | member <- members
+              , not (isEmptyMap member && not (isEmptyMap insertionValue))
+              ]
+        in case [value | Right value <- attempts] of
+          [] -> case attempts of
+            Left failure : _ -> Left failure
+            _ -> accessFederationValues mapValue insertionValue
+          values -> makeDistinctUnion values
+      ArgumentativeMapForm _ underlying ->
+        traverse (`accessValues` insertionValue) (argumentAlternatives underlying)
+          >>= makeDistinctUnion
+      DependentArgumentTypeForm identifier ->
+        accessDependentArgumentType mapValue identifier insertionValue
+      _ -> accessFederationValues mapValue insertionValue
 
 specificationSource :: InterpretedValue -> InterpretedValue
 specificationSource value =
-  case interpretedForm value of
-    SpecificationForm specification -> evaluatedSpecificationSourceValue specification
-    AssignmentForm specification -> evaluatedSpecificationSourceValue specification
+  case interpretedSpecification value of
+    Just (DirectSpecification specification) -> evaluatedSpecificationSourceValue specification
+    Just (AssignmentSpecification specification) -> evaluatedSpecificationSourceValue specification
     _ -> value
 
 specificationTarget :: InterpretedValue -> InterpretedValue
 specificationTarget value =
-  case interpretedForm value of
-    SpecificationForm specification -> evaluatedSpecificationTarget specification
-    AssignmentForm specification -> evaluatedSpecificationTarget specification
+  case interpretedSpecification value of
+    Just (DirectSpecification specification) -> evaluatedSpecificationTarget specification
+    Just (AssignmentSpecification specification) -> evaluatedSpecificationTarget specification
     _ -> value
 
 accessFederationValues
@@ -237,8 +238,8 @@ accessFederationValues mapValue insertionValue =
       accessClippedRange mapValue selectionRange
     Right EmptyFederationAccess -> finishAccess mapValue emptyInterpretedMap
     Right (SingletonFederationAccess insertion) ->
-      case interpretedForm mapValue of
-        NonEmptyStringForm text -> accessStringValue text insertion
+      case exactValueForm mapValue of
+        Just (NonEmptyStringForm text) -> accessStringValue text insertion
         _ -> accessSingleton mapValue insertionValue insertion
 
 accessSingleton
@@ -326,8 +327,8 @@ accessWithRange
   -> EvaluatedRange
   -> Either InterpretingError InterpretedValue
 accessWithRange mapValue selectionRange =
-  case interpretedForm mapValue of
-    NonEmptyStringForm text ->
+  case exactValueForm mapValue of
+    Just (NonEmptyStringForm text) ->
       accessStringValue text (rangeInsertion selectionRange)
     _ -> do
       selected <-
@@ -382,7 +383,7 @@ formulationAccessResult
 formulationAccessResult sourceIsTotal selected level =
   makeSingletonInterpretedValue
     (interpretedDatraType template)
-    (interpretedForm template)
+    (valueSourceForm template)
     (interpretedInsertionCapability template)
     resultMap
     (if sourceIsTotal then TotalInterpretedMap else NonTotalInterpretedMap)

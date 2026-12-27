@@ -340,15 +340,15 @@ specificationTargetPresentation
   -> EvaluatedAtlasMapFederationMember
   -> InterpretedValue
 specificationTargetPresentation target member =
-  case (interpretedForm target, member) of
-    (ArgumentativeMapForm _ underlying, EvaluatedArgumentativeMapMember _ selected) ->
+  case (exactValueForm target, member) of
+    (Just (ArgumentativeMapForm _ underlying), EvaluatedArgumentativeMapMember _ selected) ->
       selectedAlternative underlying selected
-    (ArgumentativeMapForm _ underlying, _) -> selectedAlternative underlying member
+    (Just (ArgumentativeMapForm _ underlying), _) -> selectedAlternative underlying member
     _ -> target
   where
     selectedAlternative value witness =
-      case (interpretedForm value, witness) of
-        (EitherForm alternatives, EvaluatedEitherMember side selected) ->
+      case (exactValueForm value, witness) of
+        (Just (EitherForm alternatives), EvaluatedEitherMember side selected) ->
           selectedAlternative
             (case side of
               DatraFalse -> evaluatedEitherLeft alternatives
@@ -377,10 +377,7 @@ specifyDependentDeclarationFamily specify sourceValue target member =
     -- An assignment or specification target (e.g. @a : Nat := 2@ top-level or
     -- nested inside a sequential map) specifies against its target type
     -- annotation (@Nat@), not its default value (@2 ~> Nat@).
-    specificationTargetType val = case interpretedForm val of
-      AssignmentForm spec -> specificationTargetType (evaluatedSpecificationTarget spec)
-      SpecificationForm spec -> specificationTargetType (evaluatedSpecificationTarget spec)
-      _ -> val
+    specificationTargetType = valueFederation
 
     select key
       | not (keyInDomain domain key) = Right Nothing

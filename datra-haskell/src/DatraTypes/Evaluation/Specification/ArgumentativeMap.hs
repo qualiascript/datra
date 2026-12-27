@@ -69,9 +69,9 @@ selectArgumentativeMapMember select source writtenMembers alternatives =
     -- federation. Running the explicit permutation validator as well repeats
     -- the same search and can turn branch count into factorial work.
     isAlternativeMember member =
-      case interpretedForm member of
-        EitherForm _ -> True
-        ConcatenatedMapForm _ _ -> True
+      case exactValueForm member of
+        Just (EitherForm _) -> True
+        Just (ConcatenatedMapForm _ _) -> True
         _ -> False
 
 selectedDependentSource
@@ -104,8 +104,8 @@ selectPositionalAlternative
   -> InterpretedValue
   -> Decision EvaluatedAtlasMapFederationMember
 selectPositionalAlternative select reservations source target =
-  case interpretedForm target of
-    EitherForm alternatives ->
+  case exactValueForm target of
+    Just (EitherForm alternatives) ->
       decideAny
         [ mapDecision
             (EvaluatedEitherMember DatraFalse)
@@ -160,10 +160,10 @@ argumentTargetSlots :: InterpretedValue -> [InterpretedValue]
 argumentTargetSlots target
   | isEmptyMap target = []
   | otherwise =
-      case interpretedForm target of
-        ConcatenatedMapForm left right ->
+      case exactValueForm target of
+        Just (ConcatenatedMapForm left right) ->
           argumentTargetSlots left <> argumentTargetSlots right
-        CoalizationForm operand ->
+        Just (CoalizationForm operand) ->
           maybe [target] id (sequenceOperands operand)
         _ -> maybe [target] id (sequenceOperands target)
 
@@ -257,8 +257,8 @@ selectPositionalSlot
   -> InterpretedValue
   -> Decision EvaluatedAtlasMapFederationMember
 selectPositionalSlot select identifierIsReserved source target =
-  case interpretedForm target of
-    EitherForm alternatives ->
+  case exactValueForm target of
+    Just (EitherForm alternatives) ->
       decideAny
         [ mapDecision
             (EvaluatedEitherMember DatraFalse)
@@ -293,17 +293,16 @@ sourceIdentifierParts
   :: InterpretedValue
   -> Maybe (EvaluatedDependentArgumentType, InterpretedValue)
 sourceIdentifierParts value =
-  case interpretedForm value of
-    DependentArgumentTypeForm identifier ->
+  case valueView value of
+    SpecifiedValue spec _ -> do
+      identifier <- evaluatedIdentifierType (valueSpecificationTarget spec)
+      pure (identifier, stripSourceIdentifierPayload (valueSpecificationSourceValue spec))
+    ExactValue (DependentArgumentTypeForm identifier) ->
       Just (identifier, evaluatedIdentifierUnderlying identifier)
-    CoalizationForm operand -> do
+    ExactValue (CoalizationForm operand) -> do
       (identifier, payload) <- sourceIdentifierParts operand
       pure (identifier, coalizeValue payload)
-    _ -> do
-      target <- peelSpecificationTarget value
-      identifier <- evaluatedIdentifierType target
-      source <- peelSpecificationSource value
-      pure (identifier, stripSourceIdentifierPayload source)
+    ExactValue _ -> Nothing
 
 argumentPermutationDecision
   :: FederationSelector
@@ -343,9 +342,9 @@ argumentPermutationDecision select source writtenMembers =
 
 sourceComponents :: InterpretedValue -> Maybe [InterpretedValue]
 sourceComponents source =
-  case interpretedForm source of
-    ArgumentativeMapForm members _ -> Just members
-    ConcatenatedMapForm _ _ -> Just (concatenationOperands source)
+  case exactValueForm source of
+    Just (ArgumentativeMapForm members _) -> Just members
+    Just (ConcatenatedMapForm _ _) -> Just (concatenationOperands source)
     _ -> sequenceOperands source
 
 identifierMatchesTarget
@@ -372,16 +371,17 @@ identifierCandidates value
           (evaluatedDependentSumStaticTarget dependent)
           id
           (evaluatedDependentSumReservationTarget dependent))
-  | Just peeled <- peelFederationTargetLayer value =
-      identifierCandidates peeled
-  | otherwise =
-    case interpretedForm value of
-      DependentArgumentTypeForm identifier -> [identifier]
-      EitherForm alternatives ->
-        identifierCandidates (evaluatedEitherLeft alternatives)
-          <> identifierCandidates (evaluatedEitherRight alternatives)
-      SequentialMapForm members -> concatMap identifierCandidates members
-      ConcatenatedMapForm left right ->
-        identifierCandidates left <> identifierCandidates right
-      ArgumentativeMapForm members _ -> concatMap identifierCandidates members
-      _ -> []
+  | otherwise = case valueView value of
+      SpecifiedValue spec _ ->
+        identifierCandidates (valueSpecificationTarget spec)
+      ExactValue form -> case form of
+        CoalizationForm operand -> identifierCandidates operand
+        DependentArgumentTypeForm identifier -> [identifier]
+        EitherForm alternatives ->
+          identifierCandidates (evaluatedEitherLeft alternatives)
+            <> identifierCandidates (evaluatedEitherRight alternatives)
+        SequentialMapForm members -> concatMap identifierCandidates members
+        ConcatenatedMapForm left right ->
+          identifierCandidates left <> identifierCandidates right
+        ArgumentativeMapForm members _ -> concatMap identifierCandidates members
+        _ -> []
