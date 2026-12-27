@@ -15,6 +15,7 @@ module DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchTemplate
   , dependentDeclarationBranchSimpleIdentifier
   , identifierExpressionBranches
+  , literalTemplateBranches
   , dependentDeclarationCandidate
   , addDeclarationModifier
   , invalidDependentDeclarationModifiers
@@ -85,6 +86,8 @@ identifierExpressionBranches identifier = case identifier of
   where
     identifierBranches (AsciiStringLiteral name) =
       [[TemplateLiteral name]]
+    identifierBranches (LiteralTemplate part) =
+      templatePartBranches part
     identifierBranches (AtlasMap members) = identifierSequence members
     identifierBranches (MapSequence members) = identifierSequence members
     identifierBranches (EitherType left right) =
@@ -100,7 +103,33 @@ identifierExpressionBranches identifier = case identifier of
     identifierBranches expressionValue =
       [[TemplateInterpolation expressionValue]]
 
-    identifierSequence = foldl combine [[]] . map identifierBranches
+    identifierSequence = joinBranchSequences . map identifierBranches
+
+literalTemplateBranches
+  :: LiteralTemplatePart Expression
+  -> [NonEmpty (StringTemplateInterpolation Expression)]
+literalTemplateBranches =
+  mapMaybe (NonEmpty.nonEmpty . coalesceLiterals) . templatePartBranches
+
+templatePartBranches
+  :: LiteralTemplatePart Expression
+  -> [[StringTemplateInterpolation Expression]]
+templatePartBranches part = case part of
+  LiteralTemplateLiteral name -> [[TemplateLiteral name]]
+  LiteralTemplateCapture expressionValue ->
+    [[TemplateInterpolation expressionValue]]
+  LiteralTemplateSequence parts ->
+    joinBranchSequences (map templatePartBranches (NonEmpty.toList parts))
+  LiteralTemplateEither left right ->
+    templatePartBranches left <> templatePartBranches right
+  LiteralTemplateOptional present ->
+    templatePartBranches present <> [[]]
+
+joinBranchSequences
+  :: [[[StringTemplateInterpolation Expression]]]
+  -> [[StringTemplateInterpolation Expression]]
+joinBranchSequences = foldl combine [[]]
+  where
     combine prefixes suffixes =
       [ join prefix suffix
       | prefix <- prefixes
@@ -111,7 +140,11 @@ identifierExpressionBranches identifier = case identifier of
     join prefix suffix =
       prefix <> [TemplateLiteral sourceSpace] <> suffix
 
-    coalesceLiterals = foldr prepend []
+coalesceLiterals
+  :: [StringTemplateInterpolation Expression]
+  -> [StringTemplateInterpolation Expression]
+coalesceLiterals = foldr prepend []
+  where
     prepend (TemplateLiteral prefix) (TemplateLiteral suffix : rest) =
       TemplateLiteral (prefix <> suffix) : rest
     prepend segment rest = segment : rest

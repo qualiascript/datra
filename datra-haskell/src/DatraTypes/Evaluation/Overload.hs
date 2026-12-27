@@ -457,8 +457,7 @@ positionalContents acceptsName value =
     CoalizationForm operand -> positionalContents acceptsName operand
     ArgumentativeMapForm members _ ->
       makeFlatAtlasMap <$> traverse (positionalInput acceptsName) members
-    SequentialMapForm -> do
-      members <- finiteMapValues value
+    SequentialMapForm members ->
       makeAtlasMap
         (interpretedMapPageCount (interpretedMap value))
         <$> traverse (positionalInput acceptsName) members
@@ -640,8 +639,8 @@ argumentSchemaFromValue value = evalState (fromValue value) zeroSlot
           leftTemplate <- fromProjected left
           rightTemplate <- fromProjected right
           pure (concatenatedArgumentSchema [leftTemplate, rightTemplate])
-        SequentialMapForm -> fromFiniteMap current
-        MapForm -> fromFiniteMap current
+        SequentialMapForm _ -> fromFiniteMap current
+        MapForm _ -> fromFiniteMap current
         _ -> positionalSlot current
     fromFiniteMap current =
       case finiteMapValues current of

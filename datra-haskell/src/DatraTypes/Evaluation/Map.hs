@@ -120,11 +120,11 @@ makeProductMap productForm preserveSingleton pageCount values productFederation 
           (composedStructuralDatraType
             (map interpretedDatraType values))
           (case productForm of
-            SequentialProduct -> SequentialMapForm
+            SequentialProduct -> SequentialMapForm values
             ExpansionProduct ->
               case values of
                 [left, right] -> ExpansionMapForm left right
-                _ -> MapForm)
+                _ -> MapForm (foldMap decideClosedPublicResultContract values))
           NoInsertion
           valueMap
           federation

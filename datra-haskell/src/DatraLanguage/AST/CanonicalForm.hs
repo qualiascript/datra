@@ -19,6 +19,7 @@ data CanonicalForm
   | DeclarationBranchApplicationForm
   | DeclarationForm
   | StringTemplateForm
+  | LiteralTemplateForm
   | TemplateInterpolationForm
   deriving (Bounded, Enum, Eq, Show)
 
@@ -33,6 +34,7 @@ canonicalFormName DeclarationBranchForm = "declaration-branch"
 canonicalFormName DeclarationBranchApplicationForm = "declaration-application"
 canonicalFormName DeclarationForm = "declaration"
 canonicalFormName StringTemplateForm = "string-template"
+canonicalFormName LiteralTemplateForm = "literal-template"
 canonicalFormName TemplateInterpolationForm = "interpolate"
 
 data DeclarationModifierForm

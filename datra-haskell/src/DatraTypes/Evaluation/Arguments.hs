@@ -190,8 +190,8 @@ argumentRows value = case interpretedForm value of
     concat <$> traverse argumentRows (argumentInputAlternatives underlying)
   EitherForm _ ->
     concat <$> traverse argumentRows (argumentInputAlternatives value)
-  SequentialMapForm -> (:[]) <$> pages
-  MapForm -> (:[]) <$> pages
+  SequentialMapForm _ -> (:[]) <$> pages
+  MapForm _ -> (:[]) <$> pages
   SpecificationForm _ -> (:[]) <$> pages
   _ -> pure [[value]]
   where

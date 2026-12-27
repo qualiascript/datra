@@ -19,6 +19,8 @@ module Evaluation.Expression
   , executeExpressionBlockAt
   ) where
 
+import Control.Monad (foldM)
+import Data.List.NonEmpty qualified as NonEmpty
 import DatraTypes.Evaluation
 import DatraTypes.Scope
 import DatraTypes.Strings qualified as Strings
@@ -63,7 +65,9 @@ import DatraLanguage.AST
   , dependentDeclarationIsLet
   , functionTypeSignature
   , optionalIdentifierExpression
+  , stringTemplateBodyFromSegments
   )
+import DatraLanguage.DependentDeclaration (literalTemplateBranches)
 import DatraLanguage.ContextualDeclaration
 import DatraTypes
 import Evaluation.Scope.GenericProtection
@@ -190,6 +194,19 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     AsciiStringLiteral value -> Strings.stringValue value
     StringTemplate parts ->
       evaluateStringTemplate protection interpret parts
+    LiteralTemplate part ->
+      case literalTemplateBranches part of
+        [] -> Right neverValue
+        branches -> do
+          evaluated <- traverse (evaluateLiteralBranch . NonEmpty.toList) branches
+          case evaluated of
+            [] -> Right neverValue
+            firstVal : restVals -> foldM eitherValue firstVal restVals
+      where
+        evaluateLiteralBranch segments =
+          case stringTemplateBodyFromSegments segments of
+            Left literal -> Strings.stringValue literal
+            Right body -> evaluateStringTemplate protection interpret body
     IdentifierExpression body -> interpretIdentifierExpression interpret body
     AtlasMap expressions ->
       interpretProtectedAtlasMap makeAtlasMap expressions

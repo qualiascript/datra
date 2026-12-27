@@ -280,10 +280,10 @@ selectCoalizationMember source operand =
           ConcatenatedMapForm _ _ -> True
           _ -> False
         || case interpretedForm source of
-          SequentialMapForm -> True
+          SequentialMapForm _ -> True
           ExpansionMapForm _ _ -> True
           ConcatenatedMapForm _ _ -> True
-          MapForm -> True
+          MapForm _ -> True
           _ -> False
 
 coalizedIntegerSource :: InterpretedValue -> Maybe IntegerLimit

@@ -13,9 +13,14 @@ import DatraLanguage.AST.CanonicalForm
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
+  , commentCharacter
   , delimiterText
+  , escapeCharacter
+  , interpolationCharacter
+  , literalTemplateDelimiterCharacter
   , sourceLineFeed
   , sourceSpace
+  , stringQuoteCharacter
   )
 import DatraLanguage.Identifier (isIdentifierValue)
 import DatraLanguage.Pretty
@@ -112,6 +117,7 @@ sourceExpression context expression =
     StringTemplate body -> renderStringTemplate
       (source 0) compactExpressionStringInterpolation
       (NonEmpty.toList (stringTemplateBodySegments body))
+    LiteralTemplate part -> renderLiteralTemplate part
     IdentifierExpression operand -> identifierExpressionSource operand
     _ | Just (operator, _, left, right) <- infixExpressionParts expression
       , Just precedence <- binaryPrecedence operator ->
@@ -137,6 +143,8 @@ sourceExpression context expression =
     applicationInput operand = source 12 operand
     applicationSeparator (FunctionApplication _ LineBreak) = ""
     applicationSeparator _ = sourceSpace
+    identifierExpressionSource (LiteralTemplate part) =
+      renderLiteralTemplate part
     identifierExpressionSource operand =
       op AST.IdentifierExpressionOperator <> case operand of
         AsciiStringLiteral value -> renderIdentifierString value
@@ -144,6 +152,30 @@ sourceExpression context expression =
           (source 0) compactExpressionStringInterpolation
           (NonEmpty.toList (stringTemplateBodySegments body))
         _ -> delimit OpenParenthesis CloseParenthesis (source 0 operand)
+    renderLiteralTemplate part =
+      literalTemplateDelimiterCharacter : renderTemplatePart 0 part
+        <> [literalTemplateDelimiterCharacter]
+    renderTemplatePart precedence part = case part of
+      LiteralTemplateLiteral literal -> concatMap escapeTemplateChar literal
+      LiteralTemplateCapture expressionValue ->
+        interpolationCharacter : case compactExpressionStringInterpolation expressionValue of
+          Just compact -> compact
+          Nothing -> delimit OpenParenthesis CloseParenthesis (source 0 expressionValue)
+      LiteralTemplateSequence parts ->
+        wrapTemplate precedence 1
+          (intercalate sourceSpace (map (renderTemplatePart 2) (NonEmpty.toList parts)))
+      LiteralTemplateEither left right ->
+        wrapTemplate precedence 0
+          (renderTemplatePart 0 left <> spaced AST.EitherOperator <> renderTemplatePart 0 right)
+      LiteralTemplateOptional present ->
+        renderTemplatePart 2 present <> op AST.OptionalOperator
+    wrapTemplate outer inner text
+      | outer > inner = delimit OpenParenthesis CloseParenthesis text
+      | otherwise = text
+    escapeTemplateChar c
+      | c `elem` [literalTemplateDelimiterCharacter, escapeCharacter, interpolationCharacter, stringQuoteCharacter, commentCharacter] =
+          [escapeCharacter, c]
+      | otherwise = [c]
     scopeSelectorSource selector = case selector of
       AsciiStringLiteral name
         | isIdentifierValue name -> name

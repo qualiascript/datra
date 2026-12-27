@@ -752,8 +752,6 @@ import Evaluation.Specification.Subfederation
   , requireValueSubfederation
   )
 import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted, decisionProved)
-import Evaluation.ResultContract
-  ( decideClosedPublicResultContract )
 import Evaluation.Value
   ( SyntaxCategory (..)
   , DatraType
@@ -817,6 +815,7 @@ import Evaluation.Value
   , interpretedCoalizedMapView
   , withDependentSumAccess
   , withDependentSumReservationTarget
+  , decideClosedPublicResultContract
   , makeLazyMapValue
   , makeCheckedLazyMapValue
   , syntaxCategoryTypeValue

@@ -98,8 +98,7 @@ ordinalIndexedValueFamily value =
                 CoalizationForm source -> positions source
                 _ -> Right []) <$> ordinalFamilyPositionsOf family
           }
-      SequentialMapForm -> do
-        members <- sequenceOperands value
+      SequentialMapForm members ->
         productFamily <$> traverse ordinalIndexedValueFamily members
       EitherForm alternatives -> do
         left <- ordinalIndexedValueFamily (evaluatedEitherLeft alternatives)

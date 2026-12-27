@@ -13,6 +13,7 @@ import DatraLanguage.AST
   ( Expression (..)
   , DependentDeclaration (..)
   , IdentifierExpression (..)
+  , LiteralTemplatePart (..)
   , GenericArgument (..)
   , GenericPolarity (..)
   , DeclarationBranchReference (..)
@@ -307,43 +308,75 @@ testLiteralTemplateParsing = do
     "literal-template sequences preserve structured grouping"
     "`do %Block? yield %Expr`"
     (IdentifierExpression
-      (MapSequence
-        [ AsciiStringLiteral "do"
-        , OptionalType (ref "Block")
-        , AsciiStringLiteral "yield"
-        , ref "Expr"
-        ]))
+      (LiteralTemplate
+        (LiteralTemplateSequence
+          ( LiteralTemplateLiteral "do"
+          :| [ LiteralTemplateOptional (LiteralTemplateCapture (ref "Block"))
+             , LiteralTemplateLiteral "yield"
+             , LiteralTemplateCapture (ref "Expr")
+             ]))))
   assertTemplateParsed
-    "literal-template alternatives reuse the ordinary string federation"
+    "literal-template parenthesized capture preserves optional-type boundary"
+    "`fixture %(Block?) yield %Expr`"
+    (IdentifierExpression
+      (LiteralTemplate
+        (LiteralTemplateSequence
+          ( LiteralTemplateLiteral "fixture"
+          :| [ LiteralTemplateCapture (OptionalType (ref "Block"))
+             , LiteralTemplateLiteral "yield"
+             , LiteralTemplateCapture (ref "Expr")
+             ]))))
+  assertTemplateParsed
+    "literal-template alternatives preserve template-level choice"
     "`verify %Expr | hard %Expr`"
     (IdentifierExpression
-      (EitherType
-        (MapSequence [AsciiStringLiteral "verify", ref "Expr"])
-        (MapSequence [AsciiStringLiteral "hard", ref "Expr"])))
+      (LiteralTemplate
+        (LiteralTemplateEither
+          (LiteralTemplateSequence
+            (LiteralTemplateLiteral "verify" :| [LiteralTemplateCapture (ref "Expr")]))
+          (LiteralTemplateSequence
+            (LiteralTemplateLiteral "hard" :| [LiteralTemplateCapture (ref "Expr")])))))
   assertTemplateParsed
     "literal-template groups preserve exact structure in every branch"
     "`if %Bool then %Expr (else %(_fallback : Expr))?`"
     (IdentifierExpression
-      (MapSequence
-        [ AsciiStringLiteral "if"
-        , ref "Bool"
-        , AsciiStringLiteral "then"
-        , ref "Expr"
-        , OptionalType
-            (MapSequence
-              [ AsciiStringLiteral "else"
-              , AST.dependentArgumentType "_fallback" (ref "Expr")
-              ])
-        ]))
+      (LiteralTemplate
+        (LiteralTemplateSequence
+          ( LiteralTemplateLiteral "if"
+          :| [ LiteralTemplateCapture (ref "Bool")
+             , LiteralTemplateLiteral "then"
+             , LiteralTemplateCapture (ref "Expr")
+             , LiteralTemplateOptional
+                 (LiteralTemplateSequence
+                   ( LiteralTemplateLiteral "else"
+                   :| [ LiteralTemplateCapture
+                          (AST.dependentArgumentType "_fallback" (ref "Expr"))
+                      ]))
+             ]))))
   assertTemplateParsed
     "literal-template symbolic components share string literal content"
     "`%Nat + %Nat`"
     (IdentifierExpression
-      (MapSequence
-        [ ref "Nat"
-        , AsciiStringLiteral "+"
-        , ref "Nat"
-        ]))
+      (LiteralTemplate
+        (LiteralTemplateSequence
+          ( LiteralTemplateCapture (ref "Nat")
+          :| [ LiteralTemplateLiteral "+"
+             , LiteralTemplateCapture (ref "Nat")
+             ]))))
+  assertEqual "parenthesized optional capture stays one branch"
+    1
+    (length (dependentDeclarationBranches
+      (DependentDeclaration
+        (IdentifierExpressionBody
+          (LiteralTemplate
+            (LiteralTemplateSequence
+              ( LiteralTemplateLiteral "fixture"
+              :| [ LiteralTemplateCapture (OptionalType (ref "Block"))
+                 , LiteralTemplateLiteral "yield"
+                 , LiteralTemplateCapture (ref "Expr")
+                 ]))))
+        []
+        (ref "body"))))
 
 assertTemplateParsed :: String -> String -> Expression -> IO ()
 assertTemplateParsed label source expected =
@@ -1012,11 +1045,13 @@ testDependentDeclarationPrecedence = do
     expected = MapSpecification (ref "body")
       (DependentArgument
         (IdentifierExpressionBody
-          (EitherType
-            (sequenceValue "verify")
-            (sequenceValue "hard")))
+          (LiteralTemplate
+            (LiteralTemplateEither
+              (sequenceValue "verify")
+              (sequenceValue "hard"))))
         Nothing)
-    sequenceValue literal = MapSequence [AsciiStringLiteral literal, ref "Expr"]
+    sequenceValue literal = LiteralTemplateSequence
+      (LiteralTemplateLiteral literal :| [LiteralTemplateCapture (ref "Expr")])
     assertSourceExpression label input wanted =
       case parseSourceExpression input of
         Left failure -> assertFailure (renderParseFailure failure)

@@ -35,10 +35,7 @@ import AtlasMapFederationExpression
 import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression (AsciiStringLiteral))
 import DatraOrdinal
-  ( finiteOrdinal
-  , isZeroOrdinal
-  , naturalAtOrdinal
-  , naturalsBelow
+  ( isZeroOrdinal
   , omegaPower
   )
 import DatraTypes.Strings.Internal.Byte
@@ -76,7 +73,7 @@ emptyMapValue =
     (withOrderedAtlasMapView
       (makeSingletonInterpretedValue
         structuralDatraType
-        SequentialMapForm
+        (SequentialMapForm [])
         NoInsertion
         emptyInterpretedMap
         TotalInterpretedMap
@@ -265,11 +262,10 @@ coalizedCharSequenceLang current
         , Just elemLang <- stringLanguageOf elementType
         , isSingleCharLang elemLang ->
             Just (langRepeat 0 elemLang)
-      SequentialMapForm -> do
-        members <- sequentialMembers current
-        if length members >= 2
-          then langConcat <$> traverse coalizedCharSequenceLang members
-          else Nothing
+      SequentialMapForm members
+        | length members >= 2 ->
+            langConcat <$> traverse coalizedCharSequenceLang members
+        | otherwise -> Nothing
       ConcatenatedMapForm left right ->
         (\l r -> langConcat [l, r])
           <$> coalizedCharSequenceLang left
@@ -287,10 +283,6 @@ coalizedCharSequenceLang current
       _ -> do
         elemLang <- stringLanguageOf current
         if isSingleCharLang elemLang then Just elemLang else Nothing
-  where
-    sequentialMembers mapVal = do
-      count <- naturalAtOrdinal (interpretedMapFinalOrderType (interpretedMap mapVal))
-      traverse (interpretedMapValueAt (interpretedMap mapVal) . finiteOrdinal) (naturalsBelow count)
 
 -- | Single-authority concatenation for concrete strings and string federations.
 -- Specification/assignment wrappers stay in 'ConcatenatedMapForm' so their

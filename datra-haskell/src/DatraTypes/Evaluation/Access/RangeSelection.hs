@@ -85,7 +85,7 @@ accessSource value
           , sourceIsRangeLike = True
           , sourceFormulationLevel = Just level
           }
-    SequentialMapForm ->
+    SequentialMapForm _ ->
       let combined =
             combineAccessSources
               (map semanticAccessSource
@@ -102,7 +102,7 @@ accessSource value
       combineAccessSources
         (map semanticAccessSource
           (interpretedMapComponents (interpretedMap value)))
-    MapForm ->
+    MapForm _ ->
       combineAccessSources
         (map semanticAccessSource
           (interpretedMapComponents (interpretedMap value)))

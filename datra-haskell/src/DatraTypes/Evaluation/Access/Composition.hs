@@ -104,7 +104,7 @@ accessLayout value =
     Just layout -> layout
     Nothing ->
       case interpretedForm value of
-        SequentialMapForm -> fixedLayout (interpretedMap value)
+        SequentialMapForm _ -> fixedLayout (interpretedMap value)
         ConcatenatedMapForm left right -> combinedLayout left right
         RangeConcatenationForm _ (Just (left, right)) ->
           combinedLayout left right

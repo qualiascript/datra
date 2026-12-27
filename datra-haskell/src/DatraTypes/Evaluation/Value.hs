@@ -217,6 +217,8 @@ module Evaluation.Value
   , protectInterpretedValue
   , inheritScopeProtection
   , withoutScopeProtection
+  , decideClosedPublicResultContract
+  , lazyOrderContract
   , makeSingletonInterpretedValue
   , makeListDependentSumValue
   , makeStreamDependentSumValue
@@ -295,7 +297,7 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isNothing, mapMaybe)
+import Data.Maybe (isJust, isNothing, mapMaybe)
 import DatraLanguage.AST
   ( DeclarationModifier
   , DependentDeclaration
@@ -1002,7 +1004,7 @@ makeDependentDeclarationBranchValue branch =
       }
     NativeDependentDeclarationHook hook ->
       (makeInterpretedValue
-        structuralDatraType MapForm NoInsertion emptyInterpretedMap
+        structuralDatraType (MapForm DecisionRefuted) NoInsertion emptyInterpretedMap
         (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
         IndeterminateInterpretedMapLength
         (nativeDependentDeclarationBranchSemantics hook branch))
@@ -1157,10 +1159,10 @@ data ValueForm
   | DependentArgumentTypeForm EvaluatedDependentArgumentType
   | DependentSumForm EvaluatedDependentSum
   | CoalizationForm InterpretedValue
-  | SequentialMapForm
+  | SequentialMapForm [InterpretedValue]
   | ExpansionMapForm InterpretedValue InterpretedValue
   | ConcatenatedMapForm InterpretedValue InterpretedValue
-  | MapForm
+  | MapForm !(Decision ())
 
 -- | Source presentation is an explicit capability, independent of semantic
 -- identity. A value can be presented either by the simple identifier supplied
@@ -1586,6 +1588,7 @@ data InterpretedValue = InterpretedValue
       :: Maybe DependentDeclarationFamily
   , interpretedDependentDeclarationApplication
       :: Maybe DependentDeclarationBranchApplication
+  , interpretedStructuralPublicContract :: !(Decision ())
   }
 
 newtype DynamicScopeLabel = DynamicScopeLabel EvaluationIdentity
@@ -1657,7 +1660,86 @@ makeInterpretedValue datraType form capability valueMap federation totality
     , interpretedCoalizedMapView = Nothing
     , interpretedDependentDeclarationFamily = Nothing
     , interpretedDependentDeclarationApplication = Nothing
+    , interpretedStructuralPublicContract = formPublicContract form
     }
+
+-- | O(1) structural check for whether a semantic result contract's complete
+-- representation is closed and public (inductively maintained at value
+-- construction without traversal or fuel; lazy maps are never forced).
+decideClosedPublicResultContract :: InterpretedValue -> Decision ()
+decideClosedPublicResultContract value
+  | isJust (interpretedScopeProtection value) = DecisionRefuted
+  | isJust (interpretedDependentDeclarationApplication value) = DecisionRefuted
+  | otherwise = interpretedStructuralPublicContract value
+
+lazyOrderContract :: Ordinal -> Decision ()
+lazyOrderContract orderType =
+  maybe DecisionRefuted (const DecisionUndecidable) (naturalAtOrdinal orderType)
+
+formPublicContract :: ValueForm -> Decision ()
+formPublicContract form = case form of
+  NeverForm -> DecisionProved ()
+  PrimitiveTypeForm OrdinalPrimitive -> DecisionProved ()
+  PrimitiveTypeForm (RangePrimitive _) -> DecisionProved ()
+  PrimitiveTypeForm _ -> DecisionRefuted
+  FunctionForm _ -> DecisionRefuted
+  ExpressionBlockForm _ -> DecisionRefuted
+  ExpressionBlockTypeForm -> DecisionRefuted
+  DeclarationExpressionForm _ -> DecisionRefuted
+  DeclarationExpressionTypeForm -> DecisionRefuted
+  ExplicitForm _ -> DecisionProved ()
+  IntegerForm _ -> DecisionProved ()
+  IntegerLimitForm _ -> DecisionProved ()
+  BooleanForm _ -> DecisionProved ()
+  NothingForm -> DecisionProved ()
+  FormulationForm _ -> DecisionRefuted
+  RangeForm _ -> DecisionProved ()
+  NaturalRangeForm _ -> DecisionProved ()
+  ValuedNaturalRangeForm _ -> DecisionProved ()
+  IntegerRangeForm _ -> DecisionProved ()
+  ValuedIntegerRangeForm _ -> DecisionProved ()
+  EitherForm alternatives ->
+    decideClosedPublicResultContract (evaluatedEitherLeft alternatives)
+      <> decideClosedPublicResultContract (evaluatedEitherRight alternatives)
+  ArgumentativeMapForm members _ ->
+    foldMap decideClosedPublicResultContract members
+  SkipForm _ -> DecisionRefuted
+  FederationSpecificationForm _ target branches ->
+    decideClosedPublicResultContract target
+      <> foldMap decideClosedPublicResultContract branches
+  RangeConcatenationForm _ _ -> DecisionProved ()
+  NonEmptyStringForm _ -> DecisionProved ()
+  StringFederationForm _ -> DecisionProved ()
+  StringTemplateForm _ -> DecisionRefuted
+  IdentifierExpressionForm _ -> DecisionProved ()
+  IdentifierFederationForm _ -> DecisionProved ()
+  SpecificationForm spec ->
+    decideClosedPublicResultContract (evaluatedSpecificationTarget spec)
+  AssignmentForm spec ->
+    decideClosedPublicResultContract (evaluatedSpecificationTarget spec)
+  DependentArgumentTypeForm identifier ->
+    case evaluatedIdentifierIdentity identifier of
+      FixedIdentifierNameIdentity _ ->
+        decideClosedPublicResultContract (evaluatedIdentifierUnderlying identifier)
+      SourceIdentifierNameIdentity _ ->
+        decideClosedPublicResultContract (evaluatedIdentifierUnderlying identifier)
+      OpaqueIdentifierNameIdentity -> DecisionRefuted
+  DependentSumForm dependent ->
+    case evaluatedDependentSumStructure dependent of
+      ListDependentSum elementType ->
+        decideClosedPublicResultContract elementType
+      StreamDependentSum _ -> DecisionRefuted
+      ExistentialDependentSum -> DecisionRefuted
+  CoalizationForm inner -> decideClosedPublicResultContract inner
+  SequentialMapForm members ->
+    foldMap decideClosedPublicResultContract members
+  ExpansionMapForm left right ->
+    decideClosedPublicResultContract left
+      <> decideClosedPublicResultContract right
+  ConcatenatedMapForm left right ->
+    decideClosedPublicResultContract left
+      <> decideClosedPublicResultContract right
+  MapForm contract -> contract
 
 interpretedForm :: InterpretedValue -> ValueForm
 interpretedForm = interpretedStoredForm
@@ -1668,12 +1750,17 @@ mapEitherAlternatives
   -> Maybe InterpretedValue
 mapEitherAlternatives operation value =
   case interpretedForm value of
-    EitherForm alternatives -> Just (value
-      { interpretedStoredForm = EitherForm alternatives
-        { evaluatedEitherLeft = operation (evaluatedEitherLeft alternatives)
-        , evaluatedEitherRight = operation (evaluatedEitherRight alternatives)
-        }
-      })
+    EitherForm alternatives ->
+      let left' = operation (evaluatedEitherLeft alternatives)
+          right' = operation (evaluatedEitherRight alternatives)
+          form' = EitherForm alternatives
+            { evaluatedEitherLeft = left'
+            , evaluatedEitherRight = right'
+            }
+      in Just (value
+          { interpretedStoredForm = form'
+          , interpretedStructuralPublicContract = formPublicContract form'
+          })
     _ -> Nothing
 
 dependentDeclarationBranchApplication
@@ -2003,7 +2090,7 @@ makeCheckedLazyMapValue orderType produce
       withOrderedAtlasMapView
         (makeSingletonInterpretedValue
           structuralDatraType
-          SequentialMapForm
+          (SequentialMapForm [])
           NoInsertion
           emptyInterpretedMap
           TotalInterpretedMap
@@ -2012,7 +2099,7 @@ makeCheckedLazyMapValue orderType produce
       withOrderedAtlasMapView
         (makeInterpretedValue
           structuralDatraType
-          MapForm
+          (MapForm (lazyOrderContract orderType))
           NoInsertion
           valueMap
           (SingletonAtlasMapFederation valueMap)
@@ -2148,10 +2235,10 @@ interpretedValueKind value
     DependentArgumentTypeForm _ -> DependentArgumentTypeValueKind
     DependentSumForm _ -> MapValueKind
     CoalizationForm _ -> MapValueKind
-    SequentialMapForm -> MapValueKind
+    SequentialMapForm _ -> MapValueKind
     ExpansionMapForm _ _ -> MapValueKind
     ConcatenatedMapForm _ _ -> MapValueKind
-    MapForm -> MapValueKind
+    MapForm _ -> MapValueKind
 
 interpretedExplicitOrdinal
   :: InterpretedValue

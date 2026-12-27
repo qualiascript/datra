@@ -57,7 +57,7 @@ presentValueWith resolveInScope tryPositiveOperand value =
           (FunctionTypeExpression
             <$> (presentationExpression <$> presentSub (functionDomain fn))
             <*> (presentationExpression <$> presentSub (functionCodomain fn)))
-      SequentialMapForm
+      SequentialMapForm []
         | MapSemantics pages [] <- interpretedSemantics target
         , isEmptyPages pages
         , isEmptyDependentDeclarationFamily (interpretedDependentDeclarationFamily target) ->

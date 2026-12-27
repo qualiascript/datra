@@ -380,8 +380,7 @@ identifierCandidates value
       EitherForm alternatives ->
         identifierCandidates (evaluatedEitherLeft alternatives)
           <> identifierCandidates (evaluatedEitherRight alternatives)
-      SequentialMapForm ->
-        maybe [] (concatMap identifierCandidates) (sequenceOperands value)
+      SequentialMapForm members -> concatMap identifierCandidates members
       ConcatenatedMapForm left right ->
         identifierCandidates left <> identifierCandidates right
       ArgumentativeMapForm members _ -> concatMap identifierCandidates members

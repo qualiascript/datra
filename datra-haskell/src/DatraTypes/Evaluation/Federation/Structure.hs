@@ -14,12 +14,10 @@ import Evaluation.Value
 sequenceOperands :: InterpretedValue -> Maybe [InterpretedValue]
 sequenceOperands value =
   case interpretedForm value of
-    SequentialMapForm -> finiteMapValues value
-    SpecificationForm specification ->
-      sequenceOperands (evaluatedSpecificationTarget specification)
-    AssignmentForm specification ->
-      sequenceOperands (evaluatedSpecificationTarget specification)
-    _ -> Nothing
+    SequentialMapForm members -> Just members
+    _
+      | Just target <- peelSpecificationTarget value -> sequenceOperands target
+      | otherwise -> Nothing
 
 expansionOperands
   :: InterpretedValue
@@ -27,11 +25,9 @@ expansionOperands
 expansionOperands value =
   case interpretedForm value of
     ExpansionMapForm left right -> Just (left, right)
-    SpecificationForm specification ->
-      expansionOperands (evaluatedSpecificationTarget specification)
-    AssignmentForm specification ->
-      expansionOperands (evaluatedSpecificationTarget specification)
-    _ -> Nothing
+    _
+      | Just target <- peelSpecificationTarget value -> expansionOperands target
+      | otherwise -> Nothing
 
 concatenationOperands :: InterpretedValue -> [InterpretedValue]
 concatenationOperands value =
@@ -40,11 +36,9 @@ concatenationOperands value =
       concatenationOperands left <> concatenationOperands right
     RangeConcatenationForm _ (Just (left, right)) ->
       concatenationOperands left <> concatenationOperands right
-    SpecificationForm specification ->
-      concatenationOperands (evaluatedSpecificationTarget specification)
-    AssignmentForm specification ->
-      concatenationOperands (evaluatedSpecificationTarget specification)
-    _ -> [value]
+    _
+      | Just target <- peelSpecificationTarget value -> concatenationOperands target
+      | otherwise -> [value]
 
 finiteMapValues :: InterpretedValue -> Maybe [InterpretedValue]
 finiteMapValues = either (const Nothing) id . finiteMapValuesChecked

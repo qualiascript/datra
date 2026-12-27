@@ -13,6 +13,7 @@ import DatraOrdinal
   )
 import Data.Bifunctor qualified as Bifunctor
 import Control.Monad (foldM)
+import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Error
   ( InterpretingError (..)
   )
@@ -88,9 +89,9 @@ accessUncoerced mapValue insertionValue =
   if isWholeSourceSelector insertionValue
     then Right mapValue
     else case interpretedForm insertionValue of
-      SequentialMapForm ->
+      SequentialMapForm _ ->
         accessMappedMembers makeAtlasMap mapValue insertionValue
-      MapForm ->
+      MapForm _ ->
         accessMappedMembers makeAtlasMap mapValue insertionValue
       ExpansionMapForm left right -> do
         selectedLeft <- accessValues mapValue left
@@ -414,7 +415,7 @@ finishAccess mapValue selected = do
       fallbackResult =
         makeSingletonInterpretedValue
           structuralDatraType
-          MapForm
+          (MapForm (lazyOrderContract (interpretedMapFinalOrderType selected)))
           NoInsertion
           selected
           (if hasTotalAtlasMap mapValue
@@ -443,6 +444,8 @@ rangeAccessResult sourceIsTotal selected describedRanges = do
         case insertionCapability of
           RejectedInsertion _ ->
             ( MapForm
+                (maybe DecisionRefuted (const (DecisionProved ()))
+                  (naturalAtOrdinal (interpretedMapFinalOrderType selected)))
             , NoInsertion
             , MapSemantics
                 (interpretedMapPageCount selected)
