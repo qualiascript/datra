@@ -906,8 +906,9 @@ declarationAdmissionTests = testGroup "block name admission"
       rewritten <- either (fail . show) pure
         (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
       case rewritten of
-        DeclarationBranchApplication reference [_, yielded] -> do
-          let duplicateBlock = DeclarationBranchApplication reference
+        DeclarationBranchApplication reference [yielded] -> do
+          let duplicateBlock = DeclarationBranchApplication
+                (reference { declarationReferenceBranch = 0 })
                 [AtlasMap (map DeclarationExpression [literal, literal]), yielded]
           decoded <- either (fail . show) pure
             (parseDatraAstLocatedWithSourceName resource (renderExpression duplicateBlock))

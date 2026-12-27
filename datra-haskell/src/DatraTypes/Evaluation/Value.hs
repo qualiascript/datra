@@ -1162,7 +1162,7 @@ data ValueForm
   | SequentialMapForm [InterpretedValue]
   | ExpansionMapForm InterpretedValue InterpretedValue
   | ConcatenatedMapForm InterpretedValue InterpretedValue
-  | MapForm !(Decision ())
+  | MapForm (Decision ())
 
 -- | Source presentation is an explicit capability, independent of semantic
 -- identity. A value can be presented either by the simple identifier supplied
@@ -1588,7 +1588,7 @@ data InterpretedValue = InterpretedValue
       :: Maybe DependentDeclarationFamily
   , interpretedDependentDeclarationApplication
       :: Maybe DependentDeclarationBranchApplication
-  , interpretedStructuralPublicContract :: !(Decision ())
+  , interpretedStructuralPublicContract :: Decision ()
   }
 
 newtype DynamicScopeLabel = DynamicScopeLabel EvaluationIdentity

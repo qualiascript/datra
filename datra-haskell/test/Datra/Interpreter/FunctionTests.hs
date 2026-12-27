@@ -25,7 +25,6 @@ import DatraTypes
   , interpretedExplicitOrdinal
   , interpretedFunction
   , interpretedMap
-  , interpretedMapFinalOrderType
   , interpretedMapValueAtChecked
   , interpretedSemanticResult
   , listTypeValue

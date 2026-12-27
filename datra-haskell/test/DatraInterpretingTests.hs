@@ -2105,7 +2105,7 @@ testDeclarationNameImage = do
   assertEqual "an open string uses the anchored suffix and retains its witness"
     (Right (canonicalString text))
     (Types.interpretedSemanticResult <$>
-      resolveWith [] [evaluatedDependentDeclaration "TextDomain" textDomain]
+      resolveWith [DeclarationRule] [evaluatedDependentDeclaration "TextDomain" textDomain]
         stringBranch (AsciiStringLiteral "fallback") (identifierReference "_member")
         (prefix <> text <> suffix))
 

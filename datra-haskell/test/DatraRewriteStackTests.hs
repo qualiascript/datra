@@ -1916,7 +1916,8 @@ testUnnamedOptionalBlockCapture = do
   rewrittenOmittedTyped <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue rawOmittedTyped))
   case executeExpressionInScope scope rewrittenOmittedTyped of
     Left (UnknownIdentifier "fixture") -> pure ()
-    other -> fail ("type-level %(Block?) must not syntactically omit its slot, got " <> show other)
+    Left err -> fail ("type-level %(Block?) failed with unexpected error: " <> show err)
+    Right _ -> fail "type-level %(Block?) must not syntactically omit its slot"
   where
     verify scope expression = case expression of
       ScopedExpression _ (DeclarationBranchApplication _
