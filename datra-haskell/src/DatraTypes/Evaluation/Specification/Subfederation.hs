@@ -8,6 +8,7 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationDecision (..)
   , AtlasMapFederationExpression (..)
   )
+import Data.Maybe (isJust)
 import DatraTypes.Strings.Internal.Lang (langIsSubset, nonEmptyLangIsSubset)
 import DatraTypes.Strings.Value (stringLanguageOf)
 import Evaluation.Error
@@ -64,6 +65,17 @@ decideValueSubfederation source target
       decideValueSubfederation sourceElement targetElement
   | Just spec <- interpretedSpecification source =
       decideValueSubfederation (valueSpecificationTarget spec) target
+  | Just (PrimitiveTypeForm (RangePrimitive kind)) <- exactValueForm target
+  , Just description <- interpretedIntegerRangeDescription source =
+      if integerRangeDescriptionKind description == kind
+        then DecisionProved ()
+        else DecisionRefuted
+  | Just (EitherForm alternatives) <- exactValueForm target
+  , isJust (interpretedIntegerRangeDescription source) =
+      decideAny
+        [ decideValueSubfederation source (evaluatedEitherLeft alternatives)
+        , decideValueSubfederation source (evaluatedEitherRight alternatives)
+        ]
   | Just (EitherForm alternatives) <- exactValueForm source =
       mapDecision (const ())
         (decideAll

@@ -346,7 +346,7 @@ errorPathFor input outputPaths =
   takeDirectory companionPath </> defaultErrorFileName
   where
     companionPath =
-      case filter (/= "-") outputPaths of
+      case filter (\path -> path /= "-" && path /= "/dev/null") outputPaths of
         outputPath : _ -> outputPath
         [] ->
           case input of
