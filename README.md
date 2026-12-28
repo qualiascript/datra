@@ -64,8 +64,8 @@ The preprint rebuilds when its selected sources or extraction tools change.
 
 Run `python3 tools/loc-dashboard/serve.py` from this checkout, then open
 [the local dashboard](http://127.0.0.1:8765). It follows the current branch and
-charts daily implementation LOC and seven-day net growth, excluding `docs/`,
-`src/DatraCore/`, and `test/` under `datra-haskell/`.
+charts daily implementation LOC, seven-day net growth, and daily churn,
+excluding `docs/`, `temp-docs/`, `src/DatraCore/`, and `test/` under `datra-haskell/`.
 See the [dashboard instructions](tools/loc-dashboard/README.txt) for options
 and squash-PR history reconstruction.
 

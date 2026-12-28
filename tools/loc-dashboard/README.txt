@@ -17,8 +17,8 @@ WHAT IT DOES
 - Draws total physical LOC, trailing seven-calendar-day net growth, and daily
   code churn (lines added + lines removed). Churn is also in the day inspector
   and CSV export.
-- Excludes datra-haskell/docs/, datra-haskell/src/DatraCore/, and
-  datra-haskell/test/ (including fixtures).
+- Excludes docs/, temp-docs/, src/DatraCore/, and test/ (including fixtures)
+  under datra-haskell/ throughout the full history.
 - Expands GitHub squash PRs whose commit subjects end with (#number), using
   original PR commits. Direct commits and merge adjustments use committer dates;
   original PR commits use author dates, in America/New_York by default.
