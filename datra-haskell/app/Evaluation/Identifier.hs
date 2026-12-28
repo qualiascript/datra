@@ -4,7 +4,6 @@ module Evaluation.Identifier
   , interpretDependentArgumentName
   ) where
 
-import Control.Monad (when)
 import DatraLanguage.AST
 import DatraLanguage.Scoping
   ( DependentBindingKind (..)
@@ -39,8 +38,9 @@ interpretDependentArgumentName
   -> Either InterpretingError InterpretedValue
 interpretDependentArgumentName bindingKind protection evaluateStatic evaluateInItScope (IdentifierExpressionBody body) typeAnnotation =
   let (usesIt, hasFreeAmbient) = expressionContextualItUsage body
-      checkAnnotation actualAnnotation =
-        when (bindingKind == TypedBinding) (requireNonSingletonTypeAnnotation actualAnnotation)
+      checkAnnotation actualAnnotation = case bindingKind of
+        TypedBinding -> requireNonSingletonTypeAnnotation actualAnnotation
+        ValueBinding -> Right ()
   in if not usesIt
     then do
       staticRaw <- evaluateStatic body

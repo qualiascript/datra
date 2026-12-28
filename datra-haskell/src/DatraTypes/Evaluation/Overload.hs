@@ -111,7 +111,7 @@ data GenericBindingMode
   = InferredPrivateGeneric
   | PositionalGeneric
   | RequiredNamedGeneric
-  deriving (Eq, Show)
+  deriving (Show)
 
 data GenericArgumentBinder = GenericArgumentBinder
   { genericArgumentBinderPosition :: !GenericBinderIndex
@@ -131,19 +131,22 @@ genericArgumentBinder binder optional = GenericArgumentBinder
     name = genericBinderNames binder
     mode
       | optional = PositionalGeneric
-      | binderNamePrivacy name == PrivateName = InferredPrivateGeneric
-      | otherwise = RequiredNamedGeneric
+      | otherwise = case binderNamePrivacy name of
+          PrivateName -> InferredPrivateGeneric
+          PublicName -> RequiredNamedGeneric
 
 genericIdentifierType :: GenericArgumentBinder -> InterpretedValue -> InterpretedValue
 genericIdentifierType = binderNameTypeValue . genericArgumentBinderName
 
 genericArgumentBinderIsInferred :: GenericArgumentBinder -> Bool
-genericArgumentBinderIsInferred binder =
-  genericArgumentBinderMode binder == InferredPrivateGeneric
+genericArgumentBinderIsInferred binder = case genericArgumentBinderMode binder of
+  InferredPrivateGeneric -> True
+  _ -> False
 
 genericArgumentBinderAllowsPositional :: GenericArgumentBinder -> Bool
-genericArgumentBinderAllowsPositional binder =
-  genericArgumentBinderMode binder == PositionalGeneric
+genericArgumentBinderAllowsPositional binder = case genericArgumentBinderMode binder of
+  PositionalGeneric -> True
+  _ -> False
 
 -- | One ordinary (non-generic) parameter slot keyed by its normalized slot
 -- index, retaining its optional written annotation expression for telescope
@@ -607,7 +610,7 @@ extractSlotFromValue
 extractSlotFromValue current =
   case optionalNamedParts current of
     Just (_, targetBinder, annotation, defaultValue)
-      | binderNamePrivacy targetBinder == PublicName ->
+      | PublicName <- binderNamePrivacy targetBinder ->
           Just (PublicSlot targetBinder OptionalSlotName
             , inheritScopeProtection current annotation
             , defaultValue)
@@ -1544,27 +1547,24 @@ buildSlot
   -> Either InterpretingError InterpretedValue
 buildSlot binding annotation supplied = case binding of
   UnnamedSlot -> Right (maybe annotation id supplied)
-  PrivateSlot name -> buildNamed name False
-  PublicSlot name req -> buildNamed name (req == OptionalSlotName)
-  where
-    buildNamed name optional = do
-      present <-
-        case supplied of
-          Nothing -> Right (binderNameTypeValue name annotation)
-          Just value
-            | binderNamePrivacy name == PrivateName -> do
-                _ <- specifyValues value annotation
-                Right (binderNameTypeValue name value)
-          Just value ->
-            case assignIdentifierValues (binderNameLanguage name) annotation value of
-              Right assigned -> Right assigned
-              Left _ -> do
-                -- Some non-total values (notably functions and AST adapters) are
-                -- valid members without carrying a total Atlas witness through an
-                -- identifier assignment. Preserve their name after validating the
-                -- same annotation used during matching.
-                _ <- specifyValues value annotation
-                Right (binderNameTypeValue name value)
-      if optional
-        then makeEitherValue present annotation
-        else Right present
+  PrivateSlot name -> case supplied of
+    Nothing -> Right (binderNameTypeValue name annotation)
+    Just value -> do
+      _ <- specifyValues value annotation
+      Right (binderNameTypeValue name value)
+  PublicSlot name requirement -> do
+    present <- case supplied of
+      Nothing -> Right (binderNameTypeValue name annotation)
+      Just value ->
+        case assignIdentifierValues (binderNameLanguage name) annotation value of
+          Right assigned -> Right assigned
+          Left _ -> do
+            -- Some non-total values (notably functions and AST adapters) are
+            -- valid members without carrying a total Atlas witness through an
+            -- identifier assignment. Preserve their name after validating the
+            -- same annotation used during matching.
+            _ <- specifyValues value annotation
+            Right (binderNameTypeValue name value)
+    case requirement of
+      OptionalSlotName -> makeEitherValue present annotation
+      RequiredSlotName -> Right present

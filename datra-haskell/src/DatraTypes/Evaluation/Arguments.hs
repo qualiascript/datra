@@ -25,8 +25,11 @@ import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
   )
-import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
-import Evaluation.Federation.Structure (finiteMapValuesChecked)
+import DatraOrdinal (finiteOrdinal)
+import Evaluation.Federation.Structure
+  ( finiteInterpretedMapPages
+  , finiteMapValuesChecked
+  )
 import Evaluation.Map
   ( concatenateValues
   , emptyAtlasMap
@@ -209,13 +212,9 @@ argumentRows value = case valueView value of
     MapForm _ -> (:[]) <$> pages
     _ -> pure [[value]]
   where
-    pages = case naturalAtOrdinal (interpretedMapFinalOrderType (interpretedMap value)) of
-      -- A transfinite map cannot be exhaustively reinterpreted as one row of
-      -- positional arguments. It remains one ordinary supplied value; the
-      -- selected function domain decides whether that value is admissible.
-      Nothing -> Right [value]
-      Just count -> traverse (requireArgumentPage (interpretedMap value))
-        (naturalsBelow count)
+    pages = maybe [value] id <$> finiteInterpretedMapPages
+      (FunctionEvaluationFailed . FunctionArgumentPageUnavailable)
+      (interpretedMap value)
 
 requireArgumentPage :: InterpretedMap -> Natural -> Either InterpretingError InterpretedValue
 requireArgumentPage valueMap position = do

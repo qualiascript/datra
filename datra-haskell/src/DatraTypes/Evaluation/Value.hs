@@ -1633,7 +1633,7 @@ type InterpretedAtlasMapFederation =
 -- federation, or length; total Atlas maps are always uniquely inhabited by
 -- themselves with a singleton federation.
 data ValueCarrier
-  = NonMapCarrier !(FederationInhabitation InterpretedValue)
+  = NonMapCarrier (FederationInhabitation InterpretedValue)
   | TotalMapCarrier
       !InsertionCapability
       !InterpretedMap
@@ -1643,7 +1643,7 @@ data ValueCarrier
       !InsertionCapability
       !InterpretedMap
       !InterpretedAtlasMapFederation
-      !(FederationInhabitation InterpretedValue)
+      (FederationInhabitation InterpretedValue)
       !InterpretedValueLength
       !(Maybe (OrdinalSequence (Either InterpretingError InterpretedValue)))
 
@@ -1676,7 +1676,7 @@ data InterpretedValue = InterpretedValue
   { interpretedStoredForm :: !ValueForm
   , interpretedCarrier :: !ValueCarrier
   , interpretedSemantics :: !ValueSemantics
-  , interpretedStructuralPublicContract :: !(Decision ())
+  , interpretedStructuralPublicContract :: Decision ()
   , interpretedAnnotations :: !ValueAnnotations
   }
 

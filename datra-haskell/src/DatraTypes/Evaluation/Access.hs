@@ -5,9 +5,9 @@ module Evaluation.Access
 
 import DatraOrdinal
   ( finiteOrdinal
+  , isTransfiniteOrdinal
   , isZeroOrdinal
   , naturalAtOrdinal
-  , naturalsBelow
   , omegaPower
   , ordinalLT
   )
@@ -20,7 +20,10 @@ import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Error
   ( InterpretingError (..)
   )
-import Evaluation.Federation.Structure (finiteMapValuesChecked)
+import Evaluation.Federation.Structure
+  ( finiteInterpretedMapValues
+  , finiteMapValuesChecked
+  )
 import Evaluation.Access.Composition
   ( FederationAccess (..)
   , accessMapFor
@@ -59,10 +62,12 @@ import Evaluation.Access.RangeSelection
   )
 import Evaluation.Range qualified as RangeEvaluation
 import Evaluation.Value
-import Evaluation.Arguments
+import Evaluation.Either
   ( argumentAlternatives
-  , makeArgumentativeMap
   , makeDistinctUnion
+  )
+import Evaluation.Arguments
+  ( makeArgumentativeMap
   )
 import Evaluation.Specification (specifyValues)
 import MapOperators.AccessOperator
@@ -119,7 +124,9 @@ isWholeSourceSelector value =
     Just valueRange ->
       let description = rangeDescription valueRange
       in isZeroOrdinal (Range.describedRangeStart description)
-          && Range.describedRangeTarget description == Range.PlusSign
+          && case Range.describedRangeTarget description of
+              Range.PlusSign -> True
+              _ -> False
     Nothing -> False
 
 accessRangeConcatenation
@@ -351,7 +358,7 @@ finishSelectedAccess mapValue selected selectionRanges =
       Just ranges
         | not (valueIsCoalition mapValue)
             && (sourceIsRangeLike source
-              || naturalAtOrdinal (interpretedMapFinalOrderType selected) == Nothing) ->
+              || isTransfiniteOrdinal (interpretedMapFinalOrderType selected)) ->
           finishStaticAccess mapValue selected source ranges
       _ -> finishAccess mapValue selected
 
@@ -420,10 +427,7 @@ finishAccess
   -> InterpretedMap
   -> Either InterpretingError InterpretedValue
 finishAccess mapValue selected = do
-  materialized <- case naturalAtOrdinal
-      (interpretedMapFinalOrderType selected) of
-    Just cardinality -> selectedValueList cardinality
-    Nothing -> Right Nothing
+  materialized <- finiteInterpretedMapValues selected
   let semantics =
         MapSemantics
           (interpretedMapPageCount selected)
@@ -443,11 +447,6 @@ finishAccess mapValue selected = do
           selected
           semantics
   pure ordinaryResult
-  where
-    selectedValueList cardinality =
-      fmap sequence . traverse
-        (interpretedMapValueAtChecked selected . finiteOrdinal)
-        $ naturalsBelow cardinality
 
 rangeAccessResult
   :: Bool

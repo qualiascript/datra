@@ -68,7 +68,9 @@ compileParametersWithGenerics evaluate domain =
   where
     members = preparedFunctionDomainMembers domain
     generics = map fst (toList domain)
-    inferenceBoundary = preparedFunctionDomainKind domain == PreparedArgumentFunctionDomain
+    inferenceBoundary = case preparedFunctionDomainKind domain of
+      PreparedArgumentFunctionDomain -> True
+      _ -> False
 
     compileMember member = case member of
       PreparedGenericFunctionDomainMember (binder, bound) -> do

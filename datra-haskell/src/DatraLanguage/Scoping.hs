@@ -105,7 +105,7 @@ declarationCaptureNames = concatMap staticIdentifierNames . declarationCaptureHe
 data DependentBindingKind
   = TypedBinding
   | ValueBinding
-  deriving (Eq, Ord, Show)
+  deriving (Show)
 
 -- | Syntactic identifier head of a named capture slot (@%(name : T)@ or
 -- @%(name := v)@) inside a declaration head template.
