@@ -620,6 +620,7 @@ import Evaluation.Overload
   , genericArgumentBinderPosition
   , genericArgumentBinderName
   , argumentSchemaFromValue
+  , extractSlotFromValue
   , argumentSchemaBindings
   , argumentSchemaDomain
   , argumentSchemaBodyDomain

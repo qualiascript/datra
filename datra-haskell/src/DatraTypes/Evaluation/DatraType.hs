@@ -16,7 +16,6 @@ module Evaluation.DatraType
   , primitiveDatraType
   , expressionBlockDatraType
   , declarationExpressionDatraType
-  , composedStructuralDatraType
   , datraTypeFamily
   ) where
 
@@ -63,11 +62,6 @@ newtype DatraType = DatraType TypeImplementations
 
 structuralDatraType :: DatraType
 structuralDatraType = makeDatraType StructuralTypeFamily
-
-composedStructuralDatraType
-  :: [DatraType]
-  -> DatraType
-composedStructuralDatraType _ = structuralDatraType
 
 functionDatraType :: DatraType
 functionDatraType = makeDatraType FunctionTypeFamily

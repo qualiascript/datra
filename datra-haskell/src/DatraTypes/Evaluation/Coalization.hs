@@ -22,7 +22,6 @@ coalizeValue value = case exactValueForm value of
   Just (StringFederationForm _) -> value
   _ -> preserveViews
     (makeFederationMapValue
-      (interpretedDatraType value)
       (CoalizationForm value)
       (interpretedInsertionCapability value)
       coalizedMap

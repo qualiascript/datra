@@ -35,16 +35,12 @@ import Evaluation.Error
   )
 import Evaluation.Identifier
   ( binderNameMatchesReference
-  , evaluatedIdentifierNameAndUnderlying
-  , makeBinderName
-  , makeSlotBinding
   , requirePublicOptionalBinder
   )
 import Evaluation.Overload
 import Evaluation.Value
   ( BinderName
   , InterpretedValue
-  , inheritScopeProtection
   , MatchedNamedBinding
   )
 
@@ -89,14 +85,12 @@ compileParametersWithGenerics evaluate domain =
           | Just (nameExpression, isOptional, annotation, given) <-
               dependentArgumentParts parameter
           , Just effective <- annotation <|> given -> do
-              evaluatedType <- evaluate $ case annotation of
-                Just ann -> DependentArgument nameExpression (Just ann)
-                Nothing -> MapSpecification effective (DependentArgument nameExpression Nothing)
-              case evaluatedIdentifierNameAndUnderlying evaluatedType of
-                Just (names, rawAnnotation) -> do
-                  let binderName = makeBinderName names
-                      annotationValue = inheritScopeProtection evaluatedType rawAnnotation
-                  binding <- makeSlotBinding isOptional (Just binderName)
+              let slotExpr = case annotation of
+                    Just ann -> constructDependentArgument nameExpression isOptional (Just ann) Nothing
+                    Nothing -> constructDependentArgument nameExpression isOptional Nothing (Just effective)
+              evaluatedType <- evaluate slotExpr
+              case extractSlotFromValue evaluatedType of
+                Just (binding, annotationValue, _) -> do
                   givenValue <- case annotation of
                     Just _ -> traverse evaluate given
                     Nothing -> pure (Just annotationValue)

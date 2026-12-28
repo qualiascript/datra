@@ -230,7 +230,6 @@ interpretedNaturalRangeValue
   -> InterpretedValue
 interpretedNaturalRangeValue valueRange =
   makeFederationMapValue
-    structuralDatraType
     (NaturalRangeForm evaluatedNaturalRange)
     (ValidInsertion insertion)
     valueMap
@@ -259,7 +258,6 @@ interpretedValuedNaturalRangeValue
   -> InterpretedValue
 interpretedValuedNaturalRangeValue semantics valueRange =
   withOrderedAtlasMapValues orderedValues (makeFederationMapValue
-    structuralDatraType
     (ValuedNaturalRangeForm evaluatedValuedNaturalRange)
     (ValidInsertion insertion)
     valueMap
@@ -286,7 +284,6 @@ interpretedIntegerRangeValue
   -> InterpretedValue
 interpretedIntegerRangeValue valueRange =
   makeFederationMapValue
-    structuralDatraType
     (IntegerRangeForm evaluatedIntegerRange)
     (ValidInsertion insertion)
     valueMap
@@ -311,7 +308,6 @@ interpretedValuedIntegerRangeValue
   -> InterpretedValue
 interpretedValuedIntegerRangeValue semantics valueRange =
   withOrderedAtlasMapValues orderedValues (makeFederationMapValue
-    structuralDatraType
     (ValuedIntegerRangeForm evaluatedValuedIntegerRange)
     (ValidInsertion insertion)
     valueMap
@@ -357,7 +353,6 @@ interpretedNaturalRangeFallback start target = do
       valueMap = mapFromInsertion insertion [semantics]
   pure
     (makeTotalAtlasMapValue
-      structuralDatraType
       (RangeForm evaluated)
       (ValidInsertion insertion)
       valueMap
@@ -414,7 +409,6 @@ makeEvaluatedRangeAtWithPolicy policy level start target =
 interpretedRangeValue :: EvaluatedRange -> InterpretedValue
 interpretedRangeValue evaluatedRange =
   makeTotalAtlasMapValue
-    structuralDatraType
     (RangeForm evaluatedRange)
     (ValidInsertion insertion)
     valueMap

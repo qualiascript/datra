@@ -74,7 +74,6 @@ emptyMapValue :: InterpretedValue
 emptyMapValue =
   withDependentDeclarationFamily emptyDependentDeclarationFamily
     (makeTotalAtlasMapValue
-      structuralDatraType
       (SequentialMapForm [])
       NoInsertion
       emptyInterpretedMap
@@ -110,7 +109,6 @@ nonEmptyStringValue text = value
               [semantics]
     value =
       makeTotalAtlasMapValue
-        structuralDatraType
         (NonEmptyStringForm text)
         NoInsertion
         valueMap
@@ -162,7 +160,6 @@ valueNonEmptyString value = case valueString value of
 stringFederationValue :: StringLang -> InterpretedValue
 stringFederationValue lang =
   makeOpaqueFederationValue
-    structuralDatraType
     (StringFederationForm lang)
     (maybeStringValue <$> langInhabitation lang)
     (StringFederationSemantics lang)

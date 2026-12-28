@@ -31,7 +31,6 @@ makeBoolean flag = value
     semantics = BooleanSemantics flag
     value =
       makeTotalAtlasMapValue
-        structuralDatraType
         (BooleanForm flag)
         NoInsertion
         (interpretedMap underlying)

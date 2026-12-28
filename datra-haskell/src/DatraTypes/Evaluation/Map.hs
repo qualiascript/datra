@@ -137,8 +137,6 @@ makeProductMap productForm preserveSingleton pageCount values productFederation 
     value =
       maybe id withDependentDeclarationFamily family
         (withOrderedAtlasMapView (makeFederationMapValue
-          (composedStructuralDatraType
-            (map interpretedDatraType values))
           (case productForm of
             SequentialProduct -> SequentialMapForm values
             ExpansionProduct ->
@@ -280,7 +278,6 @@ concatenateProjectedValues left right = do
         | otherwise = NonTotalInterpretedMap concatenatedInhab
       result =
         makeFederationMapValue
-          (composedStructuralDatraType (map interpretedDatraType [left, right]))
           form
           insertionCapability
           resultMap

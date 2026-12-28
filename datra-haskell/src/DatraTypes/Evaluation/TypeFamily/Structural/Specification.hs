@@ -154,8 +154,6 @@ specifyFamily specify source branches target = do
       (withValueSpecification
         (FederationSpecification source target specified)
         (makeFederationMapValue
-          (composedStructuralDatraType
-            (map interpretedDatraType [source, target]))
           (valueSourceForm source)
           NoInsertion
           emptyInterpretedMap
@@ -224,8 +222,6 @@ assignIdentifierValues
           (withValueSpecification
             (AssignmentSpecification specification)
             (makeFederationMapValue
-              (composedStructuralDatraType
-                (map interpretedDatraType [typeAnnotation, givenValue]))
               (valueSourceForm (evaluatedSpecificationSourceValue specification))
               NoInsertion
               (interpretedMap specified)
@@ -362,8 +358,6 @@ specifiedValue specify sourceValue totalSource sourceCanonical target member =
           , evaluatedSpecificationMember = member
           })
       (makeFederationMapValue
-        (composedStructuralDatraType
-          (map interpretedDatraType [sourceValue, target]))
         (valueSourceForm sourceValue)
         NoInsertion
         (interpretedTotalAtlasMapUnderlying totalSource)

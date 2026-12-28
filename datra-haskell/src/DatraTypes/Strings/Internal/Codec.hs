@@ -338,7 +338,6 @@ provedStringTemplateValue template = do
         (sequenceInhabitation decideValueEquality)
         carrierOrdered
       result = makeFederationMapValue
-        structuralDatraType
         (StringTemplateForm plan)
         NoInsertion
         (maybe emptyInterpretedMap interpretedMap carrier)

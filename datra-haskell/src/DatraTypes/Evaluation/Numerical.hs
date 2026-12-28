@@ -229,7 +229,6 @@ makeNegativeInfinity = value
   where
     semantics = IntegerLimitSemantics NegativeInfinity
     value = makeTotalAtlasMapValue
-      structuralDatraType
       (IntegerLimitForm NegativeInfinity)
       NoInsertion
       (singletonMap semantics value)
@@ -244,7 +243,6 @@ makePositiveInfinity = value
     semantics = IntegerLimitSemantics PositiveInfinity
     value =
       makeTotalAtlasMapValue
-        structuralDatraType
         (FormulationForm (someSuperEllipsis 1))
         (ValidInsertion (fullSomeSuperEllipsisInsertion 0))
         (singletonMap underlying value)

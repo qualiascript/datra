@@ -386,7 +386,6 @@ formulationAccessResult
 formulationAccessResult sourceIsTotal selected level =
   withOrderedAtlasMapView
     (makeFederationMapValue
-      (interpretedDatraType template)
       (valueSourceForm template)
       (interpretedInsertionCapability template)
       resultMap
@@ -424,7 +423,6 @@ finishAccess mapValue selected = do
       fallbackResult =
         withOrderedAtlasMapView
           (makeFederationMapValue
-            structuralDatraType
             (MapForm (lazyOrderContract (interpretedMapFinalOrderType selected)))
             NoInsertion
             selected
@@ -475,7 +473,6 @@ rangeAccessResult sourceIsTotal selected describedRanges = do
   pure . Just $
     withOrderedAtlasMapView
       (makeFederationMapValue
-        structuralDatraType
         rangeForm
         resultCapability
         resultMap

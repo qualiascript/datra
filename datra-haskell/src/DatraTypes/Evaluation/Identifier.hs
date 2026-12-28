@@ -176,7 +176,6 @@ makeIdentifierFederationValue nonEmptyLang =
     Just literal -> makeIdentifierExpression literal
     Nothing ->
       makeOpaqueFederationValue
-        structuralDatraType
         (IdentifierFederationForm nonEmptyLang)
         (makeIdentifierExpression <$> nonEmptyLangInhabitation nonEmptyLang)
         (IdentifierFederationSemantics nonEmptyLang)
@@ -410,7 +409,6 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
   where
     base =
       makeFederationMapValue
-        structuralDatraType
         (DependentArgumentTypeForm evaluated)
         NoInsertion
         valueMap

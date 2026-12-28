@@ -90,8 +90,6 @@ makeArgumentativeMapPreservingSingleton originalMembers = do
     (maybe id withDependentDeclarationFamily
       (appendDependentDeclarationFamilies (map interpretedDependentDeclarationFamily members))
       (makeFederationMapValue
-        (composedStructuralDatraType
-          (map interpretedDatraType members))
         (ArgumentativeMapForm members union)
         NoInsertion
         (interpretedMap union)

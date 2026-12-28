@@ -42,7 +42,6 @@ makeInteger integer
         let semantics = IntegerSemantics integer
             value =
               makeTotalAtlasMapValue
-                structuralDatraType
                 (IntegerForm integer)
                 (ValidInsertion (eraseSuperEllipsisInsertion valueInsertion))
                 (singletonMap semantics value)
@@ -55,7 +54,6 @@ makeIdentifierExpression text = value
     semantics = IdentifierExpressionSemantics text
     value =
       makeTotalAtlasMapValue
-        structuralDatraType
         (IdentifierExpressionForm text)
         NoInsertion
         (singletonMap semantics value)
@@ -80,7 +78,6 @@ explicitInterpretedValue explicitValue = value
     valueMap = singletonMap semantics value
     value =
       makeTotalAtlasMapValue
-        structuralDatraType
         (ExplicitForm explicitValue)
         (ValidInsertion insertion)
         valueMap
@@ -103,7 +100,6 @@ makeFormulation level = value
       [semantics]
     value =
       makeTotalAtlasMapValue
-        structuralDatraType
         (FormulationForm formulation)
         (ValidInsertion insertion)
         valueMap
@@ -116,7 +112,6 @@ makeFormulation level = value
 makeSkip :: InterpretedValue
 makeSkip =
   makeFederationMapValue
-    (interpretedDatraType payload)
     (SkipForm payload)
     (interpretedInsertionCapability payload)
     ((interpretedMap payload)
@@ -156,7 +151,6 @@ makeNothing = value
     semantics = OptionalAbsentSemantics
     value =
       makeTotalAtlasMapValue
-        structuralDatraType
         NothingForm
         NoInsertion
         emptyInterpretedMap

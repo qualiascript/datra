@@ -26,7 +26,6 @@ module Evaluation.Value
   , DatraType
   , DatraTypeFamily (..)
   , structuralDatraType
-  , composedStructuralDatraType
   , functionDatraType
   , primitiveDatraType
   , expressionBlockDatraType
@@ -355,6 +354,7 @@ import DatraOrdinal
 import OrdinalEnumeration
   ( OrdinalEnumeration
   , ordinalEnumeration
+  , ordinalEnumerationPositions
   )
 import Evaluation.Error
   ( InterpretedValueKind (..)
@@ -654,6 +654,9 @@ data FunctionKind
       [ScopedDependentDeclaration]
       FunctionInvoker
       Bool
+  | PrimitiveFunctionBody
+      FunctionBodyIdentity
+      FunctionInvoker
 
 data EvaluatedFunction = EvaluatedFunction
   { functionDomain :: InterpretedValue
@@ -663,11 +666,13 @@ data EvaluatedFunction = EvaluatedFunction
       (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
   , functionKind :: FunctionKind
   , functionDependentSum :: Maybe EvaluatedDependentSum
+  , functionInverse :: Maybe (Either InterpretingError FunctionInverseProof)
   }
 
 functionIsValue :: EvaluatedFunction -> Bool
 functionIsValue fn = case functionKind fn of
   CallableFunction {} -> True
+  PrimitiveFunctionBody {} -> True
   _ -> False
 
 functionIsSignature :: EvaluatedFunction -> Bool
@@ -680,6 +685,7 @@ functionInvoker fn = case functionKind fn of
   FunctionSignature {} -> Nothing
   DeclarationTemplateCallable _ inv -> Just inv
   CallableFunction _ _ inv _ -> Just inv
+  PrimitiveFunctionBody _ inv -> Just inv
 
 functionValidatesResult :: EvaluatedFunction -> Bool
 functionValidatesResult fn = case functionKind fn of
@@ -689,6 +695,7 @@ functionValidatesResult fn = case functionKind fn of
 functionBodyIdentity :: EvaluatedFunction -> Maybe FunctionBodyIdentity
 functionBodyIdentity fn = case functionKind fn of
   CallableFunction bodyId _ _ _ -> Just bodyId
+  PrimitiveFunctionBody bodyId _ -> Just bodyId
   _ -> Nothing
 
 functionClosedBlock :: EvaluatedFunction -> Maybe (Bool, Expression, ExpressionBlock)
@@ -700,12 +707,14 @@ functionHasEqualityEvidence fn = case functionKind fn of
   DeclarationTemplateCallable (Just _) _ -> True
   DeclarationTemplateCallable Nothing _ -> False
   CallableFunction bodyId _ _ _ -> functionBodyHasEqualityEvidence bodyId
+  PrimitiveFunctionBody bodyId _ -> functionBodyHasEqualityEvidence bodyId
 
 functionSignatureExpression :: EvaluatedFunction -> Maybe Expression
 functionSignatureExpression fn = case functionKind fn of
   FunctionSignature written _ -> Just written
   DeclarationTemplateCallable written _ -> written
   CallableFunction {} -> Nothing
+  PrimitiveFunctionBody {} -> Nothing
 
 functionSyntaxEquivalent
   :: CompiledTemplateResult InterpretedValue
@@ -754,7 +763,6 @@ makeFunctionValue function = result
   where
     result =
       makeOpaqueFederationValue
-        functionDatraType
         (FunctionForm function)
         (if functionIsValue function
           then UniqueInhabitant result
@@ -772,6 +780,8 @@ makeFunctionValue function = result
         (Right opaqueFunctionBodyIdentity, [])
       CallableFunction bodyId inputs _ _ ->
         (Right bodyId, inputs)
+      PrimitiveFunctionBody bodyId _ ->
+        (Right bodyId, [])
 
 -- | A projection closes over the argument and result contracts used to build
 -- it. Preserve that evidence when those contracts are equivalent. A changed
@@ -785,12 +795,10 @@ makeRefinedFunctionValue source original signature
   | equivalent = preserveDependentSum (preserveNamedView projected)
   | otherwise = refined
   where
-    preserveDependentSum value = case exactValueForm value of
-      Just (FunctionForm function) -> value
-        { interpretedStoredForm = FunctionForm function
-            { functionDependentSum = dependentSumView source }
-        }
-      _ -> value
+    preserveDependentSum = updateFunctionForm $ \function -> function
+      { functionDependentSum = dependentSumView source
+      , functionInverse = interpretedFunctionInverse source
+      }
     equivalent =
       same (functionDomain original) (functionDomain signature)
         && same (functionCodomain original) (functionCodomain signature)
@@ -798,22 +806,21 @@ makeRefinedFunctionValue source original signature
     refinedKind = case functionKind original of
       CallableFunction bodyId inputs invoker _ ->
         CallableFunction bodyId inputs invoker True
+      PrimitiveFunctionBody bodyId invoker ->
+        CallableFunction bodyId [] invoker True
       DeclarationTemplateCallable written invoker ->
         DeclarationTemplateCallable written invoker
       FunctionSignature _ _ -> case functionKind signature of
         FunctionSignature sigExpr _ -> FunctionSignature sigExpr Nothing
         other -> other
-    refined = (makeFunctionValue signature
-      { functionKind = refinedKind
-      }) { interpretedScopeProtection = interpretedScopeProtection source }
+    refined = modifyAnnotations
+      (\anns -> anns { annotationScopeProtection = interpretedScopeProtection source })
+      (makeFunctionValue signature { functionKind = refinedKind })
     projected = case interpretedCoalizedMapView source of
       Just view -> attachCoalizedMapView view refined
       Nothing -> refined
-    preserveNamedView value =
-      value
-        { interpretedDependentDeclarationFamily = interpretedDependentDeclarationFamily source
-        , interpretedFunctionInverse = interpretedFunctionInverse source
-        }
+    preserveNamedView = modifyAnnotations $ \anns -> anns
+      { annotationDeclarationFamily = interpretedDependentDeclarationFamily source }
 
 -- | Add a declaration's callable syntax without rebuilding the function.
 -- Reconstructing through 'makeFunctionValue' would discard auxiliary runtime
@@ -822,27 +829,17 @@ withFunctionSyntax
   :: CompiledTemplateResult InterpretedValue
   -> InterpretedValue
   -> InterpretedValue
-withFunctionSyntax evaluated value =
-  case exactValueForm value of
-    Just (FunctionForm function) -> value
-      { interpretedStoredForm = FunctionForm function
-          { functionSyntax = Just evaluated }
-      }
-    _ -> value
+withFunctionSyntax evaluated =
+  updateFunctionForm (\function -> function { functionSyntax = Just evaluated })
 
 makePrimitiveFunctionBody
   :: PrimitiveFunctionBodyKind
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
 makePrimitiveFunctionBody kind body =
-  makeInterpretedValue
-    (primitiveDatraType PrimitiveFunctionBodyPrimitive)
+  buildValue
     (FunctionForm implementation)
-    NoInsertion
-    emptyInterpretedMap
-    (SingletonAtlasMapFederation emptyInterpretedMap)
-    TotalInterpretedMap
-    IndeterminateInterpretedMapLength
+    (TotalMapCarrier NoInsertion emptyInterpretedMap IndeterminateInterpretedMapLength Nothing)
     (FunctionBodySemantics kind)
   where
     implementation = EvaluatedFunction
@@ -850,23 +847,19 @@ makePrimitiveFunctionBody kind body =
       , functionCodomain = anyTypeValue
       , functionSyntax = Nothing
       , functionPrepare = Nothing
-      , functionKind = CallableFunction
+      , functionKind = PrimitiveFunctionBody
           (makePrimitiveFunctionBodyIdentity kind)
-          []
           (\_ _ prepared -> do
             value <- body (functionPreparedArgument prepared)
             pure (EvaluatedFunctionInvocation value Nothing))
-          False
       , functionDependentSum = Nothing
+      , functionInverse = Nothing
       }
 
 interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunctionBody value = case valueSourceForm value of
-  FunctionForm function -> case datraTypeFamily
-      (interpretedDatraType value) of
-    PrimitiveTypeFamily PrimitiveFunctionBodyPrimitive ->
-      Just function
-    _ -> Nothing
+  FunctionForm function
+    | PrimitiveFunctionBody {} <- functionKind function -> Just function
   DependentArgumentTypeForm identifier ->
     interpretedFunctionBody (evaluatedIdentifierUnderlying identifier)
   _ -> Nothing
@@ -924,65 +917,43 @@ evaluatedExpressionBlockProviders =
   maybe [] blockClosureProviders . evaluatedExpressionBlockClosure
 
 makeOpaqueSingletonValue
-  :: DatraType
-  -> ValueForm
+  :: ValueForm
   -> ValueSemantics
   -> InterpretedValue
-makeOpaqueSingletonValue datraType form =
-  makeInterpretedValue
-    datraType
+makeOpaqueSingletonValue form =
+  buildValue
     form
-    NoInsertion
-    emptyInterpretedMap
-    (SingletonAtlasMapFederation emptyInterpretedMap)
-    TotalInterpretedMap
-    DefinedInterpretedMapLength
+    (TotalMapCarrier NoInsertion emptyInterpretedMap DefinedInterpretedMapLength Nothing)
 
 makeOpenTypeValue
-  :: DatraType
-  -> ValueForm
+  :: ValueForm
   -> ValueSemantics
   -> InterpretedValue
-makeOpenTypeValue datraType form =
-  makeOpaqueFederationValue datraType form UnknownInhabitation
+makeOpenTypeValue form =
+  makeOpaqueFederationValue form UnknownInhabitation
 
 makeOpaqueFederationValue
-  :: DatraType
-  -> ValueForm
+  :: ValueForm
   -> FederationInhabitation InterpretedValue
   -> ValueSemantics
   -> InterpretedValue
-makeOpaqueFederationValue datraType form inhabitation =
-  makeInterpretedValue
-    datraType
-    form
-    NoInsertion
-    emptyInterpretedMap
-    (SingletonAtlasMapFederation emptyInterpretedMap)
-    (NonTotalInterpretedMap inhabitation)
-    IndeterminateInterpretedMapLength
+makeOpaqueFederationValue form inhabitation =
+  buildValue form (NonMapCarrier inhabitation)
 
 makeTotalAtlasMapValue
-  :: DatraType
-  -> ValueForm
+  :: ValueForm
   -> InsertionCapability
   -> InterpretedMap
   -> ValueSemantics
   -> InterpretedValue
-makeTotalAtlasMapValue datraType form capability valueMap =
-  withOrderedAtlasMapView
-    . makeInterpretedValue
-      datraType
-      form
-      capability
-      valueMap
-      (SingletonAtlasMapFederation valueMap)
-      TotalInterpretedMap
-      DefinedInterpretedMapLength
+makeTotalAtlasMapValue form capability valueMap =
+  buildValue
+    form
+    (TotalMapCarrier capability valueMap DefinedInterpretedMapLength
+      (Just (mapOrderedSequence valueMap)))
 
 makeFederationMapValue
-  :: DatraType
-  -> ValueForm
+  :: ValueForm
   -> InsertionCapability
   -> InterpretedMap
   -> InterpretedAtlasMapFederation
@@ -990,11 +961,17 @@ makeFederationMapValue
   -> InterpretedValueLength
   -> ValueSemantics
   -> InterpretedValue
-makeFederationMapValue = makeInterpretedValue
+makeFederationMapValue form capability valueMap federation totality lengthCapability =
+  buildValue form carrier
+  where
+    carrier = case totality of
+      TotalInterpretedMap ->
+        TotalMapCarrier capability valueMap lengthCapability Nothing
+      NonTotalInterpretedMap inhabitation ->
+        FederationMapCarrier capability valueMap federation inhabitation lengthCapability Nothing
 
 makeEvaluatedExpressionBlockValue :: EvaluatedExpressionBlock -> InterpretedValue
 makeEvaluatedExpressionBlockValue block = makeOpaqueSingletonValue
-  expressionBlockDatraType
   (ExpressionBlockForm block)
   blockSemantics
   where
@@ -1013,7 +990,6 @@ makeEvaluatedExpressionBlockValue block = makeOpaqueSingletonValue
 -- declaration applies the narrow @val@ capability.
 expressionBlockTypeValue :: InterpretedValue
 expressionBlockTypeValue = makeOpenTypeValue
-  expressionBlockDatraType
   ExpressionBlockTypeForm
   ExpressionBlockTypeSemantics
 
@@ -1029,14 +1005,12 @@ makeDeclarationExpressionValue
   -> InterpretedValue
 makeDeclarationExpressionValue declaration =
   makeOpaqueSingletonValue
-    declarationExpressionDatraType
     (DeclarationExpressionForm declaration)
     (DeclarationExpressionSemantics declaration)
 
 -- | The Datra value denoting the family of all declaration expressions.
 declarationExpressionTypeValue :: InterpretedValue
 declarationExpressionTypeValue = makeOpenTypeValue
-  declarationExpressionDatraType
   DeclarationExpressionTypeForm
   DeclarationExpressionTypeSemantics
 
@@ -1054,19 +1028,21 @@ makeDependentDeclarationBranchValue
   -> InterpretedValue
 makeDependentDeclarationBranchValue branch =
   case evaluatedDependentDeclarationBranchImplementation branch of
-    InterpretedDependentDeclarationValue value -> value
-      { interpretedDependentDeclarationApplication = Just
-          (ApplyInterpretedDeclarationBranch value)
-      }
+    InterpretedDependentDeclarationValue value ->
+      modifyAnnotations
+        (\anns -> anns
+          { annotationDeclarationApplication = Just (ApplyInterpretedDeclarationBranch value) })
+        value
     NativeDependentDeclarationHook hook ->
-      (makeOpenTypeValue
-        structuralDatraType (MapForm DecisionRefuted)
-        (nativeDependentDeclarationBranchSemantics hook branch))
-          { interpretedDependentDeclarationApplication = Just
+      modifyAnnotations
+        (\anns -> anns
+          { annotationDeclarationApplication = Just
               (InvokeNativeDeclarationBranch
                 (evaluatedDependentDeclarationBranchCaptures branch)
-                hook)
-          }
+                hook) })
+        (makeOpenTypeValue
+          (MapForm DecisionRefuted)
+          (nativeDependentDeclarationBranchSemantics hook branch))
 
 nativeDependentDeclarationBranchSemantics
   :: NativeDeclarationHook
@@ -1129,7 +1105,6 @@ isFunctionFamily value = case valueSourceForm value of
 
 primitiveTypeValue :: PrimitiveType -> InterpretedValue
 primitiveTypeValue kind = makeOpenTypeValue
-  (primitiveDatraType kind)
   (PrimitiveTypeForm kind)
   (PrimitiveTypeSemantics kind)
 
@@ -1615,37 +1590,167 @@ type InterpretedAtlasMapFederation =
     InterpretedAtlasMapFederationPrimitive
     InterpretedMap
 
--- | Single unified authority for map totality and federation inhabitation on
--- 'InterpretedValue'. A total Atlas map is always uniquely inhabited by itself,
--- making divergence between totality and inhabitation unrepresentable.
-data ValueTotality
-  = TotalAtlasMap !InterpretedTotalAtlasMap
-  | NonTotalFederation !(FederationInhabitation InterpretedValue)
+-- | How an evaluated value participates in Atlas-map operations and
+-- federation inhabitation. Non-map values carry no dummy map, insertion,
+-- federation, or length; total Atlas maps are always uniquely inhabited by
+-- themselves with a singleton federation.
+data ValueCarrier
+  = NonMapCarrier !(FederationInhabitation InterpretedValue)
+  | TotalMapCarrier
+      !InsertionCapability
+      !InterpretedMap
+      !InterpretedValueLength
+      !(Maybe (OrdinalSequence (Either InterpretingError InterpretedValue)))
+  | FederationMapCarrier
+      !InsertionCapability
+      !InterpretedMap
+      !InterpretedAtlasMapFederation
+      !(FederationInhabitation InterpretedValue)
+      !InterpretedValueLength
+      !(Maybe (OrdinalSequence (Either InterpretingError InterpretedValue)))
+
+-- | Strictly orthogonal value provenance and capabilities, initialized once
+-- via 'emptyValueAnnotations' and updated via 'modifyAnnotations'.
+data ValueAnnotations = ValueAnnotations
+  { annotationSpecification :: !(Maybe ValueSpecification)
+  , annotationCanonicalWitness :: !(Maybe DeclarationCanonicalWitness)
+  , annotationScopeProtection :: !(Maybe ScopeProtection)
+  , annotationSpecificationTarget :: !(Maybe InterpretedValue)
+  , annotationDeclarationFamily :: !(Maybe DependentDeclarationFamily)
+  , annotationCoalizedView :: !(Maybe CoalizedMapView)
+  , annotationDeclarationApplication :: !(Maybe DependentDeclarationBranchApplication)
+  , annotationIntegerRangeDescription :: !(Maybe IntegerRangeDescription)
+  }
+
+emptyValueAnnotations :: ValueAnnotations
+emptyValueAnnotations = ValueAnnotations
+  { annotationSpecification = Nothing
+  , annotationCanonicalWitness = Nothing
+  , annotationScopeProtection = Nothing
+  , annotationSpecificationTarget = Nothing
+  , annotationDeclarationFamily = Nothing
+  , annotationCoalizedView = Nothing
+  , annotationDeclarationApplication = Nothing
+  , annotationIntegerRangeDescription = Nothing
+  }
 
 data InterpretedValue = InterpretedValue
-  { interpretedDatraType :: DatraType
-  , interpretedStoredForm :: ValueForm
-  , interpretedSpecification :: Maybe ValueSpecification
-  , interpretedInsertionCapability :: InsertionCapability
-  , interpretedMap :: InterpretedMap
-  , interpretedAtlasMapFederation :: InterpretedAtlasMapFederation
-  , interpretedValueTotality :: ValueTotality
-  , interpretedLengthable :: Maybe Lengthable
-  , interpretedSemantics :: ValueSemantics
-  , interpretedIntegerRangeDescription :: Maybe IntegerRangeDescription
-  , interpretedCanonicalValueWitness :: Maybe DeclarationCanonicalWitness
-  , interpretedFunctionInverse :: Maybe (Either InterpretingError FunctionInverseProof)
-  , interpretedScopeProtection :: Maybe ScopeProtection
-  , interpretedSpecificationTargetEvidence :: Maybe InterpretedValue
-  , interpretedOrderedAtlasMapView
-      :: Maybe (OrdinalSequence (Either InterpretingError InterpretedValue))
-  , interpretedCoalizedMapView :: Maybe CoalizedMapView
-  , interpretedDependentDeclarationFamily
-      :: Maybe DependentDeclarationFamily
-  , interpretedDependentDeclarationApplication
-      :: Maybe DependentDeclarationBranchApplication
-  , interpretedStructuralPublicContract :: Decision ()
+  { interpretedStoredForm :: !ValueForm
+  , interpretedCarrier :: !ValueCarrier
+  , interpretedSemantics :: !ValueSemantics
+  , interpretedStructuralPublicContract :: !(Decision ())
+  , interpretedAnnotations :: !ValueAnnotations
   }
+
+modifyAnnotations
+  :: (ValueAnnotations -> ValueAnnotations)
+  -> InterpretedValue
+  -> InterpretedValue
+modifyAnnotations update value = value
+  { interpretedAnnotations = update (interpretedAnnotations value) }
+
+updateValueForm :: ValueForm -> InterpretedValue -> InterpretedValue
+updateValueForm form value = value
+  { interpretedStoredForm = form
+  , interpretedStructuralPublicContract =
+      maybe (formPublicContract form) specificationPublicContract
+        (interpretedSpecification value)
+  }
+
+updateFunctionForm
+  :: (EvaluatedFunction -> EvaluatedFunction)
+  -> InterpretedValue
+  -> InterpretedValue
+updateFunctionForm update value = case exactValueForm value of
+  Just (FunctionForm function) ->
+    updateValueForm (FunctionForm (update function)) value
+  _ -> value
+
+interpretedSpecification :: InterpretedValue -> Maybe ValueSpecification
+interpretedSpecification = annotationSpecification . interpretedAnnotations
+
+interpretedCanonicalValueWitness :: InterpretedValue -> Maybe DeclarationCanonicalWitness
+interpretedCanonicalValueWitness = annotationCanonicalWitness . interpretedAnnotations
+
+interpretedScopeProtection :: InterpretedValue -> Maybe ScopeProtection
+interpretedScopeProtection = annotationScopeProtection . interpretedAnnotations
+
+interpretedSpecificationTargetEvidence :: InterpretedValue -> Maybe InterpretedValue
+interpretedSpecificationTargetEvidence = annotationSpecificationTarget . interpretedAnnotations
+
+interpretedDependentDeclarationFamily :: InterpretedValue -> Maybe DependentDeclarationFamily
+interpretedDependentDeclarationFamily = annotationDeclarationFamily . interpretedAnnotations
+
+interpretedCoalizedMapView :: InterpretedValue -> Maybe CoalizedMapView
+interpretedCoalizedMapView = annotationCoalizedView . interpretedAnnotations
+
+interpretedDependentDeclarationApplication
+  :: InterpretedValue
+  -> Maybe DependentDeclarationBranchApplication
+interpretedDependentDeclarationApplication =
+  annotationDeclarationApplication . interpretedAnnotations
+
+interpretedIntegerRangeDescription :: InterpretedValue -> Maybe IntegerRangeDescription
+interpretedIntegerRangeDescription =
+  annotationIntegerRangeDescription . interpretedAnnotations
+
+interpretedFunctionInverse
+  :: InterpretedValue
+  -> Maybe (Either InterpretingError FunctionInverseProof)
+interpretedFunctionInverse value =
+  interpretedFunction value >>= functionInverse
+
+interpretedDatraType :: InterpretedValue -> DatraType
+interpretedDatraType value
+  | isJust (interpretedSpecification value) = structuralDatraType
+  | otherwise = case interpretedStoredForm value of
+      PrimitiveTypeForm kind -> primitiveDatraType kind
+      FunctionForm fn
+        | PrimitiveFunctionBody {} <- functionKind fn ->
+            primitiveDatraType PrimitiveFunctionBodyPrimitive
+        | otherwise -> functionDatraType
+      ExpressionBlockForm _ -> expressionBlockDatraType
+      ExpressionBlockTypeForm -> expressionBlockDatraType
+      DeclarationExpressionForm _ -> declarationExpressionDatraType
+      DeclarationExpressionTypeForm -> declarationExpressionDatraType
+      CoalizationForm operand -> interpretedDatraType operand
+      SkipForm payload -> interpretedDatraType payload
+      _ -> structuralDatraType
+
+interpretedInsertionCapability :: InterpretedValue -> InsertionCapability
+interpretedInsertionCapability value = case interpretedCarrier value of
+  NonMapCarrier _ -> NoInsertion
+  TotalMapCarrier capability _ _ _ -> capability
+  FederationMapCarrier capability _ _ _ _ _ -> capability
+
+interpretedMap :: InterpretedValue -> InterpretedMap
+interpretedMap value = case interpretedCarrier value of
+  NonMapCarrier _ -> emptyInterpretedMap
+  TotalMapCarrier _ valueMap _ _ -> valueMap
+  FederationMapCarrier _ valueMap _ _ _ _ -> valueMap
+
+interpretedAtlasMapFederation :: InterpretedValue -> InterpretedAtlasMapFederation
+interpretedAtlasMapFederation value = case interpretedCarrier value of
+  NonMapCarrier _ -> SingletonAtlasMapFederation emptyInterpretedMap
+  TotalMapCarrier _ valueMap _ _ -> SingletonAtlasMapFederation valueMap
+  FederationMapCarrier _ _ federation _ _ _ -> federation
+
+interpretedLengthable :: InterpretedValue -> Maybe Lengthable
+interpretedLengthable value = case interpretedCarrier value of
+  NonMapCarrier _ -> Nothing
+  TotalMapCarrier _ valueMap DefinedInterpretedMapLength _ ->
+    Just (Lengthable (interpretedMapFinalOrderType valueMap))
+  TotalMapCarrier _ _ IndeterminateInterpretedMapLength _ -> Nothing
+  FederationMapCarrier _ valueMap _ _ DefinedInterpretedMapLength _ ->
+    Just (Lengthable (interpretedMapFinalOrderType valueMap))
+  FederationMapCarrier _ _ _ _ IndeterminateInterpretedMapLength _ -> Nothing
+
+mapOrderedSequence
+  :: InterpretedMap
+  -> OrdinalSequence (Either InterpretingError InterpretedValue)
+mapOrderedSequence valueMap =
+  OrdinalSequence (interpretedMapFinalOrderType valueMap)
+    (sequence . interpretedMapValueAtChecked valueMap)
 
 newtype DynamicScopeLabel = DynamicScopeLabel EvaluationIdentity
   deriving (Eq, Ord, Show)
@@ -1693,46 +1798,19 @@ formAllowsTotalMap form = case form of
   DependentSumForm _ -> False
   _ -> True
 
-makeInterpretedValue
-  :: DatraType
-  -> ValueForm
-  -> InsertionCapability
-  -> InterpretedMap
-  -> InterpretedAtlasMapFederation
-  -> InterpretedValueTotality
-  -> InterpretedValueLength
-  -> ValueSemantics
-  -> InterpretedValue
-makeInterpretedValue datraType form capability valueMap federation totality
-    lengthCapability semantics =
-  InterpretedValue
-    { interpretedDatraType = datraType
-    , interpretedStoredForm = form
-    , interpretedSpecification = Nothing
-    , interpretedInsertionCapability = capability
-    , interpretedMap = valueMap
-    , interpretedAtlasMapFederation = federation
-    , interpretedValueTotality = case totality of
-        TotalInterpretedMap
-          | formAllowsTotalMap form -> TotalAtlasMap (InterpretedTotalAtlasMap valueMap)
-          | otherwise -> NonTotalFederation UnknownInhabitation
-        NonTotalInterpretedMap inhabitation -> NonTotalFederation inhabitation
-    , interpretedLengthable = case lengthCapability of
-        DefinedInterpretedMapLength ->
-          Just (Lengthable (interpretedMapFinalOrderType valueMap))
-        IndeterminateInterpretedMapLength -> Nothing
-    , interpretedSemantics = semantics
-    , interpretedIntegerRangeDescription = Nothing
-    , interpretedCanonicalValueWitness = Nothing
-    , interpretedFunctionInverse = Nothing
-    , interpretedScopeProtection = Nothing
-    , interpretedSpecificationTargetEvidence = Nothing
-    , interpretedOrderedAtlasMapView = Nothing
-    , interpretedCoalizedMapView = Nothing
-    , interpretedDependentDeclarationFamily = Nothing
-    , interpretedDependentDeclarationApplication = Nothing
-    , interpretedStructuralPublicContract = formPublicContract form
-    }
+buildValue :: ValueForm -> ValueCarrier -> ValueSemantics -> InterpretedValue
+buildValue form carrier semantics = InterpretedValue
+  { interpretedStoredForm = form
+  , interpretedCarrier = normalizedCarrier
+  , interpretedSemantics = semantics
+  , interpretedStructuralPublicContract = formPublicContract form
+  , interpretedAnnotations = emptyValueAnnotations
+  }
+  where
+    normalizedCarrier = case carrier of
+      TotalMapCarrier {} | not (formAllowsTotalMap form) ->
+        NonMapCarrier UnknownInhabitation
+      _ -> carrier
 
 -- | O(1) structural check for whether a semantic result contract's complete
 -- representation is closed and public (inductively maintained at value
@@ -1818,14 +1896,21 @@ specificationPublicContract spec = case spec of
 withValueSpecification :: ValueSpecification -> InterpretedValue -> InterpretedValue
 withValueSpecification spec value = result
   where
-    result = value
-      { interpretedSpecification = Just spec
-      , interpretedStructuralPublicContract = specificationPublicContract spec
-      , interpretedValueTotality = case spec of
-          DirectSpecification _ -> NonTotalFederation (UniqueInhabitant result)
-          AssignmentSpecification _ -> NonTotalFederation (UniqueInhabitant result)
-          FederationSpecification source _ _ ->
-            NonTotalFederation (interpretedValueInhabitation source)
+    inhabitation = case spec of
+      DirectSpecification _ -> UniqueInhabitant result
+      AssignmentSpecification _ -> UniqueInhabitant result
+      FederationSpecification source _ _ -> interpretedValueInhabitation source
+    carrier' = case interpretedCarrier value of
+      NonMapCarrier _ -> NonMapCarrier inhabitation
+      TotalMapCarrier capability valueMap lengthCapability orderedView ->
+        FederationMapCarrier capability valueMap (SingletonAtlasMapFederation valueMap)
+          inhabitation lengthCapability orderedView
+      FederationMapCarrier capability valueMap federation _ lengthCapability orderedView ->
+        FederationMapCarrier capability valueMap federation
+          inhabitation lengthCapability orderedView
+    result = (modifyAnnotations (\anns -> anns { annotationSpecification = Just spec }) value)
+      { interpretedStructuralPublicContract = specificationPublicContract spec
+      , interpretedCarrier = carrier'
       }
 
 valueView :: InterpretedValue -> ValueView
@@ -1861,10 +1946,7 @@ mapEitherAlternatives operation value =
             { evaluatedEitherLeft = left'
             , evaluatedEitherRight = right'
             }
-      in Just (value
-          { interpretedStoredForm = form'
-          , interpretedStructuralPublicContract = formPublicContract form'
-          })
+      in Just (updateValueForm form' value)
     _ -> Nothing
 
 dependentDeclarationBranchApplication
@@ -1877,8 +1959,8 @@ withDependentDeclarationFamily
   :: DependentDeclarationFamily
   -> InterpretedValue
   -> InterpretedValue
-withDependentDeclarationFamily family value = value
-  { interpretedDependentDeclarationFamily = Just family }
+withDependentDeclarationFamily family =
+  modifyAnnotations (\anns -> anns { annotationDeclarationFamily = Just family })
 
 interpretedStringTemplate
   :: InterpretedValue
@@ -1889,8 +1971,7 @@ interpretedStringTemplate value = case exactValueForm value of
 
 neverValue :: InterpretedValue
 neverValue =
-  makeInterpretedValue
-    structuralDatraType
+  makeFederationMapValue
     NeverForm
     NoInsertion
     emptyInterpretedMap
@@ -1904,10 +1985,11 @@ protectInterpretedValue
   -> NonEmpty ScopeProtectionPolicy
   -> InterpretedValue
   -> InterpretedValue
-protectInterpretedValue label policies value = value
-  { interpretedScopeProtection = Just
-      (ScopeProtection label (normalizePolicies policies))
-  }
+protectInterpretedValue label policies =
+  modifyAnnotations (\anns -> anns
+    { annotationScopeProtection = Just
+        (ScopeProtection label (normalizePolicies policies))
+    })
   where
     normalizePolicies (first NonEmpty.:| remaining) =
       first NonEmpty.:| foldr add [] remaining
@@ -1917,13 +1999,17 @@ protectInterpretedValue label policies value = value
           | otherwise = policy : accumulated
 
 inheritScopeProtection :: InterpretedValue -> InterpretedValue -> InterpretedValue
-inheritScopeProtection fallback value = value
-  { interpretedScopeProtection =
-      interpretedScopeProtection value <|> interpretedScopeProtection fallback
-  }
+inheritScopeProtection fallback value =
+  modifyAnnotations
+    (\anns -> anns
+      { annotationScopeProtection =
+          annotationScopeProtection anns <|> interpretedScopeProtection fallback
+      })
+    value
 
 withoutScopeProtection :: InterpretedValue -> InterpretedValue
-withoutScopeProtection value = value { interpretedScopeProtection = Nothing }
+withoutScopeProtection =
+  modifyAnnotations (\anns -> anns { annotationScopeProtection = Nothing })
 
 -- | Whether an evaluated value denotes the canonical empty map / empty string (@()@ / @""@).
 isEmptyMap :: InterpretedValue -> Bool
@@ -1939,8 +2025,7 @@ makeDependentSumCollectionValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
 makeDependentSumCollectionValue structure semantics staticTarget specify =
-  makeInterpretedValue
-    structuralDatraType
+  makeFederationMapValue
     (DependentSumForm (EvaluatedDependentSum staticTarget specify Nothing Nothing structure))
     (interpretedInsertionCapability staticTarget)
     (interpretedMap staticTarget)
@@ -1976,16 +2061,12 @@ attachExistentialDependentSum
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
-attachExistentialDependentSum staticTarget specify value =
-  case exactValueForm value of
-    Just (FunctionForm function) -> value
-      { interpretedStoredForm = FunctionForm function
-          { functionDependentSum = Just
-              (EvaluatedDependentSum
-                staticTarget specify Nothing Nothing ExistentialDependentSum)
-          }
-      }
-    _ -> value
+attachExistentialDependentSum staticTarget specify =
+  updateFunctionForm $ \function -> function
+    { functionDependentSum = Just
+        (EvaluatedDependentSum
+          staticTarget specify Nothing Nothing ExistentialDependentSum)
+    }
 
 dependentSumView :: InterpretedValue -> Maybe EvaluatedDependentSum
 dependentSumView value =
@@ -2039,8 +2120,8 @@ withSpecificationTargetEvidence
   :: InterpretedValue
   -> InterpretedValue
   -> InterpretedValue
-withSpecificationTargetEvidence target value = value
-  { interpretedSpecificationTargetEvidence = Just target }
+withSpecificationTargetEvidence target =
+  modifyAnnotations (\anns -> anns { annotationSpecificationTarget = Just target })
 
 -- | The semantic, ordinal-indexed view of a genuinely ordered Atlas map.
 -- This is separate from 'interpretedMap': every runtime value has an erased
@@ -2049,18 +2130,16 @@ withSpecificationTargetEvidence target value = value
 orderedAtlasMapView
   :: InterpretedValue
   -> Maybe (OrdinalSequence (Either InterpretingError InterpretedValue))
-orderedAtlasMapView = interpretedOrderedAtlasMapView
+orderedAtlasMapView value = case interpretedCarrier value of
+  NonMapCarrier _ -> Nothing
+  TotalMapCarrier _ _ _ view -> view
+  FederationMapCarrier _ _ _ _ _ view -> view
 
 -- | Expose the value's own final-page ordering as a semantic ordered-map
 -- capability.
 withOrderedAtlasMapView :: InterpretedValue -> InterpretedValue
 withOrderedAtlasMapView value =
-  withOrderedAtlasMapValues
-    (OrdinalSequence (interpretedMapFinalOrderType valueMap)
-      (sequence . interpretedMapValueAtChecked valueMap))
-    value
-  where
-    valueMap = interpretedMap value
+  withOrderedAtlasMapValues (mapOrderedSequence (interpretedMap value)) value
 
 -- | Attach an explicitly constructed semantic ordering. Range adapters use
 -- this when their erased insertion coordinates differ from their Datra
@@ -2069,8 +2148,17 @@ withOrderedAtlasMapValues
   :: OrdinalSequence (Either InterpretingError InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
-withOrderedAtlasMapValues values value =
-  value { interpretedOrderedAtlasMapView = Just values }
+withOrderedAtlasMapValues values value = value
+  { interpretedCarrier = case interpretedCarrier value of
+      NonMapCarrier inhabitation ->
+        FederationMapCarrier NoInsertion emptyInterpretedMap
+          (SingletonAtlasMapFederation emptyInterpretedMap)
+          inhabitation IndeterminateInterpretedMapLength (Just values)
+      TotalMapCarrier capability valueMap lengthCapability _ ->
+        TotalMapCarrier capability valueMap lengthCapability (Just values)
+      FederationMapCarrier capability valueMap federation inhabitation lengthCapability _ ->
+        FederationMapCarrier capability valueMap federation inhabitation lengthCapability (Just values)
+  }
 
 -- | The single lazy map capability shared by product and sum generics.  The
 -- ordinal carrier is authoritative for access and concatenation; enumeration is
@@ -2091,15 +2179,14 @@ withCoalizedMapView view =
     (ordinalEnumeration (interpretedMapFinalOrderType (interpretedMap view))))
 
 attachCoalizedMapView :: CoalizedMapView -> InterpretedValue -> InterpretedValue
-attachCoalizedMapView projection value = value
-  { interpretedInsertionCapability = interpretedInsertionCapability view
-  , interpretedMap = interpretedMap view
-  , interpretedAtlasMapFederation = interpretedAtlasMapFederation view
-  , interpretedValueTotality = interpretedValueTotality view
-  , interpretedOrderedAtlasMapView = orderedAtlasMapView view
-  , interpretedDependentDeclarationFamily = interpretedDependentDeclarationFamily view
-  , interpretedCoalizedMapView = Just projection
-  }
+attachCoalizedMapView projection value =
+  (modifyAnnotations
+    (\anns -> anns
+      { annotationDeclarationFamily = interpretedDependentDeclarationFamily view
+      , annotationCoalizedView = Just projection
+      })
+    value)
+    { interpretedCarrier = interpretedCarrier view }
   where
     view = coalizedMapOrdinalValue projection
 
@@ -2134,12 +2221,11 @@ mapDependentSumView
   -> InterpretedValue
 mapDependentSumView operation value =
   case exactValueForm value of
-    Just (DependentSumForm dependent) -> value
-      { interpretedStoredForm = DependentSumForm (operation dependent) }
-    Just (FunctionForm function) -> value
-      { interpretedStoredForm = FunctionForm function
-          { functionDependentSum = operation <$> functionDependentSum function }
-      }
+    Just (DependentSumForm dependent) ->
+      updateValueForm (DependentSumForm (operation dependent)) value
+    Just (FunctionForm _) ->
+      updateFunctionForm (\function -> function
+        { functionDependentSum = operation <$> functionDependentSum function }) value
     _ -> value
 
 -- | A lazily indexed Atlas map.  This is the erased runtime presentation of
@@ -2163,15 +2249,13 @@ makeCheckedLazyMapValue
 makeCheckedLazyMapValue orderType produce
   | isZeroOrdinal orderType =
       makeTotalAtlasMapValue
-        structuralDatraType
         (SequentialMapForm [])
         NoInsertion
         emptyInterpretedMap
         (MapSemantics emptyAtlasPages [])
   | otherwise =
       withOrderedAtlasMapView
-        (makeInterpretedValue
-          structuralDatraType
+        (makeFederationMapValue
           (MapForm (lazyOrderContract orderType))
           NoInsertion
           valueMap
@@ -2192,19 +2276,20 @@ makeCheckedLazyMapValue orderType produce
         []
 
 interpretedTotalAtlasMap :: InterpretedValue -> Maybe InterpretedTotalAtlasMap
-interpretedTotalAtlasMap value = case interpretedValueTotality value of
-  TotalAtlasMap totalMap -> Just totalMap
-  NonTotalFederation _ -> Nothing
+interpretedTotalAtlasMap value = case interpretedCarrier value of
+  TotalMapCarrier _ valueMap _ _ -> Just (InterpretedTotalAtlasMap valueMap)
+  _ -> Nothing
 
 interpretedValueHasTotalMap :: InterpretedValue -> Bool
 interpretedValueHasTotalMap = isJust . interpretedTotalAtlasMap
 
--- | Lazy federation-inhabitation witness derived from 'ValueTotality'.
+-- | Lazy federation-inhabitation witness derived from 'ValueCarrier'.
 -- A total Atlas map is always uniquely inhabited by itself.
 interpretedValueInhabitation :: InterpretedValue -> FederationInhabitation InterpretedValue
-interpretedValueInhabitation value = case interpretedValueTotality value of
-  TotalAtlasMap _ -> UniqueInhabitant value
-  NonTotalFederation inhabitation -> inhabitation
+interpretedValueInhabitation value = case interpretedCarrier value of
+  NonMapCarrier inhabitation -> inhabitation
+  TotalMapCarrier {} -> UniqueInhabitant value
+  FederationMapCarrier _ _ _ inhabitation _ _ -> inhabitation
 
 -- | Opaque read-only query returning the sole inhabitant of a uniquely
 -- inhabited federation (a total Atlas map or degenerate singleton federation).
@@ -2257,15 +2342,15 @@ withIntegerRangeDescription
   :: IntegerRangeDescription
   -> InterpretedValue
   -> InterpretedValue
-withIntegerRangeDescription description value = value
-  { interpretedIntegerRangeDescription = Just description }
+withIntegerRangeDescription description =
+  modifyAnnotations (\anns -> anns { annotationIntegerRangeDescription = Just description })
 
 withFunctionInverse
   :: Either InterpretingError FunctionInverseProof
   -> InterpretedValue
   -> InterpretedValue
-withFunctionInverse inverse value = value
-  { interpretedFunctionInverse = Just inverse }
+withFunctionInverse inverse =
+  updateFunctionForm (\function -> function { functionInverse = Just inverse })
 
 -- | Attach the complete canonical-value witness produced by a non-@rule@
 -- declaration without forcing presentation formatting or altering semantic
@@ -2274,9 +2359,8 @@ withCanonicalValueWitness
   :: DeclarationCanonicalWitness
   -> InterpretedValue
   -> InterpretedValue
-withCanonicalValueWitness witness value = value
-  { interpretedCanonicalValueWitness = Just witness
-  }
+withCanonicalValueWitness witness =
+  modifyAnnotations (\anns -> anns { annotationCanonicalWitness = Just witness })
 
 interpretedValueKind :: InterpretedValue -> InterpretedValueKind
 interpretedValueKind value

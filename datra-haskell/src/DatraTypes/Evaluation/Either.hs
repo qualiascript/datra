@@ -591,7 +591,6 @@ rawEither left right =
       ]
     base =
       makeFederationMapValue
-        (composedStructuralDatraType (map interpretedDatraType [left, right]))
         (EitherForm alternatives)
         NoInsertion
         emptyInterpretedMap
