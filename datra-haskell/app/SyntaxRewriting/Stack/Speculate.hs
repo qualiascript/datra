@@ -7,8 +7,10 @@ module SyntaxRewriting.Stack.Speculate
 import Control.Monad (foldM, guard)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Maybe (MaybeT (..))
-import Data.Foldable (asum, traverse_)
+import Data.Foldable (asum, toList, traverse_)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Sequence ((><))
+import Data.Sequence qualified as Seq
 import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import Evaluation.Scope (declarationAcceptsName)
 import SyntaxRewriting.Candidates
@@ -219,10 +221,10 @@ trySpeculateContainer spec speculation baseScope maybeOcc rejections initSlots =
                   ((resume, maybeSelected), innerFrames) <-
                     MaybeT (unzipSuspendedSubtree (deferPolicy blockerSatisfiedByPending) (cursorScope cursor) susp)
                   let extraDeferred = case maybeSelected of
-                        Just selected -> [DeferredCandidate innerFrames selected]
-                        Nothing -> []
+                        Just selected -> Seq.singleton (DeferredCandidate innerFrames selected)
+                        Nothing -> Seq.empty
                       resumedCF = (resumeContainerFrame spec baseScope maybeOcc rejections cursor [])
-                        { cfCurrentDeferred = slotDeferred (cursorSlot cursor) <> extraDeferred }
+                        { cfCurrentDeferred = slotDeferred (cursorSlot cursor) >< extraDeferred }
                   pure (resume, innerFrames, resumedCF)
             _ -> MaybeT (pure Nothing)
       in if null pendingProviders
@@ -260,7 +262,7 @@ verifyDeferredSlots baseScope spec speculation synthOcc finalSlots = runMaybeT $
   pure (verifiedSlots, concat perSlotWork)
   where
     verifySlot _idx slotScope slot = do
-      verifiedEntries <- traverse (verifyOne slotScope) (slotDeferred slot)
+      verifiedEntries <- traverse (verifyOne slotScope) (toList (slotDeferred slot))
       let topLevelVerified = [selected | (Just selected, _) <- verifiedEntries]
       refreshedSlot <- MaybeT (pure (speculateRefreshSlot speculation synthOcc slot topLevelVerified))
       pure (refreshedSlot, map snd verifiedEntries)

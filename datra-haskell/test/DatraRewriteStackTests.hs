@@ -74,6 +74,8 @@ import DatraTypes
   , SyntaxCategory (BlockAST)
   , ValuePresentation (DeclarationPresentation)
   , anyTypeValue
+  , booleanTypeValue
+  , booleanValue
   , canonicalValueText
   , decideValueSubfederation
   , declarationExpressionTypeValue
@@ -81,6 +83,7 @@ import DatraTypes
   , evaluatedExpressionBlockProviders
   , identifierTypeValue
   , interpretedExpressionBlock
+  , interpretedInteger
   , makeIntegerLimit
   , moduleEvaluationIdentity
   , rootEvaluationIdentity
@@ -334,6 +337,10 @@ testTree =
             testDemandPhraseSyntaxGatedByPurpose
         , testCase "PlainContainer siblings neither force nor leak named bindings and nested speculated sequences enforce admission"
             testPlainContainerIsolationAndSpeculatedSequenceAdmission
+        , testCase "WholeCaptureExtent non-matches skip without rejection for string and non-string rules while positive controls match"
+            testWholeCaptureExtentNonMatchAndPositiveControl
+        , testCase "comparison expressions evaluate operands concretely and suspend on forward let blockers"
+            testComparisonOperandsEvaluatedAndWoken
         ]
     ]
 
@@ -3403,6 +3410,130 @@ testPlainContainerIsolationAndSpeculatedSequenceAdmission = do
     Left (DeclarationAdmissionFailure (OverlappingNames _)) -> pure ()
     other -> assertFailure
       ("expected non-block capture speculated sequence admission to reject conflicting declarations with OverlappingNames, got: " <> show other)
+
+testWholeCaptureExtentNonMatchAndPositiveControl :: IO ()
+testWholeCaptureExtentNonMatchAndPositiveControl = do
+  natType <- either (fail . show) pure naturalTypeValue
+  let natLitHead = IdentifierExpressionBody
+        (testStringTemplate [TemplateInterpolation (ScopedExpression (ref "Datra") (ref "NaturalLiteral"))])
+      natLitRule = DependentDeclaration
+        natLitHead
+        [DeclarationDef]
+        (FunctionApplication
+          (FunctionTypeExpression (ScopedExpression (ref "Datra") (ref "NaturalLiteral")) (ref "Nat"))
+          (ScopedExpression (ref "Datra") (ref "parse_natural_body")))
+      scopeWithNatLit = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "Nat" natType
+        , sourceDependentDeclarationBinding natLitRule
+        ]
+        hostScope
+
+  -- 1. Positive control: bare numeral identifier matches WholeCaptureExtent NaturalLiteral
+  --    and evaluates to 42.
+  rewrittenNum <- either (fail . show) pure
+    (rewriteStandaloneSyntax syntaxEvaluator scopeWithNatLit (ref "42"))
+  case rewrittenNum of
+    DeclarationBranchApplication _ [captured] -> do
+      assertEqual "NaturalLiteral capture normalizes numeral to string literal"
+        (asciiString "42") captured
+      evaluated <- either (fail . show) pure (evaluateExpressionInScope scopeWithNatLit rewrittenNum)
+      assertEqual "rewritten numeral evaluates to 42" (Just 42) (interpretedInteger evaluated)
+    other -> assertFailure ("expected NaturalLiteral match on 42, got: " <> show other)
+
+  -- 2. Non-matching string literal and bare identifier skip without rejection
+  --    and do not force observeSyntaxExpression on non-numerals.
+  let guardNoObserve = syntaxEvaluator
+        { observeSyntaxExpression = \_ expr ->
+            error ("unexpected observeSyntaxExpression on non-matching whole capture: " <> show expr)
+        }
+  rewrittenStr <- either (fail . show) pure
+    (rewriteStandaloneSyntax guardNoObserve scopeWithNatLit (asciiString "hello"))
+  assertEqual "plain string skips NaturalLiteral without observing or rejecting"
+    (asciiString "hello") rewrittenStr
+  rewrittenIdent <- either (fail . show) pure
+    (rewriteStandaloneSyntax guardNoObserve scopeWithNatLit (ref "plain_var"))
+  assertEqual "plain identifier skips NaturalLiteral without observing or rejecting"
+    (ref "plain_var") rewrittenIdent
+
+  -- 3. Optional names, optional values, specification, and subfederation coexist
+  --    cleanly with WholeCaptureExtent NaturalLiteral in scope.
+  let optNameExpr = DependentArgument
+        (IdentifierExpressionBody (OptionalType (asciiString "a"))) (Just (ref "Nat"))
+      optValExpr = OptionalType (ref "Nat")
+      specExpr = MapSpecification (ref "42") (ref "Nat")
+      revSpecExpr = ReverseMapSpecification (ref "Nat") (ref "42")
+  mapM_ (\expr ->
+    case rewriteStandaloneSyntax syntaxEvaluator scopeWithNatLit expr of
+      Right _ -> pure ()
+      Left failure -> assertFailure ("unexpected NaturalLiteral rejection on " <> show expr <> ": " <> show failure))
+    [optNameExpr, optValExpr, specExpr, revSpecExpr]
+
+  -- 4. Non-string WholeCaptureExtent rule (`%(Nat)`): matches positive `7` and
+  --    skips non-matching `"not_a_nat"` without recording a CandidateRejection.
+  let natWholeRule = DependentDeclaration
+        (IdentifierExpressionBody (testStringTemplate [TemplateInterpolation (ref "Nat")]))
+        [DeclarationRule]
+        (natural 99)
+      scopeWithNatWhole = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "Nat" natType
+        , sourceDependentDeclarationBinding natWholeRule
+        ]
+        hostScope
+  matchedNat <- either (fail . show) pure
+    (rewriteStandaloneSyntax syntaxEvaluator scopeWithNatWhole (natural 7))
+  case matchedNat of
+    DeclarationBranchApplication _ [arg] ->
+      assertEqual "non-string whole-capture rule matches positive Nat" (natural 7) arg
+    other -> assertFailure ("expected non-string whole-capture match on 7, got: " <> show other)
+  skippedStr <- either (fail . show) pure
+    (rewriteStandaloneSyntax syntaxEvaluator scopeWithNatWhole (asciiString "not_a_nat"))
+  assertEqual "non-string whole-capture rule skips non-matching string without rejection"
+    (asciiString "not_a_nat") skippedStr
+
+testComparisonOperandsEvaluatedAndWoken :: IO ()
+testComparisonOperandsEvaluatedAndWoken = do
+  boolType <- either (fail . show) pure booleanTypeValue
+  let trueVal = booleanValue True
+      checkRule = DependentDeclaration
+        (IdentifierExpressionBody
+          (testStringTemplate [templateLiteral "expect_true ", TemplateInterpolation (ref "TrueOnly")]))
+        [DeclarationRule]
+        (natural 1)
+      baseScope = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "Bool" boolType
+        , evaluatedDependentDeclaration "TrueOnly" trueVal
+        , sourceDependentDeclarationBinding checkRule
+        ]
+        hostScope
+
+  -- 1. Concrete comparison `0 == 0` evaluates directly to concrete `true`
+  --    (matching `TrueOnly`, not merely `Bool`), while `0 == 1` refutes `TrueOnly`.
+  matched <- either (fail . show) pure
+    (rewriteStandaloneSyntax syntaxEvaluator baseScope
+      (UnresolvedApplication [ref "expect_true", SyntaxBoundary (Equality (natural 0) (natural 0))]))
+  case matched of
+    DeclarationBranchApplication _ [Equality (EllipsisNatural 0) (EllipsisNatural 0)] -> pure ()
+    other -> assertFailure ("expected concrete 0 == 0 to satisfy TrueOnly, got: " <> show other)
+  case rewriteStandaloneSyntax syntaxEvaluator baseScope
+      (UnresolvedApplication [ref "expect_true", SyntaxBoundary (Equality (natural 0) (natural 1))]) of
+    Left (RejectedSyntaxCandidates _) -> pure ()
+    other -> assertFailure ("expected concrete 0 == 1 to be refuted by TrueOnly, got: " <> show other)
+
+  -- 2. Forward-blocked comparison `missing_let == 0` suspends on UnknownIdentifier
+  --    and wakes when a later `let missing_let := 0` is published.
+  let blockExpr = AtlasMap
+        [ UnresolvedApplication [ref "expect_true", SyntaxBoundary (Equality (ref "missing_let") (natural 0))]
+        , DeclarationExpression (DependentDeclaration
+            (literalIdentifierExpression (SimpleIdentifierString "missing_let"))
+            [DeclarationLet]
+            (natural 0))
+        ]
+  woken <- either (fail . show) pure
+    (rewriteStandaloneSyntax syntaxEvaluator baseScope blockExpr)
+  case woken of
+    AtlasMap [DeclarationBranchApplication _ [Equality (IdentifierReference (SimpleIdentifierString "missing_let")) (EllipsisNatural 0)], _] ->
+      pure ()
+    other -> assertFailure ("expected forward-blocked comparison to wake on later let, got: " <> show other)
 
 -- ---------------------------------------------------------------------------
 -- Shared rewrite stack test fixtures

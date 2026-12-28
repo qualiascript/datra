@@ -13,6 +13,7 @@ module SyntaxRewriting.Stack.ContainerEngine
 
 import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
+import Data.Sequence qualified as Seq
 import DatraLanguage.AST (Expression)
 import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
 import DatraTypes.Scope (DeclarationOccurrence, Scope)
@@ -37,6 +38,7 @@ import SyntaxRewriting.Stack.Types
   ( ContainerFrame (..)
   , ContainerRightSlot (..)
   , ContainerSlot (..)
+  , ContainerSlotIndex
   , ContainerSpec (..)
   , ContainerStep (..)
   , FinalizeMode (..)
@@ -46,7 +48,6 @@ import SyntaxRewriting.Stack.Types
   , ParentFrame (FrameContainer)
   , RewriteTree (..)
   , SlotCursor (..)
-  , SlotDeferredWork (..)
   , SlotPublication (..)
   , SlotSpliceability (..)
   , StackFrames (..)
@@ -73,7 +74,8 @@ enterContainer
   -> StackM ContainerStep
 enterContainer spec outerEnv maybeOcc rejections ((firstSplice, firstExpr) : restTodo) frames = do
   slotOcc <- if containerSlotCanPublish spec zeroSlot then Just <$> freshOccurrence else pure Nothing
-  let firstScope = containerBuildScopePlan spec outerEnv [] zeroSlot
+  let (plan, _) = containerAnalyzeSlots spec outerEnv []
+      firstScope = plan zeroSlot
       cf = ContainerFrame
         { cfSpec = spec
         , cfScope = outerEnv
@@ -81,7 +83,7 @@ enterContainer spec outerEnv maybeOcc rejections ((firstSplice, firstExpr) : res
         , cfRejections = rejections
         , cfLeftRev = []
         , cfCurrentSplice = firstSplice
-        , cfCurrentDeferred = []
+        , cfCurrentDeferred = Seq.empty
         , cfRight = [PendingSlot s e | (s, e) <- restTodo]
         , cfPendingWakes = []
         }
@@ -139,33 +141,37 @@ returnToTarget cf tree target = do
         ReadyTree outcome _ -> containerSlotBindings spec eval focusScope outcome
         SuspendedTree _ -> []
       slot = ContainerSlot (cfCurrentSplice cf) tree bindings (cfCurrentDeferred cf)
-      nextLeftRev = slot : cfLeftRev cf
-      newWakes = case tree of
-        ReadyTree {} | containerSlotCanPublish spec focusIdx ->
-          let allVisited = reverse nextLeftRev <> [s | VisitedSlot s <- cfRight cf]
-          in [ FrameWake pub zeroSlot
-             | (ownerIdx, pub) <- containerAllPublications spec (cfScope cf) allVisited
-             , ownerIdx == focusIdx
-             ]
-        _ -> []
-      updated = cf
-        { cfLeftRev = nextLeftRev
-        , cfPendingWakes = cfPendingWakes cf <> newWakes
-        }
-  processContainerWakes updated target
+      updated = cf { cfLeftRev = slot : cfLeftRev cf }
+      publishedFocus = case tree of
+        ReadyTree {} | containerSlotCanPublish spec focusIdx -> Just focusIdx
+        _ -> Nothing
+  processContainerWakesWith publishedFocus updated target
 
 processContainerWakes :: ContainerFrame -> FrameReturnTarget -> StackM ContainerStep
-processContainerWakes cf target =
+processContainerWakes = processContainerWakesWith Nothing
+
+processContainerWakesWith
+  :: Maybe ContainerSlotIndex
+  -> ContainerFrame
+  -> FrameReturnTarget
+  -> StackM ContainerStep
+processContainerWakesWith maybePublishedFocus cf target =
   let spec = cfSpec cf
-      (allVisited, leftCursors, rightCursors, leadingRightVisited, tailRight) =
+      (publications, leftCursors, rightCursors, leadingRightVisited, tailRight) =
         containerSlotCursorsSplit spec (cfScope cf) (cfLeftRev cf) (cfRight cf)
       hasDeferredVisited = any isVisitedRightSlot tailRight
       allLeftRev = reverse leadingRightVisited <> cfLeftRev cf
       nextDeferredStart = currentSlotIndex allLeftRev
       localPubMap = Map.fromList
-        [ (slotPublicationId pub, pub)
-        | (_, pub) <- containerAllPublications spec (cfScope cf) allVisited
-        ]
+        [(slotPublicationId pub, pub) | (_, pub) <- publications]
+      newWakes = case maybePublishedFocus of
+        Nothing -> []
+        Just focusIdx ->
+          [ FrameWake pub zeroSlot
+          | (ownerIdx, pub) <- publications
+          , ownerIdx == focusIdx
+          ]
+      allWakes = cfPendingWakes cf <> newWakes
       allCursors = leftCursors <> rightCursors
       finishWakes deferredRev =
         let normalized = cf
@@ -174,7 +180,7 @@ processContainerWakes cf target =
               , cfPendingWakes = reverse deferredRev
               }
         in advanceContainer normalized target
-  in case cfPendingWakes cf of
+  in case allWakes of
     [] -> finishWakes []
     wakes ->
       let go deferredRev [] = finishWakes deferredRev
@@ -228,7 +234,7 @@ advanceContainer cf target = case cfRight cf of
     let nextScope = slotScopeForFocus spec (cfScope cf) (cfLeftRev cf) laterRight
         nextCF = cf
           { cfCurrentSplice = nextSplice
-          , cfCurrentDeferred = []
+          , cfCurrentDeferred = Seq.empty
           , cfRight = laterRight
           }
     pure (ContainerContinue (ResumeEval nextScope nextExpr slotOcc) (resumeTarget target [] nextCF))
@@ -263,10 +269,5 @@ finalizeNormalContainer cf allSlots restFrames = do
         | otherwise = FinalizeSpeculating
   (readyTree, extraDeferred) <- containerFinalize (cfSpec cf) mode
     (cfScope cf) (cfOccurrence cf) (cfRejections cf) allSlots
-  let attachDeferred sf deferred = case deferred of
-        DeferredSequenceAdmission _ effects ->
-          recordSpeculatedWork (`DeferredSequenceAdmission` effects) sf
-        DeferredCandidate _ selected ->
-          recordSpeculatedWork (`DeferredCandidate` selected) sf
-      nextFrames = foldl' attachDeferred restFrames extraDeferred
+  let nextFrames = foldl' (flip recordSpeculatedWork) restFrames extraDeferred
   pure (ContainerContinue (ResumeTree readyTree) nextFrames)

@@ -15,6 +15,7 @@ module SyntaxRewriting.Stack.Container
   , containerHasOtherPublishingSlot
   ) where
 
+import Data.Sequence qualified as Seq
 import DatraLanguage.AST (Expression (Skip))
 import DatraLanguage.Cursor (Zipper (..), zipperPositionsFrom)
 import DatraLanguage.SlotIndex (advanceSlot, indexedSlots, nextSlot, zeroSlot)
@@ -31,6 +32,7 @@ import SyntaxRewriting.Stack.Types
   , FrameWake
   , RewriteTree (..)
   , SlotCursor (..)
+  , SlotPublication
   , SlotSpliceability (SlotOpaque)
   , treeIsSuspended
   )
@@ -63,11 +65,11 @@ focusPlaceholderSlot = ContainerSlot
   { slotSpliceability = SlotOpaque
   , slotTree = ReadyTree (ordinaryOutcome NoDeclarations NoSelection Skip) []
   , slotBindings = []
-  , slotDeferred = []
+  , slotDeferred = Seq.empty
   }
 
 -- | Compute the lexical scope for the slot at @leftRev@'s focus between
--- @leftRev@ and @rightSlots@ using 'containerBuildScopePlan'.
+-- @leftRev@ and @rightSlots@ using 'containerAnalyzeSlots'.
 slotScopeForFocus
   :: ContainerSpec
   -> Scope
@@ -77,7 +79,7 @@ slotScopeForFocus
 slotScopeForFocus spec baseScope leftRev rightSlots =
   let focusIdx = currentSlotIndex leftRev
       allSlots = reverse leftRev <> (focusPlaceholderSlot : visitedRightSlots rightSlots)
-      plan = containerBuildScopePlan spec baseScope allSlots
+      (plan, _) = containerAnalyzeSlots spec baseScope allSlots
   in plan focusIdx
 
 rebaseContainerFrame :: Scope -> ContainerFrame -> (ContainerFrame, Scope)
@@ -95,7 +97,7 @@ traverseContainerSlots
   -> (ContainerSlotIndex -> Scope -> ContainerSlot -> m (ContainerSlot, a))
   -> m ([ContainerSlot], [a])
 traverseContainerSlots spec baseScope slots visit = do
-  let plan = containerBuildScopePlan spec baseScope slots
+  let (plan, _) = containerAnalyzeSlots spec baseScope slots
   results <- traverse (\(idx, slot) -> visit idx (plan idx) slot) (indexedSlots slots)
   pure (unzip results)
 
@@ -117,24 +119,24 @@ buildCursors plan startIdx trailing initialLeftRev slots =
       zip3 (iterate nextSlot startIdx) (zipperPositionsFrom initialLeftRev slots) (suffixTails trailing slots)
   ]
 
--- | Split a container's slots around its focus into all visited slots,
--- left/leading-right visited cursors (with one O(n) 'SlotScopePlan'),
+-- | Split a container's slots around its focus into all publications (tied
+-- once), left/leading-right visited cursors (with one O(n) 'SlotScopePlan'),
 -- leading visited right slots, and the remaining right suffix.
 containerSlotCursorsSplit
   :: ContainerSpec
   -> Scope
   -> [ContainerSlot]
   -> [ContainerRightSlot]
-  -> ([ContainerSlot], [SlotCursor], [SlotCursor], [ContainerSlot], [ContainerRightSlot])
+  -> ([(ContainerSlotIndex, SlotPublication)], [SlotCursor], [SlotCursor], [ContainerSlot], [ContainerRightSlot])
 containerSlotCursorsSplit spec baseScope leftRev rightSlots =
   let leftSlots = reverse leftRev
       (leadingRightVisited, tailRight) = splitLeadingVisited rightSlots
       allVisited = leftSlots <> visitedRightSlots rightSlots
-      plan = containerBuildScopePlan spec baseScope allVisited
+      (plan, publications) = containerAnalyzeSlots spec baseScope allVisited
       leftCursors = buildCursors plan zeroSlot rightSlots [] leftSlots
       rightStart = currentSlotIndex leftRev
       rightCursors = buildCursors plan rightStart tailRight leftRev leadingRightVisited
-  in (allVisited, leftCursors, rightCursors, leadingRightVisited, tailRight)
+  in (publications, leftCursors, rightCursors, leadingRightVisited, tailRight)
 
 -- | Pure zipper generator over all slots of a container using one O(n) 'SlotScopePlan'.
 containerSlotCursors :: ContainerSpec -> Scope -> [ContainerSlot] -> [SlotCursor]

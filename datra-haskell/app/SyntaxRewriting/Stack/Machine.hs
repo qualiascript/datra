@@ -3,12 +3,13 @@
 -- Delegates all AST container classification to 'SyntaxRewriting.Containers'
 -- and all multi-slot container stepping/waking/splicing to
 -- 'SyntaxRewriting.Stack.ContainerEngine'; knows nothing about Datra
--- declarations or modifiers.
+-- declarations, modifiers, or sequence kinds.
 module SyntaxRewriting.Stack.Machine
   ( runStack
   ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Sequence qualified as Seq
 import DatraLanguage.AST
   ( Expression (..)
   , SimpleIdentifierString (..)
@@ -41,13 +42,9 @@ import SyntaxRewriting.Candidates
   )
 import SyntaxRewriting.Containers
   ( ExpressionContainerPlan (..)
-  , SequenceKind
   , classifyExpressionContainer
   , finalizeOrdinaryShape
-  , mapSequenceContainerSpec
-  , sequenceContainerSpec
-  , sequenceEmptyExpression
-  , sequenceSlotEntry
+  , lineSequenceContainer
   )
 import SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
@@ -85,10 +82,12 @@ import SyntaxRewriting.Stack.Types
   , BlockedCaptureTarget (..)
   , ContainerFrame (..)
   , ContainerRightSlot (PendingSlot)
+  , ContainerSpec
   , ContainerStep (..)
   , FrameReturnTarget (ReturnNormal)
   , HeldCandidate (..)
   , HeldCandidateStage (..)
+  , heldCandidateChildRejections
   , HeldPhrase (..)
   , HoldPhrasePolicy (..)
   , ParentFrame (..)
@@ -312,16 +311,16 @@ commitMatchSequence preEnv candidateEnv expr maybeOcc rejections selected prefix
               (pushFrame (FrameSingle (CandidateEnvFrame preEnv (selectedContinuation selected))) spliced)
     Nothing -> do
       slot0Occ <- freshOccurrence
-      let (afterSplice, afterExpr) = sequenceSlotEntry after
+      let (spec, trailingSlots) = lineSequenceContainer PrefixSelection [after]
           seqFrame = ContainerFrame
-            { cfSpec = mapSequenceContainerSpec PrefixSelection
+            { cfSpec = spec
             , cfScope = preEnv
             , cfOccurrence = maybeOcc
             , cfRejections = rejections
             , cfLeftRev = []
             , cfCurrentSplice = SlotSpliceable
-            , cfCurrentDeferred = []
-            , cfRight = [PendingSlot afterSplice afterExpr]
+            , cfCurrentDeferred = Seq.empty
+            , cfRight = [PendingSlot s e | (s, e) <- trailingSlots]
             , cfPendingWakes = []
             }
           withSeq = pushFrame (FrameContainer seqFrame) frames
@@ -404,8 +403,8 @@ enterLineSplit env maybeOcc rejections before after frames =
     Just (splicedCF, outerFrames) ->
       evalExpr env before maybeOcc (pushFrame (FrameContainer splicedCF) outerFrames)
     Nothing ->
-      runContainerStep (enterContainer (mapSequenceContainerSpec NoSelection) env maybeOcc rejections
-        (map sequenceSlotEntry [before, after]) frames)
+      let (spec, entries) = lineSequenceContainer NoSelection [before, after]
+      in runContainerStep (enterContainer spec env maybeOcc rejections entries frames)
 
 continueApplication
   :: Scope
@@ -477,34 +476,34 @@ enterChildren env expr maybeOcc rejections frames = do
       bodyIdent <- freshIdentity
       let frame = ScopedSourceFrame env bodyExpr maybeOcc rejections bodyIdent
       evalExpr env sourceExpr Nothing (pushFrame (FrameSingle frame) frames)
-    SpliceableSequence seqKind entries ->
-      enterUngroupedSequence seqKind env maybeOcc rejections entries frames
+    SpliceableContainer spec emptyExpr entries ->
+      enterSpliceableContainer spec emptyExpr env maybeOcc rejections entries frames
     MultiSlotContainer spec children ->
       runContainerStep (enterContainer spec env maybeOcc rejections children frames)
 
-enterUngroupedSequence
-  :: SequenceKind
+enterSpliceableContainer
+  :: ContainerSpec
+  -> Expression
   -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
-  -> [Expression]
+  -> [(SlotSpliceability, Expression)]
   -> StackFrames
   -> StackM StackResult
-enterUngroupedSequence seqKind env maybeOcc rejections entries frames =
+enterSpliceableContainer spec emptyExpr env maybeOcc rejections entries frames =
   case entries of
     []
       | Just (splicedCF, outerFrames) <- trySpliceIntoContainer rejections Nothing [] frames ->
           runContainerStep (processContainerWakes splicedCF (ReturnNormal outerFrames))
       | otherwise -> do
-          outcome <- liftEither (finalizeOrdinaryWith NoDeclarations NoSelection (sequenceEmptyExpression seqKind))
+          outcome <- liftEither (finalizeOrdinaryWith NoDeclarations NoSelection emptyExpr)
           returnTree (ReadyTree outcome rejections) frames
-    firstEntry : restEntries
+    (_, firstEntry) : restEntries
       | Just (splicedCF, outerFrames) <-
-          trySpliceIntoContainer rejections (Just firstEntry) restEntries frames ->
+          trySpliceIntoContainer rejections (Just firstEntry) (map snd restEntries) frames ->
           evalExpr env firstEntry maybeOcc (pushFrame (FrameContainer splicedCF) outerFrames)
     _ ->
-      runContainerStep (enterContainer (sequenceContainerSpec seqKind NoSelection) env maybeOcc rejections
-        (map sequenceSlotEntry entries) frames)
+      runContainerStep (enterContainer spec env maybeOcc rejections entries frames)
 
 -- ---------------------------------------------------------------------------
 -- Leaf finalization & returning up the zipper stack

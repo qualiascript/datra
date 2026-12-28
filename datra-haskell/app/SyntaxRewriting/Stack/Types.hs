@@ -49,6 +49,7 @@ module SyntaxRewriting.Stack.Types
   ) where
 
 import Data.List.NonEmpty (NonEmpty)
+import Data.Sequence (Seq, (|>))
 import DatraLanguage.AST (Expression)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure)
 import DatraLanguage.SlotIndex (SlotIndex)
@@ -126,17 +127,17 @@ data ContainerSpeculation = ContainerSpeculation
 
 -- | Complete domain-agnostic behavioral contract for one multi-slot container.
 data ContainerSpec = ContainerSpec
-  { containerBuildScopePlan :: Scope -> [ContainerSlot] -> SlotScopePlan
+  { containerAnalyzeSlots :: Scope -> [ContainerSlot] -> (SlotScopePlan, [(ContainerSlotIndex, SlotPublication)])
   , containerSlotCanPublish :: ContainerSlotIndex -> Bool
   , containerSlotBindings :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, InterpretedValue)]
-  , containerAllPublications :: Scope -> [ContainerSlot] -> [(ContainerSlotIndex, SlotPublication)]
+  , containerProvisionalPublications :: DeclarationOccurrence -> [SlotPublication]
   , containerFinalize
       :: FinalizeMode
       -> Scope
       -> Maybe DeclarationOccurrence
       -> [CandidateRejection]
       -> [ContainerSlot]
-      -> StackM (RewriteTree, [SlotDeferredWork])
+      -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork])
   , containerSpeculation :: Maybe ContainerSpeculation
   , containerLineSplice :: Maybe LineSplicePolicy
   }
@@ -200,7 +201,7 @@ data ContainerSlot = ContainerSlot
   { slotSpliceability :: !SlotSpliceability
   , slotTree :: !RewriteTree
   , slotBindings :: [(BinderName, InterpretedValue)]
-  , slotDeferred :: [SlotDeferredWork]
+  , slotDeferred :: Seq SlotDeferredWork
   }
 
 data HoldPhrasePolicy
@@ -239,7 +240,7 @@ isVisitedRightSlot VisitedSlot {} = True
 isVisitedRightSlot PendingSlot {} = False
 
 -- | Zipper frame for an in-progress multi-slot container. Carries no cached
--- slot scope; slot scopes are computed on demand from 'containerBuildScopePlan'.
+-- slot scope; slot scopes are computed on demand from 'containerAnalyzeSlots'.
 data ContainerFrame = ContainerFrame
   { cfSpec :: ContainerSpec
   , cfScope :: Scope
@@ -247,7 +248,7 @@ data ContainerFrame = ContainerFrame
   , cfRejections :: [CandidateRejection]
   , cfLeftRev :: [ContainerSlot]
   , cfCurrentSplice :: !SlotSpliceability
-  , cfCurrentDeferred :: [SlotDeferredWork]
+  , cfCurrentDeferred :: Seq SlotDeferredWork
   , cfRight :: [ContainerRightSlot]
   , cfPendingWakes :: [FrameWake]
   }
@@ -295,7 +296,7 @@ recordSpeculatedWork mkWork sf = case sfRoot sf of
   NormalRoot -> sf
   SpeculateRoot specCF ->
     let deferred = mkWork (sfFrames sf)
-        updated = specCF { cfCurrentDeferred = cfCurrentDeferred specCF <> [deferred] }
+        updated = specCF { cfCurrentDeferred = cfCurrentDeferred specCF |> deferred }
     in sf { sfRoot = SpeculateRoot updated }
 
 data FrameReturnTarget

@@ -67,7 +67,6 @@ import SyntaxRewriting.Types
   ( CandidateRejection
   , CandidateSearchPurpose (..)
   , MissingDeclaration (..)
-  , RewriteOutcome (..)
   , StructuralCandidate (..)
   , candidateContinuationScope
   , candidateSearchPurpose
