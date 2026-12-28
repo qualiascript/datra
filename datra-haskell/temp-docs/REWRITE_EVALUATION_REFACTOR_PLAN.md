@@ -2,7 +2,6 @@
 
 This document specifies the architectural guardrails, open baseline test failures, and upcoming PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
-- **Part 1 (`PR 1A` – `PR 1B`)**: Parser/canonical-parser & standalone semantic/IO/diagnostic fixes (`PR 1A`), and domain-agnostic rewrite stack (`ContainerSpec` / `SlotPublication`), `Stack/Machine.hs` split, and `WholeCaptureExtent` separation (`PR 1B`) — decoupling the stack machine from declarations before Part 2.
 - **Part 2 (`PR 2A` – `PR 2B`)**: Singleton-RHS rule flip (`a : b` rejects singleton `b`; `a := b` for singletons, `PR 2A`, provisional), and **standalone declaration unification** (`DependentDeclaration` with expression-typed optional identifier heads, regular bidirectional `it`, `def`-guarded typed block declarations, uniform subtype-based shadowing consistency, and sum-typed scope/value cleanup, `PR 2B`).
 - **Part 3 (`PR 3A` – `PR 3C`)**: Generic scoping, `Map`-backed overload/binding tables & `^T` protection (`PR 3A`), lean `ClosureContext` removing `ClosureSelf`, `DefinitionReference`, and `selfRecursive` (`PR 3B`), and shared AST/scope authorities for `Inverse` & `Recursion` (`PR 3C`).
 - **Part 4 (`PR 4A` – `PR 4C`)**: Unified `EvalM`, acyclic `Declaration`/`Function`/`Scope` splits & `ScopeProtection` cleanup (`PR 4A`), per-scope lazy `DeclarationEvaluationMemo` (`PR 4B`, Issue 3), and unified parse/rewrite pipeline (`Interpreting/Rewrite.hs`) & outer IO/CLI monads (`PR 4C`).
@@ -105,83 +104,9 @@ Every PR must preserve the following invariants and boundaries:
 
 ## Open Baseline Test Failures
 
-1. **`NaturalLiteral` `WholeCaptureExtent` rejection during `std.datra` syntax rewriting — resolved in `PR 1B`**:
-   - **Symptom**: `std.datra`-parsed expressions fail with `RejectedSyntaxCandidates [CandidateRejectionReport { rejectedCandidateExpected = Just (Right "NaturalLiteral"), rejectedCandidateReason = RequiredChildExhausted, ... }]`. (Note: `std.datra` tests exercising unimplemented host rule hooks such as `if` remain separately blocked on those hooks.)
-   - **Mechanism**: `libs/std.datra` defines `def $"%(Datra.NaturalLiteral)" := ...` (`WholeCaptureExtent`). `StringInterpolation/Matching.hs` matches it against every AST node, `SyntaxRewriting/Capture.hs` returns `CaptureRejected` for non-`IdentifierReference` nodes, and `SyntaxRewriting/Admission.hs` (`filterFallbackRejectionsAndBlocked`) only filters fallback rejections on `UnresolvedApplication` of length $\ge 2$ (while `enterSequence []` and `finalizeSequenceTree` bypass it). Single-node root expressions fail rewriting, and non-empty `rejections` forces `finalizeNodeEffects` to invoke `observeSemantic` eagerly on every non-numeral AST node.
-2. **Positional indexing and rendering of `this` (`this[i]` / `yield this`) — deferred post-Part-4 follow-up**:
+1. **Positional indexing and rendering of `this` (`this[i]` / `yield this`) — deferred post-Part-4 follow-up**:
    - **Symptom**: `StandardLibraryTests.hs:31–33` (`do x := 7; yield this` -> `"x : 7"`, `do def x := 7; yield this[0][2]` -> `"$def"`) and `ScopeTests.hs:228–236` (`this[y-x][1]` -> `"3"`, `this[y-x][0]` -> `"\"y\""`) fail independently of `WholeCaptureExtent`.
    - **Mechanism**: `dependentDeclarationFamilyValue` (`app/Evaluation/Scope.hs`) wraps `emptyAtlasMap` so constructing `this` stays lazy, `Declaration/Projection.hs` yields raw values rather than `(name : value)` / modifier tuples, and `Evaluation.Presentation` has no presentation for `this` / declaration-family map values. Track and restore separately after `PR 4C` without sacrificing lazy `this` construction.
-
----
-
-## Part 1 — Parser Fixes & Abstract Rewrite Stack (Foundation Before Declaration Unification)
-
-### PR 1A — Parser, Canonical Parser & Standalone Bug Fixes
-1. **Critical parser regression (`app/Parsing.hs`)**: Restore `notFollowedBy (try dependentArgumentStart)` in `assignmentEitherExpressionWith` so `False := 0 | True := 1` parses as `(False := 0) | (True := 1)` instead of `False := (0 | (True := 1))` (retaining `eitherExpressionWithOperator`).
-2. **Reverse-specification parsing (`app/Parsing.hs`)**: Fix `reverseSpecificationAfter` to emit `ReverseMapSpecification target source` and parse `source <- parenthesizedOrReverse`.
-3. **Canonical parser digit-prefixed identifier lexing (`app/CanonicalParsing.hs`)**: Add `notFollowedBy (satisfy isIdentifierCharacter)` after `Lexer.decimal` in `astAtomicExpressionToken` so `0abc` is not split into `0` + `abc`.
-4. **Block specification & infinite-endpoint range subfederation (`src/DatraTypes/Evaluation/TypeFamily.hs`, `Evaluation/Specification/Subfederation.hs`)**: Share `specifyByDecision` across `ExpressionBlock` and `DeclarationExpression` so `specifyExpressionBlock` returns `Right source`; check `interpretedIntegerRangeDescription` against `RangePrimitive` / `EitherForm` targets before splitting `EitherForm` on `source`.
-5. **Opaque `SlotIndex`-based `EvaluationIdentity` (`src/DatraTypes/EvaluationIdentity.hs`, `src/DatraLanguage/SlotIndex.hs`, `app/Evaluation/*`, `app/SyntaxRewriting/Stack/*`)**: Make `EvaluationIdentity` opaque over `[SlotIndex EvaluationSlotTag]` with `IdentityFork ((:&))`, `forkIdentities`, `slotEvaluationIdentity`, and `indexedEvaluationIdentities`; unify `DeclarationOccurrence`, `scopeNextDeclarationSlot`, `CaptureSlot`, `BlockEntrySlot`, and `RewriteOwnerSlot` on `SlotIndex`; derive per-declaration identities from `occurrenceEvaluationIdentity` and rewrite-time identities from `StackM.freshIdentity`, deleting `childEvaluationIdentity`, `scopeChildEvaluationIdentity`, and all manual integer child offsets.
-6. **Strict file IO & local-over-bundled module precedence (`app/LibraryFiles.hs`, `app/ModuleInputs.hs`, `app/cli/Main.hs`)**: Replace lazy `readFile` inside `try` with `System.IO.readFile'`; in `resolveModuleInput`, check `resolveFileModule` before `bundledLibrary`, falling back only when the local path does not exist (preserving permission errors and missing-local-path diagnostics).
-7. **CLI diagnostics & locale (`app/cli/Main.hs`)**: Route all 3 `canonicalValueTextInScope` failures (`Build`, `Evaluate`, `InterpretAst`) through `diagnosticOrFail` instead of `show`; wire `localeOption` into `GenerateAst`; ignore `/dev/null` in `errorPathFor`.
-8. **Localization fixes (`src/DatraLanguage/Diagnostics/Locales/`)**: Translate Romanian `valueKind FunctionValueKind = "funcție"`; render `LookupRequiresString` via `valueKind kind` in both English and Romanian.
-
-### PR 1B — Unified `StringTemplate`, Single-Place Literal Shortcut, Single Evaluator (`Syntax.hs`), Abstract Rewrite Stack (`ContainerSpec` / `SlotPublication`), `Stack/Machine.hs` Split & `WholeCaptureExtent` Separation
-- **Unified `NonEmptyDatraString`-backed `StringTemplate` & single-place literal shortcut (`DatraLanguage.StringTemplate`, `DatraLanguage.AST`, `DatraTypes.Lookup`, `DatraTypes.Evaluation.Identifier`, `Evaluation.Expression.StringTemplate`, `Evaluation.Expression.Lookup`, `Evaluation.Identifier`, `Evaluation.Scope`)**:
-  - `StringTemplateBody expression` holds `!(Maybe NonEmptyDatraString)` and `![(expression, Maybe NonEmptyDatraString)]` (`TemplateLiteral !NonEmptyDatraString`), making `stringTemplateBodyFromSegments` total and deleting `Expression.AsciiStringLiteral`. Plain quoted strings (`"hello"`, `""`) are 0-interpolation `StringTemplate`s, preserving canonical AST and surface rendering while validating Datra bytes once at parse/construction time.
-  - Delete `literalIdentifierName` (`DatraLanguage.AST`) and `simpleIdentifierNameLang` (`DatraTypes.Evaluation.Identifier`), remove the AST-level literal shortcut from `evaluateStaticIdentifierName` and `app/Evaluation/Identifier.hs`, and store `lookupKeyFieldName`/`lookupValueFieldName` once as `Strings.NonEmptyDatraString` in `DatraTypes.Lookup` — leaving `NonEmptyLangSingle !NonEmptyDatraString` inside `DatraTypes.Strings.Internal.Lang` as the sole single-literal fast path in the compiler.
-  - Replace raw `String` in `SyntaxRewriting/` and `Evaluation/Scope.hs`: change `MissingDeclaration` to `newtype MissingDeclaration = MissingDeclaration Strings.NonEmptyDatraString` (validated once at the `UnknownIdentifier` boundary in `Observe.hs` via `Strings.nonEmptyFromText`, immediately refuting empty/non-ASCII names), delete `DeclarationDemand` in favor of direct short-circuiting `subtreeMatchesWake` / `frameMatchesWake` predicates, update `identifierHeadAcceptsName` and `declarationAcceptsName` in `Evaluation/Scope.hs` to accept `Strings.NonEmptyDatraString` directly, and avoid re-parsing `name` in `SyntaxRewriting/Capture.hs` by building the identifier expression directly from the validated `NonEmptyDatraString`.
-- **Unify rewrite-time observation with `evaluateExpressionInScope` (`Evaluation/Syntax.hs`) & opaque non-self-probing `ResolutionStack` (`DatraTypes/Evaluation.hs`, `Evaluation/Declaration.hs`)**:
-  - Delete `syntaxExpressionType`, `isComparisonExpression`, and the `invocationCapture` undo hack in `Evaluation/Syntax.hs` so `observeSyntaxExpression = evaluateExpressionInScope` and every `ValueCapture` carries a genuine evaluated value (never hiding `UnknownIdentifier` blockers or operand type errors inside comparisons).
-  - Replace raw `type ResolutionStack = [DeclarationSeed]` with an opaque `ResolutionStack` (`Map DeclarationOccurrence` lazy seeds + `Set DeclarationOccurrence` active head resolutions: `emptyResolutionStack`, `nullResolutionStack`, `withDeclarationSeed`, `withDeclarationHeadResolution`, `declarationOccurrenceSeed`, `isResolvingDeclarationHead`). Have `evaluateDeclarationSchemaFor` push via `withDeclarationHeadResolution` and have `selectDeclarationName` return `Right Nothing` when `isResolvingDeclarationHead occ resolving`, eliminating self-probing head cycles across both unchecked and admitted mutual-`let` frames while preserving pairwise overlap checks and encapsulating `ResolutionStack` inside `Evaluation.*`.
-- **Abstract the stack engine away from declarations (`SyntaxRewriting/Containers.hs`, `Stack/Types.hs`, `Stack/Container.hs`, `Stack/ContainerEngine.hs`, `Stack/Machine.hs`, `Stack/Suspend.hs`, `Stack/Speculate.hs`)**:
-  - Replace hard-coded `SequenceContainer` / `PlainContainer`, `ChildScopeRule`, `ContainerSlotKind`, `WakeVisibility`, `WakeScanScope`, `LocalFrameWake`/`InheritedOuterWake`, `containerPublishes`, `slotCanPublish`, `containerPropagatesNamedBindings`, and `suspendedSlotDeclaration` with one domain-agnostic `ContainerSpec` + `SlotPublication` + unified `FrameWake` algebra:
-    ```haskell
-    data ContainerSlotTag
-    type ContainerSlotIndex = SlotIndex ContainerSlotTag
-    type SlotScopePlan = ContainerSlotIndex -> Scope
-
-    data SlotPublication = SlotPublication
-      { slotPublicationId :: !DeclarationOccurrence
-      , slotPublicationBinding :: !ScopedDependentDeclaration
-      , slotPublicationVisibleTo :: ContainerSlotIndex -> Bool
-      }
-
-    data FrameWake = FrameWake
-      { frameWakePublication :: !SlotPublication
-      , frameWakeStartSlot :: !ContainerSlotIndex
-      }
-
-    data ContainerSpeculation = ContainerSpeculation
-      { speculateProvisionalPublications
-          :: DeclarationOccurrence -> ContainerSlotIndex -> SuspendedNode -> [SlotPublication]
-      , speculateRefreshSlot
-          :: DeclarationOccurrence -> ContainerSlot -> [SelectedCandidate] -> Maybe ContainerSlot
-      , speculateAdmitDeferred
-          :: SyntaxEvaluator -> Scope -> SlotDeferredWork -> Either SyntaxRewriteFailure ()
-      }
-
-    data ContainerSpec = ContainerSpec
-      { containerBuildScopePlan :: Scope -> [ContainerSlot] -> SlotScopePlan
-      , containerSlotCanPublish :: ContainerSlotIndex -> Bool
-      , containerSlotBindings :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, InterpretedValue)]
-      , containerSlotPublications :: Scope -> [ContainerSlot] -> ContainerSlotIndex -> [SlotPublication]
-      , containerFinalize :: Scope -> [CandidateRejection] -> [ContainerSlot] -> StackM RewriteTree
-      , containerSpeculation :: Maybe ContainerSpeculation
-      , containerLineSplice :: Maybe LineSplicePolicy
-      }
-    ```
-  - Move all AST-specific container rules (`classifyExpressionContainer`, `sequenceContainerSpec`, `namedPropagatingContainerSpec`, `maybeThenContainerSpec`, `plainContainerSpec`, and later `declarationContainerSpec` in `PR 2B`) into `SyntaxRewriting/Containers.hs` so `Stack/Machine.hs`, `Stack/Container.hs`, `Stack/ContainerEngine.hs`, `Stack/Suspend.hs`, `Stack/Speculate.hs`, and `Stack/Types.hs` have **zero** imports of `DependentDeclaration`, `dependentDeclarationIsLet`, `DeclarationExpression`, or `DeclarationModifier`.
-- **Split `Stack/Machine.hs`, fix `WholeCaptureExtent` (Baseline Failure #1) & make frame tying `O(n)`**:
-  - Split `Stack/Machine.hs` into expression/candidate stepping (`Stack/Machine.hs`) vs. monadic container stepping/waking/splicing (`Stack/ContainerEngine.hs`), keeping `Stack/Container.hs` pure and `O(n)` via precomputed `SlotScopePlan` (deleting cached `cfCurrentScope` and `cfCurrentKind` fields from `ContainerFrame`).
-  - Replace `O(n²)` `splitAt (length leftRev)` in `Evaluation/Scope/Frame.hs` (`tieFrameDeclarations` and `admitDeclarationFrame`) with an `O(n)` prefix + `scanr` forward-visible suffix helper (`frameVisibilitySlices`).
-  - Separate lexical `WholeCaptureExtent` non-match (`CandidateNotApplicableStep` / `CandidateNotApplicable`, driven structurally by `CaptureExtent` across both `Capture` and `decideCandidate` — no extra `CapturePreparation` constructor) from committed `ProperCaptureExtent` rejection (`CandidateRejected` / `CandidateRefuted`) across `Candidates.hs`, `Observe.hs`, and `Stack/Machine.hs`; move fallback rejection filtering (`filterFallbackRejectionsAndBlocked`) out of `SyntaxRewriting/Admission.hs` into `SyntaxRewriting/Diagnostics.hs`.
-  - Replace `StackMode` / `askMode` / `reverse frames` with `StackFrames { sfFrames :: [ParentFrame], sfRoot :: StackRoot }` (`NormalRoot | SpeculateRoot ContainerFrame`), making `(SpeculateContainerMode, [])` unrepresentable and deferred-work recording $O(1)$, and remove the `UnadmittedSequenceDeclarations` side-channel.
-- **Eliminate post-hoc mutation hazards, `O(n²)` appends & coroutine boilerplate in `SyntaxRewriting`**:
-  - Construct `SelectedCandidate` atomically via `selectCandidate` in `Observe.hs` (removing dummy `SemanticNotRequested` + `observeCandidateReturn`).
-  - Construct `CandidateRejectionDetails` with `causes` and `blockedPublication` upfront inside `Observe.hs` (`blockedPublicationFor` + `settleHeldRejection`) instead of patching fields across sites.
-  - Construct `RewriteOutcome` via `finalizeOrdinaryWith` rather than mutating fields after `finalizeOrdinary`.
-  - Use `Data.Sequence.Seq` for `CandidateContinuation`, `CandidateSearch`, and `CandidateState` accumulators (eliminating hand-rolled `*Rev` lists and $O(n^2)$ appends), and factor `CandidateM` onto a `deriving Functor` `CandidateRequest` (`AwaitChild` | `AwaitTerminal` | `AwaitBlockedTarget`) / `CandidateAwaiting` step type.
 
 ---
 
@@ -380,10 +305,6 @@ Every PR must preserve the following invariants and boundaries:
 
 ## Regression Tests & PR Checklist
 
-- [x] **PR 1A — Parser, Canonical Parser & Standalone Bug Fixes**
-  - `False := 0 | True := 1`, right-associative `(a) <~ (b) <~ (c)`, `0abc` canonical lexing, `specifyExpressionBlock`, infinite-endpoint `Range` subfederation, opaque `SlotIndex`-based `EvaluationIdentity` (`IdentityFork`, `occurrenceEvaluationIdentity`, `StackM.freshIdentity`), local-over-bundled precedence with permission errors, localized `LookupRequiresString`/`FunctionValueKind`, CLI `canonicalValueText` diagnostics & `--locale`.
-- [x] **PR 1B — Unified `StringTemplate`, Single-Place Literal Shortcut, Single Evaluator (`Syntax.hs`), Abstract Rewrite Stack (`ContainerSpec` / `SlotPublication`), `Stack/Machine.hs` Split & `WholeCaptureExtent`**
-  - Delete `Expression.AsciiStringLiteral` (0+ interpolation `NonEmptyDatraString`-backed `StringTemplateBody`), delete `literalIdentifierName` / `simpleIdentifierNameLang` (sole shortcut: `NonEmptyLangSingle` in `DatraTypes.Strings.Internal.Lang`), single `lookupKeyFieldName`/`lookupValueFieldName :: Strings.NonEmptyDatraString`, canonical `MissingDeclaration !Strings.NonEmptyDatraString` (zero raw `String`s in `SyntaxRewriting/`, delete `DeclarationDemand`, `NonEmptyDatraString` in `Scope.hs` and `Capture.hs`); delete `syntaxExpressionType`, `isComparisonExpression`, and `invocationCapture` so `observeSyntaxExpression = evaluateExpressionInScope`; opaque `ResolutionStack` (`Map` lazy seeds + `Set` active head resolutions) eliminating mutual-`let` wildcard-head self-probing while preserving overlap detection; domain-agnostic `Stack/Machine.hs`, `Stack/Container.hs`, `Stack/ContainerEngine.hs`, `Stack/Suspend.hs`, `Stack/Speculate.hs` driven solely by `ContainerSpec` / `SlotPublication` / unified `FrameWake` (`SyntaxRewriting/Containers.hs`) + `StackFrames` (`NormalRoot | SpeculateRoot`), deleting `cfCurrentScope`/`cfCurrentKind`/`WakeVisibility`/`WakeScanScope`/`UnadmittedSequenceDeclarations`; `O(n)` `SlotScopePlan` & `frameVisibilitySlices`; structural `WholeCaptureExtent` separation (`CandidateNotApplicableStep` / `CandidateNotApplicable`) resolving Baseline Failure #1; atomic `selectCandidate`, `CandidateRejectionDetails`, and `RewriteOutcome` builders; `Data.Sequence.Seq` accumulators; `CandidateRequest` / `CandidateAwaiting`-factored `CandidateM`.
 - [ ] **PR 2A — Singleton-RHS Rule Flip (`a : b` vs. `a := b`)** *(provisional)*
   - `a : b` rejects singleton `b` (`a : 1`, `a : "x"`, `a : 0..0`) and accepts non-singleton `b` (`a : Nat`, `a : 0..1`); `a := b` accepts singleton `b`.
 - [ ] **PR 2B — Standalone Declaration Unification (`DependentDeclaration`, Optional Identifier-Expression Heads, Regular Bidirectional `it`, `def`-Guarded Typed Blocks & Subtype Shadowing)**
