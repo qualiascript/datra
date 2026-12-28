@@ -31,11 +31,10 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (UnknownIdentifier)
   , ValuePresentation (DeclarationPresentation)
-  , declarationExpressionTypeValue
   , interpretedCanonicalValueWitness
-  , interpretedDatraType
   , interpretedDeclarationExpression
   , isBlockCaptureTarget
+  , isDeclarationExpressionTarget
   , projectDeclarationBranchText
   , renderValuePresentation
   , selectValuePresentation
@@ -259,6 +258,5 @@ admitRewrittenDeclarations evaluate environment tiedDeclarations effects =
         liveBranch = resolveLocalDeclarationBranch environment branch
         owner = scopedDependentDeclarationBranchDeclaration liveBranch
         isDeclarationType slot expression = case observeSyntaxTarget evaluate owner slot expression of
-          Right value ->
-            interpretedDatraType value == interpretedDatraType declarationExpressionTypeValue
+          Right value -> isDeclarationExpressionTarget value
           Left _ -> False

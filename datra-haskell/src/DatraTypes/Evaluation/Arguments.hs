@@ -25,8 +25,11 @@ import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
   )
-import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
-import Evaluation.Federation.Structure (finiteMapValuesChecked)
+import DatraOrdinal (finiteOrdinal)
+import Evaluation.Federation.Structure
+  ( finiteInterpretedMapPages
+  , finiteMapValuesChecked
+  )
 import Evaluation.Map
   ( concatenateValues
   , emptyAtlasMap
@@ -86,21 +89,31 @@ makeArgumentativeMapPreservingSingleton originalMembers = do
     | choices <- sequence (map argumentAlternatives members)
     , ordering <- permutations choices
     ]
+  let semantics = ArgumentativeMapSemantics
+        (all totalPage members) (map interpretedSemantics members)
+      value
+        | interpretedValueHasTotalMap union =
+            makeTotalMapValue
+              (ArgumentativeMapForm members union)
+              NoInsertion
+              (interpretedMap union)
+              DefinedInterpretedMapLength
+              NoOrderedView
+              semantics
+        | otherwise =
+            makeFederationMapValue
+              (ArgumentativeMapForm members union)
+              NoInsertion
+              (interpretedMap union)
+              (interpretedAtlasMapFederation union)
+              (interpretedValueInhabitation union)
+              DefinedInterpretedMapLength
+              NoOrderedView
+              semantics
   pure
     (maybe id withDependentDeclarationFamily
       (appendDependentDeclarationFamilies (map interpretedDependentDeclarationFamily members))
-      (makeInterpretedValue
-        (composedStructuralDatraType
-          (map interpretedDatraType members))
-        (ArgumentativeMapForm members union)
-        NoInsertion
-        (interpretedMap union)
-        (interpretedAtlasMapFederation union)
-        (if interpretedValueHasTotalMap union
-          then TotalInterpretedMap else NonTotalInterpretedMap)
-        DefinedInterpretedMapLength
-        (ArgumentativeMapSemantics
-          (all totalPage members) (map interpretedSemantics members))))
+      value)
   where
     members = concatMap flattenFiniteConcatenation originalMembers
     totalPage member =
@@ -199,13 +212,9 @@ argumentRows value = case valueView value of
     MapForm _ -> (:[]) <$> pages
     _ -> pure [[value]]
   where
-    pages = case naturalAtOrdinal (interpretedMapFinalOrderType (interpretedMap value)) of
-      -- A transfinite map cannot be exhaustively reinterpreted as one row of
-      -- positional arguments. It remains one ordinary supplied value; the
-      -- selected function domain decides whether that value is admissible.
-      Nothing -> Right [value]
-      Just count -> traverse (requireArgumentPage (interpretedMap value))
-        (naturalsBelow count)
+    pages = maybe [value] id <$> finiteInterpretedMapPages
+      (FunctionEvaluationFailed . FunctionArgumentPageUnavailable)
+      (interpretedMap value)
 
 requireArgumentPage :: InterpretedMap -> Natural -> Either InterpretingError InterpretedValue
 requireArgumentPage valueMap position = do

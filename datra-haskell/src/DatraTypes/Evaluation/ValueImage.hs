@@ -74,10 +74,9 @@ import DatraTypes.Strings.Value
   , nonEmptyStringValue
   , valueString
   )
-import Evaluation.Cardinality
-  ( CardinalityWitness (..)
-  , cardinalityRepresentative
-  , valueCardinalityWitness
+import Evaluation.Inhabitation
+  ( FederationInhabitation (..)
+  , inhabitationRepresentative
   )
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Construction
@@ -807,7 +806,7 @@ buildCollisionWitnesses
   -> InterpretedValue
   -> Maybe ([InterpretedValue], [InterpretedValue])
 buildCollisionWitnesses captures slotIndex firstVal secondVal = do
-  base <- traverse (cardinalityRepresentative . valueCardinalityWitness . preparedDependentSlotPositionalDomain) captures
+  base <- traverse (inhabitationRepresentative . interpretedValueInhabitation . preparedDependentSlotPositionalDomain) captures
   pure (replaceSlotAt slotIndex firstVal base, replaceSlotAt slotIndex secondVal base)
 
 data UnrecoveredCheck
@@ -821,9 +820,9 @@ checkUnrecoveredSlots captures used = go Map.empty (indexedSlots captures)
     go acc [] = UnrecoveredSingletons acc
     go acc ((slotIdx, slot) : rest)
       | idx `elem` used = go acc rest
-      | otherwise = case valueCardinalityWitness (preparedDependentSlotPositionalDomain slot) of
-          CardSingleton only -> go (Map.insert idx only acc) rest
-          CardMultiple firstVal secondVal -> UnrecoveredCollision idx firstVal secondVal
+      | otherwise = case interpretedValueInhabitation (preparedDependentSlotPositionalDomain slot) of
+          UniqueInhabitant only -> go (Map.insert idx only acc) rest
+          MultipleInhabitants firstVal secondVal -> UnrecoveredCollision idx firstVal secondVal
           _ -> UnrecoveredUndecidable
       where
         idx = slotOffset slotIdx

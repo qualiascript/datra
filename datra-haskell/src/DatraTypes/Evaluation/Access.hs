@@ -5,19 +5,26 @@ module Evaluation.Access
 
 import DatraOrdinal
   ( finiteOrdinal
+  , isTransfiniteOrdinal
   , isZeroOrdinal
   , naturalAtOrdinal
   , naturalsBelow
   , omegaPower
   , ordinalLT
   )
-import Data.Bifunctor qualified as Bifunctor
+import AtlasMapFederationExpression
+  ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
 import Control.Monad (foldM)
+import Data.Bifunctor qualified as Bifunctor
+import Evaluation.Inhabitation (FederationInhabitation (UnknownInhabitation))
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Error
   ( InterpretingError (..)
   )
-import Evaluation.Federation.Structure (finiteMapValuesChecked)
+import Evaluation.Federation.Structure
+  ( finiteInterpretedMapValues
+  , finiteMapValuesChecked
+  )
 import Evaluation.Access.Composition
   ( FederationAccess (..)
   , accessMapFor
@@ -56,10 +63,12 @@ import Evaluation.Access.RangeSelection
   )
 import Evaluation.Range qualified as RangeEvaluation
 import Evaluation.Value
-import Evaluation.Arguments
+import Evaluation.Either
   ( argumentAlternatives
-  , makeArgumentativeMap
   , makeDistinctUnion
+  )
+import Evaluation.Arguments
+  ( makeArgumentativeMap
   )
 import Evaluation.Specification (specifyValues)
 import MapOperators.AccessOperator
@@ -116,7 +125,9 @@ isWholeSourceSelector value =
     Just valueRange ->
       let description = rangeDescription valueRange
       in isZeroOrdinal (Range.describedRangeStart description)
-          && Range.describedRangeTarget description == Range.PlusSign
+          && case Range.describedRangeTarget description of
+              Range.PlusSign -> True
+              _ -> False
     Nothing -> False
 
 accessRangeConcatenation
@@ -348,7 +359,7 @@ finishSelectedAccess mapValue selected selectionRanges =
       Just ranges
         | not (valueIsCoalition mapValue)
             && (sourceIsRangeLike source
-              || naturalAtOrdinal (interpretedMapFinalOrderType selected) == Nothing) ->
+              || isTransfiniteOrdinal (interpretedMapFinalOrderType selected)) ->
           finishStaticAccess mapValue selected source ranges
       _ -> finishAccess mapValue selected
 
@@ -375,18 +386,37 @@ finishStaticAccess mapValue selected source selectionRanges =
             selectionRanges)
       maybe (finishAccess mapValue selected) Right result
 
+accessMapResult
+  :: Bool
+  -> ValueForm
+  -> InsertionCapability
+  -> InterpretedMap
+  -> ValueSemantics
+  -> InterpretedValue
+accessMapResult True form capability resultMap semantics =
+  makeTotalAtlasMapValue form capability resultMap semantics
+accessMapResult False form capability resultMap semantics =
+  makeFederationMapValue
+    form
+    capability
+    resultMap
+    (SingletonAtlasMapFederation resultMap)
+    UnknownInhabitation
+    DefinedInterpretedMapLength
+    MapOrderedView
+    semantics
+
 formulationAccessResult
   :: Bool
   -> InterpretedMap
   -> FormulationLevel
   -> InterpretedValue
 formulationAccessResult sourceIsTotal selected level =
-  makeSingletonInterpretedValue
-    (interpretedDatraType template)
+  accessMapResult
+    sourceIsTotal
     (valueSourceForm template)
     (interpretedInsertionCapability template)
     resultMap
-    (if sourceIsTotal then TotalInterpretedMap else NonTotalInterpretedMap)
     semantics
   where
     template = makeFormulation level
@@ -398,10 +428,7 @@ finishAccess
   -> InterpretedMap
   -> Either InterpretingError InterpretedValue
 finishAccess mapValue selected = do
-  materialized <- case naturalAtOrdinal
-      (interpretedMapFinalOrderType selected) of
-    Just cardinality -> selectedValueList cardinality
-    Nothing -> Right Nothing
+  materialized <- finiteInterpretedMapValues selected
   let semantics =
         MapSemantics
           (interpretedMapPageCount selected)
@@ -414,21 +441,13 @@ finishAccess mapValue selected = do
               values
           Nothing -> fallbackResult
       fallbackResult =
-        makeSingletonInterpretedValue
-          structuralDatraType
+        accessMapResult
+          (hasTotalAtlasMap mapValue)
           (MapForm (lazyOrderContract (interpretedMapFinalOrderType selected)))
           NoInsertion
           selected
-          (if hasTotalAtlasMap mapValue
-            then TotalInterpretedMap
-            else NonTotalInterpretedMap)
           semantics
   pure ordinaryResult
-  where
-    selectedValueList cardinality =
-      fmap sequence . traverse
-        (interpretedMapValueAtChecked selected . finiteOrdinal)
-        $ naturalsBelow cardinality
 
 rangeAccessResult
   :: Bool
@@ -462,12 +481,11 @@ rangeAccessResult sourceIsTotal selected describedRanges = do
                 _ -> RangeConcatenationSemantics descriptions
             )
   pure . Just $
-    makeSingletonInterpretedValue
-      structuralDatraType
+    accessMapResult
+      sourceIsTotal
       rangeForm
       resultCapability
       (selected { interpretedMapComponents = [semantics] })
-      (if sourceIsTotal then TotalInterpretedMap else NonTotalInterpretedMap)
       semantics
   where
     descriptions = map describedRangeDescription describedRanges

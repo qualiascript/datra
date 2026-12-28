@@ -12,6 +12,8 @@ module DatraLanguage.Scoping
   , declarationStaticNames
   , declarationCaptureNames
   , declarationCaptureHeads
+  , DependentBindingKind (..)
+  , captureSlotHead
   , dependentArgumentParts
   , domainGenericStaticNames
   , domainParameterNames
@@ -97,8 +99,28 @@ declarationCaptureNames
   -> [SimpleIdentifierString]
 declarationCaptureNames = concatMap staticIdentifierNames . declarationCaptureHeads
 
--- | Raw identifier head expressions of every named capture slot (@%(name : T)@)
--- declared in a declaration head, preserving non-singleton and template heads.
+-- | Whether a dependent identifier binding or named template capture slot was
+-- written with @:@ (a type annotation, rejecting singletons) or @:=@ (a value
+-- binding, permitting both singletons and federations).
+data DependentBindingKind
+  = TypedBinding
+  | ValueBinding
+  deriving (Show)
+
+-- | Syntactic identifier head of a named capture slot (@%(name : T)@ or
+-- @%(name := v)@) inside a declaration head template.
+captureSlotHead
+  :: Expression
+  -> Maybe (IdentifierExpression Expression)
+captureSlotHead (SyntaxBoundary inner) = captureSlotHead inner
+captureSlotHead expressionValue = case dependentArgumentExpression expressionValue of
+  Just (nameExpression, Just _, Nothing) -> Just nameExpression
+  Just (nameExpression, Nothing, Just _) -> Just nameExpression
+  _ -> Nothing
+
+-- | Raw identifier head expressions of every named capture slot (@%(name : T)@
+-- or @%(name := v)@) declared in a declaration head, preserving non-singleton
+-- and template heads.
 declarationCaptureHeads
   :: IdentifierExpression Expression
   -> [IdentifierExpression Expression]
@@ -108,10 +130,6 @@ declarationCaptureHeads headExpression = nub
   , TemplateInterpolation value <- NonEmpty.toList template
   , Just nameExpression <- [captureSlotHead value]
   ]
-  where
-    captureSlotHead (SyntaxBoundary inner) = captureSlotHead inner
-    captureSlotHead (DependentArgument nameExpression (Just _)) = Just nameExpression
-    captureSlotHead _ = Nothing
 
 -- | Decompose a dependent-argument parameter expression (including optional
 -- postfix @?@ and default specification @given ~> (name : T)@).

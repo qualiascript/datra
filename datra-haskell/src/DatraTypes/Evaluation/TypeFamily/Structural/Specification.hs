@@ -150,19 +150,13 @@ specifyFamily specify source branches target = do
         (map interpretedDependentDeclarationFamily specified)
   pure
     (maybe id withDependentDeclarationFamily family
-      (withValueSpecification
+      (makeSpecifiedValue
         (FederationSpecification source target specified)
-        (makeInterpretedValue
-          (composedStructuralDatraType
-            (map interpretedDatraType [source, target]))
-          (valueSourceForm source)
-          NoInsertion
-          emptyInterpretedMap
-          (interpretedAtlasMapFederation target)
-          NonTotalInterpretedMap
-          DefinedInterpretedMapLength
-          (SpecificationSemantics
-            (interpretedSemantics source) (interpretedSemantics target)))))
+        (valueSourceForm source)
+        emptyInterpretedMap
+        (interpretedAtlasMapFederation target)
+        (SpecificationSemantics
+          (interpretedSemantics source) (interpretedSemantics target))))
 
 identifierStringMismatch
   :: InterpretedValue
@@ -220,21 +214,15 @@ assignIdentifierValues
               NamedMember k <$> specify givenValue typeAnnotation))
       in Right
         (withDependentDeclarationFamily assignmentFamily
-          (withValueSpecification
+          (makeSpecifiedValue
             (AssignmentSpecification specification)
-            (makeInterpretedValue
-              (composedStructuralDatraType
-                (map interpretedDatraType [typeAnnotation, givenValue]))
-              (valueSourceForm (evaluatedSpecificationSourceValue specification))
-              NoInsertion
-              (interpretedMap specified)
-              (interpretedAtlasMapFederation specified)
-              NonTotalInterpretedMap
-              DefinedInterpretedMapLength
-              (AssignmentSemantics
-                names
-                (interpretedSemantics typeAnnotation)
-                (interpretedSemantics givenValue)))))
+            (valueSourceForm (evaluatedSpecificationSourceValue specification))
+            (interpretedMap specified)
+            (interpretedAtlasMapFederation specified)
+            (AssignmentSemantics
+              names
+              (interpretedSemantics typeAnnotation)
+              (interpretedSemantics givenValue))))
     _ -> Right specified
 
 specifyTotalAtlasMap
@@ -352,7 +340,7 @@ specifiedValue
 specifiedValue specify sourceValue totalSource sourceCanonical target member =
   maybe id withDependentDeclarationFamily
     (specifyDependentDeclarationFamily specify sourceValue target member)
-    (withValueSpecification
+    (makeSpecifiedValue
       (DirectSpecification
         EvaluatedSpecification
           { evaluatedSpecificationSourceValue = sourceValue
@@ -360,16 +348,10 @@ specifiedValue specify sourceValue totalSource sourceCanonical target member =
           , evaluatedSpecificationTarget = target
           , evaluatedSpecificationMember = member
           })
-      (makeInterpretedValue
-        (composedStructuralDatraType
-          (map interpretedDatraType [sourceValue, target]))
-        (valueSourceForm sourceValue)
-        NoInsertion
-        (interpretedTotalAtlasMapUnderlying totalSource)
-        (interpretedAtlasMapFederation target)
-        NonTotalInterpretedMap
-        DefinedInterpretedMapLength
-        (SpecificationSemantics sourceCanonical (interpretedSemantics target))))
+      (valueSourceForm sourceValue)
+      (interpretedTotalAtlasMapUnderlying totalSource)
+      (interpretedAtlasMapFederation target)
+      (SpecificationSemantics sourceCanonical (interpretedSemantics target)))
 
 originalSpecificationSourceSemantics :: InterpretedValue -> ValueSemantics
 originalSpecificationSourceSemantics value =

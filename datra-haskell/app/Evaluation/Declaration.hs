@@ -617,21 +617,20 @@ makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
         payload <- attachCanonicalWitness evaluate resolving scoped admitted witness raw
         pure (EvaluatedFunctionInvocation payload Nothing)
   domain <- argumentSchemaDomain schema
-  let fnVal = makeFunctionValue
-        (EvaluatedFunction
-          domain
-          anyTypeValue
-          (Just template)
-          (Just prepare)
-          (DeclarationTemplateCallable (Just source) invoke)
-          Nothing)
-  if declarationIsCanonicalValue scoped
-    then
-      let lazyProof = do
+  let lazyInverse
+        | declarationIsCanonicalValue scoped = Just $ do
             canonical <- requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
             pure (FunctionInverseProved (declarationCanonicalInverse canonical))
-      in pure (withFunctionInverse lazyProof fnVal)
-    else pure fnVal
+        | otherwise = Nothing
+  pure (makeFunctionValue
+    (EvaluatedFunction
+      domain
+      anyTypeValue
+      (Just template)
+      (Just prepare)
+      (DeclarationTemplateCallable (Just source) invoke)
+      Nothing
+      lazyInverse))
 
 selectEvaluatedDeclarationMember
   :: DeclarationInterpreter

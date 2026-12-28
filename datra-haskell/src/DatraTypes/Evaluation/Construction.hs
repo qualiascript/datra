@@ -41,12 +41,10 @@ makeInteger integer
       integerSingletonInsertion integer $ \valueInsertion ->
         let semantics = IntegerSemantics integer
             value =
-              makeSingletonInterpretedValue
-                structuralDatraType
+              makeTotalAtlasMapValue
                 (IntegerForm integer)
                 (ValidInsertion (eraseSuperEllipsisInsertion valueInsertion))
                 (singletonMap semantics value)
-                TotalInterpretedMap
                 semantics
         in value
 
@@ -55,12 +53,10 @@ makeIdentifierExpression text = value
   where
     semantics = IdentifierExpressionSemantics text
     value =
-      makeSingletonInterpretedValue
-        structuralDatraType
+      makeTotalAtlasMapValue
         (IdentifierExpressionForm text)
         NoInsertion
         (singletonMap semantics value)
-        TotalInterpretedMap
         semantics
 
 makeExplicit :: ExplicitOrigin -> Ordinal -> InterpretedValue
@@ -81,12 +77,10 @@ explicitInterpretedValue explicitValue = value
     semantics = ExplicitSemantics level ordinalValue
     valueMap = singletonMap semantics value
     value =
-      makeSingletonInterpretedValue
-        structuralDatraType
+      makeTotalAtlasMapValue
         (ExplicitForm explicitValue)
         (ValidInsertion insertion)
         valueMap
-        TotalInterpretedMap
         semantics
 
 makeFormulation :: FormulationLevel -> InterpretedValue
@@ -105,12 +99,10 @@ makeFormulation level = value
       (Right . ordinalSequenceValueAt values)
       [semantics]
     value =
-      makeSingletonInterpretedValue
-        structuralDatraType
+      makeTotalAtlasMapValue
         (FormulationForm formulation)
         (ValidInsertion insertion)
         valueMap
-        TotalInterpretedMap
         semantics
     semantics = FormulationSemantics level
 
@@ -119,16 +111,14 @@ makeFormulation level = value
 -- @*@, while overload resolution can interpret it as an omitted slot.
 makeSkip :: InterpretedValue
 makeSkip =
-  makeInterpretedValue
-    (interpretedDatraType payload)
+  makeTotalMapValue
     (SkipForm payload)
     (interpretedInsertionCapability payload)
     ((interpretedMap payload)
       { interpretedMapComponents = [semantics]
       })
-    (interpretedAtlasMapFederation payload)
-    TotalInterpretedMap
     IndeterminateInterpretedMapLength
+    NoOrderedView
     semantics
   where
     payload = makeFormulation dotFormulationLevel
@@ -159,10 +149,8 @@ makeNothing = value
   where
     semantics = OptionalAbsentSemantics
     value =
-      makeSingletonInterpretedValue
-        structuralDatraType
+      makeTotalAtlasMapValue
         NothingForm
         NoInsertion
         emptyInterpretedMap
-        TotalInterpretedMap
         semantics

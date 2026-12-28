@@ -27,7 +27,7 @@ module DatraTypes.Strings
   , langMember
   , langOverlapWitness
   , langIsSubset
-  , langCardinalityWitness
+  , langInhabitation
   , langFiniteEnumeration
   , stringFederationLang
   , NonEmptyStringLang
@@ -39,7 +39,7 @@ module DatraTypes.Strings
   , nonEmptyLangMember
   , nonEmptyLangOverlapWitness
   , nonEmptyLangIsSubset
-  , nonEmptyLangCardinalityWitness
+  , nonEmptyLangInhabitation
   , nonEmptyLangFiniteKeys
   , nonEmptyLangRepresentative
   , NonEmptyStringFederation
@@ -88,7 +88,7 @@ import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringFederation
   , NonEmptyStringLang
   , StringLang
-  , langCardinalityWitness
+  , langInhabitation
   , langConcat
   , langEmpty
   , langFiniteEnumeration
@@ -103,7 +103,7 @@ import DatraTypes.Strings.Internal.Lang
   , langUnion
   , nonEmptyFederationLang
   , nonEmptyFederationMember
-  , nonEmptyLangCardinalityWitness
+  , nonEmptyLangInhabitation
   , nonEmptyLangFiniteKeys
   , nonEmptyLangIsSubset
   , nonEmptyLangLiteral

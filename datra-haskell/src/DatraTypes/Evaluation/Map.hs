@@ -22,6 +22,11 @@ import Evaluation.Federation
   ( decideFederationConcatenation
   , requireFederationDecision
   )
+import Evaluation.Inhabitation
+  ( FederationInhabitation (UniqueInhabitant, UnknownInhabitation)
+  , productInhabitation
+  , productInhabitationMaybe
+  )
 import Evaluation.Namespace
   ( appendDependentDeclarationFamilies
   , emptyDependentDeclarationFamily
@@ -114,26 +119,39 @@ makeProductMap productForm preserveSingleton pageCount values productFederation 
     family
       | null values = Just emptyDependentDeclarationFamily
       | otherwise = appendDependentDeclarationFamilies (map interpretedDependentDeclarationFamily values)
+    isTotal =
+      all hasConcreteSource values
+        && atlasMapFederationExpressionIsSingleton federation
+    assembleMember =
+      if preserveSingleton
+        then makeAtlasMapPreservingSingleton pageCount
+        else makeAtlasMap pageCount
+    productInhab =
+      fmap assembleMember
+        (foldr (productInhabitation (:)) (UniqueInhabitant [])
+          (map interpretedValueInhabitation values))
+    productValueForm = case productForm of
+      SequentialProduct -> SequentialMapForm values
+      ExpansionProduct ->
+        case values of
+          [left, right] -> ExpansionMapForm left right
+          _ -> MapForm (foldMap decideClosedPublicResultContract values)
+    inhabitation = case productForm of
+      SequentialProduct -> productInhab
+      ExpansionProduct -> UnknownInhabitation
     value =
-      maybe id withDependentDeclarationFamily family
-        (withOrderedAtlasMapView (makeInterpretedValue
-          (composedStructuralDatraType
-            (map interpretedDatraType values))
-          (case productForm of
-            SequentialProduct -> SequentialMapForm values
-            ExpansionProduct ->
-              case values of
-                [left, right] -> ExpansionMapForm left right
-                _ -> MapForm (foldMap decideClosedPublicResultContract values))
-          NoInsertion
-          valueMap
-          federation
-          (if all hasConcreteSource values
-                && atlasMapFederationExpressionIsSingleton federation
-            then TotalInterpretedMap
-            else NonTotalInterpretedMap)
-          DefinedInterpretedMapLength
-          semantics))
+      maybe id withDependentDeclarationFamily family $
+        if isTotal
+          then makeTotalAtlasMapValue productValueForm NoInsertion valueMap semantics
+          else makeFederationMapValue
+            productValueForm
+            NoInsertion
+            valueMap
+            federation
+            inhabitation
+            DefinedInterpretedMapLength
+            MapOrderedView
+            semantics
 
 concatenateValues
   :: InterpretedValue
@@ -249,25 +267,41 @@ concatenateProjectedValues left right = do
         case (interpretedLengthable left, interpretedLengthable right) of
           (Just _, Just _) -> DefinedInterpretedMapLength
           _ -> IndeterminateInterpretedMapLength
-      result =
-        makeInterpretedValue
-          (composedStructuralDatraType (map interpretedDatraType [left, right]))
-          form
-          insertionCapability
-          resultMap
-          federation
-          (if operandsAreTotal && atlasMapFederationExpressionIsSingleton federation
-            then TotalInterpretedMap
-            else NonTotalInterpretedMap)
-          lengthCapability
-          finalSemantics
+      resultIsTotal =
+        operandsAreTotal && atlasMapFederationExpressionIsSingleton federation
+      concatenatedInhab =
+        productInhabitationMaybe
+          (\l r -> either (const Nothing) Just (concatenateValues l r))
+          (interpretedValueInhabitation left)
+          (interpretedValueInhabitation right)
+      resultInhabitation
+        | maybe False (const True) normalizedRanges = UnknownInhabitation
+        | otherwise = concatenatedInhab
+      result
+        | resultIsTotal =
+            makeTotalMapValue
+              form
+              insertionCapability
+              resultMap
+              lengthCapability
+              MapOrderedView
+              finalSemantics
+        | otherwise =
+            makeFederationMapValue
+              form
+              insertionCapability
+              resultMap
+              federation
+              resultInhabitation
+              lengthCapability
+              MapOrderedView
+              finalSemantics
       concatenatedFamily =
         appendDependentDeclarationFamilies
           [ interpretedDependentDeclarationFamily left
           , interpretedDependentDeclarationFamily right
           ]
-      ordered = withOrderedAtlasMapView result
-  pure (maybe ordered (`withDependentDeclarationFamily` ordered) concatenatedFamily)
+  pure (maybe result (`withDependentDeclarationFamily` result) concatenatedFamily)
   where
     operandsAreTotal =
       hasConcreteSource left && hasConcreteSource right

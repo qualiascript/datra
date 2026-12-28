@@ -111,7 +111,7 @@ evaluateFunctionType protection written signature attachBlock = do
   runProtected2 protection input output $ \actualInput actualOutput ->
     pure (makeFunctionValue
       (EvaluatedFunction actualInput actualOutput Nothing (Just prepare)
-        (FunctionSignature written attachBlock) Nothing))
+        (FunctionSignature written attachBlock) Nothing Nothing))
 
 createFunctionWithEvaluatedTypes
   :: ScopedInterpreter
@@ -232,7 +232,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         Right (Just (closedBody, evalInputs)) -> (closedBody, evalInputs)
         _ -> (opaqueFunctionBodyIdentity, [])
       implementation = EvaluatedFunction input output Nothing (Just prepare)
-        (CallableFunction bodyIdentity retainedInputs invoke False) Nothing
+        (CallableFunction bodyIdentity retainedInputs invoke False) Nothing Nothing
       functionValue = makeFunctionValue implementation
       validateExistentialPackage source = do
         rows <- argumentRows source
@@ -340,7 +340,7 @@ seedCallableValue evaluate installBody identity captured _resolving value
             pure (EvaluatedFunctionInvocation (handoffScopeValue bodyScope val) Nothing)
       Right (makeFunctionValue (EvaluatedFunction
         anyTypeValue anyTypeValue Nothing (Just prepare)
-        (DeclarationTemplateCallable Nothing invoke) Nothing))
+        (DeclarationTemplateCallable Nothing invoke) Nothing Nothing))
   | otherwise = Right value
 
 applyFunction
@@ -359,7 +359,7 @@ applyFunction _identity _activation callable input
   | Just sig <- interpretedFunction callable
   , FunctionSignature _ Nothing <- functionKind sig
   , Just body <- interpretedFunctionBody input
-  , CallableFunction bodyId bodyInputs bodyInvoke _ <- functionKind body =
+  , PrimitiveFunctionBody bodyId bodyInvoke <- functionKind body =
       let composedPrepare = case (functionPrepare sig, functionPrepare body) of
             (Just prepSig, Just prepBody) -> Just $ \arg -> do
               sigArg <- prepSig arg
@@ -376,12 +376,11 @@ applyFunction _identity _activation callable input
             , functionCodomain = functionCodomain sig
             , functionSyntax = functionSyntax sig
             , functionPrepare = composedPrepare
-            , functionKind = CallableFunction bodyId bodyInputs bodyInvoke True
+            , functionKind = CallableFunction bodyId [] bodyInvoke True
             , functionDependentSum = maybe (functionDependentSum sig) Just (functionDependentSum body)
+            , functionInverse = interpretedFunctionInverse input
             }
-          withInverse = maybe combined (`withFunctionInverse` combined)
-            (interpretedFunctionInverse input)
-      in Right (withInverse, Just callable)
+      in Right (combined, Just callable)
 applyFunction identity activation callable input =
   case selectFunctionCandidate preparations of
     Right (function, preparedCall)

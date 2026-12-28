@@ -21,6 +21,7 @@ module Evaluation.Expression
 
 import Control.Monad (foldM)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (isJust)
 import DatraTypes.Evaluation
 import DatraTypes.Scope
 import Evaluation.Declaration hiding (evaluateSingletonDeclarationValue)
@@ -385,9 +386,12 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
               eitherValue actualPresent actualMissing
     MapSpecification sourceOperand (DependentArgument name Nothing) -> do
       source <- interpret sourceOperand
-      runProtected1 protection source $ \actualSource -> do
-        target <- interpretDependentArgumentName name actualSource
-        specifyValues actualSource target
+      runProtected1 protection source $ \actualSource ->
+        interpretDependentArgumentName Identifier.ValueBinding name actualSource
+    MapSpecification sourceOperand targetOperand@(DependentArgument name (Just _)) -> do
+      source <- interpretFirst sourceOperand
+      target <- interpretSignatureWith secondId (seedValue thirdId source) targetOperand
+      assignToDependentArgument name source target
     MapSpecification sourceOperand targetOperand -> do
       source <- interpretFirst sourceOperand
       target <- interpretSignatureWith secondId (seedValue thirdId source) targetOperand
@@ -395,7 +399,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     DependentArgument _ Nothing -> Left OperationHasNoEffect
     DependentArgument nameExpression (Just typeAnnotationExpression) -> do
       typeAnnotation <- interpret typeAnnotationExpression
-      interpretDependentArgumentName nameExpression typeAnnotation
+      interpretDependentArgumentName Identifier.TypedBinding nameExpression typeAnnotation
 
   where
     firstId :& secondId :& thirdId :& _ = forkIdentities identity
@@ -424,14 +428,32 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       , Just declaration <- owner = evalInScopeWith sigId
           scope (withDeclarationSeed (scopedDeclarationOccurrence declaration) seed resolving) signature
       | otherwise = evalInScopeWith sigId scope resolving signature
-    interpretDependentArgumentName =
+    interpretDependentArgumentName bindingKind =
       Identifier.interpretDependentArgumentName
+        bindingKind
         protection
         interpretSecond
         (\supplied -> evalInContextualContinuationScopeWith
           secondId
           ContextualIt supplied
           scope resolving)
+    assignToDependentArgument name source target
+      | Nothing <- identifierUnderlyingValue source =
+          case evaluatedIdentifierNameAndUnderlying target of
+            Just (targetNames, targetAnnotation) ->
+              runProtected2 protection source targetAnnotation $ \actualSource actualAnnotation ->
+                case assignIdentifierValues targetNames actualAnnotation actualSource of
+                  Right assigned -> Right assigned
+                  Left _ ->
+                    specifyProtectedValues scope
+                      (identifierTypeValue targetNames actualSource) target
+            Nothing
+              | isJust (identifierUnderlyingValue target) -> do
+                  namedSource <- runProtected1 protection source
+                    (interpretDependentArgumentName Identifier.ValueBinding name)
+                  specifyProtectedValues scope namedSource target
+              | otherwise -> specifyProtectedValues scope source target
+      | otherwise = specifyProtectedValues scope source target
     unary operation operand = do
       value <- interpret operand
       runProtected1 protection value operation

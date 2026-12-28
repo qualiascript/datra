@@ -27,7 +27,7 @@ module DatraTypes.Strings.Internal.Lang
   , langMember
   , langOverlapWitness
   , langIsSubset
-  , langCardinalityWitness
+  , langInhabitation
   , langFiniteEnumeration
   , langConcatCollision
   , NonEmptyStringLang
@@ -39,7 +39,7 @@ module DatraTypes.Strings.Internal.Lang
   , nonEmptyLangMember
   , nonEmptyLangOverlapWitness
   , nonEmptyLangIsSubset
-  , nonEmptyLangCardinalityWitness
+  , nonEmptyLangInhabitation
   , nonEmptyLangFiniteKeys
   , nonEmptyLangRepresentative
   , nonEmptyLangStartsWithByte
@@ -64,7 +64,7 @@ import Data.Sequence qualified as Seq
 import Data.Set qualified as Set
 import DatraTypes.Strings.Internal.Byte
 import DatraTypes.Strings.Internal.Text
-import Evaluation.Cardinality.Witness (CardinalityWitness (..))
+import Evaluation.Inhabitation (FederationInhabitation (..))
 import Evaluation.Specification.Decision (Decision (..), mapDecision)
 import Numeric.Natural (Natural)
 
@@ -377,16 +377,16 @@ takeTwoDfaWitnesses accepting edges =
                         ]
                   in go visits' (q <> Seq.fromList nextEntries) found'
 
--- | Exact certified cardinality witness for a 'StringLang'.
-langCardinalityWitness :: StringLang -> CardinalityWitness (Maybe NonEmptyDatraString)
-langCardinalityWitness (StringLang LangEmpty) = CardEmpty
-langCardinalityWitness (StringLang LangEps) = CardSingleton Nothing
-langCardinalityWitness (StringLang lang0) =
+-- | Exact certified federation inhabitation for a 'StringLang'.
+langInhabitation :: StringLang -> FederationInhabitation (Maybe NonEmptyDatraString)
+langInhabitation (StringLang LangEmpty) = Uninhabited
+langInhabitation (StringLang LangEps) = UniqueInhabitant Nothing
+langInhabitation (StringLang lang0) =
   let (accepting, edges) = buildLangDfa lang0
   in case takeTwoDfaWitnesses accepting edges of
-      first : second : _ -> CardMultiple first second
-      [only] -> CardSingleton only
-      [] -> CardEmpty
+      first : second : _ -> MultipleInhabitants first second
+      [only] -> UniqueInhabitant only
+      [] -> Uninhabited
 
 -- | Exact deduplicated finite count and lazy enumeration for a 'StringLang',
 -- returning 'Nothing' when the language is infinite.
@@ -553,11 +553,11 @@ nonEmptyStringLang lang
   | langIsEmpty lang || langNullable lang = Nothing
   | Just (Just literal) <- langSingleLiteral lang =
       Just (NonEmptyLangSingle literal)
-  | otherwise = case langCardinalityWitness lang of
-      CardEmpty -> Nothing
-      CardSingleton (Just literal) -> Just (NonEmptyLangSingle literal)
-      CardSingleton Nothing -> Nothing
-      CardMultiple (Just rep) _ -> Just (NonEmptyLangGeneral lang rep)
+  | otherwise = case langInhabitation lang of
+      Uninhabited -> Nothing
+      UniqueInhabitant (Just literal) -> Just (NonEmptyLangSingle literal)
+      UniqueInhabitant Nothing -> Nothing
+      MultipleInhabitants (Just rep) _ -> Just (NonEmptyLangGeneral lang rep)
       _ -> Nothing
 
 nonEmptyLangLiteral :: NonEmptyDatraString -> NonEmptyStringLang
@@ -607,14 +607,14 @@ nonEmptyLangIsSubset (NonEmptyLangGeneral _ _) (NonEmptyLangSingle _) = Decision
 nonEmptyLangIsSubset (NonEmptyLangGeneral left _) (NonEmptyLangGeneral right _) =
   langIsSubset left right
 
-nonEmptyLangCardinalityWitness
+nonEmptyLangInhabitation
   :: NonEmptyStringLang
-  -> CardinalityWitness NonEmptyDatraString
-nonEmptyLangCardinalityWitness (NonEmptyLangSingle lit) = CardSingleton lit
-nonEmptyLangCardinalityWitness (NonEmptyLangGeneral lang rep) =
-  case langCardinalityWitness lang of
-    CardMultiple (Just a) (Just b) -> CardMultiple a b
-    _ -> CardSingleton rep
+  -> FederationInhabitation NonEmptyDatraString
+nonEmptyLangInhabitation (NonEmptyLangSingle lit) = UniqueInhabitant lit
+nonEmptyLangInhabitation (NonEmptyLangGeneral lang rep) =
+  case langInhabitation lang of
+    MultipleInhabitants (Just a) (Just b) -> MultipleInhabitants a b
+    _ -> UniqueInhabitant rep
 
 nonEmptyLangFiniteKeys :: NonEmptyStringLang -> Maybe [NonEmptyDatraString]
 nonEmptyLangFiniteKeys (NonEmptyLangSingle lit) = Just [lit]

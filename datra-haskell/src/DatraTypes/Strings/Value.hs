@@ -29,9 +29,6 @@ module DatraTypes.Strings.Value
   , emptyIdentifierError
   ) where
 
-import AtlasMapFederationExpression
-  ( AtlasMapFederationExpression (SingletonAtlasMapFederation)
-  )
 import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression, nonEmptyStringExpression)
 import DatraOrdinal
@@ -73,14 +70,11 @@ import SuperEllipsisInsertion
 emptyMapValue :: InterpretedValue
 emptyMapValue =
   withDependentDeclarationFamily emptyDependentDeclarationFamily
-    (withOrderedAtlasMapView
-      (makeSingletonInterpretedValue
-        structuralDatraType
-        (SequentialMapForm [])
-        NoInsertion
-        emptyInterpretedMap
-        TotalInterpretedMap
-        (MapSemantics emptyAtlasPages [])))
+    (makeTotalAtlasMapValue
+      (SequentialMapForm [])
+      NoInsertion
+      emptyInterpretedMap
+      (MapSemantics emptyAtlasPages []))
 
 -- | Empty string (@""@): identical to @()@ ('emptyMapValue').
 emptyStringValue :: InterpretedValue
@@ -111,14 +105,11 @@ nonEmptyStringValue text = value
               (Right . ordinalSequenceValueAt finalValues)
               [semantics]
     value =
-      withOrderedAtlasMapView
-        (makeSingletonInterpretedValue
-          structuralDatraType
-          (NonEmptyStringForm text)
-          NoInsertion
-          valueMap
-          TotalInterpretedMap
-          semantics)
+      makeTotalAtlasMapValue
+        (NonEmptyStringForm text)
+        NoInsertion
+        valueMap
+        semantics
 
 maybeStringValue :: Maybe NonEmptyDatraString -> InterpretedValue
 maybeStringValue = maybe emptyStringValue nonEmptyStringValue
@@ -165,14 +156,9 @@ valueNonEmptyString value = case valueString value of
 -- | First-class evaluated string federation value backed by exact 'StringLang'.
 stringFederationValue :: StringLang -> InterpretedValue
 stringFederationValue lang =
-  makeInterpretedValue
-    structuralDatraType
+  makeOpaqueFederationValue
     (StringFederationForm lang)
-    NoInsertion
-    emptyInterpretedMap
-    (SingletonAtlasMapFederation emptyInterpretedMap)
-    NonTotalInterpretedMap
-    IndeterminateInterpretedMapLength
+    (maybeStringValue <$> langInhabitation lang)
     (StringFederationSemantics lang)
 
 -- | Canonical materialization of any 'StringLang' into its tightest

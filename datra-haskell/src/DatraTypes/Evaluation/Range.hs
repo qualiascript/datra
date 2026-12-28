@@ -38,6 +38,10 @@ import Evaluation.Error
   , InterpretingError (..)
   )
 import Evaluation.Construction (makeInteger, mapFromInsertion)
+import Evaluation.Inhabitation
+  ( FederationInhabitation (UnknownInhabitation)
+  , sequenceInhabitation
+  )
 import Evaluation.Ordinal
   ( requireExplicit
   , requireRangeUpperBoundary
@@ -225,15 +229,15 @@ interpretedNaturalRangeValue
   :: NaturalRange.NaturalRange rangeScope federationScope
   -> InterpretedValue
 interpretedNaturalRangeValue valueRange =
-  makeInterpretedValue
-    structuralDatraType
+  makeFederationMapValue
     (NaturalRangeForm evaluatedNaturalRange)
     (ValidInsertion insertion)
     valueMap
     (PrimitiveAtlasMapFederation
       (NaturalRangeAtlasMapFederation evaluatedNaturalRange))
-    NonTotalInterpretedMap
+    UnknownInhabitation
     DefinedInterpretedMapLength
+    NoOrderedView
     semantics
   where
     evaluatedNaturalRange = EvaluatedNaturalRange valueRange
@@ -254,16 +258,16 @@ interpretedValuedNaturalRangeValue
   -> ValuedNaturalRange.ValuedNaturalRange rangeScope federationScope
   -> InterpretedValue
 interpretedValuedNaturalRangeValue semantics valueRange =
-  withOrderedAtlasMapView (makeInterpretedValue
-    structuralDatraType
+  makeFederationMapValue
     (ValuedNaturalRangeForm evaluatedValuedNaturalRange)
     (ValidInsertion insertion)
     valueMap
     (PrimitiveAtlasMapFederation
       (ValuedNaturalRangeAtlasMapFederation evaluatedValuedNaturalRange))
-    NonTotalInterpretedMap
+    (sequenceInhabitation decideValueEquality orderedValues)
     DefinedInterpretedMapLength
-    semantics)
+    (ExplicitOrderedView orderedValues)
+    semantics
   where
     evaluatedValuedNaturalRange = EvaluatedValuedNaturalRange valueRange
     evaluated =
@@ -273,20 +277,23 @@ interpretedValuedNaturalRangeValue semantics valueRange =
         (ValuedNaturalRange.valuedNaturalRangeEllipsisRange valueRange)
     insertion = rangeInsertion evaluated
     valueMap = mapFromInsertion insertion [semantics]
+    orderedValues = OrdinalSequence
+      (interpretedMapFinalOrderType valueMap)
+      (sequence . interpretedMapValueAtChecked valueMap)
 
 interpretedIntegerRangeValue
   :: IntegerRange.IntegerRange rangeScope federationScope
   -> InterpretedValue
 interpretedIntegerRangeValue valueRange =
-  makeInterpretedValue
-    structuralDatraType
+  makeFederationMapValue
     (IntegerRangeForm evaluatedIntegerRange)
     (ValidInsertion insertion)
     valueMap
     (PrimitiveAtlasMapFederation
       (IntegerRangeAtlasMapFederation evaluatedIntegerRange))
-    NonTotalInterpretedMap
+    UnknownInhabitation
     DefinedInterpretedMapLength
+    NoOrderedView
     semantics
   where
     evaluatedIntegerRange = EvaluatedIntegerRange valueRange
@@ -303,17 +310,17 @@ interpretedValuedIntegerRangeValue
   -> ValuedIntegerRange.ValuedIntegerRange rangeScope federationScope
   -> InterpretedValue
 interpretedValuedIntegerRangeValue semantics valueRange =
-  withOrderedAtlasMapValues orderedValues (makeInterpretedValue
-    structuralDatraType
+  makeFederationMapValue
     (ValuedIntegerRangeForm evaluatedValuedIntegerRange)
     (ValidInsertion insertion)
     valueMap
     (PrimitiveAtlasMapFederation
       (ValuedIntegerRangeAtlasMapFederation
         evaluatedValuedIntegerRange))
-    NonTotalInterpretedMap
+    (sequenceInhabitation decideValueEquality orderedValues)
     DefinedInterpretedMapLength
-    semantics)
+    (ExplicitOrderedView orderedValues)
+    semantics
   where
     evaluatedValuedIntegerRange = EvaluatedValuedIntegerRange valueRange
     insertion = eraseSuperEllipsisInsertion
@@ -349,12 +356,10 @@ interpretedNaturalRangeFallback start target = do
       semantics = NaturalRangeSemantics start target
       valueMap = mapFromInsertion insertion [semantics]
   pure
-    (makeSingletonInterpretedValue
-      structuralDatraType
+    (makeTotalAtlasMapValue
       (RangeForm evaluated)
       (ValidInsertion insertion)
       valueMap
-      TotalInterpretedMap
       semantics)
 
 makeBoundedRange
@@ -407,12 +412,10 @@ makeEvaluatedRangeAtWithPolicy policy level start target =
 
 interpretedRangeValue :: EvaluatedRange -> InterpretedValue
 interpretedRangeValue evaluatedRange =
-  makeSingletonInterpretedValue
-    structuralDatraType
+  makeTotalAtlasMapValue
     (RangeForm evaluatedRange)
     (ValidInsertion insertion)
     valueMap
-    TotalInterpretedMap
     semantics
   where
     insertion = rangeInsertion evaluatedRange

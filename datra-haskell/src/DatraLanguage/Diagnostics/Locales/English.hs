@@ -227,6 +227,9 @@ localizeInterpretingError reason =
       LocalizedMessage "overloading failed" [overloadFailure failure]
     OperationHasNoEffect ->
       LocalizedMessage "operation has no effect" []
+    SingletonTypeAnnotation ->
+      LocalizedMessage "type annotation cannot be a singleton value"
+        ["use := instead of : to bind a single value"]
     OverlappingBindings name ->
       LocalizedMessage "bindings overlap in the same scope" ["binding: " <> name]
     OverlappingNames overlap ->

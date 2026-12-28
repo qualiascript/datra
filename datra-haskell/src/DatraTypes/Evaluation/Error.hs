@@ -134,6 +134,7 @@ data InterpretingError
   | TemporaryCanonicalPresentationUnavailable InterpretedValueKind
   | OverloadError OverloadFailure
   | OperationHasNoEffect
+  | SingletonTypeAnnotation
   | OverlappingNames NameOverlap
   | NonInjectiveDeclaration DeclarationInjectivityFailure
   | OverlappingBindings String

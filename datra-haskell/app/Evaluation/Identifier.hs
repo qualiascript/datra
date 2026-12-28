@@ -1,10 +1,14 @@
 module Evaluation.Identifier
-  ( interpretIdentifierExpression
+  ( DependentBindingKind (..)
+  , interpretIdentifierExpression
   , interpretDependentArgumentName
   ) where
 
 import DatraLanguage.AST
-import DatraLanguage.Scoping (expressionContextualItUsage)
+import DatraLanguage.Scoping
+  ( DependentBindingKind (..)
+  , expressionContextualItUsage
+  )
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
 import Evaluation.Scope.Protection (runProtected2)
@@ -25,20 +29,26 @@ interpretIdentifierExpression interpret body =
 -- optimization lives exclusively in 'NonEmptyLangSingle' inside
 -- 'DatraTypes.Strings.Internal.Lang'.
 interpretDependentArgumentName
-  :: ScopeActivation
+  :: DependentBindingKind
+  -> ScopeActivation
   -> Interpreter
   -> (Either InterpretingError InterpretedValue -> Interpreter)
   -> IdentifierExpression Expression
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-interpretDependentArgumentName protection evaluateStatic evaluateInItScope (IdentifierExpressionBody body) typeAnnotation =
+interpretDependentArgumentName bindingKind protection evaluateStatic evaluateInItScope (IdentifierExpressionBody body) typeAnnotation =
   let (usesIt, hasFreeAmbient) = expressionContextualItUsage body
+      checkAnnotation actualAnnotation = case bindingKind of
+        TypedBinding -> requireNonSingletonTypeAnnotation actualAnnotation
+        ValueBinding -> Right ()
   in if not usesIt
     then do
       staticRaw <- evaluateStatic body
       runProtected2 protection staticRaw typeAnnotation $ \actualRaw actualAnnotation -> do
+        checkAnnotation actualAnnotation
         evaluated <- identifierValueFromStringValue actualRaw
-        Right (maybe neverValue (`identifierTypeValue` actualAnnotation) (identifierExpressionLang evaluated))
+        Right (maybe neverValue (`identifierTypeValue` actualAnnotation)
+          (identifierExpressionLang evaluated))
     else do
       let nameFamily supplied =
             evaluateInItScope (Right supplied) body >>= identifierValueFromStringValue
@@ -47,6 +57,7 @@ interpretDependentArgumentName protection evaluateStatic evaluateInItScope (Iden
             | otherwise = Just (normalizeExpression body)
       raw <- evaluateInItScope (Right typeAnnotation) body
       runProtected2 protection raw typeAnnotation $ \actualRaw actualAnnotation -> do
+        checkAnnotation actualAnnotation
         evaluated <- identifierValueFromStringValue actualRaw
         case identifierExpressionLang evaluated of
           Nothing -> Right neverValue

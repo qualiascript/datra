@@ -20,28 +20,36 @@ coalizeValue value = case exactValueForm value of
   Just (CoalizationForm _) -> value
   Just (NonEmptyStringForm _) -> value
   Just (StringFederationForm _) -> value
-  _ -> preserveViews
-    (makeInterpretedValue
-      (interpretedDatraType value)
-      (CoalizationForm value)
-      (interpretedInsertionCapability value)
-      coalizedMap
-      (CoalizedAtlasMapFederation (interpretedAtlasMapFederation value))
-      totality
-      DefinedInterpretedMapLength
-      (CoalizationSemantics (interpretedSemantics value)))
+  _ -> preserveViews coalizedValue
   where
     operandMap = interpretedMap value
     coalizedMap = operandMap
       { interpretedMapPageCount = singleAtlasPage
       , interpretedMapComponents = [interpretedSemantics value]
       }
-    totality
-      | interpretedValueHasTotalMap value = TotalInterpretedMap
-      | otherwise = NonTotalInterpretedMap
-    preserveViews coalized =
+    orderedSpec = maybe NoOrderedView ExplicitOrderedView (orderedAtlasMapView value)
+    semantics = CoalizationSemantics (interpretedSemantics value)
+    coalizedValue
+      | interpretedValueHasTotalMap value =
+          makeTotalMapValue
+            (CoalizationForm value)
+            (interpretedInsertionCapability value)
+            coalizedMap
+            DefinedInterpretedMapLength
+            orderedSpec
+            semantics
+      | otherwise =
+          makeFederationMapValue
+            (CoalizationForm value)
+            (interpretedInsertionCapability value)
+            coalizedMap
+            (CoalizedAtlasMapFederation (interpretedAtlasMapFederation value))
+            (coalizeValue <$> interpretedValueInhabitation value)
+            DefinedInterpretedMapLength
+            orderedSpec
+            semantics
+    preserveViews =
       maybe id withDependentDeclarationFamily (interpretedDependentDeclarationFamily value)
-        (maybe id withOrderedAtlasMapValues (orderedAtlasMapView value) coalized)
 
 -- | Materialize the boundary previously inferred by canonical rendering: a
 -- map-valued member whose page reaches the surrounding page must be coalized

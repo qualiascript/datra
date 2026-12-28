@@ -40,7 +40,7 @@ decideValueSubfederation source target
   | Just _ <- interpretedFunction source
   , Just _ <- interpretedFunction target =
       decideTypeFamilySubfederation
-        (typeFamilyOperations (datraTypeFamily (interpretedDatraType target)))
+        (typeFamilyOperations (interpretedTypeFamily target))
         decideValueSubfederation
         source
         target
@@ -94,7 +94,7 @@ decideValueSubfederation source target
         ]
   | otherwise =
       decideTypeFamilySubfederation
-        (typeFamilyOperations (datraTypeFamily (interpretedDatraType target)))
+        (typeFamilyOperations (interpretedTypeFamily target))
         decideValueSubfederation
         source
         target

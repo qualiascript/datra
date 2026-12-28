@@ -371,8 +371,10 @@ testExpressionBlockValue = do
     (source /= different)
   assertBool "the block can be recovered without execution"
     (isJust (Types.interpretedExpressionBlock value))
-  assertBool "the closed block value itself is total"
-    (Types.interpretedTypeIsTotal value)
+  assertBool "the closed block value itself is a singleton"
+    (Types.requireNonSingletonTypeAnnotation value == Left Types.SingletonTypeAnnotation)
+  assertBool "the open ExpressionBlock type is not a singleton"
+    (Types.requireNonSingletonTypeAnnotation blockType == Right ())
   assertEqual "the canonical identity retains the normalized block"
     (Types.CanonicalExpressionBlock canonical (Just []))
     (Types.interpretedSemanticResult value)
@@ -843,6 +845,14 @@ testArgumentSchemas = do
       evaluateNatural expression = case expression of
         AST.StringTemplate body
           | Just literal <- AST.staticStringTemplate body -> Right (Strings.maybeStringValue literal)
+        AST.DependentArgument (AST.IdentifierExpressionBody (AST.OptionalType inner)) (Just ann)
+          | ann == naturalExpression -> case inner of
+              AST.StringTemplate body
+                | Just (Just literal) <- AST.staticStringTemplate body ->
+                    let lang = Strings.nonEmptyLangLiteral literal
+                    in Types.requireNonPrivateOptionalName lang
+                        >> Types.eitherValue (Types.identifierTypeValue lang naturalType) naturalType
+              _ -> Left (Types.UnknownIdentifier "unexpected test expression")
         AST.DependentArgument (AST.IdentifierExpressionBody (AST.StringTemplate body)) (Just ann)
           | ann == naturalExpression
           , Just (Just literal) <- AST.staticStringTemplate body ->

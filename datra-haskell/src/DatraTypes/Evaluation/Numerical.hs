@@ -228,12 +228,10 @@ makeNegativeInfinity :: InterpretedValue
 makeNegativeInfinity = value
   where
     semantics = IntegerLimitSemantics NegativeInfinity
-    value = makeSingletonInterpretedValue
-      structuralDatraType
+    value = makeTotalAtlasMapValue
       (IntegerLimitForm NegativeInfinity)
       NoInsertion
       (singletonMap semantics value)
-      TotalInterpretedMap
       semantics
 
 -- Infinity is a typed integer-limit atom. Keeping it to one map position lets
@@ -244,12 +242,10 @@ makePositiveInfinity = value
     underlying = FormulationSemantics naturalFormulationLevel
     semantics = IntegerLimitSemantics PositiveInfinity
     value =
-      makeSingletonInterpretedValue
-        structuralDatraType
+      makeTotalAtlasMapValue
         (FormulationForm (someSuperEllipsis 1))
         (ValidInsertion (fullSomeSuperEllipsisInsertion 0))
         (singletonMap underlying value)
-        TotalInterpretedMap
         semantics
 
 requireIntegerLimit

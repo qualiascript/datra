@@ -193,21 +193,22 @@ selectSlots
   -> [InterpretedValue]
   -> [InterpretedValue]
   -> Decision [EvaluatedAtlasMapFederationMember]
-selectSlots select sources targets
-  | length sources /= length targets = DecisionRefuted
-  | otherwise =
+selectSlots select sources targets =
+  case zipExact positionalSources positionalTargets of
+    Nothing -> DecisionRefuted
+    Just pairedPositional ->
       decideAll
         [ decision
         | (_, decision) <- sortOn fst (named <> positional)
         ]
+      where
+        positional =
+          [ (sourceIndex, selectPositionalSlot select False source target)
+          | ((sourceIndex, source), target) <- pairedPositional
+          ]
   where
     (positionalSources, positionalTargets, named) =
       selectNamed (indexedSlots sources) targets [] []
-    positional = zipWith
-      (\(sourceIndex, source) target ->
-        (sourceIndex, selectPositionalSlot select False source target))
-      positionalSources
-      positionalTargets
 
     selectNamed [] remaining positionalInputs selected =
       (reverse positionalInputs, remaining, selected)
@@ -315,9 +316,10 @@ argumentPermutationDecision select source writtenMembers =
       mapDecision
         (const ())
         (selectSlots select [source] writtenMembers)
-    Just members
-      | length members /= length writtenMembers -> DecisionRefuted
-      | otherwise ->
+    Just members ->
+      case zipExact members writtenMembers of
+        Nothing -> DecisionRefuted
+        Just _ ->
           case match members writtenMembers of
             DecisionProved _ -> DecisionProved ()
             _ -> uniqueReorder members

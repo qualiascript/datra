@@ -88,6 +88,7 @@ contextualFunction chain =
     Nothing
     (Just prepare')
     (CallableFunction opaqueFunctionBodyIdentity [] invoke False)
+    Nothing
     Nothing)
   where
     maxDepth = fromIntegral (length (NonEmpty.tail chain))

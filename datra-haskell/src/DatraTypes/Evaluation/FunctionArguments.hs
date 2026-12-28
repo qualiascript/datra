@@ -35,16 +35,12 @@ import Evaluation.Error
   )
 import Evaluation.Identifier
   ( binderNameMatchesReference
-  , evaluatedIdentifierNameAndUnderlying
-  , makeBinderName
-  , makeSlotBinding
   , requirePublicOptionalBinder
   )
 import Evaluation.Overload
 import Evaluation.Value
   ( BinderName
   , InterpretedValue
-  , inheritScopeProtection
   , MatchedNamedBinding
   )
 
@@ -72,7 +68,9 @@ compileParametersWithGenerics evaluate domain =
   where
     members = preparedFunctionDomainMembers domain
     generics = map fst (toList domain)
-    inferenceBoundary = preparedFunctionDomainKind domain == PreparedArgumentFunctionDomain
+    inferenceBoundary = case preparedFunctionDomainKind domain of
+      PreparedArgumentFunctionDomain -> True
+      _ -> False
 
     compileMember member = case member of
       PreparedGenericFunctionDomainMember (binder, bound) -> do
@@ -89,12 +87,12 @@ compileParametersWithGenerics evaluate domain =
           | Just (nameExpression, isOptional, annotation, given) <-
               dependentArgumentParts parameter
           , Just effective <- annotation <|> given -> do
-              evaluatedType <- evaluate (DependentArgument nameExpression (Just effective))
-              case evaluatedIdentifierNameAndUnderlying evaluatedType of
-                Just (names, rawAnnotation) -> do
-                  let binderName = makeBinderName names
-                      annotationValue = inheritScopeProtection evaluatedType rawAnnotation
-                  binding <- makeSlotBinding isOptional (Just binderName)
+              let slotExpr = case annotation of
+                    Just ann -> constructDependentArgument nameExpression isOptional (Just ann) Nothing
+                    Nothing -> constructDependentArgument nameExpression isOptional Nothing (Just effective)
+              evaluatedType <- evaluate slotExpr
+              case extractSlotFromValue evaluatedType of
+                Just (binding, annotationValue, _) -> do
                   givenValue <- case annotation of
                     Just _ -> traverse evaluate given
                     Nothing -> pure (Just annotationValue)

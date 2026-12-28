@@ -14,7 +14,6 @@ import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
   ( Expression
   , StringTemplateInterpolation (..)
-  , requiredIdentifierExpression
   )
 import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
 import DatraTypes
@@ -26,30 +25,28 @@ import DatraTypes
       , preparedDependentSlotTarget
       )
   , SlotBinding (UnnamedSlot)
-  , evaluateStaticIdentifierName
-  , makeSlotBinding
+  , extractSlotFromValue
   , prepareDependentSlot
   )
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Strings qualified as Strings
-import StringInterpolation (CaptureSlot, DependentSlot (DependentSlot), captureDescriptor)
+import StringInterpolation
+  ( CaptureSlot
+  , captureSlotHead
+  )
 
 prepareDependentSlotWith
   :: Interpreter
-  -> DependentSlot Expression
+  -> Expression
   -> Either InterpretingError PreparedDependentSlot
-prepareDependentSlotWith evaluate (DependentSlot mNameExpr expressionValue) = do
-  schema <- evaluate expressionValue
-  binding <- case mNameExpr of
-    Nothing -> pure UnnamedSlot
-    Just nameExpr -> do
-      let (stripped, optional) = case requiredIdentifierExpression nameExpr of
-            Just present -> (present, True)
-            Nothing -> (nameExpr, False)
-      mBinder <- evaluateStaticIdentifierName evaluate stripped
-      binder <- maybe (Left AmbiguousStringTemplate) Right mBinder
-      makeSlotBinding optional (Just binder)
-  pure (prepareDependentSlot mNameExpr binding schema)
+prepareDependentSlotWith evaluate expressionValue = do
+  evaluated <- evaluate expressionValue
+  case captureSlotHead expressionValue of
+    Nothing -> pure (prepareDependentSlot Nothing UnnamedSlot evaluated)
+    Just nameExpr -> case extractSlotFromValue evaluated of
+      Just (binding, target, _) ->
+        pure (prepareDependentSlot (Just nameExpr) binding target)
+      Nothing -> Left AmbiguousStringTemplate
 
 prepareDependentDeclarationBranchWith
   :: (CaptureSlot -> Interpreter)
@@ -60,7 +57,7 @@ prepareDependentDeclarationBranchWith evaluateTarget =
     (\slot -> prepareDependentSlotWith (evaluateTarget slot))
 
 prepareDependentDeclarationBranchWithSlots
-  :: (CaptureSlot -> DependentSlot Expression -> Either InterpretingError PreparedDependentSlot)
+  :: (CaptureSlot -> Expression -> Either InterpretingError PreparedDependentSlot)
   -> NonEmpty (StringTemplateInterpolation Expression)
   -> Either InterpretingError PreparedDependentDeclaration
 prepareDependentDeclarationBranchWithSlots evaluateSlot parts = do
@@ -82,7 +79,7 @@ prepareDependentDeclarationBranchWithSlots evaluateSlot parts = do
       pure (Strings.TemplateLiteralPiece (Just literal))
     classify (TemplateInterpolation value) = do
       slot <- state (\(s, cs) -> (s, (nextSlot s, cs)))
-      capture <- lift (evaluateSlot slot (captureDescriptor value))
+      capture <- lift (evaluateSlot slot value)
       state (\(s, cs) -> ((), (s, capture : cs)))
       pure (Strings.TemplateCapturePiece
         (preparedDependentSlotTarget capture)

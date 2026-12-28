@@ -1134,9 +1134,9 @@ testDo = do
     expectSourceValue "retained block output can be read again"
       (renderInterpretedValue value) $ \decoded ->
         assert "output preserves its value" (interpretedInteger decoded == Just 11)
-  expectSourceValue "do block is a total canonical type" "do yield Nat" $ \value ->
-    assert "block totality does not depend on the yielded federation"
-      (Types.interpretedTypeIsTotal value)
+  expectSourceValue "do block is a singleton canonical value" "do yield Nat" $ \value ->
+    assert "block singleton cardinality does not depend on the yielded federation"
+      (Types.requireNonSingletonTypeAnnotation value == Left Types.SingletonTypeAnnotation)
   mapM_ (\(source, expected) -> expectSourceValue source source $ \value ->
     assert (source <> ": " <> renderInterpretedValue value)
       (Types.interpretedCanonicalResult value

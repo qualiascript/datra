@@ -225,6 +225,9 @@ localizeInterpretingError reason =
       LocalizedMessage "supraîncărcarea a eșuat" [overloadFailure failure]
     OperationHasNoEffect ->
       LocalizedMessage "operația nu are efect" []
+    SingletonTypeAnnotation ->
+      LocalizedMessage "adnotarea de tip nu poate fi o valoare unică"
+        ["folosește := în loc de : pentru a lega o singură valoare"]
     OverlappingBindings name ->
       LocalizedMessage "legările se suprapun în același domeniu"
         ["legare: " <> name]
