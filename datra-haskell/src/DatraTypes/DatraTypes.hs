@@ -438,7 +438,7 @@ module DatraTypes
   , interpretedDependentDeclarationFamily
   , interpretedDatraType
   , interpretedValueHasTotalMap
-  , NonSingletonType (nonSingletonTypeValue)
+  , uniqueInhabitant
   , requireNonSingletonTypeAnnotation
   , interpretedCanonicalResult
   , interpretedSemanticResult
@@ -925,12 +925,10 @@ import Evaluation.Value
   , formulationLevelNumber
   , interpretedRangeDescription
   , interpretedValueHasTotalMap
+  , uniqueInhabitant
+  , requireNonSingletonTypeAnnotation
   , interpretedValueKind
   , interpretedStringTemplate
-  )
-import Evaluation.Cardinality
-  ( NonSingletonType (nonSingletonTypeValue)
-  , requireNonSingletonTypeAnnotation
   )
 import Numeric.Natural (Natural)
 import DatraOrdinal

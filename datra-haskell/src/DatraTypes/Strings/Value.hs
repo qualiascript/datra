@@ -165,15 +165,17 @@ valueNonEmptyString value = case valueString value of
 -- | First-class evaluated string federation value backed by exact 'StringLang'.
 stringFederationValue :: StringLang -> InterpretedValue
 stringFederationValue lang =
-  makeInterpretedValue
-    structuralDatraType
-    (StringFederationForm lang)
-    NoInsertion
-    emptyInterpretedMap
-    (SingletonAtlasMapFederation emptyInterpretedMap)
-    NonTotalInterpretedMap
-    IndeterminateInterpretedMapLength
-    (StringFederationSemantics lang)
+  withInterpretedInhabitation
+    (maybeStringValue <$> langInhabitation lang)
+    (makeInterpretedValue
+      structuralDatraType
+      (StringFederationForm lang)
+      NoInsertion
+      emptyInterpretedMap
+      (SingletonAtlasMapFederation emptyInterpretedMap)
+      NonTotalInterpretedMap
+      IndeterminateInterpretedMapLength
+      (StringFederationSemantics lang))
 
 -- | Canonical materialization of any 'StringLang' into its tightest
 -- 'InterpretedValue' (@Never@, @""@, concrete @NonEmptyStringForm@, or

@@ -254,7 +254,7 @@ interpretedValuedNaturalRangeValue
   -> ValuedNaturalRange.ValuedNaturalRange rangeScope federationScope
   -> InterpretedValue
 interpretedValuedNaturalRangeValue semantics valueRange =
-  withOrderedAtlasMapView (makeInterpretedValue
+  withOrderedAtlasMapInhabitation (withOrderedAtlasMapView (makeInterpretedValue
     structuralDatraType
     (ValuedNaturalRangeForm evaluatedValuedNaturalRange)
     (ValidInsertion insertion)
@@ -263,7 +263,7 @@ interpretedValuedNaturalRangeValue semantics valueRange =
       (ValuedNaturalRangeAtlasMapFederation evaluatedValuedNaturalRange))
     NonTotalInterpretedMap
     DefinedInterpretedMapLength
-    semantics)
+    semantics))
   where
     evaluatedValuedNaturalRange = EvaluatedValuedNaturalRange valueRange
     evaluated =
@@ -303,7 +303,7 @@ interpretedValuedIntegerRangeValue
   -> ValuedIntegerRange.ValuedIntegerRange rangeScope federationScope
   -> InterpretedValue
 interpretedValuedIntegerRangeValue semantics valueRange =
-  withOrderedAtlasMapValues orderedValues (makeInterpretedValue
+  withOrderedAtlasMapInhabitation (withOrderedAtlasMapValues orderedValues (makeInterpretedValue
     structuralDatraType
     (ValuedIntegerRangeForm evaluatedValuedIntegerRange)
     (ValidInsertion insertion)
@@ -313,7 +313,7 @@ interpretedValuedIntegerRangeValue semantics valueRange =
         evaluatedValuedIntegerRange))
     NonTotalInterpretedMap
     DefinedInterpretedMapLength
-    semantics)
+    semantics))
   where
     evaluatedValuedIntegerRange = EvaluatedValuedIntegerRange valueRange
     insertion = eraseSuperEllipsisInsertion

@@ -72,7 +72,9 @@ import DatraLanguage.AST
 import DatraTypes.Strings.Internal.Lang
   ( langIsEmpty
   , nonEmptyLangHasBytePrefix
+  , nonEmptyLangInhabitation
   , nonEmptyLangIsSubset
+  , nonEmptyLangLiteral
   , nonEmptyLangLiteral
   , nonEmptyLangMember
   , nonEmptyLangOverlapWitness
@@ -101,6 +103,10 @@ import Evaluation.Error
       ( LookupRequiresString
       , PrivateParameterCannotBeOptional
       )
+  )
+import Evaluation.Inhabitation
+  ( FederationInhabitation (..)
+  , productInhabitation
   )
 import Evaluation.Namespace (singletonNamedNamespace, valueDeclarationFamily)
 import Evaluation.Specification.Decision (Decision (..), decisionProved)
@@ -170,15 +176,17 @@ makeIdentifierFederationValue nonEmptyLang =
   case nonEmptyLangSingleLiteral nonEmptyLang of
     Just literal -> makeIdentifierExpression literal
     Nothing ->
-      makeInterpretedValue
-        structuralDatraType
-        (IdentifierFederationForm nonEmptyLang)
-        NoInsertion
-        emptyInterpretedMap
-        (SingletonAtlasMapFederation emptyInterpretedMap)
-        NonTotalInterpretedMap
-        IndeterminateInterpretedMapLength
-        (IdentifierFederationSemantics nonEmptyLang)
+      withInterpretedInhabitation
+        (makeIdentifierExpression <$> nonEmptyLangInhabitation nonEmptyLang)
+        (makeInterpretedValue
+          structuralDatraType
+          (IdentifierFederationForm nonEmptyLang)
+          NoInsertion
+          emptyInterpretedMap
+          (SingletonAtlasMapFederation emptyInterpretedMap)
+          NonTotalInterpretedMap
+          IndeterminateInterpretedMapLength
+          (IdentifierFederationSemantics nonEmptyLang))
 
 makeIdentifierExpressionFromString :: String -> Either InterpretingError InterpretedValue
 makeIdentifierExpressionFromString =
@@ -407,20 +415,45 @@ makeDependentArgumentTypeValue
 makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
   maybe base (`withDependentDeclarationFamily` base) family
   where
-    base = makeInterpretedValue
-      structuralDatraType
-      (DependentArgumentTypeForm evaluated)
-      NoInsertion
-      valueMap
-      (if isTotal
-        then SingletonAtlasMapFederation valueMap
-        else PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
-      (if isTotal then TotalInterpretedMap else NonTotalInterpretedMap)
-      DefinedInterpretedMapLength
-      (DependentArgumentTypeSemantics
-        (evaluatedIdentifierIdentity evaluated)
-        (interpretedSemantics underlying)
-        isTotal)
+    base =
+      (if isTotal then id else withInterpretedInhabitation nonTotalInhabitation)
+        (makeInterpretedValue
+          structuralDatraType
+          (DependentArgumentTypeForm evaluated)
+          NoInsertion
+          valueMap
+          (if isTotal
+            then SingletonAtlasMapFederation valueMap
+            else PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
+          (if isTotal then TotalInterpretedMap else NonTotalInterpretedMap)
+          DefinedInterpretedMapLength
+          (DependentArgumentTypeSemantics
+            (evaluatedIdentifierIdentity evaluated)
+            (interpretedSemantics underlying)
+            isTotal))
+    nonTotalInhabitation = case nameRule of
+      FixedIdentifierNames names ->
+        productInhabitation
+          (\lit u -> identifierTypeValue (nonEmptyLangLiteral lit) u)
+          (nonEmptyLangInhabitation names)
+          (interpretedValueInhabitation underlying)
+      SourceIdentifierNames _ nameFamily ->
+        let wrapMember u = case nameFamily u of
+              Right named
+                | Just lang <- identifierExpressionLang named ->
+                    Just (identifierTypeValue lang u)
+              _ -> Nothing
+        in case interpretedValueInhabitation underlying of
+          Uninhabited -> Uninhabited
+          UniqueInhabitant u ->
+            maybe UnknownInhabitation interpretedValueInhabitation (wrapMember u)
+          MultipleInhabitants u1 u2 -> case (wrapMember u1, wrapMember u2) of
+            (Just v1, Just v2) -> MultipleInhabitants v1 v2
+            (Just v1, Nothing) -> Inhabited v1
+            (Nothing, Just v2) -> Inhabited v2
+            _ -> UnknownInhabitation
+          Inhabited u -> maybe UnknownInhabitation Inhabited (wrapMember u)
+          UnknownInhabitation -> UnknownInhabitation
     family = case nameRule of
       FixedIdentifierNames names ->
         Just (valueDeclarationFamily

@@ -261,6 +261,12 @@ module Evaluation.Value
   , withFunctionInverse
   , interpretedDatraType
   , interpretedValueHasTotalMap
+  , interpretedValueInhabitation
+  , withInterpretedInhabitation
+  , withOrderedAtlasMapInhabitation
+  , sequenceInhabitation
+  , uniqueInhabitant
+  , requireNonSingletonTypeAnnotation
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , withInterpretedSemantics
@@ -336,10 +342,15 @@ import DatraTypes.Strings.Internal.Template
   , compiledTemplateResultSegments
   )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
+import Evaluation.Inhabitation
+  ( FederationInhabitation (..)
+  , uniqueInhabitantFrom
+  )
 import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
 import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
   ( Ordinal
+  , isTransfiniteOrdinal
   , isZeroOrdinal
   , naturalAtOrdinal
   , ordinalLT
@@ -743,16 +754,21 @@ evaluatedInputSemantics scoped = do
     _ -> Nothing
 
 makeFunctionValue :: EvaluatedFunction -> InterpretedValue
-makeFunctionValue function =
-  makeInterpretedValue functionDatraType
-    (FunctionForm function) NoInsertion emptyInterpretedMap
-    (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
-    IndeterminateInterpretedMapLength
-    (FunctionSemantics (interpretedSemantics (functionDomain function))
-      (interpretedSemantics (functionCodomain function))
-      semanticsIdentity
-      (traverse evaluatedInputSemantics closedInputs))
+makeFunctionValue function = result
   where
+    result =
+      withInterpretedInhabitation
+        (if functionIsValue function
+          then UniqueInhabitant result
+          else UnknownInhabitation)
+        (makeInterpretedValue functionDatraType
+          (FunctionForm function) NoInsertion emptyInterpretedMap
+          (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
+          IndeterminateInterpretedMapLength
+          (FunctionSemantics (interpretedSemantics (functionDomain function))
+            (interpretedSemantics (functionCodomain function))
+            semanticsIdentity
+            (traverse evaluatedInputSemantics closedInputs)))
     (semanticsIdentity, closedInputs) = case functionKind function of
       FunctionSignature written _ ->
         (Left (normalizeExpression written), [])
@@ -1576,6 +1592,7 @@ data InterpretedValue = InterpretedValue
   , interpretedMap :: InterpretedMap
   , interpretedAtlasMapFederation :: InterpretedAtlasMapFederation
   , interpretedTotalAtlasMap :: Maybe InterpretedTotalAtlasMap
+  , interpretedStoredInhabitation :: FederationInhabitation InterpretedValue
   , interpretedLengthable :: Maybe Lengthable
   , interpretedSemantics :: ValueSemantics
   , interpretedIntegerRangeDescription :: Maybe IntegerRangeDescription
@@ -1648,35 +1665,38 @@ makeInterpretedValue
   -> ValueSemantics
   -> InterpretedValue
 makeInterpretedValue datraType form capability valueMap federation totality
-    lengthCapability semantics =
-  InterpretedValue
-    { interpretedDatraType = datraType
-    , interpretedStoredForm = form
-    , interpretedSpecification = Nothing
-    , interpretedInsertionCapability = capability
-    , interpretedMap = valueMap
-    , interpretedAtlasMapFederation = federation
-    , interpretedTotalAtlasMap =
-        case totality of
-          TotalInterpretedMap
-            | formAllowsTotalMap form -> Just (InterpretedTotalAtlasMap valueMap)
-          _ -> Nothing
-    , interpretedLengthable = case lengthCapability of
-        DefinedInterpretedMapLength ->
-          Just (Lengthable (interpretedMapFinalOrderType valueMap))
-        IndeterminateInterpretedMapLength -> Nothing
-    , interpretedSemantics = semantics
-    , interpretedIntegerRangeDescription = Nothing
-    , interpretedCanonicalValueWitness = Nothing
-    , interpretedFunctionInverse = Nothing
-    , interpretedScopeProtection = Nothing
-    , interpretedSpecificationTargetEvidence = Nothing
-    , interpretedOrderedAtlasMapView = Nothing
-    , interpretedCoalizedMapView = Nothing
-    , interpretedDependentDeclarationFamily = Nothing
-    , interpretedDependentDeclarationApplication = Nothing
-    , interpretedStructuralPublicContract = formPublicContract form
-    }
+    lengthCapability semantics = result
+  where
+    totalAtlasMap = case totality of
+      TotalInterpretedMap
+        | formAllowsTotalMap form -> Just (InterpretedTotalAtlasMap valueMap)
+      _ -> Nothing
+    result = InterpretedValue
+      { interpretedDatraType = datraType
+      , interpretedStoredForm = form
+      , interpretedSpecification = Nothing
+      , interpretedInsertionCapability = capability
+      , interpretedMap = valueMap
+      , interpretedAtlasMapFederation = federation
+      , interpretedTotalAtlasMap = totalAtlasMap
+      , interpretedStoredInhabitation =
+          maybe UnknownInhabitation (const (UniqueInhabitant result)) totalAtlasMap
+      , interpretedLengthable = case lengthCapability of
+          DefinedInterpretedMapLength ->
+            Just (Lengthable (interpretedMapFinalOrderType valueMap))
+          IndeterminateInterpretedMapLength -> Nothing
+      , interpretedSemantics = semantics
+      , interpretedIntegerRangeDescription = Nothing
+      , interpretedCanonicalValueWitness = Nothing
+      , interpretedFunctionInverse = Nothing
+      , interpretedScopeProtection = Nothing
+      , interpretedSpecificationTargetEvidence = Nothing
+      , interpretedOrderedAtlasMapView = Nothing
+      , interpretedCoalizedMapView = Nothing
+      , interpretedDependentDeclarationFamily = Nothing
+      , interpretedDependentDeclarationApplication = Nothing
+      , interpretedStructuralPublicContract = formPublicContract form
+      }
 
 -- | O(1) structural check for whether a semantic result contract's complete
 -- representation is closed and public (inductively maintained at value
@@ -1760,11 +1780,16 @@ specificationPublicContract spec = case spec of
       <> foldMap decideClosedPublicResultContract branches
 
 withValueSpecification :: ValueSpecification -> InterpretedValue -> InterpretedValue
-withValueSpecification spec value =
-  value
-    { interpretedSpecification = Just spec
-    , interpretedStructuralPublicContract = specificationPublicContract spec
-    }
+withValueSpecification spec value = result
+  where
+    result = value
+      { interpretedSpecification = Just spec
+      , interpretedStructuralPublicContract = specificationPublicContract spec
+      , interpretedStoredInhabitation = case spec of
+          DirectSpecification _ -> UniqueInhabitant result
+          AssignmentSpecification _ -> UniqueInhabitant result
+          FederationSpecification source _ _ -> interpretedValueInhabitation source
+      }
 
 valueView :: InterpretedValue -> ValueView
 valueView value = case interpretedSpecification value of
@@ -1827,15 +1852,16 @@ interpretedStringTemplate value = case exactValueForm value of
 
 neverValue :: InterpretedValue
 neverValue =
-  makeInterpretedValue
-    structuralDatraType
-    NeverForm
-    NoInsertion
-    emptyInterpretedMap
-    (SingletonAtlasMapFederation emptyInterpretedMap)
-    NonTotalInterpretedMap
-    DefinedInterpretedMapLength
-    NeverSemantics
+  withInterpretedInhabitation Uninhabited
+    (makeInterpretedValue
+      structuralDatraType
+      NeverForm
+      NoInsertion
+      emptyInterpretedMap
+      (SingletonAtlasMapFederation emptyInterpretedMap)
+      NonTotalInterpretedMap
+      DefinedInterpretedMapLength
+      NeverSemantics)
 
 protectInterpretedValue
   :: DynamicScopeLabel
@@ -2152,6 +2178,81 @@ makeCheckedLazyMapValue orderType produce
 
 interpretedValueHasTotalMap :: InterpretedValue -> Bool
 interpretedValueHasTotalMap = maybe False (const True) . interpretedTotalAtlasMap
+
+-- | Lazy federation-inhabitation witness cached on every 'InterpretedValue'.
+interpretedValueInhabitation :: InterpretedValue -> FederationInhabitation InterpretedValue
+interpretedValueInhabitation = interpretedStoredInhabitation
+
+withInterpretedInhabitation
+  :: FederationInhabitation InterpretedValue
+  -> InterpretedValue
+  -> InterpretedValue
+withInterpretedInhabitation inhabitation value =
+  value { interpretedStoredInhabitation = inhabitation }
+
+-- | Derive inhabitation for a federation whose 'orderedAtlasMapView' enumerates
+-- its semantic inhabitants (such as valued ranges and proved string templates).
+-- Not for tuple/map containers whose ordered view enumerates map coordinates.
+withOrderedAtlasMapInhabitation :: InterpretedValue -> InterpretedValue
+withOrderedAtlasMapInhabitation value =
+  case orderedAtlasMapView value of
+    Just inhabitants ->
+      withInterpretedInhabitation (sequenceInhabitation decideValueEquality inhabitants) value
+    Nothing -> value
+
+-- | Sound inhabitation extraction for a sequence of federation inhabitants
+-- via its fair 'OrdinalEnumeration' traversal (zero raw natural arithmetic):
+--   * empty traversal -> 'Uninhabited'
+--   * finite traversal -> short-circuits on the first provably distinct
+--     inhabitant ('MultipleInhabitants'), yielding 'UniqueInhabitant' only
+--     when every enumerated inhabitant proves equal to the first
+--   * transfinite traversal -> probes the second fair position for
+--     'MultipleInhabitants', otherwise 'Inhabited' (NEVER 'UniqueInhabitant').
+sequenceInhabitation
+  :: (InterpretedValue -> InterpretedValue -> Decision ())
+  -> OrdinalSequence (Either InterpretingError InterpretedValue)
+  -> FederationInhabitation InterpretedValue
+sequenceInhabitation eqDecider inhabitants =
+  case ordinalEnumerationPositions (ordinalEnumeration orderType) of
+    [] -> Uninhabited
+    firstPos : restPositions ->
+      case valueAt firstPos of
+        Nothing -> UnknownInhabitation
+        Just firstVal
+          | isTransfiniteOrdinal orderType ->
+              case restPositions of
+                secondPos : _
+                  | Just secondVal <- valueAt secondPos
+                  , DecisionRefuted <- eqDecider firstVal secondVal ->
+                      MultipleInhabitants firstVal secondVal
+                _ -> Inhabited firstVal
+          | otherwise ->
+              foldr (step firstVal) (UniqueInhabitant firstVal) restPositions
+  where
+    orderType = ordinalSequenceOrderType inhabitants
+    valueAt position = case ordinalSequenceValueAt inhabitants position of
+      Just (Right member) -> Just member
+      _ -> Nothing
+    step firstVal position acc = case valueAt position of
+      Nothing -> downgradeToInhabited firstVal acc
+      Just member -> case eqDecider firstVal member of
+        DecisionRefuted -> MultipleInhabitants firstVal member
+        DecisionProved () -> acc
+        DecisionUndecidable -> downgradeToInhabited firstVal acc
+    downgradeToInhabited firstVal (UniqueInhabitant _) = Inhabited firstVal
+    downgradeToInhabited _ other = other
+
+-- | Opaque read-only query returning the sole inhabitant of a uniquely
+-- inhabited federation (a total Atlas map or degenerate singleton federation).
+uniqueInhabitant :: InterpretedValue -> Maybe InterpretedValue
+uniqueInhabitant = uniqueInhabitantFrom . interpretedValueInhabitation
+
+-- | Single authority enforcing that @a : b@ type annotations cannot be
+-- uniquely inhabited singletons (which must use @a := b@ instead).
+requireNonSingletonTypeAnnotation :: InterpretedValue -> Either InterpretingError ()
+requireNonSingletonTypeAnnotation value = case interpretedValueInhabitation value of
+  UniqueInhabitant _ -> Left SingletonTypeAnnotation
+  _ -> Right ()
 
 interpretedCanonicalResult :: InterpretedValue -> CanonicalResult
 interpretedCanonicalResult value =

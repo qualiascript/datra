@@ -37,7 +37,11 @@ import DatraTypes.Strings.Value
   , stringLanguageOf
   , valueProducesStrings
   )
-import Evaluation.Cardinality (CardinalityWitness (..), cardinalityRepresentative, valueCardinalityWitness)
+import Evaluation.Inhabitation
+  ( FederationInhabitation (..)
+  , inhabitationRepresentative
+  , unionInhabitation
+  )
 import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatural)
 import Evaluation.Error (InterpretingError (EitherAlternativesNotDistinct))
 import Evaluation.Federation.Structure (sequenceOperands)
@@ -189,7 +193,7 @@ decideFederationDisjointness = decide
             DecisionRefuted -> DisjointnessProved
             DecisionUndecidable -> DisjointnessUndecidable
       | valuesProveEqual l r =
-          DisjointnessOverlap (cardinalityRepresentative (valueCardinalityWitness l))
+          DisjointnessOverlap (inhabitationRepresentative (interpretedValueInhabitation l))
       | interpretedValueHasTotalMap l = memberDisjointness l r
       | interpretedValueHasTotalMap r = memberDisjointness r l
 
@@ -217,9 +221,9 @@ decideFederationDisjointness = decide
 
     overlapWithAny other = case classifyIdentifierWrapper other of
       PublicNamedValue _ _ -> DisjointnessProved
-      _ -> case valueCardinalityWitness other of
-        CardEmpty -> DisjointnessProved
-        witness -> DisjointnessOverlap (cardinalityRepresentative witness)
+      _ -> case interpretedValueInhabitation other of
+        Uninhabited -> DisjointnessProved
+        inhabitation -> DisjointnessOverlap (inhabitationRepresentative inhabitation)
 
     decideSequenceAgainstDependentSum members other =
       case evaluatedDependentSumStructure <$> dependentSumView other of
@@ -585,12 +589,17 @@ rawEither left right =
       [ interpretedDependentDeclarationFamily left
       , interpretedDependentDeclarationFamily right
       ]
-    base = makeInterpretedValue
-      (composedStructuralDatraType (map interpretedDatraType [left, right]))
-      (EitherForm alternatives)
-      NoInsertion
-      emptyInterpretedMap
-      (PrimitiveAtlasMapFederation (EitherAtlasMapFederation alternatives))
-      NonTotalInterpretedMap
-      DefinedInterpretedMapLength
-      (EitherSemantics (interpretedSemantics left) (interpretedSemantics right))
+    base =
+      withInterpretedInhabitation
+        (unionInhabitation decideValueEquality
+          (interpretedValueInhabitation left)
+          (interpretedValueInhabitation right))
+        (makeInterpretedValue
+          (composedStructuralDatraType (map interpretedDatraType [left, right]))
+          (EitherForm alternatives)
+          NoInsertion
+          emptyInterpretedMap
+          (PrimitiveAtlasMapFederation (EitherAtlasMapFederation alternatives))
+          NonTotalInterpretedMap
+          DefinedInterpretedMapLength
+          (EitherSemantics (interpretedSemantics left) (interpretedSemantics right)))

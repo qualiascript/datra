@@ -338,7 +338,7 @@ provedStringTemplateValue template = do
         NonTotalInterpretedMap
         IndeterminateInterpretedMapLength
         (StringTemplateSemantics (map segmentSemantics (compiledTemplateSegments plan)))
-  pure (maybe result (`withOrderedAtlasMapValues` result)
+  pure (maybe result (withOrderedAtlasMapInhabitation . (`withOrderedAtlasMapValues` result))
     (carrier >>= orderedAtlasMapView))
   where
     source = either (const Nothing) Just (templateOrdinalFamily template)
