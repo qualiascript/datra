@@ -58,7 +58,9 @@ import DatraTypes
   , nothingValue
   , rootEvaluationIdentity
   , moduleEvaluationIdentity
-  , childEvaluationIdentity
+  , IdentityFork ((:&))
+  , forkIdentities
+  , slotEvaluationIdentity
   , withoutScopeProtection
   , valuedNaturalRangeUpwardsValue
   , valuedNaturalRangeValue
@@ -91,6 +93,7 @@ import DatraLanguage.ContextualDeclaration
 import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Diagnostics.Application (ModuleInputFailure (ModuleReadFailed))
 import DatraLanguage.Pretty (renderExpression)
+import DatraLanguage.SlotIndex (SlotIndex, zeroSlot)
 import Evaluation.Declaration.Projection (dependentDeclarationProjections)
 import Evaluation.Expression
   ( evaluateDeclarationScope
@@ -1012,11 +1015,12 @@ declarationAdmissionTests = testGroup "block name admission"
               , TemplateInterpolation (ScopedExpression (identifier "Datra") (identifier "Expr"))
               ]))
             [DeclarationRule] (EllipsisNatural 2)
+      let outerId :& innerId :& _ = forkIdentities rootEvaluationIdentity
       outerScope <- either (fail . show) pure
-        (evaluateDeclarationScope rootEvaluationIdentity scope []
+        (evaluateDeclarationScope outerId scope []
           [outerFallback, binding [] "expr hello" (EllipsisNatural 88)])
       innerScope <- either (fail . show) pure
-        (evaluateDeclarationScope (childEvaluationIdentity 1 rootEvaluationIdentity) outerScope []
+        (evaluateDeclarationScope innerId outerScope []
           [nonStringMapRule, exprRule])
       case evaluateExpressionInScope innerScope (identifier "map 1") of
         Left AmbiguousStringTemplate -> pure ()
@@ -1058,13 +1062,14 @@ declarationAdmissionTests = testGroup "block name admission"
               let payload = maybe field id (identifierUnderlyingValue field)
               maybe (Left (UnknownIdentifier "non_integer_lookup")) Right (interpretedInteger payload))
               (take (fromIntegral count) [0 ..])
+      let outerId :& innerLitId :& innerTplId :& _ = forkIdentities rootEvaluationIdentity
       outerScope <- either (fail . show) pure
-        (evaluateDeclarationScope rootEvaluationIdentity scope [] outerLayer)
+        (evaluateDeclarationScope outerId scope [] outerLayer)
       innerLitScope <- either (fail . show) pure
-        (evaluateDeclarationScope (childEvaluationIdentity 1 rootEvaluationIdentity)
+        (evaluateDeclarationScope innerLitId
           outerScope [] innerLiteralRuleLayer)
       innerTplScope <- either (fail . show) pure
-        (evaluateDeclarationScope (childEvaluationIdentity 2 rootEvaluationIdentity)
+        (evaluateDeclarationScope innerTplId
           outerScope [] innerTemplateRuleLayer)
       -- 1. Direct reference resolves rule; exact ~ lookup excludes it.
       assertEqual "direct reference resolves rule"
@@ -1439,17 +1444,17 @@ scopeProtectionTests =
   testGroup "scope-protection substrate"
     [ testCase "nested scopes retain deterministic occurrence identities" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
-            grandchild = testChildActivation 0 child
+            child = testChildActivation zeroSlot root
+            grandchild = testChildActivation zeroSlot child
             DynamicScopeLabel first = currentScopeLabel child
             DynamicScopeLabel second = currentScopeLabel grandchild
         assertEqual "child occurrence identity"
-          (childEvaluationIdentity 0 rootEvaluationIdentity) first
+          (slotEvaluationIdentity zeroSlot rootEvaluationIdentity) first
         assertEqual "grandchild occurrence identity"
-          (childEvaluationIdentity 0 first) second
+          (slotEvaluationIdentity zeroSlot first) second
     , testCase "an active ancestor label authorizes observation" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
         case authorizeProtectedValue child protected of
@@ -1461,7 +1466,7 @@ scopeProtectionTests =
               "3" (renderInterpretedValue actual)
     , testCase "an expired label produces Never without running the operation" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
             result = runProtectedOperation root [protected]
@@ -1473,7 +1478,7 @@ scopeProtectionTests =
             (interpretedSemanticResult value)
     , testCase "derived results retain normalized policy metadata" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
             result = runProtectedOperation child [protected]
@@ -1492,7 +1497,7 @@ scopeProtectionTests =
                     first :| remaining -> first : remaining)
     , testCase "eligible result contracts remove protection after validation" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             result = runProtectedOperationWithContract child
@@ -1508,7 +1513,7 @@ scopeProtectionTests =
               (interpretedScopeProtection value)
     , testCase "undecidable result contracts conservatively retain protection" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             result = runProtectedOperationWithContract child
@@ -1569,7 +1574,7 @@ scopeProtectionTests =
           (decideClosedPublicResultContract unwrapped)
     , testCase "handoff preserves an ancestor-protected wrapper" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             protected = protectGenericExistential
               (currentScopeLabel root) (naturalValue 3)
             handed = handoffProtectedValue child root
@@ -1579,7 +1584,7 @@ scopeProtectionTests =
           (interpretedScopeProtection handed)
     , testCase "handoff transfers protection to the receiver" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             handed = handoffProtectedValue child root
@@ -1591,9 +1596,9 @@ scopeProtectionTests =
             (scopeProtectionLabel protection)
     ]
 
-testChildActivation :: Natural -> ScopeActivation -> ScopeActivation
+testChildActivation :: SlotIndex () -> ScopeActivation -> ScopeActivation
 testChildActivation occurrence parent =
   case currentScopeLabel parent of
     DynamicScopeLabel identity -> enterScopeActivation
-      (childEvaluationIdentity occurrence identity)
+      (slotEvaluationIdentity occurrence identity)
       parent

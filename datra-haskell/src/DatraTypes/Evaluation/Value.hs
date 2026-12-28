@@ -176,12 +176,14 @@ module Evaluation.Value
   , IntegerRangeDescription (..)
   , ValueSemantics (..)
   , EvaluationIdentity
+  , IdentityFork ((:&))
   , rootEvaluationIdentity
   , hostEvaluationIdentity
   , moduleEvaluationIdentity
   , rewriteEvaluationIdentity
-  , childEvaluationIdentity
-  , childIdentities
+  , forkIdentities
+  , slotEvaluationIdentity
+  , indexedEvaluationIdentities
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , Scope (..)
@@ -1376,7 +1378,7 @@ data Scope = Scope
   { scopeDependentDeclarationLayers :: [DependentDeclarationLayer]
   , scopeRetainedDeclarationProviders :: [OpenedDeclarationProvider]
   , scopeActivation :: ScopeActivation
-  , scopeNextDeclarationSlot :: Natural
+  , scopeNextDeclarationSlot :: SlotIndex DeclarationOccurrenceTag
   , scopeHandoff :: Maybe ScopeHandoff
   }
 
@@ -1416,8 +1418,11 @@ data DependentDeclarationBinding = DependentDeclarationBinding
       :: DependentDeclarationImplementation
   }
 
+data DeclarationOccurrenceTag
+
 -- | A slot allocated in the owner's lexical activation.
-data DeclarationOccurrence = DeclarationOccurrence DynamicScopeLabel Natural
+data DeclarationOccurrence =
+  DeclarationOccurrence DynamicScopeLabel (SlotIndex DeclarationOccurrenceTag)
   deriving (Eq)
 
 -- | A declaration occurrence closes one binding over the ordinary and family

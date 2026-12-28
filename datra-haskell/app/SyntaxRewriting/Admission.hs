@@ -27,6 +27,7 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.Diagnostics (datraErrorReason)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (..))
+import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
 import DatraTypes
   ( DeclarationCanonicalWitness (..)
   , DeclarationSourceWitness (..)
@@ -255,12 +256,12 @@ admitRewrittenDeclarations evaluate environment tiedDeclarations effects =
     -- declares a declaration-to-declaration contract in its lexical scope.
     expectsDeclarationResult branch = case
         scopedDependentDeclarationValue owner >>= attachedFunctionSignature . dependentDeclarationImplementation of
-      Just (domain, codomain) -> isDeclarationType 0 domain && isDeclarationType 1 codomain
+      Just (domain, codomain) -> isDeclarationType zeroSlot domain && isDeclarationType (nextSlot zeroSlot) codomain
       Nothing -> False
       where
         liveBranch = resolveLocalDeclarationBranch environment branch
         owner = scopedDependentDeclarationBranchDeclaration liveBranch
-        isDeclarationType index expression = case observeSyntaxTarget evaluate owner index expression of
+        isDeclarationType slot expression = case observeSyntaxTarget evaluate owner slot expression of
           Right value ->
             interpretedDatraType value == interpretedDatraType declarationExpressionTypeValue
           Left _ -> False

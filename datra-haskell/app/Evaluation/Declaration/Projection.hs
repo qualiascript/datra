@@ -128,7 +128,7 @@ dependentDeclarationProjections evaluate resolving scoped admitted =
     familyCaptured = scopedDependentDeclarationFamilyScope scoped
     branches = case admitted of
       Just evidence -> declarationPreparedBranches evidence
-      Nothing -> map (prepareDependentDeclarationBranch evaluate familyCaptured resolving) writtenBranches
+      Nothing -> map (prepareDependentDeclarationBranch evaluate scoped resolving) writtenBranches
 
     sourceProjections implementation = sourceDeclarationProjections
       familyCaptured

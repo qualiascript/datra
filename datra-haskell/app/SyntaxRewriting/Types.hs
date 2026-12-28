@@ -48,6 +48,7 @@ import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..) )
 import DatraTypes
   ( BinderName
+  , EvaluationIdentity
   , InterpretedValue
   , InterpretingError
   , PreparedDependentSlot (preparedDependentSlotTarget)
@@ -128,6 +129,7 @@ data SelectedCandidate = SelectedCandidate
   , selectedExpression :: Expression
   , selectedReturnObservation :: SemanticObservation
   , selectedContinuation :: CandidateContinuation
+  , selectedInvocationIdentity :: EvaluationIdentity
   }
 
 data CandidateDecision

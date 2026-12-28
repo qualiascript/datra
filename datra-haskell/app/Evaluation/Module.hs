@@ -34,9 +34,8 @@ prepareModule
   -> ModuleSource
   -> Either InterpretingError PreparedModule
 prepareModule mode base (ModuleSource path expression) = do
-  let identity = moduleEvaluationIdentity path
-  yielded <- executeExpressionInScopeAt
-    (childEvaluationIdentity 0 identity) base expression
+  let bodyId :& wrapperId :& _ = forkIdentities (moduleEvaluationIdentity path)
+  yielded <- executeExpressionInScopeAt bodyId base expression
   declarations <- requireDeclarations yielded
   selected <- case declarationGroupEntries declarations of
     [(declaration, admitted)] -> do
@@ -46,8 +45,7 @@ prepareModule mode base (ModuleSource path expression) = do
           prepared <- case interpretedExpressionBlock value of
             Nothing -> Right value
             Just block ->
-              executeExpressionBlockAt (childEvaluationIdentity 1 identity)
-                base [] block
+              executeExpressionBlockAt wrapperId base [] block
           case mode of
             UnqualifiedModuleImport -> requireDeclarations prepared
             QualifiedModuleImport -> pure (retainPreparedModuleWrapper declarations declaration prepared)

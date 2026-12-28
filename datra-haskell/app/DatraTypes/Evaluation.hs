@@ -15,7 +15,7 @@ import DatraTypes
   ( EvaluationIdentity, InterpretedValue, InterpretingError, PreparedDependentSlot )
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (ScopedDependentDeclarationBranch)
-import Numeric.Natural (Natural)
+import StringInterpolation (CaptureSlot)
 
 type Interpreter = Expression -> Either InterpretingError InterpretedValue
 
@@ -27,9 +27,10 @@ data SyntaxEvaluator = SyntaxEvaluator
   -- The owning declaration (whose lexical schema scope and provisional seed
   -- govern capture-target evaluation).
   , observeSyntaxTarget
-      :: ScopedDependentDeclaration -> Natural -> Interpreter
+      :: ScopedDependentDeclaration -> CaptureSlot -> Interpreter
   , invokeSyntaxBranch
-      :: Scope
+      :: EvaluationIdentity
+      -> Scope
       -> ScopedDependentDeclarationBranch
       -> Expression
       -> [(Maybe PreparedDependentSlot, DeclarationCapture)]

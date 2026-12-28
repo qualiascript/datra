@@ -20,10 +20,7 @@ import DatraLanguage.Application
   )
 import DatraTypes (InterpretingError (UnknownIdentifier))
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
-import Evaluation.Scope
-  ( scopeChildEvaluationIdentity
-  , scopeHasDeclarationName
-  )
+import Evaluation.Scope (scopeHasDeclarationName)
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , enterDependentDeclarationScope
@@ -79,6 +76,7 @@ import SyntaxRewriting.Stack.Monad
   , askEvaluator
   , askMode
   , askSourceSpan
+  , freshIdentity
   , freshOccurrence
   , liftEither
   , throwExhausted
@@ -222,6 +220,7 @@ captureCandidate env expr maybeOcc search storedStep frames = do
         CandidateRejected captureRejections details ->
           rejectCandidateAttempt env expr maybeOcc search details captureRejections frames
         CandidateDone completedCaptures finalState -> do
+          invocationIdentity <- freshIdentity
           let completedContinuation = csContinuation finalState
               captureRejections = csRejections finalState
               selected = SelectedCandidate
@@ -231,6 +230,7 @@ captureCandidate env expr maybeOcc search storedStep frames = do
                     (candidateSearchPurpose search) candidate completedCaptures
                 , selectedReturnObservation = SemanticNotRequested
                 , selectedContinuation = completedContinuation
+                , selectedInvocationIdentity = invocationIdentity
                 }
               observedSelected = observeCandidateReturn eval selected
           decidePreparedCandidate env expr maybeOcc search observedSelected captureRejections frames
@@ -512,18 +512,20 @@ enterChildren env expr maybeOcc rejections frames =
       enterUngroupedSequence SeqAtlasMap env maybeOcc rejections entries frames
     MapSequence entries ->
       enterUngroupedSequence SeqMapSequence env maybeOcc rejections entries frames
-    ScopedExpression sourceExpr bodyExpr ->
-      let bodyIdent = scopeChildEvaluationIdentity 1 env
-          frame = ScopedSourceFrame env bodyExpr maybeOcc rejections bodyIdent
-      in evalExpr env sourceExpr Nothing (FrameSingle frame : frames)
-    _ -> case containerChildrenWithRules env expr of
-      [] -> do
-        raw <- liftEither (finalizeOrdinary (finalizeOrdinaryShape expr))
-        finishLeaf env expr maybeOcc raw rejections frames
-      children ->
-        enterContainer (PlainContainer expr) env maybeOcc rejections
-          [(PlainChildSlot rule, child) | (rule, child) <- children]
-          frames
+    ScopedExpression sourceExpr bodyExpr -> do
+      bodyIdent <- freshIdentity
+      let frame = ScopedSourceFrame env bodyExpr maybeOcc rejections bodyIdent
+      evalExpr env sourceExpr Nothing (FrameSingle frame : frames)
+    _ -> do
+      children <- containerChildrenWithRules freshIdentity expr
+      case children of
+        [] -> do
+          raw <- liftEither (finalizeOrdinary (finalizeOrdinaryShape expr))
+          finishLeaf env expr maybeOcc raw rejections frames
+        _ ->
+          enterContainer (PlainContainer expr) env maybeOcc rejections
+            [(PlainChildSlot rule, child) | (rule, child) <- children]
+            frames
 
 enterUngroupedSequence
   :: SequenceKind

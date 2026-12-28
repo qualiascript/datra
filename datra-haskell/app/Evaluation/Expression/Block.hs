@@ -1,7 +1,9 @@
 -- | Single authority for @ExpressionBlock@ construction, live-vs-closed
 -- resolution, closed-block capture replay, and explicit block execution.
 module Evaluation.Expression.Block
-  ( ResolvedExpressionBlock (..)
+  ( BlockEntryTag
+  , BlockEntrySlot
+  , ResolvedExpressionBlock (..)
   , constructExpressionBlock
   , resolveExpressionBlock
   , executeExpressionBlockAt
@@ -14,7 +16,7 @@ import DatraLanguage.AST
   , dependentDeclarationIsValid
   )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
-import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
+import DatraLanguage.SlotIndex (SlotIndex, indexedSlots)
 import DatraTypes
 import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
@@ -34,7 +36,9 @@ import Evaluation.Scope.Frame
   , installUncheckedDeclarationScope
   , tieFrameDeclarations
   )
-import Numeric.Natural (Natural)
+
+data BlockEntryTag
+type BlockEntrySlot = SlotIndex BlockEntryTag
 
 type DeclarationScopeInstaller =
   EvaluationIdentity
@@ -55,7 +59,7 @@ data ResolvedExpressionBlock = ResolvedExpressionBlock
 -- lazily and attaching a lazy structural closure for cross-scope replay and
 -- equality.
 constructExpressionBlock
-  :: (Natural -> Scope -> Expression -> Either InterpretingError InterpretedValue)
+  :: (BlockEntrySlot -> Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> (Scope -> Resolver (Either InterpretingError))
   -> [(Scope, Expression)]
   -> Either InterpretingError InterpretedValue
@@ -83,7 +87,7 @@ constructExpressionBlock evaluateEntry resolve prepared = do
     (EvaluatedExpressionBlock lazyClosure (Just origin)))
 
 capturedBlockDeclarations
-  :: (Natural -> Scope -> Expression -> Either InterpretingError InterpretedValue)
+  :: (BlockEntrySlot -> Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> Scope
   -> Expression
   -> Either InterpretingError [DependentDeclaration Expression Expression]
@@ -122,7 +126,7 @@ capturedBlockDeclarations evaluateEntry blockScope block = do
           Right (progressed, firstErr, Right pub : restSlots)
       Left (occ, idxSlot, entry) ->
         let slotScope = frameLayerScopeAt baseScope seenRev remTied
-        in case evaluateEntry (slotOffset idxSlot) slotScope entry of
+        in case evaluateEntry idxSlot slotScope entry of
           Right value -> case interpretedDeclarationExpression value of
             Just decl | dependentDeclarationIsValid decl -> do
               let pub = DeclarationPublication occ decl
@@ -195,12 +199,11 @@ executeExpressionBlockAt
   -> Either InterpretingError InterpretedValue
 executeExpressionBlockAt interpret installBody
     identity scope resolving evaluatedBlock = do
-  resolved <- resolveExpressionBlock (childEvaluationIdentity 0 identity) scope evaluatedBlock
+  let replayId :& declsId :& yieldId :& _ = forkIdentities identity
+  resolved <- resolveExpressionBlock replayId scope evaluatedBlock
   let liveBase = rebindScopeActivation scope (resolvedBlockResultScope resolved)
-  completed <- installBody
-    (childEvaluationIdentity 1 identity) liveBase resolving
+  completed <- installBody declsId liveBase resolving
     (resolvedBlockDeclarations resolved)
-  yielded <- interpret (childEvaluationIdentity 2 identity)
-    completed resolving
+  yielded <- interpret yieldId completed resolving
     (resolvedBlockYielded resolved)
   pure (handoffScopeValue completed yielded)

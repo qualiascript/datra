@@ -50,7 +50,6 @@ import DatraTypes.Scope
   )
 import Evaluation.Scope
   ( resolveStaticDeclarationBranch
-  , scopeChildEvaluationIdentity
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationImplementation
@@ -63,6 +62,7 @@ import Numeric.Natural (Natural)
 -- Ordinary non-@val@ functions never force this computation.
 deriveFunctionInverse
   :: ScopedInterpreter
+  -> EvaluationIdentity
   -> Scope
   -> ResolutionStack
   -> InsertionIdentity
@@ -74,7 +74,7 @@ deriveFunctionInverse
   -> Expression
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError FunctionInverseProof
-deriveFunctionInverse evaluate captured resolving insertionId generics parameters
+deriveFunctionInverse evaluate staticIdentity captured resolving insertionId generics parameters
     inputDomain codomain bindings result applyInput
   | not (null generics) = Right FunctionInverseUndecidable
   | not (null bindings) =
@@ -83,7 +83,7 @@ deriveFunctionInverse evaluate captured resolving insertionId generics parameter
       let slots = case parameters of
             [] -> [prepareDependentSlot Nothing UnnamedSlot inputDomain]
             _ -> [prepareDependentSlot Nothing (requiredSlotBinding (Just name)) domain | (name, domain) <- parameters]
-          evaluateStatic = evaluate (scopeChildEvaluationIdentity 0 captured) captured resolving
+          evaluateStatic = evaluate staticIdentity captured resolving
       analyzed <- analyzeExpressionInverter captured slots evaluateStatic
         (resolveBranchInverse Nothing captured) result
       case analyzed of

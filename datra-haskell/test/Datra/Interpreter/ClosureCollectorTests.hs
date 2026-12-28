@@ -22,8 +22,10 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (TemporaryCanonicalPresentationUnavailable, UnknownIdentifier)
   , accessValues
+  , IdentityFork ((:&))
   , canonicalValueText
-  , childEvaluationIdentity
+  , forkIdentities
+  , moduleEvaluationIdentity
   , rootEvaluationIdentity
   , evaluatedExpressionBlockSource
   , expressionBlockBodyDeclarations
@@ -288,10 +290,11 @@ testDistinctScopes :: Assertion
 testDistinctScopes = do
   let same = declaration "same" (EllipsisNatural 1)
       left = declaration "left" (ref "same")
+      outerId :& innerId :& _ = forkIdentities rootEvaluationIdentity
   outer <- either (assertFailure . show) pure
-    (evaluateDeclarationScope (childEvaluationIdentity 0 rootEvaluationIdentity) hostScope [] [same, left])
+    (evaluateDeclarationScope outerId hostScope [] [same, left])
   inner <- either (assertFailure . show) pure
-    (evaluateDeclarationScope (childEvaluationIdentity 1 rootEvaluationIdentity) outer [] [same])
+    (evaluateDeclarationScope innerId outer [] [same])
   (_, _, closed) <- evaluatedFunctionSourceIn inner
     (functionExpression (AtlasMap [ref "left", ref "same"]))
   assertEqual "scope identity prevents accidental deduplication"
@@ -545,7 +548,7 @@ testOuterContextualRefsPreventFalseEquality = do
   let mkOuterScope markerVal itVal = do
         base <- withHostScope hostScope
         thisScope <- either (fail . show) pure
-          (evaluateDeclarationScope (childEvaluationIdentity (fromInteger markerVal) rootEvaluationIdentity) base []
+          (evaluateDeclarationScope (moduleEvaluationIdentity ("outer-" <> show markerVal)) base []
             [ declaration "marker" (EllipsisNatural (fromInteger markerVal))
             , declaration "outer_self" (ref "this")
             ])

@@ -27,9 +27,9 @@ import DatraLanguage.AST
   , traverseRewriteChildren
   )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
-import DatraTypes (BinderName, InterpretedValue, rootEvaluationIdentity)
+import DatraTypes (BinderName, EvaluationIdentity, InterpretedValue, rootEvaluationIdentity)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
-import Evaluation.Scope (isolatedScopeAt, scopeChildEvaluationIdentity)
+import Evaluation.Scope (isolatedScopeAt)
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , enterDependentDeclarationScope
@@ -107,23 +107,28 @@ sequenceTodo expr = (SequenceSlot (entryGrouping expr), expr)
 sequencePending :: Expression -> ContainerRightSlot
 sequencePending expr = PendingSlot (SequenceSlot (entryGrouping expr)) expr
 
-containerChildrenWithRules :: Scope -> Expression -> [(ChildScopeRule, Expression)]
-containerChildrenWithRules env expr = case expr of
+containerChildrenWithRules
+  :: Applicative f
+  => f EvaluationIdentity
+  -> Expression
+  -> f [(ChildScopeRule, Expression)]
+containerChildrenWithRules nextIdentity expr = case expr of
   DeclarationExpression declaration ->
     let kids = rewriteChildren expr
-    in case reverse kids of
+    in pure $ case reverse kids of
       [] -> []
       lastKid : initRev ->
         map (PlainChildScope,) (reverse initRev) <> [(BindDeclParams declaration, lastKid)]
   MapSpecification {}
     | Just declaration <- dependentDeclaration expr
     , firstKid : restKids <- rewriteChildren expr ->
-        (BindDeclParams declaration, firstKid) : map (PlainChildScope,) restKids
+        pure ((BindDeclParams declaration, firstKid) : map (PlainChildScope,) restKids)
   MaybeThen left right ->
-    [ (PlainChildScope, left)
-    , (EnterLocalDeclScope (scopeChildEvaluationIdentity 1 env), right)
-    ]
-  _ -> map (PlainChildScope,) (rewriteChildren expr)
+    (\bodyIdent ->
+      [ (PlainChildScope, left)
+      , (EnterLocalDeclScope bodyIdent, right)
+      ]) <$> nextIdentity
+  _ -> pure (map (PlainChildScope,) (rewriteChildren expr))
 
 applyChildScopeRule :: ChildScopeRule -> Scope -> Scope
 applyChildScopeRule PlainChildScope env = env

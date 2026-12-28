@@ -30,7 +30,7 @@ import DatraLanguage.DependentDeclaration
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
   )
-import DatraLanguage.SlotIndex (listSlotAt, zipExact)
+import DatraLanguage.SlotIndex (atSlot, indexedSlots, listSlotAt, zipExact)
 import DatraTypes
 import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation
@@ -46,7 +46,7 @@ import Evaluation.Declaration.Branch
   , prepareDependentDeclarationBranchWithSlots
   , prepareDependentSlotWith
   )
-import Evaluation.Expression.Block (constructExpressionBlock)
+import Evaluation.Expression.Block (BlockEntrySlot, constructExpressionBlock)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
 import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Function (applyFunction, seedCallableValue)
@@ -59,7 +59,7 @@ import Evaluation.Scope
   , contextualTargetName
   , declarationIsCanonicalValue
   , extendDependentDeclarations
-  , scopeChildEvaluationIdentity
+  , occurrenceEvaluationIdentity
   , scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
@@ -77,11 +77,21 @@ import Evaluation.Scope.Lookup (selectForwardedDeclarationSyntax, selectLexicalD
 import Evaluation.Scope.Protection
   ( runProtected2WithContract, runProtectedOperation )
 import Numeric.Natural (Natural)
+import StringInterpolation (CaptureSlot)
+
+declarationIdentities
+  :: ScopedDependentDeclaration
+  -> (EvaluationIdentity, EvaluationIdentity, EvaluationIdentity, EvaluationIdentity)
+declarationIdentities scoped =
+  let schemaId :& defId :& seedId :& applyId :& _ =
+        forkIdentities (occurrenceEvaluationIdentity (scopedDeclarationOccurrence scoped))
+  in (schemaId, defId, seedId, applyId)
 
 -- | Evaluate a selected declaration with its prepared bindings. Its body and
 -- any callable it returns use the same lexical invocation scope.
 evaluateDeclarationPayload
-  :: (Scope -> Interpreter)
+  :: EvaluationIdentity
+  -> (Scope -> Interpreter)
   -> Scope
   -> Expression
   -> [PreparedDependentSlot]
@@ -90,16 +100,12 @@ evaluateDeclarationPayload
   -> [DependentDeclarationBinding]
   -> CompiledTemplateResult InterpretedValue
   -> Either InterpretingError InterpretedValue
-evaluateDeclarationPayload evaluateDefinition captured implementation
+evaluateDeclarationPayload applyId evaluateDefinition captured implementation
     captures values bindings syntaxBindings template = do
   implementationValue <- evaluateDefinition implementationScope implementation
   payload <- if null captures
     then Right implementationValue
-    else applyDeclarationCallableToValues
-      (scopeChildEvaluationIdentity 0 implementationScope)
-      implementationScope
-      implementationValue
-      values
+    else applyDeclarationCallableToValues applyId implementationScope implementationValue values
   pure (withFunctionSyntax template payload)
   where
     implementationScope = extendDependentDeclarations
@@ -175,47 +181,49 @@ captureDeclarationArgument callable argument
 applyCallableToCaptures
   :: EvaluationIdentity
   -> Scope
-  -> Interpreter
+  -> (EvaluationIdentity -> Interpreter)
   -> InterpretedValue
   -> [DeclarationCapture]
   -> Either InterpretingError InterpretedValue
-applyCallableToCaptures identity caller interpret callable captures = case captures of
+applyCallableToCaptures identity caller interpretAt callable captures = case captures of
   [] -> Right callable
   [capture] -> declarationCapture capture >>= apply
   _ -> do
-    values <- traverse semanticCapture captures
+    values <- traverse (uncurry semanticCapture) (indexedEvaluationIdentities capturesId captures)
     let expressions = map declarationCaptureExpression captures
     supplied <- runProtectedOperation (scopeActivation caller) values
       (Right . buildAtlasMapFromValues makeAtlasMap expressions)
     apply supplied
   where
-    apply = applyDeclarationValue identity caller callable
+    capturesId :& applyId :& _ = forkIdentities identity
+    apply = applyDeclarationValue applyId caller callable
     declarationCapture (ValueCapture _ value) = Right value
     declarationCapture capture =
       case captureDeclarationArgument callable (declarationCaptureExpression capture) of
         Just declValue -> Right declValue
-        Nothing -> interpret (declarationCaptureExpression capture)
-    semanticCapture (ValueCapture _ value) = Right value
-    semanticCapture capture = interpret (declarationCaptureExpression capture)
+        Nothing -> interpretAt capturesId (declarationCaptureExpression capture)
+    semanticCapture _ (ValueCapture _ value) = Right value
+    semanticCapture captureId capture =
+      interpretAt captureId (declarationCaptureExpression capture)
 
 invokeDeclarationBranch
   :: EvaluationIdentity
   -> Scope
-  -> Interpreter
-  -> (Natural -> Scope -> Expression -> Either InterpretingError InterpretedValue)
+  -> (EvaluationIdentity -> Interpreter)
+  -> (BlockEntrySlot -> Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> ForwardedSyntax
   -> (Scope -> Resolver (Either InterpretingError))
   -> InterpretedValue
   -> [DeclarationCapture]
   -> Either InterpretingError InterpretedValue
-invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve callable captures =
+invokeDeclarationBranch identity caller interpretAt evaluateEntry forward resolve callable captures =
   case dependentDeclarationBranchApplication callable of
     Just (InvokeNativeDeclarationBranch slots hook)
       | Just pairs <- zipExact slots captures -> do
           prepared <- traverse (uncurry nativeCapture) pairs
           invokeNative hook prepared
       | otherwise -> noAlternative
-    _ -> applyCallableToCaptures identity caller interpret callable captures
+    _ -> applyCallableToCaptures identity caller interpretAt callable captures
   where
     nativeCapture slot capture = do
       prepared <- prepareStructuralDeclarationCapture forward caller slot capture
@@ -261,10 +269,10 @@ withDeclarationProvisionalSeed evaluate scoped resolving =
     Nothing -> resolving
     Just declaration ->
       let captured = scopedDependentDeclarationScope scoped
+          (_, _, seedId, _) = declarationIdentities scoped
           body = provisionalDeclarationBody (dependentDeclarationImplementation declaration)
           seed = evaluateDeclarationDefinitionActive evaluate scoped captured resolving body
-            >>= seedCallableValue (evaluate Nothing) Nothing
-              (scopeChildEvaluationIdentity 1 captured) captured resolving
+            >>= seedCallableValue (evaluate Nothing) Nothing seedId captured resolving
       in withDeclarationSeed (scopedDeclarationOccurrence scoped) seed resolving
 
 provisionalDeclarationBody :: Expression -> Expression
@@ -276,15 +284,15 @@ provisionalDeclarationBody implementation = case implementation of
 invokeSeededDeclarationBranch
   :: EvaluationIdentity
   -> Scope
-  -> Interpreter
+  -> (EvaluationIdentity -> Interpreter)
   -> Either InterpretingError InterpretedValue
   -> [DeclarationCapture]
   -> Either InterpretingError InterpretedValue
-invokeSeededDeclarationBranch identity caller interpret seed captures = do
+invokeSeededDeclarationBranch identity caller interpretAt seed captures = do
   seeded <- seed
   if null captures || not (isFunctionFamily seeded)
     then Right seeded
-    else applyCallableToCaptures identity caller interpret seeded captures
+    else applyCallableToCaptures identity caller interpretAt seeded captures
 
 -- | Attach a lazy canonical-value injectivity proof thunk to admitted name
 -- evidence for a @val@ declaration. Non-@val@ declarations carry 'Nothing'.
@@ -351,8 +359,8 @@ evaluateCanonicalWitnessPayload evaluate resolving scoped (DeclarationSourceWitn
   case scopedDependentDeclarationEvaluatedImplementation scoped of
     Just (InterpretedDependentDeclarationValue payload) ->
       let captured = scopedDependentDeclarationScope scoped
-      in applyDeclarationCallableToValues
-          (scopeChildEvaluationIdentity 0 captured) captured payload values
+          (_, _, _, applyId) = declarationIdentities scoped
+      in applyDeclarationCallableToValues applyId captured payload values
     Just _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
     Nothing -> case scopedDependentDeclarationValue scoped of
       Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
@@ -392,10 +400,9 @@ evaluateDeclarationDefinitionActive
   -> Expression
   -> Either InterpretingError InterpretedValue
 evaluateDeclarationDefinitionActive evaluate scoped captured resolving expressionValue =
-  resolveInferredEitherAlias <$>
-    evaluate (Just scoped)
-      (scopeChildEvaluationIdentity 1 captured)
-      captured resolving expressionValue
+  let (_, defId, _, _) = declarationIdentities scoped
+  in resolveInferredEitherAlias <$>
+    evaluate (Just scoped) defId captured resolving expressionValue
 
 resolveInferredEitherAlias :: InterpretedValue -> InterpretedValue
 resolveInferredEitherAlias value =
@@ -409,25 +416,25 @@ invokeSelectedDeclarationApplication
   -> EvaluationIdentity
   -> ResolutionStack
   -> Scope
-  -> Interpreter
+  -> (EvaluationIdentity -> Interpreter)
   -> DeclarationBranchReference Expression
   -> ScopedDependentDeclarationBranch
   -> [Maybe PreparedDependentSlot]
   -> [DeclarationCapture]
   -> Either InterpretingError InterpretedValue
-invokeSelectedDeclarationApplication evaluate identity resolving caller interpret
+invokeSelectedDeclarationApplication evaluate identity resolving caller interpretAt
     reference selected targets captures =
   case declarationOccurrenceSeed (scopedDeclarationOccurrence scoped) resolving of
-    Just seed -> invokeSeededDeclarationBranch identity caller interpret seed captures
+    Just seed -> invokeSeededDeclarationBranch invokeId caller interpretAt seed captures
     Nothing -> do
       prepared <- prepareSelectedDeclarationBranch evaluate resolving selected targets
       let slots = preparedDeclarationCaptures prepared
           apply remainingSlots bindings arguments = do
             callable <- selectedDeclarationBranchValue evaluate resolving reference selected
               prepared remainingSlots bindings
-            invokeDeclarationBranch identity caller interpret evaluateEntry forward resolve callable arguments
-          evaluateEntry index entryScope entry =
-            evaluate Nothing (childEvaluationIdentity index identity) entryScope resolving entry
+            invokeDeclarationBranch invokeId caller interpretAt evaluateEntry forward resolve callable arguments
+          evaluateEntry slot entryScope entry =
+            evaluate Nothing (slotEvaluationIdentity slot entryId) entryScope resolving entry
           select = selectDependentDeclarationMember evaluate resolving
           resolve = scopeClosureResolver (evaluate Nothing) resolving (selectLexicalDeclaration select)
           forward = selectForwardedDeclarationSyntax select caller
@@ -446,6 +453,7 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
               apply (map fst semanticArguments) syntaxBindings (map snd semanticArguments)
         _ -> apply slots [] captures
   where
+    entryId :& invokeId :& _ = forkIdentities identity
     scoped = scopedDependentDeclarationBranchDeclaration selected
     classifySlot forward slot capture = do
       mStructural <- prepareStructuralDeclarationCapture forward caller slot capture
@@ -474,6 +482,7 @@ evaluateSelectedDeclarationBranch evaluate resolving reference selected targets 
       selectedDeclarationBranchValue evaluate resolving reference selected
         prepared (preparedDeclarationCaptures prepared) []
   where
+    entryId :& invokeId :& _ = forkIdentities identity
     scoped = scopedDependentDeclarationBranchDeclaration selected
 
 prepareSelectedDeclarationBranch
@@ -488,11 +497,12 @@ prepareSelectedDeclarationBranch evaluate resolving selected targets
   , Just cached <- cachedPreparedDeclarationBranch selected = cached
   | otherwise =
       prepareDependentDeclarationBranchWithSlots
-        (\index slot -> case listSlotAt index targets of
+        (\slot descriptor -> case atSlot slot targets of
           Just (Just prepared) -> Right prepared
-          _ -> prepareDependentSlotWith (evaluateDeclarationSchemaFor evaluate resolving scoped index) slot)
+          _ -> prepareDependentSlotWith (evaluateDeclarationSchemaFor evaluate resolving scoped slot) descriptor)
         (dependentDeclarationBranchTemplate (scopedDependentDeclarationBranchValue selected))
   where
+    entryId :& invokeId :& _ = forkIdentities identity
     scoped = scopedDependentDeclarationBranchDeclaration selected
 
 selectedDeclarationBranchValue
@@ -639,8 +649,8 @@ selectEvaluatedDeclarationMember evaluate resolving scoped implementation admitt
       case (implementation, values) of
         (InterpretedDependentDeclarationValue payload, _) -> do
           let captured = scopedDependentDeclarationScope scoped
-          result <- applyDeclarationCallableToValues
-            (scopeChildEvaluationIdentity 0 captured) captured payload values
+              (_, _, _, applyId) = declarationIdentities scoped
+          result <- applyDeclarationCallableToValues applyId captured payload values
           NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted witness result
         (_, []) ->
           pure (NamedMember name (preparedDeclarationValue branch implementation))
@@ -697,8 +707,9 @@ selectDependentDeclarationMember evaluate resolving scoped admitted name =
         then Just (lazyMember (NamedMember name <$> evaluateContextualBinding target chain))
         else Nothing
     BoundDeclarationSyntax names capturedSyntax implementation ->
-      Right $ if identifierMember name names
-        then Just (lazyMember (NamedMember name <$> evaluate Nothing (scopeChildEvaluationIdentity 0 capturedSyntax) capturedSyntax resolving implementation))
+      let (_, defId, _, _) = declarationIdentities scoped
+      in Right $ if identifierMember name names
+        then Just (lazyMember (NamedMember name <$> evaluate Nothing defId capturedSyntax resolving implementation))
         else Nothing
     _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
       Just implementation ->
@@ -716,27 +727,24 @@ selectDependentDeclarationMember evaluate resolving scoped admitted name =
 
 prepareDependentDeclarationBranch
   :: DeclarationInterpreter
-  -> Scope
+  -> ScopedDependentDeclaration
   -> ResolutionStack
   -> NonEmpty (StringTemplateInterpolation Expression)
   -> Either InterpretingError PreparedDependentDeclaration
-prepareDependentDeclarationBranch evaluate captured resolving =
-  prepareDependentDeclarationBranchWith (evaluateDeclarationSchema evaluate captured resolving)
-
-evaluateDeclarationSchema :: DeclarationInterpreter -> Scope -> ResolutionStack -> Natural -> Interpreter
-evaluateDeclarationSchema evaluate captured resolving index =
-  evaluate Nothing (scopeChildEvaluationIdentity index captured) captured resolving
+prepareDependentDeclarationBranch evaluate scoped resolving =
+  prepareDependentDeclarationBranchWith (evaluateDeclarationSchemaFor evaluate resolving scoped)
 
 evaluateDeclarationSchemaFor
   :: DeclarationInterpreter
   -> ResolutionStack
   -> ScopedDependentDeclaration
-  -> Natural
+  -> CaptureSlot
   -> Interpreter
-evaluateDeclarationSchemaFor evaluate resolving scoped =
+evaluateDeclarationSchemaFor evaluate resolving scoped slot =
   let captured = scopedDependentDeclarationFamilyScope scoped
+      (schemaId, _, _, _) = declarationIdentities scoped
       seeded = withDeclarationProvisionalSeed evaluate scoped resolving
-  in evaluateDeclarationSchema evaluate captured seeded
+  in evaluate Nothing (slotEvaluationIdentity slot schemaId) captured seeded
 
 selectDeclarationName
   :: DeclarationInterpreter
@@ -766,8 +774,8 @@ evaluateDependentDeclarationMember evaluate scoped resolving admitted declaratio
     Just seed -> do
       seeded <- seed
       let captured = scopedDependentDeclarationScope scoped
-      NamedMember name <$> applyDeclarationCallableToValues
-        (scopeChildEvaluationIdentity 0 captured) captured seeded values
+          (_, _, _, applyId) = declarationIdentities scoped
+      NamedMember name <$> applyDeclarationCallableToValues applyId captured seeded values
     Nothing -> do
       raw <- evaluateSourceWitnessPayload evaluate resolving scoped declaration branch values
       NamedMember name <$> attachCanonicalWitness evaluate resolving scoped admitted witness raw
@@ -786,7 +794,8 @@ evaluateDependentDeclarationPayload
 evaluateDependentDeclarationPayload evaluate scoped resolving implementation
     captures values bindings syntaxBindings template = do
   absentBindings <- absentBranchCaptureBindings evaluate resolving scoped captures syntaxBindings
-  evaluateDeclarationPayload evaluateDefinition (scopedDependentDeclarationScope scoped)
+  let (_, _, _, applyId) = declarationIdentities scoped
+  evaluateDeclarationPayload applyId evaluateDefinition (scopedDependentDeclarationScope scoped)
     implementation captures values bindings (syntaxBindings <> absentBindings) template
   where
     evaluateDefinition scope = evaluateDeclarationDefinitionActive evaluate scoped scope resolving
@@ -802,7 +811,7 @@ absentBranchCaptureBindings
   -> [DependentDeclarationBinding]
   -> Either InterpretingError [DependentDeclarationBinding]
 absentBranchCaptureBindings evaluate resolving scoped captures syntaxBindings =
-  traverse bindAbsent absentHeads
+  traverse bindAbsent (indexedSlots absentHeads)
   where
     presentHeads =
       mapMaybe preparedDependentSlotHead captures
@@ -814,10 +823,10 @@ absentBranchCaptureBindings evaluate resolving scoped captures syntaxBindings =
       , headExpr `notElem` presentHeads
       ]
     captured = scopedDependentDeclarationScope scoped
-    bindAbsent headExpr = do
+    bindAbsent (slot, headExpr) = do
       let stripped = fromMaybe headExpr (requiredIdentifierExpression headExpr)
       mBinder <- evaluateStaticIdentifierName
-        (evaluateDeclarationSchemaFor evaluate resolving scoped 0)
+        (evaluateDeclarationSchemaFor evaluate resolving scoped slot)
         stripped
       binder <- maybe (Left AmbiguousStringTemplate) Right mBinder
       pure (bindSyntaxSlot (Just headExpr) binder captured (AtlasMap []))

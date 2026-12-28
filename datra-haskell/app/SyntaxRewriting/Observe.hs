@@ -51,7 +51,6 @@ import Evaluation.Scope
 import DatraLanguage.SlotIndex (zeroSlot)
 import StringInterpolation
   ( DeclarativeCapture (..)
-  , captureSlotOrdinal
   , declarationBranchApplication
   , declarativeCaptureSlot
   , selectedDeclarationBranchApplication
@@ -122,7 +121,7 @@ expectedHole evaluate selectedEnvironment candidate kind = case kind of
           prepared <- prepareDependentSlotWith
             (observeSyntaxTarget evaluate
               (scopedDependentDeclarationBranchDeclaration liveBranch)
-              (captureSlotOrdinal slot))
+              slot)
             dependentSlot
           expectedType <- preparedDependentSlotExpectedType prepared
           pure (prepared, expectedType)
@@ -212,7 +211,7 @@ observeSemantic evaluate selectedEnvironment request = case outcome of
       ObserveSelectedBranch selected ->
         let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
               (structuralCandidateDeclarationBranch (selectedStructuralCandidate selected))
-        in invokeSyntaxBranch evaluate selectedEnvironment liveBranch
+        in invokeSyntaxBranch evaluate (selectedInvocationIdentity selected) selectedEnvironment liveBranch
           (selectedExpression selected)
           (map branchCapture (selectedCaptures selected))
 

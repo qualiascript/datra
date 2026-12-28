@@ -6,7 +6,8 @@ module Evaluation.Syntax
 
 import DatraLanguage.AST (Expression (..))
 import DatraTypes
-  ( InterpretedValue
+  ( EvaluationIdentity
+  , InterpretedValue
   , InterpretingError
   , PreparedDependentSlot
   , booleanTypeValue
@@ -21,13 +22,11 @@ import Evaluation.Declaration
   , invokeSelectedDeclarationApplication
   )
 import Evaluation.Expression
-  ( evalWithDeclarationOwner
+  ( evalInScopeWith
+  , evalWithDeclarationOwner
   , evaluateExpressionInScope
   )
-import Evaluation.Scope
-  ( ScopedDependentDeclarationBranch
-  , scopeChildEvaluationIdentity
-  )
+import Evaluation.Scope (ScopedDependentDeclarationBranch)
 
 syntaxExpressionType
   :: Scope
@@ -55,12 +54,13 @@ syntaxEvaluator = SyntaxEvaluator
   }
 
 invokeSelectedSyntax
-  :: Scope
+  :: EvaluationIdentity
+  -> Scope
   -> ScopedDependentDeclarationBranch
   -> Expression
   -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
   -> Either InterpretingError InterpretedValue
-invokeSelectedSyntax caller selected expressionValue captures =
+invokeSelectedSyntax invocationIdentity caller selected expressionValue captures =
   case expressionValue of
     DeclarationBranchExpression reference -> invoke reference
     DeclarationBranchApplication reference _ -> invoke reference
@@ -69,8 +69,8 @@ invokeSelectedSyntax caller selected expressionValue captures =
     _ -> syntaxExpressionType caller expressionValue
   where
     invoke reference = invokeSelectedDeclarationApplication evalWithDeclarationOwner
-        (scopeChildEvaluationIdentity 2 caller) []
-        caller (evaluateExpressionInScope caller) reference selected (map fst captures)
+        invocationIdentity []
+        caller (\childId -> evalInScopeWith childId caller []) reference selected (map fst captures)
         (map (invocationCapture . snd) captures)
     -- A comparison's rewrite observation supplies its type. A declaration
     -- implementation that takes its result still needs the concrete value.

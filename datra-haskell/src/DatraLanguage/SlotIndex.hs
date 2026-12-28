@@ -5,9 +5,9 @@
 -- non-empty spans, preventing domain mixups and centralizing safe indexing.
 module DatraLanguage.SlotIndex
   ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, slotOffset, slotDelta
-  , slotFromNatural, slotFromInteger
+  , retagSlot, slotFromNatural, slotFromInteger
   , slotSpanStart, slotSpanEnd, makeSlotSpan, slotSpanCovers, subSlotSpan
-  , indexedSlots, listSlotAt, replaceSlotAt, zipExact, matchingSlotIndices
+  , indexedSlots, atSlot, listSlotAt, replaceSlotAt, zipExact, matchingSlotIndices
   ) where
 
 import Data.List (genericDrop)
@@ -35,6 +35,9 @@ advanceSlot delta (SlotIndex n) = SlotIndex (n + max 0 delta)
 
 slotOffset :: Integral n => SlotIndex tag -> n
 slotOffset (SlotIndex n) = fromIntegral n
+
+retagSlot :: SlotIndex a -> SlotIndex b
+retagSlot (SlotIndex n) = SlotIndex n
 
 slotFromNatural :: Natural -> SlotIndex tag
 slotFromNatural n
@@ -69,6 +72,9 @@ subSlotSpan (SlotSpan (SlotIndex lo) (SlotIndex hi)) (SlotIndex childOffset) (Sl
 
 indexedSlots :: [a] -> [(SlotIndex tag, a)]
 indexedSlots = zip (map SlotIndex [0 ..])
+
+atSlot :: SlotIndex tag -> [a] -> Maybe a
+atSlot slot = listSlotAt (slotOffset slot :: Int)
 
 listSlotAt :: Integral n => n -> [a] -> Maybe a
 listSlotAt idx xs

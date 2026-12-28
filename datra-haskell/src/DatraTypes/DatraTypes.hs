@@ -129,12 +129,14 @@ module DatraTypes
   , selectValuePresentation
   , renderValuePresentation
   , EvaluationIdentity
+  , IdentityFork ((:&))
   , rootEvaluationIdentity
   , hostEvaluationIdentity
   , moduleEvaluationIdentity
   , rewriteEvaluationIdentity
-  , childEvaluationIdentity
-  , childIdentities
+  , forkIdentities
+  , slotEvaluationIdentity
+  , indexedEvaluationIdentities
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)
@@ -866,12 +868,14 @@ import Evaluation.Value
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
   , EvaluationIdentity
+  , IdentityFork ((:&))
   , rootEvaluationIdentity
   , hostEvaluationIdentity
   , moduleEvaluationIdentity
   , rewriteEvaluationIdentity
-  , childEvaluationIdentity
-  , childIdentities
+  , forkIdentities
+  , slotEvaluationIdentity
+  , indexedEvaluationIdentities
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)

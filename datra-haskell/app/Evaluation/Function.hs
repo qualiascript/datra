@@ -19,7 +19,6 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   )
 import DatraLanguage.ContextualDeclaration (ContextualRole (..))
-import DatraLanguage.SlotIndex (slotOffset)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.FunctionType
@@ -43,7 +42,6 @@ import Evaluation.Scope
   , enterScopeWithReceiver
   , extendDependentDeclarations
   , handoffScopeValue
-  , scopeChildEvaluationIdentity
   , scopeEvaluationIdentity
   , scopeProtectedValues
   , withDetachedActivation
@@ -88,10 +86,11 @@ prepareFunctionSignature evaluate identity captured resolving domain codomain = 
     , signatureStaticCodomain = interpret boundedScope codomain
     }
   where
-    interpret scope = evaluate (childEvaluationIdentity 0 identity) scope resolving
+    interpId :& boundsId :& _ = forkIdentities identity
+    interpret scope = evaluate interpId scope resolving
     bindUpperBound binder = StateT $ \scope -> do
       bound <- evaluateGenericBound evaluate
-        (scopeChildEvaluationIdentity (slotOffset (genericBinderPosition binder)) scope)
+        (slotEvaluationIdentity (genericBinderPosition binder) boundsId)
         scope resolving [] binder
       pure ((binder, bound), extendDependentDeclarations
         (genericWitnessDeclarations binder bound) scope)
@@ -128,12 +127,15 @@ createFunctionWithEvaluatedTypes
   -> Either InterpretingError InterpretedValue
 createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationSelf identity captured resolving
     annotatedSignature signature evaluatedBlock = do
+  let replayId :& prepareId :& existentialId :& reservationId :& coalizedId :& inverseStaticId :& inverseProbeId :& fnId :& _ =
+        forkIdentities identity
+      inferId :& validateId :& _ = forkIdentities prepareId
   ResolvedExpressionBlock
     { resolvedBlockDeclarationsScope = bodyDeclsScope
     , resolvedBlockResultScope = bodyResultScope
     , resolvedBlockDeclarations = bindings
     , resolvedBlockYielded = result
-    } <- resolveExpressionBlock (childEvaluationIdentity 7 identity) captured evaluatedBlock
+    } <- resolveExpressionBlock replayId captured evaluatedBlock
   let schema = signatureParameterSchema signature
       ordinarySlots = signatureOrdinarySlots signature
       generics = signatureGenericBinders signature
@@ -151,9 +153,9 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
       prepareWith trusted argument = do
         (prepared, selectedBindings) <-
           overloadArgumentSchemaCompleteWithTrustedGenerics
-          (inferGenericArgument evaluate captured resolving generics)
+          (inferGenericArgument evaluate inferId captured resolving generics)
           trusted schema argument
-        _ <- validateGenericArgumentsExcept evaluate
+        _ <- validateGenericArgumentsExcept evaluate validateId
           (map fst trusted <> inferredGenericPositions)
           captured resolving generics ordinarySlots selectedBindings
         supplied <- if argumentSchemaHasInferredGenerics schema
@@ -167,15 +169,16 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
             selectedBindings = functionPreparedBindings preparedCall
             callCaptured = withDetachedActivation callerActivation captured
             callBodyCaptured = withDetachedActivation callerActivation bodyResultScope
-            bodyIdentity = childEvaluationIdentity 0 invocationIdentity
+            bodyScopeId :& bodyValId :& validateCallId :& domainId :& codomainScopeId :& _ =
+              forkIdentities invocationIdentity
             bodySeed = enterScopeWithReceiver
-              bodyIdentity callerActivation
+              bodyScopeId callerActivation
               genericFunctionReturnHandoff callBodyCaptured
-        validateGenericArgumentsExcept evaluate
+        validateGenericArgumentsExcept evaluate validateCallId
           (map genericBinderPosition generics)
           callCaptured resolving generics
           ordinarySlots selectedBindings
-        protectedDomain <- prepareProtectedDomain evaluate
+        protectedDomain <- prepareProtectedDomain evaluate domainId
           bodySeed callCaptured resolving generics
           ordinarySlots selectedBindings
         let codomainScope = concat
@@ -194,21 +197,18 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
               (extendConstantContextualScope
                 ContextualIt bodyArgument bodySeed)
         bodyScope <- installBody bodyBase bindings
-        value <- evaluate (childEvaluationIdentity 1 bodyIdentity)
-          bodyScope [] bodyResult
+        value <- evaluate bodyValId bodyScope [] bodyResult
         let escaped = value
-            codomainIdentity = childEvaluationIdentity 1 invocationIdentity
-            codomainEvaluationScope = enterScopeWithDeclarations codomainIdentity
+            codomainEvaluationScope = enterScopeWithDeclarations codomainScopeId
               codomainScope genericContinuationHandoff callCaptured
         pure (bodyScope, escaped, codomainEvaluationScope)
       evaluatePreparedBody = evaluatePreparedBodyWith result
       invoke invocationIdentity callerActivation preparedCall = do
+        let bodyEvalId :& codomainValId :& _ = forkIdentities invocationIdentity
         (bodyScope, escaped, codomainEvaluationScope) <-
-          evaluatePreparedBody invocationIdentity
-            callerActivation preparedCall
+          evaluatePreparedBody bodyEvalId callerActivation preparedCall
         let handed = handoffScopeValue bodyScope escaped
-        dynamicOutput <- evaluate
-          (childEvaluationIdentity 2 invocationIdentity)
+        dynamicOutput <- evaluate codomainValId
           codomainEvaluationScope resolving writtenCodomain
         let handedOutput = handoffScopeValue
               codomainEvaluationScope dynamicOutput
@@ -236,22 +236,21 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
       functionValue = makeFunctionValue implementation
       validateExistentialPackage source = do
         rows <- argumentRows source
-        tryPackageRows source Nothing rows
+        tryPackageRows source Nothing (indexedEvaluationIdentities existentialId rows)
       tryPackageRows _ Nothing [] = Left (OverloadError OverloadNoMatch)
       tryPackageRows _ (Just failure) [] = Left failure
-      tryPackageRows source previousFailure (row : remainingRows) =
+      tryPackageRows source previousFailure ((rowId, row) : remainingRows) =
         case splitExistentialRow generics row of
           Nothing -> tryPackageRows source previousFailure remainingRows
           Just (prefix, fibreSource) ->
-            case validatePackageRow source prefix fibreSource of
+            case validatePackageRow rowId source prefix fibreSource of
               Right selected -> Right selected
               Left failure ->
                 tryPackageRows source (Just failure) remainingRows
-      validatePackageRow source prefix fibreMembers = do
+      validatePackageRow rowId source prefix fibreMembers = do
         preparedCall <- prepare (makeFlatAtlasMap prefix)
         (bodyScope, protectedFibre, _) <- evaluatePreparedBody
-          (childEvaluationIdentity 3 identity)
-          (scopeActivation captured) preparedCall
+          rowId (scopeActivation captured) preparedCall
         fibre <- case authorizeProtectedValue
             (scopeActivation bodyScope) protectedFibre of
           Right actual -> Right actual
@@ -274,8 +273,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         Left _ -> Right Nothing
         Right preparedCall ->
           case evaluatePreparedBodyWith envelopeResult
-              (childEvaluationIdentity 4 identity)
-              (scopeActivation captured) preparedCall of
+              reservationId (scopeActivation captured) preparedCall of
             Left _ -> Right Nothing
             Right (bodyScope, value, _) ->
               case authorizeProtectedValue
@@ -286,18 +284,17 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         (`withDependentSumReservationTarget` existentialFunction)
         reservationTarget
   coalizedMapView <- genericFunctionCoalizedMapView evaluate
-    (childEvaluationIdentity 5 identity)
-    captured resolving generics prepareWith invoke
+    coalizedId captured resolving generics prepareWith invoke
   let projectedFunction = maybe reservedFunction
         (`withCoalizedMapView` reservedFunction) coalizedMapView
       inverseParameters =
         if all (isJust . ordinarySlotName) ordinarySlots
           then parameters
           else []
-      inverseProof = deriveFunctionInverse evaluate bodyResultScope resolving
-        (FunctionInsertionId identity) generics inverseParameters input output
+      inverseProof = deriveFunctionInverse evaluate inverseStaticId bodyResultScope resolving
+        (FunctionInsertionId fnId) generics inverseParameters input output
         bindings result
-        (\arg -> fst <$> applyFunction (childEvaluationIdentity 6 identity)
+        (\arg -> fst <$> applyFunction inverseProbeId
           (scopeActivation captured) projectedFunction arg)
       annotatedFunction = withFunctionInverse inverseProof projectedFunction
   pure (protectWithPoliciesOf
@@ -319,25 +316,27 @@ seedCallableValue
 seedCallableValue evaluate installBody identity captured _resolving value
   | Just body <- interpretedFunctionBody value = Right (makeFunctionValue body)
   | Just block <- interpretedExpressionBlock value = do
-      resolved <- resolveExpressionBlock (childEvaluationIdentity 7 identity) captured block
+      let replayId :& _ = forkIdentities identity
+      resolved <- resolveExpressionBlock replayId captured block
       let bodyResultScope = resolvedBlockResultScope resolved
           bindings = resolvedBlockDeclarations resolved
           result = resolvedBlockYielded resolved
           installDecls base decls = case installBody of
             Just install -> install base decls
-            Nothing -> Right (installUncheckedDeclarationScope
-              (childEvaluationIdentity 0 (scopeEvaluationIdentity base)) base decls)
+            Nothing ->
+              let declsId :& _ = forkIdentities (scopeEvaluationIdentity base)
+              in Right (installUncheckedDeclarationScope declsId base decls)
           prepare arg = Right (PreparedFunctionArgument arg arg mempty Nothing)
           invoke invocationIdentity callerActivation preparedCall = do
             let callBodyCaptured = withDetachedActivation callerActivation bodyResultScope
-                bodyIdentity = childEvaluationIdentity 0 invocationIdentity
+                bodyScopeId :& bodyValId :& _ = forkIdentities invocationIdentity
                 bodySeed = enterScopeWithReceiver
-                  bodyIdentity callerActivation
+                  bodyScopeId callerActivation
                   genericFunctionReturnHandoff callBodyCaptured
                 bodyBase = extendConstantContextualScope ContextualIt
                   (functionPreparedArgument preparedCall) bodySeed
             bodyScope <- installDecls bodyBase bindings
-            val <- evaluate (childEvaluationIdentity 1 bodyIdentity) bodyScope [] result
+            val <- evaluate bodyValId bodyScope [] result
             pure (EvaluatedFunctionInvocation (handoffScopeValue bodyScope val) Nothing)
       Right (makeFunctionValue (EvaluatedFunction
         anyTypeValue anyTypeValue Nothing (Just prepare)

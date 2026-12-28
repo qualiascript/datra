@@ -81,6 +81,7 @@ import DatraTypes
   , interpretedExpressionBlock
   , makeIntegerLimit
   , moduleEvaluationIdentity
+  , rootEvaluationIdentity
   , simpleIdentifierNameLang
   , specifyValues
   , naturalTypeValue
@@ -1113,7 +1114,7 @@ testSelectedBranchObservation = do
     branch : _ -> pure branch
     [] -> fail "provider has no selected branch"
   observed <- either (fail . show) pure
-    (invokeSyntaxBranch syntaxEvaluator caller chosen application
+    (invokeSyntaxBranch syntaxEvaluator rootEvaluationIdentity caller chosen application
       [(Just (PreparedDependentSlot Nothing UnnamedSlot target target), ValueCapture unavailableSource (naturalValue 2))])
   assertEqual "the selected provider receives the observed argument"
     (Right "0") (canonicalValueText observed)
@@ -1152,7 +1153,7 @@ testSelectedReturnObservationReuse = do
       evaluator = SyntaxEvaluator
         { observeSyntaxExpression = stackTestType
         , observeSyntaxTarget = \_ _ _ -> Right anyTypeValue
-        , invokeSyntaxBranch = \scope _ _ _ ->
+        , invokeSyntaxBranch = \_ scope _ _ _ ->
             observeAfterUnlock observedAfterPublication scope
         }
       expected = AtlasMap
@@ -1182,7 +1183,7 @@ testTerminalRewriteRejectionEvidence = do
             if expression == ordinary
               then Right anyTypeValue
               else observeSyntaxExpression syntaxEvaluator environment expression
-        , invokeSyntaxBranch = \_ _ _ _ -> Left (UnknownIdentifier missingName)
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Left (UnknownIdentifier missingName)
         }
   provider <- either (fail . show) pure
     (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity providerName) [binding])
@@ -1235,7 +1236,7 @@ testCaptureTargetObservationReuse = do
         , observeSyntaxTarget = \declaration _ _ ->
             observeAfterUnlock observedAfterPublication
               (scopedDependentDeclarationFamilyScope declaration)
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         }
   actual <- either (fail . show) pure
     (rewriteStandaloneSyntax evaluator hostScope source)
@@ -1261,7 +1262,7 @@ testCaptureValueObservationReuse = do
               then observeAfterUnlock observedAfterPublication scope
               else stackTestType scope expressionValue
         , observeSyntaxTarget = \_ _ _ -> Right anyTypeValue
-        , invokeSyntaxBranch = \_ _ _ captures -> case captures of
+        , invokeSyntaxBranch = \_ _ _ _ captures -> case captures of
             [(_, ValueCapture sourceValue _)] | sourceValue == argument ->
               Right anyTypeValue
             _ -> Left (UnknownIdentifier "unlock")
@@ -1975,7 +1976,7 @@ testNonLetDoesNotWakeEarlierSlot = do
             case publishedLiteralDeclaration "unlock" (scopedDependentDeclarationFamilyScope declaration) of
               Just _ -> Right anyTypeValue
               Nothing -> Left (UnknownIdentifier "unlock")
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         }
   case rewriteStandaloneSyntax evaluator hostScope source of
     Right actual -> assertEqual
@@ -2035,7 +2036,7 @@ testOutOfOrderSourceVisibility = do
                   Just _ -> Right anyTypeValue
                   Nothing -> Left (UnknownIdentifier "middle")
               _ -> Right anyTypeValue
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         }
   actual <- either (fail . show) pure (rewriteStandaloneSyntax evaluator hostScope source)
   assertEqual "slot 0 wakes on slot 2 without seeing non-let slot 1 while slot 3 sees slot 1"
@@ -2231,7 +2232,7 @@ testUnrelatedLetDoesNotWakeSuspended = do
             pure $ case publishedLiteralDeclaration "unlock" (scopedDependentDeclarationFamilyScope declaration) of
               Just _ -> Right anyTypeValue
               Nothing -> Left (UnknownIdentifier "unlock")
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         }
   _ <- either (fail . show) pure (rewriteStandaloneSyntax evaluator hostScope source)
   readIORef targetChecks >>= assertEqual
@@ -2356,7 +2357,7 @@ testWakePreservesIntermediateScopes = do
                   Just _ -> Right anyTypeValue
                   Nothing -> Left (UnknownIdentifier "unlock")
               _ -> Right anyTypeValue
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         }
   actual <- either (fail . show) pure (rewriteStandaloneSyntax evaluator hostScope source)
   assertEqual "waking suspended nodes inside intermediate scopes preserves all local declarations"
@@ -2652,7 +2653,7 @@ testDeltaOnlySpeculativeVerification = do
                   Just _ -> Right anyTypeValue
                   Nothing -> Left (UnknownIdentifier "A")
               _ -> Right anyTypeValue
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         }
   actual <- either (fail . show) pure (rewriteStandaloneSyntax evaluator hostScope source)
   assertEqual "both mutually cyclic declarations settle cleanly"
@@ -2767,7 +2768,7 @@ testValidCycleAlongsideGenuinelyMissingIdentifier = do
               IdentifierReference (SimpleIdentifierString "NeverDefined") ->
                 Left (UnknownIdentifier "NeverDefined")
               _ -> Right anyTypeValue
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         }
   actual <- either (fail . show) pure (rewriteStandaloneSyntax evaluator hostScope source)
   assertEqual "valid mutual cycle settles via partial progress while genuinely missing identifier falls back"
@@ -2975,7 +2976,7 @@ testLineSplitAndUngroupedSplicePreserveRejections = do
             IdentifierReference (SimpleIdentifierString "StrictTarget") ->
               Right (naturalValue 1)
             _ -> Right anyTypeValue
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         }
       -- Non-splice enterLineSplit: cross-line candidate matches across LineBreak,
       -- rejects on capture `natural 99`, and falls back to enterLineSplit.
@@ -3069,7 +3070,7 @@ testVerifyDeferredSlotsRefreshesSelectionAndPartialProgress = do
               IdentifierReference (SimpleIdentifierString "StrictTarget") ->
                 Right (naturalValue 1)
               _ -> Right anyTypeValue
-        , invokeSyntaxBranch = \scope _ _ _ ->
+        , invokeSyntaxBranch = \_ scope _ _ _ ->
             case publishedLiteralDeclaration "B" scope of
               Just _ -> Right (simpleIdentifierTypeValue "bound_v" (naturalValue 1))
               Nothing -> Left (UnknownIdentifier "B")
@@ -3265,7 +3266,7 @@ testCommitMatchSequenceRejectionsIsolated = do
             if expr == ref "StrictFail"
               then Right (either (error . show) id (asciiStringValue "fail_only"))
               else Right anyTypeValue
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         }
   case rewriteStandaloneSyntax evaluator outerScope source of
     Right actual -> assertEqual
@@ -3311,7 +3312,7 @@ testDemandPhraseSyntaxGatedByPurpose = do
             if expr == ref "StrictTarget"
               then Right goVal
               else Right anyTypeValue
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         }
   case rewriteStandaloneSyntax evaluatorQual qualScope sourceQual of
     Right (AtlasMap [actualCall, _, _]) ->
@@ -3346,7 +3347,7 @@ testDemandPhraseSyntaxGatedByPurpose = do
                 Just _ -> Right anyTypeValue
                 Nothing -> Left (UnknownIdentifier "NeedOp")
               else Right anyTypeValue
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         }
   case rewriteStandaloneSyntax evaluatorOp outerOpScope sourceOp of
     Right (AtlasMap [FunctionApplication (IdentifierReference (SimpleIdentifierString "fn")) (DeclarationBranchApplication _ [n]), _, _]) ->
@@ -3364,7 +3365,7 @@ testPlainContainerIsolationAndSpeculatedSequenceAdmission = do
         { observeSyntaxExpression = \_ expr ->
             error ("PlainContainer should not observe child for named bindings: " <> show expr)
         , observeSyntaxTarget = \_ _ _ -> Right anyTypeValue
-        , invokeSyntaxBranch = \_ _ _ _ -> Right anyTypeValue
+        , invokeSyntaxBranch = \_ _ _ _ _ -> Right anyTypeValue
         })
       hostScope
       plainExpr of
@@ -3422,7 +3423,7 @@ rewriteWithLexicalObserver evaluate = rewriteStandaloneSyntax SyntaxEvaluator
   { observeSyntaxExpression = evaluate
   , observeSyntaxTarget = \declaration _ ->
       evaluate (scopedDependentDeclarationFamilyScope declaration)
-  , invokeSyntaxBranch = \scope _ expressionValue _ -> evaluate scope expressionValue
+  , invokeSyntaxBranch = \_ scope _ expressionValue _ -> evaluate scope expressionValue
   }
 
 stackTestType
