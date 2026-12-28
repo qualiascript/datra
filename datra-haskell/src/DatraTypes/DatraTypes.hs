@@ -24,7 +24,6 @@ module DatraTypes
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
-  , simpleIdentifierNameLang
   , evaluateStaticIdentifierName
   , GenericBinderTag
   , GenericBinderIndex
@@ -721,7 +720,6 @@ import Evaluation.Identifier
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
-  , simpleIdentifierNameLang
   , evaluateStaticIdentifierName
   , dependentArgumentTemplateTypeValue
   , evaluatedIdentifierNameAndUnderlying

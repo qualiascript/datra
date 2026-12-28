@@ -11,6 +11,7 @@ module Evaluation.Inverse
   ) where
 
 import Data.Functor.Const (Const (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Monoid (Any (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -23,6 +24,7 @@ import DatraLanguage.AST
   , SimpleIdentifierString
   , StringTemplateInterpolation (..)
   , identifierExpressionExpression
+  , staticStringTemplate
   , stringTemplateBodySegments
   )
 import DatraLanguage.ContextualDeclaration
@@ -267,16 +269,20 @@ analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go 
         Just resolved -> Just <$> argumentativeProductSlotInverter resolved
     go (AtlasMap entries) = invertOrdered entries
     go (MapSequence entries) = invertOrdered entries
-    go (StringTemplate body) = do
-      resolved <- traverse resolveTemplatePart (stringTemplateBodySegments body)
-      case sequence resolved of
-        Nothing -> Right Nothing
-        Just nonEmptyPieces -> do
-          compiled <- Strings.compileStringTemplate pure nonEmptyPieces
-          Just <$> stringTemplateSlotInverter compiled
+    go (StringTemplate body) =
+      case staticStringTemplate body of
+        Just literal ->
+          Right (Just (constantSlotInverter (Strings.maybeStringValue literal)))
+        Nothing -> do
+          resolved <- traverse resolveTemplatePart (stringTemplateBodySegments body)
+          case sequence resolved >>= NonEmpty.nonEmpty of
+            Nothing -> Right Nothing
+            Just nonEmptyPieces -> do
+              compiled <- Strings.compileStringTemplate pure nonEmptyPieces
+              Just <$> stringTemplateSlotInverter compiled
       where
         resolveTemplatePart (TemplateLiteral lit) =
-          Just . Strings.TemplateLiteralPiece <$> Strings.validateDatraString lit
+          Right (Just (Strings.TemplateLiteralPiece (Just lit)))
         resolveTemplatePart (TemplateInterpolation inner) =
           fmap (\inv -> Strings.TemplateCapturePiece inv inv) <$> go inner
     -- Temporary primitive-insertion bridge for ad-hoc super-ellipsis ranges.

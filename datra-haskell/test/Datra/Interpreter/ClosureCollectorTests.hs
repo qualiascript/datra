@@ -12,6 +12,7 @@ import Datra.TestSupport
   , testStringTemplate
   )
 import DatraLanguage.AST
+import DatraLanguage.AST.Syntax (asciiString)
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualThis, ContextualIt)
   , contextualAccess
@@ -644,7 +645,7 @@ testMultiBranchLiteralDeclarationScoping :: Assertion
 testMultiBranchLiteralDeclarationScoping = do
   base <- withHostScope hostScope
   let multiHead a b = IdentifierExpressionBody
-        (EitherType (AsciiStringLiteral a) (AsciiStringLiteral b))
+        (EitherType (asciiString a) (asciiString b))
       multiDecl value = DependentDeclaration (multiHead "first" "second") [DeclarationRule] (EllipsisNatural value)
       scopeA = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 7)] base
       scopeB = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 7)] base
@@ -655,7 +656,7 @@ testMultiBranchLiteralDeclarationScoping = do
     assertEqual ("direct reference finds multi-branch literal rule " <> branchName) (Just 7)
       (interpretedInteger direct)
     looked <- either (fail . show) pure (evaluateExpressionInScope scopeA
-      (Lookup (AsciiStringLiteral branchName)))
+      (Lookup (asciiString branchName)))
     assertBool ("~ lookup excludes multi-branch literal rule " <> branchName)
       (isEmptyMap looked)
   -- 2. Captured multi-branch literal declarations remain structurally comparable in closed functions & blocks.

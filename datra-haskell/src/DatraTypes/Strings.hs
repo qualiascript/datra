@@ -11,6 +11,7 @@
 module DatraTypes.Strings
   ( -- * Opaque nonempty byte string & controlled boundary projections
     NonEmptyDatraString
+  , fromCharString
   , nonEmptyFromText
   , nonEmptyStringToText
     -- * Exact regular string languages & sealed non-empty name languages
@@ -125,6 +126,7 @@ import DatraTypes.Strings.Internal.Template
   )
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
+  , fromCharString
   , nonEmptyFromText
   , nonEmptyStringToText
   )

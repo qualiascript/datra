@@ -7,6 +7,11 @@ module DatraLanguage.AST
   , StringTemplateInterpolation (..)
   , StringTemplateBody (..)
   , LiteralTemplatePart (..)
+  , stringLiteralTemplate
+  , nonEmptyStringTemplate
+  , staticStringTemplate
+  , stringLiteralExpression
+  , nonEmptyStringExpression
   , stringTemplateBodySegments
   , stringTemplateBodyFromSegments
   , stringTemplateExpression
@@ -41,7 +46,6 @@ module DatraLanguage.AST
   , applyBinaryExpressionOperator
   , infixExpressionParts
   , literalIdentifierExpression
-  , literalIdentifierName
   , identifierExpressionExpression
   , identifierExpressionFromExpression
   , optionalIdentifierExpression
@@ -60,8 +64,15 @@ import DatraLanguage.IdentifierExpression
 import DatraLanguage.StringTemplate
   ( StringTemplateBody (..)
   , StringTemplateInterpolation (..)
+  , nonEmptyStringTemplate
+  , staticStringTemplate
+  , stringLiteralTemplate
   , stringTemplateBodyFromSegments
   , stringTemplateBodySegments
+  )
+import DatraTypes.Strings.Internal.Text
+  ( NonEmptyDatraString
+  , nonEmptyFromText
   )
 import Numeric.Natural (Natural)
 
@@ -152,7 +163,6 @@ traverseIdentifierExpressionInterpolations visit
   IdentifierExpressionBody <$> traverseStringFederation body
   where
     traverseStringFederation expressionValue = case expressionValue of
-      AsciiStringLiteral {} -> pure expressionValue
       StringTemplate templateBody ->
         StringTemplate <$> traverse visit templateBody
       LiteralTemplate part ->
@@ -235,7 +245,6 @@ data Expression
   = EllipsisNatural Natural
   | EllipsisLiteral
   | Skip
-  | AsciiStringLiteral String
   | StringTemplate (StringTemplateBody Expression)
   | LiteralTemplate (LiteralTemplatePart Expression)
   | IdentifierExpression Expression
@@ -496,25 +505,23 @@ qualifyDeclarationBranch provider expression = case expression of
         Just (DeclarationBranchApplication reference { declarationReferenceProvider = Just provider } captures)
   _ -> Nothing
 
+stringLiteralExpression :: Maybe NonEmptyDatraString -> Expression
+stringLiteralExpression = StringTemplate . stringLiteralTemplate
+
+nonEmptyStringExpression :: NonEmptyDatraString -> Expression
+nonEmptyStringExpression = StringTemplate . nonEmptyStringTemplate
+
 literalIdentifierExpression
   :: SimpleIdentifierString
   -> IdentifierExpression Expression
 literalIdentifierExpression (SimpleIdentifierString name) =
-  IdentifierExpressionBody (AsciiStringLiteral name)
-
-literalIdentifierName
-  :: IdentifierExpression Expression
-  -> Maybe SimpleIdentifierString
-literalIdentifierName expressionValue = case expressionValue of
-  IdentifierExpressionBody (AsciiStringLiteral name) ->
-    Just (SimpleIdentifierString name)
-  _ -> Nothing
+  IdentifierExpressionBody (stringLiteralExpression (nonEmptyFromText name))
 
 stringTemplateExpression
   :: [StringTemplateInterpolation Expression]
   -> Expression
 stringTemplateExpression =
-  either AsciiStringLiteral StringTemplate . stringTemplateBodyFromSegments
+  StringTemplate . stringTemplateBodyFromSegments
 
 identifierExpressionExpression
   :: IdentifierExpression Expression

@@ -66,6 +66,7 @@ import DatraTypes
   , valuedNaturalRangeValue
   )
 import DatraTypes.Lookup (lookupValueFieldName)
+import DatraTypes.Strings qualified as Strings
 import DatraTypes.Module
   ( ModuleImportMode (..)
   , PreparedModule (..)
@@ -82,9 +83,9 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
   , literalIdentifierExpression
-  , literalIdentifierName
   , simpleIdentifierStringText
   )
+import DatraLanguage.AST.Syntax (asciiString)
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt, ContextualThis)
   , contextualAccessAt
@@ -732,8 +733,8 @@ modulePreparationTests = testGroup "module preparation"
     multiRuleDeclaration = DependentDeclarationBinding
       { dependentDeclarationBindingHead = IdentifierExpressionBody
           (EitherType
-            (AsciiStringLiteral "first syntax")
-            (AsciiStringLiteral "second syntax"))
+            (asciiString "first syntax")
+            (asciiString "second syntax"))
       , dependentDeclarationBindingModifiers = []
       , dependentDeclarationBindingImplementation =
           EvaluatedDependentDeclarationImplementation
@@ -763,7 +764,7 @@ modulePreparationTests = testGroup "module preparation"
           expected failure
         Right _ -> assertFailure "module preparation unexpectedly succeeded"
     bindingName importedDeclaration = simpleIdentifierStringText <$>
-      literalIdentifierName
+      testStaticHeadName
         (dependentDeclarationBindingHead (scopedDeclarationBinding importedDeclaration))
     requireBindingValue importedBinding =
       case dependentDeclarationBindingImplementation importedBinding of
@@ -786,7 +787,7 @@ declarationAdmissionTests = testGroup "block name admission"
       expectOverlap (Just "item 2")
         [(template (identifier "range_0_up"))
           { dependentDeclarationHead = IdentifierExpressionBody
-              (EitherType (AsciiStringLiteral "item 2") (headBody (identifier "range_0_up")))
+              (EitherType (asciiString "item 2") (headBody (identifier "range_0_up")))
           }]
   , testCase "overlapping open ranges prove a concrete overlap witness" $
       expectOverlap (Just "item 10")
@@ -883,10 +884,10 @@ declarationAdmissionTests = testGroup "block name admission"
       assertEqual "the named view uses the accepting declaration"
         (Right (Just 7)) (interpretedInteger <$> testNamedAccessValue family "itemx")
       row <- either (fail . show) pure (evaluateExpressionInScope scope
-        (MapAccess (Lookup (AsciiStringLiteral "itemx")) (EllipsisNatural 0)))
+        (MapAccess (Lookup (asciiString "itemx")) (EllipsisNatural 0)))
       let lookupPayload value = interpretedInteger (maybe value id (identifierUnderlyingValue value))
       assertEqual "checked lookup demands the same accepted payload" (Right (Just 7))
-        (lookupPayload <$> testNamedAccessValue row (simpleIdentifierStringText lookupValueFieldName))
+        (lookupPayload <$> testNamedAccessValue row (Strings.nonEmptyStringToText lookupValueFieldName))
       let duplicate = sourceDependentDeclarationBinding (binding [] "itemx" missingBody)
           conflictingScope = extendDependentDeclarations [duplicate, duplicate] hostScope
       assertOverlap (Just "itemx") (executeExpressionInScope conflictingScope (locatedValue decoded))
@@ -896,7 +897,7 @@ declarationAdmissionTests = testGroup "block name admission"
       assertOverlap (Just "item 2")
         (evaluateExpressionInScope scope (identifier "item 2"))
       assertOverlap (Just "item 2")
-        (evaluateExpressionInScope scope (Lookup (AsciiStringLiteral "item 2")))
+        (evaluateExpressionInScope scope (Lookup (asciiString "item 2")))
       family <- either (fail . show) pure
         (dependentDeclarationFamilyValueForBindings rootEvaluationIdentity declarations)
       assertOverlap (Just "item 2") (testNamedAccessValue family "item 2")
@@ -965,7 +966,7 @@ declarationAdmissionTests = testGroup "block name admission"
           ordinary = binding [] "hit" (EllipsisNatural 3)
           intraRule = DependentDeclaration
             (IdentifierExpressionBody (EitherType
-              (AsciiStringLiteral "item 2")
+              (asciiString "item 2")
               (headBody (identifier "range_0_4"))))
             [DeclarationRule] (EllipsisNatural 4)
       assertOverlap (Just "hit") (executeScopeLayersIn scope [[ruleA, ruleB]] (identifier "hit"))
@@ -1057,7 +1058,7 @@ declarationAdmissionTests = testGroup "block name admission"
             traverse (\index -> do
               row <- interpretedMapValueAtChecked rowMap (finiteOrdinal index)
                 >>= maybe (Left (UnknownIdentifier "missing_lookup_row")) Right
-              field <- testNamedAccessValue row (simpleIdentifierStringText lookupValueFieldName)
+              field <- testNamedAccessValue row (Strings.nonEmptyStringToText lookupValueFieldName)
               let payload = maybe field id (identifierUnderlyingValue field)
               maybe (Left (UnknownIdentifier "non_integer_lookup")) Right (interpretedInteger payload))
               (take (fromIntegral count) [0 ..])
@@ -1074,7 +1075,7 @@ declarationAdmissionTests = testGroup "block name admission"
       assertEqual "direct reference resolves rule"
         (Right (Just 30)) (interpretedInteger <$> evaluateExpressionInScope outerScope (identifier "item 3"))
       assertEqual "exact ~ lookup excludes rule"
-        (Right True) (isEmptyMap <$> evaluateExpressionInScope outerScope (Lookup (AsciiStringLiteral "item 3")))
+        (Right True) (isEmptyMap <$> evaluateExpressionInScope outerScope (Lookup (asciiString "item 3")))
       assertEqual "template ~ lookup excludes rule and returns only ordinary declarations"
         (Right [10, 20])
         (evaluateExpressionInScope outerScope (Lookup itemTemplateQuery) >>= rowValues)
@@ -1082,13 +1083,13 @@ declarationAdmissionTests = testGroup "block name admission"
       assertEqual "direct reference sees inner shadowing rule"
         (Right (Just 200)) (interpretedInteger <$> evaluateExpressionInScope innerLitScope (identifier "item 2"))
       assertEqual "exact ~ lookup does not leak outer binding shadowed by inner rule"
-        (Right True) (isEmptyMap <$> evaluateExpressionInScope innerLitScope (Lookup (AsciiStringLiteral "item 2")))
+        (Right True) (isEmptyMap <$> evaluateExpressionInScope innerLitScope (Lookup (asciiString "item 2")))
       assertEqual "template ~ lookup does not leak outer binding shadowed by inner literal rule"
         (Right [10])
         (evaluateExpressionInScope innerLitScope (Lookup itemTemplateQuery) >>= rowValues)
       -- 3. Inner template rule shadows outer ordinary bindings for both exact and template ~ lookup.
       assertEqual "exact ~ lookup does not leak outer binding shadowed by inner template rule"
-        (Right True) (isEmptyMap <$> evaluateExpressionInScope innerTplScope (Lookup (AsciiStringLiteral "item 1")))
+        (Right True) (isEmptyMap <$> evaluateExpressionInScope innerTplScope (Lookup (asciiString "item 1")))
       assertEqual "template ~ lookup does not leak outer bindings shadowed by inner template rule"
         (Right True)
         (isEmptyMap <$> evaluateExpressionInScope innerTplScope (Lookup itemTemplateQuery))
@@ -1098,10 +1099,10 @@ declarationAdmissionTests = testGroup "block name admission"
             (FunctionApplication
               (FunctionTypeExpression
                 (DependentArgument
-                  (IdentifierExpressionBody (OptionalType (AsciiStringLiteral "x")))
+                  (IdentifierExpressionBody (OptionalType (asciiString "x")))
                   (Just (identifier "Nat")))
                 testAnyExpr)
-              (hostDoExpression [] (Lookup (AsciiStringLiteral "x"))))
+              (hostDoExpression [] (Lookup (asciiString "x"))))
             (EllipsisNatural 42)
       assertEqual "function parameter x remains visible to ~ lookup"
         (Right [42])
@@ -1115,7 +1116,7 @@ declarationAdmissionTests = testGroup "block name admission"
               ]))
             [DeclarationRule] (EllipsisNatural 0)
           optNameDecl = binding [DeclarationRule] "opt_name_schema"
-            (DependentArgument (IdentifierExpressionBody (OptionalType (AsciiStringLiteral "a")))
+            (DependentArgument (IdentifierExpressionBody (OptionalType (asciiString "a")))
               (Just (identifier "range_0_4")))
           optValDecl = binding [DeclarationRule] "opt_val_type"
             (OptionalType (identifier "range_0_4"))
@@ -1182,7 +1183,7 @@ declarationAdmissionTests = testGroup "block name admission"
         ]
         hostScope)
     literal = binding [] "item 2" missingBody
-    fixedSuffix = binding [] "suffix" (AsciiStringLiteral "a")
+    fixedSuffix = binding [] "suffix" (asciiString "a")
     refutedTemplate = DependentDeclaration (IdentifierExpressionBody (testStringTemplate
       [templateLiteral "item", TemplateInterpolation (identifier "suffix")])) []
     repeated value = Fun (MapConcatenation

@@ -7,6 +7,7 @@ module StringParsing
   ( InterpolationParsers (..)
   , LiteralTemplateParsers (..)
   , standardStringToken
+  , standardDatraStringToken
   , stringTemplateToken
   , literalTemplateToken
   ) where
@@ -45,6 +46,7 @@ import DatraLanguage.Diagnostics.Application
   ( LiteralTemplateParseFailure (..))
 import DatraLanguage.Identifier
   ( isAsciiCharacter, isIdentifierCharacter )
+import DatraTypes.Strings qualified as Strings
 import Text.Megaparsec
   ( Parsec
   , Pos
@@ -95,6 +97,15 @@ data ParsedStringTemplatePart
 
 standardStringToken :: Ord error => Parser error String
 standardStringToken = parsedLiteralText <$> quotedStringParts Nothing
+
+standardDatraStringToken
+  :: Ord error
+  => Parser error (Maybe Strings.NonEmptyDatraString)
+standardDatraStringToken = do
+  text <- standardStringToken
+  case Strings.fromCharString text of
+    Right value -> pure value
+    Left _ -> empty
 
 stringTemplateToken
   :: Ord error
@@ -313,10 +324,21 @@ quotedStringParts interpolation =
       )
 
 buildStringTemplate :: [ParsedStringTemplatePart] -> Expression
-buildStringTemplate = stringTemplateExpression . map toSegment
+buildStringTemplate = stringTemplateExpression . go
   where
-    toSegment (ParsedStringTemplateCharacter character) = TemplateLiteral [character]
-    toSegment (ParsedStringTemplateInterpolation interpolation) = interpolation
+    go [] = []
+    go (ParsedStringTemplateInterpolation interpolation : rest) =
+      interpolation : go rest
+    go parts =
+      let (chars, rest) = spanChars parts
+      in case Strings.nonEmptyFromText chars of
+           Just literal -> TemplateLiteral literal : go rest
+           Nothing -> go rest
+
+    spanChars (ParsedStringTemplateCharacter character : rest) =
+      let (characters, remaining) = spanChars rest
+      in (character : characters, remaining)
+    spanChars remaining = ([], remaining)
 
 parsedLiteralText :: [ParsedStringTemplatePart] -> String
 parsedLiteralText parts =

@@ -27,7 +27,12 @@ import DatraLanguage.AST
 import DatraLanguage.ConcreteSyntax (sourceSpace)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (mapMaybe)
+import Data.Maybe (fromJust, mapMaybe)
+import DatraTypes.Strings.Internal.Text
+  ( NonEmptyDatraString
+  , nonEmptyFromText
+  , nonEmptyStringToText
+  )
 
 -- | One alternative of a dependent declaration head. The constructor remains
 -- private so the owner, ordinal, and total branch template can only be created
@@ -74,8 +79,10 @@ dependentDeclarationBranchSimpleIdentifier
   :: DependentDeclarationBranch
   -> Maybe SimpleIdentifierString
 dependentDeclarationBranchSimpleIdentifier branch =
-  literalIdentifierName
-    (dependentDeclarationBranchHead branch)
+  case dependentDeclarationBranchHead branch of
+    IdentifierExpressionBody (StringTemplate body) ->
+      SimpleIdentifierString . nonEmptyStringToText <$> (staticStringTemplate body >>= id)
+    _ -> Nothing
 
 identifierExpressionBranches
   :: IdentifierExpression Expression
@@ -84,8 +91,6 @@ identifierExpressionBranches identifier = case identifier of
   IdentifierExpressionBody body ->
     mapMaybe (NonEmpty.nonEmpty . coalesceLiterals) (identifierBranches body)
   where
-    identifierBranches (AsciiStringLiteral name) =
-      [[TemplateLiteral name]]
     identifierBranches (LiteralTemplate part) =
       templatePartBranches part
     identifierBranches (AtlasMap members) = identifierSequence members
@@ -95,10 +100,11 @@ identifierExpressionBranches identifier = case identifier of
     identifierBranches (OptionalType present) =
       identifierBranches present <> [[]]
     identifierBranches (StringTemplate body) =
-      [NonEmpty.toList (stringTemplateBodySegments body)]
+      [stringTemplateBodySegments body]
     identifierBranches identifierValue@(IdentifierExpression expressionValue) =
       case expressionValue of
-        AsciiStringLiteral literal -> [[TemplateLiteral literal]]
+        StringTemplate body
+          | Just (Just literal) <- staticStringTemplate body -> [[TemplateLiteral literal]]
         _ -> [[TemplateInterpolation identifierValue]]
     identifierBranches expressionValue =
       [[TemplateInterpolation expressionValue]]
@@ -115,7 +121,8 @@ templatePartBranches
   :: LiteralTemplatePart Expression
   -> [[StringTemplateInterpolation Expression]]
 templatePartBranches part = case part of
-  LiteralTemplateLiteral name -> [[TemplateLiteral name]]
+  LiteralTemplateLiteral name ->
+    [[TemplateLiteral literal | Just literal <- [nonEmptyFromText name]]]
   LiteralTemplateCapture expressionValue ->
     [[TemplateInterpolation expressionValue]]
   LiteralTemplateSequence parts ->
@@ -124,6 +131,9 @@ templatePartBranches part = case part of
     templatePartBranches left <> templatePartBranches right
   LiteralTemplateOptional present ->
     templatePartBranches present <> [[]]
+
+sourceSpaceDatra :: NonEmptyDatraString
+sourceSpaceDatra = fromJust (nonEmptyFromText sourceSpace)
 
 joinBranchSequences
   :: [[[StringTemplateInterpolation Expression]]]
@@ -138,7 +148,7 @@ joinBranchSequences = foldl combine [[]]
     join [] suffix = suffix
     join prefix [] = prefix
     join prefix suffix =
-      prefix <> [TemplateLiteral sourceSpace] <> suffix
+      prefix <> [TemplateLiteral sourceSpaceDatra] <> suffix
 
 coalesceLiterals
   :: [StringTemplateInterpolation Expression]

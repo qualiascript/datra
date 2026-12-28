@@ -23,7 +23,6 @@ module DatraLanguage.Scoping
 import Data.Functor.Const (Const (..))
 import Data.List (nub)
 import qualified Data.List.NonEmpty as NonEmpty
-import Data.Maybe (mapMaybe)
 import Data.Monoid (Any (..))
 import qualified Data.Set as Set
 import DatraLanguage.AST
@@ -39,6 +38,7 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.IdentifierExpression (traverseIdentifierExpression)
 import DatraLanguage.SlotIndex (advanceSlot, zeroSlot)
+import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 
 -- | Scope additions introduced by an AST node for one of its direct children.
 data ChildScope = ChildScope
@@ -65,10 +65,13 @@ providerChildScope = ChildScope [] [] True
 staticIdentifierNames
   :: IdentifierExpression Expression
   -> [SimpleIdentifierString]
-staticIdentifierNames identifier@(IdentifierExpressionBody expressionValue) =
+staticIdentifierNames (IdentifierExpressionBody expressionValue) =
   case expressionValue of
+    StringTemplate body ->
+      maybe [] (pure . SimpleIdentifierString . nonEmptyStringToText)
+        (staticStringTemplate body >>= id)
     LiteralTemplate part ->
-      [ SimpleIdentifierString literal
+      [ SimpleIdentifierString (nonEmptyStringToText literal)
       | TemplateLiteral literal NonEmpty.:| [] <- literalTemplateBranches part
       ]
     EitherType left right ->
@@ -80,7 +83,7 @@ staticIdentifierNames identifier@(IdentifierExpressionBody expressionValue) =
       staticIdentifierNames (IdentifierExpressionBody nested)
     SyntaxBoundary nested ->
       staticIdentifierNames (IdentifierExpressionBody nested)
-    _ -> maybe [] pure (literalIdentifierName identifier)
+    _ -> []
 
 -- | Statically literal names bound by a dependent declaration head.
 declarationStaticNames
@@ -92,7 +95,7 @@ declarationStaticNames = staticIdentifierNames . dependentDeclarationHead
 declarationCaptureNames
   :: IdentifierExpression Expression
   -> [SimpleIdentifierString]
-declarationCaptureNames = mapMaybe literalIdentifierName . declarationCaptureHeads
+declarationCaptureNames = concatMap staticIdentifierNames . declarationCaptureHeads
 
 -- | Raw identifier head expressions of every named capture slot (@%(name : T)@)
 -- declared in a declaration head, preserving non-singleton and template heads.

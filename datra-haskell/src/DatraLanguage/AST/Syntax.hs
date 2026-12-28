@@ -37,8 +37,10 @@ import DatraLanguage.AST
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation
   , literalIdentifierExpression
+  , stringLiteralExpression
   , stringTemplateExpression
   )
+import DatraTypes.Strings.Internal.Text (fromCharString)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Numeric.Natural (Natural)
@@ -63,7 +65,10 @@ assignment identifierString typeAnnotation givenValue =
       (if typeAnnotation == givenValue then Nothing else Just typeAnnotation))
 
 asciiString :: String -> Expression
-asciiString = AsciiStringLiteral
+asciiString text = case fromCharString text of
+  Right value -> stringLiteralExpression value
+  Left character ->
+    error ("DatraLanguage.AST.Syntax.asciiString: non-Datra byte " <> show character)
 
 stringTemplate
   :: NonEmpty (StringTemplateInterpolation Expression)

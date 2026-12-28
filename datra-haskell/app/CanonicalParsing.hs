@@ -4,6 +4,7 @@
 module CanonicalParsing (parseDatraAstLocatedWithSourceName) where
 
 import Control.Applicative (empty, optional, (<|>))
+import Control.Monad (guard)
 import Data.Bifunctor qualified as Bifunctor
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Text (Text)
@@ -26,7 +27,7 @@ import DatraLanguage.Diagnostics.Application
   ( ParseFailure (DatraSourceParseFailure) )
 import DatraLanguage.Identifier (isIdentifierCharacter)
 import Parsing.Common (bareIdentifierToken, located)
-import StringParsing (standardStringToken)
+import StringParsing (standardDatraStringToken, standardStringToken)
 import Text.Megaparsec
   ( Parsec, between, choice, chunk, eof, errorBundlePretty
   , lookAhead, many, notFollowedBy, runParser, satisfy, some, try
@@ -68,7 +69,7 @@ astAtomicExpressionToken :: Parser Expression
 astAtomicExpressionToken =
   choice
     [ EllipsisLiteral <$ chunk (Text.pack AST.ellipsisSymbol)
-    , AsciiStringLiteral <$> standardStringToken
+    , stringLiteralExpression <$> standardDatraStringToken
     , EllipsisNatural <$> try (Lexer.decimal <* notFollowedBy (satisfy isIdentifierCharacter))
     ]
 
@@ -76,12 +77,12 @@ astStringTemplate :: Parser Expression
 astStringTemplate = do
   _ <- astCanonicalForm StringTemplateForm
   parts <- some astStringTemplateSegment
-  case stringTemplateBodyFromSegments parts of
-    Right body -> pure (StringTemplate body)
-    Left _ -> empty
+  let body = stringTemplateBodyFromSegments parts
+  guard (not (null (stringTemplateInterpolations body)))
+  pure (StringTemplate body)
   where
     astStringTemplateSegment =
-      TemplateLiteral <$> astLexeme standardStringToken
+      TemplateLiteral <$> (astLexeme standardDatraStringToken >>= maybe empty pure)
         <|> between (astDelimiter OpenParenthesis) (astDelimiter CloseParenthesis)
               (TemplateInterpolation <$> (astCanonicalForm TemplateInterpolationForm *> astExpression))
 

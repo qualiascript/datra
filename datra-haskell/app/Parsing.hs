@@ -27,7 +27,6 @@ import DatraLanguage.AST
   , GenericArgument (..)
   , Expression
       ( Addition
-      , AsciiStringLiteral
       , IdentifierExpression
       , AtlasMap
       , ArgumentativeMap
@@ -72,8 +71,10 @@ import DatraLanguage.AST
       )
   , pattern FunctionType
   , literalIdentifierExpression
+  , nonEmptyStringExpression
   , constructDependentArgument
   )
+import DatraTypes.Strings qualified as Strings
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
@@ -691,7 +692,9 @@ dollarIdentifierExpression :: Parser Expression
 dollarIdentifierExpression = try $ do
   _ <- sourceOperatorToken AST.IdentifierExpressionOperator
   IdentifierExpression <$> choice
-    [ AsciiStringLiteral <$> bareIdentifierToken
+    [ do
+        name <- bareIdentifierToken
+        maybe empty (pure . nonEmptyStringExpression) (Strings.nonEmptyFromText name)
     , sourceStringTemplateToken
     , try $ do
         body <- parenthesizedExpression

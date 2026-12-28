@@ -1,21 +1,13 @@
 module DatraTypes.Lookup
   ( lookupKeyFieldName
   , lookupValueFieldName
-  , lookupKeyFieldPosition
-  , lookupValueFieldPosition
   ) where
 
-import DatraLanguage.AST (SimpleIdentifierString (SimpleIdentifierString))
-import Numeric.Natural (Natural)
+import Data.Maybe (fromJust)
+import DatraTypes.Strings qualified as Strings
 
-lookupKeyFieldName :: SimpleIdentifierString
-lookupKeyFieldName = SimpleIdentifierString "key"
+lookupKeyFieldName :: Strings.NonEmptyDatraString
+lookupKeyFieldName = fromJust (Strings.nonEmptyFromText "key")
 
-lookupValueFieldName :: SimpleIdentifierString
-lookupValueFieldName = SimpleIdentifierString "value"
-
-lookupKeyFieldPosition :: Natural
-lookupKeyFieldPosition = 0
-
-lookupValueFieldPosition :: Natural
-lookupValueFieldPosition = 1
+lookupValueFieldName :: Strings.NonEmptyDatraString
+lookupValueFieldName = fromJust (Strings.nonEmptyFromText "value")

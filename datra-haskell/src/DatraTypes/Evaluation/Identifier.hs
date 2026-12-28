@@ -25,8 +25,7 @@ module Evaluation.Identifier
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
-    -- * Centralized AST simple-name hot-path evaluator
-  , simpleIdentifierNameLang
+    -- * Static identifier name evaluator
   , evaluateStaticIdentifierName
     -- * Identifier expressions & federations
   , makeIdentifierFederationValue
@@ -69,7 +68,6 @@ import DatraLanguage.AST
   ( Expression
   , IdentifierExpression (..)
   , SimpleIdentifierString (..)
-  , literalIdentifierName
   )
 import DatraTypes.Strings.Internal.Lang
   ( langIsEmpty
@@ -151,33 +149,18 @@ requiredSlotBinding (Just binder) = case binderNamePrivacy binder of
   PrivateName -> PrivateSlot binder
   PublicName -> PublicSlot binder RequiredSlotName
 
--- | Single centralized conversion from a concrete static
--- 'SimpleIdentifierString' into a single-literal 'NonEmptyStringLang'
--- ('NonEmptyLangSingle').
-simpleIdentifierNameLang
-  :: SimpleIdentifierString
-  -> Either InterpretingError NonEmptyStringLang
-simpleIdentifierNameLang (SimpleIdentifierString raw) =
-  nonEmptyLangLiteral <$> validateNonEmptyDatraString raw
-
--- | Centralized AST simple-name hot path: short-circuits standalone literal
--- identifier heads directly to 'NonEmptyLangSingle' without invoking the
--- expression evaluator, and routes general/dynamic heads through @evaluate@
--- and 'identifierValueFromStringValue'. Returns @Right Nothing@ only for
--- @Never@.
+-- | Evaluate an identifier head expression to a sealed 'BinderName'.
+-- Single-literal optimization lives exclusively in 'NonEmptyLangSingle'
+-- inside 'DatraTypes.Strings.Internal.Lang'. Returns @Right Nothing@ only
+-- for @Never@.
 evaluateStaticIdentifierName
   :: (Expression -> Either InterpretingError InterpretedValue)
   -> IdentifierExpression Expression
   -> Either InterpretingError (Maybe BinderName)
-evaluateStaticIdentifierName evaluate nameExpr =
-  case literalIdentifierName nameExpr of
-    Just ident ->
-      Just . makeBinderName <$> simpleIdentifierNameLang ident
-    Nothing -> case nameExpr of
-      IdentifierExpressionBody body -> do
-        raw <- evaluate body
-        evaluated <- identifierValueFromStringValue raw
-        pure (makeBinderName <$> identifierExpressionLang evaluated)
+evaluateStaticIdentifierName evaluate (IdentifierExpressionBody body) = do
+  raw <- evaluate body
+  evaluated <- identifierValueFromStringValue raw
+  pure (makeBinderName <$> identifierExpressionLang evaluated)
 
 -- | Materialize a strictly nonempty identifier language into its tightest
 -- evaluated identifier value (singleton 'IdentifierExpressionForm' or

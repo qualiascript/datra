@@ -79,7 +79,7 @@ prepareDependentDeclarationBranchWithSlots evaluateSlot parts = do
       -> StateT (CaptureSlot, [PreparedDependentSlot]) (Either InterpretingError)
           (Strings.TemplatePiece InterpretedValue)
     classify (TemplateLiteral literal) =
-      Strings.TemplateLiteralPiece <$> lift (Strings.validateDatraString literal)
+      pure (Strings.TemplateLiteralPiece (Just literal))
     classify (TemplateInterpolation value) = do
       slot <- state (\(s, cs) -> (s, (nextSlot s, cs)))
       capture <- lift (evaluateSlot slot (captureDescriptor value))

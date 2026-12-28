@@ -27,10 +27,10 @@ import DatraLanguage.AST
   , StringTemplateInterpolation (..)
   , expressionChildren
   , literalIdentifierExpression
-  , literalIdentifierName
   , normalizeExpression
+  , staticStringTemplate
   )
-import DatraLanguage.AST.Syntax (natural)
+import DatraLanguage.AST.Syntax (asciiString, natural)
 import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt, ContextualThis)
@@ -82,7 +82,6 @@ import DatraTypes
   , makeIntegerLimit
   , moduleEvaluationIdentity
   , rootEvaluationIdentity
-  , simpleIdentifierNameLang
   , specifyValues
   , naturalTypeValue
   , naturalValue
@@ -339,7 +338,7 @@ testTree =
 -- | Observe publication of an exact fixture declaration without evaluating it.
 publishedLiteralDeclaration :: String -> Scope -> Maybe ScopedDependentDeclaration
 publishedLiteralDeclaration name scope =
-  find ((== Just (SimpleIdentifierString name)) . literalIdentifierName . dependentDeclarationBindingHead . scopedDeclarationBinding)
+  find ((== Just (SimpleIdentifierString name)) . testStaticHeadName . dependentDeclarationBindingHead . scopedDeclarationBinding)
     (scopeVisibleDeclarationCandidates name scope)
 
 evaluatedDependentDeclaration :: String -> InterpretedValue -> DependentDeclarationBinding
@@ -356,8 +355,7 @@ namedAccessValue value key =
 
 simpleIdentifierTypeValue :: String -> InterpretedValue -> InterpretedValue
 simpleIdentifierTypeValue name underlying =
-  either (error . show) (`identifierTypeValue` underlying)
-    (simpleIdentifierNameLang (SimpleIdentifierString name))
+  identifierTypeValue (testNameLang name) underlying
 
 asciiStringValue :: String -> Either InterpretingError InterpretedValue
 asciiStringValue = Strings.stringValue
@@ -588,7 +586,7 @@ testRewriteAdmissionBlockedPublication = do
       multiBranchAttempt = rawSyntaxCall transform
         (DeclarationExpression ((valueRule requested)
           { dependentDeclarationHead = IdentifierExpressionBody
-              (EitherType (AsciiStringLiteral "other_domain") (AsciiStringLiteral requested))
+              (EitherType (asciiString "other_domain") (asciiString requested))
           , dependentDeclarationImplementation = ref "range_0_4"
           }))
       template = DeclarationExpression ((valueRule "template")
@@ -1010,9 +1008,10 @@ testNamedArgumentOrdinaryContinuation = do
 
 testRefutedOperandMatch :: IO ()
 testRefutedOperandMatch = do
-  let operand = AsciiStringLiteral "wrong type"
+  let operand = asciiString "wrong type"
       source = [ref "outer", ref "use", operand, ref "end", ref "tail"]
-      evaluate _ (AsciiStringLiteral literal) = asciiStringValue literal
+      evaluate _ (StringTemplate body)
+        | Just literal <- staticStringTemplate body = Right (Strings.maybeStringValue literal)
       evaluate _ _ = naturalTypeValue
   actual <- rewriteApplicationOperand evaluate (UnresolvedApplication source)
   assertEqual "the failed match does not group the raw operands"
@@ -1408,7 +1407,7 @@ testAbsentOptionalCaptureContinuation = do
 testMultilineCandidateWhitespace :: IO ()
 testMultilineCandidateWhitespace = do
   let outerRule = captureContinuationRule "multiline_continuation" "Expr"
-      first = AsciiStringLiteral "first\nsecond"
+      first = asciiString "first\nsecond"
       yielded = natural 2
       source = UnresolvedApplication
         [ ref "multiline_continuation"
@@ -1454,7 +1453,7 @@ testHostSyntaxCapturesRemainStructural = do
   where
     directBlockCapture expressionValue = case expressionValue of
       ReverseMapSpecification (EllipsisNatural 7) (DependentArgument name _)
-        | literalIdentifierName name == Just (SimpleIdentifierString "x") ->
+        | testStaticHeadName name == Just (SimpleIdentifierString "x") ->
             True
       _ -> False
 
@@ -1486,7 +1485,7 @@ testHostBlockCaptureSlots = do
         assertEqual "omitting the native block selects the yield-only branch"
           1 (declarationReferenceBranch omitted)
         assertEqual "the omitted block alternative captures only the yield"
-          (AsciiStringLiteral "scalar") result
+          (asciiString "scalar") result
     _ -> assertFailure ("expected the yield-only native branch: " <> show omittedBlock)
   omittedValue <- expectRight (executeExpressionInScope scope omittedBlock)
   assertEqual "the absent block alternative yields its one capture"
@@ -1517,11 +1516,11 @@ testForwardedCaptureLexicalSelection = do
   range23 <- expectRight (valuedNaturalRangeValue 2 3)
   let provider = extendDependentDeclarations [host] hostScope
       carried = DeclarationExpression ((valueRule "forwarded")
-        { dependentDeclarationImplementation = AsciiStringLiteral "retained" })
+        { dependentDeclarationImplementation = asciiString "retained" })
       capture = DependentDeclarationBinding
         (literalIdentifierExpression (SimpleIdentifierString "input")) []
         (BoundDeclarationSyntax
-          (either (error . show) id (simpleIdentifierNameLang (SimpleIdentifierString "input")))
+          (testNameLang "input")
           provider
           carried)
       captureScope = extendDependentDeclarations
@@ -1555,7 +1554,7 @@ testForwardedCaptureLexicalSelection = do
     expectRight result = either (fail . show) pure result
 
 capturedInputNames :: EvaluatedExpressionBlock -> [Maybe SimpleIdentifierString]
-capturedInputNames = map (literalIdentifierName . dependentDeclarationBindingHead . scopedDeclarationBinding)
+capturedInputNames = map (testStaticHeadName . dependentDeclarationBindingHead . scopedDeclarationBinding)
   . evaluatedExpressionBlockInputs
 
 testNestedHostBlockProvider :: IO ()
@@ -1926,9 +1925,9 @@ testUnnamedOptionalBlockCapture = do
         assertEqual "the declaration implementation is selected"
           (Right "\"accepted\"") (canonicalValueText value)
         case captures of
-          [AsciiStringLiteral "argument"] ->
+          [asciiString "argument"] ->
             pure (declarationReferenceBranch reference, Nothing)
-          [block, AsciiStringLiteral "argument"] ->
+          [block, asciiString "argument"] ->
             pure (declarationReferenceBranch reference, Just block)
           _ -> fail ("unexpected captures: " <> show captures)
       _ -> fail ("expected the block and result captures, got " <> renderExpression expression)
@@ -2296,7 +2295,7 @@ testUnreferencedLetRemainsLazy = do
   let exploding = (letValueRule "unused")
         { dependentDeclarationImplementation = ref "explode" }
       used = (letValueRule "used")
-        { dependentDeclarationImplementation = AsciiStringLiteral "ok" }
+        { dependentDeclarationImplementation = asciiString "ok" }
       source = AtlasMap
         [ DeclarationExpression exploding
         , DeclarationExpression used
@@ -3199,7 +3198,7 @@ testInstallBlockPublicationsPreservesAdmittedLayers = do
         case [ scopedDeclarationOccurrence decl
              | b <- scopeDependentDeclarationBranches scope
              , let decl = scopedDependentDeclarationBranchDeclaration b
-             , literalIdentifierName (dependentDeclarationBindingHead (scopedDeclarationBinding decl))
+             , testStaticHeadName (dependentDeclarationBindingHead (scopedDeclarationBinding decl))
                  == Just (SimpleIdentifierString name)
              ] of
           occ : _ -> Just occ
@@ -3489,7 +3488,7 @@ captureContinuationCall declaration captured yielded =
   case dependentDeclarationBranches declaration of
     branch : _ ->
       let literalHead = case dependentDeclarationBranchTemplate branch of
-            TemplateLiteral name :| _ -> name
+            TemplateLiteral name :| _ -> Strings.nonEmptyStringToText name
             _ -> error "capture continuation rule has no literal head"
           ruleName = takeWhile (/= ' ') literalHead
       in UnresolvedApplication

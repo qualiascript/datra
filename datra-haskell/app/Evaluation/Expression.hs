@@ -23,7 +23,6 @@ import Control.Monad (foldM)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraTypes.Evaluation
 import DatraTypes.Scope
-import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration hiding (evaluateSingletonDeclarationValue)
 import Evaluation.Declaration qualified as Declaration
 import Evaluation.Declaration.Admission (declarationNameEvidenceFor, proveDeclarationNames)
@@ -181,7 +180,6 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     EllipsisNatural value -> Right (naturalValue value)
     EllipsisLiteral -> Right (formulationValue naturalFormulationLevel)
     Skip -> Right skipValue
-    AsciiStringLiteral value -> Strings.stringValue value
     StringTemplate parts ->
       evaluateStringTemplate protection interpret parts
     LiteralTemplate part ->
@@ -194,9 +192,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
             firstVal : restVals -> foldM eitherValue firstVal restVals
       where
         evaluateLiteralBranch segments =
-          case stringTemplateBodyFromSegments segments of
-            Left literal -> Strings.stringValue literal
-            Right body -> evaluateStringTemplate protection interpret body
+          evaluateStringTemplate protection interpret (stringTemplateBodyFromSegments segments)
     IdentifierExpression body -> interpretIdentifierExpression interpret body
     AtlasMap expressions ->
       interpretProtectedAtlasMap makeAtlasMap expressions
