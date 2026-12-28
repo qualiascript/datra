@@ -67,6 +67,9 @@ main = defaultMain $ testGroup "Datra CLI"
   , testCase "missing modules identify the requested path" testMissingModule
   , testCase "unreadable modules fail during setup" testUnreadableModule
   , testCase "malformed modules fail during setup" testMalformedModule
+  , testCase "local module overrides bundled library of the same name"
+      testLocalModuleOverridesBundled
+  , testCase "ast subcommand accepts --locale for diagnostics" testAstLocaleOption
   , testCase "lexical import syntax is absent" testLexicalImportRemoved
   ]
 
@@ -478,6 +481,40 @@ testMalformedModule =
       ExitSuccess -> assertFailure "malformed module unexpectedly succeeded"
       ExitFailure _ -> assertBool ("unexpected diagnostic: " <> errors)
         ("module could not be parsed" `isInfixOf` errors)
+
+testLocalModuleOverridesBundled :: Assertion
+testLocalModuleOverridesBundled = withReducedStandardLibrary $ \run ->
+  withUnusedTemporaryPath "datra-local-module-precedence" $ \directory ->
+    bracket_ (createDirectory directory) (removeDirectoryRecursive directory) $ do
+      let localNumbers = directory </> "numbers.datra"
+          mainSource = directory </> "main.datra"
+      writeFile localNumbers "host@(do LocalNumbers := host@(do local_marker := \"local\" yield this) yield this)"
+      writeFile mainSource "host@(do yield LocalNumbers.local_marker)"
+      (status, output, errors) <- run
+        [ "build"
+        , "--module", "numbers"
+        , "--input", mainSource
+        , "--ast-output", "/dev/null"
+        , "--output", "-"
+        ]
+      assertEqual ("exit status; stderr: " <> errors) ExitSuccess status
+      assertEqual "local module takes precedence over bundled numbers.datra" "local_marker\n" output
+      assertEqual "stderr" "" errors
+
+testAstLocaleOption :: Assertion
+testAstLocaleOption = do
+  (status, _, errors) <- runDatra
+    [ "ast"
+    , "--no-std"
+    , "--locale", "ro"
+    , "--source", "a ("
+    , "--output", "-"
+    ]
+  case status of
+    ExitSuccess -> assertFailure "malformed source unexpectedly succeeded"
+    ExitFailure _ ->
+      assertBool ("unexpected Romanian diagnostic: " <> errors)
+        ("sursa nu a putut fi analizată" `isInfixOf` errors)
 
 testLexicalImportRemoved :: Assertion
 testLexicalImportRemoved = do

@@ -383,6 +383,22 @@ testExpressionBlockValue = do
       (Types.interpretedSemanticResult specified)
     Left failure -> fail
       ("equal expression-block specification failed: " <> show failure)
+  case Types.specifyValues value blockType of
+    Right specified -> do
+      assertBool "specifying a block against ExpressionBlock preserves the block value"
+        (isJust (Types.interpretedExpressionBlock specified))
+      assertEqual "specifying a block against ExpressionBlock returns the source block"
+        (Types.interpretedSemanticResult value)
+        (Types.interpretedSemanticResult specified)
+    Left failure -> fail
+      ("expression-block type specification failed: " <> show failure)
+  let a Types.:& b Types.:& c Types.:& _ =
+        Types.forkIdentities Types.rootEvaluationIdentity
+      indexed = map fst (Types.indexedEvaluationIdentities a [(), (), ()])
+  assertBool "forked evaluation identities are pairwise distinct"
+    (a /= b && b /= c && a /= c)
+  assertBool "indexed evaluation identities are distinct and disjoint from parent"
+    (length indexed == 3 && indexed !! 0 /= indexed !! 1 && indexed !! 1 /= indexed !! 2 && a `notElem` indexed)
   assertBool "the unnamed block type has no presentation"
     (either (const True) (const False) (Types.canonicalValueText blockType))
   assertBool "the all-blocks value admits a concrete block"
@@ -709,6 +725,20 @@ testDiagnostics = do
         == LocalizedMessage "source could not be parsed" ["bad token"]
       && localizeDiagnostic Romanian (DatraSourceParseFailure "bad token")
         == LocalizedMessage "sursa nu a putut fi analizată" ["bad token"]
+    )
+  assert "lookup-requires-string and Romanian function value kinds are localized"
+    ( localizeDiagnostic English (Types.LookupRequiresString Types.NaturalValueKind)
+        == LocalizedMessage
+          "lookup operator expects a string expression"
+          ["operand kind: natural"]
+      && localizeDiagnostic Romanian (Types.LookupRequiresString Types.NaturalValueKind)
+        == LocalizedMessage
+          "operatorul de căutare necesită o expresie șir"
+          ["tipul operandului: număr natural"]
+      && localizeDiagnostic Romanian (Types.ExpectedExpressionBlock Types.FunctionValueKind)
+        == LocalizedMessage
+          "execuția necesită un bloc de expresii"
+          ["tipul efectiv al valorii: funcție"]
     )
 testGenericIdentifierDisjointness :: IO ()
 testGenericIdentifierDisjointness = do

@@ -130,7 +130,6 @@ import DatraTypes.Scope.Internal (DeclarationGroup (UncheckedDeclarations))
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
-import Numeric.Natural (Natural)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
   ( assertBool

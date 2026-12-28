@@ -1024,6 +1024,31 @@ testDependentDeclarationPrecedence = do
       (MapConcatenation
         (IdentifierExpression (AsciiStringLiteral "left"))
         (IdentifierExpression (AsciiStringLiteral "right"))))
+  assertSourceExpression
+    "either splits sibling dependent declarations when followed by a declaration head"
+    "False := 0 | True := 1"
+    (EitherType
+      (MapSpecification (ref "0")
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "False")) Nothing))
+      (MapSpecification (ref "1")
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "True")) Nothing)))
+  assertSourceExpression
+    "either stays inside the assigned value when not followed by a declaration head"
+    "Alias := Nat | Str"
+    (MapSpecification
+      (EitherType (ref "Nat") (ref "Str"))
+      (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "Alias")) Nothing))
+  assertSourceExpression
+    "reverse specification associates to the right and preserves ReverseMapSpecification"
+    "(a) <~ (b) <~ (c)"
+    (ReverseMapSpecification
+      (SyntaxBoundary (ref "a"))
+      (ReverseMapSpecification
+        (SyntaxBoundary (ref "b"))
+        (SyntaxBoundary (ref "c"))))
+  assertBool
+    "canonical parser rejects identifier-suffixed natural literals"
+    (isLeft (parseDatraAst "0abc"))
   case dependentDeclaration expected of
     Just declaration ->
       let branches = dependentDeclarationBranches declaration
