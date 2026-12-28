@@ -600,4 +600,5 @@ rawEither left right =
             (interpretedValueInhabitation left)
             (interpretedValueInhabitation right)))
         DefinedInterpretedMapLength
+        NoOrderedView
         (EitherSemantics (interpretedSemantics left) (interpretedSemantics right))

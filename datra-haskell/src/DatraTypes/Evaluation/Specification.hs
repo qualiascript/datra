@@ -69,8 +69,7 @@ specifyValuesWithoutEvidence source target
   | Just _ <- interpretedFunction source
   , Just _ <- interpretedFunction target =
       specifyTypeFamily
-        (typeFamilyOperations
-          (datraTypeFamily (interpretedDatraType target)))
+        (typeFamilyOperations (interpretedTypeFamily target))
         decideValueSubfederation
         specifyValues
         source
@@ -108,8 +107,7 @@ specifyValuesWithoutEvidence source target
         _ -> Left (FunctionEvaluationFailed AmbiguousFunctionSpecification)
   | otherwise =
       specifyTypeFamily
-        (typeFamilyOperations
-          (datraTypeFamily (interpretedDatraType target)))
+        (typeFamilyOperations (interpretedTypeFamily target))
         decideValueSubfederation
         specifyValues
         source

@@ -237,6 +237,7 @@ interpretedNaturalRangeValue valueRange =
       (NaturalRangeAtlasMapFederation evaluatedNaturalRange))
     (NonTotalInterpretedMap UnknownInhabitation)
     DefinedInterpretedMapLength
+    NoOrderedView
     semantics
   where
     evaluatedNaturalRange = EvaluatedNaturalRange valueRange
@@ -257,7 +258,7 @@ interpretedValuedNaturalRangeValue
   -> ValuedNaturalRange.ValuedNaturalRange rangeScope federationScope
   -> InterpretedValue
 interpretedValuedNaturalRangeValue semantics valueRange =
-  withOrderedAtlasMapValues orderedValues (makeFederationMapValue
+  makeFederationMapValue
     (ValuedNaturalRangeForm evaluatedValuedNaturalRange)
     (ValidInsertion insertion)
     valueMap
@@ -265,7 +266,8 @@ interpretedValuedNaturalRangeValue semantics valueRange =
       (ValuedNaturalRangeAtlasMapFederation evaluatedValuedNaturalRange))
     (NonTotalInterpretedMap (sequenceInhabitation decideValueEquality orderedValues))
     DefinedInterpretedMapLength
-    semantics)
+    (ExplicitOrderedView orderedValues)
+    semantics
   where
     evaluatedValuedNaturalRange = EvaluatedValuedNaturalRange valueRange
     evaluated =
@@ -291,6 +293,7 @@ interpretedIntegerRangeValue valueRange =
       (IntegerRangeAtlasMapFederation evaluatedIntegerRange))
     (NonTotalInterpretedMap UnknownInhabitation)
     DefinedInterpretedMapLength
+    NoOrderedView
     semantics
   where
     evaluatedIntegerRange = EvaluatedIntegerRange valueRange
@@ -307,7 +310,7 @@ interpretedValuedIntegerRangeValue
   -> ValuedIntegerRange.ValuedIntegerRange rangeScope federationScope
   -> InterpretedValue
 interpretedValuedIntegerRangeValue semantics valueRange =
-  withOrderedAtlasMapValues orderedValues (makeFederationMapValue
+  makeFederationMapValue
     (ValuedIntegerRangeForm evaluatedValuedIntegerRange)
     (ValidInsertion insertion)
     valueMap
@@ -316,7 +319,8 @@ interpretedValuedIntegerRangeValue semantics valueRange =
         evaluatedValuedIntegerRange))
     (NonTotalInterpretedMap (sequenceInhabitation decideValueEquality orderedValues))
     DefinedInterpretedMapLength
-    semantics)
+    (ExplicitOrderedView orderedValues)
+    semantics
   where
     evaluatedValuedIntegerRange = EvaluatedValuedIntegerRange valueRange
     insertion = eraseSuperEllipsisInsertion

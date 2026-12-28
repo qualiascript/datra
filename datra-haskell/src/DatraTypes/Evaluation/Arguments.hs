@@ -98,6 +98,7 @@ makeArgumentativeMapPreservingSingleton originalMembers = do
           then TotalInterpretedMap
           else NonTotalInterpretedMap (interpretedValueInhabitation union))
         DefinedInterpretedMapLength
+        NoOrderedView
         (ArgumentativeMapSemantics
           (all totalPage members) (map interpretedSemantics members))))
   where

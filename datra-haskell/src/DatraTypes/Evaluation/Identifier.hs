@@ -20,7 +20,6 @@ module Evaluation.Identifier
   , requirePublicOptionalBinder
   , SlotNameRequirement (..)
   , SlotBinding (..)
-  , makeSlotBinding
   , requiredSlotBinding
   , slotBindingName
   , slotBindingIsOptional
@@ -132,20 +131,6 @@ binderNameTypeValue = identifierTypeValue . binderNameLanguage
 
 requirePublicOptionalBinder :: BinderName -> Either InterpretingError ()
 requirePublicOptionalBinder = requireNonPrivateOptionalName . binderNameLanguage
-
--- | Single authority enforcing privacy-vs-optionality when constructing a
--- parameter or declaration capture slot binding.
-makeSlotBinding
-  :: Bool
-  -> Maybe BinderName
-  -> Either InterpretingError SlotBinding
-makeSlotBinding _ Nothing = Right UnnamedSlot
-makeSlotBinding optional (Just binder) = case binderNamePrivacy binder of
-  PrivateName
-    | optional -> requirePublicOptionalBinder binder >> Right (PrivateSlot binder)
-    | otherwise -> Right (PrivateSlot binder)
-  PublicName ->
-    Right (PublicSlot binder (if optional then OptionalSlotName else RequiredSlotName))
 
 -- | Total constructor for a required (non-optional) slot binding.
 requiredSlotBinding :: Maybe BinderName -> SlotBinding
@@ -419,6 +404,7 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
           then TotalInterpretedMap
           else NonTotalInterpretedMap nonTotalInhabitation)
         DefinedInterpretedMapLength
+        NoOrderedView
         (DependentArgumentTypeSemantics
           (evaluatedIdentifierIdentity evaluated)
           (interpretedSemantics underlying)

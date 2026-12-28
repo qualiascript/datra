@@ -344,8 +344,9 @@ provedStringTemplateValue template = do
         (SingletonAtlasMapFederation emptyInterpretedMap)
         (NonTotalInterpretedMap inhabitation)
         IndeterminateInterpretedMapLength
+        (maybe NoOrderedView ExplicitOrderedView carrierOrdered)
         (StringTemplateSemantics (map segmentSemantics (compiledTemplateSegments plan)))
-  pure (maybe result (`withOrderedAtlasMapValues` result) carrierOrdered)
+  pure result
   where
     source = either (const Nothing) Just (templateOrdinalFamily template)
     forwardMap family = makeCheckedLazyMapValue

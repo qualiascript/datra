@@ -136,7 +136,7 @@ makeProductMap productForm preserveSingleton pageCount values productFederation 
       | otherwise = NonTotalInterpretedMap UnknownInhabitation
     value =
       maybe id withDependentDeclarationFamily family
-        (withOrderedAtlasMapView (makeFederationMapValue
+        (makeFederationMapValue
           (case productForm of
             SequentialProduct -> SequentialMapForm values
             ExpansionProduct ->
@@ -148,7 +148,8 @@ makeProductMap productForm preserveSingleton pageCount values productFederation 
           federation
           totality
           DefinedInterpretedMapLength
-          semantics))
+          MapOrderedView
+          semantics)
 
 concatenateValues
   :: InterpretedValue
@@ -284,14 +285,14 @@ concatenateProjectedValues left right = do
           federation
           resultTotality
           lengthCapability
+          MapOrderedView
           finalSemantics
       concatenatedFamily =
         appendDependentDeclarationFamilies
           [ interpretedDependentDeclarationFamily left
           , interpretedDependentDeclarationFamily right
           ]
-      ordered = withOrderedAtlasMapView result
-  pure (maybe ordered (`withDependentDeclarationFamily` ordered) concatenatedFamily)
+  pure (maybe result (`withDependentDeclarationFamily` result) concatenatedFamily)
   where
     operandsAreTotal =
       hasConcreteSource left && hasConcreteSource right

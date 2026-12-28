@@ -120,6 +120,7 @@ makeSkip =
     (interpretedAtlasMapFederation payload)
     TotalInterpretedMap
     IndeterminateInterpretedMapLength
+    NoOrderedView
     semantics
   where
     payload = makeFormulation dotFormulationLevel

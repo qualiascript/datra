@@ -23,13 +23,7 @@ module Evaluation.Value
   , SyntaxCategory (..)
   , IntegerRangeKind (..)
   , PrimitiveType (..)
-  , DatraType
   , DatraTypeFamily (..)
-  , structuralDatraType
-  , functionDatraType
-  , primitiveDatraType
-  , expressionBlockDatraType
-  , datraTypeFamily
   , NamePrivacy (..)
   , BinderName
   , makeBinderName
@@ -211,6 +205,7 @@ module Evaluation.Value
   , InterpretedValue
   , InterpretedValueTotality (..)
   , InterpretedValueLength (..)
+  , OrderedViewSpec (..)
   , lengthableOrderType
   , interpretedLengthable
   , makeOpenTypeValue
@@ -233,8 +228,6 @@ module Evaluation.Value
   , hasDependentArgumentFamily
   , withSpecificationTargetEvidence
   , orderedAtlasMapView
-  , withOrderedAtlasMapView
-  , withOrderedAtlasMapValues
   , CoalizedMapView (..)
   , withCoalizedMapView
   , interpretedCoalizedMapView
@@ -260,7 +253,7 @@ module Evaluation.Value
   , interpretedCanonicalValueWitness
   , interpretedFunctionInverse
   , withFunctionInverse
-  , interpretedDatraType
+  , interpretedTypeFamily
   , interpretedValueHasTotalMap
   , interpretedValueInhabitation
   , uniqueInhabitant
@@ -349,6 +342,7 @@ import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
   ( Ordinal
   , isZeroOrdinal
+  , naturalAtOrdinal
   , ordinalLT
   )
 import OrdinalEnumeration
@@ -952,6 +946,11 @@ makeTotalAtlasMapValue form capability valueMap =
     (TotalMapCarrier capability valueMap DefinedInterpretedMapLength
       (Just (mapOrderedSequence valueMap)))
 
+data OrderedViewSpec
+  = NoOrderedView
+  | MapOrderedView
+  | ExplicitOrderedView (OrdinalSequence (Either InterpretingError InterpretedValue))
+
 makeFederationMapValue
   :: ValueForm
   -> InsertionCapability
@@ -959,16 +958,21 @@ makeFederationMapValue
   -> InterpretedAtlasMapFederation
   -> InterpretedValueTotality
   -> InterpretedValueLength
+  -> OrderedViewSpec
   -> ValueSemantics
   -> InterpretedValue
-makeFederationMapValue form capability valueMap federation totality lengthCapability =
+makeFederationMapValue form capability valueMap federation totality lengthCapability orderedSpec =
   buildValue form carrier
   where
+    orderedView = case orderedSpec of
+      NoOrderedView -> Nothing
+      MapOrderedView -> Just (mapOrderedSequence valueMap)
+      ExplicitOrderedView seqView -> Just seqView
     carrier = case totality of
       TotalInterpretedMap ->
-        TotalMapCarrier capability valueMap lengthCapability Nothing
+        TotalMapCarrier capability valueMap lengthCapability orderedView
       NonTotalInterpretedMap inhabitation ->
-        FederationMapCarrier capability valueMap federation inhabitation lengthCapability Nothing
+        FederationMapCarrier capability valueMap federation inhabitation lengthCapability orderedView
 
 makeEvaluatedExpressionBlockValue :: EvaluatedExpressionBlock -> InterpretedValue
 makeEvaluatedExpressionBlockValue block = makeOpaqueSingletonValue
@@ -1700,22 +1704,22 @@ interpretedFunctionInverse
 interpretedFunctionInverse value =
   interpretedFunction value >>= functionInverse
 
-interpretedDatraType :: InterpretedValue -> DatraType
-interpretedDatraType value
-  | isJust (interpretedSpecification value) = structuralDatraType
+interpretedTypeFamily :: InterpretedValue -> DatraTypeFamily
+interpretedTypeFamily value
+  | isJust (interpretedSpecification value) = StructuralTypeFamily
   | otherwise = case interpretedStoredForm value of
-      PrimitiveTypeForm kind -> primitiveDatraType kind
+      PrimitiveTypeForm kind -> PrimitiveTypeFamily kind
       FunctionForm fn
         | PrimitiveFunctionBody {} <- functionKind fn ->
-            primitiveDatraType PrimitiveFunctionBodyPrimitive
-        | otherwise -> functionDatraType
-      ExpressionBlockForm _ -> expressionBlockDatraType
-      ExpressionBlockTypeForm -> expressionBlockDatraType
-      DeclarationExpressionForm _ -> declarationExpressionDatraType
-      DeclarationExpressionTypeForm -> declarationExpressionDatraType
-      CoalizationForm operand -> interpretedDatraType operand
-      SkipForm payload -> interpretedDatraType payload
-      _ -> structuralDatraType
+            PrimitiveTypeFamily PrimitiveFunctionBodyPrimitive
+        | otherwise -> FunctionTypeFamily
+      ExpressionBlockForm _ -> ExpressionBlockTypeFamily
+      ExpressionBlockTypeForm -> ExpressionBlockTypeFamily
+      DeclarationExpressionForm _ -> DeclarationExpressionTypeFamily
+      DeclarationExpressionTypeForm -> DeclarationExpressionTypeFamily
+      CoalizationForm operand -> interpretedTypeFamily operand
+      SkipForm payload -> interpretedTypeFamily payload
+      _ -> StructuralTypeFamily
 
 interpretedInsertionCapability :: InterpretedValue -> InsertionCapability
 interpretedInsertionCapability value = case interpretedCarrier value of
@@ -1978,6 +1982,7 @@ neverValue =
     (SingletonAtlasMapFederation emptyInterpretedMap)
     (NonTotalInterpretedMap Uninhabited)
     DefinedInterpretedMapLength
+    NoOrderedView
     NeverSemantics
 
 protectInterpretedValue
@@ -2032,6 +2037,7 @@ makeDependentSumCollectionValue structure semantics staticTarget specify =
     (interpretedAtlasMapFederation staticTarget)
     (NonTotalInterpretedMap UnknownInhabitation)
     IndeterminateInterpretedMapLength
+    NoOrderedView
     semantics
 
 makeListDependentSumValue
@@ -2135,31 +2141,6 @@ orderedAtlasMapView value = case interpretedCarrier value of
   TotalMapCarrier _ _ _ view -> view
   FederationMapCarrier _ _ _ _ _ view -> view
 
--- | Expose the value's own final-page ordering as a semantic ordered-map
--- capability.
-withOrderedAtlasMapView :: InterpretedValue -> InterpretedValue
-withOrderedAtlasMapView value =
-  withOrderedAtlasMapValues (mapOrderedSequence (interpretedMap value)) value
-
--- | Attach an explicitly constructed semantic ordering. Range adapters use
--- this when their erased insertion coordinates differ from their Datra
--- witness values, as for descending integer ranges.
-withOrderedAtlasMapValues
-  :: OrdinalSequence (Either InterpretingError InterpretedValue)
-  -> InterpretedValue
-  -> InterpretedValue
-withOrderedAtlasMapValues values value = value
-  { interpretedCarrier = case interpretedCarrier value of
-      NonMapCarrier inhabitation ->
-        FederationMapCarrier NoInsertion emptyInterpretedMap
-          (SingletonAtlasMapFederation emptyInterpretedMap)
-          inhabitation IndeterminateInterpretedMapLength (Just values)
-      TotalMapCarrier capability valueMap lengthCapability _ ->
-        TotalMapCarrier capability valueMap lengthCapability (Just values)
-      FederationMapCarrier capability valueMap federation inhabitation lengthCapability _ ->
-        FederationMapCarrier capability valueMap federation inhabitation lengthCapability (Just values)
-  }
-
 -- | The single lazy map capability shared by product and sum generics.  The
 -- ordinal carrier is authoritative for access and concatenation; enumeration is
 -- only its fair countable traversal, so it can never drift onto another family.
@@ -2254,15 +2235,15 @@ makeCheckedLazyMapValue orderType produce
         emptyInterpretedMap
         (MapSemantics emptyAtlasPages [])
   | otherwise =
-      withOrderedAtlasMapView
-        (makeFederationMapValue
-          (MapForm (lazyOrderContract orderType))
-          NoInsertion
-          valueMap
-          (SingletonAtlasMapFederation valueMap)
-          (NonTotalInterpretedMap UnknownInhabitation)
-          DefinedInterpretedMapLength
-          (MapSemantics flatAtlasPages []))
+      makeFederationMapValue
+        (MapForm (lazyOrderContract orderType))
+        NoInsertion
+        valueMap
+        (SingletonAtlasMapFederation valueMap)
+        (NonTotalInterpretedMap UnknownInhabitation)
+        DefinedInterpretedMapLength
+        MapOrderedView
+        (MapSemantics flatAtlasPages [])
   where
     values = OrdinalSequence orderType
       (either (const Nothing) id . valueAt)

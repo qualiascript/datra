@@ -28,6 +28,7 @@ coalizeValue value = case exactValueForm value of
       (CoalizedAtlasMapFederation (interpretedAtlasMapFederation value))
       totality
       DefinedInterpretedMapLength
+      (maybe NoOrderedView ExplicitOrderedView (orderedAtlasMapView value))
       (CoalizationSemantics (interpretedSemantics value)))
   where
     operandMap = interpretedMap value
@@ -38,9 +39,8 @@ coalizeValue value = case exactValueForm value of
     totality
       | interpretedValueHasTotalMap value = TotalInterpretedMap
       | otherwise = NonTotalInterpretedMap (coalizeValue <$> interpretedValueInhabitation value)
-    preserveViews coalized =
+    preserveViews =
       maybe id withDependentDeclarationFamily (interpretedDependentDeclarationFamily value)
-        (maybe id withOrderedAtlasMapValues (orderedAtlasMapView value) coalized)
 
 -- | Materialize the boundary previously inferred by canonical rendering: a
 -- map-valued member whose page reaches the surrounding page must be coalized

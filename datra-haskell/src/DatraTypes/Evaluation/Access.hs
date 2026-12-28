@@ -384,17 +384,17 @@ formulationAccessResult
   -> FormulationLevel
   -> InterpretedValue
 formulationAccessResult sourceIsTotal selected level =
-  withOrderedAtlasMapView
-    (makeFederationMapValue
-      (valueSourceForm template)
-      (interpretedInsertionCapability template)
-      resultMap
-      (SingletonAtlasMapFederation resultMap)
-      (if sourceIsTotal
-        then TotalInterpretedMap
-        else NonTotalInterpretedMap UnknownInhabitation)
-      DefinedInterpretedMapLength
-      semantics)
+  makeFederationMapValue
+    (valueSourceForm template)
+    (interpretedInsertionCapability template)
+    resultMap
+    (SingletonAtlasMapFederation resultMap)
+    (if sourceIsTotal
+      then TotalInterpretedMap
+      else NonTotalInterpretedMap UnknownInhabitation)
+    DefinedInterpretedMapLength
+    MapOrderedView
+    semantics
   where
     template = makeFormulation level
     semantics = FormulationSemantics level
@@ -421,17 +421,17 @@ finishAccess mapValue selected = do
               values
           Nothing -> fallbackResult
       fallbackResult =
-        withOrderedAtlasMapView
-          (makeFederationMapValue
-            (MapForm (lazyOrderContract (interpretedMapFinalOrderType selected)))
-            NoInsertion
-            selected
-            (SingletonAtlasMapFederation selected)
-            (if hasTotalAtlasMap mapValue
-              then TotalInterpretedMap
-              else NonTotalInterpretedMap UnknownInhabitation)
-            DefinedInterpretedMapLength
-            semantics)
+        makeFederationMapValue
+          (MapForm (lazyOrderContract (interpretedMapFinalOrderType selected)))
+          NoInsertion
+          selected
+          (SingletonAtlasMapFederation selected)
+          (if hasTotalAtlasMap mapValue
+            then TotalInterpretedMap
+            else NonTotalInterpretedMap UnknownInhabitation)
+          DefinedInterpretedMapLength
+          MapOrderedView
+          semantics
   pure ordinaryResult
   where
     selectedValueList cardinality =
@@ -471,17 +471,17 @@ rangeAccessResult sourceIsTotal selected describedRanges = do
                 _ -> RangeConcatenationSemantics descriptions
             )
   pure . Just $
-    withOrderedAtlasMapView
-      (makeFederationMapValue
-        rangeForm
-        resultCapability
-        resultMap
-        (SingletonAtlasMapFederation resultMap)
-        (if sourceIsTotal
-          then TotalInterpretedMap
-          else NonTotalInterpretedMap UnknownInhabitation)
-        DefinedInterpretedMapLength
-        semantics)
+    makeFederationMapValue
+      rangeForm
+      resultCapability
+      resultMap
+      (SingletonAtlasMapFederation resultMap)
+      (if sourceIsTotal
+        then TotalInterpretedMap
+        else NonTotalInterpretedMap UnknownInhabitation)
+      DefinedInterpretedMapLength
+      MapOrderedView
+      semantics
   where
     resultMap = selected { interpretedMapComponents = [semantics] }
     descriptions = map describedRangeDescription describedRanges

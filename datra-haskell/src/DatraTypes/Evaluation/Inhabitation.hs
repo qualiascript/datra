@@ -109,7 +109,6 @@ productInhabitationMaybe _ Uninhabited _ = Uninhabited
 productInhabitationMaybe _ _ Uninhabited = Uninhabited
 productInhabitationMaybe combine (UniqueInhabitant a) right =
   case right of
-    Uninhabited -> Uninhabited
     UniqueInhabitant b -> maybe UnknownInhabitation UniqueInhabitant (combine a b)
     MultipleInhabitants b1 b2 -> case (combine a b1, combine a b2) of
       (Just c1, Just c2) -> MultipleInhabitants c1 c2
@@ -117,7 +116,7 @@ productInhabitationMaybe combine (UniqueInhabitant a) right =
       (Nothing, Just c2) -> Inhabited c2
       _ -> UnknownInhabitation
     Inhabited b -> maybe UnknownInhabitation Inhabited (combine a b)
-    UnknownInhabitation -> UnknownInhabitation
+    _ -> UnknownInhabitation
 productInhabitationMaybe combine left (UniqueInhabitant b) =
   productInhabitationMaybe (flip combine) (UniqueInhabitant b) left
 productInhabitationMaybe combine (MultipleInhabitants a1 a2) right =

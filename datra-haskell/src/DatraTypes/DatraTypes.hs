@@ -5,7 +5,6 @@
 -- strongly typed failures belong here.
 module DatraTypes
   ( SyntaxCategory (..)
-  , DatraType
   , NamePrivacy (..)
   , BinderName
   , makeBinderName
@@ -19,7 +18,6 @@ module DatraTypes
   , requirePublicOptionalBinder
   , SlotNameRequirement (..)
   , SlotBinding (..)
-  , makeSlotBinding
   , requiredSlotBinding
   , slotBindingName
   , slotBindingIsOptional
@@ -90,8 +88,6 @@ module DatraTypes
   , dependentSumView
   , dependentSumElementType
   , orderedAtlasMapView
-  , withOrderedAtlasMapView
-  , withOrderedAtlasMapValues
   , CoalizedMapView (..)
   , withCoalizedMapView
   , interpretedCoalizedMapView
@@ -437,7 +433,6 @@ module DatraTypes
   , interpretedValueKind
   , interpretedStringTemplate
   , interpretedDependentDeclarationFamily
-  , interpretedDatraType
   , interpretedValueHasTotalMap
   , uniqueInhabitant
   , requireNonSingletonTypeAnnotation
@@ -718,7 +713,6 @@ import Evaluation.Identifier
   , requirePublicOptionalBinder
   , SlotNameRequirement (..)
   , SlotBinding (..)
-  , makeSlotBinding
   , requiredSlotBinding
   , slotBindingName
   , slotBindingIsOptional
@@ -758,7 +752,6 @@ import Evaluation.Specification.Subfederation
 import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted, decisionProved)
 import Evaluation.Value
   ( SyntaxCategory (..)
-  , DatraType
   , NamePrivacy (..)
   , BinderName
   , ParameterSlotTag
@@ -812,8 +805,6 @@ import Evaluation.Value
   , dependentSumView
   , dependentSumElementType
   , orderedAtlasMapView
-  , withOrderedAtlasMapView
-  , withOrderedAtlasMapValues
   , CoalizedMapView (..)
   , withCoalizedMapView
   , interpretedCoalizedMapView
@@ -895,7 +886,6 @@ import Evaluation.Value
   , withCanonicalValueWitness
   , interpretedDependentDeclarationFamily
   , withSpecificationTargetEvidence
-  , interpretedDatraType
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedSpecificationValues
