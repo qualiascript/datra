@@ -8,6 +8,7 @@ import DatraOrdinal
   , isTransfiniteOrdinal
   , isZeroOrdinal
   , naturalAtOrdinal
+  , naturalsBelow
   , omegaPower
   , ordinalLT
   )
