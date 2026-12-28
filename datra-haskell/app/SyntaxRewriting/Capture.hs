@@ -20,7 +20,7 @@ import DatraTypes
   , identifierExpressionLang
   , isDeclarationExpressionTarget
   , isEmptyMap
-  , makeIdentifierExpressionFromString
+  , makeIdentifierExpression
   , prepareSyntaxCapture
   )
 import DatraTypes.Strings qualified as Strings
@@ -67,15 +67,13 @@ prepareCapture scope extent kind expected captured
               IdentifierExpression {} -> CaptureRejected
               IdentifierReference (SimpleIdentifierString name)
                 | Just nonEmptyName <- Strings.nonEmptyFromText name ->
-                    case makeIdentifierExpressionFromString name of
-                      Right identifierValue ->
-                        case decideValueSubfederation identifierValue target of
-                          DecisionProved () ->
-                            CaptureValuePrepared
-                              (IdentifierExpression (nonEmptyStringExpression nonEmptyName))
-                              identifierValue
-                          _ -> CaptureRequiresSemantic
-                      Left _ -> CaptureRejected
+                    let identifierValue = makeIdentifierExpression nonEmptyName
+                    in case decideValueSubfederation identifierValue target of
+                      DecisionProved () ->
+                        CaptureValuePrepared
+                          (IdentifierExpression (nonEmptyStringExpression nonEmptyName))
+                          identifierValue
+                      _ -> CaptureRequiresSemantic
                 | otherwise -> CaptureRejected
               _ -> CaptureRequiresSemantic
           | otherwise -> case prepareSyntaxCapture target captured of

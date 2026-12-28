@@ -113,7 +113,7 @@ import Evaluation.Expression
   , executeExpressionBlock
   , executeExpressionInScope
   )
-import Evaluation.Syntax (syntaxEvaluator, syntaxExpressionType)
+import Evaluation.Syntax (syntaxEvaluator)
 import Evaluation.Module (installPreparedModules, prepareModule)
 import Evaluation.Scope
   ( evaluatedDependentDeclarationBinding
@@ -701,7 +701,7 @@ testRewriteHeldScopedSource = do
           [evaluatedSyntaxRule bodyRule])
       evaluate selected expressionValue
         | expressionValue == finalizedSource =
-            syntaxExpressionType selected (ref "unlock") >> Right family
+            evaluateExpressionInScope selected (ref "unlock") >> Right family
         | otherwise = stackTestType selected expressionValue
       source = AtlasMap
         [ ScopedExpression rawSource
@@ -735,8 +735,8 @@ testHeldQualifiedProvider = do
       [evaluatedSyntaxRule bodyRule])
   let evaluate selected expressionValue
         | expressionValue == finalizedSource =
-            syntaxExpressionType selected unlocked >> Right family
-        | expressionValue == unlocked = syntaxExpressionType selected unlocked
+            evaluateExpressionInScope selected unlocked >> Right family
+        | expressionValue == unlocked = evaluateExpressionInScope selected unlocked
         | otherwise = stackTestType selected expressionValue
       source = AtlasMap
         [ ProviderQualifiedExpression rawSource (rawSyntaxCall "inside" unlocked)
@@ -773,7 +773,7 @@ testDeferredCaptureDoesNotAdvance = do
               Nothing -> error
                 "a deferred capture advanced before its target was published"
         | expressionValue == ref "unlock" =
-            syntaxExpressionType selected expressionValue
+            evaluateExpressionInScope selected expressionValue
         | otherwise = stackTestType selected expressionValue
   case rewriteWithLexicalObserver evaluate hostScope source of
     Left failure -> assertFailure
@@ -803,7 +803,7 @@ testCaptureWakePreservesCompletedPrefix = do
                 "wake-up replayed an already completed capture"
         | expressionValue == waiting = Right (naturalValue 0)
         | expressionValue == ref "unlock" =
-            syntaxExpressionType selected expressionValue
+            evaluateExpressionInScope selected expressionValue
         | otherwise = stackTestType selected expressionValue
   case rewriteWithLexicalObserver evaluate hostScope source of
     Left failure -> assertFailure
@@ -827,7 +827,7 @@ testRewriteNestedPublicationIsolation = do
           [evaluatedSyntaxRule bodyRule])
       evaluate selected expressionValue
         | expressionValue == finalizedSource =
-            syntaxExpressionType selected (ref "unlock") >> Right family
+            evaluateExpressionInScope selected (ref "unlock") >> Right family
         | otherwise = stackTestType selected expressionValue
       nested = AtlasMap
         [ ScopedExpression rawSource
@@ -1445,7 +1445,7 @@ testHostSyntaxCapturesRemainStructural = do
             error "the Expr capture was semantically evaluated"
         | directBlockCapture expressionValue =
             error "the Block capture was semantically evaluated"
-        | otherwise = syntaxExpressionType selected expressionValue
+        | otherwise = evaluateExpressionInScope selected expressionValue
   case rewriteWithLexicalObserver evaluate scope raw of
     Left failure -> assertFailure
       ("host structural rewrite failed: " <> show failure)

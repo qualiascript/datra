@@ -755,10 +755,10 @@ testGenericSourceParsing = do
         (ArgumentativeMap
           [DependentArgument
             (IdentifierExpressionBody
-              (OptionalType
-                (asciiString "value")))
+              (OptionalType nameExpr))
             (Just declaration)])
-        reference -> do
+        reference
+      | nameExpr == asciiString "value" -> do
       assert "optional generic name is stored on the simple identifier"
         (genericBinderArgument binder
           == genericArgument GenericProduct "T" True (Just (ref "Any")))
@@ -811,14 +811,14 @@ testGenericSourceParsing = do
         domain@(SyntaxBoundary
           (AtlasMap
             [ DependentArgument
-                (IdentifierExpressionBody
-                  (asciiString "x"))
+                (IdentifierExpressionBody xHead)
                 (Just firstUse)
             , DependentArgument
-                (IdentifierExpressionBody
-                  (asciiString "y"))
+                (IdentifierExpressionBody yHead)
                 (Just declaration)
-            ])) _ -> do
+            ])) _
+      | xHead == asciiString "x"
+      , yHead == asciiString "y" -> do
       assert "ordinary entries may use a generic before its written marker"
         ( firstUse == ref "T"
           && declaration == genericIntroduction binder
@@ -827,14 +827,14 @@ testGenericSourceParsing = do
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember (DependentArgument
-                (IdentifierExpressionBody
-                  (asciiString "x"))
+                (IdentifierExpressionBody xPrepared)
                 (Just xType))
             , PreparedOrdinaryFunctionDomainMember (DependentArgument
-                (IdentifierExpressionBody
-                  (asciiString "y"))
+                (IdentifierExpressionBody yPrepared)
                 (Just yType))
-            ] -> do
+            ]
+          | xPrepared == asciiString "x"
+          , yPrepared == asciiString "y" -> do
               assertEqual "the prefix retains the actual binder" binder preparedBinder
               assertEqual "both annotations use the same lexical witness" [ref "T", ref "T"] [xType, yType]
         prepared -> fail
@@ -908,18 +908,18 @@ testGenericSourceParsing = do
         domain@(ArgumentativeMap
           [ DependentArgument
               (IdentifierExpressionBody
-                (OptionalType (asciiString domainName)))
+                (OptionalType domainHead))
               (Just _)
           , DependentArgument
               (IdentifierExpressionBody (OptionalType _)) (Just _)
           ])
         codomain@(SyntaxBoundary
           (DependentArgument
-            (IdentifierExpressionBody (asciiString codomainName))
+            (IdentifierExpressionBody codomainHead)
             (Just _))) -> do
       assert "ordinary collision candidates remain declarations for semantic validation"
-        ( domainName == "T"
-          && codomainName == "T"
+        ( domainHead == asciiString "T"
+          && codomainHead == asciiString "T"
         )
       assertEqual "parsing classifies complete function-type scope identifiers"
         [ literalIdentifierExpression (SimpleIdentifierString "T")

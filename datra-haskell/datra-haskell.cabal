@@ -591,6 +591,7 @@ library datra-runtime
         SyntaxRewriting
         SyntaxRewriting.Admission
         SyntaxRewriting.Capture
+        SyntaxRewriting.Containers
         SyntaxRewriting.Types
         SyntaxRewriting.Observe
         SyntaxRewriting.Candidates
@@ -599,6 +600,7 @@ library datra-runtime
         SyntaxRewriting.Stack.Types
         SyntaxRewriting.Stack.Monad
         SyntaxRewriting.Stack.Container
+        SyntaxRewriting.Stack.ContainerEngine
         SyntaxRewriting.Stack.Suspend
         SyntaxRewriting.Stack.Machine
         SyntaxRewriting.Stack.Speculate

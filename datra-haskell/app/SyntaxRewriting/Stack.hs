@@ -10,7 +10,6 @@ import DatraTypes.Evaluation (SyntaxEvaluator)
 import SyntaxRewriting.Stack.Machine (runStack)
 import SyntaxRewriting.Stack.Monad
   ( StackEnv (..)
-  , StackMode (NormalMode)
   , initialOwnerCounter
   , runStackM
   , throwExhausted
@@ -19,6 +18,7 @@ import SyntaxRewriting.Stack.Speculate (settleBlocked)
 import SyntaxRewriting.Stack.Types
   ( StackResult (..)
   , StackResume (ResumeEval)
+  , normalStack
   )
 import SyntaxRewriting.Types (CandidateRejection, RewriteOutcome)
 
@@ -30,13 +30,12 @@ runRewriteStack
   -> Expression
   -> Either SyntaxRewriteFailure (RewriteOutcome, [CandidateRejection])
 runRewriteStack evaluate sourceSpan initialEnvironment source =
-  fst <$> runStackM (drive (ResumeEval initialEnvironment source Nothing) []) env initialOwnerCounter
+  fst <$> runStackM (drive (ResumeEval initialEnvironment source Nothing) (normalStack [])) env initialOwnerCounter
   where
     env = StackEnv
       { envEvaluator = evaluate
       , envSourceSpan = sourceSpan
       , envInitial = initialEnvironment
-      , envMode = NormalMode
       }
 
     drive resume frames = do
@@ -45,5 +44,5 @@ runRewriteStack evaluate sourceSpan initialEnvironment source =
         StackFinalized outcome rejections -> pure (outcome, rejections)
         StackRootSuspended rootSusp -> do
           (nextResume, nextFrames) <- settleBlocked rootSusp
-          drive nextResume nextFrames
+          drive nextResume (normalStack nextFrames)
         StackContainerSettled {} -> throwExhausted

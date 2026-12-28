@@ -2,9 +2,10 @@ module SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
   , syntaxRejectionFailure
   , rejectQualifiedSource
+  , filterFallbackRejectionsAndBlocked
   ) where
 
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST (Expression (UnresolvedApplication))
 import DatraLanguage.Diagnostics
   ( DatraError (..)
   , SourceSpan
@@ -27,8 +28,13 @@ import Evaluation.Scope
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import StringInterpolation (captureSlotOrdinal)
 import SyntaxRewriting.Types
-  ( CandidateRejection (..)
+  ( BlockedDeclarationPublication (..)
+  , CandidateRejection (..)
   , CandidateRejectionDetails (..)
+  , RewriteDeclarationEffect (DeclarationPublicationBlocked)
+  , SemanticObservation
+  , SemanticObservationOf (..)
+  , missingDeclarationError
   )
 
 syntaxRejectionFailure :: Scope -> [CandidateRejection] -> SyntaxRewriteFailure
@@ -86,3 +92,33 @@ flattenCandidateRejections = concatMap flatten
   where
     flatten rejection = rejection :
       flattenCandidateRejections (candidateRejectionChildren rejection)
+
+filterFallbackRejectionsAndBlocked
+  :: Expression
+  -> SemanticObservation
+  -> [CandidateRejection]
+  -> ([CandidateRejection], [RewriteDeclarationEffect])
+filterFallbackRejectionsAndBlocked origExpr fallbackObs rejections =
+  (filteredRejs, blocked)
+  where
+    filteredRejs = case origExpr of
+      UnresolvedApplication (_ : _ : _) -> case fallbackObs of
+        SemanticPublicationBlocked missing ->
+          causedBy (missingDeclarationError missing) rejections
+        SemanticRefuted failure ->
+          causedBy failure rejections
+        _ -> []
+      _ -> rejections
+    blocked =
+      [ DeclarationPublicationBlocked pub
+      | rejection <- filteredRejs
+      , Just pub <- [candidateRejectionBlockedPublication
+          (datraErrorReason (candidateRejectionDiagnostic rejection))]
+      , SemanticPublicationBlocked missing <- [fallbackObs]
+      , blockedPublicationCause pub == missingDeclarationError missing
+      ]
+    causedBy failure = filter (matches failure)
+    matches failure rejection =
+      failure `elem` candidateRejectionCauses
+        (datraErrorReason (candidateRejectionDiagnostic rejection))
+        || any (matches failure) (candidateRejectionChildren rejection)

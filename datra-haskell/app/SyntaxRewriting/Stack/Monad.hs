@@ -2,7 +2,6 @@
 module SyntaxRewriting.Stack.Monad
   ( RewriteOwnerTag
   , RewriteOwnerSlot
-  , StackMode (..)
   , StackEnv (..)
   , StackM (..)
   , runStackM
@@ -10,8 +9,6 @@ module SyntaxRewriting.Stack.Monad
   , askEvaluator
   , askSourceSpan
   , askInitialScope
-  , askMode
-  , inMode
   , liftEither
   , throwExhausted
   , freshOwner
@@ -22,7 +19,7 @@ module SyntaxRewriting.Stack.Monad
   ) where
 
 import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.Reader (ReaderT (..), ask, local)
+import Control.Monad.Trans.Reader (ReaderT (..), ask)
 import Control.Monad.Trans.State.Strict (StateT (..), get, put, state)
 import DatraLanguage.Diagnostics (SourceSpan)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (RewriteStackExhausted))
@@ -39,18 +36,13 @@ import Evaluation.Scope (scopeEvaluationIdentity, syntheticDeclarationOccurrence
 data RewriteOwnerTag
 type RewriteOwnerSlot = SlotIndex RewriteOwnerTag
 
-data StackMode
-  = NormalMode
-  | SpeculateContainerMode
-
 data StackEnv = StackEnv
   { envEvaluator :: SyntaxEvaluator
   , envSourceSpan :: Maybe SourceSpan
   , envInitial :: Scope
-  , envMode :: StackMode
   }
 
--- | Core rewrite-stack monad carrying read-only evaluator/span/mode, the fresh
+-- | Core rewrite-stack monad carrying read-only evaluator/span, the fresh
 -- occurrence owner counter, and typed rewrite failures.
 newtype StackM a = StackM
   { unStackM :: ReaderT StackEnv (StateT RewriteOwnerSlot (Either SyntaxRewriteFailure)) a }
@@ -70,12 +62,6 @@ askSourceSpan = StackM (envSourceSpan <$> ask)
 
 askInitialScope :: StackM Scope
 askInitialScope = StackM (envInitial <$> ask)
-
-askMode :: StackM StackMode
-askMode = StackM (envMode <$> ask)
-
-inMode :: StackMode -> StackM a -> StackM a
-inMode mode (StackM action) = StackM (local (\env -> env { envMode = mode }) action)
 
 liftEither :: Either SyntaxRewriteFailure a -> StackM a
 liftEither = StackM . lift . lift

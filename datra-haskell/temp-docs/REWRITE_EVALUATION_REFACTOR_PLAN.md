@@ -170,13 +170,13 @@ Every PR must preserve the following invariants and boundaries:
 - **Split `Stack/Machine.hs`, fix `WholeCaptureExtent` (Baseline Failure #1) & make frame tying `O(n)`**:
   - Split `Stack/Machine.hs` into expression/candidate stepping (`Stack/Machine.hs`) vs. monadic container stepping/waking/splicing (`Stack/ContainerEngine.hs`), keeping `Stack/Container.hs` pure and `O(n)` via precomputed `SlotScopePlan` (deleting cached `cfCurrentScope` and `cfCurrentKind` fields from `ContainerFrame`).
   - Replace `O(n²)` `splitAt (length leftRev)` in `Evaluation/Scope/Frame.hs` (`tieFrameDeclarations` and `admitDeclarationFrame`) with an `O(n)` prefix + `scanr` forward-visible suffix helper (`frameVisibilitySlices`).
-  - Separate lexical `WholeCaptureExtent` non-match (`CaptureNotApplicable` / `CandidateNotApplicableStep`) from committed `ProperCaptureExtent` rejection (`CaptureRejected` / `CandidateRejected`) across `Capture.hs`, `Candidates.hs`, and `Stack/Machine.hs`; move fallback rejection filtering (`filterFallbackRejectionsAndBlocked`) out of `SyntaxRewriting/Admission.hs` into `SyntaxRewriting/Diagnostics.hs`.
+  - Separate lexical `WholeCaptureExtent` non-match (`CandidateNotApplicableStep` / `CandidateNotApplicable`, driven structurally by `CaptureExtent` across both `Capture` and `decideCandidate` — no extra `CapturePreparation` constructor) from committed `ProperCaptureExtent` rejection (`CandidateRejected` / `CandidateRefuted`) across `Candidates.hs`, `Observe.hs`, and `Stack/Machine.hs`; move fallback rejection filtering (`filterFallbackRejectionsAndBlocked`) out of `SyntaxRewriting/Admission.hs` into `SyntaxRewriting/Diagnostics.hs`.
   - Replace `StackMode` / `askMode` / `reverse frames` with `StackFrames { sfFrames :: [ParentFrame], sfRoot :: StackRoot }` (`NormalRoot | SpeculateRoot ContainerFrame`), making `(SpeculateContainerMode, [])` unrepresentable and deferred-work recording $O(1)$, and remove the `UnadmittedSequenceDeclarations` side-channel.
 - **Eliminate post-hoc mutation hazards, `O(n²)` appends & coroutine boilerplate in `SyntaxRewriting`**:
   - Construct `SelectedCandidate` atomically via `selectCandidate` in `Observe.hs` (removing dummy `SemanticNotRequested` + `observeCandidateReturn`).
-  - Construct `CandidateRejectionDetails` with `causes` and `blockedPublication` upfront (plus pure `finalizeHeldRejection` for held candidates) instead of patching fields across sites.
-  - Construct `RewriteOutcome` via explicit builders (`finalizeOrdinaryWith` / smart constructors) rather than mutating `raw { outcomeDeclarations = ..., outcomeSelection = ... }`.
-  - Store `candidateContinuationEffectsRev`, `candidateSearchRejectionsRev`, and `csRejectionsRev` in reverse order ($O(1)$ prepend), and factor `CandidateM` onto a `deriving Functor` `CandidateYield` step type.
+  - Construct `CandidateRejectionDetails` with `causes` and `blockedPublication` upfront inside `Observe.hs` (`blockedPublicationFor` + `settleHeldRejection`) instead of patching fields across sites.
+  - Construct `RewriteOutcome` via `finalizeOrdinaryWith` rather than mutating fields after `finalizeOrdinary`.
+  - Use `Data.Sequence.Seq` for `CandidateContinuation`, `CandidateSearch`, and `CandidateState` accumulators (eliminating hand-rolled `*Rev` lists and $O(n^2)$ appends), and factor `CandidateM` onto a `deriving Functor` `CandidateRequest` (`AwaitChild` | `AwaitTerminal` | `AwaitBlockedTarget`) / `CandidateAwaiting` step type.
 
 ---
 

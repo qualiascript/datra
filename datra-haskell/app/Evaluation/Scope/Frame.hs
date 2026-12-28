@@ -19,7 +19,6 @@ import DatraLanguage.AST
   , Expression
   , dependentDeclarationIsLet
   )
-import DatraLanguage.Cursor (Zipper (..), zipperPositions)
 import DatraTypes
   ( DeclarationCanonicalEvidence
   , DeclarationNameEvidence (declarationCanonicalEvidence)
@@ -54,12 +53,31 @@ data DeclarationPublication = DeclarationPublication
   , publicationDeclaration :: DependentDeclaration Expression Expression
   }
 
--- | Visibility slice at a frame cursor: all strictly earlier items plus every
--- at-or-later item satisfying @isForwardVisible@.
-frameVisibleFor :: (entry -> Bool) -> [a] -> Zipper entry -> [a]
-frameVisibleFor isForwardVisible items (Zipper leftRev focus right) =
-  let (before, fromHere) = splitAt (length leftRev) items
-  in before <> [item | (entry, item) <- zip (focus : right) fromHere, isForwardVisible entry]
+-- | For each position in @entries@, yield all strictly earlier items followed
+-- by all at-or-later items satisfying @isForwardVisible@. Driven strictly from
+-- the known @entries@ spine while keeping knot-tied @items@ lazy inside each
+-- slice, and sharing forward-visible suffix tails in O(n) steps.
+frameVisibilitySlices :: (entry -> Bool) -> [entry] -> [a] -> [[a]]
+frameVisibilitySlices isForward entries items =
+  go [] entries items (forwardTails entries items)
+  where
+    forwardTails [] _ = [[]]
+    forwardTails (entry : restEntries) xs =
+      let restXs = case xs of _ : r -> r; [] -> []
+          tails = forwardTails restEntries restXs
+          nextTail = case tails of t : _ -> t; [] -> []
+          here = case xs of
+            x : _ | isForward entry -> x : nextTail
+            _ -> nextTail
+      in here : tails
+
+    go _ [] _ _ = []
+    go seenRev (_ : restEntries) xs fwds =
+      let fwd = case fwds of f : _ -> f; [] -> []
+          restFwds = case fwds of _ : r -> r; [] -> []
+          nextSeen = case xs of x : _ -> x : seenRev; [] -> seenRev
+          restXs = case xs of _ : r -> r; [] -> []
+      in foldl' (flip (:)) fwd seenRev : go nextSeen restEntries restXs restFwds
 
 -- | Lazily tie one owning frame's publications in exact source order.
 -- Each declaration sees all strictly earlier declarations and all @let@
@@ -70,16 +88,15 @@ tieFrameDeclarations
   -> [(DeclarationPublication, ScopedDependentDeclaration)]
 tieFrameDeclarations base publications = tied
   where
-    tied =
-      [ ( pub
-        , ScopedDependentDeclaration
-            (publicationOccurrence pub)
-            (installFrameLayer base (map snd (frameVisibleFor (dependentDeclarationIsLet . publicationDeclaration) tied zipper)))
-            (sourceDependentDeclarationBinding (publicationDeclaration pub))
-        )
-      | zipper <- zipperPositions publications
-      , let pub = zipperFocus zipper
-      ]
+    tied = zipWith tieOne publications
+      (frameVisibilitySlices (dependentDeclarationIsLet . publicationDeclaration) publications tied)
+    tieOne pub visible =
+      ( pub
+      , ScopedDependentDeclaration
+          (publicationOccurrence pub)
+          (installFrameLayer base (map snd visible))
+          (sourceDependentDeclarationBinding (publicationDeclaration pub))
+      )
 
 -- | Construct the frame-layer scope visible at a cursor split into strictly
 -- earlier entries (reversed) and at-or-later entries (in source order).
@@ -113,12 +130,10 @@ admitDeclarationFrame
   -> Either InterpretingError (DeclarationGroup, Scope)
 admitDeclarationFrame contextualize prove buildEvidence attachCanonical enclosing entries = do
   prove provisional
-  let completed = zipWith complete zippers provisional
-      complete zipper scoped =
+  let completed = zipWith complete (frameVisibilitySlices isForward allocatedEntries completed) provisional
+      complete visible scoped =
         let finalizedScoped = scoped
-              { scopedDeclarationCapturedScope =
-                  install (AdmittedDeclarations (frameVisibleFor isForward completed zipper))
-              }
+              { scopedDeclarationCapturedScope = install (AdmittedDeclarations visible) }
             rawEvidence = buildEvidence finalizedScoped
             finalizedEvidence = rawEvidence
               { declarationCanonicalEvidence =
@@ -129,15 +144,11 @@ admitDeclarationFrame contextualize prove buildEvidence attachCanonical enclosin
   pure (finalGroup, install finalGroup)
   where
     (allocated, allocatedEntries) = reserveDeclarationOccurrences entries enclosing
-    zippers = zipperPositions allocatedEntries
     isForward (_, (forward, _)) = forward
-    provisional =
-      [ ScopedDependentDeclaration occ
-          (install (UncheckedDeclarations (frameVisibleFor isForward provisional zipper)))
-          binding
-      | zipper <- zippers
-      , let (occ, (_, binding)) = zipperFocus zipper
-      ]
+    provisional = zipWith makeProvisional allocatedEntries
+      (frameVisibilitySlices isForward allocatedEntries provisional)
+    makeProvisional (occ, (_, binding)) visible =
+      ScopedDependentDeclaration occ (install (UncheckedDeclarations visible)) binding
     install group = pushLocalDeclarationGroup group (contextualize group allocated)
 
 enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope

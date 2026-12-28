@@ -2,24 +2,30 @@
 -- declarative syntax rewriting.
 module SyntaxRewriting.Observe
   ( candidateApplication
+  , selectCandidate
   , bindingsFromObservation
   , namedBindingsFor
   , expectedHole
   , decideCandidate
+  , settleHeldRejection
   , observeSemantic
-  , observeCandidateReturn
   , observeOutcome
   , openFinalizedIsolatedSource
   , openFinalizedProviderGroup
   , finalizeOrdinary
+  , finalizeOrdinaryWith
   ) where
 
 import Data.Bifunctor qualified as Bifunctor
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( DeclarationBranchProvider (CallerProvider, EnclosingProvider)
+  , DependentDeclaration (dependentDeclarationHead)
   , Expression (FunctionApplication, Skip)
   )
+import DatraLanguage.Application (MatchContinuation (MatchDone))
+import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (TypedHoleMismatch)
   , SyntaxRewriteFailure (AmbiguousBareSkipApplication, ScopedSourceOpenFailed)
@@ -27,6 +33,7 @@ import DatraLanguage.Diagnostics.Application
 import DatraTypes
   ( BinderName
   , Decision (..)
+  , EvaluationIdentity
   , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
   , InterpretingError (FunctionEvaluationFailed, UnknownIdentifier)
@@ -38,6 +45,7 @@ import DatraTypes
   )
 import DatraTypes.Scope (Scope)
 import DatraTypes.Evaluation (DeclarationCapture (..), SyntaxEvaluator (..))
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentSlotWith)
 import Evaluation.Scope
   ( declarationGroupScope
@@ -55,11 +63,13 @@ import StringInterpolation
   , declarativeCaptureSlot
   , selectedDeclarationBranchApplication
   )
-import StringInterpolation.Matching (MatchedCapture (..))
+import StringInterpolation.Matching (CaptureExtent (WholeCaptureExtent), MatchedCapture (..))
 import SyntaxRewriting.Capture (isDeclarationCaptureParameter)
 import SyntaxRewriting.Types
-  ( CandidateDecision (..)
-  , CandidateRejectionDetails (..)
+  ( BlockedDeclarationPublication (..)
+  , CandidateContinuation
+  , CandidateDecision (..)
+  , CandidateRejectionDetails
   , CandidateSearchPurpose (..)
   , CompletedCandidateCapture (..)
   , CompletedCaptureObservation (..)
@@ -78,6 +88,10 @@ import SyntaxRewriting.Types
   , completedCaptureInputValues
   , completedCaptureSlot
   , completedCaptureType
+  , finalizeHeldRejectionDetails
+  , isWholeCaptureCandidate
+  , missingDeclarationError
+  , ordinaryOutcome
   )
 
 data CaptureCheck
@@ -102,6 +116,13 @@ candidateApplication purpose candidate =
         declarationBranchApplication
           (EnclosingProvider <$> scopedDependentDeclarationBranchProvider branch)
 
+classifyInterpretingError :: InterpretingError -> SemanticObservationOf a
+classifyInterpretingError failure@(UnknownIdentifier name) =
+  case Strings.nonEmptyFromText name of
+    Just validName -> SemanticPublicationBlocked (MissingDeclaration validName)
+    Nothing -> SemanticRefuted failure
+classifyInterpretingError failure = SemanticRefuted failure
+
 bindingsFromObservation :: SemanticObservation -> [(BinderName, InterpretedValue)]
 bindingsFromObservation observation = case observation of
   SemanticProved observed -> argumentSchemaBindings (argumentSchemaFromValue observed)
@@ -125,29 +146,62 @@ expectedHole evaluate selectedEnvironment candidate kind = case kind of
             dependentSlot
           expectedType <- preparedDependentSlotExpectedType prepared
           pure (prepared, expectedType)
-    in case outcome of
-      Right proved -> SemanticProved proved
-      Left (UnknownIdentifier name) -> SemanticPublicationBlocked (MissingDeclaration name)
-      Left failure -> SemanticRefuted failure
+    in either classifyInterpretingError SemanticProved outcome
   AnyExpressionCapture -> SemanticNotRequested
+
+blockedPublicationFor :: SelectedCandidate -> Maybe BlockedDeclarationPublication
+blockedPublicationFor selected
+  | SemanticPublicationBlocked missing <- selectedReturnObservation selected
+  , let candidate = selectedStructuralCandidate selected
+  , MatchDone <- structuralCandidateContinuation candidate
+  , [capture] <- selectedCaptures selected
+  , Just declaration <- dependentDeclaration (outcomeExpression (completedCaptureOutcome capture)) =
+      Just (BlockedDeclarationPublication
+        (structuralCandidateDeclarationBranch candidate)
+        (dependentDeclarationHead declaration)
+        (missingDeclarationError missing))
+  | otherwise = Nothing
+
+-- | Settle a held candidate that never became unblocked. Whole-capture
+-- candidates whose capture never proved are treated as non-applicable (no
+-- rejection); structured candidates and whole-capture body failures produce
+-- finalized rejection details with causes and blocked-publication attribution.
+settleHeldRejection
+  :: StructuralCandidate
+  -> Maybe SelectedCandidate
+  -> NonEmpty MissingDeclaration
+  -> CandidateRejectionDetails
+  -> Maybe CandidateRejectionDetails
+settleHeldRejection candidate maybeSelected blockers fallback
+  | isWholeCaptureCandidate candidate
+  , not bodyFailed = Nothing
+  | otherwise =
+      Just (finalizeHeldRejectionDetails blockers (maybeSelected >>= blockedPublicationFor) fallback)
+  where
+    bodyFailed = case selectedReturnObservation <$> maybeSelected of
+      Just SemanticPublicationBlocked {} -> True
+      Just SemanticRefuted {} -> True
+      _ -> False
 
 decideCandidate :: SelectedCandidate -> CandidateDecision
 decideCandidate selected =
   case traverse checkCapture captures of
-    Left rejectedDetails -> CandidateRefuted rejectedDetails
+    Left Nothing -> CandidateNotApplicable
+    Left (Just rejectedDetails) -> CandidateRefuted rejectedDetails
     Right checks -> case returnObservation of
       SemanticRefuted failure ->
-        CandidateRefuted (fallback { candidateRejectionCauses = [failure] })
+        CandidateRefuted (fallback [failure] blocked)
       _ -> case NonEmpty.nonEmpty blockers of
-        Just missing -> CandidateHeld missing fallback
+        Just missing -> CandidateHeld missing (fallback [] Nothing)
         Nothing -> case returnObservation of
           SemanticProved _ | all (== CaptureProved) checks -> CandidateAccepted
           SemanticRequiresInvocation | all (== CaptureProved) checks -> CandidateAccepted
-          _ -> CandidateRefuted fallback
+          _ -> CandidateRefuted (fallback [] blocked)
   where
     candidate = selectedStructuralCandidate selected
     captures = selectedCaptures selected
     inputs = completedCaptureInputValues captures
+    blocked = blockedPublicationFor selected
 
     checkCapture capture = case completedCaptureObservation capture of
       CaptureStructural -> Right CaptureProved
@@ -155,19 +209,21 @@ decideCandidate selected =
         (SemanticProved actualValue, Just expectedType) ->
           case decideValueSubfederation actualValue expectedType of
             DecisionProved () -> Right CaptureProved
-            DecisionRefuted -> Left
+            DecisionRefuted -> refuteCapture
               (rejectionDetails slot captureSource
-                (Just expectedType) (Just actualValue) TypedHoleMismatch)
+                (Just expectedType) (Just actualValue) TypedHoleMismatch [] blocked)
             DecisionUndecidable -> Right CapturePending
-        (SemanticRefuted failure, expectedType) -> Left
-          ((rejectionDetails slot captureSource
-              expectedType Nothing TypedHoleMismatch)
-            { candidateRejectionCauses = [failure] })
+        (SemanticRefuted failure, expectedType) -> refuteCapture
+          (rejectionDetails slot captureSource
+            expectedType Nothing TypedHoleMismatch [failure] blocked)
         _ -> Right CapturePending
       where
         matched = completedCaptureDescriptor capture
         slot = declarativeCaptureSlot (matchedCaptureDescriptor matched)
         captureSource = matchedCaptureExpression matched
+        refuteCapture details = case matchedCaptureExtent matched of
+          WholeCaptureExtent -> Left Nothing
+          _ -> Left (Just details)
 
     captureBlockers =
       [ missing
@@ -183,45 +239,71 @@ decideCandidate selected =
       _ -> []
     blockers = captureBlockers <> returnBlockers
 
-    fallback = rejectionDetails zeroSlot
+    fallback causes blockedPub = rejectionDetails zeroSlot
       (structuralCandidateSource candidate)
-      Nothing Nothing TypedHoleMismatch
-    rejectionDetails slot captureSource expected actual =
+      Nothing Nothing TypedHoleMismatch causes blockedPub
+    rejectionDetails slot captureSource expected actual reason causes blockedPub =
       candidateRejectionDetails
         (structuralCandidateDeclarationBranch candidate)
-        slot captureSource expected actual inputs
+        slot captureSource expected actual inputs reason causes blockedPub
+
+observeSelectedBranch
+  :: SyntaxEvaluator
+  -> Scope
+  -> EvaluationIdentity
+  -> StructuralCandidate
+  -> Expression
+  -> [CompletedCandidateCapture]
+  -> SemanticObservation
+observeSelectedBranch _ selectedEnvironment _ _ _ captures
+  | any (isDeclarationCaptureParameter selectedEnvironment . outcomeExpression . completedCaptureOutcome)
+      captures = SemanticRequiresInvocation
+observeSelectedBranch evaluate selectedEnvironment invocationIdentity candidate selectedExpr captures =
+  let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
+        (structuralCandidateDeclarationBranch candidate)
+  in either classifyInterpretingError SemanticProved
+      (invokeSyntaxBranch evaluate invocationIdentity selectedEnvironment liveBranch
+        selectedExpr (map branchCapture captures))
+
+-- | Atomically construct a 'SelectedCandidate' together with its return
+-- observation so no uninitialized placeholder observation ever exists.
+selectCandidate
+  :: SyntaxEvaluator
+  -> CandidateSearchPurpose
+  -> EvaluationIdentity
+  -> CandidateContinuation
+  -> StructuralCandidate
+  -> [CompletedCandidateCapture]
+  -> SelectedCandidate
+selectCandidate evaluate purpose invocationIdentity continuation candidate captures =
+  let selectedExpr = candidateApplication purpose candidate captures
+      returnObs = observeSelectedBranch evaluate
+        (candidateContinuationScope continuation)
+        invocationIdentity candidate selectedExpr captures
+  in SelectedCandidate
+      { selectedStructuralCandidate = candidate
+      , selectedCaptures = captures
+      , selectedExpression = selectedExpr
+      , selectedReturnObservation = returnObs
+      , selectedContinuation = continuation
+      , selectedInvocationIdentity = invocationIdentity
+      }
 
 observeSemantic
   :: SyntaxEvaluator
   -> Scope
   -> SyntaxObservationRequest
   -> SemanticObservation
-observeSemantic _ selectedEnvironment (ObserveSelectedBranch selected)
-  | any (isDeclarationCaptureParameter selectedEnvironment . outcomeExpression . completedCaptureOutcome)
-      (selectedCaptures selected) = SemanticRequiresInvocation
-observeSemantic evaluate selectedEnvironment request = case outcome of
-  Right observed -> SemanticProved observed
-  Left (UnknownIdentifier name) ->
-    SemanticPublicationBlocked (MissingDeclaration name)
-  Left failure -> SemanticRefuted failure
-  where
-    outcome = case request of
-      ObserveExpression expressionValue ->
-        observeSyntaxExpression evaluate selectedEnvironment expressionValue
-      ObserveSelectedBranch selected ->
-        let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
-              (structuralCandidateDeclarationBranch (selectedStructuralCandidate selected))
-        in invokeSyntaxBranch evaluate (selectedInvocationIdentity selected) selectedEnvironment liveBranch
-          (selectedExpression selected)
-          (map branchCapture (selectedCaptures selected))
-
-observeCandidateReturn :: SyntaxEvaluator -> SelectedCandidate -> SelectedCandidate
-observeCandidateReturn evaluate selected =
-  selected
-    { selectedReturnObservation = observeSemantic evaluate
-        (candidateContinuationScope (selectedContinuation selected))
-        (ObserveSelectedBranch selected)
-    }
+observeSemantic evaluate selectedEnvironment request = case request of
+  ObserveExpression expressionValue ->
+    either classifyInterpretingError SemanticProved
+      (observeSyntaxExpression evaluate selectedEnvironment expressionValue)
+  ObserveSelectedBranch selected ->
+    observeSelectedBranch evaluate selectedEnvironment
+      (selectedInvocationIdentity selected)
+      (selectedStructuralCandidate selected)
+      (selectedExpression selected)
+      (selectedCaptures selected)
 
 branchCapture :: CompletedCandidateCapture -> (Maybe PreparedDependentSlot, DeclarationCapture)
 branchCapture completed =
@@ -255,7 +337,7 @@ observeFinalizedSource evaluate environment outcome =
     case observeOutcome evaluate environment outcome of
       SemanticProved value -> Right value
       SemanticRefuted failure -> Left failure
-      SemanticPublicationBlocked (MissingDeclaration name) -> Left (UnknownIdentifier name)
+      SemanticPublicationBlocked missing -> Left (missingDeclarationError missing)
       _ -> observeSyntaxExpression evaluate environment source
   where
     source = outcomeExpression outcome
@@ -284,10 +366,13 @@ openFinalizedProviderGroup evaluate environment outcome = do
       (FunctionEvaluationFailed NoApplicableFunctionAlternative))
 
 finalizeOrdinary :: Expression -> Either SyntaxRewriteFailure RewriteOutcome
-finalizeOrdinary expressionValue = case expressionValue of
+finalizeOrdinary = finalizeOrdinaryWith NoDeclarations NoSelection
+
+finalizeOrdinaryWith
+  :: OutcomeDeclarations
+  -> OutcomeSelection
+  -> Expression
+  -> Either SyntaxRewriteFailure RewriteOutcome
+finalizeOrdinaryWith declarations selection expressionValue = case expressionValue of
   FunctionApplication _ Skip -> Left AmbiguousBareSkipApplication
-  _ -> Right RewriteOutcome
-    { outcomeExpression = expressionValue
-    , outcomeDeclarations = NoDeclarations
-    , outcomeSelection = NoSelection
-    }
+  _ -> Right (ordinaryOutcome declarations selection expressionValue)

@@ -490,21 +490,19 @@ declarationGroupSkeletonLang = Strings.langUnion . map entryLang . declarationGr
         | branch <- scopedIdentifierBranches scoped
         ]
 
-identifierHeadAcceptsName :: String -> IdentifierExpression Expression -> Bool
-identifierHeadAcceptsName name headExpression =
-  case Strings.nonEmptyFromText name of
-    Nothing -> False
-    Just candidate -> any
-      (\branch -> decisionNotRefuted
-        (Strings.langMember (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just candidate)))
-      (identifierExpressionBranches headExpression)
+identifierHeadAcceptsName :: Strings.NonEmptyDatraString -> IdentifierExpression Expression -> Bool
+identifierHeadAcceptsName candidate headExpression = any
+  (\branch -> decisionNotRefuted
+    (Strings.langMember (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just candidate)))
+  (identifierExpressionBranches headExpression)
 
-declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
-declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
-  BoundEvaluatedValue names _ -> identifierMember name names
-  BoundDeclarationSyntax names _ _ -> identifierMember name names
-  ContextualBinding role target _ -> name == contextualTargetName role target
-  _ -> identifierHeadAcceptsName name
+declarationAcceptsName :: Strings.NonEmptyDatraString -> ScopedDependentDeclaration -> Bool
+declarationAcceptsName candidate scoped = case scopedDependentDeclarationImplementation scoped of
+  BoundEvaluatedValue names _ -> decisionProved (Strings.nonEmptyLangMember names candidate)
+  BoundDeclarationSyntax names _ _ -> decisionProved (Strings.nonEmptyLangMember names candidate)
+  ContextualBinding role target _ ->
+    Strings.nonEmptyStringToText candidate == contextualTargetName role target
+  _ -> identifierHeadAcceptsName candidate
     (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))
 
 -- | Single visibility rule across direct lookup, @~@ lookup, syntax capture,
@@ -514,13 +512,15 @@ layerExposesName :: DependentDeclarationLayer -> String -> Bool
 layerExposesName layer name = layerIsLocal layer || not (isPrivateIdentifier name)
 
 scopeVisibleDeclarationCandidates :: String -> Scope -> [ScopedDependentDeclaration]
-scopeVisibleDeclarationCandidates name scope =
-  [ decl
-  | layer <- scopeDependentDeclarationLayers scope
-  , layerExposesName layer name
-  , decl <- dependentDeclarationLayerMembers layer
-  , declarationAcceptsName name decl
-  ]
+scopeVisibleDeclarationCandidates name scope = case Strings.nonEmptyFromText name of
+  Nothing -> []
+  Just candidate ->
+    [ decl
+    | layer <- scopeDependentDeclarationLayers scope
+    , layerExposesName layer name
+    , decl <- dependentDeclarationLayerMembers layer
+    , declarationAcceptsName candidate decl
+    ]
 
 scopeHasDeclarationName :: String -> Scope -> Bool
 scopeHasDeclarationName name = not . null . scopeVisibleDeclarationCandidates name
