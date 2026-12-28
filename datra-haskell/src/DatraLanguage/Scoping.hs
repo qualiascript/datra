@@ -12,7 +12,7 @@ module DatraLanguage.Scoping
   , declarationStaticNames
   , declarationCaptureNames
   , declarationCaptureHeads
-  , DependentSlotKind (..)
+  , DependentBindingKind (..)
   , captureSlotParts
   , dependentArgumentParts
   , domainGenericStaticNames
@@ -99,25 +99,26 @@ declarationCaptureNames
   -> [SimpleIdentifierString]
 declarationCaptureNames = concatMap staticIdentifierNames . declarationCaptureHeads
 
--- | Whether a named template capture slot was written with @:@ (type
--- annotation, rejecting singletons) or @:=@ (value binding, permitting
--- singletons).
-data DependentSlotKind
-  = TypedCaptureSlot
-  | ValueCaptureSlot
+-- | Whether a dependent identifier binding or named template capture slot was
+-- written with @:@ (a type annotation, rejecting singletons) or @:=@ (a value
+-- binding, permitting both singletons and federations).
+data DependentBindingKind
+  = TypedBinding
+  | ValueBinding
   deriving (Eq, Ord, Show)
 
 -- | Single authority for recognizing a named capture slot (@%(name : T)@ or
 -- @%(name := v)@) inside a declaration head template.
 captureSlotParts
   :: Expression
-  -> Maybe (IdentifierExpression Expression, DependentSlotKind, Expression)
+  -> Maybe (IdentifierExpression Expression, DependentBindingKind, Expression)
 captureSlotParts (SyntaxBoundary inner) = captureSlotParts inner
-captureSlotParts (DependentArgument nameExpression (Just annotation)) =
-  Just (nameExpression, TypedCaptureSlot, annotation)
-captureSlotParts (MapSpecification value (DependentArgument nameExpression Nothing)) =
-  Just (nameExpression, ValueCaptureSlot, value)
-captureSlotParts _ = Nothing
+captureSlotParts expressionValue = case dependentArgumentExpression expressionValue of
+  Just (nameExpression, Just annotation, Nothing) ->
+    Just (nameExpression, TypedBinding, annotation)
+  Just (nameExpression, Nothing, Just value) ->
+    Just (nameExpression, ValueBinding, value)
+  _ -> Nothing
 
 -- | Raw identifier head expressions of every named capture slot (@%(name : T)@
 -- or @%(name := v)@) declared in a declaration head, preserving non-singleton

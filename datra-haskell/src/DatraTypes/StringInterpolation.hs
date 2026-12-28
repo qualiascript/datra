@@ -6,9 +6,13 @@ module StringInterpolation
   ( DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..), LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
-  , DependentSlotKind (..)
+  , DependentBindingKind (..)
   , DependentSlotHeader (..)
-  , DependentSlot (..)
+  , DependentSlot
+  , unnamedCaptureSlot
+  , namedCaptureSlot
+  , dependentSlotHeader
+  , dependentSlotTarget
   , dependentSlotName
   , CaptureSlotTag
   , CaptureSlot
@@ -32,7 +36,7 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchTemplate
   )
 import DatraLanguage.Scoping
-  ( DependentSlotKind (..)
+  ( DependentBindingKind (..)
   , captureSlotParts
   , declarationCaptureHeads
   )
@@ -71,17 +75,29 @@ data LiteralExpressionPatternPart capture
 -- @:=@ (value binding).
 data DependentSlotHeader
   = UnnamedCaptureSlot
-  | NamedCaptureSlot !(IdentifierExpression Expression) !DependentSlotKind
+  | NamedCaptureSlot !(IdentifierExpression Expression) !DependentBindingKind
   deriving (Eq, Show)
 
--- | The common dependency-bearing part of a declaration interpolation.
+-- | Opaque dependency-bearing part of a declaration interpolation.
 -- Matching, evaluation, and later argument-schema compilation all consume the
--- same named target rather than rediscovering a binder from rendered text.
+-- same validated slot descriptor rather than rediscovering a binder from
+-- rendered text.
 data DependentSlot target = DependentSlot
   { dependentSlotHeader :: !DependentSlotHeader
   , dependentSlotTarget :: target
   }
   deriving (Eq, Show)
+
+unnamedCaptureSlot :: target -> DependentSlot target
+unnamedCaptureSlot = DependentSlot UnnamedCaptureSlot
+
+namedCaptureSlot
+  :: IdentifierExpression Expression
+  -> DependentBindingKind
+  -> target
+  -> DependentSlot target
+namedCaptureSlot name bindingKind =
+  DependentSlot (NamedCaptureSlot name bindingKind)
 
 dependentSlotName :: DependentSlot target -> Maybe (IdentifierExpression Expression)
 dependentSlotName slot = case dependentSlotHeader slot of
@@ -172,6 +188,6 @@ captureDescriptor
   :: Expression
   -> DependentSlot Expression
 captureDescriptor value = case captureSlotParts value of
-  Just (nameExpression, slotKind, target) ->
-    DependentSlot (NamedCaptureSlot nameExpression slotKind) target
-  Nothing -> DependentSlot UnnamedCaptureSlot value
+  Just (nameExpression, bindingKind, target) ->
+    namedCaptureSlot nameExpression bindingKind target
+  Nothing -> unnamedCaptureSlot value

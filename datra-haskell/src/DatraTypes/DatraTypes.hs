@@ -438,6 +438,7 @@ module DatraTypes
   , interpretedDependentDeclarationFamily
   , interpretedDatraType
   , interpretedValueHasTotalMap
+  , NonSingletonType (nonSingletonTypeValue)
   , requireNonSingletonTypeAnnotation
   , interpretedCanonicalResult
   , interpretedSemanticResult
@@ -927,7 +928,10 @@ import Evaluation.Value
   , interpretedValueKind
   , interpretedStringTemplate
   )
-import Evaluation.Cardinality (requireNonSingletonTypeAnnotation)
+import Evaluation.Cardinality
+  ( NonSingletonType (nonSingletonTypeValue)
+  , requireNonSingletonTypeAnnotation
+  )
 import Numeric.Natural (Natural)
 import DatraOrdinal
   ( finiteOrdinal

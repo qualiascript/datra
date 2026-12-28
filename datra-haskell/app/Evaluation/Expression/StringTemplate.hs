@@ -18,9 +18,8 @@ import Evaluation.Expression.Protected (checkedResult, contextuallySpecify)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Protection (runProtectedOperationWithContract)
 import StringInterpolation
-  ( DependentSlot (..)
-  , DependentSlotHeader (NamedCaptureSlot)
-  , captureDescriptor
+  ( captureDescriptor
+  , dependentSlotName
   )
 
 evaluateStringTemplate
@@ -55,8 +54,8 @@ evaluateStringTemplate protection interpret body =
       Right (maybe (capturePart expression value) Strings.TemplateLiteralPiece (Strings.constantStringValue value))
 
     capturePart expression value =
-      case captureDescriptor expression of
-        DependentSlot (NamedCaptureSlot _ _) _
+      case dependentSlotName (captureDescriptor expression) of
+        Just _
           | Just underlying <- identifierUnderlyingValue value ->
               Strings.TemplateCapturePiece value underlying
         _ -> Strings.TemplateCapturePiece value value

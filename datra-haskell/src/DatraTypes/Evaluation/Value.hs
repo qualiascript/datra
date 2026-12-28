@@ -913,15 +913,40 @@ evaluatedExpressionBlockProviders :: EvaluatedExpressionBlock -> [OpenedDeclarat
 evaluatedExpressionBlockProviders =
   maybe [] blockClosureProviders . evaluatedExpressionBlockClosure
 
+makeOpaqueSingletonValue
+  :: DatraType
+  -> ValueForm
+  -> ValueSemantics
+  -> InterpretedValue
+makeOpaqueSingletonValue datraType form =
+  makeInterpretedValue
+    datraType
+    form
+    NoInsertion
+    emptyInterpretedMap
+    (SingletonAtlasMapFederation emptyInterpretedMap)
+    TotalInterpretedMap
+    DefinedInterpretedMapLength
+
+makeOpenTypeValue
+  :: DatraType
+  -> ValueForm
+  -> ValueSemantics
+  -> InterpretedValue
+makeOpenTypeValue datraType form =
+  makeInterpretedValue
+    datraType
+    form
+    NoInsertion
+    emptyInterpretedMap
+    (SingletonAtlasMapFederation emptyInterpretedMap)
+    NonTotalInterpretedMap
+    IndeterminateInterpretedMapLength
+
 makeEvaluatedExpressionBlockValue :: EvaluatedExpressionBlock -> InterpretedValue
-makeEvaluatedExpressionBlockValue block = makeInterpretedValue
+makeEvaluatedExpressionBlockValue block = makeOpaqueSingletonValue
   expressionBlockDatraType
   (ExpressionBlockForm block)
-  NoInsertion
-  emptyInterpretedMap
-  (SingletonAtlasMapFederation emptyInterpretedMap)
-  TotalInterpretedMap
-  DefinedInterpretedMapLength
   blockSemantics
   where
     blockSemantics = case evaluatedExpressionBlockClosure block of
@@ -938,14 +963,9 @@ makeEvaluatedExpressionBlockValue block = makeInterpretedValue
 -- Source spelling is supplied only when the ordinary @_ExpressionBlock@
 -- declaration applies the narrow @val@ capability.
 expressionBlockTypeValue :: InterpretedValue
-expressionBlockTypeValue = makeInterpretedValue
+expressionBlockTypeValue = makeOpenTypeValue
   expressionBlockDatraType
   ExpressionBlockTypeForm
-  NoInsertion
-  emptyInterpretedMap
-  (SingletonAtlasMapFederation emptyInterpretedMap)
-  TotalInterpretedMap
-  DefinedInterpretedMapLength
   ExpressionBlockTypeSemantics
 
 interpretedExpressionBlock :: InterpretedValue -> Maybe EvaluatedExpressionBlock
@@ -959,26 +979,16 @@ makeDeclarationExpressionValue
   :: DependentDeclaration Expression Expression
   -> InterpretedValue
 makeDeclarationExpressionValue declaration =
-  makeInterpretedValue
+  makeOpaqueSingletonValue
     declarationExpressionDatraType
     (DeclarationExpressionForm declaration)
-    NoInsertion
-    emptyInterpretedMap
-    (SingletonAtlasMapFederation emptyInterpretedMap)
-    TotalInterpretedMap
-    DefinedInterpretedMapLength
     (DeclarationExpressionSemantics declaration)
 
 -- | The Datra value denoting the family of all declaration expressions.
 declarationExpressionTypeValue :: InterpretedValue
-declarationExpressionTypeValue = makeInterpretedValue
+declarationExpressionTypeValue = makeOpenTypeValue
   declarationExpressionDatraType
   DeclarationExpressionTypeForm
-  NoInsertion
-  emptyInterpretedMap
-  (SingletonAtlasMapFederation emptyInterpretedMap)
-  NonTotalInterpretedMap
-  IndeterminateInterpretedMapLength
   DeclarationExpressionTypeSemantics
 
 interpretedDeclarationExpression
@@ -1071,11 +1081,10 @@ isFunctionFamily value = case valueSourceForm value of
   _ -> False
 
 primitiveTypeValue :: PrimitiveType -> InterpretedValue
-primitiveTypeValue kind = makeInterpretedValue
+primitiveTypeValue kind = makeOpenTypeValue
   (primitiveDatraType kind)
-  (PrimitiveTypeForm kind) NoInsertion emptyInterpretedMap
-  (SingletonAtlasMapFederation emptyInterpretedMap) NonTotalInterpretedMap
-  IndeterminateInterpretedMapLength (PrimitiveTypeSemantics kind)
+  (PrimitiveTypeForm kind)
+  (PrimitiveTypeSemantics kind)
 
 anyTypeValue, ordinalTypeValue, rangeTypeValue, valuedRangeTypeValue :: InterpretedValue
 anyTypeValue = primitiveTypeValue AnyPrimitive
@@ -1617,6 +1626,17 @@ data InterpretedValueLength
   = DefinedInterpretedMapLength
   | IndeterminateInterpretedMapLength
 
+-- | Structural invariant: open type forms and empty forms can never denote a
+-- single total atlas map, preventing accidental singleton classification.
+formAllowsTotalMap :: ValueForm -> Bool
+formAllowsTotalMap form = case form of
+  NeverForm -> False
+  PrimitiveTypeForm _ -> False
+  ExpressionBlockTypeForm -> False
+  DeclarationExpressionTypeForm -> False
+  DependentSumForm _ -> False
+  _ -> True
+
 makeInterpretedValue
   :: DatraType
   -> ValueForm
@@ -1638,8 +1658,9 @@ makeInterpretedValue datraType form capability valueMap federation totality
     , interpretedAtlasMapFederation = federation
     , interpretedTotalAtlasMap =
         case totality of
-          TotalInterpretedMap -> Just (InterpretedTotalAtlasMap valueMap)
-          NonTotalInterpretedMap -> Nothing
+          TotalInterpretedMap
+            | formAllowsTotalMap form -> Just (InterpretedTotalAtlasMap valueMap)
+          _ -> Nothing
     , interpretedLengthable = case lengthCapability of
         DefinedInterpretedMapLength ->
           Just (Lengthable (interpretedMapFinalOrderType valueMap))

@@ -1136,7 +1136,8 @@ testDo = do
         assert "output preserves its value" (interpretedInteger decoded == Just 11)
   expectSourceValue "do block is a singleton canonical value" "do yield Nat" $ \value ->
     assert "block singleton cardinality does not depend on the yielded federation"
-      (Types.requireNonSingletonTypeAnnotation value == Left Types.SingletonTypeAnnotation)
+      (either (== Types.SingletonTypeAnnotation) (const False)
+        (Types.requireNonSingletonTypeAnnotation value))
   mapM_ (\(source, expected) -> expectSourceValue source source $ \value ->
     assert (source <> ": " <> renderInterpretedValue value)
       (Types.interpretedCanonicalResult value

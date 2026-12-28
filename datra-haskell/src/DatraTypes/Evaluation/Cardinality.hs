@@ -2,6 +2,7 @@
 -- transfinite Datra families.
 module Evaluation.Cardinality
   ( CardinalityWitness (..)
+  , NonSingletonType (nonSingletonTypeValue)
   , valueCardinalityWitness
   , cardinalityRepresentative
   , requireNonSingletonTypeAnnotation
@@ -81,8 +82,6 @@ valueCardinalityWitness value = case valueView value of
   ExactValue form
     | NeverForm <- form -> CardEmpty
     | interpretedValueHasTotalMap value -> CardSingleton value
-    | ExpressionBlockForm _ <- form -> CardSingleton value
-    | DeclarationExpressionForm _ <- form -> CardSingleton value
     | FunctionForm fn <- form, functionIsValue fn -> CardSingleton value
     | DependentArgumentTypeForm identifier <- form ->
         case evaluatedIdentifierNameRule identifier of
@@ -109,9 +108,18 @@ valueCardinalityWitness value = case valueView value of
         maybe CardUnknown (ordinalFamilyCardinality decideValueEquality)
           (ordinalIndexedValueFamily value)
 
+-- | Opaque witness certifying that an evaluated 'InterpretedValue' is not a
+-- singleton federation and is therefore valid as the RHS of a @:@ type
+-- annotation. Constructed exclusively by 'requireNonSingletonTypeAnnotation'.
+newtype NonSingletonType = NonSingletonType
+  { nonSingletonTypeValue :: InterpretedValue
+  }
+
 -- | Single authority enforcing that @a : b@ type annotations cannot be
 -- singleton values (which must use @a := b@ instead).
-requireNonSingletonTypeAnnotation :: InterpretedValue -> Either InterpretingError ()
+requireNonSingletonTypeAnnotation
+  :: InterpretedValue
+  -> Either InterpretingError NonSingletonType
 requireNonSingletonTypeAnnotation value = case valueCardinalityWitness value of
   CardSingleton _ -> Left SingletonTypeAnnotation
-  _ -> Right ()
+  _ -> Right (NonSingletonType value)

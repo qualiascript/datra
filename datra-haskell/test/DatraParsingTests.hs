@@ -99,9 +99,7 @@ import DatraTypes.FunctionType
   , prepareFunctionDomain
   )
 import StringInterpolation
-  ( DependentSlot (..)
-  , DependentSlotHeader (..)
-  , DependentSlotKind (..)
+  ( DependentBindingKind (..)
   , DeclarativeCapture (..)
   , DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..)
@@ -110,6 +108,8 @@ import StringInterpolation
   , captureDescriptor
   , declarationBranchApplication
   , declarationBranchMatcherPlan
+  , namedCaptureSlot
+  , unnamedCaptureSlot
   )
 import StringInterpolation.Matching
   ( CaptureExtent (..)
@@ -200,8 +200,9 @@ testDependentDeclarationBranchOperations = do
         }
       branches = dependentDeclarationBranches declaration
   assertEqual "one descriptor owns matcher and evaluator capture structure"
-    (DependentSlot
-      (NamedCaptureSlot (literalIdentifierExpression (SimpleIdentifierString "item")) TypedCaptureSlot)
+    (namedCaptureSlot
+      (literalIdentifierExpression (SimpleIdentifierString "item"))
+      TypedBinding
       expressionCapture)
     (captureDescriptor (SyntaxBoundary namedCapture))
   assertEqual "branch alternatives retain source order"
@@ -220,7 +221,7 @@ testDependentDeclarationBranchOperations = do
           (LiteralExpressionPattern
             [ LiteralExpressionPatternLiteral "left "
             , LiteralExpressionPatternCapture
-                (TargetCapture zeroSlot (DependentSlot UnnamedCaptureSlot expressionCapture))
+                (TargetCapture zeroSlot (unnamedCaptureSlot expressionCapture))
             ]))
         (declarationBranchMatcherPlan leftBranch)
       let reference = DeclarationBranchReference (dependentDeclarationHead declaration) 0 Nothing

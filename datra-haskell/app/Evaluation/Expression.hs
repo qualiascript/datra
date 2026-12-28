@@ -390,22 +390,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     MapSpecification sourceOperand targetOperand@(DependentArgument name (Just _)) -> do
       source <- interpretFirst sourceOperand
       target <- interpretSignatureWith secondId (seedValue thirdId source) targetOperand
-      case identifierUnderlyingValue target of
-        Just _
-          | Nothing <- identifierUnderlyingValue source ->
-              case evaluatedIdentifierNameAndUnderlying target of
-                Just (targetNames, targetAnnotation) ->
-                  runProtected2 protection source targetAnnotation $ \actualSource actualAnnotation ->
-                    case assignIdentifierValues targetNames actualAnnotation actualSource of
-                      Right assigned -> Right assigned
-                      Left _ -> do
-                        namedSource <- interpretDependentArgumentName Identifier.ValueBinding name actualSource
-                        specifyProtectedValues scope namedSource target
-                Nothing -> do
-                  namedSource <- runProtected1 protection source
-                    (interpretDependentArgumentName Identifier.ValueBinding name)
-                  specifyProtectedValues scope namedSource target
-        _ -> specifyProtectedValues scope source target
+      assignToDependentArgument name source target
     MapSpecification sourceOperand targetOperand -> do
       source <- interpretFirst sourceOperand
       target <- interpretSignatureWith secondId (seedValue thirdId source) targetOperand
@@ -451,6 +436,23 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
           secondId
           ContextualIt supplied
           scope resolving)
+    assignToDependentArgument name source target
+      | Nothing <- identifierUnderlyingValue source =
+          case evaluatedIdentifierNameAndUnderlying target of
+            Just (targetNames, targetAnnotation) ->
+              runProtected2 protection source targetAnnotation $ \actualSource actualAnnotation ->
+                case assignIdentifierValues targetNames actualAnnotation actualSource of
+                  Right assigned -> Right assigned
+                  Left _ ->
+                    specifyProtectedValues scope
+                      (identifierTypeValue targetNames actualSource) target
+            Nothing
+              | isJust (identifierUnderlyingValue target) -> do
+                  namedSource <- runProtected1 protection source
+                    (interpretDependentArgumentName Identifier.ValueBinding name)
+                  specifyProtectedValues scope namedSource target
+              | otherwise -> specifyProtectedValues scope source target
+      | otherwise = specifyProtectedValues scope source target
     unary operation operand = do
       value <- interpret operand
       runProtected1 protection value operation

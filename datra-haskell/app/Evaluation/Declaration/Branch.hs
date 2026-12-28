@@ -8,7 +8,6 @@ module Evaluation.Declaration.Branch
   , prepareDependentDeclarationBranchWithSlots
   ) where
 
-import Control.Monad (when)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, runStateT, state)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -29,6 +28,7 @@ import DatraTypes
   , SlotBinding (UnnamedSlot)
   , evaluateStaticIdentifierName
   , makeSlotBinding
+  , nonSingletonTypeValue
   , prepareDependentSlot
   , requireNonSingletonTypeAnnotation
   )
@@ -36,30 +36,34 @@ import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Strings qualified as Strings
 import StringInterpolation
   ( CaptureSlot
-  , DependentSlot (DependentSlot)
+  , DependentBindingKind (..)
+  , DependentSlot
   , DependentSlotHeader (..)
-  , DependentSlotKind (..)
   , captureDescriptor
+  , dependentSlotHeader
+  , dependentSlotTarget
   )
 
 prepareDependentSlotWith
   :: Interpreter
   -> DependentSlot Expression
   -> Either InterpretingError PreparedDependentSlot
-prepareDependentSlotWith evaluate (DependentSlot header expressionValue) = do
-  schema <- evaluate expressionValue
-  (mNameExpr, binding) <- case header of
-    UnnamedCaptureSlot -> pure (Nothing, UnnamedSlot)
-    NamedCaptureSlot nameExpr slotKind -> do
-      when (slotKind == TypedCaptureSlot) (requireNonSingletonTypeAnnotation schema)
+prepareDependentSlotWith evaluate slot = do
+  schema <- evaluate (dependentSlotTarget slot)
+  (mNameExpr, binding, validatedSchema) <- case dependentSlotHeader slot of
+    UnnamedCaptureSlot -> pure (Nothing, UnnamedSlot, schema)
+    NamedCaptureSlot nameExpr bindingKind -> do
+      validated <- case bindingKind of
+        TypedBinding -> nonSingletonTypeValue <$> requireNonSingletonTypeAnnotation schema
+        ValueBinding -> Right schema
       let (stripped, optional) = case requiredIdentifierExpression nameExpr of
             Just present -> (present, True)
             Nothing -> (nameExpr, False)
       mBinder <- evaluateStaticIdentifierName evaluate stripped
       binder <- maybe (Left AmbiguousStringTemplate) Right mBinder
       slotBinding <- makeSlotBinding optional (Just binder)
-      pure (Just nameExpr, slotBinding)
-  pure (prepareDependentSlot mNameExpr binding schema)
+      pure (Just nameExpr, slotBinding, validated)
+  pure (prepareDependentSlot mNameExpr binding validatedSchema)
 
 prepareDependentDeclarationBranchWith
   :: (CaptureSlot -> Interpreter)
