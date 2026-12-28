@@ -20,25 +20,34 @@ coalizeValue value = case exactValueForm value of
   Just (CoalizationForm _) -> value
   Just (NonEmptyStringForm _) -> value
   Just (StringFederationForm _) -> value
-  _ -> preserveViews
-    (makeFederationMapValue
-      (CoalizationForm value)
-      (interpretedInsertionCapability value)
-      coalizedMap
-      (CoalizedAtlasMapFederation (interpretedAtlasMapFederation value))
-      totality
-      DefinedInterpretedMapLength
-      (maybe NoOrderedView ExplicitOrderedView (orderedAtlasMapView value))
-      (CoalizationSemantics (interpretedSemantics value)))
+  _ -> preserveViews coalizedValue
   where
     operandMap = interpretedMap value
     coalizedMap = operandMap
       { interpretedMapPageCount = singleAtlasPage
       , interpretedMapComponents = [interpretedSemantics value]
       }
-    totality
-      | interpretedValueHasTotalMap value = TotalInterpretedMap
-      | otherwise = NonTotalInterpretedMap (coalizeValue <$> interpretedValueInhabitation value)
+    orderedSpec = maybe NoOrderedView ExplicitOrderedView (orderedAtlasMapView value)
+    semantics = CoalizationSemantics (interpretedSemantics value)
+    coalizedValue
+      | interpretedValueHasTotalMap value =
+          makeTotalMapValue
+            (CoalizationForm value)
+            (interpretedInsertionCapability value)
+            coalizedMap
+            DefinedInterpretedMapLength
+            orderedSpec
+            semantics
+      | otherwise =
+          makeFederationMapValue
+            (CoalizationForm value)
+            (interpretedInsertionCapability value)
+            coalizedMap
+            (CoalizedAtlasMapFederation (interpretedAtlasMapFederation value))
+            (coalizeValue <$> interpretedValueInhabitation value)
+            DefinedInterpretedMapLength
+            orderedSpec
+            semantics
     preserveViews =
       maybe id withDependentDeclarationFamily (interpretedDependentDeclarationFamily value)
 

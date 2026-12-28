@@ -342,7 +342,7 @@ provedStringTemplateValue template = do
         NoInsertion
         (maybe emptyInterpretedMap interpretedMap carrier)
         (SingletonAtlasMapFederation emptyInterpretedMap)
-        (NonTotalInterpretedMap inhabitation)
+        inhabitation
         IndeterminateInterpretedMapLength
         (maybe NoOrderedView ExplicitOrderedView carrierOrdered)
         (StringTemplateSemantics (map segmentSemantics (compiledTemplateSegments plan)))

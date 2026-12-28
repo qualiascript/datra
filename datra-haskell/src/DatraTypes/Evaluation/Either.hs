@@ -595,10 +595,9 @@ rawEither left right =
         NoInsertion
         emptyInterpretedMap
         (PrimitiveAtlasMapFederation (EitherAtlasMapFederation alternatives))
-        (NonTotalInterpretedMap
-          (unionInhabitation decideValueEquality
-            (interpretedValueInhabitation left)
-            (interpretedValueInhabitation right)))
+        (unionInhabitation decideValueEquality
+          (interpretedValueInhabitation left)
+          (interpretedValueInhabitation right))
         DefinedInterpretedMapLength
         NoOrderedView
         (EitherSemantics (interpretedSemantics left) (interpretedSemantics right))

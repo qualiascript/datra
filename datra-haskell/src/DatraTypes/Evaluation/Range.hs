@@ -235,7 +235,7 @@ interpretedNaturalRangeValue valueRange =
     valueMap
     (PrimitiveAtlasMapFederation
       (NaturalRangeAtlasMapFederation evaluatedNaturalRange))
-    (NonTotalInterpretedMap UnknownInhabitation)
+    UnknownInhabitation
     DefinedInterpretedMapLength
     NoOrderedView
     semantics
@@ -264,7 +264,7 @@ interpretedValuedNaturalRangeValue semantics valueRange =
     valueMap
     (PrimitiveAtlasMapFederation
       (ValuedNaturalRangeAtlasMapFederation evaluatedValuedNaturalRange))
-    (NonTotalInterpretedMap (sequenceInhabitation decideValueEquality orderedValues))
+    (sequenceInhabitation decideValueEquality orderedValues)
     DefinedInterpretedMapLength
     (ExplicitOrderedView orderedValues)
     semantics
@@ -291,7 +291,7 @@ interpretedIntegerRangeValue valueRange =
     valueMap
     (PrimitiveAtlasMapFederation
       (IntegerRangeAtlasMapFederation evaluatedIntegerRange))
-    (NonTotalInterpretedMap UnknownInhabitation)
+    UnknownInhabitation
     DefinedInterpretedMapLength
     NoOrderedView
     semantics
@@ -317,7 +317,7 @@ interpretedValuedIntegerRangeValue semantics valueRange =
     (PrimitiveAtlasMapFederation
       (ValuedIntegerRangeAtlasMapFederation
         evaluatedValuedIntegerRange))
-    (NonTotalInterpretedMap (sequenceInhabitation decideValueEquality orderedValues))
+    (sequenceInhabitation decideValueEquality orderedValues)
     DefinedInterpretedMapLength
     (ExplicitOrderedView orderedValues)
     semantics

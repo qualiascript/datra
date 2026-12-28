@@ -111,14 +111,12 @@ makeFormulation level = value
 -- @*@, while overload resolution can interpret it as an omitted slot.
 makeSkip :: InterpretedValue
 makeSkip =
-  makeFederationMapValue
+  makeTotalMapValue
     (SkipForm payload)
     (interpretedInsertionCapability payload)
     ((interpretedMap payload)
       { interpretedMapComponents = [semantics]
       })
-    (interpretedAtlasMapFederation payload)
-    TotalInterpretedMap
     IndeterminateInterpretedMapLength
     NoOrderedView
     semantics

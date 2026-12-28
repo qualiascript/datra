@@ -203,15 +203,15 @@ module Evaluation.Value
   , ScopeProtection (..)
   , CanonicalResult (..)
   , InterpretedValue
-  , InterpretedValueTotality (..)
   , InterpretedValueLength (..)
   , OrderedViewSpec (..)
   , lengthableOrderType
   , interpretedLengthable
-  , makeOpenTypeValue
   , makeOpaqueFederationValue
   , makeTotalAtlasMapValue
+  , makeTotalMapValue
   , makeFederationMapValue
+  , makeSpecifiedValue
   , neverValue
   , isEmptyMap
   , interpretedScopeProtection
@@ -241,7 +241,6 @@ module Evaluation.Value
   , valueFederation
   , valueFederationForm
   , interpretedSpecification
-  , withValueSpecification
   , mapEitherAlternatives
   , interpretedInsertionCapability
   , interpretedMap
@@ -941,38 +940,73 @@ makeTotalAtlasMapValue
   -> ValueSemantics
   -> InterpretedValue
 makeTotalAtlasMapValue form capability valueMap =
+  makeTotalMapValue form capability valueMap DefinedInterpretedMapLength MapOrderedView
+
+makeTotalMapValue
+  :: ValueForm
+  -> InsertionCapability
+  -> InterpretedMap
+  -> InterpretedValueLength
+  -> OrderedViewSpec
+  -> ValueSemantics
+  -> InterpretedValue
+makeTotalMapValue form capability valueMap lengthCapability orderedSpec =
   buildValue
     form
-    (TotalMapCarrier capability valueMap DefinedInterpretedMapLength
-      (Just (mapOrderedSequence valueMap)))
+    (TotalMapCarrier capability valueMap lengthCapability (resolveOrderedView valueMap orderedSpec))
 
 data OrderedViewSpec
   = NoOrderedView
   | MapOrderedView
   | ExplicitOrderedView (OrdinalSequence (Either InterpretingError InterpretedValue))
 
+resolveOrderedView
+  :: InterpretedMap
+  -> OrderedViewSpec
+  -> Maybe (OrdinalSequence (Either InterpretingError InterpretedValue))
+resolveOrderedView valueMap orderedSpec = case orderedSpec of
+  NoOrderedView -> Nothing
+  MapOrderedView -> Just (mapOrderedSequence valueMap)
+  ExplicitOrderedView seqView -> Just seqView
+
 makeFederationMapValue
   :: ValueForm
   -> InsertionCapability
   -> InterpretedMap
   -> InterpretedAtlasMapFederation
-  -> InterpretedValueTotality
+  -> FederationInhabitation InterpretedValue
   -> InterpretedValueLength
   -> OrderedViewSpec
   -> ValueSemantics
   -> InterpretedValue
-makeFederationMapValue form capability valueMap federation totality lengthCapability orderedSpec =
-  buildValue form carrier
+makeFederationMapValue form capability valueMap federation inhabitation lengthCapability orderedSpec =
+  buildValue
+    form
+    (FederationMapCarrier capability valueMap federation inhabitation lengthCapability
+      (resolveOrderedView valueMap orderedSpec))
+
+makeSpecifiedValue
+  :: ValueSpecification
+  -> ValueForm
+  -> InterpretedMap
+  -> InterpretedAtlasMapFederation
+  -> ValueSemantics
+  -> InterpretedValue
+makeSpecifiedValue spec form valueMap federation semantics = result
   where
-    orderedView = case orderedSpec of
-      NoOrderedView -> Nothing
-      MapOrderedView -> Just (mapOrderedSequence valueMap)
-      ExplicitOrderedView seqView -> Just seqView
-    carrier = case totality of
-      TotalInterpretedMap ->
-        TotalMapCarrier capability valueMap lengthCapability orderedView
-      NonTotalInterpretedMap inhabitation ->
-        FederationMapCarrier capability valueMap federation inhabitation lengthCapability orderedView
+    inhabitation = case spec of
+      DirectSpecification _ -> UniqueInhabitant result
+      AssignmentSpecification _ -> UniqueInhabitant result
+      FederationSpecification source _ _ -> interpretedValueInhabitation source
+    result = InterpretedValue
+      { interpretedStoredForm = form
+      , interpretedCarrier = FederationMapCarrier
+          NoInsertion valueMap federation inhabitation DefinedInterpretedMapLength Nothing
+      , interpretedSemantics = semantics
+      , interpretedStructuralPublicContract = specificationPublicContract spec
+      , interpretedAnnotations = emptyValueAnnotations
+          { annotationSpecification = Just spec }
+      }
 
 makeEvaluatedExpressionBlockValue :: EvaluatedExpressionBlock -> InterpretedValue
 makeEvaluatedExpressionBlockValue block = makeOpaqueSingletonValue
@@ -1777,10 +1811,6 @@ data ScopeProtection = ScopeProtection
   }
   deriving (Eq, Show)
 
-data InterpretedValueTotality
-  = TotalInterpretedMap
-  | NonTotalInterpretedMap !(FederationInhabitation InterpretedValue)
-
 -- | Evidence that a value's final Atlas page has a semantically meaningful
 -- order type. This is distinct from map totality: lazy maps have a known
 -- length, while function and template placeholder maps do not.
@@ -1897,26 +1927,6 @@ specificationPublicContract spec = case spec of
     decideClosedPublicResultContract target
       <> foldMap decideClosedPublicResultContract branches
 
-withValueSpecification :: ValueSpecification -> InterpretedValue -> InterpretedValue
-withValueSpecification spec value = result
-  where
-    inhabitation = case spec of
-      DirectSpecification _ -> UniqueInhabitant result
-      AssignmentSpecification _ -> UniqueInhabitant result
-      FederationSpecification source _ _ -> interpretedValueInhabitation source
-    carrier' = case interpretedCarrier value of
-      NonMapCarrier _ -> NonMapCarrier inhabitation
-      TotalMapCarrier capability valueMap lengthCapability orderedView ->
-        FederationMapCarrier capability valueMap (SingletonAtlasMapFederation valueMap)
-          inhabitation lengthCapability orderedView
-      FederationMapCarrier capability valueMap federation _ lengthCapability orderedView ->
-        FederationMapCarrier capability valueMap federation
-          inhabitation lengthCapability orderedView
-    result = (modifyAnnotations (\anns -> anns { annotationSpecification = Just spec }) value)
-      { interpretedStructuralPublicContract = specificationPublicContract spec
-      , interpretedCarrier = carrier'
-      }
-
 valueView :: InterpretedValue -> ValueView
 valueView value = case interpretedSpecification value of
   Nothing -> ExactValue (interpretedStoredForm value)
@@ -1980,7 +1990,7 @@ neverValue =
     NoInsertion
     emptyInterpretedMap
     (SingletonAtlasMapFederation emptyInterpretedMap)
-    (NonTotalInterpretedMap Uninhabited)
+    Uninhabited
     DefinedInterpretedMapLength
     NoOrderedView
     NeverSemantics
@@ -2035,7 +2045,7 @@ makeDependentSumCollectionValue structure semantics staticTarget specify =
     (interpretedInsertionCapability staticTarget)
     (interpretedMap staticTarget)
     (interpretedAtlasMapFederation staticTarget)
-    (NonTotalInterpretedMap UnknownInhabitation)
+    UnknownInhabitation
     IndeterminateInterpretedMapLength
     NoOrderedView
     semantics
@@ -2240,7 +2250,7 @@ makeCheckedLazyMapValue orderType produce
         NoInsertion
         valueMap
         (SingletonAtlasMapFederation valueMap)
-        (NonTotalInterpretedMap UnknownInhabitation)
+        UnknownInhabitation
         DefinedInterpretedMapLength
         MapOrderedView
         (MapSemantics flatAtlasPages [])

@@ -26,7 +26,6 @@ import DatraTypes.Strings.Internal.Lang
   )
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import Evaluation.Identifier (identifierTypeValue)
-import Evaluation.Inhabitation (FederationInhabitation (UnknownInhabitation))
 import Evaluation.Map (concatenateValues)
 import Evaluation.Namespace
   ( singletonNamedNamespace
@@ -151,18 +150,13 @@ specifyFamily specify source branches target = do
         (map interpretedDependentDeclarationFamily specified)
   pure
     (maybe id withDependentDeclarationFamily family
-      (withValueSpecification
+      (makeSpecifiedValue
         (FederationSpecification source target specified)
-        (makeFederationMapValue
-          (valueSourceForm source)
-          NoInsertion
-          emptyInterpretedMap
-          (interpretedAtlasMapFederation target)
-          (NonTotalInterpretedMap UnknownInhabitation)
-          DefinedInterpretedMapLength
-          NoOrderedView
-          (SpecificationSemantics
-            (interpretedSemantics source) (interpretedSemantics target)))))
+        (valueSourceForm source)
+        emptyInterpretedMap
+        (interpretedAtlasMapFederation target)
+        (SpecificationSemantics
+          (interpretedSemantics source) (interpretedSemantics target))))
 
 identifierStringMismatch
   :: InterpretedValue
@@ -220,20 +214,15 @@ assignIdentifierValues
               NamedMember k <$> specify givenValue typeAnnotation))
       in Right
         (withDependentDeclarationFamily assignmentFamily
-          (withValueSpecification
+          (makeSpecifiedValue
             (AssignmentSpecification specification)
-            (makeFederationMapValue
-              (valueSourceForm (evaluatedSpecificationSourceValue specification))
-              NoInsertion
-              (interpretedMap specified)
-              (interpretedAtlasMapFederation specified)
-              (NonTotalInterpretedMap UnknownInhabitation)
-              DefinedInterpretedMapLength
-              NoOrderedView
-              (AssignmentSemantics
-                names
-                (interpretedSemantics typeAnnotation)
-                (interpretedSemantics givenValue)))))
+            (valueSourceForm (evaluatedSpecificationSourceValue specification))
+            (interpretedMap specified)
+            (interpretedAtlasMapFederation specified)
+            (AssignmentSemantics
+              names
+              (interpretedSemantics typeAnnotation)
+              (interpretedSemantics givenValue))))
     _ -> Right specified
 
 specifyTotalAtlasMap
@@ -351,7 +340,7 @@ specifiedValue
 specifiedValue specify sourceValue totalSource sourceCanonical target member =
   maybe id withDependentDeclarationFamily
     (specifyDependentDeclarationFamily specify sourceValue target member)
-    (withValueSpecification
+    (makeSpecifiedValue
       (DirectSpecification
         EvaluatedSpecification
           { evaluatedSpecificationSourceValue = sourceValue
@@ -359,15 +348,10 @@ specifiedValue specify sourceValue totalSource sourceCanonical target member =
           , evaluatedSpecificationTarget = target
           , evaluatedSpecificationMember = member
           })
-      (makeFederationMapValue
-        (valueSourceForm sourceValue)
-        NoInsertion
-        (interpretedTotalAtlasMapUnderlying totalSource)
-        (interpretedAtlasMapFederation target)
-        (NonTotalInterpretedMap UnknownInhabitation)
-        DefinedInterpretedMapLength
-        NoOrderedView
-        (SpecificationSemantics sourceCanonical (interpretedSemantics target))))
+      (valueSourceForm sourceValue)
+      (interpretedTotalAtlasMapUnderlying totalSource)
+      (interpretedAtlasMapFederation target)
+      (SpecificationSemantics sourceCanonical (interpretedSemantics target)))
 
 originalSpecificationSourceSemantics :: InterpretedValue -> ValueSemantics
 originalSpecificationSourceSemantics value =

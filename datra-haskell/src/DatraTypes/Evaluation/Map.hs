@@ -130,26 +130,28 @@ makeProductMap productForm preserveSingleton pageCount values productFederation 
       fmap assembleMember
         (foldr (productInhabitation (:)) (UniqueInhabitant [])
           (map interpretedValueInhabitation values))
-    totality
-      | isTotal = TotalInterpretedMap
-      | SequentialProduct <- productForm = NonTotalInterpretedMap productInhab
-      | otherwise = NonTotalInterpretedMap UnknownInhabitation
+    productValueForm = case productForm of
+      SequentialProduct -> SequentialMapForm values
+      ExpansionProduct ->
+        case values of
+          [left, right] -> ExpansionMapForm left right
+          _ -> MapForm (foldMap decideClosedPublicResultContract values)
+    inhabitation = case productForm of
+      SequentialProduct -> productInhab
+      ExpansionProduct -> UnknownInhabitation
     value =
-      maybe id withDependentDeclarationFamily family
-        (makeFederationMapValue
-          (case productForm of
-            SequentialProduct -> SequentialMapForm values
-            ExpansionProduct ->
-              case values of
-                [left, right] -> ExpansionMapForm left right
-                _ -> MapForm (foldMap decideClosedPublicResultContract values))
-          NoInsertion
-          valueMap
-          federation
-          totality
-          DefinedInterpretedMapLength
-          MapOrderedView
-          semantics)
+      maybe id withDependentDeclarationFamily family $
+        if isTotal
+          then makeTotalAtlasMapValue productValueForm NoInsertion valueMap semantics
+          else makeFederationMapValue
+            productValueForm
+            NoInsertion
+            valueMap
+            federation
+            inhabitation
+            DefinedInterpretedMapLength
+            MapOrderedView
+            semantics
 
 concatenateValues
   :: InterpretedValue
@@ -272,21 +274,28 @@ concatenateProjectedValues left right = do
           (\l r -> either (const Nothing) Just (concatenateValues l r))
           (interpretedValueInhabitation left)
           (interpretedValueInhabitation right)
-      resultTotality
-        | resultIsTotal = TotalInterpretedMap
-        | maybe False (const True) normalizedRanges =
-            NonTotalInterpretedMap UnknownInhabitation
-        | otherwise = NonTotalInterpretedMap concatenatedInhab
-      result =
-        makeFederationMapValue
-          form
-          insertionCapability
-          resultMap
-          federation
-          resultTotality
-          lengthCapability
-          MapOrderedView
-          finalSemantics
+      resultInhabitation
+        | maybe False (const True) normalizedRanges = UnknownInhabitation
+        | otherwise = concatenatedInhab
+      result
+        | resultIsTotal =
+            makeTotalMapValue
+              form
+              insertionCapability
+              resultMap
+              lengthCapability
+              MapOrderedView
+              finalSemantics
+        | otherwise =
+            makeFederationMapValue
+              form
+              insertionCapability
+              resultMap
+              federation
+              resultInhabitation
+              lengthCapability
+              MapOrderedView
+              finalSemantics
       concatenatedFamily =
         appendDependentDeclarationFamilies
           [ interpretedDependentDeclarationFamily left

@@ -59,7 +59,6 @@ module Evaluation.Identifier
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression
       ( PrimitiveAtlasMapFederation
-      , SingletonAtlasMapFederation
       )
   )
 import Data.List.NonEmpty (NonEmpty (..))
@@ -392,23 +391,30 @@ makeDependentArgumentTypeValue
 makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
   maybe base (`withDependentDeclarationFamily` base) family
   where
-    base =
-      makeFederationMapValue
-        (DependentArgumentTypeForm evaluated)
-        NoInsertion
-        valueMap
-        (if isTotal
-          then SingletonAtlasMapFederation valueMap
-          else PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
-        (if isTotal
-          then TotalInterpretedMap
-          else NonTotalInterpretedMap nonTotalInhabitation)
-        DefinedInterpretedMapLength
-        NoOrderedView
-        (DependentArgumentTypeSemantics
-          (evaluatedIdentifierIdentity evaluated)
-          (interpretedSemantics underlying)
-          isTotal)
+    base
+      | isTotal =
+          makeTotalMapValue
+            (DependentArgumentTypeForm evaluated)
+            NoInsertion
+            valueMap
+            DefinedInterpretedMapLength
+            NoOrderedView
+            semantics
+      | otherwise =
+          makeFederationMapValue
+            (DependentArgumentTypeForm evaluated)
+            NoInsertion
+            valueMap
+            (PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
+            nonTotalInhabitation
+            DefinedInterpretedMapLength
+            NoOrderedView
+            semantics
+    semantics =
+      DependentArgumentTypeSemantics
+        (evaluatedIdentifierIdentity evaluated)
+        (interpretedSemantics underlying)
+        isTotal
     nonTotalInhabitation = case nameRule of
       FixedIdentifierNames names ->
         productInhabitation

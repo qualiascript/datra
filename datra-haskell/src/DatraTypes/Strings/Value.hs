@@ -29,9 +29,6 @@ module DatraTypes.Strings.Value
   , emptyIdentifierError
   ) where
 
-import AtlasMapFederationExpression
-  ( AtlasMapFederationExpression (SingletonAtlasMapFederation)
-  )
 import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression, nonEmptyStringExpression)
 import DatraOrdinal

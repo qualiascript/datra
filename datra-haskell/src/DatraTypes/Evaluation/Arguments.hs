@@ -86,21 +86,31 @@ makeArgumentativeMapPreservingSingleton originalMembers = do
     | choices <- sequence (map argumentAlternatives members)
     , ordering <- permutations choices
     ]
+  let semantics = ArgumentativeMapSemantics
+        (all totalPage members) (map interpretedSemantics members)
+      value
+        | interpretedValueHasTotalMap union =
+            makeTotalMapValue
+              (ArgumentativeMapForm members union)
+              NoInsertion
+              (interpretedMap union)
+              DefinedInterpretedMapLength
+              NoOrderedView
+              semantics
+        | otherwise =
+            makeFederationMapValue
+              (ArgumentativeMapForm members union)
+              NoInsertion
+              (interpretedMap union)
+              (interpretedAtlasMapFederation union)
+              (interpretedValueInhabitation union)
+              DefinedInterpretedMapLength
+              NoOrderedView
+              semantics
   pure
     (maybe id withDependentDeclarationFamily
       (appendDependentDeclarationFamilies (map interpretedDependentDeclarationFamily members))
-      (makeFederationMapValue
-        (ArgumentativeMapForm members union)
-        NoInsertion
-        (interpretedMap union)
-        (interpretedAtlasMapFederation union)
-        (if interpretedValueHasTotalMap union
-          then TotalInterpretedMap
-          else NonTotalInterpretedMap (interpretedValueInhabitation union))
-        DefinedInterpretedMapLength
-        NoOrderedView
-        (ArgumentativeMapSemantics
-          (all totalPage members) (map interpretedSemantics members))))
+      value)
   where
     members = concatMap flattenFiniteConcatenation originalMembers
     totalPage member =

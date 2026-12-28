@@ -378,22 +378,37 @@ finishStaticAccess mapValue selected source selectionRanges =
             selectionRanges)
       maybe (finishAccess mapValue selected) Right result
 
+accessMapResult
+  :: Bool
+  -> ValueForm
+  -> InsertionCapability
+  -> InterpretedMap
+  -> ValueSemantics
+  -> InterpretedValue
+accessMapResult True form capability resultMap semantics =
+  makeTotalAtlasMapValue form capability resultMap semantics
+accessMapResult False form capability resultMap semantics =
+  makeFederationMapValue
+    form
+    capability
+    resultMap
+    (SingletonAtlasMapFederation resultMap)
+    UnknownInhabitation
+    DefinedInterpretedMapLength
+    MapOrderedView
+    semantics
+
 formulationAccessResult
   :: Bool
   -> InterpretedMap
   -> FormulationLevel
   -> InterpretedValue
 formulationAccessResult sourceIsTotal selected level =
-  makeFederationMapValue
+  accessMapResult
+    sourceIsTotal
     (valueSourceForm template)
     (interpretedInsertionCapability template)
     resultMap
-    (SingletonAtlasMapFederation resultMap)
-    (if sourceIsTotal
-      then TotalInterpretedMap
-      else NonTotalInterpretedMap UnknownInhabitation)
-    DefinedInterpretedMapLength
-    MapOrderedView
     semantics
   where
     template = makeFormulation level
@@ -421,16 +436,11 @@ finishAccess mapValue selected = do
               values
           Nothing -> fallbackResult
       fallbackResult =
-        makeFederationMapValue
+        accessMapResult
+          (hasTotalAtlasMap mapValue)
           (MapForm (lazyOrderContract (interpretedMapFinalOrderType selected)))
           NoInsertion
           selected
-          (SingletonAtlasMapFederation selected)
-          (if hasTotalAtlasMap mapValue
-            then TotalInterpretedMap
-            else NonTotalInterpretedMap UnknownInhabitation)
-          DefinedInterpretedMapLength
-          MapOrderedView
           semantics
   pure ordinaryResult
   where
@@ -471,19 +481,13 @@ rangeAccessResult sourceIsTotal selected describedRanges = do
                 _ -> RangeConcatenationSemantics descriptions
             )
   pure . Just $
-    makeFederationMapValue
+    accessMapResult
+      sourceIsTotal
       rangeForm
       resultCapability
-      resultMap
-      (SingletonAtlasMapFederation resultMap)
-      (if sourceIsTotal
-        then TotalInterpretedMap
-        else NonTotalInterpretedMap UnknownInhabitation)
-      DefinedInterpretedMapLength
-      MapOrderedView
+      (selected { interpretedMapComponents = [semantics] })
       semantics
   where
-    resultMap = selected { interpretedMapComponents = [semantics] }
     descriptions = map describedRangeDescription describedRanges
     makeRange described =
       RangeEvaluation.makeEvaluatedRangeAtWithPolicy
