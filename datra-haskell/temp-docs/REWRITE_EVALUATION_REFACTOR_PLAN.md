@@ -2,7 +2,7 @@
 
 This document specifies the architectural guardrails, open baseline test failures, and upcoming PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
-- **Part 2 (`PR 2A` – `PR 2B`)**: Singleton-RHS rule flip (`a : b` rejects singleton `b`; `a := b` for singletons, `PR 2A`, provisional), and **standalone declaration unification** (`DependentDeclaration` with expression-typed optional identifier heads, regular bidirectional `it`, `def`-guarded typed block declarations, uniform subtype-based shadowing consistency, and sum-typed scope/value cleanup, `PR 2B`).
+- **Part 2 (`PR 2A` – `PR 2B`)**: Singleton-RHS rule flip (`a : b` rejects `CardSingleton _` with `SingletonTypeAnnotation`; `a := b` accepts both singletons and non-singletons, unified `Evaluation.Cardinality` & `captureSlotParts`, `PR 2A`), and **standalone declaration unification** (`DependentDeclaration` with expression-typed optional identifier heads, regular bidirectional `it`, `def`-guarded typed block declarations, uniform subtype-based shadowing consistency, and sum-typed scope/value cleanup, `PR 2B`).
 - **Part 3 (`PR 3A` – `PR 3C`)**: Generic scoping, `Map`-backed overload/binding tables & `^T` protection (`PR 3A`), lean `ClosureContext` removing `ClosureSelf`, `DefinitionReference`, and `selfRecursive` (`PR 3B`), and shared AST/scope authorities for `Inverse` & `Recursion` (`PR 3C`).
 - **Part 4 (`PR 4A` – `PR 4C`)**: Unified `EvalM`, acyclic `Declaration`/`Function`/`Scope` splits & `ScopeProtection` cleanup (`PR 4A`), per-scope lazy `DeclarationEvaluationMemo` (`PR 4B`, Issue 3), and unified parse/rewrite pipeline (`Interpreting/Rewrite.hs`) & outer IO/CLI monads (`PR 4C`).
 
@@ -112,10 +112,17 @@ Every PR must preserve the following invariants and boundaries:
 
 ## Part 2 — Singleton-RHS Rule Flip & Standalone Declaration Unification
 
-### PR 2A — Singleton-RHS Rule Flip (`a : b` vs. `a := b`) *(Provisional)*
-- Built directly on `Evaluation.Cardinality.Witness`:
-  - `a : b` fails iff `b` is a singleton (`CardSingleton _`), requiring `a := b` for singleton RHS values (confirm exact diagnostic before coding).
-  - `a := b` binds singleton values (kept as its own isolated PR before AST unification so stdlib and test updates stay easy to review).
+### PR 2A — Singleton-RHS Rule Flip (`a : b` vs. `a := b`)
+- **Single cardinality-guard authority (`Evaluation.Cardinality`, `Evaluation.Error`, `Diagnostics.Locales`)**:
+  - Add `SingletonTypeAnnotation` to `InterpretingError` with localized English and Romanian messages explaining that a singleton RHS must use `:=` instead of `:`.
+  - Complete `valueCardinalityWitness` for concrete non-map singletons (`ExpressionBlockForm _`, `DeclarationExpressionForm _`, `FunctionForm fn | functionIsValue fn`, and fixed-name `DependentArgumentTypeForm` × underlying cardinality), add `requireNonSingletonTypeAnnotation :: InterpretedValue -> Either InterpretingError ()`, **delete `interpretedTypeIsTotal`** (`Value.hs`, `DatraTypes.hs`), and route `Evaluation.Overload.completeSlot` through `valueCardinalityWitness` (`CardSingleton witness -> Right witness`).
+- **Uniform enforcement across all `a : b` / `a := v` evaluation sites**:
+  - Parameterize `app/Evaluation/Identifier.hs:interpretDependentArgumentName` with `DependentBindingKind` (`TypedBinding | ValueBinding`), enforcing `requireNonSingletonTypeAnnotation` inside `runProtected2` on the unwrapped `actualAnnotation` for `TypedBinding` (covering both static and `it`-dependent heads, as well as `^T` generic parameters when instantiated).
+  - In `app/Evaluation/Expression.hs`: `a : T` uses `TypedBinding`; `a := v` (`MapSpecification v (DependentArgument name Nothing)`) uses `ValueBinding` returning the named value directly (accepting both singletons and federations); bare `a : T := v` (`MapSpecification v (DependentArgument name (Just T))` with unnamed `v`) evaluates `T` via `TypedBinding` and binds `v` with `name` before specification (keeping `v ~> (a : T)` with `SyntaxBoundary` refuted).
+  - In `src/DatraTypes/Evaluation/FunctionArguments.hs`: preserve `:` (`DependentArgument name (Just ann)`) vs `:=` (`MapSpecification given (DependentArgument name Nothing)`) instead of disguising `a := v` as `a : v`.
+  - Unify capture-slot destructuring in `DatraLanguage.Scoping.captureSlotParts` with `DependentSlotKind (TypedCaptureSlot | ValueCaptureSlot)`, recognizing both `%(x : T)` and `%(x := v)` across `declarationCaptureHeads`, `StringInterpolation.captureDescriptor`, and `Evaluation.Declaration.Branch.prepareDependentSlotWith` (enforcing `requireNonSingletonTypeAnnotation` on `TypedCaptureSlot`).
+- **Bundled libraries & tests**:
+  - Flip concrete singletons in `libs/std.datra` (`False := 0`, `True := 1`, `Nothing? := ()`, `Just := T`; keeping `Args`'s `$"arg%(_i)"? : T` on `:`) and `libs/numbers.datra` (`next := this remaining[0; 1..]`), migrate singleton-RHS `:` test fixtures, and add positive/negative `SingletonTypeAnnotation` regression tests.
 
 ### PR 2B — Standalone Declaration Unification (`DependentDeclaration`, Optional Identifier-Expression Heads, Regular Bidirectional `it`, `def`-Guarded Typed Blocks & Subtype Shadowing)
 - **Unified AST (`src/DatraLanguage/AST.hs`, `DependentDeclaration.hs`, `Identifier.hs`)**:
@@ -305,8 +312,8 @@ Every PR must preserve the following invariants and boundaries:
 
 ## Regression Tests & PR Checklist
 
-- [ ] **PR 2A — Singleton-RHS Rule Flip (`a : b` vs. `a := b`)** *(provisional)*
-  - `a : b` rejects singleton `b` (`a : 1`, `a : "x"`, `a : 0..0`) and accepts non-singleton `b` (`a : Nat`, `a : 0..1`); `a := b` accepts singleton `b`.
+- [ ] **PR 2A — Singleton-RHS Rule Flip (`a : b` vs. `a := b`)**
+  - `a : b` rejects `CardSingleton _` (`a : 1`, `a : "x"`, `a : ()`, `a : from 0 to 0`, `a : (do yield 1)`, `a : ((x : Nat -> Int) (do yield x))`, `a? : 1`, `(a : 1 -> Any)`, `%(x : range_0_0)`, `$"p_%(it)" : 0`) with `SingletonTypeAnnotation` (English/Romanian diagnostics) and accepts non-singletons (`Nat`, `0 | 1`, `Never`, `range 0 to 0`, `Nat -> Int`, `Any`); `a := b` accepts both singletons and non-singletons (`False := 0`, `Nothing? := ()`, `Just 7`, `Just Int`, `x := Nat`, `(a := 1 -> Any)`, `%(x := range_0_0)`); `interpretedTypeIsTotal` deleted in favor of `valueCardinalityWitness`.
 - [ ] **PR 2B — Standalone Declaration Unification (`DependentDeclaration`, Optional Identifier-Expression Heads, Regular Bidirectional `it`, `def`-Guarded Typed Blocks & Subtype Shadowing)**
   - Unified `DeclarationExpression` (`DependentDeclarationBody`: `DeclaredType | DeclaredValue | DeclaredTypedValue`) with ordinary `Expression` optional identifier heads (`$"a"`, `$"a"?`, `LiteralTemplate`, dynamic `(opt) : T`); `IdentifierExpression.hs`, `GenericArgument.genericArgumentOptional`, `expressionContextualItUsage`, `IdentifierNameRule`, `AssignmentSpecification`/`AssignmentSemantics`/`CanonicalAssignment`/`assignIdentifierValues`, `EvaluatedDependentDeclaration`, and post-hoc `EvaluatedFunction`/`EvaluatedDependentSum` mutators deleted; `BlockDeclarationModifiers` & sum-typed `DependentDeclarationBinding` enforce modifier/annotation/binding invariants at compile time; `declarationContainerSpec` plugs into `SyntaxRewriting/Containers.hs` with zero stack-engine changes.
   - Regular bidirectional `it` & `declarationContainerSpec` regressions:
