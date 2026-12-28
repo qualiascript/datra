@@ -590,16 +590,15 @@ rawEither left right =
       , interpretedDependentDeclarationFamily right
       ]
     base =
-      withInterpretedInhabitation
-        (unionInhabitation decideValueEquality
-          (interpretedValueInhabitation left)
-          (interpretedValueInhabitation right))
-        (makeInterpretedValue
-          (composedStructuralDatraType (map interpretedDatraType [left, right]))
-          (EitherForm alternatives)
-          NoInsertion
-          emptyInterpretedMap
-          (PrimitiveAtlasMapFederation (EitherAtlasMapFederation alternatives))
-          NonTotalInterpretedMap
-          DefinedInterpretedMapLength
-          (EitherSemantics (interpretedSemantics left) (interpretedSemantics right)))
+      makeFederationMapValue
+        (composedStructuralDatraType (map interpretedDatraType [left, right]))
+        (EitherForm alternatives)
+        NoInsertion
+        emptyInterpretedMap
+        (PrimitiveAtlasMapFederation (EitherAtlasMapFederation alternatives))
+        (NonTotalInterpretedMap
+          (unionInhabitation decideValueEquality
+            (interpretedValueInhabitation left)
+            (interpretedValueInhabitation right)))
+        DefinedInterpretedMapLength
+        (EitherSemantics (interpretedSemantics left) (interpretedSemantics right))

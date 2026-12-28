@@ -13,7 +13,7 @@ module DatraLanguage.Scoping
   , declarationCaptureNames
   , declarationCaptureHeads
   , DependentBindingKind (..)
-  , captureSlotParts
+  , captureSlotHead
   , dependentArgumentParts
   , domainGenericStaticNames
   , domainParameterNames
@@ -107,17 +107,15 @@ data DependentBindingKind
   | ValueBinding
   deriving (Eq, Ord, Show)
 
--- | Single authority for recognizing a named capture slot (@%(name : T)@ or
+-- | Syntactic identifier head of a named capture slot (@%(name : T)@ or
 -- @%(name := v)@) inside a declaration head template.
-captureSlotParts
+captureSlotHead
   :: Expression
-  -> Maybe (IdentifierExpression Expression, DependentBindingKind, Expression)
-captureSlotParts (SyntaxBoundary inner) = captureSlotParts inner
-captureSlotParts expressionValue = case dependentArgumentExpression expressionValue of
-  Just (nameExpression, Just annotation, Nothing) ->
-    Just (nameExpression, TypedBinding, annotation)
-  Just (nameExpression, Nothing, Just value) ->
-    Just (nameExpression, ValueBinding, value)
+  -> Maybe (IdentifierExpression Expression)
+captureSlotHead (SyntaxBoundary inner) = captureSlotHead inner
+captureSlotHead expressionValue = case dependentArgumentExpression expressionValue of
+  Just (nameExpression, Just _, Nothing) -> Just nameExpression
+  Just (nameExpression, Nothing, Just _) -> Just nameExpression
   _ -> Nothing
 
 -- | Raw identifier head expressions of every named capture slot (@%(name : T)@
@@ -130,7 +128,7 @@ declarationCaptureHeads headExpression = nub
   [ nameExpression
   | template <- identifierExpressionBranches headExpression
   , TemplateInterpolation value <- NonEmpty.toList template
-  , Just (nameExpression, _, _) <- [captureSlotParts value]
+  , Just nameExpression <- [captureSlotHead value]
   ]
 
 -- | Decompose a dependent-argument parameter expression (including optional

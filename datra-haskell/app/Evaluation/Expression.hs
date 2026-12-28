@@ -21,6 +21,7 @@ module Evaluation.Expression
 
 import Control.Monad (foldM)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (isJust)
 import DatraTypes.Evaluation
 import DatraTypes.Scope
 import Evaluation.Declaration hiding (evaluateSingletonDeclarationValue)

@@ -21,7 +21,7 @@ coalizeValue value = case exactValueForm value of
   Just (NonEmptyStringForm _) -> value
   Just (StringFederationForm _) -> value
   _ -> preserveViews
-    (makeInterpretedValue
+    (makeFederationMapValue
       (interpretedDatraType value)
       (CoalizationForm value)
       (interpretedInsertionCapability value)
@@ -38,11 +38,10 @@ coalizeValue value = case exactValueForm value of
       }
     totality
       | interpretedValueHasTotalMap value = TotalInterpretedMap
-      | otherwise = NonTotalInterpretedMap
+      | otherwise = NonTotalInterpretedMap (coalizeValue <$> interpretedValueInhabitation value)
     preserveViews coalized =
-      withInterpretedInhabitation (coalizeValue <$> interpretedValueInhabitation value)
-        (maybe id withDependentDeclarationFamily (interpretedDependentDeclarationFamily value)
-          (maybe id withOrderedAtlasMapValues (orderedAtlasMapView value) coalized))
+      maybe id withDependentDeclarationFamily (interpretedDependentDeclarationFamily value)
+        (maybe id withOrderedAtlasMapValues (orderedAtlasMapView value) coalized)
 
 -- | Materialize the boundary previously inferred by canonical rendering: a
 -- map-valued member whose page reaches the surrounding page must be coalized

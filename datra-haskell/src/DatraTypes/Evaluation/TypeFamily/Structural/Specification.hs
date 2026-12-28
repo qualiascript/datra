@@ -26,6 +26,7 @@ import DatraTypes.Strings.Internal.Lang
   )
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import Evaluation.Identifier (identifierTypeValue)
+import Evaluation.Inhabitation (FederationInhabitation (UnknownInhabitation))
 import Evaluation.Map (concatenateValues)
 import Evaluation.Namespace
   ( singletonNamedNamespace
@@ -152,14 +153,14 @@ specifyFamily specify source branches target = do
     (maybe id withDependentDeclarationFamily family
       (withValueSpecification
         (FederationSpecification source target specified)
-        (makeInterpretedValue
+        (makeFederationMapValue
           (composedStructuralDatraType
             (map interpretedDatraType [source, target]))
           (valueSourceForm source)
           NoInsertion
           emptyInterpretedMap
           (interpretedAtlasMapFederation target)
-          NonTotalInterpretedMap
+          (NonTotalInterpretedMap UnknownInhabitation)
           DefinedInterpretedMapLength
           (SpecificationSemantics
             (interpretedSemantics source) (interpretedSemantics target)))))
@@ -222,14 +223,14 @@ assignIdentifierValues
         (withDependentDeclarationFamily assignmentFamily
           (withValueSpecification
             (AssignmentSpecification specification)
-            (makeInterpretedValue
+            (makeFederationMapValue
               (composedStructuralDatraType
                 (map interpretedDatraType [typeAnnotation, givenValue]))
               (valueSourceForm (evaluatedSpecificationSourceValue specification))
               NoInsertion
               (interpretedMap specified)
               (interpretedAtlasMapFederation specified)
-              NonTotalInterpretedMap
+              (NonTotalInterpretedMap UnknownInhabitation)
               DefinedInterpretedMapLength
               (AssignmentSemantics
                 names
@@ -360,14 +361,14 @@ specifiedValue specify sourceValue totalSource sourceCanonical target member =
           , evaluatedSpecificationTarget = target
           , evaluatedSpecificationMember = member
           })
-      (makeInterpretedValue
+      (makeFederationMapValue
         (composedStructuralDatraType
           (map interpretedDatraType [sourceValue, target]))
         (valueSourceForm sourceValue)
         NoInsertion
         (interpretedTotalAtlasMapUnderlying totalSource)
         (interpretedAtlasMapFederation target)
-        NonTotalInterpretedMap
+        (NonTotalInterpretedMap UnknownInhabitation)
         DefinedInterpretedMapLength
         (SpecificationSemantics sourceCanonical (interpretedSemantics target))))
 

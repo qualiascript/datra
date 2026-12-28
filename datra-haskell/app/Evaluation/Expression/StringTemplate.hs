@@ -17,10 +17,7 @@ import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression.Protected (checkedResult, contextuallySpecify)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Protection (runProtectedOperationWithContract)
-import StringInterpolation
-  ( captureDescriptor
-  , dependentSlotName
-  )
+import StringInterpolation (captureSlotHead)
 
 evaluateStringTemplate
   :: ScopeActivation
@@ -54,7 +51,7 @@ evaluateStringTemplate protection interpret body =
       Right (maybe (capturePart expression value) Strings.TemplateLiteralPiece (Strings.constantStringValue value))
 
     capturePart expression value =
-      case dependentSlotName (captureDescriptor expression) of
+      case captureSlotHead expression of
         Just _
           | Just underlying <- identifierUnderlyingValue value ->
               Strings.TemplateCapturePiece value underlying

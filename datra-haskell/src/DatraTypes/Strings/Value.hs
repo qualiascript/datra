@@ -73,14 +73,12 @@ import SuperEllipsisInsertion
 emptyMapValue :: InterpretedValue
 emptyMapValue =
   withDependentDeclarationFamily emptyDependentDeclarationFamily
-    (withOrderedAtlasMapView
-      (makeSingletonInterpretedValue
-        structuralDatraType
-        (SequentialMapForm [])
-        NoInsertion
-        emptyInterpretedMap
-        TotalInterpretedMap
-        (MapSemantics emptyAtlasPages [])))
+    (makeTotalAtlasMapValue
+      structuralDatraType
+      (SequentialMapForm [])
+      NoInsertion
+      emptyInterpretedMap
+      (MapSemantics emptyAtlasPages []))
 
 -- | Empty string (@""@): identical to @()@ ('emptyMapValue').
 emptyStringValue :: InterpretedValue
@@ -111,14 +109,12 @@ nonEmptyStringValue text = value
               (Right . ordinalSequenceValueAt finalValues)
               [semantics]
     value =
-      withOrderedAtlasMapView
-        (makeSingletonInterpretedValue
-          structuralDatraType
-          (NonEmptyStringForm text)
-          NoInsertion
-          valueMap
-          TotalInterpretedMap
-          semantics)
+      makeTotalAtlasMapValue
+        structuralDatraType
+        (NonEmptyStringForm text)
+        NoInsertion
+        valueMap
+        semantics
 
 maybeStringValue :: Maybe NonEmptyDatraString -> InterpretedValue
 maybeStringValue = maybe emptyStringValue nonEmptyStringValue
@@ -165,17 +161,11 @@ valueNonEmptyString value = case valueString value of
 -- | First-class evaluated string federation value backed by exact 'StringLang'.
 stringFederationValue :: StringLang -> InterpretedValue
 stringFederationValue lang =
-  withInterpretedInhabitation
+  makeOpaqueFederationValue
+    structuralDatraType
+    (StringFederationForm lang)
     (maybeStringValue <$> langInhabitation lang)
-    (makeInterpretedValue
-      structuralDatraType
-      (StringFederationForm lang)
-      NoInsertion
-      emptyInterpretedMap
-      (SingletonAtlasMapFederation emptyInterpretedMap)
-      NonTotalInterpretedMap
-      IndeterminateInterpretedMapLength
-      (StringFederationSemantics lang))
+    (StringFederationSemantics lang)
 
 -- | Canonical materialization of any 'StringLang' into its tightest
 -- 'InterpretedValue' (@Never@, @""@, concrete @NonEmptyStringForm@, or

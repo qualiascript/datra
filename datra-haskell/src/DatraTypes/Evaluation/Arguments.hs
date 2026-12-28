@@ -87,21 +87,21 @@ makeArgumentativeMapPreservingSingleton originalMembers = do
     , ordering <- permutations choices
     ]
   pure
-    (withInterpretedInhabitation (interpretedValueInhabitation union)
-      (maybe id withDependentDeclarationFamily
-        (appendDependentDeclarationFamilies (map interpretedDependentDeclarationFamily members))
-        (makeInterpretedValue
-          (composedStructuralDatraType
-            (map interpretedDatraType members))
-          (ArgumentativeMapForm members union)
-          NoInsertion
-          (interpretedMap union)
-          (interpretedAtlasMapFederation union)
-          (if interpretedValueHasTotalMap union
-            then TotalInterpretedMap else NonTotalInterpretedMap)
-          DefinedInterpretedMapLength
-          (ArgumentativeMapSemantics
-            (all totalPage members) (map interpretedSemantics members)))))
+    (maybe id withDependentDeclarationFamily
+      (appendDependentDeclarationFamilies (map interpretedDependentDeclarationFamily members))
+      (makeFederationMapValue
+        (composedStructuralDatraType
+          (map interpretedDatraType members))
+        (ArgumentativeMapForm members union)
+        NoInsertion
+        (interpretedMap union)
+        (interpretedAtlasMapFederation union)
+        (if interpretedValueHasTotalMap union
+          then TotalInterpretedMap
+          else NonTotalInterpretedMap (interpretedValueInhabitation union))
+        DefinedInterpretedMapLength
+        (ArgumentativeMapSemantics
+          (all totalPage members) (map interpretedSemantics members))))
   where
     members = concatMap flattenFiniteConcatenation originalMembers
     totalPage member =

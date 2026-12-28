@@ -75,7 +75,6 @@ import DatraTypes.Strings.Internal.Lang
   , nonEmptyLangInhabitation
   , nonEmptyLangIsSubset
   , nonEmptyLangLiteral
-  , nonEmptyLangLiteral
   , nonEmptyLangMember
   , nonEmptyLangOverlapWitness
   , nonEmptyLangRepresentative
@@ -176,17 +175,11 @@ makeIdentifierFederationValue nonEmptyLang =
   case nonEmptyLangSingleLiteral nonEmptyLang of
     Just literal -> makeIdentifierExpression literal
     Nothing ->
-      withInterpretedInhabitation
+      makeOpaqueFederationValue
+        structuralDatraType
+        (IdentifierFederationForm nonEmptyLang)
         (makeIdentifierExpression <$> nonEmptyLangInhabitation nonEmptyLang)
-        (makeInterpretedValue
-          structuralDatraType
-          (IdentifierFederationForm nonEmptyLang)
-          NoInsertion
-          emptyInterpretedMap
-          (SingletonAtlasMapFederation emptyInterpretedMap)
-          NonTotalInterpretedMap
-          IndeterminateInterpretedMapLength
-          (IdentifierFederationSemantics nonEmptyLang))
+        (IdentifierFederationSemantics nonEmptyLang)
 
 makeIdentifierExpressionFromString :: String -> Either InterpretingError InterpretedValue
 makeIdentifierExpressionFromString =
@@ -416,21 +409,22 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
   maybe base (`withDependentDeclarationFamily` base) family
   where
     base =
-      (if isTotal then id else withInterpretedInhabitation nonTotalInhabitation)
-        (makeInterpretedValue
-          structuralDatraType
-          (DependentArgumentTypeForm evaluated)
-          NoInsertion
-          valueMap
-          (if isTotal
-            then SingletonAtlasMapFederation valueMap
-            else PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
-          (if isTotal then TotalInterpretedMap else NonTotalInterpretedMap)
-          DefinedInterpretedMapLength
-          (DependentArgumentTypeSemantics
-            (evaluatedIdentifierIdentity evaluated)
-            (interpretedSemantics underlying)
-            isTotal))
+      makeFederationMapValue
+        structuralDatraType
+        (DependentArgumentTypeForm evaluated)
+        NoInsertion
+        valueMap
+        (if isTotal
+          then SingletonAtlasMapFederation valueMap
+          else PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
+        (if isTotal
+          then TotalInterpretedMap
+          else NonTotalInterpretedMap nonTotalInhabitation)
+        DefinedInterpretedMapLength
+        (DependentArgumentTypeSemantics
+          (evaluatedIdentifierIdentity evaluated)
+          (interpretedSemantics underlying)
+          isTotal)
     nonTotalInhabitation = case nameRule of
       FixedIdentifierNames names ->
         productInhabitation

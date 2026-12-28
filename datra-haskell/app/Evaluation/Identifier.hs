@@ -1,11 +1,10 @@
 module Evaluation.Identifier
   ( DependentBindingKind (..)
-  , DependentAnnotation (..)
-  , validateDependentAnnotation
   , interpretIdentifierExpression
   , interpretDependentArgumentName
   ) where
 
+import Control.Monad (when)
 import DatraLanguage.AST
 import DatraLanguage.Scoping
   ( DependentBindingKind (..)
@@ -14,26 +13,6 @@ import DatraLanguage.Scoping
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
 import Evaluation.Scope.Protection (runProtected2)
-
--- | Validated RHS of a dependent identifier binding: a @:@ type annotation
--- carries an opaque 'NonSingletonType' witness, whereas @:=@ accepts any
--- evaluated value.
-data DependentAnnotation
-  = TypedAnnotation !NonSingletonType
-  | ValueAnnotation !InterpretedValue
-
-dependentAnnotationValue :: DependentAnnotation -> InterpretedValue
-dependentAnnotationValue (TypedAnnotation witness) = nonSingletonTypeValue witness
-dependentAnnotationValue (ValueAnnotation value) = value
-
-validateDependentAnnotation
-  :: DependentBindingKind
-  -> InterpretedValue
-  -> Either InterpretingError DependentAnnotation
-validateDependentAnnotation TypedBinding value =
-  TypedAnnotation <$> requireNonSingletonTypeAnnotation value
-validateDependentAnnotation ValueBinding value =
-  Right (ValueAnnotation value)
 
 -- | Single authority for evaluating @$expr@ into a strictly nonempty
 -- identifier expression or identifier federation.
@@ -60,13 +39,15 @@ interpretDependentArgumentName
   -> Either InterpretingError InterpretedValue
 interpretDependentArgumentName bindingKind protection evaluateStatic evaluateInItScope (IdentifierExpressionBody body) typeAnnotation =
   let (usesIt, hasFreeAmbient) = expressionContextualItUsage body
+      checkAnnotation actualAnnotation =
+        when (bindingKind == TypedBinding) (requireNonSingletonTypeAnnotation actualAnnotation)
   in if not usesIt
     then do
       staticRaw <- evaluateStatic body
       runProtected2 protection staticRaw typeAnnotation $ \actualRaw actualAnnotation -> do
-        validated <- validateDependentAnnotation bindingKind actualAnnotation
+        checkAnnotation actualAnnotation
         evaluated <- identifierValueFromStringValue actualRaw
-        Right (maybe neverValue (`identifierTypeValue` dependentAnnotationValue validated)
+        Right (maybe neverValue (`identifierTypeValue` actualAnnotation)
           (identifierExpressionLang evaluated))
     else do
       let nameFamily supplied =
@@ -76,9 +57,8 @@ interpretDependentArgumentName bindingKind protection evaluateStatic evaluateInI
             | otherwise = Just (normalizeExpression body)
       raw <- evaluateInItScope (Right typeAnnotation) body
       runProtected2 protection raw typeAnnotation $ \actualRaw actualAnnotation -> do
-        validated <- validateDependentAnnotation bindingKind actualAnnotation
+        checkAnnotation actualAnnotation
         evaluated <- identifierValueFromStringValue actualRaw
         case identifierExpressionLang evaluated of
           Nothing -> Right neverValue
-          Just _ -> Right (dependentArgumentTemplateTypeValue identity evaluated nameFamily
-            (dependentAnnotationValue validated))
+          Just _ -> Right (dependentArgumentTemplateTypeValue identity evaluated nameFamily actualAnnotation)

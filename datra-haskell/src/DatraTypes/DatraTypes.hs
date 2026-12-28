@@ -387,6 +387,7 @@ module DatraTypes
   , ArgumentSchema
   , CompiledOrdinarySlot (..)
   , argumentSchemaFromValue
+  , extractSlotFromValue
   , argumentSlotSchema
   , argumentSchemaOrdinarySlots
   , prepareDependentSlot

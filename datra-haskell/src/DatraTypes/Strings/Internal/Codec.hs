@@ -52,6 +52,10 @@ import Evaluation.Numerical
   , integerLimitNameImage
   , integerLimitProjection
   )
+import Evaluation.Inhabitation
+  ( FederationInhabitation (UnknownInhabitation)
+  , sequenceInhabitation
+  )
 import Evaluation.OrdinalIndexedFamily
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
@@ -329,17 +333,20 @@ provedStringTemplateValue template = do
   evidence <- prepareTemplateEvidence template source
   let plan = withCompiledTemplateEvidence evidence template
       carrier = fmap forwardMap source
-      result = makeInterpretedValue
+      carrierOrdered = carrier >>= orderedAtlasMapView
+      inhabitation = maybe UnknownInhabitation
+        (sequenceInhabitation decideValueEquality)
+        carrierOrdered
+      result = makeFederationMapValue
         structuralDatraType
         (StringTemplateForm plan)
         NoInsertion
         (maybe emptyInterpretedMap interpretedMap carrier)
         (SingletonAtlasMapFederation emptyInterpretedMap)
-        NonTotalInterpretedMap
+        (NonTotalInterpretedMap inhabitation)
         IndeterminateInterpretedMapLength
         (StringTemplateSemantics (map segmentSemantics (compiledTemplateSegments plan)))
-  pure (maybe result (withOrderedAtlasMapInhabitation . (`withOrderedAtlasMapValues` result))
-    (carrier >>= orderedAtlasMapView))
+  pure (maybe result (`withOrderedAtlasMapValues` result) carrierOrdered)
   where
     source = either (const Nothing) Just (templateOrdinalFamily template)
     forwardMap family = makeCheckedLazyMapValue

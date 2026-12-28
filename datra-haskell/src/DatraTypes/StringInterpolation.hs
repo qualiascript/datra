@@ -6,14 +6,6 @@ module StringInterpolation
   ( DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..), LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
-  , DependentBindingKind (..)
-  , DependentSlotHeader (..)
-  , DependentSlot
-  , unnamedCaptureSlot
-  , namedCaptureSlot
-  , dependentSlotHeader
-  , dependentSlotTarget
-  , dependentSlotName
   , CaptureSlotTag
   , CaptureSlot
   , captureSlotOrdinal
@@ -25,7 +17,7 @@ module StringInterpolation
   , declarationBranchApplication
   , selectedDeclarationBranchApplication
   , literalExpressionPattern
-  , captureDescriptor
+  , captureSlotHead
   , declarationCaptureHeads
   ) where
 import DatraLanguage.DependentDeclaration
@@ -36,8 +28,7 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchTemplate
   )
 import DatraLanguage.Scoping
-  ( DependentBindingKind (..)
-  , captureSlotParts
+  ( captureSlotHead
   , declarationCaptureHeads
   )
 import Data.List.NonEmpty qualified as NonEmpty
@@ -70,40 +61,6 @@ data LiteralExpressionPatternPart capture
   | LiteralExpressionPatternCapture capture
   deriving (Eq, Show)
 
--- | Header of a declaration interpolation slot: unnamed captures carry no
--- binding kind, while named captures distinguish @:@ (type annotation) from
--- @:=@ (value binding).
-data DependentSlotHeader
-  = UnnamedCaptureSlot
-  | NamedCaptureSlot !(IdentifierExpression Expression) !DependentBindingKind
-  deriving (Eq, Show)
-
--- | Opaque dependency-bearing part of a declaration interpolation.
--- Matching, evaluation, and later argument-schema compilation all consume the
--- same validated slot descriptor rather than rediscovering a binder from
--- rendered text.
-data DependentSlot target = DependentSlot
-  { dependentSlotHeader :: !DependentSlotHeader
-  , dependentSlotTarget :: target
-  }
-  deriving (Eq, Show)
-
-unnamedCaptureSlot :: target -> DependentSlot target
-unnamedCaptureSlot = DependentSlot UnnamedCaptureSlot
-
-namedCaptureSlot
-  :: IdentifierExpression Expression
-  -> DependentBindingKind
-  -> target
-  -> DependentSlot target
-namedCaptureSlot name bindingKind =
-  DependentSlot (NamedCaptureSlot name bindingKind)
-
-dependentSlotName :: DependentSlot target -> Maybe (IdentifierExpression Expression)
-dependentSlotName slot = case dependentSlotHeader slot of
-  UnnamedCaptureSlot -> Nothing
-  NamedCaptureSlot name _ -> Just name
-
 -- | Structural capture slot identity assigned once when compiling a declaration
 -- branch template into its matcher plan. Backed by the shared phantom-tagged
 -- 'SlotIndex' so capture positions cannot be confused with branch or binder
@@ -117,7 +74,7 @@ captureSlotOrdinal = slotOffset
 
 data DeclarativeCapture
   = AnyExpressionCapture
-  | TargetCapture CaptureSlot (DependentSlot Expression)
+  | TargetCapture CaptureSlot Expression
   deriving (Eq, Show)
 
 declarativeCaptureSlot :: DeclarativeCapture -> CaptureSlot
@@ -176,18 +133,10 @@ literalExpressionPattern = LiteralExpressionPattern . go zeroSlot
     go slot (TemplateLiteral literal : rest) =
       LiteralExpressionPatternLiteral (nonEmptyStringToText literal) : go slot rest
     go slot (TemplateInterpolation expressionValue : rest) =
-      let capture = TargetCapture slot (captureDescriptor expressionValue)
+      let capture = TargetCapture slot expressionValue
       in LiteralExpressionPatternCapture capture : go (nextSlot slot) rest
 
 declarationNameSegment
   :: StringTemplateInterpolation Expression -> Either Expression NonEmptyDatraString
 declarationNameSegment (TemplateLiteral literal) = Right literal
 declarationNameSegment (TemplateInterpolation capture) = Left capture
-
-captureDescriptor
-  :: Expression
-  -> DependentSlot Expression
-captureDescriptor value = case captureSlotParts value of
-  Just (nameExpression, bindingKind, target) ->
-    namedCaptureSlot nameExpression bindingKind target
-  Nothing -> unnamedCaptureSlot value

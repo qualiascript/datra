@@ -30,12 +30,11 @@ makeBoolean flag = value
     underlying = makeNatural (booleanNatural flag)
     semantics = BooleanSemantics flag
     value =
-      makeSingletonInterpretedValue
+      makeTotalAtlasMapValue
         structuralDatraType
         (BooleanForm flag)
         NoInsertion
         (interpretedMap underlying)
-        TotalInterpretedMap
         semantics
 
 -- | @Bool@ is definitionally @False := 0 | True := 1@.

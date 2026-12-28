@@ -11,8 +11,11 @@ import DatraOrdinal
   , omegaPower
   , ordinalLT
   )
-import Data.Bifunctor qualified as Bifunctor
+import AtlasMapFederationExpression
+  ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
 import Control.Monad (foldM)
+import Data.Bifunctor qualified as Bifunctor
+import Evaluation.Inhabitation (FederationInhabitation (UnknownInhabitation))
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Error
   ( InterpretingError (..)
@@ -381,13 +384,18 @@ formulationAccessResult
   -> FormulationLevel
   -> InterpretedValue
 formulationAccessResult sourceIsTotal selected level =
-  makeSingletonInterpretedValue
-    (interpretedDatraType template)
-    (valueSourceForm template)
-    (interpretedInsertionCapability template)
-    resultMap
-    (if sourceIsTotal then TotalInterpretedMap else NonTotalInterpretedMap)
-    semantics
+  withOrderedAtlasMapView
+    (makeFederationMapValue
+      (interpretedDatraType template)
+      (valueSourceForm template)
+      (interpretedInsertionCapability template)
+      resultMap
+      (SingletonAtlasMapFederation resultMap)
+      (if sourceIsTotal
+        then TotalInterpretedMap
+        else NonTotalInterpretedMap UnknownInhabitation)
+      DefinedInterpretedMapLength
+      semantics)
   where
     template = makeFormulation level
     semantics = FormulationSemantics level
@@ -414,15 +422,18 @@ finishAccess mapValue selected = do
               values
           Nothing -> fallbackResult
       fallbackResult =
-        makeSingletonInterpretedValue
-          structuralDatraType
-          (MapForm (lazyOrderContract (interpretedMapFinalOrderType selected)))
-          NoInsertion
-          selected
-          (if hasTotalAtlasMap mapValue
-            then TotalInterpretedMap
-            else NonTotalInterpretedMap)
-          semantics
+        withOrderedAtlasMapView
+          (makeFederationMapValue
+            structuralDatraType
+            (MapForm (lazyOrderContract (interpretedMapFinalOrderType selected)))
+            NoInsertion
+            selected
+            (SingletonAtlasMapFederation selected)
+            (if hasTotalAtlasMap mapValue
+              then TotalInterpretedMap
+              else NonTotalInterpretedMap UnknownInhabitation)
+            DefinedInterpretedMapLength
+            semantics)
   pure ordinaryResult
   where
     selectedValueList cardinality =
@@ -462,14 +473,20 @@ rangeAccessResult sourceIsTotal selected describedRanges = do
                 _ -> RangeConcatenationSemantics descriptions
             )
   pure . Just $
-    makeSingletonInterpretedValue
-      structuralDatraType
-      rangeForm
-      resultCapability
-      (selected { interpretedMapComponents = [semantics] })
-      (if sourceIsTotal then TotalInterpretedMap else NonTotalInterpretedMap)
-      semantics
+    withOrderedAtlasMapView
+      (makeFederationMapValue
+        structuralDatraType
+        rangeForm
+        resultCapability
+        resultMap
+        (SingletonAtlasMapFederation resultMap)
+        (if sourceIsTotal
+          then TotalInterpretedMap
+          else NonTotalInterpretedMap UnknownInhabitation)
+        DefinedInterpretedMapLength
+        semantics)
   where
+    resultMap = selected { interpretedMapComponents = [semantics] }
     descriptions = map describedRangeDescription describedRanges
     makeRange described =
       RangeEvaluation.makeEvaluatedRangeAtWithPolicy
