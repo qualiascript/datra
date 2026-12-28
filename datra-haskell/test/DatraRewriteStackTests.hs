@@ -2138,7 +2138,7 @@ testForwardTemplateOptionalSpecSubfederation :: IO ()
 testForwardTemplateOptionalSpecSubfederation = do
   -- 1. Optional name (a? : Tag) vs optional value (Tag?), tested separately.
   (scopeOptName, resOptName) <- rewriteHostFixture
-    [ "rule optNamePresent := tag_opt_name (a : \"one\")"
+    [ "rule optNamePresent := tag_opt_name (a := \"one\")"
     , "rule optNameAbsent := tag_opt_name \"one\""
     , "let rule `tag_opt_name %(a? : Tag)` := \"ok_name\""
     , "let Tag := \"one\" | \"two\""
@@ -2155,7 +2155,7 @@ testForwardTemplateOptionalSpecSubfederation = do
     [ "rule optValPresent := wrap_opt \"one\" end"
     , "rule optValAbsent := wrap_opt (Never?) end"
     , "rule optFragAbsent := wrap_opt_frag end"
-    , "rule namedPresent := tag_named (x : \"one\")"
+    , "rule namedPresent := tag_named (x := \"one\")"
     , "let rule `wrap_opt %(_x : Tag?) end` := \"ok_val\""
     , "let rule `wrap_opt_frag %(_x : Tag)? end` := \"ok_frag\""
     , "let rule `tag_named %(x : Tag)` := x"
@@ -2530,7 +2530,7 @@ testCoupledStdStyleCycleAndUnrelatedWaiter :: IO ()
 testCoupledStdStyleCycleAndUnrelatedWaiter = do
   (scope, res) <- rewriteHostFixture
     [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
-    , "false := (False : 0)"
+    , "false := (False := 0)"
     , "let `from %IntLimit to %IntLimit` := ({origin? : IntLimit; target? : IntLimit} -> ValuedRange) from_body"
     , "let Nat := from 0 to Infinity"
     , "let IntLimit := >< (Nat; $Complement?)"
@@ -2591,7 +2591,7 @@ testCyclicOptionalSpecAndSubfederation = do
     , "let rule `opt_val %(_x : B?) end` := \"ok_val\""
     , "let rule `opt_frag %(_x : B)? end` := \"ok_frag\""
     , "let rule A := opt_name \"seed\""
-    , "let rule NamedA := opt_name (a : \"seed\")"
+    , "let rule NamedA := opt_name (a := \"seed\")"
     , "let rule PresentV := opt_val \"seed\" end"
     , "let rule AbsentV := opt_val (Never?) end"
     , "let rule OmittedFrag := opt_frag end"
@@ -2818,14 +2818,14 @@ testRangeHooksAndCyclicStdBlock = do
       , "rule f_to_inf := from 0 to Infinity"
       , "rule f_down := from 0 down"
       , "rule f_to_neginf := from 0 to (-Infinity)"
-      , "rule f_named := from_fn {origin : 2; target : 5}"
+      , "rule f_named := from_fn {origin := 2; target := 5}"
       , "rule f_dir_var := from 0 dir"
       , "rule r_bounded := range 2 to 5"
       , "rule r_up := range 0 up"
       , "rule r_to_inf := range 0 to Infinity"
       , "rule r_down := range 0 down"
       , "rule r_to_neginf := range 0 to (-Infinity)"
-      , "rule r_named := range_fn {origin : 2; direction : $up}"
+      , "rule r_named := range_fn {origin := 2; direction := $up}"
       ])
     "this"
   rewritten <- either (fail . show) pure rewrittenResult
@@ -3702,6 +3702,12 @@ stackTestType
   -> Either InterpretingError InterpretedValue
 stackTestType _ (StringTemplate body)
   | Just literal <- staticStringTemplate body = Right (Strings.maybeStringValue literal)
+stackTestType scope (DependentArgument (IdentifierExpressionBody nameBody) (Just target)) = do
+  nameVal <- stackTestType scope nameBody
+  targetVal <- stackTestType scope target
+  case Strings.stringLanguageOf nameVal of
+    Just lang -> Right (maybe targetVal (`identifierTypeValue` targetVal) (Strings.nonEmptyStringLang lang))
+    Nothing -> Right targetVal
 stackTestType _ _ = Right anyTypeValue
 
 publishDependentDeclaration :: Expression -> Scope -> Maybe Scope

@@ -845,6 +845,14 @@ testArgumentSchemas = do
       evaluateNatural expression = case expression of
         AST.StringTemplate body
           | Just literal <- AST.staticStringTemplate body -> Right (Strings.maybeStringValue literal)
+        AST.DependentArgument (AST.IdentifierExpressionBody (AST.OptionalType inner)) (Just ann)
+          | ann == naturalExpression -> case inner of
+              AST.StringTemplate body
+                | Just (Just literal) <- AST.staticStringTemplate body ->
+                    let lang = Strings.nonEmptyLangLiteral literal
+                    in Types.requireNonPrivateOptionalName lang
+                        >> Types.eitherValue (Types.identifierTypeValue lang naturalType) naturalType
+              _ -> Left (Types.UnknownIdentifier "unexpected test expression")
         AST.DependentArgument (AST.IdentifierExpressionBody (AST.StringTemplate body)) (Just ann)
           | ann == naturalExpression
           , Just (Just literal) <- AST.staticStringTemplate body ->
