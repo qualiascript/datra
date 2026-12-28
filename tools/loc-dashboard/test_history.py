@@ -71,6 +71,21 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(result['rows'][-1]['churn'], 2)
         self.assertEqual(result['rows'][0]['churn'], 3)
 
+    def test_renaming_docs_and_editing_temp_docs_do_not_affect_metrics(self):
+        root = self.repo / 'datra-haskell'
+        (root / 'docs').rename(root / 'temp-docs')
+        self.commit('Move documentation to temp-docs', days_ago=1)
+        (root / 'temp-docs/a.txt').write_text('updated plan\n')
+        self.commit('Edit the moved documentation')
+
+        result = self.build()
+        self.assertEqual(result['total'], 3)
+        self.assertEqual(result['net_7d'], 0)
+        for row in result['rows'][-2:]:
+            self.assertEqual(row['total_loc'], 3)
+            self.assertEqual(row['net_loc'], 0)
+            self.assertEqual(row['churn'], 0)
+
     def test_churn_counts_replacements_additions_and_removals_on_the_same_day(self):
         self.code.write_text('a\nreplacement\nc\n')
         self.commit('Replace one line')

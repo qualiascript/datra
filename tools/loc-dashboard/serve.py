@@ -16,7 +16,12 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
 
-EXCLUDED = (b'datra-haskell/docs/', b'datra-haskell/src/DatraCore/', b'datra-haskell/test/')
+EXCLUDED = (
+    b'datra-haskell/docs/',
+    b'datra-haskell/temp-docs/',
+    b'datra-haskell/src/DatraCore/',
+    b'datra-haskell/test/',
+)
 HERE = Path(__file__).resolve().parent
 
 def run(args, timeout=180, check=True):
