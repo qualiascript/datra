@@ -464,7 +464,7 @@ valInjectivityTests =
         , testCase "consistent def shadowing preserves canonical declaration behavior" $ do
             base <- stdlibFreeScope
             outerScope <- either (fail . show) pure
-              (evaluateDeclarationScope rootEvaluationIdentity base []
+              (evaluateDeclarationScope rootEvaluationIdentity base
                 [ DependentDeclaration
                     (tplHead [tLit "step ", tCap "x" (ref "Int")])
                     [DeclarationDef]
@@ -708,7 +708,7 @@ stdlibFreeScope = do
         , evaluatedDependentDeclaration "irange_down_m1" irangeDownM1
         ] hostScope
   either (fail . show) pure $
-    evaluateDeclarationScope rootEvaluationIdentity base []
+    evaluateDeclarationScope rootEvaluationIdentity base
       [ declLit "Infinity" (ScopedExpression (ref "Datra") (ref "Infinity"))
       , declLit "IntLimit" (EitherType (ref "Int") (EitherType (ref "Infinity") (Minus (ref "Infinity"))))
       ]

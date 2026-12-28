@@ -112,6 +112,7 @@ import DatraTypes.Evaluation (DeclarationCapture (..))
 import Evaluation.Declaration.Admission (declarationNameEvidenceFor)
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
+  , evaluateDeclarationScope
   , evaluateExpressionInScope
   , executeExpressionBlock
   , executeExpressionInScope
@@ -341,6 +342,8 @@ testTree =
             testWholeCaptureExtentNonMatchAndPositiveControl
         , testCase "comparison expressions evaluate operands concretely and suspend on forward let blockers"
             testComparisonOperandsEvaluatedAndWoken
+        , testCase "ResolutionStack prevents wildcard head self-probing while preserving overlap and missing-name diagnostics"
+            testMutualLetWildcardHeadResolutionAndOverlap
         ]
     ]
 
@@ -1598,9 +1601,9 @@ testNestedHostBlockProvider = do
         (map Just names) (capturedInputNames outer)
       assertEqual "an enclosing provider is retained as a complete group"
         providers (length (evaluatedExpressionBlockProviders outer))
-      completed <- expectRight (executeExpressionBlock caller [] outer)
+      completed <- expectRight (executeExpressionBlock caller outer)
       inner <- expectBlock completed
-      result <- expectRight (executeExpressionBlock caller [] inner)
+      result <- expectRight (executeExpressionBlock caller inner)
       assertEqual "the inner block runs only at its own execution boundary"
         (Right "x") (canonicalValueText result)
     expectBlock value = maybe (fail "expected an expression block") pure
@@ -1635,9 +1638,9 @@ testProviderQualifiedBlock = do
     outer <- expectRight (evaluateExpressionInScope scope expression) >>= expectBlock
     assertEqual "the nested provider is retained once"
       [Just (SimpleIdentifierString "Datra")] (capturedInputNames outer)
-    inner <- expectRight (executeExpressionBlock caller [] outer)
+    inner <- expectRight (executeExpressionBlock caller outer)
       >>= expectBlock
-    completed <- expectRight (executeExpressionBlock caller [] inner)
+    completed <- expectRight (executeExpressionBlock caller inner)
     assertEqual "the capture sees the caller's binding despite a host member with the same name"
       (Right "Expr") (canonicalValueText completed))
     [rewritten, locatedValue decoded]
@@ -1743,9 +1746,9 @@ testQualifiedBranchWithSameHeadOpen = do
       assertEqual "the closure keeps only the opened provider group"
         (0, 1) (length (evaluatedExpressionBlockInputs outer),
           length (evaluatedExpressionBlockProviders outer))
-      inner <- expectRight (executeExpressionBlock hostScope [] outer)
+      inner <- expectRight (executeExpressionBlock hostScope outer)
         >>= expectBlock
-      result <- expectRight (executeExpressionBlock hostScope [] inner)
+      result <- expectRight (executeExpressionBlock hostScope inner)
       assertEqual "the delayed branch uses the already opened provider"
         (Right "\"retained\"") (canonicalValueText result)
     assertFunctionProvider scope expressionValue = do
@@ -1788,7 +1791,7 @@ testHostModuleBlockProvider = do
   case interpretedExpressionBlock nested of
     Nothing -> assertFailure "Std did not retain its inner block"
     Just inner -> do
-      innerResult <- expectRight "execute Std" (executeExpressionBlock scope [] inner)
+      innerResult <- expectRight "execute Std" (executeExpressionBlock scope inner)
       assertEqual "Std exposes its local declaration" (Right "member")
         (namedAccessValue innerResult "member" >>= canonicalValueText)
   let source = ModuleSource "provider.std" rewritten
@@ -1808,7 +1811,7 @@ testHostModuleBlockProvider = do
     block <- maybe (fail "module preparation executed the nested block") pure
       (interpretedExpressionBlock pending)
     completed <- expectRight "explicitly execute nested block"
-      (executeExpressionBlock hostScope [] block)
+      (executeExpressionBlock hostScope block)
     assertEqual "nested block yields only on explicit execution"
       (Right "\"nested result\"") (canonicalValueText completed))
     [(unqualified, ref "later"), (qualified, qualifiedMember "later")]
@@ -1877,7 +1880,7 @@ testDelegatedBlockCapture = do
       inner <- maybe (fail "delegate did not produce an expression block") pure
         (interpretedExpressionBlock value)
       expectRight "execute delegated block"
-        (executeExpressionBlock scope [] inner)
+        (executeExpressionBlock scope inner)
     expectRight stage = either (\failure -> fail (stage <> " failed with " <> show failure)) pure
 
 testUnnamedOptionalBlockCapture :: IO ()
@@ -2102,7 +2105,7 @@ testMultilineForwardInfixCircumfixTemplateLet = do
         rewritten <- either (fail . show) pure rewrittenResult
         outerVal <- either (fail . show) pure (executeExpressionInScope scope rewritten)
         innerBlock <- maybe (fail "expected inner block") pure (interpretedExpressionBlock outerVal)
-        innerDone <- either (fail . show) pure (executeExpressionBlock scope [] innerBlock)
+        innerDone <- either (fail . show) pure (executeExpressionBlock scope innerBlock)
         pure (canonicalValueText innerDone)
 
   execInfix <- runNested
@@ -2279,7 +2282,7 @@ testDoContinuationIsolationAndNesting = do
     (namedAccessValue outerVal "x" >>= canonicalValueText)
   innerBlockVal <- either (fail . show) pure (namedAccessValue outerVal "innerBlock")
   innerBlock <- maybe (fail "expected inner block") pure (interpretedExpressionBlock innerBlockVal)
-  innerDone <- either (fail . show) pure (executeExpressionBlock scope [] innerBlock)
+  innerDone <- either (fail . show) pure (executeExpressionBlock scope innerBlock)
   assertEqual "nested do shadows x without conflict" (Right "\"inner\"")
     (canonicalValueText innerDone)
 
@@ -2398,7 +2401,7 @@ testWakePreservesIntermediateScopes = do
   rewrittenDo <- either (fail . show) pure doWakeResult
   outerBlockVal <- either (fail . show) pure (executeExpressionInScope fixtureScope rewrittenDo)
   innerBlock <- maybe (fail "expected blockRes") pure (interpretedExpressionBlock outerBlockVal)
-  innerResult <- either (fail . show) pure (executeExpressionBlock fixtureScope [] innerBlock)
+  innerResult <- either (fail . show) pure (executeExpressionBlock fixtureScope innerBlock)
   assertEqual "waking inside a do block preserves earlier local declarations in yield"
     (Right "\"kept\"") (canonicalValueText innerResult)
 
@@ -2968,7 +2971,7 @@ testSpeculationPropagatesBlockCaptureAdmissionError = do
   rewrittenOk <- either (fail . show) pure siblingBlockOk
   blockVal <- either (fail . show) pure (executeExpressionInScope scopeOk rewrittenOk)
   block <- maybe (fail "expected expression block from C") pure (interpretedExpressionBlock blockVal)
-  resVal <- either (fail . show) pure (executeExpressionBlock scopeOk [] block)
+  resVal <- either (fail . show) pure (executeExpressionBlock scopeOk block)
   assertEqual "valid sibling block capture in cyclic container executes cleanly"
     (Right "\"tagged\"") (canonicalValueText resVal)
 
@@ -3137,7 +3140,7 @@ testCandidateBlockCaptureAdmissionDefersToAcceptAndEnforcesOnWake = do
   rewrittenRefuted <- either (fail . show) pure refutedRes
   blockValRefuted <- either (fail . show) pure (executeExpressionInScope scopeRefuted rewrittenRefuted)
   blockRefuted <- maybe (fail "expected inner expression block") pure (interpretedExpressionBlock blockValRefuted)
-  valRefuted <- either (fail . show) pure (executeExpressionBlock scopeRefuted [] blockRefuted)
+  valRefuted <- either (fail . show) pure (executeExpressionBlock scopeRefuted blockRefuted)
   assertEqual "refuted candidate with invalid block capture yields to valid competing candidate"
     (Right "\"second\"") (canonicalValueText valRefuted)
 
@@ -3507,19 +3510,39 @@ testComparisonOperandsEvaluatedAndWoken = do
         hostScope
 
   -- 1. Concrete comparison `0 == 0` evaluates directly to concrete `true`
-  --    (matching `TrueOnly`, not merely `Bool`), while `0 == 1` refutes `TrueOnly`.
+  --    (matching `TrueOnly`, not merely `Bool`), while `0 == 1` evaluates to
+  --    `false` (refuting `TrueOnly` and falling back to ordinary application).
   matched <- either (fail . show) pure
     (rewriteStandaloneSyntax syntaxEvaluator baseScope
       (UnresolvedApplication [ref "expect_true", SyntaxBoundary (Equality (natural 0) (natural 0))]))
   case matched of
     DeclarationBranchApplication _ [Equality (EllipsisNatural 0) (EllipsisNatural 0)] -> pure ()
     other -> assertFailure ("expected concrete 0 == 0 to satisfy TrueOnly, got: " <> show other)
-  case rewriteStandaloneSyntax syntaxEvaluator baseScope
-      (UnresolvedApplication [ref "expect_true", SyntaxBoundary (Equality (natural 0) (natural 1))]) of
-    Left (RejectedSyntaxCandidates _) -> pure ()
-    other -> assertFailure ("expected concrete 0 == 1 to be refuted by TrueOnly, got: " <> show other)
+  refuted <- either (fail . show) pure
+    (rewriteStandaloneSyntax syntaxEvaluator baseScope
+      (UnresolvedApplication [ref "expect_true", SyntaxBoundary (Equality (natural 0) (natural 1))]))
+  case refuted of
+    FunctionApplication (IdentifierReference (SimpleIdentifierString "expect_true")) (Equality (EllipsisNatural 0) (EllipsisNatural 1)) ->
+      pure ()
+    other -> assertFailure ("expected concrete 0 == 1 to be refuted by TrueOnly and fall back to FunctionApplication, got: " <> show other)
 
-  -- 2. Forward-blocked comparison `missing_let == 0` suspends on UnknownIdentifier
+  -- 2. Ill-typed comparison operand (`0 < "nope"`) is no longer masked as `Bool`;
+  --    even a `Bool`-accepting rule refutes it.
+  let boolRule = DependentDeclaration
+        (IdentifierExpressionBody
+          (testStringTemplate [templateLiteral "expect_bool ", TemplateInterpolation (ref "Bool")]))
+        [DeclarationRule]
+        (natural 2)
+      boolScope = extendDependentDeclarations [sourceDependentDeclarationBinding boolRule] baseScope
+  badCmp <- either (fail . show) pure
+    (rewriteStandaloneSyntax syntaxEvaluator boolScope
+      (UnresolvedApplication [ref "expect_bool", SyntaxBoundary (LessThan (natural 0) (asciiString "nope"))]))
+  case badCmp of
+    FunctionApplication (IdentifierReference (SimpleIdentifierString "expect_bool")) (LessThan (EllipsisNatural 0) _) ->
+      pure ()
+    other -> assertFailure ("expected ill-typed 0 < \"nope\" not to match Bool rule, got: " <> show other)
+
+  -- 3. Forward-blocked comparison `missing_let == 0` suspends on UnknownIdentifier
   --    and wakes when a later `let missing_let := 0` is published.
   let blockExpr = AtlasMap
         [ UnresolvedApplication [ref "expect_true", SyntaxBoundary (Equality (ref "missing_let") (natural 0))]
@@ -3534,6 +3557,121 @@ testComparisonOperandsEvaluatedAndWoken = do
     AtlasMap [DeclarationBranchApplication _ [Equality (IdentifierReference (SimpleIdentifierString "missing_let")) (EllipsisNatural 0)], _] ->
       pure ()
     other -> assertFailure ("expected forward-blocked comparison to wake on later let, got: " <> show other)
+
+testMutualLetWildcardHeadResolutionAndOverlap :: IO ()
+testMutualLetWildcardHeadResolutionAndOverlap = do
+  let numLitDecl = DependentDeclaration
+        (literalIdentifierExpression (SimpleIdentifierString "NumLit"))
+        [DeclarationLet]
+        (ScopedExpression (ref "Datra") (ref "NaturalLiteral"))
+      numLitWholeRule = DependentDeclaration
+        (IdentifierExpressionBody (testStringTemplate [TemplateInterpolation (ref "NumLit")]))
+        [DeclarationRule, DeclarationLet]
+        (natural 99)
+      natDecl = DependentDeclaration
+        (literalIdentifierExpression (SimpleIdentifierString "Nat"))
+        [DeclarationLet]
+        (EitherType (natural 7) (natural 8))
+      natWholeRule = DependentDeclaration
+        (IdentifierExpressionBody (testStringTemplate [TemplateInterpolation (ref "Nat")]))
+        [DeclarationRule, DeclarationLet]
+        (natural 88)
+      strAliasDecl = DependentDeclaration
+        (literalIdentifierExpression (SimpleIdentifierString "StrAlias"))
+        [DeclarationLet]
+        (EitherType (asciiString "StrAlias") (asciiString "Other"))
+      strWholeRule = DependentDeclaration
+        (IdentifierExpressionBody (testStringTemplate [TemplateInterpolation (ref "StrAlias")]))
+        [DeclarationRule, DeclarationLet]
+        (natural 77)
+      missingRule = DependentDeclaration
+        (IdentifierExpressionBody (testStringTemplate [TemplateInterpolation (ref "Missing")]))
+        [DeclarationRule, DeclarationLet]
+        (natural 55)
+
+  -- 1a. Same-layer mutual `let` with string-codec wildcard rule `rule $"%(NumLit)" := 99`:
+  --     resolves `NumLit` without cycling and matches numerals in both unchecked
+  --     and admitted frames.
+  let uncheckedNumScope = extendDependentDeclarations
+        [ sourceDependentDeclarationBinding numLitDecl
+        , sourceDependentDeclarationBinding numLitWholeRule
+        ]
+        hostScope
+  admittedNumScope <- either (fail . show) pure
+    (evaluateDeclarationScope rootEvaluationIdentity hostScope [numLitDecl, numLitWholeRule])
+  mapM_ (\(label, sc) -> do
+    _ <- either (fail . show) pure (evaluateExpressionInScope sc (ref "NumLit"))
+    val42 <- either (fail . show) pure (evaluateExpressionInScope sc (ref "42"))
+    assertEqual (label <> ": wildcard NumLit rule evaluates 42 to 99")
+      (Just 99) (interpretedInteger val42))
+    [("unchecked", uncheckedNumScope), ("admitted", admittedNumScope)]
+
+  -- 1b. Same-layer mutual `let` with non-string wildcard rule `rule $"%(Nat)" := 88`:
+  --     rewriting `natural 7` resolves `Nat` without self-probing cycle in both
+  --     unchecked and admitted frames.
+  let uncheckedNatScope = extendDependentDeclarations
+        [ sourceDependentDeclarationBinding natDecl
+        , sourceDependentDeclarationBinding natWholeRule
+        ]
+        hostScope
+  admittedNatScope <- either (fail . show) pure
+    (evaluateDeclarationScope rootEvaluationIdentity hostScope [natDecl, natWholeRule])
+  mapM_ (\(label, sc) -> do
+    rewritten7 <- either (fail . show) pure
+      (rewriteStandaloneSyntax syntaxEvaluator sc (natural 7))
+    case rewritten7 of
+      DeclarationBranchApplication _ [EllipsisNatural 7] -> pure ()
+      other -> assertFailure (label <> ": expected wildcard Nat rule to match 7, got: " <> show other))
+    [("unchecked", uncheckedNatScope), ("admitted", admittedNatScope)]
+
+  -- 2. Positive overlap control: `let StrAlias := "StrAlias" | "Other"; let rule $"%(StrAlias)" := 77`
+  --    reports OverlappingNames on `StrAlias` while resolving disjoint `"Other"` to 77
+  --    in both unchecked and admitted frames.
+  let uncheckedOverlapScope = extendDependentDeclarations
+        [ sourceDependentDeclarationBinding strAliasDecl
+        , sourceDependentDeclarationBinding strWholeRule
+        ]
+        hostScope
+  admittedOverlapScope <- either (fail . show) pure
+    (evaluateDeclarationScope rootEvaluationIdentity hostScope [strAliasDecl, strWholeRule])
+  mapM_ (\(label, sc) -> do
+    case evaluateExpressionInScope sc (ref "StrAlias") of
+      Left (OverlappingNames (NameOverlap (Just "StrAlias") _)) -> pure ()
+      other -> assertFailure
+        (label <> ": expected OverlappingNames for StrAlias, got: " <> either show (const "<value>") other)
+    otherVal <- either (fail . show) pure (evaluateExpressionInScope sc (ref "Other"))
+    assertEqual (label <> ": disjoint member Other resolves to 77")
+      (Just 77) (interpretedInteger otherVal))
+    [("unchecked", uncheckedOverlapScope), ("admitted", admittedOverlapScope)]
+
+  -- 3. Ill-founded / missing head target terminates cleanly with UnknownIdentifier;
+  --    and a forward-blocked rule wakes cleanly when its target `let` is published
+  --    later in the same sequence.
+  admittedMissingScope <- either (fail . show) pure
+    (evaluateDeclarationScope rootEvaluationIdentity hostScope [missingRule])
+  case evaluateExpressionInScope admittedMissingScope (ref "anything") of
+    Left (UnknownIdentifier "Missing") -> pure ()
+    other -> assertFailure
+      ("expected UnknownIdentifier Missing on unresolved wildcard head, got: " <> either show (const "<value>") other)
+  let taggedMissingRule = DependentDeclaration
+        (IdentifierExpressionBody
+          (testStringTemplate [templateLiteral "tag ", TemplateInterpolation (ref "Missing")]))
+        [DeclarationRule, DeclarationLet]
+        (natural 55)
+      wakeBlock = AtlasMap
+        [ DeclarationExpression taggedMissingRule
+        , UnresolvedApplication [ref "tag", natural 7]
+        , DeclarationExpression (DependentDeclaration
+            (literalIdentifierExpression (SimpleIdentifierString "Missing"))
+            [DeclarationLet]
+            (EitherType (natural 7) (natural 8)))
+        ]
+  woken <- either (fail . show) pure
+    (rewriteStandaloneSyntax syntaxEvaluator hostScope wakeBlock)
+  case woken of
+    AtlasMap [_, DeclarationBranchApplication _ [EllipsisNatural 7], _] -> pure ()
+    other -> assertFailure
+      ("expected rule blocked on Missing to wake on later let Missing, got: " <> show other)
 
 -- ---------------------------------------------------------------------------
 -- Shared rewrite stack test fixtures

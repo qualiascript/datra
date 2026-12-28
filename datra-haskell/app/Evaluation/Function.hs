@@ -20,7 +20,7 @@ import DatraLanguage.AST
   )
 import DatraLanguage.ContextualDeclaration (ContextualRole (..))
 import DatraTypes
-import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
+import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter, emptyResolutionStack)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , prepareFunctionDomain
@@ -197,7 +197,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
               (extendConstantContextualScope
                 ContextualIt bodyArgument bodySeed)
         bodyScope <- installBody bodyBase bindings
-        value <- evaluate bodyValId bodyScope [] bodyResult
+        value <- evaluate bodyValId bodyScope emptyResolutionStack bodyResult
         let escaped = value
             codomainEvaluationScope = enterScopeWithDeclarations codomainScopeId
               codomainScope genericContinuationHandoff callCaptured
@@ -336,7 +336,7 @@ seedCallableValue evaluate installBody identity captured _resolving value
                 bodyBase = extendConstantContextualScope ContextualIt
                   (functionPreparedArgument preparedCall) bodySeed
             bodyScope <- installDecls bodyBase bindings
-            val <- evaluate bodyValId bodyScope [] result
+            val <- evaluate bodyValId bodyScope emptyResolutionStack result
             pure (EvaluatedFunctionInvocation (handoffScopeValue bodyScope val) Nothing)
       Right (makeFunctionValue (EvaluatedFunction
         anyTypeValue anyTypeValue Nothing (Just prepare)

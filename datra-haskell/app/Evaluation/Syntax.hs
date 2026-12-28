@@ -13,6 +13,7 @@ import DatraTypes
 import DatraTypes.Evaluation
   ( DeclarationCapture
   , SyntaxEvaluator (..)
+  , emptyResolutionStack
   )
 import DatraTypes.Scope (Scope)
 import Evaluation.Declaration
@@ -29,7 +30,7 @@ import Evaluation.Scope (ScopedDependentDeclarationBranch)
 syntaxEvaluator :: SyntaxEvaluator
 syntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression = evaluateExpressionInScope
-  , observeSyntaxTarget = evaluateDeclarationSchemaFor evalWithDeclarationOwner []
+  , observeSyntaxTarget = evaluateDeclarationSchemaFor evalWithDeclarationOwner emptyResolutionStack
   , invokeSyntaxBranch = invokeSelectedSyntax
   }
 
@@ -49,6 +50,6 @@ invokeSelectedSyntax invocationIdentity caller selected expressionValue captures
     _ -> evaluateExpressionInScope caller expressionValue
   where
     invoke reference = invokeSelectedDeclarationApplication evalWithDeclarationOwner
-        invocationIdentity []
-        caller (\childId -> evalInScopeWith childId caller []) reference selected (map fst captures)
+        invocationIdentity emptyResolutionStack
+        caller (\childId -> evalInScopeWith childId caller emptyResolutionStack) reference selected (map fst captures)
         (map snd captures)

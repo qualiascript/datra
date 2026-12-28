@@ -81,7 +81,7 @@ evaluateExpressionInScope
   -> Expression
   -> Either InterpretingError InterpretedValue
 evaluateExpressionInScope scope =
-  evalInScopeWith rootEvaluationIdentity scope []
+  evalInScopeWith rootEvaluationIdentity scope emptyResolutionStack
 
 executeExpressionInScope
   :: Scope
@@ -95,13 +95,12 @@ executeExpressionInScopeAt
   -> Expression
   -> Either InterpretingError InterpretedValue
 executeExpressionInScopeAt identity scope expressionValue = do
-  value <- evalInScopeWith identity scope [] expressionValue
+  value <- evalInScopeWith identity scope emptyResolutionStack expressionValue
   block <- maybe
     (Left (ExpectedExpressionBlock (interpretedValueKind value)))
     Right
     (interpretedExpressionBlock value)
-  executeExpressionBlockAt identity
-    scope [] block
+  executeExpressionBlockAt identity scope block
 
 dependentDeclarationFamilyForScope
   :: ResolutionStack
@@ -120,7 +119,7 @@ dependentDeclarationFamilyValueForBindings
   -> Either InterpretingError InterpretedValue
 dependentDeclarationFamilyValueForBindings identity bindings =
   Right (dependentDeclarationFamilyValue
-    (dependentDeclarationFamilyForScope [] (uncheckedDeclarationGroup identity bindings)))
+    (dependentDeclarationFamilyForScope emptyResolutionStack (uncheckedDeclarationGroup identity bindings)))
 
 evalInContextualContinuationScopeWith
   :: EvaluationIdentity
@@ -140,7 +139,6 @@ evalInContextualContinuationScopeWith
 
 executeExpressionBlock
   :: Scope
-  -> ResolutionStack
   -> EvaluatedExpressionBlock
   -> Either InterpretingError InterpretedValue
 executeExpressionBlock = executeExpressionBlockAt rootEvaluationIdentity
@@ -148,19 +146,27 @@ executeExpressionBlock = executeExpressionBlockAt rootEvaluationIdentity
 executeExpressionBlockAt
   :: EvaluationIdentity
   -> Scope
+  -> EvaluatedExpressionBlock
+  -> Either InterpretingError InterpretedValue
+executeExpressionBlockAt identity scope =
+  executeExpressionBlockWith identity scope emptyResolutionStack
+
+executeExpressionBlockWith
+  :: EvaluationIdentity
+  -> Scope
   -> ResolutionStack
   -> EvaluatedExpressionBlock
   -> Either InterpretingError InterpretedValue
-executeExpressionBlockAt = Block.executeExpressionBlockAt
+executeExpressionBlockWith = Block.executeExpressionBlockAt
   evalInScopeWith
-  evaluateDeclarationScope
+  evaluateDeclarationScopeWith
 
 evaluateWithExpression
   :: Scope
-  -> ResolutionStack
   -> WithExpression
   -> Either InterpretingError InterpretedValue
-evaluateWithExpression = evaluateWithExpressionAt rootEvaluationIdentity
+evaluateWithExpression scope =
+  evaluateWithExpressionAt rootEvaluationIdentity scope emptyResolutionStack
 
 evaluateWithExpressionAt
   :: EvaluationIdentity
@@ -169,7 +175,7 @@ evaluateWithExpressionAt
   -> WithExpression
   -> Either InterpretingError InterpretedValue
 evaluateWithExpressionAt = With.evaluateWithExpressionAt
-  evalInScopeWith executeExpressionBlockAt
+  evalInScopeWith executeExpressionBlockWith
 
 evalInScopeWith :: ScopedInterpreter
 evalInScopeWith = evalWithDeclarationOwner Nothing
@@ -398,11 +404,11 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     protection = scopeActivation scope
     interpret = interpretFirst
     constructFunction fnIdentity = createFunctionWithEvaluatedTypes evalInScopeWith
-      (\body -> evaluateDeclarationScopeWithin body [])
+      (\body -> evaluateDeclarationScopeWithin body emptyResolutionStack)
       (selectLexicalDeclaration selectLexicalMember)
       declarationSelf fnIdentity scope resolving
     seedValue seedIdentity = seedCallableValue evalInScopeWith
-      (Just (\body -> evaluateDeclarationScopeWithin body []))
+      (Just (\body -> evaluateDeclarationScopeWithin body emptyResolutionStack))
       seedIdentity scope resolving
     declarationSelf = do
       declaration <- owner
@@ -489,10 +495,18 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
 evaluateDeclarationScope
   :: EvaluationIdentity
   -> Scope
-  -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
 evaluateDeclarationScope identity enclosing =
+  evaluateDeclarationScopeWith identity enclosing emptyResolutionStack
+
+evaluateDeclarationScopeWith
+  :: EvaluationIdentity
+  -> Scope
+  -> ResolutionStack
+  -> [DependentDeclaration Expression Expression]
+  -> Either InterpretingError Scope
+evaluateDeclarationScopeWith identity enclosing =
   evaluateDeclarationScopeWithin
     (enterScope identity genericContinuationHandoff enclosing)
 

@@ -45,7 +45,7 @@ prepareModule mode base (ModuleSource path expression) = do
           prepared <- case interpretedExpressionBlock value of
             Nothing -> Right value
             Just block ->
-              executeExpressionBlockAt wrapperId base [] block
+              executeExpressionBlockAt wrapperId base block
           case mode of
             UnqualifiedModuleImport -> requireDeclarations prepared
             QualifiedModuleImport -> pure (retainPreparedModuleWrapper declarations declaration prepared)

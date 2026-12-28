@@ -35,7 +35,9 @@ import DatraTypes
 import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation
   ( DeclarationCapture (..), Interpreter, ResolutionStack, ScopedInterpreter
-  , declarationCaptureExpression, declarationOccurrenceSeed, withDeclarationSeed )
+  , declarationCaptureExpression, declarationOccurrenceSeed
+  , emptyResolutionStack, isResolvingDeclarationHead, nullResolutionStack
+  , withDeclarationHeadResolution )
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
   , DependentDeclarationImplementation (..), Scope, ScopedDependentDeclaration (..), scopeActivation )
@@ -273,7 +275,7 @@ withDeclarationProvisionalSeed evaluate scoped resolving =
           body = provisionalDeclarationBody (dependentDeclarationImplementation declaration)
           seed = evaluateDeclarationDefinitionActive evaluate scoped captured resolving body
             >>= seedCallableValue (evaluate Nothing) Nothing seedId captured resolving
-      in withDeclarationSeed (scopedDeclarationOccurrence scoped) seed resolving
+      in withDeclarationHeadResolution (scopedDeclarationOccurrence scoped) seed resolving
 
 provisionalDeclarationBody :: Expression -> Expression
 provisionalDeclarationBody implementation = case implementation of
@@ -325,7 +327,7 @@ requireDeclarationCanonicalEvidence
   -> Maybe DeclarationNameEvidence
   -> Either InterpretingError DeclarationCanonicalEvidence
 requireDeclarationCanonicalEvidence evaluate resolving scoped admitted
-  | null resolving
+  | nullResolutionStack resolving
   , Just evidenceEither <- admitted >>= declarationCanonicalEvidence = evidenceEither
   | otherwise =
       admitSingleDeclaration (evaluateDeclarationSchemaFor evaluate resolving scoped) scoped
@@ -491,7 +493,7 @@ prepareSelectedDeclarationBranch
   -> [Maybe PreparedDependentSlot]
   -> Either InterpretingError PreparedDependentDeclaration
 prepareSelectedDeclarationBranch evaluate resolving selected targets
-  | null resolving
+  | nullResolutionStack resolving
   , all isNothing targets
   , Just cached <- cachedPreparedDeclarationBranch selected = cached
   | otherwise =
@@ -668,7 +670,7 @@ evaluateSingletonDeclarationValue evaluate scoped admitted
         prepared <- case admitted >>= listSlotAt (0 :: Natural) . declarationPreparedBranches of
           Just cached -> cached
           Nothing -> prepareDependentDeclarationBranchWith
-            (evaluateDeclarationSchemaFor evaluate [] scoped)
+            (evaluateDeclarationSchemaFor evaluate emptyResolutionStack scoped)
             branch
         case prepared of
           LiteralDeclarationBranch _ -> case scopedDependentDeclarationImplementation scoped of
@@ -676,10 +678,10 @@ evaluateSingletonDeclarationValue evaluate scoped admitted
             ContextualBinding _ target chain -> Just <$> evaluateContextualBinding target chain
             _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
               Just implementation ->
-                Just <$> evaluatePreparedValueBranch evaluate [] scoped admitted 0 prepared implementation
+                Just <$> evaluatePreparedValueBranch evaluate emptyResolutionStack scoped admitted 0 prepared implementation
               Nothing -> case scopedDependentDeclarationValue scoped of
                 Just declaration ->
-                  Just <$> evaluatePreparedSourceBranch evaluate [] scoped admitted 0
+                  Just <$> evaluatePreparedSourceBranch evaluate emptyResolutionStack scoped admitted 0
                     (dependentDeclarationImplementation declaration)
                     (DeclarationExpression declaration)
                     prepared [] []
@@ -751,11 +753,14 @@ selectDeclarationName
   -> ScopedDependentDeclaration
   -> String
   -> Either InterpretingError (Maybe DeclarationSourceWitness)
-selectDeclarationName evaluate resolving admitted scoped name = do
-  evidence <- maybe
-    (admitSingleDeclaration (evaluateDeclarationSchemaFor evaluate resolving scoped) scoped)
-    Right admitted
-  declarationNameSelector evidence name
+selectDeclarationName evaluate resolving admitted scoped name
+  | isResolvingDeclarationHead (scopedDeclarationOccurrence scoped) resolving =
+      Right Nothing
+  | otherwise = do
+      evidence <- maybe
+        (admitSingleDeclaration (evaluateDeclarationSchemaFor evaluate resolving scoped) scoped)
+        Right admitted
+      declarationNameSelector evidence name
 
 evaluateDependentDeclarationMember
   :: DeclarationInterpreter

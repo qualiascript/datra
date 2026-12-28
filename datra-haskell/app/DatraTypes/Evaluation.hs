@@ -2,14 +2,21 @@ module DatraTypes.Evaluation
   ( Interpreter
   , ScopedInterpreter
   , ResolutionStack
+  , emptyResolutionStack
+  , nullResolutionStack
   , withDeclarationSeed
+  , withDeclarationHeadResolution
   , declarationOccurrenceSeed
+  , isResolvingDeclarationHead
   , SyntaxEvaluator (..)
   , DeclarationCapture (..)
   , declarationCaptureExpression
   ) where
 
-import Data.List (find)
+import Data.Map.Lazy (Map)
+import Data.Map.Lazy qualified as Map
+import Data.Set (Set)
+import Data.Set qualified as Set
 import DatraLanguage.AST (Expression)
 import DatraTypes
   ( EvaluationIdentity, InterpretedValue, InterpretingError, PreparedDependentSlot )
@@ -48,30 +55,53 @@ declarationCaptureExpression capture = case capture of
   SourceCapture expression -> expression
   ValueCapture expression _ -> expression
 
--- | Active provisional implementation seed for a declaration whose head capture
--- targets or attached function signature are currently being prepared.
-data DeclarationSeed = DeclarationSeed
-  { declarationSeedOccurrence :: DeclarationOccurrence
-  , declarationSeedValue :: Either InterpretingError InterpretedValue
+-- | Active provisional implementation seeds and in-progress head resolutions
+-- for declarations currently being prepared. Seeds are stored in a lazy map so
+-- provisional bodies are only forced on recursive self-reference.
+data ResolutionStack = ResolutionStack
+  { resolvingSeeds :: !(Map DeclarationOccurrence (Either InterpretingError InterpretedValue))
+  , resolvingHeads :: !(Set DeclarationOccurrence)
   }
 
-type ResolutionStack = [DeclarationSeed]
+emptyResolutionStack :: ResolutionStack
+emptyResolutionStack = ResolutionStack Map.empty Set.empty
 
--- | Attach a provisional implementation seed for a declaration occurrence while
--- preparing its head capture targets or attached function signature. Recursive
--- access is the only consumer of this provisional value.
+nullResolutionStack :: ResolutionStack -> Bool
+nullResolutionStack stack =
+  Map.null (resolvingSeeds stack) && Set.null (resolvingHeads stack)
+
+-- | Attach a lazy provisional implementation seed for a declaration occurrence
+-- while preparing its attached function signature. Recursive access is the
+-- only consumer of this provisional value.
 withDeclarationSeed
   :: DeclarationOccurrence
   -> Either InterpretingError InterpretedValue
   -> ResolutionStack
   -> ResolutionStack
-withDeclarationSeed owner seed stack
-  | any ((== owner) . declarationSeedOccurrence) stack = stack
-  | otherwise = DeclarationSeed owner seed : stack
+withDeclarationSeed owner seed stack = stack
+  { resolvingSeeds = Map.insertWith (\_new old -> old) owner seed (resolvingSeeds stack) }
+
+-- | Record both a lazy provisional implementation seed and an active
+-- head-resolution frame for a declaration occurrence while evaluating its
+-- capture targets, preventing the declaration from probing its own head
+-- recursively while resolving peer names in the same frame.
+withDeclarationHeadResolution
+  :: DeclarationOccurrence
+  -> Either InterpretingError InterpretedValue
+  -> ResolutionStack
+  -> ResolutionStack
+withDeclarationHeadResolution owner seed stack =
+  let seeded = withDeclarationSeed owner seed stack
+  in seeded { resolvingHeads = Set.insert owner (resolvingHeads seeded) }
 
 declarationOccurrenceSeed
   :: DeclarationOccurrence
   -> ResolutionStack
   -> Maybe (Either InterpretingError InterpretedValue)
-declarationOccurrenceSeed owner =
-  fmap declarationSeedValue . find ((== owner) . declarationSeedOccurrence)
+declarationOccurrenceSeed owner = Map.lookup owner . resolvingSeeds
+
+isResolvingDeclarationHead
+  :: DeclarationOccurrence
+  -> ResolutionStack
+  -> Bool
+isResolvingDeclarationHead owner = Set.member owner . resolvingHeads

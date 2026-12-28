@@ -33,6 +33,7 @@ import Datra.TestSupport
   , testConditional
   , testFalseExpr
   , testNamedAccessValue
+  , testStaticHeadName
   , testStringTemplate
   , testTrueExpr
   )
@@ -531,7 +532,7 @@ testEvalScope =
         ]
         hostScope
   in either (error . show) id $
-      evaluateDeclarationScope Types.rootEvaluationIdentity base []
+      evaluateDeclarationScope Types.rootEvaluationIdentity base
         [ DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "true")) [] testTrueExpr
         , DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "false")) [] testFalseExpr
         ]
@@ -1909,7 +1910,7 @@ testDeclarationDescriptorIsNotAName = do
       domainBase = extendDependentDeclarations
         [evaluatedDependentDeclaration "_range0Up" range0Up] hostScope
   domainScope <- either (fail . show) pure $
-    evaluateDeclarationScope Types.rootEvaluationIdentity domainBase []
+    evaluateDeclarationScope Types.rootEvaluationIdentity domainBase
       [ DependentDeclaration (literalIdentifierExpression domainName) [] (identifierReference "_range0Up") ]
   let domainDeclaration = evaluatedDependentDeclaration "CaptureDomain" range0Up
       declaration = sourceDependentDeclarationBinding DependentDeclaration

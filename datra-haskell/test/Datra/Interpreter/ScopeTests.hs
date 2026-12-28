@@ -95,6 +95,7 @@ import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Diagnostics.Application (ModuleInputFailure (ModuleReadFailed))
 import DatraLanguage.Pretty (renderExpression)
 import DatraLanguage.SlotIndex (SlotIndex, zeroSlot)
+import DatraTypes.Evaluation (emptyResolutionStack)
 import Evaluation.Declaration.Projection (dependentDeclarationProjections)
 import Evaluation.Expression
   ( evaluateDeclarationScope
@@ -457,7 +458,7 @@ withExpressionTests = testGroup "structural with strict imports"
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "with result" (Just 9) (interpretedInteger value)
   , testCase "an explicit block operand is executed by WithExpression" $ do
-      case evaluateWithExpression blockScope []
+      case evaluateWithExpression blockScope
           (makeWithExpression [ref "block_source"] (ref "only_first")) of
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "with block result"
@@ -466,7 +467,7 @@ withExpressionTests = testGroup "structural with strict imports"
       let block marker = makeExpressionBlock []
             [declaration "marker" marker] (ref "this")
           execute parent marker = either (assertFailure . show) pure
-            (evaluateDeclarationScope rootEvaluationIdentity parent []
+            (evaluateDeclarationScope rootEvaluationIdentity parent
               [declaration "marker" marker])
           inspect depth = ScopedExpression
             (contextualAccessAt ContextualThis depth) (ref "marker")
@@ -485,7 +486,7 @@ withExpressionTests = testGroup "structural with strict imports"
           compareDepth expected expression = do
             before <- inspectValue (evaluateExpressionInScope caller expression)
             opened <- inspectValue
-              (evaluateWithExpression caller []
+              (evaluateWithExpression caller
                 (makeWithExpression [ref "operand"] expression))
             assertEqual "the caller's contextual level" (Just expected) before
             assertEqual "the operand's contextual this stays in the operand" before opened
@@ -508,7 +509,7 @@ withExpressionTests = testGroup "structural with strict imports"
           compareDepth expected expression = do
             before <- inspectValue (evaluateExpressionInScope caller expression)
             opened <- inspectValue
-              (evaluateWithExpression caller []
+              (evaluateWithExpression caller
                 (makeWithExpression [ref "block_source"] expression))
             assertEqual "the caller's argument level" expected before
             assertEqual "the imported scope leaves argument depth unchanged" before opened
@@ -557,7 +558,7 @@ withExpressionTests = testGroup "structural with strict imports"
         ])
     natural = EllipsisNatural
     evaluate = evaluateWithExpression
-      scope []
+      scope
     assertWithValue expected expression =
       case evaluate expression of
         Left failure -> assertFailure (show failure)
@@ -681,7 +682,7 @@ modulePreparationTests = testGroup "module preparation"
         assertScopeValue 17
           (evaluateExpressionInScope (shadow qualifiedScope) (ScopedExpression (ref "Std") (ref name)))
         assertScopeValue 17
-          (evaluateWithExpression (shadow qualifiedScope) []
+          (evaluateWithExpression (shadow qualifiedScope)
             (makeWithExpression [ref "Std"] (ref name))))
         ["first syntax", "second syntax"]
   , testCase "separate modules retain distinct occurrences for the same slots" $ do
@@ -829,7 +830,7 @@ declarationAdmissionTests = testGroup "block name admission"
             { dependentDeclarationModifierApplications = [DeclarationRule] }
           second = template (identifier "range_8_12")
           rejectPreparation _ _ _ _ _ = Left (UnknownIdentifier "recompiled_capture_schema")
-          project = dependentDeclarationProjections rejectPreparation []
+          project = dependentDeclarationProjections rejectPreparation emptyResolutionStack
       thisVal <- either (fail . show) pure
         (executeScopeLayersIn scope [[first, second]] (identifier "this"))
       group <- maybe (assertFailure "the completed block did not retain its admitted declarations" >> fail "unreachable") pure
@@ -1017,10 +1018,10 @@ declarationAdmissionTests = testGroup "block name admission"
             [DeclarationRule] (EllipsisNatural 2)
       let outerId :& innerId :& _ = forkIdentities rootEvaluationIdentity
       outerScope <- either (fail . show) pure
-        (evaluateDeclarationScope outerId scope []
+        (evaluateDeclarationScope outerId scope
           [outerFallback, binding [] "expr hello" (EllipsisNatural 88)])
       innerScope <- either (fail . show) pure
-        (evaluateDeclarationScope innerId outerScope []
+        (evaluateDeclarationScope innerId outerScope
           [nonStringMapRule, exprRule])
       case evaluateExpressionInScope innerScope (identifier "map 1") of
         Left AmbiguousStringTemplate -> pure ()
@@ -1064,13 +1065,13 @@ declarationAdmissionTests = testGroup "block name admission"
               (take (fromIntegral count) [0 ..])
       let outerId :& innerLitId :& innerTplId :& _ = forkIdentities rootEvaluationIdentity
       outerScope <- either (fail . show) pure
-        (evaluateDeclarationScope outerId scope [] outerLayer)
+        (evaluateDeclarationScope outerId scope outerLayer)
       innerLitScope <- either (fail . show) pure
         (evaluateDeclarationScope innerLitId
-          outerScope [] innerLiteralRuleLayer)
+          outerScope innerLiteralRuleLayer)
       innerTplScope <- either (fail . show) pure
         (evaluateDeclarationScope innerTplId
-          outerScope [] innerTemplateRuleLayer)
+          outerScope innerTemplateRuleLayer)
       -- 1. Direct reference resolves rule; exact ~ lookup excludes it.
       assertEqual "direct reference resolves rule"
         (Right (Just 30)) (interpretedInteger <$> evaluateExpressionInScope outerScope (identifier "item 3"))
@@ -1357,7 +1358,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       assertEqual "the block type cannot prove membership from provider slot syntax"
         DecisionUndecidable (decideValueSubfederation firstValue secondValue)
       let execute blockValue = interpretedInteger
-            <$> executeExpressionBlock hostScope [] blockValue
+            <$> executeExpressionBlock hostScope blockValue
       assertEqual "each block executes its own provider"
         (Right [Just 1, Just 2]) (traverse execute [first, second])
   , testCase "ordinary declaration lookup preserves a block value" $ do
@@ -1436,7 +1437,7 @@ executeScopeLayersIn initialScope layers expression = go initialScope layers
     go scope [] = evaluateExpressionInScope scope expression
     go scope [declarations] = executeExpressionInScope scope (hostDoExpression declarations expression)
     go scope (declarations : remaining) = do
-      next <- evaluateDeclarationScope rootEvaluationIdentity scope [] declarations
+      next <- evaluateDeclarationScope rootEvaluationIdentity scope declarations
       go next remaining
 
 scopeProtectionTests :: TestTree
