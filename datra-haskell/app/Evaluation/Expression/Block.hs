@@ -68,9 +68,7 @@ constructExpressionBlock evaluateEntry resolve prepared = do
     [(resultScope, result)] -> Right (resultScope, [], resultScope, result)
     [(blockScope, block), (resultScope, result)] -> do
       declarations <- capturedBlockDeclarations evaluateEntry blockScope block
-      let effectiveDeclarationScope =
-            if null declarations then resultScope else blockScope
-      Right (effectiveDeclarationScope, declarations, resultScope, result)
+      Right (blockScope, declarations, resultScope, result)
     _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   let origin = EvaluatedExpressionBlockOrigin
         { blockOriginDeclarationsScope = declarationScope
