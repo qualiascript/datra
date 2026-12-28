@@ -13,6 +13,8 @@ import Datra.TestSupport
   , ref
   , renderParseFailure
   , templateLiteral
+  , testNameLang
+  , testStaticHeadName
   , testStringTemplate
   )
 import DatraHost (datraDeclaration)
@@ -103,7 +105,11 @@ import DatraTypes.Scope
   , scopedDeclarationBinding
   , scopedDeclarationOccurrence
   )
-import DatraTypes.Evaluation (DeclarationCapture (..))
+import DatraTypes.Evaluation
+  ( DeclarationCapture (..)
+  , ObservedSyntaxValue (..)
+  , observedSyntaxType
+  )
 import Evaluation.Declaration.Admission (declarationNameEvidenceFor)
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
@@ -734,7 +740,7 @@ testHeldQualifiedProvider = do
   let evaluate selected expressionValue
         | expressionValue == finalizedSource =
             syntaxExpressionType selected unlocked >> Right family
-        | expressionValue == unlocked = syntaxExpressionType selected unlocked
+        | expressionValue == unlocked = observedSyntaxType <$> syntaxExpressionType selected unlocked
         | otherwise = stackTestType selected expressionValue
       source = AtlasMap
         [ ProviderQualifiedExpression rawSource (rawSyntaxCall "inside" unlocked)
@@ -771,7 +777,7 @@ testDeferredCaptureDoesNotAdvance = do
               Nothing -> error
                 "a deferred capture advanced before its target was published"
         | expressionValue == ref "unlock" =
-            syntaxExpressionType selected expressionValue
+            observedSyntaxType <$> syntaxExpressionType selected expressionValue
         | otherwise = stackTestType selected expressionValue
   case rewriteWithLexicalObserver evaluate hostScope source of
     Left failure -> assertFailure
@@ -801,7 +807,7 @@ testCaptureWakePreservesCompletedPrefix = do
                 "wake-up replayed an already completed capture"
         | expressionValue == waiting = Right (naturalValue 0)
         | expressionValue == ref "unlock" =
-            syntaxExpressionType selected expressionValue
+            observedSyntaxType <$> syntaxExpressionType selected expressionValue
         | otherwise = stackTestType selected expressionValue
   case rewriteWithLexicalObserver evaluate hostScope source of
     Left failure -> assertFailure
@@ -1150,7 +1156,7 @@ testSelectedReturnObservationReuse = do
         , DeclarationExpression rule
         ]
       evaluator = SyntaxEvaluator
-        { observeSyntaxExpression = stackTestType
+        { observeSyntaxExpression = concreteObserver stackTestType
         , observeSyntaxTarget = \_ _ _ -> Right anyTypeValue
         , invokeSyntaxBranch = \_ scope _ _ _ ->
             observeAfterUnlock observedAfterPublication scope
@@ -1180,7 +1186,7 @@ testTerminalRewriteRejectionEvidence = do
         { observeSyntaxTarget = \_ _ _ -> Right anyTypeValue
         , observeSyntaxExpression = \environment expression ->
             if expression == ordinary
-              then Right anyTypeValue
+              then Right (ObservedConcreteValue anyTypeValue)
               else observeSyntaxExpression syntaxEvaluator environment expression
         , invokeSyntaxBranch = \_ _ _ _ _ -> Left (UnknownIdentifier missingName)
         }
@@ -1231,7 +1237,7 @@ testCaptureTargetObservationReuse = do
         , publication
         ]
       evaluator = SyntaxEvaluator
-        { observeSyntaxExpression = stackTestType
+        { observeSyntaxExpression = concreteObserver stackTestType
         , observeSyntaxTarget = \declaration _ _ ->
             observeAfterUnlock observedAfterPublication
               (scopedDependentDeclarationFamilyScope declaration)
@@ -1256,7 +1262,7 @@ testCaptureValueObservationReuse = do
         , publication
         ]
       evaluator = SyntaxEvaluator
-        { observeSyntaxExpression = \scope expressionValue ->
+        { observeSyntaxExpression = concreteObserver $ \scope expressionValue ->
             if expressionValue == argument
               then observeAfterUnlock observedAfterPublication scope
               else stackTestType scope expressionValue
@@ -1443,7 +1449,7 @@ testHostSyntaxCapturesRemainStructural = do
             error "the Expr capture was semantically evaluated"
         | directBlockCapture expressionValue =
             error "the Block capture was semantically evaluated"
-        | otherwise = syntaxExpressionType selected expressionValue
+        | otherwise = observedSyntaxType <$> syntaxExpressionType selected expressionValue
   case rewriteWithLexicalObserver evaluate scope raw of
     Left failure -> assertFailure
       ("host structural rewrite failed: " <> show failure)
@@ -1925,9 +1931,9 @@ testUnnamedOptionalBlockCapture = do
         assertEqual "the declaration implementation is selected"
           (Right "\"accepted\"") (canonicalValueText value)
         case captures of
-          [asciiString "argument"] ->
+          [arg] | arg == asciiString "argument" ->
             pure (declarationReferenceBranch reference, Nothing)
-          [block, asciiString "argument"] ->
+          [block, arg] | arg == asciiString "argument" ->
             pure (declarationReferenceBranch reference, Just block)
           _ -> fail ("unexpected captures: " <> show captures)
       _ -> fail ("expected the block and result captures, got " <> renderExpression expression)
@@ -1967,7 +1973,7 @@ testNonLetDoesNotWakeEarlierSlot = do
         , DeclarationExpression (valueRule "unlock")
         ]
       evaluator = SyntaxEvaluator
-        { observeSyntaxExpression = \scope expr ->
+        { observeSyntaxExpression = concreteObserver $ \scope expr ->
             if expr == FunctionApplication (ref "deferred_target") argument
               then Left (UnknownIdentifier "deferred_target")
               else stackTestType scope expr
@@ -2017,7 +2023,7 @@ testOutOfOrderSourceVisibility = do
         , deferredCaptureCall "check_slot3" [arg3]
         ]
       evaluator = SyntaxEvaluator
-        { observeSyntaxExpression = \scope expr ->
+        { observeSyntaxExpression = concreteObserver $ \scope expr ->
             if expr == arg0
               then case publishedLiteralDeclaration "middle" scope of
                 Just _ -> error "slot 0 observed non-let declaration from later slot 1"
@@ -2225,7 +2231,7 @@ testUnrelatedLetDoesNotWakeSuspended = do
         , DeclarationExpression (letValueRule "unlock")
         ]
       evaluator = SyntaxEvaluator
-        { observeSyntaxExpression = stackTestType
+        { observeSyntaxExpression = concreteObserver stackTestType
         , observeSyntaxTarget = \declaration _ _ -> unsafePerformIO $ do
             atomicModifyIORef' targetChecks (\n -> (n + 1, ()))
             pure $ case publishedLiteralDeclaration "unlock" (scopedDependentDeclarationFamilyScope declaration) of
@@ -2344,7 +2350,7 @@ testWakePreservesIntermediateScopes = do
         (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "param")) (Just (ScopedExpression (ref "Datra") (ref "Any"))))
       source = AtlasMap [DeclarationExpression waitRule, scopedWait, maybeWait, specWait, unlockDecl]
       evaluator = SyntaxEvaluator
-        { observeSyntaxExpression = \scope expr ->
+        { observeSyntaxExpression = concreteObserver $ \scope expr ->
             if expr == ref "ns"
               then Right family
               else stackTestType scope expr
@@ -2631,7 +2637,7 @@ testDeltaOnlySpeculativeVerification = do
         , DeclarationExpression declB
         ]
       evaluator = SyntaxEvaluator
-        { observeSyntaxExpression = \scope expr ->
+        { observeSyntaxExpression = concreteObserver $ \scope expr ->
             if expr == ref "fast_val"
               then unsafePerformIO $ do
                 atomicModifyIORef' fastValueCount (\n -> (n + 1, ()))
@@ -2749,7 +2755,7 @@ testValidCycleAlongsideGenuinelyMissingIdentifier = do
         , DeclarationExpression declBad
         ]
       evaluator = SyntaxEvaluator
-        { observeSyntaxExpression = \scope expr ->
+        { observeSyntaxExpression = concreteObserver $ \scope expr ->
             if expr == FunctionApplication (ref "use_missing") (natural 3)
               then Left (UnknownIdentifier "use_missing")
               else stackTestType scope expr
@@ -2967,7 +2973,7 @@ testLineSplitAndUngroupedSplicePreserveRejections :: IO ()
 testLineSplitAndUngroupedSplicePreserveRejections = do
   let crossLineRule = captureContinuationRule "need" "StrictTarget"
       strictEvaluator = SyntaxEvaluator
-        { observeSyntaxExpression = \scope expr ->
+        { observeSyntaxExpression = concreteObserver $ \scope expr ->
             if expr == natural 99
               then Right (naturalValue 99)
               else stackTestType scope expr
@@ -3049,7 +3055,7 @@ testVerifyDeferredSlotsRefreshesSelectionAndPartialProgress = do
         , DeclarationExpression declB
         ]
       bindingEvaluator = SyntaxEvaluator
-        { observeSyntaxExpression = \scope expr -> case expr of
+        { observeSyntaxExpression = concreteObserver $ \scope expr -> case expr of
             IdentifierReference (SimpleIdentifierString "bound_v") ->
               case publishedLiteralDeclaration "bound_v" scope of
                 Just _ -> Right (naturalValue 1)
@@ -3257,7 +3263,7 @@ testCommitMatchSequenceRejectionsIsolated = do
         , UnresolvedApplication [ref "pick", natural 1, LineBreak, natural 2]
         ]
       evaluator = SyntaxEvaluator
-        { observeSyntaxExpression = \_ expr ->
+        { observeSyntaxExpression = concreteObserver $ \_ expr ->
             if expr == ref "StrictFail"
               then Right (either (error . show) id (asciiStringValue "fail_only"))
               else Right anyTypeValue
@@ -3299,7 +3305,7 @@ testDemandPhraseSyntaxGatedByPurpose = do
         , DeclarationExpression laterLet
         ]
       evaluatorQual = SyntaxEvaluator
-        { observeSyntaxExpression = \scope expr ->
+        { observeSyntaxExpression = concreteObserver $ \scope expr ->
             if expr == ref "Prov"
               then Right provVal
               else if expr == ref "Later"
@@ -3334,7 +3340,7 @@ testDemandPhraseSyntaxGatedByPurpose = do
         , DeclarationExpression needLet
         ]
       evaluatorOp = SyntaxEvaluator
-        { observeSyntaxExpression = \scope expr ->
+        { observeSyntaxExpression = concreteObserver $ \scope expr ->
             if expr == ref "NeedOp"
               then case publishedLiteralDeclaration "NeedOp" scope of
                 Just _ -> Right anyTypeValue
@@ -3413,13 +3419,20 @@ assertRewritten description source expected =
       (description <> " failed: " <> show failure)
     Right actual -> assertEqual description expected actual
 
+concreteObserver
+  :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
+  -> Scope
+  -> Expression
+  -> Either InterpretingError ObservedSyntaxValue
+concreteObserver evaluate scope expr = ObservedConcreteValue <$> evaluate scope expr
+
 rewriteWithLexicalObserver
   :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> Scope
   -> Expression
   -> Either SyntaxRewriteFailure Expression
 rewriteWithLexicalObserver evaluate = rewriteStandaloneSyntax SyntaxEvaluator
-  { observeSyntaxExpression = evaluate
+  { observeSyntaxExpression = concreteObserver evaluate
   , observeSyntaxTarget = \declaration _ ->
       evaluate (scopedDependentDeclarationFamilyScope declaration)
   , invokeSyntaxBranch = \_ scope _ expressionValue _ -> evaluate scope expressionValue
@@ -3429,6 +3442,8 @@ stackTestType
   :: Scope
   -> Expression
   -> Either InterpretingError InterpretedValue
+stackTestType _ (StringTemplate body)
+  | Just literal <- staticStringTemplate body = Right (Strings.maybeStringValue literal)
 stackTestType _ _ = Right anyTypeValue
 
 publishDependentDeclaration :: Expression -> Scope -> Maybe Scope
