@@ -482,7 +482,6 @@ evaluateSelectedDeclarationBranch evaluate resolving reference selected targets 
       selectedDeclarationBranchValue evaluate resolving reference selected
         prepared (preparedDeclarationCaptures prepared) []
   where
-    entryId :& invokeId :& _ = forkIdentities identity
     scoped = scopedDependentDeclarationBranchDeclaration selected
 
 prepareSelectedDeclarationBranch
@@ -502,7 +501,6 @@ prepareSelectedDeclarationBranch evaluate resolving selected targets
           _ -> prepareDependentSlotWith (evaluateDeclarationSchemaFor evaluate resolving scoped slot) descriptor)
         (dependentDeclarationBranchTemplate (scopedDependentDeclarationBranchValue selected))
   where
-    entryId :& invokeId :& _ = forkIdentities identity
     scoped = scopedDependentDeclarationBranchDeclaration selected
 
 selectedDeclarationBranchValue
