@@ -58,12 +58,15 @@ import DatraTypes
   , nothingValue
   , rootEvaluationIdentity
   , moduleEvaluationIdentity
-  , childEvaluationIdentity
+  , IdentityFork ((:&))
+  , forkIdentities
+  , slotEvaluationIdentity
   , withoutScopeProtection
   , valuedNaturalRangeUpwardsValue
   , valuedNaturalRangeValue
   )
 import DatraTypes.Lookup (lookupValueFieldName)
+import DatraTypes.Strings qualified as Strings
 import DatraTypes.Module
   ( ModuleImportMode (..)
   , PreparedModule (..)
@@ -80,9 +83,9 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
   , literalIdentifierExpression
-  , literalIdentifierName
   , simpleIdentifierStringText
   )
+import DatraLanguage.AST.Syntax (asciiString)
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt, ContextualThis)
   , contextualAccessAt
@@ -91,6 +94,8 @@ import DatraLanguage.ContextualDeclaration
 import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Diagnostics.Application (ModuleInputFailure (ModuleReadFailed))
 import DatraLanguage.Pretty (renderExpression)
+import DatraLanguage.SlotIndex (SlotIndex, zeroSlot)
+import DatraTypes.Evaluation (emptyResolutionStack)
 import Evaluation.Declaration.Projection (dependentDeclarationProjections)
 import Evaluation.Expression
   ( evaluateDeclarationScope
@@ -127,7 +132,6 @@ import DatraTypes.Scope.Internal (DeclarationGroup (UncheckedDeclarations))
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
-import Numeric.Natural (Natural)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
   ( assertBool
@@ -454,7 +458,7 @@ withExpressionTests = testGroup "structural with strict imports"
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "with result" (Just 9) (interpretedInteger value)
   , testCase "an explicit block operand is executed by WithExpression" $ do
-      case evaluateWithExpression blockScope []
+      case evaluateWithExpression blockScope
           (makeWithExpression [ref "block_source"] (ref "only_first")) of
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "with block result"
@@ -463,7 +467,7 @@ withExpressionTests = testGroup "structural with strict imports"
       let block marker = makeExpressionBlock []
             [declaration "marker" marker] (ref "this")
           execute parent marker = either (assertFailure . show) pure
-            (evaluateDeclarationScope rootEvaluationIdentity parent []
+            (evaluateDeclarationScope rootEvaluationIdentity parent
               [declaration "marker" marker])
           inspect depth = ScopedExpression
             (contextualAccessAt ContextualThis depth) (ref "marker")
@@ -482,7 +486,7 @@ withExpressionTests = testGroup "structural with strict imports"
           compareDepth expected expression = do
             before <- inspectValue (evaluateExpressionInScope caller expression)
             opened <- inspectValue
-              (evaluateWithExpression caller []
+              (evaluateWithExpression caller
                 (makeWithExpression [ref "operand"] expression))
             assertEqual "the caller's contextual level" (Just expected) before
             assertEqual "the operand's contextual this stays in the operand" before opened
@@ -505,7 +509,7 @@ withExpressionTests = testGroup "structural with strict imports"
           compareDepth expected expression = do
             before <- inspectValue (evaluateExpressionInScope caller expression)
             opened <- inspectValue
-              (evaluateWithExpression caller []
+              (evaluateWithExpression caller
                 (makeWithExpression [ref "block_source"] expression))
             assertEqual "the caller's argument level" expected before
             assertEqual "the imported scope leaves argument depth unchanged" before opened
@@ -554,7 +558,7 @@ withExpressionTests = testGroup "structural with strict imports"
         ])
     natural = EllipsisNatural
     evaluate = evaluateWithExpression
-      scope []
+      scope
     assertWithValue expected expression =
       case evaluate expression of
         Left failure -> assertFailure (show failure)
@@ -678,7 +682,7 @@ modulePreparationTests = testGroup "module preparation"
         assertScopeValue 17
           (evaluateExpressionInScope (shadow qualifiedScope) (ScopedExpression (ref "Std") (ref name)))
         assertScopeValue 17
-          (evaluateWithExpression (shadow qualifiedScope) []
+          (evaluateWithExpression (shadow qualifiedScope)
             (makeWithExpression [ref "Std"] (ref name))))
         ["first syntax", "second syntax"]
   , testCase "separate modules retain distinct occurrences for the same slots" $ do
@@ -730,8 +734,8 @@ modulePreparationTests = testGroup "module preparation"
     multiRuleDeclaration = DependentDeclarationBinding
       { dependentDeclarationBindingHead = IdentifierExpressionBody
           (EitherType
-            (AsciiStringLiteral "first syntax")
-            (AsciiStringLiteral "second syntax"))
+            (asciiString "first syntax")
+            (asciiString "second syntax"))
       , dependentDeclarationBindingModifiers = []
       , dependentDeclarationBindingImplementation =
           EvaluatedDependentDeclarationImplementation
@@ -761,7 +765,7 @@ modulePreparationTests = testGroup "module preparation"
           expected failure
         Right _ -> assertFailure "module preparation unexpectedly succeeded"
     bindingName importedDeclaration = simpleIdentifierStringText <$>
-      literalIdentifierName
+      testStaticHeadName
         (dependentDeclarationBindingHead (scopedDeclarationBinding importedDeclaration))
     requireBindingValue importedBinding =
       case dependentDeclarationBindingImplementation importedBinding of
@@ -784,7 +788,7 @@ declarationAdmissionTests = testGroup "block name admission"
       expectOverlap (Just "item 2")
         [(template (identifier "range_0_up"))
           { dependentDeclarationHead = IdentifierExpressionBody
-              (EitherType (AsciiStringLiteral "item 2") (headBody (identifier "range_0_up")))
+              (EitherType (asciiString "item 2") (headBody (identifier "range_0_up")))
           }]
   , testCase "overlapping open ranges prove a concrete overlap witness" $
       expectOverlap (Just "item 10")
@@ -826,7 +830,7 @@ declarationAdmissionTests = testGroup "block name admission"
             { dependentDeclarationModifierApplications = [DeclarationRule] }
           second = template (identifier "range_8_12")
           rejectPreparation _ _ _ _ _ = Left (UnknownIdentifier "recompiled_capture_schema")
-          project = dependentDeclarationProjections rejectPreparation []
+          project = dependentDeclarationProjections rejectPreparation emptyResolutionStack
       thisVal <- either (fail . show) pure
         (executeScopeLayersIn scope [[first, second]] (identifier "this"))
       group <- maybe (assertFailure "the completed block did not retain its admitted declarations" >> fail "unreachable") pure
@@ -881,10 +885,10 @@ declarationAdmissionTests = testGroup "block name admission"
       assertEqual "the named view uses the accepting declaration"
         (Right (Just 7)) (interpretedInteger <$> testNamedAccessValue family "itemx")
       row <- either (fail . show) pure (evaluateExpressionInScope scope
-        (MapAccess (Lookup (AsciiStringLiteral "itemx")) (EllipsisNatural 0)))
+        (MapAccess (Lookup (asciiString "itemx")) (EllipsisNatural 0)))
       let lookupPayload value = interpretedInteger (maybe value id (identifierUnderlyingValue value))
       assertEqual "checked lookup demands the same accepted payload" (Right (Just 7))
-        (lookupPayload <$> testNamedAccessValue row (simpleIdentifierStringText lookupValueFieldName))
+        (lookupPayload <$> testNamedAccessValue row (Strings.nonEmptyStringToText lookupValueFieldName))
       let duplicate = sourceDependentDeclarationBinding (binding [] "itemx" missingBody)
           conflictingScope = extendDependentDeclarations [duplicate, duplicate] hostScope
       assertOverlap (Just "itemx") (executeExpressionInScope conflictingScope (locatedValue decoded))
@@ -894,7 +898,7 @@ declarationAdmissionTests = testGroup "block name admission"
       assertOverlap (Just "item 2")
         (evaluateExpressionInScope scope (identifier "item 2"))
       assertOverlap (Just "item 2")
-        (evaluateExpressionInScope scope (Lookup (AsciiStringLiteral "item 2")))
+        (evaluateExpressionInScope scope (Lookup (asciiString "item 2")))
       family <- either (fail . show) pure
         (dependentDeclarationFamilyValueForBindings rootEvaluationIdentity declarations)
       assertOverlap (Just "item 2") (testNamedAccessValue family "item 2")
@@ -963,7 +967,7 @@ declarationAdmissionTests = testGroup "block name admission"
           ordinary = binding [] "hit" (EllipsisNatural 3)
           intraRule = DependentDeclaration
             (IdentifierExpressionBody (EitherType
-              (AsciiStringLiteral "item 2")
+              (asciiString "item 2")
               (headBody (identifier "range_0_4"))))
             [DeclarationRule] (EllipsisNatural 4)
       assertOverlap (Just "hit") (executeScopeLayersIn scope [[ruleA, ruleB]] (identifier "hit"))
@@ -1012,11 +1016,12 @@ declarationAdmissionTests = testGroup "block name admission"
               , TemplateInterpolation (ScopedExpression (identifier "Datra") (identifier "Expr"))
               ]))
             [DeclarationRule] (EllipsisNatural 2)
+      let outerId :& innerId :& _ = forkIdentities rootEvaluationIdentity
       outerScope <- either (fail . show) pure
-        (evaluateDeclarationScope rootEvaluationIdentity scope []
+        (evaluateDeclarationScope outerId scope
           [outerFallback, binding [] "expr hello" (EllipsisNatural 88)])
       innerScope <- either (fail . show) pure
-        (evaluateDeclarationScope (childEvaluationIdentity 1 rootEvaluationIdentity) outerScope []
+        (evaluateDeclarationScope innerId outerScope
           [nonStringMapRule, exprRule])
       case evaluateExpressionInScope innerScope (identifier "map 1") of
         Left AmbiguousStringTemplate -> pure ()
@@ -1054,23 +1059,24 @@ declarationAdmissionTests = testGroup "block name admission"
             traverse (\index -> do
               row <- interpretedMapValueAtChecked rowMap (finiteOrdinal index)
                 >>= maybe (Left (UnknownIdentifier "missing_lookup_row")) Right
-              field <- testNamedAccessValue row (simpleIdentifierStringText lookupValueFieldName)
+              field <- testNamedAccessValue row (Strings.nonEmptyStringToText lookupValueFieldName)
               let payload = maybe field id (identifierUnderlyingValue field)
               maybe (Left (UnknownIdentifier "non_integer_lookup")) Right (interpretedInteger payload))
               (take (fromIntegral count) [0 ..])
+      let outerId :& innerLitId :& innerTplId :& _ = forkIdentities rootEvaluationIdentity
       outerScope <- either (fail . show) pure
-        (evaluateDeclarationScope rootEvaluationIdentity scope [] outerLayer)
+        (evaluateDeclarationScope outerId scope outerLayer)
       innerLitScope <- either (fail . show) pure
-        (evaluateDeclarationScope (childEvaluationIdentity 1 rootEvaluationIdentity)
-          outerScope [] innerLiteralRuleLayer)
+        (evaluateDeclarationScope innerLitId
+          outerScope innerLiteralRuleLayer)
       innerTplScope <- either (fail . show) pure
-        (evaluateDeclarationScope (childEvaluationIdentity 2 rootEvaluationIdentity)
-          outerScope [] innerTemplateRuleLayer)
+        (evaluateDeclarationScope innerTplId
+          outerScope innerTemplateRuleLayer)
       -- 1. Direct reference resolves rule; exact ~ lookup excludes it.
       assertEqual "direct reference resolves rule"
         (Right (Just 30)) (interpretedInteger <$> evaluateExpressionInScope outerScope (identifier "item 3"))
       assertEqual "exact ~ lookup excludes rule"
-        (Right True) (isEmptyMap <$> evaluateExpressionInScope outerScope (Lookup (AsciiStringLiteral "item 3")))
+        (Right True) (isEmptyMap <$> evaluateExpressionInScope outerScope (Lookup (asciiString "item 3")))
       assertEqual "template ~ lookup excludes rule and returns only ordinary declarations"
         (Right [10, 20])
         (evaluateExpressionInScope outerScope (Lookup itemTemplateQuery) >>= rowValues)
@@ -1078,13 +1084,13 @@ declarationAdmissionTests = testGroup "block name admission"
       assertEqual "direct reference sees inner shadowing rule"
         (Right (Just 200)) (interpretedInteger <$> evaluateExpressionInScope innerLitScope (identifier "item 2"))
       assertEqual "exact ~ lookup does not leak outer binding shadowed by inner rule"
-        (Right True) (isEmptyMap <$> evaluateExpressionInScope innerLitScope (Lookup (AsciiStringLiteral "item 2")))
+        (Right True) (isEmptyMap <$> evaluateExpressionInScope innerLitScope (Lookup (asciiString "item 2")))
       assertEqual "template ~ lookup does not leak outer binding shadowed by inner literal rule"
         (Right [10])
         (evaluateExpressionInScope innerLitScope (Lookup itemTemplateQuery) >>= rowValues)
       -- 3. Inner template rule shadows outer ordinary bindings for both exact and template ~ lookup.
       assertEqual "exact ~ lookup does not leak outer binding shadowed by inner template rule"
-        (Right True) (isEmptyMap <$> evaluateExpressionInScope innerTplScope (Lookup (AsciiStringLiteral "item 1")))
+        (Right True) (isEmptyMap <$> evaluateExpressionInScope innerTplScope (Lookup (asciiString "item 1")))
       assertEqual "template ~ lookup does not leak outer bindings shadowed by inner template rule"
         (Right True)
         (isEmptyMap <$> evaluateExpressionInScope innerTplScope (Lookup itemTemplateQuery))
@@ -1094,10 +1100,10 @@ declarationAdmissionTests = testGroup "block name admission"
             (FunctionApplication
               (FunctionTypeExpression
                 (DependentArgument
-                  (IdentifierExpressionBody (OptionalType (AsciiStringLiteral "x")))
+                  (IdentifierExpressionBody (OptionalType (asciiString "x")))
                   (Just (identifier "Nat")))
                 testAnyExpr)
-              (hostDoExpression [] (Lookup (AsciiStringLiteral "x"))))
+              (hostDoExpression [] (Lookup (asciiString "x"))))
             (EllipsisNatural 42)
       assertEqual "function parameter x remains visible to ~ lookup"
         (Right [42])
@@ -1111,7 +1117,7 @@ declarationAdmissionTests = testGroup "block name admission"
               ]))
             [DeclarationRule] (EllipsisNatural 0)
           optNameDecl = binding [DeclarationRule] "opt_name_schema"
-            (DependentArgument (IdentifierExpressionBody (OptionalType (AsciiStringLiteral "a")))
+            (DependentArgument (IdentifierExpressionBody (OptionalType (asciiString "a")))
               (Just (identifier "range_0_4")))
           optValDecl = binding [DeclarationRule] "opt_val_type"
             (OptionalType (identifier "range_0_4"))
@@ -1178,7 +1184,7 @@ declarationAdmissionTests = testGroup "block name admission"
         ]
         hostScope)
     literal = binding [] "item 2" missingBody
-    fixedSuffix = binding [] "suffix" (AsciiStringLiteral "a")
+    fixedSuffix = binding [] "suffix" (asciiString "a")
     refutedTemplate = DependentDeclaration (IdentifierExpressionBody (testStringTemplate
       [templateLiteral "item", TemplateInterpolation (identifier "suffix")])) []
     repeated value = Fun (MapConcatenation
@@ -1352,7 +1358,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       assertEqual "the block type cannot prove membership from provider slot syntax"
         DecisionUndecidable (decideValueSubfederation firstValue secondValue)
       let execute blockValue = interpretedInteger
-            <$> executeExpressionBlock hostScope [] blockValue
+            <$> executeExpressionBlock hostScope blockValue
       assertEqual "each block executes its own provider"
         (Right [Just 1, Just 2]) (traverse execute [first, second])
   , testCase "ordinary declaration lookup preserves a block value" $ do
@@ -1431,7 +1437,7 @@ executeScopeLayersIn initialScope layers expression = go initialScope layers
     go scope [] = evaluateExpressionInScope scope expression
     go scope [declarations] = executeExpressionInScope scope (hostDoExpression declarations expression)
     go scope (declarations : remaining) = do
-      next <- evaluateDeclarationScope rootEvaluationIdentity scope [] declarations
+      next <- evaluateDeclarationScope rootEvaluationIdentity scope declarations
       go next remaining
 
 scopeProtectionTests :: TestTree
@@ -1439,17 +1445,17 @@ scopeProtectionTests =
   testGroup "scope-protection substrate"
     [ testCase "nested scopes retain deterministic occurrence identities" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
-            grandchild = testChildActivation 0 child
+            child = testChildActivation zeroSlot root
+            grandchild = testChildActivation zeroSlot child
             DynamicScopeLabel first = currentScopeLabel child
             DynamicScopeLabel second = currentScopeLabel grandchild
         assertEqual "child occurrence identity"
-          (childEvaluationIdentity 0 rootEvaluationIdentity) first
+          (slotEvaluationIdentity zeroSlot rootEvaluationIdentity) first
         assertEqual "grandchild occurrence identity"
-          (childEvaluationIdentity 0 first) second
+          (slotEvaluationIdentity zeroSlot first) second
     , testCase "an active ancestor label authorizes observation" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
         case authorizeProtectedValue child protected of
@@ -1461,7 +1467,7 @@ scopeProtectionTests =
               "3" (renderInterpretedValue actual)
     , testCase "an expired label produces Never without running the operation" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
             result = runProtectedOperation root [protected]
@@ -1473,7 +1479,7 @@ scopeProtectionTests =
             (interpretedSemanticResult value)
     , testCase "derived results retain normalized policy metadata" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             label = currentScopeLabel child
             protected = protectGenericExistential label (naturalValue 3)
             result = runProtectedOperation child [protected]
@@ -1492,7 +1498,7 @@ scopeProtectionTests =
                     first :| remaining -> first : remaining)
     , testCase "eligible result contracts remove protection after validation" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             result = runProtectedOperationWithContract child
@@ -1508,7 +1514,7 @@ scopeProtectionTests =
               (interpretedScopeProtection value)
     , testCase "undecidable result contracts conservatively retain protection" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             result = runProtectedOperationWithContract child
@@ -1569,7 +1575,7 @@ scopeProtectionTests =
           (decideClosedPublicResultContract unwrapped)
     , testCase "handoff preserves an ancestor-protected wrapper" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             protected = protectGenericExistential
               (currentScopeLabel root) (naturalValue 3)
             handed = handoffProtectedValue child root
@@ -1579,7 +1585,7 @@ scopeProtectionTests =
           (interpretedScopeProtection handed)
     , testCase "handoff transfers protection to the receiver" $ do
         let root = initialScopeActivation
-            child = testChildActivation 0 root
+            child = testChildActivation zeroSlot root
             protected = protectGenericExistential
               (currentScopeLabel child) (naturalValue 3)
             handed = handoffProtectedValue child root
@@ -1591,9 +1597,9 @@ scopeProtectionTests =
             (scopeProtectionLabel protection)
     ]
 
-testChildActivation :: Natural -> ScopeActivation -> ScopeActivation
+testChildActivation :: SlotIndex () -> ScopeActivation -> ScopeActivation
 testChildActivation occurrence parent =
   case currentScopeLabel parent of
     DynamicScopeLabel identity -> enterScopeActivation
-      (childEvaluationIdentity occurrence identity)
+      (slotEvaluationIdentity occurrence identity)
       parent

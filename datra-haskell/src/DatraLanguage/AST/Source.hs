@@ -29,6 +29,7 @@ import DatraLanguage.Pretty
   , renderLoweredExpression
   , renderStringTemplate
   )
+import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 
 renderSourceExpression :: Expression -> String
 renderSourceExpression = sourceExpression 0 . lowerExpression
@@ -116,7 +117,7 @@ sourceExpression context expression =
     SuperEllipsisRangeMinus operand -> source 11 operand <> op AST.RangeMinusOperator
     StringTemplate body -> renderStringTemplate
       (source 0) compactExpressionStringInterpolation
-      (NonEmpty.toList (stringTemplateBodySegments body))
+      (stringTemplateBodySegments body)
     LiteralTemplate part -> renderLiteralTemplate part
     IdentifierExpression operand -> identifierExpressionSource operand
     _ | Just (operator, _, left, right) <- infixExpressionParts expression
@@ -147,10 +148,11 @@ sourceExpression context expression =
       renderLiteralTemplate part
     identifierExpressionSource operand =
       op AST.IdentifierExpressionOperator <> case operand of
-        AsciiStringLiteral value -> renderIdentifierString value
-        StringTemplate body -> renderStringTemplate
-          (source 0) compactExpressionStringInterpolation
-          (NonEmpty.toList (stringTemplateBodySegments body))
+        StringTemplate body -> case staticStringTemplate body of
+          Just mValue -> renderIdentifierString (maybe "" nonEmptyStringToText mValue)
+          Nothing -> renderStringTemplate
+            (source 0) compactExpressionStringInterpolation
+            (stringTemplateBodySegments body)
         _ -> delimit OpenParenthesis CloseParenthesis (source 0 operand)
     renderLiteralTemplate part =
       literalTemplateDelimiterCharacter : renderTemplatePart (0 :: Int) part
@@ -177,8 +179,9 @@ sourceExpression context expression =
           [escapeCharacter, c]
       | otherwise = [c]
     scopeSelectorSource selector = case selector of
-      AsciiStringLiteral name
-        | isIdentifierValue name -> name
+      StringTemplate body
+        | Just (Just name) <- staticStringTemplate body
+        , isIdentifierValue (nonEmptyStringToText name) -> nonEmptyStringToText name
       _ -> identifierExpressionSource selector
     functionTypeOutput output@FunctionTypeExpression {} = source 11 output
     functionTypeOutput output = source 12 output
@@ -187,8 +190,9 @@ sourceExpression context expression =
         if optional then op AST.OptionalOperator else ""
     renderGenericArgument argument =
       case genericArgumentName argument of
-        IdentifierExpressionBody (AsciiStringLiteral name) ->
-          binderName name (genericArgumentOptional argument) <> bound
+        IdentifierExpressionBody (StringTemplate body)
+          | Just (Just name) <- staticStringTemplate body ->
+              binderName (nonEmptyStringToText name) (genericArgumentOptional argument) <> bound
         structured -> source 13 (identifierExpressionExpression structured)
           <> (if genericArgumentOptional argument then op AST.OptionalOperator else "")
           <> bound

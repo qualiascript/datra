@@ -58,7 +58,7 @@ module Evaluation.Scope
   , isolatedScopeAt
   , declarationGroupScope
   , scopeEvaluationIdentity
-  , scopeChildEvaluationIdentity
+  , occurrenceEvaluationIdentity
   , enterScope
   , enterScopeWithDeclarations
   , enterScopeWithReceiver
@@ -83,7 +83,7 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraLanguage.IdentifierExpression (mapIdentifierExpression)
-import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
+import DatraLanguage.SlotIndex (advanceSlot, listSlotAt, zeroSlot)
 import Data.List (find)
 import DatraTypes
 import DatraTypes.Scope
@@ -340,9 +340,9 @@ scopedDeclarationHasNoCaptures scoped =
 
 reserveDeclarationOccurrences :: [a] -> Scope -> (Scope, [(DeclarationOccurrence, a)])
 reserveDeclarationOccurrences items scope =
-  ( scope { scopeNextDeclarationSlot = first + fromIntegral (length items) }
-  , [ (DeclarationOccurrence owner (first + slotOffset slot), item)
-    | (slot, item) <- indexedSlots items
+  ( scope { scopeNextDeclarationSlot = advanceSlot (length items) first }
+  , [ (DeclarationOccurrence owner slot, item)
+    | (slot, item) <- zip [first ..] items
     ]
   )
   where
@@ -351,7 +351,7 @@ reserveDeclarationOccurrences items scope =
 
 syntheticDeclarationOccurrence :: EvaluationIdentity -> DeclarationOccurrence
 syntheticDeclarationOccurrence identity =
-  DeclarationOccurrence (DynamicScopeLabel identity) 0
+  DeclarationOccurrence (DynamicScopeLabel identity) zeroSlot
 
 pushLocalDeclarationGroup :: DeclarationGroup -> Scope -> Scope
 pushLocalDeclarationGroup group base
@@ -490,21 +490,19 @@ declarationGroupSkeletonLang = Strings.langUnion . map entryLang . declarationGr
         | branch <- scopedIdentifierBranches scoped
         ]
 
-identifierHeadAcceptsName :: String -> IdentifierExpression Expression -> Bool
-identifierHeadAcceptsName name headExpression =
-  case Strings.nonEmptyFromText name of
-    Nothing -> False
-    Just candidate -> any
-      (\branch -> decisionNotRefuted
-        (Strings.langMember (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just candidate)))
-      (identifierExpressionBranches headExpression)
+identifierHeadAcceptsName :: Strings.NonEmptyDatraString -> IdentifierExpression Expression -> Bool
+identifierHeadAcceptsName candidate headExpression = any
+  (\branch -> decisionNotRefuted
+    (Strings.langMember (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just candidate)))
+  (identifierExpressionBranches headExpression)
 
-declarationAcceptsName :: String -> ScopedDependentDeclaration -> Bool
-declarationAcceptsName name scoped = case scopedDependentDeclarationImplementation scoped of
-  BoundEvaluatedValue names _ -> identifierMember name names
-  BoundDeclarationSyntax names _ _ -> identifierMember name names
-  ContextualBinding role target _ -> name == contextualTargetName role target
-  _ -> identifierHeadAcceptsName name
+declarationAcceptsName :: Strings.NonEmptyDatraString -> ScopedDependentDeclaration -> Bool
+declarationAcceptsName candidate scoped = case scopedDependentDeclarationImplementation scoped of
+  BoundEvaluatedValue names _ -> decisionProved (Strings.nonEmptyLangMember names candidate)
+  BoundDeclarationSyntax names _ _ -> decisionProved (Strings.nonEmptyLangMember names candidate)
+  ContextualBinding role target _ ->
+    Strings.nonEmptyStringToText candidate == contextualTargetName role target
+  _ -> identifierHeadAcceptsName candidate
     (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))
 
 -- | Single visibility rule across direct lookup, @~@ lookup, syntax capture,
@@ -514,13 +512,15 @@ layerExposesName :: DependentDeclarationLayer -> String -> Bool
 layerExposesName layer name = layerIsLocal layer || not (isPrivateIdentifier name)
 
 scopeVisibleDeclarationCandidates :: String -> Scope -> [ScopedDependentDeclaration]
-scopeVisibleDeclarationCandidates name scope =
-  [ decl
-  | layer <- scopeDependentDeclarationLayers scope
-  , layerExposesName layer name
-  , decl <- dependentDeclarationLayerMembers layer
-  , declarationAcceptsName name decl
-  ]
+scopeVisibleDeclarationCandidates name scope = case Strings.nonEmptyFromText name of
+  Nothing -> []
+  Just candidate ->
+    [ decl
+    | layer <- scopeDependentDeclarationLayers scope
+    , layerExposesName layer name
+    , decl <- dependentDeclarationLayerMembers layer
+    , declarationAcceptsName candidate decl
+    ]
 
 scopeHasDeclarationName :: String -> Scope -> Bool
 scopeHasDeclarationName name = not . null . scopeVisibleDeclarationCandidates name
@@ -627,7 +627,7 @@ emptySeedScope = Scope
   { scopeDependentDeclarationLayers = []
   , scopeRetainedDeclarationProviders = []
   , scopeActivation = initialScopeActivation
-  , scopeNextDeclarationSlot = 0
+  , scopeNextDeclarationSlot = zeroSlot
   , scopeHandoff = Nothing
   }
 
@@ -650,9 +650,9 @@ scopeEvaluationIdentity scope =
   case currentScopeLabel (scopeActivation scope) of
     DynamicScopeLabel identity -> identity
 
-scopeChildEvaluationIdentity :: Natural -> Scope -> EvaluationIdentity
-scopeChildEvaluationIdentity occurrence scope =
-  childEvaluationIdentity occurrence (scopeEvaluationIdentity scope)
+occurrenceEvaluationIdentity :: DeclarationOccurrence -> EvaluationIdentity
+occurrenceEvaluationIdentity (DeclarationOccurrence (DynamicScopeLabel owner) slot) =
+  slotEvaluationIdentity slot owner
 
 enterScope
   :: EvaluationIdentity
@@ -663,7 +663,7 @@ enterScope identity decide parent = Scope
   { scopeDependentDeclarationLayers = scopeDependentDeclarationLayers parent
   , scopeRetainedDeclarationProviders = scopeRetainedDeclarationProviders parent
   , scopeActivation = enterScopeActivation identity (scopeActivation parent)
-  , scopeNextDeclarationSlot = 0
+  , scopeNextDeclarationSlot = zeroSlot
   , scopeHandoff = Just (ScopeHandoff (scopeActivation parent) decide)
   }
 
@@ -729,7 +729,7 @@ openIsolatedProvider :: InterpretedValue -> Scope -> Scope
 openIsolatedProvider value scope = scope
   { scopeDependentDeclarationLayers = openedLayers
   , scopeRetainedDeclarationProviders = []
-  , scopeNextDeclarationSlot = 0
+  , scopeNextDeclarationSlot = zeroSlot
   }
   where
     openedLayers = case interpretedDependentDeclarationFamily value of

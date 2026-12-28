@@ -12,8 +12,17 @@ module Evaluation.TypeFamily
   ) where
 
 import Evaluation.DatraType (DatraTypeFamily (..))
-import Evaluation.Error (InterpretingError)
-import Evaluation.Specification.Decision (Decision)
+import Evaluation.Error
+  ( AtlasMapFederationOperation (AtlasMapFederationSpecification)
+  , AtlasMapFederationRefutation
+      (AtlasMapFederationSpecificationHasNoMatchingMember)
+  , AtlasMapFederationUncertainty (NoAtlasMapFederationDecisionProcedure)
+  , InterpretingError
+      ( AtlasMapFederationOperationRefuted
+      , AtlasMapFederationOperationUndecidable
+      )
+  )
+import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.TypeFamily.Primitive qualified as Primitive
 import Evaluation.TypeFamily.Function qualified as Function
 import Evaluation.TypeFamily.Structural qualified as Structural
@@ -30,6 +39,18 @@ type DecideSubfederation =
   InterpretedValue
   -> InterpretedValue
   -> Decision ()
+
+specifyByDecision :: DecideSubfederation -> SpecifyValues
+specifyByDecision decide source target =
+  case decide source target of
+    DecisionProved () -> Right source
+    DecisionRefuted -> Left
+      (AtlasMapFederationOperationRefuted
+        AtlasMapFederationSpecificationHasNoMatchingMember)
+    DecisionUndecidable -> Left
+      (AtlasMapFederationOperationUndecidable
+        (NoAtlasMapFederationDecisionProcedure
+          AtlasMapFederationSpecification))
 
 data TypeFamilyOperations = TypeFamilyOperations
   { specifyTypeFamily
@@ -62,13 +83,14 @@ typeFamilyOperations family =
           Structural.decideStructuralSubfederation
       }
     ExpressionBlockTypeFamily -> TypeFamilyOperations
-      { specifyTypeFamily = \_ _ -> ExpressionBlock.specifyExpressionBlock
+      { specifyTypeFamily = \_ _ ->
+          specifyByDecision ExpressionBlock.decideExpressionBlockSubfederation
       , decideTypeFamilySubfederation = \_ ->
           ExpressionBlock.decideExpressionBlockSubfederation
       }
     DeclarationExpressionTypeFamily -> TypeFamilyOperations
       { specifyTypeFamily = \_ _ ->
-          DeclarationExpression.specifyDeclarationExpression
+          specifyByDecision DeclarationExpression.decideDeclarationExpressionSubfederation
       , decideTypeFamilySubfederation = \_ ->
           DeclarationExpression.decideDeclarationExpressionSubfederation
       }

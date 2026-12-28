@@ -38,7 +38,7 @@ import Evaluation.Scope
   , declarationParticipatesInPairwiseAdmission
   , scopedIdentifierBranches
   )
-import Numeric.Natural (Natural)
+import StringInterpolation (CaptureSlot)
 
 -- | Whether a declaration participates in frame-wide pairwise string-name
 -- disjointness (ordinary declarations) or skips pairwise stringification at
@@ -71,7 +71,7 @@ declarationAdmissionKindFor scoped
 
 declarationNameAlternatives
   :: DeclarationAdmissionKind
-  -> (Natural -> Interpreter)
+  -> (CaptureSlot -> Interpreter)
   -> [NonEmpty (StringTemplateInterpolation Expression)]
   -> DeclarationNameAlternatives
 declarationNameAlternatives kind evaluate =
@@ -99,7 +99,7 @@ declarationNameAlternatives kind evaluate =
         matchCandidate
 
 declarationNameAlternativesFor
-  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
+  :: (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
   -> ScopedDependentDeclaration
   -> DeclarationNameAlternatives
 declarationNameAlternativesFor evaluate declaration =
@@ -111,7 +111,7 @@ declarationNameAlternativesFor evaluate declaration =
 -- | Verify frame-wide name disjointness for ordinary declarations without
 -- retaining per-declaration evidence built over provisional scopes.
 proveDeclarationNames
-  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
+  :: (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
   -> [ScopedDependentDeclaration]
   -> Either InterpretingError ()
 proveDeclarationNames evaluate declarations =
@@ -123,7 +123,7 @@ proveDeclarationNames evaluate declarations =
 
 -- | Build lazy per-branch name evidence bound to a finalized declaration.
 declarationNameEvidenceFor
-  :: (ScopedDependentDeclaration -> Natural -> Interpreter)
+  :: (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
   -> ScopedDependentDeclaration
   -> DeclarationNameEvidence
 declarationNameEvidenceFor evaluate =
@@ -131,7 +131,7 @@ declarationNameEvidenceFor evaluate =
 
 -- | Admit a single unchecked declaration and build its lazy name evidence.
 admitSingleDeclaration
-  :: (Natural -> Interpreter)
+  :: (CaptureSlot -> Interpreter)
   -> ScopedDependentDeclaration
   -> Either InterpretingError DeclarationNameEvidence
 admitSingleDeclaration evaluate declaration = do

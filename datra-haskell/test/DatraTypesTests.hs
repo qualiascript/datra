@@ -383,6 +383,22 @@ testExpressionBlockValue = do
       (Types.interpretedSemanticResult specified)
     Left failure -> fail
       ("equal expression-block specification failed: " <> show failure)
+  case Types.specifyValues value blockType of
+    Right specified -> do
+      assertBool "specifying a block against ExpressionBlock preserves the block value"
+        (isJust (Types.interpretedExpressionBlock specified))
+      assertEqual "specifying a block against ExpressionBlock returns the source block"
+        (Types.interpretedSemanticResult value)
+        (Types.interpretedSemanticResult specified)
+    Left failure -> fail
+      ("expression-block type specification failed: " <> show failure)
+  let a Types.:& b Types.:& c Types.:& _ =
+        Types.forkIdentities Types.rootEvaluationIdentity
+      indexed = map fst (Types.indexedEvaluationIdentities a [(), (), ()])
+  assertBool "forked evaluation identities are pairwise distinct"
+    (a /= b && b /= c && a /= c)
+  assertBool "indexed evaluation identities are distinct and disjoint from parent"
+    (length indexed == 3 && indexed !! 0 /= indexed !! 1 && indexed !! 1 /= indexed !! 2 && a `notElem` indexed)
   assertBool "the unnamed block type has no presentation"
     (either (const True) (const False) (Types.canonicalValueText blockType))
   assertBool "the all-blocks value admits a concrete block"
@@ -424,8 +440,8 @@ testWithExpression = do
 
 testDependentDeclarationBranchValue :: IO ()
 testDependentDeclarationBranchValue = do
-  bodyLang <- expectRight "body name"
-    (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "body"))
+  bodyLang <- maybe (fail "body name") (pure . Strings.nonEmptyLangLiteral)
+    (Strings.nonEmptyFromText "body")
   let payload = Types.naturalValue 7
       capture schema = Types.PreparedDependentSlot
         Nothing (Types.requiredSlotBinding (Just (Types.makeBinderName bodyLang))) schema schema
@@ -710,11 +726,27 @@ testDiagnostics = do
       && localizeDiagnostic Romanian (DatraSourceParseFailure "bad token")
         == LocalizedMessage "sursa nu a putut fi analizată" ["bad token"]
     )
+  assert "lookup-requires-string and Romanian function value kinds are localized"
+    ( localizeDiagnostic English (Types.LookupRequiresString Types.NaturalValueKind)
+        == LocalizedMessage
+          "lookup operator expects a string expression"
+          ["operand kind: natural"]
+      && localizeDiagnostic Romanian (Types.LookupRequiresString Types.NaturalValueKind)
+        == LocalizedMessage
+          "operatorul de căutare necesită o expresie șir"
+          ["tipul operandului: număr natural"]
+      && localizeDiagnostic Romanian (Types.ExpectedExpressionBlock Types.FunctionValueKind)
+        == LocalizedMessage
+          "execuția necesită un bloc de expresii"
+          ["tipul efectiv al valorii: funcție"]
+    )
 testGenericIdentifierDisjointness :: IO ()
 testGenericIdentifierDisjointness = do
-  tLang <- expectRight "construct T lang" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "T"))
-  uLang <- expectRight "construct U lang" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "U"))
-  vLang <- expectRight "construct V lang" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "V"))
+  let langFor name = maybe (error ("invalid name " <> name)) Strings.nonEmptyLangLiteral
+        (Strings.nonEmptyFromText name)
+      tLang = langFor "T"
+      uLang = langFor "U"
+      vLang = langFor "V"
   let tuLang = Strings.nonEmptyLangUnion (tLang :| [uLang])
       namedAny = Types.identifierTypeValue tLang Types.anyTypeValue
   assert "a named Any remains a dependent argument type"
@@ -804,27 +836,31 @@ testArgumentSchemas :: IO ()
 testArgumentSchemas = do
   naturalType <- expectRight "construct Nat" Types.naturalTypeValue
   integerType <- expectRight "construct Int" Types.integerTypeValue
-  let naturalExpression =
+  let langFor name = maybe (error ("invalid name " <> name)) Strings.nonEmptyLangLiteral
+        (Strings.nonEmptyFromText name)
+      naturalExpression =
         AST.IdentifierReference (AST.SimpleIdentifierString "Nat")
       evaluateNatural expression = case expression of
-        AST.AsciiStringLiteral raw -> Strings.stringValue raw
-        AST.DependentArgument (AST.IdentifierExpressionBody (AST.AsciiStringLiteral raw)) (Just ann)
-          | ann == naturalExpression ->
-              (`Types.identifierTypeValue` naturalType) <$> Types.simpleIdentifierNameLang (AST.SimpleIdentifierString raw)
+        AST.StringTemplate body
+          | Just literal <- AST.staticStringTemplate body -> Right (Strings.maybeStringValue literal)
+        AST.DependentArgument (AST.IdentifierExpressionBody (AST.StringTemplate body)) (Just ann)
+          | ann == naturalExpression
+          , Just (Just literal) <- AST.staticStringTemplate body ->
+              Right (Types.identifierTypeValue (Strings.nonEmptyLangLiteral literal) naturalType)
         _ | expression == naturalExpression -> Right naturalType
           | otherwise -> Left (Types.UnknownIdentifier "unexpected test expression")
       privateOptional = AST.DependentArgument
         (AST.IdentifierExpressionBody
-          (AST.OptionalType (AST.AsciiStringLiteral "_value")))
+          (AST.OptionalType (AST.stringLiteralExpression (Strings.nonEmptyFromText "_value"))))
         (Just naturalExpression)
   assert "private optional parameters use a structured boundary error"
     (case Types.compileParameters evaluateNatural privateOptional of
       Left (Types.PrivateParameterCannotBeOptional "_value") -> True
       _ -> False)
-  baseBinder <- Types.makeBinderName <$> expectRight "base name" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "base"))
-  expBinder <- Types.makeBinderName <$> expectRight "exponent name" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "exponent"))
-  xBinder <- Types.makeBinderName <$> expectRight "x name" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "x"))
-  labelBinder <- Types.makeBinderName <$> expectRight "label name" (Types.simpleIdentifierNameLang (AST.SimpleIdentifierString "label"))
+  let baseBinder = Types.makeBinderName (langFor "base")
+      expBinder = Types.makeBinderName (langFor "exponent")
+      xBinder = Types.makeBinderName (langFor "x")
+      labelBinder = Types.makeBinderName (langFor "label")
   let defaultBase = Types.naturalValue 2
       exponentValue = Types.naturalValue 3
       positionalSchema = Types.orderedArgumentSchema

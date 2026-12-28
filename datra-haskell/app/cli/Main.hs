@@ -35,11 +35,12 @@ import CanonicalParsing
   ( parseDatraAstLocatedWithSourceName )
 import System.Exit (die)
 import System.FilePath ((</>), takeDirectory)
+import System.IO (readFile')
 
 data Command
   = Build Input [FilePath] FilePath FilePath Locale StandardLibraryVisibility
   | Evaluate Input [FilePath] FilePath Locale StandardLibraryVisibility
-  | GenerateAst Input [FilePath] FilePath StandardLibraryVisibility
+  | GenerateAst Input [FilePath] FilePath Locale StandardLibraryVisibility
   | InterpretAst Input [FilePath] FilePath Locale StandardLibraryVisibility
 
 data Input
@@ -141,6 +142,7 @@ generateAstParser =
       defaultAstPath
       "FILE"
       "Write the canonical AST to FILE; use - for stdout"
+    <*> localeOption
     <*> standardLibraryOption
 
 interpretAstParser :: Parser Command
@@ -271,7 +273,7 @@ runCommand commandValue =
         (renderExpression (locatedValue locatedExpression))
       interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
         (executeLocatedInScope scope locatedExpression)
-      rendered <- either (failWithOutput errorPath . show) pure
+      rendered <- diagnosticOrFail locale errorPath
         (canonicalValueTextInScope scope interpreted)
       writeOutput outputPath rendered
     Evaluate input modulePaths outputPath locale
@@ -281,13 +283,13 @@ runCommand commandValue =
         locale errorPath standardLibraryVisibility modulePaths input
       evaluated <- either (failWithOutput errorPath . renderDatraError locale) pure
         (evaluateLocatedInScope scope locatedExpression)
-      rendered <- either (failWithOutput errorPath . show) pure
+      rendered <- diagnosticOrFail locale errorPath
         (canonicalValueTextInScope scope evaluated)
       writeOutput outputPath rendered
-    GenerateAst input modulePaths outputPath standardLibraryVisibility -> do
+    GenerateAst input modulePaths outputPath locale standardLibraryVisibility -> do
       let errorPath = errorPathFor input [outputPath]
       (_, locatedExpression) <- prepareSource
-        English errorPath standardLibraryVisibility modulePaths input
+        locale errorPath standardLibraryVisibility modulePaths input
       writeOutput outputPath
         (renderExpression (locatedValue locatedExpression))
     InterpretAst input modulePaths outputPath locale
@@ -301,7 +303,7 @@ runCommand commandValue =
         sourceName modulePaths
       interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
         (executeLocatedInScope scope locatedExpression)
-      rendered <- either (failWithOutput errorPath . show) pure
+      rendered <- diagnosticOrFail locale errorPath
         (canonicalValueTextInScope scope interpreted)
       writeOutput outputPath rendered
 
@@ -344,7 +346,7 @@ errorPathFor input outputPaths =
   takeDirectory companionPath </> defaultErrorFileName
   where
     companionPath =
-      case filter (/= "-") outputPaths of
+      case filter (\path -> path /= "-" && path /= "/dev/null") outputPaths of
         outputPath : _ -> outputPath
         [] ->
           case input of
@@ -375,7 +377,7 @@ readInput (InputFile "-") = do
   source <- getContents
   pure ("<stdin>", source)
 readInput (InputFile path) = do
-  source <- readFile path
+  source <- readFile' path
   pure (path, source)
 
 writeOutput :: FilePath -> String -> IO ()

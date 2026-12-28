@@ -190,11 +190,13 @@ layerBindsName :: String -> DependentDeclarationLayer -> Bool
 layerBindsName name layer
   | not (layerExposesName layer name) = False
   | otherwise = case layerContent layer of
-      DeclarationGroupLayer group -> any entryBinds (declarationGroupEntries group)
+      DeclarationGroupLayer group ->
+        maybe False (\candidate -> any (entryBinds candidate) (declarationGroupEntries group))
+          (Strings.nonEmptyFromText name)
       ValueNamespaceLayer ns -> either (const False) isJust (selectNamedNamespaceMember ns name)
   where
-    entryBinds (scoped, admitted)
-      | not (declarationAcceptsName name scoped) = False
+    entryBinds candidate (scoped, admitted)
+      | not (declarationAcceptsName candidate scoped) = False
       | Just evidence <- admitted, Right Nothing <- declarationNameSelector evidence name = False
       | otherwise = True
 
@@ -321,5 +323,6 @@ selectDeclarationMemberInGroup prepare name group =
       IdentifierExpressionBody expression -> expression
 
 nameCandidates :: String -> DeclarationGroup -> [DeclarationCandidate]
-nameCandidates name =
-  filter (declarationAcceptsName name . fst) . declarationGroupEntries
+nameCandidates name group = case Strings.nonEmptyFromText name of
+  Nothing -> []
+  Just candidate -> filter (declarationAcceptsName candidate . fst) (declarationGroupEntries group)

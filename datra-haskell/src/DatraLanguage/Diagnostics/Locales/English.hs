@@ -373,7 +373,7 @@ localizeInterpretingError reason =
     LookupRequiresString kind ->
       LocalizedMessage
         "lookup operator expects a string expression"
-        ["operand kind: " <> show kind]
+        ["operand kind: " <> valueKind kind]
     LookupCaptureHasNoGenericMapView index capture ->
       let LocalizedMessage summary details =
             either localizeInterpretingError (\description -> LocalizedMessage description []) capture

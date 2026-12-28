@@ -12,6 +12,7 @@ import Datra.TestSupport
   , testStringTemplate
   )
 import DatraLanguage.AST
+import DatraLanguage.AST.Syntax (asciiString)
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualThis, ContextualIt)
   , contextualAccess
@@ -22,8 +23,10 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (TemporaryCanonicalPresentationUnavailable, UnknownIdentifier)
   , accessValues
+  , IdentityFork ((:&))
   , canonicalValueText
-  , childEvaluationIdentity
+  , forkIdentities
+  , moduleEvaluationIdentity
   , rootEvaluationIdentity
   , evaluatedExpressionBlockSource
   , expressionBlockBodyDeclarations
@@ -288,10 +291,11 @@ testDistinctScopes :: Assertion
 testDistinctScopes = do
   let same = declaration "same" (EllipsisNatural 1)
       left = declaration "left" (ref "same")
+      outerId :& innerId :& _ = forkIdentities rootEvaluationIdentity
   outer <- either (assertFailure . show) pure
-    (evaluateDeclarationScope (childEvaluationIdentity 0 rootEvaluationIdentity) hostScope [] [same, left])
+    (evaluateDeclarationScope outerId hostScope [same, left])
   inner <- either (assertFailure . show) pure
-    (evaluateDeclarationScope (childEvaluationIdentity 1 rootEvaluationIdentity) outer [] [same])
+    (evaluateDeclarationScope innerId outer [same])
   (_, _, closed) <- evaluatedFunctionSourceIn inner
     (functionExpression (AtlasMap [ref "left", ref "same"]))
   assertEqual "scope identity prevents accidental deduplication"
@@ -363,7 +367,7 @@ testShadowedRecursiveTail = do
         (MapConcatenation (AtlasMap [EllipsisNatural 1]) (ref "items"))
       block = makeExpressionBlock [outer] [inner]
         (MapAccess (ref "items") (EllipsisNatural 2))
-  case executeExpressionBlock hostScope []
+  case executeExpressionBlock hostScope
       (makeClosedExpressionBlock block [] []) of
     Left failure -> assertFailure (show failure)
     Right result -> assertEqual "the tail comes from the outer lexical slot"
@@ -425,7 +429,7 @@ testEqualFunctionImplementations = do
 testContextualNamePairs :: Assertion
 testContextualNamePairs = do
   outerThis <- either (assertFailure . show) pure
-    (evaluateDeclarationScope rootEvaluationIdentity hostScope [] [declaration "marker" (EllipsisNatural 1)])
+    (evaluateDeclarationScope rootEvaluationIdentity hostScope [declaration "marker" (EllipsisNatural 1)])
   let scope = extendConstantContextualScope ContextualIt (naturalValue 2) outerThis
       body = AtlasMap
         [ ref "this", contextualAccess ContextualThis
@@ -491,7 +495,7 @@ testNestedDoInCapturedPeer = do
   blockResult <- either (fail . show) pure
     (executeExpressionInScope scope (hostDoExpression [peerDecl, fnDecl] (FunctionApplication (ref "f") (AtlasMap []))))
   nestedBlock <- maybe (fail "expected nested ExpressionBlock from f ()") pure (interpretedExpressionBlock blockResult)
-  executed <- either (fail . show) pure (executeExpressionBlock hostScope [] nestedBlock)
+  executed <- either (fail . show) pure (executeExpressionBlock hostScope nestedBlock)
   assertEqual "nested do block returned through captured peer executes" (Just 11) (interpretedInteger executed)
 
 testCyclicBlockSeededFunction :: Assertion
@@ -545,7 +549,7 @@ testOuterContextualRefsPreventFalseEquality = do
   let mkOuterScope markerVal itVal = do
         base <- withHostScope hostScope
         thisScope <- either (fail . show) pure
-          (evaluateDeclarationScope (childEvaluationIdentity (fromInteger markerVal) rootEvaluationIdentity) base []
+          (evaluateDeclarationScope (moduleEvaluationIdentity ("outer-" <> show markerVal)) base
             [ declaration "marker" (EllipsisNatural (fromInteger markerVal))
             , declaration "outer_self" (ref "this")
             ])
@@ -585,7 +589,7 @@ testMaybeThenBindsLocalIt = do
   localClosed <- maybe (fail "MaybeThen local it should remain closed") pure
     (evaluatedExpressionBlockSource localBlock)
   assertEqual "MaybeThen local it needs no captures" [] (expressionBlockCapturedDeclarations localClosed)
-  localRes <- either (fail . show) pure (executeExpressionBlock hostScope [] localBlock)
+  localRes <- either (fail . show) pure (executeExpressionBlock hostScope localBlock)
   localPair <- maybe (fail "expected Just uncons pair from MaybeThen") pure (justUnderlying localRes)
   localHead <- either (fail . show) pure (accessValues localPair (naturalValue 0))
   assertEqual "MaybeThen binds local it to the unconsed left operand" (Just 1) (interpretedInteger localHead)
@@ -593,7 +597,7 @@ testMaybeThenBindsLocalIt = do
   escapedBlock <- maybe (fail "expected escaped block") pure (interpretedExpressionBlock escapedVal)
   assertEqual "MaybeThen _it 1 escapes to outer it and has no closed source"
     Nothing (evaluatedExpressionBlockSource escapedBlock)
-  escapedRes <- either (fail . show) pure (executeExpressionBlock scope [] escapedBlock)
+  escapedRes <- either (fail . show) pure (executeExpressionBlock scope escapedBlock)
   escapedUnderlying <- maybe (fail "expected Just outer it value from MaybeThen") pure (justUnderlying escapedRes)
   assertEqual "MaybeThen _it 1 still executes in live scope" (Just 99) (interpretedInteger escapedUnderlying)
 
@@ -641,7 +645,7 @@ testMultiBranchLiteralDeclarationScoping :: Assertion
 testMultiBranchLiteralDeclarationScoping = do
   base <- withHostScope hostScope
   let multiHead a b = IdentifierExpressionBody
-        (EitherType (AsciiStringLiteral a) (AsciiStringLiteral b))
+        (EitherType (asciiString a) (asciiString b))
       multiDecl value = DependentDeclaration (multiHead "first" "second") [DeclarationRule] (EllipsisNatural value)
       scopeA = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 7)] base
       scopeB = extendDependentDeclarations [sourceDependentDeclarationBinding (multiDecl 7)] base
@@ -652,7 +656,7 @@ testMultiBranchLiteralDeclarationScoping = do
     assertEqual ("direct reference finds multi-branch literal rule " <> branchName) (Just 7)
       (interpretedInteger direct)
     looked <- either (fail . show) pure (evaluateExpressionInScope scopeA
-      (Lookup (AsciiStringLiteral branchName)))
+      (Lookup (asciiString branchName)))
     assertBool ("~ lookup excludes multi-branch literal rule " <> branchName)
       (isEmptyMap looked)
   -- 2. Captured multi-branch literal declarations remain structurally comparable in closed functions & blocks.
@@ -732,7 +736,7 @@ evaluatedFunctionInBlock declarations yielded = do
   block <- maybe (assertFailure "expression did not evaluate to a block") pure
     (interpretedExpressionBlock blockValue)
   value <- either (assertFailure . show) pure
-    (executeExpressionBlock scope [] block)
+    (executeExpressionBlock scope block)
   requireClosedBlockFunctionSource value
 
 evaluatedFunctionSourceIn

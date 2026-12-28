@@ -1,6 +1,7 @@
 -- | Concrete rewrite-stack monad and core environment combinators.
 module SyntaxRewriting.Stack.Monad
-  ( StackMode (..)
+  ( RewriteOwnerTag
+  , RewriteOwnerSlot
   , StackEnv (..)
   , StackM (..)
   , runStackM
@@ -8,53 +9,50 @@ module SyntaxRewriting.Stack.Monad
   , askEvaluator
   , askSourceSpan
   , askInitialScope
-  , askMode
-  , inMode
   , liftEither
   , throwExhausted
   , freshOwner
+  , freshIdentity
   , freshOccurrence
   , syntheticOccurrence
   , tryTransaction
   ) where
 
 import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.Reader (ReaderT (..), ask, local)
+import Control.Monad.Trans.Reader (ReaderT (..), ask)
 import Control.Monad.Trans.State.Strict (StateT (..), get, put, state)
 import DatraLanguage.Diagnostics (SourceSpan)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (RewriteStackExhausted))
+import DatraLanguage.SlotIndex (SlotIndex, nextSlot, zeroSlot)
 import DatraTypes
   ( EvaluationIdentity
-  , childEvaluationIdentity
   , rewriteEvaluationIdentity
+  , slotEvaluationIdentity
   )
 import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import DatraTypes.Evaluation (SyntaxEvaluator)
 import Evaluation.Scope (scopeEvaluationIdentity, syntheticDeclarationOccurrence)
-import Numeric.Natural (Natural)
 
-data StackMode
-  = NormalMode
-  | SpeculateContainerMode
+data RewriteOwnerTag
+type RewriteOwnerSlot = SlotIndex RewriteOwnerTag
 
 data StackEnv = StackEnv
   { envEvaluator :: SyntaxEvaluator
   , envSourceSpan :: Maybe SourceSpan
   , envInitial :: Scope
-  , envMode :: StackMode
   }
 
--- | Core rewrite-stack monad carrying read-only evaluator/span/mode, the fresh
+-- | Core rewrite-stack monad carrying read-only evaluator/span, the fresh
 -- occurrence owner counter, and typed rewrite failures.
 newtype StackM a = StackM
-  { unStackM :: ReaderT StackEnv (StateT Natural (Either SyntaxRewriteFailure)) a }
+  { unStackM :: ReaderT StackEnv (StateT RewriteOwnerSlot (Either SyntaxRewriteFailure)) a }
   deriving (Functor, Applicative, Monad)
 
-runStackM :: StackM a -> StackEnv -> Natural -> Either SyntaxRewriteFailure (a, Natural)
+runStackM :: StackM a -> StackEnv -> RewriteOwnerSlot -> Either SyntaxRewriteFailure (a, RewriteOwnerSlot)
 runStackM (StackM action) env = runStateT (runReaderT action env)
 
-initialOwnerCounter :: Natural
-initialOwnerCounter = 1
+initialOwnerCounter :: RewriteOwnerSlot
+initialOwnerCounter = nextSlot zeroSlot
 
 askEvaluator :: StackM SyntaxEvaluator
 askEvaluator = StackM (envEvaluator <$> ask)
@@ -65,31 +63,25 @@ askSourceSpan = StackM (envSourceSpan <$> ask)
 askInitialScope :: StackM Scope
 askInitialScope = StackM (envInitial <$> ask)
 
-askMode :: StackM StackMode
-askMode = StackM (envMode <$> ask)
-
-inMode :: StackMode -> StackM a -> StackM a
-inMode mode (StackM action) = StackM (local (\env -> env { envMode = mode }) action)
-
 liftEither :: Either SyntaxRewriteFailure a -> StackM a
 liftEither = StackM . lift . lift
 
 throwExhausted :: StackM a
 throwExhausted = liftEither (Left RewriteStackExhausted)
 
-ownerIdentity :: Scope -> Natural -> EvaluationIdentity
+ownerIdentity :: Scope -> RewriteOwnerSlot -> EvaluationIdentity
 ownerIdentity initialEnv owner =
-  childEvaluationIdentity owner
+  slotEvaluationIdentity owner
     (rewriteEvaluationIdentity (scopeEvaluationIdentity initialEnv))
 
-freshOwner :: StackM Natural
-freshOwner = StackM (lift (state (\owner -> (owner, owner + 1))))
+freshOwner :: StackM RewriteOwnerSlot
+freshOwner = StackM (lift (state (\owner -> (owner, nextSlot owner))))
+
+freshIdentity :: StackM EvaluationIdentity
+freshIdentity = ownerIdentity <$> askInitialScope <*> freshOwner
 
 freshOccurrence :: StackM DeclarationOccurrence
-freshOccurrence = do
-  initialEnv <- askInitialScope
-  owner <- freshOwner
-  pure (syntheticDeclarationOccurrence (ownerIdentity initialEnv owner))
+freshOccurrence = syntheticDeclarationOccurrence <$> freshIdentity
 
 -- | Deterministic reserved occurrence (owner 0, disjoint from 'freshOccurrence'
 -- which starts at 'initialOwnerCounter') used for provisional pending-provider
@@ -97,7 +89,7 @@ freshOccurrence = do
 syntheticOccurrence :: StackM DeclarationOccurrence
 syntheticOccurrence = do
   initialEnv <- askInitialScope
-  pure (syntheticDeclarationOccurrence (ownerIdentity initialEnv 0))
+  pure (syntheticDeclarationOccurrence (ownerIdentity initialEnv zeroSlot))
 
 -- | Run a speculative action transactionally, rolling back the owner counter
 -- and swallowing errors when the action returns 'Nothing' or fails.

@@ -1,21 +1,19 @@
 -- | Rewrite-time semantic observation and syntax-branch invocation policy.
 module Evaluation.Syntax
   ( syntaxEvaluator
-  , syntaxExpressionType
   ) where
 
 import DatraLanguage.AST (Expression (..))
 import DatraTypes
-  ( InterpretedValue
+  ( EvaluationIdentity
+  , InterpretedValue
   , InterpretingError
   , PreparedDependentSlot
-  , booleanTypeValue
-  , childEvaluationIdentity
-  , rootEvaluationIdentity
   )
 import DatraTypes.Evaluation
-  ( DeclarationCapture (..)
+  ( DeclarationCapture
   , SyntaxEvaluator (..)
+  , emptyResolutionStack
   )
 import DatraTypes.Scope (Scope)
 import Evaluation.Declaration
@@ -23,56 +21,35 @@ import Evaluation.Declaration
   , invokeSelectedDeclarationApplication
   )
 import Evaluation.Expression
-  ( evalWithDeclarationOwner
+  ( evalInScopeWith
+  , evalWithDeclarationOwner
   , evaluateExpressionInScope
   )
 import Evaluation.Scope (ScopedDependentDeclarationBranch)
 
-syntaxExpressionType
-  :: Scope
-  -> Expression
-  -> Either InterpretingError InterpretedValue
-syntaxExpressionType scope expressionValue
-  | isComparisonExpression expressionValue = booleanTypeValue
-  | otherwise = evaluateExpressionInScope scope expressionValue
-
-isComparisonExpression :: Expression -> Bool
-isComparisonExpression expressionValue = case expressionValue of
-  Equality {} -> True
-  Inequality {} -> True
-  LessThan {} -> True
-  LessThanOrEqual {} -> True
-  GreaterThan {} -> True
-  GreaterThanOrEqual {} -> True
-  _ -> False
-
 syntaxEvaluator :: SyntaxEvaluator
 syntaxEvaluator = SyntaxEvaluator
-  { observeSyntaxExpression = syntaxExpressionType
-  , observeSyntaxTarget = evaluateDeclarationSchemaFor evalWithDeclarationOwner []
+  { observeSyntaxExpression = evaluateExpressionInScope
+  , observeSyntaxTarget = evaluateDeclarationSchemaFor evalWithDeclarationOwner emptyResolutionStack
   , invokeSyntaxBranch = invokeSelectedSyntax
   }
 
 invokeSelectedSyntax
-  :: Scope
+  :: EvaluationIdentity
+  -> Scope
   -> ScopedDependentDeclarationBranch
   -> Expression
   -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
   -> Either InterpretingError InterpretedValue
-invokeSelectedSyntax caller selected expressionValue captures =
+invokeSelectedSyntax invocationIdentity caller selected expressionValue captures =
   case expressionValue of
     DeclarationBranchExpression reference -> invoke reference
     DeclarationBranchApplication reference _ -> invoke reference
     -- Identifier application still uses ordinary lexical access, with its
     -- strict-import and protected-shadowing checks.
-    _ -> syntaxExpressionType caller expressionValue
+    _ -> evaluateExpressionInScope caller expressionValue
   where
     invoke reference = invokeSelectedDeclarationApplication evalWithDeclarationOwner
-        (childEvaluationIdentity 2 rootEvaluationIdentity) []
-        caller (evaluateExpressionInScope caller) reference selected (map fst captures)
-        (map (invocationCapture . snd) captures)
-    -- A comparison's rewrite observation supplies its type. A declaration
-    -- implementation that takes its result still needs the concrete value.
-    invocationCapture (ValueCapture source _)
-      | isComparisonExpression source = SourceCapture source
-    invocationCapture capture = capture
+        invocationIdentity emptyResolutionStack
+        caller (\childId -> evalInScopeWith childId caller emptyResolutionStack) reference selected (map fst captures)
+        (map snd captures)

@@ -28,9 +28,11 @@ import DatraLanguage.AST
   , constructDependentArgument
   , literalIdentifierExpression
   )
+import DatraLanguage.AST.Syntax (asciiString)
 import DatraOrdinal (finiteOrdinal)
 import DatraTypes
 import DatraTypes.Lookup (lookupValueFieldName)
+import DatraTypes.Strings qualified as Strings
 import DatraTypes.Scope
   ( Scope
   , declarationGroupEntries
@@ -76,7 +78,7 @@ valInjectivityTests =
               [declTemplate [tLit "pair ", tCap "_x" (ref "Int"), tLit " with ", tCap "_y" (ref "Int")] (ref "it")]
               (MapAccess (Lookup (str "pair 1 with 2")) (nat 0))
             field <- either (fail . show) pure
-              (testNamedAccessValue row (simpleIdentifierStringText lookupValueFieldName))
+              (testNamedAccessValue row (Strings.nonEmptyStringToText lookupValueFieldName))
             let payload = maybe field id (identifierUnderlyingValue field)
             assertEqual "concrete lookup yields canonical presentation"
               "pair 1 with 2" (renderInterpretedValue payload)
@@ -462,7 +464,7 @@ valInjectivityTests =
         , testCase "consistent def shadowing preserves canonical declaration behavior" $ do
             base <- stdlibFreeScope
             outerScope <- either (fail . show) pure
-              (evaluateDeclarationScope rootEvaluationIdentity base []
+              (evaluateDeclarationScope rootEvaluationIdentity base
                 [ DependentDeclaration
                     (tplHead [tLit "step ", tCap "x" (ref "Int")])
                     [DeclarationDef]
@@ -640,7 +642,7 @@ nat n
   | otherwise = Minus (EllipsisNatural (fromIntegral (negate n)))
 
 str :: String -> Expression
-str = AsciiStringLiteral
+str = asciiString
 
 litId :: String -> IdentifierExpression Expression
 litId = literalIdentifierExpression . SimpleIdentifierString
@@ -706,7 +708,7 @@ stdlibFreeScope = do
         , evaluatedDependentDeclaration "irange_down_m1" irangeDownM1
         ] hostScope
   either (fail . show) pure $
-    evaluateDeclarationScope rootEvaluationIdentity base []
+    evaluateDeclarationScope rootEvaluationIdentity base
       [ declLit "Infinity" (ScopedExpression (ref "Datra") (ref "Infinity"))
       , declLit "IntLimit" (EitherType (ref "Int") (EitherType (ref "Infinity") (Minus (ref "Infinity"))))
       ]

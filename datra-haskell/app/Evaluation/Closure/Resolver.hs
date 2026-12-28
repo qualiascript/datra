@@ -14,11 +14,14 @@ import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration (dependentDeclarationBranchTemplate)
 import DatraTypes
   ( EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue)
+  , IdentityFork ((:&))
   , InterpretingError
   , PreparedDependentSlot (preparedDependentSlotTarget)
+  , forkIdentities
   , isBlockCaptureTarget
   , optionalUnderlying
   , preparedDeclarationCaptures
+  , slotEvaluationIdentity
   )
 import DatraTypes.Closure
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
@@ -27,10 +30,11 @@ import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Scope
   ( cachedPreparedDeclarationBranch
   , declarationIsShadowProtected
+  , occurrenceEvaluationIdentity
   , openedDeclarationProviderAt
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
-  , scopeChildEvaluationIdentity
+  , scopeEvaluationIdentity
   , scopedDeclarationGroupForValue
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchValue
@@ -74,12 +78,14 @@ scopeClosureResolver evaluate resolving select scope = Resolver
       pure $ case maybeBranch of
         Nothing -> defaultCaptures
         Just branch ->
-          let branchScope = scopedDependentDeclarationScope
-                (scopedDependentDeclarationBranchDeclaration branch)
+          let branchDecl = scopedDependentDeclarationBranchDeclaration branch
+              branchScope = scopedDependentDeclarationScope branchDecl
+              schemaId :& _ = forkIdentities
+                (occurrenceEvaluationIdentity (scopedDeclarationOccurrence branchDecl))
               template = dependentDeclarationBranchTemplate
                 (scopedDependentDeclarationBranchValue branch)
-              evaluateTarget index targetExpr = evaluate
-                (scopeChildEvaluationIdentity index branchScope)
+              evaluateTarget slot targetExpr = evaluate
+                (slotEvaluationIdentity slot schemaId)
                 branchScope resolving targetExpr
               preparedBranch = fromMaybe
                 (prepareDependentDeclarationBranchWith evaluateTarget template)
@@ -94,7 +100,8 @@ scopeClosureResolver evaluate resolving select scope = Resolver
 
     resolveBranch reference = case declarationReferenceProvider reference of
       Just (CallerProvider providerExpr) ->
-        case evaluate (scopeChildEvaluationIdentity 0 scope) scope resolving providerExpr of
+        let providerId :& _ = forkIdentities (scopeEvaluationIdentity scope)
+        in case evaluate providerId scope resolving providerExpr of
           Right providerVal ->
             pure (scopedDeclarationGroupForValue providerVal >>= resolveDeclarationBranchInGroup reference)
           Left _ -> pure Nothing

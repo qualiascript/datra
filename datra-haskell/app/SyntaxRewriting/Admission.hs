@@ -6,7 +6,6 @@ module SyntaxRewriting.Admission
   , admitCandidateBlockCaptures
   , admitBlockEffects
   , finalizeNodeEffects
-  , blockedPublicationFor
   ) where
 
 import Control.Monad (foldM)
@@ -16,17 +15,16 @@ import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( DeclarationModifier
   , DependentDeclaration (..)
-  , Expression (UnresolvedApplication)
+  , Expression
   , SimpleIdentifierString (..)
   , attachedFunctionSignature
   )
-import DatraLanguage.Application (MatchContinuation (MatchDone))
 import DatraLanguage.DependentDeclaration
   ( dependentDeclaration
   , invalidDependentDeclarationModifiers
   )
-import DatraLanguage.Diagnostics (datraErrorReason)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (..))
+import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
 import DatraTypes
   ( DeclarationCanonicalWitness (..)
   , DeclarationSourceWitness (..)
@@ -49,6 +47,7 @@ import DatraTypes.Scope
   , scopedDeclarationOccurrence
   )
 import DatraTypes.Evaluation (SyntaxEvaluator (..))
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Admission (proveDeclarationNames)
 import Evaluation.Scope
   ( identifierHeadAcceptsName
@@ -62,20 +61,17 @@ import Evaluation.Scope.Frame
   , publishedDeclarations
   , tieFrameDeclarations
   )
+import SyntaxRewriting.Diagnostics (filterFallbackRejectionsAndBlocked)
 import SyntaxRewriting.Observe (observeSemantic)
 import SyntaxRewriting.Types
   ( BlockedDeclarationPublication (..)
-  , CandidateRejection (..)
-  , CandidateRejectionDetails (..)
+  , CandidateRejection
   , CompletedCandidateCapture (..)
-  , MissingDeclaration (..)
   , OutcomeDeclarations (..)
   , RewriteDeclarationEffect (..)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
-  , SemanticObservation
   , SemanticObservationOf (..)
-  , StructuralCandidate (..)
   , SyntaxObservationRequest (ObserveExpression)
   , completedCaptureExpected
   , outcomeDeclarationEffects
@@ -240,12 +236,14 @@ admitRewrittenDeclarations evaluate environment tiedDeclarations effects =
               _ -> result
           _ -> result
 
-    precedingCauses occurrence name =
-      [ blockedPublicationCause blocked
-      | DeclarationPublicationBlocked blocked <- takeWhile (precedes occurrence) effects
-      , identifierHeadAcceptsName name (blockedPublicationHead blocked)
-      , expectsDeclarationResult (blockedPublicationBranch blocked)
-      ]
+    precedingCauses occurrence name = case Strings.nonEmptyFromText name of
+      Nothing -> []
+      Just candidate ->
+        [ blockedPublicationCause blocked
+        | DeclarationPublicationBlocked blocked <- takeWhile (precedes occurrence) effects
+        , identifierHeadAcceptsName candidate (blockedPublicationHead blocked)
+        , expectsDeclarationResult (blockedPublicationBranch blocked)
+        ]
     precedes occurrence (DeclarationPublished publication) = publicationOccurrence publication /= occurrence
     precedes _ (DeclarationPublicationBlocked _) = True
     precedes _ (DeclarationInvalidModifiers _ _) = True
@@ -255,55 +253,12 @@ admitRewrittenDeclarations evaluate environment tiedDeclarations effects =
     -- declares a declaration-to-declaration contract in its lexical scope.
     expectsDeclarationResult branch = case
         scopedDependentDeclarationValue owner >>= attachedFunctionSignature . dependentDeclarationImplementation of
-      Just (domain, codomain) -> isDeclarationType 0 domain && isDeclarationType 1 codomain
+      Just (domain, codomain) -> isDeclarationType zeroSlot domain && isDeclarationType (nextSlot zeroSlot) codomain
       Nothing -> False
       where
         liveBranch = resolveLocalDeclarationBranch environment branch
         owner = scopedDependentDeclarationBranchDeclaration liveBranch
-        isDeclarationType index expression = case observeSyntaxTarget evaluate owner index expression of
+        isDeclarationType slot expression = case observeSyntaxTarget evaluate owner slot expression of
           Right value ->
             interpretedDatraType value == interpretedDatraType declarationExpressionTypeValue
           Left _ -> False
-
-blockedPublicationFor :: SelectedCandidate -> Maybe BlockedDeclarationPublication
-blockedPublicationFor selected
-  | SemanticPublicationBlocked (MissingDeclaration name) <- selectedReturnObservation selected
-  , let candidate = selectedStructuralCandidate selected
-  , MatchDone <- structuralCandidateContinuation candidate
-  , [capture] <- selectedCaptures selected
-  , Just declaration <- dependentDeclaration (outcomeExpression (completedCaptureOutcome capture)) =
-      Just (BlockedDeclarationPublication
-        (structuralCandidateDeclarationBranch candidate)
-        (dependentDeclarationHead declaration)
-        (UnknownIdentifier name))
-  | otherwise = Nothing
-
-filterFallbackRejectionsAndBlocked
-  :: Expression
-  -> SemanticObservation
-  -> [CandidateRejection]
-  -> ([CandidateRejection], [RewriteDeclarationEffect])
-filterFallbackRejectionsAndBlocked origExpr fallbackObs rejections =
-  (filteredRejs, blocked)
-  where
-    filteredRejs = case origExpr of
-      UnresolvedApplication (_ : _ : _) -> case fallbackObs of
-        SemanticPublicationBlocked (MissingDeclaration name) ->
-          causedBy (UnknownIdentifier name) rejections
-        SemanticRefuted failure ->
-          causedBy failure rejections
-        _ -> []
-      _ -> rejections
-    blocked =
-      [ DeclarationPublicationBlocked pub
-      | rejection <- filteredRejs
-      , Just pub <- [candidateRejectionBlockedPublication
-          (datraErrorReason (candidateRejectionDiagnostic rejection))]
-      , SemanticPublicationBlocked (MissingDeclaration name) <- [fallbackObs]
-      , blockedPublicationCause pub == UnknownIdentifier name
-      ]
-    causedBy failure = filter (matches failure)
-    matches failure rejection =
-      failure `elem` candidateRejectionCauses
-        (datraErrorReason (candidateRejectionDiagnostic rejection))
-        || any (matches failure) (candidateRejectionChildren rejection)

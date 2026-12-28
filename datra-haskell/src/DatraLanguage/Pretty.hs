@@ -13,6 +13,7 @@ module DatraLanguage.Pretty
 import Data.Char (ord, toUpper)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
+import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (..)
   , DeclarationModifierForm (..)
@@ -69,14 +70,13 @@ prettyExpression :: Expression -> Doc annotation
 prettyExpression (EllipsisNatural value) = pretty value
 prettyExpression EllipsisLiteral = pretty ellipsisSymbol
 prettyExpression Skip = pretty skipSourceSymbol
-prettyExpression (AsciiStringLiteral value) =
-  pretty (renderStandardStringLiteral value)
-prettyExpression (StringTemplate body) =
-  prettyCanonicalForm StringTemplateForm
-    (map prettyTemplateSegment (NonEmpty.toList (stringTemplateBodySegments body)))
+prettyExpression (StringTemplate body) = case staticStringTemplate body of
+  Just mValue -> pretty (renderStandardStringLiteral (maybe "" nonEmptyStringToText mValue))
+  Nothing -> prettyCanonicalForm StringTemplateForm
+    (map prettyTemplateSegment (stringTemplateBodySegments body))
   where
     prettyTemplateSegment (TemplateLiteral literal) =
-      pretty (renderStandardStringLiteral literal)
+      pretty (renderStandardStringLiteral (nonEmptyStringToText literal))
     prettyTemplateSegment (TemplateInterpolation expressionValue) =
       prettyCanonicalForm TemplateInterpolationForm [prettyExpression expressionValue]
 prettyExpression (LiteralTemplate part) =
@@ -297,8 +297,9 @@ prettyGenericArgument argument =
     : maybe [] ((: []) . prettyExpression) (genericArgumentBound argument)
   where
     reference = case genericArgumentName argument of
-      IdentifierExpressionBody (AsciiStringLiteral literalName) ->
-        IdentifierReference (SimpleIdentifierString literalName)
+      IdentifierExpressionBody (StringTemplate body)
+        | Just (Just literalName) <- staticStringTemplate body ->
+            IdentifierReference (SimpleIdentifierString (nonEmptyStringToText literalName))
       IdentifierExpressionBody body -> IdentifierExpression body
     name
       | genericArgumentOptional argument = OptionalType reference
@@ -362,7 +363,7 @@ renderStringTemplate renderExpressionValue compactInterpolation parts =
   stringQuoteCharacter : foldr renderPart [stringQuoteCharacter] parts
   where
     renderPart (TemplateLiteral value) rest =
-      renderStringLiteralContents value <> rest
+      renderStringLiteralContents (nonEmptyStringToText value) <> rest
     renderPart (TemplateInterpolation expressionValue) rest =
       renderInterpolation [interpolationCharacter] expressionValue rest
 

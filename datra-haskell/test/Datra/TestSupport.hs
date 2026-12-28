@@ -23,6 +23,8 @@ module Datra.TestSupport
   , ref
   , templateLiteral
   , testStringTemplate
+  , testNameLang
+  , testStaticHeadName
   , hostDoExpression
   , hostBinding
   , hostScope
@@ -47,8 +49,11 @@ import DatraLanguage.AST
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
   , literalIdentifierExpression
+  , staticStringTemplate
   , stringTemplateExpression
   )
+import DatraLanguage.AST.Syntax (asciiString)
+import DatraTypes.Strings qualified as Strings
 import DatraLanguage.Diagnostics
   ( DatraError
   , Located (..)
@@ -289,10 +294,26 @@ ref :: String -> Expression
 ref = IdentifierReference . SimpleIdentifierString
 
 templateLiteral :: String -> StringTemplateInterpolation Expression
-templateLiteral = TemplateLiteral
+templateLiteral text =
+  case Strings.nonEmptyFromText text of
+    Just literal -> TemplateLiteral literal
+    Nothing -> error ("Datra.TestSupport.templateLiteral: invalid Datra literal " <> show text)
 
 testStringTemplate :: [StringTemplateInterpolation Expression] -> Expression
 testStringTemplate = stringTemplateExpression
+
+testNameLang :: String -> Strings.NonEmptyStringLang
+testNameLang text =
+  case Strings.nonEmptyFromText text of
+    Just literal -> Strings.nonEmptyLangLiteral literal
+    Nothing -> error ("Datra.TestSupport.testNameLang: invalid Datra identifier " <> show text)
+
+testStaticHeadName :: IdentifierExpression Expression -> Maybe SimpleIdentifierString
+testStaticHeadName (IdentifierExpressionBody (StringTemplate body)) =
+  case staticStringTemplate body of
+    Just (Just literal) -> Just (SimpleIdentifierString (Strings.nonEmptyStringToText literal))
+    _ -> Nothing
+testStaticHeadName _ = Nothing
 
 hostDoExpression
   :: [DependentDeclaration Expression Expression]
@@ -341,7 +362,7 @@ testBoolExpr = EitherType testFalseExpr testTrueExpr
 
 testNothingExpr :: Expression
 testNothingExpr = DependentArgument
-  (IdentifierExpressionBody (OptionalType (AsciiStringLiteral "Nothing")))
+  (IdentifierExpressionBody (OptionalType (asciiString "Nothing")))
   (Just (AtlasMap []))
 
 testConditional :: Expression -> Expression -> Expression -> Expression

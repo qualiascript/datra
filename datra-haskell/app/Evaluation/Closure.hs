@@ -42,10 +42,10 @@ import DatraTypes
   , identifierMember
   , makeClosedBlockBody
   , makeExpressionBlock
-  , simpleIdentifierNameLang
   )
 import DatraTypes.Closure
 import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider (..), ScopedDependentDeclaration (..))
+import DatraTypes.Strings qualified as Strings
 import Numeric.Natural (Natural)
 
 data ActiveReference = ClosureSelf | ClosingCapture
@@ -74,7 +74,7 @@ data ClosureEnv effect = ClosureEnv
   }
 
 staticBoundNames :: [SimpleIdentifierString] -> [NonEmptyStringLang]
-staticBoundNames = mapMaybe (either (const Nothing) Just . simpleIdentifierNameLang)
+staticBoundNames = mapMaybe (fmap Strings.nonEmptyLangLiteral . Strings.nonEmptyFromText . simpleIdentifierStringText)
 
 data ClosureState = ClosureState
   { closureSelfReferenced :: Bool

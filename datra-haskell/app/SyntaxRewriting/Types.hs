@@ -8,11 +8,14 @@ module SyntaxRewriting.Types
   , outcomeExactSelection
   , downgradeOutcomeSelection
   , RewriteOutcome (..)
+  , ordinaryOutcome
   , StructuralCandidate (..)
+  , isWholeCaptureCandidate
   , SelectedCandidate (..)
   , CandidateDecision (..)
   , SyntaxObservationRequest (..)
   , MissingDeclaration (..)
+  , missingDeclarationError
   , SemanticObservationOf (..)
   , SemanticObservation
   , observationAdvanced
@@ -32,15 +35,25 @@ module SyntaxRewriting.Types
   , CandidateRejectionReason (..)
   , CandidateRejectionDetails (..)
   , candidateRejectionDetails
+  , finalizeHeldRejectionDetails
   , CandidateRejection (..)
   , RewriteDeclarationEffect (..)
   , publishedDeclarationEffects
   , BlockedDeclarationPublication (..)
   , CandidateSearchPurpose (..)
-  , CandidateSearch (..)
+  , CandidateSearch
+  , initialCandidateSearch
+  , candidateSearchPurpose
+  , candidateSearchRejections
+  , nextCandidate
+  , recordCandidateRejection
   ) where
 
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Sequence (Seq, (|>), (><))
+import Data.Sequence qualified as Seq
 import DatraLanguage.AST (DeclarationModifier, Expression, IdentifierExpression)
 import DatraLanguage.Application (MatchContinuation)
 import DatraLanguage.Diagnostics (DatraError)
@@ -48,12 +61,14 @@ import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..) )
 import DatraTypes
   ( BinderName
+  , EvaluationIdentity
   , InterpretedValue
-  , InterpretingError
+  , InterpretingError (UnknownIdentifier)
   , PreparedDependentSlot (preparedDependentSlotTarget)
   , ValuePresentation
   )
 import DatraTypes.Scope (Scope)
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , bindParameterSlot
@@ -62,7 +77,7 @@ import Evaluation.Scope
 import Evaluation.Scope.Frame
   ( DeclarationPublication, installBlockPublications )
 import StringInterpolation (CaptureSlot, DeclarativeCapture, declarativeCaptureSlot)
-import StringInterpolation.Matching (MatchedCapture (..))
+import StringInterpolation.Matching (CaptureExtent (WholeCaptureExtent), MatchedCapture (..))
 
 data CapturePreparation
   = CaptureSyntaxPrepared Expression
@@ -114,6 +129,13 @@ data RewriteOutcome = RewriteOutcome
   , outcomeSelection :: OutcomeSelection
   }
 
+ordinaryOutcome :: OutcomeDeclarations -> OutcomeSelection -> Expression -> RewriteOutcome
+ordinaryOutcome declarations selection expression = RewriteOutcome
+  { outcomeExpression = expression
+  , outcomeDeclarations = declarations
+  , outcomeSelection = selection
+  }
+
 data StructuralCandidate = StructuralCandidate
   { structuralCandidateDeclarationBranch
       :: ScopedDependentDeclarationBranch
@@ -122,21 +144,34 @@ data StructuralCandidate = StructuralCandidate
   , structuralCandidateContinuation :: MatchContinuation
   }
 
+isWholeCaptureCandidate :: StructuralCandidate -> Bool
+isWholeCaptureCandidate candidate = case structuralCandidateCaptures candidate of
+  [MatchedCapture _ _ WholeCaptureExtent] -> True
+  _ -> False
+
 data SelectedCandidate = SelectedCandidate
   { selectedStructuralCandidate :: StructuralCandidate
   , selectedCaptures :: [CompletedCandidateCapture]
   , selectedExpression :: Expression
   , selectedReturnObservation :: SemanticObservation
   , selectedContinuation :: CandidateContinuation
+  , selectedInvocationIdentity :: EvaluationIdentity
   }
 
 data CandidateDecision
   = CandidateAccepted
   | CandidateHeld (NonEmpty MissingDeclaration) CandidateRejectionDetails
+  | CandidateNotApplicable
   | CandidateRefuted CandidateRejectionDetails
 
-newtype MissingDeclaration = MissingDeclaration String
+newtype MissingDeclaration = MissingDeclaration
+  { missingDeclarationName :: Strings.NonEmptyDatraString
+  }
   deriving (Eq, Ord, Show)
+
+missingDeclarationError :: MissingDeclaration -> InterpretingError
+missingDeclarationError =
+  UnknownIdentifier . Strings.nonEmptyStringToText . missingDeclarationName
 
 data SyntaxObservationRequest
   = ObserveExpression Expression
@@ -158,11 +193,11 @@ observationAdvanced prevMissing obs = case obs of
   SemanticPublicationBlocked nextMissing -> nextMissing /= prevMissing
   _ -> True
 
--- | The effective scope and the candidate-local effects needed to rebase it
--- when publication changes the surrounding declaration frame.
+-- | The effective scope and the ordered candidate-local effects needed to
+-- rebase it when publication changes the surrounding declaration frame.
 data CandidateContinuation = CandidateContinuation
   { candidateContinuationScope :: Scope
-  , candidateContinuationEffects :: [CandidateContinuationEffect]
+  , candidateContinuationEffects :: Seq CandidateContinuationEffect
   }
 
 data CandidateContinuationEffect
@@ -173,16 +208,14 @@ extendNamedBindings :: [(BinderName, InterpretedValue)] -> Scope -> Scope
 extendNamedBindings = extendDependentDeclarations . map (uncurry bindParameterSlot)
 
 initialCandidateContinuation :: Scope -> CandidateContinuation
-initialCandidateContinuation environment = CandidateContinuation environment []
+initialCandidateContinuation environment = CandidateContinuation environment Seq.empty
 
-applyCandidateContinuationEffects :: Scope -> [CandidateContinuationEffect] -> Scope
-applyCandidateContinuationEffects = foldl applyEffect
-  where
-    applyEffect environment effect = case effect of
-      CandidateBlockPublications publications ->
-        installBlockPublications publications environment
-      CandidateNamedBindings bindings ->
-        extendNamedBindings bindings environment
+applyCandidateContinuationEffect :: Scope -> CandidateContinuationEffect -> Scope
+applyCandidateContinuationEffect environment effect = case effect of
+  CandidateBlockPublications publications ->
+    installBlockPublications publications environment
+  CandidateNamedBindings bindings ->
+    extendNamedBindings bindings environment
 
 completeCandidateContinuation
   :: [DeclarationPublication]
@@ -192,11 +225,12 @@ completeCandidateContinuation
 completeCandidateContinuation publications bindings continuation =
   CandidateContinuation
     { candidateContinuationScope =
-        applyCandidateContinuationEffects (candidateContinuationScope continuation) effects
-    , candidateContinuationEffects = candidateContinuationEffects continuation <> effects
+        foldl' applyCandidateContinuationEffect (candidateContinuationScope continuation) effects
+    , candidateContinuationEffects =
+        candidateContinuationEffects continuation >< effects
     }
   where
-    effects =
+    effects = Seq.fromList $
       [ CandidateBlockPublications publications | not (null publications) ] <>
       [ CandidateNamedBindings bindings | not (null bindings) ]
 
@@ -205,8 +239,11 @@ rebaseCandidateContinuation
   -> CandidateContinuation
   -> CandidateContinuation
 rebaseCandidateContinuation environment continuation = continuation
-  { candidateContinuationScope = applyCandidateContinuationEffects
-      environment (candidateContinuationEffects continuation) }
+  { candidateContinuationScope = foldl'
+      applyCandidateContinuationEffect
+      environment
+      (candidateContinuationEffects continuation)
+  }
 
 data CompletedCaptureTarget
   = CaptureTargetNone
@@ -266,8 +303,10 @@ candidateRejectionDetails
   -> Maybe InterpretedValue
   -> [(CaptureSlot, InterpretedValue)]
   -> CandidateRejectionReason
+  -> [InterpretingError]
+  -> Maybe BlockedDeclarationPublication
   -> CandidateRejectionDetails
-candidateRejectionDetails branch slot source expected actual inputs reason =
+candidateRejectionDetails branch slot source expected actual inputs reason causes blocked =
   CandidateRejectionDetails
     { candidateRejectionDeclarationBranch = branch
     , candidateRejectionCapture = slot
@@ -276,9 +315,20 @@ candidateRejectionDetails branch slot source expected actual inputs reason =
     , candidateRejectionActual = actual
     , candidateRejectionInputs = inputs
     , candidateRejectionReason = reason
-    , candidateRejectionCauses = []
-    , candidateRejectionBlockedPublication = Nothing
+    , candidateRejectionCauses = causes
+    , candidateRejectionBlockedPublication = blocked
     }
+
+finalizeHeldRejectionDetails
+  :: NonEmpty MissingDeclaration
+  -> Maybe BlockedDeclarationPublication
+  -> CandidateRejectionDetails
+  -> CandidateRejectionDetails
+finalizeHeldRejectionDetails blockers blocked details = details
+  { candidateRejectionCauses =
+      candidateRejectionCauses details <> map missingDeclarationError (NonEmpty.toList blockers)
+  , candidateRejectionBlockedPublication = blocked
+  }
 
 data CandidateRejection = CandidateRejection
   { candidateRejectionDiagnostic
@@ -315,5 +365,21 @@ data CandidateSearchPurpose
 data CandidateSearch = CandidateSearch
   { candidateSearchPurpose :: CandidateSearchPurpose
   , candidateSearchRemaining :: [StructuralCandidate]
-  , candidateSearchRejections :: [CandidateRejection]
+  , candidateSearchRejectionsSeq :: Seq CandidateRejection
   }
+
+initialCandidateSearch :: CandidateSearchPurpose -> [StructuralCandidate] -> CandidateSearch
+initialCandidateSearch purpose candidates = CandidateSearch purpose candidates Seq.empty
+
+candidateSearchRejections :: CandidateSearch -> [CandidateRejection]
+candidateSearchRejections = toList . candidateSearchRejectionsSeq
+
+nextCandidate :: CandidateSearch -> Either [CandidateRejection] (StructuralCandidate, CandidateSearch)
+nextCandidate search = case candidateSearchRemaining search of
+  [] -> Left (candidateSearchRejections search)
+  candidate : remaining ->
+    Right (candidate, search { candidateSearchRemaining = remaining })
+
+recordCandidateRejection :: CandidateRejection -> CandidateSearch -> CandidateSearch
+recordCandidateRejection rejection search = search
+  { candidateSearchRejectionsSeq = candidateSearchRejectionsSeq search |> rejection }

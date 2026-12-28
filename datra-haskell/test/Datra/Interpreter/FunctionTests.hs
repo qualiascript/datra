@@ -2,6 +2,7 @@ module Datra.Interpreter.FunctionTests (functionTests) where
 
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import DatraLanguage.AST qualified as AST
+import DatraLanguage.AST.Syntax (asciiString)
 import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Pretty (renderExpression)
 import Datra.TestSupport
@@ -33,7 +34,6 @@ import DatraTypes
   , naturalValue
   , neverValue
   , selectNamedNamespaceMember
-  , simpleIdentifierNameLang
   , subfederationValues
   , valuedNaturalRangeValue
   , withDependentDeclarationFamily
@@ -1053,7 +1053,7 @@ nestedGenericConstructionTests =
 finiteNamedFamily :: [(String, InterpretedValue)] -> DependentDeclarationFamily
 finiteNamedFamily entries =
   indexedDeclarationFamily
-    [ (name, either (error . show) id (simpleIdentifierNameLang (AST.SimpleIdentifierString name)))
+    [ (name, testNameLang name)
     | (name, _) <- entries
     ]
     (\idx -> Right (lookup idx (zip [0 :: Natural ..] (map snd entries))))
@@ -1187,8 +1187,8 @@ genericDomainOwnershipTests =
                  ] <> bindings) expression)
             signature output = AST.FunctionTypeExpression
               (AST.ArgumentativeMap
-                [ introductionWith AST.GenericSum (AST.AsciiStringLiteral "secret") (reference "witnesses")
-                , introductionWith AST.GenericProduct (AST.AsciiStringLiteral "derived") (reference "secret")
+                [ introductionWith AST.GenericSum (asciiString "secret") (reference "witnesses")
+                , introductionWith AST.GenericProduct (asciiString "derived") (reference "secret")
                 ]) output
             derived = reference "derived"
             callable output body = AST.FunctionApplication (signature output) (hostDoExpression [] body)
@@ -1229,14 +1229,14 @@ genericDomainOwnershipTests =
           (twoOpenNames (prefixed "type ") (prefixed "type nested "))
     , HUnit.testCase "open images prove a shared witness across prefix and suffix families" $
         expectOpenOverlap (Just "type tail") (twoOpenNames (prefixed "type ")
-          (AST.MapConcatenation (reference "spellings") (AST.AsciiStringLiteral " tail")))
+          (AST.MapConcatenation (reference "spellings") (asciiString " tail")))
     , HUnit.testCase "a concrete member proves overlap with an open binder" $
         expectOpenOverlap (Just "type concrete")
-          (twoOpenNames (prefixed "type ") (AST.AsciiStringLiteral "type concrete"))
+          (twoOpenNames (prefixed "type ") (asciiString "type concrete"))
     ]
   where
     introduction polarity = introductionWith polarity
-      (AST.EitherType (AST.AsciiStringLiteral "first") (AST.AsciiStringLiteral "second"))
+      (AST.EitherType (asciiString "first") (asciiString "second"))
       testAnyExpr
     introductionWith polarity names bound = AST.GenericIntroductionExpression AST.GenericArgument
       { AST.genericArgumentPolarity = polarity
@@ -1246,7 +1246,7 @@ genericDomainOwnershipTests =
       }
     reference = AST.IdentifierReference . AST.SimpleIdentifierString
     witness = reference "second"
-    prefixed prefix = AST.MapConcatenation (AST.AsciiStringLiteral prefix) (reference "spellings")
+    prefixed prefix = AST.MapConcatenation (asciiString prefix) (reference "spellings")
     twoOpenNames left right = AST.FunctionTypeExpression
       (AST.ArgumentativeMap (map (\names -> introductionWith AST.GenericProduct names testAnyExpr)
         [left, right])) testAnyExpr

@@ -16,7 +16,7 @@ import DatraLanguage.AST
   , StringTemplateInterpolation (..)
   , requiredIdentifierExpression
   )
-import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotOffset, zeroSlot)
+import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
 import DatraTypes
   ( InterpretedValue
   , InterpretingError (AmbiguousStringTemplate)
@@ -32,8 +32,7 @@ import DatraTypes
   )
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Strings qualified as Strings
-import Numeric.Natural (Natural)
-import StringInterpolation (DependentSlot (DependentSlot), captureDescriptor)
+import StringInterpolation (CaptureSlot, DependentSlot (DependentSlot), captureDescriptor)
 
 prepareDependentSlotWith
   :: Interpreter
@@ -53,15 +52,15 @@ prepareDependentSlotWith evaluate (DependentSlot mNameExpr expressionValue) = do
   pure (prepareDependentSlot mNameExpr binding schema)
 
 prepareDependentDeclarationBranchWith
-  :: (Natural -> Interpreter)
+  :: (CaptureSlot -> Interpreter)
   -> NonEmpty (StringTemplateInterpolation Expression)
   -> Either InterpretingError PreparedDependentDeclaration
 prepareDependentDeclarationBranchWith evaluateTarget =
   prepareDependentDeclarationBranchWithSlots
-    (\index -> prepareDependentSlotWith (evaluateTarget index))
+    (\slot -> prepareDependentSlotWith (evaluateTarget slot))
 
 prepareDependentDeclarationBranchWithSlots
-  :: (Natural -> DependentSlot Expression -> Either InterpretingError PreparedDependentSlot)
+  :: (CaptureSlot -> DependentSlot Expression -> Either InterpretingError PreparedDependentSlot)
   -> NonEmpty (StringTemplateInterpolation Expression)
   -> Either InterpretingError PreparedDependentDeclaration
 prepareDependentDeclarationBranchWithSlots evaluateSlot parts = do
@@ -77,13 +76,13 @@ prepareDependentDeclarationBranchWithSlots evaluateSlot parts = do
   where
     classify
       :: StringTemplateInterpolation Expression
-      -> StateT (SlotIndex (), [PreparedDependentSlot]) (Either InterpretingError)
+      -> StateT (CaptureSlot, [PreparedDependentSlot]) (Either InterpretingError)
           (Strings.TemplatePiece InterpretedValue)
     classify (TemplateLiteral literal) =
-      Strings.TemplateLiteralPiece <$> lift (Strings.validateDatraString literal)
+      pure (Strings.TemplateLiteralPiece (Just literal))
     classify (TemplateInterpolation value) = do
       slot <- state (\(s, cs) -> (s, (nextSlot s, cs)))
-      capture <- lift (evaluateSlot (slotOffset slot) (captureDescriptor value))
+      capture <- lift (evaluateSlot slot (captureDescriptor value))
       state (\(s, cs) -> ((), (s, capture : cs)))
       pure (Strings.TemplateCapturePiece
         (preparedDependentSlotTarget capture)

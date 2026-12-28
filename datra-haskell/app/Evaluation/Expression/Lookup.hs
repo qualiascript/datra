@@ -101,12 +101,9 @@ lookupRowValue
   -> InterpretedValue
 lookupRowValue literal resolved =
   makeFlatAtlasMapPreservingSingleton
-    [ fieldType lookupKeyFieldName (Strings.nonEmptyStringValue literal)
-    , fieldType lookupValueFieldName resolved
+    [ identifierTypeValue (Strings.nonEmptyLangLiteral lookupKeyFieldName) (Strings.nonEmptyStringValue literal)
+    , identifierTypeValue (Strings.nonEmptyLangLiteral lookupValueFieldName) resolved
     ]
-  where
-    fieldType ident underlying =
-      either (const underlying) (`identifierTypeValue` underlying) (simpleIdentifierNameLang ident)
 
 stableUnique :: [Strings.NonEmptyDatraString] -> [Strings.NonEmptyDatraString]
 stableUnique = go Set.empty

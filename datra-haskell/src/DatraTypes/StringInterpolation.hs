@@ -31,6 +31,10 @@ import DatraLanguage.DependentDeclaration
 import DatraLanguage.Scoping (declarationCaptureHeads)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
+import DatraTypes.Strings.Internal.Text
+  ( NonEmptyDatraString
+  , nonEmptyStringToText
+  )
 import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotOffset, zeroSlot)
 
 data DeclarativeMatcherPlan capture
@@ -134,13 +138,13 @@ literalExpressionPattern = LiteralExpressionPattern . go zeroSlot
   where
     go _ [] = []
     go slot (TemplateLiteral literal : rest) =
-      LiteralExpressionPatternLiteral literal : go slot rest
+      LiteralExpressionPatternLiteral (nonEmptyStringToText literal) : go slot rest
     go slot (TemplateInterpolation expressionValue : rest) =
       let capture = TargetCapture slot (captureDescriptor expressionValue)
       in LiteralExpressionPatternCapture capture : go (nextSlot slot) rest
 
 declarationNameSegment
-  :: StringTemplateInterpolation Expression -> Either Expression String
+  :: StringTemplateInterpolation Expression -> Either Expression NonEmptyDatraString
 declarationNameSegment (TemplateLiteral literal) = Right literal
 declarationNameSegment (TemplateInterpolation capture) = Left capture
 

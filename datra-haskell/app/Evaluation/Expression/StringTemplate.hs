@@ -1,13 +1,14 @@
--- | Evaluate string interpolations without rebuilding their capture domains.
+-- | Evaluate unified string templates (zero or more interpolations) without
+-- rebuilding their capture domains.
 module Evaluation.Expression.StringTemplate
   ( evaluateStringTemplate ) where
 
-import Control.Monad.Trans.State.Strict (evalState, state)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( Expression
-  , StringTemplateBody
+  , StringTemplateBody (..)
   , StringTemplateInterpolation (..)
+  , staticStringTemplate
   , stringTemplateBodySegments
   )
 import DatraTypes
@@ -26,34 +27,30 @@ evaluateStringTemplate
   -> Interpreter
   -> StringTemplateBody Expression
   -> Either InterpretingError InterpretedValue
-evaluateStringTemplate protection interpret body = do
-  let parts = stringTemplateBodySegments body
-  evaluated <- traverse evaluatePart parts
-  let actualValues = [value | Right (_, value) <- NonEmpty.toList evaluated]
-  runProtectedOperationWithContract protection
-    genericOperationResultDecision contextuallySpecify actualValues $ \actuals -> do
-      compiled <- Strings.compileStringTemplate classifyPart (recombine evaluated actuals)
-      case compiled of
-        Strings.StaticTemplateLiteral literal ->
-          checkedResult (Right (Strings.maybeStringValue literal))
-        Strings.ParameterizedTemplate plan -> do
-          family <- Strings.provedStringTemplateValue plan
-          pure (family, Nothing)
+evaluateStringTemplate protection interpret body =
+  case staticStringTemplate body of
+    Just literal -> Right (Strings.maybeStringValue literal)
+    Nothing -> do
+      let pairs = stringTemplateInterpolations body
+      values <- traverse (interpret . fst) pairs
+      runProtectedOperationWithContract protection
+        genericOperationResultDecision contextuallySpecify values $ \actuals -> do
+          let boundPairs = zipWith (\(expr, trail) actual -> ((expr, actual), trail)) pairs actuals
+              boundBody = StringTemplateBody (stringTemplateLeadingLiteral body) boundPairs
+          case NonEmpty.nonEmpty (stringTemplateBodySegments boundBody) of
+            Nothing -> checkedResult (Right Strings.emptyStringValue)
+            Just segments -> do
+              compiled <- Strings.compileStringTemplate classifyPart segments
+              case compiled of
+                Strings.StaticTemplateLiteral literal ->
+                  checkedResult (Right (Strings.maybeStringValue literal))
+                Strings.ParameterizedTemplate plan -> do
+                  family <- Strings.provedStringTemplateValue plan
+                  pure (family, Nothing)
   where
-    evaluatePart (TemplateLiteral literal) = Right (Left literal)
-    evaluatePart (TemplateInterpolation expression) =
-      Right . (expression,) <$> interpret expression
-
-    recombine evaluated = evalState (traverse replace evaluated)
-      where
-        replace (Left literal) = pure (Left literal)
-        replace (Right (expression, fallback)) = state $ \vals -> case vals of
-          actual : rest -> (Right (expression, actual), rest)
-          [] -> (Right (expression, fallback), [])
-
-    classifyPart (Left literal) =
-      Strings.TemplateLiteralPiece <$> Strings.validateDatraString literal
-    classifyPart (Right (expression, value)) =
+    classifyPart (TemplateLiteral literal) =
+      Right (Strings.TemplateLiteralPiece (Just literal))
+    classifyPart (TemplateInterpolation (expression, value)) =
       Right (maybe (capturePart expression value) Strings.TemplateLiteralPiece (Strings.constantStringValue value))
 
     capturePart expression value =

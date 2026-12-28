@@ -4,8 +4,10 @@ module SyntaxRewriting.Candidates
   , enumerateOperandStructuralCandidates
   , CandidateState (..)
   , initialCandidateState
+  , candidateStateRejections
   , rebaseCandidateState
   , TargetResolution (..)
+  , CandidateRequest (..)
   , CandidateStep (..)
   , CandidateM (..)
   , evaluateCandidateCaptures
@@ -15,7 +17,10 @@ module SyntaxRewriting.Candidates
 
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT (..), get, put)
+import Data.Foldable (toList)
 import Data.Monoid (Any (..))
+import Data.Sequence (Seq, (|>), (><))
+import Data.Sequence qualified as Seq
 import DatraLanguage.AST (Expression)
 import DatraTypes (InterpretedValue, PreparedDependentSlot (preparedDependentSlotTarget))
 import DatraTypes.Scope (Scope)
@@ -50,7 +55,7 @@ import SyntaxRewriting.Observe
 import SyntaxRewriting.Types
   ( CandidateContinuation
   , CandidateRejection
-  , CandidateRejectionDetails (..)
+  , CandidateRejectionDetails
   , CandidateRejectionReason (..)
   , CapturePreparation (..)
   , CompletedCandidateCapture (..)
@@ -86,16 +91,19 @@ candidatesFor enumerate environment =
 -- close over a stale lexical scope.
 data CandidateState = CandidateState
   { csContinuation :: CandidateContinuation
-  , csCompletedRev :: [CompletedCandidateCapture]
-  , csRejections :: [CandidateRejection]
+  , csCompleted :: Seq CompletedCandidateCapture
+  , csRejections :: Seq CandidateRejection
   }
 
 initialCandidateState :: Scope -> CandidateState
 initialCandidateState env = CandidateState
   { csContinuation = initialCandidateContinuation env
-  , csCompletedRev = []
-  , csRejections = []
+  , csCompleted = Seq.empty
+  , csRejections = Seq.empty
   }
+
+candidateStateRejections :: CandidateState -> [CandidateRejection]
+candidateStateRejections = toList . csRejections
 
 rebaseCandidateState :: Scope -> CandidateState -> CandidateState
 rebaseCandidateState env st = st
@@ -105,19 +113,23 @@ data TargetResolution
   = TargetObserved (SemanticObservationOf (PreparedDependentSlot, InterpretedValue))
   | TargetDeferred MissingDeclaration
 
-data CandidateStep a
-  = CandidateDone a CandidateState
-  | CandidateRejected [CandidateRejection] CandidateRejectionDetails
-  | CandidateNeedChild Expression (RewriteOutcome -> [CandidateRejection] -> CandidateM a) CandidateState
-  | CandidateNeedTerminal Expression (RewriteOutcome -> CandidateM a) CandidateState
-  | CandidateBlockedTarget
+data CandidateRequest r
+  = AwaitChild Expression (RewriteOutcome -> [CandidateRejection] -> r)
+  | AwaitTerminal Expression (RewriteOutcome -> r)
+  | AwaitBlockedTarget
       DeclarativeCapture
       RewriteOutcome
       [CandidateRejection]
       MissingDeclaration
       CandidateRejectionDetails
-      (TargetResolution -> CandidateM a)
-      CandidateState
+      (TargetResolution -> r)
+  deriving (Functor)
+
+data CandidateStep a
+  = CandidateDone a CandidateState
+  | CandidateNotApplicableStep
+  | CandidateRejected [CandidateRejection] CandidateRejectionDetails
+  | CandidateAwaiting (CandidateRequest (CandidateM a)) CandidateState
 
 -- | Resumable state-passing coroutine monad for stepping one structural
 -- candidate's captures with rebasable lexical continuations.
@@ -127,13 +139,9 @@ instance Functor CandidateM where
   fmap f (CandidateM run) = CandidateM (mapStep . run)
     where
       mapStep (CandidateDone a st) = CandidateDone (f a) st
+      mapStep CandidateNotApplicableStep = CandidateNotApplicableStep
       mapStep (CandidateRejected rejs details) = CandidateRejected rejs details
-      mapStep (CandidateNeedChild expr k st) =
-        CandidateNeedChild expr (\out rejs -> fmap f (k out rejs)) st
-      mapStep (CandidateNeedTerminal expr k st) =
-        CandidateNeedTerminal expr (fmap f . k) st
-      mapStep (CandidateBlockedTarget cap out rejs missing fb k st) =
-        CandidateBlockedTarget cap out rejs missing fb (fmap f . k) st
+      mapStep (CandidateAwaiting req st) = CandidateAwaiting (fmap (fmap f) req) st
 
 instance Applicative CandidateM where
   pure a = CandidateM (CandidateDone a)
@@ -143,22 +151,18 @@ instance Monad CandidateM where
   CandidateM run >>= f = CandidateM (bindStep . run)
     where
       bindStep (CandidateDone a st) = runCandidateM (f a) st
+      bindStep CandidateNotApplicableStep = CandidateNotApplicableStep
       bindStep (CandidateRejected rejs details) = CandidateRejected rejs details
-      bindStep (CandidateNeedChild expr k st) =
-        CandidateNeedChild expr (\out rejs -> k out rejs >>= f) st
-      bindStep (CandidateNeedTerminal expr k st) =
-        CandidateNeedTerminal expr ((>>= f) . k) st
-      bindStep (CandidateBlockedTarget cap out rejs missing fb k st) =
-        CandidateBlockedTarget cap out rejs missing fb ((>>= f) . k) st
+      bindStep (CandidateAwaiting req st) = CandidateAwaiting (fmap (>>= f) req) st
 
 getCandidateState :: CandidateM CandidateState
 getCandidateState = CandidateM (\st -> CandidateDone st st)
 
 needChildCapture :: Expression -> CandidateM (RewriteOutcome, [CandidateRejection])
-needChildCapture expr = CandidateM (CandidateNeedChild expr (\out rejs -> pure (out, rejs)))
+needChildCapture expr = CandidateM (CandidateAwaiting (AwaitChild expr (\out rejs -> pure (out, rejs))))
 
 needTerminalCapture :: Expression -> CandidateM RewriteOutcome
-needTerminalCapture expr = CandidateM (CandidateNeedTerminal expr pure)
+needTerminalCapture expr = CandidateM (CandidateAwaiting (AwaitTerminal expr pure))
 
 blockedCaptureTarget
   :: DeclarativeCapture
@@ -168,7 +172,10 @@ blockedCaptureTarget
   -> CandidateRejectionDetails
   -> CandidateM TargetResolution
 blockedCaptureTarget cap out rejs missing fb =
-  CandidateM (CandidateBlockedTarget cap out rejs missing fb pure)
+  CandidateM (CandidateAwaiting (AwaitBlockedTarget cap out rejs missing fb pure))
+
+notApplicableCandidate :: CandidateM a
+notApplicableCandidate = CandidateM (const CandidateNotApplicableStep)
 
 rejectCandidate :: [CandidateRejection] -> CandidateRejectionDetails -> CandidateM a
 rejectCandidate rejs details = CandidateM (\_ -> CandidateRejected rejs details)
@@ -197,7 +204,7 @@ evaluateCandidateCaptures
   -> CandidateM [CompletedCandidateCapture]
 evaluateCandidateCaptures evaluate candidate = do
   mapM_ stepCapture (structuralCandidateCaptures candidate)
-  reverse . csCompletedRev <$> getCandidateState
+  toList . csCompleted <$> getCandidateState
   where
     stepCapture matched@(MatchedCapture kind source extent) = do
       (outcome, childRejs) <- case extent of
@@ -213,8 +220,8 @@ evaluateCandidateCaptures evaluate candidate = do
           actualForOutcome = observeOutcome evaluate contScope outcome
           rejectWith reason expected causes =
             rejectCandidate
-              (csRejections st <> childRejs)
-              ((rejectionDetails matched reason expected st) { candidateRejectionCauses = causes })
+              (candidateStateRejections st <> childRejs)
+              (rejectionDetails matched reason expected causes st)
       case resolution of
         TargetDeferred missing ->
           recordCapture matched outcome childRejs
@@ -222,7 +229,7 @@ evaluateCandidateCaptures evaluate candidate = do
         TargetObserved obs -> case obs of
           SemanticPublicationBlocked missing ->
             blockedCaptureTarget kind outcome childRejs missing
-              (rejectionDetails matched TypedHoleMismatch Nothing st)
+              (rejectionDetails matched TypedHoleMismatch Nothing [] st)
               >>= resolveCapture matched outcome childRejs
           SemanticRefuted failure ->
             rejectWith TypedHoleMismatch Nothing [failure]
@@ -244,8 +251,9 @@ evaluateCandidateCaptures evaluate candidate = do
               CaptureRequiresSemantic ->
                 recordCapture matched outcome childRejs
                   resolvedTarget (CaptureSemantic actualForOutcome)
-              CaptureRejected ->
-                rejectWith RequiredChildExhausted expected []
+              CaptureRejected -> case extent of
+                WholeCaptureExtent -> notApplicableCandidate
+                ProperCaptureExtent -> rejectWith RequiredChildExhausted expected []
 
     recordCapture matched finalOutcome childRejs target observation =
       CandidateM $ \st ->
@@ -258,20 +266,22 @@ evaluateCandidateCaptures evaluate candidate = do
             nextContinuation = advanceCaptureContinuation completed (csContinuation st)
             nextSt = st
               { csContinuation = nextContinuation
-              , csCompletedRev = completed : csCompletedRev st
-              , csRejections = csRejections st <> childRejs
+              , csCompleted = csCompleted st |> completed
+              , csRejections = csRejections st >< Seq.fromList childRejs
               }
         in CandidateDone () nextSt
 
-    rejectionDetails matched reason expected st =
+    rejectionDetails matched reason expected causes st =
       candidateRejectionDetails
         (structuralCandidateDeclarationBranch candidate)
         (declarativeCaptureSlot (matchedCaptureDescriptor matched))
         (matchedCaptureExpression matched)
         expected
         Nothing
-        (completedCaptureInputValues (reverse (csCompletedRev st)))
+        (completedCaptureInputValues (toList (csCompleted st)))
         reason
+        causes
+        Nothing
 
 data SelectedRefreshMode
   = RefreshForWake

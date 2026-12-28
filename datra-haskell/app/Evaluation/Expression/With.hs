@@ -4,7 +4,6 @@ module Evaluation.Expression.With
   ( evaluateWithExpressionAt
   ) where
 
-import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
 import DatraTypes.Scope (Scope, scopeActivation)
@@ -27,20 +26,19 @@ evaluateWithExpressionAt
   -> Either InterpretingError InterpretedValue
 evaluateWithExpressionAt interpret executeBlock
     identity scope resolving withExpression = do
-  let operands = withExpressionOperands withExpression
-      evaluate (slot, operand) = do
-        let operandIdentity = childEvaluationIdentity (slotOffset slot) identity
+  let operandsId :& bodyId :& _ = forkIdentities identity
+      operands = withExpressionOperands withExpression
+      evaluate (operandIdentity, operand) = do
         value <- interpret operandIdentity scope resolving operand
         case interpretedExpressionBlock value of
           Nothing -> Right value
           Just block -> executeBlock operandIdentity scope resolving block
-  sources <- traverse evaluate (indexedSlots operands)
+  sources <- traverse evaluate (indexedEvaluationIdentities operandsId operands)
   runProtectedOperation (scopeActivation scope) sources $ \actuals -> do
-    let bodyIdentity = childEvaluationIdentity
-          (fromIntegral (length operands)) identity
-        child = extendStrictImports actuals
-          (enterScope bodyIdentity genericContinuationHandoff scope)
-    value <- interpret (childEvaluationIdentity 0 bodyIdentity)
+    let child = extendStrictImports actuals
+          (enterScope bodyId genericContinuationHandoff scope)
+        bodyExprId :& _ = forkIdentities bodyId
+    value <- interpret bodyExprId
       child resolving
       (withExpressionBody withExpression)
     pure (handoffScopeValue child value)

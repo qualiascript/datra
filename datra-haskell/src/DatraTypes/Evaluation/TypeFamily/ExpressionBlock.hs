@@ -1,31 +1,10 @@
 -- | Fundamental typing operations for closed expression-block values.
 module Evaluation.TypeFamily.ExpressionBlock
-  ( specifyExpressionBlock
-  , decideExpressionBlockSubfederation
+  ( decideExpressionBlockSubfederation
   ) where
 
-import Evaluation.Error
-  ( AtlasMapFederationOperation (AtlasMapFederationSpecification)
-  , AtlasMapFederationRefutation
-      (AtlasMapFederationSpecificationHasNoMatchingMember)
-  , AtlasMapFederationUncertainty (NoAtlasMapFederationDecisionProcedure)
-  , InterpretingError
-      (AtlasMapFederationOperationRefuted, AtlasMapFederationOperationUndecidable)
-  )
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
-
-specifyExpressionBlock
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-specifyExpressionBlock source target = case decideExpressionBlockSubfederation source target of
-  DecisionProved () -> Right target
-  DecisionRefuted -> Left
-      (AtlasMapFederationOperationRefuted
-        AtlasMapFederationSpecificationHasNoMatchingMember)
-  DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
-    (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSpecification))
 
 decideExpressionBlockSubfederation
   :: InterpretedValue

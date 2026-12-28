@@ -33,7 +33,7 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation)
   )
 import Data.Maybe (isJust)
-import DatraLanguage.AST (Expression (AsciiStringLiteral))
+import DatraLanguage.AST (Expression, nonEmptyStringExpression)
 import DatraOrdinal
   ( finiteOrdinal
   , isZeroOrdinal
@@ -362,18 +362,15 @@ accessStringValue text insertion
 
 -- | Controlled boundary projection for surface presentation only.
 stringToSourceLiteral :: NonEmptyDatraString -> Expression
-stringToSourceLiteral = AsciiStringLiteral . nonEmptyStringToText
+stringToSourceLiteral = nonEmptyStringExpression
 
 -- | O(1)-lazy skeleton 'StringLang' for unevaluated template declaration heads:
 -- literal chunks are exact while capture holes remain @Σ*@.
-declarationSkeletonLang :: [Either String ()] -> StringLang
+declarationSkeletonLang :: [Either NonEmptyDatraString ()] -> StringLang
 declarationSkeletonLang pieces =
   langConcat
     [ case piece of
-        Left literal ->
-          case fromCharString literal of
-            Right text -> langString text
-            Left _ -> langStr
+        Left literal -> langLiteral literal
         Right () -> langStr
     | piece <- pieces
     ]

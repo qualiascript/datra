@@ -1,3 +1,5 @@
+-- | Domain-agnostic transactional defer-and-verify speculation over containers
+-- supplying a 'ContainerSpeculation' policy, plus leftmost fallback settling.
 module SyntaxRewriting.Stack.Speculate
   ( settleBlocked
   ) where
@@ -5,17 +7,12 @@ module SyntaxRewriting.Stack.Speculate
 import Control.Monad (foldM, guard)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Maybe (MaybeT (..))
-import Data.Foldable (asum, traverse_)
+import Data.Foldable (asum, toList, traverse_)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (catMaybes)
-import DatraTypes (rootEvaluationIdentity)
-import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration (..))
-import Evaluation.Scope (isolatedScopeAt, sourceDependentDeclarationBinding)
-import SyntaxRewriting.Admission
-  ( admitBlockEffects
-  , admitCandidateBlockCaptures
-  , declarationEffectsForOutcome
-  )
+import Data.Sequence ((><))
+import Data.Sequence qualified as Seq
+import DatraTypes.Scope (DeclarationOccurrence, Scope)
+import Evaluation.Scope (declarationAcceptsName)
 import SyntaxRewriting.Candidates
   ( CandidateM (..)
   , CandidateState (..)
@@ -24,19 +21,17 @@ import SyntaxRewriting.Candidates
   , rebaseCandidateState
   , refreshSelectedCandidate
   )
-import SyntaxRewriting.Observe (bindingsFromObservation, decideCandidate)
+import SyntaxRewriting.Observe (decideCandidate)
 import SyntaxRewriting.Stack.Container
   ( containerSlotCursors
   , resumeContainerFrame
   , singleDeclarationScope
   , traverseContainerSlots
   )
-import SyntaxRewriting.Stack.Machine (finalizeSequenceTree, runStack)
+import SyntaxRewriting.Stack.Machine (runStack)
 import SyntaxRewriting.Stack.Monad
   ( StackM
-  , StackMode (SpeculateContainerMode)
   , askEvaluator
-  , inMode
   , liftEither
   , syntheticOccurrence
   , throwExhausted
@@ -44,35 +39,32 @@ import SyntaxRewriting.Stack.Monad
   )
 import SyntaxRewriting.Stack.Suspend
   ( SubtreeUnzipPolicy (..)
-  , declarationSatisfiesDemand
   , rebaseParentFrame
   , rootScopeOf
-  , subtreeDemands
-  , suspendedSlotDeclaration
+  , subtreeMatchesWake
   , unzipSuspendedSubtree
   )
 import SyntaxRewriting.Stack.Types
   ( BlockedCaptureTarget (..)
   , ContainerFrame (..)
-  , ContainerKind (..)
   , ContainerSlot (..)
-  , ContainerSlotKind
-  , DeclarationDemand (DemandIdentifierName)
+  , ContainerSpec (..)
+  , ContainerSpeculation (..)
+  , FinalizeMode (FinalizeNormal)
   , HeldCandidate (..)
   , HeldCandidateStage (..)
   , HeldPhrase (..)
-  , ParentFrame (..)
+  , ParentFrame
   , RewriteTree (..)
-  , SequenceKind
   , SingleChildFrame (CaptureFrame)
   , SlotCursor (..)
   , SlotDeferredWork (..)
+  , SlotPublication (..)
   , StackResult (..)
   , StackResume (..)
   , SuspendedLeafKind (..)
   , SuspendedNode (..)
-  , containerPropagatesNamedBindings
-  , slotCanPublish
+  , speculateStack
   , treeIsSuspended
   )
 import SyntaxRewriting.Types
@@ -81,26 +73,21 @@ import SyntaxRewriting.Types
   , CompletedCandidateCapture (..)
   , CompletedCaptureTarget (CaptureTargetDeferred)
   , MissingDeclaration (..)
-  , OutcomeDeclarations (UnadmittedDeclarations)
-  , OutcomeSelection (ExactSelection)
-  , RewriteDeclarationEffect (DeclarationInvalidModifiers)
-  , RewriteOutcome (..)
   , SelectedCandidate (..)
   , candidateContinuationScope
-  , outcomeDeclarationEffects
-  , publishedDeclarationEffects
   )
 
-data VerifiedDeferredWork
-  = VerifiedCandidate Scope SelectedCandidate
-  | VerifiedSequenceAdmission Scope [RewriteDeclarationEffect]
+data VerifiedDeferredWork = VerifiedDeferredWork
+  { verifiedWorkScope :: Scope
+  , verifiedWorkItem :: SlotDeferredWork
+  }
 
 data SpeculationOutcome
   = SpeculationPartial [ContainerSlot] [VerifiedDeferredWork]
   | SpeculationComplete [ContainerSlot] [VerifiedDeferredWork]
 
 -- | Settle a blocked suspended root: first attempt transactional defer-and-verify
--- on innermost publishing containers, then fall back to leftmost rejection.
+-- on innermost speculatable containers, then fall back to leftmost rejection.
 settleBlocked :: SuspendedNode -> StackM (StackResume, [ParentFrame])
 settleBlocked rootSusp = do
   let suspRootScope = rootScopeOf rootSusp
@@ -118,7 +105,7 @@ settleBlocked rootSusp = do
       , policyOverrideFrame = \_ _ -> Nothing
       , policyMatchLeaf = \inSpec env expr occ kind -> pure (matchLeaf inSpec env expr occ kind)
       , policyMatchContainer = \_ _ _ _ _ -> pure Nothing
-      , policyContainerPendingWakes = []
+      , policyContainerPendingWakes = \_ -> []
       }
 
     matchCandidate onlySpec inSpec env expr occ (LeafHeldCandidate held)
@@ -137,23 +124,23 @@ trySpeculateSubtree = unzipSuspendedSubtree SubtreeUnzipPolicy
   { policyFilterChild = const True
   , policyOverrideFrame = \_ _ -> Nothing
   , policyMatchLeaf = \_ _ _ _ _ -> pure Nothing
-  , policyMatchContainer = \kind outer maybeOcc rejections slots -> case kind of
-      SequenceContainer seqKind selection ->
-        fmap ResumeTree <$> trySpeculateContainer seqKind selection outer maybeOcc rejections slots
-      PlainContainer {} -> pure Nothing
-  , policyContainerPendingWakes = []
+  , policyMatchContainer = \spec outer maybeOcc rejections slots -> case containerSpeculation spec of
+      Just speculation ->
+        fmap ResumeTree <$> trySpeculateContainer spec speculation outer maybeOcc rejections slots
+      Nothing -> pure Nothing
+  , policyContainerPendingWakes = \_ -> []
   }
 
 nodeHasDeferredCapture :: SuspendedNode -> Bool
 nodeHasDeferredCapture susp = case susp of
   SuspendedLeaf _ _ _ (LeafHeldCandidate held) -> case heldCandidateStage held of
     HoldingCaptureTarget blocked ->
-      any captureIsDeferred (csCompletedRev (bctState blocked))
+      any captureIsDeferred (csCompleted (bctState blocked))
     HoldingPreparedCandidate selected _ ->
       any captureIsDeferred (selectedCaptures selected)
   SuspendedLeaf _ _ _ (LeafHeldPhrase _) -> False
-  SuspendedWrap (CaptureFrame _ _ _ _ _ cstate) child ->
-    any captureIsDeferred (csCompletedRev cstate) || nodeHasDeferredCapture child
+  SuspendedWrap (CaptureFrame _ _ _ _ _ _ cstate) child ->
+    any captureIsDeferred (csCompleted cstate) || nodeHasDeferredCapture child
   SuspendedWrap _ child -> nodeHasDeferredCapture child
   SuspendedContainer _ _ _ _ slots -> any slotHasDeferredCapture slots
   where
@@ -167,19 +154,18 @@ slotHasDeferredCapture slot = case slotTree slot of
   ReadyTree {} -> False
 
 trySpeculateContainer
-  :: SequenceKind
-  -> OutcomeSelection
+  :: ContainerSpec
+  -> ContainerSpeculation
   -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
   -> [ContainerSlot]
   -> StackM (Maybe RewriteTree)
-trySpeculateContainer seqKind selection baseScope maybeOcc rejections initSlots = do
-  let kind = SequenceContainer seqKind selection
+trySpeculateContainer spec speculation baseScope maybeOcc rejections initSlots = do
   speculated <- tryTransaction $ runMaybeT $ do
     synthOcc <- lift syntheticOccurrence
-    finalSlots <- MaybeT (inMode SpeculateContainerMode (speculateLoop kind synthOcc initSlots False))
-    (verifiedSlots, verifiedWork) <- MaybeT (verifyDeferredSlots baseScope kind synthOcc finalSlots)
+    finalSlots <- MaybeT (speculateLoop synthOcc initSlots False)
+    (verifiedSlots, verifiedWork) <- MaybeT (verifyDeferredSlots baseScope spec speculation synthOcc finalSlots)
     if any (treeIsSuspended . slotTree) verifiedSlots
       then do
         guard (countSuspended verifiedSlots < countSuspended initSlots)
@@ -190,67 +176,60 @@ trySpeculateContainer seqKind selection baseScope maybeOcc rejections initSlots 
     Nothing -> pure Nothing
     Just (SpeculationPartial verifiedSlots verifiedWork) -> do
       admitVerifiedWork verifiedWork
-      pure (Just (SuspendedTree (SuspendedContainer kind baseScope maybeOcc rejections verifiedSlots)))
+      pure (Just (SuspendedTree (SuspendedContainer spec baseScope maybeOcc rejections verifiedSlots)))
     Just (SpeculationComplete verifiedSlots verifiedWork) -> do
       admitVerifiedWork verifiedWork
-      Just <$> finalizeSequenceTree seqKind selection baseScope rejections verifiedSlots
+      (readyTree, _) <- containerFinalize spec FinalizeNormal baseScope maybeOcc rejections verifiedSlots
+      pure (Just readyTree)
   where
     countSuspended = length . filter (treeIsSuspended . slotTree)
 
     admitVerifiedWork workItems = do
       eval <- askEvaluator
-      liftEither (traverse_ (admitOne eval) workItems)
-      where
-        admitOne eval (VerifiedCandidate rebasedEnv selected) =
-          admitCandidateBlockCaptures eval rebasedEnv selected
-        admitOne eval (VerifiedSequenceAdmission seqScope effects) =
-          admitBlockEffects eval seqScope effects
+      liftEither (traverse_ (\w -> speculateAdmitDeferred speculation eval (verifiedWorkScope w) (verifiedWorkItem w)) workItems)
 
-    speculateLoop kind synthOcc slots deferredAny = do
-      found <- findGuardedDeferral kind synthOcc slots
+    speculateLoop synthOcc slots deferredAny = do
+      found <- findGuardedDeferral synthOcc slots
       case found of
         Nothing -> pure (if deferredAny then Just slots else Nothing)
-        Just (resume, frames) -> do
-          result <- runStack resume frames
+        Just (resume, innerFrames, specCF) -> do
+          result <- runStack resume (speculateStack innerFrames specCF)
           case result of
             StackContainerSettled nextSlots ->
-              speculateLoop kind synthOcc nextSlots True
+              speculateLoop synthOcc nextSlots True
             _ -> throwExhausted
 
-    findGuardedDeferral kind synthOcc slots =
-      let slotPendingProvider slot = case slotTree slot of
-            SuspendedTree susp | slotCanPublish (slotKind slot) -> do
-              decl <- suspendedSlotDeclaration susp
-              let synthScoped = ScopedDependentDeclaration synthOcc (isolatedScopeAt rootEvaluationIdentity)
-                    (sourceDependentDeclarationBinding decl)
-              pure (synthScoped, singleDeclarationScope synthScoped)
-            _ -> Nothing
-          slotProviders = map slotPendingProvider slots
-          pendingProviders = catMaybes slotProviders
-          allDemands =
-            concat
-              [ subtreeDemands susp
-              | ContainerSlot _ (SuspendedTree susp) _ _ <- slots
+    findGuardedDeferral synthOcc slots =
+      let cursors = containerSlotCursors spec baseScope slots
+          cursorProviders cursor = case slotTree (cursorSlot cursor) of
+            SuspendedTree susp | containerSlotCanPublish spec (cursorIndex cursor) ->
+              [ (pub, singleDeclarationScope (slotPublicationBinding pub))
+              | pub <- speculateProvisionalPublications speculation synthOcc (cursorIndex cursor) susp
               ]
+            _ -> []
+          slotProviders = map cursorProviders cursors
+          pendingProviders = concat slotProviders
+          suspendedSubtrees = [susp | ContainerSlot _ (SuspendedTree susp) _ _ <- slots]
           blockerSatisfiedByPending (MissingDeclaration name) =
-            any (\(synthScoped, singleDeclScope) ->
-                  declarationSatisfiesDemand synthScoped singleDeclScope (DemandIdentifierName name))
+            any (\(pub, _) -> declarationAcceptsName name (slotPublicationBinding pub))
               pendingProviders
-          tryCursor (cursor, maybeProvider) = case (slotTree (cursorSlot cursor), maybeProvider) of
-            (SuspendedTree susp, Just (synthScoped, singleDeclScope))
-              | any (declarationSatisfiesDemand synthScoped singleDeclScope) allDemands -> do
+          providerWakesAny (pub, singleDeclScope) =
+            any (subtreeMatchesWake (slotPublicationBinding pub) singleDeclScope) suspendedSubtrees
+          tryCursor (cursor, providers) = case slotTree (cursorSlot cursor) of
+            SuspendedTree susp
+              | any providerWakesAny providers -> do
                   ((resume, maybeSelected), innerFrames) <-
                     MaybeT (unzipSuspendedSubtree (deferPolicy blockerSatisfiedByPending) (cursorScope cursor) susp)
                   let extraDeferred = case maybeSelected of
-                        Just selected -> [DeferredCandidate innerFrames selected]
-                        Nothing -> []
-                      resumedCF = (resumeContainerFrame kind baseScope maybeOcc rejections cursor [])
-                        { cfCurrentDeferred = slotDeferred (cursorSlot cursor) <> extraDeferred }
-                  pure (resume, innerFrames <> [FrameContainer resumedCF])
+                        Just selected -> Seq.singleton (DeferredCandidate innerFrames selected)
+                        Nothing -> Seq.empty
+                      resumedCF = (resumeContainerFrame spec baseScope maybeOcc rejections cursor [])
+                        { cfCurrentDeferred = slotDeferred (cursorSlot cursor) >< extraDeferred }
+                  pure (resume, innerFrames, resumedCF)
             _ -> MaybeT (pure Nothing)
       in if null pendingProviders
         then pure Nothing
-        else runMaybeT (asum (map tryCursor (zip (containerSlotCursors kind baseScope slots) slotProviders)))
+        else runMaybeT (asum (map tryCursor (zip cursors slotProviders)))
 
     deferPolicy blockerSatisfied = SubtreeUnzipPolicy
       { policyFilterChild = const True
@@ -263,27 +242,29 @@ trySpeculateContainer seqKind selection baseScope maybeOcc rejections initSlots 
                     let missing = NonEmpty.head (heldCandidateBlockers held)
                         rebasedState = rebaseCandidateState newEnv (bctState blocked)
                         nextStep = runCandidateM (bctContinue blocked (TargetDeferred missing)) rebasedState
-                    in Just (ResumeCapture newEnv expr leafOcc (heldCandidateSearch held) (Just nextStep), Nothing)
+                    in Just (ResumeCapture newEnv expr leafOcc (heldCandidate held) (heldCandidateRest held) nextStep, Nothing)
                   HoldingPreparedCandidate selected _ ->
-                    Just (ResumeDeferredCommit newEnv expr leafOcc (heldCandidateSearch held) selected, Just selected)
+                    Just (ResumeDeferredCommit newEnv expr leafOcc (heldCandidateRest held) selected, Just selected)
           _ -> Nothing
       , policyMatchContainer = \_ _ _ _ _ -> pure Nothing
-      , policyContainerPendingWakes = []
+      , policyContainerPendingWakes = \_ -> []
       }
 
 verifyDeferredSlots
   :: Scope
-  -> ContainerKind
+  -> ContainerSpec
+  -> ContainerSpeculation
   -> DeclarationOccurrence
   -> [ContainerSlot]
   -> StackM (Maybe ([ContainerSlot], [VerifiedDeferredWork]))
-verifyDeferredSlots baseScope kind synthOcc finalSlots = runMaybeT $ do
-  (verifiedSlots, perSlotWork) <- traverseContainerSlots kind baseScope finalSlots verifySlot
+verifyDeferredSlots baseScope spec speculation synthOcc finalSlots = runMaybeT $ do
+  (verifiedSlots, perSlotWork) <- traverseContainerSlots spec baseScope finalSlots verifySlot
   pure (verifiedSlots, concat perSlotWork)
   where
-    verifySlot slotScope slot = do
-      verifiedEntries <- traverse (verifyOne slotScope) (slotDeferred slot)
-      refreshedSlot <- refreshSlot slot verifiedEntries
+    verifySlot _idx slotScope slot = do
+      verifiedEntries <- traverse (verifyOne slotScope) (toList (slotDeferred slot))
+      let topLevelVerified = [selected | (Just selected, _) <- verifiedEntries]
+      refreshedSlot <- MaybeT (pure (speculateRefreshSlot speculation synthOcc slot topLevelVerified))
       pure (refreshedSlot, map snd verifiedEntries)
 
     rebaseInner slotScope innerFrames =
@@ -297,47 +278,7 @@ verifyDeferredSlots baseScope kind synthOcc finalSlots = runMaybeT $ do
         guard (case decideCandidate verifiedSelected of CandidateAccepted -> True; _ -> False)
         let rebasedEnv = candidateContinuationScope (selectedContinuation verifiedSelected)
             topLevel = if null innerFrames then Just verifiedSelected else Nothing
-        pure (topLevel, VerifiedCandidate rebasedEnv verifiedSelected)
+        pure (topLevel, VerifiedDeferredWork rebasedEnv (DeferredCandidate innerFrames verifiedSelected))
       DeferredSequenceAdmission innerFrames effects -> do
         seqScope <- rebaseInner slotScope innerFrames
-        pure (Nothing, VerifiedSequenceAdmission seqScope effects)
-
-    refreshSlot slot verifiedEntries =
-      let topLevelVerified = [selected | (Just selected, _) <- verifiedEntries]
-          cleared = slot { slotDeferred = [] }
-      in case (reverse topLevelVerified, slotTree slot) of
-        (verifiedSelected : _, ReadyTree outcome rejs)
-          | ExactSelection _ <- outcomeSelection outcome -> do
-              let baseOutcome = outcome { outcomeSelection = ExactSelection verifiedSelected }
-              updatedOutcome <- refreshSlotDeclarations (slotKind slot) baseOutcome
-              let updatedBindings =
-                    if containerPropagatesNamedBindings kind
-                      then bindingsFromObservation (selectedReturnObservation verifiedSelected)
-                      else []
-              pure cleared
-                { slotTree = ReadyTree updatedOutcome rejs
-                , slotBindings = updatedBindings
-                }
-        _ -> pure cleared
-
-    refreshSlotDeclarations :: ContainerSlotKind -> RewriteOutcome -> MaybeT StackM RewriteOutcome
-    refreshSlotDeclarations sKind outcome
-      | not (slotCanPublish sKind) = pure outcome
-      | otherwise = do
-          let existingEffects = outcomeDeclarationEffects (outcomeDeclarations outcome)
-              newEffects = declarationEffectsForOutcome synthOcc outcome
-              hadPublished = not (null (publishedDeclarationEffects existingEffects))
-              hasNewPublished = not hadPublished && not (null (publishedDeclarationEffects newEffects))
-              newInvalid =
-                [ eff
-                | eff@(DeclarationInvalidModifiers _ _) <- newEffects
-                , not (any isInvalidModifiers existingEffects)
-                ]
-          guard (not hasNewPublished)
-          pure $ case newInvalid of
-            [] -> outcome
-            _ -> outcome
-              { outcomeDeclarations = UnadmittedDeclarations (newInvalid <> existingEffects) }
-      where
-        isInvalidModifiers DeclarationInvalidModifiers {} = True
-        isInvalidModifiers _ = False
+        pure (Nothing, VerifiedDeferredWork seqScope (DeferredSequenceAdmission innerFrames effects))

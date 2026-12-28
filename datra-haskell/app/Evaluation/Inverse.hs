@@ -11,6 +11,7 @@ module Evaluation.Inverse
   ) where
 
 import Data.Functor.Const (Const (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Monoid (Any (..))
 import Data.Set (Set)
 import Data.Set qualified as Set
@@ -23,6 +24,7 @@ import DatraLanguage.AST
   , SimpleIdentifierString
   , StringTemplateInterpolation (..)
   , identifierExpressionExpression
+  , staticStringTemplate
   , stringTemplateBodySegments
   )
 import DatraLanguage.ContextualDeclaration
@@ -62,6 +64,7 @@ import Numeric.Natural (Natural)
 -- Ordinary non-@val@ functions never force this computation.
 deriveFunctionInverse
   :: ScopedInterpreter
+  -> EvaluationIdentity
   -> Scope
   -> ResolutionStack
   -> InsertionIdentity
@@ -73,7 +76,7 @@ deriveFunctionInverse
   -> Expression
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError FunctionInverseProof
-deriveFunctionInverse evaluate captured resolving insertionId generics parameters
+deriveFunctionInverse evaluate staticIdentity captured resolving insertionId generics parameters
     inputDomain codomain bindings result applyInput
   | not (null generics) = Right FunctionInverseUndecidable
   | not (null bindings) =
@@ -82,7 +85,7 @@ deriveFunctionInverse evaluate captured resolving insertionId generics parameter
       let slots = case parameters of
             [] -> [prepareDependentSlot Nothing UnnamedSlot inputDomain]
             _ -> [prepareDependentSlot Nothing (requiredSlotBinding (Just name)) domain | (name, domain) <- parameters]
-          evaluateStatic = evaluate (scopeChildIdentity 0) captured resolving
+          evaluateStatic = evaluate staticIdentity captured resolving
       analyzed <- analyzeExpressionInverter captured slots evaluateStatic
         (resolveBranchInverse Nothing captured) result
       case analyzed of
@@ -94,8 +97,6 @@ deriveFunctionInverse evaluate captured resolving insertionId generics parameter
             other -> Right other
         Nothing ->
           finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput
-  where
-    scopeChildIdentity idx = childEvaluationIdentity idx rootEvaluationIdentity
 
 -- | Build a lazy 'DeclarationCanonicalEvidence' for a @val@ declaration from
 -- its prepared name evidence and operational branch evaluator.
@@ -268,16 +269,20 @@ analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go 
         Just resolved -> Just <$> argumentativeProductSlotInverter resolved
     go (AtlasMap entries) = invertOrdered entries
     go (MapSequence entries) = invertOrdered entries
-    go (StringTemplate body) = do
-      resolved <- traverse resolveTemplatePart (stringTemplateBodySegments body)
-      case sequence resolved of
-        Nothing -> Right Nothing
-        Just nonEmptyPieces -> do
-          compiled <- Strings.compileStringTemplate pure nonEmptyPieces
-          Just <$> stringTemplateSlotInverter compiled
+    go (StringTemplate body) =
+      case staticStringTemplate body of
+        Just literal ->
+          Right (Just (constantSlotInverter (Strings.maybeStringValue literal)))
+        Nothing -> do
+          resolved <- traverse resolveTemplatePart (stringTemplateBodySegments body)
+          case sequence resolved >>= NonEmpty.nonEmpty of
+            Nothing -> Right Nothing
+            Just nonEmptyPieces -> do
+              compiled <- Strings.compileStringTemplate pure nonEmptyPieces
+              Just <$> stringTemplateSlotInverter compiled
       where
         resolveTemplatePart (TemplateLiteral lit) =
-          Just . Strings.TemplateLiteralPiece <$> Strings.validateDatraString lit
+          Right (Just (Strings.TemplateLiteralPiece (Just lit)))
         resolveTemplatePart (TemplateInterpolation inner) =
           fmap (\inv -> Strings.TemplateCapturePiece inv inv) <$> go inner
     -- Temporary primitive-insertion bridge for ad-hoc super-ellipsis ranges.

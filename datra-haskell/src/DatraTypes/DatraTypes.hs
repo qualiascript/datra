@@ -24,7 +24,6 @@ module DatraTypes
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
-  , simpleIdentifierNameLang
   , evaluateStaticIdentifierName
   , GenericBinderTag
   , GenericBinderIndex
@@ -129,11 +128,14 @@ module DatraTypes
   , selectValuePresentation
   , renderValuePresentation
   , EvaluationIdentity
+  , IdentityFork ((:&))
   , rootEvaluationIdentity
   , hostEvaluationIdentity
   , moduleEvaluationIdentity
   , rewriteEvaluationIdentity
-  , childEvaluationIdentity
+  , forkIdentities
+  , slotEvaluationIdentity
+  , indexedEvaluationIdentities
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)
@@ -718,7 +720,6 @@ import Evaluation.Identifier
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
-  , simpleIdentifierNameLang
   , evaluateStaticIdentifierName
   , dependentArgumentTemplateTypeValue
   , evaluatedIdentifierNameAndUnderlying
@@ -865,11 +866,14 @@ import Evaluation.Value
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
   , EvaluationIdentity
+  , IdentityFork ((:&))
   , rootEvaluationIdentity
   , hostEvaluationIdentity
   , moduleEvaluationIdentity
   , rewriteEvaluationIdentity
-  , childEvaluationIdentity
+  , forkIdentities
+  , slotEvaluationIdentity
+  , indexedEvaluationIdentities
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)

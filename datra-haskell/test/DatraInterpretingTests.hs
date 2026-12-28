@@ -33,6 +33,7 @@ import Datra.TestSupport
   , testConditional
   , testFalseExpr
   , testNamedAccessValue
+  , testStaticHeadName
   , testStringTemplate
   , testTrueExpr
   )
@@ -47,12 +48,12 @@ import DatraLanguage.AST
   , StringTemplateInterpolation (..)
   , constructDependentArgument
   , literalIdentifierExpression
-  , literalIdentifierName
   , pattern FunctionType
   )
 import DatraLanguage.ContextualDeclaration
 import DatraLanguage.AST.Syntax
-  ( natural
+  ( asciiString
+  , natural
   , (...)
   , (<:>)
   , (<+>)
@@ -531,7 +532,7 @@ testEvalScope =
         ]
         hostScope
   in either (error . show) id $
-      evaluateDeclarationScope Types.rootEvaluationIdentity base []
+      evaluateDeclarationScope Types.rootEvaluationIdentity base
         [ DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "true")) [] testTrueExpr
         , DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "false")) [] testFalseExpr
         ]
@@ -856,7 +857,7 @@ testClosedInfiniteValuedRange = do
 
 testLiteralsAndArithmetic :: IO ()
 testLiteralsAndArithmetic = do
-  expectValue "ASCII string literal" (AsciiStringLiteral "a\255a") $ \value -> do
+  expectValue "ASCII string literal" (asciiString "a\255a") $ \value -> do
     let accessedChars =
           map
             (\position ->
@@ -874,7 +875,7 @@ testLiteralsAndArithmetic = do
                ]
         && renderInterpretedValue value == "\"a\\FFa\""
       )
-  expectValue "empty ASCII string" (AsciiStringLiteral "") $ \value ->
+  expectValue "empty ASCII string" (asciiString "") $ \value ->
     assert "the empty ASCII string is the empty map"
       ( interpretedValueKind value == MapValueKind
         && pageCountNat (interpretedMap value) == 0
@@ -1321,7 +1322,7 @@ testSlotOrdinalDistinctness = do
   let stringType = Types.listTypeValue Types.charTypeValue
   let coalizedString = Coalization testStringType
       allKeywordDomain = AtlasMap
-        [AsciiStringLiteral "all", coalizedString]
+        [asciiString "all", coalizedString]
       unitFunction domain = FunctionType domain (AtlasMap [])
   assert "different exact slot ordinals distinguish function alternatives"
     (case evaluateClosedWithDeclarations
@@ -1574,7 +1575,7 @@ testStringTemplates = do
       "string interpolation"
       (testStringTemplate
         [ templateLiteral "hello, "
-        , TemplateInterpolation (AsciiStringLiteral "world")
+        , TemplateInterpolation (asciiString "world")
         , templateLiteral "!"
         ]) $ \value ->
     assert "toString strips the interpolated string's source delimiter"
@@ -1583,7 +1584,7 @@ testStringTemplates = do
       "empty string interpolation"
       (testStringTemplate
         [ templateLiteral "left"
-        , TemplateInterpolation (AsciiStringLiteral "")
+        , TemplateInterpolation (asciiString "")
         , templateLiteral "right"
         ]) $ \value ->
     assert "empty interpolated strings are concatenation identities"
@@ -1640,7 +1641,7 @@ testStringTemplates = do
           ]
   expectValue
       "\"12:3\" ~> \"%Nat:%Nat\" terminates"
-      (AsciiStringLiteral "12:3" ~> separatedNaturals) $ \value ->
+      (asciiString "12:3" ~> separatedNaturals) $ \value ->
     assert "a concrete delimited string selects both natural fields"
       ( interpretedValueKind value == SpecificationValueKind
         && renderInterpretedValue value
@@ -1648,7 +1649,7 @@ testStringTemplates = do
       )
   assert "an invalid natural field is finitely refuted"
     (case evaluateClosedExpression
-        (AsciiStringLiteral "12:x" ~> separatedNaturals) of
+        (asciiString "12:x" ~> separatedNaturals) of
       Left
           (AtlasMapFederationOperationRefuted
             AtlasMapFederationSpecificationHasNoMatchingMember) -> True
@@ -1675,14 +1676,14 @@ testStringTemplates = do
           [TemplateInterpolation (maybeType testIntegerType)]
   expectValue
       "\"true\" ~> \"%Bool\""
-      (AsciiStringLiteral "true" ~> booleanTemplate) $ \value ->
+      (asciiString "true" ~> booleanTemplate) $ \value ->
     assert "a Boolean canonical spelling selects its Boolean member"
       ( interpretedValueKind value == SpecificationValueKind
         && renderInterpretedValue value == "$true ~> \"%Bool\""
       )
   expectValue
       "\"falsetrue\" ~> \"%Bool%Bool\""
-      (AsciiStringLiteral "falsetrue" ~> adjacentBooleans) $ \value ->
+      (asciiString "falsetrue" ~> adjacentBooleans) $ \value ->
     assert "adjacent fixed Boolean spellings have a unique split"
       ( interpretedValueKind value == SpecificationValueKind
         && renderInterpretedValue value
@@ -1690,7 +1691,7 @@ testStringTemplates = do
       )
   expectValue
       "\"nothing\" ~> \"%(Maybe Int)\""
-      (AsciiStringLiteral "nothing" ~> optionalIntegerTemplate) $ \value ->
+      (asciiString "nothing" ~> optionalIntegerTemplate) $ \value ->
     assert
       ("the optional missing constructor selects through toString: got "
         <> renderInterpretedValue value)
@@ -1796,8 +1797,8 @@ testStringTemplates = do
   expectValue
       "interpolated output is not reparsed"
       (testStringTemplate
-        [ TemplateInterpolation (AsciiStringLiteral "$4")
-        , TemplateInterpolation (AsciiStringLiteral "#text")
+        [ TemplateInterpolation (asciiString "$4")
+        , TemplateInterpolation (asciiString "#text")
         ]) $ \value ->
     assert "dollar and hash characters produced by holes remain data"
       (renderInterpretedValue value == "\"$4\\#text\"")
@@ -1805,7 +1806,7 @@ testStringTemplates = do
     (case evaluateClosedExpression
         (testStringTemplate
           [TemplateInterpolation
-            (Addition (AsciiStringLiteral "x") (natural 1))]) of
+            (Addition (asciiString "x") (natural 1))]) of
       Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> True
       _ -> False)
 
@@ -1909,7 +1910,7 @@ testDeclarationDescriptorIsNotAName = do
       domainBase = extendDependentDeclarations
         [evaluatedDependentDeclaration "_range0Up" range0Up] hostScope
   domainScope <- either (fail . show) pure $
-    evaluateDeclarationScope Types.rootEvaluationIdentity domainBase []
+    evaluateDeclarationScope Types.rootEvaluationIdentity domainBase
       [ DependentDeclaration (literalIdentifierExpression domainName) [] (identifierReference "_range0Up") ]
   let domainDeclaration = evaluatedDependentDeclaration "CaptureDomain" range0Up
       declaration = sourceDependentDeclarationBinding DependentDeclaration
@@ -1952,7 +1953,7 @@ testDeclarationDescriptorIsNotAName = do
 
 testPointwiseTemplateNameEvidence :: IO ()
 testPointwiseTemplateNameEvidence = do
-  let literals first second = EitherType (AsciiStringLiteral first) (AsciiStringLiteral second)
+  let literals first second = EitherType (asciiString first) (asciiString second)
       template left separator right = testStringTemplate
         [ TemplateInterpolation left
         , templateLiteral separator
@@ -1960,7 +1961,7 @@ testPointwiseTemplateNameEvidence = do
         ]
       finite = template (literals "user" "item") ":" (literals "last" "first")
       text = "user:last"
-      matched = AsciiStringLiteral text ~> finite
+      matched = asciiString text ~> finite
       captureResult value = Types.interpretedSemanticResult
         (maybe value id (Types.interpretedSpecificationSourceValue value))
       recover expression position = captureResult <$>
@@ -1995,15 +1996,15 @@ testPointwiseTemplateNameEvidence = do
       open = testStringTemplate
         [ templateLiteral "["
         , TemplateInterpolation
-            (MapConcatenation (AsciiStringLiteral "text:") (identifierReference "Text"))
+            (MapConcatenation (asciiString "text:") (identifierReference "Text"))
         , templateLiteral "]"
         ]
       evaluateOpen = evaluateClosedWithDeclarations [evaluatedDependentDeclaration "Text" domain]
   assertEqual "an anchored open image retains the selected string"
     (Right (canonicalString "text:long]text"))
     (captureResult <$> evaluateOpen
-      (MapAccess (AsciiStringLiteral "[text:long]text]" ~> open) (natural 1)))
-  case evaluateOpen (AsciiStringLiteral "[missing prefix]" ~> open) of
+      (MapAccess (asciiString "[text:long]text]" ~> open) (natural 1)))
+  case evaluateOpen (asciiString "[missing prefix]" ~> open) of
     Left (AtlasMapFederationOperationRefuted AtlasMapFederationSpecificationHasNoMatchingMember) -> pure ()
     Left failure -> assertFailure (show failure)
     Right _ -> assertFailure "a string outside the image was accepted"
@@ -2015,7 +2016,7 @@ testPointwiseNumericalTemplate = do
         [templateLiteral "item:", TemplateInterpolation bound, templateLiteral "."]
       captureValue value = Types.interpretedSemanticResult
         (maybe value id (Types.interpretedSpecificationSourceValue value))
-      source = AsciiStringLiteral "item:14."
+      source = asciiString "item:14."
       expected = Types.interpretedSemanticResult (Types.naturalValue 14)
   mapM_ (\matched -> assertEqual "specification recovers the original numerical witness"
       (Right expected) (captureValue <$> evaluateWithTestRanges (MapAccess matched (natural 1))))
@@ -2025,9 +2026,9 @@ testPointwiseNumericalTemplate = do
     (either (const False) (const True) (canonicalValueTextInScope hostScope numeric))
   let bareTemplate = testStringTemplate [TemplateInterpolation bound]
   decoded <- either (fail . show) pure
-    (evaluateWithTestRanges (MapAccess (AsciiStringLiteral "14" ~> bareTemplate) (natural 1)))
+    (evaluateWithTestRanges (MapAccess (asciiString "14" ~> bareTemplate) (natural 1)))
   assertEqual "template specification returns the typed source witness" expected (captureValue decoded)
-  mapM_ (\key -> case evaluateWithTestRanges (AsciiStringLiteral key ~> wrapped) of
+  mapM_ (\key -> case evaluateWithTestRanges (asciiString key ~> wrapped) of
       Left (AtlasMapFederationOperationRefuted AtlasMapFederationSpecificationHasNoMatchingMember) -> pure ()
       Left failure -> assertFailure (show failure)
       Right _ -> assertFailure ("accepted invalid decimal spelling " <> key))
@@ -2039,7 +2040,7 @@ testPointwiseNumericalTemplate = do
         , templateLiteral ":"
         , TemplateInterpolation (vird (-1))
         ]
-      matched = AsciiStringLiteral "prefix:with:colons:-14" ~> reversed
+      matched = asciiString "prefix:with:colons:-14" ~> reversed
       recover index = captureValue <$> evaluateClosedWithDeclarations
         (evaluatedDependentDeclaration "Text" stringDomain : testRangeBindings)
         (MapAccess matched (natural index))
@@ -2049,7 +2050,7 @@ testPointwiseNumericalTemplate = do
     (Right (Types.interpretedSemanticResult (Types.integerValue (-14)))) (recover 2)
   let flags = testStringTemplate
         (replicate 2 (TemplateInterpolation
-          (EitherType (AsciiStringLiteral "false") (AsciiStringLiteral "true"))))
+          (EitherType (asciiString "false") (asciiString "true"))))
   assertEqual "finite string-union siblings are proved exhaustively"
     (Right (Just ["falsefalse", "falsetrue", "truefalse", "truetrue"]))
     ((fmap (map (maybe "" Strings.nonEmptyStringToText) . snd) . Strings.langFiniteEnumeration =<<)
@@ -2094,16 +2095,16 @@ testDeclarationNameImage = do
     (resolve finiteLeft (branch (vnr 2 5)) missingBody (name 0))
   expectOverlap (Just (name 2))
     (resolve (EitherType finiteLeft (branch (vnr 2 5)))
-      (AsciiStringLiteral "separate") missingBody "separate")
+      (asciiString "separate") missingBody "separate")
   expectOverlap (Just (name 12))
-    (resolve (AsciiStringLiteral (name 12)) (openFrom 10) missingBody (name 12))
+    (resolve (asciiString (name 12)) (openFrom 10) missingBody (name 12))
   expectOverlap (Just "item 10") (resolve (openFrom 0) (openFrom 10) missingBody (name 12))
   assertEqual "an incompatible skeleton leaves its schema undemanded"
     (Right (Types.interpretedSemanticResult (Types.naturalValue 14)))
     (Types.interpretedSemanticResult <$> resolveWith [DeclarationRule] []
       (testStringTemplate
         [templateLiteral "other ", TemplateInterpolation (identifierReference "missing_schema")])
-      (AsciiStringLiteral "separate") (EllipsisNatural 14) "separate")
+      (asciiString "separate") (EllipsisNatural 14) "separate")
   let character = Types.charTypeValue
   let textDomain = Types.coalizeValue (Types.listTypeValue character)
       text = "a value with a space"
@@ -2118,7 +2119,7 @@ testDeclarationNameImage = do
     (Right (canonicalString text))
     (Types.interpretedSemanticResult <$>
       resolveWith [DeclarationRule] [evaluatedDependentDeclaration "TextDomain" textDomain]
-        stringBranch (AsciiStringLiteral "fallback") (identifierReference "_member")
+        stringBranch (asciiString "fallback") (identifierReference "_member")
         (prefix <> text <> suffix))
 
 testDeclarationWitnessOrder :: IO ()
@@ -2196,7 +2197,7 @@ testDeclarationWitnessOrder = do
         [ templateLiteral "mixed "
         , TemplateInterpolation (AST.dependentArgumentType "first" (vnr 2 3))
         , templateLiteral " with "
-        , TemplateInterpolation (EitherType (AsciiStringLiteral "none") (AsciiStringLiteral "eight"))
+        , TemplateInterpolation (EitherType (asciiString "none") (asciiString "eight"))
         ]
       mixedBranch = DeclarationBranchReference (IdentifierExpressionBody mixedHead) 0 Nothing
       mixedDecl body = DependentDeclaration (IdentifierExpressionBody mixedHead) [] body
@@ -2213,7 +2214,7 @@ testDeclarationWitnessOrder = do
   mixedApplied <- at "mixed branch application" (evaluateClosedWithDeclarations
     (testRangeBindings <> [mixedBinding])
     (FunctionApplication (DeclarationBranchExpression mixedBranch)
-      (AtlasMap [AST.dependentArgumentType "first" (natural 2), AsciiStringLiteral "none"])))
+      (AtlasMap [AST.dependentArgumentType "first" (natural 2), asciiString "none"])))
   mapM_ assertMixed [mixedLexical, mixedNamed, mixedMember, mixedApplied]
   let anyFn body = FunctionApplication (FunctionTypeExpression testAnyExpr testAnyExpr) (hostDoExpression [] body)
       returningCallable = sourceDependentDeclarationBinding
@@ -2300,12 +2301,12 @@ testFiniteTemplateLookup = do
     (Right True) (Types.isEmptyMap <$> run [] query)
   assertEqual "an absent literal lookup has the same empty map"
     (Right True) (Types.isEmptyMap <$>
-      run [] (Lookup (AsciiStringLiteral "absent")))
+      run [] (Lookup (asciiString "absent")))
 
 testFiniteTemplateLookupOverlap :: IO ()
 testFiniteTemplateLookupOverlap = do
-  let first = EitherType (AsciiStringLiteral "1") (AsciiStringLiteral "12")
-      second = EitherType (AsciiStringLiteral "3") (AsciiStringLiteral "23")
+  let first = EitherType (asciiString "1") (asciiString "12")
+      second = EitherType (asciiString "3") (asciiString "23")
       query = Lookup (testStringTemplate
         [ templateLiteral "cell"
         , TemplateInterpolation first
@@ -3149,14 +3150,14 @@ testDatraHost = do
         [ name
         | member <- complete
         , Just (SimpleIdentifierString name) <-
-            [literalIdentifierName
+            [testStaticHeadName
               (dependentDeclarationBindingHead member)]
         ]
       unnamed =
         [ member
         | member <- complete
         , Nothing <-
-            [literalIdentifierName
+            [testStaticHeadName
               (dependentDeclarationBindingHead member)]
         ]
   assertEqual "Datra contains the named host declarations"
@@ -3245,12 +3246,12 @@ testPresentationBoundary = do
         (IdentifierReference (SimpleIdentifierString "TransparentSeven"))
       multiWordVal = DependentDeclaration
         (IdentifierExpressionBody
-          (AtlasMap [AsciiStringLiteral "A", AsciiStringLiteral "B"]))
+          (AtlasMap [asciiString "A", asciiString "B"]))
         []
         (natural 7)
       collidingVal = DependentDeclaration
         (IdentifierExpressionBody
-          (EitherType (AsciiStringLiteral "A") (AsciiStringLiteral "B")))
+          (EitherType (asciiString "A") (asciiString "B")))
         []
         (natural 7)
   named <- either (fail . show) pure selectedVal
@@ -3507,7 +3508,7 @@ testMaps = do
       )
   expectValue
       "ASCII-string concatenation"
-      ((<.>) (AsciiStringLiteral "ab") (AsciiStringLiteral "_1")) $ \value ->
+      ((<.>) (asciiString "ab") (asciiString "_1")) $ \value ->
     assert "ordinary concatenation remembers its ASCII-string result"
       ( interpretedValueKind value == AsciiStringValueKind
         && pageCountNat (interpretedMap value) == 2
@@ -3517,7 +3518,7 @@ testMaps = do
       )
   expectValue
       "empty ASCII-string concatenation"
-      ((<.>) (AsciiStringLiteral "") (AsciiStringLiteral "")) $ \value ->
+      ((<.>) (asciiString "") (asciiString "")) $ \value ->
     assert "concatenating empty strings remains an empty ASCII string"
       ( interpretedValueKind value == AsciiStringValueKind
         && pageCountNat (interpretedMap value) == 0
@@ -3534,7 +3535,7 @@ testMaps = do
   let compoundSequence =
         MapSequence
           [ (<..>) (natural 1) (natural 4)
-          , AsciiStringLiteral "ab"
+          , asciiString "ab"
           ]
   expectValue "sequence preserves compound operands" compoundSequence $ \value ->
     assert "each sequence operand occupies exactly one final-page position"
@@ -3551,7 +3552,7 @@ testMaps = do
       "sequence preserves compound operands"
       ((<:>)
         ((<..>) (natural 1) (natural 4))
-        (AsciiStringLiteral "ab")) $ \value ->
+        (asciiString "ab")) $ \value ->
     assert "sequence retains one position per operand"
       (interpretedMapFinalOrderType (interpretedMap value)
         == finiteOrdinal 2)
@@ -4100,7 +4101,7 @@ testAccess = do
     "15.."
   expectValue
       "ASCII-string singleton access"
-      ((<@>) (AsciiStringLiteral "abcd") (natural 2)) $ \value ->
+      ((<@>) (asciiString "abcd") (natural 2)) $ \value ->
     assert "ordinary access remembers its ASCII-string result"
       ( interpretedValueKind value == AsciiStringValueKind
         && interpretedMapFinalOrderType (interpretedMap value)
@@ -4110,7 +4111,7 @@ testAccess = do
   expectValue
       "ASCII-string range access"
       ((<@>)
-        (AsciiStringLiteral "abcd")
+        (asciiString "abcd")
         ((<..>) (natural 1) (natural 3))) $ \value ->
     assert "range access retains the selected ASCII string"
       ( interpretedValueKind value == AsciiStringValueKind
@@ -4119,7 +4120,7 @@ testAccess = do
   expectValue
       "empty ASCII-string access"
       ((<@>)
-        (AsciiStringLiteral "abcd")
+        (asciiString "abcd")
         ((<..>) (natural 1) (natural 1))) $ \value ->
     assert "empty access remains an empty ASCII string"
       ( interpretedValueKind value == AsciiStringValueKind
@@ -4302,45 +4303,45 @@ testSpecification = do
       rangeConcatenation =
         (<.>) boundedRange ((..+) (natural 8))
       rangeSequence =
-        AtlasMap [boundedRange, AsciiStringLiteral "a"]
+        AtlasMap [boundedRange, asciiString "a"]
       compositeSequenceSource =
-        AtlasMap [AsciiStringLiteral "a", natural 50]
+        AtlasMap [asciiString "a", natural 50]
       compositeSequenceTarget =
-        AtlasMap [AsciiStringLiteral "a", testNaturalType]
+        AtlasMap [asciiString "a", testNaturalType]
       compositeSequenceIntermediate =
         AtlasMap
-          [ AsciiStringLiteral "a"
+          [ asciiString "a"
           , vnr 1 100
           ]
       compositeExpansionSource =
         MapExpansion
-          (AtlasMap [AsciiStringLiteral "a"])
+          (AtlasMap [asciiString "a"])
           (AtlasMap [natural 50])
       compositeExpansionTarget =
         MapExpansion
-          (AtlasMap [AsciiStringLiteral "a"])
+          (AtlasMap [asciiString "a"])
           (AtlasMap [testNaturalType])
       compositeExpansionIntermediate =
         MapExpansion
-          (AtlasMap [AsciiStringLiteral "a"])
+          (AtlasMap [asciiString "a"])
           (AtlasMap [vnr 1 100])
       compositeSequencedSource =
         MapSequence
-          [ AsciiStringLiteral "a"
+          [ asciiString "a"
           , natural 3
           , natural 4
           , natural 5
           ]
       compositeSequencedTarget =
         MapSequence
-          [ AsciiStringLiteral "a"
+          [ asciiString "a"
           , testNaturalType
           , testNaturalType
           , testNaturalType
           ]
       compositeSequencedIntermediate =
         MapSequence
-          [ AsciiStringLiteral "a"
+          [ asciiString "a"
           , vnr 1 100
           , vnr 1 100
           , vnr 1 100
@@ -4351,7 +4352,7 @@ testSpecification = do
             ( interpretedValueKind value == expectedKind
               && matchesRangeExpression expressionValue value
             )
-  expectValue "ASCII string self-specification" ((~>) (AsciiStringLiteral "a") (AsciiStringLiteral "a")) $ \value ->
+  expectValue "ASCII string self-specification" ((~>) (asciiString "a") (asciiString "a")) $ \value ->
     assert "ASCII string self-specification"
       ( interpretedValueKind value == AsciiStringValueKind
         && renderInterpretedValue value == "\"a\""
@@ -4387,8 +4388,8 @@ testSpecification = do
       (matchesRangeSpecification (natural 5) testNaturalType value)
   expectNoMember
     "different singleton total maps do not specify each other"
-    (AsciiStringLiteral "a")
-    (AsciiStringLiteral "b")
+    (asciiString "a")
+    (asciiString "b")
   expectSpecification
     "sequence federation selects members pointwise"
     compositeSequenceSource
@@ -4429,7 +4430,7 @@ testSpecification = do
     (case evaluateWithTestRanges
         ((~>)
           ((~>) compositeSequenceSource compositeSequenceIntermediate)
-          (AtlasMap [AsciiStringLiteral "b", testNaturalType])) of
+          (AtlasMap [asciiString "b", testNaturalType])) of
       Left
           (AtlasMapFederationOperationRefuted
             AtlasMapFederationSubfederationHasMissingMember) -> True
@@ -4802,7 +4803,7 @@ testIdentifiers = do
       )
   expectValue
       "unit identifier string equality"
-      (AST.equal (AsciiStringLiteral "Value") valueUnit) $ \value ->
+      (AST.equal (asciiString "Value") valueUnit) $ \value ->
     assert "identifier strings and unit identifiers are definitionally equal"
       (renderInterpretedValue value == "true")
   expectValue "simple identifier type" xNatural $ \value ->
@@ -5041,7 +5042,7 @@ testTypedRejections :: (?stdScope :: StandardLibraryScope) => IO ()
 testTypedRejections = do
   ordinalModules <- requireOrdinalLibraryModules
   assert "non-ASCII programmatic string literals are rejected"
-    (case evaluateClosedExpression (AsciiStringLiteral "λ") of
+    (case Strings.stringValue "λ" of
       Left (InvalidAsciiStringCharacter 'λ') -> True
       _ -> False)
   assert "maps are rejected as numerical operands with a specific side"
@@ -5319,7 +5320,7 @@ testDependentIdentifierRuleIdentity = do
           ])
       reversedRule = IdentifierExpressionBody
         (MapConcatenation
-          (AsciiStringLiteral "p_")
+          (asciiString "p_")
           (testStringTemplate
             [ TemplateInterpolation (identifierReference "it")
             ]))

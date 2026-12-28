@@ -7,7 +7,11 @@ module SyntaxRewriting.Capture
 
 import Data.Maybe (isJust)
 import DatraLanguage.AST
-  ( DependentDeclaration (..), Expression (..), SimpleIdentifierString (..) )
+  ( DependentDeclaration (..)
+  , Expression (..)
+  , SimpleIdentifierString (..)
+  , nonEmptyStringExpression
+  )
 import DatraTypes
   ( Decision (DecisionProved)
   , InterpretedValue
@@ -16,7 +20,7 @@ import DatraTypes
   , identifierExpressionLang
   , isDeclarationExpressionTarget
   , isEmptyMap
-  , makeIdentifierExpressionFromString
+  , makeIdentifierExpression
   , prepareSyntaxCapture
   )
 import DatraTypes.Strings qualified as Strings
@@ -53,25 +57,24 @@ prepareCapture scope extent kind expected captured
           | WholeCaptureExtent <- extent
           , Strings.valueProducesStrings target
           , not (isEmptyMap target) -> case captured of
-              IdentifierReference (SimpleIdentifierString name) ->
-                case Strings.stringValue name of
-                  Right literal
-                    | DecisionProved () <- decideValueSubfederation literal target ->
-                        CaptureValuePrepared (AsciiStringLiteral name) literal
-                  _ -> CaptureRejected
+              IdentifierReference (SimpleIdentifierString name)
+                | Just nonEmptyName <- Strings.nonEmptyFromText name
+                , let literal = Strings.nonEmptyStringValue nonEmptyName
+                , DecisionProved () <- decideValueSubfederation literal target ->
+                    CaptureValuePrepared (nonEmptyStringExpression nonEmptyName) literal
               _ -> CaptureRejected
           | isJust (identifierExpressionLang target) -> case captured of
               IdentifierExpression {} -> CaptureRejected
-              IdentifierReference (SimpleIdentifierString name) ->
-                case makeIdentifierExpressionFromString name of
-                  Right identifierValue ->
-                    case decideValueSubfederation identifierValue target of
+              IdentifierReference (SimpleIdentifierString name)
+                | Just nonEmptyName <- Strings.nonEmptyFromText name ->
+                    let identifierValue = makeIdentifierExpression nonEmptyName
+                    in case decideValueSubfederation identifierValue target of
                       DecisionProved () ->
                         CaptureValuePrepared
-                          (IdentifierExpression (AsciiStringLiteral name))
+                          (IdentifierExpression (nonEmptyStringExpression nonEmptyName))
                           identifierValue
                       _ -> CaptureRequiresSemantic
-                  Left _ -> CaptureRejected
+                | otherwise -> CaptureRejected
               _ -> CaptureRequiresSemantic
           | otherwise -> case prepareSyntaxCapture target captured of
               SyntaxCaptureAccepted prepared -> CaptureSyntaxPrepared prepared

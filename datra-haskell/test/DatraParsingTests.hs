@@ -40,7 +40,8 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchTemplate
   )
 import DatraLanguage.AST.Syntax
-  ( natural
+  ( asciiString
+  , natural
   , (...)
   , (<:>)
   , (<+>)
@@ -229,7 +230,7 @@ testDependentDeclarationBranchOperations = do
 
   let simpleDeclaration = DependentDeclaration
         { dependentDeclarationHead = IdentifierExpressionBody
-            (AsciiStringLiteral "apply")
+            (asciiString "apply")
         , dependentDeclarationModifierApplications = []
         , dependentDeclarationImplementation = ref "implementation"
         }
@@ -249,9 +250,9 @@ testDependentDeclarationBranchOperations = do
 
 testStructuralNormalization :: IO ()
 testStructuralNormalization = do
-  let first = AsciiStringLiteral "first"
-      second = AsciiStringLiteral "second"
-      third = AsciiStringLiteral "third"
+  let first = asciiString "first"
+      second = asciiString "second"
+      third = asciiString "third"
       reference = DeclarationBranchReference
         (IdentifierExpressionBody (SyntaxBoundary (EitherType (EitherType first second) third))) 1 Nothing
       normalizedReference = DeclarationBranchReference
@@ -591,8 +592,8 @@ testUnresolvedPostfixSyntax = do
   assertRaw "identifier postfix optional stops before a compact separator"
     "({$def?; $rule?})"
     (ArgumentativeMap
-      [ OptionalType (IdentifierExpression (AsciiStringLiteral "def"))
-      , OptionalType (IdentifierExpression (AsciiStringLiteral "rule"))
+      [ OptionalType (IdentifierExpression (asciiString "def"))
+      , OptionalType (IdentifierExpression (asciiString "rule"))
       ])
   assertBool "horizontal layout does not change exact application syntax"
     ( matches (exact "Nat++") compact
@@ -659,7 +660,7 @@ testStructuralTemplateCaptures = do
   let doRegion = LiteralExpressionMatcher (LiteralExpressionPattern
         [LiteralExpressionPatternLiteral "do ", LiteralExpressionPatternCapture (),
           LiteralExpressionPatternLiteral " yield ", LiteralExpressionPatternCapture ()])
-      declaration = MapSpecification (AsciiStringLiteral "ok")
+      declaration = MapSpecification (asciiString "ok")
         (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) Nothing)
   assertEqual "a delimiter in an assignment's application spine partitions the declaration and yield"
     [[MatchedCapture () declaration ProperCaptureExtent, MatchedCapture () (ref "this") ProperCaptureExtent]]
@@ -754,10 +755,10 @@ testGenericSourceParsing = do
         (ArgumentativeMap
           [DependentArgument
             (IdentifierExpressionBody
-              (OptionalType
-                (AsciiStringLiteral "value")))
+              (OptionalType nameExpr))
             (Just declaration)])
-        reference -> do
+        reference
+      | nameExpr == asciiString "value" -> do
       assert "optional generic name is stored on the simple identifier"
         (genericBinderArgument binder
           == genericArgument GenericProduct "T" True (Just (ref "Any")))
@@ -810,14 +811,14 @@ testGenericSourceParsing = do
         domain@(SyntaxBoundary
           (AtlasMap
             [ DependentArgument
-                (IdentifierExpressionBody
-                  (AsciiStringLiteral "x"))
+                (IdentifierExpressionBody xHead)
                 (Just firstUse)
             , DependentArgument
-                (IdentifierExpressionBody
-                  (AsciiStringLiteral "y"))
+                (IdentifierExpressionBody yHead)
                 (Just declaration)
-            ])) _ -> do
+            ])) _
+      | xHead == asciiString "x"
+      , yHead == asciiString "y" -> do
       assert "ordinary entries may use a generic before its written marker"
         ( firstUse == ref "T"
           && declaration == genericIntroduction binder
@@ -826,14 +827,14 @@ testGenericSourceParsing = do
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember (DependentArgument
-                (IdentifierExpressionBody
-                  (AsciiStringLiteral "x"))
+                (IdentifierExpressionBody xPrepared)
                 (Just xType))
             , PreparedOrdinaryFunctionDomainMember (DependentArgument
-                (IdentifierExpressionBody
-                  (AsciiStringLiteral "y"))
+                (IdentifierExpressionBody yPrepared)
                 (Just yType))
-            ] -> do
+            ]
+          | xPrepared == asciiString "x"
+          , yPrepared == asciiString "y" -> do
               assertEqual "the prefix retains the actual binder" binder preparedBinder
               assertEqual "both annotations use the same lexical witness" [ref "T", ref "T"] [xType, yType]
         prepared -> fail
@@ -907,18 +908,18 @@ testGenericSourceParsing = do
         domain@(ArgumentativeMap
           [ DependentArgument
               (IdentifierExpressionBody
-                (OptionalType (AsciiStringLiteral domainName)))
+                (OptionalType domainHead))
               (Just _)
           , DependentArgument
               (IdentifierExpressionBody (OptionalType _)) (Just _)
           ])
         codomain@(SyntaxBoundary
           (DependentArgument
-            (IdentifierExpressionBody (AsciiStringLiteral codomainName))
+            (IdentifierExpressionBody codomainHead)
             (Just _))) -> do
       assert "ordinary collision candidates remain declarations for semantic validation"
-        ( domainName == "T"
-          && codomainName == "T"
+        ( domainHead == asciiString "T"
+          && codomainHead == asciiString "T"
         )
       assertEqual "parsing classifies complete function-type scope identifiers"
         [ literalIdentifierExpression (SimpleIdentifierString "T")
@@ -1022,8 +1023,33 @@ testDependentDeclarationPrecedence = do
     "$($left, $right)"
     (IdentifierExpression
       (MapConcatenation
-        (IdentifierExpression (AsciiStringLiteral "left"))
-        (IdentifierExpression (AsciiStringLiteral "right"))))
+        (IdentifierExpression (asciiString "left"))
+        (IdentifierExpression (asciiString "right"))))
+  assertSourceExpression
+    "either splits sibling dependent declarations when followed by a declaration head"
+    "False := 0 | True := 1"
+    (EitherType
+      (MapSpecification (ref "0")
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "False")) Nothing))
+      (MapSpecification (ref "1")
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "True")) Nothing)))
+  assertSourceExpression
+    "either stays inside the assigned value when not followed by a declaration head"
+    "Alias := Nat | Str"
+    (MapSpecification
+      (EitherType (ref "Nat") (ref "Str"))
+      (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "Alias")) Nothing))
+  assertSourceExpression
+    "reverse specification associates to the right and preserves ReverseMapSpecification"
+    "(a) <~ (b) <~ (c)"
+    (ReverseMapSpecification
+      (SyntaxBoundary (ref "a"))
+      (ReverseMapSpecification
+        (SyntaxBoundary (ref "b"))
+        (SyntaxBoundary (ref "c"))))
+  assertBool
+    "canonical parser rejects identifier-suffixed natural literals"
+    (isLeft (parseDatraAst "0abc"))
   case dependentDeclaration expected of
     Just declaration ->
       let branches = dependentDeclarationBranches declaration
@@ -1830,7 +1856,7 @@ regressionTests = do
     "$x : Nat := 4"
     (MapSpecification (natural 4)
       (DependentArgument
-        (IdentifierExpressionBody (AsciiStringLiteral "x"))
+        (IdentifierExpressionBody (asciiString "x"))
         (Just (ref "Nat"))))
   assertParsed "bare identifiers are references" "x" (IdentifierReference (SimpleIdentifierString "x"))
   assertParsed "apostrophe-prefixed identifiers are references"
@@ -1863,7 +1889,7 @@ regressionTests = do
   assertParsed
     "SimpleIdentifierString produces an ASCII string literal"
     "$text"
-    (AsciiStringLiteral "text")
+    (asciiString "text")
   assertRejected
     "compact strings cannot be entirely numeric"
     "$12"
@@ -1925,7 +1951,7 @@ regressionTests = do
   assertParsed
     "StandardString hexadecimal escapes select ASCII-map characters"
     "\"\\0\\8\\08\\09\\1f\\7F\\ff\""
-    (AsciiStringLiteral ['\0', '\8', '\8', '\9', '\31', '\127', '\255'])
+    (asciiString ['\0', '\8', '\8', '\9', '\31', '\127', '\255'])
   assertAstOutput
     "StandardString canonicalizes a hexadecimal newline to its named escape"
     "\"\\0A\""
@@ -1941,7 +1967,7 @@ regressionTests = do
   assertParsed
     "StandardString comments may terminate at the closing quote"
     "\"Hello#, world!\""
-    (AsciiStringLiteral "Hello")
+    (asciiString "Hello")
   assertAstOutput
     "StandardString comments ending at a quote retain canonical rendering"
     "\"Hello#, world!\""
@@ -2004,14 +2030,14 @@ regressionTests = do
   assertParsed
     "an escaped question mark is accepted as ordinary string text"
     "\"\\?\""
-    (AsciiStringLiteral "?")
+    (asciiString "?")
   assertParsed "simple interpolation can reference the lexical scope" "\"%abc\""
     (testStringTemplate [TemplateInterpolation (IdentifierReference (SimpleIdentifierString "abc"))])
   assertParsed
     "a compact string can itself be interpolated"
     "\"%$abc\""
     (testStringTemplate
-      [TemplateInterpolation (AsciiStringLiteral "abc")])
+      [TemplateInterpolation (asciiString "abc")])
   assertParsed
     "signed interpolation requires the compound form"
     "\"%(-10)\""
@@ -2025,7 +2051,7 @@ regressionTests = do
     "\"hello, %\"world\"!\""
     (testStringTemplate
       [ templateLiteral "hello, "
-      , TemplateInterpolation (AsciiStringLiteral "world")
+      , TemplateInterpolation (asciiString "world")
       , templateLiteral "!"
       ])
   assertParsed
@@ -2054,7 +2080,7 @@ regressionTests = do
   assertParsed
     "template comments ignore interpolation and retain their newline"
     "\"a# ignored %4\nb\""
-    (AsciiStringLiteral "a\nb")
+    (asciiString "a\nb")
   assertParsed
     "escaped hashes and percents remain literal template text"
     "\"\\#\\%%4\""
@@ -2067,7 +2093,7 @@ regressionTests = do
     "\"x%(\"a)b\")y\""
     (testStringTemplate
       [ templateLiteral "x"
-      , TemplateInterpolation (AsciiStringLiteral "a)b")
+      , TemplateInterpolation (asciiString "a)b")
       , templateLiteral "y"
       ])
   assertAstOutput
@@ -2096,7 +2122,7 @@ regressionTests = do
   assertParsed
     "StandardString treats syntax and comments as literal contents"
     "(\"\\#;(value)\n$still_text\")"
-    (AsciiStringLiteral "#;(value)\n$still_text")
+    (asciiString "#;(value)\n$still_text")
   assertAstOutput
     "strings use the ordinary concatenation operator"
     "$ab, $cd"
@@ -2150,7 +2176,7 @@ regressionTests = do
     "module scope retains strings as ordinary RHS expressions"
     "a.(\"b\", c)"
     (ScopedExpression (ref "a")
-      (MapConcatenation (AsciiStringLiteral "b") (ref "c")))
+      (MapConcatenation (asciiString "b") (ref "c")))
   assertAstOutput "module scope accepts an empty RHS map"
     "a.()" (ScopedExpression (ref "a") (AtlasMap []))
   assertAstOutput "module scope accepts an arithmetic RHS"
@@ -2165,7 +2191,7 @@ regressionTests = do
   assertAstOutput "lookup evaluates an identifier operand"
     "~a" (Lookup (ref "a"))
   assertAstOutput "lookup accepts a concrete string operand"
-    "~\"a\"" (Lookup (AsciiStringLiteral "a"))
+    "~\"a\"" (Lookup (asciiString "a"))
   assertAstOutput "lookup retains a string-template operand"
     "~\"arg%Nat\""
     (Lookup (testStringTemplate
@@ -2191,7 +2217,7 @@ regressionTests = do
         (renderSourceExpression value == expected)
       assertAstOutput "rendered lookup reparses" expected value)
     [ (Lookup (ref "a"), "~a")
-    , (Lookup (AsciiStringLiteral "a"), "~$a")
+    , (Lookup (asciiString "a"), "~$a")
     , (Lookup tupleOperand, "~(a , b)")
     , (MapAccess (Lookup (ref "a")) (natural 0), "~a[0]")
     , (Lookup (Addition (ref "a") (ref "b")), "~(a + b)")
@@ -2203,12 +2229,12 @@ regressionTests = do
     "x := $up | $down"
     (MapSpecification alternatives
       (DependentArgument
-        (IdentifierExpressionBody (AsciiStringLiteral "x")) Nothing))
+        (IdentifierExpressionBody (asciiString "x")) Nothing))
   assert "assignment rendering does not regroup a federation"
     (renderSourceExpression
       (MapSpecification alternatives
         (DependentArgument
-          (IdentifierExpressionBody (AsciiStringLiteral "x")) Nothing))
+          (IdentifierExpressionBody (asciiString "x")) Nothing))
       == "x := $up | $down")
   assert "quoted scope selectors are represented explicitly"
     (renderSourceExpression
@@ -2455,7 +2481,7 @@ regressionTests = do
   assertRejected "SimpleIdentifierString rejects an apostrophe without a body" "$'"
   assertRejected "SimpleIdentifierString requires alphanumeric after apostrophe" "$'_bad"
   assertParsed "a hyphen terminates a compact string and starts subtraction" "$bad-name"
-    (Subtraction (AsciiStringLiteral "bad") (IdentifierReference (SimpleIdentifierString "name")))
+    (Subtraction (asciiString "bad") (IdentifierReference (SimpleIdentifierString "name")))
   assertRejected "StandardString rejects unsupported escapes" "\"bad\\t\""
   assertParsed "percent introduces a lexical interpolation" "\"bad%value\""
     (testStringTemplate [templateLiteral "bad", TemplateInterpolation (IdentifierReference (SimpleIdentifierString "value"))])
@@ -2550,7 +2576,7 @@ genExpression =
     , pure (ref "_this")
     , datraRef <$> Gen.element
         [["add"], ["abs"], ["syntax", "if"]]
-    , AsciiStringLiteral
+    , asciiString
         <$> Gen.list (Range.linear 0 24) (Gen.enum '\0' '\255')
     , genRangeExpression
     ]
@@ -2643,7 +2669,7 @@ assertAllHexadecimalAsciiEscapes = do
       assertParsed
         label
         ("\"\\" <> digits <> "\"")
-        (AsciiStringLiteral [chr byteValue])
+        (asciiString [chr byteValue])
 
     hexadecimalByte byteValue =
       case hexadecimalDigit byteValue of
@@ -2830,5 +2856,5 @@ rangeCall name start end = FunctionApplication
   where
     endpoint = case end of
       UpperBound value -> value
-      Upwards -> AsciiStringLiteral "up"
-      Downwards -> AsciiStringLiteral "down"
+      Upwards -> asciiString "up"
+      Downwards -> asciiString "down"
