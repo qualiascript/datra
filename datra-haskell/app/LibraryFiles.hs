@@ -10,6 +10,7 @@ import Parsing.Common (ensureDatraExtension)
 import Paths_datra_haskell (getDataFileName)
 import System.Directory (doesFileExist)
 import System.FilePath (takeFileName, (</>))
+import System.IO (readFile')
 
 standardLibraryFileName :: FilePath
 standardLibraryFileName = "std.datra"
@@ -25,7 +26,7 @@ bundledLibrary requested = do
   if not exists
     then pure Nothing
     else do
-      loaded <- try (readFile path) :: IO (Either IOException String)
+      loaded <- try (readFile' path) :: IO (Either IOException String)
       pure ((path,) <$> either (const Nothing) Just loaded)
 
 -- | Require one shipped library at an explicit IO boundary. Cabal's data-file

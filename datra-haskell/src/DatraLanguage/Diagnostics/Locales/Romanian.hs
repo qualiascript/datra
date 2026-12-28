@@ -374,7 +374,7 @@ localizeInterpretingError reason =
     LookupRequiresString kind ->
       LocalizedMessage
         "operatorul de căutare necesită o expresie șir"
-        ["tipul operandului: " <> show kind]
+        ["tipul operandului: " <> valueKind kind]
     LookupCaptureHasNoGenericMapView index capture ->
       let LocalizedMessage summary details =
             either localizeInterpretingError (\description -> LocalizedMessage description []) capture
@@ -461,7 +461,7 @@ federationOperation AtlasMapFederationSpecification = "specificare"
 federationOperation AtlasMapFederationSubfederation = "subfederație"
 
 valueKind :: InterpretedValueKind -> String
-valueKind FunctionValueKind = "function"
+valueKind FunctionValueKind = "funcție"
 valueKind ExpressionBlockValueKind = "bloc de expresii"
 valueKind DeclarationExpressionValueKind = "expresie de declarație"
 valueKind NaturalValueKind = "număr natural"

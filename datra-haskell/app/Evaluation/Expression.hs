@@ -323,12 +323,12 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
           in argumentValue >>= applyDeclarationValue (childEvaluationIdentity 2 identity)
             scope callable
     DeclarationBranchApplication reference captures ->
-      withReferencedDeclarationBranch scope resolving reference $ \selected ->
+      withReferencedDeclarationBranch identity scope resolving reference $ \selected ->
         invokeSelectedDeclarationApplication evalWithDeclarationOwner (childEvaluationIdentity 2 identity)
           resolving scope interpret reference selected [] (map SourceCapture captures)
     DeclarationExpression _ -> Left OperationHasNoEffect
     DeclarationBranchExpression reference ->
-      withReferencedDeclarationBranch scope resolving reference $ \selected ->
+      withReferencedDeclarationBranch identity scope resolving reference $ \selected ->
         evaluateSelectedDeclarationBranch evalWithDeclarationOwner resolving reference selected []
     LineBreak -> Left OperationHasNoEffect
     UnresolvedSyntaxLiteral _ -> Left OperationHasNoEffect
@@ -368,7 +368,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     MapAccess mapOperand insertionOperand ->
       case lazyRecursivePrefix recursiveDeclaration scope mapOperand of
         Just (captured, prefix) -> do
-          insertion <- interpret insertionOperand
+          insertion <- interpretAt 1 insertionOperand
           accessRepeatedPrefix
             (evalInScopeWith (childEvaluationIdentity 0 identity)
               captured resolving) prefix insertion
@@ -464,10 +464,14 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
         child resolving selectedBody
       pure (handoffScopeValue child value)
     interpretProtectedValues expressions operation = do
-      values <- traverse interpret expressions
+      values <- traverse
+        (\(childId, expr) -> evalInScopeWith childId scope resolving expr)
+        (childIdentities identity expressions)
       runProtectedOperation protection values operation
     interpretProtectedAtlasMap buildMap expressions = do
-      values <- traverse interpret expressions
+      values <- traverse
+        (\(childId, expr) -> evalInScopeWith childId scope resolving expr)
+        (childIdentities identity expressions)
       runProtectedOperation protection values $ \actuals ->
         Right (buildAtlasMapFromValues buildMap expressions actuals)
     binaryComparison predicate = checkedBinary $ \actualLeft actualRight ->
@@ -521,15 +525,16 @@ evaluateDeclarationScopeWithin enclosing resolving entries =
 -- | Resolve the structural reference and prepare only its selected branch.
 -- The declaration implementation is forced by the callable's consumer.
 withReferencedDeclarationBranch
-  :: Scope
+  :: EvaluationIdentity
+  -> Scope
   -> ResolutionStack
   -> DeclarationBranchReference Expression
   -> (ScopedDependentDeclarationBranch -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError InterpretedValue
-withReferencedDeclarationBranch scope resolving reference consume =
+withReferencedDeclarationBranch identity scope resolving reference consume =
   case declarationReferenceProvider reference of
     Just (CallerProvider provider) -> do
-      let providerIdentity = scopeChildEvaluationIdentity 0 scope
+      let providerIdentity = childEvaluationIdentity 0 identity
       value <- evalInScopeWith providerIdentity scope resolving provider
       runProtected1 (scopeActivation scope) value $ \actual ->
         demand (scopedDeclarationGroupForValue actual >>= resolveDeclarationBranchInGroup reference)

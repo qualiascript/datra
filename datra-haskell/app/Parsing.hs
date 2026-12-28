@@ -339,17 +339,18 @@ evaluatedDependentArgumentOrExpression =
     <|> literalTemplateExpression
     <|> dollarIdentifierExpression
     <|> parenthesizedOrReverse
-  where
-    parenthesizedOrReverse = do
-      evaluated <- parenthesizedExpression
-      fromMaybe evaluated <$>
-        optional (try (reverseSpecificationAfter evaluated))
+
+parenthesizedOrReverse :: Parser Expression
+parenthesizedOrReverse = do
+  evaluated <- parenthesizedExpression
+  fromMaybe evaluated <$>
+    optional (try (reverseSpecificationAfter evaluated))
 
 reverseSpecificationAfter :: Expression -> Parser Expression
 reverseSpecificationAfter target = do
   _ <- continuedOperator AST.ReverseSpecificationOperator
-  source <- parenthesizedExpression
-  pure (MapSpecification source target)
+  source <- parenthesizedOrReverse
+  pure (ReverseMapSpecification target source)
 
 dependentArgumentExpressionParser :: Parser Expression
 dependentArgumentExpressionParser = do
@@ -411,7 +412,14 @@ assignedValueExpression =
 -- @False := 0 | True := 1@ remains a federation of two declarations.
 assignmentEitherExpressionWith :: Parser Expression -> Parser Expression
 assignmentEitherExpressionWith = eitherExpressionWithOperator
-  (continuedOperator AST.EitherOperator)
+  (try (continuedOperator AST.EitherOperator <* notFollowedBy (try dependentArgumentStart)))
+
+dependentArgumentStart :: Parser ()
+dependentArgumentStart = void $ do
+  _ <- dependentArgumentName
+  _ <- optional (operatorToken AST.OptionalOperator)
+  void (continuedOperator AST.AssignmentOperator)
+    <|> void (continuedOperator AST.DependentArgumentTypeOperator)
 
 -- An arithmetic operator followed by another dependent argument belongs to
 -- the surrounding expression. Otherwise it remains part of this identifier's

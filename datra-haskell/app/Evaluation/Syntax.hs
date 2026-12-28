@@ -10,8 +10,6 @@ import DatraTypes
   , InterpretingError
   , PreparedDependentSlot
   , booleanTypeValue
-  , childEvaluationIdentity
-  , rootEvaluationIdentity
   )
 import DatraTypes.Evaluation
   ( DeclarationCapture (..)
@@ -26,7 +24,10 @@ import Evaluation.Expression
   ( evalWithDeclarationOwner
   , evaluateExpressionInScope
   )
-import Evaluation.Scope (ScopedDependentDeclarationBranch)
+import Evaluation.Scope
+  ( ScopedDependentDeclarationBranch
+  , scopeChildEvaluationIdentity
+  )
 
 syntaxExpressionType
   :: Scope
@@ -68,7 +69,7 @@ invokeSelectedSyntax caller selected expressionValue captures =
     _ -> syntaxExpressionType caller expressionValue
   where
     invoke reference = invokeSelectedDeclarationApplication evalWithDeclarationOwner
-        (childEvaluationIdentity 2 rootEvaluationIdentity) []
+        (scopeChildEvaluationIdentity 2 caller) []
         caller (evaluateExpressionInScope caller) reference selected (map fst captures)
         (map (invocationCapture . snd) captures)
     -- A comparison's rewrite observation supplies its type. A declaration

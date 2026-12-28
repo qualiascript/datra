@@ -50,6 +50,7 @@ import DatraTypes.Scope
   )
 import Evaluation.Scope
   ( resolveStaticDeclarationBranch
+  , scopeChildEvaluationIdentity
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationImplementation
@@ -82,7 +83,7 @@ deriveFunctionInverse evaluate captured resolving insertionId generics parameter
       let slots = case parameters of
             [] -> [prepareDependentSlot Nothing UnnamedSlot inputDomain]
             _ -> [prepareDependentSlot Nothing (requiredSlotBinding (Just name)) domain | (name, domain) <- parameters]
-          evaluateStatic = evaluate (scopeChildIdentity 0) captured resolving
+          evaluateStatic = evaluate (scopeChildEvaluationIdentity 0 captured) captured resolving
       analyzed <- analyzeExpressionInverter captured slots evaluateStatic
         (resolveBranchInverse Nothing captured) result
       case analyzed of
@@ -94,8 +95,6 @@ deriveFunctionInverse evaluate captured resolving insertionId generics parameter
             other -> Right other
         Nothing ->
           finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput
-  where
-    scopeChildIdentity idx = childEvaluationIdentity idx rootEvaluationIdentity
 
 -- | Build a lazy 'DeclarationCanonicalEvidence' for a @val@ declaration from
 -- its prepared name evidence and operational branch evaluator.

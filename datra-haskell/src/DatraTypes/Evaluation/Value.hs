@@ -181,6 +181,7 @@ module Evaluation.Value
   , moduleEvaluationIdentity
   , rewriteEvaluationIdentity
   , childEvaluationIdentity
+  , childIdentities
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , Scope (..)

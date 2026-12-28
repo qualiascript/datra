@@ -33,6 +33,8 @@ import System.FilePath
   , takeDirectory
   , takeFileName
   )
+import System.IO (readFile')
+import System.IO.Error (isDoesNotExistError)
 
 data ModuleInput = ModuleInput
   { moduleInputIdentity :: FilePath
@@ -73,39 +75,45 @@ resolveModuleInput
   -> FilePath
   -> IO (Either ModuleInputFailure ModuleInput)
 resolveModuleInput origin requested = do
-  shipped <- bundledLibrary requested
-  case shipped of
-    Just (path, source) ->
-      let identity = takeFileName path
-      in pure (Right ModuleInput
-        { moduleInputIdentity = identity
-        , moduleInputSource = source
-        })
-    Nothing -> resolveFileModule origin requested
+  local <- resolveFileModule origin requested
+  case local of
+    Right input -> pure (Right input)
+    Left (failure, True) -> do
+      shipped <- bundledLibrary requested
+      pure $ case shipped of
+        Just (path, source) ->
+          Right ModuleInput
+            { moduleInputIdentity = takeFileName path
+            , moduleInputSource = source
+            }
+        Nothing -> Left failure
+    Left (failure, False) -> pure (Left failure)
 
 resolveFileModule
   :: FilePath
   -> FilePath
-  -> IO (Either ModuleInputFailure ModuleInput)
+  -> IO (Either (ModuleInputFailure, Bool) ModuleInput)
 resolveFileModule origin requested = do
   let location = takeDirectory origin </> ensureDatraExtension requested
   resolved <- try (canonicalizePath location)
     :: IO (Either IOException FilePath)
   case resolved of
-    Left exception -> pure (Left (ModulePathResolutionFailed
-      requested location (show exception)))
+    Left exception -> pure (Left
+      ( ModulePathResolutionFailed requested location (show exception)
+      , isDoesNotExistError exception
+      ))
     Right path -> do
-      loaded <- try (readFile path >>= forceText)
+      loaded <- try (readFile' path)
         :: IO (Either IOException String)
       pure $ case loaded of
-        Left exception -> Left (ModuleReadFailed
-          requested path (show exception))
+        Left exception -> Left
+          ( ModuleReadFailed requested path (show exception)
+          , isDoesNotExistError exception
+          )
         Right source -> Right ModuleInput
           { moduleInputIdentity = path
           , moduleInputSource = source
           }
-  where
-    forceText text = length text `seq` pure text
 
 prepareModuleInput
   :: Scope

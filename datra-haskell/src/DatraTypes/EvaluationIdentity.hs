@@ -7,6 +7,7 @@ module DatraTypes.EvaluationIdentity
   , moduleEvaluationIdentity
   , rewriteEvaluationIdentity
   , childEvaluationIdentity
+  , childIdentities
   ) where
 
 import Numeric.Natural (Natural)
@@ -36,3 +37,7 @@ rewriteEvaluationIdentity identity = EvaluationIdentity (RewriteEvaluation ident
 childEvaluationIdentity :: Natural -> EvaluationIdentity -> EvaluationIdentity
 childEvaluationIdentity child (EvaluationIdentity owner ancestry) =
   EvaluationIdentity owner (ancestry <> [child])
+
+childIdentities :: EvaluationIdentity -> [a] -> [(EvaluationIdentity, a)]
+childIdentities identity =
+  zipWith (\idx item -> (childEvaluationIdentity idx identity, item)) [0 ..]

@@ -1,7 +1,6 @@
 -- | Fundamental typing operations for first-class declaration-expression values.
 module Evaluation.TypeFamily.DeclarationExpression
-  ( specifyDeclarationExpression
-  , decideDeclarationExpressionSubfederation
+  ( decideDeclarationExpressionSubfederation
   , declarationModifierFunctionBody
   ) where
 
@@ -11,34 +10,11 @@ import DatraLanguage.AST
   )
 import DatraLanguage.DependentDeclaration (addDeclarationModifier)
 import Evaluation.Error
-  ( AtlasMapFederationOperation (AtlasMapFederationSpecification)
-  , AtlasMapFederationRefutation
-      (AtlasMapFederationSpecificationHasNoMatchingMember)
-  , AtlasMapFederationUncertainty (NoAtlasMapFederationDecisionProcedure)
-  , FunctionFailure (NoApplicableFunctionAlternative)
-  , InterpretingError
-      ( AtlasMapFederationOperationRefuted
-      , AtlasMapFederationOperationUndecidable
-      , FunctionEvaluationFailed
-      )
+  ( FunctionFailure (NoApplicableFunctionAlternative)
+  , InterpretingError (FunctionEvaluationFailed)
   )
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
-
-specifyDeclarationExpression
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-specifyDeclarationExpression source target =
-  case decideDeclarationExpressionSubfederation source target of
-    DecisionProved () -> Right source
-    DecisionRefuted -> Left
-      (AtlasMapFederationOperationRefuted
-        AtlasMapFederationSpecificationHasNoMatchingMember)
-    DecisionUndecidable -> Left
-      (AtlasMapFederationOperationUndecidable
-        (NoAtlasMapFederationDecisionProcedure
-          AtlasMapFederationSpecification))
 
 decideDeclarationExpressionSubfederation
   :: InterpretedValue

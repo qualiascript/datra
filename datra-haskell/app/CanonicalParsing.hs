@@ -69,7 +69,7 @@ astAtomicExpressionToken =
   choice
     [ EllipsisLiteral <$ chunk (Text.pack AST.ellipsisSymbol)
     , AsciiStringLiteral <$> standardStringToken
-    , EllipsisNatural <$> Lexer.decimal
+    , EllipsisNatural <$> try (Lexer.decimal <* notFollowedBy (satisfy isIdentifierCharacter))
     ]
 
 astStringTemplate :: Parser Expression

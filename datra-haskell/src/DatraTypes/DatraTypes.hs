@@ -134,6 +134,7 @@ module DatraTypes
   , moduleEvaluationIdentity
   , rewriteEvaluationIdentity
   , childEvaluationIdentity
+  , childIdentities
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)
@@ -870,6 +871,7 @@ import Evaluation.Value
   , moduleEvaluationIdentity
   , rewriteEvaluationIdentity
   , childEvaluationIdentity
+  , childIdentities
   , DynamicScopeLabel (..)
   , ScopeActivation (..)
   , ScopeProtectionPolicy (..)
