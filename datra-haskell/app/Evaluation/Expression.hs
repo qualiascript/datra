@@ -385,9 +385,27 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
               eitherValue actualPresent actualMissing
     MapSpecification sourceOperand (DependentArgument name Nothing) -> do
       source <- interpret sourceOperand
-      runProtected1 protection source $ \actualSource -> do
-        target <- interpretDependentArgumentName name actualSource
-        specifyValues actualSource target
+      runProtected1 protection source $ \actualSource ->
+        interpretDependentArgumentName Identifier.ValueBinding name actualSource
+    MapSpecification sourceOperand targetOperand@(DependentArgument name (Just _)) -> do
+      source <- interpretFirst sourceOperand
+      target <- interpretSignatureWith secondId (seedValue thirdId source) targetOperand
+      case identifierUnderlyingValue target of
+        Just _
+          | Nothing <- identifierUnderlyingValue source ->
+              case evaluatedIdentifierNameAndUnderlying target of
+                Just (targetNames, targetAnnotation) ->
+                  runProtected2 protection source targetAnnotation $ \actualSource actualAnnotation ->
+                    case assignIdentifierValues targetNames actualAnnotation actualSource of
+                      Right assigned -> Right assigned
+                      Left _ -> do
+                        namedSource <- interpretDependentArgumentName Identifier.ValueBinding name actualSource
+                        specifyProtectedValues scope namedSource target
+                Nothing -> do
+                  namedSource <- runProtected1 protection source
+                    (interpretDependentArgumentName Identifier.ValueBinding name)
+                  specifyProtectedValues scope namedSource target
+        _ -> specifyProtectedValues scope source target
     MapSpecification sourceOperand targetOperand -> do
       source <- interpretFirst sourceOperand
       target <- interpretSignatureWith secondId (seedValue thirdId source) targetOperand
@@ -395,7 +413,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     DependentArgument _ Nothing -> Left OperationHasNoEffect
     DependentArgument nameExpression (Just typeAnnotationExpression) -> do
       typeAnnotation <- interpret typeAnnotationExpression
-      interpretDependentArgumentName nameExpression typeAnnotation
+      interpretDependentArgumentName Identifier.TypedBinding nameExpression typeAnnotation
 
   where
     firstId :& secondId :& thirdId :& _ = forkIdentities identity
@@ -424,8 +442,9 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       , Just declaration <- owner = evalInScopeWith sigId
           scope (withDeclarationSeed (scopedDeclarationOccurrence declaration) seed resolving) signature
       | otherwise = evalInScopeWith sigId scope resolving signature
-    interpretDependentArgumentName =
+    interpretDependentArgumentName bindingKind =
       Identifier.interpretDependentArgumentName
+        bindingKind
         protection
         interpretSecond
         (\supplied -> evalInContextualContinuationScopeWith

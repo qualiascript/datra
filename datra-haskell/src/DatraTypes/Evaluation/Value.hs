@@ -261,7 +261,6 @@ module Evaluation.Value
   , withFunctionInverse
   , interpretedDatraType
   , interpretedValueHasTotalMap
-  , interpretedTypeIsTotal
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , withInterpretedSemantics
@@ -2132,20 +2131,6 @@ makeCheckedLazyMapValue orderType produce
 
 interpretedValueHasTotalMap :: InterpretedValue -> Bool
 interpretedValueHasTotalMap = maybe False (const True) . interpretedTotalAtlasMap
-
-interpretedTypeIsTotal :: InterpretedValue -> Bool
-interpretedTypeIsTotal value =
-  interpretedValueHasTotalMap value
-    || case datraTypeFamily
-        (interpretedDatraType value) of
-      ExpressionBlockTypeFamily -> True
-      DeclarationExpressionTypeFamily -> case exactValueForm value of
-        Just (DeclarationExpressionForm _) -> True
-        _ -> False
-      FunctionTypeFamily -> case interpretedFunction value of
-        Just function -> functionIsValue function
-        Nothing -> False
-      _ -> False
 
 interpretedCanonicalResult :: InterpretedValue -> CanonicalResult
 interpretedCanonicalResult value =

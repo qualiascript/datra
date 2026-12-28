@@ -4,12 +4,14 @@ module Evaluation.Cardinality
   ( CardinalityWitness (..)
   , valueCardinalityWitness
   , cardinalityRepresentative
+  , requireNonSingletonTypeAnnotation
   ) where
 
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import DatraTypes.Strings.Internal.Lang
   ( langCardinalityWitness
   , nonEmptyLangCardinalityWitness
+  , nonEmptyLangLiteral
   )
 import DatraTypes.Strings.Value
   ( maybeStringValue
@@ -18,9 +20,12 @@ import DatraTypes.Strings.Value
 import Evaluation.Cardinality.Witness
   ( CardinalityWitness (..)
   , cardinalityRepresentative
+  , productCardinalityWitness
   , unionCardinalityWitness
   )
 import Evaluation.Construction (makeIdentifierExpression)
+import Evaluation.Error (InterpretingError (SingletonTypeAnnotation))
+import Evaluation.Identifier (identifierTypeValue)
 import Evaluation.OrdinalIndexedFamily
   ( OrdinalFamily (..)
   , OrdinalIndexedFamily
@@ -76,6 +81,19 @@ valueCardinalityWitness value = case valueView value of
   ExactValue form
     | NeverForm <- form -> CardEmpty
     | interpretedValueHasTotalMap value -> CardSingleton value
+    | ExpressionBlockForm _ <- form -> CardSingleton value
+    | DeclarationExpressionForm _ <- form -> CardSingleton value
+    | FunctionForm fn <- form, functionIsValue fn -> CardSingleton value
+    | DependentArgumentTypeForm identifier <- form ->
+        case evaluatedIdentifierNameRule identifier of
+          FixedIdentifierNames names ->
+            productCardinalityWitness
+              (\lit u -> identifierTypeValue (nonEmptyLangLiteral lit) u)
+              (nonEmptyLangCardinalityWitness names)
+              (valueCardinalityWitness (evaluatedIdentifierUnderlying identifier))
+          SourceIdentifierNames {} ->
+            maybe CardUnknown (ordinalFamilyCardinality decideValueEquality)
+              (ordinalIndexedValueFamily value)
     | Just lang <- stringLanguageOf value ->
         maybeStringValue <$> langCardinalityWitness lang
     | IdentifierFederationForm nonEmptyLang <- form ->
@@ -90,3 +108,10 @@ valueCardinalityWitness value = case valueView value of
     | otherwise ->
         maybe CardUnknown (ordinalFamilyCardinality decideValueEquality)
           (ordinalIndexedValueFamily value)
+
+-- | Single authority enforcing that @a : b@ type annotations cannot be
+-- singleton values (which must use @a := b@ instead).
+requireNonSingletonTypeAnnotation :: InterpretedValue -> Either InterpretingError ()
+requireNonSingletonTypeAnnotation value = case valueCardinalityWitness value of
+  CardSingleton _ -> Left SingletonTypeAnnotation
+  _ -> Right ()

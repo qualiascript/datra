@@ -18,9 +18,9 @@ Datra@(
             def $"%(Datra.NaturalLiteral)" :=
                 (Datra.NaturalLiteral -> Nat) Datra.parse_natural_body
             Infinity := Datra.Infinity
-            false := (False : 0)
-            true := (True : 1)
-            nothing := (Nothing? : ())
+            false := (False := 0)
+            true := (True := 1)
+            nothing := (Nothing? := ())
             Bool := false | true
             _Direction := $up | $down
 
@@ -48,7 +48,7 @@ Datra@(
 
             let List := (&T? -> Any) (do yield fun (() | (T; this)))
             InhabitedList := (&T? -> Any) (do yield (T; List T))
-            let Just := (&T? -> Any) (do yield Just : T)
+            let Just := (&T? -> Any) (do yield Just := T)
             let Maybe := (&T? -> Any) (do yield (nothing | Just T))
             let Str := >< (List Char)
             let InhabitedStr := >< (InhabitedList Char)

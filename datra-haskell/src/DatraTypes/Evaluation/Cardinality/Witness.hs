@@ -6,6 +6,7 @@ module Evaluation.Cardinality.Witness
   ( CardinalityWitness (..)
   , cardinalityRepresentative
   , unionCardinalityWitness
+  , productCardinalityWitness
   ) where
 
 import Evaluation.Specification.Decision (Decision (..))
@@ -56,3 +57,27 @@ unionCardinalityWitness eqDecider left right =
     (Just a, Nothing) -> CardNonEmpty a
     (Nothing, Just b) -> CardNonEmpty b
     (Nothing, Nothing) -> CardUnknown
+
+-- | Certified Cartesian product cardinality witness for independent factors
+-- (such as fixed identifier names paired with an underlying domain).
+productCardinalityWitness
+  :: (a -> b -> c)
+  -> CardinalityWitness a
+  -> CardinalityWitness b
+  -> CardinalityWitness c
+productCardinalityWitness _ CardEmpty _ = CardEmpty
+productCardinalityWitness _ _ CardEmpty = CardEmpty
+productCardinalityWitness combine (CardSingleton a) right = fmap (combine a) right
+productCardinalityWitness combine left (CardSingleton b) = fmap (`combine` b) left
+productCardinalityWitness combine (CardMultiple a1 a2) right =
+  case cardinalityRepresentative right of
+    Just b -> CardMultiple (combine a1 b) (combine a2 b)
+    Nothing -> CardUnknown
+productCardinalityWitness combine left (CardMultiple b1 b2) =
+  case cardinalityRepresentative left of
+    Just a -> CardMultiple (combine a b1) (combine a b2)
+    Nothing -> CardUnknown
+productCardinalityWitness combine left right =
+  case (cardinalityRepresentative left, cardinalityRepresentative right) of
+    (Just a, Just b) -> CardNonEmpty (combine a b)
+    _ -> CardUnknown

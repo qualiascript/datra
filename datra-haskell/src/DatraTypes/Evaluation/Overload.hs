@@ -69,6 +69,7 @@ import Evaluation.Arguments
   , packPositionalAggregate
   )
 import Evaluation.Access (accessValues)
+import Evaluation.Cardinality (CardinalityWitness (CardSingleton), valueCardinalityWitness)
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Construction (makeNatural)
 import Evaluation.Either (makeEitherValue)
@@ -1479,14 +1480,13 @@ completeSlot replacements slot =
     fillSlot failure =
       case slotDefault slot of
         Just value -> Right value
-        Nothing
-          | interpretedTypeIsTotal (slotAnnotation slot) ->
-              Right (slotAnnotation slot)
-          | otherwise ->
-              let empty = emptyAtlasMap
-              in case specifyValues empty (slotAnnotation slot) of
-                Right _ -> Right empty
-                Left _ -> Left (OverloadError failure)
+        Nothing -> case valueCardinalityWitness (slotAnnotation slot) of
+          CardSingleton witness -> Right witness
+          _ ->
+            let empty = emptyAtlasMap
+            in case specifyValues empty (slotAnnotation slot) of
+              Right _ -> Right empty
+              Left _ -> Left (OverloadError failure)
 
 buildTemplate
   :: Replacements

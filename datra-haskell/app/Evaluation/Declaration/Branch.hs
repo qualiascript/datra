@@ -8,6 +8,7 @@ module Evaluation.Declaration.Branch
   , prepareDependentDeclarationBranchWithSlots
   ) where
 
+import Control.Monad (when)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.State.Strict (StateT, runStateT, state)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -29,26 +30,35 @@ import DatraTypes
   , evaluateStaticIdentifierName
   , makeSlotBinding
   , prepareDependentSlot
+  , requireNonSingletonTypeAnnotation
   )
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Strings qualified as Strings
-import StringInterpolation (CaptureSlot, DependentSlot (DependentSlot), captureDescriptor)
+import StringInterpolation
+  ( CaptureSlot
+  , DependentSlot (DependentSlot)
+  , DependentSlotHeader (..)
+  , DependentSlotKind (..)
+  , captureDescriptor
+  )
 
 prepareDependentSlotWith
   :: Interpreter
   -> DependentSlot Expression
   -> Either InterpretingError PreparedDependentSlot
-prepareDependentSlotWith evaluate (DependentSlot mNameExpr expressionValue) = do
+prepareDependentSlotWith evaluate (DependentSlot header expressionValue) = do
   schema <- evaluate expressionValue
-  binding <- case mNameExpr of
-    Nothing -> pure UnnamedSlot
-    Just nameExpr -> do
+  (mNameExpr, binding) <- case header of
+    UnnamedCaptureSlot -> pure (Nothing, UnnamedSlot)
+    NamedCaptureSlot nameExpr slotKind -> do
+      when (slotKind == TypedCaptureSlot) (requireNonSingletonTypeAnnotation schema)
       let (stripped, optional) = case requiredIdentifierExpression nameExpr of
             Just present -> (present, True)
             Nothing -> (nameExpr, False)
       mBinder <- evaluateStaticIdentifierName evaluate stripped
       binder <- maybe (Left AmbiguousStringTemplate) Right mBinder
-      makeSlotBinding optional (Just binder)
+      slotBinding <- makeSlotBinding optional (Just binder)
+      pure (Just nameExpr, slotBinding)
   pure (prepareDependentSlot mNameExpr binding schema)
 
 prepareDependentDeclarationBranchWith

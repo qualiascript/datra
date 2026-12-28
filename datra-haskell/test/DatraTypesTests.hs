@@ -371,8 +371,10 @@ testExpressionBlockValue = do
     (source /= different)
   assertBool "the block can be recovered without execution"
     (isJust (Types.interpretedExpressionBlock value))
-  assertBool "the closed block value itself is total"
-    (Types.interpretedTypeIsTotal value)
+  assertBool "the closed block value itself is a singleton"
+    (Types.requireNonSingletonTypeAnnotation value == Left Types.SingletonTypeAnnotation)
+  assertBool "the open ExpressionBlock type is not a singleton"
+    (Types.requireNonSingletonTypeAnnotation blockType == Right ())
   assertEqual "the canonical identity retains the normalized block"
     (Types.CanonicalExpressionBlock canonical (Just []))
     (Types.interpretedSemanticResult value)

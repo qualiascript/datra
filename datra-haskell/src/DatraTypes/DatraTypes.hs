@@ -438,7 +438,7 @@ module DatraTypes
   , interpretedDependentDeclarationFamily
   , interpretedDatraType
   , interpretedValueHasTotalMap
-  , interpretedTypeIsTotal
+  , requireNonSingletonTypeAnnotation
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , valuesProveEqual
@@ -924,10 +924,10 @@ import Evaluation.Value
   , formulationLevelNumber
   , interpretedRangeDescription
   , interpretedValueHasTotalMap
-  , interpretedTypeIsTotal
   , interpretedValueKind
   , interpretedStringTemplate
   )
+import Evaluation.Cardinality (requireNonSingletonTypeAnnotation)
 import Numeric.Natural (Natural)
 import DatraOrdinal
   ( finiteOrdinal

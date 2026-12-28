@@ -89,7 +89,9 @@ compileParametersWithGenerics evaluate domain =
           | Just (nameExpression, isOptional, annotation, given) <-
               dependentArgumentParts parameter
           , Just effective <- annotation <|> given -> do
-              evaluatedType <- evaluate (DependentArgument nameExpression (Just effective))
+              evaluatedType <- evaluate $ case annotation of
+                Just ann -> DependentArgument nameExpression (Just ann)
+                Nothing -> MapSpecification effective (DependentArgument nameExpression Nothing)
               case evaluatedIdentifierNameAndUnderlying evaluatedType of
                 Just (names, rawAnnotation) -> do
                   let binderName = makeBinderName names

@@ -6,7 +6,10 @@ module StringInterpolation
   ( DeclarativeMatcherPlan (..)
   , IdentifierApplicationPattern (..), LiteralExpressionPattern (..)
   , LiteralExpressionPatternPart (..)
+  , DependentSlotKind (..)
+  , DependentSlotHeader (..)
   , DependentSlot (..)
+  , dependentSlotName
   , CaptureSlotTag
   , CaptureSlot
   , captureSlotOrdinal
@@ -28,7 +31,11 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchSimpleIdentifier
   , dependentDeclarationBranchTemplate
   )
-import DatraLanguage.Scoping (declarationCaptureHeads)
+import DatraLanguage.Scoping
+  ( DependentSlotKind (..)
+  , captureSlotParts
+  , declarationCaptureHeads
+  )
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraTypes.Strings.Internal.Text
@@ -59,14 +66,27 @@ data LiteralExpressionPatternPart capture
   | LiteralExpressionPatternCapture capture
   deriving (Eq, Show)
 
+-- | Header of a declaration interpolation slot: unnamed captures carry no
+-- binding kind, while named captures distinguish @:@ (type annotation) from
+-- @:=@ (value binding).
+data DependentSlotHeader
+  = UnnamedCaptureSlot
+  | NamedCaptureSlot !(IdentifierExpression Expression) !DependentSlotKind
+  deriving (Eq, Show)
+
 -- | The common dependency-bearing part of a declaration interpolation.
 -- Matching, evaluation, and later argument-schema compilation all consume the
 -- same named target rather than rediscovering a binder from rendered text.
 data DependentSlot target = DependentSlot
-  { dependentSlotName :: Maybe (IdentifierExpression Expression)
+  { dependentSlotHeader :: !DependentSlotHeader
   , dependentSlotTarget :: target
   }
   deriving (Eq, Show)
+
+dependentSlotName :: DependentSlot target -> Maybe (IdentifierExpression Expression)
+dependentSlotName slot = case dependentSlotHeader slot of
+  UnnamedCaptureSlot -> Nothing
+  NamedCaptureSlot name _ -> Just name
 
 -- | Structural capture slot identity assigned once when compiling a declaration
 -- branch template into its matcher plan. Backed by the shared phantom-tagged
@@ -151,7 +171,7 @@ declarationNameSegment (TemplateInterpolation capture) = Left capture
 captureDescriptor
   :: Expression
   -> DependentSlot Expression
-captureDescriptor (SyntaxBoundary inner) = captureDescriptor inner
-captureDescriptor (DependentArgument nameExpression (Just annotation)) =
-  DependentSlot (Just nameExpression) annotation
-captureDescriptor value = DependentSlot Nothing value
+captureDescriptor value = case captureSlotParts value of
+  Just (nameExpression, slotKind, target) ->
+    DependentSlot (NamedCaptureSlot nameExpression slotKind) target
+  Nothing -> DependentSlot UnnamedCaptureSlot value
