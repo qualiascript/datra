@@ -3,10 +3,10 @@
 This document specifies the architectural guardrails, open baseline test failures, and upcoming PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
 - **Pre-2 PR**: Unified live multi-scope `ExpressionBlock` execution (`Block.hs`, `Function.hs`, `Declaration.hs`) so `<block>` declarations retain their own defining scope (`BlockScopes`, including its lexical `it`) and layer onto `resultScope` directly without forcing closed-block replay.
-- **Pre-2A PR**: Single-authority surface syntax, AST compression, `;`/`\n` invariant, opaque matcher submodules & `app/DatraTypes/` → `src/DatraTypes/` migration (`AST/{Internal,Surface}.hs`, `AST.hs`, `SlotIndex.hs`, `Cursor.hs`, `Parsing.hs`, `SyntaxCapture.hs`, `StringInterpolation.hs`, `Matching/{Pattern,Layout}.hs`, `Matching.hs`, `Machine.hs`, `Containers.hs`, `SyntaxRewriting/{Types,Candidates,Capture,Observe,Admission}.hs`, `src/DatraTypes/{Module,Module/Source,Closure,Evaluation,Scope}.hs`): isolate all pre-rewrite surface syntax (including first-class `TerminatedSequence (NonEmpty Expression)` for semicolon-terminated statements) behind opaque `DatraLanguage.AST.Surface`, delete `Expression.LineBreak`, `Expression.MapSequence`, `Expression.DeclarationBranchExpression`, and `DatraLanguage.Application`, split `Matching` into opaque `Pattern` and `Layout` submodules backed by `LayoutM`/`NodeShape`/`SlotSpan` algebra, admit `TerminatedSequence` strictly for `Datra.Block` inside `Evaluation.SyntaxCapture` (leaving `std.datra` and `DatraHost.hs` unchanged), open `SyntaxGroup` via `GroupContainer`, make matcher/capture/effect types opaque and unforgeable, and relocate all pure `DatraTypes.*` modules out of `app/` into `src/DatraTypes/`.
-- **Part 2 (`PR 2A` remaining test cleanup & `PR 2B`)**: Complete `PR 2A` test-fixture migration and `SingletonTypeAnnotation` regression tests, then **standalone declaration unification** (`DependentDeclaration` with expression-typed optional identifier heads, regular bidirectional `it`, `def`-guarded typed block declarations, uniform subtype-based shadowing consistency, and sum-typed scope/value cleanup, `PR 2B`).
+- **Pre-2A PR**: Single-authority surface syntax, AST compression, `;`/`\n` invariant, opaque matcher submodules, typed `ProviderDepth`/`BranchIndex` slots & `app/DatraTypes/` → `src/DatraTypes/` migration (`AST/{Internal,Surface}.hs`, `AST.hs`, `SlotIndex.hs`, `Cursor.hs`, `Parsing.hs`, `SyntaxCapture.hs`, `StringInterpolation.hs`, `Matching/{Pattern,Layout}.hs`, `Matching.hs`, `Machine.hs`, `Containers.hs`, `SyntaxRewriting/{Types,Candidates,Capture,Observe,Admission}.hs`, `src/DatraTypes/{Module,Module/Source,Closure,Evaluation,Scope}.hs`): isolate all pre-rewrite surface syntax (including first-class `TerminatedSequence (NonEmpty Expression)` for semicolon-terminated statements) behind opaque `DatraLanguage.AST.Surface`, delete `Expression.LineBreak`, `Expression.MapSequence`, `Expression.DeclarationBranchExpression`, and `DatraLanguage.Application`, split `Matching` into opaque `Pattern` and `Layout` submodules backed by `LayoutM`/`NodeShape`/`SlotSpan` algebra, admit `TerminatedSequence` strictly for `Datra.Block` inside `Evaluation.SyntaxCapture` (leaving `std.datra` and `DatraHost.hs` unchanged), open `SyntaxGroup` via `GroupContainer`, unify provider depths (`ProviderDepth`) and branch ordinals (`BranchIndex`) onto `SlotIndex`, make matcher/capture/effect/`SyntaxEvaluator`/`PreparedModules`/`ScopedDependentDeclarationBranch` types opaque and unforgeable, and relocate all pure `DatraTypes.*` modules out of `app/` into `src/DatraTypes/`.
+- **Part 2 (`PR 2A` remaining test cleanup, `PR 2A-EvalM` opaque `EvalM`, & `PR 2B`)**: Complete `PR 2A` test-fixture migration and `SingletonTypeAnnotation` regression tests, introduce opaque `newtype EvalM` across `app/Evaluation/*` (`PR 2A-EvalM`) so all subsequent work enforces owner/resolution/laziness invariants at compile time, then **standalone declaration unification** (`DependentDeclaration` with expression-typed optional identifier heads, regular bidirectional `it`, `def`-guarded typed block declarations, uniform subtype-based shadowing consistency, and sum-typed scope/value cleanup, `PR 2B`).
 - **Part 3 (`PR 3A` – `PR 3C`)**: Generic scoping, `Map`-backed overload/binding tables & `^T` protection (`PR 3A`), lean `ClosureContext` removing `ClosureSelf`, `DefinitionReference`, and `selfRecursive` (`PR 3B`), and shared AST/scope authorities for `Inverse` & `Recursion` (`PR 3C`).
-- **Part 4 (`PR 4A` – `PR 4C`)**: Unified `EvalM`, acyclic `Declaration`/`Function`/`Scope` splits & `ScopeProtection` cleanup (`PR 4A`), per-scope lazy `DeclarationEvaluationMemo` (`PR 4B`, Issue 3), and unified parse/rewrite pipeline (`Interpreting/Rewrite.hs`) & outer IO/CLI monads (`PR 4C`).
+- **Part 4 (`PR 4A` – `PR 4C`)**: Acyclic `Declaration`/`Function`/`Scope` splits, `ScopeProtection` opacity & generic telescope collapse (`PR 4A`), per-scope lazy `DeclarationEvaluationMemo` (`PR 4B`, Issue 3), and unified parse/rewrite pipeline (`Interpreting/Rewrite.hs`) & outer IO/CLI monads (`PR 4C`).
 
 ---
 
@@ -166,9 +166,11 @@ Every PR must preserve the following invariants and boundaries:
   - In `SyntaxRewriting.Containers`: add 1-slot `GroupContainer` (`openSyntaxGroup` opens without re-wrapping, unwrapping any `TerminatedSequence` inside explicit `(` `)` like `(1; 2;)` -> `AtlasMap`); route `UnresolvedSequence`, `TerminatedSequence`, and `AtlasMap` through `SpliceableContainer` (preserving `TerminatedSequence` wrapper on rewritten statement-block captures until `BlockAST` unwraps it, deleting `SequenceKind`, renaming `lineSequenceContainer` -> `continuationSequenceContainer`); lower `SurfaceReverseInfix` in `finalizeOrdinaryShape`; delete `preserveSequenceGrouping` and `ArgumentativeMap` flattening.
   - In `SyntaxRewriting.Stack.Machine`: delete `qualifiedBody` and `enterLineSplit` completely.
   - In `SyntaxRewriting/{Types,Candidates,Observe,Admission,Stack/Types,Stack/Speculate}.hs`: collapse `(CompletedCaptureTarget, CompletedCaptureObservation)` into 3-case sum `CompletedCaptureState` (`CaptureStructural` | `CaptureSemantic` | `CaptureDeferredTarget`); wrap `DeclarativeMatch DeclarativeCapture` directly in `StructuralCandidate`; tighten `OutcomeDeclarations` and `DeferredSequenceAdmission` to `NonEmpty RewriteDeclarationEffect`.
-- **Move pure `DatraTypes.*` modules out of `app/` into `src/DatraTypes/`**:
+- **Move pure `DatraTypes.*` modules out of `app/` into `src/DatraTypes/` & unify provider/branch slot indices**:
+  - Unify provider depths onto `ProviderDepth = SlotIndex ProviderDepthTag` (`EnclosingProvider !ProviderDepth`, `ScopedDependentDeclarationBranch`, `resolveOpenedDeclarationProvider`, `openedDeclarationProviderAt`, `envProviderDepth`) and branch ordinals onto `BranchIndex = SlotIndex BranchIndexTag` (`DependentDeclarationBranch`, `declarationReferenceBranch`, `sourceWitnessBranchOrdinal`), add `slotSubtract` and slot-typed `replaceSlotAt :: SlotIndex tag` in `DatraLanguage.SlotIndex`, and eliminate raw `Natural`/`Int` depth and ordinal arithmetic (`0`, `+ 1`, `-`, `fromIntegral`).
   - Move `ScopedDependentDeclarationBranch` (opaque in `src/DatraTypes/Scope.hs`, raw constructor in `src/DatraTypes/Scope/Internal.hs`, read-only projectors in `src/DatraTypes/Scope.hs`) out of `app/Evaluation/Scope.hs`.
-  - Move `app/DatraTypes/Module/Source.hs`, `app/DatraTypes/Module.hs` (making `PreparedModules` opaque behind smart constructors/projectors), `app/DatraTypes/Closure.hs`, and `app/DatraTypes/Evaluation.hs` into `src/DatraTypes/` (`lib:datra-haskell`) and delete `app/DatraTypes/`, leaving `app/` (`lib:datra-runtime`) strictly for parsing, syntax rewriting, evaluation, and interpreter pipeline logic.
+  - Move `app/DatraTypes/Module/Source.hs`, `app/DatraTypes/Module.hs` (making `PreparedModules` opaque behind smart constructors/projectors), `app/DatraTypes/Closure.hs`, and `app/DatraTypes/Evaluation.hs` (making `SyntaxEvaluator` opaque behind `makeSyntaxEvaluator`) into `src/DatraTypes/` (`lib:datra-haskell`) and delete `app/DatraTypes/`, leaving `app/` (`lib:datra-runtime`) strictly for parsing, syntax rewriting, evaluation, and interpreter pipeline logic.
+  - Share `lowerReverseOperator` across `AST.hs`, `AST/Surface.hs`, `Pretty.hs`, and `AST/Source.hs`; share `overlappingSpans` and `PhraseNode`/`ItemsNode` projection in `Matching/Layout.hs`; share `nonPublishingContainerSpec`/`finalizeNonPublishing` in `SyntaxRewriting/Containers.hs`.
 - **Stage 4 — Surface-free `Evaluation/*` & test cleanup**:
   - Replace all 8 transient/surface branches in `Evaluation/Expression.hs` with one `SurfaceExpression _ -> Left OperationHasNoEffect`; delete `SyntaxBoundary`, `MapSequence`, `Reverse*`, and `DeclarationBranchExpression` duplicates across `Evaluation/*`, `DatraTypes/FunctionType.hs`, `DatraTypes/Evaluation/FunctionArguments.hs`, `DatraLanguage/{Scoping,DependentDeclaration}.hs`.
   - Update raw-AST tests (`DatraParsingTests.hs:808` and `DatraTypesTests.hs:511`) so `FunctionType.hs` and `SyntaxCapture.hs` operate solely on rewritten ASTs, tighten `testHostSyntaxCapturesRemainStructural`, and add full `;` vs. `\n`, `Datra.Block` `TerminatedSequence`, boundary-opening, and `BlockAST` `FunctionApplication` regressions.
@@ -185,6 +187,40 @@ Every PR must preserve the following invariants and boundaries:
   - `test/Datra/Interpreter/ScopeTests.hs` (lines 1136, 1147, 1313: `namedTwo`, `namedNothing`, `opened : 5`).
   - `test/fixtures/modules/*.datra` singleton-RHS exports (`Name : do ...`, `Answer : 42`, `AnswerWithBinding : offset + 40`, `a : a`, `visible : 7`, `_hidden : 8`).
 - **Add stdlib-free PR 2A regression tests** covering `SingletonTypeAnnotation` (English & Romanian diagnostics) on `a : 1`, `a : "x"`, `a : ()`, `a : from 0 to 0`, `a : (1 ~> Nat)`, `a : (do yield 1)`, `a : ((x : Nat -> Int) (do yield x))`, `a? : 1`, `(a : 1 -> Any)`, `%(x : range_0_0)`, `$"p_%(it)" : 0`, paired with positive controls (`a : Nat`, `a : (0 | 1)`, `a : ((0 | 1) ~> Nat)`, `a : Never`, `a : range 0 to 0`, `a : Datra.ExpressionBlock`, `a : (Nat -> Int)`, `a : Any`, and `:=` on singletons and non-singletons), then run full 6-suite verification (`-f-liquid`, 0 warnings) and remove this section.
+
+### PR 2A-EvalM — Opaque `newtype EvalM` Across `app/Evaluation/*`
+- **Opaque `newtype EvalM` (`src/DatraTypes/Evaluation.hs`)** replacing manual 3–10 parameter threading (`DeclarationInterpreter`, `ScopedInterpreter`, `DeclarationScopeInstaller`, `evaluate`, `identity`, `scope`, `resolving`, `owner`):
+  ```haskell
+  data EvalCapabilities = EvalCapabilities
+    { capEvalExpression          :: Expression -> EvalM InterpretedValue
+    , capInstallDeclarationScope :: Scope -> [DependentDeclaration Expression] -> EvalM Scope
+    }
+
+  data EvalEnv = EvalEnv
+    { evalCaps      :: !EvalCapabilities
+    , evalOwner     :: !(Maybe ScopedDependentDeclaration)
+    , evalIdentity  :: !EvaluationIdentity
+    , evalScope     :: !Scope
+    , evalResolving :: !ResolutionStack
+    }
+
+  -- Opaque newtype (EvalM / EvalEnv / EvalCapabilities constructors hidden):
+  -- callers cannot forge environments, mutate capabilities, bypass evalOwner
+  -- clearing, or silently reset ResolutionStack to emptyResolutionStack.
+  newtype EvalM a = EvalM (ReaderT EvalEnv (Either InterpretingError) a)
+    deriving (Functor, Applicative, Monad)
+
+  deferEval   :: EvalM a -> EvalM (Either InterpretingError a)
+  captureEval :: (a -> EvalM b) -> EvalM (a -> Either InterpretingError b)
+  ```
+  - Expose only invariant-preserving combinators (`runEvalM`, `evalExpression` clearing `evalOwner = Nothing`, explicit `evalPreservingOwner` for transparent wrappers `EitherType`/`OptionalType`, `withEvalScope`/`inEvalScope`, `withEvalIdentity`, `withDeclarationSeedM`, `withDeclarationHeadResolutionM`, explicit `withFreshResolution`, `deferEval`, `captureEval`, and read-only `askScope`/`askIdentity`/`askOwner`/`askResolving`).
+  - **Hard Laziness & Ownership Invariants**:
+    1. Keep cyclic `Scope` knots in pure `let`-bindings; construct lazy thunks via `deferEval`, never via monadic bind (`<-`).
+    2. Tie recursive `Fun` / `ContextualThis` `Either` knots directly with `runEvalM`; never use `MonadFix` on `EvalM` (`Either`'s `MonadFix` is strict and blackholes).
+    3. Construct all lazy `Either` thunks (`DeclarationNameAlternative`, `DeclarationNameEvidence`, `withDeclarationProvisionalSeed`, `FunctionApplication` argument thunk, `signatureStaticCodomain`) with `deferEval`.
+    4. Cross into `src/DatraTypes` library closures via `captureEval`, overriding call-time `evalIdentity`/`ScopeActivation` in `functionInvoke` and keeping `evalResolving` discipline explicit.
+    5. Keep two-phase `SelectMember` as `EvalM (Maybe LazyMember)` so membership checks never force bodies.
+    6. Clear `evalOwner = Nothing` in `evalExpression`; use `evalPreservingOwner` only for transparent wrapper forms (`EitherType`, `OptionalType`).
 
 ### PR 2B — Standalone Declaration Unification (`DependentDeclaration`, Optional Identifier-Expression Heads, Regular Bidirectional `it`, `def`-Guarded Typed Blocks & Subtype Shadowing)
 - **Unified AST (`src/DatraLanguage/AST.hs`, `DependentDeclaration.hs`, `Identifier.hs`)**:
@@ -291,7 +327,7 @@ Every PR must preserve the following invariants and boundaries:
     - **Eliminate eager body/bound evaluation at function creation**: Move `reservationTarget` (`genericFamilyEnvelope`) and `coalizedMapView` (`genericFunctionCoalizedMapView`) out of eager `<-` bindings in `createFunctionWithEvaluatedTypes` into opaque lazy `FunctionDerivedViews` on `EvaluatedFunction` so constructing a function never eagerly executes its body or forces generic bounds.
 
 ### PR 3B — Lean `ClosureContext` & Removal of `ClosureSelf` / `DefinitionReference` / `selfRecursive`
-- **Delete `ClosureSelf`, `DefinitionReference`, `selfRecursive :: Bool`, unused `DependencyPath` tail, manual `envProviderDepth` integer arithmetic & string contextual matching**: Remove `ClosureSelf` `_this 0` rewriting (`app/Evaluation/Closure.hs:47, 346–363`), dead/unsound `DefinitionReference` (`Closure/Resolver.hs:69`, `DatraTypes/Closure.hs`, `Closure.hs` — under subtype-based shadowing, outer `def`s can be narrowed in inner scopes and must be captured lexically), dead `selfRecursive :: Bool` (`ClosedBlockBody` in `src/DatraTypes/Evaluation/Value/Semantics.hs`), unused multi-segment `DependencyPath` tail (`Closure.hs:405–409`, `DatraTypes/Closure.hs:18`, discarded at `Closure/Resolver.hs:53`), `functionClosureParameterNames :: [String]`, `Closure.hs:399–400` `contextualRoleNames` string matching (resolving contextual roles structurally), and unify branch & provider indices onto `BranchIndex = SlotIndex BranchIndexTag` (eliminating the `Int`/`Natural` mismatch between `dependentDeclarationBranchOrdinal` and `declarationReferenceBranch` in `Scope.hs`, `Declaration.hs`, `Projection.hs`, `Inverse.hs`, and `Diagnostics`) and `ProviderDepth = SlotIndex ProviderDepthTag` (eliminating raw `0` / `+ 1` / `-` integer arithmetic on `envProviderDepth` and `EnclosingProvider` now that isolated `ScopedExpression` guarantees at most one live `OpenedProviderLayer`).
+- **Delete `ClosureSelf`, `DefinitionReference`, `selfRecursive :: Bool`, unused `DependencyPath` tail & string contextual matching**: Remove `ClosureSelf` `_this 0` rewriting (`app/Evaluation/Closure.hs:47, 346–363`), dead/unsound `DefinitionReference` (`Closure/Resolver.hs:69`, `DatraTypes/Closure.hs`, `Closure.hs` — under subtype-based shadowing, outer `def`s can be narrowed in inner scopes and must be captured lexically), dead `selfRecursive :: Bool` (`ClosedBlockBody` in `src/DatraTypes/Evaluation/Value/Semantics.hs`), unused multi-segment `DependencyPath` tail (`Closure.hs:405–409`, `DatraTypes/Closure.hs:18`, discarded at `Closure/Resolver.hs:53`), `functionClosureParameterNames :: [String]`, and `Closure.hs:399–400` `contextualRoleNames` string matching (resolving contextual roles structurally).
 - **Replace 10-field `Resolver` with concrete `ClosureContext` & `Map`-backed collection**: Replace the callback record (`app/Evaluation/Closure/Resolver.hs`) with a concrete `ClosureContext` holding `Scope` (and the evaluator/policy for lazy schema queries), replace `closureCollected :: [(DeclarationOccurrence, ...)]` with `Map DeclarationOccurrence (DependentDeclaration Expression)`, and remove eager `evaluate` calls on `CallerProvider` expressions (`Closure/Resolver.hs:92–97`).
 - **Fix closure correctness & laziness bugs**:
   - **Branch schema scope**: Evaluate branch capture schemas in `scopedDependentDeclarationFamilyScope` with `withDeclarationProvisionalSeed` (reusing cached per-branch schemas and fixing silent failure swallowing in `Closure/Resolver.hs:76–87`).
@@ -312,39 +348,9 @@ Every PR must preserve the following invariants and boundaries:
 
 ---
 
-## Part 4 — Unified `EvalM`, Lazy Memoization & Outer Pipeline Cleanup
+## Part 4 — Acyclic Splits, Lazy Memoization & Outer Pipeline Cleanup
 
-### PR 4A — Unified `EvalM`, Acyclic `Declaration`/`Function`/`Scope` Splits, `ScopeProtection` & Telescope Collapse
-- **Unified `EvalM` (`app/DatraTypes/Evaluation.hs`)** replacing manual 3–10 parameter threading (`DeclarationInterpreter`, `ScopedInterpreter`, `DeclarationScopeInstaller`, `evaluate`, `identity`, `scope`, `resolving`, `owner`):
-  ```haskell
-  data EvalCapabilities = EvalCapabilities
-    { capEvalExpression          :: Expression -> EvalM InterpretedValue
-    , capInstallDeclarationScope :: Scope -> [DependentDeclaration Expression] -> EvalM Scope
-    }
-
-  data EvalEnv = EvalEnv
-    { evalCaps      :: EvalCapabilities
-    , evalOwner     :: Maybe ScopedDependentDeclaration
-    , evalIdentity  :: EvaluationIdentity
-    , evalScope     :: Scope
-    , evalResolving :: ResolutionStack
-    }
-
-  type EvalM = ReaderT EvalEnv (Either InterpretingError)
-
-  deferEval   :: EvalM a -> EvalM (Either InterpretingError a)
-  deferEval m = ReaderT (\env -> Right (runReaderT m env))
-
-  captureEval :: (a -> EvalM b) -> EvalM (a -> Either InterpretingError b)
-  captureEval f = ReaderT (\env -> Right (\a -> runReaderT (f a) env))
-  ```
-  - **Hard Laziness & Ownership Invariants**:
-    1. Keep cyclic `Scope` knots in pure `let`-bindings; construct lazy thunks via `deferEval`, never via monadic bind (`<-`).
-    2. Tie recursive `Fun` / `ContextualThis` `Either` knots directly with `runReaderT`; never use `MonadFix` on `EvalM` (`Either`'s `MonadFix` is strict and blackholes).
-    3. Construct all lazy `Either` thunks (`DeclarationNameAlternative`, `DeclarationNameEvidence`, `withDeclarationProvisionalSeed`, `FunctionApplication` argument thunk, `signatureStaticCodomain`) with `deferEval`.
-    4. Cross into `src/DatraTypes` library closures via `captureEval`, overriding call-time `evalIdentity`/`ScopeActivation` in `functionInvoke` and keeping `evalResolving` discipline explicit.
-    5. Keep two-phase `SelectMember` as `EvalM (Maybe (Either InterpretingError NamedMember))` so membership checks never force bodies.
-    6. Clear `evalOwner = Nothing` in `capEvalExpression`; use a local `evalPreservingOwner` only for transparent wrapper forms (`EitherType`, `OptionalType`).
+### PR 4A — Acyclic `Declaration`/`Function`/`Scope` Splits, `ScopeProtection` & Telescope Collapse
 - **Acyclic module splits & deduplication**:
   - `app/Evaluation/Declaration/Canonical.hs`: `@val` canonical evidence & witness attachment (`buildDeclarationCanonicalEvidence` + shared `DeclarationCanonicalWitness` wrapper deduplicating `Declaration.hs` and `ValueImage.hs`).
   - `app/Evaluation/Declaration/Invoke.hs`: structural syntax capture, branch invocation, family function construction, unified provisional seeding (`withDeclarationProvisionalSeed` + `seedCallableValue`), `evaluateDeclarationTarget` (unifying all 6 sites and fixing missing seeding in `Projection.hs:144`), `materializeDeclarationBranch` (unifying `Declaration.hs:504–523` and `Projection.hs:147–169`), and unified evaluated-payload + slot-witness application (eliminating 3–4× duplication). Replace `Either` + list-comprehension split with `partitionEithers`/local ADT.
@@ -383,6 +389,8 @@ Every PR must preserve the following invariants and boundaries:
   - Positive & negative `;` vs. `\n` regressions: `do a := 1; b := 2; yield a + b`, `do a := 1; b := 2 yield a + b`, `do a := 1; b := 2\nyield a + b`, `do\nyield 1`, symmetric `Datra@(do x := 7; yield this)` / `Datra.(do x := 7; yield this)` (tightening `testHostSyntaxCapturesRemainStructural`), `do x := 1; yield x; 99` vs. `do x := 1; yield (x; 99)`, `do a := 1; x := do _b yield _e; yield this`, `do make_decl 1 yield a` (`BlockAST` `FunctionApplication`), and `(pair 1; 2)` non-matching fallthrough when `pair` has a 1-arg form all succeed; `do; yield 1`, `true; and false`, `if c; then a`, `(a; b)` vs. `` `a b` ``, `pair 1; 2` vs. `` `pair %Int %Int` ``, and `2 +; 3` all reject; `Nat\n++` still requires a newline.
 - [ ] **PR 2A (Remaining) — Singleton-RHS Test Migration & Regression Tests**
   - Migrate remaining singleton-RHS `:` test fixtures (`ValInjectivityTests.hs`, `DatraInterpretingTests.hs`, `FunctionTests.hs`, `ScopeTests.hs`, `test/fixtures/modules/*.datra`) and add stdlib-free negative (`SingletonTypeAnnotation` + English/Romanian diagnostics) and positive regression tests (`a : (1 ~> Nat)` vs `a : ((0 | 1) ~> Nat)`).
+- [ ] **PR 2A-EvalM — Opaque `newtype EvalM` Across `app/Evaluation/*`**
+  - Opaque `newtype EvalM` hiding `EvalEnv`/`EvalCapabilities` constructors replaces `ScopedInterpreter`/`DeclarationInterpreter` threading; all laziness/cyclic-knot, `evalOwner`-clearing, and `withFreshResolution` invariants enforced at compile time.
 - [ ] **PR 2B — Standalone Declaration Unification (`DependentDeclaration`, Optional Identifier-Expression Heads, Regular Bidirectional `it`, `def`-Guarded Typed Blocks & Subtype Shadowing)**
   - Unified `DeclarationExpression` (`DependentDeclarationBody`: `DeclaredType | DeclaredValue | DeclaredTypedValue`) with ordinary `Expression` optional identifier heads (`$"a"`, `$"a"?`, `LiteralTemplate`, dynamic `(opt) : T`); `IdentifierExpression.hs`, `GenericArgument.genericArgumentOptional`, `expressionContextualItUsage`, `IdentifierNameRule`, `AssignmentSpecification`/`AssignmentSemantics`/`CanonicalAssignment`/`assignIdentifierValues`, `EvaluatedDependentDeclaration`, dead exports (`callableFunction`, `functionSignature`, `OrdinalIndexedProductFamily`), and post-hoc `EvaluatedFunction`/`EvaluatedDependentSum`/`withInterpretedSemantics` mutators deleted; `BlockDeclarationModifiers` & sum-typed `DependentDeclarationBinding` enforce modifier/annotation/binding invariants at compile time; `declarationContainerSpec` plugs into `SyntaxRewriting/Containers.hs` with `LeafHeldScopeOpen` suspension for `ScopedSourceFrame`/`ProviderFrame`.
   - Regular bidirectional `it` & `declarationContainerSpec` regressions:
@@ -398,8 +406,8 @@ Every PR must preserve the following invariants and boundaries:
   - Self-recursive (direct, multi-branch, template, qualified `M.f`) and mutually recursive declarations preserve references and terminate without `_this 0` rewriting; `let name := (person : Person -> Str) (do person.name)` remains valid; `Fun` `this` and `CallerProvider` never `<<loop>>` or eagerly evaluate; ambient branch captures, local template shadowing, `EitherType` domains, and `OpaqueBody` degradation verified.
 - [ ] **PR 3C — Shared Authorities, `Inverse.hs`, `Recursion.hs` & `Identifier.hs`**
   - Capture slot `"it"` shadows contextual `it`; `_it` at `itDepth > 0`, `childScopeOpensProvider`, `BlockCapture`, and `isBlockCaptureTarget` respected; `decideCaptureReference` distinguishes capture-independent vs. dynamic `Lookup`/`_it`/unqualified heads; `lazyRecursivePrefix` handles `this`, zero-capture aliases, multi-branch heads, and `Set DeclarationOccurrence` cycles.
-- [ ] **PR 4A — Unified `EvalM`, Acyclic `Declaration`/`Function`/`Scope` Splits, `ScopeProtection` & Telescope Collapse**
-  - All laziness/cyclic-knot invariants preserved under `EvalM`; collapsed generic telescope walk evaluates parameter annotations once per call while preserving `^T` protection (`authorizeProtectedValue` before `specifyValues`); `DatraHost`/`Module` decoupled from `Expression.hs`; `Set`-backed `ScopeProtection` and direct `activationContains`.
+- [ ] **PR 4A — Acyclic `Declaration`/`Function`/`Scope` Splits, `ScopeProtection` & Telescope Collapse**
+  - Collapsed generic telescope walk evaluates parameter annotations once per call while preserving `^T` protection (`authorizeProtectedValue` before `specifyValues`); `DatraHost`/`Module` decoupled from `Expression.hs`; `Set`-backed `ScopeProtection` and direct `activationContains`.
 - [ ] **PR 4B — Per-Scope Lazy `DeclarationEvaluationMemo` (Issue 3)**
   - Cyclic `let` chains (zero-capture and capture-independent parameterized RHS, e.g. `from`/`range`) run in linear work; cyclic errors report without `<<loop>>`; memoization disabled when `decideCaptureReference /= DecisionRefuted`.
 - [ ] **PR 4C — Unified Parse/Rewrite Pipeline, Outer Monads & Final Verification**
