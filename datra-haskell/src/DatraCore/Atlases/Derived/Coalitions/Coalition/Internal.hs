@@ -47,6 +47,7 @@ import StableAtlasTransversal
 -- ALIGN: COALITION-LEFT-INVERSE.
 -- ALIGN: COALITION-STABLE-INTERPRETATION.
 -- ALIGN: COALITION-OWNED-DOMAINS.
+-- ALIGN: COALITION-NATIVE-PRODUCED.
 {-@ reflect stableCoalitionMap @-}
 {-@ stableCoalitionMap
       :: sourceOwner:Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf

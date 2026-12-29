@@ -1,7 +1,6 @@
 import Executable.Atlas.DomanialInclusion
 import Executable.Atlas.OrderedMorphism
 import Executable.Atlas.NativeCoalitionSyntax
-import Executable.Atlas.OwnedCoalition
 import Executable.Atlas.CoalitionWitness
 
 namespace Datra.Executable.DomanialInclusion.Native

@@ -140,6 +140,90 @@ class BatchedGuardTests(unittest.TestCase):
                     self.assertIn(call, case)
                     self.assertNotIn(f"= {function}", case)
 
+    def test_domanial_clients_use_the_exported_tuple_and_certified_lookup(self):
+        source = guards.DOMANIAL_HOM_PUBLIC_SOURCE
+        for method, export in (("observedLeft", "dominionAdjunction"),
+                               ("observedRight", "dominionAdjunction"),
+                               ("observedNaturalityLeft", "dominionLemma"),
+                               ("observedNaturalityRight", "dominionLemma")):
+            self.assertIn(f"{method} = case {export} of", source)
+        self.assertIn("observedCanonical = domIncCoaHomEquivLeftInverseCanonical", source)
+        cases = list(guards.DOMANIAL_HOM_PUBLIC_GUARDS.items())
+        self.assertEqual(guard_batches(source, cases, 10), [(True, cases)])
+
+    def test_chain_constructor_and_reindexing_require_the_actual_laws(self):
+        cases = list(guards.CHAIN_PUBLIC_GUARDS.items())
+        self.assertEqual(guard_batches(guards.CHAIN_PUBLIC_SOURCE, cases, 24), [(True, cases)])
+        for name, guard in cases:
+            if name.startswith("chain public constructor"):
+                self.assertIn("proofGuard = chain\n", guard)
+            if name.startswith("chain public reindexing"):
+                self.assertIn("proofGuard = reindexChain\n", guard)
+
+    def test_dominion_cell_and_transport_guards_batch_direct_calls(self):
+        for source, guards_by_name in (
+            (guards.DOMINC_DATA_PUBLIC_SOURCE, guards.DOMINC_DATA_PUBLIC_GUARDS),
+            (guards.DOMINC_TRANSPORT_PUBLIC_SOURCE, guards.DOMINC_TRANSPORT_PUBLIC_GUARDS),
+        ):
+            cases = list(guards_by_name.items())
+            self.assertEqual(guard_batches(source, cases, 16), [(True, cases)])
+        transport = guards.DOMINC_TRANSPORT_PUBLIC_GUARDS
+        for end in ("source", "target"):
+            guard = transport[f"Dominion transport requires a valid {end} trace"]
+            self.assertIn("proofGuard = dominionMapDataIdentity", guard)
+            self.assertEqual(guard.count("pageElementTraceValid"), 1)
+            self.assertNotIn(f"(arrow{end.title()} arrow)", guard)
+        self.assertIn("proofGuard = constantPresentation",
+                      transport["constant Atlas presentation requires a one-page folio"])
+
+    def test_transposal_preconditions_are_checked_on_the_library_functions(self):
+        elements = list(guards.TRANSPOSAL_ELEMENT_PUBLIC_GUARDS.items())
+        self.assertEqual(guard_batches(guards.TRANSPOSAL_ELEMENT_PUBLIC_SOURCE, elements, 16),
+                         [(True, elements)])
+        for description, function in (
+            ("owner transfer requires complete owner equality", "transposalOwnersAgree"),
+            ("owner transfer requires source membership", "transposalOwnersAgree"),
+            ("elements require an owning valid source", "transposalElementAt"),
+            ("elements require validity for elimination", "withTransposalElementOf"),
+        ):
+            guard = guards.TRANSPOSAL_ELEMENT_PUBLIC_GUARDS[f"transposal {description}"]
+            self.assertIn(function, guard.split("@-}")[1])
+        agreement = guards.TRANSPOSAL_OBJECTS_PUBLIC_GUARDS[
+            "transposal materialization requires object-map agreement evidence"]
+        self.assertIn("proofGuard = transposalObjects", agreement)
+        compatibility = list(guards.TRANSPOSAL_HOM_COMPATIBILITY_GUARDS.items())
+        self.assertEqual(guard_batches(guards.TRANSPOSAL_HOM_COMPATIBILITY_SOURCE, compatibility, 16),
+                         [(True, compatibility)])
+        constructed = list(guards.TRANSPOSAL_ACTION_CONSTRUCTION_GUARDS.items())
+        self.assertEqual(guard_batches(guards.TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE, constructed, 16),
+                         [(True, constructed)])
+        for name, guard in constructed:
+            if name.startswith("materialized transposal"):
+                self.assertIn("proofGuard = atlasTransposalFromAction", guard)
+        native = guards.TRANSPOSAL_NATIVE_PUBLIC_GUARDS
+        for description, function in (
+            ("constructor requires Hom compatibility", "atlasTransposal"),
+            ("owner composition requires the complete middle owner", "atlasTransposalComposeOwned"),
+            ("tree target membership requires source membership", "atlasTransposalMapValid"),
+            ("middle membership requires the first path", "atlasTransposalMapValid"),
+            ("middle membership requires the second path domain", "atlasHomSourceAgrees"),
+            ("left identity requires identity evidence", "atlasTransposalLeftIdentity"),
+        ):
+            self.assertIn(function, native[f"native transposal {description}"].split("@-}")[1])
+        batches = guard_batches(guards.TRANSPOSAL_NATIVE_PUBLIC_SOURCE, list(native.items()), 21)
+        self.assertTrue(all(batched for batched, _ in batches))
+        self.assertEqual(len(batches), (len(native) + 20) // 21)
+        cases = guards.TRANSPOSAL_ACTION_PUBLIC_GUARDS
+        for label, function in (("requires the actual middle owner", "composeTransposalActions"),
+                                ("requires forward validity", "transposalAction"),
+                                ("requires inverse result validity", "transposalAction"),
+                                ("requires its left inverse", "transposalAction"),
+                                ("restricts the inverse law to its source domain", "transposalActionLeftInverse")):
+            self.assertIn(f"proofGuard = {function}", cases[f"owned transposal action {label}"])
+        selected = list(cases.items())
+        self.assertEqual(guard_batches(guards.TRANSPOSAL_ACTION_PUBLIC_SOURCE, selected, 24),
+                         [(True, selected)])
+
     def test_adjunction_shared_closure_keeps_all_four_positive_methods(self):
         source = guards.CHARTER_ADJUNCTION_PUBLIC_SOURCE
         self.assertEqual(source.count("module CharterAdjunctionPublicGuard where"), 1)

@@ -102,11 +102,90 @@ def rawValue (owner : DominionAtlas A) (raw : Atlas.RawCoalitionData owner.alloc
 theorem rawValue_ofElement (owner : DominionAtlas A) (element : owner.atlas.CoalitionElement) :
     rawValue owner (ofElement owner.allocation element) = coalitionValue owner element := rfl
 
+/-- The constant family can be reconstructed at the very occurrence
+selected by the view, even before its caches have been checked. -/
+theorem raw_view_reconstruct (owner : DominionAtlas A) (raw : Atlas.RawCoalitionData owner.allocation) :
+    (⟨raw.source, cast (congrFun owner.carrier raw.source.cell).symm
+      (CellData.mk (rawValue owner raw))⟩ :
+        (source : PageElement owner.allocation.atlasDescription.pagination.pages) ×
+          owner.allocation.atlasDescription.cellData source.cell) = raw.view := by
+  simp [rawValue, view]
+  change cast (congrFun owner.carrier raw.source.cell).symm
+    (cast (congrFun owner.carrier raw.source.cell) raw.datum) = raw.datum
+  rw [cast_cast, cast_eq]
+
+-- ALIGN: DOMINC-NATIVE-UNIT.
 def unit (owner : DominionAtlas A) : DomanialInsertion A (Atlas.RawCoalitionData owner.allocation) where
   map := ownedCoalitionElement owner
   preimage raw := some (rawValue owner raw)
   leftInverse value := by
     rw [ownedCoalitionElement_interpretation, rawValue_ofElement, dominionCoalitionElement_value]
+
+theorem unit_valid (owner : DominionAtlas A) : (unit owner).HasRange Valid :=
+  ownedCoalitionElement_valid owner
+
+/-- Only the counit's source is restricted. Its inverse retains the same
+complete record constructed by the raw unit. -/
+def counit (owner : DominionAtlas A) :
+    DomanialInsertion {raw : Atlas.RawCoalitionData owner.allocation // raw.Valid} A :=
+  (dominionCoalitionCounit owner).reindex (canonicalEquiv owner.allocation).symm (Equiv.refl A)
+
+-- ALIGN: DOMINC-NATIVE-COUNIT-MAP.
+theorem counit_map (owner : DominionAtlas A)
+    (source : {raw : Atlas.RawCoalitionData owner.allocation // raw.Valid}) :
+    (counit owner).map source = rawValue owner source.val := rfl
+
+-- ALIGN: DOMINC-NATIVE-COUNIT-PREIMAGE.
+theorem counit_preimage (owner : DominionAtlas A) (value : A) :
+    ((counit owner).preimage value).map Subtype.val = some ((unit owner).map value) :=
+  congrArg some (ownedCoalitionElement_interpretation owner value).symm
+
+theorem raw_reconstruct (owner : DominionAtlas A) (raw : Atlas.RawCoalitionData owner.allocation)
+    (valid : raw.Valid) : ownedCoalitionElement owner (rawValue owner raw) = raw := by
+  have lookup := congrArg (Option.map Subtype.val) ((counit owner).leftInverse ⟨raw, valid⟩)
+  rw [counit_preimage, counit_map] at lookup
+  exact Option.some.inj lookup
+
+/-- Interpret the public cache predicate using the private origin invariant.
+No part of the input is replaced with a projected rank during reconstruction. -/
+-- ALIGN: DOMINC-NATIVE-CHECKED-RECONSTRUCTION.
+theorem checked_reconstruct (owner : DominionAtlas A) (raw : Atlas.RawCoalitionData owner.allocation)
+    (produced : Produced owner.allocation raw)
+    (checked : raw.coalitionElementValid produced.sourceInvariant.carrier = true) :
+    (unit owner).map (rawValue owner raw) = raw :=
+  raw_reconstruct owner raw ((valid_iff_cache raw produced.sourceInvariant).mpr checked)
+
+/-- Both projections of the public pair, with the raw inverse still
+available on an unrestricted record. -/
+def coaDomIncIso (owner : DominionAtlas A) := (counit owner, unit owner)
+
+-- ALIGN: DOMINC-COALITION-EQUIVALENCE.
+theorem coaDomIncIso_retains (owner : DominionAtlas A)
+    (source : {raw : Atlas.RawCoalitionData owner.allocation // raw.Valid})
+    (value : A) (raw : Atlas.RawCoalitionData owner.allocation) :
+    (coaDomIncIso owner).1.map source = rawValue owner source.val ∧
+    ((coaDomIncIso owner).1.preimage value).map Subtype.val = some (ownedCoalitionElement owner value) ∧
+    (coaDomIncIso owner).2.map value = ownedCoalitionElement owner value ∧
+    (coaDomIncIso owner).2.preimage raw = some (rawValue owner raw) :=
+  ⟨counit_map owner source, counit_preimage owner value, rfl, rfl⟩
+
+-- ALIGN: DOMINC-ORIGIN-FORWARD.
+theorem originForward_retains (insertion : DomanialInsertion A (Atlas.RawCoalitionData target))
+    (range : insertion.HasRange Valid) (value : A) (origin : target.toAtlas.Element)
+    (same : origin = FolioData.ValidElement.originElement target.toAtlas.pages) :
+    let result := coalitionOriginForward target.toAtlas (valueInsertion target insertion range) value
+    ofElement target result.val = insertion.map value ∧
+    Atlas.coalitionElementReaches result.val origin = true :=
+  ⟨valueInsertion_map target insertion range value,
+    coalitionOriginForward_reaches target.toAtlas _ value origin same⟩
+
+-- ALIGN: DOMINC-RAW-COALITION-LEFT-INVERSE.
+theorem rawInsertionLeftInverse (owner : DominionAtlas A)
+    (insertion : DomanialInsertion A (Atlas.RawCoalitionData target))
+    (source : Atlas.RawCoalitionData owner.allocation) (valid : source.Valid)
+    (image : Atlas.RawCoalitionData target) (same : image = insertion.map (rawValue owner source)) :
+    (insertion.preimage image).map (ownedCoalitionElement owner) = some source := by
+  rw [same, insertion.leftInverse, Option.map_some, raw_reconstruct owner source valid]
 
 abbrev Hom (owner : DominionAtlas A) (target : AtlasAllocation Owner) :=
   Atlas.NativeCoalitionSyntax.Syntax ⟨Unit, owner.allocation⟩ ⟨Owner, target⟩
@@ -126,8 +205,11 @@ def domIncToCoa (owner : DominionAtlas A) (arrow : Hom owner target) :
     exact (unit owner).leftInverse value
 
 theorem domIncToCoa_produced (owner : DominionAtlas A) (arrow : Hom owner target) :
-    (domIncToCoa owner arrow).HasRange (Produced target) :=
-  fun _ => .decoded _ _ (decode_roundtrip _ (ofCanonical_valid _))
+    (domIncToCoa owner arrow).HasRange (Produced target) := by
+  intro value
+  apply Atlas.NativeCoalitionSyntax.map_produced arrow (dominionCoalitionElement owner value)
+  rw [← ownedCoalitionElement_interpretation]
+  exact ownedCoalitionElement_produced owner value
 
 theorem domIncToCoa_checked (owner : DominionAtlas A) (arrow : Hom owner target)
     (value : A) :
@@ -164,6 +246,30 @@ theorem domIncToCoa_preimage (owner : DominionAtlas A) (arrow : Hom owner target
       (Atlas.NativeCoalitionSyntax.rawPreimage arrow raw).map (rawValue owner) := by
   cases h : Atlas.NativeCoalitionSyntax.rawPreimage arrow raw <;> simp [domIncToCoa, unit, h]
 
+/-- Changing only the cached rank distinguishes the raw identity callback
+from the one reconstructed via the hom map. The original datum still decodes. -/
+theorem identity_raw_counterexample (owner : DominionAtlas A) (value : A) :
+    ∃ raw : Atlas.RawCoalitionData owner.allocation, ¬raw.Valid ∧
+      (domIncToCoa owner .identity).preimage raw = some value ∧
+      ((domIncToCoa owner .identity).preimage raw).map (ownedCoalitionElement owner) ≠
+        Atlas.NativeCoalitionSyntax.rawPreimage (.identity : Hom owner owner.allocation) raw := by
+  let canonical := ownedCoalitionElement owner value
+  let raw := {canonical with originRank := canonical.originRank + 1}
+  have different : canonical ≠ raw := fun same =>
+    Nat.ne_of_lt (Nat.lt_succ_self canonical.originRank)
+      (congrArg Atlas.RawCoalitionData.originRank same)
+  have datum : rawValue owner raw = value := by
+    change rawValue owner (ownedCoalitionElement owner value) = value
+    rw [ownedCoalitionElement_interpretation, rawValue_ofElement, dominionCoalitionElement_value]
+  have lookup : (domIncToCoa owner .identity).preimage raw = some value := congrArg some datum
+  refine ⟨raw, ?_, lookup, ?_⟩
+  · intro valid
+    have same := raw_reconstruct owner raw valid
+    rw [datum] at same
+    exact different same
+  · rw [lookup]
+    exact fun same => different (Option.some.inj same)
+
 -- ALIGN: DOMINC-NATIVE-HOM-CANONICAL-PREIMAGE.
 theorem domIncToCoa_canonical (owner : DominionAtlas A) (arrow : Hom owner target)
     (value : target.toAtlas.Coalition) :
@@ -191,6 +297,7 @@ theorem domIncToCoa_valid (owner : DominionAtlas A) (arrow : Hom owner target) :
 
 /-- The native hom map uses the mathematical coalization of the same
 stable arrow at the original one-page source. -/
+-- ALIGN: DOMINC-NATIVE-HOM-TO-SEMANTICS.
 theorem domIncToCoa_semantics (owner : DominionAtlas A) (arrow : Hom owner target)
     (D : Dominion A) (value : A) :
     coalitionInsertionToSemantics D target.toAtlas
@@ -248,6 +355,7 @@ theorem domIncToCoa_naturality_right_image {Other : Type} {destination : AtlasAl
     Atlas.NativeCoalitionSyntax.interpreted_comp, ← Atlas.StableCoalitionSyntax.scopedInsertion_agrees,
     Atlas.StableCoalitionSyntax.scopedInsertion_comp_map]
 
+-- ALIGN: DOMINC-NATIVE-DATUM-AT.
 theorem rawValue_witnessDatum (owner : DominionAtlas A) (raw : Atlas.RawCoalitionData owner.allocation)
     (carrier : raw.HasCarrier) (occurrence : owner.atlas.Element)
     (arrow : (raw.toElement carrier).source ⟶ occurrence) :
@@ -456,5 +564,52 @@ theorem coaToDomInc_domIncToCoa_canonical (owner : DominionAtlas A) (arrow : Hom
     change some (ownedCoalitionElement owner (coalitionValue owner source.val)) =
       some (ofElement owner.allocation source.val)
     rw [ownedCoalitionElement_interpretation, dominionCoalitionElement_reconstruct]
+
+/-- The two public inverse laws and both naturalities. Equality of arrows
+uses their interpretation. The reverse lookup keeps the actual supplied
+callback on every raw target, including records outside the image. -/
+structure DominionAdjunction : Prop where
+  leftInverse : ∀ {A Owner : Type} {target : AtlasAllocation Owner} {witness : AtlasWitness}
+    {sameOwner : atlasWitnessOwner witness = atlasOwner target.toAtlas}
+    (owner : DominionAtlas A) (arrow : Hom owner target)
+    (input : PublicInsertion A target witness sameOwner),
+    input.insertion = domIncToCoa owner arrow →
+    (input.arrow owner).toSemantics = (Atlas.NativeCoalitionSyntax.toStable arrow).toSemantics ∧
+    ∀ raw, Atlas.NativeCoalitionSyntax.rawPreimage (input.nativeArrow owner) raw =
+      ((domIncToCoa owner arrow).preimage raw).map (ownedCoalitionElement owner)
+  rightInverse : ∀ {A Owner : Type} {target : AtlasAllocation Owner} {witness : AtlasWitness}
+    {sameOwner : atlasWitnessOwner witness = atlasOwner target.toAtlas}
+    (owner : DominionAtlas A) (input : PublicInsertion A target witness sameOwner),
+    domIncToCoa owner (input.nativeArrow owner) = input.insertion
+  naturalityLeft : ∀ {A B Owner : Type} {target : AtlasAllocation Owner}
+    (owner : DominionAtlas A) (middle : DominionAtlas B)
+    (insertion : DomanialInsertion A B) (second : Hom middle target),
+    domIncToCoa owner (AtlasHom.composeAtlasHoms second (dominionMap owner middle insertion)) =
+      insertion.comp (domIncToCoa middle second)
+  naturalityRight : ∀ {A Owner Other : Type} {target : AtlasAllocation Owner}
+    {destination : AtlasAllocation Other} (owner : DominionAtlas A) (first : Hom owner target)
+    (second : Atlas.NativeCoalitionSyntax.Syntax ⟨Owner, target⟩ ⟨Other, destination⟩),
+    (∀ value, (domIncToCoa owner (AtlasHom.composeAtlasHoms second first)).map value =
+      ofElement destination ((Atlas.NativeCoalitionSyntax.toStable second).coalitionCarrierInsertion.map
+        ((Atlas.NativeCoalitionSyntax.toStable first).coalitionCarrierInsertion.map
+          (dominionCoalitionElement owner value))).val) ∧
+    ∀ raw, (domIncToCoa owner (AtlasHom.composeAtlasHoms second first)).preimage raw =
+      (Atlas.NativeCoalitionSyntax.rawPreimage second raw).bind (domIncToCoa owner first).preimage
+
+-- ALIGN: DOMINC-NATIVE-ADJUNCTION.
+def dominionAdjunction : DominionAdjunction where
+  leftInverse owner arrow input same := by
+    refine ⟨coaToDomInc_domIncToCoa owner arrow input same, ?_⟩
+    intro raw
+    rw [input.raw_preimage, same]
+  rightInverse owner input := domIncToCoa_coaToDomInc owner input
+  naturalityLeft owner middle insertion second :=
+    domIncToCoa_naturality_left owner middle insertion second
+  naturalityRight owner first second :=
+    ⟨domIncToCoa_naturality_right_image owner first second,
+      domIncToCoa_naturality_right_raw owner first second⟩
+
+-- ALIGN: DOMINC-NATIVE-LEMMA.
+theorem dominionLemma : DominionAdjunction := dominionAdjunction
 
 end Datra.Executable.DomanialInclusion.Native

@@ -1,8 +1,11 @@
 import Executable.Ordinal.Public
+import Executable.ChainSequence
 import Executable.Atlas.Materialization
 import Executable.OwnedPageElement
 import Executable.Atlas.OwnedElement
 import Executable.Atlas.OwnedTransposalElement
+import Executable.Atlas.TransposalSyntax
+import Executable.StableConfederalData
 import Executable.PageElementSingleton
 import Executable.DataTransformation
 import Executable.Atlas.TotalMap
@@ -10,6 +13,7 @@ import Executable.Atlas.ChainedDominionCanonical
 import Executable.Atlas.ChainedDominionCoalition
 import Executable.Atlas.RankedDominionCoalition
 import Executable.Atlas.DomanialInclusion
+import Executable.Atlas.DomanialInclusionData
 import Executable.Atlas.DomanialInclusionOrder
 import Executable.Atlas.DomanialInclusionOrdered
 import Executable.Atlas.DomanialInclusionPreimage
@@ -24,6 +28,7 @@ import Executable.Atlas.CharterUnitObservation
 import Executable.Atlas.CharterCounitObservation
 import Executable.Atlas.CharterUnitWitness
 import Executable.Atlas.Empty
+import Executable.Atlas.ConfederationResult
 import Executable.Atlas.Merge.InclusionInterpretation
 import Executable.Atlas.Sequence.InclusionInterpretation
 

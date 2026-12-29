@@ -411,6 +411,7 @@ library
         DatraOrdinal.Internal
         DomanialInsertion.Internal
         Dominion.Internal
+        Dominion.Tags
         Folio.Internal
         NumericalOperators.Internal
         NumericalOperators.Semantics

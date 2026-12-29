@@ -1,4 +1,4 @@
-import Executable.Atlas.RawCoalition
+import Executable.Atlas.OwnedCoalition
 import Executable.Atlas.StableTransversal
 
 namespace Datra.Executable.Atlas.NativeCoalitionSyntax
@@ -67,6 +67,21 @@ def interpreted {X Y : Allocation} : Syntax X Y → StableCoalitionSyntax.Syntax
 
 def toStable {X Y : Allocation} (arrow : Syntax X Y) : StableTransversal X.2.toAtlas Y.2.toAtlas :=
   StableCoalitionSyntax.toStable (interpreted arrow)
+
+/-- Follow the stored forward computation. Identity keeps its input, a
+primitive uses the owning factory, and composition passes the first result
+to the second action without decoding or replacing its source. -/
+-- ALIGN: COALITION-NATIVE-PRODUCED.
+theorem map_produced {X Y : Allocation} (arrow : Syntax X Y) (source : X.2.toAtlas.Coalition)
+    (produced : RawCoalitionData.Produced X.2 (RawCoalitionData.ofElement X.2 source.val)) :
+    RawCoalitionData.Produced Y.2 (RawCoalitionData.ofElement Y.2
+      ((toStable arrow).coalitionCarrierInsertion.map source).val) := by
+  unfold toStable
+  rw [← StableCoalitionSyntax.scopedInsertion_agrees]
+  induction arrow with
+  | identity => exact produced
+  | primitive action => exact RawCoalitionData.map_produced action.transversal source
+  | composite second first ihSecond ihFirst => exact ihSecond _ (ihFirst source produced)
 
 theorem inverse_canonical {X Y : Allocation} (arrow : Syntax X Y) (target : Y.2.toAtlas.Coalition) :
     (inverse arrow).apply target =

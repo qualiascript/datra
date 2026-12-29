@@ -628,7 +628,6 @@ theorem TransposalElement.mapHom_evaluate {X Y : Atlas} (f : Hom X Y) (x : X.Tra
       rw [ih₂, ih₁]
       rfl
 
--- ALIGN: ATLAS-TRANSPOSAL-HOM-COMPOSITION-OBJECT.
 theorem TransposalElement.mapHom_compose {X Y Z : Atlas} (second : Hom Y Z) (first : Hom X Y)
     (x : X.TransposalElement) :
     mapHom (AtlasHom.composeAtlasHoms second first) x = mapHom second (mapHom first x) := by

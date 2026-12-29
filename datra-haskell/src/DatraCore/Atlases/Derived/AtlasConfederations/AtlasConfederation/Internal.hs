@@ -60,7 +60,8 @@ import Control.Category (Category (..))
 import Data.Kind (Type)
 import Data.Type.Equality ((:~:) (Refl))
 import Data.Void (Void, absurd)
-import Dominion (Dominion, dominion, rank, unrank)
+import Dominion (Dominion)
+import Dominion.Tags (emptyDominion, unitDominion, sumDominions)
 import EmptyAtlas (emptyAtlas)
 import Numeric.Natural (Natural)
 import Prelude hiding ((.), id)
@@ -82,12 +83,29 @@ data AtlasMergePresentation where
     -> AtlasMergePresentation
     -> AtlasMergePresentation
 
--- | Number of Atlas atoms retained by a merge presentation.
+-- Preserve the exact binary grouping. Each interpretation chooses what to
+-- do with the atom's witness and whether to demand either child.
+foldAtlasMergePresentation
+  :: a
+  -> (forall object. AtlasWitness object -> a)
+  -> (a -> a -> a)
+  -> AtlasMergePresentation
+  -> a
+foldAtlasMergePresentation onEmpty onAtom onMerge = go
+  where
+    go EmptyAtlasMergePresentation = onEmpty
+    go (AtlasMergeAtom witness) = onAtom witness
+    go (AtlasMergeNode left right) = onMerge (go left) (go right)
+
+-- | Counting occurrences never opens an Atlas witness.
 atlasMergePresentationSize :: AtlasMergePresentation -> Natural
-atlasMergePresentationSize EmptyAtlasMergePresentation = 0
-atlasMergePresentationSize (AtlasMergeAtom _) = 1
-atlasMergePresentationSize (AtlasMergeNode left right) =
-  atlasMergePresentationSize left + atlasMergePresentationSize right
+atlasMergePresentationSize = foldAtlasMergePresentation 0 (const 1) (+)
+
+-- Keep the hidden owner and its dependent family scoped to the callback.
+newtype PresentedAtlas result = PresentedAtlas
+  { openPresentedAtlas ::
+      (forall owner scope d origin final. Atlas owner scope d origin final -> result) -> result
+  }
 
 -- | Evaluate a presentation to its concrete Atlas.  The rank-polymorphic
 -- continuation hides the different dependent data family introduced by each
@@ -98,15 +116,16 @@ withAtlasMergePresentationAtlas
        Atlas atlasScope paginationScope cellData origin final
        -> result)
   -> result
-withAtlasMergePresentationAtlas EmptyAtlasMergePresentation useAtlas =
-  emptyAtlas useAtlas
-withAtlasMergePresentationAtlas
-  (AtlasMergeAtom witness) useAtlas =
-    withAtlasWitness witness (\AtlasObjectEquality owner -> useAtlas owner)
-withAtlasMergePresentationAtlas (AtlasMergeNode left right) useAtlas =
-  withAtlasMergePresentationAtlas left $ \leftAtlas ->
-    withAtlasMergePresentationAtlas right $ \rightAtlas ->
-      atlasMerge leftAtlas rightAtlas useAtlas
+withAtlasMergePresentationAtlas tree =
+  openPresentedAtlas (foldAtlasMergePresentation empty atom merge tree)
+  where
+    empty = PresentedAtlas $ \useAtlas -> emptyAtlas useAtlas
+    atom witness = PresentedAtlas $ \useAtlas ->
+      withAtlasWitness witness (\AtlasObjectEquality owner -> useAtlas owner)
+    merge left right = PresentedAtlas $ \useAtlas ->
+      openPresentedAtlas left $ \leftAtlas ->
+        openPresentedAtlas right $ \rightAtlas ->
+          atlasMerge leftAtlas rightAtlas useAtlas
 
 -- | One existentially named stable-Atlas object in a confederation.
 data AtlasConfederationComponent where
@@ -138,9 +157,6 @@ data AtlasConfederation (confederationScope :: Type) index = AtlasConfederation
 
 -- | Type-level name for the canonical empty confederation.
 data EmptyAtlasConfederationScope
-
-emptyDominion :: Dominion Void
-emptyDominion = dominion absurd (const Nothing) absurd
 
 -- | The confederation with no tagged components and an 'EmptyAtlas' result.
 emptyAtlasConfederation
@@ -406,27 +422,6 @@ mapAtlasConfederationComponent sourceWitness
         second
         (mapAtlasConfederationIndex sourceWitness first index))
       (mapAtlasConfederationComponent sourceWitness first index)
-
-unitDominion :: Dominion ()
-unitDominion =
-  dominion
-    (const 0)
-    (\valueRank -> if valueRank == 0 then Just () else Nothing)
-    (const ())
-
-sumDominions
-  :: Dominion left
-  -> Dominion right
-  -> Dominion (Either left right)
-sumDominions left right =
-  dominion sumRank sumUnrank (const ())
-  where
-    sumRank (Left value) = 2 * rank left value
-    sumRank (Right value) = 2 * rank right value + 1
-
-    sumUnrank valueRank
-      | even valueRank = Left <$> unrank left (valueRank `div` 2)
-      | otherwise = Right <$> unrank right (valueRank `div` 2)
 
 -- | Type-level names for the canonical confederation constructors.
 data SingletonAtlasConfederationScope atlasObject

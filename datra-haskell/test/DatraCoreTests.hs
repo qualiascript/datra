@@ -6,7 +6,6 @@
 
 module Main (main) where
 
-import Atlas.Witness (AtlasObjectEquality (..))
 import Atlas.Witness (atlasWitnessData, withAtlasWitnessData)
 import Atlas
 import qualified Atlas.Ownership as AtlasOwnership
@@ -70,6 +69,8 @@ import qualified PageElements.Structure as RawPageElement
 import qualified PageElements.TraceChain as TraceChain
 import Pagination
 import Numeric.Natural (Natural)
+import qualified OrdinalEnumeration as Enumeration
+import qualified OrdinalSequence as Sequence
 import OrderedAtlasTransposal
 import RankedDominionAtlas
 import StableAtlasTransversal
@@ -153,6 +154,7 @@ testTree =
         , testCase "coalition" testCoalition
         , testCase "coalition canonicalizes duplicate decoder codes" testCoalitionCanonicalCodes
         , testCase "domanial inclusion" testDomanialInclusion
+        , testCase "domanial inclusion retains the raw decoder" testDomanialDecoder
         , testCase "domanial inclusion rejects uncovered inverse" testDomanialInclusionUncoveredInverse
         ]
     , testGroup "properties"
@@ -543,6 +545,31 @@ testChainSum = do
     (all roundTrips (leftValues <> rightValues))
   assert "ordinal sum rejects its upper bound"
     (isNothing (chainIndex doubledSpine (chainOrderType doubledSpine)))
+  let order = chainOrderType doubledSpine
+      enumeration = Enumeration.ordinalEnumeration order
+      firstFour = take 4 (Enumeration.ordinalEnumerationPositions enumeration)
+      erased = Sequence.OrdinalSequence (chainOrderType spine) (fmap chainObjectAt . chainIndex spine)
+      tagged = fmap Left erased <> fmap Right erased
+      probes = firstFour <> [order, addOrdinals order (finiteOrdinal 1)]
+  assert "fair ranks interleave the two spines without changing their ordinal positions"
+    (firstFour == [finiteOrdinal 0, omega, finiteOrdinal 1, addOrdinals omega (finiteOrdinal 1)]
+      && map (Enumeration.enumerationRankOfOrdinal enumeration) firstFour
+        == map (Just . Enumeration.enumerationRank) [0 .. 3])
+  assert "tagging and appending the erased spines preserves checked sum lookup"
+    (Sequence.ordinalSequenceOrderType tagged == order
+      && all (\p -> Sequence.ordinalSequenceValueAt tagged p ==
+        fmap chainObjectAt (chainIndex doubledSpine p)) probes)
+  let zero = finiteOrdinal 0
+      alias = Sequence.OrdinalSequence zero (const (Just 42)) :: Sequence.OrdinalSequence Natural
+      prefix = Sequence.singletonOrdinalSequence 7
+      observe s = (Sequence.ordinalSequenceOrderType s, map (Sequence.ordinalSequenceValueAt s) probes)
+  assert "right identity on raw callbacks requires out-of-range failure"
+    (observe (erased <> mempty) == observe erased
+      && Sequence.ordinalSequenceValueAt alias zero == Just 42
+      && Sequence.ordinalSequenceValueAt (alias <> mempty) zero == Nothing)
+  assert "reassociation retains the final callback even beyond the transfinite boundary"
+    (observe ((prefix <> erased) <> alias) == observe (prefix <> (erased <> alias))
+      && Sequence.ordinalSequenceValueAt (prefix <> (erased <> alias)) omega == Just 42)
 
 halve :: Consolidation Natural Natural
 halve =
@@ -937,10 +964,21 @@ testOwnedTransposalElements = do
                 \_ source -> inspectInput (OwnedTransposal.ownedTransposalElementAt owner source)
             intermediate = (1, finiteOrdinal 1, (chainOrderType boolChain, finiteOrdinal 1))
             final = (2, finiteOrdinal 5, (chainOrderType spine, finiteOrdinal 5))
+            rawAt page position =
+              OwnedPageElement.withIndexedPageElement (atlasPageElements owner) page (finiteOrdinal position) $
+                \_ source -> OwnedTransposal.ownedTransposalElementRaw
+                  (OwnedTransposal.ownedTransposalElementAt owner source)
         assert "owning transposal retains the original intermediate chain and value"
           (at 1 1 == Just (intermediate, intermediate, True, True))
         assert "owning transposal normalizes padding and retains the actual final cell"
           (at 100 5 == Just (final, final, True, True))
+        case (rawAt 2 5, rawAt 100 5, rawAt 2 4, rawAt 1 1, rawAt 2 1) of
+          (Just x, Just padded, Just otherPosition, Just middle, Just lastPage) -> do
+            assert "transposal equality uses both normalized page and position"
+              (x == padded && x /= otherPosition && middle /= lastPage)
+            assert "transposal rendering uses the same normalized coordinates"
+              (show padded == "AtlasTransposalElement " <> show (2 :: Natural, finiteOrdinal 5))
+          _ -> fail "expected owning transposal samples"
   pagination (singletonFolio unitChain) $ \pages ->
     atlas pages (atlasDataAction (paginationPageElements pages) testAtlasDataAt testAtlasMapData)
       testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw $ \owner -> do
@@ -2542,6 +2580,9 @@ testDeepAtlasMerge =
                                   )
                   _ -> fail "test setup failed: expected deep Atlas merge cells"
 
+componentPrimitiveCount :: AtlasConfederationComponentHom -> Natural
+componentPrimitiveCount = foldAtlasConfederationComponentHom (const 0) (\_ _ _ -> 1) (+)
+
 testAtlasConfederation :: IO ()
 testAtlasConfederation =
   pagination (singletonFolio unitChain) $ \leftPagination ->
@@ -2572,14 +2613,8 @@ testAtlasConfederation =
                         singletonAtlasConfederationHom
                           rightAtlas rightAtlas identityStableAtlasTransversal
                       composedHom = primitiveHom Category.. primitiveHom
-                      componentCount :: Natural
                       componentCount =
-                        foldAtlasConfederationComponentHom
-                          (const 0)
-                          (\_ _ _ -> 1)
-                          (+)
-                          (mapAtlasConfederationComponent
-                            leftWitness composedHom ())
+                        componentPrimitiveCount (mapAtlasConfederationComponent leftWitness composedHom ())
                   assert "Atlas-confederation identity preserves tags"
                     (mapAtlasConfederationIndex leftWitness identityHom () == ())
                   atlasConfederationComponentHomStable
@@ -2636,14 +2671,35 @@ testAtlasConfederation =
                           atlasConfederationWitness associatedRight
                         (associatorHom, associatorInv) =
                           atlasAssociator leftAtom rightAtom leftAtom
-                    assert "the Atlas associator reassociates tags"
-                      ( mapAtlasConfederationIndex
-                          associatedLeftWitness associatorHom
-                          (Left (Right ())) == Right (Left ())
-                        && mapAtlasConfederationIndex
-                          associatedRightWitness associatorInv
-                          (Right (Left ())) == Left (Right ())
+                        leftRanks = atlasConfederationIndexDominion associatedLeft
+                        rightRanks = atlasConfederationIndexDominion associatedRight
+                        leftTags = [Left (Left ()), Left (Right ()), Right ()]
+                        rightTags = [Left (), Right (Left ()), Right (Right ())]
+                    assert "the associator preserves leaf occurrences across sparse ranks"
+                      ( map (mapAtlasConfederationIndex associatedLeftWitness associatorHom) leftTags == rightTags
+                        && map (mapAtlasConfederationIndex associatedRightWitness associatorInv) rightTags == leftTags
+                        && map (rank leftRanks) leftTags == [0, 2, 1]
+                        && map (rank rightRanks) rightTags == [0, 1, 3]
+                        && map (lookupRank rightRanks) [0, 1, 3] == map Just rightTags
+                        && lookupRank rightRanks 2 == Nothing
                       )
+                    let deep = atlasHorizontalSum associatedLeft rightAtom
+                        balanced = atlasHorizontalSum merged merged
+                    assert "equal leaf counts retain different merge depths"
+                      ( atlasMergePresentationSize (atlasConfederationPresentation deep) == 4
+                        && atlasMergePresentationSize (atlasConfederationPresentation balanced) == 4
+                        && withAtlasConfederationResultingAtlas deep atlasCardinality == 4
+                        && forgetAtlasConfederationTags balanced atlasCardinality == 3
+                      )
+                    let duplicateCodes = dominion (const 0) (const (Just ())) (const ())
+                    atlasConfederation duplicateCodes (atlasConfederationComponent leftAtom)
+                      (atlasConfederationPresentation leftAtom) $ \aliased -> do
+                        let codes = atlasConfederationIndexDominion (atlasHorizontalSum aliased rightAtom)
+                        assert "checked merge lookup rejects a child decoder's off-image alias"
+                          ( unrank codes 2 == Just (Left ())
+                            && lookupRank codes 2 == Nothing
+                            && lookupRank codes 0 == Just (Left ())
+                          )
                     let leftUnitSource =
                           atlasHorizontalSum emptyAtlasConfederation leftAtom
                         rightUnitSource =
@@ -2677,6 +2733,10 @@ testAtlasConfederation =
                     forgetAtlasConfederationTags empty $ \result ->
                         assert "the empty presentation evaluates to an Atlas"
                           (atlasCardinality result == 1)
+                    let doubled = atlasHorizontalSum empty empty
+                    assert "merging two empty families retains a second page despite having no tags"
+                      (atlasMergePresentationSize (atlasConfederationPresentation doubled) == 0
+                        && forgetAtlasConfederationTags doubled atlasCardinality == 2)
 
 testAtlasFederation :: IO ()
 testAtlasFederation = do
@@ -2757,6 +2817,10 @@ testTotalAtlasMap =
               (atlasMapAcceptsDatum valueMap extent (TestCellData 7)
                 && not (atlasMapAcceptsDatum valueMap extent (TestCellData 8)))
 
+representedIdentity :: AtlasMap object -> RestrictedStableConfederalDataValue (EmbeddedAtlasMap object) object
+representedIdentity valueMap =
+  restrictedStableConfederalDataValue (atlasMapAtlas valueMap) identityAtlasConfederationHom
+
 testAtlasMap :: IO ()
 testAtlasMap =
   pagination (singletonFolio unitChain) $ \valuePagination ->
@@ -2778,6 +2842,14 @@ testAtlasMap =
                   ()
             identityMapHom = identityAtlasMapHom
         in withAtlasMapExtent valueMap $ \_ extent extentDominion covers -> do
+          let represented = restrictStableConfederalDataToStableAtlases (embedAtlasMap valueMap)
+              original = representedIdentity valueMap
+              step = mapStableDataTransversal represented identityStableAtlasTransversal
+              singleton = atlasConfederationWitness (singletonAtlasConfederation valueAtlas)
+              count value = withRestrictedStableConfederalDataValue value $ \_ arrow ->
+                componentPrimitiveCount (mapAtlasConfederationComponent singleton arrow ())
+          assert "singleton restriction exposes each primitive identity in the stored tree"
+            (map count [original, step original, step (step original)] == [0, 1, 2])
           withAtlasCoveredPageElement (covers (TestCellData 7)) $ \coveredElement datum ->
             assert "Atlas maps cover every extent datum"
               ( pageElementPage coveredElement == 0
@@ -4391,6 +4463,36 @@ testCoalition =
                 , (doublingStable Category.. stable, doublingStable)
                 ]
 
+withFirstCellAt
+  :: Atlas owner scope d origin final -> Natural
+  -> (forall object. PageElement scope object -> IO ()) -> IO ()
+withFirstCellAt valueAtlas page useCell =
+  case pageElementIndex (atlasPageElements valueAtlas) page (finiteOrdinal 0) of
+    Nothing -> fail "Domanial Inclusion lost a padded occurrence"
+    Just index -> withPageElement (pageElement index) useCell
+
+testDomanialDecoder :: IO ()
+testDomanialDecoder =
+  withDominionAtlas sparse $ \owner -> do
+    let included = dominionAtlas owner
+    mapM_ (\page ->
+      withFirstCellAt included page $ \occurrence -> do
+        let cell = atlasDataAt included occurrence
+        mapM_ (\code -> do
+          assert "the allocated cell preserves every raw decoder result and its rank"
+            (fmap (\datum -> (dominionCellDataValue datum, rank cell datum)) (unrank cell code)
+              == fmap (\value -> (value, rank sparse value)) (unrank sparse code))
+          assert "checked lookup alone filters an off-image candidate"
+            (fmap dominionCellDataValue (lookupRank cell code) == lookupRank sparse code))
+          [6, 7, 9])
+      [0, 7]
+  where
+    sparse :: Dominion Natural
+    sparse = dominion (* 2) decode (const ())
+    decode 7 = Just 42
+    decode n | even n = Just (n `div` 2)
+             | otherwise = Nothing
+
 testDomanialInclusion :: IO ()
 testDomanialInclusion =
   withDominionAtlas (dominion id Just (const ())) $ \naturals -> do
@@ -4414,21 +4516,19 @@ testDomanialInclusion =
     coaDomIncIsoRightInverse naturals 7 `seq` pure ()
 
   mapM_ (\page ->
-    case pageElementIndex (atlasPageElements included) page (finiteOrdinal 0) of
-      Nothing -> fail "Domanial Inclusion lost a padded occurrence"
-      Just index -> withPageElement (pageElement index) $ \occurrence ->
-        case unrank (atlasDataAt included occurrence) 7 of
-          Nothing -> fail "Domanial Inclusion lost a padded datum"
-          Just datum -> do
-            let witness = atlasMapCoversDatum (dominionAtlasMap naturals) occurrence datum
-            assert "one-page coverage validates the original padded occurrence"
-              ( pageElementPage occurrence == page
-                && coverageWitnessValid included witness
-                && coverageWitnessCovers included occurrence datum witness
-              )
-            withAtlasCoverageWitness included witness $ \region regionDatum ->
-              assert "one-page coverage retains the datum in its actual final region"
-                (pageElementPage region == 0 && dominionCellDataValue regionDatum == 7))
+    withFirstCellAt included page $ \occurrence ->
+      case unrank (atlasDataAt included occurrence) 7 of
+        Nothing -> fail "Domanial Inclusion lost a padded datum"
+        Just datum -> do
+          let witness = atlasMapCoversDatum (dominionAtlasMap naturals) occurrence datum
+          assert "one-page coverage validates the original padded occurrence"
+            ( pageElementPage occurrence == page
+              && coverageWitnessValid included witness
+              && coverageWitnessCovers included occurrence datum witness
+            )
+          withAtlasCoverageWitness included witness $ \region regionDatum ->
+            assert "one-page coverage retains the datum in its actual final region"
+              (pageElementPage region == 0 && dominionCellDataValue regionDatum == 7))
     [0, 1, 7]
 
   let includedIdentity =
@@ -4494,10 +4594,12 @@ testDomanialInclusion =
               let backward _ = Just . dominionCellDataValue
               domIncCoaHomEquivLeftInverseCanonical naturals includedWitness includedIdentity
                 backward (\_ _ -> ()) mappedSeven `seq` pure ()
-              domIncCoaHomEquivLeftInverse naturals includedWitness includedIdentity
-                backward (\_ _ -> ()) 7 mappedSeven `seq`
-                domIncCoaHomEquivRightInverse naturals includedWitness adjointArrow
-                  backward (\_ _ -> ()) 7 mappedSeven `seq` pure ()
+              case dominionAdjunction of
+                (leftLaw, rightLaw, _, _) ->
+                  leftLaw naturals includedWitness includedIdentity
+                    backward (\_ _ -> ()) 7 mappedSeven `seq`
+                  rightLaw naturals includedWitness adjointArrow
+                    backward (\_ _ -> ()) 7 mappedSeven `seq` pure ()
 
   let double =
         domanialInsertion
@@ -4562,11 +4664,12 @@ testDomanialInclusion =
             second = dominionMap naturals naturals increment
             composed = domIncCoaHomEquivTo naturals includedWitness
               (composeStableAtlasTransversals second first)
-        domIncCoaHomEquivNaturalityLeft naturals naturals included
-          permissiveDouble second 7 rawSeven `seq`
-          domIncCoaHomEquivNaturalityRight naturals included included first second 7 rawSeven `seq`
-          domanialInclusionFunctorComposition naturals naturals naturals
-            permissiveDouble increment 7 rawSeven `seq` pure ()
+        case dominionLemma of
+          (_, _, leftLaw, rightLaw) ->
+            leftLaw naturals naturals included permissiveDouble second 7 rawSeven `seq`
+            rightLaw naturals included included first second 7 rawSeven `seq` pure ()
+        domanialInclusionFunctorComposition naturals naturals naturals
+          permissiveDouble increment 7 rawSeven `seq` pure ()
         assert "the composed hom inverse runs both callbacks on the original raw target"
           (preimage composed rawSeven == Just 3)
         let rawIdentity = stableCoalitionRawPreimage identityStableAtlasTransversal rawSeven

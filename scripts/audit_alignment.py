@@ -6,12 +6,14 @@ driver remains the authority for dependency fingerprints and proof status.
 """
 
 import argparse
-from collections import defaultdict
+from collections import Counter, defaultdict, deque
 import json
 import re
 
 from check_alignment import MANIFEST, ROOT, declarations
 from check_liquid_modules import HASKELL, source_modules
+
+PLAN = HASKELL / "temp-docs/LEAN_LIQUIDHASKELL_ALIGNMENT_PLAN.md"
 
 
 def exposed_modules():
@@ -52,6 +54,65 @@ def references(source, names):
             yield number, section, code
 
 
+def contracts(source, names):
+    """Follow local refinement aliases so a law bundle exposes its equations."""
+    specs = list(re.finditer(
+        r"\{-@\s*(?:(?:type|predicate)\s+([\w']+)|([\w']+)\s*::).*?@-\}", source, re.S))
+    aliases = {spec[1]: spec[0] for spec in specs if spec[1]}
+    pending = deque(spec[0] for spec in specs if (spec[1] or spec[2]) in names)
+    emitted = set()
+    while pending:
+        spec = pending.popleft()
+        if spec in emitted:
+            continue
+        emitted.add(spec)
+        yield spec
+        for token in re.findall(r"[\w']+", spec):
+            if token in aliases and aliases[token] not in emitted:
+                pending.append(aliases[token])
+
+
+def remaining_rows(entries, plan):
+    """Compare the audit table with unfinished declarations without running a compiler."""
+    unfinished = {entry["module"]: ROOT / entry["haskell_file"] for entry in entries
+                  if entry["coverage"] != "aligned"}
+    section = plan.partition("\n## Remaining module audit\n")[2].split("\n## ", 1)[0]
+    rows = re.findall(r"^\| \[([\w.]+)\]\(([^)]+)\) \| ([PCR](?: \+ M)?) \|", section, re.M)
+    actual = Counter(name for name, _, _ in rows)
+    problems = []
+    for name in sorted(unfinished.keys() - actual.keys()):
+        problems.append(f"missing row: {name}")
+    for name, count in actual.items():
+        if name not in unfinished:
+            problems.append(f"unexpected row: {name}")
+        if count > 1:
+            problems.append(f"duplicate row: {name}")
+    for name, link, _ in rows:
+        if name in unfinished and (PLAN.parent / link).resolve() != unfinished[name].resolve():
+            problems.append(f"source link differs: {name}")
+    return unfinished.keys(), Counter(kind for _, _, kind in rows), problems
+
+
+def report_remaining(entries, roots):
+    unfinished, categories, problems = remaining_rows(entries, PLAN.read_text())
+    coverage = Counter(entry["coverage"] for entry in entries)
+    print(f"{len(entries)} modules, {len(unfinished)} unfinished, " +
+          ", ".join(f"{count} {kind}" for kind, count in sorted(coverage.items())))
+    print("Plan rows: " + ", ".join(f"{count} {kind}" for kind, count in sorted(categories.items())))
+    if roots:
+        modules = source_modules()
+        for root in roots:
+            selected = [name for name in modules if name == root or name.startswith(root + ".")]
+            if not selected:
+                problems.append(f"unknown module: {root}")
+                continue
+            affected = dependents(modules, selected) & unfinished
+            print(f"{root}: {len(affected)} other unfinished dependents")
+    for problem in problems:
+        print(problem)
+    return int(bool(problems))
+
+
 def refresh_inventory(manifest, selected):
     """Update only declaration lists. Coverage and theorem claims need review."""
     entries = {entry["module"]: entry for entry in manifest["modules"]}
@@ -73,13 +134,21 @@ def refresh_inventory(manifest, selected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("names", nargs="*", help="Haskell identifiers, including constructors")
+    parser.add_argument("--remaining", action="store_true",
+                        help="compare the plan rows and source links with unfinished modules, "
+                             "optionally count their dependencies on each --module")
     parser.add_argument("--refresh-inventory", nargs="+", metavar="MODULE",
                         help="refresh declaration lists for the named unfinished modules")
-    parser.add_argument("--contracts", action="store_true", help="print full LiquidHaskell contracts")
+    parser.add_argument("--contracts", action="store_true",
+                        help="print LiquidHaskell contracts and referenced local aliases and predicates")
     parser.add_argument("--affected", action="store_true", help="list downstream inventoried modules")
     parser.add_argument("--module", action="append", help="restrict references to this module or prefix")
     args = parser.parse_args()
     manifest = json.loads(MANIFEST.read_text())
+    if args.remaining:
+        if args.names or args.refresh_inventory or args.contracts or args.affected:
+            parser.error("use --remaining alone or with --module")
+        raise SystemExit(report_remaining(manifest["modules"], args.module))
     if args.refresh_inventory:
         if args.names or args.module or args.contracts or args.affected:
             parser.error("use --refresh-inventory separately from reference searches")
@@ -105,9 +174,9 @@ def main():
             if re.search(r"^(?:(?:data|newtype|type|class)\s+)?" + re.escape(name)
                          + r"(?:\s*::|\s+[^\n]*=|\s+[^\n]*where)", source, re.M):
                 definitions.add(module)
-            if args.contracts:
-                for spec in re.finditer(r"\{-@\s*" + re.escape(name) + r"\s*::.*?@-\}", source, re.S):
-                    print(spec[0])
+        if args.contracts:
+            for spec in contracts(source, args.names):
+                print(spec)
     for theorem in manifest["theorems"]:
         if theorem["haskell_declaration"] in args.names:
             print(f"{theorem['id']}  {theorem['lean_namespace']}.{theorem['lean_declaration']}")
