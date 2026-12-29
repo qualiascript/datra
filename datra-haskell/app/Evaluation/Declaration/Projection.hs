@@ -33,15 +33,14 @@ import Evaluation.Scope.Lookup (selectDeclarationMemberInGroup)
 -- without forcing the group's entries spine (essential for cyclic @this@ knots).
 captureDeclarationFamily :: EvalM (DeclarationGroup -> DependentDeclarationFamily)
 captureDeclarationFamily = do
-  selectMemberM <- captureEval (\(decl, adm, name) ->
-    selectDependentDeclarationMember decl adm name)
+  selectMemberM <- captureSelectMember
   projectEntry <- captureDeclarationProjections
   let buildFamily group = declarationGroupFamily group namespace enumeration
         where
           entries = declarationGroupEntries group
           namespace = namedNamespaceFromSelector (declarationGroupSkeletonLang group) selectMember
           selectMember name = fmap snd <$> selectDeclarationMemberInGroup
-            (\declaration admitted -> selectMemberM (declaration, admitted, name))
+            (\decl adm -> selectMemberM decl adm name)
             name
             group
           enumeration = combineDeclarationFamilyEnumerations

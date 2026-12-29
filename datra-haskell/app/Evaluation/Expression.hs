@@ -182,9 +182,6 @@ evalExpressionM expressionValue = do
         if scopedDeclarationHasNoCaptures declaration
           then Just (scopedDeclarationOccurrence declaration)
           else Nothing
-      captureSelectMember = do
-        selectM <- captureEval (\(decl, adm, name) -> selectDependentDeclarationMember decl adm name)
-        pure (\d a n -> selectM (d, a, n))
       constructFunction fnIdentity sigPair prepared block = do
         selectMember <- captureSelectMember
         withEvalIdentity fnIdentity $

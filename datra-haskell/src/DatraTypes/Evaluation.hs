@@ -9,7 +9,9 @@ module DatraTypes.Evaluation
   , askScope
   , askIdentity
   , askOwner
-  , askResolving
+  , askDeclarationSeed
+  , isResolvingHeadM
+  , isUnseededEval
   , evalExpression
   , evalPreservingOwner
   , admitBlockFrameM
@@ -26,13 +28,6 @@ module DatraTypes.Evaluation
   , captureEval
   , captureInterpreter
   , tieEvalKnot
-  , ResolutionStack
-  , emptyResolutionStack
-  , nullResolutionStack
-  , withDeclarationSeed
-  , withDeclarationHeadResolution
-  , declarationOccurrenceSeed
-  , isResolvingDeclarationHead
   , SyntaxEvaluator
   , makeSyntaxEvaluator
   , observeSyntaxExpression
@@ -126,8 +121,16 @@ askIdentity = EvalM (asks evalIdentity)
 askOwner :: EvalM (Maybe ScopedDependentDeclaration)
 askOwner = EvalM (asks evalOwner)
 
-askResolving :: EvalM ResolutionStack
-askResolving = EvalM (asks evalResolving)
+askDeclarationSeed
+  :: DeclarationOccurrence
+  -> EvalM (Maybe (Either InterpretingError InterpretedValue))
+askDeclarationSeed occ = EvalM (asks (declarationOccurrenceSeed occ . evalResolving))
+
+isResolvingHeadM :: DeclarationOccurrence -> EvalM Bool
+isResolvingHeadM occ = EvalM (asks (isResolvingDeclarationHead occ . evalResolving))
+
+isUnseededEval :: EvalM Bool
+isUnseededEval = EvalM (asks (nullResolutionStack . evalResolving))
 
 -- | Evaluate an expression in the current context, unconditionally clearing
 -- 'evalOwner' so non-transparent sub-expressions cannot inherit an enclosing
