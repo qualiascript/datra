@@ -20,9 +20,9 @@ import Data.Either (partitionEithers)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (isNothing, mapMaybe)
 import DatraLanguage.AST
-  ( BranchIndex, DeclarationBranchReference, DependentDeclaration
+  ( BranchIndex, DeclarationBranchReference
   , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation
-  , attachedFunctionSignature, dependentDeclarationValue
+  , attachedFunctionSignature
   )
 import DatraTypes.Strings qualified as Strings
 import DatraLanguage.Scoping (declarationCaptureHeads)
@@ -58,8 +58,20 @@ import DatraTypes.Evaluation
   , withFreshResolution
   )
 import DatraTypes.Scope
+  ( BlockDeclarationModifiers (..)
+  , BlockEntry
+  , DependentDeclarationBinding
+  , Scope
+  , ScopedDependentDeclaration
+  , ShadowingProtection (..)
+  , foldBlockEntry
+  , scopedDeclarationOccurrence
+  , scopeActivation
+  )
+import DatraTypes.Scope.Internal
   ( DependentDeclarationBinding (..)
-  , DependentDeclarationImplementation (..), Scope, ScopedDependentDeclaration (..), scopeActivation )
+  , ScopedDependentDeclaration (scopedDeclarationBinding)
+  )
 import Evaluation.Closure.Resolver (scopeClosureResolver)
 import Evaluation.Declaration.Admission (admitSingleDeclaration)
 import Evaluation.Declaration.Branch
@@ -85,16 +97,22 @@ import Evaluation.Scope
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationBranchValue
+  , scopedDependentDeclarationEntry
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationFamilyScope
-  , scopedDependentDeclarationImplementation
+  , scopedDependentDeclarationHead
+  , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
-  , scopedDependentDeclarationValue
   , scopedIdentifierBranches
   )
 import Evaluation.Scope.Contextual (evaluateContextualBinding, extendContextualScope)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
-import Evaluation.Scope.Lookup (SelectMember, selectForwardedDeclarationSyntax, selectLexicalDeclaration)
+import Evaluation.Scope.Lookup
+  ( MemberDemand (..)
+  , SelectMember
+  , selectForwardedDeclarationSyntax
+  , selectLexicalDeclaration
+  )
 import Evaluation.Scope.Protection (runProtected2WithContract)
 import StringInterpolation (CaptureSlot)
 
@@ -108,10 +126,15 @@ declarationIdentities scoped =
 
 -- | Evaluate a selected declaration with its prepared bindings. Its body and
 -- any callable it returns use the same lexical invocation scope.
+-- When @MemberDemand@ is 'DemandProtectionAnnotation' and the declaration
+-- carries an explicit @def@ type annotation, only the annotation is demanded
+-- (without forcing the implementation).
 evaluateDeclarationPayload
   :: EvaluationIdentity
+  -> MemberDemand
   -> ScopedDependentDeclaration
   -> Scope
+  -> Maybe Expression
   -> Expression
   -> [PreparedDependentSlot]
   -> [InterpretedValue]
@@ -119,14 +142,29 @@ evaluateDeclarationPayload
   -> [DependentDeclarationBinding]
   -> CompiledTemplateResult InterpretedValue
   -> EvalM InterpretedValue
-evaluateDeclarationPayload applyId scoped captured implementation
-    captures values bindings syntaxBindings template = do
-  implementationValue <- evaluateDeclarationDefinitionActive scoped implementationScope implementation
-  payload <- if null captures
-    then pure implementationValue
-    else liftEitherEval (applyDeclarationCallableToValues applyId implementationScope implementationValue values)
-  pure (withFunctionSyntax template payload)
+evaluateDeclarationPayload applyId demand scoped captured maybeAnnotation implementation
+    captures values bindings syntaxBindings template =
+  case (demand, maybeAnnotation) of
+    (DemandProtectionAnnotation, Just annExpr) ->
+      evaluateAnnotation annExpr
+    _ -> do
+      implementationValue <- evaluateDeclarationDefinitionActive scoped implementationScope implementation
+      payload <- if null captures
+        then pure implementationValue
+        else liftEitherEval (applyDeclarationCallableToValues applyId implementationScope implementationValue values)
+      case maybeAnnotation of
+        Just annExpr -> do
+          annVal <- evaluateAnnotation annExpr
+          liftEitherEval (requireValueSubfederation payload annVal)
+        Nothing -> pure ()
+      pure (withFunctionSyntax template payload)
   where
+    (_, defId, _, _) = declarationIdentities scoped
+    annId :& _ = forkIdentities defId
+    evaluateAnnotation annExpr = do
+      annVal <- inEvalContext annId implementationScope (evalExpression annExpr)
+      liftEitherEval (requireNonSingletonTypeAnnotation annVal)
+      pure annVal
     implementationScope = extendDependentDeclarations
       ([bindParameterSlot (matchedBindingName binding) (matchedBindingValue binding) | binding <- bindings]
         <> syntaxBindings)
@@ -276,19 +314,16 @@ withDeclarationProvisionalSeedM
   -> EvalM a
   -> EvalM a
 withDeclarationProvisionalSeedM scoped action =
-  case scopedDependentDeclarationValue scoped of
+  case scopedDependentDeclarationImpl scoped of
     Nothing -> action
-    Just declaration ->
-      case dependentDeclarationValue declaration of
-        Nothing -> action
-        Just implementation ->
-          let captured = scopedDependentDeclarationScope scoped
-              (_, _, seedId, _) = declarationIdentities scoped
-              body = provisionalDeclarationBody implementation
-              seedAction =
-                evaluateDeclarationDefinitionActive scoped captured body
-                  >>= inEvalContext seedId captured . seedCallableValue UncheckedBlockFrame
-          in withDeclarationHeadResolutionM (scopedDeclarationOccurrence scoped) seedAction action
+    Just implementation ->
+      let captured = scopedDependentDeclarationScope scoped
+          (_, _, seedId, _) = declarationIdentities scoped
+          body = provisionalDeclarationBody implementation
+          seedAction =
+            evaluateDeclarationDefinitionActive scoped captured body
+              >>= inEvalContext seedId captured . seedCallableValue UncheckedBlockFrame
+      in withDeclarationHeadResolutionM (scopedDeclarationOccurrence scoped) seedAction action
 
 provisionalDeclarationBody :: Expression -> Expression
 provisionalDeclarationBody implementation = case implementation of
@@ -338,20 +373,25 @@ requireDeclarationCanonicalEvidence scoped admitted = do
       evidence <- liftEitherEval (admitSingleDeclaration evalSchema scoped)
       buildDeclarationCanonicalEvidence scoped evidence
 
+entryProtectionAnnotation :: BlockEntry Expression -> Maybe Expression
+entryProtectionAnnotation = foldBlockEntry $ \_ mods _ -> case declProtection mods of
+  ProtectedDeclaration ann -> ann
+  UnprotectedDeclaration -> Nothing
+
 evaluateSourceWitnessPayload
-  :: ScopedDependentDeclaration
-  -> DependentDeclaration Expression
+  :: MemberDemand
+  -> ScopedDependentDeclaration
+  -> Maybe Expression
+  -> Expression
   -> PreparedDependentDeclaration
   -> [InterpretedValue]
   -> EvalM InterpretedValue
-evaluateSourceWitnessPayload scoped declaration branch values = do
+evaluateSourceWitnessPayload demand scoped maybeAnnotation implementation branch values = do
   let captures = preparedDeclarationCaptures branch
       template = preparedDeclarationTemplate branch
-  implementation <- liftEitherEval $ maybe (Left OperationHasNoEffect) Right
-    (dependentDeclarationValue declaration)
   prepared <- liftEitherEval (prepareDependentSlotWitnesses captures values)
   evaluateDependentDeclarationPayload
-    scoped (scopedDependentDeclarationScope scoped) implementation captures
+    demand scoped (scopedDependentDeclarationScope scoped) maybeAnnotation implementation captures
     (preparedDependentSlotValues prepared)
     (preparedDependentSlotBindings prepared) [] template
 
@@ -366,10 +406,13 @@ evaluateCanonicalWitnessPayload scoped (DeclarationSourceWitness _ branch values
           (_, _, _, applyId) = declarationIdentities scoped
       in liftEitherEval (applyDeclarationCallableToValues applyId captured payload values)
     Just _ -> throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-    Nothing -> case scopedDependentDeclarationValue scoped of
+    Nothing -> case scopedDependentDeclarationEntry scoped of
       Nothing -> throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-      Just declaration ->
-        evaluateSourceWitnessPayload scoped declaration branch values
+      Just entry ->
+        foldBlockEntry
+          (\_ _ impl -> evaluateSourceWitnessPayload DemandMemberValue scoped
+            (entryProtectionAnnotation entry) impl branch values)
+          entry
 
 -- | Single authority wrapping evaluated @val@ results with their canonical
 -- witness and presentation after demanding the declaration's lazy proof.
@@ -513,16 +556,18 @@ selectedDeclarationBranchValue absentScope reference selected prepared remaining
       admitted = scopedDependentDeclarationBranchEvidence selected
       branchOrdinal =
         dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue selected)
-  case scopedDependentDeclarationValue scoped of
-    Just declaration
-      | Just implementation <- dependentDeclarationValue declaration ->
+  case scopedDependentDeclarationEntry scoped of
+    Just entry ->
+      foldBlockEntry
+        (\_ _ implementation ->
           evaluatePreparedSourceBranch scoped admitted absentScope branchOrdinal
+            (entryProtectionAnnotation entry)
             implementation
             (DeclarationBranchApplication reference [])
             prepared
             remainingSlots
-            syntaxBindings
-    Just _ -> throwEval OperationHasNoEffect
+            syntaxBindings)
+        entry
     Nothing -> do
       implementation <- liftEitherEval $
         maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
@@ -537,6 +582,7 @@ evaluatePreparedSourceBranch
   -> Maybe DeclarationNameEvidence
   -> Scope
   -> BranchIndex
+  -> Maybe Expression
   -> Expression
   -> Expression
   -> PreparedDependentDeclaration
@@ -544,16 +590,16 @@ evaluatePreparedSourceBranch
   -> [DependentDeclarationBinding]
   -> EvalM InterpretedValue
 evaluatePreparedSourceBranch scoped admitted absentScope branchOrdinal
-    implementation source prepared remainingSlots syntaxBindings =
+    maybeAnnotation implementation source prepared remainingSlots syntaxBindings =
   case (prepared, remainingSlots) of
     (_, []) -> do
-      raw <- evaluateDependentDeclarationPayload scoped absentScope
-        implementation [] [] [] syntaxBindings (preparedDeclarationTemplate prepared)
+      raw <- evaluateDependentDeclarationPayload DemandMemberValue scoped absentScope
+        maybeAnnotation implementation [] [] [] syntaxBindings (preparedDeclarationTemplate prepared)
       attachCanonicalWitness scoped admitted
         (DeclarationSourceWitness branchOrdinal prepared []) raw
     (ParameterizedDeclarationBranch _ template, first : rest) ->
       makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
-        implementation source (ParameterizedDeclarationBranch (first :| rest) template) syntaxBindings
+        maybeAnnotation implementation source (ParameterizedDeclarationBranch (first :| rest) template) syntaxBindings
     (LiteralDeclarationBranch _, _) -> throwEval (OverloadError OverloadNoMatch)
 
 evaluatePreparedValueBranch
@@ -575,13 +621,14 @@ makeDeclarationFamilyFunction
   -> Maybe DeclarationNameEvidence
   -> Scope
   -> BranchIndex
+  -> Maybe Expression
   -> Expression
   -> Expression
   -> PreparedDependentDeclaration
   -> [DependentDeclarationBinding]
   -> EvalM InterpretedValue
 makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
-    implementation source branch syntaxBindings = do
+    maybeAnnotation implementation source branch syntaxBindings = do
   let captures = preparedDeclarationCaptures branch
       schema = preparedDependentSlotsArgumentSchema captures
       template = preparedDeclarationTemplate branch
@@ -601,8 +648,8 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
       Right
       (functionPreparedSlotValues prepared)
     raw <- evaluateDependentDeclarationPayload
-      scoped absentScope
-      implementation
+      DemandMemberValue scoped absentScope
+      maybeAnnotation implementation
       captures slotValues (matchedNamedBindings (functionPreparedBindings prepared)) syntaxBindings template
     let rawValues = zipWith unwrapSlot captures slotValues
         witness = DeclarationSourceWitness branchOrdinal branch rawValues
@@ -624,27 +671,32 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
       lazyInverse))
 
 selectEvaluatedDeclarationMember
-  :: ScopedDependentDeclaration
+  :: MemberDemand
+  -> ScopedDependentDeclaration
+  -> Maybe InterpretedValue
   -> EvaluatedDependentDeclarationImplementation
   -> Maybe DeclarationNameEvidence
   -> String
   -> EvalM (Maybe LazyMember)
-selectEvaluatedDeclarationMember scoped implementation admitted name = do
+selectEvaluatedDeclarationMember demand scoped maybeAnnVal implementation admitted name = do
   selected <- selectDeclarationName admitted scoped name
   case selected of
     Nothing -> pure Nothing
     Just witness -> Just . lazyMember <$> deferEval (concreteMember witness)
   where
     concreteMember witness@(DeclarationSourceWitness _ branch values) =
-      case (implementation, values) of
-        (InterpretedDependentDeclarationValue payload, _) -> do
-          let captured = scopedDependentDeclarationScope scoped
-              (_, _, _, applyId) = declarationIdentities scoped
-          result <- liftEitherEval (applyDeclarationCallableToValues applyId captured payload values)
-          NamedMember name <$> attachCanonicalWitness scoped admitted witness result
-        (_, []) ->
-          pure (NamedMember name (preparedDeclarationValue branch implementation))
-        _ -> throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+      case (demand, maybeAnnVal) of
+        (DemandProtectionAnnotation, Just annVal) ->
+          pure (NamedMember name annVal)
+        _ -> case (implementation, values) of
+          (InterpretedDependentDeclarationValue payload, _) -> do
+            let captured = scopedDependentDeclarationScope scoped
+                (_, _, _, applyId) = declarationIdentities scoped
+            result <- liftEitherEval (applyDeclarationCallableToValues applyId captured payload values)
+            NamedMember name <$> attachCanonicalWitness scoped admitted witness result
+          (_, []) ->
+            pure (NamedMember name (preparedDeclarationValue branch implementation))
+          _ -> throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 -- | Demand a 0-capture singleton literal declaration directly at an explicit
 -- runtime boundary (such as module preparation) without string re-lookup.
@@ -660,61 +712,72 @@ evaluateSingletonDeclarationValue scoped admitted
           Just cached -> liftEitherEval cached
           Nothing -> prepareDependentDeclarationBranch scoped branch
         case prepared of
-          LiteralDeclarationBranch _ -> case scopedDependentDeclarationImplementation scoped of
-            BoundEvaluatedValue _ value -> pure (Just value)
-            ContextualBinding _ target chain -> Just <$> liftEitherEval (evaluateContextualBinding target chain)
-            _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
-              Just implementation ->
-                Just <$> evaluatePreparedValueBranch scoped admitted zeroSlot prepared implementation
-              Nothing -> case scopedDependentDeclarationValue scoped of
-                Just declaration
-                  | Just implementation <- dependentDeclarationValue declaration ->
-                      Just <$> evaluatePreparedSourceBranch scoped admitted
-                        (scopedDependentDeclarationScope scoped) zeroSlot
-                        implementation
-                        (DeclarationExpression declaration)
-                        prepared [] []
-                _ -> pure Nothing
+          LiteralDeclarationBranch _ -> case scopedDeclarationBinding scoped of
+            BoundParameterBinding _ _ value -> pure (Just value)
+            ContextualDeclarationBinding _ target chain ->
+              Just <$> liftEitherEval (evaluateContextualBinding target chain)
+            EvaluatedDeclarationBinding _ _ implementation ->
+              Just <$> evaluatePreparedValueBranch scoped admitted zeroSlot prepared implementation
+            SourceDeclarationBinding entry ->
+              foldBlockEntry
+                (\headExpr _ implementation ->
+                  Just <$> evaluatePreparedSourceBranch scoped admitted
+                    (scopedDependentDeclarationScope scoped) zeroSlot
+                    (entryProtectionAnnotation entry)
+                    implementation
+                    headExpr
+                    prepared [] [])
+                entry
+            BoundSyntaxBinding writtenHead _ capturedSyntax implementation ->
+              Just <$> evaluatePreparedSourceBranch scoped admitted
+                capturedSyntax zeroSlot Nothing implementation
+                (maybe (AtlasMap []) id writtenHead)
+                prepared [] []
+            CapturePlaceholderBinding {} -> pure Nothing
           ParameterizedDeclarationBranch {} -> pure Nothing
       _ -> pure Nothing
 
 -- | Prepare a name match and retain its payload computation until the caller
 -- has resolved competing declarations.
 selectDependentDeclarationMember
-  :: ScopedDependentDeclaration
+  :: MemberDemand
+  -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
   -> String
   -> EvalM (Maybe LazyMember)
-selectDependentDeclarationMember scoped admitted name =
-  case scopedDependentDeclarationImplementation scoped of
-    BoundEvaluatedValue names value ->
-      pure (if identifierMember name names then Just (lazyMember (Right (NamedMember name value))) else Nothing)
-    ContextualBinding role target chain ->
+selectDependentDeclarationMember demand scoped admitted name =
+  case scopedDeclarationBinding scoped of
+    BoundParameterBinding _ binder value ->
+      pure (if identifierMember name (binderNameLanguage binder)
+        then Just (lazyMember (Right (NamedMember name value)))
+        else Nothing)
+    ContextualDeclarationBinding role target chain ->
       pure $ if name == contextualTargetName role target
         then Just (lazyMember (NamedMember name <$> evaluateContextualBinding target chain))
         else Nothing
-    BoundDeclarationSyntax names capturedSyntax implementation ->
+    BoundSyntaxBinding _ binder capturedSyntax implementation ->
       let (_, defId, _, _) = declarationIdentities scoped
-      in if identifierMember name names
+      in if identifierMember name (binderNameLanguage binder)
           then Just . lazyMember <$> deferEval
             (NamedMember name <$> inEvalContext defId capturedSyntax (evalExpression implementation))
           else pure Nothing
-    _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
-      Just implementation ->
-        selectEvaluatedDeclarationMember scoped implementation admitted name
-      Nothing -> case scopedDependentDeclarationValue scoped of
+    EvaluatedDeclarationBinding _ mods implementation ->
+      let maybeAnn = case declProtection mods of
+            ProtectedDeclaration ann -> ann
+            UnprotectedDeclaration -> Nothing
+      in selectEvaluatedDeclarationMember demand scoped maybeAnn implementation admitted name
+    SourceDeclarationBinding entry -> do
+      selected <- selectDeclarationName admitted scoped name
+      case selected of
         Nothing -> pure Nothing
-        Just declaration -> do
-          selected <- selectDeclarationName admitted scoped name
-          case selected of
-            Nothing -> pure Nothing
-            Just witness -> Just . lazyMember <$> deferEval
-              (evaluateDependentDeclarationMember scoped admitted declaration witness name)
+        Just witness -> Just . lazyMember <$> deferEval
+          (evaluateDependentDeclarationMember demand scoped entry witness name)
+    CapturePlaceholderBinding {} -> pure Nothing
 
 captureSelectMember :: EvalM SelectMember
 captureSelectMember = do
-  selectM <- captureEval (\(decl, adm, name) -> selectDependentDeclarationMember decl adm name)
-  pure (\d a n -> selectM (d, a, n))
+  selectM <- captureEval (\(demand, decl, adm, name) -> selectDependentDeclarationMember demand decl adm name)
+  pure (\dem d a n -> selectM (dem, d, a, n))
 
 captureDeclarationSchema :: ScopedDependentDeclaration -> EvalM (CaptureSlot -> Interpreter)
 captureDeclarationSchema scoped = do
@@ -758,28 +821,37 @@ selectDeclarationName admitted scoped name = do
       liftEitherEval (declarationNameSelector evidence name)
 
 evaluateDependentDeclarationMember
-  :: ScopedDependentDeclaration
+  :: MemberDemand
+  -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
-  -> DependentDeclaration Expression
+  -> BlockEntry Expression
   -> DeclarationSourceWitness
   -> String
   -> EvalM NamedMember
-evaluateDependentDeclarationMember scoped admitted declaration
+evaluateDependentDeclarationMember demand scoped admitted entry
     witness@(DeclarationSourceWitness _ branch values) name = do
   mSeed <- askDeclarationSeed (scopedDeclarationOccurrence scoped)
-  case mSeed of
-    Just seed -> do
+  case (demand, mSeed) of
+    (DemandMemberValue, Just seed) -> do
       seeded <- liftEitherEval seed
       let captured = scopedDependentDeclarationScope scoped
           (_, _, _, applyId) = declarationIdentities scoped
       NamedMember name <$> liftEitherEval (applyDeclarationCallableToValues applyId captured seeded values)
-    Nothing -> do
-      raw <- evaluateSourceWitnessPayload scoped declaration branch values
-      NamedMember name <$> attachCanonicalWitness scoped admitted witness raw
+    _ ->
+      foldBlockEntry
+        (\_ _ implementation -> do
+          raw <- evaluateSourceWitnessPayload demand scoped (entryProtectionAnnotation entry)
+            implementation branch values
+          NamedMember name <$> case demand of
+            DemandProtectionAnnotation -> pure raw
+            DemandMemberValue -> attachCanonicalWitness scoped admitted witness raw)
+        entry
 
 evaluateDependentDeclarationPayload
-  :: ScopedDependentDeclaration
+  :: MemberDemand
+  -> ScopedDependentDeclaration
   -> Scope
+  -> Maybe Expression
   -> Expression
   -> [PreparedDependentSlot]
   -> [InterpretedValue]
@@ -787,13 +859,13 @@ evaluateDependentDeclarationPayload
   -> [DependentDeclarationBinding]
   -> CompiledTemplateResult InterpretedValue
   -> EvalM InterpretedValue
-evaluateDependentDeclarationPayload scoped absentScope implementation
+evaluateDependentDeclarationPayload demand scoped absentScope maybeAnnotation implementation
     captures values bindings syntaxBindings template = do
   absentBindings <- absentBranchCaptureBindings scoped absentScope captures syntaxBindings
   let (_, _, _, applyId) = declarationIdentities scoped
-  evaluateDeclarationPayload applyId scoped
+  evaluateDeclarationPayload applyId demand scoped
     (scopedDependentDeclarationScope scoped)
-    implementation captures values bindings (syntaxBindings <> absentBindings) template
+    maybeAnnotation implementation captures values bindings (syntaxBindings <> absentBindings) template
 
 -- | Bind any named capture declared in another branch of the same declaration
 -- head to @()@ (@AtlasMap []@) at @absentScope@ (the call site when invoked as
@@ -811,11 +883,13 @@ absentBranchCaptureBindings scoped absentScope captures syntaxBindings =
   where
     presentHeads =
       mapMaybe preparedDependentSlotHead captures
-        <> map dependentDeclarationBindingHead syntaxBindings
+        <> mapMaybe syntaxBindingHead syntaxBindings
+    syntaxBindingHead (BoundSyntaxBinding writtenHead _ _ _) = writtenHead
+    syntaxBindingHead _ = Nothing
     absentHeads =
       [ headExpr
-      | headExpr <- declarationCaptureHeads
-          (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))
+      | Just ownerHead <- [scopedDependentDeclarationHead scoped]
+      , headExpr <- declarationCaptureHeads ownerHead
       , headExpr `notElem` presentHeads
       ]
     bindAbsent (slot, headExpr) = do

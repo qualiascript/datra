@@ -220,9 +220,9 @@ Every PR must preserve the following invariants and boundaries:
     - Installs a fresh pending `ContextualIt` layer on `head` and RHS cells up front (immediately shifting any outer `it` to `_it 1` and yielding `MissingDeclaration` `"it"`/`"_it"` if demanded early), emits counterpart-visible `SlotPublication`s (`ContextualSurface` `"it"` and `ContextualPrivate` `"_it"`, binding `ContextualIt` to the finalized counterpart — `v` for `head` in `DeclaredTypedValue T v`, and `head`/capture placeholders for `T` and `v`) upon finalization, and finalizes directly via `DeclarationExpression . fmap readySlotExpr`. Because the declaration's own pending `ContextualIt` layer shadows any outer `it`, outer `it` publications cannot leak or falsely wake the slot (`observationAdvanced` returns `False`).
   - Add `LeafHeldScopeOpen` to `SuspendedLeafKind` (`Stack/Types.hs`, `Stack/Machine.hs`, `Stack/Suspend.hs`, `Stack/Speculate.hs`, `Observe.hs`) reusing `SemanticObservationOf Scope` and `observationAdvanced` so `ScopedSourceFrame` and `ProviderFrame` suspend on `MissingDeclaration` when opening reports `SemanticPublicationBlocked` (enabling `$"%(it.tag)" := (tag := "foo")` and forward `let m` in `m.a`) and settle to `ScopedSourceOpenFailed` if never unblocked.
 - **`def`-guarded typed declarations in blocks (`DatraLanguage.DependentDeclaration`, `SyntaxRewriting.Admission`, `Evaluation.Expression.Block`, `Evaluation.Expression`)**:
-  - Separate **AST recognition** from **block validity**:
-    - `dependentDeclaration` / `dependentDeclarationCandidate` matches any `DeclarationExpression` (all 3 body shapes) so `let`/`def`/`rule` syntax rules (`Datra.DeclarationExpression`) can capture `a : T` and `a : T := v` and attach modifiers before block validation.
-    - `dependentDeclarationIsValidInBlock` / `validateBlockDeclaration` is the single block-admission authority: requires canonical modifier order/uniqueness (`dependentDeclarationIsValid`), a provided value (`DeclaredValue` or `DeclaredTypedValue` — bare `a : T` and `def a : T` are rejected at block admission with `OperationHasNoEffect`), and `DeclarationDef` whenever a type annotation is present (`DeclaredTypedValue`).
+  - Separate **AST recognition** from **block admission** (`BlockEntry` & `BlockAdmission`):
+    - `dependentDeclaration` / `dependentDeclarationCandidate` matches any `DeclarationExpression` (all 3 body shapes) so `let`/`def`/`rule` syntax rules (`Datra.DeclarationExpression`) can capture `a : T` and `a : T := v` and attach modifiers before block admission.
+    - `admitBlockDeclaration` / `admitBlockExpression` is the single block-admission authority returning `BlockAdmission expr` (`AdmittedBlockEntry !(BlockEntry expr) | InvalidBlockEntryModifiers ... | RejectedBlockEntry`): requires canonical modifier order/uniqueness, a provided value (`DeclaredValue` or `DeclaredTypedValue`), and `DeclarationDef` whenever a type annotation is present. `BlockEntry` is opaque (only `blockEntryIsBlockWide`, `blockEntryStaticNames`, `traverseScopedBlockEntry`, `valueBlockEntry`, and exhaustive `foldBlockEntry` are exposed, never assuming every future block entry is a declaration).
   - In `SyntaxRewriting.Admission.declarationEffectsForOutcome` and `Evaluation.Expression.Block.capturedBlockDeclarations`:
     - `a : T`, `def a : T`, `a : T := v`, `let a : T := v`, and `rule a : T := v` are not published and fail block admission with `OperationHasNoEffect`.
     - `def a : T := v`, `let def a : T := v`, `def rule a : T := v`, and `let def rule a : T := v` are admitted into the block frame (reporting `InvalidDependentDeclarationModifiers` when modifier order/uniqueness is invalid, e.g. `def let a : T := v`).
@@ -230,7 +230,7 @@ Every PR must preserve the following invariants and boundaries:
     - Any `DeclarationExpression` with non-empty `dependentDeclarationModifierApplications` fails with `OperationHasNoEffect`.
     - Unmodified `DeclarationExpression` evaluates uniformly for `a : T`, `a := v`, and `a : T := v`: the head is evaluated as an identifier federation `I` (required) or `I?` (optional, enforcing `requireNonPrivateOptionalName` and forming `Either` of present and unnamed underlying), using the single `NonEmptyLangSingle` fast path inside `DatraTypes.Strings.Internal.Lang`.
 - **Normalized runtime bindings & zero-illegal-state `Scope` (`Evaluation.Value`, `Evaluation.Scope`, `Evaluation.Declaration`, `Evaluation.Scope.Lookup`)**:
-  - Parse validated block declarations at admission into canonical `BlockDeclarationModifiers` and a sum-typed `DependentDeclarationBinding` (eliminating raw `[DeclarationModifier]` queries, invalid non-`def` annotations, value-less block bindings, and fake `literalIdentifierExpression` heads on parameter/contextual bindings):
+  - Admit validated block entries once into opaque `BlockEntry` (carrying `BlockDeclarationModifiers`) and sum-typed `DependentDeclarationBinding` (eliminating raw `[DeclarationModifier]` queries, invalid non-`def` annotations, value-less block bindings, and synthetic heads on parameter/contextual bindings):
     ```haskell
     data DeclarationVisibility = SequentialDeclaration | BlockWideLet
     data DeclarationRole = ValueDeclaration | SyntaxRuleDeclaration
@@ -245,9 +245,9 @@ Every PR must preserve the following invariants and boundaries:
       }
 
     data DependentDeclarationBinding
-      = SourceDeclarationBinding Expression (BlockDeclarationModifiers Expression) Expression
+      = SourceDeclarationBinding !(BlockEntry Expression)
       | EvaluatedDeclarationBinding Expression (BlockDeclarationModifiers InterpretedValue) EvaluatedDependentDeclarationImplementation
-      | BoundParameterBinding !BinderName !InterpretedValue
+      | BoundParameterBinding !(Maybe Expression) !BinderName !InterpretedValue
       | BoundSyntaxBinding !(Maybe Expression) !BinderName !Scope !Expression
       | ContextualDeclarationBinding !ContextualRole !ContextualTarget !ContextualChain
       | CapturePlaceholderBinding !Expression

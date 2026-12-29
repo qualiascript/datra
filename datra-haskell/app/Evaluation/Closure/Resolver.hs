@@ -38,9 +38,9 @@ import Evaluation.Scope
   , scopedDeclarationGroupForValue
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchValue
+  , scopedDependentDeclarationEntry
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationScope
-  , scopedDependentDeclarationValue
   )
 
 scopeClosureResolver
@@ -61,10 +61,10 @@ scopeClosureResolver select = do
           pure (selected >>= retain)
 
         retain scoped
-          | Just declaration <- scopedDependentDeclarationValue scoped =
+          | Just entry <- scopedDependentDeclarationEntry scoped =
               Just (SourceDependency Dependency
                 { dependencyKey = scopedDeclarationOccurrence scoped
-                , dependencyDeclaration = declaration
+                , dependencyDeclaration = entry
                 , dependencyResolver =
                     buildResolver evaluate (scopedDependentDeclarationScope scoped)
                 })

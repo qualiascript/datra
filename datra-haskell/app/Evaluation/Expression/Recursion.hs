@@ -14,7 +14,6 @@ import Control.Monad (guard)
 import DatraLanguage.AST
   ( Expression (..)
   , SimpleIdentifierString (..)
-  , dependentDeclarationValue
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (..)
@@ -27,8 +26,8 @@ import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOcc
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( scopedDeclarationHasNoCaptures
+  , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
-  , scopedDependentDeclarationValue
   )
 import Numeric.Natural (Natural)
 
@@ -54,8 +53,7 @@ lazyRecursivePrefix findDeclaration scope expression = case expression of
     -- A captured slot can affect the implementation and the tail it reaches.
     -- The ordinary evaluator prepares those slots before evaluating the body.
     guard (scopedDeclarationHasNoCaptures scoped)
-    declaration <- scopedDependentDeclarationValue scoped
-    implementation <- dependentDeclarationValue declaration
+    implementation <- scopedDependentDeclarationImpl scoped
     let captured = scopedDependentDeclarationScope scoped
         isSelf (IdentifierReference (SimpleIdentifierString reference)) =
           (scopedDeclarationOccurrence <$> findDeclaration captured (Strings.nonEmptyStringToText reference))
@@ -86,8 +84,7 @@ isContextualDeclarationReference findDeclaration role = go []
       , scopedDeclarationHasNoCaptures scoped
       , let occurrence = scopedDeclarationOccurrence scoped
       , occurrence `notElem` visited
-      , Just declaration <- scopedDependentDeclarationValue scoped
-      , Just implementation <- dependentDeclarationValue declaration =
+      , Just implementation <- scopedDependentDeclarationImpl scoped =
           go (occurrence : visited) (scopedDependentDeclarationScope scoped) implementation
       | otherwise = False
 

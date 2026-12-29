@@ -64,12 +64,15 @@ import DatraLanguage.AST
   , DeclarationBranchProvider (..)
   , attachedFunctionSignature
   , declareType
-  , dependentDeclarationIsLet
   , functionTypeSignature
   , stringTemplateBodyFromSegments
   , unmodifiedDeclaration
   )
-import DatraLanguage.DependentDeclaration (literalTemplateBranches)
+import DatraLanguage.DependentDeclaration
+  ( BlockAdmission (AdmittedBlockEntry)
+  , admitBlockDeclaration
+  , literalTemplateBranches
+  )
 import DatraLanguage.ContextualDeclaration
 import DatraTypes
 import DatraTypes.Strings qualified as Strings
@@ -472,11 +475,16 @@ evaluateDeclarationScope
   -> Scope
   -> [DependentDeclaration Expression]
   -> Either InterpretingError Scope
-evaluateDeclarationScope identity enclosing entries =
+evaluateDeclarationScope identity enclosing declarations = do
+  entries <- traverse admit declarations
   runEval identity enclosing $
     snd <$> admitDeclarationScopeWithinM
       (enterScope identity genericContinuationHandoff enclosing)
       entries
+  where
+    admit decl = case admitBlockDeclaration decl of
+      AdmittedBlockEntry entry -> Right entry
+      _ -> Left OperationHasNoEffect
 
 captureBlockThis :: EvalM (DeclarationGroup -> Scope -> Scope)
 captureBlockThis = do
@@ -491,7 +499,7 @@ withBlockThisM declarations targetScope = do
 
 admitDeclarationScopeWithinM
   :: Scope
-  -> [DependentDeclaration Expression]
+  -> [BlockEntry Expression]
   -> EvalM (DeclarationGroup, Scope)
 admitDeclarationScopeWithinM enclosing entries = do
   evalSchema <- captureEval (\(scoped, slot, expr) -> evaluateDeclarationSchemaFor scoped slot expr)
@@ -504,7 +512,7 @@ admitDeclarationScopeWithinM enclosing entries = do
     (declarationNameEvidenceFor evalSchemaFor)
     attach
     enclosing
-    [ (dependentDeclarationIsLet entry, sourceDependentDeclarationBinding entry)
+    [ (blockEntryIsBlockWide entry, blockEntryBinding entry)
     | entry <- entries
     ]
 

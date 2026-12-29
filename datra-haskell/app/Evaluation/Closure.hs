@@ -35,9 +35,11 @@ import DatraLanguage.SlotIndex
   )
 import DatraLanguage.Scoping
   ( ChildScope (..)
+  , blockEntryStaticNames
   , declarationStaticNames
   , domainGenericStaticNames
   , domainParameterNames
+  , traverseScopedBlockEntry
   , traverseScopedDeclaration
   , traverseScopedExpressionChildren
   )
@@ -53,7 +55,14 @@ import DatraTypes
   , makeExpressionBlockClosure
   )
 import DatraTypes.Closure
-import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider (..), ScopedDependentDeclaration (..))
+import DatraTypes.Scope
+  ( BlockEntry
+  , DeclarationOccurrence
+  , OpenedDeclarationProvider (..)
+  , ScopedDependentDeclaration
+  , blockEntryIsBlockWide
+  , scopedDeclarationOccurrence
+  )
 import DatraTypes.Strings qualified as Strings
 
 data ActiveReference = ClosureSelf | ClosingCapture
@@ -87,7 +96,7 @@ staticBoundNames = map (Strings.nonEmptyLangLiteral . simpleIdentifierNonEmpty)
 data ClosureState = ClosureState
   { closureSelfReferenced :: Bool
   , closureHasOuterContextual :: Bool
-  , closureCollected :: [(DeclarationOccurrence, DependentDeclaration Expression)]
+  , closureCollected :: [(DeclarationOccurrence, BlockEntry Expression)]
   , closureEvaluatedInputs :: [ScopedDependentDeclaration]
   , closureOpenedProviders :: [OpenedDeclarationProvider]
   }
@@ -182,12 +191,11 @@ closeFunctionSignature genericNames evaluatedParams domain codomain = do
 closeBlock
   :: Monad effect
   => BlockClosureTarget effect
-  -> CloseM effect ([DependentDeclaration Expression], Expression)
+  -> CloseM effect ([BlockEntry Expression], Expression)
 closeBlock target = do
-  (closedItems, resultBound) <- withResolver (blockDeclarationsScope (blockClosureScopes target)) $
+  (closedEntries, resultBound) <- withResolver (blockDeclarationsScope (blockClosureScopes target)) $
     withContextual ContextualThis $
-      closeBlockItems (map BlockDecl (blockClosureDeclarations target))
-  let closedEntries = [decl | BlockDecl decl <- closedItems]
+      closeBlockEntries (blockClosureDeclarations target)
   closedResult <- withResolver (blockResultScope (blockClosureScopes target)) $
     withContextual ContextualThis $
       withBound resultBound (closeExpr (blockClosureResult target))
@@ -267,6 +275,30 @@ closeProvider reference =
               lift (modify' (\st -> st { closureOpenedProviders = providers <> [opened] }))
               pure (EnclosingProvider (shiftSlot localDepth nextProviderSlot))
         Nothing -> pure address
+
+closeBlockEntries
+  :: Monad effect
+  => [BlockEntry Expression]
+  -> CloseM effect ([BlockEntry Expression], [NonEmptyStringLang])
+closeBlockEntries entries = step letBound entries
+  where
+    boundOf = staticBoundNames . blockEntryStaticNames
+    letBound = concatMap boundOf (filter blockEntryIsBlockWide entries)
+
+    step introduced [] = pure ([], introduced)
+    step introduced (entry : rest) = do
+      closedEntry <- withBound introduced (closeBlockEntry entry)
+      let nextIntroduced
+            | blockEntryIsBlockWide entry = introduced
+            | otherwise = boundOf entry <> introduced
+      (closedRest, finalIntroduced) <- step nextIntroduced rest
+      pure (closedEntry : closedRest, finalIntroduced)
+
+closeBlockEntry
+  :: Monad effect
+  => BlockEntry Expression
+  -> CloseM effect (BlockEntry Expression)
+closeBlockEntry = traverseScopedBlockEntry closeScopedChild
 
 data BlockItem
   = BlockDecl (DependentDeclaration Expression)
@@ -368,7 +400,7 @@ collectDependency dependency = do
             , envBound = []
             , envProviderDepth = zeroSlot
             , envContextualDepths = emptyContextualDepths
-            }) (closeDeclaration declaration)
+            }) (closeBlockEntry declaration)
           lift $ do
             st <- get
             put st

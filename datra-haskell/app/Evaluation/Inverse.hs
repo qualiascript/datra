@@ -15,7 +15,6 @@ import DatraTypes.Strings qualified as Strings
 import DatraLanguage.AST
   ( BranchIndex
   , DeclarationBranchReference (..)
-  , DependentDeclaration
   , DependentDeclarationBody (..)
   , Expression (..)
   , StringTemplateInterpolation (..)
@@ -34,17 +33,22 @@ import DatraTypes
 import DatraTypes.Evaluation (EvalM, askScope, captureInterpreter, liftEitherEval)
 import DatraTypes.FunctionType (GenericBinder)
 import DatraTypes.Scope
-  ( DeclarationOccurrence
-  , DependentDeclarationBinding (..)
-  , DependentDeclarationImplementation (..)
+  ( BlockEntry
+  , DeclarationOccurrence
   , Scope
-  , ScopedDependentDeclaration (..)
+  , ScopedDependentDeclaration
+  , foldBlockEntry
+  , scopedDeclarationOccurrence
+  )
+import DatraTypes.Scope.Internal
+  ( DependentDeclarationBinding (..)
+  , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
 import Evaluation.Scope
   ( resolveStaticDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
-  , scopedDependentDeclarationImplementation
+  , scopedDependentDeclarationHead
   , scopedDependentDeclarationScope
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
@@ -58,7 +62,7 @@ deriveFunctionInverse
   -> [(BinderName, InterpretedValue)]
   -> InterpretedValue
   -> InterpretedValue
-  -> [DependentDeclaration Expression]
+  -> [BlockEntry Expression]
   -> Expression
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> EvalM FunctionInverseProof
@@ -98,7 +102,7 @@ prepareDeclarationCanonicalEvidence evaluateStaticInScope evaluateWitness scoped
   branches <- sequence (declarationPreparedBranches nameEvidence)
   let occurrence = scopedDeclarationOccurrence scoped
       captured = scopedDependentDeclarationScope scoped
-      writtenHead = dependentDeclarationBindingHead (scopedDeclarationBinding scoped)
+      writtenHead = maybe (AtlasMap []) id (scopedDependentDeclarationHead scoped)
       evaluateBranchTuple branchOrdinal branch values =
         evaluateWitness (DeclarationSourceWitness branchOrdinal branch values)
   candidates <- traverse
@@ -130,20 +134,20 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
     [] -> do
       value <- evaluateTuple []
       Right (ValueImageProved (singletonValueImage (DeclarationSourceWitness branchOrdinal branch []) value))
-    _ -> case scopedDependentDeclarationImplementation scoped of
-      EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue payload) ->
+    _ -> case scopedDeclarationBinding scoped of
+      EvaluatedDeclarationBinding _ _ (InterpretedDependentDeclarationValue payload) ->
         proveEvaluatedPayload payload
-      EvaluatedDependentDeclarationImplementation _ ->
+      EvaluatedDeclarationBinding {} ->
         Right ValueImageUndecided
-      BoundEvaluatedValue _ payload ->
+      BoundParameterBinding _ _ payload ->
         proveEvaluatedPayload payload
-      SourceDependentDeclarationImplementation impl ->
+      SourceDeclarationBinding entry ->
+        foldBlockEntry (\_ _ impl -> proveSourceExpression impl) entry
+      BoundSyntaxBinding _ _ _ impl ->
         proveSourceExpression impl
-      BoundDeclarationSyntax _ _ impl ->
-        proveSourceExpression impl
-      DeclarationCaptureParameter ->
+      CapturePlaceholderBinding {} ->
         Right ValueImageUndecided
-      ContextualBinding {} ->
+      ContextualDeclarationBinding {} ->
         Right ValueImageUndecided
   image <- requireProvedValueImage providers decision
   pure (BranchImageCandidate (Just writtenHead) image)

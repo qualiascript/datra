@@ -13,12 +13,12 @@ module Evaluation.Expression.Block
 
 import Control.Applicative ((<|>))
 import DatraLanguage.AST
-  ( DependentDeclaration
-  , Expression (..)
+  ( Expression (..)
   )
 import DatraLanguage.DependentDeclaration
-  ( dependentDeclaration
-  , dependentDeclarationIsValidInBlock
+  ( BlockAdmission (AdmittedBlockEntry)
+  , admitBlockDeclaration
+  , admitBlockExpression
   )
 import DatraLanguage.SlotIndex (SlotIndex, indexedSlots)
 import DatraTypes
@@ -34,7 +34,7 @@ import DatraTypes.Evaluation
   , installBlockThisM
   , liftEitherEval
   )
-import DatraTypes.Scope (Scope)
+import DatraTypes.Scope (BlockEntry, Scope)
 import Evaluation.Closure (BlockClosureTarget (..), closeExpressionBlockWith)
 import Evaluation.Scope
   ( enterScope
@@ -80,7 +80,7 @@ blockClosureTargetFor resolve origin = BlockClosureTarget
 -- | Normalize a pair of captured @(declarationsScope, resultScope)@ into a
 -- structural 'BlockScopes' value at the single block-construction boundary.
 makeBlockScopes
-  :: [DependentDeclaration Expression]
+  :: [BlockEntry Expression]
   -> Scope
   -> Scope
   -> BlockScopes Scope
@@ -120,23 +120,22 @@ capturedBlockDeclarations
   :: (BlockEntrySlot -> Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> Scope
   -> Expression
-  -> Either InterpretingError [DependentDeclaration Expression]
+  -> Either InterpretingError [BlockEntry Expression]
 capturedBlockDeclarations evaluateEntry blockScope block = do
   let entries = indexedSlots (blockEntries block)
       (allocated, allocatedEntries) = reserveDeclarationOccurrences entries blockScope
   initial <- traverse classify allocatedEntries
   resolveAll allocated initial
   where
-    classify (occ, (slot, entry)) = case dependentDeclaration entry of
-      Just decl
-        | dependentDeclarationIsValidInBlock decl ->
-            Right (Right (DeclarationPublication occ decl))
-        | otherwise -> Left OperationHasNoEffect
-      Nothing -> Right (Left (occ, slot, entry))
+    classify (occ, (slot, entry)) = case admitBlockExpression entry of
+      AdmittedBlockEntry admitted -> Right (Right (DeclarationPublication occ admitted))
+      _ -> case entry of
+        DeclarationExpression {} -> Left OperationHasNoEffect
+        _ -> Right (Left (occ, slot, entry))
 
     resolveAll baseScope slots
       | null [() | Left _ <- slots] =
-          pure [publicationDeclaration pub | Right pub <- slots]
+          pure [publicationEntry pub | Right pub <- slots]
       | otherwise = do
           let resolvedPubs = [pub | Right pub <- slots]
               tied = tieFrameDeclarations baseScope resolvedPubs
@@ -158,10 +157,11 @@ capturedBlockDeclarations evaluateEntry blockScope block = do
         let slotScope = frameLayerScopeAt baseScope seenRev remTied
         in case evaluateEntry idxSlot slotScope entry of
           Right value -> case interpretedDeclarationExpression value of
-            Just decl | dependentDeclarationIsValidInBlock decl -> do
-              let pub = DeclarationPublication occ decl
-              (_, firstErr, restSlots) <- pass baseScope seenRev remTied rest
-              Right (True, firstErr, Right pub : restSlots)
+            Just decl
+              | AdmittedBlockEntry admitted <- admitBlockDeclaration decl -> do
+                  let pub = DeclarationPublication occ admitted
+                  (_, firstErr, restSlots) <- pass baseScope seenRev remTied rest
+                  Right (True, firstErr, Right pub : restSlots)
             _ -> Left OperationHasNoEffect
           Left err -> do
             (progressed, restErr, restSlots) <- pass baseScope seenRev remTied rest

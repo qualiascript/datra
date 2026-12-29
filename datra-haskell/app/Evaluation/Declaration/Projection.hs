@@ -12,8 +12,19 @@ import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (EvalM, captureEval)
 import DatraTypes.Scope
-  ( DeclarationGroup, Scope, declarationGroupEntries
-  , DependentDeclarationImplementation (..), ScopedDependentDeclaration (scopedDeclarationBinding) )
+  ( BlockDeclarationModifiers (..)
+  , DeclarationGroup
+  , Scope
+  , ScopedDependentDeclaration
+  , ShadowingProtection (..)
+  , declarationGroupEntries
+  , foldBlockEntry
+  , valueBlockEntry
+  )
+import DatraTypes.Scope.Internal
+  ( DependentDeclarationBinding (..)
+  , ScopedDependentDeclaration (scopedDeclarationBinding)
+  )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration
 import Evaluation.Expression.Template (requireTemplateOrdinalFamily)
@@ -21,12 +32,10 @@ import Evaluation.Scope
   ( declarationGroupSkeletonLang
   , declarationIsCanonicalValue
   , scopedDependentDeclarationFamilyScope
-  , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationScope
   , scopedIdentifierBranches
-  , sourceDeclarationFromBinding
   )
-import Evaluation.Scope.Lookup (selectDeclarationMemberInGroup)
+import Evaluation.Scope.Lookup (MemberDemand (DemandMemberValue), selectDeclarationMemberInGroup)
 
 -- | Capture the current 'EvalM' environment once and return a pure, lazy
 -- builder projecting any 'DeclarationGroup' into its 'DependentDeclarationFamily'
@@ -40,7 +49,7 @@ captureDeclarationFamily = do
           entries = declarationGroupEntries group
           namespace = namedNamespaceFromSelector (declarationGroupSkeletonLang group) selectMember
           selectMember name = fmap snd <$> selectDeclarationMemberInGroup
-            (\decl adm -> selectMemberM decl adm name)
+            (\decl adm -> selectMemberM DemandMemberValue decl adm name)
             name
             group
           enumeration = combineDeclarationFamilyEnumerations
@@ -52,19 +61,19 @@ captureDeclarationProjections
 captureDeclarationProjections = do
   evalValueBranch <- captureEval (\(scoped, admitted, branchOrdinal, branch, implementation) ->
     evaluatePreparedValueBranch scoped admitted branchOrdinal branch implementation)
-  evalSourceBranch <- captureEval (\(scoped, admitted, branchOrdinal, implementation, writtenSource, branch) ->
+  evalSourceBranch <- captureEval (\(scoped, admitted, branchOrdinal, maybeAnn, implementation, writtenSource, branch) ->
     evaluatePreparedSourceBranch scoped admitted (scopedDependentDeclarationScope scoped)
-      branchOrdinal implementation writtenSource branch (preparedDeclarationCaptures branch) [])
-  evalSourceMember <- captureEval (\(scoped, admitted, declaration, witness, name) ->
-    evaluateDependentDeclarationMember scoped admitted declaration witness name)
+      branchOrdinal maybeAnn implementation writtenSource branch (preparedDeclarationCaptures branch) [])
+  evalSourceMember <- captureEval (\(scoped, admitted, entry, witness, name) ->
+    evaluateDependentDeclarationMember DemandMemberValue scoped admitted entry witness name)
   prepBranch <- captureEval (\(scoped, template) ->
     prepareDependentDeclarationBranch scoped template)
   let projectEntry scoped admitted =
-        case scopedDependentDeclarationImplementation scoped of
-          EvaluatedDependentDeclarationImplementation implementation ->
+        case scopedDeclarationBinding scoped of
+          EvaluatedDeclarationBinding _ _ implementation ->
             evaluatedProjections implementation
-          BoundEvaluatedValue names value ->
-            case Strings.nonEmptyLangFiniteKeys names of
+          BoundParameterBinding _ binder value ->
+            case Strings.nonEmptyLangFiniteKeys (binderNameLanguage binder) of
               Just keyList ->
                 let projection = ordinalProjection
                       (finiteOrdinal (fromIntegral (length keyList)))
@@ -75,10 +84,19 @@ captureDeclarationProjections = do
                         _ -> Nothing)
                 in makeDeclarationFamilyEnumeration (Right projection) (Right (ordinalAvailable projection))
               Nothing -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
-          ContextualBinding {} -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
-          SourceDependentDeclarationImplementation implementation -> sourceProjections implementation
-          BoundDeclarationSyntax _ _ implementation -> sourceProjections implementation
-          DeclarationCaptureParameter -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
+          ContextualDeclarationBinding {} -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
+          SourceDeclarationBinding entry ->
+            foldBlockEntry
+              (\_ mods implementation ->
+                let maybeAnn = case declProtection mods of
+                      ProtectedDeclaration ann -> ann
+                      UnprotectedDeclaration -> Nothing
+                in sourceProjections entry maybeAnn implementation)
+              entry
+          BoundSyntaxBinding writtenHead _ _ implementation ->
+            let fallbackHead = maybe (stringTemplateExpression []) id writtenHead
+            in sourceProjections (valueBlockEntry fallbackHead implementation) Nothing implementation
+          CapturePlaceholderBinding {} -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
         where
           writtenBranches = scopedIdentifierBranches scoped
           branches = case admitted of
@@ -94,17 +112,16 @@ captureDeclarationProjections = do
                     NamedMember name <$> evalValueBranch (scoped, admitted, branchOrdinal, branch, implementation)))
             in makeDeclarationFamilyEnumeration descriptors (ordinalAvailable <$> descriptors)
           familyCaptured = scopedDependentDeclarationFamilyScope scoped
-          sourceProjections implementation = sourceDeclarationProjections
+          sourceProjections entry maybeAnn implementation = sourceDeclarationProjections
             familyCaptured
             (declarationIsCanonicalValue scoped)
             branchEntries
             describe evaluateMember
             where
-              declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped) implementation
               describe branchOrdinal name writtenSource branch =
-                NamedMember name <$> evalSourceBranch (scoped, admitted, branchOrdinal, implementation, writtenSource, branch)
+                NamedMember name <$> evalSourceBranch (scoped, admitted, branchOrdinal, maybeAnn, implementation, writtenSource, branch)
               evaluateMember branchOrdinal name branch values =
-                evalSourceMember (scoped, admitted, declaration, DeclarationSourceWitness branchOrdinal branch values, name)
+                evalSourceMember (scoped, admitted, entry, DeclarationSourceWitness branchOrdinal branch values, name)
   pure projectEntry
 
 -- | Build a finite descriptor collection and an independent ordinal view.
