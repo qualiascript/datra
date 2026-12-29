@@ -11,6 +11,9 @@ module DatraTypes.Scope
   , DeclarationVisibility (..)
   , DeclarationRole (..)
   , ShadowingProtection (..)
+  , protectionAnnotation
+  , isShadowProtected
+  , eraseProtectionAnnotation
   , BlockDeclarationModifiers (..)
   , defaultBlockModifiers
   , blockModifiersToList
@@ -42,7 +45,10 @@ import DatraLanguage.DependentDeclaration
   , blockEntryIsBlockWide
   , blockModifiersToList
   , defaultBlockModifiers
+  , eraseProtectionAnnotation
   , foldBlockEntry
+  , isShadowProtected
+  , protectionAnnotation
   , valueBlockEntry
   )
 import DatraTypes.Scope.Internal

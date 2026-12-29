@@ -33,7 +33,6 @@ import DatraTypes.Scope
   , Scope
   , ScopedDependentDeclaration
   , blockEntryIsBlockWide
-  , scopedDeclarationOccurrence
   )
 import DatraTypes.Scope.Internal
   ( DeclarationGroup (AdmittedDeclarations, UncheckedDeclarations)

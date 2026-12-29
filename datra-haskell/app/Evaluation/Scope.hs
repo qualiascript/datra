@@ -2,6 +2,7 @@ module Evaluation.Scope
   ( scopedDependentDeclarationScope
   , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationHead
+  , scopedDependentDeclarationSource
   , scopedDependentDeclarationImpl
   , scopedDependentDeclarationEntry
   , ScopedDependentDeclarationBranch
@@ -19,10 +20,8 @@ module Evaluation.Scope
   , scopedIdentifierBranches
   , scopedDependentDeclarationEvaluatedImplementation
   , declarationRole
-  , declarationParticipatesInPairwiseAdmission
   , declarationIsShadowProtected
   , declarationIsCanonicalValue
-  , declarationVisibleToDynamicLookup
   , scopedDeclarationHasNoCaptures
   , contextualTargetName
   , reserveDeclarationOccurrences
@@ -241,16 +240,24 @@ scopedDependentDeclarationHead scoped = case scopedDeclarationBinding scoped of
   ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
   CapturePlaceholderBinding headExpr -> Just headExpr
 
-scopedDependentDeclarationImpl :: ScopedDependentDeclaration -> Maybe Expression
-scopedDependentDeclarationImpl scoped = case scopedDeclarationBinding scoped of
-  SourceDeclarationBinding entry -> foldBlockEntry (\_ _ impl -> Just impl) entry
-  BoundSyntaxBinding _ _ _ impl -> Just impl
+-- | Source-backed declaration payload @(maybeProtectionAnnotation, impl)@
+-- for bindings evaluated from source syntax rather than pre-evaluated values.
+scopedDependentDeclarationSource
+  :: ScopedDependentDeclaration
+  -> Maybe (Maybe Expression, Expression)
+scopedDependentDeclarationSource scoped = case scopedDeclarationBinding scoped of
+  SourceDeclarationBinding entry ->
+    foldBlockEntry (\_ mods impl -> Just (protectionAnnotation (declProtection mods), impl)) entry
+  BoundSyntaxBinding _ _ _ impl -> Just (Nothing, impl)
   ContextualDeclarationBinding role ContextualSurface _ ->
-    dependentDeclarationValue (contextualSurfaceDeclaration role)
+    (Nothing,) <$> dependentDeclarationValue (contextualSurfaceDeclaration role)
   ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
   EvaluatedDeclarationBinding {} -> Nothing
   BoundParameterBinding {} -> Nothing
   CapturePlaceholderBinding {} -> Nothing
+
+scopedDependentDeclarationImpl :: ScopedDependentDeclaration -> Maybe Expression
+scopedDependentDeclarationImpl = fmap snd . scopedDependentDeclarationSource
 
 scopedDependentDeclarationEntry
   :: ScopedDependentDeclaration
@@ -310,17 +317,12 @@ declarationRole scoped = case scopedDeclarationBinding scoped of
   EvaluatedDeclarationBinding _ mods _ -> declRole mods
   _ -> ValueDeclaration
 
-declarationParticipatesInPairwiseAdmission :: ScopedDependentDeclaration -> Bool
-declarationParticipatesInPairwiseAdmission = (== ValueDeclaration) . declarationRole
-
 declarationIsShadowProtected :: ScopedDependentDeclaration -> Bool
 declarationIsShadowProtected scoped = case scopedDeclarationBinding scoped of
-  SourceDeclarationBinding entry -> foldBlockEntry (\_ mods _ -> isProtected (declProtection mods)) entry
-  EvaluatedDeclarationBinding _ mods _ -> isProtected (declProtection mods)
+  SourceDeclarationBinding entry ->
+    foldBlockEntry (\_ mods _ -> isShadowProtected (declProtection mods)) entry
+  EvaluatedDeclarationBinding _ mods _ -> isShadowProtected (declProtection mods)
   _ -> False
-  where
-    isProtected (ProtectedDeclaration _) = True
-    isProtected UnprotectedDeclaration = False
 
 declarationIsCanonicalValue :: ScopedDependentDeclaration -> Bool
 declarationIsCanonicalValue scoped
@@ -333,9 +335,6 @@ declarationIsCanonicalValue scoped
       ContextualDeclarationBinding {} -> False
       CapturePlaceholderBinding {} -> False
       BoundSyntaxBinding {} -> False
-
-declarationVisibleToDynamicLookup :: ScopedDependentDeclaration -> Bool
-declarationVisibleToDynamicLookup = (== ValueDeclaration) . declarationRole
 
 contextualTargetName :: ContextualRole -> ContextualTarget -> String
 contextualTargetName role ContextualSurface = contextualSurfaceName role
@@ -452,11 +451,18 @@ retainPreparedModuleWrapper group declaration value = case group of
   _ -> UncheckedDeclarations [wrapper]
   where
     wrapper = declaration
-      { scopedDeclarationBinding = (scopedDeclarationBinding declaration)
-          { dependentDeclarationBindingImplementation =
-              EvaluatedDependentDeclarationImplementation
-                (InterpretedDependentDeclarationValue value)
-          }
+      { scopedDeclarationBinding = case scopedDeclarationBinding declaration of
+          SourceDeclarationBinding entry ->
+            foldBlockEntry (\headExpr mods _ ->
+              EvaluatedDeclarationBinding headExpr
+                (mods { declProtection = eraseProtectionAnnotation (declProtection mods) })
+                (InterpretedDependentDeclarationValue value))
+              entry
+          EvaluatedDeclarationBinding headExpr mods _ ->
+            EvaluatedDeclarationBinding headExpr mods (InterpretedDependentDeclarationValue value)
+          BoundParameterBinding writtenHead binder _ ->
+            BoundParameterBinding writtenHead binder value
+          other -> other
       }
 
 withDetachedActivation :: ScopeActivation -> Scope -> Scope

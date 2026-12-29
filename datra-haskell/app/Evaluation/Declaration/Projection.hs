@@ -12,14 +12,10 @@ import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (EvalM, captureEval)
 import DatraTypes.Scope
-  ( BlockDeclarationModifiers (..)
-  , DeclarationGroup
+  ( DeclarationGroup
   , Scope
   , ScopedDependentDeclaration
-  , ShadowingProtection (..)
   , declarationGroupEntries
-  , foldBlockEntry
-  , valueBlockEntry
   )
 import DatraTypes.Scope.Internal
   ( DependentDeclarationBinding (..)
@@ -33,6 +29,7 @@ import Evaluation.Scope
   , declarationIsCanonicalValue
   , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationScope
+  , scopedDependentDeclarationSource
   , scopedIdentifierBranches
   )
 import Evaluation.Scope.Lookup (MemberDemand (DemandMemberValue), selectDeclarationMemberInGroup)
@@ -64,8 +61,8 @@ captureDeclarationProjections = do
   evalSourceBranch <- captureEval (\(scoped, admitted, branchOrdinal, maybeAnn, implementation, writtenSource, branch) ->
     evaluatePreparedSourceBranch scoped admitted (scopedDependentDeclarationScope scoped)
       branchOrdinal maybeAnn implementation writtenSource branch (preparedDeclarationCaptures branch) [])
-  evalSourceMember <- captureEval (\(scoped, admitted, entry, witness, name) ->
-    evaluateDependentDeclarationMember DemandMemberValue scoped admitted entry witness name)
+  evalSourceMember <- captureEval (\(scoped, admitted, maybeAnn, implementation, witness, name) ->
+    evaluateDependentDeclarationMember DemandMemberValue scoped admitted maybeAnn implementation witness name)
   prepBranch <- captureEval (\(scoped, template) ->
     prepareDependentDeclarationBranch scoped template)
   let projectEntry scoped admitted =
@@ -85,17 +82,12 @@ captureDeclarationProjections = do
                 in makeDeclarationFamilyEnumeration (Right projection) (Right (ordinalAvailable projection))
               Nothing -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
           ContextualDeclarationBinding {} -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
-          SourceDeclarationBinding entry ->
-            foldBlockEntry
-              (\_ mods implementation ->
-                let maybeAnn = case declProtection mods of
-                      ProtectedDeclaration ann -> ann
-                      UnprotectedDeclaration -> Nothing
-                in sourceProjections entry maybeAnn implementation)
-              entry
-          BoundSyntaxBinding writtenHead _ _ implementation ->
-            let fallbackHead = maybe (stringTemplateExpression []) id writtenHead
-            in sourceProjections (valueBlockEntry fallbackHead implementation) Nothing implementation
+          SourceDeclarationBinding {} ->
+            maybe (unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate)
+              (uncurry sourceProjections)
+              (scopedDependentDeclarationSource scoped)
+          BoundSyntaxBinding _ _ _ implementation ->
+            sourceProjections Nothing implementation
           CapturePlaceholderBinding {} -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
         where
           writtenBranches = scopedIdentifierBranches scoped
@@ -112,7 +104,7 @@ captureDeclarationProjections = do
                     NamedMember name <$> evalValueBranch (scoped, admitted, branchOrdinal, branch, implementation)))
             in makeDeclarationFamilyEnumeration descriptors (ordinalAvailable <$> descriptors)
           familyCaptured = scopedDependentDeclarationFamilyScope scoped
-          sourceProjections entry maybeAnn implementation = sourceDeclarationProjections
+          sourceProjections maybeAnn implementation = sourceDeclarationProjections
             familyCaptured
             (declarationIsCanonicalValue scoped)
             branchEntries
@@ -121,7 +113,7 @@ captureDeclarationProjections = do
               describe branchOrdinal name writtenSource branch =
                 NamedMember name <$> evalSourceBranch (scoped, admitted, branchOrdinal, maybeAnn, implementation, writtenSource, branch)
               evaluateMember branchOrdinal name branch values =
-                evalSourceMember (scoped, admitted, entry, DeclarationSourceWitness branchOrdinal branch values, name)
+                evalSourceMember (scoped, admitted, maybeAnn, implementation, DeclarationSourceWitness branchOrdinal branch values, name)
   pure projectEntry
 
 -- | Build a finite descriptor collection and an independent ordinal view.

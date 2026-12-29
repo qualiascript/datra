@@ -11,6 +11,9 @@ module DatraLanguage.DependentDeclaration
   , DeclarationVisibility (..)
   , DeclarationRole (..)
   , ShadowingProtection (..)
+  , protectionAnnotation
+  , isShadowProtected
+  , eraseProtectionAnnotation
   , BlockDeclarationModifiers (..)
   , defaultBlockModifiers
   , blockModifiersToList
@@ -200,6 +203,18 @@ data ShadowingProtection annotation
   | ProtectedDeclaration (Maybe annotation)
   deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
 
+protectionAnnotation :: ShadowingProtection annotation -> Maybe annotation
+protectionAnnotation (ProtectedDeclaration ann) = ann
+protectionAnnotation UnprotectedDeclaration = Nothing
+
+isShadowProtected :: ShadowingProtection annotation -> Bool
+isShadowProtected (ProtectedDeclaration _) = True
+isShadowProtected UnprotectedDeclaration = False
+
+eraseProtectionAnnotation :: ShadowingProtection a -> ShadowingProtection b
+eraseProtectionAnnotation (ProtectedDeclaration _) = ProtectedDeclaration Nothing
+eraseProtectionAnnotation UnprotectedDeclaration = UnprotectedDeclaration
+
 -- | Canonical normalized modifiers for a validated block declaration, making
 -- invalid modifier order/duplication and non-@def@ annotations unrepresentable.
 data BlockDeclarationModifiers annotation = BlockDeclarationModifiers
@@ -218,7 +233,7 @@ defaultBlockModifiers = BlockDeclarationModifiers
 blockModifiersToList :: BlockDeclarationModifiers annotation -> [DeclarationModifier]
 blockModifiersToList mods =
   [DeclarationRule | declRole mods == SyntaxRuleDeclaration]
-    <> [DeclarationDef | ProtectedDeclaration _ <- [declProtection mods]]
+    <> [DeclarationDef | isShadowProtected (declProtection mods)]
     <> [DeclarationLet | declVisibility mods == BlockWideLet]
 
 -- | Opaque admitted block entry produced by 'admitBlockDeclaration' /
@@ -306,8 +321,10 @@ admitBlockDeclaration declaration
           DeclaredType _ -> RejectedBlockEntry
 
 -- | Single block-entry admission authority for an arbitrary expression.
-admitBlockExpression :: Expression -> BlockAdmission Expression
-admitBlockExpression = maybe RejectedBlockEntry admitBlockDeclaration . dependentDeclaration
+-- Returns 'Nothing' when the expression is not a static declaration candidate
+-- (for example a macro application that must be evaluated before admission).
+admitBlockExpression :: Expression -> Maybe (BlockAdmission Expression)
+admitBlockExpression = fmap admitBlockDeclaration . dependentDeclaration
 
 invalidDependentDeclarationModifiers
   :: DependentDeclaration expr

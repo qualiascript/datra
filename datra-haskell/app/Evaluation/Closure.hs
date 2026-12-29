@@ -276,23 +276,38 @@ closeProvider reference =
               pure (EnclosingProvider (shiftSlot localDepth nextProviderSlot))
         Nothing -> pure address
 
+-- | Shared block-scoping closure traversal: items flagged as block-wide (@let@)
+-- are visible across the whole sequence, while sequential items become visible
+-- only to later items. Returns the closed items and all introduced bindings.
+closeScopedSequence
+  :: Monad effect
+  => (item -> Bool)
+  -> (item -> [NonEmptyStringLang])
+  -> (item -> CloseM effect item)
+  -> [item]
+  -> CloseM effect ([item], [NonEmptyStringLang])
+closeScopedSequence isBlockWide boundOf closeItem items = step letBound items
+  where
+    letBound = concatMap boundOf (filter isBlockWide items)
+
+    step introduced [] = pure ([], introduced)
+    step introduced (item : rest) = do
+      closedItem <- withBound introduced (closeItem item)
+      let nextIntroduced
+            | isBlockWide item = introduced
+            | otherwise = boundOf item <> introduced
+      (closedRest, finalIntroduced) <- step nextIntroduced rest
+      pure (closedItem : closedRest, finalIntroduced)
+
 closeBlockEntries
   :: Monad effect
   => [BlockEntry Expression]
   -> CloseM effect ([BlockEntry Expression], [NonEmptyStringLang])
-closeBlockEntries entries = step letBound entries
-  where
-    boundOf = staticBoundNames . blockEntryStaticNames
-    letBound = concatMap boundOf (filter blockEntryIsBlockWide entries)
-
-    step introduced [] = pure ([], introduced)
-    step introduced (entry : rest) = do
-      closedEntry <- withBound introduced (closeBlockEntry entry)
-      let nextIntroduced
-            | blockEntryIsBlockWide entry = introduced
-            | otherwise = boundOf entry <> introduced
-      (closedRest, finalIntroduced) <- step nextIntroduced rest
-      pure (closedEntry : closedRest, finalIntroduced)
+closeBlockEntries =
+  closeScopedSequence
+    blockEntryIsBlockWide
+    (staticBoundNames . blockEntryStaticNames)
+    closeBlockEntry
 
 closeBlockEntry
   :: Monad effect
@@ -319,24 +334,15 @@ closeBlockItems
   :: Monad effect
   => [BlockItem]
   -> CloseM effect ([BlockItem], [NonEmptyStringLang])
-closeBlockItems items = step letBound items
+closeBlockItems =
+  closeScopedSequence isLetItem boundOf closeItem
   where
-    boundOf = staticBoundNames . declarationStaticNames
-    letBound = concatMap boundOf [decl | BlockDecl decl <- items, dependentDeclarationIsLet decl]
-
-    step introduced [] = pure ([], introduced)
-    step introduced (item : rest) = case item of
-      BlockDecl decl -> do
-        closedDecl <- withBound introduced (closeDeclaration decl)
-        let nextIntroduced
-              | dependentDeclarationIsLet decl = introduced
-              | otherwise = boundOf decl <> introduced
-        (closedRest, finalIntroduced) <- step nextIntroduced rest
-        pure (BlockDecl closedDecl : closedRest, finalIntroduced)
-      BlockExpr expr -> do
-        closedExpr <- withBound introduced (closeExpr expr)
-        (closedRest, finalIntroduced) <- step introduced rest
-        pure (BlockExpr closedExpr : closedRest, finalIntroduced)
+    isLetItem (BlockDecl decl) = dependentDeclarationIsLet decl
+    isLetItem (BlockExpr _) = False
+    boundOf (BlockDecl decl) = staticBoundNames (declarationStaticNames decl)
+    boundOf (BlockExpr _) = []
+    closeItem (BlockDecl decl) = BlockDecl <$> closeDeclaration decl
+    closeItem (BlockExpr expr) = BlockExpr <$> closeExpr expr
 
 closeBranchCaptures
   :: Monad effect

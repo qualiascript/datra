@@ -37,7 +37,6 @@ import DatraTypes.Scope
   , DeclarationOccurrence
   , Scope
   , ScopedDependentDeclaration
-  , foldBlockEntry
   , scopedDeclarationOccurrence
   )
 import DatraTypes.Scope.Internal
@@ -49,6 +48,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationHead
+  , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
@@ -141,8 +141,8 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
         Right ValueImageUndecided
       BoundParameterBinding _ _ payload ->
         proveEvaluatedPayload payload
-      SourceDeclarationBinding entry ->
-        foldBlockEntry (\_ _ impl -> proveSourceExpression impl) entry
+      SourceDeclarationBinding {} ->
+        maybe (Right ValueImageUndecided) proveSourceExpression (scopedDependentDeclarationImpl scoped)
       BoundSyntaxBinding _ _ _ impl ->
         proveSourceExpression impl
       CapturePlaceholderBinding {} ->

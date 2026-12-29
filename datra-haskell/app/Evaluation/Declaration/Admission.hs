@@ -206,7 +206,7 @@ selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
             DecisionProved values -> case (kind, selected, undecidable) of
               (_, Just (_, firstWritten), _) ->
                 overlap firstWritten (writtenNameAlternative alternative)
-              (RuleDeclarationAdmission, Nothing, Just earlierWritten) ->
+              (SyntaxRuleDeclaration, Nothing, Just earlierWritten) ->
                 overlap earlierWritten (writtenNameAlternative alternative)
               (ValueDeclaration, Nothing, _) -> do
                 branch <- preparedNameBranch alternative

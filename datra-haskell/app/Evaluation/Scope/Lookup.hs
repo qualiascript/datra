@@ -42,6 +42,7 @@ import DatraTypes
   )
 import DatraTypes.Scope
   ( DeclarationGroup
+  , DeclarationRole (ValueDeclaration)
   , Scope
   , ScopedDependentDeclaration
   , declarationGroupEntries
@@ -62,9 +63,8 @@ import Evaluation.Scope
   , declarationBranchSkeletonLang
   , declarationIsCanonicalValue
   , declarationIsShadowProtected
-  , declarationParticipatesInPairwiseAdmission
+  , declarationRole
   , declarationStaticNameLang
-  , declarationVisibleToDynamicLookup
   , layerExposesName
   , scopeHasForwardedSyntax
   , scopeVisibleDeclarationCandidates
@@ -102,7 +102,7 @@ isStrictLayer _ = False
 scopeLookupNameVisible
   :: SelectMember -> Scope -> String -> Either InterpretingError Bool
 scopeLookupNameVisible select scope name =
-  maybe False (maybe True declarationVisibleToDynamicLookup . lexicalDeclaration)
+  maybe False (maybe True ((== ValueDeclaration) . declarationRole) . lexicalDeclaration)
     <$> selectLexicalMember select scope name
 
 resolveIdentifierAccess
@@ -227,7 +227,7 @@ scopeLookupCandidateKeys queryLang scope =
             namedNamespaceMatchingKeys queryLang ns
 
     entryLookupKeys (scoped, mEvidence)
-      | not (declarationVisibleToDynamicLookup scoped) = Right []
+      | declarationRole scoped /= ValueDeclaration = Right []
       | Just domain <- declarationStaticNameLang scoped =
           langFiniteKeysOverlapping domain queryLang
       | Just evidence <- mEvidence =
@@ -318,8 +318,8 @@ selectDeclarationMemberInGroup prepare name group =
     select selected ((declaration, admitted) : remaining)
       | Just (first, _) <- selected
       , Just _ <- admitted
-      , declarationParticipatesInPairwiseAdmission first
-      , declarationParticipatesInPairwiseAdmission declaration =
+      , declarationRole first == ValueDeclaration
+      , declarationRole declaration == ValueDeclaration =
           select selected remaining
       | otherwise = do
           member <- prepare declaration admitted

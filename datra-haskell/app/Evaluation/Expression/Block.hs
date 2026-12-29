@@ -128,10 +128,9 @@ capturedBlockDeclarations evaluateEntry blockScope block = do
   resolveAll allocated initial
   where
     classify (occ, (slot, entry)) = case admitBlockExpression entry of
-      AdmittedBlockEntry admitted -> Right (Right (DeclarationPublication occ admitted))
-      _ -> case entry of
-        DeclarationExpression {} -> Left OperationHasNoEffect
-        _ -> Right (Left (occ, slot, entry))
+      Nothing -> Right (Left (occ, slot, entry))
+      Just (AdmittedBlockEntry admitted) -> Right (Right (DeclarationPublication occ admitted))
+      Just _ -> Left OperationHasNoEffect
 
     resolveAll baseScope slots
       | null [() | Left _ <- slots] =
