@@ -36,6 +36,8 @@ decideStructuralSubfederation
   -> InterpretedValue
   -> Decision ()
 decideStructuralSubfederation decideSubfederation source target
+  | Just mPair <- unwrapOptionalPresentPair source target =
+      maybe DecisionRefuted (uncurry decideSubfederation) mPair
   | Just (SkipForm sourcePayload) <- exactValueForm source
   , Just (SkipForm targetPayload) <- exactValueForm target =
       decideSubfederation sourcePayload targetPayload

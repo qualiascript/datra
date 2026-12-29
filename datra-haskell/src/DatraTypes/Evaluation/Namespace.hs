@@ -14,6 +14,7 @@ module Evaluation.Namespace
   , singletonNamedNamespace
   , namedNamespaceFromSelector
   , mapNamedNamespace
+  , filterMapNamedNamespace
   , selectNamedNamespaceMember
   , namedNamespaceIsEmpty
   , langFiniteKeysOverlapping
@@ -38,6 +39,7 @@ module Evaluation.Namespace
   , dependentDeclarationFamilyNamespace
   , dependentDeclarationFamilyEnumeration
   , mapDependentDeclarationFamily
+  , filterMapDependentDeclarationFamily
   , appendDependentDeclarationFamilies
   , unionDependentDeclarationFamilies
   , specificationTargetPresentation
@@ -135,11 +137,22 @@ namedNamespaceMatchingKeys
 namedNamespaceMatchingKeys queryLang ns =
   langFiniteKeysOverlapping (namedNamespaceKeyDomain ns) queryLang
 
+-- | Strictly phase-1 lazy mapping over namespace values: never forces a
+-- member's payload during key selection (preserves laziness for streams).
 mapNamedNamespace
+  :: (NamedMember -> Either InterpretingError NamedMember)
+  -> NamedNamespace
+  -> NamedNamespace
+mapNamedNamespace f ns = NamedNamespace (namedNamespaceKeyDomain ns) $ \key ->
+  fmap (mapLazyMember f) <$> namedNamespaceSelectMember ns key
+
+-- | Explicit filtering map over namespace members (demands each matched member
+-- to decide whether to retain or drop it).
+filterMapNamedNamespace
   :: (NamedMember -> Either InterpretingError (Maybe NamedMember))
   -> NamedNamespace
   -> NamedNamespace
-mapNamedNamespace f ns = NamedNamespace (namedNamespaceKeyDomain ns) $ \key -> do
+filterMapNamedNamespace f ns = NamedNamespace (namedNamespaceKeyDomain ns) $ \key -> do
   matched <- namedNamespaceSelectMember ns key
   case matched of
     Nothing -> Right Nothing
@@ -297,20 +310,39 @@ indexedDeclarationFamily names lookupAt =
             Right (NamedMember key val)
           _ -> Left (OverlappingNames (NameOverlap (Just key) Nothing))
 
-mapDependentDeclarationFamily
-  :: (NamedMember -> Either InterpretingError (Maybe NamedMember))
+-- | Shared family transformation helper parameterized by the namespace and
+-- ordinal-projection mappers.
+mapDeclarationFamilyWith
+  :: (NamedNamespace -> NamedNamespace)
+  -> (OrdinalMemberProjection -> OrdinalMemberProjection)
   -> DependentDeclarationFamily
   -> DependentDeclarationFamily
-mapDependentDeclarationFamily f source = DependentDeclarationFamily
+mapDeclarationFamilyWith mapNs mapProj source = DependentDeclarationFamily
   Nothing
-  (mapNamedNamespace f (dependentDeclarationFamilyNamespace source))
+  (mapNs (dependentDeclarationFamilyNamespace source))
   (mapEnum <$> dependentDeclarationFamilyEnumeration source)
   where
     mapEnum enumeration = DeclarationFamilyEnumeration
-      (mapOrdinalMemberProjection f <$> familyCollectionProjection enumeration)
+      (mapProj <$> familyCollectionProjection enumeration)
       (fmap mapAvail (familyOrdinalProjection enumeration))
     mapAvail (OrdinalUnavailable err) = OrdinalUnavailable err
-    mapAvail (OrdinalAvailable proj) = OrdinalAvailable (mapOrdinalMemberProjection f proj)
+    mapAvail (OrdinalAvailable proj) = OrdinalAvailable (mapProj proj)
+
+-- | Strictly phase-1 lazy mapping over a declaration family's members.
+mapDependentDeclarationFamily
+  :: (NamedMember -> Either InterpretingError NamedMember)
+  -> DependentDeclarationFamily
+  -> DependentDeclarationFamily
+mapDependentDeclarationFamily f =
+  mapDeclarationFamilyWith (mapNamedNamespace f) (mapOrdinalMemberProjection (fmap Just . f))
+
+-- | Explicit filtering map over a declaration family's members.
+filterMapDependentDeclarationFamily
+  :: (NamedMember -> Either InterpretingError (Maybe NamedMember))
+  -> DependentDeclarationFamily
+  -> DependentDeclarationFamily
+filterMapDependentDeclarationFamily f =
+  mapDeclarationFamilyWith (filterMapNamedNamespace f) (mapOrdinalMemberProjection f)
 
 foldDependentDeclarationFamilies
   :: (NamedNamespace -> NamedNamespace -> NamedNamespace)

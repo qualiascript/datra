@@ -98,72 +98,58 @@ specifyIntoDeclaration
 specifyIntoDeclaration specify decideSubfederation source target targetDecl =
   case valueView source of
     ExactValue (DependentDeclarationValueForm sourceDecl)
-      | Just assignedVal <- declarationAssignedValue sourceDecl ->
+      | Just assignedVal <- declarationAssignedValue sourceDecl -> do
           -- Widening an already-assigned declaration @a : T1 := v@ / @a? : T1 := v@.
-          case decideDeclarationHeadSubfederation sourceDecl targetDecl of
-            DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
-              AtlasMapFederationSubfederationHasMissingMember)
-            DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
-              (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
-            DecisionProved () -> do
-              targetBody <- declarationTargetPayloadFor sourceDecl targetDecl
-              case decideSubfederation (declarationBodyValue sourceDecl) targetBody of
-                DecisionProved () ->
-                  case declarationAssignedValue targetDecl of
-                    Just _ -> specifyTotalAtlasMap specify source target
-                    Nothing -> do
-                      specifiedVal <- specify assignedVal targetBody
-                      pure (makeAssignedDeclarationValue
-                        (evaluatedDeclHead targetDecl)
-                        (evaluatedDeclBody targetDecl)
-                        assignedVal
-                        specifiedVal)
-                DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
-                  AtlasMapFederationSubfederationHasMissingMember)
-                DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
-                  (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
+          requireDecision AtlasMapFederationSubfederation
+            AtlasMapFederationSubfederationHasMissingMember
+            (decideDeclarationHeadSubfederation sourceDecl targetDecl)
+          targetBody <- declarationTargetPayloadFor sourceDecl targetDecl
+          requireDecision AtlasMapFederationSubfederation
+            AtlasMapFederationSubfederationHasMissingMember
+            (decideSubfederation (declarationBodyValue sourceDecl) targetBody)
+          case declarationAssignedValue targetDecl of
+            Just _ -> specifyTotalAtlasMap specify source target
+            Nothing -> assignTarget assignedVal targetBody
       | interpretedValueHasTotalMap source ->
           -- Total unassigned declaration @a := v@ into declaration target.
           case declarationAssignedValue targetDecl of
             Just _ -> specifyTotalAtlasMap specify source target
-            Nothing ->
-              case decideDeclarationHeadSubfederation sourceDecl targetDecl of
-                DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
-                  AtlasMapFederationSpecificationHasNoMatchingMember)
-                DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
-                  (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSpecification))
-                DecisionProved () -> do
-                  targetBody <- declarationTargetPayloadFor sourceDecl targetDecl
-                  let rawPayload = declarationEffectivePayload sourceDecl
-                  specifiedVal <- specify rawPayload targetBody
-                  pure (makeAssignedDeclarationValue
-                    (evaluatedDeclHead targetDecl)
-                    (evaluatedDeclBody targetDecl)
-                    rawPayload
-                    specifiedVal)
-      | otherwise ->
+            Nothing -> do
+              requireDecision AtlasMapFederationSpecification
+                AtlasMapFederationSpecificationHasNoMatchingMember
+                (decideDeclarationHeadSubfederation sourceDecl targetDecl)
+              targetBody <- declarationTargetPayloadFor sourceDecl targetDecl
+              assignTarget (declarationEffectivePayload sourceDecl) targetBody
+      | otherwise -> do
           -- Non-total declaration federation (e.g. @a : (0..2) ~> a : (0..4)@).
-          case decideSubfederation source target of
-            DecisionProved () -> Right (withSpecificationTargetEvidence target source)
-            DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
-              AtlasMapFederationSubfederationHasMissingMember)
-            DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
-              (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
+          requireDecision AtlasMapFederationSubfederation
+            AtlasMapFederationSubfederationHasMissingMember
+            (decideSubfederation source target)
+          Right (withSpecificationTargetEvidence target source)
     ExactValue _
       | interpretedValueHasTotalMap source
       , Nothing <- declarationAssignedValue targetDecl
-      , declarationIsOptional targetDecl || isPrivateTarget -> do
+      , declarationIsOptional targetDecl || isPrivateTarget ->
           -- Unnamed total value into an unassigned optional or private declaration
           -- (e.g. @5 ~> (a? : Nat)@ produces @a? : Nat := 5@).
-          specifiedVal <- specify source (declarationBodyValue targetDecl)
-          pure (makeAssignedDeclarationValue
-            (evaluatedDeclHead targetDecl)
-            (evaluatedDeclBody targetDecl)
-            source
-            specifiedVal)
+          assignTarget source (declarationBodyValue targetDecl)
     _ -> specifyNonDeclarationTarget specify decideSubfederation source target
   where
     isPrivateTarget = maybe False namedSlotIsPrivate (ruleValue (evaluatedDeclHead targetDecl))
+
+    assignTarget rawPayload targetBody = do
+      specifiedVal <- specify rawPayload targetBody
+      pure (makeAssignedDeclarationValue
+        (evaluatedDeclHead targetDecl)
+        (evaluatedDeclBody targetDecl)
+        rawPayload
+        specifiedVal)
+
+    requireDecision _ _ (DecisionProved ()) = Right ()
+    requireDecision _ refutation DecisionRefuted =
+      Left (AtlasMapFederationOperationRefuted refutation)
+    requireDecision op _ DecisionUndecidable =
+      Left (AtlasMapFederationOperationUndecidable (NoAtlasMapFederationDecisionProcedure op))
 
 -- | Pointwise specification into a concatenation of declaration targets
 -- (e.g. @(12, b := 23) ~> (a? : Int, b? : Int)@ -> @a? : Int := 12, b? : Int := 23@).

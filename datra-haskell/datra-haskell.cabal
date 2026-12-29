@@ -435,6 +435,7 @@ library
         Evaluation.Construction
         Evaluation.Coalization
         Evaluation.Boolean
+        Evaluation.DependentSum
         Evaluation.Either
         Evaluation.Error
         Evaluation.Federation

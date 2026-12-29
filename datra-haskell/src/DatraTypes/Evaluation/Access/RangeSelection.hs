@@ -74,6 +74,7 @@ accessSource value
         ValuedIntegerRangeForm _ -> rangeSource []
         BooleanForm _ -> ordinarySource []
         NothingForm -> ordinarySource []
+        OptionalPresentForm _ -> ordinarySource []
         EitherForm _ -> ordinarySource []
         SkipForm _ -> ordinarySource []
         ArgumentativeMapForm _ _ -> ordinarySource []

@@ -59,6 +59,8 @@ selectFederationMember
   -> InterpretedValue
   -> Decision EvaluatedAtlasMapFederationMember
 selectFederationMember source target
+  | Just mPair <- unwrapOptionalPresentPair source target =
+      maybe DecisionRefuted (uncurry selectFederationMember) mPair
   | Just (SkipForm sourcePayload) <- exactValueForm source
   , Just (SkipForm targetPayload) <- exactValueForm target =
       selectFederationMember sourcePayload targetPayload

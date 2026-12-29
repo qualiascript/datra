@@ -14,13 +14,6 @@ import Evaluation.Error (InterpretingError)
 import Evaluation.Construction (makeNothing)
 import Evaluation.Value
 
--- | Tag a value as the present branch of an optional federation (@T?@).
-makeOptionalPresentValue :: InterpretedValue -> InterpretedValue
-makeOptionalPresentValue value =
-  withInterpretedSemantics
-    (OptionalPresentSemantics (interpretedSemantics value))
-    value
-
 -- | An optional value is definitionally @Nothing | Just T@.
 makeOptionalValue
   :: InterpretedValue

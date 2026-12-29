@@ -66,10 +66,16 @@ module Evaluation.Value
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureExpression
+  , functionSignatureAttach
   , CompiledTemplateResult
   , NonEmptyStringLang
   , functionSyntaxEquivalent
   , makeFunctionValue
+  , makeFunctionSignatureValue
+  , makeCallableFunctionValue
+  , makeTemplateCallableValue
+  , makeContextualFunctionValue
+  , attachPrimitiveBodyToSignature
   , makeRefinedFunctionValue
   , withFunctionSyntax
   , makePrimitiveFunctionBody
@@ -110,8 +116,6 @@ module Evaluation.Value
   , rangePrimitiveTypeValue
   , rangeTypeValue
   , valuedRangeTypeValue
-  , functionSignature
-  , callableFunction
   , interpretedFunction
   , ExplicitOrigin (..)
   , EvaluatedExplicit (..)
@@ -247,7 +251,7 @@ module Evaluation.Value
   , lazyOrderContract
   , makeListDependentSumValue
   , makeStreamDependentSumValue
-  , attachExistentialDependentSum
+  , makeExistentialDependentSum
   , dependentSumView
   , dependentSumElementType
   , hasDependentArgumentFamily
@@ -256,8 +260,7 @@ module Evaluation.Value
   , CoalizedMapView (..)
   , withCoalizedMapView
   , interpretedCoalizedMapView
-  , withDependentSumAccess
-  , withDependentSumReservationTarget
+  , mapDependentSumAccess
   , makeLazyMapValue
   , makeCheckedLazyMapValue
   , valueView
@@ -285,19 +288,17 @@ module Evaluation.Value
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , isNothingValue
+  , makeOptionalPresentValue
+  , unwrapOptionalPresentPair
   , justUnderlying
   , optionalUnderlying
-  , withInterpretedSemantics
+  , isMapValue
   , withCanonicalValueWitness
   , interpretedValueKind
   , interpretedStringTemplate
   , interpretedDependentDeclarationFamily
   , interpretedExplicitOrdinal
-  , interpretedSpecificationSourceValue
-  , interpretedSpecificationValues
   , interpretedSpecificationTargetEvidence
-  , interpretedFederationSpecificationBranches
-  , interpretedFederationSpecificationSourceValue
   , interpretedInteger
   , interpretedFormulationLevel
   , interpretedRangeDescription
@@ -803,6 +804,115 @@ functionSignatureExpression fn = case functionKind fn of
   CallableFunction {} -> Nothing
   PrimitiveFunctionBody {} -> Nothing
 
+functionSignatureAttach
+  :: EvaluatedFunction
+  -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
+functionSignatureAttach fn = case functionKind fn of
+  FunctionSignature _ attach -> attach
+  _ -> Nothing
+
+-- | Role-specific smart constructors for opaque 'EvaluatedFunction' values.
+makeFunctionSignatureValue
+  :: InterpretedValue
+  -> InterpretedValue
+  -> (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
+  -> Expression
+  -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+makeFunctionSignatureValue domain codomain prepare written attachBlock =
+  makeFunctionValue EvaluatedFunction
+    { functionDomain = domain
+    , functionCodomain = codomain
+    , functionSyntax = Nothing
+    , functionPrepare = Just prepare
+    , functionKind = FunctionSignature written attachBlock
+    , functionDependentSum = Nothing
+    , functionInverse = Nothing
+    }
+
+makeCallableFunctionValue
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Maybe (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
+  -> FunctionBodyIdentity
+  -> [ScopedDependentDeclaration]
+  -> FunctionInvoker
+  -> Bool
+  -> Maybe EvaluatedDependentSum
+  -> Maybe (Either InterpretingError FunctionInverseProof)
+  -> InterpretedValue
+makeCallableFunctionValue domain codomain prepare bodyId inputs invoke validates depSum inv =
+  makeFunctionValue EvaluatedFunction
+    { functionDomain = domain
+    , functionCodomain = codomain
+    , functionSyntax = Nothing
+    , functionPrepare = prepare
+    , functionKind = CallableFunction bodyId inputs invoke validates
+    , functionDependentSum = depSum
+    , functionInverse = inv
+    }
+
+makeTemplateCallableValue
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Maybe (CompiledTemplateResult InterpretedValue)
+  -> Maybe (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
+  -> Maybe Expression
+  -> FunctionInvoker
+  -> Maybe (Either InterpretingError FunctionInverseProof)
+  -> InterpretedValue
+makeTemplateCallableValue domain codomain syntax prepare written invoke inv =
+  makeFunctionValue EvaluatedFunction
+    { functionDomain = domain
+    , functionCodomain = codomain
+    , functionSyntax = syntax
+    , functionPrepare = prepare
+    , functionKind = DeclarationTemplateCallable written invoke
+    , functionDependentSum = Nothing
+    , functionInverse = inv
+    }
+
+makeContextualFunctionValue
+  :: InterpretedValue
+  -> InterpretedValue
+  -> (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
+  -> FunctionInvoker
+  -> InterpretedValue
+makeContextualFunctionValue domain codomain prepare invoke =
+  makeCallableFunctionValue domain codomain (Just prepare)
+    opaqueFunctionBodyIdentity [] invoke False Nothing Nothing
+
+-- | Attach a primitive function body to a function signature without exposing
+-- raw 'EvaluatedFunction' or 'FunctionKind' constructors outside 'DatraTypes'.
+attachPrimitiveBodyToSignature
+  :: EvaluatedFunction
+  -> InterpretedValue
+  -> Maybe InterpretedValue
+attachPrimitiveBodyToSignature sig bodyValue = do
+  FunctionSignature _ Nothing <- pure (functionKind sig)
+  body <- interpretedFunctionBody bodyValue
+  PrimitiveFunctionBody bodyId bodyInvoke <- pure (functionKind body)
+  let composedPrepare = case (functionPrepare sig, functionPrepare body) of
+        (Just prepSig, Just prepBody) -> Just $ \arg -> do
+          sigArg <- prepSig arg
+          bodyArg <- prepBody (functionPreparedArgument sigArg)
+          pure sigArg
+            { functionPreparedArgument = functionPreparedArgument bodyArg
+            , functionPreparedBindings =
+                functionPreparedBindings sigArg <> functionPreparedBindings bodyArg
+            }
+        (Just prepSig, Nothing) -> Just prepSig
+        (Nothing, prepBody) -> prepBody
+  pure $ makeFunctionValue EvaluatedFunction
+    { functionDomain = functionDomain sig
+    , functionCodomain = functionCodomain sig
+    , functionSyntax = functionSyntax sig
+    , functionPrepare = composedPrepare
+    , functionKind = CallableFunction bodyId [] bodyInvoke True
+    , functionDependentSum = maybe (functionDependentSum sig) Just (functionDependentSum body)
+    , functionInverse = interpretedFunctionInverse bodyValue
+    }
+
 functionSyntaxEquivalent
   :: CompiledTemplateResult InterpretedValue
   -> CompiledTemplateResult InterpretedValue
@@ -1243,16 +1353,6 @@ interpretedFunction value = case exactValueForm value of
   Just (FunctionForm function) -> Just function
   _ -> Nothing
 
-callableFunction :: InterpretedValue -> Maybe EvaluatedFunction
-callableFunction value = case valueSourceForm value of
-  FunctionForm function -> Just function
-  DependentDeclarationValueForm decl ->
-    callableFunction (declarationEffectivePayload decl)
-  _ -> Nothing
-
-functionSignature :: InterpretedValue -> Maybe (InterpretedValue, InterpretedValue)
-functionSignature value = (\function -> (functionDomain function, functionCodomain function)) <$> callableFunction value
-
 functionAlternatives :: InterpretedValue -> [EvaluatedFunction]
 functionAlternatives value = case valueSourceForm value of
   EitherForm alternatives ->
@@ -1306,6 +1406,7 @@ data ValueForm
   | IntegerLimitForm IntegerLimit
   | BooleanForm DatraBoolean
   | NothingForm
+  | OptionalPresentForm !InterpretedValue
   | FormulationForm SomeSuperEllipsis
   | RangeForm EvaluatedRange
   | NaturalRangeForm EvaluatedNaturalRange
@@ -2001,6 +2102,7 @@ formPublicContract form = case form of
   IntegerLimitForm _ -> DecisionProved ()
   BooleanForm _ -> DecisionProved ()
   NothingForm -> DecisionProved ()
+  OptionalPresentForm inner -> decideClosedPublicResultContract inner
   FormulationForm _ -> DecisionRefuted
   RangeForm _ -> DecisionProved ()
   NaturalRangeForm _ -> DecisionProved ()
@@ -2160,10 +2262,11 @@ makeDependentSumCollectionValue
   -> ValueSemantics
   -> InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
-makeDependentSumCollectionValue structure semantics staticTarget specify =
+makeDependentSumCollectionValue structure semantics staticTarget specify access =
   makeFederationMapValue
-    (DependentSumForm (EvaluatedDependentSum staticTarget specify Nothing Nothing structure))
+    (DependentSumForm (EvaluatedDependentSum staticTarget specify (Just access) Nothing structure))
     (interpretedInsertionCapability staticTarget)
     (interpretedMap staticTarget)
     (interpretedAtlasMapFederation staticTarget)
@@ -2176,6 +2279,7 @@ makeListDependentSumValue
   :: InterpretedValue
   -> InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
 makeListDependentSumValue elementType =
   makeDependentSumCollectionValue
@@ -2186,25 +2290,23 @@ makeStreamDependentSumValue
   :: InterpretedValue
   -> InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
 makeStreamDependentSumValue elementType =
   makeDependentSumCollectionValue
     (StreamDependentSum elementType)
     (StreamSemantics (interpretedSemantics elementType))
 
--- | Attach an existential dependent-sum capability directly to a function
--- value without wrapping it in a standalone 'DependentSumForm'.
-attachExistentialDependentSum
+-- | Construct an existential dependent-sum view directly for a generic
+-- function value (replacing post-hoc 'attachExistentialDependentSum' and
+-- 'withDependentSumReservationTarget' mutators).
+makeExistentialDependentSum
   :: InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
-  -> InterpretedValue
-  -> InterpretedValue
-attachExistentialDependentSum staticTarget specify =
-  updateFunctionForm $ \function -> function
-    { functionDependentSum = Just
-        (EvaluatedDependentSum
-          staticTarget specify Nothing Nothing ExistentialDependentSum)
-    }
+  -> Maybe InterpretedValue
+  -> EvaluatedDependentSum
+makeExistentialDependentSum staticTarget specify reservationTarget =
+  EvaluatedDependentSum staticTarget specify Nothing reservationTarget ExistentialDependentSum
 
 dependentSumView :: InterpretedValue -> Maybe EvaluatedDependentSum
 dependentSumView value =
@@ -2303,29 +2405,15 @@ attachCoalizedMapView projection value =
   where
     view = coalizedMapOrdinalValue projection
 
--- | Attach the exact access map of a dependent family.  The structural
--- target remains available for ordinary static reasoning, while projection
--- is delayed until a concrete insertion is supplied.
-withDependentSumAccess
+-- | Internal helper for 'Evaluation.Overload' transforming a projected
+-- dependent sum's access projection. Not exported from 'DatraTypes'.
+mapDependentSumAccess
   :: (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
-withDependentSumAccess access value =
+mapDependentSumAccess access value =
   mapDependentSumView
     (\dependent -> dependent { evaluatedDependentSumAccess = Just access })
-    value
-
--- | Retain a structural target that contains every identifier admitted by
--- the dependent family.  Nested projections use this for the named argument
--- pass before selecting one concrete fibre.
-withDependentSumReservationTarget
-  :: InterpretedValue
-  -> InterpretedValue
-  -> InterpretedValue
-withDependentSumReservationTarget target value =
-  mapDependentSumView
-    (\dependent -> dependent
-      { evaluatedDependentSumReservationTarget = Just target })
     value
 
 mapDependentSumView
@@ -2449,15 +2537,56 @@ isNothingValue value = case exactValueForm value of
   Just NothingForm -> True
   _ -> False
 
+-- | Construct the present branch of an optional federation (@T?@) directly
+-- with 'OptionalPresentForm' and 'OptionalPresentSemantics'.
+makeOptionalPresentValue :: InterpretedValue -> InterpretedValue
+makeOptionalPresentValue value = value
+  { interpretedStoredForm = OptionalPresentForm value
+  , interpretedSemantics = OptionalPresentSemantics (interpretedSemantics value)
+  , interpretedStructuralPublicContract = decideClosedPublicResultContract value
+  }
+
+-- | Single authority for unwrapping 'OptionalPresentForm' across membership,
+-- subfederation, and disjointness. Returns @Just Nothing@ when @NothingForm@
+-- meets @OptionalPresentForm@ (provably disjoint / refuted),
+-- @Just (Just (l', r'))@ when either side unwraps an 'OptionalPresentForm', or
+-- @Nothing@ when neither side is 'OptionalPresentForm'.
+unwrapOptionalPresentPair
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Maybe (Maybe (InterpretedValue, InterpretedValue))
+unwrapOptionalPresentPair left right =
+  case (exactValueForm left, exactValueForm right) of
+    (Just (OptionalPresentForm l), Just (OptionalPresentForm r)) -> Just (Just (l, r))
+    (Just NothingForm, Just (OptionalPresentForm _)) -> Just Nothing
+    (Just (OptionalPresentForm _), Just NothingForm) -> Just Nothing
+    (Just (OptionalPresentForm l), _) -> Just (Just (l, right))
+    (_, Just (OptionalPresentForm r)) -> Just (Just (left, r))
+    _ -> Nothing
+
+-- | Whether a value's federation form is a map-shaped carrier (as opposed to
+-- a scalar, numeric range, function, string literal, or declaration).
+isMapValue :: InterpretedValue -> Bool
+isMapValue value = case valueFederationForm value of
+  NothingForm -> True
+  ArgumentativeMapForm {} -> True
+  StringFederationForm {} -> True
+  DependentSumForm {} -> True
+  CoalizationForm {} -> True
+  SequentialMapForm {} -> True
+  ExpansionMapForm {} -> True
+  ConcatenatedMapForm {} -> True
+  MapForm {} -> True
+  OptionalPresentForm inner -> isMapValue inner
+  _ -> False
+
 justUnderlying :: InterpretedValue -> Maybe InterpretedValue
-justUnderlying value =
-  case interpretedSemantics value of
-    OptionalPresentSemantics underlying ->
-      Just (withInterpretedSemantics underlying value)
-    _ -> do
-      spec <- interpretedSpecification value
-      _ <- justUnderlying (valueSpecificationTarget spec)
-      Just (valueSpecificationSourceValue spec)
+justUnderlying value = case valueView value of
+  ExactValue (OptionalPresentForm inner) -> Just inner
+  SpecifiedValue spec _ -> do
+    _ <- justUnderlying (valueSpecificationTarget spec)
+    Just (valueSpecificationSourceValue spec)
+  _ -> Nothing
 
 optionalUnderlying :: InterpretedValue -> Maybe InterpretedValue
 optionalUnderlying value = case exactValueForm value of
@@ -2466,13 +2595,6 @@ optionalUnderlying value = case exactValueForm value of
         let present = evaluatedEitherRight alternatives
         in Just (maybe present id (justUnderlying present))
   _ -> Nothing
-
-withInterpretedSemantics
-  :: ValueSemantics
-  -> InterpretedValue
-  -> InterpretedValue
-withInterpretedSemantics semantics value = value
-  { interpretedSemantics = semantics }
 
 withIntegerRangeDescription
   :: IntegerRangeDescription
@@ -2519,6 +2641,7 @@ interpretedValueKind value
     IntegerLimitForm _ -> IntegerValueKind
     BooleanForm _ -> BooleanValueKind
     NothingForm -> MapValueKind
+    OptionalPresentForm inner -> interpretedValueKind inner
     FormulationForm _ -> FormulationValueKind
     RangeForm _ -> RangeValueKind
     NaturalRangeForm _ -> RangeValueKind
@@ -2548,42 +2671,6 @@ interpretedExplicitOrdinal
 interpretedExplicitOrdinal value =
   case exactValueForm value of
     Just (ExplicitForm explicitValue) -> Just (explicitOrdinal explicitValue)
-    _ -> Nothing
-
-interpretedSpecificationSourceValue
-  :: InterpretedValue
-  -> Maybe InterpretedValue
-interpretedSpecificationSourceValue value =
-  case interpretedSpecification value of
-    Just (DirectSpecification specification) ->
-      Just (evaluatedSpecificationSourceValue specification)
-    _ -> Nothing
-
-interpretedSpecificationValues
-  :: InterpretedValue
-  -> Maybe (InterpretedValue, InterpretedValue)
-interpretedSpecificationValues value =
-  case interpretedSpecification value of
-    Just (DirectSpecification specification) -> Just
-      ( evaluatedSpecificationSourceValue specification
-      , evaluatedSpecificationTarget specification
-      )
-    _ -> Nothing
-
-interpretedFederationSpecificationBranches
-  :: InterpretedValue
-  -> Maybe [InterpretedValue]
-interpretedFederationSpecificationBranches value =
-  case interpretedSpecification value of
-    Just (FederationSpecification _ _ branches) -> Just branches
-    _ -> Nothing
-
-interpretedFederationSpecificationSourceValue
-  :: InterpretedValue
-  -> Maybe InterpretedValue
-interpretedFederationSpecificationSourceValue value =
-  case interpretedSpecification value of
-    Just (FederationSpecification source _ _) -> Just source
     _ -> Nothing
 
 interpretedInteger :: InterpretedValue -> Maybe Integer

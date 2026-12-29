@@ -983,7 +983,7 @@ projectedBodyDomain :: InterpretedValue -> InterpretedValue
 projectedBodyDomain target =
   case dependentSumView target >>= evaluatedDependentSumAccess of
     Just project ->
-      withDependentSumAccess
+      mapDependentSumAccess
         (fmap (argumentSchemaBodyDomain . argumentSchemaFromValue) . project)
         target
     Nothing -> maybe
@@ -1060,7 +1060,7 @@ projectedPositionalDomain :: InterpretedValue -> InterpretedValue
 projectedPositionalDomain target =
   case dependentSumView target >>= evaluatedDependentSumAccess of
     Just project ->
-      withDependentSumAccess
+      mapDependentSumAccess
         (\insertion -> project insertion >>= eraseNames)
         target
     Nothing -> case exactValueForm target of

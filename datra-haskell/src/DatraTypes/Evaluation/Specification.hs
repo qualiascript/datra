@@ -1,14 +1,20 @@
 -- | Central compile-time dispatch for the specification operator.
 --
--- Each Datra type family owns its specification behavior; this module only
--- handles cross-family function alternatives and routes recursive operations.
+-- Each Datra type family owns its specification behavior; this module handles
+-- cross-family function alternatives, routes recursive operations, and owns
+-- the opaque specification-unwrapping / diagnostic queries so raw
+-- specification accessors stay private to 'Evaluation.Value'.
 module Evaluation.Specification
   ( validateFunctionInput
   , specifyValues
   , contextuallySpecifyValues
+  , contextualSpecificationValue
+  , identifierGivenValue
+  , identifierIntermediateValue
   ) where
 
 import Control.Monad (foldM)
+import Data.Maybe (isJust, isNothing)
 import Evaluation.Arguments (argumentAlternatives)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
@@ -21,7 +27,10 @@ import Evaluation.Error
       )
   )
 import Evaluation.Identifier
-  ( declarationHeadNamesFor
+  ( DeclarationSlotView (..)
+  , declarationHeadNamesFor
+  , declarationSlotView
+  , evaluatedIdentifierNameAndUnderlying
   , namedSlotTypeValue
   )
 import Evaluation.Optional (makeOptionalPresentValue)
@@ -41,8 +50,13 @@ specifyValues
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 specifyValues source target =
-  withSpecificationTargetEvidence target
-    <$> specifyValuesWithoutEvidence source target
+  attachEvidence <$> specifyValuesWithoutEvidence source target
+  where
+    attachEvidence result
+      | isNothing (interpretedSpecification result)
+      , isJust (dependentSumElementType target) =
+          withSpecificationTargetEvidence target result
+      | otherwise = result
 
 specifyValuesWithoutEvidence
   :: InterpretedValue
@@ -149,6 +163,55 @@ contextuallySpecifyValues source target =
               _ -> Left (AtlasMapFederationOperationRefuted
                 AtlasMapFederationSpecificationHasNoMatchingMember)
           _ -> Left original
+
+-- | Materialize the underlying source value after contextual specification
+-- without exposing raw specification wrappers outside 'DatraTypes'.
+contextualSpecificationValue
+  :: InterpretedValue
+  -> Either InterpretingError InterpretedValue
+contextualSpecificationValue value = case interpretedSpecification value of
+  Just (FederationSpecification originalSource _ branches) -> do
+    selected <- traverse contextualSpecificationValue branches
+    case selected of
+      first : rest -> do
+        materialized <- foldM makeEitherValue first rest
+        pure $ if valuesProveEqual originalSource materialized
+          then originalSource
+          else materialized
+      [] -> Right value
+  Just (DirectSpecification spec) ->
+    contextualSpecificationValue (evaluatedSpecificationSourceValue spec)
+  Nothing -> Right value
+
+-- | Extract the supplied @(names, value)@ for a diagnostic mismatch on a
+-- declaration or specification source.
+identifierGivenValue
+  :: InterpretedValue
+  -> Maybe (NonEmptyStringLang, InterpretedValue)
+identifierGivenValue value = case declarationSlotView value of
+  Just slot ->
+    Just
+      ( binderNameLanguage (namedSlotBinder (declSlotBinding slot))
+      , maybe (declSlotBody slot) id (declSlotAssigned slot)
+      )
+  Nothing -> case interpretedSpecification value of
+    Just (DirectSpecification spec) ->
+      identifierGivenValue (evaluatedSpecificationSourceValue spec)
+    _ -> evaluatedIdentifierNameAndUnderlying value
+
+-- | Extract the intermediate @(names, typeAnnotation)@ for a widening-failure
+-- diagnostic on a declaration or specification source.
+identifierIntermediateValue
+  :: InterpretedValue
+  -> Maybe (NonEmptyStringLang, InterpretedValue)
+identifierIntermediateValue value = case declarationSlotView value of
+  Just slot
+    | Just _ <- declSlotAssigned slot ->
+        Just (binderNameLanguage (namedSlotBinder (declSlotBinding slot)), declSlotBody slot)
+  _ -> case interpretedSpecification value of
+    Just (DirectSpecification spec) ->
+      evaluatedIdentifierNameAndUnderlying (evaluatedSpecificationTarget spec)
+    _ -> Nothing
 
 sourceHasNoIdentifier :: InterpretedValue -> Bool
 sourceHasNoIdentifier source =

@@ -6,7 +6,6 @@
 module Evaluation.OrdinalIndexedFamily
   ( OrdinalFamily (..)
   , OrdinalIndexedFamily
-  , OrdinalIndexedProductFamily
   , ordinalIndexedProductFamily
   , ordinalIndexedProductOfFamilies
   , ordinalIndexedSumFamily
@@ -75,7 +74,6 @@ data OrdinalFamily value = OrdinalFamily
   }
 
 type OrdinalIndexedFamily = OrdinalFamily InterpretedValue
-type OrdinalIndexedProductFamily = OrdinalFamily [InterpretedValue]
 
 -- | Recognize values with a canonical ordinal order. Limit endpoints such as
 -- @from 0 to Infinity@ still do not enter this fragment: they are coalized
@@ -189,13 +187,13 @@ nonEmptyLangOrdinalFamily =
 -- each expose their own ordinal-indexed capability directly.
 ordinalIndexedProductFamily
   :: [InterpretedValue]
-  -> Maybe OrdinalIndexedProductFamily
+  -> Maybe (OrdinalFamily [InterpretedValue])
 ordinalIndexedProductFamily = fmap ordinalIndexedProductOfFamilies . traverse ordinalIndexedValueFamily
 
 -- The lexicographic product A x B has B as its contiguous block, hence order
 -- type |B| * |A|. Primitive coordinates have finite or omega order, so finite
 -- products remain monomials below omega^omega.
-ordinalIndexedProductOfFamilies :: [OrdinalIndexedFamily] -> OrdinalIndexedProductFamily
+ordinalIndexedProductOfFamilies :: [OrdinalIndexedFamily] -> OrdinalFamily [InterpretedValue]
 ordinalIndexedProductOfFamilies [] = OrdinalFamily
   { ordinalFamilyOrderType = finiteOrdinal 1
   , ordinalFamilyValueAt = \position ->
