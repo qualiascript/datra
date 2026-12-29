@@ -13238,8 +13238,8 @@
       ],
       "reflected": [],
       "refinements": [],
-      "lean_target": "Datra.Executable.Atlas.CoalitionElement",
-      "coverage": "partial",
+      "lean_target": "Datra.Executable.Atlas.RawCoalitionData",
+      "coverage": "aligned",
       "aliases": [
         "CoalitionElement"
       ],
@@ -19174,7 +19174,7 @@
         "originalComponentInverse"
       ],
       "lean_target": "Datra.Executable.DomanialInclusion",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -19186,7 +19186,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Components.hs",
       "module": "DomanialInclusion.Components",
       "lean_target": "Datra.Executable.DomanialInclusion",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [

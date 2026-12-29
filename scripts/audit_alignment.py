@@ -110,6 +110,14 @@ def remaining_by_area(entries):
     return areas
 
 
+def remaining_for_module(modules, unfinished, root):
+    """Separate open work inside a module family from clients of that family."""
+    selected = {name for name in modules if name == root or name.startswith(root + ".")}
+    if not selected:
+        return None
+    return sorted(selected & unfinished), dependents(modules, selected) & unfinished
+
+
 def report_remaining(entries, roots):
     unfinished, categories, problems = remaining_rows(entries, PLAN.read_text())
     coverage = Counter(entry["coverage"] for entry in entries)
@@ -123,12 +131,14 @@ def report_remaining(entries, roots):
     else:
         modules = source_modules()
         for root in roots:
-            selected = [name for name in modules if name == root or name.startswith(root + ".")]
-            if not selected:
+            result = remaining_for_module(modules, unfinished, root)
+            if result is None:
                 problems.append(f"unknown module: {root}")
                 continue
-            affected = dependents(modules, selected) & unfinished
+            remaining, affected = result
             print(f"{root}: {len(affected)} other unfinished dependents")
+            print(f"  Open in {root}: {len(remaining)}" +
+                  (" (" + ", ".join(remaining) + ")" if remaining else ""))
     for problem in problems:
         print(problem)
     return int(bool(problems))
@@ -157,7 +167,7 @@ def main():
     parser.add_argument("names", nargs="*", help="Haskell identifiers, including constructors")
     parser.add_argument("--remaining", action="store_true",
                         help="compare plan rows and source links with unfinished modules, "
-                             "grouped by area or counted downstream of each --module")
+                             "grouped by area or listed within each --module with downstream counts")
     parser.add_argument("--refresh-inventory", nargs="+", metavar="MODULE",
                         help="refresh declaration lists for the named unfinished modules")
     parser.add_argument("--contracts", action="store_true",

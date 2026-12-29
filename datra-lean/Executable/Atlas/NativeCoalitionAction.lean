@@ -26,7 +26,7 @@ theorem rawInsertion_produced (action : Action X Y) (source : Source X) :
 theorem rawInsertion_preimage (action : Action X Y) (target : RawCoalitionData Y.2) :
     ((rawInsertion action).preimage target).map Subtype.val =
       rawPreimage (.primitive action) target := by
-  rw [rawPreimage_primitive, rawInsertion, DomanialInsertion.reindex, Option.map_map]
+  simp only [rawPreimage_primitive, rawInsertion, DomanialInsertion.reindex, Option.map_map]
   rfl
 
 section Constructor
@@ -60,7 +60,7 @@ theorem ofRawInverse_retains :
   apply DomanialInsertion.ext
   · rfl
   · funext target
-    change ((backward target).map (canonicalEquiv X.2)).map (canonicalEquiv X.2).symm = _
+    change ((backward target).map (canonicalEquiv X.2)).map (canonicalEquiv X.2).symm = backward target
     cases backward target <;> simp
 
 theorem ofRawInverse_lookup (target : RawCoalitionData Y.2) :

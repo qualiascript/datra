@@ -1,7 +1,7 @@
 """Source-level checks for following an exported law through its contract."""
 import unittest
 
-from audit_alignment import contracts, remaining_by_area, remaining_rows
+from audit_alignment import contracts, remaining_by_area, remaining_for_module, remaining_rows
 
 
 class RemainingTests(unittest.TestCase):
@@ -12,6 +12,21 @@ class RemainingTests(unittest.TestCase):
     ]
     row = "| [A](../src/A.hs) | P | check action |\n"
     header = "\n## Remaining module audit\n"
+
+    def test_open_workers_are_separate_from_downstream_clients(self):
+        modules = {
+            "A": (None, "", ["A.Library"]),
+            "A.Library": (None, "", ["A.Internal"]),
+            "A.Internal": (None, "", []),
+            "AB": (None, "", []),
+            "Adapter": (None, "", ["A"]),
+            "Client": (None, "", ["Adapter", "A.Library"]),
+        }
+        unfinished = {"A.Internal", "A", "AB", "Client"}
+        self.assertEqual(remaining_for_module(modules, unfinished, "A"),
+                         (["A", "A.Internal"], {"Client"}))
+        self.assertEqual(remaining_for_module(modules, unfinished, "Adapter"), ([], {"Client"}))
+        self.assertIsNone(remaining_for_module(modules, unfinished, "Unknown"))
 
     def test_source_areas_count_each_open_worker_once(self):
         def entry(path, status):
