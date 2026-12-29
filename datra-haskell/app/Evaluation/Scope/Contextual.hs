@@ -2,6 +2,7 @@
 -- as ordinary local declarations backed directly by a 'NonEmpty' 'ContextualChain'.
 module Evaluation.Scope.Contextual
   ( extendContextualScope
+  , extendContextualScopeWithDeclarations
   , extendConstantContextualScope
   , isolateContextualScope
   , contextualFunction
@@ -18,7 +19,7 @@ import DatraLanguage.SlotIndex (listSlotAt)
 import DatraTypes
 import DatraTypes.Scope
 import Evaluation.Scope
-  ( extendDependentDeclarations
+  ( extendDependentDeclarationsWithMembers
   , isolateLocalBindings
   , scopeLocalDeclarationMembers
   , scopedDependentDeclarationImplementation
@@ -35,12 +36,12 @@ isolateContextualScope = isolateLocalBindings keepLatest
       ContextualBinding r t _ -> r == role && t == target
       _ -> False
 
-extendContextualScope
+extendContextualScopeWithDeclarations
   :: ContextualRole
   -> Either InterpretingError InterpretedValue
   -> Scope
-  -> Scope
-extendContextualScope role value parent =
+  -> (Scope, [ScopedDependentDeclaration])
+extendContextualScopeWithDeclarations role value parent =
   let prevChain = findContextualChain role parent
       chain = value :| maybe [] NonEmpty.toList prevChain
       mkBinding ident target = DependentDeclarationBinding
@@ -48,11 +49,19 @@ extendContextualScope role value parent =
         , dependentDeclarationBindingModifiers = []
         , dependentDeclarationBindingImplementation = ContextualBinding role target chain
         }
-  in extendDependentDeclarations
+  in extendDependentDeclarationsWithMembers
        [ mkBinding (contextualIdentifier role) ContextualPrivate
        , mkBinding (contextualSurfaceIdentifier role) ContextualSurface
        ]
        parent
+
+extendContextualScope
+  :: ContextualRole
+  -> Either InterpretingError InterpretedValue
+  -> Scope
+  -> Scope
+extendContextualScope role value =
+  fst . extendContextualScopeWithDeclarations role value
 
 extendConstantContextualScope
   :: ContextualRole

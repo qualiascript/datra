@@ -39,39 +39,31 @@ interpretDependentArgumentName
 interpretDependentArgumentName bindingKind evaluateInItScope headExpr typeAnnotation
   | not (expressionReferencesScoped (const False) headExpr) = do
       staticRaw <- evalExpression headExpr
-      runProtected2M staticRaw typeAnnotation $ \actualRaw actualAnnotation ->
+      wrapHead staticRaw (\named actualAnnotation ->
+        binderNameTypeValue (namedSlotBinder named) actualAnnotation)
+  | otherwise = do
+      evalInIt <- captureEval (\supplied ->
+        evaluateInItScope (Right supplied) headExpr >>= liftEitherEval . extractPresentIdentifier)
+      raw <- evaluateInItScope (Right typeAnnotation) headExpr
+      wrapHead raw (\named actualAnnotation ->
+        dependentArgumentTemplateTypeValue Nothing
+          (makeIdentifierFederationValue (binderNameLanguage (namedSlotBinder named)))
+          evalInIt
+          actualAnnotation)
+  where
+    wrapHead rawValue buildPresent =
+      runProtected2M rawValue typeAnnotation $ \actualRaw actualAnnotation ->
         liftEitherEval $ do
           checkAnnotation actualAnnotation
           mNamed <- classifyEvaluatedIdentifierHead actualRaw
           case mNamed of
             Nothing -> Right neverValue
-            Just named -> do
-              let present = binderNameTypeValue (namedSlotBinder named) actualAnnotation
-              if namedSlotIsOptional named
+            Just named ->
+              let present = buildPresent named actualAnnotation
+              in if namedSlotIsOptional named
                 then eitherValue present actualAnnotation
                 else Right present
-  | otherwise = do
-      evalInIt <- captureEval (\supplied ->
-        evaluateInItScope (Right supplied) headExpr >>= liftEitherEval . extractPresentIdentifier)
-      raw <- evaluateInItScope (Right typeAnnotation) headExpr
-      runProtected2M raw typeAnnotation $ \actualRaw actualAnnotation ->
-        liftEitherEval $ do
-          checkAnnotation actualAnnotation
-          case optionalUnderlying actualRaw of
-            Just presentRaw -> do
-              evaluated <- identifierValueFromStringValue presentRaw
-              case identifierExpressionLang evaluated of
-                Nothing -> Right neverValue
-                Just lang -> do
-                  requireNonPrivateOptionalName lang
-                  let present = dependentArgumentTemplateTypeValue Nothing evaluated evalInIt actualAnnotation
-                  eitherValue present actualAnnotation
-            Nothing -> do
-              evaluated <- identifierValueFromStringValue actualRaw
-              case identifierExpressionLang evaluated of
-                Nothing -> Right neverValue
-                Just _ -> Right (dependentArgumentTemplateTypeValue Nothing evaluated evalInIt actualAnnotation)
-  where
+
     checkAnnotation actualAnnotation = case bindingKind of
       TypedBinding -> requireNonSingletonTypeAnnotation actualAnnotation
       ValueBinding -> Right ()

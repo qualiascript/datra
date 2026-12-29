@@ -17,7 +17,6 @@ import Control.Monad.Trans.Reader (ReaderT, asks, local, runReaderT)
 import Control.Monad.Trans.State.Strict (StateT, get, modify', put, runStateT)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (mapMaybe)
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
   ( ContextualAccessArgument (..)

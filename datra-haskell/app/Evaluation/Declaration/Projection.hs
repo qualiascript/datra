@@ -65,9 +65,8 @@ captureDeclarationProjections = do
             evaluatedProjections implementation
           BoundEvaluatedValue names value ->
             case Strings.nonEmptyLangFiniteKeys names of
-              Just keys ->
-                let keyList = NonEmpty.toList keys
-                    projection = ordinalProjection
+              Just keyList ->
+                let projection = ordinalProjection
                       (finiteOrdinal (fromIntegral (length keyList)))
                       (\pos -> pure $ case naturalAtOrdinal pos of
                         Just idx

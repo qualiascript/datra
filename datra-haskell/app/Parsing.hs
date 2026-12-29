@@ -25,8 +25,8 @@ import DatraLanguage.AST
   ( SimpleIdentifierString (..)
   , GenericPolarity (GenericProduct, GenericSum)
   , GenericArgument (..)
-  , DependentDeclaration (..)
   , DependentDeclarationBody (..)
+  , declareWithBody
   , Expression
       ( Addition
       , DeclarationExpression

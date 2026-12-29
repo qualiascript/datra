@@ -1,19 +1,26 @@
--- | Domain-agnostic push-based CEK zipper frames, slot publications, unified
--- wake records, and suspended-subtree types for the rewrite stack.
+{-# LANGUAGE DeriveTraversable #-}
+{-# LANGUAGE GADTs #-}
+
+-- | Domain-agnostic push-based CEK zipper frames, honest slot cells,
+-- shape-preserving 'Traversable' containers, unified wake records, and
+-- suspended-subtree types for the rewrite stack.
 --
 -- Knows nothing about Datra declarations, modifiers, or AST container kinds;
 -- all AST container policies live in 'SyntaxRewriting.Containers'.
 module SyntaxRewriting.Stack.Types
   ( ContainerSlotTag
   , ContainerSlotIndex
-  , SlotScopePlan
   , SlotSpliceability (..)
+  , SlotCell (..)
   , SlotPublication (..)
   , FrameWake (..)
   , FinalizeMode (..)
   , LineSplicePolicy (..)
   , ContainerSpeculation (..)
   , ContainerSpec (..)
+  , RewriteHoles (..)
+  , fillRewriteHoles
+  , collectRewriteHoles
   , RewriteTree (..)
   , treeIsSuspended
   , BlockedCaptureTarget (..)
@@ -21,16 +28,18 @@ module SyntaxRewriting.Stack.Types
   , HeldCandidate (..)
   , heldCandidateChildRejections
   , HeldPhrase (..)
+  , HeldScopeOpenMode (..)
+  , HeldScopeOpen (..)
   , SuspendedLeafKind (..)
   , SuspendedNode (..)
   , SlotDeferredWork (..)
   , ContainerSlot (..)
-  , ContainerRightSlot (..)
-  , isVisitedRightSlot
+  , ReadySlot (..)
   , HoldPhrasePolicy (..)
   , ApplyArgMode (..)
   , SingleChildFrame (..)
   , ContainerFrame (..)
+  , SomeContainerFrame (..)
   , ParentFrame (..)
   , StackRoot (..)
   , StackFrames (..)
@@ -50,7 +59,7 @@ module SyntaxRewriting.Stack.Types
 
 import Data.List.NonEmpty (NonEmpty)
 import Data.Sequence (Seq, (|>))
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST (Expression, traverseRewriteChildren)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure)
 import DatraLanguage.SlotIndex (SlotIndex)
 import DatraTypes (BinderName, EvaluationIdentity, InterpretedValue)
@@ -80,7 +89,6 @@ import SyntaxRewriting.Types
 
 data ContainerSlotTag
 type ContainerSlotIndex = SlotIndex ContainerSlotTag
-type SlotScopePlan = ContainerSlotIndex -> Scope
 
 -- | Whether a container slot represents an ungrouped entry eligible for
 -- nested line/sequence splicing and flattening, or an opaque grouped/child slot.
@@ -88,6 +96,45 @@ data SlotSpliceability
   = SlotSpliceable
   | SlotOpaque
   deriving (Eq, Show)
+
+-- | Honest lifecycle state of one slot inside an in-progress container,
+-- keeping every slot at its true position without fake placeholder outcomes.
+data SlotCell
+  = CellPending !SlotSpliceability !Expression
+  | CellActive !SlotSpliceability
+  | CellVisited !ContainerSlot
+
+-- | Exact shape-preserving decomposition of a fixed-arity AST node into its
+-- child holes @a@ and total reconstructor into @r@. Filling every hole applies
+-- the rewritten children directly with zero second traversal and zero partial
+-- list matching.
+data RewriteHoles r a where
+  HoleDone :: !r -> RewriteHoles r a
+  HoleMore :: !a -> !(RewriteHoles (Expression -> r) a) -> RewriteHoles r a
+  deriving (Functor, Foldable, Traversable)
+
+fillRewriteHoles :: RewriteHoles r Expression -> r
+fillRewriteHoles (HoleDone result) = result
+fillRewriteHoles (HoleMore arg rest) = fillRewriteHoles rest arg
+
+newtype CollectHoles r = CollectHoles { runCollectHoles :: RewriteHoles r Expression }
+  deriving (Functor)
+
+instance Applicative CollectHoles where
+  pure = CollectHoles . HoleDone
+  CollectHoles f <*> CollectHoles x = CollectHoles (apHoles f x)
+    where
+      apHoles :: RewriteHoles (a -> b) e -> RewriteHoles a e -> RewriteHoles b e
+      apHoles (HoleDone fn) holes = mapHoleResult fn holes
+      apHoles (HoleMore e rest) holes = HoleMore e (apHoles (mapHoleResult flip rest) holes)
+
+      mapHoleResult :: (a -> b) -> RewriteHoles a e -> RewriteHoles b e
+      mapHoleResult fn (HoleDone v) = HoleDone (fn v)
+      mapHoleResult fn (HoleMore e rest) = HoleMore e (mapHoleResult (fn .) rest)
+
+collectRewriteHoles :: Expression -> RewriteHoles Expression Expression
+collectRewriteHoles =
+  runCollectHoles . traverseRewriteChildren (\child -> CollectHoles (HoleMore child (HoleDone id)))
 
 -- | One publication emitted by a container slot (or inherited from an outer
 -- container), carrying its occurrence identity, tied binding, and sibling
@@ -112,22 +159,28 @@ data FinalizeMode
   | FinalizeSpeculatingDirectCapture
   deriving (Eq, Show)
 
-newtype LineSplicePolicy = LineSplicePolicy
-  { spliceEntryMode :: Expression -> SlotSpliceability
-  }
+-- | Type-level proof that line splicing applies strictly to variable-length
+-- sequence containers (@f ~ []@).
+data LineSplicePolicy f where
+  SequenceLineSplice :: (Expression -> SlotSpliceability) -> LineSplicePolicy []
 
-data ContainerSpeculation = ContainerSpeculation
-  { speculateProvisionalPublications
-      :: DeclarationOccurrence -> ContainerSlotIndex -> SuspendedNode -> [SlotPublication]
-  , speculateRefreshSlot
-      :: DeclarationOccurrence -> ContainerSlot -> [SelectedCandidate] -> Maybe ContainerSlot
-  , speculateAdmitDeferred
-      :: SyntaxEvaluator -> Scope -> SlotDeferredWork -> Either SyntaxRewriteFailure ()
-  }
+-- | Type-level proof that defer-and-verify speculation applies strictly to
+-- variable-length sequence containers (@f ~ []@).
+data ContainerSpeculation f where
+  SequenceSpeculation
+    :: { speculateProvisionalPublications
+           :: DeclarationOccurrence -> ContainerSlotIndex -> SuspendedNode -> [SlotPublication]
+       , speculateRefreshSlot
+           :: DeclarationOccurrence -> ContainerSlot -> [SelectedCandidate] -> Maybe ContainerSlot
+       , speculateAdmitDeferred
+           :: SyntaxEvaluator -> Scope -> SlotDeferredWork -> Either SyntaxRewriteFailure ()
+       }
+    -> ContainerSpeculation []
 
--- | Complete domain-agnostic behavioral contract for one multi-slot container.
-data ContainerSpec = ContainerSpec
-  { containerAnalyzeSlots :: Scope -> [ContainerSlot] -> (SlotScopePlan, [(ContainerSlotIndex, SlotPublication)])
+-- | Complete domain-agnostic behavioral contract for one container of
+-- 'Traversable' slot shape @f@.
+data ContainerSpec f = ContainerSpec
+  { containerAnalyzeSlots :: Scope -> f SlotCell -> (f Scope, [(ContainerSlotIndex, SlotPublication)])
   , containerSlotCanPublish :: ContainerSlotIndex -> Bool
   , containerSlotBindings :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, InterpretedValue)]
   , containerProvisionalPublications :: DeclarationOccurrence -> [SlotPublication]
@@ -136,10 +189,10 @@ data ContainerSpec = ContainerSpec
       -> Scope
       -> Maybe DeclarationOccurrence
       -> [CandidateRejection]
-      -> [ContainerSlot]
+      -> f ReadySlot
       -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork])
-  , containerSpeculation :: Maybe ContainerSpeculation
-  , containerLineSplice :: Maybe LineSplicePolicy
+  , containerSpeculation :: Maybe (ContainerSpeculation f)
+  , containerLineSplice :: Maybe (LineSplicePolicy f)
   }
 
 data RewriteTree
@@ -182,14 +235,32 @@ newtype HeldPhrase = HeldPhrase
   { heldPhraseRejections :: [CandidateRejection]
   }
 
+data HeldScopeOpenMode
+  = HeldProviderOpen !Expression
+  | HeldIsolatedSourceOpen !Expression ![CandidateRejection] !EvaluationIdentity
+
+data HeldScopeOpen = HeldScopeOpen
+  { heldScopeOpenOutcome :: !RewriteOutcome
+  , heldScopeOpenMode :: !HeldScopeOpenMode
+  , heldScopeOpenBlocker :: !MissingDeclaration
+  }
+
 data SuspendedLeafKind
   = LeafHeldCandidate HeldCandidate
   | LeafHeldPhrase HeldPhrase
+  | LeafHeldScopeOpen HeldScopeOpen
 
-data SuspendedNode
-  = SuspendedLeaf Scope Expression (Maybe DeclarationOccurrence) SuspendedLeafKind
-  | SuspendedWrap SingleChildFrame SuspendedNode
-  | SuspendedContainer ContainerSpec Scope (Maybe DeclarationOccurrence) [CandidateRejection] [ContainerSlot]
+data SuspendedNode where
+  SuspendedLeaf :: Scope -> Expression -> Maybe DeclarationOccurrence -> SuspendedLeafKind -> SuspendedNode
+  SuspendedWrap :: SingleChildFrame -> SuspendedNode -> SuspendedNode
+  SuspendedContainer
+    :: Traversable f
+    => ContainerSpec f
+    -> Scope
+    -> Maybe DeclarationOccurrence
+    -> [CandidateRejection]
+    -> f ContainerSlot
+    -> SuspendedNode
 
 -- | Work deferred during container speculation inside a slot, paired with the
 -- slot-local zipper frames needed to rebase its scope on verification/admission.
@@ -202,6 +273,14 @@ data ContainerSlot = ContainerSlot
   , slotTree :: !RewriteTree
   , slotBindings :: [(BinderName, InterpretedValue)]
   , slotDeferred :: Seq SlotDeferredWork
+  }
+
+-- | Proof that a container slot has finalized to a 'ReadyTree' outcome,
+-- making partial @SuspendedTree@ fallbacks inside 'containerFinalize'
+-- unrepresentable.
+data ReadySlot = ReadySlot
+  { readySlotSpliceability :: !SlotSpliceability
+  , readySlotOutcome :: !RewriteOutcome
   }
 
 data HoldPhrasePolicy
@@ -231,38 +310,32 @@ data SingleChildFrame
   | ApplyHeadFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] [Expression]
   | ApplyArgFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] RewriteOutcome ApplyArgMode [Expression]
 
-data ContainerRightSlot
-  = VisitedSlot ContainerSlot
-  | PendingSlot !SlotSpliceability Expression
-
-isVisitedRightSlot :: ContainerRightSlot -> Bool
-isVisitedRightSlot VisitedSlot {} = True
-isVisitedRightSlot PendingSlot {} = False
-
--- | Zipper frame for an in-progress multi-slot container. Carries no cached
--- slot scope; slot scopes are computed on demand from 'containerAnalyzeSlots'.
-data ContainerFrame = ContainerFrame
-  { cfSpec :: ContainerSpec
+-- | Shape-preserving frame for an in-progress container of shape @f@.
+data ContainerFrame f = ContainerFrame
+  { cfSpec :: ContainerSpec f
   , cfScope :: Scope
   , cfOccurrence :: Maybe DeclarationOccurrence
   , cfRejections :: [CandidateRejection]
-  , cfLeftRev :: [ContainerSlot]
+  , cfFocus :: !ContainerSlotIndex
   , cfCurrentSplice :: !SlotSpliceability
   , cfCurrentDeferred :: Seq SlotDeferredWork
-  , cfRight :: [ContainerRightSlot]
+  , cfCells :: f SlotCell
   , cfPendingWakes :: [FrameWake]
   }
 
+data SomeContainerFrame where
+  SomeContainerFrame :: Traversable f => ContainerFrame f -> SomeContainerFrame
+
 data ParentFrame
   = FrameSingle SingleChildFrame
-  | FrameContainer ContainerFrame
+  | FrameContainer SomeContainerFrame
 
 -- | Explicit stack root separating top-level execution from speculative
--- container settlement (making invalid empty speculative roots unrepresentable
--- and deferred-work recording O(1)).
+-- sequence-container settlement (making invalid empty speculative roots
+-- unrepresentable and deferred-work recording O(1)).
 data StackRoot
   = NormalRoot
-  | SpeculateRoot ContainerFrame
+  | SpeculateRoot (ContainerFrame [])
 
 data StackFrames = StackFrames
   { sfFrames :: [ParentFrame]
@@ -272,7 +345,7 @@ data StackFrames = StackFrames
 normalStack :: [ParentFrame] -> StackFrames
 normalStack frames = StackFrames frames NormalRoot
 
-speculateStack :: [ParentFrame] -> ContainerFrame -> StackFrames
+speculateStack :: [ParentFrame] -> ContainerFrame [] -> StackFrames
 speculateStack frames specCF = StackFrames frames (SpeculateRoot specCF)
 
 pushFrame :: ParentFrame -> StackFrames -> StackFrames
@@ -299,9 +372,9 @@ recordSpeculatedWork mkWork sf = case sfRoot sf of
         updated = specCF { cfCurrentDeferred = cfCurrentDeferred specCF |> deferred }
     in sf { sfRoot = SpeculateRoot updated }
 
-data FrameReturnTarget
-  = ReturnNormal StackFrames
-  | ReturnSpeculateRoot
+data FrameReturnTarget f where
+  ReturnNormal :: StackFrames -> FrameReturnTarget f
+  ReturnSpeculateRoot :: FrameReturnTarget []
 
 -- | Step outcome returned by 'SyntaxRewriting.Stack.ContainerEngine' to
 -- 'SyntaxRewriting.Stack.Machine' without cyclic module imports.
@@ -309,13 +382,11 @@ data ContainerStep
   = ContainerContinue StackResume StackFrames
   | ContainerSettled [ContainerSlot]
 
--- | Pure zipper view over one slot inside a container, carrying its typed
--- 'ContainerSlotIndex', split neighbors, and precomputed lexical scope.
+-- | Pure view over one visited slot inside a container, carrying its typed
+-- 'ContainerSlotIndex', visited slot, and precomputed lexical scope.
 data SlotCursor = SlotCursor
   { cursorIndex :: !ContainerSlotIndex
-  , cursorLeftRev :: [ContainerSlot]
   , cursorSlot :: ContainerSlot
-  , cursorRight :: [ContainerRightSlot]
   , cursorScope :: Scope
   }
 
@@ -338,3 +409,5 @@ data StackResume
   | ResumeDeferredCommit Scope Expression (Maybe DeclarationOccurrence) CandidateSearch SelectedCandidate
   | ResumeRejectHeld Scope Expression (Maybe DeclarationOccurrence) HeldCandidate
   | ResumeFallbackPhrase Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection]
+  | ResumeOpenScope Scope (Maybe DeclarationOccurrence) HeldScopeOpen
+  | ResumeFailScopeOpen SyntaxRewriteFailure

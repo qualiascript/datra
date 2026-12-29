@@ -1,12 +1,15 @@
--- | Pure, domain-agnostic container zipper and scope-plan combinators.
+-- | Pure, domain-agnostic shape-preserving container navigation and scope-plan
+-- combinators over any 'Traversable' slot shape @f@.
 --
 -- Knows nothing about Datra declarations, modifiers, or AST shapes; every
 -- container behavior is supplied through 'ContainerSpec'.
 module SyntaxRewriting.Stack.Container
   ( singleDeclarationScope
-  , currentSlotIndex
-  , visitedRightSlots
+  , slotScopeAt
   , slotScopeForFocus
+  , firstPendingCell
+  , allVisitedSlots
+  , allReadySlots
   , rebaseContainerFrame
   , traverseContainerSlots
   , containerSlotCursorsSplit
@@ -15,166 +18,148 @@ module SyntaxRewriting.Stack.Container
   , containerHasOtherPublishingSlot
   ) where
 
-import Data.Sequence qualified as Seq
-import DatraLanguage.AST (Expression (Skip))
-import DatraLanguage.Cursor (Zipper (..), zipperPositionsFrom)
-import DatraLanguage.SlotIndex (advanceSlot, indexedSlots, nextSlot, zeroSlot)
+import Data.Foldable (toList)
+import Data.Maybe (fromMaybe, listToMaybe)
+import DatraLanguage.AST (Expression)
+import DatraLanguage.SlotIndex (atSlot, indexTraversable, replaceTraversableAt)
 import DatraTypes (rootEvaluationIdentity)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (isolatedScopeAt)
 import Evaluation.Scope.Frame (installFrameLayer)
 import SyntaxRewriting.Stack.Types
   ( ContainerFrame (..)
-  , ContainerRightSlot (..)
   , ContainerSlot (..)
   , ContainerSlotIndex
   , ContainerSpec (..)
   , FrameWake
-  , RewriteTree (..)
+  , ReadySlot (..)
+  , RewriteTree (ReadyTree)
+  , SlotCell (..)
   , SlotCursor (..)
   , SlotPublication
-  , SlotSpliceability (SlotOpaque)
+  , SlotSpliceability
   , treeIsSuspended
   )
-import SyntaxRewriting.Types
-  ( CandidateRejection
-  , OutcomeDeclarations (NoDeclarations)
-  , OutcomeSelection (NoSelection)
-  , ordinaryOutcome
-  )
+import SyntaxRewriting.Types (CandidateRejection)
 
 singleDeclarationScope :: ScopedDependentDeclaration -> Scope
 singleDeclarationScope decl = installFrameLayer (isolatedScopeAt rootEvaluationIdentity) [decl]
 
-currentSlotIndex :: [ContainerSlot] -> ContainerSlotIndex
-currentSlotIndex leftRev = advanceSlot (length leftRev) zeroSlot
+slotScopeAt :: Foldable f => Scope -> ContainerSlotIndex -> f Scope -> Scope
+slotScopeAt fallback idx scopes = fromMaybe fallback (atSlot idx (toList scopes))
 
-visitedRightSlots :: [ContainerRightSlot] -> [ContainerSlot]
-visitedRightSlots right = [slot | VisitedSlot slot <- right]
-
-splitLeadingVisited :: [ContainerRightSlot] -> ([ContainerSlot], [ContainerRightSlot])
-splitLeadingVisited (VisitedSlot slot : rest) =
-  let (leading, trailing) = splitLeadingVisited rest
-  in (slot : leading, trailing)
-splitLeadingVisited rest = ([], rest)
-
--- | Inert placeholder slot occupying the focus index when building a
--- 'SlotScopePlan' for an in-progress or pending focus slot.
-focusPlaceholderSlot :: ContainerSlot
-focusPlaceholderSlot = ContainerSlot
-  { slotSpliceability = SlotOpaque
-  , slotTree = ReadyTree (ordinaryOutcome NoDeclarations NoSelection Skip) []
-  , slotBindings = []
-  , slotDeferred = Seq.empty
-  }
-
--- | Compute the lexical scope for the slot at @leftRev@'s focus between
--- @leftRev@ and @rightSlots@ using 'containerAnalyzeSlots'.
+-- | Compute the lexical scope for the currently focused slot of a container
+-- using honest 'SlotCell' states (zero placeholder outcomes).
 slotScopeForFocus
-  :: ContainerSpec
+  :: Traversable f
+  => ContainerSpec f
   -> Scope
-  -> [ContainerSlot]
-  -> [ContainerRightSlot]
-  -> Scope
-slotScopeForFocus spec baseScope leftRev rightSlots =
-  let focusIdx = currentSlotIndex leftRev
-      allSlots = reverse leftRev <> (focusPlaceholderSlot : visitedRightSlots rightSlots)
-      (plan, _) = containerAnalyzeSlots spec baseScope allSlots
-  in plan focusIdx
-
-rebaseContainerFrame :: Scope -> ContainerFrame -> (ContainerFrame, Scope)
-rebaseContainerFrame newParentEnv cf =
-  let focusScope = slotScopeForFocus (cfSpec cf) newParentEnv (cfLeftRev cf) (cfRight cf)
-  in (cf { cfScope = newParentEnv }, focusScope)
-
--- | Monadic left-to-right traversal over all slots of a container using one
--- precomputed O(n) 'SlotScopePlan'.
-traverseContainerSlots
-  :: Monad m
-  => ContainerSpec
-  -> Scope
-  -> [ContainerSlot]
-  -> (ContainerSlotIndex -> Scope -> ContainerSlot -> m (ContainerSlot, a))
-  -> m ([ContainerSlot], [a])
-traverseContainerSlots spec baseScope slots visit = do
-  let (plan, _) = containerAnalyzeSlots spec baseScope slots
-  results <- traverse (\(idx, slot) -> visit idx (plan idx) slot) (indexedSlots slots)
-  pure (unzip results)
-
-suffixTails :: [ContainerRightSlot] -> [ContainerSlot] -> [[ContainerRightSlot]]
-suffixTails trailing = snd . foldr step (trailing, [])
-  where
-    step slot (tailNow, acc) = (VisitedSlot slot : tailNow, tailNow : acc)
-
-buildCursors
-  :: (ContainerSlotIndex -> Scope)
   -> ContainerSlotIndex
-  -> [ContainerRightSlot]
-  -> [ContainerSlot]
-  -> [ContainerSlot]
-  -> [SlotCursor]
-buildCursors plan startIdx trailing initialLeftRev slots =
-  [ SlotCursor idx (zipperLeftRev z) (zipperFocus z) rightTail (plan idx)
-  | (idx, z, rightTail) <-
-      zip3 (iterate nextSlot startIdx) (zipperPositionsFrom initialLeftRev slots) (suffixTails trailing slots)
+  -> f SlotCell
+  -> Scope
+slotScopeForFocus spec baseScope focusIdx cells =
+  let (scopes, _) = containerAnalyzeSlots spec baseScope cells
+  in slotScopeAt baseScope focusIdx scopes
+
+firstPendingCell
+  :: Traversable f
+  => f SlotCell
+  -> Maybe (ContainerSlotIndex, SlotSpliceability, Expression)
+firstPendingCell cells = listToMaybe
+  [ (idx, splice, expr)
+  | (idx, CellPending splice expr) <- toList (indexTraversable cells)
   ]
 
--- | Split a container's slots around its focus into all publications (tied
--- once), left/leading-right visited cursors (with one O(n) 'SlotScopePlan'),
--- leading visited right slots, and the remaining right suffix.
-containerSlotCursorsSplit
-  :: ContainerSpec
-  -> Scope
-  -> [ContainerSlot]
-  -> [ContainerRightSlot]
-  -> ([(ContainerSlotIndex, SlotPublication)], [SlotCursor], [SlotCursor], [ContainerSlot], [ContainerRightSlot])
-containerSlotCursorsSplit spec baseScope leftRev rightSlots =
-  let leftSlots = reverse leftRev
-      (leadingRightVisited, tailRight) = splitLeadingVisited rightSlots
-      allVisited = leftSlots <> visitedRightSlots rightSlots
-      (plan, publications) = containerAnalyzeSlots spec baseScope allVisited
-      leftCursors = buildCursors plan zeroSlot rightSlots [] leftSlots
-      rightStart = currentSlotIndex leftRev
-      rightCursors = buildCursors plan rightStart tailRight leftRev leadingRightVisited
-  in (publications, leftCursors, rightCursors, leadingRightVisited, tailRight)
+allVisitedSlots :: Traversable f => f SlotCell -> Maybe (f ContainerSlot)
+allVisitedSlots = traverse $ \cell -> case cell of
+  CellVisited slot -> Just slot
+  _ -> Nothing
 
--- | Pure zipper generator over all slots of a container using one O(n) 'SlotScopePlan'.
-containerSlotCursors :: ContainerSpec -> Scope -> [ContainerSlot] -> [SlotCursor]
+allReadySlots :: Traversable f => f ContainerSlot -> Maybe (f ReadySlot)
+allReadySlots = traverse $ \slot -> case slotTree slot of
+  ReadyTree outcome _ -> Just (ReadySlot (slotSpliceability slot) outcome)
+  _ -> Nothing
+
+rebaseContainerFrame
+  :: Traversable f
+  => Scope
+  -> ContainerFrame f
+  -> (ContainerFrame f, Scope)
+rebaseContainerFrame newParentEnv cf =
+  let focusScope = slotScopeForFocus (cfSpec cf) newParentEnv (cfFocus cf) (cfCells cf)
+  in (cf { cfScope = newParentEnv }, focusScope)
+
+-- | Monadic left-to-right traversal over all visited slots of a container
+-- using one precomputed shape-preserving scope pass.
+traverseContainerSlots
+  :: (Monad m, Traversable f)
+  => ContainerSpec f
+  -> Scope
+  -> f ContainerSlot
+  -> (ContainerSlotIndex -> Scope -> ContainerSlot -> m (ContainerSlot, a))
+  -> m (f ContainerSlot, [a])
+traverseContainerSlots spec baseScope slots visit = do
+  let (scopes, _) = containerAnalyzeSlots spec baseScope (fmap CellVisited slots)
+      scopeFor idx = slotScopeAt baseScope idx scopes
+  paired <- traverse (\(idx, slot) -> visit idx (scopeFor idx) slot) (indexTraversable slots)
+  pure (fmap fst paired, toList (fmap snd paired))
+
+-- | Compute all publications and visited-slot cursors for a container's cells
+-- in one pass over 'containerAnalyzeSlots'.
+containerSlotCursorsSplit
+  :: Traversable f
+  => ContainerSpec f
+  -> Scope
+  -> f SlotCell
+  -> ([(ContainerSlotIndex, SlotPublication)], [SlotCursor])
+containerSlotCursorsSplit spec baseScope cells =
+  let (scopes, publications) = containerAnalyzeSlots spec baseScope cells
+      cursors =
+        [ SlotCursor idx slot scope
+        | ((idx, CellVisited slot), scope) <- zip (toList (indexTraversable cells)) (toList scopes)
+        ]
+  in (publications, cursors)
+
+-- | Pure cursor generator over all visited slots of a container.
+containerSlotCursors
+  :: Traversable f
+  => ContainerSpec f
+  -> Scope
+  -> f ContainerSlot
+  -> [SlotCursor]
 containerSlotCursors spec baseScope slots =
-  let (_, _, cursors, _, _) = containerSlotCursorsSplit spec baseScope [] (map VisitedSlot slots)
-  in cursors
+  snd (containerSlotCursorsSplit spec baseScope (fmap CellVisited slots))
 
 resumeContainerFrame
-  :: ContainerSpec
+  :: Traversable f
+  => ContainerSpec f
   -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
+  -> f SlotCell
   -> SlotCursor
   -> [FrameWake]
-  -> ContainerFrame
-resumeContainerFrame spec scope maybeOcc rejections cursor pendingWakes =
-  ContainerFrame
+  -> ContainerFrame f
+resumeContainerFrame spec scope maybeOcc rejections cells cursor pendingWakes =
+  let splice = slotSpliceability (cursorSlot cursor)
+  in ContainerFrame
     { cfSpec = spec
     , cfScope = scope
     , cfOccurrence = maybeOcc
     , cfRejections = rejections
-    , cfLeftRev = cursorLeftRev cursor
-    , cfCurrentSplice = slotSpliceability (cursorSlot cursor)
+    , cfFocus = cursorIndex cursor
+    , cfCurrentSplice = splice
     , cfCurrentDeferred = slotDeferred (cursorSlot cursor)
-    , cfRight = cursorRight cursor
+    , cfCells = replaceTraversableAt (cursorIndex cursor) (CellActive splice) cells
     , cfPendingWakes = pendingWakes
     }
 
-containerHasOtherPublishingSlot :: ContainerFrame -> Bool
+containerHasOtherPublishingSlot :: Traversable f => ContainerFrame f -> Bool
 containerHasOtherPublishingSlot cf =
-  let canPub = containerSlotCanPublish (cfSpec cf)
-      leftHas = any
-        (\(idx, slot) -> canPub idx && treeIsSuspended (slotTree slot))
-        (indexedSlots (reverse (cfLeftRev cf)))
-      rightStart = nextSlot (currentSlotIndex (cfLeftRev cf))
-      rightHas = any
-        (\(idx, rslot) -> canPub idx && case rslot of
-          PendingSlot {} -> True
-          VisitedSlot slot -> treeIsSuspended (slotTree slot))
-        (zip (iterate nextSlot rightStart) (cfRight cf))
-  in leftHas || rightHas
+  any isOtherPublishing (toList (indexTraversable (cfCells cf)))
+  where
+    canPub = containerSlotCanPublish (cfSpec cf)
+    isOtherPublishing (idx, cell) = idx /= cfFocus cf && canPub idx && case cell of
+      CellPending {} -> True
+      CellActive {} -> False
+      CellVisited slot -> treeIsSuspended (slotTree slot)

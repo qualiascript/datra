@@ -363,7 +363,7 @@ data CandidateRejection = CandidateRejection
 
 data BlockedDeclarationPublication = BlockedDeclarationPublication
   { blockedPublicationBranch :: ScopedDependentDeclarationBranch
-  , blockedPublicationHead :: IdentifierExpression Expression
+  , blockedPublicationHead :: Expression
   , blockedPublicationCause :: InterpretingError
   }
 

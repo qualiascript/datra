@@ -1,3 +1,5 @@
+{-# LANGUAGE GADTs #-}
+
 -- | Domain-agnostic transactional defer-and-verify speculation over containers
 -- supplying a 'ContainerSpeculation' policy, plus leftmost fallback settling.
 module SyntaxRewriting.Stack.Speculate
@@ -11,6 +13,9 @@ import Data.Foldable (asum, toList, traverse_)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence ((><))
 import Data.Sequence qualified as Seq
+import DatraLanguage.Diagnostics.Application
+  ( SyntaxRewriteFailure (ScopedSourceOpenFailed)
+  )
 import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import Evaluation.Scope (declarationAcceptsName)
 import SyntaxRewriting.Candidates
@@ -23,7 +28,8 @@ import SyntaxRewriting.Candidates
   )
 import SyntaxRewriting.Observe (decideCandidate)
 import SyntaxRewriting.Stack.Container
-  ( containerSlotCursors
+  ( allReadySlots
+  , containerSlotCursors
   , resumeContainerFrame
   , singleDeclarationScope
   , traverseContainerSlots
@@ -54,9 +60,12 @@ import SyntaxRewriting.Stack.Types
   , HeldCandidate (..)
   , HeldCandidateStage (..)
   , HeldPhrase (..)
+  , HeldScopeOpen (..)
   , ParentFrame
+  , ReadySlot
   , RewriteTree (..)
   , SingleChildFrame (CaptureFrame)
+  , SlotCell (CellVisited)
   , SlotCursor (..)
   , SlotDeferredWork (..)
   , SlotPublication (..)
@@ -73,8 +82,10 @@ import SyntaxRewriting.Types
   , CompletedCandidateCapture (..)
   , CompletedCaptureState (CaptureDeferredTarget)
   , MissingDeclaration (..)
+  , RewriteOutcome (outcomeExpression)
   , SelectedCandidate (..)
   , candidateContinuationScope
+  , missingDeclarationError
   )
 
 data VerifiedDeferredWork = VerifiedDeferredWork
@@ -84,7 +95,7 @@ data VerifiedDeferredWork = VerifiedDeferredWork
 
 data SpeculationOutcome
   = SpeculationPartial [ContainerSlot] [VerifiedDeferredWork]
-  | SpeculationComplete [ContainerSlot] [VerifiedDeferredWork]
+  | SpeculationComplete [ReadySlot] [VerifiedDeferredWork]
 
 -- | Settle a blocked suspended root: first attempt transactional defer-and-verify
 -- on innermost speculatable containers, then fall back to leftmost rejection.
@@ -95,8 +106,10 @@ settleBlocked rootSusp = do
     [ MaybeT (trySpeculateSubtree suspRootScope rootSusp)
     , MaybeT (unzipLeftmostLeaf (matchCandidate True) suspRootScope rootSusp)
     , MaybeT (unzipLeftmostLeaf (matchPhrase True) suspRootScope rootSusp)
+    , MaybeT (unzipLeftmostLeaf (matchScopeOpen True) suspRootScope rootSusp)
     , MaybeT (unzipLeftmostLeaf (matchCandidate False) suspRootScope rootSusp)
     , MaybeT (unzipLeftmostLeaf (matchPhrase False) suspRootScope rootSusp)
+    , MaybeT (unzipLeftmostLeaf (matchScopeOpen False) suspRootScope rootSusp)
     ]
   maybe throwExhausted pure settled
   where
@@ -116,6 +129,13 @@ settleBlocked rootSusp = do
       | not onlySpec || inSpec = Just (ResumeFallbackPhrase env expr occ (heldPhraseRejections held))
     matchPhrase _ _ _ _ _ _ = Nothing
 
+    matchScopeOpen onlySpec inSpec _ _ _ (LeafHeldScopeOpen held)
+      | not onlySpec || inSpec = Just (ResumeFailScopeOpen
+          (ScopedSourceOpenFailed
+            (outcomeExpression (heldScopeOpenOutcome held))
+            (missingDeclarationError (heldScopeOpenBlocker held))))
+    matchScopeOpen _ _ _ _ _ _ = Nothing
+
 trySpeculateSubtree
   :: Scope
   -> SuspendedNode
@@ -125,7 +145,7 @@ trySpeculateSubtree = unzipSuspendedSubtree SubtreeUnzipPolicy
   , policyOverrideFrame = \_ _ -> Nothing
   , policyMatchLeaf = \_ _ _ _ _ -> pure Nothing
   , policyMatchContainer = \spec outer maybeOcc rejections slots -> case containerSpeculation spec of
-      Just speculation ->
+      Just speculation@SequenceSpeculation {} ->
         fmap ResumeTree <$> trySpeculateContainer spec speculation outer maybeOcc rejections slots
       Nothing -> pure Nothing
   , policyContainerPendingWakes = \_ -> []
@@ -139,6 +159,7 @@ nodeHasDeferredCapture susp = case susp of
     HoldingPreparedCandidate selected _ ->
       any captureIsDeferred (selectedCaptures selected)
   SuspendedLeaf _ _ _ (LeafHeldPhrase _) -> False
+  SuspendedLeaf _ _ _ (LeafHeldScopeOpen _) -> False
   SuspendedWrap (CaptureFrame _ _ _ _ _ _ cstate) child ->
     any captureIsDeferred (csCompleted cstate) || nodeHasDeferredCapture child
   SuspendedWrap _ child -> nodeHasDeferredCapture child
@@ -154,8 +175,8 @@ slotHasDeferredCapture slot = case slotTree slot of
   ReadyTree {} -> False
 
 trySpeculateContainer
-  :: ContainerSpec
-  -> ContainerSpeculation
+  :: ContainerSpec []
+  -> ContainerSpeculation []
   -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
@@ -166,20 +187,20 @@ trySpeculateContainer spec speculation baseScope maybeOcc rejections initSlots =
     synthOcc <- lift syntheticOccurrence
     finalSlots <- MaybeT (speculateLoop synthOcc initSlots False)
     (verifiedSlots, verifiedWork) <- MaybeT (verifyDeferredSlots baseScope spec speculation synthOcc finalSlots)
-    if any (treeIsSuspended . slotTree) verifiedSlots
-      then do
+    case allReadySlots verifiedSlots of
+      Nothing -> do
         guard (countSuspended verifiedSlots < countSuspended initSlots)
         guard (not (any slotHasDeferredCapture verifiedSlots))
         pure (SpeculationPartial verifiedSlots verifiedWork)
-      else pure (SpeculationComplete verifiedSlots verifiedWork)
+      Just readySlots -> pure (SpeculationComplete readySlots verifiedWork)
   case speculated of
     Nothing -> pure Nothing
     Just (SpeculationPartial verifiedSlots verifiedWork) -> do
       admitVerifiedWork verifiedWork
       pure (Just (SuspendedTree (SuspendedContainer spec baseScope maybeOcc rejections verifiedSlots)))
-    Just (SpeculationComplete verifiedSlots verifiedWork) -> do
+    Just (SpeculationComplete readySlots verifiedWork) -> do
       admitVerifiedWork verifiedWork
-      (readyTree, _) <- containerFinalize spec FinalizeNormal baseScope maybeOcc rejections verifiedSlots
+      (readyTree, _) <- containerFinalize spec FinalizeNormal baseScope maybeOcc rejections readySlots
       pure (Just readyTree)
   where
     countSuspended = length . filter (treeIsSuspended . slotTree)
@@ -223,7 +244,7 @@ trySpeculateContainer spec speculation baseScope maybeOcc rejections initSlots =
                   let extraDeferred = case maybeSelected of
                         Just selected -> Seq.singleton (DeferredCandidate innerFrames selected)
                         Nothing -> Seq.empty
-                      resumedCF = (resumeContainerFrame spec baseScope maybeOcc rejections cursor [])
+                      resumedCF = (resumeContainerFrame spec baseScope maybeOcc rejections (fmap CellVisited slots) cursor [])
                         { cfCurrentDeferred = slotDeferred (cursorSlot cursor) >< extraDeferred }
                   pure (resume, innerFrames, resumedCF)
             _ -> MaybeT (pure Nothing)
@@ -252,8 +273,8 @@ trySpeculateContainer spec speculation baseScope maybeOcc rejections initSlots =
 
 verifyDeferredSlots
   :: Scope
-  -> ContainerSpec
-  -> ContainerSpeculation
+  -> ContainerSpec []
+  -> ContainerSpeculation []
   -> DeclarationOccurrence
   -> [ContainerSlot]
   -> StackM (Maybe ([ContainerSlot], [VerifiedDeferredWork]))

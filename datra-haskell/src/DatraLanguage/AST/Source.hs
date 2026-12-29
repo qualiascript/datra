@@ -186,13 +186,8 @@ sourceExpression context expression =
     functionTypeOutput output@FunctionTypeExpression {} = source 11 output
     functionTypeOutput output = source 12 output
     renderGenericArgument argument =
-      renderHead (genericArgumentName argument)
+      declarationHeadSource (genericArgumentName argument)
         <> renderGenericBound (genericArgumentBound argument)
-      where
-        renderHead (OptionalType inner) = renderHead inner <> op AST.OptionalOperator
-        renderHead (IdentifierExpression (StringTemplate body))
-          | Just (Just name) <- staticStringTemplate body = renderIdentifierNonEmpty name
-        renderHead other = source 13 other
     genericPolarity introduction =
       case genericArgumentPolarity introduction of
         GenericProduct -> op AST.GenericProductOperator

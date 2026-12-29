@@ -1,5 +1,8 @@
+{-# LANGUAGE GADTs #-}
+
 -- | Monadic container stepping, waking, advancing, splicing, and finalization
--- engine driven solely by 'ContainerSpec', 'SlotPublication', and 'FrameWake'.
+-- engine driven solely by 'ContainerSpec', 'SlotCell', 'SlotPublication', and
+-- 'FrameWake'.
 --
 -- Strictly acyclic below 'SyntaxRewriting.Stack.Machine': returns
 -- 'ContainerStep' rather than calling 'runStack' directly.
@@ -15,13 +18,16 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (fromMaybe)
 import Data.Sequence qualified as Seq
 import DatraLanguage.AST (Expression)
-import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
+import DatraLanguage.SlotIndex (nextSlot, replaceTraversableAt, splitAtSlot, zeroSlot)
 import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import SyntaxRewriting.Stack.Container
-  ( containerSlotCursorsSplit
-  , currentSlotIndex
+  ( allReadySlots
+  , allVisitedSlots
+  , containerSlotCursorsSplit
+  , firstPendingCell
   , resumeContainerFrame
   , singleDeclarationScope
+  , slotScopeAt
   , slotScopeForFocus
   )
 import SyntaxRewriting.Stack.Monad
@@ -36,7 +42,6 @@ import SyntaxRewriting.Stack.Suspend
   )
 import SyntaxRewriting.Stack.Types
   ( ContainerFrame (..)
-  , ContainerRightSlot (..)
   , ContainerSlot (..)
   , ContainerSlotIndex
   , ContainerSpec (..)
@@ -46,74 +51,87 @@ import SyntaxRewriting.Stack.Types
   , FrameWake (..)
   , LineSplicePolicy (..)
   , ParentFrame (FrameContainer)
+  , ReadySlot
   , RewriteTree (..)
+  , SlotCell (..)
   , SlotCursor (..)
   , SlotPublication (..)
   , SlotSpliceability (..)
+  , SomeContainerFrame (..)
   , StackFrames (..)
   , StackResume (..)
   , SuspendedNode (SuspendedContainer)
   , isDirectCaptureStack
   , isSpeculatingStack
-  , isVisitedRightSlot
   , pushFrame
   , pushFrames
   , recordSpeculatedWork
   , speculateStack
-  , treeIsSuspended
   )
 import SyntaxRewriting.Types (CandidateRejection)
 
 enterContainer
-  :: ContainerSpec
+  :: Traversable f
+  => ContainerSpec f
   -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
-  -> [(SlotSpliceability, Expression)]
+  -> f (SlotSpliceability, Expression)
   -> StackFrames
   -> StackM ContainerStep
-enterContainer spec outerEnv maybeOcc rejections ((firstSplice, firstExpr) : restTodo) frames = do
-  slotOcc <- if containerSlotCanPublish spec zeroSlot then Just <$> freshOccurrence else pure Nothing
-  let (plan, _) = containerAnalyzeSlots spec outerEnv []
-      firstScope = plan zeroSlot
-      cf = ContainerFrame
-        { cfSpec = spec
-        , cfScope = outerEnv
-        , cfOccurrence = maybeOcc
-        , cfRejections = rejections
-        , cfLeftRev = []
-        , cfCurrentSplice = firstSplice
-        , cfCurrentDeferred = Seq.empty
-        , cfRight = [PendingSlot s e | (s, e) <- restTodo]
-        , cfPendingWakes = []
-        }
-  pure (ContainerContinue (ResumeEval firstScope firstExpr slotOcc) (pushFrame (FrameContainer cf) frames))
-enterContainer _ _ _ _ [] _ = throwExhausted
+enterContainer spec outerEnv maybeOcc rejections entries frames = do
+  let pendingCells = fmap (uncurry CellPending) entries
+  case firstPendingCell pendingCells of
+    Nothing -> throwExhausted
+    Just (firstIdx, firstSplice, firstExpr) -> do
+      slotOcc <- if containerSlotCanPublish spec firstIdx then Just <$> freshOccurrence else pure Nothing
+      let activeCells = replaceTraversableAt firstIdx (CellActive firstSplice) pendingCells
+          (scopes, _) = containerAnalyzeSlots spec outerEnv activeCells
+          firstScope = slotScopeAt outerEnv firstIdx scopes
+          cf = ContainerFrame
+            { cfSpec = spec
+            , cfScope = outerEnv
+            , cfOccurrence = maybeOcc
+            , cfRejections = rejections
+            , cfFocus = firstIdx
+            , cfCurrentSplice = firstSplice
+            , cfCurrentDeferred = Seq.empty
+            , cfCells = activeCells
+            , cfPendingWakes = []
+            }
+      pure (ContainerContinue (ResumeEval firstScope firstExpr slotOcc)
+        (pushFrame (FrameContainer (SomeContainerFrame cf)) frames))
 
 trySpliceIntoContainer
   :: [CandidateRejection]
   -> Maybe Expression
   -> [Expression]
   -> StackFrames
-  -> Maybe (ContainerFrame, StackFrames)
+  -> Maybe (SomeContainerFrame, StackFrames)
 trySpliceIntoContainer rejections maybeFirstExpr extraTodo frames = case sfFrames frames of
-  FrameContainer cf : outerFrames
-    | Just policy <- containerLineSplice (cfSpec cf)
+  FrameContainer (SomeContainerFrame cf) : outerFrames
+    | Just (SequenceLineSplice spliceMode) <- containerLineSplice (cfSpec cf)
     , SlotSpliceable <- cfCurrentSplice cf ->
-        let nextSplice = fromMaybe (cfCurrentSplice cf) (spliceEntryMode policy <$> maybeFirstExpr)
-            pendingExtra = [PendingSlot (spliceEntryMode policy e) e | e <- extraTodo]
+        let nextSplice = fromMaybe (cfCurrentSplice cf) (spliceMode <$> maybeFirstExpr)
+            pendingExtra = [CellPending (spliceMode e) e | e <- extraTodo]
+            (before, atAndAfter) = splitAtSlot (cfFocus cf) (cfCells cf)
+            afterFocus = drop 1 atAndAfter
+            nextCells = case maybeFirstExpr of
+              Just _ -> before <> (CellActive nextSplice : pendingExtra) <> afterFocus
+              Nothing -> before <> pendingExtra <> afterFocus
         in Just
-             ( cf
+             ( SomeContainerFrame cf
                  { cfRejections = cfRejections cf <> rejections
                  , cfCurrentSplice = nextSplice
-                 , cfRight = pendingExtra <> cfRight cf
+                 , cfCells = nextCells
                  }
              , frames { sfFrames = outerFrames }
              )
   _ -> Nothing
 
 returnToContainer
-  :: ContainerFrame
+  :: Traversable f
+  => ContainerFrame f
   -> RewriteTree
   -> StackFrames
   -> StackM ContainerStep
@@ -121,47 +139,51 @@ returnToContainer cf tree restFrames =
   returnToTarget cf tree (ReturnNormal restFrames)
 
 returnToSpeculateRoot
-  :: ContainerFrame
+  :: ContainerFrame []
   -> RewriteTree
   -> StackM ContainerStep
 returnToSpeculateRoot cf tree =
   returnToTarget cf tree ReturnSpeculateRoot
 
 returnToTarget
-  :: ContainerFrame
+  :: Traversable f
+  => ContainerFrame f
   -> RewriteTree
-  -> FrameReturnTarget
+  -> FrameReturnTarget f
   -> StackM ContainerStep
 returnToTarget cf tree target = do
   eval <- askEvaluator
   let spec = cfSpec cf
-      focusIdx = currentSlotIndex (cfLeftRev cf)
-      focusScope = slotScopeForFocus spec (cfScope cf) (cfLeftRev cf) (cfRight cf)
+      focusIdx = cfFocus cf
+      focusScope = slotScopeForFocus spec (cfScope cf) focusIdx (cfCells cf)
       bindings = case tree of
         ReadyTree outcome _ -> containerSlotBindings spec eval focusScope outcome
         SuspendedTree _ -> []
       slot = ContainerSlot (cfCurrentSplice cf) tree bindings (cfCurrentDeferred cf)
-      updated = cf { cfLeftRev = slot : cfLeftRev cf }
+      updated = cf
+        { cfCells = replaceTraversableAt focusIdx (CellVisited slot) (cfCells cf)
+        }
       publishedFocus = case tree of
         ReadyTree {} | containerSlotCanPublish spec focusIdx -> Just focusIdx
         _ -> Nothing
   processContainerWakesWith publishedFocus updated target
 
-processContainerWakes :: ContainerFrame -> FrameReturnTarget -> StackM ContainerStep
+processContainerWakes
+  :: Traversable f
+  => ContainerFrame f
+  -> FrameReturnTarget f
+  -> StackM ContainerStep
 processContainerWakes = processContainerWakesWith Nothing
 
 processContainerWakesWith
-  :: Maybe ContainerSlotIndex
-  -> ContainerFrame
-  -> FrameReturnTarget
+  :: Traversable f
+  => Maybe ContainerSlotIndex
+  -> ContainerFrame f
+  -> FrameReturnTarget f
   -> StackM ContainerStep
 processContainerWakesWith maybePublishedFocus cf target =
   let spec = cfSpec cf
-      (publications, leftCursors, rightCursors, leadingRightVisited, tailRight) =
-        containerSlotCursorsSplit spec (cfScope cf) (cfLeftRev cf) (cfRight cf)
-      hasDeferredVisited = any isVisitedRightSlot tailRight
-      allLeftRev = reverse leadingRightVisited <> cfLeftRev cf
-      nextDeferredStart = currentSlotIndex allLeftRev
+      (publications, allCursors) = containerSlotCursorsSplit spec (cfScope cf) (cfCells cf)
       localPubMap = Map.fromList
         [(slotPublicationId pub, pub) | (_, pub) <- publications]
       newWakes = case maybePublishedFocus of
@@ -172,19 +194,12 @@ processContainerWakesWith maybePublishedFocus cf target =
           , ownerIdx == focusIdx
           ]
       allWakes = cfPendingWakes cf <> newWakes
-      allCursors = leftCursors <> rightCursors
-      finishWakes deferredRev =
-        let normalized = cf
-              { cfLeftRev = allLeftRev
-              , cfRight = tailRight
-              , cfPendingWakes = reverse deferredRev
-              }
-        in advanceContainer normalized target
+      finishWakes = advanceContainer (cf { cfPendingWakes = [] }) target
   in case allWakes of
-    [] -> finishWakes []
+    [] -> finishWakes
     wakes ->
-      let go deferredRev [] = finishWakes deferredRev
-          go deferredRev (FrameWake pub startSlot : remainingWakes) = do
+      let go [] = finishWakes
+          go (FrameWake pub startSlot : remainingWakes) = do
             let livePub = Map.findWithDefault pub (slotPublicationId pub) localPubMap
                 eligibleCursors =
                   [ c
@@ -201,9 +216,9 @@ processContainerWakesWith maybePublishedFocus cf target =
                         case woken of
                           Just (resume, innerFrames) -> do
                             let nextWake = FrameWake livePub (nextSlot (cursorIndex cursor))
-                                nextWakes = nextWake : remainingWakes <> reverse deferredRev
+                                nextWakes = nextWake : remainingWakes
                                 resumedCF = resumeContainerFrame spec (cfScope cf)
-                                  (cfOccurrence cf) (cfRejections cf) cursor nextWakes
+                                  (cfOccurrence cf) (cfRejections cf) (cfCells cf) cursor nextWakes
                             pure (Just (resume, innerFrames, resumedCF))
                           Nothing -> tryCursors restCursors
                   _ -> tryCursors restCursors
@@ -211,43 +226,46 @@ processContainerWakesWith maybePublishedFocus cf target =
             case woken of
               Just (resume, innerFrames, resumedCF) ->
                 pure (ContainerContinue resume (resumeTarget target innerFrames resumedCF))
-              Nothing ->
-                let deferredWake =
-                      if hasDeferredVisited
-                        then Just (FrameWake livePub nextDeferredStart)
-                        else Nothing
-                in go (maybe deferredRev (: deferredRev) deferredWake) remainingWakes
-      in go [] wakes
+              Nothing -> go remainingWakes
+      in go wakes
 
-resumeTarget :: FrameReturnTarget -> [ParentFrame] -> ContainerFrame -> StackFrames
+resumeTarget
+  :: Traversable f
+  => FrameReturnTarget f
+  -> [ParentFrame]
+  -> ContainerFrame f
+  -> StackFrames
 resumeTarget (ReturnNormal restFrames) innerFrames cf =
-  pushFrames (innerFrames <> [FrameContainer cf]) restFrames
+  pushFrames (innerFrames <> [FrameContainer (SomeContainerFrame cf)]) restFrames
 resumeTarget ReturnSpeculateRoot innerFrames cf =
   speculateStack innerFrames cf
 
-advanceContainer :: ContainerFrame -> FrameReturnTarget -> StackM ContainerStep
-advanceContainer cf target = case cfRight cf of
-  PendingSlot nextSplice nextExpr : laterRight -> do
+advanceContainer
+  :: Traversable f
+  => ContainerFrame f
+  -> FrameReturnTarget f
+  -> StackM ContainerStep
+advanceContainer cf target = case firstPendingCell (cfCells cf) of
+  Just (nextIdx, nextSplice, nextExpr) -> do
     let spec = cfSpec cf
-        nextIdx = currentSlotIndex (cfLeftRev cf)
     slotOcc <- if containerSlotCanPublish spec nextIdx then Just <$> freshOccurrence else pure Nothing
-    let nextScope = slotScopeForFocus spec (cfScope cf) (cfLeftRev cf) laterRight
+    let activeCells = replaceTraversableAt nextIdx (CellActive nextSplice) (cfCells cf)
+        nextScope = slotScopeForFocus spec (cfScope cf) nextIdx activeCells
         nextCF = cf
-          { cfCurrentSplice = nextSplice
+          { cfFocus = nextIdx
+          , cfCurrentSplice = nextSplice
           , cfCurrentDeferred = Seq.empty
-          , cfRight = laterRight
+          , cfCells = activeCells
           }
     pure (ContainerContinue (ResumeEval nextScope nextExpr slotOcc) (resumeTarget target [] nextCF))
-  VisitedSlot slot : laterRight ->
-    advanceContainer cf { cfLeftRev = slot : cfLeftRev cf, cfRight = laterRight } target
-  [] ->
-    let allSlots = reverse (cfLeftRev cf)
-    in case target of
+  Nothing -> case allVisitedSlots (cfCells cf) of
+    Nothing -> throwExhausted
+    Just allSlots -> case target of
       ReturnSpeculateRoot ->
         pure (ContainerSettled allSlots)
       ReturnNormal restFrames ->
-        if any (treeIsSuspended . slotTree) allSlots
-          then
+        case allReadySlots allSlots of
+          Nothing ->
             let susp = SuspendedContainer
                   (cfSpec cf)
                   (cfScope cf)
@@ -255,19 +273,20 @@ advanceContainer cf target = case cfRight cf of
                   (cfRejections cf)
                   allSlots
             in pure (ContainerContinue (ResumeTree (SuspendedTree susp)) restFrames)
-          else finalizeNormalContainer cf allSlots restFrames
+          Just readySlots -> finalizeNormalContainer cf readySlots restFrames
 
 finalizeNormalContainer
-  :: ContainerFrame
-  -> [ContainerSlot]
+  :: Traversable f
+  => ContainerFrame f
+  -> f ReadySlot
   -> StackFrames
   -> StackM ContainerStep
-finalizeNormalContainer cf allSlots restFrames = do
+finalizeNormalContainer cf readySlots restFrames = do
   let mode
         | not (isSpeculatingStack restFrames) = FinalizeNormal
         | isDirectCaptureStack restFrames = FinalizeSpeculatingDirectCapture
         | otherwise = FinalizeSpeculating
   (readyTree, extraDeferred) <- containerFinalize (cfSpec cf) mode
-    (cfScope cf) (cfOccurrence cf) (cfRejections cf) allSlots
+    (cfScope cf) (cfOccurrence cf) (cfRejections cf) readySlots
   let nextFrames = foldl' (flip recordSpeculatedWork) restFrames extraDeferred
   pure (ContainerContinue (ResumeTree readyTree) nextFrames)

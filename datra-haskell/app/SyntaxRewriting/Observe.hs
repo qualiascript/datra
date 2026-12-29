@@ -10,13 +10,14 @@ module SyntaxRewriting.Observe
   , settleHeldRejection
   , observeSemantic
   , observeOutcome
+  , tryOpenFinalizedIsolatedSource
+  , tryOpenFinalizedProviderGroup
   , openFinalizedIsolatedSource
   , openFinalizedProviderGroup
   , finalizeOrdinary
   , finalizeOrdinaryWith
   ) where
 
-import Data.Bifunctor qualified as Bifunctor
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
@@ -343,18 +344,55 @@ namedBindingsFor :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, 
 namedBindingsFor evaluate environment outcome =
   bindingsFromObservation (observeOutcome evaluate environment outcome)
 
-observeFinalizedSource
+tryObserveFinalizedSource
   :: SyntaxEvaluator
   -> Scope
   -> RewriteOutcome
-  -> Either SyntaxRewriteFailure InterpretedValue
-observeFinalizedSource evaluate environment outcome =
-  Bifunctor.first (ScopedSourceOpenFailed source) $
-    case observeOutcome evaluate environment outcome of
-      SemanticProved value -> Right value
-      SemanticRefuted failure -> Left failure
-      SemanticPublicationBlocked missing -> Left (missingDeclarationError missing)
-      _ -> observeSyntaxExpression evaluate environment source
+  -> (InterpretedValue -> SemanticObservationOf Scope)
+  -> SemanticObservationOf Scope
+tryObserveFinalizedSource evaluate environment outcome onValue =
+  case observeOutcome evaluate environment outcome of
+    SemanticProved value -> onValue value
+    SemanticPublicationBlocked missing -> SemanticPublicationBlocked missing
+    SemanticRefuted failure -> SemanticRefuted failure
+    _ -> either classifyInterpretingError onValue
+      (observeSyntaxExpression evaluate environment (outcomeExpression outcome))
+
+-- | Attempt isolated namespace projection for @source.body@ (@a.b === a.(b)@),
+-- reusing 'SemanticObservationOf' so suspension and wake advancement share one
+-- uniform observation vocabulary.
+tryOpenFinalizedIsolatedSource
+  :: SyntaxEvaluator
+  -> Scope
+  -> RewriteOutcome
+  -> SemanticObservationOf Scope
+tryOpenFinalizedIsolatedSource evaluate environment outcome =
+  tryObserveFinalizedSource evaluate environment outcome
+    (\value -> SemanticProved (openIsolatedProvider value environment))
+
+-- | Attempt syntax-only provider opening for @provider@(body)@, reusing
+-- 'SemanticObservationOf'.
+tryOpenFinalizedProviderGroup
+  :: SyntaxEvaluator
+  -> Scope
+  -> RewriteOutcome
+  -> SemanticObservationOf Scope
+tryOpenFinalizedProviderGroup evaluate environment outcome =
+  tryObserveFinalizedSource evaluate environment outcome $ \value ->
+    case scopedDeclarationGroupForValue value of
+      Just group -> SemanticProved (declarationGroupScope group)
+      Nothing -> SemanticRefuted (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+
+requireScopeOpenObservation
+  :: RewriteOutcome
+  -> SemanticObservationOf Scope
+  -> Either SyntaxRewriteFailure Scope
+requireScopeOpenObservation outcome obs = case obs of
+  SemanticProved scope -> Right scope
+  SemanticRefuted err -> Left (ScopedSourceOpenFailed source err)
+  SemanticPublicationBlocked missing ->
+    Left (ScopedSourceOpenFailed source (missingDeclarationError missing))
+  _ -> Left (ScopedSourceOpenFailed source (FunctionEvaluationFailed NoApplicableFunctionAlternative))
   where
     source = outcomeExpression outcome
 
@@ -365,7 +403,7 @@ openFinalizedIsolatedSource
   -> RewriteOutcome
   -> Either SyntaxRewriteFailure Scope
 openFinalizedIsolatedSource evaluate environment outcome =
-  flip openIsolatedProvider environment <$> observeFinalizedSource evaluate environment outcome
+  requireScopeOpenObservation outcome (tryOpenFinalizedIsolatedSource evaluate environment outcome)
 
 -- | Syntax-only provider opening for @provider@(body)@, requiring a lexical
 -- 'DeclarationGroup'.
@@ -374,12 +412,8 @@ openFinalizedProviderGroup
   -> Scope
   -> RewriteOutcome
   -> Either SyntaxRewriteFailure Scope
-openFinalizedProviderGroup evaluate environment outcome = do
-  value <- observeFinalizedSource evaluate environment outcome
-  case scopedDeclarationGroupForValue value of
-    Just group -> Right (declarationGroupScope group)
-    Nothing -> Left (ScopedSourceOpenFailed (outcomeExpression outcome)
-      (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+openFinalizedProviderGroup evaluate environment outcome =
+  requireScopeOpenObservation outcome (tryOpenFinalizedProviderGroup evaluate environment outcome)
 
 finalizeOrdinary :: Expression -> Either SyntaxRewriteFailure RewriteOutcome
 finalizeOrdinary = finalizeOrdinaryWith NoDeclarations NoSelection

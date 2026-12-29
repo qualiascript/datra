@@ -7,8 +7,7 @@ module SyntaxRewriting.Capture
 
 import Data.Maybe (isJust)
 import DatraLanguage.AST
-  ( DependentDeclaration (..)
-  , Expression (..)
+  ( Expression (..)
   , SimpleIdentifierString (..)
   , nonEmptyStringExpression
   )
@@ -90,10 +89,10 @@ prepareCapture scope extent kind expected captured
 -- | Establish the implementation's lexical capture names without publishing
 -- dummy values or introducing another declaration layer for the containing block.
 bindDeclarationCaptureParameters
-  :: DependentDeclaration Expression -> Scope -> Scope
-bindDeclarationCaptureParameters declaration = extendDependentDeclarations
+  :: Expression -> Scope -> Scope
+bindDeclarationCaptureParameters headExpression = extendDependentDeclarations
   [ DependentDeclarationBinding headExpr [] DeclarationCaptureParameter
-  | headExpr <- declarationCaptureHeads (dependentDeclarationHead declaration)
+  | headExpr <- declarationCaptureHeads headExpression
   ]
 
 -- | Detect a capture placeholder in the rewrite environment. A nearer

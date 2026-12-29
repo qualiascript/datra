@@ -43,6 +43,7 @@ module Evaluation.Scope
   , bindParameterSlot
   , bindSyntaxSlot
   , extendDependentDeclarations
+  , extendDependentDeclarationsWithMembers
   , uncheckedDeclarationGroup
   , pushLocalDeclarationGroup
   , pushEmptyLocalLayer
@@ -545,9 +546,12 @@ bindSyntaxSlot writtenHead binderName origin expressionValue = DependentDeclarat
       BoundDeclarationSyntax (binderNameLanguage binderName) origin expressionValue
   }
 
-extendDependentDeclarations :: [DependentDeclarationBinding] -> Scope -> Scope
-extendDependentDeclarations [] parent = parent
-extendDependentDeclarations declarations parent = scope
+extendDependentDeclarationsWithMembers
+  :: [DependentDeclarationBinding]
+  -> Scope
+  -> (Scope, [ScopedDependentDeclaration])
+extendDependentDeclarationsWithMembers [] parent = (parent, [])
+extendDependentDeclarationsWithMembers declarations parent = (scope, members)
   where
     (allocated, allocatedDeclarations) = reserveDeclarationOccurrences declarations parent
     scope = pushLocalDeclarationGroup (UncheckedDeclarations members) allocated
@@ -555,6 +559,10 @@ extendDependentDeclarations declarations parent = scope
       [ ScopedDependentDeclaration occ scope declaration
       | (occ, declaration) <- allocatedDeclarations
       ]
+
+extendDependentDeclarations :: [DependentDeclarationBinding] -> Scope -> Scope
+extendDependentDeclarations declarations =
+  fst . extendDependentDeclarationsWithMembers declarations
 
 -- | Build an unadmitted, lazily-tied 'DeclarationGroup' in a fresh isolated
 -- scope without forcing the tail of the bindings list.

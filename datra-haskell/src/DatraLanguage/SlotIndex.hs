@@ -10,13 +10,15 @@ module DatraLanguage.SlotIndex
   , slotSpanStart, slotSpanEnd, makeSlotSpan, nonEmptyUnitSpan
   , slotSpanCovers, slotSpanWithin, slotSpanStartsWithin, slotSpanEndsWithin
   , slotSpanEndsCovering, slotSpanSplitsLeading, slotSpanRelative
-  , indexedSlots, atSlot, listSlotAt, replaceSlotAt, zipExact, matchingSlotIndices
+  , indexedSlots, atSlot, listSlotAt, replaceSlotAt, splitAtSlot
+  , indexTraversable, replaceTraversableAt, zipExact, matchingSlotIndices
   ) where
 
 import Data.List (genericDrop)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe)
+import Data.Traversable (mapAccumL)
 import Numeric.Natural (Natural)
 
 newtype SlotIndex tag = SlotIndex Int
@@ -151,6 +153,16 @@ replaceSlotAt (SlotIndex target) replacement = go 0
     go idx (item : rest)
       | idx == target = replacement : rest
       | otherwise = item : go (idx + 1) rest
+
+splitAtSlot :: SlotIndex tag -> [a] -> ([a], [a])
+splitAtSlot (SlotIndex n) = splitAt n
+
+indexTraversable :: Traversable f => f a -> f (SlotIndex tag, a)
+indexTraversable = snd . mapAccumL (\idx item -> (nextSlot idx, (idx, item))) zeroSlot
+
+replaceTraversableAt :: Traversable f => SlotIndex tag -> a -> f a -> f a
+replaceTraversableAt target replacement =
+  snd . mapAccumL (\idx item -> (nextSlot idx, if idx == target then replacement else item)) zeroSlot
 
 zipExact :: [a] -> [b] -> Maybe [(a, b)]
 zipExact [] [] = Just []
