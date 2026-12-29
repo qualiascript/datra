@@ -9013,6 +9013,26 @@ observedCoalitionTarget owner arrow =
 observedCoalitionIdentityOwner :: Atlas a s d o f -> AtlasOwner
 observedCoalitionIdentityOwner owner =
   withMappedCoalitionAction owner identityAtlasTransversal (\target _ -> atlasOwner target)
+
+{-@ coveredAtOwner :: other:Atlas a s d oo ofinal
+      -> actual:{Atlas a s d o f | atlasOwner actual == atlasOwner other}
+      -> {element:CoalitionData a s d | PublicCoalitionValid actual element}
+      -> CoveredPageElement a s d @-}
+coveredAtOwner :: Atlas a s d oo ofinal -> Atlas a s d o f
+  -> CoalitionData a s d -> CoveredPageElement a s d
+coveredAtOwner other actual element =
+  coalitionOwnersAgree actual other element `seq` coalitionCoveredElement other element
+
+{-@ observedCoveredCoalition :: owner:Atlas sa ss sd so sf
+      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned owner arrow}
+      -> other:{Atlas ta ts td to tf | atlasOwner other == atlasTransversalCoveredTargetOwner owner arrow}
+      -> source:{CoalitionData sa ss sd | PublicCoalitionValid owner source}
+      -> CoveredPageElement ta ts td @-}
+observedCoveredCoalition :: Atlas sa ss sd so sf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> Atlas ta ts td to tf -> CoalitionData sa ss sd -> CoveredPageElement ta ts td
+observedCoveredCoalition owner arrow other source =
+  withMappedCoalitionElement owner arrow source (coveredAtOwner other)
 """
 
 COALITION_ACTION_PUBLIC_GUARDS = {
@@ -9111,23 +9131,17 @@ proofGuard :: Atlas sa ss sd so sf
 proofGuard owner arrow source =
   withMappedCoalitionElement owner arrow source discardMappedCoalition
 """,
-    "owned coalition mapping cannot substitute the retained target": """
-{-@ proofGuard :: owner:Atlas sa ss sd so sf -> other:Atlas ta ts td to tf
-      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned owner arrow}
-      -> source:{CoalitionData sa ss sd | PublicCoalitionValid owner source}
-      -> CoveredPageElement ta ts td @-}
-proofGuard :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
-  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
-  -> CoalitionData sa ss sd -> CoveredPageElement ta ts td
-proofGuard owner other arrow source =
-  withMappedCoalitionElement owner arrow source (wrongCoalitionOwner other)
-
-{-@ wrongCoalitionOwner :: other:Atlas a s d oo ofinal -> actual:Atlas a s d o f
+    "owned coalition mapping cannot substitute the retained target": public_observation_guard(
+        COALITION_ACTION_PUBLIC_SOURCE, "observedCoveredCoalition",
+        "atlasOwner other == atlasTransversalCoveredTargetOwner owner arrow", "True"),
+    # Test the conversion itself as well as the callback's owner premise.
+    "owned coalition mapping cannot reuse validity at another owner": """
+{-@ proofGuard :: other:Atlas a s d oo ofinal -> actual:Atlas a s d o f
       -> {element:CoalitionData a s d | PublicCoalitionValid actual element}
       -> CoveredPageElement a s d @-}
-wrongCoalitionOwner :: Atlas a s d oo ofinal -> Atlas a s d o f
+proofGuard :: Atlas a s d oo ofinal -> Atlas a s d o f
   -> CoalitionData a s d -> CoveredPageElement a s d
-wrongCoalitionOwner other _ element = coalitionCoveredElement other element
+proofGuard other _ element = coalitionCoveredElement other element
 """,
     "coalition action requires an owning compatible transversal": r"""
 {-@ proofGuard :: owner:Atlas sa ss sd so sf

@@ -1,4 +1,5 @@
 import Executable.Atlas.DomanialInclusionNative
+import Executable.Atlas.CoalitionFunctor
 import Executable.Atlas.RankedDominionCoalition
 import Executable.Atlas.ChainedDominionCoalition
 
@@ -221,12 +222,19 @@ def domIncToCoa (owner : DominionAtlas A) (arrow : Hom owner target) :
     rw [← ownedCoalitionElement_interpretation]
     exact (unit owner).leftInverse value
 
+/-- On every native path the composition with the Dominion unit gives the
+same stored record as the covered action of its underlying transversal. -/
+theorem domIncToCoa_forward (owner : DominionAtlas A) (arrow : Hom owner target) (value : A) :
+    (domIncToCoa owner arrow).map value =
+      ofElement target (Atlas.mapCoalitionElement (Atlas.NativeCoalitionSyntax.toStable arrow).underlying
+        (dominionCoalitionElement owner value)).val := by
+  simp only [domIncToCoa, Atlas.StableTransversal.carrier_map]
+
 theorem domIncToCoa_produced (owner : DominionAtlas A) (arrow : Hom owner target) :
     (domIncToCoa owner arrow).HasRange (Produced target) := by
   intro value
-  apply Atlas.NativeCoalitionSyntax.map_produced arrow (dominionCoalitionElement owner value)
-  rw [← ownedCoalitionElement_interpretation]
-  exact ownedCoalitionElement_produced owner value
+  rw [domIncToCoa_forward]
+  exact map_produced _ _
 
 /-- Reconstruct the public input with the caller's own component decoder.
 The forward range and witness check come from the given arrow. -/
@@ -291,17 +299,47 @@ theorem domIncToCoa_canonical (owner : DominionAtlas A) (arrow : Hom owner targe
 theorem domIncToCoa_image (owner : DominionAtlas A) (input : PublicInsertion A target witness sameOwner)
     (value : A) :
     (domIncToCoa owner (input.nativeArrow owner)).map value = input.insertion.map value := by
-  change ofElement target ((input.arrow owner).coalitionCarrierInsertion.map
-    (dominionCoalitionElement owner value)).val = _
-  unfold PublicInsertion.arrow PublicInsertion.nativeArrow
-  rw [syntaxAtWitness_native]
-  apply (congrArg (fun element : target.toAtlas.Coalition => ofElement target element.val)
-    (Atlas.StableTransversal.coalitionCarrierInsertion_ofAction_map _ _)).trans
+  rw [domIncToCoa_forward]
   exact input.image owner value
 
 theorem domIncToCoa_valid (owner : DominionAtlas A) (arrow : Hom owner target) :
     (domIncToCoa owner arrow).HasRange Valid :=
-  fun _ => ofCanonical_valid _
+  fun value => (domIncToCoa_produced owner arrow value).valid
+
+/-- At the scoped boundary homAtOwner composes the actual unit and the
+coalizing functor. The equality includes failed and successful off-image
+lookups on every canonical target. domIncToCoa_preimage also covers the
+unrestricted callback before this change of carrier. -/
+theorem domIncToCoa_scoped (owner : DominionAtlas A) (arrow : Hom owner target) :
+    (domIncToCoa owner arrow).restrictRange Valid (domIncToCoa_valid owner arrow) =
+      ((unit owner).restrictRange Valid (unit_valid owner)).comp
+        (Atlas.NativeCoalitionSyntax.coalizingFunctorHom arrow) := by
+  apply DomanialInsertion.ext
+  · funext value
+    have source : ((unit owner).restrictRange Valid (unit_valid owner)).map value =
+        (canonicalEquiv owner.allocation).symm (dominionCoalitionElement owner value) :=
+      Subtype.ext (ownedCoalitionElement_interpretation owner value)
+    change _ = (Atlas.NativeCoalitionSyntax.coalizingFunctorHom arrow).map
+      (((unit owner).restrictRange Valid (unit_valid owner)).map value)
+    rw [source, Atlas.NativeCoalitionSyntax.hom_map]
+    apply Subtype.ext
+    rw [Atlas.NativeCoalitionSyntax.mapped_stable, Equiv.apply_symm_apply]
+    rfl
+  · funext raw
+    change (Atlas.NativeCoalitionSyntax.rawPreimage arrow raw.val).bind (unit owner).preimage =
+      ((Atlas.NativeCoalitionSyntax.coalizingFunctorHom arrow).preimage raw).bind
+        ((unit owner).restrictRange Valid (unit_valid owner)).preimage
+    rw [← Atlas.NativeCoalitionSyntax.hom_preimage]
+    cases (Atlas.NativeCoalitionSyntax.coalizingFunctorHom arrow).preimage raw <;> rfl
+
+/-- The public forward result satisfies both parts of DomanialTarget
+at the specified witness, for arbitrary composites as well as primitives. -/
+theorem domIncToCoa_target (owner : DominionAtlas A) (arrow : Hom owner target)
+    (value : A) (agrees : atlasWitnessOwner witness = atlasOwner target.toAtlas) :
+    let raw := (domIncToCoa owner arrow).map value
+    witnessValid witness agrees raw (domIncToCoa_produced owner arrow value).sourceInvariant.carrier = true ∧
+      raw.source = (witnessOrigin witness agrees).val :=
+  (witnessTarget_iff witness agrees _ _).mpr (domIncToCoa_valid owner arrow value)
 
 /-- The native hom map uses the mathematical coalization of the same
 stable arrow at the original one-page source. -/

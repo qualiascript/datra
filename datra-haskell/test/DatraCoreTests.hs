@@ -344,6 +344,31 @@ testRankedDominionAtlas =
   assert "composed coalition maps preserve their supplied inverses"
     (coalitionElementRank targetElement == 14
       && preimage composedMap targetElement == Just sourceElement)
+  -- Coalition equality observes only the cached origin rank. Compare the
+  -- dependent pair and both caches at the actual owner of the covered image.
+  let underlying = stableAtlasTransversalTransversal composed
+      -- Canonicality searches earlier witness codes. The first nonzero
+      -- source distinguishes doubling from identity at minimal cost.
+      sample = dominionCoalitionElement sourceOwner 1
+  CoalitionElement.withMappedCoalitionCoveredImage included underlying sample $ \owner covered -> do
+    let observe image = withCoalitionElement image $ \occurrence datum ->
+          ( CoalitionElement.coalitionElementValid owner image
+          , pageElementPage occurrence
+          , pageElementPosition occurrence
+          , rank (atlasDataAt owner occurrence) datum
+          , CoalitionElement.coalitionElementCode image
+          , coalitionElementRank image
+          )
+        expectedCode = CoalitionElement.coalitionElementCode (rankedDominionCoalitionElement ranked 2)
+        expected = (True, 0, finiteOrdinal 0, 2, expectedCode, 2)
+        viaHom = applyInsertion (domIncToCoa sourceOwner (atlasWitness valueAtlas) composed) 1
+        images = [ CoalitionElement.coalitionFromCovered owner covered
+                 , CoalitionElement.mapCoalitionElement included underlying sample
+                 , applyInsertion composedMap sample, viaHom ]
+    assert "covered, raw, stable and hom actions retain the complete ranked coalition"
+      (coveredPageElementValid owner covered
+        && coverageWitnessOriginRank (atlasCoveredPageElementWitness covered) == 2
+        && all ((== expected) . observe) images)
   assert "composed coalition inverses reject values outside the image"
     (isNothing (preimage composedMap (rankedDominionCoalitionElement ranked 3)))
   let roundingDouble = domanialInsertion (* 2) (Just . (`div` 2)) (const ())
@@ -355,8 +380,7 @@ testRankedDominionAtlas =
     (preimage roundingMap (rankedDominionCoalitionElement ranked 3)
       == Just (dominionCoalitionElement sourceOwner 1))
   let coalitionSamples = [0, 1, 3]
-  CoalitionElement.withMappedCoalitionAction included
-    (stableAtlasTransversalTransversal composed) $ \owner forward -> do
+  CoalitionElement.withMappedCoalitionAction included underlying $ \owner forward -> do
       assert "the complete coalition operation retains the final owner's folio"
         (atlasCardinality owner == 2)
       mapM_ (\value -> do

@@ -93,6 +93,8 @@ class BatchedGuardTests(unittest.TestCase):
 
     def test_materialized_output_clients_keep_separate_positive_baselines(self):
         for source, cases in (
+            (guards.COALITION_ACTION_PUBLIC_SOURCE, guards.COALITION_ACTION_PUBLIC_GUARDS),
+            (guards.MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, guards.MAPPED_COALITION_IMAGE_PUBLIC_GUARDS),
             (guards.TRANSVERSAL_MATERIALIZED_DATA_PUBLIC_SOURCE,
              guards.TRANSVERSAL_MATERIALIZED_DATA_PUBLIC_GUARDS),
             (guards.CHARTER_UNIT_OUTPUT_PUBLIC_SOURCE, guards.CHARTER_UNIT_OUTPUT_PUBLIC_GUARDS),
@@ -121,6 +123,21 @@ class BatchedGuardTests(unittest.TestCase):
                 self.assertEqual(len(batches), 1)
                 self.assertTrue(batches[0][0])
                 self.assertEqual(len(batches[0][1]), len(cases))
+
+    def test_coalition_owner_guard_changes_only_the_target(self):
+        original = guards.COALITION_ACTION_PUBLIC_SOURCE
+        wrong = guards.COALITION_ACTION_PUBLIC_GUARDS[
+            "owned coalition mapping cannot substitute the retained target"]
+        self.assertIn("withMappedCoalitionElement owner arrow source (coveredAtOwner other)", wrong)
+        self.assertIn("coalitionOwnersAgree actual other element", original)
+        self.assertIn("other:{Atlas ta ts td to tf | True}", wrong)
+        restored = wrong.replace("proofGuard", "observedCoveredCoalition").replace(
+            "| True}", "| atlasOwner other == atlasTransversalCoveredTargetOwner owner arrow}")
+        self.assertIn(restored, original)
+        direct = guards.COALITION_ACTION_PUBLIC_GUARDS[
+            "owned coalition mapping cannot reuse validity at another owner"]
+        self.assertIn("PublicCoalitionValid actual element", direct)
+        self.assertIn("= coalitionCoveredElement other element", direct)
 
     def test_adjunction_clients_use_the_exported_refined_methods(self):
         for suffix, function, method in (

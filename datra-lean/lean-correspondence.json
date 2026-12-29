@@ -14731,7 +14731,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/Coalition/Element/Witness.hs",
       "module": "Coalition.Element.Witness",
       "lean_target": "Datra.Executable.Atlas.RawCoalitionData",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [
@@ -15146,7 +15146,7 @@
         "withMappedCoalitionElement"
       ],
       "lean_target": "Datra.Executable.Atlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [
