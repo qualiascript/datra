@@ -8,7 +8,7 @@ module DatraTypes.ExpressionBlock
   , makeExpressionBlock
   , expressionBlockCapturedDeclarations
   , expressionBlockBodyDeclarations
-  , expressionBlockYieldedExpression
+  , expressionBlockResultExpression
   ) where
 
 import DatraLanguage.AST
@@ -23,7 +23,7 @@ data ExpressionBlock = ExpressionBlock
       :: [DependentDeclaration Expression Expression]
   , expressionBlockBodyDeclarations
       :: [DependentDeclaration Expression Expression]
-  , expressionBlockYieldedExpression :: Expression
+  , expressionBlockResultExpression :: Expression
   }
   deriving (Eq, Ord, Show)
 
@@ -35,8 +35,8 @@ makeExpressionBlock
   -> [DependentDeclaration Expression Expression]
   -> Expression
   -> ExpressionBlock
-makeExpressionBlock captured body yielded = ExpressionBlock
+makeExpressionBlock captured body result = ExpressionBlock
   { expressionBlockCapturedDeclarations = map (mapDependentDeclaration normalizeExpression) captured
   , expressionBlockBodyDeclarations = map (mapDependentDeclaration normalizeExpression) body
-  , expressionBlockYieldedExpression = normalizeExpression yielded
+  , expressionBlockResultExpression = normalizeExpression result
   }

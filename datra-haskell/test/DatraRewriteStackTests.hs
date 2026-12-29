@@ -63,7 +63,7 @@ import DatraLanguage.Pretty (renderExpression)
 import DatraTypes
   ( Decision (..)
   , EvaluatedDependentDeclarationImplementation (..)
-  , EvaluatedExpressionBlock (..)
+  , EvaluatedExpressionBlock
   , FunctionFailure (NoApplicableFunctionAlternative)
   , IntegerLimit (..)
   , InterpretedValue

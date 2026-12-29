@@ -158,9 +158,13 @@ executeExpressionBlockWith
   -> ResolutionStack
   -> EvaluatedExpressionBlock
   -> Either InterpretingError InterpretedValue
-executeExpressionBlockWith = Block.executeExpressionBlockAt
-  evalInScopeWith
-  evaluateDeclarationScopeWith
+executeExpressionBlockWith identity scope resolving =
+  Block.executeExpressionBlockAt
+    evalInScopeWith
+    (blockFrameAdmitter resolving)
+    identity
+    scope
+    resolving
 
 evaluateWithExpression
   :: Scope
@@ -408,11 +412,11 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     protection = scopeActivation scope
     interpret = interpretFirst
     constructFunction fnIdentity = createFunctionWithEvaluatedTypes evalInScopeWith
-      (\body -> evaluateDeclarationScopeWithin body emptyResolutionStack)
+      (blockFrameAdmitter emptyResolutionStack)
       (selectLexicalDeclaration selectLexicalMember)
       declarationSelf fnIdentity scope resolving
     seedValue seedIdentity = seedCallableValue evalInScopeWith
-      (Just (\body -> evaluateDeclarationScopeWithin body emptyResolutionStack))
+      (Just (blockFrameAdmitter emptyResolutionStack))
       seedIdentity scope resolving
     declarationSelf = do
       declaration <- owner
@@ -528,17 +532,29 @@ evaluateDeclarationScopeWith
   -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
   -> Either InterpretingError Scope
-evaluateDeclarationScopeWith identity enclosing =
-  evaluateDeclarationScopeWithin
+evaluateDeclarationScopeWith identity enclosing resolving entries =
+  snd <$> admitDeclarationScopeWithin
     (enterScope identity genericContinuationHandoff enclosing)
+    resolving
+    entries
 
-evaluateDeclarationScopeWithin
+withBlockThis :: ResolutionStack -> DeclarationGroup -> Scope -> Scope
+withBlockThis resolving declarations = extendContextualScope ContextualThis
+  (Right (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope resolving declarations)))
+
+blockFrameAdmitter :: ResolutionStack -> Block.BlockFrameAdmitter
+blockFrameAdmitter resolving = Block.BlockFrameAdmitter
+  { Block.admitBlockFrame = \base entries -> admitDeclarationScopeWithin base resolving entries
+  , Block.installBlockThis = withBlockThis resolving
+  }
+
+admitDeclarationScopeWithin
   :: Scope
   -> ResolutionStack
   -> [DependentDeclaration Expression Expression]
-  -> Either InterpretingError Scope
-evaluateDeclarationScopeWithin enclosing resolving entries =
-  snd <$> admitDeclarationFrame withThis
+  -> Either InterpretingError (DeclarationGroup, Scope)
+admitDeclarationScopeWithin enclosing resolving entries =
+  admitDeclarationFrame (withBlockThis resolving)
     (proveDeclarationNames evalSchema)
     (declarationNameEvidenceFor evalSchema)
     (attachDeclarationCanonicalEvidence evalWithDeclarationOwner resolving)
@@ -548,8 +564,6 @@ evaluateDeclarationScopeWithin enclosing resolving entries =
     ]
   where
     evalSchema = evaluateDeclarationSchemaFor evalWithDeclarationOwner resolving
-    withThis declarations = extendContextualScope ContextualThis
-      (Right (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope resolving declarations)))
 
 -- | Resolve the structural reference and prepare only its selected branch.
 -- The declaration implementation is forced by the callable's consumer.

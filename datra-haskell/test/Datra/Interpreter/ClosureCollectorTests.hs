@@ -31,7 +31,7 @@ import DatraTypes
   , evaluatedExpressionBlockSource
   , expressionBlockBodyDeclarations
   , expressionBlockCapturedDeclarations
-  , expressionBlockYieldedExpression
+  , expressionBlockResultExpression
   , functionClosedBlock
   , functionHasEqualityEvidence
   , integerTypeValue
@@ -242,7 +242,7 @@ testCaptureFree = do
   assertEqual "unused ambient declaration is absent" []
     (expressionBlockCapturedDeclarations closed)
   assertEqual "capture-free body is unchanged" body
-    (expressionBlockYieldedExpression closed)
+    (expressionBlockResultExpression closed)
 
 testContextualSelector :: Assertion
 testContextualSelector = do
@@ -251,7 +251,7 @@ testContextualSelector = do
       body = MapAccess (contextualAccess ContextualThis) (ref "selector")
   (_, _, closed) <- evaluatedFunctionSourceIn scope (functionExpression body)
   assertBool "the contextual access is not evaluated or reconstructed"
-    (containsExpression body (expressionBlockYieldedExpression closed))
+    (containsExpression body (expressionBlockResultExpression closed))
   assertEqual "the selector dependency is still collected"
     [selector] (expressionBlockCapturedDeclarations closed)
 
@@ -272,7 +272,7 @@ testQualifiedRoot = do
       body = qualified "Std" "Int"
   (_, _, closed) <- evaluatedFunctionSourceIn scope (functionExpression body)
   assertBool "written qualified reference"
-    (containsExpression body (expressionBlockYieldedExpression closed))
+    (containsExpression body (expressionBlockResultExpression closed))
   assertEqual "complete root declaration" [root]
     (expressionBlockCapturedDeclarations closed)
 
@@ -285,7 +285,7 @@ testSharedRoot = do
   assertEqual "one captured declaration" [root]
     (expressionBlockCapturedDeclarations closed)
   assertBool "both paths remain written"
-    (containsExpression body (expressionBlockYieldedExpression closed))
+    (containsExpression body (expressionBlockResultExpression closed))
 
 testDistinctScopes :: Assertion
 testDistinctScopes = do
@@ -333,7 +333,7 @@ testRecursiveSelf = do
     [] (expressionBlockCapturedDeclarations closed)
   assertEqual "only the recursive edge is rewritten"
     (FunctionApplication (contextualAccess ContextualThis) (EllipsisNatural 1))
-    (expressionBlockYieldedExpression closed)
+    (expressionBlockResultExpression closed)
 
 testBlockLocal :: Assertion
 testBlockLocal = do
@@ -344,7 +344,7 @@ testBlockLocal = do
   assertEqual "body declaration is unchanged" [local]
     (expressionBlockBodyDeclarations block)
   assertEqual "yield remains local" (ref "local")
-    (expressionBlockYieldedExpression block)
+    (expressionBlockResultExpression block)
 
 testSourceOrderedCapture :: Assertion
 testSourceOrderedCapture = do
@@ -385,7 +385,7 @@ testEvaluatedBlockWideLet = do
       (expressionBlockCapturedDeclarations closed))
   assertBool "qualified use remains written in the function body"
     (containsExpression (qualified "Std" "Int")
-      (expressionBlockYieldedExpression closed))
+      (expressionBlockResultExpression closed))
 
 testEvaluatedMutualRecursion :: Assertion
 testEvaluatedMutualRecursion = do
@@ -409,7 +409,7 @@ testEvaluatedMutualRecursion = do
         (containsExpression (contextualAccess ContextualThis)
           (dependentDeclarationImplementation peer))
       assertBool "the call to the peer keeps its lexical name"
-        (containsExpression (ref "odd") (expressionBlockYieldedExpression closed))
+        (containsExpression (ref "odd") (expressionBlockResultExpression closed))
     _ -> assertFailure "expected a single captured peer"
 
 testEqualFunctionImplementations :: Assertion
@@ -424,7 +424,7 @@ testEqualFunctionImplementations = do
     [literalIdentifierExpression (SimpleIdentifierString "first")]
     (map dependentDeclarationHead (expressionBlockCapturedDeclarations closed))
   assertBool "the reference stays lexical in the selected function"
-    (containsExpression (ref "first") (expressionBlockYieldedExpression closed))
+    (containsExpression (ref "first") (expressionBlockResultExpression closed))
 
 testContextualNamePairs :: Assertion
 testContextualNamePairs = do
@@ -441,7 +441,7 @@ testContextualNamePairs = do
   assertEqual "local contextual names never capture an outer surface alias" []
     (expressionBlockCapturedDeclarations closed)
   assertEqual "both surface aliases and private accessors stay local" body
-    (expressionBlockYieldedExpression closed)
+    (expressionBlockResultExpression closed)
 
 testOuterShadowedParameterEquality :: Assertion
 testOuterShadowedParameterEquality = do
@@ -542,7 +542,7 @@ testRecursiveSelfPreservesArgument = do
   assertEqual "recursive self 0 records self-recursion" True selfRecursive
   assertEqual "recursive self 0 preserves its literal 0 argument"
     (FunctionApplication (contextualAccess ContextualThis) (EllipsisNatural 0))
-    (expressionBlockYieldedExpression closed)
+    (expressionBlockResultExpression closed)
 
 testOuterContextualRefsPreventFalseEquality :: Assertion
 testOuterContextualRefsPreventFalseEquality = do

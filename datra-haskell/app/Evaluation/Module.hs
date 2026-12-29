@@ -35,8 +35,8 @@ prepareModule
   -> Either InterpretingError PreparedModule
 prepareModule mode base (ModuleSource path expression) = do
   let bodyId :& wrapperId :& _ = forkIdentities (moduleEvaluationIdentity path)
-  yielded <- executeExpressionInScopeAt bodyId base expression
-  declarations <- requireDeclarations yielded
+  result <- executeExpressionInScopeAt bodyId base expression
+  declarations <- requireDeclarations result
   selected <- case declarationGroupEntries declarations of
     [(declaration, admitted)] -> do
       singletonValue <- evaluateSingletonDeclarationValue declaration admitted

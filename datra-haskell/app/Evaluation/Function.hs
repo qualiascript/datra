@@ -12,8 +12,7 @@ import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Foldable (toList)
 import Data.Maybe (isJust)
 import DatraLanguage.AST
-  ( DependentDeclaration
-  , Expression (..)
+  ( Expression (..)
   , GenericArgument (genericArgumentPolarity)
   , GenericPolarity (..)
   , SimpleIdentifierString (..)
@@ -31,9 +30,15 @@ import DatraTypes.Scope
   , ScopedDependentDeclaration
   , scopeActivation
   )
-import Evaluation.Closure (BlockClosureTarget (..), FunctionClosureTarget (..), closeFunctionBlock)
+import Evaluation.Closure (FunctionClosureTarget (..), closeFunctionBlock)
 import Evaluation.Closure.Resolver (scopeClosureResolver)
-import Evaluation.Expression.Block (ResolvedExpressionBlock (..), resolveExpressionBlock)
+import Evaluation.Expression.Block
+  ( BlockFrameAdmitter
+  , blockClosureTargetFor
+  , installResolvedBlock
+  , resolveExpressionBlock
+  , uncheckedBlockFrameAdmitter
+  )
 import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Function.Generics
 import Evaluation.Inverse (deriveFunctionInverse)
@@ -42,12 +47,10 @@ import Evaluation.Scope
   , enterScopeWithReceiver
   , extendDependentDeclarations
   , handoffScopeValue
-  , scopeEvaluationIdentity
   , scopeProtectedValues
   , withDetachedActivation
   )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
-import Evaluation.Scope.Frame (installUncheckedDeclarationScope)
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff, genericFunctionReturnHandoff)
 import Evaluation.Scope.Protection
   ( authorizeProtectedValue, protectWithPoliciesOf, runProtected2
@@ -115,7 +118,7 @@ evaluateFunctionType protection written signature attachBlock = do
 
 createFunctionWithEvaluatedTypes
   :: ScopedInterpreter
-  -> (Scope -> [DependentDeclaration Expression Expression] -> Either InterpretingError Scope)
+  -> BlockFrameAdmitter
   -> (Scope -> String -> Either InterpretingError (Maybe ScopedDependentDeclaration))
   -> Maybe DeclarationOccurrence
   -> EvaluationIdentity
@@ -125,17 +128,16 @@ createFunctionWithEvaluatedTypes
   -> PreparedFunctionSignature
   -> EvaluatedExpressionBlock
   -> Either InterpretingError InterpretedValue
-createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationSelf identity captured resolving
+createFunctionWithEvaluatedTypes evaluate admitter selectCapture declarationSelf identity captured resolving
     annotatedSignature signature evaluatedBlock = do
   let replayId :& prepareId :& existentialId :& reservationId :& coalizedId :& inverseStaticId :& inverseProbeId :& fnId :& _ =
         forkIdentities identity
       inferId :& validateId :& _ = forkIdentities prepareId
-  ResolvedExpressionBlock
-    { resolvedBlockDeclarationsScope = bodyDeclsScope
-    , resolvedBlockResultScope = bodyResultScope
-    , resolvedBlockDeclarations = bindings
-    , resolvedBlockYielded = result
-    } <- resolveExpressionBlock replayId captured evaluatedBlock
+      resolved = resolveExpressionBlock replayId captured evaluatedBlock
+      bodyScopes = blockOriginScopes resolved
+      bodyResultScope = blockResultScope bodyScopes
+      bindings = blockOriginDeclarations resolved
+      result = blockOriginResult resolved
   let schema = signatureParameterSchema signature
       ordinarySlots = signatureOrdinarySlots signature
       generics = signatureGenericBinders signature
@@ -168,12 +170,9 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
         let argument = functionPreparedArgument preparedCall
             selectedBindings = functionPreparedBindings preparedCall
             callCaptured = withDetachedActivation callerActivation captured
-            callBodyCaptured = withDetachedActivation callerActivation bodyResultScope
-            bodyScopeId :& bodyValId :& validateCallId :& domainId :& codomainScopeId :& _ =
+            bodyScopeId :& bodyDeclsId :& bodyValId :& validateCallId :& domainId :& codomainScopeId :& _ =
               forkIdentities invocationIdentity
-            bodySeed = enterScopeWithReceiver
-              bodyScopeId callerActivation
-              genericFunctionReturnHandoff callBodyCaptured
+            bodySeed = enterFunctionBlockSeed bodyScopeId callerActivation bodyResultScope
         validateGenericArgumentsExcept evaluate validateCallId
           (map genericBinderPosition generics)
           callCaptured resolving generics
@@ -196,7 +195,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
             bodyBase = extendDependentDeclarations localDeclarations
               (extendConstantContextualScope
                 ContextualIt bodyArgument bodySeed)
-        bodyScope <- installBody bodyBase bindings
+        bodyScope <- installResolvedBlock admitter bodyDeclsId resolved bodyBase
         value <- evaluate bodyValId bodyScope emptyResolutionStack bodyResult
         let escaped = value
             codomainEvaluationScope = enterScopeWithDeclarations codomainScopeId
@@ -217,12 +216,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
   let resolve = scopeClosureResolver evaluate resolving selectCapture
       (bodyIdentity, retainedInputs) = case closeFunctionBlock FunctionClosureTarget
           { functionClosureSignatureResolver = resolve captured
-          , functionClosureBlock = BlockClosureTarget
-              { blockClosureDeclarationsResolver = resolve bodyDeclsScope
-              , blockClosureResultResolver = resolve bodyResultScope
-              , blockClosureDeclarations = bindings
-              , blockClosureYielded = result
-              }
+          , functionClosureBlock = blockClosureTargetFor resolve resolved
           , functionClosureSelf = declarationSelf
           , functionClosureGenericNames = map (binderNameLanguage . genericBinderNames) generics
           , functionClosureParameterNames = map (binderNameLanguage . fst) parameters
@@ -299,7 +293,7 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
       annotatedFunction = withFunctionInverse inverseProof projectedFunction
   pure (protectWithPoliciesOf
     (scopeActivation captured)
-    (scopeProtectedValues captured <> scopeProtectedValues bodyResultScope)
+    (scopeProtectedValues captured <> foldMap scopeProtectedValues bodyScopes)
     annotatedFunction)
 
 -- | Convert a provisionally evaluated declaration body into a callable value
@@ -307,41 +301,38 @@ createFunctionWithEvaluatedTypes evaluate installBody selectCapture declarationS
 -- bodies and source @ExpressionBlock@ bodies through one authority.
 seedCallableValue
   :: ScopedInterpreter
-  -> Maybe (Scope -> [DependentDeclaration Expression Expression] -> Either InterpretingError Scope)
+  -> Maybe BlockFrameAdmitter
   -> EvaluationIdentity
   -> Scope
   -> ResolutionStack
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-seedCallableValue evaluate installBody identity captured _resolving value
+seedCallableValue evaluate mAdmitter identity captured _resolving value
   | Just body <- interpretedFunctionBody value = Right (makeFunctionValue body)
   | Just block <- interpretedExpressionBlock value = do
       let replayId :& _ = forkIdentities identity
-      resolved <- resolveExpressionBlock replayId captured block
-      let bodyResultScope = resolvedBlockResultScope resolved
-          bindings = resolvedBlockDeclarations resolved
-          result = resolvedBlockYielded resolved
-          installDecls base decls = case installBody of
-            Just install -> install base decls
-            Nothing ->
-              let declsId :& _ = forkIdentities (scopeEvaluationIdentity base)
-              in Right (installUncheckedDeclarationScope declsId base decls)
+          resolved = resolveExpressionBlock replayId captured block
+          bodyResultScope = blockResultScope (blockOriginScopes resolved)
+          result = blockOriginResult resolved
+          admitter = maybe uncheckedBlockFrameAdmitter id mAdmitter
           prepare arg = Right (PreparedFunctionArgument arg arg mempty Nothing)
           invoke invocationIdentity callerActivation preparedCall = do
-            let callBodyCaptured = withDetachedActivation callerActivation bodyResultScope
-                bodyScopeId :& bodyValId :& _ = forkIdentities invocationIdentity
-                bodySeed = enterScopeWithReceiver
-                  bodyScopeId callerActivation
-                  genericFunctionReturnHandoff callBodyCaptured
+            let bodyScopeId :& bodyDeclsId :& bodyValId :& _ = forkIdentities invocationIdentity
+                bodySeed = enterFunctionBlockSeed bodyScopeId callerActivation bodyResultScope
                 bodyBase = extendConstantContextualScope ContextualIt
                   (functionPreparedArgument preparedCall) bodySeed
-            bodyScope <- installDecls bodyBase bindings
+            bodyScope <- installResolvedBlock admitter bodyDeclsId resolved bodyBase
             val <- evaluate bodyValId bodyScope emptyResolutionStack result
             pure (EvaluatedFunctionInvocation (handoffScopeValue bodyScope val) Nothing)
       Right (makeFunctionValue (EvaluatedFunction
         anyTypeValue anyTypeValue Nothing (Just prepare)
         (DeclarationTemplateCallable Nothing invoke) Nothing Nothing))
   | otherwise = Right value
+
+enterFunctionBlockSeed :: EvaluationIdentity -> ScopeActivation -> Scope -> Scope
+enterFunctionBlockSeed scopeId callerActivation =
+  enterScopeWithReceiver scopeId callerActivation genericFunctionReturnHandoff
+    . withDetachedActivation callerActivation
 
 applyFunction
   :: EvaluationIdentity

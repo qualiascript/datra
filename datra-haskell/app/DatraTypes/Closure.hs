@@ -10,7 +10,7 @@ module DatraTypes.Closure
 
 import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST
-import DatraTypes (NonEmptyStringLang)
+import DatraTypes (BlockScopes, NonEmptyStringLang)
 import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider, ScopedDependentDeclaration)
 import Numeric.Natural (Natural)
 
@@ -43,10 +43,9 @@ data Resolver effect = Resolver
   }
 
 data BlockClosureTarget effect = BlockClosureTarget
-  { blockClosureDeclarationsResolver :: Resolver effect
-  , blockClosureResultResolver :: Resolver effect
+  { blockClosureScopes :: !(BlockScopes (Resolver effect))
   , blockClosureDeclarations :: [DependentDeclaration Expression Expression]
-  , blockClosureYielded :: Expression
+  , blockClosureResult :: Expression
   }
 
 data FunctionClosureTarget effect = FunctionClosureTarget

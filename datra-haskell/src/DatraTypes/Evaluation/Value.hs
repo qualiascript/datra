@@ -1,3 +1,4 @@
+{-# LANGUAGE DeriveTraversable #-}
 {-# LANGUAGE GADTs #-}
 
 -- | Internal runtime representation shared by DatraTypes evaluation modules.
@@ -68,10 +69,24 @@ module Evaluation.Value
   , interpretedFunctionBody
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
-  , EvaluatedExpressionBlockClosure (..)
-  , EvaluatedExpressionBlockOrigin (..)
-  , EvaluatedExpressionBlock (..)
+  , EvaluatedExpressionBlockClosure
+  , makeExpressionBlockClosure
+  , blockClosureSource
+  , blockClosureInputs
+  , blockClosureProviders
+  , BlockScopes (..)
+  , blockDeclarationsScope
+  , blockResultScope
+  , EvaluatedExpressionBlockOrigin
+  , makeExpressionBlockOrigin
+  , blockOriginScopes
+  , blockOriginDeclarations
+  , blockOriginResult
+  , EvaluatedExpressionBlock
+  , makeLiveExpressionBlock
   , makeClosedExpressionBlock
+  , foldEvaluatedExpressionBlock
+  , evaluatedExpressionBlockClosure
   , evaluatedExpressionBlockSource
   , evaluatedExpressionBlockInputs
   , evaluatedExpressionBlockProviders
@@ -869,23 +884,61 @@ data EvaluatedExpressionBlockClosure = EvaluatedExpressionBlockClosure
   , blockClosureProviders :: [OpenedDeclarationProvider]
   }
 
+makeExpressionBlockClosure
+  :: ExpressionBlock
+  -> [ScopedDependentDeclaration]
+  -> [OpenedDeclarationProvider]
+  -> EvaluatedExpressionBlockClosure
+makeExpressionBlockClosure = EvaluatedExpressionBlockClosure
+
+-- | Whether a block's declarations and result expression share one lexical
+-- home or come from distinct scopes (e.g. a syntax macro combining module
+-- declarations with a caller's result expression).
+data BlockScopes scope
+  = SharedBlockScope !scope
+  | SplitBlockScopes !scope !scope
+  deriving (Eq, Show, Functor, Foldable, Traversable)
+
+blockDeclarationsScope :: BlockScopes scope -> scope
+blockDeclarationsScope (SharedBlockScope scope) = scope
+blockDeclarationsScope (SplitBlockScopes declarationsScope _) = declarationsScope
+
+blockResultScope :: BlockScopes scope -> scope
+blockResultScope (SharedBlockScope scope) = scope
+blockResultScope (SplitBlockScopes _ resultScope) = resultScope
+
 -- | Live lexical origin of a @do ... yield ...@ block. Retained so that
 -- execution and function-body attachment preserve exact declaration
 -- occurrences, nested scope layers, and lazy capture-schema evaluation without
 -- eagerly forcing structural closure collection.
 data EvaluatedExpressionBlockOrigin = EvaluatedExpressionBlockOrigin
-  { blockOriginDeclarationsScope :: Scope
-  , blockOriginResultScope :: Scope
+  { blockOriginScopes :: !(BlockScopes Scope)
   , blockOriginDeclarations :: [DependentDeclaration Expression Expression]
-  , blockOriginYielded :: Expression
+  , blockOriginResult :: Expression
   }
 
--- | Live expression block value combining a lazy structural closure with an
--- optional live lexical origin.
-data EvaluatedExpressionBlock = EvaluatedExpressionBlock
-  { evaluatedExpressionBlockClosure :: Maybe EvaluatedExpressionBlockClosure
-  , evaluatedExpressionBlockOrigin :: Maybe EvaluatedExpressionBlockOrigin
-  }
+makeExpressionBlockOrigin
+  :: BlockScopes Scope
+  -> [DependentDeclaration Expression Expression]
+  -> Expression
+  -> EvaluatedExpressionBlockOrigin
+makeExpressionBlockOrigin = EvaluatedExpressionBlockOrigin
+
+-- | Opaque sum representation of an expression block: either a live block
+-- retaining its defining scopes (plus an optional lazy structural closure for
+-- equality) or a detached closed block for replay across serialization.
+-- An unbacked block with neither origin nor closure is unrepresentable.
+data EvaluatedExpressionBlock
+  = LiveExpressionBlock
+      !EvaluatedExpressionBlockOrigin
+      (Maybe EvaluatedExpressionBlockClosure)
+  | ClosedExpressionBlock !EvaluatedExpressionBlockClosure
+
+makeLiveExpressionBlock
+  :: EvaluatedExpressionBlockOrigin
+  -> Maybe EvaluatedExpressionBlockClosure
+  -> EvaluatedExpressionBlock
+makeLiveExpressionBlock = LiveExpressionBlock
 
 makeClosedExpressionBlock
   :: ExpressionBlock
@@ -893,9 +946,23 @@ makeClosedExpressionBlock
   -> [OpenedDeclarationProvider]
   -> EvaluatedExpressionBlock
 makeClosedExpressionBlock source inputs providers =
-  EvaluatedExpressionBlock
-    (Just (EvaluatedExpressionBlockClosure source inputs providers))
-    Nothing
+  ClosedExpressionBlock (EvaluatedExpressionBlockClosure source inputs providers)
+
+foldEvaluatedExpressionBlock
+  :: (EvaluatedExpressionBlockOrigin -> a)
+  -> (EvaluatedExpressionBlockClosure -> a)
+  -> EvaluatedExpressionBlock
+  -> a
+foldEvaluatedExpressionBlock onLive onClosed block = case block of
+  LiveExpressionBlock origin _ -> onLive origin
+  ClosedExpressionBlock closure -> onClosed closure
+
+evaluatedExpressionBlockClosure
+  :: EvaluatedExpressionBlock
+  -> Maybe EvaluatedExpressionBlockClosure
+evaluatedExpressionBlockClosure block = case block of
+  LiveExpressionBlock _ closure -> closure
+  ClosedExpressionBlock closure -> Just closure
 
 evaluatedExpressionBlockSource :: EvaluatedExpressionBlock -> Maybe ExpressionBlock
 evaluatedExpressionBlockSource =

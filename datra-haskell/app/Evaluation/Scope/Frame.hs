@@ -8,6 +8,7 @@ module Evaluation.Scope.Frame
   , installFrameLayer
   , admitDeclarationFrame
   , enterDependentDeclarationScope
+  , installUncheckedDeclarationGroup
   , installUncheckedDeclarationScope
   , installBlockPublications
   , publishedDeclarations
@@ -156,6 +157,22 @@ enterDependentDeclarationScope identity =
   pushEmptyLocalLayer . enterScope identity genericContinuationHandoff
 
 -- | Install source declarations in a fresh frame with block-wide @let@
+-- visibility without admission or contextual @this@, returning both the
+-- unchecked 'DeclarationGroup' and the extended 'Scope'.
+installUncheckedDeclarationGroup
+  :: EvaluationIdentity
+  -> Scope
+  -> [DependentDeclaration Expression Expression]
+  -> (DeclarationGroup, Scope)
+installUncheckedDeclarationGroup identity enclosing entries =
+  (group, pushLocalDeclarationGroup group allocated)
+  where
+    entered = enterScope identity genericContinuationHandoff enclosing
+    (allocated, allocatedEntries) = reserveDeclarationOccurrences entries entered
+    publications = map (uncurry DeclarationPublication) allocatedEntries
+    group = UncheckedDeclarations (map snd (tieFrameDeclarations allocated publications))
+
+-- | Install source declarations in a fresh frame with block-wide @let@
 -- visibility without admission or contextual @this@ (used for closed-block
 -- capture replay and unchecked provisional frames).
 installUncheckedDeclarationScope
@@ -164,11 +181,7 @@ installUncheckedDeclarationScope
   -> [DependentDeclaration Expression Expression]
   -> Scope
 installUncheckedDeclarationScope identity enclosing entries =
-  installFrameLayer allocated (map snd (tieFrameDeclarations allocated publications))
-  where
-    entered = enterScope identity genericContinuationHandoff enclosing
-    (allocated, allocatedEntries) = reserveDeclarationOccurrences entries entered
-    publications = map (uncurry DeclarationPublication) allocatedEntries
+  snd (installUncheckedDeclarationGroup identity enclosing entries)
 
 -- | Install a block capture's publications as one fresh lazy
 -- @LocalDeclarationLayer@ with block-wide @let@ visibility. Any pre-existing

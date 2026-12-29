@@ -60,13 +60,26 @@ module DatraTypes
   , makeExpressionBlock
   , expressionBlockCapturedDeclarations
   , expressionBlockBodyDeclarations
-  , expressionBlockYieldedExpression
+  , expressionBlockResultExpression
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
-  , EvaluatedExpressionBlockClosure (..)
-  , EvaluatedExpressionBlockOrigin (..)
-  , EvaluatedExpressionBlock (..)
+  , EvaluatedExpressionBlockClosure
+  , makeExpressionBlockClosure
+  , blockClosureSource
+  , blockClosureInputs
+  , blockClosureProviders
+  , BlockScopes (..)
+  , blockDeclarationsScope
+  , blockResultScope
+  , EvaluatedExpressionBlockOrigin
+  , makeExpressionBlockOrigin
+  , blockOriginScopes
+  , blockOriginDeclarations
+  , blockOriginResult
+  , EvaluatedExpressionBlock
+  , makeLiveExpressionBlock
   , makeClosedExpressionBlock
+  , foldEvaluatedExpressionBlock
   , evaluatedExpressionBlockSource
   , evaluatedExpressionBlockInputs
   , evaluatedExpressionBlockProviders
@@ -584,7 +597,7 @@ import DatraTypes.ExpressionBlock
   ( ExpressionBlock
   , expressionBlockBodyDeclarations
   , expressionBlockCapturedDeclarations
-  , expressionBlockYieldedExpression
+  , expressionBlockResultExpression
   , makeExpressionBlock
   )
 import DatraTypes.FunctionType
@@ -787,10 +800,23 @@ import Evaluation.Value
   , interpretedFunctionBody
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
-  , EvaluatedExpressionBlockClosure (..)
-  , EvaluatedExpressionBlockOrigin (..)
-  , EvaluatedExpressionBlock (..)
+  , EvaluatedExpressionBlockClosure
+  , makeExpressionBlockClosure
+  , blockClosureSource
+  , blockClosureInputs
+  , blockClosureProviders
+  , BlockScopes (..)
+  , blockDeclarationsScope
+  , blockResultScope
+  , EvaluatedExpressionBlockOrigin
+  , makeExpressionBlockOrigin
+  , blockOriginScopes
+  , blockOriginDeclarations
+  , blockOriginResult
+  , EvaluatedExpressionBlock
+  , makeLiveExpressionBlock
   , makeClosedExpressionBlock
+  , foldEvaluatedExpressionBlock
   , evaluatedExpressionBlockSource
   , evaluatedExpressionBlockInputs
   , evaluatedExpressionBlockProviders

@@ -36,12 +36,15 @@ import DatraLanguage.Scoping
   , traverseScopedExpressionChildren
   )
 import DatraTypes
-  ( EvaluatedExpressionBlockClosure (..)
+  ( EvaluatedExpressionBlockClosure
   , FunctionBodyIdentity
   , NonEmptyStringLang
+  , blockDeclarationsScope
+  , blockResultScope
   , identifierMember
   , makeClosedBlockBody
   , makeExpressionBlock
+  , makeExpressionBlockClosure
   )
 import DatraTypes.Closure
 import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider (..), ScopedDependentDeclaration (..))
@@ -134,22 +137,22 @@ closeExpressionBlockWith
   => BlockClosureTarget effect
   -> effect (Maybe EvaluatedExpressionBlockClosure)
 closeExpressionBlockWith target = do
-  ((closedDeclarations, closedYielded), finalState) <-
+  ((closedDeclarations, closedResult), finalState) <-
     runStateT (runReaderT (closeBlock target) initialEnv) emptyClosureState
   pure $
     if closureHasOuterContextual finalState
       then Nothing
-      else Just $ EvaluatedExpressionBlockClosure
+      else Just $ makeExpressionBlockClosure
         (makeExpressionBlock
           (map snd (closureCollected finalState))
           closedDeclarations
-          closedYielded)
+          closedResult)
         (closureEvaluatedInputs finalState)
         (closureOpenedProviders finalState)
   where
     initialEnv = ClosureEnv
       { envActive = []
-      , envResolver = blockClosureDeclarationsResolver target
+      , envResolver = blockDeclarationsScope (blockClosureScopes target)
       , envBound = []
       , envProviderDepth = 0
       , envContextualDepths = emptyContextualDepths
@@ -176,13 +179,13 @@ closeBlock
   => BlockClosureTarget effect
   -> CloseM effect ([DependentDeclaration Expression Expression], Expression)
 closeBlock target = do
-  (closedItems, resultBound) <- withResolver (blockClosureDeclarationsResolver target) $
+  (closedItems, resultBound) <- withResolver (blockDeclarationsScope (blockClosureScopes target)) $
     withContextual ContextualThis $
       closeBlockItems (map BlockDecl (blockClosureDeclarations target))
   let closedEntries = [decl | BlockDecl decl <- closedItems]
-  closedResult <- withResolver (blockClosureResultResolver target) $
+  closedResult <- withResolver (blockResultScope (blockClosureScopes target)) $
     withContextual ContextualThis $
-      withBound resultBound (closeExpr (blockClosureYielded target))
+      withBound resultBound (closeExpr (blockClosureResult target))
   pure (closedEntries, closedResult)
 
 closeExpr :: Monad effect => Expression -> CloseM effect Expression

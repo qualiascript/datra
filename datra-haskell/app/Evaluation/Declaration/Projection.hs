@@ -22,6 +22,7 @@ import Evaluation.Scope
   , declarationIsCanonicalValue
   , scopedDependentDeclarationFamilyScope
   , scopedDependentDeclarationImplementation
+  , scopedDependentDeclarationScope
   , scopedIdentifierBranches
   , sourceDeclarationFromBinding
   )
@@ -139,6 +140,7 @@ dependentDeclarationProjections evaluate resolving scoped admitted =
         declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped) implementation
         describe branchOrdinal name writtenSource branch =
           NamedMember name <$> evaluatePreparedSourceBranch evaluate resolving scoped admitted
+            (scopedDependentDeclarationScope scoped)
             branchOrdinal implementation writtenSource branch (preparedDeclarationCaptures branch) []
         evaluateMember branchOrdinal name branch values =
           evaluateDependentDeclarationMember evaluate

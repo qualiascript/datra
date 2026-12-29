@@ -347,7 +347,7 @@ evaluateSourceWitnessPayload evaluate resolving scoped declaration branch values
       implementation = dependentDeclarationImplementation declaration
   prepared <- prepareDependentSlotWitnesses captures values
   evaluateDependentDeclarationPayload evaluate
-    scoped resolving implementation captures
+    scoped resolving (scopedDependentDeclarationScope scoped) implementation captures
     (preparedDependentSlotValues prepared)
     (preparedDependentSlotBindings prepared) [] template
 
@@ -432,7 +432,7 @@ invokeSelectedDeclarationApplication evaluate identity resolving caller interpre
       prepared <- prepareSelectedDeclarationBranch evaluate resolving selected targets
       let slots = preparedDeclarationCaptures prepared
           apply remainingSlots bindings arguments = do
-            callable <- selectedDeclarationBranchValue evaluate resolving reference selected
+            callable <- selectedDeclarationBranchValue evaluate resolving caller reference selected
               prepared remainingSlots bindings
             invokeDeclarationBranch invokeId caller interpretAt evaluateEntry forward resolve callable arguments
           evaluateEntry slot entryScope entry =
@@ -481,8 +481,8 @@ evaluateSelectedDeclarationBranch evaluate resolving reference selected targets 
     Just seed -> seed
     Nothing -> do
       prepared <- prepareSelectedDeclarationBranch evaluate resolving selected targets
-      selectedDeclarationBranchValue evaluate resolving reference selected
-        prepared (preparedDeclarationCaptures prepared) []
+      selectedDeclarationBranchValue evaluate resolving (scopedDependentDeclarationScope scoped)
+        reference selected prepared (preparedDeclarationCaptures prepared) []
   where
     scoped = scopedDependentDeclarationBranchDeclaration selected
 
@@ -508,20 +508,21 @@ prepareSelectedDeclarationBranch evaluate resolving selected targets
 selectedDeclarationBranchValue
   :: DeclarationInterpreter
   -> ResolutionStack
+  -> Scope
   -> DeclarationBranchReference Expression
   -> ScopedDependentDeclarationBranch
   -> PreparedDependentDeclaration
   -> [PreparedDependentSlot]
   -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
-selectedDeclarationBranchValue evaluate resolving reference selected prepared remainingSlots syntaxBindings = do
+selectedDeclarationBranchValue evaluate resolving absentScope reference selected prepared remainingSlots syntaxBindings = do
   let scoped = scopedDependentDeclarationBranchDeclaration selected
       admitted = scopedDependentDeclarationBranchEvidence selected
       branchOrdinal = fromIntegral
         (dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue selected))
   case scopedDependentDeclarationValue scoped of
     Just declaration ->
-      evaluatePreparedSourceBranch evaluate resolving scoped admitted branchOrdinal
+      evaluatePreparedSourceBranch evaluate resolving scoped admitted absentScope branchOrdinal
         (dependentDeclarationImplementation declaration)
         (DeclarationBranchExpression reference)
         prepared
@@ -541,6 +542,7 @@ evaluatePreparedSourceBranch
   -> ResolutionStack
   -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
+  -> Scope
   -> Natural
   -> Expression
   -> Expression
@@ -548,16 +550,16 @@ evaluatePreparedSourceBranch
   -> [PreparedDependentSlot]
   -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
-evaluatePreparedSourceBranch evaluate resolving scoped admitted branchOrdinal
+evaluatePreparedSourceBranch evaluate resolving scoped admitted absentScope branchOrdinal
     implementation source prepared remainingSlots syntaxBindings =
   case (prepared, remainingSlots) of
     (_, []) -> do
-      raw <- evaluateDependentDeclarationPayload evaluate scoped resolving
+      raw <- evaluateDependentDeclarationPayload evaluate scoped resolving absentScope
         implementation [] [] [] syntaxBindings (preparedDeclarationTemplate prepared)
       attachCanonicalWitness evaluate resolving scoped admitted
         (DeclarationSourceWitness branchOrdinal prepared []) raw
     (ParameterizedDeclarationBranch _ template, first : rest) ->
-      makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
+      makeDeclarationFamilyFunction evaluate resolving scoped admitted absentScope branchOrdinal
         implementation source (ParameterizedDeclarationBranch (first :| rest) template) syntaxBindings
     (LiteralDeclarationBranch _, _) -> Left (OverloadError OverloadNoMatch)
 
@@ -582,13 +584,14 @@ makeDeclarationFamilyFunction
   -> ResolutionStack
   -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
+  -> Scope
   -> Natural
   -> Expression
   -> Expression
   -> PreparedDependentDeclaration
   -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
-makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
+makeDeclarationFamilyFunction evaluate resolving scoped admitted absentScope branchOrdinal
     implementation source branch syntaxBindings = do
   let captures = preparedDeclarationCaptures branch
       schema = preparedDependentSlotsArgumentSchema captures
@@ -609,7 +612,7 @@ makeDeclarationFamilyFunction evaluate resolving scoped admitted branchOrdinal
           Right
           (functionPreparedSlotValues prepared)
         raw <- evaluateDependentDeclarationPayload evaluate
-          scoped resolving
+          scoped resolving absentScope
           implementation
           captures slotValues (matchedNamedBindings (functionPreparedBindings prepared)) syntaxBindings template
         let rawValues = zipWith unwrapSlot captures slotValues
@@ -680,7 +683,8 @@ evaluateSingletonDeclarationValue evaluate scoped admitted
                 Just <$> evaluatePreparedValueBranch evaluate emptyResolutionStack scoped admitted 0 prepared implementation
               Nothing -> case scopedDependentDeclarationValue scoped of
                 Just declaration ->
-                  Just <$> evaluatePreparedSourceBranch evaluate emptyResolutionStack scoped admitted 0
+                  Just <$> evaluatePreparedSourceBranch evaluate emptyResolutionStack scoped admitted
+                    (scopedDependentDeclarationScope scoped) 0
                     (dependentDeclarationImplementation declaration)
                     (DeclarationExpression declaration)
                     prepared [] []
@@ -786,6 +790,7 @@ evaluateDependentDeclarationPayload
   :: DeclarationInterpreter
   -> ScopedDependentDeclaration
   -> ResolutionStack
+  -> Scope
   -> Expression
   -> [PreparedDependentSlot]
   -> [InterpretedValue]
@@ -793,9 +798,9 @@ evaluateDependentDeclarationPayload
   -> [DependentDeclarationBinding]
   -> CompiledTemplateResult InterpretedValue
   -> Either InterpretingError InterpretedValue
-evaluateDependentDeclarationPayload evaluate scoped resolving implementation
+evaluateDependentDeclarationPayload evaluate scoped resolving absentScope implementation
     captures values bindings syntaxBindings template = do
-  absentBindings <- absentBranchCaptureBindings evaluate resolving scoped captures syntaxBindings
+  absentBindings <- absentBranchCaptureBindings evaluate resolving scoped absentScope captures syntaxBindings
   let (_, _, _, applyId) = declarationIdentities scoped
   evaluateDeclarationPayload applyId evaluateDefinition (scopedDependentDeclarationScope scoped)
     implementation captures values bindings (syntaxBindings <> absentBindings) template
@@ -803,16 +808,19 @@ evaluateDependentDeclarationPayload evaluate scoped resolving implementation
     evaluateDefinition scope = evaluateDeclarationDefinitionActive evaluate scoped scope resolving
 
 -- | Bind any named capture declared in another branch of the same declaration
--- head to @()@ (@AtlasMap []@) so both syntax forwarding (e.g. @Datra@(do _b yield _e)@)
--- and value evaluation (e.g. @_x !? ...@) see a uniform, lexically-scoped absent binding.
+-- head to @()@ (@AtlasMap []@) at @absentScope@ (the call site when invoked as
+-- a syntax application, or the declaration's own scope otherwise) so both
+-- syntax forwarding (e.g. @Datra@(do _b yield _e)@) and value evaluation see a
+-- uniform, lexically-scoped absent binding.
 absentBranchCaptureBindings
   :: DeclarationInterpreter
   -> ResolutionStack
   -> ScopedDependentDeclaration
+  -> Scope
   -> [PreparedDependentSlot]
   -> [DependentDeclarationBinding]
   -> Either InterpretingError [DependentDeclarationBinding]
-absentBranchCaptureBindings evaluate resolving scoped captures syntaxBindings =
+absentBranchCaptureBindings evaluate resolving scoped absentScope captures syntaxBindings =
   traverse bindAbsent (indexedSlots absentHeads)
   where
     presentHeads =
@@ -824,14 +832,13 @@ absentBranchCaptureBindings evaluate resolving scoped captures syntaxBindings =
           (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))
       , headExpr `notElem` presentHeads
       ]
-    captured = scopedDependentDeclarationScope scoped
     bindAbsent (slot, headExpr) = do
       let stripped = fromMaybe headExpr (requiredIdentifierExpression headExpr)
       mBinder <- evaluateStaticIdentifierName
         (evaluateDeclarationSchemaFor evaluate resolving scoped slot)
         stripped
       binder <- maybe (Left AmbiguousStringTemplate) Right mBinder
-      pure (bindSyntaxSlot (Just headExpr) binder captured (AtlasMap []))
+      pure (bindSyntaxSlot (Just headExpr) binder absentScope (AtlasMap []))
 
 preparedDeclarationValue
   :: PreparedDependentDeclaration
