@@ -884,6 +884,13 @@
       "lean_declaration": "withElement"
     },
     {
+      "id": "COALITION-DATUM-VIEW-TRANSPORT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/Coalition/Element/Data.hs",
+      "haskell_declaration": "coalitionElementAtView",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "coalitionElementAtView"
+    },
+    {
       "id": "COALITION-DATUM-TRANSPORT",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/Coalition/Element/Data.hs",
       "haskell_declaration": "coalitionElementAt",
@@ -11055,6 +11062,83 @@
       "haskell_declaration": "powerOrdinal",
       "lean_namespace": "Datra.Executable.Ordinal",
       "lean_declaration": "powerOrdinal"
+    },
+    {
+      "id": "DOMINC-HOM-RAW-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "domIncToCoaPreimage",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "domIncToCoa_preimage"
+    },
+    {
+      "id": "DOMINC-NATIVE-HOM-TO-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "domIncToCoaImage",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "domIncToCoa_image"
+    },
+    {
+      "id": "DOMINC-NATIVE-HOM-CANONICAL-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "canonicalHomPreimage",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "domIncToCoa_canonical"
+    },
+    {
+      "id": "DOMINC-NATIVE-HOM-RIGHT-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "domIncCoaHomEquivRightInverse",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "domIncToCoa_coaToDomInc"
+    },
+    {
+      "id": "DOMINC-NATIVE-HOM-LEFT-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "domIncCoaHomEquivLeftInverse",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "coaToDomInc_domIncToCoa"
+    },
+    {
+      "id": "DOMINC-NATIVE-HOM-LEFT-INVERSE-CANONICAL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "domIncCoaHomEquivLeftInverseCanonical",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "coaToDomInc_domIncToCoa_canonical"
+    },
+    {
+      "id": "DOMINC-NATIVE-HOM-NATURALITY-RIGHT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "domIncCoaHomEquivNaturalityRight",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "domIncToCoa_naturality_right_image"
+    },
+    {
+      "id": "DOMINC-NATIVE-HOM-NATURALITY-RIGHT-RAW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "domIncCoaHomEquivNaturalityRight",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "domIncToCoa_naturality_right_raw"
+    },
+    {
+      "id": "DOMINC-NATIVE-HOM-NATURALITY-LEFT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "domIncCoaHomEquivNaturalityLeft",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "domIncToCoa_naturality_left"
+    },
+    {
+      "id": "DOMINC-NATIVE-MAP-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "domanialInclusionFunctorIdentity",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "dominionMap_identity"
+    },
+    {
+      "id": "DOMINC-NATIVE-MAP-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "domanialInclusionFunctorComposition",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "dominionMap_composition"
     }
   ],
   "modules": [
@@ -12534,6 +12618,8 @@
         "CoalitionInverseData",
         "StableCoalitionInverse",
         "CoalitionRawPreimage",
+        "RawInverseIdentity",
+        "ForwardIdentity",
         "StableIdentityOwnersProof",
         "ScopedInsertionPayload",
         "CoalitionCodeFunctions"
@@ -12544,7 +12630,7 @@
         "stableElementPosition",
         "stableOriginPreserved",
         "stableTransversalFor",
-        "coalitionRawIdentity",
+        "indexedRawInverse",
         "rawCoalitionInverse",
         "rawCoalitionInverseFor",
         "stableCoalitionRawInverse",
@@ -12566,12 +12652,14 @@
         "identityAtlasTransversal"
       ],
       "measures": [
+        "rawInverseObservation",
         "stableAtlasTransversalSize",
         "stableAtlasTransversalTransversal",
         "stableNativeSourceOwner",
         "stableNativeTargetOwner",
         "stableNativeOwnersCompatible",
         "stableIsIdentity",
+        "stablePrimitiveForward",
         "stableCoalitionSourceOwner",
         "stableCoalitionTargetOwner",
         "stableCoalitionOwnersCompatible",
@@ -12600,6 +12688,8 @@
         "stableAtlasTransversal",
         "retainStableCoalitionTarget",
         "stableActionNextSourceValid",
+        "indexedRawInverse",
+        "rawCoalitionInverse",
         "stableActionCoalitionInverse",
         "stableCoalitionRawPreimage",
         "stablePrimitiveRawPreimage",
@@ -12607,6 +12697,7 @@
         "withCoalitionPreimageData",
         "stableAtlasTransversalSize",
         "stableCoalitionInverse",
+        "composedRawCallback",
         "withCoalitionInverseData",
         "withStableAtlasTransversalCoalitionPreimage",
         "stableAtlasTransversalTransversal",
@@ -12702,7 +12793,7 @@
         "retargetScopedInsertion",
         "scopedCoalitionInsertion",
         "stableActionForwardFor",
-        "stableActionForwardForRoundTrip",
+        "scopedActionForward",
         "stableActionInsertionFor",
         "scopedCoalitionIdentity",
         "scopedIdentityOn",
@@ -13064,15 +13155,49 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
       "module": "DomanialInclusion.Hom",
       "types": [],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "domIncToCoa",
+        "dominionBackward"
+      ],
+      "refinements": [
+        "homAtOwner",
+        "domIncToCoa",
+        "domIncToCoaAt",
+        "domIncToCoaImage",
+        "atOwner",
+        "domIncToCoaPreimage",
+        "canonicalHomPreimage",
+        "atOwner",
+        "dominionInput",
+        "dominionInputLeftInverse",
+        "dominionMap",
+        "domanialInclusionFunctorHom",
+        "domIncCoaHomEquivTo",
+        "domIncCoaHomEquivFrom",
+        "domIncCoaHomEquivRightInverse",
+        "domIncCoaHomEquivLeftInverse",
+        "domIncCoaHomEquivLeftInverseCanonical",
+        "domIncCoaHomEquivNaturalityRight",
+        "dominionMapHom",
+        "domIncCoaHomEquivNaturalityLeft",
+        "domanialInclusionFunctorIdentity",
+        "domanialInclusionFunctorComposition"
+      ],
       "lean_target": "Datra.Executable.DomanialInclusion",
       "coverage": "partial",
       "aliases": [],
       "embeddings": [],
-      "predicates": [],
+      "predicates": [
+        "DomanialHomOwned",
+        "DomanialTarget"
+      ],
       "refinement_aliases": [],
-      "opaque_reflected": [],
+      "opaque_reflected": [
+        "homAtOwner",
+        "dominionMap",
+        "domIncCoaHomEquivTo",
+        "domIncCoaHomEquivFrom"
+      ],
       "refined_instances": [],
       "variances": []
     },
@@ -13101,6 +13226,7 @@
         "dominionCoalitionRoundTrip",
         "dominionCoalitionUnit",
         "dominionCoalitionReconstruct",
+        "dominionDatumAt",
         "coalitionElementPreimage",
         "dominionCoalitionCounitRoundTrip",
         "dominionCoalitionCounit",
@@ -14401,6 +14527,7 @@
         "coalitionElementExtensionality",
         "withCoalitionElementOf",
         "coalitionElementAt",
+        "coalitionElementAtView",
         "coalitionElementAlongArrow",
         "coalitionElementAtNormalized",
         "coalitionElementCoverageAt",
@@ -18549,7 +18676,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
       "module": "DatraOrdinal",
       "lean_target": "Datra.Executable.Ordinal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [

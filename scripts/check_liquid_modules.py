@@ -113,7 +113,10 @@ def dependency_order(modules, targets):
 
 
 def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False, ghc_timings=False,
-          build_dir=None, compact=False, max_checks=None, stack_limit=None, heap_growth=None):
+          build_dir=None, compact=False, max_checks=None, stack_limit=None, heap_growth=None,
+          cached_interfaces=False):
+    if cached_interfaces and not binders:
+        raise SystemExit("--cached-interfaces requires --binder")
     if max_checks is not None:
         if max_checks < 1:
             raise SystemExit("--max-checks must be positive")
@@ -207,6 +210,14 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
             print(f"GHC typecheck passed in {time.monotonic() - start:.1f}s; no LiquidHaskell proof certified", flush=True)
         return
     with nullcontext() if dry_run else compiler_lock():
+        if cached_interfaces:
+            missing = [name for name in ordered[:-1]
+                       if not (cache / (name.replace(".", "/") + ".hi")).is_file()]
+            if missing:
+                raise SystemExit("Missing diagnostic interfaces: " + ", ".join(missing))
+            print("Binder diagnostic using existing interfaces, which may be stale. "
+                  "No dependency refresh or proof certificates.", flush=True)
+            ordered = targets
         fingerprints = {}
         checked = 0
         diagnosed = 0
@@ -214,11 +225,12 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
         unknown_timings = 0
         for name in ordered:
             path, source, imports = modules[name]
-            fingerprint = digest(json.dumps({
-                "configuration": configuration, "source": source,
-                "dependencies": {dep: fingerprints[dep] for dep in imports if dep in modules},
-            }, sort_keys=True).encode())
-            fingerprints[name] = fingerprint
+            if not cached_interfaces:
+                fingerprint = digest(json.dumps({
+                    "configuration": configuration, "source": source,
+                    "dependencies": {dep: fingerprints[dep] for dep in imports if dep in modules},
+                }, sort_keys=True).encode())
+                fingerprints[name] = fingerprint
             target = cache / (name.replace(".", "/") + ".hs")
             # A remembered successful cap is a resource hint, never proof
             # evidence. Keep it separate so failed rechecks discard their
@@ -319,6 +331,8 @@ if __name__ == "__main__":
     parser.add_argument("--heap-growth", help="Set GHC's heap growth factor; remember successful 1.1/1.2/1.5/2 factors without raising the heap cap")
     parser.add_argument("--compact", action="store_true", help="Use in-place oldest-generation GC; remember it for each successful full export")
     parser.add_argument("--binder", action="append", help="Diagnose one top-level definition with a type signature (repeatable); never certify the target module")
+    parser.add_argument("--cached-interfaces", action="store_true",
+                        help="With --binder, skip dependency refresh and use existing, possibly stale interfaces")
     parser.add_argument("--typecheck", action="store_true", help="Quick GHC-only source-closure check in a temporary directory; never certify proofs")
     parser.add_argument("--ghc-timings", action="store_true", help="Report compiler phases and garbage-collection costs to locate proof/export bottlenecks")
     parser.add_argument("--build-dir", help="Use a separate Cabal build and proof cache for this toolchain")
@@ -327,6 +341,6 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     complete = check(arguments.modules, arguments.dry_run, arguments.heap_limit, arguments.binder, arguments.typecheck,
                      arguments.ghc_timings, arguments.build_dir, arguments.compact, arguments.max_checks,
-                     arguments.stack_limit, arguments.heap_growth)
+                     arguments.stack_limit, arguments.heap_growth, arguments.cached_interfaces)
     if complete is False:
         raise SystemExit(2)

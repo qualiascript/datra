@@ -29,6 +29,9 @@ import Coalition.Element (CoalitionElement, CoalitionData, coalitionElementValid
 import DomanialInsertion.Core (DomanialInsertion (..), composePartialInverses)
 import Dominion (Dominion)
 import PageElements (originPageElement)
+import StableAtlasTransversal.Core
+  ( CoalitionRawPreimage (..), RawInverseIdentity (..), stableCoalitionInverse
+  , ForwardIdentity (..) )
 import StableAtlasTransversal
   (StableAtlasTransversal, stableCoalitionInsertionData, scopedInsertionValue,
    scopedInsertionForwardObservation, scopedInsertionInverseObservation, coalitionMaybeCode, coalitionCodeExtensionality, coalitionIdentityCode,
@@ -49,8 +52,12 @@ import StableAtlasTransversal
       :: sourceOwner:Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
       -> targetOwner:Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
       -> arrow:{StableAtlasTransversal source target | StableCoalitionOwned sourceOwner targetOwner arrow}
-      -> DomanialInsertion ({v:CoalitionElement source | CoalitionCanonical sourceOwner v})
-           ({v:CoalitionElement target | CoalitionCanonical targetOwner v}) @-}
+      -> {insertion:DomanialInsertion ({v:CoalitionElement source | CoalitionCanonical sourceOwner v})
+           ({v:CoalitionElement target | CoalitionCanonical targetOwner v}) |
+           (stablePrimitiveForward arrow /= Nothing =>
+              stablePrimitiveForward arrow == Just (ForwardIdentity (applyInsertion insertion)))
+           && RawInverseIdentity (CoalitionRawPreimage (preimage insertion))
+                == rawInverseObservation (stableCoalitionInverse arrow)} @-}
 stableCoalitionMap
   :: Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
   -> Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
@@ -70,8 +77,12 @@ coalizingFunctorObject = coalition
       :: sourceOwner:Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
       -> targetOwner:Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
       -> arrow:{StableAtlasTransversal source target | StableCoalitionOwned sourceOwner targetOwner arrow}
-      -> DomanialInsertion ({v:CoalitionElement source | CoalitionCanonical sourceOwner v})
-           ({v:CoalitionElement target | CoalitionCanonical targetOwner v}) @-}
+      -> {insertion:DomanialInsertion ({v:CoalitionElement source | CoalitionCanonical sourceOwner v})
+           ({v:CoalitionElement target | CoalitionCanonical targetOwner v}) |
+           (stablePrimitiveForward arrow /= Nothing =>
+              stablePrimitiveForward arrow == Just (ForwardIdentity (applyInsertion insertion)))
+           && RawInverseIdentity (CoalitionRawPreimage (preimage insertion))
+                == rawInverseObservation (stableCoalitionInverse arrow)} @-}
 coalizingFunctorHom
   :: Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
   -> Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf

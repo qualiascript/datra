@@ -96,6 +96,52 @@ def batch_rejected(returncode, output, target, spans):
     return len(rejected) == len(spans)
 
 
+ORDINAL_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module OrdinalPublicGuard where
+import DatraOrdinal
+import Numeric.Natural (Natural)
+
+{-@ observedSplit :: value:Ordinal
+      -> {result:(Ordinal, Natural) | addOrdinals (fst result) (finiteOrdinal (snd result)) == value} @-}
+observedSplit :: Ordinal -> (Ordinal, Natural)
+observedSplit = splitFiniteTail
+
+{-@ observedPositions :: value:Ordinal -> Maybe [{p:Ordinal | ordinalLT p value}] @-}
+observedPositions :: Ordinal -> Maybe [Ordinal]
+observedPositions = finiteOrdinalPositions
+
+{-@ observedProduct :: left:{Ordinal | left == addOrdinals omega (finiteOrdinal 1)} -> {result:Ordinal | result == omegaPower 2} @-}
+observedProduct :: Ordinal -> Ordinal
+observedProduct left = multiplyOrdinals left omega
+"""
+
+ORDINAL_PUBLIC_GUARDS = {
+    "ordinal public split retains the finite tail": r"""
+{-@ proofGuard :: value:Ordinal -> {result:(Ordinal, Natural) | fst result == value} @-}
+proofGuard :: Ordinal -> (Ordinal, Natural)
+proofGuard = splitFiniteTail
+""",
+    "ordinal public enumeration excludes the upper bound": r"""
+{-@ proofGuard :: value:Ordinal -> Maybe [{p:Ordinal | p == value}] @-}
+proofGuard :: Ordinal -> Maybe [Ordinal]
+proofGuard = finiteOrdinalPositions
+""",
+    "ordinal public transfinite classification distinguishes omega": r"""
+{-@ proofGuard :: value:{Ordinal | value == omega} -> {result:Bool | not result} @-}
+proofGuard :: Ordinal -> Bool
+proofGuard = isTransfiniteOrdinal
+""",
+    "ordinal public multiplication distinguishes the absorbed lower coefficient": r"""
+{-@ proofGuard :: left:{Ordinal | left == addOrdinals omega (finiteOrdinal 1)} -> {result:Ordinal | result == multiplyOrdinals omega left} @-}
+proofGuard :: Ordinal -> Ordinal
+proofGuard left = multiplyOrdinals left omega
+""",
+}
+
 INSERTION_RANGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "../src/DatraCore/LiquidPlugin.h"
@@ -1110,6 +1156,8 @@ STABLE_CODE_NORMALIZATION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module StableCodeNormalizationPublicGuard where
 import Numeric.Natural (Natural)
+import Atlas (AtlasObject)
+import Coalition.Element (CoalitionData)
 import StableAtlasTransversal
 import DomanialInsertion.Core (composePartialInverses)
 
@@ -1126,6 +1174,19 @@ observedNormalizedForward = normalizedForwardCodes
            == composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes second) code} @-}
 observedNormalizedInverse :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle -> Natural -> ()
 observedNormalizedInverse = normalizedInverseCodes
+
+{-@ observedNormalizedRaw
+      :: second:StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+      -> first:StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md)
+      -> raw:CoalitionData ta ts td
+      -> {stableCoalitionRawPreimage (composeStableAtlasTransversals second first) raw
+           == composePartialInverses (stableCoalitionRawPreimage first)
+                (stableCoalitionRawPreimage second) raw} @-}
+observedNormalizedRaw
+  :: StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+  -> StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md)
+  -> CoalitionData ta ts td -> ()
+observedNormalizedRaw = normalizedRawPreimage
 """
 
 
@@ -1144,6 +1205,18 @@ STABLE_CODE_NORMALIZATION_PUBLIC_GUARDS = {
         "observedNormalizedInverse",
         "composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes second)",
         "composePartialInverses (stableCoalitionInverseCodes second) (stableCoalitionInverseCodes first)"),
+    "stable raw composition retains a successful off-image result": stable_code_normalization_guard(
+        "observedNormalizedRaw",
+        "composePartialInverses (stableCoalitionRawPreimage first)\n                (stableCoalitionRawPreimage second) raw",
+        "Nothing"),
+    "stable raw composition cannot use a different inverse for the second arrow": stable_code_normalization_guard(
+        "observedNormalizedRaw",
+        "-> raw:CoalitionData ta ts td",
+        "-> other:StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)\n      -> raw:CoalitionData ta ts td"
+    ).replace("(stableCoalitionRawPreimage second) raw", "(stableCoalitionRawPreimage other) raw")
+     .replace("  -> CoalitionData ta ts td -> ()\nproofGuard = normalizedRawPreimage",
+              "  -> StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)\n"
+              "  -> CoalitionData ta ts td -> ()\nproofGuard second first _ raw = normalizedRawPreimage second first raw"),
 }
 
 
@@ -7857,6 +7930,130 @@ DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_GUARDS = {
     'Domanial indexed component retains the original source field': public_observation_guard(
         DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, 'observedComponent',
         'componentInverseSource result == input', 'componentInverseSource result == otherInput'),
+}
+
+DOMANIAL_HOM_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module DomanialHomPublicGuard where
+import Atlas (Atlas, AtlasObject, atlasWitness)
+import Atlas.Witness (AtlasWitnessData, atlasWitnessElementValid)
+import Coalition (stableCoalitionMap)
+import Coalition.Element.Data (CoalitionData, coalitionElementSource)
+import Coalition.Element.Witness (coalitionWitnessValid, coalitionWitnessOrigin, coalitionWitnessDatum)
+import DomanialInclusion
+  (DominionAtlas, DominionAtlasObject, dominionAtlas, dominionMap, dominionTransversalImage,
+   domIncCoaHomEquivTo, domIncCoaHomEquivFrom, domIncCoaHomEquivLeftInverse,
+   domIncCoaHomEquivRightInverse, domIncCoaHomEquivNaturalityLeft, domIncCoaHomEquivNaturalityRight)
+import DomanialInclusion.Coalition (coalitionInsertionPreimage)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage, composePartialInverses)
+import PageElements.Structure (PageElement, SomePageElement(..))
+import StableAtlasTransversal (StableAtlasTransversal, composeStableAtlasTransversals, stableCoalitionWitnessPreimage)
+
+{-@ observedRight :: source:DominionAtlas owner a -> witness:AtlasWitnessData target ta ts td
+      -> insertion:DomanialInsertion <{\x -> coalitionWitnessValid witness x
+           && coalitionElementSource x == coalitionWitnessOrigin witness}> a (CoalitionData ta ts td)
+      -> backward:(forall cell. PageElement ts cell -> td cell -> Maybe a)
+      -> leftInverse:(forall cell. occurrence:{PageElement ts cell |
+           atlasWitnessElementValid witness occurrence && SomePageElement occurrence == coalitionWitnessOrigin witness}
+           -> x:a -> {backward occurrence (coalitionWitnessDatum witness occurrence (applyInsertion insertion x)) == Just x})
+      -> value:a -> raw:CoalitionData ta ts td
+      -> {applyInsertion (domIncCoaHomEquivTo source witness
+            (domIncCoaHomEquivFrom source witness insertion backward leftInverse)) value == applyInsertion insertion value
+          && preimage (domIncCoaHomEquivTo source witness
+            (domIncCoaHomEquivFrom source witness insertion backward leftInverse)) raw == preimage insertion raw} @-}
+observedRight :: DominionAtlas owner a -> AtlasWitnessData target ta ts td
+  -> DomanialInsertion a (CoalitionData ta ts td)
+  -> (forall cell. PageElement ts cell -> td cell -> Maybe a)
+  -> (forall cell. PageElement ts cell -> a -> ()) -> a -> CoalitionData ta ts td -> ()
+observedRight = domIncCoaHomEquivRightInverse
+
+{-@ observedLeft :: source:DominionAtlas owner a -> witness:AtlasWitnessData target ta ts td
+      -> arrow:{StableAtlasTransversal (DominionAtlasObject owner a) target | DomanialHomOwned source witness arrow}
+      -> backward:(forall cell. PageElement ts cell -> td cell -> Maybe a)
+      -> leftInverse:(forall cell. occurrence:{PageElement ts cell |
+           atlasWitnessElementValid witness occurrence && SomePageElement occurrence == coalitionWitnessOrigin witness}
+           -> x:a -> {backward occurrence (coalitionWitnessDatum witness occurrence
+                (applyInsertion (domIncCoaHomEquivTo source witness arrow) x)) == Just x})
+      -> value:a -> raw:CoalitionData ta ts td
+      -> {dominionTransversalImage source witness (domIncCoaHomEquivFrom source witness
+            (domIncCoaHomEquivTo source witness arrow) backward leftInverse) value
+              == applyInsertion (domIncCoaHomEquivTo source witness arrow) value
+          && stableCoalitionWitnessPreimage witness (domIncCoaHomEquivFrom source witness
+            (domIncCoaHomEquivTo source witness arrow) backward leftInverse) raw
+              == coalitionInsertionPreimage source (domIncCoaHomEquivTo source witness arrow) raw} @-}
+observedLeft :: DominionAtlas owner a -> AtlasWitnessData target ta ts td
+  -> StableAtlasTransversal (DominionAtlasObject owner a) target
+  -> (forall cell. PageElement ts cell -> td cell -> Maybe a)
+  -> (forall cell. PageElement ts cell -> a -> ()) -> a -> CoalitionData ta ts td -> ()
+observedLeft = domIncCoaHomEquivLeftInverse
+
+{-@ observedNaturalityLeft :: source:DominionAtlas owner a -> middle:DominionAtlas middleOwner b
+      -> target:Atlas ta ts td to tf -> insertion:DomanialInsertion a b
+      -> second:{StableAtlasTransversal (DominionAtlasObject middleOwner b) (AtlasObject ta ts td) |
+           DomanialHomOwned middle (atlasWitness target) second}
+      -> value:a -> raw:CoalitionData ta ts td
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness target)
+           (composeStableAtlasTransversals second (dominionMap source middle insertion))) value
+          == applyInsertion (domIncCoaHomEquivTo middle (atlasWitness target) second) (applyInsertion insertion value)
+          && preimage (domIncCoaHomEquivTo source (atlasWitness target)
+           (composeStableAtlasTransversals second (dominionMap source middle insertion))) raw
+          == composePartialInverses (preimage insertion)
+               (preimage (domIncCoaHomEquivTo middle (atlasWitness target) second)) raw} @-}
+observedNaturalityLeft :: DominionAtlas owner a -> DominionAtlas middleOwner b
+  -> Atlas ta ts td to tf -> DomanialInsertion a b
+  -> StableAtlasTransversal (DominionAtlasObject middleOwner b) (AtlasObject ta ts td)
+  -> a -> CoalitionData ta ts td -> ()
+observedNaturalityLeft = domIncCoaHomEquivNaturalityLeft
+
+{-@ observedNaturalityRight :: source:DominionAtlas owner a
+      -> middle:Atlas ma ms md mo mf -> target:Atlas ta ts td to tf
+      -> first:{StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ma ms md) |
+           DomanialHomOwned source (atlasWitness middle) first}
+      -> second:{StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td) |
+           StableCoalitionOwned middle target second}
+      -> value:a -> raw:CoalitionData ta ts td
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness target)
+           (composeStableAtlasTransversals second first)) value
+          == applyInsertion (stableCoalitionMap middle target second)
+               (applyInsertion (domIncCoaHomEquivTo source (atlasWitness middle) first) value)
+          && preimage (domIncCoaHomEquivTo source (atlasWitness target)
+           (composeStableAtlasTransversals second first)) raw
+          == composePartialInverses (preimage (domIncCoaHomEquivTo source (atlasWitness middle) first))
+               (preimage (stableCoalitionMap middle target second)) raw} @-}
+observedNaturalityRight :: DominionAtlas owner a -> Atlas ma ms md mo mf -> Atlas ta ts td to tf
+  -> StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ma ms md)
+  -> StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+  -> a -> CoalitionData ta ts td -> ()
+observedNaturalityRight = domIncCoaHomEquivNaturalityRight
+"""
+
+DOMANIAL_HOM_PUBLIC_GUARDS = {
+    'Domanial hom right inverse retains the original forward action': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedRight', '== applyInsertion insertion value', '/= applyInsertion insertion value'),
+    'Domanial hom right inverse preserves off-image successes': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedRight', '== preimage insertion raw', '== Nothing'),
+    'Domanial hom left inverse preserves the origin image': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedLeft', '== applyInsertion (domIncCoaHomEquivTo source witness arrow) value',
+        '/= applyInsertion (domIncCoaHomEquivTo source witness arrow) value'),
+    'Domanial hom left inverse reconstructs the source under its owner': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedLeft',
+        '== coalitionInsertionPreimage source (domIncCoaHomEquivTo source witness arrow) raw', '== Nothing'),
+    'Domanial hom left naturality preserves the complete image': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedNaturalityLeft',
+        '== applyInsertion (domIncCoaHomEquivTo middle', '/= applyInsertion (domIncCoaHomEquivTo middle'),
+    'Domanial hom left naturality retains the original inverse': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedNaturalityLeft',
+        '== composePartialInverses (preimage insertion)', '/= composePartialInverses (preimage insertion)'),
+    'Domanial hom right naturality preserves the complete image': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedNaturalityRight',
+        '== applyInsertion (stableCoalitionMap middle', '/= applyInsertion (stableCoalitionMap middle'),
+    'Domanial hom right naturality preserves failure and success': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedNaturalityRight',
+        '== composePartialInverses', '/= composePartialInverses'),
 }
 
 DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE = r"""
@@ -24438,6 +24635,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
                 print(f"Rejected false law: {description} ({time.monotonic() - start:.1f}s)", flush=True)
                 checked += 1
 
+        check_group(ORDINAL_PUBLIC_SOURCE, ORDINAL_PUBLIC_GUARDS)
         check_group(INSERTION_RANGE_PUBLIC_SOURCE, INSERTION_RANGE_PUBLIC_GUARDS)
         check_group(COALITION_INSERTION_PUBLIC_SOURCE, COALITION_INSERTION_PUBLIC_GUARDS)
         check_group(DOMINC_COALITION_PUBLIC_SOURCE, DOMINC_COALITION_PUBLIC_GUARDS)
@@ -24509,6 +24707,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, MAPPED_COALITION_IMAGE_PUBLIC_GUARDS)
         check_group(DOMANIAL_COMPONENT_OBSERVATION_PUBLIC_SOURCE, DOMANIAL_COMPONENT_OBSERVATION_PUBLIC_GUARDS)
         check_group(DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_GUARDS)
+        check_group(DOMANIAL_HOM_PUBLIC_SOURCE, DOMANIAL_HOM_PUBLIC_GUARDS)
         check_group(DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, DOMANIAL_RAW_INVERSE_PUBLIC_GUARDS)
         check_group(DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, DOMANIAL_COALITION_FORWARD_PUBLIC_GUARDS)
         check_group(COALITION_TRANSPORT_PUBLIC_SOURCE, COALITION_TRANSPORT_PUBLIC_GUARDS)

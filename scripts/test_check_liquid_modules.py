@@ -362,6 +362,25 @@ class FocusedChecks(unittest.TestCase):
         self.check()
         self.assertEqual(self.compiled, ["Facade"])
 
+    def test_cached_diagnostic_preserves_stamps_and_leaves_refresh_pending(self):
+        self.check()
+        self.leaf.write_text(self.leaf.read_text() + "-- changed refinement\n")
+        stamps = {path: path.read_bytes() for path in self.cache.glob("*.checked.json")}
+        self.compiled.clear()
+        driver.check(["Facade"], binders=["observed"], cached_interfaces=True)
+        self.assertEqual(self.compiled, ["Facade"])
+        self.assertEqual(stamps, {path: path.read_bytes() for path in self.cache.glob("*.checked.json")})
+        self.compiled.clear()
+        self.check()
+        self.assertEqual(self.compiled, ["Leaf", "Facade"])
+
+    def test_cached_interfaces_are_diagnostic_only(self):
+        with self.assertRaisesRegex(SystemExit, "requires --binder"):
+            driver.check(["Facade"], cached_interfaces=True)
+        with self.assertRaisesRegex(SystemExit, "Missing diagnostic interfaces: Leaf"):
+            driver.check(["Facade"], binders=["observed"], cached_interfaces=True)
+        self.assertEqual(self.compiled, [])
+
     def test_failed_diagnostic_preserves_existing_full_check_and_cleans_sources(self):
         self.check()
         stamp = (self.cache / "Facade.checked.json").read_bytes()
@@ -655,10 +674,16 @@ class DependencyBoundaries(unittest.TestCase):
                       "Charter.Counit.Transversal", "Charter.Internal"):
             self.assertNotIn(outer, lift_observation)
         unit_construction = driver.dependency_order(modules, ["Charter.Unit.Construction"])
-        for boundary in ("Charter.Unit.Ordered", "Charter.Unit.Coverage"):
+        for boundary in ("Charter.Unit.Ordered", "Charter.Unit.Coverage", "AtlasTransposal.Element.Ownership"):
             self.assertIn(boundary, unit_construction)
+        # The owned transposal projects its stored page domain. Only the
+        # indexed Charter wrapper should project an object witness directly.
+        self.assertIn("Atlas.Witness.Projection", modules["AtlasTransposal.Element.Ownership"][2])
+        for name in unit_construction:
+            if name.startswith("Charter.Unit."):
+                self.assertNotIn("Atlas.Witness.Projection", modules[name][2])
         for outer in ("Charter.Unit.WitnessConstruction", "Charter.Unit.Transversal",
-                      "AtlasMap.Index", "AtlasTransversal.Index", "Atlas.Witness.Projection",
+                      "AtlasMap.Index", "AtlasTransversal.Index",
                       "Charter.Map.Construction", "Charter.Lift", "Charter.Internal"):
             self.assertNotIn(outer, unit_construction)
         unit_witness = driver.dependency_order(modules, ["Charter.Unit.Transversal"])

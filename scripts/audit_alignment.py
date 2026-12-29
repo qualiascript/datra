@@ -10,7 +10,7 @@ from collections import defaultdict
 import json
 import re
 
-from check_alignment import MANIFEST, ROOT
+from check_alignment import MANIFEST, ROOT, declarations
 from check_liquid_modules import HASKELL, source_modules
 
 
@@ -52,16 +52,43 @@ def references(source, names):
             yield number, section, code
 
 
+def refresh_inventory(manifest, selected):
+    """Update only declaration lists. Coverage and theorem claims need review."""
+    entries = {entry["module"]: entry for entry in manifest["modules"]}
+    for name in selected:
+        if name not in entries:
+            raise SystemExit(f"Unknown inventoried module: {name}")
+        entry = entries[name]
+        actual = declarations((ROOT / entry["haskell_file"]).read_text())
+        changes = {field: values for field, values in actual.items()
+                   if entry.get(field, []) != values}
+        if changes and entry["coverage"] == "aligned":
+            raise SystemExit(f"Review aligned module {name} before changing its inventory")
+        if changes:
+            print(f"{name}: {', '.join(changes)}")
+            entry.update(changes)
+    MANIFEST.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("names", nargs="+", help="Haskell identifiers, including constructors")
+    parser.add_argument("names", nargs="*", help="Haskell identifiers, including constructors")
+    parser.add_argument("--refresh-inventory", nargs="+", metavar="MODULE",
+                        help="refresh declaration lists for the named unfinished modules")
     parser.add_argument("--contracts", action="store_true", help="print full LiquidHaskell contracts")
     parser.add_argument("--affected", action="store_true", help="list downstream inventoried modules")
     parser.add_argument("--module", action="append", help="restrict references to this module or prefix")
     args = parser.parse_args()
+    manifest = json.loads(MANIFEST.read_text())
+    if args.refresh_inventory:
+        if args.names or args.module or args.contracts or args.affected:
+            parser.error("use --refresh-inventory separately from reference searches")
+        refresh_inventory(manifest, args.refresh_inventory)
+        return
+    if not args.names:
+        parser.error("supply identifiers or --refresh-inventory")
     modules = source_modules()
     exposed = exposed_modules()
-    manifest = json.loads(MANIFEST.read_text())
     inventory = {entry["module"]: entry["coverage"] for entry in manifest["modules"]}
     definitions = set()
     for module, (path, source, _) in modules.items():

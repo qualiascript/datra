@@ -33,6 +33,7 @@ module Coalition.Element.Data
   , withCoalitionElementOf
   , coalitionElementReaches
   , coalitionElementAt
+  , coalitionElementAtView
   , coalitionElementAlongArrow
   , coalitionElementAtNormalized
   , coalitionElementCoverageAt
@@ -332,6 +333,23 @@ coalitionElementAt owner target (Internal.CoalitionElement source datum _) =
      cellTraceHasOrigin owner target `seq`
      cellOriginRankMap owner arrow value `seq`
      applyInsertion (mapAtlasData owner arrow) value
+
+-- | The raw transport uses the datum exposed by the original dependent view.
+-- This lets a consumer retain the source cell index after opening the view.
+-- ALIGN: COALITION-DATUM-VIEW-TRANSPORT.
+{-@ coalitionElementAtView :: owner:Atlas a s d o f
+      -> target:{PageElement s object | cellTraceValid owner target}
+      -> element:{CoalitionData a s d | CoalitionValid owner element
+           && coalitionElementReaches element target}
+      -> source:{PageElement s cell | cellTraceValid owner source
+           && SomePageElement source == coalitionElementSource element}
+      -> datum:{d cell | viewCoalitionElement element == CoalitionView source datum}
+      -> {coalitionElementAt owner target element ==
+           applyInsertion (mapAtlasData owner (pageElementArrow source target)) datum} @-}
+coalitionElementAtView :: Atlas a s d o f -> PageElement s object -> CoalitionData a s d
+  -> PageElement s cell -> d cell -> ()
+coalitionElementAtView owner target element@(Internal.CoalitionElement _ _ _) _ _ =
+  coalitionElementAt owner target element `seq` ()
 
 -- | Transporting a coalition to the next cell agrees with the Atlas action.
 -- ALIGN: COALITION-DATUM-NATURALITY.

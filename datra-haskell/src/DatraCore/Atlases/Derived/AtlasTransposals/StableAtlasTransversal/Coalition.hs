@@ -9,6 +9,7 @@
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--etabeta" @-}
 {-@ LIQUID "--ple" @-}
 -- Structural observations keep proof unfolding bounded across normalization.
 {-@ LIQUID "--fuel=64" @-}
@@ -125,20 +126,28 @@ data ScopedInsertionData sa ss sd so sf ta ts td to tf = ScopedInsertionData
 
 {-@ retainScopedInsertion :: sourceName:AtlasOwner -> targetName:AtlasOwner
       -> forwardCodes:(Natural -> Maybe Natural) -> inverseCodes:(Natural -> Maybe Natural)
+      -> forward:(CoalitionData sa ss sd -> CoalitionData ta ts td)
+      -> inverse:(CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
       -> packet:{ScopedInsertionData sa ss sd so sf ta ts td to tf |
            atlasOwner (scopedInsertionSource packet) == sourceName
            && atlasOwner (scopedInsertionTarget packet) == targetName
            && scopedInsertionForwardCodes packet == forwardCodes
-           && scopedInsertionInverseCodes packet == inverseCodes}
+           && scopedInsertionInverseCodes packet == inverseCodes
+           && applyInsertion (scopedInsertionValue packet) == forward
+           && preimage (scopedInsertionValue packet) == inverse}
       -> ScopedInsertionPayload <{\v -> atlasOwner (scopedInsertionSource v) == sourceName
            && atlasOwner (scopedInsertionTarget v) == targetName
            && scopedInsertionForwardCodes v == forwardCodes
-           && scopedInsertionInverseCodes v == inverseCodes}>
+           && scopedInsertionInverseCodes v == inverseCodes
+           && applyInsertion (scopedInsertionValue v) == forward
+           && preimage (scopedInsertionValue v) == inverse}>
            (ScopedInsertionData sa ss sd so sf ta ts td to tf) @-}
 retainScopedInsertion :: AtlasOwner -> AtlasOwner -> (Natural -> Maybe Natural) -> (Natural -> Maybe Natural)
+  -> (CoalitionData sa ss sd -> CoalitionData ta ts td)
+  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
   -> ScopedInsertionData sa ss sd so sf ta ts td to tf
   -> ScopedInsertionPayload (ScopedInsertionData sa ss sd so sf ta ts td to tf)
-retainScopedInsertion _ _ _ _ packet = ScopedInsertionPayload packet
+retainScopedInsertion _ _ _ _ _ _ packet = ScopedInsertionPayload packet
 
 {-@ retargetScopedInsertion :: sourceOwner:Atlas sa ss sd so sf
       -> actualTarget:Atlas ta ts td ao af
@@ -184,20 +193,23 @@ stableActionForwardFor action owner source =
     let target = applyInsertion (stableActionInsertion action) source
     in coalitionOwnersAgree (stableActionMappedTarget action) owner target `seq` target
 
-{-@ stableActionForwardForRoundTrip :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
+-- The validity check restricts the carrier and retains the original action.
+{-@ scopedActionForward :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> owner:{Atlas ta ts td no nf | atlasOwner owner == atlasOwner (stableActionMappedTarget action)}
-      -> source:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) source}
-      -> {preimage (stableActionInsertion action) (stableActionForwardFor action owner source) == Just source} @-}
-stableActionForwardForRoundTrip :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
-  -> Atlas ta ts td no nf -> CoalitionData sa ss sd -> ()
-stableActionForwardForRoundTrip action owner source =
-  stableActionForwardFor action owner source `seq` insertionLeftInverse (stableActionInsertion action) source
+      -> {forward:({source:CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) source}
+                  -> {target:CoalitionData ta ts td | StableCoalitionValid owner target}) |
+           forward == applyInsertion (stableActionInsertion action)} @-}
+scopedActionForward :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
+  -> Atlas ta ts td no nf -> CoalitionData sa ss sd -> CoalitionData ta ts td
+scopedActionForward action owner source = stableActionForwardFor action owner source
 
 {-@ stableActionInsertionFor :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> owner:{Atlas ta ts td no nf | atlasOwner owner == atlasOwner (stableActionMappedTarget action)}
       -> {result:DomanialInsertion
            ({source:CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) source})
-           ({target:CoalitionData ta ts td | StableCoalitionValid owner target}) | applyInsertion result == stableActionForwardFor action owner && preimage result == preimage (stableActionInsertion action)} @-}
+           ({target:CoalitionData ta ts td | StableCoalitionValid owner target}) |
+           applyInsertion result == applyInsertion (stableActionInsertion action)
+           && preimage result == preimage (stableActionInsertion action)} @-}
 stableActionInsertionFor :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> Atlas ta ts td no nf -> DomanialInsertion (CoalitionData sa ss sd) (CoalitionData ta ts td)
 stableActionInsertionFor action owner =
@@ -206,8 +218,8 @@ stableActionInsertionFor action owner =
     (originPageElement (atlasPageElements (stableActionSource action)))
     (coalitionElementValid owner) coalitionElementSource
     (originPageElement (atlasPageElements owner))
-    (stableActionForwardFor action owner)
-    (preimage (stableActionInsertion action)) (stableActionForwardForRoundTrip action owner)
+    (scopedActionForward action owner)
+    (preimage (stableActionInsertion action)) (insertionLeftInverse (stableActionInsertion action))
 
 
 
@@ -309,7 +321,11 @@ withStableAtlasTransversalCoalitionInsertion targetOwner arrow useInsertion =
                      && atlasOwner (scopedInsertionSource package) == atlasOwner targetOwner))
                && atlasOwner (scopedInsertionTarget package) == atlasOwner targetOwner
                && scopedInsertionForwardCodes package == stableCoalitionForwardCodes arrow
-               && scopedInsertionInverseCodes package == stableCoalitionInverseCodes arrow}
+               && scopedInsertionInverseCodes package == stableCoalitionInverseCodes arrow
+               && (stablePrimitiveForward arrow /= Nothing =>
+                    stablePrimitiveForward arrow == Just (ForwardIdentity (applyInsertion (scopedInsertionValue package))))
+               && preimage (scopedInsertionValue package)
+                    == coalitionRawPreimageFunction (indexedRawInverse (stableCoalitionInverse arrow))}
             -> result)
       -> result / [stableAtlasTransversalSize arrow] @-}
 withStableScopedPackage
@@ -324,21 +340,24 @@ withStableScopedPackage
 withStableScopedPackage targetOwner arrow usePackage =
   let targetName = atlasOwner targetOwner
       identityPackage = retainScopedInsertion targetName targetName coalitionIdentityCode coalitionIdentityCode
-        (identityScopedInsertion targetOwner)
+        (applyInsertion identityInsertion) (preimage identityInsertion) (identityScopedInsertion targetOwner)
   in case arrow of
     PrimitiveStableAtlasTransversal action ->
       let sourceName = atlasOwner (stableActionSource action)
           package = retainScopedInsertion sourceName targetName (stableActionForwardCode action) (stableActionInverseCode action)
+            (applyInsertion (stableActionInsertion action)) (preimage (stableActionInsertion action))
             (primitiveScopedInsertion action)
       in case stableActionSourceEquality action of
         AtlasObjectEquality -> case stableActionTargetEquality action of
-          AtlasObjectEquality -> withScopedInsertionPayload package usePackage
+          AtlasObjectEquality ->
+            stablePrimitiveRawPreimage action `seq` withScopedInsertionPayload package usePackage
     IdentityStableAtlasTransversal -> withScopedInsertionPayload identityPackage usePackage
     CompositeStableAtlasTransversal second first ->
       stableCoalitionOwnersEmpty second `seq`
       withStableScopedPackage targetOwner second $ \secondPackage ->
         let middleOwner = scopedInsertionSource secondPackage
         in withStableScopedPackage middleOwner first $ \firstPackage ->
+          composedRawCallback (stableCoalitionInverse second) (stableCoalitionInverse first) `seq`
           usePackage (composeScopedData
             (reownScopedData (scopedInsertionSource firstPackage) middleOwner firstPackage)
             (reownScopedData (scopedInsertionSource secondPackage) targetOwner secondPackage))
@@ -378,15 +397,13 @@ stableActionInverseCodeAt action target =
       -> insertion:{DomanialInsertion
            ({v:CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) v})
            ({v:CoalitionData ta ts td | StableCoalitionValid (stableActionMappedTarget action) v}) |
-           applyInsertion insertion == stableActionForwardFor action (stableActionMappedTarget action)}
+           applyInsertion insertion == applyInsertion (stableActionInsertion action)}
       -> source:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) source}
       -> {stableActionForwardCode action (coalitionElementCode source)
            == Just (coalitionElementCode (applyInsertion insertion source))} @-}
 primitiveForwardObservation :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> DomanialInsertion (CoalitionData sa ss sd) (CoalitionData ta ts td) -> CoalitionData sa ss sd -> ()
-primitiveForwardObservation action _ source =
-  stableActionForwardCodeAt action source `seq`
-    stableActionForwardFor action (stableActionMappedTarget action) source `seq` ()
+primitiveForwardObservation action _ = stableActionForwardCodeAt action
 
 {-@ primitiveInverseObservation :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> insertion:{DomanialInsertion
@@ -405,7 +422,9 @@ primitiveInverseObservation action _ = stableActionInverseCodeAt action
            scopedInsertionSource packet == stableActionSource action
            && scopedInsertionTarget packet == stableActionMappedTarget action
            && scopedInsertionForwardCodes packet == stableActionForwardCode action
-           && scopedInsertionInverseCodes packet == stableActionInverseCode action} @-}
+           && scopedInsertionInverseCodes packet == stableActionInverseCode action
+           && applyInsertion (scopedInsertionValue packet) == applyInsertion (stableActionInsertion action)
+           && preimage (scopedInsertionValue packet) == preimage (stableActionInsertion action)} @-}
 primitiveScopedInsertion :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> ScopedInsertionData sa ss sd so sf ta ts td mo mf
 primitiveScopedInsertion action =
@@ -430,7 +449,8 @@ identityInverseObservation _ = ()
       -> {packet:ScopedInsertionData a s d o f a s d o f |
            scopedInsertionSource packet == owner && scopedInsertionTarget packet == owner
            && scopedInsertionForwardCodes packet == coalitionIdentityCode
-           && scopedInsertionInverseCodes packet == coalitionIdentityCode} @-}
+           && scopedInsertionInverseCodes packet == coalitionIdentityCode
+           && scopedInsertionValue packet == identityInsertion} @-}
 identityScopedInsertion :: Atlas a s d o f -> ScopedInsertionData a s d o f a s d o f
 identityScopedInsertion owner = ScopedInsertionData owner owner (scopedCoalitionIdentity owner)
   coalitionIdentityCode coalitionIdentityCode identityForwardObservation identityInverseObservation
@@ -463,7 +483,11 @@ reownScopedData source target packet = ScopedInsertionData source target
            (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf |
            scopedInsertionSource result == source && scopedInsertionTarget result == target
            && scopedInsertionForwardCodes result == stableCoalitionForwardCodes arrow
-           && scopedInsertionInverseCodes result == stableCoalitionInverseCodes arrow} @-}
+           && scopedInsertionInverseCodes result == stableCoalitionInverseCodes arrow
+           && (stablePrimitiveForward arrow /= Nothing =>
+                stablePrimitiveForward arrow == Just (ForwardIdentity (applyInsertion (scopedInsertionValue result))))
+           && preimage (scopedInsertionValue result)
+                == coalitionRawPreimageFunction (indexedRawInverse (stableCoalitionInverse arrow))} @-}
 stableCoalitionInsertionData
   :: Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
   -> Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
@@ -516,7 +540,9 @@ composedInverseObservation first second target =
            && scopedInsertionForwardCodes result ==
                 composePartialInverses (scopedInsertionForwardCodes second) (scopedInsertionForwardCodes first)
            && scopedInsertionInverseCodes result ==
-                composePartialInverses (scopedInsertionInverseCodes first) (scopedInsertionInverseCodes second)} @-}
+                composePartialInverses (scopedInsertionInverseCodes first) (scopedInsertionInverseCodes second)
+           && preimage (scopedInsertionValue result) ==
+                composePartialInverses (preimage (scopedInsertionValue first)) (preimage (scopedInsertionValue second))} @-}
 composeScopedData :: ScopedInsertionData sa ss sd so sf ma ms md mo mf
   -> ScopedInsertionData ma ms md no nf ta ts td to tf -> ScopedInsertionData sa ss sd so sf ta ts td to tf
 composeScopedData first second =

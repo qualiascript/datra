@@ -254,6 +254,7 @@ stableAtlasTransversal
        (AtlasObject sourceAtlasScope sourceScope sourceCellData)
        (AtlasObject targetAtlasScope targetScope targetCellData) |
          stableAtlasTransversalTransversal result == transversal
+         && stablePrimitiveForward result == Just (ForwardIdentity (mapCoalitionElement sourceAtlas transversal))
          && StableCoalitionOwned sourceAtlas targetAtlas result
          && stableCoalitionSourceOwner result == Just (atlasOwner sourceAtlas)
          && stableCoalitionTargetOwner result == Just (atlasOwner targetAtlas)
@@ -303,6 +304,7 @@ stableAtlasTransversal sourceAtlas targetAtlas transversal proof backward leftIn
                 && image == mapCoalitionElement sourceOwner transversal value})
       -> {result:StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
            stableAtlasTransversalTransversal result == transversal
+           && stablePrimitiveForward result == Just (ForwardIdentity (mapCoalitionElement sourceOwner transversal))
            && StableCoalitionOwned sourceOwner targetOwner result
            && stableCoalitionSourceOwner result == Just (atlasOwner sourceOwner)
            && stableCoalitionTargetOwner result == Just (atlasOwner targetOwner)
@@ -372,11 +374,6 @@ data StableCoalitionInverse source target where
   RestoringCoalitionInverse :: CoalitionInverseData a s d o f ta ts td
     -> StableCoalitionInverse (AtlasObject a s d) (AtlasObject ta ts td)
 
--- | Identity retains even a noncanonical raw record unchanged.
-{-@ reflect coalitionRawIdentity @-}
-coalitionRawIdentity :: value -> Maybe value
-coalitionRawIdentity value = Just value
-
 -- | Execute the existing inverse package without restricting its raw input.
 -- The observation retains the whole callback as a field so contracts can name
 -- it without identifying partially applied logical functions.
@@ -388,14 +385,41 @@ data CoalitionRawPreimage sa ss sd ta ts td = CoalitionRawPreimage
   { coalitionRawPreimageFunction :: CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd)
   }
 
+-- | Keep the complete callback across nominal index changes. LiquidHaskell
+-- treats a type-family application and its reduced type as distinct sorts.
+data RawInverseIdentity where
+  RawInverseIdentity :: CoalitionRawPreimage sa ss sd ta ts td -> RawInverseIdentity
+
+{-@ measure rawInverseObservation :: StableCoalitionInverse source target -> RawInverseIdentity
+      rawInverseObservation UnchangedCoalitionInverse =
+        RawInverseIdentity (CoalitionRawPreimage (preimage identityInsertion))
+      rawInverseObservation (RestoringCoalitionInverse inverse) =
+        RawInverseIdentity (CoalitionRawPreimage (coalitionInverseFunction inverse)) @-}
+
+{-@ reflect indexedRawInverse @-}
+{-@ indexedRawInverse :: inverse:StableCoalitionInverse source target
+      -> {result:CoalitionRawPreimage
+           (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+           (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) |
+           RawInverseIdentity result == rawInverseObservation inverse} @-}
+indexedRawInverse
+  :: StableCoalitionInverse source target
+  -> CoalitionRawPreimage
+       (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
+       (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+indexedRawInverse UnchangedCoalitionInverse = CoalitionRawPreimage (preimage identityInsertion)
+indexedRawInverse (RestoringCoalitionInverse inverse) =
+  CoalitionRawPreimage (coalitionInverseFunction inverse)
+
 -- ALIGN: ATLAS-STABLE-RAW-INVERSE-OBSERVATION.
 {-@ reflect rawCoalitionInverse @-}
+{-@ rawCoalitionInverse :: inverse:StableCoalitionInverse (AtlasObject sa ss sd) (AtlasObject ta ts td)
+      -> {result:CoalitionRawPreimage sa ss sd ta ts td |
+           RawInverseIdentity result == rawInverseObservation inverse} @-}
 rawCoalitionInverse
   :: StableCoalitionInverse (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> CoalitionRawPreimage sa ss sd ta ts td
-rawCoalitionInverse UnchangedCoalitionInverse = CoalitionRawPreimage coalitionRawIdentity
-rawCoalitionInverse (RestoringCoalitionInverse inverse) =
-  CoalitionRawPreimage (coalitionInverseFunction inverse)
+rawCoalitionInverse inverse = indexedRawInverse inverse
 
 -- | Transport the inverse and its input carriers through the same endpoint
 -- evidence. All carrier parameters are explicit at this boundary.
@@ -437,9 +461,9 @@ stableCoalitionRawInverse arrow = rawCoalitionInverse (stableCoalitionInverse ar
 {-@ reflect stableCoalitionRawPreimage @-}
 {-@ stableCoalitionRawPreimage
       :: arrow:StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
-      -> target:CoalitionData ta ts td
+      -> value:CoalitionData ta ts td
       -> {result:Maybe (CoalitionData sa ss sd) |
-           result == coalitionRawPreimageFunction (stableCoalitionRawInverse arrow) target} @-}
+           result == coalitionRawPreimageFunction (stableCoalitionRawInverse arrow) value} @-}
 stableCoalitionRawPreimage
   :: StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
   -> CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd)
@@ -516,6 +540,28 @@ composeStableCoalitionInverses (RestoringCoalitionInverse second) first =
     RestoringCoalitionInverse source ->
       RestoringCoalitionInverse
         (composeCoalitionInverseData source (coalitionInverseFunction second))
+
+{-@ composedRawCallback :: second:StableCoalitionInverse middle target
+      -> first:StableCoalitionInverse source middle
+      -> {callback:(CoalitionData (AtlasObjectAtlasScope target)
+                     (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+                    -> Maybe (CoalitionData (AtlasObjectAtlasScope source)
+                         (AtlasObjectPaginationScope source) (AtlasObjectCellData source))) |
+           callback == coalitionRawPreimageFunction (indexedRawInverse (composeStableCoalitionInverses second first))
+           && callback == composePartialInverses (coalitionRawPreimageFunction (indexedRawInverse first))
+                (coalitionRawPreimageFunction (indexedRawInverse second))} @-}
+composedRawCallback
+  :: StableCoalitionInverse middle target -> StableCoalitionInverse source middle
+  -> CoalitionData (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target)
+       (AtlasObjectCellData target)
+  -> Maybe (CoalitionData (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source)
+       (AtlasObjectCellData source))
+composedRawCallback UnchangedCoalitionInverse first =
+  coalitionRawPreimageFunction (indexedRawInverse first)
+composedRawCallback second@(RestoringCoalitionInverse _) UnchangedCoalitionInverse =
+  coalitionRawPreimageFunction (indexedRawInverse second)
+composedRawCallback second@(RestoringCoalitionInverse _) first@(RestoringCoalitionInverse _) =
+  coalitionRawPreimageFunction (indexedRawInverse (composeStableCoalitionInverses second first))
 
 {-@ withCoalitionInverseData :: inverse:CoalitionInverseData a s d o f ta ts td
       -> CoalitionData ta ts td
@@ -739,6 +785,17 @@ stableIsIdentity :: StableAtlasTransversal source target -> Bool
 stableIsIdentity IdentityStableAtlasTransversal = True
 stableIsIdentity (PrimitiveStableAtlasTransversal _) = False
 stableIsIdentity (CompositeStableAtlasTransversal _ _) = False
+
+-- | A primitive retains the original action. Composition uses the actions
+-- of its components, even if the underlying transversal normalizes.
+data ForwardIdentity where
+  ForwardIdentity :: (CoalitionData sa ss sd -> CoalitionData ta ts td) -> ForwardIdentity
+
+{-@ measure stablePrimitiveForward :: StableAtlasTransversal source target -> Maybe ForwardIdentity
+      stablePrimitiveForward (PrimitiveStableAtlasTransversal action) =
+        Just (ForwardIdentity (applyInsertion (stableActionInsertion action)))
+      stablePrimitiveForward IdentityStableAtlasTransversal = Nothing
+      stablePrimitiveForward (CompositeStableAtlasTransversal second first) = Nothing @-}
 
 -- | Keep the identity's endpoint equality inside a checked law before
 -- transporting that law to the caller's two nominal endpoint types.

@@ -142,27 +142,25 @@ coalitionInverseAssociative (RestoringCoalitionInverse third) (RestoringCoalitio
   associatedPartialInverse (coalitionInverseFunction first) (coalitionInverseFunction second)
     (coalitionInverseFunction third) `seq` ()
 
--- | Observe composition of the existing inverse package at an unrestricted
--- target. Identity retains its entire input; restoring branches keep their
--- original callbacks and do not add a canonicality test.
+-- | Keep the actual callback when the inverse package removes an identity.
+-- Both equations range over raw records, including unsuccessful lookups.
 {-@ rawCoalitionInverseComposition
       :: second:StableCoalitionInverse (AtlasObject ma ms md) (AtlasObject ta ts td)
       -> first:StableCoalitionInverse (AtlasObject sa ss sd) (AtlasObject ma ms md)
-      -> target:CoalitionData ta ts td
-      -> {coalitionRawPreimageFunction (rawCoalitionInverse (composeStableCoalitionInverses second first)) target
+      -> value:CoalitionData ta ts td
+      -> {coalitionRawPreimageFunction (rawCoalitionInverse (composeStableCoalitionInverses second first)) value
            == composePartialInverses (coalitionRawPreimageFunction (rawCoalitionInverse first))
-                (coalitionRawPreimageFunction (rawCoalitionInverse second)) target} @-}
+                (coalitionRawPreimageFunction (rawCoalitionInverse second)) value} @-}
 rawCoalitionInverseComposition
   :: StableCoalitionInverse (AtlasObject ma ms md) (AtlasObject ta ts td)
   -> StableCoalitionInverse (AtlasObject sa ss sd) (AtlasObject ma ms md)
   -> CoalitionData ta ts td -> ()
 rawCoalitionInverseComposition UnchangedCoalitionInverse _ _ = ()
-rawCoalitionInverseComposition (RestoringCoalitionInverse second) UnchangedCoalitionInverse target =
-  case coalitionInverseFunction second target of
+rawCoalitionInverseComposition (RestoringCoalitionInverse second) UnchangedCoalitionInverse value =
+  case coalitionInverseFunction second value of
     Nothing -> ()
     Just _ -> ()
 rawCoalitionInverseComposition (RestoringCoalitionInverse _) (RestoringCoalitionInverse _) _ = ()
-
 
 type role NormalizedStable nominal nominal
 {-@ data NormalizedStable source target = NormalizedStable

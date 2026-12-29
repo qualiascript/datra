@@ -89,6 +89,26 @@ termination_by limit - start
 theorem naturalsBelow_eq (limit : Nat) : naturalsBelow limit = List.range limit := by
   rw [naturalsBelow, naturalsFrom_eq, Nat.sub_zero, ← List.range_eq_range']
 
+theorem naturalsFrom_bounds (start limit : Nat) (h : start ≤ limit) :
+    (naturalsFrom start limit).length = limit - start ∧
+    ∀ n ∈ naturalsFrom start limit, start ≤ n ∧ n < limit := by
+  rw [naturalsFrom_eq]
+  refine ⟨by simp, ?_⟩
+  intro n hn
+  rw [List.mem_range'] at hn
+  omega
+
+-- The finite bound is a premise of the Haskell worker. Its result is the
+-- same list map, with every position below the bound.
+theorem finitePositions (limit : Nat) (ns : List Nat) (bound : ∀ n ∈ ns, n < limit) :
+    (ns.map finiteOrdinal).length = ns.length ∧
+    ∀ p ∈ ns.map finiteOrdinal, ordinalLT p (finiteOrdinal limit) = true := by
+  refine ⟨by simp, ?_⟩
+  intro p hp
+  obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hp
+  rw [ordinalLT_correct, finiteOrdinal_denote, finiteOrdinal_denote]
+  exact_mod_cast bound n hn
+
 -- ALIGN: ORDINAL-FINITE-POSITIONS.
 def finiteOrdinalPositions (value : Ordinal) : Option (List Ordinal) :=
   (naturalAtOrdinal value).map fun n => (naturalsBelow n).map finiteOrdinal
@@ -102,10 +122,49 @@ theorem finiteOrdinalPositions_none (value : Ordinal) :
   rw [← isTransfiniteOrdinal_correct]
   cases h : naturalAtOrdinal value <;> simp [finiteOrdinalPositions, isTransfiniteOrdinal, h]
 
+def hasZeroTail : List Nat → Bool
+  | [] => true
+  | [n] => n == 0
+  | _ :: rest => hasZeroTail rest
+
 def splitCoefficients : List Nat → List Nat × Nat
   | [] => ([], 0)
   | [n] => ([0], n)
   | a :: rest => let (initial, n) := splitCoefficients rest; (a :: initial, n)
+
+theorem splitCoefficients_exact (values : List Nat) :
+    let (initial, n) := splitCoefficients values
+    initial.length = values.length ∧ hasZeroTail initial = true ∧
+      (1 < values.length → initial.head? = values.head?) ∧
+      addCoefficients initial (finiteOrdinal n).coefficients = values := by
+  induction values with
+  | nil => simp [splitCoefficients, hasZeroTail, finiteOrdinal, ordinal, dropLeadingZeros, addCoefficients]
+  | cons a rest ih =>
+    cases rest with
+    | nil =>
+      by_cases ha : a = 0
+      · simp [splitCoefficients, hasZeroTail, finiteOrdinal, ordinal, dropLeadingZeros, addCoefficients, ha]
+      · simp [splitCoefficients, hasZeroTail, finiteOrdinal, ordinal, dropLeadingZeros, addCoefficients,
+          Nat.pos_of_ne_zero ha]
+    | cons b tail =>
+      cases h : splitCoefficients (b :: tail) with
+      | mk front n =>
+        rw [h] at ih
+        obtain ⟨hlen, htail, _, hsum⟩ := ih
+        cases front with
+        | nil => simp at hlen
+        | cons c rest =>
+          simp only [splitCoefficients, h, hasZeroTail, List.length_cons, List.head?_cons]
+          simp only [List.length_cons] at hlen
+          refine ⟨by omega, htail, fun _ => trivial, ?_⟩
+          by_cases hn : n = 0
+          · subst n
+            simpa [finiteOrdinal, ordinal, dropLeadingZeros, addCoefficients] using
+              congrArg (List.cons a) hsum
+          · simp [finiteOrdinal, ordinal, dropLeadingZeros, Nat.pos_of_ne_zero hn] at hsum ⊢
+            rw [addCoefficients]
+            simp
+            exact hsum
 
 -- ALIGN: ORDINAL-SPLIT-TAIL.
 def splitFiniteTail (value : Ordinal) : Ordinal × Nat :=
@@ -149,6 +208,28 @@ theorem splitFiniteTail_reconstruct (value : Ordinal) :
     rw [h] at spec
     simpa [splitFiniteTail, h, toSemantics, ordinal, dropLeadingZeros_denote] using spec.2.1
 
+theorem hasZeroTail_dropLeadingZeros (values : List Nat) (h : hasZeroTail values = true) :
+    hasZeroTail (dropLeadingZeros values) = true := by
+  induction values with
+  | nil => rfl
+  | cons a rest ih =>
+    rw [dropLeadingZeros]
+    split
+    · exact h
+    · apply ih
+      cases rest with
+      | nil => rfl
+      | cons b tail => exact h
+
+theorem splitFiniteTail_zeroTail (value : Ordinal) :
+    hasZeroTail (splitFiniteTail value).1.coefficients = true := by
+  have h := splitCoefficients_exact value.coefficients
+  cases hs : splitCoefficients value.coefficients with
+  | mk front n =>
+    rw [hs] at h
+    rw [splitFiniteTail, hs]
+    exact hasZeroTail_dropLeadingZeros front h.2.1
+
 theorem splitFiniteTail_limit (value : Ordinal) :
     (splitFiniteTail value).1.toSemantics = 0 ∨ IsSuccLimit (splitFiniteTail value).1.toSemantics := by
   have spec := splitCoefficients_spec value.coefficients
@@ -161,10 +242,19 @@ def zeroCoefficients : List Nat → List Nat
   | [] => []
   | _ :: rest => 0 :: zeroCoefficients rest
 
+theorem zeroCoefficients_length (xs : List Nat) : (zeroCoefficients xs).length = xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih => simp [zeroCoefficients, ih]
+
 def multiplyByFiniteOrdinal : List Nat → Nat → List Nat
   | [], _ => []
   | _ :: rest, 0 => 0 :: zeroCoefficients rest
   | a :: rest, n => (a * n) :: rest
+
+theorem multiplyByFiniteOrdinal_length (left : List Nat) (factor : Nat) :
+    (multiplyByFiniteOrdinal left factor).length = left.length := by
+  cases left <;> cases factor <;> simp [multiplyByFiniteOrdinal, zeroCoefficients_length]
 
 def multiplyCoefficients : List Nat → List Nat → List Nat
   | [], _ => []
@@ -201,7 +291,7 @@ private theorem multiplyByFiniteOrdinal_denote (a : Nat) (rest : List Nat) (ha :
         denoteCoefficients, denoteCoefficients, Nat.mul_succ, Nat.cast_add, mul_add,
         add_assoc _ (denoteCoefficients rest), ← add_assoc (denoteCoefficients rest), absorb] <;> simp [add_assoc]
 
-private theorem multiplyCoefficients_length (a : Nat) (rest right : List Nat) (hr : right ≠ []) :
+theorem multiplyCoefficients_length (a : Nat) (rest right : List Nat) (hr : right ≠ []) :
     (multiplyCoefficients (a :: rest) right).length = rest.length + right.length := by
   induction right with
   | nil => contradiction
@@ -214,6 +304,19 @@ private theorem multiplyCoefficients_length (a : Nat) (rest right : List Nat) (h
           | nil => rfl
           | cons _ xs h => simp [zeroCoefficients, h]]
     | cons c tail => simp [multiplyCoefficients, ih, Nat.add_assoc]
+
+theorem multiplyCoefficients_width (left right : List Nat) :
+    (multiplyCoefficients left right).length =
+      if left.length = 0 ∨ right.length = 0 then 0 else left.length + right.length - 1 := by
+  cases left with
+  | nil => simp [multiplyCoefficients]
+  | cons a rest =>
+    cases right with
+    | nil => simp [multiplyCoefficients]
+    | cons b tail =>
+      rw [multiplyCoefficients_length a rest (b :: tail) (by simp)]
+      simp
+      omega
 
 private theorem multiplyOmega (a : Nat) (rest : List Nat) (ha : 0 < a) :
     denoteCoefficients (a :: rest) * omega0 =

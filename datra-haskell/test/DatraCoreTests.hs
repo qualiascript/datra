@@ -4491,13 +4491,13 @@ testDomanialInclusion =
               assert "the reconstructed component inverse is total on images"
                 (preimage component restoredDatum == Just sourceDatum)
 
-              let observe datum = dominionCellDataValue datum + 1
-              domIncCoaHomEquivLeftInverse observe sourceDatum `seq`
-                domIncCoaHomEquivRightInverse successor 7 `seq`
-                  domIncCoaHomEquivNaturalityLeft
-                    successor observe 7 `seq`
-                      domIncCoaHomEquivNaturalityRight
-                        observe twice 7 `seq` pure ()
+              let backward _ = Just . dominionCellDataValue
+              domIncCoaHomEquivLeftInverseCanonical naturals includedWitness includedIdentity
+                backward (\_ _ -> ()) mappedSeven `seq` pure ()
+              domIncCoaHomEquivLeftInverse naturals includedWitness includedIdentity
+                backward (\_ _ -> ()) 7 mappedSeven `seq`
+                domIncCoaHomEquivRightInverse naturals includedWitness adjointArrow
+                  backward (\_ _ -> ()) 7 mappedSeven `seq` pure ()
 
   let double =
         domanialInsertion
@@ -4558,6 +4558,17 @@ testDomanialInclusion =
           (isNothing (preimage rejectedCoalitionInverse rawSeven))
         assert "the inclusion hom maps retain successful raw off-image coalition lookups"
           (preimage retainedCoalitionInverse rawSeven == Just 42)
+        let first = dominionMap naturals naturals permissiveDouble
+            second = dominionMap naturals naturals increment
+            composed = domIncCoaHomEquivTo naturals includedWitness
+              (composeStableAtlasTransversals second first)
+        domIncCoaHomEquivNaturalityLeft naturals naturals included
+          permissiveDouble second 7 rawSeven `seq`
+          domIncCoaHomEquivNaturalityRight naturals included included first second 7 rawSeven `seq`
+          domanialInclusionFunctorComposition naturals naturals naturals
+            permissiveDouble increment 7 rawSeven `seq` pure ()
+        assert "the composed hom inverse runs both callbacks on the original raw target"
+          (preimage composed rawSeven == Just 3)
         let rawIdentity = stableCoalitionRawPreimage identityStableAtlasTransversal rawSeven
             rawRejected = stableCoalitionRawPreimage
               (dominionMap naturals naturals double) rawSeven
@@ -4606,9 +4617,9 @@ testDomanialInclusion =
                         == dominionCellDataValue
                           (applyInsertion stagedComponent sourceDatum)
                       )
-                    domanialInclusionFunctorIdentity sourceDatum `seq`
-                      domanialInclusionFunctorComposition
-                        twice successor sourceDatum `seq` pure ()
+                    domanialInclusionFunctorIdentity naturals 7 `seq`
+                      domanialInclusionFunctorComposition naturals naturals naturals
+                        double increment 7 mappedSeven `seq` pure ()
 
 -- A two-page collapse must restore the full native trace of a deeper target.
 testConcatOwningTransposal :: IO ()
