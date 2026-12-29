@@ -33,7 +33,6 @@ import Evaluation.Identifier
   , evaluatedIdentifierNameAndUnderlying
   , namedSlotTypeValue
   )
-import Evaluation.Optional (makeOptionalPresentValue)
 import Evaluation.Specification.Decision (Decision (DecisionProved))
 import Evaluation.Specification.Subfederation
   ( decideValueSubfederation

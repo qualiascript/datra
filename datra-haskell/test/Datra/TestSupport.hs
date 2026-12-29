@@ -44,16 +44,16 @@ import DatraHost (datraDeclaration, datraHostScope, doHead)
 import DatraLanguage.AST
   ( DeclarationBranchProvider (CallerProvider)
   , DeclarationBranchReference (..)
-  , DependentDeclaration (..)
+  , DependentDeclaration
   , Expression (..)
-  , IdentifierExpression (IdentifierExpressionBody)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
+  , declareType
   , literalIdentifierExpression
   , staticStringTemplate
   , stringTemplateExpression
   )
-import DatraLanguage.AST.Syntax (asciiString, natural)
+import Datra.TestSyntax (asciiString, ident, natural)
 import Numeric.Natural (Natural)
 import DatraTypes.Strings qualified as Strings
 import DatraLanguage.Diagnostics
@@ -68,8 +68,7 @@ import DatraLanguage.Diagnostics.Localization
   )
 import DatraLanguage.Pretty (renderExpression)
 import DatraTypes
-  ( EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue)
-  , InterpretedValue
+  ( InterpretedValue
   , InterpretingError (UnknownIdentifier)
   , demandNamedMember
   , dependentDeclarationFamilyNamespace
@@ -87,7 +86,7 @@ import Evaluation.Expression
   )
 import Evaluation.Module (installPreparedModules)
 import Evaluation.Scope
-  ( evaluatedDependentDeclarationBinding
+  ( evaluatedDeclarationBinding
   , extendDependentDeclarations
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
@@ -293,7 +292,7 @@ assertAstRoundTripWithSourceName sourceName label renderedAst =
             )
 
 ref :: String -> Expression
-ref = IdentifierReference . SimpleIdentifierString
+ref = IdentifierReference . ident
 
 -- | Rewritten AST shape produced by @std.datra@'s
 -- @def $"%(Datra.NaturalLiteral)"@ declaration.
@@ -301,7 +300,7 @@ stdNaturalLiteral :: Natural -> Expression
 stdNaturalLiteral value =
   DeclarationBranchApplication
     (DeclarationBranchReference
-      (IdentifierExpressionBody
+      (IdentifierExpression
         (testStringTemplate
           [TemplateInterpolation (ScopedExpression (ref "Datra") (ref "NaturalLiteral"))]))
       zeroSlot
@@ -323,20 +322,20 @@ testNameLang text =
     Just literal -> Strings.nonEmptyLangLiteral literal
     Nothing -> error ("Datra.TestSupport.testNameLang: invalid Datra identifier " <> show text)
 
-testStaticHeadName :: IdentifierExpression Expression -> Maybe SimpleIdentifierString
-testStaticHeadName (IdentifierExpressionBody (StringTemplate body)) =
+testStaticHeadName :: Expression -> Maybe SimpleIdentifierString
+testStaticHeadName (IdentifierExpression (StringTemplate body)) =
   case staticStringTemplate body of
-    Just (Just literal) -> Just (SimpleIdentifierString (Strings.nonEmptyStringToText literal))
+    Just (Just literal) -> Just (SimpleIdentifierString literal)
     _ -> Nothing
 testStaticHeadName _ = Nothing
 
 hostDoExpression
-  :: [DependentDeclaration Expression Expression]
+  :: [DependentDeclaration Expression]
   -> Expression
   -> Expression
 hostDoExpression declarations yielded =
   DeclarationBranchApplication
-    (DeclarationBranchReference doHead zeroSlot (Just (CallerProvider (ref "Datra"))))
+    (DeclarationBranchReference (either (error . show) id doHead) zeroSlot (Just (CallerProvider (ref "Datra"))))
     [AtlasMap (map DeclarationExpression declarations), yielded]
 
 evaluatedDependentDeclaration
@@ -344,11 +343,9 @@ evaluatedDependentDeclaration
   -> InterpretedValue
   -> DependentDeclarationBinding
 evaluatedDependentDeclaration name value =
-  evaluatedDependentDeclarationBinding
-    (DependentDeclaration
-      (literalIdentifierExpression (SimpleIdentifierString name))
-      []
-      (InterpretedDependentDeclarationValue value))
+  evaluatedDeclarationBinding
+    (literalIdentifierExpression (ident name))
+    value
 
 testNamedAccessValue
   :: InterpretedValue
@@ -376,9 +373,8 @@ testBoolExpr :: Expression
 testBoolExpr = EitherType testFalseExpr testTrueExpr
 
 testNothingExpr :: Expression
-testNothingExpr = DependentArgument
-  (IdentifierExpressionBody (OptionalType (asciiString "Nothing")))
-  (Just (AtlasMap []))
+testNothingExpr = DeclarationExpression
+  (declareType (IdentifierExpression (OptionalType (asciiString "Nothing"))) (AtlasMap []))
 
 testConditional :: Expression -> Expression -> Expression -> Expression
 testConditional condition thenBranch elseBranch =

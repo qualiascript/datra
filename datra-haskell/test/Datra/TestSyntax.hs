@@ -2,7 +2,8 @@
 
 -- | Symbolic Haskell constructors for Datra ASTs (primarily for tests).
 module Datra.TestSyntax
-  ( natural
+  ( ident
+  , natural
   , dependentArgumentType
   , declarationValue
   , typedDeclaration
@@ -37,57 +38,48 @@ module Datra.TestSyntax
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-  ( DependentDeclaration (..)
-  , DependentDeclarationBody (..)
-  , Expression (..)
+  ( Expression (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation
+  , declareType
+  , declareTypedValue
+  , declareValue
   , literalIdentifierExpression
   , nonEmptyStringExpression
   , stringLiteralExpression
   , stringTemplateExpression
   )
-import DatraTypes.Strings.Internal.Decimal (encodeNatural)
-import DatraTypes.Strings.Internal.Text (fromCharString, nonEmptyFromText)
+import DatraTypes.Strings (encodeNatural, fromCharString, nonEmptyFromText)
 import Numeric.Natural (Natural)
 import Prelude hiding ((+), (-), (*), (^))
 
-requireIdentifier :: String -> SimpleIdentifierString
-requireIdentifier text = case nonEmptyFromText text of
+ident :: String -> SimpleIdentifierString
+ident text = case nonEmptyFromText text of
   Just nonEmpty -> SimpleIdentifierString nonEmpty
-  Nothing -> error ("DatraLanguage.AST.Syntax: invalid identifier " <> show text)
+  Nothing -> error ("Datra.TestSyntax.ident: invalid identifier " <> show text)
 
 natural :: Natural -> Expression
 natural value =
   FunctionApplication
     (ScopedExpression
-      (IdentifierReference (requireIdentifier "Datra"))
-      (IdentifierReference (requireIdentifier "parse_natural_body")))
+      (IdentifierReference (ident "Datra"))
+      (IdentifierReference (ident "parse_natural_body")))
     (nonEmptyStringExpression (encodeNatural value))
 
 dependentArgumentType :: String -> Expression -> Expression
 dependentArgumentType identifierString typeAnnotation =
-  DeclarationExpression DependentDeclaration
-    { dependentDeclarationHead = literalIdentifierExpression (requireIdentifier identifierString)
-    , dependentDeclarationModifierApplications = []
-    , dependentDeclarationBody = DeclaredType typeAnnotation
-    }
+  DeclarationExpression
+    (declareType (literalIdentifierExpression (ident identifierString)) typeAnnotation)
 
 declarationValue :: String -> Expression -> Expression
 declarationValue identifierString givenValue =
-  DeclarationExpression DependentDeclaration
-    { dependentDeclarationHead = literalIdentifierExpression (requireIdentifier identifierString)
-    , dependentDeclarationModifierApplications = []
-    , dependentDeclarationBody = DeclaredValue givenValue
-    }
+  DeclarationExpression
+    (declareValue (literalIdentifierExpression (ident identifierString)) givenValue)
 
 typedDeclaration :: String -> Expression -> Expression -> Expression
 typedDeclaration identifierString typeAnnotation givenValue =
-  DeclarationExpression DependentDeclaration
-    { dependentDeclarationHead = literalIdentifierExpression (requireIdentifier identifierString)
-    , dependentDeclarationModifierApplications = []
-    , dependentDeclarationBody = DeclaredTypedValue typeAnnotation givenValue
-    }
+  DeclarationExpression
+    (declareTypedValue (literalIdentifierExpression (ident identifierString)) typeAnnotation givenValue)
 
 assignment :: String -> Expression -> Expression -> Expression
 assignment = typedDeclaration
@@ -96,7 +88,7 @@ asciiString :: String -> Expression
 asciiString text = case fromCharString text of
   Right value -> stringLiteralExpression value
   Left character ->
-    error ("DatraLanguage.AST.Syntax.asciiString: non-Datra byte " <> show character)
+    error ("Datra.TestSyntax.asciiString: non-Datra byte " <> show character)
 
 stringTemplate
   :: NonEmpty (StringTemplateInterpolation Expression)
