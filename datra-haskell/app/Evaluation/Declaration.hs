@@ -176,7 +176,10 @@ evaluateDeclarationPayload applyId demand scoped captured maybeAnnotation implem
       (traverse (uncurry contextualCapture)) (zipExact cs vs)
 
     contextualCapture capture value = case preparedDependentSlotName capture of
-      Just name -> assignIdentifierValues (binderNameLanguage name) schema (snd (suppliedArgumentValue value))
+      Just name -> do
+        let rawVal = snd (suppliedArgumentValue value)
+        specified <- specifyValues rawVal schema
+        pure (namedSlotAssignedValue (requiredNamedSlotBinding name) schema rawVal specified)
       Nothing -> specifyValues value schema
       where
         schema = preparedDependentSlotTarget capture
@@ -435,15 +438,7 @@ evaluateDeclarationDefinitionActive
   -> EvalM InterpretedValue
 evaluateDeclarationDefinitionActive scoped captured expressionValue =
   let (_, defId, _, _) = declarationIdentities scoped
-  in resolveInferredEitherAlias <$>
-    inEvalContext defId captured (withDeclarationOwner scoped (evalPreservingOwner expressionValue))
-
-resolveInferredEitherAlias :: InterpretedValue -> InterpretedValue
-resolveInferredEitherAlias value =
-  case stripOuterIdentifierValue value of
-    Just underlying
-      | interpretedValueKind underlying == EitherValueKind -> underlying
-    _ -> value
+  in inEvalContext defId captured (withDeclarationOwner scoped (evalPreservingOwner expressionValue))
 
 invokeSelectedDeclarationApplication
   :: DeclarationBranchReference Expression
@@ -625,21 +620,18 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
           argument
           (preparedDependentSlotAggregate prepared)
           (MatchedArgumentBindings [] (preparedDependentSlotBindings prepared))
-          (Just (preparedDependentSlotValues prepared)))
-      unwrapSlot slot val = case preparedDependentSlotName slot of
-        Just _ -> snd (suppliedArgumentValue val)
-        Nothing -> val
+          (Just (preparedDependentSlotRawValues prepared)))
   invoke <- captureEval $ \prepared -> do
-    slotValues <- liftEitherEval $ maybe
+    rawValues <- liftEitherEval $ maybe
       (Left (OverloadError OverloadNoMatch))
       Right
       (functionPreparedSlotValues prepared)
+    let slotValues = zipWith wrapCapture captures rawValues
     raw <- evaluateDependentDeclarationPayload
       DemandMemberValue scoped absentScope
       maybeAnnotation implementation
       captures slotValues (matchedNamedBindings (functionPreparedBindings prepared)) syntaxBindings template
-    let rawValues = zipWith unwrapSlot captures slotValues
-        witness = DeclarationSourceWitness branchOrdinal branch rawValues
+    let witness = DeclarationSourceWitness branchOrdinal branch rawValues
     payload <- attachCanonicalWitness scoped admitted witness raw
     pure (EvaluatedFunctionInvocation payload Nothing)
   domain <- liftEitherEval (argumentSchemaDomain schema)
@@ -656,6 +648,8 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
       (DeclarationTemplateCallable (Just source) (\_ _ p -> invoke p))
       Nothing
       lazyInverse))
+  where
+    wrapCapture slot val = maybe val (`binderNameTypeValue` val) (preparedDependentSlotName slot)
 
 selectEvaluatedDeclarationMember
   :: MemberDemand

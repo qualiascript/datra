@@ -167,10 +167,12 @@ identifierGivenValue
   :: InterpretedValue
   -> Maybe (NonEmptyStringLang, InterpretedValue)
 identifierGivenValue value =
-  case interpretedAssignmentValues value of
-    Just (given, target) -> do
-      names <- identifierNameLang target
-      pure (names, given)
+  case declarationSlotView value of
+    Just slot ->
+      Just
+        ( binderNameLanguage (namedSlotBinder (declSlotBinding slot))
+        , maybe (declSlotBody slot) id (declSlotAssigned slot)
+        )
     Nothing -> case interpretedSpecificationValues value of
       Just (source, _) -> identifierGivenValue source
       Nothing -> evaluatedIdentifierNameAndUnderlying value
@@ -179,8 +181,10 @@ identifierIntermediateValue
   :: InterpretedValue
   -> Maybe (NonEmptyStringLang, InterpretedValue)
 identifierIntermediateValue value =
-  case interpretedAssignmentValues value of
-    Just (_, target) -> evaluatedIdentifierNameAndUnderlying target
-    Nothing -> case interpretedSpecificationValues value of
+  case declarationSlotView value of
+    Just slot
+      | Just _ <- declSlotAssigned slot ->
+          Just (binderNameLanguage (namedSlotBinder (declSlotBinding slot)), declSlotBody slot)
+    _ -> case interpretedSpecificationValues value of
       Just (_, intermediate) -> evaluatedIdentifierNameAndUnderlying intermediate
       Nothing -> Nothing

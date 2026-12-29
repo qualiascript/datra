@@ -58,11 +58,7 @@ isTransfiniteOrdinal :: ValueSemantics -> Bool
 isTransfiniteOrdinal semantics = case semantics of
   ExplicitSemantics level _ -> level > naturalFormulationLevel
   FormulationSemantics level -> level > dotFormulationLevel
-  DependentDeclarationSemantics _ _ body assigned ->
-    case assigned of
-      Just given -> isTransfiniteOrdinal given
-      Nothing -> case body of
-        StaticRuleIdentity underlying -> isTransfiniteOrdinal underlying
-        DynamicRuleIdentity _ -> False
+  DependentDeclarationSemantics _ _ _ body _ assigned ->
+    isTransfiniteOrdinal (maybe body id assigned)
   SpecificationSemantics source _ -> isTransfiniteOrdinal source
   _ -> False

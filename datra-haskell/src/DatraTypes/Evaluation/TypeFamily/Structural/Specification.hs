@@ -7,6 +7,7 @@ import Control.Monad (foldM)
 import DatraLanguage.SlotIndex (zipExact)
 import DatraTypes.Strings.Internal.Lang
   ( nonEmptyLangIsSubset
+  , nonEmptyLangLiteral
   , nonEmptyLangSingleLiteral
   )
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
@@ -162,9 +163,7 @@ specifyIntoDeclaration specify decideSubfederation source target targetDecl =
             specifiedVal)
     _ -> specifyNonDeclarationTarget specify decideSubfederation source target
   where
-    isPrivateTarget = case evaluatedDeclHead targetDecl of
-      StaticRule binding -> namedSlotIsPrivate binding
-      DynamicRule {} -> False
+    isPrivateTarget = maybe False namedSlotIsPrivate (ruleValue (evaluatedDeclHead targetDecl))
 
 -- | Pointwise specification into a concatenation of declaration targets
 -- (e.g. @(12, b := 23) ~> (a? : Int, b? : Int)@ -> @a? : Int := 12, b? : Int := 23@).
@@ -287,7 +286,10 @@ identifierStringMismatch source target = do
 identifierNamesFromSemantics :: ValueSemantics -> Maybe NonEmptyStringLang
 identifierNamesFromSemantics semantics =
   case semantics of
-    DependentDeclarationSemantics _ (StaticRuleIdentity names) _ _ -> Just names
+    DependentDeclarationSemantics _ (IdentifierExpressionSemantics lit) Nothing _ _ _ ->
+      Just (nonEmptyLangLiteral lit)
+    DependentDeclarationSemantics _ (IdentifierFederationSemantics names) Nothing _ _ _ ->
+      Just names
     SpecificationSemantics source target -> do
       sourceNames <- identifierNamesFromSemantics source
       targetNames <- identifierNamesFromSemantics target

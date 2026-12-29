@@ -26,11 +26,6 @@ module Evaluation.Value.Semantics
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
   , SlotNameRequirement (..)
-  , DynamicRuleIdentity (..)
-  , dynamicRuleIdentityComparable
-  , decideDynamicRuleMatch
-  , RuleIdentity (..)
-  , ruleIdentityComparable
   , PrimitiveFunctionBodyKind (..)
   , FunctionBodyIdentity
   , makeClosedBlockBody
@@ -153,38 +148,6 @@ data SlotNameRequirement
   | OptionalSlotName
   deriving (Eq, Ord, Show)
 
--- | Structural identity of an @it@-dependent dynamic rule (head or body).
-data DynamicRuleIdentity
-  = ClosedRuleIdentity !Expression
-  | OpaqueRuleIdentity
-  deriving (Eq, Show)
-
-dynamicRuleIdentityComparable :: DynamicRuleIdentity -> Bool
-dynamicRuleIdentityComparable identity = case identity of
-  ClosedRuleIdentity _ -> True
-  OpaqueRuleIdentity -> False
-
--- | Decide structural identity between two dynamic @it@-dependent rules.
--- Distinct closed expressions or opaque rules are undecidable, never refuted.
-decideDynamicRuleMatch
-  :: DynamicRuleIdentity
-  -> DynamicRuleIdentity
-  -> Decision ()
-decideDynamicRuleMatch (ClosedRuleIdentity left) (ClosedRuleIdentity right)
-  | left == right = DecisionProved ()
-decideDynamicRuleMatch _ _ = DecisionUndecidable
-
--- | Parametric rule identity shared by declaration heads and bodies.
-data RuleIdentity a
-  = StaticRuleIdentity !a
-  | DynamicRuleIdentity !DynamicRuleIdentity
-  deriving (Eq, Show, Functor)
-
-ruleIdentityComparable :: (a -> Bool) -> RuleIdentity a -> Bool
-ruleIdentityComparable checkStatic identity = case identity of
-  StaticRuleIdentity staticVal -> checkStatic staticVal
-  DynamicRuleIdentity dynId -> dynamicRuleIdentityComparable dynId
-
 -- | Shared identity for primitive function bodies and their primitive
 -- insertion proofs.
 data PrimitiveFunctionBodyKind
@@ -270,8 +233,10 @@ data ValueSemantics
   | StreamSemantics ValueSemantics
   | DependentDeclarationSemantics
       !SlotNameRequirement
-      !(RuleIdentity NonEmptyStringLang)
-      !(RuleIdentity ValueSemantics)
+      !ValueSemantics
+      !(Maybe ValueSemantics)
+      !ValueSemantics
+      !(Maybe ValueSemantics)
       !(Maybe ValueSemantics)
   | CoalizationSemantics ValueSemantics
   | MapSemantics AtlasPageCount [ValueSemantics]
@@ -327,8 +292,10 @@ data CanonicalResult
   | CanonicalStream CanonicalResult
   | CanonicalDependentDeclaration
       !SlotNameRequirement
-      !(RuleIdentity NonEmptyStringLang)
-      !(RuleIdentity CanonicalResult)
+      !CanonicalResult
+      !(Maybe CanonicalResult)
+      !CanonicalResult
+      !(Maybe CanonicalResult)
       !(Maybe CanonicalResult)
   | CanonicalCoalization CanonicalResult
   | CanonicalMap AtlasPageCount [CanonicalResult]
@@ -366,9 +333,11 @@ canonicalResultComparable value = case value of
   CanonicalStringTemplate segments -> all (either (const True) comparable) segments
   CanonicalList element -> comparable element
   CanonicalStream element -> comparable element
-  CanonicalDependentDeclaration _ headId bodyId assigned ->
-    ruleIdentityComparable (const True) headId
-      && ruleIdentityComparable comparable bodyId
+  CanonicalDependentDeclaration _ headSem headDep bodySem bodyDep assigned ->
+    comparable headSem
+      && maybe True comparable headDep
+      && comparable bodySem
+      && maybe True comparable bodyDep
       && maybe True comparable assigned
   CanonicalCoalization operand -> comparable operand
   CanonicalMap _ members -> all comparable members
@@ -438,11 +407,13 @@ canonicalResult semantics =
       CanonicalIdentifierFederation lang
     ListSemantics element -> CanonicalList (recur element)
     StreamSemantics element -> CanonicalStream (recur element)
-    DependentDeclarationSemantics requirement headId bodyId assigned ->
+    DependentDeclarationSemantics requirement headSem headDep bodySem bodyDep assigned ->
       CanonicalDependentDeclaration
         requirement
-        headId
-        (fmap recur bodyId)
+        (recur headSem)
+        (recur <$> headDep)
+        (recur bodySem)
+        (recur <$> bodyDep)
         (recur <$> assigned)
     CoalizationSemantics operand ->
       CanonicalCoalization (recur operand)

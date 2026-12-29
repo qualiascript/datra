@@ -1,22 +1,41 @@
+-- | Single authority for evaluating @$expr@ identifier expressions and
+-- standalone dependent declaration expressions (@a : T@, @a? : T@, @a := v@,
+-- @a? := v@, @a : T := v@, @a? : T := v@) with unified bidirectional @it@.
 module Evaluation.Identifier
-  ( DependentBindingKind (..)
-  , interpretIdentifierExpression
-  , interpretDependentArgumentName
+  ( interpretIdentifierExpression
+  , evaluateStandaloneDeclaration
   ) where
 
+import Data.Maybe (isJust)
 import DatraLanguage.AST
-import DatraLanguage.Scoping
-  ( DependentBindingKind (..)
-  , expressionReferencesScoped
+  ( DependentDeclaration
+  , DependentDeclarationBody (..)
+  , Expression
+  , unmodifiedDeclaration
   )
+import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
+import DatraLanguage.Scoping (expressionReferencesScoped)
 import DatraTypes
 import DatraTypes.Evaluation
   ( EvalM
+  , askScope
   , captureEval
   , evalExpression
   , liftEitherEval
+  , throwEval
+  , tieEvalKnot2
   )
-import Evaluation.Expression.Protected (runProtected2M)
+import DatraTypes.Strings qualified as Strings
+import Evaluation.Closure (closeExpressionBlockWithRoles)
+import Evaluation.Closure.Resolver (scopeClosureResolver)
+import Evaluation.Declaration (captureSelectMember)
+import Evaluation.Expression.Block (blockClosureTargetFor)
+import Evaluation.Expression.Protected
+  ( runProtected2M
+  , runProtectedOperationM
+  , specifyProtectedValues
+  )
+import Evaluation.Scope.Lookup (selectLexicalDeclaration)
 
 -- | Single authority for evaluating @$expr@ into a strictly nonempty
 -- identifier expression or identifier federation.
@@ -26,46 +45,118 @@ interpretIdentifierExpression
 interpretIdentifierExpression body =
   evalExpression body >>= liftEitherEval . identifierValueFromStringValue
 
--- | Evaluate a dependent declaration's head expression into a fixed or
--- @it@-dependent argument type while preserving @^T@ scope protection,
--- supporting both required (@$a@) and optional (@$a?@, dynamic @(opt)@) heads
--- through one unified authority.
-interpretDependentArgumentName
-  :: DependentBindingKind
-  -> (Either InterpretingError InterpretedValue -> Expression -> EvalM InterpretedValue)
-  -> Expression
-  -> InterpretedValue
+-- | Evaluate a standalone dependent declaration expression with unified
+-- bidirectional @it@ (lazy mutual knot via 'tieEvalKnot2'), total-counterpart
+-- collapse, closure-backed @it@-dependence via 'closeExpressionWithIt', and
+-- @^T@ scope-protection propagation.
+evaluateStandaloneDeclaration
+  :: EvaluationIdentity
+  -> (EvaluationIdentity -> Either InterpretingError InterpretedValue -> Expression -> EvalM InterpretedValue)
+  -> DependentDeclaration Expression
   -> EvalM InterpretedValue
-interpretDependentArgumentName bindingKind evaluateInItScope headExpr typeAnnotation
-  | not (expressionReferencesScoped (const False) headExpr) = do
-      staticRaw <- evalExpression headExpr
-      wrapHead staticRaw (\named _ actualAnnotation ->
-        Right (binderNameTypeValue (namedSlotBinder named) actualAnnotation))
-  | otherwise = do
-      evalInIt <- captureEval (\supplied ->
-        evaluateInItScope (Right supplied) headExpr >>= liftEitherEval . extractPresentIdentifier)
-      raw <- evaluateInItScope (Right typeAnnotation) headExpr
-      wrapHead raw (\_ actualRaw actualAnnotation -> do
-        evaluated <- extractPresentIdentifier actualRaw
-        Right (dependentArgumentTemplateTypeValue Nothing evaluated evalInIt actualAnnotation))
+evaluateStandaloneDeclaration identity evaluateInIt declaration =
+  case unmodifiedDeclaration declaration of
+    Nothing -> throwEval OperationHasNoEffect
+    Just (headExpr, body) -> case body of
+      DeclaredType annotationExpr ->
+        evaluateTwoPart True headExpr annotationExpr
+      DeclaredValue valueExpr ->
+        evaluateTwoPart False headExpr valueExpr
+      DeclaredTypedValue annotationExpr valueExpr ->
+        evaluateThreePart headExpr annotationExpr valueExpr
   where
-    wrapHead rawValue buildPresent =
-      runProtected2M rawValue typeAnnotation $ \actualRaw actualAnnotation ->
-        liftEitherEval $ do
-          checkAnnotation actualAnnotation
-          mNamed <- classifyEvaluatedIdentifierHead actualRaw
-          case mNamed of
-            Nothing -> Right neverValue
-            Just named -> do
-              present <- buildPresent named actualRaw actualAnnotation
-              if namedSlotIsOptional named
-                then eitherValue present actualAnnotation
-                else Right present
+    headId :& bodyId :& valueId :& _ = forkIdentities identity
 
-    checkAnnotation actualAnnotation = case bindingKind of
-      TypedBinding -> requireNonSingletonTypeAnnotation actualAnnotation
-      ValueBinding -> Right ()
+    evaluateTwoPart requireNonSingleton headExpr rhsExpr = do
+      (rawHead, rawRhs) <- tieEvalKnot2
+        (\rhs -> evaluateInIt headId rhs headExpr)
+        (\lhs -> evaluateInIt bodyId lhs rhsExpr)
+      runProtected2M rawHead rawRhs $ \actualHead actualRhs -> do
+        if requireNonSingleton
+          then liftEitherEval (requireNonSingletonTypeAnnotation actualRhs)
+          else pure ()
+        mHead <- buildHeadRule headExpr actualHead actualRhs
+        case mHead of
+          Nothing -> pure neverValue
+          Just (headBinding, headRule) -> do
+            bodyRule <- buildBodyRule rhsExpr actualRhs headBinding
+            pure (makeDependentDeclarationValue headRule bodyRule)
 
-    extractPresentIdentifier value = case optionalUnderlying value of
-      Just present -> identifierValueFromStringValue present
-      Nothing -> identifierValueFromStringValue value
+    evaluateThreePart headExpr annotationExpr valueExpr = do
+      scope <- askScope
+      (rawHead, (rawAnn, rawVal)) <- tieEvalKnot2
+        (\rhs ->
+          let checked = do
+                (ann, val) <- rhs
+                specifyProtectedValues scope val ann
+          in evaluateInIt headId checked headExpr)
+        (\lhs -> do
+          ann <- evaluateInIt bodyId lhs annotationExpr
+          val <- evaluateInIt valueId lhs valueExpr
+          pure (ann, val))
+      runProtectedOperationM [rawHead, rawAnn, rawVal] $ \actuals -> case actuals of
+        [actualHead, actualAnn, actualVal] -> do
+          liftEitherEval (requireNonSingletonTypeAnnotation actualAnn)
+          mHead <- buildHeadRule headExpr actualHead actualVal
+          case mHead of
+            Nothing -> pure neverValue
+            Just (headBinding, headRule) -> do
+              bodyRule <- buildBodyRule annotationExpr actualAnn headBinding
+              let targetDecl = makeDependentDeclarationValue headRule bodyRule
+              specifiedVal <- case specifyProtectedValues scope actualVal actualAnn of
+                Right spec -> pure spec
+                Left _ -> liftEitherEval $
+                  specifyProtectedValues scope
+                    (makeDependentDeclarationValue headRule (constantBodyRule actualVal))
+                    targetDecl
+              pure (makeAssignedDeclarationValue headRule bodyRule actualVal specifiedVal)
+        _ -> throwEval OperationHasNoEffect
+
+    closeRule :: Expression -> EvalM EvaluatedExpressionBlock
+    closeRule expr = do
+      scope <- askScope
+      selectMember <- captureSelectMember
+      resolve <- scopeClosureResolver (selectLexicalDeclaration selectMember)
+      let origin = makeExpressionBlockOrigin (SharedBlockScope scope) [] expr
+          mClosed = either (const Nothing) id
+            (closeExpressionBlockWithRoles [ContextualIt] (blockClosureTargetFor resolve origin))
+      pure (makeLiveExpressionBlock origin mClosed)
+
+    buildHeadRule
+      :: Expression
+      -> InterpretedValue
+      -> InterpretedValue
+      -> EvalM (Maybe (NamedSlotBinding, DeclarationHeadRule))
+    buildHeadRule headExpr actualHead counterpart = do
+      mBinding <- liftEitherEval (classifyEvaluatedIdentifierHead actualHead)
+      case mBinding of
+        Nothing -> pure Nothing
+        Just binding
+          | expressionReferencesScoped (const False) headExpr
+          , not (interpretedValueHasTotalMap counterpart) -> do
+              block <- closeRule headExpr
+              headAt <- captureEval (\supplied ->
+                evaluateInIt headId (Right supplied) headExpr
+                  >>= liftEitherEval . classifyEvaluatedIdentifierHead)
+              pure (Just (binding, dependentHeadRule block (Just binding) headAt))
+          | otherwise ->
+              pure (Just (binding, constantHeadRule binding))
+
+    buildBodyRule
+      :: Expression
+      -> InterpretedValue
+      -> NamedSlotBinding
+      -> EvalM DeclarationBodyRule
+    buildBodyRule bodyExpr actualBody headBinding
+      | expressionReferencesScoped (const False) bodyExpr
+      , not headIsTotalSingleton = do
+          block <- closeRule bodyExpr
+          bodyAt <- captureEval (\suppliedHead ->
+            evaluateInIt bodyId (Right suppliedHead) bodyExpr)
+          pure (dependentBodyRule block actualBody bodyAt)
+      | otherwise =
+          pure (constantBodyRule actualBody)
+      where
+        headIsTotalSingleton =
+          not (namedSlotIsOptional headBinding)
+            && isJust (Strings.nonEmptyLangSingleLiteral (binderNameLanguage (namedSlotBinder headBinding)))

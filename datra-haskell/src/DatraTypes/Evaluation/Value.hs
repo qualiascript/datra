@@ -122,19 +122,11 @@ module Evaluation.Value
   , EvaluatedIntegerRange (..)
   , EvaluatedValuedIntegerRange (..)
   , EvaluatedEither (..)
-  , DynamicRuleIdentity (..)
-  , dynamicRuleIdentityComparable
-  , decideDynamicRuleMatch
-  , RuleIdentity (..)
-  , ruleIdentityComparable
   , DeclarationRule (..)
   , DeclarationHeadRule
   , DeclarationBodyRule
   , DeclarationAssignment (..)
   , EvaluatedDependentDeclarationValue (..)
-  , declarationRuleIdentity
-  , declarationHeadIdentity
-  , declarationBodyIdentity
   , declarationBodyValue
   , declarationAssignedValue
   , declarationEffectivePayload
@@ -475,13 +467,21 @@ data EvaluatedEither = EvaluatedEither
   , evaluatedEitherRight :: InterpretedValue
   }
 
--- | Parametric static-or-dynamic rule shared by declaration heads and bodies.
-data DeclarationRule static arg res
-  = StaticRule !static
-  | DynamicRule !DynamicRuleIdentity !InterpretedValue !(arg -> Either InterpretingError res)
+-- | Unified rule for a standalone declaration's head or body.
+-- 'ruleDependence' is 'Nothing' whenever the rule is constant (either it does
+-- not reference @it@, or its counterpart is a total value). When open and
+-- @it@-dependent over a non-total counterpart, 'ruleDependence' holds an
+-- 'EvaluatedExpressionBlock' value (reusing 'ExpressionBlockSemantics' /
+-- 'UnresolvedExpressionBlockSemantics') and 'ruleInstantiate' evaluates at a
+-- supplied counterpart witness.
+data DeclarationRule val arg res = DeclarationRule
+  { ruleValue       :: !val
+  , ruleDependence  :: !(Maybe InterpretedValue)
+  , ruleInstantiate :: !(arg -> Either InterpretingError res)
+  }
 
 type DeclarationHeadRule =
-  DeclarationRule NamedSlotBinding InterpretedValue (Maybe NamedSlotBinding)
+  DeclarationRule (Maybe NamedSlotBinding) InterpretedValue (Maybe NamedSlotBinding)
 
 type DeclarationBodyRule =
   DeclarationRule InterpretedValue InterpretedValue InterpretedValue
@@ -501,24 +501,8 @@ data EvaluatedDependentDeclarationValue = EvaluatedDependentDeclarationValue
   , evaluatedDeclNameValue :: !InterpretedValue
   }
 
-declarationRuleIdentity
-  :: (static -> a)
-  -> DeclarationRule static arg res
-  -> RuleIdentity a
-declarationRuleIdentity toStatic rule = case rule of
-  StaticRule s -> StaticRuleIdentity (toStatic s)
-  DynamicRule dynId _ _ -> DynamicRuleIdentity dynId
-
-declarationHeadIdentity :: DeclarationHeadRule -> RuleIdentity NonEmptyStringLang
-declarationHeadIdentity = declarationRuleIdentity (binderNameLanguage . namedSlotBinder)
-
-declarationBodyIdentity :: DeclarationBodyRule -> RuleIdentity ValueSemantics
-declarationBodyIdentity = declarationRuleIdentity interpretedSemantics
-
 declarationBodyValue :: EvaluatedDependentDeclarationValue -> InterpretedValue
-declarationBodyValue decl = case evaluatedDeclBody decl of
-  StaticRule val -> val
-  DynamicRule _ val _ -> val
+declarationBodyValue = ruleValue . evaluatedDeclBody
 
 declarationAssignedValue :: EvaluatedDependentDeclarationValue -> Maybe InterpretedValue
 declarationAssignedValue = fmap assignedRawValue . evaluatedDeclAssignment
@@ -528,17 +512,15 @@ declarationEffectivePayload decl =
   maybe (declarationBodyValue decl) id (declarationAssignedValue decl)
 
 declarationHeadRequirement :: EvaluatedDependentDeclarationValue -> SlotNameRequirement
-declarationHeadRequirement decl = case evaluatedDeclHead decl of
-  StaticRule binding -> namedSlotRequirement binding
-  DynamicRule _ rawHead _ ->
-    maybe RequiredSlotName (const OptionalSlotName) (optionalUnderlying rawHead)
+declarationHeadRequirement decl =
+  maybe RequiredSlotName namedSlotRequirement (ruleValue (evaluatedDeclHead decl))
 
 declarationIsOptional :: EvaluatedDependentDeclarationValue -> Bool
 declarationIsOptional = (== OptionalSlotName) . declarationHeadRequirement
 
 -- | Whether a declaration specification matched a fixed single-literal target
 -- (delegating projections to the underlying member) or selected one name from
--- a multi-name / dynamic head (projecting @[selectedName, underlying]@).
+-- a multi-name / @it@-dependent head (projecting @[selectedName, underlying]@).
 data DeclarationMemberKind
   = FixedNameDeclarationMember
   | SelectedNameDeclarationMember
@@ -2038,9 +2020,10 @@ formPublicContract form = case form of
   IdentifierExpressionForm _ -> DecisionProved ()
   IdentifierFederationForm _ -> DecisionProved ()
   DependentDeclarationValueForm decl ->
-    if ruleIdentityComparable (const True) (declarationHeadIdentity (evaluatedDeclHead decl))
-      then decideClosedPublicResultContract (declarationEffectivePayload decl)
-      else DecisionRefuted
+    let depComparable rule = maybe True (\v -> valuesProveEqual v v) (ruleDependence rule)
+    in if depComparable (evaluatedDeclHead decl) && depComparable (evaluatedDeclBody decl)
+        then decideClosedPublicResultContract (declarationEffectivePayload decl)
+        else DecisionRefuted
   DependentSumForm dependent ->
     case evaluatedDependentSumStructure dependent of
       ListDependentSum elementType ->

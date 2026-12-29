@@ -21,7 +21,6 @@ module Evaluation.Expression
 
 import Control.Monad (foldM)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
 import DatraTypes.Evaluation
 import DatraTypes.Scope
 import Evaluation.Declaration hiding (evaluateSingletonDeclarationValue)
@@ -55,7 +54,6 @@ import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST
   ( DependentDeclaration
-  , DependentDeclarationBody (..)
   , Expression (..)
   , GenericArgument (genericArgumentPolarity)
   , GenericPolarity (..)
@@ -63,10 +61,8 @@ import DatraLanguage.AST
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , attachedFunctionSignature
-  , declareType
   , functionTypeSignature
   , stringTemplateBodyFromSegments
-  , unmodifiedDeclaration
   )
 import DatraLanguage.DependentDeclaration
   ( BlockAdmission (AdmittedBlockEntry)
@@ -204,30 +200,6 @@ evalExpressionM expressionValue = do
           withDeclarationSeedM (scopedDeclarationOccurrence declaration) seedAction
             (withEvalIdentity sigId (evalExpression signature))
         _ -> withEvalIdentity sigId (evalExpression signature)
-      interpretDependentArgumentName bindingKind nameExpr typeAnnotation =
-        withEvalIdentity secondId $
-          Identifier.interpretDependentArgumentName
-            bindingKind
-            (evalInContextualContinuationScopeM secondId ContextualIt)
-            nameExpr
-            typeAnnotation
-      assignToDependentArgument name source target
-        | Nothing <- identifierUnderlyingValue source =
-            case evaluatedIdentifierNameAndUnderlying target of
-              Just (targetNames, targetAnnotation) ->
-                runProtected2M source targetAnnotation $ \actualSource actualAnnotation ->
-                  liftEitherEval $ case assignIdentifierValues targetNames actualAnnotation actualSource of
-                    Right assigned -> Right assigned
-                    Left _ ->
-                      specifyProtectedValues scope
-                        (identifierTypeValue targetNames actualSource) target
-              Nothing
-                | isJust (identifierUnderlyingValue target) -> do
-                    namedSource <- runProtected1M source
-                      (interpretDependentArgumentName Identifier.ValueBinding name)
-                    liftEitherEval (specifyProtectedValues scope namedSource target)
-                | otherwise -> liftEitherEval (specifyProtectedValues scope source target)
-        | otherwise = liftEitherEval (specifyProtectedValues scope source target)
       unary operation operand = do
         value <- interpret operand
         liftEitherEval (runProtected1 protection value operation)
@@ -409,20 +381,11 @@ evalExpressionM expressionValue = do
       withReferencedDeclarationBranch firstId reference $ \selected ->
         withEvalIdentity secondId $
           invokeSelectedDeclarationApplication reference selected [] (map SourceCapture captures)
-    DeclarationExpression declaration -> case unmodifiedDeclaration declaration of
-      Nothing -> throwEval OperationHasNoEffect
-      Just (headExpr, body) -> case body of
-        DeclaredType annotationExpr -> do
-          annotation <- interpretSecond annotationExpr
-          interpretDependentArgumentName Identifier.TypedBinding headExpr annotation
-        DeclaredValue valueExpr -> do
-          source <- interpretSecond valueExpr
-          runProtected1M source (interpretDependentArgumentName Identifier.ValueBinding headExpr)
-        DeclaredTypedValue annotationExpr valueExpr -> do
-          source <- interpretSecond valueExpr
-          target <- interpretSignatureWith firstId (seedValue thirdId source)
-            (DeclarationExpression (declareType headExpr annotationExpr))
-          assignToDependentArgument headExpr source target
+    DeclarationExpression declaration ->
+      Identifier.evaluateStandaloneDeclaration
+        identity
+        (\childId itVal expr -> evalInContextualContinuationScopeM childId ContextualIt itVal expr)
+        declaration
     IdentifierReference (SimpleIdentifierString name) -> do
       selectMember <- captureSelectMember
       liftEitherEval (resolveIdentifierAccess selectMember scope (Strings.nonEmptyStringToText name))

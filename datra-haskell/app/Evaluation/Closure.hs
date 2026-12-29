@@ -9,6 +9,7 @@ module Evaluation.Closure
   , BlockClosureTarget (..)
   , FunctionClosureTarget (..)
   , closeExpressionBlockWith
+  , closeExpressionBlockWithRoles
   , closeFunctionBlock
   ) where
 
@@ -150,9 +151,18 @@ closeExpressionBlockWith
   :: Monad effect
   => BlockClosureTarget effect
   -> effect (Maybe EvaluatedExpressionBlockClosure)
-closeExpressionBlockWith target = do
+closeExpressionBlockWith = closeExpressionBlockWithRoles []
+
+-- | Close an expression block with additional locally bound contextual roles
+-- (e.g. @[ContextualIt]@ for open @it@-dependent declaration rules).
+closeExpressionBlockWithRoles
+  :: Monad effect
+  => [ContextualRole]
+  -> BlockClosureTarget effect
+  -> effect (Maybe EvaluatedExpressionBlockClosure)
+closeExpressionBlockWithRoles roles target = do
   ((closedDeclarations, closedResult), finalState) <-
-    runStateT (runReaderT (closeBlock target) initialEnv) emptyClosureState
+    runStateT (runReaderT (foldr withContextual (closeBlock target) roles) initialEnv) emptyClosureState
   pure $
     if closureHasOuterContextual finalState
       then Nothing

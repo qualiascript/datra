@@ -362,10 +362,12 @@ module DatraTypes
   , integerLimitRangeIsSubfederationOf
   , integerTypeValue
   , identifierTypeValue
-  , DynamicRuleIdentity (..)
-  , DeclarationRule (..)
   , DeclarationHeadRule
   , DeclarationBodyRule
+  , constantHeadRule
+  , dependentHeadRule
+  , constantBodyRule
+  , dependentBodyRule
   , DeclarationSlotView (..)
   , declarationSlotView
   , makeDependentDeclarationValue
@@ -761,6 +763,10 @@ import Evaluation.Identifier
   , evaluateIdentifierHead
   , classifyEvaluatedIdentifierHead
   , evaluateStaticIdentifierName
+  , constantHeadRule
+  , dependentHeadRule
+  , constantBodyRule
+  , dependentBodyRule
   , DeclarationSlotView (..)
   , declarationSlotView
   , makeDependentDeclarationValue
@@ -884,6 +890,8 @@ import Evaluation.Value
   , functionSignature
   , callableFunction
   , interpretedFunction
+  , DeclarationHeadRule
+  , DeclarationBodyRule
   , CanonicalResult (..)
   , InterpretedMap
   , InterpretedValue
