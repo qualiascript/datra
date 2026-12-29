@@ -187,7 +187,6 @@ evalInScopeWith = evalWithDeclarationOwner Nothing
 evalWithDeclarationOwner :: DeclarationInterpreter
 evalWithDeclarationOwner owner identity scope resolving expressionValue =
   case expressionValue of
-    EllipsisNatural value -> Right (naturalValue value)
     EllipsisLiteral -> Right (formulationValue naturalFormulationLevel)
     Skip -> Right skipValue
     StringTemplate parts ->

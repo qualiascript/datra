@@ -371,7 +371,7 @@ propNaturalAddition :: H.Property
 propNaturalAddition = H.property $ do
   left <- H.forAll naturalGen
   right <- H.forAll naturalGen
-  interpretedNatural (Addition (EllipsisNatural left) (EllipsisNatural right))
+  interpretedNatural (Addition (natural left) (natural right))
     H.=== Just (left + right)
 
 propNaturalMultiplication :: H.Property
@@ -379,7 +379,7 @@ propNaturalMultiplication = H.property $ do
   left <- H.forAll naturalGen
   right <- H.forAll naturalGen
   interpretedNatural
-      (Multiplication (EllipsisNatural left) (EllipsisNatural right))
+      (Multiplication (natural left) (natural right))
     H.=== Just (left * right)
 
 propNaturalExponentiation :: H.Property
@@ -387,7 +387,7 @@ propNaturalExponentiation = H.property $ do
   base <- H.forAll (Gen.integral (Range.linear 0 12))
   exponentValue <- H.forAll (Gen.integral (Range.linear 0 8))
   interpretedNatural
-      (Exponentiation (EllipsisNatural base) (EllipsisNatural exponentValue))
+      (Exponentiation (natural base) (natural exponentValue))
     H.=== Just (base ^ exponentValue)
 
 propIntegerAddition :: H.Property
@@ -421,7 +421,7 @@ propIntegerExponentiation = H.property $ do
   interpretedSigned
       (Exponentiation
         (integerExpression base)
-        (EllipsisNatural exponentValue))
+        (natural exponentValue))
     H.=== Just (base ^ exponentValue)
 
 propNestedIntegerRangeSubtyping :: H.Property
@@ -499,8 +499,8 @@ integerGen = Gen.integral (Range.linear (-10000) 10000)
 
 integerExpression :: Integer -> Expression
 integerExpression value
-  | value < 0 = Minus (EllipsisNatural (fromInteger (negate value)))
-  | otherwise = EllipsisNatural (fromInteger value)
+  | value < 0 = Minus (natural (fromInteger (negate value)))
+  | otherwise = natural (fromInteger value)
 
 interpretedSigned :: Expression -> Maybe Integer
 interpretedSigned expressionValue =
@@ -2104,7 +2104,7 @@ testDeclarationNameImage = do
     (Types.interpretedSemanticResult <$> resolveWith [DeclarationRule] []
       (testStringTemplate
         [templateLiteral "other ", TemplateInterpolation (identifierReference "missing_schema")])
-      (asciiString "separate") (EllipsisNatural 14) "separate")
+      (asciiString "separate") (natural 14) "separate")
   let character = Types.charTypeValue
   let textDomain = Types.coalizeValue (Types.listTypeValue character)
       text = "a value with a space"

@@ -73,7 +73,6 @@ astAtomicExpressionToken =
   choice
     [ EllipsisLiteral <$ chunk (Text.pack AST.ellipsisSymbol)
     , stringLiteralExpression <$> standardDatraStringToken
-    , EllipsisNatural <$> try (Lexer.decimal <* notFollowedBy (satisfy isIdentifierCharacter))
     ]
 
 astStringTemplate :: Parser Expression
@@ -133,9 +132,17 @@ astForm =
           (astCanonicalForm IdentifierReferenceForm *> astString)
       , UnresolvedSyntaxLiteral <$>
           (astCanonicalForm UnresolvedSyntaxForm *> astString)
+      , astEnclosingProvider
       , try astRegisteredBinary
       , astRegisteredUnary
       ])
+
+astEnclosingProvider :: Parser Expression
+astEnclosingProvider = try $ do
+  _ <- astOperatorToken AST.DeclarationProviderOperator
+  left <- astExpression
+  depth <- slotFromNatural <$> astLexeme Lexer.decimal
+  maybe empty pure (qualifyDeclarationBranch (EnclosingProvider depth) left)
 
 astDeclarationBranchReference :: Parser Expression
 astDeclarationBranchReference =

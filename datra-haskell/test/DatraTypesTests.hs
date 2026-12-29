@@ -346,9 +346,9 @@ testExpressionBlockValue = do
         (AST.SimpleIdentifierString "member")
       reversed = Surface.ReverseMapSpecification
         natRef
-        (AST.EllipsisNatural 1)
+        (AST.parseNaturalLiteralExpression 1)
       normalized = AST.MapSpecification
-        (AST.EllipsisNatural 1)
+        (AST.parseNaturalLiteralExpression 1)
         natRef
       declaration implementation = AST.DependentDeclaration
         headExpression [] implementation
@@ -363,7 +363,7 @@ testExpressionBlockValue = do
       different = Types.makeExpressionBlock
         [declaration normalized]
         [declaration normalized]
-        (AST.EllipsisNatural 2)
+        (AST.parseNaturalLiteralExpression 2)
       value = Types.makeExpressionBlockValue source
       blockType = Types.expressionBlockTypeValue
   assertEqual "block construction normalizes every structural field"
@@ -422,15 +422,15 @@ testWithExpression = do
   let natRef = AST.IdentifierReference (AST.SimpleIdentifierString "Nat")
       reversed = Surface.ReverseMapSpecification
         natRef
-        (AST.EllipsisNatural 1)
+        (AST.parseNaturalLiteralExpression 1)
       normalized = AST.MapSpecification
-        (AST.EllipsisNatural 1)
+        (AST.parseNaturalLiteralExpression 1)
         natRef
       source = Types.makeWithExpression [reversed] reversed
       canonical = Types.makeWithExpression [normalized] normalized
       different = Types.makeWithExpression
         [normalized]
-        (AST.EllipsisNatural 2)
+        (AST.parseNaturalLiteralExpression 2)
   assertEqual "with construction normalizes its syntax" canonical source
   assertEqual "with operands remain ordered"
     [normalized]
@@ -519,7 +519,7 @@ testSchemaDrivenSyntaxCapture = do
   assertEqual "ordinary semantic targets mark TerminatedSequence not applicable"
     Types.SyntaxCaptureNotApplicable
     (Types.prepareSyntaxCapture Types.anyTypeValue (Surface.terminatedSequence (captured :| [])))
-  let app = AST.FunctionApplication (reference "make_decl") (AST.EllipsisNatural 1)
+  let app = AST.FunctionApplication (reference "make_decl") (AST.parseNaturalLiteralExpression 1)
   assertEqual "BlockAST preserves a FunctionApplication as one block item"
     (Types.SyntaxCaptureAccepted (AST.AtlasMap [app]))
     (Types.prepareSyntaxCapture blockType app)
@@ -528,7 +528,7 @@ testSchemaDrivenSyntaxCapture = do
     (Types.prepareSyntaxCapture dependentArgType captured)
   assertEqual "the wrong AST shape refutes a syntax contract"
     Types.SyntaxCaptureRejected
-    (Types.prepareSyntaxCapture dependentArgType (AST.EllipsisNatural 1))
+    (Types.prepareSyntaxCapture dependentArgType (AST.parseNaturalLiteralExpression 1))
   assertEqual "ordinary semantic targets are not syntax contracts"
     Types.NotSyntaxCapture
     (Types.prepareSyntaxCapture Types.anyTypeValue captured)

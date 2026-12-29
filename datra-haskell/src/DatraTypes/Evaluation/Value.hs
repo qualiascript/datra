@@ -1296,6 +1296,9 @@ data ValueView
 -- either capability are not renderable.
 data ValuePresentation
   = DeclarationPresentation SimpleIdentifierString
+  | IntegerPresentation !Integer
+  | NegatedPresentation !ValuePresentation
+  | FunctionTypePresentation !ValuePresentation !ValuePresentation
   | ASTPresentation Expression
   deriving (Eq, Show)
 

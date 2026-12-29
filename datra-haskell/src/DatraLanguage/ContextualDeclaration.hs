@@ -21,10 +21,11 @@ import DatraLanguage.AST
   , Expression (..)
   , SimpleIdentifierString (..)
   , literalIdentifierExpression
+  , parseNaturalLiteralExpression
+  , staticNaturalLiteral
   )
 import DatraLanguage.ContextualRole
-import DatraLanguage.SlotIndex (slotFromNatural, zeroSlot)
-import Numeric.Natural (Natural)
+import DatraLanguage.SlotIndex (slotFromNatural, slotOffset, zeroSlot)
 
 contextualIdentifier :: ContextualRole -> SimpleIdentifierString
 contextualIdentifier = SimpleIdentifierString . contextualPrivateName
@@ -42,12 +43,16 @@ contextualRoleForIdentifier identifier = case
   [] -> Nothing
 
 contextualAccess :: ContextualRole -> Expression
-contextualAccess role = contextualAccessAt role 0
-
-contextualAccessAt :: ContextualRole -> Natural -> Expression
-contextualAccessAt role depth = FunctionApplication
+contextualAccess role = FunctionApplication
   (IdentifierReference (contextualIdentifier role))
-  (EllipsisNatural depth)
+  (AtlasMap [])
+
+contextualAccessAt :: ContextualRole -> ContextualDepth -> Expression
+contextualAccessAt role depth
+  | depth == zeroSlot = contextualAccess role
+  | otherwise = FunctionApplication
+      (IdentifierReference (contextualIdentifier role))
+      (parseNaturalLiteralExpression (fromIntegral (slotOffset depth)))
 
 -- | Recognize an explicit private contextual accessor (@_this n@, @_it n@,
 -- or their empty-map depth-0 application).
@@ -55,8 +60,8 @@ contextualAccessRole :: Expression -> Maybe (ContextualRole, ContextualDepth)
 contextualAccessRole expression = case expression of
   FunctionApplication (IdentifierReference actual) argument
     | Just role <- contextualRoleForIdentifier actual -> case argument of
-        EllipsisNatural depth -> Just (role, slotFromNatural depth)
         AtlasMap [] -> Just (role, zeroSlot)
+        _ | Just depth <- staticNaturalLiteral argument -> Just (role, slotFromNatural depth)
         _ -> Nothing
   _ -> Nothing
 
@@ -65,7 +70,7 @@ isContextualAccessOf role expression =
   contextualAccessRole expression == Just (role, zeroSlot)
 
 -- | The unmarked surface alias installed beside its private primitive
--- (e.g. @this := _this 0@).
+-- (e.g. @this := _this ()@).
 contextualSurfaceDeclaration
   :: ContextualRole
   -> DependentDeclaration Expression Expression
@@ -73,4 +78,4 @@ contextualSurfaceDeclaration role = DependentDeclaration
   (literalIdentifierExpression
     (SimpleIdentifierString (contextualSurfaceName role)))
   []
-  (contextualAccessAt role 0)
+  (contextualAccess role)

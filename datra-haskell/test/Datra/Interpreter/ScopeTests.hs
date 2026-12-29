@@ -85,7 +85,7 @@ import DatraLanguage.AST
   , literalIdentifierExpression
   , simpleIdentifierStringText
   )
-import DatraLanguage.AST.Syntax (asciiString)
+import DatraLanguage.AST.Syntax (asciiString, natural)
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt, ContextualThis)
   , contextualAccessAt
@@ -94,7 +94,7 @@ import DatraLanguage.ContextualDeclaration
 import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Diagnostics.Application (ModuleInputFailure (ModuleReadFailed))
 import DatraLanguage.Pretty (renderExpression)
-import DatraLanguage.SlotIndex (SlotIndex, zeroSlot)
+import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotFromNatural, zeroSlot)
 import DatraTypes.Evaluation (emptyResolutionStack)
 import Evaluation.Declaration.Projection (dependentDeclarationProjections)
 import Evaluation.Expression
@@ -160,7 +160,7 @@ scopeTests stdScope =
         , testCase "this has the exact available valued-natural domain" $ do
             expectedDomain <- either (fail . show) pure (valuedNaturalRangeValue 0 0)
             value <- either (fail . show) pure
-              (executeScopeLayers [[binding [] "marker" (EllipsisNatural 1)]]
+              (executeScopeLayers [[binding [] "marker" (natural 1)]]
                 (identifier "_this"))
             case interpretedFunction value of
               Nothing -> assertFailure "expected _this to evaluate to a function"
@@ -186,12 +186,12 @@ scopeTests stdScope =
                 outer = FunctionApplication
                   (FunctionTypeExpression (identifier "Nat") testAnyExpr)
                   (hostDoExpression [binding [] "inner" inner]
-                    (FunctionApplication (identifier "inner") (EllipsisNatural 9)))
+                    (FunctionApplication (identifier "inner") (natural 9)))
                 scopeWithNat = extendDependentDeclarations
                   [evaluatedDependentDeclaration "Nat" natType] hostScope
             value <- either (fail . show) pure
               (executeScopeLayersIn scopeWithNat [[binding [] "outer" outer]]
-                (FunctionApplication (identifier "outer") (EllipsisNatural 7)))
+                (FunctionApplication (identifier "outer") (natural 7)))
             case interpretedFunction value of
               Nothing -> assertFailure "expected _it to evaluate to a function"
               Just fn -> do
@@ -471,7 +471,7 @@ withExpressionTests = testGroup "structural with strict imports"
             (evaluateDeclarationScope rootEvaluationIdentity parent
               [declaration "marker" marker])
           inspect depth = ScopedExpression
-            (contextualAccessAt ContextualThis depth) (ref "marker")
+            (contextualAccessAt ContextualThis (slotFromNatural depth)) (ref "marker")
           callClosed depth = FunctionApplication
             (FunctionApplication
               (FunctionTypeExpression (AtlasMap []) testAnyExpr)
@@ -499,7 +499,7 @@ withExpressionTests = testGroup "structural with strict imports"
             (extendConstantContextualScope ContextualIt (naturalValue 11) hostScope)
           caller = extendDependentDeclarations
             [evaluatedDependentDeclaration "block_source" blockValue] contextual
-          inspect = contextualAccessAt ContextualIt
+          inspect depth = contextualAccessAt ContextualIt (slotFromNatural depth)
           callClosed depth = FunctionApplication
             (FunctionApplication
               (FunctionTypeExpression (AtlasMap []) testAnyExpr)
@@ -557,7 +557,6 @@ withExpressionTests = testGroup "structural with strict imports"
         [ evaluatedDependentDeclaration name (naturalValue value)
         | (name, value) <- members
         ])
-    natural = EllipsisNatural
     evaluate = evaluateWithExpression
       scope
     assertWithValue expected expression =
@@ -721,7 +720,6 @@ modulePreparationTests = testGroup "module preparation"
         (evaluateExpressionInScope base (ref "First"))
   ]
   where
-    natural = EllipsisNatural
     sourceDeclaration name value = DependentDeclaration
       (literalIdentifierExpression (SimpleIdentifierString name))
       []
@@ -798,7 +796,7 @@ declarationAdmissionTests = testGroup "block name admission"
       scope <- rangeScope
       case executeScopeLayersIn scope
           [[template (identifier "range_0_4"), template (identifier "range_8_12")]]
-          (EllipsisNatural 3) of
+          (natural 3) of
         Left failure -> assertFailure ("unexpected failure: " <> show failure)
         Right value -> assertEqual "integer value" (Just 3) (interpretedInteger value)
   , testCase "an admitted family stops after a retained inverse proves the name" $ do
@@ -851,11 +849,11 @@ declarationAdmissionTests = testGroup "block name admission"
   , closedScopeIntegerCase
       "literal disjointness leaves an unrelated head unevaluated"
       [[template (identifier "missing_schema"), binding [] "other" missingBody]]
-      (EllipsisNatural 3)
+      (natural 3)
       3
   , closedScopeIntegerCase
       "an inner block can still shadow the same name"
-      [[literal], [binding [] "item 2" (EllipsisNatural 3)]]
+      [[literal], [binding [] "item 2" (natural 3)]]
       (identifier "item 2")
       3
   , closedScopeIntegerCase
@@ -864,11 +862,11 @@ declarationAdmissionTests = testGroup "block name admission"
        , refutedTemplate (repeated 99)
        , binding [DeclarationLet] "itemx" (repeated 4)
        ]]
-      (MapAccess (identifier "itemx") (EllipsisNatural 7))
+      (MapAccess (identifier "itemx") (natural 7))
       4
   , testCase "block closure captures the proved declaration behind a refuted template" $ do
       let declarations = map sourceDependentDeclarationBinding
-            [fixedSuffix, refutedTemplate missingBody, binding [] "itemx" (EllipsisNatural 7)]
+            [fixedSuffix, refutedTemplate missingBody, binding [] "itemx" (natural 7)]
           scope = extendDependentDeclarations declarations hostScope
           sourceName = "closure-name-proof"
       raw <- either (fail . show) pure (parseDatraRawLocatedWithSourceName sourceName
@@ -886,7 +884,7 @@ declarationAdmissionTests = testGroup "block name admission"
       assertEqual "the named view uses the accepting declaration"
         (Right (Just 7)) (interpretedInteger <$> testNamedAccessValue family "itemx")
       row <- either (fail . show) pure (evaluateExpressionInScope scope
-        (MapAccess (Lookup (asciiString "itemx")) (EllipsisNatural 0)))
+        (MapAccess (Lookup (asciiString "itemx")) (natural 0)))
       let lookupPayload value = interpretedInteger (maybe value id (identifierUnderlyingValue value))
       assertEqual "checked lookup demands the same accepted payload" (Right (Just 7))
         (lookupPayload <$> testNamedAccessValue row (Strings.nonEmptyStringToText lookupValueFieldName))
@@ -927,7 +925,7 @@ declarationAdmissionTests = testGroup "block name admission"
               [ templateLiteral "expr "
               , TemplateInterpolation (ScopedExpression (identifier "Datra") (identifier "Expr"))
               ]))
-            [DeclarationRule] (EllipsisNatural 1)
+            [DeclarationRule] (natural 1)
           optionalPrefixRule = DependentDeclaration
             (IdentifierExpressionBody (EitherType
               (testStringTemplate
@@ -944,15 +942,15 @@ declarationAdmissionTests = testGroup "block name admission"
                 , templateLiteral " else "
                 , TemplateInterpolation (identifier "range_0_4")
                 ])))
-            [DeclarationRule] (EllipsisNatural 2)
+            [DeclarationRule] (natural 2)
           nonStringifiableBoolRule = DependentDeclaration
             (IdentifierExpressionBody (testStringTemplate
               [ TemplateInterpolation testBoolExpr
               , templateLiteral " or "
               , TemplateInterpolation testBoolExpr
               ]))
-            [DeclarationRule] (EllipsisNatural 3)
-          ordinary = binding [] "target" (EllipsisNatural 42)
+            [DeclarationRule] (natural 3)
+          ordinary = binding [] "target" (natural 42)
       case executeScopeLayersIn scope
           [[exprCategoryRule, optionalPrefixRule, nonStringifiableBoolRule, ordinary]]
           (identifier "target") of
@@ -963,14 +961,14 @@ declarationAdmissionTests = testGroup "block name admission"
       expectOverlap (Just "item 2") [literal, template (identifier "range_0_4")]
   , testCase "Option A concrete lookup enforces same-frame rule collisions and intra-rule branch collisions" $ do
       scope <- rangeScope
-      let ruleA = binding [DeclarationRule] "hit" (EllipsisNatural 1)
-          ruleB = binding [DeclarationRule] "hit" (EllipsisNatural 2)
-          ordinary = binding [] "hit" (EllipsisNatural 3)
+      let ruleA = binding [DeclarationRule] "hit" (natural 1)
+          ruleB = binding [DeclarationRule] "hit" (natural 2)
+          ordinary = binding [] "hit" (natural 3)
           intraRule = DependentDeclaration
             (IdentifierExpressionBody (EitherType
               (asciiString "item 2")
               (headBody (identifier "range_0_4"))))
-            [DeclarationRule] (EllipsisNatural 4)
+            [DeclarationRule] (natural 4)
       assertOverlap (Just "hit") (executeScopeLayersIn scope [[ruleA, ruleB]] (identifier "hit"))
       assertOverlap (Just "hit") (executeScopeLayersIn scope [[ruleA, ordinary]] (identifier "hit"))
       assertOverlap (Just "hit") (executeScopeLayersIn scope [[ordinary, ruleA]] (identifier "hit"))
@@ -1004,23 +1002,23 @@ declarationAdmissionTests = testGroup "block name admission"
         _ -> assertFailure "expected admitted declarations group with rule and two ordinary declarations"
   , testCase "Option A lookup matching a non-stringifiable rule skeleton propagates explicit boundary without outer fallthrough" $ do
       scope <- rangeScope
-      let outerFallback = binding [] "map 1" (EllipsisNatural 99)
+      let outerFallback = binding [] "map 1" (natural 99)
           nonStringMapRule = DependentDeclaration
             (IdentifierExpressionBody (testStringTemplate
               [ templateLiteral "map "
-              , TemplateInterpolation (AtlasMap [EllipsisNatural 1, EllipsisNatural 2])
+              , TemplateInterpolation (AtlasMap [natural 1, natural 2])
               ]))
-            [DeclarationRule] (EllipsisNatural 1)
+            [DeclarationRule] (natural 1)
           exprRule = DependentDeclaration
             (IdentifierExpressionBody (testStringTemplate
               [ templateLiteral "expr "
               , TemplateInterpolation (ScopedExpression (identifier "Datra") (identifier "Expr"))
               ]))
-            [DeclarationRule] (EllipsisNatural 2)
+            [DeclarationRule] (natural 2)
       let outerId :& innerId :& _ = forkIdentities rootEvaluationIdentity
       outerScope <- either (fail . show) pure
         (evaluateDeclarationScope outerId scope
-          [outerFallback, binding [] "expr hello" (EllipsisNatural 88)])
+          [outerFallback, binding [] "expr hello" (natural 88)])
       innerScope <- either (fail . show) pure
         (evaluateDeclarationScope innerId outerScope
           [nonStringMapRule, exprRule])
@@ -1041,17 +1039,17 @@ declarationAdmissionTests = testGroup "block name admission"
             , TemplateInterpolation (identifier "range_0_4")
             ]
           outerLayer =
-            [ binding [] "item 1" (EllipsisNatural 10)
-            , binding [] "item 2" (EllipsisNatural 20)
-            , binding [DeclarationRule] "item 3" (EllipsisNatural 30)
+            [ binding [] "item 1" (natural 10)
+            , binding [] "item 2" (natural 20)
+            , binding [DeclarationRule] "item 3" (natural 30)
             ]
           innerLiteralRuleLayer =
-            [ binding [DeclarationRule] "item 2" (EllipsisNatural 200) ]
+            [ binding [DeclarationRule] "item 2" (natural 200) ]
           innerTemplateRuleLayer =
             [ DependentDeclaration
                 (IdentifierExpressionBody (headBody (identifier "range_0_4")))
                 [DeclarationRule]
-                (EllipsisNatural 300)
+                (natural 300)
             ]
           rowValues value = do
             let rowMap = interpretedMap value
@@ -1105,7 +1103,7 @@ declarationAdmissionTests = testGroup "block name admission"
                   (Just (identifier "Nat")))
                 testAnyExpr)
               (hostDoExpression [] (Lookup (asciiString "x"))))
-            (EllipsisNatural 42)
+            (natural 42)
       assertEqual "function parameter x remains visible to ~ lookup"
         (Right [42])
         (evaluateExpressionInScope scope fnParamLookup >>= rowValues)
@@ -1114,28 +1112,28 @@ declarationAdmissionTests = testGroup "block name admission"
       let nonStringRule = DependentDeclaration
             (IdentifierExpressionBody (testStringTemplate
               [ templateLiteral "map "
-              , TemplateInterpolation (AtlasMap [EllipsisNatural 1, EllipsisNatural 2])
+              , TemplateInterpolation (AtlasMap [natural 1, natural 2])
               ]))
-            [DeclarationRule] (EllipsisNatural 0)
+            [DeclarationRule] (natural 0)
           optNameDecl = binding [DeclarationRule] "opt_name_schema"
             (DependentArgument (IdentifierExpressionBody (OptionalType (asciiString "a")))
               (Just (identifier "range_0_4")))
           optValDecl = binding [DeclarationRule] "opt_val_type"
             (OptionalType (identifier "range_0_4"))
           specDecl = binding [] "spec_val"
-            (MapSpecification (EllipsisNatural 2) (identifier "range_0_4"))
+            (MapSpecification (natural 2) (identifier "range_0_4"))
           revSpecDecl = binding [] "rev_spec_val"
-            (MapSpecification (EllipsisNatural 3) (identifier "range_0_4"))
+            (MapSpecification (natural 3) (identifier "range_0_4"))
           decls = [nonStringRule, optNameDecl, optValDecl, specDecl, revSpecDecl]
       case executeScopeLayersIn scope [decls]
           (AtlasMap [identifier "spec_val", identifier "rev_spec_val"]) of
         Left failure -> assertFailure ("unexpected failure: " <> show failure)
         Right _ -> pure ()
-      bareTwo <- either (fail . show) pure (executeScopeLayersIn scope [decls] (EllipsisNatural 2))
+      bareTwo <- either (fail . show) pure (executeScopeLayersIn scope [decls] (natural 2))
       namedTwo <- either (fail . show) pure
         (executeScopeLayersIn scope [decls]
           (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
-            (Just (EllipsisNatural 2))))
+            (Just (natural 2))))
       optNameSchemaVal <- either (fail . show) pure
         (executeScopeLayersIn scope [decls] (identifier "opt_name_schema"))
       assertEqual "bare value satisfies optional-name schema (a? : range_0_4)"
@@ -1189,14 +1187,14 @@ declarationAdmissionTests = testGroup "block name admission"
     refutedTemplate = DependentDeclaration (IdentifierExpressionBody (testStringTemplate
       [templateLiteral "item", TemplateInterpolation (identifier "suffix")])) []
     repeated value = Fun (MapConcatenation
-      (EllipsisNatural value) (contextualAccessAt ContextualThis 0))
+      (natural value) (contextualAccessAt ContextualThis zeroSlot))
     missingBody = identifier "missing_body"
     headBody domain = testStringTemplate
       [templateLiteral "item ", TemplateInterpolation domain]
     template domain = DependentDeclaration (IdentifierExpressionBody (headBody domain)) [] missingBody
     expectOverlap witness declarations = do
       scope <- rangeScope
-      assertOverlap witness (executeScopeLayersIn scope [declarations] (EllipsisNatural 3))
+      assertOverlap witness (executeScopeLayersIn scope [declarations] (natural 3))
     assertOverlap witness result =
       case result of
         Left (OverlappingNames overlap) -> do
@@ -1214,7 +1212,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
   [ closedScopeIntegerCase
       "scope construction does not evaluate an unused let implementation"
       [[binding [DeclarationLet] "unused" (identifier "missing")]]
-      (EllipsisNatural 1)
+      (natural 1)
       1
   , closedScopeFailureCase
       "a let implementation is evaluated when its member is selected"
@@ -1222,14 +1220,14 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       (identifier "selected")
       (UnknownIdentifier "missing")
   , testCase "a recursive signature uses the implementation of its own overload arm" $ do
-      let call argument = FunctionApplication (identifier "choose") (EllipsisNatural argument)
+      let call argument = FunctionApplication (identifier "choose") (natural argument)
           alternative callable argument codomain = MapSpecification
-            (identifier callable) (FunctionTypeExpression (EllipsisNatural argument) codomain)
+            (identifier callable) (FunctionTypeExpression (natural argument) codomain)
           left = alternative "leftBody" 0 testAnyExpr
           right = alternative "rightBody" 1 (call 1)
           family = binding [DeclarationLet] "choose" (EitherType left right)
-          implementation value = FunctionApplication (FunctionTypeExpression testAnyExpr (EllipsisNatural value))
-            (hostDoExpression [] (EllipsisNatural value))
+          implementation value = FunctionApplication (FunctionTypeExpression testAnyExpr (natural value))
+            (hostDoExpression [] (natural value))
           declarations =
             [ binding [] "leftBody" (implementation 10)
             , binding [] "rightBody" (implementation 20)
@@ -1248,7 +1246,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       mapM_ check [(0, 10), (1, 20)]
   , closedScopeIntegerCase
       "public this is an ordinary depth-zero declaration"
-      [[binding [] "inner" (EllipsisNatural 30)]]
+      [[binding [] "inner" (natural 30)]]
       (ScopedExpression
         (identifier "this")
         (identifier "inner"))
@@ -1259,15 +1257,15 @@ partBStandaloneTests = testGroup "unified declaration scopes"
           assertEqual "contextual surface binding carries no modifiers" [] modifiers
   , closedScopeIntegerCase
       "a user declaration can shadow public this"
-      [[ binding [] "this" (EllipsisNatural 99)
-        , binding [] "inner" (EllipsisNatural 30)
+      [[ binding [] "this" (natural 99)
+        , binding [] "inner" (natural 30)
         ]]
       (identifier "this")
       99
   , closedScopeIntegerCase
       "a user declaration can shadow private _this"
-      [[ binding [] "_this" (EllipsisNatural 99)
-        , binding [] "inner" (EllipsisNatural 30)
+      [[ binding [] "_this" (natural 99)
+        , binding [] "inner" (natural 30)
         ]]
       (identifier "_this")
       99
@@ -1277,9 +1275,9 @@ partBStandaloneTests = testGroup "unified declaration scopes"
           (FunctionApplication
             (FunctionTypeExpression testAnyExpr testAnyExpr)
             (hostDoExpression
-              [binding [] "it" (EllipsisNatural 99)]
+              [binding [] "it" (natural 99)]
               (identifier "it")))
-          (EllipsisNatural 7)) of
+          (natural 7)) of
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "shadowed it" (Just 99) (interpretedInteger value)
   , testCase "a user declaration can shadow private _it" $
@@ -1288,24 +1286,24 @@ partBStandaloneTests = testGroup "unified declaration scopes"
           (FunctionApplication
             (FunctionTypeExpression testAnyExpr testAnyExpr)
             (hostDoExpression
-              [binding [] "_it" (EllipsisNatural 99)]
+              [binding [] "_it" (natural 99)]
               (identifier "_it")))
-          (EllipsisNatural 7)) of
+          (natural 7)) of
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "shadowed _it" (Just 99) (interpretedInteger value)
   , closedScopeIntegerCase
       "private this selects an inherited contextual scope"
-      [ [binding [] "middle" (EllipsisNatural 20)]
-      , [binding [] "inner" (EllipsisNatural 30)]
+      [ [binding [] "middle" (natural 20)]
+      , [binding [] "inner" (natural 30)]
       ]
       (ScopedExpression
-        (contextualAccessAt ContextualThis 1)
+        (contextualAccessAt ContextualThis (nextSlot zeroSlot))
         (identifier "middle"))
       20
   , closedScopeFailureCase
       "private this rejects the first unavailable depth"
       [[]]
-      (contextualAccessAt ContextualThis 1)
+      (contextualAccessAt ContextualThis (nextSlot zeroSlot))
       (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   , testCase "opening a plain named map projects its declaration family" $
       case evaluateClosedExpression
@@ -1313,7 +1311,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
           (AtlasMap
             [DependentArgument
               (literalIdentifierExpression (SimpleIdentifierString "opened"))
-              (Just (EllipsisNatural 5))])
+              (Just (natural 5))])
           (identifier "opened")) of
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "opened named field" (Just 5) (interpretedInteger value)
@@ -1331,8 +1329,8 @@ partBStandaloneTests = testGroup "unified declaration scopes"
   , testCase "shadowing consistency accepts a fully reduced equal value" $ do
       let call result = FunctionApplication
             (FunctionApplication (FunctionTypeExpression testAnyExpr testAnyExpr) (hostDoExpression [] result))
-            (EllipsisNatural 0)
-          protected = foldr ($) (EllipsisNatural 1) (replicate 96 call)
+            (natural 0)
+          protected = foldr ($) (natural 1) (replicate 96 call)
           outer = extendDependentDeclarations
             [sourceDependentDeclarationBinding (binding [DeclarationDef] "locked" protected)] hostScope
           inner = extendDependentDeclarations
@@ -1364,7 +1362,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
         (Right [Just 1, Just 2]) (traverse execute [first, second])
   , testCase "ordinary declaration lookup preserves a block value" $ do
       let blockValue = makeExpressionBlockValue
-            (makeExpressionBlock [] [binding [] "only_first" (EllipsisNatural 2)] (identifier "this"))
+            (makeExpressionBlock [] [binding [] "only_first" (natural 2)] (identifier "this"))
           scope = extendDependentDeclarations
             [evaluatedDependentDeclaration "block_source" blockValue] hostScope
       case evaluateExpressionInScope scope (identifier "block_source") of
@@ -1383,7 +1381,7 @@ partBStandaloneTests = testGroup "unified declaration scopes"
     lockedValue entries = evaluateExpressionInScope
       (foldl install hostScope entries) (identifier "locked")
     install scope (modifiers, value) = extendDependentDeclarations
-      [sourceDependentDeclarationBinding (binding modifiers "locked" (EllipsisNatural value))] scope
+      [sourceDependentDeclarationBinding (binding modifiers "locked" (natural value))] scope
 
 identifier :: String -> Expression
 identifier = IdentifierReference . SimpleIdentifierString

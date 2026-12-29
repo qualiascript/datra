@@ -37,6 +37,7 @@ import DatraLanguage.AST
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation
   , literalIdentifierExpression
+  , parseNaturalLiteralExpression
   , stringLiteralExpression
   , stringTemplateExpression
   )
@@ -47,7 +48,7 @@ import Numeric.Natural (Natural)
 import Prelude hiding ((+), (-), (*), (^))
 
 natural :: Natural -> Expression
-natural = EllipsisNatural
+natural = parseNaturalLiteralExpression
 
 dependentArgumentType :: String -> Expression -> Expression
 dependentArgumentType identifierString typeAnnotation =

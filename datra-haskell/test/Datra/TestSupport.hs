@@ -21,6 +21,7 @@ module Datra.TestSupport
   , parseDatraAstWithSourceName
   , assertAstRoundTripWithSourceName
   , ref
+  , stdNaturalLiteral
   , templateLiteral
   , testStringTemplate
   , testNameLang
@@ -52,7 +53,8 @@ import DatraLanguage.AST
   , staticStringTemplate
   , stringTemplateExpression
   )
-import DatraLanguage.AST.Syntax (asciiString)
+import DatraLanguage.AST.Syntax (asciiString, natural)
+import Numeric.Natural (Natural)
 import DatraTypes.Strings qualified as Strings
 import DatraLanguage.Diagnostics
   ( DatraError
@@ -293,6 +295,19 @@ assertAstRoundTripWithSourceName sourceName label renderedAst =
 ref :: String -> Expression
 ref = IdentifierReference . SimpleIdentifierString
 
+-- | Rewritten AST shape produced by @std.datra@'s
+-- @def $"%(Datra.NaturalLiteral)"@ declaration.
+stdNaturalLiteral :: Natural -> Expression
+stdNaturalLiteral value =
+  DeclarationBranchApplication
+    (DeclarationBranchReference
+      (IdentifierExpressionBody
+        (testStringTemplate
+          [TemplateInterpolation (ScopedExpression (ref "Datra") (ref "NaturalLiteral"))]))
+      zeroSlot
+      Nothing)
+    [asciiString (show value)]
+
 templateLiteral :: String -> StringTemplateInterpolation Expression
 templateLiteral text =
   case Strings.nonEmptyFromText text of
@@ -352,10 +367,10 @@ testAnyExpr :: Expression
 testAnyExpr = ScopedExpression (ref "Datra") (ref "Any")
 
 testTrueExpr :: Expression
-testTrueExpr = Equality (EllipsisNatural 0) (EllipsisNatural 0)
+testTrueExpr = Equality (natural 0) (natural 0)
 
 testFalseExpr :: Expression
-testFalseExpr = Equality (EllipsisNatural 0) (EllipsisNatural 1)
+testFalseExpr = Equality (natural 0) (natural 1)
 
 testBoolExpr :: Expression
 testBoolExpr = EitherType testFalseExpr testTrueExpr

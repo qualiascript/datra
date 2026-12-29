@@ -31,7 +31,6 @@ import DatraLanguage.IdentifierExpression
   )
 import DatraLanguage.SlotIndex (SlotIndex)
 import DatraLanguage.StringTemplate (StringTemplateBody)
-import Numeric.Natural (Natural)
 
 -- | The quantifier-like polarity of a function-owned generic binder.
 data GenericPolarity
@@ -159,8 +158,7 @@ data SurfaceSyntax
 -- | Unevaluated Datra syntax. Capabilities and silent coercions are resolved
 -- later by the type checker and interpreter, not while constructing the AST.
 data Expression
-  = EllipsisNatural Natural
-  | EllipsisLiteral
+  = EllipsisLiteral
   | Skip
   | StringTemplate (StringTemplateBody Expression)
   | LiteralTemplate (LiteralTemplatePart Expression)

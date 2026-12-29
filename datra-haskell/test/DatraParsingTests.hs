@@ -41,7 +41,6 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.AST.Syntax
   ( asciiString
-  , natural
   , (...)
   , (<:>)
   , (<+>)
@@ -76,6 +75,7 @@ import Datra.TestSupport
   , parseSourceIn
   , ref
   , renderParseFailure
+  , stdNaturalLiteral
   , templateLiteral
   , testStringTemplate
   )
@@ -129,6 +129,7 @@ import StringInterpolation.Matching
   , enumerateDeclarativeMatcherSelections
   )
 import Numeric (showHex)
+import Numeric.Natural (Natural)
 import Hedgehog qualified as H
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -1155,12 +1156,12 @@ regressionTests = do
     "_this 2"
     (FunctionApplication
       (IdentifierReference (SimpleIdentifierString "_this"))
-      (EllipsisNatural 2))
+      (natural 2))
   assert "contextual depth renders as an ordinary application"
     ( renderSourceExpression
         (FunctionApplication
           (IdentifierReference (SimpleIdentifierString "_this"))
-          (EllipsisNatural 2))
+          (ref "2"))
         == "_this 2"
     )
   assertAstOutput "function arrows associate right"
@@ -1357,8 +1358,9 @@ regressionTests = do
     ])
   assert "a category hole uses its declared type implementation" $ case
       categoryHole of
-    Right (AtlasMap [_, _, Fun (EllipsisNatural 7), final]) ->
-      final == FunctionApplication (ref "take") (ref "Infinity")
+    Right (AtlasMap [_, _, Fun captured, final]) ->
+      captured == natural 7
+        && final == FunctionApplication (ref "take") (ref "Infinity")
     _ -> False
   typedCapture <- parseSource (unlines
     [ "(Capture := Datra.Expr"
@@ -2599,14 +2601,14 @@ propNaturalMapParsing = H.property $ do
   values <- H.forAll
     (Gen.list (Range.linear 0 40) (Gen.integral (Range.linear 0 100000)))
   let source = "(" <> joinWith "; " (map show values) <> ")"
-      expected = normalizeExpression (AtlasMap (map EllipsisNatural values))
+      expected = normalizeExpression (AtlasMap (map natural values))
   parsed <- H.evalIO (parseSource ("(" <> source <> "\n)"))
   parsed H.=== Right expected
 
 genExpression :: H.Gen Expression
 genExpression =
   Gen.recursive Gen.choice
-    [ EllipsisNatural <$> Gen.integral (Range.linear 0 1000)
+    [ natural <$> Gen.integral (Range.linear 0 1000)
     , pure EllipsisLiteral
     , ref <$> Gen.element ["nothing", "true", "false", "Nat", "Int", "Str", "IdenStr", "Bool", "AST", "Range", "ValuedRange"]
     , IdentifierReference <$> genIdentifierString
@@ -2724,7 +2726,8 @@ assertLocatedParse = do
     Right
         (Located
           (SourceSpan source start end)
-          (AtlasMap [EllipsisNatural 1, EllipsisNatural 2])) ->
+          (AtlasMap [first, second]))
+        | first == natural 1 && second == natural 2 ->
       assert
         "located parsing uses an in-memory source span"
         ( source == testSourceName
@@ -2751,34 +2754,34 @@ assertAstSyntax = do
     )
   assert "sequential and expansion symbols construct canonical AST nodes"
     ( renderExpression
-        ((natural 1 <:> natural 2) <+> (natural 3 <:> natural 4))
-        == "(<+> (<:> 1 2) (<:> 3 4))"
+        ((ref "a" <:> ref "b") <+> (ref "c" <:> ref "d"))
+        == "(<+> (<:> (ref $a) (ref $b)) (<:> (ref $c) (ref $d)))"
     )
   assert "empty and unary AST products normalize structurally"
-    ( renderExpression (AtlasMap [natural 1]) == "1"
-      && renderExpression (MapExpansion (AtlasMap []) (natural 1)) == "1"
-      && renderExpression (MapExpansion (natural 1) (AtlasMap [])) == "1"
+    ( renderExpression (AtlasMap [ref "a"]) == "(ref $a)"
+      && renderExpression (MapExpansion (AtlasMap []) (ref "a")) == "(ref $a)"
+      && renderExpression (MapExpansion (ref "a") (AtlasMap [])) == "(ref $a)"
     )
   assert "range, arithmetic, concatenation, and access symbols construct ASTs"
     ( renderExpression
-        ( ((natural 1 AST.+ natural 2 AST.* natural 3) <..> (...))
-            <.> ((natural 4 ..+) <@> (natural 5 ..-))
+        ( ((ref "a" AST.+ ref "b" AST.* ref "c") <..> (...))
+            <.> ((ref "d" ..+) <@> (ref "e" ..-))
         )
-        == "(<.> (<..> (+ 1 (* 2 3)) ...) (<@> (..+ 4) (..- 5)))"
+        == "(<.> (<..> (+ (ref $a) (* (ref $b) (ref $c))) ...) (<@> (..+ (ref $d)) (..- (ref $e))))"
     )
   assert "the specification symbol constructs its canonical AST node"
     ( renderExpression
-        (((natural 2 <..> natural 5) ~> ref "Nat"))
-        == "(~> (<..> 2 5) (ref $Nat))"
+        (((ref "a" <..> ref "b") ~> ref "Nat"))
+        == "(~> (<..> (ref $a) (ref $b)) (ref $Nat))"
     )
   assertEqual
     "bounded from calls retain their checked captures"
-    "(apply-func (ref $'from) (<:> 2 5))"
-    (renderExpression (fromTo 2 5))
+    "(apply-func (ref $'from) (<:> (ref $a) (ref $b)))"
+    (renderExpression (rangeCall "from" (ref "a") (UpperBound (ref "b"))))
   assertEqual
     "directional from calls retain the private direction type"
-    "(apply-func (ref $'from) (<:> 2 $up))"
-    (renderExpression (fromUpwards 2))
+    "(apply-func (ref $'from) (<:> (ref $a) $up))"
+    (renderExpression (rangeCall "from" (ref "a") Upwards))
   assert "library types render as identifier references"
     (renderExpression (ref "Nat") == "(ref $Nat)")
 
@@ -2868,6 +2871,9 @@ generatedDeclaration = DependentDeclaration
 
 datraRef :: [String] -> Expression
 datraRef = foldl scopeAccess (ref "Datra")
+
+natural :: Natural -> Expression
+natural = stdNaturalLiteral
 
 integer :: Integer -> Expression
 integer value

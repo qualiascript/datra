@@ -74,7 +74,6 @@ renderLoweredExpression =
   renderString . layoutCompact . prettyExpression
 
 prettyExpression :: Expression -> Doc annotation
-prettyExpression (EllipsisNatural value) = pretty value
 prettyExpression EllipsisLiteral = pretty ellipsisSymbol
 prettyExpression Skip = pretty skipSourceSymbol
 prettyExpression (StringTemplate body) = case staticStringTemplate body of

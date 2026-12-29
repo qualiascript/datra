@@ -28,7 +28,7 @@ import DatraLanguage.AST
   , constructDependentArgument
   , literalIdentifierExpression
   )
-import DatraLanguage.AST.Syntax (asciiString)
+import DatraLanguage.AST.Syntax (asciiString, natural)
 import DatraLanguage.SlotIndex (zeroSlot)
 import DatraOrdinal (finiteOrdinal)
 import DatraTypes
@@ -639,8 +639,8 @@ ref = IdentifierReference . SimpleIdentifierString
 
 nat :: Integer -> Expression
 nat n
-  | n >= 0 = EllipsisNatural (fromIntegral n)
-  | otherwise = Minus (EllipsisNatural (fromIntegral (negate n)))
+  | n >= 0 = natural (fromIntegral n)
+  | otherwise = Minus (natural (fromIntegral (negate n)))
 
 str :: String -> Expression
 str = asciiString

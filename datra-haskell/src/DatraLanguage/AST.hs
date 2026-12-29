@@ -49,6 +49,9 @@ module DatraLanguage.AST
   , binaryExpressionOperators
   , applyBinaryExpressionOperator
   , infixExpressionParts
+  , qualifyDeclarationBranch
+  , parseNaturalLiteralExpression
+  , staticNaturalLiteral
   , literalIdentifierExpression
   , identifierExpressionExpression
   , identifierExpressionFromExpression
@@ -62,11 +65,12 @@ module DatraLanguage.AST
 import Data.Functor.Identity (Identity (..))
 import Data.Functor.Const (Const (..))
 import Data.List.NonEmpty (NonEmpty (..))
-import DatraLanguage.SlotIndex (slotFromNatural)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST.Internal
 import DatraLanguage.AST.Operator (Operator (..))
+import DatraLanguage.Identifier (canonicalNaturalValue)
 import DatraLanguage.IdentifierExpression
+import DatraLanguage.SlotIndex (zeroSlot)
 import DatraLanguage.StringTemplate
   ( StringTemplateBody (..)
   , StringTemplateInterpolation (..)
@@ -79,7 +83,9 @@ import DatraLanguage.StringTemplate
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
   , nonEmptyFromText
+  , nonEmptyStringToText
   )
+import Numeric.Natural (Natural)
 
 dependentDeclarationIsLet :: DependentDeclaration head implementation -> Bool
 dependentDeclarationIsLet =
@@ -313,8 +319,6 @@ applyBinaryExpressionOperator operator left right = case operator of
   DeclarationProviderOperator -> Just $
     case qualifyDeclarationBranch (CallerProvider left) right of
       Just selected -> selected
-      Nothing | EllipsisNatural depth <- right
-        , Just selected <- qualifyDeclarationBranch (EnclosingProvider (slotFromNatural depth)) left -> selected
       Nothing -> SurfaceExpression (ProviderQualifiedExpression left right)
   AccessOperator -> Just (MapAccess left right)
   SpecificationOperator -> Just (MapSpecification left right)
@@ -363,6 +367,45 @@ qualifyDeclarationBranch provider (DeclarationBranchApplication reference captur
   | Nothing <- declarationReferenceProvider reference =
       Just (DeclarationBranchApplication reference { declarationReferenceProvider = Just provider } captures)
 qualifyDeclarationBranch _ _ = Nothing
+
+-- | Stdlib-independent AST form for a natural literal via the host parser.
+parseNaturalLiteralExpression :: Natural -> Expression
+parseNaturalLiteralExpression value =
+  FunctionApplication
+    (ScopedExpression
+      (IdentifierReference (SimpleIdentifierString "Datra"))
+      (IdentifierReference (SimpleIdentifierString "parse_natural_body")))
+    (stringLiteralExpression (nonEmptyFromText (show value)))
+
+-- | Recognize a statically written natural literal in either host
+-- (@Datra.parse_natural_body "n"@) or standard-library
+-- (@Datra.NaturalLiteral@) rewritten AST form.
+staticNaturalLiteral :: Expression -> Maybe Natural
+staticNaturalLiteral expression = case expression of
+  FunctionApplication
+    (ScopedExpression
+      (IdentifierReference (SimpleIdentifierString "Datra"))
+      (IdentifierReference (SimpleIdentifierString "parse_natural_body")))
+    arg -> staticDecimal arg
+  DeclarationBranchApplication
+    (DeclarationBranchReference
+      (IdentifierExpressionBody (StringTemplate headBody))
+      branch
+      _)
+    [arg]
+    | branch == zeroSlot
+    , stringTemplateBodySegments headBody ==
+        [TemplateInterpolation
+          (ScopedExpression
+            (IdentifierReference (SimpleIdentifierString "Datra"))
+            (IdentifierReference (SimpleIdentifierString "NaturalLiteral")))] ->
+        staticDecimal arg
+  _ -> Nothing
+  where
+    staticDecimal (StringTemplate body)
+      | Just (Just literal) <- staticStringTemplate body =
+          canonicalNaturalValue (nonEmptyStringToText literal)
+    staticDecimal _ = Nothing
 
 stringLiteralExpression :: Maybe NonEmptyDatraString -> Expression
 stringLiteralExpression = StringTemplate . stringLiteralTemplate

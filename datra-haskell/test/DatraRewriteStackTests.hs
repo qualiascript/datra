@@ -30,6 +30,7 @@ import DatraLanguage.AST
   , expressionChildren
   , literalIdentifierExpression
   , normalizeExpression
+  , staticNaturalLiteral
   , staticStringTemplate
   )
 import DatraLanguage.AST.Surface
@@ -926,8 +927,8 @@ testActualCaptureChildEffects = mapM_ assertTarget
                 assertEqual "the outer declaration remains selected"
                   expectedDescriptor actualDescriptor
                 case actualYielded of
-                  DeclarationBranchApplication _
-                      [EllipsisNatural 1] -> pure ()
+                  DeclarationBranchApplication _ [arg]
+                    | staticNaturalLiteral arg == Just 1 -> pure ()
                   _ -> assertFailure
                     ("the actual captured child, not " <> target
                       <> ", failed to select its local declaration: "
@@ -1092,9 +1093,9 @@ testHeldOperandMatch = do
             naturalTypeValue
         | expressionValue == ref "unlock" =
             requireName selected "unlock" >> naturalTypeValue
-        | otherwise = case expressionValue of
-            EllipsisNatural value -> Right (naturalValue value)
-            _ -> naturalTypeValue
+        | otherwise = case staticNaturalLiteral expressionValue of
+            Just value -> Right (naturalValue value)
+            Nothing -> naturalTypeValue
       requireName selected name = case publishedLiteralDeclaration name selected of
         Just _ -> Right ()
         Nothing -> Left (UnknownIdentifier name)
@@ -1117,8 +1118,9 @@ testAcceptedApplicationBeforeLineBreak = do
       source = unresolvedSequence
         (UnresolvedApplication [ref "use", natural 2, ref "end", trailing])
         ((LineSeparator, UnresolvedApplication [ref "after", natural 3]) :| [])
-      evaluate _ (EllipsisNatural value) = Right (naturalValue value)
-      evaluate _ _ = naturalTypeValue
+      evaluate _ expr = case staticNaturalLiteral expr of
+        Just value -> Right (naturalValue value)
+        Nothing -> naturalTypeValue
   actual <- rewriteApplicationOperand evaluate source
   assertEqual "the continuation applies the trailing argument on the first line only"
     (AtlasMap
@@ -1491,7 +1493,7 @@ testHostSyntaxCapturesRemainStructural = do
     rewrittenDouble
   where
     directBlockCapture expressionValue = case expressionValue of
-      MapSpecification (EllipsisNatural 7) (DependentArgument name _)
+      MapSpecification (IdentifierReference (SimpleIdentifierString "7")) (DependentArgument name _)
         | testStaticHeadName name == Just (SimpleIdentifierString "x") ->
             True
       _ -> False
@@ -1691,7 +1693,7 @@ testProviderQualifiedContextualDepth = do
       scope = extendDependentDeclarations [host] contextual
       testDepth role expected = do
         let source = ProviderQualifiedExpression (ref "Datra")
-              (UnresolvedApplication [ref "do", ref "yield", contextualAccessAt role 1])
+              (UnresolvedApplication [ref "do", ref "yield", contextualAccessAt role (nextSlot zeroSlot)])
         rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope source)
         decoded <- expectRight (parseDatraAstLocatedWithSourceName "provider-depth.ast"
           (renderExpression rewritten))
@@ -3647,14 +3649,16 @@ testComparisonOperandsEvaluatedAndWoken = do
     (rewriteStandaloneSyntax syntaxEvaluator baseScope
       (UnresolvedApplication [ref "expect_true", groupSyntax (Equality (natural 0) (natural 0))]))
   case matched of
-    DeclarationBranchApplication _ [Equality (EllipsisNatural 0) (EllipsisNatural 0)] -> pure ()
+    DeclarationBranchApplication _ [Equality lhs rhs]
+      | staticNaturalLiteral lhs == Just 0 && staticNaturalLiteral rhs == Just 0 -> pure ()
     other -> assertFailure ("expected concrete 0 == 0 to satisfy TrueOnly, got: " <> show other)
   refuted <- either (fail . show) pure
     (rewriteStandaloneSyntax syntaxEvaluator baseScope
       (UnresolvedApplication [ref "expect_true", groupSyntax (Equality (natural 0) (natural 1))]))
   case refuted of
-    FunctionApplication (IdentifierReference (SimpleIdentifierString "expect_true")) (Equality (EllipsisNatural 0) (EllipsisNatural 1)) ->
-      pure ()
+    FunctionApplication (IdentifierReference (SimpleIdentifierString "expect_true")) (Equality lhs rhs)
+      | staticNaturalLiteral lhs == Just 0 && staticNaturalLiteral rhs == Just 1 ->
+          pure ()
     other -> assertFailure ("expected concrete 0 == 1 to be refuted by TrueOnly and fall back to FunctionApplication, got: " <> show other)
 
   -- 2. Ill-typed comparison operand (`0 < "nope"`) is no longer masked as `Bool`;
@@ -3669,8 +3673,9 @@ testComparisonOperandsEvaluatedAndWoken = do
     (rewriteStandaloneSyntax syntaxEvaluator boolScope
       (UnresolvedApplication [ref "expect_bool", groupSyntax (LessThan (natural 0) (asciiString "nope"))]))
   case badCmp of
-    FunctionApplication (IdentifierReference (SimpleIdentifierString "expect_bool")) (LessThan (EllipsisNatural 0) _) ->
-      pure ()
+    FunctionApplication (IdentifierReference (SimpleIdentifierString "expect_bool")) (LessThan lhs _)
+      | staticNaturalLiteral lhs == Just 0 ->
+          pure ()
     other -> assertFailure ("expected ill-typed 0 < \"nope\" not to match Bool rule, got: " <> show other)
 
   -- 3. Forward-blocked comparison `missing_let == 0` suspends on UnknownIdentifier
@@ -3685,8 +3690,9 @@ testComparisonOperandsEvaluatedAndWoken = do
   woken <- either (fail . show) pure
     (rewriteStandaloneSyntax syntaxEvaluator baseScope blockExpr)
   case woken of
-    AtlasMap [DeclarationBranchApplication _ [Equality (IdentifierReference (SimpleIdentifierString "missing_let")) (EllipsisNatural 0)], _] ->
-      pure ()
+    AtlasMap [DeclarationBranchApplication _ [Equality (IdentifierReference (SimpleIdentifierString "missing_let")) rhs], _]
+      | staticNaturalLiteral rhs == Just 0 ->
+          pure ()
     other -> assertFailure ("expected forward-blocked comparison to wake on later let, got: " <> show other)
 
 testMutualLetWildcardHeadResolutionAndOverlap :: IO ()
@@ -3751,7 +3757,8 @@ testMutualLetWildcardHeadResolutionAndOverlap = do
     rewritten7 <- either (fail . show) pure
       (rewriteStandaloneSyntax syntaxEvaluator sc (natural 7))
     case rewritten7 of
-      DeclarationBranchApplication _ [EllipsisNatural 7] -> pure ()
+      DeclarationBranchApplication _ [arg]
+        | staticNaturalLiteral arg == Just 7 -> pure ()
       other -> assertFailure (label <> ": expected wildcard Nat rule to match 7, got: " <> show other))
     [("unchecked", uncheckedNatScope), ("admitted", admittedNatScope)]
 
@@ -3800,7 +3807,8 @@ testMutualLetWildcardHeadResolutionAndOverlap = do
   woken <- either (fail . show) pure
     (rewriteStandaloneSyntax syntaxEvaluator hostScope wakeBlock)
   case woken of
-    AtlasMap [_, DeclarationBranchApplication _ [EllipsisNatural 7], _] -> pure ()
+    AtlasMap [_, DeclarationBranchApplication _ [arg], _]
+      | staticNaturalLiteral arg == Just 7 -> pure ()
     other -> assertFailure
       ("expected rule blocked on Missing to wake on later let Missing, got: " <> show other)
 

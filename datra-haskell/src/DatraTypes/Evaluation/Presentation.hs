@@ -10,8 +10,7 @@ module Evaluation.Presentation
 
 import Control.Applicative ((<|>))
 import DatraLanguage.AST
-  ( Expression (AtlasMap, DeclarationExpression, EllipsisNatural, FunctionTypeExpression
-      , IdentifierExpression, IdentifierReference, Minus, Skip)
+  ( Expression (AtlasMap, DeclarationExpression, IdentifierExpression, IdentifierReference, Minus, Skip)
   , SimpleIdentifierString (..)
   )
 import DatraLanguage.AST.Source (renderSourceExpression)
@@ -45,18 +44,16 @@ presentValueWith resolveInScope tryPositiveOperand value =
     intrinsicPresentation target = case exactValueForm target of
       Just (ExplicitForm explicitValue@(EvaluatedExplicit _ NaturalOrigin _))
         | Just n <- naturalAtOrdinal (snd (explicitOrdinal explicitValue)) ->
-            Just (ASTPresentation (EllipsisNatural n))
-      Just (IntegerForm n) | n < 0 ->
-        Just (ASTPresentation (Minus (EllipsisNatural (fromInteger (negate n)))))
+            Just (IntegerPresentation (toInteger n))
+      Just (IntegerForm n) -> Just (IntegerPresentation n)
       Just (NonEmptyStringForm text) -> Just (ASTPresentation (stringToSourceLiteral text))
       Just (IdentifierExpressionForm text) -> Just (ASTPresentation (IdentifierExpression (stringToSourceLiteral text)))
       Just (SkipForm _) -> Just (ASTPresentation Skip)
       Just (DeclarationExpressionForm decl) -> Just (ASTPresentation (DeclarationExpression decl))
       Just (FunctionForm fn) | not (functionIsValue fn) ->
-        ASTPresentation <$>
-          (FunctionTypeExpression
-            <$> (presentationExpression <$> presentSub (functionDomain fn))
-            <*> (presentationExpression <$> presentSub (functionCodomain fn)))
+        FunctionTypePresentation
+          <$> presentSub (functionDomain fn)
+          <*> presentSub (functionCodomain fn)
       Just (SequentialMapForm [])
         | MapSemantics pages [] <- interpretedSemantics target
         , isEmptyPages pages
@@ -67,19 +64,40 @@ presentValueWith resolveInScope tryPositiveOperand value =
 selectValuePresentation :: InterpretedValue -> Either InterpretingError ValuePresentation
 selectValuePresentation = presentValueWith (const Nothing) (const Nothing)
 
-presentationExpression :: ValuePresentation -> Expression
-presentationExpression (DeclarationPresentation name) = IdentifierReference name
-presentationExpression (ASTPresentation expr) = expr
-
 negateValuePresentation :: ValuePresentation -> ValuePresentation
-negateValuePresentation (DeclarationPresentation name) = ASTPresentation (Minus (IdentifierReference name))
-negateValuePresentation (ASTPresentation (Minus (IdentifierReference name))) = DeclarationPresentation name
+negateValuePresentation (IntegerPresentation n) = IntegerPresentation (negate n)
+negateValuePresentation (NegatedPresentation inner) = inner
 negateValuePresentation (ASTPresentation (Minus inner)) = ASTPresentation inner
-negateValuePresentation (ASTPresentation expr) = ASTPresentation (Minus expr)
+negateValuePresentation other = NegatedPresentation other
 
 renderValuePresentation :: ValuePresentation -> String
 renderValuePresentation (DeclarationPresentation (SimpleIdentifierString name)) = name
+renderValuePresentation (IntegerPresentation n) = show n
+renderValuePresentation (NegatedPresentation inner) = "-" <> renderNegatedOperand inner
+renderValuePresentation (FunctionTypePresentation domain codomain) =
+  renderDomainOperand domain <> " -> " <> renderCodomainOperand codomain
 renderValuePresentation (ASTPresentation expr) = renderSourceExpression expr
+
+renderNegatedOperand :: ValuePresentation -> String
+renderNegatedOperand presentation = case presentation of
+  DeclarationPresentation (SimpleIdentifierString name) -> name
+  IntegerPresentation n | n >= 0 -> show n
+  ASTPresentation (IdentifierReference (SimpleIdentifierString name)) -> name
+  ASTPresentation (AtlasMap []) -> "()"
+  _ -> "(" <> renderValuePresentation presentation <> ")"
+
+renderDomainOperand :: ValuePresentation -> String
+renderDomainOperand presentation = case presentation of
+  FunctionTypePresentation {} -> "(" <> renderValuePresentation presentation <> ")"
+  NegatedPresentation {} -> "(" <> renderValuePresentation presentation <> ")"
+  IntegerPresentation n | n < 0 -> "(" <> show n <> ")"
+  _ -> renderValuePresentation presentation
+
+renderCodomainOperand :: ValuePresentation -> String
+renderCodomainOperand presentation = case presentation of
+  NegatedPresentation {} -> "(" <> renderValuePresentation presentation <> ")"
+  IntegerPresentation n | n < 0 -> "(" <> show n <> ")"
+  _ -> renderValuePresentation presentation
 
 canonicalValueText :: InterpretedValue -> Either InterpretingError String
 canonicalValueText = fmap renderValuePresentation . selectValuePresentation
