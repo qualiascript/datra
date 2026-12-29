@@ -2,56 +2,57 @@
 -- evaluation, and AST-category capture.
 module DatraLanguage.DependentDeclaration
   ( DependentDeclaration (..)
+  , DependentDeclarationBody (..)
   , DependentDeclarationBranch
   , DeclarationModifier (..)
+  , BlockDeclarationValidation (..)
   , dependentDeclarationIsLet
   , dependentDeclarationIsDefinition
   , dependentDeclarationIsRule
   , dependentDeclaration
+  , validateBlockDeclaration
+  , dependentDeclarationIsValidInBlock
   , dependentDeclarationBranches
   , dependentDeclarationHeadBranches
   , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate
-  , dependentDeclarationBranchSimpleIdentifier
   , identifierExpressionBranches
   , literalTemplateBranches
   , dependentDeclarationCandidate
   , addDeclarationModifier
   , invalidDependentDeclarationModifiers
-  , dependentDeclarationNameExpression
-  , dependentDeclarationWithImplementation
   ) where
 
-import DatraLanguage.AST
-import DatraLanguage.ConcreteSyntax (sourceSpace)
-import DatraLanguage.SlotIndex (indexedSlots)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromJust, mapMaybe)
+import Data.Maybe (isJust, mapMaybe)
+import DatraLanguage.AST
+import DatraLanguage.ConcreteSyntax (sourceSpaceByte)
+import DatraLanguage.SlotIndex (indexedSlots)
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
+  , fromByte
   , nonEmptyFromText
-  , nonEmptyStringToText
   )
 
 -- | One alternative of a dependent declaration head. The constructor remains
 -- private so the owner, ordinal, and total branch template can only be created
 -- together by 'dependentDeclarationBranches'.
 data DependentDeclarationBranch = DependentDeclarationBranch
-  (IdentifierExpression Expression)
+  Expression
   !BranchIndex
   (NonEmpty (StringTemplateInterpolation Expression))
   deriving (Eq, Show)
 
 dependentDeclarationBranches
-  :: DependentDeclaration Expression Expression
+  :: DependentDeclaration Expression
   -> [DependentDeclarationBranch]
 dependentDeclarationBranches = dependentDeclarationHeadBranches
   . dependentDeclarationHead
 
 dependentDeclarationHeadBranches
-  :: IdentifierExpression Expression
+  :: Expression
   -> [DependentDeclarationBranch]
 dependentDeclarationHeadBranches headExpression =
   [ DependentDeclarationBranch headExpression idx template
@@ -60,7 +61,7 @@ dependentDeclarationHeadBranches headExpression =
 
 dependentDeclarationBranchHead
   :: DependentDeclarationBranch
-  -> IdentifierExpression Expression
+  -> Expression
 dependentDeclarationBranchHead
     (DependentDeclarationBranch headExpression _ _) =
   headExpression
@@ -76,40 +77,33 @@ dependentDeclarationBranchTemplate
 dependentDeclarationBranchTemplate
     (DependentDeclarationBranch _ _ template) = template
 
-dependentDeclarationBranchSimpleIdentifier
-  :: DependentDeclarationBranch
-  -> Maybe SimpleIdentifierString
-dependentDeclarationBranchSimpleIdentifier branch =
-  case dependentDeclarationBranchHead branch of
-    IdentifierExpressionBody (StringTemplate body) ->
-      SimpleIdentifierString . nonEmptyStringToText <$> (staticStringTemplate body >>= id)
-    _ -> Nothing
-
 identifierExpressionBranches
-  :: IdentifierExpression Expression
+  :: Expression
   -> [NonEmpty (StringTemplateInterpolation Expression)]
-identifierExpressionBranches identifier = case identifier of
-  IdentifierExpressionBody body ->
-    mapMaybe (NonEmpty.nonEmpty . coalesceLiterals) (identifierBranches body)
+identifierExpressionBranches =
+  mapMaybe (NonEmpty.nonEmpty . coalesceLiterals) . identifierBranches
   where
     identifierBranches (LiteralTemplate part) =
       templatePartBranches part
-    identifierBranches (AtlasMap members) = identifierSequence members
     identifierBranches (EitherType left right) =
       identifierBranches left <> identifierBranches right
     identifierBranches (OptionalType present) =
       identifierBranches present <> [[]]
     identifierBranches (StringTemplate body) =
       [stringTemplateBodySegments body]
-    identifierBranches identifierValue@(IdentifierExpression expressionValue) =
-      case expressionValue of
-        StringTemplate body
-          | Just (Just literal) <- staticStringTemplate body -> [[TemplateLiteral literal]]
-        _ -> [[TemplateInterpolation identifierValue]]
+    identifierBranches (IdentifierExpression inner)
+      | isStructuralHead inner = identifierBranches inner
+      | otherwise = [[TemplateInterpolation (IdentifierExpression inner)]]
     identifierBranches expressionValue =
       [[TemplateInterpolation expressionValue]]
 
-    identifierSequence = joinBranchSequences . map identifierBranches
+    isStructuralHead expr = case expr of
+      LiteralTemplate {} -> True
+      StringTemplate {} -> True
+      EitherType {} -> True
+      OptionalType {} -> True
+      IdentifierExpression {} -> True
+      _ -> False
 
 literalTemplateBranches
   :: LiteralTemplatePart Expression
@@ -133,7 +127,7 @@ templatePartBranches part = case part of
     templatePartBranches present <> [[]]
 
 sourceSpaceDatra :: NonEmptyDatraString
-sourceSpaceDatra = fromJust (nonEmptyFromText sourceSpace)
+sourceSpaceDatra = fromByte sourceSpaceByte
 
 joinBranchSequences
   :: [[[StringTemplateInterpolation Expression]]]
@@ -159,21 +153,39 @@ coalesceLiterals = foldr prepend []
       TemplateLiteral (prefix <> suffix) : rest
     prepend segment rest = segment : rest
 
--- A declaration is an inferred assignment in block position. Identifier
--- annotations and dependent arguments remain expressions until an explicit
--- assignment gives them a value.
-dependentDeclaration :: Expression -> Maybe (DependentDeclaration Expression Expression)
-dependentDeclaration = declaration
-  where
-    declaration (DeclarationExpression semantic) = Just semantic
-    declaration
-        (MapSpecification given (DependentArgument name Nothing)) =
-      Just (makeDeclaration name given)
-    declaration _ = Nothing
+-- | Recognize any syntactic 'DeclarationExpression' (including type-only and
+-- typed-value forms) so modifier syntax rules can attach modifiers before
+-- block-level validation runs.
+dependentDeclaration :: Expression -> Maybe (DependentDeclaration Expression)
+dependentDeclaration (DeclarationExpression semantic) = Just semantic
+dependentDeclaration _ = Nothing
 
-    makeDeclaration headValue implementation =
-      DependentDeclaration
-        headValue [] implementation
+-- | Result of validating a declaration at a block admission boundary.
+data BlockDeclarationValidation
+  = ValidBlockDeclaration
+  | BlockDeclarationInvalidModifiers ![DeclarationModifier] ![DeclarationModifier]
+  | BlockDeclarationNotAdmitted
+  deriving (Eq, Show)
+
+-- | Single block-admission validity authority: requires canonical modifier
+-- order/uniqueness, a provided value ('DeclaredValue' or 'DeclaredTypedValue'),
+-- and 'DeclarationDef' whenever a type annotation is present.
+validateBlockDeclaration
+  :: DependentDeclaration expr
+  -> BlockDeclarationValidation
+validateBlockDeclaration declaration
+  | Just (written, canonical) <- invalidDependentDeclarationModifiers declaration =
+      BlockDeclarationInvalidModifiers written canonical
+  | otherwise = case dependentDeclarationBody declaration of
+      DeclaredValue _ -> ValidBlockDeclaration
+      DeclaredTypedValue _ _
+        | dependentDeclarationIsDefinition declaration -> ValidBlockDeclaration
+        | otherwise -> BlockDeclarationNotAdmitted
+      DeclaredType _ -> BlockDeclarationNotAdmitted
+
+dependentDeclarationIsValidInBlock :: DependentDeclaration expr -> Bool
+dependentDeclarationIsValidInBlock declaration =
+  validateBlockDeclaration declaration == ValidBlockDeclaration
 
 -- | Record one modifier in the right-to-left order in which syntax expansion
 -- applies it. Invalid order and repetition remain representable until the
@@ -181,15 +193,15 @@ dependentDeclaration = declaration
 -- the written and canonical orders.
 addDeclarationModifier
   :: DeclarationModifier
-  -> DependentDeclaration head implementation
-  -> DependentDeclaration head implementation
+  -> DependentDeclaration expr
+  -> DependentDeclaration expr
 addDeclarationModifier modifier declaration =
   withModifierApplications
     (dependentDeclarationModifierApplications declaration <> [modifier])
     declaration
 
 invalidDependentDeclarationModifiers
-  :: DependentDeclaration head implementation
+  :: DependentDeclaration expr
   -> Maybe ([DeclarationModifier], [DeclarationModifier])
 invalidDependentDeclarationModifiers declaration
   | dependentDeclarationIsValid declaration = Nothing
@@ -202,23 +214,10 @@ invalidDependentDeclarationModifiers declaration
 
 withModifierApplications
   :: [DeclarationModifier]
-  -> DependentDeclaration head implementation
-  -> DependentDeclaration head implementation
+  -> DependentDeclaration expr
+  -> DependentDeclaration expr
 withModifierApplications applications declaration = declaration
   { dependentDeclarationModifierApplications = applications }
 
 dependentDeclarationCandidate :: Expression -> Bool
-dependentDeclarationCandidate = maybe False (const True) . dependentDeclaration
-
-dependentDeclarationNameExpression
-  :: DependentDeclaration Expression implementation
-  -> Expression
-dependentDeclarationNameExpression declaration =
-  identifierExpressionExpression (dependentDeclarationHead declaration)
-
-dependentDeclarationWithImplementation
-  :: replacement
-  -> DependentDeclaration head implementation
-  -> DependentDeclaration head replacement
-dependentDeclarationWithImplementation implementation declaration = declaration
-  { dependentDeclarationImplementation = implementation }
+dependentDeclarationCandidate = isJust . dependentDeclaration

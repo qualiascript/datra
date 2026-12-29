@@ -4,7 +4,9 @@
 -- Internal to 'StringInterpolation.Matching': knows nothing about 'SyntaxNode'
 -- layout, prefix enumeration, or cursor backtracking.
 module StringInterpolation.Matching.Pattern
-  ( MatcherPart (..)
+  ( SyntaxLexeme (..)
+  , PatternToken (..)
+  , MatcherPart (..)
   , DeclarativeMatcher
   , CompiledStep (..)
   , CompiledPattern (..)
@@ -24,21 +26,65 @@ import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
+  , staticLiteralIdentifier
   )
 import DatraLanguage.AST.Surface (SequenceSeparator (..))
 import DatraLanguage.ConcreteSyntax
-  ( PatternToken (..)
-  , SyntaxLexeme (..)
-  , tokenizePatternLiteral
+  ( StructuralDelimiter
+  , delimiterFromCharacter
+  , semicolonCharacter
+  , sourceLineFeedCharacter
+  , sourceSpaceCharacter
   )
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
-  , dependentDeclarationBranchSimpleIdentifier
+  , dependentDeclarationBranchHead
   , dependentDeclarationBranchTemplate
+  )
+import DatraLanguage.Identifier
+  ( isIdentifierCharacter
+  , isSymbolicSourceCharacter
   )
 import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import StringInterpolation (DeclarativeCapture (..))
+
+-- | Lexical atoms shared between syntax template literals and parsed AST phrases.
+data SyntaxLexeme
+  = LexemeWord !String
+  | LexemeSymbol !String
+  | LexemeDelimiter !StructuralDelimiter
+  deriving (Eq, Show)
+
+-- | Tokens produced by lexing a syntax-template literal fragment. By
+-- construction, a pattern token can never represent an opaque AST leaf.
+data PatternToken
+  = PatLexeme !SyntaxLexeme
+  | PatSpace
+  | PatBreak
+  deriving (Eq, Show)
+
+-- | Tokenize a literal pattern fragment using the concrete lexical partition
+-- shared with the parser. Returns 'Nothing' if the fragment contains a
+-- character outside the matchable lexical vocabulary.
+tokenizePatternLiteral :: String -> Maybe [PatternToken]
+tokenizePatternLiteral [] = Just []
+tokenizePatternLiteral (character : rest)
+  | character == sourceSpaceCharacter =
+      (PatSpace :) <$> tokenizePatternLiteral rest
+  | character == sourceLineFeedCharacter =
+      (PatBreak :) <$> tokenizePatternLiteral rest
+  | Just delimiter <- delimiterFromCharacter character =
+      (PatLexeme (LexemeDelimiter delimiter) :) <$> tokenizePatternLiteral rest
+  | character == semicolonCharacter =
+      (PatLexeme (LexemeSymbol [semicolonCharacter]) :) <$> tokenizePatternLiteral rest
+  | isIdentifierCharacter character =
+      let (wordRest, remaining) = span isIdentifierCharacter rest
+      in (PatLexeme (LexemeWord (character : wordRest)) :) <$> tokenizePatternLiteral remaining
+  | isSymbolicSourceCharacter character =
+      let (symRest, remaining) = span isSymbolicSourceCharacter rest
+      in (PatLexeme (LexemeSymbol (character : symRest)) :) <$> tokenizePatternLiteral remaining
+  | otherwise = Nothing
 
 -- | Input fragment for 'compileLiteralMatcher'.
 data MatcherPart capture
@@ -69,7 +115,7 @@ compileDeclarationBranchMatcher
   :: DependentDeclarationBranch
   -> DeclarativeMatcher DeclarativeCapture
 compileDeclarationBranchMatcher branch =
-  case dependentDeclarationBranchSimpleIdentifier branch of
+  case staticLiteralIdentifier (dependentDeclarationBranchHead branch) of
     Just name ->
       compileIdentifierApplicationMatcher name AnyExpressionCapture
     Nothing ->
@@ -93,7 +139,7 @@ compileIdentifierApplicationMatcher
   -> capture
   -> DeclarativeMatcher capture
 compileIdentifierApplicationMatcher (SimpleIdentifierString name) capture =
-  DeclarativeMatcher $ case tokenizePatternLiteral name of
+  DeclarativeMatcher $ case tokenizePatternLiteral (nonEmptyStringToText name) of
     Just tokens | Just nonEmptyTokens <- NonEmpty.nonEmpty tokens ->
       StructuredPattern
         ( StepTokens nonEmptyTokens

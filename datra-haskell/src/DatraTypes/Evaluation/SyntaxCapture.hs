@@ -10,9 +10,10 @@ module Evaluation.SyntaxCapture
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraLanguage.AST
-  ( Expression
+  ( DependentDeclaration (dependentDeclarationModifierApplications)
+  , Expression
       ( AtlasMap
-      , DependentArgument
+      , DeclarationExpression
       , IdentifierExpression
       , IdentifierReference
       , MapConcatenation
@@ -114,7 +115,8 @@ captureSyntaxCategory category captured = case category of
   where
     dependentArgument value = case value of
       IdentifierReference {} -> Just value
-      DependentArgument {} -> Just value
+      DeclarationExpression declaration
+        | null (dependentDeclarationModifierApplications declaration) -> Just value
       OptionalType inner -> OptionalType <$> dependentArgument inner
       _ -> Nothing
     identifierExpression value = case value of

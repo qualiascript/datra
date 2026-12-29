@@ -11,16 +11,11 @@ module Evaluation.FunctionArguments
   , selectFunctionCandidate
   ) where
 
-import Control.Applicative ((<|>))
 import Control.Monad (when)
 import Data.Foldable (toList)
 import Data.List (find, nub)
-import Data.Maybe (isNothing)
 import DatraLanguage.AST
-import DatraLanguage.Scoping
-  ( dependentArgumentParts
-  , domainGenericStaticNames
-  )
+import DatraLanguage.Scoping (domainGenericStaticNames)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , PreparedFunctionDomain (..)
@@ -74,7 +69,7 @@ compileParametersWithGenerics evaluate domain =
 
     compileMember member = case member of
       PreparedGenericFunctionDomainMember (binder, bound) -> do
-        let isOptional = genericArgumentOptional (genericBinderArgument binder)
+        let isOptional = snd (stripOptionalHead (genericArgumentName (genericBinderArgument binder)))
         when isOptional (requirePublicOptionalBinder (genericBinderNames binder))
         pure (genericArgumentSlotSchema (genericArgumentBinder binder
           (isOptional || not inferenceBoundary)) bound)
@@ -83,27 +78,27 @@ compileParametersWithGenerics evaluate domain =
 
     compileWith writtenValue =
       case writtenValue of
-        parameter
-          | Just (nameExpression, isOptional, annotation, given) <-
-              dependentArgumentParts parameter
-          , Just effective <- annotation <|> given -> do
-              let slotExpr = case annotation of
-                    Just ann -> constructDependentArgument nameExpression isOptional (Just ann) Nothing
-                    Nothing -> constructDependentArgument nameExpression isOptional Nothing (Just effective)
+        DeclarationExpression declaration
+          | null (dependentDeclarationModifierApplications declaration) -> do
+              let (slotExpr, effective, evalGiven, evalFallback) =
+                    case dependentDeclarationBody declaration of
+                      DeclaredType ann -> (writtenValue, ann, const (pure Nothing), pure)
+                      DeclaredValue val -> (writtenValue, val, pure . Just, pure)
+                      DeclaredTypedValue ann val ->
+                        ( DeclarationExpression declaration { dependentDeclarationBody = DeclaredType ann }
+                        , ann
+                        , const (Just <$> evaluate val)
+                        , const (evaluate writtenValue)
+                        )
               evaluatedType <- evaluate slotExpr
               case extractSlotFromValue evaluatedType of
                 Just (binding, annotationValue, _) -> do
-                  givenValue <- case annotation of
-                    Just _ -> traverse evaluate given
-                    Nothing -> pure (Just annotationValue)
+                  givenValue <- evalGiven annotationValue
                   pure (withEvidence
                     (argumentSlotSchemaWithExpression
                       binding annotationValue effective givenValue))
                 Nothing -> do
-                  evaluated <-
-                    if not isOptional && isNothing given
-                      then pure evaluatedType
-                      else evaluate parameter
+                  evaluated <- evalFallback evaluatedType
                   pure (withEvidence (argumentSchemaFromValue evaluated))
         AtlasMap entries -> orderedArgumentSchema <$> traverse compileWith entries
         ArgumentativeMap entries ->

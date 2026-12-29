@@ -3,6 +3,7 @@ module DatraLanguage.ContextualDeclaration
   ( ContextualRole (..)
   , ContextualDepthTag
   , ContextualDepth
+  , ContextualAccessArgument (..)
   , contextualSurfaceName
   , contextualPrivateName
   , contextualRoleNames
@@ -10,7 +11,6 @@ module DatraLanguage.ContextualDeclaration
   , contextualSurfaceIdentifier
   , contextualRoleForIdentifier
   , contextualAccess
-  , contextualAccessAt
   , contextualAccessRole
   , isContextualAccessOf
   , contextualSurfaceDeclaration
@@ -18,20 +18,23 @@ module DatraLanguage.ContextualDeclaration
 
 import DatraLanguage.AST
   ( DependentDeclaration (..)
+  , DependentDeclarationBody (DeclaredValue)
   , Expression (..)
-  , SimpleIdentifierString (..)
+  , SimpleIdentifierString (SimpleIdentifierString)
   , literalIdentifierExpression
-  , parseNaturalLiteralExpression
-  , staticNaturalLiteral
   )
 import DatraLanguage.ContextualRole
-import DatraLanguage.SlotIndex (slotFromNatural, slotOffset, zeroSlot)
+
+data ContextualAccessArgument
+  = ContextualZeroDepth
+  | ContextualDynamicDepth
+  deriving (Eq, Show)
 
 contextualIdentifier :: ContextualRole -> SimpleIdentifierString
-contextualIdentifier = SimpleIdentifierString . contextualPrivateName
+contextualIdentifier = SimpleIdentifierString . contextualPrivateNonEmpty
 
 contextualSurfaceIdentifier :: ContextualRole -> SimpleIdentifierString
-contextualSurfaceIdentifier = SimpleIdentifierString . contextualSurfaceName
+contextualSurfaceIdentifier = SimpleIdentifierString . contextualSurfaceNonEmpty
 
 contextualRoleForIdentifier :: SimpleIdentifierString -> Maybe ContextualRole
 contextualRoleForIdentifier identifier = case
@@ -47,35 +50,26 @@ contextualAccess role = FunctionApplication
   (IdentifierReference (contextualIdentifier role))
   (AtlasMap [])
 
-contextualAccessAt :: ContextualRole -> ContextualDepth -> Expression
-contextualAccessAt role depth
-  | depth == zeroSlot = contextualAccess role
-  | otherwise = FunctionApplication
-      (IdentifierReference (contextualIdentifier role))
-      (parseNaturalLiteralExpression (fromIntegral (slotOffset depth)))
-
--- | Recognize an explicit private contextual accessor (@_this n@, @_it n@,
--- or their empty-map depth-0 application).
-contextualAccessRole :: Expression -> Maybe (ContextualRole, ContextualDepth)
-contextualAccessRole expression = case expression of
-  FunctionApplication (IdentifierReference actual) argument
-    | Just role <- contextualRoleForIdentifier actual -> case argument of
-        AtlasMap [] -> Just (role, zeroSlot)
-        _ | Just depth <- staticNaturalLiteral argument -> Just (role, slotFromNatural depth)
-        _ -> Nothing
-  _ -> Nothing
+-- | Recognize an explicit private contextual accessor (@_this ()@, @_it ()@,
+-- or a dynamically indexed @_this arg@ / @_it arg@ application).
+contextualAccessRole :: Expression -> Maybe (ContextualRole, ContextualAccessArgument)
+contextualAccessRole (FunctionApplication (IdentifierReference actual) argument) = do
+  role <- contextualRoleForIdentifier actual
+  pure $ case argument of
+    AtlasMap [] -> (role, ContextualZeroDepth)
+    _ -> (role, ContextualDynamicDepth)
+contextualAccessRole _ = Nothing
 
 isContextualAccessOf :: ContextualRole -> Expression -> Bool
 isContextualAccessOf role expression =
-  contextualAccessRole expression == Just (role, zeroSlot)
+  contextualAccessRole expression == Just (role, ContextualZeroDepth)
 
 -- | The unmarked surface alias installed beside its private primitive
 -- (e.g. @this := _this ()@).
 contextualSurfaceDeclaration
   :: ContextualRole
-  -> DependentDeclaration Expression Expression
+  -> DependentDeclaration Expression
 contextualSurfaceDeclaration role = DependentDeclaration
-  (literalIdentifierExpression
-    (SimpleIdentifierString (contextualSurfaceName role)))
+  (literalIdentifierExpression (contextualSurfaceIdentifier role))
   []
-  (contextualAccess role)
+  (DeclaredValue (contextualAccess role))

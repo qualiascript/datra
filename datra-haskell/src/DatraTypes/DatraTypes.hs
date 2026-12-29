@@ -222,7 +222,6 @@ module DatraTypes
   , descriptorCodomain
   , superEllipsisRangeInverse
   , EvaluatedDependentDeclarationImplementation (..)
-  , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
   , LazyMember (demandNamedMember)
@@ -879,7 +878,6 @@ import Evaluation.Value
   , DeclarationNameEvidence (..)
   , clearDeclarationCanonicalEvidence
   , EvaluatedDependentDeclarationImplementation (..)
-  , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
   , makeDependentDeclarationBranchValue

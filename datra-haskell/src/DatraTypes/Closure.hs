@@ -23,7 +23,7 @@ data CaptureScoping
 
 data Dependency effect = Dependency
   { dependencyKey :: DeclarationOccurrence
-  , dependencyDeclaration :: DependentDeclaration Expression Expression
+  , dependencyDeclaration :: DependentDeclaration Expression
   , dependencyResolver :: Resolver effect
   }
 
@@ -43,7 +43,7 @@ data Resolver effect = Resolver
 
 data BlockClosureTarget effect = BlockClosureTarget
   { blockClosureScopes :: !(BlockScopes (Resolver effect))
-  , blockClosureDeclarations :: [DependentDeclaration Expression Expression]
+  , blockClosureDeclarations :: [DependentDeclaration Expression]
   , blockClosureResult :: Expression
   }
 

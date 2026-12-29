@@ -51,7 +51,7 @@ import Control.Monad.Trans.State.Strict (State, evalState, state)
 import Data.Foldable (traverse_)
 import Data.List (find, nub, nubBy, permutations, sortOn)
 import Data.Maybe (isNothing)
-import DatraLanguage.AST (Expression, IdentifierExpression)
+import DatraLanguage.AST (Expression)
 import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
 import DatraTypes.FunctionType (GenericBinder (..), GenericBinderIndex)
 import DatraOrdinal
@@ -712,7 +712,7 @@ argumentSchemaOrdinarySlots schema =
   ]
 
 prepareDependentSlot
-  :: Maybe (IdentifierExpression Expression)
+  :: Maybe Expression
   -> SlotBinding
   -> InterpretedValue
   -> PreparedDependentSlot

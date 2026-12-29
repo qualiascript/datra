@@ -163,7 +163,6 @@ module Evaluation.Value
   , DeclarationNameEvidence (..)
   , clearDeclarationCanonicalEvidence
   , EvaluatedDependentDeclarationImplementation (..)
-  , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
   , LazyMember (..)
@@ -175,7 +174,6 @@ module Evaluation.Value
   , makeDependentDeclarationBranchValue
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
-  , privatePrefixByte
   , InterpretedAtlasMapFederationPrimitive (..)
   , InterpretedAtlasMapFederation
   , IntegerLimit (..)
@@ -323,18 +321,16 @@ import DatraLanguage.AST
   , DeclarationModifier
   , DependentDeclaration
   , Expression
-  , IdentifierExpression
   , SimpleIdentifierString (..)
   , normalizeExpression
   )
+import DatraLanguage.ConcreteSyntax (privateIdentifierPrefixByte)
 import DatraTypes.EvaluationIdentity
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.FunctionType (GenericBinderIndex)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.ContextualRole (ContextualRole)
-import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
 import DatraLanguage.SlotIndex (SlotIndex, slotOffset, zipExact)
-import DatraTypes.Strings.Internal.Byte (DatraByte, datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
   , StringLang
@@ -561,9 +557,6 @@ data BinderName = BinderName
   }
   deriving (Show)
 
-privatePrefixByte :: Maybe DatraByte
-privatePrefixByte = datraByteFromChar privateIdentifierPrefixCharacter
-
 -- | Construct an opaque 'BinderName', precomputing its structural privacy once
 -- via universal underscore-prefix inclusion.
 makeBinderName :: NonEmptyStringLang -> BinderName
@@ -571,7 +564,7 @@ makeBinderName lang =
   BinderName
     { binderNameLanguage = lang
     , binderNamePrivacy =
-        if maybe False (`nonEmptyLangStartsWithByte` lang) privatePrefixByte
+        if nonEmptyLangStartsWithByte privateIdentifierPrefixByte lang
           then PrivateName
           else PublicName
     }
@@ -749,7 +742,7 @@ functionSyntaxEquivalent left right =
 
 evaluatedInputSemantics
   :: ScopedDependentDeclaration
-  -> Maybe (Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)
+  -> Maybe (Either NonEmptyStringLang Expression, [DeclarationModifier], ValueSemantics)
 evaluatedInputSemantics scoped = do
   let binding = scopedDeclarationBinding scoped
   case dependentDeclarationBindingImplementation binding of
@@ -914,13 +907,13 @@ blockResultScope (SplitBlockScopes _ resultScope) = resultScope
 -- eagerly forcing structural closure collection.
 data EvaluatedExpressionBlockOrigin = EvaluatedExpressionBlockOrigin
   { blockOriginScopes :: !(BlockScopes Scope)
-  , blockOriginDeclarations :: [DependentDeclaration Expression Expression]
+  , blockOriginDeclarations :: [DependentDeclaration Expression]
   , blockOriginResult :: Expression
   }
 
 makeExpressionBlockOrigin
   :: BlockScopes Scope
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> Expression
   -> EvaluatedExpressionBlockOrigin
 makeExpressionBlockOrigin = EvaluatedExpressionBlockOrigin
@@ -1107,7 +1100,7 @@ interpretedExpressionBlock value = case valueSourceForm value of
   _ -> Nothing
 
 makeDeclarationExpressionValue
-  :: DependentDeclaration Expression Expression
+  :: DependentDeclaration Expression
   -> InterpretedValue
 makeDeclarationExpressionValue declaration =
   makeOpaqueSingletonValue
@@ -1122,7 +1115,7 @@ declarationExpressionTypeValue = makeOpenTypeValue
 
 interpretedDeclarationExpression
   :: InterpretedValue
-  -> Maybe (DependentDeclaration Expression Expression)
+  -> Maybe (DependentDeclaration Expression)
 interpretedDeclarationExpression value = case valueSourceForm value of
   DeclarationExpressionForm declaration -> Just declaration
   DependentArgumentTypeForm identifier ->
@@ -1232,7 +1225,7 @@ data ValueForm
   | FunctionForm EvaluatedFunction
   | ExpressionBlockForm EvaluatedExpressionBlock
   | ExpressionBlockTypeForm
-  | DeclarationExpressionForm (DependentDeclaration Expression Expression)
+  | DeclarationExpressionForm (DependentDeclaration Expression)
   | DeclarationExpressionTypeForm
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
@@ -1327,7 +1320,7 @@ data NamedMember = NamedMember
 -- dependent-argument schema compiler. The target remains the semantic type;
 -- its positional domain is derived once and retained as evidence.
 data PreparedDependentSlot = PreparedDependentSlot
-  { preparedDependentSlotHead :: Maybe (IdentifierExpression Expression)
+  { preparedDependentSlotHead :: Maybe Expression
   , preparedDependentSlotBinding :: !SlotBinding
   , preparedDependentSlotTarget :: InterpretedValue
   , preparedDependentSlotPositionalDomain :: InterpretedValue
@@ -1490,9 +1483,6 @@ data EvaluatedDependentDeclarationImplementation
   = InterpretedDependentDeclarationValue InterpretedValue
   | NativeDependentDeclarationHook NativeDeclarationHook
 
-type EvaluatedDependentDeclaration =
-  DependentDeclaration Expression EvaluatedDependentDeclarationImplementation
-
 -- | One declaration branch after its capture schemas have been evaluated.
 -- This is attached only to the callable produced for that branch. Complete
 -- declaration families remain a separate value capability.
@@ -1551,7 +1541,7 @@ data DependentDeclarationImplementation
 
 -- | The head, modifiers, and implementation carried by a declaration.
 data DependentDeclarationBinding = DependentDeclarationBinding
-  { dependentDeclarationBindingHead :: IdentifierExpression Expression
+  { dependentDeclarationBindingHead :: Expression
   , dependentDeclarationBindingModifiers :: [DeclarationModifier]
   , dependentDeclarationBindingImplementation
       :: DependentDeclarationImplementation

@@ -1,11 +1,11 @@
 -- | Concrete non-operator source spellings. Operator tokens live in
--- 'DatraLanguage.AST.Operator'; this module owns delimiters and string/comment
--- markers so parser control flow never redispatches raw symbolic literals.
+-- 'DatraLanguage.AST.Operator'; this module owns delimiters, identifier
+-- punctuation, and string/comment markers so parser control flow never
+-- redispatches raw symbolic literals.
 module DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
-  , SyntaxLexeme (..)
-  , PatternToken (..)
   , delimiterCharacter
+  , delimiterFromCharacter
   , delimiterText
   , closingDelimiters
   , commentCharacter
@@ -13,23 +13,28 @@ module DatraLanguage.ConcreteSyntax
   , escapeCharacter
   , interpolationCharacter
   , literalTemplateDelimiterCharacter
+  , privateIdentifierPrefixByte
+  , privateIdentifierPrefixCharacter
+  , identifierPrimeByte
+  , identifierPrimeCharacter
+  , sourceSpaceByte
   , sourceSpaceCharacter
   , sourceCarriageReturnCharacter
   , sourceLineFeedCharacter
   , lineFeedEscapeCharacter
+  , semicolonCharacter
+  , canonicalFormSeparatorCharacter
   , sourceSpace
   , sourceLineFeed
   , isSourceLineBreakCharacter
-  , isSymbolicSourceCharacter
-  , tokenizePatternLiteral
   ) where
 
-import Data.Char (isSpace)
 import Data.List (find)
-import DatraLanguage.Identifier
-  ( isAsciiCharacter
-  , isIdentifierCharacter
+import DatraLanguage.AST.Operator
+  ( SourceCharacterOperator (MinusCharacterOperator, SequentialCharacterOperator)
+  , sourceOperatorCharacter
   )
+import DatraTypes.Strings.Internal.Byte (DatraByte, asciiCharByte, datraByteToChar)
 
 data StructuralDelimiter
   = OpenParenthesis
@@ -52,43 +57,6 @@ delimiterFromCharacter :: Char -> Maybe StructuralDelimiter
 delimiterFromCharacter character =
   find (\delimiter -> delimiterCharacter delimiter == character) [minBound .. maxBound]
 
--- | Lexical atoms shared between syntax template literals and parsed AST phrases.
-data SyntaxLexeme
-  = LexemeWord !String
-  | LexemeSymbol !String
-  | LexemeDelimiter !StructuralDelimiter
-  deriving (Eq, Show)
-
--- | Tokens produced by lexing a syntax-template literal fragment. By
--- construction, a pattern token can never represent an opaque AST leaf.
-data PatternToken
-  = PatLexeme !SyntaxLexeme
-  | PatSpace
-  | PatBreak
-  deriving (Eq, Show)
-
--- | Tokenize a literal pattern fragment using the concrete lexical partition
--- shared with the parser. Returns 'Nothing' if the fragment contains a
--- character outside the matchable lexical vocabulary.
-tokenizePatternLiteral :: String -> Maybe [PatternToken]
-tokenizePatternLiteral [] = Just []
-tokenizePatternLiteral (character : rest)
-  | character == sourceSpaceCharacter =
-      (PatSpace :) <$> tokenizePatternLiteral rest
-  | character == sourceLineFeedCharacter =
-      (PatBreak :) <$> tokenizePatternLiteral rest
-  | Just delimiter <- delimiterFromCharacter character =
-      (PatLexeme (LexemeDelimiter delimiter) :) <$> tokenizePatternLiteral rest
-  | character == semicolonCharacter =
-      (PatLexeme (LexemeSymbol [semicolonCharacter]) :) <$> tokenizePatternLiteral rest
-  | isIdentifierCharacter character =
-      let (wordRest, remaining) = span isIdentifierCharacter rest
-      in (PatLexeme (LexemeWord (character : wordRest)) :) <$> tokenizePatternLiteral remaining
-  | isSymbolicSourceCharacter character =
-      let (symRest, remaining) = span isSymbolicSourceCharacter rest
-      in (PatLexeme (LexemeSymbol (character : symRest)) :) <$> tokenizePatternLiteral remaining
-  | otherwise = Nothing
-
 delimiterText :: StructuralDelimiter -> String
 delimiterText = pure . delimiterCharacter
 
@@ -110,8 +78,25 @@ interpolationCharacter = '%'
 literalTemplateDelimiterCharacter :: Char
 literalTemplateDelimiterCharacter = '`'
 
+-- | Leading underscores make a binding private to its defining scope or turn
+-- a function parameter name into a positional-only implementation detail.
+privateIdentifierPrefixByte :: DatraByte
+privateIdentifierPrefixByte = asciiCharByte '_'
+
+privateIdentifierPrefixCharacter :: Char
+privateIdentifierPrefixCharacter = datraByteToChar privateIdentifierPrefixByte
+
+identifierPrimeByte :: DatraByte
+identifierPrimeByte = asciiCharByte '\''
+
+identifierPrimeCharacter :: Char
+identifierPrimeCharacter = datraByteToChar identifierPrimeByte
+
+sourceSpaceByte :: DatraByte
+sourceSpaceByte = asciiCharByte ' '
+
 sourceSpaceCharacter :: Char
-sourceSpaceCharacter = ' '
+sourceSpaceCharacter = datraByteToChar sourceSpaceByte
 
 sourceCarriageReturnCharacter :: Char
 sourceCarriageReturnCharacter = '\r'
@@ -121,6 +106,12 @@ sourceLineFeedCharacter = '\n'
 
 lineFeedEscapeCharacter :: Char
 lineFeedEscapeCharacter = 'n'
+
+semicolonCharacter :: Char
+semicolonCharacter = sourceOperatorCharacter SequentialCharacterOperator
+
+canonicalFormSeparatorCharacter :: Char
+canonicalFormSeparatorCharacter = sourceOperatorCharacter MinusCharacterOperator
 
 sourceSpace :: String
 sourceSpace = [sourceSpaceCharacter]
@@ -132,16 +123,3 @@ isSourceLineBreakCharacter :: Char -> Bool
 isSourceLineBreakCharacter character =
   character == sourceCarriageReturnCharacter
     || character == sourceLineFeedCharacter
-
-semicolonCharacter :: Char
-semicolonCharacter = ';'
-
-isSymbolicSourceCharacter :: Char -> Bool
-isSymbolicSourceCharacter character =
-  isAsciiCharacter character
-    && not (isIdentifierCharacter character)
-    && not (isSpace character)
-    && character `notElem`
-      ( map delimiterCharacter [minBound .. maxBound]
-          <> [stringQuoteCharacter, escapeCharacter, semicolonCharacter]
-      )

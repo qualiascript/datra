@@ -9,6 +9,7 @@ module DatraLanguage.AST.Internal
   , GenericPolarity (..)
   , GenericArgument (..)
   , DeclarationModifier (..)
+  , DependentDeclarationBody (..)
   , DependentDeclaration (..)
   , BranchIndexTag
   , BranchIndex
@@ -25,10 +26,7 @@ module DatraLanguage.AST.Internal
   ) where
 
 import Data.List.NonEmpty (NonEmpty)
-import DatraLanguage.IdentifierExpression
-  ( IdentifierExpression (..)
-  , SimpleIdentifierString (..)
-  )
+import DatraLanguage.Identifier (SimpleIdentifierString (..))
 import DatraLanguage.SlotIndex (SlotIndex)
 import DatraLanguage.StringTemplate (StringTemplateBody)
 
@@ -38,12 +36,12 @@ data GenericPolarity
   | GenericSum
   deriving (Eq, Ord, Show)
 
--- | A generic introduction has the same name-expression representation as
--- a dependent argument. The parser supplies @Any@ for an omitted bound.
+-- | A generic introduction carries an ordinary expression head checked as an
+-- optional identifier expression (e.g. @$"T"@ or @$"T"?@) and an optional
+-- bound (omitted bound defaults to @Any@).
 data GenericArgument expression = GenericArgument
   { genericArgumentPolarity :: GenericPolarity
-  , genericArgumentName :: IdentifierExpression expression
-  , genericArgumentOptional :: Bool
+  , genericArgumentName :: expression
   , genericArgumentBound :: Maybe expression
   }
   deriving (Eq, Ord, Show)
@@ -57,12 +55,20 @@ data DeclarationModifier
   | DeclarationRule
   deriving (Bounded, Enum, Eq, Ord, Show)
 
-data DependentDeclaration head implementation = DependentDeclaration
-  { dependentDeclarationHead :: IdentifierExpression head
+-- | Total 3-case body of a dependent declaration, making an empty declaration
+-- with neither annotation nor value unrepresentable.
+data DependentDeclarationBody expr
+  = DeclaredType expr
+  | DeclaredValue expr
+  | DeclaredTypedValue expr expr
+  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
+
+data DependentDeclaration expr = DependentDeclaration
+  { dependentDeclarationHead :: expr
   , dependentDeclarationModifierApplications :: [DeclarationModifier]
-  , dependentDeclarationImplementation :: implementation
+  , dependentDeclarationBody :: DependentDeclarationBody expr
   }
-  deriving (Eq, Ord, Show)
+  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
 
 data BranchIndexTag
 
@@ -77,7 +83,7 @@ type ProviderDepth = SlotIndex ProviderDepthTag
 -- | A lexical declaration head and the ordinal of its selected alternative.
 -- The head is reference metadata, not an expression to evaluate.
 data DeclarationBranchReference expression = DeclarationBranchReference
-  { declarationReferenceHead :: IdentifierExpression expression
+  { declarationReferenceHead :: expression
   , declarationReferenceBranch :: !BranchIndex
   , declarationReferenceProvider :: Maybe (DeclarationBranchProvider expression)
   }
@@ -187,7 +193,7 @@ data Expression
   | GenericIntroductionExpression (GenericArgument Expression)
   | FunctionTypeExpression Expression Expression
   | FunctionApplication Expression Expression
-  | DeclarationExpression (DependentDeclaration Expression Expression)
+  | DeclarationExpression (DependentDeclaration Expression)
   | DeclarationBranchApplication (DeclarationBranchReference Expression) [Expression]
   | IdentifierReference SimpleIdentifierString
   | Lookup Expression
@@ -201,10 +207,6 @@ data Expression
   | MapSpecification Expression Expression
   | Overload Expression Expression
   | SafeOverload Expression Expression
-  | DependentArgument
-      { dependentArgumentName :: IdentifierExpression Expression
-      , dependentArgumentTypeAnnotation :: Maybe Expression
-      }
   -- | Opaque wrapper around pre-rewrite surface syntax. Constructors live
   -- strictly behind 'DatraLanguage.AST.Surface' so evaluation and semantic
   -- analysis remain exhaustive on core expressions without ever inspecting or

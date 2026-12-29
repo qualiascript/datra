@@ -19,7 +19,6 @@ import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
   , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
-  , dependentDeclarationBranchSimpleIdentifier
   )
 import DatraLanguage.Scoping
   ( captureSlotHead
@@ -57,7 +56,7 @@ declarationBranchApplication
   -> [Expression]
   -> Expression
 declarationBranchApplication provider branch captures = case
-    (dependentDeclarationBranchSimpleIdentifier branch, captures) of
+    (staticLiteralIdentifier (dependentDeclarationBranchHead branch), captures) of
   (Just name, []) -> IdentifierReference name
   (Just name, [capture]) -> FunctionApplication (IdentifierReference name) capture
   _ -> selectedDeclarationBranchApplication provider branch captures

@@ -53,7 +53,6 @@ import DatraLanguage.AST
   ( DeclarationModifier
   , DependentDeclaration
   , Expression
-  , IdentifierExpression
   , normalizeExpression
   )
 import DatraLanguage.SlotIndex
@@ -217,14 +216,14 @@ data ValueSemantics
       ValueSemantics
       ValueSemantics
       (Either Expression FunctionBodyIdentity)
-      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)])
+      (Maybe [(Either NonEmptyStringLang Expression, [DeclarationModifier], ValueSemantics)])
   | FunctionBodySemantics PrimitiveFunctionBodyKind
   | ExpressionBlockSemantics
       ExpressionBlock
-      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)])
+      (Maybe [(Either NonEmptyStringLang Expression, [DeclarationModifier], ValueSemantics)])
   | UnresolvedExpressionBlockSemantics
   | ExpressionBlockTypeSemantics
-  | DeclarationExpressionSemantics (DependentDeclaration Expression Expression)
+  | DeclarationExpressionSemantics (DependentDeclaration Expression)
   | DeclarationExpressionTypeSemantics
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
@@ -278,14 +277,14 @@ data CanonicalResult
       CanonicalResult
       CanonicalResult
       (Either Expression FunctionBodyIdentity)
-      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], CanonicalResult)])
+      (Maybe [(Either NonEmptyStringLang Expression, [DeclarationModifier], CanonicalResult)])
   | CanonicalFunctionBody PrimitiveFunctionBodyKind
   | CanonicalExpressionBlock
       ExpressionBlock
-      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], CanonicalResult)])
+      (Maybe [(Either NonEmptyStringLang Expression, [DeclarationModifier], CanonicalResult)])
   | CanonicalUnresolvedExpressionBlock
   | CanonicalExpressionBlockType
-  | CanonicalDeclarationExpression (DependentDeclaration Expression Expression)
+  | CanonicalDeclarationExpression (DependentDeclaration Expression)
   | CanonicalDeclarationExpressionType
   | CanonicalNativeDependentDeclarationBranch
       NativeDeclarationHook

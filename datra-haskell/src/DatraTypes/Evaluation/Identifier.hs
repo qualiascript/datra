@@ -64,9 +64,9 @@ import AtlasMapFederationExpression
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
   ( Expression
-  , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   )
+import DatraLanguage.ConcreteSyntax (privateIdentifierPrefixByte)
 import DatraTypes.Strings.Internal.Lang
   ( langIsEmpty
   , nonEmptyLangHasBytePrefix
@@ -114,7 +114,7 @@ binderNameDiagnosticLabel = identifierRepresentative . binderNameLanguage
 
 binderNameMatchesReference :: BinderName -> SimpleIdentifierString -> Bool
 binderNameMatchesReference binder (SimpleIdentifierString name) =
-  identifierMember name (binderNameLanguage binder)
+  decisionProved (nonEmptyLangMember (binderNameLanguage binder) name)
 
 binderNameAdmitsSupplied :: BinderName -> NonEmptyStringLang -> Bool
 binderNameAdmitsSupplied binder supplied =
@@ -144,9 +144,9 @@ requiredSlotBinding (Just binder) = case binderNamePrivacy binder of
 -- for @Never@.
 evaluateStaticIdentifierName
   :: (Expression -> Either InterpretingError InterpretedValue)
-  -> IdentifierExpression Expression
+  -> Expression
   -> Either InterpretingError (Maybe BinderName)
-evaluateStaticIdentifierName evaluate (IdentifierExpressionBody body) = do
+evaluateStaticIdentifierName evaluate body = do
   raw <- evaluate body
   evaluated <- identifierValueFromStringValue raw
   pure (makeBinderName <$> identifierExpressionLang evaluated)
@@ -201,14 +201,12 @@ identifierMember name lang = case fromCharString name of
 
 -- | Universal privacy: every member of the name family starts with @_@.
 identifierIsPrivate :: NonEmptyStringLang -> Bool
-identifierIsPrivate lang =
-  maybe False (`nonEmptyLangStartsWithByte` lang) privatePrefixByte
+identifierIsPrivate = nonEmptyLangStartsWithByte privateIdentifierPrefixByte
 
 -- | Existential privacy: returns the shortest violating private member if any
 -- member of the name family starts with @_@.
 identifierHasPrivateMember :: NonEmptyStringLang -> Maybe NonEmptyDatraString
-identifierHasPrivateMember lang =
-  privatePrefixByte >>= (`nonEmptyLangHasBytePrefix` lang)
+identifierHasPrivateMember = nonEmptyLangHasBytePrefix privateIdentifierPrefixByte
 
 -- | Single semantic enforcement authority for optional-private rejection.
 requireNonPrivateOptionalName :: NonEmptyStringLang -> Either InterpretingError ()

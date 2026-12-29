@@ -32,12 +32,14 @@ import Data.Maybe (isJust)
 import Data.Sequence (Seq, (|>), (><))
 import Data.Sequence qualified as Seq
 import DatraLanguage.AST
-  ( Expression (..)
+  ( DependentDeclaration (..)
+  , DependentDeclarationBody (..)
+  , Expression (..)
   , SimpleIdentifierString (..)
   , applicationFrom
   , infixExpressionParts
   )
-import DatraLanguage.AST.Operator (operatorPreferredSymbol)
+import DatraLanguage.AST.Operator (Operator (AssignmentOperator), operatorPreferredSymbol)
 import DatraLanguage.AST.Surface
   ( SequenceSeparator (..)
   , openSyntaxGroup
@@ -49,10 +51,7 @@ import DatraLanguage.AST.Surface
   , pattern UnresolvedApplication
   , pattern UnresolvedSyntaxLiteral
   )
-import DatraLanguage.ConcreteSyntax
-  ( StructuralDelimiter (..)
-  , SyntaxLexeme (..)
-  )
+import DatraLanguage.ConcreteSyntax (StructuralDelimiter (..))
 import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
 import DatraLanguage.Cursor
   ( BoundaryCursor
@@ -77,8 +76,10 @@ import DatraLanguage.SlotIndex
   , slotSpanWithin
   , zeroSlot
   )
+import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import StringInterpolation.Matching.Pattern
-  ( SyntaxUnit (..)
+  ( SyntaxLexeme (..)
+  , SyntaxUnit (..)
   , isLayoutUnit
   )
 
@@ -224,6 +225,20 @@ emitEnclosed opening closing inner = do
   emitDelimiter closing
   pure result
 
+emitPair
+  :: Operator
+  -> (Expression -> Expression -> Expression)
+  -> Expression
+  -> Expression
+  -> LayoutM NodeShape
+emitPair operator construct left right = do
+  leftChild <- emitChild left
+  emitUnit UnitSpace
+  emitUnit (UnitLexeme (LexemeSymbol (operatorPreferredSymbol operator)))
+  emitUnit UnitSpace
+  rightChild <- emitChild right
+  pure (PairNode construct leftChild rightChild)
+
 applicationSpine :: Expression -> [Expression]
 applicationSpine = go []
   where
@@ -233,7 +248,7 @@ applicationSpine = go []
 syntaxNode :: Expression -> SyntaxNode
 syntaxNode expression = buildNode expression $ case expression of
   IdentifierReference (SimpleIdentifierString name) ->
-    leaf (UnitLexeme (LexemeWord name))
+    leaf (UnitLexeme (LexemeWord (nonEmptyStringToText name)))
   UnresolvedSyntaxLiteral sym ->
     leaf (UnitLexeme (LexemeSymbol sym))
   _ | Just inner <- openSyntaxGroup expression -> groupedLayout inner
@@ -255,13 +270,29 @@ syntaxNode expression = buildNode expression $ case expression of
   ArgumentativeMap members ->
     emitEnclosed OpenBrace CloseBrace
       (ItemsNode DelimitedSequence ArgumentativeMap <$> emitSeparatedItems members)
-  _ | Just (operator, construct, left, right) <- infixExpressionParts expression -> do
-      leftChild <- emitChild left
-      emitUnit UnitSpace
-      emitUnit (UnitLexeme (LexemeSymbol (operatorPreferredSymbol operator)))
-      emitUnit UnitSpace
-      rightChild <- emitChild right
-      pure (PairNode construct leftChild rightChild)
+  DeclarationExpression declaration
+    | null (dependentDeclarationModifierApplications declaration) ->
+        case dependentDeclarationBody declaration of
+          DeclaredValue value ->
+            emitPair AssignmentOperator
+              (\h v -> DeclarationExpression declaration
+                { dependentDeclarationHead = h
+                , dependentDeclarationBody = DeclaredValue v
+                })
+              (dependentDeclarationHead declaration)
+              value
+          DeclaredTypedValue annotation value ->
+            emitPair AssignmentOperator
+              (\leftExpr v -> case leftExpr of
+                DeclarationExpression typed
+                  | DeclaredType ann <- dependentDeclarationBody typed ->
+                      DeclarationExpression typed { dependentDeclarationBody = DeclaredTypedValue ann v }
+                _ -> DeclarationExpression declaration { dependentDeclarationBody = DeclaredTypedValue annotation v })
+              (DeclarationExpression declaration { dependentDeclarationBody = DeclaredType annotation })
+              value
+          DeclaredType _ -> leaf UnitOpaque
+  _ | Just (operator, construct, left, right) <- infixExpressionParts expression ->
+      emitPair operator construct left right
     | otherwise -> leaf UnitOpaque
   where
     leaf unit = emitUnit unit >> pure (LeafUnit unit)

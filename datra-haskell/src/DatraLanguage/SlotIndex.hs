@@ -5,6 +5,7 @@
 -- non-empty spans, preventing domain mixups and centralizing safe indexing.
 module DatraLanguage.SlotIndex
   ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, shiftSlot, slotSubtract, slotOffset, slotDelta
+  , slotCount, strictSlotsBetween, replicateSlot
   , retagSlot, slotFromNatural, slotFromInteger
   , slotSpanStart, slotSpanEnd, makeSlotSpan, nonEmptyUnitSpan
   , slotSpanCovers, slotSpanWithin, slotSpanStartsWithin, slotSpanEndsWithin
@@ -49,6 +50,17 @@ slotSubtract (SlotIndex base) (SlotIndex target)
 
 slotOffset :: Integral n => SlotIndex tag -> n
 slotOffset (SlotIndex n) = fromIntegral n
+
+slotCount :: [a] -> SlotIndex tag
+slotCount = SlotIndex . length
+
+-- | All slot indices strictly between @lo@ and @hi@ (@lo < s < hi@).
+strictSlotsBetween :: SlotIndex tag -> SlotIndex tag -> [SlotIndex tag]
+strictSlotsBetween (SlotIndex lo) (SlotIndex hi) =
+  map SlotIndex [lo + 1 .. hi - 1]
+
+replicateSlot :: SlotIndex tag -> a -> [a]
+replicateSlot (SlotIndex count) = replicate count
 
 retagSlot :: SlotIndex a -> SlotIndex b
 retagSlot (SlotIndex n) = SlotIndex n

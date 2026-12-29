@@ -8,6 +8,11 @@ module DatraLanguage.AST.Source
 import Data.List (intercalate)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
+import DatraLanguage.AST.CanonicalForm
+  ( CanonicalForm (FunctionForm)
+  , canonicalFormName
+  )
+import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST.Surface
   ( SurfaceSyntaxHandlers (..)
   , foldSurfaceSyntax
@@ -15,11 +20,6 @@ import DatraLanguage.AST.Surface
   , unresolvedApplicationFrom
   , pattern UnresolvedSyntaxLiteral
   )
-import DatraLanguage.AST.CanonicalForm
-  ( CanonicalForm (FunctionForm)
-  , canonicalFormName
-  )
-import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
   , commentCharacter
@@ -33,6 +33,7 @@ import DatraLanguage.ConcreteSyntax
 import DatraLanguage.Identifier (isIdentifierValue)
 import DatraLanguage.Pretty
   ( compactExpressionStringInterpolation
+  , renderIdentifierNonEmpty
   , renderIdentifierString
   , renderLoweredExpression
   , renderStringTemplate
@@ -64,7 +65,7 @@ sourceExpression context expression =
     DeclarationExpression declaration ->
       sourceDeclaration declaration
     DeclarationBranchApplication {} -> renderLoweredExpression expression
-    IdentifierReference (SimpleIdentifierString name) -> name
+    IdentifierReference (SimpleIdentifierString name) -> nonEmptyStringToText name
     SurfaceExpression surface -> foldSurfaceSyntax SurfaceSyntaxHandlers
       { onSyntaxGroup = source context
       , onUnresolvedSequence = \first rest ->
@@ -81,10 +82,6 @@ sourceExpression context expression =
           source context (lowerReverseOperator revOp left right)
       } surface
     Lookup operand -> unary (op AST.LookupOperator) operand
-    DependentArgument name (Just annotation) ->
-      let (writtenName, optionalName) = dependentArgumentNameSource name
-      in dependentArgument writtenName optionalName (Just annotation) Nothing
-    DependentArgument name Nothing -> source 13 (identifierExpressionExpression name)
     AtlasMap [] -> atom
     AtlasMap [single] -> source context single
     AtlasMap members
@@ -98,9 +95,6 @@ sourceExpression context expression =
       (source 0 left <> spaced AST.SequentialOperator <> source 0 right)
     MapConcatenation left (AtlasMap []) -> wrapped 10
       (source 10 left <> op AST.ConcatenationOperator)
-    MapSpecification given (DependentArgument name annotation) ->
-      let (writtenName, optionalName) = dependentArgumentNameSource name
-      in dependentArgument writtenName optionalName annotation (Just given)
     Multiplication left right -> wrapped 8
       (multiplicand left <> spaced AST.MultiplicationOperator <> multiplicand right)
     Plus operand -> unary (op AST.AdditionOperator) operand
@@ -155,7 +149,7 @@ sourceExpression context expression =
     identifierExpressionSource operand =
       op AST.IdentifierExpressionOperator <> case operand of
         StringTemplate body -> case staticStringTemplate body of
-          Just mValue -> renderIdentifierString (maybe "" nonEmptyStringToText mValue)
+          Just mValue -> maybe (renderIdentifierString "") renderIdentifierNonEmpty mValue
           Nothing -> renderStringTemplate
             (source 0) compactExpressionStringInterpolation
             (stringTemplateBodySegments body)
@@ -187,45 +181,42 @@ sourceExpression context expression =
     scopeSelectorSource selector = case selector of
       StringTemplate body
         | Just (Just name) <- staticStringTemplate body
-        , isIdentifierValue (nonEmptyStringToText name) -> nonEmptyStringToText name
+        , isIdentifierValue name -> nonEmptyStringToText name
       _ -> identifierExpressionSource selector
     functionTypeOutput output@FunctionTypeExpression {} = source 11 output
     functionTypeOutput output = source 12 output
-    binderName name optional =
-      renderIdentifierString name <>
-        if optional then op AST.OptionalOperator else ""
+    optionalSuffix isOpt = if isOpt then op AST.OptionalOperator else ""
     renderGenericArgument argument =
-      case genericArgumentName argument of
-        IdentifierExpressionBody (StringTemplate body)
-          | Just (Just name) <- staticStringTemplate body ->
-              binderName (nonEmptyStringToText name) (genericArgumentOptional argument) <> bound
-        structured -> source 13 (identifierExpressionExpression structured)
-          <> (if genericArgumentOptional argument then op AST.OptionalOperator else "")
-          <> bound
-      where
-        bound = renderGenericBound (genericArgumentBound argument)
+      let (inner, isOpt) = stripOptionalHead (genericArgumentName argument)
+          renderedName = case staticLiteralIdentifier inner of
+            Just (SimpleIdentifierString name) -> renderIdentifierNonEmpty name
+            Nothing -> source 13 inner
+      in renderedName <> optionalSuffix isOpt <> renderGenericBound (genericArgumentBound argument)
     genericPolarity introduction =
       case genericArgumentPolarity introduction of
         GenericProduct -> op AST.GenericProductOperator
         GenericSum -> op AST.ExponentiationOperator
     renderGenericBound = maybe "" (\b -> spaced AST.GenericBoundOperator <> source 0 b)
-    dependentArgument name optional annotation given = wrapped 1
-      (name <> (if optional then op AST.OptionalOperator else "")
-        <> maybe "" (\value -> spaced AST.DependentArgumentTypeOperator <> source 13 value) annotation
-        <> maybe "" (\value -> spaced AST.AssignmentOperator <> assignedValue value) given)
-    dependentArgumentNameSource name = case name of
-      IdentifierExpressionBody (OptionalType present) ->
-        (source 13 (IdentifierExpression present), True)
-      _ -> (source 13 (identifierExpressionExpression name), False)
     -- Federation binds inside assignment. Other assignment operands retain
     -- their existing conservative grouping.
     assignedValue value@EitherType {} = source 3 value
     assignedValue value = source 7 value
-    sourceDeclaration declaration =
-        declarationHeadSource (dependentDeclarationHead declaration)
-          <> spaced AST.AssignmentOperator
-          <> assignedValue (dependentDeclarationImplementation declaration)
-    declarationHeadSource (IdentifierExpressionBody body) = scopeSelectorSource body
+    sourceDeclaration declaration = wrapped 1
+      (declarationHeadSource (dependentDeclarationHead declaration)
+        <> case dependentDeclarationBody declaration of
+            DeclaredType annotation ->
+              spaced AST.DependentArgumentTypeOperator <> source 13 annotation
+            DeclaredValue given ->
+              spaced AST.AssignmentOperator <> assignedValue given
+            DeclaredTypedValue annotation given ->
+              spaced AST.DependentArgumentTypeOperator <> source 13 annotation
+                <> spaced AST.AssignmentOperator <> assignedValue given)
+    declarationHeadSource headExpr =
+      let (inner, isOpt) = stripOptionalHead headExpr
+          rendered = case inner of
+            IdentifierExpression body -> scopeSelectorSource body
+            _ -> delimit OpenParenthesis CloseParenthesis (source 0 inner)
+      in rendered <> optionalSuffix isOpt
     argumentMembers = intercalate (spaced AST.SequentialOperator) . map (source 0)
 
     op = AST.operatorPreferredSymbol

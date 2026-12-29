@@ -1,18 +1,21 @@
 -- | Shared Megaparsec and module-filename utilities for source and canonical parsers.
 module Parsing.Common
   ( bareIdentifierToken
+  , bareSimpleIdentifier
   , ensureDatraExtension
   , located
   ) where
 
-import Control.Applicative (some)
+import Control.Applicative (empty, some)
 import Data.Text (Text)
+import DatraLanguage.AST (SimpleIdentifierString (SimpleIdentifierString))
 import DatraLanguage.Diagnostics
   ( Located (Located)
   , SourcePosition (SourcePosition)
   , SourceSpan (SourceSpan)
   )
 import DatraLanguage.Identifier (isIdentifierCharacter)
+import DatraTypes.Strings qualified as Strings
 import System.FilePath (takeExtension)
 import Text.Megaparsec
   ( MonadParsec
@@ -50,6 +53,11 @@ located parser = do
 
 bareIdentifierToken :: MonadParsec e Text m => m String
 bareIdentifierToken = some (satisfy isIdentifierCharacter)
+
+bareSimpleIdentifier :: MonadParsec e Text m => m SimpleIdentifierString
+bareSimpleIdentifier = do
+  token <- bareIdentifierToken
+  maybe empty (pure . SimpleIdentifierString) (Strings.nonEmptyFromText token)
 
 ensureDatraExtension :: FilePath -> FilePath
 ensureDatraExtension path

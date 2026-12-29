@@ -15,6 +15,7 @@ import DatraLanguage.AST
   )
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraOrdinal (naturalAtOrdinal)
+import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import DatraTypes.Strings.Value (stringToSourceLiteral)
 import Evaluation.Error (InterpretingError (TemporaryCanonicalPresentationUnavailable))
 import Evaluation.Namespace (isEmptyDependentDeclarationFamily)
@@ -71,7 +72,8 @@ negateValuePresentation (ASTPresentation (Minus inner)) = ASTPresentation inner
 negateValuePresentation other = NegatedPresentation other
 
 renderValuePresentation :: ValuePresentation -> String
-renderValuePresentation (DeclarationPresentation (SimpleIdentifierString name)) = name
+renderValuePresentation (DeclarationPresentation (SimpleIdentifierString name)) =
+  nonEmptyStringToText name
 renderValuePresentation (IntegerPresentation n) = show n
 renderValuePresentation (NegatedPresentation inner) = "-" <> renderNegatedOperand inner
 renderValuePresentation (FunctionTypePresentation domain codomain) =
@@ -80,9 +82,9 @@ renderValuePresentation (ASTPresentation expr) = renderSourceExpression expr
 
 renderNegatedOperand :: ValuePresentation -> String
 renderNegatedOperand presentation = case presentation of
-  DeclarationPresentation (SimpleIdentifierString name) -> name
+  DeclarationPresentation (SimpleIdentifierString name) -> nonEmptyStringToText name
   IntegerPresentation n | n >= 0 -> show n
-  ASTPresentation (IdentifierReference (SimpleIdentifierString name)) -> name
+  ASTPresentation (IdentifierReference (SimpleIdentifierString name)) -> nonEmptyStringToText name
   ASTPresentation (AtlasMap []) -> "()"
   _ -> "(" <> renderValuePresentation presentation <> ")"
 

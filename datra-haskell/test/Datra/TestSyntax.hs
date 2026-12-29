@@ -1,9 +1,11 @@
 {-# LANGUAGE PostfixOperators #-}
 
--- | Symbolic Haskell constructors for Datra ASTs.
-module DatraLanguage.AST.Syntax
+-- | Symbolic Haskell constructors for Datra ASTs (primarily for tests).
+module Datra.TestSyntax
   ( natural
   , dependentArgumentType
+  , declarationValue
+  , typedDeclaration
   , assignment
   , asciiString
   , stringTemplate
@@ -32,38 +34,63 @@ module DatraLanguage.AST.Syntax
   , (~>)
   ) where
 
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-  ( Expression (..)
+  ( DependentDeclaration (..)
+  , DependentDeclarationBody (..)
+  , Expression (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation
   , literalIdentifierExpression
-  , parseNaturalLiteralExpression
+  , nonEmptyStringExpression
   , stringLiteralExpression
   , stringTemplateExpression
   )
-import DatraTypes.Strings.Internal.Text (fromCharString)
-import Data.List.NonEmpty (NonEmpty)
-import Data.List.NonEmpty qualified as NonEmpty
+import DatraTypes.Strings.Internal.Decimal (encodeNatural)
+import DatraTypes.Strings.Internal.Text (fromCharString, nonEmptyFromText)
 import Numeric.Natural (Natural)
 import Prelude hiding ((+), (-), (*), (^))
 
+requireIdentifier :: String -> SimpleIdentifierString
+requireIdentifier text = case nonEmptyFromText text of
+  Just nonEmpty -> SimpleIdentifierString nonEmpty
+  Nothing -> error ("DatraLanguage.AST.Syntax: invalid identifier " <> show text)
+
 natural :: Natural -> Expression
-natural = parseNaturalLiteralExpression
+natural value =
+  FunctionApplication
+    (ScopedExpression
+      (IdentifierReference (requireIdentifier "Datra"))
+      (IdentifierReference (requireIdentifier "parse_natural_body")))
+    (nonEmptyStringExpression (encodeNatural value))
 
 dependentArgumentType :: String -> Expression -> Expression
 dependentArgumentType identifierString typeAnnotation =
-  DependentArgument
-    (literalIdentifierExpression
-      (SimpleIdentifierString identifierString))
-    (Just typeAnnotation)
+  DeclarationExpression DependentDeclaration
+    { dependentDeclarationHead = literalIdentifierExpression (requireIdentifier identifierString)
+    , dependentDeclarationModifierApplications = []
+    , dependentDeclarationBody = DeclaredType typeAnnotation
+    }
+
+declarationValue :: String -> Expression -> Expression
+declarationValue identifierString givenValue =
+  DeclarationExpression DependentDeclaration
+    { dependentDeclarationHead = literalIdentifierExpression (requireIdentifier identifierString)
+    , dependentDeclarationModifierApplications = []
+    , dependentDeclarationBody = DeclaredValue givenValue
+    }
+
+typedDeclaration :: String -> Expression -> Expression -> Expression
+typedDeclaration identifierString typeAnnotation givenValue =
+  DeclarationExpression DependentDeclaration
+    { dependentDeclarationHead = literalIdentifierExpression (requireIdentifier identifierString)
+    , dependentDeclarationModifierApplications = []
+    , dependentDeclarationBody = DeclaredTypedValue typeAnnotation givenValue
+    }
 
 assignment :: String -> Expression -> Expression -> Expression
-assignment identifierString typeAnnotation givenValue =
-  MapSpecification givenValue
-    (DependentArgument
-      (literalIdentifierExpression
-        (SimpleIdentifierString identifierString))
-      (if typeAnnotation == givenValue then Nothing else Just typeAnnotation))
+assignment = typedDeclaration
 
 asciiString :: String -> Expression
 asciiString text = case fromCharString text of

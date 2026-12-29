@@ -62,14 +62,14 @@ data EvalCapabilities = EvalCapabilities
   { capEvalExpression :: Expression -> EvalM InterpretedValue
   , capAdmitBlockFrame
       :: Scope
-      -> [DependentDeclaration Expression Expression]
+      -> [DependentDeclaration Expression]
       -> EvalM (DeclarationGroup, Scope)
   , capInstallBlockThis :: DeclarationGroup -> Scope -> EvalM Scope
   }
 
 makeEvalCapabilities
   :: (Expression -> EvalM InterpretedValue)
-  -> (Scope -> [DependentDeclaration Expression Expression] -> EvalM (DeclarationGroup, Scope))
+  -> (Scope -> [DependentDeclaration Expression] -> EvalM (DeclarationGroup, Scope))
   -> (DeclarationGroup -> Scope -> EvalM Scope)
   -> EvalCapabilities
 makeEvalCapabilities = EvalCapabilities
@@ -150,7 +150,7 @@ evalPreservingOwner expr = do
 
 admitBlockFrameM
   :: Scope
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> EvalM (DeclarationGroup, Scope)
 admitBlockFrameM base decls = do
   caps <- EvalM (asks evalCaps)

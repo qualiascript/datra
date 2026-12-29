@@ -16,7 +16,6 @@ module DatraTypes.FunctionType
   ) where
 
 import Data.Foldable (asum)
-import Data.Maybe (fromMaybe)
 import DatraLanguage.AST
 import DatraLanguage.Scoping (domainGenericStaticNames)
 import DatraLanguage.SlotIndex (SlotIndex)
@@ -61,23 +60,20 @@ genericBinders = introductions
   where
     introductions expressionValue = case expressionValue of
       FunctionTypeExpression {} -> []
-      DeclarationExpression {} -> []
       GenericIntroductionExpression introduction -> [introduction]
       _ -> concatMap introductions (expressionChildren expressionValue)
 
 -- Identifier declarations buried in a domain combinator still contribute to
 -- that function type's completed scope. Return the stripped name expression
--- separately from its enclosing dependent argument so callers validate only
--- the name without prematurely forcing the annotation before generics bind.
-functionTypeIdentifiers :: Expression -> [(IdentifierExpression Expression, Expression)]
+-- separately from its enclosing declaration so callers validate only the name
+-- without prematurely forcing the annotation before generics bind.
+functionTypeIdentifiers :: Expression -> [(Expression, Expression)]
 functionTypeIdentifiers expressionValue =
   case expressionValue of
     FunctionTypeExpression {} -> []
-    dependent@(DependentArgument nameExpression _) ->
-      [ ( fromMaybe nameExpression (requiredIdentifierExpression nameExpression)
-        , dependent
-        )
-      ]
+    DeclarationExpression declaration
+      | null (dependentDeclarationModifierApplications declaration) ->
+          [(fst (stripOptionalHead (dependentDeclarationHead declaration)), expressionValue)]
     OptionalType value -> functionTypeIdentifiers value
     EitherType left right -> both left right
     AtlasMap entries -> entriesOf entries
@@ -119,7 +115,6 @@ prepareFunctionDomain representative generics domain =
     lowerIntroduction expressionValue | null generics = expressionValue
     lowerIntroduction expressionValue = case expressionValue of
       FunctionTypeExpression {} -> expressionValue
-      DeclarationExpression {} -> expressionValue
       GenericIntroductionExpression introduction ->
         case [ name
              | binder <- generics

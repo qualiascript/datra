@@ -160,7 +160,6 @@ library
         DatraLanguage.AST.CanonicalForm
         DatraLanguage.AST.Source
         DatraLanguage.AST.Operator
-        DatraLanguage.AST.Syntax
         DatraLanguage.DependentDeclaration
         DatraTypes.FunctionType
         DatraTypes.ExpressionBlock
@@ -170,7 +169,6 @@ library
         DatraLanguage.ContextualRole
         DatraLanguage.ContextualDeclaration
         DatraLanguage.Identifier
-        DatraLanguage.IdentifierExpression
         DatraLanguage.Pretty
         DatraLanguage.Scoping
         DatraLanguage.StringTemplate
@@ -668,6 +666,7 @@ test-suite datra-rewrite-stack-test
     main-is:          DatraRewriteStackTests.hs
     other-modules:
         Datra.TestSupport
+        Datra.TestSyntax
     ghc-options:      -main-is DatraRewriteStackTests.main
     build-depends:
         base >= 4.14 && < 5,
@@ -683,6 +682,7 @@ test-suite datra-parsing-test
     main-is:          DatraParsingTests.hs
     other-modules:
         Datra.TestSupport
+        Datra.TestSyntax
     ghc-options:      -main-is DatraParsingTests.main
     build-depends:
         base >= 4.14 && < 5,
@@ -706,6 +706,7 @@ test-suite datra-interpreting-test
         Datra.Interpreter.StandardLibraryTests
         Datra.Interpreter.ValInjectivityTests
         Datra.TestSupport
+        Datra.TestSyntax
     ghc-options:      -main-is DatraInterpretingTests.main
     build-depends:
         base >= 4.14 && < 5,

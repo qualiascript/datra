@@ -80,6 +80,7 @@ import DatraTypes.Strings.Internal.Text
 import DatraTypes.Strings.Value
   ( maybeStringValue
   , nonEmptyStringValue
+  , validateNonEmptyDatraString
   , valueString
   )
 import Evaluation.Inhabitation
@@ -212,12 +213,13 @@ canonicalRecoverValue evidence name = do
     Nothing -> Right DecisionRefuted
     Just witness -> do
       payload <- canonicalEvaluateWitness evidence witness
+      nonEmptyName <- validateNonEmptyDatraString name
       pure (DecisionProved
         (withCanonicalValueWitness
           (DeclarationCanonicalWitness
             (canonicalOccurrence evidence)
             witness
-            (Right (SimpleIdentifierString name)))
+            (Right (SimpleIdentifierString nonEmptyName)))
           payload))
 
 -- | Project a proved @val@ declaration's canonical evidence into the general

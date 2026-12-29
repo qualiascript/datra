@@ -23,11 +23,13 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import DatraLanguage.AST
   ( SimpleIdentifierString (..)
-  , IdentifierExpression (..)
   , GenericPolarity (GenericProduct, GenericSum)
   , GenericArgument (..)
+  , DependentDeclaration (..)
+  , DependentDeclarationBody (..)
   , Expression
       ( Addition
+      , DeclarationExpression
       , IdentifierExpression
       , AtlasMap
       , ArgumentativeMap
@@ -65,7 +67,6 @@ import DatraLanguage.AST
   , pattern FunctionType
   , literalIdentifierExpression
   , nonEmptyStringExpression
-  , constructDependentArgument
   )
 import DatraLanguage.AST.Surface
   ( SequenceSeparator (..)
@@ -88,15 +89,17 @@ import DatraLanguage.ConcreteSyntax
   , closingDelimiters
   , commentCharacter
   , delimiterCharacter
+  )
+import DatraLanguage.Identifier
+  ( isIdentifierCharacter
   , isSymbolicSourceCharacter
   )
-import DatraLanguage.Identifier (isIdentifierCharacter)
 import DatraLanguage.Diagnostics (Located)
 import DatraLanguage.Diagnostics.Application
   ( LiteralTemplateParseFailure
   , ParseFailure (DatraLiteralTemplateParseFailure, DatraSourceParseFailure)
   )
-import Parsing.Common (bareIdentifierToken, located)
+import Parsing.Common (bareSimpleIdentifier, located)
 import StringParsing
   ( InterpolationParsers (..)
   , LiteralTemplateParsers (..)
@@ -344,10 +347,14 @@ eitherExpressionWithOperator eitherOperator operand =
       ]
     ]
 
+data TermDeclarationMode
+  = AllowNestedDeclarations
+  | StopBeforeDeclarations
+
 mapExpression :: Parser Expression
 mapExpression =
   makeExprParser
-    ( try dependentArgumentExpressionParser
+    ( try dependentDeclarationParser
         <|> rangeExpression
     )
     mapOperatorTable
@@ -355,10 +362,11 @@ mapExpression =
 -- A literal-expression operator introduces a direct non-bare name, while
 -- parentheses retain the existing syntax boundary and therefore evaluate the
 -- enclosed expression before its string-family invariant is checked.
-evaluatedDependentArgumentOrExpression :: Parser Expression
-evaluatedDependentArgumentOrExpression =
-  try dependentArgumentExpressionParser
-    <|> literalTemplateExpression
+evaluatedDeclarationOrExpression :: TermDeclarationMode -> Parser Expression
+evaluatedDeclarationOrExpression mode =
+  (case mode of
+    AllowNestedDeclarations -> try dependentDeclarationParser <|> literalTemplateExpression
+    StopBeforeDeclarations -> literalTemplateExpression)
     <|> dollarIdentifierExpression
     <|> parenthesizedOrReverse
 
@@ -374,51 +382,52 @@ reverseSpecificationAfter target = do
   source <- parenthesizedOrReverse
   pure (ReverseMapSpecification target source)
 
-dependentArgumentExpressionParser :: Parser Expression
-dependentArgumentExpressionParser = do
-  dependentName <- dependentArgumentName
-  isOptional <- isJust <$> optional (operatorToken AST.OptionalOperator)
-  (annotation, given) <- dependentArgumentSuffix
-  pure (constructDependentArgument
-    dependentName isOptional annotation given)
+dependentDeclarationParser :: Parser Expression
+dependentDeclarationParser = do
+  headExpr <- declarationHead
+  body <- declarationBodySuffix
+  pure (DeclarationExpression (DependentDeclaration headExpr [] body))
 
-dependentArgumentName :: Parser (IdentifierExpression Expression)
-dependentArgumentName = choice
-  [ do
-      IdentifierExpression body <- literalTemplateExpression
-      pure (IdentifierExpressionBody body)
-  , do
-      IdentifierExpression body <- dollarIdentifierExpression
-      pure (IdentifierExpressionBody body)
-  , IdentifierExpressionBody <$> parenthesizedContent
-  , literalIdentifierExpression . SimpleIdentifierString <$> bareIdentifierToken
+declarationHead :: Parser Expression
+declarationHead = do
+  base <- declarationHeadBase
+  isOptional <- isJust <$> optional (operatorToken AST.OptionalOperator)
+  pure (if isOptional then OptionalType base else base)
+
+declarationHeadBase :: Parser Expression
+declarationHeadBase = choice
+  [ literalTemplateExpression
+  , dollarIdentifierExpression
+  , parenthesizedContent
+  , literalIdentifierExpression <$> bareSimpleIdentifier
   ]
 
-dependentArgumentSuffix
-  :: Parser (Maybe Expression, Maybe Expression)
-dependentArgumentSuffix = choice
+declarationBodySuffix :: Parser (DependentDeclarationBody Expression)
+declarationBodySuffix = choice
   [ do
       _ <- continuedOperator AST.AssignmentOperator
-      given <- assignedValueExpression
-      pure (Nothing, Just given)
+      DeclaredValue <$> assignedValueExpression
   , do
       _ <- continuedOperator AST.DependentArgumentTypeOperator
       annotation <- identifierValueExpression
-      given <- optional
+      maybeGiven <- optional
         (continuedOperator AST.AssignmentOperator *> assignedValueExpression)
-      pure (Just annotation, given)
+      pure $ case maybeGiven of
+        Nothing -> DeclaredType annotation
+        Just given -> DeclaredTypedValue annotation given
   ]
 
 -- Identifier annotations and assigned values may use range, arithmetic, and
 -- access operators directly. Concatenation and specification are deliberately
 -- excluded at this level so @,@ and @~>@ terminate the identifier operand;
 -- explicit parentheses remain available when either belongs to the
--- identifier's own value.
+-- identifier's own value. Annotations stop before nested unparenthesized
+-- declarations so @x : Nat := 5@ and @x : 5 + y : 10 = 15@ group cleanly.
 identifierValueExpression :: Parser Expression
 identifierValueExpression = do
-  input <- rangeExpression
+  input <- annotationRangeExpression
   output <- optional
-    (continuedOperator AST.FunctionTypeOperator *> tightArrowExpressionWith rangeExpression)
+    (continuedOperator AST.FunctionTypeOperator *> tightArrowExpressionWith annotationRangeExpression)
   pure (maybe input (FunctionType input) output)
 
 -- The value following @:=@ additionally admits an unparenthesized federation.
@@ -434,12 +443,11 @@ assignedValueExpression =
 -- @False := 0 | True := 1@ remains a federation of two declarations.
 assignmentEitherExpressionWith :: Parser Expression -> Parser Expression
 assignmentEitherExpressionWith = eitherExpressionWithOperator
-  (try (continuedOperator AST.EitherOperator <* notFollowedBy (try dependentArgumentStart)))
+  (try (continuedOperator AST.EitherOperator <* notFollowedBy (try dependentDeclarationStart)))
 
-dependentArgumentStart :: Parser ()
-dependentArgumentStart = void $ do
-  _ <- dependentArgumentName
-  _ <- optional (operatorToken AST.OptionalOperator)
+dependentDeclarationStart :: Parser ()
+dependentDeclarationStart = void $ do
+  _ <- declarationHead
   void (continuedOperator AST.AssignmentOperator)
     <|> void (continuedOperator AST.DependentArgumentTypeOperator)
 
@@ -450,18 +458,24 @@ dependentArgumentStart = void $ do
 -- is permitted at this precedence level. Each explicit endpoint is a complete
 -- arithmetic expression; nested ranges therefore require parentheses.
 rangeExpression :: Parser Expression
-rangeExpression =
+rangeExpression = rangeExpressionWith AllowNestedDeclarations
+
+annotationRangeExpression :: Parser Expression
+annotationRangeExpression = rangeExpressionWith StopBeforeDeclarations
+
+rangeExpressionWith :: TermDeclarationMode -> Parser Expression
+rangeExpressionWith mode =
   try prefixRange
     <|> try explicitRange
-    <|> makeExprParser term arithmeticOperatorTable
+    <|> makeExprParser (termWith mode) (arithmeticOperatorTableWith mode)
 
 prefixRange :: Parser Expression
 prefixRange = do
   _ <- continuedOperator AST.RangeOperator
   -- Preserve the implicit origin in the same unresolved form as a written
-  -- numeral.  The NaturalLiteral declaration, not this parser, converts it.
+  -- numeral. The NaturalLiteral declaration, not this parser, converts it.
   SuperEllipsisRange
-    (IdentifierReference (SimpleIdentifierString "0"))
+    (IdentifierReference (SimpleIdentifierString (Strings.encodeNatural 0)))
     <$> rangeEndpoint
 
 explicitRange :: Parser Expression
@@ -489,19 +503,22 @@ rangeEndpoint :: Parser Expression
 rangeEndpoint = makeExprParser rangeEndpointTerm arithmeticOperatorTable
 
 term :: Parser Expression
-term = do
-  function <- accessedTerm termAtom
+term = termWith AllowNestedDeclarations
+
+termWith :: TermDeclarationMode -> Parser Expression
+termWith mode = do
+  function <- accessedTerm (termAtomWith mode)
   arguments <- many (try (horizontalSpaceConsumer *> applicationArgument))
   pure (unresolvedApplicationFrom (function : arguments))
   where
     -- A newline remains a block boundary; operator and syntax words cannot be
     -- arguments. Horizontal spacing is ordinary parser layout.
     applicationArgument = accessedTerm (choice
-      [ evaluatedDependentArgumentOrExpression
+      [ evaluatedDeclarationOrExpression mode
       , argumentativeMap
       , lookupExpression
       , trailingApplicationSkip
-      , prefixedApplicationArgument
+      , prefixedApplicationArgument mode
       , sourceAtomicExpressionToken
       , symbolicSyntaxLiteral
       , identifierReference
@@ -521,17 +538,17 @@ trailingApplicationSkip = try $ do
 -- Reading them here preserves that structural boundary for later declarative
 -- syntax matching; unlike @+@ and @-@, coalization has no competing infix
 -- interpretation at this position.
-prefixedApplicationArgument :: Parser Expression
-prefixedApplicationArgument =
+prefixedApplicationArgument :: TermDeclarationMode -> Parser Expression
+prefixedApplicationArgument mode =
   Coalization
-    <$> (operatorToken AST.CoalizationOperator *> term)
+    <$> (operatorToken AST.CoalizationOperator *> termWith mode)
 
-termAtom :: Parser Expression
-termAtom =
+termAtomWith :: TermDeclarationMode -> Parser Expression
+termAtomWith mode =
   choice
     [ bareSkip
     , genericIntroduction
-    , evaluatedDependentArgumentOrExpression
+    , evaluatedDeclarationOrExpression mode
     , lookupExpression
     , argumentativeMap
     , sourceAtomicExpressionToken
@@ -545,9 +562,10 @@ genericIntroduction = do
     [ GenericProduct <$ operatorToken AST.GenericProductOperator
     , GenericSum <$ operatorToken AST.ExponentiationOperator
     ]
-  name <- try dependentArgumentName <|>
-    (IdentifierExpressionBody <$> sourceStringTemplateToken)
+  base <- try declarationHeadBase <|>
+    (IdentifierExpression <$> sourceStringTemplateToken)
   optionalName <- isJust <$> optional (operatorToken AST.OptionalOperator)
+  let name = if optionalName then OptionalType base else base
   bound <- optional
     (try
       (continuedOperator AST.GenericBoundOperator *>
@@ -556,7 +574,6 @@ genericIntroduction = do
     GenericArgument
       { genericArgumentPolarity = polarity
       , genericArgumentName = name
-      , genericArgumentOptional = optionalName
       , genericArgumentBound = bound
       })
 
@@ -590,9 +607,7 @@ bareSkip :: Parser Expression
 bareSkip = Skip <$ operatorToken AST.MultiplicationOperator
 
 identifierReference :: Parser Expression
-identifierReference = try $ do
-  first <- bareIdentifierToken
-  pure (IdentifierReference (SimpleIdentifierString first))
+identifierReference = try (IdentifierReference <$> bareSimpleIdentifier)
 
 -- Argumentative maps use the same expression operators and sequence separators as
 -- parenthesized maps: comma concatenates within one expression, while a
@@ -638,7 +653,7 @@ accessedTerm atom = do
 scopeAccessSuffix :: Parser (Expression -> Expression)
 scopeAccessSuffix = choice
   [ do
-      name <- SimpleIdentifierString <$> bareIdentifierToken
+      name <- bareSimpleIdentifier
       pure (\source -> ScopedExpression source (IdentifierReference name))
   , do
       body <- parenthesizedContent
@@ -722,9 +737,7 @@ dollarIdentifierExpression :: Parser Expression
 dollarIdentifierExpression = try $ do
   _ <- sourceOperatorToken AST.IdentifierExpressionOperator
   IdentifierExpression <$> choice
-    [ do
-        name <- bareIdentifierToken
-        maybe empty (pure . nonEmptyStringExpression) (Strings.nonEmptyFromText name)
+    [ nonEmptyStringExpression . simpleIdentifierNonEmpty <$> bareSimpleIdentifier
     , sourceStringTemplateToken
     , try $ do
         body <- parenthesizedContent
@@ -763,16 +776,24 @@ delimitedSequenceExpression items = case items of
 
 -- Arithmetic follows Haskell and binds more tightly than range construction.
 arithmeticOperatorTable :: [[Operator Parser Expression]]
-arithmeticOperatorTable =
-  [ [InfixR (Exponentiation <$ continuedOperator AST.ExponentiationOperator)]
+arithmeticOperatorTable = arithmeticOperatorTableWith AllowNestedDeclarations
+
+arithmeticOperatorTableWith :: TermDeclarationMode -> [[Operator Parser Expression]]
+arithmeticOperatorTableWith mode =
+  [ [InfixR (Exponentiation <$ infixOp AST.ExponentiationOperator)]
   , [ Prefix (constructor <$ operatorToken operator)
     | (operator, constructor) <- arithmeticPrefixOperators
     ]
-  , [InfixL (Multiplication <$ continuedOperator AST.MultiplicationOperator)]
-  , [ InfixL (Addition <$ continuedOperator AST.AdditionOperator)
-    , InfixL (Subtraction <$ continuedOperator AST.SubtractionOperator)
+  , [InfixL (Multiplication <$ infixOp AST.MultiplicationOperator)]
+  , [ InfixL (Addition <$ infixOp AST.AdditionOperator)
+    , InfixL (Subtraction <$ infixOp AST.SubtractionOperator)
     ]
   ]
+  where
+    infixOp operator = case mode of
+      AllowNestedDeclarations -> continuedOperator operator
+      StopBeforeDeclarations ->
+        try (continuedOperator operator <* notFollowedBy (try dependentDeclarationStart))
 
 arithmeticPrefixOperators :: [(AST.Operator, Expression -> Expression)]
 arithmeticPrefixOperators =
@@ -844,7 +865,7 @@ sourceSimpleInterpolation :: Parser Expression
 sourceSimpleInterpolation =
   dollarIdentifierExpression
       <|> sourceAtomicExpressionToken
-      <|> (IdentifierReference . SimpleIdentifierString <$> bareIdentifierToken)
+      <|> (IdentifierReference <$> bareSimpleIdentifier)
 
 horizontalSpaceConsumer :: Parser ()
 horizontalSpaceConsumer = Lexer.space hspace1 empty empty
