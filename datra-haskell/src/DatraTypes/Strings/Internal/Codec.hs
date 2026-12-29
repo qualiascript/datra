@@ -228,7 +228,7 @@ canonicalTemplateResultText (ParameterizedTemplate template) values =
 -- | Ordinal-indexed product family over the template's capture domains.
 templateOrdinalFamily
   :: CompiledStringTemplate InterpretedValue
-  -> Either (Natural, InterpretedValue) OrdinalIndexedProductFamily
+  -> Either (Natural, InterpretedValue) (OrdinalFamily [InterpretedValue])
 templateOrdinalFamily template =
   ordinalIndexedProductOfFamilies <$> traverse requireFamily (compiledTemplateCaptures template)
   where
@@ -250,7 +250,7 @@ prepareTemplateIdentifierImage template = do
 -- and construct the unified runtime matcher & position inverter.
 prepareTemplateEvidence
   :: CompiledStringTemplate InterpretedValue
-  -> Maybe OrdinalIndexedProductFamily
+  -> Maybe (OrdinalFamily [InterpretedValue])
   -> Either InterpretingError (CompiledTemplateEvidence InterpretedValue)
 prepareTemplateEvidence template source
   | Just evidence <- compiledTemplateEvidence template = Right evidence

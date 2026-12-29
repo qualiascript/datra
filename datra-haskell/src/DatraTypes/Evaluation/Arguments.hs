@@ -38,6 +38,7 @@ import Evaluation.Map
   , makeFlatAtlasMapPreservingSingleton
   )
 import Evaluation.Coalization (valueIsCoalition)
+import Evaluation.Identifier (declarationArgumentAlternatives)
 import Evaluation.Namespace (appendDependentDeclarationFamilies)
 import Evaluation.Value
 import Numeric.Natural (Natural)
@@ -86,7 +87,7 @@ makeArgumentativeMapPreservingSingleton [] = Right emptyAtlasMap
 makeArgumentativeMapPreservingSingleton originalMembers = do
   union <- makeDistinctUnion
     [ makeFlatAtlasMap ordering
-    | choices <- sequence (map argumentAlternatives members)
+    | choices <- sequence (map argumentativeSlotAlternatives members)
     , ordering <- permutations choices
     ]
   let semantics = ArgumentativeMapSemantics
@@ -129,10 +130,18 @@ argumentSourceHasConcreteMembers value =
   case exactValueForm value of
     Just (ArgumentativeMapForm members _) ->
       all hasConcreteSource members
-    Just (DependentArgumentTypeForm identifier) ->
-      hasConcreteSource (evaluatedIdentifierUnderlying identifier)
+    Just (DependentDeclarationValueForm decl) ->
+      hasConcreteSource (declarationEffectivePayload decl)
     Just (CoalizationForm operand) -> argumentSourceHasConcreteMembers operand
     _ -> hasConcreteSource value
+
+-- | Expand optional-name declaration slots into their named and positional-type
+-- branches solely for building an argumentative map's permutation union.
+argumentativeSlotAlternatives :: InterpretedValue -> [InterpretedValue]
+argumentativeSlotAlternatives value = case exactValueForm value of
+  Just (DependentDeclarationValueForm decl)
+    | Just alts <- declarationArgumentAlternatives decl -> alts
+  _ -> argumentAlternatives value
 
 flattenFiniteConcatenation :: InterpretedValue -> [InterpretedValue]
 flattenFiniteConcatenation value =
@@ -154,32 +163,13 @@ flattenFiniteConcatenation value =
           Just (CoalizationForm operand) -> containsDependentFamily operand
           _ -> False
 
--- An assigned optional has already selected its present branch. Treating its
--- missing annotation as another supplied argument makes a value produced by
--- @<<@ ambiguous when passed straight into the corresponding function.
-concreteOptionalArgument :: InterpretedValue -> Maybe InterpretedValue
-concreteOptionalArgument value = do
-  alternatives <-
-    case exactValueForm value of
-      Just (EitherForm evaluated) -> Just evaluated
-      _ -> Nothing
-  let present = evaluatedEitherLeft alternatives
-      missing = evaluatedEitherRight alternatives
-  case interpretedSemanticResult present of
-    CanonicalAssignment _ annotation _
-      | canonicalResultsProveEqual annotation (interpretedSemanticResult missing) -> Just present
-    _ -> Nothing
-
 argumentInputAlternatives :: InterpretedValue -> [InterpretedValue]
 argumentInputAlternatives value =
-  case concreteOptionalArgument value of
-    Just present -> [present]
-    Nothing ->
-      case exactValueForm value of
-        Just (EitherForm alternatives) ->
-          argumentInputAlternatives (evaluatedEitherLeft alternatives)
-            <> argumentInputAlternatives (evaluatedEitherRight alternatives)
-        _ -> [value]
+  case exactValueForm value of
+    Just (EitherForm alternatives) ->
+      argumentInputAlternatives (evaluatedEitherLeft alternatives)
+        <> argumentInputAlternatives (evaluatedEitherRight alternatives)
+    _ -> [value]
 
 argumentPresentations :: InterpretedValue -> Either InterpretingError [InterpretedValue]
 argumentPresentations value = case valueView value of
@@ -204,8 +194,8 @@ argumentRows value = case valueView value of
       lefts <- concatenationOperandRows left
       rights <- concatenationOperandRows right
       pure [a <> b | a <- lefts, b <- rights]
-    ArgumentativeMapForm _ underlying ->
-      concat <$> traverse argumentRows (argumentInputAlternatives underlying)
+    ArgumentativeMapForm members _ ->
+      pure [ordering | choices <- sequence (map argumentInputAlternatives members), ordering <- permutations choices]
     EitherForm _ ->
       concat <$> traverse argumentRows (argumentInputAlternatives value)
     SequentialMapForm _ -> (:[]) <$> pages

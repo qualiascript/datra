@@ -16,7 +16,6 @@ module DatraTypes.FunctionType
   ) where
 
 import Data.Foldable (asum)
-import Data.Maybe (fromMaybe)
 import DatraLanguage.AST
 import DatraLanguage.Scoping (domainGenericStaticNames)
 import DatraLanguage.SlotIndex (SlotIndex)
@@ -61,36 +60,28 @@ genericBinders = introductions
   where
     introductions expressionValue = case expressionValue of
       FunctionTypeExpression {} -> []
-      DeclarationExpression {} -> []
       GenericIntroductionExpression introduction -> [introduction]
       _ -> concatMap introductions (expressionChildren expressionValue)
 
 -- Identifier declarations buried in a domain combinator still contribute to
--- that function type's completed scope. Return the stripped name expression
--- separately from its enclosing dependent argument so callers validate only
--- the name without prematurely forcing the annotation before generics bind.
-functionTypeIdentifiers :: Expression -> [(IdentifierExpression Expression, Expression)]
+-- that function type's completed scope. Return the head expression separately
+-- from its enclosing declaration so callers evaluate only the head via
+-- 'evaluateIdentifierHead' without prematurely forcing the annotation.
+functionTypeIdentifiers :: Expression -> [(Expression, Expression)]
 functionTypeIdentifiers expressionValue =
   case expressionValue of
     FunctionTypeExpression {} -> []
-    dependent@(DependentArgument nameExpression _) ->
-      [ ( fromMaybe nameExpression (requiredIdentifierExpression nameExpression)
-        , dependent
-        )
-      ]
-    SyntaxBoundary value -> functionTypeIdentifiers value
+    DeclarationExpression declaration
+      | Just (headExpr, _) <- unmodifiedDeclaration declaration ->
+          [(headExpr, expressionValue)]
     OptionalType value -> functionTypeIdentifiers value
     EitherType left right -> both left right
     AtlasMap entries -> entriesOf entries
     ArgumentativeMap entries -> entriesOf entries
-    MapSequence entries -> entriesOf entries
     MapConcatenation left right -> both left right
     MapSpecification _ target -> functionTypeIdentifiers target
-    ReverseMapSpecification target _ -> functionTypeIdentifiers target
     Overload defaults supplied -> both defaults supplied
-    ReverseOverload supplied defaults -> both defaults supplied
     SafeOverload defaults supplied -> both defaults supplied
-    ReverseSafeOverload supplied defaults -> both defaults supplied
     _ -> []
   where
     entriesOf = concatMap functionTypeIdentifiers
@@ -113,21 +104,17 @@ prepareFunctionDomain representative generics domain =
     (kind, suffix) = layout domain
     layout expressionValue =
       case expressionValue of
-        SyntaxBoundary value | not (null generics) -> layout value
         AtlasMap entries -> (PreparedOrderedFunctionDomain, ordinaryEntries entries)
-        MapSequence entries -> (PreparedOrderedFunctionDomain, ordinaryEntries entries)
         ArgumentativeMap entries -> (PreparedArgumentFunctionDomain, ordinaryEntries entries)
         _ -> (PreparedScalarFunctionDomain, ordinaryEntries [expressionValue])
     ordinaryEntries = filter (not . bareIntroduction)
     bareIntroduction expressionValue = case expressionValue of
-      SyntaxBoundary value -> bareIntroduction value
       GenericIntroductionExpression introduction ->
         any ((== introduction) . genericBinderArgument) generics
       _ -> False
     lowerIntroduction expressionValue | null generics = expressionValue
     lowerIntroduction expressionValue = case expressionValue of
       FunctionTypeExpression {} -> expressionValue
-      DeclarationExpression {} -> expressionValue
       GenericIntroductionExpression introduction ->
         case [ name
              | binder <- generics

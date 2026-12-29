@@ -12,30 +12,28 @@ module Evaluation.Expression.Recursion
 
 import Control.Monad (guard)
 import DatraLanguage.AST
-  ( DependentDeclaration (dependentDeclarationImplementation)
-  , Expression (..)
+  ( Expression (..)
   , SimpleIdentifierString (..)
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (..)
   , isContextualAccessOf
   )
-import DatraOrdinal
-  ( naturalAtOrdinal )
+import DatraOrdinal (naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( scopedDeclarationHasNoCaptures
+  , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
-  , scopedDependentDeclarationValue
   )
 import Numeric.Natural (Natural)
 
 data RecursivePrefix
   = RecursiveConcatenation Expression
   | RecursiveAtlasSequence [Expression]
-  | RecursiveMapSequence [Expression]
 
 data RecursiveCollection
   = RecursiveList Expression
@@ -51,17 +49,17 @@ lazyRecursivePrefix findDeclaration scope expression = case expression of
   Fun value -> (scope,) <$> recursivePrefixFor
     (isContextualDeclarationReference findDeclaration ContextualThis scope) value
   IdentifierReference (SimpleIdentifierString name) -> do
-    scoped <- findDeclaration scope name
+    scoped <- findDeclaration scope (Strings.nonEmptyStringToText name)
     -- A captured slot can affect the implementation and the tail it reaches.
     -- The ordinary evaluator prepares those slots before evaluating the body.
     guard (scopedDeclarationHasNoCaptures scoped)
-    declaration <- scopedDependentDeclarationValue scoped
+    implementation <- scopedDependentDeclarationImpl scoped
     let captured = scopedDependentDeclarationScope scoped
         isSelf (IdentifierReference (SimpleIdentifierString reference)) =
-          (scopedDeclarationOccurrence <$> findDeclaration captured reference)
+          (scopedDeclarationOccurrence <$> findDeclaration captured (Strings.nonEmptyStringToText reference))
             == Just (scopedDeclarationOccurrence scoped)
         isSelf _ = False
-    prefix <- case dependentDeclarationImplementation declaration of
+    prefix <- case implementation of
       Fun value -> recursivePrefixFor
         (isContextualAccessOf ContextualThis) value
       value -> recursivePrefixFor isSelf value
@@ -82,13 +80,12 @@ isContextualDeclarationReference findDeclaration role = go []
     go visited scope expressionValue
       | isContextualAccessOf role expressionValue = True
       | IdentifierReference (SimpleIdentifierString name) <- expressionValue
-      , Just scoped <- findDeclaration scope name
+      , Just scoped <- findDeclaration scope (Strings.nonEmptyStringToText name)
       , scopedDeclarationHasNoCaptures scoped
       , let occurrence = scopedDeclarationOccurrence scoped
       , occurrence `notElem` visited
-      , Just declaration <- scopedDependentDeclarationValue scoped =
-          go (occurrence : visited) (scopedDependentDeclarationScope scoped)
-            (dependentDeclarationImplementation declaration)
+      , Just implementation <- scopedDependentDeclarationImpl scoped =
+          go (occurrence : visited) (scopedDependentDeclarationScope scoped) implementation
       | otherwise = False
 
 recursivePrefixFor :: (Expression -> Bool) -> Expression -> Maybe RecursivePrefix
@@ -96,7 +93,6 @@ recursivePrefixFor isSelf expression = case expression of
   MapConcatenation prefix suffix
     | isSelf suffix -> Just (RecursiveConcatenation prefix)
   AtlasMap members -> RecursiveAtlasSequence <$> sequencePrefix members
-  MapSequence members -> RecursiveMapSequence <$> sequencePrefix members
   _ -> Nothing
   where
     sequencePrefix members = case reverse members of
@@ -125,14 +121,11 @@ accessRepeatedPrefix interpret recursivePrefix insertion = do
   where
     prefixExpression (RecursiveConcatenation value) = value
     prefixExpression (RecursiveAtlasSequence values) = AtlasMap values
-    prefixExpression (RecursiveMapSequence values) = MapSequence values
 
     unfold copies value = case recursivePrefix of
       RecursiveConcatenation _ -> repeatValue value copies
       RecursiveAtlasSequence values ->
         interpret (AtlasMap (repeatExpressions copies values))
-      RecursiveMapSequence values ->
-        interpret (MapSequence (repeatExpressions copies values))
 
     repeatValue value copies = go copies value
       where
@@ -195,15 +188,11 @@ twoCellMapExpression :: Expression -> Maybe (Expression, Expression)
 twoCellMapExpression expressionValue =
   case expressionValue of
     MapConcatenation left right -> Just (left, right)
-    MapSequence [first, second] -> Just (first, second)
     AtlasMap [first, second] -> Just (first, second)
-    SyntaxBoundary inner -> twoCellMapExpression inner
     _ -> Nothing
 
 isEmptyMapExpression :: Expression -> Bool
 isEmptyMapExpression expressionValue =
   case expressionValue of
     AtlasMap [] -> True
-    MapSequence [] -> True
-    SyntaxBoundary inner -> isEmptyMapExpression inner
     _ -> False

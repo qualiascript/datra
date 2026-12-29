@@ -15,21 +15,37 @@ module DatraLanguage.AST
   , stringTemplateBodySegments
   , stringTemplateBodyFromSegments
   , stringTemplateExpression
-  , IdentifierExpression (..)
   , DeclarationModifier (..)
-  , DependentDeclaration (..)
+  , DependentDeclarationBody (..)
+  , DependentDeclaration
+  , dependentDeclarationHead
+  , dependentDeclarationModifierApplications
+  , dependentDeclarationBody
+  , declareType
+  , declareValue
+  , declareTypedValue
+  , declareWithBody
+  , addDeclarationModifier
+  , addDeclarationModifiers
+  , stripOuterDeclarationModifier
+  , unmodifiedDeclaration
+  , dependentDeclarationValue
   , dependentDeclarationIsLet
   , dependentDeclarationIsDefinition
   , dependentDeclarationIsRule
   , canonicalDeclarationModifierApplications
-  , dependentDeclarationIsValid
-  , mapDependentDeclaration
+  , traverseDependentDeclaration
+  , traverseDependentDeclarationBody
+  , BranchIndexTag
+  , BranchIndex
+  , ProviderDepthTag
+  , ProviderDepth
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , Expression (..)
+  , SurfaceSyntax
   , applicationFrom
   , pattern FunctionType
-  , stripSyntaxBoundary
   , functionTypeSignature
   , attachedFunctionSignature
   , lowerExpression
@@ -38,18 +54,13 @@ module DatraLanguage.AST
   , expressionChildren
   , traverseRewriteChildren
   , rewriteChildren
-  , dependentArgumentExpression
-  , constructDependentArgument
   , unaryExpressionOperators
   , applyUnaryExpressionOperator
   , binaryExpressionOperators
   , applyBinaryExpressionOperator
   , infixExpressionParts
+  , qualifyDeclarationBranch
   , literalIdentifierExpression
-  , identifierExpressionExpression
-  , identifierExpressionFromExpression
-  , optionalIdentifierExpression
-  , requiredIdentifierExpression
   , sequenceFrom
   , expansionFrom
   , normalizeExpression
@@ -59,8 +70,8 @@ import Data.Functor.Identity (Identity (..))
 import Data.Functor.Const (Const (..))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import DatraLanguage.AST.Internal
 import DatraLanguage.AST.Operator (Operator (..))
-import DatraLanguage.IdentifierExpression
 import DatraLanguage.StringTemplate
   ( StringTemplateBody (..)
   , StringTemplateInterpolation (..)
@@ -70,119 +81,107 @@ import DatraLanguage.StringTemplate
   , stringTemplateBodyFromSegments
   , stringTemplateBodySegments
   )
-import DatraTypes.Strings.Internal.Text
-  ( NonEmptyDatraString
-  , nonEmptyFromText
-  )
-import Numeric.Natural (Natural)
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 
--- | The quantifier-like polarity of a function-owned generic binder.
-data GenericPolarity
-  = GenericProduct
-  | GenericSum
-  deriving (Eq, Ord, Show)
+declareType :: expr -> expr -> DependentDeclaration expr
+declareType headExpr annotation =
+  DependentDeclaration headExpr [] (DeclaredType annotation)
 
--- | A generic introduction has the same name-expression representation as
--- a dependent argument. The parser supplies @Any@ for an omitted bound.
-data GenericArgument expression = GenericArgument
-  { genericArgumentPolarity :: GenericPolarity
-  , genericArgumentName :: IdentifierExpression expression
-  , genericArgumentOptional :: Bool
-  , genericArgumentBound :: Maybe expression
+declareValue :: expr -> expr -> DependentDeclaration expr
+declareValue headExpr implementation =
+  DependentDeclaration headExpr [] (DeclaredValue implementation)
+
+declareTypedValue :: expr -> expr -> expr -> DependentDeclaration expr
+declareTypedValue headExpr annotation implementation =
+  DependentDeclaration headExpr [] (DeclaredTypedValue annotation implementation)
+
+declareWithBody :: expr -> DependentDeclarationBody expr -> DependentDeclaration expr
+declareWithBody headExpr = DependentDeclaration headExpr []
+
+-- | Record one modifier in the right-to-left order in which syntax expansion
+-- applies it. Invalid order and repetition remain representable until the
+-- declaration reaches its block boundary, where one diagnostic reports both
+-- the written and canonical orders.
+addDeclarationModifier
+  :: DeclarationModifier
+  -> DependentDeclaration expr
+  -> DependentDeclaration expr
+addDeclarationModifier modifier = addDeclarationModifiers [modifier]
+
+-- | Append modifiers in right-to-left application order.
+addDeclarationModifiers
+  :: [DeclarationModifier]
+  -> DependentDeclaration expr
+  -> DependentDeclaration expr
+addDeclarationModifiers modifiers declaration = declaration
+  { dependentDeclarationModifierApplications =
+      dependentDeclarationModifierApplications declaration <> modifiers
   }
-  deriving (Eq, Ord, Show)
 
--- | Modifier applications in a declaration are recorded from the innermost
--- application to the outermost application: the right-to-left order in which
--- declared syntax is expanded.
-data DeclarationModifier
-  = DeclarationLet
-  | DeclarationDef
-  | DeclarationRule
-  deriving (Bounded, Enum, Eq, Ord, Show)
+-- | Strip the outermost applied modifier when it matches the expected one.
+stripOuterDeclarationModifier
+  :: DeclarationModifier
+  -> DependentDeclaration expr
+  -> Maybe (DependentDeclaration expr)
+stripOuterDeclarationModifier expected declaration =
+  case reverse (dependentDeclarationModifierApplications declaration) of
+    outer : rest | outer == expected ->
+      Just declaration { dependentDeclarationModifierApplications = reverse rest }
+    _ -> Nothing
 
-data DependentDeclaration head implementation = DependentDeclaration
-  { dependentDeclarationHead :: IdentifierExpression head
-  , dependentDeclarationModifierApplications :: [DeclarationModifier]
-  , dependentDeclarationImplementation :: implementation
-  }
-  deriving (Eq, Ord, Show)
+-- | Project an unmodified declaration's head and body; returns 'Nothing' if
+-- any modifier (@let@, @def@, @rule@) has been attached.
+unmodifiedDeclaration
+  :: DependentDeclaration expr
+  -> Maybe (expr, DependentDeclarationBody expr)
+unmodifiedDeclaration declaration
+  | null (dependentDeclarationModifierApplications declaration) =
+      Just (dependentDeclarationHead declaration, dependentDeclarationBody declaration)
+  | otherwise = Nothing
 
-dependentDeclarationIsLet :: DependentDeclaration head implementation -> Bool
+dependentDeclarationValue :: DependentDeclaration expr -> Maybe expr
+dependentDeclarationValue declaration = case dependentDeclarationBody declaration of
+  DeclaredType _ -> Nothing
+  DeclaredValue implementation -> Just implementation
+  DeclaredTypedValue _ implementation -> Just implementation
+
+dependentDeclarationIsLet :: DependentDeclaration expr -> Bool
 dependentDeclarationIsLet =
   elem DeclarationLet . dependentDeclarationModifierApplications
 
-dependentDeclarationIsDefinition
-  :: DependentDeclaration head implementation
-  -> Bool
+dependentDeclarationIsDefinition :: DependentDeclaration expr -> Bool
 dependentDeclarationIsDefinition =
   elem DeclarationDef . dependentDeclarationModifierApplications
 
-dependentDeclarationIsRule
-  :: DependentDeclaration head implementation
-  -> Bool
+dependentDeclarationIsRule :: DependentDeclaration expr -> Bool
 dependentDeclarationIsRule =
   elem DeclarationRule . dependentDeclarationModifierApplications
 
 traverseDependentDeclaration
   :: Applicative f
-  => (left -> f right)
-  -> DependentDeclaration left left
-  -> f (DependentDeclaration right right)
-traverseDependentDeclaration visit =
-  traverseDeclarationWith (traverseIdentifierExpression visit) visit
+  => (expr -> f nextExpr)
+  -> (expr -> f nextExpr)
+  -> (expr -> f nextExpr)
+  -> DependentDeclaration expr
+  -> f (DependentDeclaration nextExpr)
+traverseDependentDeclaration visitHead visitAnnotation visitImplementation declaration =
+  DependentDeclaration
+    <$> visitHead (dependentDeclarationHead declaration)
+    <*> pure (dependentDeclarationModifierApplications declaration)
+    <*> traverseDependentDeclarationBody visitAnnotation visitImplementation
+          (dependentDeclarationBody declaration)
 
-traverseDeclarationWith
+traverseDependentDeclarationBody
   :: Applicative f
-  => (IdentifierExpression head -> f (IdentifierExpression nextHead))
-  -> (implementation -> f nextImplementation)
-  -> DependentDeclaration head implementation
-  -> f (DependentDeclaration nextHead nextImplementation)
-traverseDeclarationWith visitHead visitImplementation declaration = DependentDeclaration
-  <$> visitHead (dependentDeclarationHead declaration)
-  <*> pure (dependentDeclarationModifierApplications declaration)
-  <*> visitImplementation (dependentDeclarationImplementation declaration)
-
-mapDependentDeclaration
-  :: (left -> right)
-  -> DependentDeclaration left left
-  -> DependentDeclaration right right
-mapDependentDeclaration transform =
-  runIdentity . traverseDependentDeclaration (pure . transform)
-
--- | Rewrite only the executable interpolations of an identifier expression.
--- String-federation structure and literal chunks are representation, not
--- independent expression loci.
-traverseIdentifierExpressionInterpolations
-  :: Applicative f
-  => (Expression -> f Expression)
-  -> IdentifierExpression Expression
-  -> f (IdentifierExpression Expression)
-traverseIdentifierExpressionInterpolations visit
-    (IdentifierExpressionBody body) =
-  IdentifierExpressionBody <$> traverseStringFederation body
-  where
-    traverseStringFederation expressionValue = case expressionValue of
-      StringTemplate templateBody ->
-        StringTemplate <$> traverse visit templateBody
-      LiteralTemplate part ->
-        LiteralTemplate <$> traverse visit part
-      EitherType left right -> EitherType
-        <$> traverseStringFederation left
-        <*> traverseStringFederation right
-      OptionalType present ->
-        OptionalType <$> traverseStringFederation present
-      MapConcatenation left right -> MapConcatenation
-        <$> traverseStringFederation left
-        <*> traverseStringFederation right
-      AtlasMap members ->
-        AtlasMap <$> traverse traverseStringFederation members
-      MapSequence members ->
-        MapSequence <$> traverse traverseStringFederation members
-      IdentifierExpression nested ->
-        IdentifierExpression <$> traverseStringFederation nested
-      SyntaxBoundary dynamic -> SyntaxBoundary <$> visit dynamic
-      capture -> visit capture
+  => (expr -> f nextExpr)
+  -> (expr -> f nextExpr)
+  -> DependentDeclarationBody expr
+  -> f (DependentDeclarationBody nextExpr)
+traverseDependentDeclarationBody visitAnnotation visitImplementation body = case body of
+  DeclaredType annotation -> DeclaredType <$> visitAnnotation annotation
+  DeclaredValue implementation -> DeclaredValue <$> visitImplementation implementation
+  DeclaredTypedValue annotation implementation ->
+    DeclaredTypedValue <$> visitAnnotation annotation <*> visitImplementation implementation
 
 canonicalDeclarationModifierApplications
   :: [DeclarationModifier]
@@ -190,143 +189,23 @@ canonicalDeclarationModifierApplications
 canonicalDeclarationModifierApplications applications = filter (`elem` applications)
   [DeclarationRule, DeclarationDef, DeclarationLet]
 
-dependentDeclarationIsValid
-  :: DependentDeclaration head implementation
-  -> Bool
-dependentDeclarationIsValid declaration =
-  applications == canonicalDeclarationModifierApplications applications
-  where
-    applications = dependentDeclarationModifierApplications declaration
-
--- | A lexical declaration head and the ordinal of its selected alternative.
--- The head is reference metadata, not an expression to evaluate.
-data DeclarationBranchReference expression = DeclarationBranchReference
-  { declarationReferenceHead :: IdentifierExpression expression
-  , declarationReferenceBranch :: Natural
-  , declarationReferenceProvider :: Maybe (DeclarationBranchProvider expression)
-  }
-  deriving (Eq, Ord, Show)
-
--- | An explicit operand is evaluated in the caller. A branch rewritten in
--- the body of a scope open refers to that lexical open by relative depth.
-data DeclarationBranchProvider expression
-  = CallerProvider expression
-  | EnclosingProvider Natural
-  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
-
 traverseDeclarationBranchReference
   :: Applicative f
   => (left -> f right)
   -> DeclarationBranchReference left
   -> f (DeclarationBranchReference right)
 traverseDeclarationBranchReference visit reference = DeclarationBranchReference
-  <$> traverseIdentifierExpression visit (declarationReferenceHead reference)
+  <$> visit (declarationReferenceHead reference)
   <*> pure (declarationReferenceBranch reference)
   <*> traverse (traverse visit) (declarationReferenceProvider reference)
-
--- | Structured body of a backtick literal template (@`...`@). Keeping
--- template-level grouping, sequence, alternation, optionality, and capture
--- boundaries distinct from ordinary expression operators ensures captures such
--- as @%(Block?)@ or @%(Nat | Str)@ are never confused with @%Block?@ or
--- @%Nat | %Str@.
-data LiteralTemplatePart expression
-  = LiteralTemplateLiteral String
-  | LiteralTemplateCapture expression
-  | LiteralTemplateSequence (NonEmpty (LiteralTemplatePart expression))
-  | LiteralTemplateEither
-      (LiteralTemplatePart expression)
-      (LiteralTemplatePart expression)
-  | LiteralTemplateOptional (LiteralTemplatePart expression)
-  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
-
--- | Unevaluated Datra syntax. Capabilities and silent coercions are resolved
--- later by the type checker and interpreter, not while constructing the AST.
-data Expression
-  = EllipsisNatural Natural
-  | EllipsisLiteral
-  | Skip
-  | StringTemplate (StringTemplateBody Expression)
-  | LiteralTemplate (LiteralTemplatePart Expression)
-  | IdentifierExpression Expression
-  | AtlasMap [Expression]
-  | ArgumentativeMap [Expression]
-  | MapSequence [Expression]
-  -- | A transient raw-parser boundary. Declarative syntax rewriting removes
-  -- it before the public/post-matching AST is exposed.
-  | SyntaxBoundary Expression
-  -- | A transient horizontal phrase whose application boundaries remain
-  -- unresolved until declarative syntax has selected its expression extent.
-  | UnresolvedApplication [Expression]
-  | MapExpansion Expression Expression
-  | SuperEllipsisRange Expression Expression
-  | SuperEllipsisRangePlus Expression
-  | SuperEllipsisRangeMinus Expression
-  | EitherType Expression Expression
-  | OptionalType Expression
-  | MaybeThen Expression Expression
-  | Addition Expression Expression
-  | Subtraction Expression Expression
-  | Plus Expression
-  | Minus Expression
-  | Equality Expression Expression
-  | Inequality Expression Expression
-  | LessThan Expression Expression
-  | LessThanOrEqual Expression Expression
-  | GreaterThan Expression Expression
-  | GreaterThanOrEqual Expression Expression
-  | Coalization Expression
-  | Fun Expression
-  | GenericIntroductionExpression (GenericArgument Expression)
-  | FunctionTypeExpression Expression Expression
-  | FunctionApplication Expression Expression
-  | DeclarationExpression (DependentDeclaration Expression Expression)
-  | DeclarationBranchExpression (DeclarationBranchReference Expression)
-  | DeclarationBranchApplication (DeclarationBranchReference Expression) [Expression]
-  | IdentifierReference SimpleIdentifierString
-  -- | A transient logical source newline. Declarative matching sees its
-  -- source spelling before ordinary syntax rewriting lowers it to a sequence.
-  | LineBreak
-  -- | A transient symbolic word which the core grammar did not claim.
-  -- Declarative rewriting must resolve it before semantic evaluation.
-  | UnresolvedSyntaxLiteral String
-  | Lookup Expression
-  | Multiplication Expression Expression
-  | Exponentiation Expression Expression
-  | MapConcatenation Expression Expression
-  -- | Evaluate an expression with the left operand opened as its lexical
-  -- scope. Named access is the ordinary identifier-body case.
-  | ScopedExpression Expression Expression
-  -- | Select a syntax branch from the provider on the left. Matching keeps
-  -- the capture expressions in the caller's lexical scope.
-  | ProviderQualifiedExpression Expression Expression
-  | MapAccess Expression Expression
-  | MapSpecification Expression Expression
-  | Overload Expression Expression
-  | SafeOverload Expression Expression
-  -- | Transient raw-parser forms retain written operand order until syntax
-  -- rewriting has found source-order block delimiters such as @yield@.
-  | ReverseMapSpecification Expression Expression
-  | ReverseOverload Expression Expression
-  | ReverseSafeOverload Expression Expression
-  | DependentArgument
-      { dependentArgumentName :: IdentifierExpression Expression
-      , dependentArgumentTypeAnnotation :: Maybe Expression
-      }
-  deriving (Eq, Ord, Show)
 
 pattern FunctionType :: Expression -> Expression -> Expression
 pattern FunctionType domain codomain = FunctionTypeExpression domain codomain
 
-stripSyntaxBoundary :: Expression -> Expression
-stripSyntaxBoundary (SyntaxBoundary inner) = stripSyntaxBoundary inner
-stripSyntaxBoundary expression = expression
-
--- | The written domain and codomain of a function type expression, ignoring
--- enclosing syntax boundaries.
+-- | The written domain and codomain of a function type expression.
 functionTypeSignature :: Expression -> Maybe (Expression, Expression)
-functionTypeSignature expression = case stripSyntaxBoundary expression of
-  FunctionTypeExpression domain codomain -> Just (domain, codomain)
-  _ -> Nothing
+functionTypeSignature (FunctionTypeExpression domain codomain) = Just (domain, codomain)
+functionTypeSignature _ = Nothing
 
 -- | The written domain and codomain of a function attachment.
 attachedFunctionSignature :: Expression -> Maybe (Expression, Expression)
@@ -334,41 +213,6 @@ attachedFunctionSignature expression = case expression of
   FunctionApplication signature _ -> functionTypeSignature signature
   MapSpecification _ signature -> functionTypeSignature signature
   _ -> Nothing
-
--- | View both a bare dependent argument and its specification-sugar form.
--- Assignment does not add another dependent-argument AST case: @name := value@
--- is @MapSpecification value (DependentArgument name Nothing)@.
-dependentArgumentExpression
-  :: Expression
-  -> Maybe
-      ( IdentifierExpression Expression
-      , Maybe Expression
-      , Maybe Expression
-      )
-dependentArgumentExpression (DependentArgument name annotation) =
-  Just (name, annotation, Nothing)
-dependentArgumentExpression
-    (MapSpecification given (DependentArgument name annotation)) =
-  Just (name, annotation, Just given)
-dependentArgumentExpression _ = Nothing
-
--- | Construct the sole semantic dependent-argument representation. Optionality
--- belongs to the name, while assignment remains specification sugar.
-constructDependentArgument
-  :: IdentifierExpression Expression
-  -> Bool
-  -> Maybe Expression
-  -> Maybe Expression
-  -> Expression
-constructDependentArgument name optionalName annotation given =
-  maybe id MapSpecification given
-    (DependentArgument
-      (if optionalName then optionalIdentifier name else name)
-      annotation)
-  where
-    optionalIdentifier identifier = case identifier of
-      IdentifierExpressionBody body ->
-        IdentifierExpressionBody (OptionalType body)
 
 -- | Operators whose canonical AST form has one expression operand.  Keeping
 -- this registry with the AST prevents the canonical decoder from duplicating
@@ -453,9 +297,7 @@ applyBinaryExpressionOperator operator left right = case operator of
   DeclarationProviderOperator -> Just $
     case qualifyDeclarationBranch (CallerProvider left) right of
       Just selected -> selected
-      Nothing | EllipsisNatural depth <- right
-        , Just selected <- qualifyDeclarationBranch (EnclosingProvider depth) left -> selected
-      Nothing -> ProviderQualifiedExpression left right
+      Nothing -> SurfaceExpression (ProviderQualifiedExpression left right)
   AccessOperator -> Just (MapAccess left right)
   SpecificationOperator -> Just (MapSpecification left right)
   SafeOverloadOperator -> Just (SafeOverload left right)
@@ -464,20 +306,19 @@ applyBinaryExpressionOperator operator left right = case operator of
 
 -- | Decompose an infix binary expression in written left-to-right source order,
 -- returning its operator, reconstructor, left operand, and right operand.
--- Assignments (@target := given@) are returned in source order with
--- @flip MapSpecification@ as their reconstructor.
 infixExpressionParts
   :: Expression
   -> Maybe (Operator, Expression -> Expression -> Expression, Expression, Expression)
 infixExpressionParts expression = case expression of
-  MapSpecification given target@(DependentArgument _ _) ->
-    Just (AssignmentOperator, flip MapSpecification, target, given)
   MapSpecification left right -> Just (SpecificationOperator, MapSpecification, left, right)
-  ReverseMapSpecification left right -> Just (ReverseSpecificationOperator, ReverseMapSpecification, left, right)
   Overload left right -> Just (OverloadOperator, Overload, left, right)
-  ReverseOverload left right -> Just (ReverseOverloadOperator, ReverseOverload, left, right)
   SafeOverload left right -> Just (SafeOverloadOperator, SafeOverload, left, right)
-  ReverseSafeOverload left right -> Just (ReverseSafeOverloadOperator, ReverseSafeOverload, left, right)
+  SurfaceExpression (SurfaceReverseInfix op left right) ->
+    let operator = case op of
+          ReverseSpecificationOp -> ReverseSpecificationOperator
+          ReverseOverloadOp -> ReverseOverloadOperator
+          ReverseSafeOverloadOp -> ReverseSafeOverloadOperator
+    in Just (operator, \l r -> SurfaceExpression (SurfaceReverseInfix op l r), left, right)
   Addition left right -> Just (AdditionOperator, Addition, left, right)
   Subtraction left right -> Just (SubtractionOperator, Subtraction, left, right)
   Multiplication left right -> Just (MultiplicationOperator, Multiplication, left, right)
@@ -496,14 +337,10 @@ infixExpressionParts expression = case expression of
   _ -> Nothing
 
 qualifyDeclarationBranch :: DeclarationBranchProvider Expression -> Expression -> Maybe Expression
-qualifyDeclarationBranch provider expression = case expression of
-  DeclarationBranchExpression reference
-    | Nothing <- declarationReferenceProvider reference ->
-        Just (DeclarationBranchExpression reference { declarationReferenceProvider = Just provider })
-  DeclarationBranchApplication reference captures
-    | Nothing <- declarationReferenceProvider reference ->
-        Just (DeclarationBranchApplication reference { declarationReferenceProvider = Just provider } captures)
-  _ -> Nothing
+qualifyDeclarationBranch provider (DeclarationBranchApplication reference captures)
+  | Nothing <- declarationReferenceProvider reference =
+      Just (DeclarationBranchApplication reference { declarationReferenceProvider = Just provider } captures)
+qualifyDeclarationBranch _ _ = Nothing
 
 stringLiteralExpression :: Maybe NonEmptyDatraString -> Expression
 stringLiteralExpression = StringTemplate . stringLiteralTemplate
@@ -511,57 +348,15 @@ stringLiteralExpression = StringTemplate . stringLiteralTemplate
 nonEmptyStringExpression :: NonEmptyDatraString -> Expression
 nonEmptyStringExpression = StringTemplate . nonEmptyStringTemplate
 
-literalIdentifierExpression
-  :: SimpleIdentifierString
-  -> IdentifierExpression Expression
+literalIdentifierExpression :: SimpleIdentifierString -> Expression
 literalIdentifierExpression (SimpleIdentifierString name) =
-  IdentifierExpressionBody (stringLiteralExpression (nonEmptyFromText name))
+  IdentifierExpression (nonEmptyStringExpression name)
 
 stringTemplateExpression
   :: [StringTemplateInterpolation Expression]
   -> Expression
 stringTemplateExpression =
   StringTemplate . stringTemplateBodyFromSegments
-
-identifierExpressionExpression
-  :: IdentifierExpression Expression
-  -> Expression
-identifierExpressionExpression identifier = case identifier of
-  IdentifierExpressionBody body -> IdentifierExpression body
-
-identifierExpressionFromExpression
-  :: Expression
-  -> Maybe (IdentifierExpression Expression)
-identifierExpressionFromExpression expressionValue = case expressionValue of
-  IdentifierExpression body -> Just (IdentifierExpressionBody body)
-  _ -> Nothing
-
--- | Recover the present and unnamed alternatives represented by identifier
--- postfix @?@. Other optional nodes use ordinary @Maybe T@ semantics.
-optionalIdentifierExpression
-  :: Expression
-  -> Maybe (Expression, Expression)
-optionalIdentifierExpression
-    (DependentArgument name (Just annotation))
-      | Just present <- requiredIdentifierExpression name =
-          Just (DependentArgument present (Just annotation), annotation)
-optionalIdentifierExpression
-    (MapSpecification given
-      (DependentArgument name annotation))
-      | Just present <- requiredIdentifierExpression name =
-          Just
-            ( MapSpecification given (DependentArgument present annotation)
-            , maybe given id annotation
-            )
-optionalIdentifierExpression _ = Nothing
-
-requiredIdentifierExpression
-  :: IdentifierExpression Expression
-  -> Maybe (IdentifierExpression Expression)
-requiredIdentifierExpression identifier = case identifier of
-  IdentifierExpressionBody (OptionalType present) ->
-    Just (IdentifierExpressionBody present)
-  _ -> Nothing
 
 -- | Normalize children before applying the structural rule of their owner.
 -- Canonical normalization also covers the syntax carried by branch selectors.
@@ -571,14 +366,17 @@ normalizeExpression = normalizeShape . runIdentity
   where
     normalizeShape expression = case expression of
       AtlasMap members -> sequenceFrom AtlasMap members
-      MapSequence members -> sequenceFrom MapSequence members
-      SyntaxBoundary child -> child
-      UnresolvedApplication operands -> applicationFrom operands
+      SurfaceExpression surface -> case surface of
+        SyntaxGroup child -> child
+        UnresolvedSequence first rest ->
+          sequenceFrom AtlasMap (first : map snd (NonEmpty.toList rest))
+        TerminatedSequence items ->
+          sequenceFrom AtlasMap (NonEmpty.toList items)
+        UnresolvedApplication operands -> applicationFrom operands
+        SurfaceReverseInfix op left right -> lowerReverseOperator op left right
+        _ -> expression
       MapExpansion left right -> expansionFrom left right
       EitherType left right -> joinAlternatives left right
-      ReverseMapSpecification target source -> MapSpecification source target
-      ReverseOverload supplied defaults -> Overload defaults supplied
-      ReverseSafeOverload supplied defaults -> SafeOverload defaults supplied
       _ -> expression
 
 applicationFrom :: [Expression] -> Expression
@@ -614,26 +412,35 @@ joinAlternatives left right = EitherType left right
 
 isEmptyMap :: Expression -> Bool
 isEmptyMap (AtlasMap []) = True
-isEmptyMap (MapSequence []) = True
 isEmptyMap _ = False
+
+isAtlasMapExpression :: Expression -> Bool
+isAtlasMapExpression AtlasMap {} = True
+isAtlasMapExpression _ = False
 
 -- | Lower map notation, transient parser wrappers, and reverse operators into
 -- canonical operator form directly on 'Expression'.
 lowerExpression :: Expression -> Expression
 lowerExpression expression = case expression of
   AtlasMap [] -> AtlasMap []
-  AtlasMap expressions ->
-    combineExpansions (map lowerSegment (segments expressions))
-  MapSequence [] -> AtlasMap []
-  MapSequence expressions -> MapSequence (map lowerExpression expressions)
-  SyntaxBoundary expressionValue -> lowerExpression expressionValue
-  UnresolvedApplication expressions -> lowerExpression (applicationFrom expressions)
-  ReverseMapSpecification target source ->
-    MapSpecification (lowerExpression source) (lowerExpression target)
-  ReverseOverload supplied defaults ->
-    Overload (lowerExpression defaults) (lowerExpression supplied)
-  ReverseSafeOverload supplied defaults ->
-    SafeOverload (lowerExpression defaults) (lowerExpression supplied)
+  AtlasMap [single] -> lowerExpression single
+  AtlasMap expressions
+    | any isAtlasMapExpression expressions ->
+        combineExpansions (map lowerSegment (segments expressions))
+    | otherwise -> AtlasMap (map lowerExpression expressions)
+  SurfaceExpression surface -> case surface of
+    SyntaxGroup expressionValue -> lowerExpression expressionValue
+    UnresolvedSequence first rest ->
+      lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest)))
+    TerminatedSequence items ->
+      lowerExpression (AtlasMap (NonEmpty.toList items))
+    UnresolvedApplication expressions ->
+      lowerExpression (applicationFrom expressions)
+    UnresolvedSyntaxLiteral {} -> expression
+    ProviderQualifiedExpression src body ->
+      SurfaceExpression (ProviderQualifiedExpression (lowerExpression src) (lowerExpression body))
+    SurfaceReverseInfix op left right ->
+      lowerReverseOperator op (lowerExpression left) (lowerExpression right)
   _ -> runIdentity (traverseExpressionWith AllSyntaxChildren (Identity . lowerExpression) expression)
 
 data Segment
@@ -656,7 +463,7 @@ segments = go []
 lowerSegment :: Segment -> Expression
 lowerSegment (ExpressionSegment (value :| [])) = lowerExpression value
 lowerSegment (ExpressionSegment values) =
-  MapSequence (NonEmpty.toList (lowerExpression <$> values))
+  AtlasMap (NonEmpty.toList (lowerExpression <$> values))
 lowerSegment (MapSegment expressionValue) = lowerExpression expressionValue
 
 combineExpansions :: [Expression] -> Expression
@@ -683,9 +490,7 @@ traverseExpressionWith
 traverseExpressionWith selection visit expression = case expression of
   AtlasMap xs -> AtlasMap <$> traverse visit xs
   ArgumentativeMap xs -> ArgumentativeMap <$> traverse visit xs
-  MapSequence xs -> MapSequence <$> traverse visit xs
-  SyntaxBoundary x -> SyntaxBoundary <$> visit x
-  UnresolvedApplication xs -> UnresolvedApplication <$> traverse visit xs
+  SurfaceExpression surface -> SurfaceExpression <$> traverseSurface surface
   Plus x -> Plus <$> visit x
   Minus x -> Minus <$> visit x
   Coalization x -> Coalization <$> visit x
@@ -708,17 +513,15 @@ traverseExpressionWith selection visit expression = case expression of
   GenericIntroductionExpression introduction ->
     (\name bound -> GenericIntroductionExpression introduction
       { genericArgumentName = name, genericArgumentBound = bound })
-      <$> identifier (genericArgumentName introduction)
+      <$> visitIdentifierHead (genericArgumentName introduction)
       <*> traverse visit (genericArgumentBound introduction)
   FunctionTypeExpression domain codomain ->
     FunctionTypeExpression <$> visit domain <*> visit codomain
   FunctionApplication a b -> FunctionApplication <$> visit a <*> visit b
-  DeclarationBranchExpression reference ->
-    DeclarationBranchExpression <$> branchReference reference
   DeclarationBranchApplication reference captures ->
     DeclarationBranchApplication <$> branchReference reference <*> traverse visit captures
   DeclarationExpression declaration ->
-    DeclarationExpression <$> traverseDeclarationWith identifier visit declaration
+    DeclarationExpression <$> traverseDependentDeclaration visitIdentifierHead visit visit declaration
   Lookup operand -> Lookup <$> visit operand
   Multiplication a b -> Multiplication <$> visit a <*> visit b
   Exponentiation a b -> Exponentiation <$> visit a <*> visit b
@@ -728,33 +531,48 @@ traverseExpressionWith selection visit expression = case expression of
   MapSpecification a b -> MapSpecification <$> visit a <*> visit b
   Overload a b -> Overload <$> visit a <*> visit b
   SafeOverload a b -> SafeOverload <$> visit a <*> visit b
-  ReverseMapSpecification a b ->
-    ReverseMapSpecification <$> visit a <*> visit b
-  ReverseOverload a b -> ReverseOverload <$> visit a <*> visit b
-  ReverseSafeOverload a b -> ReverseSafeOverload <$> visit a <*> visit b
   ScopedExpression source body ->
     ScopedExpression <$> visit source <*> visit body
-  ProviderQualifiedExpression source body ->
-    ProviderQualifiedExpression <$> visit source <*> visit body
-  DependentArgument name annotation ->
-    DependentArgument
-      <$> identifier name
-      <*> traverse visit annotation
   StringTemplate body -> StringTemplate <$> traverse visit body
   LiteralTemplate part -> LiteralTemplate <$> traverse visit part
-  IdentifierExpression operand ->
-    identifierExpressionExpression <$> identifier (IdentifierExpressionBody operand)
+  IdentifierExpression operand -> case selection of
+    AllSyntaxChildren -> IdentifierExpression <$> visit operand
+    _ -> case operand of
+      StringTemplate body -> IdentifierExpression . StringTemplate <$> traverse visit body
+      LiteralTemplate part -> IdentifierExpression . LiteralTemplate <$> traverse visit part
+      _ -> IdentifierExpression <$> visit operand
   _ -> pure expression
   where
-    identifier = case selection of
-      AllSyntaxChildren -> traverseIdentifierExpression visit
-      _ -> traverseIdentifierExpressionInterpolations visit
+    visitIdentifierHead = case selection of
+      AllSyntaxChildren -> visit
+      _ -> goHead
+      where
+        goHead (IdentifierExpression (StringTemplate body)) =
+          IdentifierExpression . StringTemplate <$> traverse visit body
+        goHead (IdentifierExpression (LiteralTemplate part)) =
+          IdentifierExpression . LiteralTemplate <$> traverse visit part
+        goHead (OptionalType inner) = OptionalType <$> goHead inner
+        goHead other = visit other
     branchReference reference = case selection of
       AllSyntaxChildren -> traverseDeclarationBranchReference visit reference
       ExecutableChildren ->
         (\provider -> reference { declarationReferenceProvider = provider })
           <$> traverse (traverse visit) (declarationReferenceProvider reference)
       RewriteChildren -> pure reference
+    traverseSurface surface = case surface of
+      SyntaxGroup x -> SyntaxGroup <$> visit x
+      UnresolvedSequence first rest ->
+        UnresolvedSequence
+          <$> visit first
+          <*> traverse (\(sep, item) -> (sep,) <$> visit item) rest
+      TerminatedSequence items ->
+        TerminatedSequence <$> traverse visit items
+      UnresolvedApplication xs -> UnresolvedApplication <$> traverse visit xs
+      UnresolvedSyntaxLiteral literal -> pure (UnresolvedSyntaxLiteral literal)
+      ProviderQualifiedExpression source body ->
+        ProviderQualifiedExpression <$> visit source <*> visit body
+      SurfaceReverseInfix op left right ->
+        SurfaceReverseInfix op <$> visit left <*> visit right
 
 mapExpressionChildren :: (Expression -> Expression) -> Expression -> Expression
 mapExpressionChildren visit = runIdentity . traverseExpressionChildren (Identity . visit)

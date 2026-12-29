@@ -7,20 +7,24 @@ module Evaluation.SyntaxCapture
   , isBlockCaptureTarget
   ) where
 
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( Expression
       ( AtlasMap
-      , DependentArgument
+      , DeclarationExpression
       , IdentifierExpression
       , IdentifierReference
       , MapConcatenation
-      , MapSequence
       , OptionalType
-      , SyntaxBoundary
       )
+  , unmodifiedDeclaration
   )
-import DatraLanguage.Application (applicationPhrase)
+import DatraLanguage.AST.Surface
+  ( isTerminatedSequence
+  , openTerminatedSequence
+  , unresolvedSequenceItems
+  )
 import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
 import Evaluation.Identifier (identifierUnderlyingValue)
 import Evaluation.Optional (optionalUnderlying)
@@ -35,6 +39,7 @@ import Evaluation.Value
 
 data SyntaxCaptureDecision
   = NotSyntaxCapture
+  | SyntaxCaptureNotApplicable
   | SyntaxCaptureRejected
   | SyntaxCaptureAccepted Expression
   deriving (Eq, Show)
@@ -43,29 +48,28 @@ prepareSyntaxCapture
   :: InterpretedValue
   -> Expression
   -> SyntaxCaptureDecision
-prepareSyntaxCapture target captured =
-  case optionalUnderlying normalized of
-    Just present -> case prepareSyntaxCapture present captured of
-      SyntaxCaptureRejected | AtlasMap [] <- captured -> SyntaxCaptureAccepted captured
-      result -> result
-    Nothing -> case syntaxListElement normalized of
-      Just element -> decision (captureSyntaxList element captured)
-      Nothing -> case valueFederationForm normalized of
-        DeclarationExpressionTypeForm
-          | dependentDeclarationCandidate captured -> SyntaxCaptureAccepted captured
-          | isNonDeclarationMap captured -> SyntaxCaptureRejected
-          | otherwise -> NotSyntaxCapture
-        _ -> case syntaxCategory normalized of
-          Nothing -> NotSyntaxCapture
-          Just category -> decision (captureSyntaxCategory category captured)
+prepareSyntaxCapture target captured
+  | isTerminatedSequence captured
+  , not (isBlockCaptureTarget target) = SyntaxCaptureNotApplicable
+  | otherwise = case optionalUnderlying normalized of
+      Just present -> case prepareSyntaxCapture present captured of
+        SyntaxCaptureRejected | AtlasMap [] <- captured -> SyntaxCaptureAccepted captured
+        result -> result
+      Nothing -> case syntaxListElement normalized of
+        Just element -> decision (captureSyntaxList element captured)
+        Nothing -> case valueFederationForm normalized of
+          DeclarationExpressionTypeForm
+            | dependentDeclarationCandidate captured -> SyntaxCaptureAccepted captured
+            | isNonDeclarationMap captured -> SyntaxCaptureRejected
+            | otherwise -> NotSyntaxCapture
+          _ -> case syntaxCategory normalized of
+            Nothing -> NotSyntaxCapture
+            Just category -> decision (captureSyntaxCategory category captured)
   where
     normalized = syntaxCategoryTarget target
     decision = maybe SyntaxCaptureRejected SyntaxCaptureAccepted
-    isNonDeclarationMap (SyntaxBoundary inner) = isNonDeclarationMap inner
     isNonDeclarationMap (AtlasMap [entry]) = isNonDeclarationMap entry
-    isNonDeclarationMap (MapSequence [entry]) = isNonDeclarationMap entry
     isNonDeclarationMap (AtlasMap _) = True
-    isNonDeclarationMap (MapSequence _) = True
     isNonDeclarationMap _ = False
 
 isSyntaxCaptureTarget :: InterpretedValue -> Bool
@@ -85,6 +89,7 @@ captureSyntaxExpression target captured =
   case prepareSyntaxCapture target captured of
     SyntaxCaptureAccepted prepared -> Just prepared
     NotSyntaxCapture -> Nothing
+    SyntaxCaptureNotApplicable -> Nothing
     SyntaxCaptureRejected -> Nothing
 
 syntaxCategory :: InterpretedValue -> Maybe SyntaxCategory
@@ -99,21 +104,22 @@ captureSyntaxCategory
 captureSyntaxCategory category captured = case category of
   ExpressionAST -> Just captured
   BlockAST -> case captured of
-    SyntaxBoundary inner -> SyntaxBoundary <$> captureSyntaxCategory BlockAST inner
     AtlasMap {} -> Just captured
-    MapSequence {} -> Just captured
-    _ -> Just (AtlasMap (applicationPhrase captured))
+    _ -> Just $ case openTerminatedSequence captured of
+      Just items -> AtlasMap (NonEmpty.toList items)
+      Nothing -> case unresolvedSequenceItems captured of
+        Just items -> AtlasMap (NonEmpty.toList items)
+        Nothing -> AtlasMap [captured]
   DependentArgumentAST -> dependentArgument captured
   IdentifierExpressionAST -> identifierExpression captured
   where
     dependentArgument value = case value of
-      SyntaxBoundary inner -> SyntaxBoundary <$> dependentArgument inner
       IdentifierReference {} -> Just value
-      DependentArgument {} -> Just value
+      DeclarationExpression declaration
+        | Just _ <- unmodifiedDeclaration declaration -> Just value
       OptionalType inner -> OptionalType <$> dependentArgument inner
       _ -> Nothing
     identifierExpression value = case value of
-      SyntaxBoundary inner -> SyntaxBoundary <$> identifierExpression inner
       IdentifierReference {} -> Just value
       IdentifierExpression {} -> Just value
       _ -> Nothing
@@ -145,9 +151,7 @@ captureSyntaxList
   -> Expression
   -> Maybe Expression
 captureSyntaxList element captured = case captured of
-  SyntaxBoundary inner -> SyntaxBoundary <$> captureSyntaxList element inner
   AtlasMap members -> AtlasMap <$> traverse captureMember members
-  MapSequence members -> MapSequence <$> traverse captureMember members
   MapConcatenation left right ->
     MapConcatenation
       <$> captureSyntaxList element left

@@ -153,14 +153,13 @@ library
         AtlasSequence.Page
         AtlasSequence.Assembly
         DatraLanguage.AST
-        DatraLanguage.Application
+        DatraLanguage.AST.Surface
         DatraLanguage.ConcreteSyntax
         DatraLanguage.Cursor
         DatraLanguage.SlotIndex
         DatraLanguage.AST.CanonicalForm
         DatraLanguage.AST.Source
         DatraLanguage.AST.Operator
-        DatraLanguage.AST.Syntax
         DatraLanguage.DependentDeclaration
         DatraTypes.FunctionType
         DatraTypes.ExpressionBlock
@@ -170,13 +169,15 @@ library
         DatraLanguage.ContextualRole
         DatraLanguage.ContextualDeclaration
         DatraLanguage.Identifier
-        DatraLanguage.IdentifierExpression
         DatraLanguage.Pretty
         DatraLanguage.Scoping
         DatraLanguage.StringTemplate
         DatraTypes
+        DatraTypes.Closure
         DatraTypes.DependentTypes
-        DatraTypes.Lookup
+        DatraTypes.Evaluation
+        DatraTypes.Module
+        DatraTypes.Module.Source
         DatraTypes.Scope
         DatraTypes.Scope.Internal
         DatraTypes.Scope.Protection
@@ -343,6 +344,9 @@ library
         Expedition
         DataTransformationMap
     other-modules:
+        DatraLanguage.AST.Internal
+        StringInterpolation.Matching.Pattern
+        StringInterpolation.Matching.Layout
         PageElements.Internal
         Pagination.Internal
         Pagination.LiquidInternal
@@ -433,6 +437,7 @@ library
         Evaluation.Construction
         Evaluation.Coalization
         Evaluation.Boolean
+        Evaluation.DependentSum
         Evaluation.Either
         Evaluation.Error
         Evaluation.Federation
@@ -551,10 +556,6 @@ library datra-runtime
     import:           warnings
     exposed-modules:
         CanonicalParsing
-        DatraTypes.Closure
-        DatraTypes.Evaluation
-        DatraTypes.Module
-        DatraTypes.Module.Source
         Interpreting.Source
         DatraHost
         ModuleInputs
@@ -654,6 +655,8 @@ test-suite datra-types-test
     type:             exitcode-stdio-1.0
     hs-source-dirs:   test
     main-is:          DatraTypesTests.hs
+    other-modules:
+        Datra.TestSyntax
     build-depends:
         base >= 4.14 && < 5,
         containers >= 0.6 && < 0.9,
@@ -667,6 +670,7 @@ test-suite datra-rewrite-stack-test
     main-is:          DatraRewriteStackTests.hs
     other-modules:
         Datra.TestSupport
+        Datra.TestSyntax
     ghc-options:      -main-is DatraRewriteStackTests.main
     build-depends:
         base >= 4.14 && < 5,
@@ -682,6 +686,7 @@ test-suite datra-parsing-test
     main-is:          DatraParsingTests.hs
     other-modules:
         Datra.TestSupport
+        Datra.TestSyntax
     ghc-options:      -main-is DatraParsingTests.main
     build-depends:
         base >= 4.14 && < 5,
@@ -705,6 +710,7 @@ test-suite datra-interpreting-test
         Datra.Interpreter.StandardLibraryTests
         Datra.Interpreter.ValInjectivityTests
         Datra.TestSupport
+        Datra.TestSyntax
     ghc-options:      -main-is DatraInterpretingTests.main
     build-depends:
         base >= 4.14 && < 5,

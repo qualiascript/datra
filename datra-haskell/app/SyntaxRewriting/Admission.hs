@@ -11,17 +11,21 @@ module SyntaxRewriting.Admission
 import Control.Monad (foldM)
 import Data.Bifunctor qualified as Bifunctor
 import Data.List (nub)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( DeclarationModifier
-  , DependentDeclaration (..)
   , Expression
   , SimpleIdentifierString (..)
   , attachedFunctionSignature
+  , stripOuterDeclarationModifier
+  , unmodifiedDeclaration
   )
 import DatraLanguage.DependentDeclaration
-  ( dependentDeclaration
-  , invalidDependentDeclarationModifiers
+  ( BlockAdmission (..)
+  , admitBlockDeclaration
+  , dependentDeclaration
   )
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (..))
 import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
@@ -45,14 +49,14 @@ import DatraTypes.Scope
   , ScopedDependentDeclaration
   , scopedDeclarationOccurrence
   )
-import DatraTypes.Evaluation (SyntaxEvaluator (..))
+import DatraTypes.Evaluation (SyntaxEvaluator, observeSyntaxTarget)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Admission (proveDeclarationNames)
 import Evaluation.Scope
   ( identifierHeadAcceptsName
   , resolveLocalDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
-  , scopedDependentDeclarationValue
+  , scopedDependentDeclarationImpl
   )
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
@@ -87,12 +91,13 @@ declarationEffectsForOutcome occurrence outcome =
   case recognizedDeclaration of
     Nothing -> []
     Just (declaration, observedValue) ->
-      case invalidDependentDeclarationModifiers declaration of
-        Nothing -> [DeclarationPublished (DeclarationPublication occurrence declaration)]
-        Just (writtenModifiers, canonicalModifiers) ->
+      case admitBlockDeclaration declaration of
+        AdmittedBlockEntry entry -> [DeclarationPublished (DeclarationPublication occurrence entry)]
+        InvalidBlockEntryModifiers writtenModifiers canonicalModifiers ->
           let (writtenDisplay, canonicalDisplay) =
                 modifierPresentations observedValue writtenModifiers canonicalModifiers
           in [DeclarationInvalidModifiers writtenDisplay canonicalDisplay]
+        RejectedBlockEntry -> []
   where
     recognizedDeclaration =
       case dependentDeclaration (outcomeExpression outcome) of
@@ -120,33 +125,31 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
     selectPresentation = either (const Nothing) Just . selectValuePresentation
     unwindModifierWitnesses [] value = do
       baseDeclaration <- interpretedDeclarationExpression value
-      if null (dependentDeclarationModifierApplications baseDeclaration)
-        then Just ([], value)
-        else Nothing
+      _ <- unmodifiedDeclaration baseDeclaration
+      pure ([], value)
     unwindModifierWitnesses (modifier : remainingModifiers) value = do
+      outerDeclaration <- interpretedDeclarationExpression value
+      _ <- stripOuterDeclarationModifier modifier outerDeclaration
       witness <- interpretedCanonicalValueWitness value
       case canonicalWitnessSource witness of
         DeclarationSourceWitness _ branch [innerValue] -> do
-          innerDeclaration <- interpretedDeclarationExpression innerValue
-          if reverse (dependentDeclarationModifierApplications innerDeclaration) == remainingModifiers
-            then do
-              (restBranches, baseValue) <- unwindModifierWitnesses remainingModifiers innerValue
-              pure ((modifier, branch) : restBranches, baseValue)
-            else Nothing
+          (restBranches, baseValue) <- unwindModifierWitnesses remainingModifiers innerValue
+          pure ((modifier, branch) : restBranches, baseValue)
         _ -> Nothing
 
     foldCanonicalPresentation branchesByModifier baseValue modifiers = do
       baseText <- renderValuePresentation <$> selectPresentation baseValue
       rendered <- foldM applyStep baseText (reverse modifiers)
-      pure (DeclarationPresentation (SimpleIdentifierString rendered))
+      nonEmptyRendered <- Strings.nonEmptyFromText rendered
+      pure (DeclarationPresentation (SimpleIdentifierString nonEmptyRendered))
       where
         applyStep currentText modifier = do
           branch <- lookup modifier branchesByModifier
           either (const Nothing) Just (projectDeclarationBranchText branch [currentText])
 
 data PendingCaptureAdmission
-  = PendingBlockCaptureAdmission [RewriteDeclarationEffect]
-  | PendingSequenceCaptureAdmission [RewriteDeclarationEffect]
+  = PendingBlockCaptureAdmission (NonEmpty RewriteDeclarationEffect)
+  | PendingSequenceCaptureAdmission (NonEmpty RewriteDeclarationEffect)
 
 pendingCaptureAdmission :: CompletedCandidateCapture -> Maybe PendingCaptureAdmission
 pendingCaptureAdmission capture =
@@ -170,10 +173,11 @@ admitCandidateBlockCaptures evaluate environment selected =
   where
     admitCapture capture = case pendingCaptureAdmission capture of
       Just (PendingBlockCaptureAdmission effects) ->
-        let tied = publishedDeclarations (publishedDeclarationEffects effects) environment
-        in admitRewrittenDeclarations evaluate environment tied effects
+        let effectList = NonEmpty.toList effects
+            tied = publishedDeclarations (publishedDeclarationEffects effectList) environment
+        in admitRewrittenDeclarations evaluate environment tied effectList
       Just (PendingSequenceCaptureAdmission effects) ->
-        admitBlockEffects evaluate environment effects
+        admitBlockEffects evaluate environment (NonEmpty.toList effects)
       Nothing -> Right ()
 
 admitBlockEffects
@@ -196,10 +200,10 @@ finalizeNodeEffects
   -> (RewriteOutcome, [CandidateRejection])
 finalizeNodeEffects evaluate env origExpr occ outcome rejections =
   case declarationEffectsForOutcome occ outcome of
-    ownEffects@(_ : _) ->
+    firstEffect : restEffects ->
       ( outcome
           { outcomeDeclarations = UnadmittedDeclarations
-              (ownEffects <> outcomeDeclarationEffects (outcomeDeclarations outcome))
+              (firstEffect :| (restEffects <> outcomeDeclarationEffects (outcomeDeclarations outcome)))
           }
       , rejections
       )
@@ -207,10 +211,10 @@ finalizeNodeEffects evaluate env origExpr occ outcome rejections =
       _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
         let fallbackObs = observeSemantic evaluate env (ObserveExpression (outcomeExpression outcome))
             (filteredRejs, blocked) = filterFallbackRejectionsAndBlocked origExpr fallbackObs rejections
-            nextDecls = case blocked of
-              [] -> outcomeDeclarations outcome
-              _ -> UnadmittedDeclarations
-                (outcomeDeclarationEffects (outcomeDeclarations outcome) <> blocked)
+            nextDecls = case NonEmpty.nonEmpty (outcomeDeclarationEffects (outcomeDeclarations outcome) <> blocked) of
+              Nothing -> outcomeDeclarations outcome
+              Just nonEmptyEffects | not (null blocked) -> UnadmittedDeclarations nonEmptyEffects
+              Just _ -> outcomeDeclarations outcome
         in (outcome { outcomeDeclarations = nextDecls }, filteredRejs)
       _ -> (outcome, rejections)
 
@@ -251,7 +255,7 @@ admitRewrittenDeclarations evaluate environment tiedDeclarations effects =
     -- Attribute a publication failure only when the selected source branch
     -- declares a declaration-to-declaration contract in its lexical scope.
     expectsDeclarationResult branch = case
-        scopedDependentDeclarationValue owner >>= attachedFunctionSignature . dependentDeclarationImplementation of
+        scopedDependentDeclarationImpl owner >>= attachedFunctionSignature of
       Just (domain, codomain) -> isDeclarationType zeroSlot domain && isDeclarationType (nextSlot zeroSlot) codomain
       Nothing -> False
       where

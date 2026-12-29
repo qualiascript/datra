@@ -10,13 +10,14 @@ module SyntaxRewriting.Observe
   , settleHeldRejection
   , observeSemantic
   , observeOutcome
+  , tryOpenFinalizedIsolatedSource
+  , tryOpenFinalizedProviderGroup
+  , classifyScopeOpenObservation
   , openFinalizedIsolatedSource
-  , openFinalizedProviderGroup
   , finalizeOrdinary
   , finalizeOrdinaryWith
   ) where
 
-import Data.Bifunctor qualified as Bifunctor
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
@@ -24,7 +25,6 @@ import DatraLanguage.AST
   , DependentDeclaration (dependentDeclarationHead)
   , Expression (FunctionApplication, Skip)
   )
-import DatraLanguage.Application (MatchContinuation (MatchDone))
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (TypedHoleMismatch)
@@ -44,7 +44,13 @@ import DatraTypes
   , preparedDependentSlotExpectedType
   )
 import DatraTypes.Scope (Scope)
-import DatraTypes.Evaluation (DeclarationCapture (..), SyntaxEvaluator (..))
+import DatraTypes.Evaluation
+  ( DeclarationCapture (..)
+  , SyntaxEvaluator
+  , invokeSyntaxBranch
+  , observeSyntaxExpression
+  , observeSyntaxTarget
+  )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentSlotWith)
 import Evaluation.Scope
@@ -63,7 +69,11 @@ import StringInterpolation
   , declarativeCaptureSlot
   , selectedDeclarationBranchApplication
   )
-import StringInterpolation.Matching (CaptureExtent (WholeCaptureExtent), MatchedCapture (..))
+import StringInterpolation.Matching
+  ( CaptureExtent (WholeCaptureExtent)
+  , MatchContinuation (MatchDone)
+  , MatchedCapture (..)
+  )
 import SyntaxRewriting.Capture (isDeclarationCaptureParameter)
 import SyntaxRewriting.Types
   ( BlockedDeclarationPublication (..)
@@ -72,8 +82,7 @@ import SyntaxRewriting.Types
   , CandidateRejectionDetails
   , CandidateSearchPurpose (..)
   , CompletedCandidateCapture (..)
-  , CompletedCaptureObservation (..)
-  , CompletedCaptureTarget (..)
+  , CompletedCaptureState (..)
   , MissingDeclaration (..)
   , OutcomeDeclarations (NoDeclarations)
   , OutcomeSelection (ExactSelection, NoSelection)
@@ -92,6 +101,8 @@ import SyntaxRewriting.Types
   , isWholeCaptureCandidate
   , missingDeclarationError
   , ordinaryOutcome
+  , structuralCandidateContinuation
+  , structuralCandidateSource
   )
 
 data CaptureCheck
@@ -203,21 +214,23 @@ decideCandidate selected =
     inputs = completedCaptureInputValues captures
     blocked = blockedPublicationFor selected
 
-    checkCapture capture = case completedCaptureObservation capture of
-      CaptureStructural -> Right CaptureProved
-      CaptureSemantic actual -> case (actual, completedCaptureType capture) of
-        (SemanticProved actualValue, Just expectedType) ->
-          case decideValueSubfederation actualValue expectedType of
-            DecisionProved () -> Right CaptureProved
-            DecisionRefuted -> refuteCapture
-              (rejectionDetails slot captureSource
-                (Just expectedType) (Just actualValue) TypedHoleMismatch [] blocked)
-            DecisionUndecidable -> Right CapturePending
-        (SemanticRefuted failure, expectedType) -> refuteCapture
-          (rejectionDetails slot captureSource
-            expectedType Nothing TypedHoleMismatch [failure] blocked)
-        _ -> Right CapturePending
+    checkCapture capture = case completedCaptureState capture of
+      CaptureStructural _ -> Right CaptureProved
+      CaptureDeferredTarget _ actual -> checkSemantic Nothing actual
+      CaptureSemantic _ actual -> checkSemantic (completedCaptureType capture) actual
       where
+        checkSemantic expectedType actual = case (actual, expectedType) of
+          (SemanticProved actualValue, Just expected) ->
+            case decideValueSubfederation actualValue expected of
+              DecisionProved () -> Right CaptureProved
+              DecisionRefuted -> refuteCapture
+                (rejectionDetails slot captureSource
+                  (Just expected) (Just actualValue) TypedHoleMismatch [] blocked)
+              DecisionUndecidable -> Right CapturePending
+          (SemanticRefuted failure, _) -> refuteCapture
+            (rejectionDetails slot captureSource
+              expectedType Nothing TypedHoleMismatch [failure] blocked)
+          _ -> Right CapturePending
         matched = completedCaptureDescriptor capture
         slot = declarativeCaptureSlot (matchedCaptureDescriptor matched)
         captureSource = matchedCaptureExpression matched
@@ -228,10 +241,13 @@ decideCandidate selected =
     captureBlockers =
       [ missing
       | capture <- captures
-      , CaptureSemantic actual <- [completedCaptureObservation capture]
-      , missing <-
-          [ m | CaptureTargetDeferred m <- [completedCaptureTarget capture] ]
-            <> [ m | SemanticPublicationBlocked m <- [actual] ]
+      , missing <- case completedCaptureState capture of
+          CaptureStructural _ -> []
+          CaptureSemantic _ (SemanticPublicationBlocked m) -> [m]
+          CaptureSemantic _ _ -> []
+          CaptureDeferredTarget targetMissing (SemanticPublicationBlocked actualMissing) ->
+            [targetMissing, actualMissing]
+          CaptureDeferredTarget targetMissing _ -> [targetMissing]
       ]
     returnObservation = selectedReturnObservation selected
     returnBlockers = case returnObservation of
@@ -310,8 +326,9 @@ branchCapture completed =
   (completedCaptureSlot completed, capture)
   where
     captureExpression = outcomeExpression (completedCaptureOutcome completed)
-    capture = case completedCaptureObservation completed of
-      CaptureSemantic (SemanticProved value) -> ValueCapture captureExpression value
+    capture = case completedCaptureState completed of
+      CaptureSemantic _ (SemanticProved value) -> ValueCapture captureExpression value
+      CaptureDeferredTarget _ (SemanticProved value) -> ValueCapture captureExpression value
       _ -> SourceCapture captureExpression
 
 observeOutcome
@@ -327,18 +344,59 @@ namedBindingsFor :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, 
 namedBindingsFor evaluate environment outcome =
   bindingsFromObservation (observeOutcome evaluate environment outcome)
 
-observeFinalizedSource
+tryObserveFinalizedSource
   :: SyntaxEvaluator
   -> Scope
   -> RewriteOutcome
-  -> Either SyntaxRewriteFailure InterpretedValue
-observeFinalizedSource evaluate environment outcome =
-  Bifunctor.first (ScopedSourceOpenFailed source) $
-    case observeOutcome evaluate environment outcome of
-      SemanticProved value -> Right value
-      SemanticRefuted failure -> Left failure
-      SemanticPublicationBlocked missing -> Left (missingDeclarationError missing)
-      _ -> observeSyntaxExpression evaluate environment source
+  -> (InterpretedValue -> SemanticObservationOf Scope)
+  -> SemanticObservationOf Scope
+tryObserveFinalizedSource evaluate environment outcome onValue =
+  case observeOutcome evaluate environment outcome of
+    SemanticProved value -> onValue value
+    SemanticPublicationBlocked missing -> SemanticPublicationBlocked missing
+    SemanticRefuted failure -> SemanticRefuted failure
+    _ -> either classifyInterpretingError onValue
+      (observeSyntaxExpression evaluate environment (outcomeExpression outcome))
+
+-- | Attempt isolated namespace projection for @source.body@ (@a.b === a.(b)@),
+-- reusing 'SemanticObservationOf' so suspension and wake advancement share one
+-- uniform observation vocabulary.
+tryOpenFinalizedIsolatedSource
+  :: SyntaxEvaluator
+  -> Scope
+  -> RewriteOutcome
+  -> SemanticObservationOf Scope
+tryOpenFinalizedIsolatedSource evaluate environment outcome =
+  tryObserveFinalizedSource evaluate environment outcome
+    (\value -> SemanticProved (openIsolatedProvider value environment))
+
+-- | Attempt syntax-only provider opening for @provider@(body)@, reusing
+-- 'SemanticObservationOf'.
+tryOpenFinalizedProviderGroup
+  :: SyntaxEvaluator
+  -> Scope
+  -> RewriteOutcome
+  -> SemanticObservationOf Scope
+tryOpenFinalizedProviderGroup evaluate environment outcome =
+  tryObserveFinalizedSource evaluate environment outcome $ \value ->
+    case scopedDeclarationGroupForValue value of
+      Just group -> SemanticProved (declarationGroupScope group)
+      Nothing -> SemanticRefuted (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+
+-- | Classify a 'SemanticObservationOf Scope' into either a hard
+-- 'SyntaxRewriteFailure', a suspendable 'MissingDeclaration', or the opened
+-- 'Scope'. Single authority shared by 'openFinalizedIsolatedSource' and
+-- 'SyntaxRewriting.Stack.Machine.openScopeTarget'.
+classifyScopeOpenObservation
+  :: RewriteOutcome
+  -> SemanticObservationOf Scope
+  -> Either (Either MissingDeclaration SyntaxRewriteFailure) Scope
+classifyScopeOpenObservation outcome obs = case obs of
+  SemanticProved scope -> Right scope
+  SemanticPublicationBlocked missing -> Left (Left missing)
+  SemanticRefuted err -> Left (Right (ScopedSourceOpenFailed source err))
+  _ -> Left (Right (ScopedSourceOpenFailed source
+    (FunctionEvaluationFailed NoApplicableFunctionAlternative)))
   where
     source = outcomeExpression outcome
 
@@ -349,21 +407,11 @@ openFinalizedIsolatedSource
   -> RewriteOutcome
   -> Either SyntaxRewriteFailure Scope
 openFinalizedIsolatedSource evaluate environment outcome =
-  flip openIsolatedProvider environment <$> observeFinalizedSource evaluate environment outcome
-
--- | Syntax-only provider opening for @provider@(body)@, requiring a lexical
--- 'DeclarationGroup'.
-openFinalizedProviderGroup
-  :: SyntaxEvaluator
-  -> Scope
-  -> RewriteOutcome
-  -> Either SyntaxRewriteFailure Scope
-openFinalizedProviderGroup evaluate environment outcome = do
-  value <- observeFinalizedSource evaluate environment outcome
-  case scopedDeclarationGroupForValue value of
-    Just group -> Right (declarationGroupScope group)
-    Nothing -> Left (ScopedSourceOpenFailed (outcomeExpression outcome)
-      (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+  case classifyScopeOpenObservation outcome (tryOpenFinalizedIsolatedSource evaluate environment outcome) of
+    Right scope -> Right scope
+    Left (Right failure) -> Left failure
+    Left (Left missing) ->
+      Left (ScopedSourceOpenFailed (outcomeExpression outcome) (missingDeclarationError missing))
 
 finalizeOrdinary :: Expression -> Either SyntaxRewriteFailure RewriteOutcome
 finalizeOrdinary = finalizeOrdinaryWith NoDeclarations NoSelection

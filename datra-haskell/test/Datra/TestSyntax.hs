@@ -1,9 +1,12 @@
 {-# LANGUAGE PostfixOperators #-}
 
--- | Symbolic Haskell constructors for Datra ASTs.
-module DatraLanguage.AST.Syntax
-  ( natural
+-- | Symbolic Haskell constructors for Datra ASTs (primarily for tests).
+module Datra.TestSyntax
+  ( ident
+  , natural
   , dependentArgumentType
+  , declarationValue
+  , typedDeclaration
   , assignment
   , asciiString
   , stringTemplate
@@ -32,43 +35,60 @@ module DatraLanguage.AST.Syntax
   , (~>)
   ) where
 
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( Expression (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation
+  , declareType
+  , declareTypedValue
+  , declareValue
   , literalIdentifierExpression
+  , nonEmptyStringExpression
   , stringLiteralExpression
   , stringTemplateExpression
   )
-import DatraTypes.Strings.Internal.Text (fromCharString)
-import Data.List.NonEmpty (NonEmpty)
-import Data.List.NonEmpty qualified as NonEmpty
+import DatraTypes.Strings (encodeNatural, fromCharString, nonEmptyFromText)
 import Numeric.Natural (Natural)
 import Prelude hiding ((+), (-), (*), (^))
 
+ident :: String -> SimpleIdentifierString
+ident text = case nonEmptyFromText text of
+  Just nonEmpty -> SimpleIdentifierString nonEmpty
+  Nothing -> error ("Datra.TestSyntax.ident: invalid identifier " <> show text)
+
 natural :: Natural -> Expression
-natural = EllipsisNatural
+natural value =
+  FunctionApplication
+    (ScopedExpression
+      (IdentifierReference (ident "Datra"))
+      (IdentifierReference (ident "parse_natural_body")))
+    (nonEmptyStringExpression (encodeNatural value))
 
 dependentArgumentType :: String -> Expression -> Expression
 dependentArgumentType identifierString typeAnnotation =
-  DependentArgument
-    (literalIdentifierExpression
-      (SimpleIdentifierString identifierString))
-    (Just typeAnnotation)
+  DeclarationExpression
+    (declareType (literalIdentifierExpression (ident identifierString)) typeAnnotation)
+
+declarationValue :: String -> Expression -> Expression
+declarationValue identifierString givenValue =
+  DeclarationExpression
+    (declareValue (literalIdentifierExpression (ident identifierString)) givenValue)
+
+typedDeclaration :: String -> Expression -> Expression -> Expression
+typedDeclaration identifierString typeAnnotation givenValue =
+  DeclarationExpression
+    (declareTypedValue (literalIdentifierExpression (ident identifierString)) typeAnnotation givenValue)
 
 assignment :: String -> Expression -> Expression -> Expression
-assignment identifierString typeAnnotation givenValue =
-  MapSpecification givenValue
-    (DependentArgument
-      (literalIdentifierExpression
-        (SimpleIdentifierString identifierString))
-      (if typeAnnotation == givenValue then Nothing else Just typeAnnotation))
+assignment = typedDeclaration
 
 asciiString :: String -> Expression
 asciiString text = case fromCharString text of
   Right value -> stringLiteralExpression value
   Left character ->
-    error ("DatraLanguage.AST.Syntax.asciiString: non-Datra byte " <> show character)
+    error ("Datra.TestSyntax.asciiString: non-Datra byte " <> show character)
 
 stringTemplate
   :: NonEmpty (StringTemplateInterpolation Expression)
@@ -84,9 +104,9 @@ emptyMap = AtlasMap []
 infixr 7 <:>
 
 (<:>) :: Expression -> Expression -> Expression
-left <:> right = MapSequence (sequenceMembers left <> sequenceMembers right)
+left <:> right = AtlasMap (sequenceMembers left <> sequenceMembers right)
   where
-    sequenceMembers (MapSequence members) = members
+    sequenceMembers (AtlasMap members) = members
     sequenceMembers expressionValue = [expressionValue]
 
 infix 6 <+>

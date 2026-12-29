@@ -189,8 +189,6 @@ accessSingleValue mapValue insertionValue =
       specifyValues source target
     SpecifiedValue (DirectSpecification specification) _ ->
       accessSpecification accessValues specification insertionValue
-    SpecifiedValue (AssignmentSpecification specification) _ ->
-      accessSpecification accessValues specification insertionValue
     ExactValue form -> case form of
       DependentSumForm dependent
         | Just access <- evaluatedDependentSumAccess dependent ->
@@ -213,22 +211,20 @@ accessSingleValue mapValue insertionValue =
       ArgumentativeMapForm _ underlying ->
         traverse (`accessValues` insertionValue) (argumentAlternatives underlying)
           >>= makeDistinctUnion
-      DependentArgumentTypeForm identifier ->
-        accessDependentArgumentType mapValue identifier insertionValue
+      DependentDeclarationValueForm decl ->
+        accessDependentArgumentType mapValue decl insertionValue
       _ -> accessFederationValues mapValue insertionValue
 
 specificationSource :: InterpretedValue -> InterpretedValue
 specificationSource value =
   case interpretedSpecification value of
     Just (DirectSpecification specification) -> evaluatedSpecificationSourceValue specification
-    Just (AssignmentSpecification specification) -> evaluatedSpecificationSourceValue specification
     _ -> value
 
 specificationTarget :: InterpretedValue -> InterpretedValue
 specificationTarget value =
   case interpretedSpecification value of
     Just (DirectSpecification specification) -> evaluatedSpecificationTarget specification
-    Just (AssignmentSpecification specification) -> evaluatedSpecificationTarget specification
     _ -> value
 
 accessFederationValues

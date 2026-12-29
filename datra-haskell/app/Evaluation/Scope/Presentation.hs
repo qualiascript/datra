@@ -20,6 +20,7 @@ import DatraTypes
   , renderValuePresentation
   )
 import DatraTypes.Scope (Scope)
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Lookup (recoverVisibleDeclarationInScope)
 
 presentValueInScope :: Scope -> InterpretedValue -> Either InterpretingError ValuePresentation
@@ -36,7 +37,7 @@ canonicalValueTextInScope scope = fmap renderValuePresentation . presentValueInS
 recoverDirectInScope :: Scope -> InterpretedValue -> Maybe ValuePresentation
 recoverDirectInScope scope value =
   DeclarationPresentation . SimpleIdentifierString
-    <$> recoverVisibleDeclarationInScope scope recoverFromCanonical
+    <$> (recoverVisibleDeclarationInScope scope recoverFromCanonical >>= Strings.nonEmptyFromText)
   where
     recoverFromCanonical canonical = case presentCanonicalValue canonical value of
       Right (DecisionProved name) -> Just name

@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+
 module SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
   , syntaxRejectionFailure
@@ -5,7 +7,8 @@ module SyntaxRewriting.Diagnostics
   , filterFallbackRejectionsAndBlocked
   ) where
 
-import DatraLanguage.AST (Expression (UnresolvedApplication))
+import DatraLanguage.AST (Expression)
+import DatraLanguage.AST.Surface (pattern UnresolvedApplication)
 import DatraLanguage.Diagnostics
   ( DatraError (..)
   , SourceSpan
@@ -23,6 +26,7 @@ import DatraTypes
 import DatraTypes.Scope (Scope)
 import DatraLanguage.DependentDeclaration
   ( dependentDeclarationBranchOrdinal )
+import DatraLanguage.SlotIndex (slotOffset)
 import Evaluation.Scope
   ( scopedDependentDeclarationBranchValue )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
@@ -67,9 +71,10 @@ reportCandidateRejections scope = map report . flattenCandidateRejections
   where
     report = fmap summarize . candidateRejectionDiagnostic
     summarize details = CandidateRejectionReport
-      { rejectedCandidateBranch = dependentDeclarationBranchOrdinal
-        (scopedDependentDeclarationBranchValue
-          (candidateRejectionDeclarationBranch details))
+      { rejectedCandidateBranch = slotOffset
+        (dependentDeclarationBranchOrdinal
+          (scopedDependentDeclarationBranchValue
+            (candidateRejectionDeclarationBranch details)))
       , rejectedCandidateCapture = captureSlotOrdinal (candidateRejectionCapture details)
       , rejectedCandidateSource = candidateRejectionSource details
       , rejectedCandidateExpected = canonicalValueTextInScope scope <$> candidateRejectionExpected details

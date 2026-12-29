@@ -41,7 +41,6 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.AST.Syntax
   ( asciiString
-  , natural
   , (...)
   , (<:>)
   , (<+>)
@@ -54,8 +53,19 @@ import DatraLanguage.AST.Syntax
   )
 import DatraLanguage.AST.Syntax qualified as AST
 import DatraLanguage.AST.Source (renderSourceExpression)
+import DatraLanguage.AST.Surface
+  ( SequenceSeparator (..)
+  , groupSyntax
+  , openSyntaxGroup
+  , terminatedSequence
+  , unresolvedSequence
+  , pattern ProviderQualifiedExpression
+  , pattern ReverseMapSpecification
+  , pattern UnresolvedApplication
+  , pattern UnresolvedSyntaxLiteral
+  )
 import DatraLanguage.ConcreteSyntax (sourceSpace)
-import DatraLanguage.SlotIndex (indexedSlots, zeroSlot)
+import DatraLanguage.SlotIndex (indexedSlots, nextSlot, slotOffset, zeroSlot)
 import Datra.TestSupport
   ( StandardLibraryScope
   , assertAstRoundTripWithSourceName
@@ -65,6 +75,7 @@ import Datra.TestSupport
   , parseSourceIn
   , ref
   , renderParseFailure
+  , stdNaturalLiteral
   , templateLiteral
   , testStringTemplate
   )
@@ -100,21 +111,25 @@ import DatraTypes.FunctionType
   )
 import StringInterpolation
   ( DeclarativeCapture (..)
-  , DeclarativeMatcherPlan (..)
-  , IdentifierApplicationPattern (..)
-  , LiteralExpressionPattern (..)
-  , LiteralExpressionPatternPart (..)
   , captureSlotHead
   , declarationBranchApplication
-  , declarationBranchMatcherPlan
   )
 import StringInterpolation.Matching
   ( CaptureExtent (..)
-  , DeclarativeMatch (..)
+  , DeclarativeMatch
+  , DeclarativeMatcher
+  , MatchContinuation (..)
   , MatchedCapture (..)
+  , MatcherPart (..)
+  , compileDeclarationBranchMatcher
+  , compileIdentifierApplicationMatcher
+  , compileLiteralMatcher
+  , declarativeMatchCaptures
+  , declarativeMatchContinuation
   , enumerateDeclarativeMatcherSelections
   )
 import Numeric (showHex)
+import Numeric.Natural (Natural)
 import Hedgehog qualified as H
 import Hedgehog.Gen qualified as Gen
 import Hedgehog.Range qualified as Range
@@ -198,9 +213,9 @@ testDependentDeclarationBranchOperations = do
       branches = dependentDeclarationBranches declaration
   assertEqual "one syntactic head recognizer owns named capture slots"
     (Just (literalIdentifierExpression (SimpleIdentifierString "item")))
-    (captureSlotHead (SyntaxBoundary namedCapture))
+    (captureSlotHead namedCapture)
   assertEqual "branch alternatives retain source order"
-    [0, 1]
+    [zeroSlot, nextSlot zeroSlot]
     (map dependentDeclarationBranchOrdinal branches)
   assertEqual "every branch retains its complete declaration head"
     (replicate 2 (dependentDeclarationHead declaration))
@@ -211,14 +226,11 @@ testDependentDeclarationBranchOperations = do
   case branches of
     leftBranch : _ -> do
       assertEqual "branch matcher is derived without implementation semantics"
-        (LiteralExpressionMatcher
-          (LiteralExpressionPattern
-            [ LiteralExpressionPatternLiteral "left "
-            , LiteralExpressionPatternCapture
-                (TargetCapture zeroSlot expressionCapture)
-            ]))
-        (declarationBranchMatcherPlan leftBranch)
-      let reference = DeclarationBranchReference (dependentDeclarationHead declaration) 0 Nothing
+        [[MatchedCapture (TargetCapture zeroSlot expressionCapture) (ref "captured") ProperCaptureExtent]]
+        (map declarativeMatchCaptures
+          (matchesFor (compileDeclarationBranchMatcher leftBranch)
+            (UnresolvedApplication [ref "left", ref "captured"])))
+      let reference = DeclarationBranchReference (dependentDeclarationHead declaration) zeroSlot Nothing
           application = declarationBranchApplication Nothing leftBranch [ref "captured"]
       assertEqual "dependent syntax applies its selected branch"
         (DeclarationBranchApplication reference [ref "captured"]) application
@@ -234,11 +246,10 @@ testDependentDeclarationBranchOperations = do
   case dependentDeclarationBranches simpleDeclaration of
     [simpleBranch] -> do
       assertEqual "simple names derive identifier application matching"
-        (IdentifierApplicationMatcher
-          (IdentifierApplicationPattern
-            (ref "apply")
-            AnyExpressionCapture))
-        (declarationBranchMatcherPlan simpleBranch)
+        [[MatchedCapture AnyExpressionCapture (ref "argument") ProperCaptureExtent]]
+        (map declarativeMatchCaptures
+          (matchesFor (compileDeclarationBranchMatcher simpleBranch)
+            (UnresolvedApplication [ref "apply", ref "argument"])))
       assertEqual "simple names apply their ordinary identifier"
         (FunctionApplication (ref "apply") (ref "argument"))
         (declarationBranchApplication Nothing simpleBranch [ref "argument"])
@@ -250,11 +261,12 @@ testStructuralNormalization = do
   let first = asciiString "first"
       second = asciiString "second"
       third = asciiString "third"
+      branchOne = nextSlot zeroSlot
       reference = DeclarationBranchReference
-        (IdentifierExpressionBody (SyntaxBoundary (EitherType (EitherType first second) third))) 1 Nothing
+        (IdentifierExpressionBody (groupSyntax (EitherType (EitherType first second) third))) branchOne Nothing
       normalizedReference = DeclarationBranchReference
-        (IdentifierExpressionBody (EitherType first (EitherType second third))) 1 Nothing
-      capture = Coalization (SyntaxBoundary (MapSequence [ref "value"]))
+        (IdentifierExpressionBody (EitherType first (EitherType second third))) branchOne Nothing
+      capture = Coalization (groupSyntax (AtlasMap [ref "value"]))
       selected = DeclarationBranchApplication reference [AtlasMap [], capture]
       normalized = DeclarationBranchApplication normalizedReference
         [AtlasMap [], Coalization (ref "value")]
@@ -265,13 +277,13 @@ testStructuralNormalization = do
         }
       normalizedDeclaration = declaration
         { dependentDeclarationImplementation = MapSpecification normalized (ref "Nat") }
-      body = MapSequence [DeclarationExpression declaration, selected]
+      body = AtlasMap [DeclarationExpression declaration, selected]
   assertEqual "the selector is metadata for executable expression traversal"
     [AtlasMap [], capture] (expressionChildren selected)
   assertEqual "a block sequence declaration is one rewrite child"
     [DeclarationExpression declaration, selected] (rewriteChildren body)
   assertEqual "canonical normalization retains the selector ordinal and capture slots"
-    (MapSequence [DeclarationExpression normalizedDeclaration, normalized]) (normalizeExpression body)
+    (AtlasMap [DeclarationExpression normalizedDeclaration, normalized]) (normalizeExpression body)
 
 testStringTemplateParsing :: IO ()
 testStringTemplateParsing = do
@@ -426,7 +438,7 @@ testDependentCommentSyntax = do
   case parseDatraRawLocatedWithSourceName testSourceName source of
     Right (Located _ actual) -> assertEqual
       "the enclosing parenthesized boundary owns the comment extent"
-      (SyntaxBoundary (ref "123"))
+      (groupSyntax (ref "123"))
       actual
     Left failure -> assertFailure (renderParseFailure failure)
   parsedComment <- parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
@@ -507,7 +519,7 @@ testSyntaxSeparatorElision = do
   assertRaw
     "line syntax is retained before matching"
     "(left\nright)"
-    (UnresolvedApplication [ref "left", LineBreak, ref "right"])
+    (unresolvedSequence (ref "left") ((LineSeparator, ref "right") :| []))
   assertParsedRewrite
     "horizontal syntax introduces application without a unit argument"
     "(left right)"
@@ -530,7 +542,7 @@ testSyntaxSeparatorElision = do
     assertRaw label source expected =
       case parseDatraRawLocatedWithSourceName testSourceName source of
         Right (Located _ actual) -> assertEqual label
-          (SyntaxBoundary expected)
+          (groupSyntax expected)
           actual
         Left failure -> assertFailure (renderParseFailure failure)
     assertParsedRewrite label source expected = do
@@ -545,22 +557,18 @@ testUnresolvedPostfixSyntax = do
   let compact = UnresolvedApplication
         [ref "Nat", UnresolvedSyntaxLiteral "++"]
       spaced = compact
-      lineSeparated = UnresolvedApplication
-        [ref "Nat", LineBreak, UnresolvedSyntaxLiteral "++"]
+      lineSeparated = unresolvedSequence (ref "Nat")
+        ((LineSeparator, UnresolvedSyntaxLiteral "++") :| [])
       punctuated = UnresolvedApplication
         [ref "hello", UnresolvedSyntaxLiteral "!!!!"]
-      exact sourceText = LiteralExpressionMatcher
-        (LiteralExpressionPattern
-          [LiteralExpressionPatternLiteral sourceText])
-      structural = LiteralExpressionMatcher
-        (LiteralExpressionPattern
-          [ LiteralExpressionPatternLiteral "Nat"
-          , LiteralExpressionPatternLiteral "++"
-          ])
-      identifierApplication = IdentifierApplicationMatcher
-        (IdentifierApplicationPattern
-          (ref "Nat")
-          AnyExpressionCapture)
+      exact sourceText = compileLiteralMatcher [MatcherLiteral sourceText]
+      structural = compileLiteralMatcher
+        [ MatcherLiteral "Nat"
+        , MatcherLiteral "++"
+        ]
+      identifierApplication = compileIdentifierApplicationMatcher
+        (SimpleIdentifierString "Nat")
+        AnyExpressionCapture
   assertRaw "numeric-looking heads remain identifiers before declarations"
     "(2++)"
     (UnresolvedApplication [ref "2", UnresolvedSyntaxLiteral "++"])
@@ -577,7 +585,7 @@ testUnresolvedPostfixSyntax = do
     (MapAccess (ref "values") (MapAccess (ref "indices") (ref "first")))
   assertRaw "the at sign builds the provider-qualification AST"
     "(owner@(phrase))"
-    (ProviderQualifiedExpression (ref "owner") (SyntaxBoundary (ref "phrase")))
+    (ProviderQualifiedExpression (ref "owner") (ref "phrase"))
   assertEqual "source rendering preserves provider qualification"
     "owner@(phrase)"
     (renderSourceExpression (ProviderQualifiedExpression (ref "owner") (ref "phrase")))
@@ -623,40 +631,37 @@ testUnresolvedPostfixSyntax = do
     assertRaw label source expected =
       case parseDatraRawLocatedWithSourceName testSourceName source of
         Right (Located _ parsed) ->
-          assertEqual label (SyntaxBoundary expected) parsed
+          assertEqual label (groupSyntax expected) parsed
         Left failure -> assertFailure (renderParseFailure failure)
 
 testStructuralTemplateCaptures :: IO ()
 testStructuralTemplateCaptures = do
   grouped <- parseRegion "take (inside end other) end tail"
-  let expectedGroup = SyntaxBoundary
+  let expectedGroup = groupSyntax
         (UnresolvedApplication [ref "inside", ref "end", ref "other"])
-      takeRegion = LiteralExpressionMatcher (LiteralExpressionPattern
-        [LiteralExpressionPatternLiteral "take ", LiteralExpressionPatternCapture (),
-          LiteralExpressionPatternLiteral " end"])
+      takeRegion = compileLiteralMatcher
+        [MatcherLiteral "take ", MatcherCapture (), MatcherLiteral " end"]
   assertEqual "a delimiter inside a group cannot terminate an outer capture"
-    [( [MatchedCapture () expectedGroup ProperCaptureExtent], [ref "tail"] )]
-    [ (declarativeMatchCaptures result, declarativeMatchRemaining result)
+    [( [MatchedCapture () expectedGroup ProperCaptureExtent], MatchApply [ref "tail"] )]
+    [ (declarativeMatchCaptures result, declarativeMatchContinuation result)
     | result <- matchesFor takeRegion grouped
     ]
-  let fallback = LiteralExpressionMatcher (LiteralExpressionPattern
-        [LiteralExpressionPatternLiteral "take ", LiteralExpressionPatternCapture ()])
+  let fallback = compileLiteralMatcher
+        [MatcherLiteral "take ", MatcherCapture ()]
   assertEqual "the earlier declaration keeps priority over a longer later match"
-    [("delimited", [ref "tail"]), ("fallback", [])]
-    [ (owner, declarativeMatchRemaining result)
+    [("delimited", MatchApply [ref "tail"]), ("fallback", MatchDone)]
+    [ (owner, declarativeMatchContinuation result)
     | (owner, result) <- take 2 (enumerateDeclarativeMatcherSelections
         [("delimited" :: String, takeRegion), ("fallback", fallback)] grouped)
     ]
-  let groupedPattern = LiteralExpressionMatcher (LiteralExpressionPattern
-        [LiteralExpressionPatternLiteral "take (", LiteralExpressionPatternCapture (),
-          LiteralExpressionPatternLiteral ") end"])
+  let groupedPattern = compileLiteralMatcher
+        [MatcherLiteral "take (", MatcherCapture (), MatcherLiteral ") end"]
   assertEqual "explicit template delimiters own the group around their capture"
     [[MatchedCapture () (UnresolvedApplication [ref "inside", ref "end", ref "other"]) ProperCaptureExtent]]
     (map declarativeMatchCaptures (matchesFor groupedPattern grouped))
   oneLine <- parseRegion "do x := \"ok\" yield this"
-  let doRegion = LiteralExpressionMatcher (LiteralExpressionPattern
-        [LiteralExpressionPatternLiteral "do ", LiteralExpressionPatternCapture (),
-          LiteralExpressionPatternLiteral " yield ", LiteralExpressionPatternCapture ()])
+  let doRegion = compileLiteralMatcher
+        [MatcherLiteral "do ", MatcherCapture (), MatcherLiteral " yield ", MatcherCapture ()]
       declaration = MapSpecification (asciiString "ok")
         (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) Nothing)
   assertEqual "a delimiter in an assignment's application spine partitions the declaration and yield"
@@ -674,22 +679,62 @@ testStructuralTemplateCaptures = do
   assertBool "a declaration on its own line owns the delimiter in its implementation"
     (not (null onOwnLineMatches) && all wholeDeclarationBeforeYield onOwnLineMatches)
   withoutBlock <- parseRegion "do yield this"
-  let optionalRegion = LiteralExpressionMatcher (LiteralExpressionPattern
-        [LiteralExpressionPatternLiteral "do ", LiteralExpressionPatternLiteral " yield ",
-          LiteralExpressionPatternCapture ()])
+  let optionalRegion = compileLiteralMatcher
+        [MatcherLiteral "do ", MatcherLiteral " yield ", MatcherCapture ()]
   assertEqual "adjacent literal segments share the gap of an omitted capture"
     [[MatchedCapture () (ref "this") ProperCaptureExtent]]
     (map declarativeMatchCaptures (matchesFor optionalRegion withoutBlock))
-  let wholeRegion = LiteralExpressionMatcher (LiteralExpressionPattern
-        [LiteralExpressionPatternLiteral "", LiteralExpressionPatternCapture ()])
+  let wholeRegion = compileLiteralMatcher
+        [MatcherLiteral "", MatcherCapture ()]
   assertEqual "an empty literal does not make a whole capture proper"
     [[MatchedCapture () (ref "this") WholeCaptureExtent]]
     (map declarativeMatchCaptures (matchesFor wholeRegion (ref "this")))
+  -- Semicolon vs newline separator invariants
+  semiDo <- parseRegion "do a := 1; b := 2; yield a"
+  let declA = MapSpecification (ref "1")
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a")) Nothing)
+      declB = MapSpecification (ref "2")
+        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "b")) Nothing)
+  assertEqual "semicolon-terminated statement capture projects as TerminatedSequence"
+    [[MatchedCapture () (terminatedSequence (declA :| [declB])) ProperCaptureExtent, MatchedCapture () (ref "a") ProperCaptureExtent]]
+    (map declarativeMatchCaptures (matchesFor doRegion semiDo))
+  bareSemiDo <- parseRegion "do; yield 1"
+  assertEqual "bare semicolon never matches PatSpace in optional do yield"
+    []
+    (matchesFor optionalRegion bareSemiDo)
+  assertEqual "bare semicolon never produces a capture in do _b yield _e"
+    []
+    (matchesFor doRegion bareSemiDo)
+  newlineDo <- parseRegion "do\nyield 1"
+  assertEqual "newline matches PatSpace in optional do yield"
+    [[MatchedCapture () (ref "1") ProperCaptureExtent]]
+    (map declarativeMatchCaptures (matchesFor optionalRegion newlineDo))
+  semiAnd <- parseRegion "true; and false"
+  let andRule = compileLiteralMatcher [MatcherCapture (), MatcherLiteral " and ", MatcherCapture ()]
+  assertEqual "semicolon before infix keyword produces TerminatedSequence (filtered by SyntaxCapture)"
+    [[MatchedCapture () (terminatedSequence (ref "true" :| [])) ProperCaptureExtent, MatchedCapture () (ref "false") ProperCaptureExtent]]
+    (map declarativeMatchCaptures (matchesFor andRule semiAnd))
+  semiPair <- parseRegion "pair 1; 2"
+  let pairRule = compileLiteralMatcher [MatcherLiteral "pair ", MatcherCapture (), MatcherLiteral " ", MatcherCapture ()]
+  assertEqual "semicolon between positional captures projects TerminatedSequence (filtered by SyntaxCapture)"
+    [[MatchedCapture () (terminatedSequence (ref "1" :| [])) ProperCaptureExtent, MatchedCapture () (ref "2") ProperCaptureExtent]]
+    (map declarativeMatchCaptures (matchesFor pairRule semiPair))
+  semiTwoWords <- parseRegion "a; b"
+  let twoWordsRule = compileLiteralMatcher [MatcherLiteral "a b"] :: DeclarativeMatcher ()
+  assertEqual "semicolon never matches PatSpace between adjacent literal words"
+    []
+    (matchesFor twoWordsRule semiTwoWords)
+  assertBool "semicolon terminates expressions so 2 +; 3 fails to parse"
+    (isLeft (parseDatraRawLocatedWithSourceName "semi-op" "2 +; 3"))
+  assertBool "double semicolon (1; 2;;) fails to parse"
+    (isLeft (parseDatraRawLocatedWithSourceName "double-semi-end" "(1; 2;;)"))
+  assertBool "empty semicolon member (1;;2) fails to parse"
+    (isLeft (parseDatraRawLocatedWithSourceName "double-semi-mid" "(1;;2)"))
   where
     parseRegion source = locatedValue <$> either (fail . show) pure
       (parseDatraRawLocatedWithSourceName "structural captures" source)
 
-matchesFor :: DeclarativeMatcherPlan capture -> Expression -> [DeclarativeMatch capture]
+matchesFor :: DeclarativeMatcher capture -> Expression -> [DeclarativeMatch capture]
 matchesFor matcher = map snd . enumerateDeclarativeMatcherSelections [((), matcher)]
 
 testGenericAstRepresentation :: IO ()
@@ -790,7 +835,7 @@ testGenericSourceParsing = do
     "(a : _T; b : &_T) -> _T"
   case ordered of
     FunctionWithBinders [binder] domain _ ->
-      case prepareFunctionDomain NonEmpty.head [binder] domain of
+      case prepareFunctionDomain NonEmpty.head [binder] (normalizeExpression domain) of
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember _
@@ -804,23 +849,22 @@ testGenericSourceParsing = do
   forwardDomainUse <- parseGenericSource
     "(x : T; y : ^T) -> Any"
   case forwardDomainUse of
-    FunctionWithBinders [binder]
-        domain@(SyntaxBoundary
-          (AtlasMap
-            [ DependentArgument
-                (IdentifierExpressionBody xHead)
-                (Just firstUse)
-            , DependentArgument
-                (IdentifierExpressionBody yHead)
-                (Just declaration)
-            ])) _
-      | xHead == asciiString "x"
+    FunctionWithBinders [binder] domain _
+      | AtlasMap
+          [ DependentArgument
+              (IdentifierExpressionBody xHead)
+              (Just firstUse)
+          , DependentArgument
+              (IdentifierExpressionBody yHead)
+              (Just declaration)
+          ] <- normalizeExpression domain
+      , xHead == asciiString "x"
       , yHead == asciiString "y" -> do
       assert "ordinary entries may use a generic before its written marker"
         ( firstUse == ref "T"
           && declaration == genericIntroduction binder
         )
-      case prepareFunctionDomain NonEmpty.head [binder] domain of
+      case prepareFunctionDomain NonEmpty.head [binder] (normalizeExpression domain) of
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember (DependentArgument
@@ -910,10 +954,10 @@ testGenericSourceParsing = do
           , DependentArgument
               (IdentifierExpressionBody (OptionalType _)) (Just _)
           ])
-        codomain@(SyntaxBoundary
-          (DependentArgument
-            (IdentifierExpressionBody codomainHead)
-            (Just _))) -> do
+        codomain
+      | DependentArgument
+          (IdentifierExpressionBody codomainHead)
+          (Just _) <- normalizeExpression codomain -> do
       assert "ordinary collision candidates remain declarations for semantic validation"
         ( domainHead == asciiString "T"
           && codomainHead == asciiString "T"
@@ -923,7 +967,7 @@ testGenericSourceParsing = do
         , literalIdentifierExpression (SimpleIdentifierString "marker")
         , literalIdentifierExpression (SimpleIdentifierString "T")
         ]
-        (map fst (functionTypeIdentifiers domain <> functionTypeIdentifiers codomain))
+        (map fst (functionTypeIdentifiers domain <> functionTypeIdentifiers (normalizeExpression codomain)))
     other -> fail ("generic collision candidates were not retained: "
       <> show other)
 
@@ -1040,10 +1084,10 @@ testDependentDeclarationPrecedence = do
     "reverse specification associates to the right and preserves ReverseMapSpecification"
     "(a) <~ (b) <~ (c)"
     (ReverseMapSpecification
-      (SyntaxBoundary (ref "a"))
+      (groupSyntax (ref "a"))
       (ReverseMapSpecification
-        (SyntaxBoundary (ref "b"))
-        (SyntaxBoundary (ref "c"))))
+        (groupSyntax (ref "b"))
+        (groupSyntax (ref "c"))))
   assertBool
     "canonical parser rejects identifier-suffixed natural literals"
     (isLeft (parseDatraAst "0abc"))
@@ -1053,8 +1097,8 @@ testDependentDeclarationPrecedence = do
       in
       assertEqual
         "declaration branches retain dependent-declaration heads and order"
-        [ (dependentDeclarationHead declaration, 0)
-        , (dependentDeclarationHead declaration, 1)
+        [ (dependentDeclarationHead declaration, zeroSlot)
+        , (dependentDeclarationHead declaration, nextSlot zeroSlot)
         ]
         [ ( dependentDeclarationBranchHead branch
           , dependentDeclarationBranchOrdinal branch
@@ -1112,12 +1156,12 @@ regressionTests = do
     "_this 2"
     (FunctionApplication
       (IdentifierReference (SimpleIdentifierString "_this"))
-      (EllipsisNatural 2))
+      (natural 2))
   assert "contextual depth renders as an ordinary application"
     ( renderSourceExpression
         (FunctionApplication
           (IdentifierReference (SimpleIdentifierString "_this"))
-          (EllipsisNatural 2))
+          (ref "2"))
         == "_this 2"
     )
   assertAstOutput "function arrows associate right"
@@ -1228,9 +1272,7 @@ regressionTests = do
         (OptionalType reference) ->
       let expectedDeclaration = genericIntroduction binder
           expectedReference = ref "_T"
-          actualDeclaration = case declaration of
-            SyntaxBoundary value -> value
-            value -> value
+          actualDeclaration = maybe declaration id (openSyntaxGroup declaration)
       in assertEqual
           "generic declarations compose with trailing argument splices"
           (expectedDeclaration, expectedReference)
@@ -1316,8 +1358,9 @@ regressionTests = do
     ])
   assert "a category hole uses its declared type implementation" $ case
       categoryHole of
-    Right (AtlasMap [_, _, Fun (EllipsisNatural 7), final]) ->
-      final == FunctionApplication (ref "take") (ref "Infinity")
+    Right (AtlasMap [_, _, Fun captured, final]) ->
+      captured == natural 7
+        && final == FunctionApplication (ref "take") (ref "Infinity")
     _ -> False
   typedCapture <- parseSource (unlines
     [ "(Capture := Datra.Expr"
@@ -1645,7 +1688,7 @@ regressionTests = do
         parsed <- parseSource ("(" <> source <> "\n)")
         case parsed of
           Right actual@(DeclarationBranchApplication reference captures)
-            | declarationReferenceBranch reference == expectedBranch
+            | slotOffset (declarationReferenceBranch reference) == (expectedBranch :: Int)
             , map normalizeExpression captures == map normalizeExpression expectedCaptures ->
                 assertAstRoundTrip label (renderExpression actual)
           other -> fail (label <> ": unexpected conditional parse result: " <> show other)
@@ -1829,20 +1872,19 @@ regressionTests = do
     "(2 + 2) : Nat := 4"
     (MapSpecification (natural 4)
       (DependentArgument
-        (IdentifierExpressionBody
-          (SyntaxBoundary ((AST.+) (natural 2) (natural 2))))
+        (IdentifierExpressionBody ((AST.+) (natural 2) (natural 2)))
         (Just (ref "Nat"))))
   assertAstOutput
     "parenthesized names evaluate dependent declaration templates"
     "(abc) := 123"
     (MapSpecification (natural 123)
       (DependentArgument
-        (IdentifierExpressionBody (SyntaxBoundary (ref "abc"))) Nothing))
+        (IdentifierExpressionBody (ref "abc")) Nothing))
   assertAstOutput
     "parenthesized names evaluate dependent argument templates"
     "(abc) : Nat"
     (DependentArgument
-      (IdentifierExpressionBody (SyntaxBoundary (ref "abc")))
+      (IdentifierExpressionBody (ref "abc"))
       (Just (ref "Nat")))
   assertAstOutput
     "bare names remain literal declarations"
@@ -2559,14 +2601,14 @@ propNaturalMapParsing = H.property $ do
   values <- H.forAll
     (Gen.list (Range.linear 0 40) (Gen.integral (Range.linear 0 100000)))
   let source = "(" <> joinWith "; " (map show values) <> ")"
-      expected = normalizeExpression (AtlasMap (map EllipsisNatural values))
+      expected = normalizeExpression (AtlasMap (map natural values))
   parsed <- H.evalIO (parseSource ("(" <> source <> "\n)"))
   parsed H.=== Right expected
 
 genExpression :: H.Gen Expression
 genExpression =
   Gen.recursive Gen.choice
-    [ EllipsisNatural <$> Gen.integral (Range.linear 0 1000)
+    [ natural <$> Gen.integral (Range.linear 0 1000)
     , pure EllipsisLiteral
     , ref <$> Gen.element ["nothing", "true", "false", "Nat", "Int", "Str", "IdenStr", "Bool", "AST", "Range", "ValuedRange"]
     , IdentifierReference <$> genIdentifierString
@@ -2580,12 +2622,11 @@ genExpression =
     [ AtlasMap <$> Gen.list (Range.linear 0 6) genExpression
     , ArgumentativeMap <$> Gen.list (Range.linear 0 6) genExpression
     , pure Skip
-    , MapSequence <$> Gen.list (Range.linear 0 6) genExpression
     , Gen.subterm2 genExpression genExpression FunctionType
     , Gen.subterm2 genExpression genExpression FunctionApplication
     , Gen.subterm2 genExpression genExpression ScopedExpression
     , Gen.subterm2 genExpression genExpression
-        (\binding result -> MapSequence [DeclarationExpression (generatedDeclaration binding), result])
+        (\binding result -> AtlasMap [DeclarationExpression (generatedDeclaration binding), result])
     , Gen.subterm genExpression (testStringTemplate . (:[]) . TemplateInterpolation)
     , Gen.subterm genExpression IdentifierExpression
     , Gen.subterm2 genExpression genExpression MapExpansion
@@ -2685,7 +2726,8 @@ assertLocatedParse = do
     Right
         (Located
           (SourceSpan source start end)
-          (AtlasMap [EllipsisNatural 1, EllipsisNatural 2])) ->
+          (AtlasMap [first, second]))
+        | first == natural 1 && second == natural 2 ->
       assert
         "located parsing uses an in-memory source span"
         ( source == testSourceName
@@ -2712,34 +2754,34 @@ assertAstSyntax = do
     )
   assert "sequential and expansion symbols construct canonical AST nodes"
     ( renderExpression
-        ((natural 1 <:> natural 2) <+> (natural 3 <:> natural 4))
-        == "(<+> (<:> 1 2) (<:> 3 4))"
+        ((ref "a" <:> ref "b") <+> (ref "c" <:> ref "d"))
+        == "(<+> (<:> (ref $a) (ref $b)) (<:> (ref $c) (ref $d)))"
     )
   assert "empty and unary AST products normalize structurally"
-    ( renderExpression (MapSequence [natural 1]) == "1"
-      && renderExpression (MapExpansion (AtlasMap []) (natural 1)) == "1"
-      && renderExpression (MapExpansion (natural 1) (AtlasMap [])) == "1"
+    ( renderExpression (AtlasMap [ref "a"]) == "(ref $a)"
+      && renderExpression (MapExpansion (AtlasMap []) (ref "a")) == "(ref $a)"
+      && renderExpression (MapExpansion (ref "a") (AtlasMap [])) == "(ref $a)"
     )
   assert "range, arithmetic, concatenation, and access symbols construct ASTs"
     ( renderExpression
-        ( ((natural 1 AST.+ natural 2 AST.* natural 3) <..> (...))
-            <.> ((natural 4 ..+) <@> (natural 5 ..-))
+        ( ((ref "a" AST.+ ref "b" AST.* ref "c") <..> (...))
+            <.> ((ref "d" ..+) <@> (ref "e" ..-))
         )
-        == "(<.> (<..> (+ 1 (* 2 3)) ...) (<@> (..+ 4) (..- 5)))"
+        == "(<.> (<..> (+ (ref $a) (* (ref $b) (ref $c))) ...) (<@> (..+ (ref $d)) (..- (ref $e))))"
     )
   assert "the specification symbol constructs its canonical AST node"
     ( renderExpression
-        (((natural 2 <..> natural 5) ~> ref "Nat"))
-        == "(~> (<..> 2 5) (ref $Nat))"
+        (((ref "a" <..> ref "b") ~> ref "Nat"))
+        == "(~> (<..> (ref $a) (ref $b)) (ref $Nat))"
     )
   assertEqual
     "bounded from calls retain their checked captures"
-    "(apply-func (ref $'from) (<:> 2 5))"
-    (renderExpression (fromTo 2 5))
+    "(apply-func (ref $'from) (<:> (ref $a) (ref $b)))"
+    (renderExpression (rangeCall "from" (ref "a") (UpperBound (ref "b"))))
   assertEqual
     "directional from calls retain the private direction type"
-    "(apply-func (ref $'from) (<:> 2 $up))"
-    (renderExpression (fromUpwards 2))
+    "(apply-func (ref $'from) (<:> (ref $a) $up))"
+    (renderExpression (rangeCall "from" (ref "a") Upwards))
   assert "library types render as identifier references"
     (renderExpression (ref "Nat") == "(ref $Nat)")
 
@@ -2829,6 +2871,9 @@ generatedDeclaration = DependentDeclaration
 
 datraRef :: [String] -> Expression
 datraRef = foldl scopeAccess (ref "Datra")
+
+natural :: Natural -> Expression
+natural = stdNaturalLiteral
 
 integer :: Integer -> Expression
 integer value

@@ -1,6 +1,7 @@
 module SyntaxRewriting.Types
   ( CapturePreparation (..)
   , OutcomeDeclarations (..)
+  , outcomeDeclarationsWith
   , outcomeDeclarationEffects
   , outcomePublishedDeclarations
   , OutcomeSelection (..)
@@ -10,6 +11,9 @@ module SyntaxRewriting.Types
   , RewriteOutcome (..)
   , ordinaryOutcome
   , StructuralCandidate (..)
+  , structuralCandidateSource
+  , structuralCandidateCaptures
+  , structuralCandidateContinuation
   , isWholeCaptureCandidate
   , SelectedCandidate (..)
   , CandidateDecision (..)
@@ -25,8 +29,7 @@ module SyntaxRewriting.Types
   , completeCandidateContinuation
   , rebaseCandidateContinuation
   , extendNamedBindings
-  , CompletedCaptureTarget (..)
-  , CompletedCaptureObservation (..)
+  , CompletedCaptureState (..)
   , CompletedCandidateCapture (..)
   , completedCaptureSlot
   , completedCaptureExpected
@@ -54,8 +57,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence (Seq, (|>), (><))
 import Data.Sequence qualified as Seq
-import DatraLanguage.AST (DeclarationModifier, Expression, IdentifierExpression)
-import DatraLanguage.Application (MatchContinuation)
+import DatraLanguage.AST (DeclarationModifier, Expression)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..) )
@@ -64,7 +66,8 @@ import DatraTypes
   , EvaluationIdentity
   , InterpretedValue
   , InterpretingError (UnknownIdentifier)
-  , PreparedDependentSlot (preparedDependentSlotTarget)
+  , PreparedDependentSlot
+  , preparedDependentSlotTarget
   , ValuePresentation
   )
 import DatraTypes.Scope (Scope)
@@ -77,25 +80,40 @@ import Evaluation.Scope
 import Evaluation.Scope.Frame
   ( DeclarationPublication, installBlockPublications )
 import StringInterpolation (CaptureSlot, DeclarativeCapture, declarativeCaptureSlot)
-import StringInterpolation.Matching (CaptureExtent (WholeCaptureExtent), MatchedCapture (..))
+import StringInterpolation.Matching
+  ( CaptureExtent (WholeCaptureExtent)
+  , DeclarativeMatch
+  , MatchContinuation
+  , MatchedCapture (..)
+  , declarativeMatchCaptures
+  , declarativeMatchContinuation
+  , declarativeMatchSource
+  )
 
 data CapturePreparation
   = CaptureSyntaxPrepared Expression
   | CaptureValuePrepared Expression InterpretedValue
   | CaptureRequiresSemantic
+  | CaptureNotApplicable
   | CaptureRejected
 
 data OutcomeDeclarations
   = NoDeclarations
-  | UnadmittedDeclarations [RewriteDeclarationEffect]
-  | UnadmittedSequenceDeclarations [RewriteDeclarationEffect]
-  | AdmittedDeclarations [RewriteDeclarationEffect]
+  | UnadmittedDeclarations (NonEmpty RewriteDeclarationEffect)
+  | UnadmittedSequenceDeclarations (NonEmpty RewriteDeclarationEffect)
+  | AdmittedDeclarations (NonEmpty RewriteDeclarationEffect)
+
+outcomeDeclarationsWith
+  :: (NonEmpty RewriteDeclarationEffect -> OutcomeDeclarations)
+  -> [RewriteDeclarationEffect]
+  -> OutcomeDeclarations
+outcomeDeclarationsWith constructor = maybe NoDeclarations constructor . NonEmpty.nonEmpty
 
 outcomeDeclarationEffects :: OutcomeDeclarations -> [RewriteDeclarationEffect]
 outcomeDeclarationEffects NoDeclarations = []
-outcomeDeclarationEffects (UnadmittedDeclarations effects) = effects
-outcomeDeclarationEffects (UnadmittedSequenceDeclarations effects) = effects
-outcomeDeclarationEffects (AdmittedDeclarations effects) = effects
+outcomeDeclarationEffects (UnadmittedDeclarations effects) = NonEmpty.toList effects
+outcomeDeclarationEffects (UnadmittedSequenceDeclarations effects) = NonEmpty.toList effects
+outcomeDeclarationEffects (AdmittedDeclarations effects) = NonEmpty.toList effects
 
 -- | Whether a rewrite outcome matched a declarative candidate exactly,
 -- accepted a candidate prefix (suppressing earlier rejections while changing
@@ -138,11 +156,18 @@ ordinaryOutcome declarations selection expression = RewriteOutcome
 
 data StructuralCandidate = StructuralCandidate
   { structuralCandidateDeclarationBranch
-      :: ScopedDependentDeclarationBranch
-  , structuralCandidateSource :: Expression
-  , structuralCandidateCaptures :: [MatchedCapture DeclarativeCapture]
-  , structuralCandidateContinuation :: MatchContinuation
+      :: !ScopedDependentDeclarationBranch
+  , structuralCandidateMatch :: !(DeclarativeMatch DeclarativeCapture)
   }
+
+structuralCandidateSource :: StructuralCandidate -> Expression
+structuralCandidateSource = declarativeMatchSource . structuralCandidateMatch
+
+structuralCandidateCaptures :: StructuralCandidate -> [MatchedCapture DeclarativeCapture]
+structuralCandidateCaptures = declarativeMatchCaptures . structuralCandidateMatch
+
+structuralCandidateContinuation :: StructuralCandidate -> MatchContinuation
+structuralCandidateContinuation = declarativeMatchContinuation . structuralCandidateMatch
 
 isWholeCaptureCandidate :: StructuralCandidate -> Bool
 isWholeCaptureCandidate candidate = case structuralCandidateCaptures candidate of
@@ -245,41 +270,42 @@ rebaseCandidateContinuation environment continuation = continuation
       (candidateContinuationEffects continuation)
   }
 
-data CompletedCaptureTarget
-  = CaptureTargetNone
-  | CaptureTargetProved PreparedDependentSlot InterpretedValue
-  | CaptureTargetDeferred MissingDeclaration
-
-data CompletedCaptureObservation
-  = CaptureStructural
-  | CaptureSemantic SemanticObservation
+-- | Sum-typed capture completion state eliminating impossible combinations
+-- (such as a deferred target paired with a structural capture).
+data CompletedCaptureState
+  = CaptureStructural (Maybe (PreparedDependentSlot, InterpretedValue))
+  | CaptureSemantic (Maybe (PreparedDependentSlot, InterpretedValue)) SemanticObservation
+  | CaptureDeferredTarget MissingDeclaration SemanticObservation
 
 data CompletedCandidateCapture = CompletedCandidateCapture
-  { completedCaptureDescriptor :: MatchedCapture DeclarativeCapture
-  , completedCaptureOutcome :: RewriteOutcome
-  , completedCaptureTarget :: CompletedCaptureTarget
-  , completedCaptureObservation :: CompletedCaptureObservation
+  { completedCaptureDescriptor :: !(MatchedCapture DeclarativeCapture)
+  , completedCaptureOutcome :: !RewriteOutcome
+  , completedCaptureState :: !CompletedCaptureState
   }
 
+completedCaptureTargetPair
+  :: CompletedCandidateCapture
+  -> Maybe (PreparedDependentSlot, InterpretedValue)
+completedCaptureTargetPair capture = case completedCaptureState capture of
+  CaptureStructural pair -> pair
+  CaptureSemantic pair _ -> pair
+  CaptureDeferredTarget {} -> Nothing
+
 completedCaptureSlot :: CompletedCandidateCapture -> Maybe PreparedDependentSlot
-completedCaptureSlot capture = case completedCaptureTarget capture of
-  CaptureTargetProved slot _ -> Just slot
-  _ -> Nothing
+completedCaptureSlot = fmap fst . completedCaptureTargetPair
 
 completedCaptureExpected :: CompletedCandidateCapture -> Maybe InterpretedValue
 completedCaptureExpected capture =
   preparedDependentSlotTarget <$> completedCaptureSlot capture
 
 completedCaptureType :: CompletedCandidateCapture -> Maybe InterpretedValue
-completedCaptureType capture = case completedCaptureTarget capture of
-  CaptureTargetProved _ expectedType -> Just expectedType
-  _ -> Nothing
+completedCaptureType = fmap snd . completedCaptureTargetPair
 
 completedCaptureInputValues :: [CompletedCandidateCapture] -> [(CaptureSlot, InterpretedValue)]
 completedCaptureInputValues captures =
   [ (declarativeCaptureSlot (matchedCaptureDescriptor (completedCaptureDescriptor capture)), actual)
   | capture <- captures
-  , CaptureSemantic (SemanticProved actual) <- [completedCaptureObservation capture]
+  , CaptureSemantic _ (SemanticProved actual) <- [completedCaptureState capture]
   ]
 
 data CandidateRejectionDetails = CandidateRejectionDetails
@@ -338,7 +364,7 @@ data CandidateRejection = CandidateRejection
 
 data BlockedDeclarationPublication = BlockedDeclarationPublication
   { blockedPublicationBranch :: ScopedDependentDeclarationBranch
-  , blockedPublicationHead :: IdentifierExpression Expression
+  , blockedPublicationHead :: Expression
   , blockedPublicationCause :: InterpretingError
   }
 

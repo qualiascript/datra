@@ -35,7 +35,7 @@ standardLibraryScope visibility = case visibility of
       pure $ do
         base <- Bifunctor.first SyntaxEnvironmentParseFailure datraHostScope
         stdModule <- prepared
-        pure (installPreparedModules (PreparedModules [stdModule]) base)
+        pure (installPreparedModules (singletonPreparedModules stdModule) base)
 
 prepareStandardLibrary
   :: ModuleImportMode

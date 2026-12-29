@@ -1,4 +1,5 @@
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Canonical AST notation reader, mechanically separate from ordinary source parsing.
 module CanonicalParsing (parseDatraAstLocatedWithSourceName) where
@@ -11,6 +12,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Void (Void)
 import DatraLanguage.AST
+import DatraLanguage.AST.Surface (pattern UnresolvedSyntaxLiteral)
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (..)
   , DeclarationModifierForm (..)
@@ -19,13 +21,17 @@ import DatraLanguage.AST.CanonicalForm
   )
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.ConcreteSyntax
-  ( StructuralDelimiter (..), delimiterText )
-import DatraLanguage.DependentDeclaration
-  ( dependentDeclaration )
+  ( StructuralDelimiter (..)
+  , canonicalFormSeparatorCharacter
+  , delimiterText
+  )
+import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraLanguage.Diagnostics (Located)
 import DatraLanguage.Diagnostics.Application
   ( ParseFailure (DatraSourceParseFailure) )
 import DatraLanguage.Identifier (isIdentifierCharacter)
+import DatraLanguage.SlotIndex (slotFromNatural)
+import DatraTypes.Strings qualified as Strings
 import Parsing.Common (bareIdentifierToken, located)
 import StringParsing (standardDatraStringToken, standardStringToken)
 import Text.Megaparsec
@@ -70,7 +76,6 @@ astAtomicExpressionToken =
   choice
     [ EllipsisLiteral <$ chunk (Text.pack AST.ellipsisSymbol)
     , stringLiteralExpression <$> standardDatraStringToken
-    , EllipsisNatural <$> try (Lexer.decimal <* notFollowedBy (satisfy isIdentifierCharacter))
     ]
 
 astStringTemplate :: Parser Expression
@@ -126,22 +131,38 @@ astForm =
       , astDeclarationBranchReference
       , astCanonicalForm DeclarationBranchApplicationForm *>
           (DeclarationBranchApplication <$> astBranchReference <*> many astExpression)
-      , IdentifierReference . SimpleIdentifierString <$>
-          (astCanonicalForm IdentifierReferenceForm *> astString)
-      , LineBreak <$ astCanonicalForm LineBreakForm
+      , IdentifierReference <$>
+          (astCanonicalForm IdentifierReferenceForm *> astSimpleIdentifier)
       , UnresolvedSyntaxLiteral <$>
           (astCanonicalForm UnresolvedSyntaxForm *> astString)
+      , astEnclosingProvider
       , try astRegisteredBinary
       , astRegisteredUnary
       ])
 
+astSimpleIdentifier :: Parser SimpleIdentifierString
+astSimpleIdentifier = do
+  text <- astString
+  maybe empty (pure . SimpleIdentifierString) (Strings.nonEmptyFromText text)
+
+astEnclosingProvider :: Parser Expression
+astEnclosingProvider = try $ do
+  _ <- astOperatorToken AST.DeclarationProviderOperator
+  left <- astExpression
+  depth <- slotFromNatural <$> astLexeme Lexer.decimal
+  maybe empty pure (qualifyDeclarationBranch (EnclosingProvider depth) left)
+
 astDeclarationBranchReference :: Parser Expression
 astDeclarationBranchReference =
-  DeclarationBranchExpression <$> (astCanonicalForm DeclarationBranchForm *> astBranchReference)
+  flip DeclarationBranchApplication []
+    <$> (astCanonicalForm DeclarationBranchForm *> astBranchReference)
 
 astBranchReference :: Parser (DeclarationBranchReference Expression)
 astBranchReference =
-  DeclarationBranchReference <$> astDependentName <*> astLexeme Lexer.decimal <*> pure Nothing
+  DeclarationBranchReference
+    <$> astExpression
+    <*> (slotFromNatural <$> astLexeme Lexer.decimal)
+    <*> pure Nothing
 
 astGenericIntroduction :: Parser Expression
 astGenericIntroduction = do
@@ -149,8 +170,11 @@ astGenericIntroduction = do
   polarity <- astGenericPolarity
   identifier <- astExpression
   bound <- optional astExpression
-  GenericIntroductionExpression <$> astGenericArgument
-    polarity identifier bound
+  pure (GenericIntroductionExpression GenericArgument
+    { genericArgumentPolarity = polarity
+    , genericArgumentName = identifier
+    , genericArgumentBound = bound
+    })
 
 astFunctionType :: Parser Expression
 astFunctionType =
@@ -163,48 +187,22 @@ astGenericPolarity = choice
   , GenericSum <$ astOperatorToken AST.ExponentiationOperator
   ]
 
-astGenericArgument
-  :: GenericPolarity
-  -> Expression
-  -> Maybe Expression
-  -> Parser (GenericArgument Expression)
-astGenericArgument polarity expressionValue bound = do
-  (name, optionalName) <- case expressionValue of
-    OptionalType inner -> (, True) <$> nameExpression inner
-    target -> (, False) <$> nameExpression target
-  pure GenericArgument
-    { genericArgumentPolarity = polarity
-    , genericArgumentName = name
-    , genericArgumentOptional = optionalName
-    , genericArgumentBound = bound
-    }
-
-  where
-    nameExpression target = case target of
-      IdentifierReference name -> pure (literalIdentifierExpression name)
-      IdentifierExpression body -> pure (IdentifierExpressionBody body)
-      _ -> empty
-
-astDependentName :: Parser (IdentifierExpression Expression)
-astDependentName =
-  astExpression >>= maybe empty pure . identifierExpressionFromExpression
-
 astAssignment :: Parser Expression
 astAssignment = do
   _ <- astOperatorToken AST.AssignmentOperator
-  name <- astDependentName
+  headExpr <- astExpression
   first <- astExpression
   second <- optional astExpression
-  pure $ case second of
-    Nothing -> constructDependentArgument name False Nothing (Just first)
-    Just given -> constructDependentArgument name False (Just first) (Just given)
+  pure $ DeclarationExpression $ case second of
+    Nothing -> declareValue headExpr first
+    Just given -> declareTypedValue headExpr first given
 
 astDependentArgumentType :: Parser Expression
 astDependentArgumentType = do
   _ <- astOperatorToken AST.DependentArgumentTypeOperator
-  name <- astDependentName
+  headExpr <- astExpression
   annotation <- astExpression
-  pure (constructDependentArgument name False (Just annotation) Nothing)
+  pure (DeclarationExpression (declareType headExpr annotation))
 
 astSequence :: Parser Expression
 astSequence = do
@@ -213,7 +211,7 @@ astSequence = do
   secondExpression <- astExpression
   remainingExpressions <- many astExpression
   pure
-    (MapSequence
+    (AtlasMap
       (firstExpression : secondExpression : remainingExpressions))
 
 astRegisteredUnary :: Parser Expression
@@ -240,8 +238,7 @@ astDeclarationForm = do
     (many astDeclarationModifierRole)
   operand <- astExpression
   declaration <- maybe empty pure (dependentDeclaration operand)
-  pure (DeclarationExpression declaration
-    { dependentDeclarationModifierApplications = modifiers })
+  pure (DeclarationExpression (addDeclarationModifiers modifiers declaration))
 
 astDeclarationModifierRole :: Parser DeclarationModifier
 astDeclarationModifierRole = choice
@@ -262,7 +259,7 @@ astSymbol = Lexer.symbol astSpaceConsumer
 astCanonicalForm :: CanonicalForm -> Parser Text
 astCanonicalForm form = astLexeme $ try $ do
   token <- chunk (Text.pack (canonicalFormName form))
-  notFollowedBy (satisfy (\character -> isIdentifierCharacter character || character == '-'))
+  notFollowedBy (satisfy (\character -> isIdentifierCharacter character || character == canonicalFormSeparatorCharacter))
   pure token
 
 astDelimiter :: StructuralDelimiter -> Parser Text

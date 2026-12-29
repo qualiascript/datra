@@ -28,7 +28,8 @@ import DatraLanguage.AST
   , constructDependentArgument
   , literalIdentifierExpression
   )
-import DatraLanguage.AST.Syntax (asciiString)
+import DatraLanguage.AST.Syntax (asciiString, natural)
+import DatraLanguage.SlotIndex (zeroSlot)
 import DatraOrdinal (finiteOrdinal)
 import DatraTypes
 import DatraTypes.Lookup (lookupValueFieldName)
@@ -69,7 +70,7 @@ valInjectivityTests =
              in declHead pairHead (ref "it")]
             (DeclarationBranchApplication
               (DeclarationBranchReference
-                (tplHead [tLit "pair ", tCap "_x" (ref "Int"), tLit " with ", tCap "_y" (ref "Int")]) 0 Nothing)
+                (tplHead [tLit "pair ", tCap "_x" (ref "Int"), tLit " with ", tCap "_y" (ref "Int")]) zeroSlot Nothing)
               [nat 1, nat 2])
             "pair 1 with 2"
         , testCase "concrete lookup reaches dependent declaration with canonical presentation" $ do
@@ -85,13 +86,13 @@ valInjectivityTests =
         , blockRenderedCase "tagged assignment declaration is proved injective"
             [declTemplate [tLit "tagged ", tCap "x" (ref "Int")]
               (MapSpecification
-                (DependentArgument (litId "tag") (Just (ref "x")))
+                (assignArg "tag" (ref "x"))
                 (DependentArgument (litId "tag") (Just (ref "Int"))))]
             (ref "tagged 9")
             "tagged 9"
         , blockRenderedCase "dependent argument type declaration is proved injective"
             [declTemplate [tLit "typed ", tCap "x" (ref "Int")]
-              (DependentArgument (litId "tag") (Just (ref "x")))]
+              (assignArg "tag" (ref "x"))]
             (ref "typed 9")
             "typed 9"
         , blockRenderedCase "ordered product declaration is proved injective"
@@ -103,10 +104,10 @@ valInjectivityTests =
             [declTemplate [tLit "argpair ", tCap "x" (ref "Int"), tLit " ", tCap "y" (ref "Int")]
               (ArgumentativeMap
                 [ MapSpecification
-                    (DependentArgument (litId "a") (Just (ref "x")))
+                    (assignArg "a" (ref "x"))
                     (DependentArgument (litId "a") (Just (ref "Int")))
                 , MapSpecification
-                    (DependentArgument (litId "b") (Just (ref "y")))
+                    (assignArg "b" (ref "y"))
                     (DependentArgument (litId "b") (Just (ref "Int")))
                 ])]
             (ref "argpair 3 4")
@@ -137,14 +138,14 @@ valInjectivityTests =
             [ let innerHead = tplHead [tLit "inner ", tCap "_x" (ref "Int")]
               in declHead innerHead (Addition (ref "_x") (nat 1))
             , let innerRef = DeclarationBranchReference
-                    (tplHead [tLit "inner ", tCap "_x" (ref "Int")]) 0 Nothing
+                    (tplHead [tLit "inner ", tCap "_x" (ref "Int")]) zeroSlot Nothing
               in declTemplate [tLit "outer ", tCap "y" (ref "Int")]
                 (DeclarationBranchApplication innerRef [ref "y"])
             ]
             (ref "outer 5")
             "outer 5"
         , blockRenderedCase "unused capture over singleton domain is proved injective"
-            [declTemplate [tLit "keep ", tCap "x" (ref "Int"), tLit " ", tCap "u" (ref "range_0_0")]
+            [declTemplate [tLit "keep ", tCap "x" (ref "Int"), tLit " ", tCapVal "u" (ref "range_0_0")]
               (ref "x")]
             (ref "keep 5 0")
             "keep 5 0"
@@ -176,7 +177,7 @@ valInjectivityTests =
               _ -> False)
         , blockRenderedCase "singleton declaration domain rescues a non-injective function"
             [ declLit "const0" (fnUnary "x" (ref "Int") (ref "Int") (nat 0))
-            , declTemplate [tLit "only0 ", tCap "n" (ref "range_0_0")] (ref "const0")
+            , declTemplate [tLit "only0 ", tCapVal "n" (ref "range_0_0")] (ref "const0")
             ]
             (ref "only0 0")
             "only0 0"
@@ -190,7 +191,7 @@ valInjectivityTests =
                 (DeclarationValueCollision (Just ("fn_val 0", "fn_val -1")) _ _) -> True
               _ -> False)
         , blockRenderedCase "coalized function succeeds on singleton declaration domain"
-            [ declTemplate [tLit "fn_one ", tCap "x" (ref "range_0_0")]
+            [ declTemplate [tLit "fn_one ", tCapVal "x" (ref "range_0_0")]
                 (Coalization (fnUnary "y" (ref "Int") (ref "Int") (ref "y")))
             ]
             (ref "fn_one 0")
@@ -232,7 +233,7 @@ valInjectivityTests =
                 (DeclarationValueCollision (Just ("p0 0", "p0 -1")) (Just "1") _) -> True
               _ -> False)
         , blockRenderedCase "multiplying singleton capture by 0 succeeds"
-            [declTemplate [tLit "z_one ", tCap "x" (ref "range_0_0")]
+            [declTemplate [tLit "z_one ", tCapVal "x" (ref "range_0_0")]
               (Multiplication (ref "x") (nat 0))]
             (ref "z_one 0")
             "z_one 0"
@@ -240,8 +241,8 @@ valInjectivityTests =
             (let mulHead = tplHead [tLit "inf_mul ", tCap "x" (ref "IntLimit")]
              in [declHead mulHead (Multiplication (ref "x") (nat 0))])
             (DeclarationBranchApplication
-              (DeclarationBranchReference (tplHead [tLit "inf_mul ", tCap "x" (ref "IntLimit")]) 0 Nothing)
-              [DependentArgument (litId "x") (Just (nat 3))])
+              (DeclarationBranchReference (tplHead [tLit "inf_mul ", tCap "x" (ref "IntLimit")]) zeroSlot Nothing)
+              [assignArg "x" (nat 3)])
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
@@ -249,8 +250,8 @@ valInjectivityTests =
             (let addHead = tplHead [tLit "inf_add ", tCap "x" (ref "IntLimit")]
              in [declHead addHead (Addition (ref "x") (ref "Infinity"))])
             (DeclarationBranchApplication
-              (DeclarationBranchReference (tplHead [tLit "inf_add ", tCap "x" (ref "IntLimit")]) 0 Nothing)
-              [DependentArgument (litId "x") (Just (nat 3))])
+              (DeclarationBranchReference (tplHead [tLit "inf_add ", tCap "x" (ref "IntLimit")]) zeroSlot Nothing)
+              [assignArg "x" (nat 3)])
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
@@ -398,7 +399,7 @@ valInjectivityTests =
               (either (const Nothing) Just (booleanCondition specFwdEq))
             specRev <- expectBlock base
               [declTemplate [tLit "step ", tCap "x" (ref "Int")] (Addition (ref "x") (nat 1))]
-              (ReverseMapSpecification (ref "Int") (ref "step 4"))
+              (MapSpecification (ref "step 4") (ref "Int"))
             specRevEq <- either (fail . show) pure (equalValues specRev specFive)
             assertEqual "(Int <~ step 4) = (5 ~> Int)" (Just True)
               (either (const Nothing) Just (booleanCondition specRevEq))
@@ -434,7 +435,7 @@ valInjectivityTests =
               [declTemplate [tLit "optname ", tCap "x" (ref "Int")]
                 (MapSpecification
                   (MapSpecification
-                    (DependentArgument (litId "a") (Just (ref "x")))
+                    (assignArg "a" (ref "x"))
                     (DependentArgument (litId "a") (Just (ref "Int"))))
                   optNameSchema)]
               (ref "optname 4")
@@ -572,7 +573,7 @@ valInjectivityTests =
                   (ref "it")
             selected <- expectBlock base [pairDecl]
               (DeclarationBranchApplication
-                (DeclarationBranchReference (dependentDeclarationHead pairDecl) 0 Nothing)
+                (DeclarationBranchReference (dependentDeclarationHead pairDecl) zeroSlot Nothing)
                 [nat 1, nat 5])
             assertEqual "multi-branch overlapping positional declaration renders canonically"
               "span 1 to 5" (renderInterpretedValue selected)
@@ -583,7 +584,7 @@ valInjectivityTests =
                   (ref "it")
             selected <- expectBlock base [overlapDecl]
               (DeclarationBranchApplication
-                (DeclarationBranchReference (dependentDeclarationHead overlapDecl) 0 Nothing)
+                (DeclarationBranchReference (dependentDeclarationHead overlapDecl) zeroSlot Nothing)
                 [nat 3, nat 7])
             assertEqual "canonical presentation preserved" "mix 3 and 7" (renderInterpretedValue selected)
             case unpackPositionalArguments 2 selected of
@@ -638,8 +639,8 @@ ref = IdentifierReference . SimpleIdentifierString
 
 nat :: Integer -> Expression
 nat n
-  | n >= 0 = EllipsisNatural (fromIntegral n)
-  | otherwise = Minus (EllipsisNatural (fromIntegral (negate n)))
+  | n >= 0 = natural (fromIntegral n)
+  | otherwise = Minus (natural (fromIntegral (negate n)))
 
 str :: String -> Expression
 str = asciiString
@@ -650,8 +651,14 @@ litId = literalIdentifierExpression . SimpleIdentifierString
 tLit :: String -> StringTemplateInterpolation Expression
 tLit = templateLiteral
 
+assignArg :: String -> Expression -> Expression
+assignArg name value = MapSpecification value (DependentArgument (litId name) Nothing)
+
 tCap :: String -> Expression -> StringTemplateInterpolation Expression
 tCap name domain = TemplateInterpolation (DependentArgument (litId name) (Just domain))
+
+tCapVal :: String -> Expression -> StringTemplateInterpolation Expression
+tCapVal name value = TemplateInterpolation (assignArg name value)
 
 tUnnamed :: Expression -> StringTemplateInterpolation Expression
 tUnnamed = TemplateInterpolation

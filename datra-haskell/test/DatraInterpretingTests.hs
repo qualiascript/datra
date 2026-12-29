@@ -65,7 +65,7 @@ import DatraLanguage.AST.Syntax
   , (~>)
   )
 import DatraLanguage.AST.Syntax qualified as AST
-import DatraLanguage.SlotIndex (nextSlot, slotOffset)
+import DatraLanguage.SlotIndex (nextSlot, slotOffset, zeroSlot)
 import DatraTypes
   ( AtlasMapFederationOperation (..)
   , AtlasMapFederationRefutation (..)
@@ -87,7 +87,7 @@ import DatraTypes
 import DatraTypes qualified as Types
 import DatraTypes.Strings qualified as Strings
 import DatraTypes.Module
-  ( PreparedModules (..)
+  ( PreparedModules
   )
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
@@ -338,19 +338,22 @@ sourceNatType = "Nat"
 sourceIntType :: String
 sourceIntType = "Int"
 
+assignArg :: String -> Expression -> Expression
+assignArg name value = AST.assignment name value value
+
 maybeType :: Expression -> Expression
 maybeType target = AST.eitherType
   (AST.dependentArgumentType "Just" target)
-  (AST.dependentArgumentType "Nothing" AST.emptyMap)
+  (assignArg "Nothing" AST.emptyMap)
 
 justValue :: Expression -> Expression
-justValue value = AST.dependentArgumentType "Just" value
+justValue value = assignArg "Just" value
 
 maybeExpansion :: Expression -> Expression
 maybeExpansion value =
   AST.eitherType
     (AST.eitherType
-      (AST.dependentArgumentType "Nothing" AST.emptyMap)
+      (assignArg "Nothing" AST.emptyMap)
       AST.emptyMap)
     (AST.dependentArgumentType "Just" value)
 
@@ -371,7 +374,7 @@ propNaturalAddition :: H.Property
 propNaturalAddition = H.property $ do
   left <- H.forAll naturalGen
   right <- H.forAll naturalGen
-  interpretedNatural (Addition (EllipsisNatural left) (EllipsisNatural right))
+  interpretedNatural (Addition (natural left) (natural right))
     H.=== Just (left + right)
 
 propNaturalMultiplication :: H.Property
@@ -379,7 +382,7 @@ propNaturalMultiplication = H.property $ do
   left <- H.forAll naturalGen
   right <- H.forAll naturalGen
   interpretedNatural
-      (Multiplication (EllipsisNatural left) (EllipsisNatural right))
+      (Multiplication (natural left) (natural right))
     H.=== Just (left * right)
 
 propNaturalExponentiation :: H.Property
@@ -387,7 +390,7 @@ propNaturalExponentiation = H.property $ do
   base <- H.forAll (Gen.integral (Range.linear 0 12))
   exponentValue <- H.forAll (Gen.integral (Range.linear 0 8))
   interpretedNatural
-      (Exponentiation (EllipsisNatural base) (EllipsisNatural exponentValue))
+      (Exponentiation (natural base) (natural exponentValue))
     H.=== Just (base ^ exponentValue)
 
 propIntegerAddition :: H.Property
@@ -421,7 +424,7 @@ propIntegerExponentiation = H.property $ do
   interpretedSigned
       (Exponentiation
         (integerExpression base)
-        (EllipsisNatural exponentValue))
+        (natural exponentValue))
     H.=== Just (base ^ exponentValue)
 
 propNestedIntegerRangeSubtyping :: H.Property
@@ -480,7 +483,7 @@ propOptionalIntegerRangeBranches = H.property $ do
   selectValue <- H.forAll Gen.bool
   selected <- H.forAll (Gen.integral (Range.linear (-25) 25))
   let nothingValue =
-        AST.dependentArgumentType "Nothing" AST.emptyMap
+        assignArg "Nothing" AST.emptyMap
       expressionValue =
         testConditional
           (testBoolean selectValue)
@@ -499,8 +502,8 @@ integerGen = Gen.integral (Range.linear (-10000) 10000)
 
 integerExpression :: Integer -> Expression
 integerExpression value
-  | value < 0 = Minus (EllipsisNatural (fromInteger (negate value)))
-  | otherwise = EllipsisNatural (fromInteger value)
+  | value < 0 = Minus (natural (fromInteger (negate value)))
+  | otherwise = natural (fromInteger value)
 
 interpretedSigned :: Expression -> Maybe Integer
 interpretedSigned expressionValue =
@@ -1856,7 +1859,7 @@ testCallableBranchSyntax = do
               , dependentDeclarationImplementation = FunctionType
                   (natural argument) testAnyExpr
               }
-            branch = DeclarationBranchReference headExpression 0 Nothing
+            branch = DeclarationBranchReference headExpression zeroSlot Nothing
         in ([evaluatedDependentDeclaration "capture_schema" captureSchema, declaration], branch)
       callable select prefix argument =
         let (bindings, branch) = fixture prefix argument
@@ -1868,7 +1871,7 @@ testCallableBranchSyntax = do
   sharedDomain <- either (fail . show) pure (callable invoke "other " 0)
   separateDomain <- either (fail . show) pure (callable invoke "other " 1)
   family <- either (fail . show) pure
-    (callable DeclarationBranchExpression "form " 0)
+    (callable (`DeclarationBranchApplication` []) "form " 0)
   assertBool "the family and its returned callable retain the same template"
     (case (inspect family, inspect first) of
       (Just familySyntax, Just memberSyntax) ->
@@ -1955,10 +1958,9 @@ testPointwiseTemplateNameEvidence :: IO ()
 testPointwiseTemplateNameEvidence = do
   let literals first second = EitherType (asciiString first) (asciiString second)
       template left separator right = testStringTemplate
-        [ TemplateInterpolation left
-        , templateLiteral separator
-        , TemplateInterpolation right
-        ]
+        ([TemplateInterpolation left]
+          <> [templateLiteral separator | not (null separator)]
+          <> [TemplateInterpolation right])
       finite = template (literals "user" "item") ":" (literals "last" "first")
       text = "user:last"
       matched = asciiString text ~> finite
@@ -2020,7 +2022,7 @@ testPointwiseNumericalTemplate = do
       expected = Types.interpretedSemanticResult (Types.naturalValue 14)
   mapM_ (\matched -> assertEqual "specification recovers the original numerical witness"
       (Right expected) (captureValue <$> evaluateWithTestRanges (MapAccess matched (natural 1))))
-    [source ~> wrapped, ReverseMapSpecification wrapped source]
+    [source ~> wrapped]
   numeric <- either (fail . show) pure (evaluateWithTestRanges bound)
   assertBool "canonical presentation renders the numerical range"
     (either (const False) (const True) (canonicalValueTextInScope hostScope numeric))
@@ -2104,7 +2106,7 @@ testDeclarationNameImage = do
     (Types.interpretedSemanticResult <$> resolveWith [DeclarationRule] []
       (testStringTemplate
         [templateLiteral "other ", TemplateInterpolation (identifierReference "missing_schema")])
-      (asciiString "separate") (EllipsisNatural 14) "separate")
+      (asciiString "separate") (natural 14) "separate")
   let character = Types.charTypeValue
   let textDomain = Types.coalizeValue (Types.listTypeValue character)
       text = "a value with a space"
@@ -2171,9 +2173,15 @@ testDeclarationWitnessOrder = do
   assertEqual "the next branch begins after the first branch's witness family"
     (Just 58)
     (Types.interpretedInteger laterRow)
-  let transfiniteHead = EitherType
-        (headFor (vnru 2) (vnr 8 8))
-        (headFor (vnr 5 6) (vnr 9 9))
+  let headForVal first second = testStringTemplate
+        [ templateLiteral "pair "
+        , TemplateInterpolation (AST.dependentArgumentType "_first" first)
+        , templateLiteral " with "
+        , TemplateInterpolation (assignArg "second" second)
+        ]
+      transfiniteHead = EitherType
+        (headForVal (vnru 2) (vnr 8 8))
+        (headForVal (vnr 5 6) (vnr 9 9))
       transfiniteDecl body = DependentDeclaration (IdentifierExpressionBody transfiniteHead) [DeclarationRule] body
   transfiniteMap <- makeFamily (transfiniteDecl positionalResult) >>= coalizedFamily
   laterInfinite <- either (fail . show) pure
@@ -2199,7 +2207,7 @@ testDeclarationWitnessOrder = do
         , templateLiteral " with "
         , TemplateInterpolation (EitherType (asciiString "none") (asciiString "eight"))
         ]
-      mixedBranch = DeclarationBranchReference (IdentifierExpressionBody mixedHead) 0 Nothing
+      mixedBranch = DeclarationBranchReference (IdentifierExpressionBody mixedHead) zeroSlot Nothing
       mixedDecl body = DependentDeclaration (IdentifierExpressionBody mixedHead) [] body
       mixedBinding = sourceDependentDeclarationBinding (mixedDecl (identifierReference "it"))
       mixedKey = "mixed 2 with none"
@@ -2213,8 +2221,8 @@ testDeclarationWitnessOrder = do
   mixedNamed <- at "mixed named access" (testNamedAccessValue mixedFamily mixedKey)
   mixedApplied <- at "mixed branch application" (evaluateClosedWithDeclarations
     (testRangeBindings <> [mixedBinding])
-    (FunctionApplication (DeclarationBranchExpression mixedBranch)
-      (AtlasMap [AST.dependentArgumentType "first" (natural 2), asciiString "none"])))
+    (FunctionApplication (DeclarationBranchApplication mixedBranch [])
+      (AtlasMap [assignArg "first" (natural 2), asciiString "none"])))
   mapM_ assertMixed [mixedLexical, mixedNamed, mixedMember, mixedApplied]
   let anyFn body = FunctionApplication (FunctionTypeExpression testAnyExpr testAnyExpr) (hostDoExpression [] body)
       returningCallable = sourceDependentDeclarationBinding
@@ -2368,11 +2376,11 @@ testTransfiniteTemplateLookup = do
   let naturals = vnru 10
       integers = viru (-3)
       template separator first second = testStringTemplate
-        [ templateLiteral "cell"
-        , TemplateInterpolation first
-        , templateLiteral separator
-        , TemplateInterpolation second
-        ]
+        ([ templateLiteral "cell"
+         , TemplateInterpolation first
+         ]
+         <> [templateLiteral separator | not (null separator)]
+         <> [TemplateInterpolation second])
       orderedKeys =
         [ "cell10.-3", "cell10.-2", "cell11.-3", "cell10.-1"
         , "cell11.-2", "cell12.-3", "cell1000010.-3"
@@ -2614,9 +2622,9 @@ testBooleansAndEither = do
     assert "identifier Atlas maps remain distinct federation members"
       ( interpretedValueKind value == EitherValueKind
         && either (const False) (const True)
-            (evaluateWithTestRanges (AST.dependentArgumentType "x" (natural 0)) >>= (`Types.specifyValues` value))
+            (evaluateWithTestRanges (assignArg "x" (natural 0)) >>= (`Types.specifyValues` value))
         && either (const False) (const True)
-            (evaluateWithTestRanges (AST.dependentArgumentType "y" (natural 0)) >>= (`Types.specifyValues` value))
+            (evaluateWithTestRanges (assignArg "y" (natural 0)) >>= (`Types.specifyValues` value))
       )
   expectValue
       "disjoint primitive families form an Either federation"
@@ -2628,7 +2636,7 @@ testBooleansAndEither = do
       )
   case evaluateWithTestRanges
       (AST.eitherType
-        (AST.dependentArgumentType "x" (natural 0))
+        (assignArg "x" (natural 0))
         (AST.dependentArgumentType "x" testNaturalType)) of
     Left failure -> assertEqual
       "the same identifier does not distinguish overlapping alternatives"
@@ -2674,7 +2682,7 @@ testBooleansAndEither = do
 testOptionalsAndConditionals :: (?stdScope :: StandardLibraryScope) => IO ()
 testOptionalsAndConditionals = do
   let nothingValue =
-        AST.dependentArgumentType "Nothing" AST.emptyMap
+        assignArg "Nothing" AST.emptyMap
       optionalIntegerSlots =
         MapConcatenation
           (AST.eitherType
@@ -2684,7 +2692,7 @@ testOptionalsAndConditionals = do
             (AST.dependentArgumentType "b" testIntegerType)
             testIntegerType)
       optionalIntegerSequence =
-        MapSequence
+        AtlasMap
           [ AST.eitherType
               (AST.dependentArgumentType "a" testIntegerType)
               testIntegerType
@@ -2703,7 +2711,7 @@ testOptionalsAndConditionals = do
           testIntegerType
   expectSourceValue
       "a total dependent argument belongs to an optional IdenStr slot"
-      "(ie : $alco) of (ie? : IdenStr)" $ \value ->
+      "(ie := $alco) of (ie? : IdenStr)" $ \value ->
     assert "the dependent argument widens through its identifier target"
       (renderInterpretedValue value == "true")
   expectSourceValue
@@ -2734,7 +2742,7 @@ testOptionalsAndConditionals = do
         == "nothing ~> Maybe (from 0 up)")
   expectValue
       "canonical Nothing identifier"
-      (AST.dependentArgumentType "Nothing" AST.emptyMap
+      (assignArg "Nothing" AST.emptyMap
         ~> maybeType testNaturalType) $ \value ->
     assert "Nothing : () round-trips as the distinguished absence"
       (renderInterpretedValue value
@@ -2748,7 +2756,7 @@ testOptionalsAndConditionals = do
       (renderInterpretedValue value == "a? : from 0 up")
   expectValue
       "positional values specify into optional identifier slots"
-      ( MapSequence [natural 12, natural 23]
+      ( AtlasMap [natural 12, natural 23]
           ~> optionalIntegerSequence
       ) $ \value ->
     assert "positional values canonicalize as optional assignments"
@@ -2758,7 +2766,7 @@ testOptionalsAndConditionals = do
       "named value specifies into its matching optional identifier slot"
       ( MapConcatenation
           (natural 12)
-          (AST.dependentArgumentType "b" (natural 23))
+          (assignArg "b" (natural 23))
           ~> optionalIntegerSlots
       ) $ \value ->
     assert "named and positional values share assignment canonicalization"
@@ -2777,7 +2785,7 @@ testOptionalsAndConditionals = do
       (AST.equal
         ( MapConcatenation
             (natural 12)
-            (AST.dependentArgumentType "b" (natural 23))
+            (assignArg "b" (natural 23))
             ~> optionalIntegerSlots
         )
         (MapConcatenation
@@ -2809,7 +2817,7 @@ testOptionalsAndConditionals = do
       (subfederation
         (MapConcatenation
           (natural 2)
-          (AST.dependentArgumentType "b" (natural 5)))
+          (assignArg "b" (natural 5)))
         (MapConcatenation
           (optionalAssigned "a" 2)
           (optionalIdentifier "b"))) $ \value ->
@@ -2820,7 +2828,7 @@ testOptionalsAndConditionals = do
       (subfederation
         (MapConcatenation
           (natural 2)
-          (AST.dependentArgumentType "b" (natural 5)))
+          (assignArg "b" (natural 5)))
         (MapConcatenation
           (AST.eitherType
             (AST.dependentArgumentType "a" testIntegerType)
@@ -2860,11 +2868,11 @@ testOptionalsAndConditionals = do
 testCombinedTypeSystems :: IO ()
 testCombinedTypeSystems = do
   let nothingValue =
-        AST.dependentArgumentType "Nothing" AST.emptyMap
+        assignArg "Nothing" AST.emptyMap
       expandedBool =
         AST.eitherType
-          (AST.dependentArgumentType "False" (natural 0))
-          (AST.dependentArgumentType "True" (natural 1))
+          (assignArg "False" (natural 0))
+          (assignArg "True" (natural 1))
       condition =
         booleanAnd
           (AST.equal testBoolExpr expandedBool)
@@ -2910,10 +2918,10 @@ testCombinatorialNumericalSystems = do
   let smallRange = vir (-2) 2
       largeRange = vir (-5) 5
       nothingValue =
-        AST.dependentArgumentType "Nothing" AST.emptyMap
+        assignArg "Nothing" AST.emptyMap
       optionalIdentifierRange =
         AST.eitherType
-          (AST.dependentArgumentType "x" (AST.minus (natural 3))
+          (assignArg "x" (AST.minus (natural 3))
             ~> AST.dependentArgumentType "x" largeRange)
           largeRange
   expectRangeValue
@@ -2953,7 +2961,7 @@ testCombinatorialNumericalSystems = do
       ) $ \value ->
     assert "descending numerical subtypes compose into optional Int"
       (matchesRangeSpecification
-        (AST.dependentArgumentType "Just" (AST.minus (natural 1)))
+        (justValue (AST.minus (natural 1)))
         (maybeType testIntegerType)
         value)
   expectRangeValue
@@ -3317,7 +3325,7 @@ testIdentifierMismatchDiagnostics = do
   assert "identifier value diagnostics retain the nested evaluated values"
     (case evaluateWithCanonicalRanges
         ((~>)
-          (AST.dependentArgumentType "x" (natural 12))
+          (assignArg "x" (natural 12))
           (AST.dependentArgumentType "x" (identifierReference "r1_10"))) of
       Left (GivenValueOutsideTypeAnnotation expected given) ->
         expected == "r1_10" && given == "12"
@@ -3326,7 +3334,7 @@ testIdentifierMismatchDiagnostics = do
     (case evaluateWithCanonicalRanges
         ((~>)
           ((~>)
-            (AST.dependentArgumentType "x" (natural 8))
+            (assignArg "x" (natural 8))
             (AST.dependentArgumentType "x" (identifierReference "r5_20")))
           (AST.dependentArgumentType "x" (identifierReference "r1_10"))) of
       Left (IntermediateTypeAnnotationOutsideTarget expected given) ->
@@ -3338,7 +3346,7 @@ testIdentifierMismatchDiagnostics = do
           (literalIdentifierExpression (SimpleIdentifierString "raw_range"))
           [DeclarationRule]
           (Types.InterpretedDependentDeclarationValue range))
-      mismatch = (AST.dependentArgumentType "x" (natural 12)) ~>
+      mismatch = (assignArg "x" (natural 12)) ~>
         (AST.dependentArgumentType "x" (identifierReference "raw_range"))
   assert "an unavailable presentation keeps the original specification failure"
     (case evaluateClosedWithDeclarations [rawRange] mismatch of
@@ -3533,7 +3541,7 @@ testMaps = do
           == finiteOrdinal 2
       )
   let compoundSequence =
-        MapSequence
+        AtlasMap
           [ (<..>) (natural 1) (natural 4)
           , asciiString "ab"
           ]
@@ -3728,7 +3736,7 @@ testAccess :: (?stdScope :: StandardLibraryScope) => IO ()
 testAccess = do
   ordinalModules <- requireOrdinalLibraryModules
   let threeValues =
-        MapSequence [natural 1, natural 2, natural 3]
+        AtlasMap [natural 1, natural 2, natural 3]
       fiveValues = AtlasMap (map natural [0 .. 4])
       sequenceSpecification =
         (~>)
@@ -4326,21 +4334,21 @@ testSpecification = do
           (AtlasMap [asciiString "a"])
           (AtlasMap [vnr 1 100])
       compositeSequencedSource =
-        MapSequence
+        AtlasMap
           [ asciiString "a"
           , natural 3
           , natural 4
           , natural 5
           ]
       compositeSequencedTarget =
-        MapSequence
+        AtlasMap
           [ asciiString "a"
           , testNaturalType
           , testNaturalType
           , testNaturalType
           ]
       compositeSequencedIntermediate =
-        MapSequence
+        AtlasMap
           [ asciiString "a"
           , vnr 1 100
           , vnr 1 100
@@ -5084,7 +5092,7 @@ testTypedRejections = do
   expectValue
       "ordinary open ranges clip against finite maps"
       ((<@>)
-        (MapSequence [natural 1, natural 2, natural 3])
+        (AtlasMap [natural 1, natural 2, natural 3])
         ((..+) (natural 1))) $ \value ->
     assert "the available tail is selected"
       (renderInterpretedValue value == "(2; 3)")
@@ -5180,9 +5188,7 @@ testLocatedRejection = do
       Right _ -> False)
   let invalidAssignment =
         MapSpecification
-          (DependentArgument
-            (literalIdentifierExpression (SimpleIdentifierString "a"))
-            (Just (AST.minus (natural 1))))
+          (assignArg "a" (AST.minus (natural 1)))
           (DependentArgument
             (literalIdentifierExpression (SimpleIdentifierString "a"))
             (Just (identifierReference "nat")))
@@ -5204,9 +5210,7 @@ testLocatedRejection = do
       Right _ -> False)
   let mismatchedIdentifier =
         (~>)
-          (DependentArgument
-            (literalIdentifierExpression (SimpleIdentifierString "b"))
-            (Just (natural 10)))
+          (assignArg "b" (natural 10))
           (DependentArgument
             (literalIdentifierExpression (SimpleIdentifierString "a"))
             (Just testNaturalType))
@@ -5220,9 +5224,7 @@ testLocatedRejection = do
       Right _ -> False)
   let valueOutsideIdentifierAnnotation =
         (~>)
-          (DependentArgument
-            (literalIdentifierExpression (SimpleIdentifierString "x"))
-            (Just (natural 12)))
+          (assignArg "x" (natural 12))
           (DependentArgument
             (literalIdentifierExpression (SimpleIdentifierString "x"))
             (Just (identifierReference "r1_10")))
@@ -5237,9 +5239,7 @@ testLocatedRejection = do
   let incompatibleIntermediateAnnotation =
         (~>)
           ((~>)
-            (DependentArgument
-              (literalIdentifierExpression (SimpleIdentifierString "x"))
-              (Just (natural 8)))
+            (assignArg "x" (natural 8))
             (DependentArgument
               (literalIdentifierExpression (SimpleIdentifierString "x"))
               (Just (identifierReference "r5_20"))))
@@ -5331,7 +5331,7 @@ testDependentIdentifierRuleIdentity = do
   wider <- evaluate (family forwardRule widerBound)
   narrower <- evaluate (family forwardRule narrowerBound)
   other <- evaluate (family reversedRule widerBound)
-  zero <- evaluate (family forwardRule (natural 0))
+  zero <- evaluate (MapSpecification (natural 0) (DependentArgument forwardRule Nothing))
   widerSample <- either (fail . show) pure (Types.accessValues wider (Types.naturalValue 0))
   otherSample <- either (fail . show) pure (Types.accessValues other (Types.naturalValue 0))
   assertEqual "the wide sample is identical for both rules"
@@ -5372,9 +5372,10 @@ testNamedMapCollisionBeforePayload = do
         either (fail . show) pure (Types.coalizeDependentDeclarationFamily view)
           >>= maybe (fail "expected a coalized declaration view") pure
   left <- project [binding shared (identifierReference missing), binding "broken" (identifierReference missing)]
-  right <- project [binding shared (natural 7), binding "available" (natural 11)]
+  right <- project [binding shared (asciiString "shared_val"), binding "available" (asciiString "ok")]
   concatenated <- either (fail . show) pure (Types.concatenateValues left right)
   let ordered = Types.makeFlatAtlasMap [left, right]
+  expectedAvailable <- either (fail . show) pure (Strings.stringValue "ok")
   mapM_ (\source -> do
       case testNamedAccessValue source shared of
         Left (OverlappingNames overlap) ->
@@ -5387,7 +5388,7 @@ testNamedMapCollisionBeforePayload = do
         Right value -> assertFailure (renderInterpretedValue value)
       available <- either (fail . show) pure (testNamedAccessValue source "available")
       assertEqual "an unrelated failing body stays deferred"
-        (Types.interpretedSemanticResult (Types.naturalValue 11))
+        (Types.interpretedSemanticResult expectedAvailable)
         (Types.interpretedSemanticResult available))
     [concatenated, ordered]
   let rowFailure = UnknownIdentifier "missing_checked_row"

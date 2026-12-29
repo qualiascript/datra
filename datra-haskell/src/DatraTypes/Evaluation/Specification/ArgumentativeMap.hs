@@ -20,8 +20,8 @@ import Evaluation.Federation.Structure
   )
 import Evaluation.Map (makeAtlasMap)
 import Evaluation.Identifier
-  ( decideIdentifierNameSubfederation
-  , evaluatedIdentifierType
+  ( decideDeclarationHeadSubfederation
+  , evaluatedDeclarationValue
   , stripSourceIdentifierPayload
   )
 import Evaluation.Specification.Decision
@@ -72,6 +72,8 @@ selectArgumentativeMapMember select source writtenMembers alternatives =
       case exactValueForm member of
         Just (EitherForm _) -> True
         Just (ConcatenatedMapForm _ _) -> True
+        Just (DependentDeclarationValueForm decl) ->
+          declarationIsOptional decl
         _ -> False
 
 selectedDependentSource
@@ -82,7 +84,7 @@ selectedDependentSource fallback member =
   case member of
     EvaluatedEitherMember _ selected ->
       selectedDependentSource fallback selected
-    EvaluatedDependentArgumentTypeMember _ selected ->
+    EvaluatedDependentDeclarationMember _ selected ->
       selectedDependentSource fallback selected
     EvaluatedDependentSumMember selected -> selected
     _ -> fallback
@@ -283,26 +285,26 @@ selectPositionalSlot select identifierIsReserved source target =
       Nothing -> selectUnreserved source
   where
     selectUnreserved payload =
-      case evaluatedIdentifierType target of
-        Just targetIdentifier ->
+      case evaluatedDeclarationValue target of
+        Just targetDecl ->
           mapDecision
-            (EvaluatedDependentArgumentTypeMember Nothing)
-            (select payload (evaluatedIdentifierUnderlying targetIdentifier))
+            (EvaluatedDependentDeclarationMember FixedNameDeclarationMember)
+            (select payload (declarationEffectivePayload targetDecl))
         Nothing -> select payload target
 
 sourceIdentifierParts
   :: InterpretedValue
-  -> Maybe (EvaluatedDependentArgumentType, InterpretedValue)
+  -> Maybe (EvaluatedDependentDeclarationValue, InterpretedValue)
 sourceIdentifierParts value =
   case valueView value of
     SpecifiedValue spec _ -> do
-      identifier <- evaluatedIdentifierType (valueSpecificationTarget spec)
-      pure (identifier, stripSourceIdentifierPayload (valueSpecificationSourceValue spec))
-    ExactValue (DependentArgumentTypeForm identifier) ->
-      Just (identifier, evaluatedIdentifierUnderlying identifier)
+      decl <- evaluatedDeclarationValue (valueSpecificationTarget spec)
+      pure (decl, stripSourceIdentifierPayload (valueSpecificationSourceValue spec))
+    ExactValue (DependentDeclarationValueForm decl) ->
+      Just (decl, declarationEffectivePayload decl)
     ExactValue (CoalizationForm operand) -> do
-      (identifier, payload) <- sourceIdentifierParts operand
-      pure (identifier, coalizeValue payload)
+      (decl, payload) <- sourceIdentifierParts operand
+      pure (decl, coalizeValue payload)
     ExactValue _ -> Nothing
 
 argumentPermutationDecision
@@ -350,11 +352,11 @@ sourceComponents source =
     _ -> sequenceOperands source
 
 identifierMatchesTarget
-  :: EvaluatedDependentArgumentType
+  :: EvaluatedDependentDeclarationValue
   -> InterpretedValue
   -> Decision Bool
 identifierMatchesTarget source target =
-  case map (decideIdentifierNameSubfederation source)
+  case map (decideDeclarationHeadSubfederation source)
       (identifierCandidates target) of
     [] -> DecisionRefuted
     decisions -> mapDecision (const True) (decideAny decisions)
@@ -365,7 +367,7 @@ identifierMatchesTarget source target =
 -- constructors without crossing into a nested argumentative-map scope.
 identifierCandidates
   :: InterpretedValue
-  -> [EvaluatedDependentArgumentType]
+  -> [EvaluatedDependentDeclarationValue]
 identifierCandidates value
   | Just dependent <- dependentSumView value =
       identifierCandidates
@@ -378,7 +380,7 @@ identifierCandidates value
         identifierCandidates (valueSpecificationTarget spec)
       ExactValue form -> case form of
         CoalizationForm operand -> identifierCandidates operand
-        DependentArgumentTypeForm identifier -> [identifier]
+        DependentDeclarationValueForm decl -> [decl]
         EitherForm alternatives ->
           identifierCandidates (evaluatedEitherLeft alternatives)
             <> identifierCandidates (evaluatedEitherRight alternatives)

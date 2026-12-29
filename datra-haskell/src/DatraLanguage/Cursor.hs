@@ -4,7 +4,7 @@
 -- 'BoundaryCursor' carrying a monotonic 'SlotIndex'.
 module DatraLanguage.Cursor
   ( Zipper (..), zipperPositions, zipperPositionsFrom
-  , BoundaryCursor, cursorStart, cursorEnd, cursorFinished
+  , BoundaryCursor, cursorStart, cursorAt, cursorOffset, cursorPeek
   , cursorLater, cursorSplits, cursorConsumeWith, cursorTrimmedSpan
   ) where
 
@@ -12,7 +12,7 @@ import Data.List (dropWhileEnd, tails)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.SlotIndex
-  ( SlotIndex, SlotSpan, advanceSlot, makeSlotSpan, nextSlot, slotDelta, zeroSlot )
+  ( SlotIndex, SlotSpan, advanceSlot, makeSlotSpan, nextSlot, slotDelta, slotOffset, zeroSlot )
 
 data Zipper a = Zipper
   { zipperLeftRev :: ![a]
@@ -35,11 +35,15 @@ data BoundaryCursor tag a = BoundaryCursor !(SlotIndex tag) ![a]
 cursorStart :: [a] -> BoundaryCursor tag a
 cursorStart = BoundaryCursor zeroSlot
 
-cursorEnd :: [a] -> BoundaryCursor tag a
-cursorEnd items = BoundaryCursor (advanceSlot (length items) zeroSlot) []
+cursorAt :: SlotIndex tag -> [a] -> BoundaryCursor tag a
+cursorAt offset items = BoundaryCursor offset (drop (slotOffset offset) items)
 
-cursorFinished :: BoundaryCursor tag a -> Bool
-cursorFinished (BoundaryCursor _ remaining) = null remaining
+cursorOffset :: BoundaryCursor tag a -> SlotIndex tag
+cursorOffset (BoundaryCursor offset _) = offset
+
+cursorPeek :: BoundaryCursor tag a -> Maybe a
+cursorPeek (BoundaryCursor _ []) = Nothing
+cursorPeek (BoundaryCursor _ (x : _)) = Just x
 
 cursorLater :: BoundaryCursor tag a -> [BoundaryCursor tag a]
 cursorLater (BoundaryCursor offset remaining) =

@@ -1,9 +1,9 @@
 Std.(
 yield (
-  First : do
+  First := do
     x := 3
   yield public this
-  Second : do
+  Second := do
     let _offset := 4
     y := 4
     `shift second %Int` := ({value? : Int} -> Int) do

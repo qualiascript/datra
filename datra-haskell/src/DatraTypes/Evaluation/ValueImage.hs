@@ -38,8 +38,16 @@ module Evaluation.ValueImage
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import DatraLanguage.AST (Expression, SimpleIdentifierString (..))
-import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, replaceSlotAt, slotOffset, zipExact)
+import DatraLanguage.AST (BranchIndex, Expression, SimpleIdentifierString (..))
+import DatraLanguage.SlotIndex
+  ( indexedSlots
+  , listSlotAt
+  , replaceSlotAt
+  , slotFromNatural
+  , slotOffset
+  , zeroSlot
+  , zipExact
+  )
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import Evaluation.Arguments
   ( argumentativeMapMembers
@@ -72,6 +80,7 @@ import DatraTypes.Strings.Internal.Text
 import DatraTypes.Strings.Value
   ( maybeStringValue
   , nonEmptyStringValue
+  , validateNonEmptyDatraString
   , valueString
   )
 import Evaluation.Inhabitation
@@ -96,10 +105,10 @@ import Evaluation.Error
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Identifier
-  ( binderNameAdmitsSupplied
+  ( DeclarationSlotView (..)
+  , binderNameAdmitsSupplied
   , binderNameTypeValue
-  , identifierFixedNames
-  , identifierNameLang
+  , declarationSlotView
   )
 import Evaluation.Map (makeFlatAtlasMap)
 import Evaluation.Numerical
@@ -204,12 +213,13 @@ canonicalRecoverValue evidence name = do
     Nothing -> Right DecisionRefuted
     Just witness -> do
       payload <- canonicalEvaluateWitness evidence witness
+      nonEmptyName <- validateNonEmptyDatraString name
       pure (DecisionProved
         (withCanonicalValueWitness
           (DeclarationCanonicalWitness
             (canonicalOccurrence evidence)
             witness
-            (Right (SimpleIdentifierString name)))
+            (Right (SimpleIdentifierString nonEmptyName)))
           payload))
 
 -- | Project a proved @val@ declaration's canonical evidence into the general
@@ -233,7 +243,7 @@ declarationCanonicalInverse evidence =
         case branches of
           [single] ->
             case unpackFunctionArgForCaptures (preparedDeclarationCaptures single) packed of
-              Just values -> canonicalEvaluateWitness evidence (DeclarationSourceWitness 0 single values)
+              Just values -> canonicalEvaluateWitness evidence (DeclarationSourceWitness zeroSlot single values)
               Nothing -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
           _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
     }
@@ -282,7 +292,7 @@ singletonValueImage witness value =
 -- refuting with a concrete collision if any two distinct tuples produce equal
 -- values.
 finiteExhaustiveValueImage
-  :: Natural
+  :: BranchIndex
   -> PreparedDependentDeclaration
   -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError ValueImageProofDecision
@@ -421,9 +431,6 @@ specificationSlotInverter inner target =
     , branchSlotInvert = \probe ->
         case interpretedSpecification probe of
           Just (DirectSpecification specification) ->
-            invertWithTarget (evaluatedSpecificationTarget specification)
-              (evaluatedSpecificationSourceValue specification)
-          Just (AssignmentSpecification specification) ->
             invertWithTarget (evaluatedSpecificationTarget specification)
               (evaluatedSpecificationSourceValue specification)
           _ ->
@@ -612,7 +619,7 @@ finalizeSlotInverter slots inverter evaluateTuple =
 -- | Close a single branch inverter into a proved 'DeclarationValueImage',
 -- checking that every capture slot is either recovered or singleton.
 finalizeBranchSlotInverter
-  :: Natural
+  :: BranchIndex
   -> PreparedDependentDeclaration
   -> BranchSlotInverter
   -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
@@ -730,7 +737,7 @@ finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput =
 -- inverse recovery match function inputs positionally against the branch's
 -- capture slots.
 functionInverseAsBranchProof
-  :: Natural
+  :: BranchIndex
   -> PreparedDependentDeclaration
   -> FunctionInverseProof
   -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
@@ -795,7 +802,6 @@ unwrapSpecified value = case valueView value of
     unwrapSpecified (evaluatedSpecificationSourceValue spec)
   SpecifiedValue (FederationSpecification src _ _) _ ->
     unwrapSpecified src
-  SpecifiedValue (AssignmentSpecification _) _ -> value
   ExactValue (ArgumentativeMapForm [single] _) -> unwrapSpecified single
   ExactValue _ -> value
 
@@ -807,7 +813,8 @@ buildCollisionWitnesses
   -> Maybe ([InterpretedValue], [InterpretedValue])
 buildCollisionWitnesses captures slotIndex firstVal secondVal = do
   base <- traverse (inhabitationRepresentative . interpretedValueInhabitation . preparedDependentSlotPositionalDomain) captures
-  pure (replaceSlotAt slotIndex firstVal base, replaceSlotAt slotIndex secondVal base)
+  let slot = slotFromNatural slotIndex
+  pure (replaceSlotAt slot firstVal base, replaceSlotAt slot secondVal base)
 
 data UnrecoveredCheck
   = UnrecoveredSingletons (Map Natural InterpretedValue)
@@ -1051,16 +1058,12 @@ unwrapTaggedValue expected value = do
   if binderNameAdmitsSupplied expected actualNames then Just underlying else Nothing
 
 extractTagged :: InterpretedValue -> Maybe (NonEmptyStringLang, InterpretedValue)
-extractTagged value = case valueView value of
-  SpecifiedValue (AssignmentSpecification assignment) _ -> do
-    names <- identifierNameLang (evaluatedSpecificationTarget assignment)
-    let src = evaluatedSpecificationSourceValue assignment
-        underlying = maybe src snd (extractTagged src)
-    pure (names, underlying)
-  ExactValue (DependentArgumentTypeForm identifier) -> do
-    names <- identifierFixedNames identifier
-    pure (names, evaluatedIdentifierUnderlying identifier)
-  _ -> Nothing
+extractTagged value = do
+  slot <- declarationSlotView value
+  pure
+    ( binderNameLanguage (namedSlotBinder (declSlotBinding slot))
+    , maybe (declSlotBody slot) id (declSlotAssigned slot)
+    )
 
 invertComponentList
   :: [BranchSlotInverter]
