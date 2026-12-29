@@ -24,6 +24,10 @@ module DatraLanguage.AST
   , canonicalDeclarationModifierApplications
   , dependentDeclarationIsValid
   , mapDependentDeclaration
+  , BranchIndexTag
+  , BranchIndex
+  , ProviderDepthTag
+  , ProviderDepth
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , Expression (..)
@@ -58,6 +62,7 @@ module DatraLanguage.AST
 import Data.Functor.Identity (Identity (..))
 import Data.Functor.Const (Const (..))
 import Data.List.NonEmpty (NonEmpty (..))
+import DatraLanguage.SlotIndex (slotFromNatural)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST.Internal
 import DatraLanguage.AST.Operator (Operator (..))
@@ -309,7 +314,7 @@ applyBinaryExpressionOperator operator left right = case operator of
     case qualifyDeclarationBranch (CallerProvider left) right of
       Just selected -> selected
       Nothing | EllipsisNatural depth <- right
-        , Just selected <- qualifyDeclarationBranch (EnclosingProvider depth) left -> selected
+        , Just selected <- qualifyDeclarationBranch (EnclosingProvider (slotFromNatural depth)) left -> selected
       Nothing -> SurfaceExpression (ProviderQualifiedExpression left right)
   AccessOperator -> Just (MapAccess left right)
   SpecificationOperator -> Just (MapSpecification left right)
@@ -432,10 +437,7 @@ normalizeExpression = normalizeShape . runIdentity
         TerminatedSequence items ->
           sequenceFrom AtlasMap (NonEmpty.toList items)
         UnresolvedApplication operands -> applicationFrom operands
-        SurfaceReverseInfix op left right -> case op of
-          ReverseSpecificationOp -> MapSpecification right left
-          ReverseOverloadOp -> Overload right left
-          ReverseSafeOverloadOp -> SafeOverload right left
+        SurfaceReverseInfix op left right -> lowerReverseOperator op left right
         _ -> expression
       MapExpansion left right -> expansionFrom left right
       EitherType left right -> joinAlternatives left right
@@ -501,10 +503,8 @@ lowerExpression expression = case expression of
     UnresolvedSyntaxLiteral {} -> expression
     ProviderQualifiedExpression src body ->
       SurfaceExpression (ProviderQualifiedExpression (lowerExpression src) (lowerExpression body))
-    SurfaceReverseInfix op left right -> case op of
-      ReverseSpecificationOp -> MapSpecification (lowerExpression right) (lowerExpression left)
-      ReverseOverloadOp -> Overload (lowerExpression right) (lowerExpression left)
-      ReverseSafeOverloadOp -> SafeOverload (lowerExpression right) (lowerExpression left)
+    SurfaceReverseInfix op left right ->
+      lowerReverseOperator op (lowerExpression left) (lowerExpression right)
   _ -> runIdentity (traverseExpressionWith AllSyntaxChildren (Identity . lowerExpression) expression)
 
 data Segment

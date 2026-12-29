@@ -16,6 +16,7 @@ module DatraTypes.Scope.Internal
   , ScopedDependentDeclarationBranch (..)
   ) where
 
+import DatraLanguage.AST (ProviderDepth)
 import DatraLanguage.DependentDeclaration (DependentDeclarationBranch)
 import Evaluation.Value
   ( Scope (..)
@@ -35,9 +36,9 @@ import Evaluation.Value
   )
 
 data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
-  { scopedDependentDeclarationBranchValue :: DependentDeclarationBranch
-  , scopedDependentDeclarationBranchDeclaration :: ScopedDependentDeclaration
-  , scopedDependentDeclarationBranchProvider :: Scope
-  , scopedDependentDeclarationBranchEvidence :: DeclarationNameEvidence
+  { scopedDependentDeclarationBranchDeclaration :: ScopedDependentDeclaration
+  , scopedDependentDeclarationBranchValue :: DependentDeclarationBranch
+  , scopedDependentDeclarationBranchProvider :: Maybe ProviderDepth
+  , scopedDependentDeclarationBranchEvidence :: Maybe DeclarationNameEvidence
   }
-  deriving (Eq, Show)
+  deriving (Eq)

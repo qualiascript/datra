@@ -43,7 +43,13 @@ import DatraTypes
   , preparedDependentSlotExpectedType
   )
 import DatraTypes.Scope (Scope)
-import DatraTypes.Evaluation (DeclarationCapture (..), SyntaxEvaluator (..))
+import DatraTypes.Evaluation
+  ( DeclarationCapture (..)
+  , SyntaxEvaluator
+  , invokeSyntaxBranch
+  , observeSyntaxExpression
+  , observeSyntaxTarget
+  )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentSlotWith)
 import Evaluation.Scope

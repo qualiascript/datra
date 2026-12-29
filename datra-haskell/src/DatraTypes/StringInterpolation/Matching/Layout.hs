@@ -350,23 +350,31 @@ projectSpanned :: Spanned SyntaxNode -> SlotSpan TokenTag -> Maybe Expression
 projectSpanned (Spanned childSpan child) outerSpan =
   slotSpanRelative outerSpan childSpan >>= projectNode child
 
--- | Project the contiguous slice of spanned children overlapping @spanRange@,
--- rejecting spans that include unmatched leading or trailing tokens outside
--- the first/last overlapping child.
-projectSpannedSlice
+-- | Select the contiguous non-empty slice of items overlapping @spanRange@
+-- whose first item starts at or before @spanRange@'s start.
+overlappingSpans
   :: SlotSpan TokenTag
-  -> [(tag, Spanned SyntaxNode)]
-  -> Maybe (NonEmpty (tag, Expression))
-projectSpannedSlice spanRange items = do
+  -> (a -> Spanned SyntaxNode)
+  -> [a]
+  -> Maybe (NonEmpty a)
+overlappingSpans spanRange extract items = do
   hits@(firstHit :| _) <- NonEmpty.nonEmpty
-    [ (tag, item)
-    | (tag, item) <- items
-    , isJust (slotSpanRelative spanRange (spannedSpan item))
-    ]
-  let lastHit = NonEmpty.last hits
-  guard (slotSpanStart spanRange >= slotSpanStart (spannedSpan (snd firstHit)))
-  guard (slotSpanEnd spanRange <= slotSpanEnd (spannedSpan (snd lastHit)))
-  traverse (\(tag, item) -> (tag,) <$> projectSpanned item spanRange) hits
+    [item | item <- items, isJust (slotSpanRelative spanRange (spannedSpan (extract item)))]
+  guard (slotSpanStart spanRange >= slotSpanStart (spannedSpan (extract firstHit)))
+  pure hits
+
+projectItemSlice
+  :: SlotSpan TokenTag
+  -> ([Expression] -> Expression)
+  -> [Spanned SyntaxNode]
+  -> Maybe Expression
+projectItemSlice spanRange construct items = do
+  hits <- overlappingSpans spanRange id items
+  guard (slotSpanEnd spanRange <= slotSpanEnd (spannedSpan (NonEmpty.last hits)))
+  projected <- traverse (`projectSpanned` spanRange) hits
+  pure $ case projected of
+    single :| [] -> single
+    _ -> construct (NonEmpty.toList projected)
 
 -- | Project a sequence span, emitting 'terminatedSequence' when @spanRange@
 -- ends precisely on the single 'SemicolonSeparator' immediately following its
@@ -378,35 +386,27 @@ projectSequenceNode
   -> Maybe Expression
 projectSequenceNode spanRange first rest = do
   let entries = NonEmpty.toList rest
-      followingSeps = map Just entries <> [Nothing]
-      indexed = zip ((Nothing, first) : [(Just (entrySeparator entry), entryNode entry) | entry <- entries]) followingSeps
-  hits@(firstHit :| _) <- NonEmpty.nonEmpty
-    [ ((mSep, item), nextSep)
-    | ((mSep, item), nextSep) <- indexed
-    , isJust (slotSpanRelative spanRange (spannedSpan item))
-    ]
-  let ((_, firstItem), _) = firstHit
-      ((_, lastItem), nextAfterLast) = NonEmpty.last hits
-  guard (slotSpanStart spanRange >= slotSpanStart (spannedSpan firstItem))
-  let endPos = slotSpanEnd spanRange
-      lastEnd = slotSpanEnd (spannedSpan lastItem)
+      indexed = zip
+        ((Nothing, first) : [(Just (entrySeparator e), entryNode e) | e <- entries])
+        (map Just entries <> [Nothing])
+  hits <- overlappingSpans spanRange (snd . fst) indexed
+  let ((_, lastItem), nextAfterLast) = NonEmpty.last hits
+      endPos = slotSpanEnd spanRange
   isTerminated <-
-    if endPos <= lastEnd
+    if endPos <= slotSpanEnd (spannedSpan lastItem)
       then Just False
       else case nextAfterLast of
         Just nextEntry
           | SemicolonSeparator <- entrySeparator nextEntry
-          , endPos == entrySeparatorEnd nextEntry ->
-              Just True
+          , endPos == entrySeparatorEnd nextEntry -> Just True
         _ -> Nothing
   projected <- traverse (\((mSep, item), _) -> (mSep,) <$> projectSpanned item spanRange) hits
   if isTerminated
     then Just (terminatedSequence (fmap snd projected))
     else case projected of
       (_, single) :| [] -> Just single
-      (_, h) :| more@(_ : _) -> do
-        tailPairs <- traverse (\(mSep, e) -> (, e) <$> mSep) more
-        unresolvedSequence h <$> NonEmpty.nonEmpty tailPairs
+      (_, h) :| more@(_ : _) ->
+        unresolvedSequence h <$> (traverse (\(mSep, e) -> (, e) <$> mSep) more >>= NonEmpty.nonEmpty)
 
 projectNode :: SyntaxNode -> SlotSpan TokenTag -> Maybe Expression
 projectNode node spanRange
@@ -414,25 +414,16 @@ projectNode node spanRange
   | otherwise = case nodeShape node of
       LeafUnit _ -> Nothing
       PairNode construct left right
-        | slotSpanWithin spanRange (spannedSpan left) ->
-            projectSpanned left spanRange
-        | slotSpanWithin spanRange (spannedSpan right) ->
-            projectSpanned right spanRange
+        | slotSpanWithin spanRange (spannedSpan left) -> projectSpanned left spanRange
+        | slotSpanWithin spanRange (spannedSpan right) -> projectSpanned right spanRange
         | slotSpanStart spanRange < slotSpanEnd (spannedSpan left)
             && slotSpanEnd spanRange > slotSpanStart (spannedSpan right) ->
             construct <$> projectSpanned left spanRange <*> projectSpanned right spanRange
         | otherwise -> Nothing
-      PhraseNode construct items -> do
-        projected <- projectSpannedSlice spanRange (map ((),) items)
-        pure $ case projected of
-          (_, single) :| [] -> single
-          _ -> construct (map snd (NonEmpty.toList projected))
-      ItemsNode grouping construct items -> do
+      PhraseNode construct items -> projectItemSlice spanRange construct items
+      ItemsNode grouping construct items ->
         guard (delimitedAllows grouping spanRange (nodeEnd node))
-        projected <- projectSpannedSlice spanRange (map ((),) items)
-        pure $ case projected of
-          (_, single) :| [] -> single
-          _ -> construct (map snd (NonEmpty.toList projected))
-      SequenceNode grouping first rest -> do
+          >> projectItemSlice spanRange construct items
+      SequenceNode grouping first rest ->
         guard (delimitedAllows grouping spanRange (nodeEnd node))
-        projectSequenceNode spanRange first rest
+          >> projectSequenceNode spanRange first rest

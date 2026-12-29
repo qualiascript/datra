@@ -1357,7 +1357,7 @@ preparedDeclarationTemplate (ParameterizedDeclarationBranch _ template) =
 -- selected alternative ordinal (0-based in written order), its prepared
 -- branch, and the validated capture tuple in written slot order.
 data DeclarationSourceWitness = DeclarationSourceWitness
-  { sourceWitnessBranchOrdinal :: Natural
+  { sourceWitnessBranchOrdinal :: !BranchIndex
   , sourceWitnessBranch :: PreparedDependentDeclaration
   , sourceWitnessValues :: [InterpretedValue]
   }

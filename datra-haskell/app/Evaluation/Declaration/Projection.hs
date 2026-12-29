@@ -6,8 +6,8 @@ module Evaluation.Declaration.Projection
   ) where
 
 import Data.List.NonEmpty qualified as NonEmpty
-import DatraLanguage.AST (Expression, stringTemplateExpression)
-import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
+import DatraLanguage.AST (BranchIndex, Expression, stringTemplateExpression)
+import DatraLanguage.SlotIndex (atSlot, indexedSlots, slotFromNatural)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (ResolutionStack)
@@ -27,7 +27,6 @@ import Evaluation.Scope
   , sourceDeclarationFromBinding
   )
 import Evaluation.Scope.Lookup (SelectMember, selectDeclarationMemberInGroup)
-import Numeric.Natural (Natural)
 
 declarationFamily
   :: SelectMember
@@ -51,8 +50,8 @@ sourceDeclarationProjections
   :: Scope
   -> Bool
   -> [(Expression, Either InterpretingError PreparedDependentDeclaration)]
-  -> (Natural -> String -> Expression -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
-  -> (Natural -> String -> PreparedDependentDeclaration -> [InterpretedValue] -> Either InterpretingError NamedMember)
+  -> (BranchIndex -> String -> Expression -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
+  -> (BranchIndex -> String -> PreparedDependentDeclaration -> [InterpretedValue] -> Either InterpretingError NamedMember)
   -> DeclarationFamilyEnumeration
 sourceDeclarationProjections familyScope canonical branchEntries describe evaluateMember =
   makeDeclarationFamilyEnumeration
@@ -62,7 +61,7 @@ sourceDeclarationProjections familyScope canonical branchEntries describe evalua
     ordinal
   where
     ordinal = appendOrdinalAvailability
-      [ branchProjection (slotOffset branchSlot) <$> preparedBranch
+      [ branchProjection branchSlot <$> preparedBranch
       | (branchSlot, (_, preparedBranch)) <- indexedSlots branchEntries
       ]
     branchProjection branchOrdinal branch =
@@ -84,16 +83,18 @@ sourceDeclarationProjections familyScope canonical branchEntries describe evalua
 
 declarationDescriptorProjection
   :: [(Expression, Either InterpretingError PreparedDependentDeclaration)]
-  -> (Natural -> String -> Expression -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
+  -> (BranchIndex -> String -> Expression -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
   -> OrdinalMemberProjection
 declarationDescriptorProjection branches describe = ordinalProjection
   (finiteOrdinal (fromIntegral (length branches))) memberAt
   where
     memberAt position = case naturalAtOrdinal position of
-      Just idx | Just (written, preparedBranch) <- listSlotAt idx branches -> do
-        branch <- preparedBranch
-        name <- projectDeclarationBranchDescriptor branch
-        Just <$> describe idx name written branch
+      Just idx
+        | let branchIndex = slotFromNatural idx
+        , Just (written, preparedBranch) <- atSlot branchIndex branches -> do
+            branch <- preparedBranch
+            name <- projectDeclarationBranchDescriptor branch
+            Just <$> describe branchIndex name written branch
       _ -> Right Nothing
 
 dependentDeclarationProjections

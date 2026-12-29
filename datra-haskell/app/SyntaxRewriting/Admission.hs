@@ -47,7 +47,7 @@ import DatraTypes.Scope
   , ScopedDependentDeclaration
   , scopedDeclarationOccurrence
   )
-import DatraTypes.Evaluation (SyntaxEvaluator (..))
+import DatraTypes.Evaluation (SyntaxEvaluator, observeSyntaxTarget)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Admission (proveDeclarationNames)
 import Evaluation.Scope

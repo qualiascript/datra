@@ -15,7 +15,7 @@ module Evaluation.Closure
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Reader (ReaderT, asks, local, runReaderT)
 import Control.Monad.Trans.State.Strict (StateT, get, modify', put, runStateT)
-import Data.List (findIndex)
+import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (mapMaybe)
 import DatraLanguage.AST
@@ -26,7 +26,13 @@ import DatraLanguage.ContextualDeclaration
   , contextualAccessRole
   , contextualRoleNames
   )
-import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
+import DatraLanguage.SlotIndex
+  ( indexedSlots
+  , nextSlot
+  , shiftSlot
+  , slotSubtract
+  , zeroSlot
+  )
 import DatraLanguage.Scoping
   ( ChildScope (..)
   , declarationStaticNames
@@ -49,7 +55,6 @@ import DatraTypes
 import DatraTypes.Closure
 import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider (..), ScopedDependentDeclaration (..))
 import DatraTypes.Strings qualified as Strings
-import Numeric.Natural (Natural)
 
 data ActiveReference = ClosureSelf | ClosingCapture
 
@@ -72,7 +77,7 @@ data ClosureEnv effect = ClosureEnv
   { envActive :: [(DeclarationOccurrence, ActiveReference)]
   , envResolver :: Resolver effect
   , envBound :: [NonEmptyStringLang]
-  , envProviderDepth :: !Natural
+  , envProviderDepth :: !ProviderDepth
   , envContextualDepths :: ContextualDepths
   }
 
@@ -119,7 +124,7 @@ closeFunctionBlock target = do
       { envActive = [(key, ClosureSelf) | Just key <- [functionClosureSelf target]]
       , envResolver = functionClosureSignatureResolver target
       , envBound = []
-      , envProviderDepth = 0
+      , envProviderDepth = zeroSlot
       , envContextualDepths = emptyContextualDepths
       }
     closeParts = do
@@ -154,7 +159,7 @@ closeExpressionBlockWith target = do
       { envActive = []
       , envResolver = blockDeclarationsScope (blockClosureScopes target)
       , envBound = []
-      , envProviderDepth = 0
+      , envProviderDepth = zeroSlot
       , envContextualDepths = emptyContextualDepths
       }
 
@@ -236,7 +241,7 @@ withChildScope :: ChildScope -> CloseM effect a -> CloseM effect a
 withChildScope scope =
   withBound (staticBoundNames (childScopeLexicalNames scope))
     . (if childScopeOpensProvider scope
-        then local (\env -> env { envProviderDepth = envProviderDepth env + 1 })
+        then local (\env -> env { envProviderDepth = nextSlot (envProviderDepth env) })
         else id)
     . flip (foldr withContextual) (childScopeContextualRoles scope)
 
@@ -252,16 +257,16 @@ closeProvider reference =
     closeAddress address@(EnclosingProvider depth) = do
       localDepth <- asks envProviderDepth
       resolver <- asks envResolver
-      case () of
-        _ | depth >= localDepth
-          , Just opened <- resolveOpenedDeclarationProvider resolver (depth - localDepth) -> do
-              providers <- lift (closureOpenedProviders <$> get)
-              case findIndex ((== openedDeclarationProviderIdentity opened) . openedDeclarationProviderIdentity) providers of
-                Just slot -> pure (EnclosingProvider (localDepth + fromIntegral slot))
-                Nothing -> do
-                  lift (modify' (\st -> st { closureOpenedProviders = providers <> [opened] }))
-                  pure (EnclosingProvider (localDepth + fromIntegral (length providers)))
-          | otherwise -> pure address
+      case slotSubtract localDepth depth >>= resolveOpenedDeclarationProvider resolver of
+        Just opened -> do
+          providers <- lift (closureOpenedProviders <$> get)
+          case find ((== openedDeclarationProviderIdentity opened) . openedDeclarationProviderIdentity . snd) (indexedSlots providers) of
+            Just (slot, _) -> pure (EnclosingProvider (shiftSlot localDepth slot))
+            Nothing -> do
+              let nextProviderSlot = foldr (const nextSlot) zeroSlot providers
+              lift (modify' (\st -> st { closureOpenedProviders = providers <> [opened] }))
+              pure (EnclosingProvider (shiftSlot localDepth nextProviderSlot))
+        Nothing -> pure address
 
 data BlockItem
   = BlockDecl (DependentDeclaration Expression Expression)
@@ -361,7 +366,7 @@ collectDependency dependency = do
             { envActive = (key, ClosingCapture) : envActive env
             , envResolver = dependencyResolver dependency
             , envBound = []
-            , envProviderDepth = 0
+            , envProviderDepth = zeroSlot
             , envContextualDepths = emptyContextualDepths
             }) (closeDeclaration declaration)
           lift $ do

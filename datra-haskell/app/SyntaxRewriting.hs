@@ -3,7 +3,7 @@
 -- selected the extent it wants to match.
 module SyntaxRewriting
   ( SyntaxRewriteFailure (..)
-  , SyntaxEvaluator (..)
+  , SyntaxEvaluator
   , rewriteStandaloneSyntax
   , rewriteResourceSyntaxLocated
   ) where
@@ -12,7 +12,7 @@ import DatraLanguage.AST (Expression)
 import DatraLanguage.Diagnostics (Located (..), SourceSpan)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (..))
 import DatraTypes.Scope (Scope)
-import DatraTypes.Evaluation (SyntaxEvaluator (..))
+import DatraTypes.Evaluation (SyntaxEvaluator)
 import SyntaxRewriting.Diagnostics (syntaxRejectionFailure)
 import SyntaxRewriting.Stack (runRewriteStack)
 import SyntaxRewriting.Types

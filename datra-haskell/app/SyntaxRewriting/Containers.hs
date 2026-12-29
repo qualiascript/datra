@@ -39,7 +39,8 @@ import DatraLanguage.AST.Surface
   )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
-import DatraTypes (rootEvaluationIdentity)
+import DatraTypes (BinderName, InterpretedValue, rootEvaluationIdentity)
+import DatraTypes.Evaluation (SyntaxEvaluator)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration (..))
 import Evaluation.Scope (isolatedScopeAt, sourceDependentDeclarationBinding)
 import Evaluation.Scope.Frame
@@ -370,74 +371,80 @@ suspendedSlotPublications synthOcc susp = case susp of
 -- Plain & named-binding-propagating AST container specifications
 -- ---------------------------------------------------------------------------
 
--- | Boundary-opening 1-slot container for explicit parenthesized grouping
--- @(inner)@. Opens the surface group on descent and returns the already-
--- finalized interior without re-wrapping, ensuring zero 'SyntaxGroup' nodes
--- survive into evaluation.
-groupContainerSpec :: Expression -> ContainerSpec
-groupContainerSpec origExpr = ContainerSpec
-  { containerAnalyzeSlots = \baseScope _ -> (const baseScope, [])
+-- | Shared builder for non-publishing, non-splicing AST containers.
+nonPublishingContainerSpec
+  :: (Scope -> [ContainerSlot] -> SlotScopePlan)
+  -> (SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, InterpretedValue)])
+  -> Maybe (DependentDeclaration Expression Expression)
+  -> (Scope -> Maybe DeclarationOccurrence -> [CandidateRejection] -> [ContainerSlot] -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork]))
+  -> ContainerSpec
+nonPublishingContainerSpec analyzeBindings slotBindings maybeDecl finalize = ContainerSpec
+  { containerAnalyzeSlots = \baseScope slots -> (analyzeBindings baseScope slots, [])
   , containerSlotCanPublish = const False
-  , containerSlotBindings = \_ _ _ -> []
-  , containerProvisionalPublications = case openSyntaxGroup origExpr >>= dependentDeclaration of
-      Just decl -> \synthOcc -> [provisionalPublicationFor synthOcc decl]
-      Nothing -> const []
-  , containerFinalize = finalizeGroup origExpr
+  , containerSlotBindings = slotBindings
+  , containerProvisionalPublications = maybe (const []) (\decl synthOcc -> [provisionalPublicationFor synthOcc decl]) maybeDecl
+  , containerFinalize = \_ -> finalize
   , containerSpeculation = Nothing
   , containerLineSplice = Nothing
   }
 
-finalizeGroup
+finalizeNonPublishing
   :: Expression
-  -> FinalizeMode
+  -> ([ContainerSlot] -> Expression)
   -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
   -> [ContainerSlot]
   -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork])
-finalizeGroup origExpr mode baseScope maybeOcc rejections allSlots = case allSlots of
-  [ContainerSlot _ (ReadyTree childOutcome _) _ _] -> do
-    eval <- askEvaluator
-    let unwrapped = case openTerminatedSequence (outcomeExpression childOutcome) of
-          Just items -> sequenceFrom AtlasMap (NonEmpty.toList items)
-          Nothing -> outcomeExpression childOutcome
-    raw <- liftEither (finalizeOrdinary unwrapped)
-    occ <- maybe freshOccurrence pure maybeOcc
-    let (finalOutcome, finalRejections) = finalizeNodeEffects eval baseScope origExpr occ raw rejections
-    pure (ReadyTree finalOutcome finalRejections, [])
-  _ -> finalizePlain origExpr mode baseScope maybeOcc rejections allSlots
+finalizeNonPublishing effectOrigExpr buildExpr baseScope maybeOcc rejections allSlots = do
+  eval <- askEvaluator
+  raw <- liftEither (finalizeOrdinary (buildExpr allSlots))
+  occ <- maybe freshOccurrence pure maybeOcc
+  let (finalOutcome, finalRejections) = finalizeNodeEffects eval baseScope effectOrigExpr occ raw rejections
+  pure (ReadyTree finalOutcome finalRejections, [])
+
+-- | Boundary-opening 1-slot container for explicit parenthesized grouping
+-- @(inner)@. Opens the surface group on descent and returns the already-
+-- finalized interior without re-wrapping, ensuring zero 'SyntaxGroup' nodes
+-- survive into evaluation.
+groupContainerSpec :: Expression -> ContainerSpec
+groupContainerSpec origExpr =
+  let innerOrig = maybe origExpr id (openSyntaxGroup origExpr)
+  in nonPublishingContainerSpec
+       (\baseScope _ -> const baseScope)
+       (\_ _ _ -> [])
+       (dependentDeclaration innerOrig)
+       (finalizeNonPublishing innerOrig groupExpr)
+  where
+    groupExpr [ContainerSlot _ (ReadyTree childOutcome _) _ _] =
+      case openTerminatedSequence (outcomeExpression childOutcome) of
+        Just items -> sequenceFrom AtlasMap (NonEmpty.toList items)
+        Nothing -> outcomeExpression childOutcome
+    groupExpr allSlots = plainContainerExpression origExpr allSlots
 
 plainContainerSpec
   :: Expression
   -> [Scope -> Scope]
   -> ContainerSpec
-plainContainerSpec origExpr childTransforms = ContainerSpec
-  { containerAnalyzeSlots = \baseScope _ ->
+plainContainerSpec origExpr childTransforms =
+  nonPublishingContainerSpec
+    (\baseScope _ ->
       let scopeMap = IntMap.fromList
             [(slotOffset idx, transform baseScope) | (idx, transform) <- indexedSlots childTransforms]
-      in (\idx -> IntMap.findWithDefault baseScope (slotOffset idx) scopeMap, [])
-  , containerSlotCanPublish = const False
-  , containerSlotBindings = \_ _ _ -> []
-  , containerProvisionalPublications = case dependentDeclaration origExpr of
-      Just decl -> \synthOcc -> [provisionalPublicationFor synthOcc decl]
-      Nothing -> const []
-  , containerFinalize = finalizePlain origExpr
-  , containerSpeculation = Nothing
-  , containerLineSplice = Nothing
-  }
+      in \idx -> IntMap.findWithDefault baseScope (slotOffset idx) scopeMap)
+    (\_ _ _ -> [])
+    (dependentDeclaration origExpr)
+    (finalizeNonPublishing origExpr (plainContainerExpression origExpr))
 
 namedPropagatingContainerSpec :: Expression -> ContainerSpec
-namedPropagatingContainerSpec origExpr = ContainerSpec
-  { containerAnalyzeSlots = \baseScope slots ->
+namedPropagatingContainerSpec origExpr =
+  nonPublishingContainerSpec
+    (\baseScope slots ->
       let scopeMap = buildMap baseScope IntMap.empty Seq.empty (indexedSlots slots)
-      in (\idx -> IntMap.findWithDefault baseScope (slotOffset idx) scopeMap, [])
-  , containerSlotCanPublish = const False
-  , containerSlotBindings = namedBindingsFor
-  , containerProvisionalPublications = const []
-  , containerFinalize = finalizePlain origExpr
-  , containerSpeculation = Nothing
-  , containerLineSplice = Nothing
-  }
+      in \idx -> IntMap.findWithDefault baseScope (slotOffset idx) scopeMap)
+    namedBindingsFor
+    Nothing
+    (finalizeNonPublishing origExpr (plainContainerExpression origExpr))
   where
     buildMap _ acc _ [] = acc
     buildMap baseScope acc prefixBindings ((idx, slot) : rest) =
@@ -447,21 +454,6 @@ namedPropagatingContainerSpec origExpr = ContainerSpec
             ReadyTree {} -> prefixBindings >< Seq.fromList (slotBindings slot)
             SuspendedTree _ -> prefixBindings
       in buildMap baseScope acc' nextBindings rest
-
-finalizePlain
-  :: Expression
-  -> FinalizeMode
-  -> Scope
-  -> Maybe DeclarationOccurrence
-  -> [CandidateRejection]
-  -> [ContainerSlot]
-  -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork])
-finalizePlain origExpr _ baseScope maybeOcc rejections allSlots = do
-  eval <- askEvaluator
-  raw <- liftEither (finalizeOrdinary (plainContainerExpression origExpr allSlots))
-  occ <- maybe freshOccurrence pure maybeOcc
-  let (finalOutcome, finalRejections) = finalizeNodeEffects eval baseScope origExpr occ raw rejections
-  pure (ReadyTree finalOutcome finalRejections, [])
 
 -- ---------------------------------------------------------------------------
 -- Pure structural container reconstruction

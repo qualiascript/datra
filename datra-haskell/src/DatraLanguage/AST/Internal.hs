@@ -10,11 +10,16 @@ module DatraLanguage.AST.Internal
   , GenericArgument (..)
   , DeclarationModifier (..)
   , DependentDeclaration (..)
+  , BranchIndexTag
+  , BranchIndex
+  , ProviderDepthTag
+  , ProviderDepth
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , LiteralTemplatePart (..)
   , SequenceSeparator (..)
   , ReverseOperator (..)
+  , lowerReverseOperator
   , SurfaceSyntax (..)
   , Expression (..)
   ) where
@@ -24,6 +29,7 @@ import DatraLanguage.IdentifierExpression
   ( IdentifierExpression (..)
   , SimpleIdentifierString (..)
   )
+import DatraLanguage.SlotIndex (SlotIndex)
 import DatraLanguage.StringTemplate (StringTemplateBody)
 import Numeric.Natural (Natural)
 
@@ -59,11 +65,21 @@ data DependentDeclaration head implementation = DependentDeclaration
   }
   deriving (Eq, Ord, Show)
 
+data BranchIndexTag
+
+-- | Zero-based ordinal selecting one alternative branch of a declaration head.
+type BranchIndex = SlotIndex BranchIndexTag
+
+data ProviderDepthTag
+
+-- | Zero-based relative nesting depth of an enclosing opened declaration provider.
+type ProviderDepth = SlotIndex ProviderDepthTag
+
 -- | A lexical declaration head and the ordinal of its selected alternative.
 -- The head is reference metadata, not an expression to evaluate.
 data DeclarationBranchReference expression = DeclarationBranchReference
   { declarationReferenceHead :: IdentifierExpression expression
-  , declarationReferenceBranch :: Natural
+  , declarationReferenceBranch :: !BranchIndex
   , declarationReferenceProvider :: Maybe (DeclarationBranchProvider expression)
   }
   deriving (Eq, Ord, Show)
@@ -72,7 +88,7 @@ data DeclarationBranchReference expression = DeclarationBranchReference
 -- the body of a scope open refers to that lexical open by relative depth.
 data DeclarationBranchProvider expression
   = CallerProvider expression
-  | EnclosingProvider Natural
+  | EnclosingProvider !ProviderDepth
   deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
 
 -- | Structured body of a backtick literal template (@`...`@). Keeping
@@ -105,6 +121,13 @@ data ReverseOperator
   | ReverseOverloadOp
   | ReverseSafeOverloadOp
   deriving (Eq, Ord, Show)
+
+-- | Lower a reverse infix operator with its written @(left, right)@ operands
+-- into its canonical core expression.
+lowerReverseOperator :: ReverseOperator -> Expression -> Expression -> Expression
+lowerReverseOperator ReverseSpecificationOp left right = MapSpecification right left
+lowerReverseOperator ReverseOverloadOp left right = Overload right left
+lowerReverseOperator ReverseSafeOverloadOp left right = SafeOverload right left
 
 -- | Transient pre-rewrite surface syntax, opaque outside
 -- 'DatraLanguage.AST.Surface' and eliminated during declarative syntax

@@ -25,6 +25,7 @@ module DatraLanguage.DependentDeclaration
 
 import DatraLanguage.AST
 import DatraLanguage.ConcreteSyntax (sourceSpace)
+import DatraLanguage.SlotIndex (indexedSlots)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromJust, mapMaybe)
@@ -39,7 +40,7 @@ import DatraTypes.Strings.Internal.Text
 -- together by 'dependentDeclarationBranches'.
 data DependentDeclarationBranch = DependentDeclarationBranch
   (IdentifierExpression Expression)
-  Int
+  !BranchIndex
   (NonEmpty (StringTemplateInterpolation Expression))
   deriving (Eq, Show)
 
@@ -52,10 +53,10 @@ dependentDeclarationBranches = dependentDeclarationHeadBranches
 dependentDeclarationHeadBranches
   :: IdentifierExpression Expression
   -> [DependentDeclarationBranch]
-dependentDeclarationHeadBranches headExpression = zipWith
-  (DependentDeclarationBranch headExpression)
-  [0 ..]
-  (identifierExpressionBranches headExpression)
+dependentDeclarationHeadBranches headExpression =
+  [ DependentDeclarationBranch headExpression idx template
+  | (idx, template) <- indexedSlots (identifierExpressionBranches headExpression)
+  ]
 
 dependentDeclarationBranchHead
   :: DependentDeclarationBranch
@@ -64,7 +65,7 @@ dependentDeclarationBranchHead
     (DependentDeclarationBranch headExpression _ _) =
   headExpression
 
-dependentDeclarationBranchOrdinal :: DependentDeclarationBranch -> Int
+dependentDeclarationBranchOrdinal :: DependentDeclarationBranch -> BranchIndex
 dependentDeclarationBranchOrdinal
     (DependentDeclarationBranch _ ordinal _) =
   ordinal

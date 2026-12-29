@@ -12,8 +12,9 @@ import DatraTypes
   )
 import DatraTypes.Evaluation
   ( DeclarationCapture
-  , SyntaxEvaluator (..)
+  , SyntaxEvaluator
   , emptyResolutionStack
+  , makeSyntaxEvaluator
   )
 import DatraTypes.Scope (Scope)
 import Evaluation.Declaration
@@ -28,11 +29,10 @@ import Evaluation.Expression
 import Evaluation.Scope (ScopedDependentDeclarationBranch)
 
 syntaxEvaluator :: SyntaxEvaluator
-syntaxEvaluator = SyntaxEvaluator
-  { observeSyntaxExpression = evaluateExpressionInScope
-  , observeSyntaxTarget = evaluateDeclarationSchemaFor evalWithDeclarationOwner emptyResolutionStack
-  , invokeSyntaxBranch = invokeSelectedSyntax
-  }
+syntaxEvaluator = makeSyntaxEvaluator
+  evaluateExpressionInScope
+  (evaluateDeclarationSchemaFor evalWithDeclarationOwner emptyResolutionStack)
+  invokeSelectedSyntax
 
 invokeSelectedSyntax
   :: EvaluationIdentity

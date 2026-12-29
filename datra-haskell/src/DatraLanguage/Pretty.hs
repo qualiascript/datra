@@ -14,11 +14,12 @@ import Data.Char (ord, toUpper)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraLanguage.AST.Surface
-  ( ReverseOperator (..)
-  , SurfaceSyntaxHandlers (..)
+  ( SurfaceSyntaxHandlers (..)
   , foldSurfaceSyntax
+  , lowerReverseOperator
   , unresolvedApplicationFrom
   )
+import DatraLanguage.SlotIndex (slotOffset)
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (..)
@@ -127,10 +128,8 @@ prettyExpression (SurfaceExpression surface) = foldSurfaceSyntax SurfaceSyntaxHa
   , onUnresolvedSyntaxLiteral = \literal ->
       prettyCanonicalForm UnresolvedSyntaxForm [pretty (renderAsciiStringLiteral literal)]
   , onProviderQualified = prettyBinary DeclarationProviderOperator
-  , onSurfaceReverseInfix = \revOp left right -> case revOp of
-      ReverseSpecificationOp -> prettyExpression (MapSpecification right left)
-      ReverseOverloadOp -> prettyBinary OverloadOperator right left
-      ReverseSafeOverloadOp -> prettyBinary SafeOverloadOperator right left
+  , onSurfaceReverseInfix = \revOp left right ->
+      prettyExpression (lowerReverseOperator revOp left right)
   } surface
 prettyExpression (MapExpansion left right) =
   prettyBinary ExpansionOperator left right
@@ -255,7 +254,7 @@ prettyDeclaration declaration =
 prettyBranchReference :: DeclarationBranchReference Expression -> [Doc annotation]
 prettyBranchReference reference =
   [ prettyExpression (identifierExpressionExpression (declarationReferenceHead reference))
-  , pretty (declarationReferenceBranch reference)
+  , pretty (slotOffset (declarationReferenceBranch reference) :: Int)
   ]
 
 qualifyBranch
@@ -268,7 +267,7 @@ qualifyBranch reference branch =
     Just (CallerProvider provider) -> prettyFormFor DeclarationProviderOperator
       [prettyExpression provider, branch]
     Just (EnclosingProvider depth) -> prettyFormFor DeclarationProviderOperator
-      [branch, pretty depth]
+      [branch, pretty (slotOffset depth :: Int)]
 
 prettyUnary
   :: Operator

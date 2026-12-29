@@ -9,9 +9,9 @@ import Data.List (intercalate)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraLanguage.AST.Surface
-  ( ReverseOperator (..)
-  , SurfaceSyntaxHandlers (..)
+  ( SurfaceSyntaxHandlers (..)
   , foldSurfaceSyntax
+  , lowerReverseOperator
   , unresolvedApplicationFrom
   , pattern UnresolvedSyntaxLiteral
   )
@@ -77,10 +77,8 @@ sourceExpression context expression =
       , onProviderQualified = \operand body ->
           wrapped 12
             (source 12 operand <> op AST.DeclarationProviderOperator <> scopeBody source body)
-      , onSurfaceReverseInfix = \revOp left right -> case revOp of
-          ReverseSpecificationOp -> source context (MapSpecification right left)
-          ReverseOverloadOp -> binary 1 (op AST.OverloadOperator) right left
-          ReverseSafeOverloadOp -> binary 1 (op AST.SafeOverloadOperator) right left
+      , onSurfaceReverseInfix = \revOp left right ->
+          source context (lowerReverseOperator revOp left right)
       } surface
     Lookup operand -> unary (op AST.LookupOperator) operand
     DependentArgument name (Just annotation) ->

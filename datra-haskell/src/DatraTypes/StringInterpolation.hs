@@ -71,7 +71,7 @@ selectedDeclarationBranchApplication provider branch captures =
   DeclarationBranchApplication reference captures
   where
     reference = DeclarationBranchReference (dependentDeclarationBranchHead branch)
-      (fromIntegral (dependentDeclarationBranchOrdinal branch)) provider
+      (dependentDeclarationBranchOrdinal branch) provider
 
 declarationNameSegment
   :: StringTemplateInterpolation Expression -> Either Expression NonEmptyDatraString

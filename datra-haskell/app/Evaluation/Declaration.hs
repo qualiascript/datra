@@ -19,7 +19,7 @@ import Data.Either (partitionEithers)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (fromMaybe, isNothing, mapMaybe)
 import DatraLanguage.AST
-  ( DeclarationBranchReference, DependentDeclaration (..)
+  ( BranchIndex, DeclarationBranchReference, DependentDeclaration (..)
   , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation
   , attachedFunctionSignature, requiredIdentifierExpression
   )
@@ -30,7 +30,7 @@ import DatraLanguage.DependentDeclaration
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
   )
-import DatraLanguage.SlotIndex (atSlot, indexedSlots, listSlotAt, zipExact)
+import DatraLanguage.SlotIndex (atSlot, indexedSlots, zeroSlot, zipExact)
 import DatraTypes
 import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation
@@ -78,7 +78,6 @@ import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Lookup (selectForwardedDeclarationSyntax, selectLexicalDeclaration)
 import Evaluation.Scope.Protection
   ( runProtected2WithContract, runProtectedOperation )
-import Numeric.Natural (Natural)
 import StringInterpolation (CaptureSlot)
 
 declarationIdentities
@@ -519,8 +518,8 @@ selectedDeclarationBranchValue
 selectedDeclarationBranchValue evaluate resolving absentScope reference selected prepared remainingSlots syntaxBindings = do
   let scoped = scopedDependentDeclarationBranchDeclaration selected
       admitted = scopedDependentDeclarationBranchEvidence selected
-      branchOrdinal = fromIntegral
-        (dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue selected))
+      branchOrdinal =
+        dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue selected)
   case scopedDependentDeclarationValue scoped of
     Just declaration ->
       evaluatePreparedSourceBranch evaluate resolving scoped admitted absentScope branchOrdinal
@@ -544,7 +543,7 @@ evaluatePreparedSourceBranch
   -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
   -> Scope
-  -> Natural
+  -> BranchIndex
   -> Expression
   -> Expression
   -> PreparedDependentDeclaration
@@ -569,7 +568,7 @@ evaluatePreparedValueBranch
   -> ResolutionStack
   -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
-  -> Natural
+  -> BranchIndex
   -> PreparedDependentDeclaration
   -> EvaluatedDependentDeclarationImplementation
   -> Either InterpretingError InterpretedValue
@@ -586,7 +585,7 @@ makeDeclarationFamilyFunction
   -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
   -> Scope
-  -> Natural
+  -> BranchIndex
   -> Expression
   -> Expression
   -> PreparedDependentDeclaration
@@ -670,7 +669,7 @@ evaluateSingletonDeclarationValue evaluate scoped admitted
   | not (scopedDeclarationHasNoCaptures scoped) = Right Nothing
   | otherwise = case scopedIdentifierBranches scoped of
       [branch] -> do
-        prepared <- case admitted >>= listSlotAt (0 :: Natural) . declarationPreparedBranches of
+        prepared <- case admitted >>= atSlot zeroSlot . declarationPreparedBranches of
           Just cached -> cached
           Nothing -> prepareDependentDeclarationBranchWith
             (evaluateDeclarationSchemaFor evaluate emptyResolutionStack scoped)
@@ -681,11 +680,11 @@ evaluateSingletonDeclarationValue evaluate scoped admitted
             ContextualBinding _ target chain -> Just <$> evaluateContextualBinding target chain
             _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
               Just implementation ->
-                Just <$> evaluatePreparedValueBranch evaluate emptyResolutionStack scoped admitted 0 prepared implementation
+                Just <$> evaluatePreparedValueBranch evaluate emptyResolutionStack scoped admitted zeroSlot prepared implementation
               Nothing -> case scopedDependentDeclarationValue scoped of
                 Just declaration ->
                   Just <$> evaluatePreparedSourceBranch evaluate emptyResolutionStack scoped admitted
-                    (scopedDependentDeclarationScope scoped) 0
+                    (scopedDependentDeclarationScope scoped) zeroSlot
                     (dependentDeclarationImplementation declaration)
                     (DeclarationExpression declaration)
                     prepared [] []

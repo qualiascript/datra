@@ -15,7 +15,7 @@ import DatraLanguage.AST
   , StringTemplateInterpolation
   , stringTemplateExpression
   )
-import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
+import DatraLanguage.SlotIndex (indexedSlots)
 import DatraTypes
   ( DeclarationNameEvidence (..)
   , DeclarationNameSelector
@@ -215,7 +215,6 @@ selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
           recover candidate selected undecidable remaining
       | otherwise = do
           matched <- matchNameCandidate alternative candidate
-          let branchOrdinal = slotOffset branchSlot
           case matched of
             DecisionProved values -> case (kind, selected, undecidable) of
               (_, Just (_, firstWritten), _) ->
@@ -224,10 +223,10 @@ selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
                 overlap earlierWritten (writtenNameAlternative alternative)
               (OrdinaryDeclarationAdmission, Nothing, _) -> do
                 branch <- preparedNameBranch alternative
-                pure (Just (DeclarationSourceWitness branchOrdinal branch values))
+                pure (Just (DeclarationSourceWitness branchSlot branch values))
               (RuleDeclarationAdmission, Nothing, Nothing) -> do
                 branch <- preparedNameBranch alternative
-                let witness = DeclarationSourceWitness branchOrdinal branch values
+                let witness = DeclarationSourceWitness branchSlot branch values
                 recover candidate (Just (witness, writtenNameAlternative alternative)) undecidable remaining
             DecisionRefuted -> recover candidate selected undecidable remaining
             DecisionUndecidable -> case selected of

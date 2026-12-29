@@ -4,7 +4,7 @@
 -- | Opaque phantom-tagged zero-based slot indices and smart-constructed
 -- non-empty spans, preventing domain mixups and centralizing safe indexing.
 module DatraLanguage.SlotIndex
-  ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, shiftSlot, slotOffset, slotDelta
+  ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, shiftSlot, slotSubtract, slotOffset, slotDelta
   , retagSlot, slotFromNatural, slotFromInteger
   , slotSpanStart, slotSpanEnd, makeSlotSpan, nonEmptyUnitSpan
   , slotSpanCovers, slotSpanWithin, slotSpanRelative
@@ -38,6 +38,13 @@ advanceSlot delta (SlotIndex n) = SlotIndex (n + max 0 delta)
 
 shiftSlot :: SlotIndex tag -> SlotIndex tag -> SlotIndex tag
 shiftSlot (SlotIndex base) (SlotIndex rel) = SlotIndex (base + rel)
+
+-- | Subtract a base slot offset from a deeper slot offset in the same domain,
+-- returning 'Nothing' when @target < base@.
+slotSubtract :: SlotIndex tag -> SlotIndex tag -> Maybe (SlotIndex tag)
+slotSubtract (SlotIndex base) (SlotIndex target)
+  | target >= base = Just (SlotIndex (target - base))
+  | otherwise = Nothing
 
 slotOffset :: Integral n => SlotIndex tag -> n
 slotOffset (SlotIndex n) = fromIntegral n
@@ -101,10 +108,13 @@ listSlotAt idx xs
   | idx < 0 = Nothing
   | otherwise = listToMaybe (genericDrop idx xs)
 
-replaceSlotAt :: Natural -> a -> [a] -> [a]
-replaceSlotAt _ _ [] = []
-replaceSlotAt 0 replacement (_ : rest) = replacement : rest
-replaceSlotAt idx replacement (item : rest) = item : replaceSlotAt (idx - 1) replacement rest
+replaceSlotAt :: SlotIndex tag -> a -> [a] -> [a]
+replaceSlotAt (SlotIndex target) replacement = go 0
+  where
+    go _ [] = []
+    go idx (item : rest)
+      | idx == target = replacement : rest
+      | otherwise = item : go (idx + 1) rest
 
 zipExact :: [a] -> [b] -> Maybe [(a, b)]
 zipExact [] [] = Just []

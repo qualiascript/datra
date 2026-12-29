@@ -8,7 +8,11 @@ module DatraTypes.Evaluation
   , withDeclarationHeadResolution
   , declarationOccurrenceSeed
   , isResolvingDeclarationHead
-  , SyntaxEvaluator (..)
+  , SyntaxEvaluator
+  , makeSyntaxEvaluator
+  , observeSyntaxExpression
+  , observeSyntaxTarget
+  , invokeSyntaxBranch
   , DeclarationCapture (..)
   , declarationCaptureExpression
   ) where
@@ -33,6 +37,8 @@ type Interpreter = Expression -> Either InterpretingError InterpretedValue
 type ScopedInterpreter =
   EvaluationIdentity -> Scope -> ResolutionStack -> Interpreter
 
+-- | Opaque rewrite-time semantic observation and branch-invocation authority.
+-- Constructed solely via 'makeSyntaxEvaluator' by 'Evaluation.Syntax'.
 data SyntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression :: Scope -> Interpreter
   -- The owning declaration (whose lexical schema scope and provisional seed
@@ -47,6 +53,18 @@ data SyntaxEvaluator = SyntaxEvaluator
       -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
       -> Either InterpretingError InterpretedValue
   }
+
+makeSyntaxEvaluator
+  :: (Scope -> Interpreter)
+  -> (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
+  -> (EvaluationIdentity
+        -> Scope
+        -> ScopedDependentDeclarationBranch
+        -> Expression
+        -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
+        -> Either InterpretingError InterpretedValue)
+  -> SyntaxEvaluator
+makeSyntaxEvaluator = SyntaxEvaluator
 
 -- | Canonical input supplies source slots. Rewriting can also supply a
 -- semantic value already observed or normalized in the caller.

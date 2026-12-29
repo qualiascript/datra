@@ -28,6 +28,7 @@ import DatraLanguage.Diagnostics (Located)
 import DatraLanguage.Diagnostics.Application
   ( ParseFailure (DatraSourceParseFailure) )
 import DatraLanguage.Identifier (isIdentifierCharacter)
+import DatraLanguage.SlotIndex (slotFromNatural)
 import Parsing.Common (bareIdentifierToken, located)
 import StringParsing (standardDatraStringToken, standardStringToken)
 import Text.Megaparsec
@@ -143,7 +144,10 @@ astDeclarationBranchReference =
 
 astBranchReference :: Parser (DeclarationBranchReference Expression)
 astBranchReference =
-  DeclarationBranchReference <$> astDependentName <*> astLexeme Lexer.decimal <*> pure Nothing
+  DeclarationBranchReference
+    <$> astDependentName
+    <*> (slotFromNatural <$> astLexeme Lexer.decimal)
+    <*> pure Nothing
 
 astGenericIntroduction :: Parser Expression
 astGenericIntroduction = do

@@ -12,7 +12,6 @@ import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST
 import DatraTypes (BlockScopes, NonEmptyStringLang)
 import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider, ScopedDependentDeclaration)
-import Numeric.Natural (Natural)
 
 -- | A non-empty qualified lexical path starting at its root identifier.
 type DependencyPath = NonEmpty String
@@ -35,7 +34,7 @@ data ResolvedDependency effect
 
 data Resolver effect = Resolver
   { resolveDependency :: DependencyPath -> effect (Maybe (ResolvedDependency effect))
-  , resolveOpenedDeclarationProvider :: Natural -> Maybe OpenedDeclarationProvider
+  , resolveOpenedDeclarationProvider :: ProviderDepth -> Maybe OpenedDeclarationProvider
   , classifyBranchCaptures
       :: DeclarationBranchReference Expression
       -> [Expression]

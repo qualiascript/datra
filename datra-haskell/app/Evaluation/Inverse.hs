@@ -116,10 +116,9 @@ prepareDeclarationCanonicalEvidence evaluateStaticInScope evaluateWitness scoped
         evaluateWitness (DeclarationSourceWitness branchOrdinal branch values)
   candidates <- traverse
     (\(branchSlot, branch) ->
-      let branchOrdinal = slotOffset branchSlot
-      in proveBranch occurrence captured writtenHead evaluateStaticInScope
-           (evaluateBranchTuple branchOrdinal branch)
-           scoped branchOrdinal branch)
+      proveBranch occurrence captured writtenHead evaluateStaticInScope
+        (evaluateBranchTuple branchSlot branch)
+        scoped branchSlot branch)
     (indexedSlots branches)
   combined <- sumValueImages candidates
   valueImage <- case combined of
@@ -134,7 +133,7 @@ proveBranch
   -> (Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
   -> ScopedDependentDeclaration
-  -> Natural
+  -> BranchIndex
   -> PreparedDependentDeclaration
   -> Either InterpretingError BranchImageCandidate
 proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple scoped branchOrdinal branch = do

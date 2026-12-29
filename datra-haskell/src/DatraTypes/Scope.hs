@@ -38,11 +38,6 @@ import Evaluation.Value
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence
   , ScopedDependentDeclaration (..)
-  , ScopedDependentDeclarationBranch
-  , scopedDependentDeclarationBranchValue
-  , scopedDependentDeclarationBranchDeclaration
-  , scopedDependentDeclarationBranchProvider
-  , scopedDependentDeclarationBranchEvidence
   , OpenedDeclarationProvider (..)
   , DeclarationGroup
   , declarationGroupMembers

@@ -23,6 +23,7 @@ module DatraLanguage.AST.Surface
   , isTerminatedSequence
   , unresolvedApplicationFrom
   , decomposeUnresolvedFallback
+  , lowerReverseOperator
   , lowerSurfaceReverseInfix
   , pattern UnresolvedApplication
   , pattern UnresolvedSyntaxLiteral
@@ -36,10 +37,11 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraLanguage.AST.Internal
-  ( Expression (AtlasMap, MapSpecification, Overload, SafeOverload, SurfaceExpression)
+  ( Expression (AtlasMap, SurfaceExpression)
   , ReverseOperator (..)
   , SequenceSeparator (..)
   , SurfaceSyntax
+  , lowerReverseOperator
   )
 import DatraLanguage.AST.Internal qualified as Internal
 
@@ -138,10 +140,7 @@ decomposeUnresolvedFallback _ = FallbackChildren
 -- | Lower a transient reverse infix operator into its canonical core form.
 lowerSurfaceReverseInfix :: Expression -> Expression
 lowerSurfaceReverseInfix (SurfaceExpression (Internal.SurfaceReverseInfix revOp left right)) =
-  case revOp of
-    ReverseSpecificationOp -> MapSpecification right left
-    ReverseOverloadOp -> Overload right left
-    ReverseSafeOverloadOp -> SafeOverload right left
+  lowerReverseOperator revOp left right
 lowerSurfaceReverseInfix expr = expr
 
 pattern UnresolvedApplication :: [Expression] -> Expression

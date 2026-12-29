@@ -83,7 +83,7 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraLanguage.IdentifierExpression (mapIdentifierExpression)
-import DatraLanguage.SlotIndex (advanceSlot, listSlotAt, zeroSlot)
+import DatraLanguage.SlotIndex (advanceSlot, atSlot, nextSlot, zeroSlot)
 import Data.List (find)
 import DatraTypes
 import DatraTypes.Scope
@@ -94,32 +94,31 @@ import Evaluation.Scope.Protection
 import StringInterpolation (declarationNameSegment)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Numeric.Natural (Natural)
 
 cachedPreparedDeclarationBranch
   :: ScopedDependentDeclarationBranch
   -> Maybe (Either InterpretingError PreparedDependentDeclaration)
 cachedPreparedDeclarationBranch selected = do
   evidence <- scopedDependentDeclarationBranchEvidence selected
-  listSlotAt
+  atSlot
     (dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue selected))
     (declarationPreparedBranches evidence)
 
 scopeDependentDeclarationBranches
   :: Scope
   -> [ScopedDependentDeclarationBranch]
-scopeDependentDeclarationBranches = go 0 . scopeDependentDeclarationLayers
+scopeDependentDeclarationBranches = go zeroSlot . scopeDependentDeclarationLayers
   where
     go _ [] = []
     go depth (layer : outer) = case layer of
-      OpenedProviderLayer _ group -> branchesInGroup (Just depth) group <> go (depth + 1) outer
+      OpenedProviderLayer _ group -> branchesInGroup (Just depth) group <> go (nextSlot depth) outer
       _ -> maybe [] (branchesInGroup Nothing) (layerDeclarationGroup layer) <> go depth outer
 
-branchesInGroup :: Maybe Natural -> DeclarationGroup -> [ScopedDependentDeclarationBranch]
+branchesInGroup :: Maybe ProviderDepth -> DeclarationGroup -> [ScopedDependentDeclarationBranch]
 branchesInGroup depth = concatMap (uncurry (branchesOf depth)) . declarationGroupEntries
 
 branchesOf
-  :: Maybe Natural
+  :: Maybe ProviderDepth
   -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
   -> [ScopedDependentDeclarationBranch]
@@ -193,14 +192,14 @@ matchesDeclarationBranch
   :: DeclarationBranchReference Expression -> ScopedDependentDeclarationBranch -> Bool
 matchesDeclarationBranch reference selected =
   normalizeHead (dependentDeclarationBranchHead branch) == wantedHead
-    && fromIntegral (dependentDeclarationBranchOrdinal branch) == declarationReferenceBranch reference
+    && dependentDeclarationBranchOrdinal branch == declarationReferenceBranch reference
   where
     normalizeHead = mapIdentifierExpression normalizeExpression
     wantedHead = normalizeHead (declarationReferenceHead reference)
     branch = scopedDependentDeclarationBranchValue selected
 
-openedDeclarationProviderAt :: Natural -> Scope -> Maybe OpenedDeclarationProvider
-openedDeclarationProviderAt depth scope = listSlotAt depth providers
+openedDeclarationProviderAt :: ProviderDepth -> Scope -> Maybe OpenedDeclarationProvider
+openedDeclarationProviderAt depth scope = atSlot depth providers
   where
     providers =
       [ OpenedDeclarationProvider identity group

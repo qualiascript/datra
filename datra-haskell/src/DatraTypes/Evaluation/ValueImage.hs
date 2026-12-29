@@ -38,8 +38,16 @@ module Evaluation.ValueImage
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import DatraLanguage.AST (Expression, SimpleIdentifierString (..))
-import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, replaceSlotAt, slotOffset, zipExact)
+import DatraLanguage.AST (BranchIndex, Expression, SimpleIdentifierString (..))
+import DatraLanguage.SlotIndex
+  ( indexedSlots
+  , listSlotAt
+  , replaceSlotAt
+  , slotFromNatural
+  , slotOffset
+  , zeroSlot
+  , zipExact
+  )
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, naturalsBelow)
 import Evaluation.Arguments
   ( argumentativeMapMembers
@@ -233,7 +241,7 @@ declarationCanonicalInverse evidence =
         case branches of
           [single] ->
             case unpackFunctionArgForCaptures (preparedDeclarationCaptures single) packed of
-              Just values -> canonicalEvaluateWitness evidence (DeclarationSourceWitness 0 single values)
+              Just values -> canonicalEvaluateWitness evidence (DeclarationSourceWitness zeroSlot single values)
               Nothing -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
           _ -> Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable Nothing))
     }
@@ -282,7 +290,7 @@ singletonValueImage witness value =
 -- refuting with a concrete collision if any two distinct tuples produce equal
 -- values.
 finiteExhaustiveValueImage
-  :: Natural
+  :: BranchIndex
   -> PreparedDependentDeclaration
   -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError ValueImageProofDecision
@@ -612,7 +620,7 @@ finalizeSlotInverter slots inverter evaluateTuple =
 -- | Close a single branch inverter into a proved 'DeclarationValueImage',
 -- checking that every capture slot is either recovered or singleton.
 finalizeBranchSlotInverter
-  :: Natural
+  :: BranchIndex
   -> PreparedDependentDeclaration
   -> BranchSlotInverter
   -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
@@ -730,7 +738,7 @@ finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput =
 -- inverse recovery match function inputs positionally against the branch's
 -- capture slots.
 functionInverseAsBranchProof
-  :: Natural
+  :: BranchIndex
   -> PreparedDependentDeclaration
   -> FunctionInverseProof
   -> ([InterpretedValue] -> Either InterpretingError InterpretedValue)
@@ -807,7 +815,8 @@ buildCollisionWitnesses
   -> Maybe ([InterpretedValue], [InterpretedValue])
 buildCollisionWitnesses captures slotIndex firstVal secondVal = do
   base <- traverse (inhabitationRepresentative . interpretedValueInhabitation . preparedDependentSlotPositionalDomain) captures
-  pure (replaceSlotAt slotIndex firstVal base, replaceSlotAt slotIndex secondVal base)
+  let slot = slotFromNatural slotIndex
+  pure (replaceSlotAt slot firstVal base, replaceSlotAt slot secondVal base)
 
 data UnrecoveredCheck
   = UnrecoveredSingletons (Map Natural InterpretedValue)
