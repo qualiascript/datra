@@ -132,7 +132,7 @@ ordinalProjection semantics =
       case assigned of
         Just given -> ordinalProjection given
         Nothing -> case body of
-          StaticBodyIdentity underlying -> ordinalProjection underlying
-          _ -> Nothing
+          StaticRuleIdentity underlying -> ordinalProjection underlying
+          DynamicRuleIdentity _ -> Nothing
     SpecificationSemantics source _ -> ordinalProjection source
     _ -> Nothing

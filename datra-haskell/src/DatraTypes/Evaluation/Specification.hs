@@ -6,7 +6,6 @@ module Evaluation.Specification
   ( validateFunctionInput
   , specifyValues
   , contextuallySpecifyValues
-  , assignIdentifierValues
   ) where
 
 import Control.Monad (foldM)
@@ -21,10 +20,9 @@ import Evaluation.Error
       , FunctionEvaluationFailed
       )
   )
-import DatraTypes.Strings.Internal.Lang (nonEmptyLangSingleLiteral)
 import Evaluation.Identifier
-  ( identifierNameLangFor
-  , identifierTypeValue
+  ( declarationHeadNamesFor
+  , namedSlotTypeValue
   )
 import Evaluation.Optional (makeOptionalPresentValue)
 import Evaluation.Specification.Decision (Decision (DecisionProved))
@@ -36,7 +34,6 @@ import Evaluation.TypeFamily
   , typeFamilyOperations
   )
 import Evaluation.TypeFamily.Function qualified as Function
-import Evaluation.TypeFamily.Structural qualified as Structural
 import Evaluation.Value
 
 specifyValues
@@ -130,22 +127,16 @@ contextuallySpecifyValues source target =
                     _ -> prepared
               pure (makeOptionalPresentValue given)
         _ -> case exactValueForm target of
-          Just (DependentArgumentTypeForm identifier)
+          Just (DependentDeclarationValueForm decl)
             | sourceHasNoIdentifier source -> do
-                let underlying = evaluatedIdentifierUnderlying identifier
+                let underlying = declarationEffectivePayload decl
                 prepared <- contextuallySpecifyValues source underlying
                 let given = case decideValueSubfederation source underlying of
                       DecisionProved () -> source
                       _ -> prepared
-                case identifierNameLangFor identifier given of
-                  Right (Just names)
-                    | Just _ <- nonEmptyLangSingleLiteral names ->
-                        pure (withInterpretedSemantics
-                          (AssignmentSemantics
-                            names
-                            (interpretedSemantics given)
-                            (interpretedSemantics given))
-                          (identifierTypeValue names given))
+                case declarationHeadNamesFor decl given of
+                  Right (Just binding) ->
+                    pure (namedSlotTypeValue binding given)
                   _ -> Left original
           Just (EitherForm _) ->
             case
@@ -162,11 +153,10 @@ contextuallySpecifyValues source target =
 sourceHasNoIdentifier :: InterpretedValue -> Bool
 sourceHasNoIdentifier source =
   case valueView source of
-    SpecifiedValue (AssignmentSpecification _) _ -> False
     SpecifiedValue (DirectSpecification specification) _ ->
       sourceHasNoIdentifier (evaluatedSpecificationSourceValue specification)
     SpecifiedValue (FederationSpecification {}) _ -> True
-    ExactValue (DependentArgumentTypeForm _) -> False
+    ExactValue (DependentDeclarationValueForm _) -> False
     ExactValue _ -> True
 
 isDependentSum :: InterpretedValue -> Bool
@@ -174,15 +164,6 @@ isDependentSum value =
   case dependentSumView value of
     Just _ -> True
     Nothing -> False
-
-assignIdentifierValues
-  :: NonEmptyStringLang
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-assignIdentifierValues =
-  Structural.assignIdentifierValues
-    specifyValues decideValueSubfederation
 
 validateFunctionInput
   :: InterpretedValue

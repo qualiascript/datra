@@ -24,11 +24,9 @@ import Evaluation.Identifier
   ( DeclarationWrapper (..)
   , classifyDeclarationWrapper
   , decideDeclarationHeadSubfederation
-  , declarationBodyFor
-  , declarationFixedNames
-  , declarationSingleLiteral
+  , declarationHeadMemberKind
+  , declarationTargetPayloadFor
   , identifierExpressionLang
-  , makeIdentifierFederationValue
   )
 import Evaluation.Numerical
   ( complementedIntegerTypeIncludesInfinity )
@@ -174,7 +172,7 @@ selectPrivateIdentifierMember source target =
       Just (selectMatchingDeclarationMember src tgt)
     (UnnamedValue _, PrivateDeclarationValue tgt _) ->
       Just (mapDecision
-        (EvaluatedDependentDeclarationMember Nothing)
+        (EvaluatedDependentDeclarationMember FixedNameDeclarationMember)
         (selectFederationMember source (declarationEffectivePayload tgt)))
     (PrivateDeclarationValue _ srcPayload, UnnamedValue _) ->
       Just (selectFederationMember srcPayload target)
@@ -200,7 +198,7 @@ selectIdentifierWrapperMember source target =
       Just DecisionRefuted
     (UnnamedValue _, PublicOptionalDeclarationValue tgt _) ->
       Just (mapDecision
-        (EvaluatedDependentDeclarationMember Nothing)
+        (EvaluatedDependentDeclarationMember FixedNameDeclarationMember)
         (selectFederationMember source (declarationEffectivePayload tgt)))
     (UnnamedValue _, PublicRequiredDeclarationValue _ _) ->
       Just DecisionRefuted
@@ -211,36 +209,16 @@ selectMatchingDeclarationMember
   -> EvaluatedDependentDeclarationValue
   -> Decision EvaluatedAtlasMapFederationMember
 selectMatchingDeclarationMember sourceDecl targetDecl =
-  case targetPayloadForSource of
+  case declarationTargetPayloadFor sourceDecl targetDecl of
     Left _ -> DecisionRefuted
     Right targetPayload ->
-      case selectFederationMember sourcePayload targetPayload of
+      case selectFederationMember (declarationEffectivePayload sourceDecl) targetPayload of
         DecisionProved underlyingMember ->
-          case (declarationSingleLiteral sourceDecl, declarationSingleLiteral targetDecl) of
-            (Just sourceLit, Just targetLit)
-              | sourceLit == targetLit ->
-                  DecisionProved (EvaluatedDependentDeclarationMember Nothing underlyingMember)
-              | otherwise -> DecisionRefuted
-            _ ->
-              case decideDeclarationHeadSubfederation sourceDecl targetDecl of
-                DecisionProved () ->
-                  DecisionProved
-                    (EvaluatedDependentDeclarationMember
-                      (Just (EvaluatedSingletonAtlasMapMember
-                        (interpretedSemanticResult (evaluatedDeclNameValue sourceDecl))))
-                      underlyingMember)
-                DecisionRefuted -> DecisionRefuted
-                DecisionUndecidable -> DecisionUndecidable
+          mapDecision
+            (const (EvaluatedDependentDeclarationMember (declarationHeadMemberKind targetDecl) underlyingMember))
+            (decideDeclarationHeadSubfederation sourceDecl targetDecl)
         DecisionRefuted -> DecisionRefuted
         DecisionUndecidable -> DecisionUndecidable
-  where
-    sourcePayload = declarationEffectivePayload sourceDecl
-    sourceHeadValue = case declarationFixedNames sourceDecl of
-      Just names -> makeIdentifierFederationValue names
-      Nothing -> evaluatedDeclNameValue sourceDecl
-    targetPayloadForSource = case evaluatedDeclAssigned targetDecl of
-      Just assignedVal -> Right assignedVal
-      Nothing -> declarationBodyFor targetDecl sourceHeadValue
 
 selectSequentialMember
   :: InterpretedValue

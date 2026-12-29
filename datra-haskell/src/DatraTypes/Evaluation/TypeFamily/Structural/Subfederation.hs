@@ -15,11 +15,8 @@ import Evaluation.Federation.Structure
 import Evaluation.Identifier
   ( DeclarationWrapper (..)
   , classifyDeclarationWrapper
-  , decideDeclarationHeadSubfederation
-  , declarationBodyFor
-  , declarationSingleLiteral
+  , decideDeclarationSubfederation
   )
-import Evaluation.Construction (makeIdentifierExpression)
 import Evaluation.LimitRange (integerRangeKindOf)
 import Evaluation.Map (emptyAtlasMap)
 import Evaluation.Numerical (nonnegativeFederationInComplementedInteger)
@@ -123,44 +120,6 @@ decideCompoundSubfederation decideSubfederation source target =
     isConcatenatedFederation _ = False
     isSequentialFederation (SequentialAtlasMapFederation _) = True
     isSequentialFederation _ = False
-
-decideDeclarationSubfederation
-  :: SubfederationDecider
-  -> EvaluatedDependentDeclarationValue
-  -> EvaluatedDependentDeclarationValue
-  -> Decision ()
-decideDeclarationSubfederation decideSubfederation source target =
-  case decideDeclarationHeadSubfederation source target of
-    DecisionProved () -> bodyDecision
-    DecisionRefuted -> DecisionRefuted
-    DecisionUndecidable ->
-      case bodyDecision of
-        DecisionRefuted -> DecisionRefuted
-        _ -> DecisionUndecidable
-  where
-    bodyDecision = case (evaluatedDeclAssigned source, evaluatedDeclAssigned target) of
-      (Just srcVal, Just tgtVal) ->
-        case decideSubfederation srcVal tgtVal of
-          DecisionProved () -> decideSubfederation (declarationBodyValue source) (declarationBodyValue target)
-          other -> other
-      (Just _, Nothing) ->
-        decideBodyRule (declarationBodyValue source)
-      (Nothing, Just tgtVal) ->
-        decideSubfederation (declarationBodyValue source) tgtVal
-      (Nothing, Nothing)
-        | bodyIdentitiesCompatible
-            (declarationBodyIdentity (evaluatedDeclBody source))
-            (declarationBodyIdentity (evaluatedDeclBody target)) -> DecisionProved ()
-        | otherwise -> decideBodyRule (declarationBodyValue source)
-
-    decideBodyRule srcBody = case evaluatedDeclBody target of
-      StaticDeclarationBody tgtBody -> decideSubfederation srcBody tgtBody
-      DynamicDeclarationBody {} ->
-        case declarationSingleLiteral source of
-          Just lit -> case declarationBodyFor target (makeIdentifierExpression lit) of
-            Right tgtBody -> decideSubfederation srcBody tgtBody
-            Left _ -> DecisionRefuted
-          Nothing -> decideSubfederation srcBody (declarationBodyValue target)
 
 decideExpansionSubfederation
   :: SubfederationDecider

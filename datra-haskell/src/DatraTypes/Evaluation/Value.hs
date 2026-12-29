@@ -122,20 +122,25 @@ module Evaluation.Value
   , EvaluatedIntegerRange (..)
   , EvaluatedValuedIntegerRange (..)
   , EvaluatedEither (..)
-  , DeclarationHeadIdentity (..)
-  , headIdentityComparable
-  , headIdentitiesCompatible
-  , DeclarationBodyIdentity (..)
-  , CanonicalDeclarationBodyIdentity (..)
-  , bodyIdentitiesCompatible
-  , DeclarationHeadRule (..)
-  , DeclarationBodyRule (..)
+  , DynamicRuleIdentity (..)
+  , dynamicRuleIdentityComparable
+  , decideDynamicRuleMatch
+  , RuleIdentity (..)
+  , ruleIdentityComparable
+  , DeclarationRule (..)
+  , DeclarationHeadRule
+  , DeclarationBodyRule
+  , DeclarationAssignment (..)
   , EvaluatedDependentDeclarationValue (..)
+  , declarationRuleIdentity
   , declarationHeadIdentity
   , declarationBodyIdentity
   , declarationBodyValue
+  , declarationAssignedValue
   , declarationEffectivePayload
   , declarationHeadRequirement
+  , declarationIsOptional
+  , DeclarationMemberKind (..)
   , valuesProveEqual
   , decideValueEquality
   , canonicalResultsProveEqual
@@ -470,60 +475,73 @@ data EvaluatedEither = EvaluatedEither
   , evaluatedEitherRight :: InterpretedValue
   }
 
--- | Opaque head rule of a standalone dependent declaration value.
--- Static heads carry a validated 'NamedSlotBinding'; dynamic heads retain their
--- lazy knot-evaluated value and direct counterpart instantiation under @it@.
-data DeclarationHeadRule
-  = StaticDeclarationHead !NamedSlotBinding
-  | DynamicDeclarationHead
-      !(Maybe Expression)
-      !InterpretedValue
-      !(InterpretedValue -> Either InterpretingError (Maybe NamedSlotBinding))
+-- | Parametric static-or-dynamic rule shared by declaration heads and bodies.
+data DeclarationRule static arg res
+  = StaticRule !static
+  | DynamicRule !DynamicRuleIdentity !InterpretedValue !(arg -> Either InterpretingError res)
 
--- | Opaque body (type or value) rule of a standalone dependent declaration value.
-data DeclarationBodyRule
-  = StaticDeclarationBody !InterpretedValue
-  | DynamicDeclarationBody
-      !(Maybe Expression)
-      !InterpretedValue
-      !(InterpretedValue -> Either InterpretingError InterpretedValue)
+type DeclarationHeadRule =
+  DeclarationRule NamedSlotBinding InterpretedValue (Maybe NamedSlotBinding)
+
+type DeclarationBodyRule =
+  DeclarationRule InterpretedValue InterpretedValue InterpretedValue
+
+-- | Validated assignment payload retained on @a : T := v@ / @a? : T := v@.
+data DeclarationAssignment = DeclarationAssignment
+  { assignedRawValue :: !InterpretedValue
+  , assignedSpecifiedValue :: !InterpretedValue
+  }
 
 -- | Dedicated opaque runtime value for all standalone dependent declarations
 -- (@a : T@, @a? : T@, @a := v@, @a? := v@, @a : T := v@, @a? : T := v@).
 data EvaluatedDependentDeclarationValue = EvaluatedDependentDeclarationValue
   { evaluatedDeclHead :: !DeclarationHeadRule
   , evaluatedDeclBody :: !DeclarationBodyRule
-  , evaluatedDeclAssigned :: !(Maybe InterpretedValue)
+  , evaluatedDeclAssignment :: !(Maybe DeclarationAssignment)
   , evaluatedDeclNameValue :: !InterpretedValue
   }
 
-declarationHeadIdentity :: DeclarationHeadRule -> DeclarationHeadIdentity
-declarationHeadIdentity rule = case rule of
-  StaticDeclarationHead binding ->
-    StaticHeadIdentity (binderNameLanguage (namedSlotBinder binding))
-  DynamicDeclarationHead (Just expr) _ _ -> ClosedDynamicHeadIdentity expr
-  DynamicDeclarationHead Nothing _ _ -> OpaqueHeadIdentity
+declarationRuleIdentity
+  :: (static -> a)
+  -> DeclarationRule static arg res
+  -> RuleIdentity a
+declarationRuleIdentity toStatic rule = case rule of
+  StaticRule s -> StaticRuleIdentity (toStatic s)
+  DynamicRule dynId _ _ -> DynamicRuleIdentity dynId
 
-declarationBodyIdentity :: DeclarationBodyRule -> DeclarationBodyIdentity
-declarationBodyIdentity rule = case rule of
-  StaticDeclarationBody val -> StaticBodyIdentity (interpretedSemantics val)
-  DynamicDeclarationBody (Just expr) _ _ -> ClosedDynamicBodyIdentity expr
-  DynamicDeclarationBody Nothing _ _ -> OpaqueBodyIdentity
+declarationHeadIdentity :: DeclarationHeadRule -> RuleIdentity NonEmptyStringLang
+declarationHeadIdentity = declarationRuleIdentity (binderNameLanguage . namedSlotBinder)
+
+declarationBodyIdentity :: DeclarationBodyRule -> RuleIdentity ValueSemantics
+declarationBodyIdentity = declarationRuleIdentity interpretedSemantics
 
 declarationBodyValue :: EvaluatedDependentDeclarationValue -> InterpretedValue
 declarationBodyValue decl = case evaluatedDeclBody decl of
-  StaticDeclarationBody val -> val
-  DynamicDeclarationBody _ val _ -> val
+  StaticRule val -> val
+  DynamicRule _ val _ -> val
+
+declarationAssignedValue :: EvaluatedDependentDeclarationValue -> Maybe InterpretedValue
+declarationAssignedValue = fmap assignedRawValue . evaluatedDeclAssignment
 
 declarationEffectivePayload :: EvaluatedDependentDeclarationValue -> InterpretedValue
 declarationEffectivePayload decl =
-  maybe (declarationBodyValue decl) id (evaluatedDeclAssigned decl)
+  maybe (declarationBodyValue decl) id (declarationAssignedValue decl)
 
 declarationHeadRequirement :: EvaluatedDependentDeclarationValue -> SlotNameRequirement
 declarationHeadRequirement decl = case evaluatedDeclHead decl of
-  StaticDeclarationHead binding -> namedSlotRequirement binding
-  DynamicDeclarationHead _ rawHead _ ->
+  StaticRule binding -> namedSlotRequirement binding
+  DynamicRule _ rawHead _ ->
     maybe RequiredSlotName (const OptionalSlotName) (optionalUnderlying rawHead)
+
+declarationIsOptional :: EvaluatedDependentDeclarationValue -> Bool
+declarationIsOptional = (== OptionalSlotName) . declarationHeadRequirement
+
+-- | Whether a declaration specification matched a fixed single-literal target
+-- (delegating projections to the underlying member) or selected one name from
+-- a multi-name / dynamic head (projecting @[selectedName, underlying]@).
+data DeclarationMemberKind
+  = FixedNameDeclarationMember
+  | SelectedNameDeclarationMember
 
 valuesProveEqual :: InterpretedValue -> InterpretedValue -> Bool
 valuesProveEqual left right =
@@ -580,7 +598,7 @@ data EvaluatedAtlasMapFederationMember
       InterpretedValue
       EvaluatedAtlasMapFederationMember
   | EvaluatedDependentDeclarationMember
-      (Maybe EvaluatedAtlasMapFederationMember)
+      !DeclarationMemberKind
       EvaluatedAtlasMapFederationMember
   | EvaluatedDependentSumMember InterpretedValue
   | EvaluatedCanonicalTypeMember CanonicalResult
@@ -2020,7 +2038,7 @@ formPublicContract form = case form of
   IdentifierExpressionForm _ -> DecisionProved ()
   IdentifierFederationForm _ -> DecisionProved ()
   DependentDeclarationValueForm decl ->
-    if headIdentityComparable (declarationHeadIdentity (evaluatedDeclHead decl))
+    if ruleIdentityComparable (const True) (declarationHeadIdentity (evaluatedDeclHead decl))
       then decideClosedPublicResultContract (declarationEffectivePayload decl)
       else DecisionRefuted
   DependentSumForm dependent ->

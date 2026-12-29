@@ -38,7 +38,7 @@ import Evaluation.Map
   , makeFlatAtlasMapPreservingSingleton
   )
 import Evaluation.Coalization (valueIsCoalition)
-import Evaluation.Identifier (declarationRequiredView)
+import Evaluation.Identifier (declarationArgumentAlternatives)
 import Evaluation.Namespace (appendDependentDeclarationFamilies)
 import Evaluation.Value
 import Numeric.Natural (Natural)
@@ -140,8 +140,7 @@ argumentSourceHasConcreteMembers value =
 argumentativeSlotAlternatives :: InterpretedValue -> [InterpretedValue]
 argumentativeSlotAlternatives value = case exactValueForm value of
   Just (DependentDeclarationValueForm decl)
-    | declarationHeadRequirement decl == OptionalSlotName ->
-        [declarationRequiredView decl, declarationBodyValue decl]
+    | Just alts <- declarationArgumentAlternatives decl -> alts
   _ -> argumentAlternatives value
 
 flattenFiniteConcatenation :: InterpretedValue -> [InterpretedValue]

@@ -105,10 +105,10 @@ import Evaluation.Error
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Identifier
-  ( binderNameAdmitsSupplied
+  ( DeclarationSlotView (..)
+  , binderNameAdmitsSupplied
   , binderNameTypeValue
-  , identifierFixedNames
-  , identifierNameLang
+  , declarationSlotView
   )
 import Evaluation.Map (makeFlatAtlasMap)
 import Evaluation.Numerical
@@ -431,9 +431,6 @@ specificationSlotInverter inner target =
     , branchSlotInvert = \probe ->
         case interpretedSpecification probe of
           Just (DirectSpecification specification) ->
-            invertWithTarget (evaluatedSpecificationTarget specification)
-              (evaluatedSpecificationSourceValue specification)
-          Just (AssignmentSpecification specification) ->
             invertWithTarget (evaluatedSpecificationTarget specification)
               (evaluatedSpecificationSourceValue specification)
           _ ->
@@ -805,7 +802,6 @@ unwrapSpecified value = case valueView value of
     unwrapSpecified (evaluatedSpecificationSourceValue spec)
   SpecifiedValue (FederationSpecification src _ _) _ ->
     unwrapSpecified src
-  SpecifiedValue (AssignmentSpecification _) _ -> value
   ExactValue (ArgumentativeMapForm [single] _) -> unwrapSpecified single
   ExactValue _ -> value
 
@@ -1062,16 +1058,12 @@ unwrapTaggedValue expected value = do
   if binderNameAdmitsSupplied expected actualNames then Just underlying else Nothing
 
 extractTagged :: InterpretedValue -> Maybe (NonEmptyStringLang, InterpretedValue)
-extractTagged value = case valueView value of
-  SpecifiedValue (AssignmentSpecification assignment) _ -> do
-    names <- identifierNameLang (evaluatedSpecificationTarget assignment)
-    let src = evaluatedSpecificationSourceValue assignment
-        underlying = maybe src snd (extractTagged src)
-    pure (names, underlying)
-  ExactValue (DependentArgumentTypeForm identifier) -> do
-    names <- identifierFixedNames identifier
-    pure (names, evaluatedIdentifierUnderlying identifier)
-  _ -> Nothing
+extractTagged value = do
+  slot <- declarationSlotView value
+  pure
+    ( binderNameLanguage (namedSlotBinder (declSlotBinding slot))
+    , maybe (declSlotBody slot) id (declSlotAssigned slot)
+    )
 
 invertComponentList
   :: [BranchSlotInverter]

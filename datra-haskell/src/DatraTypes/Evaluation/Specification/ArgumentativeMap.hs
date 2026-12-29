@@ -73,7 +73,7 @@ selectArgumentativeMapMember select source writtenMembers alternatives =
         Just (EitherForm _) -> True
         Just (ConcatenatedMapForm _ _) -> True
         Just (DependentDeclarationValueForm decl) ->
-          declarationHeadRequirement decl == OptionalSlotName
+          declarationIsOptional decl
         _ -> False
 
 selectedDependentSource
@@ -288,7 +288,7 @@ selectPositionalSlot select identifierIsReserved source target =
       case evaluatedDeclarationValue target of
         Just targetDecl ->
           mapDecision
-            (EvaluatedDependentDeclarationMember Nothing)
+            (EvaluatedDependentDeclarationMember FixedNameDeclarationMember)
             (select payload (declarationEffectivePayload targetDecl))
         Nothing -> select payload target
 

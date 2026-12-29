@@ -1,10 +1,16 @@
--- | Specification and assignment rules owned by structural Datra types.
+-- | Specification rules owned by structural Datra types.
 module Evaluation.TypeFamily.Structural.Specification
-  ( assignIdentifierValues
-  , specifyStructural
+  ( specifyStructural
   ) where
 
-import Evaluation.Arguments (argumentAlternatives, makeDistinctUnion)
+import Control.Monad (foldM)
+import DatraLanguage.SlotIndex (zipExact)
+import DatraTypes.Strings.Internal.Lang
+  ( nonEmptyLangIsSubset
+  , nonEmptyLangSingleLiteral
+  )
+import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
+import Evaluation.Arguments (argumentAlternatives)
 import Evaluation.Error
   ( AtlasMapFederationOperation
       ( AtlasMapFederationSpecification
@@ -16,22 +22,20 @@ import Evaluation.Error
       )
   , AtlasMapFederationUncertainty
       (NoAtlasMapFederationDecisionProcedure)
-  , InterpretingError (..)
   , FunctionFailure (ExpectedFunctionType)
+  , InterpretingError (..)
   )
-import DatraTypes.Strings.Internal.Lang
-  ( nonEmptyLangIsSubset
-  , nonEmptyLangSingleLiteral
-  , nonEmptyLangToLang
+import Evaluation.Federation.Structure (concatenationOperands)
+import Evaluation.Identifier
+  ( decideDeclarationHeadSubfederation
+  , declarationTargetPayloadFor
+  , evaluatedDeclarationValue
+  , makeAssignedDeclarationValue
   )
-import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
-import Evaluation.Identifier (identifierTypeValue)
 import Evaluation.Map (concatenateValues)
 import Evaluation.Namespace
-  ( singletonNamedNamespace
-  , specifyDependentDeclarationFamily
+  ( specifyDependentDeclarationFamily
   , unionDependentDeclarationFamilies
-  , valueDeclarationFamily
   )
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision
@@ -75,43 +79,148 @@ specifyValuesWithoutIdentity specify decideSubfederation source target =
           , givenIdentifierString = given
           })
     Nothing ->
-      case valueView source of
-        SpecifiedValue (FederationSpecification originalSource previousTarget branches) _ ->
-          case decideSubfederation previousTarget target of
-            DecisionProved () ->
-              specifyFamily specify originalSource branches target
-            DecisionRefuted ->
-              Left (AtlasMapFederationOperationRefuted
-                AtlasMapFederationSubfederationHasMissingMember)
-            DecisionUndecidable ->
-              Left (AtlasMapFederationOperationUndecidable
-                (NoAtlasMapFederationDecisionProcedure
-                  AtlasMapFederationSubfederation))
-        SpecifiedValue (DirectSpecification specification) _ ->
-          widenSpecification specify decideSubfederation source specification target
-        SpecifiedValue (AssignmentSpecification specification) _ ->
-          widenSpecification specify decideSubfederation source specification target
-        ExactValue form -> case form of
-          ArgumentativeMapForm _ underlying ->
-            specifyFamily specify source (argumentAlternatives underlying) target
-          EitherForm _
-            | Nothing <- concreteOptionalAssignmentSource source ->
-                specifyFamily specify source (argumentAlternatives source) target
-          DependentArgumentTypeForm _
-            | Just (DependentArgumentTypeForm _) <- exactValueForm target
-            , not (interpretedValueHasTotalMap source) ->
-                case decideSubfederation source target of
-                  DecisionProved () -> Right (withSpecificationTargetEvidence target source)
-                  DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
-                    AtlasMapFederationSubfederationHasMissingMember)
-                  DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
-                    (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
-          ConcatenatedMapForm _ _ -> do
-            presentations <- concatenatedSourcePresentations source
-            case presentations of
-              Just branches -> specifyFamily specify source branches target
-              Nothing -> specifyTotalAtlasMap specify source target
-          _ -> specifyTotalAtlasMap specify source target
+      case exactValueForm target of
+        Just (DependentDeclarationValueForm targetDecl) ->
+          specifyIntoDeclaration specify decideSubfederation source target targetDecl
+        Just (ConcatenatedMapForm _ _)
+          | Just result <- specifyPointwiseConcatenation specify source target ->
+              result
+        _ -> specifyNonDeclarationTarget specify decideSubfederation source target
+
+specifyIntoDeclaration
+  :: Specifier
+  -> SubfederationDecider
+  -> InterpretedValue
+  -> InterpretedValue
+  -> EvaluatedDependentDeclarationValue
+  -> Either InterpretingError InterpretedValue
+specifyIntoDeclaration specify decideSubfederation source target targetDecl =
+  case valueView source of
+    ExactValue (DependentDeclarationValueForm sourceDecl)
+      | Just assignedVal <- declarationAssignedValue sourceDecl ->
+          -- Widening an already-assigned declaration @a : T1 := v@ / @a? : T1 := v@.
+          case decideDeclarationHeadSubfederation sourceDecl targetDecl of
+            DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
+              AtlasMapFederationSubfederationHasMissingMember)
+            DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
+              (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
+            DecisionProved () -> do
+              targetBody <- declarationTargetPayloadFor sourceDecl targetDecl
+              case decideSubfederation (declarationBodyValue sourceDecl) targetBody of
+                DecisionProved () ->
+                  case declarationAssignedValue targetDecl of
+                    Just _ -> specifyTotalAtlasMap specify source target
+                    Nothing -> do
+                      specifiedVal <- specify assignedVal targetBody
+                      pure (makeAssignedDeclarationValue
+                        (evaluatedDeclHead targetDecl)
+                        (evaluatedDeclBody targetDecl)
+                        assignedVal
+                        specifiedVal)
+                DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
+                  AtlasMapFederationSubfederationHasMissingMember)
+                DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
+                  (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
+      | interpretedValueHasTotalMap source ->
+          -- Total unassigned declaration @a := v@ into declaration target.
+          case declarationAssignedValue targetDecl of
+            Just _ -> specifyTotalAtlasMap specify source target
+            Nothing ->
+              case decideDeclarationHeadSubfederation sourceDecl targetDecl of
+                DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
+                  AtlasMapFederationSpecificationHasNoMatchingMember)
+                DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
+                  (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSpecification))
+                DecisionProved () -> do
+                  targetBody <- declarationTargetPayloadFor sourceDecl targetDecl
+                  let rawPayload = declarationEffectivePayload sourceDecl
+                  specifiedVal <- specify rawPayload targetBody
+                  pure (makeAssignedDeclarationValue
+                    (evaluatedDeclHead targetDecl)
+                    (evaluatedDeclBody targetDecl)
+                    rawPayload
+                    specifiedVal)
+      | otherwise ->
+          -- Non-total declaration federation (e.g. @a : (0..2) ~> a : (0..4)@).
+          case decideSubfederation source target of
+            DecisionProved () -> Right (withSpecificationTargetEvidence target source)
+            DecisionRefuted -> Left (AtlasMapFederationOperationRefuted
+              AtlasMapFederationSubfederationHasMissingMember)
+            DecisionUndecidable -> Left (AtlasMapFederationOperationUndecidable
+              (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
+    ExactValue _
+      | interpretedValueHasTotalMap source
+      , Nothing <- declarationAssignedValue targetDecl
+      , declarationIsOptional targetDecl || isPrivateTarget -> do
+          -- Unnamed total value into an unassigned optional or private declaration
+          -- (e.g. @5 ~> (a? : Nat)@ produces @a? : Nat := 5@).
+          specifiedVal <- specify source (declarationBodyValue targetDecl)
+          pure (makeAssignedDeclarationValue
+            (evaluatedDeclHead targetDecl)
+            (evaluatedDeclBody targetDecl)
+            source
+            specifiedVal)
+    _ -> specifyNonDeclarationTarget specify decideSubfederation source target
+  where
+    isPrivateTarget = case evaluatedDeclHead targetDecl of
+      StaticRule binding -> namedSlotIsPrivate binding
+      DynamicRule {} -> False
+
+-- | Pointwise specification into a concatenation of declaration targets
+-- (e.g. @(12, b := 23) ~> (a? : Int, b? : Int)@ -> @a? : Int := 12, b? : Int := 23@).
+specifyPointwiseConcatenation
+  :: Specifier
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Maybe (Either InterpretingError InterpretedValue)
+specifyPointwiseConcatenation specify source target = do
+  let targetMembers = concatenationOperands target
+  if all (maybe False (const True) . evaluatedDeclarationValue) targetMembers
+    then do
+      sourceMembers <- case exactValueForm source of
+        Just (ConcatenatedMapForm _ _) -> Just (concatenationOperands source)
+        Just (SequentialMapForm members) -> Just members
+        _ -> Nothing
+      pairs <- zipExact sourceMembers targetMembers
+      Just $ do
+        specified <- traverse (uncurry specify) pairs
+        case specified of
+          first : rest -> foldM concatenateValues first rest
+          [] -> Right source
+    else Nothing
+
+specifyNonDeclarationTarget
+  :: Specifier
+  -> SubfederationDecider
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+specifyNonDeclarationTarget specify decideSubfederation source target =
+  case valueView source of
+    SpecifiedValue (FederationSpecification originalSource previousTarget branches) _ ->
+      case decideSubfederation previousTarget target of
+        DecisionProved () ->
+          specifyFamily specify originalSource branches target
+        DecisionRefuted ->
+          Left (AtlasMapFederationOperationRefuted
+            AtlasMapFederationSubfederationHasMissingMember)
+        DecisionUndecidable ->
+          Left (AtlasMapFederationOperationUndecidable
+            (NoAtlasMapFederationDecisionProcedure
+              AtlasMapFederationSubfederation))
+    SpecifiedValue (DirectSpecification specification) _ ->
+      widenSpecification specify decideSubfederation source specification target
+    ExactValue form -> case form of
+      ArgumentativeMapForm _ underlying ->
+        specifyFamily specify source (argumentAlternatives underlying) target
+      EitherForm _ ->
+        specifyFamily specify source (argumentAlternatives source) target
+      ConcatenatedMapForm _ _ -> do
+        presentations <- concatenatedSourcePresentations source
+        case presentations of
+          Just branches -> specifyFamily specify source branches target
+          Nothing -> specifyTotalAtlasMap specify source target
+      _ -> specifyTotalAtlasMap specify source target
 
 -- Concatenation preserves each operand's family of presentations. Distribute
 -- finite alternatives through its retained tree before requiring a total
@@ -123,9 +232,8 @@ concatenatedSourcePresentations value =
   case exactValueForm value of
     Just (ArgumentativeMapForm _ underlying) ->
       Right (Just (argumentAlternatives underlying))
-    Just (EitherForm _)
-      | Nothing <- concreteOptionalAssignmentSource value ->
-          Right (Just (argumentAlternatives value))
+    Just (EitherForm _) ->
+      Right (Just (argumentAlternatives value))
     Just (ConcatenatedMapForm left right) -> do
       leftPresentations <- concatenatedSourcePresentations left
       rightPresentations <- concatenatedSourcePresentations right
@@ -146,7 +254,7 @@ specifyFamily
   -> Either InterpretingError InterpretedValue
 specifyFamily specify source branches target = do
   specified <- traverse (`specify` target) branches
-  let family = unionDependentDeclarationFamilies makeDistinctUnion
+  let family = unionDependentDeclarationFamilies (\l r -> Right l <|> Right r)
         (map interpretedDependentDeclarationFamily specified)
   pure
     (maybe id withDependentDeclarationFamily family
@@ -157,6 +265,10 @@ specifyFamily specify source branches target = do
         (interpretedAtlasMapFederation target)
         (SpecificationSemantics
           (interpretedSemantics source) (interpretedSemantics target))))
+  where
+    (<|>) :: Either a b -> Either a b -> Either a b
+    Right x <|> _ = Right x
+    Left _ <|> y = y
 
 identifierStringMismatch
   :: InterpretedValue
@@ -175,9 +287,7 @@ identifierStringMismatch source target = do
 identifierNamesFromSemantics :: ValueSemantics -> Maybe NonEmptyStringLang
 identifierNamesFromSemantics semantics =
   case semantics of
-    DependentArgumentTypeSemantics
-        (FixedIdentifierNameIdentity names) _ _ -> Just names
-    AssignmentSemantics names _ _ -> Just names
+    DependentDeclarationSemantics _ (StaticRuleIdentity names) _ _ -> Just names
     SpecificationSemantics source target -> do
       sourceNames <- identifierNamesFromSemantics source
       targetNames <- identifierNamesFromSemantics target
@@ -186,63 +296,21 @@ identifierNamesFromSemantics semantics =
         _ -> Nothing
     _ -> Nothing
 
--- | Assignment is specification between two fixed-name identifier types,
--- but remains marked for canonical assignment rendering even when its source
--- and target coincide.
-assignIdentifierValues
-  :: Specifier
-  -> SubfederationDecider
-  -> NonEmptyStringLang
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-assignIdentifierValues
-    specify
-    decideSubfederation
-    names
-    typeAnnotation
-    givenValue = do
-  let source = identifierTypeValue names givenValue
-      target = identifierTypeValue names typeAnnotation
-  specified <-
-    specifyValuesWithoutIdentity
-      specify decideSubfederation source target
-  case interpretedSpecification specified of
-    Just (DirectSpecification specification) ->
-      let assignmentFamily = valueDeclarationFamily
-            (singletonNamedNamespace (nonEmptyLangToLang names) (\k ->
-              NamedMember k <$> specify givenValue typeAnnotation))
-      in Right
-        (withDependentDeclarationFamily assignmentFamily
-          (makeSpecifiedValue
-            (AssignmentSpecification specification)
-            (valueSourceForm (evaluatedSpecificationSourceValue specification))
-            (interpretedMap specified)
-            (interpretedAtlasMapFederation specified)
-            (AssignmentSemantics
-              names
-              (interpretedSemantics typeAnnotation)
-              (interpretedSemantics givenValue))))
-    _ -> Right specified
-
 specifyTotalAtlasMap
   :: Specifier
   -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 specifyTotalAtlasMap specify source target = do
-  (selectionSource, _) <-
-    case concreteOptionalAssignmentSource source of
-      Just concreteSource -> Right concreteSource
-      Nothing ->
-        case interpretedTotalAtlasMap source of
-          Just totalMap -> Right (source, totalMap)
-          Nothing -> Left (ExpectedTotalAtlasMap (interpretedValueKind source))
-  case selectFederationMember selectionSource target of
+  _ <- maybe
+    (Left (ExpectedTotalAtlasMap (interpretedValueKind source)))
+    Right
+    (interpretedTotalAtlasMap source)
+  case selectFederationMember source target of
     DecisionProved member -> do
       let selectedSource = case member of
             EvaluatedArgumentativeMapMember prepared _ -> prepared
-            _ -> selectionSource
+            _ -> source
       selectedTotal <- maybe
         (Left (ExpectedTotalAtlasMap
           (interpretedValueKind selectedSource)))
@@ -265,29 +333,6 @@ specifyTotalAtlasMap specify source target = do
         (AtlasMapFederationOperationUndecidable
           (NoAtlasMapFederationDecisionProcedure
             AtlasMapFederationSpecification))
-
-concreteOptionalAssignmentSource
-  :: InterpretedValue
-  -> Maybe (InterpretedValue, InterpretedTotalAtlasMap)
-concreteOptionalAssignmentSource source = do
-  alternatives <-
-    case exactValueForm source of
-      Just (EitherForm value) -> Just value
-      _ -> Nothing
-  let present = evaluatedEitherLeft alternatives
-      missing = evaluatedEitherRight alternatives
-  assignment <-
-    case interpretedSpecification present of
-      Just (AssignmentSpecification value) -> Just value
-      _ -> Nothing
-  case interpretedSemanticResult present of
-    CanonicalAssignment _ typeAnnotation _
-      | canonicalResultsProveEqual typeAnnotation (interpretedSemanticResult missing) ->
-          Just
-            ( evaluatedSpecificationSourceValue assignment
-            , evaluatedSpecificationSource assignment
-            )
-    _ -> Nothing
 
 widenSpecification
   :: Specifier
@@ -357,9 +402,4 @@ originalSpecificationSourceSemantics :: InterpretedValue -> ValueSemantics
 originalSpecificationSourceSemantics value =
   case interpretedSemantics value of
     SpecificationSemantics source _ -> source
-    AssignmentSemantics names _ givenValueSemantics ->
-      DependentArgumentTypeSemantics
-        (FixedIdentifierNameIdentity names)
-        givenValueSemantics
-        True
     semantics -> semantics

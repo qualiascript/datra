@@ -89,10 +89,13 @@ import Evaluation.Error
   , OverloadFailure (..)
   )
 import Evaluation.Identifier
-  ( binderNameAdmitsSupplied
+  ( DeclarationSlotView (..)
+  , binderNameAdmitsSupplied
   , binderNameTypeValue
-  , identifierFixedNames
+  , declarationSlotView
   , makeNamedSlotBinding
+  , namedSlotAssignedValue
+  , namedSlotTypeValue
   , requiredNamedSlotBinding
   )
 import Evaluation.Map
@@ -103,8 +106,7 @@ import Evaluation.Map
   , makeFlatAtlasMapPreservingSingleton
   )
 import Evaluation.Specification
-  ( assignIdentifierValues
-  , contextuallySpecifyValues
+  ( contextuallySpecifyValues
   , specifyValues
   )
 import Evaluation.Specification.ArgumentativeMap qualified as ArgumentativeMap
@@ -575,14 +577,12 @@ suppliedValue value =
         _ -> ordinary
     _ -> ordinary
   where
-    ordinary =
-      case optionalNamedParts value of
-        Just (sourceNames, _, _, Just supplied) -> (Just sourceNames, supplied)
-        _ ->
-          case namedParts value of
-            Just (sourceNames, _, annotation, supplied) ->
-              (Just sourceNames, maybe annotation id supplied)
-            Nothing -> (Nothing, value)
+    ordinary = case declarationSlotView value of
+      Just slot ->
+        ( Just (binderNameLanguage (namedSlotBinder (declSlotBinding slot)))
+        , maybe (declSlotBody slot) id (declSlotAssigned slot)
+        )
+      Nothing -> (Nothing, value)
 
 -- | Observe the routing name and underlying value of one supplied argument.
 -- Existential packaging uses the same name erasure as ordinary application
@@ -593,13 +593,7 @@ suppliedArgumentValue
 suppliedArgumentValue = suppliedValue
 
 suppliedAsNamedIdentifier :: InterpretedValue -> Bool
-suppliedAsNamedIdentifier value =
-  case interpretedSpecification value of
-    Just (AssignmentSpecification _) -> True
-    _ -> case interpretedSemanticResult value of
-      CanonicalAssignment {} -> True
-      CanonicalDependentArgumentType {} -> True
-      _ -> False
+suppliedAsNamedIdentifier = isJust . declarationSlotView
 
 makeSlot :: ParameterSlotIndex -> SlotKind -> InterpretedValue -> Slot
 makeSlot index kind annotation = Slot index kind annotation []
@@ -657,20 +651,13 @@ nextSlotIndex = state (\next -> (next, nextSlot next))
 extractSlotFromValue
   :: InterpretedValue
   -> Maybe (SlotBinding, InterpretedValue, Maybe InterpretedValue)
-extractSlotFromValue current =
-  case optionalNamedParts current of
-    Just (_, targetBinder, annotation, defaultValue)
-      | Right named <- makeNamedSlotBinding targetBinder OptionalSlotName ->
-          Just (NamedSlot named
-            , inheritScopeProtection current annotation
-            , defaultValue)
-    _ ->
-      case namedParts current of
-        Just (_, targetBinder, annotation, defaultValue) ->
-          Just (NamedSlot (requiredNamedSlotBinding targetBinder)
-            , inheritScopeProtection current annotation
-            , defaultValue)
-        Nothing -> Nothing
+extractSlotFromValue current = do
+  slot <- declarationSlotView current
+  pure
+    ( NamedSlot (declSlotBinding slot)
+    , inheritScopeProtection current (declSlotBody slot)
+    , declSlotAssigned slot
+    )
 
 namedSlotFromValue :: InterpretedValue -> Maybe (State ParameterSlotIndex ArgumentSchema)
 namedSlotFromValue current = do
@@ -779,12 +766,7 @@ slotBindingDomain
   -> Either InterpretingError InterpretedValue
 slotBindingDomain binding annotation = case binding of
   UnnamedSlot -> Right annotation
-  NamedSlot named -> foldNamedSlotBinding
-    (\binder -> Right (binderNameTypeValue binder annotation))
-    (\binder requirement -> case requirement of
-      RequiredSlotName -> Right (binderNameTypeValue binder annotation)
-      OptionalSlotName -> makeEitherValue (binderNameTypeValue binder annotation) annotation)
-    named
+  NamedSlot named -> Right (namedSlotTypeValue named annotation)
 
 -- | Single authority computing the expected value type of a syntax-rewrite
 -- capture hole: private slots accept bare/positional values of the target.
@@ -915,11 +897,13 @@ slotKindDomain
 slotKindDomain kind annotation = case kind of
   OrdinarySlot binding _ _ -> slotBindingDomain binding annotation
   DependentCaptureSlot binding -> slotBindingDomain binding annotation
-  GenericSlot binder -> do
-    let named = genericIdentifierType binder annotation
-    if genericArgumentBinderAllowsPositional binder
-      then makeEitherValue named annotation
-      else pure named
+  GenericSlot binder ->
+    let req = if genericArgumentBinderAllowsPositional binder
+          then OptionalSlotName
+          else RequiredSlotName
+    in case makeNamedSlotBinding (genericArgumentBinderName binder) req of
+        Right named -> Right (namedSlotTypeValue named annotation)
+        Left _ -> Right (genericIdentifierType binder annotation)
 
 argumentSchemaDomain
   :: ArgumentSchema
@@ -1091,8 +1075,8 @@ projectedPositionalDomain target =
   where
     eraseNames value =
       case exactValueForm value of
-        Just (DependentArgumentTypeForm identifier) ->
-          eraseNames (evaluatedIdentifierUnderlying identifier)
+        Just (DependentDeclarationValueForm decl) ->
+          eraseNames (declarationEffectivePayload decl)
         Just (EitherForm alternatives) ->
           traverse eraseNames
             [ evaluatedEitherLeft alternatives
@@ -1484,42 +1468,6 @@ argumentSchemaValidationArgument schema prepared =
       pure (makeFlatAtlasMapPreservingSingleton (prefix <> suffix))
     _ -> Right prepared
 
-optionalNamedParts
-  :: InterpretedValue
-  -> Maybe (NonEmptyStringLang, BinderName, InterpretedValue, Maybe InterpretedValue)
-optionalNamedParts value = do
-  alternatives <-
-    case exactValueForm value of
-      Just (EitherForm eitherValue) -> Just eitherValue
-      _ -> Nothing
-  parts@(_, _, annotation, _) <-
-    namedParts (evaluatedEitherLeft alternatives)
-  if valuesProveEqual annotation (evaluatedEitherRight alternatives)
-    then Just parts
-    else Nothing
-
-namedParts
-  :: InterpretedValue
-  -> Maybe (NonEmptyStringLang, BinderName, InterpretedValue, Maybe InterpretedValue)
-namedParts value =
-  case valueView value of
-    SpecifiedValue (AssignmentSpecification specification) _ -> specificationParts specification
-    SpecifiedValue (DirectSpecification specification) _ -> specificationParts specification
-    SpecifiedValue (FederationSpecification {}) _ -> Nothing
-    ExactValue (DependentArgumentTypeForm identifier) -> do
-      names <- identifierFixedNames identifier
-      pure (names, makeBinderName names, evaluatedIdentifierUnderlying identifier, Nothing)
-    ExactValue _ -> Nothing
-  where
-    specificationParts specification = do
-      (_, targetBinder, annotation, _) <-
-        namedParts (evaluatedSpecificationTarget specification)
-      (sourceNames, _, supplied, _) <-
-        namedParts (evaluatedSpecificationSourceValue specification)
-      if binderNameAdmitsSupplied targetBinder sourceNames
-        then Just (sourceNames, targetBinder, annotation, Just supplied)
-        else Nothing
-
 completeSlot
   :: Replacements
   -> Slot
@@ -1581,14 +1529,16 @@ buildGenericSlot
   -> Maybe InterpretedValue
   -> Either InterpretingError InterpretedValue
 buildGenericSlot binder annotation supplied = do
-  present <- case supplied of
-    Nothing -> Right (genericIdentifierType binder annotation)
+  let req = if genericArgumentBinderAllowsPositional binder
+        then OptionalSlotName
+        else RequiredSlotName
+      named = either (const (requiredNamedSlotBinding (genericArgumentBinderName binder))) id
+        (makeNamedSlotBinding (genericArgumentBinderName binder) req)
+  case supplied of
+    Nothing -> Right (namedSlotTypeValue named annotation)
     Just value -> do
       _ <- specifyValues value annotation
-      Right (genericIdentifierType binder value)
-  if genericArgumentBinderAllowsPositional binder
-    then makeEitherValue present annotation
-    else Right present
+      Right (namedSlotTypeValue named value)
 
 buildSlot
   :: SlotBinding
@@ -1597,26 +1547,10 @@ buildSlot
   -> Either InterpretingError InterpretedValue
 buildSlot binding annotation supplied = case binding of
   UnnamedSlot -> Right (maybe annotation id supplied)
-  NamedSlot named -> foldNamedSlotBinding
-    (\name -> case supplied of
-      Nothing -> Right (binderNameTypeValue name annotation)
-      Just value -> do
-        _ <- specifyValues value annotation
-        Right (binderNameTypeValue name value))
-    (\name requirement -> do
-      present <- case supplied of
-        Nothing -> Right (binderNameTypeValue name annotation)
-        Just value ->
-          case assignIdentifierValues (binderNameLanguage name) annotation value of
-            Right assigned -> Right assigned
-            Left _ -> do
-              -- Some non-total values (notably functions and AST adapters) are
-              -- valid members without carrying a total Atlas witness through an
-              -- identifier assignment. Preserve their name after validating the
-              -- same annotation used during matching.
-              _ <- specifyValues value annotation
-              Right (binderNameTypeValue name value)
-      case requirement of
-        OptionalSlotName -> makeEitherValue present annotation
-        RequiredSlotName -> Right present)
-    named
+  NamedSlot named -> case supplied of
+    Nothing -> Right (namedSlotTypeValue named annotation)
+    Just value -> do
+      specified <- specifyValues value annotation
+      if namedSlotIsPrivate named
+        then Right (namedSlotTypeValue named value)
+        else Right (namedSlotAssignedValue named annotation value specified)

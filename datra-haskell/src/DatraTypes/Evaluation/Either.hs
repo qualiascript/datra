@@ -156,10 +156,10 @@ decideFederationDisjointness = decide
             (decide l (evaluatedEitherRight rightEither))
       | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm l = overlapWithAny r
       | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm r = overlapWithAny l
-      | (PrivateNamedValue _ lUnderlying, UnnamedValue _) <-
-          (classifyIdentifierWrapper l, classifyIdentifierWrapper r) = decide lUnderlying r
-      | (UnnamedValue _, PrivateNamedValue _ rUnderlying) <-
-          (classifyIdentifierWrapper l, classifyIdentifierWrapper r) = decide l rUnderlying
+      | (PrivateDeclarationValue _ lUnderlying, UnnamedValue _) <-
+          (classifyDeclarationWrapper l, classifyDeclarationWrapper r) = decide lUnderlying r
+      | (UnnamedValue _, PrivateDeclarationValue _ rUnderlying) <-
+          (classifyDeclarationWrapper l, classifyDeclarationWrapper r) = decide l rUnderlying
       | Just leftLang <- stringLanguageOf l
       , Just rightLang <- stringLanguageOf r =
           decideStringLangDisjointness leftLang rightLang
@@ -219,8 +219,8 @@ decideFederationDisjointness = decide
       Just NeverForm -> True
       _ -> maybe False langIsEmpty (stringLanguageOf v)
 
-    overlapWithAny other = case classifyIdentifierWrapper other of
-      PublicNamedValue _ _ -> DisjointnessProved
+    overlapWithAny other = case classifyDeclarationWrapper other of
+      PublicRequiredDeclarationValue _ _ -> DisjointnessProved
       _ -> case interpretedValueInhabitation other of
         Uninhabited -> DisjointnessProved
         inhabitation -> DisjointnessOverlap (inhabitationRepresentative inhabitation)
@@ -298,7 +298,7 @@ decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
           Just DisjointnessProved
       | otherwise = Nothing
     declarationAgainstOther decl named other
-      | declarationHeadRequirement decl == OptionalSlotName =
+      | declarationIsOptional decl =
           decideFederationDisjointness (declarationEffectivePayload decl) other
       | Just (ListDependentSum elemT) <-
           evaluatedDependentSumStructure <$> dependentSumView other =
@@ -480,8 +480,7 @@ declarationAlternativesDisjointness left right =
               (Just nameWitness, Just member) ->
                 Just (identifierTypeValue (nonEmptyLangLiteral nameWitness) member)
               (Nothing, Just member)
-                | declarationHeadRequirement left == OptionalSlotName
-                , declarationHeadRequirement right == OptionalSlotName ->
+                | declarationIsOptional left && declarationIsOptional right ->
                     Just member
               _ -> Nothing)
         DisjointnessUndecidable -> DisjointnessUndecidable

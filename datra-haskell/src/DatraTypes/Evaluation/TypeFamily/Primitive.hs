@@ -62,7 +62,7 @@ isTransfiniteOrdinal semantics = case semantics of
     case assigned of
       Just given -> isTransfiniteOrdinal given
       Nothing -> case body of
-        StaticBodyIdentity underlying -> isTransfiniteOrdinal underlying
-        _ -> False
+        StaticRuleIdentity underlying -> isTransfiniteOrdinal underlying
+        DynamicRuleIdentity _ -> False
   SpecificationSemantics source _ -> isTransfiniteOrdinal source
   _ -> False

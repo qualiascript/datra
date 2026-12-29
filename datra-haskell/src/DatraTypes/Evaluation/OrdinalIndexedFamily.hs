@@ -46,14 +46,14 @@ import DatraTypes.Strings.Value
   , nonEmptyStringValue
   , valueNonEmptyString
   )
-import Evaluation.Construction (makeIdentifierExpression)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Identifier
-  ( decideDeclarationHeadSubfederation
-  , declarationSingleLiteral
-  , declarationValueAtUnderlying
+  ( DeclarationOrdinalView (..)
+  , decideDeclarationHeadSubfederation
+  , declarationConcreteMemberPair
+  , declarationOrdinalView
   , evaluatedDeclarationValue
   , identifierTypeValue
   )
@@ -84,7 +84,7 @@ ordinalIndexedValueFamily
   -> Maybe OrdinalIndexedFamily
 ordinalIndexedValueFamily value =
   case evaluatedDeclarationValue value of
-    Just decl -> dependentDeclarationOrdinalFamily value decl
+    Just decl -> dependentDeclarationOrdinalFamily decl
     Nothing -> case exactValueForm value of
       Just (StringFederationForm lang) -> stringLangOrdinalFamily lang
       Just (IdentifierFederationForm lang) -> nonEmptyLangOrdinalFamily lang
@@ -107,14 +107,13 @@ ordinalIndexedValueFamily value =
       _ -> atomicFamily value
 
 dependentDeclarationOrdinalFamily
-  :: InterpretedValue
-  -> EvaluatedDependentDeclarationValue
+  :: EvaluatedDependentDeclarationValue
   -> Maybe OrdinalIndexedFamily
-dependentDeclarationOrdinalFamily familyValue decl = do
+dependentDeclarationOrdinalFamily decl = do
   underlyingFamily <- ordinalIndexedValueFamily (declarationEffectivePayload decl)
-  let namedFamily = case evaluatedDeclHead decl of
-        StaticDeclarationHead binding -> do
-          nameFamily <- nonEmptyLangOrdinalFamily (binderNameLanguage (namedSlotBinder binding))
+  let namedFamily = case declarationOrdinalView decl of
+        StaticOrdinalHead nameLang -> do
+          nameFamily <- nonEmptyLangOrdinalFamily nameLang
           let productOrd = ordinalIndexedProductOfFamilies [nameFamily, underlyingFamily]
           pure OrdinalFamily
             { ordinalFamilyOrderType = ordinalFamilyOrderType productOrd
@@ -127,18 +126,15 @@ dependentDeclarationOrdinalFamily familyValue decl = do
                   _ -> Nothing
             , ordinalFamilyPositionsOf =
                 (\positions selected ->
-                  case evaluatedDeclarationValue selected of
-                    Just selectedDecl
-                      | Just lit <- declarationSingleLiteral selectedDecl ->
-                          positions [makeIdentifierExpression lit, declarationEffectivePayload selectedDecl]
-                    _ -> Right [])
+                  case declarationConcreteMemberPair selected of
+                    Just (headIdVal, payloadVal) -> positions [headIdVal, payloadVal]
+                    Nothing -> Right [])
                   <$> ordinalFamilyPositionsOf productOrd
             }
-        DynamicDeclarationHead {} ->
+        DynamicOrdinalHead atUnderlying ->
           pure underlyingFamily
             { ordinalFamilyValueAt =
-                fmap (>>= declarationValueAtUnderlying familyValue)
-                  . ordinalFamilyValueAt underlyingFamily
+                fmap (>>= atUnderlying) . ordinalFamilyValueAt underlyingFamily
             , ordinalFamilyPositionsOf =
                 (\positions selected ->
                   case evaluatedDeclarationValue selected of
@@ -148,11 +144,11 @@ dependentDeclarationOrdinalFamily familyValue decl = do
                     _ -> Right [])
                   <$> ordinalFamilyPositionsOf underlyingFamily
             }
-  case declarationHeadRequirement decl of
-    RequiredSlotName -> namedFamily
-    OptionalSlotName -> do
+  if declarationIsOptional decl
+    then do
       named <- namedFamily
       pure (ordinalIndexedSumFamily named underlyingFamily)
+    else namedFamily
 
 finiteValueListOrdinalFamily :: [InterpretedValue] -> OrdinalIndexedFamily
 finiteValueListOrdinalFamily values = OrdinalFamily

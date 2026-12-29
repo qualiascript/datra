@@ -362,11 +362,19 @@ module DatraTypes
   , integerLimitRangeIsSubfederationOf
   , integerTypeValue
   , identifierTypeValue
-  , dependentArgumentTemplateTypeValue
+  , DynamicRuleIdentity (..)
+  , DeclarationRule (..)
+  , DeclarationHeadRule
+  , DeclarationBodyRule
+  , DeclarationSlotView (..)
+  , declarationSlotView
+  , makeDependentDeclarationValue
+  , makeAssignedDeclarationValue
+  , namedSlotTypeValue
+  , namedSlotAssignedValue
   , evaluatedIdentifierNameAndUnderlying
   , identifierNameLang
   , identifierUnderlyingValue
-  , assignIdentifierValues
   , AtlasPageCountTag
   , AtlasPageCount
   , emptyAtlasPages
@@ -467,7 +475,6 @@ module DatraTypes
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedSpecificationValues
-  , interpretedAssignmentValues
   , interpretedFederationSpecificationBranches
   , interpretedFederationSpecificationSourceValue
   , interpretedInteger
@@ -754,7 +761,12 @@ import Evaluation.Identifier
   , evaluateIdentifierHead
   , classifyEvaluatedIdentifierHead
   , evaluateStaticIdentifierName
-  , dependentArgumentTemplateTypeValue
+  , DeclarationSlotView (..)
+  , declarationSlotView
+  , makeDependentDeclarationValue
+  , makeAssignedDeclarationValue
+  , namedSlotTypeValue
+  , namedSlotAssignedValue
   , evaluatedIdentifierNameAndUnderlying
   , identifierExpressionLang
   , identifierIsPrivate
@@ -776,8 +788,7 @@ import Evaluation.OrdinalIndexedFamily
   , ordinalIndexedProductOfFamilies
   )
 import Evaluation.Specification
-  ( assignIdentifierValues
-  , contextuallySpecifyValues
+  ( contextuallySpecifyValues
   , validateFunctionInput
   , specifyValues
   )
@@ -937,7 +948,6 @@ import Evaluation.Value
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedSpecificationValues
-  , interpretedAssignmentValues
   , interpretedFederationSpecificationBranches
   , interpretedFederationSpecificationSourceValue
   , interpretedInteger

@@ -26,12 +26,11 @@ module Evaluation.Value.Semantics
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
   , SlotNameRequirement (..)
-  , DeclarationHeadIdentity (..)
-  , headIdentityComparable
-  , headIdentitiesCompatible
-  , DeclarationBodyIdentity (..)
-  , CanonicalDeclarationBodyIdentity (..)
-  , bodyIdentitiesCompatible
+  , DynamicRuleIdentity (..)
+  , dynamicRuleIdentityComparable
+  , decideDynamicRuleMatch
+  , RuleIdentity (..)
+  , ruleIdentityComparable
   , PrimitiveFunctionBodyKind (..)
   , FunctionBodyIdentity
   , makeClosedBlockBody
@@ -154,58 +153,37 @@ data SlotNameRequirement
   | OptionalSlotName
   deriving (Eq, Ord, Show)
 
--- | Structural identity of a standalone dependent declaration's head.
-data DeclarationHeadIdentity
-  = StaticHeadIdentity !NonEmptyStringLang
-  | ClosedDynamicHeadIdentity !Expression
-  | OpaqueHeadIdentity
+-- | Structural identity of an @it@-dependent dynamic rule (head or body).
+data DynamicRuleIdentity
+  = ClosedRuleIdentity !Expression
+  | OpaqueRuleIdentity
   deriving (Eq, Show)
 
-headIdentityComparable :: DeclarationHeadIdentity -> Bool
-headIdentityComparable identity = case identity of
-  StaticHeadIdentity _ -> True
-  ClosedDynamicHeadIdentity _ -> True
-  OpaqueHeadIdentity -> False
+dynamicRuleIdentityComparable :: DynamicRuleIdentity -> Bool
+dynamicRuleIdentityComparable identity = case identity of
+  ClosedRuleIdentity _ -> True
+  OpaqueRuleIdentity -> False
 
-headIdentitiesCompatible
-  :: DeclarationHeadIdentity
-  -> DeclarationHeadIdentity
-  -> Bool
-headIdentitiesCompatible left right =
-  headIdentityComparable left && left == right
+-- | Decide structural identity between two dynamic @it@-dependent rules.
+-- Distinct closed expressions or opaque rules are undecidable, never refuted.
+decideDynamicRuleMatch
+  :: DynamicRuleIdentity
+  -> DynamicRuleIdentity
+  -> Decision ()
+decideDynamicRuleMatch (ClosedRuleIdentity left) (ClosedRuleIdentity right)
+  | left == right = DecisionProved ()
+decideDynamicRuleMatch _ _ = DecisionUndecidable
 
--- | Structural identity of a standalone dependent declaration's body (type or value).
-data DeclarationBodyIdentity
-  = StaticBodyIdentity !ValueSemantics
-  | ClosedDynamicBodyIdentity !Expression
-  | OpaqueBodyIdentity
+-- | Parametric rule identity shared by declaration heads and bodies.
+data RuleIdentity a
+  = StaticRuleIdentity !a
+  | DynamicRuleIdentity !DynamicRuleIdentity
+  deriving (Eq, Show, Functor)
 
-data CanonicalDeclarationBodyIdentity
-  = CanonicalStaticBody !CanonicalResult
-  | CanonicalClosedDynamicBody !Expression
-  | CanonicalOpaqueBody
-  deriving (Eq, Show)
-
-canonicalBodyIdentity :: DeclarationBodyIdentity -> CanonicalDeclarationBodyIdentity
-canonicalBodyIdentity identity = case identity of
-  StaticBodyIdentity sem -> CanonicalStaticBody (canonicalResult sem)
-  ClosedDynamicBodyIdentity expr -> CanonicalClosedDynamicBody expr
-  OpaqueBodyIdentity -> CanonicalOpaqueBody
-
-bodyIdentityComparable :: CanonicalDeclarationBodyIdentity -> Bool
-bodyIdentityComparable identity = case identity of
-  CanonicalStaticBody result -> canonicalResultComparable result
-  CanonicalClosedDynamicBody _ -> True
-  CanonicalOpaqueBody -> False
-
-bodyIdentitiesCompatible
-  :: DeclarationBodyIdentity
-  -> DeclarationBodyIdentity
-  -> Bool
-bodyIdentitiesCompatible left right =
-  let leftC = canonicalBodyIdentity left
-      rightC = canonicalBodyIdentity right
-  in bodyIdentityComparable leftC && leftC == rightC
+ruleIdentityComparable :: (a -> Bool) -> RuleIdentity a -> Bool
+ruleIdentityComparable checkStatic identity = case identity of
+  StaticRuleIdentity staticVal -> checkStatic staticVal
+  DynamicRuleIdentity dynId -> dynamicRuleIdentityComparable dynId
 
 -- | Shared identity for primitive function bodies and their primitive
 -- insertion proofs.
@@ -292,8 +270,8 @@ data ValueSemantics
   | StreamSemantics ValueSemantics
   | DependentDeclarationSemantics
       !SlotNameRequirement
-      !DeclarationHeadIdentity
-      !DeclarationBodyIdentity
+      !(RuleIdentity NonEmptyStringLang)
+      !(RuleIdentity ValueSemantics)
       !(Maybe ValueSemantics)
   | CoalizationSemantics ValueSemantics
   | MapSemantics AtlasPageCount [ValueSemantics]
@@ -349,8 +327,8 @@ data CanonicalResult
   | CanonicalStream CanonicalResult
   | CanonicalDependentDeclaration
       !SlotNameRequirement
-      !DeclarationHeadIdentity
-      !CanonicalDeclarationBodyIdentity
+      !(RuleIdentity NonEmptyStringLang)
+      !(RuleIdentity CanonicalResult)
       !(Maybe CanonicalResult)
   | CanonicalCoalization CanonicalResult
   | CanonicalMap AtlasPageCount [CanonicalResult]
@@ -389,8 +367,8 @@ canonicalResultComparable value = case value of
   CanonicalList element -> comparable element
   CanonicalStream element -> comparable element
   CanonicalDependentDeclaration _ headId bodyId assigned ->
-    headIdentityComparable headId
-      && bodyIdentityComparable bodyId
+    ruleIdentityComparable (const True) headId
+      && ruleIdentityComparable comparable bodyId
       && maybe True comparable assigned
   CanonicalCoalization operand -> comparable operand
   CanonicalMap _ members -> all comparable members
@@ -464,7 +442,7 @@ canonicalResult semantics =
       CanonicalDependentDeclaration
         requirement
         headId
-        (canonicalBodyIdentity bodyId)
+        (fmap recur bodyId)
         (recur <$> assigned)
     CoalizationSemantics operand ->
       CanonicalCoalization (recur operand)
