@@ -94,13 +94,15 @@ def horizontalSumHom (a : F ⟶ F') (b : G ⟶ G') : horizontalSum F G ⟶ horiz
     induction v using Quot.inductionOn with
     | _ g => rfl
 
+abbrev convolution (F G : StaConfDa) :=
+  DayConvolution.convolution (StaConfDaInc.obj F) (StaConfDaInc.obj G)
+
+abbrev dayUnit (F G : StaConfDa) := DayConvolution.unit (StaConfDaInc.obj F) (StaConfDaInc.obj G)
+
 /-- Insert the two reports into the actual preprint Day convolution, then
 restrict that value along the survey arrow. -/
-def Generator.interpret (g : Generator F G X) :
-    (DayConvolution.convolution (StaConfDaInc.obj F) (StaConfDaInc.obj G)).obj (op X) :=
-  (DayConvolution.convolution (StaConfDaInc.obj F) (StaConfDaInc.obj G)).map g.survey.op
-    ((DayConvolution.unit (StaConfDaInc.obj F) (StaConfDaInc.obj G)).app
-      (op g.left, op g.right) (g.first, g.second))
+def Generator.interpret (g : Generator F G X) : (convolution F G).obj (op X) :=
+  (convolution F G).map g.survey.op ((dayUnit F G).app (op g.left, op g.right) (g.first, g.second))
 
 theorem Move.sound {p q : Generator F G X} (step : Move F G X p q) :
     p.interpret = q.interpret := by
@@ -111,14 +113,8 @@ theorem Move.sound {p q : Generator F G X} (step : Move F G X p q) :
     exact (congrFun (DayConvolution.unit_naturality
       (StaConfDaInc.obj F) (StaConfDaInc.obj G) a.op b.op) (x, y)).symm
 
-def interpret : Value F G X →
-    (DayConvolution.convolution (StaConfDaInc.obj F) (StaConfDaInc.obj G)).obj (op X) :=
+def interpret : Value F G X → (convolution F G).obj (op X) :=
   Quot.lift Generator.interpret (fun _ _ step => step.sound)
-
-abbrev convolution (F G : StaConfDa) :=
-  DayConvolution.convolution (StaConfDaInc.obj F) (StaConfDaInc.obj G)
-
-abbrev dayUnit (F G : StaConfDa) := DayConvolution.unit (StaConfDaInc.obj F) (StaConfDaInc.obj G)
 
 /-- The identity survey is the constructor horizontalSumValue. -/
 def generatorUnit (F G : StaConfDa) :
@@ -169,7 +165,7 @@ theorem recover (g : Generator F G X) :
 
 /-- The reindexing equations identify exactly the descriptions identified
 by the semantic Day tensor, at every survey object. -/
-def interpretationIso (F G : StaConfDa) : horizontalSum F G ≅ convolution F G where
+def interpretationIso (F G : StaConfDa) : horizontalSum F G ≅ StaConfDaInc.obj (F ⊗ G) where
   hom := toDay F G
   inv := fromDay F G
   hom_inv_id := by
@@ -188,6 +184,33 @@ def interpretationIso (F G : StaConfDa) : horizontalSum F G ≅ convolution F G 
       (dayUnit F G).app P xy
     rw [fromDay_unit]
     exact FunctorToTypes.map_id_apply (convolution F G) ((dayUnit F G).app P xy)
+
+/-- Mapping both reports commutes with interpretation in the semantic tensor. -/
+theorem interpret_map (a : F ⟶ F') (b : G ⟶ G') :
+    horizontalSumHom a b ≫ toDay F' G' = toDay F G ≫ StaConfDaInc.map (a ⊗ₘ b) := by
+  rw [staConfDaInc_map_tensorHom]
+  apply NatTrans.ext
+  funext X v
+  induction v using Quot.inductionOn with
+  | _ g =>
+    have natural := congrFun
+      ((DayConvolution.map (StaConfDaInc.map a) (StaConfDaInc.map b)).naturality g.survey.op)
+      ((dayUnit F G).app (op g.left, op g.right) (g.first, g.second))
+    have unit := congrFun (DayConvolution.unit_app_map_app
+      (StaConfDaInc.map a) (StaConfDaInc.map b) (op g.left) (op g.right)) (g.first, g.second)
+    exact (congrArg ((convolution F' G').map g.survey.op) unit.symm).trans natural.symm
+
+/-- A raw source's size can distinguish two descriptions of the same report. -/
+theorem left_count_cannot_descend (u : X ⟶ L ⊗ R) (a : L ⟶ L')
+    (different : Nat.card L.Index ≠ Nat.card L'.Index)
+    (x : (StaConfDaInc.obj F).obj (op L')) (y : (StaConfDaInc.obj G).obj (op R)) :
+    ¬∃ read : Value F G X → Nat, ∀ g : Generator F G X,
+      read (Quot.mk _ g) = Nat.card g.left.Index := by
+  rintro ⟨read, agrees⟩
+  have eq := congrArg read (move_left (F := F) (G := G) u a x y)
+  unfold introduce at eq
+  rw [agrees, agrees] at eq
+  exact different eq.symm
 
 end
 end Datra.Executable.HorizontalSum

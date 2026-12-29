@@ -5,7 +5,7 @@ import Executable.OwnedPageElement
 import Executable.Atlas.OwnedElement
 import Executable.Atlas.TransposalObjectIndex
 import Executable.StableConfederalData
-import Executable.HorizontalSum
+import Executable.HorizontalSum.Survey
 import Executable.PageElementSingleton
 import Executable.DataTransformation
 import Executable.Atlas.TotalMap

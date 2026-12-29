@@ -142,6 +142,7 @@ testTree =
         , testCase "navigation and expedition" testNavigationAndExpedition
         , testCase "data transformation map" testDataTransformationMap
         , testCase "restricted data transformations" testRestrictedDataTransformations
+        , testCase "horizontal sum survey lookups" testSurveyLookups
         , testCase "forget stable confederal data" testForgetStableConfederalData
         , testCase "stable confederal Kleisli syntax" testStableConfederalKleisliSyntax
         , testCase "charter" testCharter
@@ -3001,6 +3002,67 @@ testDataTransformationMap = do
     ( mapDataTransformationHom includedHom input
         == TestDataTransformationValue 30
     )
+
+-- Representable reports make the choice of lookup observable, even when
+-- all the participating Atlases have the same data.
+data SurveyReports target
+
+newtype SurveyReport target source = SurveyReport (AtlasConfederationHom source target)
+
+type instance StableConfederalDataValue (SurveyReports target) source =
+  SurveyReport target source
+
+surveyReports
+  :: AtlasConfederation scope index
+  -> StableConfederalData (SurveyReports (AtlasConfederationObject scope index))
+surveyReports _ =
+  stableConfederalData
+    (\arrow (SurveyReport report) -> SurveyReport (composeAtlasConfederationHoms report arrow))
+    (const ())
+    (\_ _ _ -> ())
+
+-- Read a joint report by following the survey and then both office maps.
+surveyDestinations
+  :: AtlasConfederation scope index
+  -> HorizontalSumValue
+       (SurveyReports (AtlasConfederationObject scope index))
+       (SurveyReports (AtlasConfederationObject scope index))
+       source
+  -> AtlasConfederationHom source
+       (AtlasConfederationObject (MergedAtlasConfederationScope scope scope) (Either index index))
+surveyDestinations offices (HorizontalSumValue l r survey (SurveyReport x) (SurveyReport y)) =
+  composeAtlasConfederationHoms (atlasHorizontalSumHom l r offices offices x y) survey
+
+testSurveyLookups :: IO ()
+testSurveyLookups =
+  emptyAtlas $ \valueAtlas -> do
+    let local = singletonAtlasConfederation valueAtlas
+        offices = atlasHorizontalSum local local
+        reports = surveyReports offices
+        joint = horizontalSum reports reports
+        source = atlasConfederationWitness offices
+        here = SurveyReport identityAtlasConfederationHom
+        first = leftAtlasConfederationInclusion local local
+        second = rightAtlasConfederationInclusion local local
+        lookupAt arrow = mapStableConfederalData reports arrow here
+        destinations value =
+          map (mapAtlasConfederationIndex source (surveyDestinations offices value))
+            [Left (), Right ()]
+        expected = [Left (Right ()), Right (Left ())]
+        bothLate = mapStableConfederalData joint
+          (atlasHorizontalSumHom local local offices offices second first)
+          (horizontalSumValue offices offices here here)
+        leftEarly = mapStableConfederalData joint
+          (atlasHorizontalSumHom local local local offices identityAtlasConfederationHom first)
+          (horizontalSumValue local offices (lookupAt second) here)
+        rightEarly = mapStableConfederalData joint
+          (atlasHorizontalSumHom local local offices local second identityAtlasConfederationHom)
+          (horizontalSumValue offices local here (lookupAt first))
+        early l r = horizontalSumValue local local (lookupAt l) (lookupAt r)
+    assert "either office can perform its own lookup"
+      (all ((== expected) . destinations) [bothLate, leftEarly, rightEarly, early second first])
+    assert "switching one inclusion changes the selected tag"
+      (destinations (early first first) == [Left (Left ()), Right (Left ())])
 
 testRestrictedDataTransformations :: IO ()
 testRestrictedDataTransformations = do
