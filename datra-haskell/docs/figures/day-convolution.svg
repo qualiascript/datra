@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="840" height="500" viewBox="0 0 840 500" role="img" aria-labelledby="title desc">
+  <title id="title">Two descriptions of one joint survey</title>
+  <desc id="desc">The survey needs polling stations for Brine and a bus route for Copper. The left description includes Brine in the country and uses the national report. The right uses Brine directly after restricting that report. Both keep the same Copper report. Brine IDs 2, 3 and 5 vote at the school, and Copper IDs 6, 8 and 9 take the Harbor bus.</desc>
+  <style>
+    text { text-anchor:middle; fill:#1c3048; font:21px Georgia,"Liberation Serif",serif }
+    .label { font:16px Arial,sans-serif; fill:#495d71 }
+    .scope { font:italic 18px Georgia,"Liberation Serif",serif }
+    .report { font-size:18px }
+    .station { text-anchor:start }
+    .ids { text-anchor:end }
+    .accent { fill:#984707 }
+    .survey { fill:none; stroke:#30435b; stroke-width:1.8; marker-end:url(#navy) }
+    .paper { fill:#f2f3ff; stroke:#405775; stroke-width:1.4 }
+    .district { fill:#ffdfb8; stroke:#a34a04; stroke-width:1.7; stroke-linejoin:round }
+  </style>
+  <defs>
+    <marker id="navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10 2.5 5Z" fill="#30435b"/>
+    </marker>
+    <marker id="orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10 2.5 5Z" fill="#b45309"/>
+    </marker>
+    <!-- Brine has the same boundary whether it is shown alone or in the country. -->
+    <g id="brine">
+      <path class="district" d="M88 16 101 9 121 15 132 23 151 18 165 21 171 37 161 47 175 59 166 70 161 82 151 84 143 97 122 95 107 104 95 98 85 83 95 78 91 70 96 58 85 46 95 32Z"/>
+      <text x="129" y="62" class="accent" style="font-style:italic">Brine</text>
+    </g>
+    <g id="copper-report">
+      <rect class="paper" width="304" height="76" rx="5"/>
+      <text x="152" y="27">Copper bus report</text>
+      <text x="27" y="56" class="report station">Harbor bus</text>
+      <text x="277" y="56" class="report ids">6, 8, 9</text>
+    </g>
+    <g id="school">
+      <rect x="12" y="184" width="280" height="32" rx="3" fill="#ffebd3"/>
+      <text class="report station accent" x="27" y="206">School</text>
+      <text class="report ids accent" x="277" y="206">2, 3, 5</text>
+    </g>
+  </defs>
+  <rect width="840" height="500" fill="white"/>
+  <rect class="paper" x="242" y="10" width="356" height="48" rx="5"/>
+  <text x="420" y="41">Survey of Brine and Copper</text>
+  <path class="survey" d="M251 58 164 112"/>
+  <path class="survey" d="M589 58 676 112"/>
+  <text x="118" y="51" class="scope">Include Brine</text>
+  <text x="118" y="74" class="scope">in the country</text>
+  <text x="732" y="51" class="scope">Use Brine</text>
+  <text x="732" y="74" class="scope">directly</text>
+
+  <!-- On the left the survey does the lookup. On the right the report is restricted. -->
+  <g transform="translate(12 116)">
+    <rect class="paper" width="304" height="257" rx="5"/>
+    <text x="152" y="30">National polling stations</text>
+    <g transform="translate(19 39)">
+      <path d="M5 55 17 46 14 37 29 34 45 17 65 20 77 12 88 16 101 9 121 15 132 23 151 18 165 21 181 9 198 5 213 15 230 12 244 23 249 35 262 43 254 56 241 61 237 73 222 74 209 92 191 89 177 98 161 82 151 84 143 97 122 95 107 104 95 98 85 83 75 80 59 89 44 83 38 72 26 76 21 65 9 64Z"
+            fill="#dfe4f7" stroke="#405775" stroke-width="1.6" stroke-linejoin="round"/>
+      <use xlink:href="#brine"/>
+      <text class="scope" x="55" y="60">A</text>
+      <text class="scope" x="211" y="60">C</text>
+    </g>
+    <text class="report station" x="27" y="175">Library</text>
+    <text class="report ids" x="277" y="175">1, 4, 7</text>
+    <use xlink:href="#school"/>
+    <text class="report station" x="27" y="238">Town hall</text>
+    <text class="report ids" x="277" y="238">6, 8, 9</text>
+  </g>
+  <g transform="translate(524 116)">
+    <rect class="paper" width="304" height="257" rx="5"/>
+    <text x="152" y="30">Brine polling stations</text>
+    <use xlink:href="#brine" x="23" y="39"/>
+    <use xlink:href="#school"/>
+  </g>
+  <path d="M320 213H520" stroke="#b45309" stroke-width="2" marker-end="url(#orange)"/>
+  <text class="scope accent" x="420" y="199">Restrict to Brine</text>
+  <text class="scope accent" x="420" y="302">Same entries</text>
+  <path d="M319 316H521" stroke="#b45309" stroke-width="1.5" stroke-dasharray="4 5"/>
+
+  <!-- Horizontal sum of the two indexing confederations in each column. -->
+  <g fill="none" stroke="#30435b" stroke-width="1.6">
+    <path d="M155 385H173V403H155Z M164 385V403 M155 394H173"/>
+    <path d="M667 385H685V403H667Z M676 385V403 M667 394H685"/>
+  </g>
+  <use xlink:href="#copper-report" x="12" y="414"/>
+  <use xlink:href="#copper-report" x="524" y="414"/>
+  <text class="label" x="420" y="457">Unchanged</text>
+</svg>

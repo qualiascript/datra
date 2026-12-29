@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="840" height="334" viewBox="0 0 840 334" role="img" aria-labelledby="title desc">
+  <title id="title">Charting the atlas after Copper loses entry 9</title>
+  <desc id="desc">Both trees have the same three districts. Copper contains only 6 and 8. Before charting, 9 appears in East and in the country, with no path from a district. Charter removes both uncovered occurrences. The eight IDs at the charted root form the coalition.</desc>
+  <style>
+    text { text-anchor:middle; fill:#1c3048; font:19px Georgia,"Liberation Serif",serif }
+    .heading { font-size:22px }
+    .label { font:16px Arial,sans-serif; fill:#495d71 }
+    .node { stroke:#405775; stroke-width:1.4; fill:#f2f3ff }
+    .link { stroke:#30435b; stroke-width:1.6; marker-end:url(#arrow) }
+    .lost { font-weight:bold; fill:#ad3422; text-decoration:underline }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10 2.5 5Z" fill="#30435b"/>
+    </marker>
+    <!-- All three district registers and all six positions survive charting. -->
+    <g id="tree">
+      <text class="label" x="80" y="68">Alder</text>
+      <text class="label" x="210" y="68">Brine</text>
+      <text class="label" x="340" y="68">Copper</text>
+      <g class="node">
+        <rect x="25" y="78" width="110" height="40" rx="5"/>
+        <rect x="155" y="78" width="110" height="40" rx="5"/>
+        <rect x="285" y="78" width="110" height="40" rx="5"/>
+        <rect x="25" y="166" width="110" height="40" rx="5"/>
+        <rect x="175" y="166" width="200" height="40" rx="5"/>
+        <rect x="71" y="254" width="278" height="40" rx="5"/>
+      </g>
+      <text x="80" y="104">{1, 4, 7}</text>
+      <text x="210" y="104">{2, 3, 5}</text>
+      <text x="340" y="104">{6, 8}</text>
+      <text x="80" y="192">{1, 4, 7}</text>
+      <path class="link" d="M80 119V164"/>
+      <path class="link" d="M210 119 248 164"/>
+      <path class="link" d="M340 119 302 164"/>
+      <path class="link" d="M80 207 164 252"/>
+      <path class="link" d="M275 207 237 252"/>
+      <text class="label" x="275" y="156">East</text>
+    </g>
+  </defs>
+  <rect width="840" height="334" fill="white"/>
+  <path d="M420 16V318" stroke="#bdcddd" stroke-dasharray="4 5"/>
+  <text class="heading" x="210" y="31">Original atlas</text>
+  <text class="heading" x="630" y="31">Charted map</text>
+  <use xlink:href="#tree"/>
+  <text x="275" y="192">{2, 3, 5, 6, 8, <tspan class="lost">9</tspan>}</text>
+  <text x="210" y="280">{1, 2, 3, 4, 5, 6, 7, 8, <tspan class="lost">9</tspan>}</text>
+  <text class="label" x="210" y="318">The extent includes an uncovered ID.</text>
+  <use xlink:href="#tree" x="420"/>
+  <text x="695" y="192">{2, 3, 5, 6, 8}</text>
+  <text x="630" y="280">{1, 2, 3, 4, 5, 6, 7, 8}</text>
+  <text class="label" x="630" y="318">The charted extent is the coalition.</text>
+</svg>

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="720" height="274" viewBox="0 0 720 274" role="img" aria-labelledby="title desc">
+  <title id="title">Merging two copies of a one-entry register</title>
+  <desc id="desc">On page 1 both countries have the same register containing 7. Their inclusions lead to distinct entries, (left, 7) and (right, 7), in the new joint register on page 0.</desc>
+  <style>
+    text { text-anchor:middle; fill:#1c3048; font:21px Georgia,"Liberation Serif",serif }
+    .label { font:16px Arial,sans-serif; fill:#495d71 }
+    .tag { fill:#984707; font-style:italic }
+    .link { stroke:#30435b; stroke-width:1.7; marker-end:url(#arrow) }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10 2.5 5Z" fill="#30435b"/>
+    </marker>
+    <g id="member">
+      <path d="M5 55 17 46 14 37 29 34 45 17 65 20 77 12 88 16 101 9 121 15 132 23 151 18 165 21 181 9 198 5 213 15 230 12 244 23 249 35 262 43 254 56 241 61 237 73 222 74 209 92 191 89 177 98 161 82 151 84 143 97 122 95 107 104 95 98 85 83 75 80 59 89 44 83 38 72 26 76 21 65 9 64Z"
+            fill="#e3e7fb" stroke="#334c6a" stroke-width="1.7" stroke-linejoin="round"/>
+      <text x="132" y="62">{7}</text>
+    </g>
+  </defs>
+  <rect width="720" height="274" fill="white"/>
+  <text class="label" x="42" y="98">Page 1</text>
+  <text class="label" x="42" y="222">Page 0</text>
+  <text x="230" y="26">Left country</text>
+  <text x="550" y="26">Right country</text>
+  <rect x="85" y="37" width="610" height="111" rx="6" fill="#f1f8fb"/>
+  <use xlink:href="#member" x="98" y="38"/>
+  <use xlink:href="#member" x="418" y="38"/>
+  <path class="link" d="M230 134 329 189"/>
+  <path class="link" d="M550 134 451 189"/>
+  <rect x="229" y="191" width="322" height="48" rx="5" stroke="#405775" stroke-width="1.4" fill="#f2f3ff"/>
+  <text x="390" y="222">{ (<tspan class="tag">left</tspan>, 7), (<tspan class="tag">right</tspan>, 7) }</text>
+  <text class="label" x="390" y="262">Joint register</text>
+</svg>

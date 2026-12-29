@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="840" height="400" viewBox="0 0 840 400" role="img" aria-labelledby="title desc">
+  <title id="title">Three pages of one atlas</title>
+  <desc id="desc">Page 2 has Alder, Brine and Copper. On page 1 Brine and Copper form East, while Alder stays separate. Both registers feed the country on page 0. The maps show the same coastline at each level.</desc>
+  <style>
+    text { text-anchor:middle; fill:#1c3048; font:21px Georgia,"Liberation Serif",serif }
+    .page { font:16px Arial,sans-serif; fill:#495d71 }
+    .ids { font-size:18px }
+    .node { stroke:#405775; stroke-width:1.4; fill:#f2f3ff }
+    .link { fill:none; stroke:#30435b; stroke-width:1.7; marker-end:url(#arrow) }
+    .land { fill:#e3e7fb; stroke:#334c6a; stroke-width:1.7; stroke-linejoin:round }
+    .border { fill:none; stroke:#455e7b; stroke-width:1.6; stroke-linejoin:round }
+    .label { font-size:20px; font-style:italic }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10 2.5 5Z" fill="#30435b"/>
+    </marker>
+    <path id="country" d="M5 55 17 46 14 37 29 34 45 17 65 20 77 12 88 16 101 9 121 15 132 23 151 18 165 21 181 9 198 5 213 15 230 12 244 23 249 35 262 43 254 56 241 61 237 73 222 74 209 92 191 89 177 98 161 82 151 84 143 97 122 95 107 104 95 98 85 83 75 80 59 89 44 83 38 72 26 76 21 65 9 64Z"/>
+    <path id="west" d="M88 16 95 32 85 46 96 58 91 70 95 78 85 83"/>
+    <path id="east" d="M165 21 171 37 161 47 175 59 166 70 161 82"/>
+  </defs>
+  <rect width="840" height="400" fill="#fff"/>
+  <rect x="544" y="12" width="284" height="376" rx="6" fill="#f1f8fb"/>
+  <path d="M16 134H824 M16 266H824" stroke="#c2cfde" stroke-dasharray="4 5"/>
+  <g>
+    <text class="page" x="44" y="74">Page 2</text>
+    <text class="page" x="44" y="206">Page 1</text>
+    <text class="page" x="44" y="338">Page 0</text>
+  </g>
+  <!-- Each arrow follows a register inclusion towards the root. -->
+  <path class="link" d="M154 101V165"/>
+  <path class="link" d="M304 101 360 165"/>
+  <path class="link" d="M454 101 398 165"/>
+  <path class="link" d="M154 233 248 297"/>
+  <path class="link" d="M379 233 323 297"/>
+  <g class="node">
+    <rect x="88" y="35" width="132" height="66" rx="5"/>
+    <rect x="238" y="35" width="132" height="66" rx="5"/>
+    <rect x="388" y="35" width="132" height="66" rx="5"/>
+    <rect x="88" y="167" width="132" height="66" rx="5"/>
+    <rect x="270" y="167" width="218" height="66" rx="5"/>
+    <rect x="157" y="299" width="268" height="66" rx="5"/>
+  </g>
+  <text x="154" y="62">Alder</text>
+  <text x="304" y="62">Brine</text>
+  <text x="454" y="62">Copper</text>
+  <text x="154" y="194">Alder</text>
+  <text x="379" y="194">East</text>
+  <text x="291" y="326">Country</text>
+  <text class="ids" x="154" y="86">{1, 4, 7}</text>
+  <text class="ids" x="304" y="86">{2, 3, 5}</text>
+  <text class="ids" x="454" y="86">{6, 8, 9}</text>
+  <text class="ids" x="154" y="218">{1, 4, 7}</text>
+  <text class="ids" x="379" y="218">{2, 3, 5, 6, 8, 9}</text>
+  <text class="ids" x="291" y="350">{1, 2, 3, 4, 5, 6, 7, 8, 9}</text>
+  <g transform="translate(553 13)">
+    <use xlink:href="#country" class="land"/>
+    <use xlink:href="#west" class="border"/>
+    <use xlink:href="#east" class="border"/>
+    <text class="label" x="55" y="59">A</text>
+    <text class="label" x="129" y="59">B</text>
+    <text class="label" x="209" y="59">C</text>
+  </g>
+  <g transform="translate(553 145)">
+    <use xlink:href="#country" class="land"/>
+    <use xlink:href="#west" class="border"/>
+    <text class="label" x="55" y="59">A</text>
+    <text class="label" x="166" y="59">East</text>
+  </g>
+  <g transform="translate(553 277)">
+    <use xlink:href="#country" class="land"/>
+    <text class="label" x="133" y="59">Country</text>
+  </g>
+</svg>
