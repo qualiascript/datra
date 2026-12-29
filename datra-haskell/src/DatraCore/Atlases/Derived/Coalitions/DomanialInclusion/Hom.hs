@@ -104,7 +104,7 @@ import PageElements.Structure (SomePageElement (..))
 import StableAtlasTransversal.Core
   ( StableAtlasTransversal, ForwardIdentity (..), stableCoalitionSourceOwner
   , CoalitionRawPreimage (..), RawInverseIdentity (..), stableCoalitionInverse
-  , stableCoalitionTargetOwner, stableCoalitionRawInverse, coalitionRawPreimageFunction
+  , stableCoalitionTargetOwner, stableCoalitionRawInverse, rawCoalitionInverse
   , stableAtlasTransversalTransversal, identityStableAtlasTransversal )
 import StableAtlasTransversal.Normalization
   ( composeStableAtlasTransversals, normalizedRawPreimage )
@@ -115,6 +115,7 @@ import StableAtlasTransversal.Index
 
 -- Keep the source carriers explicit and open only the supplied target index.
 -- The forward map and the raw callback are the original coalition action.
+-- ALIGN: DOMINC-STABLE-MAP-FOR.
 {-@ opaque-reflect stableCoalitionMapFor @-}
 {-@ stableCoalitionMapFor
       :: AtlasObjectEquality target ta ts td
@@ -134,6 +135,23 @@ stableCoalitionMapFor :: AtlasObjectEquality target ta ts td
 stableCoalitionMapFor AtlasObjectEquality source actual arrow =
   stableCoalitionMap source actual arrow
 
+-- Compare the complete indexed callback before specializing the source
+-- to a Dominion. Only this proof needs to unpack the target equality.
+-- ALIGN: DOMINC-WITNESS-INVERSE-OBSERVATION.
+{-@ witnessInverseObservation :: equality:AtlasObjectEquality target ta ts td
+      -> witness:AtlasWitnessData target ta ts td
+      -> arrow:StableAtlasTransversal (AtlasObject sa ss sd) target
+      -> {RawInverseIdentity (stableCoalitionWitnessInverse witness arrow)
+           == rawInverseObservation (stableCoalitionInverse arrow)} @-}
+{-@ ple witnessInverseObservation @-}
+witnessInverseObservation :: AtlasObjectEquality target ta ts td
+  -> AtlasWitnessData target ta ts td
+  -> StableAtlasTransversal (AtlasObject sa ss sd) target -> ()
+witnessInverseObservation AtlasObjectEquality witness arrow =
+  stableCoalitionWitnessInverseAt witness arrow `seq`
+  case rawCoalitionInverse (stableCoalitionInverse arrow) of
+    CoalitionRawPreimage _ -> ()
+
 {-@ predicate DomanialHomOwned S W F =
       stableCoalitionOwnersCompatible F
       && (stableCoalitionSourceOwner F == Just (atlasOwner (dominionAtlas S))
@@ -145,6 +163,7 @@ stableCoalitionMapFor AtlasObjectEquality source actual arrow =
 
 -- Expose the canonical forward range while preserving the original raw inverse.
 {-@ opaque-reflect dominionCoalitionUnit @-}
+-- ALIGN: DOMINC-HOM-AT-OWNER.
 {-@ opaque-reflect homAtOwner @-}
 {-@ homAtOwner :: source:DominionAtlas owner a
       -> witness:AtlasWitnessData target ta ts td
@@ -162,15 +181,15 @@ homAtOwner :: DominionAtlas owner a -> AtlasWitnessData target ta ts td
   -> StableAtlasTransversal (DominionAtlasObject owner a) target
   -> AtlasObjectEquality target ta ts td -> Atlas ta ts td o f
   -> DomanialInsertion a (CoalitionData ta ts td)
-homAtOwner source witness arrow AtlasObjectEquality actual =
+homAtOwner source witness arrow equality actual =
   let sourceAtlas = dominionAtlas source
       unit = coalitionInsertionDomain (coalitionElementValid sourceAtlas)
         coalitionElementSource (originPageElement (atlasPageElements sourceAtlas))
         (dominionCoalitionUnit source)
-      mapping = composeInsertions (stableCoalitionMapFor AtlasObjectEquality sourceAtlas actual arrow) unit
+      mapping = composeInsertions (stableCoalitionMapFor equality sourceAtlas actual arrow) unit
   in coalitionWitnessValidityAt witness actual `seq`
      coalitionWitnessOriginAt witness actual `seq`
-     stableCoalitionWitnessInverseAt witness arrow `seq`
+     witnessInverseObservation equality witness arrow `seq`
      domanialInsertion (applyInsertion mapping) (preimage mapping) (insertionLeftInverse mapping)
 
 -- | Forward half of the adjunction hom equivalence.
@@ -212,6 +231,28 @@ domIncToCoaAt source witness arrow target value =
   composeInsertionsApply (stableCoalitionMapFor AtlasObjectEquality (dominionAtlas source) target arrow)
     (dominionCoalitionUnit source) value
 
+-- Compare the two complete images after the target index has been opened.
+{-@ domIncToCoaImageAt :: source:DominionAtlas owner a
+      -> witness:AtlasWitnessData (AtlasObject ta ts td) ta ts td
+      -> arrow:{StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td) |
+           DomanialHomOwned source witness arrow && stablePrimitiveForward arrow == Just (ForwardIdentity
+                (mapCoalitionElement (dominionAtlas source) (dominionNativeTransversal witness arrow)))
+           && CoveredTransversalOwned (dominionAtlas source) (stableAtlasTransversalTransversal arrow)}
+      -> actual:{Atlas ta ts td o f | atlasOwner actual == atlasWitnessOwner witness}
+      -> value:a
+      -> {applyInsertion (domIncToCoa source witness arrow) value ==
+           dominionTransversalImage source witness arrow value} @-}
+{-@ ple domIncToCoaImageAt @-}
+domIncToCoaImageAt :: DominionAtlas owner a -> AtlasWitnessData (AtlasObject ta ts td) ta ts td
+  -> StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td)
+  -> Atlas ta ts td o f -> a -> ()
+domIncToCoaImageAt source witness arrow actual value =
+  domIncToCoaAt source witness arrow actual value `seq`
+  dominionNativeTransversalAt witness arrow `seq`
+  dominionWitnessMapAt source witness arrow `seq`
+  stableCoalitionMapFor AtlasObjectEquality (dominionAtlas source) actual arrow `seq`
+  dominionTransversalImage source witness arrow value `seq` ()
+
 -- ALIGN: DOMINC-NATIVE-HOM-TO-IMAGE.
 {-@ domIncToCoaImage :: source:DominionAtlas owner a
       -> witness:AtlasWitnessData target ta ts td
@@ -222,7 +263,6 @@ domIncToCoaAt source witness arrow target value =
       -> value:a
       -> {applyInsertion (domIncToCoa source witness arrow) value ==
            dominionTransversalImage source witness arrow value} @-}
-{-@ ple domIncToCoaImage @-}
 domIncToCoaImage :: forall owner a target ta ts td. DominionAtlas owner a
   -> AtlasWitnessData target ta ts td -> StableAtlasTransversal (DominionAtlasObject owner a) target
   -> a -> ()
@@ -233,11 +273,7 @@ domIncToCoaImage source witness arrow value = withAtlasWitnessData witness atOwn
           -> {applyInsertion (domIncToCoa source witness arrow) value ==
                dominionTransversalImage source witness arrow value} @-}
     atOwner :: forall o f. AtlasObjectEquality target ta ts td -> Atlas ta ts td o f -> ()
-    atOwner AtlasObjectEquality actual =
-      domIncToCoaAt source witness arrow actual value `seq`
-      dominionNativeTransversalAt witness arrow `seq`
-      dominionWitnessMapAt source witness arrow `seq`
-      stableCoalitionMapFor AtlasObjectEquality (dominionAtlas source) actual arrow `seq` ()
+    atOwner AtlasObjectEquality actual = domIncToCoaImageAt source witness arrow actual value
 
 -- | The hom lookup retains every successful or failed lookup on the original target.
 -- ALIGN: DOMINC-HOM-RAW-PREIMAGE.
@@ -276,12 +312,12 @@ canonicalHomPreimage source witness arrow raw = withAtlasWitnessData witness atO
                 == stableCoalitionWitnessPreimage witness arrow raw} @-}
     {-@ ple atOwner @-}
     atOwner :: forall o f. AtlasObjectEquality target ta ts td -> Atlas ta ts td o f -> ()
-    atOwner AtlasObjectEquality actual =
+    atOwner equality actual =
       coalitionWitnessValidityAt witness actual `seq`
       coalitionWitnessOriginAt witness actual `seq`
-      stableCoalitionWitnessInverseAt witness arrow `seq`
+      witnessInverseObservation equality witness arrow `seq`
       domIncToCoaPreimage source witness arrow raw `seq`
-      case preimage (stableCoalitionMapFor AtlasObjectEquality (dominionAtlas source) actual arrow) raw of
+      case preimage (stableCoalitionMapFor equality (dominionAtlas source) actual arrow) raw of
         Nothing -> ()
         Just element -> dominionCoalitionReconstruct source element
 
@@ -561,7 +597,6 @@ type DominionNaturalityRightLaw owner a ma ms md mo mf ta ts td to tf =
   -> a -> CoalitionData ta ts td -> ()
 
 {-@ domIncCoaHomEquivNaturalityRight :: DominionNaturalityRightLaw owner a ma ms md mo mf ta ts td to tf @-}
-{-@ ple domIncCoaHomEquivNaturalityRight @-}
 domIncCoaHomEquivNaturalityRight :: DominionNaturalityRightLaw owner a ma ms md mo mf ta ts td to tf
 domIncCoaHomEquivNaturalityRight source middle target first second value raw =
   let composite = composeStableAtlasTransversals second first
@@ -701,15 +736,21 @@ type DominionAdjunction owner a target ta ts td middleOwner b ma ms md mo mf to 
   , DominionNaturalityRightLaw owner a ma ms md mo mf ta ts td to tf
   )
 
+-- Instantiate the tuple constructor at independent types. The built-in
+-- dependent tuple refinements otherwise give the source and witness the
+-- same logical binder when instantiated at these higher-rank laws.
+packAdjunction :: left -> right -> naturalLeft -> naturalRight
+  -> (left, right, naturalLeft, naturalRight)
+packAdjunction left right naturalLeft naturalRight = (left, right, naturalLeft, naturalRight)
+
 -- ALIGN: DOMINC-NATIVE-ADJUNCTION.
 {-@ dominionAdjunction :: DominionAdjunction owner a target ta ts td middleOwner b ma ms md mo mf to tf @-}
 dominionAdjunction :: DominionAdjunction owner a target ta ts td middleOwner b ma ms md mo mf to tf
-dominionAdjunction =
-  ( domIncCoaHomEquivLeftInverse
-  , domIncCoaHomEquivRightInverse
-  , domIncCoaHomEquivNaturalityLeft
-  , domIncCoaHomEquivNaturalityRight
-  )
+dominionAdjunction = packAdjunction
+  domIncCoaHomEquivLeftInverse
+  domIncCoaHomEquivRightInverse
+  domIncCoaHomEquivNaturalityLeft
+  domIncCoaHomEquivNaturalityRight
 
 -- ALIGN: DOMINC-NATIVE-LEMMA.
 {-@ dominionLemma :: DominionAdjunction owner a target ta ts td middleOwner b ma ms md mo mf to tf @-}

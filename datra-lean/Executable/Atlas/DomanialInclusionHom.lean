@@ -333,6 +333,18 @@ theorem domIncToCoa_scoped (owner : DominionAtlas A) (arrow : Hom owner target) 
     rw [← packet.lookup]
     cases packet.value.preimage raw <;> rfl
 
+/-- Open the target witness after composing with the unit. The result
+retains both operations of the original insertion on its certified carrier. -/
+-- ALIGN: DOMINC-HOM-AT-OWNER.
+theorem homAtOwner (owner : DominionAtlas A) (arrow : Hom owner target)
+    {actual : Atlas.NativeCoalitionSyntax.Allocation}
+    (index : (⟨Owner, target⟩ : Atlas.NativeCoalitionSyntax.Allocation) = actual) :
+    HEq ((domIncToCoa owner arrow).restrictRange Valid (domIncToCoa_valid owner arrow))
+      (((unit owner).restrictRange Valid (unit_valid owner)).comp
+        (Atlas.NativeCoalitionSyntax.stableCoalitionMapFor index arrow).value) := by
+  cases index
+  exact heq_of_eq (domIncToCoa_scoped owner arrow)
+
 /-- The public forward result satisfies both parts of DomanialTarget
 at the specified witness, for arbitrary composites as well as primitives. -/
 theorem domIncToCoa_target (owner : DominionAtlas A) (arrow : Hom owner target)

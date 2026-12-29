@@ -1,4 +1,5 @@
 import Executable.Atlas.CoalitionFunctor
+import Executable.Atlas.WitnessProjection
 import Executable.DomanialInsertion.Associativity
 
 namespace Datra.Executable.Atlas.NativeCoalitionSyntax
@@ -86,6 +87,27 @@ def stableCoalitionInsertionData (arrow : Syntax X Y) : ScopedInsertionData X Y 
   lookup := hom_preimage arrow
   forward := hom_forward_code arrow
   inverse := hom_inverse_code arrow
+
+/-- Open the witness's target index once. The action still belongs to the
+original arrow and its inverse still accepts every raw record. -/
+-- ALIGN: DOMINC-STABLE-MAP-FOR.
+def stableCoalitionMapFor {actual : Allocation} (index : Y = actual)
+    (arrow : Syntax X Y) : ScopedInsertionData X actual :=
+  index ▸ stableCoalitionInsertionData arrow
+
+/-- The index change preserves the whole lookup function, including failures
+and successful off-image lookups. There is no validity premise on the input. -/
+-- ALIGN: DOMINC-WITNESS-INVERSE-OBSERVATION.
+theorem witnessInverseObservation {actual : Allocation} (witness : AtlasWitness)
+    (same : atlasOwner actual.2.toAtlas = atlasWitnessOwner witness)
+    (stored requested : Y = actual)
+    (arrow : Syntax X Y) :
+    HEq (projectAtlasWitnessWithIndex witness
+      (fun _ _ _ => (stableCoalitionMapFor stored arrow).raw)) (inverse arrow).rawLookup.callback := by
+  rw [projectAtlasWitnessWithEqualityAt witness stored requested
+    (fun index _ _ => (stableCoalitionMapFor index arrow).raw) actual.2.toAtlas same]
+  cases requested
+  rfl
 
 namespace ScopedInsertionData
 

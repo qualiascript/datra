@@ -11125,6 +11125,27 @@
       "lean_declaration": "powerOrdinal"
     },
     {
+      "id": "DOMINC-STABLE-MAP-FOR",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "stableCoalitionMapFor",
+      "lean_namespace": "Datra.Executable.Atlas.NativeCoalitionSyntax",
+      "lean_declaration": "stableCoalitionMapFor"
+    },
+    {
+      "id": "DOMINC-WITNESS-INVERSE-OBSERVATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "witnessInverseObservation",
+      "lean_namespace": "Datra.Executable.Atlas.NativeCoalitionSyntax",
+      "lean_declaration": "witnessInverseObservation"
+    },
+    {
+      "id": "DOMINC-HOM-AT-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
+      "haskell_declaration": "homAtOwner",
+      "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
+      "lean_declaration": "homAtOwner"
+    },
+    {
       "id": "DOMINC-HOM-RAW-PREIMAGE",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
       "haskell_declaration": "domIncToCoaPreimage",
@@ -13315,9 +13336,11 @@
       ],
       "refinements": [
         "stableCoalitionMapFor",
+        "witnessInverseObservation",
         "homAtOwner",
         "domIncToCoa",
         "domIncToCoaAt",
+        "domIncToCoaImageAt",
         "domIncToCoaImage",
         "atOwner",
         "domIncToCoaPreimage",
@@ -17719,7 +17742,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/Atlas/Witness/Projection.hs",
       "module": "Atlas.Witness.Projection",
       "lean_target": "Datra.Executable",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [

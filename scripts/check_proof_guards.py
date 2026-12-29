@@ -5470,6 +5470,20 @@ observedOwnerAgreement = atlasWitnessOwnerAgrees
 observedOwner :: AtlasWitness object -> AtlasOwner
 observedOwner witness = withAtlasWitness witness (\AtlasObjectEquality owner -> atlasOwner owner)
 
+{-@ observedReopened :: witness:AtlasWitnessData object a s d
+      -> {result:AtlasWitnessData object a s d | result == witness} @-}
+observedReopened :: AtlasWitnessData object a s d -> AtlasWitnessData object a s d
+observedReopened witness = withAtlasWitnessData witness $ \equality owner ->
+  let rebuilt = atlasWitnessFor equality owner
+  in atlasWitnessOwnersEqual witness rebuilt `seq` rebuilt
+
+{-@ observedRawNormalization :: witness:AtlasWitnessData object a s d
+      -> source:PageElement s cell
+      -> {normalizeAtlasWitnessElement witness (normalizeAtlasWitnessElement witness source)
+           == normalizeAtlasWitnessElement witness source} @-}
+observedRawNormalization :: AtlasWitnessData object a s d -> PageElement s cell -> ()
+observedRawNormalization = atlasWitnessNormalizeValid
+
 {-@ observedWitness :: owner:Atlas a s d o f
       -> {witness:AtlasWitnessData (AtlasObject a s d) a s d | atlasWitnessOwner witness == atlasOwner owner} @-}
 observedWitness :: Atlas a s d o f -> AtlasWitnessData (AtlasObject a s d) a s d
@@ -5498,6 +5512,13 @@ observedNormalized witness source =
   atlasWitnessNormalizeValid witness source `seq` normalizeAtlasWitnessElement witness source
 """
 ATLAS_WITNESS_PUBLIC_GUARDS = {
+    "atlas witness reopening retains the whole witness": public_observation_guard(
+        ATLAS_WITNESS_PUBLIC_SOURCE, "observedReopened", "result == witness", "result /= witness"),
+    "atlas witness reopening cannot prove false": public_observation_guard(
+        ATLAS_WITNESS_PUBLIC_SOURCE, "observedReopened", "result == witness", "False"),
+    "atlas witness normalization is idempotent even without validity": public_observation_guard(
+        ATLAS_WITNESS_PUBLIC_SOURCE, "observedRawNormalization",
+        "== normalizeAtlasWitnessElement witness source", "/= normalizeAtlasWitnessElement witness source"),
     "atlas witness indexed construction does not substitute owners": r"""
 {-@ proofGuard :: first:Atlas a s d o f -> second:Atlas a s d o f
       -> {witness:AtlasWitness (AtlasObject a s d) | atlasWitnessOwner witness == atlasOwner first} @-}
