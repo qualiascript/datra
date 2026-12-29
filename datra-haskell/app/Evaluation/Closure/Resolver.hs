@@ -16,7 +16,8 @@ import DatraTypes
   ( EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue)
   , IdentityFork ((:&))
   , InterpretingError
-  , PreparedDependentSlot (preparedDependentSlotTarget)
+  , PreparedDependentSlot
+  , preparedDependentSlotTarget
   , forkIdentities
   , isBlockCaptureTarget
   , optionalUnderlying

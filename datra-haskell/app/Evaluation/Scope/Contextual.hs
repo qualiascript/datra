@@ -88,14 +88,8 @@ evaluateContextualBinding ContextualPrivate chain = Right (contextualFunction ch
 -- and depth @n@ indexes the chain directly.
 contextualFunction :: ContextualChain -> InterpretedValue
 contextualFunction chain =
-  makeFunctionValue (EvaluatedFunction
-    domain
-    anyTypeValue
-    Nothing
-    (Just prepare')
-    (CallableFunction opaqueFunctionBodyIdentity [] invoke False)
-    Nothing
-    Nothing)
+  makeCallableFunctionValue domain anyTypeValue (Just prepare')
+    opaqueFunctionBodyIdentity [] invoke False Nothing Nothing
   where
     maxDepth = fromIntegral (length (NonEmpty.tail chain))
     domain = either (const anyTypeValue) id (valuedNaturalRangeValue 0 maxDepth)

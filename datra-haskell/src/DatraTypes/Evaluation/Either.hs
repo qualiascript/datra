@@ -5,7 +5,6 @@ module Evaluation.Either
   ( DisjointnessDecision (..)
   , decideFederationDisjointness
   , makeEitherValue
-  , makeEitherValueWithSemantics
   , makeDistinctUnion
   , argumentAlternatives
   ) where
@@ -84,30 +83,13 @@ makeEitherValue
   :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-makeEitherValue = makeEitherWith Nothing
-
--- | Construct a disjoint union with explicit semantic identity (e.g.
--- 'IntegerLimitRangeSemantics' for finite-to-infinity integer ranges),
--- avoiding post-hoc 'ValueSemantics' mutation.
-makeEitherValueWithSemantics
-  :: ValueSemantics
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-makeEitherValueWithSemantics semantics = makeEitherWith (Just semantics)
-
-makeEitherWith
-  :: Maybe ValueSemantics
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-makeEitherWith mSemantics left right =
+makeEitherValue left right =
   case filter (not . isNever) (NonEmpty.toList members) of
     [] -> Right neverValue
     first : remaining ->
       let retained = first :| remaining
       in if alternativesArePairwiseDistinct (NonEmpty.toList retained)
-          then Right (buildEitherWith mSemantics retained)
+          then Right (buildEither retained)
           else Left EitherAlternativesNotDistinct
   where
     isNever value = case exactValueForm value of
@@ -589,10 +571,10 @@ eitherMembers value =
         <> eitherMembers (evaluatedEitherRight alternatives)
     _ -> value :| []
 
-buildEitherWith :: Maybe ValueSemantics -> NonEmpty InterpretedValue -> InterpretedValue
-buildEitherWith _ (member :| []) = member
-buildEitherWith mSemantics (member :| next : remaining) =
-  rawEitherWith mSemantics member (buildEitherWith Nothing (next :| remaining))
+buildEither :: NonEmpty InterpretedValue -> InterpretedValue
+buildEither (member :| []) = member
+buildEither (member :| next : remaining) =
+  rawEither member (buildEither (next :| remaining))
 
 -- | Union while collapsing provably identical alternatives; distinct
 -- alternatives remain subject to 'makeEitherValue' disjointness checks.
@@ -606,8 +588,8 @@ makeDistinctUnion values =
 argumentAlternatives :: InterpretedValue -> [InterpretedValue]
 argumentAlternatives = NonEmpty.toList . eitherMembers
 
-rawEitherWith :: Maybe ValueSemantics -> InterpretedValue -> InterpretedValue -> InterpretedValue
-rawEitherWith mSemantics left right =
+rawEither :: InterpretedValue -> InterpretedValue -> InterpretedValue
+rawEither left right =
   maybe base (`withDependentDeclarationFamily` base) family
   where
     alternatives = EvaluatedEither left right
@@ -615,7 +597,6 @@ rawEitherWith mSemantics left right =
       [ interpretedDependentDeclarationFamily left
       , interpretedDependentDeclarationFamily right
       ]
-    semantics = maybe (EitherSemantics (interpretedSemantics left) (interpretedSemantics right)) id mSemantics
     base =
       makeFederationMapValue
         (EitherForm alternatives)
@@ -627,4 +608,4 @@ rawEitherWith mSemantics left right =
           (interpretedValueInhabitation right))
         DefinedInterpretedMapLength
         NoOrderedView
-        semantics
+        (EitherSemantics (interpretedSemantics left) (interpretedSemantics right))

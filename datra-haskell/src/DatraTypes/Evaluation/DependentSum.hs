@@ -49,6 +49,19 @@ isNaturalIndex value = case exactValueForm value of
     isNaturalFormulationLevel (fst (explicitOrdinal explicitValue))
   _ -> False
 
+-- | Extract the underlying ordered map carrier for collection validation
+-- (covering sequence/map forms and attached coalized map views, never
+-- 'NothingForm' or scalar/range/declaration values).
+collectionMapSource :: InterpretedValue -> Maybe InterpretedValue
+collectionMapSource value = case valueFederationForm value of
+  SequentialMapForm {} -> Just value
+  ExpansionMapForm {} -> Just value
+  ConcatenatedMapForm {} -> Just value
+  ArgumentativeMapForm {} -> Just value
+  MapForm {} -> Just value
+  CoalizationForm {} -> Just value
+  _ -> coalizedMapOrdinalValue <$> interpretedCoalizedMapView value
+
 -- | Shared recursive collection builder tying the static @omega@-indexed
 -- target and index projection for both 'listTypeValue' and 'streamTypeValue'.
 makeCollectionDependentSum
@@ -81,13 +94,11 @@ listTypeValue elementType =
             (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
         Just DecisionRefuted ->
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-        Nothing
-          | isMapValue source -> validateMembers source
-          | otherwise -> case interpretedCoalizedMapView source of
-              Just view -> validateMembers (coalizedMapOrdinalValue view)
-              -- Atlas normalization erases a singleton sequence, so @T; ()@ is
-              -- represented by the element itself.
-              Nothing -> () <$ specifyDependentSumElement source elementType
+        Nothing -> case collectionMapSource source of
+          Just mapSource -> validateMembers mapSource
+          -- Atlas normalization erases a singleton sequence, so @T; ()@ is
+          -- represented by the element itself.
+          Nothing -> () <$ specifyDependentSumElement source elementType
       pure source
     validateMembers source = do
       count <- maybe
@@ -105,31 +116,25 @@ streamTypeValue :: InterpretedValue -> InterpretedValue
 streamTypeValue elementType =
   makeCollectionDependentSum makeStreamDependentSumValue elementType validate
   where
-    validate source
-      | isMapValue sourceView
-      , interpretedMapFinalOrderType sourceMap == omega =
-          Right (withCoalizedMapView checkedView source)
-      | otherwise =
-          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-      where
-        sourceView
-          | isMapValue source = source
-          | otherwise = maybe source coalizedMapOrdinalValue
-              (interpretedCoalizedMapView source)
-        sourceMap = interpretedMap sourceView
-        checkedMap = makeCheckedLazyMapValue omega $ \position -> do
-          selected <- interpretedMapValueAtChecked sourceMap position
-          traverse
-            (\member -> member <$ specifyDependentSumElement member elementType)
-            selected
-        checkedView = case interpretedDependentDeclarationFamily sourceView of
-          Just sourceFamily ->
-            withDependentDeclarationFamily
-              (mapDependentDeclarationFamily
-                (\(NamedMember k v) -> NamedMember k <$> specifyDependentSumElement v elementType)
-                sourceFamily)
-              checkedMap
-          Nothing -> checkedMap
+    validate source = case collectionMapSource source of
+      Just sourceView
+        | let sourceMap = interpretedMap sourceView
+        , interpretedMapFinalOrderType sourceMap == omega ->
+            let checkedMap = makeCheckedLazyMapValue omega $ \position -> do
+                  selected <- interpretedMapValueAtChecked sourceMap position
+                  traverse
+                    (\member -> member <$ specifyDependentSumElement member elementType)
+                    selected
+                checkedView = case interpretedDependentDeclarationFamily sourceView of
+                  Just sourceFamily ->
+                    withDependentDeclarationFamily
+                      (mapDependentDeclarationFamily
+                        (\(NamedMember k v) -> NamedMember k <$> specifyDependentSumElement v elementType)
+                        sourceFamily)
+                      checkedMap
+                  Nothing -> checkedMap
+            in Right (withCoalizedMapView checkedView source)
+      _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 -- | Recursive homogeneous collections retain each original value after type
 -- checking. Declaration values additionally have an ordinary structural map

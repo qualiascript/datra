@@ -123,9 +123,7 @@ evaluateFunctionType protection written signature attachBlock = do
         (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
         pure (PreparedFunctionArgument argument prepared (MatchedArgumentBindings [] bindings) Nothing)
   runProtected2 protection input output $ \actualInput actualOutput ->
-    pure (makeFunctionValue
-      (EvaluatedFunction actualInput actualOutput Nothing (Just prepare)
-        (FunctionSignature written attachBlock) Nothing Nothing))
+    pure (makeFunctionSignatureValue actualInput actualOutput prepare written attachBlock)
 
 createFunctionWithEvaluatedTypes
   :: (Scope -> String -> Either InterpretingError (Maybe ScopedDependentDeclaration))
@@ -237,9 +235,6 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
           } of
         Right (Just (closedBody, evalInputs)) -> (closedBody, evalInputs)
         _ -> (opaqueFunctionBodyIdentity, [])
-      implementation = EvaluatedFunction input output Nothing (Just prepare)
-        (CallableFunction bodyIdentity retainedInputs invokeFn False) Nothing Nothing
-      functionValue = makeFunctionValue implementation
       validateExistentialPackage source = do
         rows <- argumentRows source
         tryPackageRows source Nothing (indexedEvaluationIdentities existentialId rows)
@@ -264,14 +259,8 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
         let fibreSource = makeFlatAtlasMap fibreMembers
         _ <- specifyValues fibreSource fibre
         pure source
-      existentialFunction
-        | any
-            ((== GenericSum)
-              . genericArgumentPolarity
-              . genericBinderArgument)
-            generics =
-            attachExistentialDependentSum input validateExistentialPackage functionValue
-        | otherwise = functionValue
+      hasExistentialGenerics =
+        any ((== GenericSum) . genericArgumentPolarity . genericBinderArgument) generics
   reservationTarget <- case genericFamilyEnvelope generics result of
     Nothing -> pure Nothing
     Just envelopeResult ->
@@ -285,13 +274,16 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
             Right (bodyScope, value, _) ->
               either (const Nothing) Just
                 (authorizeProtectedValue (scopeActivation bodyScope) value)
-  let reservedFunction = maybe existentialFunction
-        (`withDependentSumReservationTarget` existentialFunction)
-        reservationTarget
+  let existentialSum
+        | hasExistentialGenerics =
+            Just (makeExistentialDependentSum input validateExistentialPackage reservationTarget)
+        | otherwise = Nothing
+      baseFunction = makeCallableFunctionValue input output (Just prepare)
+        bodyIdentity retainedInputs invokeFn False existentialSum Nothing
   coalizedMapView <- withEvalIdentity coalizedId $
     genericFunctionCoalizedMapView generics prepareWith invokeFn
-  let projectedFunction = maybe reservedFunction
-        (`withCoalizedMapView` reservedFunction) coalizedMapView
+  let projectedFunction = maybe baseFunction
+        (`withCoalizedMapView` baseFunction) coalizedMapView
       inverseParameters =
         if all (isJust . ordinarySlotName) ordinarySlots
           then parameters
@@ -317,7 +309,7 @@ seedCallableValue
   -> InterpretedValue
   -> EvalM InterpretedValue
 seedCallableValue frameMode value
-  | Just body <- interpretedFunctionBody value = pure (makeFunctionValue body)
+  | Just bodyValue <- interpretedFunctionBodyValue value = pure bodyValue
   | Just block <- interpretedExpressionBlock value = do
       identity <- askIdentity
       captured <- askScope
@@ -336,9 +328,8 @@ seedCallableValue frameMode value
         val <- withFreshResolution $
           inEvalContext bodyValId bodyScope (evalExpression result)
         pure (EvaluatedFunctionInvocation (handoffScopeValue bodyScope val) Nothing))
-      pure (makeFunctionValue (EvaluatedFunction
-        anyTypeValue anyTypeValue Nothing (Just prepare)
-        (DeclarationTemplateCallable Nothing (\i a p -> invoke (i, a, p))) Nothing Nothing))
+      pure (makeTemplateCallableValue anyTypeValue anyTypeValue Nothing (Just prepare)
+        Nothing (\i a p -> invoke (i, a, p)) Nothing)
   | otherwise = pure value
 
 enterFunctionBlockSeed :: EvaluationIdentity -> ScopeActivation -> Scope -> Scope
@@ -355,35 +346,13 @@ applyFunction
       (InterpretedValue, Maybe InterpretedValue)
 applyFunction _identity _activation callable input
   | Just sig <- interpretedFunction callable
-  , FunctionSignature _ (Just attach) <- functionKind sig
+  , Just attach <- functionSignatureAttach sig
   , Just block <- interpretedExpressionBlock input = do
       attached <- attach block
       pure (attached, Just callable)
   | Just sig <- interpretedFunction callable
-  , FunctionSignature _ Nothing <- functionKind sig
-  , Just body <- interpretedFunctionBody input
-  , PrimitiveFunctionBody bodyId bodyInvoke <- functionKind body =
-      let composedPrepare = case (functionPrepare sig, functionPrepare body) of
-            (Just prepSig, Just prepBody) -> Just $ \arg -> do
-              sigArg <- prepSig arg
-              bodyArg <- prepBody (functionPreparedArgument sigArg)
-              pure sigArg
-                { functionPreparedArgument = functionPreparedArgument bodyArg
-                , functionPreparedBindings =
-                    functionPreparedBindings sigArg <> functionPreparedBindings bodyArg
-                }
-            (Just prepSig, Nothing) -> Just prepSig
-            (Nothing, prepBody) -> prepBody
-          combined = makeFunctionValue EvaluatedFunction
-            { functionDomain = functionDomain sig
-            , functionCodomain = functionCodomain sig
-            , functionSyntax = functionSyntax sig
-            , functionPrepare = composedPrepare
-            , functionKind = CallableFunction bodyId [] bodyInvoke True
-            , functionDependentSum = maybe (functionDependentSum sig) Just (functionDependentSum body)
-            , functionInverse = interpretedFunctionInverse input
-            }
-      in Right (combined, Just callable)
+  , Just combined <- attachPrimitiveBodyToSignature sig input =
+      Right (combined, Just callable)
 applyFunction identity activation callable input =
   case selectFunctionCandidate preparations of
     Right (function, preparedCall)

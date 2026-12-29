@@ -255,7 +255,7 @@ genericFunctionCoalizedMapView generics prepare invoke = do
         case interpretedDependentDeclarationFamily bound of
           Just sourceFamily
             | isJust (dependentDeclarationFamilyEnumeration sourceFamily) ->
-                let mappedFamily = mapDependentDeclarationFamily
+                let mappedFamily = filterMapDependentDeclarationFamily
                       (mapNamedMember nextId selected binder remaining bound)
                       sourceFamily
                 in coalizeDependentDeclarationFamily mappedFamily

@@ -25,7 +25,8 @@ import DatraLanguage.AST (Expression)
 import DatraLanguage.AST.Surface (isTerminatedSequence)
 import DatraTypes
   ( InterpretedValue
-  , PreparedDependentSlot (preparedDependentSlotTarget)
+  , PreparedDependentSlot
+  , preparedDependentSlotTarget
   , isBlockCaptureTarget
   )
 import DatraTypes.Scope (Scope)

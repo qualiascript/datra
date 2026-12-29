@@ -67,6 +67,22 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
   where
     headId :& bodyId :& valueId :& _ = forkIdentities identity
 
+    withDeclarationRules
+      :: Expression
+      -> InterpretedValue
+      -> InterpretedValue
+      -> Expression
+      -> InterpretedValue
+      -> (DeclarationHeadRule -> DeclarationBodyRule -> EvalM InterpretedValue)
+      -> EvalM InterpretedValue
+    withDeclarationRules headExpr actualHead counterpart bodyExpr actualBody finish = do
+      mHead <- buildHeadRule headExpr actualHead counterpart
+      case mHead of
+        Nothing -> pure neverValue
+        Just (headBinding, headRule) -> do
+          bodyRule <- buildBodyRule bodyExpr actualBody headBinding
+          finish headRule bodyRule
+
     evaluateTwoPart requireNonSingleton headExpr rhsExpr = do
       (rawHead, rawRhs) <- tieEvalKnot2
         (\rhs -> evaluateInIt headId rhs headExpr)
@@ -75,12 +91,8 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
         if requireNonSingleton
           then liftEitherEval (requireNonSingletonTypeAnnotation actualRhs)
           else pure ()
-        mHead <- buildHeadRule headExpr actualHead actualRhs
-        case mHead of
-          Nothing -> pure neverValue
-          Just (headBinding, headRule) -> do
-            bodyRule <- buildBodyRule rhsExpr actualRhs headBinding
-            pure (makeDependentDeclarationValue headRule bodyRule)
+        withDeclarationRules headExpr actualHead actualRhs rhsExpr actualRhs $ \headRule bodyRule ->
+          pure (makeDependentDeclarationValue headRule bodyRule)
 
     evaluateThreePart headExpr annotationExpr valueExpr = do
       scope <- askScope
@@ -97,19 +109,15 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
       runProtectedOperationM [rawHead, rawAnn, rawVal] $ \actuals -> case actuals of
         [actualHead, actualAnn, actualVal] -> do
           liftEitherEval (requireNonSingletonTypeAnnotation actualAnn)
-          mHead <- buildHeadRule headExpr actualHead actualVal
-          case mHead of
-            Nothing -> pure neverValue
-            Just (headBinding, headRule) -> do
-              bodyRule <- buildBodyRule annotationExpr actualAnn headBinding
-              let targetDecl = makeDependentDeclarationValue headRule bodyRule
-              specifiedVal <- case specifyProtectedValues scope actualVal actualAnn of
-                Right spec -> pure spec
-                Left _ -> liftEitherEval $
-                  specifyProtectedValues scope
-                    (makeDependentDeclarationValue headRule (constantBodyRule actualVal))
-                    targetDecl
-              pure (makeAssignedDeclarationValue headRule bodyRule actualVal specifiedVal)
+          withDeclarationRules headExpr actualHead actualVal annotationExpr actualAnn $ \headRule bodyRule -> do
+            let targetDecl = makeDependentDeclarationValue headRule bodyRule
+            specifiedVal <- case specifyProtectedValues scope actualVal actualAnn of
+              Right spec -> pure spec
+              Left _ -> liftEitherEval $
+                specifyProtectedValues scope
+                  (makeDependentDeclarationValue headRule (constantBodyRule actualVal))
+                  targetDecl
+            pure (makeAssignedDeclarationValue headRule bodyRule actualVal specifiedVal)
         _ -> throwEval OperationHasNoEffect
 
     closeRule :: Expression -> EvalM EvaluatedExpressionBlock

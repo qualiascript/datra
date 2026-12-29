@@ -50,8 +50,11 @@ module DatraTypes
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
   , FunctionInvoker
-  , FunctionKind (..)
-  , EvaluatedFunction (..)
+  , EvaluatedFunction
+  , functionDomain
+  , functionCodomain
+  , functionSyntax
+  , functionPrepare
   , functionIsValue
   , functionIsSignature
   , functionInvoker
@@ -60,13 +63,17 @@ module DatraTypes
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureExpression
+  , functionSignatureAttach
   , CompiledTemplateResult
   , NonEmptyStringLang
   , NativeDeclarationHook (..)
   , functionSyntaxEquivalent
-  , makeFunctionValue
+  , makeFunctionSignatureValue
+  , makeCallableFunctionValue
+  , makeTemplateCallableValue
+  , attachPrimitiveBodyToSignature
   , withFunctionSyntax
-  , interpretedFunctionBody
+  , interpretedFunctionBodyValue
   , ExpressionBlock
   , makeExpressionBlock
   , expressionBlockCapturedDeclarations
@@ -108,21 +115,19 @@ module DatraTypes
   , makeWithExpression
   , withExpressionOperands
   , withExpressionBody
-  , attachExistentialDependentSum
+  , EvaluatedDependentSum
+  , makeExistentialDependentSum
   , dependentSumView
   , dependentSumElementType
   , orderedAtlasMapView
-  , CoalizedMapView (..)
+  , CoalizedMapView
   , withCoalizedMapView
   , interpretedCoalizedMapView
   , OrdinalFamily (..)
   , OrdinalIndexedFamily
-  , OrdinalIndexedProductFamily
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
   , ordinalIndexedProductOfFamilies
-  , withDependentSumAccess
-  , withDependentSumReservationTarget
   , makeLazyMapValue
   , makeCheckedLazyMapValue
   , coalizeValue
@@ -138,8 +143,6 @@ module DatraTypes
   , ordinalTypeValue
   , rangeTypeValue
   , valuedRangeTypeValue
-  , functionSignature
-  , callableFunction
   , interpretedFunction
   , InterpretedValue
   , ValuePresentation (..)
@@ -172,7 +175,11 @@ module DatraTypes
   , InterpretedValueKind (..)
   , InterpretedMap
   , NamedMember (..)
-  , PreparedDependentSlot (..)
+  , PreparedDependentSlot
+  , preparedDependentSlotHead
+  , preparedDependentSlotBinding
+  , preparedDependentSlotTarget
+  , preparedDependentSlotPositionalDomain
   , preparedDependentSlotName
   , preparedDependentSlotOptional
   , PreparedDependentDeclaration (..)
@@ -190,7 +197,7 @@ module DatraTypes
   , FunctionInverseProof (..)
   , ValueImageDescriptor (..)
   , DeclarationValueImage (..)
-  , DeclarationCanonicalEvidence (..)
+  , DeclarationCanonicalEvidence
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
@@ -250,6 +257,7 @@ module DatraTypes
   , singletonNamedNamespace
   , namedNamespaceFromSelector
   , mapNamedNamespace
+  , filterMapNamedNamespace
   , selectNamedNamespaceMember
   , namedNamespaceIsEmpty
   , langFiniteKeysOverlapping
@@ -273,6 +281,7 @@ module DatraTypes
   , dependentDeclarationFamilyNamespace
   , dependentDeclarationFamilyEnumeration
   , mapDependentDeclarationFamily
+  , filterMapDependentDeclarationFamily
   , appendDependentDeclarationFamilies
   , unionDependentDeclarationFamilies
   , coalizeDependentDeclarationFamily
@@ -464,6 +473,9 @@ module DatraTypes
   , specifyValues
   , specifyDependentSumElement
   , contextuallySpecifyValues
+  , contextualSpecificationValue
+  , identifierGivenValue
+  , identifierIntermediateValue
   , interpretedValueKind
   , interpretedStringTemplate
   , interpretedDependentDeclarationFamily
@@ -475,10 +487,6 @@ module DatraTypes
   , valuesProveEqual
   , decideValueEquality
   , interpretedExplicitOrdinal
-  , interpretedSpecificationSourceValue
-  , interpretedSpecificationValues
-  , interpretedFederationSpecificationBranches
-  , interpretedFederationSpecificationSourceValue
   , interpretedInteger
   , interpretedFormulationLevel
   , interpretedRangeDescription
@@ -532,6 +540,11 @@ import Evaluation.Boolean
   , subfederationValues
   , makeBoolean
   , makeBooleanType
+  )
+import Evaluation.DependentSum
+  ( listTypeValue
+  , specifyDependentSumElement
+  , streamTypeValue
   )
 import Evaluation.Either
   ( DisjointnessDecision (..)
@@ -726,13 +739,10 @@ import Evaluation.Range
   )
 import Evaluation.LimitRange
   ( IntegerRangeKind (..)
-  , IntegerRangeEndpoint (..)
-  , RangeDirection (..)
-  , RangeTarget (..)
-  , integerLimitRangeValue
-  , integerLimitRangeForTarget
-  , recoverIntegerLimitRange
+  , RangeDirectionTokens (..)
   , integerLimitRangeIsSubfederationOf
+  , integerLimitRangeValue
+  , integerRangeFunctionBody
   )
 import Evaluation.Length (mapLengthValue)
 import Evaluation.Identifier
@@ -788,15 +798,17 @@ import Evaluation.Identifier
 import Evaluation.OrdinalIndexedFamily
   ( OrdinalFamily (..)
   , OrdinalIndexedFamily
-  , OrdinalIndexedProductFamily
   , ordinalIndexedValueFamily
   , ordinalIndexedProductFamily
   , ordinalIndexedProductOfFamilies
   )
 import Evaluation.Specification
-  ( contextuallySpecifyValues
-  , validateFunctionInput
+  ( contextualSpecificationValue
+  , contextuallySpecifyValues
+  , identifierGivenValue
+  , identifierIntermediateValue
   , specifyValues
+  , validateFunctionInput
   )
 import Evaluation.Specification.Subfederation
   ( decideValueSubfederation
@@ -820,8 +832,7 @@ import Evaluation.Value
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
   , FunctionInvoker
-  , FunctionKind (..)
-  , EvaluatedFunction (..)
+  , EvaluatedFunction (functionDomain, functionCodomain, functionSyntax, functionPrepare)
   , functionIsValue
   , functionIsSignature
   , functionInvoker
@@ -830,14 +841,17 @@ import Evaluation.Value
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureExpression
+  , functionSignatureAttach
   , CompiledTemplateResult
   , NonEmptyStringLang
   , EvaluatedFunctionInvocation (..)
   , functionSyntaxEquivalent
-  , makeFunctionValue
+  , makeFunctionSignatureValue
+  , makeCallableFunctionValue
+  , makeTemplateCallableValue
+  , attachPrimitiveBodyToSignature
   , withFunctionSyntax
-  , makePrimitiveFunctionBody
-  , interpretedFunctionBody
+  , interpretedFunctionBodyValue
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
   , EvaluatedExpressionBlockClosure
@@ -865,17 +879,14 @@ import Evaluation.Value
   , makeDeclarationExpressionValue
   , declarationExpressionTypeValue
   , interpretedDeclarationExpression
-  , makeListDependentSumValue
-  , makeStreamDependentSumValue
-  , attachExistentialDependentSum
+  , EvaluatedDependentSum
+  , makeExistentialDependentSum
   , dependentSumView
   , dependentSumElementType
   , orderedAtlasMapView
-  , CoalizedMapView (..)
+  , CoalizedMapView
   , withCoalizedMapView
   , interpretedCoalizedMapView
-  , withDependentSumAccess
-  , withDependentSumReservationTarget
   , decideClosedPublicResultContract
   , makeLazyMapValue
   , makeCheckedLazyMapValue
@@ -884,11 +895,8 @@ import Evaluation.Value
   , isFunctionFamily
   , anyTypeValue
   , ordinalTypeValue
-  , rangePrimitiveTypeValue
   , rangeTypeValue
   , valuedRangeTypeValue
-  , functionSignature
-  , callableFunction
   , interpretedFunction
   , DeclarationHeadRule
   , DeclarationBodyRule
@@ -897,7 +905,12 @@ import Evaluation.Value
   , InterpretedValue
   , ValuePresentation (..)
   , NamedMember (..)
-  , PreparedDependentSlot (..)
+  , PreparedDependentSlot
+      ( preparedDependentSlotHead
+      , preparedDependentSlotBinding
+      , preparedDependentSlotTarget
+      , preparedDependentSlotPositionalDomain
+      )
   , preparedDependentSlotName
   , preparedDependentSlotOptional
   , PreparedDependentDeclaration (..)
@@ -915,7 +928,7 @@ import Evaluation.Value
   , FunctionInverseProof (..)
   , ValueImageDescriptor (..)
   , DeclarationValueImage (..)
-  , DeclarationCanonicalEvidence (..)
+  , DeclarationCanonicalEvidence
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
@@ -952,12 +965,7 @@ import Evaluation.Value
   , withFunctionInverse
   , withCanonicalValueWitness
   , interpretedDependentDeclarationFamily
-  , withSpecificationTargetEvidence
   , interpretedExplicitOrdinal
-  , interpretedSpecificationSourceValue
-  , interpretedSpecificationValues
-  , interpretedFederationSpecificationBranches
-  , interpretedFederationSpecificationSourceValue
   , interpretedInteger
   , interpretedFormulationLevel
   , interpretedMap
@@ -989,12 +997,6 @@ import Evaluation.Value
   , interpretedStringTemplate
   )
 import Numeric.Natural (Natural)
-import DatraOrdinal
-  ( finiteOrdinal
-  , naturalAtOrdinal
-  , naturalsBelow
-  , omega
-  )
 
 naturalValue :: Natural -> InterpretedValue
 naturalValue = makeNatural
@@ -1035,164 +1037,6 @@ parseNaturalFunctionBody = Strings.parseNaturalFunctionBody <$> naturalTypeValue
 
 positiveInfinityValue :: InterpretedValue
 positiveInfinityValue = makeIntegerLimit PositiveInfinity
-
-data RangeDirectionTokens = RangeDirectionTokens
-  { rangeUpwardsDirection :: InterpretedValue
-  , rangeDownwardsDirection :: InterpretedValue
-  }
-
-integerRangeFunctionBody :: RangeDirectionTokens -> IntegerRangeKind -> InterpretedValue
-integerRangeFunctionBody tokens kind =
-  withFunctionInverse inverseProof
-    (makePrimitiveFunctionBody (IntegerRangeBody kind) applyRange)
-  where
-    applyRange argument = case extractRangeInputs argument of
-      Just (origin, second) ->
-        integerLimitRangeForTarget kind origin (classifyRangeTarget second)
-      Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-    extractRangeInputs value = case unpackPositionalArguments 2 value of
-      Just [origin, second] ->
-        Just (snd (suppliedArgumentValue origin), snd (suppliedArgumentValue second))
-      _ -> Nothing
-    classifyRangeTarget value
-      | valuesProveEqual value (rangeUpwardsDirection tokens) =
-          DirectionalRangeTarget RangeUpwards
-      | valuesProveEqual value (rangeDownwardsDirection tokens) =
-          DirectionalRangeTarget RangeDownwards
-      | otherwise = BoundedRangeTarget value
-    endpointValue (IntegerRangeBounded limit) = makeIntegerLimit limit
-    endpointValue (IntegerRangeDirectional RangeUpwards) = rangeUpwardsDirection tokens
-    endpointValue (IntegerRangeDirectional RangeDownwards) = rangeDownwardsDirection tokens
-    inverseProof = Right (FunctionInverseProved FunctionInverseEvidence
-      { inverseInsertionId = PrimitiveInsertionId (PrimitiveFunctionInsertionKey (IntegerRangeBody kind))
-      , inverseCodomain = rangePrimitiveTypeValue kind
-      , inverseRecoverInput = \probe -> case recoverIntegerLimitRange kind probe of
-          Nothing -> Right DecisionRefuted
-          Just (origin, endpoint) ->
-            Right (DecisionProved (packPositionalArguments [makeInteger origin, endpointValue endpoint]))
-      , inverseApplyInput = applyRange
-      })
-
--- | A semantic recursive-list fixed point. The language layer supplies the
--- canonical source of the evaluated @fun@ expression; this semantic helper
--- has no knowledge of surface binders or standard-library names.
-listTypeValue :: InterpretedValue -> InterpretedValue
-listTypeValue elementType = value
-  where
-    value = withDependentSumAccess project
-      (makeListDependentSumValue elementType staticTarget validate)
-    staticTarget = makeLazyMapValue omega (const (Just elementType))
-    project insertion =
-      case interpretedValueKind insertion of
-        NaturalValueKind -> Right elementType
-        _ -> Right value
-    validate source = do
-      case Strings.decideStringElementsIn decideValueSubfederation source elementType of
-        Just (DecisionProved ()) -> pure ()
-        Just DecisionUndecidable ->
-          Left (AtlasMapFederationOperationUndecidable
-            (NoAtlasMapFederationDecisionProcedure AtlasMapFederationSubfederation))
-        Just DecisionRefuted ->
-          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-        Nothing -> case interpretedValueKind source of
-          MapValueKind -> validateMembers source
-          _ -> case interpretedCoalizedMapView source of
-            Just view -> validateMembers (coalizedMapOrdinalValue view)
-            -- Atlas normalization erases a singleton sequence, so @T; ()@ is
-            -- represented by the element itself.  This is the one-element fibre
-            -- of the same recursive list, not a separate special case in source.
-            Nothing -> () <$ specifyDependentSumElement source elementType
-      pure source
-    validateMembers source = do
-      count <- maybe
-        (Left (FunctionEvaluationFailed
-          NoApplicableFunctionAlternative))
-        Right
-        (naturalAtOrdinal
-          (interpretedMapFinalOrderType (interpretedMap source)))
-      mapM_ (validateAt source) (naturalsBelow count)
-    validateAt source position = do
-      member <- requireArgumentPage (interpretedMap source) position
-      () <$ specifyDependentSumElement member elementType
-
--- | A semantic nonempty stream fixed point. Unlike a finite recursive list,
--- a stream has exactly the natural positions and validates each element only
--- when that position is demanded. This preserves type checking without
--- attempting to traverse an infinite source during specification.
-streamTypeValue :: InterpretedValue -> InterpretedValue
-streamTypeValue elementType = value
-  where
-    value = withDependentSumAccess project
-      (makeStreamDependentSumValue elementType staticTarget validate)
-    staticTarget = makeLazyMapValue omega (const (Just elementType))
-    project insertion =
-      case interpretedValueKind insertion of
-        NaturalValueKind -> Right elementType
-        _ -> Right value
-    validate source
-      | interpretedValueKind sourceView == MapValueKind
-      , interpretedMapFinalOrderType sourceMap == omega =
-          Right (withCoalizedMapView checkedView source)
-      | otherwise =
-          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-      where
-        sourceView
-          | interpretedValueKind source == MapValueKind = source
-          | otherwise = maybe source coalizedMapOrdinalValue
-              (interpretedCoalizedMapView source)
-        sourceMap = interpretedMap sourceView
-        checkedMap = makeCheckedLazyMapValue omega $ \position -> do
-          selected <- interpretedMapValueAtChecked sourceMap position
-          traverse
-            (\member -> member <$ specifyDependentSumElement member elementType)
-            selected
-        checkedView = case interpretedDependentDeclarationFamily sourceView of
-          Just sourceFamily ->
-            withDependentDeclarationFamily
-              (mapDependentDeclarationFamily
-                (\(NamedMember k v) -> Just . NamedMember k <$> specifyDependentSumElement v elementType)
-                sourceFamily)
-              checkedMap
-          Nothing -> checkedMap
-
--- | Recursive homogeneous collections retain each original value after type
--- checking. Identifier values additionally have an ordinary structural map
--- view containing their canonical name, payload, and transparent metadata;
--- use that existing view for tuple-shaped element schemas without replacing
--- the identifier value returned to Datra.
-specifyDependentSumElement
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-specifyDependentSumElement source target =
-  if interpretedValueKind source == DependentArgumentTypeValueKind
-    then do
-      sourceView <- structuralMapView source
-      let schema = argumentSchemaFromValue target
-      _ <- argumentSchemaValuesComplete schema sourceView
-      let evidenced = withSpecificationTargetEvidence target source
-      pure (case namedFields schema sourceView of
-        Just fields -> withDependentDeclarationFamily fields evidenced
-        Nothing -> evidenced)
-    else specifyValues source target
-  where
-    namedFields schema value = case map fst (argumentSchemaBindings schema) of
-      [] -> Nothing
-      names -> Just (indexedDeclarationFamily
-        [(binderNameDiagnosticLabel name, binderNameLanguage name) | name <- names]
-        (interpretedMapValueAtChecked (interpretedMap value) . finiteOrdinal))
-
-    structuralMapView value = do
-      count <- maybe
-        (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
-        Right
-        (naturalAtOrdinal orderType)
-      members <- traverse memberAt (naturalsBelow count)
-      pure (makeFlatAtlasMap members)
-      where
-        sourceMap = interpretedMap value
-        orderType = interpretedMapFinalOrderType sourceMap
-        memberAt = requireArgumentPage sourceMap
 
 formulationValue :: FormulationLevel -> InterpretedValue
 formulationValue = makeFormulation

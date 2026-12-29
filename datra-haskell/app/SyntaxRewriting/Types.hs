@@ -66,7 +66,8 @@ import DatraTypes
   , EvaluationIdentity
   , InterpretedValue
   , InterpretingError (UnknownIdentifier)
-  , PreparedDependentSlot (preparedDependentSlotTarget)
+  , PreparedDependentSlot
+  , preparedDependentSlotTarget
   , ValuePresentation
   )
 import DatraTypes.Scope (Scope)

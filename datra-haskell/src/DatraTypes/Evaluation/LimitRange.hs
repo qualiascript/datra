@@ -18,7 +18,7 @@ module Evaluation.LimitRange
 
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Construction (makeInteger)
-import Evaluation.Either (makeEitherValueWithSemantics)
+import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
   ( FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretingError (FunctionEvaluationFailed)
@@ -317,10 +317,7 @@ finiteStartRange kind start endpoint =
         ValuedIntegerRangeKind ->
           coalizeValue <$> concatenateValues finite (makeIntegerLimit limit)
         IntegerRangeKind ->
-          makeEitherValueWithSemantics
-            (IntegerLimitRangeSemantics start (IntegerRangeBounded limit))
-            finite
-            (makeIntegerLimit limit)
+          makeEitherValue finite (makeIntegerLimit limit)
     bounded origin target
       | origin >= 0 && target >= 0 =
           case kind of

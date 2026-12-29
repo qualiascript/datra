@@ -10,7 +10,6 @@ module Evaluation.Expression.Protected
   , runProtectedOperationM
   ) where
 
-import Control.Monad (foldM)
 import DatraTypes
 import DatraTypes.Evaluation (EvalM, askScope, captureEval, liftEitherEval)
 import DatraTypes.Scope (Scope, scopeActivation)
@@ -60,25 +59,6 @@ contextuallySpecify
   -> Either InterpretingError InterpretedValue
 contextuallySpecify source target =
   contextuallySpecifyValues source target >>= contextualSpecificationValue
-
-contextualSpecificationValue
-  :: InterpretedValue
-  -> Either InterpretingError InterpretedValue
-contextualSpecificationValue value =
-  case interpretedFederationSpecificationBranches value of
-    Just branches -> do
-      selected <- traverse contextualSpecificationValue branches
-      case selected of
-        first : rest -> do
-          materialized <- foldM eitherValue first rest
-          pure
-            (case interpretedFederationSpecificationSourceValue value of
-              Just source
-                | valuesProveEqual source materialized -> source
-              _ -> materialized)
-        [] -> Right value
-    Nothing -> maybe (Right value) contextualSpecificationValue
-      (interpretedSpecificationSourceValue value)
 
 checkedProtectedUnary
   :: ScopeActivation
@@ -162,29 +142,3 @@ identifierValueMismatch scope givenValueFor source target =
             (Right expected, Right given) -> Just (expected, given)
             _ -> Nothing
     _ -> Nothing
-
-identifierGivenValue
-  :: InterpretedValue
-  -> Maybe (NonEmptyStringLang, InterpretedValue)
-identifierGivenValue value =
-  case declarationSlotView value of
-    Just slot ->
-      Just
-        ( binderNameLanguage (namedSlotBinder (declSlotBinding slot))
-        , maybe (declSlotBody slot) id (declSlotAssigned slot)
-        )
-    Nothing -> case interpretedSpecificationValues value of
-      Just (source, _) -> identifierGivenValue source
-      Nothing -> evaluatedIdentifierNameAndUnderlying value
-
-identifierIntermediateValue
-  :: InterpretedValue
-  -> Maybe (NonEmptyStringLang, InterpretedValue)
-identifierIntermediateValue value =
-  case declarationSlotView value of
-    Just slot
-      | Just _ <- declSlotAssigned slot ->
-          Just (binderNameLanguage (namedSlotBinder (declSlotBinding slot)), declSlotBody slot)
-    _ -> case interpretedSpecificationValues value of
-      Just (_, intermediate) -> evaluatedIdentifierNameAndUnderlying intermediate
-      Nothing -> Nothing

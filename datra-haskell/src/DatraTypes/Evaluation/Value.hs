@@ -74,12 +74,12 @@ module Evaluation.Value
   , makeFunctionSignatureValue
   , makeCallableFunctionValue
   , makeTemplateCallableValue
-  , makeContextualFunctionValue
   , attachPrimitiveBodyToSignature
   , makeRefinedFunctionValue
   , withFunctionSyntax
   , makePrimitiveFunctionBody
   , interpretedFunctionBody
+  , interpretedFunctionBodyValue
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
   , EvaluatedExpressionBlockClosure
@@ -292,7 +292,6 @@ module Evaluation.Value
   , unwrapOptionalPresentPair
   , justUnderlying
   , optionalUnderlying
-  , isMapValue
   , withCanonicalValueWitness
   , interpretedValueKind
   , interpretedStringTemplate
@@ -820,15 +819,8 @@ makeFunctionSignatureValue
   -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
 makeFunctionSignatureValue domain codomain prepare written attachBlock =
-  makeFunctionValue EvaluatedFunction
-    { functionDomain = domain
-    , functionCodomain = codomain
-    , functionSyntax = Nothing
-    , functionPrepare = Just prepare
-    , functionKind = FunctionSignature written attachBlock
-    , functionDependentSum = Nothing
-    , functionInverse = Nothing
-    }
+  makeFunctionValue (EvaluatedFunction domain codomain Nothing (Just prepare)
+    (FunctionSignature written attachBlock) Nothing Nothing)
 
 makeCallableFunctionValue
   :: InterpretedValue
@@ -842,15 +834,8 @@ makeCallableFunctionValue
   -> Maybe (Either InterpretingError FunctionInverseProof)
   -> InterpretedValue
 makeCallableFunctionValue domain codomain prepare bodyId inputs invoke validates depSum inv =
-  makeFunctionValue EvaluatedFunction
-    { functionDomain = domain
-    , functionCodomain = codomain
-    , functionSyntax = Nothing
-    , functionPrepare = prepare
-    , functionKind = CallableFunction bodyId inputs invoke validates
-    , functionDependentSum = depSum
-    , functionInverse = inv
-    }
+  makeFunctionValue (EvaluatedFunction domain codomain Nothing prepare
+    (CallableFunction bodyId inputs invoke validates) depSum inv)
 
 makeTemplateCallableValue
   :: InterpretedValue
@@ -862,25 +847,8 @@ makeTemplateCallableValue
   -> Maybe (Either InterpretingError FunctionInverseProof)
   -> InterpretedValue
 makeTemplateCallableValue domain codomain syntax prepare written invoke inv =
-  makeFunctionValue EvaluatedFunction
-    { functionDomain = domain
-    , functionCodomain = codomain
-    , functionSyntax = syntax
-    , functionPrepare = prepare
-    , functionKind = DeclarationTemplateCallable written invoke
-    , functionDependentSum = Nothing
-    , functionInverse = inv
-    }
-
-makeContextualFunctionValue
-  :: InterpretedValue
-  -> InterpretedValue
-  -> (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
-  -> FunctionInvoker
-  -> InterpretedValue
-makeContextualFunctionValue domain codomain prepare invoke =
-  makeCallableFunctionValue domain codomain (Just prepare)
-    opaqueFunctionBodyIdentity [] invoke False Nothing Nothing
+  makeFunctionValue (EvaluatedFunction domain codomain syntax prepare
+    (DeclarationTemplateCallable written invoke) Nothing inv)
 
 -- | Attach a primitive function body to a function signature without exposing
 -- raw 'EvaluatedFunction' or 'FunctionKind' constructors outside 'DatraTypes'.
@@ -912,6 +880,9 @@ attachPrimitiveBodyToSignature sig bodyValue = do
     , functionDependentSum = maybe (functionDependentSum sig) Just (functionDependentSum body)
     , functionInverse = interpretedFunctionInverse bodyValue
     }
+
+interpretedFunctionBodyValue :: InterpretedValue -> Maybe InterpretedValue
+interpretedFunctionBodyValue = fmap makeFunctionValue . interpretedFunctionBody
 
 functionSyntaxEquivalent
   :: CompiledTemplateResult InterpretedValue
@@ -2563,22 +2534,6 @@ unwrapOptionalPresentPair left right =
     (Just (OptionalPresentForm l), _) -> Just (Just (l, right))
     (_, Just (OptionalPresentForm r)) -> Just (Just (left, r))
     _ -> Nothing
-
--- | Whether a value's federation form is a map-shaped carrier (as opposed to
--- a scalar, numeric range, function, string literal, or declaration).
-isMapValue :: InterpretedValue -> Bool
-isMapValue value = case valueFederationForm value of
-  NothingForm -> True
-  ArgumentativeMapForm {} -> True
-  StringFederationForm {} -> True
-  DependentSumForm {} -> True
-  CoalizationForm {} -> True
-  SequentialMapForm {} -> True
-  ExpansionMapForm {} -> True
-  ConcatenatedMapForm {} -> True
-  MapForm {} -> True
-  OptionalPresentForm inner -> isMapValue inner
-  _ -> False
 
 justUnderlying :: InterpretedValue -> Maybe InterpretedValue
 justUnderlying value = case valueView value of

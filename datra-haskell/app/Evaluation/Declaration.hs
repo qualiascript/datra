@@ -639,15 +639,8 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
     then Just <$> deferEval (FunctionInverseProved . declarationCanonicalInverse
            <$> requireDeclarationCanonicalEvidence scoped admitted)
     else pure Nothing
-  pure (makeFunctionValue
-    (EvaluatedFunction
-      domain
-      anyTypeValue
-      (Just template)
-      (Just prepare)
-      (DeclarationTemplateCallable (Just source) (\_ _ p -> invoke p))
-      Nothing
-      lazyInverse))
+  pure (makeTemplateCallableValue domain anyTypeValue (Just template) (Just prepare)
+    (Just source) (\_ _ p -> invoke p) lazyInverse)
   where
     wrapCapture slot val = maybe val (`binderNameTypeValue` val) (preparedDependentSlotName slot)
 

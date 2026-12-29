@@ -218,7 +218,6 @@ data ValueSemantics
   | NaturalTypeSemantics
   | IntegerRangeSemantics Integer IntegerRange.IntegerRangeTarget
   | ValuedIntegerRangeSemantics Integer IntegerRange.IntegerRangeTarget
-  | IntegerLimitRangeSemantics Integer IntegerRangeEndpoint
   | IntegerTypeSemantics
   | EitherSemantics ValueSemantics ValueSemantics
   | SkipSemantics ValueSemantics
@@ -277,7 +276,6 @@ data CanonicalResult
   | CanonicalIntegerRange Integer IntegerRange.IntegerRangeTarget
   | CanonicalValuedIntegerRange Integer IntegerRange.IntegerRangeTarget
   | CanonicalIntegerLimit IntegerLimit
-  | CanonicalIntegerLimitRange Integer IntegerRangeEndpoint
   | CanonicalIntegerType
   | CanonicalEither CanonicalResult CanonicalResult
   | CanonicalSkip CanonicalResult
@@ -387,8 +385,6 @@ canonicalResult semantics =
     IntegerRangeSemantics start target -> CanonicalIntegerRange start target
     ValuedIntegerRangeSemantics start target ->
       CanonicalValuedIntegerRange start target
-    IntegerLimitRangeSemantics start target ->
-      CanonicalIntegerLimitRange start target
     IntegerTypeSemantics -> CanonicalIntegerType
     EitherSemantics left right ->
       CanonicalEither (recur left) (recur right)
