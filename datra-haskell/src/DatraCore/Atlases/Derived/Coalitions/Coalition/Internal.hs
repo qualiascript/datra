@@ -30,7 +30,7 @@ import DomanialInsertion.Core (DomanialInsertion (..), composePartialInverses)
 import Dominion (Dominion)
 import PageElements (originPageElement)
 import StableAtlasTransversal.Core
-  ( CoalitionRawPreimage (..), RawInverseIdentity (..), stableCoalitionInverse
+  ( CoalitionRawPreimage (..), RawInverseIdentity (..), indexedRawInverse, stableCoalitionInverse
   , ForwardIdentity (..) )
 import StableAtlasTransversal
   (StableAtlasTransversal, stableCoalitionInsertionData, scopedInsertionValue,
@@ -65,7 +65,10 @@ stableCoalitionMap
   -> StableAtlasTransversal source target
   -> DomanialInsertion (CoalitionElement source) (CoalitionElement target)
 stableCoalitionMap sourceOwner targetOwner arrow =
-  scopedInsertionValue (stableCoalitionInsertionData sourceOwner targetOwner arrow)
+  -- Open the index witness without evaluating the callback at any target.
+  case indexedRawInverse (stableCoalitionInverse arrow) of
+    CoalitionRawPreimage _ ->
+      scopedInsertionValue (stableCoalitionInsertionData sourceOwner targetOwner arrow)
 
 -- | The object action retains the canonical coalition carrier.
 {-@ coalizingFunctorObject :: owner:Atlas a s d o f

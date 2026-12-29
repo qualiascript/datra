@@ -219,6 +219,49 @@ proofGuard left = multiplyOrdinals left omega
 """,
 }
 
+INVERSE_ASSOCIATIVITY_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "../src/DatraCore/LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module InverseAssociativityPublicGuard where
+
+import DomanialInsertion.Core (composePartialInverses)
+import DomanialInsertion.Associativity (associatedPartialInverse, partialInverseAssociativeAt)
+
+{-@ observedFunction :: h:(Int -> Maybe Int) -> g:(Int -> Maybe Int) -> f:(Int -> Maybe Int)
+      -> {composePartialInverses h (composePartialInverses g f)
+           == composePartialInverses (composePartialInverses h g) f} @-}
+observedFunction :: (Int -> Maybe Int) -> (Int -> Maybe Int) -> (Int -> Maybe Int) -> ()
+observedFunction = associatedPartialInverse
+
+{-@ observedValue :: h:(Int -> Maybe Int) -> g:(Int -> Maybe Int) -> f:(Int -> Maybe Int) -> x:Int
+      -> {composePartialInverses h (composePartialInverses g f) x
+           == composePartialInverses (composePartialInverses h g) f x} @-}
+observedValue :: (Int -> Maybe Int) -> (Int -> Maybe Int) -> (Int -> Maybe Int) -> Int -> ()
+observedValue = partialInverseAssociativeAt
+"""
+
+INVERSE_ASSOCIATIVITY_GUARDS = {
+    "inverse associativity retains the first callback": r"""
+{-@ proofGuard :: h:(Int -> Maybe Int) -> g:(Int -> Maybe Int) -> f:(Int -> Maybe Int)
+      -> other:(Int -> Maybe Int)
+      -> {composePartialInverses h (composePartialInverses g f)
+           == composePartialInverses (composePartialInverses h g) other} @-}
+proofGuard :: (Int -> Maybe Int) -> (Int -> Maybe Int) -> (Int -> Maybe Int) -> (Int -> Maybe Int) -> ()
+proofGuard h g f _ = observedFunction h g f
+""",
+    "inverse associativity retains the lookup input": r"""
+{-@ proofGuard :: h:(Int -> Maybe Int) -> g:(Int -> Maybe Int) -> f:(Int -> Maybe Int)
+      -> x:Int -> other:Int
+      -> {composePartialInverses h (composePartialInverses g f) x
+           == composePartialInverses (composePartialInverses h g) f other} @-}
+proofGuard :: (Int -> Maybe Int) -> (Int -> Maybe Int) -> (Int -> Maybe Int) -> Int -> Int -> ()
+proofGuard h g f x _ = observedValue h g f x
+""",
+}
+
+
 INSERTION_RANGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "../src/DatraCore/LiquidPlugin.h"
@@ -1158,146 +1201,23 @@ proofGuard = atlasMergePageChain
 
 
 
-STABLE_NORMALIZATION_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module StableNormalizationPublicGuard where
-import StableAtlasTransversal
-
-{-@ observedStableComposition :: second:StableAtlasTransversal middle target
-      -> first:StableAtlasTransversal source middle
-      -> {result:StableAtlasTransversal source target |
-           stableCoalitionSourceOwner result == (if stableCoalitionSourceOwner first == Nothing then stableCoalitionSourceOwner second else stableCoalitionSourceOwner first)
-           && stableCoalitionTargetOwner result == (if stableCoalitionTargetOwner second == Nothing then stableCoalitionTargetOwner first else stableCoalitionTargetOwner second)
-           && (stableCoalitionOwnersCompatible result <=>
-             (stableCoalitionOwnersCompatible first && stableCoalitionOwnersCompatible second
-              && (stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing
-                || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)))} @-}
-observedStableComposition :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
-  -> StableAtlasTransversal source target
-observedStableComposition = composeStableAtlasTransversals
-
-{-@ observedStableCompatible :: second:{StableAtlasTransversal middle target | stableCoalitionOwnersCompatible second}
-      -> first:{StableAtlasTransversal source middle | stableCoalitionOwnersCompatible first
-           && (stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing
-             || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)}
-      -> {result:StableAtlasTransversal source target | stableCoalitionOwnersCompatible result} @-}
-observedStableCompatible :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
-  -> StableAtlasTransversal source target
-observedStableCompatible = observedStableComposition
-"""
-
-
-def stable_normalization_guard(old, new):
-    contract = STABLE_NORMALIZATION_PUBLIC_SOURCE.split("{-@ observedStableCompatible", 1)[1]
-    return ("{-@ proofGuard" + contract.replace("observedStableCompatible", "proofGuard")
-            .replace(old, new).replace("proofGuard = observedStableComposition", "proofGuard = observedStableCompatible"))
-
-
-STABLE_NORMALIZATION_PUBLIC_GUARDS = {
-    "stable normalization requires the first subtree certificate": stable_normalization_guard(
-        "stableCoalitionOwnersCompatible first\n           &&", "True\n           &&"),
-    "stable normalization requires the second subtree certificate": stable_normalization_guard(
-        "stableCoalitionOwnersCompatible second}", "True}"),
-    "stable normalization requires the actual join owner": stable_normalization_guard(
-        "(stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing\n             || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)", "True"),
-    "stable normalization cannot invent an incompatible result": stable_normalization_guard(
-        "| stableCoalitionOwnersCompatible result}", "| not (stableCoalitionOwnersCompatible result)}"),
-    "stable normalization retains its first actual source": r"""
-{-@ proofGuard :: second:StableAtlasTransversal middle target
-      -> first:{StableAtlasTransversal source middle | stableCoalitionSourceOwner first /= Nothing}
-      -> {result:StableAtlasTransversal source target | stableCoalitionSourceOwner result /= stableCoalitionSourceOwner first} @-}
-proofGuard :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
-  -> StableAtlasTransversal source target
-proofGuard = observedStableComposition
-""",
-    "stable normalization retains its last actual mapped target": r"""
-{-@ proofGuard :: second:{StableAtlasTransversal middle target | stableCoalitionTargetOwner second /= Nothing}
-      -> first:StableAtlasTransversal source middle
-      -> {result:StableAtlasTransversal source target | stableCoalitionTargetOwner result /= stableCoalitionTargetOwner second} @-}
-proofGuard :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
-  -> StableAtlasTransversal source target
-proofGuard = observedStableComposition
-""",
-}
-
-
-STABLE_CODE_NORMALIZATION_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module StableCodeNormalizationPublicGuard where
-import Numeric.Natural (Natural)
-import Atlas (AtlasObject)
-import Coalition.Element (CoalitionData)
-import StableAtlasTransversal
-import DomanialInsertion.Core (composePartialInverses)
-
-{-@ observedNormalizedForward :: second:StableAtlasTransversal middle target
-      -> first:StableAtlasTransversal source middle -> code:Natural
-      -> {stableCoalitionForwardCodes (composeStableAtlasTransversals second first) code
-           == composePartialInverses (stableCoalitionForwardCodes second) (stableCoalitionForwardCodes first) code} @-}
-observedNormalizedForward :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle -> Natural -> ()
-observedNormalizedForward = normalizedForwardCodes
-
-{-@ observedNormalizedInverse :: second:StableAtlasTransversal middle target
-      -> first:StableAtlasTransversal source middle -> code:Natural
-      -> {stableCoalitionInverseCodes (composeStableAtlasTransversals second first) code
-           == composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes second) code} @-}
-observedNormalizedInverse :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle -> Natural -> ()
-observedNormalizedInverse = normalizedInverseCodes
-
-{-@ observedNormalizedRaw
-      :: second:StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
-      -> first:StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md)
-      -> raw:CoalitionData ta ts td
-      -> {stableCoalitionRawPreimage (composeStableAtlasTransversals second first) raw
-           == composePartialInverses (stableCoalitionRawPreimage first)
-                (stableCoalitionRawPreimage second) raw} @-}
-observedNormalizedRaw
-  :: StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
-  -> StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md)
-  -> CoalitionData ta ts td -> ()
-observedNormalizedRaw = normalizedRawPreimage
-"""
-
-
-def stable_code_normalization_guard(name, old, new):
-    block = STABLE_CODE_NORMALIZATION_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
+def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
+    declaration = re.search(r"\{-@\s*" + re.escape(name) + r"(?=\s*::)", source)
+    assert declaration is not None
+    block = source[declaration.end():].split("\n{-@", 1)[0]
     assert old in block
-    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+    guard = "{-@ proofGuard" + re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
+    if delegate_postcondition:
+        # The independently checked baseline proves the original postcondition.
+        # Use this only for result mutations: delegating a weakened precondition
+        # would test the fixture's signature instead of the library's requirement.
+        definition = re.search(r"^proofGuard\b(?!\s*::)", guard, re.M)
+        assert definition is not None
+        guard = guard[:definition.start()] + f"proofGuard = {name}\n"
+    return guard
 
 
-STABLE_CODE_NORMALIZATION_PUBLIC_GUARDS = {
-    "stable code normalization preserves forward composition order": stable_code_normalization_guard(
-        "observedNormalizedForward",
-        "composePartialInverses (stableCoalitionForwardCodes second) (stableCoalitionForwardCodes first)",
-        "composePartialInverses (stableCoalitionForwardCodes first) (stableCoalitionForwardCodes second)"),
-    "stable code normalization preserves inverse composition order": stable_code_normalization_guard(
-        "observedNormalizedInverse",
-        "composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes second)",
-        "composePartialInverses (stableCoalitionInverseCodes second) (stableCoalitionInverseCodes first)"),
-    "stable raw composition retains a successful off-image result": stable_code_normalization_guard(
-        "observedNormalizedRaw",
-        "composePartialInverses (stableCoalitionRawPreimage first)\n                (stableCoalitionRawPreimage second) raw",
-        "Nothing"),
-    "stable raw composition cannot use a different inverse for the second arrow": stable_code_normalization_guard(
-        "observedNormalizedRaw",
-        "-> raw:CoalitionData ta ts td",
-        "-> other:StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)\n      -> raw:CoalitionData ta ts td"
-    ).replace("(stableCoalitionRawPreimage second) raw", "(stableCoalitionRawPreimage other) raw")
-     .replace("  -> CoalitionData ta ts td -> ()\nproofGuard = normalizedRawPreimage",
-              "  -> StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)\n"
-              "  -> CoalitionData ta ts td -> ()\nproofGuard second first _ raw = normalizedRawPreimage second first raw"),
-}
-
-
-STABLE_SCOPED_PUBLIC_SOURCE = r"""
+STABLE_NORMALIZATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -1305,7 +1225,9 @@ STABLE_SCOPED_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
-module StableScopedPublicGuard where
+module StableNormalizationPublicGuard where
+import Numeric.Natural (Natural)
+import DomanialInsertion.Core (composePartialInverses)
 import Atlas (Atlas, AtlasObject, atlasPageElements)
 import Atlas.Witness (atlasOwner, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
 import Coalition.Element (CoalitionElement, CoalitionData, coalitionElementValid, coalitionElementSource)
@@ -1372,50 +1294,127 @@ observedScopedBackward targetOwner arrow target useSource =
     case scopedBackwardAt sourceOwner targetOwner insertion target of
       Nothing -> Nothing
       Just source -> Just (useSource sourceOwner source)
+
+{-@ observedNormalizedForward :: second:StableAtlasTransversal middle target
+      -> first:StableAtlasTransversal source middle -> code:Natural
+      -> {stableCoalitionForwardCodes (composeStableAtlasTransversals second first) code
+           == composePartialInverses (stableCoalitionForwardCodes second) (stableCoalitionForwardCodes first) code} @-}
+observedNormalizedForward :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle -> Natural -> ()
+observedNormalizedForward = normalizedForwardCodes
+
+{-@ observedNormalizedInverse :: second:StableAtlasTransversal middle target
+      -> first:StableAtlasTransversal source middle -> code:Natural
+      -> {stableCoalitionInverseCodes (composeStableAtlasTransversals second first) code
+           == composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes second) code} @-}
+observedNormalizedInverse :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle -> Natural -> ()
+observedNormalizedInverse = normalizedInverseCodes
+
+{-@ observedNormalizedRaw
+      :: second:StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+      -> first:StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md)
+      -> raw:CoalitionData ta ts td
+      -> {stableCoalitionRawPreimage (composeStableAtlasTransversals second first) raw
+           == composePartialInverses (stableCoalitionRawPreimage first)
+                (stableCoalitionRawPreimage second) raw} @-}
+observedNormalizedRaw
+  :: StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+  -> StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md)
+  -> CoalitionData ta ts td -> ()
+observedNormalizedRaw = normalizedRawPreimage
+
+{-@ observedStableComposition :: second:StableAtlasTransversal middle target
+      -> first:StableAtlasTransversal source middle
+      -> {result:StableAtlasTransversal source target |
+           stableCoalitionSourceOwner result == (if stableCoalitionSourceOwner first == Nothing then stableCoalitionSourceOwner second else stableCoalitionSourceOwner first)
+           && stableCoalitionTargetOwner result == (if stableCoalitionTargetOwner second == Nothing then stableCoalitionTargetOwner first else stableCoalitionTargetOwner second)
+           && (stableCoalitionOwnersCompatible result <=>
+             (stableCoalitionOwnersCompatible first && stableCoalitionOwnersCompatible second
+              && (stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing
+                || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)))} @-}
+observedStableComposition :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
+  -> StableAtlasTransversal source target
+observedStableComposition = composeStableAtlasTransversals
+
+{-@ observedStableCompatible :: second:{StableAtlasTransversal middle target | stableCoalitionOwnersCompatible second}
+      -> first:{StableAtlasTransversal source middle | stableCoalitionOwnersCompatible first
+           && (stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing
+             || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)}
+      -> {result:StableAtlasTransversal source target | stableCoalitionOwnersCompatible result} @-}
+observedStableCompatible :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
+  -> StableAtlasTransversal source target
+observedStableCompatible = observedStableComposition
 """
 
 
-def stable_scoped_guard(name, old, new):
-    block = STABLE_SCOPED_PUBLIC_SOURCE.split("{-@ " + name + " ::", 1)[1]
-    block = block.split("\n{-@ observedScopedBackward", 1)[0]
-    return ("{-@ proofGuard ::" + block.replace(name, "proofGuard").replace(old, new))
+def stable_normalization_guard(old, new):
+    return public_observation_guard(STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedStableCompatible", old, new).replace(
+        "proofGuard = observedStableComposition", "proofGuard = observedStableCompatible")
 
 
-STABLE_SCOPED_PUBLIC_GUARDS = {
-    "stable scoped insertion requires recursive owner compatibility": stable_scoped_guard(
-        "observedScopedForward", "stableCoalitionOwnersCompatible arrow", "True"),
-    "stable scoped insertion requires its actual terminal owner": stable_scoped_guard(
-        "observedScopedForward",
+STABLE_NORMALIZATION_PUBLIC_GUARDS = {
+    "stable normalization requires the first subtree certificate": stable_normalization_guard(
+        "stableCoalitionOwnersCompatible first\n           &&", "True\n           &&"),
+    "stable normalization requires the second subtree certificate": stable_normalization_guard(
+        "stableCoalitionOwnersCompatible second}", "True}"),
+    "stable normalization requires the actual join owner": stable_normalization_guard(
+        "(stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing\n             || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)", "True"),
+    "stable normalization cannot invent an incompatible result": stable_normalization_guard(
+        "| stableCoalitionOwnersCompatible result}", "| not (stableCoalitionOwnersCompatible result)}"),
+    "stable normalization retains its first actual source": r"""
+{-@ proofGuard :: second:StableAtlasTransversal middle target
+      -> first:{StableAtlasTransversal source middle | stableCoalitionSourceOwner first /= Nothing}
+      -> {result:StableAtlasTransversal source target | stableCoalitionSourceOwner result /= stableCoalitionSourceOwner first} @-}
+proofGuard :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
+  -> StableAtlasTransversal source target
+proofGuard = observedStableComposition
+""",
+    "stable normalization retains its last actual mapped target": r"""
+{-@ proofGuard :: second:{StableAtlasTransversal middle target | stableCoalitionTargetOwner second /= Nothing}
+      -> first:StableAtlasTransversal source middle
+      -> {result:StableAtlasTransversal source target | stableCoalitionTargetOwner result /= stableCoalitionTargetOwner second} @-}
+proofGuard :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
+  -> StableAtlasTransversal source target
+proofGuard = observedStableComposition
+""",
+    "stable code normalization preserves forward composition order": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedNormalizedForward",
+        "composePartialInverses (stableCoalitionForwardCodes second) (stableCoalitionForwardCodes first)",
+        "composePartialInverses (stableCoalitionForwardCodes first) (stableCoalitionForwardCodes second)"),
+    "stable code normalization preserves inverse composition order": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedNormalizedInverse",
+        "composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes second)",
+        "composePartialInverses (stableCoalitionInverseCodes second) (stableCoalitionInverseCodes first)"),
+    "stable raw composition retains a successful off-image result": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedNormalizedRaw",
+        "composePartialInverses (stableCoalitionRawPreimage first)\n                (stableCoalitionRawPreimage second) raw",
+        "Nothing"),
+    "stable raw composition cannot use a different inverse for the second arrow": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedNormalizedRaw",
+        "-> raw:CoalitionData ta ts td",
+        "-> other:StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)\n      -> raw:CoalitionData ta ts td"
+    ).replace("(stableCoalitionRawPreimage second) raw", "(stableCoalitionRawPreimage other) raw")
+     .replace("  -> CoalitionData ta ts td -> ()\nproofGuard = normalizedRawPreimage",
+              "  -> StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)\n"
+              "  -> CoalitionData ta ts td -> ()\nproofGuard second first _ raw = normalizedRawPreimage second first raw"),
+    "stable scoped insertion requires recursive owner compatibility": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedForward", "stableCoalitionOwnersCompatible arrow", "True"),
+    "stable scoped insertion requires its actual terminal owner": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedForward",
         "(stableCoalitionTargetOwner arrow == Nothing || stableCoalitionTargetOwner arrow == Just (atlasOwner targetOwner))", "True"),
-    "stable scoped insertion requires cached source validity": stable_scoped_guard(
-        "observedScopedForward", "PublicCanonical owner source",
+    "stable scoped insertion requires cached source validity": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedForward", "PublicCanonical owner source",
         "coalitionElementSource source == originPageElement (atlasPageElements owner)"),
-    "stable scoped insertion requires the canonical source origin": stable_scoped_guard(
-        "observedScopedForward", "PublicCanonical owner source", "coalitionElementValid owner source"),
-    "stable scoped insertion requires canonical inverse inputs": stable_scoped_guard(
-        "observedScopedBackward", "target:{CoalitionElement target | PublicCanonical targetOwner target}",
+    "stable scoped insertion requires the canonical source origin": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedForward", "PublicCanonical owner source", "coalitionElementValid owner source"),
+    "stable scoped insertion requires canonical inverse inputs": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedBackward", "target:{CoalitionElement target | PublicCanonical targetOwner target}",
         "target:CoalitionElement target"),
-    "stable scoped insertion cannot change the recovered source owner": stable_scoped_guard(
-        "observedScopedBackward", "stableCoalitionSourceOwner arrow == Just (atlasOwner sourceOwner)",
+    "stable scoped insertion cannot change the recovered source owner": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedBackward", "stableCoalitionSourceOwner arrow == Just (atlasOwner sourceOwner)",
         "stableCoalitionSourceOwner arrow /= Just (atlasOwner sourceOwner)"),
-    "stable scoped insertion cannot return a noncanonical inverse": stable_scoped_guard(
-        "observedScopedBackward", "PublicCanonical sourceOwner source", "not (PublicCanonical sourceOwner source)"),
+    "stable scoped insertion cannot return a noncanonical inverse": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedBackward", "PublicCanonical sourceOwner source", "not (PublicCanonical sourceOwner source)"),
 }
-
-def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
-    declaration = re.search(r"\{-@\s*" + re.escape(name) + r"(?=\s*::)", source)
-    assert declaration is not None
-    block = source[declaration.end():].split("\n{-@", 1)[0]
-    assert old in block
-    guard = "{-@ proofGuard" + re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
-    if delegate_postcondition:
-        # The independently checked baseline proves the original postcondition.
-        # Use this only for result mutations: delegating a weakened precondition
-        # would test the fixture's signature instead of the library's requirement.
-        definition = re.search(r"^proofGuard\b(?!\s*::)", guard, re.M)
-        assert definition is not None
-        guard = guard[:definition.start()] + f"proofGuard = {name}\n"
-    return guard
 
 
 COALIZING_PUBLIC_SOURCE = r"""
@@ -8183,9 +8182,9 @@ DOMANIAL_HOM_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
 module DomanialHomPublicGuard where
-import Atlas (Atlas, AtlasObject, atlasWitness)
-import Atlas.Witness (AtlasWitnessData, atlasWitnessElementValid)
-import Coalition (stableCoalitionMap)
+import Atlas (Atlas, AtlasObject)
+import Atlas.Witness (AtlasObjectEquality(..), AtlasWitnessData, atlasWitnessData, atlasWitnessElementValid)
+import DomanialInclusion.Hom (stableCoalitionMapFor)
 import Coalition.Element.Data (CoalitionData, coalitionElementSource)
 import Coalition.Element.Witness (coalitionWitnessValid, coalitionWitnessOrigin, coalitionWitnessDatum)
 import DomanialInclusion
@@ -8259,15 +8258,15 @@ observedCanonical = domIncCoaHomEquivLeftInverseCanonical
 {-@ observedNaturalityLeft :: source:DominionAtlas owner a -> middle:DominionAtlas middleOwner b
       -> target:Atlas ta ts td to tf -> insertion:DomanialInsertion a b
       -> second:{StableAtlasTransversal (DominionAtlasObject middleOwner b) (AtlasObject ta ts td) |
-           DomanialHomOwned middle (atlasWitness target) second}
+           DomanialHomOwned middle (atlasWitnessData target) second}
       -> value:a -> raw:CoalitionData ta ts td
-      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness target)
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData target)
            (composeStableAtlasTransversals second (dominionMap source middle insertion))) value
-          == applyInsertion (domIncCoaHomEquivTo middle (atlasWitness target) second) (applyInsertion insertion value)
-          && preimage (domIncCoaHomEquivTo source (atlasWitness target)
+          == applyInsertion (domIncCoaHomEquivTo middle (atlasWitnessData target) second) (applyInsertion insertion value)
+          && preimage (domIncCoaHomEquivTo source (atlasWitnessData target)
            (composeStableAtlasTransversals second (dominionMap source middle insertion))) raw
           == composePartialInverses (preimage insertion)
-               (preimage (domIncCoaHomEquivTo middle (atlasWitness target) second)) raw} @-}
+               (preimage (domIncCoaHomEquivTo middle (atlasWitnessData target) second)) raw} @-}
 observedNaturalityLeft :: DominionAtlas owner a -> DominionAtlas middleOwner b
   -> Atlas ta ts td to tf -> DomanialInsertion a b
   -> StableAtlasTransversal (DominionAtlasObject middleOwner b) (AtlasObject ta ts td)
@@ -8277,18 +8276,18 @@ observedNaturalityLeft = case dominionLemma of (_, _, law, _) -> law
 {-@ observedNaturalityRight :: source:DominionAtlas owner a
       -> middle:Atlas ma ms md mo mf -> target:Atlas ta ts td to tf
       -> first:{StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ma ms md) |
-           DomanialHomOwned source (atlasWitness middle) first}
+           DomanialHomOwned source (atlasWitnessData middle) first}
       -> second:{StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td) |
            StableCoalitionOwned middle target second}
       -> value:a -> raw:CoalitionData ta ts td
-      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness target)
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData target)
            (composeStableAtlasTransversals second first)) value
-          == applyInsertion (stableCoalitionMap middle target second)
-               (applyInsertion (domIncCoaHomEquivTo source (atlasWitness middle) first) value)
-          && preimage (domIncCoaHomEquivTo source (atlasWitness target)
+          == applyInsertion (stableCoalitionMapFor AtlasObjectEquality middle target second)
+               (applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData middle) first) value)
+          && preimage (domIncCoaHomEquivTo source (atlasWitnessData target)
            (composeStableAtlasTransversals second first)) raw
-          == composePartialInverses (preimage (domIncCoaHomEquivTo source (atlasWitness middle) first))
-               (preimage (stableCoalitionMap middle target second)) raw} @-}
+          == composePartialInverses (preimage (domIncCoaHomEquivTo source (atlasWitnessData middle) first))
+               (preimage (stableCoalitionMapFor AtlasObjectEquality middle target second)) raw} @-}
 observedNaturalityRight :: DominionAtlas owner a -> Atlas ma ms md mo mf -> Atlas ta ts td to tf
   -> StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ma ms md)
   -> StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
@@ -8296,9 +8295,9 @@ observedNaturalityRight :: DominionAtlas owner a -> Atlas ma ms md mo mf -> Atla
 observedNaturalityRight = case dominionLemma of (_, _, _, law) -> law
 
 {-@ observedMapIdentity :: source:DominionAtlas owner a -> value:a
-      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas source))
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas source))
             (dominionMap source source identityInsertion)) value
-          == applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas source))
+          == applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas source))
             identityStableAtlasTransversal) value} @-}
 observedMapIdentity :: DominionAtlas owner a -> a -> ()
 observedMapIdentity = domanialInclusionFunctorIdentity
@@ -8307,14 +8306,14 @@ observedMapIdentity = domanialInclusionFunctorIdentity
       -> target:DominionAtlas targetOwner c
       -> first:DomanialInsertion a b -> second:DomanialInsertion b c -> value:a
       -> raw:CoalitionData targetOwner (DominionPaginationScope c) (DominionCellData c)
-      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
             (dominionMap source target (composeInsertions second first))) value
-          == applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+          == applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
             (composeStableAtlasTransversals (dominionMap middle target second)
               (dominionMap source middle first))) value
-          && preimage (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+          && preimage (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
             (dominionMap source target (composeInsertions second first))) raw
-          == preimage (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+          == preimage (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
             (composeStableAtlasTransversals (dominionMap middle target second)
               (dominionMap source middle first))) raw} @-}
 observedMapComposition :: DominionAtlas owner a -> DominionAtlas middleOwner b -> DominionAtlas targetOwner c
@@ -8349,7 +8348,7 @@ DOMANIAL_HOM_PUBLIC_GUARDS = {
         '== composePartialInverses (preimage insertion)', '/= composePartialInverses (preimage insertion)'),
     'Domanial hom right naturality preserves the complete image': public_observation_guard(
         DOMANIAL_HOM_PUBLIC_SOURCE, 'observedNaturalityRight',
-        '== applyInsertion (stableCoalitionMap middle', '/= applyInsertion (stableCoalitionMap middle'),
+        '== applyInsertion (stableCoalitionMapFor AtlasObjectEquality middle', '/= applyInsertion (stableCoalitionMapFor AtlasObjectEquality middle'),
     'Domanial hom right naturality preserves failure and success': public_observation_guard(
         DOMANIAL_HOM_PUBLIC_SOURCE, 'observedNaturalityRight',
         '== composePartialInverses', '/= composePartialInverses'),
@@ -9772,18 +9771,7 @@ ORDERED_COMPOSITION_PUBLIC_GUARDS = {
         "<=> (atlasTransposalPathValid", "<=> not (atlasTransposalPathValid"),
 }
 
-TRANSVERSAL_ACTION_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-{-# LANGUAGE TypeFamilies #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module TransversalActionPublicGuard where
-import AtlasTransposal
-import AtlasTransversal
-import DomanialInsertion.Core (composePartialInverses)
-
+TRANSVERSAL_ACTION_LAWS = r"""
 {-@ observed :: second:AtlasTransversal middle target -> first:AtlasTransversal source middle
       -> source:AtlasTransposalElement source -> target:AtlasTransposalElement target
       -> {mapAtlasTransversalObject (composeAtlasTransversals second first) source
@@ -9803,6 +9791,20 @@ observed second first source target =
     Nothing -> ()
     Just _ -> ()
 """
+
+
+TRANSVERSAL_ACTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module TransversalActionPublicGuard where
+import AtlasTransposal
+import AtlasTransversal
+import DomanialInsertion.Core (composePartialInverses)
+""" + TRANSVERSAL_ACTION_LAWS
 
 
 TRANSVERSAL_ACTION_PUBLIC_GUARDS = {
@@ -9915,27 +9917,26 @@ def stable_composition_source(source):
             .replace("TransversalCompositionPublicGuard", "StableCompositionPublicGuard"))
 
 
-STABLE_NATIVE_COMPOSITION_PUBLIC_SOURCE = stable_composition_source(TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE) + r"""
+def stable_native_action_source(source):
+    # Expose the intermediate map before it occurs under the native path predicate.
+    return stable_composition_source(source).replace(
+        "  composeStableAtlasTransversalsRetains",
+        "  mapStableAtlasTransversalObject first source `seq`\n  composeStableAtlasTransversalsRetains")
+
+
+STABLE_NATIVE_COMPOSITION_PUBLIC_SOURCE = stable_composition_source(TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE).replace(
+    "import StableAtlasTransversal\n",
+    "import StableAtlasTransversal\nimport DomanialInsertion.Core (composePartialInverses)\n") + r"""
 
 {-@ observedStableIdentity :: witness:AtlasWitness object
       -> {arrow:StableAtlasTransversal object object | TransposalOwnedBy witness (stableAtlasTransversalTransposal arrow)} @-}
 observedStableIdentity :: AtlasWitness object -> StableAtlasTransversal object object
 observedStableIdentity _ = identityStableAtlasTransversal
-"""
+""" + stable_native_action_source(TRANSVERSAL_ACTION_LAWS)
 STABLE_NATIVE_COMPOSITION_PUBLIC_GUARDS = {
     description.replace("transversal", "stable transversal", 1): stable_composition_source(guard)
     for description, guard in TRANSVERSAL_COMPOSITION_PUBLIC_GUARDS.items()
-}
-
-def stable_native_action_source(source):
-    # Expose the intermediate map before it occurs under the native path predicate.
-    return (stable_composition_source(source)
-            .replace("TransversalActionPublicGuard", "StableNativeActionPublicGuard")
-            .replace("  composeStableAtlasTransversalsRetains", "  mapStableAtlasTransversalObject first source `seq`\n  composeStableAtlasTransversalsRetains"))
-
-
-STABLE_NATIVE_ACTION_PUBLIC_SOURCE = stable_native_action_source(TRANSVERSAL_ACTION_PUBLIC_SOURCE)
-STABLE_NATIVE_ACTION_PUBLIC_GUARDS = {
+} | {
     description.replace("transversal", "stable transversal", 1): stable_native_action_source(guard)
     for description, guard in TRANSVERSAL_ACTION_PUBLIC_GUARDS.items()
 }
@@ -25135,6 +25136,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
 
         check_group(ORDINAL_PUBLIC_SOURCE, ORDINAL_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
+        check_group(INVERSE_ASSOCIATIVITY_SOURCE, INVERSE_ASSOCIATIVITY_GUARDS)
         check_group(INSERTION_RANGE_PUBLIC_SOURCE, INSERTION_RANGE_PUBLIC_GUARDS)
         check_group(COALITION_INSERTION_PUBLIC_SOURCE, COALITION_INSERTION_PUBLIC_GUARDS)
         check_group(DOMINC_COALITION_PUBLIC_SOURCE, DOMINC_COALITION_PUBLIC_GUARDS)
@@ -25217,7 +25219,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(TRANSVERSAL_OWNERS_PUBLIC_SOURCE, TRANSVERSAL_OWNERS_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE, TRANSVERSAL_COMPOSITION_PUBLIC_GUARDS)
         check_group(STABLE_NATIVE_COMPOSITION_PUBLIC_SOURCE, STABLE_NATIVE_COMPOSITION_PUBLIC_GUARDS)
-        check_group(STABLE_NATIVE_ACTION_PUBLIC_SOURCE, STABLE_NATIVE_ACTION_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_ACTION_PUBLIC_SOURCE, TRANSVERSAL_ACTION_PUBLIC_GUARDS)
         check_group(INSERTION_COMPOSITION_PUBLIC_SOURCE, INSERTION_COMPOSITION_PUBLIC_GUARDS)
         check_group(COALITION_OWNER_TRANSFER_SOURCE, COALITION_OWNER_TRANSFER_GUARDS)
@@ -25403,8 +25404,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(ORDERED_TRANSPOSAL_PUBLIC_SOURCE, ORDERED_TRANSPOSAL_PUBLIC_GUARDS)
         check_group(ORDERED_COMPOSITION_PUBLIC_SOURCE, ORDERED_COMPOSITION_PUBLIC_GUARDS)
         check_group(STABLE_NORMALIZATION_PUBLIC_SOURCE, STABLE_NORMALIZATION_PUBLIC_GUARDS)
-        check_group(STABLE_CODE_NORMALIZATION_PUBLIC_SOURCE, STABLE_CODE_NORMALIZATION_PUBLIC_GUARDS)
-        check_group(STABLE_SCOPED_PUBLIC_SOURCE, STABLE_SCOPED_PUBLIC_GUARDS)
         check_group(COALIZING_PUBLIC_SOURCE, COALIZING_PUBLIC_GUARDS)
         check_group(MATERIALIZATION_PUBLIC_SOURCE, MATERIALIZATION_PUBLIC_GUARDS)
         check_group(IDENTITY_MORPHISM_PUBLIC_SOURCE, IDENTITY_MORPHISM_PUBLIC_GUARDS)

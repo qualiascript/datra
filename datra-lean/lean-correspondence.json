@@ -11263,6 +11263,27 @@
       "haskell_declaration": "stableCoalitionMap",
       "lean_namespace": "Datra.Executable.Atlas.NativeCoalitionSyntax",
       "lean_declaration": "map_produced"
+    },
+    {
+      "id": "ATLAS-STABLE-INVERSE-AGREEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Normalization.hs",
+      "haskell_declaration": "inverseAgreement",
+      "lean_namespace": "Datra.Executable.Atlas.NativeCoalitionSyntax",
+      "lean_declaration": "inverseAgreement"
+    },
+    {
+      "id": "INSERTION-PARTIAL-INVERSE-ASSOCIATIVE-AT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DomanialInsertion/Associativity.hs",
+      "haskell_declaration": "partialInverseAssociativeAt",
+      "lean_namespace": "Datra.Executable.DomanialInsertion",
+      "lean_declaration": "partialInverseAssociativeAt"
+    },
+    {
+      "id": "INSERTION-PARTIAL-INVERSE-ASSOCIATIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DomanialInsertion/Associativity.hs",
+      "haskell_declaration": "associatedPartialInverse",
+      "lean_namespace": "Datra.Executable.DomanialInsertion",
+      "lean_declaration": "associatedPartialInverse"
     }
   ],
   "modules": [
@@ -11902,6 +11923,16 @@
       "embeddings": [],
       "predicates": [],
       "refinement_aliases": []
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DomanialInsertion/Associativity.hs",
+      "module": "DomanialInsertion.Associativity",
+      "lean_target": "Datra.Executable.DomanialInsertion",
+      "coverage": "aligned",
+      "refinements": [
+        "partialInverseAssociativeAt",
+        "associatedPartialInverse"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DomanialInsertion/Core.hs",
@@ -12718,7 +12749,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Internal.hs",
       "module": "StableAtlasTransversal.Internal",
       "lean_target": "Datra.Executable.Atlas.StableTransversal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
@@ -12777,6 +12808,7 @@
         "identityAtlasTransversal"
       ],
       "measures": [
+        "stableInverseSourceOwner",
         "rawInverseObservation",
         "stableAtlasTransversalSize",
         "stableAtlasTransversalTransversal",
@@ -12822,6 +12854,7 @@
         "withCoalitionPreimageData",
         "stableAtlasTransversalSize",
         "stableCoalitionInverse",
+        "composeStableCoalitionInverses",
         "composedRawCallback",
         "withCoalitionInverseData",
         "withStableAtlasTransversalCoalitionPreimage",
@@ -12896,15 +12929,14 @@
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Coalition.hs",
       "module": "StableAtlasTransversal.Coalition",
-      "lean_target": "Datra.Executable.Atlas.StableTransversal",
-      "coverage": "partial",
+      "lean_target": "Datra.Executable.Atlas.NativeCoalitionSyntax",
+      "coverage": "aligned",
       "types": [
         "ScopedInsertionData"
       ],
       "aliases": [],
       "reflected": [],
       "opaque_reflected": [
-        "stableActionForwardFor",
         "stableCoalitionInsertionData"
       ],
       "measures": [],
@@ -12917,7 +12949,6 @@
         "retainScopedInsertion",
         "retargetScopedInsertion",
         "scopedCoalitionInsertion",
-        "stableActionForwardFor",
         "scopedActionForward",
         "stableActionInsertionFor",
         "scopedCoalitionIdentity",
@@ -12946,7 +12977,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Normalization.hs",
       "module": "StableAtlasTransversal.Normalization",
       "lean_target": "Datra.Executable.Atlas.StableTransversal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [
         "NormalizedStable",
         "StableLeftNormalization",
@@ -12963,7 +12994,6 @@
         "normalizationNativeOriginal"
       ],
       "predicates": [
-        "NormalizationObservations",
         "NormalizedComposition"
       ],
       "refinement_aliases": [],
@@ -12971,13 +13001,11 @@
       "variances": [],
       "refined_instances": [],
       "refinements": [
-        "partialInverseAssociativeAt",
-        "associatedPartialInverse",
-        "coalitionInverseRightIdentity",
+        "inverseAgreement",
+        "inverseCallbacksAgree",
+        "observedInverseComposition",
         "coalitionInverseAssociative",
-        "rawCoalitionInverseComposition",
         "normalizationNativeOriginalObserved",
-        "retainNormalization",
         "unchangedNormalization",
         "codeLeftIdentity",
         "codeRightIdentity",
@@ -12991,11 +13019,12 @@
         "nativeComposedActions",
         "nativeReassociated",
         "reassociatedNormalization",
-        "withNormalizedStable",
         "normalizedStableData",
         "composeStableAtlasTransversalsRetains",
         "normalizedForwardCodes",
         "normalizedInverseCodes",
+        "nativeRawCallback",
+        "composedArrowRawPreimage",
         "normalizedRawPreimage",
         "composeStableAtlasTransversals",
         "stableAtlasTransversalComposeOwned"
@@ -13199,8 +13228,8 @@
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/Coalition/Internal.hs",
       "module": "Coalition.Internal",
-      "lean_target": "Datra.Executable.Atlas.StableTransversal",
-      "coverage": "partial",
+      "lean_target": "Datra.Executable.Atlas.NativeCoalitionSyntax",
+      "coverage": "aligned",
       "reflected": [
         "stableCoalitionMap",
         "coalizingIdentityMap"
@@ -13285,6 +13314,7 @@
         "dominionBackward"
       ],
       "refinements": [
+        "stableCoalitionMapFor",
         "homAtOwner",
         "domIncToCoa",
         "domIncToCoaAt",
@@ -13332,7 +13362,12 @@
         "DominionAdjunction"
       ],
       "opaque_reflected": [
+        "atlasWitnessData",
+        "stableCoalitionMapFor",
+        "dominionCoalitionUnit",
         "homAtOwner",
+        "dominionInput",
+        "dominionInputLeftInverse",
         "dominionMap",
         "domIncCoaHomEquivTo",
         "domIncCoaHomEquivFrom"

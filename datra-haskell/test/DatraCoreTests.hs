@@ -4722,10 +4722,9 @@ testDomanialInclusion =
           (const ())
       direct = dominionMap naturals naturals
         (composeInsertions increment double)
-      staged =
-        composeStableAtlasTransversals
-          (dominionMap naturals naturals increment)
-          (dominionMap naturals naturals double)
+      incrementArrow = dominionMap naturals naturals increment
+      doubleArrow = dominionMap naturals naturals double
+      staged = incrementArrow Category.. doubleArrow
       permissiveDouble = domanialInsertion twice
         (\value -> Just (if even value then value `div` 2 else 42)) (const ())
       rejectedCoalitionInverse = domIncToCoa naturals includedWitness
@@ -4775,7 +4774,7 @@ testDomanialInclusion =
         assert "the inclusion hom maps retain successful raw off-image coalition lookups"
           (preimage retainedCoalitionInverse rawSeven == Just 42)
         let first = dominionMap naturals naturals permissiveDouble
-            second = dominionMap naturals naturals increment
+            second = incrementArrow
             composed = domIncCoaHomEquivTo naturals includedWitness
               (composeStableAtlasTransversals second first)
         case dominionLemma of
@@ -4786,6 +4785,13 @@ testDomanialInclusion =
           permissiveDouble increment 7 rawSeven `seq` pure ()
         assert "the composed hom inverse runs both callbacks on the original raw target"
           (preimage composed rawSeven == Just 3)
+        -- Exercise the public normalization law at an invalid cache, a
+        -- failed inner lookup and a successful lookup outside the image.
+        normalizedRawPreimage second doubleArrow rawSeven `seq`
+          normalizedRawPreimage second doubleArrow eight `seq`
+          normalizedRawPreimage second first eight `seq` pure ()
+        assert "the normalized raw inverse preserves the chosen off-image source"
+          ((stableCoalitionRawPreimage (second Category.. first) eight >>= preimage intoCoalition) == Just 42)
         let rawIdentity = stableCoalitionRawPreimage identityStableAtlasTransversal rawSeven
             rawRejected = stableCoalitionRawPreimage
               (dominionMap naturals naturals double) rawSeven
@@ -4794,6 +4800,10 @@ testDomanialInclusion =
         assert "the raw stable identity retains the noncanonical cached rank"
           (fmap coalitionElementRank rawIdentity == Just 8
             && (rawIdentity >>= preimage intoCoalition) == Just 7)
+        let composedIdentity = stableCoalitionRawPreimage (Category.id Category.. identityStableAtlasTransversal) rawSeven
+        assert "category identity composition leaves the original malformed record intact"
+          (fmap coalitionElementRank composedIdentity == Just 8
+            && (composedIdentity >>= preimage intoCoalition) == Just 7)
         let rebuiltIdentity = restoreIdentity
               (domIncCoaHomEquivTo naturals includedWitness identityStableAtlasTransversal)
             canonicalAt expected arrow target =

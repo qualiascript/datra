@@ -374,6 +374,13 @@ data StableCoalitionInverse source target where
   RestoringCoalitionInverse :: CoalitionInverseData a s d o f ta ts td
     -> StableCoalitionInverse (AtlasObject a s d) (AtlasObject ta ts td)
 
+-- An identity has no stored source. A restoring inverse retains the
+-- complete Atlas that certifies every successful lookup.
+{-@ measure stableInverseSourceOwner :: StableCoalitionInverse source target -> Maybe AtlasOwner
+      stableInverseSourceOwner UnchangedCoalitionInverse = Nothing
+      stableInverseSourceOwner (RestoringCoalitionInverse inverse) =
+        Just (atlasOwner (coalitionInverseOwner inverse)) @-}
+
 -- | Execute the existing inverse package without restricting its raw input.
 -- The observation retains the whole callback as a field so contracts can name
 -- it without identifying partially applied logical functions.
@@ -435,7 +442,8 @@ rawCoalitionInverseFor AtlasObjectEquality AtlasObjectEquality inverse = rawCoal
 {-@ stableActionCoalitionInverse
       :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> {result:StableCoalitionInverse source target |
-           coalitionRawPreimageFunction
+           stableInverseSourceOwner result == Just (atlasOwner (stableActionSource action))
+           && coalitionRawPreimageFunction
              (rawCoalitionInverseFor (stableActionSourceEquality action) (stableActionTargetEquality action) result)
              == preimage (stableActionInsertion action)} @-}
 stableActionCoalitionInverse
@@ -521,7 +529,8 @@ stableAtlasTransversalSize (CompositeStableAtlasTransversal second first) =
 -- ALIGN: ATLAS-STABLE-OWNED-INVERSE.
 {-@ reflect stableCoalitionInverse @-}
 {-@ stableCoalitionInverse :: arrow:StableAtlasTransversal source target
-      -> StableCoalitionInverse source target
+      -> {inverse:StableCoalitionInverse source target |
+           stableInverseSourceOwner inverse == stableCoalitionSourceOwner arrow}
       / [stableAtlasTransversalSize arrow] @-}
 stableCoalitionInverse :: StableAtlasTransversal source target -> StableCoalitionInverse source target
 stableCoalitionInverse IdentityStableAtlasTransversal = UnchangedCoalitionInverse
@@ -531,6 +540,15 @@ stableCoalitionInverse (CompositeStableAtlasTransversal second first) =
 
 -- ALIGN: ATLAS-STABLE-OWNED-INVERSE-COMPOSITION.
 {-@ reflect composeStableCoalitionInverses @-}
+{-@ composeStableCoalitionInverses :: second:StableCoalitionInverse middle target
+      -> first:StableCoalitionInverse source middle
+      -> {result:StableCoalitionInverse source target |
+           stableInverseSourceOwner result == (if stableInverseSourceOwner first == Nothing
+             then stableInverseSourceOwner second else stableInverseSourceOwner first)
+           && (stableInverseSourceOwner second == Nothing =>
+                rawInverseObservation result == rawInverseObservation first)
+           && (stableInverseSourceOwner first == Nothing =>
+                rawInverseObservation result == rawInverseObservation second)} @-}
 composeStableCoalitionInverses :: StableCoalitionInverse middle target
   -> StableCoalitionInverse source middle -> StableCoalitionInverse source target
 composeStableCoalitionInverses UnchangedCoalitionInverse first = first

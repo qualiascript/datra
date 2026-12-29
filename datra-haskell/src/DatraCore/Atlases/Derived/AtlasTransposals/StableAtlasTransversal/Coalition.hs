@@ -181,20 +181,8 @@ scopedCoalitionInsertion :: (source -> Bool) -> (source -> SomePageElement ss) -
   -> (source -> target) -> (target -> Maybe source) -> (source -> ())
   -> DomanialInsertion source target
 scopedCoalitionInsertion _ _ _ _ _ _ forward backward inverse = DomanialInsertion forward backward inverse
-{-@ opaque-reflect stableActionForwardFor @-}
-{-@ stableActionForwardFor :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
-      -> owner:{Atlas ta ts td no nf | atlasOwner owner == atlasOwner (stableActionMappedTarget action)}
-      -> source:{CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) source}
-      -> {target:CoalitionData ta ts td | StableCoalitionValid owner target
-           && target == applyInsertion (stableActionInsertion action) source} @-}
-stableActionForwardFor :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
-  -> Atlas ta ts td no nf -> CoalitionData sa ss sd -> CoalitionData ta ts td
-stableActionForwardFor action owner source =
-  stableActionForwardValid action source `seq`
-    let target = applyInsertion (stableActionInsertion action) source
-    in coalitionOwnersAgree (stableActionMappedTarget action) owner target `seq` target
 
--- The validity check restricts the carrier and retains the original action.
+-- Transfer validity to the requested owner on the very result we return.
 {-@ scopedActionForward :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> owner:{Atlas ta ts td no nf | atlasOwner owner == atlasOwner (stableActionMappedTarget action)}
       -> {forward:({source:CoalitionData sa ss sd | StableCoalitionValid (stableActionSource action) source}
@@ -203,7 +191,9 @@ stableActionForwardFor action owner source =
 scopedActionForward :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> Atlas ta ts td no nf -> CoalitionData sa ss sd -> CoalitionData ta ts td
 scopedActionForward action owner source =
-  stableActionForwardFor action owner source `seq` applyInsertion (stableActionInsertion action) source
+  let target = applyInsertion (stableActionInsertion action) source
+  in stableActionForwardValid action source `seq`
+     coalitionOwnersAgree (stableActionMappedTarget action) owner target `seq` target
 
 {-@ stableActionInsertionFor :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> owner:{Atlas ta ts td no nf | atlasOwner owner == atlasOwner (stableActionMappedTarget action)}

@@ -178,6 +178,28 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("/= applyInsertion", functor[1])
         self.assertIn("/= preimage", functor[2])
 
+    def test_stable_normalization_checks_raw_callbacks_alongside_codes_and_owners(self):
+        source = guards.STABLE_NORMALIZATION_PUBLIC_SOURCE
+        cases = list(guards.STABLE_NORMALIZATION_PUBLIC_GUARDS.items())
+        self.assertEqual(Counter(name.split()[1] for name, _ in cases),
+                         {"normalization": 6, "code": 2, "raw": 2, "scoped": 7})
+        batches = guard_batches(source, cases, 24)
+        baseline, rejections = guards.guard_checks(source, batches)
+        self.assertIn("observedNormalizedRaw = normalizedRawPreimage", baseline.source)
+        self.assertEqual([name for name, _, _ in rejections.spans], [name for name, _ in cases])
+        self.assertIn("(stableCoalitionRawPreimage other) raw", rejections.source)
+
+    def test_stable_composition_checks_native_actions_in_the_same_client(self):
+        source = guards.STABLE_NATIVE_COMPOSITION_PUBLIC_SOURCE
+        cases = list(guards.STABLE_NATIVE_COMPOSITION_PUBLIC_GUARDS.items())
+        self.assertEqual(len(cases), 13)
+        self.assertEqual(guard_batches(source, cases, guards.DEFAULT_BATCH_SIZE), [(True, cases)])
+        self.assertIn("observedNormalized = composeStableAtlasTransversals", source)
+        self.assertIn("observedStableIdentity _ = identityStableAtlasTransversal", source)
+        self.assertIn("observed second first source target =", source)
+        self.assertIn("composeStableAtlasTransversalsRetains second first source target", source)
+        self.assertEqual(sum("normalization preserves" in name for name, _ in cases), 3)
+
     def test_coalizing_client_shares_one_baseline_and_one_rejection_batch(self):
         cases = list(guards.COALIZING_PUBLIC_GUARDS.items())
         source = guards.COALIZING_PUBLIC_SOURCE

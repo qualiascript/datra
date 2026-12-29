@@ -409,6 +409,7 @@ library
         Chain.Internal
         Consolidation.Internal
         DatraOrdinal.Internal
+        DomanialInsertion.Associativity
         DomanialInsertion.Internal
         Dominion.Internal
         Dominion.Tags

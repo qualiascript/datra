@@ -1,5 +1,5 @@
 import Executable.Atlas.DomanialInclusionNative
-import Executable.Atlas.CoalitionFunctor
+import Executable.Atlas.StableInsertion
 import Executable.Atlas.RankedDominionCoalition
 import Executable.Atlas.ChainedDominionCoalition
 
@@ -313,7 +313,7 @@ unrestricted callback before this change of carrier. -/
 theorem domIncToCoa_scoped (owner : DominionAtlas A) (arrow : Hom owner target) :
     (domIncToCoa owner arrow).restrictRange Valid (domIncToCoa_valid owner arrow) =
       ((unit owner).restrictRange Valid (unit_valid owner)).comp
-        (Atlas.NativeCoalitionSyntax.coalizingFunctorHom arrow) := by
+        (Atlas.NativeCoalitionSyntax.stableCoalitionInsertionData arrow).value := by
   apply DomanialInsertion.ext
   · funext value
     have source : ((unit owner).restrictRange Valid (unit_valid owner)).map value =
@@ -325,12 +325,13 @@ theorem domIncToCoa_scoped (owner : DominionAtlas A) (arrow : Hom owner target) 
     apply Subtype.ext
     rw [Atlas.NativeCoalitionSyntax.mapped_stable, Equiv.apply_symm_apply]
     rfl
-  · funext raw
-    change (Atlas.NativeCoalitionSyntax.rawPreimage arrow raw.val).bind (unit owner).preimage =
-      ((Atlas.NativeCoalitionSyntax.coalizingFunctorHom arrow).preimage raw).bind
+  · let packet := Atlas.NativeCoalitionSyntax.stableCoalitionInsertionData arrow
+    funext raw
+    change (packet.raw raw.val).bind (unit owner).preimage =
+      (packet.value.preimage raw).bind
         ((unit owner).restrictRange Valid (unit_valid owner)).preimage
-    rw [← Atlas.NativeCoalitionSyntax.hom_preimage]
-    cases (Atlas.NativeCoalitionSyntax.coalizingFunctorHom arrow).preimage raw <;> rfl
+    rw [← packet.lookup]
+    cases packet.value.preimage raw <;> rfl
 
 /-- The public forward result satisfies both parts of DomanialTarget
 at the specified witness, for arbitrary composites as well as primitives. -/

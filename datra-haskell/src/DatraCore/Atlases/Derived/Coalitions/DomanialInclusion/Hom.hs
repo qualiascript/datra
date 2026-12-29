@@ -12,6 +12,9 @@
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--etabeta" @-}
 {-@ LIQUID "--ple-local" @-}
+-- A strict use of an arrow with different endpoints cannot be an identity.
+-- Keep its default case intact instead of inventing an ill-typed identity branch.
+{-@ LIQUID "--max-case-expand=0" @-}
 {-@ LIQUID "--fuel=32" @-}
 {-@ LIQUID "--smt-timeout=1000" @-}
 
@@ -33,6 +36,7 @@ module DomanialInclusion.Hom
   , dominionAtlasMap
   , dominionCoalitionElement
   , dominionMap
+  , stableCoalitionMapFor
   , domanialInclusionFunctorObject
   , domanialInclusionFunctorHom
   , domanialInclusionFunctorIdentity
@@ -61,7 +65,7 @@ import Atlas
   , atlasPageElements
   )
 import Atlas.Witness
-  ( AtlasObjectEquality (..), AtlasWitnessData, atlasOwner, atlasWitnessOwner
+  ( AtlasObjectEquality (..), AtlasWitnessData, atlasWitnessData, atlasOwner, atlasWitnessOwner
   , atlasWitnessElementValid, atlasWitnessOwnerAgrees, withAtlasWitnessData )
 import Chain.Singleton (singletonChain)
 import Atlas.Witness.Projection (projectAtlasWitnessWithIndex, projectAtlasWitnessWithIndexAt)
@@ -89,6 +93,7 @@ import DomanialInclusion.Data
   ( DominionCellData
   , dominionCellDataValue
   )
+import DomanialInsertion.Associativity (partialInverseAssociativeAt)
 import DomanialInsertion.Core
   ( DomanialInsertion (..), composeInsertions, composePartialInverses
   , applyInsertionRange, composeInsertionsApply, domanialInsertion, identityInsertion )
@@ -98,12 +103,36 @@ import PageElements (PageElement, originPageElement)
 import PageElements.Structure (SomePageElement (..))
 import StableAtlasTransversal.Core
   ( StableAtlasTransversal, ForwardIdentity (..), stableCoalitionSourceOwner
+  , CoalitionRawPreimage (..), RawInverseIdentity (..), stableCoalitionInverse
   , stableCoalitionTargetOwner, stableCoalitionRawInverse, coalitionRawPreimageFunction
   , stableAtlasTransversalTransversal, identityStableAtlasTransversal )
 import StableAtlasTransversal.Normalization
-  ( composeStableAtlasTransversals, normalizedRawPreimage, partialInverseAssociativeAt )
+  ( composeStableAtlasTransversals, normalizedRawPreimage )
 import StableAtlasTransversal.Index
   ( stableCoalitionWitnessInverse, stableCoalitionWitnessInverseAt, stableCoalitionWitnessPreimage )
+
+{-@ opaque-reflect atlasWitnessData @-}
+
+-- Keep the source carriers explicit and open only the supplied target index.
+-- The forward map and the raw callback are the original coalition action.
+{-@ opaque-reflect stableCoalitionMapFor @-}
+{-@ stableCoalitionMapFor
+      :: AtlasObjectEquality target ta ts td
+      -> source:Atlas sa ss sd so sf
+      -> actual:Atlas ta ts td to tf
+      -> arrow:{StableAtlasTransversal (AtlasObject sa ss sd) target | StableCoalitionOwned source actual arrow}
+      -> {insertion:DomanialInsertion ({v:CoalitionData sa ss sd | CoalitionCanonical source v})
+           ({v:CoalitionData ta ts td | CoalitionCanonical actual v}) |
+           (stablePrimitiveForward arrow /= Nothing =>
+              stablePrimitiveForward arrow == Just (ForwardIdentity (applyInsertion insertion)))
+           && RawInverseIdentity (CoalitionRawPreimage (preimage insertion))
+                == rawInverseObservation (stableCoalitionInverse arrow)} @-}
+stableCoalitionMapFor :: AtlasObjectEquality target ta ts td
+  -> Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> StableAtlasTransversal (AtlasObject sa ss sd) target
+  -> DomanialInsertion (CoalitionData sa ss sd) (CoalitionData ta ts td)
+stableCoalitionMapFor AtlasObjectEquality source actual arrow =
+  stableCoalitionMap source actual arrow
 
 {-@ predicate DomanialHomOwned S W F =
       stableCoalitionOwnersCompatible F
@@ -115,15 +144,16 @@ import StableAtlasTransversal.Index
       coalitionWitnessValid W E && coalitionElementSource E == coalitionWitnessOrigin W @-}
 
 -- Expose the canonical forward range while preserving the original raw inverse.
+{-@ opaque-reflect dominionCoalitionUnit @-}
 {-@ opaque-reflect homAtOwner @-}
 {-@ homAtOwner :: source:DominionAtlas owner a
       -> witness:AtlasWitnessData target ta ts td
       -> arrow:{StableAtlasTransversal (DominionAtlasObject owner a) target | DomanialHomOwned source witness arrow}
-      -> AtlasObjectEquality target ta ts td
+      -> equality:AtlasObjectEquality target ta ts td
       -> actual:{Atlas ta ts td o f | atlasOwner actual == atlasWitnessOwner witness}
       -> {result:DomanialInsertion <{\element -> DomanialTarget witness element}> a (CoalitionData ta ts td) |
            applyInsertion result == applyInsertion
-             (composeInsertions (stableCoalitionMap (dominionAtlas source) actual arrow)
+             (composeInsertions (stableCoalitionMapFor equality (dominionAtlas source) actual arrow)
                (dominionCoalitionUnit source))
            && preimage result == composePartialInverses coalitionValuePreimage
              (coalitionRawPreimageFunction (stableCoalitionWitnessInverse witness arrow))} @-}
@@ -137,7 +167,7 @@ homAtOwner source witness arrow AtlasObjectEquality actual =
       unit = coalitionInsertionDomain (coalitionElementValid sourceAtlas)
         coalitionElementSource (originPageElement (atlasPageElements sourceAtlas))
         (dominionCoalitionUnit source)
-      mapping = composeInsertions (stableCoalitionMap sourceAtlas actual arrow) unit
+      mapping = composeInsertions (stableCoalitionMapFor AtlasObjectEquality sourceAtlas actual arrow) unit
   in coalitionWitnessValidityAt witness actual `seq`
      coalitionWitnessOriginAt witness actual `seq`
      stableCoalitionWitnessInverseAt witness arrow `seq`
@@ -170,7 +200,7 @@ domIncToCoa source witness arrow =
       -> target:{Atlas ta ts td o f | atlasOwner target == atlasWitnessOwner witness}
       -> value:a
       -> {applyInsertion (domIncToCoa source witness arrow) value ==
-           applyInsertion (stableCoalitionMap (dominionAtlas source) target arrow)
+           applyInsertion (stableCoalitionMapFor AtlasObjectEquality (dominionAtlas source) target arrow)
              (dominionCoalitionElement source value)} @-}
 {-@ ple domIncToCoaAt @-}
 domIncToCoaAt :: DominionAtlas owner a -> AtlasWitnessData (AtlasObject ta ts td) ta ts td
@@ -179,7 +209,7 @@ domIncToCoaAt :: DominionAtlas owner a -> AtlasWitnessData (AtlasObject ta ts td
 domIncToCoaAt source witness arrow target value =
   projectAtlasWitnessWithIndexAt witness (homAtOwner source witness arrow) AtlasObjectEquality target `seq`
   homAtOwner source witness arrow AtlasObjectEquality target `seq`
-  composeInsertionsApply (stableCoalitionMap (dominionAtlas source) target arrow)
+  composeInsertionsApply (stableCoalitionMapFor AtlasObjectEquality (dominionAtlas source) target arrow)
     (dominionCoalitionUnit source) value
 
 -- ALIGN: DOMINC-NATIVE-HOM-TO-IMAGE.
@@ -207,7 +237,7 @@ domIncToCoaImage source witness arrow value = withAtlasWitnessData witness atOwn
       domIncToCoaAt source witness arrow actual value `seq`
       dominionNativeTransversalAt witness arrow `seq`
       dominionWitnessMapAt source witness arrow `seq`
-      stableCoalitionMap (dominionAtlas source) actual arrow `seq` ()
+      stableCoalitionMapFor AtlasObjectEquality (dominionAtlas source) actual arrow `seq` ()
 
 -- | The hom lookup retains every successful or failed lookup on the original target.
 -- ALIGN: DOMINC-HOM-RAW-PREIMAGE.
@@ -251,7 +281,7 @@ canonicalHomPreimage source witness arrow raw = withAtlasWitnessData witness atO
       coalitionWitnessOriginAt witness actual `seq`
       stableCoalitionWitnessInverseAt witness arrow `seq`
       domIncToCoaPreimage source witness arrow raw `seq`
-      case preimage (stableCoalitionMap (dominionAtlas source) actual arrow) raw of
+      case preimage (stableCoalitionMapFor AtlasObjectEquality (dominionAtlas source) actual arrow) raw of
         Nothing -> ()
         Just element -> dominionCoalitionReconstruct source element
 
@@ -260,34 +290,36 @@ dominionBackward :: DomanialInsertion a b -> PageElement (DominionPaginationScop
   -> DominionCellData b object -> Maybe a
 dominionBackward insertion _ datum = preimage insertion (dominionCellDataValue datum)
 
+{-@ opaque-reflect dominionInput @-}
 {-@ dominionInput :: target:DominionAtlas targetOwner b -> insertion:DomanialInsertion a b
       -> {result:DomanialInsertion
-            <{\value -> DomanialTarget (atlasWitness (dominionAtlas target)) value}>
+            <{\value -> DomanialTarget (atlasWitnessData (dominionAtlas target)) value}>
             a (CoalitionData targetOwner (DominionPaginationScope b) (DominionCellData b)) |
            result == composeInsertions (dominionCoalitionUnit target) insertion} @-}
 dominionInput :: DominionAtlas targetOwner b -> DomanialInsertion a b
   -> DomanialInsertion a (CoalitionData targetOwner (DominionPaginationScope b) (DominionCellData b))
 dominionInput target insertion =
   let actual = dominionAtlas target
-      witness = atlasWitness actual
+      witness = atlasWitnessData actual
   in coalitionWitnessValidityAt witness actual `seq`
      coalitionWitnessOriginAt witness actual `seq`
      composeInsertions (dominionCoalitionUnit target) insertion
 
+{-@ opaque-reflect dominionInputLeftInverse @-}
 {-@ dominionInputLeftInverse :: target:DominionAtlas targetOwner b -> insertion:DomanialInsertion a b
       -> occurrence:{PageElement (DominionPaginationScope b) object |
-           atlasWitnessElementValid (atlasWitness (dominionAtlas target)) occurrence
-           && SomePageElement occurrence == coalitionWitnessOrigin (atlasWitness (dominionAtlas target))}
+           atlasWitnessElementValid (atlasWitnessData (dominionAtlas target)) occurrence
+           && SomePageElement occurrence == coalitionWitnessOrigin (atlasWitnessData (dominionAtlas target))}
       -> value:a
       -> {dominionBackward insertion occurrence
-           (coalitionWitnessDatum (atlasWitness (dominionAtlas target)) occurrence
+           (coalitionWitnessDatum (atlasWitnessData (dominionAtlas target)) occurrence
              (applyInsertion (dominionInput target insertion) value)) == Just value} @-}
 {-@ ple dominionInputLeftInverse @-}
 dominionInputLeftInverse :: DominionAtlas targetOwner b -> DomanialInsertion a b
   -> PageElement (DominionPaginationScope b) object -> a -> ()
 dominionInputLeftInverse target insertion occurrence value =
   let actual = dominionAtlas target
-      witness = atlasWitness actual
+      witness = atlasWitnessData actual
       element = applyInsertionRange (dominionInput target insertion) value
   in coalitionWitnessValidityAt witness actual `seq`
      coalitionWitnessOriginAt witness actual `seq`
@@ -305,10 +337,10 @@ dominionInputLeftInverse target insertion occurrence value =
 {-@ dominionMap :: source:DominionAtlas owner a -> target:DominionAtlas targetOwner b
       -> insertion:DomanialInsertion a b
       -> {result:StableAtlasTransversal (DominionAtlasObject owner a) (DominionAtlasObject targetOwner b) |
-           DomanialHomOwned source (atlasWitness (dominionAtlas target)) result
+           DomanialHomOwned source (atlasWitnessData (dominionAtlas target)) result
            && stablePrimitiveForward result == Just (ForwardIdentity
                 (mapCoalitionElement (dominionAtlas source) (stableAtlasTransversalTransversal result)))
-           && result == coaToDomInc source (atlasWitness (dominionAtlas target))
+           && result == coaToDomInc source (atlasWitnessData (dominionAtlas target))
                 (dominionInput target insertion) (dominionBackward insertion)
                 (dominionInputLeftInverse target insertion)
            && CoveredTransversalOwned (dominionAtlas source) (stableAtlasTransversalTransversal result)
@@ -324,7 +356,7 @@ dominionMap
 dominionMap sourceDominion targetDominion insertion =
   dominionNativeTransversalAt targetWitness arrow `seq` arrow
   where
-    targetWitness = atlasWitness (dominionAtlas targetDominion)
+    targetWitness = atlasWitnessData (dominionAtlas targetDominion)
     arrow = coaToDomInc sourceDominion targetWitness
       (dominionInput targetDominion insertion)
       (dominionBackward insertion)
@@ -339,7 +371,7 @@ domanialInclusionFunctorObject = atlasWitness . dominionAtlas
       -> insertion:DomanialInsertion a b
       -> {result:StableAtlasTransversal (DominionAtlasObject owner a) (DominionAtlasObject targetOwner b) |
            result == dominionMap source target insertion
-           && DomanialHomOwned source (atlasWitness (dominionAtlas target)) result} @-}
+           && DomanialHomOwned source (atlasWitnessData (dominionAtlas target)) result} @-}
 domanialInclusionFunctorHom
   :: DominionAtlas owner a
   -> DominionAtlas targetOwner b
@@ -509,18 +541,18 @@ domIncCoaHomEquivLeftInverseCanonical source witness arrow backward leftInverse 
       source:DominionAtlas owner a
       -> middle:Atlas ma ms md mo mf -> target:Atlas ta ts td to tf
       -> first:{StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ma ms md) |
-           DomanialHomOwned source (atlasWitness middle) first}
+           DomanialHomOwned source (atlasWitnessData middle) first}
       -> second:{StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td) |
            StableCoalitionOwned middle target second}
       -> value:a -> raw:CoalitionData ta ts td
-      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness target)
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData target)
                (composeStableAtlasTransversals second first)) value
-             == applyInsertion (stableCoalitionMap middle target second)
-                  (applyInsertion (domIncCoaHomEquivTo source (atlasWitness middle) first) value)
-           && preimage (domIncCoaHomEquivTo source (atlasWitness target)
+             == applyInsertion (stableCoalitionMapFor AtlasObjectEquality middle target second)
+                  (applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData middle) first) value)
+           && preimage (domIncCoaHomEquivTo source (atlasWitnessData target)
                (composeStableAtlasTransversals second first)) raw
-             == composePartialInverses (preimage (domIncCoaHomEquivTo source (atlasWitness middle) first))
-                  (preimage (stableCoalitionMap middle target second)) raw} @-}
+             == composePartialInverses (preimage (domIncCoaHomEquivTo source (atlasWitnessData middle) first))
+                  (preimage (stableCoalitionMapFor AtlasObjectEquality middle target second)) raw} @-}
 type DominionNaturalityRightLaw owner a ma ms md mo mf ta ts td to tf =
   DominionAtlas owner a
   -> Atlas ma ms md mo mf -> Atlas ta ts td to tf
@@ -533,8 +565,8 @@ type DominionNaturalityRightLaw owner a ma ms md mo mf ta ts td to tf =
 domIncCoaHomEquivNaturalityRight :: DominionNaturalityRightLaw owner a ma ms md mo mf ta ts td to tf
 domIncCoaHomEquivNaturalityRight source middle target first second value raw =
   let composite = composeStableAtlasTransversals second first
-      from = atlasWitness middle
-      into = atlasWitness target
+      from = atlasWitnessData middle
+      into = atlasWitnessData target
   in domIncCoaHomEquivTo source from first `seq`
      domIncCoaHomEquivTo source into composite `seq`
      domIncToCoaAt source from first middle value `seq`
@@ -543,7 +575,7 @@ domIncCoaHomEquivNaturalityRight source middle target first second value raw =
        (dominionCoalitionElement source value) `seq`
      stableCoalitionWitnessInverseAt from first `seq`
      stableCoalitionWitnessInverseAt into composite `seq`
-     stableCoalitionMap middle target second `seq`
+     stableCoalitionMapFor AtlasObjectEquality middle target second `seq`
      normalizedRawPreimage second first raw `seq`
      partialInverseAssociativeAt coalitionValuePreimage
        (coalitionRawPreimageFunction (stableCoalitionRawInverse first))
@@ -553,16 +585,16 @@ domIncCoaHomEquivNaturalityRight source middle target first second value raw =
 {-@ dominionMapHom :: source:DominionAtlas owner a -> middle:DominionAtlas middleOwner b
       -> insertion:DomanialInsertion a b -> value:a
       -> raw:CoalitionData middleOwner (DominionPaginationScope b) (DominionCellData b)
-      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas middle))
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas middle))
                (dominionMap source middle insertion)) value
              == dominionCoalitionElement middle (applyInsertion insertion value)
-           && preimage (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas middle))
+           && preimage (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas middle))
                (dominionMap source middle insertion)) raw == preimage insertion (coalitionValue raw)} @-}
 {-@ ple dominionMapHom @-}
 dominionMapHom :: DominionAtlas owner a -> DominionAtlas middleOwner b -> DomanialInsertion a b
   -> a -> CoalitionData middleOwner (DominionPaginationScope b) (DominionCellData b) -> ()
 dominionMapHom source middle insertion value raw =
-  let witness = atlasWitness (dominionAtlas middle)
+  let witness = atlasWitnessData (dominionAtlas middle)
       input = dominionInput middle insertion
   in dominionMap source middle insertion `seq`
      domIncCoaHomEquivFrom source witness input (dominionBackward insertion)
@@ -577,16 +609,16 @@ dominionMapHom source middle insertion value raw =
       source:DominionAtlas owner a -> middle:DominionAtlas middleOwner b
       -> target:Atlas ta ts td to tf -> insertion:DomanialInsertion a b
       -> second:{StableAtlasTransversal (DominionAtlasObject middleOwner b) (AtlasObject ta ts td) |
-           DomanialHomOwned middle (atlasWitness target) second}
+           DomanialHomOwned middle (atlasWitnessData target) second}
       -> value:a -> raw:CoalitionData ta ts td
-      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness target)
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData target)
                (composeStableAtlasTransversals second (dominionMap source middle insertion))) value
-             == applyInsertion (domIncCoaHomEquivTo middle (atlasWitness target) second)
+             == applyInsertion (domIncCoaHomEquivTo middle (atlasWitnessData target) second)
                   (applyInsertion insertion value)
-           && preimage (domIncCoaHomEquivTo source (atlasWitness target)
+           && preimage (domIncCoaHomEquivTo source (atlasWitnessData target)
                (composeStableAtlasTransversals second (dominionMap source middle insertion))) raw
              == composePartialInverses (preimage insertion)
-                  (preimage (domIncCoaHomEquivTo middle (atlasWitness target) second)) raw} @-}
+                  (preimage (domIncCoaHomEquivTo middle (atlasWitnessData target) second)) raw} @-}
 type DominionNaturalityLeftLaw owner a middleOwner b ta ts td to tf =
   DominionAtlas owner a -> DominionAtlas middleOwner b
   -> Atlas ta ts td to tf -> DomanialInsertion a b
@@ -599,8 +631,8 @@ domIncCoaHomEquivNaturalityLeft :: DominionNaturalityLeftLaw owner a middleOwner
 domIncCoaHomEquivNaturalityLeft source middle target insertion second value raw =
   let first = dominionMap source middle insertion
       from = dominionAtlas middle
-      witness = atlasWitness target
-      mapping = stableCoalitionMap from target second
+      witness = atlasWitnessData target
+      mapping = stableCoalitionMapFor AtlasObjectEquality from target second
   in domIncCoaHomEquivNaturalityRight source from target first second value raw `seq`
      domIncCoaHomEquivTo middle witness second `seq`
      domIncToCoaAt middle witness second target (applyInsertion insertion value) `seq`
@@ -613,14 +645,14 @@ domIncCoaHomEquivNaturalityLeft source middle target insertion second value raw 
 -- | Compare the actual functor arrows at every possible origin datum.
 -- ALIGN: DOMINC-NATIVE-MAP-IDENTITY.
 {-@ domanialInclusionFunctorIdentity :: source:DominionAtlas owner a -> value:a
-      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas source))
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas source))
              (dominionMap source source identityInsertion)) value
-           == applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas source))
+           == applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas source))
              identityStableAtlasTransversal) value} @-}
 domanialInclusionFunctorIdentity :: forall owner a. DominionAtlas owner a -> a -> ()
 domanialInclusionFunctorIdentity source value =
   let actual = dominionAtlas source
-      witness = atlasWitness actual
+      witness = atlasWitnessData actual
       element = dominionCoalitionElement source value
   in dominionMapHom source source identityInsertion value element `seq`
      domIncCoaHomEquivTo source witness identityStableAtlasTransversal `seq`
@@ -633,14 +665,14 @@ domanialInclusionFunctorIdentity source value =
       -> middle:DominionAtlas middleOwner b -> target:DominionAtlas targetOwner c
       -> first:DomanialInsertion a b -> second:DomanialInsertion b c -> value:a
       -> raw:CoalitionData targetOwner (DominionPaginationScope c) (DominionCellData c)
-      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
                (dominionMap source target (composeInsertions second first))) value
-             == applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+             == applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
                (composeStableAtlasTransversals (dominionMap middle target second)
                  (dominionMap source middle first))) value
-           && preimage (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+           && preimage (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
                (dominionMap source target (composeInsertions second first))) raw
-             == preimage (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+             == preimage (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
                (composeStableAtlasTransversals (dominionMap middle target second)
                  (dominionMap source middle first))) raw} @-}
 {-@ ple domanialInclusionFunctorComposition @-}
@@ -657,11 +689,11 @@ domanialInclusionFunctorComposition source middle target first second value raw 
 -- | The two inverse and two naturality witnesses retain their original
 -- component callbacks, including the cell index quantified by each decoder.
 {-@ type DominionAdjunction owner a target ta ts td middleOwner b ma ms md mo mf to tf =
-  ( DominionLeftInverseLaw owner a target ta ts td
-  , DominionRightInverseLaw owner a target ta ts td
-  , DominionNaturalityLeftLaw owner a middleOwner b ta ts td to tf
-  , DominionNaturalityRightLaw owner a ma ms md mo mf ta ts td to tf
-  ) @-}
+      ( DominionLeftInverseLaw owner a target ta ts td
+      , DominionRightInverseLaw owner a target ta ts td
+      , DominionNaturalityLeftLaw owner a middleOwner b ta ts td to tf
+      , DominionNaturalityRightLaw owner a ma ms md mo mf ta ts td to tf
+      ) @-}
 type DominionAdjunction owner a target ta ts td middleOwner b ma ms md mo mf to tf =
   ( DominionLeftInverseLaw owner a target ta ts td
   , DominionRightInverseLaw owner a target ta ts td
