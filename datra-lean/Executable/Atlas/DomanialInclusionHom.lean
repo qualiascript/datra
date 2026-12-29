@@ -9,6 +9,12 @@ open Atlas.RawCoalitionData
 
 variable {A B Owner : Type}
 
+/-- The object action packages the complete one-page Atlas of this owner. -/
+-- ALIGN: DOMINC-FUNCTOR-OBJECT-OWNER.
+theorem domanialInclusionFunctorObject_owner (owner : DominionAtlas A) :
+    atlasWitnessOwner (atlasWitness owner.atlas) = atlasOwner owner.allocation.toAtlas :=
+  atlasWitness_owner owner.atlas
+
 theorem ownedCoalitionElement_produced (owner : DominionAtlas A) (value : A) :
     Produced owner.allocation (ownedCoalitionElement owner value) :=
   .factory _ rfl rfl rfl _ _ _
@@ -306,32 +312,37 @@ theorem domIncToCoa_valid (owner : DominionAtlas A) (arrow : Hom owner target) :
     (domIncToCoa owner arrow).HasRange Valid :=
   fun value => (domIncToCoa_produced owner arrow value).valid
 
-/-- At the scoped boundary homAtOwner composes the actual unit and the
-coalizing functor. The equality includes failed and successful off-image
-lookups on every canonical target. domIncToCoa_preimage also covers the
-unrestricted callback before this change of carrier. -/
-theorem domIncToCoa_scoped (owner : DominionAtlas A) (arrow : Hom owner target) :
-    (domIncToCoa owner arrow).restrictRange Valid (domIncToCoa_valid owner arrow) =
-      ((unit owner).restrictRange Valid (unit_valid owner)).comp
-        (Atlas.NativeCoalitionSyntax.stableCoalitionInsertionData arrow).value := by
+/-- Composing the unit with the native packet gives the actual hom map,
+including every failed and successful lookup on a raw target. -/
+-- ALIGN: DOMINC-NATIVE-HOM-AT.
+theorem nativeHomAt (owner : DominionAtlas A) (arrow : Hom owner target) :
+    domIncToCoa owner arrow =
+      (Atlas.NativeCoalitionSyntax.stableCoalitionInsertionData arrow).composeUnitOn
+        (unit owner) (unit_valid owner) := by
   apply DomanialInsertion.ext
   · funext value
     have source : ((unit owner).restrictRange Valid (unit_valid owner)).map value =
         (canonicalEquiv owner.allocation).symm (dominionCoalitionElement owner value) :=
       Subtype.ext (ownedCoalitionElement_interpretation owner value)
-    change _ = (Atlas.NativeCoalitionSyntax.coalizingFunctorHom arrow).map
-      (((unit owner).restrictRange Valid (unit_valid owner)).map value)
+    change _ = ((Atlas.NativeCoalitionSyntax.coalizingFunctorHom arrow).map
+      (((unit owner).restrictRange Valid (unit_valid owner)).map value)).val
     rw [source, Atlas.NativeCoalitionSyntax.hom_map]
-    apply Subtype.ext
     rw [Atlas.NativeCoalitionSyntax.mapped_stable, Equiv.apply_symm_apply]
     rfl
-  · let packet := Atlas.NativeCoalitionSyntax.stableCoalitionInsertionData arrow
-    funext raw
-    change (packet.raw raw.val).bind (unit owner).preimage =
-      (packet.value.preimage raw).bind
-        ((unit owner).restrictRange Valid (unit_valid owner)).preimage
-    rw [← packet.lookup]
-    cases packet.value.preimage raw <;> rfl
+  · rfl
+
+/-- On the certified carrier the same insertion composes the actual unit
+with the coalizing functor. -/
+theorem domIncToCoa_scoped (owner : DominionAtlas A) (arrow : Hom owner target) :
+    (domIncToCoa owner arrow).restrictRange Valid (domIncToCoa_valid owner arrow) =
+      ((unit owner).restrictRange Valid (unit_valid owner)).comp
+        (Atlas.NativeCoalitionSyntax.stableCoalitionInsertionData arrow).value := by
+  let packet := Atlas.NativeCoalitionSyntax.stableCoalitionInsertionData arrow
+  refine Eq.trans ?_ (packet.composeUnitOn_scoped (unit owner) (unit_valid owner))
+  apply DomanialInsertion.ext
+  · funext value
+    exact Subtype.ext (congrArg (fun i => i.map value) (nativeHomAt owner arrow))
+  · rfl
 
 /-- Open the target witness after composing with the unit. The result
 retains both operations of the original insertion on its certified carrier. -/
@@ -377,6 +388,18 @@ theorem domIncToCoa_semantics (owner : DominionAtlas A) (arrow : Hom owner targe
   rw [carrier]
   exact (Atlas.NativeCoalitionSyntax.toStable arrow).coalitionCarrierInsertion_interpretation _
 
+/-- Reconstruct a coalition only on a successful lookup. Projecting the
+value gives the original result, even for targets outside the image. -/
+-- ALIGN: DOMINC-COALITION-LOOKUP-VALUE.
+theorem coalitionLookupValue (owner : DominionAtlas A)
+    (insertion : DomanialInsertion A (Atlas.RawCoalitionData target))
+    (raw : Atlas.RawCoalitionData target) :
+    ((insertion.preimage raw).map (ownedCoalitionElement owner)).map (rawValue owner) =
+      insertion.preimage raw := by
+  cases insertion.preimage raw with
+  | none => rfl
+  | some value => exact (unit owner).leftInverse value
+
 -- ALIGN: DOMINC-NATIVE-HOM-RIGHT-INVERSE.
 theorem domIncToCoa_coaToDomInc (owner : DominionAtlas A)
     (input : PublicInsertion A target witness sameOwner) :
@@ -385,10 +408,7 @@ theorem domIncToCoa_coaToDomInc (owner : DominionAtlas A)
   · funext value
     exact domIncToCoa_image owner input value
   · funext raw
-    rw [domIncToCoa_preimage, input.raw_preimage, Option.map_map]
-    cases input.insertion.preimage raw with
-    | none => rfl
-    | some value => exact (unit owner).leftInverse value
+    rw [domIncToCoa_preimage, input.raw_preimage, coalitionLookupValue]
 
 -- ALIGN: DOMINC-NATIVE-HOM-NATURALITY-RIGHT-RAW.
 theorem domIncToCoa_naturality_right_raw {Other : Type} {destination : AtlasAllocation Other}
@@ -428,6 +448,7 @@ theorem rawValue_witnessDatum (owner : DominionAtlas A) (raw : Atlas.RawCoalitio
 
 /-- The actual Dominion functor uses the target unit after the original
 insertion and its supplied decoder on the constant target datum. -/
+-- ALIGN: DOMINC-DOMINION-INPUT.
 def dominionInput (middle : DominionAtlas B) (insertion : DomanialInsertion A B) :
     PublicInsertion A middle.allocation (atlasWitness middle.atlas) rfl where
   insertion := insertion.comp (unit middle)
@@ -444,6 +465,7 @@ def dominionMap (owner : DominionAtlas A) (middle : DominionAtlas B) (insertion 
     Hom owner middle.allocation :=
   (dominionInput middle insertion).nativeArrow owner
 
+-- ALIGN: DOMINC-DOMINION-MAP-HOM.
 theorem domIncToCoa_dominionMap (owner : DominionAtlas A) (middle : DominionAtlas B)
     (insertion : DomanialInsertion A B) :
     domIncToCoa owner (dominionMap owner middle insertion) = insertion.comp (unit middle) :=
@@ -457,14 +479,28 @@ theorem dominionMap_raw (owner : DominionAtlas A) (middle : DominionAtlas B)
   rw [domIncToCoa_dominionMap]
   exact (dominionInput middle insertion).raw_preimage owner raw
 
+/-- A failed lookup never needs an intermediate record. A successful one
+uses the original insertion's inverse at the recovered datum. -/
+-- ALIGN: DOMINC-FOLD-DOMINION-LOOKUP.
+theorem foldDominionLookup (middle : DominionAtlas B) (insertion : DomanialInsertion A B)
+    (step : Atlas.RawCoalitionData middle.allocation → Option A)
+    (found : Option (Atlas.RawCoalitionData middle.allocation))
+    (agrees : ∀ x, step x = insertion.preimage (rawValue middle x)) :
+    found.bind step = (found.bind (unit middle).preimage).bind insertion.preimage := by
+  cases found with
+  | none => rfl
+  | some x => exact agrees x
+
 theorem domIncToCoa_naturality_left_raw (owner : DominionAtlas A) (middle : DominionAtlas B)
     (insertion : DomanialInsertion A B) (second : Hom middle target)
     (raw : Atlas.RawCoalitionData target) :
     (domIncToCoa owner (AtlasHom.composeAtlasHoms second (dominionMap owner middle insertion))).preimage raw =
       (insertion.comp (domIncToCoa middle second)).preimage raw := by
-  rw [domIncToCoa_naturality_right_raw, domIncToCoa_dominionMap]
-  exact (Option.bind_assoc (Atlas.NativeCoalitionSyntax.rawPreimage second raw)
-    (unit middle).preimage insertion.preimage).symm
+  rw [domIncToCoa_naturality_right_raw]
+  refine foldDominionLookup middle insertion _ _ ?_
+  intro found
+  rw [domIncToCoa_dominionMap]
+  rfl
 
 theorem domIncToCoa_naturality_left_image (owner : DominionAtlas A) (middle : DominionAtlas B)
     (insertion : DomanialInsertion A B) (second : Hom middle target) (value : A) :

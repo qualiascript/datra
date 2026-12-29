@@ -46,6 +46,7 @@ import StableAtlasTransversal.Index
 
 -- | Inverse half of the adjunction. Both existential eliminations retain the
 -- owning witness, original insertion and component inverse equation.
+-- ALIGN: DOMINC-INDEXED-CONSTRUCTION-EVIDENCE.
 {-@ opaque-reflect coaToDomIncConstruction @-}
 {-@ coaToDomIncConstruction
       :: sourceDominion:DominionAtlas owner a
@@ -209,6 +210,7 @@ coaToDomInc sourceDominion targetOwner insertion backward leftInverse =
   in dominionNativeTransversalRestored targetOwner arrow `seq` restoreStableTarget targetOwner arrow
 
 -- | The actual public arrow maps every Dominion value to the original full coalition.
+-- ALIGN: DOMINC-INDEXED-CONSTRUCTION-IMAGE.
 {-@ coaToDomIncImage
       :: sourceDominion:DominionAtlas owner a
       -> targetOwner:AtlasWitnessData target ta ts td

@@ -10,6 +10,7 @@ Use --batch-size to share compiler startup across independent public rejection
 cases. Every case must still produce its own refinement mismatch.
 Filtered runs with checked interfaces reuse successful public baselines and
 exact rejection batches. Use --fresh to recheck them.
+Filtered plans also show which local module roots cover the selected clients.
 """
 import argparse
 from contextlib import nullcontext
@@ -148,6 +149,14 @@ def guard_context(source, directory, command, configuration, modules):
 
 def compiler_count(count):
     return f"{count} compiler call" + ("" if count == 1 else "s")
+
+
+def guard_roots(modules, selected):
+    """Drop roots already covered by another selected module's import closure."""
+    local = sorted(selected.intersection(modules))
+    closure = liquid.dependency_order(modules, local)
+    imported = {dep for name in closure for dep in modules[name][2]}
+    return [name for name in local if name not in imported]
 
 
 def compile_guard(check, target, command):
@@ -1714,9 +1723,9 @@ observedMaterializedPrimitive :: AtlasMorphismAction m sa ta ss ts sd td so sf t
 observedMaterializedPrimitive = atlasMorphism
 
 {-@ observedSourceWitness :: morphism:AtlasMorphism sa ta ss ts sd td
-      -> {witness:AtlasWitness (AtlasObject sa ss sd) |
+      -> {witness:AtlasWitnessData (AtlasObject sa ss sd) sa ss sd |
            atlasWitnessOwner witness == morphismSourceOwner morphism} @-}
-observedSourceWitness :: AtlasMorphism sa ta ss ts sd td -> AtlasWitness (AtlasObject sa ss sd)
+observedSourceWitness :: AtlasMorphism sa ta ss ts sd td -> AtlasWitnessData (AtlasObject sa ss sd) sa ss sd
 observedSourceWitness = atlasMorphismSourceWitness
 
 {-@ observedHomSourceWitness :: witness:AtlasWitness source -> hom:AtlasHom source target
@@ -2453,18 +2462,94 @@ TRANSVERSAL_MAP_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module TransversalMapPublicGuard where
 import Atlas
-import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasMap (AtlasMap, atlasMapAtlas, AtlasMapHom, atlasMapHomUnderlying)
 import Atlas.Witness (atlasWitnessElementValid)
-import AtlasTransposal (atlasTransposalTargetWitness)
+import AtlasTransposal (AtlasTransposal, AtlasTransposalElement, atlasTransposalTargetWitness,
+  atlasTransposalPathValid, atlasTransposalElementLT, atlasTransposalSourceOwner)
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw)
+import OrderedAtlasTransposal (OrderedAtlasTransposal)
 import AtlasTransversal
 import AtlasTransversalMap
 import AtlasCoveredPageElement (AtlasCoveredPageElement)
-import PageElements (PageElement)
+import PageElements (PageElement, SomePageElement, PageElementArrow)
+import Pagination (PaginationMorphism, SomePageElementArrow)
 
 {-@ observedWrapper :: arrow:AtlasTransversal source target
       -> {result:AtlasTransversalMap source target | atlasTransversalMapTransversal result == arrow} @-}
 observedWrapper :: AtlasTransversal source target -> AtlasTransversalMap source target
 observedWrapper = atlasTransversalMap
+
+{-@ observedInclusionObject :: value:AtlasMap object
+      -> {witness:AtlasWitness object | witness == atlasMapAtlas value} @-}
+observedInclusionObject :: AtlasMap object -> AtlasWitness object
+observedInclusionObject = atlasTransversalMapInclusionObject atlasTransversalMapInclusionFunctor
+
+{-@ observedInclusionHom :: arrow:AtlasTransversalMap source target
+      -> {result:AtlasTransversal source target | result == atlasTransversalMapTransversal arrow} @-}
+observedInclusionHom :: AtlasTransversalMap source target -> AtlasTransversal source target
+observedInclusionHom = atlasTransversalMapInclusionHom atlasTransversalMapInclusionFunctor
+
+{-@ observedForget :: arrow:AtlasTransversalMap source target
+      -> {result:AtlasMapHom source target |
+           atlasMapHomUnderlying result == atlasTransversalHom (atlasTransversalMapTransversal arrow)} @-}
+observedForget :: AtlasTransversalMap source target -> AtlasMapHom source target
+observedForget = atlasTransversalMapAtlasMapHom
+
+{-@ observedHom :: arrow:AtlasTransversalMap source target
+      -> {result:AtlasHom source target | result == atlasTransversalHom (atlasTransversalMapTransversal arrow)} @-}
+observedHom :: AtlasTransversalMap source target -> AtlasHom source target
+observedHom = atlasTransversalMapHom
+
+{-@ observedOrdered :: arrow:AtlasTransversalMap source target
+      -> {result:OrderedAtlasTransposal source target |
+           result == atlasTransversalOrderedTransposal (atlasTransversalMapTransversal arrow)} @-}
+observedOrdered :: AtlasTransversalMap source target -> OrderedAtlasTransposal source target
+observedOrdered = atlasTransversalMapOrderedTransposal
+
+{-@ observedTransposal :: arrow:AtlasTransversalMap source target
+      -> {result:AtlasTransposal source target |
+           result == atlasTransversalTransposal (atlasTransversalMapTransversal arrow)} @-}
+observedTransposal :: AtlasTransversalMap source target -> AtlasTransposal source target
+observedTransposal = atlasTransversalMapTransposal
+
+{-@ observedObject :: arrow:AtlasTransversalMap source target
+      -> value:AtlasTransposalElement source -> {result:AtlasTransposalElement target |
+           result == mapAtlasTransversalObject (atlasTransversalMapTransversal arrow) value} @-}
+observedObject :: AtlasTransversalMap source target -> AtlasTransposalElement source -> AtlasTransposalElement target
+observedObject = mapAtlasTransversalMapObject
+
+{-@ observedPreimage :: arrow:AtlasTransversalMap source target
+      -> value:AtlasTransposalElement target -> {result:Maybe (AtlasTransposalElement source) |
+           result == atlasTransversalPreimage (atlasTransversalMapTransversal arrow) value} @-}
+observedPreimage :: AtlasTransversalMap source target -> AtlasTransposalElement target -> Maybe (AtlasTransposalElement source)
+observedPreimage = atlasTransversalMapPreimage
+
+{-@ observedInverse :: arrow:{AtlasTransversalMap source target |
+           TransposalCompatible (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))}
+      -> source:{OwnedAtlasTransposalElement source |
+           atlasTransposalSourceOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Nothing
+           || atlasTransposalSourceOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Just (ownedTransposalElementOwner source)}
+      -> {atlasTransversalPreimage (atlasTransversalMapTransversal arrow)
+           (mapAtlasTransversalObject (atlasTransversalMapTransversal arrow) (ownedTransposalElementRaw source))
+             == Just (ownedTransposalElementRaw source)} @-}
+observedInverse :: AtlasTransversalMap source target -> OwnedAtlasTransposalElement source -> ()
+observedInverse = atlasTransversalMapLeftInverse
+
+{-@ observedOrder :: arrow:AtlasTransversalMap source target
+      -> left:AtlasTransposalElement source -> right:AtlasTransposalElement source
+      -> {atlasTransposalPathValid (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) left
+           && atlasTransposalPathValid (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) right
+           && atlasTransposalElementLT left right
+           => atlasTransposalElementLT (mapAtlasTransversalObject (atlasTransversalMapTransversal arrow) left)
+                (mapAtlasTransversalObject (atlasTransversalMapTransversal arrow) right)} @-}
+observedOrder :: AtlasTransversalMap source target -> AtlasTransposalElement source -> AtlasTransposalElement source -> ()
+observedOrder = atlasTransversalMapPreservesOrder
+
+{-@ observedIdentity :: {result:AtlasTransversalMap object object |
+      atlasTransversalMapTransversal result == identityAtlasTransversal} @-}
+observedIdentity :: AtlasTransversalMap object object
+observedIdentity = identityAtlasTransversalMap
 
 {-@ observedMapComposition :: second:AtlasTransversalMap middle target -> first:AtlasTransversalMap source middle
       -> {result:AtlasTransversalMap source target | atlasTransversalMapTransversal result
@@ -2473,6 +2558,30 @@ observedMapComposition :: AtlasTransversalMap middle target -> AtlasTransversalM
   -> AtlasTransversalMap source target
 observedMapComposition = composeAtlasTransversalMaps
 
+{-@ observedPagination :: owner:AtlasMap source -> arrow:AtlasTransversalMap source target
+      -> {result:PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target) |
+           result == atlasTransversalPagination (atlasMapAtlas owner) (atlasTransversalMapTransversal arrow)} @-}
+observedPagination :: AtlasMap source -> AtlasTransversalMap source target
+  -> PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+observedPagination = atlasTransversalMapPagination
+
+{-@ observedCell :: owner:AtlasMap source -> arrow:AtlasTransversalMap source target
+      -> cell:PageElement (AtlasObjectPaginationScope source) object
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == mapAtlasTransversalElement (atlasMapAtlas owner) (atlasTransversalMapTransversal arrow) cell} @-}
+observedCell :: AtlasMap source -> AtlasTransversalMap source target
+  -> PageElement (AtlasObjectPaginationScope source) object -> SomePageElement (AtlasObjectPaginationScope target)
+observedCell = mapAtlasTransversalMapElement
+
+{-@ observedEdge :: owner:AtlasMap source -> arrow:AtlasTransversalMap source target
+      -> edge:PageElementArrow (AtlasObjectPaginationScope source) left right
+      -> {result:SomePageElementArrow (AtlasObjectPaginationScope target) |
+           result == mapAtlasTransversalArrow (atlasMapAtlas owner) (atlasTransversalMapTransversal arrow) edge} @-}
+observedEdge :: AtlasMap source -> AtlasTransversalMap source target
+  -> PageElementArrow (AtlasObjectPaginationScope source) left right
+  -> SomePageElementArrow (AtlasObjectPaginationScope target)
+observedEdge = mapAtlasTransversalMapArrow
+
 {-@ observedMapData :: owner:AtlasMap source
       -> arrow:{AtlasTransversalMap source target |
            TransposalOwnedBy (atlasMapAtlas owner) (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))}
@@ -2480,7 +2589,8 @@ observedMapComposition = composeAtlasTransversalMaps
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
-           materializedImageSource image == occurrence
+           image == mapAtlasTransversalData (atlasMapAtlas owner) (atlasTransversalMapTransversal arrow) occurrence
+           && materializedImageSource image == occurrence
            && materializedImageSourceOwner image == atlasWitnessOwner (atlasMapAtlas owner)
            && materializedImageTargetOwner image == atlasWitnessOwner
                 (atlasTransposalTargetWitness (atlasMapAtlas owner)
@@ -2496,10 +2606,21 @@ observedMapData = mapAtlasTransversalMapData
            atlasTransversalCoverageCompatible (atlasTransversalMapTransversal arrow)}
       -> source:{AtlasCoveredPageElement source |
            atlasTransversalCoveredSourceValid (atlasTransversalMapTransversal arrow) source}
-      -> AtlasCoveredPageElement target @-}
+      -> {result:AtlasCoveredPageElement target |
+           result == mapAtlasTransversalCoveredPageElement (atlasTransversalMapTransversal arrow) source} @-}
 observedMapCoverage :: AtlasTransversalMap source target
   -> AtlasCoveredPageElement source -> AtlasCoveredPageElement target
 observedMapCoverage = mapAtlasTransversalMapCoveredPageElement
+
+{-@ observedPreservation :: arrow:{AtlasTransversalMap source target |
+           atlasTransversalCoverageCompatible (atlasTransversalMapTransversal arrow)}
+      -> source:{AtlasCoveredPageElement source |
+           atlasTransversalCoveredSourceValid (atlasTransversalMapTransversal arrow) source}
+      -> {result:AtlasCoveredPageElement target |
+           result == mapAtlasTransversalCoveredPageElement (atlasTransversalMapTransversal arrow) source} @-}
+observedPreservation :: AtlasTransversalMap source target
+  -> AtlasCoveredPageElement source -> AtlasCoveredPageElement target
+observedPreservation = atlasTransversalMapPreservesCoverage
 """
 
 
@@ -2508,6 +2629,44 @@ def transversal_map_guard(name, old, new):
 
 
 TRANSVERSAL_MAP_PUBLIC_GUARDS = {
+    "transversal map pagination uses the original action": transversal_map_guard(
+        "observedPagination", "result ==", "result /="),
+    "transversal map padded element uses the original action": transversal_map_guard(
+        "observedCell", "result ==", "result /="),
+    "transversal map page arrow uses the original action": transversal_map_guard(
+        "observedEdge", "result ==", "result /="),
+    "transversal map inclusion retains the actual witness": transversal_map_guard(
+        "observedInclusionObject", "witness ==", "witness /="),
+    "transversal map inclusion retains the actual transversal": transversal_map_guard(
+        "observedInclusionHom", "result ==", "result /="),
+    "transversal map forgetful routes retain the same Hom": transversal_map_guard(
+        "observedForget", "result ==", "result /="),
+    "transversal map Hom projection retains the symbolic arrow": transversal_map_guard(
+        "observedHom", "result ==", "result /="),
+    "transversal map ordered projection retains the exact arrow": transversal_map_guard(
+        "observedOrdered", "result ==", "result /="),
+    "transversal map transposal projection retains the exact arrow": transversal_map_guard(
+        "observedTransposal", "result ==", "result /="),
+    "transversal map object action retains the original result": transversal_map_guard(
+        "observedObject", "result ==", "result /="),
+    "transversal map inverse retains unrestricted lookups": transversal_map_guard(
+        "observedPreimage", "result ==", "result /="),
+    "transversal map left inverse requires compatible paths": transversal_map_guard(
+        "observedInverse", "TransposalCompatible (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))", "True"),
+    "transversal map left inverse requires the original owner": transversal_map_guard(
+        "observedInverse", "== Just (ownedTransposalElementOwner source)", "/= Just (ownedTransposalElementOwner source)"),
+    "transversal map left inverse recovers the exact source": transversal_map_guard(
+        "observedInverse", "== Just (ownedTransposalElementRaw source)", "/= Just (ownedTransposalElementRaw source)"),
+    "transversal map order requires both valid paths": transversal_map_guard(
+        "observedOrder", "atlasTransposalPathValid (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) right", "True"),
+    "transversal map identity retains the structural identity": transversal_map_guard(
+        "observedIdentity", "result ==", "result /="),
+    "transversal map coverage retains the complete result": transversal_map_guard(
+        "observedMapCoverage", "result ==", "result /="),
+    "transversal map preservation retains the selected witness": transversal_map_guard(
+        "observedPreservation", "result ==", "result /="),
+    "transversal map data retains the complete dependent image": transversal_map_guard(
+        "observedMapData", "image == mapAtlasTransversalData", "image /= mapAtlasTransversalData"),
     "transversal map wrapper retains its exact arrow": transversal_map_guard(
         "observedWrapper", "atlasTransversalMapTransversal result ==", "atlasTransversalMapTransversal result /="),
     "transversal map composition retains its normalized arrow": transversal_map_guard(
@@ -8204,13 +8363,15 @@ DOMANIAL_HOM_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module DomanialHomPublicGuard where
 import Atlas (Atlas, AtlasObject)
-import Atlas.Witness (AtlasObjectEquality(..), AtlasWitnessData, atlasWitnessData, atlasWitnessElementValid)
+import Atlas.Witness (AtlasObjectEquality(..), AtlasWitness, AtlasWitnessData, atlasWitnessData,
+   atlasWitnessElementValid, atlasWitnessOwner, atlasOwner)
 import DomanialInclusion.Hom (stableCoalitionMapFor)
 import Coalition.Element.Data (CoalitionData, coalitionElementSource)
 import Coalition.Element.Witness (coalitionWitnessValid, coalitionWitnessOrigin, coalitionWitnessDatum)
 import DomanialInclusion
   (DominionAtlas, DominionAtlasObject, dominionAtlas, dominionMap, dominionTransversalImage,
-   DominionCellData, domanialInclusionFunctorIdentity, domanialInclusionFunctorComposition,
+   DominionCellData, domanialInclusionFunctorObject, domanialInclusionFunctorHom,
+   domanialInclusionFunctorIdentity, domanialInclusionFunctorComposition,
    domIncCoaHomEquivTo, domIncCoaHomEquivFrom, domIncCoaHomEquivLeftInverseCanonical,
    dominionAdjunction, dominionLemma)
 import DomanialInclusion.Coalition (coalitionInsertionPreimage)
@@ -8220,6 +8381,21 @@ import DomanialInsertion.Core
 import PageElements.Structure (PageElement, SomePageElement(..))
 import StableAtlasTransversal
   (StableAtlasTransversal, composeStableAtlasTransversals, identityStableAtlasTransversal, stableCoalitionWitnessPreimage)
+
+{-@ observedObject :: source:DominionAtlas owner a
+      -> {result:AtlasWitness (DominionAtlasObject owner a) |
+           atlasWitnessOwner result == atlasOwner (dominionAtlas source)} @-}
+observedObject :: DominionAtlas owner a -> AtlasWitness (DominionAtlasObject owner a)
+observedObject = domanialInclusionFunctorObject
+
+{-@ observedArrow :: source:DominionAtlas owner a -> target:DominionAtlas targetOwner b
+      -> insertion:DomanialInsertion a b
+      -> {result:StableAtlasTransversal (DominionAtlasObject owner a) (DominionAtlasObject targetOwner b) |
+           result == dominionMap source target insertion
+           && DomanialHomOwned source (atlasWitnessData (dominionAtlas target)) result} @-}
+observedArrow :: DominionAtlas owner a -> DominionAtlas targetOwner b -> DomanialInsertion a b
+  -> StableAtlasTransversal (DominionAtlasObject owner a) (DominionAtlasObject targetOwner b)
+observedArrow = domanialInclusionFunctorHom
 
 {-@ observedRight :: source:DominionAtlas owner a -> witness:AtlasWitnessData target ta ts td
       -> insertion:DomanialInsertion <{\x -> coalitionWitnessValid witness x
@@ -8344,6 +8520,12 @@ observedMapComposition = domanialInclusionFunctorComposition
 """
 
 DOMANIAL_HOM_PUBLIC_GUARDS = {
+    'Domanial hom object retains the original Atlas owner': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedObject',
+        '== atlasOwner (dominionAtlas source)', '/= atlasOwner (dominionAtlas source)'),
+    'Domanial hom action retains the whole mapped arrow': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedArrow',
+        'result == dominionMap source target insertion', 'result /= dominionMap source target insertion'),
     'Domanial hom right inverse retains the original forward action': public_observation_guard(
         DOMANIAL_HOM_PUBLIC_SOURCE, 'observedRight', '== applyInsertion insertion value', '/= applyInsertion insertion value'),
     'Domanial hom right inverse preserves off-image successes': public_observation_guard(
@@ -20185,8 +20367,15 @@ CHARTER_ADJUNCTION_NATURALITY_RIGHT_PUBLIC_GUARDS = {
     for name, guard in CHARTER_HOM_WITNESS_NATURALITY_RIGHT_PUBLIC_GUARDS.items()
 }
 
-# All four methods share the same assembly closure. One positive fixture
-# establishes every method before their independent rejection cases are batched.
+# Both public bundles must expose the same four refined signatures. Use
+# one baseline and keep each negative case bound to its original projection.
+def cartography_projections(source):
+    methods = source[source.index("{-@ observedPublic"):]
+    lemma = methods.replace("observedPublic", "observedLemma").replace(
+        "Law cartographyAdjunction", "Law cartographyLemma")
+    return methods + "\n" + lemma
+
+
 CHARTER_ADJUNCTION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -20216,16 +20405,16 @@ import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
 import AtlasTransversal.Image.Payload (TransversalImage, transversalImageValid)
 import Charter.Allocation (chartAtlas)
 import Charter.Data (ChartedCellData)
-import Charter.Lift.Witness (chartHomEquivTo)
-import Charter.Lower (chartHomEquivFrom)
-import Charter.Map.Witness (charterFunctorHom)
 import Charter.Object (ChartedAtlasObject)
 import PageElements.Structure (PageElement)
 
-import Charter (cartographyAdjunction, cartographyLeftInverseLaw, cartographyRightInverseLaw, cartographyNaturalityLeftLaw, cartographyNaturalityRightLaw)
+import Charter (cartographyAdjunction, cartographyLemma,
+  cartographyLeftInverseLaw, cartographyRightInverseLaw,
+  cartographyNaturalityLeftLaw, cartographyNaturalityRightLaw,
+  chartHomEquivTo, chartHomEquivFrom, charterFunctorHom)
 
 """ + "\n".join(
-    source[source.index("{-@ observedPublic"):]
+    cartography_projections(source)
     for source in (
         CHARTER_ADJUNCTION_LEFT_INVERSE_PUBLIC_SOURCE,
         CHARTER_ADJUNCTION_RIGHT_INVERSE_PUBLIC_SOURCE,
@@ -22799,11 +22988,54 @@ TOTAL_MAP_PUBLIC_SOURCE = r"""
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple-local" @-}
 module TotalMapPublicGuard where
 import Atlas (AtlasObject)
 import AtlasMap (AtlasMap, atlasMapRegionValid, atlasMapAcceptsDatum)
 import PageElements.Structure (PageElement)
 import TotalAtlasMap
+
+{-@ type GuardRegions s d M = forall cell.
+      region:{PageElement s cell | atlasMapRegionValid M region}
+      -> SingletonDominion ({datum:d cell | atlasMapAcceptsDatum M region datum}) @-}
+type Regions s d = forall cell. PageElement s cell -> SingletonDominion (d cell)
+
+{-@ observedPackage :: owner:AtlasMap (AtlasObject a s d)
+      -> GuardRegions s d owner
+      -> {value:TotalAtlasMapAt a s d | totalAtlasMapUnderlying value == owner} @-}
+observedPackage :: AtlasMap (AtlasObject a s d) -> Regions s d -> TotalAtlasMapAt a s d
+observedPackage = totalAtlasMap
+
+{-@ observedOwner :: owner:AtlasMap (AtlasObject a s d)
+      -> GuardRegions s d owner
+      -> {value:AtlasMap (AtlasObject a s d) | value == owner} @-}
+observedOwner :: AtlasMap (AtlasObject a s d) -> Regions s d -> AtlasMap (AtlasObject a s d)
+observedOwner owner singleton = totalAtlasMapUnderlying (totalAtlasMap owner singleton)
+
+{-@ observedOpen :: owner:AtlasMap (AtlasObject a s d)
+      -> singleton:GuardRegions s d owner
+      -> useMap:(stored:AtlasMap (AtlasObject a s d) -> GuardRegions s d stored -> result)
+      -> {withTotalAtlasMap (totalAtlasMap owner singleton) useMap == useMap owner singleton} @-}
+observedOpen :: AtlasMap (AtlasObject a s d) -> Regions s d
+  -> (AtlasMap (AtlasObject a s d) -> Regions s d -> result) -> ()
+observedOpen = totalAtlasMapEliminate
+
+{-@ reflect selectedDatumAt @-}
+{-@ selectedDatumAt :: PageElement s object -> owner:AtlasMap (AtlasObject a s d)
+      -> GuardRegions s d owner -> Maybe (d object) @-}
+selectedDatumAt :: PageElement s object -> AtlasMap (AtlasObject a s d) -> Regions s d -> Maybe (d object)
+selectedDatumAt region owner singleton =
+  if atlasMapRegionValid owner region then Just (singletonDominionValue (singleton region)) else Nothing
+
+{-@ ple observedSelected @-}
+{-@ observedSelected :: owner:AtlasMap (AtlasObject a s d)
+      -> singleton:GuardRegions s d owner
+      -> region:{PageElement s object | atlasMapRegionValid owner region}
+      -> {withTotalAtlasMap (totalAtlasMap owner singleton) (selectedDatumAt region)
+           == Just (singletonDominionValue (singleton region))} @-}
+observedSelected :: AtlasMap (AtlasObject a s d) -> Regions s d -> PageElement s object -> ()
+observedSelected owner singleton region =
+  totalAtlasMapEliminate owner singleton (selectedDatumAt region)
 
 {-@ selectedAt :: owner:AtlasMap (AtlasObject a s d)
       -> (forall cell. region:{PageElement s cell | atlasMapRegionValid owner region}
@@ -22850,7 +23082,16 @@ rebuildTotal :: TotalAtlasMap (AtlasObject a s d) -> TotalAtlasMap (AtlasObject 
 rebuildTotal value = withTotalAtlasMap value totalAtlasMap
 """
 TOTAL_MAP_PUBLIC_GUARDS = {
+    "total map package retains the supplied owner": public_observation_guard(
+        TOTAL_MAP_PUBLIC_SOURCE, "observedPackage", "== owner", "/= owner"),
+    "total map construction retains the supplied owner": public_observation_guard(
+        TOTAL_MAP_PUBLIC_SOURCE, "observedOwner", "== owner", "/= owner"),
+    "total map elimination retains the original callback result": public_observation_guard(
+        TOTAL_MAP_PUBLIC_SOURCE, "observedOpen", "== useMap", "/= useMap"),
+    "total map elimination retains the selected accepted datum": public_observation_guard(
+        TOTAL_MAP_PUBLIC_SOURCE, "observedSelected", "== Just", "/= Just", delegate_postcondition=True),
     "total map singleton construction rejects a dummy uniqueness proof": r"""
+{-@ proofGuard :: Int -> SingletonDominion Int @-}
 proofGuard :: Int -> SingletonDominion Int
 proofGuard selected = singletonDominion selected (\_ -> ())
 """,
@@ -22862,11 +23103,14 @@ proofGuard :: value -> (value -> ()) -> SingletonDominion value
 proofGuard = singletonDominion
 """,
     "total map singleton lookup requires an owning final region": r"""
+{-@ proofGuard :: TotalAtlasMap (AtlasObject a s d) -> PageElement s object -> d object @-}
 proofGuard :: TotalAtlasMap (AtlasObject a s d) -> PageElement s object -> d object
 proofGuard value region = withTotalAtlasMap value $ \_ singleton ->
   singletonDominionValue (singleton region)
 """,
     "total map singleton lookup cannot substitute another owner": r"""
+{-@ proofGuard :: TotalAtlasMap (AtlasObject a s d) -> AtlasMap (AtlasObject a s d)
+      -> PageElement s object -> Maybe (d object) @-}
 proofGuard :: TotalAtlasMap (AtlasObject a s d) -> AtlasMap (AtlasObject a s d)
   -> PageElement s object -> Maybe (d object)
 proofGuard value other region = withTotalAtlasMap value $ \_ singleton ->
@@ -22883,16 +23127,29 @@ proofGuard value region = withTotalAtlasMap value $ \owner singleton ->
     else True
 """,
     "total map singleton uniqueness requires an accepted candidate": r"""
+{-@ proofGuard :: TotalAtlasMap (AtlasObject a s d) -> PageElement s object -> d object -> () @-}
 proofGuard :: TotalAtlasMap (AtlasObject a s d) -> PageElement s object -> d object -> ()
 proofGuard value region candidate = withTotalAtlasMap value $ \owner singleton ->
   if atlasMapRegionValid owner region
     then singletonDominionUnique (singleton region) candidate else ()
 """,
+    "total map indexed construction requires accepted singleton witnesses": r"""
+{-@ proofGuard :: AtlasMap (AtlasObject a s d)
+      -> (forall object. PageElement s object -> SingletonDominion (d object))
+      -> TotalAtlasMapAt a s d @-}
+proofGuard :: AtlasMap (AtlasObject a s d)
+  -> (forall object. PageElement s object -> SingletonDominion (d object))
+  -> TotalAtlasMapAt a s d
+proofGuard owner unchecked = totalAtlasMap owner unchecked
+""",
     "total map construction requires accepted singleton witnesses": r"""
+{-@ proofGuard :: AtlasMap (AtlasObject a s d)
+      -> (forall object. PageElement s object -> SingletonDominion (d object))
+      -> TotalAtlasMap (AtlasObject a s d) @-}
 proofGuard :: AtlasMap (AtlasObject a s d)
   -> (forall object. PageElement s object -> SingletonDominion (d object))
   -> TotalAtlasMap (AtlasObject a s d)
-proofGuard = totalAtlasMap
+proofGuard owner unchecked = totalAtlasMap owner unchecked
 """,
 }
 
@@ -25070,12 +25327,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
     if interface_dir is not None and not Path(interface_dir).is_dir():
         raise SystemExit(f"Focused interface directory does not exist: {interface_dir}")
     build = (HASKELL / (build_dir or "dist-newstyle")).resolve()
-    plan = json.loads((build / "cache/plan.json").read_text())
-    library = next(unit for unit in plan["install-plan"]
-                   if unit.get("pkg-name") == "datra-haskell"
-                   and unit.get("component-name") == "lib")
-    if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
-        raise SystemExit("Build the library with -fliquid before checking proof guards")
     project = os.environ.get("CABAL_PROJECT", "cabal.project")
     checked = 0
     compiler_calls = 0
@@ -25084,6 +25335,9 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         interface_dir = Path(interface_dir).resolve()
     lock = nullcontext() if dry_run else liquid.compiler_lock()
     with lock, tempfile.TemporaryDirectory(prefix="datra-proof-guards-") as directory:
+        plan, library = liquid.library_plan(build)
+        if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
+            raise SystemExit("Build the library with -fliquid before checking proof guards")
         temporary = Path(directory)
         target = temporary / "LiquidInternal.hs"
         command = ["cabal", f"--project-file={project}"]
@@ -25100,6 +25354,14 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         for dependency in library["depends"]:
             command.extend(["-package-id", dependency])
 
+        planning_modules = liquid.source_modules() if dry_run and pattern else None
+        selected_modules = set()
+
+        def include_source(source):
+            # A production mutation also needs the unmodified module checked.
+            selected_modules.update(liquid.source_imports(source))
+            selected_modules.update(re.findall(r"^module\s+([\w.]+)", source, re.M))
+
         @cache
         def proof_inputs():
             # Share source and plugin scans across fixtures in a plan. A real
@@ -25109,7 +25371,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                 config = liquid.verification_configuration(plan, library, project, os.environ, solver.stdout.strip())
             except (OSError, subprocess.CalledProcessError):
                 return None, {}
-            return config, liquid.source_modules()
+            return config, planning_modules if planning_modules is not None else liquid.source_modules()
 
         def check_group(source, guards):
             nonlocal checked, compiler_calls, reused
@@ -25141,6 +25403,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             compiler_calls += len(pending)
             checked += len(selected)
             if dry_run:
+                include_source(source)
                 print(f"Would check {name}: {len(selected)} cases, {compiler_count(len(pending))} "
                       f"({int(baseline)} separate positive baseline, {hits} reused)")
                 return
@@ -25594,6 +25857,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                 continue
             compiler_calls += 1
             if dry_run:
+                include_source(source_path.read_text() if isinstance(source_path, Path) else source_path)
                 print(f"Would check isolated type guard: {description}")
                 checked += 1
                 continue
@@ -25613,6 +25877,10 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             checked += 1
     if checked == 0:
         raise SystemExit(f"No proof guards matched filter: {pattern!r}")
+    if planning_modules is not None:
+        roots = guard_roots(planning_modules, selected_modules)
+        if roots:
+            print(f"Local proof plan: make -C datra-haskell verify-liquid-plan MODULES='{' '.join(roots)}'")
     print(f"{'Planned' if dry_run else 'Checked'} {checked} proof guards in {compiler_count(compiler_calls)}"
           + (f" ({reused} reused)" if reused else ""))
 

@@ -95,6 +95,51 @@ def stableCoalitionMapFor {actual : Allocation} (index : Y = actual)
     (arrow : Syntax X Y) : ScopedInsertionData X actual :=
   index ▸ stableCoalitionInsertionData arrow
 
+/-- Transport between the explicit carriers and the object projections
+keeps the complete owning Atlas. -/
+-- ALIGN: DOMINC-INDEXED-ATLAS-OWNER.
+theorem indexedAtlasOwner {actual : Allocation} (index : Y = actual) :
+    atlasOwner Y.2.toAtlas = atlasOwner actual.2.toAtlas := by
+  cases index
+  rfl
+
+/-- Opening the target and restoring it gives the same arrow, including
+its original inverse on arbitrary raw inputs. -/
+-- ALIGN: DOMINC-NATIVE-STABLE-TARGET.
+theorem nativeStableTarget {actual : Allocation} (index : Y = actual) (arrow : Syntax X Y) :
+    let opened : Syntax X actual := index ▸ arrow
+    (index.symm ▸ opened : Syntax X Y) = arrow ∧
+      HEq (rawPreimage opened) (rawPreimage arrow) := by
+  cases index
+  exact ⟨rfl, HEq.rfl⟩
+
+/-- Transport the entire packet before projecting the scoped insertion.
+Both code observations and the raw lookup follow the same change of index. -/
+-- ALIGN: DOMINC-SCOPED-MAP-FOR.
+theorem scopedMapFor_retains {actual : Allocation} (index : Y = actual) (arrow : Syntax X Y) :
+    HEq (stableCoalitionMapFor index arrow) (stableCoalitionInsertionData arrow) := by
+  cases index
+  rfl
+
+/-- The raw callback is available at every target. On a certified target,
+it agrees with projecting the result of the scoped inverse. -/
+-- ALIGN: DOMINC-SCOPED-RAW-CALLBACK.
+theorem scopedRawCallback (arrow : Syntax X Y) :
+    (stableCoalitionMapFor rfl arrow).raw = rawPreimage arrow ∧
+      ∀ target : Source Y, ((stableCoalitionMapFor rfl arrow).value.preimage target).map
+        Subtype.val = rawPreimage arrow target.val :=
+  ⟨rfl, (stableCoalitionInsertionData arrow).lookup⟩
+
+/-- The original arrow's code computes the forward code even when the
+result is observed at the opened target index. -/
+-- ALIGN: DOMINC-FORWARD-CODE-FOR.
+theorem forwardCodeFor {actual : Allocation} (index : Y = actual)
+    (arrow : Syntax X Y) (source : Source X) :
+    (stableCoalitionInsertionData arrow).codes.forward source.val.code =
+      some (((stableCoalitionMapFor index arrow).value.map source).val.code) := by
+  cases index
+  exact (stableCoalitionInsertionData arrow).forward source
+
 /-- The index change preserves the whole lookup function, including failures
 and successful off-image lookups. There is no validity premise on the input. -/
 -- ALIGN: DOMINC-WITNESS-INVERSE-OBSERVATION.
@@ -126,6 +171,31 @@ theorem leftInverse (packet : ScopedInsertionData X Y) (source : Source X) :
     packet.raw (packet.value.map source).val = some source.val := by
   rw [← packet.lookup, packet.value.leftInverse]
   rfl
+
+/-- The unit supplies a certified source. Only forward results must be
+canonical. The unrestricted inverse runs the stored lookup first. -/
+-- ALIGN: DOMINC-COMPOSE-UNIT-ON.
+def composeUnitOn {A : Type} (packet : ScopedInsertionData X Y)
+    (unit : DomanialInsertion A (RawCoalitionData X.2)) (valid : unit.HasRange Valid) :
+    DomanialInsertion A (RawCoalitionData Y.2) where
+  map x := (packet.value.map ⟨unit.map x, valid x⟩).val
+  preimage raw := (packet.raw raw).bind unit.preimage
+  leftInverse x := by
+    rw [packet.leftInverse]
+    exact unit.leftInverse x
+
+theorem composeUnitOn_scoped {A : Type} (packet : ScopedInsertionData X Y)
+    (unit : DomanialInsertion A (RawCoalitionData X.2)) (valid : unit.HasRange Valid) :
+    (packet.composeUnitOn unit valid).restrictRange Valid
+        (fun x => (packet.value.map ⟨unit.map x, valid x⟩).property) =
+      (unit.restrictRange Valid valid).comp packet.value := by
+  apply DomanialInsertion.ext
+  · rfl
+  · funext raw
+    change (packet.raw raw.val).bind unit.preimage =
+      (packet.value.preimage raw).bind (unit.restrictRange Valid valid).preimage
+    rw [← packet.lookup]
+    cases packet.value.preimage raw <;> rfl
 
 /-- Match the intermediate allocation before invoking either observation.
 The inverse uses the second packet first, including on noncanonical input. -/
@@ -239,14 +309,23 @@ theorem stableCoalitionInsertionData_composite (second : Syntax Y Z) (first : Sy
   · exact funext (rawPreimage_composite second first)
   · rfl
 
+/-- The complete inverse of a normalized composite runs the second lookup
+first, including when the supplied record has stale caches. -/
+-- ALIGN: DOMINC-COMPOSITE-RAW-CALLBACK.
+theorem compositeRawCallback (second : Syntax Y Z) (first : Syntax X Y) :
+    rawPreimage (AtlasHom.composeAtlasHoms second first) =
+      DomanialInsertion.composePartialInverses (rawPreimage first) (rawPreimage second) :=
+  funext (rawPreimage_comp second first)
+
 /-- Compare the entire result of normalized composition, independently of
 whether a code decodes or the supplied target lies in the forward image. -/
+-- ALIGN: DOMINC-SCOPED-COMPOSITION-AT.
 theorem stableCoalitionInsertionData_comp (second : Syntax Y Z) (first : Syntax X Y) :
     stableCoalitionInsertionData (AtlasHom.composeAtlasHoms second first) =
       (stableCoalitionInsertionData first).comp (stableCoalitionInsertionData second) := by
   apply ScopedInsertionData.ext
   · exact hom_comp second first
-  · exact funext (rawPreimage_comp second first)
+  · exact compositeRawCallback second first
   · simp only [stableCoalitionInsertionData, ScopedInsertionData.comp,
       StableCoalitionSyntax.codeFunctions, interpreted_comp,
       StableCoalitionSyntax.forwardCodes_comp, StableCoalitionSyntax.inverseCodes_comp]

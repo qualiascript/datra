@@ -118,6 +118,15 @@ def source_modules():
     return modules
 
 
+def library_plan(build):
+    """Read Cabal's chosen unit IDs under the same lock as the proof run."""
+    plan = json.loads((build / "cache/plan.json").read_text())
+    library = next(unit for unit in plan["install-plan"]
+                   if unit.get("pkg-name") == "datra-haskell"
+                   and unit.get("component-name") == "lib")
+    return plan, library
+
+
 def dependency_order(modules, targets):
     ordered, visited, visiting = [], set(), set()
 
@@ -166,23 +175,24 @@ def checked_interfaces(cache, configuration, modules, imports):
 
 def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False, ghc_timings=False,
           build_dir=None, compact=False, max_checks=None, stack_limit=None, heap_growth=None,
-          cached_interfaces=False):
-    if cached_interfaces and not binders:
-        raise SystemExit("--cached-interfaces requires --binder")
+          cached_interfaces=False, diagnose_module=False):
+    diagnostic = diagnose_module or bool(binders)
+    if cached_interfaces and not diagnostic:
+        raise SystemExit("--cached-interfaces requires --binder or --diagnose-module")
     if max_checks is not None:
         if max_checks < 1:
             raise SystemExit("--max-checks must be positive")
-        if binders or typecheck:
+        if diagnostic or typecheck:
             raise SystemExit("--max-checks applies only to full-module proof checks and plans")
     modules = source_modules()
     ordered = dependency_order(modules, targets)
-    if typecheck and binders:
+    if typecheck and diagnostic:
         raise SystemExit("GHC typechecking checks the selected modules; --binder is a LiquidHaskell diagnostic")
-    if binders:
+    if diagnostic:
         if len(targets) != 1:
             raise SystemExit("Binder diagnostics require exactly one module")
         source = modules[targets[0]][1]
-        for binder in binders:
+        for binder in binders or ():
             if (not re.fullmatch(r"[a-z][\w']*", binder)
                     or not re.search(r"^" + re.escape(binder) + r"\s*::", source, re.M)):
                 raise SystemExit(f"Diagnostic binder needs an explicit top-level signature: {binder}")
@@ -198,69 +208,70 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
         environment["PATH"] = str(pinned_solver.parent) + os.pathsep + environment.get("PATH", "")
     solver = "" if typecheck else subprocess.run(["z3", "-version"], env=environment, text=True,
                                                  capture_output=True, check=True).stdout.strip()
-    # Configure packages without compiling the entire local library.
-    if not dry_run:
-        if not typecheck:
-            subprocess.run([sys.executable, str(ROOT / "scripts/check_solver.py")],
-                           env=environment, check=True)
-        subprocess.run(cabal + ["build", "lib:datra-haskell", "-fliquid", "-j1",
-                                "--offline", "--only-configure"], cwd=HASKELL,
-                       env=environment, check=True)
-    plan = json.loads((build / "cache/plan.json").read_text())
-    library = next(unit for unit in plan["install-plan"]
-                   if unit.get("pkg-name") == "datra-haskell"
-                   and unit.get("component-name") == "lib")
-    if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
-        raise SystemExit("Configure the library with -fliquid before planning focused checks")
-    header = HASKELL / "src/DatraCore/LiquidPlugin.h"
-    configuration = verification_configuration(plan, library, project, environment, solver)
-    runtime_options = ["-M" + (heap_limit or "24G")]
-    if stack_limit:
-        runtime_options.append("-K" + stack_limit)
-    if heap_growth:
-        runtime_options.append("-F" + heap_growth)
-    if compact:
-        runtime_options.append("-c")
-    if ghc_timings:
-        runtime_options.append("-s")
-    command = cabal + ["exec", "-fliquid", "--", "ghc", "+RTS", *runtime_options, "-RTS"]
-    command += GHC_OPTIONS + ["-this-unit-id", library["id"],
-                       "-i", "-i" + str(cache)]
-    for dependency in library["depends"]:
-        command.extend(["-package-id", dependency])
-    if ghc_timings:
-        # Reporting does not change proof inputs or invalidate certificates.
-        command.append("-ddump-timings")
-    if typecheck:
-        if dry_run:
-            print(f"Would GHC-typecheck {len(ordered)} modules for {', '.join(targets)}; no proof certificates")
-            return
-        # Compile the current source closure, never stale local interfaces.
-        # This catches GADT/import/type errors before paying for proof checks.
-        # The plugin is disabled, and all outputs are temporary and uncertified.
-        with compiler_lock(), tempfile.TemporaryDirectory(prefix="datra-typecheck-") as directory:
-            temporary = Path(directory)
-            for name in ordered:
-                target = temporary / (name.replace(".", "/") + ".hs")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(re.sub(r'#include "[^"]*LiquidPlugin.h"', f'#include "{header}"', modules[name][1]))
-            rts_end = command.index("-RTS") + 1
-            command = command[:rts_end] + [option for option in command[rts_end:]
-                       if option not in {"-c", "-O1", "-DDATRA_LIQUID", "-i" + str(cache)}]
-            command += ["--make", "-fno-code", "-O0", "-D__GHCIDE__", "-i" + str(temporary),
-                        "-odir", str(temporary), "-hidir", str(temporary)]
-            command += [str(temporary / (name.replace(".", "/") + ".hs")) for name in targets]
-            start = time.monotonic()
-            subprocess.run(command, cwd=HASKELL, env=environment, check=True)
-            print(f"GHC typecheck passed in {time.monotonic() - start:.1f}s; no LiquidHaskell proof certified", flush=True)
-        return
+    # Cabal setup can relink the proof plugin. Serialize it with the GHC
+    # runs that consume its interfaces and record their fingerprints.
     with nullcontext() if dry_run else compiler_lock():
+        if not dry_run:
+            if not typecheck:
+                subprocess.run([sys.executable, str(ROOT / "scripts/check_solver.py")],
+                               env=environment, check=True)
+            # Cached diagnostics deliberately use the existing Cabal plan and
+            # interfaces. They must not rebuild dependencies or publish results.
+            if not cached_interfaces:
+                subprocess.run(cabal + ["build", "lib:datra-haskell", "-fliquid", "-j1",
+                                        "--offline", "--only-configure"], cwd=HASKELL,
+                               env=environment, check=True)
+        plan, library = library_plan(build)
+        if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
+            raise SystemExit("Configure the library with -fliquid before planning focused checks")
+        header = HASKELL / "src/DatraCore/LiquidPlugin.h"
+        if not (cached_interfaces or typecheck):
+            configuration = verification_configuration(plan, library, project, environment, solver)
+        runtime_options = ["-M" + (heap_limit or "24G")]
+        if stack_limit:
+            runtime_options.append("-K" + stack_limit)
+        if heap_growth:
+            runtime_options.append("-F" + heap_growth)
+        if compact:
+            runtime_options.append("-c")
+        if ghc_timings:
+            runtime_options.append("-s")
+        command = cabal + ["exec", "-fliquid", "--", "ghc", "+RTS", *runtime_options, "-RTS"]
+        command += GHC_OPTIONS + ["-this-unit-id", library["id"], "-i", "-i" + str(cache)]
+        for dependency in library["depends"]:
+            command.extend(["-package-id", dependency])
+        if ghc_timings:
+            # Reporting does not change proof inputs or invalidate certificates.
+            command.append("-ddump-timings")
+        if typecheck:
+            if dry_run:
+                print(f"Would GHC-typecheck {len(ordered)} modules for {', '.join(targets)}; no proof certificates")
+                return
+            # Compile the current source closure, never stale local interfaces.
+            # This catches GADT/import/type errors before paying for proof checks.
+            # The plugin is disabled, and all outputs are temporary and uncertified.
+            with tempfile.TemporaryDirectory(prefix="datra-typecheck-") as directory:
+                temporary = Path(directory)
+                for name in ordered:
+                    target = temporary / (name.replace(".", "/") + ".hs")
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(re.sub(r'#include "[^"]*LiquidPlugin.h"', f'#include "{header}"', modules[name][1]))
+                rts_end = command.index("-RTS") + 1
+                command = command[:rts_end] + [option for option in command[rts_end:]
+                           if option not in {"-c", "-O1", "-DDATRA_LIQUID", "-i" + str(cache)}]
+                command += ["--make", "-fno-code", "-O0", "-D__GHCIDE__", "-i" + str(temporary),
+                            "-odir", str(temporary), "-hidir", str(temporary)]
+                command += [str(temporary / (name.replace(".", "/") + ".hs")) for name in targets]
+                start = time.monotonic()
+                subprocess.run(command, cwd=HASKELL, env=environment, check=True)
+                print(f"GHC typecheck passed in {time.monotonic() - start:.1f}s; no LiquidHaskell proof certified", flush=True)
+            return
         if cached_interfaces:
             missing = [name for name in ordered[:-1]
                        if not (cache / (name.replace(".", "/") + ".hi")).is_file()]
             if missing:
                 raise SystemExit("Missing diagnostic interfaces: " + ", ".join(missing))
-            print("Binder diagnostic using existing interfaces, which may be stale. "
+            print("LiquidHaskell diagnostic using existing interfaces, which may be stale. "
                   "No dependency refresh or proof certificates.", flush=True)
             ordered = targets
         fingerprints = {}
@@ -300,20 +311,21 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
             if selected_growth:
                 resource_description += f"; heap growth {selected_growth}"
             prepared = re.sub(r'#include "[^"]*LiquidPlugin.h"', f'#include "{header}"', source)
-            if binders and name == targets[0]:
+            if diagnostic and name == targets[0]:
                 diagnosed += 1
-                print(f"{'Would diagnose' if dry_run else 'Diagnosing'} {name}: {', '.join(binders)}", flush=True)
+                selection = ", ".join(binders) if binders else "all definitions"
+                print(f"{'Would diagnose' if dry_run else 'Diagnosing'} {name}: {selection}", flush=True)
                 if not dry_run:
-                    # Selected binders are a debugging aid, never a verified
-                    # module interface. Do not alter its cache or success stamp.
-                    with tempfile.TemporaryDirectory(prefix="datra-liquid-binders-") as directory:
-                        diagnostic = Path(directory) / target.name
-                        pragmas = "\n".join('{-@ LIQUID "--check-var=' + binder + '" @-}' for binder in binders)
-                        diagnostic.write_text(pragmas + "\n" + prepared)
+                    # Leave the target interface, resources and proof stamp intact.
+                    with tempfile.TemporaryDirectory(prefix="datra-liquid-diagnostic-") as directory:
+                        temporary_source = Path(directory) / target.name
+                        pragmas = "\n".join('{-@ LIQUID "--check-var=' + binder + '" @-}' for binder in binders or ())
+                        temporary_source.write_text((pragmas + "\n" if pragmas else "") + prepared)
                         start = time.monotonic()
-                        # LiquidHaskell runs as a typecheck plugin. A binder
-                        # diagnostic has no interface consumers or executable.
-                        subprocess.run(module_command + ["-fno-code", str(diagnostic)],
+                        # Skip code generation and annotation reports that
+                        # would be deleted along with the temporary source.
+                        subprocess.run(module_command + ["-fno-code", "-fplugin-opt=LiquidHaskell:--no-annotations",
+                                                        str(temporary_source)],
                                        cwd=HASKELL, env=environment, check=True)
                         print(f"Diagnosed {name} in {time.monotonic() - start:.1f}s (not a full-module certificate)", flush=True)
                 continue
@@ -358,7 +370,7 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
             print(f"Previous timings for planned checks: {estimated_seconds:.1f}s total; "
                   f"{unknown_timings} without a timing. Estimates exclude configuration and binder diagnostics.", flush=True)
         if diagnosed:
-            print("Binder diagnostic only; run the full module check before public-client checks.", flush=True)
+            print("Diagnostic only; run the full module check before public-client checks.", flush=True)
     return True
 
 
@@ -370,9 +382,12 @@ if __name__ == "__main__":
     parser.add_argument("--stack-limit", help="Override the compiler stack cap; remember successful 512M/1G/2G export limits per module")
     parser.add_argument("--heap-growth", help="Set GHC's heap growth factor; remember successful 1.1/1.2/1.5/2 factors without raising the heap cap")
     parser.add_argument("--compact", action="store_true", help="Use in-place oldest-generation GC; remember it for each successful full export")
-    parser.add_argument("--binder", action="append", help="Diagnose one top-level definition with a type signature (repeatable); never certify the target module")
+    diagnostics = parser.add_mutually_exclusive_group()
+    diagnostics.add_argument("--diagnose-module", action="store_true",
+                             help="Check all definitions in one temporary source without exporting or certifying the target")
+    diagnostics.add_argument("--binder", action="append", help="Diagnose one top-level definition with a type signature (repeatable); never certify the target module")
     parser.add_argument("--cached-interfaces", action="store_true",
-                        help="With --binder, skip dependency refresh and use existing, possibly stale interfaces")
+                        help="With --binder or --diagnose-module, skip Cabal setup and use existing, possibly stale interfaces")
     parser.add_argument("--typecheck", action="store_true", help="Quick GHC-only source-closure check in a temporary directory; never certify proofs")
     parser.add_argument("--ghc-timings", action="store_true", help="Report compiler phases and garbage-collection costs to locate proof/export bottlenecks")
     parser.add_argument("--build-dir", help="Use a separate Cabal build and proof cache for this toolchain")
@@ -381,6 +396,6 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     complete = check(arguments.modules, arguments.dry_run, arguments.heap_limit, arguments.binder, arguments.typecheck,
                      arguments.ghc_timings, arguments.build_dir, arguments.compact, arguments.max_checks,
-                     arguments.stack_limit, arguments.heap_growth, arguments.cached_interfaces)
+                     arguments.stack_limit, arguments.heap_growth, arguments.cached_interfaces, arguments.diagnose_module)
     if complete is False:
         raise SystemExit(2)

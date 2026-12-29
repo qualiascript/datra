@@ -94,6 +94,27 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertTrue(all(not batch for batch, _ in guard_batches(self.source, cases, 1)))
         self.assertTrue(all(not batch for batch, _ in guard_batches("module Production where\n", cases, 8)))
 
+    def test_transversal_map_projections_share_a_checked_baseline(self):
+        source = guards.TRANSVERSAL_MAP_PUBLIC_SOURCE
+        cases = list(guards.TRANSVERSAL_MAP_PUBLIC_GUARDS.items())
+        checks = list(guards.guard_checks(source, guard_batches(source, cases, 27)))
+        self.assertEqual([len(check.spans) for check in checks], [0, 27])
+        for field in ("Object", "Hom"):
+            self.assertIn(f"atlasTransversalMapInclusion{field} atlasTransversalMapInclusionFunctor", source)
+        for observation in ("result /= atlasTransversalPreimage", "image /= mapAtlasTransversalData",
+                            "result /= mapAtlasTransversalCoveredPageElement"):
+            self.assertIn(observation, checks[1].source)
+
+    def test_total_map_observations_share_a_checked_baseline(self):
+        source = guards.TOTAL_MAP_PUBLIC_SOURCE
+        cases = list(guards.TOTAL_MAP_PUBLIC_GUARDS.items())
+        self.assertEqual(len(cases), 10)
+        checks = list(guards.guard_checks(source, guard_batches(source, cases, 16)))
+        self.assertEqual([len(check.spans) for check in checks], [0, 10])
+        self.assertIn("totalAtlasMapEliminate owner singleton (selectedDatumAt region)", checks[0].source)
+        for observation in ("/= owner", "/= useMap owner singleton", "/= Just (singletonDominionValue"):
+            self.assertIn(observation, checks[1].source)
+
     def test_materialized_output_clients_keep_separate_positive_baselines(self):
         for source, cases in (
             (guards.COALITION_ACTION_PUBLIC_SOURCE, guards.COALITION_ACTION_PUBLIC_GUARDS),
@@ -285,13 +306,16 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertEqual(guard_batches(guards.TRANSPOSAL_ACTION_PUBLIC_SOURCE, selected, 24),
                          [(True, selected)])
 
-    def test_adjunction_shared_closure_keeps_all_four_positive_methods(self):
+    def test_adjunction_shared_closure_checks_both_bundles_through_the_facade(self):
         source = guards.CHARTER_ADJUNCTION_PUBLIC_SOURCE
         self.assertEqual(source.count("module CharterAdjunctionPublicGuard where"), 1)
-        self.assertIn("import Charter (cartographyAdjunction,", source)
-        for method in ("observedPublicLeftInverse", "observedPublicRightInverse",
-                       "observedPublicNaturalityLeft", "observedPublicNaturalityRight"):
-            self.assertIn(f"{{-@ {method} ::", source)
+        self.assertIn("import Charter (cartographyAdjunction, cartographyLemma,", source)
+        self.assertIn("chartHomEquivTo, chartHomEquivFrom, charterFunctorHom)", source)
+        for method in ("LeftInverse", "RightInverse", "NaturalityLeft", "NaturalityRight"):
+            for prefix, bundle in (("Public", "cartographyAdjunction"), ("Lemma", "cartographyLemma")):
+                observed = f"observed{prefix}{method}"
+                self.assertEqual(source.count(f"{{-@ {observed} ::"), 1)
+                self.assertEqual(source.count(f"{observed} = cartography{method}Law {bundle}"), 1)
         cases = list(guards.CHARTER_ADJUNCTION_PUBLIC_GUARDS.items())
         self.assertEqual(len(cases), 30)
         batches = guard_batches(source, cases, 16)
@@ -328,6 +352,16 @@ observedImage value = observedImageElimination value
         self.assertIn("proofGuard value = observedImageElimination value", guard)
         self.assertNotIn("proofGuardElimination", guard)
         self.assertIn("result /= value", guard)
+
+    def test_guard_roots_keep_unrelated_clients_and_drop_transitive_imports(self):
+        modules = {
+            "Wrapper": (None, "", ["Middle"]),
+            "Middle": (None, "", ["Leaf"]),
+            "Leaf": (None, "", []),
+            "Other": (None, "", ["Leaf"]),
+        }
+        selected = {"Leaf", "Wrapper", "Other", "Data.Proxy", "ExamplePublicGuard"}
+        self.assertEqual(guards.guard_roots(modules, selected), ["Other", "Wrapper"])
 
     def test_dry_run_never_invokes_a_compiler(self):
         with tempfile.TemporaryDirectory(prefix="datra-guard-plan-test-") as directory:
@@ -450,12 +484,23 @@ class FocusedGuardCacheTests(unittest.TestCase):
         self.assertIn("2 compiler calls", self.check())
         self.assertIn("2 compiler calls", self.check(dry_run=True))
 
+    def test_guard_cannot_read_a_plan_mid_configuration(self):
+        with liquid.compiler_lock(), patch.object(liquid, "library_plan", wraps=liquid.library_plan) as read:
+            with self.assertRaisesRegex(SystemExit, "Another focused"):
+                self.check()
+            read.assert_not_called()
+            self.assertIn("2 compiler calls", self.check(dry_run=True))
+            read.assert_called_once()
+        self.assertEqual(self.calls, [])
+
     def test_plan_scans_sources_once_and_fails_closed_on_unknown_imports(self):
         self.check()
         with patch.multiple(guards, CHAIN_PUBLIC_SOURCE=guards.ORDINAL_PUBLIC_SOURCE + "import Missing\n",
                             CHAIN_PUBLIC_GUARDS=self.cases), \
                 patch.object(liquid, "source_modules", wraps=liquid.source_modules) as scan:
-            self.assertIn("4 proof guards in 2 compiler calls", self.check(dry_run=True))
+            plan = self.check(dry_run=True)
+            self.assertIn("4 proof guards in 2 compiler calls", plan)
+            self.assertIn("verify-liquid-plan MODULES='Facade'", plan)
             scan.assert_called_once()
 
     def test_mid_check_dependency_change_prevents_recording_results(self):

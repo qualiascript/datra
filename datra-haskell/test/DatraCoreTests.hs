@@ -2819,27 +2819,36 @@ testTotalAtlasMap =
       testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw $ \owner ->
         let valueMap = atlasMap owner $ \extent datum ->
               atlasCoverageWitness owner extent datum extent datum ()
-            total = totalAtlasMap valueMap $ \_ -> singletonDominion (TestCellData 7) (const ())
+            certificate _ = singletonDominion (TestCellData 7) (const ())
+            total = totalAtlasMap valueMap certificate
+            rebuilt = withTotalAtlasMap total totalAtlasMap
         in withTotalAtlasMap total $ \stored singleton -> do
           withAtlasMapExtent stored $ \_ extent _ _ -> do
             assert "the single genuine page supplies a final region"
               (atlasMapRegionValid stored extent)
             let selected = singletonDominionValue (singleton extent)
-            assert "singletonhood applies to the accepted region, not all raw naturals"
+            assert "the singleton selects the accepted datum"
               ( selected == TestCellData 7
+                && selected == singletonDominionValue (certificate extent)
                 && atlasMapAcceptsDatum stored extent selected
                 && not (atlasMapAcceptsDatum stored extent (TestCellData 8))
               )
+            withTotalAtlasMap rebuilt $ \retained family ->
+              assert "reopening a rebuilt map preserves selection at the original region"
+                ( atlasMapRegionValid retained extent
+                  && singletonDominionValue (family extent) == selected
+                  && atlasMapAcceptsDatum retained extent selected )
           mapM_ (\page -> case pageElementIndex (atlasPageElements owner) page (finiteOrdinal 0) of
             Nothing -> fail "missing padded total-map cell"
             Just index -> withPageElement (pageElement index) $ \cell ->
               assert "padded occurrences are valid cells but not genuine final regions"
                 (atlasMapCellValid stored cell && not (atlasMapRegionValid stored cell))
             ) [1, 7]
-          withAtlasMapExtent (totalAtlasMapUnderlying total) $ \_ extent _ _ ->
+          let underlying = totalAtlasMapUnderlying total
+          withAtlasMapExtent underlying $ \_ extent _ _ ->
             assert "forgetting totality retains the accepted carrier"
-              (atlasMapAcceptsDatum valueMap extent (TestCellData 7)
-                && not (atlasMapAcceptsDatum valueMap extent (TestCellData 8)))
+              (atlasMapAcceptsDatum underlying extent (TestCellData 7)
+                && not (atlasMapAcceptsDatum underlying extent (TestCellData 8)))
 
 representedIdentity :: AtlasMap object -> RestrictedStableConfederalDataValue (EmbeddedAtlasMap object) object
 representedIdentity valueMap =
@@ -3789,16 +3798,26 @@ testCharterMapUncoveredInverse =
                   case partialChartInverse sourceAtlas padded (TestCellData 1) of
                     Nothing -> fail "missing covered padded datum"
                     Just paddedDatum ->
-                      withAtlasMorphismImage (mapAtlasTransversalMapData sourceChart mapped padded) $
-                        \paddedImage -> do
+                      let projections =
+                            [ ("transversal map", mapAtlasTransversalMapData sourceChart mapped padded)
+                            , ("Atlas-map Hom", mapAtlasMapHomData sourceChart
+                                (atlasTransversalMapAtlasMapHom mapped) padded)
+                            , ("Atlas Hom", mapAtlasHomData (atlasMapAtlas sourceChart)
+                                (atlasTransversalMapHom mapped) padded)
+                            ]
+                      in mapM_ (\(route, image) -> withAtlasMorphismImage image $ \paddedImage -> do
                           let paddedTarget = ownedInsertionTarget paddedImage
                               paddedComponent = ownedInsertionMapping paddedImage
-                          assert "the complete charted action normalizes padding"
+                              oddTarget = chartCellData targetAtlas paddedTarget (TestCellData 3)
+                                (wideCoverageWitness targetAtlas paddedTarget (TestCellData 3)) ()
+                          assert (route ++ " normalizes padding and doubles the accepted datum")
                             (pageElementPage paddedTarget == 2
                               && chartedCellDataValue (applyInsertion paddedComponent paddedDatum) == TestCellData 2)
-                          assert "the complete charted inverse recovers padded data"
+                          assert (route ++ " recovers padded data and rejects an off-image odd datum")
                             (fmap chartedCellDataValue
-                              (preimage paddedComponent (applyInsertion paddedComponent paddedDatum)) == Just (TestCellData 1))
+                              (preimage paddedComponent (applyInsertion paddedComponent paddedDatum)) == Just (TestCellData 1)
+                              && isNothing (preimage paddedComponent oddTarget))
+                        ) projections
 
 testCharterPartialInverse :: IO ()
 testCharterPartialInverse =

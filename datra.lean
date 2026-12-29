@@ -9,6 +9,7 @@ import Executable.HorizontalSum.Survey
 import Executable.PageElementSingleton
 import Executable.DataTransformation
 import Executable.Atlas.TotalMap
+import Executable.Atlas.MapProjection
 import Executable.Atlas.ChainedDominionCanonical
 import Executable.Atlas.ChainedDominionCoalition
 import Executable.Atlas.RankedDominionCoalition

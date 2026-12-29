@@ -35,6 +35,7 @@ class FocusedChecks(unittest.TestCase):
             "depends": ["liquidhaskell-test"],
         }]}))
         self.compiled = []
+        self.configurations = []
         self.compiler_sources = []
         self.compiler_commands = []
         self.source_snapshots = []
@@ -48,6 +49,8 @@ class FocusedChecks(unittest.TestCase):
         self.addCleanup(process.stop)
 
     def run_compiler(self, command, **_):
+        if "--only-configure" in command:
+            self.configurations.append(command)
         if "ghc" not in command:
             return SimpleNamespace(stdout=self.solver)
         target = Path(command[-1])
@@ -339,6 +342,7 @@ class FocusedChecks(unittest.TestCase):
                 self.check()
             with self.assertRaisesRegex(SystemExit, "Another focused"):
                 self.check(typecheck=True)
+        self.assertEqual(self.configurations, [])
         self.assertEqual(self.compiled, [])
 
     def test_partial_stamp_cannot_certify_a_module(self):
@@ -355,6 +359,7 @@ class FocusedChecks(unittest.TestCase):
         self.assertFalse((self.cache / "Facade.hi").exists())
         target, source = self.compiler_sources[-1]
         self.assertIn('--check-var=observed', source)
+        self.assertIn('-fplugin-opt=LiquidHaskell:--no-annotations', self.compiler_commands[-1])
         self.assertIn('-fno-code', self.compiler_commands[-1])
         self.assertIn('-DDATRA_LIQUID', self.compiler_commands[-1])
         self.assertFalse(target.parent.exists())
@@ -369,10 +374,48 @@ class FocusedChecks(unittest.TestCase):
         self.compiled.clear()
         driver.check(["Facade"], binders=["observed"], cached_interfaces=True)
         self.assertEqual(self.compiled, ["Facade"])
+        self.assertEqual(len(self.configurations), 1)
         self.assertEqual(stamps, {path: path.read_bytes() for path in self.cache.glob("*.checked.json")})
         self.compiled.clear()
         self.check()
         self.assertEqual(self.compiled, ["Leaf", "Facade"])
+
+    def test_cached_module_diagnostic_skips_setup_and_preserves_all_evidence(self):
+        self.check()
+        self.leaf.write_text(self.leaf.read_text() + "-- changed refinement\n")
+        def evidence():
+            return {p.name: p.read_bytes() for p in self.cache.iterdir() if p.is_file()}
+
+        original = evidence()
+        self.compiled.clear()
+        self.configurations.clear()
+        with patch.object(driver, "verification_configuration") as fingerprint:
+            driver.check(["Facade"], diagnose_module=True, cached_interfaces=True)
+            fingerprint.assert_not_called()
+        self.assertEqual(self.configurations, [])
+        self.assertEqual(self.compiled, ["Facade"])
+        target, source = self.compiler_sources[-1]
+        self.assertEqual(source, (self.haskell / "src/Facade.hs").read_text())
+        self.assertIn("-fplugin-opt=LiquidHaskell:--no-annotations", self.compiler_commands[-1])
+        self.assertIn("-fno-code", self.compiler_commands[-1])
+        self.assertIn("-DDATRA_LIQUID", self.compiler_commands[-1])
+        self.assertFalse(target.parent.exists())
+        self.assertEqual(evidence(), original)
+        self.compiled.clear()
+        self.check()
+        self.assertEqual(self.compiled, ["Leaf", "Facade"])
+
+    def test_full_diagnostic_refreshes_only_dependencies_and_never_certifies_target(self):
+        driver.check(["Facade"], diagnose_module=True)
+        self.assertEqual(self.compiled, ["Leaf", "Facade"])
+        self.assertEqual(len(self.configurations), 1)
+        self.assertTrue((self.cache / "Leaf.checked.json").exists())
+        self.assertFalse((self.cache / "Facade.checked.json").exists())
+        self.assertFalse((self.cache / "Facade.hi").exists())
+        self.assertFalse((self.cache / "Facade.resources.json").exists())
+        self.compiled.clear()
+        self.check()
+        self.assertEqual(self.compiled, ["Facade"])
 
     def test_cached_interfaces_are_diagnostic_only(self):
         with self.assertRaisesRegex(SystemExit, "requires --binder"):
@@ -486,6 +529,17 @@ class DependencyBoundaries(unittest.TestCase):
                       "StableAtlasTransversal.Internal"):
             self.assertNotIn(outer, inverse)
         self.assertIn("DomanialInclusion.Preimage", modules["DomanialInclusion.LiquidInternal"][2])
+
+    def test_domanial_hom_uses_stable_packets_without_the_generic_functor(self):
+        modules = driver.source_modules()
+        hom = driver.dependency_order(modules, ["DomanialInclusion.Hom"])
+        self.assertIn("StableAtlasTransversal.Coalition", hom)
+        self.assertIn("StableAtlasTransversal.Internal", hom)
+        self.assertIn("DomanialInclusion.Internal", hom)
+        self.assertNotIn("Coalition.Internal", hom)
+        self.assertNotIn("Coalition", hom)
+        constructor = driver.dependency_order(modules, ["DomanialInclusion.Internal"])
+        self.assertNotIn("StableAtlasTransversal.Normalization", constructor)
 
     def test_transversal_payload_stays_outside_native_evaluation(self):
         modules = driver.source_modules()

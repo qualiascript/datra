@@ -120,6 +120,33 @@ theorem cachedLiftFor_agrees {X Y : Atlas} (value : AtlasMap X) (arrow : Atlas.T
       (cachedLiftBackward value) (cachedLiftLeftInverse value) forward forwardMatches)
     (cachedUnitOrderedAction_agrees value)
 
+/-- Wrap exactly the composite of the witnessed chart map and the unit. -/
+def cachedLiftMap {X Y : Atlas} (value : AtlasMap X) (arrow : Atlas.Transversal X Y)
+    (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
+    (nativeAgrees) (nativeOrder) (forward) (forwardMatches) :=
+  let mapped := cachedFunctorHom (atlasWitness X) (atlasWitness Y) arrow native nativeAgrees nativeOrder
+    (cachedLiftBackward value) (cachedLiftLeftInverse value) forward forwardMatches
+  (⟨Atlas.Transversal.comp mapped.transversal (cachedUnit value)⟩ : AtlasTransversalMap X (cachedAtlas Y))
+
+/-- The raw lift and the interpreted composition have the same complete
+covered action. The native path also retains both unrestricted callbacks. -/
+-- ALIGN: CHARTER-LIFT-MAP-RETAINS.
+theorem cachedLiftMap_retains {X Y : Atlas} (value : AtlasMap X) (arrow : Atlas.Transversal X Y)
+    (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
+    (nativeAgrees) (nativeOrder) (forward) (forwardMatches) :
+    let mapped := cachedMapFor arrow native nativeOrder
+      (cachedLiftBackward value) (cachedLiftLeftInverse value) forward forwardMatches
+    let lower := AtlasHom.composite mapped.native (cachedUnitNative value)
+    let raw := (cachedLiftMap value arrow native nativeAgrees nativeOrder forward forwardMatches).transversal
+    let built := cachedLiftFor value arrow native nativeOrder forward forwardMatches
+    Atlas.transversalCoveredAction raw = .mapped built.1 ∧
+      Atlas.OwnedTransposalSyntax.mapObject lower = built.2.val.map ∧
+      Atlas.OwnedTransposalSyntax.preimage lower = built.2.val.preimage ∧
+      ChartMapOwners (atlasOwner X) (atlasOwner (cachedAtlas Y)) lower raw :=
+  ⟨rfl, rfl, rfl, rfl, rfl, (Atlas.Transversal.coverage_indexed_owners _).1,
+    ⟨trivial, trivial, Or.inr (Or.inr rfl)⟩, rfl, rfl,
+    Atlas.Morphism.owners_compatible _, Atlas.Morphism.owners _⟩
+
 theorem cachedLiftFor_interpretation {X Y : Atlas} (value : AtlasMap X) (arrow : Atlas.Transversal X Y)
     (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
     (nativeAgrees : ∀ source : X.TransposalElement,
@@ -127,11 +154,8 @@ theorem cachedLiftFor_interpretation {X Y : Atlas} (value : AtlasMap X) (arrow :
         Atlas.TransposalElementData.ofElement (arrow.underlying.underlying.mapObject source))
     (nativeOrder) (forward) (forwardMatches) :
     Datra.Semantics.IsTransversal
-      (cachedLiftFor value arrow native nativeOrder forward forwardMatches).1.hom.finiteSemantics := by
-  rw [cachedLiftFor_hom, Atlas.Hom.finiteSemantics_compose]
-  exact Datra.Semantics.IsTransversal.comp_mem _ _ (cachedUnit value).toSemantics.property
-    (cachedMapFor_interpretation arrow native nativeAgrees nativeOrder
-      (cachedLiftBackward value) (cachedLiftLeftInverse value) forward forwardMatches)
+      (cachedLiftFor value arrow native nativeOrder forward forwardMatches).1.hom.finiteSemantics :=
+  (cachedLiftMap value arrow native nativeAgrees nativeOrder forward forwardMatches).transversal.toSemantics.property
 
 -- ALIGN: CHARTER-LIFT-INTERPRETATION.
 theorem cachedLiftFor_hom_interpretation {X Y : Atlas} (value : AtlasMap X)
@@ -168,8 +192,8 @@ noncomputable def cachedLiftForSemantics {X Y : Atlas} (value : AtlasMap X)
           (Atlas.TransposalElementData.relabel (X := cachedAtlas X) (Y := X) rfl source))) :
     (WideSubcategory.mk X.toSemantics : Datra.Semantics.AtlTrav) ⟶
       WideSubcategory.mk (cachedAtlas Y).toSemantics :=
-  ⟨(cachedLiftFor value arrow native nativeOrder forward forwardMatches).1.hom.finiteSemantics,
-    cachedLiftFor_interpretation value arrow native nativeAgrees nativeOrder forward forwardMatches⟩
+  AtlasTransversalMap.toSemantics value (cachedAtlasMap Y)
+    (cachedLiftMap value arrow native nativeAgrees nativeOrder forward forwardMatches)
 
 -- ALIGN: CHARTER-HOM-EQUIV-TO.
 theorem cachedLiftFor_homEquiv {X Y : Atlas} (value : AtlasMap X)

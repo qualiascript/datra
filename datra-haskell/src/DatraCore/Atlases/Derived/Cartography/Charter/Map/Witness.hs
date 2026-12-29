@@ -29,6 +29,7 @@ import PageElements.Structure (PageElement)
 
 -- ALIGN: CHARTER-MAP-INTERPRETATION.
 -- ALIGN: CHARTER-MAP-FULL-SUBCATEGORY.
+-- ALIGN: CHARTER-MAP-WITNESS-OWNERS.
 {-@ opaque-reflect chartMap @-}
 {-@ chartMap :: sourceWitness:AtlasWitness source -> targetWitness:AtlasWitness target
       -> arrow:{AtlasTransversal source target | CharterWitnessOwned sourceWitness targetWitness arrow}
@@ -53,6 +54,7 @@ chartMap sourceWitness targetWitness arrow backward leftInverse =
       chartMapAt sourceWitness targetWitness sourceEquality targetEquality
         (chartMapWitnessConstruction sourceWitness targetWitness arrow backward leftInverse)
 
+-- ALIGN: CHARTER-MAP-AT-RETAINS.
 {-@ chartMapAt :: sourceWitness:AtlasWitness source -> targetWitness:AtlasWitness target
       -> sourceEquality:AtlasObjectEquality source sa ss sd
       -> targetEquality:AtlasObjectEquality target ta ts td
@@ -69,6 +71,7 @@ chartMapAt :: AtlasWitness source -> AtlasWitness target
   -> AtlasTransversalMap (ChartedAtlasObject source) (ChartedAtlasObject target)
 chartMapAt _ _ AtlasObjectEquality AtlasObjectEquality constructed = atlasTransversalMap constructed
 
+-- ALIGN: CHARTER-FUNCTOR-HOM.
 {-@ charterFunctorHom :: sourceWitness:AtlasWitness source -> targetWitness:AtlasWitness target
       -> arrow:{AtlasTransversal source target | CharterWitnessOwned sourceWitness targetWitness arrow}
       -> backward:CharterWitnessBackward (AtlasObjectAtlasScope source)

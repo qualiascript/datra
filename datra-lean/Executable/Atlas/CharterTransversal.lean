@@ -43,6 +43,19 @@ theorem cachedMapMorphismOwners {X Y : Atlas} (arrow : Atlas.Transversal X Y) :
   ⟨arrow.coverage_owned.1, arrow.coverage_owned.2,
     Atlas.Morphism.owners_compatible _, Atlas.Morphism.owners _⟩
 
+/-- Store the action and the coverage operation at the same Hom. Agreement
+with the native action is required only when interpreting the raw result. -/
+abbrev CachedMapConstruction (X Y : Atlas) :=
+  Σ ordered : Atlas.Hom X Y × {action : Atlas.TransposalAction X Y // action.PreservesOrder},
+    (input : X.CertifiedCoveredElement) →
+      {w : Y.CoverageWitness // w.Valid ∧
+        Atlas.transversalImageWitnessCovers Y (ordered.1.mapData input.data) w = true}
+
+/-- The lower arrow of a charted map always installs one action, including
+when the input has no stored endpoints. -/
+def CachedMapConstruction.native {X Y : Atlas} (built : CachedMapConstruction X Y) :
+    Atlas.OwnedTransposalSyntax.Syntax X Y := .primitive built.1.2.val
+
 /-- The map assembly retains the whole raw ordered action, including every
 inverse lookup, and chooses coverage for its Hom's complete dependent image.
 Raw trace validity is not used to manufacture an owning dependent element. -/
@@ -62,12 +75,7 @@ def cachedMapFor {X Y : Atlas} (arrow : Atlas.Transversal X Y)
       forward source = Atlas.TransposalElementData.relabel (X := Y) (Y := cachedAtlas Y) rfl
         (Atlas.OwnedTransposalSyntax.mapObject native
           (Atlas.TransposalElementData.relabel (X := cachedAtlas X) (Y := X) rfl source))) :
-    Σ ordered : Atlas.Hom (cachedAtlas X) (cachedAtlas Y) ×
-        {action : Atlas.TransposalAction (cachedAtlas X) (cachedAtlas Y) // action.PreservesOrder},
-      (input : (cachedAtlas X).CertifiedCoveredElement) →
-        {w : (cachedAtlas Y).CoverageWitness // w.Valid ∧
-          Atlas.transversalImageWitnessCovers (cachedAtlas Y)
-            (ordered.1.mapData input.data) w = true} :=
+    CachedMapConstruction (cachedAtlas X) (cachedAtlas Y) :=
   let ordered := cachedOrderedConstruction arrow native nativeOrder backward leftInverse forward forwardMatches
   ⟨ordered, fun input => cachedImageCoverage Y (ordered.1.mapData input.data)⟩
 
@@ -143,12 +151,10 @@ operations, including inverse lookups outside the owning domain. -/
 theorem cachedMapFor_operations {X Y : Atlas} (arrow : Atlas.Transversal X Y)
     (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
     (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches) :
-    (cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches).1.1 =
-        cachedHom arrow backward leftInverse ∧
-      (cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches).1.2.val.map =
-        forward ∧
-      (cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches).1.2.val.preimage =
-        cachedObjectPreimage native :=
+    let built := cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches
+    built.1.1 = cachedHom arrow backward leftInverse ∧
+      Atlas.OwnedTransposalSyntax.mapObject built.native = forward ∧
+      Atlas.OwnedTransposalSyntax.preimage built.native = cachedObjectPreimage native :=
   cachedOrderedConstruction_retains arrow native nativeOrder backward leftInverse forward forwardMatches
 
 theorem cachedMapFor_witness {X Y : Atlas} (arrow : Atlas.Transversal X Y)
@@ -158,26 +164,22 @@ theorem cachedMapFor_witness {X Y : Atlas} (arrow : Atlas.Transversal X Y)
     ((cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches).2 input).val =
       (cachedImageCoverage Y ((cachedHom arrow backward leftInverse).mapData input.data)).val := rfl
 
-private theorem hom_preservesCoverage {X Y : Atlas} (hom : Atlas.Hom X Y)
-    (coverage : (input : X.CertifiedCoveredElement) →
-      {w : Y.CoverageWitness // w.Valid ∧
-        Atlas.transversalImageWitnessCovers Y (hom.mapData input.data) w = true}) :
-    Datra.Semantics.PreservesCoveredPageElements hom.finiteSemantics := by
-  intro source
-  let input := Atlas.CertifiedCoveredElement.fromSemantics source
-  let image := hom.mapData input.data
-  let witness := coverage input
-  have covered : image.Covered :=
-    @Atlas.coverageWitnessCovers_sound Y image.1 image.2 witness.val
-      witness.property.1 witness.property.2
-  let semanticSource : X.SemanticDataElement := ⟨source.pageElement, source.datum⟩
-  have input_eq : input.data = Atlas.fromSemanticData X semanticSource :=
-    Atlas.CertifiedCoveredElement.fromSemantics_data source
-  have image_eq : image = Atlas.fromSemanticData Y
-      (Atlas.mapSemanticData hom.finiteSemantics semanticSource) :=
-    (congrArg hom.mapData input_eq).trans (hom.mapData_interpretation semanticSource).symm
-  exact (Atlas.fromSemanticData_covered Y
-    (Atlas.mapSemanticData hom.finiteSemantics semanticSource)).mp (image_eq ▸ covered)
+/-- Wrap the chosen action at its actual endpoints. The coverage callback
+already certifies the image of this Hom. -/
+def chartMapAt {X Y : Atlas} (built : CachedMapConstruction X Y)
+    (agrees : built.1.2.val.Agrees built.1.1) : AtlasTransversalMap X Y :=
+  ⟨Atlas.atlasTransversal
+    (built.1.2.val.toOrderedTransposal built.1.1 agrees built.1.2.property) built.2⟩
+
+-- ALIGN: CHARTER-MAP-AT-RETAINS.
+theorem chartMapAt_retains {X Y : Atlas} (built : CachedMapConstruction X Y)
+    (agrees : built.1.2.val.Agrees built.1.1) :
+    let result := chartMapAt built agrees
+    result.transversal.underlying.underlying.hom = built.1.1 ∧
+      (∀ input, (result.mapCovered input).val.witness = (built.2 input).val) ∧
+      (∀ target, (result.objectInsertion.preimage target).map Atlas.TransposalElementData.ofElement =
+        built.1.2.val.preimage (Atlas.TransposalElementData.ofElement target)) :=
+  ⟨rfl, fun _ => rfl, built.1.2.val.toOrderedTransposal_preimage_raw built.1.1 agrees built.1.2.property⟩
 
 theorem cachedMapFor_agrees {X Y : Atlas} (arrow : Atlas.Transversal X Y)
     (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
@@ -189,6 +191,44 @@ theorem cachedMapFor_agrees {X Y : Atlas} (arrow : Atlas.Transversal X Y)
       (cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches).1.1 :=
   cachedObjectAction_agrees arrow native nativeAgrees backward leftInverse forward forwardMatches
 
+/-- The public functor uses the witnessed construction with the same owners,
+inverse and coverage operation as the map itself. -/
+-- ALIGN: CHARTER-FUNCTOR-HOM.
+def cachedFunctorHom (sourceWitness targetWitness : AtlasWitness)
+    (arrow : Atlas.Transversal sourceWitness.owner targetWitness.owner)
+    (native : Atlas.OwnedTransposalSyntax.Syntax sourceWitness.owner targetWitness.owner)
+    (nativeAgrees) (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches) :=
+  chartMapAt (cachedMapForWitness sourceWitness targetWitness arrow native nativeOrder
+    backward leftInverse forward forwardMatches)
+    (cachedMapFor_agrees arrow native nativeAgrees nativeOrder backward leftInverse forward forwardMatches)
+
+/-- The coverage path and the native action path both store actual endpoints.
+The materialized Hom must have those same owners. -/
+def ChartMapOwners {X Y : Atlas} (source target : AtlasOwner)
+    (lower : Atlas.OwnedTransposalSyntax.Syntax X Y) (raw : Atlas.Transversal X Y) : Prop :=
+  raw.coverageSourceOwner = some source ∧ raw.coverageTargetOwner = some target ∧
+    raw.CoverageCompatible ∧
+    TransposalPath.OwnersCompatible (Primitive := Atlas.TransposalAction)
+      (fun {X _} _ => atlasOwner X) (fun {_ Y} _ => atlasOwner Y) lower ∧
+    Atlas.OwnedTransposalSyntax.sourceOwner lower = some source ∧
+    Atlas.OwnedTransposalSyntax.targetOwner lower = some target ∧
+    raw.underlying.underlying.hom.materialize.ownersCompatible ∧
+    raw.underlying.underlying.hom.materialize.sourceOwner = source ∧
+    raw.underlying.underlying.hom.materialize.targetOwner = target
+
+/-- Both charted owners are present even when the input arrow is identity. -/
+-- ALIGN: CHARTER-MAP-WITNESS-OWNERS.
+theorem cachedFunctorHom_owners (sourceWitness targetWitness : AtlasWitness)
+    (arrow : Atlas.Transversal sourceWitness.owner targetWitness.owner)
+    (native : Atlas.OwnedTransposalSyntax.Syntax sourceWitness.owner targetWitness.owner)
+    (nativeAgrees) (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches) :
+    let lower := (cachedMapForWitness sourceWitness targetWitness arrow native nativeOrder
+      backward leftInverse forward forwardMatches).native
+    let raw := (cachedFunctorHom sourceWitness targetWitness arrow native nativeAgrees nativeOrder
+      backward leftInverse forward forwardMatches).transversal
+    ChartMapOwners (chartWitnessOwner sourceWitness) (chartWitnessOwner targetWitness) lower raw :=
+  ⟨rfl, rfl, trivial, trivial, rfl, rfl, Atlas.Morphism.owners_compatible _, Atlas.Morphism.owners _⟩
+
 /-- The selected witness certifies the actual semantic image of the retained
 Hom; the ordered part uses the explicit native/owning-action agreement. -/
 theorem cachedMapFor_interpretation {X Y : Atlas} (arrow : Atlas.Transversal X Y)
@@ -198,11 +238,9 @@ theorem cachedMapFor_interpretation {X Y : Atlas} (arrow : Atlas.Transversal X Y
         Atlas.TransposalElementData.ofElement (arrow.underlying.underlying.mapObject source))
     (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches) :
     Datra.Semantics.IsTransversal
-      (cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches).1.1.finiteSemantics := by
-  refine ⟨cachedOrderedConstruction_interpretation arrow native nativeAgrees nativeOrder
-    backward leftInverse forward forwardMatches, ?_⟩
-  let construction := cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches
-  exact hom_preservesCoverage construction.1.1 construction.2
+      (cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches).1.1.finiteSemantics :=
+  (cachedFunctorHom (atlasWitness X) (atlasWitness Y) arrow native nativeAgrees nativeOrder
+    backward leftInverse forward forwardMatches).transversal.toSemantics.property
 
 theorem cachedMapFor_hom_interpretation {X Y : Atlas} (arrow : Atlas.Transversal X Y)
     (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
@@ -314,8 +352,9 @@ noncomputable def cachedMapForSemantics {X Y : Atlas} (arrow : Atlas.Transversal
         (Atlas.OwnedTransposalSyntax.mapObject native
           (Atlas.TransposalElementData.relabel (X := cachedAtlas X) (Y := X) rfl source))) :
     (cachedAtlasMap X).toTransversalSemantics ⟶ (cachedAtlasMap Y).toTransversalSemantics :=
-  ⟨(cachedMapFor arrow native nativeOrder backward leftInverse forward forwardMatches).1.1.finiteSemantics,
-    cachedMapFor_interpretation arrow native nativeAgrees nativeOrder backward leftInverse forward forwardMatches⟩
+  AtlasTransversalMap.toSemantics (cachedAtlasMap X) (cachedAtlasMap Y)
+    (cachedFunctorHom (atlasWitness X) (atlasWitness Y) arrow native nativeAgrees nativeOrder
+      backward leftInverse forward forwardMatches)
 
 theorem cachedMapForSemantics_interpretation {X Y : Atlas} (arrow : Atlas.Transversal X Y)
     (native : Atlas.OwnedTransposalSyntax.Syntax X Y)
@@ -338,14 +377,9 @@ theorem cachedMapForWitnessSemantics_interpretation (sourceWitness targetWitness
         Atlas.TransposalElementData.ofElement (arrow.underlying.underlying.mapObject source))
     (nativeOrder) (backward) (leftInverse) (forward) (forwardMatches) :
     Datra.Semantics.AtlTravMapInc.map
-      (⟨(cachedMapForWitness sourceWitness targetWitness arrow native nativeOrder backward leftInverse
-          forward forwardMatches).1.1.finiteSemantics,
-        by
-          rw [cachedMapForWitness_retains]
-          exact cachedMapFor_interpretation arrow native nativeAgrees nativeOrder backward leftInverse
-            forward forwardMatches⟩ :
-        (cachedAtlasMap sourceWitness.owner).toTransversalSemantics ⟶
-          (cachedAtlasMap targetWitness.owner).toTransversalSemantics) =
+      (AtlasTransversalMap.toSemantics (cachedAtlasMap sourceWitness.owner) (cachedAtlasMap targetWitness.owner)
+        (cachedFunctorHom sourceWitness targetWitness arrow native nativeAgrees nativeOrder
+          backward leftInverse forward forwardMatches)) =
       (cachedInterpretationTransversalIso sourceWitness.owner).hom ≫
         Datra.Semantics.AtlTravMapInc.map (Datra.Semantics.Chr.map arrow.toSemantics) ≫
         (cachedInterpretationTransversalIso targetWitness.owner).inv :=

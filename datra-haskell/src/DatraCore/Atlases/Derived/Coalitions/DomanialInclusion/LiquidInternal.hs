@@ -144,6 +144,7 @@ coalitionToDominionAction sourceOwner targetAtlas target insertion backward left
 
 -- | Assemble the native inverse hom map under its actual target Atlas. The
 -- canonical coalition domain, component inverse and returned image law are explicit.
+-- ALIGN: DOMINC-NATIVE-CONSTRUCTION-EVIDENCE.
 {-@ opaque-reflect coalitionToDominionConstruction @-}
 {-@ coalitionToDominionConstruction
       :: sourceDominion:DominionAtlas owner a
