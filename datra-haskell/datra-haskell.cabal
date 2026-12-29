@@ -154,7 +154,6 @@ library
         AtlasSequence.Assembly
         DatraLanguage.AST
         DatraLanguage.AST.Surface
-        DatraLanguage.Application
         DatraLanguage.ConcreteSyntax
         DatraLanguage.Cursor
         DatraLanguage.SlotIndex

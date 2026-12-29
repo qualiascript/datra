@@ -6,7 +6,7 @@ module DatraLanguage.AST.Source
 import Data.List (intercalate)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-import DatraLanguage.AST.Internal (SurfaceSyntax (..))
+import DatraLanguage.AST.Internal (ReverseOperator (..), SurfaceSyntax (..))
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (FunctionForm)
   , canonicalFormName
@@ -55,7 +55,6 @@ sourceExpression context expression =
       )
     DeclarationExpression declaration ->
       sourceDeclaration declaration
-    DeclarationBranchExpression {} -> renderLoweredExpression expression
     DeclarationBranchApplication {} -> renderLoweredExpression expression
     IdentifierReference (SimpleIdentifierString name) -> name
     SurfaceExpression surface -> case surface of
@@ -68,6 +67,10 @@ sourceExpression context expression =
       ProviderQualifiedExpression operand body ->
         wrapped 12
           (source 12 operand <> op AST.DeclarationProviderOperator <> scopeBody source body)
+      SurfaceReverseInfix op left right -> case op of
+        ReverseSpecificationOp -> source context (MapSpecification right left)
+        ReverseOverloadOp -> binary 1 (op AST.OverloadOperator) right left
+        ReverseSafeOverloadOp -> binary 1 (op AST.SafeOverloadOperator) right left
     Lookup operand -> unary (op AST.LookupOperator) operand
     DependentArgument name (Just annotation) ->
       let (writtenName, optionalName) = dependentArgumentNameSource name
@@ -89,12 +92,6 @@ sourceExpression context expression =
     MapSpecification given (DependentArgument name annotation) ->
       let (writtenName, optionalName) = dependentArgumentNameSource name
       in dependentArgument writtenName optionalName annotation (Just given)
-    ReverseMapSpecification target sourceOperand ->
-      source context (MapSpecification sourceOperand target)
-    ReverseOverload supplied defaults ->
-      binary 1 (op AST.OverloadOperator) defaults supplied
-    ReverseSafeOverload supplied defaults ->
-      binary 1 (op AST.SafeOverloadOperator) defaults supplied
     Multiplication left right -> wrapped 8
       (multiplicand left <> spaced AST.MultiplicationOperator <> multiplicand right)
     Plus operand -> unary (op AST.AdditionOperator) operand

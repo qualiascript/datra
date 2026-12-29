@@ -137,7 +137,8 @@ astForm =
 
 astDeclarationBranchReference :: Parser Expression
 astDeclarationBranchReference =
-  DeclarationBranchExpression <$> (astCanonicalForm DeclarationBranchForm *> astBranchReference)
+  flip DeclarationBranchApplication []
+    <$> (astCanonicalForm DeclarationBranchForm *> astBranchReference)
 
 astBranchReference :: Parser (DeclarationBranchReference Expression)
 astBranchReference =

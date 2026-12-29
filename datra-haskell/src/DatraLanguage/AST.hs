@@ -328,11 +328,14 @@ infixExpressionParts expression = case expression of
   MapSpecification given target@(DependentArgument _ _) ->
     Just (AssignmentOperator, flip MapSpecification, target, given)
   MapSpecification left right -> Just (SpecificationOperator, MapSpecification, left, right)
-  ReverseMapSpecification left right -> Just (ReverseSpecificationOperator, ReverseMapSpecification, left, right)
   Overload left right -> Just (OverloadOperator, Overload, left, right)
-  ReverseOverload left right -> Just (ReverseOverloadOperator, ReverseOverload, left, right)
   SafeOverload left right -> Just (SafeOverloadOperator, SafeOverload, left, right)
-  ReverseSafeOverload left right -> Just (ReverseSafeOverloadOperator, ReverseSafeOverload, left, right)
+  SurfaceExpression (SurfaceReverseInfix op left right) ->
+    let operator = case op of
+          ReverseSpecificationOp -> ReverseSpecificationOperator
+          ReverseOverloadOp -> ReverseOverloadOperator
+          ReverseSafeOverloadOp -> ReverseSafeOverloadOperator
+    in Just (operator, \l r -> SurfaceExpression (SurfaceReverseInfix op l r), left, right)
   Addition left right -> Just (AdditionOperator, Addition, left, right)
   Subtraction left right -> Just (SubtractionOperator, Subtraction, left, right)
   Multiplication left right -> Just (MultiplicationOperator, Multiplication, left, right)
@@ -351,14 +354,10 @@ infixExpressionParts expression = case expression of
   _ -> Nothing
 
 qualifyDeclarationBranch :: DeclarationBranchProvider Expression -> Expression -> Maybe Expression
-qualifyDeclarationBranch provider expression = case expression of
-  DeclarationBranchExpression reference
-    | Nothing <- declarationReferenceProvider reference ->
-        Just (DeclarationBranchExpression reference { declarationReferenceProvider = Just provider })
-  DeclarationBranchApplication reference captures
-    | Nothing <- declarationReferenceProvider reference ->
-        Just (DeclarationBranchApplication reference { declarationReferenceProvider = Just provider } captures)
-  _ -> Nothing
+qualifyDeclarationBranch provider (DeclarationBranchApplication reference captures)
+  | Nothing <- declarationReferenceProvider reference =
+      Just (DeclarationBranchApplication reference { declarationReferenceProvider = Just provider } captures)
+qualifyDeclarationBranch _ _ = Nothing
 
 stringLiteralExpression :: Maybe NonEmptyDatraString -> Expression
 stringLiteralExpression = StringTemplate . stringLiteralTemplate
@@ -431,12 +430,13 @@ normalizeExpression = normalizeShape . runIdentity
         UnresolvedSequence first rest ->
           sequenceFrom AtlasMap (first : map snd (NonEmpty.toList rest))
         UnresolvedApplication operands -> applicationFrom operands
+        SurfaceReverseInfix op left right -> case op of
+          ReverseSpecificationOp -> MapSpecification right left
+          ReverseOverloadOp -> Overload right left
+          ReverseSafeOverloadOp -> SafeOverload right left
         _ -> expression
       MapExpansion left right -> expansionFrom left right
       EitherType left right -> joinAlternatives left right
-      ReverseMapSpecification target source -> MapSpecification source target
-      ReverseOverload supplied defaults -> Overload defaults supplied
-      ReverseSafeOverload supplied defaults -> SafeOverload defaults supplied
       _ -> expression
 
 applicationFrom :: [Expression] -> Expression
@@ -497,12 +497,10 @@ lowerExpression expression = case expression of
     UnresolvedSyntaxLiteral {} -> expression
     ProviderQualifiedExpression src body ->
       SurfaceExpression (ProviderQualifiedExpression (lowerExpression src) (lowerExpression body))
-  ReverseMapSpecification target source ->
-    MapSpecification (lowerExpression source) (lowerExpression target)
-  ReverseOverload supplied defaults ->
-    Overload (lowerExpression defaults) (lowerExpression supplied)
-  ReverseSafeOverload supplied defaults ->
-    SafeOverload (lowerExpression defaults) (lowerExpression supplied)
+    SurfaceReverseInfix op left right -> case op of
+      ReverseSpecificationOp -> MapSpecification (lowerExpression right) (lowerExpression left)
+      ReverseOverloadOp -> Overload (lowerExpression right) (lowerExpression left)
+      ReverseSafeOverloadOp -> SafeOverload (lowerExpression right) (lowerExpression left)
   _ -> runIdentity (traverseExpressionWith AllSyntaxChildren (Identity . lowerExpression) expression)
 
 data Segment
@@ -580,8 +578,6 @@ traverseExpressionWith selection visit expression = case expression of
   FunctionTypeExpression domain codomain ->
     FunctionTypeExpression <$> visit domain <*> visit codomain
   FunctionApplication a b -> FunctionApplication <$> visit a <*> visit b
-  DeclarationBranchExpression reference ->
-    DeclarationBranchExpression <$> branchReference reference
   DeclarationBranchApplication reference captures ->
     DeclarationBranchApplication <$> branchReference reference <*> traverse visit captures
   DeclarationExpression declaration ->
@@ -595,10 +591,6 @@ traverseExpressionWith selection visit expression = case expression of
   MapSpecification a b -> MapSpecification <$> visit a <*> visit b
   Overload a b -> Overload <$> visit a <*> visit b
   SafeOverload a b -> SafeOverload <$> visit a <*> visit b
-  ReverseMapSpecification a b ->
-    ReverseMapSpecification <$> visit a <*> visit b
-  ReverseOverload a b -> ReverseOverload <$> visit a <*> visit b
-  ReverseSafeOverload a b -> ReverseSafeOverload <$> visit a <*> visit b
   ScopedExpression source body ->
     ScopedExpression <$> visit source <*> visit body
   DependentArgument name annotation ->
@@ -630,6 +622,8 @@ traverseExpressionWith selection visit expression = case expression of
       UnresolvedSyntaxLiteral literal -> pure (UnresolvedSyntaxLiteral literal)
       ProviderQualifiedExpression source body ->
         ProviderQualifiedExpression <$> visit source <*> visit body
+      SurfaceReverseInfix op left right ->
+        SurfaceReverseInfix op <$> visit left <*> visit right
 
 mapExpressionChildren :: (Expression -> Expression) -> Expression -> Expression
 mapExpressionChildren visit = runIdentity . traverseExpressionChildren (Identity . visit)

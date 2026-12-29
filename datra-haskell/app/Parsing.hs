@@ -40,9 +40,6 @@ import DatraLanguage.AST
       , MapSpecification
       , Overload
       , SafeOverload
-      , ReverseMapSpecification
-      , ReverseOverload
-      , ReverseSafeOverload
       , Multiplication
       , Subtraction
       , Plus
@@ -75,8 +72,12 @@ import DatraLanguage.AST.Surface
   , groupSyntax
   , openSyntaxGroup
   , openUnresolvedSequence
+  , unresolvedApplicationFrom
   , unresolvedSequence
   , pattern ProviderQualifiedExpression
+  , pattern ReverseMapSpecification
+  , pattern ReverseOverload
+  , pattern ReverseSafeOverload
   , pattern UnresolvedApplication
   , pattern UnresolvedSyntaxLiteral
   )
@@ -88,9 +89,6 @@ import DatraLanguage.ConcreteSyntax
   , commentCharacter
   , delimiterCharacter
   , isSymbolicSourceCharacter
-  )
-import DatraLanguage.Application
-  ( unresolvedApplicationFrom
   )
 import DatraLanguage.Identifier (isIdentifierCharacter)
 import DatraLanguage.Diagnostics (Located)

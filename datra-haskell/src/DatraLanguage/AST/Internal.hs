@@ -14,6 +14,7 @@ module DatraLanguage.AST.Internal
   , DeclarationBranchProvider (..)
   , LiteralTemplatePart (..)
   , SequenceSeparator (..)
+  , ReverseOperator (..)
   , SurfaceSyntax (..)
   , Expression (..)
   ) where
@@ -97,6 +98,14 @@ data SequenceSeparator
   | SemicolonSeparator
   deriving (Eq, Ord, Show)
 
+-- | Written left-to-right reverse infix operator, retained transiently until
+-- declarative syntax rewriting lowers it to its canonical form.
+data ReverseOperator
+  = ReverseSpecificationOp
+  | ReverseOverloadOp
+  | ReverseSafeOverloadOp
+  deriving (Eq, Ord, Show)
+
 -- | Transient pre-rewrite surface syntax, opaque outside
 -- 'DatraLanguage.AST.Surface' and eliminated during declarative syntax
 -- rewriting before evaluation.
@@ -116,6 +125,9 @@ data SurfaceSyntax
   -- | Select a syntax branch from the provider on the left while keeping
   -- capture expressions in the caller's lexical scope.
   | ProviderQualifiedExpression !Expression !Expression
+  -- | Written reverse-order infix operator (@<~@, @>>@, @>>>@), lowered to
+  -- 'MapSpecification', 'Overload', or 'SafeOverload' during rewriting.
+  | SurfaceReverseInfix !ReverseOperator !Expression !Expression
   deriving (Eq, Ord, Show)
 
 -- | Unevaluated Datra syntax. Capabilities and silent coercions are resolved
@@ -152,7 +164,6 @@ data Expression
   | FunctionTypeExpression Expression Expression
   | FunctionApplication Expression Expression
   | DeclarationExpression (DependentDeclaration Expression Expression)
-  | DeclarationBranchExpression (DeclarationBranchReference Expression)
   | DeclarationBranchApplication (DeclarationBranchReference Expression) [Expression]
   | IdentifierReference SimpleIdentifierString
   | Lookup Expression
@@ -166,11 +177,6 @@ data Expression
   | MapSpecification Expression Expression
   | Overload Expression Expression
   | SafeOverload Expression Expression
-  -- | Transient raw-parser forms retain written operand order until syntax
-  -- rewriting has found source-order block delimiters such as @yield@.
-  | ReverseMapSpecification Expression Expression
-  | ReverseOverload Expression Expression
-  | ReverseSafeOverload Expression Expression
   | DependentArgument
       { dependentArgumentName :: IdentifierExpression Expression
       , dependentArgumentTypeAnnotation :: Maybe Expression

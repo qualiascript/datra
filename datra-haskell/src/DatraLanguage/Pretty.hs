@@ -13,7 +13,7 @@ module DatraLanguage.Pretty
 import Data.Char (ord, toUpper)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-import DatraLanguage.AST.Internal (SurfaceSyntax (..))
+import DatraLanguage.AST.Internal (ReverseOperator (..), SurfaceSyntax (..))
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (..)
@@ -122,6 +122,10 @@ prettyExpression (SurfaceExpression surface) = case surface of
       [pretty (renderAsciiStringLiteral literal)]
   ProviderQualifiedExpression source body ->
     prettyBinary DeclarationProviderOperator source body
+  SurfaceReverseInfix op left right -> case op of
+    ReverseSpecificationOp -> prettyExpression (MapSpecification right left)
+    ReverseOverloadOp -> prettyBinary OverloadOperator right left
+    ReverseSafeOverloadOp -> prettyBinary SafeOverloadOperator right left
 prettyExpression (MapExpansion left right) =
   prettyBinary ExpansionOperator left right
 prettyExpression (SuperEllipsisRange lowerBound upperBound) =
@@ -171,7 +175,7 @@ prettyExpression (FunctionTypeExpression input output) =
 prettyExpression (FunctionApplication function input) = prettyBinary ApplicationOperator function input
 prettyExpression (DeclarationExpression declaration) =
   prettyDeclaration declaration
-prettyExpression (DeclarationBranchExpression reference) =
+prettyExpression (DeclarationBranchApplication reference []) =
   qualifyBranch reference
     (prettyCanonicalForm DeclarationBranchForm (prettyBranchReference reference))
 prettyExpression (DeclarationBranchApplication reference captures) =
@@ -202,16 +206,10 @@ prettyExpression
         <> [prettyExpression given])
 prettyExpression (MapSpecification left right) =
   prettyBinary SpecificationOperator left right
-prettyExpression (ReverseMapSpecification target source) =
-  prettyExpression (MapSpecification source target)
 prettyExpression (Overload left right) =
   prettyBinary OverloadOperator left right
-prettyExpression (ReverseOverload supplied defaults) =
-  prettyBinary OverloadOperator defaults supplied
 prettyExpression (SafeOverload left right) =
   prettyBinary SafeOverloadOperator left right
-prettyExpression (ReverseSafeOverload supplied defaults) =
-  prettyBinary SafeOverloadOperator defaults supplied
 prettyExpression (DependentArgument name (Just typeAnnotation)) =
   prettyForm
     (operatorCanonicalSymbol DependentArgumentTypeOperator)
