@@ -623,7 +623,7 @@ rejections and positive baseline fit in two compiler calls.
 | Dominion coalition constructors | `DomanialInclusion.Coalition` passes 528 constraints and interface export. Its public client passes the positive baseline and 15 rejections in two compiler calls (73 and 80 seconds). The checks cover the unit and counit domains, canonical forward outputs, exact one-page coverage, dependent datum transport at the origin and the unit inverse on arbitrary raw records. The Lean `unit`, `counit`, `counit_preimage` and `checked_reconstruct` connect these observations to the actual stored data. |
 | Owning Domanial origin and raw inverse | `DomanialInclusion.Preimage` passes its full check (37 constraints), and its client passes a positive baseline plus all 21 rejection cases. `singletonOriginElement` retains the actual owner, page domain and complete origin occurrence; the raw inverse preserves every supplied lookup and explicitly retains the complete source in every successful result. The production Lean transposal uses the same owning-origin construction and builds. |
 | Constant object image | `DomanialInclusion.Action` passes its full check (36 constraints), reusing the refreshed 70-constraint component interface. Its available public evidence includes a positive baseline plus eight rejection cases. `constantObjectImage` retains the complete normalized target of the actual constant morphism at every raw source. `DomanialInclusion.Morphism` passes all 166 constraints and interface export for `coalitionMorphismAction` and `constantComponentValue`. The corresponding Lean theorems build in the production Domanial target. |
-| Exact Domanial image coverage | `DomanialInclusion.Image` has a 19-constraint check and six public rejection cases; `DomanialInclusion.Coverage` has a 98-constraint check and 14 public rejection cases. Both positive client baselines pass. Both dependency-sensitive interfaces require refresh against the owning factory. These retain the complete component pair, original coalition witness, canonical origin, actual owners and the ordered arrow’s stored primitive. `AtlasTransversal.Image.Application` passes its full check (88 constraints), its positive client baseline and all 22 rejection cases. All Lean counterparts build through the production Domanial target. |
+| Exact Domanial image coverage | `DomanialInclusion.Image` passes all 19 constraints and interface export. The 98-constraint `DomanialInclusion.Coverage` check has all 82 dependencies and targets cached. Existing client evidence includes both positive baselines and six and 14 rejection cases respectively. The interfaces retain the complete component pair, original coalition witness, canonical origin, actual owners and the ordered arrow’s stored primitive. `AtlasTransversal.Image.Application` passes its full check (88 constraints), its positive client baseline and all 22 rejection cases. All Lean counterparts build through the production Domanial target. |
 | Stable origin and indexed object image | `StableAtlasTransversal.Origin` passes its full check (17 constraints); `AtlasTransposal.Action.Index` passes (five constraints); `DomanialInclusion.Stability` has a 14-constraint full-check result awaiting dependency refresh. Their Lean counterparts build through the production Domanial target. The origin retains its actual owner and complete normalized occurrence. Index transport keeps the action and input together; `constantOriginPreserved` establishes complete native origin equality before the page/position predicate. All three public client baselines and all 18 rejection cases pass (nine origin, two indexed-image and seven constant-origin cases), in six compiler calls. |
 | Native Domanial path | `DomanialInclusion.Map.coalitionForwardImage` passes 96 constraints and its positive public baseline plus seven rejection cases. It identifies the complete actual mapped coalition from the original source, action, target owner, component image and coverage witness. `coalitionToDominionConstruction` uses that law in both its retained image operation and raw inverse proof. The full 320-constraint native module check and interface export pass; the indexed adapter and both public observation laws pass 152 constraints. The raw Lean assembly, complete observations and production semantic bridge build. The witness-indexed model derives range and the component premise, preserves target restoration and proves all public observations. Refresh its Haskell dependencies and public clients against the producer interpretation. |
 | Returned Dominion image | `DomanialInclusion.Forward` passes 113 constraints and interface export. Its observer maps the canonical unit through the actual retained transversal. `DomanialConstruction` carries pointwise image and component-packet evidence for that same arrow. `dominionRestoredImage` preserves the complete result through target-index conversion. The owner-parametric observer, generic evidence record and `Native.evidence` build, including the complete raw forward result. `witnessRange` derives native range from the constructor-controlled source relation and public witness predicate; finish the actual-input abstraction audit. |
@@ -672,18 +672,18 @@ counting those modules as proved.
 | `Coalition.Action` | 0 / 82 | — | 0 |
 | `StableAtlasTransversal.Core` | 0 / 88 | — | 0 |
 | `StableAtlasTransversal` | 4 / 94 | 600 s | 0 |
-| `DomanialInclusion.LiquidInternal` | 10 / 117 | 1,151 s | 0 |
-| `DomanialInclusion.Internal` | 11 / 119 | 1,330 s | 0 |
-| `DomanialInclusion` | 19 / 128 | 2,381 s | 0 |
+| `DomanialInclusion.LiquidInternal` | 9 / 117 | 1,068 s | 0 |
+| `DomanialInclusion.Internal` | 10 / 119 | 1,246 s | 0 |
+| `DomanialInclusion` | 18 / 128 | 2,297 s | 0 |
 | `Charter.Internal` | 78 / 166 | 7,329 s | 0 |
-| `DomanialInclusion` + `Charter.Internal` | 97 / 208 | 9,709 s | 0 |
+| `DomanialInclusion` + `Charter.Internal` | 96 / 208 | 9,626 s | 0 |
 | `AtlasMerge.Internal` + `AtlasSequence` | 19 / 77 | — | 19 |
 | `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 16 / 103 | — | 16 |
 
-The indexed adapter needs 11 checks in its 119-module closure. The public
+The indexed adapter needs 10 checks in its 119-module closure. The public
 Domanial bundle adds eight checks. Reuse the shared closure when moving to
-Charter. Their combined plan contains 97 distinct fresh checks, with about
-9,709 seconds of measured work. The ranked and chained producers share
+Charter. Their combined plan contains 96 distinct fresh checks, with about
+9,626 seconds of measured work. The ranked and chained producers share
 their dependencies. Include both in the same plan. Refresh the table with
 the dry-run command below after editing the shared contracts.
 
