@@ -5,7 +5,6 @@
 module DatraTypes.FunctionType
   ( GenericBinderTag
   , GenericBinderIndex
-  , GenericOptionality (..)
   , GenericBinder (..)
   , genericBinders
   , PreparedFunctionDomainKind (..)
@@ -45,19 +44,11 @@ data GenericBinderTag
 
 type GenericBinderIndex = SlotIndex GenericBinderTag
 
--- | Semantic optionality of a generic binder, determined once from
--- 'EvaluatedIdentifierHead' rather than inspecting AST 'OptionalType'.
-data GenericOptionality
-  = GenericRequired
-  | GenericOptional
-  deriving (Eq, Ord, Show)
-
 -- | An entry in one prepared function domain. Its position associates
 -- argument evidence with this telescope during preparation and invocation.
 data GenericBinder names = GenericBinder
   { genericBinderPosition :: !GenericBinderIndex
   , genericBinderArgument :: GenericArgument Expression
-  , genericBinderOptionality :: !GenericOptionality
   , genericBinderNames :: names
   }
   deriving (Eq, Ord, Show)
@@ -81,8 +72,8 @@ functionTypeIdentifiers expressionValue =
   case expressionValue of
     FunctionTypeExpression {} -> []
     DeclarationExpression declaration
-      | null (dependentDeclarationModifierApplications declaration) ->
-          [(dependentDeclarationHead declaration, expressionValue)]
+      | Just (headExpr, _) <- unmodifiedDeclaration declaration ->
+          [(headExpr, expressionValue)]
     OptionalType value -> functionTypeIdentifiers value
     EitherType left right -> both left right
     AtlasMap entries -> entriesOf entries

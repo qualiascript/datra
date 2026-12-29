@@ -73,9 +73,8 @@ data DependentBindingKind
 -- | Syntactic identifier head of a named capture slot (@%(name : T)@,
 -- @%(name := v)@, or @%(name : T := v)@) inside a declaration head template.
 captureSlotHead :: Expression -> Maybe Expression
-captureSlotHead (DeclarationExpression declaration)
-  | null (dependentDeclarationModifierApplications declaration) =
-      Just (dependentDeclarationHead declaration)
+captureSlotHead (DeclarationExpression declaration) =
+  fst <$> unmodifiedDeclaration declaration
 captureSlotHead _ = Nothing
 
 -- | Raw identifier head expressions of every named capture slot declared in a
@@ -105,10 +104,8 @@ domainParameterNames :: Expression -> [SimpleIdentifierString]
 domainParameterNames = go
   where
     go expressionValue = case expressionValue of
-      DeclarationExpression declaration
-        | null (dependentDeclarationModifierApplications declaration) ->
-            staticIdentifierNames (dependentDeclarationHead declaration)
-        | otherwise -> []
+      DeclarationExpression declaration ->
+        maybe [] (staticIdentifierNames . fst) (unmodifiedDeclaration declaration)
       FunctionTypeExpression {} -> []
       GenericIntroductionExpression {} -> []
       _ -> concatMap go (expressionChildren expressionValue)
@@ -121,13 +118,11 @@ traverseScopedDeclaration
   -> DependentDeclaration Expression
   -> f (DependentDeclaration Expression)
 traverseScopedDeclaration visit declaration =
-  (\headExpression body -> declaration
-    { dependentDeclarationHead = headExpression
-    , dependentDeclarationBody = body
-    })
-    <$> visit headScope declarationHead
-    <*> traverseDependentDeclarationBody (visit bodyScope) (visit bodyScope)
-          (dependentDeclarationBody declaration)
+  traverseDependentDeclaration
+    (visit headScope)
+    (visit bodyScope)
+    (visit bodyScope)
+    declaration
   where
     declarationHead = dependentDeclarationHead declaration
     captures = declarationCaptureNames declarationHead

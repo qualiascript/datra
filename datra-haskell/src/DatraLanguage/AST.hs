@@ -17,7 +17,18 @@ module DatraLanguage.AST
   , stringTemplateExpression
   , DeclarationModifier (..)
   , DependentDeclarationBody (..)
-  , DependentDeclaration (..)
+  , DependentDeclaration
+  , dependentDeclarationHead
+  , dependentDeclarationModifierApplications
+  , dependentDeclarationBody
+  , declareType
+  , declareValue
+  , declareTypedValue
+  , declareWithBody
+  , addDeclarationModifier
+  , addDeclarationModifiers
+  , stripOuterDeclarationModifier
+  , unmodifiedDeclaration
   , dependentDeclarationAnnotation
   , dependentDeclarationValue
   , dependentDeclarationIsLet
@@ -25,6 +36,7 @@ module DatraLanguage.AST
   , dependentDeclarationIsRule
   , canonicalDeclarationModifierApplications
   , dependentDeclarationIsValid
+  , traverseDependentDeclaration
   , traverseDependentDeclarationBody
   , mapDependentDeclaration
   , BranchIndexTag
@@ -74,6 +86,62 @@ import DatraLanguage.StringTemplate
   )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 
+declareType :: expr -> expr -> DependentDeclaration expr
+declareType headExpr annotation =
+  DependentDeclaration headExpr [] (DeclaredType annotation)
+
+declareValue :: expr -> expr -> DependentDeclaration expr
+declareValue headExpr implementation =
+  DependentDeclaration headExpr [] (DeclaredValue implementation)
+
+declareTypedValue :: expr -> expr -> expr -> DependentDeclaration expr
+declareTypedValue headExpr annotation implementation =
+  DependentDeclaration headExpr [] (DeclaredTypedValue annotation implementation)
+
+declareWithBody :: expr -> DependentDeclarationBody expr -> DependentDeclaration expr
+declareWithBody headExpr = DependentDeclaration headExpr []
+
+-- | Record one modifier in the right-to-left order in which syntax expansion
+-- applies it. Invalid order and repetition remain representable until the
+-- declaration reaches its block boundary, where one diagnostic reports both
+-- the written and canonical orders.
+addDeclarationModifier
+  :: DeclarationModifier
+  -> DependentDeclaration expr
+  -> DependentDeclaration expr
+addDeclarationModifier modifier = addDeclarationModifiers [modifier]
+
+-- | Append modifiers in right-to-left application order.
+addDeclarationModifiers
+  :: [DeclarationModifier]
+  -> DependentDeclaration expr
+  -> DependentDeclaration expr
+addDeclarationModifiers modifiers declaration = declaration
+  { dependentDeclarationModifierApplications =
+      dependentDeclarationModifierApplications declaration <> modifiers
+  }
+
+-- | Strip the outermost applied modifier when it matches the expected one.
+stripOuterDeclarationModifier
+  :: DeclarationModifier
+  -> DependentDeclaration expr
+  -> Maybe (DependentDeclaration expr)
+stripOuterDeclarationModifier expected declaration =
+  case reverse (dependentDeclarationModifierApplications declaration) of
+    outer : rest | outer == expected ->
+      Just declaration { dependentDeclarationModifierApplications = reverse rest }
+    _ -> Nothing
+
+-- | Project an unmodified declaration's head and body; returns 'Nothing' if
+-- any modifier (@let@, @def@, @rule@) has been attached.
+unmodifiedDeclaration
+  :: DependentDeclaration expr
+  -> Maybe (expr, DependentDeclarationBody expr)
+unmodifiedDeclaration declaration
+  | null (dependentDeclarationModifierApplications declaration) =
+      Just (dependentDeclarationHead declaration, dependentDeclarationBody declaration)
+  | otherwise = Nothing
+
 dependentDeclarationAnnotation :: DependentDeclaration expr -> Maybe expr
 dependentDeclarationAnnotation declaration = case dependentDeclarationBody declaration of
   DeclaredType annotation -> Just annotation
@@ -97,6 +165,20 @@ dependentDeclarationIsDefinition =
 dependentDeclarationIsRule :: DependentDeclaration expr -> Bool
 dependentDeclarationIsRule =
   elem DeclarationRule . dependentDeclarationModifierApplications
+
+traverseDependentDeclaration
+  :: Applicative f
+  => (expr -> f nextExpr)
+  -> (expr -> f nextExpr)
+  -> (expr -> f nextExpr)
+  -> DependentDeclaration expr
+  -> f (DependentDeclaration nextExpr)
+traverseDependentDeclaration visitHead visitAnnotation visitImplementation declaration =
+  DependentDeclaration
+    <$> visitHead (dependentDeclarationHead declaration)
+    <*> pure (dependentDeclarationModifierApplications declaration)
+    <*> traverseDependentDeclarationBody visitAnnotation visitImplementation
+          (dependentDeclarationBody declaration)
 
 traverseDependentDeclarationBody
   :: Applicative f

@@ -20,16 +20,17 @@ import DatraLanguage.AST
   ( BranchIndex
   , DeclarationBranchReference (..)
   , DependentDeclaration
+  , DependentDeclarationBody (..)
   , Expression (..)
-  , IdentifierExpression (..)
   , SimpleIdentifierString
   , StringTemplateInterpolation (..)
-  , identifierExpressionExpression
   , staticStringTemplate
   , stringTemplateBodySegments
+  , unmodifiedDeclaration
   )
 import DatraLanguage.ContextualDeclaration
-  ( ContextualDepth
+  ( ContextualAccessArgument (..)
+  , ContextualDepth
   , ContextualRole (ContextualIt)
   , contextualAccessRole
   , contextualRoleForIdentifier
@@ -246,10 +247,10 @@ analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go 
           Right (Just (captureSlotInverter idx (preparedDependentSlotPositionalDomain slot)))
       | otherwise = Right Nothing
     go (DeclarationExpression declaration)
-      | null (dependentDeclarationModifierApplications declaration) =
-          case dependentDeclarationBody declaration of
-            DeclaredValue sourceOperand -> invertTagged (dependentDeclarationHead declaration) sourceOperand
-            DeclaredType typeExpr -> invertTagged (dependentDeclarationHead declaration) typeExpr
+      | Just (headExpr, body) <- unmodifiedDeclaration declaration =
+          case body of
+            DeclaredValue sourceOperand -> invertTagged headExpr sourceOperand
+            DeclaredType typeExpr -> invertTagged headExpr typeExpr
             DeclaredTypedValue _ _ -> Right Nothing
     go (MapSpecification sourceOperand targetOperand)
       | not (exprReferencesCaptures captureNames targetOperand) = do

@@ -20,7 +20,8 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.Maybe (mapMaybe)
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
-  ( ContextualDepth
+  ( ContextualAccessArgument (..)
+  , ContextualDepth
   , ContextualRole (ContextualIt, ContextualThis)
   , contextualAccess
   , contextualAccessRole
@@ -182,7 +183,7 @@ closeFunctionSignature genericNames evaluatedParams domain codomain = do
 closeBlock
   :: Monad effect
   => BlockClosureTarget effect
-  -> CloseM effect ([DependentDeclaration Expression Expression], Expression)
+  -> CloseM effect ([DependentDeclaration Expression], Expression)
 closeBlock target = do
   (closedItems, resultBound) <- withResolver (blockDeclarationsScope (blockClosureScopes target)) $
     withContextual ContextualThis $
@@ -195,11 +196,11 @@ closeBlock target = do
 
 closeExpr :: Monad effect => Expression -> CloseM effect Expression
 closeExpr expression
-  | Just (role, depth) <- contextualAccessRole expression = do
+  | Just (role, arg) <- contextualAccessRole expression = do
       depths <- asks envContextualDepths
-      if depth < contextualDepth role depths
-        then pure expression
-        else do
+      case arg of
+        ContextualZeroDepth | contextualDepth role depths > zeroSlot -> pure expression
+        _ -> do
           lift (modify' (\st -> st { closureHasOuterContextual = True }))
           pure expression
 closeExpr expression = case referencePath expression of

@@ -55,6 +55,7 @@ import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST
   ( DependentDeclaration
+  , DependentDeclarationBody (..)
   , Expression (..)
   , GenericArgument (genericArgumentPolarity)
   , GenericPolarity (..)
@@ -62,14 +63,16 @@ import DatraLanguage.AST
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , attachedFunctionSignature
+  , declareType
   , dependentDeclarationIsLet
   , functionTypeSignature
-  , optionalIdentifierExpression
   , stringTemplateBodyFromSegments
+  , unmodifiedDeclaration
   )
 import DatraLanguage.DependentDeclaration (literalTemplateBranches)
 import DatraLanguage.ContextualDeclaration
 import DatraTypes
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import DatraOrdinal (isZeroOrdinal)
@@ -403,10 +406,23 @@ evalExpressionM expressionValue = do
       withReferencedDeclarationBranch firstId reference $ \selected ->
         withEvalIdentity secondId $
           invokeSelectedDeclarationApplication reference selected [] (map SourceCapture captures)
-    DeclarationExpression _ -> throwEval OperationHasNoEffect
+    DeclarationExpression declaration -> case unmodifiedDeclaration declaration of
+      Nothing -> throwEval OperationHasNoEffect
+      Just (headExpr, body) -> case body of
+        DeclaredType annotationExpr -> do
+          annotation <- interpretSecond annotationExpr
+          interpretDependentArgumentName Identifier.TypedBinding headExpr annotation
+        DeclaredValue valueExpr -> do
+          source <- interpretSecond valueExpr
+          runProtected1M source (interpretDependentArgumentName Identifier.ValueBinding headExpr)
+        DeclaredTypedValue annotationExpr valueExpr -> do
+          source <- interpretSecond valueExpr
+          target <- interpretSignatureWith firstId (seedValue thirdId source)
+            (DeclarationExpression (declareType headExpr annotationExpr))
+          assignToDependentArgument headExpr source target
     IdentifierReference (SimpleIdentifierString name) -> do
       selectMember <- captureSelectMember
-      liftEitherEval (resolveIdentifierAccess selectMember scope name)
+      liftEitherEval (resolveIdentifierAccess selectMember scope (Strings.nonEmptyStringToText name))
     Lookup operand -> do
       selectMember <- captureSelectMember
       query <- interpret operand
@@ -446,36 +462,15 @@ evalExpressionM expressionValue = do
           interpCaptured <- inEvalContext firstId captured captureInterpreter
           liftEitherEval (accessRepeatedPrefix interpCaptured prefix insertion)
         Nothing -> binary accessValues mapOperand insertionOperand
-    optionalName
-      | Just (present, missing) <-
-          optionalIdentifierExpression optionalName -> do
-            presentValue <- interpretFirst present
-            missingValue <- interpretSecond missing
-            liftEitherEval $ runProtected2 protection presentValue missingValue $ \actualPresent actualMissing -> do
-              case identifierNameLang actualPresent of
-                Just names -> requireNonPrivateOptionalName names
-                Nothing -> Right ()
-              eitherValue actualPresent actualMissing
-    MapSpecification sourceOperand (DependentArgument name Nothing) -> do
-      source <- interpret sourceOperand
-      runProtected1M source (interpretDependentArgumentName Identifier.ValueBinding name)
-    MapSpecification sourceOperand targetOperand@(DependentArgument name (Just _)) -> do
-      source <- interpretFirst sourceOperand
-      target <- interpretSignatureWith secondId (seedValue thirdId source) targetOperand
-      assignToDependentArgument name source target
     MapSpecification sourceOperand targetOperand -> do
       source <- interpretFirst sourceOperand
       target <- interpretSignatureWith secondId (seedValue thirdId source) targetOperand
       liftEitherEval (specifyProtectedValues scope source target)
-    DependentArgument _ Nothing -> throwEval OperationHasNoEffect
-    DependentArgument nameExpression (Just typeAnnotationExpression) -> do
-      typeAnnotation <- interpret typeAnnotationExpression
-      interpretDependentArgumentName Identifier.TypedBinding nameExpression typeAnnotation
 
 evaluateDeclarationScope
   :: EvaluationIdentity
   -> Scope
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> Either InterpretingError Scope
 evaluateDeclarationScope identity enclosing entries =
   runEval identity enclosing $
@@ -496,7 +491,7 @@ withBlockThisM declarations targetScope = do
 
 admitDeclarationScopeWithinM
   :: Scope
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> EvalM (DeclarationGroup, Scope)
 admitDeclarationScopeWithinM enclosing entries = do
   evalSchema <- captureEval (\(scoped, slot, expr) -> evaluateDeclarationSchemaFor scoped slot expr)

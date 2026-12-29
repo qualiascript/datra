@@ -193,24 +193,16 @@ astAssignment = do
   headExpr <- astExpression
   first <- astExpression
   second <- optional astExpression
-  pure $ DeclarationExpression DependentDeclaration
-    { dependentDeclarationHead = headExpr
-    , dependentDeclarationModifierApplications = []
-    , dependentDeclarationBody = case second of
-        Nothing -> DeclaredValue first
-        Just given -> DeclaredTypedValue first given
-    }
+  pure $ DeclarationExpression $ case second of
+    Nothing -> declareValue headExpr first
+    Just given -> declareTypedValue headExpr first given
 
 astDependentArgumentType :: Parser Expression
 astDependentArgumentType = do
   _ <- astOperatorToken AST.DependentArgumentTypeOperator
   headExpr <- astExpression
   annotation <- astExpression
-  pure $ DeclarationExpression DependentDeclaration
-    { dependentDeclarationHead = headExpr
-    , dependentDeclarationModifierApplications = []
-    , dependentDeclarationBody = DeclaredType annotation
-    }
+  pure (DeclarationExpression (declareType headExpr annotation))
 
 astSequence :: Parser Expression
 astSequence = do
@@ -246,8 +238,7 @@ astDeclarationForm = do
     (many astDeclarationModifierRole)
   operand <- astExpression
   declaration <- maybe empty pure (dependentDeclaration operand)
-  pure (DeclarationExpression declaration
-    { dependentDeclarationModifierApplications = modifiers })
+  pure (DeclarationExpression (addDeclarationModifiers modifiers declaration))
 
 astDeclarationModifierRole :: Parser DeclarationModifier
 astDeclarationModifierRole = choice

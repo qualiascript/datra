@@ -26,11 +26,7 @@ import Evaluation.Identifier
   ( identifierNameLangFor
   , identifierTypeValue
   )
-import Evaluation.Optional
-  ( isNothingValue
-  , justUnderlying
-  , makeOptionalPresentValue
-  )
+import Evaluation.Optional (makeOptionalPresentValue)
 import Evaluation.Specification.Decision (Decision (DecisionProved))
 import Evaluation.Specification.Subfederation
   ( decideValueSubfederation

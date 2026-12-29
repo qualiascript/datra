@@ -10,11 +10,10 @@ module DatraHost
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
   ( DeclarationModifier (..)
-  , DependentDeclaration (..)
-  , DependentDeclarationBody (DeclaredType)
   , Expression (..)
   , LiteralTemplatePart (..)
   , SimpleIdentifierString (SimpleIdentifierString)
+  , declareType
   , literalIdentifierExpression
   )
 import DatraTypes
@@ -115,8 +114,5 @@ doHead = do
     capture name targetName = do
       headIdent <- hostIdentifier name
       targetIdent <- hostIdentifier targetName
-      pure (DeclarationExpression DependentDeclaration
-        { dependentDeclarationHead = literalIdentifierExpression headIdent
-        , dependentDeclarationModifierApplications = []
-        , dependentDeclarationBody = DeclaredType (IdentifierReference targetIdent)
-        })
+      pure (DeclarationExpression
+        (declareType (literalIdentifierExpression headIdent) (IdentifierReference targetIdent)))

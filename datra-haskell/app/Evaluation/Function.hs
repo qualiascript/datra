@@ -42,6 +42,7 @@ import DatraTypes.Scope
   , ScopedDependentDeclaration
   , scopeActivation
   )
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Closure (FunctionClosureTarget (..), closeFunctionBlock)
 import Evaluation.Closure.Resolver (scopeClosureResolver)
 import Evaluation.Expression.Block
@@ -70,7 +71,7 @@ import Evaluation.Scope.Protection
 
 data PreparedFunctionSignature = PreparedFunctionSignature
   { signatureParameterSchema :: ArgumentSchema
-  , signatureGenericBinders :: [GenericBinder BinderName]
+  , signatureGenericBinders :: [GenericBinder NamedSlotBinding]
   , signatureOrdinarySlots :: [CompiledOrdinarySlot]
   , signatureUpperBounds :: [(GenericBinderIndex, InterpretedValue)]
   , signatureStaticCodomain :: Either InterpretingError InterpretedValue
@@ -89,7 +90,7 @@ prepareFunctionSignature domain codomain = do
   liftEitherEval (validateGenericFunctionType interpret generics domain codomain)
   (prepared, boundedScope) <- runStateT
     (traverse (bindUpperBound boundsId) (prepareFunctionDomain
-      (SimpleIdentifierString . Strings.nonEmptyLangRepresentative . binderNameLanguage) generics domain)) captured
+      (SimpleIdentifierString . Strings.nonEmptyLangRepresentative . binderNameLanguage . namedSlotBinder) generics domain)) captured
   interpretBounded <- inEvalContext interpId boundedScope captureInterpreter
   schema <- liftEitherEval (compileParametersWithGenerics interpretBounded prepared)
   staticCodomain <- deferEval (inEvalContext interpId boundedScope (evalExpression codomain))
@@ -229,7 +230,7 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
           { functionClosureSignatureResolver = resolve captured
           , functionClosureBlock = blockClosureTargetFor resolve resolved
           , functionClosureSelf = declarationSelf
-          , functionClosureGenericNames = map (binderNameLanguage . genericBinderNames) generics
+          , functionClosureGenericNames = map (binderNameLanguage . namedSlotBinder . genericBinderNames) generics
           , functionClosureParameterNames = map (binderNameLanguage . fst) parameters
           , functionClosureDomain = writtenDomain
           , functionClosureCodomain = writtenCodomain

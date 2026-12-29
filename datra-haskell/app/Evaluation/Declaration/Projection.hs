@@ -64,8 +64,17 @@ captureDeclarationProjections = do
           EvaluatedDependentDeclarationImplementation implementation ->
             evaluatedProjections implementation
           BoundEvaluatedValue names value ->
-            case Strings.nonEmptyLangSingleLiteral names of
-              Just _ -> evaluatedProjections (InterpretedDependentDeclarationValue value)
+            case Strings.nonEmptyLangFiniteKeys names of
+              Just keys ->
+                let keyList = NonEmpty.toList keys
+                    projection = ordinalProjection
+                      (finiteOrdinal (fromIntegral (length keyList)))
+                      (\pos -> pure $ case naturalAtOrdinal pos of
+                        Just idx
+                          | Just key <- atSlot (slotFromNatural idx) keyList ->
+                              Just (NamedMember (Strings.nonEmptyStringToText key) value)
+                        _ -> Nothing)
+                in makeDeclarationFamilyEnumeration (Right projection) (Right (ordinalAvailable projection))
               Nothing -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
           ContextualBinding {} -> unavailableDeclarationFamilyEnumeration AmbiguousStringTemplate
           SourceDependentDeclarationImplementation implementation -> sourceProjections implementation

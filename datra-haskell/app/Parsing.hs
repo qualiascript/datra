@@ -381,7 +381,7 @@ dependentDeclarationParser :: Parser Expression
 dependentDeclarationParser = do
   headExpr <- declarationHead
   body <- declarationBodySuffix
-  pure (DeclarationExpression (DependentDeclaration headExpr [] body))
+  pure (DeclarationExpression (declareWithBody headExpr body))
 
 withOptionalHeadSuffix :: Parser Expression -> Parser Expression
 withOptionalHeadSuffix parseBase = do

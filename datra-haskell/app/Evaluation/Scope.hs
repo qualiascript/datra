@@ -226,10 +226,10 @@ scopedDependentDeclarationValue scoped = case
 
 sourceDeclarationFromBinding
   :: DependentDeclarationBinding -> Expression -> DependentDeclaration Expression
-sourceDeclarationFromBinding binding implementation = DependentDeclaration
-  (dependentDeclarationBindingHead binding)
-  (dependentDeclarationBindingModifiers binding)
-  (DeclaredValue implementation)
+sourceDeclarationFromBinding binding implementation =
+  addDeclarationModifiers
+    (dependentDeclarationBindingModifiers binding)
+    (declareValue (dependentDeclarationBindingHead binding) implementation)
 
 scopedIdentifierBranches
   :: ScopedDependentDeclaration

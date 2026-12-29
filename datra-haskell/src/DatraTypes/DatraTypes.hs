@@ -17,17 +17,22 @@ module DatraTypes
   , binderNameTypeValue
   , requirePublicOptionalBinder
   , SlotNameRequirement (..)
+  , NamedSlotBinding
+  , makeNamedSlotBinding
+  , requiredNamedSlotBinding
+  , namedSlotBinder
+  , namedSlotRequirement
+  , namedSlotIsOptional
+  , namedSlotIsPrivate
+  , foldNamedSlotBinding
   , SlotBinding (..)
+  , slotBindingNamed
   , requiredSlotBinding
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
-  , EvaluatedIdentifierHead
   , evaluateIdentifierHead
   , classifyEvaluatedIdentifierHead
-  , identifierHeadBinder
-  , identifierHeadRequirement
-  , identifierHeadIsOptional
   , evaluateStaticIdentifierName
   , GenericBinderTag
   , GenericBinderIndex
@@ -730,17 +735,22 @@ import Evaluation.Identifier
   , binderNameTypeValue
   , requirePublicOptionalBinder
   , SlotNameRequirement (..)
+  , NamedSlotBinding
+  , makeNamedSlotBinding
+  , requiredNamedSlotBinding
+  , namedSlotBinder
+  , namedSlotRequirement
+  , namedSlotIsOptional
+  , namedSlotIsPrivate
+  , foldNamedSlotBinding
   , SlotBinding (..)
+  , slotBindingNamed
   , requiredSlotBinding
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
-  , EvaluatedIdentifierHead
   , evaluateIdentifierHead
   , classifyEvaluatedIdentifierHead
-  , identifierHeadBinder
-  , identifierHeadRequirement
-  , identifierHeadIsOptional
   , evaluateStaticIdentifierName
   , dependentArgumentTemplateTypeValue
   , evaluatedIdentifierNameAndUnderlying

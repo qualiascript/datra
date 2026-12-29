@@ -274,32 +274,26 @@ syntaxNode expression = buildNode expression $ case expression of
     emitEnclosed OpenBrace CloseBrace
       (ItemsNode DelimitedSequence ArgumentativeMap <$> emitSeparatedItems members)
   DeclarationExpression declaration
-    | null (dependentDeclarationModifierApplications declaration) ->
-        case dependentDeclarationBody declaration of
+    | Just (headExpr, body) <- unmodifiedDeclaration declaration ->
+        case body of
           DeclaredType annotation ->
             emitPair DependentArgumentTypeOperator
-              (\h ann -> DeclarationExpression declaration
-                { dependentDeclarationHead = h
-                , dependentDeclarationBody = DeclaredType ann
-                })
-              (dependentDeclarationHead declaration)
+              (\h ann -> DeclarationExpression (declareType h ann))
+              headExpr
               annotation
           DeclaredValue value ->
             emitPair AssignmentOperator
-              (\h v -> DeclarationExpression declaration
-                { dependentDeclarationHead = h
-                , dependentDeclarationBody = DeclaredValue v
-                })
-              (dependentDeclarationHead declaration)
+              (\h v -> DeclarationExpression (declareValue h v))
+              headExpr
               value
           DeclaredTypedValue annotation value ->
             emitPair AssignmentOperator
               (\leftExpr v -> case leftExpr of
                 DeclarationExpression typed
-                  | DeclaredType ann <- dependentDeclarationBody typed ->
-                      DeclarationExpression typed { dependentDeclarationBody = DeclaredTypedValue ann v }
-                _ -> DeclarationExpression declaration { dependentDeclarationBody = DeclaredTypedValue annotation v })
-              (DeclarationExpression declaration { dependentDeclarationBody = DeclaredType annotation })
+                  | Just (h, DeclaredType ann) <- unmodifiedDeclaration typed ->
+                      DeclarationExpression (declareTypedValue h ann v)
+                _ -> DeclarationExpression (declareTypedValue headExpr annotation v))
+              (DeclarationExpression (declareType headExpr annotation))
               value
   _ | Just (operator, construct, left, right) <- infixExpressionParts expression ->
       emitPair operator construct left right

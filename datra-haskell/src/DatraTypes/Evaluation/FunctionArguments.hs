@@ -11,14 +11,12 @@ module Evaluation.FunctionArguments
   , selectFunctionCandidate
   ) where
 
-import Control.Monad (when)
 import Data.Foldable (toList)
 import Data.List (find, nub)
 import DatraLanguage.AST
 import DatraLanguage.Scoping (domainGenericStaticNames)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
-  , GenericOptionality (..)
   , PreparedFunctionDomain (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
@@ -31,13 +29,14 @@ import Evaluation.Error
   )
 import Evaluation.Identifier
   ( binderNameMatchesReference
-  , requirePublicOptionalBinder
   )
 import Evaluation.Overload
 import Evaluation.Value
   ( BinderName
   , InterpretedValue
   , MatchedNamedBinding
+  , NamedSlotBinding
+  , namedSlotBinder
   )
 
 compileParameters
@@ -51,7 +50,7 @@ compileParameters evaluate expressionValue =
 
 compileParametersWithGenerics
   :: (Expression -> Either InterpretingError InterpretedValue)
-  -> PreparedFunctionDomain (GenericBinder BinderName, InterpretedValue)
+  -> PreparedFunctionDomain (GenericBinder NamedSlotBinding, InterpretedValue)
   -> Either InterpretingError ArgumentSchema
 compileParametersWithGenerics evaluate domain =
   case preparedFunctionDomainKind domain of
@@ -64,29 +63,25 @@ compileParametersWithGenerics evaluate domain =
   where
     members = preparedFunctionDomainMembers domain
     generics = map fst (toList domain)
-    inferenceBoundary = case preparedFunctionDomainKind domain of
-      PreparedArgumentFunctionDomain -> True
-      _ -> False
 
     compileMember member = case member of
-      PreparedGenericFunctionDomainMember (binder, bound) -> do
-        let isOptional = genericBinderOptionality binder == GenericOptional
-        when isOptional (requirePublicOptionalBinder (genericBinderNames binder))
-        pure (genericArgumentSlotSchema (genericArgumentBinder binder
-          (isOptional || not inferenceBoundary)) bound)
+      PreparedGenericFunctionDomainMember (binder, bound) ->
+        pure (genericArgumentSlotSchema
+          (genericArgumentBinder (preparedFunctionDomainKind domain) binder)
+          bound)
       PreparedOrdinaryFunctionDomainMember expressionValue ->
         compileWith expressionValue
 
     compileWith writtenValue =
       case writtenValue of
         DeclarationExpression declaration
-          | null (dependentDeclarationModifierApplications declaration) -> do
+          | Just (headExpr, body) <- unmodifiedDeclaration declaration -> do
               let (slotExpr, effective, evalGiven, evalFallback) =
-                    case dependentDeclarationBody declaration of
+                    case body of
                       DeclaredType ann -> (writtenValue, ann, const (pure Nothing), pure)
                       DeclaredValue val -> (writtenValue, val, pure . Just, pure)
                       DeclaredTypedValue ann val ->
-                        ( DeclarationExpression declaration { dependentDeclarationBody = DeclaredType ann }
+                        ( DeclarationExpression (declareType headExpr ann)
                         , ann
                         , const (Just <$> evaluate val)
                         , const (evaluate writtenValue)
@@ -116,7 +111,7 @@ compileParametersWithGenerics evaluate domain =
         visit shadowed current = case current of
           IdentifierReference name
             | name `notElem` shadowed -> maybe [] (pure . genericBinderPosition)
-                (find ((`binderNameMatchesReference` name) . genericBinderNames) generics)
+                (find ((`binderNameMatchesReference` name) . namedSlotBinder . genericBinderNames) generics)
           FunctionTypeExpression nestedDomain nestedCodomain ->
             let local = domainGenericStaticNames nestedDomain <> shadowed
             in visit local nestedDomain <> visit local nestedCodomain

@@ -1,11 +1,22 @@
 -- | The single semantic view of declarations used by syntax rewriting,
 -- evaluation, and AST-category capture.
 module DatraLanguage.DependentDeclaration
-  ( DependentDeclaration (..)
+  ( DependentDeclaration
+  , dependentDeclarationHead
+  , dependentDeclarationModifierApplications
+  , dependentDeclarationBody
   , DependentDeclarationBody (..)
   , DependentDeclarationBranch
   , DeclarationModifier (..)
   , BlockDeclarationValidation (..)
+  , declareType
+  , declareValue
+  , declareTypedValue
+  , declareWithBody
+  , addDeclarationModifier
+  , addDeclarationModifiers
+  , stripOuterDeclarationModifier
+  , unmodifiedDeclaration
   , dependentDeclarationIsLet
   , dependentDeclarationIsDefinition
   , dependentDeclarationIsRule
@@ -20,7 +31,6 @@ module DatraLanguage.DependentDeclaration
   , identifierExpressionBranches
   , literalTemplateBranches
   , dependentDeclarationCandidate
-  , addDeclarationModifier
   , invalidDependentDeclarationModifiers
   ) where
 
@@ -187,19 +197,6 @@ dependentDeclarationIsValidInBlock :: DependentDeclaration expr -> Bool
 dependentDeclarationIsValidInBlock declaration =
   validateBlockDeclaration declaration == ValidBlockDeclaration
 
--- | Record one modifier in the right-to-left order in which syntax expansion
--- applies it. Invalid order and repetition remain representable until the
--- declaration reaches its block boundary, where one diagnostic reports both
--- the written and canonical orders.
-addDeclarationModifier
-  :: DeclarationModifier
-  -> DependentDeclaration expr
-  -> DependentDeclaration expr
-addDeclarationModifier modifier declaration =
-  withModifierApplications
-    (dependentDeclarationModifierApplications declaration <> [modifier])
-    declaration
-
 invalidDependentDeclarationModifiers
   :: DependentDeclaration expr
   -> Maybe ([DeclarationModifier], [DeclarationModifier])
@@ -211,13 +208,6 @@ invalidDependentDeclarationModifiers declaration
       )
   where
     applications = dependentDeclarationModifierApplications declaration
-
-withModifierApplications
-  :: [DeclarationModifier]
-  -> DependentDeclaration expr
-  -> DependentDeclaration expr
-withModifierApplications applications declaration = declaration
-  { dependentDeclarationModifierApplications = applications }
 
 dependentDeclarationCandidate :: Expression -> Bool
 dependentDeclarationCandidate = isJust . dependentDeclaration

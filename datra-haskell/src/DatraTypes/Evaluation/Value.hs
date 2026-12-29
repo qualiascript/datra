@@ -31,7 +31,14 @@ module Evaluation.Value
   , binderNameLanguage
   , binderNamePrivacy
   , SlotNameRequirement (..)
+  , NamedSlotBinding (..)
+  , namedSlotBinder
+  , namedSlotRequirement
+  , namedSlotIsOptional
+  , namedSlotIsPrivate
+  , foldNamedSlotBinding
   , SlotBinding (..)
+  , slotBindingNamed
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
@@ -577,28 +584,58 @@ data SlotNameRequirement
   | OptionalSlotName
   deriving (Eq, Show)
 
+-- | Opaque validated named slot binding. Enforces that private names can
+-- never be optional at construction time ('makeNamedSlotBinding').
+data NamedSlotBinding
+  = PrivateNamedSlot !BinderName
+  | PublicNamedSlot !BinderName !SlotNameRequirement
+  deriving (Show)
+
+namedSlotBinder :: NamedSlotBinding -> BinderName
+namedSlotBinder (PrivateNamedSlot binder) = binder
+namedSlotBinder (PublicNamedSlot binder _) = binder
+
+namedSlotRequirement :: NamedSlotBinding -> SlotNameRequirement
+namedSlotRequirement (PrivateNamedSlot _) = RequiredSlotName
+namedSlotRequirement (PublicNamedSlot _ req) = req
+
+namedSlotIsOptional :: NamedSlotBinding -> Bool
+namedSlotIsOptional (PublicNamedSlot _ OptionalSlotName) = True
+namedSlotIsOptional _ = False
+
+namedSlotIsPrivate :: NamedSlotBinding -> Bool
+namedSlotIsPrivate (PrivateNamedSlot _) = True
+namedSlotIsPrivate _ = False
+
+foldNamedSlotBinding
+  :: (BinderName -> a)
+  -> (BinderName -> SlotNameRequirement -> a)
+  -> NamedSlotBinding
+  -> a
+foldNamedSlotBinding onPrivate onPublic binding = case binding of
+  PrivateNamedSlot binder -> onPrivate binder
+  PublicNamedSlot binder req -> onPublic binder req
+
 -- | Single semantic authority for how a parameter or declaration capture slot
 -- binds its name. Illegal combinations (optional unnamed or optional private
 -- slots) are unrepresentable by construction.
 data SlotBinding
   = UnnamedSlot
-  | PrivateSlot !BinderName
-  | PublicSlot !BinderName !SlotNameRequirement
+  | NamedSlot !NamedSlotBinding
   deriving (Show)
 
+slotBindingNamed :: SlotBinding -> Maybe NamedSlotBinding
+slotBindingNamed UnnamedSlot = Nothing
+slotBindingNamed (NamedSlot named) = Just named
+
 slotBindingName :: SlotBinding -> Maybe BinderName
-slotBindingName binding = case binding of
-  UnnamedSlot -> Nothing
-  PrivateSlot name -> Just name
-  PublicSlot name _ -> Just name
+slotBindingName = fmap namedSlotBinder . slotBindingNamed
 
 slotBindingIsOptional :: SlotBinding -> Bool
-slotBindingIsOptional (PublicSlot _ OptionalSlotName) = True
-slotBindingIsOptional _ = False
+slotBindingIsOptional = maybe False namedSlotIsOptional . slotBindingNamed
 
 slotBindingIsPrivate :: SlotBinding -> Bool
-slotBindingIsPrivate (PrivateSlot _) = True
-slotBindingIsPrivate _ = False
+slotBindingIsPrivate = maybe False namedSlotIsPrivate . slotBindingNamed
 
 data ParameterSlotTag
 

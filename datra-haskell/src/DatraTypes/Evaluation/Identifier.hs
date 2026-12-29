@@ -19,18 +19,22 @@ module Evaluation.Identifier
   , binderNameTypeValue
   , requirePublicOptionalBinder
   , SlotNameRequirement (..)
+  , NamedSlotBinding
+  , makeNamedSlotBinding
+  , requiredNamedSlotBinding
+  , namedSlotBinder
+  , namedSlotRequirement
+  , namedSlotIsOptional
+  , namedSlotIsPrivate
+  , foldNamedSlotBinding
   , SlotBinding (..)
+  , slotBindingNamed
   , requiredSlotBinding
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
-    -- * Opaque evaluated identifier heads (single optionality & privacy authority)
-  , EvaluatedIdentifierHead
   , evaluateIdentifierHead
   , classifyEvaluatedIdentifierHead
-  , identifierHeadBinder
-  , identifierHeadRequirement
-  , identifierHeadIsOptional
   , evaluateStaticIdentifierName
     -- * Identifier expressions & federations
   , makeIdentifierFederationValue
@@ -137,62 +141,50 @@ binderNameTypeValue = identifierTypeValue . binderNameLanguage
 requirePublicOptionalBinder :: BinderName -> Either InterpretingError ()
 requirePublicOptionalBinder = requireNonPrivateOptionalName . binderNameLanguage
 
+-- | Single smart constructor for 'NamedSlotBinding', enforcing
+-- 'requirePublicOptionalBinder' once on optional names.
+makeNamedSlotBinding
+  :: BinderName
+  -> SlotNameRequirement
+  -> Either InterpretingError NamedSlotBinding
+makeNamedSlotBinding binder requirement = case requirement of
+  OptionalSlotName -> do
+    requirePublicOptionalBinder binder
+    Right (PublicNamedSlot binder OptionalSlotName)
+  RequiredSlotName -> Right (requiredNamedSlotBinding binder)
+
+-- | Total constructor for a required (non-optional) named slot binding.
+requiredNamedSlotBinding :: BinderName -> NamedSlotBinding
+requiredNamedSlotBinding binder = case binderNamePrivacy binder of
+  PrivateName -> PrivateNamedSlot binder
+  PublicName -> PublicNamedSlot binder RequiredSlotName
+
 -- | Total constructor for a required (non-optional) slot binding.
 requiredSlotBinding :: Maybe BinderName -> SlotBinding
-requiredSlotBinding Nothing = UnnamedSlot
-requiredSlotBinding (Just binder) = case binderNamePrivacy binder of
-  PrivateName -> PrivateSlot binder
-  PublicName -> PublicSlot binder RequiredSlotName
-
--- | Opaque semantic result of evaluating any declaration head or generic
--- binder name expression. Enforces 'requirePublicOptionalBinder' once on
--- optional heads so downstream consumers never sniff AST 'OptionalType'.
-data EvaluatedIdentifierHead
-  = EmptyIdentifierHead
-  | RequiredIdentifierHead !BinderName
-  | OptionalIdentifierHead !BinderName
-  deriving (Show)
-
-identifierHeadBinder :: EvaluatedIdentifierHead -> Maybe BinderName
-identifierHeadBinder EmptyIdentifierHead = Nothing
-identifierHeadBinder (RequiredIdentifierHead binder) = Just binder
-identifierHeadBinder (OptionalIdentifierHead binder) = Just binder
-
-identifierHeadRequirement :: EvaluatedIdentifierHead -> SlotNameRequirement
-identifierHeadRequirement OptionalIdentifierHead {} = OptionalSlotName
-identifierHeadRequirement _ = RequiredSlotName
-
-identifierHeadIsOptional :: EvaluatedIdentifierHead -> Bool
-identifierHeadIsOptional OptionalIdentifierHead {} = True
-identifierHeadIsOptional _ = False
+requiredSlotBinding = maybe UnnamedSlot (NamedSlot . requiredNamedSlotBinding)
 
 -- | Single semantic authority for evaluating an optional or required
 -- identifier head expression (supporting static @$a?@ and dynamic @(opt)@
--- where @opt := $a?@ uniformly).
+-- where @opt := $a?@ uniformly). Returns @Right Nothing@ only for @Never@.
 evaluateIdentifierHead
   :: (Expression -> Either InterpretingError InterpretedValue)
   -> Expression
-  -> Either InterpretingError EvaluatedIdentifierHead
+  -> Either InterpretingError (Maybe NamedSlotBinding)
 evaluateIdentifierHead evaluate headExpr =
   evaluate headExpr >>= classifyEvaluatedIdentifierHead
 
 classifyEvaluatedIdentifierHead
   :: InterpretedValue
-  -> Either InterpretingError EvaluatedIdentifierHead
+  -> Either InterpretingError (Maybe NamedSlotBinding)
 classifyEvaluatedIdentifierHead raw =
   case optionalUnderlying raw of
     Just present -> do
       evaluated <- identifierValueFromStringValue present
-      case identifierExpressionLang evaluated of
-        Nothing -> Right EmptyIdentifierHead
-        Just lang -> do
-          let binder = makeBinderName lang
-          requirePublicOptionalBinder binder
-          Right (OptionalIdentifierHead binder)
+      traverse (`makeNamedSlotBinding` OptionalSlotName)
+        (makeBinderName <$> identifierExpressionLang evaluated)
     Nothing -> do
       evaluated <- identifierValueFromStringValue raw
-      pure $ maybe EmptyIdentifierHead (RequiredIdentifierHead . makeBinderName)
-        (identifierExpressionLang evaluated)
+      pure (requiredNamedSlotBinding . makeBinderName <$> identifierExpressionLang evaluated)
 
 -- | Evaluate an identifier head expression to its sealed 'BinderName',
 -- returning @Right Nothing@ only for @Never@.
@@ -201,7 +193,7 @@ evaluateStaticIdentifierName
   -> Expression
   -> Either InterpretingError (Maybe BinderName)
 evaluateStaticIdentifierName evaluate =
-  fmap identifierHeadBinder . evaluateIdentifierHead evaluate
+  fmap (fmap namedSlotBinder) . evaluateIdentifierHead evaluate
 
 -- | Materialize a strictly nonempty identifier language into its tightest
 -- evaluated identifier value (singleton 'IdentifierExpressionForm' or

@@ -25,6 +25,7 @@ import DatraLanguage.AST.Surface
   )
 import StringInterpolation.Matching (MatchContinuation (..))
 import DatraTypes.Scope (DeclarationOccurrence, Scope)
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope (scopeHasDeclarationName)
 import Evaluation.Scope.Frame (enterDependentDeclarationScope)
 import SyntaxRewriting.Admission
@@ -426,7 +427,7 @@ returnOperandRefuted argEnv frames = case sfFrames frames of
 
 isUnresolvedPhraseToken :: Scope -> Expression -> Bool
 isUnresolvedPhraseToken env (IdentifierReference (SimpleIdentifierString name)) =
-  not (scopeHasDeclarationName name env)
+  not (scopeHasDeclarationName (Strings.nonEmptyStringToText name) env)
 isUnresolvedPhraseToken _ UnresolvedSyntaxLiteral {} = True
 isUnresolvedPhraseToken _ _ = False
 

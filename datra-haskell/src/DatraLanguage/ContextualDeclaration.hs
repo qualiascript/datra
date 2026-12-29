@@ -17,10 +17,10 @@ module DatraLanguage.ContextualDeclaration
   ) where
 
 import DatraLanguage.AST
-  ( DependentDeclaration (..)
-  , DependentDeclarationBody (DeclaredValue)
+  ( DependentDeclaration
   , Expression (..)
   , SimpleIdentifierString (SimpleIdentifierString)
+  , declareValue
   , literalIdentifierExpression
   )
 import DatraLanguage.ContextualRole
@@ -69,7 +69,6 @@ isContextualAccessOf role expression =
 contextualSurfaceDeclaration
   :: ContextualRole
   -> DependentDeclaration Expression
-contextualSurfaceDeclaration role = DependentDeclaration
+contextualSurfaceDeclaration role = declareValue
   (literalIdentifierExpression (contextualSurfaceIdentifier role))
-  []
-  (DeclaredValue (contextualAccess role))
+  (contextualAccess role)
