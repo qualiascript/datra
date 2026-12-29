@@ -11,7 +11,7 @@ import DatraTypes.Strings.Internal.Lang
   , nonEmptyLangSingleLiteral
   )
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
-import Evaluation.Arguments (argumentAlternatives)
+import Evaluation.Arguments (argumentAlternatives, makeDistinctUnion)
 import Evaluation.Error
   ( AtlasMapFederationOperation
       ( AtlasMapFederationSpecification
@@ -253,7 +253,7 @@ specifyFamily
   -> Either InterpretingError InterpretedValue
 specifyFamily specify source branches target = do
   specified <- traverse (`specify` target) branches
-  let family = unionDependentDeclarationFamilies (\l r -> Right l <|> Right r)
+  let family = unionDependentDeclarationFamilies makeDistinctUnion
         (map interpretedDependentDeclarationFamily specified)
   pure
     (maybe id withDependentDeclarationFamily family
@@ -264,10 +264,6 @@ specifyFamily specify source branches target = do
         (interpretedAtlasMapFederation target)
         (SpecificationSemantics
           (interpretedSemantics source) (interpretedSemantics target))))
-  where
-    (<|>) :: Either a b -> Either a b -> Either a b
-    Right x <|> _ = Right x
-    Left _ <|> y = y
 
 identifierStringMismatch
   :: InterpretedValue

@@ -234,9 +234,6 @@ concatenateProjectedValues left right = do
           (interpretedMap . interpretedRangeValue)
           ranges
         Nothing -> map interpretedMap [left, right]
-      baseResultMap = InterpretedMap pageCount finalValues
-        (checkedMapValueAt checkedSourceMaps)
-        components
       flattenOperands =
         case normalizedRanges of
           Just _ -> True
@@ -251,9 +248,9 @@ concatenateProjectedValues left right = do
       finalSemantics
         | flattenOperands = resultSemantics
         | otherwise = preservedSemantics
-      resultMap
-        | flattenOperands = baseResultMap
-        | otherwise = baseResultMap { interpretedMapComponents = [preservedSemantics] }
+      resultMap = InterpretedMap pageCount finalValues
+        (checkedMapValueAt checkedSourceMaps)
+        (if flattenOperands then components else [preservedSemantics])
       federation
         | operandsAreTotal
         , atlasMapFederationExpressionIsSingleton (interpretedAtlasMapFederation left)
@@ -347,21 +344,20 @@ concatenateInsertionCapabilities left right =
 hasConcreteSource :: InterpretedValue -> Bool
 hasConcreteSource value
   | interpretedValueHasTotalMap value = True
-  | otherwise =
-      case interpretedSpecification value of
-        Just (AssignmentSpecification _) -> True
-        _ -> False
+  | Just (DependentDeclarationValueForm decl) <- exactValueForm value
+  , Just _ <- declarationAssignedValue decl = True
+  | otherwise = False
 
 -- | Opt-in flattening into 'MapSemantics': only plain total maps/atoms (and
 -- coalized maps whose 'interpretedMapComponents' carry their single semantic
--- operand) flatten; federations, tagged wrappers, and dependent arguments stay
+-- operand) flatten; federations, tagged wrappers, and dependent declarations stay
 -- in 'ConcatenationSemantics'.
 canFlattenConcatenationOperand :: InterpretedValue -> Bool
 canFlattenConcatenationOperand value = case valueView value of
   SpecifiedValue _ _ -> False
   ExactValue form -> case form of
     CoalizationForm _ -> True
-    DependentArgumentTypeForm _ -> False
+    DependentDeclarationValueForm _ -> False
     EitherForm _ -> False
     StringFederationForm _ -> False
     StringTemplateForm _ -> False
