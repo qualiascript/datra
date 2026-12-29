@@ -21,11 +21,14 @@ import Evaluation.Federation.Structure
   )
 import Evaluation.Map (concatenateValues, emptyAtlasMap)
 import Evaluation.Identifier
-  ( IdentifierWrapper (..)
-  , classifyIdentifierWrapper
-  , decideIdentifierNameSubfederation
-  , evaluatedIdentifierSingleLiteral
+  ( DeclarationWrapper (..)
+  , classifyDeclarationWrapper
+  , decideDeclarationHeadSubfederation
+  , declarationBodyFor
+  , declarationFixedNames
+  , declarationSingleLiteral
   , identifierExpressionLang
+  , makeIdentifierFederationValue
   )
 import Evaluation.Numerical
   ( complementedIntegerTypeIncludesInfinity )
@@ -74,10 +77,6 @@ selectFederationMember source target
   | Just (ArgumentativeMapForm _ underlying) <- exactValueForm source =
       selectFederationMember underlying target
   | Just decision <- selectPrivateIdentifierMember source target = decision
-  | Just (AssignmentSpecification assignment) <- interpretedSpecification source =
-      selectFederationMember
-        (evaluatedSpecificationSourceValue assignment)
-        target
   | not (interpretedValueHasTotalMap source) = DecisionRefuted
   | Just dependent <- dependentSumView target =
       case evaluatedDependentSumSpecify dependent source of
@@ -162,64 +161,86 @@ selectPrivateIdentifierMember
   -> InterpretedValue
   -> Maybe (Decision EvaluatedAtlasMapFederationMember)
 selectPrivateIdentifierMember source target =
-  case (classifyIdentifierWrapper source, classifyIdentifierWrapper target) of
-    (PrivateNamedValue sourceId _, PrivateNamedValue targetId _) ->
-      Just (selectMatchingIdentifierMember sourceId targetId)
-    (PrivateNamedValue sourceId _, PublicNamedValue targetId _) ->
-      Just (selectMatchingIdentifierMember sourceId targetId)
-    (PublicNamedValue sourceId _, PrivateNamedValue targetId _) ->
-      Just (selectMatchingIdentifierMember sourceId targetId)
-    (UnnamedValue _, PrivateNamedValue _ targetUnderlying) ->
+  case (classifyDeclarationWrapper source, classifyDeclarationWrapper target) of
+    (PrivateDeclarationValue src _, PrivateDeclarationValue tgt _) ->
+      Just (selectMatchingDeclarationMember src tgt)
+    (PrivateDeclarationValue src _, PublicRequiredDeclarationValue tgt _) ->
+      Just (selectMatchingDeclarationMember src tgt)
+    (PrivateDeclarationValue src _, PublicOptionalDeclarationValue tgt _) ->
+      Just (selectMatchingDeclarationMember src tgt)
+    (PublicRequiredDeclarationValue src _, PrivateDeclarationValue tgt _) ->
+      Just (selectMatchingDeclarationMember src tgt)
+    (PublicOptionalDeclarationValue src _, PrivateDeclarationValue tgt _) ->
+      Just (selectMatchingDeclarationMember src tgt)
+    (UnnamedValue _, PrivateDeclarationValue tgt _) ->
       Just (mapDecision
-        (EvaluatedDependentArgumentTypeMember Nothing)
-        (selectFederationMember source targetUnderlying))
-    (PrivateNamedValue _ sourceUnderlying, UnnamedValue _) ->
-      Just (selectFederationMember sourceUnderlying target)
+        (EvaluatedDependentDeclarationMember Nothing)
+        (selectFederationMember source (declarationEffectivePayload tgt)))
+    (PrivateDeclarationValue _ srcPayload, UnnamedValue _) ->
+      Just (selectFederationMember srcPayload target)
     _ -> Nothing
 
--- | Exhaustive public-identifier wrapper decision after private wrappers and
--- top/dependent-sum targets have been handled. An unnamed total value never
--- inhabits a public named target ('DecisionRefuted' instead of falling through
--- to 'PrimitiveAtlasMapFederation _ -> DecisionUndecidable').
+-- | Exhaustive public-declaration wrapper decision after private wrappers and
+-- top/dependent-sum targets have been handled. An unnamed total value inhabits
+-- an optional-name target via its effective payload and is refuted against a
+-- required-name target.
 selectIdentifierWrapperMember
   :: InterpretedValue
   -> InterpretedValue
   -> Maybe (Decision EvaluatedAtlasMapFederationMember)
 selectIdentifierWrapperMember source target =
-  case (classifyIdentifierWrapper source, classifyIdentifierWrapper target) of
-    (PublicNamedValue sourceId _, PublicNamedValue targetId _) ->
-      Just (selectMatchingIdentifierMember sourceId targetId)
-    (UnnamedValue _, PublicNamedValue _ _) ->
+  case (classifyDeclarationWrapper source, classifyDeclarationWrapper target) of
+    (PublicRequiredDeclarationValue src _, PublicRequiredDeclarationValue tgt _) ->
+      Just (selectMatchingDeclarationMember src tgt)
+    (PublicRequiredDeclarationValue src _, PublicOptionalDeclarationValue tgt _) ->
+      Just (selectMatchingDeclarationMember src tgt)
+    (PublicOptionalDeclarationValue src _, PublicOptionalDeclarationValue tgt _) ->
+      Just (selectMatchingDeclarationMember src tgt)
+    (PublicOptionalDeclarationValue _ _, PublicRequiredDeclarationValue _ _) ->
+      Just DecisionRefuted
+    (UnnamedValue _, PublicOptionalDeclarationValue tgt _) ->
+      Just (mapDecision
+        (EvaluatedDependentDeclarationMember Nothing)
+        (selectFederationMember source (declarationEffectivePayload tgt)))
+    (UnnamedValue _, PublicRequiredDeclarationValue _ _) ->
       Just DecisionRefuted
     _ -> Nothing
 
-selectMatchingIdentifierMember
-  :: EvaluatedDependentArgumentType
-  -> EvaluatedDependentArgumentType
+selectMatchingDeclarationMember
+  :: EvaluatedDependentDeclarationValue
+  -> EvaluatedDependentDeclarationValue
   -> Decision EvaluatedAtlasMapFederationMember
-selectMatchingIdentifierMember sourceIdentifier targetIdentifier =
-  case selectFederationMember sourceUnderlying targetUnderlying of
-    DecisionProved underlyingMember ->
-      case (evaluatedIdentifierSingleLiteral sourceIdentifier, evaluatedIdentifierSingleLiteral targetIdentifier) of
-        (Just sourceLit, Just targetLit)
-          | sourceLit == targetLit ->
-              DecisionProved (EvaluatedDependentArgumentTypeMember Nothing underlyingMember)
-          | otherwise -> DecisionRefuted
-        _ ->
-          case decideIdentifierNameSubfederation sourceIdentifier targetIdentifier of
-            DecisionProved () ->
-              DecisionProved
-                (EvaluatedDependentArgumentTypeMember
-                  (Just (EvaluatedSingletonAtlasMapMember
-                    (interpretedSemanticResult (evaluatedIdentifierName sourceIdentifier))))
-                  underlyingMember)
-            DecisionRefuted -> DecisionRefuted
-            DecisionUndecidable -> DecisionUndecidable
-    DecisionRefuted -> DecisionRefuted
-    DecisionUndecidable -> DecisionUndecidable
+selectMatchingDeclarationMember sourceDecl targetDecl =
+  case targetPayloadForSource of
+    Left _ -> DecisionRefuted
+    Right targetPayload ->
+      case selectFederationMember sourcePayload targetPayload of
+        DecisionProved underlyingMember ->
+          case (declarationSingleLiteral sourceDecl, declarationSingleLiteral targetDecl) of
+            (Just sourceLit, Just targetLit)
+              | sourceLit == targetLit ->
+                  DecisionProved (EvaluatedDependentDeclarationMember Nothing underlyingMember)
+              | otherwise -> DecisionRefuted
+            _ ->
+              case decideDeclarationHeadSubfederation sourceDecl targetDecl of
+                DecisionProved () ->
+                  DecisionProved
+                    (EvaluatedDependentDeclarationMember
+                      (Just (EvaluatedSingletonAtlasMapMember
+                        (interpretedSemanticResult (evaluatedDeclNameValue sourceDecl))))
+                      underlyingMember)
+                DecisionRefuted -> DecisionRefuted
+                DecisionUndecidable -> DecisionUndecidable
+        DecisionRefuted -> DecisionRefuted
+        DecisionUndecidable -> DecisionUndecidable
   where
-    sourceUnderlying = evaluatedIdentifierUnderlying sourceIdentifier
-    targetUnderlying = evaluatedIdentifierUnderlying targetIdentifier
+    sourcePayload = declarationEffectivePayload sourceDecl
+    sourceHeadValue = case declarationFixedNames sourceDecl of
+      Just names -> makeIdentifierFederationValue names
+      Nothing -> evaluatedDeclNameValue sourceDecl
+    targetPayloadForSource = case evaluatedDeclAssigned targetDecl of
+      Just assignedVal -> Right assignedVal
+      Nothing -> declarationBodyFor targetDecl sourceHeadValue
 
 selectSequentialMember
   :: InterpretedValue

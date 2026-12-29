@@ -84,7 +84,7 @@ selectAtomicFederationMember source target =
           (DecisionProved . EvaluatedValuedIntegerRangeMember)
           (interpretedInteger source
             >>= selectValuedIntegerRangeMember targetRange))
-    PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation _) ->
+    PrimitiveAtlasMapFederation (DependentDeclarationAtlasMapFederation _) ->
       Nothing
     PrimitiveAtlasMapFederation (EitherAtlasMapFederation _) -> Nothing
     SequentialAtlasMapFederation _ -> Nothing

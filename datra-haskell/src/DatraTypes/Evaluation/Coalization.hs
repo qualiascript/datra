@@ -71,7 +71,7 @@ federationIsCoalition federation =
     CoalizedAtlasMapFederation _ -> True
     PrimitiveAtlasMapFederation (ValuedNaturalRangeAtlasMapFederation _) -> True
     PrimitiveAtlasMapFederation (ValuedIntegerRangeAtlasMapFederation _) -> True
-    PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation _) -> True
+    PrimitiveAtlasMapFederation (DependentDeclarationAtlasMapFederation _) -> True
     PrimitiveAtlasMapFederation (EitherAtlasMapFederation alternatives) ->
       federationIsCoalition (interpretedAtlasMapFederation (evaluatedEitherLeft alternatives))
         && federationIsCoalition (interpretedAtlasMapFederation (evaluatedEitherRight alternatives))

@@ -138,8 +138,6 @@ valueString :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
 valueString value = case valueView value of
   SpecifiedValue (DirectSpecification spec) _ ->
     valueString (evaluatedSpecificationSourceValue spec)
-  SpecifiedValue (AssignmentSpecification spec) _ ->
-    valueString (evaluatedSpecificationSourceValue spec)
   SpecifiedValue (FederationSpecification {}) _ -> Nothing
   ExactValue form -> case form of
     NonEmptyStringForm text -> Just (Just text)
@@ -286,8 +284,6 @@ tryConcatStringValues left right =
       Just (nonEmptyStringValue (l <> r))
     (SpecifiedValue (DirectSpecification _) _, _) -> Nothing
     (_, SpecifiedValue (DirectSpecification _) _) -> Nothing
-    (SpecifiedValue (AssignmentSpecification _) _, _) -> Nothing
-    (_, SpecifiedValue (AssignmentSpecification _) _) -> Nothing
     _ -> do
       lLang <- stringLanguageOf left
       rLang <- stringLanguageOf right

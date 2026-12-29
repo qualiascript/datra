@@ -46,9 +46,9 @@ import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatur
 import Evaluation.Error (InterpretingError (EitherAlternativesNotDistinct))
 import Evaluation.Federation.Structure (sequenceOperands)
 import Evaluation.Identifier
-  ( IdentifierWrapper (..)
-  , classifyIdentifierWrapper
-  , decideIdentifierNameDisjointness
+  ( DeclarationWrapper (..)
+  , classifyDeclarationWrapper
+  , decideDeclarationHeadDisjointness
   , identifierExpressionLang
   , identifierTypeValue
   )
@@ -262,12 +262,12 @@ decideUniverseDisjointness
   -> InterpretedValue
   -> Maybe DisjointnessDecision
 decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
-  (Just (DependentArgumentTypeForm leftId), Just (DependentArgumentTypeForm rightId)) ->
-    Just (identifierAlternativesDisjointness leftId rightId)
-  (Just (DependentArgumentTypeForm _), _) ->
-    Just (namedAgainstOther l r)
-  (_, Just (DependentArgumentTypeForm _)) ->
-    Just (namedAgainstOther r l)
+  (Just (DependentDeclarationValueForm leftDecl), Just (DependentDeclarationValueForm rightDecl)) ->
+    Just (declarationAlternativesDisjointness leftDecl rightDecl)
+  (Just (DependentDeclarationValueForm leftDecl), _) ->
+    Just (declarationAgainstOther leftDecl l r)
+  (_, Just (DependentDeclarationValueForm rightDecl)) ->
+    Just (declarationAgainstOther rightDecl r l)
   (Just (PrimitiveTypeForm leftPrim), Just (PrimitiveTypeForm rightPrim)) ->
     Just (decidePrimitiveDisjointness leftPrim rightPrim)
   (Just (PrimitiveTypeForm OrdinalPrimitive), Just (ValuedNaturalRangeForm _)) ->
@@ -297,10 +297,13 @@ decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
           evaluatedDependentSumStructure <$> dependentSumView other =
           Just DisjointnessProved
       | otherwise = Nothing
-    namedAgainstOther named other =
-      case evaluatedDependentSumStructure <$> dependentSumView other of
-        Just (ListDependentSum elemT) -> decideFederationDisjointness named elemT
-        _ -> DisjointnessProved
+    declarationAgainstOther decl named other
+      | declarationHeadRequirement decl == OptionalSlotName =
+          decideFederationDisjointness (declarationEffectivePayload decl) other
+      | Just (ListDependentSum elemT) <-
+          evaluatedDependentSumStructure <$> dependentSumView other =
+          decideFederationDisjointness named elemT
+      | otherwise = DisjointnessProved
 
     stringAgainstOther :: StringLang -> InterpretedValue -> Maybe DisjointnessDecision
     stringAgainstOther lang other
@@ -461,12 +464,12 @@ decideSyntaxFunctionAlternatives
       (functionDomain leftFunction)
       (functionDomain rightFunction))
 
-identifierAlternativesDisjointness
-  :: EvaluatedDependentArgumentType
-  -> EvaluatedDependentArgumentType
+declarationAlternativesDisjointness
+  :: EvaluatedDependentDeclarationValue
+  -> EvaluatedDependentDeclarationValue
   -> DisjointnessDecision
-identifierAlternativesDisjointness left right =
-  case decideIdentifierNameDisjointness left right of
+declarationAlternativesDisjointness left right =
+  case decideDeclarationHeadDisjointness left right of
     DecisionRefuted -> DisjointnessProved
     DecisionProved mWitness ->
       case underlyingDecision of
@@ -476,6 +479,10 @@ identifierAlternativesDisjointness left right =
             (case (mWitness, mMember) of
               (Just nameWitness, Just member) ->
                 Just (identifierTypeValue (nonEmptyLangLiteral nameWitness) member)
+              (Nothing, Just member)
+                | declarationHeadRequirement left == OptionalSlotName
+                , declarationHeadRequirement right == OptionalSlotName ->
+                    Just member
               _ -> Nothing)
         DisjointnessUndecidable -> DisjointnessUndecidable
     DecisionUndecidable ->
@@ -485,8 +492,8 @@ identifierAlternativesDisjointness left right =
   where
     underlyingDecision =
       decideFederationDisjointness
-        (evaluatedIdentifierUnderlying left)
-        (evaluatedIdentifierUnderlying right)
+        (declarationEffectivePayload left)
+        (declarationEffectivePayload right)
 
 memberDisjointness :: InterpretedValue -> InterpretedValue -> DisjointnessDecision
 memberDisjointness member federation =

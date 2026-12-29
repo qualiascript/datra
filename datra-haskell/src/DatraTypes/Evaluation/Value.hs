@@ -122,11 +122,20 @@ module Evaluation.Value
   , EvaluatedIntegerRange (..)
   , EvaluatedValuedIntegerRange (..)
   , EvaluatedEither (..)
-  , DependentArgumentIdentity (..)
-  , identifierIdentitiesCompatible
-  , IdentifierNameRule (..)
-  , EvaluatedDependentArgumentType (..)
-  , evaluatedIdentifierIdentity
+  , DeclarationHeadIdentity (..)
+  , headIdentityComparable
+  , headIdentitiesCompatible
+  , DeclarationBodyIdentity (..)
+  , CanonicalDeclarationBodyIdentity (..)
+  , bodyIdentitiesCompatible
+  , DeclarationHeadRule (..)
+  , DeclarationBodyRule (..)
+  , EvaluatedDependentDeclarationValue (..)
+  , declarationHeadIdentity
+  , declarationBodyIdentity
+  , declarationBodyValue
+  , declarationEffectivePayload
+  , declarationHeadRequirement
   , valuesProveEqual
   , decideValueEquality
   , canonicalResultsProveEqual
@@ -289,7 +298,6 @@ module Evaluation.Value
   , interpretedExplicitOrdinal
   , interpretedSpecificationSourceValue
   , interpretedSpecificationValues
-  , interpretedAssignmentValues
   , interpretedSpecificationTargetEvidence
   , interpretedFederationSpecificationBranches
   , interpretedFederationSpecificationSourceValue
@@ -462,22 +470,60 @@ data EvaluatedEither = EvaluatedEither
   , evaluatedEitherRight :: InterpretedValue
   }
 
-data IdentifierNameRule
-  = FixedIdentifierNames NonEmptyStringLang
-  | SourceIdentifierNames (Maybe Expression)
-      (InterpretedValue -> Either InterpretingError InterpretedValue)
+-- | Opaque head rule of a standalone dependent declaration value.
+-- Static heads carry a validated 'NamedSlotBinding'; dynamic heads retain their
+-- lazy knot-evaluated value and direct counterpart instantiation under @it@.
+data DeclarationHeadRule
+  = StaticDeclarationHead !NamedSlotBinding
+  | DynamicDeclarationHead
+      !(Maybe Expression)
+      !InterpretedValue
+      !(InterpretedValue -> Either InterpretingError (Maybe NamedSlotBinding))
 
-data EvaluatedDependentArgumentType = EvaluatedDependentArgumentType
-  { evaluatedIdentifierNameRule :: IdentifierNameRule
-  , evaluatedIdentifierName :: InterpretedValue
-  , evaluatedIdentifierUnderlying :: InterpretedValue
+-- | Opaque body (type or value) rule of a standalone dependent declaration value.
+data DeclarationBodyRule
+  = StaticDeclarationBody !InterpretedValue
+  | DynamicDeclarationBody
+      !(Maybe Expression)
+      !InterpretedValue
+      !(InterpretedValue -> Either InterpretingError InterpretedValue)
+
+-- | Dedicated opaque runtime value for all standalone dependent declarations
+-- (@a : T@, @a? : T@, @a := v@, @a? := v@, @a : T := v@, @a? : T := v@).
+data EvaluatedDependentDeclarationValue = EvaluatedDependentDeclarationValue
+  { evaluatedDeclHead :: !DeclarationHeadRule
+  , evaluatedDeclBody :: !DeclarationBodyRule
+  , evaluatedDeclAssigned :: !(Maybe InterpretedValue)
+  , evaluatedDeclNameValue :: !InterpretedValue
   }
 
-evaluatedIdentifierIdentity :: EvaluatedDependentArgumentType -> DependentArgumentIdentity
-evaluatedIdentifierIdentity identifier = case evaluatedIdentifierNameRule identifier of
-  FixedIdentifierNames names -> FixedIdentifierNameIdentity names
-  SourceIdentifierNames identity _ ->
-    maybe OpaqueIdentifierNameIdentity SourceIdentifierNameIdentity identity
+declarationHeadIdentity :: DeclarationHeadRule -> DeclarationHeadIdentity
+declarationHeadIdentity rule = case rule of
+  StaticDeclarationHead binding ->
+    StaticHeadIdentity (binderNameLanguage (namedSlotBinder binding))
+  DynamicDeclarationHead (Just expr) _ _ -> ClosedDynamicHeadIdentity expr
+  DynamicDeclarationHead Nothing _ _ -> OpaqueHeadIdentity
+
+declarationBodyIdentity :: DeclarationBodyRule -> DeclarationBodyIdentity
+declarationBodyIdentity rule = case rule of
+  StaticDeclarationBody val -> StaticBodyIdentity (interpretedSemantics val)
+  DynamicDeclarationBody (Just expr) _ _ -> ClosedDynamicBodyIdentity expr
+  DynamicDeclarationBody Nothing _ _ -> OpaqueBodyIdentity
+
+declarationBodyValue :: EvaluatedDependentDeclarationValue -> InterpretedValue
+declarationBodyValue decl = case evaluatedDeclBody decl of
+  StaticDeclarationBody val -> val
+  DynamicDeclarationBody _ val _ -> val
+
+declarationEffectivePayload :: EvaluatedDependentDeclarationValue -> InterpretedValue
+declarationEffectivePayload decl =
+  maybe (declarationBodyValue decl) id (evaluatedDeclAssigned decl)
+
+declarationHeadRequirement :: EvaluatedDependentDeclarationValue -> SlotNameRequirement
+declarationHeadRequirement decl = case evaluatedDeclHead decl of
+  StaticDeclarationHead binding -> namedSlotRequirement binding
+  DynamicDeclarationHead _ rawHead _ ->
+    maybe RequiredSlotName (const OptionalSlotName) (optionalUnderlying rawHead)
 
 valuesProveEqual :: InterpretedValue -> InterpretedValue -> Bool
 valuesProveEqual left right =
@@ -533,7 +579,7 @@ data EvaluatedAtlasMapFederationMember
   | EvaluatedArgumentativeMapMember
       InterpretedValue
       EvaluatedAtlasMapFederationMember
-  | EvaluatedDependentArgumentTypeMember
+  | EvaluatedDependentDeclarationMember
       (Maybe EvaluatedAtlasMapFederationMember)
       EvaluatedAtlasMapFederationMember
   | EvaluatedDependentSumMember InterpretedValue
@@ -582,11 +628,6 @@ makeBinderName lang =
           then PrivateName
           else PublicName
     }
-
-data SlotNameRequirement
-  = RequiredSlotName
-  | OptionalSlotName
-  deriving (Eq, Show)
 
 -- | Opaque validated named slot binding. Enforces that private names can
 -- never be optional at construction time ('makeNamedSlotBinding').
@@ -896,8 +937,8 @@ interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunctionBody value = case valueSourceForm value of
   FunctionForm function
     | PrimitiveFunctionBody {} <- functionKind function -> Just function
-  DependentArgumentTypeForm identifier ->
-    interpretedFunctionBody (evaluatedIdentifierUnderlying identifier)
+  DependentDeclarationValueForm decl ->
+    interpretedFunctionBody (declarationEffectivePayload decl)
   _ -> Nothing
 
 makeExpressionBlockValue :: ExpressionBlock -> InterpretedValue
@@ -1091,7 +1132,6 @@ makeSpecifiedValue spec form valueMap federation semantics = result
   where
     inhabitation = case spec of
       DirectSpecification _ -> UniqueInhabitant result
-      AssignmentSpecification _ -> UniqueInhabitant result
       FederationSpecification source _ _ -> interpretedValueInhabitation source
     result = InterpretedValue
       { interpretedStoredForm = form
@@ -1129,8 +1169,8 @@ expressionBlockTypeValue = makeOpenTypeValue
 interpretedExpressionBlock :: InterpretedValue -> Maybe EvaluatedExpressionBlock
 interpretedExpressionBlock value = case valueSourceForm value of
   ExpressionBlockForm block -> Just block
-  DependentArgumentTypeForm identifier ->
-    interpretedExpressionBlock (evaluatedIdentifierUnderlying identifier)
+  DependentDeclarationValueForm decl ->
+    interpretedExpressionBlock (declarationEffectivePayload decl)
   _ -> Nothing
 
 makeDeclarationExpressionValue
@@ -1152,8 +1192,8 @@ interpretedDeclarationExpression
   -> Maybe (DependentDeclaration Expression)
 interpretedDeclarationExpression value = case valueSourceForm value of
   DeclarationExpressionForm declaration -> Just declaration
-  DependentArgumentTypeForm identifier ->
-    interpretedDeclarationExpression (evaluatedIdentifierUnderlying identifier)
+  DependentDeclarationValueForm decl ->
+    interpretedDeclarationExpression (declarationEffectivePayload decl)
   _ -> Nothing
 
 makeDependentDeclarationBranchValue
@@ -1206,8 +1246,8 @@ interpretedFunction value = case exactValueForm value of
 callableFunction :: InterpretedValue -> Maybe EvaluatedFunction
 callableFunction value = case valueSourceForm value of
   FunctionForm function -> Just function
-  DependentArgumentTypeForm identifier ->
-    callableFunction (evaluatedIdentifierUnderlying identifier)
+  DependentDeclarationValueForm decl ->
+    callableFunction (declarationEffectivePayload decl)
   _ -> Nothing
 
 functionSignature :: InterpretedValue -> Maybe (InterpretedValue, InterpretedValue)
@@ -1218,8 +1258,8 @@ functionAlternatives value = case valueSourceForm value of
   EitherForm alternatives ->
     functionAlternatives (evaluatedEitherLeft alternatives)
       <> functionAlternatives (evaluatedEitherRight alternatives)
-  DependentArgumentTypeForm identifier ->
-    functionAlternatives (evaluatedIdentifierUnderlying identifier)
+  DependentDeclarationValueForm decl ->
+    functionAlternatives (declarationEffectivePayload decl)
   FunctionForm function -> [function]
   _ -> []
 
@@ -1231,8 +1271,8 @@ isFunctionFamily value = case valueSourceForm value of
   EitherForm alternatives ->
     isFunctionFamily (evaluatedEitherLeft alternatives)
       && isFunctionFamily (evaluatedEitherRight alternatives)
-  DependentArgumentTypeForm identifier ->
-    isFunctionFamily (evaluatedIdentifierUnderlying identifier)
+  DependentDeclarationValueForm decl ->
+    isFunctionFamily (declarationEffectivePayload decl)
   FunctionForm _ -> True
   _ -> False
 
@@ -1283,7 +1323,7 @@ data ValueForm
   | StringTemplateForm (CompiledStringTemplate InterpretedValue)
   | IdentifierExpressionForm NonEmptyDatraString
   | IdentifierFederationForm NonEmptyStringLang
-  | DependentArgumentTypeForm EvaluatedDependentArgumentType
+  | DependentDeclarationValueForm !EvaluatedDependentDeclarationValue
   | DependentSumForm EvaluatedDependentSum
   | CoalizationForm InterpretedValue
   | SequentialMapForm [InterpretedValue]
@@ -1296,19 +1336,16 @@ data ValueForm
 -- underlying source value's 'ValueForm'.
 data ValueSpecification
   = DirectSpecification !EvaluatedSpecification
-  | AssignmentSpecification !EvaluatedSpecification
   | FederationSpecification !InterpretedValue !InterpretedValue ![InterpretedValue]
 
 valueSpecificationTarget :: ValueSpecification -> InterpretedValue
 valueSpecificationTarget spec = case spec of
   DirectSpecification evaluated -> evaluatedSpecificationTarget evaluated
-  AssignmentSpecification evaluated -> evaluatedSpecificationTarget evaluated
   FederationSpecification _ target _ -> target
 
 valueSpecificationSourceValue :: ValueSpecification -> InterpretedValue
 valueSpecificationSourceValue spec = case spec of
   DirectSpecification evaluated -> evaluatedSpecificationSourceValue evaluated
-  AssignmentSpecification evaluated -> evaluatedSpecificationSourceValue evaluated
   FederationSpecification source _ _ -> source
 
 -- | Explicit top-level view forcing callers to distinguish unspecified values
@@ -1710,7 +1747,7 @@ data InterpretedAtlasMapFederationPrimitive
   | IntegerRangeAtlasMapFederation EvaluatedIntegerRange
   | ValuedIntegerRangeAtlasMapFederation EvaluatedValuedIntegerRange
   | EitherAtlasMapFederation EvaluatedEither
-  | DependentArgumentTypeAtlasMapFederation EvaluatedDependentArgumentType
+  | DependentDeclarationAtlasMapFederation EvaluatedDependentDeclarationValue
 
 type InterpretedAtlasMapFederation =
   AtlasMapFederationExpression
@@ -1982,13 +2019,10 @@ formPublicContract form = case form of
   StringTemplateForm _ -> DecisionRefuted
   IdentifierExpressionForm _ -> DecisionProved ()
   IdentifierFederationForm _ -> DecisionProved ()
-  DependentArgumentTypeForm identifier ->
-    case evaluatedIdentifierIdentity identifier of
-      FixedIdentifierNameIdentity _ ->
-        decideClosedPublicResultContract (evaluatedIdentifierUnderlying identifier)
-      SourceIdentifierNameIdentity _ ->
-        decideClosedPublicResultContract (evaluatedIdentifierUnderlying identifier)
-      OpaqueIdentifierNameIdentity -> DecisionRefuted
+  DependentDeclarationValueForm decl ->
+    if headIdentityComparable (declarationHeadIdentity (evaluatedDeclHead decl))
+      then decideClosedPublicResultContract (declarationEffectivePayload decl)
+      else DecisionRefuted
   DependentSumForm dependent ->
     case evaluatedDependentSumStructure dependent of
       ListDependentSum elementType ->
@@ -2009,8 +2043,6 @@ formPublicContract form = case form of
 specificationPublicContract :: ValueSpecification -> Decision ()
 specificationPublicContract spec = case spec of
   DirectSpecification evaluated ->
-    decideClosedPublicResultContract (evaluatedSpecificationTarget evaluated)
-  AssignmentSpecification evaluated ->
     decideClosedPublicResultContract (evaluatedSpecificationTarget evaluated)
   FederationSpecification _ target branches ->
     decideClosedPublicResultContract target
@@ -2501,7 +2533,7 @@ interpretedValueKind value
     StringTemplateForm _ -> AsciiStringValueKind
     IdentifierExpressionForm _ -> IdentifierExpressionValueKind
     IdentifierFederationForm _ -> IdentifierExpressionValueKind
-    DependentArgumentTypeForm _ -> DependentArgumentTypeValueKind
+    DependentDeclarationValueForm _ -> DependentArgumentTypeValueKind
     DependentSumForm _ -> MapValueKind
     CoalizationForm _ -> MapValueKind
     SequentialMapForm _ -> MapValueKind
@@ -2532,17 +2564,6 @@ interpretedSpecificationValues
 interpretedSpecificationValues value =
   case interpretedSpecification value of
     Just (DirectSpecification specification) -> Just
-      ( evaluatedSpecificationSourceValue specification
-      , evaluatedSpecificationTarget specification
-      )
-    _ -> Nothing
-
-interpretedAssignmentValues
-  :: InterpretedValue
-  -> Maybe (InterpretedValue, InterpretedValue)
-interpretedAssignmentValues value =
-  case interpretedSpecification value of
-    Just (AssignmentSpecification specification) -> Just
       ( evaluatedSpecificationSourceValue specification
       , evaluatedSpecificationTarget specification
       )

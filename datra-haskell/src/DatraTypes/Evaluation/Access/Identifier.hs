@@ -26,10 +26,10 @@ import SuperEllipsisInsertion
 
 accessDependentArgumentType
   :: InterpretedValue
-  -> EvaluatedDependentArgumentType
+  -> EvaluatedDependentDeclarationValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-accessDependentArgumentType original identifier insertionValue = do
+accessDependentArgumentType original decl insertionValue = do
   insertion <- requireInsertion insertionValue
   let insertionOrderType = someSuperEllipsisInsertionOrderType insertion
   Bifunctor.first AccessRejected
@@ -44,9 +44,9 @@ accessDependentArgumentType original identifier insertionValue = do
       pure emptyAtlasMap
     Just cardinality -> do
       positions <- traverse (selectedPosition insertion) (finitePositions cardinality)
-      accessPositions (evaluatedIdentifierName identifier) positions
+      accessPositions (evaluatedDeclNameValue decl) positions
   where
-    underlying = evaluatedIdentifierUnderlying identifier
+    underlying = declarationEffectivePayload decl
     accessPositions _ [] = Right emptyAtlasMap
     accessPositions identifierStringValue [position] = maybe
       (Right emptyAtlasMap)

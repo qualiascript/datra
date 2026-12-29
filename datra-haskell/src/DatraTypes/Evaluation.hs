@@ -28,6 +28,8 @@ module DatraTypes.Evaluation
   , captureEval
   , captureInterpreter
   , tieEvalKnot
+  , tieEvalKnot2
+  , tieEvalKnot3
   , SyntaxEvaluator
   , makeSyntaxEvaluator
   , observeSyntaxExpression
@@ -236,6 +238,33 @@ tieEvalKnot build = EvalM $ do
   env <- ask
   let knot = runReaderT (unEvalM (build knot)) env
   lift knot
+
+-- | Tie a lazy two-sided mutual 'Either' value knot in the current 'EvalEnv'
+-- (used for bidirectional @it@ in 2-part standalone declarations).
+tieEvalKnot2
+  :: (Either InterpretingError b -> EvalM a)
+  -> (Either InterpretingError a -> EvalM b)
+  -> EvalM (a, b)
+tieEvalKnot2 buildA buildB = EvalM $ do
+  env <- ask
+  let resA = runReaderT (unEvalM (buildA resB)) env
+      resB = runReaderT (unEvalM (buildB resA)) env
+  lift ((,) <$> resA <*> resB)
+
+-- | Tie a lazy three-sided mutual 'Either' value knot in the current 'EvalEnv'
+-- (used for bidirectional @it@ in 3-part @head : T := v@ declarations, where
+-- @head@ sees @v@ specified against @T@, while @T@ and @v@ both see @head@).
+tieEvalKnot3
+  :: (Either InterpretingError c -> EvalM a)
+  -> (Either InterpretingError a -> EvalM b)
+  -> (Either InterpretingError a -> Either InterpretingError b -> EvalM c)
+  -> EvalM (a, b, c)
+tieEvalKnot3 buildA buildB buildC = EvalM $ do
+  env <- ask
+  let resA = runReaderT (unEvalM (buildA resC)) env
+      resB = runReaderT (unEvalM (buildB resA)) env
+      resC = runReaderT (unEvalM (buildC resA resB)) env
+  lift ((,,) <$> resA <*> resB <*> resC)
 
 -- | Opaque rewrite-time semantic observation and branch-invocation authority.
 -- Constructed solely via 'makeSyntaxEvaluator' by 'Evaluation.Syntax'.

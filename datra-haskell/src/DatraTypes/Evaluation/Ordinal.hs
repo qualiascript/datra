@@ -128,8 +128,11 @@ ordinalProjection semantics =
     ExplicitSemantics level value -> Just (level, value)
     FormulationSemantics level -> Just (level, omegaPower (formulationLevelNumber level))
     MapSemantics pages [] | isEmptyPages pages -> Just (naturalFormulationLevel, finiteOrdinal 0)
-    DependentArgumentTypeSemantics _ underlying _ ->
-      ordinalProjection underlying
-    AssignmentSemantics _ _ given -> ordinalProjection given
+    DependentDeclarationSemantics _ _ body assigned ->
+      case assigned of
+        Just given -> ordinalProjection given
+        Nothing -> case body of
+          StaticBodyIdentity underlying -> ordinalProjection underlying
+          _ -> Nothing
     SpecificationSemantics source _ -> ordinalProjection source
     _ -> Nothing

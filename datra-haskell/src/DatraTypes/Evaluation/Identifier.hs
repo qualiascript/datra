@@ -1,10 +1,10 @@
 -- | Evaluated identifier expressions, identifier federations, sealed
--- 'BinderName' capabilities, and dependent/constant identifier types.
+-- 'BinderName' capabilities, and opaque standalone dependent declaration values.
 --
 -- Single authority for non-empty identifier values and federations
--- ('NonEmptyDatraString' / 'NonEmptyStringLang'), centralizing the AST
--- simple-name hot path ('evaluateStaticIdentifierName'), identifier
--- unwrapping, universal/existential privacy, and name-rule comparisons.
+-- ('NonEmptyDatraString' / 'NonEmptyStringLang'), 'NamedSlotBinding', and
+-- 'EvaluatedDependentDeclarationValue' (unifying static and bidirectional-@it@
+-- heads/bodies, required and optional names, and typed/assigned declarations).
 module Evaluation.Identifier
   ( -- * Opaque binder-name capabilities (no Eq — prevents raw equality checks)
     NamePrivacy (..)
@@ -46,23 +46,31 @@ module Evaluation.Identifier
   , identifierHasPrivateMember
   , requireNonPrivateOptionalName
   , identifierRepresentative
-    -- * Dependent argument types & centralized unwrapping/comparison
-  , IdentifierWrapper (..)
-  , classifyIdentifierWrapper
+    -- * Opaque standalone dependent declaration values & views
+  , DeclarationSlotView (..)
+  , declarationSlotView
+  , DeclarationWrapper (..)
+  , classifyDeclarationWrapper
+  , makeDependentDeclarationValue
+  , makeAssignedDeclarationValue
+  , namedSlotTypeValue
+  , namedSlotAssignedValue
   , identifierTypeValue
-  , dependentArgumentTemplateTypeValue
-  , identifierNameLangFor
-  , identifierFixedNames
-  , identifierValueAtUnderlying
-  , evaluatedIdentifierType
+  , evaluatedDeclarationValue
+  , declarationFixedBinding
+  , declarationFixedNames
+  , declarationSingleLiteral
+  , declarationIsPrivate
+  , declarationHeadNamesFor
+  , declarationBodyFor
+  , declarationValueAtUnderlying
+  , declarationRequiredView
   , evaluatedIdentifierNameAndUnderlying
-  , evaluatedIdentifierSingleLiteral
-  , evaluatedIdentifierIsPrivate
   , identifierNameLang
   , identifierUnderlyingValue
   , stripSourceIdentifierPayload
-  , decideIdentifierNameSubfederation
-  , decideIdentifierNameDisjointness
+  , decideDeclarationHeadSubfederation
+  , decideDeclarationHeadDisjointness
   , stripOuterIdentifierValue
   ) where
 
@@ -72,6 +80,7 @@ import AtlasMapFederationExpression
       )
   )
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Maybe (isNothing)
 import DatraLanguage.AST
   ( Expression
   , SimpleIdentifierString (..)
@@ -114,6 +123,7 @@ import Evaluation.Error
 import Evaluation.Inhabitation
   ( FederationInhabitation (..)
   , productInhabitation
+  , unionInhabitation
   )
 import Evaluation.Namespace (singletonNamedNamespace, valueDeclarationFamily)
 import Evaluation.Specification.Decision (Decision (..), decisionProved)
@@ -136,7 +146,7 @@ binderNamesOverlap left right =
     (nonEmptyLangOverlapWitness (binderNameLanguage left) (binderNameLanguage right))
 
 binderNameTypeValue :: BinderName -> InterpretedValue -> InterpretedValue
-binderNameTypeValue = identifierTypeValue . binderNameLanguage
+binderNameTypeValue = namedSlotTypeValue . requiredNamedSlotBinding
 
 requirePublicOptionalBinder :: BinderName -> Either InterpretingError ()
 requirePublicOptionalBinder = requireNonPrivateOptionalName . binderNameLanguage
@@ -267,176 +277,271 @@ nonEmptyLangNameValue names = case nonEmptyLangSingleLiteral names of
   Just literal -> nonEmptyStringValue literal
   Nothing -> stringFederationValue (nonEmptyLangToLang names)
 
--- | Construct a fixed-name dependent argument type value from any
--- 'NonEmptyStringLang' (taking the O(1) 'NonEmptyLangSingle' path for
--- singleton names).
-identifierTypeValue :: NonEmptyStringLang -> InterpretedValue -> InterpretedValue
-identifierTypeValue names =
-  makeDependentArgumentTypeValue (FixedIdentifierNames names) (nonEmptyLangNameValue names)
+headRuleNameValue :: DeclarationHeadRule -> InterpretedValue
+headRuleNameValue rule = case rule of
+  StaticDeclarationHead binding ->
+    nonEmptyLangNameValue (binderNameLanguage (namedSlotBinder binding))
+  DynamicDeclarationHead _ rawHead _ ->
+    maybe rawHead id (optionalUnderlying rawHead)
 
-dependentArgumentTemplateTypeValue
-  :: Maybe Expression
-  -> InterpretedValue
-  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
-  -> InterpretedValue
-  -> InterpretedValue
-dependentArgumentTemplateTypeValue identity names nameFamily =
-  makeDependentArgumentTypeValue (SourceIdentifierNames identity nameFamily) names
+-- | Read-only slot view of a fixed-name declaration value (required or optional,
+-- unassigned or assigned), consumed by 'Evaluation.Overload', 'ValueImage', and
+-- diagnostic mismatch reporting without exposing raw constructors or 'Either'.
+data DeclarationSlotView = DeclarationSlotView
+  { declSlotBinding  :: !NamedSlotBinding
+  , declSlotBody     :: !InterpretedValue
+  , declSlotAssigned :: !(Maybe InterpretedValue)
+  }
 
--- | Evaluate a dependent argument type's name family at a supplied underlying
--- value, normalizing the result to 'NonEmptyStringLang'.
-identifierNameLangFor
-  :: EvaluatedDependentArgumentType
+declarationSlotView :: InterpretedValue -> Maybe DeclarationSlotView
+declarationSlotView value = case valueView value of
+  ExactValue (DependentDeclarationValueForm decl) -> do
+    binding <- declarationFixedBinding decl
+    pure (DeclarationSlotView binding (declarationBodyValue decl) (evaluatedDeclAssigned decl))
+  SpecifiedValue (DirectSpecification spec) _ -> do
+    targetSlot <- declarationSlotView (evaluatedSpecificationTarget spec)
+    sourceSlot <- declarationSlotView (evaluatedSpecificationSourceValue spec)
+    let sourceLang = binderNameLanguage (namedSlotBinder (declSlotBinding sourceSlot))
+    if binderNameAdmitsSupplied (namedSlotBinder (declSlotBinding targetSlot)) sourceLang
+      then Just DeclarationSlotView
+        { declSlotBinding = declSlotBinding targetSlot
+        , declSlotBody = declSlotBody targetSlot
+        , declSlotAssigned =
+            Just (maybe (declSlotBody sourceSlot) id (declSlotAssigned sourceSlot))
+        }
+      else Nothing
+  _ -> Nothing
+
+-- | Total 4-way classification of an evaluated value's outer declaration
+-- wrapper, carrying its effective payload (assigned value if assigned,
+-- otherwise body).
+data DeclarationWrapper
+  = UnnamedValue !InterpretedValue
+  | PrivateDeclarationValue !EvaluatedDependentDeclarationValue !InterpretedValue
+  | PublicRequiredDeclarationValue !EvaluatedDependentDeclarationValue !InterpretedValue
+  | PublicOptionalDeclarationValue !EvaluatedDependentDeclarationValue !InterpretedValue
+
+classifyDeclarationWrapper :: InterpretedValue -> DeclarationWrapper
+classifyDeclarationWrapper value = case evaluatedDeclarationValue value of
+  Nothing -> UnnamedValue value
+  Just decl ->
+    let payload = declarationEffectivePayload decl
+    in if declarationIsPrivate decl
+        then PrivateDeclarationValue decl payload
+        else case declarationHeadRequirement decl of
+          OptionalSlotName -> PublicOptionalDeclarationValue decl payload
+          RequiredSlotName -> PublicRequiredDeclarationValue decl payload
+
+evaluatedDeclarationValue
+  :: InterpretedValue
+  -> Maybe EvaluatedDependentDeclarationValue
+evaluatedDeclarationValue value = case valueFederationForm value of
+  DependentDeclarationValueForm decl -> Just decl
+  _ -> Nothing
+
+declarationFixedBinding
+  :: EvaluatedDependentDeclarationValue
+  -> Maybe NamedSlotBinding
+declarationFixedBinding decl = case evaluatedDeclHead decl of
+  StaticDeclarationHead binding -> Just binding
+  DynamicDeclarationHead {} -> Nothing
+
+declarationFixedNames
+  :: EvaluatedDependentDeclarationValue
+  -> Maybe NonEmptyStringLang
+declarationFixedNames =
+  fmap (binderNameLanguage . namedSlotBinder) . declarationFixedBinding
+
+declarationSingleLiteral
+  :: EvaluatedDependentDeclarationValue
+  -> Maybe NonEmptyDatraString
+declarationSingleLiteral decl =
+  declarationFixedNames decl >>= nonEmptyLangSingleLiteral
+
+declarationIsPrivate :: EvaluatedDependentDeclarationValue -> Bool
+declarationIsPrivate decl = case evaluatedDeclHead decl of
+  StaticDeclarationHead binding -> namedSlotIsPrivate binding
+  DynamicDeclarationHead {} -> False
+
+-- | Instantiate a declaration's head rule at a concrete underlying value.
+declarationHeadNamesFor
+  :: EvaluatedDependentDeclarationValue
   -> InterpretedValue
-  -> Either InterpretingError (Maybe NonEmptyStringLang)
-identifierNameLangFor identifier supplied = case evaluatedIdentifierNameRule identifier of
-  FixedIdentifierNames names -> Right (Just names)
-  SourceIdentifierNames _ nameFor -> do
-    raw <- nameFor supplied
-    evaluated <- identifierValueFromStringValue raw
-    pure (identifierExpressionLang evaluated)
+  -> Either InterpretingError (Maybe NamedSlotBinding)
+declarationHeadNamesFor decl supplied = case evaluatedDeclHead decl of
+  StaticDeclarationHead binding -> Right (Just binding)
+  DynamicDeclarationHead _ _ headAt -> headAt supplied
 
-identifierFixedNames :: EvaluatedDependentArgumentType -> Maybe NonEmptyStringLang
-identifierFixedNames identifier = case evaluatedIdentifierNameRule identifier of
-  FixedIdentifierNames names -> Just names
-  SourceIdentifierNames {} -> Nothing
+-- | Instantiate a declaration's body rule at a concrete identifier value.
+declarationBodyFor
+  :: EvaluatedDependentDeclarationValue
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+declarationBodyFor decl suppliedHead = case evaluatedDeclBody decl of
+  StaticDeclarationBody bodyVal -> Right bodyVal
+  DynamicDeclarationBody _ _ bodyAt -> bodyAt suppliedHead
 
-identifierValueAtUnderlying
+-- | Instantiate a declaration family at a concrete underlying value,
+-- producing its concrete required-named member.
+declarationValueAtUnderlying
   :: InterpretedValue
   -> InterpretedValue
   -> Maybe InterpretedValue
-identifierValueAtUnderlying family underlying = do
-  identifier <- evaluatedIdentifierType family
-  case evaluatedIdentifierNameRule identifier of
-    FixedIdentifierNames names ->
-      pure (identifierTypeValue names underlying)
-    SourceIdentifierNames identity nameFor -> do
-      names <- either (const Nothing) id (identifierNameLangFor identifier underlying)
-      pure (makeDependentArgumentTypeValue
-        (SourceIdentifierNames identity nameFor)
-        (nonEmptyLangNameValue names)
-        underlying)
+declarationValueAtUnderlying family underlying = do
+  decl <- evaluatedDeclarationValue family
+  case evaluatedDeclHead decl of
+    StaticDeclarationHead binding ->
+      pure (makeDependentDeclarationValue
+        (StaticDeclarationHead (requiredNamedSlotBinding (namedSlotBinder binding)))
+        (StaticDeclarationBody underlying))
+    DynamicDeclarationHead closedId _ headAt -> do
+      binding <- either (const Nothing) id (headAt underlying)
+      let nameVal = makeIdentifierFederationValue (binderNameLanguage (namedSlotBinder binding))
+      pure (makeDependentDeclarationValue
+        (DynamicDeclarationHead closedId nameVal headAt)
+        (StaticDeclarationBody underlying))
 
--- | Total 3-way classification of an evaluated value's outer dependent-argument
--- wrapper. Exhaustive matching makes missing (Unnamed, Public) refutations or
--- inconsistent private-unwrapping rules unrepresentable.
-data IdentifierWrapper
-  = UnnamedValue !InterpretedValue
-  | PrivateNamedValue !EvaluatedDependentArgumentType !InterpretedValue
-  | PublicNamedValue !EvaluatedDependentArgumentType !InterpretedValue
+-- | Convert an optional-name declaration (@a? : T@ or @a? : T := v@) into its
+-- required-name counterpart (@a : T@ or @a : T := v@) while preserving any
+-- assigned value and head/body rules.
+declarationRequiredView
+  :: EvaluatedDependentDeclarationValue
+  -> InterpretedValue
+declarationRequiredView decl =
+  let reqHead = case evaluatedDeclHead decl of
+        StaticDeclarationHead binding ->
+          StaticDeclarationHead (requiredNamedSlotBinding (namedSlotBinder binding))
+        DynamicDeclarationHead closedId rawHead headAt ->
+          let presentHead = maybe rawHead id (optionalUnderlying rawHead)
+          in DynamicDeclarationHead closedId presentHead
+               (fmap (fmap (requiredNamedSlotBinding . namedSlotBinder)) . headAt)
+  in case evaluatedDeclAssigned decl of
+      Nothing -> makeDependentDeclarationValue reqHead (evaluatedDeclBody decl)
+      Just assignedVal ->
+        let bodyVal = declarationBodyValue decl
+        in makeAssignedDeclarationValue reqHead (evaluatedDeclBody decl) assignedVal bodyVal
 
-classifyIdentifierWrapper :: InterpretedValue -> IdentifierWrapper
-classifyIdentifierWrapper value = case evaluatedIdentifierType value of
-  Nothing -> UnnamedValue value
-  Just identifier
-    | evaluatedIdentifierIsPrivate identifier ->
-        PrivateNamedValue identifier (evaluatedIdentifierUnderlying identifier)
-    | otherwise ->
-        PublicNamedValue identifier (evaluatedIdentifierUnderlying identifier)
+identifierTypeValue :: NonEmptyStringLang -> InterpretedValue -> InterpretedValue
+identifierTypeValue = binderNameTypeValue . makeBinderName
 
-evaluatedIdentifierType
-  :: InterpretedValue
-  -> Maybe EvaluatedDependentArgumentType
-evaluatedIdentifierType value = case valueFederationForm value of
-  DependentArgumentTypeForm identifier -> Just identifier
-  _ -> Nothing
+namedSlotTypeValue :: NamedSlotBinding -> InterpretedValue -> InterpretedValue
+namedSlotTypeValue binding =
+  makeDependentDeclarationValue (StaticDeclarationHead binding) . StaticDeclarationBody
 
-evaluatedIdentifierSingleLiteral
-  :: EvaluatedDependentArgumentType
-  -> Maybe NonEmptyDatraString
-evaluatedIdentifierSingleLiteral identifier =
-  identifierFixedNames identifier >>= nonEmptyLangSingleLiteral
-
-evaluatedIdentifierIsPrivate :: EvaluatedDependentArgumentType -> Bool
-evaluatedIdentifierIsPrivate identifier =
-  maybe False identifierIsPrivate (identifierFixedNames identifier)
+namedSlotAssignedValue
+  :: NamedSlotBinding
+  -> InterpretedValue
+  -> InterpretedValue
+  -> InterpretedValue
+  -> InterpretedValue
+namedSlotAssignedValue binding bodyVal =
+  makeAssignedDeclarationValue (StaticDeclarationHead binding) (StaticDeclarationBody bodyVal)
 
 identifierNameLang :: InterpretedValue -> Maybe NonEmptyStringLang
 identifierNameLang value =
-  evaluatedIdentifierType value >>= identifierFixedNames
+  evaluatedDeclarationValue value >>= declarationFixedNames
 
 evaluatedIdentifierNameAndUnderlying
   :: InterpretedValue
   -> Maybe (NonEmptyStringLang, InterpretedValue)
 evaluatedIdentifierNameAndUnderlying value = do
-  identifier <- evaluatedIdentifierType value
-  names <- identifierFixedNames identifier
-  pure (names, evaluatedIdentifierUnderlying identifier)
+  slot <- declarationSlotView value
+  pure (binderNameLanguage (namedSlotBinder (declSlotBinding slot)), declSlotBody slot)
 
 identifierUnderlyingValue :: InterpretedValue -> Maybe InterpretedValue
 identifierUnderlyingValue value =
-  evaluatedIdentifierUnderlying <$> evaluatedIdentifierType value
+  declarationEffectivePayload <$> evaluatedDeclarationValue value
 
--- | Strip outer dependent-argument and specification/assignment source wrappers
--- to recover the underlying payload value.
+-- | Strip outer declaration and specification wrappers to recover the
+-- underlying payload value.
 stripSourceIdentifierPayload :: InterpretedValue -> InterpretedValue
 stripSourceIdentifierPayload source = case valueView source of
   SpecifiedValue spec _ ->
     stripSourceIdentifierPayload (valueSpecificationSourceValue spec)
-  ExactValue (DependentArgumentTypeForm identifier) ->
-    evaluatedIdentifierUnderlying identifier
+  ExactValue (DependentDeclarationValueForm decl) ->
+    declarationEffectivePayload decl
   ExactValue _ -> source
 
-observedIdentifierNameLang :: EvaluatedDependentArgumentType -> Maybe NonEmptyStringLang
-observedIdentifierNameLang identifier = case evaluatedIdentifierNameRule identifier of
-  FixedIdentifierNames names -> Just names
-  SourceIdentifierNames {}
-    | interpretedValueHasTotalMap (evaluatedIdentifierUnderlying identifier) ->
+observedHeadLang :: EvaluatedDependentDeclarationValue -> Maybe NonEmptyStringLang
+observedHeadLang decl = case evaluatedDeclHead decl of
+  StaticDeclarationHead binding -> Just (binderNameLanguage (namedSlotBinder binding))
+  DynamicDeclarationHead {}
+    | interpretedValueHasTotalMap (declarationEffectivePayload decl) ->
         either (const Nothing) identifierExpressionLang
-          (identifierValueFromStringValue (evaluatedIdentifierName identifier))
+          (identifierValueFromStringValue (evaluatedDeclNameValue decl))
     | otherwise -> Nothing
 
--- | Single authority deciding whether @source@'s identifier name rule is a
--- subfederation of @target@'s identifier name rule.
-decideIdentifierNameSubfederation
-  :: EvaluatedDependentArgumentType
-  -> EvaluatedDependentArgumentType
+-- | Single authority deciding whether @source@'s head (name rule + optionality)
+-- is a subfederation of @target@'s head.
+decideDeclarationHeadSubfederation
+  :: EvaluatedDependentDeclarationValue
+  -> EvaluatedDependentDeclarationValue
   -> Decision ()
-decideIdentifierNameSubfederation source target
-  | identifierIdentitiesCompatible
-      (evaluatedIdentifierIdentity source)
-      (evaluatedIdentifierIdentity target) = DecisionProved ()
-  | Just sourceNames <- identifierFixedNames source
-  , Just targetNames <- identifierFixedNames target =
-      nonEmptyLangIsSubset sourceNames targetNames
-  | Just sourceNames <- observedIdentifierNameLang source
-  , Right (Just targetNames) <- identifierNameLangFor target (evaluatedIdentifierUnderlying source) =
-      nonEmptyLangIsSubset sourceNames targetNames
-  | otherwise = DecisionUndecidable
+decideDeclarationHeadSubfederation source target =
+  case (declarationHeadRequirement source, declarationHeadRequirement target) of
+    -- Optional name admits unnamed values; required name does not.
+    (OptionalSlotName, RequiredSlotName) -> DecisionRefuted
+    _ -> decideNames
+  where
+    decideNames
+      | headIdentitiesCompatible
+          (declarationHeadIdentity (evaluatedDeclHead source))
+          (declarationHeadIdentity (evaluatedDeclHead target)) = DecisionProved ()
+      | Just sourceNames <- declarationFixedNames source
+      , Just targetNames <- declarationFixedNames target =
+          nonEmptyLangIsSubset sourceNames targetNames
+      | Just sourceNames <- observedHeadLang source
+      , Right (Just targetBinding) <- declarationHeadNamesFor target (declarationEffectivePayload source) =
+          nonEmptyLangIsSubset sourceNames (binderNameLanguage (namedSlotBinder targetBinding))
+      | otherwise = DecisionUndecidable
 
--- | Single authority deciding whether two dependent-argument name rules
--- overlap. Returns 'DecisionRefuted' when provably disjoint,
--- 'DecisionProved (Just witness)' when a concrete shared name is exhibited,
--- 'DecisionProved Nothing' when proved overlapping without a concrete name,
--- or 'DecisionUndecidable'.
-decideIdentifierNameDisjointness
-  :: EvaluatedDependentArgumentType
-  -> EvaluatedDependentArgumentType
+-- | Single authority deciding whether two standalone declaration head rules
+-- overlap. Optional declarations overlap on unnamed members whenever both are
+-- optional; otherwise disjointness reduces to head-name overlap.
+decideDeclarationHeadDisjointness
+  :: EvaluatedDependentDeclarationValue
+  -> EvaluatedDependentDeclarationValue
   -> Decision (Maybe NonEmptyDatraString)
-decideIdentifierNameDisjointness left right
-  | Just leftNames <- identifierFixedNames left
-  , Just rightNames <- identifierFixedNames right =
+decideDeclarationHeadDisjointness left right
+  | declarationHeadRequirement left == OptionalSlotName
+  , declarationHeadRequirement right == OptionalSlotName = DecisionProved Nothing
+  | Just leftNames <- declarationFixedNames left
+  , Just rightNames <- declarationFixedNames right =
       Just <$> nonEmptyLangOverlapWitness leftNames rightNames
-  | identifierIdentitiesCompatible
-      (evaluatedIdentifierIdentity left)
-      (evaluatedIdentifierIdentity right) = DecisionProved Nothing
-  | Just leftNames <- observedIdentifierNameLang left
-  , Just rightNames <- observedIdentifierNameLang right =
+  | headIdentitiesCompatible
+      (declarationHeadIdentity (evaluatedDeclHead left))
+      (declarationHeadIdentity (evaluatedDeclHead right)) = DecisionProved Nothing
+  | Just leftNames <- observedHeadLang left
+  , Just rightNames <- observedHeadLang right =
       Just <$> nonEmptyLangOverlapWitness leftNames rightNames
   | otherwise = DecisionUndecidable
 
-makeDependentArgumentTypeValue
-  :: IdentifierNameRule
+-- | Total smart constructor for unassigned standalone declarations
+-- (@a : T@, @a? : T@, @a := v@, @a? := v@).
+makeDependentDeclarationValue
+  :: DeclarationHeadRule
+  -> DeclarationBodyRule
   -> InterpretedValue
-  -> InterpretedValue
-  -> InterpretedValue
-makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
+makeDependentDeclarationValue headRule bodyRule =
   maybe base (`withDependentDeclarationFamily` base) family
   where
+    nameVal = headRuleNameValue headRule
+    evaluated = EvaluatedDependentDeclarationValue headRule bodyRule Nothing nameVal
+    bodyVal = declarationBodyValue evaluated
+    req = declarationHeadRequirement evaluated
+    isRequired = req == RequiredSlotName
+    isTotal = isRequired
+      && interpretedValueHasTotalMap nameVal
+      && interpretedValueHasTotalMap bodyVal
+    semantics = DependentDeclarationSemantics
+      req
+      (declarationHeadIdentity headRule)
+      (declarationBodyIdentity bodyRule)
+      Nothing
     base
       | isTotal =
           makeTotalMapValue
-            (DependentArgumentTypeForm evaluated)
+            (DependentDeclarationValueForm evaluated)
             NoInsertion
             valueMap
             DefinedInterpretedMapLength
@@ -444,32 +549,26 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
             semantics
       | otherwise =
           makeFederationMapValue
-            (DependentArgumentTypeForm evaluated)
+            (DependentDeclarationValueForm evaluated)
             NoInsertion
             valueMap
-            (PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation evaluated))
+            (PrimitiveAtlasMapFederation (DependentDeclarationAtlasMapFederation evaluated))
             nonTotalInhabitation
             DefinedInterpretedMapLength
             NoOrderedView
             semantics
-    semantics =
-      DependentArgumentTypeSemantics
-        (evaluatedIdentifierIdentity evaluated)
-        (interpretedSemantics underlying)
-        isTotal
-    nonTotalInhabitation = case nameRule of
-      FixedIdentifierNames names ->
+    namedInhabitation = case headRule of
+      StaticDeclarationHead binding ->
         productInhabitation
           (\lit u -> identifierTypeValue (nonEmptyLangLiteral lit) u)
-          (nonEmptyLangInhabitation names)
-          (interpretedValueInhabitation underlying)
-      SourceIdentifierNames _ nameFamily ->
-        let wrapMember u = case nameFamily u of
-              Right named
-                | Just lang <- identifierExpressionLang named ->
-                    Just (identifierTypeValue lang u)
+          (nonEmptyLangInhabitation (binderNameLanguage (namedSlotBinder binding)))
+          (interpretedValueInhabitation bodyVal)
+      DynamicDeclarationHead _ _ headAt ->
+        let wrapMember u = case headAt u of
+              Right (Just binding) ->
+                Just (identifierTypeValue (binderNameLanguage (namedSlotBinder binding)) u)
               _ -> Nothing
-        in case interpretedValueInhabitation underlying of
+        in case interpretedValueInhabitation bodyVal of
           Uninhabited -> Uninhabited
           UniqueInhabitant u ->
             maybe UnknownInhabitation interpretedValueInhabitation (wrapMember u)
@@ -480,44 +579,95 @@ makeDependentArgumentTypeValue nameRule identifierStringValue underlying =
             _ -> UnknownInhabitation
           Inhabited u -> maybe UnknownInhabitation Inhabited (wrapMember u)
           UnknownInhabitation -> UnknownInhabitation
-    family = case nameRule of
-      FixedIdentifierNames names ->
-        Just (valueDeclarationFamily
-          (singletonNamedNamespace (nonEmptyLangToLang names) (\k -> Right (NamedMember k underlying))))
-      SourceIdentifierNames {} ->
-        case nonEmptyLangToLang <$> identifierExpressionLang identifierStringValue of
-          Just lang -> Just (valueDeclarationFamily
-            (singletonNamedNamespace lang (\k -> Right (NamedMember k underlying))))
-          Nothing -> case stringLanguageOf identifierStringValue of
-            Just lang -> Just (valueDeclarationFamily
-              (singletonNamedNamespace lang (\k -> Right (NamedMember k underlying))))
-            Nothing -> Nothing
-    evaluated = EvaluatedDependentArgumentType nameRule identifierStringValue underlying
-    isTotal = interpretedValueHasTotalMap underlying && interpretedValueHasTotalMap identifierStringValue
-    finalValues = ordinalSequenceFromList [identifierStringValue, underlying]
+    nonTotalInhabitation = case req of
+      RequiredSlotName -> namedInhabitation
+      OptionalSlotName -> unionInhabitation namedInhabitation (interpretedValueInhabitation bodyVal)
+    family = declarationValueFamily headRule nameVal (Right bodyVal)
+    finalValues = ordinalSequenceFromList [nameVal, bodyVal]
     valueMap =
       InterpretedMap
         flatAtlasPages
         finalValues
         (Right . ordinalSequenceValueAt finalValues)
-        [ interpretedSemantics identifierStringValue
-        , interpretedSemantics underlying
+        [ interpretedSemantics nameVal
+        , interpretedSemantics bodyVal
         ]
 
--- | Remove one identifier wrapped around the complete value. This does not
--- erase identifiers nested inside an argumentative map.
+-- | Smart constructor for typed/assigned standalone declarations
+-- (@a : T := v@ and @a? : T := v@) after @assignedVal@ has been validated
+-- against @bodyRule@ (producing @specifiedVal@ for dot projection).
+makeAssignedDeclarationValue
+  :: DeclarationHeadRule
+  -> DeclarationBodyRule
+  -> InterpretedValue
+  -> InterpretedValue
+  -> InterpretedValue
+makeAssignedDeclarationValue headRule bodyRule assignedVal specifiedVal =
+  maybe result (`withDependentDeclarationFamily` result) family
+  where
+    nameVal = headRuleNameValue headRule
+    evaluated = EvaluatedDependentDeclarationValue headRule bodyRule (Just assignedVal) nameVal
+    req = declarationHeadRequirement evaluated
+    semantics = DependentDeclarationSemantics
+      req
+      (declarationHeadIdentity headRule)
+      (declarationBodyIdentity bodyRule)
+      (Just (interpretedSemantics assignedVal))
+    finalValues = ordinalSequenceFromList [nameVal, assignedVal]
+    valueMap =
+      InterpretedMap
+        flatAtlasPages
+        finalValues
+        (Right . ordinalSequenceValueAt finalValues)
+        [ interpretedSemantics nameVal
+        , interpretedSemantics assignedVal
+        ]
+    result = makeFederationMapValue
+      (DependentDeclarationValueForm evaluated)
+      NoInsertion
+      valueMap
+      (PrimitiveAtlasMapFederation (DependentDeclarationAtlasMapFederation evaluated))
+      (UniqueInhabitant result)
+      DefinedInterpretedMapLength
+      NoOrderedView
+      semantics
+    family = declarationValueFamily headRule nameVal (Right specifiedVal)
+
+declarationValueFamily
+  :: DeclarationHeadRule
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+  -> Maybe DependentDeclarationFamily
+declarationValueFamily headRule nameVal memberVal = case headRule of
+  StaticDeclarationHead binding ->
+    let lang = nonEmptyLangToLang (binderNameLanguage (namedSlotBinder binding))
+    in Just (valueDeclarationFamily (singletonNamedNamespace lang (\k -> NamedMember k <$> memberVal)))
+  DynamicDeclarationHead _ rawHead _ ->
+    let langM =
+          (nonEmptyLangToLang <$> identifierExpressionLang nameVal)
+            <|> stringLanguageOf nameVal
+            <|> (nonEmptyLangToLang <$> (optionalUnderlying rawHead >>= identifierExpressionLang))
+    in (\lang -> valueDeclarationFamily (singletonNamedNamespace lang (\k -> NamedMember k <$> memberVal)))
+         <$> langM
+  where
+    (<|>) :: Maybe a -> Maybe a -> Maybe a
+    Just x <|> _ = Just x
+    Nothing <|> y = y
+
+-- | Remove one declaration wrapper around the complete value. This does not
+-- erase declarations nested inside an argumentative map.
 stripOuterIdentifierValue :: InterpretedValue -> Maybe InterpretedValue
 stripOuterIdentifierValue value = case valueView value of
   SpecifiedValue (DirectSpecification specification) _
-    | isIdentifier (evaluatedSpecificationTarget specification) ->
+    | isDeclaration (evaluatedSpecificationTarget specification) ->
         Just (evaluatedSpecificationSourceValue specification)
-  SpecifiedValue (AssignmentSpecification specification) _
-    | isIdentifier (evaluatedSpecificationTarget specification) ->
-        Just (evaluatedSpecificationSourceValue specification)
-  ExactValue (DependentArgumentTypeForm identifier) ->
-    Just (evaluatedIdentifierUnderlying identifier)
+  ExactValue (DependentDeclarationValueForm decl)
+    | isNothing (evaluatedDeclAssigned decl) ->
+        Just (declarationBodyValue decl)
+    | otherwise ->
+        evaluatedDeclAssigned decl
   _ -> Nothing
   where
-    isIdentifier candidate = case exactValueForm candidate of
-      Just (DependentArgumentTypeForm _) -> True
+    isDeclaration candidate = case exactValueForm candidate of
+      Just (DependentDeclarationValueForm _) -> True
       _ -> False

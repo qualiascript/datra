@@ -320,11 +320,20 @@ admitBlockDeclaration declaration
             | otherwise -> RejectedBlockEntry
           DeclaredType _ -> RejectedBlockEntry
 
+-- | Reject top-level optional heads (@a? := v@) in block admission, since a
+-- block declaration name cannot be empty.
+admitBlockExpressionDeclaration
+  :: DependentDeclaration Expression
+  -> BlockAdmission Expression
+admitBlockExpressionDeclaration declaration = case dependentDeclarationHead declaration of
+  OptionalType _ -> RejectedBlockEntry
+  _ -> admitBlockDeclaration declaration
+
 -- | Single block-entry admission authority for an arbitrary expression.
 -- Returns 'Nothing' when the expression is not a static declaration candidate
 -- (for example a macro application that must be evaluated before admission).
 admitBlockExpression :: Expression -> Maybe (BlockAdmission Expression)
-admitBlockExpression = fmap admitBlockDeclaration . dependentDeclaration
+admitBlockExpression = fmap admitBlockExpressionDeclaration . dependentDeclaration
 
 invalidDependentDeclarationModifiers
   :: DependentDeclaration expr

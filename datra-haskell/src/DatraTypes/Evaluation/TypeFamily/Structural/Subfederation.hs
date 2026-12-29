@@ -13,10 +13,13 @@ import Evaluation.Federation.Structure
   , sequenceOperands
   )
 import Evaluation.Identifier
-  ( IdentifierWrapper (..)
-  , classifyIdentifierWrapper
-  , decideIdentifierNameSubfederation
+  ( DeclarationWrapper (..)
+  , classifyDeclarationWrapper
+  , decideDeclarationHeadSubfederation
+  , declarationBodyFor
+  , declarationSingleLiteral
   )
+import Evaluation.Construction (makeIdentifierExpression)
 import Evaluation.LimitRange (integerRangeKindOf)
 import Evaluation.Map (emptyAtlasMap)
 import Evaluation.Numerical (nonnegativeFederationInComplementedInteger)
@@ -57,12 +60,15 @@ decideStructuralSubfederation decideSubfederation source target
       decideSubfederation source targetOperand
   | Just (PrimitiveTypeForm _) <- exactValueForm source = DecisionRefuted
   | Just _ <- interpretedFunction source = DecisionRefuted
-  | (PrivateNamedValue _ sourceUnderlying, UnnamedValue _) <-
-      (classifyIdentifierWrapper source, classifyIdentifierWrapper target) =
+  | (PrivateDeclarationValue _ sourceUnderlying, UnnamedValue _) <-
+      (classifyDeclarationWrapper source, classifyDeclarationWrapper target) =
       decideSubfederation sourceUnderlying target
-  | (UnnamedValue _, PrivateNamedValue _ targetUnderlying) <-
-      (classifyIdentifierWrapper source, classifyIdentifierWrapper target) =
+  | (UnnamedValue _, PrivateDeclarationValue _ targetUnderlying) <-
+      (classifyDeclarationWrapper source, classifyDeclarationWrapper target) =
       decideSubfederation source targetUnderlying
+  | (UnnamedValue _, PublicOptionalDeclarationValue targetDecl _) <-
+      (classifyDeclarationWrapper source, classifyDeclarationWrapper target) =
+      decideSubfederation source (declarationEffectivePayload targetDecl)
   | Just (ArgumentativeMapForm _ underlying) <- exactValueForm target =
       if argumentSourceHasConcreteMembers source
         then mapDecision (const ()) (selectFederationMember source target)
@@ -74,15 +80,15 @@ decideStructuralSubfederation decideSubfederation source target
         decideSubfederation
         (maybe [source] id (sequenceOperands source))
         targetMembers
-  | Just (DependentArgumentTypeForm sourceIdentifier) <- exactValueForm source
-  , Just (DependentArgumentTypeForm targetIdentifier) <- exactValueForm target =
-      decideIdentifierSubfederation decideSubfederation sourceIdentifier targetIdentifier
+  | Just (DependentDeclarationValueForm sourceDecl) <- exactValueForm source
+  , Just (DependentDeclarationValueForm targetDecl) <- exactValueForm target =
+      decideDeclarationSubfederation decideSubfederation sourceDecl targetDecl
   | interpretedValueHasTotalMap source =
       mapDecision (const ()) (selectFederationMember source target)
-  | Just (DependentArgumentTypeForm _) <- exactValueForm source
+  | Just (DependentDeclarationValueForm _) <- exactValueForm source
   , isJust (integerRangeKindOf target) = DecisionRefuted
   | isJust (integerRangeKindOf source)
-  , Just (DependentArgumentTypeForm _) <- exactValueForm target = DecisionRefuted
+  , Just (DependentDeclarationValueForm _) <- exactValueForm target = DecisionRefuted
   | otherwise =
       decideCompoundSubfederation decideSubfederation source target
 
@@ -118,23 +124,43 @@ decideCompoundSubfederation decideSubfederation source target =
     isSequentialFederation (SequentialAtlasMapFederation _) = True
     isSequentialFederation _ = False
 
-decideIdentifierSubfederation
+decideDeclarationSubfederation
   :: SubfederationDecider
-  -> EvaluatedDependentArgumentType
-  -> EvaluatedDependentArgumentType
+  -> EvaluatedDependentDeclarationValue
+  -> EvaluatedDependentDeclarationValue
   -> Decision ()
-decideIdentifierSubfederation decideSubfederation source target =
-  case decideIdentifierNameSubfederation source target of
-    DecisionProved () ->
-      decideSubfederation sourceUnderlying targetUnderlying
+decideDeclarationSubfederation decideSubfederation source target =
+  case decideDeclarationHeadSubfederation source target of
+    DecisionProved () -> bodyDecision
     DecisionRefuted -> DecisionRefuted
     DecisionUndecidable ->
-      case decideSubfederation sourceUnderlying targetUnderlying of
+      case bodyDecision of
         DecisionRefuted -> DecisionRefuted
         _ -> DecisionUndecidable
   where
-    sourceUnderlying = evaluatedIdentifierUnderlying source
-    targetUnderlying = evaluatedIdentifierUnderlying target
+    bodyDecision = case (evaluatedDeclAssigned source, evaluatedDeclAssigned target) of
+      (Just srcVal, Just tgtVal) ->
+        case decideSubfederation srcVal tgtVal of
+          DecisionProved () -> decideSubfederation (declarationBodyValue source) (declarationBodyValue target)
+          other -> other
+      (Just _, Nothing) ->
+        decideBodyRule (declarationBodyValue source)
+      (Nothing, Just tgtVal) ->
+        decideSubfederation (declarationBodyValue source) tgtVal
+      (Nothing, Nothing)
+        | bodyIdentitiesCompatible
+            (declarationBodyIdentity (evaluatedDeclBody source))
+            (declarationBodyIdentity (evaluatedDeclBody target)) -> DecisionProved ()
+        | otherwise -> decideBodyRule (declarationBodyValue source)
+
+    decideBodyRule srcBody = case evaluatedDeclBody target of
+      StaticDeclarationBody tgtBody -> decideSubfederation srcBody tgtBody
+      DynamicDeclarationBody {} ->
+        case declarationSingleLiteral source of
+          Just lit -> case declarationBodyFor target (makeIdentifierExpression lit) of
+            Right tgtBody -> decideSubfederation srcBody tgtBody
+            Left _ -> DecisionRefuted
+          Nothing -> decideSubfederation srcBody (declarationBodyValue target)
 
 decideExpansionSubfederation
   :: SubfederationDecider

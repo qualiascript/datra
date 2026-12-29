@@ -94,7 +94,7 @@ atomicFederationAccess value
         PrimitiveAtlasMapFederation (IntegerRangeAtlasMapFederation _) ->
           Nothing
         PrimitiveAtlasMapFederation (EitherAtlasMapFederation _) -> Nothing
-        PrimitiveAtlasMapFederation (DependentArgumentTypeAtlasMapFederation _) ->
+        PrimitiveAtlasMapFederation (DependentDeclarationAtlasMapFederation _) ->
           Nothing
         SequentialAtlasMapFederation _ -> Nothing
         ExpansionAtlasMapFederation _ _ -> Nothing
