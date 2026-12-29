@@ -68,8 +68,12 @@ import DatraLanguage.SlotIndex
   , shiftSlot
   , slotSpanCovers
   , slotSpanEnd
+  , slotSpanEndsCovering
+  , slotSpanEndsWithin
   , slotSpanRelative
+  , slotSpanSplitsLeading
   , slotSpanStart
+  , slotSpanStartsWithin
   , slotSpanWithin
   , zeroSlot
   )
@@ -102,8 +106,7 @@ data Spanned a = Spanned
   }
 
 data SequenceEntry = SequenceEntry
-  { entrySeparator :: !SequenceSeparator
-  , entrySeparatorEnd :: !(SlotIndex TokenTag)
+  { entrySeparator :: !(Spanned SequenceSeparator)
   , entryNode :: !(Spanned SyntaxNode)
   }
 
@@ -144,41 +147,44 @@ buildNode expr action =
 emitUnit :: SyntaxUnit -> LayoutM ()
 emitUnit unit = modify' (\(idx, units) -> (nextSlot idx, units |> unit))
 
-emitUnitEnd :: SyntaxUnit -> LayoutM (SlotIndex TokenTag)
-emitUnitEnd unit = do
-  emitUnit unit
-  fst <$> get
+emitSpannedUnit :: SyntaxUnit -> LayoutM (SlotSpan TokenTag)
+emitSpannedUnit unit = do
+  (startIdx, units) <- get
+  let (spanRange, endIdx) = nonEmptyUnitSpan startIdx (unit :| [])
+  put (endIdx, units |> unit)
+  pure spanRange
 
 emitDelimiter :: StructuralDelimiter -> LayoutM ()
 emitDelimiter = emitUnit . UnitLexeme . LexemeDelimiter
 
--- | Emit a sequence separator and return the exclusive end index of its
--- 'UnitSeparator' token (before any trailing space after ';').
-emitSeparator :: SequenceSeparator -> LayoutM (SlotIndex TokenTag)
-emitSeparator LineSeparator = emitUnitEnd (UnitSeparator LineSeparator)
+-- | Emit a sequence separator and return its spanned separator token
+-- (covering only the separator itself, excluding surrounding padding spaces).
+emitSeparator :: SequenceSeparator -> LayoutM (Spanned SequenceSeparator)
+emitSeparator LineSeparator =
+  flip Spanned LineSeparator <$> emitSpannedUnit (UnitSeparator LineSeparator)
 emitSeparator SemicolonSeparator = do
   emitUnit UnitSpace
-  sepEnd <- emitUnitEnd (UnitSeparator SemicolonSeparator)
+  sepSpan <- emitSpannedUnit (UnitSeparator SemicolonSeparator)
   emitUnit UnitSpace
-  pure sepEnd
+  pure (Spanned sepSpan SemicolonSeparator)
 
-emitChildWith :: Bool -> Expression -> LayoutM (Spanned SyntaxNode)
-emitChildWith sealDeclaration childExpr = do
-  let rawChild = syntaxNode childExpr
-      child
-        | sealDeclaration && dependentDeclarationCandidate childExpr =
-            rawChild { nodeShape = LeafUnit UnitOpaque }
-        | otherwise = rawChild
+emitSyntaxNode :: SyntaxNode -> LayoutM (Spanned SyntaxNode)
+emitSyntaxNode child = do
   (startIdx, units) <- get
   let (spanRange, endIdx) = nonEmptyUnitSpan startIdx (nodeUnits child)
   put (endIdx, units >< Seq.fromList (NonEmpty.toList (nodeUnits child)))
   pure (Spanned spanRange child)
 
 emitChild :: Expression -> LayoutM (Spanned SyntaxNode)
-emitChild = emitChildWith False
+emitChild = emitSyntaxNode . syntaxNode
 
 emitLineChild :: Expression -> LayoutM (Spanned SyntaxNode)
-emitLineChild = emitChildWith True
+emitLineChild childExpr = emitSyntaxNode sealed
+  where
+    rawChild = syntaxNode childExpr
+    sealed
+      | dependentDeclarationCandidate childExpr = rawChild { nodeShape = LeafUnit UnitOpaque }
+      | otherwise = rawChild
 
 emitSequence :: SequenceGrouping -> Expression -> NonEmpty (SequenceSeparator, Expression) -> LayoutM NodeShape
 emitSequence grouping first rest = do
@@ -187,9 +193,11 @@ emitSequence grouping first rest = do
   pure (SequenceNode grouping firstChild restEntries)
   where
     emitEntry (sep, item) = do
-      sepEnd <- emitSeparator sep
-      child <- emitLineChild item
-      pure (SequenceEntry sep sepEnd child)
+      spannedSep <- emitSeparator sep
+      child <- case sep of
+        LineSeparator -> emitLineChild item
+        SemicolonSeparator -> emitChild item
+      pure (SequenceEntry spannedSep child)
 
 emitSeparatedItems :: [Expression] -> LayoutM [Spanned SyntaxNode]
 emitSeparatedItems [] = pure []
@@ -310,8 +318,8 @@ sequencePrefixCandidates first rest =
       endOff
       (unresolvedSequence first
         (NonEmpty.prependList
-          (reverse [(entrySeparator entry, nodeExpression (spannedValue (entryNode entry))) | entry <- leftRev])
-          ((entrySeparator lastEntry, selectedLast) :| [])))
+          (reverse [(spannedValue (entrySeparator entry), nodeExpression (spannedValue (entryNode entry))) | entry <- leftRev])
+          ((spannedValue (entrySeparator lastEntry), selectedLast) :| [])))
       (continuation afterHoriz (trailingExpression trailing))
   | Zipper leftRev lastEntry trailing <-
       reverse (zipperPositions (NonEmpty.toList rest))
@@ -326,7 +334,7 @@ sequencePrefixCandidates first rest =
     trailingExpression [] = Nothing
     trailingExpression [single] = Just (nodeExpression (spannedValue (entryNode single)))
     trailingExpression (nextFirst : nextRest) =
-      let restPairs = [(entrySeparator entry, nodeExpression (spannedValue (entryNode entry))) | entry <- nextRest]
+      let restPairs = [(spannedValue (entrySeparator entry), nodeExpression (spannedValue (entryNode entry))) | entry <- nextRest]
           firstExpr = nodeExpression (spannedValue (entryNode nextFirst))
       in Just (maybe firstExpr (unresolvedSequence firstExpr) (NonEmpty.nonEmpty restPairs))
 
@@ -359,11 +367,17 @@ delimitedAllows DelimitedSequence spanRange totalEnd =
   slotSpanStart spanRange /= zeroSlot && slotSpanEnd spanRange /= totalEnd
 
 projectSpanned :: Spanned SyntaxNode -> SlotSpan TokenTag -> Maybe Expression
-projectSpanned (Spanned childSpan child) outerSpan
+projectSpanned (Spanned childSpan child) outerSpan =
+  slotSpanRelative outerSpan childSpan >>= projectNode child
+
+-- | Project a child within a horizontal phrase: a declaration preceded by an
+-- earlier token in the same phrase (such as @rule x := a plus b@) cannot be
+-- split across its leading boundary.
+projectPhraseChild :: Spanned SyntaxNode -> SlotSpan TokenTag -> Maybe Expression
+projectPhraseChild item@(Spanned childSpan child) outerSpan
   | dependentDeclarationCandidate (nodeExpression child)
-  , slotSpanStart outerSpan < slotSpanStart childSpan
-  , slotSpanEnd outerSpan < slotSpanEnd childSpan = Nothing
-  | otherwise = slotSpanRelative outerSpan childSpan >>= projectNode child
+  , slotSpanSplitsLeading outerSpan childSpan = Nothing
+  | otherwise = projectSpanned item outerSpan
 
 -- | Select the contiguous non-empty slice of items overlapping @spanRange@
 -- whose first item starts at or before @spanRange@'s start.
@@ -375,24 +389,25 @@ overlappingSpans
 overlappingSpans spanRange extract items = do
   hits@(firstHit :| _) <- NonEmpty.nonEmpty
     [item | item <- items, isJust (slotSpanRelative spanRange (spannedSpan (extract item)))]
-  guard (slotSpanStart spanRange >= slotSpanStart (spannedSpan (extract firstHit)))
+  guard (slotSpanStartsWithin spanRange (spannedSpan (extract firstHit)))
   pure hits
 
 projectItemSlice
-  :: SlotSpan TokenTag
+  :: (Spanned SyntaxNode -> SlotSpan TokenTag -> Maybe Expression)
+  -> SlotSpan TokenTag
   -> ([Expression] -> Expression)
   -> [Spanned SyntaxNode]
   -> Maybe Expression
-projectItemSlice spanRange construct items = do
+projectItemSlice projectChild spanRange construct items = do
   hits <- overlappingSpans spanRange id items
-  guard (slotSpanEnd spanRange <= slotSpanEnd (spannedSpan (NonEmpty.last hits)))
-  projected <- traverse (`projectSpanned` spanRange) hits
+  guard (slotSpanEndsWithin spanRange (spannedSpan (NonEmpty.last hits)))
+  projected <- traverse (`projectChild` spanRange) hits
   pure $ case projected of
     single :| [] -> single
     _ -> construct (NonEmpty.toList projected)
 
 -- | Project a sequence span, emitting 'terminatedSequence' when @spanRange@
--- ends precisely on the single 'SemicolonSeparator' immediately following its
+-- ends covering the single 'SemicolonSeparator' immediately following its
 -- final projected element.
 projectSequenceNode
   :: SlotSpan TokenTag
@@ -402,26 +417,25 @@ projectSequenceNode
 projectSequenceNode spanRange first rest = do
   let entries = NonEmpty.toList rest
       indexed = zip
-        ((Nothing, first) : [(Just (entrySeparator e), entryNode e) | e <- entries])
+        ((Nothing, first) : [(Just (spannedValue (entrySeparator e)), entryNode e) | e <- entries])
         (map Just entries <> [Nothing])
   hits <- overlappingSpans spanRange (snd . fst) indexed
   let ((_, lastItem), nextAfterLast) = NonEmpty.last hits
-      endPos = slotSpanEnd spanRange
-  isTerminated <-
-    if endPos <= slotSpanEnd (spannedSpan lastItem)
-      then Just False
+  finalizeSequence <-
+    if slotSpanEndsWithin spanRange (spannedSpan lastItem)
+      then Just buildOpenSequence
       else case nextAfterLast of
         Just nextEntry
-          | SemicolonSeparator <- entrySeparator nextEntry
-          , endPos == entrySeparatorEnd nextEntry -> Just True
+          | SemicolonSeparator <- spannedValue (entrySeparator nextEntry)
+          , slotSpanEndsCovering spanRange (spannedSpan (entrySeparator nextEntry)) ->
+              Just (Just . terminatedSequence . fmap snd)
         _ -> Nothing
   projected <- traverse (\((mSep, item), _) -> (mSep,) <$> projectSpanned item spanRange) hits
-  if isTerminated
-    then Just (terminatedSequence (fmap snd projected))
-    else case projected of
-      (_, single) :| [] -> Just single
-      (_, h) :| more@(_ : _) ->
-        unresolvedSequence h <$> (traverse (\(mSep, e) -> (, e) <$> mSep) more >>= NonEmpty.nonEmpty)
+  finalizeSequence projected
+  where
+    buildOpenSequence ((_, single) :| []) = Just single
+    buildOpenSequence ((_, h) :| more@(_ : _)) =
+      unresolvedSequence h <$> (traverse (\(mSep, e) -> (, e) <$> mSep) more >>= NonEmpty.nonEmpty)
 
 projectNode :: SyntaxNode -> SlotSpan TokenTag -> Maybe Expression
 projectNode node spanRange
@@ -435,10 +449,10 @@ projectNode node spanRange
             && slotSpanEnd spanRange > slotSpanStart (spannedSpan right) ->
             construct <$> projectSpanned left spanRange <*> projectSpanned right spanRange
         | otherwise -> Nothing
-      PhraseNode construct items -> projectItemSlice spanRange construct items
+      PhraseNode construct items -> projectItemSlice projectPhraseChild spanRange construct items
       ItemsNode grouping construct items ->
         guard (delimitedAllows grouping spanRange (nodeEnd node))
-          >> projectItemSlice spanRange construct items
+          >> projectItemSlice projectSpanned spanRange construct items
       SequenceNode grouping first rest ->
         guard (delimitedAllows grouping spanRange (nodeEnd node))
           >> projectSequenceNode spanRange first rest

@@ -79,6 +79,8 @@ tokenizePatternLiteral (character : rest)
       (PatBreak :) <$> tokenizePatternLiteral rest
   | Just delimiter <- delimiterFromCharacter character =
       (PatLexeme (LexemeDelimiter delimiter) :) <$> tokenizePatternLiteral rest
+  | character == semicolonCharacter =
+      (PatLexeme (LexemeSymbol [semicolonCharacter]) :) <$> tokenizePatternLiteral rest
   | isIdentifierCharacter character =
       let (wordRest, remaining) = span isIdentifierCharacter rest
       in (PatLexeme (LexemeWord (character : wordRest)) :) <$> tokenizePatternLiteral remaining
@@ -131,6 +133,9 @@ isSourceLineBreakCharacter character =
   character == sourceCarriageReturnCharacter
     || character == sourceLineFeedCharacter
 
+semicolonCharacter :: Char
+semicolonCharacter = ';'
+
 isSymbolicSourceCharacter :: Char -> Bool
 isSymbolicSourceCharacter character =
   isAsciiCharacter character
@@ -138,5 +143,5 @@ isSymbolicSourceCharacter character =
     && not (isSpace character)
     && character `notElem`
       ( map delimiterCharacter [minBound .. maxBound]
-          <> [stringQuoteCharacter, escapeCharacter]
+          <> [stringQuoteCharacter, escapeCharacter, semicolonCharacter]
       )

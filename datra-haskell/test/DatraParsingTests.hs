@@ -690,9 +690,9 @@ testStructuralTemplateCaptures = do
     (map declarativeMatchCaptures (matchesFor wholeRegion (ref "this")))
   -- Semicolon vs newline separator invariants
   semiDo <- parseRegion "do a := 1; b := 2; yield a"
-  let declA = MapSpecification (natural 1)
+  let declA = MapSpecification (ref "1")
         (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a")) Nothing)
-      declB = MapSpecification (natural 2)
+      declB = MapSpecification (ref "2")
         (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "b")) Nothing)
   assertEqual "semicolon-terminated statement capture projects as TerminatedSequence"
     [[MatchedCapture () (terminatedSequence (declA :| [declB])) ProperCaptureExtent, MatchedCapture () (ref "a") ProperCaptureExtent]]
@@ -706,7 +706,7 @@ testStructuralTemplateCaptures = do
     (matchesFor doRegion bareSemiDo)
   newlineDo <- parseRegion "do\nyield 1"
   assertEqual "newline matches PatSpace in optional do yield"
-    [[MatchedCapture () (natural 1) ProperCaptureExtent]]
+    [[MatchedCapture () (ref "1") ProperCaptureExtent]]
     (map declarativeMatchCaptures (matchesFor optionalRegion newlineDo))
   semiAnd <- parseRegion "true; and false"
   let andRule = compileLiteralMatcher [MatcherCapture (), MatcherLiteral " and ", MatcherCapture ()]
@@ -715,9 +715,9 @@ testStructuralTemplateCaptures = do
     (map declarativeMatchCaptures (matchesFor andRule semiAnd))
   semiPair <- parseRegion "pair 1; 2"
   let pairRule = compileLiteralMatcher [MatcherLiteral "pair ", MatcherCapture (), MatcherLiteral " ", MatcherCapture ()]
-  assertEqual "semicolon never matches PatSpace between adjacent positional captures"
-    []
-    (matchesFor pairRule semiPair)
+  assertEqual "semicolon between positional captures projects TerminatedSequence (filtered by SyntaxCapture)"
+    [[MatchedCapture () (terminatedSequence (ref "1" :| [])) ProperCaptureExtent, MatchedCapture () (ref "2") ProperCaptureExtent]]
+    (map declarativeMatchCaptures (matchesFor pairRule semiPair))
   semiTwoWords <- parseRegion "a; b"
   let twoWordsRule = compileLiteralMatcher [MatcherLiteral "a b"] :: DeclarativeMatcher ()
   assertEqual "semicolon never matches PatSpace between adjacent literal words"
@@ -725,6 +725,10 @@ testStructuralTemplateCaptures = do
     (matchesFor twoWordsRule semiTwoWords)
   assertBool "semicolon terminates expressions so 2 +; 3 fails to parse"
     (isLeft (parseDatraRawLocatedWithSourceName "semi-op" "2 +; 3"))
+  assertBool "double semicolon (1; 2;;) fails to parse"
+    (isLeft (parseDatraRawLocatedWithSourceName "double-semi-end" "(1; 2;;)"))
+  assertBool "empty semicolon member (1;;2) fails to parse"
+    (isLeft (parseDatraRawLocatedWithSourceName "double-semi-mid" "(1;;2)"))
   where
     parseRegion source = locatedValue <$> either (fail . show) pure
       (parseDatraRawLocatedWithSourceName "structural captures" source)

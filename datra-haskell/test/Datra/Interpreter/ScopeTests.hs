@@ -1619,7 +1619,7 @@ multiScopeExpressionBlockTests stdScope =
               ]
               hostScope
         macroFamily <- evalSourceBlock macroBase
-          "Datra@(do `with_secret yield %(_e : Datra.Expr)` := Datra@(do x := secret + one; yield _e); yield this)"
+          "Datra@(do `rule %(Datra.DeclarationExpression)` := (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.rule_body; rule `with_secret yield %(_e : Datra.Expr)` := Datra@(do x := secret + one; yield _e); yield this)"
         let callerScope = extendDependentDeclarations
               [ evaluatedDependentDeclaration "M" macroFamily
               , evaluatedDependentDeclaration "secret" (naturalValue 999)
@@ -1635,7 +1635,7 @@ multiScopeExpressionBlockTests stdScope =
                 [ evaluatedDependentDeclaration "secret" (naturalValue 10) ]
                 hostScope)
         macroFamily <- evalSourceBlock macroBase
-          "Datra@(do `with_secret yield %(_e : Datra.Expr)` := Datra@(do x := it + secret; yield _e); yield this)"
+          "Datra@(do `rule %(Datra.DeclarationExpression)` := (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.rule_body; rule `with_secret yield %(_e : Datra.Expr)` := Datra@(do x := it + secret; yield _e); yield this)"
         let callerScope = extendDependentDeclarations
               [ evaluatedDependentDeclaration "M" macroFamily
               , evaluatedDependentDeclaration "secret" (naturalValue 999)
@@ -1651,7 +1651,7 @@ multiScopeExpressionBlockTests stdScope =
               [ evaluatedDependentDeclaration "shadow" (naturalValue 999) ]
               hostScope
         macroFamily <- evalSourceBlock macroBase
-          "Datra@(do `do_opt %(_b : Datra.Block)? yield %(_e : Datra.Expr)` := Datra@(do _b yield _e); yield this)"
+          "Datra@(do `rule %(Datra.DeclarationExpression)` := (Datra.DeclarationExpression -> Datra.DeclarationExpression) Datra.rule_body; rule `do_opt %(_b : Datra.Block)? yield %(_e : Datra.Expr)` := Datra@(do _b yield _e); yield this)"
         let callerScope = extendDependentDeclarations
               [ evaluatedDependentDeclaration "M" macroFamily
               , evaluatedDependentDeclaration "shadow" (naturalValue 7)

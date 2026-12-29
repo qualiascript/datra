@@ -7,7 +7,8 @@ module DatraLanguage.SlotIndex
   ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, shiftSlot, slotSubtract, slotOffset, slotDelta
   , retagSlot, slotFromNatural, slotFromInteger
   , slotSpanStart, slotSpanEnd, makeSlotSpan, nonEmptyUnitSpan
-  , slotSpanCovers, slotSpanWithin, slotSpanRelative
+  , slotSpanCovers, slotSpanWithin, slotSpanStartsWithin, slotSpanEndsWithin
+  , slotSpanEndsCovering, slotSpanSplitsLeading, slotSpanRelative
   , indexedSlots, atSlot, listSlotAt, replaceSlotAt, zipExact, matchingSlotIndices
   ) where
 
@@ -87,6 +88,29 @@ slotSpanCovers totalEnd (SlotSpan lo hi) = lo == zeroSlot && hi == totalEnd
 slotSpanWithin :: SlotSpan tag -> SlotSpan tag -> Bool
 slotSpanWithin (SlotSpan innerLo innerHi) (SlotSpan outerLo outerHi) =
   innerLo >= outerLo && innerHi <= outerHi
+
+-- | Whether @outer@ starts at or after @inner@'s start.
+slotSpanStartsWithin :: SlotSpan tag -> SlotSpan tag -> Bool
+slotSpanStartsWithin (SlotSpan outerLo _) (SlotSpan innerLo _) =
+  outerLo >= innerLo
+
+-- | Whether @outer@ ends at or before @inner@'s end.
+slotSpanEndsWithin :: SlotSpan tag -> SlotSpan tag -> Bool
+slotSpanEndsWithin (SlotSpan _ outerHi) (SlotSpan _ innerHi) =
+  outerHi <= innerHi
+
+-- | Whether @outer@ completely covers @inner@ and terminates at @inner@'s
+-- exact exclusive end (e.g., a sequence slice ending on a terminating token).
+slotSpanEndsCovering :: SlotSpan tag -> SlotSpan tag -> Bool
+slotSpanEndsCovering outerSpan innerSpan =
+  slotSpanWithin innerSpan outerSpan
+    && slotSpanEnd outerSpan == slotSpanEnd innerSpan
+
+-- | Whether @outer@ starts strictly before @inner@ and ends strictly inside
+-- @inner@ (splitting across @inner@'s leading boundary).
+slotSpanSplitsLeading :: SlotSpan tag -> SlotSpan tag -> Bool
+slotSpanSplitsLeading (SlotSpan outerLo outerHi) (SlotSpan innerLo innerHi) =
+  outerLo < innerLo && outerHi < innerHi
 
 -- | Intersect @outer@ with @child@ and express the result in @child@'s
 -- zero-based coordinate frame. Returns 'Nothing' if they do not overlap.

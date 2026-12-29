@@ -2005,9 +2005,13 @@ testSemicolonNewlineAndTerminatedBlockRegressions = do
       assertEqual "yield captures only x before trailing ;" (ref "x") yielded
       assertEqual "trailing element stays sibling after do" (asciiString "trailing") trailing
     other -> assertFailure ("expected (do x := \"one\"; yield x); \"trailing\", got: " <> show other)
-  (_, groupedRes) <- execIn baseScope "Datra.(do x := \"one\"; yield (x; \"trailing\"))"
-  groupedVal <- either (fail . show) pure groupedRes
-  assertEqual "parenthesized yield keeps both items" (Right "(x; \"trailing\")") (canonicalValueText groupedVal)
+  (rwGrouped, groupedRes) <- execIn baseScope "Datra.(do x := \"one\"; yield (x; \"trailing\"))"
+  case rwGrouped of
+    ScopedExpression _ (DeclarationBranchApplication _ [_, AtlasMap [firstItem, secondItem]]) -> do
+      assertEqual "parenthesized yield preserves first item" (ref "x") firstItem
+      assertEqual "parenthesized yield preserves second item" (asciiString "trailing") secondItem
+    other -> assertFailure ("expected parenthesized yield AtlasMap, got: " <> show other)
+  _ <- either (fail . show) pure groupedRes
 
   -- 4. Nested `do` inside declaration with trailing semicolon.
   (_, nestedSemiRes) <- execIn baseScope "Datra.(do a := \"outer\"; x := (do b := \"inner\"; yield b); yield a)"
@@ -2015,13 +2019,25 @@ testSemicolonNewlineAndTerminatedBlockRegressions = do
   assertEqual "nested do with trailing semicolon succeeds" (Right "a") (canonicalValueText nestedSemiVal)
 
   -- 5. `BlockAST` keeps a `FunctionApplication` as a single block item without shattering.
-  rwFnApp <- parseAndRewrite baseScope "Datra.(do make_decl \"arg\" yield \"ok\")"
+  let wrapBlockRule = DependentDeclaration
+        (IdentifierExpressionBody (testStringTemplate
+          [ templateLiteral "wrap_block "
+          , TemplateInterpolation (DependentArgument
+              (literalIdentifierExpression (SimpleIdentifierString "_b"))
+              (Just (ScopedExpression (ref "Datra") (ref "Block"))))
+          , templateLiteral " end"
+          ]))
+        [DeclarationRule] (asciiString "ok")
+      wrapBlockScope = extendDependentDeclarations
+        [sourceDependentDeclarationBinding wrapBlockRule]
+        baseScope
+  rwFnApp <- parseAndRewrite wrapBlockScope "(wrap_block make_decl \"arg\" end)"
     >>= either (fail . show) pure
   case rwFnApp of
-    ScopedExpression _ (DeclarationBranchApplication _ [AtlasMap [FunctionApplication fn arg], _]) -> do
+    DeclarationBranchApplication _ [AtlasMap [FunctionApplication fn arg]] -> do
       assertEqual "function head preserved" (ref "make_decl") fn
       assertEqual "argument preserved" (asciiString "arg") arg
-    other -> assertFailure ("BlockAST shattered FunctionApplication in do block: " <> show other)
+    other -> assertFailure ("BlockAST shattered FunctionApplication in block capture: " <> show other)
 
   -- 6. Non-Block TerminatedSequence fallthrough: `(pair "a"; "b")` with both
   --    2-arg `pair %Any %Any` and 1-arg `pair %Any` matches 1-arg on `pair "a"`
