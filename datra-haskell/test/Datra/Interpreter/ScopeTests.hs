@@ -26,6 +26,7 @@ import DatraTypes
       , ModuleEvaluationFailed
       , OperationHasNoEffect
       , OverlappingNames
+      , SingletonTypeAnnotation
       , UnknownIdentifier
       )
   , anyTypeValue
@@ -35,6 +36,7 @@ import DatraTypes
   , declarationGroupFamily
   , emptyNamedNamespace
   , identifierUnderlyingValue
+  , integerTypeValue
   , interpretedFunction
   , interpretedMap
   , interpretedMapFinalOrderType
@@ -52,6 +54,7 @@ import DatraTypes
   , makeWithExpression
   , interpretedExpressionBlock
   , valuesProveEqual
+  , naturalRangeValue
   , naturalTypeValue
   , naturalValue
   , neverValue
@@ -82,6 +85,7 @@ import DatraLanguage.AST
   , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
+  , constructDependentArgument
   , literalIdentifierExpression
   , simpleIdentifierStringText
   )
@@ -91,8 +95,9 @@ import DatraLanguage.ContextualDeclaration
   , contextualAccessAt
   , contextualSurfaceDeclaration
   )
-import DatraLanguage.Diagnostics (locatedValue)
+import DatraLanguage.Diagnostics (locatedValue, withoutSourceSpan)
 import DatraLanguage.Diagnostics.Application (ModuleInputFailure (ModuleReadFailed))
+import DatraLanguage.Diagnostics.Localization (Locale (English, Romanian), renderDatraError)
 import DatraLanguage.Pretty (renderExpression)
 import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotFromNatural, zeroSlot)
 import DatraTypes.Evaluation (emptyResolutionStack)
@@ -115,6 +120,7 @@ import SyntaxRewriting (rewriteStandaloneSyntax)
 import Evaluation.Scope.Lookup (selectDeclarationMemberInGroup)
 import Evaluation.Scope
   ( extendDependentDeclarations
+  , scopeLocalDeclarationMembers
   , scopedDeclarationGroupForValue
   , sourceDependentDeclarationBinding
   )
@@ -144,6 +150,7 @@ scopeTests :: StandardLibraryScope -> TestTree
 scopeTests stdScope =
   testGroup "lexical scope"
     [ scopeProtectionTests
+    , singletonTypeAnnotationTests
     , multiScopeExpressionBlockTests stdScope
     , partBStandaloneTests
     , withExpressionTests
@@ -539,12 +546,15 @@ withExpressionTests = testGroup "structural with strict imports"
       , evaluatedDependentDeclaration "local" (family [("x", 9)])
       ]
       hostScope
-    blockValue = makeExpressionBlockValue
-      (makeExpressionBlock []
-        [ declaration "x" 1
-        , declaration "only_first" 2
-        ]
-        (ref "this"))
+    blockValue = makeEvaluatedExpressionBlockValue
+      (makeClosedExpressionBlock
+        (makeExpressionBlock []
+          [ declaration "x" 1
+          , declaration "only_first" 2
+          ]
+          (ref "this"))
+        (scopeLocalDeclarationMembers hostScope)
+        [])
     blockScope = extendDependentDeclarations
       [evaluatedDependentDeclaration "block_source" blockValue]
       hostScope
@@ -627,9 +637,13 @@ modulePreparationTests = testGroup "module preparation"
             (IdentifierExpressionBody (testStringTemplate
               [templateLiteral "broken ", TemplateInterpolation (ref "missing_schema")]))
             [] (natural 0)
-          block = makeExpressionBlockValue (makeExpressionBlock []
-            [sourceDeclaration "available" 7, unavailable, unavailableSchema]
-            (ref "this"))
+          block = makeEvaluatedExpressionBlockValue
+            (makeClosedExpressionBlock
+              (makeExpressionBlock []
+                [sourceDeclaration "available" 7, unavailable, unavailableSchema]
+                (ref "this"))
+              (scopeLocalDeclarationMembers hostScope)
+              [])
       prepared <- requirePrepared UnqualifiedModuleImport
         (family [evaluatedDependentDeclaration "Std" block])
       let opened = installPreparedModules (singletonPreparedModules prepared) hostScope
@@ -724,12 +738,15 @@ modulePreparationTests = testGroup "module preparation"
       (literalIdentifierExpression (SimpleIdentifierString name))
       []
       (natural value)
-    innerBlock = makeExpressionBlockValue
-      (makeExpressionBlock []
-        [ sourceDeclaration "a" 1
-        , sourceDeclaration "b" 2
-        ]
-        (ref "this"))
+    innerBlock = makeEvaluatedExpressionBlockValue
+      (makeClosedExpressionBlock
+        (makeExpressionBlock []
+          [ sourceDeclaration "a" 1
+          , sourceDeclaration "b" 2
+          ]
+          (ref "this"))
+        (scopeLocalDeclarationMembers hostScope)
+        [])
     multiRuleDeclaration = DependentDeclarationBinding
       { dependentDeclarationBindingHead = IdentifierExpressionBody
           (EitherType
@@ -880,7 +897,7 @@ declarationAdmissionTests = testGroup "block name admission"
         Right value -> assertEqual "only the accepting declaration supplies the name"
           (Just 7) (interpretedInteger value)) [rewritten, locatedValue decoded]
       family <- either (fail . show) pure
-        (dependentDeclarationFamilyValueForBindings rootEvaluationIdentity declarations)
+        (dependentDeclarationFamilyValueForBindings rootEvaluationIdentity (hostBinding : declarations))
       assertEqual "the named view uses the accepting declaration"
         (Right (Just 7)) (interpretedInteger <$> testNamedAccessValue family "itemx")
       row <- either (fail . show) pure (evaluateExpressionInScope scope
@@ -899,7 +916,7 @@ declarationAdmissionTests = testGroup "block name admission"
       assertOverlap (Just "item 2")
         (evaluateExpressionInScope scope (Lookup (asciiString "item 2")))
       family <- either (fail . show) pure
-        (dependentDeclarationFamilyValueForBindings rootEvaluationIdentity declarations)
+        (dependentDeclarationFamilyValueForBindings rootEvaluationIdentity (hostBinding : declarations))
       assertOverlap (Just "item 2") (testNamedAccessValue family "item 2")
   , testCase "canonical block execution enforces admission before evaluation" $ do
       let scope = hostScope
@@ -1132,8 +1149,8 @@ declarationAdmissionTests = testGroup "block name admission"
       bareTwo <- either (fail . show) pure (executeScopeLayersIn scope [decls] (natural 2))
       namedTwo <- either (fail . show) pure
         (executeScopeLayersIn scope [decls]
-          (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
-            (Just (natural 2))))
+          (MapSpecification (natural 2)
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a")) Nothing)))
       optNameSchemaVal <- either (fail . show) pure
         (executeScopeLayersIn scope [decls] (identifier "opt_name_schema"))
       assertEqual "bare value satisfies optional-name schema (a? : range_0_4)"
@@ -1143,8 +1160,8 @@ declarationAdmissionTests = testGroup "block name admission"
       nothingVal <- either (fail . show) pure (executeScopeLayersIn scope [decls] (identifier "nothing"))
       namedNothing <- either (fail . show) pure
         (executeScopeLayersIn scope [decls]
-          (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
-            (Just (identifier "nothing"))))
+          (MapSpecification (identifier "nothing")
+            (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a")) Nothing)))
       reqNameSchemaVal <- either (fail . show) pure
         (executeScopeLayersIn scope [decls]
           (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a"))
@@ -1309,9 +1326,10 @@ partBStandaloneTests = testGroup "unified declaration scopes"
       case evaluateClosedExpression
         (ScopedExpression
           (AtlasMap
-            [DependentArgument
-              (literalIdentifierExpression (SimpleIdentifierString "opened"))
-              (Just (natural 5))])
+            [MapSpecification (natural 5)
+              (DependentArgument
+                (literalIdentifierExpression (SimpleIdentifierString "opened"))
+                Nothing)])
           (identifier "opened")) of
         Left failure -> assertFailure (show failure)
         Right value -> assertEqual "opened named field" (Just 5) (interpretedInteger value)
@@ -1595,6 +1613,102 @@ scopeProtectionTests =
             (currentScopeLabel root)
             (scopeProtectionLabel protection)
     ]
+
+singletonTypeAnnotationTests :: TestTree
+singletonTypeAnnotationTests =
+  testGroup "singleton type annotation rejections and controls"
+    [ testCase "English and Romanian diagnostics render SingletonTypeAnnotation clearly" $ do
+        assertEqual "English diagnostic"
+          "type annotation cannot be a singleton value\n  use := instead of : to bind a single value"
+          (renderDatraError English (withoutSourceSpan SingletonTypeAnnotation))
+        assertEqual "Romanian diagnostic"
+          "adnotarea de tip nu poate fi o valoare unică\n  folosește := în loc de : pentru a lega o singură valoare"
+          (renderDatraError Romanian (withoutSourceSpan SingletonTypeAnnotation))
+    , testCase "negative: singleton RHS with : is rejected across forms" $ do
+        scope <- testScope
+        mapM_ (\(label, expr) ->
+          case evaluateExpressionInScope scope expr of
+            Left SingletonTypeAnnotation -> pure ()
+            Left other -> assertFailure (label <> ": expected SingletonTypeAnnotation, got " <> show other)
+            Right _ -> assertFailure (label <> ": unexpectedly succeeded"))
+          [ ("a : 1", typed "a" (natural 1))
+          , ("a : \"x\"", typed "a" (asciiString "x"))
+          , ("a : ()", typed "a" (AtlasMap []))
+          , ("a : from 0 to 0", typed "a" (ref "from_0_0"))
+          , ("a : (1 ~> Nat)", typed "a" (MapSpecification (natural 1) (ref "Nat")))
+          , ("a : (do yield 1)", typed "a" (hostDoExpression [] (natural 1)))
+          , ("a : ((x : Nat -> Int) (do yield x))", typed "a" callableFn)
+          , ("a? : 1", constructDependentArgument (lit "a") True (Just (natural 1)) Nothing)
+          , ("(a : 1 -> Any)", FunctionTypeExpression (typed "a" (natural 1)) testAnyExpr)
+          , ("$\"p_%(it)\" : 0", DependentArgument depHead (Just (natural 0)))
+          ]
+        let singletonCaptureDecl = DependentDeclaration
+              (IdentifierExpressionBody
+                (testStringTemplate
+                  [ templateLiteral "hit_"
+                  , TemplateInterpolation (typed "x" (ref "from_0_0"))
+                  ]))
+              []
+              (natural 1)
+        case executeExpressionInScope scope (hostDoExpression [singletonCaptureDecl] (ref "hit_0")) of
+          Left SingletonTypeAnnotation -> pure ()
+          Left other -> assertFailure ("%(x : from_0_0): expected SingletonTypeAnnotation, got " <> show other)
+          Right _ -> assertFailure "%(x : from_0_0): unexpectedly succeeded"
+    , testCase "positive controls: non-singleton : and singleton/non-singleton := succeed" $ do
+        scope <- testScope
+        mapM_ (\(label, expr) ->
+          case evaluateExpressionInScope scope expr of
+            Right _ -> pure ()
+            Left failure -> assertFailure (label <> ": unexpected failure " <> show failure))
+          [ ("a : Nat", typed "a" (ref "Nat"))
+          , ("a : (0 | 1)", typed "a" (EitherType (natural 0) (natural 1)))
+          , ("a : ((0 | 1) ~> Nat)", typed "a" (MapSpecification (EitherType (natural 0) (natural 1)) (ref "Nat")))
+          , ("a : Never", typed "a" (ScopedExpression (ref "Datra") (ref "Never")))
+          , ("a : range 0 to 0", typed "a" (ref "range_0_0"))
+          , ("a : Datra.ExpressionBlock", typed "a" (ScopedExpression (ref "Datra") (ref "ExpressionBlock")))
+          , ("a : (Nat -> Int)", typed "a" (FunctionTypeExpression (ref "Nat") (ref "Int")))
+          , ("a : Any", typed "a" testAnyExpr)
+          , ("a := 1", assigned "a" (natural 1))
+          , ("a := \"x\"", assigned "a" (asciiString "x"))
+          , ("a := ()", assigned "a" (AtlasMap []))
+          , ("a := from 0 to 0", assigned "a" (ref "from_0_0"))
+          , ("a := Nat", assigned "a" (ref "Nat"))
+          , ("a? := 1", constructDependentArgument (lit "a") True Nothing (Just (natural 1)))
+          , ("$\"p_%(it)\" := 0", MapSpecification (natural 0) (DependentArgument depHead Nothing))
+          ]
+        let singletonValCaptureDecl = DependentDeclaration
+              (IdentifierExpressionBody
+                (testStringTemplate
+                  [ templateLiteral "hit_"
+                  , TemplateInterpolation (assigned "x" (ref "from_0_0"))
+                  ]))
+              []
+              (natural 1)
+        case executeExpressionInScope scope (hostDoExpression [singletonValCaptureDecl] (ref "hit_0")) of
+          Right value -> assertEqual "%(x := from_0_0) resolves" (Just 1) (interpretedInteger value)
+          Left failure -> assertFailure ("%(x := from_0_0): unexpected failure " <> show failure)
+    ]
+  where
+    lit = literalIdentifierExpression . SimpleIdentifierString
+    typed name ty = DependentArgument (lit name) (Just ty)
+    assigned name val = MapSpecification val (DependentArgument (lit name) Nothing)
+    depHead = IdentifierExpressionBody
+      (testStringTemplate [templateLiteral "p_", TemplateInterpolation (ref "it")])
+    callableFn = FunctionApplication
+      (FunctionTypeExpression (typed "x" (ref "Nat")) (ref "Int"))
+      (hostDoExpression [] (ref "x"))
+    testScope = do
+      natType <- either (fail . show) pure naturalTypeValue
+      intType <- either (fail . show) pure integerTypeValue
+      from00 <- either (fail . show) pure (valuedNaturalRangeValue 0 0)
+      range00 <- either (fail . show) pure (naturalRangeValue 0 0)
+      pure (extendDependentDeclarations
+        [ evaluatedDependentDeclaration "Nat" natType
+        , evaluatedDependentDeclaration "Int" intType
+        , evaluatedDependentDeclaration "from_0_0" from00
+        , evaluatedDependentDeclaration "range_0_0" range00
+        ]
+        hostScope)
 
 multiScopeExpressionBlockTests :: StandardLibraryScope -> TestTree
 multiScopeExpressionBlockTests stdScope =

@@ -86,13 +86,13 @@ valInjectivityTests =
         , blockRenderedCase "tagged assignment declaration is proved injective"
             [declTemplate [tLit "tagged ", tCap "x" (ref "Int")]
               (MapSpecification
-                (DependentArgument (litId "tag") (Just (ref "x")))
+                (assignArg "tag" (ref "x"))
                 (DependentArgument (litId "tag") (Just (ref "Int"))))]
             (ref "tagged 9")
             "tagged 9"
         , blockRenderedCase "dependent argument type declaration is proved injective"
             [declTemplate [tLit "typed ", tCap "x" (ref "Int")]
-              (DependentArgument (litId "tag") (Just (ref "x")))]
+              (assignArg "tag" (ref "x"))]
             (ref "typed 9")
             "typed 9"
         , blockRenderedCase "ordered product declaration is proved injective"
@@ -104,10 +104,10 @@ valInjectivityTests =
             [declTemplate [tLit "argpair ", tCap "x" (ref "Int"), tLit " ", tCap "y" (ref "Int")]
               (ArgumentativeMap
                 [ MapSpecification
-                    (DependentArgument (litId "a") (Just (ref "x")))
+                    (assignArg "a" (ref "x"))
                     (DependentArgument (litId "a") (Just (ref "Int")))
                 , MapSpecification
-                    (DependentArgument (litId "b") (Just (ref "y")))
+                    (assignArg "b" (ref "y"))
                     (DependentArgument (litId "b") (Just (ref "Int")))
                 ])]
             (ref "argpair 3 4")
@@ -145,7 +145,7 @@ valInjectivityTests =
             (ref "outer 5")
             "outer 5"
         , blockRenderedCase "unused capture over singleton domain is proved injective"
-            [declTemplate [tLit "keep ", tCap "x" (ref "Int"), tLit " ", tCap "u" (ref "range_0_0")]
+            [declTemplate [tLit "keep ", tCap "x" (ref "Int"), tLit " ", tCapVal "u" (ref "range_0_0")]
               (ref "x")]
             (ref "keep 5 0")
             "keep 5 0"
@@ -177,7 +177,7 @@ valInjectivityTests =
               _ -> False)
         , blockRenderedCase "singleton declaration domain rescues a non-injective function"
             [ declLit "const0" (fnUnary "x" (ref "Int") (ref "Int") (nat 0))
-            , declTemplate [tLit "only0 ", tCap "n" (ref "range_0_0")] (ref "const0")
+            , declTemplate [tLit "only0 ", tCapVal "n" (ref "range_0_0")] (ref "const0")
             ]
             (ref "only0 0")
             "only0 0"
@@ -191,7 +191,7 @@ valInjectivityTests =
                 (DeclarationValueCollision (Just ("fn_val 0", "fn_val -1")) _ _) -> True
               _ -> False)
         , blockRenderedCase "coalized function succeeds on singleton declaration domain"
-            [ declTemplate [tLit "fn_one ", tCap "x" (ref "range_0_0")]
+            [ declTemplate [tLit "fn_one ", tCapVal "x" (ref "range_0_0")]
                 (Coalization (fnUnary "y" (ref "Int") (ref "Int") (ref "y")))
             ]
             (ref "fn_one 0")
@@ -233,7 +233,7 @@ valInjectivityTests =
                 (DeclarationValueCollision (Just ("p0 0", "p0 -1")) (Just "1") _) -> True
               _ -> False)
         , blockRenderedCase "multiplying singleton capture by 0 succeeds"
-            [declTemplate [tLit "z_one ", tCap "x" (ref "range_0_0")]
+            [declTemplate [tLit "z_one ", tCapVal "x" (ref "range_0_0")]
               (Multiplication (ref "x") (nat 0))]
             (ref "z_one 0")
             "z_one 0"
@@ -242,7 +242,7 @@ valInjectivityTests =
              in [declHead mulHead (Multiplication (ref "x") (nat 0))])
             (DeclarationBranchApplication
               (DeclarationBranchReference (tplHead [tLit "inf_mul ", tCap "x" (ref "IntLimit")]) zeroSlot Nothing)
-              [DependentArgument (litId "x") (Just (nat 3))])
+              [assignArg "x" (nat 3)])
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
@@ -251,7 +251,7 @@ valInjectivityTests =
              in [declHead addHead (Addition (ref "x") (ref "Infinity"))])
             (DeclarationBranchApplication
               (DeclarationBranchReference (tplHead [tLit "inf_add ", tCap "x" (ref "IntLimit")]) zeroSlot Nothing)
-              [DependentArgument (litId "x") (Just (nat 3))])
+              [assignArg "x" (nat 3)])
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
@@ -435,7 +435,7 @@ valInjectivityTests =
               [declTemplate [tLit "optname ", tCap "x" (ref "Int")]
                 (MapSpecification
                   (MapSpecification
-                    (DependentArgument (litId "a") (Just (ref "x")))
+                    (assignArg "a" (ref "x"))
                     (DependentArgument (litId "a") (Just (ref "Int"))))
                   optNameSchema)]
               (ref "optname 4")
@@ -651,8 +651,14 @@ litId = literalIdentifierExpression . SimpleIdentifierString
 tLit :: String -> StringTemplateInterpolation Expression
 tLit = templateLiteral
 
+assignArg :: String -> Expression -> Expression
+assignArg name value = MapSpecification value (DependentArgument (litId name) Nothing)
+
 tCap :: String -> Expression -> StringTemplateInterpolation Expression
 tCap name domain = TemplateInterpolation (DependentArgument (litId name) (Just domain))
+
+tCapVal :: String -> Expression -> StringTemplateInterpolation Expression
+tCapVal name value = TemplateInterpolation (assignArg name value)
 
 tUnnamed :: Expression -> StringTemplateInterpolation Expression
 tUnnamed = TemplateInterpolation

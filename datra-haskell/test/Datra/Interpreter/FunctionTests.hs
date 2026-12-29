@@ -767,11 +767,11 @@ nestedGenericConstructionTests =
               (hostDoExpression [] (identifier "value"))
             refined = AST.MapSpecification attached dependentSignature
             supplied = AST.ArgumentativeMap
-              [ parameter "Upper" (natural 2)
-              , parameter "Result" (natural 2)
-              , parameter "upper" (natural 2)
-              , parameter "result" (natural 2)
-              , parameter "value" (natural 2)
+              [ assigned "Upper" (natural 2)
+              , assigned "Result" (natural 2)
+              , assigned "upper" (natural 2)
+              , assigned "result" (natural 2)
+              , assigned "value" (natural 2)
               ]
             contract expression = do
               value <- evaluate expression
@@ -963,10 +963,10 @@ nestedGenericConstructionTests =
     , HUnit.testCase "generic map filtering preserves optional-name specification" $ do
         let visible = AST.literalIdentifierExpression (AST.SimpleIdentifierString "visible")
             target = AST.constructDependentArgument visible True (Just (identifier "Nat")) Nothing
-            plain = AST.DependentArgument visible (Just (natural 2))
+            plain = AST.MapSpecification (natural 2) (AST.DependentArgument visible Nothing)
             filterBody = testConditional
               (AST.Equality reference (natural 1))
-              (AST.AtlasMap []) (AST.DependentArgument visible (Just reference))
+              (AST.AtlasMap []) (AST.MapSpecification reference (AST.DependentArgument visible Nothing))
             callable = instantiateWith (identifier "rows") filterBody
             selected = AST.MapAccess callable (natural 1)
         bound <- either (fail . show) pure (valuedNaturalRangeValue 1 2)
@@ -1002,6 +1002,10 @@ nestedGenericConstructionTests =
     identifier = AST.IdentifierReference . AST.SimpleIdentifierString
     parameter name = AST.DependentArgument
       (AST.literalIdentifierExpression (AST.SimpleIdentifierString name)) . Just
+    assigned name val = AST.MapSpecification val
+      (AST.DependentArgument
+        (AST.literalIdentifierExpression (AST.SimpleIdentifierString name))
+        Nothing)
     binder name bound = AST.GenericIntroductionExpression AST.GenericArgument
       { AST.genericArgumentPolarity = AST.GenericProduct
       , AST.genericArgumentName = AST.literalIdentifierExpression (AST.SimpleIdentifierString name)
@@ -1217,8 +1221,11 @@ genericDomainOwnershipTests =
             (AST.FunctionApplication (AST.FunctionTypeExpression testAnyExpr testAnyExpr)
               (hostDoExpression [] derived)))
         comparePaths "protected dependent argument" neverValue
-          (callable (reference "Never") (AST.DependentArgument
-            (AST.literalIdentifierExpression (AST.SimpleIdentifierString "value")) (Just derived)))
+          (callable (reference "Never")
+            (AST.MapSpecification derived
+              (AST.DependentArgument
+                (AST.literalIdentifierExpression (AST.SimpleIdentifierString "value"))
+                Nothing)))
     , HUnit.testCase "incompatible open prefixes prove generic disjointness" $ do
         value <- evaluateOpen (twoOpenNames (prefixed "first ") (prefixed "second "))
           >>= either (fail . show) pure
@@ -1269,9 +1276,10 @@ genericDomainOwnershipTests =
       (AST.FunctionTypeExpression (AST.ArgumentativeMap
         [introduction polarity]) testAnyExpr)
       (hostDoExpression [] result)
-    named name value = AST.DependentArgument
-      (AST.literalIdentifierExpression (AST.SimpleIdentifierString name))
-      (Just (natural value))
+    named name value = AST.MapSpecification (natural value)
+      (AST.DependentArgument
+        (AST.literalIdentifierExpression (AST.SimpleIdentifierString name))
+        Nothing)
     assertWitness expected expressionValue = case evaluateClosedWithDeclarations [hostBinding] expressionValue of
       Left failure -> assertFailure (show failure)
       Right value -> assertEqual "the bound witness" expected (renderInterpretedValue value)

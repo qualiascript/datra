@@ -369,7 +369,7 @@ testShadowedRecursiveTail = do
       block = makeExpressionBlock [outer] [inner]
         (MapAccess (ref "items") (natural 2))
   case executeExpressionBlock hostScope
-      (makeClosedExpressionBlock block [] []) of
+      (makeClosedExpressionBlock block (scopeLocalDeclarationMembers hostScope) []) of
     Left failure -> assertFailure (show failure)
     Right result -> assertEqual "the tail comes from the outer lexical slot"
       (Just 20) (interpretedInteger result)

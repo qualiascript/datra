@@ -1,5 +1,5 @@
 Std.(
-yield DeclaredName : do
+yield DeclaredName := do
   x := 12
 yield public this
 )
