@@ -1,8 +1,9 @@
 module Evaluation.Scope
   ( scopedDependentDeclarationScope
   , scopedDependentDeclarationFamilyScope
-  , scopedDependentDeclarationValue
-  , sourceDeclarationFromBinding
+  , scopedDependentDeclarationHead
+  , scopedDependentDeclarationImpl
+  , scopedDependentDeclarationEntry
   , ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchDeclaration
@@ -16,8 +17,8 @@ module Evaluation.Scope
   , resolveStaticDeclarationBranch
   , openedDeclarationProviderAt
   , scopedIdentifierBranches
-  , scopedDependentDeclarationImplementation
   , scopedDependentDeclarationEvaluatedImplementation
+  , declarationRole
   , declarationParticipatesInPairwiseAdmission
   , declarationIsShadowProtected
   , declarationIsCanonicalValue
@@ -38,7 +39,12 @@ module Evaluation.Scope
   , scopeVisibleDeclarationCandidates
   , scopeHasDeclarationName
   , scopeHasForwardedSyntax
-  , sourceDependentDeclarationBinding
+  , blockEntryBinding
+  , evaluatedDeclarationBinding
+  , evaluatedRuleHookBinding
+  , capturePlaceholderBinding
+  , isCapturePlaceholderDeclaration
+  , provisionalScopedDeclaration
   , bindBinderName
   , bindParameterSlot
   , bindSyntaxSlot
@@ -75,7 +81,9 @@ import DatraLanguage.ContextualDeclaration
   , contextualSurfaceName
   )
 import DatraLanguage.DependentDeclaration
-  ( dependentDeclarationBranchHead
+  ( BlockAdmission (AdmittedBlockEntry)
+  , admitBlockDeclaration
+  , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationHeadBranches
   , identifierExpressionBranches
@@ -120,13 +128,26 @@ branchesOf
   -> ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
   -> [ScopedDependentDeclarationBranch]
-branchesOf provider scoped evidence = case scopedDependentDeclarationImplementation scoped of
-  DeclarationCaptureParameter -> []
-  BoundDeclarationSyntax {} -> []
-  ContextualBinding {} -> []
-  _ -> map (\branch -> ScopedDependentDeclarationBranch scoped branch provider evidence)
-    (dependentDeclarationHeadBranches
-      (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
+branchesOf provider scoped evidence =
+  map (\branch -> ScopedDependentDeclarationBranch scoped branch provider evidence) $
+    case scopedDeclarationBinding scoped of
+      SourceDeclarationBinding entry ->
+        foldBlockEntry (\headExpr _ _ -> dependentDeclarationHeadBranches headExpr) entry
+      EvaluatedDeclarationBinding headExpr _ _ ->
+        dependentDeclarationHeadBranches headExpr
+      BoundParameterBinding (Just headExpr) _ _ ->
+        dependentDeclarationHeadBranches headExpr
+      BoundParameterBinding Nothing binder _ ->
+        case Strings.nonEmptyLangFiniteKeys (binderNameLanguage binder) of
+          Just (first : rest) ->
+            let headExpr = foldr (EitherType . literalIdentifierExpression . SimpleIdentifierString)
+                  (literalIdentifierExpression (SimpleIdentifierString first))
+                  rest
+            in dependentDeclarationHeadBranches headExpr
+          _ -> []
+      BoundSyntaxBinding {} -> []
+      ContextualDeclarationBinding {} -> []
+      CapturePlaceholderBinding {} -> []
 
 -- | Resolve a local declaration branch against the live local layers in scope
 -- without walking or rebuilding candidate structures. Opened-provider branches
@@ -202,89 +223,119 @@ openedDeclarationProviderAt depth scope = atSlot depth providers
       ] <> scopeRetainedDeclarationProviders scope
 
 scopedDependentDeclarationScope :: ScopedDependentDeclaration -> Scope
-scopedDependentDeclarationScope scoped = case scopedDependentDeclarationImplementation scoped of
-  BoundDeclarationSyntax _ captured _ -> captured
+scopedDependentDeclarationScope scoped = case scopedDeclarationBinding scoped of
+  BoundSyntaxBinding _ _ captured _ -> captured
   _ -> scopedDeclarationCapturedScope scoped
 
 scopedDependentDeclarationFamilyScope :: ScopedDependentDeclaration -> Scope
 scopedDependentDeclarationFamilyScope = scopedDeclarationCapturedScope
 
-scopedDependentDeclarationValue
-  :: ScopedDependentDeclaration
-  -> Maybe (DependentDeclaration Expression)
-scopedDependentDeclarationValue scoped = case
-    scopedDependentDeclarationImplementation scoped of
-  SourceDependentDeclarationImplementation implementation ->
-    Just (declaration implementation)
-  BoundDeclarationSyntax _ _ implementation -> Just (declaration implementation)
-  ContextualBinding role ContextualSurface _ -> Just (contextualSurfaceDeclaration role)
-  ContextualBinding _ ContextualPrivate _ -> Nothing
-  EvaluatedDependentDeclarationImplementation _ -> Nothing
-  BoundEvaluatedValue {} -> Nothing
-  DeclarationCaptureParameter -> Nothing
-  where
-    declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped)
+scopedDependentDeclarationHead :: ScopedDependentDeclaration -> Maybe Expression
+scopedDependentDeclarationHead scoped = case scopedDeclarationBinding scoped of
+  SourceDeclarationBinding entry -> foldBlockEntry (\headExpr _ _ -> Just headExpr) entry
+  EvaluatedDeclarationBinding headExpr _ _ -> Just headExpr
+  BoundParameterBinding writtenHead _ _ -> writtenHead
+  BoundSyntaxBinding writtenHead _ _ _ -> writtenHead
+  ContextualDeclarationBinding role ContextualSurface _ ->
+    Just (dependentDeclarationHead (contextualSurfaceDeclaration role))
+  ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
+  CapturePlaceholderBinding headExpr -> Just headExpr
 
-sourceDeclarationFromBinding
-  :: DependentDeclarationBinding -> Expression -> DependentDeclaration Expression
-sourceDeclarationFromBinding binding implementation =
-  addDeclarationModifiers
-    (dependentDeclarationBindingModifiers binding)
-    (declareValue (dependentDeclarationBindingHead binding) implementation)
+scopedDependentDeclarationImpl :: ScopedDependentDeclaration -> Maybe Expression
+scopedDependentDeclarationImpl scoped = case scopedDeclarationBinding scoped of
+  SourceDeclarationBinding entry -> foldBlockEntry (\_ _ impl -> Just impl) entry
+  BoundSyntaxBinding _ _ _ impl -> Just impl
+  ContextualDeclarationBinding role ContextualSurface _ ->
+    dependentDeclarationValue (contextualSurfaceDeclaration role)
+  ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
+  EvaluatedDeclarationBinding {} -> Nothing
+  BoundParameterBinding {} -> Nothing
+  CapturePlaceholderBinding {} -> Nothing
+
+scopedDependentDeclarationEntry
+  :: ScopedDependentDeclaration
+  -> Maybe (BlockEntry Expression)
+scopedDependentDeclarationEntry scoped = case scopedDeclarationBinding scoped of
+  SourceDeclarationBinding entry -> Just entry
+  BoundSyntaxBinding writtenHead binder _ impl ->
+    let headExpr = maybe (binderHead binder) id writtenHead
+    in Just (valueBlockEntry headExpr impl)
+  ContextualDeclarationBinding role ContextualSurface _ ->
+    let surface = contextualSurfaceDeclaration role
+    in valueBlockEntry (dependentDeclarationHead surface) <$> dependentDeclarationValue surface
+  ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
+  EvaluatedDeclarationBinding {} -> Nothing
+  BoundParameterBinding {} -> Nothing
+  CapturePlaceholderBinding {} -> Nothing
+  where
+    binderHead = literalIdentifierExpression
+      . SimpleIdentifierString
+      . Strings.nonEmptyLangRepresentative
+      . binderNameLanguage
 
 scopedIdentifierBranches
   :: ScopedDependentDeclaration
   -> [NonEmpty (StringTemplateInterpolation Expression)]
-scopedIdentifierBranches = identifierExpressionBranches
-  . dependentDeclarationBindingHead
-  . scopedDeclarationBinding
-
-scopedDependentDeclarationImplementation
-  :: ScopedDependentDeclaration
-  -> DependentDeclarationImplementation
-scopedDependentDeclarationImplementation = dependentDeclarationBindingImplementation
-  . scopedDeclarationBinding
+scopedIdentifierBranches scoped = case scopedDeclarationBinding scoped of
+  SourceDeclarationBinding entry ->
+    foldBlockEntry (\headExpr _ _ -> identifierExpressionBranches headExpr) entry
+  EvaluatedDeclarationBinding headExpr _ _ -> identifierExpressionBranches headExpr
+  BoundParameterBinding (Just headExpr) _ _ -> identifierExpressionBranches headExpr
+  BoundParameterBinding Nothing binder _ ->
+    [TemplateLiteral (Strings.nonEmptyLangRepresentative (binderNameLanguage binder)) :| []]
+  BoundSyntaxBinding (Just headExpr) _ _ _ -> identifierExpressionBranches headExpr
+  BoundSyntaxBinding Nothing binder _ _ ->
+    [TemplateLiteral (Strings.nonEmptyLangRepresentative (binderNameLanguage binder)) :| []]
+  ContextualDeclarationBinding role target _ ->
+    maybe [] (\ne -> [TemplateLiteral ne :| []])
+      (Strings.nonEmptyFromText (contextualTargetName role target))
+  CapturePlaceholderBinding headExpr -> identifierExpressionBranches headExpr
 
 scopedDependentDeclarationEvaluatedImplementation
   :: ScopedDependentDeclaration
   -> Maybe EvaluatedDependentDeclarationImplementation
-scopedDependentDeclarationEvaluatedImplementation scoped = case
-    scopedDependentDeclarationImplementation scoped of
-  EvaluatedDependentDeclarationImplementation evaluated -> Just evaluated
-  BoundEvaluatedValue _ value -> Just (InterpretedDependentDeclarationValue value)
-  ContextualBinding {} -> Nothing
-  SourceDependentDeclarationImplementation _ -> Nothing
-  DeclarationCaptureParameter -> Nothing
-  BoundDeclarationSyntax {} -> Nothing
+scopedDependentDeclarationEvaluatedImplementation scoped = case scopedDeclarationBinding scoped of
+  EvaluatedDeclarationBinding _ _ evaluated -> Just evaluated
+  BoundParameterBinding _ _ value -> Just (InterpretedDependentDeclarationValue value)
+  ContextualDeclarationBinding {} -> Nothing
+  SourceDeclarationBinding {} -> Nothing
+  CapturePlaceholderBinding {} -> Nothing
+  BoundSyntaxBinding {} -> Nothing
 
 -- | Single-authority declaration modifier policies consumed across admission,
 -- lookup, presentation, and closure analysis.
-declarationHasModifier :: DeclarationModifier -> ScopedDependentDeclaration -> Bool
-declarationHasModifier modifier =
-  elem modifier . dependentDeclarationBindingModifiers . scopedDeclarationBinding
+declarationRole :: ScopedDependentDeclaration -> DeclarationRole
+declarationRole scoped = case scopedDeclarationBinding scoped of
+  SourceDeclarationBinding entry -> foldBlockEntry (\_ mods _ -> declRole mods) entry
+  EvaluatedDeclarationBinding _ mods _ -> declRole mods
+  _ -> ValueDeclaration
 
 declarationParticipatesInPairwiseAdmission :: ScopedDependentDeclaration -> Bool
-declarationParticipatesInPairwiseAdmission = not . declarationHasModifier DeclarationRule
+declarationParticipatesInPairwiseAdmission = (== ValueDeclaration) . declarationRole
 
 declarationIsShadowProtected :: ScopedDependentDeclaration -> Bool
-declarationIsShadowProtected = declarationHasModifier DeclarationDef
+declarationIsShadowProtected scoped = case scopedDeclarationBinding scoped of
+  SourceDeclarationBinding entry -> foldBlockEntry (\_ mods _ -> isProtected (declProtection mods)) entry
+  EvaluatedDeclarationBinding _ mods _ -> isProtected (declProtection mods)
+  _ -> False
+  where
+    isProtected (ProtectedDeclaration _) = True
+    isProtected UnprotectedDeclaration = False
 
 declarationIsCanonicalValue :: ScopedDependentDeclaration -> Bool
 declarationIsCanonicalValue scoped
-  | declarationHasModifier DeclarationRule scoped = False
-  | otherwise = case scopedDependentDeclarationImplementation scoped of
-      SourceDependentDeclarationImplementation _ -> True
-      EvaluatedDependentDeclarationImplementation
-          (InterpretedDependentDeclarationValue _) -> True
-      EvaluatedDependentDeclarationImplementation
-          (NativeDependentDeclarationHook _) -> False
-      BoundEvaluatedValue {} -> False
-      ContextualBinding {} -> False
-      DeclarationCaptureParameter -> False
-      BoundDeclarationSyntax {} -> False
+  | declarationRole scoped == SyntaxRuleDeclaration = False
+  | otherwise = case scopedDeclarationBinding scoped of
+      SourceDeclarationBinding {} -> True
+      EvaluatedDeclarationBinding _ _ (InterpretedDependentDeclarationValue _) -> True
+      EvaluatedDeclarationBinding _ _ (NativeDependentDeclarationHook _) -> False
+      BoundParameterBinding {} -> False
+      ContextualDeclarationBinding {} -> False
+      CapturePlaceholderBinding {} -> False
+      BoundSyntaxBinding {} -> False
 
 declarationVisibleToDynamicLookup :: ScopedDependentDeclaration -> Bool
-declarationVisibleToDynamicLookup = not . declarationHasModifier DeclarationRule
+declarationVisibleToDynamicLookup = (== ValueDeclaration) . declarationRole
 
 contextualTargetName :: ContextualRole -> ContextualTarget -> String
 contextualTargetName role ContextualSurface = contextualSurfaceName role
@@ -435,10 +486,10 @@ declarationBranchSkeletonLang parts =
 -- on evaluating capture schemas ('BoundEvaluatedValue', 'BoundDeclarationSyntax',
 -- 'ContextualBinding').
 declarationStaticNameLang :: ScopedDependentDeclaration -> Maybe Strings.StringLang
-declarationStaticNameLang scoped = case scopedDependentDeclarationImplementation scoped of
-  BoundEvaluatedValue names _ -> Just (Strings.nonEmptyLangToLang names)
-  BoundDeclarationSyntax names _ _ -> Just (Strings.nonEmptyLangToLang names)
-  ContextualBinding role target _ ->
+declarationStaticNameLang scoped = case scopedDeclarationBinding scoped of
+  BoundParameterBinding _ binder _ -> Just (Strings.nonEmptyLangToLang (binderNameLanguage binder))
+  BoundSyntaxBinding _ binder _ _ -> Just (Strings.nonEmptyLangToLang (binderNameLanguage binder))
+  ContextualDeclarationBinding role target _ ->
     Just (maybe Strings.langEmpty Strings.langLiteral
       (Strings.nonEmptyFromText (contextualTargetName role target)))
   _ -> Nothing
@@ -460,13 +511,17 @@ identifierHeadAcceptsName candidate headExpression = any
   (identifierExpressionBranches headExpression)
 
 declarationAcceptsName :: Strings.NonEmptyDatraString -> ScopedDependentDeclaration -> Bool
-declarationAcceptsName candidate scoped = case scopedDependentDeclarationImplementation scoped of
-  BoundEvaluatedValue names _ -> decisionProved (Strings.nonEmptyLangMember names candidate)
-  BoundDeclarationSyntax names _ _ -> decisionProved (Strings.nonEmptyLangMember names candidate)
-  ContextualBinding role target _ ->
+declarationAcceptsName candidate scoped = case scopedDeclarationBinding scoped of
+  BoundParameterBinding _ binder _ ->
+    decisionProved (Strings.nonEmptyLangMember (binderNameLanguage binder) candidate)
+  BoundSyntaxBinding _ binder _ _ ->
+    decisionProved (Strings.nonEmptyLangMember (binderNameLanguage binder) candidate)
+  ContextualDeclarationBinding role target _ ->
     Strings.nonEmptyStringToText candidate == contextualTargetName role target
-  _ -> identifierHeadAcceptsName candidate
-    (dependentDeclarationBindingHead (scopedDeclarationBinding scoped))
+  SourceDeclarationBinding entry ->
+    foldBlockEntry (\headExpr _ _ -> identifierHeadAcceptsName candidate headExpr) entry
+  EvaluatedDeclarationBinding headExpr _ _ -> identifierHeadAcceptsName candidate headExpr
+  CapturePlaceholderBinding headExpr -> identifierHeadAcceptsName candidate headExpr
 
 -- | Single visibility rule across direct lookup, @~@ lookup, syntax capture,
 -- and canonical presentation: local layers expose all names (including local
@@ -492,45 +547,59 @@ scopeHasDeclarationName name = not . null . scopeVisibleDeclarationCandidates na
 scopeHasForwardedSyntax :: String -> Scope -> Bool
 scopeHasForwardedSyntax name = any isForwarded . scopeVisibleDeclarationCandidates name
   where
-    isForwarded candidate = case scopedDependentDeclarationImplementation candidate of
-      BoundDeclarationSyntax {} -> True
+    isForwarded candidate = case scopedDeclarationBinding candidate of
+      BoundSyntaxBinding {} -> True
       _ -> False
 
-sourceDependentDeclarationBinding
-  :: DependentDeclaration Expression
+blockEntryBinding :: BlockEntry Expression -> DependentDeclarationBinding
+blockEntryBinding = SourceDeclarationBinding
+
+evaluatedDeclarationBinding
+  :: Expression
+  -> InterpretedValue
   -> DependentDeclarationBinding
-sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
-  { dependentDeclarationBindingHead = dependentDeclarationHead declaration
-  , dependentDeclarationBindingModifiers =
-      dependentDeclarationModifierApplications declaration
-  , dependentDeclarationBindingImplementation =
-      SourceDependentDeclarationImplementation
-        (maybe (AtlasMap []) id (dependentDeclarationValue declaration))
-  }
+evaluatedDeclarationBinding headExpr value =
+  EvaluatedDeclarationBinding headExpr defaultBlockModifiers
+    (InterpretedDependentDeclarationValue value)
+
+evaluatedRuleHookBinding
+  :: Expression
+  -> NativeDeclarationHook
+  -> DependentDeclarationBinding
+evaluatedRuleHookBinding headExpr hook =
+  EvaluatedDeclarationBinding headExpr
+    (defaultBlockModifiers { declRole = SyntaxRuleDeclaration })
+    (NativeDependentDeclarationHook hook)
+
+capturePlaceholderBinding :: Expression -> DependentDeclarationBinding
+capturePlaceholderBinding = CapturePlaceholderBinding
+
+isCapturePlaceholderDeclaration :: ScopedDependentDeclaration -> Bool
+isCapturePlaceholderDeclaration scoped = case scopedDeclarationBinding scoped of
+  CapturePlaceholderBinding {} -> True
+  _ -> False
+
+provisionalScopedDeclaration
+  :: DeclarationOccurrence
+  -> DependentDeclaration Expression
+  -> Maybe ScopedDependentDeclaration
+provisionalScopedDeclaration occ decl = case admitBlockDeclaration decl of
+  AdmittedBlockEntry entry ->
+    Just (ScopedDependentDeclaration occ (isolatedScopeAt rootEvaluationIdentity) (SourceDeclarationBinding entry))
+  _ -> Nothing
 
 bindBinderName
   :: Expression
   -> BinderName
   -> InterpretedValue
   -> DependentDeclarationBinding
-bindBinderName writtenHead binderName value = DependentDeclarationBinding
-  { dependentDeclarationBindingHead = writtenHead
-  , dependentDeclarationBindingModifiers = []
-  , dependentDeclarationBindingImplementation =
-      BoundEvaluatedValue (binderNameLanguage binderName) value
-  }
-
-binderRepresentativeHead :: BinderName -> Expression
-binderRepresentativeHead binderName =
-  literalIdentifierExpression
-    (SimpleIdentifierString (Strings.nonEmptyLangRepresentative (binderNameLanguage binderName)))
+bindBinderName writtenHead = BoundParameterBinding (Just writtenHead)
 
 bindParameterSlot
   :: BinderName
   -> InterpretedValue
   -> DependentDeclarationBinding
-bindParameterSlot binderName =
-  bindBinderName (binderRepresentativeHead binderName) binderName
+bindParameterSlot = BoundParameterBinding Nothing
 
 bindSyntaxSlot
   :: Maybe Expression
@@ -538,13 +607,7 @@ bindSyntaxSlot
   -> Scope
   -> Expression
   -> DependentDeclarationBinding
-bindSyntaxSlot writtenHead binderName origin expressionValue = DependentDeclarationBinding
-  { dependentDeclarationBindingHead =
-      maybe (binderRepresentativeHead binderName) id writtenHead
-  , dependentDeclarationBindingModifiers = []
-  , dependentDeclarationBindingImplementation =
-      BoundDeclarationSyntax (binderNameLanguage binderName) origin expressionValue
-  }
+bindSyntaxSlot = BoundSyntaxBinding
 
 extendDependentDeclarationsWithMembers
   :: [DependentDeclarationBinding]

@@ -29,16 +29,13 @@ module DatraLanguage.AST
   , addDeclarationModifiers
   , stripOuterDeclarationModifier
   , unmodifiedDeclaration
-  , dependentDeclarationAnnotation
   , dependentDeclarationValue
   , dependentDeclarationIsLet
   , dependentDeclarationIsDefinition
   , dependentDeclarationIsRule
   , canonicalDeclarationModifierApplications
-  , dependentDeclarationIsValid
   , traverseDependentDeclaration
   , traverseDependentDeclarationBody
-  , mapDependentDeclaration
   , BranchIndexTag
   , BranchIndex
   , ProviderDepthTag
@@ -142,12 +139,6 @@ unmodifiedDeclaration declaration
       Just (dependentDeclarationHead declaration, dependentDeclarationBody declaration)
   | otherwise = Nothing
 
-dependentDeclarationAnnotation :: DependentDeclaration expr -> Maybe expr
-dependentDeclarationAnnotation declaration = case dependentDeclarationBody declaration of
-  DeclaredType annotation -> Just annotation
-  DeclaredValue _ -> Nothing
-  DeclaredTypedValue annotation _ -> Just annotation
-
 dependentDeclarationValue :: DependentDeclaration expr -> Maybe expr
 dependentDeclarationValue declaration = case dependentDeclarationBody declaration of
   DeclaredType _ -> Nothing
@@ -192,23 +183,11 @@ traverseDependentDeclarationBody visitAnnotation visitImplementation body = case
   DeclaredTypedValue annotation implementation ->
     DeclaredTypedValue <$> visitAnnotation annotation <*> visitImplementation implementation
 
-mapDependentDeclaration
-  :: (left -> right)
-  -> DependentDeclaration left
-  -> DependentDeclaration right
-mapDependentDeclaration = fmap
-
 canonicalDeclarationModifierApplications
   :: [DeclarationModifier]
   -> [DeclarationModifier]
 canonicalDeclarationModifierApplications applications = filter (`elem` applications)
   [DeclarationRule, DeclarationDef, DeclarationLet]
-
-dependentDeclarationIsValid :: DependentDeclaration expr -> Bool
-dependentDeclarationIsValid declaration =
-  applications == canonicalDeclarationModifierApplications applications
-  where
-    applications = dependentDeclarationModifierApplications declaration
 
 traverseDeclarationBranchReference
   :: Applicative f
@@ -542,13 +521,7 @@ traverseExpressionWith selection visit expression = case expression of
   DeclarationBranchApplication reference captures ->
     DeclarationBranchApplication <$> branchReference reference <*> traverse visit captures
   DeclarationExpression declaration ->
-    DeclarationExpression
-      <$> ((\headExpr body -> declaration
-            { dependentDeclarationHead = headExpr
-            , dependentDeclarationBody = body
-            })
-            <$> visitIdentifierHead (dependentDeclarationHead declaration)
-            <*> traverseDependentDeclarationBody visit visit (dependentDeclarationBody declaration))
+    DeclarationExpression <$> traverseDependentDeclaration visitIdentifierHead visit visit declaration
   Lookup operand -> Lookup <$> visit operand
   Multiplication a b -> Multiplication <$> visit a <*> visit b
   Exponentiation a b -> Exponentiation <$> visit a <*> visit b

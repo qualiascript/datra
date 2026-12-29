@@ -29,30 +29,22 @@ import DatraTypes
   , requireDisjointNameOverlap
   )
 import DatraTypes.Evaluation (Interpreter)
-import DatraTypes.Scope (ScopedDependentDeclaration)
+import DatraTypes.Scope (DeclarationRole (..), ScopedDependentDeclaration)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentDeclarationBranchWith)
 import Evaluation.Expression.Template (requireNameWitness)
 import Evaluation.Scope
   ( declarationBranchSkeletonLang
-  , declarationParticipatesInPairwiseAdmission
+  , declarationRole
   , scopedIdentifierBranches
   )
 import StringInterpolation (CaptureSlot)
-
--- | Whether a declaration participates in frame-wide pairwise string-name
--- disjointness (ordinary declarations) or skips pairwise stringification at
--- admission time while enforcing concrete lookup collisions (@rule@).
-data DeclarationAdmissionKind
-  = OrdinaryDeclarationAdmission
-  | RuleDeclarationAdmission
-  deriving (Eq, Show)
 
 -- | Written alternatives and the evidence available when their lexical
 -- schemas are demanded. The skeleton can exclude a match without evaluating
 -- either the schema or the declaration implementation.
 data DeclarationNameAlternatives
-  = DeclarationNameAlternatives DeclarationAdmissionKind [DeclarationNameAlternative]
+  = DeclarationNameAlternatives DeclarationRole [DeclarationNameAlternative]
 
 data DeclarationNameAlternative = DeclarationNameAlternative
   { writtenNameAlternative :: Expression
@@ -64,18 +56,13 @@ data DeclarationNameAlternative = DeclarationNameAlternative
       -> Either InterpretingError (Decision [InterpretedValue])
   }
 
-declarationAdmissionKindFor :: ScopedDependentDeclaration -> DeclarationAdmissionKind
-declarationAdmissionKindFor scoped
-  | declarationParticipatesInPairwiseAdmission scoped = OrdinaryDeclarationAdmission
-  | otherwise = RuleDeclarationAdmission
-
 declarationNameAlternatives
-  :: DeclarationAdmissionKind
+  :: DeclarationRole
   -> (CaptureSlot -> Interpreter)
   -> [NonEmpty (StringTemplateInterpolation Expression)]
   -> DeclarationNameAlternatives
-declarationNameAlternatives kind evaluate =
-  DeclarationNameAlternatives kind . map alternative
+declarationNameAlternatives role evaluate =
+  DeclarationNameAlternatives role . map alternative
   where
     alternative parts =
       let partList = NonEmpty.toList parts
@@ -104,7 +91,7 @@ declarationNameAlternativesFor
   -> DeclarationNameAlternatives
 declarationNameAlternativesFor evaluate declaration =
   declarationNameAlternatives
-    (declarationAdmissionKindFor declaration)
+    (declarationRole declaration)
     (evaluate declaration)
     (scopedIdentifierBranches declaration)
 
@@ -118,7 +105,7 @@ proveDeclarationNames evaluate declarations =
   requireDisjointAlternatives
     [ declarationNameAlternativesFor evaluate declaration
     | declaration <- declarations
-    , declarationAdmissionKindFor declaration == OrdinaryDeclarationAdmission
+    , declarationRole declaration == ValueDeclaration
     ]
 
 -- | Build lazy per-branch name evidence bound to a finalized declaration.
@@ -135,14 +122,14 @@ admitSingleDeclaration
   -> ScopedDependentDeclaration
   -> Either InterpretingError DeclarationNameEvidence
 admitSingleDeclaration evaluate declaration = do
-  let kind = declarationAdmissionKindFor declaration
+  let role = declarationRole declaration
       alternatives = declarationNameAlternatives
-        kind
+        role
         evaluate
         (scopedIdentifierBranches declaration)
-  case kind of
-    OrdinaryDeclarationAdmission -> requireDisjointAlternatives [alternatives]
-    RuleDeclarationAdmission -> Right ()
+  case role of
+    ValueDeclaration -> requireDisjointAlternatives [alternatives]
+    SyntaxRuleDeclaration -> Right ()
   pure (admittedDeclarationNameEvidence alternatives)
 
 admittedDeclarationNameEvidence :: DeclarationNameAlternatives -> DeclarationNameEvidence
@@ -221,10 +208,10 @@ selectAdmittedDeclarationName (DeclarationNameAlternatives kind branches) key =
                 overlap firstWritten (writtenNameAlternative alternative)
               (RuleDeclarationAdmission, Nothing, Just earlierWritten) ->
                 overlap earlierWritten (writtenNameAlternative alternative)
-              (OrdinaryDeclarationAdmission, Nothing, _) -> do
+              (ValueDeclaration, Nothing, _) -> do
                 branch <- preparedNameBranch alternative
                 pure (Just (DeclarationSourceWitness branchSlot branch values))
-              (RuleDeclarationAdmission, Nothing, Nothing) -> do
+              (SyntaxRuleDeclaration, Nothing, Nothing) -> do
                 branch <- preparedNameBranch alternative
                 let witness = DeclarationSourceWitness branchSlot branch values
                 recover candidate (Just (witness, writtenNameAlternative alternative)) undecidable remaining

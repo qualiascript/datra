@@ -43,7 +43,8 @@ import Data.Map.Lazy (Map)
 import Data.Map.Lazy qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
-import DatraLanguage.AST (DependentDeclaration, Expression)
+import DatraLanguage.AST (Expression)
+import DatraLanguage.DependentDeclaration (BlockEntry)
 import DatraTypes
   ( EvaluationIdentity, InterpretedValue, InterpretingError, PreparedDependentSlot )
 import DatraTypes.Scope
@@ -62,14 +63,14 @@ data EvalCapabilities = EvalCapabilities
   { capEvalExpression :: Expression -> EvalM InterpretedValue
   , capAdmitBlockFrame
       :: Scope
-      -> [DependentDeclaration Expression]
+      -> [BlockEntry Expression]
       -> EvalM (DeclarationGroup, Scope)
   , capInstallBlockThis :: DeclarationGroup -> Scope -> EvalM Scope
   }
 
 makeEvalCapabilities
   :: (Expression -> EvalM InterpretedValue)
-  -> (Scope -> [DependentDeclaration Expression] -> EvalM (DeclarationGroup, Scope))
+  -> (Scope -> [BlockEntry Expression] -> EvalM (DeclarationGroup, Scope))
   -> (DeclarationGroup -> Scope -> EvalM Scope)
   -> EvalCapabilities
 makeEvalCapabilities = EvalCapabilities
@@ -150,7 +151,7 @@ evalPreservingOwner expr = do
 
 admitBlockFrameM
   :: Scope
-  -> [DependentDeclaration Expression]
+  -> [BlockEntry Expression]
   -> EvalM (DeclarationGroup, Scope)
 admitBlockFrameM base decls = do
   caps <- EvalM (asks evalCaps)

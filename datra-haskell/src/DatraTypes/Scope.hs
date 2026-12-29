@@ -1,16 +1,27 @@
--- | Opaque public scope facade. Raw 'Scope', 'DeclarationGroup', and
--- 'DependentDeclarationLayer' constructors stay in 'DatraTypes.Scope.Internal'
+-- | Opaque public scope facade. Raw 'Scope', 'DeclarationGroup',
+-- 'DependentDeclarationLayer', 'DependentDeclarationBinding', and
+-- 'ScopedDependentDeclaration' constructors stay in 'DatraTypes.Scope.Internal'
 -- so non-scope modules cannot accidentally mutate scope fields, forge admitted
--- groups, or construct ad hoc import layers.
+-- groups, or construct ad hoc bindings/layers.
 module DatraTypes.Scope
   ( Scope
   , scopeActivation
   , ContextualTarget (..)
   , ContextualChain
-  , DependentDeclarationImplementation (..)
-  , DependentDeclarationBinding (..)
+  , DeclarationVisibility (..)
+  , DeclarationRole (..)
+  , ShadowingProtection (..)
+  , BlockDeclarationModifiers (..)
+  , defaultBlockModifiers
+  , blockModifiersToList
+  , BlockEntry
+  , blockEntryIsBlockWide
+  , valueBlockEntry
+  , foldBlockEntry
+  , DependentDeclarationBinding
   , DeclarationOccurrence
-  , ScopedDependentDeclaration (..)
+  , ScopedDependentDeclaration
+  , scopedDeclarationOccurrence
   , ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationBranchDeclaration
@@ -22,6 +33,18 @@ module DatraTypes.Scope
   , declarationGroupEntries
   ) where
 
+import DatraLanguage.DependentDeclaration
+  ( BlockDeclarationModifiers (..)
+  , BlockEntry
+  , DeclarationRole (..)
+  , DeclarationVisibility (..)
+  , ShadowingProtection (..)
+  , blockEntryIsBlockWide
+  , blockModifiersToList
+  , defaultBlockModifiers
+  , foldBlockEntry
+  , valueBlockEntry
+  )
 import DatraTypes.Scope.Internal
   ( ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
@@ -34,10 +57,10 @@ import Evaluation.Value
   , scopeActivation
   , ContextualTarget (..)
   , ContextualChain
-  , DependentDeclarationImplementation (..)
-  , DependentDeclarationBinding (..)
+  , DependentDeclarationBinding
   , DeclarationOccurrence
-  , ScopedDependentDeclaration (..)
+  , ScopedDependentDeclaration
+  , scopedDeclarationOccurrence
   , OpenedDeclarationProvider (..)
   , DeclarationGroup
   , declarationGroupMembers

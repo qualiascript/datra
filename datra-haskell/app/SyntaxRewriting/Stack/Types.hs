@@ -118,7 +118,13 @@ fillRewriteHoles (HoleDone result) = result
 fillRewriteHoles (HoleMore arg rest) = fillRewriteHoles rest arg
 
 newtype CollectHoles r = CollectHoles { runCollectHoles :: RewriteHoles r Expression }
-  deriving (Functor)
+
+mapHoleResult :: (a -> b) -> RewriteHoles a e -> RewriteHoles b e
+mapHoleResult fn (HoleDone v) = HoleDone (fn v)
+mapHoleResult fn (HoleMore e rest) = HoleMore e (mapHoleResult (fn .) rest)
+
+instance Functor CollectHoles where
+  fmap fn (CollectHoles holes) = CollectHoles (mapHoleResult fn holes)
 
 instance Applicative CollectHoles where
   pure = CollectHoles . HoleDone
@@ -127,10 +133,6 @@ instance Applicative CollectHoles where
       apHoles :: RewriteHoles (a -> b) e -> RewriteHoles a e -> RewriteHoles b e
       apHoles (HoleDone fn) holes = mapHoleResult fn holes
       apHoles (HoleMore e rest) holes = HoleMore e (apHoles (mapHoleResult flip rest) holes)
-
-      mapHoleResult :: (a -> b) -> RewriteHoles a e -> RewriteHoles b e
-      mapHoleResult fn (HoleDone v) = HoleDone (fn v)
-      mapHoleResult fn (HoleMore e rest) = HoleMore e (mapHoleResult (fn .) rest)
 
 collectRewriteHoles :: Expression -> RewriteHoles Expression Expression
 collectRewriteHoles =

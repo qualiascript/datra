@@ -12,8 +12,8 @@ module SyntaxRewriting.Observe
   , observeOutcome
   , tryOpenFinalizedIsolatedSource
   , tryOpenFinalizedProviderGroup
+  , classifyScopeOpenObservation
   , openFinalizedIsolatedSource
-  , openFinalizedProviderGroup
   , finalizeOrdinary
   , finalizeOrdinaryWith
   ) where
@@ -383,16 +383,20 @@ tryOpenFinalizedProviderGroup evaluate environment outcome =
       Just group -> SemanticProved (declarationGroupScope group)
       Nothing -> SemanticRefuted (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
-requireScopeOpenObservation
+-- | Classify a 'SemanticObservationOf Scope' into either a hard
+-- 'SyntaxRewriteFailure', a suspendable 'MissingDeclaration', or the opened
+-- 'Scope'. Single authority shared by 'openFinalizedIsolatedSource' and
+-- 'SyntaxRewriting.Stack.Machine.openScopeTarget'.
+classifyScopeOpenObservation
   :: RewriteOutcome
   -> SemanticObservationOf Scope
-  -> Either SyntaxRewriteFailure Scope
-requireScopeOpenObservation outcome obs = case obs of
+  -> Either (Either MissingDeclaration SyntaxRewriteFailure) Scope
+classifyScopeOpenObservation outcome obs = case obs of
   SemanticProved scope -> Right scope
-  SemanticRefuted err -> Left (ScopedSourceOpenFailed source err)
-  SemanticPublicationBlocked missing ->
-    Left (ScopedSourceOpenFailed source (missingDeclarationError missing))
-  _ -> Left (ScopedSourceOpenFailed source (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+  SemanticPublicationBlocked missing -> Left (Left missing)
+  SemanticRefuted err -> Left (Right (ScopedSourceOpenFailed source err))
+  _ -> Left (Right (ScopedSourceOpenFailed source
+    (FunctionEvaluationFailed NoApplicableFunctionAlternative)))
   where
     source = outcomeExpression outcome
 
@@ -403,17 +407,11 @@ openFinalizedIsolatedSource
   -> RewriteOutcome
   -> Either SyntaxRewriteFailure Scope
 openFinalizedIsolatedSource evaluate environment outcome =
-  requireScopeOpenObservation outcome (tryOpenFinalizedIsolatedSource evaluate environment outcome)
-
--- | Syntax-only provider opening for @provider@(body)@, requiring a lexical
--- 'DeclarationGroup'.
-openFinalizedProviderGroup
-  :: SyntaxEvaluator
-  -> Scope
-  -> RewriteOutcome
-  -> Either SyntaxRewriteFailure Scope
-openFinalizedProviderGroup evaluate environment outcome =
-  requireScopeOpenObservation outcome (tryOpenFinalizedProviderGroup evaluate environment outcome)
+  case classifyScopeOpenObservation outcome (tryOpenFinalizedIsolatedSource evaluate environment outcome) of
+    Right scope -> Right scope
+    Left (Right failure) -> Left failure
+    Left (Left missing) ->
+      Left (ScopedSourceOpenFailed (outcomeExpression outcome) (missingDeclarationError missing))
 
 finalizeOrdinary :: Expression -> Either SyntaxRewriteFailure RewriteOutcome
 finalizeOrdinary = finalizeOrdinaryWith NoDeclarations NoSelection

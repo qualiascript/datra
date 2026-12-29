@@ -347,14 +347,12 @@ eitherExpressionWithOperator eitherOperator operand =
       ]
     ]
 
+rangeOr :: Parser Expression -> Parser Expression
+rangeOr fallback = try prefixRange <|> try explicitRange <|> fallback
+
 mapExpression :: Parser Expression
 mapExpression =
-  makeExprParser
-    ( try prefixRange
-        <|> try explicitRange
-        <|> declarationPhrase
-    )
-    mapOperatorTable
+  makeExprParser (rangeOr declarationPhrase) mapOperatorTable
 
 -- A literal-expression operator introduces a direct non-bare name, while
 -- parentheses retain the existing syntax boundary and therefore evaluate the
@@ -420,9 +418,7 @@ declarationBodySuffix = choice
 -- nested unparenthesized declarations, @+@/@-@, @->@, @,@, @~>@, or @|@.
 tightAnnotationExpression :: Parser Expression
 tightAnnotationExpression =
-  try prefixRange
-    <|> try explicitRange
-    <|> makeExprParser plainPhrase tightArithmeticOperatorTable
+  rangeOr (makeExprParser plainPhrase tightArithmeticOperatorTable)
 
 -- The value following @:=@ admits full arithmetic, ranges, function arrows,
 -- a trailing declaration phrase, and unparenthesized federations except where
@@ -433,9 +429,7 @@ assignedValueExpression =
 
 assignedRangeExpression :: Parser Expression
 assignedRangeExpression =
-  try prefixRange
-    <|> try explicitRange
-    <|> makeExprParser declarationPhrase arithmeticOperatorTable
+  rangeOr (makeExprParser declarationPhrase arithmeticOperatorTable)
 
 -- Assignment has lower precedence than federation, except that a following
 -- identifier declaration starts the next federation member. Thus

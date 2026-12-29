@@ -16,16 +16,16 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( DeclarationModifier
-  , DependentDeclaration (..)
   , Expression
   , SimpleIdentifierString (..)
   , attachedFunctionSignature
-  , dependentDeclarationValue
+  , stripOuterDeclarationModifier
+  , unmodifiedDeclaration
   )
 import DatraLanguage.DependentDeclaration
-  ( BlockDeclarationValidation (..)
+  ( BlockAdmission (..)
+  , admitBlockDeclaration
   , dependentDeclaration
-  , validateBlockDeclaration
   )
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (..))
 import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
@@ -56,7 +56,7 @@ import Evaluation.Scope
   ( identifierHeadAcceptsName
   , resolveLocalDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
-  , scopedDependentDeclarationValue
+  , scopedDependentDeclarationImpl
   )
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
@@ -91,13 +91,13 @@ declarationEffectsForOutcome occurrence outcome =
   case recognizedDeclaration of
     Nothing -> []
     Just (declaration, observedValue) ->
-      case validateBlockDeclaration declaration of
-        ValidBlockDeclaration -> [DeclarationPublished (DeclarationPublication occurrence declaration)]
-        BlockDeclarationInvalidModifiers writtenModifiers canonicalModifiers ->
+      case admitBlockDeclaration declaration of
+        AdmittedBlockEntry entry -> [DeclarationPublished (DeclarationPublication occurrence entry)]
+        InvalidBlockEntryModifiers writtenModifiers canonicalModifiers ->
           let (writtenDisplay, canonicalDisplay) =
                 modifierPresentations observedValue writtenModifiers canonicalModifiers
           in [DeclarationInvalidModifiers writtenDisplay canonicalDisplay]
-        BlockDeclarationNotAdmitted -> []
+        RejectedBlockEntry -> []
   where
     recognizedDeclaration =
       case dependentDeclaration (outcomeExpression outcome) of
@@ -125,19 +125,16 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
     selectPresentation = either (const Nothing) Just . selectValuePresentation
     unwindModifierWitnesses [] value = do
       baseDeclaration <- interpretedDeclarationExpression value
-      if null (dependentDeclarationModifierApplications baseDeclaration)
-        then Just ([], value)
-        else Nothing
+      _ <- unmodifiedDeclaration baseDeclaration
+      pure ([], value)
     unwindModifierWitnesses (modifier : remainingModifiers) value = do
+      outerDeclaration <- interpretedDeclarationExpression value
+      _ <- stripOuterDeclarationModifier modifier outerDeclaration
       witness <- interpretedCanonicalValueWitness value
       case canonicalWitnessSource witness of
         DeclarationSourceWitness _ branch [innerValue] -> do
-          innerDeclaration <- interpretedDeclarationExpression innerValue
-          if reverse (dependentDeclarationModifierApplications innerDeclaration) == remainingModifiers
-            then do
-              (restBranches, baseValue) <- unwindModifierWitnesses remainingModifiers innerValue
-              pure ((modifier, branch) : restBranches, baseValue)
-            else Nothing
+          (restBranches, baseValue) <- unwindModifierWitnesses remainingModifiers innerValue
+          pure ((modifier, branch) : restBranches, baseValue)
         _ -> Nothing
 
     foldCanonicalPresentation branchesByModifier baseValue modifiers = do
@@ -258,7 +255,7 @@ admitRewrittenDeclarations evaluate environment tiedDeclarations effects =
     -- Attribute a publication failure only when the selected source branch
     -- declares a declaration-to-declaration contract in its lexical scope.
     expectsDeclarationResult branch = case
-        scopedDependentDeclarationValue owner >>= dependentDeclarationValue >>= attachedFunctionSignature of
+        scopedDependentDeclarationImpl owner >>= attachedFunctionSignature of
       Just (domain, codomain) -> isDeclarationType zeroSlot domain && isDeclarationType (nextSlot zeroSlot) codomain
       Nothing -> False
       where

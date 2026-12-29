@@ -176,7 +176,6 @@ library
         DatraTypes.Closure
         DatraTypes.DependentTypes
         DatraTypes.Evaluation
-        DatraTypes.Lookup
         DatraTypes.Module
         DatraTypes.Module.Source
         DatraTypes.Scope

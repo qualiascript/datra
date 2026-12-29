@@ -8,7 +8,20 @@ module DatraLanguage.DependentDeclaration
   , DependentDeclarationBody (..)
   , DependentDeclarationBranch
   , DeclarationModifier (..)
-  , BlockDeclarationValidation (..)
+  , DeclarationVisibility (..)
+  , DeclarationRole (..)
+  , ShadowingProtection (..)
+  , BlockDeclarationModifiers (..)
+  , defaultBlockModifiers
+  , blockModifiersToList
+  , BlockEntry
+  , blockEntryIsBlockWide
+  , valueBlockEntry
+  , foldBlockEntry
+  , traverseBlockEntry
+  , BlockAdmission (..)
+  , admitBlockDeclaration
+  , admitBlockExpression
   , declareType
   , declareValue
   , declareTypedValue
@@ -21,8 +34,6 @@ module DatraLanguage.DependentDeclaration
   , dependentDeclarationIsDefinition
   , dependentDeclarationIsRule
   , dependentDeclaration
-  , validateBlockDeclaration
-  , dependentDeclarationIsValidInBlock
   , dependentDeclarationBranches
   , dependentDeclarationHeadBranches
   , dependentDeclarationBranchHead
@@ -170,44 +181,143 @@ dependentDeclaration :: Expression -> Maybe (DependentDeclaration Expression)
 dependentDeclaration (DeclarationExpression semantic) = Just semantic
 dependentDeclaration _ = Nothing
 
--- | Result of validating a declaration at a block admission boundary.
-data BlockDeclarationValidation
-  = ValidBlockDeclaration
-  | BlockDeclarationInvalidModifiers ![DeclarationModifier] ![DeclarationModifier]
-  | BlockDeclarationNotAdmitted
+-- | Normalized block-level visibility of a validated declaration.
+data DeclarationVisibility
+  = SequentialDeclaration
+  | BlockWideLet
+  deriving (Eq, Ord, Show)
+
+-- | Normalized block-level semantic role of a validated declaration.
+data DeclarationRole
+  = ValueDeclaration
+  | SyntaxRuleDeclaration
+  deriving (Eq, Ord, Show)
+
+-- | Normalized @def@ shadowing protection. Only a @def@-protected declaration
+-- may carry a block-level type annotation.
+data ShadowingProtection annotation
+  = UnprotectedDeclaration
+  | ProtectedDeclaration (Maybe annotation)
+  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
+
+-- | Canonical normalized modifiers for a validated block declaration, making
+-- invalid modifier order/duplication and non-@def@ annotations unrepresentable.
+data BlockDeclarationModifiers annotation = BlockDeclarationModifiers
+  { declVisibility :: !DeclarationVisibility
+  , declRole :: !DeclarationRole
+  , declProtection :: !(ShadowingProtection annotation)
+  }
+  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
+
+defaultBlockModifiers :: BlockDeclarationModifiers annotation
+defaultBlockModifiers = BlockDeclarationModifiers
+  SequentialDeclaration
+  ValueDeclaration
+  UnprotectedDeclaration
+
+blockModifiersToList :: BlockDeclarationModifiers annotation -> [DeclarationModifier]
+blockModifiersToList mods =
+  [DeclarationRule | declRole mods == SyntaxRuleDeclaration]
+    <> [DeclarationDef | ProtectedDeclaration _ <- [declProtection mods]]
+    <> [DeclarationLet | declVisibility mods == BlockWideLet]
+
+-- | Opaque admitted block entry produced by 'admitBlockDeclaration' /
+-- 'admitBlockExpression'. Does not assume every future block entry is a
+-- declaration: structural consumers use 'blockEntryIsBlockWide',
+-- 'traverseBlockEntry', and 'Functor'/'Foldable'/'Traversable', while
+-- interpreter boundaries dispatch exhaustively via 'foldBlockEntry'.
+data BlockEntry expr
+  = BlockDeclarationEntry !expr !(BlockDeclarationModifiers expr) !expr
+  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
+
+-- | Whether a block entry is visible across the entire enclosing block frame
+-- (e.g. @let@ declarations) rather than only sequentially to later entries.
+blockEntryIsBlockWide :: BlockEntry expr -> Bool
+blockEntryIsBlockWide (BlockDeclarationEntry _ mods _) =
+  declVisibility mods == BlockWideLet
+
+-- | Total constructor for a plain unmodified value entry (@head := impl@),
+-- which is always block-admissible.
+valueBlockEntry :: expr -> expr -> BlockEntry expr
+valueBlockEntry headExpr = BlockDeclarationEntry headExpr defaultBlockModifiers
+
+-- | Total exhaustive eliminator over 'BlockEntry'.
+foldBlockEntry
+  :: (expr -> BlockDeclarationModifiers expr -> expr -> r)
+  -> BlockEntry expr
+  -> r
+foldBlockEntry onDeclaration (BlockDeclarationEntry headExpr mods impl) =
+  onDeclaration headExpr mods impl
+
+-- | Shape-preserving traversal over a 'BlockEntry', supplying each entry's
+-- head to derive the head and body child visitors without exposing
+-- declaration-specific fields.
+traverseBlockEntry
+  :: Applicative f
+  => (expr -> (expr -> f nextExpr, expr -> f nextExpr))
+  -> BlockEntry expr
+  -> f (BlockEntry nextExpr)
+traverseBlockEntry visitors (BlockDeclarationEntry headExpr mods impl) =
+  let (visitHead, visitBody) = visitors headExpr
+  in BlockDeclarationEntry
+       <$> visitHead headExpr
+       <*> traverse visitBody mods
+       <*> visitBody impl
+
+-- | Result of running the block-entry admission algorithm on a candidate.
+data BlockAdmission expr
+  = AdmittedBlockEntry !(BlockEntry expr)
+  | InvalidBlockEntryModifiers ![DeclarationModifier] ![DeclarationModifier]
+  | RejectedBlockEntry
   deriving (Eq, Show)
 
--- | Single block-admission validity authority: requires canonical modifier
--- order/uniqueness, a provided value ('DeclaredValue' or 'DeclaredTypedValue'),
--- and 'DeclarationDef' whenever a type annotation is present.
-validateBlockDeclaration
+-- | Single block-entry admission authority for a declaration: requires
+-- canonical modifier order/uniqueness, a provided value ('DeclaredValue' or
+-- 'DeclaredTypedValue'), and 'DeclarationDef' whenever a type annotation is
+-- present.
+admitBlockDeclaration
   :: DependentDeclaration expr
-  -> BlockDeclarationValidation
-validateBlockDeclaration declaration
+  -> BlockAdmission expr
+admitBlockDeclaration declaration
   | Just (written, canonical) <- invalidDependentDeclarationModifiers declaration =
-      BlockDeclarationInvalidModifiers written canonical
-  | otherwise = case dependentDeclarationBody declaration of
-      DeclaredValue _ -> ValidBlockDeclaration
-      DeclaredTypedValue _ _
-        | dependentDeclarationIsDefinition declaration -> ValidBlockDeclaration
-        | otherwise -> BlockDeclarationNotAdmitted
-      DeclaredType _ -> BlockDeclarationNotAdmitted
+      InvalidBlockEntryModifiers written canonical
+  | otherwise =
+      let headExpr = dependentDeclarationHead declaration
+          visibility = if dependentDeclarationIsLet declaration
+            then BlockWideLet
+            else SequentialDeclaration
+          role = if dependentDeclarationIsRule declaration
+            then SyntaxRuleDeclaration
+            else ValueDeclaration
+          protection ann = if dependentDeclarationIsDefinition declaration
+            then ProtectedDeclaration ann
+            else UnprotectedDeclaration
+      in case dependentDeclarationBody declaration of
+          DeclaredValue impl ->
+            AdmittedBlockEntry
+              (BlockDeclarationEntry headExpr (BlockDeclarationModifiers visibility role (protection Nothing)) impl)
+          DeclaredTypedValue ann impl
+            | dependentDeclarationIsDefinition declaration ->
+                AdmittedBlockEntry
+                  (BlockDeclarationEntry headExpr
+                    (BlockDeclarationModifiers visibility role (ProtectedDeclaration (Just ann)))
+                    impl)
+            | otherwise -> RejectedBlockEntry
+          DeclaredType _ -> RejectedBlockEntry
 
-dependentDeclarationIsValidInBlock :: DependentDeclaration expr -> Bool
-dependentDeclarationIsValidInBlock declaration =
-  validateBlockDeclaration declaration == ValidBlockDeclaration
+-- | Single block-entry admission authority for an arbitrary expression.
+admitBlockExpression :: Expression -> BlockAdmission Expression
+admitBlockExpression = maybe RejectedBlockEntry admitBlockDeclaration . dependentDeclaration
 
 invalidDependentDeclarationModifiers
   :: DependentDeclaration expr
   -> Maybe ([DeclarationModifier], [DeclarationModifier])
 invalidDependentDeclarationModifiers declaration
-  | dependentDeclarationIsValid declaration = Nothing
-  | otherwise = Just
-      ( reverse applications
-      , reverse (canonicalDeclarationModifierApplications applications)
-      )
+  | applications == canonical = Nothing
+  | otherwise = Just (reverse applications, reverse canonical)
   where
     applications = dependentDeclarationModifierApplications declaration
+    canonical = canonicalDeclarationModifierApplications applications
 
 dependentDeclarationCandidate :: Expression -> Bool
 dependentDeclarationCandidate = isJust . dependentDeclaration

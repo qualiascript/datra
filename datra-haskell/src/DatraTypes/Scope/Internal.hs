@@ -1,9 +1,12 @@
--- | Internal scope constructors restricted to the scope authority
--- ('Evaluation.Scope', 'Evaluation.Scope.Frame', and 'Evaluation.Scope.Lookup').
+-- | Internal scope and binding constructors restricted to the scope and
+-- declaration-evaluation authorities ('Evaluation.Scope*',
+-- 'Evaluation.Declaration*', and 'Evaluation.Inverse').
 module DatraTypes.Scope.Internal
   ( Scope (..)
   , ScopeHandoff (..)
   , DeclarationOccurrence (..)
+  , DependentDeclarationBinding (..)
+  , ScopedDependentDeclaration (..)
   , DeclarationLayerImportPolicy (..)
   , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)
@@ -23,11 +26,12 @@ import Evaluation.Value
   , ScopeHandoff (..)
   , DeclarationNameEvidence
   , DeclarationOccurrence (..)
+  , DependentDeclarationBinding (..)
+  , ScopedDependentDeclaration (..)
   , DeclarationLayerImportPolicy (..)
   , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)
   , DeclarationGroup (..)
-  , ScopedDependentDeclaration
   , layerDeclarationGroup
   , layerContent
   , layerIsLocal

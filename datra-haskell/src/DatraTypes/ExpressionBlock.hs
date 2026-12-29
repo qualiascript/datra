@@ -12,17 +12,16 @@ module DatraTypes.ExpressionBlock
   ) where
 
 import DatraLanguage.AST
-  ( DependentDeclaration
-  , Expression
-  , mapDependentDeclaration
+  ( Expression
   , normalizeExpression
   )
+import DatraLanguage.DependentDeclaration (BlockEntry)
 
 data ExpressionBlock = ExpressionBlock
   { expressionBlockCapturedDeclarations
-      :: [DependentDeclaration Expression]
+      :: [BlockEntry Expression]
   , expressionBlockBodyDeclarations
-      :: [DependentDeclaration Expression]
+      :: [BlockEntry Expression]
   , expressionBlockResultExpression :: Expression
   }
   deriving (Eq, Ord, Show)
@@ -31,12 +30,12 @@ data ExpressionBlock = ExpressionBlock
 -- deciding which declarations it captures are application-layer operations;
 -- normalization of those closed parts belongs to the value itself.
 makeExpressionBlock
-  :: [DependentDeclaration Expression]
-  -> [DependentDeclaration Expression]
+  :: [BlockEntry Expression]
+  -> [BlockEntry Expression]
   -> Expression
   -> ExpressionBlock
 makeExpressionBlock captured body result = ExpressionBlock
-  { expressionBlockCapturedDeclarations = map (mapDependentDeclaration normalizeExpression) captured
-  , expressionBlockBodyDeclarations = map (mapDependentDeclaration normalizeExpression) body
+  { expressionBlockCapturedDeclarations = map (fmap normalizeExpression) captured
+  , expressionBlockBodyDeclarations = map (fmap normalizeExpression) body
   , expressionBlockResultExpression = normalizeExpression result
   }

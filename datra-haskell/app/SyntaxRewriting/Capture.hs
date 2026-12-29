@@ -28,10 +28,12 @@ import StringInterpolation
   ( DeclarativeCapture (..), declarationCaptureHeads
   )
 import StringInterpolation.Matching (CaptureExtent (..))
-import DatraTypes.Scope
-  ( DependentDeclarationBinding (..), DependentDeclarationImplementation (..), Scope )
+import DatraTypes.Scope (Scope)
 import Evaluation.Scope
-  ( extendDependentDeclarations, scopedDependentDeclarationImplementation )
+  ( capturePlaceholderBinding
+  , extendDependentDeclarations
+  , isCapturePlaceholderDeclaration
+  )
 import Evaluation.Scope.Lookup (scopeNearestVisibleDeclaration)
 import SyntaxRewriting.Types (CapturePreparation (..))
 
@@ -91,19 +93,15 @@ prepareCapture scope extent kind expected captured
 bindDeclarationCaptureParameters
   :: Expression -> Scope -> Scope
 bindDeclarationCaptureParameters headExpression = extendDependentDeclarations
-  [ DependentDeclarationBinding headExpr [] DeclarationCaptureParameter
-  | headExpr <- declarationCaptureHeads headExpression
-  ]
+  (map capturePlaceholderBinding (declarationCaptureHeads headExpression))
 
 -- | Detect a capture placeholder in the rewrite environment. A nearer
 -- visible candidate shadows it for this structural observation.
 isDeclarationCaptureParameter :: Scope -> Expression -> Bool
 isDeclarationCaptureParameter scope expression = case expression of
   IdentifierReference (SimpleIdentifierString name) ->
-    case scopeNearestVisibleDeclaration (Strings.nonEmptyStringToText name) scope of
-      Just candidate
-        | DeclarationCaptureParameter <- scopedDependentDeclarationImplementation candidate -> True
-      _ -> False
+    maybe False isCapturePlaceholderDeclaration
+      (scopeNearestVisibleDeclaration (Strings.nonEmptyStringToText name) scope)
   _ -> False
 
 forwardsCapturePublications :: Maybe InterpretedValue -> Bool

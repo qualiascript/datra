@@ -17,16 +17,14 @@ import DatraLanguage.AST
   , literalIdentifierExpression
   )
 import DatraTypes
-import DatraTypes.Scope
-  ( DependentDeclarationBinding (..)
-  , DependentDeclarationImplementation (EvaluatedDependentDeclarationImplementation)
-  , Scope
-  )
+import DatraTypes.Scope (DependentDeclarationBinding, Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings )
 import Evaluation.Scope
-  ( extendDependentDeclarations
+  ( evaluatedDeclarationBinding
+  , evaluatedRuleHookBinding
+  , extendDependentDeclarations
   , isolatedScopeAt
   )
 
@@ -77,12 +75,7 @@ hostDeclarations = do
     ]
   pure
     ( members
-        <> [ DependentDeclarationBinding
-              doHeadExpr
-              [DeclarationRule]
-              (EvaluatedDependentDeclarationImplementation
-                (NativeDependentDeclarationHook ExpressionBlockDeclarationHook))
-           ]
+        <> [ evaluatedRuleHookBinding doHeadExpr ExpressionBlockDeclarationHook ]
     )
 
 hostIdentifier :: String -> Either InterpretingError SimpleIdentifierString
@@ -91,13 +84,7 @@ hostIdentifier = fmap SimpleIdentifierString . Strings.validateNonEmptyDatraStri
 canonicalMember :: String -> InterpretedValue -> Either InterpretingError DependentDeclarationBinding
 canonicalMember name value = do
   ident <- hostIdentifier name
-  pure DependentDeclarationBinding
-    { dependentDeclarationBindingHead = literalIdentifierExpression ident
-    , dependentDeclarationBindingModifiers = []
-    , dependentDeclarationBindingImplementation =
-        EvaluatedDependentDeclarationImplementation
-          (InterpretedDependentDeclarationValue value)
-    }
+  pure (evaluatedDeclarationBinding (literalIdentifierExpression ident) value)
 
 doHead :: Either InterpretingError Expression
 doHead = do

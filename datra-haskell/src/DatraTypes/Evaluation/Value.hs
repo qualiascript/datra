@@ -203,7 +203,6 @@ module Evaluation.Value
   , ScopeHandoff (..)
   , ContextualTarget (..)
   , ContextualChain
-  , DependentDeclarationImplementation (..)
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
@@ -340,6 +339,11 @@ import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.FunctionType (GenericBinderIndex)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.ContextualRole (ContextualRole)
+import DatraLanguage.DependentDeclaration
+  ( BlockDeclarationModifiers
+  , BlockEntry
+  , blockModifiersToList
+  )
 import DatraLanguage.SlotIndex (SlotIndex, slotOffset, zipExact)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
@@ -783,22 +787,12 @@ functionSyntaxEquivalent left right =
 evaluatedInputSemantics
   :: ScopedDependentDeclaration
   -> Maybe (Either NonEmptyStringLang Expression, [DeclarationModifier], ValueSemantics)
-evaluatedInputSemantics scoped = do
-  let binding = scopedDeclarationBinding scoped
-  case dependentDeclarationBindingImplementation binding of
-    EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
-      Just
-        ( Right (dependentDeclarationBindingHead binding)
-        , dependentDeclarationBindingModifiers binding
-        , interpretedSemantics value
-        )
-    BoundEvaluatedValue names value ->
-      Just
-        ( Left names
-        , dependentDeclarationBindingModifiers binding
-        , interpretedSemantics value
-        )
-    _ -> Nothing
+evaluatedInputSemantics scoped = case scopedDeclarationBinding scoped of
+  EvaluatedDeclarationBinding headExpr mods (InterpretedDependentDeclarationValue value) ->
+    Just (Right headExpr, blockModifiersToList mods, interpretedSemantics value)
+  BoundParameterBinding _ binder value ->
+    Just (Left (binderNameLanguage binder), [], interpretedSemantics value)
+  _ -> Nothing
 
 makeFunctionValue :: EvaluatedFunction -> InterpretedValue
 makeFunctionValue function = result
@@ -947,13 +941,13 @@ blockResultScope (SplitBlockScopes _ resultScope) = resultScope
 -- eagerly forcing structural closure collection.
 data EvaluatedExpressionBlockOrigin = EvaluatedExpressionBlockOrigin
   { blockOriginScopes :: !(BlockScopes Scope)
-  , blockOriginDeclarations :: [DependentDeclaration Expression]
+  , blockOriginDeclarations :: [BlockEntry Expression]
   , blockOriginResult :: Expression
   }
 
 makeExpressionBlockOrigin
   :: BlockScopes Scope
-  -> [DependentDeclaration Expression]
+  -> [BlockEntry Expression]
   -> Expression
   -> EvaluatedExpressionBlockOrigin
 makeExpressionBlockOrigin = EvaluatedExpressionBlockOrigin
@@ -1567,25 +1561,19 @@ data ContextualTarget
 -- | Non-empty enclosing chain of lazy contextual values (head = depth 0).
 type ContextualChain = NonEmpty (Either InterpretingError InterpretedValue)
 
--- | Source and evaluator-created declarations differ only in how their
--- selected implementation is materialized. A source declaration permanently
--- retains its expression; evaluation never overwrites it with a cached value.
-data DependentDeclarationImplementation
-  = SourceDependentDeclarationImplementation Expression
-  | EvaluatedDependentDeclarationImplementation
+-- | Normalized runtime binding carried by a scoped declaration.
+-- Eliminates raw modifier lists, value-less block bindings, non-@def@ type
+-- annotations, and synthetic head expressions on parameter/contextual bindings.
+data DependentDeclarationBinding
+  = SourceDeclarationBinding !(BlockEntry Expression)
+  | EvaluatedDeclarationBinding
+      Expression
+      (BlockDeclarationModifiers InterpretedValue)
       EvaluatedDependentDeclarationImplementation
-  | BoundEvaluatedValue NonEmptyStringLang InterpretedValue
-  | ContextualBinding ContextualRole ContextualTarget ContextualChain
-  | DeclarationCaptureParameter
-  | BoundDeclarationSyntax NonEmptyStringLang Scope Expression
-
--- | The head, modifiers, and implementation carried by a declaration.
-data DependentDeclarationBinding = DependentDeclarationBinding
-  { dependentDeclarationBindingHead :: Expression
-  , dependentDeclarationBindingModifiers :: [DeclarationModifier]
-  , dependentDeclarationBindingImplementation
-      :: DependentDeclarationImplementation
-  }
+  | BoundParameterBinding !(Maybe Expression) !BinderName !InterpretedValue
+  | BoundSyntaxBinding !(Maybe Expression) !BinderName !Scope !Expression
+  | ContextualDeclarationBinding !ContextualRole !ContextualTarget !ContextualChain
+  | CapturePlaceholderBinding !Expression
 
 data DeclarationOccurrenceTag
 

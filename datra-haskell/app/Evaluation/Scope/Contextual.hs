@@ -13,16 +13,18 @@ import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe, mapMaybe)
-import DatraLanguage.AST (literalIdentifierExpression)
 import DatraLanguage.ContextualDeclaration
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraTypes
 import DatraTypes.Scope
+import DatraTypes.Scope.Internal
+  ( DependentDeclarationBinding (ContextualDeclarationBinding)
+  , ScopedDependentDeclaration (scopedDeclarationBinding)
+  )
 import Evaluation.Scope
   ( extendDependentDeclarationsWithMembers
   , isolateLocalBindings
   , scopeLocalDeclarationMembers
-  , scopedDependentDeclarationImplementation
   )
 
 -- | Drop ambient user declarations while retaining the latest contextual
@@ -32,8 +34,8 @@ isolateContextualScope = isolateLocalBindings keepLatest
   where
     allKeys = [(r, t) | r <- [minBound .. maxBound], t <- [minBound .. maxBound]]
     keepLatest locals = mapMaybe (\key -> find (hasKey key) locals) allKeys
-    hasKey (role, target) scoped = case scopedDependentDeclarationImplementation scoped of
-      ContextualBinding r t _ -> r == role && t == target
+    hasKey (role, target) scoped = case scopedDeclarationBinding scoped of
+      ContextualDeclarationBinding r t _ -> r == role && t == target
       _ -> False
 
 extendContextualScopeWithDeclarations
@@ -44,14 +46,9 @@ extendContextualScopeWithDeclarations
 extendContextualScopeWithDeclarations role value parent =
   let prevChain = findContextualChain role parent
       chain = value :| maybe [] NonEmpty.toList prevChain
-      mkBinding ident target = DependentDeclarationBinding
-        { dependentDeclarationBindingHead = literalIdentifierExpression ident
-        , dependentDeclarationBindingModifiers = []
-        , dependentDeclarationBindingImplementation = ContextualBinding role target chain
-        }
   in extendDependentDeclarationsWithMembers
-       [ mkBinding (contextualIdentifier role) ContextualPrivate
-       , mkBinding (contextualSurfaceIdentifier role) ContextualSurface
+       [ ContextualDeclarationBinding role ContextualPrivate chain
+       , ContextualDeclarationBinding role ContextualSurface chain
        ]
        parent
 
@@ -75,7 +72,7 @@ findContextualChain :: ContextualRole -> Scope -> Maybe ContextualChain
 findContextualChain role scope = listToMaybe
   [ chain
   | scoped <- scopeLocalDeclarationMembers scope
-  , ContextualBinding r ContextualPrivate chain <- [scopedDependentDeclarationImplementation scoped]
+  , ContextualDeclarationBinding r ContextualPrivate chain <- [scopedDeclarationBinding scoped]
   , r == role
   ]
 

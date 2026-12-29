@@ -26,10 +26,6 @@ import DatraLanguage.AST.Surface
   , pattern UnresolvedSyntaxLiteral
   )
 import StringInterpolation.Matching (MatchContinuation (..))
-import DatraLanguage.Diagnostics.Application
-  ( SyntaxRewriteFailure (ScopedSourceOpenFailed)
-  )
-import DatraTypes (FunctionFailure (NoApplicableFunctionAlternative), InterpretingError (FunctionEvaluationFailed))
 import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope (scopeHasDeclarationName)
@@ -62,7 +58,8 @@ import SyntaxRewriting.Diagnostics
   , rejectQualifiedSource
   )
 import SyntaxRewriting.Observe
-  ( decideCandidate
+  ( classifyScopeOpenObservation
+  , decideCandidate
   , finalizeOrdinary
   , finalizeOrdinaryWith
   , namedBindingsFor
@@ -130,7 +127,6 @@ import SyntaxRewriting.Types
   , OutcomeSelection (..)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
-  , SemanticObservationOf (..)
   , StructuralCandidate
   , candidateContinuationScope
   , candidateSearchPurpose
@@ -598,16 +594,13 @@ openScopeTarget
 openScopeTarget env maybeOcc sourceOutcome mode restFrames = do
   eval <- askEvaluator
   let sourceExpr = outcomeExpression sourceOutcome
-      handle obs onOpened = case obs of
-        SemanticProved opened -> onOpened opened
-        SemanticPublicationBlocked missing ->
+      handle obs onOpened = case classifyScopeOpenObservation sourceOutcome obs of
+        Right opened -> onOpened opened
+        Left (Left missing) ->
           let leaf = SuspendedLeaf env sourceExpr maybeOcc
                 (LeafHeldScopeOpen (HeldScopeOpen sourceOutcome mode missing))
           in returnTree (SuspendedTree leaf) restFrames
-        SemanticRefuted failure ->
-          liftEither (Left (ScopedSourceOpenFailed sourceExpr failure))
-        _ -> liftEither (Left (ScopedSourceOpenFailed sourceExpr
-          (FunctionEvaluationFailed NoApplicableFunctionAlternative)))
+        Left (Right failure) -> liftEither (Left failure)
   case mode of
     HeldProviderOpen body ->
       handle (tryOpenFinalizedProviderGroup eval env sourceOutcome) $ \providerScope ->

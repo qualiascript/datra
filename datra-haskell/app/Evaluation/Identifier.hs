@@ -39,17 +39,15 @@ interpretDependentArgumentName
 interpretDependentArgumentName bindingKind evaluateInItScope headExpr typeAnnotation
   | not (expressionReferencesScoped (const False) headExpr) = do
       staticRaw <- evalExpression headExpr
-      wrapHead staticRaw (\named actualAnnotation ->
-        binderNameTypeValue (namedSlotBinder named) actualAnnotation)
+      wrapHead staticRaw (\named _ actualAnnotation ->
+        Right (binderNameTypeValue (namedSlotBinder named) actualAnnotation))
   | otherwise = do
       evalInIt <- captureEval (\supplied ->
         evaluateInItScope (Right supplied) headExpr >>= liftEitherEval . extractPresentIdentifier)
       raw <- evaluateInItScope (Right typeAnnotation) headExpr
-      wrapHead raw (\named actualAnnotation ->
-        dependentArgumentTemplateTypeValue Nothing
-          (makeIdentifierFederationValue (binderNameLanguage (namedSlotBinder named)))
-          evalInIt
-          actualAnnotation)
+      wrapHead raw (\_ actualRaw actualAnnotation -> do
+        evaluated <- extractPresentIdentifier actualRaw
+        Right (dependentArgumentTemplateTypeValue Nothing evaluated evalInIt actualAnnotation))
   where
     wrapHead rawValue buildPresent =
       runProtected2M rawValue typeAnnotation $ \actualRaw actualAnnotation ->
@@ -58,9 +56,9 @@ interpretDependentArgumentName bindingKind evaluateInItScope headExpr typeAnnota
           mNamed <- classifyEvaluatedIdentifierHead actualRaw
           case mNamed of
             Nothing -> Right neverValue
-            Just named ->
-              let present = buildPresent named actualAnnotation
-              in if namedSlotIsOptional named
+            Just named -> do
+              present <- buildPresent named actualRaw actualAnnotation
+              if namedSlotIsOptional named
                 then eitherValue present actualAnnotation
                 else Right present
 

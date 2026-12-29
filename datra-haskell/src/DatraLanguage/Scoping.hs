@@ -10,6 +10,7 @@ module DatraLanguage.Scoping
   , providerChildScope
   , staticIdentifierNames
   , declarationStaticNames
+  , blockEntryStaticNames
   , declarationCaptureNames
   , declarationCaptureHeads
   , DependentBindingKind (..)
@@ -18,6 +19,7 @@ module DatraLanguage.Scoping
   , domainParameterNames
   , expressionReferencesScoped
   , traverseScopedDeclaration
+  , traverseScopedBlockEntry
   , traverseScopedExpressionChildren
   ) where
 
@@ -35,7 +37,12 @@ import DatraLanguage.ContextualDeclaration
   , contextualRoleForIdentifier
   , contextualSurfaceIdentifier
   )
-import DatraLanguage.DependentDeclaration (identifierExpressionBranches)
+import DatraLanguage.DependentDeclaration
+  ( BlockEntry
+  , foldBlockEntry
+  , identifierExpressionBranches
+  , traverseBlockEntry
+  )
 import DatraLanguage.SlotIndex (advanceSlot, zeroSlot)
 
 -- | Scope additions introduced by an AST node for one of its direct children.
@@ -69,6 +76,10 @@ staticIdentifierNames headExpression =
 -- | Statically literal names bound by a dependent declaration head.
 declarationStaticNames :: DependentDeclaration Expression -> [SimpleIdentifierString]
 declarationStaticNames = staticIdentifierNames . dependentDeclarationHead
+
+-- | Statically literal names introduced by an admitted block entry.
+blockEntryStaticNames :: BlockEntry Expression -> [SimpleIdentifierString]
+blockEntryStaticNames = foldBlockEntry (\headExpr _ _ -> staticIdentifierNames headExpr)
 
 -- | Named capture slots (@%(x : T)@ or @%(x := v)@) declared in a declaration head.
 declarationCaptureNames :: Expression -> [SimpleIdentifierString]
@@ -158,6 +169,17 @@ expressionReferencesScoped matchesBinder = go zeroSlot Set.empty
                   itDelta = length (filter (== ContextualIt) (childScopeContextualRoles scope))
               in go (advanceSlot itDelta itDepth) nextShadowed child
 
+-- | Shared head/body child scopes for declarations and block entries: pushes
+-- local @ContextualIt@ on both sides, plus capture-slot names on the body.
+declarationChildVisitors
+  :: (ChildScope -> Expression -> f Expression)
+  -> Expression
+  -> (Expression -> f Expression, Expression -> f Expression)
+declarationChildVisitors visit headExpr =
+  ( visit (contextualChildScope ContextualIt)
+  , visit (ChildScope (declarationCaptureNames headExpr) [ContextualIt] False)
+  )
+
 -- | Traverse a declaration's head and body, pushing local @ContextualIt@ on
 -- both sides (and any capture slot names onto the body).
 traverseScopedDeclaration
@@ -165,17 +187,18 @@ traverseScopedDeclaration
   => (ChildScope -> Expression -> f Expression)
   -> DependentDeclaration Expression
   -> f (DependentDeclaration Expression)
-traverseScopedDeclaration visit declaration =
-  traverseDependentDeclaration
-    (visit headScope)
-    (visit bodyScope)
-    (visit bodyScope)
-    declaration
-  where
-    declarationHead = dependentDeclarationHead declaration
-    captures = declarationCaptureNames declarationHead
-    headScope = contextualChildScope ContextualIt
-    bodyScope = ChildScope captures [ContextualIt] False
+traverseScopedDeclaration visit decl =
+  let (visitHead, visitBody) = declarationChildVisitors visit (dependentDeclarationHead decl)
+  in traverseDependentDeclaration visitHead visitBody visitBody decl
+
+-- | Traverse an admitted block entry's executable children with the exact same
+-- @ContextualIt@ and capture-slot scoping.
+traverseScopedBlockEntry
+  :: Applicative f
+  => (ChildScope -> Expression -> f Expression)
+  -> BlockEntry Expression
+  -> f (BlockEntry Expression)
+traverseScopedBlockEntry visit = traverseBlockEntry (declarationChildVisitors visit)
 
 -- | Traverse the direct executable children of an expression, supplying the
 -- lexical names, local contextual roles, and opened-provider boundary

@@ -21,7 +21,7 @@ import Data.Foldable (toList)
 import Data.Functor.Identity (Identity (..))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (fromMaybe, listToMaybe)
+import Data.Maybe (fromMaybe, listToMaybe, maybeToList)
 import Data.Sequence ((><))
 import Data.Sequence qualified as Seq
 import Data.Traversable (mapAccumL)
@@ -31,7 +31,6 @@ import DatraLanguage.AST
   , Expression (..)
   , dependentDeclarationBody
   , dependentDeclarationHead
-  , dependentDeclarationIsLet
   , expansionFrom
   , sequenceFrom
   , traverseDependentDeclaration
@@ -55,16 +54,16 @@ import DatraTypes
   , EvaluationIdentity
   , InterpretedValue
   , InterpretingError (UnknownIdentifier)
-  , rootEvaluationIdentity
   )
 import DatraTypes.Evaluation (SyntaxEvaluator, observeSyntaxExpression)
-import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration (..))
-import Evaluation.Scope (isolatedScopeAt, sourceDependentDeclarationBinding)
+import DatraTypes.Scope (DeclarationOccurrence, Scope, scopedDeclarationOccurrence)
+import Evaluation.Scope (provisionalScopedDeclaration)
 import Evaluation.Scope.Contextual (extendContextualScopeWithDeclarations)
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , enterDependentDeclarationScope
   , frameLayerScopeAt
+  , publicationIsLet
   , tieFrameDeclarations
   )
 import SyntaxRewriting.Admission
@@ -250,7 +249,7 @@ analyzeSequenceSlots baseScope cells =
               { slotPublicationId = publicationOccurrence pub
               , slotPublicationBinding = scoped
               , slotPublicationVisibleTo =
-                  if dependentDeclarationIsLet (publicationDeclaration pub)
+                  if publicationIsLet pub
                     then (/= ownerIdx)
                     else (> ownerIdx)
               }
@@ -364,12 +363,11 @@ refreshSlotDeclarations synthOcc outcome = do
 provisionalPublicationFor
   :: DeclarationOccurrence
   -> DependentDeclaration Expression
-  -> SlotPublication
+  -> [SlotPublication]
 provisionalPublicationFor synthOcc decl =
-  let synthScoped = ScopedDependentDeclaration synthOcc
-        (isolatedScopeAt rootEvaluationIdentity)
-        (sourceDependentDeclarationBinding decl)
-  in SlotPublication synthOcc synthScoped (const True)
+  [ SlotPublication synthOcc synthScoped (const True)
+  | synthScoped <- maybeToList (provisionalScopedDeclaration synthOcc decl)
+  ]
 
 -- | Extract provisional publications from a suspended slot during sequence
 -- speculation without descending into nested blocks.
@@ -384,7 +382,7 @@ suspendedSlotPublications synthOcc susp = case susp of
               : map completedCaptureOutcome (toList (csCompleted (bctState blocked)))
           HoldingPreparedCandidate selected _ ->
             map completedCaptureOutcome (selectedCaptures selected)
-    in maybe [] (pure . provisionalPublicationFor synthOcc) $
+    in maybe [] (provisionalPublicationFor synthOcc) $
         listToMaybe [decl | out <- outcomes, Just decl <- [dependentDeclaration (outcomeExpression out)]]
   _ -> []
 
@@ -408,7 +406,7 @@ declarationContainerSpec eval headId rhsId declaration = ContainerSpec
   { containerAnalyzeSlots = analyzeDeclarationSlots eval headId rhsId (dependentDeclarationHead declaration)
   , containerSlotCanPublish = \idx -> idx == headIdx || idx == rhsIdx
   , containerSlotBindings = \_ _ _ -> []
-  , containerProvisionalPublications = \synthOcc -> [provisionalPublicationFor synthOcc declaration]
+  , containerProvisionalPublications = \synthOcc -> provisionalPublicationFor synthOcc declaration
   , containerFinalize = \_ -> finalizeNonPublishing
       (DeclarationExpression declaration)
       (DeclarationExpression . fmap readySlotExpr)
@@ -482,7 +480,7 @@ nonPublishingContainerSpec analyzeScopes slotBindings maybeDecl finalize = Conta
   { containerAnalyzeSlots = \baseScope cells -> (analyzeScopes baseScope cells, [])
   , containerSlotCanPublish = const False
   , containerSlotBindings = slotBindings
-  , containerProvisionalPublications = maybe (const []) (\decl synthOcc -> [provisionalPublicationFor synthOcc decl]) maybeDecl
+  , containerProvisionalPublications = maybe (const []) (\decl synthOcc -> provisionalPublicationFor synthOcc decl) maybeDecl
   , containerFinalize = \_ -> finalize
   , containerSpeculation = Nothing
   , containerLineSplice = Nothing

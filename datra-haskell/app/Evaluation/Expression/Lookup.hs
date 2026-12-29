@@ -11,7 +11,6 @@ import Data.Set qualified as Set
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
-import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
 import DatraTypes.Scope (Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression.Template
@@ -84,17 +83,20 @@ lookupResult resolve keys =
   makeCheckedLazyMapValue
     (finiteOrdinal (fromIntegral (length keys)))
     (\position -> case naturalAtOrdinal position >>= (`listSlotAt` keys) of
-      Just literal -> Just . lookupRowValue literal <$> resolve (Strings.nonEmptyStringToText literal)
+      Just literal ->
+        resolve (Strings.nonEmptyStringToText literal) >>= fmap Just . lookupRowValue literal
       Nothing -> Right Nothing)
 
 lookupRowValue
   :: Strings.NonEmptyDatraString
   -> InterpretedValue
-  -> InterpretedValue
-lookupRowValue literal resolved =
-  makeFlatAtlasMapPreservingSingleton
-    [ identifierTypeValue (Strings.nonEmptyLangLiteral lookupKeyFieldName) (Strings.nonEmptyStringValue literal)
-    , identifierTypeValue (Strings.nonEmptyLangLiteral lookupValueFieldName) resolved
+  -> Either InterpretingError InterpretedValue
+lookupRowValue literal resolved = do
+  keyField <- Strings.validateNonEmptyDatraString "key"
+  valueField <- Strings.validateNonEmptyDatraString "value"
+  pure $ makeFlatAtlasMapPreservingSingleton
+    [ identifierTypeValue (Strings.nonEmptyLangLiteral keyField) (Strings.nonEmptyStringValue literal)
+    , identifierTypeValue (Strings.nonEmptyLangLiteral valueField) resolved
     ]
 
 stableUnique :: [Strings.NonEmptyDatraString] -> [Strings.NonEmptyDatraString]

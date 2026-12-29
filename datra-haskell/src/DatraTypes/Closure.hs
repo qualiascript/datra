@@ -11,7 +11,12 @@ module DatraTypes.Closure
 import Data.List.NonEmpty (NonEmpty)
 import DatraLanguage.AST
 import DatraTypes (BlockScopes, NonEmptyStringLang)
-import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider, ScopedDependentDeclaration)
+import DatraTypes.Scope
+  ( BlockEntry
+  , DeclarationOccurrence
+  , OpenedDeclarationProvider
+  , ScopedDependentDeclaration
+  )
 
 -- | A non-empty qualified lexical path starting at its root identifier.
 type DependencyPath = NonEmpty String
@@ -23,7 +28,7 @@ data CaptureScoping
 
 data Dependency effect = Dependency
   { dependencyKey :: DeclarationOccurrence
-  , dependencyDeclaration :: DependentDeclaration Expression
+  , dependencyDeclaration :: BlockEntry Expression
   , dependencyResolver :: Resolver effect
   }
 
@@ -43,7 +48,7 @@ data Resolver effect = Resolver
 
 data BlockClosureTarget effect = BlockClosureTarget
   { blockClosureScopes :: !(BlockScopes (Resolver effect))
-  , blockClosureDeclarations :: [DependentDeclaration Expression]
+  , blockClosureDeclarations :: [BlockEntry Expression]
   , blockClosureResult :: Expression
   }
 
