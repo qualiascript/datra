@@ -990,7 +990,6 @@ nestedGenericConstructionTests =
         expected <- evaluate (AST.MapSpecification plain target)
         specified <- traverse evaluateWithRows
           [ AST.MapSpecification selected target
-          , AST.ReverseMapSpecification target selected
           ]
         mapM_ (assertEqual "specification preserves the optional name"
           (interpretedSemanticResult expected) . interpretedSemanticResult) specified
@@ -1090,7 +1089,7 @@ genericDomainOwnershipTests =
           Left failure -> assertFailure (show failure)
           Right value -> assertFailure (renderInterpretedValue value)
     , HUnit.testCase "a standalone map cannot own an introduction" $ do
-        assertUnowned "&" (AST.MapSequence [introduction AST.GenericProduct, testAnyExpr])
+        assertUnowned "&" (AST.AtlasMap [introduction AST.GenericProduct, testAnyExpr])
         assertUnowned "^" (AST.ArgumentativeMap [introduction AST.GenericSum])
     , HUnit.testCase "an existential alias permits a public observation" $
         case evaluateClosedWithDeclarations [hostBinding]

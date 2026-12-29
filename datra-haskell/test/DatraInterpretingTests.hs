@@ -65,7 +65,7 @@ import DatraLanguage.AST.Syntax
   , (~>)
   )
 import DatraLanguage.AST.Syntax qualified as AST
-import DatraLanguage.SlotIndex (nextSlot, slotOffset)
+import DatraLanguage.SlotIndex (nextSlot, slotOffset, zeroSlot)
 import DatraTypes
   ( AtlasMapFederationOperation (..)
   , AtlasMapFederationRefutation (..)
@@ -87,7 +87,7 @@ import DatraTypes
 import DatraTypes qualified as Types
 import DatraTypes.Strings qualified as Strings
 import DatraTypes.Module
-  ( PreparedModules (..)
+  ( PreparedModules
   )
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..)
@@ -1856,7 +1856,7 @@ testCallableBranchSyntax = do
               , dependentDeclarationImplementation = FunctionType
                   (natural argument) testAnyExpr
               }
-            branch = DeclarationBranchReference headExpression 0 Nothing
+            branch = DeclarationBranchReference headExpression zeroSlot Nothing
         in ([evaluatedDependentDeclaration "capture_schema" captureSchema, declaration], branch)
       callable select prefix argument =
         let (bindings, branch) = fixture prefix argument
@@ -1868,7 +1868,7 @@ testCallableBranchSyntax = do
   sharedDomain <- either (fail . show) pure (callable invoke "other " 0)
   separateDomain <- either (fail . show) pure (callable invoke "other " 1)
   family <- either (fail . show) pure
-    (callable DeclarationBranchExpression "form " 0)
+    (callable (`DeclarationBranchApplication` []) "form " 0)
   assertBool "the family and its returned callable retain the same template"
     (case (inspect family, inspect first) of
       (Just familySyntax, Just memberSyntax) ->
@@ -2020,7 +2020,7 @@ testPointwiseNumericalTemplate = do
       expected = Types.interpretedSemanticResult (Types.naturalValue 14)
   mapM_ (\matched -> assertEqual "specification recovers the original numerical witness"
       (Right expected) (captureValue <$> evaluateWithTestRanges (MapAccess matched (natural 1))))
-    [source ~> wrapped, ReverseMapSpecification wrapped source]
+    [source ~> wrapped]
   numeric <- either (fail . show) pure (evaluateWithTestRanges bound)
   assertBool "canonical presentation renders the numerical range"
     (either (const False) (const True) (canonicalValueTextInScope hostScope numeric))
@@ -2199,7 +2199,7 @@ testDeclarationWitnessOrder = do
         , templateLiteral " with "
         , TemplateInterpolation (EitherType (asciiString "none") (asciiString "eight"))
         ]
-      mixedBranch = DeclarationBranchReference (IdentifierExpressionBody mixedHead) 0 Nothing
+      mixedBranch = DeclarationBranchReference (IdentifierExpressionBody mixedHead) zeroSlot Nothing
       mixedDecl body = DependentDeclaration (IdentifierExpressionBody mixedHead) [] body
       mixedBinding = sourceDependentDeclarationBinding (mixedDecl (identifierReference "it"))
       mixedKey = "mixed 2 with none"
@@ -2213,7 +2213,7 @@ testDeclarationWitnessOrder = do
   mixedNamed <- at "mixed named access" (testNamedAccessValue mixedFamily mixedKey)
   mixedApplied <- at "mixed branch application" (evaluateClosedWithDeclarations
     (testRangeBindings <> [mixedBinding])
-    (FunctionApplication (DeclarationBranchExpression mixedBranch)
+    (FunctionApplication (DeclarationBranchApplication mixedBranch [])
       (AtlasMap [AST.dependentArgumentType "first" (natural 2), asciiString "none"])))
   mapM_ assertMixed [mixedLexical, mixedNamed, mixedMember, mixedApplied]
   let anyFn body = FunctionApplication (FunctionTypeExpression testAnyExpr testAnyExpr) (hostDoExpression [] body)
@@ -2684,7 +2684,7 @@ testOptionalsAndConditionals = do
             (AST.dependentArgumentType "b" testIntegerType)
             testIntegerType)
       optionalIntegerSequence =
-        MapSequence
+        AtlasMap
           [ AST.eitherType
               (AST.dependentArgumentType "a" testIntegerType)
               testIntegerType
@@ -2748,7 +2748,7 @@ testOptionalsAndConditionals = do
       (renderInterpretedValue value == "a? : from 0 up")
   expectValue
       "positional values specify into optional identifier slots"
-      ( MapSequence [natural 12, natural 23]
+      ( AtlasMap [natural 12, natural 23]
           ~> optionalIntegerSequence
       ) $ \value ->
     assert "positional values canonicalize as optional assignments"
@@ -3533,7 +3533,7 @@ testMaps = do
           == finiteOrdinal 2
       )
   let compoundSequence =
-        MapSequence
+        AtlasMap
           [ (<..>) (natural 1) (natural 4)
           , asciiString "ab"
           ]
@@ -3728,7 +3728,7 @@ testAccess :: (?stdScope :: StandardLibraryScope) => IO ()
 testAccess = do
   ordinalModules <- requireOrdinalLibraryModules
   let threeValues =
-        MapSequence [natural 1, natural 2, natural 3]
+        AtlasMap [natural 1, natural 2, natural 3]
       fiveValues = AtlasMap (map natural [0 .. 4])
       sequenceSpecification =
         (~>)
@@ -4326,21 +4326,21 @@ testSpecification = do
           (AtlasMap [asciiString "a"])
           (AtlasMap [vnr 1 100])
       compositeSequencedSource =
-        MapSequence
+        AtlasMap
           [ asciiString "a"
           , natural 3
           , natural 4
           , natural 5
           ]
       compositeSequencedTarget =
-        MapSequence
+        AtlasMap
           [ asciiString "a"
           , testNaturalType
           , testNaturalType
           , testNaturalType
           ]
       compositeSequencedIntermediate =
-        MapSequence
+        AtlasMap
           [ asciiString "a"
           , vnr 1 100
           , vnr 1 100
@@ -5084,7 +5084,7 @@ testTypedRejections = do
   expectValue
       "ordinary open ranges clip against finite maps"
       ((<@>)
-        (MapSequence [natural 1, natural 2, natural 3])
+        (AtlasMap [natural 1, natural 2, natural 3])
         ((..+) (natural 1))) $ \value ->
     assert "the available tail is selected"
       (renderInterpretedValue value == "(2; 3)")

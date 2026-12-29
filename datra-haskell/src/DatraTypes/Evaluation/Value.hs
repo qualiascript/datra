@@ -319,7 +319,8 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, isNothing, mapMaybe)
 import DatraLanguage.AST
-  ( DeclarationModifier
+  ( BranchIndex
+  , DeclarationModifier
   , DependentDeclaration
   , Expression
   , IdentifierExpression

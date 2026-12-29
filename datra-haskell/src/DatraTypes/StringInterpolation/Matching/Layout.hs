@@ -53,6 +53,7 @@ import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
   , SyntaxLexeme (..)
   )
+import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
 import DatraLanguage.Cursor
   ( BoundaryCursor
   , Zipper (..)
@@ -161,23 +162,33 @@ emitSeparator SemicolonSeparator = do
   emitUnit UnitSpace
   pure sepEnd
 
-emitChild :: Expression -> LayoutM (Spanned SyntaxNode)
-emitChild childExpr = do
-  let child = syntaxNode childExpr
+emitChildWith :: Bool -> Expression -> LayoutM (Spanned SyntaxNode)
+emitChildWith sealDeclaration childExpr = do
+  let rawChild = syntaxNode childExpr
+      child
+        | sealDeclaration && dependentDeclarationCandidate childExpr =
+            rawChild { nodeShape = LeafUnit UnitOpaque }
+        | otherwise = rawChild
   (startIdx, units) <- get
   let (spanRange, endIdx) = nonEmptyUnitSpan startIdx (nodeUnits child)
   put (endIdx, units >< Seq.fromList (NonEmpty.toList (nodeUnits child)))
   pure (Spanned spanRange child)
 
+emitChild :: Expression -> LayoutM (Spanned SyntaxNode)
+emitChild = emitChildWith False
+
+emitLineChild :: Expression -> LayoutM (Spanned SyntaxNode)
+emitLineChild = emitChildWith True
+
 emitSequence :: SequenceGrouping -> Expression -> NonEmpty (SequenceSeparator, Expression) -> LayoutM NodeShape
 emitSequence grouping first rest = do
-  firstChild <- emitChild first
+  firstChild <- emitLineChild first
   restEntries <- traverse emitEntry rest
   pure (SequenceNode grouping firstChild restEntries)
   where
     emitEntry (sep, item) = do
       sepEnd <- emitSeparator sep
-      child <- emitChild item
+      child <- emitLineChild item
       pure (SequenceEntry sep sepEnd child)
 
 emitSeparatedItems :: [Expression] -> LayoutM [Spanned SyntaxNode]
@@ -190,7 +201,7 @@ emitSeparatedItems (first : remaining) = do
 emitPhrase :: ([Expression] -> Expression) -> [Expression] -> LayoutM NodeShape
 emitPhrase _ [] = emitUnit UnitOpaque >> pure (LeafUnit UnitOpaque)
 emitPhrase construct (first : remaining) = do
-  firstChild <- emitChild first
+  firstChild <- emitLineChild first
   restChildren <- traverse emitNext remaining
   pure (PhraseNode construct (firstChild : restChildren))
   where
@@ -231,7 +242,8 @@ syntaxNode expression = buildNode expression $ case expression of
   AtlasMap [] ->
     leaf UnitOpaque
   AtlasMap members ->
-    ItemsNode OpenSequence AtlasMap <$> emitSeparatedItems members
+    emitEnclosed OpenParenthesis CloseParenthesis
+      (ItemsNode DelimitedSequence AtlasMap <$> emitSeparatedItems members)
   ArgumentativeMap members ->
     emitEnclosed OpenBrace CloseBrace
       (ItemsNode DelimitedSequence ArgumentativeMap <$> emitSeparatedItems members)
@@ -347,8 +359,11 @@ delimitedAllows DelimitedSequence spanRange totalEnd =
   slotSpanStart spanRange /= zeroSlot && slotSpanEnd spanRange /= totalEnd
 
 projectSpanned :: Spanned SyntaxNode -> SlotSpan TokenTag -> Maybe Expression
-projectSpanned (Spanned childSpan child) outerSpan =
-  slotSpanRelative outerSpan childSpan >>= projectNode child
+projectSpanned (Spanned childSpan child) outerSpan
+  | dependentDeclarationCandidate (nodeExpression child)
+  , slotSpanStart outerSpan < slotSpanStart childSpan
+  , slotSpanEnd outerSpan < slotSpanEnd childSpan = Nothing
+  | otherwise = slotSpanRelative outerSpan childSpan >>= projectNode child
 
 -- | Select the contiguous non-empty slice of items overlapping @spanRange@
 -- whose first item starts at or before @spanRange@'s start.

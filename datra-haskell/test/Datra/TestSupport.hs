@@ -75,7 +75,9 @@ import DatraTypes
   , namedMemberValue
   , selectNamedNamespaceMember
   )
-import DatraTypes.Module (PreparedModules (..))
+import DatraLanguage.AST.Surface (openSyntaxGroup)
+import DatraLanguage.SlotIndex (zeroSlot)
+import DatraTypes.Module (PreparedModules)
 import DatraTypes.Scope (DependentDeclarationBinding, Scope)
 import Evaluation.Expression
   ( evaluateExpressionInScope
@@ -264,9 +266,7 @@ renderParseFailure = renderDatraError English . withoutSourceSpan
 parseDatraWithSourceName :: FilePath -> String -> Either ParseFailure Expression
 parseDatraWithSourceName sourceName source = do
   Located _ parsed <- parseDatraRawLocatedWithSourceName sourceName source
-  pure (case parsed of
-    SyntaxBoundary value -> value
-    value -> value)
+  pure (maybe parsed id (openSyntaxGroup parsed))
 
 parseDatraAstWithSourceName :: FilePath -> String -> Either ParseFailure Expression
 parseDatraAstWithSourceName sourceName source =
@@ -321,8 +321,8 @@ hostDoExpression
   -> Expression
 hostDoExpression declarations yielded =
   DeclarationBranchApplication
-    (DeclarationBranchReference doHead 0 (Just (CallerProvider (ref "Datra"))))
-    [MapSequence (map DeclarationExpression declarations), yielded]
+    (DeclarationBranchReference doHead zeroSlot (Just (CallerProvider (ref "Datra"))))
+    [AtlasMap (map DeclarationExpression declarations), yielded]
 
 evaluatedDependentDeclaration
   :: String

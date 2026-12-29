@@ -17,7 +17,8 @@ import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraTypes.Strings qualified as Strings
 import DatraLanguage.AST
-  ( DeclarationBranchReference (..)
+  ( BranchIndex
+  , DeclarationBranchReference (..)
   , DependentDeclaration
   , Expression (..)
   , IdentifierExpression (..)

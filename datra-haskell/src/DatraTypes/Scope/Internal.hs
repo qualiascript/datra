@@ -41,4 +41,3 @@ data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchProvider :: Maybe ProviderDepth
   , scopedDependentDeclarationBranchEvidence :: Maybe DeclarationNameEvidence
   }
-  deriving (Eq)

@@ -75,8 +75,7 @@ import DatraLanguage.ContextualDeclaration
   , contextualSurfaceName
   )
 import DatraLanguage.DependentDeclaration
-  ( DependentDeclarationBranch
-  , dependentDeclarationBranchHead
+  ( dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationHeadBranches
   , identifierExpressionBranches

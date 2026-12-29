@@ -69,6 +69,7 @@ import qualified DatraTypes as Types
 import DatraTypes.Strings qualified as Strings
 import DatraTypes.DependentTypes qualified as Dependent
 import DatraLanguage.AST qualified as AST
+import DatraLanguage.AST.Surface qualified as Surface
 import DomanialInclusion (withDominionAtlas, dominionAtlas, dominionCellDataValue)
 import Dot
   ( Dot
@@ -343,7 +344,7 @@ testExpressionBlockValue = do
   let natRef = AST.IdentifierReference (AST.SimpleIdentifierString "Nat")
       headExpression = AST.literalIdentifierExpression
         (AST.SimpleIdentifierString "member")
-      reversed = AST.ReverseMapSpecification
+      reversed = Surface.ReverseMapSpecification
         natRef
         (AST.EllipsisNatural 1)
       normalized = AST.MapSpecification
@@ -419,7 +420,7 @@ testExpressionBlockValue = do
 testWithExpression :: IO ()
 testWithExpression = do
   let natRef = AST.IdentifierReference (AST.SimpleIdentifierString "Nat")
-      reversed = AST.ReverseMapSpecification
+      reversed = Surface.ReverseMapSpecification
         natRef
         (AST.EllipsisNatural 1)
       normalized = AST.MapSpecification
@@ -504,13 +505,24 @@ testSchemaDrivenSyntaxCapture = do
     (Types.SyntaxCaptureAccepted (AST.AtlasMap [captured]))
     (Types.prepareSyntaxCapture blockType captured)
   assertEqual "an existing block retains its extent"
-    (Types.SyntaxCaptureAccepted (AST.MapSequence [captured]))
-    (Types.prepareSyntaxCapture blockType (AST.MapSequence [captured]))
-  assertEqual "syntax boundaries retain their structural ownership"
-    (Types.SyntaxCaptureAccepted
-      (AST.SyntaxBoundary (AST.AtlasMap [captured])))
-    (Types.prepareSyntaxCapture blockType
-      (AST.SyntaxBoundary captured))
+    (Types.SyntaxCaptureAccepted (AST.AtlasMap [captured]))
+    (Types.prepareSyntaxCapture blockType (AST.AtlasMap [captured]))
+  assertEqual "a semicolon-terminated sequence is admitted strictly for BlockAST"
+    (Types.SyntaxCaptureAccepted (AST.AtlasMap [captured]))
+    (Types.prepareSyntaxCapture blockType (Surface.terminatedSequence (captured :| [])))
+  assertEqual "non-Block syntax categories mark TerminatedSequence not applicable"
+    Types.SyntaxCaptureNotApplicable
+    (Types.prepareSyntaxCapture expressionType (Surface.terminatedSequence (captured :| [])))
+  assertEqual "DependentArgumentAST marks TerminatedSequence not applicable"
+    Types.SyntaxCaptureNotApplicable
+    (Types.prepareSyntaxCapture dependentArgType (Surface.terminatedSequence (captured :| [])))
+  assertEqual "ordinary semantic targets mark TerminatedSequence not applicable"
+    Types.SyntaxCaptureNotApplicable
+    (Types.prepareSyntaxCapture Types.anyTypeValue (Surface.terminatedSequence (captured :| [])))
+  let app = AST.FunctionApplication (reference "make_decl") (AST.EllipsisNatural 1)
+  assertEqual "BlockAST preserves a FunctionApplication as one block item"
+    (Types.SyntaxCaptureAccepted (AST.AtlasMap [app]))
+    (Types.prepareSyntaxCapture blockType app)
   assertEqual "a bare identifier satisfies DependentArgumentAST"
     (Types.SyntaxCaptureAccepted captured)
     (Types.prepareSyntaxCapture dependentArgType captured)

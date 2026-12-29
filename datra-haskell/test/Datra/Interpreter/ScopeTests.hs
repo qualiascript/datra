@@ -70,7 +70,7 @@ import DatraTypes.Strings qualified as Strings
 import DatraTypes.Module
   ( ModuleImportMode (..)
   , PreparedModule (..)
-  , PreparedModules (..)
+  , singletonPreparedModules
   )
 import DatraTypes.Module.Source (ModuleSource (..))
 import DatraLanguage.AST
@@ -633,7 +633,7 @@ modulePreparationTests = testGroup "module preparation"
             (ref "this"))
       prepared <- requirePrepared UnqualifiedModuleImport
         (family [evaluatedDependentDeclaration "Std" block])
-      let opened = installPreparedModules (PreparedModules [prepared]) hostScope
+      let opened = installPreparedModules (singletonPreparedModules prepared) hostScope
       assertScopeValue 7 (evaluateExpressionInScope opened (ref "available"))
       assertScopeFailure (UnknownIdentifier "missing_body")
         (evaluateExpressionInScope opened (ref "broken_value"))
@@ -656,7 +656,7 @@ modulePreparationTests = testGroup "module preparation"
             [evaluatedDependentDeclaration "module_block" moduleBlock] hostScope
           resource = ModuleSource "private-export.datra" (ref "module_block")
           load mode = either (fail . show) pure (prepareModule mode base resource)
-          install prepared = installPreparedModules (PreparedModules [prepared]) hostScope
+          install prepared = installPreparedModules (singletonPreparedModules prepared) hostScope
       unqualified <- load UnqualifiedModuleImport
       qualified <- load QualifiedModuleImport
       let imported = install unqualified
@@ -913,7 +913,7 @@ declarationAdmissionTests = testGroup "block name admission"
       case rewritten of
         DeclarationBranchApplication reference [yielded] -> do
           let duplicateBlock = DeclarationBranchApplication
-                (reference { declarationReferenceBranch = 0 })
+                (reference { declarationReferenceBranch = zeroSlot })
                 [AtlasMap (map DeclarationExpression [literal, literal]), yielded]
           decoded <- either (fail . show) pure
             (parseDatraAstLocatedWithSourceName resource (renderExpression duplicateBlock))
@@ -1125,7 +1125,7 @@ declarationAdmissionTests = testGroup "block name admission"
           specDecl = binding [] "spec_val"
             (MapSpecification (EllipsisNatural 2) (identifier "range_0_4"))
           revSpecDecl = binding [] "rev_spec_val"
-            (ReverseMapSpecification (identifier "range_0_4") (EllipsisNatural 3))
+            (MapSpecification (EllipsisNatural 3) (identifier "range_0_4"))
           decls = [nonStringRule, optNameDecl, optValDecl, specDecl, revSpecDecl]
       case executeScopeLayersIn scope [decls]
           (AtlasMap [identifier "spec_val", identifier "rev_spec_val"]) of
@@ -1341,8 +1341,8 @@ partBStandaloneTests = testGroup "unified declaration scopes"
         (Right (Just 1)) (interpretedInteger <$> evaluateExpressionInScope inner (identifier "locked"))
   , testCase "matching closure syntax does not prove equality of retained providers" $ do
       let headValue = literalIdentifierExpression (SimpleIdentifierString "selected")
-          reference = DeclarationBranchReference headValue 0 (Just (EnclosingProvider 0))
-          source = makeExpressionBlock [] [] (DeclarationBranchExpression reference)
+          reference = DeclarationBranchReference headValue zeroSlot (Just (EnclosingProvider zeroSlot))
+          source = makeExpressionBlock [] [] (DeclarationBranchApplication reference [])
           block name number = do
             let identity = moduleEvaluationIdentity name
             family <- either (fail . show) pure (dependentDeclarationFamilyValueForBindings

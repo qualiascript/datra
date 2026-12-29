@@ -29,6 +29,7 @@ import DatraLanguage.AST
   , literalIdentifierExpression
   )
 import DatraLanguage.AST.Syntax (asciiString)
+import DatraLanguage.SlotIndex (zeroSlot)
 import DatraOrdinal (finiteOrdinal)
 import DatraTypes
 import DatraTypes.Lookup (lookupValueFieldName)
@@ -69,7 +70,7 @@ valInjectivityTests =
              in declHead pairHead (ref "it")]
             (DeclarationBranchApplication
               (DeclarationBranchReference
-                (tplHead [tLit "pair ", tCap "_x" (ref "Int"), tLit " with ", tCap "_y" (ref "Int")]) 0 Nothing)
+                (tplHead [tLit "pair ", tCap "_x" (ref "Int"), tLit " with ", tCap "_y" (ref "Int")]) zeroSlot Nothing)
               [nat 1, nat 2])
             "pair 1 with 2"
         , testCase "concrete lookup reaches dependent declaration with canonical presentation" $ do
@@ -137,7 +138,7 @@ valInjectivityTests =
             [ let innerHead = tplHead [tLit "inner ", tCap "_x" (ref "Int")]
               in declHead innerHead (Addition (ref "_x") (nat 1))
             , let innerRef = DeclarationBranchReference
-                    (tplHead [tLit "inner ", tCap "_x" (ref "Int")]) 0 Nothing
+                    (tplHead [tLit "inner ", tCap "_x" (ref "Int")]) zeroSlot Nothing
               in declTemplate [tLit "outer ", tCap "y" (ref "Int")]
                 (DeclarationBranchApplication innerRef [ref "y"])
             ]
@@ -240,7 +241,7 @@ valInjectivityTests =
             (let mulHead = tplHead [tLit "inf_mul ", tCap "x" (ref "IntLimit")]
              in [declHead mulHead (Multiplication (ref "x") (nat 0))])
             (DeclarationBranchApplication
-              (DeclarationBranchReference (tplHead [tLit "inf_mul ", tCap "x" (ref "IntLimit")]) 0 Nothing)
+              (DeclarationBranchReference (tplHead [tLit "inf_mul ", tCap "x" (ref "IntLimit")]) zeroSlot Nothing)
               [DependentArgument (litId "x") (Just (nat 3))])
             (\case
               NumericalOperationImpossible _ _ -> True
@@ -249,7 +250,7 @@ valInjectivityTests =
             (let addHead = tplHead [tLit "inf_add ", tCap "x" (ref "IntLimit")]
              in [declHead addHead (Addition (ref "x") (ref "Infinity"))])
             (DeclarationBranchApplication
-              (DeclarationBranchReference (tplHead [tLit "inf_add ", tCap "x" (ref "IntLimit")]) 0 Nothing)
+              (DeclarationBranchReference (tplHead [tLit "inf_add ", tCap "x" (ref "IntLimit")]) zeroSlot Nothing)
               [DependentArgument (litId "x") (Just (nat 3))])
             (\case
               NumericalOperationImpossible _ _ -> True
@@ -398,7 +399,7 @@ valInjectivityTests =
               (either (const Nothing) Just (booleanCondition specFwdEq))
             specRev <- expectBlock base
               [declTemplate [tLit "step ", tCap "x" (ref "Int")] (Addition (ref "x") (nat 1))]
-              (ReverseMapSpecification (ref "Int") (ref "step 4"))
+              (MapSpecification (ref "step 4") (ref "Int"))
             specRevEq <- either (fail . show) pure (equalValues specRev specFive)
             assertEqual "(Int <~ step 4) = (5 ~> Int)" (Just True)
               (either (const Nothing) Just (booleanCondition specRevEq))
@@ -572,7 +573,7 @@ valInjectivityTests =
                   (ref "it")
             selected <- expectBlock base [pairDecl]
               (DeclarationBranchApplication
-                (DeclarationBranchReference (dependentDeclarationHead pairDecl) 0 Nothing)
+                (DeclarationBranchReference (dependentDeclarationHead pairDecl) zeroSlot Nothing)
                 [nat 1, nat 5])
             assertEqual "multi-branch overlapping positional declaration renders canonically"
               "span 1 to 5" (renderInterpretedValue selected)
@@ -583,7 +584,7 @@ valInjectivityTests =
                   (ref "it")
             selected <- expectBlock base [overlapDecl]
               (DeclarationBranchApplication
-                (DeclarationBranchReference (dependentDeclarationHead overlapDecl) 0 Nothing)
+                (DeclarationBranchReference (dependentDeclarationHead overlapDecl) zeroSlot Nothing)
                 [nat 3, nat 7])
             assertEqual "canonical presentation preserved" "mix 3 and 7" (renderInterpretedValue selected)
             case unpackPositionalArguments 2 selected of

@@ -65,6 +65,7 @@ import SyntaxRewriting.Types
   , MissingDeclaration
   , RewriteOutcome (..)
   , SelectedCandidate (..)
+  , SemanticObservation
   , SemanticObservationOf (..)
   , StructuralCandidate (..)
   , SyntaxObservationRequest (..)
@@ -231,15 +232,21 @@ evaluateCandidateCaptures evaluate candidate = do
   toList . csCompleted <$> getCandidateState
   where
     stepCapture matched@(MatchedCapture kind source extent) = do
-      contScope <- candidateContinuationScope . csContinuation <$> getCandidateState
-      let precheckedTarget = expectedHole evaluate contScope candidate kind
-      if isTerminatedSequence source && targetDisallowsTerminated precheckedTarget
-        then notApplicableCandidate
-        else do
+      if isTerminatedSequence source
+        then do
+          contScope <- candidateContinuationScope . csContinuation <$> getCandidateState
+          if targetDisallowsTerminated (expectedHole evaluate contScope candidate kind)
+            then notApplicableCandidate
+            else rewriteAndResolve
+        else rewriteAndResolve
+      where
+        rewriteAndResolve = do
           (outcome, childRejs) <- case extent of
             ProperCaptureExtent -> needChildCapture source
             WholeCaptureExtent -> (, []) <$> needTerminalCapture source
-          resolveCapture matched outcome childRejs (TargetObserved precheckedTarget)
+          contScope <- candidateContinuationScope . csContinuation <$> getCandidateState
+          resolveCapture matched outcome childRejs
+            (TargetObserved (expectedHole evaluate contScope candidate kind))
 
     targetDisallowsTerminated SemanticNotRequested = True
     targetDisallowsTerminated (SemanticProved (slot, _)) =
