@@ -1,7 +1,7 @@
 """Source-level checks for following an exported law through its contract."""
 import unittest
 
-from audit_alignment import contracts, remaining_rows
+from audit_alignment import contracts, remaining_by_area, remaining_rows
 
 
 class RemainingTests(unittest.TestCase):
@@ -12,6 +12,20 @@ class RemainingTests(unittest.TestCase):
     ]
     row = "| [A](../src/A.hs) | P | check action |\n"
     header = "\n## Remaining module audit\n"
+
+    def test_source_areas_count_each_open_worker_once(self):
+        def entry(path, status):
+            return {"haskell_file": "datra-haskell/src/DatraCore/" + path, "coverage": status}
+
+        counts = remaining_by_area([
+            entry("Atlases/Core/Atlas/Internal.hs", "partial"),
+            entry("Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects/Index.hs", "partial"),
+            entry("Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects/Preimage.hs", "aligned"),
+            entry("DataTransformations/A.hs", "pending"),
+            entry("DataTransformations/B.hs", "partial"),
+        ])
+        self.assertEqual(counts, {"Atlases/Core": {"partial": 1}, "AtlasTransposals": {"partial": 1},
+                                  "DataTransformations": {"pending": 1, "partial": 1}})
 
     def test_only_unfinished_modules_in_audit_section(self):
         plan = (self.row + self.header + self.row + "| [B](../src/B.hs) | R + M | check model |\n"

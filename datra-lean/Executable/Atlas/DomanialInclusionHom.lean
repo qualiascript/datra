@@ -28,8 +28,6 @@ structure PublicInsertion (A : Type) (target : AtlasAllocation Owner) (witness :
     (sameOwner : atlasWitnessOwner witness = atlasOwner target.toAtlas) where
   insertion : DomanialInsertion A (Atlas.RawCoalitionData target)
   produced : insertion.HasRange (Produced target)
-  checked : ∀ value, witnessValid witness sameOwner (insertion.map value)
-    (produced value).sourceInvariant.carrier = true
   backward : ∀ occurrence : PageElement target.atlasDescription.pagination.pages,
     target.atlasDescription.cellData occurrence.cell → Option A
   leftInverse : ∀ (occurrence : target.toAtlas.Element)
@@ -47,6 +45,25 @@ namespace PublicInsertion
 
 def sources (input : PublicInsertion A target witness sameOwner) :
     input.insertion.HasRange SourceInvariant := producedRange _ input.produced
+
+/-- Given only the private source invariant, the public witness predicate
+characterizes the forward range exactly. The insertion is unchanged. -/
+theorem produced_iff_checked (insertion : DomanialInsertion A (Atlas.RawCoalitionData target))
+    (owns : insertion.HasRange SourceInvariant) :
+    insertion.HasRange (Produced target) ↔
+      ∀ value, witnessValid witness sameOwner (insertion.map value) (owns value).carrier = true := by
+  unfold DomanialInsertion.HasRange
+  apply forall_congr'
+  intro value
+  rw [produced_iff_valid, witnessValidAt, valid_iff_cache _ (owns value)]
+
+/-- Opening the actual witness checks the same caches as the producing
+allocation. This is a consequence of the forward range, with no constraint
+on the inverse domain. -/
+theorem checked (input : PublicInsertion A target witness sameOwner) (value : A) :
+    witnessValid witness sameOwner (input.insertion.map value)
+      (input.sources value).carrier = true :=
+  (produced_iff_checked (sameOwner := sameOwner) input.insertion input.sources).mp input.produced value
 
 def range (input : PublicInsertion A target witness sameOwner) :
     input.insertion.HasRange Valid :=
@@ -211,14 +228,6 @@ theorem domIncToCoa_produced (owner : DominionAtlas A) (arrow : Hom owner target
   rw [← ownedCoalitionElement_interpretation]
   exact ownedCoalitionElement_produced owner value
 
-theorem domIncToCoa_checked (owner : DominionAtlas A) (arrow : Hom owner target)
-    (value : A) :
-    witnessValid witness sameOwner ((domIncToCoa owner arrow).map value)
-      (domIncToCoa_produced owner arrow value).sourceInvariant.carrier = true := by
-  rw [witnessValidAt]
-  exact (valid_iff_cache _ (domIncToCoa_produced owner arrow value).sourceInvariant).mp
-    (ofCanonical_valid _)
-
 /-- Reconstruct the public input with the caller's own component decoder.
 The forward range and witness check come from the given arrow. -/
 def homInput (owner : DominionAtlas A) (arrow : Hom owner target)
@@ -235,7 +244,6 @@ def homInput (owner : DominionAtlas A) (arrow : Hom owner target)
     PublicInsertion A target witness sameOwner where
   insertion := domIncToCoa owner arrow
   produced := domIncToCoa_produced owner arrow
-  checked := domIncToCoa_checked owner arrow
   backward := backward
   leftInverse := leftInverse
 
@@ -373,10 +381,6 @@ def dominionInput (middle : DominionAtlas B) (insertion : DomanialInsertion A B)
     PublicInsertion A middle.allocation (atlasWitness middle.atlas) rfl where
   insertion := insertion.comp (unit middle)
   produced value := ownedCoalitionElement_produced middle (insertion.map value)
-  checked value := by
-    rw [witnessValidAt]
-    exact (valid_iff_cache _ (ownedCoalitionElement_produced middle (insertion.map value)).sourceInvariant).mp
-      (ownedCoalitionElement_valid middle (insertion.map value))
   backward occurrence datum :=
     insertion.preimage (cast (congrFun middle.carrier occurrence.cell) datum).value
   leftInverse occurrence _ value := by
@@ -535,19 +539,35 @@ theorem coaToDomInc_domIncToCoa (owner : DominionAtlas A) (arrow : Hom owner tar
   change (domIncToCoa owner (input.nativeArrow owner)).map value = (domIncToCoa owner arrow).map value
   rw [domIncToCoa_coaToDomInc, same]
 
-/-- The stronger raw conclusion uses the original callback agreement at every
-target. The component inverse is a separate observation of the new arrow. -/
+/-- An identity-only path passes through malformed targets verbatim. Every
+path with a primitive restores a canonical source on success, even off image. -/
+theorem coaToDomInc_domIncToCoa_raw_iff (owner : DominionAtlas A) (arrow : Hom owner target)
+    (input : PublicInsertion A target witness sameOwner)
+    (same : input.insertion = domIncToCoa owner arrow) (raw : Atlas.RawCoalitionData target) :
+    Atlas.NativeCoalitionSyntax.rawPreimage (input.nativeArrow owner) raw =
+      Atlas.NativeCoalitionSyntax.rawPreimage arrow raw ↔
+      raw.Valid ∨ Atlas.StableCoalitionSyntax.sourceOwner
+        (Atlas.NativeCoalitionSyntax.interpreted arrow) ≠ none := by
+  refine Iff.trans ?_ (Atlas.NativeCoalitionSyntax.rawPreimage_valid_iff arrow raw)
+  rw [input.raw_preimage, same, domIncToCoa_preimage, Option.map_map]
+  cases Atlas.NativeCoalitionSyntax.rawPreimage arrow raw with
+  | none => simp
+  | some source =>
+    simp only [Option.map_some, Option.some.injEq, forall_eq', Function.comp_apply]
+    constructor
+    · intro eq
+      exact eq ▸ ownedCoalitionElement_valid owner (rawValue owner source)
+    · exact raw_reconstruct owner source
+
+/-- A retained owner witnesses a primitive somewhere in the syntax. -/
 theorem coaToDomInc_domIncToCoa_raw (owner : DominionAtlas A) (arrow : Hom owner target)
     (input : PublicInsertion A target witness sameOwner)
     (same : input.insertion = domIncToCoa owner arrow)
-    (agree : ∀ raw, (Atlas.NativeCoalitionSyntax.rawPreimage arrow raw).map
-        (fun source => ownedCoalitionElement owner (rawValue owner source)) =
-          Atlas.NativeCoalitionSyntax.rawPreimage arrow raw) :
+    (retained : Atlas.StableCoalitionSyntax.sourceOwner
+      (Atlas.NativeCoalitionSyntax.interpreted arrow) ≠ none) :
     Atlas.NativeCoalitionSyntax.rawPreimage (input.nativeArrow owner) =
-      Atlas.NativeCoalitionSyntax.rawPreimage arrow := by
-  funext raw
-  rw [input.raw_preimage, same, domIncToCoa_preimage, Option.map_map]
-  exact agree raw
+      Atlas.NativeCoalitionSyntax.rawPreimage arrow :=
+  funext fun raw => (coaToDomInc_domIncToCoa_raw_iff owner arrow input same raw).mpr (.inr retained)
 
 /-- A canonical target has a canonical source on every successful lookup.
 The raw agreement premise is therefore automatic on this domain. -/
@@ -556,14 +576,8 @@ theorem coaToDomInc_domIncToCoa_canonical (owner : DominionAtlas A) (arrow : Hom
     (input : PublicInsertion A target witness sameOwner)
     (same : input.insertion = domIncToCoa owner arrow) (value : target.toAtlas.Coalition) :
     Atlas.NativeCoalitionSyntax.rawPreimage (input.nativeArrow owner) (ofElement target value.val) =
-      Atlas.NativeCoalitionSyntax.rawPreimage arrow (ofElement target value.val) := by
-  rw [input.raw_preimage, same, domIncToCoa_canonical, Atlas.NativeCoalitionSyntax.rawPreimage_stable]
-  cases (Atlas.NativeCoalitionSyntax.toStable arrow).coalitionCarrierInsertion.preimage value with
-  | none => rfl
-  | some source =>
-    change some (ownedCoalitionElement owner (coalitionValue owner source.val)) =
-      some (ofElement owner.allocation source.val)
-    rw [ownedCoalitionElement_interpretation, dominionCoalitionElement_reconstruct]
+      Atlas.NativeCoalitionSyntax.rawPreimage arrow (ofElement target value.val) :=
+  (coaToDomInc_domIncToCoa_raw_iff owner arrow input same _).mpr (.inl (ofCanonical_valid value))
 
 /-- The two public inverse laws and both naturalities. Equality of arrows
 uses their interpretation. The reverse lookup keeps the actual supplied

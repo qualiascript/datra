@@ -26,6 +26,9 @@ import qualified AtlasTransposal.Action as TransposalAction
 import qualified AtlasTransposal.Element as TransposalElement
 import qualified AtlasTransposal.Element.Reindex as TransposalReindex
 import qualified AtlasTransposal.Element.Ownership as OwnedTransposal
+import qualified AtlasTransposal.Objects.Index as IndexedObject
+import qualified AtlasTransposal.Objects.Order as IndexedOrder
+import qualified AtlasTransposal.Objects.Preimage as IndexedInverse
 import qualified DomanialInclusion.Preimage as DomanialPreimage
 import AtlasTransversal
 import qualified AtlasTransversal.Image as TransversalImage
@@ -39,6 +42,7 @@ import ChainedDominionAtlas
 import qualified ChainedDominionAtlas.Coverage as ChainedCoverage
 import qualified ChainedDominionAtlas.Coalition as ChainedCoalition
 import qualified ChainedDominionAtlas.Data as ChainedData
+import Control.Monad (forM_)
 import Charter
 import qualified Charter.Map.Insertion as CharterMapInsertion
 import qualified Charter.Unit.Ordered as CharterUnit
@@ -856,8 +860,7 @@ testStoredFolioConvention = do
             let source = OwnedPageElement.ownedPageElement
                   (OwnedPageElement.normalizeOwnedPageElement owned)
             in (pageElementPage source, pageElementPosition source,
-                withPageElementValue source (\pageChain value ->
-                  (chainOrderType pageChain, chainPosition pageChain value)))
+                cellObservation source)
       cellAt page = Just (page, finiteOrdinal 0, (finiteOrdinal 1, finiteOrdinal 0))
   assert "a singleton folio stores one page"
     (folioLength onePage == 1)
@@ -877,8 +880,7 @@ testOwnedPageElements = do
     let inspect owned =
           let source = OwnedPageElement.ownedPageElement owned
           in (pageElementPage source, pageElementPosition source,
-              withPageElementValue source (\pageChain value ->
-                (chainOrderType pageChain, chainPosition pageChain value)),
+              cellObservation source,
               pageElementDomainContains (OwnedPageElement.ownedPageElementDomain owned) source)
         at page position =
           OwnedPageElement.withIndexedPageElement category page (finiteOrdinal position) $
@@ -900,8 +902,7 @@ testOwnedPageElements = do
   pageElements (singletonFolio unitChain) $ \category -> do
     let inspect source =
           (pageElementPage source, pageElementPosition source,
-           withPageElementValue source (\pageChain value ->
-             (chainOrderType pageChain, chainPosition pageChain value)))
+           cellObservation source)
         at page = OwnedPageElement.withIndexedPageElement category page (finiteOrdinal 0) $
           \_ owned -> OwnedPageElement.ownedPageElementSingleton owned `seq`
             let normalized = OwnedPageElement.ownedPageElement (OwnedPageElement.normalizeOwnedPageElement owned)
@@ -918,8 +919,7 @@ testAtlasOwnedElements =
       testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw $ \owner -> do
         let inspect source =
               (pageElementPage source, pageElementPosition source,
-               withPageElementValue source (\pageChain value ->
-                 (chainOrderType pageChain, chainPosition pageChain value)))
+               cellObservation source)
             at page position =
               OwnedPageElement.withIndexedPageElement (atlasPageElements owner) page (finiteOrdinal position) $
                 \_ owned ->
@@ -947,8 +947,7 @@ testOwnedTransposalElements :: IO ()
 testOwnedTransposalElements = do
   let inspect source =
         (pageElementPage source, pageElementPosition source,
-         withPageElementValue source (\pageChain value ->
-           (chainOrderType pageChain, chainPosition pageChain value)))
+         cellObservation source)
       inspectInput element = OwnedTransposal.withOwnedTransposalElement element $ \owner source ->
         let raw = OwnedTransposal.ownedTransposalElementRaw element
         in (inspect (OwnedPageElement.ownedPageElement source),
@@ -3372,10 +3371,7 @@ testCharter =
                 Just original -> withAtlasTransposalElement original $ \occurrence ->
                   withAtlasTransposalElement sourceElement $ \source ->
                     assert "the counit object inverse recovers the complete occurrence"
-                      (pageElementPage occurrence == pageElementPage source
-                        && pageElementPosition occurrence == pageElementPosition source
-                        && RawPageElement.pageElementTrace occurrence == RawPageElement.pageElementTrace source
-                        && RawPageElement.pageElementCell occurrence == RawPageElement.pageElementCell source)
+                      (sameOccurrenceObservations occurrence source)
               assert "the counit inverse regression uses an invalid target"
                 (not (atlasTransposalElementValid witness outside))
               case atlasTransposalPreimage rawCounit outside of
@@ -3391,10 +3387,7 @@ testCharter =
                       Just recovered -> withAtlasTransposalElement recovered $ \actual ->
                         withAtlasTransposalElement expected $ \original ->
                           assert label
-                            (pageElementPage actual == pageElementPage original
-                              && pageElementPosition actual == pageElementPosition original
-                              && RawPageElement.pageElementTrace actual == RawPageElement.pageElementTrace original
-                              && RawPageElement.pageElementCell actual == RawPageElement.pageElementCell original)
+                            (sameOccurrenceObservations actual original)
               OwnedPageElement.withOriginPageElement (atlasPageElements valueAtlas) $ \originOwned -> do
                 let owning = OwnedTransposal.ownedTransposalElementAt valueAtlas originOwned
                     unitImage = mapOwnedAtlasTransposalObject rawUnit owning
@@ -3460,19 +3453,13 @@ testCharter =
               withAtlasCoveredPageElement identityCovered $ \target datum ->
                 assert "lowering identity preserves the complete counit output"
                   (datum == TestCellData 7
-                    && pageElementPage target == pageElementPage extent
-                    && pageElementPosition target == pageElementPosition extent
-                    && RawPageElement.pageElementTrace target == RawPageElement.pageElementTrace extent
-                    && RawPageElement.pageElementCell target == RawPageElement.pageElementCell extent
+                    && sameOccurrenceObservations target extent
                     && coverageWitnessCovers valueAtlas target datum (atlasCoveredPageElementWitness identityCovered))
               withAtlasCoveredPageElement counitCovered $ \target datum ->
                 let TestCellData result = datum
                 in assert "the assembled counit retains the projected datum and normalized occurrence"
                     (result == 7
-                      && pageElementPage target == pageElementPage extent
-                      && pageElementPosition target == pageElementPosition extent
-                      && RawPageElement.pageElementTrace target == RawPageElement.pageElementTrace extent
-                      && RawPageElement.pageElementCell target == RawPageElement.pageElementCell extent
+                      && sameOccurrenceObservations target extent
                       && coverageWitnessCovers valueAtlas target datum (atlasCoveredPageElementWitness counitCovered))
               withAtlasMorphismImage
                 (mapAtlasTransversalData
@@ -3530,10 +3517,7 @@ testCharter =
                 let normalized = normalizeAtlasElement valueAtlas extent
                 in assert "the assembled unit covers the actual normalized occurrence and cached datum"
                     (chartedCellDataValue datum == TestCellData 7
-                      && pageElementPage target == pageElementPage normalized
-                      && pageElementPosition target == pageElementPosition normalized
-                      && RawPageElement.pageElementTrace target == RawPageElement.pageElementTrace normalized
-                      && RawPageElement.pageElementCell target == RawPageElement.pageElementCell normalized
+                      && sameOccurrenceObservations target normalized
                       && coverageWitnessCovers (chartAtlas valueAtlas) target datum
                            (atlasCoveredPageElementWitness unitCovered))
               assert "the composed lift retains coverage owners and certifies its actual output"
@@ -3544,10 +3528,7 @@ testCharter =
                 let normalized = normalizeAtlasElement valueAtlas extent
                 in assert "the composed lift covers its complete normalized occurrence and datum"
                     (chartedCellDataValue datum == TestCellData 7
-                      && pageElementPage target == pageElementPage normalized
-                      && pageElementPosition target == pageElementPosition normalized
-                      && RawPageElement.pageElementTrace target == RawPageElement.pageElementTrace normalized
-                      && RawPageElement.pageElementCell target == RawPageElement.pageElementCell normalized
+                      && sameOccurrenceObservations target normalized
                       && coverageWitnessCovers (chartAtlas valueAtlas) target datum
                            (atlasCoveredPageElementWitness liftedCovered))
               assert "lowering a composed lifted arrow retains stored coverage owners"
@@ -3557,10 +3538,7 @@ testCharter =
               withAtlasCoveredPageElement loweredCovered $ \target datum ->
                 assert "lowering a lifted arrow preserves covered data and its witness"
                   (datum == TestCellData 7
-                    && pageElementPage target == pageElementPage extent
-                    && pageElementPosition target == pageElementPosition extent
-                    && RawPageElement.pageElementTrace target == RawPageElement.pageElementTrace extent
-                    && RawPageElement.pageElementCell target == RawPageElement.pageElementCell extent
+                    && sameOccurrenceObservations target extent
                     && coverageWitnessCovers valueAtlas target datum (atlasCoveredPageElementWitness loweredCovered))
 -- The intermediate even cell contains 2, but its final region contains only
 -- multiples of 4. The other branch contains odd numbers. This inverse obeys
@@ -3678,10 +3656,7 @@ testCharterMapUncoveredInverse =
                       Just recovered -> withAtlasTransposalElement recovered $ \actual ->
                         withAtlasTransposalElement expected $ \original ->
                           assert label
-                            (pageElementPage actual == pageElementPage original
-                              && pageElementPosition actual == pageElementPosition original
-                              && RawPageElement.pageElementTrace actual == RawPageElement.pageElementTrace original
-                              && RawPageElement.pageElementCell actual == RawPageElement.pageElementCell original)
+                            (sameOccurrenceObservations actual original)
               checkObjectInverse "the assembled charted object inverse recovers its complete source"
                 mappedObject sourceObject
               assert "the charted raw inverse regression uses an off-domain target"
@@ -3846,6 +3821,27 @@ testCharterCounitUncoveredInverse =
             assert "the chart counit inverse terminates outside the covered image"
               (rejected == Just True)
 
+-- PageElementCell equality ignores the payload. Observe the chain and its
+-- selected position independently of the cached occurrence coordinates.
+cellObservation :: PageElement scope object -> (Ordinal, Ordinal)
+cellObservation occurrence = withPageElementValue occurrence $ \pageChain value ->
+  (chainOrderType pageChain, chainPosition pageChain value)
+
+-- The transposal Eq instance compares only the page and position.
+sameOccurrenceObservations :: PageElement s a -> PageElement t b -> Bool
+sameOccurrenceObservations actual expected =
+  pageElementPage actual == pageElementPage expected
+    && pageElementPosition actual == pageElementPosition expected
+    && RawPageElement.pageElementTrace actual == RawPageElement.pageElementTrace expected
+    && cellObservation actual == cellObservation expected
+
+sameTransposalOccurrence
+  :: TransposalElement.TransposalElementData a s d
+  -> TransposalElement.TransposalElementData a s d -> Bool
+sameTransposalOccurrence actual expected =
+  case (TransposalElement.transposalElementSource actual, TransposalElement.transposalElementSource expected) of
+    (RawPageElement.SomePageElement x, RawPageElement.SomePageElement y) -> sameOccurrenceObservations x y
+
 testDomanialInclusionUncoveredInverse :: IO ()
 testDomanialInclusionUncoveredInverse =
   withPartialCoverageAtlas $ \targetAtlas ->
@@ -3892,24 +3888,21 @@ testDomanialInclusionUncoveredInverse =
                   expected = OwnedPageElement.ownedPageElement origin
               in assert "the inclusion recovers the source Atlas and its complete origin"
                    (atlasCardinality owner == 1 && atlasCardinality targetAtlas > 1
-                     && pageElementPage actual == pageElementPage expected
-                     && pageElementPosition actual == pageElementPosition expected
-                     && RawPageElement.pageElementTrace actual == RawPageElement.pageElementTrace expected
-                     && RawPageElement.pageElementCell actual == RawPageElement.pageElementCell expected)
+                     && sameOccurrenceObservations actual expected)
         case OwnedPageElement.withIndexedPageElement (atlasPageElements targetAtlas) 1 (finiteOrdinal 0)
             (\_ occurrence -> ownedAtlasTransposalPreimage native (OwnedTransposal.ownedTransposalElementAt targetAtlas occurrence)) of
           Nothing -> fail "missing second-page occurrence in the target Atlas"
           Just recovered -> assert "the inclusion rejects an owning target on a different page" (isNothing recovered)
-        withPageElement (atlasOriginCell sourceAtlas) $ \sourceOrigin -> do
+        forM_ [0, 7] $ \page -> withFirstCellAt sourceAtlas page $ \occurrence -> do
           assert "the public component law executes for the rejecting decoder"
             (coaToDomIncComponentInverse sourceOwner (atlasWitness targetAtlas) insertion
               (\_ (TestCellData value) -> if value == 0 then Just () else Nothing)
-              (\_ _ -> ()) (RawPageElement.SomePageElement sourceOrigin) == ())
+              (\_ _ -> ()) (RawPageElement.SomePageElement occurrence) == ())
           assert "the public component law executes for the successful off-image decoder"
             (coaToDomIncComponentInverse sourceOwner (atlasWitness targetAtlas) insertion
-              (\_ _ -> Just ()) (\_ _ -> ()) (RawPageElement.SomePageElement sourceOrigin) == ())
+              (\_ _ -> Just ()) (\_ _ -> ()) (RawPageElement.SomePageElement occurrence) == ())
           withAtlasMorphismImage
-            (mapStableAtlasTransversalData (atlasWitness sourceAtlas) arrow sourceOrigin) $
+            (mapStableAtlasTransversalData (atlasWitness sourceAtlas) arrow occurrence) $
               \imagePacket ->
                 let targetOrigin = ownedInsertionTarget imagePacket
                     component = ownedInsertionMapping imagePacket
@@ -3917,7 +3910,7 @@ testDomanialInclusionUncoveredInverse =
                 case unrank (atlasDataAt targetAtlas targetOrigin) 2 of
                   Nothing -> fail "missing uncovered origin datum"
                   Just uncovered -> do
-                    case unrank (atlasDataAt sourceAtlas sourceOrigin) 0 of
+                    case unrank (atlasDataAt sourceAtlas occurrence) 0 of
                       Nothing -> fail "missing source unit datum"
                       Just sourceDatum ->
                         assert "the adjunction component recovers its covered image"
@@ -3929,11 +3922,12 @@ testDomanialInclusionUncoveredInverse =
           mapM_ (\(candidate, expected) ->
             withDomanialComponentInverse
               (dominionComponentInverse sourceOwner (atlasWitness targetAtlas) candidate
-                (RawPageElement.SomePageElement sourceOrigin)) $ \source target accepts backward _ -> do
-                assert "the component observer retains the source page, position and trace"
-                  (pageElementPage source == pageElementPage sourceOrigin
-                    && pageElementPosition source == pageElementPosition sourceOrigin
-                    && RawPageElement.pageElementTrace source == RawPageElement.pageElementTrace sourceOrigin)
+                (RawPageElement.SomePageElement occurrence)) $ \source target accepts backward _ -> do
+                assert "the component observer retains the source even on padding"
+                  (pageElementPage source == page && sameOccurrenceObservations source occurrence)
+                withPageElement (atlasOriginCell targetAtlas) $ \origin ->
+                  assert "the component observer selects the target's actual origin"
+                    (sameOccurrenceObservations target origin)
                 case unrank (atlasDataAt targetAtlas target) 2 of
                   Nothing -> fail "missing component observer's uncovered origin datum"
                   Just uncovered -> do
@@ -3960,27 +3954,23 @@ testTransposalActionWitnessComposition =
               outside = atlasTransposalElement witness
                 (RawPageElement.PageElement 0 (finiteOrdinal 100) [finiteOrdinal 100]
                   (RawPageElement.pageElementCell origin))
-              rawTrace element =
-                let source = TransposalElement.transposalElementSource element
-                in (RawPageElement.somePageElementPage source,
-                    RawPageElement.somePageElementPosition source,
-                    RawPageElement.somePageElementTrace source)
           OwnedPageElement.withOriginPageElement (atlasPageElements firstOwner) $ \originOwned -> do
             let owning = OwnedTransposal.ownedTransposalElementAt firstOwner originOwned
                 image = TransposalAction.mapOwnedTransposalAction composed owning
                 recovered = TransposalAction.ownedTransposalActionPreimage composed image
             assert "owning composition retains the complete source across witness eliminations"
-              (fmap OwnedTransposal.ownedTransposalElementRaw recovered
-                == Just (OwnedTransposal.ownedTransposalElementRaw owning))
+              (maybe False (sameTransposalOccurrence (OwnedTransposal.ownedTransposalElementRaw owning)
+                . OwnedTransposal.ownedTransposalElementRaw) recovered)
           assert "the origin belongs to the witnessed owner" (atlasTransposalElementValid witness valid)
           assert "the raw regression input is outside the witnessed domain"
             (not (atlasTransposalElementValid witness outside))
           mapM_ (\element -> do
             let image = TransposalAction.mapTransposalAction composed element
-            assert "composition retains the raw page, position, and trace"
-              (rawTrace image == rawTrace element)
+            assert "composition retains the complete raw occurrence"
+              (sameTransposalOccurrence image element)
             assert "composition retains successful inverse results outside the domain"
-              (fmap rawTrace (TransposalAction.transposalActionPreimage composed element) == Just (rawTrace element)))
+              (maybe False (sameTransposalOccurrence element)
+                (TransposalAction.transposalActionPreimage composed element)))
             [valid, outside]
 
 -- The recovered target must retain the real domain, even though a symbolic
@@ -3994,12 +3984,18 @@ testTransposalTargetWitness =
           outside = atlasTransposalElement witness
             (RawPageElement.PageElement 0 (finiteOrdinal 100) [finiteOrdinal 100]
               (RawPageElement.pageElementCell origin))
+          otherCell = atlasTransposalElement witness
+            (RawPageElement.PageElement 0 (finiteOrdinal 0) [finiteOrdinal 0]
+              (RawPageElement.PageElementCell boolChain False))
           primitive = atlasTransposal witness identityAtlasHom Just id Just (const ())
           identity = identityAtlasTransposal `asTypeOf` primitive
           identityTree = composeAtlasTransposals identity (composeAtlasTransposals identity identity)
           nested = composeAtlasTransposals
             (composeAtlasTransposals identity primitive)
             (composeAtlasTransposals primitive identityTree)
+      assert "equal coordinates and a valid trace can hide a different chain"
+        (source == otherCell && atlasTransposalElementValid witness otherCell
+          && not (sameTransposalOccurrence source otherCell))
       mapM_ (\arrow -> do
         let target = atlasTransposalTargetWitness witness arrow
             image = mapAtlasTransposalObject arrow source
@@ -4011,13 +4007,27 @@ testTransposalTargetWitness =
         assert "the recovered target does not acquire out-of-domain values"
           (not (atlasTransposalElementValid target outside))
         assert "nested syntax retains the source inverse"
-          (atlasTransposalPreimage arrow image == Just source))
+          (maybe False (sameTransposalOccurrence source) (atlasTransposalPreimage arrow image))
+        forM_ [outside, otherCell] $ \raw -> do
+          assert "the indexed Hom retains the raw trace and cell observations"
+            (sameTransposalOccurrence raw
+              (IndexedObject.mapAtlasObjectHom witness (atlasTransposalHom arrow) raw))
+          assert "the indexed inverse preserves the supplied raw result"
+            (maybe False (sameTransposalOccurrence raw)
+              (IndexedInverse.atlasObjectPreimage owner arrow owner raw))
+        OwnedPageElement.withOriginPageElement (atlasPageElements owner) $ \owned -> do
+          let x = OwnedTransposal.ownedTransposalElementAt owner owned
+              y = IndexedObject.mapOwnedAtlasObjectTransposal owner arrow owner x
+              recovered = IndexedInverse.atlasObjectOwnedPreimage owner arrow owner y
+          assert "the indexed owning map and inverse retain the original occurrence"
+            (sameTransposalOccurrence (OwnedTransposal.ownedTransposalElementRaw y) image
+              && maybe False (sameTransposalOccurrence source . OwnedTransposal.ownedTransposalElementRaw) recovered))
         [identity, identityTree, primitive, nested]
       assert "identity-only path acceptance is not owning membership"
         (atlasTransposalPathValid identityTree outside)
       assert "identity witness transport leaves the raw callbacks unchanged"
-        (mapAtlasTransposalObject identityTree outside == outside
-          && atlasTransposalPreimage identityTree outside == Just outside)
+        (sameTransposalOccurrence (mapAtlasTransposalObject identityTree outside) outside
+          && maybe False (sameTransposalOccurrence outside) (atlasTransposalPreimage identityTree outside))
 
 testOrderedAtlasTransposal :: IO ()
 testOrderedAtlasTransposal =
@@ -4074,6 +4084,13 @@ testOrderedAtlasTransposal =
                     candidate leftElement rightElement `seq` pure ()
                   orderedAtlasTransposalOwnedOrder witness
                     candidate leftElement rightElement `seq` pure ()
+                  IndexedOrder.atlasObjectTransposalPreservesOrder valueAtlas
+                    candidate leftElement rightElement `seq` pure ()
+                  let indexedMap = IndexedObject.mapAtlasObjectTransposal valueAtlas
+                        (orderedAtlasTransposalTransposal candidate)
+                  assert ("the explicit object indices retain both ordered images: " ++ label)
+                    (sameTransposalOccurrence (indexedMap leftElement) mappedLeft
+                      && sameTransposalOccurrence (indexedMap rightElement) mappedRight)
                   assert ("ordered transposal preserves strict order: " ++ label)
                     (atlasTransposalElementLT mappedLeft mappedRight)
                   assert ("ordered transposal retains injectivity: " ++ label)
@@ -4317,7 +4334,10 @@ testCoalitionCanonicalCodes =
       (firstCode, first) : (aliasCode, alias) : _ -> do
         assert "coalition decoder aliases retain a single canonical code"
           (firstCode /= aliasCode && rank values first == firstCode
-            && rank values alias == firstCode)
+            && rank values alias == firstCode
+            && CoalitionElement.coalitionElementCode alias == firstCode)
+        assert "coalition equality and display use the cached origin rank"
+          (alias == first && show alias == "CoalitionElement 0")
         assert "coalition decoding retains canonical payload validity"
           (CoalitionElement.coalitionElementValid valueAtlas first
             && CoalitionElement.coalitionElementValid valueAtlas alias)
@@ -4536,9 +4556,10 @@ testDomanialInclusion =
           (identityInsertion :: DomanialInsertion Natural Natural)
       adjointArrow =
         domIncCoaHomEquivTo naturals includedWitness includedIdentity
-      restoredArrow =
-        domIncCoaHomEquivFrom naturals includedWitness adjointArrow
+      restoreIdentity insertion =
+        domIncCoaHomEquivFrom naturals includedWitness insertion
           (\_ -> Just . dominionCellDataValue) (\_ _ -> ())
+      restoredArrow = restoreIdentity adjointArrow
       mappedSeven = applyInsertion adjointArrow 7
 
   assert "the forward adjunction map lands in the target coalition"
@@ -4652,10 +4673,17 @@ testDomanialInclusion =
       (Just datum, Just differentDatum) -> do
         let differentWitness = atlasMapCoversDatum (dominionAtlasMap naturals) origin differentDatum
             rawSeven = CoalitionElement.coalitionElement included owned datum differentWitness
+            eight = dominionCoalitionElement naturals 8
         assert "the raw coalition regression distinguishes the cached rank from its datum"
           (coalitionElementRank rawSeven == 8
             && not (CoalitionElement.coalitionElementValid included rawSeven)
             && preimage intoCoalition rawSeven == Just 7)
+        assert "raw rank equality and display can hide two different stored data"
+          (rawSeven == eight && rawSeven /= seven && show rawSeven == "CoalitionElement 8"
+            && show rawSeven == show eight && preimage intoCoalition eight == Just 8)
+        withCoalitionElement rawSeven $ \source stored ->
+          assert "coalition elimination reads the stored occurrence and datum independently of the rank"
+            (sameOccurrenceObservations source origin && dominionCellDataValue stored == 7)
         assert "the inclusion hom maps retain failed raw coalition lookups"
           (isNothing (preimage rejectedCoalitionInverse rawSeven))
         assert "the inclusion hom maps retain successful raw off-image coalition lookups"
@@ -4680,6 +4708,24 @@ testDomanialInclusion =
         assert "the raw stable identity retains the noncanonical cached rank"
           (fmap coalitionElementRank rawIdentity == Just 8
             && (rawIdentity >>= preimage intoCoalition) == Just 7)
+        let rebuiltIdentity = restoreIdentity
+              (domIncCoaHomEquivTo naturals includedWitness identityStableAtlasTransversal)
+            canonicalSeven arrow target =
+              case stableCoalitionRawPreimage arrow target of
+                Nothing -> False
+                Just result ->
+                  CoalitionElement.coalitionElementValid included result
+                    && coalitionElementRank result == 7
+                    && CoalitionElement.coalitionElementCode result == CoalitionElement.coalitionElementCode seven
+                    && withCoalitionElement result (\source stored ->
+                         sameOccurrenceObservations source origin && dominionCellDataValue stored == 7)
+        assert "the hom round trip canonicalizes the raw identity's malformed result"
+          (not (canonicalSeven identityStableAtlasTransversal rawSeven)
+            && canonicalSeven rebuiltIdentity rawSeven
+            && canonicalSeven identityStableAtlasTransversal seven
+            && canonicalSeven rebuiltIdentity seven)
+        assert "a primitive identity already restores the source on malformed targets"
+          (canonicalSeven includedIdentity rawSeven && canonicalSeven restoredArrow rawSeven)
         assert "the raw stable observer retains failed native lookups"
           (isNothing rawRejected)
         assert "the raw stable observer retains successful off-image native lookups"

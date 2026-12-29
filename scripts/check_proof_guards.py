@@ -7606,17 +7606,44 @@ import AtlasCoveredPageElement
 import PageElements (originPageElement)
 {-@ predicate PublicCoalitionValid A E = coalitionElementValid A E
       && coalitionElementSource E == originPageElement (atlasPageElements A) @-}
+
+{-@ observedRank :: owner:Atlas a s d o f
+      -> left:{CoalitionData a s d | PublicCoalitionValid owner left}
+      -> right:{CoalitionData a s d | PublicCoalitionValid owner right
+           && coalitionElementRank right == coalitionElementRank left}
+      -> {left == right} @-}
+observedRank :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d -> ()
+observedRank = coalitionElementRankExtensionality
+
+{-@ observedCode :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | PublicCoalitionValid owner element}
+      -> {coalitionUnrank owner (coalitionElementCode element) == Just element} @-}
+observedCode :: Atlas a s d o f -> CoalitionData a s d -> ()
+observedCode = coalitionRankRoundTrip
+
+{-@ observedViewSource :: element:CoalitionData a s d
+      -> {coalitionViewSource (viewCoalitionElement element) == coalitionElementSource element} @-}
+observedViewSource :: CoalitionData a s d -> ()
+observedViewSource = coalitionElementViewSource
 """
 
 COALITION_CANONICAL_GUARDS = {
-    "coalition canonicalization rank equality requires equal ranks": """
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> left:{CoalitionData a s d | PublicCoalitionValid owner left}
-      -> right:{CoalitionData a s d | PublicCoalitionValid owner right}
-      -> {left == right} @-}
-proofGuard :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d -> ()
-proofGuard = coalitionElementRankExtensionality
-""",
+    "coalition canonicalization rank equality requires equal ranks": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedRank",
+        "coalitionElementRank right == coalitionElementRank left", "True"),
+    **{
+        f"coalition canonicalization rank equality requires a canonical {side} record": public_observation_guard(
+            COALITION_PUBLIC_SOURCE, "observedRank", f"PublicCoalitionValid owner {side}", "True")
+        for side in ("left", "right")
+    },
+    "coalition canonicalization code recovers the complete record": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedCode", "== Just element", "/= Just element"),
+    "coalition canonicalization code needs both valid caches": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedCode", "PublicCoalitionValid owner element",
+        "coalitionElementSource element == originPageElement (atlasPageElements owner)"),
+    "coalition canonicalization view keeps the raw occurrence": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedViewSource",
+        "== coalitionElementSource element", "/= coalitionElementSource element"),
     "coalition canonicalization round trip preserves the exact record": """
 {-@ proofGuard :: owner:Atlas a s d o f
       -> element:{CoalitionData a s d | PublicCoalitionValid owner element}
@@ -15823,7 +15850,12 @@ import Atlas.Witness
 import AtlasTransposal.Element
   ( AtlasTransposalElement, TransposalElementData, transposalWitnessElementValid )
 
-import AtlasTransposal.Element.Index (indexedElementWitness, indexedElementWitnessAgrees, indexTransposalElement, unindexTransposalElement, transposalElementIdentity)
+import AtlasTransposal.Element.Ownership
+  ( OwnedTransposalElement, OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw )
+import AtlasTransposal.Element.Index
+  ( indexedElementWitness, indexedElementWitnessAgrees, indexTransposalElement, unindexTransposalElement
+  , transposalElementIdentity, transposalElementIdentityAgrees, indexedTransposalElementsEqual
+  , indexOwnedTransposalElement, unindexOwnedTransposalElement, indexedOwnedTransposalRaw )
 
 {-@ observedWitness :: equality:AtlasObjectEquality object a s d
       -> witness:AtlasWitnessData object a s d
@@ -15875,6 +15907,49 @@ observedRejected = indexTransposalElement
 observedUnindexed :: AtlasObjectEquality object a s d
   -> AtlasTransposalElement object -> TransposalElementData a s d
 observedUnindexed = unindexTransposalElement
+
+{-@ observedRawEquality :: first:TransposalElementData a s d
+      -> second:{TransposalElementData a s d |
+           transposalElementIdentity second == transposalElementIdentity first}
+      -> {first == second} @-}
+observedRawEquality :: TransposalElementData a s d -> TransposalElementData a s d -> ()
+observedRawEquality = transposalElementIdentityAgrees
+
+{-@ observedIndexedEquality :: AtlasObjectEquality object a s d
+      -> first:AtlasTransposalElement object
+      -> second:{AtlasTransposalElement object |
+           transposalElementIdentity second == transposalElementIdentity first}
+      -> {first == second} @-}
+observedIndexedEquality :: AtlasObjectEquality object a s d
+  -> AtlasTransposalElement object -> AtlasTransposalElement object -> ()
+observedIndexedEquality = indexedTransposalElementsEqual
+
+{-@ observedOwnedIndex :: AtlasObjectEquality object a s d
+      -> source:OwnedTransposalElement a s d
+      -> {result:OwnedAtlasTransposalElement object |
+           ownedTransposalElementOwner result == ownedTransposalElementOwner source
+           && transposalElementIdentity (ownedTransposalElementRaw result)
+                == transposalElementIdentity (ownedTransposalElementRaw source)} @-}
+observedOwnedIndex :: AtlasObjectEquality object a s d
+  -> OwnedTransposalElement a s d -> OwnedAtlasTransposalElement object
+observedOwnedIndex = indexOwnedTransposalElement
+
+{-@ observedOwnedUnindex :: AtlasObjectEquality object a s d
+      -> source:OwnedAtlasTransposalElement object
+      -> {result:OwnedTransposalElement a s d |
+           ownedTransposalElementOwner result == ownedTransposalElementOwner source
+           && transposalElementIdentity (ownedTransposalElementRaw result)
+                == transposalElementIdentity (ownedTransposalElementRaw source)} @-}
+observedOwnedUnindex :: AtlasObjectEquality object a s d
+  -> OwnedAtlasTransposalElement object -> OwnedTransposalElement a s d
+observedOwnedUnindex = unindexOwnedTransposalElement
+
+{-@ observedOwnedRaw :: AtlasObjectEquality object a s d
+      -> source:OwnedAtlasTransposalElement object
+      -> {raw:AtlasTransposalElement object | raw == ownedTransposalElementRaw source} @-}
+observedOwnedRaw :: AtlasObjectEquality object a s d
+  -> OwnedAtlasTransposalElement object -> AtlasTransposalElement object
+observedOwnedRaw = indexedOwnedTransposalRaw
 
 """
 
@@ -15997,6 +16072,22 @@ observedRelabel = chartHomObjectRelabel
 """
 
 TRANSPOSAL_ELEMENT_INDEX_PUBLIC_GUARDS = {
+    **{
+        f'indexed transposal element {carrier} equality requires complete identity': public_observation_guard(
+            TRANSPOSAL_ELEMENT_INDEX_PUBLIC_SOURCE, observer,
+            'transposalElementIdentity second == transposalElementIdentity first', 'True')
+        for carrier, observer in [('raw', 'observedRawEquality'), ('indexed', 'observedIndexedEquality')]
+    },
+    **{
+        f'indexed transposal element {direction} retains the original {field}': public_observation_guard(
+            TRANSPOSAL_ELEMENT_INDEX_PUBLIC_SOURCE, observer, comparison, comparison.replace('==', '/='))
+        for direction, observer in [('indexing', 'observedOwnedIndex'), ('unindexing', 'observedOwnedUnindex')]
+        for field, comparison in [('owner', '== ownedTransposalElementOwner source'),
+                                  ('occurrence', '== transposalElementIdentity (ownedTransposalElementRaw source)')]
+    },
+    'indexed transposal element exposes the original owning occurrence': public_observation_guard(
+        TRANSPOSAL_ELEMENT_INDEX_PUBLIC_SOURCE, 'observedOwnedRaw',
+        'raw == ownedTransposalElementRaw source', 'raw /= ownedTransposalElementRaw source'),
     'indexed transposal element unindexing retains its entire value': public_observation_guard(
         TRANSPOSAL_ELEMENT_INDEX_PUBLIC_SOURCE, 'observedUnindexed',
         'transposalElementIdentity source == transposalElementIdentity indexed', 'transposalElementIdentity source /= transposalElementIdentity indexed'),

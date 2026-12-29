@@ -96,8 +96,8 @@ variable {X Y Z : Atlas}
 
 /-- The public singleton constructor always makes a primitive family
 arrow with a primitive component, even for the identity transversal. -/
-def lift (f : Atlas.StableTransversal X Y) : Syntax (family X) (family Y) :=
-  .primitive ⟨id, fun _ => .primitive f⟩
+def lift (f : Atlas.StableTransversal X Y) : family X ⟶ family Y :=
+  (AtlasHom.primitive ⟨id, fun _ => .primitive f⟩ : Syntax (family X) (family Y))
 
 theorem lift_interpret (f : Atlas.StableTransversal X Y) :
     (run (lift f)).interpret = Datra.Semantics.stableAtlasAtomFunctor.map f.toSemantics := rfl
@@ -125,14 +125,20 @@ theorem naturality (η : F ⟶ G) (f : Atlas.StableTransversal X Y) (v : Value F
     transform η (step f v) = step f (transform η v) :=
   Value.ext (congrFun (η.naturality (lift f).op) v.payload)
 
-/-- A lawful action on the syntax category can observe the extra primitive. -/
-theorem represented_identity_changes (X : Atlas) :
+/-- The public component fold can count primitive nodes. -/
+def primitiveCount {X Y : Atlas} : Component X Y → Nat
+  | .identity => 0
+  | .primitive _ => 1
+  | .composite g f => primitiveCount g + primitiveCount f
+
+def observe (v : Value (represented (family X)) X) : Nat :=
+  primitiveCount ((run v.payload).component ())
+
+/-- This is the observation made by the public Atlas map client. -/
+theorem represented_steps (X : Atlas) :
     let v : Value (represented (family X)) X := ⟨atlasWitness X, rfl, 𝟙 (family X)⟩
-    step .identity v ≠ v := by
-  intro v same
-  have h := congrArg Value.payload same
-  change lift (Atlas.StableTransversal.identity (X := X)) = .identity at h
-  exact nomatch h
+    observe v = 0 ∧ observe (step .identity v) = 1 ∧
+      observe (step .identity (step .identity v)) = 2 := ⟨rfl, rfl, rfl⟩
 
 /-- The two extra equations needed for singleton restriction. They
 compare the lifted syntax with the Category's own identity and composition. -/
@@ -148,6 +154,11 @@ theorem step_identity (h : Compatible F) (v : Value F X) : step .identity v = v 
   rw [h.identity]
   exact congrFun (F.map_id _) v.payload
 
+theorem represented_incompatible (X : Atlas) : ¬ Compatible (represented (family X)) := by
+  intro h
+  let v : Value (represented (family X)) X := ⟨atlasWitness X, rfl, 𝟙 (family X)⟩
+  exact Nat.one_ne_zero (congrArg observe (step_identity h v))
+
 theorem step_comp (h : Compatible F) (g : Atlas.StableTransversal Y Z)
     (f : Atlas.StableTransversal X Y) (v : Value F Z) :
     step (g.comp f) v = step f (step g v) := by
@@ -156,17 +167,36 @@ theorem step_comp (h : Compatible F) (g : Atlas.StableTransversal Y Z)
   rw [h.comp]
   exact congrFun (F.map_comp (lift g).op (lift f).op) v.payload
 
+theorem compatible_iff (F : Action.{u}) : Compatible F ↔
+    (∀ {X : Atlas} (v : Value F X), step .identity v = v) ∧
+    (∀ {X Y Z : Atlas} (g : Atlas.StableTransversal Y Z) (f : Atlas.StableTransversal X Y)
+      (v : Value F Z), step (g.comp f) v = step f (step g v)) := by
+  constructor
+  · intro h
+    exact ⟨fun v => step_identity h v, fun g f v => step_comp h g f v⟩
+  · rintro ⟨unit, comp⟩
+    constructor
+    · intro X
+      funext x
+      let v : Value F X := ⟨atlasWitness X, rfl, x⟩
+      exact (congrArg Value.payload (unit v)).trans (congrFun (F.map_id _) x).symm
+    · intro X Y Z g f
+      funext z
+      let v : Value F Z := ⟨atlasWitness Z, rfl, z⟩
+      exact (congrArg Value.payload (comp g f v)).trans
+        (congrFun (F.map_comp (lift g).op (lift f).op) z).symm
+
 theorem semantic_compatible (P : Datra.Semantics.StaConfDaPresheaf) : Compatible (restrict P) where
   identity X := by
     apply restrict_equal
-    rw [lift_interpret, Atlas.StableTransversal.toSemantics_identity, Functor.map_id]
+    rw [lift_interpret, Atlas.StableTransversal.toSemantics_identity, CategoryTheory.Functor.map_id]
     rfl
   comp g f := by
     apply restrict_equal
     change (run (lift (g.comp f))).interpret =
       (run (AtlasHom.composeAtlasHoms (lift g) (lift f))).interpret
     rw [run_compose, lift_interpret, lift_interpret, lift_interpret,
-      Atlas.StableTransversal.toSemantics_comp, Functor.map_comp]
+      Atlas.StableTransversal.toSemantics_comp, CategoryTheory.Functor.map_comp]
 
 end Singleton
 

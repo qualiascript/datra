@@ -85,7 +85,8 @@ theorem empty_merge_not_iso (e : AtlMerge AtlI AtlI ≅ AtlI) : False := by
 on the family category, even if the objects need only agree up to iso. -/
 theorem no_result_functor (F : StableAtlasFamily ⥤ Atl)
     (result : ∀ f, F.obj f ≅ f.toAtlas) : False :=
-  empty_merge_not_iso ((result _).symm ≪≫ F.mapIso (stableAtlasLeftUnitor stableAtlasUnit)
+  empty_merge_not_iso ((result (stableAtlasMerge stableAtlasUnit stableAtlasUnit)).symm ≪≫
+    F.mapIso (stableAtlasLeftUnitor stableAtlasUnit)
     ≪≫ result stableAtlasUnit)
 
 end

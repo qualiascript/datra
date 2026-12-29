@@ -112,6 +112,43 @@ theorem rawPreimage_stable {X Y : Allocation} (arrow : Syntax X Y) (target : Y.2
   rw [rawPreimage_canonical, StableCoalitionSyntax.scopedInsertion_agrees]
   rfl
 
+/-- Every successful inverse lookup has a canonical source exactly when the
+target was canonical or the path contains a primitive. A path of identities
+alone copies every field of an unrestricted record. -/
+theorem rawPreimage_valid_iff {X Y : Allocation} (arrow : Syntax X Y)
+    (raw : RawCoalitionData Y.2) :
+    (∀ source, rawPreimage arrow raw = some source → source.Valid) ↔
+      raw.Valid ∨ StableCoalitionSyntax.sourceOwner (interpreted arrow) ≠ none := by
+  induction arrow with
+  | identity =>
+    simp [rawPreimage_identity, interpreted, StableCoalitionSyntax.sourceOwner,
+      TransposalPath.sourceOwner]
+  | primitive action =>
+    refine ⟨fun _ => .inr (by simp [interpreted, StableCoalitionSyntax.sourceOwner,
+      TransposalPath.sourceOwner]), ?_⟩
+    intro _ source found
+    rw [rawPreimage_primitive] at found
+    obtain ⟨value, _, rfl⟩ := Option.map_eq_some_iff.mp found
+    exact RawCoalitionData.ofCanonical_valid value
+  | composite second first ihSecond ihFirst =>
+    have owners : StableCoalitionSyntax.sourceOwner (interpreted (.composite second first)) =
+        (StableCoalitionSyntax.sourceOwner (interpreted first)).orElse
+          (fun _ => StableCoalitionSyntax.sourceOwner (interpreted second)) :=
+      (TransposalPath.composition_owners (fun {X _} _ => atlasOwner X)
+        (fun {_ Y} _ => atlasOwner Y) (interpreted second) (interpreted first)).1
+    rw [rawPreimage_composite, owners]
+    have mid := ihSecond raw
+    cases lookup : rawPreimage second raw with
+    | none =>
+      have h := mid.mp (by simp [lookup])
+      cases StableCoalitionSyntax.sourceOwner (interpreted first) <;> simp [Option.orElse, h]
+    | some m =>
+      rw [lookup] at mid
+      simp at mid
+      change (∀ source, rawPreimage first m = some source → source.Valid) ↔ _
+      rw [ihFirst m, mid]
+      cases StableCoalitionSyntax.sourceOwner (interpreted first) <;> simp [Option.orElse]
+
 theorem interpreted_comp {X Y Z : Allocation} (second : Syntax Y Z) (first : Syntax X Y) :
     interpreted (AtlasHom.composeAtlasHoms second first) =
       AtlasHom.composeAtlasHoms (interpreted second) (interpreted first) := by

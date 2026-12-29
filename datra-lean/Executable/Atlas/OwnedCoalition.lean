@@ -110,14 +110,26 @@ inductive Produced (owner : AtlasAllocation Owner) : RawCoalitionData owner → 
       (covers : owner.toAtlas.coverageWitnessCovers (raw.toElement carrier).source
         (raw.toElement carrier).datum witness = true) : Produced owner (raw.rechart carrier witness covers)
 
-theorem Produced.sourceInvariant {raw : RawCoalitionData owner} (produced : Produced owner raw) :
-    raw.SourceInvariant := by
+/-- At the allocation that produced the record, even recharting with a
+different covering witness recovers all of the original fields. -/
+theorem Produced.valid {raw : RawCoalitionData owner} (produced : Produced owner raw) :
+    raw.Valid := by
   induction produced with
   | factory source belongs page position datum witness covers =>
-    exact ofOwnedOrigin_sourceInvariant owner source belongs page position datum witness covers
-  | decoded candidate raw found => exact decode_sourceInvariant candidate raw found
-  | recharted raw _ carrier witness covers ih =>
-    exact rechart_sourceInvariant raw ih witness covers
+    exact ofOwnedOrigin_valid owner source belongs page position datum witness covers
+  | decoded candidate raw found => exact decode_valid candidate raw found
+  | recharted raw _ _ witness covers ih =>
+    rw [rechart_reconstruct raw ih witness covers]
+    exact ih
+
+/-- A certified record is reachable by the actual decoder, including when
+several input codes decode to that same record. -/
+theorem produced_iff_valid (raw : RawCoalitionData owner) :
+    Produced owner raw ↔ raw.Valid :=
+  ⟨Produced.valid, fun valid => .decoded raw.code raw (decode_roundtrip raw valid)⟩
+
+theorem Produced.sourceInvariant {raw : RawCoalitionData owner} (produced : Produced owner raw) :
+    raw.SourceInvariant := sourceInvariant_of_valid _ produced.valid
 
 /-- The actual origin is opened before passing accepted data to the factory.
 This is the common path for the Dominion, ranked, chained and covered producers. -/

@@ -10,7 +10,7 @@ from collections import Counter, defaultdict, deque
 import json
 import re
 
-from check_alignment import MANIFEST, ROOT, declarations
+from check_alignment import CORE, MANIFEST, ROOT, declarations
 from check_liquid_modules import HASKELL, source_modules
 
 PLAN = HASKELL / "temp-docs/LEAN_LIQUIDHASKELL_ALIGNMENT_PLAN.md"
@@ -93,13 +93,34 @@ def remaining_rows(entries, plan):
     return unfinished.keys(), Counter(kind for _, _, kind in rows), problems
 
 
+def remaining_by_area(entries):
+    """Group open rows by the source directories that own their implementations."""
+    areas = defaultdict(Counter)
+    for entry in entries:
+        if entry["coverage"] == "aligned":
+            continue
+        parts = (ROOT / entry["haskell_file"]).relative_to(CORE).parts
+        if parts[:2] == ("Atlases", "Derived"):
+            area = parts[2]
+        elif parts[0] == "Atlases":
+            area = "/".join(parts[:2])
+        else:
+            area = parts[0]
+        areas[area][entry["coverage"]] += 1
+    return areas
+
+
 def report_remaining(entries, roots):
     unfinished, categories, problems = remaining_rows(entries, PLAN.read_text())
     coverage = Counter(entry["coverage"] for entry in entries)
     print(f"{len(entries)} modules, {len(unfinished)} unfinished, " +
           ", ".join(f"{count} {kind}" for kind, count in sorted(coverage.items())))
     print("Plan rows: " + ", ".join(f"{count} {kind}" for kind, count in sorted(categories.items())))
-    if roots:
+    if not roots:
+        for area, counts in sorted(remaining_by_area(entries).items()):
+            print(f"  {area}: {sum(counts.values())} open "
+                  f"({counts['partial']} partial, {counts['pending']} pending)")
+    else:
         modules = source_modules()
         for root in roots:
             selected = [name for name in modules if name == root or name.startswith(root + ".")]
@@ -135,8 +156,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("names", nargs="*", help="Haskell identifiers, including constructors")
     parser.add_argument("--remaining", action="store_true",
-                        help="compare the plan rows and source links with unfinished modules, "
-                             "optionally count their dependencies on each --module")
+                        help="compare plan rows and source links with unfinished modules, "
+                             "grouped by area or counted downstream of each --module")
     parser.add_argument("--refresh-inventory", nargs="+", metavar="MODULE",
                         help="refresh declaration lists for the named unfinished modules")
     parser.add_argument("--contracts", action="store_true",

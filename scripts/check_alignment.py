@@ -127,6 +127,8 @@ def check(require_complete=False):
         if identifier in seen:
             errors.append(f"Duplicate theorem identifier: {identifier}")
         seen.add(identifier)
+        if not theorem.get("lean_namespace"):
+            errors.append(f"Missing Lean namespace for {identifier}")
         marker = f"ALIGN: {identifier}."
         source = ROOT / theorem["haskell_file"]
         text = source_text(source)
