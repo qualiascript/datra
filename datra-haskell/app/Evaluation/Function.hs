@@ -89,7 +89,7 @@ prepareFunctionSignature domain codomain = do
   liftEitherEval (validateGenericFunctionType interpret generics domain codomain)
   (prepared, boundedScope) <- runStateT
     (traverse (bindUpperBound boundsId) (prepareFunctionDomain
-      (SimpleIdentifierString . binderNameDiagnosticLabel) generics domain)) captured
+      (SimpleIdentifierString . Strings.nonEmptyLangRepresentative . binderNameLanguage) generics domain)) captured
   interpretBounded <- inEvalContext interpId boundedScope captureInterpreter
   schema <- liftEitherEval (compileParametersWithGenerics interpretBounded prepared)
   staticCodomain <- deferEval (inEvalContext interpId boundedScope (evalExpression codomain))

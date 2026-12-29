@@ -24,7 +24,13 @@ module Evaluation.Identifier
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
-    -- * Static identifier name evaluator
+    -- * Opaque evaluated identifier heads (single optionality & privacy authority)
+  , EvaluatedIdentifierHead
+  , evaluateIdentifierHead
+  , classifyEvaluatedIdentifierHead
+  , identifierHeadBinder
+  , identifierHeadRequirement
+  , identifierHeadIsOptional
   , evaluateStaticIdentifierName
     -- * Identifier expressions & federations
   , makeIdentifierFederationValue
@@ -138,18 +144,64 @@ requiredSlotBinding (Just binder) = case binderNamePrivacy binder of
   PrivateName -> PrivateSlot binder
   PublicName -> PublicSlot binder RequiredSlotName
 
--- | Evaluate an identifier head expression to a sealed 'BinderName'.
--- Single-literal optimization lives exclusively in 'NonEmptyLangSingle'
--- inside 'DatraTypes.Strings.Internal.Lang'. Returns @Right Nothing@ only
--- for @Never@.
+-- | Opaque semantic result of evaluating any declaration head or generic
+-- binder name expression. Enforces 'requirePublicOptionalBinder' once on
+-- optional heads so downstream consumers never sniff AST 'OptionalType'.
+data EvaluatedIdentifierHead
+  = EmptyIdentifierHead
+  | RequiredIdentifierHead !BinderName
+  | OptionalIdentifierHead !BinderName
+  deriving (Show)
+
+identifierHeadBinder :: EvaluatedIdentifierHead -> Maybe BinderName
+identifierHeadBinder EmptyIdentifierHead = Nothing
+identifierHeadBinder (RequiredIdentifierHead binder) = Just binder
+identifierHeadBinder (OptionalIdentifierHead binder) = Just binder
+
+identifierHeadRequirement :: EvaluatedIdentifierHead -> SlotNameRequirement
+identifierHeadRequirement OptionalIdentifierHead {} = OptionalSlotName
+identifierHeadRequirement _ = RequiredSlotName
+
+identifierHeadIsOptional :: EvaluatedIdentifierHead -> Bool
+identifierHeadIsOptional OptionalIdentifierHead {} = True
+identifierHeadIsOptional _ = False
+
+-- | Single semantic authority for evaluating an optional or required
+-- identifier head expression (supporting static @$a?@ and dynamic @(opt)@
+-- where @opt := $a?@ uniformly).
+evaluateIdentifierHead
+  :: (Expression -> Either InterpretingError InterpretedValue)
+  -> Expression
+  -> Either InterpretingError EvaluatedIdentifierHead
+evaluateIdentifierHead evaluate headExpr =
+  evaluate headExpr >>= classifyEvaluatedIdentifierHead
+
+classifyEvaluatedIdentifierHead
+  :: InterpretedValue
+  -> Either InterpretingError EvaluatedIdentifierHead
+classifyEvaluatedIdentifierHead raw =
+  case optionalUnderlying raw of
+    Just present -> do
+      evaluated <- identifierValueFromStringValue present
+      case identifierExpressionLang evaluated of
+        Nothing -> Right EmptyIdentifierHead
+        Just lang -> do
+          let binder = makeBinderName lang
+          requirePublicOptionalBinder binder
+          Right (OptionalIdentifierHead binder)
+    Nothing -> do
+      evaluated <- identifierValueFromStringValue raw
+      pure $ maybe EmptyIdentifierHead (RequiredIdentifierHead . makeBinderName)
+        (identifierExpressionLang evaluated)
+
+-- | Evaluate an identifier head expression to its sealed 'BinderName',
+-- returning @Right Nothing@ only for @Never@.
 evaluateStaticIdentifierName
   :: (Expression -> Either InterpretingError InterpretedValue)
   -> Expression
   -> Either InterpretingError (Maybe BinderName)
-evaluateStaticIdentifierName evaluate body = do
-  raw <- evaluate body
-  evaluated <- identifierValueFromStringValue raw
-  pure (makeBinderName <$> identifierExpressionLang evaluated)
+evaluateStaticIdentifierName evaluate =
+  fmap identifierHeadBinder . evaluateIdentifierHead evaluate
 
 -- | Materialize a strictly nonempty identifier language into its tightest
 -- evaluated identifier value (singleton 'IdentifierExpressionForm' or

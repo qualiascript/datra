@@ -52,8 +52,6 @@ module DatraLanguage.AST
   , infixExpressionParts
   , qualifyDeclarationBranch
   , literalIdentifierExpression
-  , staticLiteralIdentifier
-  , stripOptionalHead
   , sequenceFrom
   , expansionFrom
   , normalizeExpression
@@ -292,20 +290,6 @@ nonEmptyStringExpression = StringTemplate . nonEmptyStringTemplate
 literalIdentifierExpression :: SimpleIdentifierString -> Expression
 literalIdentifierExpression (SimpleIdentifierString name) =
   IdentifierExpression (nonEmptyStringExpression name)
-
--- | Extract the single static identifier name of a simple literal head
--- (@$"foo"@). Returns 'Nothing' for templates, alternations, optional heads,
--- and dynamic expressions.
-staticLiteralIdentifier :: Expression -> Maybe SimpleIdentifierString
-staticLiteralIdentifier (IdentifierExpression (StringTemplate body)) =
-  SimpleIdentifierString <$> (staticStringTemplate body >>= id)
-staticLiteralIdentifier _ = Nothing
-
--- | Strip an outer syntactic postfix @?@ marker from a declaration or generic
--- head expression, returning @(inner, isOptional)@.
-stripOptionalHead :: Expression -> (Expression, Bool)
-stripOptionalHead (OptionalType inner) = (inner, True)
-stripOptionalHead other = (other, False)
 
 stringTemplateExpression
   :: [StringTemplateInterpolation Expression]

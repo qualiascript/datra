@@ -347,26 +347,21 @@ eitherExpressionWithOperator eitherOperator operand =
       ]
     ]
 
-data TermDeclarationMode
-  = AllowNestedDeclarations
-  | StopBeforeDeclarations
-
 mapExpression :: Parser Expression
 mapExpression =
   makeExprParser
-    ( try dependentDeclarationParser
-        <|> rangeExpression
+    ( try prefixRange
+        <|> try explicitRange
+        <|> declarationPhrase
     )
     mapOperatorTable
 
 -- A literal-expression operator introduces a direct non-bare name, while
 -- parentheses retain the existing syntax boundary and therefore evaluate the
 -- enclosed expression before its string-family invariant is checked.
-evaluatedDeclarationOrExpression :: TermDeclarationMode -> Parser Expression
-evaluatedDeclarationOrExpression mode =
-  (case mode of
-    AllowNestedDeclarations -> try dependentDeclarationParser <|> literalTemplateExpression
-    StopBeforeDeclarations -> literalTemplateExpression)
+literalOrGroupedExpression :: Parser Expression
+literalOrGroupedExpression =
+  literalTemplateExpression
     <|> dollarIdentifierExpression
     <|> parenthesizedOrReverse
 
@@ -388,11 +383,14 @@ dependentDeclarationParser = do
   body <- declarationBodySuffix
   pure (DeclarationExpression (DependentDeclaration headExpr [] body))
 
+withOptionalHeadSuffix :: Parser Expression -> Parser Expression
+withOptionalHeadSuffix parseBase = do
+  base <- parseBase
+  optionalSuffix <- optional (operatorToken AST.OptionalOperator)
+  pure (maybe base (const (OptionalType base)) optionalSuffix)
+
 declarationHead :: Parser Expression
-declarationHead = do
-  base <- declarationHeadBase
-  isOptional <- isJust <$> optional (operatorToken AST.OptionalOperator)
-  pure (if isOptional then OptionalType base else base)
+declarationHead = withOptionalHeadSuffix declarationHeadBase
 
 declarationHeadBase :: Parser Expression
 declarationHeadBase = choice
@@ -409,7 +407,7 @@ declarationBodySuffix = choice
       DeclaredValue <$> assignedValueExpression
   , do
       _ <- continuedOperator AST.DependentArgumentTypeOperator
-      annotation <- identifierValueExpression
+      annotation <- tightAnnotationExpression
       maybeGiven <- optional
         (continuedOperator AST.AssignmentOperator *> assignedValueExpression)
       pure $ case maybeGiven of
@@ -417,25 +415,27 @@ declarationBodySuffix = choice
         Just given -> DeclaredTypedValue annotation given
   ]
 
--- Identifier annotations and assigned values may use range, arithmetic, and
--- access operators directly. Concatenation and specification are deliberately
--- excluded at this level so @,@ and @~>@ terminate the identifier operand;
--- explicit parentheses remain available when either belongs to the
--- identifier's own value. Annotations stop before nested unparenthesized
--- declarations so @x : Nat := 5@ and @x : 5 + y : 10 = 15@ group cleanly.
-identifierValueExpression :: Parser Expression
-identifierValueExpression = do
-  input <- annotationRangeExpression
-  output <- optional
-    (continuedOperator AST.FunctionTypeOperator *> tightArrowExpressionWith annotationRangeExpression)
-  pure (maybe input (FunctionType input) output)
+-- Type annotations (@name : T@) and generic bounds (@&T :: B@) admit ranges,
+-- horizontal phrases, and tight arithmetic (@^@, unary, @*@) without entering
+-- nested unparenthesized declarations, @+@/@-@, @->@, @,@, @~>@, or @|@.
+tightAnnotationExpression :: Parser Expression
+tightAnnotationExpression =
+  try prefixRange
+    <|> try explicitRange
+    <|> makeExprParser plainPhrase tightArithmeticOperatorTable
 
--- The value following @:=@ additionally admits an unparenthesized federation.
--- Type annotations keep the narrower grammar so @name : T | U@ continues to
--- mean a federation whose first member is a named type.
+-- The value following @:=@ admits full arithmetic, ranges, function arrows,
+-- a trailing declaration phrase, and unparenthesized federations except where
+-- a following declaration starts the next federation member.
 assignedValueExpression :: Parser Expression
 assignedValueExpression =
-  assignmentEitherExpressionWith (tightArrowExpressionWith rangeExpression)
+  assignmentEitherExpressionWith (tightArrowExpressionWith assignedRangeExpression)
+
+assignedRangeExpression :: Parser Expression
+assignedRangeExpression =
+  try prefixRange
+    <|> try explicitRange
+    <|> makeExprParser declarationPhrase arithmeticOperatorTable
 
 -- Assignment has lower precedence than federation, except that a following
 -- identifier declaration starts the next federation member. Thus
@@ -450,24 +450,6 @@ dependentDeclarationStart = void $ do
   _ <- declarationHead
   void (continuedOperator AST.AssignmentOperator)
     <|> void (continuedOperator AST.DependentArgumentTypeOperator)
-
--- An arithmetic operator followed by another dependent argument belongs to
--- the surrounding expression. Otherwise it remains part of this identifier's
--- annotation or assigned value, preserving forms such as @x : 2 + 3@.
--- Ranges have a small dedicated grammar so exactly one unparenthesized '..'
--- is permitted at this precedence level. Each explicit endpoint is a complete
--- arithmetic expression; nested ranges therefore require parentheses.
-rangeExpression :: Parser Expression
-rangeExpression = rangeExpressionWith AllowNestedDeclarations
-
-annotationRangeExpression :: Parser Expression
-annotationRangeExpression = rangeExpressionWith StopBeforeDeclarations
-
-rangeExpressionWith :: TermDeclarationMode -> Parser Expression
-rangeExpressionWith mode =
-  try prefixRange
-    <|> try explicitRange
-    <|> makeExprParser (termWith mode) (arithmeticOperatorTableWith mode)
 
 prefixRange :: Parser Expression
 prefixRange = do
@@ -502,27 +484,44 @@ rangeSuffix lowerBound =
 rangeEndpoint :: Parser Expression
 rangeEndpoint = makeExprParser rangeEndpointTerm arithmeticOperatorTable
 
-term :: Parser Expression
-term = termWith AllowNestedDeclarations
-
-termWith :: TermDeclarationMode -> Parser Expression
-termWith mode = do
-  function <- accessedTerm (termAtomWith mode)
-  arguments <- many (try (horizontalSpaceConsumer *> applicationArgument))
+-- | Horizontal application phrase containing no nested declarations (used
+-- inside @:@ annotations and @::@ generic bounds).
+plainPhrase :: Parser Expression
+plainPhrase = do
+  function <- accessedTerm termAtom
+  arguments <- many (try (horizontalSpaceConsumer *> plainApplicationArgument))
   pure (unresolvedApplicationFrom (function : arguments))
+
+-- | Horizontal phrase allowing at most one trailing declaration (supporting
+-- prefix syntax rules such as @let x : Nat := 5@, @def rule x := 1@,
+-- @yield x := 5@, and @do a := 1 yield a@ without placing declarations inside
+-- 'termAtom').
+declarationPhrase :: Parser Expression
+declarationPhrase =
+  try dependentDeclarationParser
+    <|> do
+        function <- accessedTerm termAtom
+        arguments <- trailingArguments
+        pure (unresolvedApplicationFrom (function : arguments))
   where
-    -- A newline remains a block boundary; operator and syntax words cannot be
-    -- arguments. Horizontal spacing is ordinary parser layout.
-    applicationArgument = accessedTerm (choice
-      [ evaluatedDeclarationOrExpression mode
-      , argumentativeMap
-      , lookupExpression
-      , trailingApplicationSkip
-      , prefixedApplicationArgument mode
-      , sourceAtomicExpressionToken
-      , symbolicSyntaxLiteral
-      , identifierReference
-      ])
+    trailingArguments =
+      (try (horizontalSpaceConsumer *> dependentDeclarationParser) >>= \decl -> pure [decl])
+        <|> (try (horizontalSpaceConsumer *> plainApplicationArgument) >>= \arg -> (arg :) <$> trailingArguments)
+        <|> pure []
+
+-- A newline remains a block boundary; operator and syntax words cannot be
+-- arguments. Horizontal spacing is ordinary parser layout.
+plainApplicationArgument :: Parser Expression
+plainApplicationArgument = accessedTerm (choice
+  [ literalOrGroupedExpression
+  , argumentativeMap
+  , lookupExpression
+  , trailingApplicationSkip
+  , prefixedApplicationArgument
+  , sourceAtomicExpressionToken
+  , symbolicSyntaxLiteral
+  , identifierReference
+  ])
 
 -- At an expression boundary, a bare @*@ cannot be multiplication because it
 -- has no right operand. Keep it in the unresolved application spine so declared
@@ -538,17 +537,17 @@ trailingApplicationSkip = try $ do
 -- Reading them here preserves that structural boundary for later declarative
 -- syntax matching; unlike @+@ and @-@, coalization has no competing infix
 -- interpretation at this position.
-prefixedApplicationArgument :: TermDeclarationMode -> Parser Expression
-prefixedApplicationArgument mode =
+prefixedApplicationArgument :: Parser Expression
+prefixedApplicationArgument =
   Coalization
-    <$> (operatorToken AST.CoalizationOperator *> termWith mode)
+    <$> (operatorToken AST.CoalizationOperator *> plainPhrase)
 
-termAtomWith :: TermDeclarationMode -> Parser Expression
-termAtomWith mode =
+termAtom :: Parser Expression
+termAtom =
   choice
     [ bareSkip
     , genericIntroduction
-    , evaluatedDeclarationOrExpression mode
+    , literalOrGroupedExpression
     , lookupExpression
     , argumentativeMap
     , sourceAtomicExpressionToken
@@ -562,14 +561,12 @@ genericIntroduction = do
     [ GenericProduct <$ operatorToken AST.GenericProductOperator
     , GenericSum <$ operatorToken AST.ExponentiationOperator
     ]
-  base <- try declarationHeadBase <|>
-    (IdentifierExpression <$> sourceStringTemplateToken)
-  optionalName <- isJust <$> optional (operatorToken AST.OptionalOperator)
-  let name = if optionalName then OptionalType base else base
+  name <- withOptionalHeadSuffix
+    (try declarationHeadBase <|> (IdentifierExpression <$> sourceStringTemplateToken))
   bound <- optional
     (try
       (continuedOperator AST.GenericBoundOperator *>
-        identifierValueExpression))
+        tightAnnotationExpression))
   pure (GenericIntroductionExpression
     GenericArgument
       { genericArgumentPolarity = polarity
@@ -775,25 +772,22 @@ delimitedSequenceExpression items = case items of
         _ -> Nothing
 
 -- Arithmetic follows Haskell and binds more tightly than range construction.
-arithmeticOperatorTable :: [[Operator Parser Expression]]
-arithmeticOperatorTable = arithmeticOperatorTableWith AllowNestedDeclarations
-
-arithmeticOperatorTableWith :: TermDeclarationMode -> [[Operator Parser Expression]]
-arithmeticOperatorTableWith mode =
-  [ [InfixR (Exponentiation <$ infixOp AST.ExponentiationOperator)]
+tightArithmeticOperatorTable :: [[Operator Parser Expression]]
+tightArithmeticOperatorTable =
+  [ [InfixR (Exponentiation <$ continuedOperator AST.ExponentiationOperator)]
   , [ Prefix (constructor <$ operatorToken operator)
     | (operator, constructor) <- arithmeticPrefixOperators
     ]
-  , [InfixL (Multiplication <$ infixOp AST.MultiplicationOperator)]
-  , [ InfixL (Addition <$ infixOp AST.AdditionOperator)
-    , InfixL (Subtraction <$ infixOp AST.SubtractionOperator)
-    ]
+  , [InfixL (Multiplication <$ continuedOperator AST.MultiplicationOperator)]
   ]
-  where
-    infixOp operator = case mode of
-      AllowNestedDeclarations -> continuedOperator operator
-      StopBeforeDeclarations ->
-        try (continuedOperator operator <* notFollowedBy (try dependentDeclarationStart))
+
+arithmeticOperatorTable :: [[Operator Parser Expression]]
+arithmeticOperatorTable =
+  tightArithmeticOperatorTable
+    <> [ [ InfixL (Addition <$ continuedOperator AST.AdditionOperator)
+         , InfixL (Subtraction <$ continuedOperator AST.SubtractionOperator)
+         ]
+       ]
 
 arithmeticPrefixOperators :: [(AST.Operator, Expression -> Expression)]
 arithmeticPrefixOperators =

@@ -20,10 +20,12 @@ import DatraLanguage.AST
   , Expression
   , SimpleIdentifierString (..)
   , attachedFunctionSignature
+  , dependentDeclarationValue
   )
 import DatraLanguage.DependentDeclaration
-  ( dependentDeclaration
-  , invalidDependentDeclarationModifiers
+  ( BlockDeclarationValidation (..)
+  , dependentDeclaration
+  , validateBlockDeclaration
   )
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure (..))
 import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
@@ -89,12 +91,13 @@ declarationEffectsForOutcome occurrence outcome =
   case recognizedDeclaration of
     Nothing -> []
     Just (declaration, observedValue) ->
-      case invalidDependentDeclarationModifiers declaration of
-        Nothing -> [DeclarationPublished (DeclarationPublication occurrence declaration)]
-        Just (writtenModifiers, canonicalModifiers) ->
+      case validateBlockDeclaration declaration of
+        ValidBlockDeclaration -> [DeclarationPublished (DeclarationPublication occurrence declaration)]
+        BlockDeclarationInvalidModifiers writtenModifiers canonicalModifiers ->
           let (writtenDisplay, canonicalDisplay) =
                 modifierPresentations observedValue writtenModifiers canonicalModifiers
           in [DeclarationInvalidModifiers writtenDisplay canonicalDisplay]
+        BlockDeclarationNotAdmitted -> []
   where
     recognizedDeclaration =
       case dependentDeclaration (outcomeExpression outcome) of
@@ -140,7 +143,8 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
     foldCanonicalPresentation branchesByModifier baseValue modifiers = do
       baseText <- renderValuePresentation <$> selectPresentation baseValue
       rendered <- foldM applyStep baseText (reverse modifiers)
-      pure (DeclarationPresentation (SimpleIdentifierString rendered))
+      nonEmptyRendered <- Strings.nonEmptyFromText rendered
+      pure (DeclarationPresentation (SimpleIdentifierString nonEmptyRendered))
       where
         applyStep currentText modifier = do
           branch <- lookup modifier branchesByModifier
@@ -254,7 +258,7 @@ admitRewrittenDeclarations evaluate environment tiedDeclarations effects =
     -- Attribute a publication failure only when the selected source branch
     -- declares a declaration-to-declaration contract in its lexical scope.
     expectsDeclarationResult branch = case
-        scopedDependentDeclarationValue owner >>= attachedFunctionSignature . dependentDeclarationImplementation of
+        scopedDependentDeclarationValue owner >>= dependentDeclarationValue >>= attachedFunctionSignature of
       Just (domain, codomain) -> isDeclarationType zeroSlot domain && isDeclarationType (nextSlot zeroSlot) codomain
       Nothing -> False
       where

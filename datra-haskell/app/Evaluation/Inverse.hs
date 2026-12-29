@@ -69,7 +69,7 @@ deriveFunctionInverse
   -> [(BinderName, InterpretedValue)]
   -> InterpretedValue
   -> InterpretedValue
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> Expression
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> EvalM FunctionInverseProof
@@ -109,8 +109,7 @@ prepareDeclarationCanonicalEvidence evaluateStaticInScope evaluateWitness scoped
   branches <- sequence (declarationPreparedBranches nameEvidence)
   let occurrence = scopedDeclarationOccurrence scoped
       captured = scopedDependentDeclarationScope scoped
-      writtenHead = case dependentDeclarationBindingHead (scopedDeclarationBinding scoped) of
-        IdentifierExpressionBody expr -> expr
+      writtenHead = dependentDeclarationBindingHead (scopedDeclarationBinding scoped)
       evaluateBranchTuple branchOrdinal branch values =
         evaluateWitness (DeclarationSourceWitness branchOrdinal branch values)
   candidates <- traverse
@@ -226,7 +225,7 @@ analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go 
       [] -> Nothing
     itSurface = contextualSurfaceIdentifier ContextualIt
     invertTagged nameExpr operand
-      | not (exprReferencesCaptures captureNames (identifierExpressionExpression nameExpr)) = do
+      | not (exprReferencesCaptures captureNames nameExpr) = do
           mTag <- evaluateStaticIdentifierName evaluateStatic nameExpr
           case mTag of
             Just tag -> fmap (assignmentSlotInverter tag) <$> go operand
@@ -246,15 +245,17 @@ analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go 
       | Just (idx, slot) <- findSlotFor refName =
           Right (Just (captureSlotInverter idx (preparedDependentSlotPositionalDomain slot)))
       | otherwise = Right Nothing
-    go (MapSpecification sourceOperand (DependentArgument nameExpr Nothing)) =
-      invertTagged nameExpr sourceOperand
+    go (DeclarationExpression declaration)
+      | null (dependentDeclarationModifierApplications declaration) =
+          case dependentDeclarationBody declaration of
+            DeclaredValue sourceOperand -> invertTagged (dependentDeclarationHead declaration) sourceOperand
+            DeclaredType typeExpr -> invertTagged (dependentDeclarationHead declaration) typeExpr
+            DeclaredTypedValue _ _ -> Right Nothing
     go (MapSpecification sourceOperand targetOperand)
       | not (exprReferencesCaptures captureNames targetOperand) = do
           targetVal <- evaluateStatic targetOperand
           fmap (`specificationSlotInverter` targetVal) <$> go sourceOperand
       | otherwise = Right Nothing
-    go (DependentArgument nameExpr (Just typeExpr)) =
-      invertTagged nameExpr typeExpr
     go (Coalization inner) =
       fmap coalizationSlotInverter <$> go inner
     go (ArgumentativeMap entries) = do
@@ -393,8 +394,10 @@ exprReferencesCaptures captureBinders = go zeroSlot Set.empty
 
     go :: ContextualDepth -> Set SimpleIdentifierString -> Expression -> Bool
     go itDepth shadowed expr
-      | Just (ContextualIt, depth) <- contextualAccessRole expr =
-          depth >= itDepth
+      | Just (ContextualIt, accessArg) <- contextualAccessRole expr =
+          case accessArg of
+            ContextualZeroDepth -> itDepth == zeroSlot
+            ContextualDynamicDepth -> True
       | otherwise = case expr of
           GenericIntroductionExpression _ -> True
           IdentifierReference refName

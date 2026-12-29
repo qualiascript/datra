@@ -272,6 +272,9 @@ module Evaluation.Value
   , requireNonSingletonTypeAnnotation
   , interpretedCanonicalResult
   , interpretedSemanticResult
+  , isNothingValue
+  , justUnderlying
+  , optionalUnderlying
   , withInterpretedSemantics
   , withCanonicalValueWitness
   , interpretedValueKind
@@ -2382,6 +2385,29 @@ coalizedMapResult value = do
 -- | Structural identity for type checks and semantic comparisons.
 interpretedSemanticResult :: InterpretedValue -> CanonicalResult
 interpretedSemanticResult = canonicalResult . interpretedSemantics
+
+isNothingValue :: InterpretedValue -> Bool
+isNothingValue value = case exactValueForm value of
+  Just NothingForm -> True
+  _ -> False
+
+justUnderlying :: InterpretedValue -> Maybe InterpretedValue
+justUnderlying value =
+  case interpretedSemantics value of
+    OptionalPresentSemantics underlying ->
+      Just (withInterpretedSemantics underlying value)
+    _ -> do
+      spec <- interpretedSpecification value
+      _ <- justUnderlying (valueSpecificationTarget spec)
+      Just (valueSpecificationSourceValue spec)
+
+optionalUnderlying :: InterpretedValue -> Maybe InterpretedValue
+optionalUnderlying value = case exactValueForm value of
+  Just (EitherForm alternatives)
+    | Just NothingForm <- exactValueForm (evaluatedEitherLeft alternatives) ->
+        let present = evaluatedEitherRight alternatives
+        in Just (maybe present id (justUnderlying present))
+  _ -> Nothing
 
 withInterpretedSemantics
   :: ValueSemantics

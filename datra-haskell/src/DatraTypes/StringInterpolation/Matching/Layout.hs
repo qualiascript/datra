@@ -39,7 +39,10 @@ import DatraLanguage.AST
   , applicationFrom
   , infixExpressionParts
   )
-import DatraLanguage.AST.Operator (Operator (AssignmentOperator), operatorPreferredSymbol)
+import DatraLanguage.AST.Operator
+  ( Operator (AssignmentOperator, DependentArgumentTypeOperator)
+  , operatorPreferredSymbol
+  )
 import DatraLanguage.AST.Surface
   ( SequenceSeparator (..)
   , openSyntaxGroup
@@ -273,6 +276,14 @@ syntaxNode expression = buildNode expression $ case expression of
   DeclarationExpression declaration
     | null (dependentDeclarationModifierApplications declaration) ->
         case dependentDeclarationBody declaration of
+          DeclaredType annotation ->
+            emitPair DependentArgumentTypeOperator
+              (\h ann -> DeclarationExpression declaration
+                { dependentDeclarationHead = h
+                , dependentDeclarationBody = DeclaredType ann
+                })
+              (dependentDeclarationHead declaration)
+              annotation
           DeclaredValue value ->
             emitPair AssignmentOperator
               (\h v -> DeclarationExpression declaration
@@ -290,7 +301,6 @@ syntaxNode expression = buildNode expression $ case expression of
                 _ -> DeclarationExpression declaration { dependentDeclarationBody = DeclaredTypedValue annotation v })
               (DeclarationExpression declaration { dependentDeclarationBody = DeclaredType annotation })
               value
-          DeclaredType _ -> leaf UnitOpaque
   _ | Just (operator, construct, left, right) <- infixExpressionParts expression ->
       emitPair operator construct left right
     | otherwise -> leaf UnitOpaque

@@ -35,29 +35,21 @@ evaluateLookup
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 evaluateLookup select scope query =
-  case Strings.valueString query of
-    Just Nothing -> Right emptyAtlasMap
-    Just (Just literal) -> lookupLiteral literal
-    Nothing -> case interpretedStringTemplate query of
-      Just template -> evaluateTemplateLookup contains resolve scope template
-      Nothing -> case identifierExpressionLang query of
-        Just idLang -> case Strings.nonEmptyLangSingleLiteral idLang of
-          Just literal -> lookupLiteral literal
-          Nothing ->
-            let asStrings = Strings.stringLangValue (Strings.nonEmptyLangToLang idLang)
-            in evaluateTemplateLookup contains resolve scope
-                (Strings.singletonCaptureTemplate asStrings asStrings)
-        Nothing
-          | Strings.valueProducesStrings query ->
-              evaluateTemplateLookup contains resolve scope
-                (Strings.singletonCaptureTemplate query query)
-          | otherwise -> Left (LookupRequiresString (interpretedValueKind query))
+  case interpretedStringTemplate query of
+    Just template -> evaluateTemplateLookup contains resolve scope template
+    Nothing -> case identifierExpressionLang query of
+      Just idLang ->
+        let asStrings = Strings.stringLangValue (Strings.nonEmptyLangToLang idLang)
+        in evaluateTemplateLookup contains resolve scope
+            (Strings.singletonCaptureTemplate asStrings asStrings)
+      Nothing
+        | Strings.valueProducesStrings query ->
+            evaluateTemplateLookup contains resolve scope
+              (Strings.singletonCaptureTemplate query query)
+        | otherwise -> Left (LookupRequiresString (interpretedValueKind query))
   where
     contains = scopeLookupNameVisible select scope
     resolve = resolveIdentifierAccess select scope
-    lookupLiteral literal = do
-      exists <- contains (Strings.nonEmptyStringToText literal)
-      pure (lookupResult resolve [literal | exists])
 
 evaluateTemplateLookup
   :: (String -> Either InterpretingError Bool)

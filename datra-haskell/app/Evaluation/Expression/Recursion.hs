@@ -12,19 +12,19 @@ module Evaluation.Expression.Recursion
 
 import Control.Monad (guard)
 import DatraLanguage.AST
-  ( DependentDeclaration (dependentDeclarationImplementation)
-  , Expression (..)
+  ( Expression (..)
   , SimpleIdentifierString (..)
+  , dependentDeclarationValue
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (..)
   , isContextualAccessOf
   )
-import DatraOrdinal
-  ( naturalAtOrdinal )
+import DatraOrdinal (naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
 import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationScope
@@ -50,17 +50,18 @@ lazyRecursivePrefix findDeclaration scope expression = case expression of
   Fun value -> (scope,) <$> recursivePrefixFor
     (isContextualDeclarationReference findDeclaration ContextualThis scope) value
   IdentifierReference (SimpleIdentifierString name) -> do
-    scoped <- findDeclaration scope name
+    scoped <- findDeclaration scope (Strings.nonEmptyStringToText name)
     -- A captured slot can affect the implementation and the tail it reaches.
     -- The ordinary evaluator prepares those slots before evaluating the body.
     guard (scopedDeclarationHasNoCaptures scoped)
     declaration <- scopedDependentDeclarationValue scoped
+    implementation <- dependentDeclarationValue declaration
     let captured = scopedDependentDeclarationScope scoped
         isSelf (IdentifierReference (SimpleIdentifierString reference)) =
-          (scopedDeclarationOccurrence <$> findDeclaration captured reference)
+          (scopedDeclarationOccurrence <$> findDeclaration captured (Strings.nonEmptyStringToText reference))
             == Just (scopedDeclarationOccurrence scoped)
         isSelf _ = False
-    prefix <- case dependentDeclarationImplementation declaration of
+    prefix <- case implementation of
       Fun value -> recursivePrefixFor
         (isContextualAccessOf ContextualThis) value
       value -> recursivePrefixFor isSelf value
@@ -81,13 +82,13 @@ isContextualDeclarationReference findDeclaration role = go []
     go visited scope expressionValue
       | isContextualAccessOf role expressionValue = True
       | IdentifierReference (SimpleIdentifierString name) <- expressionValue
-      , Just scoped <- findDeclaration scope name
+      , Just scoped <- findDeclaration scope (Strings.nonEmptyStringToText name)
       , scopedDeclarationHasNoCaptures scoped
       , let occurrence = scopedDeclarationOccurrence scoped
       , occurrence `notElem` visited
-      , Just declaration <- scopedDependentDeclarationValue scoped =
-          go (occurrence : visited) (scopedDependentDeclarationScope scoped)
-            (dependentDeclarationImplementation declaration)
+      , Just declaration <- scopedDependentDeclarationValue scoped
+      , Just implementation <- dependentDeclarationValue declaration =
+          go (occurrence : visited) (scopedDependentDeclarationScope scoped) implementation
       | otherwise = False
 
 recursivePrefixFor :: (Expression -> Bool) -> Expression -> Maybe RecursivePrefix

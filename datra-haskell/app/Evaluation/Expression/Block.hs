@@ -15,9 +15,11 @@ import Control.Applicative ((<|>))
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression (..)
-  , dependentDeclarationIsValid
   )
-import DatraLanguage.DependentDeclaration (dependentDeclaration)
+import DatraLanguage.DependentDeclaration
+  ( dependentDeclaration
+  , dependentDeclarationIsValidInBlock
+  )
 import DatraLanguage.SlotIndex (SlotIndex, indexedSlots)
 import DatraTypes
 import DatraTypes.Closure (Resolver)
@@ -78,7 +80,7 @@ blockClosureTargetFor resolve origin = BlockClosureTarget
 -- | Normalize a pair of captured @(declarationsScope, resultScope)@ into a
 -- structural 'BlockScopes' value at the single block-construction boundary.
 makeBlockScopes
-  :: [DependentDeclaration Expression Expression]
+  :: [DependentDeclaration Expression]
   -> Scope
   -> Scope
   -> BlockScopes Scope
@@ -118,7 +120,7 @@ capturedBlockDeclarations
   :: (BlockEntrySlot -> Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> Scope
   -> Expression
-  -> Either InterpretingError [DependentDeclaration Expression Expression]
+  -> Either InterpretingError [DependentDeclaration Expression]
 capturedBlockDeclarations evaluateEntry blockScope block = do
   let entries = indexedSlots (blockEntries block)
       (allocated, allocatedEntries) = reserveDeclarationOccurrences entries blockScope
@@ -127,7 +129,7 @@ capturedBlockDeclarations evaluateEntry blockScope block = do
   where
     classify (occ, (slot, entry)) = case dependentDeclaration entry of
       Just decl
-        | dependentDeclarationIsValid decl ->
+        | dependentDeclarationIsValidInBlock decl ->
             Right (Right (DeclarationPublication occ decl))
         | otherwise -> Left OperationHasNoEffect
       Nothing -> Right (Left (occ, slot, entry))
@@ -156,7 +158,7 @@ capturedBlockDeclarations evaluateEntry blockScope block = do
         let slotScope = frameLayerScopeAt baseScope seenRev remTied
         in case evaluateEntry idxSlot slotScope entry of
           Right value -> case interpretedDeclarationExpression value of
-            Just decl | dependentDeclarationIsValid decl -> do
+            Just decl | dependentDeclarationIsValidInBlock decl -> do
               let pub = DeclarationPublication occ decl
               (_, firstErr, restSlots) <- pass baseScope seenRev remTied rest
               Right (True, firstErr, Right pub : restSlots)

@@ -25,6 +25,7 @@ import Evaluation.Identifier
   , classifyIdentifierWrapper
   , decideIdentifierNameSubfederation
   , evaluatedIdentifierSingleLiteral
+  , identifierExpressionLang
   )
 import Evaluation.Numerical
   ( complementedIntegerTypeIncludesInfinity )
@@ -35,7 +36,7 @@ import Evaluation.Specification.Federation
   )
 import DatraTypes.Strings.Internal.Lang
   ( langMember
-  , nonEmptyLangMember
+  , nonEmptyLangIsSubset
   , stringFederationMember
   )
 import DatraTypes.Strings.Internal.Template
@@ -102,12 +103,12 @@ selectFederationMember source target
             Just (EitherForm alternatives) ->
               selectEitherMember source alternatives
             Just (IdentifierFederationForm nonEmptyLang) ->
-              case exactValueForm source of
-                Just (IdentifierExpressionForm text) ->
+              case identifierExpressionLang source of
+                Just sourceLang ->
                   mapDecision
                     (const (EvaluatedSingletonAtlasMapMember (interpretedSemanticResult source)))
-                    (nonEmptyLangMember nonEmptyLang text)
-                _ -> DecisionRefuted
+                    (nonEmptyLangIsSubset sourceLang nonEmptyLang)
+                Nothing -> DecisionRefuted
             _
               | Just plan <- interpretedStringTemplate target
               , Just evidence <- compiledTemplateEvidence plan ->

@@ -26,7 +26,6 @@ import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
-  , staticLiteralIdentifier
   )
 import DatraLanguage.AST.Surface (SequenceSeparator (..))
 import DatraLanguage.ConcreteSyntax
@@ -38,7 +37,6 @@ import DatraLanguage.ConcreteSyntax
   )
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
-  , dependentDeclarationBranchHead
   , dependentDeclarationBranchTemplate
   )
 import DatraLanguage.Identifier
@@ -47,7 +45,7 @@ import DatraLanguage.Identifier
   )
 import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
-import StringInterpolation (DeclarativeCapture (..))
+import StringInterpolation (DeclarativeCapture (..), branchSingleIdentifier)
 
 -- | Lexical atoms shared between syntax template literals and parsed AST phrases.
 data SyntaxLexeme
@@ -115,7 +113,7 @@ compileDeclarationBranchMatcher
   :: DependentDeclarationBranch
   -> DeclarativeMatcher DeclarativeCapture
 compileDeclarationBranchMatcher branch =
-  case staticLiteralIdentifier (dependentDeclarationBranchHead branch) of
+  case branchSingleIdentifier branch of
     Just name ->
       compileIdentifierApplicationMatcher name AnyExpressionCapture
     Nothing ->

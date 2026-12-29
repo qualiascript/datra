@@ -10,26 +10,29 @@ module DatraHost
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
   ( DeclarationModifier (..)
-  , DependentDeclaration (DependentDeclaration)
+  , DependentDeclaration (..)
+  , DependentDeclarationBody (DeclaredType)
   , Expression (..)
-  , IdentifierExpression (IdentifierExpressionBody)
   , LiteralTemplatePart (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , literalIdentifierExpression
   )
 import DatraTypes
-import DatraTypes.Scope (DependentDeclarationBinding, Scope)
+import DatraTypes.Scope
+  ( DependentDeclarationBinding (..)
+  , DependentDeclarationImplementation (EvaluatedDependentDeclarationImplementation)
+  , Scope
+  )
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings )
 import Evaluation.Scope
-  ( evaluatedDependentDeclarationBinding
-  , extendDependentDeclarations
+  ( extendDependentDeclarations
   , isolatedScopeAt
   )
 
 datraDeclaration :: Either InterpretingError DependentDeclarationBinding
-datraDeclaration =
-  evaluatedDependentDeclarationBinding . canonicalMember "Datra" <$> hostValue
+datraDeclaration = hostValue >>= canonicalMember "Datra"
 
 -- | Standard initial runtime and test scope containing the @Datra@ host family.
 datraHostScope :: Either InterpretingError Scope
@@ -40,16 +43,16 @@ datraHostScope = do
 hostValue :: Either InterpretingError InterpretedValue
 hostValue = do
   declarations <- hostDeclarations
-  dependentDeclarationFamilyValueForBindings hostEvaluationIdentity
-    (map evaluatedDependentDeclarationBinding declarations)
+  dependentDeclarationFamilyValueForBindings hostEvaluationIdentity declarations
 
-hostDeclarations :: Either InterpretingError [EvaluatedDependentDeclaration]
+hostDeclarations :: Either InterpretingError [DependentDeclarationBinding]
 hostDeclarations = do
   parseNatural <- parseNaturalFunctionBody
   upDirection <- makeIdentifierExpressionFromString "up"
   downDirection <- makeIdentifierExpressionFromString "down"
+  doHeadExpr <- doHead
   let directionTokens = RangeDirectionTokens upDirection downDirection
-  pure
+  members <- sequence
     [ canonicalMember "Expr" (syntaxCategoryTypeValue ExpressionAST)
     , canonicalMember "Argument"
         (syntaxCategoryTypeValue DependentArgumentAST)
@@ -72,27 +75,48 @@ hostDeclarations = do
     , canonicalMember "parse_natural_body" parseNatural
     , canonicalMember "from_body" (integerRangeFunctionBody directionTokens ValuedIntegerRangeKind)
     , canonicalMember "range_body" (integerRangeFunctionBody directionTokens IntegerRangeKind)
-    , DependentDeclaration
-        doHead
-        [DeclarationRule]
-        (NativeDependentDeclarationHook ExpressionBlockDeclarationHook)
     ]
+  pure
+    ( members
+        <> [ DependentDeclarationBinding
+              doHeadExpr
+              [DeclarationRule]
+              (EvaluatedDependentDeclarationImplementation
+                (NativeDependentDeclarationHook ExpressionBlockDeclarationHook))
+           ]
+    )
 
-canonicalMember :: String -> InterpretedValue -> EvaluatedDependentDeclaration
-canonicalMember name value = DependentDeclaration
-  (literalIdentifierExpression (SimpleIdentifierString name))
-  []
-  (InterpretedDependentDeclarationValue value)
+hostIdentifier :: String -> Either InterpretingError SimpleIdentifierString
+hostIdentifier = fmap SimpleIdentifierString . Strings.validateNonEmptyDatraString
 
-doHead :: IdentifierExpression Expression
-doHead = IdentifierExpressionBody (LiteralTemplate
-  (LiteralTemplateSequence
-    ( LiteralTemplateLiteral "do"
-    :| [ LiteralTemplateOptional (LiteralTemplateCapture (capture "_b" (reference "Block")))
-       , LiteralTemplateLiteral "yield"
-       , LiteralTemplateCapture (capture "_e" (reference "Expr"))
-       ])))
+canonicalMember :: String -> InterpretedValue -> Either InterpretingError DependentDeclarationBinding
+canonicalMember name value = do
+  ident <- hostIdentifier name
+  pure DependentDeclarationBinding
+    { dependentDeclarationBindingHead = literalIdentifierExpression ident
+    , dependentDeclarationBindingModifiers = []
+    , dependentDeclarationBindingImplementation =
+        EvaluatedDependentDeclarationImplementation
+          (InterpretedDependentDeclarationValue value)
+    }
+
+doHead :: Either InterpretingError Expression
+doHead = do
+  blockCapture <- capture "_b" "Block"
+  exprCapture <- capture "_e" "Expr"
+  pure (IdentifierExpression (LiteralTemplate
+    (LiteralTemplateSequence
+      ( LiteralTemplateLiteral "do"
+      :| [ LiteralTemplateOptional (LiteralTemplateCapture blockCapture)
+         , LiteralTemplateLiteral "yield"
+         , LiteralTemplateCapture exprCapture
+         ]))))
   where
-    capture name target =
-      DependentArgument (literalIdentifierExpression (SimpleIdentifierString name)) (Just target)
-    reference = IdentifierReference . SimpleIdentifierString
+    capture name targetName = do
+      headIdent <- hostIdentifier name
+      targetIdent <- hostIdentifier targetName
+      pure (DeclarationExpression DependentDeclaration
+        { dependentDeclarationHead = literalIdentifierExpression headIdent
+        , dependentDeclarationModifierApplications = []
+        , dependentDeclarationBody = DeclaredType (IdentifierReference targetIdent)
+        })

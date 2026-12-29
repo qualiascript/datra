@@ -21,7 +21,6 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, listToMaybe)
 import DatraLanguage.AST
   ( Expression (..)
-  , IdentifierExpression (..)
   , SimpleIdentifierString (..)
   )
 import DatraLanguage.Cursor (Zipper (..), zipperPositions)
@@ -133,8 +132,9 @@ selectForwardedDeclarationSyntax
 selectForwardedDeclarationSyntax select scope = forward
   where
     forward (IdentifierReference (SimpleIdentifierString name))
-      | scopeHasForwardedSyntax name scope = do
-          selected <- selectLexicalDeclaration select scope name
+      | let text = Strings.nonEmptyStringToText name
+      , scopeHasForwardedSyntax text scope = do
+          selected <- selectLexicalDeclaration select scope text
           pure (selected >>= forwardedImplementation)
     forward _ = Right Nothing
 
@@ -318,8 +318,7 @@ selectDeclarationMemberInGroup prepare name group =
             (Nothing, Just found) -> select (Just (declaration, found)) remaining
             (Just (first, _), Just _) -> Left (OverlappingNames (NameOverlap (Just name)
               (Just (writtenHead first, writtenHead declaration))))
-    writtenHead scoped = case dependentDeclarationBindingHead (scopedDeclarationBinding scoped) of
-      IdentifierExpressionBody expression -> expression
+    writtenHead = dependentDeclarationBindingHead . scopedDeclarationBinding
 
 nameCandidates :: String -> DeclarationGroup -> [DeclarationCandidate]
 nameCandidates name group = case Strings.nonEmptyFromText name of

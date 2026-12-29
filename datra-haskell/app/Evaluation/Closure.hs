@@ -82,12 +82,12 @@ data ClosureEnv effect = ClosureEnv
   }
 
 staticBoundNames :: [SimpleIdentifierString] -> [NonEmptyStringLang]
-staticBoundNames = mapMaybe (fmap Strings.nonEmptyLangLiteral . Strings.nonEmptyFromText . simpleIdentifierStringText)
+staticBoundNames = map (Strings.nonEmptyLangLiteral . simpleIdentifierNonEmpty)
 
 data ClosureState = ClosureState
   { closureSelfReferenced :: Bool
   , closureHasOuterContextual :: Bool
-  , closureCollected :: [(DeclarationOccurrence, DependentDeclaration Expression Expression)]
+  , closureCollected :: [(DeclarationOccurrence, DependentDeclaration Expression)]
   , closureEvaluatedInputs :: [ScopedDependentDeclaration]
   , closureOpenedProviders :: [OpenedDeclarationProvider]
   }
@@ -269,7 +269,7 @@ closeProvider reference =
         Nothing -> pure address
 
 data BlockItem
-  = BlockDecl (DependentDeclaration Expression Expression)
+  = BlockDecl (DependentDeclaration Expression)
   | BlockExpr Expression
 
 toBlockItem :: Expression -> BlockItem
@@ -339,8 +339,8 @@ closeBlockCapture capture = case capture of
 
 closeDeclaration
   :: Monad effect
-  => DependentDeclaration Expression Expression
-  -> CloseM effect (DependentDeclaration Expression Expression)
+  => DependentDeclaration Expression
+  -> CloseM effect (DependentDeclaration Expression)
 closeDeclaration = traverseScopedDeclaration closeScopedChild
 
 collectDependency
@@ -406,9 +406,9 @@ isLocallyBound name = do
 
 referencePath :: Expression -> Maybe DependencyPath
 referencePath (IdentifierReference (SimpleIdentifierString name)) =
-  Just (name :| [])
+  Just (Strings.nonEmptyStringToText name :| [])
 referencePath (ScopedExpression source (IdentifierReference (SimpleIdentifierString name))) =
-  appendSegment name <$> referencePath source
+  appendSegment (Strings.nonEmptyStringToText name) <$> referencePath source
   where
     appendSegment field (root :| rest) = root :| (rest <> [field])
 referencePath _ = Nothing

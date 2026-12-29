@@ -51,7 +51,7 @@ import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
 -- block-capture evaluation.
 data DeclarationPublication = DeclarationPublication
   { publicationOccurrence :: DeclarationOccurrence
-  , publicationDeclaration :: DependentDeclaration Expression Expression
+  , publicationDeclaration :: DependentDeclaration Expression
   }
 
 -- | For each position in @entries@, yield all strictly earlier items followed
@@ -162,7 +162,7 @@ enterDependentDeclarationScope identity =
 installUncheckedDeclarationGroup
   :: EvaluationIdentity
   -> Scope
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> (DeclarationGroup, Scope)
 installUncheckedDeclarationGroup identity enclosing entries =
   (group, pushLocalDeclarationGroup group allocated)
@@ -178,7 +178,7 @@ installUncheckedDeclarationGroup identity enclosing entries =
 installUncheckedDeclarationScope
   :: EvaluationIdentity
   -> Scope
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> Scope
 installUncheckedDeclarationScope identity enclosing entries =
   snd (installUncheckedDeclarationGroup identity enclosing entries)

@@ -48,11 +48,13 @@ import DatraTypes.Evaluation
   )
 import DatraTypes.FunctionType
   ( GenericBinder (..)
+  , GenericOptionality (..)
   , forwardGenericBoundReference
   , functionTypeIdentifiers
   , genericBinders
   )
 import DatraTypes.Scope (DependentDeclarationBinding, Scope, scopeActivation)
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( bindBinderName
   , bindParameterSlot
@@ -70,10 +72,12 @@ prepareGenericBinders
 prepareGenericBinders evaluate = traverse prepare . indexedSlots . genericBinders
   where
     prepare (slot, argument) = do
-      mName <- evaluateStaticIdentifierName evaluate (genericArgumentName argument)
-      binderName <- maybe (Left AmbiguousStringTemplate) Right mName
-      when (genericArgumentOptional argument) (requirePublicOptionalBinder binderName)
-      pure (GenericBinder slot argument binderName)
+      evaluatedHead <- evaluateIdentifierHead evaluate (genericArgumentName argument)
+      binderName <- maybe (Left AmbiguousStringTemplate) Right (identifierHeadBinder evaluatedHead)
+      let optionality = if identifierHeadIsOptional evaluatedHead
+            then GenericOptional
+            else GenericRequired
+      pure (GenericBinder slot argument optionality binderName)
 
 validateGenericFunctionType
   :: Interpreter
@@ -84,10 +88,12 @@ validateGenericFunctionType
 validateGenericFunctionType evaluate generics domain codomain = do
   checkDistinctPairs validatePeer generics
   case forwardGenericBoundReference
-      (SimpleIdentifierString . binderNameDiagnosticLabel)
+      (SimpleIdentifierString . Strings.nonEmptyLangRepresentative . binderNameLanguage)
       binderNameMatchesReference generics of
     Just (SimpleIdentifierString owner, SimpleIdentifierString referenced) ->
-      Left (ForwardGenericBoundReference owner referenced)
+      Left (ForwardGenericBoundReference
+        (Strings.nonEmptyStringToText owner)
+        (Strings.nonEmptyStringToText referenced))
     Nothing -> pure ()
   let introduced = functionTypeIdentifiers domain <> functionTypeIdentifiers codomain
   mapM_ (\binder -> mapM_ (validateIdentifier binder) introduced) generics

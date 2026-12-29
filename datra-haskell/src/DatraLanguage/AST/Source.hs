@@ -185,13 +185,14 @@ sourceExpression context expression =
       _ -> identifierExpressionSource selector
     functionTypeOutput output@FunctionTypeExpression {} = source 11 output
     functionTypeOutput output = source 12 output
-    optionalSuffix isOpt = if isOpt then op AST.OptionalOperator else ""
     renderGenericArgument argument =
-      let (inner, isOpt) = stripOptionalHead (genericArgumentName argument)
-          renderedName = case staticLiteralIdentifier inner of
-            Just (SimpleIdentifierString name) -> renderIdentifierNonEmpty name
-            Nothing -> source 13 inner
-      in renderedName <> optionalSuffix isOpt <> renderGenericBound (genericArgumentBound argument)
+      renderHead (genericArgumentName argument)
+        <> renderGenericBound (genericArgumentBound argument)
+      where
+        renderHead (OptionalType inner) = renderHead inner <> op AST.OptionalOperator
+        renderHead (IdentifierExpression (StringTemplate body))
+          | Just (Just name) <- staticStringTemplate body = renderIdentifierNonEmpty name
+        renderHead other = source 13 other
     genericPolarity introduction =
       case genericArgumentPolarity introduction of
         GenericProduct -> op AST.GenericProductOperator
@@ -211,12 +212,10 @@ sourceExpression context expression =
             DeclaredTypedValue annotation given ->
               spaced AST.DependentArgumentTypeOperator <> source 13 annotation
                 <> spaced AST.AssignmentOperator <> assignedValue given)
-    declarationHeadSource headExpr =
-      let (inner, isOpt) = stripOptionalHead headExpr
-          rendered = case inner of
-            IdentifierExpression body -> scopeSelectorSource body
-            _ -> delimit OpenParenthesis CloseParenthesis (source 0 inner)
-      in rendered <> optionalSuffix isOpt
+    declarationHeadSource (OptionalType inner) =
+      declarationHeadSource inner <> op AST.OptionalOperator
+    declarationHeadSource (IdentifierExpression body) = scopeSelectorSource body
+    declarationHeadSource inner = delimit OpenParenthesis CloseParenthesis (source 0 inner)
     argumentMembers = intercalate (spaced AST.SequentialOperator) . map (source 0)
 
     op = AST.operatorPreferredSymbol

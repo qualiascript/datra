@@ -42,7 +42,6 @@ module Evaluation.Scope
   , bindBinderName
   , bindParameterSlot
   , bindSyntaxSlot
-  , evaluatedDependentDeclarationBinding
   , extendDependentDeclarations
   , uncheckedDeclarationGroup
   , pushLocalDeclarationGroup
@@ -81,7 +80,6 @@ import DatraLanguage.DependentDeclaration
   , identifierExpressionBranches
   )
 import DatraLanguage.Identifier (isPrivateIdentifier)
-import DatraLanguage.IdentifierExpression (mapIdentifierExpression)
 import DatraLanguage.SlotIndex (advanceSlot, atSlot, nextSlot, zeroSlot)
 import Data.List (find)
 import DatraTypes
@@ -125,8 +123,6 @@ branchesOf provider scoped evidence = case scopedDependentDeclarationImplementat
   DeclarationCaptureParameter -> []
   BoundDeclarationSyntax {} -> []
   ContextualBinding {} -> []
-  BoundEvaluatedValue names _
-    | Nothing <- Strings.nonEmptyLangSingleLiteral names -> []
   _ -> map (\branch -> ScopedDependentDeclarationBranch scoped branch provider evidence)
     (dependentDeclarationHeadBranches
       (dependentDeclarationBindingHead (scopedDeclarationBinding scoped)))
@@ -190,11 +186,10 @@ resolveStaticDeclarationBranch reference scope =
 matchesDeclarationBranch
   :: DeclarationBranchReference Expression -> ScopedDependentDeclarationBranch -> Bool
 matchesDeclarationBranch reference selected =
-  normalizeHead (dependentDeclarationBranchHead branch) == wantedHead
+  normalizeExpression (dependentDeclarationBranchHead branch) == wantedHead
     && dependentDeclarationBranchOrdinal branch == declarationReferenceBranch reference
   where
-    normalizeHead = mapIdentifierExpression normalizeExpression
-    wantedHead = normalizeHead (declarationReferenceHead reference)
+    wantedHead = normalizeExpression (declarationReferenceHead reference)
     branch = scopedDependentDeclarationBranchValue selected
 
 openedDeclarationProviderAt :: ProviderDepth -> Scope -> Maybe OpenedDeclarationProvider
@@ -215,7 +210,7 @@ scopedDependentDeclarationFamilyScope = scopedDeclarationCapturedScope
 
 scopedDependentDeclarationValue
   :: ScopedDependentDeclaration
-  -> Maybe (DependentDeclaration Expression Expression)
+  -> Maybe (DependentDeclaration Expression)
 scopedDependentDeclarationValue scoped = case
     scopedDependentDeclarationImplementation scoped of
   SourceDependentDeclarationImplementation implementation ->
@@ -230,9 +225,11 @@ scopedDependentDeclarationValue scoped = case
     declaration = sourceDeclarationFromBinding (scopedDeclarationBinding scoped)
 
 sourceDeclarationFromBinding
-  :: DependentDeclarationBinding -> Expression -> DependentDeclaration Expression Expression
-sourceDeclarationFromBinding binding = DependentDeclaration
-  (dependentDeclarationBindingHead binding) (dependentDeclarationBindingModifiers binding)
+  :: DependentDeclarationBinding -> Expression -> DependentDeclaration Expression
+sourceDeclarationFromBinding binding implementation = DependentDeclaration
+  (dependentDeclarationBindingHead binding)
+  (dependentDeclarationBindingModifiers binding)
+  (DeclaredValue implementation)
 
 scopedIdentifierBranches
   :: ScopedDependentDeclaration
@@ -455,7 +452,7 @@ declarationGroupSkeletonLang = Strings.langUnion . map entryLang . declarationGr
         | branch <- scopedIdentifierBranches scoped
         ]
 
-identifierHeadAcceptsName :: Strings.NonEmptyDatraString -> IdentifierExpression Expression -> Bool
+identifierHeadAcceptsName :: Strings.NonEmptyDatraString -> Expression -> Bool
 identifierHeadAcceptsName candidate headExpression = any
   (\branch -> decisionNotRefuted
     (Strings.langMember (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just candidate)))
@@ -474,7 +471,8 @@ declarationAcceptsName candidate scoped = case scopedDependentDeclarationImpleme
 -- and canonical presentation: local layers expose all names (including local
 -- @_private@), while opened and imported layers expose only public names.
 layerExposesName :: DependentDeclarationLayer -> String -> Bool
-layerExposesName layer name = layerIsLocal layer || not (isPrivateIdentifier name)
+layerExposesName layer name =
+  layerIsLocal layer || maybe True (not . isPrivateIdentifier) (Strings.nonEmptyFromText name)
 
 scopeVisibleDeclarationCandidates :: String -> Scope -> [ScopedDependentDeclaration]
 scopeVisibleDeclarationCandidates name scope = case Strings.nonEmptyFromText name of
@@ -498,7 +496,7 @@ scopeHasForwardedSyntax name = any isForwarded . scopeVisibleDeclarationCandidat
       _ -> False
 
 sourceDependentDeclarationBinding
-  :: DependentDeclaration Expression Expression
+  :: DependentDeclaration Expression
   -> DependentDeclarationBinding
 sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
   { dependentDeclarationBindingHead = dependentDeclarationHead declaration
@@ -506,11 +504,11 @@ sourceDependentDeclarationBinding declaration = DependentDeclarationBinding
       dependentDeclarationModifierApplications declaration
   , dependentDeclarationBindingImplementation =
       SourceDependentDeclarationImplementation
-        (dependentDeclarationImplementation declaration)
+        (maybe (AtlasMap []) id (dependentDeclarationValue declaration))
   }
 
 bindBinderName
-  :: IdentifierExpression Expression
+  :: Expression
   -> BinderName
   -> InterpretedValue
   -> DependentDeclarationBinding
@@ -521,43 +519,30 @@ bindBinderName writtenHead binderName value = DependentDeclarationBinding
       BoundEvaluatedValue (binderNameLanguage binderName) value
   }
 
+binderRepresentativeHead :: BinderName -> Expression
+binderRepresentativeHead binderName =
+  literalIdentifierExpression
+    (SimpleIdentifierString (Strings.nonEmptyLangRepresentative (binderNameLanguage binderName)))
+
 bindParameterSlot
   :: BinderName
   -> InterpretedValue
   -> DependentDeclarationBinding
 bindParameterSlot binderName =
-  bindBinderName
-    (literalIdentifierExpression (SimpleIdentifierString (binderNameDiagnosticLabel binderName)))
-    binderName
+  bindBinderName (binderRepresentativeHead binderName) binderName
 
 bindSyntaxSlot
-  :: Maybe (IdentifierExpression Expression)
+  :: Maybe Expression
   -> BinderName
   -> Scope
   -> Expression
   -> DependentDeclarationBinding
 bindSyntaxSlot writtenHead binderName origin expressionValue = DependentDeclarationBinding
   { dependentDeclarationBindingHead =
-      maybe
-        (literalIdentifierExpression (SimpleIdentifierString (binderNameDiagnosticLabel binderName)))
-        id
-        writtenHead
+      maybe (binderRepresentativeHead binderName) id writtenHead
   , dependentDeclarationBindingModifiers = []
   , dependentDeclarationBindingImplementation =
       BoundDeclarationSyntax (binderNameLanguage binderName) origin expressionValue
-  }
-
-evaluatedDependentDeclarationBinding
-  :: EvaluatedDependentDeclaration
-  -> DependentDeclarationBinding
-evaluatedDependentDeclarationBinding declaration = DependentDeclarationBinding
-  { dependentDeclarationBindingHead =
-      dependentDeclarationHead declaration
-  , dependentDeclarationBindingModifiers =
-      dependentDeclarationModifierApplications declaration
-  , dependentDeclarationBindingImplementation =
-      EvaluatedDependentDeclarationImplementation
-        (dependentDeclarationImplementation declaration)
   }
 
 extendDependentDeclarations :: [DependentDeclarationBinding] -> Scope -> Scope

@@ -342,7 +342,7 @@ refreshSlotDeclarations synthOcc outcome = do
 
 provisionalPublicationFor
   :: DeclarationOccurrence
-  -> DependentDeclaration Expression Expression
+  -> DependentDeclaration Expression
   -> SlotPublication
 provisionalPublicationFor synthOcc decl =
   let synthScoped = ScopedDependentDeclaration synthOcc
@@ -375,7 +375,7 @@ suspendedSlotPublications synthOcc susp = case susp of
 nonPublishingContainerSpec
   :: (Scope -> [ContainerSlot] -> SlotScopePlan)
   -> (SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, InterpretedValue)])
-  -> Maybe (DependentDeclaration Expression Expression)
+  -> Maybe (DependentDeclaration Expression)
   -> (Scope -> Maybe DeclarationOccurrence -> [CandidateRejection] -> [ContainerSlot] -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork]))
   -> ContainerSpec
 nonPublishingContainerSpec analyzeBindings slotBindings maybeDecl finalize = ContainerSpec

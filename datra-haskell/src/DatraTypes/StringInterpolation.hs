@@ -8,18 +8,22 @@ module StringInterpolation
   , declarativeCaptureSlot
   , StringTemplateInterpolation (..)
   , declarationNameSegment
+  , branchSingleIdentifier
   , declarationBranchApplication
   , selectedDeclarationBranchApplication
   , captureSlotHead
   , declarationCaptureHeads
   ) where
 
+import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
 import DatraLanguage.DependentDeclaration
   ( DependentDeclarationBranch
   , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
+  , dependentDeclarationBranchTemplate
   )
+import DatraLanguage.Identifier (isIdentifierValue)
 import DatraLanguage.Scoping
   ( captureSlotHead
   , declarationCaptureHeads
@@ -47,6 +51,14 @@ declarativeCaptureSlot :: DeclarativeCapture -> CaptureSlot
 declarativeCaptureSlot AnyExpressionCapture = zeroSlot
 declarativeCaptureSlot (TargetCapture slot _) = slot
 
+-- | Single-identifier branch projection derived uniformly from the branch
+-- template (identical across bare @f@, @$f@, @\`f\`@, and multi-branch @($f | $g)@).
+branchSingleIdentifier :: DependentDeclarationBranch -> Maybe SimpleIdentifierString
+branchSingleIdentifier branch = case dependentDeclarationBranchTemplate branch of
+  TemplateLiteral literal :| [] | isIdentifierValue literal ->
+    Just (SimpleIdentifierString literal)
+  _ -> Nothing
+
 -- | Apply the selected declaration branch to the raw expressions from matching.
 -- Captures remain AST here; their schemas constrain candidate selection but
 -- do not change their transport representation.
@@ -56,7 +68,7 @@ declarationBranchApplication
   -> [Expression]
   -> Expression
 declarationBranchApplication provider branch captures = case
-    (staticLiteralIdentifier (dependentDeclarationBranchHead branch), captures) of
+    (branchSingleIdentifier branch, captures) of
   (Just name, []) -> IdentifierReference name
   (Just name, [capture]) -> FunctionApplication (IdentifierReference name) capture
   _ -> selectedDeclarationBranchApplication provider branch captures

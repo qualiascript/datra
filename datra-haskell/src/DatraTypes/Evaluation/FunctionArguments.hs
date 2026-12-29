@@ -18,6 +18,7 @@ import DatraLanguage.AST
 import DatraLanguage.Scoping (domainGenericStaticNames)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
+  , GenericOptionality (..)
   , PreparedFunctionDomain (..)
   , PreparedFunctionDomainKind (..)
   , PreparedFunctionDomainMember (..)
@@ -69,7 +70,7 @@ compileParametersWithGenerics evaluate domain =
 
     compileMember member = case member of
       PreparedGenericFunctionDomainMember (binder, bound) -> do
-        let isOptional = snd (stripOptionalHead (genericArgumentName (genericBinderArgument binder)))
+        let isOptional = genericBinderOptionality binder == GenericOptional
         when isOptional (requirePublicOptionalBinder (genericBinderNames binder))
         pure (genericArgumentSlotSchema (genericArgumentBinder binder
           (isOptional || not inferenceBoundary)) bound)

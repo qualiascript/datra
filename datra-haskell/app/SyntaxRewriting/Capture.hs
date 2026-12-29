@@ -65,24 +65,21 @@ prepareCapture scope extent kind expected captured
           | WholeCaptureExtent <- extent
           , Strings.valueProducesStrings target
           , not (isEmptyMap target) -> case captured of
-              IdentifierReference (SimpleIdentifierString name)
-                | Just nonEmptyName <- Strings.nonEmptyFromText name
-                , let literal = Strings.nonEmptyStringValue nonEmptyName
+              IdentifierReference (SimpleIdentifierString nonEmptyName)
+                | let literal = Strings.nonEmptyStringValue nonEmptyName
                 , DecisionProved () <- decideValueSubfederation literal target ->
                     CaptureValuePrepared (nonEmptyStringExpression nonEmptyName) literal
               _ -> CaptureRejected
           | isJust (identifierExpressionLang target) -> case captured of
               IdentifierExpression {} -> CaptureRejected
-              IdentifierReference (SimpleIdentifierString name)
-                | Just nonEmptyName <- Strings.nonEmptyFromText name ->
-                    let identifierValue = makeIdentifierExpression nonEmptyName
-                    in case decideValueSubfederation identifierValue target of
-                      DecisionProved () ->
-                        CaptureValuePrepared
-                          (IdentifierExpression (nonEmptyStringExpression nonEmptyName))
-                          identifierValue
-                      _ -> CaptureRequiresSemantic
-                | otherwise -> CaptureRejected
+              IdentifierReference (SimpleIdentifierString nonEmptyName) ->
+                let identifierValue = makeIdentifierExpression nonEmptyName
+                in case decideValueSubfederation identifierValue target of
+                  DecisionProved () ->
+                    CaptureValuePrepared
+                      (IdentifierExpression (nonEmptyStringExpression nonEmptyName))
+                      identifierValue
+                  _ -> CaptureRequiresSemantic
               _ -> CaptureRequiresSemantic
           | otherwise -> case prepareSyntaxCapture target captured of
               SyntaxCaptureAccepted prepared -> CaptureSyntaxPrepared prepared
@@ -93,7 +90,7 @@ prepareCapture scope extent kind expected captured
 -- | Establish the implementation's lexical capture names without publishing
 -- dummy values or introducing another declaration layer for the containing block.
 bindDeclarationCaptureParameters
-  :: DependentDeclaration Expression Expression -> Scope -> Scope
+  :: DependentDeclaration Expression -> Scope -> Scope
 bindDeclarationCaptureParameters declaration = extendDependentDeclarations
   [ DependentDeclarationBinding headExpr [] DeclarationCaptureParameter
   | headExpr <- declarationCaptureHeads (dependentDeclarationHead declaration)
@@ -104,7 +101,7 @@ bindDeclarationCaptureParameters declaration = extendDependentDeclarations
 isDeclarationCaptureParameter :: Scope -> Expression -> Bool
 isDeclarationCaptureParameter scope expression = case expression of
   IdentifierReference (SimpleIdentifierString name) ->
-    case scopeNearestVisibleDeclaration name scope of
+    case scopeNearestVisibleDeclaration (Strings.nonEmptyStringToText name) scope of
       Just candidate
         | DeclarationCaptureParameter <- scopedDependentDeclarationImplementation candidate -> True
       _ -> False

@@ -57,7 +57,7 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence (Seq, (|>), (><))
 import Data.Sequence qualified as Seq
-import DatraLanguage.AST (DeclarationModifier, Expression, IdentifierExpression)
+import DatraLanguage.AST (DeclarationModifier, Expression)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..) )

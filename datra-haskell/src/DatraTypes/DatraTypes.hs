@@ -22,6 +22,12 @@ module DatraTypes
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
+  , EvaluatedIdentifierHead
+  , evaluateIdentifierHead
+  , classifyEvaluatedIdentifierHead
+  , identifierHeadBinder
+  , identifierHeadRequirement
+  , identifierHeadIsOptional
   , evaluateStaticIdentifierName
   , GenericBinderTag
   , GenericBinderIndex
@@ -729,6 +735,12 @@ import Evaluation.Identifier
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
+  , EvaluatedIdentifierHead
+  , evaluateIdentifierHead
+  , classifyEvaluatedIdentifierHead
+  , identifierHeadBinder
+  , identifierHeadRequirement
+  , identifierHeadIsOptional
   , evaluateStaticIdentifierName
   , dependentArgumentTemplateTypeValue
   , evaluatedIdentifierNameAndUnderlying
