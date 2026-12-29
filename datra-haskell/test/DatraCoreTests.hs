@@ -4796,15 +4796,23 @@ testDomanialInclusion =
             && (rawIdentity >>= preimage intoCoalition) == Just 7)
         let rebuiltIdentity = restoreIdentity
               (domIncCoaHomEquivTo naturals includedWitness identityStableAtlasTransversal)
-            canonicalSeven arrow target =
+            canonicalAt expected arrow target =
               case stableCoalitionRawPreimage arrow target of
                 Nothing -> False
                 Just result ->
                   CoalitionElement.coalitionElementValid included result
-                    && coalitionElementRank result == 7
-                    && CoalitionElement.coalitionElementCode result == CoalitionElement.coalitionElementCode seven
+                    && coalitionElementRank result == coalitionElementRank expected
+                    && CoalitionElement.coalitionElementCode result == CoalitionElement.coalitionElementCode expected
                     && withCoalitionElement result (\source stored ->
-                         sameOccurrenceObservations source origin && dominionCellDataValue stored == 7)
+                         sameOccurrenceObservations source origin
+                           && dominionCellDataValue stored == coalitionElementRank expected)
+            canonicalSeven = canonicalAt seven
+            three = dominionCoalitionElement naturals 3
+        assert "direct and staged inverses restore the complete source from the raw datum"
+          (canonicalAt three direct rawSeven && canonicalAt three staged rawSeven)
+        assert "direct and staged inverses both propagate a miss in the first insertion"
+          (isNothing (stableCoalitionRawPreimage direct eight)
+            && isNothing (stableCoalitionRawPreimage staged eight))
         assert "the hom round trip canonicalizes the raw identity's malformed result"
           (not (canonicalSeven identityStableAtlasTransversal rawSeven)
             && canonicalSeven rebuiltIdentity rawSeven

@@ -436,6 +436,14 @@ theorem domIncToCoa_dominionMap (owner : DominionAtlas A) (middle : DominionAtla
     domIncToCoa owner (dominionMap owner middle insertion) = insertion.comp (unit middle) :=
   domIncToCoa_coaToDomInc owner (dominionInput middle insertion)
 
+theorem dominionMap_raw (owner : DominionAtlas A) (middle : DominionAtlas B)
+    (insertion : DomanialInsertion A B) (raw : Atlas.RawCoalitionData middle.allocation) :
+    Atlas.NativeCoalitionSyntax.rawPreimage (dominionMap owner middle insertion) raw =
+      ((domIncToCoa owner (dominionMap owner middle insertion)).preimage raw).map
+        (ownedCoalitionElement owner) := by
+  rw [domIncToCoa_dominionMap]
+  exact (dominionInput middle insertion).raw_preimage owner raw
+
 theorem domIncToCoa_naturality_left_raw (owner : DominionAtlas A) (middle : DominionAtlas B)
     (insertion : DomanialInsertion A B) (second : Hom middle target)
     (raw : Atlas.RawCoalitionData target) :
@@ -533,22 +541,73 @@ theorem semantic_ext (owner : DominionAtlas A) {X : Atlas}
       Equiv.apply_symm_apply] at equality
     rw [stableOriginImage first covered, stableOriginImage second covered, equality]
 
+/-- At the public hom boundary the identity agrees on the whole insertion.
+Both callbacks extract the same value, even from a record with stale caches.
+This does not equate their raw coalition records (see identity_raw_counterexample). -/
 -- ALIGN: DOMINC-NATIVE-MAP-IDENTITY.
+theorem dominionMap_identity_insertion (owner : DominionAtlas A) :
+    domIncToCoa owner (dominionMap owner owner (DomanialInsertion.identity A)) =
+      domIncToCoa owner (.identity : Hom owner owner.allocation) := by
+  rw [domIncToCoa_dominionMap, DomanialInsertion.identity_comp]
+  apply DomanialInsertion.ext
+  · funext value
+    change ownedCoalitionElement owner value = ofElement owner.allocation
+      ((Atlas.StableTransversal.identity : Atlas.StableTransversal owner.atlas owner.atlas).coalitionCarrierInsertion.map
+        (dominionCoalitionElement owner value)).val
+    rw [Atlas.StableTransversal.coalitionCarrierInsertion_identity]
+    exact ownedCoalitionElement_interpretation owner value
+  · rfl
+
+/-- The order of the two original partial decoders is observable on arbitrary
+raw targets, including misses and successes outside the forward image. -/
+-- ALIGN: DOMINC-NATIVE-MAP-COMPOSITION.
+theorem dominionMap_composition_insertion {C : Type} (owner : DominionAtlas A)
+    (middle : DominionAtlas B) (destination : DominionAtlas C)
+    (first : DomanialInsertion A B) (second : DomanialInsertion B C) :
+    domIncToCoa owner (dominionMap owner destination (first.comp second)) =
+      domIncToCoa owner (AtlasHom.composeAtlasHoms
+        (dominionMap middle destination second) (dominionMap owner middle first)) := by
+  rw [domIncToCoa_dominionMap, domIncToCoa_naturality_left, domIncToCoa_dominionMap,
+    DomanialInsertion.comp_assoc]
+
+/-- Before reading the source datum, the native identity passes a target
+through unchanged. The mapped identity reconstructs its canonical record. -/
+theorem dominionMap_identity_raw_iff (owner : DominionAtlas A)
+    (raw : Atlas.RawCoalitionData owner.allocation) :
+    Atlas.NativeCoalitionSyntax.rawPreimage
+      (dominionMap owner owner (DomanialInsertion.identity A)) raw =
+      Atlas.NativeCoalitionSyntax.rawPreimage (.identity : Hom owner owner.allocation) raw ↔
+    raw.Valid := by
+  rw [dominionMap_raw, dominionMap_identity_insertion, domIncToCoa_preimage,
+    Atlas.NativeCoalitionSyntax.rawPreimage_identity, Option.map_some, Option.map_some, Option.some.injEq]
+  exact ⟨fun same => same ▸ ownedCoalitionElement_valid owner (rawValue owner raw),
+    raw_reconstruct owner raw⟩
+
+/-- Both paths restore the complete source record on success. No target
+validity premise is required for composition. -/
+theorem dominionMap_composition_raw {C : Type} (owner : DominionAtlas A)
+    (middle : DominionAtlas B) (destination : DominionAtlas C)
+    (first : DomanialInsertion A B) (second : DomanialInsertion B C)
+    (raw : Atlas.RawCoalitionData destination.allocation) :
+    Atlas.NativeCoalitionSyntax.rawPreimage (dominionMap owner destination (first.comp second)) raw =
+      Atlas.NativeCoalitionSyntax.rawPreimage (AtlasHom.composeAtlasHoms
+        (dominionMap middle destination second) (dominionMap owner middle first)) raw := by
+  rw [dominionMap_raw, dominionMap_composition_insertion owner middle destination first second,
+    domIncToCoa_naturality_right_raw, Atlas.NativeCoalitionSyntax.rawPreimage_comp]
+  cases Atlas.NativeCoalitionSyntax.rawPreimage (dominionMap middle destination second) raw with
+  | none => rfl
+  | some found => exact (dominionMap_raw owner middle first found).symm
+
 theorem dominionMap_identity (owner : DominionAtlas A) :
     (Atlas.NativeCoalitionSyntax.toStable
       (dominionMap owner owner (DomanialInsertion.identity A))).toSemantics =
       (Atlas.StableTransversal.identity : Atlas.StableTransversal owner.atlas owner.atlas).toSemantics := by
   apply semantic_ext
   intro value
-  rw [Atlas.StableTransversal.coalitionCarrierInsertion_identity]
   apply Subtype.ext
   apply ofElement_injective
-  change (domIncToCoa owner (dominionMap owner owner (DomanialInsertion.identity A))).map value =
-    ofElement owner.allocation (dominionCoalitionElement owner value).val
-  rw [domIncToCoa_dominionMap]
-  exact ownedCoalitionElement_interpretation owner value
+  exact congrArg (fun insertion => insertion.map value) (dominionMap_identity_insertion owner)
 
--- ALIGN: DOMINC-NATIVE-MAP-COMPOSITION.
 theorem dominionMap_composition {C : Type} (owner : DominionAtlas A) (middle : DominionAtlas B)
     (destination : DominionAtlas C) (first : DomanialInsertion A B) (second : DomanialInsertion B C) :
     (Atlas.NativeCoalitionSyntax.toStable
@@ -559,11 +618,8 @@ theorem dominionMap_composition {C : Type} (owner : DominionAtlas A) (middle : D
   intro value
   apply Subtype.ext
   apply ofElement_injective
-  change (domIncToCoa owner (dominionMap owner destination (first.comp second))).map value =
-    (domIncToCoa owner (AtlasHom.composeAtlasHoms
-      (dominionMap middle destination second) (dominionMap owner middle first))).map value
-  rw [domIncToCoa_dominionMap, domIncToCoa_naturality_left, domIncToCoa_dominionMap]
-  rfl
+  exact congrArg (fun insertion => insertion.map value)
+    (dominionMap_composition_insertion owner middle destination first second)
 
 -- ALIGN: DOMINC-NATIVE-HOM-LEFT-INVERSE.
 theorem coaToDomInc_domIncToCoa (owner : DominionAtlas A) (arrow : Hom owner target)

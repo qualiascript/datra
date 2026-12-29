@@ -60,8 +60,37 @@ def read_stamp(path):
     try:
         value = json.loads(path.read_text())
         return value if isinstance(value, dict) else {}
-    except (FileNotFoundError, json.JSONDecodeError):
+    except (FileNotFoundError, UnicodeDecodeError, json.JSONDecodeError):
         return {}
+
+
+def write_stamp(path, **fields):
+    pending = path.with_suffix(".tmp")
+    pending.write_text(json.dumps(fields) + "\n")
+    pending.replace(path)
+
+
+def verification_configuration(plan, library, project, environment, solver):
+    header = HASKELL / "src/DatraCore/LiquidPlugin.h"
+    return digest(json.dumps({
+        "compiler": plan["compiler-id"], "unit": library["id"],
+        "solver": [shutil.which("z3", path=environment.get("PATH")), solver],
+        "dependencies": library["depends"], "project": (HASKELL / project).read_text(),
+        "header": header.read_text(), "verification_format": VERIFICATION_FORMAT,
+        "ghc_options": GHC_OPTIONS,
+        **({"local_dependencies": artifacts} if (artifacts := dependency_artifacts(plan, library)) else {}),
+    }, sort_keys=True).encode())
+
+
+def module_fingerprint(configuration, source, imports, modules, fingerprints):
+    return digest(json.dumps({
+        "configuration": configuration, "source": source,
+        "dependencies": {dep: fingerprints[dep] for dep in imports if dep in modules},
+    }, sort_keys=True).encode())
+
+
+def source_imports(source):
+    return re.findall(r"^import\s+(?:qualified\s+)?([\w.]+)", source, re.M)
 
 
 @contextmanager
@@ -85,8 +114,7 @@ def source_modules():
             name = declaration[1]
             if name in modules:
                 raise SystemExit(f"Duplicate module {name}: {path}")
-            imports = re.findall(r"^import\s+(?:qualified\s+)?([\w.]+)", source, re.M)
-            modules[name] = (path, source, imports)
+            modules[name] = (path, source, source_imports(source))
     return modules
 
 
@@ -110,6 +138,30 @@ def dependency_order(modules, targets):
             raise SystemExit(f"Unknown source module: {target}")
         visit(target)
     return ordered
+
+
+def checked_interfaces(cache, configuration, modules, imports):
+    """Identify a client's current proof closure, or decline reuse on any gap."""
+    targets = [name for name in imports if name in modules]
+    if not targets:
+        return None
+    fingerprints, interfaces = {}, {}
+    for name in dependency_order(modules, targets):
+        _, source, dependencies = modules[name]
+        fingerprint = module_fingerprint(configuration, source, dependencies, modules, fingerprints)
+        target = cache / name.replace(".", "/")
+        if (read_stamp(target.with_suffix(".checked.json")).get("fingerprint") != fingerprint
+                or not target.with_suffix(".o").is_file()):
+            return None
+        try:
+            info = target.with_suffix(".hi").stat()
+        except FileNotFoundError:
+            return None
+        fingerprints[name] = fingerprint
+        # A freshly exported or replaced interface also invalidates client
+        # results. Avoid rereading gigabytes of interfaces on each plan.
+        interfaces[name] = (fingerprint, info.st_ino, info.st_size, info.st_ctime_ns)
+    return digest(json.dumps(interfaces, sort_keys=True).encode())
 
 
 def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False, ghc_timings=False,
@@ -161,14 +213,7 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
     if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
         raise SystemExit("Configure the library with -fliquid before planning focused checks")
     header = HASKELL / "src/DatraCore/LiquidPlugin.h"
-    configuration = digest(json.dumps({
-        "compiler": plan["compiler-id"], "unit": library["id"],
-        "solver": [shutil.which("z3", path=environment.get("PATH")), solver],
-        "dependencies": library["depends"], "project": (HASKELL / project).read_text(),
-        "header": header.read_text(), "verification_format": VERIFICATION_FORMAT,
-        "ghc_options": GHC_OPTIONS,
-        **({"local_dependencies": artifacts} if (artifacts := dependency_artifacts(plan, library)) else {}),
-    }, sort_keys=True).encode())
+    configuration = verification_configuration(plan, library, project, environment, solver)
     runtime_options = ["-M" + (heap_limit or "24G")]
     if stack_limit:
         runtime_options.append("-K" + stack_limit)
@@ -226,10 +271,7 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
         for name in ordered:
             path, source, imports = modules[name]
             if not cached_interfaces:
-                fingerprint = digest(json.dumps({
-                    "configuration": configuration, "source": source,
-                    "dependencies": {dep: fingerprints[dep] for dep in imports if dep in modules},
-                }, sort_keys=True).encode())
+                fingerprint = module_fingerprint(configuration, source, imports, modules, fingerprints)
                 fingerprints[name] = fingerprint
             target = cache / (name.replace(".", "/") + ".hs")
             # A remembered successful cap is a resource hint, never proof
@@ -303,9 +345,7 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
             start = time.monotonic()
             subprocess.run(module_command + [str(target)], cwd=HASKELL, env=environment, check=True)
             seconds = round(time.monotonic() - start, 2)
-            pending_stamp = stamp.with_suffix(".tmp")
-            pending_stamp.write_text(json.dumps({"fingerprint": fingerprint, "seconds": seconds}) + "\n")
-            pending_stamp.replace(stamp)
+            write_stamp(stamp, fingerprint=fingerprint, seconds=seconds)
             pending_resources = resources.with_suffix(".tmp")
             pending_resources.write_text(json.dumps({"heap_limit": selected_heap, "compact": selected_compact,
                                                      **({"stack_limit": selected_stack} if selected_stack else {}),

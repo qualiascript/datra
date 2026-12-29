@@ -8,8 +8,13 @@ Run after `make -C datra-haskell verify-liquid`, or select guards with --filter
 and supply --interface-dir after checking their modules with check_liquid_modules.py.
 Use --batch-size to share compiler startup across independent public rejection
 cases. Every case must still produce its own refinement mismatch.
+Filtered runs with checked interfaces reuse successful public baselines and
+exact rejection batches. Use --fresh to recheck them.
 """
 import argparse
+from contextlib import nullcontext
+from dataclasses import dataclass
+from functools import cache
 import json
 import os
 import re
@@ -18,8 +23,11 @@ import subprocess
 import tempfile
 import time
 
+import check_liquid_modules as liquid
+
 ROOT = Path(__file__).resolve().parents[1]
 HASKELL = ROOT / "datra-haskell"
+DEFAULT_BATCH_SIZE = 16
 
 
 def independent_guard(guard):
@@ -94,6 +102,75 @@ def batch_rejected(returncode, output, target, spans):
             return False
         rejected.add(case)
     return len(rejected) == len(spans)
+
+
+@dataclass
+class GuardCheck:
+    source: str
+    spans: list[tuple[str, int, int]]
+    public_batch: bool
+
+    def stamp(self, directory, context):
+        if not self.public_batch or context is None:
+            return None
+        # Baselines have no spans. A batch is indivisible, including the
+        # order, names and exact line ranges used to validate its diagnostics.
+        key = liquid.digest(json.dumps([context, self.source, self.spans]).encode())
+        return directory / ".proof-guards" / (key + ".json")
+
+
+def guard_checks(source, batches):
+    if any(batched for batched, _ in batches):
+        yield GuardCheck(source, [], True)
+    for batched, cases in batches:
+        if batched:
+            yield GuardCheck(*guard_batch(source, cases), True)
+        else:
+            (description, guard), = cases
+            start = source.count("\n") + 2
+            yield GuardCheck(source + "\n" + guard, [(description, start, start + guard.count("\n"))], False)
+
+
+def guard_context(source, directory, command, configuration, modules):
+    """Only cache clients whose imports have current focused certificates."""
+    imports = liquid.source_imports(source)
+    if (configuration is None
+            or set(imports) - modules.keys() - {"Data.Proxy", "Data.Void", "Numeric.Natural"}
+            or len(imports) != len(re.findall(r"^\s*import\b", source, re.M))
+            or re.search(r'^\s*#(?!include "[^"]*LiquidPlugin.h")', source, re.M)):
+        return None
+    closure = liquid.checked_interfaces(directory, configuration, modules, imports)
+    if closure is None:
+        return None
+    # Bump the protocol when the SAFE or per-case mismatch criteria change.
+    return liquid.digest(json.dumps([1, command, closure]).encode())
+
+
+def compiler_count(count):
+    return f"{count} compiler call" + ("" if count == 1 else "s")
+
+
+def compile_guard(check, target, command):
+    target.write_text(check.source)
+    start = time.monotonic()
+    result = subprocess.run(command + [str(target)], cwd=HASKELL, text=True, capture_output=True)
+    output = result.stdout + result.stderr
+    elapsed = time.monotonic() - start
+    if not check.spans:
+        if result.returncode != 0 or "LIQUID: SAFE" not in output:
+            raise SystemExit(f"Public proof-guard baseline failed:\n{output}")
+        print(f"Passed public proof-guard baseline in {elapsed:.1f}s", flush=True)
+        return
+    if not batch_rejected(result.returncode, output, target, check.spans):
+        names = ", ".join(description for description, _, _ in check.spans)
+        if check.public_batch:
+            raise SystemExit(f"Proof batch did not reject every case: {names}\n{output}")
+        raise SystemExit(f"Proof guard did not produce the required rejection: {names}\n{output}")
+    for description, _, _ in check.spans:
+        timing = "" if check.public_batch else f" ({elapsed:.1f}s)"
+        print(f"Rejected false law: {description}{timing}", flush=True)
+    if check.public_batch:
+        print(f"Batch completed in {elapsed:.1f}s", flush=True)
 
 
 ORDINAL_PUBLIC_SOURCE = r"""
@@ -1325,8 +1402,27 @@ STABLE_SCOPED_PUBLIC_GUARDS = {
         "observedScopedBackward", "PublicCanonical sourceOwner source", "not (PublicCanonical sourceOwner source)"),
 }
 
+def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
+    declaration = re.search(r"\{-@\s*" + re.escape(name) + r"(?=\s*::)", source)
+    assert declaration is not None
+    block = source[declaration.end():].split("\n{-@", 1)[0]
+    assert old in block
+    guard = "{-@ proofGuard" + re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
+    if delegate_postcondition:
+        # The independently checked baseline proves the original postcondition.
+        # Use this only for result mutations: delegating a weakened precondition
+        # would test the fixture's signature instead of the library's requirement.
+        definition = re.search(r"^proofGuard\b(?!\s*::)", guard, re.M)
+        assert definition is not None
+        guard = guard[:definition.start()] + f"proofGuard = {name}\n"
+    return guard
+
+
 COALIZING_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
@@ -1336,11 +1432,14 @@ COALIZING_PUBLIC_SOURCE = r"""
 module CoalizingPublicGuard where
 import Atlas (Atlas, AtlasObject, atlasPageElements)
 import Atlas.Witness (atlasOwner, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
-import Coalition.Element (CoalitionElement, CoalitionData, coalitionElementValid, coalitionElementSource)
+import Coalition.Element (CoalitionElement, CoalitionData, coalitionElementValid, coalitionElementSource, coalitionElementCode)
 import DomanialInsertion (DomanialInsertion, applyInsertion, preimage)
+import DomanialInsertion.Core (composePartialInverses)
 import PageElements (originPageElement)
 import StableAtlasTransversal
-import Coalition (coalizingFunctorHom, stableCoalitionMap)
+import Coalition
+  (coalizingFunctorHom, stableCoalitionMap, coalizingIdentityMap, coalizingFunctorIdentity,
+   coalizingFunctorComposition, coalizingFunctorCompositionPreimage)
 
 {-@ predicate PublicCanonical O V = coalitionElementValid O V
       && coalitionElementSource V == originPageElement (atlasPageElements O) @-}
@@ -1393,45 +1492,7 @@ observedCoalizingBackward :: Atlas (AtlasObjectAtlasScope source) (AtlasObjectPa
   -> StableAtlasTransversal source target -> CoalitionElement target -> Maybe (CoalitionElement source)
 observedCoalizingBackward sourceOwner targetOwner arrow =
   scopedBackwardAt sourceOwner targetOwner (stableCoalitionMap sourceOwner targetOwner arrow)
-"""
 
-
-def coalizing_public_guard(name, old, new):
-    block = COALIZING_PUBLIC_SOURCE.split("{-@ " + name + " ::", 1)[1]
-    block = block.split("\n{-@ observedCoalizingBackward", 1)[0]
-    assert old in block, (name, old)
-    return "{-@ proofGuard ::" + block.replace(name, "proofGuard").replace(old, new)
-
-
-COALIZING_PUBLIC_GUARDS = {
-    "coalizing public map requires recursive owner compatibility": coalizing_public_guard(
-        "observedCoalizingForward", "stableCoalitionOwnersCompatible arrow", "True"),
-    "coalizing public map requires its actual source owner": coalizing_public_guard(
-        "observedCoalizingForward",
-        "(stableCoalitionSourceOwner arrow == Just (atlasOwner sourceOwner)\n               || (stableCoalitionSourceOwner arrow == Nothing && atlasOwner sourceOwner == atlasOwner targetOwner))",
-        "True"),
-    "coalizing public map requires its actual target owner": coalizing_public_guard(
-        "observedCoalizingForward",
-        "(stableCoalitionTargetOwner arrow == Nothing\n               || stableCoalitionTargetOwner arrow == Just (atlasOwner targetOwner))", "True"),
-    "coalizing public map requires cached source validity": coalizing_public_guard(
-        "observedCoalizingForward", "PublicCanonical sourceOwner source",
-        "coalitionElementSource source == originPageElement (atlasPageElements sourceOwner)"),
-    "coalizing public map requires the canonical source origin": coalizing_public_guard(
-        "observedCoalizingForward", "PublicCanonical sourceOwner source", "coalitionElementValid sourceOwner source"),
-    "coalizing public inverse requires canonical target inputs": coalizing_public_guard(
-        "observedCoalizingBackward", "target:{CoalitionElement target | PublicCanonical targetOwner target}",
-        "target:CoalitionElement target"),
-    "coalizing public inverse cannot return a noncanonical source": coalizing_public_guard(
-        "observedCoalizingBackward", "PublicCanonical sourceOwner source", "not (PublicCanonical sourceOwner source)"),
-}
-
-
-
-COALIZING_OBSERVATION_SOURCE = COALIZING_PUBLIC_SOURCE.replace(
-    "coalitionElementValid, coalitionElementSource)",
-    "coalitionElementValid, coalitionElementSource, coalitionElementCode)").replace(
-    "import DomanialInsertion (DomanialInsertion, applyInsertion, preimage)",
-    "import DomanialInsertion.Core (DomanialInsertion (..))") + r"""
 {-@ observedCoalizingForwardCodes
       :: sourceOwner:Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
       -> targetOwner:Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
@@ -1467,37 +1528,7 @@ observedCoalizingInverseCodes sourceOwner targetOwner arrow =
       -> {left == right} @-}
 observedCoalitionCodeEquality :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d -> ()
 observedCoalitionCodeEquality = coalitionCodeExtensionality
-"""
 
-
-def coalizing_observation_guard(name, old, new):
-    prefix = "{-@ " + name
-    block = COALIZING_OBSERVATION_SOURCE.split(prefix, 1)[1]
-    block = block.split("\n{-@", 1)[0]
-    assert old in block, (name, old)
-    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
-
-
-COALIZING_OBSERVATION_GUARDS = {
-    "coalizing observation retains its exact forward result": coalizing_observation_guard(
-        "observedCoalizingForwardCodes", "== Just (coalitionElementCode (applyInsertion",
-        "/= Just (coalitionElementCode (applyInsertion"),
-    "coalizing observation retains every inverse result": coalizing_observation_guard(
-        "observedCoalizingInverseCodes", "== coalitionMaybeCode (preimage",
-        "/= coalitionMaybeCode (preimage"),
-    "coalizing observation needs canonical data for code extensionality": coalizing_observation_guard(
-        "observedCoalitionCodeEquality", "PublicCanonical owner right",
-        "coalitionElementSource right == originPageElement (atlasPageElements owner)"),
-}
-
-
-COALIZING_LAWS_PUBLIC_SOURCE = COALIZING_PUBLIC_SOURCE.split("{-@ scopedForwardAt", 1)[0].replace(
-    "{-# LANGUAGE CPP #-}",
-    "{-# LANGUAGE CPP #-}\n{-# LANGUAGE AllowAmbiguousTypes #-}\n{-# LANGUAGE ScopedTypeVariables #-}\n{-# LANGUAGE TypeApplications #-}").replace(
-    "import DomanialInsertion (DomanialInsertion, applyInsertion, preimage)",
-    "import DomanialInsertion.Core (DomanialInsertion (..), composePartialInverses)").replace(
-    "import Coalition (coalizingFunctorHom, stableCoalitionMap)",
-    "import Coalition (stableCoalitionMap, coalizingIdentityMap, coalizingFunctorIdentity, coalizingFunctorComposition, coalizingFunctorCompositionPreimage)") + r"""
 {-@ observedCoalizingIdentity :: owner:Atlas (AtlasObjectAtlasScope object) (AtlasObjectPaginationScope object) (AtlasObjectCellData object) o f
       -> element:{CoalitionElement object | PublicCanonical owner element}
       -> {applyInsertion (coalizingIdentityMap owner) element == element
@@ -1543,26 +1574,48 @@ observedCoalizingCompositionPreimage = coalizingFunctorCompositionPreimage
 """
 
 
-def coalizing_law_guard(name, old, new):
-    block = COALIZING_LAWS_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
-    assert old in block, (name, old)
-    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
-
-
-COALIZING_LAWS_PUBLIC_GUARDS = {
-    "coalizing identity preserves its exact forward result": coalizing_law_guard(
-        "observedCoalizingIdentity", "element == element", "element /= element"),
-    "coalizing identity preserves its exact inverse result": coalizing_law_guard(
-        "observedCoalizingIdentity", "element == Just element", "element /= Just element"),
-    "coalizing identity requires canonical input": coalizing_law_guard(
-        "observedCoalizingIdentity", "PublicCanonical owner element", "True"),
-    "coalizing composition preserves its exact forward result": coalizing_law_guard(
-        "observedCoalizingComposition", "== applyInsertion", "/= applyInsertion"),
-    "coalizing composition requires the actual middle owner": coalizing_law_guard(
-        "observedCoalizingComposition", "StableCoalitionOwned middleOwner targetOwner second",
+COALIZING_PUBLIC_GUARDS = {
+    "coalizing public map requires recursive owner compatibility": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForward", "stableCoalitionOwnersCompatible arrow", "True"),
+    "coalizing public map requires its actual source owner": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForward",
+        "(stableCoalitionSourceOwner arrow == Just (atlasOwner sourceOwner)\n               || (stableCoalitionSourceOwner arrow == Nothing && atlasOwner sourceOwner == atlasOwner targetOwner))",
+        "True"),
+    "coalizing public map requires its actual target owner": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForward",
+        "(stableCoalitionTargetOwner arrow == Nothing\n               || stableCoalitionTargetOwner arrow == Just (atlasOwner targetOwner))", "True"),
+    "coalizing public map requires cached source validity": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForward", "PublicCanonical sourceOwner source",
+        "coalitionElementSource source == originPageElement (atlasPageElements sourceOwner)"),
+    "coalizing public map requires the canonical source origin": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForward", "PublicCanonical sourceOwner source", "coalitionElementValid sourceOwner source"),
+    "coalizing public inverse requires canonical target inputs": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingBackward", "target:{CoalitionElement target | PublicCanonical targetOwner target}",
+        "target:CoalitionElement target"),
+    "coalizing public inverse cannot return a noncanonical source": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingBackward", "PublicCanonical sourceOwner source", "not (PublicCanonical sourceOwner source)"),
+    "coalizing observation retains its exact forward result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForwardCodes", "== Just (coalitionElementCode (applyInsertion",
+        "/= Just (coalitionElementCode (applyInsertion"),
+    "coalizing observation retains every inverse result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingInverseCodes", "== coalitionMaybeCode (preimage",
+        "/= coalitionMaybeCode (preimage"),
+    "coalizing observation needs canonical data for code extensionality": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalitionCodeEquality", "PublicCanonical owner right",
+        "coalitionElementSource right == originPageElement (atlasPageElements owner)"),
+    "coalizing identity preserves its exact forward result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingIdentity", "element == element", "element /= element"),
+    "coalizing identity preserves its exact inverse result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingIdentity", "element == Just element", "element /= Just element"),
+    "coalizing identity requires canonical input": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingIdentity", "PublicCanonical owner element", "True"),
+    "coalizing composition preserves its exact forward result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingComposition", "== applyInsertion", "/= applyInsertion"),
+    "coalizing composition requires the actual middle owner": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingComposition", "StableCoalitionOwned middleOwner targetOwner second",
         "stableCoalitionOwnersCompatible second && (stableCoalitionTargetOwner second == Nothing || stableCoalitionTargetOwner second == Just (atlasOwner targetOwner))"),
-    "coalizing composition preserves every inverse result": coalizing_law_guard(
-        "observedCoalizingCompositionPreimage", "== composePartialInverses", "/= composePartialInverses"),
+    "coalizing composition preserves every inverse result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingCompositionPreimage", "== composePartialInverses", "/= composePartialInverses"),
 }
 
 
@@ -1866,22 +1919,6 @@ proofGuard _ _ _ =
     CoherenceNaturality _ -> ()
 """,
 }
-
-
-def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
-    declaration = re.search(r"\{-@\s*" + re.escape(name) + r"(?=\s*::)", source)
-    assert declaration is not None
-    block = source[declaration.end():].split("\n{-@", 1)[0]
-    assert old in block
-    guard = "{-@ proofGuard" + re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
-    if delegate_postcondition:
-        # The independently checked baseline proves the original postcondition.
-        # Use this only for result mutations: delegating a weakened precondition
-        # would test the fixture's signature instead of the library's requirement.
-        definition = re.search(r"^proofGuard\b(?!\s*::)", guard, re.M)
-        assert definition is not None
-        guard = guard[:definition.start()] + f"proofGuard = {name}\n"
-    return guard
 
 
 CHAIN_PUBLIC_SOURCE = r"""
@@ -8153,12 +8190,16 @@ import Coalition.Element.Data (CoalitionData, coalitionElementSource)
 import Coalition.Element.Witness (coalitionWitnessValid, coalitionWitnessOrigin, coalitionWitnessDatum)
 import DomanialInclusion
   (DominionAtlas, DominionAtlasObject, dominionAtlas, dominionMap, dominionTransversalImage,
+   DominionCellData, domanialInclusionFunctorIdentity, domanialInclusionFunctorComposition,
    domIncCoaHomEquivTo, domIncCoaHomEquivFrom, domIncCoaHomEquivLeftInverseCanonical,
    dominionAdjunction, dominionLemma)
 import DomanialInclusion.Coalition (coalitionInsertionPreimage)
-import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage, composePartialInverses)
+import DomanialInclusion.Presentation (DominionPaginationScope)
+import DomanialInsertion.Core
+  (DomanialInsertion, applyInsertion, preimage, composePartialInverses, identityInsertion, composeInsertions)
 import PageElements.Structure (PageElement, SomePageElement(..))
-import StableAtlasTransversal (StableAtlasTransversal, composeStableAtlasTransversals, stableCoalitionWitnessPreimage)
+import StableAtlasTransversal
+  (StableAtlasTransversal, composeStableAtlasTransversals, identityStableAtlasTransversal, stableCoalitionWitnessPreimage)
 
 {-@ observedRight :: source:DominionAtlas owner a -> witness:AtlasWitnessData target ta ts td
       -> insertion:DomanialInsertion <{\x -> coalitionWitnessValid witness x
@@ -8253,6 +8294,33 @@ observedNaturalityRight :: DominionAtlas owner a -> Atlas ma ms md mo mf -> Atla
   -> StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
   -> a -> CoalitionData ta ts td -> ()
 observedNaturalityRight = case dominionLemma of (_, _, _, law) -> law
+
+{-@ observedMapIdentity :: source:DominionAtlas owner a -> value:a
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas source))
+            (dominionMap source source identityInsertion)) value
+          == applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas source))
+            identityStableAtlasTransversal) value} @-}
+observedMapIdentity :: DominionAtlas owner a -> a -> ()
+observedMapIdentity = domanialInclusionFunctorIdentity
+
+{-@ observedMapComposition :: source:DominionAtlas owner a -> middle:DominionAtlas middleOwner b
+      -> target:DominionAtlas targetOwner c
+      -> first:DomanialInsertion a b -> second:DomanialInsertion b c -> value:a
+      -> raw:CoalitionData targetOwner (DominionPaginationScope c) (DominionCellData c)
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+            (dominionMap source target (composeInsertions second first))) value
+          == applyInsertion (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+            (composeStableAtlasTransversals (dominionMap middle target second)
+              (dominionMap source middle first))) value
+          && preimage (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+            (dominionMap source target (composeInsertions second first))) raw
+          == preimage (domIncCoaHomEquivTo source (atlasWitness (dominionAtlas target))
+            (composeStableAtlasTransversals (dominionMap middle target second)
+              (dominionMap source middle first))) raw} @-}
+observedMapComposition :: DominionAtlas owner a -> DominionAtlas middleOwner b -> DominionAtlas targetOwner c
+  -> DomanialInsertion a b -> DomanialInsertion b c -> a
+  -> CoalitionData targetOwner (DominionPaginationScope c) (DominionCellData c) -> ()
+observedMapComposition = domanialInclusionFunctorComposition
 """
 
 DOMANIAL_HOM_PUBLIC_GUARDS = {
@@ -8285,6 +8353,12 @@ DOMANIAL_HOM_PUBLIC_GUARDS = {
     'Domanial hom right naturality preserves failure and success': public_observation_guard(
         DOMANIAL_HOM_PUBLIC_SOURCE, 'observedNaturalityRight',
         '== composePartialInverses', '/= composePartialInverses'),
+    'Domanial hom identity preserves the complete result': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedMapIdentity', '== applyInsertion', '/= applyInsertion'),
+    'Domanial hom composition preserves the complete result': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedMapComposition', '== applyInsertion', '/= applyInsertion'),
+    'Domanial hom composition preserves the raw lookup': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedMapComposition', '== preimage', '/= preimage'),
 }
 
 DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE = r"""
@@ -24968,7 +25042,7 @@ proofGuard = observedNormalize
 """,
 }
 
-def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir=None):
+def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run=False, build_dir=None, fresh=False):
     if batch_size < 1:
         raise SystemExit("Batch size must be positive")
     if interface_dir is not None and not Path(interface_dir).is_dir():
@@ -24983,7 +25057,11 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
     project = os.environ.get("CABAL_PROJECT", "cabal.project")
     checked = 0
     compiler_calls = 0
-    with tempfile.TemporaryDirectory(prefix="datra-proof-guards-") as directory:
+    reused = 0
+    if interface_dir is not None:
+        interface_dir = Path(interface_dir).resolve()
+    lock = nullcontext() if dry_run else liquid.compiler_lock()
+    with lock, tempfile.TemporaryDirectory(prefix="datra-proof-guards-") as directory:
         temporary = Path(directory)
         target = temporary / "LiquidInternal.hs"
         command = ["cabal", f"--project-file={project}"]
@@ -24996,66 +25074,64 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
                    "-i" + str(Path(library["dist-dir"]) / "build")]
         if interface_dir is not None:
             # Prefer freshly checked public refinements over Cabal's interfaces.
-            command.insert(-1, "-i" + str(Path(interface_dir).resolve()))
+            command.insert(-1, "-i" + str(interface_dir))
         for dependency in library["depends"]:
             command.extend(["-package-id", dependency])
+
+        @cache
+        def proof_inputs():
+            # Share source and plugin scans across fixtures in a plan. A real
+            # compile must revalidate the inputs before recording a result.
+            try:
+                solver = subprocess.run(["z3", "-version"], text=True, capture_output=True, check=True)
+                config = liquid.verification_configuration(plan, library, project, os.environ, solver.stdout.strip())
+            except (OSError, subprocess.CalledProcessError):
+                return None, {}
+            return config, liquid.source_modules()
+
         def check_group(source, guards):
-            nonlocal checked, compiler_calls
-            source = re.sub(r'#include "[^"]*LiquidPlugin.h"',
-                            f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"',
-                            source)
+            nonlocal checked, compiler_calls, reused
             selected = [(description, guard) for description, guard in guards.items()
                         if not pattern or re.search(pattern, description)]
-            batches = guard_batches(source, selected, batch_size)
-            baseline_required = any(batched for batched, _ in batches)
-            compiler_calls += len(batches) + baseline_required
-            if dry_run:
-                if selected:
-                    module = re.search(r"^module\s+([\w.]+)", source, re.M)
-                    print(f"Would check {module[1] if module else 'fixture'}: {len(selected)} cases, "
-                          f"{len(batches) + baseline_required} compiler calls "
-                          f"({int(baseline_required)} separate positive baseline)")
-                    checked += len(selected)
+            if not selected:
                 return
-            # Production mutations and cases with extra declarations stay
-            # isolated. Every batched group first checks the unmodified fixture.
-            if baseline_required:
-                target.write_text(source)
-                start = time.monotonic()
-                baseline = subprocess.run(command + [str(target)], cwd=HASKELL,
-                                          text=True, capture_output=True)
-                output = baseline.stdout + baseline.stderr
-                if baseline.returncode != 0 or "LIQUID: SAFE" not in output:
-                    raise SystemExit(f"Public proof-guard baseline failed:\n{output}")
-                print(f"Passed public proof-guard baseline in {time.monotonic() - start:.1f}s", flush=True)
-            for batched, cases in batches:
-                start = time.monotonic()
-                if batched:
-                    text, spans = guard_batch(source, cases)
-                    target.write_text(text)
-                    result = subprocess.run(command + [str(target)], cwd=HASKELL,
-                                            text=True, capture_output=True)
-                    output = result.stdout + result.stderr
-                    if not batch_rejected(result.returncode, output, target, spans):
-                        names = ", ".join(description for description, _ in cases)
-                        raise SystemExit(f"Proof batch did not reject every case: {names}\n{output}")
-                    for description, _ in cases:
-                        print(f"Rejected false law: {description}", flush=True)
-                        checked += 1
-                    print(f"Batch completed in {time.monotonic() - start:.1f}s", flush=True)
+            source = re.sub(r'#include "[^"]*LiquidPlugin.h"',
+                            f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"', source)
+            checks = list(guard_checks(source, guard_batches(source, selected, batch_size)))
+            baseline = not checks[0].spans
+            module = re.search(r"^module\s+([\w.]+)", source, re.M)
+            name = module[1] if module else "fixture"
+
+            def current_context():
+                if pattern and interface_dir is not None and baseline and not (fresh and dry_run):
+                    return guard_context(source, interface_dir, command, *proof_inputs())
+                return None
+
+            context = current_context()
+            pending = []
+            for check in checks:
+                stamp = check.stamp(interface_dir, context)
+                if stamp and not fresh and liquid.read_stamp(stamp).get("fingerprint") == stamp.stem:
                     continue
-                description, guard = cases[0]
-                target.write_text(source + "\n" + guard)
-                result = subprocess.run(command + [str(target)], cwd=HASKELL,
-                                        text=True, capture_output=True)
-                output = result.stdout + result.stderr
-                guard_start_line = source.count("\n") + 2
-                guard_end_line = guard_start_line + guard.count("\n")
-                if not batch_rejected(result.returncode, output, target,
-                                      [(description, guard_start_line, guard_end_line)]):
-                    raise SystemExit(f"Proof guard did not produce the required rejection: {description}\n{output}")
-                print(f"Rejected false law: {description} ({time.monotonic() - start:.1f}s)", flush=True)
-                checked += 1
+                pending.append((check, stamp))
+            hits = len(checks) - len(pending)
+            reused += hits
+            compiler_calls += len(pending)
+            checked += len(selected)
+            if dry_run:
+                print(f"Would check {name}: {len(selected)} cases, {compiler_count(len(pending))} "
+                      f"({int(baseline)} separate positive baseline, {hits} reused)")
+                return
+            if hits:
+                print(f"Reused {hits} of {len(checks)} checks for {name}", flush=True)
+            for check, stamp in pending:
+                if stamp:
+                    stamp.unlink(missing_ok=True)
+                compile_guard(check, target, command)
+                proof_inputs.cache_clear()
+                if stamp and current_context() == context:
+                    stamp.parent.mkdir(parents=True, exist_ok=True)
+                    liquid.write_stamp(stamp, fingerprint=stamp.stem)
 
         check_group(ORDINAL_PUBLIC_SOURCE, ORDINAL_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
@@ -25330,8 +25406,6 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(STABLE_CODE_NORMALIZATION_PUBLIC_SOURCE, STABLE_CODE_NORMALIZATION_PUBLIC_GUARDS)
         check_group(STABLE_SCOPED_PUBLIC_SOURCE, STABLE_SCOPED_PUBLIC_GUARDS)
         check_group(COALIZING_PUBLIC_SOURCE, COALIZING_PUBLIC_GUARDS)
-        check_group(COALIZING_OBSERVATION_SOURCE, COALIZING_OBSERVATION_GUARDS)
-        check_group(COALIZING_LAWS_PUBLIC_SOURCE, COALIZING_LAWS_PUBLIC_GUARDS)
         check_group(MATERIALIZATION_PUBLIC_SOURCE, MATERIALIZATION_PUBLIC_GUARDS)
         check_group(IDENTITY_MORPHISM_PUBLIC_SOURCE, IDENTITY_MORPHISM_PUBLIC_GUARDS)
         check_group(PRIMITIVE_MORPHISM_SOURCE.read_text(), IDENTITY_MORPHISM_STORAGE_GUARDS)
@@ -25519,7 +25593,8 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
             checked += 1
     if checked == 0:
         raise SystemExit(f"No proof guards matched filter: {pattern!r}")
-    print(f"{'Planned' if dry_run else 'Checked'} {checked} proof guards in {compiler_calls} compiler calls")
+    print(f"{'Planned' if dry_run else 'Checked'} {checked} proof guards in {compiler_count(compiler_calls)}"
+          + (f" ({reused} reused)" if reused else ""))
 
 
 if __name__ == "__main__":
@@ -25527,9 +25602,11 @@ if __name__ == "__main__":
     parser.add_argument("--filter", help="Run only guard descriptions matching this regular expression")
     parser.add_argument("--interface-dir", type=Path,
                         help="Prefer interfaces from a focused LiquidHaskell check")
-    parser.add_argument("--batch-size", type=int, default=8,
-                        help="Batch independent public guards, requiring a mismatch for every case (default: 8; 1 isolates all cases)")
+    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE,
+                        help="Batch independent public guards, requiring a mismatch for every case (default: %(default)s; 1 isolates all cases)")
     parser.add_argument("--dry-run", action="store_true", help="Report selected cases and compiler calls without running checks")
+    parser.add_argument("--fresh", action="store_true", help="Recheck even previously successful focused guard batches")
     parser.add_argument("--build-dir", help="Use the Cabal plan and packages from an isolated toolchain build")
     arguments = parser.parse_args()
-    run(arguments.filter, arguments.interface_dir, arguments.batch_size, arguments.dry_run, arguments.build_dir)
+    run(arguments.filter, arguments.interface_dir, arguments.batch_size, arguments.dry_run, arguments.build_dir,
+        arguments.fresh)

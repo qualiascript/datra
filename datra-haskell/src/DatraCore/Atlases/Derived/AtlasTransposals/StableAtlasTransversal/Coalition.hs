@@ -124,25 +124,26 @@ data ScopedInsertionData sa ss sd so sf ta ts td to tf = ScopedInsertionData
   , scopedInsertionForwardObservation :: CoalitionData sa ss sd -> ()
   , scopedInsertionInverseObservation :: CoalitionData ta ts td -> () }
 
-{-@ retainScopedInsertion :: sourceName:AtlasOwner -> targetName:AtlasOwner
+{-@ retainScopedInsertion :: sourceOwner:Atlas sa ss sd so sf -> targetName:AtlasOwner
       -> forwardCodes:(Natural -> Maybe Natural) -> inverseCodes:(Natural -> Maybe Natural)
-      -> forward:(CoalitionData sa ss sd -> CoalitionData ta ts td)
+      -> forward:({source:CoalitionData sa ss sd | StableCoalitionValid sourceOwner source}
+           -> CoalitionData ta ts td)
       -> inverse:(CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
       -> packet:{ScopedInsertionData sa ss sd so sf ta ts td to tf |
-           atlasOwner (scopedInsertionSource packet) == sourceName
+           atlasOwner (scopedInsertionSource packet) == atlasOwner sourceOwner
            && atlasOwner (scopedInsertionTarget packet) == targetName
            && scopedInsertionForwardCodes packet == forwardCodes
            && scopedInsertionInverseCodes packet == inverseCodes
            && applyInsertion (scopedInsertionValue packet) == forward
            && preimage (scopedInsertionValue packet) == inverse}
-      -> ScopedInsertionPayload <{\v -> atlasOwner (scopedInsertionSource v) == sourceName
+      -> ScopedInsertionPayload <{\v -> atlasOwner (scopedInsertionSource v) == atlasOwner sourceOwner
            && atlasOwner (scopedInsertionTarget v) == targetName
            && scopedInsertionForwardCodes v == forwardCodes
            && scopedInsertionInverseCodes v == inverseCodes
            && applyInsertion (scopedInsertionValue v) == forward
            && preimage (scopedInsertionValue v) == inverse}>
            (ScopedInsertionData sa ss sd so sf ta ts td to tf) @-}
-retainScopedInsertion :: AtlasOwner -> AtlasOwner -> (Natural -> Maybe Natural) -> (Natural -> Maybe Natural)
+retainScopedInsertion :: Atlas sa ss sd so sf -> AtlasOwner -> (Natural -> Maybe Natural) -> (Natural -> Maybe Natural)
   -> (CoalitionData sa ss sd -> CoalitionData ta ts td)
   -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
   -> ScopedInsertionData sa ss sd so sf ta ts td to tf
@@ -201,7 +202,8 @@ stableActionForwardFor action owner source =
            forward == applyInsertion (stableActionInsertion action)} @-}
 scopedActionForward :: StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
   -> Atlas ta ts td no nf -> CoalitionData sa ss sd -> CoalitionData ta ts td
-scopedActionForward action owner source = stableActionForwardFor action owner source
+scopedActionForward action owner source =
+  stableActionForwardFor action owner source `seq` applyInsertion (stableActionInsertion action) source
 
 {-@ stableActionInsertionFor :: action:StableTransversalAction source target sa ss sd so sf ta ts td to tf mo mf
       -> owner:{Atlas ta ts td no nf | atlasOwner owner == atlasOwner (stableActionMappedTarget action)}
@@ -339,12 +341,12 @@ withStableScopedPackage
   -> result
 withStableScopedPackage targetOwner arrow usePackage =
   let targetName = atlasOwner targetOwner
-      identityPackage = retainScopedInsertion targetName targetName coalitionIdentityCode coalitionIdentityCode
+      identityPackage = retainScopedInsertion targetOwner targetName coalitionIdentityCode coalitionIdentityCode
         (applyInsertion identityInsertion) (preimage identityInsertion) (identityScopedInsertion targetOwner)
   in case arrow of
     PrimitiveStableAtlasTransversal action ->
-      let sourceName = atlasOwner (stableActionSource action)
-          package = retainScopedInsertion sourceName targetName (stableActionForwardCode action) (stableActionInverseCode action)
+      let package = retainScopedInsertion (stableActionSource action) targetName
+            (stableActionForwardCode action) (stableActionInverseCode action)
             (applyInsertion (stableActionInsertion action)) (preimage (stableActionInsertion action))
             (primitiveScopedInsertion action)
       in case stableActionSourceEquality action of

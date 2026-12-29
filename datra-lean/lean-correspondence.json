@@ -11192,14 +11192,14 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
       "haskell_declaration": "domanialInclusionFunctorIdentity",
       "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
-      "lean_declaration": "dominionMap_identity"
+      "lean_declaration": "dominionMap_identity_insertion"
     },
     {
       "id": "DOMINC-NATIVE-MAP-COMPOSITION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
       "haskell_declaration": "domanialInclusionFunctorComposition",
       "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
-      "lean_declaration": "dominionMap_composition"
+      "lean_declaration": "dominionMap_composition_insertion"
     },
     {
       "id": "DOMINC-NATIVE-HOM-TO-SEMANTICS",

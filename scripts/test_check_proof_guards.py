@@ -5,11 +5,14 @@ from collections import Counter
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 from unittest.mock import patch
 
 import check_proof_guards as guards
+import check_liquid_modules as liquid
 from check_proof_guards import batch_rejected, guard_batch, guard_batches, independent_guard, public_observation_guard
 
 
@@ -166,7 +169,26 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"{method} = case {export} of", source)
         self.assertIn("observedCanonical = domIncCoaHomEquivLeftInverseCanonical", source)
         cases = list(guards.DOMANIAL_HOM_PUBLIC_GUARDS.items())
-        self.assertEqual(guard_batches(source, cases, 10), [(True, cases)])
+        self.assertEqual(guard_batches(source, cases, guards.DEFAULT_BATCH_SIZE), [(True, cases)])
+        functor = [case for name, case in cases if name.startswith(("Domanial hom identity", "Domanial hom composition"))]
+        self.assertEqual(len(functor), 3)
+        self.assertIn("proofGuard = domanialInclusionFunctorIdentity", functor[0])
+        for case in functor[1:]:
+            self.assertIn("proofGuard = domanialInclusionFunctorComposition", case)
+        self.assertIn("/= applyInsertion", functor[1])
+        self.assertIn("/= preimage", functor[2])
+
+    def test_coalizing_client_shares_one_baseline_and_one_rejection_batch(self):
+        cases = list(guards.COALIZING_PUBLIC_GUARDS.items())
+        source = guards.COALIZING_PUBLIC_SOURCE
+        self.assertEqual(Counter(name.split()[1] for name, _ in cases),
+                         {"public": 7, "observation": 3, "identity": 3, "composition": 3})
+        batches = guard_batches(source, cases, guards.DEFAULT_BATCH_SIZE)
+        baseline, rejections = guards.guard_checks(source, batches)
+        self.assertEqual(baseline.source, source)
+        self.assertEqual([name for name, _, _ in rejections.spans], [name for name, _ in cases])
+        self.assertIn("coalizingFunctorHom sourceOwner targetOwner arrow", source)
+        self.assertIn("observedCoalizingCompositionPreimage = coalizingFunctorCompositionPreimage", source)
 
     def test_chain_constructor_and_reindexing_require_the_actual_laws(self):
         cases = list(guards.CHAIN_PUBLIC_GUARDS.items())
@@ -305,6 +327,135 @@ observedImage value = observedImageElimination value
                     guards.run(pattern="^counit assembly", dry_run=True, build_dir=alternative)
             self.assertIn("separate positive baseline", output.getvalue())
             self.assertRegex(output.getvalue(), r"Planned \d+ proof guards in \d+ compiler calls")
+
+
+class FocusedGuardCacheTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.cache = self.root / "dist-newstyle/alignment-liquid"
+        self.cache.mkdir(parents=True)
+        self.results = self.cache / ".proof-guards"
+        source = self.root / "src"
+        (source / "DatraCore").mkdir(parents=True)
+        self.header = source / "DatraCore/LiquidPlugin.h"
+        self.header.write_text("")
+        self.leaf = source / "Leaf.hs"
+        self.leaf.write_text("module Leaf where\n")
+        (source / "Facade.hs").write_text("module Facade where\nimport Leaf\n")
+        (self.root / "cabal.project").write_text("packages: .\n")
+        library = {"id": "test", "pkg-name": "datra-haskell", "component-name": "lib",
+                   "dist-dir": str(self.root), "depends": ["liquidhaskell-test"]}
+        plan = {"compiler-id": "test-ghc", "install-plan": [library]}
+        path = self.root / "dist-newstyle/cache/plan.json"
+        path.parent.mkdir()
+        path.write_text(json.dumps(plan))
+        self.cases = {"test first": GUARD, "test second": GUARD}
+        self.solver = "test solver"
+        self.calls = []
+        self.failure = None
+        for replacement in (
+            patch.dict(os.environ, CABAL_PROJECT="cabal.project"),
+            patch.multiple(liquid, HASKELL=self.root, CACHE=self.cache),
+            patch.multiple(guards, HASKELL=self.root, ORDINAL_PUBLIC_GUARDS=self.cases,
+                           ORDINAL_PUBLIC_SOURCE="module ExamplePublicGuard where\nimport Facade\n"),
+            patch.object(subprocess, "run", side_effect=self.compiler),
+        ):
+            replacement.start()
+            self.addCleanup(replacement.stop)
+        config = liquid.verification_configuration(plan, library, "cabal.project", os.environ, self.solver)
+        modules = liquid.source_modules()
+        fingerprints = {}
+        for name in liquid.dependency_order(modules, ["Facade"]):
+            _, text, imports = modules[name]
+            fingerprints[name] = liquid.module_fingerprint(config, text, imports, modules, fingerprints)
+            liquid.write_stamp(self.cache / f"{name}.checked.json", fingerprint=fingerprints[name])
+            for suffix in (".hi", ".o"):
+                (self.cache / (name + suffix)).write_bytes(b"checked")
+
+    def compiler(self, command, **kwargs):
+        if command == ["z3", "-version"]:
+            return subprocess.CompletedProcess(command, 0, self.solver, "")
+        target = Path(command[-1])
+        source = target.read_text()
+        self.calls.append(source)
+        if self.failure == "baseline":
+            return subprocess.CompletedProcess(command, 1, "LIQUID: ERROR", "")
+        if "proofGuard" not in source:
+            return subprocess.CompletedProcess(command, 0, "LIQUID: SAFE", "")
+        errors = [f"{target}:{line}:1: error:\nLiquid Type Mismatch\n"
+                  for line, text in enumerate(source.splitlines(), 1) if text.startswith("proofGuard")]
+        if self.failure == "partial":
+            errors = errors[:1]
+        return subprocess.CompletedProcess(command, 1, "".join(errors), "")
+
+    def check(self, **options):
+        output = io.StringIO()
+        self.calls.clear()
+        with contextlib.redirect_stdout(output):
+            guards.run(pattern="^test ", interface_dir=self.cache, **options)
+        return output.getvalue()
+
+    def test_exact_replay_and_independent_baseline(self):
+        self.assertIn("2 compiler calls", self.check(dry_run=True))
+        self.assertFalse(self.results.exists())
+        self.assertIn("2 compiler calls", self.check())
+        self.assertIn("0 compiler calls", self.check())
+        self.assertFalse(self.calls)
+        self.cases["test second"] += "\n"
+        self.assertIn("1 compiler call", self.check())
+        self.assertIn("proofGuardCase1", self.calls[0])
+        self.assertIn("2 compiler calls", self.check(fresh=True))
+        self.assertIn("2 compiler calls", self.check(batch_size=1))
+        with patch.object(guards, "ORDINAL_PUBLIC_SOURCE", guards.ORDINAL_PUBLIC_SOURCE + "\n"):
+            self.assertIn("2 compiler calls", self.check(dry_run=True))
+
+    def test_only_current_transitive_certificates_allow_reuse(self):
+        self.check()
+        for path in (self.header, self.leaf, self.cache / "Leaf.checked.json"):
+            original = path.read_bytes()
+            path.write_bytes(original + b"\n{-@ changed @-}\n")
+            self.assertIn("2 compiler calls", self.check(dry_run=True))
+            path.write_bytes(original)
+        self.solver += " changed"
+        self.assertIn("2 compiler calls", self.check(dry_run=True))
+        self.solver = "test solver"
+        self.assertIn("0 compiler calls", self.check(dry_run=True))
+        (self.cache / "Leaf.hi").write_bytes(b"replaced")
+        self.assertIn("2 compiler calls", self.check())
+        (self.cache / "Leaf.o").unlink()
+        self.assertIn("2 compiler calls", self.check())
+        self.assertIn("2 compiler calls", self.check(dry_run=True))
+
+    def test_plan_scans_sources_once_and_fails_closed_on_unknown_imports(self):
+        self.check()
+        with patch.multiple(guards, CHAIN_PUBLIC_SOURCE=guards.ORDINAL_PUBLIC_SOURCE + "import Missing\n",
+                            CHAIN_PUBLIC_GUARDS=self.cases), \
+                patch.object(liquid, "source_modules", wraps=liquid.source_modules) as scan:
+            self.assertIn("4 proof guards in 2 compiler calls", self.check(dry_run=True))
+            scan.assert_called_once()
+
+    def test_mid_check_dependency_change_prevents_recording_results(self):
+        def edit_leaf(*args):
+            self.leaf.write_text("module Leaf where\n-- changed\n")
+
+        with patch.object(guards, "compile_guard", side_effect=edit_leaf):
+            self.check()
+        self.assertFalse(self.results.exists())
+        self.leaf.write_text("module Leaf where\n")
+        self.assertIn("2 compiler calls", self.check(dry_run=True))
+
+    def test_failed_rechecks_cannot_leave_successful_stamps(self):
+        self.check()
+        self.failure = "partial"
+        with self.assertRaisesRegex(SystemExit, "did not reject every case"):
+            self.check(fresh=True)
+        self.assertIn("1 compiler call", self.check(dry_run=True))
+        self.failure = "baseline"
+        with self.assertRaisesRegex(SystemExit, "baseline failed"):
+            self.check(fresh=True)
+        self.assertIn("2 compiler calls", self.check(dry_run=True))
 
 
 if __name__ == "__main__":
