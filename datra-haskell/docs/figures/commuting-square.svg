@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="226" viewBox="0 0 680 226"
+     role="img" aria-labelledby="title desc">
+  <title id="title">Two routes to the same national entry</title>
+  <desc id="desc">The old Brine entry 3 has national ID 3. Translating the national ID gives 103. Translating the local entry first gives Brine entry 23, whose new national ID is also 103.</desc>
+  <style>
+    text { text-anchor:middle; font:21px Georgia,"Liberation Serif",serif; fill:#1c3048 }
+    .node { stroke:#405775; stroke-width:1.4; fill:#f2f3ff }
+    .label { font:16px Arial,sans-serif; fill:#495d71 }
+    .action { font:italic 18px Georgia,"Liberation Serif",serif; fill:#974400 }
+    .translate { stroke:#b45309; stroke-width:2; marker-end:url(#orange) }
+    .lookup { stroke:#30435b; stroke-width:1.7; marker-end:url(#navy) }
+  </style>
+  <defs>
+    <marker id="navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10 2.5 5Z" fill="#30435b"/>
+    </marker>
+    <marker id="orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10 2.5 5Z" fill="#b45309"/>
+    </marker>
+  </defs>
+  <rect width="680" height="226" fill="white"/>
+  <text class="label" x="148" y="26">Old census</text>
+  <text class="label" x="532" y="26">New census</text>
+  <g class="node">
+    <rect x="43" y="40" width="210" height="48" rx="5"/>
+    <rect x="427" y="40" width="210" height="48" rx="5"/>
+    <rect x="43" y="161" width="210" height="48" rx="5"/>
+    <rect x="427" y="161" width="210" height="48" rx="5" fill="#fff0dd" stroke="#b45309"/>
+  </g>
+  <text x="148" y="71">Brine entry 3</text>
+  <text x="532" y="71">Brine entry 23</text>
+  <text x="148" y="192">National ID 3</text>
+  <text x="532" y="192">National ID 103</text>
+  <path class="translate" d="M254 64H424"/>
+  <path class="translate" d="M254 185H424"/>
+  <text class="action" x="340" y="53">Translate</text>
+  <text class="action" x="340" y="174">Translate</text>
+  <path class="lookup" d="M148 89V158"/>
+  <path class="lookup" d="M532 89V158"/>
+  <text class="label" x="194" y="130">Look up</text>
+  <text class="label" x="578" y="130">Look up</text>
+</svg>

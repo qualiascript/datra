@@ -3,6 +3,9 @@
 The Haskell implementation of Datra. The supported distribution is the
 `datra-haskell:prod` Docker image.
 
+For a worked example of how Datra represents and combines structured data,
+see [Reading Datra's atlases](docs/atlas-guide.md).
+
 ## Install the release image
 
 You need Docker and curl, but not a Haskell toolchain:
