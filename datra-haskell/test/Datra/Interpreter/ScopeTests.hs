@@ -144,6 +144,7 @@ scopeTests :: StandardLibraryScope -> TestTree
 scopeTests stdScope =
   testGroup "lexical scope"
     [ scopeProtectionTests
+    , multiScopeExpressionBlockTests stdScope
     , partBStandaloneTests
     , withExpressionTests
     , modulePreparationTests
@@ -1596,6 +1597,87 @@ scopeProtectionTests =
             (currentScopeLabel root)
             (scopeProtectionLabel protection)
     ]
+
+multiScopeExpressionBlockTests :: StandardLibraryScope -> TestTree
+multiScopeExpressionBlockTests stdScope =
+  testGroup "multi-scope live ExpressionBlock execution"
+    [ testCase "Std.do Branch 1 executes do yield 1 without closed-block replay" $ do
+        scope <- either (assertFailure . show) pure stdScope
+        expr <- either (assertFailure . show) pure (parseSourceIn stdScope "pre2-std-do" "do yield 1")
+        value <- either (assertFailure . show) pure (executeExpressionInScope scope expr)
+        assertEqual "do yield 1" (Just 1) (interpretedInteger value)
+    , testCase "Std.do Branch 1 executes as function body (Nat -> Nat) (do yield it)" $ do
+        scope <- either (assertFailure . show) pure stdScope
+        expr <- either (assertFailure . show) pure
+          (parseSourceIn stdScope "pre2-std-do-fn" "((Nat -> Nat) (do yield it)) 7")
+        value <- either (assertFailure . show) pure (evaluateExpressionInScope scope expr)
+        assertEqual "function body do yield it" (Just 7) (interpretedInteger value)
+    , testCase "two-scope macro resolves declarations in defining scope and result in caller scope" $ do
+        let macroBase = extendDependentDeclarations
+              [ evaluatedDependentDeclaration "secret" (naturalValue 10)
+              , evaluatedDependentDeclaration "one" (naturalValue 1)
+              ]
+              hostScope
+        macroFamily <- evalSourceBlock macroBase
+          "Datra@(do `with_secret yield %(_e : Datra.Expr)` := Datra@(do x := secret + one; yield _e); yield this)"
+        let callerScope = extendDependentDeclarations
+              [ evaluatedDependentDeclaration "M" macroFamily
+              , evaluatedDependentDeclaration "secret" (naturalValue 999)
+              , evaluatedDependentDeclaration "one" (naturalValue 100)
+              , evaluatedDependentDeclaration "salt" (naturalValue 2)
+              ]
+              hostScope
+        result <- evalSourceBlock callerScope "M@(with_secret yield (x + salt))"
+        assertEqual "x from M (10 + 1) + salt from C (2)" (Just 13) (interpretedInteger result)
+    , testCase "two-scope macro as function body keeps macro declaration it in M and result it in caller function" $ do
+        let macroBase = extendConstantContextualScope ContextualIt (naturalValue 100)
+              (extendDependentDeclarations
+                [ evaluatedDependentDeclaration "secret" (naturalValue 10) ]
+                hostScope)
+        macroFamily <- evalSourceBlock macroBase
+          "Datra@(do `with_secret yield %(_e : Datra.Expr)` := Datra@(do x := it + secret; yield _e); yield this)"
+        let callerScope = extendDependentDeclarations
+              [ evaluatedDependentDeclaration "M" macroFamily
+              , evaluatedDependentDeclaration "secret" (naturalValue 999)
+              , evaluatedDependentDeclaration "five" (naturalValue 5)
+              ]
+              hostScope
+        result <- evalSourceExpr callerScope
+          "((Datra.Any -> Datra.Any) (M@(with_secret yield (x + it)))) five"
+        assertEqual "x from M (M's it=100 + secret=10) + caller function it=5"
+          (Just 115) (interpretedInteger result)
+    , testCase "omitted optional block capture binds at call-site scope for standalone and function blocks" $ do
+        let macroBase = extendDependentDeclarations
+              [ evaluatedDependentDeclaration "shadow" (naturalValue 999) ]
+              hostScope
+        macroFamily <- evalSourceBlock macroBase
+          "Datra@(do `do_opt %(_b : Datra.Block)? yield %(_e : Datra.Expr)` := Datra@(do _b yield _e); yield this)"
+        let callerScope = extendDependentDeclarations
+              [ evaluatedDependentDeclaration "M" macroFamily
+              , evaluatedDependentDeclaration "shadow" (naturalValue 7)
+              , evaluatedDependentDeclaration "arg" (naturalValue 42)
+              ]
+              hostScope
+        standalone <- evalSourceBlock callerScope "M@(do_opt yield shadow)"
+        assertEqual "standalone omitted capture uses caller scope"
+          (Just 7) (interpretedInteger standalone)
+        fnResult <- evalSourceExpr callerScope
+          "((Datra.Any -> Datra.Any) (M@(do_opt yield it))) arg"
+        assertEqual "function body omitted capture shares caller scope with function it"
+          (Just 42) (interpretedInteger fnResult)
+    ]
+  where
+    parseAndRewrite scope src = do
+      raw <- either (assertFailure . show) pure
+        (parseDatraRawLocatedWithSourceName "pre2-test" src)
+      locatedValue <$> either (assertFailure . show) pure
+        (rewriteDatraSourceInScope scope raw)
+    evalSourceBlock scope src = do
+      expr <- parseAndRewrite scope src
+      either (assertFailure . show) pure (executeExpressionInScope scope expr)
+    evalSourceExpr scope src = do
+      expr <- parseAndRewrite scope src
+      either (assertFailure . show) pure (evaluateExpressionInScope scope expr)
 
 testChildActivation :: SlotIndex () -> ScopeActivation -> ScopeActivation
 testChildActivation occurrence parent =
