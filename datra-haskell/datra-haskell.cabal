@@ -175,8 +175,12 @@ library
         DatraLanguage.Scoping
         DatraLanguage.StringTemplate
         DatraTypes
+        DatraTypes.Closure
         DatraTypes.DependentTypes
+        DatraTypes.Evaluation
         DatraTypes.Lookup
+        DatraTypes.Module
+        DatraTypes.Module.Source
         DatraTypes.Scope
         DatraTypes.Scope.Internal
         DatraTypes.Scope.Protection
@@ -552,10 +556,6 @@ library datra-runtime
     import:           warnings
     exposed-modules:
         CanonicalParsing
-        DatraTypes.Closure
-        DatraTypes.Evaluation
-        DatraTypes.Module
-        DatraTypes.Module.Source
         Interpreting.Source
         DatraHost
         ModuleInputs

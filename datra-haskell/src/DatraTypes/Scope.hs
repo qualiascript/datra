@@ -11,12 +11,24 @@ module DatraTypes.Scope
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence
   , ScopedDependentDeclaration (..)
+  , ScopedDependentDeclarationBranch
+  , scopedDependentDeclarationBranchValue
+  , scopedDependentDeclarationBranchDeclaration
+  , scopedDependentDeclarationBranchProvider
+  , scopedDependentDeclarationBranchEvidence
   , OpenedDeclarationProvider (..)
   , DeclarationGroup
   , declarationGroupMembers
   , declarationGroupEntries
   ) where
 
+import DatraTypes.Scope.Internal
+  ( ScopedDependentDeclarationBranch
+  , scopedDependentDeclarationBranchDeclaration
+  , scopedDependentDeclarationBranchEvidence
+  , scopedDependentDeclarationBranchProvider
+  , scopedDependentDeclarationBranchValue
+  )
 import Evaluation.Value
   ( Scope
   , scopeActivation
@@ -26,6 +38,11 @@ import Evaluation.Value
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence
   , ScopedDependentDeclaration (..)
+  , ScopedDependentDeclarationBranch
+  , scopedDependentDeclarationBranchValue
+  , scopedDependentDeclarationBranchDeclaration
+  , scopedDependentDeclarationBranchProvider
+  , scopedDependentDeclarationBranchEvidence
   , OpenedDeclarationProvider (..)
   , DeclarationGroup
   , declarationGroupMembers

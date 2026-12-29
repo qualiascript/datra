@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+
 -- | Source rendering for retained, unevaluated block specifications.
 module DatraLanguage.AST.Source
   ( renderSourceExpression
@@ -6,7 +8,13 @@ module DatraLanguage.AST.Source
 import Data.List (intercalate)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-import DatraLanguage.AST.Internal (ReverseOperator (..), SurfaceSyntax (..))
+import DatraLanguage.AST.Surface
+  ( ReverseOperator (..)
+  , SurfaceSyntaxHandlers (..)
+  , foldSurfaceSyntax
+  , unresolvedApplicationFrom
+  , pattern UnresolvedSyntaxLiteral
+  )
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (FunctionForm)
   , canonicalFormName
@@ -46,7 +54,7 @@ sourceExpression context expression =
         <> renderGenericArgument introduction)
     FunctionTypeExpression input output -> wrapped 11
       (source 12 input <> spaced AST.FunctionTypeOperator <> functionTypeOutput output)
-    FunctionApplication function (SurfaceExpression (UnresolvedSyntaxLiteral literal)) ->
+    FunctionApplication function (UnresolvedSyntaxLiteral literal) ->
       wrapped 11 (source 11 function <> literal)
     FunctionApplication function input -> wrapped 11
       ( source 11 function
@@ -57,20 +65,23 @@ sourceExpression context expression =
       sourceDeclaration declaration
     DeclarationBranchApplication {} -> renderLoweredExpression expression
     IdentifierReference (SimpleIdentifierString name) -> name
-    SurfaceExpression surface -> case surface of
-      SyntaxGroup inner -> source context inner
-      UnresolvedSequence first rest ->
-        source context (lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest))))
-      UnresolvedApplication members ->
-        source context (lowerExpression (SurfaceExpression (UnresolvedApplication members)))
-      UnresolvedSyntaxLiteral literal -> literal
-      ProviderQualifiedExpression operand body ->
-        wrapped 12
-          (source 12 operand <> op AST.DeclarationProviderOperator <> scopeBody source body)
-      SurfaceReverseInfix op left right -> case op of
-        ReverseSpecificationOp -> source context (MapSpecification right left)
-        ReverseOverloadOp -> binary 1 (op AST.OverloadOperator) right left
-        ReverseSafeOverloadOp -> binary 1 (op AST.SafeOverloadOperator) right left
+    SurfaceExpression surface -> foldSurfaceSyntax SurfaceSyntaxHandlers
+      { onSyntaxGroup = source context
+      , onUnresolvedSequence = \first rest ->
+          source context (lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest))))
+      , onTerminatedSequence = \items ->
+          source context (lowerExpression (AtlasMap (NonEmpty.toList items)))
+      , onUnresolvedApplication = \members ->
+          source context (lowerExpression (unresolvedApplicationFrom members))
+      , onUnresolvedSyntaxLiteral = id
+      , onProviderQualified = \operand body ->
+          wrapped 12
+            (source 12 operand <> op AST.DeclarationProviderOperator <> scopeBody source body)
+      , onSurfaceReverseInfix = \revOp left right -> case revOp of
+          ReverseSpecificationOp -> source context (MapSpecification right left)
+          ReverseOverloadOp -> binary 1 (op AST.OverloadOperator) right left
+          ReverseSafeOverloadOp -> binary 1 (op AST.SafeOverloadOperator) right left
+      } surface
     Lookup operand -> unary (op AST.LookupOperator) operand
     DependentArgument name (Just annotation) ->
       let (writtenName, optionalName) = dependentArgumentNameSource name

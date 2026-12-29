@@ -4,8 +4,8 @@
 -- 'BoundaryCursor' carrying a monotonic 'SlotIndex'.
 module DatraLanguage.Cursor
   ( Zipper (..), zipperPositions, zipperPositionsFrom
-  , BoundaryCursor, cursorStart, cursorEnd, cursorAt, cursorOffset, cursorPeek, cursorFinished
-  , cursorLater, cursorSplits, cursorConsumeWith, cursorTrimmedSpan, cursorTrimmedSpanWithTrailing
+  , BoundaryCursor, cursorStart, cursorAt, cursorOffset, cursorPeek
+  , cursorLater, cursorSplits, cursorConsumeWith, cursorTrimmedSpan
   ) where
 
 import Data.List (dropWhileEnd, tails)
@@ -35,9 +35,6 @@ data BoundaryCursor tag a = BoundaryCursor !(SlotIndex tag) ![a]
 cursorStart :: [a] -> BoundaryCursor tag a
 cursorStart = BoundaryCursor zeroSlot
 
-cursorEnd :: [a] -> BoundaryCursor tag a
-cursorEnd items = BoundaryCursor (advanceSlot (length items) zeroSlot) []
-
 cursorAt :: SlotIndex tag -> [a] -> BoundaryCursor tag a
 cursorAt offset items = BoundaryCursor offset (drop (slotOffset offset) items)
 
@@ -47,9 +44,6 @@ cursorOffset (BoundaryCursor offset _) = offset
 cursorPeek :: BoundaryCursor tag a -> Maybe a
 cursorPeek (BoundaryCursor _ []) = Nothing
 cursorPeek (BoundaryCursor _ (x : _)) = Just x
-
-cursorFinished :: BoundaryCursor tag a -> Bool
-cursorFinished (BoundaryCursor _ remaining) = null remaining
 
 cursorLater :: BoundaryCursor tag a -> [BoundaryCursor tag a]
 cursorLater (BoundaryCursor offset remaining) =
@@ -79,28 +73,10 @@ cursorTrimmedSpan
   -> BoundaryCursor tag a
   -> BoundaryCursor tag a
   -> Maybe (SlotSpan tag)
-cursorTrimmedSpan isNoise start end =
-  fst <$> cursorTrimmedSpanWithTrailing isNoise (const False) start end
-
--- | Trim leading and trailing soft layout from @[start, end)@; if the trimmed
--- slice ends with a single element matching @isTrailing@ preceded by non-empty
--- content, strip that single trailing element (and any layout immediately
--- preceding it) and report 'True'.
-cursorTrimmedSpanWithTrailing
-  :: (a -> Bool)
-  -> (a -> Bool)
-  -> BoundaryCursor tag a
-  -> BoundaryCursor tag a
-  -> Maybe (SlotSpan tag, Bool)
-cursorTrimmedSpanWithTrailing isNoise isTrailing (BoundaryCursor start remaining) (BoundaryCursor end _) = do
+cursorTrimmedSpan isNoise (BoundaryCursor start remaining) (BoundaryCursor end _) = do
   width <- slotDelta start end
   let slice = take width remaining
       leading = length (takeWhile isNoise slice)
       trimmed = dropWhileEnd isNoise (drop leading slice)
       trimmedStart = advanceSlot leading start
-  case reverse trimmed of
-    lastItem : revBefore
-      | isTrailing lastItem ->
-          let before = dropWhileEnd isNoise (reverse revBefore)
-          in (, True) <$> makeSlotSpan trimmedStart (advanceSlot (length before) trimmedStart)
-    _ -> (, False) <$> makeSlotSpan trimmedStart (advanceSlot (length trimmed) trimmedStart)
+  makeSlotSpan trimmedStart (advanceSlot (length trimmed) trimmedStart)

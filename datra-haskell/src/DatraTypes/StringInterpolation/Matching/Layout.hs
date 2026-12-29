@@ -5,12 +5,13 @@
 --
 -- Internal to 'StringInterpolation.Matching': owns all 'SlotSpan' emission via
 -- 'LayoutM' so callers can never forge spans, split outer delimiters, or
--- perform manual index arithmetic.
+-- perform manual index arithmetic. A capture span on an open sequence that
+-- ends on the single 'SemicolonSeparator' immediately following its final
+-- element projects directly as 'terminatedSequence' in the surface AST.
 module StringInterpolation.Matching.Layout
   ( TokenTag
   , MatchContinuation (..)
   , CaptureExtent (..)
-  , CaptureTermination (..)
   , SyntaxNode
   , syntaxNode
   , syntaxNodeUnits
@@ -40,7 +41,9 @@ import DatraLanguage.AST.Operator (operatorPreferredSymbol)
 import DatraLanguage.AST.Surface
   ( SequenceSeparator (..)
   , openSyntaxGroup
+  , openTerminatedSequence
   , openUnresolvedSequence
+  , terminatedSequence
   , unresolvedApplicationFrom
   , unresolvedSequence
   , pattern UnresolvedApplication
@@ -53,7 +56,7 @@ import DatraLanguage.ConcreteSyntax
 import DatraLanguage.Cursor
   ( BoundaryCursor
   , Zipper (..)
-  , cursorTrimmedSpanWithTrailing
+  , cursorTrimmedSpan
   , zipperPositions
   )
 import DatraLanguage.SlotIndex
@@ -72,7 +75,6 @@ import DatraLanguage.SlotIndex
 import StringInterpolation.Matching.Pattern
   ( SyntaxUnit (..)
   , isLayoutUnit
-  , isSemicolonUnit
   )
 
 data TokenTag
@@ -88,13 +90,6 @@ data MatchContinuation
 data CaptureExtent = WholeCaptureExtent | ProperCaptureExtent
   deriving (Eq, Show)
 
--- | Whether a matched capture span ended with a single statement-terminating
--- semicolon (admitted strictly by @Datra.Block@ capture slots).
-data CaptureTermination
-  = UnterminatedCapture
-  | SemicolonTerminatedCapture
-  deriving (Eq, Show)
-
 data SequenceGrouping
   = OpenSequence
   | DelimitedSequence
@@ -105,13 +100,19 @@ data Spanned a = Spanned
   , spannedValue :: !a
   }
 
+data SequenceEntry = SequenceEntry
+  { entrySeparator :: !SequenceSeparator
+  , entrySeparatorEnd :: !(SlotIndex TokenTag)
+  , entryNode :: !(Spanned SyntaxNode)
+  }
+
 -- | Structured layout of a parsed AST node. Every child carries its exact
 -- 'SlotSpan TokenTag' computed once during layout emission.
 data NodeShape
   = LeafUnit !SyntaxUnit
   | PhraseNode !([Expression] -> Expression) ![Spanned SyntaxNode]
-  | SequenceNode !SequenceGrouping !(Spanned SyntaxNode) !(NonEmpty (SequenceSeparator, Spanned SyntaxNode))
-  | DelimitedItemsNode !SequenceGrouping !([Expression] -> Expression) ![Spanned SyntaxNode]
+  | SequenceNode !SequenceGrouping !(Spanned SyntaxNode) !(NonEmpty SequenceEntry)
+  | ItemsNode !SequenceGrouping !([Expression] -> Expression) ![Spanned SyntaxNode]
   | PairNode !(Expression -> Expression -> Expression) !(Spanned SyntaxNode) !(Spanned SyntaxNode)
 
 -- | Opaque single-pass layout of a parsed 'Expression'.
@@ -142,15 +143,23 @@ buildNode expr action =
 emitUnit :: SyntaxUnit -> LayoutM ()
 emitUnit unit = modify' (\(idx, units) -> (nextSlot idx, units |> unit))
 
+emitUnitEnd :: SyntaxUnit -> LayoutM (SlotIndex TokenTag)
+emitUnitEnd unit = do
+  emitUnit unit
+  fst <$> get
+
 emitDelimiter :: StructuralDelimiter -> LayoutM ()
 emitDelimiter = emitUnit . UnitLexeme . LexemeDelimiter
 
-emitSeparator :: SequenceSeparator -> LayoutM ()
-emitSeparator LineSeparator = emitUnit (UnitSeparator LineSeparator)
+-- | Emit a sequence separator and return the exclusive end index of its
+-- 'UnitSeparator' token (before any trailing space after ';').
+emitSeparator :: SequenceSeparator -> LayoutM (SlotIndex TokenTag)
+emitSeparator LineSeparator = emitUnitEnd (UnitSeparator LineSeparator)
 emitSeparator SemicolonSeparator = do
   emitUnit UnitSpace
-  emitUnit (UnitSeparator SemicolonSeparator)
+  sepEnd <- emitUnitEnd (UnitSeparator SemicolonSeparator)
   emitUnit UnitSpace
+  pure sepEnd
 
 emitChild :: Expression -> LayoutM (Spanned SyntaxNode)
 emitChild childExpr = do
@@ -163,13 +172,13 @@ emitChild childExpr = do
 emitSequence :: SequenceGrouping -> Expression -> NonEmpty (SequenceSeparator, Expression) -> LayoutM NodeShape
 emitSequence grouping first rest = do
   firstChild <- emitChild first
-  restChildren <- traverse emitPair rest
-  pure (SequenceNode grouping firstChild restChildren)
+  restEntries <- traverse emitEntry rest
+  pure (SequenceNode grouping firstChild restEntries)
   where
-    emitPair (sep, item) = do
-      emitSeparator sep
+    emitEntry (sep, item) = do
+      sepEnd <- emitSeparator sep
       child <- emitChild item
-      pure (sep, child)
+      pure (SequenceEntry sep sepEnd child)
 
 emitSeparatedItems :: [Expression] -> LayoutM [Spanned SyntaxNode]
 emitSeparatedItems [] = pure []
@@ -211,6 +220,10 @@ syntaxNode expression = buildNode expression $ case expression of
   _ | Just inner <- openSyntaxGroup expression -> groupedLayout inner
     | Just (first, rest) <- openUnresolvedSequence expression ->
         emitSequence OpenSequence first rest
+    | Just items <- openTerminatedSequence expression -> do
+        spanned <- emitSeparatedItems (NonEmpty.toList items)
+        _ <- emitSeparator SemicolonSeparator
+        pure (ItemsNode OpenSequence AtlasMap spanned)
   UnresolvedApplication members ->
     emitPhrase unresolvedApplicationFrom members
   FunctionApplication {} ->
@@ -218,10 +231,10 @@ syntaxNode expression = buildNode expression $ case expression of
   AtlasMap [] ->
     leaf UnitOpaque
   AtlasMap members ->
-    DelimitedItemsNode OpenSequence AtlasMap <$> emitSeparatedItems members
+    ItemsNode OpenSequence AtlasMap <$> emitSeparatedItems members
   ArgumentativeMap members ->
     emitEnclosed OpenBrace CloseBrace
-      (DelimitedItemsNode DelimitedSequence ArgumentativeMap <$> emitSeparatedItems members)
+      (ItemsNode DelimitedSequence ArgumentativeMap <$> emitSeparatedItems members)
   _ | Just (operator, construct, left, right) <- infixExpressionParts expression -> do
       leftChild <- emitChild left
       emitUnit UnitSpace
@@ -238,10 +251,10 @@ syntaxNode expression = buildNode expression $ case expression of
             (emitSequence DelimitedSequence first rest)
       | AtlasMap members@(_ : _) <- inner =
           emitEnclosed OpenParenthesis CloseParenthesis
-            (DelimitedItemsNode DelimitedSequence AtlasMap <$> emitSeparatedItems members)
+            (ItemsNode DelimitedSequence AtlasMap <$> emitSeparatedItems members)
       | otherwise =
           emitEnclosed OpenParenthesis CloseParenthesis
-            (DelimitedItemsNode DelimitedSequence unresolvedApplicationFrom . pure <$> emitChild inner)
+            (ItemsNode DelimitedSequence unresolvedApplicationFrom . pure <$> emitChild inner)
 
 -- | Opaque valid structural prefix boundary on a pre-built root 'SyntaxNode'.
 data PrefixCandidate = PrefixCandidate
@@ -278,18 +291,19 @@ horizontalNodeSplits baseOffset construct items =
 
 sequencePrefixCandidates
   :: Expression
-  -> NonEmpty (SequenceSeparator, Spanned SyntaxNode)
+  -> NonEmpty SequenceEntry
   -> [PrefixCandidate]
 sequencePrefixCandidates first rest =
   [ PrefixCandidate
       endOff
       (unresolvedSequence first
         (NonEmpty.prependList
-          (reverse [(sep, nodeExpression (spannedValue item)) | (sep, item) <- leftRev])
-          ((lastSep, selectedLast) :| [])))
+          (reverse [(entrySeparator entry, nodeExpression (spannedValue (entryNode entry))) | entry <- leftRev])
+          ((entrySeparator lastEntry, selectedLast) :| [])))
       (continuation afterHoriz (trailingExpression trailing))
-  | Zipper leftRev (lastSep, Spanned lastSpan lastNode) trailing <-
+  | Zipper leftRev lastEntry trailing <-
       reverse (zipperPositions (NonEmpty.toList rest))
+  , let Spanned lastSpan lastNode = entryNode lastEntry
   , (endOff, selectedLast, afterHoriz) <- itemSplits (slotSpanStart lastSpan) lastSpan lastNode
   ]
   where
@@ -298,10 +312,10 @@ sequencePrefixCandidates first rest =
       _ -> [(slotSpanEnd itemSpan, nodeExpression node, [])]
 
     trailingExpression [] = Nothing
-    trailingExpression [(_, single)] = Just (nodeExpression (spannedValue single))
-    trailingExpression ((_, nextFirst) : nextRest) =
-      let restPairs = [(sep, nodeExpression (spannedValue item)) | (sep, item) <- nextRest]
-          firstExpr = nodeExpression (spannedValue nextFirst)
+    trailingExpression [single] = Just (nodeExpression (spannedValue (entryNode single)))
+    trailingExpression (nextFirst : nextRest) =
+      let restPairs = [(entrySeparator entry, nodeExpression (spannedValue (entryNode entry))) | entry <- nextRest]
+          firstExpr = nodeExpression (spannedValue (entryNode nextFirst))
       in Just (maybe firstExpr (unresolvedSequence firstExpr) (NonEmpty.nonEmpty restPairs))
 
     continuation afterHoriz Nothing = horizontalContinuation afterHoriz
@@ -311,25 +325,21 @@ horizontalContinuation :: [Expression] -> MatchContinuation
 horizontalContinuation [] = MatchDone
 horizontalContinuation operands = MatchApply operands
 
--- | Sole boundary-enforced projection from a cursor slice into a matched
--- capture expression, extent, and termination.
+-- | Sole boundary-enforced projection from a layout-trimmed cursor slice into
+-- a matched capture expression and extent.
 captureSpan
   :: PrefixCandidate
   -> SyntaxNode
   -> BoundaryCursor TokenTag SyntaxUnit
   -> BoundaryCursor TokenTag SyntaxUnit
-  -> Maybe (Expression, CaptureExtent, CaptureTermination)
+  -> Maybe (Expression, CaptureExtent)
 captureSpan prefix root start end = do
-  (spanRange, hasTrailingSemicolon) <-
-    cursorTrimmedSpanWithTrailing isLayoutUnit isSemicolonUnit start end
-  let termination = if hasTrailingSemicolon
-        then SemicolonTerminatedCapture
-        else UnterminatedCapture
+  spanRange <- cursorTrimmedSpan isLayoutUnit start end
   if slotSpanCovers (prefixEndOffset prefix) spanRange
-    then pure (prefixExpression prefix, WholeCaptureExtent, termination)
+    then pure (prefixExpression prefix, WholeCaptureExtent)
     else do
       expression <- projectNode root spanRange
-      pure (expression, ProperCaptureExtent, termination)
+      pure (expression, ProperCaptureExtent)
 
 delimitedAllows :: SequenceGrouping -> SlotSpan TokenTag -> SlotIndex TokenTag -> Bool
 delimitedAllows OpenSequence _ _ = True
@@ -341,8 +351,8 @@ projectSpanned (Spanned childSpan child) outerSpan =
   slotSpanRelative outerSpan childSpan >>= projectNode child
 
 -- | Project the contiguous slice of spanned children overlapping @spanRange@,
--- rejecting spans that include unmatched leading or trailing separator tokens
--- outside the first/last overlapping child.
+-- rejecting spans that include unmatched leading or trailing tokens outside
+-- the first/last overlapping child.
 projectSpannedSlice
   :: SlotSpan TokenTag
   -> [(tag, Spanned SyntaxNode)]
@@ -357,6 +367,46 @@ projectSpannedSlice spanRange items = do
   guard (slotSpanStart spanRange >= slotSpanStart (spannedSpan (snd firstHit)))
   guard (slotSpanEnd spanRange <= slotSpanEnd (spannedSpan (snd lastHit)))
   traverse (\(tag, item) -> (tag,) <$> projectSpanned item spanRange) hits
+
+-- | Project a sequence span, emitting 'terminatedSequence' when @spanRange@
+-- ends precisely on the single 'SemicolonSeparator' immediately following its
+-- final projected element.
+projectSequenceNode
+  :: SlotSpan TokenTag
+  -> Spanned SyntaxNode
+  -> NonEmpty SequenceEntry
+  -> Maybe Expression
+projectSequenceNode spanRange first rest = do
+  let entries = NonEmpty.toList rest
+      followingSeps = map Just entries <> [Nothing]
+      indexed = zip ((Nothing, first) : [(Just (entrySeparator entry), entryNode entry) | entry <- entries]) followingSeps
+  hits@(firstHit :| _) <- NonEmpty.nonEmpty
+    [ ((mSep, item), nextSep)
+    | ((mSep, item), nextSep) <- indexed
+    , isJust (slotSpanRelative spanRange (spannedSpan item))
+    ]
+  let ((_, firstItem), _) = firstHit
+      ((_, lastItem), nextAfterLast) = NonEmpty.last hits
+  guard (slotSpanStart spanRange >= slotSpanStart (spannedSpan firstItem))
+  let endPos = slotSpanEnd spanRange
+      lastEnd = slotSpanEnd (spannedSpan lastItem)
+  isTerminated <-
+    if endPos <= lastEnd
+      then Just False
+      else case nextAfterLast of
+        Just nextEntry
+          | SemicolonSeparator <- entrySeparator nextEntry
+          , endPos == entrySeparatorEnd nextEntry ->
+              Just True
+        _ -> Nothing
+  projected <- traverse (\((mSep, item), _) -> (mSep,) <$> projectSpanned item spanRange) hits
+  if isTerminated
+    then Just (terminatedSequence (fmap snd projected))
+    else case projected of
+      (_, single) :| [] -> Just single
+      (_, h) :| more@(_ : _) -> do
+        tailPairs <- traverse (\(mSep, e) -> (, e) <$> mSep) more
+        unresolvedSequence h <$> NonEmpty.nonEmpty tailPairs
 
 projectNode :: SyntaxNode -> SlotSpan TokenTag -> Maybe Expression
 projectNode node spanRange
@@ -377,7 +427,7 @@ projectNode node spanRange
         pure $ case projected of
           (_, single) :| [] -> single
           _ -> construct (map snd (NonEmpty.toList projected))
-      DelimitedItemsNode grouping construct items -> do
+      ItemsNode grouping construct items -> do
         guard (delimitedAllows grouping spanRange (nodeEnd node))
         projected <- projectSpannedSlice spanRange (map ((),) items)
         pure $ case projected of
@@ -385,10 +435,4 @@ projectNode node spanRange
           _ -> construct (map snd (NonEmpty.toList projected))
       SequenceNode grouping first rest -> do
         guard (delimitedAllows grouping spanRange (nodeEnd node))
-        projected <- projectSpannedSlice spanRange
-          ((Nothing, first) : [(Just sep, item) | (sep, item) <- NonEmpty.toList rest])
-        case projected of
-          (_, single) :| [] -> Just single
-          (_, h) :| more@(_ : _) -> do
-            tailPairs <- traverse (\(mSep, e) -> (, e) <$> mSep) more
-            unresolvedSequence h <$> NonEmpty.nonEmpty tailPairs
+        projectSequenceNode spanRange first rest

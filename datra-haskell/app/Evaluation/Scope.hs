@@ -96,39 +96,6 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Numeric.Natural (Natural)
 
--- | One branch of one scoped source declaration. The constructor is private,
--- so a branch can only be paired with the scope of the declaration that
--- produced it.
-data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
-  ScopedDependentDeclaration
-  DependentDeclarationBranch
-  (Maybe Natural)
-  (Maybe DeclarationNameEvidence)
-
-scopedDependentDeclarationBranchValue
-  :: ScopedDependentDeclarationBranch
-  -> DependentDeclarationBranch
-scopedDependentDeclarationBranchValue
-    (ScopedDependentDeclarationBranch _ branch _ _) = branch
-
-scopedDependentDeclarationBranchDeclaration
-  :: ScopedDependentDeclarationBranch
-  -> ScopedDependentDeclaration
-scopedDependentDeclarationBranchDeclaration
-    (ScopedDependentDeclarationBranch scoped _ _ _) = scoped
-
-scopedDependentDeclarationBranchProvider
-  :: ScopedDependentDeclarationBranch
-  -> Maybe Natural
-scopedDependentDeclarationBranchProvider
-    (ScopedDependentDeclarationBranch _ _ provider _) = provider
-
-scopedDependentDeclarationBranchEvidence
-  :: ScopedDependentDeclarationBranch
-  -> Maybe DeclarationNameEvidence
-scopedDependentDeclarationBranchEvidence
-    (ScopedDependentDeclarationBranch _ _ _ evidence) = evidence
-
 cachedPreparedDeclarationBranch
   :: ScopedDependentDeclarationBranch
   -> Maybe (Either InterpretingError PreparedDependentDeclaration)

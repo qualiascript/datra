@@ -429,6 +429,8 @@ normalizeExpression = normalizeShape . runIdentity
         SyntaxGroup child -> child
         UnresolvedSequence first rest ->
           sequenceFrom AtlasMap (first : map snd (NonEmpty.toList rest))
+        TerminatedSequence items ->
+          sequenceFrom AtlasMap (NonEmpty.toList items)
         UnresolvedApplication operands -> applicationFrom operands
         SurfaceReverseInfix op left right -> case op of
           ReverseSpecificationOp -> MapSpecification right left
@@ -492,6 +494,8 @@ lowerExpression expression = case expression of
     SyntaxGroup expressionValue -> lowerExpression expressionValue
     UnresolvedSequence first rest ->
       lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest)))
+    TerminatedSequence items ->
+      lowerExpression (AtlasMap (NonEmpty.toList items))
     UnresolvedApplication expressions ->
       lowerExpression (applicationFrom expressions)
     UnresolvedSyntaxLiteral {} -> expression
@@ -618,6 +622,8 @@ traverseExpressionWith selection visit expression = case expression of
         UnresolvedSequence
           <$> visit first
           <*> traverse (\(sep, item) -> (sep,) <$> visit item) rest
+      TerminatedSequence items ->
+        TerminatedSequence <$> traverse visit items
       UnresolvedApplication xs -> UnresolvedApplication <$> traverse visit xs
       UnresolvedSyntaxLiteral literal -> pure (UnresolvedSyntaxLiteral literal)
       ProviderQualifiedExpression source body ->

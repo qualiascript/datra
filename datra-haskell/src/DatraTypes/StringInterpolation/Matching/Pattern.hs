@@ -16,7 +16,6 @@ module StringInterpolation.Matching.Pattern
   , SyntaxUnit (..)
   , matchesToken
   , isLayoutUnit
-  , isSemicolonUnit
   ) where
 
 import Data.List (dropWhileEnd)
@@ -148,15 +147,13 @@ data SyntaxUnit
   | UnitOpaque
   deriving (Eq)
 
--- | Exact 4x3 separator truth table:
---   - 'PatHorizontalSpace' matches only 'UnitSpace'.
+-- | Separator truth table:
 --   - 'PatSpace' matches 'UnitSpace' and 'LineSeparator', NEVER 'SemicolonSeparator'.
 --   - 'PatBreak' matches only 'LineSeparator'.
 --   - 'PatLexeme (LexemeSymbol ";")' matches 'SemicolonSeparator' (and literal ";").
 matchesToken :: PatternToken -> SyntaxUnit -> Bool
 matchesToken (PatLexeme expected) (UnitLexeme actual) = expected == actual
 matchesToken (PatLexeme (LexemeSymbol ";")) (UnitSeparator SemicolonSeparator) = True
-matchesToken PatHorizontalSpace UnitSpace = True
 matchesToken PatSpace UnitSpace = True
 matchesToken PatSpace (UnitSeparator LineSeparator) = True
 matchesToken PatBreak (UnitSeparator LineSeparator) = True
@@ -168,7 +165,3 @@ isLayoutUnit :: SyntaxUnit -> Bool
 isLayoutUnit UnitSpace = True
 isLayoutUnit (UnitSeparator LineSeparator) = True
 isLayoutUnit _ = False
-
-isSemicolonUnit :: SyntaxUnit -> Bool
-isSemicolonUnit (UnitSeparator SemicolonSeparator) = True
-isSemicolonUnit _ = False

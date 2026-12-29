@@ -116,6 +116,9 @@ data SurfaceSyntax
   -- | Unparenthesized @;@- and/or @\n@-separated sequence of at least two
   -- elements, lowered to an ordered map/sequence during rewriting.
   | UnresolvedSequence !Expression !(NonEmpty (SequenceSeparator, Expression))
+  -- | Semicolon-terminated statement sequence (@a;@ or @a; b;@), admitted
+  -- strictly by @Datra.Block@ captures and lowered to 'AtlasMap' before evaluation.
+  | TerminatedSequence !(NonEmpty Expression)
   -- | Single-line horizontal phrase whose application boundaries remain
   -- unresolved until declarative syntax selects its extent.
   | UnresolvedApplication ![Expression]

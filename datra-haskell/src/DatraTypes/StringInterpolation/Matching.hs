@@ -18,7 +18,6 @@ module StringInterpolation.Matching
   , declarativeMatchContinuation
   , MatchedCapture (..)
   , CaptureExtent (..)
-  , CaptureTermination (..)
   , enumerateDeclarativeMatcherSelections
   ) where
 
@@ -36,7 +35,6 @@ import DatraLanguage.Cursor
   )
 import StringInterpolation.Matching.Layout
   ( CaptureExtent (..)
-  , CaptureTermination (..)
   , MatchContinuation (..)
   , PrefixCandidate
   , SyntaxNode
@@ -75,7 +73,6 @@ data MatchedCapture capture = MatchedCapture
   { matchedCaptureDescriptor :: !capture
   , matchedCaptureExpression :: !Expression
   , matchedCaptureExtent :: !CaptureExtent
-  , matchedCaptureTermination :: !CaptureTermination
   }
   deriving (Eq, Show)
 
@@ -102,7 +99,7 @@ matchCompiledPattern
   -> [[MatchedCapture capture]]
 matchCompiledPattern InvalidPattern _ _ = []
 matchCompiledPattern (WholePattern kind) _ prefix =
-  [[MatchedCapture kind (prefixExpression prefix) WholeCaptureExtent UnterminatedCapture]]
+  [[MatchedCapture kind (prefixExpression prefix) WholeCaptureExtent]]
 matchCompiledPattern (StructuredPattern steps) root prefix =
   match (NonEmpty.toList steps) (cursorStart unitList)
   where
@@ -121,9 +118,9 @@ matchCompiledPattern (StructuredPattern steps) root prefix =
       | Just (UnitSeparator _) <- cursorPeek cursor = []
       | otherwise = match rest cursor
     match (StepCapture kind : rest) cursor =
-      [ MatchedCapture kind captured extent termination : captures
+      [ MatchedCapture kind captured extent : captures
       | end <- ends rest cursor
-      , Just (captured, extent, termination) <- [captureSpan prefix root cursor end]
+      , Just (captured, extent) <- [captureSpan prefix root cursor end]
       , not (null rest && cursorOffset end == limit)
           || not (containsOpenSequence captured)
       , captures <- match rest end

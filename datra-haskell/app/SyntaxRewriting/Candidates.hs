@@ -22,7 +22,12 @@ import Data.Monoid (Any (..))
 import Data.Sequence (Seq, (|>), (><))
 import Data.Sequence qualified as Seq
 import DatraLanguage.AST (Expression)
-import DatraTypes (InterpretedValue, PreparedDependentSlot (preparedDependentSlotTarget))
+import DatraLanguage.AST.Surface (isTerminatedSequence)
+import DatraTypes
+  ( InterpretedValue
+  , PreparedDependentSlot (preparedDependentSlotTarget)
+  , isBlockCaptureTarget
+  )
 import DatraTypes.Scope (Scope)
 import DatraTypes.Evaluation (SyntaxEvaluator)
 import Evaluation.Scope
@@ -193,6 +198,27 @@ advanceCaptureContinuation capture =
       CaptureSemantic _ actual -> bindingsFromObservation actual
       CaptureDeferredTarget _ actual -> bindingsFromObservation actual
 
+-- | Shared capture-preparation state transition used by both initial capture
+-- evaluation and wake/verify refresh.
+applyPreparedCapture
+  :: Scope
+  -> CaptureExtent
+  -> DeclarativeCapture
+  -> Maybe (PreparedDependentSlot, InterpretedValue)
+  -> Expression
+  -> SemanticObservation
+  -> Either CapturePreparation (Expression, CompletedCaptureState)
+applyPreparedCapture contScope extent kind expectedPair expr fallbackSemantic =
+  let expected = preparedDependentSlotTarget . fst <$> expectedPair
+  in case prepareCapture contScope extent kind expected expr of
+    CaptureSyntaxPrepared preparedExpression ->
+      Right (preparedExpression, CaptureStructural expectedPair)
+    CaptureValuePrepared preparedExpression value ->
+      Right (preparedExpression, CaptureSemantic expectedPair (SemanticProved value))
+    CaptureRequiresSemantic ->
+      Right (expr, CaptureSemantic expectedPair fallbackSemantic)
+    other -> Left other
+
 -- | Evaluate all captures of a 'StructuralCandidate' in straight-line
 -- 'CandidateM', suspending only on child rewrites, terminal finalizations, or
 -- forward-blocked capture targets.
@@ -204,15 +230,23 @@ evaluateCandidateCaptures evaluate candidate = do
   mapM_ stepCapture (structuralCandidateCaptures candidate)
   toList . csCompleted <$> getCandidateState
   where
-    stepCapture matched@(MatchedCapture kind source extent _) = do
-      (outcome, childRejs) <- case extent of
-        ProperCaptureExtent -> needChildCapture source
-        WholeCaptureExtent -> (, []) <$> needTerminalCapture source
+    stepCapture matched@(MatchedCapture kind source extent) = do
       contScope <- candidateContinuationScope . csContinuation <$> getCandidateState
-      resolveCapture matched outcome childRejs
-        (TargetObserved (expectedHole evaluate contScope candidate kind))
+      let precheckedTarget = expectedHole evaluate contScope candidate kind
+      if isTerminatedSequence source && targetDisallowsTerminated precheckedTarget
+        then notApplicableCandidate
+        else do
+          (outcome, childRejs) <- case extent of
+            ProperCaptureExtent -> needChildCapture source
+            WholeCaptureExtent -> (, []) <$> needTerminalCapture source
+          resolveCapture matched outcome childRejs (TargetObserved precheckedTarget)
 
-    resolveCapture matched@(MatchedCapture kind _ extent termination) outcome childRejs resolution = do
+    targetDisallowsTerminated SemanticNotRequested = True
+    targetDisallowsTerminated (SemanticProved (slot, _)) =
+      not (isBlockCaptureTarget (preparedDependentSlotTarget slot))
+    targetDisallowsTerminated _ = False
+
+    resolveCapture matched@(MatchedCapture kind _ extent) outcome childRejs resolution = do
       st <- getCandidateState
       let contScope = candidateContinuationScope (csContinuation st)
           actualForOutcome = observeOutcome evaluate contScope outcome
@@ -238,18 +272,11 @@ evaluateCandidateCaptures evaluate candidate = do
                   SemanticProved pair -> Just pair
                   _ -> Nothing
                 expected = preparedDependentSlotTarget . fst <$> expectedPair
-            in case prepareCapture contScope extent termination kind expected (outcomeExpression outcome) of
-              CaptureSyntaxPrepared preparedExpression ->
-                recordCapture matched (outcome { outcomeExpression = preparedExpression }) childRejs
-                  (CaptureStructural expectedPair)
-              CaptureValuePrepared preparedExpression value ->
-                recordCapture matched (outcome { outcomeExpression = preparedExpression }) childRejs
-                  (CaptureSemantic expectedPair (SemanticProved value))
-              CaptureRequiresSemantic ->
-                recordCapture matched outcome childRejs
-                  (CaptureSemantic expectedPair actualForOutcome)
-              CaptureNotApplicable -> notApplicableCandidate
-              CaptureRejected -> case extent of
+            in case applyPreparedCapture contScope extent kind expectedPair (outcomeExpression outcome) actualForOutcome of
+              Right (preparedExpr, captureState) ->
+                recordCapture matched (outcome { outcomeExpression = preparedExpr }) childRejs captureState
+              Left CaptureNotApplicable -> notApplicableCandidate
+              Left _ -> case extent of
                 WholeCaptureExtent -> notApplicableCandidate
                 ProperCaptureExtent -> rejectWith RequiredChildExhausted expected []
 
@@ -334,25 +361,19 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
     refreshCapture capture = do
       (advanced, cont) <- get
       let contEnv = candidateContinuationScope cont
-          MatchedCapture capKind _ capExtent capTermination = completedCaptureDescriptor capture
+          MatchedCapture capKind _ capExtent = completedCaptureDescriptor capture
           capExpr = outcomeExpression (completedCaptureOutcome capture)
       (capAdvanced, updatedCapture) <- lift $ case completedCaptureState capture of
         CaptureDeferredTarget prevMissing prevActual ->
           case expectedHole evaluate contEnv candidate capKind of
-            SemanticProved pair@(expectedSlot, _) ->
-              let expectedVal = preparedDependentSlotTarget expectedSlot
-              in case prepareCapture contEnv capExtent capTermination capKind (Just expectedVal) capExpr of
-                CaptureRequiresSemantic ->
-                  let actualObs = case prevActual of
-                        SemanticProved value -> SemanticProved value
-                        _ -> observeActual contEnv capExpr
-                  in Just (True, capture { completedCaptureState = CaptureSemantic (Just pair) actualObs })
-                CaptureSyntaxPrepared preparedExpr
+            SemanticProved pair ->
+              let fallbackActual = case prevActual of
+                    SemanticProved value -> SemanticProved value
+                    _ -> observeActual contEnv capExpr
+              in case applyPreparedCapture contEnv capExtent capKind (Just pair) capExpr fallbackActual of
+                Right (preparedExpr, captureState)
                   | preparedExpr == capExpr ->
-                      Just (True, capture { completedCaptureState = CaptureStructural (Just pair) })
-                CaptureValuePrepared preparedExpr value
-                  | preparedExpr == capExpr ->
-                      Just (True, capture { completedCaptureState = CaptureSemantic (Just pair) (SemanticProved value) })
+                      Just (True, capture { completedCaptureState = captureState })
                 _ -> Nothing
             SemanticPublicationBlocked nextMissing
               | RefreshForWake <- mode ->

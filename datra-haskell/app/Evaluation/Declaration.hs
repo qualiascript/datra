@@ -250,6 +250,7 @@ prepareStructuralDeclarationCapture forward caller slot capture = do
     expression = declarationCaptureExpression capture
     prepare origin source = case prepareSyntaxCapture (preparedDependentSlotTarget slot) source of
       SyntaxCaptureAccepted prepared -> Right (Just (origin, prepared))
+      SyntaxCaptureNotApplicable -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
       SyntaxCaptureRejected -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
       NotSyntaxCapture -> Right Nothing
 

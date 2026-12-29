@@ -15,7 +15,8 @@ import Evaluation.Module
   )
 import DatraTypes.Module
   ( ModuleImportMode (QualifiedModuleImport)
-  , PreparedModules (PreparedModules)
+  , PreparedModules
+  , appendPreparedModule
   )
 import DatraTypes.Scope (Scope)
 import Interpreting.Source
@@ -127,8 +128,7 @@ prepareModuleInput base prepared input = do
   loaded <- Bifunctor.first (ModulePreparationFailed identity)
     (prepareModule QualifiedModuleImport scope
       (ModuleSource identity (locatedValue located)))
-  let PreparedModules modules = prepared
-  pure (PreparedModules (modules <> [loaded]))
+  pure (appendPreparedModule loaded prepared)
   where
     identity = moduleInputIdentity input
     scope = installPreparedModules prepared base

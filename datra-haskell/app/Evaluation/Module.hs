@@ -25,8 +25,9 @@ installPreparedModules
   :: PreparedModules
   -> Scope
   -> Scope
-installPreparedModules (PreparedModules modules) =
-  flip (foldl (\scope prepared -> extendPreferentialGroup (preparedModuleDeclarations prepared) scope)) modules
+installPreparedModules prepared =
+  flip (foldl (\scope moduleEntry -> extendPreferentialGroup (preparedModuleDeclarations moduleEntry) scope))
+    (preparedModulesList prepared)
 
 prepareModule
   :: ModuleImportMode

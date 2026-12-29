@@ -7,7 +7,7 @@
 module SyntaxRewriting.Containers
   ( ExpressionContainerPlan (..)
   , classifyExpressionContainer
-  , lineSequenceContainer
+  , continuationSequenceContainer
   , finalizeOrdinaryShape
   ) where
 
@@ -33,6 +33,8 @@ import DatraLanguage.AST.Surface
   ( isGroupedSyntax
   , lowerSurfaceReverseInfix
   , openSyntaxGroup
+  , openTerminatedSequence
+  , terminatedSequence
   , unresolvedSequenceItems
   )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
@@ -116,26 +118,35 @@ sequenceEntrySpliceability expr
 sequenceSlotEntry :: Expression -> (SlotSpliceability, Expression)
 sequenceSlotEntry expr = (sequenceEntrySpliceability expr, expr)
 
-lineSequenceContainer
+continuationSequenceContainer
   :: OutcomeSelection
   -> [Expression]
   -> (ContainerSpec, [(SlotSpliceability, Expression)])
-lineSequenceContainer selection entries =
-  (sequenceContainerSpec selection, map sequenceSlotEntry entries)
+continuationSequenceContainer selection entries =
+  (sequenceContainerSpec SequenceOpen selection, map sequenceSlotEntry entries)
+
+data SequenceResultMode
+  = SequenceOpen
+  | SequenceTerminated
 
 classifyExpressionContainer :: Expression -> StackM ExpressionContainerPlan
 classifyExpressionContainer expr
   | Just inner <- openSyntaxGroup expr =
       pure (MultiSlotContainer (groupContainerSpec expr) [(SlotOpaque, inner)])
+  | Just items <- openTerminatedSequence expr =
+      pure (SpliceableContainer
+        (sequenceContainerSpec SequenceTerminated NoSelection)
+        (AtlasMap [])
+        (map sequenceSlotEntry (NonEmpty.toList items)))
   | Just items <- unresolvedSequenceItems expr =
       pure (SpliceableContainer
-        (sequenceContainerSpec NoSelection)
+        (sequenceContainerSpec SequenceOpen NoSelection)
         (AtlasMap [])
         (map sequenceSlotEntry (NonEmpty.toList items)))
 classifyExpressionContainer expr = case expr of
   AtlasMap entries ->
     pure (SpliceableContainer
-      (sequenceContainerSpec NoSelection)
+      (sequenceContainerSpec SequenceOpen NoSelection)
       (AtlasMap [])
       (map sequenceSlotEntry entries))
   ScopedExpression source body -> pure (ScopedContainer source body)
@@ -179,13 +190,13 @@ childScopeTransforms expr = case expr of
 -- Sequence / block container specification
 -- ---------------------------------------------------------------------------
 
-sequenceContainerSpec :: OutcomeSelection -> ContainerSpec
-sequenceContainerSpec selection = ContainerSpec
+sequenceContainerSpec :: SequenceResultMode -> OutcomeSelection -> ContainerSpec
+sequenceContainerSpec resultMode selection = ContainerSpec
   { containerAnalyzeSlots = analyzeSequenceSlots
   , containerSlotCanPublish = const True
   , containerSlotBindings = namedBindingsFor
   , containerProvisionalPublications = const []
-  , containerFinalize = finalizeSequence selection
+  , containerFinalize = finalizeSequence resultMode selection
   , containerSpeculation = Just sequenceSpeculation
   , containerLineSplice = Just (LineSplicePolicy sequenceEntrySpliceability)
   }
@@ -248,17 +259,18 @@ collectSlotEffects slots =
     ]
 
 finalizeSequence
-  :: OutcomeSelection
+  :: SequenceResultMode
+  -> OutcomeSelection
   -> FinalizeMode
   -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
   -> [ContainerSlot]
   -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork])
-finalizeSequence selection mode baseScope _maybeOcc rejections allSlots = do
+finalizeSequence resultMode selection mode baseScope _maybeOcc rejections allSlots = do
   eval <- askEvaluator
   let allEffects = collectSlotEffects allSlots
-      expr = sequenceExpression allSlots
+      expr = sequenceExpression resultMode allSlots
   case mode of
     FinalizeNormal -> do
       liftEither (admitBlockEffects eval baseScope allEffects)
@@ -386,7 +398,10 @@ finalizeGroup
 finalizeGroup origExpr mode baseScope maybeOcc rejections allSlots = case allSlots of
   [ContainerSlot _ (ReadyTree childOutcome _) _ _] -> do
     eval <- askEvaluator
-    raw <- liftEither (finalizeOrdinary (outcomeExpression childOutcome))
+    let unwrapped = case openTerminatedSequence (outcomeExpression childOutcome) of
+          Just items -> sequenceFrom AtlasMap (NonEmpty.toList items)
+          Nothing -> outcomeExpression childOutcome
+    raw <- liftEither (finalizeOrdinary unwrapped)
     occ <- maybe freshOccurrence pure maybeOcc
     let (finalOutcome, finalRejections) = finalizeNodeEffects eval baseScope origExpr occ raw rejections
     pure (ReadyTree finalOutcome finalRejections, [])
@@ -452,9 +467,12 @@ finalizePlain origExpr _ baseScope maybeOcc rejections allSlots = do
 -- Pure structural container reconstruction
 -- ---------------------------------------------------------------------------
 
-sequenceExpression :: [ContainerSlot] -> Expression
-sequenceExpression allSlots =
-  sequenceFrom AtlasMap (concatMap finalizedSequenceExpressions allSlots)
+sequenceExpression :: SequenceResultMode -> [ContainerSlot] -> Expression
+sequenceExpression resultMode allSlots =
+  let members = concatMap finalizedSequenceExpressions allSlots
+  in case resultMode of
+    SequenceOpen -> sequenceFrom AtlasMap members
+    SequenceTerminated -> maybe (AtlasMap []) terminatedSequence (NonEmpty.nonEmpty members)
 
 plainContainerExpression :: Expression -> [ContainerSlot] -> Expression
 plainContainerExpression origExpr allSlots =

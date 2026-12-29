@@ -47,8 +47,8 @@ import SyntaxRewriting.Candidates
 import SyntaxRewriting.Containers
   ( ExpressionContainerPlan (..)
   , classifyExpressionContainer
+  , continuationSequenceContainer
   , finalizeOrdinaryShape
-  , lineSequenceContainer
   )
 import SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
@@ -313,7 +313,7 @@ commitMatchSequence preEnv candidateEnv expr maybeOcc rejections selected prefix
               (pushFrame (FrameSingle (CandidateEnvFrame preEnv (selectedContinuation selected))) spliced)
     Nothing -> do
       slot0Occ <- freshOccurrence
-      let (spec, trailingSlots) = lineSequenceContainer PrefixSelection [after]
+      let (spec, trailingSlots) = continuationSequenceContainer PrefixSelection [after]
           seqFrame = ContainerFrame
             { cfSpec = spec
             , cfScope = preEnv

@@ -13,7 +13,12 @@ module DatraLanguage.Pretty
 import Data.Char (ord, toUpper)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-import DatraLanguage.AST.Internal (ReverseOperator (..), SurfaceSyntax (..))
+import DatraLanguage.AST.Surface
+  ( ReverseOperator (..)
+  , SurfaceSyntaxHandlers (..)
+  , foldSurfaceSyntax
+  , unresolvedApplicationFrom
+  )
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (..)
@@ -111,21 +116,22 @@ prettyExpression (AtlasMap expressions)
     isAtlasMap _ = False
 prettyExpression (ArgumentativeMap expressions) =
   prettyCanonicalForm ArgumentativeMapForm (map prettyExpression expressions)
-prettyExpression (SurfaceExpression surface) = case surface of
-  SyntaxGroup inner -> prettyExpression inner
-  UnresolvedSequence first rest ->
-    prettyExpression (lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest))))
-  UnresolvedApplication expressions ->
-    prettyExpression (lowerExpression (SurfaceExpression (UnresolvedApplication expressions)))
-  UnresolvedSyntaxLiteral literal ->
-    prettyCanonicalForm UnresolvedSyntaxForm
-      [pretty (renderAsciiStringLiteral literal)]
-  ProviderQualifiedExpression source body ->
-    prettyBinary DeclarationProviderOperator source body
-  SurfaceReverseInfix op left right -> case op of
-    ReverseSpecificationOp -> prettyExpression (MapSpecification right left)
-    ReverseOverloadOp -> prettyBinary OverloadOperator right left
-    ReverseSafeOverloadOp -> prettyBinary SafeOverloadOperator right left
+prettyExpression (SurfaceExpression surface) = foldSurfaceSyntax SurfaceSyntaxHandlers
+  { onSyntaxGroup = prettyExpression
+  , onUnresolvedSequence = \first rest ->
+      prettyExpression (lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest))))
+  , onTerminatedSequence = \items ->
+      prettyExpression (lowerExpression (AtlasMap (NonEmpty.toList items)))
+  , onUnresolvedApplication = \expressions ->
+      prettyExpression (lowerExpression (unresolvedApplicationFrom expressions))
+  , onUnresolvedSyntaxLiteral = \literal ->
+      prettyCanonicalForm UnresolvedSyntaxForm [pretty (renderAsciiStringLiteral literal)]
+  , onProviderQualified = prettyBinary DeclarationProviderOperator
+  , onSurfaceReverseInfix = \revOp left right -> case revOp of
+      ReverseSpecificationOp -> prettyExpression (MapSpecification right left)
+      ReverseOverloadOp -> prettyBinary OverloadOperator right left
+      ReverseSafeOverloadOp -> prettyBinary SafeOverloadOperator right left
+  } surface
 prettyExpression (MapExpansion left right) =
   prettyBinary ExpansionOperator left right
 prettyExpression (SuperEllipsisRange lowerBound upperBound) =

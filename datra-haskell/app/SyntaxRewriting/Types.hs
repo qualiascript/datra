@@ -170,7 +170,7 @@ structuralCandidateContinuation = declarativeMatchContinuation . structuralCandi
 
 isWholeCaptureCandidate :: StructuralCandidate -> Bool
 isWholeCaptureCandidate candidate = case structuralCandidateCaptures candidate of
-  [MatchedCapture _ _ WholeCaptureExtent _] -> True
+  [MatchedCapture _ _ WholeCaptureExtent] -> True
   _ -> False
 
 data SelectedCandidate = SelectedCandidate

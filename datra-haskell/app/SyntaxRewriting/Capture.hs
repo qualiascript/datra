@@ -12,13 +12,13 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   , nonEmptyStringExpression
   )
+import DatraLanguage.AST.Surface (isTerminatedSequence)
 import DatraTypes
   ( Decision (DecisionProved)
   , InterpretedValue
   , SyntaxCaptureDecision (..)
   , decideValueSubfederation
   , identifierExpressionLang
-  , isBlockCaptureTarget
   , isDeclarationExpressionTarget
   , isEmptyMap
   , makeIdentifierExpression
@@ -28,7 +28,7 @@ import DatraTypes.Strings qualified as Strings
 import StringInterpolation
   ( DeclarativeCapture (..), declarationCaptureHeads
   )
-import StringInterpolation.Matching (CaptureExtent (..), CaptureTermination (..))
+import StringInterpolation.Matching (CaptureExtent (..))
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..), DependentDeclarationImplementation (..), Scope )
 import Evaluation.Scope
@@ -42,22 +42,26 @@ import SyntaxRewriting.Types (CapturePreparation (..))
 prepareCapture
   :: Scope
   -> CaptureExtent
-  -> CaptureTermination
   -> DeclarativeCapture
   -> Maybe InterpretedValue
   -> Expression
   -> CapturePreparation
-prepareCapture scope extent termination kind expected captured
-  | SemicolonTerminatedCapture <- termination
-  , not (maybe False isBlockCaptureTarget expected) = CaptureNotApplicable
+prepareCapture scope extent kind expected captured
   | isDeclarationCaptureParameter scope captured = case extent of
       WholeCaptureExtent -> CaptureRejected
       _ -> CaptureSyntaxPrepared captured
   | otherwise = case kind of
-      AnyExpressionCapture -> CaptureSyntaxPrepared captured
+      AnyExpressionCapture
+        | isTerminatedSequence captured -> CaptureNotApplicable
+        | otherwise -> CaptureSyntaxPrepared captured
       TargetCapture {} -> case expected of
         Nothing -> CaptureRejected
         Just target
+          | isTerminatedSequence captured -> case prepareSyntaxCapture target captured of
+              SyntaxCaptureAccepted prepared -> CaptureSyntaxPrepared prepared
+              SyntaxCaptureNotApplicable -> CaptureNotApplicable
+              SyntaxCaptureRejected -> CaptureRejected
+              NotSyntaxCapture -> CaptureNotApplicable
           | WholeCaptureExtent <- extent
           , Strings.valueProducesStrings target
           , not (isEmptyMap target) -> case captured of
@@ -82,6 +86,7 @@ prepareCapture scope extent termination kind expected captured
               _ -> CaptureRequiresSemantic
           | otherwise -> case prepareSyntaxCapture target captured of
               SyntaxCaptureAccepted prepared -> CaptureSyntaxPrepared prepared
+              SyntaxCaptureNotApplicable -> CaptureNotApplicable
               SyntaxCaptureRejected -> CaptureRejected
               NotSyntaxCapture -> CaptureRequiresSemantic
 

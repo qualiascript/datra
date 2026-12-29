@@ -13,19 +13,31 @@ module DatraTypes.Scope.Internal
   , layerIsLocal
   , layerContentIsEmpty
   , dependentDeclarationLayerMembers
+  , ScopedDependentDeclarationBranch (..)
   ) where
 
+import DatraLanguage.DependentDeclaration (DependentDeclarationBranch)
 import Evaluation.Value
   ( Scope (..)
   , ScopeHandoff (..)
+  , DeclarationNameEvidence
   , DeclarationOccurrence (..)
   , DeclarationLayerImportPolicy (..)
   , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)
   , DeclarationGroup (..)
+  , ScopedDependentDeclaration
   , layerDeclarationGroup
   , layerContent
   , layerIsLocal
   , layerContentIsEmpty
   , dependentDeclarationLayerMembers
   )
+
+data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
+  { scopedDependentDeclarationBranchValue :: DependentDeclarationBranch
+  , scopedDependentDeclarationBranchDeclaration :: ScopedDependentDeclaration
+  , scopedDependentDeclarationBranchProvider :: Scope
+  , scopedDependentDeclarationBranchEvidence :: DeclarationNameEvidence
+  }
+  deriving (Eq, Show)

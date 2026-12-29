@@ -20,8 +20,12 @@ import Data.Set qualified as Set
 import DatraLanguage.AST (Expression)
 import DatraTypes
   ( EvaluationIdentity, InterpretedValue, InterpretingError, PreparedDependentSlot )
-import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
-import Evaluation.Scope (ScopedDependentDeclarationBranch)
+import DatraTypes.Scope
+  ( DeclarationOccurrence
+  , Scope
+  , ScopedDependentDeclaration
+  , ScopedDependentDeclarationBranch
+  )
 import StringInterpolation (CaptureSlot)
 
 type Interpreter = Expression -> Either InterpretingError InterpretedValue
