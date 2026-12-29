@@ -87,7 +87,19 @@ import DatraLanguage.SlotIndex (advanceSlot, listSlotAt, zeroSlot)
 import Data.List (find)
 import DatraTypes
 import DatraTypes.Scope
-import DatraTypes.Scope.Internal
+import Evaluation.Value
+  ( DeclarationGroup (..)
+  , DeclarationLayerImportPolicy (..)
+  , DeclarationOccurrence (..)
+  , DependentDeclarationLayer (..)
+  , DependentDeclarationLayerContent (..)
+  , Scope (..)
+  , ScopeHandoff (..)
+  , dependentDeclarationLayerMembers
+  , layerContentIsEmpty
+  , layerDeclarationGroup
+  , layerIsLocal
+  )
 import DatraTypes.Scope.Protection
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Protection

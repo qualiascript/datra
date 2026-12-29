@@ -32,7 +32,7 @@ import DatraTypes.Scope
   , Scope
   , ScopedDependentDeclaration (..)
   )
-import DatraTypes.Scope.Internal
+import Evaluation.Value
   ( DeclarationGroup (AdmittedDeclarations, UncheckedDeclarations)
   )
 import Evaluation.Scope

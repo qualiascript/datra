@@ -128,7 +128,7 @@ import DatraTypes.Scope
   , scopedDeclarationBinding
   , scopedDeclarationOccurrence
   )
-import DatraTypes.Scope.Internal (DeclarationGroup (UncheckedDeclarations))
+import Evaluation.Value (DeclarationGroup (UncheckedDeclarations))
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
