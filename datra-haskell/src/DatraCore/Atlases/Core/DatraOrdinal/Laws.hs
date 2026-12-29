@@ -8,6 +8,7 @@
 -- | Ordinal arithmetic laws for proof-bearing clients.
 module DatraOrdinal.Laws
   ( ordinalAddLeftBelow
+  , addCoefficientsLift
   , ordinalAddRightBelow
   , ordinalAddRightInjective
   , ordinalAddSeparatesLeft

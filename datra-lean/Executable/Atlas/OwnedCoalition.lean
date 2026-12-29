@@ -83,3 +83,78 @@ theorem ofOwnedOrigin_witnessIndependent (second : owner.toAtlas.CoverageWitness
     _ witness second covers secondCovers]
 
 end Datra.Executable.Atlas.RawCoalitionData
+
+namespace Datra.Executable.Atlas.RawCoalitionData
+variable {Owner : Type} {owner : AtlasAllocation Owner}
+
+/-- The image of the private storage operations in Coalition.Element.Data.
+The public view is an eliminator. The only decoder that constructs a record
+selects the owner's origin, and recharting starts with an existing record. -/
+inductive Produced (owner : AtlasAllocation Owner) : RawCoalitionData owner → Prop
+  | factory (source : OwnedPageElement owner.atlasDescription.pagination.pages)
+      (belongs : source.domain = PageElementDomain.ofFolio
+        owner.atlasDescription.pagination.pages owner.atlasDescription.pagination.folio)
+      (page : source.source.page = (FolioData.ValidElement.originElement owner.toAtlas.pages).val.page)
+      (position : source.source.position =
+        (FolioData.ValidElement.originElement owner.toAtlas.pages).val.position)
+      (datum : owner.AcceptedDatum source.source) (witness : owner.toAtlas.CoverageWitness)
+      (covers : owner.toAtlas.coverageWitnessCovers
+        (source.inFolio owner.atlasDescription.pagination.folio belongs)
+        ((owner.acceptedCarrierEquiv (source.inFolio owner.atlasDescription.pagination.folio belongs)).symm datum)
+        witness = true) :
+      Produced owner (ofOwnedOrigin owner source belongs page position datum witness covers)
+  | decoded (candidate : Nat) (raw : RawCoalitionData owner)
+      (found : decode owner candidate = some raw) : Produced owner raw
+  | recharted (raw : RawCoalitionData owner) (original : Produced owner raw)
+      (carrier : raw.HasCarrier) (witness : owner.toAtlas.CoverageWitness)
+      (covers : owner.toAtlas.coverageWitnessCovers (raw.toElement carrier).source
+        (raw.toElement carrier).datum witness = true) : Produced owner (raw.rechart carrier witness covers)
+
+theorem Produced.sourceInvariant {raw : RawCoalitionData owner} (produced : Produced owner raw) :
+    raw.SourceInvariant := by
+  induction produced with
+  | factory source belongs page position datum witness covers =>
+    exact ofOwnedOrigin_sourceInvariant owner source belongs page position datum witness covers
+  | decoded candidate raw found => exact decode_sourceInvariant candidate raw found
+  | recharted raw _ carrier witness covers ih =>
+    exact rechart_sourceInvariant raw ih witness covers
+
+/-- The actual origin is opened before passing accepted data to the factory.
+This is the common path for the Dominion, ranked, chained and covered producers. -/
+theorem producedAtOrigin (datum : owner.toAtlas.cellData
+    (FolioData.ValidElement.originElement owner.toAtlas.pages).val.cell)
+    (witness : owner.toAtlas.CoverageWitness)
+    (covers : owner.toAtlas.coverageWitnessCovers
+      (FolioData.ValidElement.originElement owner.toAtlas.pages) datum witness = true) :
+    Produced owner (ofElement owner (coalitionElement_checked
+      (FolioData.ValidElement.originElement owner.toAtlas.pages) rfl datum witness covers).val) := by
+  let source := OwnedPageElement.ofOrigin owner.toAtlas.pages owner.toAtlas.pagination.folio
+  let origin := FolioData.ValidElement.originElement owner.toAtlas.pages
+  have same := (owner.acceptedCarrierEquiv origin).symm_apply_apply datum
+  have covers' : owner.toAtlas.coverageWitnessCovers origin
+      ((owner.acceptedCarrierEquiv origin).symm (owner.acceptedCarrierEquiv origin datum)) witness = true := by
+    rw [same]
+    exact covers
+  have result := Produced.factory (owner := owner) source rfl rfl rfl
+    (owner.acceptedCarrierEquiv origin datum) witness covers'
+  change Produced owner (ofElement owner (coalitionElement_checked origin rfl
+    ((owner.acceptedCarrierEquiv origin).symm (owner.acceptedCarrierEquiv origin datum)) witness covers').val) at result
+  generalize (owner.acceptedCarrierEquiv origin).symm (owner.acceptedCarrierEquiv origin datum) = d at covers' result same
+  subst d
+  exact result
+
+theorem covered_produced (covered : owner.toAtlas.CertifiedCoveredElement) :
+    Produced owner (ofElement owner (coalitionFromCovered covered).val) :=
+  producedAtOrigin _ _ _
+
+theorem map_produced {X : Atlas} (arrow : Transversal X owner.toAtlas) (value : X.Coalition) :
+    Produced owner (ofElement owner (mapCoalitionElement arrow value).val) :=
+  covered_produced _
+
+/-- A forward result from the abstract carrier supplies the source invariant
+before the witness predicate is evaluated. The inverse still accepts raw data. -/
+theorem producedRange {A : Type} (insertion : DomanialInsertion A (RawCoalitionData owner))
+    (range : insertion.HasRange (Produced owner)) : insertion.HasRange SourceInvariant :=
+  fun value => (range value).sourceInvariant
+
+end Datra.Executable.Atlas.RawCoalitionData

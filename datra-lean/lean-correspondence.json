@@ -10971,6 +10971,90 @@
       "haskell_declaration": "composeStableAtlasTransversals",
       "lean_namespace": "Datra.Executable.Atlas.NativeCoalitionSyntax",
       "lean_declaration": "inverse_comp"
+    },
+    {
+      "id": "ORDINAL-OMEGA-POWER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
+      "haskell_declaration": "omegaPower",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "omegaPower_denote"
+    },
+    {
+      "id": "ORDINAL-NATURALS-BELOW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "haskell_declaration": "naturalsBelow",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "naturalsBelow"
+    },
+    {
+      "id": "ORDINAL-FINITE-POSITIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "haskell_declaration": "finiteOrdinalPositions",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "finiteOrdinalPositions"
+    },
+    {
+      "id": "ORDINAL-COEFFICIENTS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "haskell_declaration": "ordinalCoefficients",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "ordinalCoefficients"
+    },
+    {
+      "id": "ORDINAL-IS-ZERO",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "haskell_declaration": "isZeroOrdinal",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "isZeroOrdinal"
+    },
+    {
+      "id": "ORDINAL-IS-TRANSFINITE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "haskell_declaration": "isTransfiniteOrdinal",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "isTransfiniteOrdinal"
+    },
+    {
+      "id": "ORDINAL-LTE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "haskell_declaration": "ordinalLTE",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "ordinalLTE"
+    },
+    {
+      "id": "ORDINAL-GT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "haskell_declaration": "ordinalGT",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "ordinalGT"
+    },
+    {
+      "id": "ORDINAL-GTE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "haskell_declaration": "ordinalGTE",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "ordinalGTE"
+    },
+    {
+      "id": "ORDINAL-SPLIT-TAIL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "haskell_declaration": "splitFiniteTail",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "splitFiniteTail"
+    },
+    {
+      "id": "ORDINAL-MULTIPLY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "haskell_declaration": "multiplyOrdinals",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "multiplyOrdinals"
+    },
+    {
+      "id": "ORDINAL-POWER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs",
+      "haskell_declaration": "powerOrdinal",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "powerOrdinal"
     }
   ],
   "modules": [
@@ -11488,11 +11572,14 @@
         "Ordinal"
       ],
       "reflected": [
+        "withProof",
         "canonicalCoefficients",
         "ordinal",
         "dropLeadingZeros",
         "finiteOrdinal",
         "omega",
+        "omegaPower",
+        "consCoefficient",
         "ordinalLT",
         "coefficientsLT",
         "listLength",
@@ -11500,13 +11587,34 @@
         "addOrdinals",
         "addCoefficients",
         "subtractOrdinal",
-        "naturalAtOrdinal"
+        "naturalAtOrdinal",
+        "ordinalAtNaturalRank",
+        "naturalRankOfOrdinal",
+        "coefficientTuple",
+        "padCoefficients",
+        "listNaturalLength",
+        "prependZeros",
+        "encodeTuple"
       ],
       "refinements": [
+        "ordinal",
         "dropLeadingZeros",
+        "finiteOrdinal",
+        "omegaPower",
+        "ordinalLT",
         "coefficientsLT",
         "listLength",
-        "addCoefficients"
+        "addCoefficients",
+        "naturalAtOrdinal",
+        "ordinalAtNaturalRank",
+        "naturalRankOfOrdinal",
+        "belowPowerWidth",
+        "notBelowZeros",
+        "coefficientTuple",
+        "padCoefficients",
+        "listNaturalLength",
+        "prependZeros",
+        "encodeTuple"
       ],
       "lean_target": "Datra.Executable.Ordinal",
       "coverage": "partial",
@@ -18444,9 +18552,44 @@
       "coverage": "partial",
       "types": [],
       "aliases": [],
-      "reflected": [],
-      "refinements": [],
-      "embeddings": [],
+      "reflected": [
+        "naturalsBelow",
+        "naturalsFrom",
+        "finiteOrdinalPositions",
+        "finitePositions",
+        "ordinalCoefficients",
+        "isZeroOrdinal",
+        "isTransfiniteOrdinal",
+        "ordinalLTE",
+        "ordinalGT",
+        "ordinalGTE",
+        "splitFiniteTail",
+        "hasZeroTail",
+        "splitCoefficients",
+        "multiplyOrdinals",
+        "multiplyCoefficients",
+        "multiplyByFiniteOrdinal",
+        "zeroCoefficients",
+        "powerOrdinal"
+      ],
+      "refinements": [
+        "naturalsBelow",
+        "naturalsFrom",
+        "finiteOrdinalPositions",
+        "finitePositions",
+        "ordinalCoefficients",
+        "isZeroOrdinal",
+        "isTransfiniteOrdinal",
+        "splitFiniteTail",
+        "splitCoefficients",
+        "multiplyCoefficients",
+        "multiplyByFiniteOrdinal",
+        "zeroCoefficients",
+        "powerOrdinal"
+      ],
+      "embeddings": [
+        "Natural as int"
+      ],
       "predicates": [],
       "refinement_aliases": []
     },
