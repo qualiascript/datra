@@ -5,6 +5,7 @@ import Executable.OwnedPageElement
 import Executable.Atlas.OwnedElement
 import Executable.Atlas.TransposalObjectIndex
 import Executable.StableConfederalData
+import Executable.HorizontalSum
 import Executable.PageElementSingleton
 import Executable.DataTransformation
 import Executable.Atlas.TotalMap
@@ -29,6 +30,7 @@ import Executable.Atlas.CharterCounitObservation
 import Executable.Atlas.CharterUnitWitness
 import Executable.Atlas.Empty
 import Executable.Atlas.ConfederationResult
+import Executable.Atlas.Federation
 import Executable.Atlas.Merge.InclusionInterpretation
 import Executable.Atlas.Sequence.InclusionInterpretation
 
