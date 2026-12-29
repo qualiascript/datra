@@ -181,27 +181,39 @@ Every PR must preserve the following invariants and boundaries:
 ## Part 2 — Standalone Declaration Unification
 
 ### PR 2B — Standalone Declaration Unification (`DependentDeclaration`, Optional Identifier-Expression Heads, Regular Bidirectional `it`, `def`-Guarded Typed Blocks & Subtype Shadowing)
-- **Unified AST (`src/DatraLanguage/AST.hs`, `DependentDeclaration.hs`, `Identifier.hs`)**:
-  - Delete `src/DatraLanguage/IdentifierExpression.hs` (moving `SimpleIdentifierString` into `DatraLanguage.Identifier`). Declaration heads, generic binder names, branch references, and capture slot heads are all ordinary `Expression`s checked as optional identifier expressions:
+- **Unified AST, byte-backed identifiers & centralized concrete characters (`src/DatraLanguage/AST.hs`, `DependentDeclaration.hs`, `Identifier.hs`, `ConcreteSyntax.hs`, `DatraTypes/Strings/Internal/{Byte,Decimal}.hs`)**:
+  - Delete `src/DatraLanguage/IdentifierExpression.hs` (moving `SimpleIdentifierString` backed directly by `NonEmptyDatraString` into `DatraLanguage.Identifier`), delete `src/DatraLanguage/AST/Syntax.hs` from `lib:datra-haskell` (keeping test-only AST shorthands strictly in `test/Datra/TestSyntax.hs`), and delete all hardcoded `"Datra"`/`"parse_natural_body"`/`"NaturalLiteral"` references from `src/DatraLanguage/`.
+  - Centralize concrete source syntax characters in `DatraLanguage.ConcreteSyntax` and `DatraLanguage.AST.Operator`, pure 8-bit `DatraByte`/`CharSet` algebra in `DatraTypes.Strings.Internal.Byte`, and all canonical decimal codecs/regular languages (over opaque `DecimalDigit` and `SlotIndex` `DigitTailCount`, zero raw byte/nat arithmetic) in `DatraTypes.Strings.Internal.Decimal`.
+  - Declaration heads, generic binder names, branch references, and capture slot heads are all ordinary `Expression`s evaluated through one opaque semantic authority (`EvaluatedIdentifierHead` in `Evaluation.Identifier`):
     - Bare `a` lowers to `IdentifierExpression (stringLiteralExpression "a")` (`$"a"`); optional `a?` lowers to `OptionalType (IdentifierExpression (stringLiteralExpression "a"))` (`$"a"?`).
-    - Backtick templates remain `IdentifierExpression (LiteralTemplate part)`; dynamic heads remain `$expr` / `($a | $b)` / `(expr)` / `(expr)?` (including dynamic optional heads like `opt := $a?; (opt) : Int`).
-    - Delete `GenericArgument.genericArgumentOptional :: Bool` — `&T?` and `a? : T` share the exact same `OptionalType`-headed representation.
+    - Backtick templates remain `IdentifierExpression (LiteralTemplate part)`; dynamic heads remain `$expr` / `($a | $b)` / `(expr)` / `(expr)?` (including dynamic optional heads like `opt := $a?; (opt) : Int` and `opt := $_x?; &opt`).
+    - Delete `GenericArgument.genericArgumentOptional :: Bool`, `stripOptionalHead`, and `staticLiteralIdentifier`: `EvaluatedIdentifierHead` (`EmptyIdentifierHead | RequiredIdentifierHead !BinderName | OptionalIdentifierHead !BinderName`, enforcing `requirePublicOptionalBinder` in its smart constructor) is the sole authority for head optionality; `GenericBinder` carries `SlotNameRequirement` so `FunctionType.hs`, `FunctionArguments.hs`, and `Generics.hs` never sniff AST `OptionalType`.
+  - **Single opaque pure caching fast path for strings & identifiers**:
+    - `NonEmptyStringLang` / `StringLang` inside `DatraTypes.Strings.Internal.Lang` (`NonEmptyLangSingle` / `RawLiteral`) is the **sole** opaque pure caching fast path. Remove all standalone simple-string / simple-identifier semantic paths that diverge from the general machinery:
+      - `StringInterpolation.hs` & `StringInterpolation.Matching.Pattern`: derive horizontal identifier-application matching uniformly from the branch template (`TemplateLiteral lit :| []` with `isIdentifierValue lit`) so `f := fn`, `$f := fn`, `` `f` := fn ``, and multi-branch `($f | $g) := fn` behave identically.
+      - `Evaluation/Specification.hs`: remove the `nonEmptyLangSingleLiteral` gate on unnamed-to-named specification so multi-name targets (`5 ~> ($a | $b) : Nat`) follow the same path as single names.
+      - `Evaluation/Specification/Composition.hs` & `Evaluation/OrdinalIndexedFamily.hs`: match identifier values via `identifierExpressionLang` (covering both `IdentifierExpressionForm` and `IdentifierFederationForm` uniformly).
+      - `Evaluation/Declaration/Projection.hs` & `Evaluation/Scope.hs`: remove `nonEmptyLangSingleLiteral` gates on `BoundEvaluatedValue` so multi-branch parameter/generic bindings enumerate and participate in branches uniformly.
+      - `Evaluation/Expression/Lookup.hs` & `Evaluation/Expression/StringTemplate.hs`: route literal and template queries through the unified `StringLang` / template path (relying on the single opaque `StringLang` singleton cache internally rather than separate top-level literal branches).
   - Make `(Nothing, Nothing)` unrepresentable with a total 3-case declaration body and unify `DependentArgument` into `DeclarationExpression (DependentDeclaration Expression)`:
     ```haskell
-    data DependentDeclarationBody annotation implementation
-      = DeclaredType annotation                      -- name : T
-      | DeclaredValue implementation                 -- name := v
-      | DeclaredTypedValue annotation implementation -- name : T := v
+    data DependentDeclarationBody expr
+      = DeclaredType expr            -- name : T
+      | DeclaredValue expr           -- name := v
+      | DeclaredTypedValue expr expr -- name : T := v
       deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
 
     data DependentDeclaration expr = DependentDeclaration
       { dependentDeclarationHead :: expr
       , dependentDeclarationModifierApplications :: [DeclarationModifier]
-      , dependentDeclarationBody :: DependentDeclarationBody expr expr
+      , dependentDeclarationBody :: DependentDeclarationBody expr
       }
       deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
     ```
-  - Single parser (`app/Parsing.hs`), canonical parser (`app/CanonicalParsing.hs`), canonical pretty-printer (`src/DatraLanguage/Pretty.hs`), and source renderer (`src/DatraLanguage/AST/Source.hs`) for `DeclarationExpression` across `a : T`, `a := v`, `a : T := v`, and modifier-wrapped declarations. Preserve `Matching.hs` `SyntaxNode` decomposition for assignment-bearing `DeclarationExpression` so multi-line `x := do ... yield ...` rewriting stays intact.
+  - **Flag-free stratified parser (`app/Parsing.hs`) & symmetric `Matching/Layout.hs`**:
+    - Never parse declarations inside `termAtom` or `plainPhrase`; stratify `:` tighter than `+`/`-`/`->`/`|`/`~>`/`,`, and `:=` looser than `:`/`+`/`-`/`->`, while allowing a single trailing declaration at the end of a horizontal phrase (`let`/`def`/`rule`/`yield`/`do`). Both `x : Nat := 5`, `d : from 20 to 40 := 28`, `x : 5 + y : 10 = 15`, `x : ...^2 + y : 1 = ...^2 + 1`, and `(a : 1 -> Any)` parse cleanly with zero mode flags or arithmetic lookahead hacks.
+    - Single canonical parser (`app/CanonicalParsing.hs`), canonical pretty-printer (`src/DatraLanguage/Pretty.hs`), and source renderer (`src/DatraLanguage/AST/Source.hs`) for `DeclarationExpression`.
+    - In `StringInterpolation.Matching.Layout`, emit symmetric `PairNode` via one shared `emitPair` helper for all three unmodified `DeclarationExpression` bodies (`DeclaredType`, `DeclaredValue`, `DeclaredTypedValue`) so `do a : Nat yield a`, `do a := 1 yield a`, and `do a : Nat := 1 yield a` split cleanly at `yield` while `dependentDeclarationCandidate` guards leading splits.
 - **Standalone stack integration (`SyntaxRewriting/Containers.hs` + `LeafHeldScopeOpen` suspension in `SyntaxRewriting/Stack/`)**:
   - Add `declarationContainerSpec` in `SyntaxRewriting/Containers.hs` over `ContainerSpec` / `SlotPublication` (capturing `eval :: SyntaxEvaluator` via `askEvaluator` inside `classifyExpressionContainer` so `ContainerSpec` and `ContainerEngine` signatures stay unchanged):
     - Registers `[head, annotation]` / `[head, value]` / `[head, annotation, value]` upfront.
