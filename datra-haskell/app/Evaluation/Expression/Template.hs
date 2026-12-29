@@ -49,7 +49,7 @@ requireNameWitness decision = case decision of
 requireTemplateOrdinalFamily
   :: Scope
   -> Strings.CompiledStringTemplate InterpretedValue
-  -> Either InterpretingError OrdinalIndexedProductFamily
+  -> Either InterpretingError (OrdinalFamily [InterpretedValue])
 requireTemplateOrdinalFamily scope template = case Strings.templateOrdinalFamily template of
   Right family -> Right family
   Left (index, schema) ->

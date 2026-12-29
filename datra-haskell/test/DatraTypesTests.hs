@@ -69,6 +69,9 @@ import qualified DatraTypes as Types
 import DatraTypes.Strings qualified as Strings
 import DatraTypes.DependentTypes qualified as Dependent
 import DatraLanguage.AST qualified as AST
+import DatraLanguage.AST.Surface qualified as Surface
+import DatraLanguage.DependentDeclaration (valueBlockEntry)
+import Datra.TestSyntax qualified as TestSyntax
 import DomanialInclusion (withDominionAtlas, dominionAtlas, dominionCellDataValue)
 import Dot
   ( Dot
@@ -340,17 +343,16 @@ testEvaluationBoundary = do
 
 testExpressionBlockValue :: IO ()
 testExpressionBlockValue = do
-  let natRef = AST.IdentifierReference (AST.SimpleIdentifierString "Nat")
+  let natRef = AST.IdentifierReference (TestSyntax.ident "Nat")
       headExpression = AST.literalIdentifierExpression
-        (AST.SimpleIdentifierString "member")
-      reversed = AST.ReverseMapSpecification
+        (TestSyntax.ident "member")
+      reversed = Surface.ReverseMapSpecification
         natRef
-        (AST.EllipsisNatural 1)
+        (TestSyntax.natural 1)
       normalized = AST.MapSpecification
-        (AST.EllipsisNatural 1)
+        (TestSyntax.natural 1)
         natRef
-      declaration implementation = AST.DependentDeclaration
-        headExpression [] implementation
+      declaration = valueBlockEntry headExpression
       source = Types.makeExpressionBlock
         [declaration reversed]
         [declaration reversed]
@@ -362,7 +364,7 @@ testExpressionBlockValue = do
       different = Types.makeExpressionBlock
         [declaration normalized]
         [declaration normalized]
-        (AST.EllipsisNatural 2)
+        (TestSyntax.natural 2)
       value = Types.makeExpressionBlockValue source
       blockType = Types.expressionBlockTypeValue
   assertEqual "block construction normalizes every structural field"
@@ -418,18 +420,18 @@ testExpressionBlockValue = do
 
 testWithExpression :: IO ()
 testWithExpression = do
-  let natRef = AST.IdentifierReference (AST.SimpleIdentifierString "Nat")
-      reversed = AST.ReverseMapSpecification
+  let natRef = AST.IdentifierReference (TestSyntax.ident "Nat")
+      reversed = Surface.ReverseMapSpecification
         natRef
-        (AST.EllipsisNatural 1)
+        (TestSyntax.natural 1)
       normalized = AST.MapSpecification
-        (AST.EllipsisNatural 1)
+        (TestSyntax.natural 1)
         natRef
       source = Types.makeWithExpression [reversed] reversed
       canonical = Types.makeWithExpression [normalized] normalized
       different = Types.makeWithExpression
         [normalized]
-        (AST.EllipsisNatural 2)
+        (TestSyntax.natural 2)
   assertEqual "with construction normalizes its syntax" canonical source
   assertEqual "with operands remain ordered"
     [normalized]
@@ -445,8 +447,8 @@ testDependentDeclarationBranchValue = do
   bodyLang <- maybe (fail "body name") (pure . Strings.nonEmptyLangLiteral)
     (Strings.nonEmptyFromText "body")
   let payload = Types.naturalValue 7
-      capture schema = Types.PreparedDependentSlot
-        Nothing (Types.requiredSlotBinding (Just (Types.makeBinderName bodyLang))) schema schema
+      capture schema = Types.prepareDependentSlot
+        Nothing (Types.requiredSlotBinding (Just (Types.makeBinderName bodyLang))) schema
       template schema = runIdentity $ Strings.compileStringTemplate pure
         ( Strings.TemplateLiteralPiece (Strings.nonEmptyFromText "do ") :|
           [Strings.TemplateCapturePiece schema schema]
@@ -491,7 +493,7 @@ testDependentDeclarationBranchValue = do
 testSchemaDrivenSyntaxCapture :: IO ()
 testSchemaDrivenSyntaxCapture = do
   let reference name = AST.IdentifierReference
-        (AST.SimpleIdentifierString name)
+        (TestSyntax.ident name)
       captured = reference "captured"
       expressionType = Types.syntaxCategoryTypeValue Types.ExpressionAST
       blockType = Types.syntaxCategoryTypeValue Types.BlockAST
@@ -504,19 +506,30 @@ testSchemaDrivenSyntaxCapture = do
     (Types.SyntaxCaptureAccepted (AST.AtlasMap [captured]))
     (Types.prepareSyntaxCapture blockType captured)
   assertEqual "an existing block retains its extent"
-    (Types.SyntaxCaptureAccepted (AST.MapSequence [captured]))
-    (Types.prepareSyntaxCapture blockType (AST.MapSequence [captured]))
-  assertEqual "syntax boundaries retain their structural ownership"
-    (Types.SyntaxCaptureAccepted
-      (AST.SyntaxBoundary (AST.AtlasMap [captured])))
-    (Types.prepareSyntaxCapture blockType
-      (AST.SyntaxBoundary captured))
+    (Types.SyntaxCaptureAccepted (AST.AtlasMap [captured]))
+    (Types.prepareSyntaxCapture blockType (AST.AtlasMap [captured]))
+  assertEqual "a semicolon-terminated sequence is admitted strictly for BlockAST"
+    (Types.SyntaxCaptureAccepted (AST.AtlasMap [captured]))
+    (Types.prepareSyntaxCapture blockType (Surface.terminatedSequence (captured :| [])))
+  assertEqual "non-Block syntax categories mark TerminatedSequence not applicable"
+    Types.SyntaxCaptureNotApplicable
+    (Types.prepareSyntaxCapture expressionType (Surface.terminatedSequence (captured :| [])))
+  assertEqual "DependentArgumentAST marks TerminatedSequence not applicable"
+    Types.SyntaxCaptureNotApplicable
+    (Types.prepareSyntaxCapture dependentArgType (Surface.terminatedSequence (captured :| [])))
+  assertEqual "ordinary semantic targets mark TerminatedSequence not applicable"
+    Types.SyntaxCaptureNotApplicable
+    (Types.prepareSyntaxCapture Types.anyTypeValue (Surface.terminatedSequence (captured :| [])))
+  let app = AST.FunctionApplication (reference "make_decl") (TestSyntax.natural 1)
+  assertEqual "BlockAST preserves a FunctionApplication as one block item"
+    (Types.SyntaxCaptureAccepted (AST.AtlasMap [app]))
+    (Types.prepareSyntaxCapture blockType app)
   assertEqual "a bare identifier satisfies DependentArgumentAST"
     (Types.SyntaxCaptureAccepted captured)
     (Types.prepareSyntaxCapture dependentArgType captured)
   assertEqual "the wrong AST shape refutes a syntax contract"
     Types.SyntaxCaptureRejected
-    (Types.prepareSyntaxCapture dependentArgType (AST.EllipsisNatural 1))
+    (Types.prepareSyntaxCapture dependentArgType (TestSyntax.natural 1))
   assertEqual "ordinary semantic targets are not syntax contracts"
     Types.NotSyntaxCapture
     (Types.prepareSyntaxCapture Types.anyTypeValue captured)
@@ -768,17 +781,28 @@ testGenericIdentifierDisjointness = do
 testOpaqueIdentifierRules :: IO ()
 testOpaqueIdentifierRules = do
   domain <- expectRight "construct the naming-rule domain" Types.naturalTypeValue
-  leftStr <- expectRight "construct left" (Strings.stringValue "left")
-  rightStr <- expectRight "construct right" (Strings.stringValue "right")
-  sharedStr <- expectRight "construct shared" (Strings.stringValue "shared")
-  leftNames <- expectRight "construct left names" (Types.eitherValue leftStr sharedStr)
-  rightNames <- expectRight "construct right names" (Types.eitherValue rightStr sharedStr)
-  let nameFor suffixVal val = case Types.interpretedSemanticResult val of
-        Types.CanonicalExplicit _ witness | witness == finiteOrdinal 1 -> Right suffixVal
-        _ -> Right sharedStr
-      left = Types.dependentArgumentTemplateTypeValue Nothing leftNames (nameFor leftStr) domain
-      right = Types.dependentArgumentTemplateTypeValue Nothing rightNames (nameFor rightStr) domain
-      atOne suffixVal = Types.dependentArgumentTemplateTypeValue Nothing suffixVal (nameFor suffixVal) (Types.naturalValue 1)
+  let langFor name = maybe (error ("invalid name " <> name)) Strings.nonEmptyLangLiteral
+        (Strings.nonEmptyFromText name)
+      leftLang = langFor "left"
+      rightLang = langFor "right"
+      sharedLang = langFor "shared"
+      leftImage = Strings.nonEmptyLangUnion leftLang sharedLang
+      rightImage = Strings.nonEmptyLangUnion rightLang sharedLang
+      bindingFor lang = Types.requiredNamedSlotBinding (Types.makeBinderName lang)
+      blockFor name = Types.makeClosedExpressionBlock
+        (Types.makeExpressionBlock [] [] (TestSyntax.asciiString name)) [] []
+      nameFor suffixLang val = case Types.interpretedSemanticResult val of
+        Types.CanonicalExplicit _ witness | witness == finiteOrdinal 1 -> Right (Just (bindingFor suffixLang))
+        _ -> Right (Just (bindingFor sharedLang))
+      left = Types.makeDependentDeclarationValue
+        (Types.dependentHeadRule (blockFor "left") (Just (bindingFor leftImage)) (nameFor leftLang))
+        (Types.constantBodyRule domain)
+      right = Types.makeDependentDeclarationValue
+        (Types.dependentHeadRule (blockFor "right") (Just (bindingFor rightImage)) (nameFor rightLang))
+        (Types.constantBodyRule domain)
+      atOne suffixLang = Types.makeDependentDeclarationValue
+        (Types.constantHeadRule (bindingFor suffixLang))
+        (Types.constantBodyRule (Types.naturalValue 1))
   assert "an opaque sample does not establish semantic identity"
     (not (Types.valuesProveEqual left right))
   assert "whole-family inclusion requires more than one sampled name"
@@ -787,9 +811,9 @@ testOpaqueIdentifierRules = do
     (case Types.specifyValues left right of
       Left Types.AtlasMapFederationOperationUndecidable {} -> True
       _ -> False)
-  _ <- expectRight "an actual matching witness can be selected" (Types.specifyValues (atOne leftStr) left)
+  _ <- expectRight "an actual matching witness can be selected" (Types.specifyValues (atOne leftLang) left)
   assert "a witness whose name diverges is excluded from the other family"
-    (case Types.specifyValues (atOne leftStr) right of
+    (case Types.specifyValues (atOne leftLang) right of
       Left Types.AtlasMapFederationOperationRefuted {} -> True
       _ -> False)
 
@@ -841,28 +865,33 @@ testArgumentSchemas = do
   let langFor name = maybe (error ("invalid name " <> name)) Strings.nonEmptyLangLiteral
         (Strings.nonEmptyFromText name)
       naturalExpression =
-        AST.IdentifierReference (AST.SimpleIdentifierString "Nat")
+        AST.IdentifierReference (TestSyntax.ident "Nat")
       evaluateNatural expression = case expression of
         AST.StringTemplate body
           | Just literal <- AST.staticStringTemplate body -> Right (Strings.maybeStringValue literal)
-        AST.DependentArgument (AST.IdentifierExpressionBody (AST.OptionalType inner)) (Just ann)
-          | ann == naturalExpression -> case inner of
+        AST.DeclarationExpression decl
+          | AST.IdentifierExpression (AST.OptionalType inner) <- AST.dependentDeclarationHead decl
+          , AST.DeclaredType ann <- AST.dependentDeclarationBody decl
+          , ann == naturalExpression -> case inner of
               AST.StringTemplate body
-                | Just (Just literal) <- AST.staticStringTemplate body ->
+                | Just (Just literal) <- AST.staticStringTemplate body -> do
                     let lang = Strings.nonEmptyLangLiteral literal
-                    in Types.requireNonPrivateOptionalName lang
-                        >> Types.eitherValue (Types.identifierTypeValue lang naturalType) naturalType
+                    binding <- Types.makeNamedSlotBinding (Types.makeBinderName lang) Types.OptionalSlotName
+                    Right (Types.namedSlotTypeValue binding naturalType)
               _ -> Left (Types.UnknownIdentifier "unexpected test expression")
-        AST.DependentArgument (AST.IdentifierExpressionBody (AST.StringTemplate body)) (Just ann)
-          | ann == naturalExpression
+        AST.DeclarationExpression decl
+          | AST.IdentifierExpression (AST.StringTemplate body) <- AST.dependentDeclarationHead decl
+          , AST.DeclaredType ann <- AST.dependentDeclarationBody decl
+          , ann == naturalExpression
           , Just (Just literal) <- AST.staticStringTemplate body ->
               Right (Types.identifierTypeValue (Strings.nonEmptyLangLiteral literal) naturalType)
         _ | expression == naturalExpression -> Right naturalType
           | otherwise -> Left (Types.UnknownIdentifier "unexpected test expression")
-      privateOptional = AST.DependentArgument
-        (AST.IdentifierExpressionBody
-          (AST.OptionalType (AST.stringLiteralExpression (Strings.nonEmptyFromText "_value"))))
-        (Just naturalExpression)
+      privateOptional = AST.DeclarationExpression
+        (AST.declareType
+          (AST.IdentifierExpression
+            (AST.OptionalType (AST.stringLiteralExpression (Strings.nonEmptyFromText "_value"))))
+          naturalExpression)
   assert "private optional parameters use a structured boundary error"
     (case Types.compileParameters evaluateNatural privateOptional of
       Left (Types.PrivateParameterCannotBeOptional "_value") -> True
@@ -871,13 +900,15 @@ testArgumentSchemas = do
       expBinder = Types.makeBinderName (langFor "exponent")
       xBinder = Types.makeBinderName (langFor "x")
       labelBinder = Types.makeBinderName (langFor "label")
+  baseSlot <- Types.NamedSlot <$> expectRight "base slot" (Types.makeNamedSlotBinding baseBinder Types.OptionalSlotName)
+  expSlot <- Types.NamedSlot <$> expectRight "exp slot" (Types.makeNamedSlotBinding expBinder Types.OptionalSlotName)
+  xSlot <- Types.NamedSlot <$> expectRight "x slot" (Types.makeNamedSlotBinding xBinder Types.OptionalSlotName)
+  labelSlot <- Types.NamedSlot <$> expectRight "label slot" (Types.makeNamedSlotBinding labelBinder Types.OptionalSlotName)
   let defaultBase = Types.naturalValue 2
       exponentValue = Types.naturalValue 3
       positionalSchema = Types.orderedArgumentSchema
-        [ Types.argumentSlotSchema
-            (Types.PublicSlot baseBinder Types.OptionalSlotName) naturalType (Just defaultBase)
-        , Types.argumentSlotSchema
-            (Types.PublicSlot expBinder Types.OptionalSlotName) naturalType Nothing
+        [ Types.argumentSlotSchema baseSlot naturalType (Just defaultBase)
+        , Types.argumentSlotSchema expSlot naturalType Nothing
         ]
   skipped <- expectRight "construct skipped arguments"
     (Types.makeArgumentativeMap [Types.skipValue, exponentValue])
@@ -910,9 +941,8 @@ testArgumentSchemas = do
   let stringType = Types.coalizeValue
         (Types.listTypeValue Strings.charTypeValue)
   let reorderSchema = Types.unorderedArgumentSchema
-        [ Types.argumentSlotSchema (Types.PublicSlot xBinder Types.OptionalSlotName) integerType Nothing
-        , Types.argumentSlotSchema
-            (Types.PublicSlot labelBinder Types.OptionalSlotName) stringType Nothing
+        [ Types.argumentSlotSchema xSlot integerType Nothing
+        , Types.argumentSlotSchema labelSlot stringType Nothing
         ]
   (_, reorderedBindings) <- expectRight "uniquely reorder arguments"
     (Types.overloadArgumentSchemaComplete reorderSchema reordered)

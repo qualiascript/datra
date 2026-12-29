@@ -1,3 +1,5 @@
+{-# LANGUAGE RankNTypes #-}
+
 -- | Domain-agnostic suspended-subtree matching, scope rebasing, top-down
 -- unzipping, and wake resumption.
 module SyntaxRewriting.Stack.Suspend
@@ -13,11 +15,11 @@ module SyntaxRewriting.Stack.Suspend
 import Control.Monad (guard)
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Maybe (MaybeT (..))
-import Data.Foldable (asum)
+import Data.Foldable (asum, toList)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST (Expression)
-import DatraLanguage.Application (MatchContinuation (..))
-import DatraLanguage.SlotIndex (nextSlot)
+import DatraLanguage.SlotIndex (indexTraversable, nextSlot)
+import StringInterpolation.Matching (MatchContinuation (..))
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (declarationAcceptsName)
 import Evaluation.Scope.Frame (enterDependentDeclarationScope)
@@ -35,6 +37,8 @@ import SyntaxRewriting.Observe
   ( expectedHole
   , namedBindingsFor
   , openFinalizedIsolatedSource
+  , tryOpenFinalizedIsolatedSource
+  , tryOpenFinalizedProviderGroup
   )
 import SyntaxRewriting.Stack.Container
   ( containerSlotCursors
@@ -54,11 +58,15 @@ import SyntaxRewriting.Stack.Types
   , FrameWake (..)
   , HeldCandidate (..)
   , HeldCandidateStage (..)
+  , HeldScopeOpen (..)
+  , HeldScopeOpenMode (..)
   , ParentFrame (..)
   , RewriteTree (..)
   , SingleChildFrame (..)
+  , SlotCell (CellVisited)
   , SlotCursor (..)
   , SlotPublication (..)
+  , SomeContainerFrame (..)
   , StackResume (..)
   , SuspendedLeafKind (..)
   , SuspendedNode (..)
@@ -67,12 +75,12 @@ import SyntaxRewriting.Types
   ( CandidateRejection
   , CandidateSearchPurpose (..)
   , MissingDeclaration (..)
-  , StructuralCandidate (..)
   , candidateContinuationScope
   , candidateSearchPurpose
   , extendNamedBindings
   , observationAdvanced
   , rebaseCandidateContinuation
+  , structuralCandidateContinuation
   )
 
 data SubtreeUnzipPolicy a = SubtreeUnzipPolicy
@@ -86,11 +94,12 @@ data SubtreeUnzipPolicy a = SubtreeUnzipPolicy
       -> SuspendedLeafKind
       -> StackM (Maybe a)
   , policyMatchContainer
-      :: ContainerSpec
+      :: forall f. Traversable f
+      => ContainerSpec f
       -> Scope
       -> Maybe DeclarationOccurrence
       -> [CandidateRejection]
-      -> [ContainerSlot]
+      -> f ContainerSlot
       -> StackM (Maybe a)
   , policyContainerPendingWakes :: ContainerSlotIndex -> [FrameWake]
   }
@@ -116,6 +125,7 @@ frameTrapsContinuation _ = False
 
 leafAcceptsPhraseRestart :: SuspendedLeafKind -> Bool
 leafAcceptsPhraseRestart (LeafHeldPhrase _) = True
+leafAcceptsPhraseRestart (LeafHeldScopeOpen _) = False
 leafAcceptsPhraseRestart (LeafHeldCandidate held) =
   case candidateSearchPurpose (heldCandidateRest held) of
     RewritePhrase -> True
@@ -136,6 +146,9 @@ leafMatchesWake wakeScoped singleDeclScope expr kind =
   (leafAcceptsPhraseRestart kind && declarationMatchesPhrase singleDeclScope expr)
     || case kind of
       LeafHeldPhrase _ -> False
+      LeafHeldScopeOpen held ->
+        let MissingDeclaration name = heldScopeOpenBlocker held
+        in declarationAcceptsName name wakeScoped
       LeafHeldCandidate held ->
         any (\(MissingDeclaration name) -> declarationAcceptsName name wakeScoped)
           (heldCandidateBlockers held)
@@ -195,9 +208,9 @@ rebaseParentFrame :: Scope -> ParentFrame -> StackM (ParentFrame, Scope)
 rebaseParentFrame newParentEnv (FrameSingle frame) = do
   (rebased, childScope) <- rebaseSingleFrame newParentEnv frame
   pure (FrameSingle rebased, childScope)
-rebaseParentFrame newParentEnv (FrameContainer cf) =
+rebaseParentFrame newParentEnv (FrameContainer (SomeContainerFrame cf)) =
   let (rebasedCF, slotScope) = rebaseContainerFrame newParentEnv cf
-  in pure (FrameContainer rebasedCF, slotScope)
+  in pure (FrameContainer (SomeContainerFrame rebasedCF), slotScope)
 
 -- | One top-down suspended-subtree zipper shared by waking and settling.
 -- Rebases scopes identically along the path from root to matched leaf or
@@ -224,16 +237,19 @@ unzipSuspendedSubtree policy rootEnv rootSusp = runMaybeT (go False rootEnv root
             pure (act, innerFrames <> [FrameSingle rebasedFrame])
 
       SuspendedContainer spec _ maybeOcc rejections slots ->
-        let tryCursor cursor = case slotTree (cursorSlot cursor) of
+        let cells = fmap CellVisited slots
+            tryCursor cursor = case slotTree (cursorSlot cursor) of
               SuspendedTree childSusp
                 | policyFilterChild policy childSusp -> do
                     (act, innerFrames) <- go inSpec (cursorScope cursor) childSusp
-                    let pendingWakes =
-                          if null (cursorRight cursor)
-                            then []
-                            else policyContainerPendingWakes policy (cursorIndex cursor)
-                        resumedCF = resumeContainerFrame spec newOuter maybeOcc rejections cursor pendingWakes
-                    pure (act, innerFrames <> [FrameContainer resumedCF])
+                    let hasLater = any (\(idx, _) -> idx > cursorIndex cursor)
+                          (toList (indexTraversable slots))
+                        pendingWakes =
+                          if hasLater
+                            then policyContainerPendingWakes policy (cursorIndex cursor)
+                            else []
+                        resumedCF = resumeContainerFrame spec newOuter maybeOcc rejections cells cursor pendingWakes
+                    pure (act, innerFrames <> [FrameContainer (SomeContainerFrame resumedCF)])
               _ -> MaybeT (pure Nothing)
             tryHere = do
               matched <- MaybeT (policyMatchContainer policy spec newOuter maybeOcc rejections slots)
@@ -261,6 +277,7 @@ tryWakeSubtree wakePub singleDeclScope rootEnv susp =
             then pure (Just (ResumeEval newScope expr maybeOcc))
             else case kind of
               LeafHeldPhrase _ -> pure Nothing
+              LeafHeldScopeOpen held -> tryWakeHeldScopeOpen wakeScoped newScope maybeOcc held
               LeafHeldCandidate held -> tryWakeHeldCandidate wakeScoped newScope expr maybeOcc held
       , policyMatchContainer = \_ _ _ _ _ -> pure Nothing
       , policyContainerPendingWakes = \wokenIdx ->
@@ -270,6 +287,24 @@ tryWakeSubtree wakePub singleDeclScope rootEnv susp =
     susp
   where
     wakeScoped = slotPublicationBinding wakePub
+
+tryWakeHeldScopeOpen
+  :: ScopedDependentDeclaration
+  -> Scope
+  -> Maybe DeclarationOccurrence
+  -> HeldScopeOpen
+  -> StackM (Maybe StackResume)
+tryWakeHeldScopeOpen wakeScoped newEnv maybeOcc held = runMaybeT $ do
+  let prevMissing@(MissingDeclaration name) = heldScopeOpenBlocker held
+  guard (declarationAcceptsName name wakeScoped)
+  eval <- lift askEvaluator
+  let obs = case heldScopeOpenMode held of
+        HeldProviderOpen _ ->
+          tryOpenFinalizedProviderGroup eval newEnv (heldScopeOpenOutcome held)
+        HeldIsolatedSourceOpen {} ->
+          tryOpenFinalizedIsolatedSource eval newEnv (heldScopeOpenOutcome held)
+  guard (observationAdvanced prevMissing obs)
+  pure (ResumeOpenScope newEnv maybeOcc held)
 
 tryWakeHeldCandidate
   :: ScopedDependentDeclaration

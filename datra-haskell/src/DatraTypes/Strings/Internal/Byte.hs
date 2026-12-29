@@ -4,15 +4,29 @@
 -- 100% domain-agnostic: knows no Datra lexical characters or surface syntax.
 module DatraTypes.Strings.Internal.Byte
   ( DatraByte (..)
+  , isAsciiCharacter
+  , isPrintableAsciiCharacter
   , datraByteFromChar
   , datraByteToChar
+  , nextByte
+  , prevByte
+  , asciiCharByte
+  , zeroByte
+  , oneByte
+  , nineByte
   , CharSet
   , emptyCharSet
   , allCharSet
   , singletonCharSet
   , charSetFromRange
+  , charSetFromChars
+  , asciiLowerCharSet
+  , asciiUpperCharSet
+  , asciiDigitCharSet
+  , asciiNonZeroDigitCharSet
   , charSetMember
   , charSetUnion
+  , charSetUnions
   , charSetNull
   , charSetSize
   , charSetMinByte
@@ -24,7 +38,6 @@ import Data.Char (chr, ord)
 import Data.IntSet (IntSet)
 import Data.IntSet qualified as IntSet
 import Data.Word (Word8)
-import DatraLanguage.Identifier (isAsciiCharacter)
 import Numeric.Natural (Natural)
 
 -- | A validated Datra character byte (@0..255@ by construction).
@@ -33,6 +46,13 @@ newtype DatraByte = DatraByte
   }
   deriving (Eq, Ord, Show)
 
+isAsciiCharacter :: Char -> Bool
+isAsciiCharacter character = ord character < 256
+
+isPrintableAsciiCharacter :: Char -> Bool
+isPrintableAsciiCharacter character =
+  0x20 <= ord character && ord character <= 0x7e
+
 datraByteFromChar :: Char -> Maybe DatraByte
 datraByteFromChar character
   | isAsciiCharacter character = Just (DatraByte (fromIntegral (ord character)))
@@ -40,6 +60,24 @@ datraByteFromChar character
 
 datraByteToChar :: DatraByte -> Char
 datraByteToChar (DatraByte byte) = chr (fromIntegral byte)
+
+nextByte :: DatraByte -> Maybe DatraByte
+nextByte (DatraByte byte)
+  | byte == maxBound = Nothing
+  | otherwise = Just (DatraByte (succ byte))
+
+prevByte :: DatraByte -> Maybe DatraByte
+prevByte (DatraByte byte)
+  | byte == minBound = Nothing
+  | otherwise = Just (DatraByte (pred byte))
+
+asciiCharByte :: Char -> DatraByte
+asciiCharByte = DatraByte . fromIntegral . ord
+
+zeroByte, oneByte, nineByte :: DatraByte
+zeroByte = asciiCharByte '0'
+oneByte = asciiCharByte '1'
+nineByte = asciiCharByte '9'
 
 -- | Exact set of 8-bit 'DatraByte' values (@0..255@).
 newtype CharSet = CharSet IntSet
@@ -58,11 +96,29 @@ charSetFromRange :: DatraByte -> DatraByte -> CharSet
 charSetFromRange (DatraByte lo) (DatraByte hi) =
   CharSet (IntSet.fromList [fromIntegral lo .. fromIntegral hi])
 
+charSetFromChars :: [Char] -> CharSet
+charSetFromChars = charSetUnions . map (maybe emptyCharSet singletonCharSet . datraByteFromChar)
+
+asciiLowerCharSet :: CharSet
+asciiLowerCharSet = charSetFromChars ['a' .. 'z']
+
+asciiUpperCharSet :: CharSet
+asciiUpperCharSet = charSetFromChars ['A' .. 'Z']
+
+asciiDigitCharSet :: CharSet
+asciiDigitCharSet = charSetFromRange zeroByte nineByte
+
+asciiNonZeroDigitCharSet :: CharSet
+asciiNonZeroDigitCharSet = charSetFromRange oneByte nineByte
+
 charSetMember :: DatraByte -> CharSet -> Bool
 charSetMember (DatraByte byte) (CharSet s) = IntSet.member (fromIntegral byte) s
 
 charSetUnion :: CharSet -> CharSet -> CharSet
 charSetUnion (CharSet a) (CharSet b) = CharSet (IntSet.union a b)
+
+charSetUnions :: [CharSet] -> CharSet
+charSetUnions = foldl' charSetUnion emptyCharSet
 
 charSetNull :: CharSet -> Bool
 charSetNull (CharSet s) = IntSet.null s

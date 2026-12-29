@@ -40,6 +40,7 @@ module Evaluation.Overload
   , argumentSchemaHasInferredGenerics
   , argumentSchemaInferredGenericPositions
   , argumentSchemaValidationArgument
+  , splitGenericPrefix
   , overloadValues
   , safeOverloadValues
   , overloadValuesComplete
@@ -50,10 +51,14 @@ import Control.Monad (foldM)
 import Control.Monad.Trans.State.Strict (State, evalState, state)
 import Data.Foldable (traverse_)
 import Data.List (find, nub, nubBy, permutations, sortOn)
-import Data.Maybe (isNothing)
-import DatraLanguage.AST (Expression, IdentifierExpression)
+import Data.Maybe (isJust, isNothing)
+import DatraLanguage.AST (Expression)
 import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
-import DatraTypes.FunctionType (GenericBinder (..), GenericBinderIndex)
+import DatraTypes.FunctionType
+  ( GenericBinder (..)
+  , GenericBinderIndex
+  , PreparedFunctionDomainKind (..)
+  )
 import DatraOrdinal
   ( finiteOrdinal
   , naturalAtOrdinal
@@ -84,10 +89,14 @@ import Evaluation.Error
   , OverloadFailure (..)
   )
 import Evaluation.Identifier
-  ( binderNameAdmitsSupplied
+  ( DeclarationSlotView (..)
+  , binderNameAdmitsSupplied
   , binderNameTypeValue
-  , identifierFixedNames
-  , requiredSlotBinding
+  , declarationSlotView
+  , makeNamedSlotBinding
+  , namedSlotAssignedValue
+  , namedSlotTypeValue
+  , requiredNamedSlotBinding
   )
 import Evaluation.Map
   ( concatenateValues
@@ -97,8 +106,7 @@ import Evaluation.Map
   , makeFlatAtlasMapPreservingSingleton
   )
 import Evaluation.Specification
-  ( assignIdentifierValues
-  , contextuallySpecifyValues
+  ( contextuallySpecifyValues
   , specifyValues
   )
 import Evaluation.Specification.ArgumentativeMap qualified as ArgumentativeMap
@@ -120,20 +128,23 @@ data GenericArgumentBinder = GenericArgumentBinder
   }
 
 genericArgumentBinder
-  :: GenericBinder BinderName
-  -> Bool
+  :: PreparedFunctionDomainKind
+  -> GenericBinder NamedSlotBinding
   -> GenericArgumentBinder
-genericArgumentBinder binder optional = GenericArgumentBinder
+genericArgumentBinder domainKind binder = GenericArgumentBinder
   (genericBinderPosition binder)
   mode
-  name
+  (namedSlotBinder named)
   where
-    name = genericBinderNames binder
-    mode
-      | optional = PositionalGeneric
-      | otherwise = case binderNamePrivacy name of
-          PrivateName -> InferredPrivateGeneric
-          PublicName -> RequiredNamedGeneric
+    named = genericBinderNames binder
+    mode = foldNamedSlotBinding
+      (\_ -> case domainKind of
+        PreparedArgumentFunctionDomain -> InferredPrivateGeneric
+        _ -> PositionalGeneric)
+      (\_ requirement -> case (domainKind, requirement) of
+        (PreparedArgumentFunctionDomain, RequiredSlotName) -> RequiredNamedGeneric
+        _ -> PositionalGeneric)
+      named
 
 genericIdentifierType :: GenericArgumentBinder -> InterpretedValue -> InterpretedValue
 genericIdentifierType = binderNameTypeValue . genericArgumentBinderName
@@ -192,6 +203,12 @@ slotOrdinaryBinding slot = case slotKind slot of
   DependentCaptureSlot binding -> Just binding
   GenericSlot _ -> Nothing
 
+slotBinder :: Slot -> Maybe BinderName
+slotBinder slot = case slotKind slot of
+  GenericSlot binder -> Just (genericArgumentBinderName binder)
+  OrdinarySlot binding _ _ -> slotBindingName binding
+  DependentCaptureSlot binding -> slotBindingName binding
+
 slotName :: Slot -> Maybe BinderName
 slotName slot = slotOrdinaryBinding slot >>= slotBindingName
 
@@ -209,16 +226,17 @@ slotDefault slot = case slotKind slot of
     | otherwise -> Nothing
 
 slotAcceptsNamedCall :: Slot -> Bool
-slotAcceptsNamedCall slot = case slotOrdinaryBinding slot of
-  Just (PublicSlot {}) -> True
-  Just _ -> False
-  Nothing -> True
+slotAcceptsNamedCall slot = case slotKind slot of
+  GenericSlot binder -> not (genericArgumentBinderIsInferred binder)
+  OrdinarySlot (NamedSlot (PublicNamedSlot {})) _ _ -> True
+  DependentCaptureSlot (NamedSlot (PublicNamedSlot {})) -> True
+  _ -> False
 
 slotAcceptsPositionalCall :: Slot -> Bool
 slotAcceptsPositionalCall slot = case slotKind slot of
   GenericSlot binder -> genericArgumentBinderAllowsPositional binder
   _ -> case slotOrdinaryBinding slot of
-    Just (PublicSlot _ RequiredSlotName) -> False
+    Just (NamedSlot (PublicNamedSlot _ RequiredSlotName)) -> False
     _ -> True
 
 slotRequiresNamedIdentifier :: Slot -> Bool
@@ -239,7 +257,7 @@ slotIsInferred slot = case slotKind slot of
 
 slotIsPrivatePositional :: Slot -> Bool
 slotIsPrivatePositional slot = case slotOrdinaryBinding slot of
-  Just (PrivateSlot _) -> True
+  Just (NamedSlot (PrivateNamedSlot _)) -> True
   _ -> False
 
 -- 'Nothing' records an explicit positional @*@.  Keeping it distinct from an
@@ -468,9 +486,43 @@ slotsAcceptName slots name = any accepts slots
 
 slotAcceptsName :: NonEmptyStringLang -> Slot -> Bool
 slotAcceptsName name slot =
-  case slotGenericBinder slot of
-    Just binder -> binderNameAdmitsSupplied (genericArgumentBinderName binder) name
-    Nothing -> maybe False (`binderNameAdmitsSupplied` name) (slotName slot)
+  maybe False (`binderNameAdmitsSupplied` name) (slotBinder slot)
+
+-- | Split a dependent-sum package row into its generic witness prefix and the
+-- remaining dependent fibre using the schema's own compiled generic slots and
+-- named-then-positional routing rules.
+splitGenericPrefix
+  :: ArgumentSchema
+  -> [InterpretedValue]
+  -> Maybe ([InterpretedValue], [InterpretedValue])
+splitGenericPrefix schema = select [] explicitGenericSlots
+  where
+    explicitGenericSlots =
+      [ slot
+      | slot <- templateSlots (normalizeArgumentSchema schema)
+      , isJust (slotGenericBinder slot)
+      , not (slotIsInferred slot)
+      ]
+
+    select selected [] remaining = Just (reverse selected, remaining)
+    select selected (slot : later) remaining = do
+      (witness, rest) <-
+        (if slotAcceptsNamedCall slot
+          then removeFirst
+            (maybe False (`slotAcceptsName` slot) . fst . suppliedValue)
+            remaining
+          else Nothing)
+        <|> (if slotAcceptsPositionalCall slot
+          then removeFirst (isNothing . fst . suppliedValue) remaining
+          else Nothing)
+      select (witness : selected) later rest
+
+    removeFirst _ [] = Nothing
+    removeFirst predicate (value : remaining)
+      | predicate value = Just (value, remaining)
+      | otherwise = do
+          (selected, rest) <- removeFirst predicate remaining
+          pure (selected, value : rest)
 
 matchSlot :: (NonEmptyStringLang -> Bool) -> Slot -> InterpretedValue -> Maybe InterpretedValue
 matchSlot acceptsName slot input = do
@@ -482,8 +534,8 @@ matchSlot acceptsName slot input = do
         _ -> suppliedName
   case (slotOrdinaryBinding slot, inputName) of
     (Just UnnamedSlot, _) -> pure ()
-    (Just (PrivateSlot _), Just _) -> Nothing
-    (Just (PrivateSlot _), Nothing) -> pure ()
+    (Just (NamedSlot (PrivateNamedSlot _)), Just _) -> Nothing
+    (Just (NamedSlot (PrivateNamedSlot _)), Nothing) -> pure ()
     (_, Just actual)
       | slotAcceptsName actual slot
       , not (slotRequiresNamedIdentifier slot) || suppliedAsNamedIdentifier input -> pure ()
@@ -525,14 +577,12 @@ suppliedValue value =
         _ -> ordinary
     _ -> ordinary
   where
-    ordinary =
-      case optionalNamedParts value of
-        Just (sourceNames, _, _, Just supplied) -> (Just sourceNames, supplied)
-        _ ->
-          case namedParts value of
-            Just (sourceNames, _, annotation, supplied) ->
-              (Just sourceNames, maybe annotation id supplied)
-            Nothing -> (Nothing, value)
+    ordinary = case declarationSlotView value of
+      Just slot ->
+        ( Just (binderNameLanguage (namedSlotBinder (declSlotBinding slot)))
+        , maybe (declSlotBody slot) id (declSlotAssigned slot)
+        )
+      Nothing -> (Nothing, value)
 
 -- | Observe the routing name and underlying value of one supplied argument.
 -- Existential packaging uses the same name erasure as ordinary application
@@ -543,13 +593,7 @@ suppliedArgumentValue
 suppliedArgumentValue = suppliedValue
 
 suppliedAsNamedIdentifier :: InterpretedValue -> Bool
-suppliedAsNamedIdentifier value =
-  case interpretedSpecification value of
-    Just (AssignmentSpecification _) -> True
-    _ -> case interpretedSemanticResult value of
-      CanonicalAssignment {} -> True
-      CanonicalDependentArgumentType {} -> True
-      _ -> False
+suppliedAsNamedIdentifier = isJust . declarationSlotView
 
 makeSlot :: ParameterSlotIndex -> SlotKind -> InterpretedValue -> Slot
 makeSlot index kind annotation = Slot index kind annotation []
@@ -607,20 +651,13 @@ nextSlotIndex = state (\next -> (next, nextSlot next))
 extractSlotFromValue
   :: InterpretedValue
   -> Maybe (SlotBinding, InterpretedValue, Maybe InterpretedValue)
-extractSlotFromValue current =
-  case optionalNamedParts current of
-    Just (_, targetBinder, annotation, defaultValue)
-      | PublicName <- binderNamePrivacy targetBinder ->
-          Just (PublicSlot targetBinder OptionalSlotName
-            , inheritScopeProtection current annotation
-            , defaultValue)
-    _ ->
-      case namedParts current of
-        Just (_, targetBinder, annotation, defaultValue) ->
-          Just (requiredSlotBinding (Just targetBinder)
-            , inheritScopeProtection current annotation
-            , defaultValue)
-        Nothing -> Nothing
+extractSlotFromValue current = do
+  slot <- declarationSlotView current
+  pure
+    ( NamedSlot (declSlotBinding slot)
+    , inheritScopeProtection current (declSlotBody slot)
+    , declSlotAssigned slot
+    )
 
 namedSlotFromValue :: InterpretedValue -> Maybe (State ParameterSlotIndex ArgumentSchema)
 namedSlotFromValue current = do
@@ -712,7 +749,7 @@ argumentSchemaOrdinarySlots schema =
   ]
 
 prepareDependentSlot
-  :: Maybe (IdentifierExpression Expression)
+  :: Maybe Expression
   -> SlotBinding
   -> InterpretedValue
   -> PreparedDependentSlot
@@ -729,10 +766,7 @@ slotBindingDomain
   -> Either InterpretingError InterpretedValue
 slotBindingDomain binding annotation = case binding of
   UnnamedSlot -> Right annotation
-  PrivateSlot binder -> Right (binderNameTypeValue binder annotation)
-  PublicSlot binder RequiredSlotName -> Right (binderNameTypeValue binder annotation)
-  PublicSlot binder OptionalSlotName ->
-    makeEitherValue (binderNameTypeValue binder annotation) annotation
+  NamedSlot named -> Right (namedSlotTypeValue named annotation)
 
 -- | Single authority computing the expected value type of a syntax-rewrite
 -- capture hole: private slots accept bare/positional values of the target.
@@ -740,7 +774,7 @@ preparedDependentSlotExpectedType
   :: PreparedDependentSlot
   -> Either InterpretingError InterpretedValue
 preparedDependentSlotExpectedType slot = case preparedDependentSlotBinding slot of
-  PrivateSlot _ -> Right (preparedDependentSlotTarget slot)
+  NamedSlot (PrivateNamedSlot _) -> Right (preparedDependentSlotTarget slot)
   binding -> slotBindingDomain binding (preparedDependentSlotTarget slot)
 
 preparedDependentSlotArgumentSchema
@@ -856,6 +890,21 @@ argumentSchemaBindings :: ArgumentSchema -> [(BinderName, InterpretedValue)]
 argumentSchemaBindings schema =
   [(name, slotAnnotation slot) | slot <- templateSlots schema, Just name <- [slotName slot]]
 
+slotKindDomain
+  :: SlotKind
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+slotKindDomain kind annotation = case kind of
+  OrdinarySlot binding _ _ -> slotBindingDomain binding annotation
+  DependentCaptureSlot binding -> slotBindingDomain binding annotation
+  GenericSlot binder ->
+    let req = if genericArgumentBinderAllowsPositional binder
+          then OptionalSlotName
+          else RequiredSlotName
+    in case makeNamedSlotBinding (genericArgumentBinderName binder) req of
+        Right named -> Right (namedSlotTypeValue named annotation)
+        Left _ -> Right (genericIdentifierType binder annotation)
+
 argumentSchemaDomain
   :: ArgumentSchema
   -> Either InterpretingError InterpretedValue
@@ -863,28 +912,13 @@ argumentSchemaDomain schema =
   case projectedGenericInferenceParts (normalizeArgumentSchema schema) of
     Just (genericSlots, _, ProjectedArgumentSchema target) -> do
       prefix <- makeFlatAtlasMapPreservingSingleton
-        <$> traverse genericSlotDomain genericSlots
+        <$> traverse (\slot -> slotKindDomain (slotKind slot) (slotAnnotation slot)) genericSlots
       concatenateValues prefix target
     _ -> ordinary schema
   where
-    genericSlotDomain slot =
-      case slotGenericBinder slot of
-        Just binder -> do
-          let named = genericIdentifierType binder (slotAnnotation slot)
-          if genericArgumentBinderAllowsPositional binder
-            then makeEitherValue named (slotAnnotation slot)
-            else pure named
-        Nothing -> Left (OverloadError OverloadNoMatch)
     ordinary current =
       case current of
-        ArgumentSlotSchema _ kind annotation -> case kind of
-          OrdinarySlot binding _ _ -> slotBindingDomain binding annotation
-          DependentCaptureSlot binding -> slotBindingDomain binding annotation
-          GenericSlot binder -> do
-            let named = genericIdentifierType binder annotation
-            if genericArgumentBinderAllowsPositional binder
-              then makeEitherValue named annotation
-              else pure named
+        ArgumentSlotSchema _ kind annotation -> slotKindDomain kind annotation
         GenericEvidenceArgumentSchema _ child -> argumentSchemaDomain child
         OrderedArgumentSchema cardinality children ->
           makeAtlasMap cardinality <$> traverse argumentSchemaDomain children
@@ -949,7 +983,7 @@ projectedBodyDomain :: InterpretedValue -> InterpretedValue
 projectedBodyDomain target =
   case dependentSumView target >>= evaluatedDependentSumAccess of
     Just project ->
-      withDependentSumAccess
+      mapDependentSumAccess
         (fmap (argumentSchemaBodyDomain . argumentSchemaFromValue) . project)
         target
     Nothing -> maybe
@@ -1026,7 +1060,7 @@ projectedPositionalDomain :: InterpretedValue -> InterpretedValue
 projectedPositionalDomain target =
   case dependentSumView target >>= evaluatedDependentSumAccess of
     Just project ->
-      withDependentSumAccess
+      mapDependentSumAccess
         (\insertion -> project insertion >>= eraseNames)
         target
     Nothing -> case exactValueForm target of
@@ -1041,8 +1075,8 @@ projectedPositionalDomain target =
   where
     eraseNames value =
       case exactValueForm value of
-        Just (DependentArgumentTypeForm identifier) ->
-          eraseNames (evaluatedIdentifierUnderlying identifier)
+        Just (DependentDeclarationValueForm decl) ->
+          eraseNames (declarationEffectivePayload decl)
         Just (EitherForm alternatives) ->
           traverse eraseNames
             [ evaluatedEitherLeft alternatives
@@ -1434,42 +1468,6 @@ argumentSchemaValidationArgument schema prepared =
       pure (makeFlatAtlasMapPreservingSingleton (prefix <> suffix))
     _ -> Right prepared
 
-optionalNamedParts
-  :: InterpretedValue
-  -> Maybe (NonEmptyStringLang, BinderName, InterpretedValue, Maybe InterpretedValue)
-optionalNamedParts value = do
-  alternatives <-
-    case exactValueForm value of
-      Just (EitherForm eitherValue) -> Just eitherValue
-      _ -> Nothing
-  parts@(_, _, annotation, _) <-
-    namedParts (evaluatedEitherLeft alternatives)
-  if valuesProveEqual annotation (evaluatedEitherRight alternatives)
-    then Just parts
-    else Nothing
-
-namedParts
-  :: InterpretedValue
-  -> Maybe (NonEmptyStringLang, BinderName, InterpretedValue, Maybe InterpretedValue)
-namedParts value =
-  case valueView value of
-    SpecifiedValue (AssignmentSpecification specification) _ -> specificationParts specification
-    SpecifiedValue (DirectSpecification specification) _ -> specificationParts specification
-    SpecifiedValue (FederationSpecification {}) _ -> Nothing
-    ExactValue (DependentArgumentTypeForm identifier) -> do
-      names <- identifierFixedNames identifier
-      pure (names, makeBinderName names, evaluatedIdentifierUnderlying identifier, Nothing)
-    ExactValue _ -> Nothing
-  where
-    specificationParts specification = do
-      (_, targetBinder, annotation, _) <-
-        namedParts (evaluatedSpecificationTarget specification)
-      (sourceNames, _, supplied, _) <-
-        namedParts (evaluatedSpecificationSourceValue specification)
-      if binderNameAdmitsSupplied targetBinder sourceNames
-        then Just (sourceNames, targetBinder, annotation, Just supplied)
-        else Nothing
-
 completeSlot
   :: Replacements
   -> Slot
@@ -1531,14 +1529,16 @@ buildGenericSlot
   -> Maybe InterpretedValue
   -> Either InterpretingError InterpretedValue
 buildGenericSlot binder annotation supplied = do
-  present <- case supplied of
-    Nothing -> Right (genericIdentifierType binder annotation)
+  let req = if genericArgumentBinderAllowsPositional binder
+        then OptionalSlotName
+        else RequiredSlotName
+      named = either (const (requiredNamedSlotBinding (genericArgumentBinderName binder))) id
+        (makeNamedSlotBinding (genericArgumentBinderName binder) req)
+  case supplied of
+    Nothing -> Right (namedSlotTypeValue named annotation)
     Just value -> do
       _ <- specifyValues value annotation
-      Right (genericIdentifierType binder value)
-  if genericArgumentBinderAllowsPositional binder
-    then makeEitherValue present annotation
-    else Right present
+      Right (namedSlotTypeValue named value)
 
 buildSlot
   :: SlotBinding
@@ -1547,24 +1547,10 @@ buildSlot
   -> Either InterpretingError InterpretedValue
 buildSlot binding annotation supplied = case binding of
   UnnamedSlot -> Right (maybe annotation id supplied)
-  PrivateSlot name -> case supplied of
-    Nothing -> Right (binderNameTypeValue name annotation)
+  NamedSlot named -> case supplied of
+    Nothing -> Right (namedSlotTypeValue named annotation)
     Just value -> do
-      _ <- specifyValues value annotation
-      Right (binderNameTypeValue name value)
-  PublicSlot name requirement -> do
-    present <- case supplied of
-      Nothing -> Right (binderNameTypeValue name annotation)
-      Just value ->
-        case assignIdentifierValues (binderNameLanguage name) annotation value of
-          Right assigned -> Right assigned
-          Left _ -> do
-            -- Some non-total values (notably functions and AST adapters) are
-            -- valid members without carrying a total Atlas witness through an
-            -- identifier assignment. Preserve their name after validating the
-            -- same annotation used during matching.
-            _ <- specifyValues value annotation
-            Right (binderNameTypeValue name value)
-    case requirement of
-      OptionalSlotName -> makeEitherValue present annotation
-      RequiredSlotName -> Right present
+      specified <- specifyValues value annotation
+      if namedSlotIsPrivate named
+        then Right (namedSlotTypeValue named value)
+        else Right (namedSlotAssignedValue named annotation value specified)

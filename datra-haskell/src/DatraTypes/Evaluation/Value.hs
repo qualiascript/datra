@@ -1,3 +1,4 @@
+{-# LANGUAGE DeriveTraversable #-}
 {-# LANGUAGE GADTs #-}
 
 -- | Internal runtime representation shared by DatraTypes evaluation modules.
@@ -30,7 +31,14 @@ module Evaluation.Value
   , binderNameLanguage
   , binderNamePrivacy
   , SlotNameRequirement (..)
+  , NamedSlotBinding (..)
+  , namedSlotBinder
+  , namedSlotRequirement
+  , namedSlotIsOptional
+  , namedSlotIsPrivate
+  , foldNamedSlotBinding
   , SlotBinding (..)
+  , slotBindingNamed
   , slotBindingName
   , slotBindingIsOptional
   , slotBindingIsPrivate
@@ -58,20 +66,40 @@ module Evaluation.Value
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureExpression
+  , functionSignatureAttach
   , CompiledTemplateResult
   , NonEmptyStringLang
   , functionSyntaxEquivalent
   , makeFunctionValue
+  , makeFunctionSignatureValue
+  , makeCallableFunctionValue
+  , makeTemplateCallableValue
+  , attachPrimitiveBodyToSignature
   , makeRefinedFunctionValue
   , withFunctionSyntax
   , makePrimitiveFunctionBody
   , interpretedFunctionBody
+  , interpretedFunctionBodyValue
   , makeExpressionBlockValue
   , makeEvaluatedExpressionBlockValue
-  , EvaluatedExpressionBlockClosure (..)
-  , EvaluatedExpressionBlockOrigin (..)
-  , EvaluatedExpressionBlock (..)
+  , EvaluatedExpressionBlockClosure
+  , makeExpressionBlockClosure
+  , blockClosureSource
+  , blockClosureInputs
+  , blockClosureProviders
+  , BlockScopes (..)
+  , blockDeclarationsScope
+  , blockResultScope
+  , EvaluatedExpressionBlockOrigin
+  , makeExpressionBlockOrigin
+  , blockOriginScopes
+  , blockOriginDeclarations
+  , blockOriginResult
+  , EvaluatedExpressionBlock
+  , makeLiveExpressionBlock
   , makeClosedExpressionBlock
+  , foldEvaluatedExpressionBlock
+  , evaluatedExpressionBlockClosure
   , evaluatedExpressionBlockSource
   , evaluatedExpressionBlockInputs
   , evaluatedExpressionBlockProviders
@@ -88,8 +116,6 @@ module Evaluation.Value
   , rangePrimitiveTypeValue
   , rangeTypeValue
   , valuedRangeTypeValue
-  , functionSignature
-  , callableFunction
   , interpretedFunction
   , ExplicitOrigin (..)
   , EvaluatedExplicit (..)
@@ -100,11 +126,17 @@ module Evaluation.Value
   , EvaluatedIntegerRange (..)
   , EvaluatedValuedIntegerRange (..)
   , EvaluatedEither (..)
-  , DependentArgumentIdentity (..)
-  , identifierIdentitiesCompatible
-  , IdentifierNameRule (..)
-  , EvaluatedDependentArgumentType (..)
-  , evaluatedIdentifierIdentity
+  , DeclarationRule (..)
+  , DeclarationHeadRule
+  , DeclarationBodyRule
+  , DeclarationAssignment (..)
+  , EvaluatedDependentDeclarationValue (..)
+  , declarationBodyValue
+  , declarationAssignedValue
+  , declarationEffectivePayload
+  , declarationHeadRequirement
+  , declarationIsOptional
+  , DeclarationMemberKind (..)
   , valuesProveEqual
   , decideValueEquality
   , canonicalResultsProveEqual
@@ -148,7 +180,6 @@ module Evaluation.Value
   , DeclarationNameEvidence (..)
   , clearDeclarationCanonicalEvidence
   , EvaluatedDependentDeclarationImplementation (..)
-  , EvaluatedDependentDeclaration
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
   , LazyMember (..)
@@ -160,7 +191,6 @@ module Evaluation.Value
   , makeDependentDeclarationBranchValue
   , dependentDeclarationBranchApplication
   , withDependentDeclarationFamily
-  , privatePrefixByte
   , InterpretedAtlasMapFederationPrimitive (..)
   , InterpretedAtlasMapFederation
   , IntegerLimit (..)
@@ -183,7 +213,6 @@ module Evaluation.Value
   , ScopeHandoff (..)
   , ContextualTarget (..)
   , ContextualChain
-  , DependentDeclarationImplementation (..)
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
@@ -222,7 +251,7 @@ module Evaluation.Value
   , lazyOrderContract
   , makeListDependentSumValue
   , makeStreamDependentSumValue
-  , attachExistentialDependentSum
+  , makeExistentialDependentSum
   , dependentSumView
   , dependentSumElementType
   , hasDependentArgumentFamily
@@ -231,8 +260,7 @@ module Evaluation.Value
   , CoalizedMapView (..)
   , withCoalizedMapView
   , interpretedCoalizedMapView
-  , withDependentSumAccess
-  , withDependentSumReservationTarget
+  , mapDependentSumAccess
   , makeLazyMapValue
   , makeCheckedLazyMapValue
   , valueView
@@ -259,18 +287,17 @@ module Evaluation.Value
   , requireNonSingletonTypeAnnotation
   , interpretedCanonicalResult
   , interpretedSemanticResult
-  , withInterpretedSemantics
+  , isNothingValue
+  , makeOptionalPresentValue
+  , unwrapOptionalPresentPair
+  , justUnderlying
+  , optionalUnderlying
   , withCanonicalValueWitness
   , interpretedValueKind
   , interpretedStringTemplate
   , interpretedDependentDeclarationFamily
   , interpretedExplicitOrdinal
-  , interpretedSpecificationSourceValue
-  , interpretedSpecificationValues
-  , interpretedAssignmentValues
   , interpretedSpecificationTargetEvidence
-  , interpretedFederationSpecificationBranches
-  , interpretedFederationSpecificationSourceValue
   , interpretedInteger
   , interpretedFormulationLevel
   , interpretedRangeDescription
@@ -304,21 +331,25 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, isNothing, mapMaybe)
 import DatraLanguage.AST
-  ( DeclarationModifier
+  ( BranchIndex
+  , DeclarationModifier
   , DependentDeclaration
   , Expression
-  , IdentifierExpression
   , SimpleIdentifierString (..)
   , normalizeExpression
   )
+import DatraLanguage.ConcreteSyntax (privateIdentifierPrefixByte)
 import DatraTypes.EvaluationIdentity
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.FunctionType (GenericBinderIndex)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraLanguage.ContextualRole (ContextualRole)
-import DatraLanguage.Identifier (privateIdentifierPrefixCharacter)
+import DatraLanguage.DependentDeclaration
+  ( BlockDeclarationModifiers
+  , BlockEntry
+  , blockModifiersToList
+  )
 import DatraLanguage.SlotIndex (SlotIndex, slotOffset, zipExact)
-import DatraTypes.Strings.Internal.Byte (DatraByte, datraByteFromChar)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
   , StringLang
@@ -436,22 +467,63 @@ data EvaluatedEither = EvaluatedEither
   , evaluatedEitherRight :: InterpretedValue
   }
 
-data IdentifierNameRule
-  = FixedIdentifierNames NonEmptyStringLang
-  | SourceIdentifierNames (Maybe Expression)
-      (InterpretedValue -> Either InterpretingError InterpretedValue)
-
-data EvaluatedDependentArgumentType = EvaluatedDependentArgumentType
-  { evaluatedIdentifierNameRule :: IdentifierNameRule
-  , evaluatedIdentifierName :: InterpretedValue
-  , evaluatedIdentifierUnderlying :: InterpretedValue
+-- | Unified rule for a standalone declaration's head or body.
+-- 'ruleDependence' is 'Nothing' whenever the rule is constant (either it does
+-- not reference @it@, or its counterpart is a total value). When open and
+-- @it@-dependent over a non-total counterpart, 'ruleDependence' holds an
+-- 'EvaluatedExpressionBlock' value (reusing 'ExpressionBlockSemantics' /
+-- 'UnresolvedExpressionBlockSemantics') and 'ruleInstantiate' evaluates at a
+-- supplied counterpart witness.
+data DeclarationRule val arg res = DeclarationRule
+  { ruleValue       :: !val
+  , ruleDependence  :: !(Maybe InterpretedValue)
+  , ruleInstantiate :: !(arg -> Either InterpretingError res)
   }
 
-evaluatedIdentifierIdentity :: EvaluatedDependentArgumentType -> DependentArgumentIdentity
-evaluatedIdentifierIdentity identifier = case evaluatedIdentifierNameRule identifier of
-  FixedIdentifierNames names -> FixedIdentifierNameIdentity names
-  SourceIdentifierNames identity _ ->
-    maybe OpaqueIdentifierNameIdentity SourceIdentifierNameIdentity identity
+type DeclarationHeadRule =
+  DeclarationRule (Maybe NamedSlotBinding) InterpretedValue (Maybe NamedSlotBinding)
+
+type DeclarationBodyRule =
+  DeclarationRule InterpretedValue InterpretedValue InterpretedValue
+
+-- | Validated assignment payload retained on @a : T := v@ / @a? : T := v@.
+data DeclarationAssignment = DeclarationAssignment
+  { assignedRawValue :: !InterpretedValue
+  , assignedSpecifiedValue :: !InterpretedValue
+  }
+
+-- | Dedicated opaque runtime value for all standalone dependent declarations
+-- (@a : T@, @a? : T@, @a := v@, @a? := v@, @a : T := v@, @a? : T := v@).
+data EvaluatedDependentDeclarationValue = EvaluatedDependentDeclarationValue
+  { evaluatedDeclHead :: !DeclarationHeadRule
+  , evaluatedDeclBody :: !DeclarationBodyRule
+  , evaluatedDeclAssignment :: !(Maybe DeclarationAssignment)
+  , evaluatedDeclNameValue :: !InterpretedValue
+  }
+
+declarationBodyValue :: EvaluatedDependentDeclarationValue -> InterpretedValue
+declarationBodyValue = ruleValue . evaluatedDeclBody
+
+declarationAssignedValue :: EvaluatedDependentDeclarationValue -> Maybe InterpretedValue
+declarationAssignedValue = fmap assignedRawValue . evaluatedDeclAssignment
+
+declarationEffectivePayload :: EvaluatedDependentDeclarationValue -> InterpretedValue
+declarationEffectivePayload decl =
+  maybe (declarationBodyValue decl) id (declarationAssignedValue decl)
+
+declarationHeadRequirement :: EvaluatedDependentDeclarationValue -> SlotNameRequirement
+declarationHeadRequirement decl =
+  maybe RequiredSlotName namedSlotRequirement (ruleValue (evaluatedDeclHead decl))
+
+declarationIsOptional :: EvaluatedDependentDeclarationValue -> Bool
+declarationIsOptional = (== OptionalSlotName) . declarationHeadRequirement
+
+-- | Whether a declaration specification matched a fixed single-literal target
+-- (delegating projections to the underlying member) or selected one name from
+-- a multi-name / @it@-dependent head (projecting @[selectedName, underlying]@).
+data DeclarationMemberKind
+  = FixedNameDeclarationMember
+  | SelectedNameDeclarationMember
 
 valuesProveEqual :: InterpretedValue -> InterpretedValue -> Bool
 valuesProveEqual left right =
@@ -507,8 +579,8 @@ data EvaluatedAtlasMapFederationMember
   | EvaluatedArgumentativeMapMember
       InterpretedValue
       EvaluatedAtlasMapFederationMember
-  | EvaluatedDependentArgumentTypeMember
-      (Maybe EvaluatedAtlasMapFederationMember)
+  | EvaluatedDependentDeclarationMember
+      !DeclarationMemberKind
       EvaluatedAtlasMapFederationMember
   | EvaluatedDependentSumMember InterpretedValue
   | EvaluatedCanonicalTypeMember CanonicalResult
@@ -545,9 +617,6 @@ data BinderName = BinderName
   }
   deriving (Show)
 
-privatePrefixByte :: Maybe DatraByte
-privatePrefixByte = datraByteFromChar privateIdentifierPrefixCharacter
-
 -- | Construct an opaque 'BinderName', precomputing its structural privacy once
 -- via universal underscore-prefix inclusion.
 makeBinderName :: NonEmptyStringLang -> BinderName
@@ -555,38 +624,63 @@ makeBinderName lang =
   BinderName
     { binderNameLanguage = lang
     , binderNamePrivacy =
-        if maybe False (`nonEmptyLangStartsWithByte` lang) privatePrefixByte
+        if nonEmptyLangStartsWithByte privateIdentifierPrefixByte lang
           then PrivateName
           else PublicName
     }
 
-data SlotNameRequirement
-  = RequiredSlotName
-  | OptionalSlotName
-  deriving (Eq, Show)
+-- | Opaque validated named slot binding. Enforces that private names can
+-- never be optional at construction time ('makeNamedSlotBinding').
+data NamedSlotBinding
+  = PrivateNamedSlot !BinderName
+  | PublicNamedSlot !BinderName !SlotNameRequirement
+  deriving (Show)
+
+namedSlotBinder :: NamedSlotBinding -> BinderName
+namedSlotBinder (PrivateNamedSlot binder) = binder
+namedSlotBinder (PublicNamedSlot binder _) = binder
+
+namedSlotRequirement :: NamedSlotBinding -> SlotNameRequirement
+namedSlotRequirement (PrivateNamedSlot _) = RequiredSlotName
+namedSlotRequirement (PublicNamedSlot _ req) = req
+
+namedSlotIsOptional :: NamedSlotBinding -> Bool
+namedSlotIsOptional (PublicNamedSlot _ OptionalSlotName) = True
+namedSlotIsOptional _ = False
+
+namedSlotIsPrivate :: NamedSlotBinding -> Bool
+namedSlotIsPrivate (PrivateNamedSlot _) = True
+namedSlotIsPrivate _ = False
+
+foldNamedSlotBinding
+  :: (BinderName -> a)
+  -> (BinderName -> SlotNameRequirement -> a)
+  -> NamedSlotBinding
+  -> a
+foldNamedSlotBinding onPrivate onPublic binding = case binding of
+  PrivateNamedSlot binder -> onPrivate binder
+  PublicNamedSlot binder req -> onPublic binder req
 
 -- | Single semantic authority for how a parameter or declaration capture slot
 -- binds its name. Illegal combinations (optional unnamed or optional private
 -- slots) are unrepresentable by construction.
 data SlotBinding
   = UnnamedSlot
-  | PrivateSlot !BinderName
-  | PublicSlot !BinderName !SlotNameRequirement
+  | NamedSlot !NamedSlotBinding
   deriving (Show)
 
+slotBindingNamed :: SlotBinding -> Maybe NamedSlotBinding
+slotBindingNamed UnnamedSlot = Nothing
+slotBindingNamed (NamedSlot named) = Just named
+
 slotBindingName :: SlotBinding -> Maybe BinderName
-slotBindingName binding = case binding of
-  UnnamedSlot -> Nothing
-  PrivateSlot name -> Just name
-  PublicSlot name _ -> Just name
+slotBindingName = fmap namedSlotBinder . slotBindingNamed
 
 slotBindingIsOptional :: SlotBinding -> Bool
-slotBindingIsOptional (PublicSlot _ OptionalSlotName) = True
-slotBindingIsOptional _ = False
+slotBindingIsOptional = maybe False namedSlotIsOptional . slotBindingNamed
 
 slotBindingIsPrivate :: SlotBinding -> Bool
-slotBindingIsPrivate (PrivateSlot _) = True
-slotBindingIsPrivate _ = False
+slotBindingIsPrivate = maybe False namedSlotIsPrivate . slotBindingNamed
 
 data ParameterSlotTag
 
@@ -709,6 +803,87 @@ functionSignatureExpression fn = case functionKind fn of
   CallableFunction {} -> Nothing
   PrimitiveFunctionBody {} -> Nothing
 
+functionSignatureAttach
+  :: EvaluatedFunction
+  -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
+functionSignatureAttach fn = case functionKind fn of
+  FunctionSignature _ attach -> attach
+  _ -> Nothing
+
+-- | Role-specific smart constructors for opaque 'EvaluatedFunction' values.
+makeFunctionSignatureValue
+  :: InterpretedValue
+  -> InterpretedValue
+  -> (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
+  -> Expression
+  -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+makeFunctionSignatureValue domain codomain prepare written attachBlock =
+  makeFunctionValue (EvaluatedFunction domain codomain Nothing (Just prepare)
+    (FunctionSignature written attachBlock) Nothing Nothing)
+
+makeCallableFunctionValue
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Maybe (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
+  -> FunctionBodyIdentity
+  -> [ScopedDependentDeclaration]
+  -> FunctionInvoker
+  -> Bool
+  -> Maybe EvaluatedDependentSum
+  -> Maybe (Either InterpretingError FunctionInverseProof)
+  -> InterpretedValue
+makeCallableFunctionValue domain codomain prepare bodyId inputs invoke validates depSum inv =
+  makeFunctionValue (EvaluatedFunction domain codomain Nothing prepare
+    (CallableFunction bodyId inputs invoke validates) depSum inv)
+
+makeTemplateCallableValue
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Maybe (CompiledTemplateResult InterpretedValue)
+  -> Maybe (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
+  -> Maybe Expression
+  -> FunctionInvoker
+  -> Maybe (Either InterpretingError FunctionInverseProof)
+  -> InterpretedValue
+makeTemplateCallableValue domain codomain syntax prepare written invoke inv =
+  makeFunctionValue (EvaluatedFunction domain codomain syntax prepare
+    (DeclarationTemplateCallable written invoke) Nothing inv)
+
+-- | Attach a primitive function body to a function signature without exposing
+-- raw 'EvaluatedFunction' or 'FunctionKind' constructors outside 'DatraTypes'.
+attachPrimitiveBodyToSignature
+  :: EvaluatedFunction
+  -> InterpretedValue
+  -> Maybe InterpretedValue
+attachPrimitiveBodyToSignature sig bodyValue = do
+  FunctionSignature _ Nothing <- pure (functionKind sig)
+  body <- interpretedFunctionBody bodyValue
+  PrimitiveFunctionBody bodyId bodyInvoke <- pure (functionKind body)
+  let composedPrepare = case (functionPrepare sig, functionPrepare body) of
+        (Just prepSig, Just prepBody) -> Just $ \arg -> do
+          sigArg <- prepSig arg
+          bodyArg <- prepBody (functionPreparedArgument sigArg)
+          pure sigArg
+            { functionPreparedArgument = functionPreparedArgument bodyArg
+            , functionPreparedBindings =
+                functionPreparedBindings sigArg <> functionPreparedBindings bodyArg
+            }
+        (Just prepSig, Nothing) -> Just prepSig
+        (Nothing, prepBody) -> prepBody
+  pure $ makeFunctionValue EvaluatedFunction
+    { functionDomain = functionDomain sig
+    , functionCodomain = functionCodomain sig
+    , functionSyntax = functionSyntax sig
+    , functionPrepare = composedPrepare
+    , functionKind = CallableFunction bodyId [] bodyInvoke True
+    , functionDependentSum = maybe (functionDependentSum sig) Just (functionDependentSum body)
+    , functionInverse = interpretedFunctionInverse bodyValue
+    }
+
+interpretedFunctionBodyValue :: InterpretedValue -> Maybe InterpretedValue
+interpretedFunctionBodyValue = fmap makeFunctionValue . interpretedFunctionBody
+
 functionSyntaxEquivalent
   :: CompiledTemplateResult InterpretedValue
   -> CompiledTemplateResult InterpretedValue
@@ -733,23 +908,13 @@ functionSyntaxEquivalent left right =
 
 evaluatedInputSemantics
   :: ScopedDependentDeclaration
-  -> Maybe (Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)
-evaluatedInputSemantics scoped = do
-  let binding = scopedDeclarationBinding scoped
-  case dependentDeclarationBindingImplementation binding of
-    EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue value) ->
-      Just
-        ( Right (dependentDeclarationBindingHead binding)
-        , dependentDeclarationBindingModifiers binding
-        , interpretedSemantics value
-        )
-    BoundEvaluatedValue names value ->
-      Just
-        ( Left names
-        , dependentDeclarationBindingModifiers binding
-        , interpretedSemantics value
-        )
-    _ -> Nothing
+  -> Maybe (Either NonEmptyStringLang Expression, [DeclarationModifier], ValueSemantics)
+evaluatedInputSemantics scoped = case scopedDeclarationBinding scoped of
+  EvaluatedDeclarationBinding headExpr mods (InterpretedDependentDeclarationValue value) ->
+    Just (Right headExpr, blockModifiersToList mods, interpretedSemantics value)
+  BoundParameterBinding _ binder value ->
+    Just (Left (binderNameLanguage binder), [], interpretedSemantics value)
+  _ -> Nothing
 
 makeFunctionValue :: EvaluatedFunction -> InterpretedValue
 makeFunctionValue function = result
@@ -853,8 +1018,8 @@ interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
 interpretedFunctionBody value = case valueSourceForm value of
   FunctionForm function
     | PrimitiveFunctionBody {} <- functionKind function -> Just function
-  DependentArgumentTypeForm identifier ->
-    interpretedFunctionBody (evaluatedIdentifierUnderlying identifier)
+  DependentDeclarationValueForm decl ->
+    interpretedFunctionBody (declarationEffectivePayload decl)
   _ -> Nothing
 
 makeExpressionBlockValue :: ExpressionBlock -> InterpretedValue
@@ -869,23 +1034,61 @@ data EvaluatedExpressionBlockClosure = EvaluatedExpressionBlockClosure
   , blockClosureProviders :: [OpenedDeclarationProvider]
   }
 
+makeExpressionBlockClosure
+  :: ExpressionBlock
+  -> [ScopedDependentDeclaration]
+  -> [OpenedDeclarationProvider]
+  -> EvaluatedExpressionBlockClosure
+makeExpressionBlockClosure = EvaluatedExpressionBlockClosure
+
+-- | Whether a block's declarations and result expression share one lexical
+-- home or come from distinct scopes (e.g. a syntax macro combining module
+-- declarations with a caller's result expression).
+data BlockScopes scope
+  = SharedBlockScope !scope
+  | SplitBlockScopes !scope !scope
+  deriving (Eq, Show, Functor, Foldable, Traversable)
+
+blockDeclarationsScope :: BlockScopes scope -> scope
+blockDeclarationsScope (SharedBlockScope scope) = scope
+blockDeclarationsScope (SplitBlockScopes declarationsScope _) = declarationsScope
+
+blockResultScope :: BlockScopes scope -> scope
+blockResultScope (SharedBlockScope scope) = scope
+blockResultScope (SplitBlockScopes _ resultScope) = resultScope
+
 -- | Live lexical origin of a @do ... yield ...@ block. Retained so that
 -- execution and function-body attachment preserve exact declaration
 -- occurrences, nested scope layers, and lazy capture-schema evaluation without
 -- eagerly forcing structural closure collection.
 data EvaluatedExpressionBlockOrigin = EvaluatedExpressionBlockOrigin
-  { blockOriginDeclarationsScope :: Scope
-  , blockOriginResultScope :: Scope
-  , blockOriginDeclarations :: [DependentDeclaration Expression Expression]
-  , blockOriginYielded :: Expression
+  { blockOriginScopes :: !(BlockScopes Scope)
+  , blockOriginDeclarations :: [BlockEntry Expression]
+  , blockOriginResult :: Expression
   }
 
--- | Live expression block value combining a lazy structural closure with an
--- optional live lexical origin.
-data EvaluatedExpressionBlock = EvaluatedExpressionBlock
-  { evaluatedExpressionBlockClosure :: Maybe EvaluatedExpressionBlockClosure
-  , evaluatedExpressionBlockOrigin :: Maybe EvaluatedExpressionBlockOrigin
-  }
+makeExpressionBlockOrigin
+  :: BlockScopes Scope
+  -> [BlockEntry Expression]
+  -> Expression
+  -> EvaluatedExpressionBlockOrigin
+makeExpressionBlockOrigin = EvaluatedExpressionBlockOrigin
+
+-- | Opaque sum representation of an expression block: either a live block
+-- retaining its defining scopes (plus an optional lazy structural closure for
+-- equality) or a detached closed block for replay across serialization.
+-- An unbacked block with neither origin nor closure is unrepresentable.
+data EvaluatedExpressionBlock
+  = LiveExpressionBlock
+      !EvaluatedExpressionBlockOrigin
+      (Maybe EvaluatedExpressionBlockClosure)
+  | ClosedExpressionBlock !EvaluatedExpressionBlockClosure
+
+makeLiveExpressionBlock
+  :: EvaluatedExpressionBlockOrigin
+  -> Maybe EvaluatedExpressionBlockClosure
+  -> EvaluatedExpressionBlock
+makeLiveExpressionBlock = LiveExpressionBlock
 
 makeClosedExpressionBlock
   :: ExpressionBlock
@@ -893,9 +1096,23 @@ makeClosedExpressionBlock
   -> [OpenedDeclarationProvider]
   -> EvaluatedExpressionBlock
 makeClosedExpressionBlock source inputs providers =
-  EvaluatedExpressionBlock
-    (Just (EvaluatedExpressionBlockClosure source inputs providers))
-    Nothing
+  ClosedExpressionBlock (EvaluatedExpressionBlockClosure source inputs providers)
+
+foldEvaluatedExpressionBlock
+  :: (EvaluatedExpressionBlockOrigin -> a)
+  -> (EvaluatedExpressionBlockClosure -> a)
+  -> EvaluatedExpressionBlock
+  -> a
+foldEvaluatedExpressionBlock onLive onClosed block = case block of
+  LiveExpressionBlock origin _ -> onLive origin
+  ClosedExpressionBlock closure -> onClosed closure
+
+evaluatedExpressionBlockClosure
+  :: EvaluatedExpressionBlock
+  -> Maybe EvaluatedExpressionBlockClosure
+evaluatedExpressionBlockClosure block = case block of
+  LiveExpressionBlock _ closure -> closure
+  ClosedExpressionBlock closure -> Just closure
 
 evaluatedExpressionBlockSource :: EvaluatedExpressionBlock -> Maybe ExpressionBlock
 evaluatedExpressionBlockSource =
@@ -996,7 +1213,6 @@ makeSpecifiedValue spec form valueMap federation semantics = result
   where
     inhabitation = case spec of
       DirectSpecification _ -> UniqueInhabitant result
-      AssignmentSpecification _ -> UniqueInhabitant result
       FederationSpecification source _ _ -> interpretedValueInhabitation source
     result = InterpretedValue
       { interpretedStoredForm = form
@@ -1034,12 +1250,12 @@ expressionBlockTypeValue = makeOpenTypeValue
 interpretedExpressionBlock :: InterpretedValue -> Maybe EvaluatedExpressionBlock
 interpretedExpressionBlock value = case valueSourceForm value of
   ExpressionBlockForm block -> Just block
-  DependentArgumentTypeForm identifier ->
-    interpretedExpressionBlock (evaluatedIdentifierUnderlying identifier)
+  DependentDeclarationValueForm decl ->
+    interpretedExpressionBlock (declarationEffectivePayload decl)
   _ -> Nothing
 
 makeDeclarationExpressionValue
-  :: DependentDeclaration Expression Expression
+  :: DependentDeclaration Expression
   -> InterpretedValue
 makeDeclarationExpressionValue declaration =
   makeOpaqueSingletonValue
@@ -1054,11 +1270,11 @@ declarationExpressionTypeValue = makeOpenTypeValue
 
 interpretedDeclarationExpression
   :: InterpretedValue
-  -> Maybe (DependentDeclaration Expression Expression)
+  -> Maybe (DependentDeclaration Expression)
 interpretedDeclarationExpression value = case valueSourceForm value of
   DeclarationExpressionForm declaration -> Just declaration
-  DependentArgumentTypeForm identifier ->
-    interpretedDeclarationExpression (evaluatedIdentifierUnderlying identifier)
+  DependentDeclarationValueForm decl ->
+    interpretedDeclarationExpression (declarationEffectivePayload decl)
   _ -> Nothing
 
 makeDependentDeclarationBranchValue
@@ -1108,23 +1324,13 @@ interpretedFunction value = case exactValueForm value of
   Just (FunctionForm function) -> Just function
   _ -> Nothing
 
-callableFunction :: InterpretedValue -> Maybe EvaluatedFunction
-callableFunction value = case valueSourceForm value of
-  FunctionForm function -> Just function
-  DependentArgumentTypeForm identifier ->
-    callableFunction (evaluatedIdentifierUnderlying identifier)
-  _ -> Nothing
-
-functionSignature :: InterpretedValue -> Maybe (InterpretedValue, InterpretedValue)
-functionSignature value = (\function -> (functionDomain function, functionCodomain function)) <$> callableFunction value
-
 functionAlternatives :: InterpretedValue -> [EvaluatedFunction]
 functionAlternatives value = case valueSourceForm value of
   EitherForm alternatives ->
     functionAlternatives (evaluatedEitherLeft alternatives)
       <> functionAlternatives (evaluatedEitherRight alternatives)
-  DependentArgumentTypeForm identifier ->
-    functionAlternatives (evaluatedIdentifierUnderlying identifier)
+  DependentDeclarationValueForm decl ->
+    functionAlternatives (declarationEffectivePayload decl)
   FunctionForm function -> [function]
   _ -> []
 
@@ -1136,8 +1342,8 @@ isFunctionFamily value = case valueSourceForm value of
   EitherForm alternatives ->
     isFunctionFamily (evaluatedEitherLeft alternatives)
       && isFunctionFamily (evaluatedEitherRight alternatives)
-  DependentArgumentTypeForm identifier ->
-    isFunctionFamily (evaluatedIdentifierUnderlying identifier)
+  DependentDeclarationValueForm decl ->
+    isFunctionFamily (declarationEffectivePayload decl)
   FunctionForm _ -> True
   _ -> False
 
@@ -1164,13 +1370,14 @@ data ValueForm
   | FunctionForm EvaluatedFunction
   | ExpressionBlockForm EvaluatedExpressionBlock
   | ExpressionBlockTypeForm
-  | DeclarationExpressionForm (DependentDeclaration Expression Expression)
+  | DeclarationExpressionForm (DependentDeclaration Expression)
   | DeclarationExpressionTypeForm
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
   | IntegerLimitForm IntegerLimit
   | BooleanForm DatraBoolean
   | NothingForm
+  | OptionalPresentForm !InterpretedValue
   | FormulationForm SomeSuperEllipsis
   | RangeForm EvaluatedRange
   | NaturalRangeForm EvaluatedNaturalRange
@@ -1188,7 +1395,7 @@ data ValueForm
   | StringTemplateForm (CompiledStringTemplate InterpretedValue)
   | IdentifierExpressionForm NonEmptyDatraString
   | IdentifierFederationForm NonEmptyStringLang
-  | DependentArgumentTypeForm EvaluatedDependentArgumentType
+  | DependentDeclarationValueForm !EvaluatedDependentDeclarationValue
   | DependentSumForm EvaluatedDependentSum
   | CoalizationForm InterpretedValue
   | SequentialMapForm [InterpretedValue]
@@ -1201,19 +1408,16 @@ data ValueForm
 -- underlying source value's 'ValueForm'.
 data ValueSpecification
   = DirectSpecification !EvaluatedSpecification
-  | AssignmentSpecification !EvaluatedSpecification
   | FederationSpecification !InterpretedValue !InterpretedValue ![InterpretedValue]
 
 valueSpecificationTarget :: ValueSpecification -> InterpretedValue
 valueSpecificationTarget spec = case spec of
   DirectSpecification evaluated -> evaluatedSpecificationTarget evaluated
-  AssignmentSpecification evaluated -> evaluatedSpecificationTarget evaluated
   FederationSpecification _ target _ -> target
 
 valueSpecificationSourceValue :: ValueSpecification -> InterpretedValue
 valueSpecificationSourceValue spec = case spec of
   DirectSpecification evaluated -> evaluatedSpecificationSourceValue evaluated
-  AssignmentSpecification evaluated -> evaluatedSpecificationSourceValue evaluated
   FederationSpecification source _ _ -> source
 
 -- | Explicit top-level view forcing callers to distinguish unspecified values
@@ -1228,6 +1432,9 @@ data ValueView
 -- either capability are not renderable.
 data ValuePresentation
   = DeclarationPresentation SimpleIdentifierString
+  | IntegerPresentation !Integer
+  | NegatedPresentation !ValuePresentation
+  | FunctionTypePresentation !ValuePresentation !ValuePresentation
   | ASTPresentation Expression
   deriving (Eq, Show)
 
@@ -1256,7 +1463,7 @@ data NamedMember = NamedMember
 -- dependent-argument schema compiler. The target remains the semantic type;
 -- its positional domain is derived once and retained as evidence.
 data PreparedDependentSlot = PreparedDependentSlot
-  { preparedDependentSlotHead :: Maybe (IdentifierExpression Expression)
+  { preparedDependentSlotHead :: Maybe Expression
   , preparedDependentSlotBinding :: !SlotBinding
   , preparedDependentSlotTarget :: InterpretedValue
   , preparedDependentSlotPositionalDomain :: InterpretedValue
@@ -1290,7 +1497,7 @@ preparedDeclarationTemplate (ParameterizedDeclarationBranch _ template) =
 -- selected alternative ordinal (0-based in written order), its prepared
 -- branch, and the validated capture tuple in written slot order.
 data DeclarationSourceWitness = DeclarationSourceWitness
-  { sourceWitnessBranchOrdinal :: Natural
+  { sourceWitnessBranchOrdinal :: !BranchIndex
   , sourceWitnessBranch :: PreparedDependentDeclaration
   , sourceWitnessValues :: [InterpretedValue]
   }
@@ -1419,9 +1626,6 @@ data EvaluatedDependentDeclarationImplementation
   = InterpretedDependentDeclarationValue InterpretedValue
   | NativeDependentDeclarationHook NativeDeclarationHook
 
-type EvaluatedDependentDeclaration =
-  DependentDeclaration Expression EvaluatedDependentDeclarationImplementation
-
 -- | One declaration branch after its capture schemas have been evaluated.
 -- This is attached only to the callable produced for that branch. Complete
 -- declaration families remain a separate value capability.
@@ -1466,25 +1670,19 @@ data ContextualTarget
 -- | Non-empty enclosing chain of lazy contextual values (head = depth 0).
 type ContextualChain = NonEmpty (Either InterpretingError InterpretedValue)
 
--- | Source and evaluator-created declarations differ only in how their
--- selected implementation is materialized. A source declaration permanently
--- retains its expression; evaluation never overwrites it with a cached value.
-data DependentDeclarationImplementation
-  = SourceDependentDeclarationImplementation Expression
-  | EvaluatedDependentDeclarationImplementation
+-- | Normalized runtime binding carried by a scoped declaration.
+-- Eliminates raw modifier lists, value-less block bindings, non-@def@ type
+-- annotations, and synthetic head expressions on parameter/contextual bindings.
+data DependentDeclarationBinding
+  = SourceDeclarationBinding !(BlockEntry Expression)
+  | EvaluatedDeclarationBinding
+      Expression
+      (BlockDeclarationModifiers InterpretedValue)
       EvaluatedDependentDeclarationImplementation
-  | BoundEvaluatedValue NonEmptyStringLang InterpretedValue
-  | ContextualBinding ContextualRole ContextualTarget ContextualChain
-  | DeclarationCaptureParameter
-  | BoundDeclarationSyntax NonEmptyStringLang Scope Expression
-
--- | The head, modifiers, and implementation carried by a declaration.
-data DependentDeclarationBinding = DependentDeclarationBinding
-  { dependentDeclarationBindingHead :: IdentifierExpression Expression
-  , dependentDeclarationBindingModifiers :: [DeclarationModifier]
-  , dependentDeclarationBindingImplementation
-      :: DependentDeclarationImplementation
-  }
+  | BoundParameterBinding !(Maybe Expression) !BinderName !InterpretedValue
+  | BoundSyntaxBinding !(Maybe Expression) !BinderName !Scope !Expression
+  | ContextualDeclarationBinding !ContextualRole !ContextualTarget !ContextualChain
+  | CapturePlaceholderBinding !Expression
 
 data DeclarationOccurrenceTag
 
@@ -1621,7 +1819,7 @@ data InterpretedAtlasMapFederationPrimitive
   | IntegerRangeAtlasMapFederation EvaluatedIntegerRange
   | ValuedIntegerRangeAtlasMapFederation EvaluatedValuedIntegerRange
   | EitherAtlasMapFederation EvaluatedEither
-  | DependentArgumentTypeAtlasMapFederation EvaluatedDependentArgumentType
+  | DependentDeclarationAtlasMapFederation EvaluatedDependentDeclarationValue
 
 type InterpretedAtlasMapFederation =
   AtlasMapFederationExpression
@@ -1875,6 +2073,7 @@ formPublicContract form = case form of
   IntegerLimitForm _ -> DecisionProved ()
   BooleanForm _ -> DecisionProved ()
   NothingForm -> DecisionProved ()
+  OptionalPresentForm inner -> decideClosedPublicResultContract inner
   FormulationForm _ -> DecisionRefuted
   RangeForm _ -> DecisionProved ()
   NaturalRangeForm _ -> DecisionProved ()
@@ -1893,13 +2092,11 @@ formPublicContract form = case form of
   StringTemplateForm _ -> DecisionRefuted
   IdentifierExpressionForm _ -> DecisionProved ()
   IdentifierFederationForm _ -> DecisionProved ()
-  DependentArgumentTypeForm identifier ->
-    case evaluatedIdentifierIdentity identifier of
-      FixedIdentifierNameIdentity _ ->
-        decideClosedPublicResultContract (evaluatedIdentifierUnderlying identifier)
-      SourceIdentifierNameIdentity _ ->
-        decideClosedPublicResultContract (evaluatedIdentifierUnderlying identifier)
-      OpaqueIdentifierNameIdentity -> DecisionRefuted
+  DependentDeclarationValueForm decl ->
+    let depComparable rule = maybe True (\v -> valuesProveEqual v v) (ruleDependence rule)
+    in if depComparable (evaluatedDeclHead decl) && depComparable (evaluatedDeclBody decl)
+        then decideClosedPublicResultContract (declarationEffectivePayload decl)
+        else DecisionRefuted
   DependentSumForm dependent ->
     case evaluatedDependentSumStructure dependent of
       ListDependentSum elementType ->
@@ -1920,8 +2117,6 @@ formPublicContract form = case form of
 specificationPublicContract :: ValueSpecification -> Decision ()
 specificationPublicContract spec = case spec of
   DirectSpecification evaluated ->
-    decideClosedPublicResultContract (evaluatedSpecificationTarget evaluated)
-  AssignmentSpecification evaluated ->
     decideClosedPublicResultContract (evaluatedSpecificationTarget evaluated)
   FederationSpecification _ target branches ->
     decideClosedPublicResultContract target
@@ -2038,10 +2233,11 @@ makeDependentSumCollectionValue
   -> ValueSemantics
   -> InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
-makeDependentSumCollectionValue structure semantics staticTarget specify =
+makeDependentSumCollectionValue structure semantics staticTarget specify access =
   makeFederationMapValue
-    (DependentSumForm (EvaluatedDependentSum staticTarget specify Nothing Nothing structure))
+    (DependentSumForm (EvaluatedDependentSum staticTarget specify (Just access) Nothing structure))
     (interpretedInsertionCapability staticTarget)
     (interpretedMap staticTarget)
     (interpretedAtlasMapFederation staticTarget)
@@ -2054,6 +2250,7 @@ makeListDependentSumValue
   :: InterpretedValue
   -> InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
 makeListDependentSumValue elementType =
   makeDependentSumCollectionValue
@@ -2064,25 +2261,23 @@ makeStreamDependentSumValue
   :: InterpretedValue
   -> InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
 makeStreamDependentSumValue elementType =
   makeDependentSumCollectionValue
     (StreamDependentSum elementType)
     (StreamSemantics (interpretedSemantics elementType))
 
--- | Attach an existential dependent-sum capability directly to a function
--- value without wrapping it in a standalone 'DependentSumForm'.
-attachExistentialDependentSum
+-- | Construct an existential dependent-sum view directly for a generic
+-- function value (replacing post-hoc 'attachExistentialDependentSum' and
+-- 'withDependentSumReservationTarget' mutators).
+makeExistentialDependentSum
   :: InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
-  -> InterpretedValue
-  -> InterpretedValue
-attachExistentialDependentSum staticTarget specify =
-  updateFunctionForm $ \function -> function
-    { functionDependentSum = Just
-        (EvaluatedDependentSum
-          staticTarget specify Nothing Nothing ExistentialDependentSum)
-    }
+  -> Maybe InterpretedValue
+  -> EvaluatedDependentSum
+makeExistentialDependentSum staticTarget specify reservationTarget =
+  EvaluatedDependentSum staticTarget specify Nothing reservationTarget ExistentialDependentSum
 
 dependentSumView :: InterpretedValue -> Maybe EvaluatedDependentSum
 dependentSumView value =
@@ -2181,29 +2376,15 @@ attachCoalizedMapView projection value =
   where
     view = coalizedMapOrdinalValue projection
 
--- | Attach the exact access map of a dependent family.  The structural
--- target remains available for ordinary static reasoning, while projection
--- is delayed until a concrete insertion is supplied.
-withDependentSumAccess
+-- | Internal helper for 'Evaluation.Overload' transforming a projected
+-- dependent sum's access projection. Not exported from 'DatraTypes'.
+mapDependentSumAccess
   :: (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
-withDependentSumAccess access value =
+mapDependentSumAccess access value =
   mapDependentSumView
     (\dependent -> dependent { evaluatedDependentSumAccess = Just access })
-    value
-
--- | Retain a structural target that contains every identifier admitted by
--- the dependent family.  Nested projections use this for the named argument
--- pass before selecting one concrete fibre.
-withDependentSumReservationTarget
-  :: InterpretedValue
-  -> InterpretedValue
-  -> InterpretedValue
-withDependentSumReservationTarget target value =
-  mapDependentSumView
-    (\dependent -> dependent
-      { evaluatedDependentSumReservationTarget = Just target })
     value
 
 mapDependentSumView
@@ -2322,12 +2503,53 @@ coalizedMapResult value = do
 interpretedSemanticResult :: InterpretedValue -> CanonicalResult
 interpretedSemanticResult = canonicalResult . interpretedSemantics
 
-withInterpretedSemantics
-  :: ValueSemantics
+isNothingValue :: InterpretedValue -> Bool
+isNothingValue value = case exactValueForm value of
+  Just NothingForm -> True
+  _ -> False
+
+-- | Construct the present branch of an optional federation (@T?@) directly
+-- with 'OptionalPresentForm' and 'OptionalPresentSemantics'.
+makeOptionalPresentValue :: InterpretedValue -> InterpretedValue
+makeOptionalPresentValue value = value
+  { interpretedStoredForm = OptionalPresentForm value
+  , interpretedSemantics = OptionalPresentSemantics (interpretedSemantics value)
+  , interpretedStructuralPublicContract = decideClosedPublicResultContract value
+  }
+
+-- | Single authority for unwrapping 'OptionalPresentForm' across membership,
+-- subfederation, and disjointness. Returns @Just Nothing@ when @NothingForm@
+-- meets @OptionalPresentForm@ (provably disjoint / refuted),
+-- @Just (Just (l', r'))@ when either side unwraps an 'OptionalPresentForm', or
+-- @Nothing@ when neither side is 'OptionalPresentForm'.
+unwrapOptionalPresentPair
+  :: InterpretedValue
   -> InterpretedValue
-  -> InterpretedValue
-withInterpretedSemantics semantics value = value
-  { interpretedSemantics = semantics }
+  -> Maybe (Maybe (InterpretedValue, InterpretedValue))
+unwrapOptionalPresentPair left right =
+  case (exactValueForm left, exactValueForm right) of
+    (Just (OptionalPresentForm l), Just (OptionalPresentForm r)) -> Just (Just (l, r))
+    (Just NothingForm, Just (OptionalPresentForm _)) -> Just Nothing
+    (Just (OptionalPresentForm _), Just NothingForm) -> Just Nothing
+    (Just (OptionalPresentForm l), _) -> Just (Just (l, right))
+    (_, Just (OptionalPresentForm r)) -> Just (Just (left, r))
+    _ -> Nothing
+
+justUnderlying :: InterpretedValue -> Maybe InterpretedValue
+justUnderlying value = case valueView value of
+  ExactValue (OptionalPresentForm inner) -> Just inner
+  SpecifiedValue spec _ -> do
+    _ <- justUnderlying (valueSpecificationTarget spec)
+    Just (valueSpecificationSourceValue spec)
+  _ -> Nothing
+
+optionalUnderlying :: InterpretedValue -> Maybe InterpretedValue
+optionalUnderlying value = case exactValueForm value of
+  Just (EitherForm alternatives)
+    | Just NothingForm <- exactValueForm (evaluatedEitherLeft alternatives) ->
+        let present = evaluatedEitherRight alternatives
+        in Just (maybe present id (justUnderlying present))
+  _ -> Nothing
 
 withIntegerRangeDescription
   :: IntegerRangeDescription
@@ -2374,6 +2596,7 @@ interpretedValueKind value
     IntegerLimitForm _ -> IntegerValueKind
     BooleanForm _ -> BooleanValueKind
     NothingForm -> MapValueKind
+    OptionalPresentForm inner -> interpretedValueKind inner
     FormulationForm _ -> FormulationValueKind
     RangeForm _ -> RangeValueKind
     NaturalRangeForm _ -> RangeValueKind
@@ -2389,7 +2612,7 @@ interpretedValueKind value
     StringTemplateForm _ -> AsciiStringValueKind
     IdentifierExpressionForm _ -> IdentifierExpressionValueKind
     IdentifierFederationForm _ -> IdentifierExpressionValueKind
-    DependentArgumentTypeForm _ -> DependentArgumentTypeValueKind
+    DependentDeclarationValueForm _ -> DependentArgumentTypeValueKind
     DependentSumForm _ -> MapValueKind
     CoalizationForm _ -> MapValueKind
     SequentialMapForm _ -> MapValueKind
@@ -2403,53 +2626,6 @@ interpretedExplicitOrdinal
 interpretedExplicitOrdinal value =
   case exactValueForm value of
     Just (ExplicitForm explicitValue) -> Just (explicitOrdinal explicitValue)
-    _ -> Nothing
-
-interpretedSpecificationSourceValue
-  :: InterpretedValue
-  -> Maybe InterpretedValue
-interpretedSpecificationSourceValue value =
-  case interpretedSpecification value of
-    Just (DirectSpecification specification) ->
-      Just (evaluatedSpecificationSourceValue specification)
-    _ -> Nothing
-
-interpretedSpecificationValues
-  :: InterpretedValue
-  -> Maybe (InterpretedValue, InterpretedValue)
-interpretedSpecificationValues value =
-  case interpretedSpecification value of
-    Just (DirectSpecification specification) -> Just
-      ( evaluatedSpecificationSourceValue specification
-      , evaluatedSpecificationTarget specification
-      )
-    _ -> Nothing
-
-interpretedAssignmentValues
-  :: InterpretedValue
-  -> Maybe (InterpretedValue, InterpretedValue)
-interpretedAssignmentValues value =
-  case interpretedSpecification value of
-    Just (AssignmentSpecification specification) -> Just
-      ( evaluatedSpecificationSourceValue specification
-      , evaluatedSpecificationTarget specification
-      )
-    _ -> Nothing
-
-interpretedFederationSpecificationBranches
-  :: InterpretedValue
-  -> Maybe [InterpretedValue]
-interpretedFederationSpecificationBranches value =
-  case interpretedSpecification value of
-    Just (FederationSpecification _ _ branches) -> Just branches
-    _ -> Nothing
-
-interpretedFederationSpecificationSourceValue
-  :: InterpretedValue
-  -> Maybe InterpretedValue
-interpretedFederationSpecificationSourceValue value =
-  case interpretedSpecification value of
-    Just (FederationSpecification source _ _) -> Just source
     _ -> Nothing
 
 interpretedInteger :: InterpretedValue -> Maybe Integer

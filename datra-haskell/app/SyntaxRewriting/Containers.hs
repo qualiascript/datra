@@ -1,41 +1,69 @@
--- | AST-specific container specifications for the domain-agnostic rewrite stack.
+{-# LANGUAGE DeriveTraversable #-}
+{-# LANGUAGE GADTs #-}
+
+-- | AST-specific, shape-preserving container specifications for the
+-- domain-agnostic rewrite stack.
 --
--- Sole owner of Datra AST container classification (sequences/blocks,
--- named-binding-propagating maps/signatures, @MaybeThen@, declaration capture
--- scoping, plain AST nodes), publication visibility rules, line-splicing
--- policies, and container speculation hooks.
+-- Sole owner of Datra AST container classification (variable-length spliceable
+-- sequences/blocks, typed 'DependentDeclaration' containers with bidirectional
+-- @ContextualIt@ waking, 'Identity' syntax-group unwrapping, 'MaybeThenSlots',
+-- and single-pass 'RewriteHoles' AST containers), publication visibility rules,
+-- line-splicing policies, and container speculation hooks.
 module SyntaxRewriting.Containers
   ( ExpressionContainerPlan (..)
   , classifyExpressionContainer
-  , lineSequenceContainer
+  , continuationSequenceContainer
   , finalizeOrdinaryShape
   ) where
 
 import Control.Monad (guard)
-import Control.Monad.Trans.State.Strict (evalState, state)
 import Data.Foldable (toList)
-import Data.IntMap.Strict qualified as IntMap
-import Data.Maybe (listToMaybe)
+import Data.Functor.Identity (Identity (..))
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (fromMaybe, listToMaybe, maybeToList)
 import Data.Sequence ((><))
 import Data.Sequence qualified as Seq
+import Data.Traversable (mapAccumL)
 import DatraLanguage.AST
   ( DependentDeclaration
+  , DependentDeclarationBody (..)
   , Expression (..)
-  , dependentDeclarationIsLet
+  , dependentDeclarationBody
+  , dependentDeclarationHead
   , expansionFrom
-  , rewriteChildren
   , sequenceFrom
-  , traverseRewriteChildren
+  , traverseDependentDeclaration
+  )
+import DatraLanguage.ContextualDeclaration
+  ( ContextualRole (ContextualIt)
+  , contextualSurfaceName
+  )
+import DatraLanguage.AST.Surface
+  ( isGroupedSyntax
+  , lowerSurfaceReverseInfix
+  , openSyntaxGroup
+  , openTerminatedSequence
+  , terminatedSequence
+  , unresolvedSequenceItems
   )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
-import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
-import DatraTypes (rootEvaluationIdentity)
-import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration (..))
-import Evaluation.Scope (isolatedScopeAt, sourceDependentDeclarationBinding)
+import DatraLanguage.SlotIndex (indexTraversable)
+import DatraTypes
+  ( BinderName
+  , EvaluationIdentity
+  , InterpretedValue
+  , InterpretingError (UnknownIdentifier)
+  )
+import DatraTypes.Evaluation (SyntaxEvaluator, observeSyntaxExpression)
+import DatraTypes.Scope (DeclarationOccurrence, Scope, scopedDeclarationOccurrence)
+import Evaluation.Scope (provisionalScopedDeclaration)
+import Evaluation.Scope.Contextual (extendContextualScopeWithDeclarations)
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , enterDependentDeclarationScope
   , frameLayerScopeAt
+  , publicationIsLet
   , tieFrameDeclarations
   )
 import SyntaxRewriting.Admission
@@ -70,14 +98,18 @@ import SyntaxRewriting.Stack.Types
   , HeldCandidateStage (..)
   , LineSplicePolicy (..)
   , ParentFrame
+  , ReadySlot (..)
+  , RewriteHoles (HoleDone)
   , RewriteTree (..)
   , SingleChildFrame (CaptureFrame)
+  , SlotCell (..)
   , SlotDeferredWork (..)
   , SlotPublication (..)
-  , SlotScopePlan
   , SlotSpliceability (..)
   , SuspendedLeafKind (..)
   , SuspendedNode (..)
+  , collectRewriteHoles
+  , fillRewriteHoles
   )
 import SyntaxRewriting.Types
   ( CandidateRejection
@@ -89,60 +121,89 @@ import SyntaxRewriting.Types
   , SelectedCandidate (..)
   , extendNamedBindings
   , outcomeDeclarationEffects
+  , outcomeDeclarationsWith
   , outcomePublishedDeclarations
   , publishedDeclarationEffects
   )
 
-data SequenceKind
-  = SeqAtlasMap
-  | SeqMapSequence
+data MaybeThenSlots a = MaybeThenSlots !a !a
+  deriving (Functor, Foldable, Traversable)
 
-data ExpressionContainerPlan
-  = LeafExpression Expression
-  | ScopedContainer Expression Expression
-  | SpliceableContainer ContainerSpec Expression [(SlotSpliceability, Expression)]
-  | MultiSlotContainer ContainerSpec [(SlotSpliceability, Expression)]
+data ExpressionContainerPlan where
+  LeafExpression :: Expression -> ExpressionContainerPlan
+  ScopedContainer :: Expression -> Expression -> ExpressionContainerPlan
+  SpliceableContainer
+    :: ContainerSpec []
+    -> Expression
+    -> [(SlotSpliceability, Expression)]
+    -> ExpressionContainerPlan
+  MultiSlotContainer
+    :: Traversable f
+    => ContainerSpec f
+    -> f (SlotSpliceability, Expression)
+    -> ExpressionContainerPlan
 
 sequenceEntrySpliceability :: Expression -> SlotSpliceability
-sequenceEntrySpliceability SyntaxBoundary {} = SlotOpaque
-sequenceEntrySpliceability _ = SlotSpliceable
+sequenceEntrySpliceability expr
+  | isGroupedSyntax expr = SlotOpaque
+  | otherwise = SlotSpliceable
 
 sequenceSlotEntry :: Expression -> (SlotSpliceability, Expression)
 sequenceSlotEntry expr = (sequenceEntrySpliceability expr, expr)
 
-sequenceEmptyExpression :: SequenceKind -> Expression
-sequenceEmptyExpression SeqAtlasMap = AtlasMap []
-sequenceEmptyExpression SeqMapSequence = MapSequence []
-
-lineSequenceContainer
+continuationSequenceContainer
   :: OutcomeSelection
   -> [Expression]
-  -> (ContainerSpec, [(SlotSpliceability, Expression)])
-lineSequenceContainer selection entries =
-  (sequenceContainerSpec SeqMapSequence selection, map sequenceSlotEntry entries)
+  -> (ContainerSpec [], [(SlotSpliceability, Expression)])
+continuationSequenceContainer selection entries =
+  (sequenceContainerSpec SequenceOpen selection, map sequenceSlotEntry entries)
+
+data SequenceResultMode
+  = SequenceOpen
+  | SequenceTerminated
 
 classifyExpressionContainer :: Expression -> StackM ExpressionContainerPlan
+classifyExpressionContainer expr
+  | Just inner <- openSyntaxGroup expr =
+      pure (MultiSlotContainer (groupContainerSpec inner) (Identity (SlotOpaque, inner)))
+  | Just items <- openTerminatedSequence expr =
+      pure (SpliceableContainer
+        (sequenceContainerSpec SequenceTerminated NoSelection)
+        (AtlasMap [])
+        (map sequenceSlotEntry (NonEmpty.toList items)))
+  | Just items <- unresolvedSequenceItems expr =
+      pure (SpliceableContainer
+        (sequenceContainerSpec SequenceOpen NoSelection)
+        (AtlasMap [])
+        (map sequenceSlotEntry (NonEmpty.toList items)))
 classifyExpressionContainer expr = case expr of
   AtlasMap entries ->
     pure (SpliceableContainer
-      (sequenceContainerSpec SeqAtlasMap NoSelection)
-      (sequenceEmptyExpression SeqAtlasMap)
-      (map sequenceSlotEntry entries))
-  MapSequence entries ->
-    pure (SpliceableContainer
-      (sequenceContainerSpec SeqMapSequence NoSelection)
-      (sequenceEmptyExpression SeqMapSequence)
+      (sequenceContainerSpec SequenceOpen NoSelection)
+      (AtlasMap [])
       (map sequenceSlotEntry entries))
   ScopedExpression source body -> pure (ScopedContainer source body)
-  _ -> do
-    children <- childScopeTransforms expr
-    pure $ case children of
-      [] -> LeafExpression expr
-      _ ->
-        let spec
-              | expressionPropagatesNamedBindings expr = namedPropagatingContainerSpec expr
-              | otherwise = plainContainerSpec expr (map fst children)
-        in MultiSlotContainer spec [(SlotOpaque, child) | (_, child) <- children]
+  DeclarationExpression declaration -> do
+    eval <- askEvaluator
+    headId <- freshIdentity
+    rhsId <- freshIdentity
+    pure (MultiSlotContainer
+      (declarationContainerSpec eval headId rhsId declaration)
+      (fmap (SlotOpaque,) declaration))
+  MaybeThen left right -> do
+    bodyIdent <- freshIdentity
+    pure (MultiSlotContainer
+      (maybeThenContainerSpec expr bodyIdent)
+      (MaybeThenSlots (SlotOpaque, left) (SlotOpaque, right)))
+  _ ->
+    let holes = collectRewriteHoles expr
+    in pure $ case holes of
+         HoleDone _ -> LeafExpression expr
+         _ ->
+           let spec
+                 | expressionPropagatesNamedBindings expr = namedPropagatingContainerSpec expr
+                 | otherwise = plainContainerSpec expr
+           in MultiSlotContainer spec (fmap (SlotOpaque,) holes)
 
 expressionPropagatesNamedBindings :: Expression -> Bool
 expressionPropagatesNamedBindings expr = case expr of
@@ -152,133 +213,109 @@ expressionPropagatesNamedBindings expr = case expr of
   FunctionApplication {} -> True
   _ -> False
 
-childScopeTransforms :: Expression -> StackM [(Scope -> Scope, Expression)]
-childScopeTransforms expr = case expr of
-  DeclarationExpression declaration ->
-    let kids = rewriteChildren expr
-    in pure $ case reverse kids of
-      [] -> []
-      lastKid : initRev ->
-        map (id,) (reverse initRev)
-          <> [(bindDeclarationCaptureParameters declaration, lastKid)]
-  MapSpecification {}
-    | Just declaration <- dependentDeclaration expr
-    , firstKid : restKids <- rewriteChildren expr ->
-        pure ((bindDeclarationCaptureParameters declaration, firstKid) : map (id,) restKids)
-  MaybeThen left right -> do
-    bodyIdent <- freshIdentity
-    pure [(id, left), (enterDependentDeclarationScope bodyIdent, right)]
-  _ -> pure (map (id,) (rewriteChildren expr))
-
 -- ---------------------------------------------------------------------------
--- Sequence / block container specification
+-- Sequence / block container specification (variable-length, spliceable)
 -- ---------------------------------------------------------------------------
 
-sequenceContainerSpec :: SequenceKind -> OutcomeSelection -> ContainerSpec
-sequenceContainerSpec seqKind selection = ContainerSpec
+sequenceContainerSpec :: SequenceResultMode -> OutcomeSelection -> ContainerSpec []
+sequenceContainerSpec resultMode selection = ContainerSpec
   { containerAnalyzeSlots = analyzeSequenceSlots
   , containerSlotCanPublish = const True
   , containerSlotBindings = namedBindingsFor
   , containerProvisionalPublications = const []
-  , containerFinalize = finalizeSequence seqKind selection
+  , containerFinalize = finalizeSequence resultMode selection
   , containerSpeculation = Just sequenceSpeculation
-  , containerLineSplice = Just (LineSplicePolicy sequenceEntrySpliceability)
+  , containerLineSplice = Just (SequenceLineSplice sequenceEntrySpliceability)
   }
 
--- | Tie all ready publications in one pass and derive both the O(n)
--- 'SlotScopePlan' and the indexed 'SlotPublication' list from that single tie.
+-- | Tie all ready publications in one linear pass and derive both the per-slot
+-- scope list and the indexed 'SlotPublication' list from that single tie.
 analyzeSequenceSlots
   :: Scope
-  -> [ContainerSlot]
-  -> (SlotScopePlan, [(ContainerSlotIndex, SlotPublication)])
-analyzeSequenceSlots baseScope slots =
+  -> [SlotCell]
+  -> ([Scope], [(ContainerSlotIndex, SlotPublication)])
+analyzeSequenceSlots baseScope cells =
   let indexedPubs =
         [ (idx, pub)
-        | (idx, slot) <- indexedSlots slots
+        | (idx, CellVisited slot) <- toList (indexTraversable cells)
         , ReadyTree outcome _ <- [slotTree slot]
         , pub <- outcomePublishedDeclarations outcome
         ]
       tied = tieFrameDeclarations baseScope (map snd indexedPubs)
-      scopeMap = buildMap IntMap.empty [] tied Seq.empty (indexedSlots slots)
+      scopes = buildScopes [] tied Seq.empty cells
       publications =
         [ ( ownerIdx
           , SlotPublication
               { slotPublicationId = publicationOccurrence pub
               , slotPublicationBinding = scoped
               , slotPublicationVisibleTo =
-                  if dependentDeclarationIsLet (publicationDeclaration pub)
+                  if publicationIsLet pub
                     then (/= ownerIdx)
                     else (> ownerIdx)
               }
           )
         | ((ownerIdx, _), (pub, scoped)) <- zip indexedPubs tied
         ]
-  in (\idx -> IntMap.findWithDefault baseScope (slotOffset idx) scopeMap, publications)
+  in (scopes, publications)
   where
     consumeTied pubs seenRev remTied = foldl' step (seenRev, remTied) pubs
       where
         step (s, x : xs) _ = (x : s, xs)
         step pair _ = pair
 
-    buildMap acc _ _ _ [] = acc
-    buildMap acc seenRev remTied prefixBindings ((idx, slot) : rest) =
+    buildScopes _ _ _ [] = []
+    buildScopes seenRev remTied prefixBindings (cell : rest) =
       let slotScope = extendNamedBindings (toList prefixBindings)
             (frameLayerScopeAt baseScope seenRev remTied)
-          acc' = IntMap.insert (slotOffset idx) slotScope acc
-      in case slotTree slot of
-        ReadyTree outcome _ ->
-          let (seenRev', remTied') =
-                consumeTied (outcomePublishedDeclarations outcome) seenRev remTied
-              nextBindings = prefixBindings >< Seq.fromList (slotBindings slot)
-          in buildMap acc' seenRev' remTied' nextBindings rest
-        SuspendedTree _ ->
-          buildMap acc' seenRev remTied prefixBindings rest
+      in case cell of
+        CellVisited slot
+          | ReadyTree outcome _ <- slotTree slot ->
+              let (seenRev', remTied') =
+                    consumeTied (outcomePublishedDeclarations outcome) seenRev remTied
+                  nextBindings = prefixBindings >< Seq.fromList (slotBindings slot)
+              in slotScope : buildScopes seenRev' remTied' nextBindings rest
+        _ -> slotScope : buildScopes seenRev remTied prefixBindings rest
 
-collectSlotEffects :: [ContainerSlot] -> [RewriteDeclarationEffect]
-collectSlotEffects slots =
-  concat
-    [ outcomeDeclarationEffects (outcomeDeclarations outcome)
-    | slot <- slots
-    , ReadyTree outcome _ <- [slotTree slot]
-    ]
+collectSlotEffects :: [ReadySlot] -> [RewriteDeclarationEffect]
+collectSlotEffects = concatMap (outcomeDeclarationEffects . outcomeDeclarations . readySlotOutcome)
 
 finalizeSequence
-  :: SequenceKind
+  :: SequenceResultMode
   -> OutcomeSelection
   -> FinalizeMode
   -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
-  -> [ContainerSlot]
+  -> [ReadySlot]
   -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork])
-finalizeSequence seqKind selection mode baseScope _maybeOcc rejections allSlots = do
+finalizeSequence resultMode selection mode baseScope _maybeOcc rejections allSlots = do
   eval <- askEvaluator
   let allEffects = collectSlotEffects allSlots
-      expr = sequenceExpression seqKind allSlots
+      expr = sequenceExpression resultMode allSlots
   case mode of
     FinalizeNormal -> do
       liftEither (admitBlockEffects eval baseScope allEffects)
-      let decls = if null allEffects then NoDeclarations else AdmittedDeclarations allEffects
+      let decls = outcomeDeclarationsWith AdmittedDeclarations allEffects
       outcome <- liftEither (finalizeOrdinaryWith decls selection expr)
       pure (ReadyTree outcome rejections, [])
     FinalizeSpeculating -> do
-      let decls = if null allEffects then NoDeclarations else UnadmittedDeclarations allEffects
+      let decls = outcomeDeclarationsWith UnadmittedDeclarations allEffects
       outcome <- liftEither (finalizeOrdinaryWith decls selection expr)
-      let deferred = [(`DeferredSequenceAdmission` allEffects) | not (null allEffects)]
+      let deferred = maybe [] (\ne -> [(`DeferredSequenceAdmission` ne)]) (NonEmpty.nonEmpty allEffects)
       pure (ReadyTree outcome rejections, deferred)
     FinalizeSpeculatingDirectCapture -> do
-      let decls = if null allEffects then NoDeclarations else UnadmittedSequenceDeclarations allEffects
+      let decls = outcomeDeclarationsWith UnadmittedSequenceDeclarations allEffects
       outcome <- liftEither (finalizeOrdinaryWith decls selection expr)
       pure (ReadyTree outcome rejections, [])
 
-sequenceSpeculation :: ContainerSpeculation
-sequenceSpeculation = ContainerSpeculation
+sequenceSpeculation :: ContainerSpeculation []
+sequenceSpeculation = SequenceSpeculation
   { speculateProvisionalPublications = \synthOcc _ susp ->
       suspendedSlotPublications synthOcc susp
   , speculateRefreshSlot = refreshSequenceSlot
   , speculateAdmitDeferred = \eval rebasedScope work -> case work of
       DeferredCandidate _ selected -> admitCandidateBlockCaptures eval rebasedScope selected
-      DeferredSequenceAdmission _ effects -> admitBlockEffects eval rebasedScope effects
+      DeferredSequenceAdmission _ effects -> admitBlockEffects eval rebasedScope (NonEmpty.toList effects)
   }
 
 refreshSequenceSlot
@@ -317,20 +354,20 @@ refreshSlotDeclarations synthOcc outcome = do
   guard (not hasNewPublished)
   pure $ case newInvalid of
     [] -> outcome
-    _ -> outcome { outcomeDeclarations = UnadmittedDeclarations (newInvalid <> existingEffects) }
+    firstInvalid : restInvalid ->
+      outcome { outcomeDeclarations = UnadmittedDeclarations (firstInvalid :| (restInvalid <> existingEffects)) }
   where
     isInvalidModifiers DeclarationInvalidModifiers {} = True
     isInvalidModifiers _ = False
 
 provisionalPublicationFor
   :: DeclarationOccurrence
-  -> DependentDeclaration Expression Expression
-  -> SlotPublication
+  -> DependentDeclaration Expression
+  -> [SlotPublication]
 provisionalPublicationFor synthOcc decl =
-  let synthScoped = ScopedDependentDeclaration synthOcc
-        (isolatedScopeAt rootEvaluationIdentity)
-        (sourceDependentDeclarationBinding decl)
-  in SlotPublication synthOcc synthScoped (const True)
+  [ SlotPublication synthOcc synthScoped (const True)
+  | synthScoped <- maybeToList (provisionalScopedDeclaration synthOcc decl)
+  ]
 
 -- | Extract provisional publications from a suspended slot during sequence
 -- speculation without descending into nested blocks.
@@ -345,118 +382,199 @@ suspendedSlotPublications synthOcc susp = case susp of
               : map completedCaptureOutcome (toList (csCompleted (bctState blocked)))
           HoldingPreparedCandidate selected _ ->
             map completedCaptureOutcome (selectedCaptures selected)
-    in maybe [] (pure . provisionalPublicationFor synthOcc) $
+    in maybe [] (provisionalPublicationFor synthOcc) $
         listToMaybe [decl | out <- outcomes, Just decl <- [dependentDeclaration (outcomeExpression out)]]
   _ -> []
 
 -- ---------------------------------------------------------------------------
--- Plain & named-binding-propagating AST container specifications
+-- Typed DependentDeclaration container (bidirectional @ContextualIt@ waking)
 -- ---------------------------------------------------------------------------
 
-plainContainerSpec
-  :: Expression
-  -> [Scope -> Scope]
-  -> ContainerSpec
-plainContainerSpec origExpr childTransforms = ContainerSpec
-  { containerAnalyzeSlots = \baseScope _ ->
-      let scopeMap = IntMap.fromList
-            [(slotOffset idx, transform baseScope) | (idx, transform) <- indexedSlots childTransforms]
-      in (\idx -> IntMap.findWithDefault baseScope (slotOffset idx) scopeMap, [])
-  , containerSlotCanPublish = const False
-  , containerSlotBindings = \_ _ _ -> []
-  , containerProvisionalPublications = case dependentDeclaration origExpr of
-      Just decl -> \synthOcc -> [provisionalPublicationFor synthOcc decl]
-      Nothing -> const []
-  , containerFinalize = finalizePlain origExpr
-  , containerSpeculation = Nothing
-  , containerLineSplice = Nothing
-  }
+declarationRhsSlot :: DependentDeclaration a -> a
+declarationRhsSlot decl = case dependentDeclarationBody decl of
+  DeclaredType ann -> ann
+  DeclaredValue val -> val
+  DeclaredTypedValue _ val -> val
 
-namedPropagatingContainerSpec :: Expression -> ContainerSpec
-namedPropagatingContainerSpec origExpr = ContainerSpec
-  { containerAnalyzeSlots = \baseScope slots ->
-      let scopeMap = buildMap baseScope IntMap.empty Seq.empty (indexedSlots slots)
-      in (\idx -> IntMap.findWithDefault baseScope (slotOffset idx) scopeMap, [])
-  , containerSlotCanPublish = const False
-  , containerSlotBindings = namedBindingsFor
-  , containerProvisionalPublications = const []
-  , containerFinalize = finalizePlain origExpr
+declarationContainerSpec
+  :: SyntaxEvaluator
+  -> EvaluationIdentity
+  -> EvaluationIdentity
+  -> DependentDeclaration Expression
+  -> ContainerSpec DependentDeclaration
+declarationContainerSpec eval headId rhsId declaration = ContainerSpec
+  { containerAnalyzeSlots = analyzeDeclarationSlots eval headId rhsId (dependentDeclarationHead declaration)
+  , containerSlotCanPublish = \idx -> idx == headIdx || idx == rhsIdx
+  , containerSlotBindings = \_ _ _ -> []
+  , containerProvisionalPublications = \synthOcc -> provisionalPublicationFor synthOcc declaration
+  , containerFinalize = \_ -> finalizeNonPublishing
+      (DeclarationExpression declaration)
+      (DeclarationExpression . fmap readySlotExpr)
   , containerSpeculation = Nothing
   , containerLineSplice = Nothing
   }
   where
-    buildMap _ acc _ [] = acc
-    buildMap baseScope acc prefixBindings ((idx, slot) : rest) =
-      let slotScope = extendNamedBindings (toList prefixBindings) baseScope
-          acc' = IntMap.insert (slotOffset idx) slotScope acc
-          nextBindings = case slotTree slot of
-            ReadyTree {} -> prefixBindings >< Seq.fromList (slotBindings slot)
-            SuspendedTree _ -> prefixBindings
-      in buildMap baseScope acc' nextBindings rest
+    indexed = indexTraversable declaration
+    headIdx = fst (dependentDeclarationHead indexed)
+    rhsIdx = fst (declarationRhsSlot indexed)
 
-finalizePlain
+analyzeDeclarationSlots
+  :: SyntaxEvaluator
+  -> EvaluationIdentity
+  -> EvaluationIdentity
+  -> Expression
+  -> Scope
+  -> DependentDeclaration SlotCell
+  -> (DependentDeclaration Scope, [(ContainerSlotIndex, SlotPublication)])
+analyzeDeclarationSlots eval headId rhsId origHead baseScope declCells =
+  (scopes, publications)
+  where
+    indexed = indexTraversable declCells
+    (headIdx, headCell) = dependentDeclarationHead indexed
+    (rhsIdx, rhsCell) = declarationRhsSlot indexed
+
+    readyCellExpr (CellVisited (ContainerSlot _ (ReadyTree outcome _) _ _)) =
+      Just (outcomeExpression outcome)
+    readyCellExpr _ = Nothing
+
+    headReady = readyCellExpr headCell
+    rhsReady = readyCellExpr rhsCell
+    pendingIt = Left (UnknownIdentifier (contextualSurfaceName ContextualIt))
+
+    headVal = maybe pendingIt (observeSyntaxExpression eval headScope) headReady
+    rhsVal = maybe pendingIt (observeSyntaxExpression eval rhsScope) rhsReady
+
+    (headScope, headItDecls) = extendContextualScopeWithDeclarations ContextualIt rhsVal
+      (enterDependentDeclarationScope headId baseScope)
+    (rhsItScope, rhsItDecls) = extendContextualScopeWithDeclarations ContextualIt headVal
+      (enterDependentDeclarationScope rhsId baseScope)
+    rhsScope = bindDeclarationCaptureParameters (fromMaybe origHead headReady) rhsItScope
+
+    scopes = runIdentity $ traverseDependentDeclaration
+      (const (Identity headScope))
+      (const (Identity rhsScope))
+      (const (Identity rhsScope))
+      declCells
+
+    publications =
+      [ (headIdx, SlotPublication (scopedDeclarationOccurrence s) s (/= headIdx))
+      | Just _ <- [headReady]
+      , s <- rhsItDecls
+      ]
+      <> [ (rhsIdx, SlotPublication (scopedDeclarationOccurrence s) s (== headIdx))
+         | Just _ <- [rhsReady]
+         , s <- headItDecls
+         ]
+
+-- ---------------------------------------------------------------------------
+-- Fixed-shape non-publishing AST containers (zero rebuilding)
+-- ---------------------------------------------------------------------------
+
+nonPublishingContainerSpec
+  :: (Scope -> f SlotCell -> f Scope)
+  -> (SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, InterpretedValue)])
+  -> Maybe (DependentDeclaration Expression)
+  -> (Scope -> Maybe DeclarationOccurrence -> [CandidateRejection] -> f ReadySlot -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork]))
+  -> ContainerSpec f
+nonPublishingContainerSpec analyzeScopes slotBindings maybeDecl finalize = ContainerSpec
+  { containerAnalyzeSlots = \baseScope cells -> (analyzeScopes baseScope cells, [])
+  , containerSlotCanPublish = const False
+  , containerSlotBindings = slotBindings
+  , containerProvisionalPublications = maybe (const []) (\decl synthOcc -> provisionalPublicationFor synthOcc decl) maybeDecl
+  , containerFinalize = \_ -> finalize
+  , containerSpeculation = Nothing
+  , containerLineSplice = Nothing
+  }
+
+finalizeNonPublishing
   :: Expression
-  -> FinalizeMode
+  -> (f ReadySlot -> Expression)
   -> Scope
   -> Maybe DeclarationOccurrence
   -> [CandidateRejection]
-  -> [ContainerSlot]
+  -> f ReadySlot
   -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork])
-finalizePlain origExpr _ baseScope maybeOcc rejections allSlots = do
+finalizeNonPublishing effectOrigExpr buildExpr baseScope maybeOcc rejections allSlots = do
   eval <- askEvaluator
-  raw <- liftEither (finalizeOrdinary (plainContainerExpression origExpr allSlots))
+  raw <- liftEither (finalizeOrdinary (buildExpr allSlots))
   occ <- maybe freshOccurrence pure maybeOcc
-  let (finalOutcome, finalRejections) = finalizeNodeEffects eval baseScope origExpr occ raw rejections
+  let (finalOutcome, finalRejections) = finalizeNodeEffects eval baseScope effectOrigExpr occ raw rejections
   pure (ReadyTree finalOutcome finalRejections, [])
 
+-- | Boundary-opening 1-slot container for explicit parenthesized grouping
+-- @(inner)@. Opens the surface group on descent and returns the already-
+-- finalized interior without re-wrapping, ensuring zero 'SyntaxGroup' nodes
+-- survive into evaluation.
+groupContainerSpec :: Expression -> ContainerSpec Identity
+groupContainerSpec innerOrig =
+  nonPublishingContainerSpec
+    (\baseScope _ -> Identity baseScope)
+    (\_ _ _ -> [])
+    (dependentDeclaration innerOrig)
+    (finalizeNonPublishing innerOrig (unwrapGroup . readySlotExpr . runIdentity))
+  where
+    unwrapGroup expr = case openTerminatedSequence expr of
+      Just items -> sequenceFrom AtlasMap (NonEmpty.toList items)
+      Nothing -> expr
+
+maybeThenContainerSpec :: Expression -> EvaluationIdentity -> ContainerSpec MaybeThenSlots
+maybeThenContainerSpec origExpr bodyIdent =
+  nonPublishingContainerSpec
+    (\baseScope _ -> MaybeThenSlots baseScope (enterDependentDeclarationScope bodyIdent baseScope))
+    (\_ _ _ -> [])
+    Nothing
+    (finalizeNonPublishing origExpr (\(MaybeThenSlots l r) -> MaybeThen (readySlotExpr l) (readySlotExpr r)))
+
+plainContainerSpec :: Expression -> ContainerSpec (RewriteHoles Expression)
+plainContainerSpec origExpr =
+  nonPublishingContainerSpec
+    (\baseScope cells -> fmap (const baseScope) cells)
+    (\_ _ _ -> [])
+    (dependentDeclaration origExpr)
+    (finalizeNonPublishing origExpr (finalizeOrdinaryShape . fillRewriteHoles . fmap readySlotExpr))
+
+namedPropagatingContainerSpec :: Expression -> ContainerSpec (RewriteHoles Expression)
+namedPropagatingContainerSpec origExpr =
+  nonPublishingContainerSpec
+    (\baseScope cells -> snd (mapAccumL (step baseScope) Seq.empty cells))
+    namedBindingsFor
+    Nothing
+    (finalizeNonPublishing origExpr (finalizeOrdinaryShape . fillRewriteHoles . fmap readySlotExpr))
+  where
+    step baseScope prefixBindings cell =
+      let slotScope = extendNamedBindings (toList prefixBindings) baseScope
+          nextBindings = case cell of
+            CellVisited slot | ReadyTree {} <- slotTree slot ->
+              prefixBindings >< Seq.fromList (slotBindings slot)
+            _ -> prefixBindings
+      in (nextBindings, slotScope)
+
 -- ---------------------------------------------------------------------------
--- Pure structural container reconstruction
+-- Pure structural container extraction
 -- ---------------------------------------------------------------------------
 
-sequenceExpression :: SequenceKind -> [ContainerSlot] -> Expression
-sequenceExpression seqKind allSlots =
+readySlotExpr :: ReadySlot -> Expression
+readySlotExpr = outcomeExpression . readySlotOutcome
+
+sequenceExpression :: SequenceResultMode -> [ReadySlot] -> Expression
+sequenceExpression resultMode allSlots =
   let members = concatMap finalizedSequenceExpressions allSlots
-  in case seqKind of
-    SeqAtlasMap -> sequenceFrom AtlasMap members
-    SeqMapSequence -> sequenceFrom MapSequence members
-
-plainContainerExpression :: Expression -> [ContainerSlot] -> Expression
-plainContainerExpression origExpr allSlots =
-  let childExprs = [outcomeExpression outcome | ContainerSlot _ (ReadyTree outcome _) _ _ <- allSlots]
-  in finalizeOrdinaryShape (rebuildRewriteChildren origExpr childExprs)
+  in case resultMode of
+    SequenceOpen -> sequenceFrom AtlasMap members
+    SequenceTerminated -> maybe (AtlasMap []) terminatedSequence (NonEmpty.nonEmpty members)
 
 flattenSequenceExpression :: Expression -> [Expression]
 flattenSequenceExpression (AtlasMap inner) = inner
-flattenSequenceExpression (MapSequence inner) = inner
 flattenSequenceExpression other = [other]
 
-finalizedSequenceExpressions :: ContainerSlot -> [Expression]
-finalizedSequenceExpressions (ContainerSlot spliceability (ReadyTree outcome _) _ _) =
+finalizedSequenceExpressions :: ReadySlot -> [Expression]
+finalizedSequenceExpressions (ReadySlot spliceability outcome) =
   case spliceability of
     SlotOpaque -> [outcomeExpression outcome]
     SlotSpliceable -> flattenSequenceExpression (outcomeExpression outcome)
-finalizedSequenceExpressions _ = []
-
-rebuildRewriteChildren :: Expression -> [Expression] -> Expression
-rebuildRewriteChildren parent children =
-  evalState (traverseRewriteChildren nextChild parent) children
-  where
-    nextChild fallback = state $ \remaining -> case remaining of
-      child : rest -> (preserveSequenceGrouping fallback child, rest)
-      [] -> (fallback, [])
-    preserveSequenceGrouping SyntaxBoundary {} child = case parent of
-      ArgumentativeMap {} -> SyntaxBoundary child
-      _ -> child
-    preserveSequenceGrouping _ child = child
 
 finalizeOrdinaryShape :: Expression -> Expression
-finalizeOrdinaryShape expressionValue = case expressionValue of
-  SyntaxBoundary child -> child
-  AtlasMap members -> sequenceFrom AtlasMap (concatMap sequenceMembers members)
-  MapSequence members -> sequenceFrom MapSequence (concatMap sequenceMembers members)
-  ArgumentativeMap members -> ArgumentativeMap (concatMap sequenceMembers members)
+finalizeOrdinaryShape expressionValue = case lowerSurfaceReverseInfix expressionValue of
+  AtlasMap members -> sequenceFrom AtlasMap members
   MapExpansion left right -> expansionFrom left right
-  _ -> expressionValue
-  where
-    sequenceMembers (SyntaxBoundary child) = [child]
-    sequenceMembers member = flattenSequenceExpression member
+  lowered -> lowered

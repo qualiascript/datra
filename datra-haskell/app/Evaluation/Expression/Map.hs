@@ -30,6 +30,5 @@ expressionPageCount :: Expression -> InterpretedValue -> AtlasPageCount
 expressionPageCount expressionValue value =
   case expressionValue of
     AtlasMap _ -> nestAtlasPages (interpretedMapPageCount (interpretedMap value))
-    MapSequence _ -> nestAtlasPages (interpretedMapPageCount (interpretedMap value))
     MapExpansion _ _ -> nestAtlasPages (interpretedMapPageCount (interpretedMap value))
     _ -> flatAtlasPages

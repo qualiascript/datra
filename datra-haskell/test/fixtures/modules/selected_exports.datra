@@ -1,7 +1,7 @@
 Std.(
-yield SelectedExports : do
+yield SelectedExports := do
   a := 1
   b := 2
   c := 3
-yield this.(a : a; b : b)
+yield this.(a := a; b := b)
 )

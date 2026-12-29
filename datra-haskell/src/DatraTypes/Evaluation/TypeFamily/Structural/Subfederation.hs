@@ -13,9 +13,9 @@ import Evaluation.Federation.Structure
   , sequenceOperands
   )
 import Evaluation.Identifier
-  ( IdentifierWrapper (..)
-  , classifyIdentifierWrapper
-  , decideIdentifierNameSubfederation
+  ( DeclarationWrapper (..)
+  , classifyDeclarationWrapper
+  , decideDeclarationSubfederation
   )
 import Evaluation.LimitRange (integerRangeKindOf)
 import Evaluation.Map (emptyAtlasMap)
@@ -36,6 +36,8 @@ decideStructuralSubfederation
   -> InterpretedValue
   -> Decision ()
 decideStructuralSubfederation decideSubfederation source target
+  | Just mPair <- unwrapOptionalPresentPair source target =
+      maybe DecisionRefuted (uncurry decideSubfederation) mPair
   | Just (SkipForm sourcePayload) <- exactValueForm source
   , Just (SkipForm targetPayload) <- exactValueForm target =
       decideSubfederation sourcePayload targetPayload
@@ -57,12 +59,15 @@ decideStructuralSubfederation decideSubfederation source target
       decideSubfederation source targetOperand
   | Just (PrimitiveTypeForm _) <- exactValueForm source = DecisionRefuted
   | Just _ <- interpretedFunction source = DecisionRefuted
-  | (PrivateNamedValue _ sourceUnderlying, UnnamedValue _) <-
-      (classifyIdentifierWrapper source, classifyIdentifierWrapper target) =
+  | (PrivateDeclarationValue _ sourceUnderlying, UnnamedValue _) <-
+      (classifyDeclarationWrapper source, classifyDeclarationWrapper target) =
       decideSubfederation sourceUnderlying target
-  | (UnnamedValue _, PrivateNamedValue _ targetUnderlying) <-
-      (classifyIdentifierWrapper source, classifyIdentifierWrapper target) =
+  | (UnnamedValue _, PrivateDeclarationValue _ targetUnderlying) <-
+      (classifyDeclarationWrapper source, classifyDeclarationWrapper target) =
       decideSubfederation source targetUnderlying
+  | (UnnamedValue _, PublicOptionalDeclarationValue targetDecl _) <-
+      (classifyDeclarationWrapper source, classifyDeclarationWrapper target) =
+      decideSubfederation source (declarationEffectivePayload targetDecl)
   | Just (ArgumentativeMapForm _ underlying) <- exactValueForm target =
       if argumentSourceHasConcreteMembers source
         then mapDecision (const ()) (selectFederationMember source target)
@@ -74,15 +79,15 @@ decideStructuralSubfederation decideSubfederation source target
         decideSubfederation
         (maybe [source] id (sequenceOperands source))
         targetMembers
-  | Just (DependentArgumentTypeForm sourceIdentifier) <- exactValueForm source
-  , Just (DependentArgumentTypeForm targetIdentifier) <- exactValueForm target =
-      decideIdentifierSubfederation decideSubfederation sourceIdentifier targetIdentifier
+  | Just (DependentDeclarationValueForm sourceDecl) <- exactValueForm source
+  , Just (DependentDeclarationValueForm targetDecl) <- exactValueForm target =
+      decideDeclarationSubfederation decideSubfederation sourceDecl targetDecl
   | interpretedValueHasTotalMap source =
       mapDecision (const ()) (selectFederationMember source target)
-  | Just (DependentArgumentTypeForm _) <- exactValueForm source
+  | Just (DependentDeclarationValueForm _) <- exactValueForm source
   , isJust (integerRangeKindOf target) = DecisionRefuted
   | isJust (integerRangeKindOf source)
-  , Just (DependentArgumentTypeForm _) <- exactValueForm target = DecisionRefuted
+  , Just (DependentDeclarationValueForm _) <- exactValueForm target = DecisionRefuted
   | otherwise =
       decideCompoundSubfederation decideSubfederation source target
 
@@ -117,24 +122,6 @@ decideCompoundSubfederation decideSubfederation source target =
     isConcatenatedFederation _ = False
     isSequentialFederation (SequentialAtlasMapFederation _) = True
     isSequentialFederation _ = False
-
-decideIdentifierSubfederation
-  :: SubfederationDecider
-  -> EvaluatedDependentArgumentType
-  -> EvaluatedDependentArgumentType
-  -> Decision ()
-decideIdentifierSubfederation decideSubfederation source target =
-  case decideIdentifierNameSubfederation source target of
-    DecisionProved () ->
-      decideSubfederation sourceUnderlying targetUnderlying
-    DecisionRefuted -> DecisionRefuted
-    DecisionUndecidable ->
-      case decideSubfederation sourceUnderlying targetUnderlying of
-        DecisionRefuted -> DecisionRefuted
-        _ -> DecisionUndecidable
-  where
-    sourceUnderlying = evaluatedIdentifierUnderlying source
-    targetUnderlying = evaluatedIdentifierUnderlying target
 
 decideExpansionSubfederation
   :: SubfederationDecider

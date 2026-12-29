@@ -33,26 +33,20 @@ projectionFor
   -> Either InterpretingError (Maybe InterpretedValue)
 projectionFor source target member =
   case (exactValueForm source, exactValueForm target, member) of
-    ( Just (DependentArgumentTypeForm sourceIdentifier)
-      , Just (DependentArgumentTypeForm targetIdentifier)
-      , EvaluatedDependentArgumentTypeMember
-          (Just _)
-          _
+    ( Just (DependentDeclarationValueForm sourceDecl)
+      , Just (DependentDeclarationValueForm targetDecl)
+      , EvaluatedDependentDeclarationMember SelectedNameDeclarationMember _
       ) -> do
-        let supplied = evaluatedIdentifierUnderlying sourceIdentifier
-        underlying <- specifyValues
-          supplied
-          (evaluatedIdentifierUnderlying targetIdentifier)
-        pure (Just (selectionProjection (evaluatedIdentifierName sourceIdentifier) [underlying]))
-    ( Just (DependentArgumentTypeForm sourceIdentifier)
-      , Just (DependentArgumentTypeForm targetIdentifier)
-      , EvaluatedDependentArgumentTypeMember
-          Nothing
-          underlyingMember
+        let supplied = declarationEffectivePayload sourceDecl
+        underlying <- specifyValues supplied (declarationEffectivePayload targetDecl)
+        pure (Just (selectionProjection (evaluatedDeclNameValue sourceDecl) [underlying]))
+    ( Just (DependentDeclarationValueForm sourceDecl)
+      , Just (DependentDeclarationValueForm targetDecl)
+      , EvaluatedDependentDeclarationMember FixedNameDeclarationMember underlyingMember
       ) ->
         projectionFor
-          (evaluatedIdentifierUnderlying sourceIdentifier)
-          (evaluatedIdentifierUnderlying targetIdentifier)
+          (declarationEffectivePayload sourceDecl)
+          (declarationEffectivePayload targetDecl)
           underlyingMember
     (_, Just (EitherForm alternatives), EvaluatedEitherMember side selected) ->
       projectionFor
@@ -79,11 +73,9 @@ concreteString
 concreteString value = case valueView value of
   SpecifiedValue (DirectSpecification specification) _ ->
     concreteString (evaluatedSpecificationSourceValue specification)
-  SpecifiedValue (AssignmentSpecification specification) _ ->
-    concreteString (evaluatedSpecificationSourceValue specification)
   SpecifiedValue (FederationSpecification {}) _ -> Nothing
-  ExactValue (DependentArgumentTypeForm identifier) ->
-    concreteString (evaluatedIdentifierUnderlying identifier)
+  ExactValue (DependentDeclarationValueForm decl) ->
+    concreteString (declarationEffectivePayload decl)
   ExactValue _
     | isJust (valueString value) -> Just value
     | otherwise -> Nothing

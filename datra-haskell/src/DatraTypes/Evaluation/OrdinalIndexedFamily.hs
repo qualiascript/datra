@@ -6,7 +6,6 @@
 module Evaluation.OrdinalIndexedFamily
   ( OrdinalFamily (..)
   , OrdinalIndexedFamily
-  , OrdinalIndexedProductFamily
   , ordinalIndexedProductFamily
   , ordinalIndexedProductOfFamilies
   , ordinalIndexedSumFamily
@@ -51,11 +50,12 @@ import Evaluation.Error (InterpretingError)
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Coalization (coalizeValue)
 import Evaluation.Identifier
-  ( decideIdentifierNameSubfederation
-  , evaluatedIdentifierSingleLiteral
-  , evaluatedIdentifierType
+  ( DeclarationOrdinalView (..)
+  , decideDeclarationHeadSubfederation
+  , declarationConcreteMemberPair
+  , declarationOrdinalView
+  , evaluatedDeclarationValue
   , identifierTypeValue
-  , identifierValueAtUnderlying
   )
 import Evaluation.Map (emptyAtlasMap, makeFlatAtlasMap)
 import Evaluation.Numerical (requireFiniteInteger)
@@ -74,7 +74,6 @@ data OrdinalFamily value = OrdinalFamily
   }
 
 type OrdinalIndexedFamily = OrdinalFamily InterpretedValue
-type OrdinalIndexedProductFamily = OrdinalFamily [InterpretedValue]
 
 -- | Recognize values with a canonical ordinal order. Limit endpoints such as
 -- @from 0 to Infinity@ still do not enter this fragment: they are coalized
@@ -83,8 +82,8 @@ ordinalIndexedValueFamily
   :: InterpretedValue
   -> Maybe OrdinalIndexedFamily
 ordinalIndexedValueFamily value =
-  case evaluatedIdentifierType value of
-    Just identifier -> dependentArgumentOrdinalFamily value identifier
+  case evaluatedDeclarationValue value of
+    Just decl -> dependentDeclarationOrdinalFamily decl
     Nothing -> case exactValueForm value of
       Just (StringFederationForm lang) -> stringLangOrdinalFamily lang
       Just (IdentifierFederationForm lang) -> nonEmptyLangOrdinalFamily lang
@@ -106,48 +105,49 @@ ordinalIndexedValueFamily value =
         pure (ordinalIndexedSumFamily left right)
       _ -> atomicFamily value
 
-dependentArgumentOrdinalFamily
-  :: InterpretedValue
-  -> EvaluatedDependentArgumentType
+dependentDeclarationOrdinalFamily
+  :: EvaluatedDependentDeclarationValue
   -> Maybe OrdinalIndexedFamily
-dependentArgumentOrdinalFamily familyValue identifier = do
-  underlyingFamily <- ordinalIndexedValueFamily (evaluatedIdentifierUnderlying identifier)
-  case evaluatedIdentifierNameRule identifier of
-    FixedIdentifierNames nameLang -> do
-      nameFamily <- nonEmptyLangOrdinalFamily nameLang
-      let productOrd = ordinalIndexedProductOfFamilies [nameFamily, underlyingFamily]
-      pure OrdinalFamily
-        { ordinalFamilyOrderType = ordinalFamilyOrderType productOrd
-        , ordinalFamilyValueAt = \position -> do
-            pair <- ordinalFamilyValueAt productOrd position
-            pure $ case pair of
-              Just [nameVal, underlyingVal]
-                | Just (IdentifierExpressionForm lit) <- exactValueForm nameVal ->
-                    Just (identifierTypeValue (nonEmptyLangLiteral lit) underlyingVal)
-              _ -> Nothing
-        , ordinalFamilyPositionsOf =
-            (\positions selected ->
-              case evaluatedIdentifierType selected of
-                Just selectedId
-                  | Just lit <- evaluatedIdentifierSingleLiteral selectedId ->
-                      positions [makeIdentifierExpression lit, evaluatedIdentifierUnderlying selectedId]
-                _ -> Right [])
-              <$> ordinalFamilyPositionsOf productOrd
-        }
-    SourceIdentifierNames {} ->
-      pure underlyingFamily
-        { ordinalFamilyValueAt =
-            fmap (>>= identifierValueAtUnderlying familyValue)
-              . ordinalFamilyValueAt underlyingFamily
-        , ordinalFamilyPositionsOf =
-            (\positions selected ->
-              case evaluatedIdentifierType selected of
-                Just selectedId
-                  | decisionProved (decideIdentifierNameSubfederation selectedId identifier) ->
-                      positions (evaluatedIdentifierUnderlying selectedId)
-                _ -> Right [])
-              <$> ordinalFamilyPositionsOf underlyingFamily
-        }
+dependentDeclarationOrdinalFamily decl = do
+  underlyingFamily <- ordinalIndexedValueFamily (declarationEffectivePayload decl)
+  let namedFamily = case declarationOrdinalView decl of
+        StaticOrdinalHead nameLang -> do
+          nameFamily <- nonEmptyLangOrdinalFamily nameLang
+          let productOrd = ordinalIndexedProductOfFamilies [nameFamily, underlyingFamily]
+          pure OrdinalFamily
+            { ordinalFamilyOrderType = ordinalFamilyOrderType productOrd
+            , ordinalFamilyValueAt = \position -> do
+                pair <- ordinalFamilyValueAt productOrd position
+                pure $ case pair of
+                  Just [nameVal, underlyingVal]
+                    | Just (IdentifierExpressionForm lit) <- exactValueForm nameVal ->
+                        Just (identifierTypeValue (nonEmptyLangLiteral lit) underlyingVal)
+                  _ -> Nothing
+            , ordinalFamilyPositionsOf =
+                (\positions selected ->
+                  case declarationConcreteMemberPair selected of
+                    Just (headIdVal, payloadVal) -> positions [headIdVal, payloadVal]
+                    Nothing -> Right [])
+                  <$> ordinalFamilyPositionsOf productOrd
+            }
+        DynamicOrdinalHead atUnderlying ->
+          pure underlyingFamily
+            { ordinalFamilyValueAt =
+                fmap (>>= atUnderlying) . ordinalFamilyValueAt underlyingFamily
+            , ordinalFamilyPositionsOf =
+                (\positions selected ->
+                  case evaluatedDeclarationValue selected of
+                    Just selectedDecl
+                      | decisionProved (decideDeclarationHeadSubfederation selectedDecl decl) ->
+                          positions (declarationEffectivePayload selectedDecl)
+                    _ -> Right [])
+                  <$> ordinalFamilyPositionsOf underlyingFamily
+            }
+  if declarationIsOptional decl
+    then do
+      named <- namedFamily
+      pure (ordinalIndexedSumFamily named underlyingFamily)
+    else namedFamily
 
 finiteValueListOrdinalFamily :: [InterpretedValue] -> OrdinalIndexedFamily
 finiteValueListOrdinalFamily values = OrdinalFamily
@@ -187,13 +187,13 @@ nonEmptyLangOrdinalFamily =
 -- each expose their own ordinal-indexed capability directly.
 ordinalIndexedProductFamily
   :: [InterpretedValue]
-  -> Maybe OrdinalIndexedProductFamily
+  -> Maybe (OrdinalFamily [InterpretedValue])
 ordinalIndexedProductFamily = fmap ordinalIndexedProductOfFamilies . traverse ordinalIndexedValueFamily
 
 -- The lexicographic product A x B has B as its contiguous block, hence order
 -- type |B| * |A|. Primitive coordinates have finite or omega order, so finite
 -- products remain monomials below omega^omega.
-ordinalIndexedProductOfFamilies :: [OrdinalIndexedFamily] -> OrdinalIndexedProductFamily
+ordinalIndexedProductOfFamilies :: [OrdinalIndexedFamily] -> OrdinalFamily [InterpretedValue]
 ordinalIndexedProductOfFamilies [] = OrdinalFamily
   { ordinalFamilyOrderType = finiteOrdinal 1
   , ordinalFamilyValueAt = \position ->

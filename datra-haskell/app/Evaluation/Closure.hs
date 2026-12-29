@@ -9,44 +9,62 @@ module Evaluation.Closure
   , BlockClosureTarget (..)
   , FunctionClosureTarget (..)
   , closeExpressionBlockWith
+  , closeExpressionBlockWithRoles
   , closeFunctionBlock
   ) where
 
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Reader (ReaderT, asks, local, runReaderT)
 import Control.Monad.Trans.State.Strict (StateT, get, modify', put, runStateT)
-import Data.List (findIndex)
+import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
-import Data.Maybe (mapMaybe)
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
-  ( ContextualDepth
+  ( ContextualAccessArgument (..)
+  , ContextualDepth
   , ContextualRole (ContextualIt, ContextualThis)
   , contextualAccess
   , contextualAccessRole
   , contextualRoleNames
   )
-import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
+import DatraLanguage.SlotIndex
+  ( indexedSlots
+  , nextSlot
+  , shiftSlot
+  , slotSubtract
+  , zeroSlot
+  )
 import DatraLanguage.Scoping
   ( ChildScope (..)
+  , blockEntryStaticNames
   , declarationStaticNames
   , domainGenericStaticNames
   , domainParameterNames
+  , traverseScopedBlockEntry
   , traverseScopedDeclaration
   , traverseScopedExpressionChildren
   )
 import DatraTypes
-  ( EvaluatedExpressionBlockClosure (..)
+  ( EvaluatedExpressionBlockClosure
   , FunctionBodyIdentity
   , NonEmptyStringLang
+  , blockDeclarationsScope
+  , blockResultScope
   , identifierMember
   , makeClosedBlockBody
   , makeExpressionBlock
+  , makeExpressionBlockClosure
   )
 import DatraTypes.Closure
-import DatraTypes.Scope (DeclarationOccurrence, OpenedDeclarationProvider (..), ScopedDependentDeclaration (..))
+import DatraTypes.Scope
+  ( BlockEntry
+  , DeclarationOccurrence
+  , OpenedDeclarationProvider (..)
+  , ScopedDependentDeclaration
+  , blockEntryIsBlockWide
+  , scopedDeclarationOccurrence
+  )
 import DatraTypes.Strings qualified as Strings
-import Numeric.Natural (Natural)
 
 data ActiveReference = ClosureSelf | ClosingCapture
 
@@ -69,17 +87,17 @@ data ClosureEnv effect = ClosureEnv
   { envActive :: [(DeclarationOccurrence, ActiveReference)]
   , envResolver :: Resolver effect
   , envBound :: [NonEmptyStringLang]
-  , envProviderDepth :: !Natural
+  , envProviderDepth :: !ProviderDepth
   , envContextualDepths :: ContextualDepths
   }
 
 staticBoundNames :: [SimpleIdentifierString] -> [NonEmptyStringLang]
-staticBoundNames = mapMaybe (fmap Strings.nonEmptyLangLiteral . Strings.nonEmptyFromText . simpleIdentifierStringText)
+staticBoundNames = map (Strings.nonEmptyLangLiteral . simpleIdentifierNonEmpty)
 
 data ClosureState = ClosureState
   { closureSelfReferenced :: Bool
   , closureHasOuterContextual :: Bool
-  , closureCollected :: [(DeclarationOccurrence, DependentDeclaration Expression Expression)]
+  , closureCollected :: [(DeclarationOccurrence, BlockEntry Expression)]
   , closureEvaluatedInputs :: [ScopedDependentDeclaration]
   , closureOpenedProviders :: [OpenedDeclarationProvider]
   }
@@ -116,7 +134,7 @@ closeFunctionBlock target = do
       { envActive = [(key, ClosureSelf) | Just key <- [functionClosureSelf target]]
       , envResolver = functionClosureSignatureResolver target
       , envBound = []
-      , envProviderDepth = 0
+      , envProviderDepth = zeroSlot
       , envContextualDepths = emptyContextualDepths
       }
     closeParts = do
@@ -133,25 +151,34 @@ closeExpressionBlockWith
   :: Monad effect
   => BlockClosureTarget effect
   -> effect (Maybe EvaluatedExpressionBlockClosure)
-closeExpressionBlockWith target = do
-  ((closedDeclarations, closedYielded), finalState) <-
-    runStateT (runReaderT (closeBlock target) initialEnv) emptyClosureState
+closeExpressionBlockWith = closeExpressionBlockWithRoles []
+
+-- | Close an expression block with additional locally bound contextual roles
+-- (e.g. @[ContextualIt]@ for open @it@-dependent declaration rules).
+closeExpressionBlockWithRoles
+  :: Monad effect
+  => [ContextualRole]
+  -> BlockClosureTarget effect
+  -> effect (Maybe EvaluatedExpressionBlockClosure)
+closeExpressionBlockWithRoles roles target = do
+  ((closedDeclarations, closedResult), finalState) <-
+    runStateT (runReaderT (foldr withContextual (closeBlock target) roles) initialEnv) emptyClosureState
   pure $
     if closureHasOuterContextual finalState
       then Nothing
-      else Just $ EvaluatedExpressionBlockClosure
+      else Just $ makeExpressionBlockClosure
         (makeExpressionBlock
           (map snd (closureCollected finalState))
           closedDeclarations
-          closedYielded)
+          closedResult)
         (closureEvaluatedInputs finalState)
         (closureOpenedProviders finalState)
   where
     initialEnv = ClosureEnv
       { envActive = []
-      , envResolver = blockClosureDeclarationsResolver target
+      , envResolver = blockDeclarationsScope (blockClosureScopes target)
       , envBound = []
-      , envProviderDepth = 0
+      , envProviderDepth = zeroSlot
       , envContextualDepths = emptyContextualDepths
       }
 
@@ -174,24 +201,23 @@ closeFunctionSignature genericNames evaluatedParams domain codomain = do
 closeBlock
   :: Monad effect
   => BlockClosureTarget effect
-  -> CloseM effect ([DependentDeclaration Expression Expression], Expression)
+  -> CloseM effect ([BlockEntry Expression], Expression)
 closeBlock target = do
-  (closedItems, resultBound) <- withResolver (blockClosureDeclarationsResolver target) $
+  (closedEntries, resultBound) <- withResolver (blockDeclarationsScope (blockClosureScopes target)) $
     withContextual ContextualThis $
-      closeBlockItems (map BlockDecl (blockClosureDeclarations target))
-  let closedEntries = [decl | BlockDecl decl <- closedItems]
-  closedResult <- withResolver (blockClosureResultResolver target) $
+      closeBlockEntries (blockClosureDeclarations target)
+  closedResult <- withResolver (blockResultScope (blockClosureScopes target)) $
     withContextual ContextualThis $
-      withBound resultBound (closeExpr (blockClosureYielded target))
+      withBound resultBound (closeExpr (blockClosureResult target))
   pure (closedEntries, closedResult)
 
 closeExpr :: Monad effect => Expression -> CloseM effect Expression
 closeExpr expression
-  | Just (role, depth) <- contextualAccessRole expression = do
+  | Just (role, arg) <- contextualAccessRole expression = do
       depths <- asks envContextualDepths
-      if depth < contextualDepth role depths
-        then pure expression
-        else do
+      case arg of
+        ContextualZeroDepth | contextualDepth role depths > zeroSlot -> pure expression
+        _ -> do
           lift (modify' (\st -> st { closureHasOuterContextual = True }))
           pure expression
 closeExpr expression = case referencePath expression of
@@ -216,8 +242,8 @@ closeExpr expression = case referencePath expression of
 
 closeChildren :: Monad effect => Expression -> CloseM effect Expression
 closeChildren expression = case expression of
-  DeclarationBranchExpression reference ->
-    DeclarationBranchExpression <$> closeProvider reference
+  DeclarationBranchApplication reference [] ->
+    flip DeclarationBranchApplication [] <$> closeProvider reference
   DeclarationBranchApplication reference captures -> do
     closedRef <- closeProvider reference
     resolver <- asks envResolver
@@ -233,7 +259,7 @@ withChildScope :: ChildScope -> CloseM effect a -> CloseM effect a
 withChildScope scope =
   withBound (staticBoundNames (childScopeLexicalNames scope))
     . (if childScopeOpensProvider scope
-        then local (\env -> env { envProviderDepth = envProviderDepth env + 1 })
+        then local (\env -> env { envProviderDepth = nextSlot (envProviderDepth env) })
         else id)
     . flip (foldr withContextual) (childScopeContextualRoles scope)
 
@@ -249,19 +275,58 @@ closeProvider reference =
     closeAddress address@(EnclosingProvider depth) = do
       localDepth <- asks envProviderDepth
       resolver <- asks envResolver
-      case () of
-        _ | depth >= localDepth
-          , Just opened <- resolveOpenedDeclarationProvider resolver (depth - localDepth) -> do
-              providers <- lift (closureOpenedProviders <$> get)
-              case findIndex ((== openedDeclarationProviderIdentity opened) . openedDeclarationProviderIdentity) providers of
-                Just slot -> pure (EnclosingProvider (localDepth + fromIntegral slot))
-                Nothing -> do
-                  lift (modify' (\st -> st { closureOpenedProviders = providers <> [opened] }))
-                  pure (EnclosingProvider (localDepth + fromIntegral (length providers)))
-          | otherwise -> pure address
+      case slotSubtract localDepth depth >>= resolveOpenedDeclarationProvider resolver of
+        Just opened -> do
+          providers <- lift (closureOpenedProviders <$> get)
+          case find ((== openedDeclarationProviderIdentity opened) . openedDeclarationProviderIdentity . snd) (indexedSlots providers) of
+            Just (slot, _) -> pure (EnclosingProvider (shiftSlot localDepth slot))
+            Nothing -> do
+              let nextProviderSlot = foldr (const nextSlot) zeroSlot providers
+              lift (modify' (\st -> st { closureOpenedProviders = providers <> [opened] }))
+              pure (EnclosingProvider (shiftSlot localDepth nextProviderSlot))
+        Nothing -> pure address
+
+-- | Shared block-scoping closure traversal: items flagged as block-wide (@let@)
+-- are visible across the whole sequence, while sequential items become visible
+-- only to later items. Returns the closed items and all introduced bindings.
+closeScopedSequence
+  :: Monad effect
+  => (item -> Bool)
+  -> (item -> [NonEmptyStringLang])
+  -> (item -> CloseM effect item)
+  -> [item]
+  -> CloseM effect ([item], [NonEmptyStringLang])
+closeScopedSequence isBlockWide boundOf closeItem items = step letBound items
+  where
+    letBound = concatMap boundOf (filter isBlockWide items)
+
+    step introduced [] = pure ([], introduced)
+    step introduced (item : rest) = do
+      closedItem <- withBound introduced (closeItem item)
+      let nextIntroduced
+            | isBlockWide item = introduced
+            | otherwise = boundOf item <> introduced
+      (closedRest, finalIntroduced) <- step nextIntroduced rest
+      pure (closedItem : closedRest, finalIntroduced)
+
+closeBlockEntries
+  :: Monad effect
+  => [BlockEntry Expression]
+  -> CloseM effect ([BlockEntry Expression], [NonEmptyStringLang])
+closeBlockEntries =
+  closeScopedSequence
+    blockEntryIsBlockWide
+    (staticBoundNames . blockEntryStaticNames)
+    closeBlockEntry
+
+closeBlockEntry
+  :: Monad effect
+  => BlockEntry Expression
+  -> CloseM effect (BlockEntry Expression)
+closeBlockEntry = traverseScopedBlockEntry closeScopedChild
 
 data BlockItem
-  = BlockDecl (DependentDeclaration Expression Expression)
+  = BlockDecl (DependentDeclaration Expression)
   | BlockExpr Expression
 
 toBlockItem :: Expression -> BlockItem
@@ -279,24 +344,15 @@ closeBlockItems
   :: Monad effect
   => [BlockItem]
   -> CloseM effect ([BlockItem], [NonEmptyStringLang])
-closeBlockItems items = step letBound items
+closeBlockItems =
+  closeScopedSequence isLetItem boundOf closeItem
   where
-    boundOf = staticBoundNames . declarationStaticNames
-    letBound = concatMap boundOf [decl | BlockDecl decl <- items, dependentDeclarationIsLet decl]
-
-    step introduced [] = pure ([], introduced)
-    step introduced (item : rest) = case item of
-      BlockDecl decl -> do
-        closedDecl <- withBound introduced (closeDeclaration decl)
-        let nextIntroduced
-              | dependentDeclarationIsLet decl = introduced
-              | otherwise = boundOf decl <> introduced
-        (closedRest, finalIntroduced) <- step nextIntroduced rest
-        pure (BlockDecl closedDecl : closedRest, finalIntroduced)
-      BlockExpr expr -> do
-        closedExpr <- withBound introduced (closeExpr expr)
-        (closedRest, finalIntroduced) <- step introduced rest
-        pure (BlockExpr closedExpr : closedRest, finalIntroduced)
+    isLetItem (BlockDecl decl) = dependentDeclarationIsLet decl
+    isLetItem (BlockExpr _) = False
+    boundOf (BlockDecl decl) = staticBoundNames (declarationStaticNames decl)
+    boundOf (BlockExpr _) = []
+    closeItem (BlockDecl decl) = BlockDecl <$> closeDeclaration decl
+    closeItem (BlockExpr expr) = BlockExpr <$> closeExpr expr
 
 closeBranchCaptures
   :: Monad effect
@@ -322,23 +378,17 @@ closeBlockCapture capture = case capture of
     case closedItems of
       [BlockDecl closedDecl] -> pure (DeclarationExpression closedDecl, introduced)
       _ -> pure (capture, introduced)
-  MapSequence entries -> do
-    (closedItems, introduced) <- closeBlockItems (map toBlockItem entries)
-    pure (MapSequence (map fromBlockItem closedItems), introduced)
   AtlasMap entries -> do
     (closedItems, introduced) <- closeBlockItems (map toBlockItem entries)
     pure (AtlasMap (map fromBlockItem closedItems), introduced)
-  SyntaxBoundary inner -> do
-    (closedInner, introduced) <- closeBlockCapture inner
-    pure (SyntaxBoundary closedInner, introduced)
   _ -> do
     closed <- closeExpr capture
     pure (closed, [])
 
 closeDeclaration
   :: Monad effect
-  => DependentDeclaration Expression Expression
-  -> CloseM effect (DependentDeclaration Expression Expression)
+  => DependentDeclaration Expression
+  -> CloseM effect (DependentDeclaration Expression)
 closeDeclaration = traverseScopedDeclaration closeScopedChild
 
 collectDependency
@@ -364,9 +414,9 @@ collectDependency dependency = do
             { envActive = (key, ClosingCapture) : envActive env
             , envResolver = dependencyResolver dependency
             , envBound = []
-            , envProviderDepth = 0
+            , envProviderDepth = zeroSlot
             , envContextualDepths = emptyContextualDepths
-            }) (closeDeclaration declaration)
+            }) (closeBlockEntry declaration)
           lift $ do
             st <- get
             put st
@@ -404,10 +454,9 @@ isLocallyBound name = do
 
 referencePath :: Expression -> Maybe DependencyPath
 referencePath (IdentifierReference (SimpleIdentifierString name)) =
-  Just (name :| [])
-referencePath (ScopedExpression source body)
-  | IdentifierReference (SimpleIdentifierString name) <- stripSyntaxBoundary body =
-      appendSegment name <$> referencePath source
+  Just (Strings.nonEmptyStringToText name :| [])
+referencePath (ScopedExpression source (IdentifierReference (SimpleIdentifierString name))) =
+  appendSegment (Strings.nonEmptyStringToText name) <$> referencePath source
   where
     appendSegment field (root :| rest) = root :| (rest <> [field])
 referencePath _ = Nothing

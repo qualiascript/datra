@@ -436,9 +436,10 @@ numericalSpecification
   -> Maybe (ValueSemantics, ValueSemantics)
 numericalSpecification semantics =
   case semantics of
-    DependentArgumentTypeSemantics _ underlying True ->
-      Just (underlying, underlying)
-    AssignmentSemantics _ target source -> Just (source, target)
+    DependentDeclarationSemantics _ _ Nothing body Nothing (Just assigned) ->
+      Just (assigned, body)
+    DependentDeclarationSemantics _ _ Nothing body Nothing Nothing ->
+      Just (body, body)
     SpecificationSemantics source target -> Just (source, target)
     _ -> Nothing
 
@@ -461,9 +462,8 @@ isValuedNumericalTarget semantics
     ValuedIntegerRangeSemantics _ _ -> True
     IntegerTypeSemantics -> True
     MapSemantics pages [] | isEmptyPages pages -> True
-    DependentArgumentTypeSemantics _ underlying True ->
-      isValuedNumericalTarget underlying
-    AssignmentSemantics _ target _ -> isValuedNumericalTarget target
+    DependentDeclarationSemantics _ _ Nothing body Nothing _ ->
+      isValuedNumericalTarget body
     SpecificationSemantics _ target -> isValuedNumericalTarget target
     _ -> False
 
@@ -682,14 +682,12 @@ anyDomainLeaf check = go
       | otherwise = case valueView value of
           SpecifiedValue (DirectSpecification spec) _ ->
             go (evaluatedSpecificationSourceValue spec)
-          SpecifiedValue (AssignmentSpecification spec) _ ->
-            go (evaluatedSpecificationSourceValue spec)
           SpecifiedValue (FederationSpecification {}) _ -> False
           ExactValue form -> case form of
             EitherForm alternatives ->
               go (evaluatedEitherLeft alternatives) || go (evaluatedEitherRight alternatives)
             CoalizationForm underlying -> go underlying
-            DependentArgumentTypeForm identifier -> go (evaluatedIdentifierUnderlying identifier)
+            DependentDeclarationValueForm decl -> go (declarationEffectivePayload decl)
             _ -> False
 
 domainIncludesPositiveInfinity :: InterpretedValue -> Bool

@@ -12,7 +12,8 @@ import DatraLanguage.AST
   , stringTemplateBodySegments
   )
 import DatraTypes
-import DatraTypes.Evaluation (Interpreter)
+import DatraTypes.Evaluation (EvalM, askScope, evalExpression, liftEitherEval)
+import DatraTypes.Scope (scopeActivation)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression.Protected (checkedResult, contextuallySpecify)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
@@ -20,17 +21,16 @@ import Evaluation.Scope.Protection (runProtectedOperationWithContract)
 import StringInterpolation (captureSlotHead)
 
 evaluateStringTemplate
-  :: ScopeActivation
-  -> Interpreter
-  -> StringTemplateBody Expression
-  -> Either InterpretingError InterpretedValue
-evaluateStringTemplate protection interpret body =
+  :: StringTemplateBody Expression
+  -> EvalM InterpretedValue
+evaluateStringTemplate body =
   case staticStringTemplate body of
-    Just literal -> Right (Strings.maybeStringValue literal)
+    Just literal -> pure (Strings.maybeStringValue literal)
     Nothing -> do
+      scope <- askScope
       let pairs = stringTemplateInterpolations body
-      values <- traverse (interpret . fst) pairs
-      runProtectedOperationWithContract protection
+      values <- traverse (evalExpression . fst) pairs
+      liftEitherEval $ runProtectedOperationWithContract (scopeActivation scope)
         genericOperationResultDecision contextuallySpecify values $ \actuals -> do
           let boundPairs = zipWith (\(expr, trail) actual -> ((expr, actual), trail)) pairs actuals
               boundBody = StringTemplateBody (stringTemplateLeadingLiteral body) boundPairs

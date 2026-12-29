@@ -2,15 +2,15 @@
 
 -- | Recursive interpretation of the parsed Datra AST.
 --
--- This module owns the mutually recursive expression-evaluation knot. Checked
--- semantic operations and their strongly typed failures remain in 'DatraTypes';
--- structural scope and closure operations live in sibling Evaluation modules.
+-- This module owns the mutually recursive expression-evaluation knot wired into
+-- opaque 'EvalM' via 'evalCapabilities'. Checked semantic operations and their
+-- strongly typed failures remain in 'DatraTypes'; structural scope and closure
+-- operations live in sibling Evaluation modules.
 module Evaluation.Expression
-  ( evaluateExpressionInScope
+  ( runEval
+  , evaluateExpressionInScope
   , executeExpressionInScope
   , executeExpressionInScopeAt
-  , evalInScopeWith
-  , evalWithDeclarationOwner
   , evaluateWithExpression
   , dependentDeclarationFamilyValueForBindings
   , evaluateSingletonDeclarationValue
@@ -21,14 +21,13 @@ module Evaluation.Expression
 
 import Control.Monad (foldM)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust)
 import DatraTypes.Evaluation
 import DatraTypes.Scope
 import Evaluation.Declaration hiding (evaluateSingletonDeclarationValue)
 import Evaluation.Declaration qualified as Declaration
 import Evaluation.Declaration.Admission (declarationNameEvidenceFor, proveDeclarationNames)
-import Evaluation.Declaration.Projection
-import Evaluation.Expression.Block qualified as Block
+import Evaluation.Declaration.Projection (captureDeclarationFamily)
+import Evaluation.Expression.Block (BlockFrameMode (AdmittedBlockFrame), executeExpressionBlockM)
 import Evaluation.Expression.Lookup (evaluateLookup)
 import Evaluation.Expression.Map
 import Evaluation.Expression.Protected
@@ -62,27 +61,44 @@ import DatraLanguage.AST
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , attachedFunctionSignature
-  , dependentDeclarationIsLet
   , functionTypeSignature
-  , optionalIdentifierExpression
   , stringTemplateBodyFromSegments
   )
-import DatraLanguage.DependentDeclaration (literalTemplateBranches)
+import DatraLanguage.DependentDeclaration
+  ( BlockAdmission (AdmittedBlockEntry)
+  , admitBlockDeclaration
+  , literalTemplateBranches
+  )
 import DatraLanguage.ContextualDeclaration
 import DatraTypes
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
-import DatraLanguage.Application (applicationFrom)
-import DatraOrdinal
-  ( isZeroOrdinal
-  )
+import DatraOrdinal (isZeroOrdinal)
+
+-- | Single private capability knot wiring expression evaluation, declaration
+-- frame admission, and contextual @this@ installation into 'EvalM'.
+evalCapabilities :: EvalCapabilities
+evalCapabilities = makeEvalCapabilities
+  evalExpressionM
+  admitDeclarationScopeWithinM
+  withBlockThisM
+
+-- | Run an 'EvalM' computation at a concrete identity and scope with a fresh
+-- 'ResolutionStack' and no active declaration owner.
+runEval
+  :: EvaluationIdentity
+  -> Scope
+  -> EvalM a
+  -> Either InterpretingError a
+runEval = runEvalM evalCapabilities
 
 evaluateExpressionInScope
   :: Scope
   -> Expression
   -> Either InterpretingError InterpretedValue
-evaluateExpressionInScope scope =
-  evalInScopeWith rootEvaluationIdentity scope emptyResolutionStack
+evaluateExpressionInScope scope expr =
+  runEval rootEvaluationIdentity scope (evalExpression expr)
 
 executeExpressionInScope
   :: Scope
@@ -95,21 +111,14 @@ executeExpressionInScopeAt
   -> Scope
   -> Expression
   -> Either InterpretingError InterpretedValue
-executeExpressionInScopeAt identity scope expressionValue = do
-  value <- evalInScopeWith identity scope emptyResolutionStack expressionValue
-  block <- maybe
-    (Left (ExpectedExpressionBlock (interpretedValueKind value)))
-    Right
-    (interpretedExpressionBlock value)
-  executeExpressionBlockAt identity scope block
-
-dependentDeclarationFamilyForScope
-  :: ResolutionStack
-  -> DeclarationGroup
-  -> DependentDeclarationFamily
-dependentDeclarationFamilyForScope resolving =
-  declarationFamily (selectDependentDeclarationMember evalWithDeclarationOwner resolving)
-    (dependentDeclarationProjections evalWithDeclarationOwner resolving)
+executeExpressionInScopeAt identity scope expressionValue =
+  runEval identity scope $ do
+    value <- evalExpression expressionValue
+    block <- liftEitherEval $ maybe
+      (Left (ExpectedExpressionBlock (interpretedValueKind value)))
+      Right
+      (interpretedExpressionBlock value)
+    executeExpressionBlockM block
 
 -- | Project ordinary declaration bindings through the same complete-family
 -- machinery used by contextual @this@. Keeps the bindings spine lazy and
@@ -119,23 +128,22 @@ dependentDeclarationFamilyValueForBindings
   -> [DependentDeclarationBinding]
   -> Either InterpretingError InterpretedValue
 dependentDeclarationFamilyValueForBindings identity bindings =
-  Right (dependentDeclarationFamilyValue
-    (dependentDeclarationFamilyForScope emptyResolutionStack (uncheckedDeclarationGroup identity bindings)))
+  runEval identity (isolatedScopeAt identity) $ do
+    buildFamily <- captureDeclarationFamily
+    pure (dependentDeclarationFamilyValue (buildFamily (uncheckedDeclarationGroup identity bindings)))
 
-evalInContextualContinuationScopeWith
+evalInContextualContinuationScopeM
   :: EvaluationIdentity
   -> ContextualRole
   -> Either InterpretingError InterpretedValue
-  -> Scope
-  -> ResolutionStack
-  -> Interpreter
-evalInContextualContinuationScopeWith
-    identity role contextualValue parent resolving
-    expressionValue = do
+  -> Expression
+  -> EvalM InterpretedValue
+evalInContextualContinuationScopeM identity role contextualValue expressionValue = do
+  parent <- askScope
   let child = extendContextualScope role contextualValue
         (enterScope identity genericContinuationHandoff parent)
       bodyId :& _ = forkIdentities identity
-  result <- evalInScopeWith bodyId child resolving expressionValue
+  result <- inEvalContext bodyId child (evalExpression expressionValue)
   pure (handoffScopeValue child result)
 
 executeExpressionBlock
@@ -149,74 +157,129 @@ executeExpressionBlockAt
   -> Scope
   -> EvaluatedExpressionBlock
   -> Either InterpretingError InterpretedValue
-executeExpressionBlockAt identity scope =
-  executeExpressionBlockWith identity scope emptyResolutionStack
-
-executeExpressionBlockWith
-  :: EvaluationIdentity
-  -> Scope
-  -> ResolutionStack
-  -> EvaluatedExpressionBlock
-  -> Either InterpretingError InterpretedValue
-executeExpressionBlockWith = Block.executeExpressionBlockAt
-  evalInScopeWith
-  evaluateDeclarationScopeWith
+executeExpressionBlockAt identity scope block =
+  runEval identity scope (executeExpressionBlockM block)
 
 evaluateWithExpression
   :: Scope
   -> WithExpression
   -> Either InterpretingError InterpretedValue
-evaluateWithExpression scope =
-  evaluateWithExpressionAt rootEvaluationIdentity scope emptyResolutionStack
+evaluateWithExpression scope withExpr =
+  runEval rootEvaluationIdentity scope (With.evaluateWithExpressionM withExpr)
 
-evaluateWithExpressionAt
-  :: EvaluationIdentity
-  -> Scope
-  -> ResolutionStack
-  -> WithExpression
-  -> Either InterpretingError InterpretedValue
-evaluateWithExpressionAt = With.evaluateWithExpressionAt
-  evalInScopeWith executeExpressionBlockWith
-
-evalInScopeWith :: ScopedInterpreter
-evalInScopeWith = evalWithDeclarationOwner Nothing
-
-evalWithDeclarationOwner :: DeclarationInterpreter
-evalWithDeclarationOwner owner identity scope resolving expressionValue =
+evalExpressionM :: Expression -> EvalM InterpretedValue
+evalExpressionM expressionValue = do
+  owner <- askOwner
+  identity <- askIdentity
+  scope <- askScope
+  let firstId :& secondId :& thirdId :& _ = forkIdentities identity
+      protection = scopeActivation scope
+      interpretFirst = withEvalIdentity firstId . evalExpression
+      interpretSecond = withEvalIdentity secondId . evalExpression
+      interpretOwnedFirst = withEvalIdentity firstId . evalPreservingOwner
+      interpretOwnedSecond = withEvalIdentity secondId . evalPreservingOwner
+      interpret = interpretFirst
+      declarationSelf = do
+        declaration <- owner
+        if scopedDeclarationHasNoCaptures declaration
+          then Just (scopedDeclarationOccurrence declaration)
+          else Nothing
+      constructFunction fnIdentity sigPair prepared block = do
+        selectMember <- captureSelectMember
+        withEvalIdentity fnIdentity $
+          createFunctionWithEvaluatedTypes
+            (selectLexicalDeclaration selectMember)
+            declarationSelf
+            sigPair
+            prepared
+            block
+      seedValue seedIdentity val =
+        withFreshResolution (withEvalIdentity seedIdentity (seedCallableValue AdmittedBlockFrame val))
+      interpretSignatureWith sigId seedAction signature = case (attachedFunctionSignature expressionValue, owner) of
+        (Just _, Just declaration) ->
+          withDeclarationSeedM (scopedDeclarationOccurrence declaration) seedAction
+            (withEvalIdentity sigId (evalExpression signature))
+        _ -> withEvalIdentity sigId (evalExpression signature)
+      unary operation operand = do
+        value <- interpret operand
+        liftEitherEval (runProtected1 protection value operation)
+      binary = binaryWith interpretFirst interpretSecond
+      binaryWith evaluateLeft evaluateRight operation left right = do
+        leftValue <- evaluateLeft left
+        rightValue <- evaluateRight right
+        liftEitherEval (runProtected2 protection leftValue rightValue operation)
+      checkedConcatenation rejection comparison left right = do
+        leftValue <- interpretFirst left
+        rightValue <- interpretSecond right
+        liftEitherEval $ runProtected2 protection leftValue rightValue $ \actualLeft actualRight -> do
+          result <- concatenateValues actualLeft actualRight
+          equivalent <-
+            equalValues result (comparison actualLeft actualRight)
+              >>= booleanCondition
+          if equivalent then Left rejection else Right result
+      checkedUnary operation operand = do
+        value <- interpret operand
+        liftEitherEval (checkedProtectedUnary protection operation value)
+      checkedBinary operation left right = do
+        leftValue <- interpretFirst left
+        rightValue <- interpretSecond right
+        liftEitherEval (checkedProtectedBinary protection operation leftValue rightValue)
+      enterOpenedScope openedIdentity actual selectedBody = do
+        let activated = enterScope openedIdentity genericContinuationHandoff scope
+            child = openIsolatedProvider actual activated
+            bodyId :& _ = forkIdentities openedIdentity
+        value <- inEvalContext bodyId child (evalExpression selectedBody)
+        pure (handoffScopeValue child value)
+      interpretProtectedValues expressions operation = do
+        values <- traverse
+          (\(childId, expr) -> withEvalIdentity childId (evalExpression expr))
+          (indexedEvaluationIdentities identity expressions)
+        liftEitherEval (runProtectedOperation protection values operation)
+      interpretProtectedAtlasMap buildMap expressions = do
+        values <- traverse
+          (\(childId, expr) -> withEvalIdentity childId (evalExpression expr))
+          (indexedEvaluationIdentities identity expressions)
+        liftEitherEval $ runProtectedOperation protection values $ \actuals ->
+          Right (buildAtlasMapFromValues buildMap expressions actuals)
+      binaryComparison predicate = checkedBinary $ \actualLeft actualRight ->
+        booleanValue . predicate <$> compareIntegerLimitValues actualLeft actualRight
+      liftMaybeResult result = case justUnderlying result of
+        Just _ -> pure result
+        Nothing ->
+          if isNothingValue result
+            then Right nothingValue
+            else optionalValue result >>= contextuallySpecify result
+      unconsList value = do
+        let orderType = interpretedMapFinalOrderType (interpretedMap value)
+        if isZeroOrdinal orderType
+          then Right nothingValue
+          else do
+            headValue <- accessValues value (naturalValue 0)
+            tailRange <- naturalRangeUpwardsValue 1
+            tailValue <- accessValues value tailRange
+            let pair = makeFlatAtlasMap
+                  (map (coalizeMapMemberAt flatAtlasPages) [headValue, tailValue])
+            optionalValue pair >>= contextuallySpecify pair
   case expressionValue of
-    EllipsisNatural value -> Right (naturalValue value)
-    EllipsisLiteral -> Right (formulationValue naturalFormulationLevel)
-    Skip -> Right skipValue
+    EllipsisLiteral -> pure (formulationValue naturalFormulationLevel)
+    Skip -> pure skipValue
     StringTemplate parts ->
-      evaluateStringTemplate protection interpret parts
-    LiteralTemplate part ->
-      case literalTemplateBranches part of
-        [] -> Right neverValue
-        branches -> do
-          evaluated <- traverse (evaluateLiteralBranch . NonEmpty.toList) branches
-          case evaluated of
-            [] -> Right neverValue
-            firstVal : restVals -> foldM eitherValue firstVal restVals
-      where
-        evaluateLiteralBranch segments =
-          evaluateStringTemplate protection interpret (stringTemplateBodyFromSegments segments)
-    IdentifierExpression body -> interpretIdentifierExpression interpret body
+      withEvalIdentity firstId (evaluateStringTemplate parts)
+    LiteralTemplate part -> case literalTemplateBranches part of
+      [] -> pure neverValue
+      branches -> do
+        evaluated <- withEvalIdentity firstId $
+          traverse (evaluateStringTemplate . stringTemplateBodyFromSegments . NonEmpty.toList) branches
+        liftEitherEval $ case evaluated of
+          [] -> Right neverValue
+          firstVal : restVals -> foldM eitherValue firstVal restVals
+    IdentifierExpression body ->
+      withEvalIdentity firstId (interpretIdentifierExpression body)
     AtlasMap expressions ->
       interpretProtectedAtlasMap makeAtlasMap expressions
     ArgumentativeMap expressions ->
       interpretProtectedValues expressions makeArgumentativeMapPreservingSingleton
-    MapSequence expressions ->
-      interpretProtectedAtlasMap makeAtlasMap expressions
-    SyntaxBoundary inner ->
-      evalWithDeclarationOwner owner identity scope resolving inner
-    UnresolvedApplication expressions ->
-      interpretOwnedFirst (applicationFrom expressions)
-    ReverseMapSpecification target source ->
-      interpretOwnedFirst (MapSpecification source target)
-    ReverseOverload supplied defaults ->
-      interpret (Overload defaults supplied)
-    ReverseSafeOverload supplied defaults ->
-      interpret (SafeOverload defaults supplied)
+    SurfaceExpression _ -> throwEval OperationHasNoEffect
     MapExpansion left right ->
       interpretProtectedValues [left, right] (Right . buildAtlasExpansionFromValues)
     SuperEllipsisRange lower upper ->
@@ -226,22 +289,18 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     SuperEllipsisRangeMinus upper ->
       checkedUnary openMinusRangeValue upper
     EitherType left right -> binaryWith interpretOwnedFirst interpretOwnedSecond eitherValue left right
-    OptionalType operand -> interpretOwnedFirst operand >>= optionalValue
+    OptionalType operand -> interpretOwnedFirst operand >>= liftEitherEval . optionalValue
     MaybeThen optional branch -> do
-      optionalResult <- interpret optional >>= unconsList
-      runProtected1 protection optionalResult $ \actualOptional ->
+      optionalResult <- interpret optional >>= liftEitherEval . unconsList
+      runProtected1M optionalResult $ \actualOptional ->
         case justUnderlying actualOptional of
           Just _ -> do
-            result <- evalInContextualContinuationScopeWith
-              secondId
-              ContextualIt (Right actualOptional)
-              scope resolving branch
-            liftMaybeResult result
+            result <- evalInContextualContinuationScopeM secondId ContextualIt (Right actualOptional) branch
+            liftEitherEval (liftMaybeResult result)
           Nothing ->
             if isNothingValue actualOptional
-              then Right nothingValue
-              else Left (FunctionEvaluationFailed
-                NoApplicableFunctionAlternative)
+              then pure nothingValue
+              else throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
     Addition left right ->
       checkedBinary (addValues (canonicalValueTextInScope scope)) left right
     Subtraction left right ->
@@ -267,78 +326,73 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
     GreaterThanOrEqual left right ->
       binaryComparison (/= LT) left right
     Coalization operand -> unary (Right . coalizeValue) operand
-    Fun operand ->
-      case recursiveCollection recursiveDeclaration scope operand of
+    Fun operand -> do
+      selectMember <- captureSelectMember
+      case recursiveCollection (selectUnprotectedDeclaration selectMember) scope operand of
         Just collection -> do
           let element = recursiveCollectionElement collection
           elementType <- interpret element
-          runProtected1 protection elementType $ \actualElement ->
+          liftEitherEval $ runProtected1 protection elementType $ \actualElement ->
             pure $ case collection of
               RecursiveList _ -> listTypeValue actualElement
               RecursiveStream _ -> streamTypeValue actualElement
-        Nothing -> recursive
-      where
-        recursive = do
-          evalInContextualContinuationScopeWith
-            firstId
-            ContextualThis
-            recursive scope resolving operand
+        Nothing ->
+          tieEvalKnot $ \recursive ->
+            evalInContextualContinuationScopeM firstId ContextualThis recursive operand
     GenericIntroductionExpression introduction ->
-      Left (GenericIntroductionOutsideFunctionType
+      throwEval (GenericIntroductionOutsideFunctionType
         (case genericArgumentPolarity introduction of
           GenericProduct ->
             AST.operatorPreferredSymbol AST.GenericProductOperator
           GenericSum ->
             AST.operatorPreferredSymbol AST.ExponentiationOperator))
     FunctionTypeExpression domain codomain -> do
-      prepared <- prepareFunctionSignature evalInScopeWith firstId scope resolving
-        domain codomain
-      evaluateFunctionType protection expressionValue prepared
-        (Just (constructFunction secondId (domain, codomain) prepared))
+      prepared <- withEvalIdentity firstId (prepareFunctionSignature domain codomain)
+      attach <- captureEval (constructFunction secondId (domain, codomain) prepared)
+      liftEitherEval (evaluateFunctionType protection expressionValue prepared (Just attach))
     FunctionApplication function argument
       | Just (domain, codomain) <- functionTypeSignature function -> do
-          let seed = interpretSecond argument >>= seedValue thirdId
-              signatureResolving = maybe resolving
-                (\declaration -> withDeclarationSeed
-                  (scopedDeclarationOccurrence declaration)
-                  seed
-                  resolving)
-                owner
-          prepared <- prepareFunctionSignature evalInScopeWith firstId scope signatureResolving
-            domain codomain
+          let seedAction = interpretSecond argument >>= seedValue thirdId
+              withOptionalSeed = case owner of
+                Just declaration -> withDeclarationSeedM (scopedDeclarationOccurrence declaration) seedAction
+                Nothing -> id
+          prepared <- withOptionalSeed (withEvalIdentity firstId (prepareFunctionSignature domain codomain))
           argumentValue <- interpretSecond argument
           case interpretedExpressionBlock argumentValue of
             Just block ->
               constructFunction thirdId (domain, codomain) prepared block
             Nothing -> do
-              callable <- evaluateFunctionType protection function prepared Nothing
-              applyDeclarationValue thirdId scope callable argumentValue
+              callable <- liftEitherEval (evaluateFunctionType protection function prepared Nothing)
+              liftEitherEval (applyDeclarationValue thirdId scope callable argumentValue)
     FunctionApplication function argument -> do
-      let supplied = interpretSecond argument
+      supplied <- deferEval (interpretSecond argument)
       callable <- interpretFirst function
       case dependentDeclarationBranchApplication callable of
         Just (InvokeNativeDeclarationBranch _ _) ->
-          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-        _ ->
-          let argumentValue = maybe supplied Right
-                (captureDeclarationArgument callable argument)
-          in argumentValue >>= applyDeclarationValue thirdId scope callable
+          throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+        _ -> do
+          argumentValue <- liftEitherEval $ maybe supplied Right
+            (captureDeclarationArgument callable argument)
+          liftEitherEval (applyDeclarationValue thirdId scope callable argumentValue)
+    DeclarationBranchApplication reference [] ->
+      withReferencedDeclarationBranch firstId reference $ \selected ->
+        evaluateSelectedDeclarationBranch reference selected []
     DeclarationBranchApplication reference captures ->
-      withReferencedDeclarationBranch firstId scope resolving reference $ \selected ->
-        invokeSelectedDeclarationApplication evalWithDeclarationOwner secondId
-          resolving scope (\childId -> evalInScopeWith childId scope resolving)
-          reference selected [] (map SourceCapture captures)
-    DeclarationExpression _ -> Left OperationHasNoEffect
-    DeclarationBranchExpression reference ->
-      withReferencedDeclarationBranch firstId scope resolving reference $ \selected ->
-        evaluateSelectedDeclarationBranch evalWithDeclarationOwner resolving reference selected []
-    LineBreak -> Left OperationHasNoEffect
-    UnresolvedSyntaxLiteral _ -> Left OperationHasNoEffect
-    ProviderQualifiedExpression _ _ -> Left OperationHasNoEffect
-    IdentifierReference (SimpleIdentifierString name) ->
-      resolveIdentifierAccess selectLexicalMember scope name
-    Lookup operand ->
-      interpret operand >>= evaluateLookup selectLexicalMember scope
+      withReferencedDeclarationBranch firstId reference $ \selected ->
+        withEvalIdentity secondId $
+          invokeSelectedDeclarationApplication reference selected [] (map SourceCapture captures)
+    DeclarationExpression declaration ->
+      Identifier.evaluateStandaloneDeclaration
+        identity
+        (\childId itVal expr -> evalInContextualContinuationScopeM childId ContextualIt itVal expr)
+        declaration
+    IdentifierReference (SimpleIdentifierString name) -> do
+      selectMember <- captureSelectMember
+      liftEitherEval (resolveIdentifierAccess selectMember scope (Strings.nonEmptyStringToText name))
+    Lookup operand -> do
+      selectMember <- captureSelectMember
+      query <- interpret operand
+      liftEitherEval (evaluateLookup selectMember scope query)
     MapConcatenation left right
       | AtlasMap [] <- right ->
           case left of
@@ -365,215 +419,88 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       binary safeOverloadValues defaults supplied
     ScopedExpression operand body -> do
       source <- interpret operand
-      runProtected1 protection source $ \actual ->
-        enterOpenedScope secondId actual body
-    MapAccess mapOperand insertionOperand ->
-      case lazyRecursivePrefix recursiveDeclaration scope mapOperand of
+      runProtected1M source (\actual -> enterOpenedScope secondId actual body)
+    MapAccess mapOperand insertionOperand -> do
+      selectMember <- captureSelectMember
+      case lazyRecursivePrefix (selectUnprotectedDeclaration selectMember) scope mapOperand of
         Just (captured, prefix) -> do
           insertion <- interpretSecond insertionOperand
-          accessRepeatedPrefix
-            (evalInScopeWith firstId captured resolving) prefix insertion
+          interpCaptured <- inEvalContext firstId captured captureInterpreter
+          liftEitherEval (accessRepeatedPrefix interpCaptured prefix insertion)
         Nothing -> binary accessValues mapOperand insertionOperand
-    optionalName
-      | Just (present, missing) <-
-          optionalIdentifierExpression optionalName -> do
-            presentValue <- interpretFirst present
-            missingValue <- interpretSecond missing
-            runProtected2 protection presentValue missingValue $ \actualPresent actualMissing -> do
-              case identifierNameLang actualPresent of
-                Just names -> requireNonPrivateOptionalName names
-                Nothing -> Right ()
-              eitherValue actualPresent actualMissing
-    MapSpecification sourceOperand (DependentArgument name Nothing) -> do
-      source <- interpret sourceOperand
-      runProtected1 protection source $ \actualSource ->
-        interpretDependentArgumentName Identifier.ValueBinding name actualSource
-    MapSpecification sourceOperand targetOperand@(DependentArgument name (Just _)) -> do
-      source <- interpretFirst sourceOperand
-      target <- interpretSignatureWith secondId (seedValue thirdId source) targetOperand
-      assignToDependentArgument name source target
     MapSpecification sourceOperand targetOperand -> do
       source <- interpretFirst sourceOperand
       target <- interpretSignatureWith secondId (seedValue thirdId source) targetOperand
-      specifyProtectedValues scope source target
-    DependentArgument _ Nothing -> Left OperationHasNoEffect
-    DependentArgument nameExpression (Just typeAnnotationExpression) -> do
-      typeAnnotation <- interpret typeAnnotationExpression
-      interpretDependentArgumentName Identifier.TypedBinding nameExpression typeAnnotation
+      liftEitherEval (specifyProtectedValues scope source target)
 
-  where
-    firstId :& secondId :& thirdId :& _ = forkIdentities identity
-    selectLexicalMember = selectDependentDeclarationMember evalWithDeclarationOwner resolving
-    recursiveDeclaration = selectUnprotectedDeclaration selectLexicalMember
-    protection = scopeActivation scope
-    interpret = interpretFirst
-    constructFunction fnIdentity = createFunctionWithEvaluatedTypes evalInScopeWith
-      (\body -> evaluateDeclarationScopeWithin body emptyResolutionStack)
-      (selectLexicalDeclaration selectLexicalMember)
-      declarationSelf fnIdentity scope resolving
-    seedValue seedIdentity = seedCallableValue evalInScopeWith
-      (Just (\body -> evaluateDeclarationScopeWithin body emptyResolutionStack))
-      seedIdentity scope resolving
-    declarationSelf = do
-      declaration <- owner
-      if scopedDeclarationHasNoCaptures declaration
-        then Just (scopedDeclarationOccurrence declaration)
-        else Nothing
-    interpretFirst = evalInScopeWith firstId scope resolving
-    interpretSecond = evalInScopeWith secondId scope resolving
-    interpretOwnedFirst = evalWithDeclarationOwner owner firstId scope resolving
-    interpretOwnedSecond = evalWithDeclarationOwner owner secondId scope resolving
-    interpretSignatureWith sigId seed signature
-      | Just _ <- attachedFunctionSignature expressionValue
-      , Just declaration <- owner = evalInScopeWith sigId
-          scope (withDeclarationSeed (scopedDeclarationOccurrence declaration) seed resolving) signature
-      | otherwise = evalInScopeWith sigId scope resolving signature
-    interpretDependentArgumentName bindingKind =
-      Identifier.interpretDependentArgumentName
-        bindingKind
-        protection
-        interpretSecond
-        (\supplied -> evalInContextualContinuationScopeWith
-          secondId
-          ContextualIt supplied
-          scope resolving)
-    assignToDependentArgument name source target
-      | Nothing <- identifierUnderlyingValue source =
-          case evaluatedIdentifierNameAndUnderlying target of
-            Just (targetNames, targetAnnotation) ->
-              runProtected2 protection source targetAnnotation $ \actualSource actualAnnotation ->
-                case assignIdentifierValues targetNames actualAnnotation actualSource of
-                  Right assigned -> Right assigned
-                  Left _ ->
-                    specifyProtectedValues scope
-                      (identifierTypeValue targetNames actualSource) target
-            Nothing
-              | isJust (identifierUnderlyingValue target) -> do
-                  namedSource <- runProtected1 protection source
-                    (interpretDependentArgumentName Identifier.ValueBinding name)
-                  specifyProtectedValues scope namedSource target
-              | otherwise -> specifyProtectedValues scope source target
-      | otherwise = specifyProtectedValues scope source target
-    unary operation operand = do
-      value <- interpret operand
-      runProtected1 protection value operation
-    binary = binaryWith interpretFirst interpretSecond
-    binaryWith evaluateLeft evaluateRight operation left right = do
-      leftValue <- evaluateLeft left
-      rightValue <- evaluateRight right
-      runProtected2 protection leftValue rightValue operation
-    checkedConcatenation rejection comparison left right = do
-      leftValue <- interpretFirst left
-      rightValue <- interpretSecond right
-      runProtected2 protection leftValue rightValue $ \actualLeft actualRight -> do
-        result <- concatenateValues actualLeft actualRight
-        equivalent <-
-          equalValues result (comparison actualLeft actualRight)
-            >>= booleanCondition
-        if equivalent then Left rejection else Right result
-    checkedUnary operation operand = do
-      value <- interpret operand
-      checkedProtectedUnary protection operation value
-    checkedBinary operation left right = do
-      leftValue <- interpretFirst left
-      rightValue <- interpretSecond right
-      checkedProtectedBinary protection operation leftValue rightValue
-    enterOpenedScope openedIdentity actual selectedBody = do
-      let activated = enterScope openedIdentity genericContinuationHandoff scope
-          child = openIsolatedProvider actual activated
-          bodyId :& _ = forkIdentities openedIdentity
-      value <- evalInScopeWith bodyId child resolving selectedBody
-      pure (handoffScopeValue child value)
-    interpretProtectedValues expressions operation = do
-      values <- traverse
-        (\(childId, expr) -> evalInScopeWith childId scope resolving expr)
-        (indexedEvaluationIdentities identity expressions)
-      runProtectedOperation protection values operation
-    interpretProtectedAtlasMap buildMap expressions = do
-      values <- traverse
-        (\(childId, expr) -> evalInScopeWith childId scope resolving expr)
-        (indexedEvaluationIdentities identity expressions)
-      runProtectedOperation protection values $ \actuals ->
-        Right (buildAtlasMapFromValues buildMap expressions actuals)
-    binaryComparison predicate = checkedBinary $ \actualLeft actualRight ->
-      booleanValue . predicate <$> compareIntegerLimitValues actualLeft actualRight
-    liftMaybeResult result = case justUnderlying result of
-      Just _ -> pure result
-      Nothing ->
-        if isNothingValue result
-          then Right nothingValue
-          else optionalValue result >>= contextuallySpecify result
-    unconsList value = do
-      let orderType = interpretedMapFinalOrderType (interpretedMap value)
-      if isZeroOrdinal orderType
-        then Right nothingValue
-        else do
-          headValue <- accessValues value (naturalValue 0)
-          tailRange <- naturalRangeUpwardsValue 1
-          tailValue <- accessValues value tailRange
-          let pair = makeFlatAtlasMap
-                (map (coalizeMapMemberAt flatAtlasPages) [headValue, tailValue])
-          optionalValue pair >>= contextuallySpecify pair
 evaluateDeclarationScope
   :: EvaluationIdentity
   -> Scope
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> Either InterpretingError Scope
-evaluateDeclarationScope identity enclosing =
-  evaluateDeclarationScopeWith identity enclosing emptyResolutionStack
+evaluateDeclarationScope identity enclosing declarations = do
+  entries <- traverse admit declarations
+  runEval identity enclosing $
+    snd <$> admitDeclarationScopeWithinM
+      (enterScope identity genericContinuationHandoff enclosing)
+      entries
+  where
+    admit decl = case admitBlockDeclaration decl of
+      AdmittedBlockEntry entry -> Right entry
+      _ -> Left OperationHasNoEffect
 
-evaluateDeclarationScopeWith
-  :: EvaluationIdentity
-  -> Scope
-  -> ResolutionStack
-  -> [DependentDeclaration Expression Expression]
-  -> Either InterpretingError Scope
-evaluateDeclarationScopeWith identity enclosing =
-  evaluateDeclarationScopeWithin
-    (enterScope identity genericContinuationHandoff enclosing)
+captureBlockThis :: EvalM (DeclarationGroup -> Scope -> Scope)
+captureBlockThis = do
+  buildFamily <- captureDeclarationFamily
+  pure (\declarations -> extendContextualScope ContextualThis
+    (Right (dependentDeclarationFamilyValue (buildFamily declarations))))
 
-evaluateDeclarationScopeWithin
+withBlockThisM :: DeclarationGroup -> Scope -> EvalM Scope
+withBlockThisM declarations targetScope = do
+  installThis <- captureBlockThis
+  pure (installThis declarations targetScope)
+
+admitDeclarationScopeWithinM
   :: Scope
-  -> ResolutionStack
-  -> [DependentDeclaration Expression Expression]
-  -> Either InterpretingError Scope
-evaluateDeclarationScopeWithin enclosing resolving entries =
-  snd <$> admitDeclarationFrame withThis
-    (proveDeclarationNames evalSchema)
-    (declarationNameEvidenceFor evalSchema)
-    (attachDeclarationCanonicalEvidence evalWithDeclarationOwner resolving)
+  -> [BlockEntry Expression]
+  -> EvalM (DeclarationGroup, Scope)
+admitDeclarationScopeWithinM enclosing entries = do
+  evalSchema <- captureEval (\(scoped, slot, expr) -> evaluateDeclarationSchemaFor scoped slot expr)
+  attachCanonical <- captureEval (\(scoped, evidence) -> attachDeclarationCanonicalEvidence scoped evidence)
+  withThis <- captureBlockThis
+  let evalSchemaFor scoped slot expr = evalSchema (scoped, slot, expr)
+      attach scoped evidence = either (Just . Left) id (attachCanonical (scoped, evidence))
+  liftEitherEval $ admitDeclarationFrame withThis
+    (proveDeclarationNames evalSchemaFor)
+    (declarationNameEvidenceFor evalSchemaFor)
+    attach
     enclosing
-    [ (dependentDeclarationIsLet entry, sourceDependentDeclarationBinding entry)
+    [ (blockEntryIsBlockWide entry, blockEntryBinding entry)
     | entry <- entries
     ]
-  where
-    evalSchema = evaluateDeclarationSchemaFor evalWithDeclarationOwner resolving
-    withThis declarations = extendContextualScope ContextualThis
-      (Right (dependentDeclarationFamilyValue (dependentDeclarationFamilyForScope resolving declarations)))
 
 -- | Resolve the structural reference and prepare only its selected branch.
 -- The declaration implementation is forced by the callable's consumer.
 withReferencedDeclarationBranch
   :: EvaluationIdentity
-  -> Scope
-  -> ResolutionStack
   -> DeclarationBranchReference Expression
-  -> (ScopedDependentDeclarationBranch -> Either InterpretingError InterpretedValue)
-  -> Either InterpretingError InterpretedValue
-withReferencedDeclarationBranch identity scope resolving reference consume =
+  -> (ScopedDependentDeclarationBranch -> EvalM InterpretedValue)
+  -> EvalM InterpretedValue
+withReferencedDeclarationBranch branchId reference consume = do
+  scope <- askScope
+  let demand = maybe (throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)) consume
   case declarationReferenceProvider reference of
     Just (CallerProvider provider) -> do
-      value <- evalInScopeWith identity scope resolving provider
-      runProtected1 (scopeActivation scope) value $ \actual ->
-        demand (scopedDeclarationGroupForValue actual >>= resolveDeclarationBranchInGroup reference)
+      value <- withEvalIdentity branchId (evalExpression provider)
+      runProtected1M value (\actual ->
+        demand (scopedDeclarationGroupForValue actual >>= resolveDeclarationBranchInGroup reference))
     _ -> demand (resolveStaticDeclarationBranch reference scope)
-  where
-    demand = maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)) consume
-
 
 -- | Demand a retained singleton literal declaration directly through the recursive evaluator.
 evaluateSingletonDeclarationValue
   :: ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
   -> Either InterpretingError (Maybe InterpretedValue)
-evaluateSingletonDeclarationValue = Declaration.evaluateSingletonDeclarationValue evalWithDeclarationOwner
+evaluateSingletonDeclarationValue scoped admitted =
+  runEval rootEvaluationIdentity (scopedDependentDeclarationScope scoped)
+    (Declaration.evaluateSingletonDeclarationValue scoped admitted)

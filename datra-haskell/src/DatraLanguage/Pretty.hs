@@ -6,6 +6,7 @@ module DatraLanguage.Pretty
   , renderLoweredExpression
   , renderAsciiStringLiteral
   , renderIdentifierString
+  , renderIdentifierNonEmpty
   , renderStringTemplate
   , compactExpressionStringInterpolation
   ) where
@@ -13,7 +14,6 @@ module DatraLanguage.Pretty
 import Data.Char (ord, toUpper)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (..)
   , DeclarationModifierForm (..)
@@ -22,12 +22,17 @@ import DatraLanguage.AST.CanonicalForm
   )
 import DatraLanguage.AST.Operator
   ( Operator (..)
+  , SourceCharacterOperator (IdentifierExpressionCharacterOperator)
   , ellipsisSymbol
   , operatorCanonicalSymbol
-  , SourceCharacterOperator
-      ( IdentifierExpressionCharacterOperator )
-  , sourceOperatorCharacter
   , skipSourceSymbol
+  , sourceOperatorCharacter
+  )
+import DatraLanguage.AST.Surface
+  ( SurfaceSyntaxHandlers (..)
+  , foldSurfaceSyntax
+  , lowerReverseOperator
+  , unresolvedApplicationFrom
   )
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
@@ -40,11 +45,17 @@ import DatraLanguage.ConcreteSyntax
   , stringQuoteCharacter
   )
 import DatraLanguage.Identifier
-  ( decimalZeroCharacter
-  , isAsciiCharacter
+  ( isAsciiCharacter
   , isIdentifierCharacter
   , isIdentifierValue
   , isPrintableAsciiCharacter
+  )
+import DatraLanguage.SlotIndex (slotOffset)
+import DatraTypes.Strings.Internal.Byte (datraByteToChar, zeroByte)
+import DatraTypes.Strings.Internal.Text
+  ( NonEmptyDatraString
+  , nonEmptyFromText
+  , nonEmptyStringToText
   )
 import Numeric (showHex)
 import Prettyprinter
@@ -67,7 +78,6 @@ renderLoweredExpression =
   renderString . layoutCompact . prettyExpression
 
 prettyExpression :: Expression -> Doc annotation
-prettyExpression (EllipsisNatural value) = pretty value
 prettyExpression EllipsisLiteral = pretty ellipsisSymbol
 prettyExpression Skip = pretty skipSourceSymbol
 prettyExpression (StringTemplate body) = case staticStringTemplate body of
@@ -98,19 +108,32 @@ prettyExpression (IdentifierExpression operand) =
   prettyFormFor IdentifierExpressionOperator [prettyExpression operand]
 prettyExpression (AtlasMap []) = pretty
   (delimiterText OpenParenthesis <> delimiterText CloseParenthesis)
-prettyExpression (AtlasMap expressions) =
-  prettyExpression (lowerExpression (AtlasMap expressions))
-prettyExpression (MapSequence []) = pretty
-  (delimiterText OpenParenthesis <> delimiterText CloseParenthesis)
-prettyExpression (MapSequence [expressionValue]) =
+prettyExpression (AtlasMap [expressionValue]) =
   prettyExpression expressionValue
-prettyExpression (MapSequence expressions) =
-  prettyFormFor SequentialOperator (map prettyExpression expressions)
+prettyExpression (AtlasMap expressions)
+  | any isAtlasMap expressions =
+      prettyExpression (lowerExpression (AtlasMap expressions))
+  | otherwise =
+      prettyFormFor SequentialOperator (map prettyExpression expressions)
+  where
+    isAtlasMap AtlasMap {} = True
+    isAtlasMap _ = False
 prettyExpression (ArgumentativeMap expressions) =
   prettyCanonicalForm ArgumentativeMapForm (map prettyExpression expressions)
-prettyExpression (SyntaxBoundary inner) = prettyExpression inner
-prettyExpression (UnresolvedApplication expressions) =
-  prettyExpression (lowerExpression (UnresolvedApplication expressions))
+prettyExpression (SurfaceExpression surface) = foldSurfaceSyntax SurfaceSyntaxHandlers
+  { onSyntaxGroup = prettyExpression
+  , onUnresolvedSequence = \first rest ->
+      prettyExpression (lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest))))
+  , onTerminatedSequence = \items ->
+      prettyExpression (lowerExpression (AtlasMap (NonEmpty.toList items)))
+  , onUnresolvedApplication = \expressions ->
+      prettyExpression (lowerExpression (unresolvedApplicationFrom expressions))
+  , onUnresolvedSyntaxLiteral = \literal ->
+      prettyCanonicalForm UnresolvedSyntaxForm [pretty (renderAsciiStringLiteral literal)]
+  , onProviderQualified = prettyBinary DeclarationProviderOperator
+  , onSurfaceReverseInfix = \revOp left right ->
+      prettyExpression (lowerReverseOperator revOp left right)
+  } surface
 prettyExpression (MapExpansion left right) =
   prettyBinary ExpansionOperator left right
 prettyExpression (SuperEllipsisRange lowerBound upperBound) =
@@ -160,7 +183,7 @@ prettyExpression (FunctionTypeExpression input output) =
 prettyExpression (FunctionApplication function input) = prettyBinary ApplicationOperator function input
 prettyExpression (DeclarationExpression declaration) =
   prettyDeclaration declaration
-prettyExpression (DeclarationBranchExpression reference) =
+prettyExpression (DeclarationBranchApplication reference []) =
   qualifyBranch reference
     (prettyCanonicalForm DeclarationBranchForm (prettyBranchReference reference))
 prettyExpression (DeclarationBranchApplication reference captures) =
@@ -168,11 +191,8 @@ prettyExpression (DeclarationBranchApplication reference captures) =
     (prettyBranchReference reference <> map prettyExpression captures))
 prettyExpression (IdentifierReference (SimpleIdentifierString name)) =
   prettyCanonicalForm IdentifierReferenceForm
-    [pretty (renderAsciiStringLiteral name)]
-prettyExpression LineBreak = prettyCanonicalForm LineBreakForm []
-prettyExpression (UnresolvedSyntaxLiteral literal) =
-  prettyCanonicalForm UnresolvedSyntaxForm
-    [pretty (renderAsciiStringLiteral literal)]
+    [pretty (renderNonEmptyIdentifierWithPrefix
+      [sourceOperatorCharacter IdentifierExpressionCharacterOperator] name)]
 prettyExpression (Lookup operand) =
   prettyUnary LookupOperator operand
 prettyExpression (Multiplication left right) =
@@ -184,43 +204,17 @@ prettyExpression (MapConcatenation left right) =
 prettyExpression (ScopedExpression source body) =
   prettyForm (operatorCanonicalSymbol ScopeAccessOperator)
     [prettyExpression source, prettyExpression body]
-prettyExpression (ProviderQualifiedExpression source body) =
-  prettyBinary DeclarationProviderOperator source body
 prettyExpression (MapAccess left right) =
   prettyBinary AccessOperator left right
-prettyExpression
-    (MapSpecification given (DependentArgument name typeAnnotation)) =
-  prettyForm
-    (operatorCanonicalSymbol AssignmentOperator)
-    (prettyDependentArgumentName name :
-      maybe [] ((: []) . prettyExpression) typeAnnotation
-        <> [prettyExpression given])
 prettyExpression (MapSpecification left right) =
   prettyBinary SpecificationOperator left right
-prettyExpression (ReverseMapSpecification target source) =
-  prettyExpression (MapSpecification source target)
 prettyExpression (Overload left right) =
   prettyBinary OverloadOperator left right
-prettyExpression (ReverseOverload supplied defaults) =
-  prettyBinary OverloadOperator defaults supplied
 prettyExpression (SafeOverload left right) =
   prettyBinary SafeOverloadOperator left right
-prettyExpression (ReverseSafeOverload supplied defaults) =
-  prettyBinary SafeOverloadOperator defaults supplied
-prettyExpression (DependentArgument name (Just typeAnnotation)) =
-  prettyForm
-    (operatorCanonicalSymbol DependentArgumentTypeOperator)
-    [prettyDependentArgumentName name, prettyExpression typeAnnotation]
-prettyExpression (DependentArgument name Nothing) =
-  prettyDependentArgumentName name
-
-prettyDependentArgumentName
-  :: IdentifierExpression Expression
-  -> Doc annotation
-prettyDependentArgumentName = prettyExpression . identifierExpressionExpression
 
 prettyDeclaration
-  :: DependentDeclaration Expression Expression
+  :: DependentDeclaration Expression
   -> Doc annotation
 prettyDeclaration declaration =
   case dependentDeclarationModifierApplications declaration of
@@ -231,22 +225,26 @@ prettyDeclaration declaration =
         , base
         ]
   where
-      implementation = dependentDeclarationImplementation declaration
-      base = prettyForm
-        (operatorCanonicalSymbol AssignmentOperator)
-        [ prettyExpression (identifierExpressionExpression
-            (dependentDeclarationHead declaration))
-        , prettyExpression implementation
-        ]
-      modifierRoleTag :: DeclarationModifier -> String
-      modifierRoleTag DeclarationLet = declarationModifierFormName BlockWideModifierForm
-      modifierRoleTag DeclarationDef = declarationModifierFormName ProtectedModifierForm
-      modifierRoleTag DeclarationRule = declarationModifierFormName TransparentModifierForm
+    headDoc = prettyExpression (dependentDeclarationHead declaration)
+    base = case dependentDeclarationBody declaration of
+      DeclaredType annotation ->
+        prettyForm (operatorCanonicalSymbol DependentArgumentTypeOperator)
+          [headDoc, prettyExpression annotation]
+      DeclaredValue implementation ->
+        prettyForm (operatorCanonicalSymbol AssignmentOperator)
+          [headDoc, prettyExpression implementation]
+      DeclaredTypedValue annotation implementation ->
+        prettyForm (operatorCanonicalSymbol AssignmentOperator)
+          [headDoc, prettyExpression annotation, prettyExpression implementation]
+    modifierRoleTag :: DeclarationModifier -> String
+    modifierRoleTag DeclarationLet = declarationModifierFormName BlockWideModifierForm
+    modifierRoleTag DeclarationDef = declarationModifierFormName ProtectedModifierForm
+    modifierRoleTag DeclarationRule = declarationModifierFormName TransparentModifierForm
 
 prettyBranchReference :: DeclarationBranchReference Expression -> [Doc annotation]
 prettyBranchReference reference =
-  [ prettyExpression (identifierExpressionExpression (declarationReferenceHead reference))
-  , pretty (declarationReferenceBranch reference)
+  [ prettyExpression (declarationReferenceHead reference)
+  , pretty (slotOffset (declarationReferenceBranch reference) :: Int)
   ]
 
 qualifyBranch
@@ -259,7 +257,7 @@ qualifyBranch reference branch =
     Just (CallerProvider provider) -> prettyFormFor DeclarationProviderOperator
       [prettyExpression provider, branch]
     Just (EnclosingProvider depth) -> prettyFormFor DeclarationProviderOperator
-      [branch, pretty depth]
+      [branch, pretty (slotOffset depth :: Int)]
 
 prettyUnary
   :: Operator
@@ -293,17 +291,8 @@ prettyGenericArgument
   :: GenericArgument Expression
   -> [Doc annotation]
 prettyGenericArgument argument =
-  prettyExpression name
+  prettyExpression (genericArgumentName argument)
     : maybe [] ((: []) . prettyExpression) (genericArgumentBound argument)
-  where
-    reference = case genericArgumentName argument of
-      IdentifierExpressionBody (StringTemplate body)
-        | Just (Just literalName) <- staticStringTemplate body ->
-            IdentifierReference (SimpleIdentifierString (nonEmptyStringToText literalName))
-      IdentifierExpressionBody body -> IdentifierExpression body
-    name
-      | genericArgumentOptional argument = OptionalType reference
-      | otherwise = reference
 
 genericPolaritySymbol :: GenericPolarity -> String
 genericPolaritySymbol GenericProduct =
@@ -311,20 +300,28 @@ genericPolaritySymbol GenericProduct =
 genericPolaritySymbol GenericSum =
   operatorCanonicalSymbol ExponentiationOperator
 
+renderNonEmptyIdentifierWithPrefix :: String -> NonEmptyDatraString -> String
+renderNonEmptyIdentifierWithPrefix prefix nonEmpty
+  | isIdentifierValue nonEmpty = prefix <> nonEmptyStringToText nonEmpty
+  | otherwise = renderStandardStringLiteral (nonEmptyStringToText nonEmpty)
+
+-- | Render a canonical identifier expression directly from 'NonEmptyDatraString'.
+renderIdentifierNonEmpty :: NonEmptyDatraString -> String
+renderIdentifierNonEmpty = renderNonEmptyIdentifierWithPrefix ""
+
 -- | Render an identifier string when possible, otherwise use the standard
 -- quoted spelling. Standard strings leave the keyboard-visible ASCII range
 -- literal and use hexadecimal escapes for every other byte except newline.
 renderAsciiStringLiteral :: String -> String
-renderAsciiStringLiteral value
-  | isIdentifierValue value =
-      sourceOperatorCharacter IdentifierExpressionCharacterOperator : value
-renderAsciiStringLiteral value = renderStandardStringLiteral value
+renderAsciiStringLiteral value = maybe (renderStandardStringLiteral value)
+  (renderNonEmptyIdentifierWithPrefix [sourceOperatorCharacter IdentifierExpressionCharacterOperator])
+  (nonEmptyFromText value)
 
 -- | Render a canonical identifier expression with its compact bare spelling.
 renderIdentifierString :: String -> String
-renderIdentifierString value
-  | isIdentifierValue value = value
-renderIdentifierString value = renderStandardStringLiteral value
+renderIdentifierString value = maybe (renderStandardStringLiteral value)
+  renderIdentifierNonEmpty
+  (nonEmptyFromText value)
 
 renderStandardStringLiteral :: String -> String
 renderStandardStringLiteral value =
@@ -351,7 +348,7 @@ renderStringLiteralContents = foldr escape ""
 
     hexadecimalByte character =
       case map toUpper (showHex (ord character) "") of
-        [digit] -> [decimalZeroCharacter, digit]
+        [digit] -> [datraByteToChar zeroByte, digit]
         digits -> digits
 
 renderStringTemplate
@@ -387,5 +384,5 @@ compactExpressionStringInterpolation
 compactExpressionStringInterpolation expressionValue =
   case expressionValue of
     IdentifierReference (SimpleIdentifierString name)
-      | isIdentifierValue name -> Just name
+      | isIdentifierValue name -> Just (nonEmptyStringToText name)
     _ -> Nothing

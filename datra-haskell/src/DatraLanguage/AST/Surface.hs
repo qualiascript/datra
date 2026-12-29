@@ -1,0 +1,168 @@
+{-# LANGUAGE PatternSynonyms #-}
+
+-- | Restricted pre-rewrite surface syntax boundary.
+--
+-- Imported solely by parsing, phrase matching, rendering, and rewrite
+-- container boundary opening. Downstream evaluation, scoping, closure, and
+-- type modules never import this module and cannot construct, wrap, or strip
+-- surface boundaries.
+module DatraLanguage.AST.Surface
+  ( SequenceSeparator (..)
+  , ReverseOperator (..)
+  , FallbackDecomposition (..)
+  , SurfaceSyntaxHandlers (..)
+  , foldSurfaceSyntax
+  , groupSyntax
+  , openSyntaxGroup
+  , isGroupedSyntax
+  , unresolvedSequence
+  , openUnresolvedSequence
+  , unresolvedSequenceItems
+  , terminatedSequence
+  , openTerminatedSequence
+  , isTerminatedSequence
+  , unresolvedApplicationFrom
+  , decomposeUnresolvedFallback
+  , lowerReverseOperator
+  , lowerSurfaceReverseInfix
+  , pattern UnresolvedApplication
+  , pattern UnresolvedSyntaxLiteral
+  , pattern ProviderQualifiedExpression
+  , pattern ReverseMapSpecification
+  , pattern ReverseOverload
+  , pattern ReverseSafeOverload
+  ) where
+
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (isJust)
+import DatraLanguage.AST.Internal
+  ( Expression (AtlasMap, SurfaceExpression)
+  , ReverseOperator (..)
+  , SequenceSeparator (..)
+  , SurfaceSyntax
+  , lowerReverseOperator
+  )
+import DatraLanguage.AST.Internal qualified as Internal
+
+-- | How an unmatched expression decomposes for ordinary fallback rewriting.
+data FallbackDecomposition
+  = FallbackApply Expression [Expression]
+  | FallbackChildren
+  deriving (Eq, Show)
+
+-- | Exhaustive eliminator record for opaque 'SurfaceSyntax', allowing renderers
+-- ('DatraLanguage.Pretty', 'DatraLanguage.AST.Source') to handle every surface
+-- form without importing 'DatraLanguage.AST.Internal'.
+data SurfaceSyntaxHandlers result = SurfaceSyntaxHandlers
+  { onSyntaxGroup :: Expression -> result
+  , onUnresolvedSequence :: Expression -> NonEmpty (SequenceSeparator, Expression) -> result
+  , onTerminatedSequence :: NonEmpty Expression -> result
+  , onUnresolvedApplication :: [Expression] -> result
+  , onUnresolvedSyntaxLiteral :: String -> result
+  , onProviderQualified :: Expression -> Expression -> result
+  , onSurfaceReverseInfix :: ReverseOperator -> Expression -> Expression -> result
+  }
+
+foldSurfaceSyntax :: SurfaceSyntaxHandlers result -> SurfaceSyntax -> result
+foldSurfaceSyntax handlers surface = case surface of
+  Internal.SyntaxGroup inner -> onSyntaxGroup handlers inner
+  Internal.UnresolvedSequence first rest -> onUnresolvedSequence handlers first rest
+  Internal.TerminatedSequence items -> onTerminatedSequence handlers items
+  Internal.UnresolvedApplication operands -> onUnresolvedApplication handlers operands
+  Internal.UnresolvedSyntaxLiteral literal -> onUnresolvedSyntaxLiteral handlers literal
+  Internal.ProviderQualifiedExpression provider body -> onProviderQualified handlers provider body
+  Internal.SurfaceReverseInfix revOp left right -> onSurfaceReverseInfix handlers revOp left right
+
+-- | Wrap an expression in an explicit parenthesized grouping boundary @(expr)@.
+groupSyntax :: Expression -> Expression
+groupSyntax = SurfaceExpression . Internal.SyntaxGroup
+
+-- | Open one explicit parenthesized grouping boundary, if present.
+openSyntaxGroup :: Expression -> Maybe Expression
+openSyntaxGroup (SurfaceExpression (Internal.SyntaxGroup inner)) = Just inner
+openSyntaxGroup _ = Nothing
+
+-- | Test whether an expression is enclosed in an explicit grouping boundary.
+isGroupedSyntax :: Expression -> Bool
+isGroupedSyntax = isJust . openSyntaxGroup
+
+-- | Construct an unparenthesized @;@- and/or @\n@-separated sequence of at
+-- least two elements.
+unresolvedSequence
+  :: Expression
+  -> NonEmpty (SequenceSeparator, Expression)
+  -> Expression
+unresolvedSequence first rest = SurfaceExpression (Internal.UnresolvedSequence first rest)
+
+-- | Inspect an open 'UnresolvedSequence' together with its source separators.
+openUnresolvedSequence
+  :: Expression
+  -> Maybe (Expression, NonEmpty (SequenceSeparator, Expression))
+openUnresolvedSequence (SurfaceExpression (Internal.UnresolvedSequence first rest)) =
+  Just (first, rest)
+openUnresolvedSequence _ = Nothing
+
+-- | Project the ordered items of an 'UnresolvedSequence' without separators.
+unresolvedSequenceItems :: Expression -> Maybe (NonEmpty Expression)
+unresolvedSequenceItems expr = do
+  (first, rest) <- openUnresolvedSequence expr
+  pure (first :| map snd (NonEmpty.toList rest))
+
+-- | Construct a semicolon-terminated statement sequence (@a;@ or @a; b;@).
+terminatedSequence :: NonEmpty Expression -> Expression
+terminatedSequence = SurfaceExpression . Internal.TerminatedSequence
+
+-- | Inspect a semicolon-terminated statement sequence.
+openTerminatedSequence :: Expression -> Maybe (NonEmpty Expression)
+openTerminatedSequence (SurfaceExpression (Internal.TerminatedSequence items)) = Just items
+openTerminatedSequence _ = Nothing
+
+-- | Test whether an expression is a semicolon-terminated statement sequence.
+isTerminatedSequence :: Expression -> Bool
+isTerminatedSequence = isJust . openTerminatedSequence
+
+-- | Build a single-line unresolved application phrase, preserving empty and
+-- singleton operands without redundant wrapping.
+unresolvedApplicationFrom :: [Expression] -> Expression
+unresolvedApplicationFrom [] = AtlasMap []
+unresolvedApplicationFrom [expressionValue] = expressionValue
+unresolvedApplicationFrom expressions =
+  SurfaceExpression (Internal.UnresolvedApplication expressions)
+
+-- | Decompose an expression after candidate search yields no accepted match.
+decomposeUnresolvedFallback :: Expression -> FallbackDecomposition
+decomposeUnresolvedFallback
+    (SurfaceExpression (Internal.UnresolvedApplication (function : remaining@(_ : _)))) =
+  FallbackApply function remaining
+decomposeUnresolvedFallback _ = FallbackChildren
+
+-- | Lower a transient reverse infix operator into its canonical core form.
+lowerSurfaceReverseInfix :: Expression -> Expression
+lowerSurfaceReverseInfix (SurfaceExpression (Internal.SurfaceReverseInfix revOp left right)) =
+  lowerReverseOperator revOp left right
+lowerSurfaceReverseInfix expr = expr
+
+pattern UnresolvedApplication :: [Expression] -> Expression
+pattern UnresolvedApplication operands =
+  SurfaceExpression (Internal.UnresolvedApplication operands)
+
+pattern UnresolvedSyntaxLiteral :: String -> Expression
+pattern UnresolvedSyntaxLiteral literal =
+  SurfaceExpression (Internal.UnresolvedSyntaxLiteral literal)
+
+pattern ProviderQualifiedExpression :: Expression -> Expression -> Expression
+pattern ProviderQualifiedExpression provider body =
+  SurfaceExpression (Internal.ProviderQualifiedExpression provider body)
+
+pattern ReverseMapSpecification :: Expression -> Expression -> Expression
+pattern ReverseMapSpecification target source =
+  SurfaceExpression (Internal.SurfaceReverseInfix ReverseSpecificationOp target source)
+
+pattern ReverseOverload :: Expression -> Expression -> Expression
+pattern ReverseOverload supplied defaults =
+  SurfaceExpression (Internal.SurfaceReverseInfix ReverseOverloadOp supplied defaults)
+
+pattern ReverseSafeOverload :: Expression -> Expression -> Expression
+pattern ReverseSafeOverload supplied defaults =
+  SurfaceExpression (Internal.SurfaceReverseInfix ReverseSafeOverloadOp supplied defaults)

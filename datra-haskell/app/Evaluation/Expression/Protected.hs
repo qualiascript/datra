@@ -5,20 +5,53 @@ module Evaluation.Expression.Protected
   , checkedResult
   , contextuallySpecify
   , specifyProtectedValues
+  , runProtected1M
+  , runProtected2M
+  , runProtectedOperationM
   ) where
 
-import Control.Monad (foldM)
 import DatraTypes
+import DatraTypes.Evaluation (EvalM, askScope, captureEval, liftEitherEval)
 import DatraTypes.Scope (Scope, scopeActivation)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.GenericProtection
   ( genericOperationResultDecision )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Evaluation.Scope.Protection
-  ( runProtected1WithContract
+  ( runProtected1
+  , runProtected1WithContract
   , runProtected2
   , runProtected2WithContract
+  , runProtectedOperation
   )
+
+runProtected1M
+  :: InterpretedValue
+  -> (InterpretedValue -> EvalM InterpretedValue)
+  -> EvalM InterpretedValue
+runProtected1M value action = do
+  scope <- askScope
+  k <- captureEval action
+  liftEitherEval (runProtected1 (scopeActivation scope) value k)
+
+runProtected2M
+  :: InterpretedValue
+  -> InterpretedValue
+  -> (InterpretedValue -> InterpretedValue -> EvalM InterpretedValue)
+  -> EvalM InterpretedValue
+runProtected2M left right action = do
+  scope <- askScope
+  k <- captureEval (uncurry action)
+  liftEitherEval (runProtected2 (scopeActivation scope) left right (\l r -> k (l, r)))
+
+runProtectedOperationM
+  :: [InterpretedValue]
+  -> ([InterpretedValue] -> EvalM InterpretedValue)
+  -> EvalM InterpretedValue
+runProtectedOperationM values action = do
+  scope <- askScope
+  k <- captureEval action
+  liftEitherEval (runProtectedOperation (scopeActivation scope) values k)
 
 contextuallySpecify
   :: InterpretedValue
@@ -26,25 +59,6 @@ contextuallySpecify
   -> Either InterpretingError InterpretedValue
 contextuallySpecify source target =
   contextuallySpecifyValues source target >>= contextualSpecificationValue
-
-contextualSpecificationValue
-  :: InterpretedValue
-  -> Either InterpretingError InterpretedValue
-contextualSpecificationValue value =
-  case interpretedFederationSpecificationBranches value of
-    Just branches -> do
-      selected <- traverse contextualSpecificationValue branches
-      case selected of
-        first : rest -> do
-          materialized <- foldM eitherValue first rest
-          pure
-            (case interpretedFederationSpecificationSourceValue value of
-              Just source
-                | valuesProveEqual source materialized -> source
-              _ -> materialized)
-        [] -> Right value
-    Nothing -> maybe (Right value) contextualSpecificationValue
-      (interpretedSpecificationSourceValue value)
 
 checkedProtectedUnary
   :: ScopeActivation
@@ -128,25 +142,3 @@ identifierValueMismatch scope givenValueFor source target =
             (Right expected, Right given) -> Just (expected, given)
             _ -> Nothing
     _ -> Nothing
-
-identifierGivenValue
-  :: InterpretedValue
-  -> Maybe (NonEmptyStringLang, InterpretedValue)
-identifierGivenValue value =
-  case interpretedAssignmentValues value of
-    Just (given, target) -> do
-      names <- identifierNameLang target
-      pure (names, given)
-    Nothing -> case interpretedSpecificationValues value of
-      Just (source, _) -> identifierGivenValue source
-      Nothing -> evaluatedIdentifierNameAndUnderlying value
-
-identifierIntermediateValue
-  :: InterpretedValue
-  -> Maybe (NonEmptyStringLang, InterpretedValue)
-identifierIntermediateValue value =
-  case interpretedAssignmentValues value of
-    Just (_, target) -> evaluatedIdentifierNameAndUnderlying target
-    Nothing -> case interpretedSpecificationValues value of
-      Just (_, intermediate) -> evaluatedIdentifierNameAndUnderlying intermediate
-      Nothing -> Nothing

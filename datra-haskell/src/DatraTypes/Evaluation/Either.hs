@@ -46,9 +46,9 @@ import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatur
 import Evaluation.Error (InterpretingError (EitherAlternativesNotDistinct))
 import Evaluation.Federation.Structure (sequenceOperands)
 import Evaluation.Identifier
-  ( IdentifierWrapper (..)
-  , classifyIdentifierWrapper
-  , decideIdentifierNameDisjointness
+  ( DeclarationWrapper (..)
+  , classifyDeclarationWrapper
+  , decideDeclarationHeadDisjointness
   , identifierExpressionLang
   , identifierTypeValue
   )
@@ -154,12 +154,14 @@ decideFederationDisjointness = decide
           bothDisjoint
             (decide l (evaluatedEitherLeft rightEither))
             (decide l (evaluatedEitherRight rightEither))
+      | Just mPair <- unwrapOptionalPresentPair l r =
+          maybe DisjointnessProved (uncurry decide) mPair
       | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm l = overlapWithAny r
       | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm r = overlapWithAny l
-      | (PrivateNamedValue _ lUnderlying, UnnamedValue _) <-
-          (classifyIdentifierWrapper l, classifyIdentifierWrapper r) = decide lUnderlying r
-      | (UnnamedValue _, PrivateNamedValue _ rUnderlying) <-
-          (classifyIdentifierWrapper l, classifyIdentifierWrapper r) = decide l rUnderlying
+      | (PrivateDeclarationValue _ lUnderlying, UnnamedValue _) <-
+          (classifyDeclarationWrapper l, classifyDeclarationWrapper r) = decide lUnderlying r
+      | (UnnamedValue _, PrivateDeclarationValue _ rUnderlying) <-
+          (classifyDeclarationWrapper l, classifyDeclarationWrapper r) = decide l rUnderlying
       | Just leftLang <- stringLanguageOf l
       , Just rightLang <- stringLanguageOf r =
           decideStringLangDisjointness leftLang rightLang
@@ -219,8 +221,8 @@ decideFederationDisjointness = decide
       Just NeverForm -> True
       _ -> maybe False langIsEmpty (stringLanguageOf v)
 
-    overlapWithAny other = case classifyIdentifierWrapper other of
-      PublicNamedValue _ _ -> DisjointnessProved
+    overlapWithAny other = case classifyDeclarationWrapper other of
+      PublicRequiredDeclarationValue _ _ -> DisjointnessProved
       _ -> case interpretedValueInhabitation other of
         Uninhabited -> DisjointnessProved
         inhabitation -> DisjointnessOverlap (inhabitationRepresentative inhabitation)
@@ -262,12 +264,12 @@ decideUniverseDisjointness
   -> InterpretedValue
   -> Maybe DisjointnessDecision
 decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
-  (Just (DependentArgumentTypeForm leftId), Just (DependentArgumentTypeForm rightId)) ->
-    Just (identifierAlternativesDisjointness leftId rightId)
-  (Just (DependentArgumentTypeForm _), _) ->
-    Just (namedAgainstOther l r)
-  (_, Just (DependentArgumentTypeForm _)) ->
-    Just (namedAgainstOther r l)
+  (Just (DependentDeclarationValueForm leftDecl), Just (DependentDeclarationValueForm rightDecl)) ->
+    Just (declarationAlternativesDisjointness leftDecl rightDecl)
+  (Just (DependentDeclarationValueForm leftDecl), _) ->
+    Just (declarationAgainstOther leftDecl l r)
+  (_, Just (DependentDeclarationValueForm rightDecl)) ->
+    Just (declarationAgainstOther rightDecl r l)
   (Just (PrimitiveTypeForm leftPrim), Just (PrimitiveTypeForm rightPrim)) ->
     Just (decidePrimitiveDisjointness leftPrim rightPrim)
   (Just (PrimitiveTypeForm OrdinalPrimitive), Just (ValuedNaturalRangeForm _)) ->
@@ -297,10 +299,13 @@ decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
           evaluatedDependentSumStructure <$> dependentSumView other =
           Just DisjointnessProved
       | otherwise = Nothing
-    namedAgainstOther named other =
-      case evaluatedDependentSumStructure <$> dependentSumView other of
-        Just (ListDependentSum elemT) -> decideFederationDisjointness named elemT
-        _ -> DisjointnessProved
+    declarationAgainstOther decl named other
+      | declarationIsOptional decl =
+          decideFederationDisjointness (declarationEffectivePayload decl) other
+      | Just (ListDependentSum elemT) <-
+          evaluatedDependentSumStructure <$> dependentSumView other =
+          decideFederationDisjointness named elemT
+      | otherwise = DisjointnessProved
 
     stringAgainstOther :: StringLang -> InterpretedValue -> Maybe DisjointnessDecision
     stringAgainstOther lang other
@@ -461,12 +466,12 @@ decideSyntaxFunctionAlternatives
       (functionDomain leftFunction)
       (functionDomain rightFunction))
 
-identifierAlternativesDisjointness
-  :: EvaluatedDependentArgumentType
-  -> EvaluatedDependentArgumentType
+declarationAlternativesDisjointness
+  :: EvaluatedDependentDeclarationValue
+  -> EvaluatedDependentDeclarationValue
   -> DisjointnessDecision
-identifierAlternativesDisjointness left right =
-  case decideIdentifierNameDisjointness left right of
+declarationAlternativesDisjointness left right =
+  case decideDeclarationHeadDisjointness left right of
     DecisionRefuted -> DisjointnessProved
     DecisionProved mWitness ->
       case underlyingDecision of
@@ -476,6 +481,9 @@ identifierAlternativesDisjointness left right =
             (case (mWitness, mMember) of
               (Just nameWitness, Just member) ->
                 Just (identifierTypeValue (nonEmptyLangLiteral nameWitness) member)
+              (Nothing, Just member)
+                | declarationIsOptional left && declarationIsOptional right ->
+                    Just member
               _ -> Nothing)
         DisjointnessUndecidable -> DisjointnessUndecidable
     DecisionUndecidable ->
@@ -485,8 +493,8 @@ identifierAlternativesDisjointness left right =
   where
     underlyingDecision =
       decideFederationDisjointness
-        (evaluatedIdentifierUnderlying left)
-        (evaluatedIdentifierUnderlying right)
+        (declarationEffectivePayload left)
+        (declarationEffectivePayload right)
 
 memberDisjointness :: InterpretedValue -> InterpretedValue -> DisjointnessDecision
 memberDisjointness member federation =

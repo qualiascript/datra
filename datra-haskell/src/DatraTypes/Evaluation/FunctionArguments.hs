@@ -11,16 +11,10 @@ module Evaluation.FunctionArguments
   , selectFunctionCandidate
   ) where
 
-import Control.Applicative ((<|>))
-import Control.Monad (when)
 import Data.Foldable (toList)
 import Data.List (find, nub)
-import Data.Maybe (isNothing)
 import DatraLanguage.AST
-import DatraLanguage.Scoping
-  ( dependentArgumentParts
-  , domainGenericStaticNames
-  )
+import DatraLanguage.Scoping (domainGenericStaticNames)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , PreparedFunctionDomain (..)
@@ -35,13 +29,14 @@ import Evaluation.Error
   )
 import Evaluation.Identifier
   ( binderNameMatchesReference
-  , requirePublicOptionalBinder
   )
 import Evaluation.Overload
 import Evaluation.Value
   ( BinderName
   , InterpretedValue
   , MatchedNamedBinding
+  , NamedSlotBinding
+  , namedSlotBinder
   )
 
 compileParameters
@@ -55,7 +50,7 @@ compileParameters evaluate expressionValue =
 
 compileParametersWithGenerics
   :: (Expression -> Either InterpretingError InterpretedValue)
-  -> PreparedFunctionDomain (GenericBinder BinderName, InterpretedValue)
+  -> PreparedFunctionDomain (GenericBinder NamedSlotBinding, InterpretedValue)
   -> Either InterpretingError ArgumentSchema
 compileParametersWithGenerics evaluate domain =
   case preparedFunctionDomainKind domain of
@@ -68,45 +63,40 @@ compileParametersWithGenerics evaluate domain =
   where
     members = preparedFunctionDomainMembers domain
     generics = map fst (toList domain)
-    inferenceBoundary = case preparedFunctionDomainKind domain of
-      PreparedArgumentFunctionDomain -> True
-      _ -> False
 
     compileMember member = case member of
-      PreparedGenericFunctionDomainMember (binder, bound) -> do
-        let isOptional = genericArgumentOptional (genericBinderArgument binder)
-        when isOptional (requirePublicOptionalBinder (genericBinderNames binder))
-        pure (genericArgumentSlotSchema (genericArgumentBinder binder
-          (isOptional || not inferenceBoundary)) bound)
+      PreparedGenericFunctionDomainMember (binder, bound) ->
+        pure (genericArgumentSlotSchema
+          (genericArgumentBinder (preparedFunctionDomainKind domain) binder)
+          bound)
       PreparedOrdinaryFunctionDomainMember expressionValue ->
         compileWith expressionValue
 
     compileWith writtenValue =
       case writtenValue of
-        parameter
-          | Just (nameExpression, isOptional, annotation, given) <-
-              dependentArgumentParts parameter
-          , Just effective <- annotation <|> given -> do
-              let slotExpr = case annotation of
-                    Just ann -> constructDependentArgument nameExpression isOptional (Just ann) Nothing
-                    Nothing -> constructDependentArgument nameExpression isOptional Nothing (Just effective)
+        DeclarationExpression declaration
+          | Just (headExpr, body) <- unmodifiedDeclaration declaration -> do
+              let (slotExpr, effective, evalGiven, evalFallback) =
+                    case body of
+                      DeclaredType ann -> (writtenValue, ann, const (pure Nothing), pure)
+                      DeclaredValue val -> (writtenValue, val, pure . Just, pure)
+                      DeclaredTypedValue ann val ->
+                        ( DeclarationExpression (declareType headExpr ann)
+                        , ann
+                        , const (Just <$> evaluate val)
+                        , const (evaluate writtenValue)
+                        )
               evaluatedType <- evaluate slotExpr
               case extractSlotFromValue evaluatedType of
                 Just (binding, annotationValue, _) -> do
-                  givenValue <- case annotation of
-                    Just _ -> traverse evaluate given
-                    Nothing -> pure (Just annotationValue)
+                  givenValue <- evalGiven annotationValue
                   pure (withEvidence
                     (argumentSlotSchemaWithExpression
                       binding annotationValue effective givenValue))
                 Nothing -> do
-                  evaluated <-
-                    if not isOptional && isNothing given
-                      then pure evaluatedType
-                      else evaluate parameter
+                  evaluated <- evalFallback evaluatedType
                   pure (withEvidence (argumentSchemaFromValue evaluated))
         AtlasMap entries -> orderedArgumentSchema <$> traverse compileWith entries
-        MapSequence entries -> orderedArgumentSchema <$> traverse compileWith entries
         ArgumentativeMap entries ->
           unorderedArgumentSchema <$> traverse compileWith entries
         _ -> do
@@ -121,7 +111,7 @@ compileParametersWithGenerics evaluate domain =
         visit shadowed current = case current of
           IdentifierReference name
             | name `notElem` shadowed -> maybe [] (pure . genericBinderPosition)
-                (find ((`binderNameMatchesReference` name) . genericBinderNames) generics)
+                (find ((`binderNameMatchesReference` name) . namedSlotBinder . genericBinderNames) generics)
           FunctionTypeExpression nestedDomain nestedCodomain ->
             let local = domainGenericStaticNames nestedDomain <> shadowed
             in visit local nestedDomain <> visit local nestedCodomain

@@ -3,11 +3,13 @@
 -- Cycle-free below declaration admission and block evaluation.
 module Evaluation.Scope.Frame
   ( DeclarationPublication (..)
+  , publicationIsLet
   , tieFrameDeclarations
   , frameLayerScopeAt
   , installFrameLayer
   , admitDeclarationFrame
   , enterDependentDeclarationScope
+  , installUncheckedDeclarationGroup
   , installUncheckedDeclarationScope
   , installBlockPublications
   , publishedDeclarations
@@ -15,9 +17,7 @@ module Evaluation.Scope.Frame
 
 import Data.List (find)
 import DatraLanguage.AST
-  ( DependentDeclaration
-  , Expression
-  , dependentDeclarationIsLet
+  ( Expression
   )
 import DatraTypes
   ( DeclarationCanonicalEvidence
@@ -26,14 +26,18 @@ import DatraTypes
   , InterpretingError
   )
 import DatraTypes.Scope
-  ( DeclarationGroup
+  ( BlockEntry
+  , DeclarationGroup
   , DeclarationOccurrence
   , DependentDeclarationBinding
   , Scope
-  , ScopedDependentDeclaration (..)
+  , ScopedDependentDeclaration
+  , blockEntryIsBlockWide
   )
 import DatraTypes.Scope.Internal
   ( DeclarationGroup (AdmittedDeclarations, UncheckedDeclarations)
+  , DependentDeclarationBinding (SourceDeclarationBinding)
+  , ScopedDependentDeclaration (..)
   )
 import Evaluation.Scope
   ( enterScope
@@ -42,16 +46,18 @@ import Evaluation.Scope
   , replaceLocalOccurrences
   , reserveDeclarationOccurrences
   , scopeLocalDeclarationMembers
-  , sourceDependentDeclarationBinding
   )
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
 
--- | A source slot and its binding, retained across scheduler retries and
--- block-capture evaluation.
+-- | An admitted block entry publication, retaining its occurrence and opaque
+-- 'BlockEntry' across scheduler retries and block-capture evaluation.
 data DeclarationPublication = DeclarationPublication
-  { publicationOccurrence :: DeclarationOccurrence
-  , publicationDeclaration :: DependentDeclaration Expression Expression
+  { publicationOccurrence :: !DeclarationOccurrence
+  , publicationEntry :: !(BlockEntry Expression)
   }
+
+publicationIsLet :: DeclarationPublication -> Bool
+publicationIsLet = blockEntryIsBlockWide . publicationEntry
 
 -- | For each position in @entries@, yield all strictly earlier items followed
 -- by all at-or-later items satisfying @isForwardVisible@. Driven strictly from
@@ -89,13 +95,13 @@ tieFrameDeclarations
 tieFrameDeclarations base publications = tied
   where
     tied = zipWith tieOne publications
-      (frameVisibilitySlices (dependentDeclarationIsLet . publicationDeclaration) publications tied)
+      (frameVisibilitySlices publicationIsLet publications tied)
     tieOne pub visible =
       ( pub
       , ScopedDependentDeclaration
           (publicationOccurrence pub)
           (installFrameLayer base (map snd visible))
-          (sourceDependentDeclarationBinding (publicationDeclaration pub))
+          (SourceDeclarationBinding (publicationEntry pub))
       )
 
 -- | Construct the frame-layer scope visible at a cursor split into strictly
@@ -110,7 +116,7 @@ frameLayerScopeAt base seenRev remaining =
     ( map snd (reverse seenRev)
       <> [ scoped
          | (pub, scoped) <- remaining
-         , dependentDeclarationIsLet (publicationDeclaration pub)
+         , publicationIsLet pub
          ]
     )
 
@@ -156,19 +162,31 @@ enterDependentDeclarationScope identity =
   pushEmptyLocalLayer . enterScope identity genericContinuationHandoff
 
 -- | Install source declarations in a fresh frame with block-wide @let@
+-- visibility without admission or contextual @this@, returning both the
+-- unchecked 'DeclarationGroup' and the extended 'Scope'.
+installUncheckedDeclarationGroup
+  :: EvaluationIdentity
+  -> Scope
+  -> [BlockEntry Expression]
+  -> (DeclarationGroup, Scope)
+installUncheckedDeclarationGroup identity enclosing entries =
+  (group, pushLocalDeclarationGroup group allocated)
+  where
+    entered = enterScope identity genericContinuationHandoff enclosing
+    (allocated, allocatedEntries) = reserveDeclarationOccurrences entries entered
+    publications = map (uncurry DeclarationPublication) allocatedEntries
+    group = UncheckedDeclarations (map snd (tieFrameDeclarations allocated publications))
+
+-- | Install admitted block entries in a fresh frame with block-wide @let@
 -- visibility without admission or contextual @this@ (used for closed-block
 -- capture replay and unchecked provisional frames).
 installUncheckedDeclarationScope
   :: EvaluationIdentity
   -> Scope
-  -> [DependentDeclaration Expression Expression]
+  -> [BlockEntry Expression]
   -> Scope
 installUncheckedDeclarationScope identity enclosing entries =
-  installFrameLayer allocated (map snd (tieFrameDeclarations allocated publications))
-  where
-    entered = enterScope identity genericContinuationHandoff enclosing
-    (allocated, allocatedEntries) = reserveDeclarationOccurrences entries entered
-    publications = map (uncurry DeclarationPublication) allocatedEntries
+  snd (installUncheckedDeclarationGroup identity enclosing entries)
 
 -- | Install a block capture's publications as one fresh lazy
 -- @LocalDeclarationLayer@ with block-wide @let@ visibility. Any pre-existing

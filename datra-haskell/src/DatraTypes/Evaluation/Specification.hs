@@ -1,15 +1,20 @@
 -- | Central compile-time dispatch for the specification operator.
 --
--- Each Datra type family owns its specification behavior; this module only
--- handles cross-family function alternatives and routes recursive operations.
+-- Each Datra type family owns its specification behavior; this module handles
+-- cross-family function alternatives, routes recursive operations, and owns
+-- the opaque specification-unwrapping / diagnostic queries so raw
+-- specification accessors stay private to 'Evaluation.Value'.
 module Evaluation.Specification
   ( validateFunctionInput
   , specifyValues
   , contextuallySpecifyValues
-  , assignIdentifierValues
+  , contextualSpecificationValue
+  , identifierGivenValue
+  , identifierIntermediateValue
   ) where
 
 import Control.Monad (foldM)
+import Data.Maybe (isJust, isNothing)
 import Evaluation.Arguments (argumentAlternatives)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
@@ -21,15 +26,12 @@ import Evaluation.Error
       , FunctionEvaluationFailed
       )
   )
-import DatraTypes.Strings.Internal.Lang (nonEmptyLangSingleLiteral)
 import Evaluation.Identifier
-  ( identifierNameLangFor
-  , identifierTypeValue
-  )
-import Evaluation.Optional
-  ( isNothingValue
-  , justUnderlying
-  , makeOptionalPresentValue
+  ( DeclarationSlotView (..)
+  , declarationHeadNamesFor
+  , declarationSlotView
+  , evaluatedIdentifierNameAndUnderlying
+  , namedSlotTypeValue
   )
 import Evaluation.Specification.Decision (Decision (DecisionProved))
 import Evaluation.Specification.Subfederation
@@ -40,7 +42,6 @@ import Evaluation.TypeFamily
   , typeFamilyOperations
   )
 import Evaluation.TypeFamily.Function qualified as Function
-import Evaluation.TypeFamily.Structural qualified as Structural
 import Evaluation.Value
 
 specifyValues
@@ -48,8 +49,13 @@ specifyValues
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 specifyValues source target =
-  withSpecificationTargetEvidence target
-    <$> specifyValuesWithoutEvidence source target
+  attachEvidence <$> specifyValuesWithoutEvidence source target
+  where
+    attachEvidence result
+      | isNothing (interpretedSpecification result)
+      , isJust (dependentSumElementType target) =
+          withSpecificationTargetEvidence target result
+      | otherwise = result
 
 specifyValuesWithoutEvidence
   :: InterpretedValue
@@ -134,22 +140,16 @@ contextuallySpecifyValues source target =
                     _ -> prepared
               pure (makeOptionalPresentValue given)
         _ -> case exactValueForm target of
-          Just (DependentArgumentTypeForm identifier)
+          Just (DependentDeclarationValueForm decl)
             | sourceHasNoIdentifier source -> do
-                let underlying = evaluatedIdentifierUnderlying identifier
+                let underlying = declarationEffectivePayload decl
                 prepared <- contextuallySpecifyValues source underlying
                 let given = case decideValueSubfederation source underlying of
                       DecisionProved () -> source
                       _ -> prepared
-                case identifierNameLangFor identifier given of
-                  Right (Just names)
-                    | Just _ <- nonEmptyLangSingleLiteral names ->
-                        pure (withInterpretedSemantics
-                          (AssignmentSemantics
-                            names
-                            (interpretedSemantics given)
-                            (interpretedSemantics given))
-                          (identifierTypeValue names given))
+                case declarationHeadNamesFor decl given of
+                  Right (Just binding) ->
+                    pure (namedSlotTypeValue binding given)
                   _ -> Left original
           Just (EitherForm _) ->
             case
@@ -163,14 +163,62 @@ contextuallySpecifyValues source target =
                 AtlasMapFederationSpecificationHasNoMatchingMember)
           _ -> Left original
 
+-- | Materialize the underlying source value after contextual specification
+-- without exposing raw specification wrappers outside 'DatraTypes'.
+contextualSpecificationValue
+  :: InterpretedValue
+  -> Either InterpretingError InterpretedValue
+contextualSpecificationValue value = case interpretedSpecification value of
+  Just (FederationSpecification originalSource _ branches) -> do
+    selected <- traverse contextualSpecificationValue branches
+    case selected of
+      first : rest -> do
+        materialized <- foldM makeEitherValue first rest
+        pure $ if valuesProveEqual originalSource materialized
+          then originalSource
+          else materialized
+      [] -> Right value
+  Just (DirectSpecification spec) ->
+    contextualSpecificationValue (evaluatedSpecificationSourceValue spec)
+  Nothing -> Right value
+
+-- | Extract the supplied @(names, value)@ for a diagnostic mismatch on a
+-- declaration or specification source.
+identifierGivenValue
+  :: InterpretedValue
+  -> Maybe (NonEmptyStringLang, InterpretedValue)
+identifierGivenValue value = case declarationSlotView value of
+  Just slot ->
+    Just
+      ( binderNameLanguage (namedSlotBinder (declSlotBinding slot))
+      , maybe (declSlotBody slot) id (declSlotAssigned slot)
+      )
+  Nothing -> case interpretedSpecification value of
+    Just (DirectSpecification spec) ->
+      identifierGivenValue (evaluatedSpecificationSourceValue spec)
+    _ -> evaluatedIdentifierNameAndUnderlying value
+
+-- | Extract the intermediate @(names, typeAnnotation)@ for a widening-failure
+-- diagnostic on a declaration or specification source.
+identifierIntermediateValue
+  :: InterpretedValue
+  -> Maybe (NonEmptyStringLang, InterpretedValue)
+identifierIntermediateValue value = case declarationSlotView value of
+  Just slot
+    | Just _ <- declSlotAssigned slot ->
+        Just (binderNameLanguage (namedSlotBinder (declSlotBinding slot)), declSlotBody slot)
+  _ -> case interpretedSpecification value of
+    Just (DirectSpecification spec) ->
+      evaluatedIdentifierNameAndUnderlying (evaluatedSpecificationTarget spec)
+    _ -> Nothing
+
 sourceHasNoIdentifier :: InterpretedValue -> Bool
 sourceHasNoIdentifier source =
   case valueView source of
-    SpecifiedValue (AssignmentSpecification _) _ -> False
     SpecifiedValue (DirectSpecification specification) _ ->
       sourceHasNoIdentifier (evaluatedSpecificationSourceValue specification)
     SpecifiedValue (FederationSpecification {}) _ -> True
-    ExactValue (DependentArgumentTypeForm _) -> False
+    ExactValue (DependentDeclarationValueForm _) -> False
     ExactValue _ -> True
 
 isDependentSum :: InterpretedValue -> Bool
@@ -178,15 +226,6 @@ isDependentSum value =
   case dependentSumView value of
     Just _ -> True
     Nothing -> False
-
-assignIdentifierValues
-  :: NonEmptyStringLang
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-assignIdentifierValues =
-  Structural.assignIdentifierValues
-    specifyValues decideValueSubfederation
 
 validateFunctionInput
   :: InterpretedValue

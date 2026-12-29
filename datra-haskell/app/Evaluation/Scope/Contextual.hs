@@ -2,6 +2,7 @@
 -- as ordinary local declarations backed directly by a 'NonEmpty' 'ContextualChain'.
 module Evaluation.Scope.Contextual
   ( extendContextualScope
+  , extendContextualScopeWithDeclarations
   , extendConstantContextualScope
   , isolateContextualScope
   , contextualFunction
@@ -12,16 +13,18 @@ import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe, mapMaybe)
-import DatraLanguage.AST (literalIdentifierExpression)
 import DatraLanguage.ContextualDeclaration
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraTypes
 import DatraTypes.Scope
+import DatraTypes.Scope.Internal
+  ( DependentDeclarationBinding (ContextualDeclarationBinding)
+  , ScopedDependentDeclaration (scopedDeclarationBinding)
+  )
 import Evaluation.Scope
-  ( extendDependentDeclarations
+  ( extendDependentDeclarationsWithMembers
   , isolateLocalBindings
   , scopeLocalDeclarationMembers
-  , scopedDependentDeclarationImplementation
   )
 
 -- | Drop ambient user declarations while retaining the latest contextual
@@ -31,28 +34,31 @@ isolateContextualScope = isolateLocalBindings keepLatest
   where
     allKeys = [(r, t) | r <- [minBound .. maxBound], t <- [minBound .. maxBound]]
     keepLatest locals = mapMaybe (\key -> find (hasKey key) locals) allKeys
-    hasKey (role, target) scoped = case scopedDependentDeclarationImplementation scoped of
-      ContextualBinding r t _ -> r == role && t == target
+    hasKey (role, target) scoped = case scopedDeclarationBinding scoped of
+      ContextualDeclarationBinding r t _ -> r == role && t == target
       _ -> False
+
+extendContextualScopeWithDeclarations
+  :: ContextualRole
+  -> Either InterpretingError InterpretedValue
+  -> Scope
+  -> (Scope, [ScopedDependentDeclaration])
+extendContextualScopeWithDeclarations role value parent =
+  let prevChain = findContextualChain role parent
+      chain = value :| maybe [] NonEmpty.toList prevChain
+  in extendDependentDeclarationsWithMembers
+       [ ContextualDeclarationBinding role ContextualPrivate chain
+       , ContextualDeclarationBinding role ContextualSurface chain
+       ]
+       parent
 
 extendContextualScope
   :: ContextualRole
   -> Either InterpretingError InterpretedValue
   -> Scope
   -> Scope
-extendContextualScope role value parent =
-  let prevChain = findContextualChain role parent
-      chain = value :| maybe [] NonEmpty.toList prevChain
-      mkBinding ident target = DependentDeclarationBinding
-        { dependentDeclarationBindingHead = literalIdentifierExpression ident
-        , dependentDeclarationBindingModifiers = []
-        , dependentDeclarationBindingImplementation = ContextualBinding role target chain
-        }
-  in extendDependentDeclarations
-       [ mkBinding (contextualIdentifier role) ContextualPrivate
-       , mkBinding (contextualSurfaceIdentifier role) ContextualSurface
-       ]
-       parent
+extendContextualScope role value =
+  fst . extendContextualScopeWithDeclarations role value
 
 extendConstantContextualScope
   :: ContextualRole
@@ -66,7 +72,7 @@ findContextualChain :: ContextualRole -> Scope -> Maybe ContextualChain
 findContextualChain role scope = listToMaybe
   [ chain
   | scoped <- scopeLocalDeclarationMembers scope
-  , ContextualBinding r ContextualPrivate chain <- [scopedDependentDeclarationImplementation scoped]
+  , ContextualDeclarationBinding r ContextualPrivate chain <- [scopedDeclarationBinding scoped]
   , r == role
   ]
 
@@ -82,14 +88,8 @@ evaluateContextualBinding ContextualPrivate chain = Right (contextualFunction ch
 -- and depth @n@ indexes the chain directly.
 contextualFunction :: ContextualChain -> InterpretedValue
 contextualFunction chain =
-  makeFunctionValue (EvaluatedFunction
-    domain
-    anyTypeValue
-    Nothing
-    (Just prepare')
-    (CallableFunction opaqueFunctionBodyIdentity [] invoke False)
-    Nothing
-    Nothing)
+  makeCallableFunctionValue domain anyTypeValue (Just prepare')
+    opaqueFunctionBodyIdentity [] invoke False Nothing Nothing
   where
     maxDepth = fromIntegral (length (NonEmpty.tail chain))
     domain = either (const anyTypeValue) id (valuedNaturalRangeValue 0 maxDepth)

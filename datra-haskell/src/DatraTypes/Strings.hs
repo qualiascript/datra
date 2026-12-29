@@ -14,6 +14,10 @@ module DatraTypes.Strings
   , fromCharString
   , nonEmptyFromText
   , nonEmptyStringToText
+  , encodeNatural
+  , encodeInteger
+  , decodeCanonicalNatural
+  , decodeCanonicalInteger
     -- * Exact regular string languages & sealed non-empty name languages
   , StringLang
   , langEmpty
@@ -83,6 +87,12 @@ import DatraTypes.Strings.Internal.Codec
   , prepareTemplateIdentifierImage
   , provedStringTemplateValue
   , templateOrdinalFamily
+  )
+import DatraTypes.Strings.Internal.Decimal
+  ( decodeCanonicalInteger
+  , decodeCanonicalNatural
+  , encodeInteger
+  , encodeNatural
   )
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringFederation

@@ -25,8 +25,7 @@ module Evaluation.Value.Semantics
   , RangeDirection (..)
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
-  , DependentArgumentIdentity (..)
-  , identifierIdentitiesCompatible
+  , SlotNameRequirement (..)
   , PrimitiveFunctionBodyKind (..)
   , FunctionBodyIdentity
   , makeClosedBlockBody
@@ -46,14 +45,12 @@ import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraTypes.Strings.Internal.Lang
   ( NonEmptyStringLang
   , StringLang
-  , nonEmptyLangIsSubset
   )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import DatraLanguage.AST
   ( DeclarationModifier
   , DependentDeclaration
   , Expression
-  , IdentifierExpression
   , normalizeExpression
   )
 import DatraLanguage.SlotIndex
@@ -62,12 +59,11 @@ import DatraLanguage.SlotIndex
   , slotFromNatural
   , slotOffset
   , zeroSlot
-  , zipExact
   )
 import BooleanType (DatraBoolean)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (IntegerRangeKind, PrimitiveType)
-import Evaluation.Specification.Decision (Decision (..), decisionProved)
+import Evaluation.Specification.Decision (Decision (..))
 import IntegerRange qualified
 import NaturalRange qualified
 import Numeric.Natural (Natural)
@@ -147,28 +143,10 @@ data IntegerRangeDescription = IntegerRangeDescription
   }
   deriving (Eq, Ord, Show)
 
--- | A naming rule has structural identity when its complete federation is
--- a fixed 'NonEmptyStringLang' or its expression is closed over the supplied witness.
-data DependentArgumentIdentity
-  = FixedIdentifierNameIdentity NonEmptyStringLang
-  | SourceIdentifierNameIdentity Expression
-  | OpaqueIdentifierNameIdentity
-  deriving (Eq, Show)
-
--- | Dependent argument naming rules agree when both carry comparable identity
--- evidence and denote the same name family or closed witness rule.
-identifierIdentitiesCompatible
-  :: DependentArgumentIdentity
-  -> DependentArgumentIdentity
-  -> Bool
-identifierIdentitiesCompatible left right =
-  nameIdentityComparable left && left == right
-
-nameIdentityComparable :: DependentArgumentIdentity -> Bool
-nameIdentityComparable identity = case identity of
-  FixedIdentifierNameIdentity _ -> True
-  SourceIdentifierNameIdentity _ -> True
-  OpaqueIdentifierNameIdentity -> False
+data SlotNameRequirement
+  = RequiredSlotName
+  | OptionalSlotName
+  deriving (Eq, Ord, Show)
 
 -- | Shared identity for primitive function bodies and their primitive
 -- insertion proofs.
@@ -217,14 +195,14 @@ data ValueSemantics
       ValueSemantics
       ValueSemantics
       (Either Expression FunctionBodyIdentity)
-      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)])
+      (Maybe [(Either NonEmptyStringLang Expression, [DeclarationModifier], ValueSemantics)])
   | FunctionBodySemantics PrimitiveFunctionBodyKind
   | ExpressionBlockSemantics
       ExpressionBlock
-      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], ValueSemantics)])
+      (Maybe [(Either NonEmptyStringLang Expression, [DeclarationModifier], ValueSemantics)])
   | UnresolvedExpressionBlockSemantics
   | ExpressionBlockTypeSemantics
-  | DeclarationExpressionSemantics (DependentDeclaration Expression Expression)
+  | DeclarationExpressionSemantics (DependentDeclaration Expression)
   | DeclarationExpressionTypeSemantics
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
@@ -240,7 +218,6 @@ data ValueSemantics
   | NaturalTypeSemantics
   | IntegerRangeSemantics Integer IntegerRange.IntegerRangeTarget
   | ValuedIntegerRangeSemantics Integer IntegerRange.IntegerRangeTarget
-  | IntegerLimitRangeSemantics Integer IntegerRangeEndpoint
   | IntegerTypeSemantics
   | EitherSemantics ValueSemantics ValueSemantics
   | SkipSemantics ValueSemantics
@@ -253,15 +230,13 @@ data ValueSemantics
   | IdentifierFederationSemantics NonEmptyStringLang
   | ListSemantics ValueSemantics
   | StreamSemantics ValueSemantics
-  | DependentArgumentTypeSemantics
-      DependentArgumentIdentity
-      ValueSemantics
-      Bool
-  | AssignmentSemantics
-      { assignmentIdentifierNames :: NonEmptyStringLang
-      , assignmentTypeAnnotation :: ValueSemantics
-      , assignmentGivenValue :: ValueSemantics
-      }
+  | DependentDeclarationSemantics
+      !SlotNameRequirement
+      !ValueSemantics
+      !(Maybe ValueSemantics)
+      !ValueSemantics
+      !(Maybe ValueSemantics)
+      !(Maybe ValueSemantics)
   | CoalizationSemantics ValueSemantics
   | MapSemantics AtlasPageCount [ValueSemantics]
   | ArgumentativeMapSemantics Bool [ValueSemantics]
@@ -278,14 +253,14 @@ data CanonicalResult
       CanonicalResult
       CanonicalResult
       (Either Expression FunctionBodyIdentity)
-      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], CanonicalResult)])
+      (Maybe [(Either NonEmptyStringLang Expression, [DeclarationModifier], CanonicalResult)])
   | CanonicalFunctionBody PrimitiveFunctionBodyKind
   | CanonicalExpressionBlock
       ExpressionBlock
-      (Maybe [(Either NonEmptyStringLang (IdentifierExpression Expression), [DeclarationModifier], CanonicalResult)])
+      (Maybe [(Either NonEmptyStringLang Expression, [DeclarationModifier], CanonicalResult)])
   | CanonicalUnresolvedExpressionBlock
   | CanonicalExpressionBlockType
-  | CanonicalDeclarationExpression (DependentDeclaration Expression Expression)
+  | CanonicalDeclarationExpression (DependentDeclaration Expression)
   | CanonicalDeclarationExpressionType
   | CanonicalNativeDependentDeclarationBranch
       NativeDeclarationHook
@@ -301,7 +276,6 @@ data CanonicalResult
   | CanonicalIntegerRange Integer IntegerRange.IntegerRangeTarget
   | CanonicalValuedIntegerRange Integer IntegerRange.IntegerRangeTarget
   | CanonicalIntegerLimit IntegerLimit
-  | CanonicalIntegerLimitRange Integer IntegerRangeEndpoint
   | CanonicalIntegerType
   | CanonicalEither CanonicalResult CanonicalResult
   | CanonicalSkip CanonicalResult
@@ -314,13 +288,13 @@ data CanonicalResult
   | CanonicalIdentifierFederation NonEmptyStringLang
   | CanonicalList CanonicalResult
   | CanonicalStream CanonicalResult
-  | CanonicalDependentArgumentType
-      DependentArgumentIdentity CanonicalResult
-  | CanonicalAssignment
-      { canonicalAssignmentIdentifierNames :: NonEmptyStringLang
-      , canonicalAssignmentTypeAnnotation :: CanonicalResult
-      , canonicalAssignmentGivenValue :: CanonicalResult
-      }
+  | CanonicalDependentDeclaration
+      !SlotNameRequirement
+      !CanonicalResult
+      !(Maybe CanonicalResult)
+      !CanonicalResult
+      !(Maybe CanonicalResult)
+      !(Maybe CanonicalResult)
   | CanonicalCoalization CanonicalResult
   | CanonicalMap AtlasPageCount [CanonicalResult]
   | CanonicalArgumentativeMap Bool [CanonicalResult]
@@ -357,9 +331,12 @@ canonicalResultComparable value = case value of
   CanonicalStringTemplate segments -> all (either (const True) comparable) segments
   CanonicalList element -> comparable element
   CanonicalStream element -> comparable element
-  CanonicalDependentArgumentType identity underlying ->
-    nameIdentityComparable identity && comparable underlying
-  CanonicalAssignment _ annotation given -> comparable annotation && comparable given
+  CanonicalDependentDeclaration _ headSem headDep bodySem bodyDep assigned ->
+    comparable headSem
+      && maybe True comparable headDep
+      && comparable bodySem
+      && maybe True comparable bodyDep
+      && maybe True comparable assigned
   CanonicalCoalization operand -> comparable operand
   CanonicalMap _ members -> all comparable members
   CanonicalArgumentativeMap _ members -> all comparable members
@@ -408,8 +385,6 @@ canonicalResult semantics =
     IntegerRangeSemantics start target -> CanonicalIntegerRange start target
     ValuedIntegerRangeSemantics start target ->
       CanonicalValuedIntegerRange start target
-    IntegerLimitRangeSemantics start target ->
-      CanonicalIntegerLimitRange start target
     IntegerTypeSemantics -> CanonicalIntegerType
     EitherSemantics left right ->
       CanonicalEither (recur left) (recur right)
@@ -428,18 +403,14 @@ canonicalResult semantics =
       CanonicalIdentifierFederation lang
     ListSemantics element -> CanonicalList (recur element)
     StreamSemantics element -> CanonicalStream (recur element)
-    DependentArgumentTypeSemantics identity underlying isTotal ->
-      let underlyingResult = recur underlying
-      in case identity of
-        FixedIdentifierNameIdentity names
-          | isTotal ->
-              CanonicalAssignment names underlyingResult underlyingResult
-        _ -> CanonicalDependentArgumentType identity underlyingResult
-    AssignmentSemantics names typeAnnotation givenValue ->
-      CanonicalAssignment
-        names
-        (recur typeAnnotation)
-        (recur givenValue)
+    DependentDeclarationSemantics requirement headSem headDep bodySem bodyDep assigned ->
+      CanonicalDependentDeclaration
+        requirement
+        (recur headSem)
+        (recur <$> headDep)
+        (recur bodySem)
+        (recur <$> bodyDep)
+        (recur <$> assigned)
     CoalizationSemantics operand ->
       CanonicalCoalization (recur operand)
     MapSemantics cardinality components ->
@@ -447,72 +418,6 @@ canonicalResult semantics =
     ArgumentativeMapSemantics totalPages members ->
       CanonicalArgumentativeMap totalPages (map recur members)
     SpecificationSemantics source target ->
-      canonicalSpecificationResult
-        (recur source)
-        (recur target)
+      CanonicalSpecification (recur source) (recur target)
   where
     recur = canonicalResult
-
--- Specifications into optional identifier slots have an assignment result
--- that carries the selected source values directly. This is semantic
--- structure, not a retained source spelling.
-canonicalSpecificationResult
-  :: CanonicalResult
-  -> CanonicalResult
-  -> CanonicalResult
-canonicalSpecificationResult source target =
-  case optionalAssignment source target of
-    Just assignment -> assignment
-    Nothing ->
-      case (canonicalComponents source, canonicalComponents target) of
-        (Just sourceMembers, Just targetMembers)
-          | Just pairs <- zipExact sourceMembers targetMembers ->
-              case traverse (uncurry optionalAssignment) pairs of
-                Just assignments -> CanonicalConcatenation assignments
-                Nothing -> CanonicalSpecification source target
-        _ -> CanonicalSpecification source target
-
-canonicalComponents :: CanonicalResult -> Maybe [CanonicalResult]
-canonicalComponents (CanonicalConcatenation members) = Just members
-canonicalComponents (CanonicalMap _ members) = Just members
-canonicalComponents _ = Nothing
-
-optionalAssignment
-  :: CanonicalResult
-  -> CanonicalResult
-  -> Maybe CanonicalResult
-optionalAssignment source (CanonicalEither present missing) =
-  case present of
-    CanonicalDependentArgumentType (FixedIdentifierNameIdentity names) typeAnnotation
-      | canonicalResultsProveEqual typeAnnotation missing ->
-          Just (CanonicalEither
-            (CanonicalAssignment
-              names
-              typeAnnotation
-              (optionalAssignmentValue names source))
-            missing)
-    CanonicalAssignment names typeAnnotation _
-      | canonicalResultsProveEqual typeAnnotation missing ->
-          Just (CanonicalEither
-            (CanonicalAssignment
-              names
-              typeAnnotation
-              (optionalAssignmentValue names source))
-            missing)
-    _ -> Nothing
-optionalAssignment _ _ = Nothing
-
-optionalAssignmentValue
-  :: NonEmptyStringLang
-  -> CanonicalResult
-  -> CanonicalResult
-optionalAssignmentValue names source =
-  case source of
-    CanonicalAssignment sourceNames _ givenValue
-      | decisionProved (nonEmptyLangIsSubset sourceNames names) -> givenValue
-    CanonicalEither
-        (CanonicalAssignment sourceNames sourceType givenValue)
-        sourceMissing
-      | decisionProved (nonEmptyLangIsSubset sourceNames names)
-      , canonicalResultsProveEqual sourceType sourceMissing -> givenValue
-    _ -> source

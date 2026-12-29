@@ -6,7 +6,7 @@ module Evaluation.TypeFamily.DeclarationExpression
 
 import DatraLanguage.AST
   ( DeclarationModifier
-  , DependentDeclaration (dependentDeclarationModifierApplications)
+  , stripOuterDeclarationModifier
   )
 import DatraLanguage.DependentDeclaration (addDeclarationModifier)
 import Evaluation.Error
@@ -41,11 +41,9 @@ declarationModifierFunctionBody modifier =
       { inverseInsertionId = PrimitiveInsertionId (PrimitiveFunctionInsertionKey (DeclarationModifierBody modifier))
       , inverseCodomain = declarationExpressionTypeValue
       , inverseRecoverInput = \value -> case interpretedDeclarationExpression value of
-          Just declaration -> case reverse (dependentDeclarationModifierApplications declaration) of
-            outer : rest | outer == modifier ->
-              Right (DecisionProved (makeDeclarationExpressionValue declaration
-                { dependentDeclarationModifierApplications = reverse rest }))
-            _ -> Right DecisionRefuted
+          Just declaration ->
+            Right $ maybe DecisionRefuted (DecisionProved . makeDeclarationExpressionValue)
+              (stripOuterDeclarationModifier modifier declaration)
           Nothing -> Right DecisionRefuted
       , inverseApplyInput = applyModifier
       })

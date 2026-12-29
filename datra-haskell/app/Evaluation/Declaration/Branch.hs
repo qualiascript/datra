@@ -21,9 +21,8 @@ import DatraTypes
   , InterpretingError (AmbiguousStringTemplate)
   , PreparedDependentDeclaration (..)
   , PreparedDependentSlot
-      ( preparedDependentSlotPositionalDomain
-      , preparedDependentSlotTarget
-      )
+  , preparedDependentSlotPositionalDomain
+  , preparedDependentSlotTarget
   , SlotBinding (UnnamedSlot)
   , extractSlotFromValue
   , prepareDependentSlot

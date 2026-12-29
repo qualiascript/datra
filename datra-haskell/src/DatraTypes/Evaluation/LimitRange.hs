@@ -6,6 +6,8 @@ module Evaluation.LimitRange
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
   , RangeTarget (..)
+  , RangeDirectionTokens (..)
+  , integerRangeFunctionBody
   , integerLimitRangeValue
   , integerLimitRangeForTarget
   , integerRangeDescriptionOf
@@ -15,15 +17,22 @@ module Evaluation.LimitRange
   ) where
 
 import Evaluation.Coalization (coalizeValue)
+import Evaluation.Construction (makeInteger)
 import Evaluation.Either (makeEitherValue)
-import Evaluation.Error (InterpretingError)
-import Evaluation.Map (concatenateValues)
+import Evaluation.Error
+  ( FunctionFailure (NoApplicableFunctionAlternative)
+  , InterpretingError (FunctionEvaluationFailed)
+  )
+import Evaluation.Federation.Structure (finiteMapValuesChecked)
+import Evaluation.Identifier (identifierUnderlyingValue)
+import Evaluation.Map (concatenateValues, makeFlatAtlasMap)
 import Evaluation.Numerical
   ( makeIntegerLimit
   , requireFiniteInteger
   , requireIntegerLimit
   )
 import Evaluation.Range
+import Evaluation.Specification.Decision (Decision (DecisionProved, DecisionRefuted))
 import Evaluation.Value
 import IntegerRange qualified
 import IntegerRange.Interval (IntegerRangeTarget (..))
@@ -35,6 +44,44 @@ import ValuedNaturalRange qualified
 data RangeTarget
   = BoundedRangeTarget InterpretedValue
   | DirectionalRangeTarget RangeDirection
+
+data RangeDirectionTokens = RangeDirectionTokens
+  { rangeUpwardsDirection :: InterpretedValue
+  , rangeDownwardsDirection :: InterpretedValue
+  }
+
+integerRangeFunctionBody :: RangeDirectionTokens -> IntegerRangeKind -> InterpretedValue
+integerRangeFunctionBody tokens kind =
+  withFunctionInverse inverseProof
+    (makePrimitiveFunctionBody (IntegerRangeBody kind) applyRange)
+  where
+    applyRange argument = case extractRangeInputs argument of
+      Just (origin, second) ->
+        integerLimitRangeForTarget kind origin (classifyRangeTarget second)
+      Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    extractRangeInputs value = case finiteMapValuesChecked value of
+      Right (Just [origin, second]) ->
+        Just (unwrapField origin, unwrapField second)
+      _ -> Nothing
+    unwrapField v = maybe v id (identifierUnderlyingValue v)
+    classifyRangeTarget value
+      | valuesProveEqual value (rangeUpwardsDirection tokens) =
+          DirectionalRangeTarget RangeUpwards
+      | valuesProveEqual value (rangeDownwardsDirection tokens) =
+          DirectionalRangeTarget RangeDownwards
+      | otherwise = BoundedRangeTarget value
+    endpointValue (IntegerRangeBounded limit) = makeIntegerLimit limit
+    endpointValue (IntegerRangeDirectional RangeUpwards) = rangeUpwardsDirection tokens
+    endpointValue (IntegerRangeDirectional RangeDownwards) = rangeDownwardsDirection tokens
+    inverseProof = Right (FunctionInverseProved FunctionInverseEvidence
+      { inverseInsertionId = PrimitiveInsertionId (PrimitiveFunctionInsertionKey (IntegerRangeBody kind))
+      , inverseCodomain = rangePrimitiveTypeValue kind
+      , inverseRecoverInput = \probe -> case recoverIntegerLimitRange kind probe of
+          Nothing -> Right DecisionRefuted
+          Just (origin, endpoint) ->
+            Right (DecisionProved (makeFlatAtlasMap [makeInteger origin, endpointValue endpoint]))
+      , inverseApplyInput = applyRange
+      })
 
 integerLimitRangeValue
   :: IntegerRangeKind
@@ -55,20 +102,11 @@ integerLimitRangeForTarget kind startValue target = do
     BoundedRangeTarget endpointValue -> do
       limit <- requireIntegerLimit endpointValue
       range <- finiteStartRange kind start limit
-      let endpoint = IntegerRangeBounded limit
-      pure (endpoint, stampLimitSemantics kind start endpoint range)
+      pure (IntegerRangeBounded limit, range)
     DirectionalRangeTarget direction -> do
       range <- directionalRange kind start direction
       pure (IntegerRangeDirectional direction, range)
   pure (withIntegerRangeDescription (IntegerRangeDescription kind start endpoint) result)
-  where
-    stampLimitSemantics IntegerRangeKind origin endpoint value = case endpoint of
-      IntegerRangeBounded PositiveInfinity ->
-        withInterpretedSemantics (IntegerLimitRangeSemantics origin endpoint) value
-      IntegerRangeBounded NegativeInfinity ->
-        withInterpretedSemantics (IntegerLimitRangeSemantics origin endpoint) value
-      _ -> value
-    stampLimitSemantics ValuedIntegerRangeKind _ _ value = value
 
 -- | Read the canonical finite-origin description of an evaluated range,
 -- checking the explicit witness first and falling back to direct finite-origin

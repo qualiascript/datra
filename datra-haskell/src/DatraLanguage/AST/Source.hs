@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+
 -- | Source rendering for retained, unevaluated block specifications.
 module DatraLanguage.AST.Source
   ( renderSourceExpression
@@ -11,6 +13,13 @@ import DatraLanguage.AST.CanonicalForm
   , canonicalFormName
   )
 import DatraLanguage.AST.Operator qualified as AST
+import DatraLanguage.AST.Surface
+  ( SurfaceSyntaxHandlers (..)
+  , foldSurfaceSyntax
+  , lowerReverseOperator
+  , unresolvedApplicationFrom
+  , pattern UnresolvedSyntaxLiteral
+  )
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
   , commentCharacter
@@ -18,13 +27,13 @@ import DatraLanguage.ConcreteSyntax
   , escapeCharacter
   , interpolationCharacter
   , literalTemplateDelimiterCharacter
-  , sourceLineFeed
   , sourceSpace
   , stringQuoteCharacter
   )
 import DatraLanguage.Identifier (isIdentifierValue)
 import DatraLanguage.Pretty
   ( compactExpressionStringInterpolation
+  , renderIdentifierNonEmpty
   , renderIdentifierString
   , renderLoweredExpression
   , renderStringTemplate
@@ -46,50 +55,46 @@ sourceExpression context expression =
         <> renderGenericArgument introduction)
     FunctionTypeExpression input output -> wrapped 11
       (source 12 input <> spaced AST.FunctionTypeOperator <> functionTypeOutput output)
-    FunctionApplication function LineBreak ->
-      wrapped 11 (source 11 function <> sourceLineFeed)
     FunctionApplication function (UnresolvedSyntaxLiteral literal) ->
       wrapped 11 (source 11 function <> literal)
     FunctionApplication function input -> wrapped 11
       ( source 11 function
-        <> applicationSeparator function
+        <> sourceSpace
         <> applicationInput input
       )
     DeclarationExpression declaration ->
       sourceDeclaration declaration
-    DeclarationBranchExpression {} -> renderLoweredExpression expression
     DeclarationBranchApplication {} -> renderLoweredExpression expression
-    IdentifierReference (SimpleIdentifierString name) -> name
-    LineBreak -> sourceLineFeed
-    UnresolvedSyntaxLiteral literal -> literal
+    IdentifierReference (SimpleIdentifierString name) -> nonEmptyStringToText name
+    SurfaceExpression surface -> foldSurfaceSyntax SurfaceSyntaxHandlers
+      { onSyntaxGroup = source context
+      , onUnresolvedSequence = \first rest ->
+          source context (lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest))))
+      , onTerminatedSequence = \items ->
+          source context (lowerExpression (AtlasMap (NonEmpty.toList items)))
+      , onUnresolvedApplication = \members ->
+          source context (lowerExpression (unresolvedApplicationFrom members))
+      , onUnresolvedSyntaxLiteral = id
+      , onProviderQualified = \operand body ->
+          wrapped 12
+            (source 12 operand <> op AST.DeclarationProviderOperator <> scopeBody source body)
+      , onSurfaceReverseInfix = \revOp left right ->
+          source context (lowerReverseOperator revOp left right)
+      } surface
     Lookup operand -> unary (op AST.LookupOperator) operand
-    DependentArgument name (Just annotation) ->
-      let (writtenName, optionalName) = dependentArgumentNameSource name
-      in dependentArgument writtenName optionalName (Just annotation) Nothing
-    DependentArgument name Nothing -> source 13 (identifierExpressionExpression name)
-    MapSequence [] -> atom
-    MapSequence members -> delimit OpenParenthesis CloseParenthesis
-      (intercalate (spaced AST.SequentialOperator)
-        (map (source 0) members))
     AtlasMap [] -> atom
-    AtlasMap members -> source context (lowerExpression (AtlasMap members))
-    SyntaxBoundary inner -> source context inner
-    UnresolvedApplication members -> source context (lowerExpression (UnresolvedApplication members))
+    AtlasMap [single] -> source context single
+    AtlasMap members
+      | any isAtlasMap members -> source context (lowerExpression (AtlasMap members))
+      | otherwise -> delimit OpenParenthesis CloseParenthesis
+          (intercalate (spaced AST.SequentialOperator)
+            (map (source 0) members))
     ArgumentativeMap members ->
       delimit OpenBrace CloseBrace (argumentMembers members)
     MapExpansion left right -> delimit OpenParenthesis CloseParenthesis
       (source 0 left <> spaced AST.SequentialOperator <> source 0 right)
     MapConcatenation left (AtlasMap []) -> wrapped 10
       (source 10 left <> op AST.ConcatenationOperator)
-    MapSpecification given (DependentArgument name annotation) ->
-      let (writtenName, optionalName) = dependentArgumentNameSource name
-      in dependentArgument writtenName optionalName annotation (Just given)
-    ReverseMapSpecification target sourceOperand ->
-      source context (MapSpecification sourceOperand target)
-    ReverseOverload supplied defaults ->
-      binary 1 (op AST.OverloadOperator) defaults supplied
-    ReverseSafeOverload supplied defaults ->
-      binary 1 (op AST.SafeOverloadOperator) defaults supplied
     Multiplication left right -> wrapped 8
       (multiplicand left <> spaced AST.MultiplicationOperator <> multiplicand right)
     Plus operand -> unary (op AST.AdditionOperator) operand
@@ -105,9 +110,6 @@ sourceExpression context expression =
     ScopedExpression operand body ->
       wrapped 12
         (source 12 operand <> op AST.ScopeAccessOperator <> scopeBody source body)
-    ProviderQualifiedExpression operand body ->
-      wrapped 12
-        (source 12 operand <> op AST.DeclarationProviderOperator <> scopeBody source body)
     -- Access associates to the left, so a second page selection can continue
     -- directly as @value[first][second]@.  Operands with genuinely looser
     -- precedence are still parenthesized by their own renderer.
@@ -142,14 +144,12 @@ sourceExpression context expression =
     applicationInput Skip = delimit OpenParenthesis CloseParenthesis
       (op AST.MultiplicationOperator)
     applicationInput operand = source 12 operand
-    applicationSeparator (FunctionApplication _ LineBreak) = ""
-    applicationSeparator _ = sourceSpace
     identifierExpressionSource (LiteralTemplate part) =
       renderLiteralTemplate part
     identifierExpressionSource operand =
       op AST.IdentifierExpressionOperator <> case operand of
         StringTemplate body -> case staticStringTemplate body of
-          Just mValue -> renderIdentifierString (maybe "" nonEmptyStringToText mValue)
+          Just mValue -> maybe (renderIdentifierString "") renderIdentifierNonEmpty mValue
           Nothing -> renderStringTemplate
             (source 0) compactExpressionStringInterpolation
             (stringTemplateBodySegments body)
@@ -181,45 +181,36 @@ sourceExpression context expression =
     scopeSelectorSource selector = case selector of
       StringTemplate body
         | Just (Just name) <- staticStringTemplate body
-        , isIdentifierValue (nonEmptyStringToText name) -> nonEmptyStringToText name
+        , isIdentifierValue name -> nonEmptyStringToText name
       _ -> identifierExpressionSource selector
     functionTypeOutput output@FunctionTypeExpression {} = source 11 output
     functionTypeOutput output = source 12 output
-    binderName name optional =
-      renderIdentifierString name <>
-        if optional then op AST.OptionalOperator else ""
     renderGenericArgument argument =
-      case genericArgumentName argument of
-        IdentifierExpressionBody (StringTemplate body)
-          | Just (Just name) <- staticStringTemplate body ->
-              binderName (nonEmptyStringToText name) (genericArgumentOptional argument) <> bound
-        structured -> source 13 (identifierExpressionExpression structured)
-          <> (if genericArgumentOptional argument then op AST.OptionalOperator else "")
-          <> bound
-      where
-        bound = renderGenericBound (genericArgumentBound argument)
+      declarationHeadSource (genericArgumentName argument)
+        <> renderGenericBound (genericArgumentBound argument)
     genericPolarity introduction =
       case genericArgumentPolarity introduction of
         GenericProduct -> op AST.GenericProductOperator
         GenericSum -> op AST.ExponentiationOperator
     renderGenericBound = maybe "" (\b -> spaced AST.GenericBoundOperator <> source 0 b)
-    dependentArgument name optional annotation given = wrapped 1
-      (name <> (if optional then op AST.OptionalOperator else "")
-        <> maybe "" (\value -> spaced AST.DependentArgumentTypeOperator <> source 13 value) annotation
-        <> maybe "" (\value -> spaced AST.AssignmentOperator <> assignedValue value) given)
-    dependentArgumentNameSource name = case name of
-      IdentifierExpressionBody (OptionalType present) ->
-        (source 13 (IdentifierExpression present), True)
-      _ -> (source 13 (identifierExpressionExpression name), False)
     -- Federation binds inside assignment. Other assignment operands retain
     -- their existing conservative grouping.
     assignedValue value@EitherType {} = source 3 value
     assignedValue value = source 7 value
-    sourceDeclaration declaration =
-        declarationHeadSource (dependentDeclarationHead declaration)
-          <> spaced AST.AssignmentOperator
-          <> assignedValue (dependentDeclarationImplementation declaration)
-    declarationHeadSource (IdentifierExpressionBody body) = scopeSelectorSource body
+    sourceDeclaration declaration = wrapped 1
+      (declarationHeadSource (dependentDeclarationHead declaration)
+        <> case dependentDeclarationBody declaration of
+            DeclaredType annotation ->
+              spaced AST.DependentArgumentTypeOperator <> source 13 annotation
+            DeclaredValue given ->
+              spaced AST.AssignmentOperator <> assignedValue given
+            DeclaredTypedValue annotation given ->
+              spaced AST.DependentArgumentTypeOperator <> source 13 annotation
+                <> spaced AST.AssignmentOperator <> assignedValue given)
+    declarationHeadSource (OptionalType inner) =
+      declarationHeadSource inner <> op AST.OptionalOperator
+    declarationHeadSource (IdentifierExpression body) = scopeSelectorSource body
+    declarationHeadSource inner = delimit OpenParenthesis CloseParenthesis (source 0 inner)
     argumentMembers = intercalate (spaced AST.SequentialOperator) . map (source 0)
 
     op = AST.operatorPreferredSymbol
@@ -244,11 +235,15 @@ sourceExpression context expression =
     spaced operator = sourceSpace <> op operator <> sourceSpace
     delimit opening closing body =
       delimiterText opening <> body <> delimiterText closing
+    isAtlasMap AtlasMap {} = True
+    isAtlasMap _ = False
 
 scopeBody :: (Int -> Expression -> String) -> Expression -> String
 scopeBody render body = case body of
-  MapSequence {} -> render 0 body
-  MapExpansion {} -> render 0 body
   AtlasMap [] -> render 0 body
+  AtlasMap [_] -> delimiterText OpenParenthesis <> render 0 body <>
+    delimiterText CloseParenthesis
+  AtlasMap {} -> render 0 body
+  MapExpansion {} -> render 0 body
   _ -> delimiterText OpenParenthesis <> render 0 body <>
     delimiterText CloseParenthesis

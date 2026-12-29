@@ -11,7 +11,6 @@ import Data.Set qualified as Set
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
-import DatraTypes.Lookup (lookupKeyFieldName, lookupValueFieldName)
 import DatraTypes.Scope (Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression.Template
@@ -35,29 +34,21 @@ evaluateLookup
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 evaluateLookup select scope query =
-  case Strings.valueString query of
-    Just Nothing -> Right emptyAtlasMap
-    Just (Just literal) -> lookupLiteral literal
-    Nothing -> case interpretedStringTemplate query of
-      Just template -> evaluateTemplateLookup contains resolve scope template
-      Nothing -> case identifierExpressionLang query of
-        Just idLang -> case Strings.nonEmptyLangSingleLiteral idLang of
-          Just literal -> lookupLiteral literal
-          Nothing ->
-            let asStrings = Strings.stringLangValue (Strings.nonEmptyLangToLang idLang)
-            in evaluateTemplateLookup contains resolve scope
-                (Strings.singletonCaptureTemplate asStrings asStrings)
-        Nothing
-          | Strings.valueProducesStrings query ->
-              evaluateTemplateLookup contains resolve scope
-                (Strings.singletonCaptureTemplate query query)
-          | otherwise -> Left (LookupRequiresString (interpretedValueKind query))
+  case interpretedStringTemplate query of
+    Just template -> evaluateTemplateLookup contains resolve scope template
+    Nothing -> case identifierExpressionLang query of
+      Just idLang ->
+        let asStrings = Strings.stringLangValue (Strings.nonEmptyLangToLang idLang)
+        in evaluateTemplateLookup contains resolve scope
+            (Strings.singletonCaptureTemplate asStrings asStrings)
+      Nothing
+        | Strings.valueProducesStrings query ->
+            evaluateTemplateLookup contains resolve scope
+              (Strings.singletonCaptureTemplate query query)
+        | otherwise -> Left (LookupRequiresString (interpretedValueKind query))
   where
     contains = scopeLookupNameVisible select scope
     resolve = resolveIdentifierAccess select scope
-    lookupLiteral literal = do
-      exists <- contains (Strings.nonEmptyStringToText literal)
-      pure (lookupResult resolve [literal | exists])
 
 evaluateTemplateLookup
   :: (String -> Either InterpretingError Bool)
@@ -92,17 +83,20 @@ lookupResult resolve keys =
   makeCheckedLazyMapValue
     (finiteOrdinal (fromIntegral (length keys)))
     (\position -> case naturalAtOrdinal position >>= (`listSlotAt` keys) of
-      Just literal -> Just . lookupRowValue literal <$> resolve (Strings.nonEmptyStringToText literal)
+      Just literal ->
+        resolve (Strings.nonEmptyStringToText literal) >>= fmap Just . lookupRowValue literal
       Nothing -> Right Nothing)
 
 lookupRowValue
   :: Strings.NonEmptyDatraString
   -> InterpretedValue
-  -> InterpretedValue
-lookupRowValue literal resolved =
-  makeFlatAtlasMapPreservingSingleton
-    [ identifierTypeValue (Strings.nonEmptyLangLiteral lookupKeyFieldName) (Strings.nonEmptyStringValue literal)
-    , identifierTypeValue (Strings.nonEmptyLangLiteral lookupValueFieldName) resolved
+  -> Either InterpretingError InterpretedValue
+lookupRowValue literal resolved = do
+  keyField <- Strings.validateNonEmptyDatraString "key"
+  valueField <- Strings.validateNonEmptyDatraString "value"
+  pure $ makeFlatAtlasMapPreservingSingleton
+    [ identifierTypeValue (Strings.nonEmptyLangLiteral keyField) (Strings.nonEmptyStringValue literal)
+    , identifierTypeValue (Strings.nonEmptyLangLiteral valueField) resolved
     ]
 
 stableUnique :: [Strings.NonEmptyDatraString] -> [Strings.NonEmptyDatraString]
