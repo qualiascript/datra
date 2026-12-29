@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="275" viewBox="0 0 840 275"
+     role="img" aria-labelledby="title desc">
+  <title id="title">An inclusion and its restriction of reports</title>
+  <desc id="desc">The delegation embeds into the country from left to right. The national report restricts from right to left. The delegates keep their polling stations, 7 at the library, 2 at the school and 6 at the town hall.</desc>
+  <style>
+    text { text-anchor:middle; font:21px Georgia,"Liberation Serif",serif; fill:#1c3048 }
+    .label { font:16px Arial,sans-serif; fill:#495d71 }
+    .ids { font-size:19px }
+    .picked { fill:#974400; font-weight:bold }
+    .action { font-size:19px; font-style:italic }
+    .station { text-anchor:start; font-size:18px }
+    .group { text-anchor:end; font-size:19px }
+  </style>
+  <defs>
+    <marker id="navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10 2.5 5Z" fill="#30435b"/>
+    </marker>
+    <marker id="orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0 10 5 0 10 2.5 5Z" fill="#b45309"/>
+    </marker>
+  </defs>
+  <rect width="840" height="275" fill="white"/>
+  <text x="157" y="28">Delegation</text>
+  <text x="683" y="28">Country</text>
+  <g stroke-width="1.4">
+    <g fill="#fff0dd" stroke="#b45309">
+      <rect x="17" y="42" width="280" height="48" rx="5"/>
+      <rect x="17" y="140" width="280" height="119" rx="5"/>
+    </g>
+    <g fill="#f2f3ff" stroke="#405775">
+      <rect x="543" y="42" width="280" height="48" rx="5"/>
+      <rect x="543" y="140" width="280" height="119" rx="5"/>
+    </g>
+  </g>
+  <text class="ids" x="157" y="73">{<tspan class="picked">7</tspan>, <tspan class="picked">2</tspan>, <tspan class="picked">6</tspan>}</text>
+  <text class="ids" x="683" y="73">{1, <tspan class="picked">2</tspan>, 3, 4, 5, <tspan class="picked">6</tspan>, <tspan class="picked">7</tspan>, 8, 9}</text>
+  <path d="M298 66H540" stroke="#30435b" stroke-width="1.8" marker-end="url(#navy)"/>
+  <text class="action" x="420" y="54">Include delegates</text>
+  <text class="label" x="157" y="126">Delegates’ polling stations</text>
+  <text class="label" x="683" y="126">National polling stations</text>
+  <path d="M542 200H300" stroke="#b45309" stroke-width="2" marker-end="url(#orange)"/>
+  <text class="action" x="420" y="187" style="fill:#974400">Restrict the report</text>
+  <path d="M32 182H282 M32 217H282 M558 182H808 M558 217H808" stroke="#c6cddb"/>
+  <text class="station" x="43" y="172">Library</text>
+  <text class="station" x="43" y="206">School</text>
+  <text class="station" x="43" y="240">Town hall</text>
+  <text class="group picked" x="267" y="172">7</text>
+  <text class="group picked" x="267" y="206">2</text>
+  <text class="group picked" x="267" y="240">6</text>
+  <text class="station" x="569" y="172">Library</text>
+  <text class="station" x="569" y="206">School</text>
+  <text class="station" x="569" y="240">Town hall</text>
+  <text class="group" x="793" y="172">1, 4, <tspan class="picked">7</tspan></text>
+  <text class="group" x="793" y="206"><tspan class="picked">2</tspan>, 3, 5</text>
+  <text class="group" x="793" y="240"><tspan class="picked">6</tspan>, 8, 9</text>
+</svg>
