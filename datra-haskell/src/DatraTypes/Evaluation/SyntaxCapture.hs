@@ -7,6 +7,7 @@ module Evaluation.SyntaxCapture
   , isBlockCaptureTarget
   ) where
 
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( Expression
@@ -15,12 +16,10 @@ import DatraLanguage.AST
       , IdentifierExpression
       , IdentifierReference
       , MapConcatenation
-      , MapSequence
       , OptionalType
-      , SyntaxBoundary
       )
   )
-import DatraLanguage.Application (applicationPhrase)
+import DatraLanguage.AST.Surface (unresolvedSequenceItems)
 import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
 import Evaluation.Identifier (identifierUnderlyingValue)
 import Evaluation.Optional (optionalUnderlying)
@@ -61,11 +60,8 @@ prepareSyntaxCapture target captured =
   where
     normalized = syntaxCategoryTarget target
     decision = maybe SyntaxCaptureRejected SyntaxCaptureAccepted
-    isNonDeclarationMap (SyntaxBoundary inner) = isNonDeclarationMap inner
     isNonDeclarationMap (AtlasMap [entry]) = isNonDeclarationMap entry
-    isNonDeclarationMap (MapSequence [entry]) = isNonDeclarationMap entry
     isNonDeclarationMap (AtlasMap _) = True
-    isNonDeclarationMap (MapSequence _) = True
     isNonDeclarationMap _ = False
 
 isSyntaxCaptureTarget :: InterpretedValue -> Bool
@@ -99,21 +95,19 @@ captureSyntaxCategory
 captureSyntaxCategory category captured = case category of
   ExpressionAST -> Just captured
   BlockAST -> case captured of
-    SyntaxBoundary inner -> SyntaxBoundary <$> captureSyntaxCategory BlockAST inner
     AtlasMap {} -> Just captured
-    MapSequence {} -> Just captured
-    _ -> Just (AtlasMap (applicationPhrase captured))
+    _ -> Just $ case unresolvedSequenceItems captured of
+      Just items -> AtlasMap (NonEmpty.toList items)
+      Nothing -> AtlasMap [captured]
   DependentArgumentAST -> dependentArgument captured
   IdentifierExpressionAST -> identifierExpression captured
   where
     dependentArgument value = case value of
-      SyntaxBoundary inner -> SyntaxBoundary <$> dependentArgument inner
       IdentifierReference {} -> Just value
       DependentArgument {} -> Just value
       OptionalType inner -> OptionalType <$> dependentArgument inner
       _ -> Nothing
     identifierExpression value = case value of
-      SyntaxBoundary inner -> SyntaxBoundary <$> identifierExpression inner
       IdentifierReference {} -> Just value
       IdentifierExpression {} -> Just value
       _ -> Nothing
@@ -145,9 +139,7 @@ captureSyntaxList
   -> Expression
   -> Maybe Expression
 captureSyntaxList element captured = case captured of
-  SyntaxBoundary inner -> SyntaxBoundary <$> captureSyntaxList element inner
   AtlasMap members -> AtlasMap <$> traverse captureMember members
-  MapSequence members -> MapSequence <$> traverse captureMember members
   MapConcatenation left right ->
     MapConcatenation
       <$> captureSyntaxList element left

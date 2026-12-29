@@ -15,6 +15,7 @@ import Control.Monad.Combinators.Expr
   , makeExprParser
   )
 import Data.Bifunctor qualified as Bifunctor
+import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (fromMaybe, isJust, mapMaybe)
 import Data.Set qualified as Set
@@ -34,11 +35,8 @@ import DatraLanguage.AST
       , EllipsisLiteral
       , Exponentiation
       , ScopedExpression
-      , ProviderQualifiedExpression
       , MapAccess
       , MapConcatenation
-      , SyntaxBoundary
-      , UnresolvedApplication
       , MapSpecification
       , Overload
       , SafeOverload
@@ -65,14 +63,22 @@ import DatraLanguage.AST
       , GenericIntroductionExpression
       , FunctionTypeExpression
       , IdentifierReference
-      , LineBreak
-      , UnresolvedSyntaxLiteral
       , Lookup
       )
   , pattern FunctionType
   , literalIdentifierExpression
   , nonEmptyStringExpression
   , constructDependentArgument
+  )
+import DatraLanguage.AST.Surface
+  ( SequenceSeparator (..)
+  , groupSyntax
+  , openSyntaxGroup
+  , openUnresolvedSequence
+  , unresolvedSequence
+  , pattern ProviderQualifiedExpression
+  , pattern UnresolvedApplication
+  , pattern UnresolvedSyntaxLiteral
   )
 import DatraTypes.Strings qualified as Strings
 import DatraLanguage.AST.Operator qualified as AST
@@ -84,8 +90,7 @@ import DatraLanguage.ConcreteSyntax
   , isSymbolicSourceCharacter
   )
 import DatraLanguage.Application
-  ( rawApplicationPhrase
-  , unresolvedApplicationFrom
+  ( unresolvedApplicationFrom
   )
 import DatraLanguage.Identifier (isIdentifierCharacter)
 import DatraLanguage.Diagnostics (Located)
@@ -187,43 +192,63 @@ sourceAtomicExpressionToken = choice
   , sourceStringTemplateToken
   ]
 
-elementsUntil :: Parser [Expression]
+data SequenceItems
+  = EmptySequence
+  | SingleSequenceItem !Expression
+  | MultiSequenceItems !Expression !(NonEmpty (SequenceSeparator, Expression))
+
+sequenceItemsList :: SequenceItems -> [Expression]
+sequenceItemsList EmptySequence = []
+sequenceItemsList (SingleSequenceItem expr) = [expr]
+sequenceItemsList (MultiSequenceItems first rest) =
+  first : map snd (NonEmpty.toList rest)
+
+openSequenceExpression :: SequenceItems -> Expression
+openSequenceExpression EmptySequence = AtlasMap []
+openSequenceExpression (SingleSequenceItem expr) = expr
+openSequenceExpression (MultiSequenceItems first rest) =
+  unresolvedSequence first rest
+
+elementsUntil :: Parser SequenceItems
 elementsUntil = do
   skipLeadingComments
   first <- optional expression
   case first of
-    Nothing -> pure []
-    Just entry -> continue entry
+    Nothing -> pure EmptySequence
+    Just entry -> do
+      rest <- continue
+      pure $ case NonEmpty.nonEmpty rest of
+        Nothing -> SingleSequenceItem entry
+        Just tailItems -> MultiSequenceItems entry tailItems
   where
-    continue entry =
-      semicolon entry
-        <|> comment entry
-        <|> line entry
-        <|> pure [entry]
+    continue =
+      semicolon
+        <|> comment
+        <|> line
+        <|> pure []
 
-    semicolon entry = do
+    semicolon = do
       _ <- operatorToken AST.SequentialOperator <* lineSpaceConsumer
-      (entry :) <$> elementsUntil
+      nextItems <- elementsUntil
+      pure $ case nextItems of
+        EmptySequence -> []
+        SingleSequenceItem expr -> [(SemicolonSeparator, expr)]
+        MultiSequenceItems nextFirst nextRest ->
+          (SemicolonSeparator, nextFirst) : NonEmpty.toList nextRest
 
-    comment entry = do
+    comment = do
       _ <- try
         (horizontalSpaceConsumer <* lookAhead (char commentCharacter))
       sourceComment
-      continue entry
+      continue
 
-    line entry = do
+    line = do
       void (some lineBreak)
       skipLeadingComments
       next <- optional expression
       case next of
-        Nothing -> pure [entry]
-        Just following -> continue (lineApplication entry following)
-
-    lineApplication left right = unresolvedApplicationFrom
-      ( rawApplicationPhrase left
-          <> [LineBreak]
-          <> rawApplicationPhrase right
-      )
+        Nothing -> pure []
+        Just following -> ((LineSeparator, following) :) <$> continue
 
 skipLeadingComments :: Parser ()
 skipLeadingComments = do
@@ -260,9 +285,7 @@ expression = do
   pure
     (case maybeSource of
       Nothing -> target
-      Just source -> ReverseMapSpecification
-        target
-        (SyntaxBoundary source))
+      Just source -> ReverseMapSpecification target source)
 
 -- Maybe sequencing is deliberately low-precedence and right-associative so
 -- its lazy branch can contain a complete function or map expression.
@@ -369,7 +392,7 @@ dependentArgumentName = choice
   , do
       IdentifierExpression body <- dollarIdentifierExpression
       pure (IdentifierExpressionBody body)
-  , IdentifierExpressionBody <$> parenthesizedExpression
+  , IdentifierExpressionBody <$> parenthesizedContent
   , literalIdentifierExpression . SimpleIdentifierString <$> bareIdentifierToken
   ]
 
@@ -581,7 +604,7 @@ argumentativeMap = do
   members <- between (sourceDelimiter OpenBrace <* lineSpaceConsumer)
     (lineSpaceConsumer *> sourceDelimiter CloseBrace)
     (local (const Nothing) elementsUntil)
-  pure (ArgumentativeMap members)
+  pure (ArgumentativeMap (sequenceItemsList members))
 
 rangeEndpointTerm :: Parser Expression
 rangeEndpointTerm = accessedTerm rangeEndpointAtom
@@ -608,7 +631,7 @@ accessedTerm atom = do
         scopeAccessSuffix
     , do
         _ <- operatorToken AST.DeclarationProviderOperator
-        body <- parenthesizedExpression
+        body <- parenthesizedContent
         pure (\provider -> ProviderQualifiedExpression provider body)
     , OptionalType <$ optionalTypeSuffix
     ])
@@ -620,7 +643,7 @@ scopeAccessSuffix = choice
       name <- SimpleIdentifierString <$> bareIdentifierToken
       pure (\source -> ScopedExpression source (IdentifierReference name))
   , do
-      body <- parenthesizedExpression
+      body <- parenthesizedContent
       pure (\source -> ScopedExpression source body)
   ]
 
@@ -662,16 +685,25 @@ bracketedInsertion =
     (lineSpaceConsumer *> sourceDelimiter CloseBracket)
     (do
       selections <- local (const Nothing) elementsUntil
-      guard (not (null selections))
-      pure (sequenceExpression selections))
+      guard (not (null (sequenceItemsList selections)))
+      pure (openSequenceExpression selections))
 
-parenthesizedExpression :: Parser Expression
-parenthesizedExpression = do
+-- | Parenthesized body owned by an enclosing syntactic delimiter
+-- (@provider@(...)@, @source.(...)@, @$(...)@, @(head) := ...@). Does not
+-- introduce an extra grouping boundary around its interior.
+parenthesizedContent :: Parser Expression
+parenthesizedContent = do
   openingLine <- sourceDelimiter OpenParenthesis *> (sourceLine <$> getSourcePos)
   lineSpaceConsumer
   members <- local (const (Just openingLine)) elementsUntil
   _ <- lineSpaceConsumer *> sourceDelimiter CloseParenthesis
-  pure (SyntaxBoundary (delimitedSequenceExpression members))
+  pure (delimitedSequenceExpression members)
+
+-- | Explicit parenthesized grouping @(expr)@. Introduces an opaque surface
+-- grouping boundary so phrase matching sees @( ... )@ and sequence containers
+-- treat the grouped item as opaque until the boundary opens during rewriting.
+parenthesizedExpression :: Parser Expression
+parenthesizedExpression = groupSyntax <$> parenthesizedContent
 
 literalTemplateExpression :: Parser Expression
 literalTemplateExpression = do
@@ -697,27 +729,30 @@ dollarIdentifierExpression = try $ do
         maybe empty (pure . nonEmptyStringExpression) (Strings.nonEmptyFromText name)
     , sourceStringTemplateToken
     , try $ do
-        body <- parenthesizedExpression
+        body <- parenthesizedContent
         guard (not (isAtlasIdentifierOperand body))
         pure body
     ]
 
 isAtlasIdentifierOperand :: Expression -> Bool
 isAtlasIdentifierOperand expressionValue = case expressionValue of
-  SyntaxBoundary body -> isAtlasIdentifierOperand body
   AtlasMap {} -> True
-  _ -> False
+  _ -> isJust (openUnresolvedSequence expressionValue)
+    || maybe False isAtlasIdentifierOperand (openSyntaxGroup expressionValue)
 
 -- An ungrouped arrow in the final member owns the complete semicolon domain.
 -- Explicit parentheses around that final function retain it as a sequence
--- member because they introduce a 'SyntaxBoundary'.
-delimitedSequenceExpression :: [Expression] -> Expression
-delimitedSequenceExpression expressions =
-  case reverse expressions of
-    final : reversedPrefix
-      | not (null reversedPrefix)
-      , Just lifted <- prependDomain (reverse reversedPrefix) final -> lifted
-    _ -> sequenceExpression expressions
+-- member because they introduce a surface grouping boundary.
+delimitedSequenceExpression :: SequenceItems -> Expression
+delimitedSequenceExpression items = case items of
+  MultiSequenceItems first rest
+    | all ((== SemicolonSeparator) . fst) rest
+    , let expressions = first : map snd (NonEmpty.toList rest)
+    , final : reversedPrefix <- reverse expressions
+    , not (null reversedPrefix)
+    , Just lifted <- prependDomain (reverse reversedPrefix) final ->
+        lifted
+  _ -> openSequenceExpression items
   where
     prependDomain prefix expressionValue =
       case expressionValue of

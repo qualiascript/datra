@@ -19,7 +19,6 @@ import DatraLanguage.ConcreteSyntax
   , escapeCharacter
   , interpolationCharacter
   , literalTemplateDelimiterCharacter
-  , sourceLineFeed
   , sourceSpace
   , stringQuoteCharacter
   )
@@ -74,12 +73,13 @@ sourceExpression context expression =
       let (writtenName, optionalName) = dependentArgumentNameSource name
       in dependentArgument writtenName optionalName (Just annotation) Nothing
     DependentArgument name Nothing -> source 13 (identifierExpressionExpression name)
-    MapSequence [] -> atom
-    MapSequence members -> delimit OpenParenthesis CloseParenthesis
-      (intercalate (spaced AST.SequentialOperator)
-        (map (source 0) members))
     AtlasMap [] -> atom
-    AtlasMap members -> source context (lowerExpression (AtlasMap members))
+    AtlasMap [single] -> source context single
+    AtlasMap members
+      | any isAtlasMap members -> source context (lowerExpression (AtlasMap members))
+      | otherwise -> delimit OpenParenthesis CloseParenthesis
+          (intercalate (spaced AST.SequentialOperator)
+            (map (source 0) members))
     ArgumentativeMap members ->
       delimit OpenBrace CloseBrace (argumentMembers members)
     MapExpansion left right -> delimit OpenParenthesis CloseParenthesis
@@ -244,11 +244,15 @@ sourceExpression context expression =
     spaced operator = sourceSpace <> op operator <> sourceSpace
     delimit opening closing body =
       delimiterText opening <> body <> delimiterText closing
+    isAtlasMap AtlasMap {} = True
+    isAtlasMap _ = False
 
 scopeBody :: (Int -> Expression -> String) -> Expression -> String
 scopeBody render body = case body of
-  MapSequence {} -> render 0 body
-  MapExpansion {} -> render 0 body
   AtlasMap [] -> render 0 body
+  AtlasMap [_] -> delimiterText OpenParenthesis <> render 0 body <>
+    delimiterText CloseParenthesis
+  AtlasMap {} -> render 0 body
+  MapExpansion {} -> render 0 body
   _ -> delimiterText OpenParenthesis <> render 0 body <>
     delimiterText CloseParenthesis

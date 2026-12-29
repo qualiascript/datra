@@ -2,20 +2,25 @@ module DatraLanguage.Application
   ( MatchContinuation (..)
   , FallbackDecomposition (..)
   , applicationSelections
-  , applicationPhrase
   , rawApplicationPhrase
   , unresolvedApplicationFrom
-  , splitApplicationLine
-  , matchContinuation
   , decomposeUnresolvedFallback
   , applicationFrom
   ) where
 
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST (Expression (..), applicationFrom)
+import DatraLanguage.AST.Surface
+  ( SequenceSeparator
+  , openUnresolvedSequence
+  , unresolvedSequence
+  , pattern UnresolvedApplication
+  )
+import DatraLanguage.Cursor (Zipper (..), zipperPositions)
 
 -- | How a matched declaration continues over the unconsumed suffix of its
--- application phrase. Line-break interpretation lives here rather than in the
--- rewrite scheduler.
+-- application phrase or open sequence.
 data MatchContinuation
   = MatchDone
   | MatchApply [Expression]
@@ -24,43 +29,70 @@ data MatchContinuation
 
 -- | How an unmatched expression decomposes for ordinary fallback rewriting.
 data FallbackDecomposition
-  = FallbackSequence Expression Expression
-  | FallbackApply Expression [Expression]
+  = FallbackApply Expression [Expression]
   | FallbackChildren
   deriving (Eq, Show)
 
--- | Enumerate raw application prefixes longest-first. When a non-empty prefix
--- precedes a logical 'LineBreak', only cross-line prefixes are enumerated here;
--- single-line prefixes are tried after 'FallbackSequence' splits the line so
--- later lines already sit in the enclosing sequence frame for forward @let@
--- waking. Trailing 'LineBreak's never belong to a selected prefix.
-applicationSelections :: Expression -> [(Expression, [Expression])]
-applicationSelections value@UnresolvedApplication {} =
-  [ (unresolvedApplicationFrom selected, remaining)
-  | count <- reverse [minCount .. length phrase]
-  , let (selected, remaining) = splitAt count phrase
-  , not (endsWithLineBreak selected)
+-- | Enumerate candidate prefixes longest-first with typed continuations.
+--
+-- For an open 'UnresolvedSequence', only multi-item prefixes (spanning at
+-- least one separator) are enumerated here; single-item prefixes are deferred
+-- until the sequence enters a spliceable container frame so forward @let@
+-- waking sees all sibling items. When the final selected item is itself a
+-- horizontal 'UnresolvedApplication', its horizontal prefixes are enumerated
+-- longest-first through the same 'Zipper' split so multi-line templates
+-- followed by trailing arguments (e.g. @take\ninside\nend tail@) continue
+-- cleanly.
+applicationSelections :: Expression -> [(Expression, MatchContinuation)]
+applicationSelections value
+  | Just (first, rest) <- openUnresolvedSequence value =
+      sequenceSelections first rest
+applicationSelections (UnresolvedApplication phrase) =
+  [ (selected, horizontalContinuation remaining)
+  | (selected, remaining) <- horizontalSplits phrase
   ]
-  where
-    phrase = rawApplicationPhrase value
-    minCount = case splitApplicationLine phrase of
-      Just (before@(_ : _), _) -> length before + 2
-      _ -> 1
-    endsWithLineBreak entries = case reverse entries of
-      LineBreak : _ -> True
-      _ -> False
 applicationSelections value = go [] value
   where
     go remaining selected =
-      (selected, remaining) : case selected of
+      (selected, horizontalContinuation remaining) : case selected of
         FunctionApplication function argument ->
           go (argument : remaining) function
         _ -> []
 
--- | Project an application to its semantic operands. A logical line break is
--- matcher-visible in the raw phrase but is not an application operand.
-applicationPhrase :: Expression -> [Expression]
-applicationPhrase = filter (/= LineBreak) . rawApplicationPhrase
+horizontalSplits :: [Expression] -> [(Expression, [Expression])]
+horizontalSplits phrase =
+  [ (unresolvedApplicationFrom (reverse (focus : leftRev)), right)
+  | Zipper leftRev focus right <- reverse (zipperPositions phrase)
+  ]
+
+sequenceSelections
+  :: Expression
+  -> NonEmpty (SequenceSeparator, Expression)
+  -> [(Expression, MatchContinuation)]
+sequenceSelections first rest =
+  [ ( unresolvedSequence first
+        (NonEmpty.prependList (reverse leftRev) ((lastSep, selectedLast) :| []))
+    , continuation afterHoriz (trailingExpression trailing)
+    )
+  | Zipper leftRev (lastSep, lastItem) trailing <-
+      reverse (zipperPositions (NonEmpty.toList rest))
+  , (selectedLast, afterHoriz) <- itemHorizontalSplits lastItem
+  ]
+  where
+    itemHorizontalSplits (UnresolvedApplication parts) = horizontalSplits parts
+    itemHorizontalSplits item = [(item, [])]
+
+    trailingExpression [] = Nothing
+    trailingExpression [(_, single)] = Just single
+    trailingExpression ((_, nextFirst) : nextRest) =
+      Just (maybe nextFirst (unresolvedSequence nextFirst) (NonEmpty.nonEmpty nextRest))
+
+    continuation afterHoriz Nothing = horizontalContinuation afterHoriz
+    continuation afterHoriz (Just afterSeq) = MatchSequence afterHoriz afterSeq
+
+horizontalContinuation :: [Expression] -> MatchContinuation
+horizontalContinuation [] = MatchDone
+horizontalContinuation operands = MatchApply operands
 
 rawApplicationPhrase :: Expression -> [Expression]
 rawApplicationPhrase (UnresolvedApplication expressions) = expressions
@@ -79,31 +111,8 @@ unresolvedApplicationFrom [] = AtlasMap []
 unresolvedApplicationFrom [expressionValue] = expressionValue
 unresolvedApplicationFrom expressions = UnresolvedApplication expressions
 
--- | Split at the first logical break and retain the rest as source syntax.
--- The prefix can be empty when the caller already holds a finalized operand.
-splitApplicationLine :: [Expression] -> Maybe ([Expression], Expression)
-splitApplicationLine phrase = case break (== LineBreak) phrase of
-  (before, LineBreak : rest)
-    | after@(_ : _) <- dropWhile (== LineBreak) rest ->
-        Just (before, unresolvedApplicationFrom after)
-  _ -> Nothing
-
--- | Classify the unconsumed tail of an accepted declarative match.
-matchContinuation :: [Expression] -> MatchContinuation
-matchContinuation remaining = case splitApplicationLine remaining of
-  Just (before, after) -> MatchSequence before after
-  Nothing -> case filter (/= LineBreak) remaining of
-    [] -> MatchDone
-    operands -> MatchApply operands
-
 -- | Decompose an expression after candidate search yields no accepted match.
 decomposeUnresolvedFallback :: Expression -> FallbackDecomposition
-decomposeUnresolvedFallback expressionValue =
-  case splitApplicationLine (rawApplicationPhrase expressionValue) of
-    Just (before@(_ : _), after) ->
-      FallbackSequence (unresolvedApplicationFrom before) after
-    _ -> case expressionValue of
-      UnresolvedApplication parts -> case filter (/= LineBreak) parts of
-        function : remaining@(_ : _) -> FallbackApply function remaining
-        _ -> FallbackChildren
-      _ -> FallbackChildren
+decomposeUnresolvedFallback (UnresolvedApplication (function : remaining@(_ : _))) =
+  FallbackApply function remaining
+decomposeUnresolvedFallback _ = FallbackChildren
