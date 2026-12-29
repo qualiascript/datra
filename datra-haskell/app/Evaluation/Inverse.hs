@@ -42,7 +42,7 @@ import DatraLanguage.Scoping
   )
 import DatraLanguage.SlotIndex (advanceSlot, indexedSlots, slotOffset, zeroSlot)
 import DatraTypes
-import DatraTypes.Evaluation (ResolutionStack, ScopedInterpreter)
+import DatraTypes.Evaluation (EvalM, askScope, captureInterpreter, liftEitherEval)
 import DatraTypes.FunctionType (GenericBinder)
 import DatraTypes.Scope
   ( DeclarationOccurrence
@@ -64,11 +64,7 @@ import Numeric.Natural (Natural)
 -- | Build a lazy 'FunctionInverseProof' for a source function block.
 -- Ordinary non-@val@ functions never force this computation.
 deriveFunctionInverse
-  :: ScopedInterpreter
-  -> EvaluationIdentity
-  -> Scope
-  -> ResolutionStack
-  -> InsertionIdentity
+  :: InsertionIdentity
   -> [GenericBinder a]
   -> [(BinderName, InterpretedValue)]
   -> InterpretedValue
@@ -76,28 +72,30 @@ deriveFunctionInverse
   -> [DependentDeclaration Expression Expression]
   -> Expression
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
-  -> Either InterpretingError FunctionInverseProof
-deriveFunctionInverse evaluate staticIdentity captured resolving insertionId generics parameters
+  -> EvalM FunctionInverseProof
+deriveFunctionInverse insertionId generics parameters
     inputDomain codomain bindings result applyInput
-  | not (null generics) = Right FunctionInverseUndecidable
+  | not (null generics) = pure FunctionInverseUndecidable
   | not (null bindings) =
-      finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput
+      liftEitherEval (finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput)
   | otherwise = do
+      captured <- askScope
+      evaluateStatic <- captureInterpreter
       let slots = case parameters of
             [] -> [prepareDependentSlot Nothing UnnamedSlot inputDomain]
             _ -> [prepareDependentSlot Nothing (requiredSlotBinding (Just name)) domain | (name, domain) <- parameters]
-          evaluateStatic = evaluate staticIdentity captured resolving
-      analyzed <- analyzeExpressionInverter captured slots evaluateStatic
-        (resolveBranchInverse Nothing captured) result
-      case analyzed of
-        Just inverter -> do
-          proof <- finalizeFunctionSlotInverter insertionId slots inverter applyInput
-          case proof of
-            FunctionInverseUndecidable ->
-              finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput
-            other -> Right other
-        Nothing ->
-          finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput
+      liftEitherEval $ do
+        analyzed <- analyzeExpressionInverter captured slots evaluateStatic
+          (resolveBranchInverse Nothing captured) result
+        case analyzed of
+          Just inverter -> do
+            proof <- finalizeFunctionSlotInverter insertionId slots inverter applyInput
+            case proof of
+              FunctionInverseUndecidable ->
+                finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput
+              other -> Right other
+          Nothing ->
+            finiteExhaustiveFunctionInverse insertionId inputDomain codomain applyInput
 
 -- | Build a lazy 'DeclarationCanonicalEvidence' for a @val@ declaration from
 -- its prepared name evidence and operational branch evaluator.

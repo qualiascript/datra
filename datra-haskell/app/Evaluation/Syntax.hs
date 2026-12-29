@@ -9,11 +9,11 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError
   , PreparedDependentSlot
+  , rootEvaluationIdentity
   )
 import DatraTypes.Evaluation
   ( DeclarationCapture
   , SyntaxEvaluator
-  , emptyResolutionStack
   , makeSyntaxEvaluator
   )
 import DatraTypes.Scope (Scope)
@@ -22,16 +22,20 @@ import Evaluation.Declaration
   , invokeSelectedDeclarationApplication
   )
 import Evaluation.Expression
-  ( evalInScopeWith
-  , evalWithDeclarationOwner
-  , evaluateExpressionInScope
+  ( evaluateExpressionInScope
+  , runEval
   )
-import Evaluation.Scope (ScopedDependentDeclarationBranch)
+import Evaluation.Scope
+  ( ScopedDependentDeclarationBranch
+  , scopedDependentDeclarationFamilyScope
+  )
 
 syntaxEvaluator :: SyntaxEvaluator
 syntaxEvaluator = makeSyntaxEvaluator
   evaluateExpressionInScope
-  (evaluateDeclarationSchemaFor evalWithDeclarationOwner emptyResolutionStack)
+  (\scoped slot expr ->
+    runEval rootEvaluationIdentity (scopedDependentDeclarationFamilyScope scoped)
+      (evaluateDeclarationSchemaFor scoped slot expr))
   invokeSelectedSyntax
 
 invokeSelectedSyntax
@@ -48,7 +52,5 @@ invokeSelectedSyntax invocationIdentity caller selected expressionValue captures
     -- strict-import and protected-shadowing checks.
     _ -> evaluateExpressionInScope caller expressionValue
   where
-    invoke reference = invokeSelectedDeclarationApplication evalWithDeclarationOwner
-        invocationIdentity emptyResolutionStack
-        caller (\childId -> evalInScopeWith childId caller emptyResolutionStack) reference selected (map fst captures)
-        (map snd captures)
+    invoke reference = runEval invocationIdentity caller $
+      invokeSelectedDeclarationApplication reference selected (map fst captures) (map snd captures)

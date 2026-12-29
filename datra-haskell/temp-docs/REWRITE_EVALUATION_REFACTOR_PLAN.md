@@ -4,7 +4,7 @@ This document specifies the architectural guardrails, open baseline test failure
 
 - **Pre-2 PR**: Unified live multi-scope `ExpressionBlock` execution (`Block.hs`, `Function.hs`, `Declaration.hs`) so `<block>` declarations retain their own defining scope (`BlockScopes`, including its lexical `it`) and layer onto `resultScope` directly without forcing closed-block replay.
 - **Pre-2A PR**: Single-authority surface syntax, AST compression, `;`/`\n` invariant, opaque matcher submodules, typed `ProviderDepth`/`BranchIndex` slots & `app/DatraTypes/` → `src/DatraTypes/` migration (`AST/{Internal,Surface}.hs`, `AST.hs`, `SlotIndex.hs`, `Cursor.hs`, `Parsing.hs`, `SyntaxCapture.hs`, `StringInterpolation.hs`, `Matching/{Pattern,Layout}.hs`, `Matching.hs`, `Machine.hs`, `Containers.hs`, `SyntaxRewriting/{Types,Candidates,Capture,Observe,Admission}.hs`, `src/DatraTypes/{Module,Module/Source,Closure,Evaluation,Scope}.hs`): isolate all pre-rewrite surface syntax (including first-class `TerminatedSequence (NonEmpty Expression)` for semicolon-terminated statements) behind opaque `DatraLanguage.AST.Surface`, delete `Expression.LineBreak`, `Expression.MapSequence`, `Expression.DeclarationBranchExpression`, and `DatraLanguage.Application`, split `Matching` into opaque `Pattern` and `Layout` submodules backed by `LayoutM`/`NodeShape`/`SlotSpan` algebra, admit `TerminatedSequence` strictly for `Datra.Block` inside `Evaluation.SyntaxCapture` (leaving `std.datra` and `DatraHost.hs` unchanged), open `SyntaxGroup` via `GroupContainer`, unify provider depths (`ProviderDepth`) and branch ordinals (`BranchIndex`) onto `SlotIndex`, make matcher/capture/effect/`SyntaxEvaluator`/`PreparedModules`/`ScopedDependentDeclarationBranch` types opaque and unforgeable, and relocate all pure `DatraTypes.*` modules out of `app/` into `src/DatraTypes/`.
-- **Part 2 (`PR 2A-EvalM` opaque `EvalM` & `PR 2B`)**: Introduce opaque `newtype EvalM` across `app/Evaluation/*` (`PR 2A-EvalM`) so all subsequent work enforces owner/resolution/laziness invariants at compile time, then **standalone declaration unification** (`DependentDeclaration` with expression-typed optional identifier heads, regular bidirectional `it`, `def`-guarded typed block declarations, uniform subtype-based shadowing consistency, and sum-typed scope/value cleanup, `PR 2B`).
+- **Part 2 (`PR 2B`)**: **Standalone declaration unification** (`DependentDeclaration` with expression-typed optional identifier heads, regular bidirectional `it` via `tieEvalKnot`, `def`-guarded typed block declarations, uniform subtype-based shadowing consistency, and sum-typed scope/value cleanup).
 - **Part 3 (`PR 3A` – `PR 3C`)**: Generic scoping, `Map`-backed overload/binding tables & `^T` protection (`PR 3A`), lean `ClosureContext` removing `ClosureSelf`, `DefinitionReference`, and `selfRecursive` (`PR 3B`), and shared AST/scope authorities for `Inverse` & `Recursion` (`PR 3C`).
 - **Part 4 (`PR 4A` – `PR 4C`)**: Acyclic `Declaration`/`Function`/`Scope` splits, `ScopeProtection` opacity & generic telescope collapse (`PR 4A`), per-scope lazy `DeclarationEvaluationMemo` (`PR 4B`, Issue 3), and unified parse/rewrite pipeline (`Interpreting/Rewrite.hs`) & outer IO/CLI monads (`PR 4C`).
 
@@ -49,7 +49,8 @@ Every PR must preserve the following invariants and boundaries:
      - **Single unified evaluator (`observeSyntaxExpression = evaluateExpressionInScope`)**:
        - Rewrite-time semantic observation is plain `evaluateExpressionInScope` — there is no separate static type-checker, no AST-sniffing `isComparisonExpression` shortcut, and no `ValueCapture` -> `SourceCapture` undo hack in `Evaluation.Syntax`. Every `ValueCapture` holds a genuine evaluated value.
        - Open-parameter expressions inside typed bodies (`x == 0`, `x < 10`, `x + 1`, `a and b`, `f x` for parameter `x : Nat`) belong to one future uniform mechanism: distinguishing a **bound parameter inhabitant** (an unknown element of domain `D`, analogous to `ScopeProtection`) from a **known federation constant** (`let T := Nat`), so every operator evaluates concrete values concretely and parameter inhabitants to their codomain/image type through the single evaluator.
-     - **Opaque `ResolutionStack` & non-self-probing head resolution (`DatraTypes.Evaluation`, `Evaluation.Declaration`)**:
+     - **Opaque `newtype EvalM`, `ResolutionStack` & non-self-probing head resolution (`DatraTypes.Evaluation`, `Evaluation.Expression`, `Evaluation.Declaration`, `Evaluation.Expression.Protected`)**:
+       - `EvalM` (`newtype EvalM a = EvalM (ReaderT EvalEnv (Either InterpretingError) a)` with private `EvalM`/`EvalEnv`/`EvalCapabilities` constructors) is the sole evaluation monad across `app/Evaluation/*`, threading capabilities (`evalExpression`, `admitBlockFrameM`, `installBlockThisM`), active `evalOwner`, `evalIdentity`, `evalScope`, and `evalResolving` without manual parameter or callback-record threading (`ScopedInterpreter`, `DeclarationInterpreter`, and `BlockFrameAdmitter` do not exist). `evalExpression` unconditionally clears `evalOwner = Nothing`, reserving `evalPreservingOwner` strictly for transparent wrappers (`EitherType`, `OptionalType`) and active declaration RHS evaluation (`withDeclarationOwner`). Lazy knots and library boundaries stay explicit via `deferEval`, `captureEval`, `captureInterpreter`, `tieEvalKnot` (pure `let`-knot on `runReaderT`, never strict `MonadFix` on `Either`), `withDeclarationSeedM`/`withDeclarationHeadResolutionM`, `withFreshResolution`, and `EvalM`-native scope protection (`runProtected1M`, `runProtected2M`, `runProtectedOperationM`).
        - `ResolutionStack` is an opaque product of `Map DeclarationOccurrence (Either InterpretingError InterpretedValue)` (`resolvingSeeds`) and `Set DeclarationOccurrence` (`resolvingHeads`), replacing the raw `[DeclarationSeed]` list (`emptyResolutionStack`, `nullResolutionStack`, `withDeclarationSeed`, `withDeclarationHeadResolution`, `declarationOccurrenceSeed`, `isResolvingDeclarationHead`).
        - `evaluateDeclarationSchemaFor` (used uniformly by rewrite-time `observeSyntaxTarget`, runtime `selectDeclarationName`, and block admission `proveDeclarationNames`) pushes the declaration's occurrence into both `resolvingSeeds` and `resolvingHeads` via `withDeclarationHeadResolution`; attached function signatures push only `resolvingSeeds` via `withDeclarationSeed`.
        - In `selectDeclarationName`, when `admitted == Nothing` and `isResolvingDeclarationHead occ resolving` is true, probing `occ` itself returns `Right Nothing` instead of re-entering `admitSingleDeclaration` on the uncomputed head. This allows wildcard/open heads in the same frame as their target types (e.g. `let Nat := from 0 up; let rule $"%(Nat)" := 99`), falls through to outer shadowed bindings during head preparation, and terminates ill-founded head cycles (`let rule $"%(Missing)" := 99` -> `UnknownIdentifier "Missing"`, suspending cleanly in the rewrite stack) while preserving full overlap detection once heads are prepared (e.g. `let StrAlias := Str; let rule $"%(StrAlias)" := 99` still fails with `OverlappingNames (Just "StrAlias")`).
@@ -177,41 +178,7 @@ Every PR must preserve the following invariants and boundaries:
 
 ---
 
-## Part 2 — Opaque `EvalM` & Standalone Declaration Unification
-
-### PR 2A-EvalM — Opaque `newtype EvalM` Across `app/Evaluation/*`
-- **Opaque `newtype EvalM` (`src/DatraTypes/Evaluation.hs`)** replacing manual 3–10 parameter threading (`DeclarationInterpreter`, `ScopedInterpreter`, `DeclarationScopeInstaller`, `evaluate`, `identity`, `scope`, `resolving`, `owner`):
-  ```haskell
-  data EvalCapabilities = EvalCapabilities
-    { capEvalExpression          :: Expression -> EvalM InterpretedValue
-    , capInstallDeclarationScope :: Scope -> [DependentDeclaration Expression] -> EvalM Scope
-    }
-
-  data EvalEnv = EvalEnv
-    { evalCaps      :: !EvalCapabilities
-    , evalOwner     :: !(Maybe ScopedDependentDeclaration)
-    , evalIdentity  :: !EvaluationIdentity
-    , evalScope     :: !Scope
-    , evalResolving :: !ResolutionStack
-    }
-
-  -- Opaque newtype (EvalM / EvalEnv / EvalCapabilities constructors hidden):
-  -- callers cannot forge environments, mutate capabilities, bypass evalOwner
-  -- clearing, or silently reset ResolutionStack to emptyResolutionStack.
-  newtype EvalM a = EvalM (ReaderT EvalEnv (Either InterpretingError) a)
-    deriving (Functor, Applicative, Monad)
-
-  deferEval   :: EvalM a -> EvalM (Either InterpretingError a)
-  captureEval :: (a -> EvalM b) -> EvalM (a -> Either InterpretingError b)
-  ```
-  - Expose only invariant-preserving combinators (`runEvalM`, `evalExpression` clearing `evalOwner = Nothing`, explicit `evalPreservingOwner` for transparent wrappers `EitherType`/`OptionalType`, `withEvalScope`/`inEvalScope`, `withEvalIdentity`, `withDeclarationSeedM`, `withDeclarationHeadResolutionM`, explicit `withFreshResolution`, `deferEval`, `captureEval`, and read-only `askScope`/`askIdentity`/`askOwner`/`askResolving`).
-  - **Hard Laziness & Ownership Invariants**:
-    1. Keep cyclic `Scope` knots in pure `let`-bindings; construct lazy thunks via `deferEval`, never via monadic bind (`<-`).
-    2. Tie recursive `Fun` / `ContextualThis` `Either` knots directly with `runEvalM`; never use `MonadFix` on `EvalM` (`Either`'s `MonadFix` is strict and blackholes).
-    3. Construct all lazy `Either` thunks (`DeclarationNameAlternative`, `DeclarationNameEvidence`, `withDeclarationProvisionalSeed`, `FunctionApplication` argument thunk, `signatureStaticCodomain`) with `deferEval`.
-    4. Cross into `src/DatraTypes` library closures via `captureEval`, overriding call-time `evalIdentity`/`ScopeActivation` in `functionInvoke` and keeping `evalResolving` discipline explicit.
-    5. Keep two-phase `SelectMember` as `EvalM (Maybe LazyMember)` so membership checks never force bodies.
-    6. Clear `evalOwner = Nothing` in `evalExpression`; use `evalPreservingOwner` only for transparent wrapper forms (`EitherType`, `OptionalType`).
+## Part 2 — Standalone Declaration Unification
 
 ### PR 2B — Standalone Declaration Unification (`DependentDeclaration`, Optional Identifier-Expression Heads, Regular Bidirectional `it`, `def`-Guarded Typed Blocks & Subtype Shadowing)
 - **Unified AST (`src/DatraLanguage/AST.hs`, `DependentDeclaration.hs`, `Identifier.hs`)**:

@@ -1,6 +1,31 @@
 module DatraTypes.Evaluation
   ( Interpreter
-  , ScopedInterpreter
+  , EvalCapabilities
+  , makeEvalCapabilities
+  , EvalM
+  , runEvalM
+  , liftEitherEval
+  , throwEval
+  , askScope
+  , askIdentity
+  , askOwner
+  , askResolving
+  , evalExpression
+  , evalPreservingOwner
+  , admitBlockFrameM
+  , installBlockThisM
+  , withEvalScope
+  , withEvalIdentity
+  , inEvalContext
+  , withDeclarationOwner
+  , withoutDeclarationOwner
+  , withDeclarationSeedM
+  , withDeclarationHeadResolutionM
+  , withFreshResolution
+  , deferEval
+  , captureEval
+  , captureInterpreter
+  , tieEvalKnot
   , ResolutionStack
   , emptyResolutionStack
   , nullResolutionStack
@@ -17,15 +42,18 @@ module DatraTypes.Evaluation
   , declarationCaptureExpression
   ) where
 
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Reader (ReaderT (..), ask, asks, local)
 import Data.Map.Lazy (Map)
 import Data.Map.Lazy qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST (DependentDeclaration, Expression)
 import DatraTypes
   ( EvaluationIdentity, InterpretedValue, InterpretingError, PreparedDependentSlot )
 import DatraTypes.Scope
-  ( DeclarationOccurrence
+  ( DeclarationGroup
+  , DeclarationOccurrence
   , Scope
   , ScopedDependentDeclaration
   , ScopedDependentDeclarationBranch
@@ -34,8 +62,176 @@ import StringInterpolation (CaptureSlot)
 
 type Interpreter = Expression -> Either InterpretingError InterpretedValue
 
-type ScopedInterpreter =
-  EvaluationIdentity -> Scope -> ResolutionStack -> Interpreter
+-- | Opaque capability bundle supplied once by the expression evaluator knot.
+data EvalCapabilities = EvalCapabilities
+  { capEvalExpression :: Expression -> EvalM InterpretedValue
+  , capAdmitBlockFrame
+      :: Scope
+      -> [DependentDeclaration Expression Expression]
+      -> EvalM (DeclarationGroup, Scope)
+  , capInstallBlockThis :: DeclarationGroup -> Scope -> EvalM Scope
+  }
+
+makeEvalCapabilities
+  :: (Expression -> EvalM InterpretedValue)
+  -> (Scope -> [DependentDeclaration Expression Expression] -> EvalM (DeclarationGroup, Scope))
+  -> (DeclarationGroup -> Scope -> EvalM Scope)
+  -> EvalCapabilities
+makeEvalCapabilities = EvalCapabilities
+
+data EvalEnv = EvalEnv
+  { evalCaps      :: !EvalCapabilities
+  , evalOwner     :: !(Maybe ScopedDependentDeclaration)
+  , evalIdentity  :: !EvaluationIdentity
+  , evalScope     :: !Scope
+  , evalResolving :: !ResolutionStack
+  }
+
+-- | Opaque evaluation monad threading capabilities, active declaration owner,
+-- evaluation identity, lexical scope, and active resolution stack.
+--
+-- Constructors of 'EvalM', 'EvalEnv', and 'EvalCapabilities' remain private so
+-- callers cannot forge environments, bypass 'evalOwner' clearing on ordinary
+-- sub-expressions, or silently drop 'ResolutionStack'.
+newtype EvalM a = EvalM { unEvalM :: ReaderT EvalEnv (Either InterpretingError) a }
+  deriving (Functor, Applicative, Monad)
+
+runEvalM
+  :: EvalCapabilities
+  -> EvaluationIdentity
+  -> Scope
+  -> EvalM a
+  -> Either InterpretingError a
+runEvalM caps identity scope (EvalM action) =
+  runReaderT action EvalEnv
+    { evalCaps = caps
+    , evalOwner = Nothing
+    , evalIdentity = identity
+    , evalScope = scope
+    , evalResolving = emptyResolutionStack
+    }
+
+liftEitherEval :: Either InterpretingError a -> EvalM a
+liftEitherEval = EvalM . lift
+
+throwEval :: InterpretingError -> EvalM a
+throwEval = liftEitherEval . Left
+
+askScope :: EvalM Scope
+askScope = EvalM (asks evalScope)
+
+askIdentity :: EvalM EvaluationIdentity
+askIdentity = EvalM (asks evalIdentity)
+
+askOwner :: EvalM (Maybe ScopedDependentDeclaration)
+askOwner = EvalM (asks evalOwner)
+
+askResolving :: EvalM ResolutionStack
+askResolving = EvalM (asks evalResolving)
+
+-- | Evaluate an expression in the current context, unconditionally clearing
+-- 'evalOwner' so non-transparent sub-expressions cannot inherit an enclosing
+-- declaration owner.
+evalExpression :: Expression -> EvalM InterpretedValue
+evalExpression expr = do
+  caps <- EvalM (asks evalCaps)
+  withoutDeclarationOwner (capEvalExpression caps expr)
+
+-- | Evaluate an expression while preserving the active 'evalOwner'. Reserved
+-- for transparent wrapper forms (@EitherType@, @OptionalType@) and direct
+-- declaration RHS evaluation.
+evalPreservingOwner :: Expression -> EvalM InterpretedValue
+evalPreservingOwner expr = do
+  caps <- EvalM (asks evalCaps)
+  capEvalExpression caps expr
+
+admitBlockFrameM
+  :: Scope
+  -> [DependentDeclaration Expression Expression]
+  -> EvalM (DeclarationGroup, Scope)
+admitBlockFrameM base decls = do
+  caps <- EvalM (asks evalCaps)
+  capAdmitBlockFrame caps base decls
+
+installBlockThisM :: DeclarationGroup -> Scope -> EvalM Scope
+installBlockThisM group scope = do
+  caps <- EvalM (asks evalCaps)
+  capInstallBlockThis caps group scope
+
+withEvalScope :: Scope -> EvalM a -> EvalM a
+withEvalScope scope = EvalM . local (\env -> env { evalScope = scope }) . unEvalM
+
+withEvalIdentity :: EvaluationIdentity -> EvalM a -> EvalM a
+withEvalIdentity identity = EvalM . local (\env -> env { evalIdentity = identity }) . unEvalM
+
+inEvalContext :: EvaluationIdentity -> Scope -> EvalM a -> EvalM a
+inEvalContext identity scope =
+  EvalM . local (\env -> env { evalIdentity = identity, evalScope = scope }) . unEvalM
+
+withDeclarationOwner :: ScopedDependentDeclaration -> EvalM a -> EvalM a
+withDeclarationOwner owner =
+  EvalM . local (\env -> env { evalOwner = Just owner }) . unEvalM
+
+withoutDeclarationOwner :: EvalM a -> EvalM a
+withoutDeclarationOwner =
+  EvalM . local (\env -> env { evalOwner = Nothing }) . unEvalM
+
+-- | Attach a lazy provisional implementation seed for a declaration occurrence
+-- in 'evalResolving'. The seed computation is deferred via 'deferEval' and
+-- forced only on recursive self-reference.
+withDeclarationSeedM
+  :: DeclarationOccurrence
+  -> EvalM InterpretedValue
+  -> EvalM a
+  -> EvalM a
+withDeclarationSeedM occ seedAction body = do
+  seed <- deferEval seedAction
+  EvalM . local (\env -> env { evalResolving = withDeclarationSeed occ seed (evalResolving env) })
+    $ unEvalM body
+
+-- | Record both a lazy provisional seed and an active head-resolution frame in
+-- 'evalResolving' while evaluating capture targets.
+withDeclarationHeadResolutionM
+  :: DeclarationOccurrence
+  -> EvalM InterpretedValue
+  -> EvalM a
+  -> EvalM a
+withDeclarationHeadResolutionM occ seedAction body = do
+  seed <- deferEval seedAction
+  EvalM . local (\env -> env { evalResolving = withDeclarationHeadResolution occ seed (evalResolving env) })
+    $ unEvalM body
+
+-- | Explicitly reset 'evalResolving' to 'emptyResolutionStack' at a fresh
+-- execution boundary (such as a function body invocation).
+withFreshResolution :: EvalM a -> EvalM a
+withFreshResolution =
+  EvalM . local (\env -> env { evalResolving = emptyResolutionStack }) . unEvalM
+
+-- | Suspend an 'EvalM' computation into a lazy 'Either' thunk snapshotting the
+-- current 'EvalEnv'. Never forces the computation until the caller demands the
+-- returned 'Either'.
+deferEval :: EvalM a -> EvalM (Either InterpretingError a)
+deferEval (EvalM action) = EvalM $ do
+  env <- ask
+  pure (runReaderT action env)
+
+-- | Capture an 'EvalM' function into a pure callback crossing into library
+-- closures while preserving the current 'EvalEnv'.
+captureEval :: (x -> EvalM a) -> EvalM (x -> Either InterpretingError a)
+captureEval f = EvalM $ do
+  env <- ask
+  pure (\x -> runReaderT (unEvalM (f x)) env)
+
+captureInterpreter :: EvalM Interpreter
+captureInterpreter = captureEval evalExpression
+
+-- | Tie a lazy pure 'Either' value knot in the current 'EvalEnv' without
+-- strict 'MonadFix' on 'Either'.
+tieEvalKnot :: (Either InterpretingError a -> EvalM a) -> EvalM a
+tieEvalKnot build = EvalM $ do
+  env <- ask
+  let knot = runReaderT (unEvalM (build knot)) env
+  lift knot
 
 -- | Opaque rewrite-time semantic observation and branch-invocation authority.
 -- Constructed solely via 'makeSyntaxEvaluator' by 'Evaluation.Syntax'.

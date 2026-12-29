@@ -100,8 +100,8 @@ import DatraLanguage.Diagnostics.Application (ModuleInputFailure (ModuleReadFail
 import DatraLanguage.Diagnostics.Localization (Locale (English, Romanian), renderDatraError)
 import DatraLanguage.Pretty (renderExpression)
 import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotFromNatural, zeroSlot)
-import DatraTypes.Evaluation (emptyResolutionStack)
-import Evaluation.Declaration.Projection (dependentDeclarationProjections)
+import DatraTypes.Evaluation (makeEvalCapabilities, runEvalM, throwEval)
+import Evaluation.Declaration.Projection (captureDeclarationProjections)
 import Evaluation.Expression
   ( evaluateDeclarationScope
   , evaluateExpressionInScope
@@ -845,8 +845,12 @@ declarationAdmissionTests = testGroup "block name admission"
       let first = (template (identifier "range_0_4"))
             { dependentDeclarationModifierApplications = [DeclarationRule] }
           second = template (identifier "range_8_12")
-          rejectPreparation _ _ _ _ _ = Left (UnknownIdentifier "recompiled_capture_schema")
-          project = dependentDeclarationProjections rejectPreparation emptyResolutionStack
+          rejectCaps = makeEvalCapabilities
+            (\_ -> throwEval (UnknownIdentifier "recompiled_capture_schema"))
+            (\_ _ -> throwEval (UnknownIdentifier "recompiled_capture_schema"))
+            (\_ s -> pure s)
+      project <- either (fail . show) pure
+        (runEvalM rejectCaps rootEvaluationIdentity scope captureDeclarationProjections)
       thisVal <- either (fail . show) pure
         (executeScopeLayersIn scope [[first, second]] (identifier "this"))
       group <- maybe (assertFailure "the completed block did not retain its admitted declarations" >> fail "unreachable") pure

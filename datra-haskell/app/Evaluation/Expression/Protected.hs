@@ -5,20 +5,54 @@ module Evaluation.Expression.Protected
   , checkedResult
   , contextuallySpecify
   , specifyProtectedValues
+  , runProtected1M
+  , runProtected2M
+  , runProtectedOperationM
   ) where
 
 import Control.Monad (foldM)
 import DatraTypes
+import DatraTypes.Evaluation (EvalM, askScope, captureEval, liftEitherEval)
 import DatraTypes.Scope (Scope, scopeActivation)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.GenericProtection
   ( genericOperationResultDecision )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Evaluation.Scope.Protection
-  ( runProtected1WithContract
+  ( runProtected1
+  , runProtected1WithContract
   , runProtected2
   , runProtected2WithContract
+  , runProtectedOperation
   )
+
+runProtected1M
+  :: InterpretedValue
+  -> (InterpretedValue -> EvalM InterpretedValue)
+  -> EvalM InterpretedValue
+runProtected1M value action = do
+  scope <- askScope
+  k <- captureEval action
+  liftEitherEval (runProtected1 (scopeActivation scope) value k)
+
+runProtected2M
+  :: InterpretedValue
+  -> InterpretedValue
+  -> (InterpretedValue -> InterpretedValue -> EvalM InterpretedValue)
+  -> EvalM InterpretedValue
+runProtected2M left right action = do
+  scope <- askScope
+  k <- captureEval (uncurry action)
+  liftEitherEval (runProtected2 (scopeActivation scope) left right (\l r -> k (l, r)))
+
+runProtectedOperationM
+  :: [InterpretedValue]
+  -> ([InterpretedValue] -> EvalM InterpretedValue)
+  -> EvalM InterpretedValue
+runProtectedOperationM values action = do
+  scope <- askScope
+  k <- captureEval action
+  liftEitherEval (runProtectedOperation (scopeActivation scope) values k)
 
 contextuallySpecify
   :: InterpretedValue
