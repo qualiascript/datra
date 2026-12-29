@@ -16,15 +16,27 @@ module DatraLanguage.Scoping
   , captureSlotHead
   , domainGenericStaticNames
   , domainParameterNames
+  , expressionReferencesScoped
   , traverseScopedDeclaration
   , traverseScopedExpressionChildren
   ) where
 
+import Data.Functor.Const (Const (..))
 import Data.List (nub)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Monoid (Any (..))
+import Data.Set qualified as Set
 import DatraLanguage.AST
-import DatraLanguage.ContextualDeclaration (ContextualRole (..))
+import DatraLanguage.ContextualDeclaration
+  ( ContextualAccessArgument (..)
+  , ContextualDepth
+  , ContextualRole (..)
+  , contextualAccessRole
+  , contextualRoleForIdentifier
+  , contextualSurfaceIdentifier
+  )
 import DatraLanguage.DependentDeclaration (identifierExpressionBranches)
+import DatraLanguage.SlotIndex (advanceSlot, zeroSlot)
 
 -- | Scope additions introduced by an AST node for one of its direct children.
 data ChildScope = ChildScope
@@ -109,6 +121,42 @@ domainParameterNames = go
       FunctionTypeExpression {} -> []
       GenericIntroductionExpression {} -> []
       _ -> concatMap go (expressionChildren expressionValue)
+
+-- | Decide whether an expression may reference depth-0 @ContextualIt@ or any
+-- unshadowed identifier accepted by the supplied predicate. Single authority
+-- shared by 'Evaluation.Identifier' and 'Evaluation.Inverse' so contextual
+-- @it@ depth, lexical shadowing, @Lookup@, and @ScopedExpression@ isolation
+-- stay consistent across modules.
+expressionReferencesScoped
+  :: (SimpleIdentifierString -> Bool)
+  -> Expression
+  -> Bool
+expressionReferencesScoped matchesBinder = go zeroSlot Set.empty
+  where
+    itSurface = contextualSurfaceIdentifier ContextualIt
+
+    go :: ContextualDepth -> Set.Set SimpleIdentifierString -> Expression -> Bool
+    go itDepth shadowed expr
+      | Just (ContextualIt, accessArg) <- contextualAccessRole expr =
+          case accessArg of
+            ContextualZeroDepth -> itDepth == zeroSlot
+            ContextualDynamicDepth -> True
+      | otherwise = case expr of
+          Lookup _ -> True
+          GenericIntroductionExpression _ -> True
+          IdentifierReference refName
+            | Set.member refName shadowed -> False
+            | refName == itSurface -> itDepth == zeroSlot
+            | contextualRoleForIdentifier refName == Just ContextualIt -> True
+            | otherwise -> matchesBinder refName
+          _ -> getAny . getConst $ traverseScopedExpressionChildren visitChild expr
+      where
+        visitChild scope child
+          | childScopeOpensProvider scope = Const (Any False)
+          | otherwise = Const . Any $
+              let nextShadowed = Set.union shadowed (Set.fromList (childScopeLexicalNames scope))
+                  itDelta = length (filter (== ContextualIt) (childScopeContextualRoles scope))
+              in go (advanceSlot itDelta itDepth) nextShadowed child
 
 -- | Traverse a declaration's head and body, pushing local @ContextualIt@ on
 -- both sides (and any capture slot names onto the body).

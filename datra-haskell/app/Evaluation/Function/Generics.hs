@@ -13,17 +13,15 @@ module Evaluation.Function.Generics
   , validateGenericArgumentsExcept
   , inferGenericArgument
   , prepareProtectedDomain
-  , splitExistentialRow
   , genericFamilyEnvelope
   , genericFunctionCoalizedMapView
   ) where
 
-import Control.Applicative ((<|>))
 import Control.Monad (foldM, unless)
 import Control.Monad.Trans.Writer.Strict (runWriter, tell)
 import Data.Either (isRight)
 import Data.List (find)
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (isJust)
 import Data.Monoid (Any (..))
 import DatraLanguage.AST
   ( Expression (..)
@@ -224,38 +222,6 @@ inferGenericArgument generics binder _ evidence prior = do
       | isSubfederation left right = Right right
       | isSubfederation right left = Right left
       | otherwise = eitherValue left right
-
--- | Split a dependent-sum package without letting an optional generic slot
--- consume the entire package as one positional value. Explicitly named
--- witnesses win; optional names may otherwise consume the next unnamed
--- member. The unconsumed members form the dependent fibre.
-splitExistentialRow
-  :: [GenericBinder NamedSlotBinding]
-  -> [InterpretedValue]
-  -> Maybe ([InterpretedValue], [InterpretedValue])
-splitExistentialRow binders = select [] binders
-  where
-    select selected [] remaining = Just (reverse selected, remaining)
-    select selected (binder : later) remaining = do
-      let named = genericBinderNames binder
-          optionalName = namedSlotIsOptional named
-      (witness, rest) <-
-        removeFirst
-          (maybe False (binderNameAdmitsSupplied (namedSlotBinder named)) . fst . suppliedArgumentValue)
-          remaining
-          <|> if optionalName
-            then removeFirst
-              (isNothing . fst . suppliedArgumentValue)
-              remaining
-            else Nothing
-      select (witness : selected) later rest
-
-    removeFirst _ [] = Nothing
-    removeFirst predicate (value : remaining)
-      | predicate value = Just (value, remaining)
-      | otherwise = do
-          (selected, rest) <- removeFirst predicate remaining
-          pure (selected, value : rest)
 
 -- | A leading ordinal-indexed generic gives a function an ordinary lazy Atlas
 -- view. Atomic valued ranges and products of them share this interface. Each

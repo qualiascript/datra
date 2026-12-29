@@ -10,11 +10,7 @@ module Evaluation.Inverse
   , prepareDeclarationCanonicalEvidence
   ) where
 
-import Data.Functor.Const (Const (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Monoid (Any (..))
-import Data.Set (Set)
-import Data.Set qualified as Set
 import DatraTypes.Strings qualified as Strings
 import DatraLanguage.AST
   ( BranchIndex
@@ -22,26 +18,18 @@ import DatraLanguage.AST
   , DependentDeclaration
   , DependentDeclarationBody (..)
   , Expression (..)
-  , SimpleIdentifierString
   , StringTemplateInterpolation (..)
   , staticStringTemplate
   , stringTemplateBodySegments
   , unmodifiedDeclaration
   )
 import DatraLanguage.ContextualDeclaration
-  ( ContextualAccessArgument (..)
-  , ContextualDepth
-  , ContextualRole (ContextualIt)
-  , contextualAccessRole
-  , contextualRoleForIdentifier
+  ( ContextualRole (ContextualIt)
   , contextualSurfaceIdentifier
   , isContextualAccessOf
   )
-import DatraLanguage.Scoping
-  ( ChildScope (..)
-  , traverseScopedExpressionChildren
-  )
-import DatraLanguage.SlotIndex (advanceSlot, indexedSlots, slotOffset, zeroSlot)
+import DatraLanguage.Scoping (expressionReferencesScoped)
+import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes
 import DatraTypes.Evaluation (EvalM, askScope, captureInterpreter, liftEitherEval)
 import DatraTypes.FunctionType (GenericBinder)
@@ -386,29 +374,8 @@ slotNameBinders slots =
   [name | slot <- slots, Just name <- [preparedDependentSlotName slot]]
 
 -- | Exhaustively check whether an expression mentions any capture slot or @it@
--- from the enclosing declaration scope, delegating all lexical and contextual
--- scope transitions to 'DatraLanguage.Scoping.traverseScopedExpressionChildren'.
+-- from the enclosing declaration scope, delegating to the single shared
+-- authority in 'DatraLanguage.Scoping.expressionReferencesScoped'.
 exprReferencesCaptures :: [BinderName] -> Expression -> Bool
-exprReferencesCaptures captureBinders = go zeroSlot Set.empty
-  where
-    itSurface = contextualSurfaceIdentifier ContextualIt
-
-    go :: ContextualDepth -> Set SimpleIdentifierString -> Expression -> Bool
-    go itDepth shadowed expr
-      | Just (ContextualIt, accessArg) <- contextualAccessRole expr =
-          case accessArg of
-            ContextualZeroDepth -> itDepth == zeroSlot
-            ContextualDynamicDepth -> True
-      | otherwise = case expr of
-          GenericIntroductionExpression _ -> True
-          IdentifierReference refName
-            | Set.member refName shadowed -> False
-            | refName == itSurface -> itDepth == zeroSlot
-            | contextualRoleForIdentifier refName == Just ContextualIt -> True
-            | otherwise -> any (`binderNameMatchesReference` refName) captureBinders
-          _ -> getAny . getConst $ traverseScopedExpressionChildren visitChild expr
-      where
-        visitChild scope child = Const . Any $
-          let nextShadowed = Set.union shadowed (Set.fromList (childScopeLexicalNames scope))
-              itDelta = length (filter (== ContextualIt) (childScopeContextualRoles scope))
-          in go (advanceSlot itDelta itDepth) nextShadowed child
+exprReferencesCaptures captureBinders =
+  expressionReferencesScoped (\refName -> any (`binderNameMatchesReference` refName) captureBinders)

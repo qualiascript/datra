@@ -32,12 +32,15 @@ import Data.Maybe (isJust)
 import Data.Sequence (Seq, (|>), (><))
 import Data.Sequence qualified as Seq
 import DatraLanguage.AST
-  ( DependentDeclaration (..)
-  , DependentDeclarationBody (..)
+  ( DependentDeclarationBody (..)
   , Expression (..)
   , SimpleIdentifierString (..)
   , applicationFrom
+  , declareType
+  , declareTypedValue
+  , declareValue
   , infixExpressionParts
+  , unmodifiedDeclaration
   )
 import DatraLanguage.AST.Operator
   ( Operator (AssignmentOperator, DependentArgumentTypeOperator)

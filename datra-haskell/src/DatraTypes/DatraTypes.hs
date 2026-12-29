@@ -445,6 +445,7 @@ module DatraTypes
   , argumentSchemaHasInferredGenerics
   , argumentSchemaInferredGenericPositions
   , argumentSchemaValidationArgument
+  , splitGenericPrefix
   , overloadValues
   , safeOverloadValues
   , overloadValuesComplete
@@ -665,6 +666,7 @@ import Evaluation.Overload
   , argumentSchemaHasInferredGenerics
   , argumentSchemaInferredGenericPositions
   , argumentSchemaValidationArgument
+  , splitGenericPrefix
   , overloadValues
   , safeOverloadValues
   , overloadValuesComplete

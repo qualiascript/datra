@@ -40,6 +40,7 @@ module Evaluation.Overload
   , argumentSchemaHasInferredGenerics
   , argumentSchemaInferredGenericPositions
   , argumentSchemaValidationArgument
+  , splitGenericPrefix
   , overloadValues
   , safeOverloadValues
   , overloadValuesComplete
@@ -50,7 +51,7 @@ import Control.Monad (foldM)
 import Control.Monad.Trans.State.Strict (State, evalState, state)
 import Data.Foldable (traverse_)
 import Data.List (find, nub, nubBy, permutations, sortOn)
-import Data.Maybe (isNothing)
+import Data.Maybe (isJust, isNothing)
 import DatraLanguage.AST (Expression)
 import DatraLanguage.SlotIndex (nextSlot, zeroSlot)
 import DatraTypes.FunctionType
@@ -200,6 +201,12 @@ slotOrdinaryBinding slot = case slotKind slot of
   DependentCaptureSlot binding -> Just binding
   GenericSlot _ -> Nothing
 
+slotBinder :: Slot -> Maybe BinderName
+slotBinder slot = case slotKind slot of
+  GenericSlot binder -> Just (genericArgumentBinderName binder)
+  OrdinarySlot binding _ _ -> slotBindingName binding
+  DependentCaptureSlot binding -> slotBindingName binding
+
 slotName :: Slot -> Maybe BinderName
 slotName slot = slotOrdinaryBinding slot >>= slotBindingName
 
@@ -217,10 +224,11 @@ slotDefault slot = case slotKind slot of
     | otherwise -> Nothing
 
 slotAcceptsNamedCall :: Slot -> Bool
-slotAcceptsNamedCall slot = case slotOrdinaryBinding slot of
-  Just (NamedSlot (PublicNamedSlot {})) -> True
-  Just _ -> False
-  Nothing -> True
+slotAcceptsNamedCall slot = case slotKind slot of
+  GenericSlot binder -> not (genericArgumentBinderIsInferred binder)
+  OrdinarySlot (NamedSlot (PublicNamedSlot {})) _ _ -> True
+  DependentCaptureSlot (NamedSlot (PublicNamedSlot {})) -> True
+  _ -> False
 
 slotAcceptsPositionalCall :: Slot -> Bool
 slotAcceptsPositionalCall slot = case slotKind slot of
@@ -476,9 +484,43 @@ slotsAcceptName slots name = any accepts slots
 
 slotAcceptsName :: NonEmptyStringLang -> Slot -> Bool
 slotAcceptsName name slot =
-  case slotGenericBinder slot of
-    Just binder -> binderNameAdmitsSupplied (genericArgumentBinderName binder) name
-    Nothing -> maybe False (`binderNameAdmitsSupplied` name) (slotName slot)
+  maybe False (`binderNameAdmitsSupplied` name) (slotBinder slot)
+
+-- | Split a dependent-sum package row into its generic witness prefix and the
+-- remaining dependent fibre using the schema's own compiled generic slots and
+-- named-then-positional routing rules.
+splitGenericPrefix
+  :: ArgumentSchema
+  -> [InterpretedValue]
+  -> Maybe ([InterpretedValue], [InterpretedValue])
+splitGenericPrefix schema = select [] explicitGenericSlots
+  where
+    explicitGenericSlots =
+      [ slot
+      | slot <- templateSlots (normalizeArgumentSchema schema)
+      , isJust (slotGenericBinder slot)
+      , not (slotIsInferred slot)
+      ]
+
+    select selected [] remaining = Just (reverse selected, remaining)
+    select selected (slot : later) remaining = do
+      (witness, rest) <-
+        (if slotAcceptsNamedCall slot
+          then removeFirst
+            (maybe False (`slotAcceptsName` slot) . fst . suppliedValue)
+            remaining
+          else Nothing)
+        <|> (if slotAcceptsPositionalCall slot
+          then removeFirst (isNothing . fst . suppliedValue) remaining
+          else Nothing)
+      select (witness : selected) later rest
+
+    removeFirst _ [] = Nothing
+    removeFirst predicate (value : remaining)
+      | predicate value = Just (value, remaining)
+      | otherwise = do
+          (selected, rest) <- removeFirst predicate remaining
+          pure (selected, value : rest)
 
 matchSlot :: (NonEmptyStringLang -> Bool) -> Slot -> InterpretedValue -> Maybe InterpretedValue
 matchSlot acceptsName slot input = do
@@ -866,6 +908,19 @@ argumentSchemaBindings :: ArgumentSchema -> [(BinderName, InterpretedValue)]
 argumentSchemaBindings schema =
   [(name, slotAnnotation slot) | slot <- templateSlots schema, Just name <- [slotName slot]]
 
+slotKindDomain
+  :: SlotKind
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+slotKindDomain kind annotation = case kind of
+  OrdinarySlot binding _ _ -> slotBindingDomain binding annotation
+  DependentCaptureSlot binding -> slotBindingDomain binding annotation
+  GenericSlot binder -> do
+    let named = genericIdentifierType binder annotation
+    if genericArgumentBinderAllowsPositional binder
+      then makeEitherValue named annotation
+      else pure named
+
 argumentSchemaDomain
   :: ArgumentSchema
   -> Either InterpretingError InterpretedValue
@@ -873,28 +928,13 @@ argumentSchemaDomain schema =
   case projectedGenericInferenceParts (normalizeArgumentSchema schema) of
     Just (genericSlots, _, ProjectedArgumentSchema target) -> do
       prefix <- makeFlatAtlasMapPreservingSingleton
-        <$> traverse genericSlotDomain genericSlots
+        <$> traverse (\slot -> slotKindDomain (slotKind slot) (slotAnnotation slot)) genericSlots
       concatenateValues prefix target
     _ -> ordinary schema
   where
-    genericSlotDomain slot =
-      case slotGenericBinder slot of
-        Just binder -> do
-          let named = genericIdentifierType binder (slotAnnotation slot)
-          if genericArgumentBinderAllowsPositional binder
-            then makeEitherValue named (slotAnnotation slot)
-            else pure named
-        Nothing -> Left (OverloadError OverloadNoMatch)
     ordinary current =
       case current of
-        ArgumentSlotSchema _ kind annotation -> case kind of
-          OrdinarySlot binding _ _ -> slotBindingDomain binding annotation
-          DependentCaptureSlot binding -> slotBindingDomain binding annotation
-          GenericSlot binder -> do
-            let named = genericIdentifierType binder annotation
-            if genericArgumentBinderAllowsPositional binder
-              then makeEitherValue named annotation
-              else pure named
+        ArgumentSlotSchema _ kind annotation -> slotKindDomain kind annotation
         GenericEvidenceArgumentSchema _ child -> argumentSchemaDomain child
         OrderedArgumentSchema cardinality children ->
           makeAtlasMap cardinality <$> traverse argumentSchemaDomain children

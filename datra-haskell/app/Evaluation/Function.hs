@@ -246,7 +246,7 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
       tryPackageRows _ Nothing [] = Left (OverloadError OverloadNoMatch)
       tryPackageRows _ (Just failure) [] = Left failure
       tryPackageRows source previousFailure ((rowId, row) : remainingRows) =
-        case splitExistentialRow generics row of
+        case splitGenericPrefix schema row of
           Nothing -> tryPackageRows source previousFailure remainingRows
           Just (prefix, fibreSource) ->
             case validatePackageRow rowId source prefix fibreSource of

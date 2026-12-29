@@ -5,15 +5,16 @@ module Evaluation.Identifier
   ) where
 
 import DatraLanguage.AST
-import DatraLanguage.Scoping (DependentBindingKind (..))
+import DatraLanguage.Scoping
+  ( DependentBindingKind (..)
+  , expressionReferencesScoped
+  )
 import DatraTypes
 import DatraTypes.Evaluation
   ( EvalM
   , captureEval
-  , deferEval
   , evalExpression
   , liftEitherEval
-  , throwEval
   )
 import Evaluation.Expression.Protected (runProtected2M)
 
@@ -25,11 +26,6 @@ interpretIdentifierExpression
 interpretIdentifierExpression body =
   evalExpression body >>= liftEitherEval . identifierValueFromStringValue
 
--- | Internal error sentinel used solely by the on-demand @it@-independence
--- probe; never returned to callers.
-itProbeSentinel :: InterpretingError
-itProbeSentinel = UnknownIdentifier "\0it-probe"
-
 -- | Evaluate a dependent declaration's head expression into a fixed or
 -- @it@-dependent argument type while preserving @^T@ scope protection,
 -- supporting both required (@$a@) and optional (@$a?@, dynamic @(opt)@) heads
@@ -40,10 +36,9 @@ interpretDependentArgumentName
   -> Expression
   -> InterpretedValue
   -> EvalM InterpretedValue
-interpretDependentArgumentName bindingKind evaluateInItScope headExpr typeAnnotation = do
-  probed <- deferEval (evaluateInItScope (Left itProbeSentinel) headExpr)
-  case probed of
-    Right staticRaw ->
+interpretDependentArgumentName bindingKind evaluateInItScope headExpr typeAnnotation
+  | not (expressionReferencesScoped (const False) headExpr) = do
+      staticRaw <- evalExpression headExpr
       runProtected2M staticRaw typeAnnotation $ \actualRaw actualAnnotation ->
         liftEitherEval $ do
           checkAnnotation actualAnnotation
@@ -55,7 +50,7 @@ interpretDependentArgumentName bindingKind evaluateInItScope headExpr typeAnnota
               if namedSlotIsOptional named
                 then eitherValue present actualAnnotation
                 else Right present
-    Left err | err == itProbeSentinel -> do
+  | otherwise = do
       evalInIt <- captureEval (\supplied ->
         evaluateInItScope (Right supplied) headExpr >>= liftEitherEval . extractPresentIdentifier)
       raw <- evaluateInItScope (Right typeAnnotation) headExpr
@@ -76,7 +71,6 @@ interpretDependentArgumentName bindingKind evaluateInItScope headExpr typeAnnota
               case identifierExpressionLang evaluated of
                 Nothing -> Right neverValue
                 Just _ -> Right (dependentArgumentTemplateTypeValue Nothing evaluated evalInIt actualAnnotation)
-    Left err -> throwEval err
   where
     checkAnnotation actualAnnotation = case bindingKind of
       TypedBinding -> requireNonSingletonTypeAnnotation actualAnnotation
