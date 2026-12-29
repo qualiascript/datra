@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+
 module SyntaxRewriting.Diagnostics
   ( candidateRejectionAt
   , syntaxRejectionFailure
@@ -5,7 +7,8 @@ module SyntaxRewriting.Diagnostics
   , filterFallbackRejectionsAndBlocked
   ) where
 
-import DatraLanguage.AST (Expression (UnresolvedApplication))
+import DatraLanguage.AST (Expression)
+import DatraLanguage.AST.Surface (pattern UnresolvedApplication)
 import DatraLanguage.Diagnostics
   ( DatraError (..)
   , SourceSpan

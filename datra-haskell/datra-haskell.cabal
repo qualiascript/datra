@@ -344,6 +344,8 @@ library
         DataTransformationMap
     other-modules:
         DatraLanguage.AST.Internal
+        StringInterpolation.Matching.Pattern
+        StringInterpolation.Matching.Layout
         PageElements.Internal
         Pagination.Internal
         Pagination.LiquidInternal

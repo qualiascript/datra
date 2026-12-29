@@ -35,7 +35,6 @@ import Numeric.Natural (Natural)
 data RecursivePrefix
   = RecursiveConcatenation Expression
   | RecursiveAtlasSequence [Expression]
-  | RecursiveMapSequence [Expression]
 
 data RecursiveCollection
   = RecursiveList Expression
@@ -96,7 +95,6 @@ recursivePrefixFor isSelf expression = case expression of
   MapConcatenation prefix suffix
     | isSelf suffix -> Just (RecursiveConcatenation prefix)
   AtlasMap members -> RecursiveAtlasSequence <$> sequencePrefix members
-  MapSequence members -> RecursiveMapSequence <$> sequencePrefix members
   _ -> Nothing
   where
     sequencePrefix members = case reverse members of
@@ -125,14 +123,11 @@ accessRepeatedPrefix interpret recursivePrefix insertion = do
   where
     prefixExpression (RecursiveConcatenation value) = value
     prefixExpression (RecursiveAtlasSequence values) = AtlasMap values
-    prefixExpression (RecursiveMapSequence values) = MapSequence values
 
     unfold copies value = case recursivePrefix of
       RecursiveConcatenation _ -> repeatValue value copies
       RecursiveAtlasSequence values ->
         interpret (AtlasMap (repeatExpressions copies values))
-      RecursiveMapSequence values ->
-        interpret (MapSequence (repeatExpressions copies values))
 
     repeatValue value copies = go copies value
       where
@@ -195,15 +190,11 @@ twoCellMapExpression :: Expression -> Maybe (Expression, Expression)
 twoCellMapExpression expressionValue =
   case expressionValue of
     MapConcatenation left right -> Just (left, right)
-    MapSequence [first, second] -> Just (first, second)
     AtlasMap [first, second] -> Just (first, second)
-    SyntaxBoundary inner -> twoCellMapExpression inner
     _ -> Nothing
 
 isEmptyMapExpression :: Expression -> Bool
 isEmptyMapExpression expressionValue =
   case expressionValue of
     AtlasMap [] -> True
-    MapSequence [] -> True
-    SyntaxBoundary inner -> isEmptyMapExpression inner
     _ -> False

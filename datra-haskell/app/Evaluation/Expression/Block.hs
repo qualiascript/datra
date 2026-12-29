@@ -164,9 +164,7 @@ capturedBlockDeclarations evaluateEntry blockScope block = do
             (progressed, restErr, restSlots) <- pass baseScope seenRev remTied rest
             Right (progressed, Just err <|> restErr, Left (occ, idxSlot, entry) : restSlots)
 
-    blockEntries (SyntaxBoundary inner) = blockEntries inner
     blockEntries (AtlasMap entries) = entries
-    blockEntries (MapSequence entries) = entries
     blockEntries entry = [entry]
 
 -- | Reconstruct the captured declaration scope for a closed expression block

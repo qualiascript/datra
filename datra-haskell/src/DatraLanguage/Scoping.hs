@@ -83,8 +83,6 @@ staticIdentifierNames (IdentifierExpressionBody expressionValue) =
       staticIdentifierNames (IdentifierExpressionBody present)
     IdentifierExpression nested ->
       staticIdentifierNames (IdentifierExpressionBody nested)
-    SyntaxBoundary nested ->
-      staticIdentifierNames (IdentifierExpressionBody nested)
     _ -> []
 
 -- | Statically literal names bound by a dependent declaration head.
@@ -112,7 +110,6 @@ data DependentBindingKind
 captureSlotHead
   :: Expression
   -> Maybe (IdentifierExpression Expression)
-captureSlotHead (SyntaxBoundary inner) = captureSlotHead inner
 captureSlotHead expressionValue = case dependentArgumentExpression expressionValue of
   Just (nameExpression, Just _, Nothing) -> Just nameExpression
   Just (nameExpression, Nothing, Just _) -> Just nameExpression
@@ -211,7 +208,7 @@ traverseScopedExpressionChildren visit expression = case expression of
     | Just (domain, codomain) <- functionTypeSignature sig ->
         let domainNames = domainParameterNames domain <> domainGenericStaticNames domain
             sigScope = lexicalChildScope domainNames
-            bodyScope = case stripSyntaxBoundary body of
+            bodyScope = case body of
               IdentifierReference {} -> emptyChildScope
               _ -> ChildScope domainNames [ContextualIt] False
         in FunctionApplication

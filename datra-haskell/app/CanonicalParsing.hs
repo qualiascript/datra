@@ -1,4 +1,5 @@
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE PatternSynonyms #-}
 
 -- | Canonical AST notation reader, mechanically separate from ordinary source parsing.
 module CanonicalParsing (parseDatraAstLocatedWithSourceName) where

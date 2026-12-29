@@ -71,7 +71,7 @@ import SyntaxRewriting.Types
   ( CandidateDecision (..)
   , CandidateRejection
   , CompletedCandidateCapture (..)
-  , CompletedCaptureTarget (CaptureTargetDeferred)
+  , CompletedCaptureState (CaptureDeferredTarget)
   , MissingDeclaration (..)
   , SelectedCandidate (..)
   , candidateContinuationScope
@@ -144,8 +144,8 @@ nodeHasDeferredCapture susp = case susp of
   SuspendedWrap _ child -> nodeHasDeferredCapture child
   SuspendedContainer _ _ _ _ slots -> any slotHasDeferredCapture slots
   where
-    captureIsDeferred capture = case completedCaptureTarget capture of
-      CaptureTargetDeferred _ -> True
+    captureIsDeferred capture = case completedCaptureState capture of
+      CaptureDeferredTarget {} -> True
       _ -> False
 
 slotHasDeferredCapture :: ContainerSlot -> Bool

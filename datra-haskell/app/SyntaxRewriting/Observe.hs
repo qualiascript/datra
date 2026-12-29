@@ -24,7 +24,6 @@ import DatraLanguage.AST
   , DependentDeclaration (dependentDeclarationHead)
   , Expression (FunctionApplication, Skip)
   )
-import DatraLanguage.Application (MatchContinuation (MatchDone))
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (TypedHoleMismatch)
@@ -63,7 +62,11 @@ import StringInterpolation
   , declarativeCaptureSlot
   , selectedDeclarationBranchApplication
   )
-import StringInterpolation.Matching (CaptureExtent (WholeCaptureExtent), MatchedCapture (..))
+import StringInterpolation.Matching
+  ( CaptureExtent (WholeCaptureExtent)
+  , MatchContinuation (MatchDone)
+  , MatchedCapture (..)
+  )
 import SyntaxRewriting.Capture (isDeclarationCaptureParameter)
 import SyntaxRewriting.Types
   ( BlockedDeclarationPublication (..)
@@ -72,8 +75,7 @@ import SyntaxRewriting.Types
   , CandidateRejectionDetails
   , CandidateSearchPurpose (..)
   , CompletedCandidateCapture (..)
-  , CompletedCaptureObservation (..)
-  , CompletedCaptureTarget (..)
+  , CompletedCaptureState (..)
   , MissingDeclaration (..)
   , OutcomeDeclarations (NoDeclarations)
   , OutcomeSelection (ExactSelection, NoSelection)
@@ -92,6 +94,8 @@ import SyntaxRewriting.Types
   , isWholeCaptureCandidate
   , missingDeclarationError
   , ordinaryOutcome
+  , structuralCandidateContinuation
+  , structuralCandidateSource
   )
 
 data CaptureCheck
@@ -203,21 +207,23 @@ decideCandidate selected =
     inputs = completedCaptureInputValues captures
     blocked = blockedPublicationFor selected
 
-    checkCapture capture = case completedCaptureObservation capture of
-      CaptureStructural -> Right CaptureProved
-      CaptureSemantic actual -> case (actual, completedCaptureType capture) of
-        (SemanticProved actualValue, Just expectedType) ->
-          case decideValueSubfederation actualValue expectedType of
-            DecisionProved () -> Right CaptureProved
-            DecisionRefuted -> refuteCapture
-              (rejectionDetails slot captureSource
-                (Just expectedType) (Just actualValue) TypedHoleMismatch [] blocked)
-            DecisionUndecidable -> Right CapturePending
-        (SemanticRefuted failure, expectedType) -> refuteCapture
-          (rejectionDetails slot captureSource
-            expectedType Nothing TypedHoleMismatch [failure] blocked)
-        _ -> Right CapturePending
+    checkCapture capture = case completedCaptureState capture of
+      CaptureStructural _ -> Right CaptureProved
+      CaptureDeferredTarget _ actual -> checkSemantic Nothing actual
+      CaptureSemantic _ actual -> checkSemantic (completedCaptureType capture) actual
       where
+        checkSemantic expectedType actual = case (actual, expectedType) of
+          (SemanticProved actualValue, Just expected) ->
+            case decideValueSubfederation actualValue expected of
+              DecisionProved () -> Right CaptureProved
+              DecisionRefuted -> refuteCapture
+                (rejectionDetails slot captureSource
+                  (Just expected) (Just actualValue) TypedHoleMismatch [] blocked)
+              DecisionUndecidable -> Right CapturePending
+          (SemanticRefuted failure, _) -> refuteCapture
+            (rejectionDetails slot captureSource
+              expectedType Nothing TypedHoleMismatch [failure] blocked)
+          _ -> Right CapturePending
         matched = completedCaptureDescriptor capture
         slot = declarativeCaptureSlot (matchedCaptureDescriptor matched)
         captureSource = matchedCaptureExpression matched
@@ -228,10 +234,13 @@ decideCandidate selected =
     captureBlockers =
       [ missing
       | capture <- captures
-      , CaptureSemantic actual <- [completedCaptureObservation capture]
-      , missing <-
-          [ m | CaptureTargetDeferred m <- [completedCaptureTarget capture] ]
-            <> [ m | SemanticPublicationBlocked m <- [actual] ]
+      , missing <- case completedCaptureState capture of
+          CaptureStructural _ -> []
+          CaptureSemantic _ (SemanticPublicationBlocked m) -> [m]
+          CaptureSemantic _ _ -> []
+          CaptureDeferredTarget targetMissing (SemanticPublicationBlocked actualMissing) ->
+            [targetMissing, actualMissing]
+          CaptureDeferredTarget targetMissing _ -> [targetMissing]
       ]
     returnObservation = selectedReturnObservation selected
     returnBlockers = case returnObservation of
@@ -310,8 +319,9 @@ branchCapture completed =
   (completedCaptureSlot completed, capture)
   where
     captureExpression = outcomeExpression (completedCaptureOutcome completed)
-    capture = case completedCaptureObservation completed of
-      CaptureSemantic (SemanticProved value) -> ValueCapture captureExpression value
+    capture = case completedCaptureState completed of
+      CaptureSemantic _ (SemanticProved value) -> ValueCapture captureExpression value
+      CaptureDeferredTarget _ (SemanticProved value) -> ValueCapture captureExpression value
       _ -> SourceCapture captureExpression
 
 observeOutcome

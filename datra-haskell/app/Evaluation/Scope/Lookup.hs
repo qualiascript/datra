@@ -132,7 +132,6 @@ selectForwardedDeclarationSyntax
   -> Either InterpretingError (Maybe (Scope, Expression))
 selectForwardedDeclarationSyntax select scope = forward
   where
-    forward (SyntaxBoundary inner) = forward inner
     forward (IdentifierReference (SimpleIdentifierString name))
       | scopeHasForwardedSyntax name scope = do
           selected <- selectLexicalDeclaration select scope name

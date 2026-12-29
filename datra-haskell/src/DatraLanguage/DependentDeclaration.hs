@@ -94,7 +94,6 @@ identifierExpressionBranches identifier = case identifier of
     identifierBranches (LiteralTemplate part) =
       templatePartBranches part
     identifierBranches (AtlasMap members) = identifierSequence members
-    identifierBranches (MapSequence members) = identifierSequence members
     identifierBranches (EitherType left right) =
       identifierBranches left <> identifierBranches right
     identifierBranches (OptionalType present) =
@@ -166,7 +165,6 @@ dependentDeclaration :: Expression -> Maybe (DependentDeclaration Expression Exp
 dependentDeclaration = declaration
   where
     declaration (DeclarationExpression semantic) = Just semantic
-    declaration (SyntaxBoundary value) = declaration value
     declaration
         (MapSpecification given (DependentArgument name Nothing)) =
       Just (makeDeclaration name given)

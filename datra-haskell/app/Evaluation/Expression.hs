@@ -72,7 +72,6 @@ import DatraLanguage.ContextualDeclaration
 import DatraTypes
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
-import DatraLanguage.Application (applicationFrom)
 import DatraOrdinal
   ( isZeroOrdinal
   )
@@ -209,18 +208,7 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
       interpretProtectedAtlasMap makeAtlasMap expressions
     ArgumentativeMap expressions ->
       interpretProtectedValues expressions makeArgumentativeMapPreservingSingleton
-    MapSequence expressions ->
-      interpretProtectedAtlasMap makeAtlasMap expressions
-    SyntaxBoundary inner ->
-      evalWithDeclarationOwner owner identity scope resolving inner
-    UnresolvedApplication expressions ->
-      interpretOwnedFirst (applicationFrom expressions)
-    ReverseMapSpecification target source ->
-      interpretOwnedFirst (MapSpecification source target)
-    ReverseOverload supplied defaults ->
-      interpret (Overload defaults supplied)
-    ReverseSafeOverload supplied defaults ->
-      interpret (SafeOverload defaults supplied)
+    SurfaceExpression _ -> Left OperationHasNoEffect
     MapExpansion left right ->
       interpretProtectedValues [left, right] (Right . buildAtlasExpansionFromValues)
     SuperEllipsisRange lower upper ->
@@ -327,18 +315,15 @@ evalWithDeclarationOwner owner identity scope resolving expressionValue =
           let argumentValue = maybe supplied Right
                 (captureDeclarationArgument callable argument)
           in argumentValue >>= applyDeclarationValue thirdId scope callable
+    DeclarationBranchApplication reference [] ->
+      withReferencedDeclarationBranch firstId scope resolving reference $ \selected ->
+        evaluateSelectedDeclarationBranch evalWithDeclarationOwner resolving reference selected []
     DeclarationBranchApplication reference captures ->
       withReferencedDeclarationBranch firstId scope resolving reference $ \selected ->
         invokeSelectedDeclarationApplication evalWithDeclarationOwner secondId
           resolving scope (\childId -> evalInScopeWith childId scope resolving)
           reference selected [] (map SourceCapture captures)
     DeclarationExpression _ -> Left OperationHasNoEffect
-    DeclarationBranchExpression reference ->
-      withReferencedDeclarationBranch firstId scope resolving reference $ \selected ->
-        evaluateSelectedDeclarationBranch evalWithDeclarationOwner resolving reference selected []
-    LineBreak -> Left OperationHasNoEffect
-    UnresolvedSyntaxLiteral _ -> Left OperationHasNoEffect
-    ProviderQualifiedExpression _ _ -> Left OperationHasNoEffect
     IdentifierReference (SimpleIdentifierString name) ->
       resolveIdentifierAccess selectLexicalMember scope name
     Lookup operand ->

@@ -16,8 +16,8 @@ import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.Foldable (asum)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST (Expression)
-import DatraLanguage.Application (MatchContinuation (..))
 import DatraLanguage.SlotIndex (nextSlot)
+import StringInterpolation.Matching (MatchContinuation (..))
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (declarationAcceptsName)
 import Evaluation.Scope.Frame (enterDependentDeclarationScope)
@@ -67,12 +67,12 @@ import SyntaxRewriting.Types
   ( CandidateRejection
   , CandidateSearchPurpose (..)
   , MissingDeclaration (..)
-  , StructuralCandidate (..)
   , candidateContinuationScope
   , candidateSearchPurpose
   , extendNamedBindings
   , observationAdvanced
   , rebaseCandidateContinuation
+  , structuralCandidateContinuation
   )
 
 data SubtreeUnzipPolicy a = SubtreeUnzipPolicy

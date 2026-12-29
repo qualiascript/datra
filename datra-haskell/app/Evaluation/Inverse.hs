@@ -237,7 +237,6 @@ analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go 
     invertOrdered entries =
       fmap orderedProductSlotInverter . sequence <$> traverse go entries
 
-    go (SyntaxBoundary inner) = go inner
     go current
       | isContextualAccessOf ContextualIt current = Just <$> contextualItSlotInverter slots
     go current
@@ -251,8 +250,6 @@ analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go 
       | otherwise = Right Nothing
     go (MapSpecification sourceOperand (DependentArgument nameExpr Nothing)) =
       invertTagged nameExpr sourceOperand
-    go (ReverseMapSpecification target source) =
-      go (MapSpecification source target)
     go (MapSpecification sourceOperand targetOperand)
       | not (exprReferencesCaptures captureNames targetOperand) = do
           targetVal <- evaluateStatic targetOperand
@@ -268,7 +265,6 @@ analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go 
         Nothing -> Right Nothing
         Just resolved -> Just <$> argumentativeProductSlotInverter resolved
     go (AtlasMap entries) = invertOrdered entries
-    go (MapSequence entries) = invertOrdered entries
     go (StringTemplate body) =
       case staticStringTemplate body of
         Just literal ->

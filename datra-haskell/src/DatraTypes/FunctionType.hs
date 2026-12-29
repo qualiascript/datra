@@ -78,19 +78,14 @@ functionTypeIdentifiers expressionValue =
         , dependent
         )
       ]
-    SyntaxBoundary value -> functionTypeIdentifiers value
     OptionalType value -> functionTypeIdentifiers value
     EitherType left right -> both left right
     AtlasMap entries -> entriesOf entries
     ArgumentativeMap entries -> entriesOf entries
-    MapSequence entries -> entriesOf entries
     MapConcatenation left right -> both left right
     MapSpecification _ target -> functionTypeIdentifiers target
-    ReverseMapSpecification target _ -> functionTypeIdentifiers target
     Overload defaults supplied -> both defaults supplied
-    ReverseOverload supplied defaults -> both defaults supplied
     SafeOverload defaults supplied -> both defaults supplied
-    ReverseSafeOverload supplied defaults -> both defaults supplied
     _ -> []
   where
     entriesOf = concatMap functionTypeIdentifiers
@@ -113,14 +108,11 @@ prepareFunctionDomain representative generics domain =
     (kind, suffix) = layout domain
     layout expressionValue =
       case expressionValue of
-        SyntaxBoundary value | not (null generics) -> layout value
         AtlasMap entries -> (PreparedOrderedFunctionDomain, ordinaryEntries entries)
-        MapSequence entries -> (PreparedOrderedFunctionDomain, ordinaryEntries entries)
         ArgumentativeMap entries -> (PreparedArgumentFunctionDomain, ordinaryEntries entries)
         _ -> (PreparedScalarFunctionDomain, ordinaryEntries [expressionValue])
     ordinaryEntries = filter (not . bareIntroduction)
     bareIntroduction expressionValue = case expressionValue of
-      SyntaxBoundary value -> bareIntroduction value
       GenericIntroductionExpression introduction ->
         any ((== introduction) . genericBinderArgument) generics
       _ -> False

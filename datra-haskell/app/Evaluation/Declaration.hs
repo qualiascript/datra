@@ -524,7 +524,7 @@ selectedDeclarationBranchValue evaluate resolving absentScope reference selected
     Just declaration ->
       evaluatePreparedSourceBranch evaluate resolving scoped admitted absentScope branchOrdinal
         (dependentDeclarationImplementation declaration)
-        (DeclarationBranchExpression reference)
+        (DeclarationBranchApplication reference [])
         prepared
         remainingSlots
         syntaxBindings

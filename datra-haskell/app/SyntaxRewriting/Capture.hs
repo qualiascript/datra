@@ -18,6 +18,7 @@ import DatraTypes
   , SyntaxCaptureDecision (..)
   , decideValueSubfederation
   , identifierExpressionLang
+  , isBlockCaptureTarget
   , isDeclarationExpressionTarget
   , isEmptyMap
   , makeIdentifierExpression
@@ -27,7 +28,7 @@ import DatraTypes.Strings qualified as Strings
 import StringInterpolation
   ( DeclarativeCapture (..), declarationCaptureHeads
   )
-import StringInterpolation.Matching (CaptureExtent (..))
+import StringInterpolation.Matching (CaptureExtent (..), CaptureTermination (..))
 import DatraTypes.Scope
   ( DependentDeclarationBinding (..), DependentDeclarationImplementation (..), Scope )
 import Evaluation.Scope
@@ -41,11 +42,14 @@ import SyntaxRewriting.Types (CapturePreparation (..))
 prepareCapture
   :: Scope
   -> CaptureExtent
+  -> CaptureTermination
   -> DeclarativeCapture
   -> Maybe InterpretedValue
   -> Expression
   -> CapturePreparation
-prepareCapture scope extent kind expected captured
+prepareCapture scope extent termination kind expected captured
+  | SemicolonTerminatedCapture <- termination
+  , not (maybe False isBlockCaptureTarget expected) = CaptureNotApplicable
   | isDeclarationCaptureParameter scope captured = case extent of
       WholeCaptureExtent -> CaptureRejected
       _ -> CaptureSyntaxPrepared captured
@@ -94,7 +98,6 @@ bindDeclarationCaptureParameters declaration = extendDependentDeclarations
 -- visible candidate shadows it for this structural observation.
 isDeclarationCaptureParameter :: Scope -> Expression -> Bool
 isDeclarationCaptureParameter scope expression = case expression of
-  SyntaxBoundary inner -> isDeclarationCaptureParameter scope inner
   IdentifierReference (SimpleIdentifierString name) ->
     case scopeNearestVisibleDeclaration name scope of
       Just candidate

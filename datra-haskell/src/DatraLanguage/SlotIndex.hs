@@ -4,13 +4,16 @@
 -- | Opaque phantom-tagged zero-based slot indices and smart-constructed
 -- non-empty spans, preventing domain mixups and centralizing safe indexing.
 module DatraLanguage.SlotIndex
-  ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, slotOffset, slotDelta
+  ( SlotIndex, SlotSpan, zeroSlot, nextSlot, advanceSlot, shiftSlot, slotOffset, slotDelta
   , retagSlot, slotFromNatural, slotFromInteger
-  , slotSpanStart, slotSpanEnd, makeSlotSpan, slotSpanCovers, subSlotSpan
+  , slotSpanStart, slotSpanEnd, makeSlotSpan, nonEmptyUnitSpan
+  , slotSpanCovers, slotSpanWithin, slotSpanRelative
   , indexedSlots, atSlot, listSlotAt, replaceSlotAt, zipExact, matchingSlotIndices
   ) where
 
 import Data.List (genericDrop)
+import Data.List.NonEmpty (NonEmpty)
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe)
 import Numeric.Natural (Natural)
 
@@ -32,6 +35,9 @@ nextSlot (SlotIndex n) = SlotIndex (n + 1)
 
 advanceSlot :: Int -> SlotIndex tag -> SlotIndex tag
 advanceSlot delta (SlotIndex n) = SlotIndex (n + max 0 delta)
+
+shiftSlot :: SlotIndex tag -> SlotIndex tag -> SlotIndex tag
+shiftSlot (SlotIndex base) (SlotIndex rel) = SlotIndex (base + rel)
 
 slotOffset :: Integral n => SlotIndex tag -> n
 slotOffset (SlotIndex n) = fromIntegral n
@@ -59,16 +65,30 @@ makeSlotSpan start end
   | start < end = Just (SlotSpan start end)
   | otherwise = Nothing
 
-slotSpanCovers :: Int -> SlotSpan tag -> Bool
-slotSpanCovers totalWidth (SlotSpan (SlotIndex lo) (SlotIndex hi)) =
-  lo == 0 && hi == totalWidth
+-- | Total non-empty span covering a 'NonEmpty' sequence starting at @start@,
+-- returning both the span and its exclusive end index.
+nonEmptyUnitSpan :: SlotIndex tag -> NonEmpty a -> (SlotSpan tag, SlotIndex tag)
+nonEmptyUnitSpan start@(SlotIndex lo) items =
+  let end = SlotIndex (lo + NonEmpty.length items)
+  in (SlotSpan start end, end)
 
-subSlotSpan :: SlotSpan tag -> SlotIndex tag -> SlotIndex tag -> Maybe (SlotSpan tag)
-subSlotSpan (SlotSpan (SlotIndex lo) (SlotIndex hi)) (SlotIndex childOffset) (SlotIndex childEnd)
-  | hi <= childOffset || lo >= childEnd = Nothing
+-- | Whether a span covers the complete prefix @[zeroSlot, totalEnd)@.
+slotSpanCovers :: SlotIndex tag -> SlotSpan tag -> Bool
+slotSpanCovers totalEnd (SlotSpan lo hi) = lo == zeroSlot && hi == totalEnd
+
+-- | Whether @inner@ is completely contained within @outer@.
+slotSpanWithin :: SlotSpan tag -> SlotSpan tag -> Bool
+slotSpanWithin (SlotSpan innerLo innerHi) (SlotSpan outerLo outerHi) =
+  innerLo >= outerLo && innerHi <= outerHi
+
+-- | Intersect @outer@ with @child@ and express the result in @child@'s
+-- zero-based coordinate frame. Returns 'Nothing' if they do not overlap.
+slotSpanRelative :: SlotSpan tag -> SlotSpan tag -> Maybe (SlotSpan tag)
+slotSpanRelative (SlotSpan (SlotIndex lo) (SlotIndex hi)) (SlotSpan (SlotIndex childLo) (SlotIndex childHi))
+  | hi <= childLo || lo >= childHi = Nothing
   | otherwise = makeSlotSpan
-      (SlotIndex (if lo <= childOffset then 0 else lo - childOffset))
-      (SlotIndex (min hi childEnd - childOffset))
+      (SlotIndex (max 0 (lo - childLo)))
+      (SlotIndex (min hi childHi - childLo))
 
 indexedSlots :: [a] -> [(SlotIndex tag, a)]
 indexedSlots = zip (map SlotIndex [0 ..])

@@ -1,3 +1,5 @@
+{-# LANGUAGE PatternSynonyms #-}
+
 -- | Expression, candidate, and single-child-frame CEK rewrite stack machine.
 --
 -- Delegates all AST container classification to 'SyntaxRewriting.Containers'
@@ -14,12 +16,14 @@ import DatraLanguage.AST
   ( Expression (..)
   , SimpleIdentifierString (..)
   )
-import DatraLanguage.Application
+import DatraLanguage.AST.Surface
   ( FallbackDecomposition (..)
-  , MatchContinuation (..)
   , decomposeUnresolvedFallback
   , unresolvedApplicationFrom
+  , pattern ProviderQualifiedExpression
+  , pattern UnresolvedSyntaxLiteral
   )
+import StringInterpolation.Matching (MatchContinuation (..))
 import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import Evaluation.Scope (scopeHasDeclarationName)
 import Evaluation.Scope.Frame (enterDependentDeclarationScope)
@@ -116,7 +120,7 @@ import SyntaxRewriting.Types
   , OutcomeSelection (..)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
-  , StructuralCandidate (..)
+  , StructuralCandidate
   , candidateContinuationScope
   , candidateSearchPurpose
   , candidateSearchRejections
@@ -125,6 +129,7 @@ import SyntaxRewriting.Types
   , initialCandidateSearch
   , nextCandidate
   , recordCandidateRejection
+  , structuralCandidateContinuation
   )
 
 runStack :: StackResume -> StackFrames -> StackM StackResult
@@ -159,15 +164,12 @@ evalExpr
   -> StackM StackResult
 evalExpr env expr maybeOcc frames = case expr of
   ProviderQualifiedExpression provider body ->
-    let frame = ProviderFrame env (qualifiedBody body) maybeOcc
+    let frame = ProviderFrame env body maybeOcc
     in evalExpr env provider Nothing (pushFrame (FrameSingle frame) frames)
   _ -> case candidatesFor enumerateDeclarationStructuralCandidates env expr of
     [] -> continueAfterCandidates AllowHoldPhrase env expr maybeOcc [] frames
     candidates ->
       searchCandidates env expr maybeOcc (initialCandidateSearch RewritePhrase candidates) frames
-  where
-    qualifiedBody (SyntaxBoundary inner) = inner
-    qualifiedBody inner = inner
 
 searchCandidates
   :: Scope
@@ -376,8 +378,6 @@ continueAfterCandidates
   -> StackM StackResult
 continueAfterCandidates holdPolicy env expr maybeOcc rejections frames =
   case decomposeUnresolvedFallback expr of
-    FallbackSequence before after ->
-      enterLineSplit env maybeOcc rejections before after frames
     FallbackApply function remaining
       | AllowHoldPhrase <- holdPolicy
       , any (isUnresolvedPhraseToken env) (function : remaining)
@@ -389,22 +389,6 @@ continueAfterCandidates holdPolicy env expr maybeOcc rejections frames =
           in evalExpr env function Nothing (pushFrame (FrameSingle frame) frames)
     FallbackChildren ->
       enterChildren env expr maybeOcc rejections frames
-
-enterLineSplit
-  :: Scope
-  -> Maybe DeclarationOccurrence
-  -> [CandidateRejection]
-  -> Expression
-  -> Expression
-  -> StackFrames
-  -> StackM StackResult
-enterLineSplit env maybeOcc rejections before after frames =
-  case trySpliceIntoContainer rejections Nothing [after] frames of
-    Just (splicedCF, outerFrames) ->
-      evalExpr env before maybeOcc (pushFrame (FrameContainer splicedCF) outerFrames)
-    Nothing ->
-      let (spec, entries) = lineSequenceContainer NoSelection [before, after]
-      in runContainerStep (enterContainer spec env maybeOcc rejections entries frames)
 
 continueApplication
   :: Scope

@@ -219,8 +219,8 @@ closeExpr expression = case referencePath expression of
 
 closeChildren :: Monad effect => Expression -> CloseM effect Expression
 closeChildren expression = case expression of
-  DeclarationBranchExpression reference ->
-    DeclarationBranchExpression <$> closeProvider reference
+  DeclarationBranchApplication reference [] ->
+    flip DeclarationBranchApplication [] <$> closeProvider reference
   DeclarationBranchApplication reference captures -> do
     closedRef <- closeProvider reference
     resolver <- asks envResolver
@@ -325,15 +325,9 @@ closeBlockCapture capture = case capture of
     case closedItems of
       [BlockDecl closedDecl] -> pure (DeclarationExpression closedDecl, introduced)
       _ -> pure (capture, introduced)
-  MapSequence entries -> do
-    (closedItems, introduced) <- closeBlockItems (map toBlockItem entries)
-    pure (MapSequence (map fromBlockItem closedItems), introduced)
   AtlasMap entries -> do
     (closedItems, introduced) <- closeBlockItems (map toBlockItem entries)
     pure (AtlasMap (map fromBlockItem closedItems), introduced)
-  SyntaxBoundary inner -> do
-    (closedInner, introduced) <- closeBlockCapture inner
-    pure (SyntaxBoundary closedInner, introduced)
   _ -> do
     closed <- closeExpr capture
     pure (closed, [])
@@ -408,9 +402,8 @@ isLocallyBound name = do
 referencePath :: Expression -> Maybe DependencyPath
 referencePath (IdentifierReference (SimpleIdentifierString name)) =
   Just (name :| [])
-referencePath (ScopedExpression source body)
-  | IdentifierReference (SimpleIdentifierString name) <- stripSyntaxBoundary body =
-      appendSegment name <$> referencePath source
+referencePath (ScopedExpression source (IdentifierReference (SimpleIdentifierString name))) =
+  appendSegment name <$> referencePath source
   where
     appendSegment field (root :| rest) = root :| (rest <> [field])
 referencePath _ = Nothing

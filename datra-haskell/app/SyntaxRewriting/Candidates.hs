@@ -32,18 +32,15 @@ import Evaluation.Scope
   )
 import StringInterpolation
   ( DeclarativeCapture (..)
-  , DeclarativeMatcherPlan (..)
-  , LiteralExpressionPattern (..)
-  , LiteralExpressionPatternPart (..)
-  , declarationBranchMatcherPlan
   , declarativeCaptureSlot
   )
 import StringInterpolation.Matching
   ( CaptureExtent (..)
-  , DeclarativeMatch (..)
+  , DeclarativeMatcher
   , MatchedCapture (..)
-  , declarativeMatchContinuation
+  , compileDeclarationBranchMatcher
   , enumerateDeclarativeMatcherSelections
+  , matcherProposesExtent
   )
 import SyntaxRewriting.Capture (forwardsCapturePublications, prepareCapture)
 import SyntaxRewriting.Observe
@@ -59,8 +56,7 @@ import SyntaxRewriting.Types
   , CandidateRejectionReason (..)
   , CapturePreparation (..)
   , CompletedCandidateCapture (..)
-  , CompletedCaptureObservation (..)
-  , CompletedCaptureTarget (..)
+  , CompletedCaptureState (..)
   , MissingDeclaration
   , RewriteOutcome (..)
   , SelectedCandidate (..)
@@ -76,6 +72,7 @@ import SyntaxRewriting.Types
   , observationAdvanced
   , outcomePublishedDeclarations
   , rebaseCandidateContinuation
+  , structuralCandidateCaptures
   )
 
 candidatesFor
@@ -191,9 +188,10 @@ advanceCaptureContinuation capture =
       | forwardsCapturePublications (completedCaptureExpected capture) =
           outcomePublishedDeclarations (completedCaptureOutcome capture)
       | otherwise = []
-    namedBindings = case completedCaptureObservation capture of
-      CaptureStructural -> []
-      CaptureSemantic actual -> bindingsFromObservation actual
+    namedBindings = case completedCaptureState capture of
+      CaptureStructural _ -> []
+      CaptureSemantic _ actual -> bindingsFromObservation actual
+      CaptureDeferredTarget _ actual -> bindingsFromObservation actual
 
 -- | Evaluate all captures of a 'StructuralCandidate' in straight-line
 -- 'CandidateM', suspending only on child rewrites, terminal finalizations, or
@@ -206,7 +204,7 @@ evaluateCandidateCaptures evaluate candidate = do
   mapM_ stepCapture (structuralCandidateCaptures candidate)
   toList . csCompleted <$> getCandidateState
   where
-    stepCapture matched@(MatchedCapture kind source extent) = do
+    stepCapture matched@(MatchedCapture kind source extent _) = do
       (outcome, childRejs) <- case extent of
         ProperCaptureExtent -> needChildCapture source
         WholeCaptureExtent -> (, []) <$> needTerminalCapture source
@@ -214,7 +212,7 @@ evaluateCandidateCaptures evaluate candidate = do
       resolveCapture matched outcome childRejs
         (TargetObserved (expectedHole evaluate contScope candidate kind))
 
-    resolveCapture matched@(MatchedCapture kind _ extent) outcome childRejs resolution = do
+    resolveCapture matched@(MatchedCapture kind _ extent termination) outcome childRejs resolution = do
       st <- getCandidateState
       let contScope = candidateContinuationScope (csContinuation st)
           actualForOutcome = observeOutcome evaluate contScope outcome
@@ -225,7 +223,7 @@ evaluateCandidateCaptures evaluate candidate = do
       case resolution of
         TargetDeferred missing ->
           recordCapture matched outcome childRejs
-            (CaptureTargetDeferred missing) (CaptureSemantic actualForOutcome)
+            (CaptureDeferredTarget missing actualForOutcome)
         TargetObserved obs -> case obs of
           SemanticPublicationBlocked missing ->
             blockedCaptureTarget kind outcome childRejs missing
@@ -240,28 +238,27 @@ evaluateCandidateCaptures evaluate candidate = do
                   SemanticProved pair -> Just pair
                   _ -> Nothing
                 expected = preparedDependentSlotTarget . fst <$> expectedPair
-                resolvedTarget = maybe CaptureTargetNone (uncurry CaptureTargetProved) expectedPair
-            in case prepareCapture contScope extent kind expected (outcomeExpression outcome) of
+            in case prepareCapture contScope extent termination kind expected (outcomeExpression outcome) of
               CaptureSyntaxPrepared preparedExpression ->
                 recordCapture matched (outcome { outcomeExpression = preparedExpression }) childRejs
-                  resolvedTarget CaptureStructural
+                  (CaptureStructural expectedPair)
               CaptureValuePrepared preparedExpression value ->
                 recordCapture matched (outcome { outcomeExpression = preparedExpression }) childRejs
-                  resolvedTarget (CaptureSemantic (SemanticProved value))
+                  (CaptureSemantic expectedPair (SemanticProved value))
               CaptureRequiresSemantic ->
                 recordCapture matched outcome childRejs
-                  resolvedTarget (CaptureSemantic actualForOutcome)
+                  (CaptureSemantic expectedPair actualForOutcome)
+              CaptureNotApplicable -> notApplicableCandidate
               CaptureRejected -> case extent of
                 WholeCaptureExtent -> notApplicableCandidate
                 ProperCaptureExtent -> rejectWith RequiredChildExhausted expected []
 
-    recordCapture matched finalOutcome childRejs target observation =
+    recordCapture matched finalOutcome childRejs captureState =
       CandidateM $ \st ->
         let completed = CompletedCandidateCapture
               { completedCaptureDescriptor = matched
               , completedCaptureOutcome = finalOutcome
-              , completedCaptureTarget = target
-              , completedCaptureObservation = observation
+              , completedCaptureState = captureState
               }
             nextContinuation = advanceCaptureContinuation completed (csContinuation st)
             nextSt = st
@@ -328,69 +325,49 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
     observeActual scope expr = observeSemantic evaluate scope (ObserveExpression expr)
 
     needsCaptureDelta = any captureNeedsDelta
-    captureNeedsDelta capture = case completedCaptureObservation capture of
-      CaptureStructural -> False
-      CaptureSemantic actual -> case (completedCaptureTarget capture, actual) of
-        (CaptureTargetDeferred _, _) -> True
-        (_, SemanticPublicationBlocked _) -> True
-        _ -> False
+    captureNeedsDelta capture = case completedCaptureState capture of
+      CaptureStructural _ -> False
+      CaptureDeferredTarget {} -> True
+      CaptureSemantic _ (SemanticPublicationBlocked _) -> True
+      CaptureSemantic _ _ -> False
 
     refreshCapture capture = do
       (advanced, cont) <- get
       let contEnv = candidateContinuationScope cont
-          MatchedCapture capKind _ capExtent = completedCaptureDescriptor capture
+          MatchedCapture capKind _ capExtent capTermination = completedCaptureDescriptor capture
           capExpr = outcomeExpression (completedCaptureOutcome capture)
-      (capAdvanced, updatedCapture) <- lift $ case completedCaptureTarget capture of
-        CaptureTargetDeferred prevMissing -> case expectedHole evaluate contEnv candidate capKind of
-          SemanticProved (expectedSlot, expectedType) ->
-            let expectedVal = preparedDependentSlotTarget expectedSlot
-            in case prepareCapture contEnv capExtent capKind (Just expectedVal) capExpr of
-              CaptureRequiresSemantic ->
-                let actualObs = case completedCaptureObservation capture of
-                      CaptureSemantic (SemanticProved value) -> SemanticProved value
-                      _ -> observeActual contEnv capExpr
-                in Just
-                     ( True
-                     , capture
-                         { completedCaptureTarget = CaptureTargetProved expectedSlot expectedType
-                         , completedCaptureObservation = CaptureSemantic actualObs
-                         }
-                     )
-              CaptureSyntaxPrepared preparedExpr
-                | preparedExpr == capExpr ->
-                    Just
-                      ( True
-                      , capture
-                          { completedCaptureTarget = CaptureTargetProved expectedSlot expectedType
-                          , completedCaptureObservation = CaptureStructural
-                          }
-                      )
-              CaptureValuePrepared preparedExpr value
-                | preparedExpr == capExpr ->
-                    Just
-                      ( True
-                      , capture
-                          { completedCaptureTarget = CaptureTargetProved expectedSlot expectedType
-                          , completedCaptureObservation = CaptureSemantic (SemanticProved value)
-                          }
-                      )
-              _ -> Nothing
-          SemanticPublicationBlocked nextMissing
-            | RefreshForWake <- mode ->
-                Just
-                  ( nextMissing /= prevMissing
-                  , capture { completedCaptureTarget = CaptureTargetDeferred nextMissing }
-                  )
-          _ -> Nothing
-        _ -> case completedCaptureObservation capture of
-          CaptureStructural -> Just (False, capture)
-          CaptureSemantic (SemanticPublicationBlocked prevMissing) ->
-            let obs = observeActual contEnv capExpr
-            in Just
-                 ( observationAdvanced prevMissing obs
-                 , capture { completedCaptureObservation = CaptureSemantic obs }
-                 )
-          _ -> Just (False, capture)
+      (capAdvanced, updatedCapture) <- lift $ case completedCaptureState capture of
+        CaptureDeferredTarget prevMissing prevActual ->
+          case expectedHole evaluate contEnv candidate capKind of
+            SemanticProved pair@(expectedSlot, _) ->
+              let expectedVal = preparedDependentSlotTarget expectedSlot
+              in case prepareCapture contEnv capExtent capTermination capKind (Just expectedVal) capExpr of
+                CaptureRequiresSemantic ->
+                  let actualObs = case prevActual of
+                        SemanticProved value -> SemanticProved value
+                        _ -> observeActual contEnv capExpr
+                  in Just (True, capture { completedCaptureState = CaptureSemantic (Just pair) actualObs })
+                CaptureSyntaxPrepared preparedExpr
+                  | preparedExpr == capExpr ->
+                      Just (True, capture { completedCaptureState = CaptureStructural (Just pair) })
+                CaptureValuePrepared preparedExpr value
+                  | preparedExpr == capExpr ->
+                      Just (True, capture { completedCaptureState = CaptureSemantic (Just pair) (SemanticProved value) })
+                _ -> Nothing
+            SemanticPublicationBlocked nextMissing
+              | RefreshForWake <- mode ->
+                  Just
+                    ( nextMissing /= prevMissing
+                    , capture { completedCaptureState = CaptureDeferredTarget nextMissing prevActual }
+                    )
+            _ -> Nothing
+        CaptureSemantic targetPair (SemanticPublicationBlocked prevMissing) ->
+          let obs = observeActual contEnv capExpr
+          in Just
+               ( observationAdvanced prevMissing obs
+               , capture { completedCaptureState = CaptureSemantic targetPair obs }
+               )
+        _ -> Just (False, capture)
       put (advanced <> Any capAdvanced, advanceCaptureContinuation updatedCapture cont)
       pure updatedCapture
 
@@ -404,25 +381,15 @@ enumerateDeclarationStructuralCandidates = enumerateCandidates (const True)
 -- Capture-only declarations are checked once the operand has its own extent.
 enumerateOperandStructuralCandidates
   :: [ScopedDependentDeclarationBranch] -> Expression -> [StructuralCandidate]
-enumerateOperandStructuralCandidates = enumerateCandidates proposesExtent
-  where
-    proposesExtent IdentifierApplicationMatcher {} = True
-    proposesExtent (LiteralExpressionMatcher (LiteralExpressionPattern parts)) = any hasLiteral parts
-    hasLiteral (LiteralExpressionPatternLiteral literal) = not (null literal)
-    hasLiteral LiteralExpressionPatternCapture {} = False
+enumerateOperandStructuralCandidates = enumerateCandidates matcherProposesExtent
 
 enumerateCandidates
-  :: (DeclarativeMatcherPlan DeclarativeCapture -> Bool)
+  :: (DeclarativeMatcher DeclarativeCapture -> Bool)
   -> [ScopedDependentDeclarationBranch]
   -> Expression
   -> [StructuralCandidate]
 enumerateCandidates acceptsMatcher branches expressionValue =
-  [ StructuralCandidate
-      { structuralCandidateDeclarationBranch = scopedBranch
-      , structuralCandidateSource = declarativeMatchSource matched
-      , structuralCandidateCaptures = declarativeMatchCaptures matched
-      , structuralCandidateContinuation = declarativeMatchContinuation matched
-      }
+  [ StructuralCandidate scopedBranch matched
   | (scopedBranch, matched) <-
       enumerateDeclarativeMatcherSelections matchers expressionValue
   ]
@@ -430,7 +397,7 @@ enumerateCandidates acceptsMatcher branches expressionValue =
     matchers =
       [ (scopedBranch, matcher)
       | scopedBranch <- branches
-      , let matcher = declarationBranchMatcherPlan
+      , let matcher = compileDeclarationBranchMatcher
               (scopedDependentDeclarationBranchValue scopedBranch)
       , acceptsMatcher matcher
       ]

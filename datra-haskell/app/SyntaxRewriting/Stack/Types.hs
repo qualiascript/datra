@@ -195,7 +195,7 @@ data SuspendedNode
 -- slot-local zipper frames needed to rebase its scope on verification/admission.
 data SlotDeferredWork
   = DeferredCandidate [ParentFrame] SelectedCandidate
-  | DeferredSequenceAdmission [ParentFrame] [RewriteDeclarationEffect]
+  | DeferredSequenceAdmission [ParentFrame] (NonEmpty RewriteDeclarationEffect)
 
 data ContainerSlot = ContainerSlot
   { slotSpliceability :: !SlotSpliceability

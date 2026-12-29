@@ -106,7 +106,6 @@ compileParametersWithGenerics evaluate domain =
                       else evaluate parameter
                   pure (withEvidence (argumentSchemaFromValue evaluated))
         AtlasMap entries -> orderedArgumentSchema <$> traverse compileWith entries
-        MapSequence entries -> orderedArgumentSchema <$> traverse compileWith entries
         ArgumentativeMap entries ->
           unorderedArgumentSchema <$> traverse compileWith entries
         _ -> do

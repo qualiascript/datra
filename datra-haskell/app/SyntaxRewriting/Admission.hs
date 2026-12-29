@@ -11,6 +11,8 @@ module SyntaxRewriting.Admission
 import Control.Monad (foldM)
 import Data.Bifunctor qualified as Bifunctor
 import Data.List (nub)
+import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( DeclarationModifier
@@ -145,8 +147,8 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
           either (const Nothing) Just (projectDeclarationBranchText branch [currentText])
 
 data PendingCaptureAdmission
-  = PendingBlockCaptureAdmission [RewriteDeclarationEffect]
-  | PendingSequenceCaptureAdmission [RewriteDeclarationEffect]
+  = PendingBlockCaptureAdmission (NonEmpty RewriteDeclarationEffect)
+  | PendingSequenceCaptureAdmission (NonEmpty RewriteDeclarationEffect)
 
 pendingCaptureAdmission :: CompletedCandidateCapture -> Maybe PendingCaptureAdmission
 pendingCaptureAdmission capture =
@@ -170,10 +172,11 @@ admitCandidateBlockCaptures evaluate environment selected =
   where
     admitCapture capture = case pendingCaptureAdmission capture of
       Just (PendingBlockCaptureAdmission effects) ->
-        let tied = publishedDeclarations (publishedDeclarationEffects effects) environment
-        in admitRewrittenDeclarations evaluate environment tied effects
+        let effectList = NonEmpty.toList effects
+            tied = publishedDeclarations (publishedDeclarationEffects effectList) environment
+        in admitRewrittenDeclarations evaluate environment tied effectList
       Just (PendingSequenceCaptureAdmission effects) ->
-        admitBlockEffects evaluate environment effects
+        admitBlockEffects evaluate environment (NonEmpty.toList effects)
       Nothing -> Right ()
 
 admitBlockEffects
@@ -196,10 +199,10 @@ finalizeNodeEffects
   -> (RewriteOutcome, [CandidateRejection])
 finalizeNodeEffects evaluate env origExpr occ outcome rejections =
   case declarationEffectsForOutcome occ outcome of
-    ownEffects@(_ : _) ->
+    firstEffect : restEffects ->
       ( outcome
           { outcomeDeclarations = UnadmittedDeclarations
-              (ownEffects <> outcomeDeclarationEffects (outcomeDeclarations outcome))
+              (firstEffect :| (restEffects <> outcomeDeclarationEffects (outcomeDeclarations outcome)))
           }
       , rejections
       )
@@ -207,10 +210,10 @@ finalizeNodeEffects evaluate env origExpr occ outcome rejections =
       _ : _ | not (outcomeHasSelection (outcomeSelection outcome)) ->
         let fallbackObs = observeSemantic evaluate env (ObserveExpression (outcomeExpression outcome))
             (filteredRejs, blocked) = filterFallbackRejectionsAndBlocked origExpr fallbackObs rejections
-            nextDecls = case blocked of
-              [] -> outcomeDeclarations outcome
-              _ -> UnadmittedDeclarations
-                (outcomeDeclarationEffects (outcomeDeclarations outcome) <> blocked)
+            nextDecls = case NonEmpty.nonEmpty (outcomeDeclarationEffects (outcomeDeclarations outcome) <> blocked) of
+              Nothing -> outcomeDeclarations outcome
+              Just nonEmptyEffects | not (null blocked) -> UnadmittedDeclarations nonEmptyEffects
+              Just _ -> outcomeDeclarations outcome
         in (outcome { outcomeDeclarations = nextDecls }, filteredRejs)
       _ -> (outcome, rejections)
 
