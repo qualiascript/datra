@@ -64,6 +64,7 @@ data SyntaxLexeme
 data PatternToken
   = PatLexeme !SyntaxLexeme
   | PatSpace
+  | PatHorizontalSpace
   | PatBreak
   deriving (Eq, Show)
 

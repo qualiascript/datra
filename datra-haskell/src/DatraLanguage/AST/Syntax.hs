@@ -84,9 +84,9 @@ emptyMap = AtlasMap []
 infixr 7 <:>
 
 (<:>) :: Expression -> Expression -> Expression
-left <:> right = MapSequence (sequenceMembers left <> sequenceMembers right)
+left <:> right = AtlasMap (sequenceMembers left <> sequenceMembers right)
   where
-    sequenceMembers (MapSequence members) = members
+    sequenceMembers (AtlasMap members) = members
     sequenceMembers expressionValue = [expressionValue]
 
 infix 6 <+>

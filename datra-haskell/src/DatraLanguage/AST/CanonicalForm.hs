@@ -13,7 +13,6 @@ data CanonicalForm
   | FunctionForm
   | GenericIntroductionForm
   | IdentifierReferenceForm
-  | LineBreakForm
   | UnresolvedSyntaxForm
   | DeclarationBranchForm
   | DeclarationBranchApplicationForm
@@ -28,7 +27,6 @@ canonicalFormName ArgumentativeMapForm = "argumentative-map"
 canonicalFormName FunctionForm = "fun"
 canonicalFormName GenericIntroductionForm = "generic-introduction"
 canonicalFormName IdentifierReferenceForm = "ref"
-canonicalFormName LineBreakForm = "line-break"
 canonicalFormName UnresolvedSyntaxForm = "unresolved-syntax"
 canonicalFormName DeclarationBranchForm = "declaration-branch"
 canonicalFormName DeclarationBranchApplicationForm = "declaration-application"

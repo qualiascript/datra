@@ -13,6 +13,7 @@ module DatraLanguage.Pretty
 import Data.Char (ord, toUpper)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
+import DatraLanguage.AST.Internal (SurfaceSyntax (..))
 import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (..)
@@ -98,19 +99,29 @@ prettyExpression (IdentifierExpression operand) =
   prettyFormFor IdentifierExpressionOperator [prettyExpression operand]
 prettyExpression (AtlasMap []) = pretty
   (delimiterText OpenParenthesis <> delimiterText CloseParenthesis)
-prettyExpression (AtlasMap expressions) =
-  prettyExpression (lowerExpression (AtlasMap expressions))
-prettyExpression (MapSequence []) = pretty
-  (delimiterText OpenParenthesis <> delimiterText CloseParenthesis)
-prettyExpression (MapSequence [expressionValue]) =
+prettyExpression (AtlasMap [expressionValue]) =
   prettyExpression expressionValue
-prettyExpression (MapSequence expressions) =
-  prettyFormFor SequentialOperator (map prettyExpression expressions)
+prettyExpression (AtlasMap expressions)
+  | any isAtlasMap expressions =
+      prettyExpression (lowerExpression (AtlasMap expressions))
+  | otherwise =
+      prettyFormFor SequentialOperator (map prettyExpression expressions)
+  where
+    isAtlasMap AtlasMap {} = True
+    isAtlasMap _ = False
 prettyExpression (ArgumentativeMap expressions) =
   prettyCanonicalForm ArgumentativeMapForm (map prettyExpression expressions)
-prettyExpression (SyntaxBoundary inner) = prettyExpression inner
-prettyExpression (UnresolvedApplication expressions) =
-  prettyExpression (lowerExpression (UnresolvedApplication expressions))
+prettyExpression (SurfaceExpression surface) = case surface of
+  SyntaxGroup inner -> prettyExpression inner
+  UnresolvedSequence first rest ->
+    prettyExpression (lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest))))
+  UnresolvedApplication expressions ->
+    prettyExpression (lowerExpression (SurfaceExpression (UnresolvedApplication expressions)))
+  UnresolvedSyntaxLiteral literal ->
+    prettyCanonicalForm UnresolvedSyntaxForm
+      [pretty (renderAsciiStringLiteral literal)]
+  ProviderQualifiedExpression source body ->
+    prettyBinary DeclarationProviderOperator source body
 prettyExpression (MapExpansion left right) =
   prettyBinary ExpansionOperator left right
 prettyExpression (SuperEllipsisRange lowerBound upperBound) =
@@ -169,10 +180,6 @@ prettyExpression (DeclarationBranchApplication reference captures) =
 prettyExpression (IdentifierReference (SimpleIdentifierString name)) =
   prettyCanonicalForm IdentifierReferenceForm
     [pretty (renderAsciiStringLiteral name)]
-prettyExpression LineBreak = prettyCanonicalForm LineBreakForm []
-prettyExpression (UnresolvedSyntaxLiteral literal) =
-  prettyCanonicalForm UnresolvedSyntaxForm
-    [pretty (renderAsciiStringLiteral literal)]
 prettyExpression (Lookup operand) =
   prettyUnary LookupOperator operand
 prettyExpression (Multiplication left right) =
@@ -184,8 +191,6 @@ prettyExpression (MapConcatenation left right) =
 prettyExpression (ScopedExpression source body) =
   prettyForm (operatorCanonicalSymbol ScopeAccessOperator)
     [prettyExpression source, prettyExpression body]
-prettyExpression (ProviderQualifiedExpression source body) =
-  prettyBinary DeclarationProviderOperator source body
 prettyExpression (MapAccess left right) =
   prettyBinary AccessOperator left right
 prettyExpression

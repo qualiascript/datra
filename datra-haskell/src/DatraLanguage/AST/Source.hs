@@ -6,6 +6,7 @@ module DatraLanguage.AST.Source
 import Data.List (intercalate)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
+import DatraLanguage.AST.Internal (SurfaceSyntax (..))
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (FunctionForm)
   , canonicalFormName
@@ -46,13 +47,11 @@ sourceExpression context expression =
         <> renderGenericArgument introduction)
     FunctionTypeExpression input output -> wrapped 11
       (source 12 input <> spaced AST.FunctionTypeOperator <> functionTypeOutput output)
-    FunctionApplication function LineBreak ->
-      wrapped 11 (source 11 function <> sourceLineFeed)
-    FunctionApplication function (UnresolvedSyntaxLiteral literal) ->
+    FunctionApplication function (SurfaceExpression (UnresolvedSyntaxLiteral literal)) ->
       wrapped 11 (source 11 function <> literal)
     FunctionApplication function input -> wrapped 11
       ( source 11 function
-        <> applicationSeparator function
+        <> sourceSpace
         <> applicationInput input
       )
     DeclarationExpression declaration ->
@@ -60,8 +59,16 @@ sourceExpression context expression =
     DeclarationBranchExpression {} -> renderLoweredExpression expression
     DeclarationBranchApplication {} -> renderLoweredExpression expression
     IdentifierReference (SimpleIdentifierString name) -> name
-    LineBreak -> sourceLineFeed
-    UnresolvedSyntaxLiteral literal -> literal
+    SurfaceExpression surface -> case surface of
+      SyntaxGroup inner -> source context inner
+      UnresolvedSequence first rest ->
+        source context (lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest))))
+      UnresolvedApplication members ->
+        source context (lowerExpression (SurfaceExpression (UnresolvedApplication members)))
+      UnresolvedSyntaxLiteral literal -> literal
+      ProviderQualifiedExpression operand body ->
+        wrapped 12
+          (source 12 operand <> op AST.DeclarationProviderOperator <> scopeBody source body)
     Lookup operand -> unary (op AST.LookupOperator) operand
     DependentArgument name (Just annotation) ->
       let (writtenName, optionalName) = dependentArgumentNameSource name
@@ -73,8 +80,6 @@ sourceExpression context expression =
         (map (source 0) members))
     AtlasMap [] -> atom
     AtlasMap members -> source context (lowerExpression (AtlasMap members))
-    SyntaxBoundary inner -> source context inner
-    UnresolvedApplication members -> source context (lowerExpression (UnresolvedApplication members))
     ArgumentativeMap members ->
       delimit OpenBrace CloseBrace (argumentMembers members)
     MapExpansion left right -> delimit OpenParenthesis CloseParenthesis
@@ -105,9 +110,6 @@ sourceExpression context expression =
     ScopedExpression operand body ->
       wrapped 12
         (source 12 operand <> op AST.ScopeAccessOperator <> scopeBody source body)
-    ProviderQualifiedExpression operand body ->
-      wrapped 12
-        (source 12 operand <> op AST.DeclarationProviderOperator <> scopeBody source body)
     -- Access associates to the left, so a second page selection can continue
     -- directly as @value[first][second]@.  Operands with genuinely looser
     -- precedence are still parenthesized by their own renderer.
@@ -142,8 +144,6 @@ sourceExpression context expression =
     applicationInput Skip = delimit OpenParenthesis CloseParenthesis
       (op AST.MultiplicationOperator)
     applicationInput operand = source 12 operand
-    applicationSeparator (FunctionApplication _ LineBreak) = ""
-    applicationSeparator _ = sourceSpace
     identifierExpressionSource (LiteralTemplate part) =
       renderLiteralTemplate part
     identifierExpressionSource operand =

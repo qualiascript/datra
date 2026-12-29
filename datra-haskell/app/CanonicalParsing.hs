@@ -11,6 +11,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Void (Void)
 import DatraLanguage.AST
+import DatraLanguage.AST.Surface (pattern UnresolvedSyntaxLiteral)
 import DatraLanguage.AST.CanonicalForm
   ( CanonicalForm (..)
   , DeclarationModifierForm (..)
@@ -128,7 +129,6 @@ astForm =
           (DeclarationBranchApplication <$> astBranchReference <*> many astExpression)
       , IdentifierReference . SimpleIdentifierString <$>
           (astCanonicalForm IdentifierReferenceForm *> astString)
-      , LineBreak <$ astCanonicalForm LineBreakForm
       , UnresolvedSyntaxLiteral <$>
           (astCanonicalForm UnresolvedSyntaxForm *> astString)
       , try astRegisteredBinary
@@ -213,7 +213,7 @@ astSequence = do
   secondExpression <- astExpression
   remainingExpressions <- many astExpression
   pure
-    (MapSequence
+    (AtlasMap
       (firstExpression : secondExpression : remainingExpressions))
 
 astRegisteredUnary :: Parser Expression

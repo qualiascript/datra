@@ -27,9 +27,9 @@ module DatraLanguage.AST
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
   , Expression (..)
+  , SurfaceSyntax
   , applicationFrom
   , pattern FunctionType
-  , stripSyntaxBoundary
   , functionTypeSignature
   , attachedFunctionSignature
   , lowerExpression
@@ -59,6 +59,7 @@ import Data.Functor.Identity (Identity (..))
 import Data.Functor.Const (Const (..))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
+import DatraLanguage.AST.Internal
 import DatraLanguage.AST.Operator (Operator (..))
 import DatraLanguage.IdentifierExpression
 import DatraLanguage.StringTemplate
@@ -74,39 +75,6 @@ import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
   , nonEmptyFromText
   )
-import Numeric.Natural (Natural)
-
--- | The quantifier-like polarity of a function-owned generic binder.
-data GenericPolarity
-  = GenericProduct
-  | GenericSum
-  deriving (Eq, Ord, Show)
-
--- | A generic introduction has the same name-expression representation as
--- a dependent argument. The parser supplies @Any@ for an omitted bound.
-data GenericArgument expression = GenericArgument
-  { genericArgumentPolarity :: GenericPolarity
-  , genericArgumentName :: IdentifierExpression expression
-  , genericArgumentOptional :: Bool
-  , genericArgumentBound :: Maybe expression
-  }
-  deriving (Eq, Ord, Show)
-
--- | Modifier applications in a declaration are recorded from the innermost
--- application to the outermost application: the right-to-left order in which
--- declared syntax is expanded.
-data DeclarationModifier
-  = DeclarationLet
-  | DeclarationDef
-  | DeclarationRule
-  deriving (Bounded, Enum, Eq, Ord, Show)
-
-data DependentDeclaration head implementation = DependentDeclaration
-  { dependentDeclarationHead :: IdentifierExpression head
-  , dependentDeclarationModifierApplications :: [DeclarationModifier]
-  , dependentDeclarationImplementation :: implementation
-  }
-  deriving (Eq, Ord, Show)
 
 dependentDeclarationIsLet :: DependentDeclaration head implementation -> Bool
 dependentDeclarationIsLet =
@@ -177,11 +145,10 @@ traverseIdentifierExpressionInterpolations visit
         <*> traverseStringFederation right
       AtlasMap members ->
         AtlasMap <$> traverse traverseStringFederation members
-      MapSequence members ->
-        MapSequence <$> traverse traverseStringFederation members
       IdentifierExpression nested ->
         IdentifierExpression <$> traverseStringFederation nested
-      SyntaxBoundary dynamic -> SyntaxBoundary <$> visit dynamic
+      SurfaceExpression (SyntaxGroup dynamic) ->
+        SurfaceExpression . SyntaxGroup <$> visit dynamic
       capture -> visit capture
 
 canonicalDeclarationModifierApplications
@@ -198,22 +165,6 @@ dependentDeclarationIsValid declaration =
   where
     applications = dependentDeclarationModifierApplications declaration
 
--- | A lexical declaration head and the ordinal of its selected alternative.
--- The head is reference metadata, not an expression to evaluate.
-data DeclarationBranchReference expression = DeclarationBranchReference
-  { declarationReferenceHead :: IdentifierExpression expression
-  , declarationReferenceBranch :: Natural
-  , declarationReferenceProvider :: Maybe (DeclarationBranchProvider expression)
-  }
-  deriving (Eq, Ord, Show)
-
--- | An explicit operand is evaluated in the caller. A branch rewritten in
--- the body of a scope open refers to that lexical open by relative depth.
-data DeclarationBranchProvider expression
-  = CallerProvider expression
-  | EnclosingProvider Natural
-  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
-
 traverseDeclarationBranchReference
   :: Applicative f
   => (left -> f right)
@@ -224,109 +175,13 @@ traverseDeclarationBranchReference visit reference = DeclarationBranchReference
   <*> pure (declarationReferenceBranch reference)
   <*> traverse (traverse visit) (declarationReferenceProvider reference)
 
--- | Structured body of a backtick literal template (@`...`@). Keeping
--- template-level grouping, sequence, alternation, optionality, and capture
--- boundaries distinct from ordinary expression operators ensures captures such
--- as @%(Block?)@ or @%(Nat | Str)@ are never confused with @%Block?@ or
--- @%Nat | %Str@.
-data LiteralTemplatePart expression
-  = LiteralTemplateLiteral String
-  | LiteralTemplateCapture expression
-  | LiteralTemplateSequence (NonEmpty (LiteralTemplatePart expression))
-  | LiteralTemplateEither
-      (LiteralTemplatePart expression)
-      (LiteralTemplatePart expression)
-  | LiteralTemplateOptional (LiteralTemplatePart expression)
-  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
-
--- | Unevaluated Datra syntax. Capabilities and silent coercions are resolved
--- later by the type checker and interpreter, not while constructing the AST.
-data Expression
-  = EllipsisNatural Natural
-  | EllipsisLiteral
-  | Skip
-  | StringTemplate (StringTemplateBody Expression)
-  | LiteralTemplate (LiteralTemplatePart Expression)
-  | IdentifierExpression Expression
-  | AtlasMap [Expression]
-  | ArgumentativeMap [Expression]
-  | MapSequence [Expression]
-  -- | A transient raw-parser boundary. Declarative syntax rewriting removes
-  -- it before the public/post-matching AST is exposed.
-  | SyntaxBoundary Expression
-  -- | A transient horizontal phrase whose application boundaries remain
-  -- unresolved until declarative syntax has selected its expression extent.
-  | UnresolvedApplication [Expression]
-  | MapExpansion Expression Expression
-  | SuperEllipsisRange Expression Expression
-  | SuperEllipsisRangePlus Expression
-  | SuperEllipsisRangeMinus Expression
-  | EitherType Expression Expression
-  | OptionalType Expression
-  | MaybeThen Expression Expression
-  | Addition Expression Expression
-  | Subtraction Expression Expression
-  | Plus Expression
-  | Minus Expression
-  | Equality Expression Expression
-  | Inequality Expression Expression
-  | LessThan Expression Expression
-  | LessThanOrEqual Expression Expression
-  | GreaterThan Expression Expression
-  | GreaterThanOrEqual Expression Expression
-  | Coalization Expression
-  | Fun Expression
-  | GenericIntroductionExpression (GenericArgument Expression)
-  | FunctionTypeExpression Expression Expression
-  | FunctionApplication Expression Expression
-  | DeclarationExpression (DependentDeclaration Expression Expression)
-  | DeclarationBranchExpression (DeclarationBranchReference Expression)
-  | DeclarationBranchApplication (DeclarationBranchReference Expression) [Expression]
-  | IdentifierReference SimpleIdentifierString
-  -- | A transient logical source newline. Declarative matching sees its
-  -- source spelling before ordinary syntax rewriting lowers it to a sequence.
-  | LineBreak
-  -- | A transient symbolic word which the core grammar did not claim.
-  -- Declarative rewriting must resolve it before semantic evaluation.
-  | UnresolvedSyntaxLiteral String
-  | Lookup Expression
-  | Multiplication Expression Expression
-  | Exponentiation Expression Expression
-  | MapConcatenation Expression Expression
-  -- | Evaluate an expression with the left operand opened as its lexical
-  -- scope. Named access is the ordinary identifier-body case.
-  | ScopedExpression Expression Expression
-  -- | Select a syntax branch from the provider on the left. Matching keeps
-  -- the capture expressions in the caller's lexical scope.
-  | ProviderQualifiedExpression Expression Expression
-  | MapAccess Expression Expression
-  | MapSpecification Expression Expression
-  | Overload Expression Expression
-  | SafeOverload Expression Expression
-  -- | Transient raw-parser forms retain written operand order until syntax
-  -- rewriting has found source-order block delimiters such as @yield@.
-  | ReverseMapSpecification Expression Expression
-  | ReverseOverload Expression Expression
-  | ReverseSafeOverload Expression Expression
-  | DependentArgument
-      { dependentArgumentName :: IdentifierExpression Expression
-      , dependentArgumentTypeAnnotation :: Maybe Expression
-      }
-  deriving (Eq, Ord, Show)
-
 pattern FunctionType :: Expression -> Expression -> Expression
 pattern FunctionType domain codomain = FunctionTypeExpression domain codomain
 
-stripSyntaxBoundary :: Expression -> Expression
-stripSyntaxBoundary (SyntaxBoundary inner) = stripSyntaxBoundary inner
-stripSyntaxBoundary expression = expression
-
--- | The written domain and codomain of a function type expression, ignoring
--- enclosing syntax boundaries.
+-- | The written domain and codomain of a function type expression.
 functionTypeSignature :: Expression -> Maybe (Expression, Expression)
-functionTypeSignature expression = case stripSyntaxBoundary expression of
-  FunctionTypeExpression domain codomain -> Just (domain, codomain)
-  _ -> Nothing
+functionTypeSignature (FunctionTypeExpression domain codomain) = Just (domain, codomain)
+functionTypeSignature _ = Nothing
 
 -- | The written domain and codomain of a function attachment.
 attachedFunctionSignature :: Expression -> Maybe (Expression, Expression)
@@ -455,7 +310,7 @@ applyBinaryExpressionOperator operator left right = case operator of
       Just selected -> selected
       Nothing | EllipsisNatural depth <- right
         , Just selected <- qualifyDeclarationBranch (EnclosingProvider depth) left -> selected
-      Nothing -> ProviderQualifiedExpression left right
+      Nothing -> SurfaceExpression (ProviderQualifiedExpression left right)
   AccessOperator -> Just (MapAccess left right)
   SpecificationOperator -> Just (MapSpecification left right)
   SafeOverloadOperator -> Just (SafeOverload left right)
@@ -571,9 +426,12 @@ normalizeExpression = normalizeShape . runIdentity
   where
     normalizeShape expression = case expression of
       AtlasMap members -> sequenceFrom AtlasMap members
-      MapSequence members -> sequenceFrom MapSequence members
-      SyntaxBoundary child -> child
-      UnresolvedApplication operands -> applicationFrom operands
+      SurfaceExpression surface -> case surface of
+        SyntaxGroup child -> child
+        UnresolvedSequence first rest ->
+          sequenceFrom AtlasMap (first : map snd (NonEmpty.toList rest))
+        UnresolvedApplication operands -> applicationFrom operands
+        _ -> expression
       MapExpansion left right -> expansionFrom left right
       EitherType left right -> joinAlternatives left right
       ReverseMapSpecification target source -> MapSpecification source target
@@ -614,20 +472,31 @@ joinAlternatives left right = EitherType left right
 
 isEmptyMap :: Expression -> Bool
 isEmptyMap (AtlasMap []) = True
-isEmptyMap (MapSequence []) = True
 isEmptyMap _ = False
+
+isAtlasMapExpression :: Expression -> Bool
+isAtlasMapExpression AtlasMap {} = True
+isAtlasMapExpression _ = False
 
 -- | Lower map notation, transient parser wrappers, and reverse operators into
 -- canonical operator form directly on 'Expression'.
 lowerExpression :: Expression -> Expression
 lowerExpression expression = case expression of
   AtlasMap [] -> AtlasMap []
-  AtlasMap expressions ->
-    combineExpansions (map lowerSegment (segments expressions))
-  MapSequence [] -> AtlasMap []
-  MapSequence expressions -> MapSequence (map lowerExpression expressions)
-  SyntaxBoundary expressionValue -> lowerExpression expressionValue
-  UnresolvedApplication expressions -> lowerExpression (applicationFrom expressions)
+  AtlasMap [single] -> lowerExpression single
+  AtlasMap expressions
+    | any isAtlasMapExpression expressions ->
+        combineExpansions (map lowerSegment (segments expressions))
+    | otherwise -> AtlasMap (map lowerExpression expressions)
+  SurfaceExpression surface -> case surface of
+    SyntaxGroup expressionValue -> lowerExpression expressionValue
+    UnresolvedSequence first rest ->
+      lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest)))
+    UnresolvedApplication expressions ->
+      lowerExpression (applicationFrom expressions)
+    UnresolvedSyntaxLiteral {} -> expression
+    ProviderQualifiedExpression src body ->
+      SurfaceExpression (ProviderQualifiedExpression (lowerExpression src) (lowerExpression body))
   ReverseMapSpecification target source ->
     MapSpecification (lowerExpression source) (lowerExpression target)
   ReverseOverload supplied defaults ->
@@ -656,7 +525,7 @@ segments = go []
 lowerSegment :: Segment -> Expression
 lowerSegment (ExpressionSegment (value :| [])) = lowerExpression value
 lowerSegment (ExpressionSegment values) =
-  MapSequence (NonEmpty.toList (lowerExpression <$> values))
+  AtlasMap (NonEmpty.toList (lowerExpression <$> values))
 lowerSegment (MapSegment expressionValue) = lowerExpression expressionValue
 
 combineExpansions :: [Expression] -> Expression
@@ -683,9 +552,7 @@ traverseExpressionWith
 traverseExpressionWith selection visit expression = case expression of
   AtlasMap xs -> AtlasMap <$> traverse visit xs
   ArgumentativeMap xs -> ArgumentativeMap <$> traverse visit xs
-  MapSequence xs -> MapSequence <$> traverse visit xs
-  SyntaxBoundary x -> SyntaxBoundary <$> visit x
-  UnresolvedApplication xs -> UnresolvedApplication <$> traverse visit xs
+  SurfaceExpression surface -> SurfaceExpression <$> traverseSurface surface
   Plus x -> Plus <$> visit x
   Minus x -> Minus <$> visit x
   Coalization x -> Coalization <$> visit x
@@ -734,8 +601,6 @@ traverseExpressionWith selection visit expression = case expression of
   ReverseSafeOverload a b -> ReverseSafeOverload <$> visit a <*> visit b
   ScopedExpression source body ->
     ScopedExpression <$> visit source <*> visit body
-  ProviderQualifiedExpression source body ->
-    ProviderQualifiedExpression <$> visit source <*> visit body
   DependentArgument name annotation ->
     DependentArgument
       <$> identifier name
@@ -755,6 +620,16 @@ traverseExpressionWith selection visit expression = case expression of
         (\provider -> reference { declarationReferenceProvider = provider })
           <$> traverse (traverse visit) (declarationReferenceProvider reference)
       RewriteChildren -> pure reference
+    traverseSurface surface = case surface of
+      SyntaxGroup x -> SyntaxGroup <$> visit x
+      UnresolvedSequence first rest ->
+        UnresolvedSequence
+          <$> visit first
+          <*> traverse (\(sep, item) -> (sep,) <$> visit item) rest
+      UnresolvedApplication xs -> UnresolvedApplication <$> traverse visit xs
+      UnresolvedSyntaxLiteral literal -> pure (UnresolvedSyntaxLiteral literal)
+      ProviderQualifiedExpression source body ->
+        ProviderQualifiedExpression <$> visit source <*> visit body
 
 mapExpressionChildren :: (Expression -> Expression) -> Expression -> Expression
 mapExpressionChildren visit = runIdentity . traverseExpressionChildren (Identity . visit)

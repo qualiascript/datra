@@ -153,6 +153,7 @@ library
         AtlasSequence.Page
         AtlasSequence.Assembly
         DatraLanguage.AST
+        DatraLanguage.AST.Surface
         DatraLanguage.Application
         DatraLanguage.ConcreteSyntax
         DatraLanguage.Cursor
@@ -343,6 +344,7 @@ library
         Expedition
         DataTransformationMap
     other-modules:
+        DatraLanguage.AST.Internal
         PageElements.Internal
         Pagination.Internal
         Pagination.LiquidInternal
