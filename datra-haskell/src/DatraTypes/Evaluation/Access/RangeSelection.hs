@@ -46,14 +46,13 @@ data AccessSource = AccessSource
   }
 
 accessSource :: InterpretedValue -> AccessSource
-accessSource value
-  | Just _ <- dependentDeclarationBranchApplication value = ordinarySource []
-  | otherwise = case valueView value of
+accessSource value = case valueView value of
       SpecifiedValue _ _ -> ordinarySource []
       ExactValue form -> case form of
         NeverForm -> ordinarySource []
         PrimitiveTypeForm _ -> ordinarySource []
         FunctionForm _ -> ordinarySource []
+        DeclarationBranchForm _ _ -> ordinarySource []
         ExpressionBlockForm _ -> ordinarySource []
         ExpressionBlockTypeForm -> ordinarySource []
         DeclarationExpressionForm _ -> ordinarySource []

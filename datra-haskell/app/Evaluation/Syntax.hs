@@ -17,10 +17,8 @@ import DatraTypes.Evaluation
   , makeSyntaxEvaluator
   )
 import DatraTypes.Scope (Scope)
-import Evaluation.Declaration
-  ( evaluateDeclarationSchemaFor
-  , invokeSelectedDeclarationApplication
-  )
+import Evaluation.Declaration (evaluateDeclarationSchemaFor)
+import Evaluation.Declaration.Invoke (invokeSelectedDeclarationApplication)
 import Evaluation.Expression
   ( evaluateExpressionInScope
   , runEval

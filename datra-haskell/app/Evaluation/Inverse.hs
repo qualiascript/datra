@@ -10,24 +10,24 @@ module Evaluation.Inverse
   , prepareDeclarationCanonicalEvidence
   ) where
 
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import DatraTypes.Strings qualified as Strings
 import DatraLanguage.AST
   ( BranchIndex
   , DeclarationBranchReference (..)
   , DependentDeclarationBody (..)
   , Expression (..)
   , StringTemplateInterpolation (..)
+  , branchCaptureExpression
   , staticStringTemplate
   , stringTemplateBodySegments
   , unmodifiedDeclaration
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
-  , contextualSurfaceIdentifier
   , isContextualAccessOf
   )
-import DatraLanguage.Scoping (expressionReferencesScoped)
 import DatraLanguage.SlotIndex (indexedSlots, slotOffset)
 import DatraTypes
 import DatraTypes.Evaluation (EvalM, askScope, captureInterpreter, liftEitherEval)
@@ -43,6 +43,7 @@ import DatraTypes.Scope.Internal
   ( DependentDeclarationBinding (..)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( resolveStaticDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
@@ -51,8 +52,31 @@ import Evaluation.Scope
   , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
   )
-import Evaluation.Scope.Presentation (canonicalValueTextInScope)
+import Evaluation.Scope.OpenFrame
+  ( OpenFrame
+  , captureOpenFrame
+  , contextualOpenFrame
+  , decideOpenFrameDependency
+  , resolveOpenFrameIdentifier
+  )
+import Evaluation.Scope.Presentation (presentValueInScope)
 import Numeric.Natural (Natural)
+
+data InverterTargetKind
+  = InverterCaptureSlot !Natural !PreparedDependentSlot
+  | InverterContextualIt
+
+buildInverterFrame :: [PreparedDependentSlot] -> OpenFrame InverterTargetKind
+buildInverterFrame slots =
+  captureOpenFrame
+    [ (name, InverterCaptureSlot (slotOffset slotIdx) slot)
+    | (slotIdx, slot) <- indexedSlots slots
+    , Just name <- [preparedDependentSlotName slot]
+    ]
+    InverterContextualIt
+
+isStaticInverterExpr :: OpenFrame InverterTargetKind -> Expression -> Bool
+isStaticInverterExpr frame = decisionRefuted . decideOpenFrameDependency frame
 
 -- | Build a lazy 'FunctionInverseProof' for a source function block.
 -- Ordinary non-@val@ functions never force this computation.
@@ -77,8 +101,9 @@ deriveFunctionInverse insertionId generics parameters
       let slots = case parameters of
             [] -> [prepareDependentSlot Nothing UnnamedSlot inputDomain]
             _ -> [prepareDependentSlot Nothing (requiredSlotBinding (Just name)) domain | (name, domain) <- parameters]
+          frame = buildInverterFrame slots
       liftEitherEval $ do
-        analyzed <- analyzeExpressionInverter captured slots evaluateStatic
+        analyzed <- analyzeExpressionInverter captured frame slots evaluateStatic
           (resolveBranchInverse Nothing captured) result
         case analyzed of
           Just inverter -> do
@@ -114,7 +139,8 @@ prepareDeclarationCanonicalEvidence evaluateStaticInScope evaluateWitness scoped
   combined <- sumValueImages candidates
   valueImage <- case combined of
     Right proved -> Right proved
-    Left (providers, decision) -> requireProvedValueImage providers decision
+    Left (providers, decision) ->
+      requireProvedValueImage (presentValueInScope captured) providers decision
   pure (makeDeclarationCanonicalEvidence occurrence nameEvidence valueImage evaluateWitness)
 
 proveBranch
@@ -149,11 +175,10 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
         Right ValueImageUndecided
       ContextualDeclarationBinding {} ->
         Right ValueImageUndecided
-  image <- requireProvedValueImage providers decision
+  image <- requireProvedValueImage (presentValueInScope captured) providers decision
   pure (BranchImageCandidate (Just writtenHead) image)
   where
     captures = preparedDeclarationCaptures branch
-    captureNames = slotNameBinders captures
     evaluateStatic = evaluateStaticInScope captured
 
     proveEvaluatedPayload payload
@@ -173,11 +198,11 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
             (constantSlotInverter payload) evaluateTuple
 
     proveSourceExpression impl
-      | not (exprReferencesCaptures captureNames impl) = do
+      | isStaticInverterExpr frame impl = do
           rhsVal <- evaluateStatic impl
           proveEvaluatedPayload rhsVal
       | otherwise = do
-          analyzed <- analyzeExpressionInverter captured captures evaluateStatic
+          analyzed <- analyzeExpressionInverter captured frame captures evaluateStatic
             (resolveBranchInverse (Just occurrence) captured) impl
           case analyzed of
             Just inverter -> do
@@ -188,6 +213,8 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
                 other -> Right other
             Nothing ->
               finiteExhaustiveValueImage branchOrdinal branch evaluateTuple
+      where
+        frame = buildInverterFrame captures
 
 --------------------------------------------------------------------------------
 -- Shared structural + common-sense numeric inverter
@@ -195,163 +222,127 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
 
 analyzeExpressionInverter
   :: Scope
+  -> OpenFrame InverterTargetKind
   -> [PreparedDependentSlot]
   -> (Expression -> Either InterpretingError InterpretedValue)
   -> (DeclarationBranchReference Expression -> Either InterpretingError (Maybe FunctionInverseEvidence))
   -> Expression
   -> Either InterpretingError (Maybe BranchSlotInverter)
-analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go expr
+analyzeExpressionInverter captured frame slots evaluateStatic resolveBranch = runMaybeT . go
   where
-    captureNames = slotNameBinders slots
-    indexedNamedSlots :: [(Natural, BinderName, PreparedDependentSlot)]
-    indexedNamedSlots =
-      [ (slotOffset slotIdx, name, slot)
-      | (slotIdx, slot) <- indexedSlots slots
-      , Just name <- [preparedDependentSlotName slot]
-      ]
-    findSlotFor name = case
-        [ (idx, slot)
-        | (idx, binderName, slot) <- indexedNamedSlots
-        , binderNameMatchesReference binderName name
-        ] of
-      hit : _ -> Just hit
-      [] -> Nothing
-    itSurface = contextualSurfaceIdentifier ContextualIt
+    isStatic = isStaticInverterExpr frame
+    hoistMaybe = MaybeT . pure
     invertTagged nameExpr operand
-      | not (exprReferencesCaptures captureNames nameExpr) = do
-          mTag <- evaluateStaticIdentifierName evaluateStatic nameExpr
-          case mTag of
-            Just tag -> fmap (assignmentSlotInverter tag) <$> go operand
-            Nothing -> Right Nothing
-      | otherwise = Right Nothing
-    invertOrdered entries =
-      fmap orderedProductSlotInverter . sequence <$> traverse go entries
+      | isStatic nameExpr
+      , decisionRefuted (decideOpenFrameDependency (contextualOpenFrame ContextualIt) operand) = do
+          tag <- MaybeT (evaluateStaticIdentifierName evaluateStatic nameExpr)
+          assignmentSlotInverter tag <$> go operand
+      | otherwise = hoistMaybe Nothing
 
+    go :: Expression -> MaybeT (Either InterpretingError) BranchSlotInverter
     go current
-      | isContextualAccessOf ContextualIt current = Just <$> contextualItSlotInverter slots
+      | isContextualAccessOf ContextualIt current =
+          lift (contextualItSlotInverter slots)
     go current
-      | not (exprReferencesCaptures captureNames current) = do
-          value <- evaluateStatic current
-          Right (Just (constantSlotInverter value))
-    go (IdentifierReference refName)
-      | refName == itSurface = Just <$> contextualItSlotInverter slots
-      | Just (idx, slot) <- findSlotFor refName =
-          Right (Just (captureSlotInverter idx (preparedDependentSlotPositionalDomain slot)))
-      | otherwise = Right Nothing
+      | isStatic current =
+          constantSlotInverter <$> lift (evaluateStatic current)
+    go (IdentifierReference refName) =
+      case resolveOpenFrameIdentifier frame refName of
+        Just (InverterCaptureSlot idx slot) ->
+          pure (captureSlotInverter idx (preparedDependentSlotPositionalDomain slot))
+        Just InverterContextualIt ->
+          lift (contextualItSlotInverter slots)
+        Nothing -> hoistMaybe Nothing
     go (DeclarationExpression declaration)
       | Just (headExpr, body) <- unmodifiedDeclaration declaration =
           case body of
             DeclaredValue sourceOperand -> invertTagged headExpr sourceOperand
             DeclaredType typeExpr -> invertTagged headExpr typeExpr
-            DeclaredTypedValue _ _ -> Right Nothing
+            DeclaredTypedValue _ _ -> hoistMaybe Nothing
     go (MapSpecification sourceOperand targetOperand)
-      | not (exprReferencesCaptures captureNames targetOperand) = do
-          targetVal <- evaluateStatic targetOperand
-          fmap (`specificationSlotInverter` targetVal) <$> go sourceOperand
-      | otherwise = Right Nothing
+      | isStatic targetOperand = do
+          targetVal <- lift (evaluateStatic targetOperand)
+          (`specificationSlotInverter` targetVal) <$> go sourceOperand
+      | otherwise = hoistMaybe Nothing
     go (Coalization inner) =
-      fmap coalizationSlotInverter <$> go inner
-    go (ArgumentativeMap entries) = do
-      invs <- traverse go entries
-      case sequence invs of
-        Nothing -> Right Nothing
-        Just resolved -> Just <$> argumentativeProductSlotInverter resolved
-    go (AtlasMap entries) = invertOrdered entries
+      coalizationSlotInverter <$> go inner
+    go (ArgumentativeMap entries) =
+      traverse go entries >>= lift . argumentativeProductSlotInverter
+    go (AtlasMap entries) =
+      orderedProductSlotInverter <$> traverse go entries
     go (StringTemplate body) =
       case staticStringTemplate body of
         Just literal ->
-          Right (Just (constantSlotInverter (Strings.maybeStringValue literal)))
+          pure (constantSlotInverter (Strings.maybeStringValue literal))
         Nothing -> do
-          resolved <- traverse resolveTemplatePart (stringTemplateBodySegments body)
-          case sequence resolved >>= NonEmpty.nonEmpty of
-            Nothing -> Right Nothing
-            Just nonEmptyPieces -> do
-              compiled <- Strings.compileStringTemplate pure nonEmptyPieces
-              Just <$> stringTemplateSlotInverter compiled
+          pieces <- traverse resolveTemplatePart (stringTemplateBodySegments body)
+          nonEmptyPieces <- hoistMaybe (NonEmpty.nonEmpty pieces)
+          compiled <- lift (Strings.compileStringTemplate pure nonEmptyPieces)
+          lift (stringTemplateSlotInverter compiled)
       where
         resolveTemplatePart (TemplateLiteral lit) =
-          Right (Just (Strings.TemplateLiteralPiece (Just lit)))
-        resolveTemplatePart (TemplateInterpolation inner) =
-          fmap (\inv -> Strings.TemplateCapturePiece inv inv) <$> go inner
+          pure (Strings.TemplateLiteralPiece (Just lit))
+        resolveTemplatePart (TemplateInterpolation inner) = do
+          inv <- go inner
+          pure (Strings.TemplateCapturePiece inv inv)
     -- Temporary primitive-insertion bridge for ad-hoc super-ellipsis ranges.
     go (SuperEllipsisRange lower upper) = do
-      mLower <- go lower
-      mUpper <- go upper
-      case (mLower, mUpper) of
-        (Just invLower, Just invUpper) ->
-          let packed = orderedProductSlotInverter [invLower, invUpper]
-              rangeInv = superEllipsisRangeInverse ClippableConcreteRange BoundedSuperEllipsisRange
-          in Right (Just (composeInverseSlotInverter rangeInv packed))
-        _ -> Right Nothing
+      invLower <- go lower
+      invUpper <- go upper
+      let packed = orderedProductSlotInverter [invLower, invUpper]
+          rangeInv = superEllipsisRangeInverse ClippableConcreteRange BoundedSuperEllipsisRange
+      pure (composeInverseSlotInverter rangeInv packed)
     go (SuperEllipsisRangePlus lower) = do
-      mLower <- go lower
+      invLower <- go lower
       let rangeInv = superEllipsisRangeInverse ClippableConcreteRange PlusSuperEllipsisRange
-      pure (composeInverseSlotInverter rangeInv <$> mLower)
+      pure (composeInverseSlotInverter rangeInv invLower)
     go (SuperEllipsisRangeMinus upper) = do
-      mUpper <- go upper
+      invUpper <- go upper
       let rangeInv = superEllipsisRangeInverse ClippableConcreteRange MinusSuperEllipsisRange
-      pure (composeInverseSlotInverter rangeInv <$> mUpper)
+      pure (composeInverseSlotInverter rangeInv invUpper)
     -- Unified constant-operand numerical rules (delegated to Evaluation.Numerical).
     go (Plus inner) = go inner
     go (Minus inner) = applyNumericOp NumericalNegateOp inner
     go (Addition left right)
-      | not (exprReferencesCaptures captureNames left) =
-          applyNumericConstOp NumericalAddConstant left right
-      | not (exprReferencesCaptures captureNames right) =
-          applyNumericConstOp NumericalAddConstant right left
-      | otherwise = Right Nothing
+      | isStatic left = applyNumericConstOp NumericalAddConstant left right
+      | isStatic right = applyNumericConstOp NumericalAddConstant right left
+      | otherwise = hoistMaybe Nothing
     go (Subtraction left right)
-      | not (exprReferencesCaptures captureNames right) =
-          applyNumericConstOp NumericalSubtractConstant right left
-      | not (exprReferencesCaptures captureNames left) =
-          applyNumericConstOp NumericalSubtractFromConstant left right
-      | otherwise = Right Nothing
+      | isStatic right = applyNumericConstOp NumericalSubtractConstant right left
+      | isStatic left = applyNumericConstOp NumericalSubtractFromConstant left right
+      | otherwise = hoistMaybe Nothing
     go (Multiplication left right)
-      | not (exprReferencesCaptures captureNames left) =
-          applyNumericConstOp NumericalMultiplyConstant left right
-      | not (exprReferencesCaptures captureNames right) =
-          applyNumericConstOp NumericalMultiplyConstant right left
-      | otherwise = Right Nothing
+      | isStatic left = applyNumericConstOp NumericalMultiplyConstant left right
+      | isStatic right = applyNumericConstOp NumericalMultiplyConstant right left
+      | otherwise = hoistMaybe Nothing
     go (Exponentiation baseExpr expExpr)
-      | not (exprReferencesCaptures captureNames expExpr) = do
-          expVal <- evaluateStatic expExpr
-          case requireNaturalExponent expVal of
-            Right n -> applyNumericOp (NumericalExponentConstant n) baseExpr
-            Left _ -> Right Nothing
-      | otherwise = Right Nothing
+      | isStatic expExpr = do
+          expVal <- lift (evaluateStatic expExpr)
+          n <- hoistMaybe (either (const Nothing) Just (requireNaturalExponent expVal))
+          applyNumericOp (NumericalExponentConstant n) baseExpr
+      | otherwise = hoistMaybe Nothing
     -- Composition with a callable carrying FunctionInverseEvidence.
     go (FunctionApplication fnExpr argExpr)
-      | not (exprReferencesCaptures captureNames fnExpr) = do
-          fnVal <- evaluateStatic fnExpr
-          case interpretedFunctionInverse fnVal of
-            Just proofEither -> do
-              proof <- proofEither
-              case proof of
-                FunctionInverseProved inv ->
-                  fmap (composeInverseSlotInverter inv) <$> go argExpr
-                _ -> Right Nothing
-            Nothing -> Right Nothing
-      | otherwise = Right Nothing
+      | isStatic fnExpr = do
+          fnVal <- lift (evaluateStatic fnExpr)
+          proofEither <- hoistMaybe (interpretedFunctionInverse fnVal)
+          proof <- lift proofEither
+          case proof of
+            FunctionInverseProved inv -> composeInverseSlotInverter inv <$> go argExpr
+            _ -> hoistMaybe Nothing
+      | otherwise = hoistMaybe Nothing
     go (DeclarationBranchApplication ref captureExprs) = do
-      mInv <- resolveBranch ref
-      case mInv of
-        Nothing -> Right Nothing
-        Just inv -> do
-          invs <- traverse go captureExprs
-          case sequence invs of
-            Nothing -> Right Nothing
-            Just resolved ->
-              Right (Just (composeInverseSlotInverter inv (orderedProductSlotInverter resolved)))
-    go _ = Right Nothing
+      inv <- MaybeT (resolveBranch ref)
+      resolved <- traverse (go . branchCaptureExpression) captureExprs
+      pure (composeInverseSlotInverter inv (orderedProductSlotInverter resolved))
+    go _ = hoistMaybe Nothing
 
     applyNumericOp op innerExpr = do
-      mInner <- go innerExpr
-      case mInner of
-        Nothing -> Right Nothing
-        Just innerInv -> numericalSlotInverter (canonicalValueTextInScope captured) op innerInv
+      innerInv <- go innerExpr
+      MaybeT (liftNumericalFailure (presentValueInScope captured) (numericalSlotInverter op innerInv))
 
     applyNumericConstOp mkOp constExpr innerExpr = do
-      constVal <- evaluateStatic constExpr
+      constVal <- lift (evaluateStatic constExpr)
       applyNumericOp (mkOp constVal) innerExpr
 
 resolveBranchInverse
@@ -372,14 +363,3 @@ resolveBranchInverse activeOccurrence scope reference =
             Just evidenceEither -> Just . declarationCanonicalInverse <$> evidenceEither
   where
     resolveTarget = resolveStaticDeclarationBranch reference scope
-
-slotNameBinders :: [PreparedDependentSlot] -> [BinderName]
-slotNameBinders slots =
-  [name | slot <- slots, Just name <- [preparedDependentSlotName slot]]
-
--- | Exhaustively check whether an expression mentions any capture slot or @it@
--- from the enclosing declaration scope, delegating to the single shared
--- authority in 'DatraLanguage.Scoping.expressionReferencesScoped'.
-exprReferencesCaptures :: [BinderName] -> Expression -> Bool
-exprReferencesCaptures captureBinders =
-  expressionReferencesScoped (\refName -> any (`binderNameMatchesReference` refName) captureBinders)

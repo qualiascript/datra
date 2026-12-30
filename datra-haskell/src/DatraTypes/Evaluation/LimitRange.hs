@@ -52,8 +52,7 @@ data RangeDirectionTokens = RangeDirectionTokens
 
 integerRangeFunctionBody :: RangeDirectionTokens -> IntegerRangeKind -> InterpretedValue
 integerRangeFunctionBody tokens kind =
-  withFunctionInverse inverseProof
-    (makePrimitiveFunctionBody (IntegerRangeBody kind) applyRange)
+  makePrimitiveFunctionBody (IntegerRangeBody kind) (Just inverseProof) applyRange
   where
     applyRange argument = case extractRangeInputs argument of
       Just (origin, second) ->

@@ -324,11 +324,11 @@ testEvaluationBoundary = do
         Types.makeFlatAtlasMap
           [Types.naturalValue 0, Types.naturalValue 1]
   assert "DatraTypes rejects non-finite operands without AST interpretation"
-    (case Types.addValues Types.canonicalValueText
-        nonemptyMap (Types.naturalValue 1) of
+    (case Types.addValues nonemptyMap (Types.naturalValue 1) of
       Left
-          (Types.FunctionEvaluationFailed
-            Types.NoApplicableFunctionAlternative) -> True
+          (Types.NumericalInterpretingError
+            (Types.FunctionEvaluationFailed
+              Types.NoApplicableFunctionAlternative)) -> True
       _ -> False)
   assert "DatraTypes owns checked range construction"
     (case Types.boundedRangeValue
@@ -377,14 +377,14 @@ testExpressionBlockValue = do
     (Types.requireNonSingletonTypeAnnotation value == Left Types.SingletonTypeAnnotation)
   assertBool "the open ExpressionBlock type is not a singleton"
     (Types.requireNonSingletonTypeAnnotation blockType == Right ())
-  assertEqual "the canonical identity retains the normalized block"
-    (Types.CanonicalExpressionBlock canonical (Just []))
-    (Types.interpretedSemanticResult value)
+  assertEqual "the semantic identity retains the normalized block"
+    (Types.ExpressionBlockSemantics canonical (Just []))
+    (Types.interpretedSemantics value)
   case Types.specifyValues value (Types.makeExpressionBlockValue canonical) of
     Right specified -> assertEqual
       "equal blocks specify structurally without execution"
-      (Types.interpretedSemanticResult value)
-      (Types.interpretedSemanticResult specified)
+      (Types.interpretedSemantics value)
+      (Types.interpretedSemantics specified)
     Left failure -> fail
       ("equal expression-block specification failed: " <> show failure)
   case Types.specifyValues value blockType of
@@ -392,8 +392,8 @@ testExpressionBlockValue = do
       assertBool "specifying a block against ExpressionBlock preserves the block value"
         (isJust (Types.interpretedExpressionBlock specified))
       assertEqual "specifying a block against ExpressionBlock returns the source block"
-        (Types.interpretedSemanticResult value)
-        (Types.interpretedSemanticResult specified)
+        (Types.interpretedSemantics value)
+        (Types.interpretedSemantics specified)
     Left failure -> fail
       ("expression-block type specification failed: " <> show failure)
   let a Types.:& b Types.:& c Types.:& _ =
@@ -466,25 +466,21 @@ testDependentDeclarationBranchValue = do
             Types.ExpressionBlockDeclarationHook)
           schema)
   assertEqual "an interpreted branch is semantically transparent"
-    (Types.interpretedSemanticResult payload)
-    (Types.interpretedSemanticResult interpreted)
-  case Types.dependentDeclarationBranchApplication interpreted of
-    Just (Types.ApplyInterpretedDeclarationBranch selected) ->
-      assertEqual "application removes only the interpreted branch envelope"
-        (Types.interpretedSemanticResult payload)
-        (Types.interpretedSemanticResult selected)
-    _ -> fail "interpreted branch did not project ordinary application"
-  case Types.dependentDeclarationBranchApplication
+    (Types.interpretedSemantics payload)
+    (Types.interpretedSemantics interpreted)
+  assertBool "an interpreted branch carries no native declaration hook"
+    (isNothing (Types.interpretedNativeDeclarationHook interpreted))
+  case Types.interpretedNativeDeclarationHook
       (native Types.rangeTypeValue) of
-    Just (Types.InvokeNativeDeclarationBranch captures hook) -> do
+    Just (captures, hook) -> do
       assertEqual "native application retains prepared captures" 1
         (length captures)
       assertEqual "native application retains its structural hook"
         Types.ExpressionBlockDeclarationHook hook
-    _ -> fail "native branch did not project native application"
+    Nothing -> fail "native branch did not project native declaration hook"
   assertBool "native semantic identity includes capture schemas"
-    (Types.interpretedSemanticResult (native Types.rangeTypeValue)
-      /= Types.interpretedSemanticResult (native Types.valuedRangeTypeValue))
+    (Types.interpretedSemantics (native Types.rangeTypeValue)
+      /= Types.interpretedSemantics (native Types.valuedRangeTypeValue))
   assertBool "native branches do not acquire an empty-map length"
     (case Types.mapLengthValue (native Types.rangeTypeValue) of
       Left (Types.MapLengthFailed Types.IndeterminateMapLength) -> True
@@ -791,8 +787,8 @@ testOpaqueIdentifierRules = do
       bindingFor lang = Types.requiredNamedSlotBinding (Types.makeBinderName lang)
       blockFor name = Types.makeClosedExpressionBlock
         (Types.makeExpressionBlock [] [] (TestSyntax.asciiString name)) [] []
-      nameFor suffixLang val = case Types.interpretedSemanticResult val of
-        Types.CanonicalExplicit _ witness | witness == finiteOrdinal 1 -> Right (Just (bindingFor suffixLang))
+      nameFor suffixLang val = case Types.interpretedSemantics val of
+        Types.ExplicitSemantics _ witness | witness == finiteOrdinal 1 -> Right (Just (bindingFor suffixLang))
         _ -> Right (Just (bindingFor sharedLang))
       left = Types.makeDependentDeclarationValue
         (Types.dependentHeadRule (blockFor "left") (Just (bindingFor leftImage)) (nameFor leftLang))
@@ -915,15 +911,16 @@ testArgumentSchemas = do
   completed <- expectRight "complete skipped default"
     (Types.argumentSchemaValuesComplete positionalSchema skipped)
   assert "a skip consumes its slot and retains that slot's default"
-    (Types.interpretedCanonicalResult completed
-      == Types.interpretedCanonicalResult
+    (Types.interpretedSemantics completed
+      == Types.interpretedSemantics
           (Types.makeFlatAtlasMap [defaultBase, exponentValue]))
   (_, bindings) <- expectRight "bind skipped positional arguments"
     (Types.overloadArgumentSchemaComplete positionalSchema skipped)
   assert "optional positional parameters still produce body bindings"
-    (map (\b -> (Types.binderNameDiagnosticLabel (Types.matchedBindingName b), Types.interpretedCanonicalResult (Types.matchedBindingValue b))) bindings
-      == [ ("base", Types.interpretedCanonicalResult defaultBase)
-         , ("exponent", Types.interpretedCanonicalResult exponentValue)
+    (map (\(name, val) -> (Types.binderNameDiagnosticLabel name, Types.interpretedSemantics val))
+        (Types.matchedNamedBindings bindings)
+      == [ ("base", Types.interpretedSemantics defaultBase)
+         , ("exponent", Types.interpretedSemantics exponentValue)
          ])
 
   let requiredSchema = Types.orderedArgumentSchema
@@ -947,10 +944,10 @@ testArgumentSchemas = do
   (_, reorderedBindings) <- expectRight "uniquely reorder arguments"
     (Types.overloadArgumentSchemaComplete reorderSchema reordered)
   assert "an argumentative map uses its sole type-correct reordering"
-    (map (\b -> (Types.binderNameDiagnosticLabel (Types.matchedBindingName b), Types.interpretedCanonicalResult (Types.matchedBindingValue b)))
-        reorderedBindings
-      == [ ("x", Types.interpretedCanonicalResult (Types.naturalValue 7))
-         , ("label", Types.interpretedCanonicalResult text)
+    (map (\(name, val) -> (Types.binderNameDiagnosticLabel name, Types.interpretedSemantics val))
+        (Types.matchedNamedBindings reorderedBindings)
+      == [ ("x", Types.interpretedSemantics (Types.naturalValue 7))
+         , ("label", Types.interpretedSemantics text)
          ])
 
 expectRight :: Show error => String -> Either error value -> IO value
@@ -974,8 +971,8 @@ propArgumentSchemaSkipDefault = H.property $ do
       supplied = Types.makeFlatAtlasMap [Types.skipValue, expectedSupplied]
   completed <- H.evalEither
     (Types.argumentSchemaValuesComplete schema supplied)
-  Types.interpretedCanonicalResult completed H.===
-    Types.interpretedCanonicalResult
+  Types.interpretedSemantics completed H.===
+    Types.interpretedSemantics
       (Types.makeFlatAtlasMap [expectedDefault, expectedSupplied])
 
 propOrdinalSequenceAppend :: H.Property
@@ -2632,14 +2629,14 @@ testNumericalSemanticsAgreement = do
         Numeric.multiplicationOperator ellipsis ellipsis
           (\value -> value `seq` (2 :: Natural))
       evaluatedProduct =
-        Types.interpretedCanonicalResult
+        Types.interpretedSemantics
           <$> Types.ordinalProductValues
                 (Types.formulationValue Types.naturalFormulationLevel)
                 (Types.formulationValue Types.naturalFormulationLevel)
   assert "typed and ordinal formulation multiplication share level policy"
     ( typedProductLevel == Just 2
       && evaluatedProduct
-        == Right (Types.CanonicalExplicit (Types.formulationLevelFromNatural 3) (ordinal [1, 0, 0]))
+        == Right (Types.ExplicitSemantics (Types.formulationLevelFromNatural 3) (ordinal [1, 0, 0]))
     )
   case DatraNatural.ellipsisNatural 3 $ \three ->
       Numeric.exponentiationOperator
@@ -2647,23 +2644,23 @@ testNumericalSemanticsAgreement = do
     Just (Just typedPowerLevel) ->
       assert "typed and ordinal formulation exponentiation share level policy"
         ( typedPowerLevel == 3
-          && (Types.interpretedCanonicalResult
+          && (Types.interpretedSemantics
             <$> Types.ordinalExponentValues
                   (Types.formulationValue Types.naturalFormulationLevel)
                   (Types.naturalValue 3))
             == Right
-              (Types.CanonicalExplicit (Types.formulationLevelFromNatural 4) (ordinal [1, 0, 0, 0]))
+              (Types.ExplicitSemantics (Types.formulationLevelFromNatural 4) (ordinal [1, 0, 0, 0]))
         )
     _ -> fail "typed formulation exponentiation setup was rejected"
   case DatraNatural.ellipsisNatural 2 $ \two ->
       Numeric.additionOperator ellipsis two superEllipsisValueOrdinal of
     Just (Just typedSum) ->
       assert "typed and evaluated addition share ordinal policy"
-        ((Types.interpretedCanonicalResult
+        ((Types.interpretedSemantics
           <$> Types.ordinalSumValues
                 (Types.formulationValue Types.naturalFormulationLevel)
                 (Types.naturalValue 2))
-          == Right (Types.CanonicalExplicit (Types.formulationLevelFromNatural 2) typedSum))
+          == Right (Types.ExplicitSemantics (Types.formulationLevelFromNatural 2) typedSum))
     _ -> fail "typed addition setup was rejected"
 
 testTypingAbstractions :: IO ()

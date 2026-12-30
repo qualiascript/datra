@@ -3,11 +3,10 @@ module Datra.Interpreter.ScopeTests (scopeTests) where
 import Datra.TestSupport
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import Control.Monad (forM_)
-import Data.List.NonEmpty (NonEmpty (..))
+import Data.Set qualified as Set
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, omega)
 import DatraTypes
   ( ScopeActivation
-  , DynamicScopeLabel (..)
   , Decision (..)
   , DeclarationNameEvidence (..)
   , DeclarationSourceWitness (..)
@@ -16,8 +15,8 @@ import DatraTypes
   , FunctionFailure (NoApplicableFunctionAlternative)
   , ModuleEvaluationFailure (ModuleRequiresIdentifierBinderFederation)
   , NameOverlap (..)
-  , ScopeProtection (..)
-  , ScopeProtectionPolicy (..)
+  , scopeProtectionOccurrences
+  , protectWithOccurrence
   , InterpretedValue
   , InterpretingError
       ( AmbiguousStrictImport
@@ -47,7 +46,7 @@ import DatraTypes
   , interpretedMap
   , interpretedMapFinalOrderType
   , interpretedMapValueAtChecked
-  , interpretedSemanticResult
+  , interpretedSemantics
   , interpretedScopeProtection
   , interpretedInteger
   , isEmptyMap
@@ -88,7 +87,8 @@ import DatraTypes.Module
   )
 import DatraTypes.Module.Source (ModuleSource (..))
 import DatraLanguage.AST
-  ( DeclarationBranchProvider (EnclosingProvider)
+  ( BranchCapture (..)
+  , DeclarationBranchProvider (EnclosingProvider)
   , DeclarationBranchReference (..)
   , DeclarationModifier (..)
   , DependentDeclaration
@@ -116,7 +116,6 @@ import Datra.TestSyntax
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt, ContextualThis)
-  , contextualSurfaceDeclaration
   )
 import DatraLanguage.DependentDeclaration
   ( BlockAdmission (InvalidBlockEntryModifiers)
@@ -139,7 +138,7 @@ import Evaluation.Expression
   )
 import Evaluation.Syntax (syntaxEvaluator)
 import Evaluation.Module (installPreparedModules, prepareModule)
-import Interpreting.Source (rewriteDatraSourceInScope)
+import Interpreting.Source (parseDatraSourceLocatedInScope)
 import ModuleInputs (loadRequestedModules)
 import Parsing (parseDatraRawLocatedWithSourceName)
 import Runtime (evaluateLocatedInScope)
@@ -160,9 +159,12 @@ import DatraTypes.Scope
   , declarationGroupMembers
   , scopedDeclarationOccurrence
   )
-import DatraTypes.Scope.Internal (DeclarationGroup (UncheckedDeclarations))
+import DatraTypes.Scope.Internal
+  ( DeclarationGroup (UncheckedDeclarations)
+  , DeclarationOccurrence (DeclarationOccurrence)
+  , DynamicScopeLabel (DynamicScopeLabel)
+  )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
-import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
@@ -742,8 +744,7 @@ modulePreparationTests = testGroup "module preparation"
           shadowed = extendDependentDeclarations
             [evaluatedDependentDeclaration "First" (naturalValue 99)] imported
       expression <- either (fail . show) pure
-        (parseDatraRawLocatedWithSourceName origin "Second.member"
-          >>= rewriteDatraSourceInScope shadowed)
+        (parseDatraSourceLocatedInScope shadowed origin "Second.member")
       assertEqual "the later module sees the earlier provider"
         (Right "member") (renderInterpretedValue <$>
           evaluateLocatedInScope shadowed expression)
@@ -841,6 +842,7 @@ declarationAdmissionTests = testGroup "block name admission"
       let first = template (identifier "range_0_4")
           second = template (identifier "range_8_12")
           key = "item 2"
+      keyNonEmpty <- either (fail . show) pure (Strings.validateNonEmptyDatraString key)
       thisVal <- either (fail . show) pure
         (executeScopeLayersIn scope [[first, second]] (identifier "this"))
       group <- maybe (assertFailure "the completed block did not retain its admitted declarations" >> fail "unreachable") pure
@@ -851,10 +853,10 @@ declarationAdmissionTests = testGroup "block name admission"
                 | scopedDeclarationOccurrence scoped == scopedDeclarationOccurrence owner
                 , Just evidence <- admitted = declarationNameSelector evidence key
                 | otherwise = Left (UnknownIdentifier "unexpected_membership_probe")
-          selected <- either (fail . show) pure (selectDeclarationMemberInGroup observe key group)
+          selected <- either (fail . show) pure (selectDeclarationMemberInGroup observe keyNonEmpty group)
           assertEqual "the retained inverse recovers the ordered witness"
             (Just [Just 2]) (fmap (map interpretedInteger . sourceWitnessValues . snd) selected)
-          case selectDeclarationMemberInGroup observe key
+          case selectDeclarationMemberInGroup observe keyNonEmpty
               (UncheckedDeclarations (declarationGroupMembers group)) of
             Left failure -> assertEqual "an unchecked group carries no inverse"
               (UnknownIdentifier "unexpected_membership_probe") failure
@@ -953,7 +955,7 @@ declarationAdmissionTests = testGroup "block name admission"
         DeclarationBranchApplication reference [yielded] -> do
           let duplicateBlock = DeclarationBranchApplication
                 (reference { declarationReferenceBranch = zeroSlot })
-                [AtlasMap (map DeclarationExpression [literal, literal]), yielded]
+                [BlockBranchCapture (AtlasMap (map DeclarationExpression [literal, literal])), yielded]
           decoded <- either (fail . show) pure
             (parseDatraAstLocatedWithSourceName resource (renderExpression duplicateBlock))
           assertOverlap (Just "item 2")
@@ -1037,7 +1039,8 @@ declarationAdmissionTests = testGroup "block name admission"
                 | scopedDeclarationOccurrence scoped == scopedDeclarationOccurrence firstDecl
                 , Just evidence <- admitted = declarationNameSelector evidence key
                 | otherwise = Left (UnknownIdentifier "unexpected_sibling_probe")
-          selected <- either (fail . show) pure (selectDeclarationMemberInGroup observe key group)
+          keyNonEmpty <- either (fail . show) pure (Strings.validateNonEmptyDatraString key)
+          selected <- either (fail . show) pure (selectDeclarationMemberInGroup observe keyNonEmpty group)
           assertEqual "skeleton skips broken rule and stops probing admitted non-rules after match"
             (Just [Just 2]) (fmap (map interpretedInteger . sourceWitnessValues . snd) selected)
         _ -> assertFailure "expected admitted declarations group with rule and two ordinary declarations"
@@ -1285,9 +1288,6 @@ partBStandaloneTests = testGroup "unified declaration scopes"
         (identifier "this")
         (identifier "inner"))
       30
-  , testCase "the public contextual declaration is unmarked" $
-      assertEqual "contextual surface binding carries no modifiers" []
-        (dependentDeclarationModifierApplications (contextualSurfaceDeclaration ContextualThis))
   , closedScopeIntegerCase
       "a user declaration can shadow public this"
       [[ binding [] "this" (natural 99)
@@ -1483,8 +1483,8 @@ scopeProtectionTests =
     , testCase "an active ancestor label authorizes observation" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
-            label = currentScopeLabel child
-            protected = protectGenericExistential label (naturalValue 3)
+            occ = DeclarationOccurrence (currentScopeLabel child) zeroSlot
+            protected = protectWithOccurrence occ (naturalValue 3)
         case authorizeProtectedValue child protected of
           Left inaccessible ->
             assertEqual "authorized value became inaccessible"
@@ -1495,41 +1495,42 @@ scopeProtectionTests =
     , testCase "an expired label produces Never without running the operation" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
-            label = currentScopeLabel child
-            protected = protectGenericExistential label (naturalValue 3)
+            occ = DeclarationOccurrence (currentScopeLabel child) zeroSlot
+            protected = protectWithOccurrence occ (naturalValue 3)
             result = runProtectedOperation root [protected]
               (\_ -> error "inaccessible operation was evaluated")
         case result of
           Left failure -> assertBool (show failure) False
           Right value -> assertEqual "inaccessible observation"
-            (interpretedSemanticResult neverValue)
-            (interpretedSemanticResult value)
-    , testCase "derived results retain normalized policy metadata" $ do
+            (interpretedSemantics neverValue)
+            (interpretedSemantics value)
+    , testCase "derived results retain originating declaration occurrences without clobbering" $ do
         let root = initialScopeActivation
-            child = testChildActivation zeroSlot root
-            label = currentScopeLabel child
-            protected = protectGenericExistential label (naturalValue 3)
+            parent = testChildActivation zeroSlot root
+            child = testChildActivation zeroSlot parent
+            parentOcc = DeclarationOccurrence (currentScopeLabel parent) zeroSlot
+            protected = protectWithOccurrence parentOcc (naturalValue 3)
             result = runProtectedOperation child [protected]
               (const (Right (naturalValue 4)))
         case result of
           Left failure -> assertBool (show failure) False
-          Right value ->
-            case interpretedScopeProtection value of
-              Nothing -> assertBool "missing protection" False
-              Just protection -> do
-                assertEqual "derived label"
-                  label (scopeProtectionLabel protection)
-                assertEqual "derived policies"
-                  [GenericExistentialProtection]
-                  (case scopeProtectionPolicies protection of
-                    first :| remaining -> first : remaining)
+          Right value -> do
+            assertEqual "derived value preserves outer parent occurrence instead of child activation"
+              (Just (Set.singleton parentOcc))
+              (scopeProtectionOccurrences <$> interpretedScopeProtection value)
+            assertEqual "returning derived value from child to parent survives"
+              (interpretedSemantics (naturalValue 4))
+              (interpretedSemantics (handoffProtectedValue child parent value))
+            assertEqual "returning derived value out of parent collapses to Never"
+              (interpretedSemantics neverValue)
+              (interpretedSemantics (handoffProtectedValue parent root value))
     , testCase "eligible result contracts remove protection after validation" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
-            protected = protectGenericExistential
-              (currentScopeLabel child) (naturalValue 3)
+            occ = DeclarationOccurrence (currentScopeLabel child) zeroSlot
+            protected = protectWithOccurrence occ (naturalValue 3)
             result = runProtectedOperationWithContract child
-              (\_ _ -> DecisionProved ())
+              (const (DecisionProved ()))
               (\actual _ -> Right actual)
               [protected]
               (\_ -> Right (naturalValue 4, Just (naturalValue 4)))
@@ -1542,10 +1543,10 @@ scopeProtectionTests =
     , testCase "undecidable result contracts conservatively retain protection" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
-            protected = protectGenericExistential
-              (currentScopeLabel child) (naturalValue 3)
+            occ = DeclarationOccurrence (currentScopeLabel child) zeroSlot
+            protected = protectWithOccurrence occ (naturalValue 3)
             result = runProtectedOperationWithContract child
-              (\_ _ -> DecisionUndecidable)
+              (const DecisionUndecidable)
               (\_ -> error "undecidable contract was validated")
               [protected]
               (\_ -> Right (naturalValue 4, Just (naturalValue 4)))
@@ -1577,14 +1578,13 @@ scopeProtectionTests =
               (\_ -> error "finite lazy map contract must not force members")
             lazyInfinite = makeLazyMapValue omega
               (\_ -> error "infinite lazy map contract must not force members")
+            rootOcc = DeclarationOccurrence (currentScopeLabel initialScopeActivation) zeroSlot
             protectedChild = makeFlatAtlasMap
               [ naturalValue 0
-              , protectGenericExistential
-                  (currentScopeLabel initialScopeActivation) (naturalValue 1)
+              , protectWithOccurrence rootOcc (naturalValue 1)
               ]
             unwrapped = withoutScopeProtection
-              (protectGenericExistential
-                (currentScopeLabel initialScopeActivation) (naturalValue 3))
+              (protectWithOccurrence rootOcc (naturalValue 3))
         assertEqual "arbitrarily deep finite closed map"
           (DecisionProved ())
           (decideClosedPublicResultContract deeplyNested)
@@ -1600,28 +1600,25 @@ scopeProtectionTests =
         assertEqual "stripping outer protection restores intrinsic contract"
           (DecisionProved ())
           (decideClosedPublicResultContract unwrapped)
-    , testCase "handoff preserves an ancestor-protected wrapper" $ do
+    , testCase "handoff preserves ancestor-origin values and rejects combined child-origin escape" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
-            protected = protectGenericExistential
-              (currentScopeLabel root) (naturalValue 3)
-            handed = handoffProtectedValue child root
-              (const PreserveScopeProtection) protected
-        assertEqual "preserved protection"
-          (interpretedScopeProtection protected)
-          (interpretedScopeProtection handed)
-    , testCase "handoff transfers protection to the receiver" $ do
-        let root = initialScopeActivation
-            child = testChildActivation zeroSlot root
-            protected = protectGenericExistential
-              (currentScopeLabel child) (naturalValue 3)
-            handed = handoffProtectedValue child root
-              (const TransferScopeProtection) protected
-        case interpretedScopeProtection handed of
-          Nothing -> assertBool "missing transferred protection" False
-          Just protection -> assertEqual "receiver label"
-            (currentScopeLabel root)
-            (scopeProtectionLabel protection)
+            rootOcc = DeclarationOccurrence (currentScopeLabel root) zeroSlot
+            childOcc = DeclarationOccurrence (currentScopeLabel child) zeroSlot
+            rootProtected = protectWithOccurrence rootOcc (naturalValue 3)
+            childProtected = protectWithOccurrence childOcc (naturalValue 4)
+            combined = runProtected2 child rootProtected childProtected
+              (\l r -> Right (makeFlatAtlasMap [l, r]))
+        assertEqual "preserved ancestor-origin protection"
+          (interpretedScopeProtection rootProtected)
+          (interpretedScopeProtection (handoffProtectedValue child root rootProtected))
+        combinedVal <- either (fail . show) pure combined
+        assertEqual "combined protection tracks both occurrences"
+          (Just (Set.fromList [rootOcc, childOcc]))
+          (scopeProtectionOccurrences <$> interpretedScopeProtection combinedVal)
+        assertEqual "combined value with child origin collapses to Never on exit to root"
+          (interpretedSemantics neverValue)
+          (interpretedSemantics (handoffProtectedValue child root combinedVal))
     ]
 
 singletonTypeAnnotationTests :: TestTree
@@ -1806,7 +1803,7 @@ pr2bRegressionTests =
           (isNothingValue fnEmpty)
         case evaluateExpressionInScope scope (FunctionApplication reqNamedFn (natural 3)) of
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
-          other -> assertFailure ("required named parameter must reject bare 3, got: " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("required named parameter must reject bare 3, got: " <> show (fmap interpretedSemantics other))
         maybeHead <- either (fail . show) pure
           (evaluateExpressionInScope scope (MaybeThen (AtlasMap [natural 7, natural 8]) (MapAccess (ref "it") (natural 0))))
         assertEqual "!? binds unwrapped it so it[0] yields Just 7"
@@ -1976,7 +1973,7 @@ pr2bRegressionTests =
           ] $ \(label, decl) ->
             case executeExpressionInScope scope (hostDoExpression [decl] (natural 0)) of
               Left OperationHasNoEffect -> pure ()
-              other -> assertFailure (label <> ": expected OperationHasNoEffect, got " <> show (fmap interpretedSemanticResult other))
+              other -> assertFailure (label <> ": expected OperationHasNoEffect, got " <> show (fmap interpretedSemantics other))
         -- Invalid modifier order: def let a : Nat := 5 (stored innermost-to-outermost as [let, def])
         assertEqual "def let a : Nat := 5 reports InvalidBlockEntryModifiers"
           (InvalidBlockEntryModifiers [DeclarationDef, DeclarationLet] [DeclarationLet, DeclarationDef])
@@ -1985,17 +1982,17 @@ pr2bRegressionTests =
         case executeExpressionInScope scope
             (hostDoExpression [addDeclarationModifier DeclarationDef (declareTypedValue headA (ref "Nat") (Minus (natural 1)))] (ref "a")) of
           Left (AtlasMapFederationOperationRefuted _) -> pure ()
-          other -> assertFailure ("def a : Nat := -1: expected subfederation refutation, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def a : Nat := -1: expected subfederation refutation, got " <> show (fmap interpretedSemantics other))
         -- Singleton annotation: def a : From00 := 0
         case executeExpressionInScope scope
             (hostDoExpression [addDeclarationModifier DeclarationDef (declareTypedValue headA (ref "From00") (natural 0))] (ref "a")) of
           Left SingletonTypeAnnotation -> pure ()
-          other -> assertFailure ("def a : From00 := 0: expected SingletonTypeAnnotation, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def a : From00 := 0: expected SingletonTypeAnnotation, got " <> show (fmap interpretedSemantics other))
         -- Modified declarations in expression position fail with OperationHasNoEffect
         forM_ [DeclarationDef, DeclarationLet, DeclarationRule] $ \m ->
           case evaluateExpressionInScope scope (DeclarationExpression (addDeclarationModifier m (declareValue headA (natural 5)))) of
             Left OperationHasNoEffect -> pure ()
-            other -> assertFailure (show m <> " in expression position: expected OperationHasNoEffect, got " <> show (fmap interpretedSemanticResult other))
+            other -> assertFailure (show m <> " in expression position: expected OperationHasNoEffect, got " <> show (fmap interpretedSemantics other))
 
     , testCase "uniform subtype-based shadowing and lazy annotation-only demand" $ do
         natType <- either (fail . show) pure naturalTypeValue
@@ -2021,7 +2018,7 @@ pr2bRegressionTests =
         assertEqual "def x : Int := 1 shadowed by x := 2" (Just 2) (interpretedInteger okInt)
         case nestedBlock [defTyped "x" (ref "Nat") (natural 1)] [declareValue (headOf "x") (Minus (natural 1))] (ref "x") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def x : Nat := 1 shadowed by x := -1: expected InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def x : Nat := 1 shadowed by x := -1: expected InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Unannotated def T := Int -> T := Nat / T := 5 succeed; def locked := 1 -> 1 succeeds, 2 fails
         _ <- either (fail . show) pure
           (nestedBlock [defPlain "T" (ref "Int")] [declareValue (headOf "T") (ref "Nat")] (ref "T"))
@@ -2033,7 +2030,7 @@ pr2bRegressionTests =
         assertEqual "def locked := 1 shadowed by locked := 1" (Just 1) (interpretedInteger okLocked)
         case nestedBlock [defPlain "locked" (natural 1)] [declareValue (headOf "locked") (natural 2)] (ref "locked") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def locked := 1 shadowed by locked := 2: expected InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def locked := 1 shadowed by locked := 2: expected InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Lazy annotation-only demand: def x : Nat := broken_undef shadowed by x := 2 does NOT force broken_undef
         lazyRes <- either (fail . show) pure
           (nestedBlock [defTyped "x" (ref "Nat") (ref "broken_undef")] [declareValue (headOf "x") (natural 2)] (ref "x"))
@@ -2055,11 +2052,11 @@ pr2bRegressionTests =
           (Just 2) (interpretedInteger paramOk)
         case nestedBlock [paramDef] [declareValue (headOf "slot_3") (Minus (natural 1))] (ref "slot_3") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("parameterized def shadowed by slot_3 := -1: expected InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("parameterized def shadowed by slot_3 := -1: expected InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Nested def chain soundness: cannot widen Nat to Int, and inner narrowing Nat blocks -5
         case nestedBlock [defTyped "x" (ref "Nat") (natural 1)] [defTyped "x" (ref "Int") (natural 2)] (ref "x") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def x : Nat := 1 shadowed by def x : Int := 2 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def x : Nat := 1 shadowed by def x : Int := 2 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         let threeLevel = executeExpressionInScope scope
               (hostDoExpression [defTyped "x" (ref "Int") (natural 1)]
                 (hostDoExpression [defTyped "x" (ref "Nat") (natural 2)]
@@ -2068,14 +2065,14 @@ pr2bRegressionTests =
               >>= \b2 -> maybe (Left OperationHasNoEffect) (executeExpressionBlock scope) (interpretedExpressionBlock b2)
         case threeLevel of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("nested def Int -> def Nat -> x := -5 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("nested def Int -> def Nat -> x := -5 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Unannotated non-singleton def rejects wider / outside values
         case nestedBlock [defPlain "T" (ref "Nat")] [declareValue (headOf "T") (ref "Int")] (ref "T") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def T := Nat shadowed by T := Int must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def T := Nat shadowed by T := Int must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         case nestedBlock [defPlain "T" (ref "Nat")] [declareValue (headOf "T") (Minus (natural 1))] (ref "T") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def T := Nat shadowed by T := -1 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def T := Nat shadowed by T := -1 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Range narrowing and boundary enforcement
         r05 <- either (fail . show) pure (valuedNaturalRangeValue 0 5)
         r010 <- either (fail . show) pure (valuedNaturalRangeValue 0 10)
@@ -2100,10 +2097,10 @@ pr2bRegressionTests =
           (nestedIn rangeScope [defTyped "r" (ref "R010") (natural 5)] [declareValue (headOf "r") (ref "R05")] (ref "r"))
         case nestedIn rangeScope [defTyped "r" (ref "R010") (natural 5)] [declareValue (headOf "r") (natural 11)] (ref "r") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def r : R010 shadowed by r := 11 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def r : R010 shadowed by r := 11 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         case nestedIn rangeScope [defTyped "r" (ref "R010") (natural 5)] [declareValue (headOf "r") (ref "R012")] (ref "r") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def r : R010 shadowed by r := R012 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def r : R010 shadowed by r := R012 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Optional value (Int?) subtyping in def: () and Just 3 succeed, bare 3 fails
         _ <- either (fail . show) pure
           (nestedIn rangeScope [defTyped "opt" (OptionalType (ref "Int")) (AtlasMap [])] [declareValue (headOf "opt") (AtlasMap [])] (ref "opt"))
@@ -2111,14 +2108,14 @@ pr2bRegressionTests =
           (nestedIn rangeScope [defTyped "opt" (OptionalType (ref "Int")) (AtlasMap [])] [declareValue (headOf "opt") (ref "just_3")] (ref "opt"))
         case nestedIn rangeScope [defTyped "opt" (OptionalType (ref "Int")) (AtlasMap [])] [declareValue (headOf "opt") (natural 3)] (ref "opt") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def opt : Int? shadowed by bare 3 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def opt : Int? shadowed by bare 3 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Inner rule shadowing an enclosing def enforces the same subtype check
         ruleOk <- either (fail . show) pure
           (nestedBlock [defTyped "x" (ref "Nat") (natural 1)] [addDeclarationModifier DeclarationRule (declareValue (headOf "x") (natural 2))] (ref "x"))
         assertEqual "def x : Nat := 1 shadowed by rule x := 2" (Just 2) (interpretedInteger ruleOk)
         case nestedBlock [defTyped "x" (ref "Nat") (natural 1)] [addDeclarationModifier DeclarationRule (declareValue (headOf "x") (Minus (natural 1)))] (ref "x") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def x : Nat := 1 shadowed by rule x := -1 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def x : Nat := 1 shadowed by rule x := -1 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Dependent parameterized def $"pick_%(i : Nat)" : (0 | i) := 0 -> pick_3 := 3 succeeds, pick_3 := 2 fails
         let depParamDef = addDeclarationModifier DeclarationDef
               (declareTypedValue
@@ -2135,7 +2132,7 @@ pr2bRegressionTests =
           (Just 3) (interpretedInteger depParamOk)
         case nestedBlock [depParamDef] [declareValue (headOf "pick_3") (natural 2)] (ref "pick_3") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("dependent parameterized def pick_%(i : Nat) : (0 | i) shadowed by pick_3 := 2 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("dependent parameterized def pick_%(i : Nat) : (0 | i) shadowed by pick_3 := 2 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- StrictImport (`with`) shadowing an enclosing def enforces the same subtype check
         okMod <- either (fail . show) pure
           (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "def-sub-ok")
@@ -2156,7 +2153,7 @@ pr2bRegressionTests =
         assertEqual "with OkMod (x := 4) satisfies enclosing def x : Nat" (Just 4) (interpretedInteger withOkVal)
         case withInner "BadMod" of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("with BadMod (x := -4) under def x : Nat must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("with BadMod (x := -4) under def x : Nat must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Positive control: non-def outer binding remains freely shadowable
         freeShadow <- either (fail . show) pure
           (nestedBlock [declareValue (headOf "x") (natural 1)] [declareValue (headOf "x") (Minus (natural 5))] (ref "x"))
@@ -2233,11 +2230,9 @@ multiScopeExpressionBlockTests stdScope =
           (Just 42) (interpretedInteger fnResult)
     ]
   where
-    parseAndRewrite scope src = do
-      raw <- either (assertFailure . show) pure
-        (parseDatraRawLocatedWithSourceName "pre2-test" src)
+    parseAndRewrite scope src =
       locatedValue <$> either (assertFailure . show) pure
-        (rewriteDatraSourceInScope scope raw)
+        (parseDatraSourceLocatedInScope scope "pre2-test" src)
     evalSourceBlock scope src = do
       expr <- parseAndRewrite scope src
       either (assertFailure . show) pure (executeExpressionInScope scope expr)

@@ -53,15 +53,15 @@ decideValueSubfederation source target
   | Just sourceIdLang <- identifierExpressionLang source
   , Just targetIdLang <- identifierExpressionLang target =
       nonEmptyLangIsSubset sourceIdLang targetIdLang
-  | Just sourceDependent <- dependentSumView source
-  , Just targetDependent <- dependentSumView target
-  , ListDependentSum sourceElement <- evaluatedDependentSumStructure sourceDependent
-  , ListDependentSum targetElement <- evaluatedDependentSumStructure targetDependent =
+  | Just sourceDependent <- collectionDependentSumView source
+  , Just targetDependent <- collectionDependentSumView target
+  , ListDependentSum sourceElement <- collectionKind sourceDependent
+  , ListDependentSum targetElement <- collectionKind targetDependent =
       decideValueSubfederation sourceElement targetElement
-  | Just sourceDependent <- dependentSumView source
-  , Just targetDependent <- dependentSumView target
-  , StreamDependentSum sourceElement <- evaluatedDependentSumStructure sourceDependent
-  , StreamDependentSum targetElement <- evaluatedDependentSumStructure targetDependent =
+  | Just sourceDependent <- collectionDependentSumView source
+  , Just targetDependent <- collectionDependentSumView target
+  , StreamDependentSum sourceElement <- collectionKind sourceDependent
+  , StreamDependentSum targetElement <- collectionKind targetDependent =
       decideValueSubfederation sourceElement targetElement
   | Just spec <- interpretedSpecification source =
       decideValueSubfederation (valueSpecificationTarget spec) target
@@ -83,7 +83,7 @@ decideValueSubfederation source target
           , decideValueSubfederation (evaluatedEitherRight alternatives) target
           ])
   | Just dependent <- dependentSumView target =
-      case evaluatedDependentSumSpecify dependent source of
+      case dependentSumSpecify dependent source of
         Right _ -> DecisionProved ()
         Left (AtlasMapFederationOperationUndecidable _) -> DecisionUndecidable
         Left _ -> DecisionRefuted

@@ -12,10 +12,11 @@ module Evaluation.Optional
   , isSpecifiedNothing
   ) where
 
+import Evaluation.Construction (makeNothing)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error (InterpretingError)
-import Evaluation.Construction (makeNothing)
-import Evaluation.Value
+import Evaluation.Value.Optional
+import Evaluation.Value.Types (InterpretedValue)
 
 -- | A @Maybe@ federation is definitionally @Nothing | Just T@
 -- (with @Just Never === Never@, so @Never? === Nothing@).

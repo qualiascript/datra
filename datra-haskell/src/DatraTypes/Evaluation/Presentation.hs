@@ -1,10 +1,18 @@
 -- | Sole canonical presentation engine in @datra-haskell@.
 -- Owns witness precedence, structural intrinsic presentation, and unary negation.
--- Scope recovery and algebraic negation plug in via 'presentValueWith'.
+-- Core queries return 'PresentationOutcome'; only 'requireCanonicalValueText' /
+-- 'canonicalValueText' project 'PresentationUnavailable' into
+-- 'TemporaryCanonicalPresentationUnavailable' at the outer rendering boundary.
 module Evaluation.Presentation
-  ( presentValueWith
+  ( ValuePresentation (..)
+  , PresentationOutcome (..)
+  , foldPresentationOutcome
+  , presentValueWith
   , selectValuePresentation
+  , presentationValue
   , renderValuePresentation
+  , renderPresentationOutcome
+  , requireCanonicalValueText
   , canonicalValueText
   ) where
 
@@ -14,12 +22,29 @@ import DatraLanguage.AST
   , SimpleIdentifierString (..)
   )
 import DatraLanguage.AST.Source (renderSourceExpression)
+import DatraLanguage.SlotIndex (atSlot)
 import DatraOrdinal (naturalAtOrdinal)
-import DatraTypes.Strings.Internal.Text (nonEmptyStringToText)
+import DatraTypes.Strings.Internal.Codec (constantStringValue)
+import DatraTypes.Strings.Internal.Template (renderCompiledTemplate)
+import DatraTypes.Strings.Internal.Text (nonEmptyFromText, nonEmptyStringToText)
 import DatraTypes.Strings.Value (stringToSourceLiteral)
-import Evaluation.Error (InterpretingError (TemporaryCanonicalPresentationUnavailable))
+import Evaluation.Error
+  ( InterpretedValueKind
+  , InterpretingError (TemporaryCanonicalPresentationUnavailable)
+  , PresentationOutcome (..)
+  , ValuePresentation (..)
+  )
 import Evaluation.Namespace (isEmptyDependentDeclarationFamily)
+import Evaluation.SyntaxCapture (isDeclarationExpressionTarget)
 import Evaluation.Value
+
+foldPresentationOutcome
+  :: (ValuePresentation -> a)
+  -> (InterpretedValueKind -> a)
+  -> PresentationOutcome
+  -> a
+foldPresentationOutcome onPresented _ (Presented presentation) = onPresented presentation
+foldPresentationOutcome _ onUnavailable (PresentationUnavailable kind) = onUnavailable kind
 
 -- | Unified canonical presentation: attached canonical witness, structural
 -- intrinsic form, caller-supplied scope recovery, then non-reentrant algebraic
@@ -28,19 +53,27 @@ presentValueWith
   :: (InterpretedValue -> Maybe ValuePresentation)
   -> (InterpretedValue -> Maybe InterpretedValue)
   -> InterpretedValue
-  -> Either InterpretingError ValuePresentation
+  -> PresentationOutcome
 presentValueWith resolveInScope tryPositiveOperand value =
-  case interpretedCanonicalValueWitness value of
-    Just witness -> DeclarationPresentation <$> canonicalWitnessName witness
-    Nothing ->
-      case intrinsicPresentation value <|> resolveInScope value <|> negatedPresentation value of
-        Just presentation -> Right presentation
-        Nothing -> Left (TemporaryCanonicalPresentationUnavailable (interpretedValueKind value))
+  case witnessPresentation value <|> intrinsicPresentation value <|> resolveInScope value <|> negatedPresentation value of
+    Just presentation -> Presented presentation
+    Nothing -> PresentationUnavailable (interpretedValueKind value)
   where
-    presentSub = either (const Nothing) Just . presentValueWith resolveInScope tryPositiveOperand
+    witnessPresentation target = do
+      witness <- interpretedCanonicalValueWitness target
+      let source = canonicalWitnessSource witness
+          renderSlot slot schema = do
+            selected <- atSlot slot (sourceWitnessValues source)
+            if isDeclarationExpressionTarget schema
+              then renderValuePresentation <$> presentSub selected
+              else foldMap nonEmptyStringToText <$> constantStringValue selected
+      rendered <- renderCompiledTemplate renderSlot
+        (preparedDeclarationTemplate (sourceWitnessBranch source))
+      DeclarationPresentation . SimpleIdentifierString <$> nonEmptyFromText rendered
+    presentSub = presentationValue . presentValueWith resolveInScope tryPositiveOperand
     negatedPresentation target = do
       positive <- tryPositiveOperand target
-      presented <- either (const Nothing) Just (presentValueWith resolveInScope (const Nothing) positive)
+      presented <- presentationValue (presentValueWith resolveInScope (const Nothing) positive)
       pure (negateValuePresentation presented)
     intrinsicPresentation target = case exactValueForm target of
       Just (ExplicitForm explicitValue@(EvaluatedExplicit _ NaturalOrigin _))
@@ -62,8 +95,18 @@ presentValueWith resolveInScope tryPositiveOperand value =
             Just (ASTPresentation (AtlasMap []))
       _ -> Nothing
 
-selectValuePresentation :: InterpretedValue -> Either InterpretingError ValuePresentation
+selectValuePresentation :: InterpretedValue -> PresentationOutcome
 selectValuePresentation = presentValueWith (const Nothing) (const Nothing)
+
+presentationValue :: PresentationOutcome -> Maybe ValuePresentation
+presentationValue = foldPresentationOutcome Just (const Nothing)
+
+renderPresentationOutcome :: PresentationOutcome -> Maybe String
+renderPresentationOutcome = foldPresentationOutcome (Just . renderValuePresentation) (const Nothing)
+
+requireCanonicalValueText :: PresentationOutcome -> Either InterpretingError String
+requireCanonicalValueText =
+  foldPresentationOutcome (Right . renderValuePresentation) (Left . TemporaryCanonicalPresentationUnavailable)
 
 negateValuePresentation :: ValuePresentation -> ValuePresentation
 negateValuePresentation (IntegerPresentation n) = IntegerPresentation (negate n)
@@ -102,4 +145,4 @@ renderCodomainOperand presentation = case presentation of
   _ -> renderValuePresentation presentation
 
 canonicalValueText :: InterpretedValue -> Either InterpretingError String
-canonicalValueText = fmap renderValuePresentation . selectValuePresentation
+canonicalValueText = requireCanonicalValueText . selectValuePresentation

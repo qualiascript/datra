@@ -14,7 +14,8 @@ import DatraTypes
   , FunctionFailure (..)
   , InterpretingError (..)
   , MapLengthFailure (..)
-  , ValuePresentation (DeclarationPresentation)
+  , PresentationOutcome (..)
+  , ValuePresentation (..)
   )
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase)
@@ -283,7 +284,8 @@ standardLibraryTests stdScope =
         , programFailureCase "rejects a capture without a generic map view"
             "yield ~\"value%Any\""
             (SourceEvaluationFailure
-              (LookupCaptureHasNoGenericMapView 0 (Right "Any")))
+              (LookupCaptureHasNoGenericMapView 0
+                (Presented (DeclarationPresentation (ident "Any")))))
         ]
     , testGroup "mapped access"
         [ expressionCase "coalization is explicit and idempotent"
@@ -757,23 +759,33 @@ integerLimitTests stdScope =
         , programFailureCase "zero times positive infinity is indeterminate"
             "yield 0 * Infinity"
             (SourceEvaluationFailure
-              (NumericalOperationImpossible "0" "Infinity"))
+              (NumericalOperationImpossible
+                (Presented (IntegerPresentation 0))
+                (Presented (DeclarationPresentation (ident "Infinity")))))
         , programFailureCase "zero times negative infinity is indeterminate"
             "yield -Infinity * 0"
             (SourceEvaluationFailure
-              (NumericalOperationImpossible "-Infinity" "0"))
+              (NumericalOperationImpossible
+                (Presented (NegatedPresentation (DeclarationPresentation (ident "Infinity"))))
+                (Presented (IntegerPresentation 0))))
         , programFailureCase "opposite infinities cannot be added"
             "yield Infinity + -Infinity"
             (SourceEvaluationFailure
-              (NumericalOperationImpossible "Infinity" "-Infinity"))
+              (NumericalOperationImpossible
+                (Presented (DeclarationPresentation (ident "Infinity")))
+                (Presented (NegatedPresentation (DeclarationPresentation (ident "Infinity"))))))
         , programFailureCase "equal infinities cannot be subtracted"
             "yield Infinity - Infinity"
             (SourceEvaluationFailure
-              (NumericalOperationImpossible "Infinity" "Infinity"))
+              (NumericalOperationImpossible
+                (Presented (DeclarationPresentation (ident "Infinity")))
+                (Presented (DeclarationPresentation (ident "Infinity")))))
         , programFailureCase "negative infinities cannot be subtracted"
             "yield (-Infinity) - (-Infinity)"
             (SourceEvaluationFailure
-              (NumericalOperationImpossible "-Infinity" "-Infinity"))
+              (NumericalOperationImpossible
+                (Presented (NegatedPresentation (DeclarationPresentation (ident "Infinity"))))
+                (Presented (NegatedPresentation (DeclarationPresentation (ident "Infinity"))))))
         ]
     ]
   where

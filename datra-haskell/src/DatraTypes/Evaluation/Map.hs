@@ -15,6 +15,7 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (..)
   , atlasMapFederationExpressionIsSingleton
   )
+import Data.Maybe (isJust)
 import DatraOrdinal (Ordinal, isZeroOrdinal, ordinalLT, subtractOrdinal)
 import DatraTypes.Strings.Value (tryConcatStringValues)
 import Evaluation.Error (InterpretingError)
@@ -157,19 +158,16 @@ concatenateValues
   :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-concatenateValues sourceLeft sourceRight =
+concatenateValues sourceLeft sourceRight = do
+  leftView <- interpretedCoalizedMapViewChecked sourceLeft
+  rightView <- interpretedCoalizedMapViewChecked sourceRight
+  let hasCoalizedOperand = isJust leftView || isJust rightView
+      retainCoalizedView result
+        | hasCoalizedOperand = withSelfCoalizedEnumeration result
+        | otherwise = result
+      left = maybe sourceLeft coalizedMapOrdinalValue leftView
+      right = maybe sourceRight coalizedMapOrdinalValue rightView
   retainCoalizedView <$> concatenateProjectedValues left right
-  where
-    hasCoalizedOperand =
-      maybe False (const True) (interpretedCoalizedMapView sourceLeft)
-        || maybe False (const True) (interpretedCoalizedMapView sourceRight)
-    retainCoalizedView result
-      | hasCoalizedOperand = withCoalizedMapView result result
-      | otherwise = result
-    left = maybe sourceLeft coalizedMapOrdinalValue
-      (interpretedCoalizedMapView sourceLeft)
-    right = maybe sourceRight coalizedMapOrdinalValue
-      (interpretedCoalizedMapView sourceRight)
 
 concatenateProjectedValues
   :: InterpretedValue

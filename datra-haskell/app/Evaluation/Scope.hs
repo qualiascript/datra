@@ -20,10 +20,11 @@ module Evaluation.Scope
   , scopedIdentifierBranches
   , scopedDependentDeclarationEvaluatedImplementation
   , declarationRole
-  , declarationIsShadowProtected
   , declarationIsCanonicalValue
   , scopedDeclarationHasNoCaptures
   , contextualTargetName
+  , contextualTargetNonEmpty
+  , reserveDeclarationOccurrence
   , reserveDeclarationOccurrences
   , syntheticDeclarationOccurrence
   , scopedDeclarationGroupForValue
@@ -49,6 +50,7 @@ module Evaluation.Scope
   , bindSyntaxSlot
   , extendDependentDeclarations
   , extendDependentDeclarationsWithMembers
+  , extendAllocatedDeclarations
   , uncheckedDeclarationGroup
   , pushLocalDeclarationGroup
   , pushEmptyLocalLayer
@@ -64,9 +66,10 @@ module Evaluation.Scope
   , declarationGroupScope
   , scopeEvaluationIdentity
   , occurrenceEvaluationIdentity
-  , enterScope
-  , enterScopeWithDeclarations
-  , enterScopeWithReceiver
+  , enterScopeAt
+  , enterScopeM
+  , enterScopeWithDeclarationsM
+  , enterScopeWithReceiverM
   , handoffScopeValue
   , scopeProtectedValues
   ) where
@@ -76,8 +79,12 @@ import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole
   , contextualPrivateName
-  , contextualSurfaceDeclaration
+  , contextualSurfaceIdentifier
   , contextualSurfaceName
+  )
+import DatraLanguage.ContextualRole
+  ( contextualPrivateNonEmpty
+  , contextualSurfaceNonEmpty
   )
 import DatraLanguage.DependentDeclaration
   ( BlockAdmission (AdmittedBlockEntry)
@@ -88,12 +95,13 @@ import DatraLanguage.DependentDeclaration
   , identifierExpressionBranches
   )
 import DatraLanguage.Identifier (isPrivateIdentifier)
-import DatraLanguage.SlotIndex (advanceSlot, atSlot, nextSlot, zeroSlot)
+import DatraLanguage.Scoping (isLiteralBranch)
+import DatraLanguage.SlotIndex (atSlot, nextSlot, zeroSlot)
 import Data.List (find)
 import DatraTypes
+import DatraTypes.Evaluation (EvalM, freshEvalIdentity)
 import DatraTypes.Scope
 import DatraTypes.Scope.Internal
-import DatraTypes.Scope.Protection
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Protection
 import StringInterpolation (declarationNameSegment)
@@ -236,7 +244,7 @@ scopedDependentDeclarationHead scoped = case scopedDeclarationBinding scoped of
   BoundParameterBinding writtenHead _ _ -> writtenHead
   BoundSyntaxBinding writtenHead _ _ _ -> writtenHead
   ContextualDeclarationBinding role ContextualSurface _ ->
-    Just (dependentDeclarationHead (contextualSurfaceDeclaration role))
+    Just (literalIdentifierExpression (contextualSurfaceIdentifier role))
   ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
   CapturePlaceholderBinding headExpr -> Just headExpr
 
@@ -249,9 +257,7 @@ scopedDependentDeclarationSource scoped = case scopedDeclarationBinding scoped o
   SourceDeclarationBinding entry ->
     foldBlockEntry (\_ mods impl -> Just (protectionAnnotation (declProtection mods), impl)) entry
   BoundSyntaxBinding _ _ _ impl -> Just (Nothing, impl)
-  ContextualDeclarationBinding role ContextualSurface _ ->
-    (Nothing,) <$> dependentDeclarationValue (contextualSurfaceDeclaration role)
-  ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
+  ContextualDeclarationBinding {} -> Nothing
   EvaluatedDeclarationBinding {} -> Nothing
   BoundParameterBinding {} -> Nothing
   CapturePlaceholderBinding {} -> Nothing
@@ -267,10 +273,7 @@ scopedDependentDeclarationEntry scoped = case scopedDeclarationBinding scoped of
   BoundSyntaxBinding writtenHead binder _ impl ->
     let headExpr = maybe (binderHead binder) id writtenHead
     in Just (valueBlockEntry headExpr impl)
-  ContextualDeclarationBinding role ContextualSurface _ ->
-    let surface = contextualSurfaceDeclaration role
-    in valueBlockEntry (dependentDeclarationHead surface) <$> dependentDeclarationValue surface
-  ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
+  ContextualDeclarationBinding {} -> Nothing
   EvaluatedDeclarationBinding {} -> Nothing
   BoundParameterBinding {} -> Nothing
   CapturePlaceholderBinding {} -> Nothing
@@ -294,8 +297,7 @@ scopedIdentifierBranches scoped = case scopedDeclarationBinding scoped of
   BoundSyntaxBinding Nothing binder _ _ ->
     [TemplateLiteral (Strings.nonEmptyLangRepresentative (binderNameLanguage binder)) :| []]
   ContextualDeclarationBinding role target _ ->
-    maybe [] (\ne -> [TemplateLiteral ne :| []])
-      (Strings.nonEmptyFromText (contextualTargetName role target))
+    [TemplateLiteral (contextualTargetNonEmpty role target) :| []]
   CapturePlaceholderBinding headExpr -> identifierExpressionBranches headExpr
 
 scopedDependentDeclarationEvaluatedImplementation
@@ -317,13 +319,6 @@ declarationRole scoped = case scopedDeclarationBinding scoped of
   EvaluatedDeclarationBinding _ mods _ -> declRole mods
   _ -> ValueDeclaration
 
-declarationIsShadowProtected :: ScopedDependentDeclaration -> Bool
-declarationIsShadowProtected scoped = case scopedDeclarationBinding scoped of
-  SourceDeclarationBinding entry ->
-    foldBlockEntry (\_ mods _ -> isShadowProtected (declProtection mods)) entry
-  EvaluatedDeclarationBinding _ mods _ -> isShadowProtected (declProtection mods)
-  _ -> False
-
 declarationIsCanonicalValue :: ScopedDependentDeclaration -> Bool
 declarationIsCanonicalValue scoped
   | declarationRole scoped == SyntaxRuleDeclaration = False
@@ -336,6 +331,10 @@ declarationIsCanonicalValue scoped
       CapturePlaceholderBinding {} -> False
       BoundSyntaxBinding {} -> False
 
+contextualTargetNonEmpty :: ContextualRole -> ContextualTarget -> Strings.NonEmptyDatraString
+contextualTargetNonEmpty role ContextualSurface = contextualSurfaceNonEmpty role
+contextualTargetNonEmpty role ContextualPrivate = contextualPrivateNonEmpty role
+
 contextualTargetName :: ContextualRole -> ContextualTarget -> String
 contextualTargetName role ContextualSurface = contextualSurfaceName role
 contextualTargetName role ContextualPrivate = contextualPrivateName role
@@ -346,21 +345,22 @@ scopedDeclarationHasNoCaptures :: ScopedDependentDeclaration -> Bool
 scopedDeclarationHasNoCaptures scoped =
   case scopedIdentifierBranches scoped of
     [] -> False
-    branches -> all (all isLiteralSegment) branches
-  where
-    isLiteralSegment (TemplateLiteral _) = True
-    isLiteralSegment _ = False
+    branches -> all isLiteralBranch branches
 
-reserveDeclarationOccurrences :: [a] -> Scope -> (Scope, [(DeclarationOccurrence, a)])
-reserveDeclarationOccurrences items scope =
-  ( scope { scopeNextDeclarationSlot = advanceSlot (length items) first }
-  , [ (DeclarationOccurrence owner slot, item)
-    | (slot, item) <- zip [first ..] items
-    ]
+reserveDeclarationOccurrence :: Scope -> (DeclarationOccurrence, Scope)
+reserveDeclarationOccurrence scope =
+  ( DeclarationOccurrence (currentScopeLabel (scopeActivation scope)) first
+  , scope { scopeNextDeclarationSlot = nextSlot first }
   )
   where
-    owner = scopeActivationLabel (scopeActivation scope)
     first = scopeNextDeclarationSlot scope
+
+reserveDeclarationOccurrences :: [a] -> Scope -> (Scope, [(DeclarationOccurrence, a)])
+reserveDeclarationOccurrences [] scope = (scope, [])
+reserveDeclarationOccurrences (item : rest) scope =
+  let (occ, nextScope) = reserveDeclarationOccurrence scope
+      (finalScope, restAllocated) = reserveDeclarationOccurrences rest nextScope
+  in (finalScope, (occ, item) : restAllocated)
 
 syntheticDeclarationOccurrence :: EvaluationIdentity -> DeclarationOccurrence
 syntheticDeclarationOccurrence identity =
@@ -447,7 +447,7 @@ retainPreparedModuleWrapper
   -> DeclarationGroup
 retainPreparedModuleWrapper group declaration value = case group of
   AdmittedDeclarations [(_, evidence)] ->
-    AdmittedDeclarations [(wrapper, clearDeclarationCanonicalEvidence evidence)]
+    AdmittedDeclarations [(wrapper, clearDeclarationDerivedEvidence evidence)]
   _ -> UncheckedDeclarations [wrapper]
   where
     wrapper = declaration
@@ -489,22 +489,21 @@ declarationBranchSkeletonLang parts =
     ]
 
 -- | Static exact name language for declarations whose name set does not depend
--- on evaluating capture schemas ('BoundEvaluatedValue', 'BoundDeclarationSyntax',
--- 'ContextualBinding').
-declarationStaticNameLang :: ScopedDependentDeclaration -> Maybe Strings.StringLang
+-- on evaluating capture schemas ('BoundParameterBinding', 'BoundSyntaxBinding',
+-- 'ContextualDeclarationBinding').
+declarationStaticNameLang :: ScopedDependentDeclaration -> Maybe Strings.NonEmptyStringLang
 declarationStaticNameLang scoped = case scopedDeclarationBinding scoped of
-  BoundParameterBinding _ binder _ -> Just (Strings.nonEmptyLangToLang (binderNameLanguage binder))
-  BoundSyntaxBinding _ binder _ _ -> Just (Strings.nonEmptyLangToLang (binderNameLanguage binder))
+  BoundParameterBinding _ binder _ -> Just (binderNameLanguage binder)
+  BoundSyntaxBinding _ binder _ _ -> Just (binderNameLanguage binder)
   ContextualDeclarationBinding role target _ ->
-    Just (maybe Strings.langEmpty Strings.langLiteral
-      (Strings.nonEmptyFromText (contextualTargetName role target)))
+    Just (Strings.nonEmptyLangLiteral (contextualTargetNonEmpty role target))
   _ -> Nothing
 
 declarationGroupSkeletonLang :: DeclarationGroup -> Strings.StringLang
 declarationGroupSkeletonLang = Strings.langUnion . map entryLang . declarationGroupMembers
   where
     entryLang scoped = case declarationStaticNameLang scoped of
-      Just lang -> lang
+      Just lang -> Strings.nonEmptyLangToLang lang
       Nothing -> Strings.langUnion
         [ declarationBranchSkeletonLang (NonEmpty.toList branch)
         | branch <- scopedIdentifierBranches scoped
@@ -523,7 +522,7 @@ declarationAcceptsName candidate scoped = case scopedDeclarationBinding scoped o
   BoundSyntaxBinding _ binder _ _ ->
     decisionProved (Strings.nonEmptyLangMember (binderNameLanguage binder) candidate)
   ContextualDeclarationBinding role target _ ->
-    Strings.nonEmptyStringToText candidate == contextualTargetName role target
+    candidate == contextualTargetNonEmpty role target
   SourceDeclarationBinding entry ->
     foldBlockEntry (\headExpr _ _ -> identifierHeadAcceptsName candidate headExpr) entry
   EvaluatedDeclarationBinding headExpr _ _ -> identifierHeadAcceptsName candidate headExpr
@@ -532,26 +531,29 @@ declarationAcceptsName candidate scoped = case scopedDeclarationBinding scoped o
 -- | Single visibility rule across direct lookup, @~@ lookup, syntax capture,
 -- and canonical presentation: local layers expose all names (including local
 -- @_private@), while opened and imported layers expose only public names.
-layerExposesName :: DependentDeclarationLayer -> String -> Bool
-layerExposesName layer name =
-  layerIsLocal layer || maybe True (not . isPrivateIdentifier) (Strings.nonEmptyFromText name)
+layerExposesName :: DependentDeclarationLayer -> Strings.NonEmptyDatraString -> Bool
+layerExposesName layer candidate =
+  layerIsLocal layer || not (isPrivateIdentifier candidate)
+
+scopeVisibleDeclarationCandidatesFor :: Strings.NonEmptyDatraString -> Scope -> [ScopedDependentDeclaration]
+scopeVisibleDeclarationCandidatesFor candidate scope =
+  [ decl
+  | layer <- scopeDependentDeclarationLayers scope
+  , layerExposesName layer candidate
+  , decl <- dependentDeclarationLayerMembers layer
+  , declarationAcceptsName candidate decl
+  ]
 
 scopeVisibleDeclarationCandidates :: String -> Scope -> [ScopedDependentDeclaration]
 scopeVisibleDeclarationCandidates name scope = case Strings.nonEmptyFromText name of
   Nothing -> []
-  Just candidate ->
-    [ decl
-    | layer <- scopeDependentDeclarationLayers scope
-    , layerExposesName layer name
-    , decl <- dependentDeclarationLayerMembers layer
-    , declarationAcceptsName candidate decl
-    ]
+  Just candidate -> scopeVisibleDeclarationCandidatesFor candidate scope
 
 scopeHasDeclarationName :: String -> Scope -> Bool
 scopeHasDeclarationName name = not . null . scopeVisibleDeclarationCandidates name
 
-scopeHasForwardedSyntax :: String -> Scope -> Bool
-scopeHasForwardedSyntax name = any isForwarded . scopeVisibleDeclarationCandidates name
+scopeHasForwardedSyntax :: Strings.NonEmptyDatraString -> Scope -> Bool
+scopeHasForwardedSyntax name = any isForwarded . scopeVisibleDeclarationCandidatesFor name
   where
     isForwarded candidate = case scopedDeclarationBinding candidate of
       BoundSyntaxBinding {} -> True
@@ -615,19 +617,30 @@ bindSyntaxSlot
   -> DependentDeclarationBinding
 bindSyntaxSlot = BoundSyntaxBinding
 
+-- | Install bindings with pre-reserved 'DeclarationOccurrence's onto @parent@
+-- (used when occurrences must be referenced by 'ScopeProtection' before the
+-- final bindings are assembled, e.g. existential generic witnesses).
+extendAllocatedDeclarations
+  :: [(DeclarationOccurrence, DependentDeclarationBinding)]
+  -> Scope
+  -> (Scope, [ScopedDependentDeclaration])
+extendAllocatedDeclarations [] parent = (parent, [])
+extendAllocatedDeclarations allocatedDeclarations parent = (scope, members)
+  where
+    scope = pushLocalDeclarationGroup (UncheckedDeclarations members) parent
+    members =
+      [ ScopedDependentDeclaration occ scope declaration
+      | (occ, declaration) <- allocatedDeclarations
+      ]
+
 extendDependentDeclarationsWithMembers
   :: [DependentDeclarationBinding]
   -> Scope
   -> (Scope, [ScopedDependentDeclaration])
 extendDependentDeclarationsWithMembers [] parent = (parent, [])
-extendDependentDeclarationsWithMembers declarations parent = (scope, members)
-  where
-    (allocated, allocatedDeclarations) = reserveDeclarationOccurrences declarations parent
-    scope = pushLocalDeclarationGroup (UncheckedDeclarations members) allocated
-    members =
-      [ ScopedDependentDeclaration occ scope declaration
-      | (occ, declaration) <- allocatedDeclarations
-      ]
+extendDependentDeclarationsWithMembers declarations parent =
+  let (allocated, allocatedDeclarations) = reserveDeclarationOccurrences declarations parent
+  in extendAllocatedDeclarations allocatedDeclarations allocated
 
 extendDependentDeclarations :: [DependentDeclarationBinding] -> Scope -> Scope
 extendDependentDeclarations declarations =
@@ -681,47 +694,57 @@ occurrenceEvaluationIdentity :: DeclarationOccurrence -> EvaluationIdentity
 occurrenceEvaluationIdentity (DeclarationOccurrence (DynamicScopeLabel owner) slot) =
   slotEvaluationIdentity slot owner
 
-enterScope
+-- | Guarantee a newly entered child activation never reuses an ancestor
+-- 'DynamicScopeLabel' (preventing 'DeclarationOccurrence' collisions across
+-- chained evaluations).
+freshActivationIdentity :: EvaluationIdentity -> ScopeActivation -> EvaluationIdentity
+freshActivationIdentity initial parentActivation = go initial
+  where
+    go candidate
+      | activationContains (DynamicScopeLabel candidate) parentActivation =
+          go (slotEvaluationIdentity zeroSlot candidate)
+      | otherwise = candidate
+
+-- | Pure scope entry for non-'EvalM' boundaries ('SyntaxRewriting' and
+-- closed-block replay). Evaluation code inside 'EvalM' should always use
+-- 'enterScopeM', 'enterScopeWithDeclarationsM', or 'enterScopeWithReceiverM'.
+enterScopeAt
   :: EvaluationIdentity
-  -> (ScopeProtectionPolicy -> ScopeHandoffDecision)
   -> Scope
   -> Scope
-enterScope identity decide parent = Scope
+enterScopeAt identity parent = Scope
   { scopeDependentDeclarationLayers = scopeDependentDeclarationLayers parent
   , scopeRetainedDeclarationProviders = scopeRetainedDeclarationProviders parent
-  , scopeActivation = enterScopeActivation identity (scopeActivation parent)
+  , scopeActivation = enterScopeActivation freshId (scopeActivation parent)
   , scopeNextDeclarationSlot = zeroSlot
-  , scopeHandoff = Just (ScopeHandoff (scopeActivation parent) decide)
+  , scopeHandoff = Just (scopeActivation parent)
   }
+  where
+    freshId = freshActivationIdentity identity (scopeActivation parent)
 
-enterScopeWithDeclarations
-  :: EvaluationIdentity
-  -> [DependentDeclarationBinding]
-  -> (ScopeProtectionPolicy -> ScopeHandoffDecision)
-  -> Scope
-  -> Scope
-enterScopeWithDeclarations identity declarations decide parent =
-  extendDependentDeclarations declarations (enterScope identity decide parent)
+enterScopeM :: Scope -> EvalM Scope
+enterScopeM parent = (`enterScopeAt` parent) <$> freshEvalIdentity
 
-enterScopeWithReceiver
-  :: EvaluationIdentity
-  -> ScopeActivation
-  -> (ScopeProtectionPolicy -> ScopeHandoffDecision)
+enterScopeWithDeclarationsM
+  :: [DependentDeclarationBinding]
   -> Scope
+  -> EvalM Scope
+enterScopeWithDeclarationsM declarations parent =
+  extendDependentDeclarations declarations <$> enterScopeM parent
+
+enterScopeWithReceiverM
+  :: ScopeActivation
   -> Scope
-enterScopeWithReceiver identity receiver decide parent =
-  (enterScope identity decide parent)
-    { scopeHandoff = Just (ScopeHandoff receiver decide) }
+  -> EvalM Scope
+enterScopeWithReceiverM receiver parent = do
+  entered <- enterScopeM parent
+  pure entered { scopeHandoff = Just receiver }
 
 handoffScopeValue :: Scope -> InterpretedValue -> InterpretedValue
 handoffScopeValue scope value =
   case scopeHandoff scope of
     Nothing -> value
-    Just handoff -> handoffProtectedValue
-      (scopeActivation scope)
-      (scopeHandoffReceiver handoff)
-      (scopeHandoffPolicyDecision handoff)
-      value
+    Just receiver -> handoffProtectedValue (scopeActivation scope) receiver value
 
 scopeProtectedValues :: Scope -> [InterpretedValue]
 scopeProtectedValues scope =

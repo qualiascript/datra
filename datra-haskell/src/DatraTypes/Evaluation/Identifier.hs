@@ -53,6 +53,7 @@ module Evaluation.Identifier
   , dependentBodyRule
   , DeclarationSlotView (..)
   , declarationSlotView
+  , extractSlotFromValue
   , DeclarationWrapper (..)
   , classifyDeclarationWrapper
   , DeclarationOrdinalView (..)
@@ -96,8 +97,7 @@ import DatraLanguage.AST
   )
 import DatraLanguage.ConcreteSyntax (privateIdentifierPrefixByte)
 import DatraTypes.Strings.Internal.Lang
-  ( langIsEmpty
-  , nonEmptyLangHasBytePrefix
+  ( nonEmptyLangHasBytePrefix
   , nonEmptyLangInhabitation
   , nonEmptyLangIsSubset
   , nonEmptyLangLiteral
@@ -108,7 +108,6 @@ import DatraTypes.Strings.Internal.Lang
   , nonEmptyLangStartsWithByte
   , nonEmptyLangToLang
   , nonEmptyLangUnion
-  , nonEmptyStringLang
   )
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
@@ -116,8 +115,8 @@ import DatraTypes.Strings.Internal.Text
   , nonEmptyStringToText
   )
 import DatraTypes.Strings.Value
-  ( emptyIdentifierError
-  , nonEmptyStringValue
+  ( nonEmptyStringValue
+  , requireNonEmptyStringLang
   , stringFederationValue
   , stringLanguageOf
   , validateNonEmptyDatraString
@@ -251,10 +250,7 @@ identifierValueFromStringValue value
   | NeverForm <- valueFederationForm value = Right neverValue
   | Just _ <- identifierExpressionLang value = Right value
   | Just lang <- stringLanguageOf value =
-      if langIsEmpty lang
-        then Right neverValue
-        else maybe (Left emptyIdentifierError) (Right . makeIdentifierFederationValue)
-          (nonEmptyStringLang lang)
+      maybe neverValue makeIdentifierFederationValue <$> requireNonEmptyStringLang lang
   | otherwise = Left (LookupRequiresString (interpretedValueKind value))
 
 identifierMember :: String -> NonEmptyStringLang -> Bool
@@ -367,7 +363,19 @@ declarationSlotView value = case valueView value of
       else Nothing
   _ -> Nothing
 
--- | Total 4-way classification of an evaluated value's outer declaration
+-- | Single authority extracting a validated 'SlotBinding', underlying
+-- annotation type (inheriting scope protection), and optional default value
+-- from an evaluated named or optional-named expression.
+extractSlotFromValue
+  :: InterpretedValue
+  -> Maybe (SlotBinding, InterpretedValue, Maybe InterpretedValue)
+extractSlotFromValue current = do
+  slot <- declarationSlotView current
+  pure
+    ( NamedSlot (declSlotBinding slot)
+    , inheritScopeProtection current (declSlotBody slot)
+    , declSlotAssigned slot
+    )
 -- wrapper, carrying its effective payload (assigned value if assigned,
 -- otherwise body).
 data DeclarationWrapper
@@ -778,7 +786,8 @@ declarationValueFamily
 declarationValueFamily headRule memberVal = do
   lang <- headRuleImageLang headRule
   pure (valueDeclarationFamily
-    (singletonNamedNamespace (nonEmptyLangToLang lang) (\k -> Right (NamedMember k memberVal))))
+    (singletonNamedNamespace (nonEmptyLangToLang lang)
+      (\k -> Right (NamedMember (nonEmptyStringToText k) memberVal))))
 
 -- | Remove one declaration wrapper around the complete value. This does not
 -- erase declarations nested inside an argumentative map.

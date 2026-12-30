@@ -42,6 +42,8 @@ module DatraLanguage.AST
   , ProviderDepth
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
+  , BranchCapture (..)
+  , branchCaptureExpression
   , Expression (..)
   , SurfaceSyntax
   , applicationFrom
@@ -519,7 +521,9 @@ traverseExpressionWith selection visit expression = case expression of
     FunctionTypeExpression <$> visit domain <*> visit codomain
   FunctionApplication a b -> FunctionApplication <$> visit a <*> visit b
   DeclarationBranchApplication reference captures ->
-    DeclarationBranchApplication <$> branchReference reference <*> traverse visit captures
+    DeclarationBranchApplication
+      <$> branchReference reference
+      <*> traverse (traverse visit) captures
   DeclarationExpression declaration ->
     DeclarationExpression <$> traverseDependentDeclaration visitIdentifierHead visit visit declaration
   Lookup operand -> Lookup <$> visit operand

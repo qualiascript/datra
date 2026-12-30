@@ -10,7 +10,9 @@ import Data.Either (isLeft)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-  ( Expression (..)
+  ( BranchCapture (..)
+  , branchCaptureExpression
+  , Expression (..)
   , DependentDeclaration
   , DependentDeclarationBody (..)
   , LiteralTemplatePart (..)
@@ -235,9 +237,9 @@ testDependentDeclarationBranchOperations = do
           (matchesFor (compileDeclarationBranchMatcher leftBranch)
             (UnresolvedApplication [ref "left", ref "captured"])))
       let reference = DeclarationBranchReference (dependentDeclarationHead declaration) zeroSlot Nothing
-          application = declarationBranchApplication Nothing leftBranch [ref "captured"]
+          application = declarationBranchApplication Nothing leftBranch [ExpressionBranchCapture (ref "captured")]
       assertEqual "dependent syntax applies its selected branch"
-        (DeclarationBranchApplication reference [ref "captured"]) application
+        (DeclarationBranchApplication reference [ExpressionBranchCapture (ref "captured")]) application
       assertAstRoundTrip "selected declaration branch" (renderExpression application)
     [] -> assertFailure "dependent declaration produced no branches"
 
@@ -253,7 +255,7 @@ testDependentDeclarationBranchOperations = do
             (UnresolvedApplication [ref "apply", ref "argument"])))
       assertEqual "simple names apply their ordinary identifier"
         (FunctionApplication (ref "apply") (ref "argument"))
-        (declarationBranchApplication Nothing simpleBranch [ref "argument"])
+        (declarationBranchApplication Nothing simpleBranch [ExpressionBranchCapture (ref "argument")])
     actual -> assertFailure
       ("simple declaration produced unexpected branches: " <> show actual)
 
@@ -268,9 +270,10 @@ testStructuralNormalization = do
       normalizedReference = DeclarationBranchReference
         (IdentifierExpression (EitherType first (EitherType second third))) branchOne Nothing
       capture = Coalization (groupSyntax (AtlasMap [ref "value"]))
-      selected = DeclarationBranchApplication reference [AtlasMap [], capture]
+      selected = DeclarationBranchApplication reference
+        [BlockBranchCapture (AtlasMap []), ExpressionBranchCapture capture]
       normalized = DeclarationBranchApplication normalizedReference
-        [AtlasMap [], Coalization (ref "value")]
+        [BlockBranchCapture (AtlasMap []), ExpressionBranchCapture (Coalization (ref "value"))]
       declaration = declareValue
         (literalIdentifierExpression (ident "local"))
         (ReverseMapSpecification (ref "Nat") selected)
@@ -813,7 +816,7 @@ testGenericSourceParsing = do
           == genericArgument GenericProduct "_T" False (Just (ref "IntLimit")))
       assert "private generic codomain references stay ordinary"
         (reference == ref "_T")
-      case prepareFunctionDomain NonEmpty.head [binder] domain of
+      case prepareFunctionDomain [binder] domain of
         PreparedFunctionDomain PreparedArgumentFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember _
@@ -827,7 +830,7 @@ testGenericSourceParsing = do
     "(a : _T; b : &_T) -> _T"
   case ordered of
     FunctionWithBinders [binder] domain _ ->
-      case prepareFunctionDomain NonEmpty.head [binder] (normalizeExpression domain) of
+      case prepareFunctionDomain [binder] (normalizeExpression domain) of
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember _
@@ -856,7 +859,7 @@ testGenericSourceParsing = do
         ( firstUse == ref "T"
           && declaration == genericIntroduction binder
         )
-      case prepareFunctionDomain NonEmpty.head [binder] (normalizeExpression domain) of
+      case prepareFunctionDomain [binder] (normalizeExpression domain) of
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember (DeclarationExpression xPrepDecl)
@@ -869,7 +872,8 @@ testGenericSourceParsing = do
           , xPrepared == asciiString "x"
           , yPrepared == asciiString "y" -> do
               assertEqual "the prefix retains the actual binder" binder preparedBinder
-              assertEqual "both annotations use the same lexical witness" [ref "T", ref "T"] [xType, yType]
+              assertEqual "inline generic introduction AST is preserved without synthetic rewriting"
+                [ref "T", genericIntroduction binder] [xType, yType]
         prepared -> fail
           ("unexpected prepared forward-use domain: " <> show prepared)
     other -> fail ("unexpected forward generic use AST: " <> show other)
@@ -890,7 +894,7 @@ testGenericSourceParsing = do
       assert "mixed generic prefixes retain source polarity order"
         (map (genericArgumentPolarity . genericBinderArgument) binders
           == [GenericSum, GenericProduct, GenericSum])
-      case prepareFunctionDomain NonEmpty.head binders domain of
+      case prepareFunctionDomain binders domain of
         PreparedFunctionDomain PreparedArgumentFunctionDomain members ->
           assert "mixed generic binders precede every ordinary domain member"
             ( map preparedPolarity (take 3 members)
@@ -1338,7 +1342,7 @@ regressionTests = do
         parsed <- parseSource ("(" <> source <> "\n)")
         case parsed of
           Right (FunctionApplication (FunctionType actualInput actualOutput)
-              (DeclarationBranchApplication _ [actualBody]))
+              (DeclarationBranchApplication _ [ExpressionBranchCapture actualBody]))
             | actualInput == expectedInput
             , actualOutput == expectedOutput
             , actualBody == ref "value" -> pure ()
@@ -1706,7 +1710,7 @@ regressionTests = do
         case parsed of
           Right actual@(DeclarationBranchApplication reference captures)
             | slotOffset (declarationReferenceBranch reference) == (expectedBranch :: Int)
-            , map normalizeExpression captures == map normalizeExpression expectedCaptures ->
+            , map (normalizeExpression . branchCaptureExpression) captures == map normalizeExpression expectedCaptures ->
                 assertAstRoundTrip label (renderExpression actual)
           other -> fail (label <> ": unexpected conditional parse result: " <> show other)
   assertConditionalBranch

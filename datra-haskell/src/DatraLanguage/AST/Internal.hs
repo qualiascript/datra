@@ -17,6 +17,8 @@ module DatraLanguage.AST.Internal
   , ProviderDepth
   , DeclarationBranchReference (..)
   , DeclarationBranchProvider (..)
+  , BranchCapture (..)
+  , branchCaptureExpression
   , LiteralTemplatePart (..)
   , SequenceSeparator (..)
   , ReverseOperator (..)
@@ -95,6 +97,17 @@ data DeclarationBranchProvider expression
   = CallerProvider expression
   | EnclosingProvider !ProviderDepth
   deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
+
+-- | Scoping witness carried on each capture of a 'DeclarationBranchApplication',
+-- recorded directly by Stage-3 syntax rewriting from 'isBlockCaptureTarget'.
+data BranchCapture expression
+  = ExpressionBranchCapture expression
+  | BlockBranchCapture expression
+  deriving (Eq, Ord, Show, Functor, Foldable, Traversable)
+
+branchCaptureExpression :: BranchCapture expression -> expression
+branchCaptureExpression (ExpressionBranchCapture expr) = expr
+branchCaptureExpression (BlockBranchCapture expr) = expr
 
 -- | Structured body of a backtick literal template (@`...`@). Keeping
 -- template-level grouping, sequence, alternation, optionality, and capture
@@ -194,7 +207,7 @@ data Expression
   | FunctionTypeExpression Expression Expression
   | FunctionApplication Expression Expression
   | DeclarationExpression (DependentDeclaration Expression)
-  | DeclarationBranchApplication (DeclarationBranchReference Expression) [Expression]
+  | DeclarationBranchApplication (DeclarationBranchReference Expression) [BranchCapture Expression]
   | IdentifierReference SimpleIdentifierString
   | Lookup Expression
   | Multiplication Expression Expression

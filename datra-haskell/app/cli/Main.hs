@@ -1,51 +1,72 @@
 module Main (main) where
 
-import Data.Char (toLower)
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Reader (ReaderT (..), asks)
 import Data.Bifunctor qualified as Bifunctor
-import DatraLanguage.Pretty (renderExpression)
+import Data.Char (toLower)
 import DatraLanguage.AST (Expression)
 import DatraLanguage.ConcreteSyntax (sourceLineFeed)
-import DatraLanguage.Diagnostics
-  ( Located (locatedValue)
-  , withoutSourceSpan
-  )
-import DatraLanguage.Diagnostics.Application
-  ( CommandLineOptionFailure (..))
+import DatraLanguage.Diagnostics (DatraError, Located (locatedValue), withoutSourceSpan)
+import DatraLanguage.Diagnostics.Application (CommandLineOptionFailure (..))
 import DatraLanguage.Diagnostics.Localization
   ( Locale (English, Romanian)
   , LocalizedDiagnostic
   , renderDatraError
   )
-import Runtime
-  ( evaluateLocatedInScope
-  , executeLocatedInScope
-  )
-import Interpreting.Source
-  ( StandardLibraryVisibility (..)
-  , rewriteDatraSourceInScope
-  )
+import DatraLanguage.Pretty (renderExpression)
+import DatraTypes (InterpretedValue, InterpretingError)
 import DatraTypes.Scope (Scope)
 import Evaluation.Module (installPreparedModules)
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
+import Interpreting.Rewrite
+  ( RewrittenSource
+  , parseDatraAstSource
+  , parseDatraRawSource
+  , rewriteParsedSourceInScope
+  , rewrittenLocatedExpression
+  )
+import Interpreting.Source (StandardLibraryVisibility (..))
 import ModuleInputs (loadRequestedModules)
 import Options.Applicative
-import Parsing (parseDatraRawLocatedWithSourceName)
+import Runtime (evaluateLocatedInScope, executeLocatedInScope)
 import StandardLibrary (standardLibraryScope)
-import CanonicalParsing
-  ( parseDatraAstLocatedWithSourceName )
 import System.Exit (die)
 import System.FilePath ((</>), takeDirectory)
 import System.IO (readFile')
 
-data Command
-  = Build Input [FilePath] FilePath FilePath Locale StandardLibraryVisibility
-  | Evaluate Input [FilePath] FilePath Locale StandardLibraryVisibility
-  | GenerateAst Input [FilePath] FilePath Locale StandardLibraryVisibility
-  | InterpretAst Input [FilePath] FilePath Locale StandardLibraryVisibility
+data CommonOptions = CommonOptions
+  { commonInput :: !Input
+  , commonModules :: ![FilePath]
+  , commonLocale :: !Locale
+  , commonStdVisibility :: !StandardLibraryVisibility
+  }
+
+data CommandAction
+  = BuildAction !FilePath !FilePath
+  | EvaluateAction !FilePath
+  | GenerateAstAction !FilePath
+  | InterpretAstAction !FilePath
+
+data Command = Command !CommonOptions !CommandAction
 
 data Input
   = InputFile FilePath
   | InlineInput String
+
+data CliContext = CliContext
+  { cliLocale :: !Locale
+  , cliErrorPath :: !FilePath
+  }
+
+newtype CliM a = CliM (ReaderT CliContext IO a)
+  deriving (Functor, Applicative, Monad)
+
+runCliM :: Locale -> FilePath -> CliM a -> IO a
+runCliM locale errorPath (CliM act) =
+  runReaderT act (CliContext locale errorPath)
+
+liftCliIO :: IO a -> CliM a
+liftCliIO = CliM . lift
 
 defaultSourcePath :: FilePath
 defaultSourcePath = "input.datra"
@@ -97,67 +118,67 @@ commandSubparser =
             (progDesc "Evaluate Datra source without executing a block"))
     )
 
-buildParser :: Parser Command
-buildParser =
-  Build
-    <$> sourceInputParser defaultSourcePath
+commonOptionsParser :: Parser Input -> Parser CommonOptions
+commonOptionsParser inputParser =
+  CommonOptions
+    <$> inputParser
     <*> moduleOptions
-    <*> outputPathOption
-      "ast-output"
-      Nothing
-      defaultAstPath
-      "FILE"
-      "Write the canonical AST to FILE; use - for stdout"
-    <*> outputPathOption
-      "output"
-      (Just 'o')
-      defaultOutputPath
-      "FILE"
-      "Write the interpreted value to FILE; use - for stdout"
     <*> localeOption
     <*> standardLibraryOption
+
+buildParser :: Parser Command
+buildParser =
+  Command
+    <$> commonOptionsParser (sourceInputParser defaultSourcePath)
+    <*> (BuildAction
+          <$> outputPathOption
+            "ast-output"
+            Nothing
+            defaultAstPath
+            "FILE"
+            "Write the canonical AST to FILE; use - for stdout"
+          <*> outputPathOption
+            "output"
+            (Just 'o')
+            defaultOutputPath
+            "FILE"
+            "Write the interpreted value to FILE; use - for stdout")
 
 evaluateParser :: Parser Command
 evaluateParser =
-  Evaluate
-    <$> sourceInputParser defaultSourcePath
-    <*> moduleOptions
-    <*> outputPathOption
-      "output"
-      (Just 'o')
-      defaultOutputPath
-      "FILE"
-      "Write the evaluated value to FILE; use - for stdout"
-    <*> localeOption
-    <*> standardLibraryOption
+  Command
+    <$> commonOptionsParser (sourceInputParser defaultSourcePath)
+    <*> (EvaluateAction
+          <$> outputPathOption
+            "output"
+            (Just 'o')
+            defaultOutputPath
+            "FILE"
+            "Write the evaluated value to FILE; use - for stdout")
 
 generateAstParser :: Parser Command
 generateAstParser =
-  GenerateAst
-    <$> sourceInputParser defaultSourcePath
-    <*> moduleOptions
-    <*> outputPathOption
-      "output"
-      (Just 'o')
-      defaultAstPath
-      "FILE"
-      "Write the canonical AST to FILE; use - for stdout"
-    <*> localeOption
-    <*> standardLibraryOption
+  Command
+    <$> commonOptionsParser (sourceInputParser defaultSourcePath)
+    <*> (GenerateAstAction
+          <$> outputPathOption
+            "output"
+            (Just 'o')
+            defaultAstPath
+            "FILE"
+            "Write the canonical AST to FILE; use - for stdout")
 
 interpretAstParser :: Parser Command
 interpretAstParser =
-  InterpretAst
-    <$> astInputParser defaultAstPath
-    <*> moduleOptions
-    <*> outputPathOption
-      "output"
-      (Just 'o')
-      defaultOutputPath
-      "FILE"
-      "Write the interpreted value to FILE; use - for stdout"
-    <*> localeOption
-    <*> standardLibraryOption
+  Command
+    <$> commonOptionsParser (astInputParser defaultAstPath)
+    <*> (InterpretAstAction
+          <$> outputPathOption
+            "output"
+            (Just 'o')
+            defaultOutputPath
+            "FILE"
+            "Write the interpreted value to FILE; use - for stdout")
 
 standardLibraryOption :: Parser StandardLibraryVisibility
 standardLibraryOption =
@@ -261,84 +282,62 @@ renderCommandLineOptionFailure :: CommandLineOptionFailure -> String
 renderCommandLineOptionFailure =
   renderDatraError English . withoutSourceSpan
 
-runCommand :: Command -> IO ()
-runCommand commandValue =
-  case commandValue of
-    Build input modulePaths astPath outputPath locale
-        standardLibraryVisibility -> do
-      let errorPath = errorPathFor input [outputPath, astPath]
-      (scope, locatedExpression) <- prepareSource
-        locale errorPath standardLibraryVisibility modulePaths input
-      writeOutput astPath
-        (renderExpression (locatedValue locatedExpression))
-      interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
-        (executeLocatedInScope scope locatedExpression)
-      rendered <- diagnosticOrFail locale errorPath
-        (canonicalValueTextInScope scope interpreted)
-      writeOutput outputPath rendered
-    Evaluate input modulePaths outputPath locale
-        standardLibraryVisibility -> do
-      let errorPath = errorPathFor input [outputPath]
-      (scope, locatedExpression) <- prepareSource
-        locale errorPath standardLibraryVisibility modulePaths input
-      evaluated <- either (failWithOutput errorPath . renderDatraError locale) pure
-        (evaluateLocatedInScope scope locatedExpression)
-      rendered <- diagnosticOrFail locale errorPath
-        (canonicalValueTextInScope scope evaluated)
-      writeOutput outputPath rendered
-    GenerateAst input modulePaths outputPath locale standardLibraryVisibility -> do
-      let errorPath = errorPathFor input [outputPath]
-      (_, locatedExpression) <- prepareSource
-        locale errorPath standardLibraryVisibility modulePaths input
-      writeOutput outputPath
-        (renderExpression (locatedValue locatedExpression))
-    InterpretAst input modulePaths outputPath locale
-        standardLibraryVisibility -> do
-      let errorPath = errorPathFor input [outputPath]
-      (sourceName, source) <- readInput input
-      locatedExpression <-
-        diagnosticOrFail locale errorPath
-          (parseDatraAstLocatedWithSourceName sourceName source)
-      scope <- prepareScope locale errorPath standardLibraryVisibility
-        sourceName modulePaths
-      interpreted <- either (failWithOutput errorPath . renderDatraError locale) pure
-        (executeLocatedInScope scope locatedExpression)
-      rendered <- diagnosticOrFail locale errorPath
-        (canonicalValueTextInScope scope interpreted)
-      writeOutput outputPath rendered
+actionOutputPaths :: CommandAction -> [FilePath]
+actionOutputPaths act = case act of
+  BuildAction astPath outputPath -> [outputPath, astPath]
+  EvaluateAction outputPath -> [outputPath]
+  GenerateAstAction outputPath -> [outputPath]
+  InterpretAstAction outputPath -> [outputPath]
 
-prepareSource
-  :: Locale
+runCommand :: Command -> IO ()
+runCommand (Command opts act) =
+  runCliM (commonLocale opts) (errorPathFor (commonInput opts) (actionOutputPaths act)) $
+    case act of
+      BuildAction astPath outputPath -> do
+        (scope, rewritten) <- prepareSource opts
+        liftCliIO (writeOutput astPath (renderExpression (locatedValue (rewrittenLocatedExpression rewritten))))
+        writeEvaluatedValue executeLocatedInScope scope outputPath rewritten
+      EvaluateAction outputPath -> do
+        (scope, rewritten) <- prepareSource opts
+        writeEvaluatedValue evaluateLocatedInScope scope outputPath rewritten
+      GenerateAstAction outputPath -> do
+        (_, rewritten) <- prepareSource opts
+        liftCliIO (writeOutput outputPath (renderExpression (locatedValue (rewrittenLocatedExpression rewritten))))
+      InterpretAstAction outputPath -> do
+        (sourceName, source) <- liftCliIO (readInput (commonInput opts))
+        rewritten <- diagnosticOrFail (parseDatraAstSource sourceName source)
+        scope <- prepareScope opts sourceName
+        writeEvaluatedValue executeLocatedInScope scope outputPath rewritten
+
+writeEvaluatedValue
+  :: (Scope -> Located Expression -> Either (DatraError InterpretingError) InterpretedValue)
+  -> Scope
   -> FilePath
-  -> StandardLibraryVisibility
-  -> [FilePath]
-  -> Input
-  -> IO (Scope, Located Expression)
-prepareSource locale errorPath visibility modulePaths input = do
-  (sourceName, source) <- readInput input
-  let parse = diagnosticOrFail locale errorPath
-        (parseDatraRawLocatedWithSourceName sourceName source)
-      prepare = prepareScope locale errorPath visibility sourceName modulePaths
-  (scope, raw) <- case modulePaths of
+  -> RewrittenSource
+  -> CliM ()
+writeEvaluatedValue run scope outputPath rewritten = do
+  evaluated <- locatedDiagnosticOrFail (run scope (rewrittenLocatedExpression rewritten))
+  rendered <- diagnosticOrFail (canonicalValueTextInScope scope evaluated)
+  liftCliIO (writeOutput outputPath rendered)
+
+prepareSource :: CommonOptions -> CliM (Scope, RewrittenSource)
+prepareSource opts = do
+  (sourceName, source) <- liftCliIO (readInput (commonInput opts))
+  let parse = diagnosticOrFail (parseDatraRawSource sourceName source)
+      prepare = prepareScope opts sourceName
+  (scope, raw) <- case commonModules opts of
     [] -> do
       raw <- parse
       scope <- prepare
       pure (scope, raw)
     _ -> (,) <$> prepare <*> parse
-  rewritten <- diagnosticOrFail locale errorPath (rewriteDatraSourceInScope scope raw)
+  rewritten <- diagnosticOrFail (rewriteParsedSourceInScope scope raw)
   pure (scope, rewritten)
 
-prepareScope
-  :: Locale
-  -> FilePath
-  -> StandardLibraryVisibility
-  -> FilePath
-  -> [FilePath]
-  -> IO Scope
-prepareScope locale errorPath visibility sourceName modulePaths = do
-  base <- standardLibraryScope visibility >>= diagnosticOrFail locale errorPath
-  modules <- loadRequestedModules base sourceName modulePaths
-    >>= diagnosticOrFail locale errorPath
+prepareScope :: CommonOptions -> FilePath -> CliM Scope
+prepareScope opts sourceName = do
+  base <- liftCliIO (standardLibraryScope (commonStdVisibility opts)) >>= diagnosticOrFail
+  modules <- liftCliIO (loadRequestedModules base sourceName (commonModules opts)) >>= diagnosticOrFail
   pure (installPreparedModules modules base)
 
 errorPathFor :: Input -> [FilePath] -> FilePath
@@ -353,18 +352,19 @@ errorPathFor input outputPaths =
             InputFile path | path /= "-" -> path
             _ -> defaultOutputPath
 
-diagnosticOrFail
+diagnosticOrFail :: LocalizedDiagnostic failure => Either failure value -> CliM value
+diagnosticOrFail = locatedDiagnosticOrFail . Bifunctor.first withoutSourceSpan
+
+locatedDiagnosticOrFail
   :: LocalizedDiagnostic failure
-  => Locale
-  -> FilePath
-  -> Either failure value
-  -> IO value
-diagnosticOrFail locale errorPath =
-  either
-    (failWithOutput errorPath
-      . renderDatraError locale
-      . withoutSourceSpan)
-    pure
+  => Either (DatraError failure) value
+  -> CliM value
+locatedDiagnosticOrFail result = case result of
+  Right val -> pure val
+  Left err -> do
+    locale <- CliM (asks cliLocale)
+    errorPath <- CliM (asks cliErrorPath)
+    liftCliIO (failWithOutput errorPath (renderDatraError locale err))
 
 failWithOutput :: FilePath -> String -> IO value
 failWithOutput errorPath rendered = do

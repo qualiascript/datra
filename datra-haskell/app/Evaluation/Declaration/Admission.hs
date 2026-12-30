@@ -137,6 +137,7 @@ admittedDeclarationNameEvidence declaration@(DeclarationNameAlternatives _ branc
   DeclarationNameEvidence (selectAdmittedDeclarationName declaration)
     (map preparedNameBranch branches)
     Nothing
+    Nothing
 
 requireDisjointAlternatives :: [DeclarationNameAlternatives] -> Either InterpretingError ()
 requireDisjointAlternatives declarations =

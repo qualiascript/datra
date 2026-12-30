@@ -7,6 +7,7 @@ module Evaluation.Declaration.Projection
 
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST (BranchIndex, Expression, stringTemplateExpression)
+import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.SlotIndex (atSlot, indexedSlots, slotFromNatural)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
@@ -22,7 +23,13 @@ import DatraTypes.Scope.Internal
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Declaration
+import Evaluation.Declaration (prepareDependentDeclarationBranch)
+import Evaluation.Declaration.Invoke
+  ( captureSelectMember
+  , evaluateDeclarationValueMember
+  , evaluatePreparedSourceBranch
+  , evaluatePreparedValueBranch
+  )
 import Evaluation.Expression.Template (requireTemplateOrdinalFamily)
 import Evaluation.Scope
   ( declarationGroupSkeletonLang
@@ -37,6 +44,14 @@ import Evaluation.Scope.Lookup
   , SelectedMember (selectedMemberValue)
   , selectDeclarationMemberInGroup
   )
+
+-- | Whether a source declaration's collection view projects canonical
+-- member-by-member ordinal rows (for @val@ declarations) or finite branch
+-- descriptors (for @rule@ declarations).
+data ProjectionMode
+  = CanonicalProjection
+  | DescriptorProjection
+  deriving (Eq, Show)
 
 -- | Capture the current 'EvalM' environment once and return a pure, lazy
 -- builder projecting any 'DeclarationGroup' into its 'DependentDeclarationFamily'
@@ -108,9 +123,12 @@ captureDeclarationProjections = do
                     NamedMember name <$> evalValueBranch (scoped, admitted, branchOrdinal, branch, implementation)))
             in makeDeclarationFamilyEnumeration descriptors (ordinalAvailable <$> descriptors)
           familyCaptured = scopedDependentDeclarationFamilyScope scoped
+          projectionMode
+            | declarationIsCanonicalValue scoped = CanonicalProjection
+            | otherwise = DescriptorProjection
           sourceProjections maybeAnn implementation = sourceDeclarationProjections
             familyCaptured
-            (declarationIsCanonicalValue scoped)
+            projectionMode
             branchEntries
             describe evaluateMember
             where
@@ -124,16 +142,16 @@ captureDeclarationProjections = do
 -- Their shared branch preparation is demanded only by the view in use.
 sourceDeclarationProjections
   :: Scope
-  -> Bool
+  -> ProjectionMode
   -> [(Expression, Either InterpretingError PreparedDependentDeclaration)]
   -> (BranchIndex -> String -> Expression -> PreparedDependentDeclaration -> Either InterpretingError NamedMember)
   -> (BranchIndex -> String -> PreparedDependentDeclaration -> [InterpretedValue] -> Either InterpretingError NamedMember)
   -> DeclarationFamilyEnumeration
-sourceDeclarationProjections familyScope canonical branchEntries describe evaluateMember =
+sourceDeclarationProjections familyScope mode branchEntries describe evaluateMember =
   makeDeclarationFamilyEnumeration
-    (if canonical
-      then ordinal >>= requireOrdinalAvailable
-      else Right (declarationDescriptorProjection branchEntries describe))
+    (case mode of
+      CanonicalProjection -> ordinal >>= requireOrdinalAvailable
+      DescriptorProjection -> Right (declarationDescriptorProjection branchEntries describe))
     ordinal
   where
     ordinal = appendOrdinalAvailability
@@ -169,6 +187,5 @@ declarationDescriptorProjection branches describe = ordinalProjection
         | let branchIndex = slotFromNatural idx
         , Just (written, preparedBranch) <- atSlot branchIndex branches -> do
             branch <- preparedBranch
-            name <- projectDeclarationBranchDescriptor branch
-            Just <$> describe branchIndex name written branch
+            Just <$> describe branchIndex (renderSourceExpression written) written branch
       _ -> Right Nothing

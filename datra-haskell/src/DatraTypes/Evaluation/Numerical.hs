@@ -20,7 +20,8 @@ module Evaluation.Numerical
   , ConstantNumericalOperation (..)
   , ConstantNumericalAnalysis (..)
   , analyzeConstantNumericalOperation
-  , numericalOperationImpossibleError
+  , NumericalFailure (..)
+  , liftNumericalFailure
   ) where
 
 import DatraOrdinal
@@ -31,6 +32,7 @@ import DatraOrdinal
 import Evaluation.Error
   ( FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretingError (..)
+  , PresentationOutcome
   )
 import Evaluation.Construction
   ( makeExplicit
@@ -53,36 +55,50 @@ import NumericalOperators.Semantics
 import NumericalOperators.NumericalOperand (someSuperEllipsis)
 import SuperEllipsisInsertion (fullSomeSuperEllipsisInsertion)
 
-type ValuePresenter = InterpretedValue -> Either InterpretingError String
+-- | Pure domain failure for numerical operations, keeping arithmetic decoupled
+-- from scope-bound source presentation. Outer callers lift via
+-- 'liftNumericalFailure' at the evaluation boundary.
+data NumericalFailure
+  = ImpossibleNumericalOperands !InterpretedValue !InterpretedValue
+  | NumericalInterpretingError !InterpretingError
+
+liftNumericalFailure
+  :: (InterpretedValue -> PresentationOutcome)
+  -> Either NumericalFailure a
+  -> Either InterpretingError a
+liftNumericalFailure present (Left (ImpossibleNumericalOperands left right)) =
+  Left (NumericalOperationImpossible (present left) (present right))
+liftNumericalFailure _ (Left (NumericalInterpretingError err)) = Left err
+liftNumericalFailure _ (Right value) = Right value
+
+liftNumericError :: Either InterpretingError a -> Either NumericalFailure a
+liftNumericError = either (Left . NumericalInterpretingError) Right
 
 addValues
-  :: ValuePresenter
+  :: InterpretedValue
   -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-addValues present left right = do
+  -> Either NumericalFailure InterpretedValue
+addValues left right = do
   case (integerLimitProjection left, integerLimitProjection right) of
     (Just leftLimit, Just rightLimit) ->
-      addIntegerLimits present left right leftLimit rightLimit
+      addIntegerLimits left right leftLimit rightLimit
     _ -> case (numericalProjection left, numericalProjection right) of
-      (Just (IntegerNumerical _), _) -> integerBinary (+) left right
-      (_, Just (IntegerNumerical _)) -> integerBinary (+) left right
-      _ -> do
+      (Just (IntegerNumerical _), _) -> liftNumericError (integerBinary (+) left right)
+      (_, Just (IntegerNumerical _)) -> liftNumericError (integerBinary (+) left right)
+      _ -> liftNumericError $ do
         leftValue <- requireFiniteNumerical left
         rightValue <- requireFiniteNumerical right
         pure (makeNumericalResult
           (addNumericalDenotations leftValue rightValue))
 
 subtractValues
-  :: ValuePresenter
+  :: InterpretedValue
   -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-subtractValues present left right = do
-  leftValue <- requireIntegerLimit left
-  rightValue <- requireIntegerLimit right
-  addIntegerLimits present
-    left right leftValue (negateIntegerLimit rightValue)
+  -> Either NumericalFailure InterpretedValue
+subtractValues left right = do
+  leftValue <- liftNumericError (requireIntegerLimit left)
+  rightValue <- liftNumericError (requireIntegerLimit right)
+  addIntegerLimits left right leftValue (negateIntegerLimit rightValue)
 
 plusValue
   :: InterpretedValue
@@ -100,18 +116,17 @@ minusValue value =
     <$> requireIntegerLimit value
 
 multiplyValues
-  :: ValuePresenter
+  :: InterpretedValue
   -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-multiplyValues present left right = do
+  -> Either NumericalFailure InterpretedValue
+multiplyValues left right = do
   case (integerLimitProjection left, integerLimitProjection right) of
     (Just leftLimit, Just rightLimit) ->
-      multiplyIntegerLimits present left right leftLimit rightLimit
+      multiplyIntegerLimits left right leftLimit rightLimit
     _ -> case (numericalProjection left, numericalProjection right) of
-      (Just (IntegerNumerical _), _) -> integerBinary (*) left right
-      (_, Just (IntegerNumerical _)) -> integerBinary (*) left right
-      _ -> do
+      (Just (IntegerNumerical _), _) -> liftNumericError (integerBinary (*) left right)
+      (_, Just (IntegerNumerical _)) -> liftNumericError (integerBinary (*) left right)
+      _ -> liftNumericError $ do
         leftValue <- requireFiniteNumerical left
         rightValue <- requireFiniteNumerical right
         pure (makeNumericalResult
@@ -142,60 +157,47 @@ integerBinary operation left right = do
   pure (makeInteger (operation leftValue rightValue))
 
 addIntegerLimits
-  :: ValuePresenter
-  -> InterpretedValue
+  :: InterpretedValue
   -> InterpretedValue
   -> IntegerLimit
   -> IntegerLimit
-  -> Either InterpretingError InterpretedValue
-addIntegerLimits present leftValue rightValue PositiveInfinity NegativeInfinity =
-  numericalOperationImpossibleError present leftValue rightValue
-addIntegerLimits present leftValue rightValue NegativeInfinity PositiveInfinity =
-  numericalOperationImpossibleError present leftValue rightValue
-addIntegerLimits _ _ _ PositiveInfinity _ =
+  -> Either NumericalFailure InterpretedValue
+addIntegerLimits leftValue rightValue PositiveInfinity NegativeInfinity =
+  Left (ImpossibleNumericalOperands leftValue rightValue)
+addIntegerLimits leftValue rightValue NegativeInfinity PositiveInfinity =
+  Left (ImpossibleNumericalOperands leftValue rightValue)
+addIntegerLimits _ _ PositiveInfinity _ =
   Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ _ _ PositiveInfinity =
+addIntegerLimits _ _ _ PositiveInfinity =
   Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ _ NegativeInfinity _ =
+addIntegerLimits _ _ NegativeInfinity _ =
   Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ _ _ _ NegativeInfinity =
+addIntegerLimits _ _ _ NegativeInfinity =
   Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ _ _ (FiniteInteger left) (FiniteInteger right) =
+addIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
   Right (makeInteger (left + right))
 
 multiplyIntegerLimits
-  :: ValuePresenter
-  -> InterpretedValue
+  :: InterpretedValue
   -> InterpretedValue
   -> IntegerLimit
   -> IntegerLimit
-  -> Either InterpretingError InterpretedValue
-multiplyIntegerLimits present leftValue rightValue (FiniteInteger 0) PositiveInfinity =
-  numericalOperationImpossibleError present leftValue rightValue
-multiplyIntegerLimits present leftValue rightValue (FiniteInteger 0) NegativeInfinity =
-  numericalOperationImpossibleError present leftValue rightValue
-multiplyIntegerLimits present leftValue rightValue PositiveInfinity (FiniteInteger 0) =
-  numericalOperationImpossibleError present leftValue rightValue
-multiplyIntegerLimits present leftValue rightValue NegativeInfinity (FiniteInteger 0) =
-  numericalOperationImpossibleError present leftValue rightValue
-multiplyIntegerLimits _ _ _ (FiniteInteger left) (FiniteInteger right) =
+  -> Either NumericalFailure InterpretedValue
+multiplyIntegerLimits leftValue rightValue (FiniteInteger 0) PositiveInfinity =
+  Left (ImpossibleNumericalOperands leftValue rightValue)
+multiplyIntegerLimits leftValue rightValue (FiniteInteger 0) NegativeInfinity =
+  Left (ImpossibleNumericalOperands leftValue rightValue)
+multiplyIntegerLimits leftValue rightValue PositiveInfinity (FiniteInteger 0) =
+  Left (ImpossibleNumericalOperands leftValue rightValue)
+multiplyIntegerLimits leftValue rightValue NegativeInfinity (FiniteInteger 0) =
+  Left (ImpossibleNumericalOperands leftValue rightValue)
+multiplyIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
   Right (makeInteger (left * right))
-multiplyIntegerLimits _ _ _ left right =
+multiplyIntegerLimits _ _ left right =
   Right (makeIntegerLimit
     (if integerLimitSign left == integerLimitSign right
       then PositiveInfinity
       else NegativeInfinity))
-
-numericalOperationImpossibleError
-  :: ValuePresenter
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError value
-numericalOperationImpossibleError present left right = do
-  leftPresentation <- present left
-  rightPresentation <- present right
-  Left (NumericalOperationImpossible
-    leftPresentation rightPresentation)
 
 integerLimitSign :: IntegerLimit -> Ordering
 integerLimitSign NegativeInfinity = LT

@@ -2,6 +2,7 @@
 module Evaluation.Specification.Decision
   ( Decision (..)
   , decisionProved
+  , decisionRefuted
   , decisionNotRefuted
   , decideAll
   , decideAny
@@ -63,9 +64,11 @@ decisionProved :: Decision proof -> Bool
 decisionProved (DecisionProved _) = True
 decisionProved _ = False
 
+decisionRefuted :: Decision proof -> Bool
+decisionRefuted = isRefuted
+
 decisionNotRefuted :: Decision proof -> Bool
-decisionNotRefuted DecisionRefuted = False
-decisionNotRefuted _ = True
+decisionNotRefuted = not . isRefuted
 
 isRefuted :: Decision proof -> Bool
 isRefuted DecisionRefuted = True

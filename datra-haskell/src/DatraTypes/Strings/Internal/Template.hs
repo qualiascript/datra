@@ -27,7 +27,7 @@ module DatraTypes.Strings.Internal.Template
 
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
-import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotOffset, zeroSlot)
+import DatraLanguage.SlotIndex (SlotIndex, nextSlot, zeroSlot)
 import DatraOrdinal (Ordinal)
 import DatraTypes.Strings.Internal.Lang
   ( StringFederation
@@ -37,7 +37,6 @@ import DatraTypes.Strings.Internal.Lang
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString, nonEmptyStringToText)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Specification.Decision (Decision)
-import Numeric.Natural (Natural)
 
 data TemplateSlotTag
 
@@ -77,19 +76,20 @@ compiledTemplateResultSegments (StaticTemplateLiteral (Just literal)) =
 compiledTemplateResultSegments (ParameterizedTemplate template) =
   compiledTemplateSegments template
 
--- | Render a compiled template by projecting each capture segment through the
--- caller's text algebra while preserving literal segments directly.
+-- | Render a compiled template by projecting each typed capture slot through
+-- the caller's 'Applicative' text algebra while preserving literal segments.
 renderCompiledTemplate
-  :: (Natural -> value -> Either InterpretingError String)
+  :: Applicative f
+  => (TemplateSlot -> value -> f String)
   -> CompiledTemplateResult value
-  -> Either InterpretingError String
+  -> f String
 renderCompiledTemplate renderCapture =
   fmap concat . traverse renderSegment . compiledTemplateResultSegments
   where
     renderSegment (CompiledTemplateLiteral literal) =
-      Right (nonEmptyStringToText literal)
+      pure (nonEmptyStringToText literal)
     renderSegment (CompiledTemplateCapture slot schema _) =
-      renderCapture (slotOffset slot) schema
+      renderCapture slot schema
 
 -- | Transform every capture payload of a compiled template while preserving
 -- its sealed sequential 'TemplateSlot' numbering and non-empty capture invariant.

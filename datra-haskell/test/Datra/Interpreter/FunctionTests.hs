@@ -34,9 +34,10 @@ import DatraTypes
   , interpretedFunction
   , interpretedMap
   , interpretedMapValueAtChecked
-  , interpretedSemanticResult
+  , interpretedSemantics
   , listTypeValue
   , makeCheckedLazyMapValue
+  , makeFlatAtlasMap
   , naturalTypeValue
   , naturalValue
   , neverValue
@@ -45,6 +46,7 @@ import DatraTypes
   , valuedNaturalRangeValue
   , withDependentDeclarationFamily
   )
+import DatraTypes.Strings qualified as Strings
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import Evaluation.Expression (executeExpressionInScope)
 import Numeric.Natural (Natural)
@@ -58,6 +60,7 @@ functionTests stdScope =
     [ argumentSchemaMatrixTests stdScope
     , nestedGenericConstructionTests
     , genericDomainOwnershipTests
+    , pr1aGenericAndOverloadTests
     , testGroup "application"
         [ programCase "it observes the complete given map"
             (unlines
@@ -784,8 +787,8 @@ nestedGenericConstructionTests =
               value <- evaluate expression
               function <- maybe (fail "expected a function signature") pure
                 (interpretedFunction value)
-              pure (interpretedSemanticResult (functionDomain function),
-                interpretedSemanticResult (functionCodomain function))
+              pure (interpretedSemantics (functionDomain function),
+                interpretedSemantics (functionCodomain function))
         expected <- contract dependentSignature
         mapM_ (\callable -> do
           actual <- contract callable
@@ -870,11 +873,11 @@ nestedGenericConstructionTests =
             original = instantiateGeneric AST.GenericSum bound (natural 20)
             refined = AST.MapSpecification original (innerSignature AST.GenericSum bound)
             package = AST.AtlasMap [natural 2, natural 20]
-        expected <- interpretedSemanticResult <$> evaluate package
+        expected <- interpretedSemantics <$> evaluate package
         mapM_ (\callable -> do
           result <- evaluate (AST.MapSpecification package callable)
           assertEqual "the dependent sum accepts its witness and fibre"
-            expected (interpretedSemanticResult result))
+            expected (interpretedSemantics result))
           [original, refined]
     , HUnit.testCase "narrowed function refinement cannot use the old projection" $ do
         let refined = AST.MapSpecification (instantiate reference)
@@ -966,7 +969,7 @@ nestedGenericConstructionTests =
           [evaluatedDependentDeclaration "callback" callback]
           (AST.FunctionApplication (identifier "callback") (natural 0)))
         assertEqual "the projected callable retains the selected witness"
-          (interpretedSemanticResult (naturalValue 1)) (interpretedSemanticResult result)
+          (interpretedSemantics (naturalValue 1)) (interpretedSemantics result)
     , HUnit.testCase "generic map filtering preserves optional-name specification" $ do
         let target = optionalDependentType "visible" (identifier "Nat")
             plain = declarationValue "visible" (natural 2)
@@ -991,18 +994,18 @@ nestedGenericConstructionTests =
           >>= maybe (fail "expected the retained visible row") pure
         ordinal <- evaluateWithRows selected
         assertEqual "named and ordinal selection retain the same ordinary value"
-          (interpretedSemanticResult ordinal)
-          (interpretedSemanticResult (namedMemberValue visibleMember))
+          (interpretedSemantics ordinal)
+          (interpretedSemantics (namedMemberValue visibleMember))
         expected <- evaluate (AST.MapSpecification plain target)
         specified <- traverse evaluateWithRows
           [ AST.MapSpecification selected target
           ]
         mapM_ (assertEqual "specification preserves the optional name"
-          (interpretedSemanticResult expected) . interpretedSemanticResult) specified
+          (interpretedSemantics expected) . interpretedSemantics) specified
         optionalTarget <- evaluate target
         included <- either (fail . show) pure (subfederationValues ordinal optionalTarget)
         assertEqual "the retained value inhabits the optional-name family"
-          (interpretedSemanticResult (booleanValue True)) (interpretedSemanticResult included)
+          (interpretedSemantics (booleanValue True)) (interpretedSemantics included)
     ]
   where
     identifier = AST.IdentifierReference . ident
@@ -1063,9 +1066,11 @@ lookupFamilyMember
   :: DependentDeclarationFamily
   -> String
   -> Either InterpretingError (Maybe NamedMember)
-lookupFamilyMember family name = do
-  matched <- selectNamedNamespaceMember (dependentDeclarationFamilyNamespace family) name
-  traverse demandNamedMember matched
+lookupFamilyMember family name = case Strings.nonEmptyFromText name of
+  Nothing -> Right Nothing
+  Just candidate -> do
+    matched <- selectNamedNamespaceMember (dependentDeclarationFamilyNamespace family) candidate
+    traverse demandNamedMember matched
 
 genericDomainOwnershipTests :: TestTree
 genericDomainOwnershipTests =
@@ -1099,8 +1104,8 @@ genericDomainOwnershipTests =
             (bind AST.GenericSum (AST.Equality witness witness)) (named "second" 8)) of
           Left failure -> assertFailure (show failure)
           Right value -> assertEqual "the bound witness"
-            (interpretedSemanticResult (booleanValue True))
-            (interpretedSemanticResult value)
+            (interpretedSemantics (booleanValue True))
+            (interpretedSemantics value)
     , HUnit.testCase "constructing a sum without a range envelope leaves its body untouched" $
         case evaluateClosedWithDeclarations
           [ hostBinding
@@ -1168,9 +1173,45 @@ genericDomainOwnershipTests =
         closed <- evaluateOpen (applyBody (AST.Equality witnessValue witnessValue))
           >>= either (fail . show) pure
         assertEqual "a public observation may escape"
-          (interpretedSemanticResult (booleanValue True))
-          (interpretedSemanticResult closed)
+          (interpretedSemantics (booleanValue True))
+          (interpretedSemantics closed)
         escaped <- evaluateOpen (applyBody witnessValue)
+        case escaped of
+          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
+          Left failure -> assertFailure (show failure)
+          Right value -> assertFailure (renderInterpretedValue value)
+    , HUnit.testCase "PR 2A: inner helper preserves outer existential provenance without clobbering" $ do
+        let outerSig = AST.FunctionTypeExpression
+              (AST.AtlasMap
+                [ introductionWith AST.GenericSum (AST.literalIdentifierExpression (ident "A")) (reference "Nat")
+                , dependentArgumentType "a" (reference "A")
+                ])
+              testAnyExpr
+            helperSig = AST.FunctionTypeExpression (optionalDependentType "x" testAnyExpr) testAnyExpr
+            helperFn = AST.FunctionApplication helperSig
+              (hostDoExpression [] (AST.AtlasMap [reference "x", natural 1]))
+            helperDecl = AST.declareValue (AST.literalIdentifierExpression (ident "g")) helperFn
+            callHelper = AST.FunctionApplication (reference "g") (reference "a")
+            -- Public observations on (g a) inside outer succeed because g preserves
+            -- A's occurrence instead of clobbering it with g's activation.
+            observedOuter = AST.FunctionApplication
+              (AST.FunctionApplication outerSig
+                (hostDoExpression [helperDecl]
+                  (AST.AtlasMap
+                    [ AST.Equality (AST.MapAccess callHelper (natural 0)) (reference "a")
+                    , AST.Equality (AST.MapAccess callHelper (natural 1)) (natural 1)
+                    ])))
+              (AST.AtlasMap [named "A" 7, named "a" 7])
+            -- Returning (g a) directly out of outer still rejects because A escapes outer.
+            escapingOuter = AST.FunctionApplication
+              (AST.FunctionApplication outerSig
+                (hostDoExpression [helperDecl] callHelper))
+              (AST.AtlasMap [named "A" 7, named "a" 7])
+        observed <- evaluateOpen observedOuter >>= either (fail . show) pure
+        assertEqual "inner helper return stays accessible inside outer existential scope"
+          (interpretedSemantics (makeFlatAtlasMap [booleanValue True, booleanValue True]))
+          (interpretedSemantics observed)
+        escaped <- evaluateOpen escapingOuter
         case escaped of
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
           Left failure -> assertFailure (show failure)
@@ -1198,7 +1239,7 @@ genericDomainOwnershipTests =
             access base index = AST.MapAccess base (natural index)
             comparePaths label expected function = do
               let check path = assertEqual (label <> " " <> path)
-                    (interpretedSemanticResult expected) . interpretedSemanticResult
+                    (interpretedSemantics expected) . interpretedSemantics
               direct <- evaluate (label <> " ordinary") [] (ordinary function)
               check "ordinary" direct
               ordinal <- evaluate (label <> " ordinal") [] (access (access function 1) 0)
@@ -1278,6 +1319,189 @@ genericDomainOwnershipTests =
       Left failure -> assertEqual "the existing diagnostic"
         (GenericIntroductionOutsideFunctionType operator) failure
       Right value -> assertFailure (renderInterpretedValue value)
+
+pr1aGenericAndOverloadTests :: TestTree
+pr1aGenericAndOverloadTests =
+  testGroup "PR 1A generic scoping, unified slots, error preservation, and lazy views"
+    [ HUnit.testCase "unnamed generic-dependent parameter validates against instantiated generic" $ do
+        -- ((&T :: Any); T) -> Any
+        let fn = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.AtlasMap [intro AST.GenericProduct "T" testAnyExpr, ref "T"])
+                testAnyExpr)
+              (hostDoExpression [] (natural 1))
+        ok <- evalBase (AST.FunctionApplication fn (AST.AtlasMap [ref "Nat", natural 3]))
+        assertEqual "positive control accepts matching unnamed slot" "1" (renderInterpretedValue ok)
+        err <- evalBaseRaw (AST.FunctionApplication fn (AST.AtlasMap [ref "Nat", asciiString "bad"]))
+        assertEqual "negative control rejects mismatched unnamed slot"
+          (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+          (fmap renderInterpretedValue err)
+
+    , HUnit.testCase "inline multi-branch existential GenericIntroductionExpression enforces ^T protection without synthetic AST rewriting" $ do
+        -- (x : ^($"T" | $"U") :: Any) -> Any
+        let multiIntro = AST.GenericIntroductionExpression AST.GenericArgument
+              { AST.genericArgumentPolarity = AST.GenericSum
+              , AST.genericArgumentName =
+                  AST.IdentifierExpression (AST.EitherType (asciiString "T") (asciiString "U"))
+              , AST.genericArgumentBound = Just testAnyExpr
+              }
+            mkFn output body = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.DeclarationExpression (AST.declareType (AST.IdentifierExpression (asciiString "x")) multiIntro))
+                output)
+              (hostDoExpression [] body)
+            arg = AST.AtlasMap [ref "Nat", declarationValue "x" (natural 3)]
+            badPositional = AST.AtlasMap [ref "Nat", natural 3]
+        closedObs <- evalBase (AST.FunctionApplication (mkFn testAnyExpr (AST.Equality (ref "x") (natural 3))) arg)
+        assertEqual "positive control permits closed observation of inline multi-branch ^T parameter"
+          (interpretedSemantics (booleanValue True)) (interpretedSemantics closedObs)
+        posRejected <- evalBaseRaw (AST.FunctionApplication (mkFn testAnyExpr (AST.Equality (ref "x") (natural 3))) badPositional)
+        assertEqual "required public name rejects positional argument"
+          (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+          (fmap renderInterpretedValue posRejected)
+        escaped <- evalBase (AST.FunctionApplication (mkFn (ref "Never") (ref "x")) arg)
+        assertEqual "escaping inline multi-branch ^T parameter is blocked as Never"
+          (interpretedSemantics neverValue) (interpretedSemantics escaped)
+
+    , HUnit.testCase "MapConcatenation domain parameters receive telescope validation and ^T protection" $ do
+        -- ((^T :: Any), (y : T)) -> Any
+        let mkFn output body = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.MapConcatenation
+                  (intro AST.GenericSum "T" testAnyExpr)
+                  (dependentArgumentType "y" (ref "T")))
+                output)
+              (hostDoExpression [] body)
+            goodArg = AST.AtlasMap [ref "Nat", declarationValue "y" (natural 3)]
+            badArg = AST.AtlasMap [ref "Nat", declarationValue "y" (asciiString "bad")]
+        closedObs <- evalBase (AST.FunctionApplication (mkFn testAnyExpr (AST.Equality (ref "y") (natural 3))) goodArg)
+        assertEqual "positive control accepts matching MapConcatenation slot"
+          (interpretedSemantics (booleanValue True)) (interpretedSemantics closedObs)
+        badRes <- evalBaseRaw (AST.FunctionApplication (mkFn testAnyExpr (ref "y")) badArg)
+        assertEqual "mismatched MapConcatenation slot fails validation"
+          (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+          (fmap renderInterpretedValue badRes)
+        escaped <- evalBase (AST.FunctionApplication (mkFn (ref "Never") (ref "y")) goodArg)
+        assertEqual "MapConcatenation slot inherits ^T protection"
+          (interpretedSemantics neverValue) (interpretedSemantics escaped)
+
+    , HUnit.testCase "EitherType unnamed domain slot validates against instantiated generic" $ do
+        -- ((&T :: Any); (T | (tag : Str))) -> Any
+        -- Required public name @tag : Str@ is disjoint from @Any@, so the
+        -- static signature @Any | (tag : Str)@ is well-formed while each call
+        -- validates the unnamed slot against the instantiated @T | (tag : Str)@.
+        let fn = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.AtlasMap
+                  [ intro AST.GenericProduct "T" testAnyExpr
+                  , AST.EitherType (ref "T") (dependentArgumentType "tag" (ref "Str"))
+                  ])
+                testAnyExpr)
+              (hostDoExpression [] (natural 1))
+        okNum <- evalBase (AST.FunctionApplication fn (AST.AtlasMap [ref "SmallNat", natural 4]))
+        assertEqual "positive control accepts left EitherType branch" "1" (renderInterpretedValue okNum)
+        okStr <- evalBase (AST.FunctionApplication fn (AST.AtlasMap [ref "SmallNat", declarationValue "tag" (asciiString "ok")]))
+        assertEqual "positive control accepts right EitherType branch" "1" (renderInterpretedValue okStr)
+        bad <- evalBaseRaw (AST.FunctionApplication fn (AST.AtlasMap [ref "SmallNat", natural 7]))
+        assertEqual "EitherType slot rejects value outside instantiated (0..5) | (tag : Str)"
+          (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+          (fmap renderInterpretedValue bad)
+
+    , HUnit.testCase "nested multi-branch generic shadows later outer generic in bound validation" $ do
+        -- (&T :: (&($"U" | $"V") -> U); &U :: Any) -> Any should succeed,
+        -- while (&T :: U; &U :: Any) -> Any must fail ForwardGenericBoundReference.
+        let nestedMultiU = AST.GenericIntroductionExpression AST.GenericArgument
+              { AST.genericArgumentPolarity = AST.GenericProduct
+              , AST.genericArgumentName =
+                  AST.IdentifierExpression (AST.EitherType (asciiString "U") (asciiString "V"))
+              , AST.genericArgumentBound = Just testAnyExpr
+              }
+            shadowedSig = AST.FunctionTypeExpression
+              (AST.AtlasMap
+                [ intro AST.GenericProduct "T" (AST.FunctionTypeExpression nestedMultiU (ref "U"))
+                , intro AST.GenericProduct "U" testAnyExpr
+                ])
+              testAnyExpr
+            forwardSig = AST.FunctionTypeExpression
+              (AST.AtlasMap
+                [ intro AST.GenericProduct "T" (ref "U")
+                , intro AST.GenericProduct "U" testAnyExpr
+                ])
+              testAnyExpr
+        okVal <- evalBase shadowedSig
+        assertBool "shadowed nested multi-branch generic signature is accepted"
+          (maybe False (const True) (interpretedFunction okVal))
+        badRes <- evalBaseRaw forwardSig
+        assertEqual "unshadowed forward generic bound reference still fails"
+          (Left (ForwardGenericBoundReference "T" "U"))
+          (fmap renderInterpretedValue badRes)
+
+    , HUnit.testCase "hard lexical failure in overloaded branch aborts instead of falling through" $ do
+        -- Existential branch whose body fails with UnknownIdentifier "missing_boom"
+        -- combined with a matching Str branch.
+        let brokenExistential = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.AtlasMap [intro AST.GenericSum "T" testAnyExpr])
+                testAnyExpr)
+              (hostDoExpression [] (ref "missing_boom"))
+            branchBroken = AST.FunctionApplication
+              (AST.FunctionTypeExpression brokenExistential testAnyExpr)
+              (hostDoExpression [] (natural 1))
+            branchNat = AST.FunctionApplication
+              (AST.FunctionTypeExpression (ref "Nat") testAnyExpr)
+              (hostDoExpression [] (natural 1))
+            branchStr = AST.FunctionApplication
+              (AST.FunctionTypeExpression (ref "Str") testAnyExpr)
+              (hostDoExpression [] (natural 2))
+            -- Positive control: plain Nat mismatch falls through to Str branch cleanly.
+            okCall = AST.FunctionApplication (AST.EitherType branchNat branchStr) (asciiString "hi")
+            -- Hard failure: evaluating brokenExistential's package triggers UnknownIdentifier.
+            hardCall = AST.FunctionApplication
+              (AST.EitherType branchBroken branchStr)
+              (AST.AtlasMap [ref "Nat", natural 3])
+        okVal <- evalBase okCall
+        assertEqual "positive control selects matching branch on ordinary mismatch"
+          "2" (renderInterpretedValue okVal)
+        hardRes <- evalBaseRaw hardCall
+        assertEqual "hard failure aborts overload selection instead of collapsing to NoApplicableFunctionAlternative"
+          (Left (UnknownIdentifier "missing_boom"))
+          (fmap renderInterpretedValue hardRes)
+
+    , HUnit.testCase "creating a generic existential function does not eagerly force its body" $ do
+        -- ((^n :: Nat) -> Any) (do yield missing_boom .. n)
+        -- Exercises both genericFamilyEnvelope (reservationTarget) and
+        -- genericFunctionCoalizedMapView without forcing the body at creation.
+        let lazyFn = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.AtlasMap [intro AST.GenericSum "n" (ref "Nat")])
+                testAnyExpr)
+              (hostDoExpression [] (AST.SuperEllipsisRange (ref "missing_boom") (ref "n")))
+        created <- evalBase lazyFn
+        assertBool "function construction succeeds lazily without forcing body"
+          (maybe False (const True) (interpretedFunction created))
+        demanded <- evalBaseRaw (AST.FunctionApplication lazyFn (natural 2))
+        assertEqual "positive control: calling the function forces the body and reports UnknownIdentifier"
+          (Left (UnknownIdentifier "missing_boom"))
+          (fmap renderInterpretedValue demanded)
+    ]
+  where
+    intro polarity name bound = AST.GenericIntroductionExpression AST.GenericArgument
+      { AST.genericArgumentPolarity = polarity
+      , AST.genericArgumentName = AST.IdentifierExpression (asciiString name)
+      , AST.genericArgumentBound = Just bound
+      }
+    evalBaseRaw expr = do
+      natType <- either (fail . show) pure naturalTypeValue
+      smallNatType <- either (fail . show) pure (valuedNaturalRangeValue 0 5)
+      let strType = coalizeValue (listTypeValue charTypeValue)
+      pure (evaluateClosedWithDeclarations
+        [ hostBinding
+        , evaluatedDependentDeclaration "Nat" natType
+        , evaluatedDependentDeclaration "SmallNat" smallNatType
+        , evaluatedDependentDeclaration "Str" strType
+        , evaluatedDependentDeclaration "Never" neverValue
+        ] expr)
+    evalBase expr = evalBaseRaw expr >>= either (fail . show) pure
 
 data ArgumentSchemaCase = ArgumentSchemaCase
   { argumentCaseName :: String

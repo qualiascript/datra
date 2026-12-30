@@ -89,7 +89,7 @@ specifyValuesWithoutEvidence source target
         source
         target
   | Just dependent <- dependentSumView target =
-      evaluatedDependentSumSpecify dependent source
+      dependentSumSpecify dependent source
   | Just (EitherForm _) <- exactValueForm target
   , any isDependentSum (argumentAlternatives target) =
       case

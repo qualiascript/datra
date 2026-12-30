@@ -6,6 +6,9 @@ module LibraryFiles
   ) where
 
 import Control.Exception (IOException, try)
+import Control.Monad (guard)
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Maybe (MaybeT (..), runMaybeT)
 import Parsing.Common (ensureDatraExtension)
 import Paths_datra_haskell (getDataFileName)
 import System.Directory (doesFileExist)
@@ -19,15 +22,13 @@ standardLibraryFileName = "std.datra"
 -- The directory contents, rather than a Haskell registry, decide which
 -- optional modules exist.
 bundledLibrary :: FilePath -> IO (Maybe (FilePath, String))
-bundledLibrary requested = do
+bundledLibrary requested = runMaybeT $ do
   let filename = ensureDatraExtension (takeFileName requested)
-  path <- getDataFileName ("libs" </> filename)
-  exists <- doesFileExist path
-  if not exists
-    then pure Nothing
-    else do
-      loaded <- try (readFile' path) :: IO (Either IOException String)
-      pure ((path,) <$> either (const Nothing) Just loaded)
+  path <- lift (getDataFileName ("libs" </> filename))
+  lift (doesFileExist path) >>= guard
+  loaded <- lift (try (readFile' path) :: IO (Either IOException String))
+  source <- MaybeT (pure (either (const Nothing) Just loaded))
+  pure (path, source)
 
 -- | Require one shipped library at an explicit IO boundary. Cabal's data-file
 -- lookup keeps this independent of the current working directory.

@@ -173,14 +173,12 @@ library
         DatraLanguage.Scoping
         DatraLanguage.StringTemplate
         DatraTypes
-        DatraTypes.Closure
         DatraTypes.DependentTypes
         DatraTypes.Evaluation
         DatraTypes.Module
         DatraTypes.Module.Source
         DatraTypes.Scope
         DatraTypes.Scope.Internal
-        DatraTypes.Scope.Protection
         DatraTypes.Strings
         StringInterpolation
         StringInterpolation.Exact
@@ -441,6 +439,7 @@ library
         Evaluation.Federation
         Evaluation.Federation.Structure
         Evaluation.FunctionArguments
+        Evaluation.GenericNames
         Evaluation.Identifier
         Evaluation.OrdinalIndexedFamily
         Evaluation.Length
@@ -470,8 +469,15 @@ library
         Evaluation.TypeFamily.ExpressionBlock
         Evaluation.TypeFamily.DeclarationExpression
         Evaluation.Specification.Projection
+        Evaluation.Slot
         Evaluation.Value
+        Evaluation.Value.Block
+        Evaluation.Value.Declaration
+        Evaluation.Value.Function
+        Evaluation.Value.Optional
+        Evaluation.Value.Range
         Evaluation.Value.Semantics
+        Evaluation.Value.Types
         Evaluation.ValueImage
         Evaluation.Arguments
         DatraTypes.Strings.Internal.Byte
@@ -554,14 +560,16 @@ library datra-runtime
     import:           warnings
     exposed-modules:
         CanonicalParsing
+        Interpreting.Rewrite
         Interpreting.Source
         DatraHost
         ModuleInputs
         Evaluation.Closure
-        Evaluation.Closure.Resolver
         Evaluation.Declaration
         Evaluation.Declaration.Admission
         Evaluation.Declaration.Branch
+        Evaluation.Declaration.Canonical
+        Evaluation.Declaration.Invoke
         Evaluation.Declaration.Projection
         Evaluation.Expression
         Evaluation.Expression.Block
@@ -581,8 +589,8 @@ library datra-runtime
         Evaluation.Scope
         Evaluation.Scope.Contextual
         Evaluation.Scope.Frame
-        Evaluation.Scope.GenericProtection
         Evaluation.Scope.Lookup
+        Evaluation.Scope.OpenFrame
         Evaluation.Scope.Presentation
         Evaluation.Scope.Protection
         LibraryFiles
@@ -633,7 +641,8 @@ executable datra-haskell
         datra-haskell,
         datra-haskell:datra-runtime,
         filepath >= 1.4 && < 1.6,
-        optparse-applicative >= 0.18 && < 0.20
+        optparse-applicative >= 0.18 && < 0.20,
+        transformers >= 0.5 && < 0.7
     hs-source-dirs:   app/cli
     default-language: GHC2021
 

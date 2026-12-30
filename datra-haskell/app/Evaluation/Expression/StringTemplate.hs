@@ -16,7 +16,6 @@ import DatraTypes.Evaluation (EvalM, askScope, evalExpression, liftEitherEval)
 import DatraTypes.Scope (scopeActivation)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression.Protected (checkedResult)
-import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Protection (runProtectedOperationWithContract)
 import StringInterpolation (captureSlotHead)
 
@@ -31,7 +30,7 @@ evaluateStringTemplate body =
       let pairs = stringTemplateInterpolations body
       values <- traverse (evalExpression . fst) pairs
       liftEitherEval $ runProtectedOperationWithContract (scopeActivation scope)
-        genericOperationResultDecision contextuallySpecify values $ \actuals -> do
+        decideClosedPublicResultContract contextuallySpecify values $ \actuals -> do
           let boundPairs = zipWith (\(expr, trail) actual -> ((expr, actual), trail)) pairs actuals
               boundBody = StringTemplateBody (stringTemplateLeadingLiteral body) boundPairs
           case NonEmpty.nonEmpty (stringTemplateBodySegments boundBody) of

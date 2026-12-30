@@ -7,7 +7,7 @@ import DatraTypes
   ( FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
   , InterpretingError (..)
-  , interpretedCanonicalResult
+  , interpretedSemantics
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Test.Tasty (TestTree, testGroup)
@@ -111,8 +111,8 @@ assertCanonicalRoundTrip stdScope original = do
   roundTripped <- requireExpression stdScope rendered
   assertEqual
     ("canonical rendering changed meaning: " <> rendered)
-    (interpretedCanonicalResult original)
-    (interpretedCanonicalResult roundTripped)
+    (interpretedSemantics original)
+    (interpretedSemantics roundTripped)
 
 extensionalEqualityTests :: StandardLibraryScope -> TestTree
 extensionalEqualityTests stdScope =

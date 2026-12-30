@@ -16,6 +16,7 @@ import Datra.TestSupport
   , templateLiteral
   , testNamedAccessValue
   , testStringTemplate
+  , testTrueExpr
   )
 import Datra.TestSyntax
   ( asciiString
@@ -26,7 +27,8 @@ import Datra.TestSyntax
   , optionalDependentType
   )
 import DatraLanguage.AST
-  ( DeclarationBranchReference (..)
+  ( BranchCapture (..)
+  , DeclarationBranchReference (..)
   , DeclarationModifier (DeclarationDef, DeclarationRule)
   , DependentDeclaration
   , Expression (..)
@@ -76,7 +78,7 @@ valInjectivityTests =
             (DeclarationBranchApplication
               (DeclarationBranchReference
                 (tplHead [tLit "pair ", tCap "_x" (ref "Int"), tLit " with ", tCap "_y" (ref "Int")]) zeroSlot Nothing)
-              [nat 1, nat 2])
+              [ExpressionBranchCapture (nat 1), ExpressionBranchCapture (nat 2)])
             "pair 1 with 2"
         , testCase "concrete lookup reaches dependent declaration with canonical presentation" $ do
             base <- stdlibFreeScope
@@ -145,7 +147,7 @@ valInjectivityTests =
             , let innerRef = DeclarationBranchReference
                     (tplHead [tLit "inner ", tCap "_x" (ref "Int")]) zeroSlot Nothing
               in declTemplate [tLit "outer ", tCap "y" (ref "Int")]
-                (DeclarationBranchApplication innerRef [ref "y"])
+                (DeclarationBranchApplication innerRef [ExpressionBranchCapture (ref "y")])
             ]
             (ref "outer 5")
             "outer 5"
@@ -178,7 +180,7 @@ valInjectivityTests =
             (ref "bad 5")
             (\case
               NonInjectiveDeclaration
-                (DeclarationValueCollision (Just ("bad 0", "bad -1")) (Just "0") _) -> True
+                (DeclarationValueCollision (Just ("bad 0", "bad -1")) (Just (Presented (IntegerPresentation 0))) _) -> True
               _ -> False)
         , blockRenderedCase "singleton declaration domain rescues a non-injective function"
             [ declLit "const0" (fnUnary "x" (ref "Int") (ref "Int") (nat 0))
@@ -228,14 +230,14 @@ valInjectivityTests =
             (ref "z 3")
             (\case
               NonInjectiveDeclaration
-                (DeclarationValueCollision (Just ("z 0", "z -1")) (Just "0") _) -> True
+                (DeclarationValueCollision (Just ("z 0", "z -1")) (Just (Presented (IntegerPresentation 0))) _) -> True
               _ -> False)
         , blockErrorCase "raising Int capture to 0 reports collision"
             [declTemplate [tLit "p0 ", tCap "x" (ref "Int")] (Exponentiation (ref "x") (nat 0))]
             (ref "p0 3")
             (\case
               NonInjectiveDeclaration
-                (DeclarationValueCollision (Just ("p0 0", "p0 -1")) (Just "1") _) -> True
+                (DeclarationValueCollision (Just ("p0 0", "p0 -1")) (Just (Presented (IntegerPresentation 1))) _) -> True
               _ -> False)
         , blockRenderedCase "multiplying singleton capture by 0 succeeds"
             [declTemplate [tLit "z_one ", tCapVal "x" (ref "range_0_0")]
@@ -247,7 +249,7 @@ valInjectivityTests =
              in [declHead mulHead (Multiplication (ref "x") (nat 0))])
             (DeclarationBranchApplication
               (DeclarationBranchReference (tplHead [tLit "inf_mul ", tCap "x" (ref "IntLimit")]) zeroSlot Nothing)
-              [assignArg "x" (nat 3)])
+              [ExpressionBranchCapture (assignArg "x" (nat 3))])
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
@@ -256,7 +258,7 @@ valInjectivityTests =
              in [declHead addHead (Addition (ref "x") (ref "Infinity"))])
             (DeclarationBranchApplication
               (DeclarationBranchReference (tplHead [tLit "inf_add ", tCap "x" (ref "IntLimit")]) zeroSlot Nothing)
-              [assignArg "x" (nat 3)])
+              [ExpressionBranchCapture (assignArg "x" (nat 3))])
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
@@ -307,7 +309,7 @@ valInjectivityTests =
             (ref "drop 2 3")
             (\case
               NonInjectiveDeclaration
-                (DeclarationValueCollision (Just ("drop 0 0", "drop 0 -1")) (Just "0") _) -> True
+                (DeclarationValueCollision (Just ("drop 0 0", "drop 0 -1")) (Just (Presented (IntegerPresentation 0))) _) -> True
               _ -> False)
         ]
     , testGroup "rule opt-out for non-injectivity and transparent presentation"
@@ -601,7 +603,7 @@ valInjectivityTests =
             selected <- expectBlock base [pairDecl]
               (DeclarationBranchApplication
                 (DeclarationBranchReference (dependentDeclarationHead pairDecl) zeroSlot Nothing)
-                [nat 1, nat 5])
+                [ExpressionBranchCapture (nat 1), ExpressionBranchCapture (nat 5)])
             assertEqual "multi-branch overlapping positional declaration renders canonically"
               "span 1 to 5" (renderInterpretedValue selected)
         , testCase "positional contextual it on overlapping capture domains preserves ordered 2-slot tuple" $ do
@@ -612,7 +614,7 @@ valInjectivityTests =
             selected <- expectBlock base [overlapDecl]
               (DeclarationBranchApplication
                 (DeclarationBranchReference (dependentDeclarationHead overlapDecl) zeroSlot Nothing)
-                [nat 3, nat 7])
+                [ExpressionBranchCapture (nat 3), ExpressionBranchCapture (nat 7)])
             assertEqual "canonical presentation preserved" "mix 3 and 7" (renderInterpretedValue selected)
             case unpackPositionalArguments 2 selected of
               Just [firstVal, secondVal] -> do
@@ -654,6 +656,45 @@ valInjectivityTests =
               Right DecisionRefuted -> assertFailure "range_body inverse refuted bounded natural range"
               Right DecisionUndecidable -> assertFailure "range_body inverse was undecidable on bounded natural range"
               Left err -> assertFailure ("range_body inverse errored on bounded natural range: " <> show err)
+        ]
+    , testGroup "PR 1C canonical-form isolation"
+        [ testCase "descriptor projection with non-canonical capture schema does not fail presentation" $ do
+            scope <- stdlibFreeScope
+            let nonCanonicalSchema = EitherType (ref "Int") (dependentArgumentType "tag" (ref "Int"))
+                paramRule = ruleTemplate [tLit "apply ", tCap "f" nonCanonicalSchema] (natural 1)
+            familyVal <- expectBlock scope [paramRule] (ref "this")
+            family <- maybe (assertFailure "expected declaration family on this") pure
+              (interpretedDependentDeclarationFamily familyVal)
+            coalized <- either (assertFailure . show)
+              (maybe (assertFailure "expected coalized family projection") pure)
+              (coalizeDependentDeclarationFamily family)
+            member <- either (assertFailure . show) pure
+              (accessValues coalized (naturalValue 0))
+            assertBool "projected descriptor member succeeds without canonical presentation"
+              (isFunctionFamily member)
+        , testCase "impossible numerical operation without val Infinity reports NumericalOperationImpossible" $ do
+            let zeroTimesInf = Multiplication (natural 0) EllipsisLiteral
+            case executeExpressionInScope hostScope (hostDoExpression [] zeroTimesInf) of
+              Left (NumericalOperationImpossible
+                  (Presented (IntegerPresentation 0))
+                  (PresentationUnavailable FormulationValueKind)) -> pure ()
+              other -> assertFailure
+                ("expected NumericalOperationImpossible with PresentationUnavailable, got: "
+                  <> show (fmap interpretedSemantics other))
+        , testCase "type annotation mismatch with unpresentable value reports GivenValueOutsideTypeAnnotation" $ do
+            scope <- stdlibFreeScope
+            let mismatch = MapSpecification
+                  (assignArg "x" testTrueExpr)
+                  (dependentArgumentType "x" (ref "Int"))
+            case tryBlock scope [] mismatch of
+              Left (GivenValueOutsideTypeAnnotation
+                  expected
+                  (PresentationUnavailable BooleanValueKind)) ->
+                assertEqual "expected side preserves Int presentation"
+                  (Just "Int") (renderPresentationOutcome expected)
+              other -> assertFailure
+                ("expected GivenValueOutsideTypeAnnotation with PresentationUnavailable BooleanValueKind, got: "
+                  <> show (fmap interpretedSemantics other))
         ]
     ]
 
