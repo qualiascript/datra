@@ -2,7 +2,7 @@
 
 This document specifies the current architectural guardrails, open baseline test failures, and remaining PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
-- **[Part 2 (`PR 2B` – `PR 2D`)](#part-2--lazy-memoization-pipeline--value-decomposition)**: Per-scope lazy `DeclarationEvaluationMemo` (`PR 2B`); unified opaque parse/rewrite pipeline (`Interpreting/Rewrite.hs`), outer IO/CLI monads, `Evaluation.Slot`, and `DeclarationBranchForm` (`PR 2C`); acyclic decomposition of `Evaluation.Value` into domain submodules (`PR 2D`).
+- **[Part 2 (`PR 2B` – `PR 2D`)](#part-2--lazy-memoization-pipeline--value-decomposition)**: Per-declaration lazy implementation memoization on `DeclarationNameEvidence` (`PR 2B`); unified opaque parse/rewrite pipeline (`Interpreting/Rewrite.hs`), outer IO/CLI monads, `Evaluation.Slot`, and `DeclarationBranchForm` (`PR 2C`); acyclic decomposition of `Evaluation.Value` into domain submodules (`PR 2D`).
 - **[Part 3 (`PR 3A` – `PR 3F`)](#part-3--access-coalized-maps--stdlib-hooks)**: Unified `@` access with two distinct receiver views (`PR 3A`); square brackets `[…]` for coalized maps, retiring unary `><`, and ordered `a[b]` rewriting (`PR 3B`); coalized capture groups `[…]` in backtick heads (`PR 3C`); mixed value + lazy syntax rules via `if` (`PR 3D`); `fun_body` + coalized `List`/`InhabitedList`/`Stream` definitions (`PR 3E`); remaining `DatraHost` stdlib hooks (`with_body`, `len_body`/`of_body`, `not_body`/`and_body`/`or_body`) and full `libs/std.datra` validation (`PR 3F`).
 - **[Part 4](#part-4--follow-ups)**: Bound parameter inhabitants for open typed expressions, lazy positional indexing and rendering of `this`, test-only dead-code audit, and future stdlib `?` → `Maybe` hookup.
 
@@ -88,16 +88,19 @@ Every PR must preserve the following invariants and boundaries:
 
 ## Part 2 — Lazy Memoization, Pipeline & Value Decomposition
 
-### PR 2B — Per-Scope Lazy `DeclarationEvaluationMemo`
-- Add `DeclarationEvaluationMemo` on `ScopedDependentDeclaration` (`src/DatraTypes/Evaluation/Value.hs` / `DatraTypes/Scope/Internal.hs`):
-  - Holds lazy `memoPreparedBranches :: [Either InterpretingError PreparedDependentDeclaration]` (consolidating `DeclarationNameEvidence.declarationPreparedBranches` so there is one per-branch cache, not two) and `memoClosedImplementation :: Maybe (Either InterpretingError InterpretedValue)`.
-  - Populated uniformly in `Evaluation.Scope.Frame` (`tieFrameDeclarations`, `admitDeclarationFrame`, `installUncheckedDeclarationScope`).
-  - Strictly gated via `isUnseededEval` inside opaque `EvalM` for both memo reads and memo installations (never caches provisionally-seeded evaluations; prevents `<<loop>>` on cyclic definitions).
-  - Caches pre-application `implementationValue` (before `applyDeclarationCallableToValues` and `withFunctionSyntax`):
-    - Zero-capture source declarations (`null captures`): memoize unconditionally when `isUnseededEval`.
-    - Parameterized source declarations (`not (null captures)`): memoize when `isUnseededEval` and `decisionRefuted (decideOpenFrameDependency (captureOpenFrame captures) impl)` (`PR 1D`).
-  - Guard `prepareSelectedDeclarationBranch` with `isResolvingHeadM` / `withDeclarationHeadResolutionM` alongside `memoPreparedBranches` so cyclic provisional-seed evaluations cannot re-enter branch preparation.
-  - Reused across `evaluateDeclarationPayload`, `prepareDependentDeclarationBranch`, `Declaration/Projection.hs`, and `Declaration/Canonical.hs`.
+### PR 2B — Lazy Implementation Memoization on `DeclarationNameEvidence`
+- **Single lazy evidence home (`DeclarationNameEvidence` in `src/DatraTypes/Evaluation/Value.hs`)**:
+  - Keep `DeclarationNameEvidence` as the sole per-admitted-declaration lazy thunk record (retaining `declarationPreparedBranches` shared with `declarationNameSelector`, `declarationCanonicalEvidence`, and adding `declarationMemoizedImplementation :: Maybe (Either InterpretingError InterpretedValue)`), keeping pure `ScopedDependentDeclaration` free of memo fields across its pure constructors (`tieFrameDeclarations`, `extendAllocatedDeclarations`, `uncheckedDeclarationGroup`, `provisionalScopedDeclaration`).
+  - Replace `clearDeclarationCanonicalEvidence` with `clearDeclarationDerivedEvidence` (clearing both `declarationCanonicalEvidence` and `declarationMemoizedImplementation` in `Evaluation.Scope.retainPreparedModuleWrapper` when replacing a source binding with an evaluated value).
+- **Zero-eager-work admission (`Evaluation.Scope.Frame`, `Evaluation.Expression`)**:
+  - Collapse `admitDeclarationFrame`'s separate `buildEvidence` and `attachCanonical` callbacks into one `finalizeEvidence :: ScopedDependentDeclaration -> DeclarationNameEvidence` callback built in `admitDeclarationScopeWithinM`.
+  - For every finalized `SourceDeclarationBinding` with an implementation expression, attach a strictly lazy `deferEval (evaluateDeclarationDefinitionActive scoped (scopedDependentDeclarationScope scoped) impl)` thunk — zero eager evaluation, zero schema forcing, and zero `OpenFrame` work at frame admission.
+- **Unseeded & `OpenFrame`-gated demand (`Evaluation.Declaration`, `Evaluation.Declaration.Canonical`, `Evaluation.Declaration.Invoke`)**:
+  - Thread `admitted :: Maybe DeclarationNameEvidence` into `evaluateDeclarationPayload` (from `evaluatePreparedSourceBranch`, `evaluateSourceWitnessPayload`, and `evaluateCanonicalWitnessPayload`).
+  - Consult `declarationMemoizedImplementation` strictly when `isUnseededEval` is true (never during provisional seeding or head resolution, preventing `<<loop>>` on cyclic definitions) and strictly before `applyDeclarationCallableToValues`, `requireValueSubfederation`, and `withFunctionSyntax` (preserving lazy `DemandProtectionAnnotation` for `def x : T := v` and fresh per-call invocation identities):
+    - Zero-capture declarations (`null captures && null allSyntaxBindings`): always reuse the memoized thunk when `isUnseededEval`.
+    - Parameterized declarations: reuse the memoized thunk when `isUnseededEval` and `decisionRefuted (decideOpenFrameDependency frame implementation)` over `captureOpenFrame` of the branch's named bindings (`bindings` + `allSyntaxBindings`) and `ContextualIt`.
+- **Verification**: Add regressions covering linear-time evaluation of deep 0-capture `let` DAGs (e.g. 25-step doubling chain without exponential blowup), repeated invocation of capture-independent parameterized declarations (both unnamed `%Int` and named `%(n : Int)`), cyclic `let` functions and cyclic signatures without `<<loop>>`, and lazy `def` annotation-only demand remaining unforced.
 
 ### PR 2C — Unified Parse/Rewrite Pipeline, Outer Monads & Cleanup
 - **Single parse+rewrite pipeline & opaque phase boundary (`app/Interpreting/Rewrite.hs`)**:
@@ -238,8 +241,8 @@ Wire the remaining `DatraHost` hook families in focused PRs:
 
 ## Remaining PR Checklist
 
-- [ ] **PR 2B — Per-Scope Lazy `DeclarationEvaluationMemo`**
-  - Consolidate `memoPreparedBranches` (with head-resolution cycle guard) and add `memoClosedImplementation` on `ScopedDependentDeclaration` via `Evaluation.Scope.Frame`, strictly gated by `isUnseededEval` and `decisionRefuted (decideOpenFrameDependency ...)` (`PR 1D`); verify linear cyclic `let` chains and cycle error reporting without `<<loop>>`.
+- [ ] **PR 2B — Lazy Implementation Memoization on `DeclarationNameEvidence`**
+  - Add lazy `declarationMemoizedImplementation :: Maybe (Either InterpretingError InterpretedValue)` to `DeclarationNameEvidence` alongside `declarationPreparedBranches` and `declarationCanonicalEvidence` (keeping pure `ScopedDependentDeclaration` clean, collapsing `admitDeclarationFrame`'s evidence callbacks into one `finalizeEvidence`, and replacing `clearDeclarationCanonicalEvidence` with `clearDeclarationDerivedEvidence`); consume strictly when `isUnseededEval` and either 0-capture or `decisionRefuted (decideOpenFrameDependency ...)` in `Evaluation.Declaration.evaluateDeclarationPayload` and `Evaluation.Declaration.Canonical`; verify deep `let` DAGs, capture-independent parameterized declarations, cyclic `let`s without `<<loop>>`, and lazy `def` annotations.
 - [ ] **PR 2C — Unified Parse/Rewrite Pipeline, Outer Monads & Cleanup**
   - Add opaque `Interpreting/Rewrite.hs` (`ParsedExpression` -> `RewrittenExpression`); refactor `ModuleInputs.hs`, `LibraryFiles.hs`, `Interpreting/Source.hs`, and `app/cli/Main.hs` onto `ExceptT`/`MaybeT`/`CliM`; extract `Evaluation.Slot`; relocate `annotationIntegerRangeDescription` and introduce `DeclarationBranchForm`.
 - [ ] **PR 2D — Decompose `Evaluation.Value` (~2,800 LoC) into Acyclic Domain Submodules**
