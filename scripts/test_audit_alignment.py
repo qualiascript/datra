@@ -1,7 +1,7 @@
 """Source-level checks for following an exported law through its contract."""
 import unittest
 
-from audit_alignment import contracts, remaining_by_area, remaining_for_module, remaining_rows
+from audit_alignment import contracts, coverage_by_area, remaining_for_module, remaining_rows
 
 
 class RemainingTests(unittest.TestCase):
@@ -28,19 +28,24 @@ class RemainingTests(unittest.TestCase):
         self.assertEqual(remaining_for_module(modules, unfinished, "Adapter"), ([], {"Client"}))
         self.assertIsNone(remaining_for_module(modules, unfinished, "Unknown"))
 
-    def test_source_areas_count_each_open_worker_once(self):
+    def test_source_areas_count_each_worker_once_including_completed_areas(self):
         def entry(path, status):
             return {"haskell_file": "datra-haskell/src/DatraCore/" + path, "coverage": status}
 
-        counts = remaining_by_area([
+        counts = coverage_by_area([
             entry("Atlases/Core/Atlas/Internal.hs", "partial"),
+            entry("Atlases/Derived/Coalitions/Coalition.hs", "aligned"),
             entry("Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects/Index.hs", "partial"),
             entry("Atlases/Derived/AtlasTransposals/AtlasTransposal/Objects/Preimage.hs", "aligned"),
             entry("DataTransformations/A.hs", "pending"),
             entry("DataTransformations/B.hs", "partial"),
         ])
-        self.assertEqual(counts, {"Atlases/Core": {"partial": 1}, "AtlasTransposals": {"partial": 1},
-                                  "DataTransformations": {"pending": 1, "partial": 1}})
+        self.assertEqual(counts, {
+            "Atlases/Core": {"partial": 1},
+            "AtlasTransposals": {"partial": 1, "aligned": 1},
+            "Coalitions": {"aligned": 1},
+            "DataTransformations": {"pending": 1, "partial": 1},
+        })
 
     def test_only_unfinished_modules_in_audit_section(self):
         plan = (self.row + self.header + self.row + "| [B](../src/B.hs) | R + M | check model |\n"

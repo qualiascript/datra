@@ -11416,7 +11416,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Hom.hs",
       "haskell_declaration": "domIncCoaHomEquivNaturalityRight",
       "lean_namespace": "Datra.Executable.DomanialInclusion.Native",
-      "lean_declaration": "domIncToCoa_naturality_right_image"
+      "lean_declaration": "domIncToCoa_naturality_right"
     },
     {
       "id": "DOMINC-NATIVE-HOM-NATURALITY-RIGHT-RAW",
@@ -12906,7 +12906,7 @@
         "mapAtlasTransversalData"
       ],
       "lean_target": "Datra.Executable.Atlas.Transversal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [
@@ -13565,8 +13565,8 @@
         "coaToDomIncImage",
         "coaToDomIncComponentInverse"
       ],
-      "lean_target": "Datra.Executable.DomanialInclusion",
-      "coverage": "partial",
+      "lean_target": "Datra.Executable.DomanialInclusion.Native.PublicInsertion",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -13738,8 +13738,8 @@
         "componentInverse",
         "coalitionToDominionTransversal"
       ],
-      "lean_target": "Datra.Executable.DomanialInclusion",
-      "coverage": "partial",
+      "lean_target": "Datra.Executable.DomanialInclusion.Native",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -17387,8 +17387,8 @@
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/CoveredAction.hs",
       "module": "AtlasTransversal.CoveredAction",
-      "lean_target": "Datra.Executable.Atlas.Transversal",
-      "coverage": "partial",
+      "lean_target": "Datra.Executable.Atlas.RawImageSyntax.CoveredAction",
+      "coverage": "aligned",
       "reflected": [],
       "opaque_reflected": [],
       "types": [
@@ -17427,8 +17427,8 @@
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/CoveredAction/Consumer.hs",
       "module": "AtlasTransversal.CoveredAction.Consumer",
-      "lean_target": "Datra.Executable.Atlas.Transversal",
-      "coverage": "partial",
+      "lean_target": "Datra.Executable.Atlas.RawImageSyntax.CoveredConsumer",
+      "coverage": "aligned",
       "variances": [],
       "reflected": [],
       "opaque_reflected": [],

@@ -10179,7 +10179,7 @@ TRANSVERSAL_COVERAGE_COMPOSITION_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
-module TransversalCoverageCompositionGuard where
+module TransversalCoverageCompositionPublicGuard where
 import Atlas (Atlas, AtlasObject)
 import AtlasTransversal
 
@@ -10247,38 +10247,112 @@ COVERED_CONSUMER_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--fast" @-}
 module CoveredConsumerPublicGuard where
-import Atlas (AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
-import Atlas.Witness (atlasOwner)
-import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner)
-import AtlasTransversal.CoveredAction (CoveredActionData)
+import Atlas (AtlasObject, AtlasObjectEquality, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
+import Atlas.Witness (AtlasWitness, atlasOwner, atlasWitnessOwner)
+import Atlas.Materialization (materializeAtlasHom, morphismSourceOwner, morphismTargetOwner)
+import Atlas.Materialization.Index (materializedMorphismIdentity)
+import AtlasTransversal.CoveredAction (CoveredActionData (..))
 import AtlasTransversal.CoveredAction.Consumer
 
-{-@ observedIdentityConsumer :: consumer:{CoveredActionConsumer a s d o f a s d result |
+{-@ observedIdentityConsumer :: forall <p :: result -> Bool>. consumer:{CoveredActionConsumer a s d o f a s d (result<p>) |
       coveredConsumerTarget consumer == atlasOwner (coveredConsumerSource consumer)
       && morphismIsIdentity (coveredConsumerMorphism consumer)
       && morphismOwnersCompatible (coveredConsumerMorphism consumer)
       && morphismSourceOwner (coveredConsumerMorphism consumer) == atlasOwner (coveredConsumerSource consumer)
       && morphismTargetOwner (coveredConsumerMorphism consumer) == atlasOwner (coveredConsumerSource consumer)}
-      -> result @-}
+      -> result<p> @-}
 observedIdentityConsumer :: CoveredActionConsumer a s d o f a s d result -> result
-observedIdentityConsumer = useIdentityCoveredAction
+observedIdentityConsumer consumer = useIdentityCoveredAction consumer
 
 {-@ observedMappedConsumer :: consumer:CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
       -> action:{CoveredActionData source target so2 sf2 to tf | CoveredConsumerMatches consumer action}
       -> result @-}
 observedMappedConsumer :: CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
   -> CoveredActionData source target so2 sf2 to tf -> result
-observedMappedConsumer = useMappedCoveredAction
+observedMappedConsumer consumer action = useMappedCoveredAction consumer action
+
+{-@ observedMappedFields :: forall <p :: result -> Bool>. consumer:CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) (result<p>)
+      -> action:{CoveredActionData source target so2 sf2 to tf |
+           atlasOwner (coveredActionSource action) == atlasOwner (coveredConsumerSource consumer)
+           && atlasOwner (coveredActionOwner action) == coveredConsumerTarget consumer
+           && materializedMorphismIdentity (coveredConsumerMorphism consumer) ==
+                materializedMorphismIdentity (materializeAtlasHom (coveredActionWitness action) (coveredActionHom action))}
+      -> result<p> @-}
+observedMappedFields :: CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
+  -> CoveredActionData source target so2 sf2 to tf -> result
+observedMappedFields consumer action = useMappedCoveredAction consumer action
+
+{-@ observedTargetConsumer :: AtlasObjectEquality (AtlasObject ta ts td) ta2 ts2 td2
+      -> consumer:CoveredActionConsumer sa ss sd so sf ta ts td result
+      -> {moved:CoveredActionConsumer sa ss sd so sf ta2 ts2 td2 result |
+           coveredConsumerSource moved == coveredConsumerSource consumer
+           && coveredConsumerTarget moved == coveredConsumerTarget consumer
+           && materializedMorphismIdentity (coveredConsumerMorphism moved) == materializedMorphismIdentity (coveredConsumerMorphism consumer)
+           && (morphismIsIdentity (coveredConsumerMorphism moved) <=> morphismIsIdentity (coveredConsumerMorphism consumer))
+           && (morphismOwnersCompatible (coveredConsumerMorphism moved) <=> morphismOwnersCompatible (coveredConsumerMorphism consumer))} @-}
+observedTargetConsumer :: AtlasObjectEquality (AtlasObject ta ts td) ta2 ts2 td2
+  -> CoveredActionConsumer sa ss sd so sf ta ts td result
+  -> CoveredActionConsumer sa ss sd so sf ta2 ts2 td2 result
+observedTargetConsumer target consumer = transportCoveredConsumer target consumer
+
+{-@ observedNativeConsumer :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+      -> consumer:CoveredActionConsumer sa ss sd so sf ta ts td result
+      -> {moved:CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result |
+           atlasOwner (coveredConsumerSource moved) == atlasOwner (coveredConsumerSource consumer)
+           && coveredConsumerTarget moved == coveredConsumerTarget consumer
+           && materializedMorphismIdentity (coveredConsumerMorphism moved) == materializedMorphismIdentity (coveredConsumerMorphism consumer)} @-}
+observedNativeConsumer :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> CoveredActionConsumer sa ss sd so sf ta ts td result
+  -> CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
+observedNativeConsumer source target consumer = nativeCoveredConsumer source target consumer
+
+{-@ observedActionWitness :: witness:AtlasWitness source
+      -> action:{CoveredActionData source target so sf to tf |
+           atlasOwner (coveredActionSource action) == atlasWitnessOwner witness}
+      -> {witness == coveredActionWitness action} @-}
+observedActionWitness :: AtlasWitness source -> CoveredActionData source target so sf to tf -> ()
+observedActionWitness = coveredActionWitnessAgrees
 """
 
+
+def covered_consumer_guard(name, old, new):
+    return public_observation_guard(COVERED_CONSUMER_PUBLIC_SOURCE, name, old, new)
+
+
 COVERED_CONSUMER_PUBLIC_GUARDS = {
-    "covered consumer identity requires an actual identity morphism": public_observation_guard(
-        COVERED_CONSUMER_PUBLIC_SOURCE, "observedIdentityConsumer", "morphismIsIdentity (coveredConsumerMorphism consumer)", "True"),
-    "covered consumer identity requires the actual morphism owner": public_observation_guard(
-        COVERED_CONSUMER_PUBLIC_SOURCE, "observedIdentityConsumer",
+    "covered consumer identity requires an actual identity morphism": covered_consumer_guard(
+        "observedIdentityConsumer", "morphismIsIdentity (coveredConsumerMorphism consumer)", "True"),
+    "covered consumer identity requires the actual morphism owner": covered_consumer_guard(
+        "observedIdentityConsumer",
         "morphismSourceOwner (coveredConsumerMorphism consumer) == atlasOwner (coveredConsumerSource consumer)\n      && morphismTargetOwner (coveredConsumerMorphism consumer) == atlasOwner (coveredConsumerSource consumer)", "True"),
-    "covered consumer mapped elimination requires matching owners and morphism": public_observation_guard(
-        COVERED_CONSUMER_PUBLIC_SOURCE, "observedMappedConsumer", "CoveredConsumerMatches consumer action", "True"),
+    "covered consumer identity retains the result refinement": covered_consumer_guard(
+        "observedIdentityConsumer", "(result<p>)", "result"),
+    "covered consumer mapped elimination requires matching owners and morphism": covered_consumer_guard(
+        "observedMappedConsumer", "CoveredConsumerMatches consumer action", "True"),
+    "covered consumer mapped elimination requires the source owner": covered_consumer_guard(
+        "observedMappedFields", "atlasOwner (coveredActionSource action) == atlasOwner (coveredConsumerSource consumer)", "True"),
+    "covered consumer mapped elimination requires the target owner": covered_consumer_guard(
+        "observedMappedFields", "atlasOwner (coveredActionOwner action) == coveredConsumerTarget consumer", "True"),
+    "covered consumer mapped elimination requires the actual morphism": covered_consumer_guard(
+        "observedMappedFields", "materializedMorphismIdentity (coveredConsumerMorphism consumer) ==\n                materializedMorphismIdentity (materializeAtlasHom (coveredActionWitness action) (coveredActionHom action))", "True"),
+    "covered consumer mapped elimination retains the result refinement": covered_consumer_guard(
+        "observedMappedFields", "(result<p>)", "result"),
+    "covered consumer target transport retains the whole morphism": covered_consumer_guard(
+        "observedTargetConsumer", "moved) == materializedMorphismIdentity", "moved) /= materializedMorphismIdentity"),
+    "covered consumer target transport retains identity": covered_consumer_guard(
+        "observedTargetConsumer", "morphismIsIdentity (coveredConsumerMorphism moved)", "not (morphismIsIdentity (coveredConsumerMorphism moved))"),
+    "covered consumer target transport retains compatibility": covered_consumer_guard(
+        "observedTargetConsumer", "morphismOwnersCompatible (coveredConsumerMorphism moved)", "not (morphismOwnersCompatible (coveredConsumerMorphism moved))"),
+    "covered consumer native transport retains the source owner": covered_consumer_guard(
+        "observedNativeConsumer", "atlasOwner (coveredConsumerSource moved) ==", "atlasOwner (coveredConsumerSource moved) /="),
+    "covered consumer native transport retains the target owner": covered_consumer_guard(
+        "observedNativeConsumer", "coveredConsumerTarget moved ==", "coveredConsumerTarget moved /="),
+    "covered consumer native transport retains the whole morphism": covered_consumer_guard(
+        "observedNativeConsumer", "moved) == materializedMorphismIdentity", "moved) /= materializedMorphismIdentity"),
+    "covered consumer witness comparison requires its owner": covered_consumer_guard(
+        "observedActionWitness", "atlasOwner (coveredActionSource action) == atlasWitnessOwner witness", "True"),
+    "covered consumer witness comparison retains the exact witness": covered_consumer_guard(
+        "observedActionWitness", "witness == coveredActionWitness action", "witness /= coveredActionWitness action"),
 }
 
 TRANSVERSAL_PUBLIC_SOURCE = r"""
@@ -10294,7 +10368,7 @@ import Atlas (Atlas, AtlasObject, atlasWitness)
 import Atlas.Witness (AtlasOwner, atlasOwner)
 import AtlasTransversal (AtlasTransversal, withAtlasTransversalCoveredImage, withAtlasTransversalCoveredAction,
   atlasTransversalCoveredTargetOwner, identityAtlasTransversal, atlasTransversalHom)
-import AtlasCoveredPageElement (CoveredPageElement, coveredPageElementValid)
+import AtlasCoveredPageElement (CoveredPageElement, coveredPageElementValid, coveredPageElementOwnersAgree)
 import Atlas.Materialization.Index (materializeAtlasObjectHom)
 import AtlasTransversal.Image.Payload (coveredTransversalImage, normalizeTransversalImage)
 import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
@@ -10339,6 +10413,25 @@ observedCoveredImage :: Atlas sa ss sd so sf
   -> CoveredPageElement sa ss sd -> Bool
 observedCoveredImage owner arrow source =
   withAtlasTransversalCoveredImage owner arrow source coveredPageElementValid
+
+{-@ checkCoveredOwner :: other:Atlas a s d oo ff
+      -> actual:{Atlas a s d o f | atlasOwner actual == atlasOwner other}
+      -> {image:CoveredPageElement a s d | coveredPageElementValid actual image}
+      -> {result:Bool | result} @-}
+checkCoveredOwner :: Atlas a s d oo ff -> Atlas a s d o f -> CoveredPageElement a s d -> Bool
+checkCoveredOwner other actual image =
+  coveredPageElementOwnersAgree actual other `seq` coveredPageElementValid other image
+
+{-@ observedCoveredOwner :: owner:Atlas sa ss sd so sf
+      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned owner arrow}
+      -> other:{Atlas ta ts td to tf | atlasOwner other == atlasTransversalCoveredTargetOwner owner arrow}
+      -> source:{CoveredPageElement sa ss sd | coveredPageElementValid owner source}
+      -> {result:Bool | result} @-}
+observedCoveredOwner :: Atlas sa ss sd so sf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> Atlas ta ts td to tf
+  -> CoveredPageElement sa ss sd -> Bool
+observedCoveredOwner owner arrow other source =
+  withAtlasTransversalCoveredImage owner arrow source (checkCoveredOwner other)
 
 {-@ observedIdentityOwner :: owner:Atlas a s d o f -> {result:AtlasOwner | result == atlasOwner owner} @-}
 observedIdentityOwner :: Atlas a s d o f -> AtlasOwner
@@ -10447,23 +10540,9 @@ proofGuard :: Atlas sa ss sd so sf
   -> CoveredPageElement sa ss sd -> Bool
 proofGuard = observedCoveredImage
 """,
-    "owned transversal elimination cannot replace the certified target": """
-{-@ proofGuard :: owner:Atlas sa ss sd so sf -> other:Atlas ta ts td to tf
-      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned owner arrow}
-      -> source:{CoveredPageElement sa ss sd | coveredPageElementValid owner source}
-      -> {result:Bool | result} @-}
-proofGuard :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
-  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
-  -> CoveredPageElement sa ss sd -> Bool
-proofGuard owner other arrow source =
-  withAtlasTransversalCoveredImage owner arrow source (wrongOwnerValid other)
-
-{-@ wrongOwnerValid :: other:Atlas a s d oo ofinal -> actual:Atlas a s d o f
-      -> {image:CoveredPageElement a s d | coveredPageElementValid actual image}
-      -> {result:Bool | result} @-}
-wrongOwnerValid :: Atlas a s d oo ofinal -> Atlas a s d o f -> CoveredPageElement a s d -> Bool
-wrongOwnerValid other _ image = coveredPageElementValid other image
-""",
+    "owned transversal elimination cannot replace the certified target": public_observation_guard(
+        TRANSVERSAL_PUBLIC_SOURCE, "observedCoveredOwner",
+        "atlasOwner other == atlasTransversalCoveredTargetOwner owner arrow", "True"),
     "owned transversal operation requires compatible owning source": r"""
 {-@ proofGuard :: owner:Atlas sa ss sd so sf
       -> arrow:AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)

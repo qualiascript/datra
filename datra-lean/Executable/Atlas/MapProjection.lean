@@ -1,4 +1,5 @@
 import Executable.Atlas.Map
+import Executable.Atlas.TransversalHom
 
 namespace Datra.Executable.Atlas
 variable {X Y Z : Atlas}
@@ -24,13 +25,6 @@ theorem comp_insertion (second : Transversal Y Z) (first : Transversal X Y) :
   induction first <;> cases second <;>
     simp_all [comp, underlying, OrderedTransposal.comp_insertion,
       OrderedTransposal.underlying, Transposal.identity, DomanialInsertion.comp_assoc]
-
-theorem comp_hom (second : Transversal Y Z) (first : Transversal X Y) :
-    (comp second first).underlying.underlying.hom =
-      AtlasHom.composeAtlasHoms second.underlying.underlying.hom first.underlying.underlying.hom := by
-  induction first <;> cases second <;>
-    simp_all [comp, underlying, OrderedTransposal.comp_hom,
-      OrderedTransposal.underlying, Transposal.identity, AtlasHom.composeAtlasHoms_assoc]
 
 /-- Equality of covered records retains the chosen witness and any padding
 kept by structural identity. -/

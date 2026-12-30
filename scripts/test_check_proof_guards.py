@@ -24,6 +24,49 @@ proofGuard value = value
 
 
 class BatchedGuardTests(unittest.TestCase):
+    def test_covered_consumer_checks_each_matching_condition_separately(self):
+        source = guards.COVERED_CONSUMER_PUBLIC_SOURCE
+        cases = guards.COVERED_CONSUMER_PUBLIC_GUARDS
+        conditions = {
+            "the source owner": "atlasOwner (coveredActionSource action)",
+            "the target owner": "atlasOwner (coveredActionOwner action)",
+            "the actual morphism": "materializedMorphismIdentity (coveredConsumerMorphism consumer)",
+        }
+        for removed in conditions:
+            case = cases["covered consumer mapped elimination requires " + removed]
+            for key, condition in conditions.items():
+                self.assertEqual(condition in case, key != removed)
+            self.assertIn("useMappedCoveredAction consumer action", case)
+            self.assertIn("-> result<p>", case)
+        for branch in ("identity", "mapped elimination"):
+            case = cases[f"covered consumer {branch} retains the result refinement"]
+            self.assertNotIn("(result<p>)", case)
+            self.assertIn("-> result<p>", case)
+        self.assertIn("nativeCoveredConsumer source target consumer", source)
+
+    def test_covered_clients_use_one_baseline_and_one_batch_per_module(self):
+        for source, cases in (
+            (guards.COVERED_CONSUMER_PUBLIC_SOURCE, guards.COVERED_CONSUMER_PUBLIC_GUARDS),
+            (guards.TRANSVERSAL_COVERAGE_COMPOSITION_SOURCE, guards.TRANSVERSAL_COVERAGE_COMPOSITION_GUARDS),
+            (guards.TRANSVERSAL_PUBLIC_SOURCE, guards.TRANSVERSAL_PUBLIC_GUARDS),
+        ):
+            batches = guard_batches(source, list(cases.items()), guards.DEFAULT_BATCH_SIZE)
+            baseline, mutations = guards.guard_checks(source, batches)
+            self.assertEqual(baseline.source, source)
+            self.assertTrue(mutations.public_batch)
+            self.assertEqual([name for name, _, _ in mutations.spans], list(cases))
+
+    def test_transversal_owner_case_drops_only_the_owner_agreement(self):
+        source = guards.TRANSVERSAL_PUBLIC_SOURCE
+        case = guards.TRANSVERSAL_PUBLIC_GUARDS[
+            "owned transversal elimination cannot replace the certified target"]
+        agreement = "atlasOwner other == atlasTransversalCoveredTargetOwner owner arrow"
+        self.assertIn(agreement, source)
+        self.assertNotIn(agreement, case)
+        self.assertIn("coveredPageElementValid owner source", case)
+        self.assertIn("withAtlasTransversalCoveredImage owner arrow source (checkCoveredOwner other)", case)
+        self.assertIn("coveredPageElementValid other image", source)
+
     def test_indexed_image_guard_checks_the_original_witness_and_insertion(self):
         source = guards.TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE
         cases = list(guards.TRANSVERSAL_IMAGE_INDEX_PUBLIC_GUARDS.items())

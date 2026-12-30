@@ -402,7 +402,25 @@ theorem domIncToCoa_naturality_right_raw {Other : Type} {destination : AtlasAllo
   rw [Atlas.NativeCoalitionSyntax.rawPreimage_comp, Option.bind_assoc]
   rfl
 
+/-- The second map consumes the certified output of the first. Its inverse
+still runs on the original raw target, independently of the forward range. -/
 -- ALIGN: DOMINC-NATIVE-HOM-NATURALITY-RIGHT.
+theorem domIncToCoa_naturality_right {Other : Type} {destination : AtlasAllocation Other}
+    (owner : DominionAtlas A) (first : Hom owner target)
+    (second : Atlas.NativeCoalitionSyntax.Syntax ⟨Owner, target⟩ ⟨Other, destination⟩) :
+    domIncToCoa owner (AtlasHom.composeAtlasHoms second first) =
+      (Atlas.NativeCoalitionSyntax.stableCoalitionMapFor rfl second).composeUnitOn
+        (domIncToCoa owner first) (domIncToCoa_valid owner first) := by
+  apply DomanialInsertion.ext
+  · funext value
+    have composite := domIncToCoa_scoped owner (AtlasHom.composeAtlasHoms second first)
+    rw [Atlas.NativeCoalitionSyntax.stableCoalitionInsertionData_comp] at composite
+    refine (congrArg (fun i => (i.map value).val) composite).trans ?_
+    exact congrArg (fun i =>
+      ((Atlas.NativeCoalitionSyntax.stableCoalitionMapFor rfl second).value.map (i.map value)).val)
+      (domIncToCoa_scoped owner first).symm
+  · exact funext (domIncToCoa_naturality_right_raw owner first second)
+
 theorem domIncToCoa_naturality_right_image {Other : Type} {destination : AtlasAllocation Other}
     (owner : DominionAtlas A) (first : Hom owner target)
     (second : Atlas.NativeCoalitionSyntax.Syntax ⟨Owner, target⟩ ⟨Other, destination⟩)
@@ -693,15 +711,18 @@ theorem coaToDomInc_domIncToCoa_raw (owner : DominionAtlas A) (arrow : Hom owner
       Atlas.NativeCoalitionSyntax.rawPreimage arrow :=
   funext fun raw => (coaToDomInc_domIncToCoa_raw_iff owner arrow input same raw).mpr (.inr retained)
 
-/-- A canonical target has a canonical source on every successful lookup.
-The raw agreement premise is therefore automatic on this domain. -/
+/-- The public canonical law checks the supplied record at its witness.
+Neither the target nor a successful source is rebuilt before comparison. -/
 -- ALIGN: DOMINC-NATIVE-HOM-LEFT-INVERSE-CANONICAL.
 theorem coaToDomInc_domIncToCoa_canonical (owner : DominionAtlas A) (arrow : Hom owner target)
     (input : PublicInsertion A target witness sameOwner)
-    (same : input.insertion = domIncToCoa owner arrow) (value : target.toAtlas.Coalition) :
-    Atlas.NativeCoalitionSyntax.rawPreimage (input.nativeArrow owner) (ofElement target value.val) =
-      Atlas.NativeCoalitionSyntax.rawPreimage arrow (ofElement target value.val) :=
-  (coaToDomInc_domIncToCoa_raw_iff owner arrow input same _).mpr (.inl (ofCanonical_valid value))
+    (same : input.insertion = domIncToCoa owner arrow) (raw : Atlas.RawCoalitionData target)
+    (carrier : raw.HasCarrier) (checked : witnessValid witness sameOwner raw carrier = true)
+    (origin : raw.source = (witnessOrigin witness sameOwner).val) :
+    Atlas.NativeCoalitionSyntax.rawPreimage (input.nativeArrow owner) raw =
+      Atlas.NativeCoalitionSyntax.rawPreimage arrow raw :=
+  (coaToDomInc_domIncToCoa_raw_iff owner arrow input same raw).mpr
+    (.inl ((witnessTarget_iff witness sameOwner raw carrier).mp ⟨checked, origin⟩))
 
 /-- The two public inverse laws and both naturalities. Equality of arrows
 uses their interpretation. The reverse lookup keeps the actual supplied
@@ -713,6 +734,8 @@ structure DominionAdjunction : Prop where
     (input : PublicInsertion A target witness sameOwner),
     input.insertion = domIncToCoa owner arrow →
     (input.arrow owner).toSemantics = (Atlas.NativeCoalitionSyntax.toStable arrow).toSemantics ∧
+    (∀ value, ofElement target (Atlas.mapCoalitionElement (input.arrow owner).underlying
+      (dominionCoalitionElement owner value)).val = (domIncToCoa owner arrow).map value) ∧
     ∀ raw, Atlas.NativeCoalitionSyntax.rawPreimage (input.nativeArrow owner) raw =
       ((domIncToCoa owner arrow).preimage raw).map (ownedCoalitionElement owner)
   rightInverse : ∀ {A Owner : Type} {target : AtlasAllocation Owner} {witness : AtlasWitness}
@@ -727,25 +750,22 @@ structure DominionAdjunction : Prop where
   naturalityRight : ∀ {A Owner Other : Type} {target : AtlasAllocation Owner}
     {destination : AtlasAllocation Other} (owner : DominionAtlas A) (first : Hom owner target)
     (second : Atlas.NativeCoalitionSyntax.Syntax ⟨Owner, target⟩ ⟨Other, destination⟩),
-    (∀ value, (domIncToCoa owner (AtlasHom.composeAtlasHoms second first)).map value =
-      ofElement destination ((Atlas.NativeCoalitionSyntax.toStable second).coalitionCarrierInsertion.map
-        ((Atlas.NativeCoalitionSyntax.toStable first).coalitionCarrierInsertion.map
-          (dominionCoalitionElement owner value))).val) ∧
-    ∀ raw, (domIncToCoa owner (AtlasHom.composeAtlasHoms second first)).preimage raw =
-      (Atlas.NativeCoalitionSyntax.rawPreimage second raw).bind (domIncToCoa owner first).preimage
+    domIncToCoa owner (AtlasHom.composeAtlasHoms second first) =
+      (Atlas.NativeCoalitionSyntax.stableCoalitionMapFor rfl second).composeUnitOn
+        (domIncToCoa owner first) (domIncToCoa_valid owner first)
 
 -- ALIGN: DOMINC-NATIVE-ADJUNCTION.
 def dominionAdjunction : DominionAdjunction where
   leftInverse owner arrow input same := by
-    refine ⟨coaToDomInc_domIncToCoa owner arrow input same, ?_⟩
-    intro raw
-    rw [input.raw_preimage, same]
+    refine ⟨coaToDomInc_domIncToCoa owner arrow input same, ?_, ?_⟩
+    · intro value
+      rw [input.image, same]
+    · intro raw
+      rw [input.raw_preimage, same]
   rightInverse owner input := domIncToCoa_coaToDomInc owner input
   naturalityLeft owner middle insertion second :=
     domIncToCoa_naturality_left owner middle insertion second
-  naturalityRight owner first second :=
-    ⟨domIncToCoa_naturality_right_image owner first second,
-      domIncToCoa_naturality_right_raw owner first second⟩
+  naturalityRight owner first second := domIncToCoa_naturality_right owner first second
 
 -- ALIGN: DOMINC-NATIVE-LEMMA.
 theorem dominionLemma : DominionAdjunction := dominionAdjunction

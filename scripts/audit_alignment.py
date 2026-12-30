@@ -93,12 +93,10 @@ def remaining_rows(entries, plan):
     return unfinished.keys(), Counter(kind for _, _, kind in rows), problems
 
 
-def remaining_by_area(entries):
-    """Group open rows by the source directories that own their implementations."""
+def coverage_by_area(entries):
+    """Count each module once in the source directory that owns its implementation."""
     areas = defaultdict(Counter)
     for entry in entries:
-        if entry["coverage"] == "aligned":
-            continue
         parts = (ROOT / entry["haskell_file"]).relative_to(CORE).parts
         if parts[:2] == ("Atlases", "Derived"):
             area = parts[2]
@@ -125,9 +123,11 @@ def report_remaining(entries, roots):
           ", ".join(f"{count} {kind}" for kind, count in sorted(coverage.items())))
     print("Plan rows: " + ", ".join(f"{count} {kind}" for kind, count in sorted(categories.items())))
     if not roots:
-        for area, counts in sorted(remaining_by_area(entries).items()):
-            print(f"  {area}: {sum(counts.values())} open "
-                  f"({counts['partial']} partial, {counts['pending']} pending)")
+        for area, counts in sorted(coverage_by_area(entries).items()):
+            total = sum(counts.values())
+            aligned = counts["aligned"]
+            print(f"  {area}: {aligned}/{total} aligned ({aligned / total:.1%}), "
+                  f"{total - aligned} open ({counts['partial']} partial, {counts['pending']} pending)")
     else:
         modules = source_modules()
         for root in roots:

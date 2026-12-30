@@ -4288,6 +4288,33 @@ testAtlasTransversal =
                       (coveredPageElementValid valueAtlas packaged
                         && TransversalPayload.transversalImageWitnessCovers valueAtlas observed evidence
                         && TransversalPayload.transversalImageWitnessCovers valueAtlas normalized evidence)
+                    withPageElement (atlasOriginCell valueAtlas) $ \origin -> do
+                      let toOrigin = pageElementArrow padded origin
+                          expected = normalizeAtlasElement valueAtlas padded
+                          checkProjection (label, projection, element, mappedArrow) = do
+                            forM_ [element, mapPaginationElement projection padded] $ \result ->
+                              withPageElement result $ \mapped ->
+                                assert (label ++ " normalizes the padded occurrence")
+                                  (sameOccurrenceObservations mapped expected)
+                            forM_ [mappedArrow, mapPaginationArrow projection toOrigin] $ \result ->
+                              withPageElementArrow result $ \mapped ->
+                                assert (label ++ " preserves both included arrow endpoints")
+                                  (sameOccurrenceObservations (arrowSource mapped) expected
+                                    && sameOccurrenceObservations (arrowTarget mapped) origin)
+                      forM_ [identityAtlasTransversal, transversal, composed] $ \arrow -> do
+                        let lower = atlasTransversalOrderedTransposal arrow
+                            native = orderedAtlasTransposalTransposal lower
+                        mapM_ checkProjection
+                          [ ("transposal", atlasTransposalPagination witness native,
+                              mapAtlasTransposalElement witness native padded,
+                              mapAtlasTransposalArrow witness native toOrigin)
+                          , ("ordered transposal", orderedAtlasTransposalPagination witness lower,
+                              mapOrderedAtlasTransposalElement witness lower padded,
+                              mapOrderedAtlasTransposalArrow witness lower toOrigin)
+                          , ("transversal", atlasTransversalPagination witness arrow,
+                              mapAtlasTransversalElement witness arrow padded,
+                              mapAtlasTransversalArrow witness arrow toOrigin)
+                          ]
                     mapM_ (\arrow ->
                       withAtlasTransversalCoveredImage valueAtlas arrow packaged $ \owner result -> do
                         let output = TransversalPayload.normalizeTransversalImage owner
