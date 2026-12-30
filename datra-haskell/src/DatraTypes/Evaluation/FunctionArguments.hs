@@ -12,9 +12,8 @@ module Evaluation.FunctionArguments
   ) where
 
 import Data.Foldable (toList)
-import Data.List (find, nub)
+import Data.Set qualified as Set
 import DatraLanguage.AST
-import DatraLanguage.Scoping (domainGenericStaticNames)
 import DatraTypes.FunctionType
   ( GenericBinder (..)
   , PreparedFunctionDomain (..)
@@ -22,21 +21,17 @@ import DatraTypes.FunctionType
   , PreparedFunctionDomainMember (..)
   )
 import Evaluation.Error
-  ( FunctionFailure (..)
+  ( CallPreparationFailure (..)
+  , FunctionFailure (..)
   , InterpretingError (..)
-  , OverloadFailure (..)
-  , overloadFailureIsAmbiguous
   )
-import Evaluation.Identifier
-  ( binderNameMatchesReference
-  )
+import Evaluation.GenericNames (collectGenericReferences)
 import Evaluation.Overload
 import Evaluation.Value
   ( BinderName
   , InterpretedValue
-  , MatchedNamedBinding
+  , MatchedArgumentBindings
   , NamedSlotBinding
-  , namedSlotBinder
   )
 
 compileParameters
@@ -99,23 +94,27 @@ compileParametersWithGenerics evaluate domain =
         AtlasMap entries -> orderedArgumentSchema <$> traverse compileWith entries
         ArgumentativeMap entries ->
           unorderedArgumentSchema <$> traverse compileWith entries
+        MapConcatenation left right ->
+          concatenatedArgumentSchema <$> traverse compileProjected [left, right]
         _ -> do
           annotation <- evaluate writtenValue
-          pure (withEvidence (argumentSchemaFromValue annotation))
+          pure (withEvidence (argumentSchemaFromValueWithExpression (Just writtenValue) annotation))
       where
-        withEvidence = genericEvidenceArgumentSchema (genericReferences writtenValue)
+        withEvidence =
+          genericEvidenceArgumentSchema
+            (Set.toList (collectGenericReferences evaluate generics writtenValue))
 
-    genericReferences expressionValue = nub (go expressionValue)
-      where
-        go = visit []
-        visit shadowed current = case current of
-          IdentifierReference name
-            | name `notElem` shadowed -> maybe [] (pure . genericBinderPosition)
-                (find ((`binderNameMatchesReference` name) . namedSlotBinder . genericBinderNames) generics)
-          FunctionTypeExpression nestedDomain nestedCodomain ->
-            let local = domainGenericStaticNames nestedDomain <> shadowed
-            in visit local nestedDomain <> visit local nestedCodomain
-          _ -> concatMap (visit shadowed) (expressionChildren current)
+    compileProjected writtenValue = case writtenValue of
+      DeclarationExpression {} -> compileWith writtenValue
+      AtlasMap {} -> compileWith writtenValue
+      ArgumentativeMap {} -> compileWith writtenValue
+      MapConcatenation {} -> compileWith writtenValue
+      _ -> do
+        annotation <- evaluate writtenValue
+        pure $
+          genericEvidenceArgumentSchema
+            (Set.toList (collectGenericReferences evaluate generics writtenValue))
+            (projectedArgumentSchemaWithExpression (Just writtenValue) annotation)
 
 parameterBindings :: ArgumentSchema -> [(BinderName, InterpretedValue)]
 parameterBindings = argumentSchemaBindings
@@ -140,43 +139,32 @@ prepareArguments schema input =
 matchArguments
   :: ArgumentSchema
   -> InterpretedValue
-  -> Either InterpretingError [MatchedNamedBinding]
+  -> Either InterpretingError MatchedArgumentBindings
 matchArguments schema input =
   snd <$> overloadArgumentSchemaComplete schema input
 
--- | Select one successfully prepared function alternative and normalize the
--- overload failures that are meaningful at the call boundary. Ordinary type
--- mismatches remain a single function-applicability error; ambiguity and an
--- explicit skip of a required argument retain their stronger diagnostics.
+-- | Select one successfully prepared function alternative. Any hard failure
+-- (lexical, shadowing, undecidability, private-name violation) aborts
+-- immediately rather than being hidden behind a competing alternative. When no
+-- alternative matches, ambiguity and required-slot completion failures take
+-- precedence over generic 'NoApplicableFunctionAlternative'.
 selectFunctionCandidate
-  :: [(candidate, Either InterpretingError prepared)]
+  :: [(candidate, Either CallPreparationFailure prepared)]
   -> Either InterpretingError (candidate, prepared)
 selectFunctionCandidate preparations =
-  case
-      [ (candidate, prepared)
-      | (candidate, Right prepared) <- preparations
-      ] of
-    [candidate] -> Right candidate
-    [] -> Left (normalizedFailure preparations)
-    _ -> Left (FunctionEvaluationFailed AmbiguousFunctionSumApplication)
+  case [failure | (_, Left (CallHardFailure failure)) <- preparations] of
+    failure : _ -> Left failure
+    [] -> case [(candidate, prepared) | (candidate, Right prepared) <- preparations] of
+      [candidate] -> Right candidate
+      [] -> Left (normalizedFailure [err | (_, Left err) <- preparations])
+      _ -> Left (FunctionEvaluationFailed AmbiguousFunctionSumApplication)
   where
-    normalizedFailure attempts
-      | any isAmbiguous attempts = FunctionEvaluationFailed
-          AmbiguousFunctionArgumentBindings
-      | Just failure <- firstCompletionFailure attempts = failure
-      | otherwise = FunctionEvaluationFailed
-          NoApplicableFunctionAlternative
+    normalizedFailure failures
+      | any isAmbiguous failures =
+          FunctionEvaluationFailed AmbiguousFunctionArgumentBindings
+      | failure : _ <- [f | CallAlternativeIncomplete f <- failures] =
+          OverloadError failure
+      | otherwise = FunctionEvaluationFailed NoApplicableFunctionAlternative
 
-    isAmbiguous (_, Left (OverloadError failure)) =
-      overloadFailureIsAmbiguous failure
+    isAmbiguous CallAlternativeAmbiguous = True
     isAmbiguous _ = False
-
-    firstCompletionFailure [] = Nothing
-    firstCompletionFailure
-        ((_, Left failure@(OverloadError overloadFailure)) : remaining) =
-      case overloadFailure of
-        OverloadSkippedRequiredSlot -> Just failure
-        OverloadMissingRequiredSlot -> Just failure
-        _ -> firstCompletionFailure remaining
-    firstCompletionFailure (_ : remaining) =
-      firstCompletionFailure remaining

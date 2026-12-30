@@ -24,6 +24,9 @@ module DatraTypes.Evaluation
   , withDeclarationSeedM
   , withDeclarationHeadResolutionM
   , withFreshResolution
+  , withActiveGenericsM
+  , withoutActiveGenericsM
+  , lookupActiveGenericM
   , deferEval
   , captureEval
   , captureInterpreter
@@ -44,7 +47,7 @@ import Data.Map.Lazy (Map)
 import Data.Map.Lazy qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST (Expression, GenericArgument)
 import DatraLanguage.DependentDeclaration (BlockEntry)
 import DatraTypes
   ( EvaluationIdentity, InterpretedValue, InterpretingError, PreparedDependentSlot )
@@ -77,11 +80,12 @@ makeEvalCapabilities
 makeEvalCapabilities = EvalCapabilities
 
 data EvalEnv = EvalEnv
-  { evalCaps      :: !EvalCapabilities
-  , evalOwner     :: !(Maybe ScopedDependentDeclaration)
-  , evalIdentity  :: !EvaluationIdentity
-  , evalScope     :: !Scope
-  , evalResolving :: !ResolutionStack
+  { evalCaps           :: !EvalCapabilities
+  , evalOwner          :: !(Maybe ScopedDependentDeclaration)
+  , evalIdentity       :: !EvaluationIdentity
+  , evalScope          :: !Scope
+  , evalResolving      :: !ResolutionStack
+  , evalActiveGenerics :: !(Map (GenericArgument Expression) InterpretedValue)
   }
 
 -- | Opaque evaluation monad threading capabilities, active declaration owner,
@@ -106,6 +110,7 @@ runEvalM caps identity scope (EvalM action) =
     , evalIdentity = identity
     , evalScope = scope
     , evalResolving = emptyResolutionStack
+    , evalActiveGenerics = Map.empty
     }
 
 liftEitherEval :: Either InterpretingError a -> EvalM a
@@ -206,11 +211,35 @@ withDeclarationHeadResolutionM occ seedAction body = do
   EvalM . local (\env -> env { evalResolving = withDeclarationHeadResolution occ seed (evalResolving env) })
     $ unEvalM body
 
--- | Explicitly reset 'evalResolving' to 'emptyResolutionStack' at a fresh
+-- | Explicitly reset 'evalResolving' and 'evalActiveGenerics' at a fresh
 -- execution boundary (such as a function body invocation).
 withFreshResolution :: EvalM a -> EvalM a
 withFreshResolution =
-  EvalM . local (\env -> env { evalResolving = emptyResolutionStack }) . unEvalM
+  EvalM . local (\env -> env
+    { evalResolving = emptyResolutionStack
+    , evalActiveGenerics = Map.empty
+    }) . unEvalM
+
+-- | Bind active function-domain generic introductions for evaluating inline
+-- 'GenericIntroductionExpression' nodes inside the owning function's domain
+-- without synthetic AST rewriting.
+withActiveGenericsM
+  :: Map (GenericArgument Expression) InterpretedValue
+  -> EvalM a
+  -> EvalM a
+withActiveGenericsM generics =
+  EvalM . local (\env -> env { evalActiveGenerics = generics }) . unEvalM
+
+-- | Clear active domain generic introductions when entering a nested function
+-- type or body boundary so outer generic markers cannot leak across function
+-- scopes.
+withoutActiveGenericsM :: EvalM a -> EvalM a
+withoutActiveGenericsM = withActiveGenericsM Map.empty
+
+lookupActiveGenericM
+  :: GenericArgument Expression
+  -> EvalM (Maybe InterpretedValue)
+lookupActiveGenericM intro = EvalM (asks (Map.lookup intro . evalActiveGenerics))
 
 -- | Suspend an 'EvalM' computation into a lazy 'Either' thunk snapshotting the
 -- current 'EvalEnv'. Never forces the computation until the caller demands the

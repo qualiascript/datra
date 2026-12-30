@@ -38,8 +38,9 @@ import DatraLanguage.Scoping
   ( ChildScope (..)
   , blockEntryStaticNames
   , declarationStaticNames
-  , domainGenericStaticNames
-  , domainParameterNames
+  , domainGenericHeads
+  , domainParameterHeads
+  , staticIdentifierNames
   , traverseScopedBlockEntry
   , traverseScopedDeclaration
   , traverseScopedExpressionChildren
@@ -192,7 +193,8 @@ closeFunctionSignature
 closeFunctionSignature genericNames evaluatedParams domain codomain = do
   let writtenScope =
         evaluatedParams
-          <> staticBoundNames (domainParameterNames domain <> domainGenericStaticNames domain)
+          <> staticBoundNames
+              (concatMap staticIdentifierNames (domainParameterHeads domain <> domainGenericHeads domain))
       completedScope = genericNames <> writtenScope
   closedDomain <- withBound writtenScope (closeExpr domain)
   closedCodomain <- withBound completedScope (closeExpr codomain)

@@ -38,8 +38,13 @@ module DatraTypes
   , GenericBinderIndex
   , ParameterSlotTag
   , ParameterSlotIndex
-  , MatchedNamedBinding (..)
-  , MatchedArgumentBindings (..)
+  , MatchedSlotBinding (..)
+  , MatchedArgumentBindings
+  , makeMatchedArgumentBindings
+  , matchedGenericBindings
+  , matchedSlotBindings
+  , matchedNamedBindings
+  , matchedSlotValues
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
   , PrimitiveFunctionBodyKind (..)
@@ -50,19 +55,18 @@ module DatraTypes
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
   , FunctionInvoker
+  , CodomainValidation (..)
   , EvaluatedFunction
   , functionDomain
   , functionCodomain
   , functionSyntax
   , functionPrepare
   , functionIsValue
-  , functionIsSignature
   , functionInvoker
   , functionValidatesResult
   , functionBodyIdentity
   , functionClosedBlock
   , functionHasEqualityEvidence
-  , functionSignatureExpression
   , functionSignatureAttach
   , CompiledTemplateResult
   , NonEmptyStringLang
@@ -115,14 +119,11 @@ module DatraTypes
   , makeWithExpression
   , withExpressionOperands
   , withExpressionBody
-  , EvaluatedDependentSum
-  , makeExistentialDependentSum
-  , dependentSumView
+  , ExistentialPackageView
+  , makeExistentialPackageView
   , dependentSumElementType
   , orderedAtlasMapView
-  , CoalizedMapView
-  , withCoalizedMapView
-  , interpretedCoalizedMapView
+  , withDeferredCoalizedMapView
   , OrdinalFamily (..)
   , OrdinalIndexedFamily
   , ordinalIndexedValueFamily
@@ -206,7 +207,6 @@ module DatraTypes
   , decideFederationDisjointness
   , interpretedCanonicalValueWitness
   , interpretedFunctionInverse
-  , withFunctionInverse
   , withCanonicalValueWitness
   , projectDeclarationSourceName
   , projectDeclarationBranchText
@@ -293,6 +293,9 @@ module DatraTypes
   , MapLengthFailure (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
+  , CallPreparationFailure (..)
+  , toCallPreparationFailure
+  , callPreparationError
   , AtlasMapFederationOperation (..)
   , AtlasMapFederationRefutation (..)
   , AtlasMapFederationUncertainty (..)
@@ -418,7 +421,6 @@ module DatraTypes
   , makeArgumentativeMapPreservingSingleton
   , argumentativeMapMembers
   , argumentRows
-  , overloadArgumentRows
   , functionArgumentValue
   , argumentPresentations
   , makeAtlasExpansion
@@ -435,6 +437,7 @@ module DatraTypes
   , preparedDependentSlotExpectedType
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
+  , preparedDependentSlotRawValues
   , prepareDependentSlotApplication
   , prepareDependentSlotWitnesses
   , orderedArgumentSchema
@@ -450,6 +453,9 @@ module DatraTypes
   , argumentSchemaValuesComplete
   , argumentValuesComplete
   , suppliedArgumentValue
+  , prepareGenericBinders
+  , collectGenericReferences
+  , checkForwardGenericBoundReference
   , compileParameters
   , compileParametersWithGenerics
   , parameterBindings
@@ -463,7 +469,6 @@ module DatraTypes
   , genericArgumentBinderName
   , overloadArgumentSchemaComplete
   , overloadArgumentSchemaCompleteWithTrustedGenerics
-  , argumentSchemaHasInferredGenerics
   , argumentSchemaInferredGenericPositions
   , argumentSchemaValidationArgument
   , splitGenericPrefix
@@ -519,6 +524,14 @@ import Evaluation.Error
   , requireDisjointNameOverlap
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
+  , CallPreparationFailure (..)
+  , toCallPreparationFailure
+  , callPreparationError
+  )
+import Evaluation.GenericNames
+  ( prepareGenericBinders
+  , collectGenericReferences
+  , checkForwardGenericBoundReference
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Access (accessValues, unconsList)
@@ -606,7 +619,6 @@ import Evaluation.Arguments
   , functionArgumentValue
   , makeArgumentativeMap
   , makeArgumentativeMapPreservingSingleton
-  , overloadArgumentRows
   , packPositionalAggregate
   , packPositionalArguments
   , unpackPositionalArguments
@@ -683,6 +695,7 @@ import Evaluation.Overload
   , preparedDependentSlotExpectedType
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
+  , preparedDependentSlotRawValues
   , prepareDependentSlotApplication
   , prepareDependentSlotWitnesses
   , concatenatedArgumentSchema
@@ -690,7 +703,6 @@ import Evaluation.Overload
   , orderedArgumentSchema
   , overloadArgumentSchemaComplete
   , overloadArgumentSchemaCompleteWithTrustedGenerics
-  , argumentSchemaHasInferredGenerics
   , argumentSchemaInferredGenericPositions
   , argumentSchemaValidationArgument
   , splitGenericPrefix
@@ -829,8 +841,13 @@ import Evaluation.Value
   , BinderName
   , ParameterSlotTag
   , ParameterSlotIndex
-  , MatchedNamedBinding (..)
-  , MatchedArgumentBindings (..)
+  , MatchedSlotBinding (..)
+  , MatchedArgumentBindings
+  , makeMatchedArgumentBindings
+  , matchedGenericBindings
+  , matchedSlotBindings
+  , matchedNamedBindings
+  , matchedSlotValues
   , PreparedFunctionArgument (..)
   , PrimitiveFunctionBodyKind (..)
   , FunctionBodyIdentity
@@ -840,15 +857,16 @@ import Evaluation.Value
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
   , FunctionInvoker
-  , EvaluatedFunction (functionDomain, functionCodomain, functionSyntax, functionPrepare)
+  , CodomainValidation (..)
+  , EvaluatedFunction (functionDomain, functionCodomain)
+  , functionSyntax
+  , functionPrepare
   , functionIsValue
-  , functionIsSignature
   , functionInvoker
   , functionValidatesResult
   , functionBodyIdentity
   , functionClosedBlock
   , functionHasEqualityEvidence
-  , functionSignatureExpression
   , functionSignatureAttach
   , CompiledTemplateResult
   , NonEmptyStringLang
@@ -887,14 +905,11 @@ import Evaluation.Value
   , makeDeclarationExpressionValue
   , declarationExpressionTypeValue
   , interpretedDeclarationExpression
-  , EvaluatedDependentSum
-  , makeExistentialDependentSum
-  , dependentSumView
+  , ExistentialPackageView
+  , makeExistentialPackageView
   , dependentSumElementType
   , orderedAtlasMapView
-  , CoalizedMapView
-  , withCoalizedMapView
-  , interpretedCoalizedMapView
+  , withDeferredCoalizedMapView
   , decideClosedPublicResultContract
   , makeLazyMapValue
   , makeCheckedLazyMapValue
@@ -970,7 +985,6 @@ import Evaluation.Value
   , decideValueEquality
   , interpretedCanonicalValueWitness
   , interpretedFunctionInverse
-  , withFunctionInverse
   , withCanonicalValueWitness
   , interpretedDependentDeclarationFamily
   , interpretedExplicitOrdinal

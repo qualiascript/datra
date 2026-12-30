@@ -10,6 +10,7 @@ module Evaluation.Scope.Contextual
   ) where
 
 import Data.List (find)
+import Data.Bifunctor (first)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -89,15 +90,15 @@ evaluateContextualBinding ContextualPrivate chain = Right (contextualFunction ch
 contextualFunction :: ContextualChain -> InterpretedValue
 contextualFunction chain =
   makeCallableFunctionValue domain anyTypeValue (Just prepare')
-    opaqueFunctionBodyIdentity [] invoke False Nothing Nothing
+    opaqueFunctionBodyIdentity [] invoke InvokerValidatesCodomain Nothing Nothing
   where
     maxDepth = fromIntegral (length (NonEmpty.tail chain))
     domain = either (const anyTypeValue) id (valuedNaturalRangeValue 0 maxDepth)
     schema = argumentSlotSchema UnnamedSlot domain (Just (naturalValue 0))
 
-    prepare' supplied = do
+    prepare' supplied = first toCallPreparationFailure $ do
       (depth, bindings) <- overloadArgumentSchemaComplete schema supplied
-      pure (PreparedFunctionArgument supplied depth (MatchedArgumentBindings [] bindings) Nothing)
+      pure (PreparedFunctionArgument supplied depth bindings)
 
     invoke _ _ prepared = do
       depth <- requireFiniteInteger (functionPreparedArgument prepared)

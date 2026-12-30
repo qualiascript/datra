@@ -89,7 +89,7 @@ selectFederationMember source target
   | Just (SkipForm _) <- exactValueForm source = DecisionRefuted
   | Just (SkipForm _) <- exactValueForm target = DecisionRefuted
   | Just dependent <- dependentSumView target =
-      case evaluatedDependentSumSpecify dependent source of
+      case dependentSumSpecify dependent source of
         Right selected ->
           DecisionProved (EvaluatedDependentSumMember selected)
         Left (AtlasMapFederationOperationUndecidable _) ->

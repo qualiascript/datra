@@ -210,9 +210,8 @@ accessSingleValue mapValue insertionValue =
     SpecifiedValue (DirectSpecification specification) _ ->
       accessSpecification accessValues specification insertionValue
     ExactValue form -> case form of
-      DependentSumForm dependent
-        | Just access <- evaluatedDependentSumAccess dependent ->
-            access insertionValue
+      DependentSumForm dependent ->
+        collectionAccess dependent insertionValue
       EitherForm alternatives ->
         let members =
               [ evaluatedEitherLeft alternatives

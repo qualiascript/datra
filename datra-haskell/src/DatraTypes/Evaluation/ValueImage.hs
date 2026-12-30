@@ -125,7 +125,7 @@ import Evaluation.OrdinalIndexedFamily
   , ordinalIndexedValueFamily
   )
 import Evaluation.Overload
-  ( PreparedDependentSlotApplication (preparedDependentSlotRawValues)
+  ( preparedDependentSlotRawValues
   , argumentSchemaDomain
   , prepareDependentSlotApplication
   , prepareDependentSlotWitnesses

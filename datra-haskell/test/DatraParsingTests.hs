@@ -813,7 +813,7 @@ testGenericSourceParsing = do
           == genericArgument GenericProduct "_T" False (Just (ref "IntLimit")))
       assert "private generic codomain references stay ordinary"
         (reference == ref "_T")
-      case prepareFunctionDomain NonEmpty.head [binder] domain of
+      case prepareFunctionDomain [binder] domain of
         PreparedFunctionDomain PreparedArgumentFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember _
@@ -827,7 +827,7 @@ testGenericSourceParsing = do
     "(a : _T; b : &_T) -> _T"
   case ordered of
     FunctionWithBinders [binder] domain _ ->
-      case prepareFunctionDomain NonEmpty.head [binder] (normalizeExpression domain) of
+      case prepareFunctionDomain [binder] (normalizeExpression domain) of
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember _
@@ -856,7 +856,7 @@ testGenericSourceParsing = do
         ( firstUse == ref "T"
           && declaration == genericIntroduction binder
         )
-      case prepareFunctionDomain NonEmpty.head [binder] (normalizeExpression domain) of
+      case prepareFunctionDomain [binder] (normalizeExpression domain) of
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
             , PreparedOrdinaryFunctionDomainMember (DeclarationExpression xPrepDecl)
@@ -869,7 +869,8 @@ testGenericSourceParsing = do
           , xPrepared == asciiString "x"
           , yPrepared == asciiString "y" -> do
               assertEqual "the prefix retains the actual binder" binder preparedBinder
-              assertEqual "both annotations use the same lexical witness" [ref "T", ref "T"] [xType, yType]
+              assertEqual "inline generic introduction AST is preserved without synthetic rewriting"
+                [ref "T", genericIntroduction binder] [xType, yType]
         prepared -> fail
           ("unexpected prepared forward-use domain: " <> show prepared)
     other -> fail ("unexpected forward generic use AST: " <> show other)
@@ -890,7 +891,7 @@ testGenericSourceParsing = do
       assert "mixed generic prefixes retain source polarity order"
         (map (genericArgumentPolarity . genericBinderArgument) binders
           == [GenericSum, GenericProduct, GenericSum])
-      case prepareFunctionDomain NonEmpty.head binders domain of
+      case prepareFunctionDomain binders domain of
         PreparedFunctionDomain PreparedArgumentFunctionDomain members ->
           assert "mixed generic binders precede every ordinary domain member"
             ( map preparedPolarity (take 3 members)

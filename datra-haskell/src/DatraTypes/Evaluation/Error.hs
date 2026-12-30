@@ -12,6 +12,9 @@ module Evaluation.Error
   , MapLengthFailure (..)
   , OverloadFailure (..)
   , overloadFailureIsAmbiguous
+  , CallPreparationFailure (..)
+  , toCallPreparationFailure
+  , callPreparationError
   , AtlasMapFederationOperation (..)
   , AtlasMapFederationRefutation (..)
   , AtlasMapFederationUncertainty (..)
@@ -82,6 +85,89 @@ overloadFailureIsAmbiguous failure =
     OverloadAmbiguousWithoutWrittenOrder -> True
     OverloadAmbiguousWrittenOrder -> True
     _ -> False
+
+-- | Typed failure at the function-call preparation boundary, separating plain
+-- mismatches (eligible for alternate overload branches or erased-identifier
+-- retry) from ambiguity, incomplete required slots, and hard failures (which
+-- abort immediately).
+data CallPreparationFailure
+  = CallAlternativeMismatch
+  | CallAlternativeAmbiguous
+  | CallAlternativeIncomplete !OverloadFailure
+  | CallHardFailure !InterpretingError
+  deriving (Eq, Show)
+
+-- | Exhaustive classifier over 'InterpretingError' (zero wildcard fallback)
+-- projecting specification/overload failures into 'CallPreparationFailure'.
+toCallPreparationFailure :: InterpretingError -> CallPreparationFailure
+toCallPreparationFailure err = case err of
+  AtlasMapFederationOperationRefuted refutation -> case refutation of
+    AtlasMapFederationSpecificationHasNoMatchingMember -> CallAlternativeMismatch
+    AtlasMapFederationSubfederationHasMissingMember -> CallAlternativeMismatch
+    AtlasMapFederationConcatenationCollision _ -> CallHardFailure err
+    AtlasMapFederationAccessHasEmptyCounterexample -> CallHardFailure err
+  GivenValueOutsideTypeAnnotation {} -> CallAlternativeMismatch
+  IdentifierStringMismatch {} -> CallAlternativeMismatch
+  IntermediateTypeAnnotationOutsideTarget {} -> CallAlternativeMismatch
+  ExpectedExpressionBlock _ -> CallAlternativeMismatch
+  ExpectedPrimitiveType -> CallAlternativeMismatch
+  ExpectedTotalAtlasMap _ -> CallAlternativeMismatch
+  OverloadError failure -> case failure of
+    OverloadNoMatch -> CallAlternativeMismatch
+    OverloadMissingRequiredSlot -> CallAlternativeIncomplete failure
+    OverloadSkippedRequiredSlot -> CallAlternativeIncomplete failure
+    OverloadAmbiguousWithoutWrittenOrder -> CallAlternativeAmbiguous
+    OverloadAmbiguousWrittenOrder -> CallAlternativeAmbiguous
+    OverloadNamedPrivateSlot -> CallHardFailure err
+    OverloadChangedDefault -> CallHardFailure err
+  FunctionEvaluationFailed failure -> case failure of
+    NoApplicableFunctionAlternative -> CallAlternativeMismatch
+    FunctionSignatureVarianceViolation -> CallAlternativeMismatch
+    ExpectedFunctionValue -> CallAlternativeMismatch
+    NoMatchingFunctionSpecificationAlternative -> CallAlternativeMismatch
+    AmbiguousFunctionSumApplication -> CallHardFailure err
+    AmbiguousFunctionArgumentBindings -> CallHardFailure err
+    FunctionSpecificationUndecidable _ _ -> CallHardFailure err
+    EmptyFunctionSum -> CallHardFailure err
+    AmbiguousFunctionSpecification -> CallHardFailure err
+    FunctionArgumentPageUnavailable _ -> CallHardFailure err
+    ExpectedFunctionType -> CallHardFailure err
+  AtlasMapFederationOperationUndecidable _ -> CallHardFailure err
+  MapLengthFailed _ -> CallHardFailure err
+  ModuleEvaluationFailed _ -> CallHardFailure err
+  TemporaryCanonicalPresentationUnavailable _ -> CallHardFailure err
+  OperationHasNoEffect -> CallHardFailure err
+  SingletonTypeAnnotation -> CallHardFailure err
+  OverlappingNames _ -> CallHardFailure err
+  NonInjectiveDeclaration _ -> CallHardFailure err
+  OverlappingBindings _ -> CallHardFailure err
+  AmbiguousStrictImport _ -> CallHardFailure err
+  InconsistentShadowing _ -> CallHardFailure err
+  UnknownIdentifier _ -> CallHardFailure err
+  PrivateParameterCannotBeOptional _ -> CallHardFailure err
+  GenericIntroductionOutsideFunctionType _ -> CallHardFailure err
+  ForwardGenericBoundReference _ _ -> CallHardFailure err
+  ExpectedNaturalExponent _ -> CallHardFailure err
+  NumericalOperationImpossible {} -> CallHardFailure err
+  ExpectedInsertionOperand _ -> CallHardFailure err
+  RangeConstructionRejected _ -> CallHardFailure err
+  RangeConcatenationRejected _ -> CallHardFailure err
+  RedundantConcatenation -> CallHardFailure err
+  AccessRejected _ -> CallHardFailure err
+  EitherAlternativesNotDistinct -> CallHardFailure err
+  AmbiguousStringTemplate -> CallHardFailure err
+  LookupRequiresString _ -> CallHardFailure err
+  LookupCaptureHasNoGenericMapView _ _ -> CallHardFailure err
+  InvalidAsciiStringCharacter _ -> CallHardFailure err
+
+-- | Project a 'CallPreparationFailure' back into a user-facing
+-- 'InterpretingError' when no further overload alternative exists.
+callPreparationError :: CallPreparationFailure -> InterpretingError
+callPreparationError failure = case failure of
+  CallAlternativeMismatch -> FunctionEvaluationFailed NoApplicableFunctionAlternative
+  CallAlternativeAmbiguous -> FunctionEvaluationFailed AmbiguousFunctionArgumentBindings
+  CallAlternativeIncomplete overloadFailure -> OverloadError overloadFailure
+  CallHardFailure err -> err
 
 data FunctionFailure
   = AmbiguousFunctionSumApplication

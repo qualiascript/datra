@@ -16,8 +16,10 @@ module Evaluation.Declaration
   , evaluateDeclarationSchemaFor
   ) where
 
+import Data.Bifunctor (first)
 import Data.Either (partitionEithers)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing, mapMaybe)
 import DatraLanguage.AST
   ( BranchIndex, DeclarationBranchReference
@@ -147,7 +149,7 @@ evaluateDeclarationPayload
   -> Expression
   -> [PreparedDependentSlot]
   -> [InterpretedValue]
-  -> [MatchedNamedBinding]
+  -> [(BinderName, InterpretedValue)]
   -> [DependentDeclarationBinding]
   -> CompiledTemplateResult InterpretedValue
   -> EvalM InterpretedValue
@@ -175,7 +177,7 @@ evaluateDeclarationPayload applyId demand scoped captured maybeAnnotation implem
       liftEitherEval (requireNonSingletonTypeAnnotation annVal)
       pure annVal
     implementationScope = extendDependentDeclarations
-      ([bindParameterSlot (matchedBindingName binding) (matchedBindingValue binding) | binding <- bindings]
+      ([bindParameterSlot name value | (name, value) <- bindings]
         <> syntaxBindings)
       contextualScope
     contextualScope
@@ -400,7 +402,8 @@ evaluateSourceWitnessPayload demand scoped maybeAnnotation implementation branch
   evaluateDependentDeclarationPayload
     demand scoped (scopedDependentDeclarationScope scoped) maybeAnnotation implementation captures
     (preparedDependentSlotValues prepared)
-    (preparedDependentSlotBindings prepared) [] template
+    (matchedNamedBindings (makeMatchedArgumentBindings Map.empty (preparedDependentSlotBindings prepared)))
+    [] template
 
 evaluateCanonicalWitnessPayload
   :: ScopedDependentDeclaration
@@ -625,23 +628,20 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
   let captures = preparedDeclarationCaptures branch
       schema = preparedDependentSlotsArgumentSchema captures
       template = preparedDeclarationTemplate branch
-      prepare argument = do
+      prepare argument = first toCallPreparationFailure $ do
         prepared <- prepareDependentSlotApplication captures argument
         pure (PreparedFunctionArgument
           argument
           (preparedDependentSlotAggregate prepared)
-          (MatchedArgumentBindings [] (preparedDependentSlotBindings prepared))
-          (Just (preparedDependentSlotRawValues prepared)))
+          (makeMatchedArgumentBindings Map.empty (preparedDependentSlotBindings prepared)))
   invoke <- captureEval $ \prepared -> do
-    rawValues <- liftEitherEval $ maybe
-      (Left (OverloadError OverloadNoMatch))
-      Right
-      (functionPreparedSlotValues prepared)
-    let slotValues = zipWith wrapCapture captures rawValues
+    let bindings = functionPreparedBindings prepared
+        rawValues = matchedSlotValues bindings
+        slotValues = zipWith wrapCapture captures rawValues
     raw <- evaluateDependentDeclarationPayload
       DemandMemberValue scoped absentScope
       maybeAnnotation implementation
-      captures slotValues (matchedNamedBindings (functionPreparedBindings prepared)) syntaxBindings template
+      captures slotValues (matchedNamedBindings bindings) syntaxBindings template
     let witness = DeclarationSourceWitness branchOrdinal branch rawValues
     payload <- attachCanonicalWitness scoped admitted witness raw
     pure (EvaluatedFunctionInvocation payload Nothing)
@@ -894,7 +894,7 @@ evaluateDependentDeclarationPayload
   -> Expression
   -> [PreparedDependentSlot]
   -> [InterpretedValue]
-  -> [MatchedNamedBinding]
+  -> [(BinderName, InterpretedValue)]
   -> [DependentDeclarationBinding]
   -> CompiledTemplateResult InterpretedValue
   -> EvalM InterpretedValue

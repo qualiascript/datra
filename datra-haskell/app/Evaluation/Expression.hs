@@ -321,15 +321,19 @@ evalExpressionM expressionValue = do
         Nothing ->
           tieEvalKnot $ \recursive ->
             evalInContextualContinuationScopeM firstId ContextualThis recursive operand
-    GenericIntroductionExpression introduction ->
-      throwEval (GenericIntroductionOutsideFunctionType
-        (case genericArgumentPolarity introduction of
-          GenericProduct ->
-            AST.operatorPreferredSymbol AST.GenericProductOperator
-          GenericSum ->
-            AST.operatorPreferredSymbol AST.ExponentiationOperator))
+    GenericIntroductionExpression introduction -> do
+      mWitness <- lookupActiveGenericM introduction
+      case mWitness of
+        Just witness -> pure witness
+        Nothing ->
+          throwEval (GenericIntroductionOutsideFunctionType
+            (case genericArgumentPolarity introduction of
+              GenericProduct ->
+                AST.operatorPreferredSymbol AST.GenericProductOperator
+              GenericSum ->
+                AST.operatorPreferredSymbol AST.ExponentiationOperator))
     FunctionTypeExpression domain codomain -> do
-      prepared <- withEvalIdentity firstId (prepareFunctionSignature domain codomain)
+      prepared <- withoutActiveGenericsM (withEvalIdentity firstId (prepareFunctionSignature domain codomain))
       attach <- captureEval (constructFunction secondId (domain, codomain) prepared)
       liftEitherEval (evaluateFunctionType protection expressionValue prepared (Just attach))
     FunctionApplication function argument
@@ -338,7 +342,7 @@ evalExpressionM expressionValue = do
               withOptionalSeed = case owner of
                 Just declaration -> withDeclarationSeedM (scopedDeclarationOccurrence declaration) seedAction
                 Nothing -> id
-          prepared <- withOptionalSeed (withEvalIdentity firstId (prepareFunctionSignature domain codomain))
+          prepared <- withoutActiveGenericsM (withOptionalSeed (withEvalIdentity firstId (prepareFunctionSignature domain codomain)))
           argumentValue <- interpretSecond argument
           case interpretedExpressionBlock argumentValue of
             Just block ->

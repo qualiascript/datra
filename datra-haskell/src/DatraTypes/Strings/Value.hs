@@ -182,8 +182,7 @@ naturalLiteralTypeValue = stringFederationValue langNaturalLiteral
 -- @NaturalLiteral -> Nat@.
 parseNaturalFunctionBody :: InterpretedValue -> InterpretedValue
 parseNaturalFunctionBody naturalType =
-  withFunctionInverse inverseProof
-    (makePrimitiveFunctionBody ParseNaturalBody parseArgument)
+  makePrimitiveFunctionBody ParseNaturalBody (Just inverseProof) parseArgument
   where
     parseArgument argument =
       case valueNonEmptyString argument >>= decodeCanonicalNatural of
@@ -247,7 +246,7 @@ coalizedCharSequenceLang current
   | isEmptyMap fed = Just langEmptyString
   | otherwise = case valueSourceForm fed of
       DependentSumForm dependent
-        | ListDependentSum elementType <- evaluatedDependentSumStructure dependent
+        | ListDependentSum elementType <- collectionKind dependent
         , Just elemLang <- stringLanguageOf elementType
         , isSingleCharLang elemLang ->
             Just (langRepeat 0 elemLang)

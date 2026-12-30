@@ -12,12 +12,10 @@ module DatraTypes.FunctionType
   , PreparedFunctionDomain (..)
   , functionTypeIdentifiers
   , prepareFunctionDomain
-  , forwardGenericBoundReference
   ) where
 
-import Data.Foldable (asum)
 import DatraLanguage.AST
-import DatraLanguage.Scoping (domainGenericStaticNames)
+import DatraLanguage.Scoping (genericBinders)
 import DatraLanguage.SlotIndex (SlotIndex)
 
 -- | Container behavior retained while generic binders become real leading
@@ -53,16 +51,6 @@ data GenericBinder names = GenericBinder
   }
   deriving (Eq, Ord, Show)
 
--- | The written domain is the sole source of generic introductions.
--- Nested functions establish a new owner for their domains.
-genericBinders :: Expression -> [GenericArgument Expression]
-genericBinders = introductions
-  where
-    introductions expressionValue = case expressionValue of
-      FunctionTypeExpression {} -> []
-      GenericIntroductionExpression introduction -> [introduction]
-      _ -> concatMap introductions (expressionChildren expressionValue)
-
 -- Identifier declarations buried in a domain combinator still contribute to
 -- that function type's completed scope. Return the head expression separately
 -- from its enclosing declaration so callers evaluate only the head via
@@ -88,18 +76,17 @@ functionTypeIdentifiers expressionValue =
     both left right =
       functionTypeIdentifiers left <> functionTypeIdentifiers right
 
--- | Keep bare introductions in the telescope. A marker within an ordinary
--- annotation also introduces a binder, and the enclosing ordinary slot uses
--- that binder's lexical witness as its annotation.
+-- | Promote bare generic introductions into the leading telescope prefix while
+-- preserving inline 'GenericIntroductionExpression' AST nodes untouched inside
+-- ordinary domain annotations.
 prepareFunctionDomain
-  :: (names -> SimpleIdentifierString)
-  -> [GenericBinder names]
+  :: [GenericBinder names]
   -> Expression
   -> PreparedFunctionDomain (GenericBinder names)
-prepareFunctionDomain representative generics domain =
+prepareFunctionDomain generics domain =
   PreparedFunctionDomain kind
     (map PreparedGenericFunctionDomainMember generics
-      <> map (PreparedOrdinaryFunctionDomainMember . lowerIntroduction) suffix)
+      <> map PreparedOrdinaryFunctionDomainMember suffix)
   where
     (kind, suffix) = layout domain
     layout expressionValue =
@@ -112,48 +99,6 @@ prepareFunctionDomain representative generics domain =
       GenericIntroductionExpression introduction ->
         any ((== introduction) . genericBinderArgument) generics
       _ -> False
-    lowerIntroduction expressionValue | null generics = expressionValue
-    lowerIntroduction expressionValue = case expressionValue of
-      FunctionTypeExpression {} -> expressionValue
-      GenericIntroductionExpression introduction ->
-        case [ name
-             | binder <- generics
-             , genericBinderArgument binder == introduction
-             , let name = representative (genericBinderNames binder) ] of
-          name : _ -> IdentifierReference name
-          [] -> expressionValue
-      _ -> mapExpressionChildren lowerIntroduction expressionValue
-
--- | Find the first self or forward reference in an ordered generic telescope.
--- Earlier binders are available lexically; an occurrence of the current or a
--- later local name is an invalid forward dependency rather than an ambient
--- lookup.
-forwardGenericBoundReference
-  :: (names -> SimpleIdentifierString)
-  -> (names -> SimpleIdentifierString -> Bool)
-  -> [GenericBinder names]
-  -> Maybe (SimpleIdentifierString, SimpleIdentifierString)
-forwardGenericBoundReference representative accepts = go
-  where
-    go [] = Nothing
-    go remaining@(binder : later) =
-      case genericArgumentBound (genericBinderArgument binder) >>= firstMatchingReference unavailable of
-        Just referenced -> Just (owner, referenced)
-        Nothing -> go later
-      where
-        owner = representative (genericBinderNames binder)
-        unavailable name = any (\entry -> accepts (genericBinderNames entry) name) remaining
-    firstMatchingReference unavailable expressionValue =
-      case expressionValue of
-        IdentifierReference name
-          | unavailable name -> Just name
-        FunctionTypeExpression domain codomain ->
-          let nested = domainGenericStaticNames domain
-              visible name = name `notElem` nested && unavailable name
-          in asum (map (firstMatchingReference visible) [domain, codomain])
-        _ -> asum
-          (map (firstMatchingReference unavailable)
-            (expressionChildren expressionValue))
 
 
 

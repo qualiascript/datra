@@ -921,7 +921,8 @@ testArgumentSchemas = do
   (_, bindings) <- expectRight "bind skipped positional arguments"
     (Types.overloadArgumentSchemaComplete positionalSchema skipped)
   assert "optional positional parameters still produce body bindings"
-    (map (\b -> (Types.binderNameDiagnosticLabel (Types.matchedBindingName b), Types.interpretedCanonicalResult (Types.matchedBindingValue b))) bindings
+    (map (\(name, val) -> (Types.binderNameDiagnosticLabel name, Types.interpretedCanonicalResult val))
+        (Types.matchedNamedBindings bindings)
       == [ ("base", Types.interpretedCanonicalResult defaultBase)
          , ("exponent", Types.interpretedCanonicalResult exponentValue)
          ])
@@ -947,8 +948,8 @@ testArgumentSchemas = do
   (_, reorderedBindings) <- expectRight "uniquely reorder arguments"
     (Types.overloadArgumentSchemaComplete reorderSchema reordered)
   assert "an argumentative map uses its sole type-correct reordering"
-    (map (\b -> (Types.binderNameDiagnosticLabel (Types.matchedBindingName b), Types.interpretedCanonicalResult (Types.matchedBindingValue b)))
-        reorderedBindings
+    (map (\(name, val) -> (Types.binderNameDiagnosticLabel name, Types.interpretedCanonicalResult val))
+        (Types.matchedNamedBindings reorderedBindings)
       == [ ("x", Types.interpretedCanonicalResult (Types.naturalValue 7))
          , ("label", Types.interpretedCanonicalResult text)
          ])

@@ -220,18 +220,18 @@ concatenationOperandRows value =
     _ -> argumentRows value
 
 -- | Overload matching preserves ordinary argument rows but turns the tagged
--- skip sentinel into an explicit positional hole. Its rank-zero payload is
--- never inspected here, so a literal @(...) ^ 0@ remains a supplied value.
+-- skip sentinel into an explicit 'SkippedSlot'. Its rank-zero payload is never
+-- inspected here, so a literal @(...) ^ 0@ remains a 'SuppliedSlot'.
 overloadArgumentRows
   :: InterpretedValue
-  -> Either InterpretingError [[Maybe InterpretedValue]]
+  -> Either InterpretingError [[SlotReplacement]]
 overloadArgumentRows value =
-  map (map supplied) <$> argumentRows value
+  map (map classify) <$> argumentRows value
   where
-    supplied member =
+    classify member =
       case exactValueForm member of
-        Just (SkipForm _) -> Nothing
-        _ -> Just member
+        Just (SkipForm _) -> SkippedSlot
+        _ -> SuppliedSlot member
 
 functionArgumentValue :: InterpretedValue -> Either InterpretingError InterpretedValue
 functionArgumentValue value = case exactValueForm value of

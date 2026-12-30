@@ -9,13 +9,16 @@ module Evaluation.Function
   ) where
 
 import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
+import Data.Bifunctor (first)
 import Data.Foldable (toList)
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
+import Data.Set qualified as Set
 import DatraLanguage.AST
   ( Expression (..)
   , GenericArgument (genericArgumentPolarity)
   , GenericPolarity (..)
-  , SimpleIdentifierString (..)
   )
 import DatraLanguage.ContextualDeclaration (ContextualRole (..))
 import DatraTypes
@@ -29,6 +32,7 @@ import DatraTypes.Evaluation
   , evalExpression
   , inEvalContext
   , liftEitherEval
+  , withActiveGenericsM
   , withEvalIdentity
   , withFreshResolution
   )
@@ -42,7 +46,6 @@ import DatraTypes.Scope
   , ScopedDependentDeclaration
   , scopeActivation
   )
-import DatraTypes.Strings qualified as Strings
 import Evaluation.Closure (FunctionClosureTarget (..), closeFunctionBlock)
 import Evaluation.Closure.Resolver (scopeClosureResolver)
 import Evaluation.Expression.Block
@@ -71,8 +74,8 @@ import Evaluation.Scope.Protection
 data PreparedFunctionSignature = PreparedFunctionSignature
   { signatureParameterSchema :: ArgumentSchema
   , signatureGenericBinders :: [GenericBinder NamedSlotBinding]
-  , signatureOrdinarySlots :: [CompiledOrdinarySlot]
-  , signatureUpperBounds :: [(GenericBinderIndex, InterpretedValue)]
+  , signatureOrdinarySlots :: Map ParameterSlotIndex CompiledOrdinarySlot
+  , signatureUpperBounds :: Map GenericBinderIndex InterpretedValue
   , signatureStaticCodomain :: Either InterpretingError InterpretedValue
   }
 
@@ -88,17 +91,18 @@ prepareFunctionSignature domain codomain = do
   generics <- liftEitherEval (prepareGenericBinders interpret domain)
   liftEitherEval (validateGenericFunctionType interpret generics domain codomain)
   (prepared, boundedScope) <- runStateT
-    (traverse (bindUpperBound boundsId) (prepareFunctionDomain
-      (SimpleIdentifierString . Strings.nonEmptyLangRepresentative . binderNameLanguage . namedSlotBinder) generics domain)) captured
-  interpretBounded <- inEvalContext interpId boundedScope captureInterpreter
+    (traverse (bindUpperBound boundsId) (prepareFunctionDomain generics domain)) captured
+  let upperBounds = Map.fromList
+        [(genericBinderPosition binder, bound) | (binder, bound) <- toList prepared]
+  interpretBounded <- inEvalContext interpId boundedScope $
+    withActiveGenericsM (activeGenericMap generics upperBounds) captureInterpreter
   schema <- liftEitherEval (compileParametersWithGenerics interpretBounded prepared)
   staticCodomain <- deferEval (inEvalContext interpId boundedScope (evalExpression codomain))
   pure PreparedFunctionSignature
     { signatureParameterSchema = schema
     , signatureGenericBinders = generics
     , signatureOrdinarySlots = argumentSchemaOrdinarySlots schema
-    , signatureUpperBounds =
-        [(genericBinderPosition binder, bound) | (binder, bound) <- toList prepared]
+    , signatureUpperBounds = upperBounds
     , signatureStaticCodomain = staticCodomain
     }
   where
@@ -118,9 +122,9 @@ evaluateFunctionType protection written signature attachBlock = do
   let schema = signatureParameterSchema signature
   input <- parameterDomain schema
   output <- signatureStaticCodomain signature
-  let prepare argument = do
+  let prepare argument = first toCallPreparationFailure $ do
         (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
-        pure (PreparedFunctionArgument argument prepared (MatchedArgumentBindings [] bindings) Nothing)
+        pure (PreparedFunctionArgument argument prepared bindings)
   runProtected2 protection input output $ \actualInput actualOutput ->
     pure (makeFunctionSignatureValue actualInput actualOutput prepare written attachBlock)
 
@@ -162,17 +166,15 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
   validateArgs <- captureEval (\(trusted, selectedBindings) ->
     withEvalIdentity validateId
       (validateGenericArgumentsExcept trusted generics ordinarySlots selectedBindings))
-  let prepareWith trusted argument = do
+  let prepareWith trusted argument = first toCallPreparationFailure $ do
         (prepared, selectedBindings) <-
           overloadArgumentSchemaCompleteWithTrustedGenerics
-          (\b t e p -> inferArg (b, t, e, p))
-          trusted schema argument
-        _ <- validateArgs (map fst trusted <> inferredGenericPositions, selectedBindings)
-        supplied <- if argumentSchemaHasInferredGenerics schema
-          then argumentSchemaValidationArgument schema prepared
-          else Right argument
-        pure (PreparedFunctionArgument supplied prepared selectedBindings Nothing)
-      prepare = prepareWith []
+            (\b t e p -> inferArg (b, t, e, p))
+            trusted schema argument
+        validateArgs (Set.union (Map.keysSet trusted) inferredGenericPositions, selectedBindings)
+        supplied <- argumentSchemaValidationArgument schema argument prepared
+        pure (PreparedFunctionArgument supplied prepared selectedBindings)
+      prepare = prepareWith Map.empty
       evaluatePreparedBodyWithM bodyResult invocationIdentity
           callerActivation preparedCall = do
         let argument = functionPreparedArgument preparedCall
@@ -182,7 +184,7 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
               forkIdentities invocationIdentity
             bodySeed = enterFunctionBlockSeed bodyScopeId callerActivation bodyResultScope
         inEvalContext validateCallId callCaptured $
-          validateGenericArgumentsExcept (map genericBinderPosition generics) generics
+          validateGenericArgumentsExcept (Set.fromList (map genericBinderPosition generics)) generics
             ordinarySlots selectedBindings
         protectedDomain <- inEvalContext domainId callCaptured $
           prepareProtectedDomain bodySeed generics ordinarySlots selectedBindings
@@ -190,12 +192,12 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
               [ genericWitnessDeclarations binder value
               | binder <- generics
               , genericArgumentPolarity (genericBinderArgument binder) == GenericProduct
-              , Just value <- [lookup (genericBinderPosition binder) (matchedGenericBindings protectedDomain)]
+              , Just value <- [Map.lookup (genericBinderPosition binder) (matchedGenericBindings protectedDomain)]
               , not (valueIsScopeProtected value) ]
             bodyArgument = protectWithPoliciesOf
               (scopeActivation bodySeed)
-              (map snd (matchedGenericBindings protectedDomain)
-                <> map matchedBindingValue (matchedNamedBindings protectedDomain))
+              (Map.elems (matchedGenericBindings protectedDomain)
+                <> matchedSlotValues protectedDomain)
               argument
             localDeclarations = genericDomainBindings generics protectedDomain
             bodyBase = extendDependentDeclarations localDeclarations
@@ -248,7 +250,7 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
               Left failure ->
                 tryPackageRows source (Just failure) remainingRows
       validatePackageRow rowId source prefix fibreMembers = do
-        preparedCall <- prepare (makeFlatAtlasMap prefix)
+        preparedCall <- first callPreparationError (prepare (makeFlatAtlasMap prefix))
         (bodyScope, protectedFibre, _) <- evaluatePreparedBody
           (rowId, scopeActivation captured, preparedCall)
         fibre <- case authorizeProtectedValue
@@ -260,45 +262,49 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
         pure source
       hasExistentialGenerics =
         any ((== GenericSum) . genericArgumentPolarity . genericBinderArgument) generics
-  reservationTarget <- case genericFamilyEnvelope generics result of
-    Nothing -> pure Nothing
-    Just envelopeResult ->
+  -- Strictly lazy reservation target: neither 'prepareWith' nor the function
+  -- body is forced at function creation time.
+  deferredEnvelope <- case genericFamilyEnvelope generics result of
+    Nothing -> pure (Right Nothing)
+    Just envelopeResult -> deferEval $
       case prepareWith (signatureUpperBounds signature) emptyAtlasMap of
         Left _ -> pure Nothing
         Right preparedCall -> do
-          envelopeAttempt <- deferEval (evaluatePreparedBodyWithM envelopeResult
-            reservationId (scopeActivation captured) preparedCall)
-          pure $ case envelopeAttempt of
-            Left _ -> Nothing
-            Right (bodyScope, value, _) ->
-              either (const Nothing) Just
-                (authorizeProtectedValue (scopeActivation bodyScope) value)
-  let existentialSum
+          (bodyScope, value, _) <- evaluatePreparedBodyWithM envelopeResult
+            reservationId (scopeActivation captured) preparedCall
+          pure (either (const Nothing) Just
+            (authorizeProtectedValue (scopeActivation bodyScope) value))
+  let reservationTarget = either (const Nothing) id deferredEnvelope
+      existentialView
         | hasExistentialGenerics =
-            Just (makeExistentialDependentSum input validateExistentialPackage reservationTarget)
+            Just (makeExistentialPackageView input validateExistentialPackage reservationTarget)
         | otherwise = Nothing
-      baseFunction = makeCallableFunctionValue input output (Just prepare)
-        bodyIdentity retainedInputs invokeFn False existentialSum Nothing
-  coalizedMapView <- withEvalIdentity coalizedId $
-    genericFunctionCoalizedMapView generics prepareWith invokeFn
-  let projectedFunction = maybe baseFunction
-        (`withCoalizedMapView` baseFunction) coalizedMapView
       inverseParameters =
-        if all (isJust . ordinarySlotName) ordinarySlots
+        if all (isJust . ordinarySlotName) (Map.elems ordinarySlots)
           then parameters
           else []
-  inverseProof <- deferEval $
+  deferredCoalized <- if null generics
+    then pure (Right Nothing)
+    else deferEval $ withEvalIdentity coalizedId $
+      genericFunctionCoalizedMapView generics prepareWith invokeFn
+  runInverse <- captureEval (\fn ->
     inEvalContext inverseStaticId bodyResultScope $
       deriveFunctionInverse
         (FunctionInsertionId fnId) generics inverseParameters input output
         bindings result
         (\arg -> fst <$> applyFunction inverseProbeId
-          (scopeActivation captured) projectedFunction arg)
-  let annotatedFunction = withFunctionInverse inverseProof projectedFunction
+          (scopeActivation captured) fn arg))
+  let attachCoalized fn
+        | null generics = fn
+        | otherwise = withDeferredCoalizedMapView deferredCoalized fn
+      projectedFunction = attachCoalized $
+        makeCallableFunctionValue input output (Just prepare)
+          bodyIdentity retainedInputs invokeFn InvokerValidatesCodomain
+          existentialView (Just (runInverse projectedFunction))
   pure (protectWithPoliciesOf
     (scopeActivation captured)
     (scopeProtectedValues captured <> foldMap scopeProtectedValues bodyScopes)
-    annotatedFunction)
+    projectedFunction)
 
 -- | Convert a provisionally evaluated declaration body into a callable value
 -- during cyclic signature or head resolution. Handles both host primitive
@@ -316,7 +322,7 @@ seedCallableValue frameMode value
           resolved = resolveExpressionBlock replayId captured block
           bodyResultScope = blockResultScope (blockOriginScopes resolved)
           result = blockOriginResult resolved
-          prepare arg = Right (PreparedFunctionArgument arg arg mempty Nothing)
+          prepare arg = Right (PreparedFunctionArgument arg arg mempty)
       invoke <- captureEval (\(invocationIdentity, callerActivation, preparedCall) -> do
         let bodyScopeId :& bodyDeclsId :& bodyValId :& _ = forkIdentities invocationIdentity
             bodySeed = enterFunctionBlockSeed bodyScopeId callerActivation bodyResultScope
@@ -372,12 +378,12 @@ applyFunction identity activation callable input =
     prepare function =
       case attempt input of
         Right prepared -> Right prepared
-        Left failure@(OverloadError OverloadNamedPrivateSlot) -> Left failure
-        Left original -> case stripOuterIdentifierValue input of
-          Just erased -> attempt erased
-          Nothing -> Left original
+        Left CallAlternativeMismatch
+          | Just erased <- stripOuterIdentifierValue input -> attempt erased
+        Left failure -> Left failure
       where
         attempt argument = case functionPrepare function of
           Just operation -> operation argument
-          Nothing -> PreparedFunctionArgument argument argument mempty Nothing
-            <$ validateFunctionInput argument (functionDomain function)
+          Nothing -> first toCallPreparationFailure $
+            PreparedFunctionArgument argument argument mempty
+              <$ validateFunctionInput argument (functionDomain function)

@@ -15,8 +15,9 @@ module DatraLanguage.Scoping
   , declarationCaptureHeads
   , DependentBindingKind (..)
   , captureSlotHead
-  , domainGenericStaticNames
-  , domainParameterNames
+  , genericBinders
+  , domainGenericHeads
+  , domainParameterHeads
   , expressionReferencesScoped
   , traverseScopedDeclaration
   , traverseScopedBlockEntry
@@ -110,25 +111,29 @@ declarationCaptureHeads headExpression = nub
   , Just nameExpression <- [captureSlotHead value]
   ]
 
--- | Statically literal generic binder names introduced directly by a function
--- domain (stopping at nested function types).
-domainGenericStaticNames :: Expression -> [SimpleIdentifierString]
-domainGenericStaticNames = go
+-- | The written domain is the sole source of generic introductions.
+-- Nested functions establish a new owner for their domains.
+genericBinders :: Expression -> [GenericArgument Expression]
+genericBinders = go
   where
     go expressionValue = case expressionValue of
       FunctionTypeExpression {} -> []
-      GenericIntroductionExpression introduction ->
-        staticIdentifierNames (genericArgumentName introduction)
+      GenericIntroductionExpression introduction -> [introduction]
       _ -> concatMap go (expressionChildren expressionValue)
 
--- | Statically literal parameter names bound by a function domain (stopping at
--- nested function types and generic introductions).
-domainParameterNames :: Expression -> [SimpleIdentifierString]
-domainParameterNames = go
+-- | Generic binder head expressions introduced directly by a function domain
+-- (stopping at nested function types).
+domainGenericHeads :: Expression -> [Expression]
+domainGenericHeads = map genericArgumentName . genericBinders
+
+-- | Ordinary parameter head expressions bound by a function domain (stopping
+-- at nested function types and generic introductions).
+domainParameterHeads :: Expression -> [Expression]
+domainParameterHeads = go
   where
     go expressionValue = case expressionValue of
       DeclarationExpression declaration ->
-        maybe [] (staticIdentifierNames . fst) (unmodifiedDeclaration declaration)
+        maybe [] (pure . fst) (unmodifiedDeclaration declaration)
       FunctionTypeExpression {} -> []
       GenericIntroductionExpression {} -> []
       _ -> concatMap go (expressionChildren expressionValue)
@@ -212,19 +217,21 @@ traverseScopedExpressionChildren
 traverseScopedExpressionChildren visit expression = case expression of
   FunctionApplication sig body
     | Just (domain, codomain) <- functionTypeSignature sig ->
-        let domainNames = domainParameterNames domain <> domainGenericStaticNames domain
-            sigScope = lexicalChildScope domainNames
+        let genericNames = concatMap staticIdentifierNames (domainGenericHeads domain)
+            sigScope = lexicalChildScope genericNames
             bodyScope = case body of
-              IdentifierReference {} -> emptyChildScope
-              _ -> ChildScope domainNames [ContextualIt] False
+              DeclarationBranchApplication {} ->
+                let paramNames = concatMap staticIdentifierNames (domainParameterHeads domain)
+                in ChildScope (paramNames <> genericNames) [ContextualIt] False
+              _ -> emptyChildScope
         in FunctionApplication
             <$> (FunctionTypeExpression
                   <$> visit sigScope domain
                   <*> visit sigScope codomain)
             <*> visit bodyScope body
   FunctionTypeExpression domain codomain ->
-    let domainNames = domainParameterNames domain <> domainGenericStaticNames domain
-        sigScope = lexicalChildScope domainNames
+    let genericNames = concatMap staticIdentifierNames (domainGenericHeads domain)
+        sigScope = lexicalChildScope genericNames
     in FunctionTypeExpression
         <$> visit sigScope domain
         <*> visit sigScope codomain

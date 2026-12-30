@@ -247,11 +247,11 @@ decideFederationDisjointness = decide
         inhabitation -> DisjointnessOverlap (inhabitationRepresentative inhabitation)
 
     decideSequenceAgainstDependentSum members other =
-      case evaluatedDependentSumStructure <$> dependentSumView other of
+      case collectionKind <$> collectionDependentSumView other of
         Just (ListDependentSum elemT)
           | any (isDisjointProved . (`decide` elemT)) members -> Just DisjointnessProved
         Just (StreamDependentSum _) -> Just DisjointnessProved
-        _ -> Nothing
+        Nothing -> Nothing
 
     isDisjointProved DisjointnessProved = True
     isDisjointProved _ = False
@@ -315,14 +315,14 @@ decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
           || isIndexRangeFederation other
           || valueProducesStrings other = Just DisjointnessProved
       | Just (StreamDependentSum _) <-
-          evaluatedDependentSumStructure <$> dependentSumView other =
+          collectionKind <$> collectionDependentSumView other =
           Just DisjointnessProved
       | otherwise = Nothing
     declarationAgainstOther decl named other
       | declarationIsOptional decl =
           decideFederationDisjointness (declarationEffectivePayload decl) other
       | Just (ListDependentSum elemT) <-
-          evaluatedDependentSumStructure <$> dependentSumView other =
+          collectionKind <$> collectionDependentSumView other =
           decideFederationDisjointness named elemT
       | otherwise = DisjointnessProved
 
@@ -335,13 +335,13 @@ decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
               then DisjointnessOverlap (Just emptyStringValue)
               else DisjointnessProved
       | Just (ListDependentSum elemT) <-
-          evaluatedDependentSumStructure <$> dependentSumView other =
+          collectionKind <$> collectionDependentSumView other =
           Just $
             if langNullable lang
               then DisjointnessOverlap (Just emptyStringValue)
               else decideFederationDisjointness charTypeValue elemT
       | Just (StreamDependentSum _) <-
-          evaluatedDependentSumStructure <$> dependentSumView other =
+          collectionKind <$> collectionDependentSumView other =
           Just DisjointnessProved
       | Just members <- sequenceOperands other
       , any (\member -> case decideFederationDisjointness member charTypeValue of
@@ -428,10 +428,10 @@ memberMapLengthDomain
   :: InterpretedValue
   -> Maybe MemberMapLengthDomain
 memberMapLengthDomain value =
-  case evaluatedDependentSumStructure <$> dependentSumView value of
+  case collectionKind <$> collectionDependentSumView value of
     Just (ListDependentSum _) -> Just FiniteMemberMapLength
     Just (StreamDependentSum _) -> Just (ExactMemberMapLength omega)
-    _
+    Nothing
       | interpretedValueHasTotalMap value ->
           Just (ExactMemberMapLength
             (interpretedMapFinalOrderType (interpretedMap value)))

@@ -44,8 +44,14 @@ module Evaluation.Value
   , slotBindingIsPrivate
   , ParameterSlotTag
   , ParameterSlotIndex
-  , MatchedNamedBinding (..)
-  , MatchedArgumentBindings (..)
+  , SlotReplacement (..)
+  , MatchedSlotBinding (..)
+  , MatchedArgumentBindings
+  , makeMatchedArgumentBindings
+  , matchedGenericBindings
+  , matchedSlotBindings
+  , matchedNamedBindings
+  , matchedSlotValues
   , PreparedFunctionArgument (..)
   , EvaluatedFunctionInvocation (..)
   , PrimitiveFunctionBodyKind (..)
@@ -56,17 +62,19 @@ module Evaluation.Value
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
   , FunctionInvoker
+  , CodomainValidation (..)
   , FunctionKind (..)
   , EvaluatedFunction (..)
+  , functionSyntax
+  , functionPrepare
   , functionIsValue
-  , functionIsSignature
   , functionInvoker
   , functionValidatesResult
   , functionBodyIdentity
   , functionClosedBlock
   , functionHasEqualityEvidence
-  , functionSignatureExpression
   , functionSignatureAttach
+  , functionInverse
   , CompiledTemplateResult
   , NonEmptyStringLang
   , functionSyntaxEquivalent
@@ -75,7 +83,7 @@ module Evaluation.Value
   , makeCallableFunctionValue
   , makeTemplateCallableValue
   , attachPrimitiveBodyToSignature
-  , makeRefinedFunctionValue
+  , refineFunctionValue
   , withFunctionSyntax
   , makePrimitiveFunctionBody
   , interpretedFunctionBody
@@ -141,8 +149,12 @@ module Evaluation.Value
   , decideValueEquality
   , canonicalResultsProveEqual
   , decideCanonicalEquality
-  , DependentSumStructure (..)
-  , EvaluatedDependentSum (..)
+  , CollectionDependentSumKind (..)
+  , CollectionDependentSum (..)
+  , ExistentialPackageView (..)
+  , DependentSumView (..)
+  , dependentSumSpecify
+  , collectionDependentSumView
   , InterpretedTotalAtlasMap (..)
   , EvaluatedAtlasMapFederationMember (..)
   , EvaluatedSpecification (..)
@@ -251,7 +263,7 @@ module Evaluation.Value
   , lazyOrderContract
   , makeListDependentSumValue
   , makeStreamDependentSumValue
-  , makeExistentialDependentSum
+  , makeExistentialPackageView
   , dependentSumView
   , dependentSumElementType
   , hasDependentArgumentFamily
@@ -259,8 +271,11 @@ module Evaluation.Value
   , orderedAtlasMapView
   , CoalizedMapView (..)
   , withCoalizedMapView
+  , withDeferredCoalizedMapView
+  , withSelfCoalizedEnumeration
   , interpretedCoalizedMapView
-  , mapDependentSumAccess
+  , interpretedCoalizedMapViewChecked
+  , mapCollectionDependentSumAccess
   , makeLazyMapValue
   , makeCheckedLazyMapValue
   , valueView
@@ -279,7 +294,6 @@ module Evaluation.Value
   , withIntegerRangeDescription
   , interpretedCanonicalValueWitness
   , interpretedFunctionInverse
-  , withFunctionInverse
   , interpretedTypeFamily
   , interpretedValueHasTotalMap
   , interpretedValueInhabitation
@@ -331,6 +345,8 @@ import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Map.Strict (Map)
+import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust, isNothing, mapMaybe)
 import DatraLanguage.AST
   ( BranchIndex
@@ -383,7 +399,8 @@ import OrdinalEnumeration
   , ordinalEnumerationPositions
   )
 import Evaluation.Error
-  ( InterpretedValueKind (..)
+  ( CallPreparationFailure
+  , InterpretedValueKind (..)
   , InterpretingError (..)
   )
 import Evaluation.DatraType
@@ -541,23 +558,44 @@ decideValueEquality left right =
 -- declaration has been evaluated.  This records constructors recognized by
 -- their ordinary expression shape; it does not retain or inspect a binding
 -- name from the standard library.
-data DependentSumStructure
-  = ExistentialDependentSum
-  | ListDependentSum InterpretedValue
+data CollectionDependentSumKind
+  = ListDependentSum InterpretedValue
   | StreamDependentSum InterpretedValue
 
--- | A dependent sum keeps its ordinary structural approximation for map
--- operations and its exact left-to-right membership procedure for typing.
-data EvaluatedDependentSum = EvaluatedDependentSum
-  { evaluatedDependentSumStaticTarget :: InterpretedValue
-  , evaluatedDependentSumSpecify
+-- | A recursive collection dependent sum (@List@ / @Stream@) carrying its
+-- static @omega@-indexed target, membership validator, and total element-access
+-- projection.
+data CollectionDependentSum = CollectionDependentSum
+  { collectionStaticTarget :: InterpretedValue
+  , collectionSpecify
       :: InterpretedValue -> Either InterpretingError InterpretedValue
-  , evaluatedDependentSumAccess
-      :: Maybe
-          (InterpretedValue -> Either InterpretingError InterpretedValue)
-  , evaluatedDependentSumReservationTarget :: Maybe InterpretedValue
-  , evaluatedDependentSumStructure :: DependentSumStructure
+  , collectionAccess
+      :: InterpretedValue -> Either InterpretingError InterpretedValue
+  , collectionKind :: CollectionDependentSumKind
   }
+
+-- | Existential package validation view owned strictly by existential
+-- 'CallableFunction's. 'existentialReservationTarget' stays a lazy thunk so
+-- creating a generic function never eagerly executes its body.
+data ExistentialPackageView = ExistentialPackageView
+  { existentialStaticTarget :: InterpretedValue
+  , existentialSpecify
+      :: InterpretedValue -> Either InterpretingError InterpretedValue
+  , existentialReservationTarget :: Maybe InterpretedValue
+  }
+
+-- | Total sum over collection and existential dependent-sum views for shared
+-- specification and subfederation consumers.
+data DependentSumView
+  = CollectionSumView CollectionDependentSum
+  | ExistentialSumView ExistentialPackageView
+
+dependentSumSpecify
+  :: DependentSumView
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+dependentSumSpecify (CollectionSumView c) = collectionSpecify c
+dependentSumSpecify (ExistentialSumView e) = existentialSpecify e
 
 -- | Runtime erasure of the proof-bearing 'TotalAtlasMap'.  This certificate
 -- is attached only by constructors known to give every final-page region a
@@ -688,29 +726,53 @@ data ParameterSlotTag
 
 type ParameterSlotIndex = SlotIndex ParameterSlotTag
 
-data MatchedNamedBinding = MatchedNamedBinding
-  { matchedBindingSlotIndex :: !ParameterSlotIndex
-  , matchedBindingName :: !BinderName
-  , matchedBindingValue :: !InterpretedValue
+-- | Explicitly distinguishes a supplied argument/replacement value from an
+-- explicit positional skip (@*@), avoiding nested @Maybe@ encodings.
+data SlotReplacement
+  = SuppliedSlot !InterpretedValue
+  | SkippedSlot
+
+-- | One matched ordinary parameter or capture slot (named or unnamed). Its
+-- 'ParameterSlotIndex' is owned strictly by the enclosing 'Map' key.
+data MatchedSlotBinding = MatchedSlotBinding
+  { matchedSlotName :: !(Maybe BinderName)
+  , matchedSlotValue :: !InterpretedValue
   }
 
+-- | Opaque map-backed generic and ordinary slot bindings produced by argument
+-- preparation. Duplicate bindings per index are unrepresentable by construction.
 data MatchedArgumentBindings = MatchedArgumentBindings
-  { matchedGenericBindings :: [(GenericBinderIndex, InterpretedValue)]
-  , matchedNamedBindings :: [MatchedNamedBinding]
+  { matchedGenericBindings :: Map GenericBinderIndex InterpretedValue
+  , matchedSlotBindings :: Map ParameterSlotIndex MatchedSlotBinding
   }
 
 instance Semigroup MatchedArgumentBindings where
-  MatchedArgumentBindings g1 n1 <> MatchedArgumentBindings g2 n2 =
-    MatchedArgumentBindings (g1 <> g2) (n1 <> n2)
+  MatchedArgumentBindings g1 s1 <> MatchedArgumentBindings g2 s2 =
+    MatchedArgumentBindings (Map.union g1 g2) (Map.union s1 s2)
 
 instance Monoid MatchedArgumentBindings where
-  mempty = MatchedArgumentBindings [] []
+  mempty = MatchedArgumentBindings Map.empty Map.empty
+
+makeMatchedArgumentBindings
+  :: Map GenericBinderIndex InterpretedValue
+  -> Map ParameterSlotIndex MatchedSlotBinding
+  -> MatchedArgumentBindings
+makeMatchedArgumentBindings = MatchedArgumentBindings
+
+matchedNamedBindings :: MatchedArgumentBindings -> [(BinderName, InterpretedValue)]
+matchedNamedBindings bindings =
+  [ (name, matchedSlotValue slot)
+  | slot <- Map.elems (matchedSlotBindings bindings)
+  , Just name <- [matchedSlotName slot]
+  ]
+
+matchedSlotValues :: MatchedArgumentBindings -> [InterpretedValue]
+matchedSlotValues = map matchedSlotValue . Map.elems . matchedSlotBindings
 
 data PreparedFunctionArgument = PreparedFunctionArgument
   { functionSuppliedArgument :: InterpretedValue
   , functionPreparedArgument :: InterpretedValue
   , functionPreparedBindings :: MatchedArgumentBindings
-  , functionPreparedSlotValues :: Maybe [InterpretedValue]
   }
 
 -- | The value produced by one invocation and the checked semantic contract
@@ -728,35 +790,63 @@ type FunctionInvoker =
   -> PreparedFunctionArgument
   -> Either InterpretingError EvaluatedFunctionInvocation
 
+-- | Whether a callable's invoker enforces its own dynamic codomain contract or
+-- relies on 'applyFunction' to specify the result against static 'functionCodomain'.
+data CodomainValidation
+  = InvokerValidatesCodomain
+  | EnforceStaticCodomain
+  deriving (Eq, Show)
+
 -- | Sum over function roles so impossible combinations (a function type with
--- closed-block inputs or an invoker, or a function value with @attachBlock@)
--- are unrepresentable at the type level.
+-- closed-block inputs, existential views, or an invoker; a primitive body with
+-- syntax or existential views; or a callable with @attachBlock@) are
+-- unrepresentable at the type level.
 data FunctionKind
   = FunctionSignature
       Expression
+      (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument)
       (Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue))
   | DeclarationTemplateCallable
+      (Maybe (CompiledTemplateResult InterpretedValue))
+      (Maybe (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument))
       (Maybe Expression)
       FunctionInvoker
+      (Maybe (Either InterpretingError FunctionInverseProof))
   | CallableFunction
+      (Maybe (CompiledTemplateResult InterpretedValue))
+      (Maybe (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument))
       FunctionBodyIdentity
       [ScopedDependentDeclaration]
       FunctionInvoker
-      Bool
+      !CodomainValidation
+      (Maybe ExistentialPackageView)
+      (Maybe (Either InterpretingError FunctionInverseProof))
   | PrimitiveFunctionBody
       FunctionBodyIdentity
       FunctionInvoker
+      (Maybe (Either InterpretingError FunctionInverseProof))
 
 data EvaluatedFunction = EvaluatedFunction
   { functionDomain :: InterpretedValue
   , functionCodomain :: InterpretedValue
-  , functionSyntax :: Maybe (CompiledTemplateResult InterpretedValue)
-  , functionPrepare :: Maybe
-      (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
   , functionKind :: FunctionKind
-  , functionDependentSum :: Maybe EvaluatedDependentSum
-  , functionInverse :: Maybe (Either InterpretingError FunctionInverseProof)
   }
+
+functionSyntax :: EvaluatedFunction -> Maybe (CompiledTemplateResult InterpretedValue)
+functionSyntax fn = case functionKind fn of
+  DeclarationTemplateCallable syntax _ _ _ _ -> syntax
+  CallableFunction syntax _ _ _ _ _ _ _ -> syntax
+  FunctionSignature {} -> Nothing
+  PrimitiveFunctionBody {} -> Nothing
+
+functionPrepare
+  :: EvaluatedFunction
+  -> Maybe (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument)
+functionPrepare fn = case functionKind fn of
+  FunctionSignature _ prepare _ -> Just prepare
+  DeclarationTemplateCallable _ prepare _ _ _ -> prepare
+  CallableFunction _ prepare _ _ _ _ _ _ -> prepare
+  PrimitiveFunctionBody {} -> Nothing
 
 functionIsValue :: EvaluatedFunction -> Bool
 functionIsValue fn = case functionKind fn of
@@ -764,27 +854,22 @@ functionIsValue fn = case functionKind fn of
   PrimitiveFunctionBody {} -> True
   _ -> False
 
-functionIsSignature :: EvaluatedFunction -> Bool
-functionIsSignature fn = case functionKind fn of
-  FunctionSignature {} -> True
-  _ -> False
-
 functionInvoker :: EvaluatedFunction -> Maybe FunctionInvoker
 functionInvoker fn = case functionKind fn of
   FunctionSignature {} -> Nothing
-  DeclarationTemplateCallable _ inv -> Just inv
-  CallableFunction _ _ inv _ -> Just inv
-  PrimitiveFunctionBody _ inv -> Just inv
+  DeclarationTemplateCallable _ _ _ inv _ -> Just inv
+  CallableFunction _ _ _ _ inv _ _ _ -> Just inv
+  PrimitiveFunctionBody _ inv _ -> Just inv
 
 functionValidatesResult :: EvaluatedFunction -> Bool
 functionValidatesResult fn = case functionKind fn of
-  CallableFunction _ _ _ validates -> validates
+  CallableFunction _ _ _ _ _ EnforceStaticCodomain _ _ -> True
   _ -> False
 
 functionBodyIdentity :: EvaluatedFunction -> Maybe FunctionBodyIdentity
 functionBodyIdentity fn = case functionKind fn of
-  CallableFunction bodyId _ _ _ -> Just bodyId
-  PrimitiveFunctionBody bodyId _ -> Just bodyId
+  CallableFunction _ _ bodyId _ _ _ _ _ -> Just bodyId
+  PrimitiveFunctionBody bodyId _ _ -> Just bodyId
   _ -> Nothing
 
 functionClosedBlock :: EvaluatedFunction -> Maybe (Bool, Expression, ExpressionBlock)
@@ -793,64 +878,71 @@ functionClosedBlock fn = functionBodyIdentity fn >>= functionBodyClosedBlock
 functionHasEqualityEvidence :: EvaluatedFunction -> Bool
 functionHasEqualityEvidence fn = case functionKind fn of
   FunctionSignature {} -> True
-  DeclarationTemplateCallable (Just _) _ -> True
-  DeclarationTemplateCallable Nothing _ -> False
-  CallableFunction bodyId _ _ _ -> functionBodyHasEqualityEvidence bodyId
-  PrimitiveFunctionBody bodyId _ -> functionBodyHasEqualityEvidence bodyId
-
-functionSignatureExpression :: EvaluatedFunction -> Maybe Expression
-functionSignatureExpression fn = case functionKind fn of
-  FunctionSignature written _ -> Just written
-  DeclarationTemplateCallable written _ -> written
-  CallableFunction {} -> Nothing
-  PrimitiveFunctionBody {} -> Nothing
+  DeclarationTemplateCallable _ _ (Just _) _ _ -> True
+  DeclarationTemplateCallable _ _ Nothing _ _ -> False
+  CallableFunction _ _ bodyId _ _ _ _ _ -> functionBodyHasEqualityEvidence bodyId
+  PrimitiveFunctionBody bodyId _ _ -> functionBodyHasEqualityEvidence bodyId
 
 functionSignatureAttach
   :: EvaluatedFunction
   -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
 functionSignatureAttach fn = case functionKind fn of
-  FunctionSignature _ attach -> attach
+  FunctionSignature _ _ attach -> attach
+  _ -> Nothing
+
+functionInverse
+  :: EvaluatedFunction
+  -> Maybe (Either InterpretingError FunctionInverseProof)
+functionInverse fn = case functionKind fn of
+  FunctionSignature {} -> Nothing
+  DeclarationTemplateCallable _ _ _ _ inv -> inv
+  CallableFunction _ _ _ _ _ _ _ inv -> inv
+  PrimitiveFunctionBody _ _ inv -> inv
+
+functionExistentialView :: EvaluatedFunction -> Maybe ExistentialPackageView
+functionExistentialView fn = case functionKind fn of
+  CallableFunction _ _ _ _ _ _ existential _ -> existential
   _ -> Nothing
 
 -- | Role-specific smart constructors for opaque 'EvaluatedFunction' values.
 makeFunctionSignatureValue
   :: InterpretedValue
   -> InterpretedValue
-  -> (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
+  -> (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument)
   -> Expression
   -> Maybe (EvaluatedExpressionBlock -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
 makeFunctionSignatureValue domain codomain prepare written attachBlock =
-  makeFunctionValue (EvaluatedFunction domain codomain Nothing (Just prepare)
-    (FunctionSignature written attachBlock) Nothing Nothing)
+  makeFunctionValue (EvaluatedFunction domain codomain
+    (FunctionSignature written prepare attachBlock))
 
 makeCallableFunctionValue
   :: InterpretedValue
   -> InterpretedValue
-  -> Maybe (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
+  -> Maybe (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument)
   -> FunctionBodyIdentity
   -> [ScopedDependentDeclaration]
   -> FunctionInvoker
-  -> Bool
-  -> Maybe EvaluatedDependentSum
+  -> CodomainValidation
+  -> Maybe ExistentialPackageView
   -> Maybe (Either InterpretingError FunctionInverseProof)
   -> InterpretedValue
-makeCallableFunctionValue domain codomain prepare bodyId inputs invoke validates depSum inv =
-  makeFunctionValue (EvaluatedFunction domain codomain Nothing prepare
-    (CallableFunction bodyId inputs invoke validates) depSum inv)
+makeCallableFunctionValue domain codomain prepare bodyId inputs invoke validation existential inv =
+  makeFunctionValue (EvaluatedFunction domain codomain
+    (CallableFunction Nothing prepare bodyId inputs invoke validation existential inv))
 
 makeTemplateCallableValue
   :: InterpretedValue
   -> InterpretedValue
   -> Maybe (CompiledTemplateResult InterpretedValue)
-  -> Maybe (InterpretedValue -> Either InterpretingError PreparedFunctionArgument)
+  -> Maybe (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument)
   -> Maybe Expression
   -> FunctionInvoker
   -> Maybe (Either InterpretingError FunctionInverseProof)
   -> InterpretedValue
 makeTemplateCallableValue domain codomain syntax prepare written invoke inv =
-  makeFunctionValue (EvaluatedFunction domain codomain syntax prepare
-    (DeclarationTemplateCallable written invoke) Nothing inv)
+  makeFunctionValue (EvaluatedFunction domain codomain
+    (DeclarationTemplateCallable syntax prepare written invoke inv))
 
 -- | Attach a primitive function body to a function signature without exposing
 -- raw 'EvaluatedFunction' or 'FunctionKind' constructors outside 'DatraTypes'.
@@ -859,28 +951,21 @@ attachPrimitiveBodyToSignature
   -> InterpretedValue
   -> Maybe InterpretedValue
 attachPrimitiveBodyToSignature sig bodyValue = do
-  FunctionSignature _ Nothing <- pure (functionKind sig)
+  FunctionSignature _ sigPrepare Nothing <- pure (functionKind sig)
   body <- interpretedFunctionBody bodyValue
-  PrimitiveFunctionBody bodyId bodyInvoke <- pure (functionKind body)
-  let composedPrepare = case (functionPrepare sig, functionPrepare body) of
-        (Just prepSig, Just prepBody) -> Just $ \arg -> do
-          sigArg <- prepSig arg
-          bodyArg <- prepBody (functionPreparedArgument sigArg)
-          pure sigArg
-            { functionPreparedArgument = functionPreparedArgument bodyArg
-            , functionPreparedBindings =
-                functionPreparedBindings sigArg <> functionPreparedBindings bodyArg
-            }
-        (Just prepSig, Nothing) -> Just prepSig
-        (Nothing, prepBody) -> prepBody
+  PrimitiveFunctionBody bodyId bodyInvoke bodyInverse <- pure (functionKind body)
   pure $ makeFunctionValue EvaluatedFunction
     { functionDomain = functionDomain sig
     , functionCodomain = functionCodomain sig
-    , functionSyntax = functionSyntax sig
-    , functionPrepare = composedPrepare
-    , functionKind = CallableFunction bodyId [] bodyInvoke True
-    , functionDependentSum = maybe (functionDependentSum sig) Just (functionDependentSum body)
-    , functionInverse = interpretedFunctionInverse bodyValue
+    , functionKind = CallableFunction
+        Nothing
+        (Just sigPrepare)
+        bodyId
+        []
+        bodyInvoke
+        EnforceStaticCodomain
+        Nothing
+        bodyInverse
     }
 
 interpretedFunctionBodyValue :: InterpretedValue -> Maybe InterpretedValue
@@ -921,82 +1006,103 @@ evaluatedInputSemantics scoped = case scopedDeclarationBinding scoped of
 makeFunctionValue :: EvaluatedFunction -> InterpretedValue
 makeFunctionValue function = result
   where
+    inhabitation
+      | isJust (functionExistentialView function) = UnknownInhabitation
+      | functionIsValue function = UniqueInhabitant result
+      | otherwise = UnknownInhabitation
     result =
       makeOpaqueFederationValue
         (FunctionForm function)
-        (if functionIsValue function
-          then UniqueInhabitant result
-          else UnknownInhabitation)
+        inhabitation
         (FunctionSemantics (interpretedSemantics (functionDomain function))
           (interpretedSemantics (functionCodomain function))
           semanticsIdentity
           (traverse evaluatedInputSemantics closedInputs))
     (semanticsIdentity, closedInputs) = case functionKind function of
-      FunctionSignature written _ ->
+      FunctionSignature written _ _ ->
         (Left (normalizeExpression written), [])
-      DeclarationTemplateCallable (Just written) _ ->
+      DeclarationTemplateCallable _ _ (Just written) _ _ ->
         (Left (normalizeExpression written), [])
-      DeclarationTemplateCallable Nothing _ ->
+      DeclarationTemplateCallable _ _ Nothing _ _ ->
         (Right opaqueFunctionBodyIdentity, [])
-      CallableFunction bodyId inputs _ _ ->
+      CallableFunction _ _ bodyId inputs _ _ _ _ ->
         (Right bodyId, inputs)
-      PrimitiveFunctionBody bodyId _ ->
+      PrimitiveFunctionBody bodyId _ _ ->
         (Right bodyId, [])
 
--- | A projection closes over the argument and result contracts used to build
--- it. Preserve that evidence when those contracts are equivalent. A changed
--- contract needs its own projections before it can expose those rows.
-makeRefinedFunctionValue
+-- | Refine a function value against a compatible target signature. Existential,
+-- coalized-map, declaration-family, and inverse views stay lazy and are
+-- preserved only when the refined domain and codomain contracts remain equivalent.
+refineFunctionValue
   :: InterpretedValue
   -> EvaluatedFunction
   -> EvaluatedFunction
+  -> (InterpretedValue -> Either CallPreparationFailure PreparedFunctionArgument)
   -> InterpretedValue
-makeRefinedFunctionValue source original signature
-  | equivalent = preserveDependentSum (preserveNamedView projected)
-  | otherwise = refined
+refineFunctionValue source original signature refinedPrepare =
+  modifyAnnotations
+    (\anns -> anns
+      { annotationScopeProtection = interpretedScopeProtection source
+      , annotationCoalizedView =
+          if equivalent
+            then annotationCoalizedView (interpretedAnnotations source)
+            else NoCoalizedView
+      , annotationDeclarationFamily =
+          if equivalent
+            then annotationDeclarationFamily (interpretedAnnotations source)
+            else Nothing
+      })
+    (makeFunctionValue EvaluatedFunction
+      { functionDomain = functionDomain signature
+      , functionCodomain = functionCodomain signature
+      , functionKind = refinedKind
+      })
   where
-    preserveDependentSum = updateFunctionForm $ \function -> function
-      { functionDependentSum = dependentSumView source
-      , functionInverse = interpretedFunctionInverse source
-      }
     equivalent =
-      same (functionDomain original) (functionDomain signature)
-        && same (functionCodomain original) (functionCodomain signature)
-    same left right = valuesProveEqual left right
+      valuesProveEqual (functionDomain original) (functionDomain signature)
+        && valuesProveEqual (functionCodomain original) (functionCodomain signature)
+    retainedExistential
+      | equivalent = functionExistentialView original
+      | otherwise = Nothing
+    retainedInverse
+      | equivalent = functionInverse original
+      | otherwise = Nothing
     refinedKind = case functionKind original of
-      CallableFunction bodyId inputs invoker _ ->
-        CallableFunction bodyId inputs invoker True
-      PrimitiveFunctionBody bodyId invoker ->
-        CallableFunction bodyId [] invoker True
-      DeclarationTemplateCallable written invoker ->
-        DeclarationTemplateCallable written invoker
-      FunctionSignature _ _ -> case functionKind signature of
-        FunctionSignature sigExpr _ -> FunctionSignature sigExpr Nothing
+      CallableFunction syntax _ bodyId inputs invoker _ _ _ ->
+        CallableFunction syntax (Just refinedPrepare) bodyId inputs invoker
+          EnforceStaticCodomain retainedExistential retainedInverse
+      PrimitiveFunctionBody bodyId invoker _ ->
+        CallableFunction Nothing (Just refinedPrepare) bodyId [] invoker
+          EnforceStaticCodomain Nothing retainedInverse
+      DeclarationTemplateCallable syntax _ written invoker _ ->
+        DeclarationTemplateCallable syntax (Just refinedPrepare) written invoker retainedInverse
+      FunctionSignature _ _ _ -> case functionKind signature of
+        FunctionSignature sigExpr _ _ -> FunctionSignature sigExpr refinedPrepare Nothing
         other -> other
-    refined = modifyAnnotations
-      (\anns -> anns { annotationScopeProtection = interpretedScopeProtection source })
-      (makeFunctionValue signature { functionKind = refinedKind })
-    projected = case interpretedCoalizedMapView source of
-      Just view -> attachCoalizedMapView view refined
-      Nothing -> refined
-    preserveNamedView = modifyAnnotations $ \anns -> anns
-      { annotationDeclarationFamily = interpretedDependentDeclarationFamily source }
 
 -- | Add a declaration's callable syntax without rebuilding the function.
 -- Reconstructing through 'makeFunctionValue' would discard auxiliary runtime
--- capabilities such as dependent-sum, map, and specification evidence views.
+-- capabilities such as derived views and specification evidence.
 withFunctionSyntax
   :: CompiledTemplateResult InterpretedValue
   -> InterpretedValue
   -> InterpretedValue
 withFunctionSyntax evaluated =
-  updateFunctionForm (\function -> function { functionSyntax = Just evaluated })
+  updateFunctionForm $ \function -> function
+    { functionKind = case functionKind function of
+        DeclarationTemplateCallable _ prepare written inv invProof ->
+          DeclarationTemplateCallable (Just evaluated) prepare written inv invProof
+        CallableFunction _ prepare bodyId inputs inv validation views invProof ->
+          CallableFunction (Just evaluated) prepare bodyId inputs inv validation views invProof
+        other -> other
+    }
 
 makePrimitiveFunctionBody
   :: PrimitiveFunctionBodyKind
+  -> Maybe (Either InterpretingError FunctionInverseProof)
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
-makePrimitiveFunctionBody kind body =
+makePrimitiveFunctionBody kind inverseProof body =
   buildValue
     (FunctionForm implementation)
     (TotalMapCarrier NoInsertion emptyInterpretedMap IndeterminateInterpretedMapLength Nothing)
@@ -1005,15 +1111,12 @@ makePrimitiveFunctionBody kind body =
     implementation = EvaluatedFunction
       { functionDomain = anyTypeValue
       , functionCodomain = anyTypeValue
-      , functionSyntax = Nothing
-      , functionPrepare = Nothing
       , functionKind = PrimitiveFunctionBody
           (makePrimitiveFunctionBodyIdentity kind)
           (\_ _ prepared -> do
             value <- body (functionPreparedArgument prepared)
             pure (EvaluatedFunctionInvocation value Nothing))
-      , functionDependentSum = Nothing
-      , functionInverse = Nothing
+          inverseProof
       }
 
 interpretedFunctionBody :: InterpretedValue -> Maybe EvaluatedFunction
@@ -1398,7 +1501,7 @@ data ValueForm
   | IdentifierExpressionForm NonEmptyDatraString
   | IdentifierFederationForm NonEmptyStringLang
   | DependentDeclarationValueForm !EvaluatedDependentDeclarationValue
-  | DependentSumForm EvaluatedDependentSum
+  | DependentSumForm CollectionDependentSum
   | CoalizationForm InterpretedValue
   | SequentialMapForm [InterpretedValue]
   | ExpansionMapForm InterpretedValue InterpretedValue
@@ -1847,6 +1950,18 @@ data ValueCarrier
       !InterpretedValueLength
       !(Maybe (OrdinalSequence (Either InterpretingError InterpretedValue)))
 
+-- | Single unified coalized-view state on 'ValueAnnotations':
+--   * 'NoCoalizedView': ordinary value using its own carrier directly.
+--   * 'SelfCoalizedEnumeration': value carries its own carrier plus a fair
+--     ordinal enumeration (eliminating self-referential carrier cycles).
+--   * 'ExternalCoalizedView': lazy/checked external ordinal view (e.g. generic
+--     function map view or lazily-validated stream view), demanded only when
+--     the map/family/coalized view is queried.
+data CoalizedViewState
+  = NoCoalizedView
+  | SelfCoalizedEnumeration !OrdinalEnumeration
+  | ExternalCoalizedView (Either InterpretingError (Maybe CoalizedMapView))
+
 -- | Strictly orthogonal value provenance and capabilities, initialized once
 -- via 'emptyValueAnnotations' and updated via 'modifyAnnotations'.
 data ValueAnnotations = ValueAnnotations
@@ -1855,7 +1970,7 @@ data ValueAnnotations = ValueAnnotations
   , annotationScopeProtection :: !(Maybe ScopeProtection)
   , annotationSpecificationTarget :: !(Maybe InterpretedValue)
   , annotationDeclarationFamily :: !(Maybe DependentDeclarationFamily)
-  , annotationCoalizedView :: !(Maybe CoalizedMapView)
+  , annotationCoalizedView :: !CoalizedViewState
   , annotationDeclarationApplication :: !(Maybe DependentDeclarationBranchApplication)
   , annotationIntegerRangeDescription :: !(Maybe IntegerRangeDescription)
   }
@@ -1867,7 +1982,7 @@ emptyValueAnnotations = ValueAnnotations
   , annotationScopeProtection = Nothing
   , annotationSpecificationTarget = Nothing
   , annotationDeclarationFamily = Nothing
-  , annotationCoalizedView = Nothing
+  , annotationCoalizedView = NoCoalizedView
   , annotationDeclarationApplication = Nothing
   , annotationIntegerRangeDescription = Nothing
   }
@@ -1916,11 +2031,31 @@ interpretedScopeProtection = annotationScopeProtection . interpretedAnnotations
 interpretedSpecificationTargetEvidence :: InterpretedValue -> Maybe InterpretedValue
 interpretedSpecificationTargetEvidence = annotationSpecificationTarget . interpretedAnnotations
 
+externalCoalizedOrdinalValue :: InterpretedValue -> Maybe InterpretedValue
+externalCoalizedOrdinalValue value = case annotationCoalizedView (interpretedAnnotations value) of
+  ExternalCoalizedView (Right (Just coalized)) -> Just (coalizedMapOrdinalValue coalized)
+  _ -> Nothing
+
 interpretedDependentDeclarationFamily :: InterpretedValue -> Maybe DependentDeclarationFamily
-interpretedDependentDeclarationFamily = annotationDeclarationFamily . interpretedAnnotations
+interpretedDependentDeclarationFamily value =
+  annotationDeclarationFamily (interpretedAnnotations value)
+    <|> (externalCoalizedOrdinalValue value >>= interpretedDependentDeclarationFamily)
+
+interpretedCoalizedMapViewChecked
+  :: InterpretedValue
+  -> Either InterpretingError (Maybe CoalizedMapView)
+interpretedCoalizedMapViewChecked value =
+  case annotationCoalizedView (interpretedAnnotations value) of
+    NoCoalizedView -> Right Nothing
+    SelfCoalizedEnumeration enumeration -> Right (Just (CoalizedMapView value enumeration))
+    ExternalCoalizedView attempt -> attempt
 
 interpretedCoalizedMapView :: InterpretedValue -> Maybe CoalizedMapView
-interpretedCoalizedMapView = annotationCoalizedView . interpretedAnnotations
+interpretedCoalizedMapView = either (const Nothing) id . interpretedCoalizedMapViewChecked
+
+effectiveCarrier :: InterpretedValue -> ValueCarrier
+effectiveCarrier value =
+  maybe (interpretedCarrier value) interpretedCarrier (externalCoalizedOrdinalValue value)
 
 interpretedDependentDeclarationApplication
   :: InterpretedValue
@@ -1956,25 +2091,25 @@ interpretedTypeFamily value
       _ -> StructuralTypeFamily
 
 interpretedInsertionCapability :: InterpretedValue -> InsertionCapability
-interpretedInsertionCapability value = case interpretedCarrier value of
+interpretedInsertionCapability value = case effectiveCarrier value of
   NonMapCarrier _ -> NoInsertion
   TotalMapCarrier capability _ _ _ -> capability
   FederationMapCarrier capability _ _ _ _ _ -> capability
 
 interpretedMap :: InterpretedValue -> InterpretedMap
-interpretedMap value = case interpretedCarrier value of
+interpretedMap value = case effectiveCarrier value of
   NonMapCarrier _ -> emptyInterpretedMap
   TotalMapCarrier _ valueMap _ _ -> valueMap
   FederationMapCarrier _ valueMap _ _ _ _ -> valueMap
 
 interpretedAtlasMapFederation :: InterpretedValue -> InterpretedAtlasMapFederation
-interpretedAtlasMapFederation value = case interpretedCarrier value of
+interpretedAtlasMapFederation value = case effectiveCarrier value of
   NonMapCarrier _ -> SingletonAtlasMapFederation emptyInterpretedMap
   TotalMapCarrier _ valueMap _ _ -> SingletonAtlasMapFederation valueMap
   FederationMapCarrier _ _ federation _ _ _ -> federation
 
 interpretedLengthable :: InterpretedValue -> Maybe Lengthable
-interpretedLengthable value = case interpretedCarrier value of
+interpretedLengthable value = case effectiveCarrier value of
   NonMapCarrier _ -> Nothing
   TotalMapCarrier _ valueMap DefinedInterpretedMapLength _ ->
     Just (Lengthable (interpretedMapFinalOrderType valueMap))
@@ -2100,11 +2235,10 @@ formPublicContract form = case form of
         then decideClosedPublicResultContract (declarationEffectivePayload decl)
         else DecisionRefuted
   DependentSumForm dependent ->
-    case evaluatedDependentSumStructure dependent of
+    case collectionKind dependent of
       ListDependentSum elementType ->
         decideClosedPublicResultContract elementType
       StreamDependentSum _ -> DecisionRefuted
-      ExistentialDependentSum -> DecisionRefuted
   CoalizationForm inner -> decideClosedPublicResultContract inner
   SequentialMapForm members ->
     foldMap decideClosedPublicResultContract members
@@ -2231,15 +2365,15 @@ isEmptyMap value =
     && interpretedSemanticResult value == CanonicalMap emptyAtlasPages []
 
 makeDependentSumCollectionValue
-  :: DependentSumStructure
+  :: CollectionDependentSumKind
   -> ValueSemantics
   -> InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
-makeDependentSumCollectionValue structure semantics staticTarget specify access =
+makeDependentSumCollectionValue kind semantics staticTarget specify access =
   makeFederationMapValue
-    (DependentSumForm (EvaluatedDependentSum staticTarget specify (Just access) Nothing structure))
+    (DependentSumForm (CollectionDependentSum staticTarget specify access kind))
     (interpretedInsertionCapability staticTarget)
     (interpretedMap staticTarget)
     (interpretedAtlasMapFederation staticTarget)
@@ -2270,22 +2404,26 @@ makeStreamDependentSumValue elementType =
     (StreamDependentSum elementType)
     (StreamSemantics (interpretedSemantics elementType))
 
--- | Construct an existential dependent-sum view directly for a generic
--- function value (replacing post-hoc 'attachExistentialDependentSum' and
--- 'withDependentSumReservationTarget' mutators).
-makeExistentialDependentSum
+-- | Construct an existential package validation view for a generic function
+-- value. 'reservationTarget' is retained lazily without forcing the body.
+makeExistentialPackageView
   :: InterpretedValue
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> Maybe InterpretedValue
-  -> EvaluatedDependentSum
-makeExistentialDependentSum staticTarget specify reservationTarget =
-  EvaluatedDependentSum staticTarget specify Nothing reservationTarget ExistentialDependentSum
+  -> ExistentialPackageView
+makeExistentialPackageView = ExistentialPackageView
 
-dependentSumView :: InterpretedValue -> Maybe EvaluatedDependentSum
-dependentSumView value =
+collectionDependentSumView :: InterpretedValue -> Maybe CollectionDependentSum
+collectionDependentSumView value =
   case exactValueForm value of
     Just (DependentSumForm dependent) -> Just dependent
-    Just (FunctionForm function) -> functionDependentSum function
+    _ -> Nothing
+
+dependentSumView :: InterpretedValue -> Maybe DependentSumView
+dependentSumView value =
+  case exactValueForm value of
+    Just (DependentSumForm dependent) -> Just (CollectionSumView dependent)
+    Just (FunctionForm function) -> ExistentialSumView <$> functionExistentialView function
     _ -> Nothing
 
 dependentSumElementType :: InterpretedValue -> Maybe InterpretedValue
@@ -2294,10 +2432,10 @@ dependentSumElementType value =
       >>= dependentSumElementType of
     Just elementType -> Just elementType
     Nothing ->
-      case evaluatedDependentSumStructure <$> dependentSumView value of
+      case collectionKind <$> collectionDependentSumView value of
         Just (ListDependentSum elementType) -> Just elementType
         Just (StreamDependentSum elementType) -> Just elementType
-        _ -> case valueView value of
+        Nothing -> case valueView value of
           SpecifiedValue (FederationSpecification _ _ branches) _ ->
             commonElementTypes (map dependentSumElementType branches)
           SpecifiedValue spec _ ->
@@ -2343,7 +2481,7 @@ withSpecificationTargetEvidence target =
 orderedAtlasMapView
   :: InterpretedValue
   -> Maybe (OrdinalSequence (Either InterpretingError InterpretedValue))
-orderedAtlasMapView value = case interpretedCarrier value of
+orderedAtlasMapView value = case effectiveCarrier value of
   NonMapCarrier _ -> Nothing
   TotalMapCarrier _ _ _ view -> view
   FederationMapCarrier _ _ _ _ _ view -> view
@@ -2356,50 +2494,47 @@ data CoalizedMapView = CoalizedMapView
   , coalizedMapEnumeration :: OrdinalEnumeration
   }
 
+makeCoalizedMapView :: InterpretedValue -> CoalizedMapView
+makeCoalizedMapView view = CoalizedMapView
+  view
+  (ordinalEnumeration (interpretedMapFinalOrderType (interpretedMap view)))
+
 -- | Retain a value's primary behavior while exposing another value through
--- ordinary Atlas access. Generic functions of either polarity use the same
--- coalized view: direct access keeps the source ordinal indexing, while
--- consumers that enumerate use the attached fair enumeration.
+-- ordinary Atlas access.
 withCoalizedMapView :: InterpretedValue -> InterpretedValue -> InterpretedValue
 withCoalizedMapView view =
-  attachCoalizedMapView (CoalizedMapView
-    view
-    (ordinalEnumeration (interpretedMapFinalOrderType (interpretedMap view))))
+  modifyAnnotations (\anns -> anns
+    { annotationCoalizedView = ExternalCoalizedView (Right (Just (makeCoalizedMapView view))) })
 
-attachCoalizedMapView :: CoalizedMapView -> InterpretedValue -> InterpretedValue
-attachCoalizedMapView projection value =
-  (modifyAnnotations
-    (\anns -> anns
-      { annotationDeclarationFamily = interpretedDependentDeclarationFamily view
-      , annotationCoalizedView = Just projection
-      })
-    value)
-    { interpretedCarrier = interpretedCarrier view }
-  where
-    view = coalizedMapOrdinalValue projection
+-- | Lazily attach a deferred coalized map view without forcing generic bounds
+-- or function bodies at construction time.
+withDeferredCoalizedMapView
+  :: Either InterpretingError (Maybe InterpretedValue)
+  -> InterpretedValue
+  -> InterpretedValue
+withDeferredCoalizedMapView attempt =
+  modifyAnnotations (\anns -> anns
+    { annotationCoalizedView = ExternalCoalizedView (fmap (fmap makeCoalizedMapView) attempt) })
+
+-- | Mark a value with a fair ordinal enumeration of its own carrier without
+-- creating a self-referential carrier overlay.
+withSelfCoalizedEnumeration :: InterpretedValue -> InterpretedValue
+withSelfCoalizedEnumeration value =
+  modifyAnnotations (\anns -> anns
+    { annotationCoalizedView = SelfCoalizedEnumeration
+        (ordinalEnumeration (interpretedMapFinalOrderType (interpretedMap value))) })
+    value
 
 -- | Internal helper for 'Evaluation.Overload' transforming a projected
--- dependent sum's access projection. Not exported from 'DatraTypes'.
-mapDependentSumAccess
+-- collection dependent sum's access projection. Not exported from 'DatraTypes'.
+mapCollectionDependentSumAccess
   :: (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
   -> InterpretedValue
-mapDependentSumAccess access value =
-  mapDependentSumView
-    (\dependent -> dependent { evaluatedDependentSumAccess = Just access })
-    value
-
-mapDependentSumView
-  :: (EvaluatedDependentSum -> EvaluatedDependentSum)
-  -> InterpretedValue
-  -> InterpretedValue
-mapDependentSumView operation value =
+mapCollectionDependentSumAccess access value =
   case exactValueForm value of
     Just (DependentSumForm dependent) ->
-      updateValueForm (DependentSumForm (operation dependent)) value
-    Just (FunctionForm _) ->
-      updateFunctionForm (\function -> function
-        { functionDependentSum = operation <$> functionDependentSum function }) value
+      updateValueForm (DependentSumForm (dependent { collectionAccess = access })) value
     _ -> value
 
 -- | A lazily indexed Atlas map.  This is the erased runtime presentation of
@@ -2450,7 +2585,7 @@ makeCheckedLazyMapValue orderType produce
         []
 
 interpretedTotalAtlasMap :: InterpretedValue -> Maybe InterpretedTotalAtlasMap
-interpretedTotalAtlasMap value = case interpretedCarrier value of
+interpretedTotalAtlasMap value = case effectiveCarrier value of
   TotalMapCarrier _ valueMap _ _ -> Just (InterpretedTotalAtlasMap valueMap)
   _ -> Nothing
 
@@ -2458,12 +2593,17 @@ interpretedValueHasTotalMap :: InterpretedValue -> Bool
 interpretedValueHasTotalMap = isJust . interpretedTotalAtlasMap
 
 -- | Lazy federation-inhabitation witness derived from 'ValueCarrier'.
--- A total Atlas map is always uniquely inhabited by itself.
+-- Existential functions carry 'UnknownInhabitation' directly without forcing
+-- any deferred 'ExternalCoalizedView'; total Atlas maps are always uniquely
+-- inhabited by themselves.
 interpretedValueInhabitation :: InterpretedValue -> FederationInhabitation InterpretedValue
-interpretedValueInhabitation value = case interpretedCarrier value of
-  NonMapCarrier inhabitation -> inhabitation
-  TotalMapCarrier {} -> UniqueInhabitant value
-  FederationMapCarrier _ _ _ inhabitation _ _ -> inhabitation
+interpretedValueInhabitation value = case exactValueForm value of
+  Just (FunctionForm fn)
+    | isJust (functionExistentialView fn) -> UnknownInhabitation
+  _ -> case effectiveCarrier value of
+    NonMapCarrier inhabitation -> inhabitation
+    TotalMapCarrier {} -> UniqueInhabitant value
+    FederationMapCarrier _ _ _ inhabitation _ _ -> inhabitation
 
 -- | Opaque read-only query returning the sole inhabitant of a uniquely
 -- inhabited federation (a total Atlas map or degenerate singleton federation).
@@ -2608,13 +2748,6 @@ withIntegerRangeDescription
   -> InterpretedValue
 withIntegerRangeDescription description =
   modifyAnnotations (\anns -> anns { annotationIntegerRangeDescription = Just description })
-
-withFunctionInverse
-  :: Either InterpretingError FunctionInverseProof
-  -> InterpretedValue
-  -> InterpretedValue
-withFunctionInverse inverse =
-  updateFunctionForm (\function -> function { functionInverse = Just inverse })
 
 -- | Attach the complete canonical-value witness produced by a non-@rule@
 -- declaration without forcing presentation formatting or altering semantic
