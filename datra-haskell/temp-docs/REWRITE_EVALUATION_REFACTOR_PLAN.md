@@ -2,7 +2,6 @@
 
 This document specifies the current architectural guardrails, open baseline test failures, and remaining PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
-- **Test Migration & PR 2B Verification PR**: Migrate the remaining test suites (`DatraTypesTests.hs`, `DatraParsingTests.hs`, `DatraRewriteStackTests.hs`, `DatraInterpretingTests.hs`, and `test/Datra/Interpreter/{StandardLibraryTests,FunctionTests,ValInjectivityTests,ClosureCollectorTests,ScopeTests}.hs`) onto the unified `DeclarationExpression` / `BlockEntry` / `EvaluatedDependentDeclarationValue` / `Datra.TestSyntax` / opaque `DatraTypes` APIs, add the PR 2B regression suite (bidirectional `it`, `declarationContainerSpec` / `LeafHeldScopeOpen` waking, `def`-guarded typed block admission & top-level optional-head rejection, subtype-based shadowing, optional names vs. optional values, and stratified declaration parsing), and verify the full `-f-liquid` test suite.
 - **[Access and coalized maps](#access-and-coalized-maps)** — Unify explicit access under `@`, keep `a[b]` as a fallback when application to a coalized map is inapplicable, and move coalization into collection definitions. The [end goal](#coalized-captures-and-stdlib-hooks) is to express sibling scopes in declaration heads and run every rule in `libs/std.datra` through the shared declaration machinery.
 - **[Argumentative maps in identifier expressions](#argumentative-maps-in-identifier-expressions)** — Let callers reorder whole clauses while the declaration fixes capture identity and scope. Build on the grouped templates in Maps D.
 - **Part 3 (`PR 3A` – `PR 3C`)**: Generic scoping, hoisted `GenericNames`, `Map`-backed overload/binding tables & `^T` protection (`PR 3A`), lean `ClosureContext` removing `ClosureSelf`, `DefinitionReference`, and `selfRecursive` (`PR 3B`), and shared AST/scope authorities for `Inverse`, `Recursion`, and `Identifier` (`PR 3C`).
@@ -86,34 +85,9 @@ Every PR must preserve the following invariants and boundaries:
 
 ---
 
-## Upcoming PR Plan
-
-### PR 2B-Tests — Full Test Suite Migration & PR 2B Regression Tests
-- **Migrate remaining test suites onto the unified PR 2B APIs**:
-  - `test/DatraTypesTests.hs`: pass `NonEmpty` to `Strings.nonEmptyLangUnion` in `testOpaqueIdentifierRules` (remaining 2-line fix).
-  - `test/Datra/TestSupport.hs` & `test/Datra/TestSyntax.hs`: share test-only helpers (`contextualAccessAt`, `optionalDependentType`, `blockEntryBinding` / `valueBlockEntry` helpers) to eliminate per-file duplication across test modules.
-  - `test/Datra/Interpreter/{StandardLibraryTests,FunctionTests,ValInjectivityTests,ClosureCollectorTests,ScopeTests}.hs`, `test/DatraInterpretingTests.hs`, `test/DatraParsingTests.hs`, and `test/DatraRewriteStackTests.hs`:
-    - Migrate `DatraLanguage.AST.Syntax` -> `Datra.TestSyntax`, `SimpleIdentifierString "..."` -> `ident "..."`, `DependentArgument` / `constructDependentArgument` / `IdentifierExpressionBody` -> `DeclarationExpression` (`declareType`/`declareValue`/`declareTypedValue`) / `IdentifierExpression`, deleted `DatraTypes.Lookup` -> `"value"`, `sourceDependentDeclarationBinding` / `evaluatedDependentDeclarationBinding` -> `blockEntryBinding` / `evaluatedDeclarationBinding`, opaque `BlockEntry` / `EvaluatedFunction` / `PreparedDependentSlot` / `DatraTypes` exports, and semantic value comparisons replacing deleted `interpretedSpecificationSourceValue` / `CanonicalAssignment` / `CanonicalDependentArgumentType`.
-    - Migrate `ValInjectivityTests.hs:61` from Cartesian `AtlasMap` head branching to `LiteralTemplate`.
-    - Update the two obsolete optional-head block-entry tests in `StandardLibraryTests.hs` (`do rule x? := 7; yield x + 0` and `do def x? := 7; yield x + 0`) to assert rejection with `OperationHasNoEffect`.
-    - Verify `DatraInterpretingTests.hs` presentation & subfederation expectations for `EvaluatedDependentDeclarationValue` (`a? : T`, `a? : T := v`, including `2 of (a? : Nat := 2) == true` and `3 of (a? : Nat := 2) == false`).
-- **Add PR 2B regression tests (stdlib-free + stdlib integration)**:
-  - **Bidirectional `it` & `declarationContainerSpec` / `LeafHeldScopeOpen` waking**:
-    - Required & optional heads (`a := it`, `$"k_%(it)" := 1` collapsing to `k_1 := 1`, `$"k_%(it)"? : (0..4)`, `a : IdenStr := it`, `$"k_%(it)" : Nat := 5`).
-    - Outer `it` isolation & `_it 1` inside declarations (`f := (Nat -> Any do yield ($"k_%(it)" : Str))`, `f := (Nat -> Any do yield ($a | $b) := (if it = $a then _it 1 else 0))`, local block `args := _it 1`).
-    - Inner shadowing & isolation (`$"k_%((1; 2) !? it)" : Str`, `outer : ($"inner_%(it)" : Nat)`, `$"k_%(do it := 99; yield it)" : Str`, `source := (it := 42); $"k_%(source.it)" : Str`).
-    - Rewrite-time two-slot waking (`$"k_%(if it = 0 then \"a\" else \"b\")" := 0`, `$"%(it.tag)" := (tag := "foo")`, forward `let m` in `m.a`, outer `"it"` shadowing by pending `ContextualIt`, mutual cycle settling without leaking outer `it`).
-    - Lazy two-sided knot termination & specification/subfederation: dead branch (`$"k_%(it)" : (if true then Nat else it)`), deferred function (`$"k_%(it 0)" := (Nat -> Any do yield if it = 0 then 1 else _it 1)`), unreferenced `let $"k_%(it)" := it`, mutually dependent specification (`$"k_%(it)" : (if it = $"k_1" then 0..1 else 0..5)`), Cartesian vs. dependent fiber (`($p_0 | $p_1) : (0..1)` vs. `$"p_%(it)" : (0..1)`), and closed-rule vs. distinct-rule subfederation (`$"p_%(it)" : (0..2)` vs. `$("p_", "%(it)") : (0..4)`).
-  - **`def`-guarded typed block admission & rejections**: `def a : Nat := 5`, `let def a : Nat := 5`, `def rule a : Nat := 5` admitted; `a : Nat`, `def a : Nat`, `a : Nat := 5`, `let a : Nat := 5`, `rule a : Nat := 5`, and top-level optional-head declarations (`a? := 5`, `def a? : Nat := 5`, `rule a? := 5`) rejected with `OperationHasNoEffect`; `def let a : Nat := 5` reports `InvalidDependentDeclarationModifiers`; `def a : Nat := -1` fails subfederation; `def a : (0..0) := 0` fails `SingletonTypeAnnotation`; modified declarations in expression position fail with `OperationHasNoEffect`.
-  - **Uniform subtype-based shadowing**: `def x : Int := 1` -> `x := 2` vs `x := -1` (`InconsistentShadowing`), unannotated `def T := Int` -> `T := Nat` / `T := 5`, `def locked := 1` -> `locked := 1` vs `locked := 2`, lazy annotation-only demand (`def x : Nat := broken_undef` shadowed by `x := 2` without forcing `broken_undef`), parameterized `def $"slot_%(i : Nat)" : (0..i) := 0` -> `slot_3 := 2` vs `slot_3 := 5`, and nested `def` chain soundness (`def x : Nat := 1` -> `def x : Int := 2` -> `x := -5`).
-  - **Optional names vs. optional values (`Maybe`/`Just`/`Nothing`) & stratified declaration parsing**: `a? : T`, `a? : T := v`, `T?` (`Never? === Nothing`, `() of Nothing`, `Nothing of () == false`, `() of T?` selecting `Nothing` unambiguously even for `()?`/`(List T)?`, `Just 3 of Nat == false`, `3 of Int? == false`, `Just 3 of Int? == true`, contextual lifting in function/capture slots without forging required public names, `!?` binding unwrapped `it`), `~>`, `<~`, `of`, `x : Nat := 5`, `d : from 20 to 40 := 28`, `x : 5 + y : 10 = 15`, `x : ...^2 + y : 1 = ...^2 + 1`.
-- **Verification**: Full `cabal build all --enable-tests -f-liquid` (0 errors, 0 warnings) and full `-f-liquid` test suite run across all test executables.
-
----
-
 ## Access and coalized maps
 
-**Proposed order** — Finish PR 2B-Tests so the old forms have a regression baseline. Land Maps A first and use explicit `@` wherever access must win. Switch bracket parsing in Maps B alongside the ordered rewrite below. If argument matching still discards hard errors, bring forward the relevant PR 3A fix before enabling fallback. After B, the capture work (D–E) can run without the recursive stdlib. Land C as soon as `Datra.fun_body` works, before testing `with` against `List Datra.Expr` in F. Keep the deferred `this` member shape and rendering decision separate.
+**Proposed order** — Land Maps A first and use explicit `@` wherever access must win. Switch bracket parsing in Maps B alongside the ordered rewrite below. If argument matching still discards hard errors, bring forward the relevant PR 3A fix before enabling fallback. After B, the capture work (D–E) can run without the recursive stdlib. Land C as soon as `Datra.fun_body` works, before testing `with` against `List Datra.Expr` in F. Keep the deferred `this` member shape and rendering decision separate.
 
 ### PR Maps A — One access operator, two receiver views
 

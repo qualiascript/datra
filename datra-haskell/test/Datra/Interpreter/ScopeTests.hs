@@ -1887,7 +1887,12 @@ pr2bRegressionTests =
                 (IdentifierExpression
                   (testStringTemplate
                     [ templateLiteral "k_"
-                    , TemplateInterpolation (hostDoExpression [declareValue (literalIdentifierExpression (ident "it")) (natural 99)] (ref "it"))
+                    , TemplateInterpolation
+                        (FunctionApplication
+                          (FunctionApplication
+                            (FunctionTypeExpression (AtlasMap []) (ref "Nat"))
+                            (hostDoExpression [declareValue (literalIdentifierExpression (ident "it")) (natural 99)] (ref "it")))
+                          (AtlasMap []))
                     ]))
                 (ref "R02"))))
         k99Decl <- either (fail . show) pure
@@ -2146,7 +2151,7 @@ pr2bRegressionTests =
               defScope <- evaluateDeclarationScope rootEvaluationIdentity withScope
                 [defTyped "x" (ref "Nat") (natural 1)]
               evaluateWithExpression defScope
-                (makeWithExpression [ref modName] (hostDoExpression [] (ref "x")))
+                (makeWithExpression [ref modName] (ref "x"))
         withOkVal <- either (fail . show) pure (withInner "OkMod")
         assertEqual "with OkMod (x := 4) satisfies enclosing def x : Nat" (Just 4) (interpretedInteger withOkVal)
         case withInner "BadMod" of
