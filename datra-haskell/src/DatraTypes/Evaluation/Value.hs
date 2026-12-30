@@ -219,13 +219,17 @@ module Evaluation.Value
   , slotEvaluationIdentity
   , indexedEvaluationIdentities
   , DynamicScopeLabel (..)
-  , ScopeActivation (..)
+  , ScopeActivation
+  , initialScopeActivation
+  , enterScopeActivation
+  , currentScopeLabel
+  , activationContains
   , Scope (..)
-  , ScopeHandoff (..)
   , ContextualTarget (..)
   , ContextualChain
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence (..)
+  , occurrenceScopeLabel
   , ScopedDependentDeclaration (..)
   , DeclarationLayerImportPolicy (..)
   , DependentDeclarationLayerContent (..)
@@ -239,8 +243,8 @@ module Evaluation.Value
   , DeclarationGroup (..)
   , declarationGroupMembers
   , declarationGroupEntries
-  , ScopeProtectionPolicy (..)
-  , ScopeProtection (..)
+  , ScopeProtection
+  , scopeProtectionOccurrences
   , InterpretedValue
   , InterpretedValueLength (..)
   , OrderedViewSpec (..)
@@ -255,6 +259,7 @@ module Evaluation.Value
   , isEmptyMap
   , interpretedScopeProtection
   , protectInterpretedValue
+  , protectWithOccurrence
   , inheritScopeProtection
   , withoutScopeProtection
   , decideClosedPublicResultContract
@@ -343,6 +348,8 @@ import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
+import Data.Set (Set)
+import Data.Set qualified as Set
 import DatraLanguage.AST
   ( BranchIndex
   , DeclarationModifier
@@ -380,7 +387,6 @@ import Evaluation.Inhabitation
   , uniqueInhabitantFrom
   )
 import Evaluation.Specification.Decision (Decision (..), decideAll, mapDecision)
-import DatraTypes.Scope.Protection (ScopeHandoffDecision)
 import DatraOrdinal
   ( Ordinal
   , isZeroOrdinal
@@ -1736,13 +1742,7 @@ data Scope = Scope
   , scopeRetainedDeclarationProviders :: [OpenedDeclarationProvider]
   , scopeActivation :: ScopeActivation
   , scopeNextDeclarationSlot :: SlotIndex DeclarationOccurrenceTag
-  , scopeHandoff :: Maybe ScopeHandoff
-  }
-
-data ScopeHandoff = ScopeHandoff
-  { scopeHandoffReceiver :: ScopeActivation
-  , scopeHandoffPolicyDecision
-      :: ScopeProtectionPolicy -> ScopeHandoffDecision
+  , scopeHandoff :: Maybe ScopeActivation
   }
 
 -- | Whether a contextual binding targets the private indexed accessor
@@ -1774,7 +1774,10 @@ data DeclarationOccurrenceTag
 -- | A slot allocated in the owner's lexical activation.
 data DeclarationOccurrence =
   DeclarationOccurrence DynamicScopeLabel (SlotIndex DeclarationOccurrenceTag)
-  deriving (Eq, Ord)
+  deriving (Eq, Ord, Show)
+
+occurrenceScopeLabel :: DeclarationOccurrence -> DynamicScopeLabel
+occurrenceScopeLabel (DeclarationOccurrence label _) = label
 
 -- | A declaration occurrence closes one binding over the ordinary and family
 -- scopes at its lexical position. There are no runtime-singleton or projected
@@ -1859,7 +1862,7 @@ newtype LazyMember = LazyMember
 data NamedNamespace = NamedNamespace
   { namedNamespaceKeyDomain :: StringLang
   , namedNamespaceSelectMember
-      :: String -> Either InterpretingError (Maybe LazyMember)
+      :: NonEmptyDatraString -> Either InterpretingError (Maybe LazyMember)
   }
 
 -- | Ordinal-indexed projection of named members reusing 'OrdinalSequence'.
@@ -2111,18 +2114,30 @@ newtype DynamicScopeLabel = DynamicScopeLabel EvaluationIdentity
 -- | Runtime identity for one active lexical-scope chain. Identity is supplied
 -- by the evaluator's deterministic occurrence path; activation itself owns no
 -- mutable allocator.
-data ScopeActivation = ScopeActivation
-  { scopeActivationLabel :: DynamicScopeLabel
-  , scopeActivationParent :: Maybe ScopeActivation
-  }
+data ScopeActivation = ScopeActivation !DynamicScopeLabel !(Maybe ScopeActivation)
 
-data ScopeProtectionPolicy
-  = GenericExistentialProtection
-  deriving (Eq, Ord, Show)
+initialScopeActivation :: ScopeActivation
+initialScopeActivation = ScopeActivation (DynamicScopeLabel rootEvaluationIdentity) Nothing
 
-data ScopeProtection = ScopeProtection
-  { scopeProtectionLabel :: DynamicScopeLabel
-  , scopeProtectionPolicies :: NonEmpty ScopeProtectionPolicy
+enterScopeActivation :: EvaluationIdentity -> ScopeActivation -> ScopeActivation
+enterScopeActivation identity activation =
+  ScopeActivation (DynamicScopeLabel identity) (Just activation)
+
+currentScopeLabel :: ScopeActivation -> DynamicScopeLabel
+currentScopeLabel (ScopeActivation label _) = label
+
+activationContains :: DynamicScopeLabel -> ScopeActivation -> Bool
+activationContains target = go
+  where
+    go (ScopeActivation label parent) =
+      label == target || maybe False go parent
+
+-- | Opaque declaration-occurrence provenance tracking which lexical
+-- declarations (e.g. existential @^T@ witnesses) restrict a value's scope
+-- lifetime. Derived operations combine origins by set union without
+-- overwriting outer occurrences with inner activation labels.
+newtype ScopeProtection = ScopeProtection
+  { scopeProtectionOccurrences :: Set DeclarationOccurrence
   }
   deriving (Eq, Show)
 
@@ -2307,31 +2322,28 @@ neverValue =
     NeverSemantics
 
 protectInterpretedValue
-  :: DynamicScopeLabel
-  -> NonEmpty ScopeProtectionPolicy
+  :: Set DeclarationOccurrence
   -> InterpretedValue
   -> InterpretedValue
-protectInterpretedValue label policies =
-  modifyAnnotations (\anns -> anns
-    { annotationScopeProtection = Just
-        (ScopeProtection label (normalizePolicies policies))
-    })
-  where
-    normalizePolicies (first NonEmpty.:| remaining) =
-      first NonEmpty.:| foldr add [] remaining
-      where
-        add policy accumulated
-          | policy == first || policy `elem` accumulated = accumulated
-          | otherwise = policy : accumulated
+protectInterpretedValue occurrences value
+  | Set.null occurrences = value
+  | otherwise = modifyAnnotations (\anns -> anns
+      { annotationScopeProtection = Just $ ScopeProtection $
+          maybe occurrences (Set.union occurrences . scopeProtectionOccurrences)
+            (annotationScopeProtection anns)
+      }) value
+
+protectWithOccurrence
+  :: DeclarationOccurrence
+  -> InterpretedValue
+  -> InterpretedValue
+protectWithOccurrence = protectInterpretedValue . Set.singleton
 
 inheritScopeProtection :: InterpretedValue -> InterpretedValue -> InterpretedValue
 inheritScopeProtection fallback value =
-  modifyAnnotations
-    (\anns -> anns
-      { annotationScopeProtection =
-          annotationScopeProtection anns <|> interpretedScopeProtection fallback
-      })
-    value
+  case interpretedScopeProtection fallback of
+    Nothing -> value
+    Just protection -> protectInterpretedValue (scopeProtectionOccurrences protection) value
 
 withoutScopeProtection :: InterpretedValue -> InterpretedValue
 withoutScopeProtection =

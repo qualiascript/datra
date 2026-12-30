@@ -13,8 +13,6 @@ import DatraTypes
 import DatraTypes.Evaluation (EvalM, askScope, captureEval, liftEitherEval)
 import DatraTypes.Scope (Scope, scopeActivation)
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Scope.GenericProtection
-  ( genericOperationResultDecision )
 import Evaluation.Scope.Presentation (presentValueInScope)
 import Evaluation.Scope.Protection
   ( runProtected1
@@ -60,7 +58,7 @@ checkedProtectedUnary
 checkedProtectedUnary protection operation value =
   runProtected1WithContract
     protection
-    genericOperationResultDecision
+    decideClosedPublicResultContract
     contextuallySpecify
     value
     (checkedResult . operation)
@@ -76,7 +74,7 @@ checkedProtectedBinary
 checkedProtectedBinary protection operation left right =
   runProtected2WithContract
     protection
-    genericOperationResultDecision
+    decideClosedPublicResultContract
     contextuallySpecify
     left
     right

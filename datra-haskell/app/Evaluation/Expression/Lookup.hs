@@ -51,8 +51,8 @@ evaluateLookup select scope query =
     resolve = resolveIdentifierAccess select scope
 
 evaluateTemplateLookup
-  :: (String -> Either InterpretingError Bool)
-  -> (String -> Either InterpretingError InterpretedValue)
+  :: (Strings.NonEmptyDatraString -> Either InterpretingError Bool)
+  -> (Strings.NonEmptyDatraString -> Either InterpretingError InterpretedValue)
   -> Scope
   -> Strings.CompiledStringTemplate InterpretedValue
   -> Either InterpretingError InterpretedValue
@@ -68,7 +68,7 @@ evaluateTemplateLookup contains resolve scope template = do
             case witness of
               Just (position, _)
                 | Just rank <- enumerationRankOfOrdinal traversal position -> do
-                    visible <- contains (Strings.nonEmptyStringToText literal)
+                    visible <- contains literal
                     pure (if visible then Just (rank, literal) else Nothing)
               _ -> pure Nothing
       candidates <- case Strings.nonEmptyLangFiniteKeys queryLang of
@@ -78,7 +78,7 @@ evaluateTemplateLookup contains resolve scope template = do
       pure (lookupResult resolve (map snd (sortOn fst matches)))
 
 lookupResult
-  :: (String -> Either InterpretingError InterpretedValue)
+  :: (Strings.NonEmptyDatraString -> Either InterpretingError InterpretedValue)
   -> [Strings.NonEmptyDatraString]
   -> InterpretedValue
 lookupResult _ [] = emptyAtlasMap
@@ -87,7 +87,7 @@ lookupResult resolve keys =
     (finiteOrdinal (fromIntegral (length keys)))
     (\position -> case naturalAtOrdinal position >>= (`listSlotAt` keys) of
       Just literal ->
-        resolve (Strings.nonEmptyStringToText literal) >>= fmap Just . lookupRowValue literal
+        resolve literal >>= fmap Just . lookupRowValue literal
       Nothing -> Right Nothing)
 
 lookupRowValue

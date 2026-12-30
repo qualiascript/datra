@@ -43,7 +43,7 @@ import DatraTypes
   )
 import DatraTypes.Scope
   ( DeclarationGroup
-  , DeclarationRole (ValueDeclaration)
+  , DeclarationRole (RuleDeclaration, ValueDeclaration)
   , Scope
   , ScopedDependentDeclaration
   , declarationGroupEntries
@@ -83,19 +83,19 @@ data SelectedMember = SelectedMember
   , selectedMemberContract :: !(Maybe LazyMember)
   }
 
--- | Opaque member-selection capability supplied by 'Evaluation.Declaration'.
+-- | Opaque member-selection capability supplied by 'Evaluation.Declaration.Invoke'.
 -- 'selectProtectionContract' skips unprotected declarations in O(1) without
 -- exposing raw boolean predicates to lookup consumers.
 data SelectMember = SelectMember
   { selectMemberValue
       :: ScopedDependentDeclaration
       -> Maybe DeclarationNameEvidence
-      -> String
+      -> Strings.NonEmptyDatraString
       -> Either InterpretingError (Maybe SelectedMember)
   , selectProtectionContract
       :: ScopedDependentDeclaration
       -> Maybe DeclarationNameEvidence
-      -> String
+      -> Strings.NonEmptyDatraString
       -> Either InterpretingError (Maybe LazyMember)
   }
 
@@ -111,21 +111,26 @@ isStrictLayer :: DependentDeclarationLayer -> Bool
 isStrictLayer (ImportedLayer StrictImport _) = True
 isStrictLayer _ = False
 
+isValueDeclaration :: ScopedDependentDeclaration -> Bool
+isValueDeclaration scoped = case declarationRole scoped of
+  ValueDeclaration -> True
+  RuleDeclaration -> False
+
 -- | Whether @name@ is visible to dynamic @~@ lookup in @scope@. Resolves the
 -- innermost lexical owner first so an inner @rule@ shadows outer bindings
 -- instead of leaking them, while excluding @rule@ owners from @~@ results.
 scopeLookupNameVisible
-  :: SelectMember -> Scope -> String -> Either InterpretingError Bool
+  :: SelectMember -> Scope -> Strings.NonEmptyDatraString -> Either InterpretingError Bool
 scopeLookupNameVisible select scope name =
-  maybe False (maybe True ((== ValueDeclaration) . declarationRole) . lexicalDeclaration)
+  maybe False (maybe True isValueDeclaration . lexicalDeclaration)
     <$> selectLexicalMember select scope name
 
 resolveIdentifierAccess
-  :: SelectMember -> Scope -> String -> Either InterpretingError InterpretedValue
+  :: SelectMember -> Scope -> Strings.NonEmptyDatraString -> Either InterpretingError InterpretedValue
 resolveIdentifierAccess select scope name = do
   selection <- selectLexicalMember select scope name
   case selection of
-    Nothing -> Left (UnknownIdentifier name)
+    Nothing -> Left (UnknownIdentifier (Strings.nonEmptyStringToText name))
     Just member -> do
       selected <- namedMemberValue <$> demandNamedMember (selectedMemberValue (lexicalSelected member))
       case lexicalProtectedContracts member of
@@ -142,14 +147,14 @@ resolveIdentifierAccess select scope name = do
   where
     validateAgainst candidate original
       | decisionProved (decideValueSubfederation candidate original) = Right ()
-      | otherwise = Left (InconsistentShadowing name)
+      | otherwise = Left (InconsistentShadowing (Strings.nonEmptyStringToText name))
 
 -- | Select the declaration that owns a free reference without demanding its value.
 selectLexicalDeclaration
   :: SelectMember -> Scope -> SimpleIdentifierString
   -> Either InterpretingError (Maybe ScopedDependentDeclaration)
 selectLexicalDeclaration select scope (SimpleIdentifierString name) =
-  (>>= lexicalDeclaration) <$> selectLexicalMember select scope (Strings.nonEmptyStringToText name)
+  (>>= lexicalDeclaration) <$> selectLexicalMember select scope name
 
 -- | Only an installed structural capture can be forwarded. Once a visible
 -- candidate exists, ordinary lexical selection determines whether it owns the name.
@@ -159,7 +164,7 @@ selectForwardedDeclarationSyntax
 selectForwardedDeclarationSyntax select scope = forward
   where
     forward (IdentifierReference ident@(SimpleIdentifierString name))
-      | scopeHasForwardedSyntax (Strings.nonEmptyStringToText name) scope = do
+      | scopeHasForwardedSyntax name scope = do
           selected <- selectLexicalDeclaration select scope ident
           pure (selected >>= forwardedImplementation)
     forward _ = Right Nothing
@@ -172,7 +177,7 @@ selectForwardedDeclarationSyntax select scope = forward
 selectUnprotectedDeclaration
   :: SelectMember -> Scope -> SimpleIdentifierString -> Maybe ScopedDependentDeclaration
 selectUnprotectedDeclaration select scope (SimpleIdentifierString name) =
-  case selectLexicalMember select scope (Strings.nonEmptyStringToText name) of
+  case selectLexicalMember select scope name of
     Right (Just member) | null (lexicalProtectedContracts member) ->
       lexicalDeclaration member
     _ -> Nothing
@@ -205,24 +210,25 @@ recoverVisibleDeclarationInScope scope recoverFromCanonical =
                 ]
               tryEntry (_, admitted) = do
                 canonical <- either (const Nothing) Just =<< declarationCanonicalEvidence =<< admitted
-                name <- recoverFromCanonical canonical
+                rawName <- recoverFromCanonical canonical
+                name <- Strings.nonEmptyFromText rawName
                 if not (layerExposesName layer name) || any (layerBindsName name) conflictingLayers
                   then Nothing
-                  else Just name
+                  else Just rawName
           in foldr ((<|>) . tryEntry) Nothing (literalEntries <> parameterizedEntries)
 
-layerBindsName :: String -> DependentDeclarationLayer -> Bool
+layerBindsName :: Strings.NonEmptyDatraString -> DependentDeclarationLayer -> Bool
 layerBindsName name layer
   | not (layerExposesName layer name) = False
   | otherwise = case layerContent layer of
       DeclarationGroupLayer group ->
-        maybe False (\candidate -> any (entryBinds candidate) (declarationGroupEntries group))
-          (Strings.nonEmptyFromText name)
+        any entryBinds (declarationGroupEntries group)
       ValueNamespaceLayer ns -> either (const False) isJust (selectNamedNamespaceMember ns name)
   where
-    entryBinds candidate (scoped, admitted)
-      | not (declarationAcceptsName candidate scoped) = False
-      | Just evidence <- admitted, Right Nothing <- declarationNameSelector evidence name = False
+    textName = Strings.nonEmptyStringToText name
+    entryBinds (scoped, admitted)
+      | not (declarationAcceptsName name scoped) = False
+      | Just evidence <- admitted, Right Nothing <- declarationNameSelector evidence textName = False
       | otherwise = True
 
 -- | Discover all visible, non-@rule@ candidate keys in @scope@ overlapping
@@ -235,7 +241,7 @@ scopeLookupCandidateKeys queryLang scope =
   concat <$> traverse layerLookupKeys (scopeDependentDeclarationLayers scope)
   where
     layerLookupKeys layer =
-      filter (layerExposesName layer . Strings.nonEmptyStringToText) <$>
+      filter (layerExposesName layer) <$>
         case layerContent layer of
           DeclarationGroupLayer group ->
             concat <$> traverse entryLookupKeys (declarationGroupEntries group)
@@ -243,7 +249,7 @@ scopeLookupCandidateKeys queryLang scope =
             namedNamespaceMatchingKeys queryLang ns
 
     entryLookupKeys (scoped, mEvidence)
-      | declarationRole scoped /= ValueDeclaration = Right []
+      | not (isValueDeclaration scoped) = Right []
       | Just domain <- declarationStaticNameLang scoped =
           langFiniteKeysOverlapping (Strings.nonEmptyLangToLang domain) queryLang
       | Just evidence <- mEvidence =
@@ -270,7 +276,7 @@ scopeLookupCandidateKeys queryLang scope =
                 queryLang
 
 selectLexicalMember
-  :: SelectMember -> Scope -> String
+  :: SelectMember -> Scope -> Strings.NonEmptyDatraString
   -> Either InterpretingError (Maybe LexicalMember)
 selectLexicalMember select scope name = runMaybeT $ do
   (Zipper _ layer outer, (declaration, selected)) <-
@@ -291,12 +297,12 @@ selectLexicalMember select scope name = runMaybeT $ do
           (zipperPositions (filter isStrictLayer outer))
       case peer of
         Nothing -> pure ()
-        Just _ -> lift (Left (AmbiguousStrictImport name))
+        Just _ -> lift (Left (AmbiguousStrictImport (Strings.nonEmptyStringToText name)))
     else pure ()
   pure (LexicalMember declaration selected protectedContracts)
 
 selectMember
-  :: String -> SelectMember -> DependentDeclarationLayer
+  :: Strings.NonEmptyDatraString -> SelectMember -> DependentDeclarationLayer
   -> Either InterpretingError (Maybe (Maybe ScopedDependentDeclaration, SelectedMember))
 selectMember name select layer
   | not (layerExposesName layer name) = Right Nothing
@@ -328,7 +334,7 @@ selectFirstLayer select = go
 -- selected result carries a deferred payload.
 selectDeclarationMemberInGroup
   :: (ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> Either InterpretingError (Maybe result))
-  -> String
+  -> Strings.NonEmptyDatraString
   -> DeclarationGroup
   -> Either InterpretingError (Maybe (ScopedDependentDeclaration, result))
 selectDeclarationMemberInGroup prepare name group =
@@ -338,18 +344,18 @@ selectDeclarationMemberInGroup prepare name group =
     select selected ((declaration, admitted) : remaining)
       | Just (first, _) <- selected
       , Just _ <- admitted
-      , declarationRole first == ValueDeclaration
-      , declarationRole declaration == ValueDeclaration =
+      , isValueDeclaration first
+      , isValueDeclaration declaration =
           select selected remaining
       | otherwise = do
           member <- prepare declaration admitted
           case (selected, member) of
             (_, Nothing) -> select selected remaining
             (Nothing, Just found) -> select (Just (declaration, found)) remaining
-            (Just (first, _), Just _) -> Left (OverlappingNames (NameOverlap (Just name)
-              ((,) <$> scopedDependentDeclarationHead first <*> scopedDependentDeclarationHead declaration)))
+            (Just (first, _), Just _) ->
+              Left (OverlappingNames (NameOverlap (Just (Strings.nonEmptyStringToText name))
+                ((,) <$> scopedDependentDeclarationHead first <*> scopedDependentDeclarationHead declaration)))
 
-nameCandidates :: String -> DeclarationGroup -> [DeclarationCandidate]
-nameCandidates name group = case Strings.nonEmptyFromText name of
-  Nothing -> []
-  Just candidate -> filter (declarationAcceptsName candidate . fst) (declarationGroupEntries group)
+nameCandidates :: Strings.NonEmptyDatraString -> DeclarationGroup -> [DeclarationCandidate]
+nameCandidates candidate group =
+  filter (declarationAcceptsName candidate . fst) (declarationGroupEntries group)

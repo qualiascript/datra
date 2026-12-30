@@ -50,6 +50,7 @@ module Evaluation.Scope
   , bindSyntaxSlot
   , extendDependentDeclarations
   , extendDependentDeclarationsWithMembers
+  , extendAllocatedDeclarations
   , uncheckedDeclarationGroup
   , pushLocalDeclarationGroup
   , pushEmptyLocalLayer
@@ -99,7 +100,6 @@ import Data.List (find)
 import DatraTypes
 import DatraTypes.Scope
 import DatraTypes.Scope.Internal
-import DatraTypes.Scope.Protection
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Protection
 import StringInterpolation (declarationNameSegment)
@@ -347,7 +347,7 @@ scopedDeclarationHasNoCaptures scoped =
 
 reserveDeclarationOccurrence :: Scope -> (DeclarationOccurrence, Scope)
 reserveDeclarationOccurrence scope =
-  ( DeclarationOccurrence (scopeActivationLabel (scopeActivation scope)) first
+  ( DeclarationOccurrence (currentScopeLabel (scopeActivation scope)) first
   , scope { scopeNextDeclarationSlot = nextSlot first }
   )
   where
@@ -529,26 +529,29 @@ declarationAcceptsName candidate scoped = case scopedDeclarationBinding scoped o
 -- | Single visibility rule across direct lookup, @~@ lookup, syntax capture,
 -- and canonical presentation: local layers expose all names (including local
 -- @_private@), while opened and imported layers expose only public names.
-layerExposesName :: DependentDeclarationLayer -> String -> Bool
-layerExposesName layer name =
-  layerIsLocal layer || maybe True (not . isPrivateIdentifier) (Strings.nonEmptyFromText name)
+layerExposesName :: DependentDeclarationLayer -> Strings.NonEmptyDatraString -> Bool
+layerExposesName layer candidate =
+  layerIsLocal layer || not (isPrivateIdentifier candidate)
+
+scopeVisibleDeclarationCandidatesFor :: Strings.NonEmptyDatraString -> Scope -> [ScopedDependentDeclaration]
+scopeVisibleDeclarationCandidatesFor candidate scope =
+  [ decl
+  | layer <- scopeDependentDeclarationLayers scope
+  , layerExposesName layer candidate
+  , decl <- dependentDeclarationLayerMembers layer
+  , declarationAcceptsName candidate decl
+  ]
 
 scopeVisibleDeclarationCandidates :: String -> Scope -> [ScopedDependentDeclaration]
 scopeVisibleDeclarationCandidates name scope = case Strings.nonEmptyFromText name of
   Nothing -> []
-  Just candidate ->
-    [ decl
-    | layer <- scopeDependentDeclarationLayers scope
-    , layerExposesName layer name
-    , decl <- dependentDeclarationLayerMembers layer
-    , declarationAcceptsName candidate decl
-    ]
+  Just candidate -> scopeVisibleDeclarationCandidatesFor candidate scope
 
 scopeHasDeclarationName :: String -> Scope -> Bool
 scopeHasDeclarationName name = not . null . scopeVisibleDeclarationCandidates name
 
-scopeHasForwardedSyntax :: String -> Scope -> Bool
-scopeHasForwardedSyntax name = any isForwarded . scopeVisibleDeclarationCandidates name
+scopeHasForwardedSyntax :: Strings.NonEmptyDatraString -> Scope -> Bool
+scopeHasForwardedSyntax name = any isForwarded . scopeVisibleDeclarationCandidatesFor name
   where
     isForwarded candidate = case scopedDeclarationBinding candidate of
       BoundSyntaxBinding {} -> True
@@ -612,19 +615,30 @@ bindSyntaxSlot
   -> DependentDeclarationBinding
 bindSyntaxSlot = BoundSyntaxBinding
 
+-- | Install bindings with pre-reserved 'DeclarationOccurrence's onto @parent@
+-- (used when occurrences must be referenced by 'ScopeProtection' before the
+-- final bindings are assembled, e.g. existential generic witnesses).
+extendAllocatedDeclarations
+  :: [(DeclarationOccurrence, DependentDeclarationBinding)]
+  -> Scope
+  -> (Scope, [ScopedDependentDeclaration])
+extendAllocatedDeclarations [] parent = (parent, [])
+extendAllocatedDeclarations allocatedDeclarations parent = (scope, members)
+  where
+    scope = pushLocalDeclarationGroup (UncheckedDeclarations members) parent
+    members =
+      [ ScopedDependentDeclaration occ scope declaration
+      | (occ, declaration) <- allocatedDeclarations
+      ]
+
 extendDependentDeclarationsWithMembers
   :: [DependentDeclarationBinding]
   -> Scope
   -> (Scope, [ScopedDependentDeclaration])
 extendDependentDeclarationsWithMembers [] parent = (parent, [])
-extendDependentDeclarationsWithMembers declarations parent = (scope, members)
-  where
-    (allocated, allocatedDeclarations) = reserveDeclarationOccurrences declarations parent
-    scope = pushLocalDeclarationGroup (UncheckedDeclarations members) allocated
-    members =
-      [ ScopedDependentDeclaration occ scope declaration
-      | (occ, declaration) <- allocatedDeclarations
-      ]
+extendDependentDeclarationsWithMembers declarations parent =
+  let (allocated, allocatedDeclarations) = reserveDeclarationOccurrences declarations parent
+  in extendAllocatedDeclarations allocatedDeclarations allocated
 
 extendDependentDeclarations :: [DependentDeclarationBinding] -> Scope -> Scope
 extendDependentDeclarations declarations =
@@ -680,45 +694,38 @@ occurrenceEvaluationIdentity (DeclarationOccurrence (DynamicScopeLabel owner) sl
 
 enterScope
   :: EvaluationIdentity
-  -> (ScopeProtectionPolicy -> ScopeHandoffDecision)
   -> Scope
   -> Scope
-enterScope identity decide parent = Scope
+enterScope identity parent = Scope
   { scopeDependentDeclarationLayers = scopeDependentDeclarationLayers parent
   , scopeRetainedDeclarationProviders = scopeRetainedDeclarationProviders parent
   , scopeActivation = enterScopeActivation identity (scopeActivation parent)
   , scopeNextDeclarationSlot = zeroSlot
-  , scopeHandoff = Just (ScopeHandoff (scopeActivation parent) decide)
+  , scopeHandoff = Just (scopeActivation parent)
   }
 
 enterScopeWithDeclarations
   :: EvaluationIdentity
   -> [DependentDeclarationBinding]
-  -> (ScopeProtectionPolicy -> ScopeHandoffDecision)
   -> Scope
   -> Scope
-enterScopeWithDeclarations identity declarations decide parent =
-  extendDependentDeclarations declarations (enterScope identity decide parent)
+enterScopeWithDeclarations identity declarations parent =
+  extendDependentDeclarations declarations (enterScope identity parent)
 
 enterScopeWithReceiver
   :: EvaluationIdentity
   -> ScopeActivation
-  -> (ScopeProtectionPolicy -> ScopeHandoffDecision)
   -> Scope
   -> Scope
-enterScopeWithReceiver identity receiver decide parent =
-  (enterScope identity decide parent)
-    { scopeHandoff = Just (ScopeHandoff receiver decide) }
+enterScopeWithReceiver identity receiver parent =
+  (enterScope identity parent)
+    { scopeHandoff = Just receiver }
 
 handoffScopeValue :: Scope -> InterpretedValue -> InterpretedValue
 handoffScopeValue scope value =
   case scopeHandoff scope of
     Nothing -> value
-    Just handoff -> handoffProtectedValue
-      (scopeActivation scope)
-      (scopeHandoffReceiver handoff)
-      (scopeHandoffPolicyDecision handoff)
-      value
+    Just receiver -> handoffProtectedValue (scopeActivation scope) receiver value
 
 scopeProtectedValues :: Scope -> [InterpretedValue]
 scopeProtectedValues scope =

@@ -2,8 +2,8 @@
 -- declaration-evaluation authorities ('Evaluation.Scope*',
 -- 'Evaluation.Declaration*', and 'Evaluation.Inverse').
 module DatraTypes.Scope.Internal
-  ( Scope (..)
-  , ScopeHandoff (..)
+  ( DynamicScopeLabel (..)
+  , Scope (..)
   , DeclarationOccurrence (..)
   , DependentDeclarationBinding (..)
   , ScopedDependentDeclaration (..)
@@ -22,8 +22,8 @@ module DatraTypes.Scope.Internal
 import DatraLanguage.AST (ProviderDepth)
 import DatraLanguage.DependentDeclaration (DependentDeclarationBranch)
 import Evaluation.Value
-  ( Scope (..)
-  , ScopeHandoff (..)
+  ( DynamicScopeLabel (..)
+  , Scope (..)
   , DeclarationNameEvidence
   , DeclarationOccurrence (..)
   , DependentDeclarationBinding (..)

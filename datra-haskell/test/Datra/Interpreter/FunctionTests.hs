@@ -1064,9 +1064,11 @@ lookupFamilyMember
   :: DependentDeclarationFamily
   -> String
   -> Either InterpretingError (Maybe NamedMember)
-lookupFamilyMember family name = do
-  matched <- selectNamedNamespaceMember (dependentDeclarationFamilyNamespace family) name
-  traverse demandNamedMember matched
+lookupFamilyMember family name = case Strings.nonEmptyFromText name of
+  Nothing -> Right Nothing
+  Just candidate -> do
+    matched <- selectNamedNamespaceMember (dependentDeclarationFamilyNamespace family) candidate
+    traverse demandNamedMember matched
 
 genericDomainOwnershipTests :: TestTree
 genericDomainOwnershipTests =
@@ -1172,6 +1174,37 @@ genericDomainOwnershipTests =
           (interpretedSemantics (booleanValue True))
           (interpretedSemantics closed)
         escaped <- evaluateOpen (applyBody witnessValue)
+        case escaped of
+          Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
+          Left failure -> assertFailure (show failure)
+          Right value -> assertFailure (renderInterpretedValue value)
+    , HUnit.testCase "PR 2A: inner helper preserves outer existential provenance without clobbering" $ do
+        let outerSig = AST.FunctionTypeExpression
+              (AST.AtlasMap
+                [ introductionWith AST.GenericSum (literalIdentifierExpression (ident "A")) (reference "Nat")
+                , dependentArgumentType "a" (reference "A")
+                ])
+              testAnyExpr
+            helperSig = AST.FunctionTypeExpression (dependentArgumentType "x" testAnyExpr) testAnyExpr
+            helperFn = AST.FunctionApplication helperSig
+              (hostDoExpression [] (AST.AtlasMap [reference "x", natural 1]))
+            helperDecl = declareValue (literalIdentifierExpression (ident "g")) helperFn
+            callHelper = AST.FunctionApplication (reference "g") (reference "a")
+            -- Returning a public observation ((g a)[1] == 1) through outer succeeds
+            -- because g preserves A's occurrence instead of clobbering it with g's activation.
+            observedOuter = AST.FunctionApplication
+              (AST.FunctionApplication outerSig
+                (hostDoExpression [helperDecl] (AST.MapAccess callHelper (natural 1))))
+              (AST.AtlasMap [named "A" 7, named "a" 7])
+            -- Returning (g a) directly out of outer still rejects because A escapes outer.
+            escapingOuter = AST.FunctionApplication
+              (AST.FunctionApplication outerSig
+                (hostDoExpression [helperDecl] callHelper))
+              (AST.AtlasMap [named "A" 7, named "a" 7])
+        observed <- evaluateOpen observedOuter >>= either (fail . show) pure
+        assertEqual "inner helper return stays accessible inside outer existential scope"
+          "1" (renderInterpretedValue observed)
+        escaped <- evaluateOpen escapingOuter
         case escaped of
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
           Left failure -> assertFailure (show failure)

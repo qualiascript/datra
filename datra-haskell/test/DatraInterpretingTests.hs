@@ -1937,8 +1937,9 @@ testDeclarationDescriptorIsNotAName = do
   coalized <- either (fail . show) pure (Types.coalizeDependentDeclarationFamily view)
   assertEqual "the family enumeration matches the member count (1 + omega = omega)" (Just omega)
     (interpretedMapFinalOrderType . interpretedMap <$> coalized)
+  descriptorNonEmpty <- either (fail . show) pure (Strings.validateNonEmptyDatraString descriptor)
   assertEqual "the named view excludes the rendered descriptor" (Right False)
-    (maybe False (const True) <$> Types.selectNamedNamespaceMember (Types.dependentDeclarationFamilyNamespace view) descriptor)
+    (maybe False (const True) <$> Types.selectNamedNamespaceMember (Types.dependentDeclarationFamilyNamespace view) descriptorNonEmpty)
   let evaluated = sourceDeclarationBinding
         (addDeclarationModifier DeclarationRule (declareValue templateHead (natural 7)))
   assertEqual "evaluated bindings also exclude the descriptor" (Left (UnknownIdentifier descriptor))

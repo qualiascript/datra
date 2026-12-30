@@ -47,7 +47,6 @@ import Evaluation.Scope
   , reserveDeclarationOccurrences
   , scopeLocalDeclarationMembers
   )
-import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
 
 -- | An admitted block entry publication, retaining its occurrence and opaque
 -- 'BlockEntry' across scheduler retries and block-capture evaluation.
@@ -159,7 +158,7 @@ admitDeclarationFrame contextualize prove buildEvidence attachCanonical enclosin
 
 enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
 enterDependentDeclarationScope identity =
-  pushEmptyLocalLayer . enterScope identity genericContinuationHandoff
+  pushEmptyLocalLayer . enterScope identity
 
 -- | Install source declarations in a fresh frame with block-wide @let@
 -- visibility without admission or contextual @this@, returning both the
@@ -172,7 +171,7 @@ installUncheckedDeclarationGroup
 installUncheckedDeclarationGroup identity enclosing entries =
   (group, pushLocalDeclarationGroup group allocated)
   where
-    entered = enterScope identity genericContinuationHandoff enclosing
+    entered = enterScope identity enclosing
     (allocated, allocatedEntries) = reserveDeclarationOccurrences entries entered
     publications = map (uncurry DeclarationPublication) allocatedEntries
     group = UncheckedDeclarations (map snd (tieFrameDeclarations allocated publications))

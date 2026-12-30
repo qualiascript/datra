@@ -165,10 +165,15 @@ module DatraTypes
   , forkIdentities
   , slotEvaluationIdentity
   , indexedEvaluationIdentities
-  , DynamicScopeLabel (..)
-  , ScopeActivation (..)
-  , ScopeProtectionPolicy (..)
-  , ScopeProtection (..)
+  , DynamicScopeLabel
+  , ScopeActivation
+  , initialScopeActivation
+  , enterScopeActivation
+  , currentScopeLabel
+  , activationContains
+  , occurrenceScopeLabel
+  , ScopeProtection
+  , scopeProtectionOccurrences
   , Decision (..)
   , decideAny
   , decisionProved
@@ -178,6 +183,7 @@ module DatraTypes
   , neverValue
   , interpretedScopeProtection
   , protectInterpretedValue
+  , protectWithOccurrence
   , withoutScopeProtection
   , ValueSemantics (..)
   , InterpretedValueKind (..)
@@ -984,13 +990,19 @@ import Evaluation.Value
   , forkIdentities
   , slotEvaluationIdentity
   , indexedEvaluationIdentities
-  , DynamicScopeLabel (..)
-  , ScopeActivation (..)
-  , ScopeProtectionPolicy (..)
-  , ScopeProtection (..)
+  , DynamicScopeLabel
+  , ScopeActivation
+  , initialScopeActivation
+  , enterScopeActivation
+  , currentScopeLabel
+  , activationContains
+  , occurrenceScopeLabel
+  , ScopeProtection
+  , scopeProtectionOccurrences
   , neverValue
   , interpretedScopeProtection
   , protectInterpretedValue
+  , protectWithOccurrence
   , withoutScopeProtection
   , interpretedSemantics
   , valuesProveEqual

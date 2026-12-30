@@ -7,11 +7,12 @@ module DatraTypes.Evaluation
   , liftEitherEval
   , throwEval
   , askScope
-  , askIdentity
   , askOwner
   , askDeclarationSeed
   , isResolvingHeadM
   , isUnseededEval
+  , freshEvalIdentity
+  , inFreshBranch
   , evalExpression
   , evalPreservingOwner
   , admitBlockFrameM
@@ -43,6 +44,7 @@ module DatraTypes.Evaluation
 
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Reader (ReaderT (..), ask, asks, local)
+import Control.Monad.Trans.State.Strict (StateT (..), evalStateT, state)
 import Data.Map.Lazy (Map)
 import Data.Map.Lazy qualified as Map
 import Data.Set (Set)
@@ -50,7 +52,13 @@ import Data.Set qualified as Set
 import DatraLanguage.AST (Expression, GenericArgument)
 import DatraLanguage.DependentDeclaration (BlockEntry)
 import DatraTypes
-  ( EvaluationIdentity, InterpretedValue, InterpretingError, PreparedDependentSlot )
+  ( EvaluationIdentity
+  , IdentityFork ((:&))
+  , InterpretedValue
+  , InterpretingError
+  , PreparedDependentSlot
+  , forkIdentities
+  )
 import DatraTypes.Scope
   ( DeclarationGroup
   , DeclarationOccurrence
@@ -82,20 +90,29 @@ makeEvalCapabilities = EvalCapabilities
 data EvalEnv = EvalEnv
   { evalCaps           :: !EvalCapabilities
   , evalOwner          :: !(Maybe ScopedDependentDeclaration)
-  , evalIdentity       :: !EvaluationIdentity
   , evalScope          :: !Scope
   , evalResolving      :: !ResolutionStack
   , evalActiveGenerics :: !(Map (GenericArgument Expression) InterpretedValue)
   }
 
--- | Opaque evaluation monad threading capabilities, active declaration owner,
--- evaluation identity, lexical scope, and active resolution stack.
+-- | Opaque evaluation monad threading an 'IdentityFork' supply alongside
+-- capabilities, active declaration owner, lexical scope, and active resolution
+-- stack.
 --
 -- Constructors of 'EvalM', 'EvalEnv', and 'EvalCapabilities' remain private so
 -- callers cannot forge environments, bypass 'evalOwner' clearing on ordinary
 -- sub-expressions, or silently drop 'ResolutionStack'.
-newtype EvalM a = EvalM { unEvalM :: ReaderT EvalEnv (Either InterpretingError) a }
+newtype EvalM a =
+  EvalM (StateT IdentityFork (ReaderT EvalEnv (Either InterpretingError)) a)
   deriving (Functor, Applicative, Monad)
+
+runEvalAt
+  :: EvaluationIdentity
+  -> EvalEnv
+  -> EvalM a
+  -> Either InterpretingError a
+runEvalAt identity env (EvalM action) =
+  runReaderT (evalStateT action (forkIdentities identity)) env
 
 runEvalM
   :: EvalCapabilities
@@ -103,56 +120,76 @@ runEvalM
   -> Scope
   -> EvalM a
   -> Either InterpretingError a
-runEvalM caps identity scope (EvalM action) =
-  runReaderT action EvalEnv
+runEvalM caps identity scope =
+  runEvalAt identity EvalEnv
     { evalCaps = caps
     , evalOwner = Nothing
-    , evalIdentity = identity
     , evalScope = scope
     , evalResolving = emptyResolutionStack
     , evalActiveGenerics = Map.empty
     }
 
 liftEitherEval :: Either InterpretingError a -> EvalM a
-liftEitherEval = EvalM . lift
+liftEitherEval = EvalM . lift . lift
 
 throwEval :: InterpretingError -> EvalM a
 throwEval = liftEitherEval . Left
 
-askScope :: EvalM Scope
-askScope = EvalM (asks evalScope)
+askEnv :: EvalM EvalEnv
+askEnv = EvalM (lift ask)
 
-askIdentity :: EvalM EvaluationIdentity
-askIdentity = EvalM (asks evalIdentity)
+localEnv :: (EvalEnv -> EvalEnv) -> EvalM a -> EvalM a
+localEnv f (EvalM (StateT run)) =
+  EvalM (StateT (\supply -> local f (run supply)))
+
+askScope :: EvalM Scope
+askScope = EvalM (lift (asks evalScope))
 
 askOwner :: EvalM (Maybe ScopedDependentDeclaration)
-askOwner = EvalM (asks evalOwner)
+askOwner = EvalM (lift (asks evalOwner))
 
 askDeclarationSeed
   :: DeclarationOccurrence
   -> EvalM (Maybe (Either InterpretingError InterpretedValue))
-askDeclarationSeed occ = EvalM (asks (declarationOccurrenceSeed occ . evalResolving))
+askDeclarationSeed occ = EvalM (lift (asks (declarationOccurrenceSeed occ . evalResolving)))
 
 isResolvingHeadM :: DeclarationOccurrence -> EvalM Bool
-isResolvingHeadM occ = EvalM (asks (isResolvingDeclarationHead occ . evalResolving))
+isResolvingHeadM occ = EvalM (lift (asks (isResolvingDeclarationHead occ . evalResolving)))
 
 isUnseededEval :: EvalM Bool
-isUnseededEval = EvalM (asks (nullResolutionStack . evalResolving))
+isUnseededEval = EvalM (lift (asks (nullResolutionStack . evalResolving)))
 
--- | Evaluate an expression in the current context, unconditionally clearing
--- 'evalOwner' so non-transparent sub-expressions cannot inherit an enclosing
--- declaration owner.
+-- | Pop the next deterministic 'EvaluationIdentity' from the current supply.
+freshEvalIdentity :: EvalM EvaluationIdentity
+freshEvalIdentity = EvalM (state (\(nextId :& rest) -> (nextId, rest)))
+
+-- | Run an action inside an explicit deterministic identity subtree without
+-- perturbing the caller's supply.
+withEvalIdentity :: EvaluationIdentity -> EvalM a -> EvalM a
+withEvalIdentity identity action = do
+  env <- askEnv
+  liftEitherEval (runEvalAt identity env action)
+
+-- | Pop one child branch identity and run @action@ inside its fresh subtree.
+inFreshBranch :: EvalM a -> EvalM a
+inFreshBranch action = do
+  branchId <- freshEvalIdentity
+  withEvalIdentity branchId action
+
+-- | Evaluate an expression in a fresh identity branch, unconditionally
+-- clearing 'evalOwner' so non-transparent sub-expressions cannot inherit an
+-- enclosing declaration owner.
 evalExpression :: Expression -> EvalM InterpretedValue
-evalExpression expr = do
-  caps <- EvalM (asks evalCaps)
+evalExpression expr = inFreshBranch $ do
+  caps <- EvalM (lift (asks evalCaps))
   withoutDeclarationOwner (capEvalExpression caps expr)
 
--- | Evaluate an expression while preserving the active 'evalOwner'. Reserved
--- for transparent wrapper forms (@EitherType@, @OptionalType@) and direct
--- declaration RHS evaluation.
+-- | Evaluate an expression in a fresh identity branch while preserving the
+-- active 'evalOwner'. Reserved for transparent wrapper forms (@EitherType@,
+-- @OptionalType@) and direct declaration RHS evaluation.
 evalPreservingOwner :: Expression -> EvalM InterpretedValue
-evalPreservingOwner expr = do
-  caps <- EvalM (asks evalCaps)
+evalPreservingOwner expr = inFreshBranch $ do
+  caps <- EvalM (lift (asks evalCaps))
   capEvalExpression caps expr
 
 admitBlockFrameM
@@ -160,31 +197,26 @@ admitBlockFrameM
   -> [BlockEntry Expression]
   -> EvalM (DeclarationGroup, Scope)
 admitBlockFrameM base decls = do
-  caps <- EvalM (asks evalCaps)
+  caps <- EvalM (lift (asks evalCaps))
   capAdmitBlockFrame caps base decls
 
 installBlockThisM :: DeclarationGroup -> Scope -> EvalM Scope
 installBlockThisM group scope = do
-  caps <- EvalM (asks evalCaps)
+  caps <- EvalM (lift (asks evalCaps))
   capInstallBlockThis caps group scope
 
 withEvalScope :: Scope -> EvalM a -> EvalM a
-withEvalScope scope = EvalM . local (\env -> env { evalScope = scope }) . unEvalM
-
-withEvalIdentity :: EvaluationIdentity -> EvalM a -> EvalM a
-withEvalIdentity identity = EvalM . local (\env -> env { evalIdentity = identity }) . unEvalM
+withEvalScope scope = localEnv (\env -> env { evalScope = scope })
 
 inEvalContext :: EvaluationIdentity -> Scope -> EvalM a -> EvalM a
 inEvalContext identity scope =
-  EvalM . local (\env -> env { evalIdentity = identity, evalScope = scope }) . unEvalM
+  withEvalIdentity identity . withEvalScope scope
 
 withDeclarationOwner :: ScopedDependentDeclaration -> EvalM a -> EvalM a
-withDeclarationOwner owner =
-  EvalM . local (\env -> env { evalOwner = Just owner }) . unEvalM
+withDeclarationOwner owner = localEnv (\env -> env { evalOwner = Just owner })
 
 withoutDeclarationOwner :: EvalM a -> EvalM a
-withoutDeclarationOwner =
-  EvalM . local (\env -> env { evalOwner = Nothing }) . unEvalM
+withoutDeclarationOwner = localEnv (\env -> env { evalOwner = Nothing })
 
 -- | Attach a lazy provisional implementation seed for a declaration occurrence
 -- in 'evalResolving'. The seed computation is deferred via 'deferEval' and
@@ -196,8 +228,7 @@ withDeclarationSeedM
   -> EvalM a
 withDeclarationSeedM occ seedAction body = do
   seed <- deferEval seedAction
-  EvalM . local (\env -> env { evalResolving = withDeclarationSeed occ seed (evalResolving env) })
-    $ unEvalM body
+  localEnv (\env -> env { evalResolving = withDeclarationSeed occ seed (evalResolving env) }) body
 
 -- | Record both a lazy provisional seed and an active head-resolution frame in
 -- 'evalResolving' while evaluating capture targets.
@@ -208,17 +239,16 @@ withDeclarationHeadResolutionM
   -> EvalM a
 withDeclarationHeadResolutionM occ seedAction body = do
   seed <- deferEval seedAction
-  EvalM . local (\env -> env { evalResolving = withDeclarationHeadResolution occ seed (evalResolving env) })
-    $ unEvalM body
+  localEnv (\env -> env { evalResolving = withDeclarationHeadResolution occ seed (evalResolving env) }) body
 
 -- | Explicitly reset 'evalResolving' and 'evalActiveGenerics' at a fresh
 -- execution boundary (such as a function body invocation).
 withFreshResolution :: EvalM a -> EvalM a
 withFreshResolution =
-  EvalM . local (\env -> env
+  localEnv (\env -> env
     { evalResolving = emptyResolutionStack
     , evalActiveGenerics = Map.empty
-    }) . unEvalM
+    })
 
 -- | Bind active function-domain generic introductions for evaluating inline
 -- 'GenericIntroductionExpression' nodes inside the owning function's domain
@@ -228,7 +258,7 @@ withActiveGenericsM
   -> EvalM a
   -> EvalM a
 withActiveGenericsM generics =
-  EvalM . local (\env -> env { evalActiveGenerics = generics }) . unEvalM
+  localEnv (\env -> env { evalActiveGenerics = generics })
 
 -- | Clear active domain generic introductions when entering a nested function
 -- type or body boundary so outer generic markers cannot leak across function
@@ -239,22 +269,24 @@ withoutActiveGenericsM = withActiveGenericsM Map.empty
 lookupActiveGenericM
   :: GenericArgument Expression
   -> EvalM (Maybe InterpretedValue)
-lookupActiveGenericM intro = EvalM (asks (Map.lookup intro . evalActiveGenerics))
+lookupActiveGenericM intro = EvalM (lift (asks (Map.lookup intro . evalActiveGenerics)))
 
 -- | Suspend an 'EvalM' computation into a lazy 'Either' thunk snapshotting the
--- current 'EvalEnv'. Never forces the computation until the caller demands the
--- returned 'Either'.
+-- current 'EvalEnv' and synchronously popping a disjoint branch identity.
+-- Never forces the computation until the caller demands the returned 'Either'.
 deferEval :: EvalM a -> EvalM (Either InterpretingError a)
-deferEval (EvalM action) = EvalM $ do
-  env <- ask
-  pure (runReaderT action env)
+deferEval action = do
+  branchId <- freshEvalIdentity
+  env <- askEnv
+  pure (runEvalAt branchId env action)
 
 -- | Capture an 'EvalM' function into a pure callback crossing into library
--- closures while preserving the current 'EvalEnv'.
+-- closures while preserving the current 'EvalEnv' and a disjoint branch root.
 captureEval :: (x -> EvalM a) -> EvalM (x -> Either InterpretingError a)
-captureEval f = EvalM $ do
-  env <- ask
-  pure (\x -> runReaderT (unEvalM (f x)) env)
+captureEval f = do
+  branchId <- freshEvalIdentity
+  env <- askEnv
+  pure (\x -> runEvalAt branchId env (f x))
 
 captureInterpreter :: EvalM Interpreter
 captureInterpreter = captureEval evalExpression
@@ -262,22 +294,26 @@ captureInterpreter = captureEval evalExpression
 -- | Tie a lazy pure 'Either' value knot in the current 'EvalEnv' without
 -- strict 'MonadFix' on 'Either'.
 tieEvalKnot :: (Either InterpretingError a -> EvalM a) -> EvalM a
-tieEvalKnot build = EvalM $ do
-  env <- ask
-  let knot = runReaderT (unEvalM (build knot)) env
-  lift knot
+tieEvalKnot build = do
+  branchId <- freshEvalIdentity
+  env <- askEnv
+  let knot = runEvalAt branchId env (build knot)
+  liftEitherEval knot
 
 -- | Tie a lazy two-sided mutual 'Either' value knot in the current 'EvalEnv'
--- (used for bidirectional @it@ in 2-part standalone declarations).
+-- (used for bidirectional @it@ in 2-part standalone declarations), popping two
+-- disjoint branch identities synchronously before building the knot.
 tieEvalKnot2
   :: (Either InterpretingError b -> EvalM a)
   -> (Either InterpretingError a -> EvalM b)
   -> EvalM (a, b)
-tieEvalKnot2 buildA buildB = EvalM $ do
-  env <- ask
-  let resA = runReaderT (unEvalM (buildA resB)) env
-      resB = runReaderT (unEvalM (buildB resA)) env
-  lift ((,) <$> resA <*> resB)
+tieEvalKnot2 buildA buildB = do
+  idA <- freshEvalIdentity
+  idB <- freshEvalIdentity
+  env <- askEnv
+  let resA = runEvalAt idA env (buildA resB)
+      resB = runEvalAt idB env (buildB resA)
+  liftEitherEval ((,) <$> resA <*> resB)
 
 -- | Opaque rewrite-time semantic observation and branch-invocation authority.
 -- Constructed solely via 'makeSyntaxEvaluator' by 'Evaluation.Syntax'.

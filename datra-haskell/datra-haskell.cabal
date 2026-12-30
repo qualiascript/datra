@@ -179,7 +179,6 @@ library
         DatraTypes.Module.Source
         DatraTypes.Scope
         DatraTypes.Scope.Internal
-        DatraTypes.Scope.Protection
         DatraTypes.Strings
         StringInterpolation
         StringInterpolation.Exact
@@ -561,6 +560,8 @@ library datra-runtime
         Evaluation.Declaration
         Evaluation.Declaration.Admission
         Evaluation.Declaration.Branch
+        Evaluation.Declaration.Canonical
+        Evaluation.Declaration.Invoke
         Evaluation.Declaration.Projection
         Evaluation.Expression
         Evaluation.Expression.Block
@@ -580,7 +581,6 @@ library datra-runtime
         Evaluation.Scope
         Evaluation.Scope.Contextual
         Evaluation.Scope.Frame
-        Evaluation.Scope.GenericProtection
         Evaluation.Scope.Lookup
         Evaluation.Scope.OpenFrame
         Evaluation.Scope.Presentation

@@ -380,11 +380,13 @@ testNamedAccessValue
 testNamedAccessValue value name =
   case interpretedDependentDeclarationFamily value of
     Nothing -> Left (UnknownIdentifier name)
-    Just family -> do
-      matched <- selectNamedNamespaceMember (dependentDeclarationFamilyNamespace family) name
-      case matched of
-        Nothing -> Left (UnknownIdentifier name)
-        Just lazy -> namedMemberValue <$> demandNamedMember lazy
+    Just family -> case Strings.nonEmptyFromText name of
+      Nothing -> Left (UnknownIdentifier name)
+      Just candidate -> do
+        matched <- selectNamedNamespaceMember (dependentDeclarationFamilyNamespace family) candidate
+        case matched of
+          Nothing -> Left (UnknownIdentifier name)
+          Just lazy -> namedMemberValue <$> demandNamedMember lazy
 
 testAnyExpr :: Expression
 testAnyExpr = ScopedExpression (ref "Datra") (ref "Any")

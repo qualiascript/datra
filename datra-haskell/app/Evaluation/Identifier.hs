@@ -25,7 +25,7 @@ import DatraTypes.Evaluation
   , tieEvalKnot2
   )
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Declaration (captureSelectMember)
+import Evaluation.Declaration.Invoke (captureSelectMember)
 import Evaluation.Expression.Block (makeOpenExpressionBlock)
 import Evaluation.Expression.Protected
   ( runProtected2M
@@ -50,11 +50,10 @@ interpretIdentifierExpression body =
 -- collapse, closure-backed @it@-dependence, and @^T@ scope-protection
 -- propagation.
 evaluateStandaloneDeclaration
-  :: EvaluationIdentity
-  -> (EvaluationIdentity -> Either InterpretingError InterpretedValue -> Expression -> EvalM InterpretedValue)
+  :: (Either InterpretingError InterpretedValue -> Expression -> EvalM InterpretedValue)
   -> DependentDeclaration Expression
   -> EvalM InterpretedValue
-evaluateStandaloneDeclaration identity evaluateInIt declaration =
+evaluateStandaloneDeclaration evaluateInIt declaration =
   case unmodifiedDeclaration declaration of
     Nothing -> throwEval OperationHasNoEffect
     Just (headExpr, body) -> case body of
@@ -65,8 +64,6 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
       DeclaredTypedValue annotationExpr valueExpr ->
         evaluateThreePart headExpr annotationExpr valueExpr
   where
-    headId :& bodyId :& valueId :& _ = forkIdentities identity
-
     withDeclarationRules
       :: Expression
       -> InterpretedValue
@@ -91,7 +88,7 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
               then do
                 block <- openItBlock headExpr
                 headAt <- captureEval (\supplied ->
-                  evaluateInIt headId (Right supplied) headExpr
+                  evaluateInIt (Right supplied) headExpr
                     >>= liftEitherEval . classifyEvaluatedIdentifierHead)
                 pure (dependentHeadRule block (Just binding) headAt)
               else pure (constantHeadRule binding)
@@ -103,15 +100,15 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
               then do
                 block <- openItBlock bodyExpr
                 bodyAt <- captureEval (\suppliedHead ->
-                  evaluateInIt bodyId (Right suppliedHead) bodyExpr)
+                  evaluateInIt (Right suppliedHead) bodyExpr)
                 pure (dependentBodyRule block actualBody bodyAt)
               else pure (constantBodyRule actualBody)
           finish headRule bodyRule
 
     evaluateTwoPart requireNonSingleton headExpr rhsExpr = do
       (rawHead, rawRhs) <- tieEvalKnot2
-        (\rhs -> evaluateInIt headId rhs headExpr)
-        (\lhs -> evaluateInIt bodyId lhs rhsExpr)
+        (\rhs -> evaluateInIt rhs headExpr)
+        (\lhs -> evaluateInIt lhs rhsExpr)
       runProtected2M rawHead rawRhs $ \actualHead actualRhs -> do
         if requireNonSingleton
           then liftEitherEval (requireNonSingletonTypeAnnotation actualRhs)
@@ -126,10 +123,10 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
           let checked = do
                 (ann, val) <- rhs
                 specifyProtectedValues scope val ann
-          in evaluateInIt headId checked headExpr)
+          in evaluateInIt checked headExpr)
         (\lhs -> do
-          ann <- evaluateInIt bodyId lhs annotationExpr
-          val <- evaluateInIt valueId lhs valueExpr
+          ann <- evaluateInIt lhs annotationExpr
+          val <- evaluateInIt lhs valueExpr
           pure (ann, val))
       runProtectedOperationM [rawHead, rawAnn, rawVal] $ \actuals -> case actuals of
         [actualHead, actualAnn, actualVal] -> do

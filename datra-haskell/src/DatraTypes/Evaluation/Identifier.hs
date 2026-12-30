@@ -773,7 +773,8 @@ declarationValueFamily
 declarationValueFamily headRule memberVal = do
   lang <- headRuleImageLang headRule
   pure (valueDeclarationFamily
-    (singletonNamedNamespace (nonEmptyLangToLang lang) (\k -> Right (NamedMember k memberVal))))
+    (singletonNamedNamespace (nonEmptyLangToLang lang)
+      (\k -> Right (NamedMember (nonEmptyStringToText k) memberVal))))
 
 -- | Remove one declaration wrapper around the complete value. This does not
 -- erase declarations nested inside an argumentative map.
