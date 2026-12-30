@@ -17,7 +17,8 @@ import DatraLanguage.AST
   , SimpleIdentifierString
   )
 import DatraLanguage.ContextualDeclaration
-  ( ContextualRole (..)
+  ( ContextualRole (ContextualThis)
+  , contextualSurfaceIdentifier
   , isContextualAccessOf
   )
 import DatraOrdinal (naturalAtOrdinal)
@@ -46,13 +47,51 @@ data RecursiveCollection
 
 type FindDeclaration = Scope -> SimpleIdentifierString -> Maybe ScopedDependentDeclaration
 
+-- | Direct reference to a @Fun@ expression's own freshly installed
+-- 'ContextualThis' (@this@ or @_this ()@). Because @Fun@ unconditionally
+-- layers its own 'ContextualThis' over the enclosing scope, direct references
+-- always target the @Fun@ itself, while declarations defined outside the @Fun@
+-- can never capture its @this@.
+isDirectFunThis :: Expression -> Bool
+isDirectFunThis expr =
+  isContextualAccessOf ContextualThis expr
+    || expr == IdentifierReference (contextualSurfaceIdentifier ContextualThis)
+
+-- | Follow zero-capture lexical aliases through @findDeclaration@ while
+-- tracking visited 'DeclarationOccurrence's in a 'Set' to guarantee
+-- termination on cyclic aliases, matching only @targetOccurrence@.
+resolvesToOccurrence
+  :: FindDeclaration
+  -> Scope
+  -> DeclarationOccurrence
+  -> Expression
+  -> Bool
+resolvesToOccurrence findDeclaration startScope targetOccurrence =
+  go Set.empty startScope
+  where
+    go visited scope expr = case expr of
+      IdentifierReference name
+        | Just scoped <- findDeclaration scope name
+        , scopedDeclarationHasNoCaptures scoped ->
+            let occurrence = scopedDeclarationOccurrence scoped
+            in if occurrence == targetOccurrence
+                 then True
+                 else if Set.member occurrence visited
+                   then False
+                   else case scopedDependentDeclarationImpl scoped of
+                     Just implementation ->
+                       go (Set.insert occurrence visited)
+                         (scopedDependentDeclarationScope scoped)
+                         implementation
+                     Nothing -> False
+      _ -> False
+
 -- | A finite access into a productive recursive map only needs finitely many
 -- unfoldings. Both comma concatenation and semicolon sequencing delegate back
 -- to their ordinary evaluators after the recursive tail has been removed.
 lazyRecursivePrefix :: FindDeclaration -> Scope -> Expression -> Maybe (Scope, RecursivePrefix)
 lazyRecursivePrefix findDeclaration scope expression = case expression of
-  Fun value -> (scope,) <$> recursivePrefixFor
-    (isRecursiveTarget findDeclaration (isContextualAccessOf ContextualThis) Nothing scope) value
+  Fun value -> (scope,) <$> recursivePrefixFor isDirectFunThis value
   IdentifierReference name -> do
     scoped <- findDeclaration scope name
     -- A captured slot can affect the implementation and the tail it reaches.
@@ -60,44 +99,12 @@ lazyRecursivePrefix findDeclaration scope expression = case expression of
     guard (scopedDeclarationHasNoCaptures scoped)
     implementation <- scopedDependentDeclarationImpl scoped
     let captured = scopedDependentDeclarationScope scoped
-        selfOcc = Just (scopedDeclarationOccurrence scoped)
+        isSelfOcc = resolvesToOccurrence findDeclaration captured (scopedDeclarationOccurrence scoped)
     prefix <- case implementation of
-      Fun value -> recursivePrefixFor
-        (isRecursiveTarget findDeclaration (isContextualAccessOf ContextualThis) selfOcc captured) value
-      value -> recursivePrefixFor
-        (isRecursiveTarget findDeclaration (const False) selfOcc captured) value
+      Fun value -> recursivePrefixFor (\e -> isDirectFunThis e || isSelfOcc e) value
+      value -> recursivePrefixFor isSelfOcc value
     pure (captured, prefix)
   _ -> Nothing
-
--- | Follow zero-capture lexical aliases through @findDeclaration@ while
--- tracking visited 'DeclarationOccurrence's in a 'Set' to guarantee
--- termination on cyclic aliases.
-isRecursiveTarget
-  :: FindDeclaration
-  -> (Expression -> Bool)
-  -> Maybe DeclarationOccurrence
-  -> Scope
-  -> Expression
-  -> Bool
-isRecursiveTarget findDeclaration matchesDirect targetOccurrence = go Set.empty
-  where
-    go visited scope expr
-      | matchesDirect expr = True
-      | IdentifierReference name <- expr
-      , Just scoped <- findDeclaration scope name
-      , scopedDeclarationHasNoCaptures scoped =
-          let occurrence = scopedDeclarationOccurrence scoped
-          in if Just occurrence == targetOccurrence
-               then True
-               else if Set.member occurrence visited
-                 then False
-                 else case scopedDependentDeclarationImpl scoped of
-                   Just implementation ->
-                     go (Set.insert occurrence visited)
-                       (scopedDependentDeclarationScope scoped)
-                       implementation
-                   Nothing -> False
-      | otherwise = False
 
 recursivePrefixFor :: (Expression -> Bool) -> Expression -> Maybe RecursivePrefix
 recursivePrefixFor isSelf expression = case expression of
@@ -163,26 +170,25 @@ recursiveCollectionElement collection =
     RecursiveList element -> element
     RecursiveStream element -> element
 
-recursiveCollection :: FindDeclaration -> Scope -> Expression -> Maybe RecursiveCollection
-recursiveCollection findDeclaration scope expressionValue =
+recursiveCollection :: Expression -> Maybe RecursiveCollection
+recursiveCollection expressionValue =
   case expressionValue of
     recursiveStep
       | Just (EitherType empty element, self) <-
           twoCellMapExpression recursiveStep
       , isEmptyMapExpression empty
-      , isSelf self -> Just (RecursiveList element)
+      , isDirectFunThis self -> Just (RecursiveList element)
     EitherType empty recursiveStep
       | isEmptyMapExpression empty
       , Just (element, self) <- twoCellMapExpression recursiveStep
-      , isSelf self -> Just (RecursiveList element)
+      , isDirectFunThis self -> Just (RecursiveList element)
     recursiveStep
       | Just (headExpression, self) <-
           twoCellMapExpression recursiveStep
-      , isSelf self -> Just (RecursiveStream
+      , isDirectFunThis self -> Just (RecursiveStream
           (requiredStreamElement headExpression))
     _ -> Nothing
   where
-    isSelf = isRecursiveTarget findDeclaration (isContextualAccessOf ContextualThis) Nothing scope
     requiredStreamElement headExpression =
       case headExpression of
         EitherType empty element

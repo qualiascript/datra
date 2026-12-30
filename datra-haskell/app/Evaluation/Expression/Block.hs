@@ -36,9 +36,9 @@ import DatraTypes.Evaluation
 import DatraTypes.Scope (BlockEntry, Scope)
 import Evaluation.Closure
   ( BlockClosureTarget (..)
-  , ClosureContext
   , closeExpressionBlockWith
   )
+import Evaluation.Scope.Static (StaticScopeContext)
 import Evaluation.Scope
   ( enterScope
   , extendClosedBlockInputs
@@ -95,10 +95,10 @@ makeBlockScopes declarations declarationScope resultScope
 -- lazily and attaching a lazy structural closure for cross-scope replay and
 -- equality.
 constructExpressionBlock
-  :: ClosureContext
+  :: StaticScopeContext
   -> [(Scope, Expression)]
   -> EvalM InterpretedValue
-constructExpressionBlock closureCtx prepared = do
+constructExpressionBlock staticCtx prepared = do
   entryId <- askIdentity
   evaluateEntry <- captureEval (\(slot, entryScope, entry) ->
     inEvalContext (slotEvaluationIdentity slot entryId) entryScope (evalExpression entry))
@@ -112,7 +112,7 @@ constructExpressionBlock closureCtx prepared = do
     _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   let origin = makeExpressionBlockOrigin scopes declarations resultExpr
       lazyClosure = either (const Nothing) id
-        (closeExpressionBlockWith closureCtx (blockClosureTargetFor origin))
+        (closeExpressionBlockWith staticCtx (blockClosureTargetFor origin))
   pure (makeEvaluatedExpressionBlockValue
     (makeLiveExpressionBlock origin lazyClosure))
 

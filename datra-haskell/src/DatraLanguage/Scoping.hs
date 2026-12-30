@@ -4,22 +4,13 @@
 -- traversals.
 module DatraLanguage.Scoping
   ( ChildScope (..)
-  , emptyChildScope
-  , lexicalChildScope
-  , contextualChildScope
-  , providerChildScope
   , staticIdentifierNames
   , isLiteralBranch
   , nonStaticIdentifierBranches
-  , declarationStaticNames
-  , blockEntryStaticNames
-  , declarationCaptureNames
   , declarationCaptureHeads
   , DependentBindingKind (..)
   , captureSlotHead
   , genericBinders
-  , domainGenericHeads
-  , domainParameterHeads
   , traverseScopedDeclaration
   , traverseScopedBlockEntry
   , traverseScopedExpressionChildren
@@ -31,7 +22,6 @@ import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration (ContextualRole (..))
 import DatraLanguage.DependentDeclaration
   ( BlockEntry
-  , foldBlockEntry
   , identifierExpressionBranches
   , traverseBlockEntry
   )
@@ -82,18 +72,6 @@ nonStaticIdentifierBranches
 nonStaticIdentifierBranches headExpression = case identifierExpressionBranches headExpression of
   [] -> [TemplateInterpolation headExpression NonEmpty.:| []]
   branches -> filter (not . isLiteralBranch) branches
-
--- | Statically literal names bound by a dependent declaration head.
-declarationStaticNames :: DependentDeclaration Expression -> [SimpleIdentifierString]
-declarationStaticNames = staticIdentifierNames . dependentDeclarationHead
-
--- | Statically literal names introduced by an admitted block entry.
-blockEntryStaticNames :: BlockEntry Expression -> [SimpleIdentifierString]
-blockEntryStaticNames = foldBlockEntry (\headExpr _ _ -> staticIdentifierNames headExpr)
-
--- | Named capture slots (@%(x : T)@ or @%(x := v)@) declared in a declaration head.
-declarationCaptureNames :: Expression -> [SimpleIdentifierString]
-declarationCaptureNames = concatMap staticIdentifierNames . declarationCaptureHeads
 
 -- | Whether a dependent identifier binding or named template capture slot was
 -- written with @:@ (a type annotation, rejecting singletons) or @:=@ (a value

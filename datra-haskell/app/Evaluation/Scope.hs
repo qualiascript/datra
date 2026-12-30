@@ -23,6 +23,8 @@ module Evaluation.Scope
   , declarationIsCanonicalValue
   , scopedDeclarationHasNoCaptures
   , contextualTargetName
+  , contextualTargetNonEmpty
+  , reserveDeclarationOccurrence
   , reserveDeclarationOccurrences
   , syntheticDeclarationOccurrence
   , scopedDeclarationGroupForValue
@@ -41,6 +43,7 @@ module Evaluation.Scope
   , evaluatedDeclarationBinding
   , evaluatedRuleHookBinding
   , capturePlaceholderBinding
+  , binderPlaceholderBinding
   , isCapturePlaceholderDeclaration
   , provisionalScopedDeclaration
   , bindBinderName
@@ -75,8 +78,12 @@ import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole
   , contextualPrivateName
-  , contextualSurfaceDeclaration
+  , contextualSurfaceIdentifier
   , contextualSurfaceName
+  )
+import DatraLanguage.ContextualRole
+  ( contextualPrivateNonEmpty
+  , contextualSurfaceNonEmpty
   )
 import DatraLanguage.DependentDeclaration
   ( BlockAdmission (AdmittedBlockEntry)
@@ -88,7 +95,7 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.Identifier (isPrivateIdentifier)
 import DatraLanguage.Scoping (isLiteralBranch)
-import DatraLanguage.SlotIndex (advanceSlot, atSlot, nextSlot, zeroSlot)
+import DatraLanguage.SlotIndex (atSlot, nextSlot, zeroSlot)
 import Data.List (find)
 import DatraTypes
 import DatraTypes.Scope
@@ -236,9 +243,10 @@ scopedDependentDeclarationHead scoped = case scopedDeclarationBinding scoped of
   BoundParameterBinding writtenHead _ _ -> writtenHead
   BoundSyntaxBinding writtenHead _ _ _ -> writtenHead
   ContextualDeclarationBinding role ContextualSurface _ ->
-    Just (dependentDeclarationHead (contextualSurfaceDeclaration role))
+    Just (literalIdentifierExpression (contextualSurfaceIdentifier role))
   ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
-  CapturePlaceholderBinding headExpr -> Just headExpr
+  CapturePlaceholderBinding (SyntacticCapturePlaceholder headExpr) -> Just headExpr
+  CapturePlaceholderBinding (BinderCapturePlaceholder _) -> Nothing
 
 -- | Source-backed declaration payload @(maybeProtectionAnnotation, impl)@
 -- for bindings evaluated from source syntax rather than pre-evaluated values.
@@ -249,9 +257,7 @@ scopedDependentDeclarationSource scoped = case scopedDeclarationBinding scoped o
   SourceDeclarationBinding entry ->
     foldBlockEntry (\_ mods impl -> Just (protectionAnnotation (declProtection mods), impl)) entry
   BoundSyntaxBinding _ _ _ impl -> Just (Nothing, impl)
-  ContextualDeclarationBinding role ContextualSurface _ ->
-    (Nothing,) <$> dependentDeclarationValue (contextualSurfaceDeclaration role)
-  ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
+  ContextualDeclarationBinding {} -> Nothing
   EvaluatedDeclarationBinding {} -> Nothing
   BoundParameterBinding {} -> Nothing
   CapturePlaceholderBinding {} -> Nothing
@@ -267,10 +273,7 @@ scopedDependentDeclarationEntry scoped = case scopedDeclarationBinding scoped of
   BoundSyntaxBinding writtenHead binder _ impl ->
     let headExpr = maybe (binderHead binder) id writtenHead
     in Just (valueBlockEntry headExpr impl)
-  ContextualDeclarationBinding role ContextualSurface _ ->
-    let surface = contextualSurfaceDeclaration role
-    in valueBlockEntry (dependentDeclarationHead surface) <$> dependentDeclarationValue surface
-  ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
+  ContextualDeclarationBinding {} -> Nothing
   EvaluatedDeclarationBinding {} -> Nothing
   BoundParameterBinding {} -> Nothing
   CapturePlaceholderBinding {} -> Nothing
@@ -294,9 +297,11 @@ scopedIdentifierBranches scoped = case scopedDeclarationBinding scoped of
   BoundSyntaxBinding Nothing binder _ _ ->
     [TemplateLiteral (Strings.nonEmptyLangRepresentative (binderNameLanguage binder)) :| []]
   ContextualDeclarationBinding role target _ ->
-    maybe [] (\ne -> [TemplateLiteral ne :| []])
-      (Strings.nonEmptyFromText (contextualTargetName role target))
-  CapturePlaceholderBinding headExpr -> identifierExpressionBranches headExpr
+    [TemplateLiteral (contextualTargetNonEmpty role target) :| []]
+  CapturePlaceholderBinding (SyntacticCapturePlaceholder headExpr) ->
+    identifierExpressionBranches headExpr
+  CapturePlaceholderBinding (BinderCapturePlaceholder binder) ->
+    [TemplateLiteral (Strings.nonEmptyLangRepresentative (binderNameLanguage binder)) :| []]
 
 scopedDependentDeclarationEvaluatedImplementation
   :: ScopedDependentDeclaration
@@ -329,6 +334,10 @@ declarationIsCanonicalValue scoped
       CapturePlaceholderBinding {} -> False
       BoundSyntaxBinding {} -> False
 
+contextualTargetNonEmpty :: ContextualRole -> ContextualTarget -> Strings.NonEmptyDatraString
+contextualTargetNonEmpty role ContextualSurface = contextualSurfaceNonEmpty role
+contextualTargetNonEmpty role ContextualPrivate = contextualPrivateNonEmpty role
+
 contextualTargetName :: ContextualRole -> ContextualTarget -> String
 contextualTargetName role ContextualSurface = contextualSurfaceName role
 contextualTargetName role ContextualPrivate = contextualPrivateName role
@@ -341,16 +350,20 @@ scopedDeclarationHasNoCaptures scoped =
     [] -> False
     branches -> all isLiteralBranch branches
 
-reserveDeclarationOccurrences :: [a] -> Scope -> (Scope, [(DeclarationOccurrence, a)])
-reserveDeclarationOccurrences items scope =
-  ( scope { scopeNextDeclarationSlot = advanceSlot (length items) first }
-  , [ (DeclarationOccurrence owner slot, item)
-    | (slot, item) <- zip [first ..] items
-    ]
+reserveDeclarationOccurrence :: Scope -> (DeclarationOccurrence, Scope)
+reserveDeclarationOccurrence scope =
+  ( DeclarationOccurrence (scopeActivationLabel (scopeActivation scope)) first
+  , scope { scopeNextDeclarationSlot = nextSlot first }
   )
   where
-    owner = scopeActivationLabel (scopeActivation scope)
     first = scopeNextDeclarationSlot scope
+
+reserveDeclarationOccurrences :: [a] -> Scope -> (Scope, [(DeclarationOccurrence, a)])
+reserveDeclarationOccurrences [] scope = (scope, [])
+reserveDeclarationOccurrences (item : rest) scope =
+  let (occ, nextScope) = reserveDeclarationOccurrence scope
+      (finalScope, restAllocated) = reserveDeclarationOccurrences rest nextScope
+  in (finalScope, (occ, item) : restAllocated)
 
 syntheticDeclarationOccurrence :: EvaluationIdentity -> DeclarationOccurrence
 syntheticDeclarationOccurrence identity =
@@ -485,9 +498,10 @@ declarationStaticNameLang :: ScopedDependentDeclaration -> Maybe Strings.StringL
 declarationStaticNameLang scoped = case scopedDeclarationBinding scoped of
   BoundParameterBinding _ binder _ -> Just (Strings.nonEmptyLangToLang (binderNameLanguage binder))
   BoundSyntaxBinding _ binder _ _ -> Just (Strings.nonEmptyLangToLang (binderNameLanguage binder))
+  CapturePlaceholderBinding (BinderCapturePlaceholder binder) ->
+    Just (Strings.nonEmptyLangToLang (binderNameLanguage binder))
   ContextualDeclarationBinding role target _ ->
-    Just (maybe Strings.langEmpty Strings.langLiteral
-      (Strings.nonEmptyFromText (contextualTargetName role target)))
+    Just (Strings.langLiteral (contextualTargetNonEmpty role target))
   _ -> Nothing
 
 declarationGroupSkeletonLang :: DeclarationGroup -> Strings.StringLang
@@ -513,11 +527,14 @@ declarationAcceptsName candidate scoped = case scopedDeclarationBinding scoped o
   BoundSyntaxBinding _ binder _ _ ->
     decisionProved (Strings.nonEmptyLangMember (binderNameLanguage binder) candidate)
   ContextualDeclarationBinding role target _ ->
-    Strings.nonEmptyStringToText candidate == contextualTargetName role target
+    candidate == contextualTargetNonEmpty role target
   SourceDeclarationBinding entry ->
     foldBlockEntry (\headExpr _ _ -> identifierHeadAcceptsName candidate headExpr) entry
   EvaluatedDeclarationBinding headExpr _ _ -> identifierHeadAcceptsName candidate headExpr
-  CapturePlaceholderBinding headExpr -> identifierHeadAcceptsName candidate headExpr
+  CapturePlaceholderBinding (SyntacticCapturePlaceholder headExpr) ->
+    identifierHeadAcceptsName candidate headExpr
+  CapturePlaceholderBinding (BinderCapturePlaceholder binder) ->
+    decisionProved (Strings.nonEmptyLangMember (binderNameLanguage binder) candidate)
 
 -- | Single visibility rule across direct lookup, @~@ lookup, syntax capture,
 -- and canonical presentation: local layers expose all names (including local
@@ -568,7 +585,10 @@ evaluatedRuleHookBinding headExpr hook =
     (NativeDependentDeclarationHook hook)
 
 capturePlaceholderBinding :: Expression -> DependentDeclarationBinding
-capturePlaceholderBinding = CapturePlaceholderBinding
+capturePlaceholderBinding = CapturePlaceholderBinding . SyntacticCapturePlaceholder
+
+binderPlaceholderBinding :: BinderName -> DependentDeclarationBinding
+binderPlaceholderBinding = CapturePlaceholderBinding . BinderCapturePlaceholder
 
 isCapturePlaceholderDeclaration :: ScopedDependentDeclaration -> Bool
 isCapturePlaceholderDeclaration scoped = case scopedDeclarationBinding scoped of

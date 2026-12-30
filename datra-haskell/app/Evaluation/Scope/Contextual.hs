@@ -4,7 +4,7 @@ module Evaluation.Scope.Contextual
   ( extendContextualScope
   , extendContextualProviderScope
   , extendContextualScopeWithDeclarations
-  , extendContextualScopeWithOccurrence
+  , extendAbstractContextualScope
   , extendConstantContextualScope
   , isolateContextualScope
   , contextualEntryProviderAt
@@ -14,8 +14,8 @@ module Evaluation.Scope.Contextual
   , evaluateContextualBinding
   ) where
 
-import Data.List (find)
 import Data.Bifunctor (first)
+import Data.List (find)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe, mapMaybe)
@@ -24,15 +24,17 @@ import DatraLanguage.SlotIndex (atSlot, listSlotAt)
 import DatraTypes
 import DatraTypes.Scope
 import DatraTypes.Scope.Internal
-  ( DependentDeclarationBinding (ContextualDeclarationBinding)
-  , ScopedDependentDeclaration (scopedDeclarationBinding)
+  ( ContextualEntry (..)
+  , ContextualPayload (..)
+  , DeclarationGroup (UncheckedDeclarations)
+  , DependentDeclarationBinding (ContextualDeclarationBinding)
+  , ScopedDependentDeclaration (ScopedDependentDeclaration, scopedDeclarationBinding)
   )
 import Evaluation.Scope
-  ( extendDependentDeclarationsWithMembers
-  , isolateLocalBindings
-  , scopeEvaluationIdentity
+  ( isolateLocalBindings
+  , pushLocalDeclarationGroup
+  , reserveDeclarationOccurrence
   , scopeLocalDeclarationMembers
-  , syntheticDeclarationOccurrence
   )
 
 -- | Drop ambient user declarations while retaining the latest contextual
@@ -48,24 +50,23 @@ isolateContextualScope = isolateLocalBindings keepLatest
 
 extendContextualEntryWithDeclarations
   :: ContextualRole
-  -> Either InterpretingError InterpretedValue
+  -> ContextualPayload
   -> Maybe DeclarationGroup
   -> Scope
   -> (Scope, DeclarationOccurrence, [ScopedDependentDeclaration])
-extendContextualEntryWithDeclarations role value mProvider parent =
+extendContextualEntryWithDeclarations role payload mProvider parent =
   let prevChain = findContextualChain role parent
-      (scope, decls) = extendDependentDeclarationsWithMembers
-        [ ContextualDeclarationBinding role ContextualPrivate chain
-        , ContextualDeclarationBinding role ContextualSurface chain
-        ]
-        parent
-      entryOcc = case decls of
-        [_, surfaceDecl] -> scopedDeclarationOccurrence surfaceDecl
-        firstDecl : _ -> scopedDeclarationOccurrence firstDecl
-        [] -> syntheticDeclarationOccurrence (scopeEvaluationIdentity scope)
-      entry = ContextualEntry entryOcc value mProvider
+      (privateOcc, allocated1) = reserveDeclarationOccurrence parent
+      (surfaceOcc, allocated) = reserveDeclarationOccurrence allocated1
+      entry = ContextualEntry surfaceOcc payload mProvider
       chain = entry :| maybe [] NonEmpty.toList prevChain
-  in (scope, entryOcc, decls)
+      privateDecl = ScopedDependentDeclaration privateOcc scope
+        (ContextualDeclarationBinding role ContextualPrivate chain)
+      surfaceDecl = ScopedDependentDeclaration surfaceOcc scope
+        (ContextualDeclarationBinding role ContextualSurface chain)
+      decls = [privateDecl, surfaceDecl]
+      scope = pushLocalDeclarationGroup (UncheckedDeclarations decls) allocated
+  in (scope, surfaceOcc, decls)
 
 extendContextualScopeWithDeclarations
   :: ContextualRole
@@ -73,16 +74,19 @@ extendContextualScopeWithDeclarations
   -> Scope
   -> (Scope, [ScopedDependentDeclaration])
 extendContextualScopeWithDeclarations role value parent =
-  let (scope, _, decls) = extendContextualEntryWithDeclarations role value Nothing parent
+  let (scope, _, decls) = extendContextualEntryWithDeclarations
+        role (ContextualRuntimeValue value) Nothing parent
   in (scope, decls)
 
-extendContextualScopeWithOccurrence
+-- | Push a static-analysis contextual placeholder frame (no runtime value)
+-- and return its allocated 'DeclarationOccurrence'.
+extendAbstractContextualScope
   :: ContextualRole
-  -> Either InterpretingError InterpretedValue
   -> Scope
   -> (Scope, DeclarationOccurrence)
-extendContextualScopeWithOccurrence role value parent =
-  let (scope, occ, _) = extendContextualEntryWithDeclarations role value Nothing parent
+extendAbstractContextualScope role parent =
+  let (scope, occ, _) = extendContextualEntryWithDeclarations
+        role ContextualAbstractFrame Nothing parent
   in (scope, occ)
 
 extendContextualProviderScope
@@ -92,7 +96,8 @@ extendContextualProviderScope
   -> Scope
   -> Scope
 extendContextualProviderScope role value group parent =
-  let (scope, _, _) = extendContextualEntryWithDeclarations role value (Just group) parent
+  let (scope, _, _) = extendContextualEntryWithDeclarations
+        role (ContextualRuntimeValue value) (Just group) parent
   in scope
 
 extendContextualScope
@@ -121,7 +126,7 @@ contextualEntryAt role depth scope = do
   atSlot depth (NonEmpty.toList chain)
 
 -- | Inspect static 'DeclarationGroup' provider metadata for a contextual slot
--- without forcing its lazy 'contextualEntryValue' thunk.
+-- without forcing its lazy runtime value thunk.
 contextualEntryProviderAt
   :: ContextualRole
   -> ContextualDepth
@@ -131,7 +136,7 @@ contextualEntryProviderAt role depth scope =
   contextualEntryAt role depth scope >>= contextualEntryProvider
 
 -- | Inspect the 'DeclarationOccurrence' of a contextual frame at @depth@
--- without forcing its lazy value thunk.
+-- without forcing its lazy runtime value thunk.
 contextualEntryOccurrenceAt
   :: ContextualRole
   -> ContextualDepth
@@ -156,12 +161,16 @@ findContextualChain role scope = listToMaybe
   , r == role
   ]
 
+evaluateContextualPayload :: ContextualPayload -> Either InterpretingError InterpretedValue
+evaluateContextualPayload (ContextualRuntimeValue value) = value
+evaluateContextualPayload ContextualAbstractFrame = Left OperationHasNoEffect
+
 evaluateContextualBinding
   :: ContextualTarget
   -> ContextualChain
   -> Either InterpretingError InterpretedValue
 evaluateContextualBinding ContextualSurface chain =
-  contextualEntryValue (NonEmpty.head chain)
+  evaluateContextualPayload (contextualEntryPayload (NonEmpty.head chain))
 evaluateContextualBinding ContextualPrivate chain = Right (contextualFunction chain)
 
 -- | Materialize a contextual accessor (@_this@/@_it@) directly from its
@@ -183,5 +192,7 @@ contextualFunction chain =
     invoke _ _ prepared = do
       depth <- requireFiniteInteger (functionPreparedArgument prepared)
       case listSlotAt depth (NonEmpty.toList chain) of
-        Just entry -> (\v -> EvaluatedFunctionInvocation v Nothing) <$> contextualEntryValue entry
+        Just entry ->
+          (\v -> EvaluatedFunctionInvocation v Nothing)
+            <$> evaluateContextualPayload (contextualEntryPayload entry)
         Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)

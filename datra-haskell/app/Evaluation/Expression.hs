@@ -183,10 +183,10 @@ evalExpressionM expressionValue = do
           then Just (scopedDeclarationOccurrence declaration)
           else Nothing
       constructFunction fnIdentity sigPair prepared block = do
-        closureCtx <- captureClosureContext
+        staticCtx <- captureStaticScopeContext
         withEvalIdentity fnIdentity $
           createFunctionWithEvaluatedTypes
-            closureCtx
+            staticCtx
             declarationSelf
             sigPair
             prepared
@@ -301,9 +301,8 @@ evalExpressionM expressionValue = do
     GreaterThanOrEqual left right ->
       binaryComparison (/= LT) left right
     Coalization operand -> unary (Right . coalizeValue) operand
-    Fun operand -> do
-      selectMember <- captureSelectMember
-      case recursiveCollection (selectUnprotectedDeclaration selectMember) scope operand of
+    Fun operand ->
+      case recursiveCollection operand of
         Just collection -> do
           let element = recursiveCollectionElement collection
           elementType <- interpret element

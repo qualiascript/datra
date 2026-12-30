@@ -223,8 +223,10 @@ module Evaluation.Value
   , Scope (..)
   , ScopeHandoff (..)
   , ContextualTarget (..)
+  , ContextualPayload (..)
   , ContextualEntry (..)
   , ContextualChain
+  , CapturePlaceholder (..)
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
@@ -1753,18 +1755,31 @@ data ContextualTarget
   | ContextualSurface
   deriving (Eq, Ord, Enum, Bounded, Show)
 
+-- | Payload of a contextual frame: either a lazy runtime value thunk or a
+-- static-analysis placeholder frame (used by dependency and inverse analysis
+-- without forging runtime error values).
+data ContextualPayload
+  = ContextualRuntimeValue (Either InterpretingError InterpretedValue)
+  | ContextualAbstractFrame
+
 -- | One frame in a contextual chain, carrying its own 'DeclarationOccurrence'
 -- (shared by both the surface alias @this@/@it@ and depth-0 of @_this@/@_it@),
--- lazy value thunk, and optional static 'DeclarationGroup' provider metadata
+-- its payload, and optional static 'DeclarationGroup' provider metadata
 -- (populated for block @this@, @Nothing@ for value/@Fun@ contextuals).
 data ContextualEntry = ContextualEntry
   { contextualEntryOccurrence :: DeclarationOccurrence
-  , contextualEntryValue :: Either InterpretingError InterpretedValue
+  , contextualEntryPayload :: ContextualPayload
   , contextualEntryProvider :: !(Maybe DeclarationGroup)
   }
 
 -- | Non-empty enclosing chain of contextual entries (head = depth 0).
 type ContextualChain = NonEmpty ContextualEntry
+
+-- | Static capture placeholder: either raw AST syntax (during syntax
+-- rewriting) or an evaluated 'BinderName' (during inverse/dependency analysis).
+data CapturePlaceholder
+  = SyntacticCapturePlaceholder !Expression
+  | BinderCapturePlaceholder !BinderName
 
 -- | Normalized runtime binding carried by a scoped declaration.
 -- Eliminates raw modifier lists, value-less block bindings, non-@def@ type
@@ -1778,7 +1793,7 @@ data DependentDeclarationBinding
   | BoundParameterBinding !(Maybe Expression) !BinderName !InterpretedValue
   | BoundSyntaxBinding !(Maybe Expression) !BinderName !Scope !Expression
   | ContextualDeclarationBinding !ContextualRole !ContextualTarget !ContextualChain
-  | CapturePlaceholderBinding !Expression
+  | CapturePlaceholderBinding !CapturePlaceholder
 
 data DeclarationOccurrenceTag
 

@@ -1,19 +1,8 @@
 -- | Pure structural closure collection over expressions and expression blocks.
 -- Captures are executable Datra declarations, not snapshots of an ambient scope.
 module Evaluation.Closure
-  ( ClosureContext (..)
-  , BlockClosureTarget (..)
+  ( BlockClosureTarget (..)
   , FunctionClosureTarget (..)
-  , LocalBindings (..)
-  , ContextualDepths
-  , emptyContextualDepths
-  , contextualDepth
-  , pushContextualDepth
-  , headBindings
-  , blockEntryBindings
-  , declarationBindings
-  , isStaticLocalName
-  , hasDynamicLocalShadow
   , closeExpressionBlockWith
   , closeExpressionBlockWithRoles
   , closeFunctionBlock
@@ -22,9 +11,6 @@ module Evaluation.Closure
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Reader (ReaderT, asks, local, runReaderT)
 import Control.Monad.Trans.State.Strict (StateT, gets, modify', runStateT, state)
-import Data.List (find)
-import Data.List.NonEmpty (NonEmpty (..))
-import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
@@ -33,58 +19,38 @@ import Data.Set qualified as Set
 import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration
   ( ContextualAccessArgument (..)
-  , ContextualDepth
   , ContextualRole (ContextualIt, ContextualThis)
   , contextualAccessRole
-  , contextualRoleForIdentifier
-  , contextualSurfaceRoleForIdentifier
   )
 import DatraLanguage.Scoping
-  ( ChildScope (..)
-  , nonStaticIdentifierBranches
-  , staticIdentifierNames
+  ( ChildScope (childScopeOpensProvider)
   , traverseScopedBlockEntry
   , traverseScopedDeclaration
   , traverseScopedExpressionChildren
   )
-import DatraLanguage.SlotIndex
-  ( advanceSlot
-  , nextSlot
-  , zeroSlot
-  , zipExact
-  )
+import DatraLanguage.SlotIndex (advanceSlot, zeroSlot)
 import DatraTypes
   ( BlockScopes
-  , Decision (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedExpressionBlockClosure
   , EvaluationIdentity
   , FunctionBodyIdentity
   , InterpretingError
   , NonEmptyStringLang
-  , PreparedDependentDeclaration
   , blockDeclarationsScope
   , blockResultScope
-  , isBlockCaptureTarget
   , makeClosedBlockBody
   , makeExpressionBlock
   , makeExpressionBlockClosure
-  , preparedDeclarationCaptures
-  , preparedDependentSlotTarget
   )
 import DatraTypes.Scope
   ( BlockEntry
-  , ContextualEntry (contextualEntryProvider)
-  , ContextualTarget (ContextualSurface)
-  , DeclarationGroup
   , DeclarationOccurrence
   , OpenedDeclarationProvider (..)
   , Scope
   , ScopedDependentDeclaration
   , ScopedDependentDeclarationBranch
   , blockEntryIsBlockWide
-  , declarationGroupEntries
-  , foldBlockEntry
   , scopedDeclarationOccurrence
   , scopedDependentDeclarationBranchDeclaration
   )
@@ -92,32 +58,37 @@ import DatraTypes.Scope.Internal
   ( DependentDeclarationBinding (..)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
-import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
-  ( declarationAcceptsName
-  , declarationBranchSkeletonLang
-  , openedDeclarationProviderAt
+  ( openedDeclarationProviderAt
   , resolveDeclarationBranchInGroup
   , resolveStaticDeclarationBranch
-  , scopedDeclarationGroupForValue
   , scopedDependentDeclarationEntry
-  , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationScope
   )
-import Evaluation.Scope.Contextual (contextualEntryProviderAt)
-
--- | Concrete runtime capabilities supplied once from 'EvalM'. Closure
--- collection never evaluates arbitrary expressions or forces contextual value
--- thunks.
-data ClosureContext = ClosureContext
-  { closureSelectLexical
-      :: Scope
-      -> SimpleIdentifierString
-      -> Either InterpretingError (Maybe ScopedDependentDeclaration)
-  , closurePrepareBranch
-      :: ScopedDependentDeclarationBranch
-      -> Either InterpretingError PreparedDependentDeclaration
-  }
+import Evaluation.Scope.Static
+  ( BlockItem (..)
+  , CaptureScoping (..)
+  , LocalBindings
+  , LocalIdentResolution (..)
+  , LocalScopeState
+  , StaticScopeContext (staticSelectLexical)
+  , blockEntryBindings
+  , blockItemBindings
+  , blockItemIsBlockWide
+  , classifyBranchCaptures
+  , classifyLocalIdent
+  , emptyLocalScopeState
+  , enterChildLocalScope
+  , fromBlockItem
+  , isLocalDeclHead
+  , localContextualDepth
+  , pushLocalBindings
+  , pushLocalContextual
+  , pushLocalStaticNames
+  , resolveStaticCallerProvider
+  , toBlockItem
+  , traverseScopedSequence
+  )
 
 data BlockClosureTarget = BlockClosureTarget
   { blockClosureScopes :: !(BlockScopes Scope)
@@ -134,25 +105,6 @@ data FunctionClosureTarget = FunctionClosureTarget
   , functionClosureDomain :: Expression
   , functionClosureCodomain :: Expression
   }
-
-data CaptureScoping
-  = ExpressionCapture
-  | BlockCapture
-
-data ContextualDepths = ContextualDepths !ContextualDepth !ContextualDepth
-
-emptyContextualDepths :: ContextualDepths
-emptyContextualDepths = ContextualDepths zeroSlot zeroSlot
-
-contextualDepth :: ContextualRole -> ContextualDepths -> ContextualDepth
-contextualDepth ContextualThis (ContextualDepths thisDepth _) = thisDepth
-contextualDepth ContextualIt (ContextualDepths _ itDepth) = itDepth
-
-pushContextualDepth :: ContextualRole -> ContextualDepths -> ContextualDepths
-pushContextualDepth ContextualThis (ContextualDepths thisDepth itDepth) =
-  ContextualDepths (nextSlot thisDepth) itDepth
-pushContextualDepth ContextualIt (ContextualDepths thisDepth itDepth) =
-  ContextualDepths thisDepth (nextSlot itDepth)
 
 -- | Insertion-ordered unique map keyed by @k@ with O(log n) lookup,
 -- insertion, and in-place update, O(1) size, and O(n) first-seen traversal.
@@ -191,63 +143,19 @@ orderedTableValues :: Ord k => OrderedTable k v -> [v]
 orderedTableValues table =
   mapMaybe (`Map.lookup` orderedTableEntries table) (reverse (orderedTableOrderRev table))
 
--- | Locally introduced bindings within a block/child scope: exact static
--- names, non-static template/dynamic heads that could shadow outer names, and
--- normalized written heads for distinguishing local vs. ambient branch apps.
-data LocalBindings = LocalBindings
-  { localStaticNames :: ![NonEmptyStringLang]
-  , localDynamicHeads :: ![NonEmpty (StringTemplateInterpolation Expression)]
-  , localDeclHeads :: !(Set Expression)
-  }
-
-instance Semigroup LocalBindings where
-  LocalBindings s1 d1 h1 <> LocalBindings s2 d2 h2 =
-    LocalBindings (s1 <> s2) (d1 <> d2) (Set.union h1 h2)
-
-instance Monoid LocalBindings where
-  mempty = LocalBindings [] [] Set.empty
-
-staticBoundNames :: [SimpleIdentifierString] -> [NonEmptyStringLang]
-staticBoundNames = map (Strings.nonEmptyLangLiteral . simpleIdentifierNonEmpty)
-
-headBindings :: Expression -> LocalBindings
-headBindings headExpr = LocalBindings
-  { localStaticNames = staticBoundNames (staticIdentifierNames headExpr)
-  , localDynamicHeads = nonStaticIdentifierBranches headExpr
-  , localDeclHeads = Set.singleton (normalizeExpression headExpr)
-  }
-
-blockEntryBindings :: BlockEntry Expression -> LocalBindings
-blockEntryBindings = foldBlockEntry (\headExpr _ _ -> headBindings headExpr)
-
-declarationBindings :: DependentDeclaration Expression -> LocalBindings
-declarationBindings = headBindings . dependentDeclarationHead
-
-isStaticLocalName :: SimpleIdentifierString -> LocalBindings -> Bool
-isStaticLocalName (SimpleIdentifierString ne) bindings =
-  any (\lang -> Strings.nonEmptyLangMember lang ne == DecisionProved ())
-    (localStaticNames bindings)
-
-hasDynamicLocalShadow :: SimpleIdentifierString -> LocalBindings -> Bool
-hasDynamicLocalShadow (SimpleIdentifierString ne) bindings =
-  any (\branch -> Strings.langMember (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just ne) /= DecisionRefuted)
-    (localDynamicHeads bindings)
-
 data ClosureEnv = ClosureEnv
-  { envContext :: !ClosureContext
+  { envContext :: !StaticScopeContext
   , envScope :: !Scope
   , envActive :: !(Set DeclarationOccurrence)
-  , envLocal :: !LocalBindings
-  , envContextualDepths :: !ContextualDepths
+  , envLocal :: !LocalScopeState
   }
 
-initialClosureEnv :: ClosureContext -> Scope -> Set DeclarationOccurrence -> ClosureEnv
+initialClosureEnv :: StaticScopeContext -> Scope -> Set DeclarationOccurrence -> ClosureEnv
 initialClosureEnv ctx scope active = ClosureEnv
   { envContext = ctx
   , envScope = scope
   , envActive = active
-  , envLocal = mempty
-  , envContextualDepths = emptyContextualDepths
+  , envLocal = emptyLocalScopeState
   }
 
 data ClosureState = ClosureState
@@ -290,7 +198,7 @@ internOpenedProvider opened = stateM $ \st ->
         in (slot, st { closureOpenedProviders = insertOrderedTable key (slot, opened) table })
 
 closeFunctionBlock
-  :: ClosureContext
+  :: StaticScopeContext
   -> FunctionClosureTarget
   -> Either InterpretingError (Maybe (FunctionBodyIdentity, [ScopedDependentDeclaration]))
 closeFunctionBlock ctx target = do
@@ -326,7 +234,7 @@ closeFunctionBlock ctx target = do
       pure (closedDomain, closedCodomain, closedEntries, closedResult)
 
 closeExpressionBlockWith
-  :: ClosureContext
+  :: StaticScopeContext
   -> BlockClosureTarget
   -> Either InterpretingError (Maybe EvaluatedExpressionBlockClosure)
 closeExpressionBlockWith = closeExpressionBlockWithRoles []
@@ -335,7 +243,7 @@ closeExpressionBlockWith = closeExpressionBlockWithRoles []
 -- (e.g. @[ContextualIt]@ for open @it@-dependent declaration rules).
 closeExpressionBlockWithRoles
   :: [ContextualRole]
-  -> ClosureContext
+  -> StaticScopeContext
   -> BlockClosureTarget
   -> Either InterpretingError (Maybe EvaluatedExpressionBlockClosure)
 closeExpressionBlockWithRoles roles ctx target = do
@@ -369,38 +277,20 @@ closeBlock target = do
       withLocalBindings resultBound (closeExpr (blockClosureResult target))
   pure (closedEntries, closedResult)
 
-isLocalContextualSurface :: SimpleIdentifierString -> CloseM Bool
-isLocalContextualSurface ident = do
-  depths <- asks envContextualDepths
-  pure $ case contextualSurfaceRoleForIdentifier ident of
-    Just role -> contextualDepth role depths > zeroSlot
-    Nothing -> False
-
-isStaticLocalBound :: SimpleIdentifierString -> CloseM Bool
-isStaticLocalBound ident = asks (isStaticLocalName ident . envLocal)
-
 closeExpr :: Expression -> CloseM Expression
 closeExpr expression
   | Just (role, arg) <- contextualAccessRole expression = do
-      depths <- asks envContextualDepths
+      localState <- asks envLocal
       case arg of
-        ContextualZeroDepth | contextualDepth role depths > zeroSlot -> pure expression
+        ContextualZeroDepth | localContextualDepth role localState > zeroSlot -> pure expression
         _ -> markRequiresLiveScope >> pure expression
 closeExpr expression = case expression of
-  IdentifierReference ident
-    | Just _ <- contextualRoleForIdentifier ident ->
-        -- Bare @_this@ / @_it@ captures the entire enclosing contextual chain.
-        markRequiresLiveScope >> pure expression
-    | otherwise -> do
-        localContextual <- isLocalContextualSurface ident
-        if localContextual
-          then pure expression
-          else closeLexicalIdentifier ident >> pure expression
+  IdentifierReference ident -> closeIdentifier ident >> pure expression
   Lookup operand -> do
     closedOperand <- closeExpr operand
     case operand of
       StringTemplate body -> case staticStringTemplate body of
-        Just (Just lit) -> closeLexicalIdentifier (SimpleIdentifierString lit)
+        Just (Just lit) -> closeIdentifier (SimpleIdentifierString lit)
         Just Nothing -> pure ()
         Nothing -> markRequiresLiveScope
       _ -> markRequiresLiveScope
@@ -409,20 +299,19 @@ closeExpr expression = case expression of
     closeBranchApplication reference captures
   _ -> traverseScopedExpressionChildren closeScopedChild expression
 
-closeLexicalIdentifier :: SimpleIdentifierString -> CloseM ()
-closeLexicalIdentifier ident = do
-  locallyStatic <- isStaticLocalBound ident
-  if locallyStatic
-    then pure ()
-    else do
-      dynamicallyShadowed <- asks (hasDynamicLocalShadow ident . envLocal)
-      if dynamicallyShadowed
-        then markRequiresLiveScope
-        else do
-          ctx <- asks envContext
-          scope <- asks envScope
-          selected <- lift (lift (closureSelectLexical ctx scope ident))
-          maybe (pure ()) captureScopedDeclaration selected
+closeIdentifier :: SimpleIdentifierString -> CloseM ()
+closeIdentifier ident = do
+  localState <- asks envLocal
+  case classifyLocalIdent ident localState of
+    LocalPrivateContextual _ -> markRequiresLiveScope
+    LocalShadowedSurfaceContextual _ -> pure ()
+    LocalStaticShadow -> pure ()
+    LocalDynamicShadow -> markRequiresLiveScope
+    AmbientLexicalIdent -> do
+      ctx <- asks envContext
+      scope <- asks envScope
+      selected <- lift (lift (staticSelectLexical ctx scope ident))
+      maybe (pure ()) captureScopedDeclaration selected
 
 captureScopedDeclaration :: ScopedDependentDeclaration -> CloseM ()
 captureScopedDeclaration scoped = case scopedDeclarationBinding scoped of
@@ -463,19 +352,10 @@ closeBranchApplication reference captures = do
         DeclarationBranchApplication closedRef <$> traverse closeExpr captures
       Just branch -> do
         ctx <- asks envContext
-        case closurePrepareBranch ctx branch of
-          Right prepared
-            | Just pairs <- zipExact (preparedDeclarationCaptures prepared) captures -> do
-                let classified =
-                      [ ( if isBlockCaptureTarget (preparedDependentSlotTarget slot)
-                            then BlockCapture
-                            else ExpressionCapture
-                        , expr
-                        )
-                      | (slot, expr) <- pairs
-                      ]
-                DeclarationBranchApplication closedRef <$> closeBranchCaptures classified
-          _ -> do
+        case classifyBranchCaptures ctx branch captures of
+          Just classified ->
+            DeclarationBranchApplication closedRef <$> closeBranchCaptures classified
+          Nothing -> do
             markRequiresLiveScope
             DeclarationBranchApplication closedRef <$> traverse closeExpr captures
 
@@ -484,8 +364,8 @@ resolveAndCloseProvider
   -> CloseM (DeclarationBranchReference Expression, Maybe ScopedDependentDeclarationBranch)
 resolveAndCloseProvider reference = case declarationReferenceProvider reference of
   Nothing -> do
-    localHeads <- asks (localDeclHeads . envLocal)
-    if Set.member (normalizeExpression (declarationReferenceHead reference)) localHeads
+    localHead <- asks (isLocalDeclHead (declarationReferenceHead reference) . envLocal)
+    if localHead
       then pure (reference, Nothing)
       else do
         scope <- asks envScope
@@ -504,49 +384,14 @@ resolveAndCloseProvider reference = case declarationReferenceProvider reference 
       Nothing -> pure (reference, Nothing)
   Just (CallerProvider providerExpr) -> do
     closedProvider <- closeExpr providerExpr
-    mGroup <- resolveStaticCallerProvider providerExpr
+    ctx <- asks envContext
+    scope <- asks envScope
+    localState <- asks envLocal
     let closedRef = reference
           { declarationReferenceProvider = Just (CallerProvider closedProvider) }
-        mBranch = mGroup >>= resolveDeclarationBranchInGroup reference
+        mBranch = resolveStaticCallerProvider ctx scope localState providerExpr
+          >>= resolveDeclarationBranchInGroup reference
     pure (closedRef, mBranch)
-
--- | Purely static resolution of @CallerProvider@ expressions to their
--- 'DeclarationGroup' without ever evaluating expressions or forcing contextual
--- value thunks.
-resolveStaticCallerProvider :: Expression -> CloseM (Maybe DeclarationGroup)
-resolveStaticCallerProvider providerExpr
-  | Just (role, ContextualZeroDepth) <- contextualAccessRole providerExpr = do
-      depths <- asks envContextualDepths
-      if contextualDepth role depths > zeroSlot
-        then pure Nothing
-        else asks (contextualEntryProviderAt role zeroSlot . envScope)
-resolveStaticCallerProvider providerExpr = case providerExpr of
-  IdentifierReference ident -> do
-    localContextual <- isLocalContextualSurface ident
-    locallyStatic <- isStaticLocalBound ident
-    if localContextual || locallyStatic
-      then pure Nothing
-      else do
-        ctx <- asks envContext
-        scope <- asks envScope
-        case closureSelectLexical ctx scope ident of
-          Right (Just scoped) -> pure (staticDeclarationGroup scoped)
-          _ -> pure Nothing
-  ScopedExpression rootExpr (IdentifierReference (SimpleIdentifierString fieldNe)) -> do
-    mRootGroup <- resolveStaticCallerProvider rootExpr
-    pure $ do
-      group <- mRootGroup
-      (scoped, _) <- find (declarationAcceptsName fieldNe . fst) (declarationGroupEntries group)
-      staticDeclarationGroup scoped
-  _ -> pure Nothing
-
-staticDeclarationGroup :: ScopedDependentDeclaration -> Maybe DeclarationGroup
-staticDeclarationGroup scoped = case scopedDeclarationBinding scoped of
-  ContextualDeclarationBinding _ ContextualSurface chain ->
-    contextualEntryProvider (NonEmpty.head chain)
-  _ -> case scopedDependentDeclarationEvaluatedImplementation scoped of
-    Just (InterpretedDependentDeclarationValue val) -> scopedDeclarationGroupForValue val
-    _ -> Nothing
 
 -- | Isolated namespace children ('childScopeOpensProvider') drop all ambient
 -- lexical, contextual, and retained provider layers and remain intact.
@@ -557,54 +402,19 @@ closeScopedChild scope child
 
 withChildScope :: ChildScope -> CloseM a -> CloseM a
 withChildScope scope =
-  withLocalBindings (foldMap headBindings (childScopeBindingHeads scope))
-    . flip (foldr withContextual) (childScopeContextualRoles scope)
-
--- | Shared block-scoping closure traversal: items flagged as block-wide (@let@)
--- are visible across the whole sequence, while sequential items become visible
--- only to later items. Returns the closed items and all introduced bindings.
-closeScopedSequence
-  :: (item -> Bool)
-  -> (item -> LocalBindings)
-  -> (item -> CloseM item)
-  -> [item]
-  -> CloseM ([item], LocalBindings)
-closeScopedSequence isBlockWide boundOf closeItem items = step letBound items
-  where
-    letBound = foldMap boundOf (filter isBlockWide items)
-
-    step introduced [] = pure ([], introduced)
-    step introduced (item : rest) = do
-      closedItem <- withLocalBindings introduced (closeItem item)
-      let nextIntroduced
-            | isBlockWide item = introduced
-            | otherwise = boundOf item <> introduced
-      (closedRest, finalIntroduced) <- step nextIntroduced rest
-      pure (closedItem : closedRest, finalIntroduced)
+  local (\env -> env { envLocal = enterChildLocalScope scope (envLocal env) })
 
 closeBlockEntries
   :: [BlockEntry Expression]
   -> CloseM ([BlockEntry Expression], LocalBindings)
 closeBlockEntries =
-  closeScopedSequence
+  traverseScopedSequence
     blockEntryIsBlockWide
     blockEntryBindings
-    closeBlockEntry
+    (\introduced entry -> withLocalBindings introduced (closeBlockEntry entry))
 
 closeBlockEntry :: BlockEntry Expression -> CloseM (BlockEntry Expression)
 closeBlockEntry = traverseScopedBlockEntry closeScopedChild
-
-data BlockItem
-  = BlockDecl (DependentDeclaration Expression)
-  | BlockExpr Expression
-
-toBlockItem :: Expression -> BlockItem
-toBlockItem (DeclarationExpression decl) = BlockDecl decl
-toBlockItem expr = BlockExpr expr
-
-fromBlockItem :: BlockItem -> Expression
-fromBlockItem (BlockDecl decl) = DeclarationExpression decl
-fromBlockItem (BlockExpr expr) = expr
 
 -- | Close block items with @let@ declarations visible across the block and
 -- ordinary declarations visible to subsequent items.
@@ -612,12 +422,11 @@ closeBlockItems
   :: [BlockItem]
   -> CloseM ([BlockItem], LocalBindings)
 closeBlockItems =
-  closeScopedSequence isLetItem boundOf closeItem
+  traverseScopedSequence
+    blockItemIsBlockWide
+    blockItemBindings
+    (\introduced item -> withLocalBindings introduced (closeItem item))
   where
-    isLetItem (BlockDecl decl) = dependentDeclarationIsLet decl
-    isLetItem (BlockExpr _) = False
-    boundOf (BlockDecl decl) = declarationBindings decl
-    boundOf (BlockExpr _) = mempty
     closeItem (BlockDecl decl) = BlockDecl <$> closeDeclaration decl
     closeItem (BlockExpr expr) = BlockExpr <$> closeExpr expr
 
@@ -674,15 +483,15 @@ retainEvaluatedInput declaration = modifyState (\st -> st
 
 withLocalBindings :: LocalBindings -> CloseM a -> CloseM a
 withLocalBindings bindings =
-  local (\env -> env { envLocal = bindings <> envLocal env })
+  local (\env -> env { envLocal = pushLocalBindings bindings (envLocal env) })
 
 withStaticBound :: [NonEmptyStringLang] -> CloseM a -> CloseM a
-withStaticBound [] = id
-withStaticBound names = withLocalBindings (LocalBindings names [] Set.empty)
+withStaticBound names =
+  local (\env -> env { envLocal = pushLocalStaticNames names (envLocal env) })
 
 withScope :: Scope -> CloseM a -> CloseM a
 withScope scope = local (\env -> env { envScope = scope })
 
 withContextual :: ContextualRole -> CloseM a -> CloseM a
-withContextual role = local (\env -> env
-  { envContextualDepths = pushContextualDepth role (envContextualDepths env) })
+withContextual role =
+  local (\env -> env { envLocal = pushLocalContextual role (envLocal env) })

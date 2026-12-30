@@ -585,6 +585,7 @@ library datra-runtime
         Evaluation.Scope.Lookup
         Evaluation.Scope.Presentation
         Evaluation.Scope.Protection
+        Evaluation.Scope.Static
         LibraryFiles
         Parsing
         Parsing.Common

@@ -46,10 +46,10 @@ import DatraTypes.Scope
   , scopeActivation
   )
 import Evaluation.Closure
-  ( ClosureContext
-  , FunctionClosureTarget (..)
+  ( FunctionClosureTarget (..)
   , closeFunctionBlock
   )
+import Evaluation.Scope.Static (StaticScopeContext)
 import Evaluation.Expression.Block
   ( BlockFrameMode (..)
   , blockClosureTargetFor
@@ -131,13 +131,13 @@ evaluateFunctionType protection written signature attachBlock = do
     pure (makeFunctionSignatureValue actualInput actualOutput prepare written attachBlock)
 
 createFunctionWithEvaluatedTypes
-  :: ClosureContext
+  :: StaticScopeContext
   -> Maybe DeclarationOccurrence
   -> (Expression, Expression)
   -> PreparedFunctionSignature
   -> EvaluatedExpressionBlock
   -> EvalM InterpretedValue
-createFunctionWithEvaluatedTypes closureCtx declarationSelf
+createFunctionWithEvaluatedTypes staticCtx declarationSelf
     annotatedSignature signature evaluatedBlock = do
   identity <- askIdentity
   captured <- askScope
@@ -227,7 +227,7 @@ createFunctionWithEvaluatedTypes closureCtx declarationSelf
       -- Lazy closure collection: constructing a function does not force an
       -- eager AST walk or capture-schema demand until equality inspects the
       -- function's body identity or retained inputs.
-      (bodyIdentity, retainedInputs) = case closeFunctionBlock closureCtx FunctionClosureTarget
+      (bodyIdentity, retainedInputs) = case closeFunctionBlock staticCtx FunctionClosureTarget
           { functionClosureSignatureScope = captured
           , functionClosureBlock = blockClosureTargetFor resolved
           , functionClosureSelf = declarationSelf
@@ -292,7 +292,7 @@ createFunctionWithEvaluatedTypes closureCtx declarationSelf
   runInverse <- captureEval (\fn ->
     inEvalContext inverseStaticId bodyResultScope $
       deriveFunctionInverse
-        closureCtx (FunctionInsertionId fnId) generics inverseParameters input output
+        staticCtx (FunctionInsertionId fnId) generics inverseParameters input output
         bindings result
         (\arg -> fst <$> applyFunction inverseProbeId
           (scopeActivation captured) fn arg))
