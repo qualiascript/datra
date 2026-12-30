@@ -4,9 +4,12 @@ module Evaluation.Scope.Contextual
   ( extendContextualScope
   , extendContextualProviderScope
   , extendContextualScopeWithDeclarations
+  , extendContextualScopeWithOccurrence
   , extendConstantContextualScope
   , isolateContextualScope
   , contextualEntryProviderAt
+  , contextualEntryOccurrenceAt
+  , contextualChainOccurrences
   , contextualFunction
   , evaluateContextualBinding
   ) where
@@ -27,7 +30,9 @@ import DatraTypes.Scope.Internal
 import Evaluation.Scope
   ( extendDependentDeclarationsWithMembers
   , isolateLocalBindings
+  , scopeEvaluationIdentity
   , scopeLocalDeclarationMembers
+  , syntheticDeclarationOccurrence
   )
 
 -- | Drop ambient user declarations while retaining the latest contextual
@@ -43,25 +48,42 @@ isolateContextualScope = isolateLocalBindings keepLatest
 
 extendContextualEntryWithDeclarations
   :: ContextualRole
-  -> ContextualEntry
+  -> Either InterpretingError InterpretedValue
+  -> Maybe DeclarationGroup
   -> Scope
-  -> (Scope, [ScopedDependentDeclaration])
-extendContextualEntryWithDeclarations role entry parent =
+  -> (Scope, DeclarationOccurrence, [ScopedDependentDeclaration])
+extendContextualEntryWithDeclarations role value mProvider parent =
   let prevChain = findContextualChain role parent
+      (scope, decls) = extendDependentDeclarationsWithMembers
+        [ ContextualDeclarationBinding role ContextualPrivate chain
+        , ContextualDeclarationBinding role ContextualSurface chain
+        ]
+        parent
+      entryOcc = case decls of
+        [_, surfaceDecl] -> scopedDeclarationOccurrence surfaceDecl
+        firstDecl : _ -> scopedDeclarationOccurrence firstDecl
+        [] -> syntheticDeclarationOccurrence (scopeEvaluationIdentity scope)
+      entry = ContextualEntry entryOcc value mProvider
       chain = entry :| maybe [] NonEmpty.toList prevChain
-  in extendDependentDeclarationsWithMembers
-       [ ContextualDeclarationBinding role ContextualPrivate chain
-       , ContextualDeclarationBinding role ContextualSurface chain
-       ]
-       parent
+  in (scope, entryOcc, decls)
 
 extendContextualScopeWithDeclarations
   :: ContextualRole
   -> Either InterpretingError InterpretedValue
   -> Scope
   -> (Scope, [ScopedDependentDeclaration])
-extendContextualScopeWithDeclarations role value =
-  extendContextualEntryWithDeclarations role (ContextualEntry value Nothing)
+extendContextualScopeWithDeclarations role value parent =
+  let (scope, _, decls) = extendContextualEntryWithDeclarations role value Nothing parent
+  in (scope, decls)
+
+extendContextualScopeWithOccurrence
+  :: ContextualRole
+  -> Either InterpretingError InterpretedValue
+  -> Scope
+  -> (Scope, DeclarationOccurrence)
+extendContextualScopeWithOccurrence role value parent =
+  let (scope, occ, _) = extendContextualEntryWithDeclarations role value Nothing parent
+  in (scope, occ)
 
 extendContextualProviderScope
   :: ContextualRole
@@ -69,8 +91,9 @@ extendContextualProviderScope
   -> DeclarationGroup
   -> Scope
   -> Scope
-extendContextualProviderScope role value group =
-  fst . extendContextualEntryWithDeclarations role (ContextualEntry value (Just group))
+extendContextualProviderScope role value group parent =
+  let (scope, _, _) = extendContextualEntryWithDeclarations role value (Just group) parent
+  in scope
 
 extendContextualScope
   :: ContextualRole
@@ -88,6 +111,15 @@ extendConstantContextualScope
 extendConstantContextualScope role value =
   extendContextualScope role (Right value)
 
+contextualEntryAt
+  :: ContextualRole
+  -> ContextualDepth
+  -> Scope
+  -> Maybe ContextualEntry
+contextualEntryAt role depth scope = do
+  chain <- findContextualChain role scope
+  atSlot depth (NonEmpty.toList chain)
+
 -- | Inspect static 'DeclarationGroup' provider metadata for a contextual slot
 -- without forcing its lazy 'contextualEntryValue' thunk.
 contextualEntryProviderAt
@@ -95,10 +127,26 @@ contextualEntryProviderAt
   -> ContextualDepth
   -> Scope
   -> Maybe DeclarationGroup
-contextualEntryProviderAt role depth scope = do
-  chain <- findContextualChain role scope
-  entry <- atSlot depth (NonEmpty.toList chain)
-  contextualEntryProvider entry
+contextualEntryProviderAt role depth scope =
+  contextualEntryAt role depth scope >>= contextualEntryProvider
+
+-- | Inspect the 'DeclarationOccurrence' of a contextual frame at @depth@
+-- without forcing its lazy value thunk.
+contextualEntryOccurrenceAt
+  :: ContextualRole
+  -> ContextualDepth
+  -> Scope
+  -> Maybe DeclarationOccurrence
+contextualEntryOccurrenceAt role depth scope =
+  contextualEntryOccurrence <$> contextualEntryAt role depth scope
+
+-- | All 'DeclarationOccurrence's along @role@'s contextual chain in @scope@.
+contextualChainOccurrences
+  :: ContextualRole
+  -> Scope
+  -> [DeclarationOccurrence]
+contextualChainOccurrences role scope =
+  maybe [] (map contextualEntryOccurrence . NonEmpty.toList) (findContextualChain role scope)
 
 findContextualChain :: ContextualRole -> Scope -> Maybe ContextualChain
 findContextualChain role scope = listToMaybe

@@ -370,9 +370,10 @@ buildDeclarationCanonicalEvidence
   -> DeclarationNameEvidence
   -> EvalM DeclarationCanonicalEvidence
 buildDeclarationCanonicalEvidence scoped nameEvidence = do
+  closureCtx <- captureClosureContext
   evalDef <- captureEval (\(scope, expr) -> evaluateDeclarationDefinitionActive scoped scope expr)
   evalWitness <- captureEval (evaluateCanonicalWitnessPayload scoped)
-  liftEitherEval (prepareDeclarationCanonicalEvidence (\s e -> evalDef (s, e)) evalWitness scoped nameEvidence)
+  liftEitherEval (prepareDeclarationCanonicalEvidence closureCtx (\s e -> evalDef (s, e)) evalWitness scoped nameEvidence)
 
 attachDeclarationCanonicalEvidence
   :: ScopedDependentDeclaration

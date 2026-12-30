@@ -169,9 +169,9 @@ selectForwardedDeclarationSyntax select scope = forward
 
 -- | Select the lexical owner when access needs no outer @def@ protection checks.
 selectUnprotectedDeclaration
-  :: SelectMember -> Scope -> String -> Maybe ScopedDependentDeclaration
-selectUnprotectedDeclaration select scope name =
-  case selectLexicalMember select scope name of
+  :: SelectMember -> Scope -> SimpleIdentifierString -> Maybe ScopedDependentDeclaration
+selectUnprotectedDeclaration select scope (SimpleIdentifierString name) =
+  case selectLexicalMember select scope (Strings.nonEmptyStringToText name) of
     Right (Just member) | null (lexicalProtectedContracts member) ->
       lexicalDeclaration member
     _ -> Nothing

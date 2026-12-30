@@ -292,7 +292,7 @@ createFunctionWithEvaluatedTypes closureCtx declarationSelf
   runInverse <- captureEval (\fn ->
     inEvalContext inverseStaticId bodyResultScope $
       deriveFunctionInverse
-        (FunctionInsertionId fnId) generics inverseParameters input output
+        closureCtx (FunctionInsertionId fnId) generics inverseParameters input output
         bindings result
         (\arg -> fst <$> applyFunction inverseProbeId
           (scopeActivation captured) fn arg))

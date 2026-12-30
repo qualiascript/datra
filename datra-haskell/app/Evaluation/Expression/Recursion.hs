@@ -11,9 +11,10 @@ module Evaluation.Expression.Recursion
   ) where
 
 import Control.Monad (guard)
+import Data.Set qualified as Set
 import DatraLanguage.AST
   ( Expression (..)
-  , SimpleIdentifierString (..)
+  , SimpleIdentifierString
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (..)
@@ -22,8 +23,12 @@ import DatraLanguage.ContextualDeclaration
 import DatraOrdinal (naturalAtOrdinal)
 import DatraTypes
 import DatraTypes.Evaluation (Interpreter)
-import DatraTypes.Scope (Scope, ScopedDependentDeclaration, scopedDeclarationOccurrence)
-import DatraTypes.Strings qualified as Strings
+import DatraTypes.Scope
+  ( DeclarationOccurrence
+  , Scope
+  , ScopedDependentDeclaration
+  , scopedDeclarationOccurrence
+  )
 import Evaluation.Scope
   ( scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationImpl
@@ -39,7 +44,7 @@ data RecursiveCollection
   = RecursiveList Expression
   | RecursiveStream Expression
 
-type FindDeclaration = Scope -> String -> Maybe ScopedDependentDeclaration
+type FindDeclaration = Scope -> SimpleIdentifierString -> Maybe ScopedDependentDeclaration
 
 -- | A finite access into a productive recursive map only needs finitely many
 -- unfoldings. Both comma concatenation and semicolon sequencing delegate back
@@ -47,45 +52,51 @@ type FindDeclaration = Scope -> String -> Maybe ScopedDependentDeclaration
 lazyRecursivePrefix :: FindDeclaration -> Scope -> Expression -> Maybe (Scope, RecursivePrefix)
 lazyRecursivePrefix findDeclaration scope expression = case expression of
   Fun value -> (scope,) <$> recursivePrefixFor
-    (isContextualDeclarationReference findDeclaration ContextualThis scope) value
-  IdentifierReference (SimpleIdentifierString name) -> do
-    scoped <- findDeclaration scope (Strings.nonEmptyStringToText name)
+    (isRecursiveTarget findDeclaration (isContextualAccessOf ContextualThis) Nothing scope) value
+  IdentifierReference name -> do
+    scoped <- findDeclaration scope name
     -- A captured slot can affect the implementation and the tail it reaches.
     -- The ordinary evaluator prepares those slots before evaluating the body.
     guard (scopedDeclarationHasNoCaptures scoped)
     implementation <- scopedDependentDeclarationImpl scoped
     let captured = scopedDependentDeclarationScope scoped
-        isSelf (IdentifierReference (SimpleIdentifierString reference)) =
-          (scopedDeclarationOccurrence <$> findDeclaration captured (Strings.nonEmptyStringToText reference))
-            == Just (scopedDeclarationOccurrence scoped)
-        isSelf _ = False
+        selfOcc = Just (scopedDeclarationOccurrence scoped)
     prefix <- case implementation of
       Fun value -> recursivePrefixFor
-        (isContextualAccessOf ContextualThis) value
-      value -> recursivePrefixFor isSelf value
+        (isRecursiveTarget findDeclaration (isContextualAccessOf ContextualThis) selfOcc captured) value
+      value -> recursivePrefixFor
+        (isRecursiveTarget findDeclaration (const False) selfOcc captured) value
     pure (captured, prefix)
   _ -> Nothing
 
--- Contextual surface names are ordinary zero-capture declarations. Productive
--- recursion follows their implementations through the declaration environment
--- instead of recognizing a privileged source spelling.
-isContextualDeclarationReference
+-- | Follow zero-capture lexical aliases through @findDeclaration@ while
+-- tracking visited 'DeclarationOccurrence's in a 'Set' to guarantee
+-- termination on cyclic aliases.
+isRecursiveTarget
   :: FindDeclaration
-  -> ContextualRole
+  -> (Expression -> Bool)
+  -> Maybe DeclarationOccurrence
   -> Scope
   -> Expression
   -> Bool
-isContextualDeclarationReference findDeclaration role = go []
+isRecursiveTarget findDeclaration matchesDirect targetOccurrence = go Set.empty
   where
-    go visited scope expressionValue
-      | isContextualAccessOf role expressionValue = True
-      | IdentifierReference (SimpleIdentifierString name) <- expressionValue
-      , Just scoped <- findDeclaration scope (Strings.nonEmptyStringToText name)
-      , scopedDeclarationHasNoCaptures scoped
-      , let occurrence = scopedDeclarationOccurrence scoped
-      , occurrence `notElem` visited
-      , Just implementation <- scopedDependentDeclarationImpl scoped =
-          go (occurrence : visited) (scopedDependentDeclarationScope scoped) implementation
+    go visited scope expr
+      | matchesDirect expr = True
+      | IdentifierReference name <- expr
+      , Just scoped <- findDeclaration scope name
+      , scopedDeclarationHasNoCaptures scoped =
+          let occurrence = scopedDeclarationOccurrence scoped
+          in if Just occurrence == targetOccurrence
+               then True
+               else if Set.member occurrence visited
+                 then False
+                 else case scopedDependentDeclarationImpl scoped of
+                   Just implementation ->
+                     go (Set.insert occurrence visited)
+                       (scopedDependentDeclarationScope scoped)
+                       implementation
+                   Nothing -> False
       | otherwise = False
 
 recursivePrefixFor :: (Expression -> Bool) -> Expression -> Maybe RecursivePrefix
@@ -125,7 +136,7 @@ accessRepeatedPrefix interpret recursivePrefix insertion = do
     unfold copies value = case recursivePrefix of
       RecursiveConcatenation _ -> repeatValue value copies
       RecursiveAtlasSequence values ->
-        interpret (AtlasMap (repeatExpressions copies values))
+        interpret (AtlasMap (concat (replicate (fromIntegral copies) values)))
 
     repeatValue value copies = go copies value
       where
@@ -133,12 +144,6 @@ accessRepeatedPrefix interpret recursivePrefix insertion = do
           | remaining <= 1 = Right accumulated
           | otherwise =
               concatenateValues accumulated value >>= go (remaining - 1)
-
-    repeatExpressions copies values = go copies
-      where
-        go remaining
-          | remaining <= 0 = []
-          | otherwise = values <> go (remaining - 1)
 
 selectionMaximum :: InterpretedValue -> Either InterpretingError (Maybe Natural)
 selectionMaximum insertion = do
@@ -177,7 +182,7 @@ recursiveCollection findDeclaration scope expressionValue =
           (requiredStreamElement headExpression))
     _ -> Nothing
   where
-    isSelf = isContextualDeclarationReference findDeclaration ContextualThis scope
+    isSelf = isRecursiveTarget findDeclaration (isContextualAccessOf ContextualThis) Nothing scope
     requiredStreamElement headExpression =
       case headExpression of
         EitherType empty element
@@ -192,7 +197,5 @@ twoCellMapExpression expressionValue =
     _ -> Nothing
 
 isEmptyMapExpression :: Expression -> Bool
-isEmptyMapExpression expressionValue =
-  case expressionValue of
-    AtlasMap [] -> True
-    _ -> False
+isEmptyMapExpression (AtlasMap []) = True
+isEmptyMapExpression _ = False

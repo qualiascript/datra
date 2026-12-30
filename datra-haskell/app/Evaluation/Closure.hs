@@ -4,6 +4,16 @@ module Evaluation.Closure
   ( ClosureContext (..)
   , BlockClosureTarget (..)
   , FunctionClosureTarget (..)
+  , LocalBindings (..)
+  , ContextualDepths
+  , emptyContextualDepths
+  , contextualDepth
+  , pushContextualDepth
+  , headBindings
+  , blockEntryBindings
+  , declarationBindings
+  , isStaticLocalName
+  , hasDynamicLocalShadow
   , closeExpressionBlockWith
   , closeExpressionBlockWithRoles
   , closeFunctionBlock
@@ -213,6 +223,16 @@ blockEntryBindings = foldBlockEntry (\headExpr _ _ -> headBindings headExpr)
 declarationBindings :: DependentDeclaration Expression -> LocalBindings
 declarationBindings = headBindings . dependentDeclarationHead
 
+isStaticLocalName :: SimpleIdentifierString -> LocalBindings -> Bool
+isStaticLocalName (SimpleIdentifierString ne) bindings =
+  any (\lang -> Strings.nonEmptyLangMember lang ne == DecisionProved ())
+    (localStaticNames bindings)
+
+hasDynamicLocalShadow :: SimpleIdentifierString -> LocalBindings -> Bool
+hasDynamicLocalShadow (SimpleIdentifierString ne) bindings =
+  any (\branch -> Strings.langMember (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just ne) /= DecisionRefuted)
+    (localDynamicHeads bindings)
+
 data ClosureEnv = ClosureEnv
   { envContext :: !ClosureContext
   , envScope :: !Scope
@@ -357,9 +377,7 @@ isLocalContextualSurface ident = do
     Nothing -> False
 
 isStaticLocalBound :: SimpleIdentifierString -> CloseM Bool
-isStaticLocalBound (SimpleIdentifierString ne) = do
-  staticNames <- asks (localStaticNames . envLocal)
-  pure (any (\lang -> Strings.nonEmptyLangMember lang ne == DecisionProved ()) staticNames)
+isStaticLocalBound ident = asks (isStaticLocalName ident . envLocal)
 
 closeExpr :: Expression -> CloseM Expression
 closeExpr expression
@@ -392,14 +410,13 @@ closeExpr expression = case expression of
   _ -> traverseScopedExpressionChildren closeScopedChild expression
 
 closeLexicalIdentifier :: SimpleIdentifierString -> CloseM ()
-closeLexicalIdentifier ident@(SimpleIdentifierString ne) = do
+closeLexicalIdentifier ident = do
   locallyStatic <- isStaticLocalBound ident
   if locallyStatic
     then pure ()
     else do
-      dynamicHeads <- asks (localDynamicHeads . envLocal)
-      if any (\branch -> Strings.langMember (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just ne) /= DecisionRefuted)
-            dynamicHeads
+      dynamicallyShadowed <- asks (hasDynamicLocalShadow ident . envLocal)
+      if dynamicallyShadowed
         then markRequiresLiveScope
         else do
           ctx <- asks envContext
@@ -540,7 +557,7 @@ closeScopedChild scope child
 
 withChildScope :: ChildScope -> CloseM a -> CloseM a
 withChildScope scope =
-  withStaticBound (staticBoundNames (childScopeLexicalNames scope))
+  withLocalBindings (foldMap headBindings (childScopeBindingHeads scope))
     . flip (foldr withContextual) (childScopeContextualRoles scope)
 
 -- | Shared block-scoping closure traversal: items flagged as block-wide (@let@)

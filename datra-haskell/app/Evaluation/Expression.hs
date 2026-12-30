@@ -206,15 +206,6 @@ evalExpressionM expressionValue = do
         leftValue <- evaluateLeft left
         rightValue <- evaluateRight right
         liftEitherEval (runProtected2 protection leftValue rightValue operation)
-      checkedConcatenation rejection comparison left right = do
-        leftValue <- interpretFirst left
-        rightValue <- interpretSecond right
-        liftEitherEval $ runProtected2 protection leftValue rightValue $ \actualLeft actualRight -> do
-          result <- concatenateValues actualLeft actualRight
-          equivalent <-
-            equalValues result (comparison actualLeft actualRight)
-              >>= booleanCondition
-          if equivalent then Left rejection else Right result
       checkedUnary operation operand = do
         value <- interpret operand
         liftEitherEval (checkedProtectedUnary protection operation value)
@@ -381,26 +372,8 @@ evalExpressionM expressionValue = do
       selectMember <- captureSelectMember
       query <- interpret operand
       liftEitherEval (evaluateLookup selectMember scope query)
-    MapConcatenation left right
-      | AtlasMap [] <- right ->
-          case left of
-            -- The postfix comma in @A, B,@ delegates its diagnostic decision
-            -- to the enclosed binary concatenation.
-            MapConcatenation _ _ -> binary concatenateValues left right
-            _ -> checkedConcatenation
-              RedundantConcatenation
-              (\actualLeft _ -> actualLeft)
-              left
-              right
-      | otherwise -> checkedConcatenation
-          RedundantConcatenation
-          (\actualLeft actualRight ->
-            buildAtlasMapFromValues
-              makeAtlasMap
-              [left, right]
-              [actualLeft, actualRight])
-          left
-          right
+    MapConcatenation left right ->
+      binary (concatenateExpressionValues left right) left right
     Overload defaults supplied ->
       binary overloadValues defaults supplied
     SafeOverload defaults supplied ->

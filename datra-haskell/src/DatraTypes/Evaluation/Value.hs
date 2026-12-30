@@ -1753,12 +1753,13 @@ data ContextualTarget
   | ContextualSurface
   deriving (Eq, Ord, Enum, Bounded, Show)
 
--- | One frame in a contextual chain, separating the lazy contextual value
--- thunk from optional static 'DeclarationGroup' provider metadata (populated
--- for block @this@, @Nothing@ for value/@Fun@ contextuals) so closure analysis
--- can inspect static providers without forcing value thunks.
+-- | One frame in a contextual chain, carrying its own 'DeclarationOccurrence'
+-- (shared by both the surface alias @this@/@it@ and depth-0 of @_this@/@_it@),
+-- lazy value thunk, and optional static 'DeclarationGroup' provider metadata
+-- (populated for block @this@, @Nothing@ for value/@Fun@ contextuals).
 data ContextualEntry = ContextualEntry
-  { contextualEntryValue :: Either InterpretingError InterpretedValue
+  { contextualEntryOccurrence :: DeclarationOccurrence
+  , contextualEntryValue :: Either InterpretingError InterpretedValue
   , contextualEntryProvider :: !(Maybe DeclarationGroup)
   }
 

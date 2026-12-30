@@ -20,37 +20,27 @@ module DatraLanguage.Scoping
   , genericBinders
   , domainGenericHeads
   , domainParameterHeads
-  , expressionReferencesScoped
   , traverseScopedDeclaration
   , traverseScopedBlockEntry
   , traverseScopedExpressionChildren
   ) where
 
-import Data.Functor.Const (Const (..))
 import Data.List (nub)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Monoid (Any (..))
-import Data.Set qualified as Set
 import DatraLanguage.AST
-import DatraLanguage.ContextualDeclaration
-  ( ContextualAccessArgument (..)
-  , ContextualDepth
-  , ContextualRole (..)
-  , contextualAccessRole
-  , contextualRoleForIdentifier
-  , contextualSurfaceIdentifier
-  )
+import DatraLanguage.ContextualDeclaration (ContextualRole (..))
 import DatraLanguage.DependentDeclaration
   ( BlockEntry
   , foldBlockEntry
   , identifierExpressionBranches
   , traverseBlockEntry
   )
-import DatraLanguage.SlotIndex (advanceSlot, zeroSlot)
 
--- | Scope additions introduced by an AST node for one of its direct children.
+-- | Scope additions introduced by an AST node for one of its direct children,
+-- preserving raw binding head expressions without erasing non-singleton or
+-- template heads down to simple identifiers.
 data ChildScope = ChildScope
-  { childScopeLexicalNames :: [SimpleIdentifierString]
+  { childScopeBindingHeads :: [Expression]
   , childScopeContextualRoles :: [ContextualRole]
   , childScopeOpensProvider :: Bool
   }
@@ -59,8 +49,8 @@ data ChildScope = ChildScope
 emptyChildScope :: ChildScope
 emptyChildScope = ChildScope [] [] False
 
-lexicalChildScope :: [SimpleIdentifierString] -> ChildScope
-lexicalChildScope names = ChildScope names [] False
+lexicalChildScope :: [Expression] -> ChildScope
+lexicalChildScope heads = ChildScope heads [] False
 
 contextualChildScope :: ContextualRole -> ChildScope
 contextualChildScope role = ChildScope [] [role] False
@@ -157,51 +147,15 @@ domainParameterHeads = go
       GenericIntroductionExpression {} -> []
       _ -> concatMap go (expressionChildren expressionValue)
 
--- | Decide whether an expression may reference depth-0 @ContextualIt@ or any
--- unshadowed identifier accepted by the supplied predicate. Single authority
--- shared by 'Evaluation.Identifier' and 'Evaluation.Inverse' so contextual
--- @it@ depth, lexical shadowing, @Lookup@, and @ScopedExpression@ isolation
--- stay consistent across modules.
-expressionReferencesScoped
-  :: (SimpleIdentifierString -> Bool)
-  -> Expression
-  -> Bool
-expressionReferencesScoped matchesBinder = go zeroSlot Set.empty
-  where
-    itSurface = contextualSurfaceIdentifier ContextualIt
-
-    go :: ContextualDepth -> Set.Set SimpleIdentifierString -> Expression -> Bool
-    go itDepth shadowed expr
-      | Just (ContextualIt, accessArg) <- contextualAccessRole expr =
-          case accessArg of
-            ContextualZeroDepth -> itDepth == zeroSlot
-            ContextualDynamicDepth -> True
-      | otherwise = case expr of
-          Lookup _ -> True
-          GenericIntroductionExpression _ -> True
-          IdentifierReference refName
-            | Set.member refName shadowed -> False
-            | refName == itSurface -> itDepth == zeroSlot
-            | contextualRoleForIdentifier refName == Just ContextualIt -> True
-            | otherwise -> matchesBinder refName
-          _ -> getAny . getConst $ traverseScopedExpressionChildren visitChild expr
-      where
-        visitChild scope child
-          | childScopeOpensProvider scope = Const (Any False)
-          | otherwise = Const . Any $
-              let nextShadowed = Set.union shadowed (Set.fromList (childScopeLexicalNames scope))
-                  itDelta = length (filter (== ContextualIt) (childScopeContextualRoles scope))
-              in go (advanceSlot itDelta itDepth) nextShadowed child
-
 -- | Shared head/body child scopes for declarations and block entries: pushes
--- local @ContextualIt@ on both sides, plus capture-slot names on the body.
+-- local @ContextualIt@ on both sides, plus capture-slot heads on the body.
 declarationChildVisitors
   :: (ChildScope -> Expression -> f Expression)
   -> Expression
   -> (Expression -> f Expression, Expression -> f Expression)
 declarationChildVisitors visit headExpr =
   ( visit (contextualChildScope ContextualIt)
-  , visit (ChildScope (declarationCaptureNames headExpr) [ContextualIt] False)
+  , visit (ChildScope (declarationCaptureHeads headExpr) [ContextualIt] False)
   )
 
 -- | Traverse a declaration's head and body, pushing local @ContextualIt@ on
@@ -236,12 +190,11 @@ traverseScopedExpressionChildren
 traverseScopedExpressionChildren visit expression = case expression of
   FunctionApplication sig body
     | Just (domain, codomain) <- functionTypeSignature sig ->
-        let genericNames = concatMap staticIdentifierNames (domainGenericHeads domain)
-            sigScope = lexicalChildScope genericNames
+        let genericHeads = domainGenericHeads domain
+            sigScope = lexicalChildScope genericHeads
             bodyScope = case body of
               DeclarationBranchApplication {} ->
-                let paramNames = concatMap staticIdentifierNames (domainParameterHeads domain)
-                in ChildScope (paramNames <> genericNames) [ContextualIt] False
+                ChildScope (domainParameterHeads domain <> genericHeads) [ContextualIt] False
               _ -> emptyChildScope
         in FunctionApplication
             <$> (FunctionTypeExpression
@@ -249,8 +202,7 @@ traverseScopedExpressionChildren visit expression = case expression of
                   <*> visit sigScope codomain)
             <*> visit bodyScope body
   FunctionTypeExpression domain codomain ->
-    let genericNames = concatMap staticIdentifierNames (domainGenericHeads domain)
-        sigScope = lexicalChildScope genericNames
+    let sigScope = lexicalChildScope (domainGenericHeads domain)
     in FunctionTypeExpression
         <$> visit sigScope domain
         <*> visit sigScope codomain

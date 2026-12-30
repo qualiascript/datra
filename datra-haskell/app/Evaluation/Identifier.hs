@@ -7,6 +7,7 @@ module Evaluation.Identifier
   ) where
 
 import Data.Maybe (isJust)
+import Data.Set qualified as Set
 import DatraLanguage.AST
   ( DependentDeclaration
   , DependentDeclarationBody (..)
@@ -14,7 +15,6 @@ import DatraLanguage.AST
   , unmodifiedDeclaration
   )
 import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
-import DatraLanguage.Scoping (expressionReferencesScoped)
 import DatraTypes
 import DatraTypes.Evaluation
   ( EvalM
@@ -34,6 +34,8 @@ import Evaluation.Expression.Protected
   , runProtectedOperationM
   , specifyProtectedValues
   )
+import Evaluation.Scope.Contextual (extendContextualScopeWithOccurrence)
+import Evaluation.Scope.Dependency (decideOccurrenceDependency)
 
 -- | Single authority for evaluating @$expr@ into a strictly nonempty
 -- identifier expression or identifier federation.
@@ -127,6 +129,14 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
             (closeExpressionBlockWithRoles [ContextualIt] closureCtx (blockClosureTargetFor origin))
       pure (makeLiveExpressionBlock origin mClosed)
 
+    exprMayDependOnIt :: Expression -> EvalM Bool
+    exprMayDependOnIt expr = do
+      scope <- askScope
+      closureCtx <- captureClosureContext
+      let (itScope, itOcc) = extendContextualScopeWithOccurrence
+            ContextualIt (Left OperationHasNoEffect) scope
+      pure (decisionNotRefuted (decideOccurrenceDependency closureCtx itScope (Set.singleton itOcc) expr))
+
     buildHeadRule
       :: Expression
       -> InterpretedValue
@@ -136,31 +146,31 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
       mBinding <- liftEitherEval (classifyEvaluatedIdentifierHead actualHead)
       case mBinding of
         Nothing -> pure Nothing
-        Just binding
-          | expressionReferencesScoped (const False) headExpr
-          , not (interpretedValueHasTotalMap counterpart) -> do
+        Just binding -> do
+          dependsOnIt <- exprMayDependOnIt headExpr
+          if dependsOnIt && not (interpretedValueHasTotalMap counterpart)
+            then do
               block <- closeRule headExpr
               headAt <- captureEval (\supplied ->
                 evaluateInIt headId (Right supplied) headExpr
                   >>= liftEitherEval . classifyEvaluatedIdentifierHead)
               pure (Just (binding, dependentHeadRule block (Just binding) headAt))
-          | otherwise ->
-              pure (Just (binding, constantHeadRule binding))
+            else pure (Just (binding, constantHeadRule binding))
 
     buildBodyRule
       :: Expression
       -> InterpretedValue
       -> NamedSlotBinding
       -> EvalM DeclarationBodyRule
-    buildBodyRule bodyExpr actualBody headBinding
-      | expressionReferencesScoped (const False) bodyExpr
-      , not headIsTotalSingleton = do
+    buildBodyRule bodyExpr actualBody headBinding = do
+      dependsOnIt <- exprMayDependOnIt bodyExpr
+      if dependsOnIt && not headIsTotalSingleton
+        then do
           block <- closeRule bodyExpr
           bodyAt <- captureEval (\suppliedHead ->
             evaluateInIt bodyId (Right suppliedHead) bodyExpr)
           pure (dependentBodyRule block actualBody bodyAt)
-      | otherwise =
-          pure (constantBodyRule actualBody)
+        else pure (constantBodyRule actualBody)
       where
         headIsTotalSingleton =
           not (namedSlotIsOptional headBinding)
