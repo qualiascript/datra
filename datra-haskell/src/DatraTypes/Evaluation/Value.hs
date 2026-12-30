@@ -216,6 +216,7 @@ module Evaluation.Value
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
+  , ScopedDependentDeclarationBranch (..)
   , DeclarationLayerImportPolicy (..)
   , DependentDeclarationLayerContent (..)
   , OpenedDeclarationProvider (..)
@@ -335,6 +336,7 @@ import DatraLanguage.AST
   , DeclarationModifier
   , DependentDeclaration
   , Expression
+  , ProviderDepth
   , SimpleIdentifierString (..)
   , normalizeExpression
   )
@@ -347,6 +349,7 @@ import DatraLanguage.ContextualRole (ContextualRole)
 import DatraLanguage.DependentDeclaration
   ( BlockDeclarationModifiers
   , BlockEntry
+  , DependentDeclarationBranch
   , blockModifiersToList
   )
 import DatraLanguage.SlotIndex (SlotIndex, slotOffset, zipExact)
@@ -1698,6 +1701,13 @@ data ScopedDependentDeclaration = ScopedDependentDeclaration
   { scopedDeclarationOccurrence :: DeclarationOccurrence
   , scopedDeclarationCapturedScope :: Scope
   , scopedDeclarationBinding :: DependentDeclarationBinding
+  }
+
+data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
+  { scopedDependentDeclarationBranchDeclaration :: ScopedDependentDeclaration
+  , scopedDependentDeclarationBranchValue :: DependentDeclarationBranch
+  , scopedDependentDeclarationBranchProvider :: Maybe ProviderDepth
+  , scopedDependentDeclarationBranchEvidence :: Maybe DeclarationNameEvidence
   }
 
 data DeclarationLayerImportPolicy

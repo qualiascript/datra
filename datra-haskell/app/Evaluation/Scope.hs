@@ -92,10 +92,13 @@ import DatraLanguage.SlotIndex (advanceSlot, atSlot, nextSlot, zeroSlot)
 import Data.List (find)
 import DatraTypes
 import DatraTypes.Scope
-import Evaluation.Value
+import Evaluation.Scope.Internal
   ( DeclarationGroup (..)
   , DeclarationLayerImportPolicy (..)
   , DeclarationOccurrence (..)
+  , DependentDeclarationBinding (..)
+  , ScopedDependentDeclaration (..)
+  , ScopedDependentDeclarationBranch (..)
   , DependentDeclarationLayer (..)
   , DependentDeclarationLayerContent (..)
   , Scope (..)

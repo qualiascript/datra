@@ -1,7 +1,7 @@
 -- | Internal scope and binding constructors restricted to the scope and
 -- declaration-evaluation authorities ('Evaluation.Scope*',
 -- 'Evaluation.Declaration*', and 'Evaluation.Inverse').
-module DatraTypes.Scope.Internal
+module Evaluation.Scope.Internal
   ( Scope (..)
   , ScopeHandoff (..)
   , DeclarationOccurrence (..)
@@ -19,12 +19,10 @@ module DatraTypes.Scope.Internal
   , ScopedDependentDeclarationBranch (..)
   ) where
 
-import DatraLanguage.AST (ProviderDepth)
-import DatraLanguage.DependentDeclaration (DependentDeclarationBranch)
 import Evaluation.Value
   ( Scope (..)
   , ScopeHandoff (..)
-  , DeclarationNameEvidence
+  , ScopedDependentDeclarationBranch (..)
   , DeclarationOccurrence (..)
   , DependentDeclarationBinding (..)
   , ScopedDependentDeclaration (..)
@@ -38,10 +36,3 @@ import Evaluation.Value
   , layerContentIsEmpty
   , dependentDeclarationLayerMembers
   )
-
-data ScopedDependentDeclarationBranch = ScopedDependentDeclarationBranch
-  { scopedDependentDeclarationBranchDeclaration :: ScopedDependentDeclaration
-  , scopedDependentDeclarationBranchValue :: DependentDeclarationBranch
-  , scopedDependentDeclarationBranchProvider :: Maybe ProviderDepth
-  , scopedDependentDeclarationBranchEvidence :: Maybe DeclarationNameEvidence
-  }

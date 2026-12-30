@@ -80,29 +80,34 @@ def guard_batches(source, cases, batch_size):
     return batches
 
 
-def batch_rejected(returncode, output, target, spans):
-    """Accept only refinement mismatches inside every requested case."""
+def missing_rejections(returncode, output, target, spans):
+    """Return cases without a refinement mismatch, in request order.
+
+    A compiler failure or an error outside a case invalidates the entire
+    batch. Repeated mismatches in one case never cover another case.
+    """
+    names = [name for name, _, _ in spans]
     output = re.sub(r"\x1b\[[0-9;]*m", "", output)
     if (returncode != 1 or "LIQUID: ERROR" in output
             or re.search(r"^<no location info>: error", output, re.M)):
-        return False
+        return names
     reported = re.findall(r"^(.+?):\d+:\d+: error:", output, re.M)
     if any(path != str(target) for path in reported):
-        return False
+        return names
     errors = list(re.finditer(re.escape(str(target)) + r":(\d+):\d+: error:", output))
     if not errors:
-        return False
+        return names
     rejected = set()
     for index, error in enumerate(errors):
         end = errors[index + 1].start() if index + 1 < len(errors) else len(output)
         if "Liquid Type Mismatch" not in output[error.end():end]:
-            return False
+            return names
         line = int(error[1])
         case = next((i for i, (_, start, end) in enumerate(spans) if start <= line <= end), None)
         if case is None:
-            return False
+            return names
         rejected.add(case)
-    return len(rejected) == len(spans)
+    return [name for i, name in enumerate(names) if i not in rejected]
 
 
 @dataclass
@@ -170,8 +175,9 @@ def compile_guard(check, target, command):
             raise SystemExit(f"Public proof-guard baseline failed:\n{output}")
         print(f"Passed public proof-guard baseline in {elapsed:.1f}s", flush=True)
         return
-    if not batch_rejected(result.returncode, output, target, check.spans):
-        names = ", ".join(description for description, _, _ in check.spans)
+    missing = missing_rejections(result.returncode, output, target, check.spans)
+    if missing:
+        names = ", ".join(missing)
         if check.public_batch:
             raise SystemExit(f"Proof batch did not reject every case: {names}\n{output}")
         raise SystemExit(f"Proof guard did not produce the required rejection: {names}\n{output}")
@@ -2458,7 +2464,6 @@ TRANSVERSAL_MAP_PUBLIC_SOURCE = r"""
 {-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module TransversalMapPublicGuard where
 import Atlas
@@ -23002,8 +23007,8 @@ type Regions s d = forall cell. PageElement s cell -> SingletonDominion (d cell)
 
 {-@ observedPackage :: owner:AtlasMap (AtlasObject a s d)
       -> GuardRegions s d owner
-      -> {value:TotalAtlasMapAt a s d | totalAtlasMapUnderlying value == owner} @-}
-observedPackage :: AtlasMap (AtlasObject a s d) -> Regions s d -> TotalAtlasMapAt a s d
+      -> {value:TotalAtlasMap (AtlasObject a s d) | totalAtlasMapUnderlying value == owner} @-}
+observedPackage :: AtlasMap (AtlasObject a s d) -> Regions s d -> TotalAtlasMap (AtlasObject a s d)
 observedPackage = totalAtlasMap
 
 {-@ observedOwner :: owner:AtlasMap (AtlasObject a s d)
@@ -23021,21 +23026,21 @@ observedOpen :: AtlasMap (AtlasObject a s d) -> Regions s d
 observedOpen = totalAtlasMapEliminate
 
 {-@ reflect selectedDatumAt @-}
-{-@ selectedDatumAt :: PageElement s object -> owner:AtlasMap (AtlasObject a s d)
-      -> GuardRegions s d owner -> Maybe (d object) @-}
-selectedDatumAt :: PageElement s object -> AtlasMap (AtlasObject a s d) -> Regions s d -> Maybe (d object)
-selectedDatumAt region owner singleton =
+{-@ selectedDatumAt :: owner:AtlasMap (AtlasObject a s d)
+      -> GuardRegions s d owner -> PageElement s object -> Maybe (d object) @-}
+selectedDatumAt :: AtlasMap (AtlasObject a s d) -> Regions s d -> PageElement s object -> Maybe (d object)
+selectedDatumAt owner singleton region =
   if atlasMapRegionValid owner region then Just (singletonDominionValue (singleton region)) else Nothing
 
 {-@ ple observedSelected @-}
 {-@ observedSelected :: owner:AtlasMap (AtlasObject a s d)
       -> singleton:GuardRegions s d owner
       -> region:{PageElement s object | atlasMapRegionValid owner region}
-      -> {withTotalAtlasMap (totalAtlasMap owner singleton) (selectedDatumAt region)
+      -> {withTotalAtlasMap (totalAtlasMap owner singleton) selectedDatumAt region
            == Just (singletonDominionValue (singleton region))} @-}
 observedSelected :: AtlasMap (AtlasObject a s d) -> Regions s d -> PageElement s object -> ()
 observedSelected owner singleton region =
-  totalAtlasMapEliminate owner singleton (selectedDatumAt region)
+  totalAtlasMapEliminate owner singleton selectedDatumAt
 
 {-@ selectedAt :: owner:AtlasMap (AtlasObject a s d)
       -> (forall cell. region:{PageElement s cell | atlasMapRegionValid owner region}
@@ -23133,14 +23138,14 @@ proofGuard value region candidate = withTotalAtlasMap value $ \owner singleton -
   if atlasMapRegionValid owner region
     then singletonDominionUnique (singleton region) candidate else ()
 """,
-    "total map indexed construction requires accepted singleton witnesses": r"""
+    "total map constructor alias requires accepted singleton witnesses": r"""
 {-@ proofGuard :: AtlasMap (AtlasObject a s d)
       -> (forall object. PageElement s object -> SingletonDominion (d object))
-      -> TotalAtlasMapAt a s d @-}
+      -> TotalAtlasMap (AtlasObject a s d) @-}
 proofGuard :: AtlasMap (AtlasObject a s d)
   -> (forall object. PageElement s object -> SingletonDominion (d object))
-  -> TotalAtlasMapAt a s d
-proofGuard owner unchecked = totalAtlasMap owner unchecked
+  -> TotalAtlasMap (AtlasObject a s d)
+proofGuard = totalAtlasMap
 """,
     "total map construction requires accepted singleton witnesses": r"""
 {-@ proofGuard :: AtlasMap (AtlasObject a s d)

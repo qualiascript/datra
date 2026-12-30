@@ -179,8 +179,8 @@ library
         DatraTypes.Module
         DatraTypes.Module.Source
         DatraTypes.Scope
-        DatraTypes.Scope.Internal
         DatraTypes.Scope.Protection
+        Evaluation.Scope.Internal
         DatraTypes.Strings
         StringInterpolation
         StringInterpolation.Exact

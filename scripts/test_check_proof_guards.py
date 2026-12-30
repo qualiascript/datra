@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 import check_proof_guards as guards
 import check_liquid_modules as liquid
-from check_proof_guards import batch_rejected, guard_batch, guard_batches, independent_guard, public_observation_guard
+from check_proof_guards import missing_rejections, guard_batch, guard_batches, independent_guard, public_observation_guard
 
 
 GUARD = """
@@ -46,24 +46,28 @@ class BatchedGuardTests(unittest.TestCase):
     def test_requires_each_distinct_case(self):
         first, second = (span[1] + 1 for span in self.spans)
         complete = self.error(first) + self.error(second)
-        self.assertTrue(batch_rejected(1, complete, self.target, self.spans))
-        self.assertTrue(batch_rejected(1, "\x1b[0m" + complete, self.target, self.spans))
-        self.assertFalse(batch_rejected(0, complete, self.target, self.spans))
-        self.assertFalse(batch_rejected(1, self.error(first), self.target, self.spans))
-        self.assertFalse(batch_rejected(1, self.error(first) * 2, self.target, self.spans))
+        self.assertEqual(missing_rejections(1, complete, self.target, self.spans), [])
+        self.assertEqual(missing_rejections(1, "\x1b[0m" + complete, self.target, self.spans), [])
+        self.assertEqual(missing_rejections(0, complete, self.target, self.spans), ["first", "second"])
+        self.assertEqual(missing_rejections(1, self.error(first), self.target, self.spans), ["second"])
+        self.assertEqual(missing_rejections(1, self.error(first) * 2, self.target, self.spans), ["second"])
+        self.assertEqual(missing_rejections(1, self.error(second), self.target, self.spans), ["first"])
 
     def test_rejects_baseline_and_backend_errors(self):
         first, second = (span[1] + 1 for span in self.spans)
         complete = self.error(first) + self.error(second)
-        self.assertFalse(batch_rejected(1, complete + self.error(1), self.target, self.spans))
-        self.assertFalse(batch_rejected(
-            1, self.error(first) + self.error(second, "Unbound symbol"), self.target, self.spans))
-        self.assertFalse(batch_rejected(1, "compiler crashed", self.target, self.spans))
-        self.assertFalse(batch_rejected(-11, complete, self.target, self.spans))
-        self.assertFalse(batch_rejected(1, complete + "LIQUID: ERROR", self.target, self.spans))
-        self.assertFalse(batch_rejected(1, complete + "<no location info>: error: solver failed", self.target, self.spans))
-        self.assertFalse(batch_rejected(1, complete + "/tmp/Support.hs:1:1: error:\nLiquid Type Mismatch\n",
-                                        self.target, self.spans))
+        for status, output in (
+            (1, complete + self.error(1)),
+            (1, self.error(first) + self.error(second, "Unbound symbol")),
+            (1, "compiler crashed"),
+            (-11, complete),
+            (1, complete + "LIQUID: ERROR"),
+            (1, complete + "<no location info>: error: solver failed"),
+            (1, complete + "/tmp/Support.hs:1:1: error:\nLiquid Type Mismatch\n"),
+        ):
+            with self.subTest(status=status, output=output):
+                self.assertEqual(missing_rejections(status, output, self.target, self.spans),
+                                 ["first", "second"])
 
     def test_spans_and_names_are_independent(self):
         lines = self.text.splitlines()
@@ -108,10 +112,14 @@ class BatchedGuardTests(unittest.TestCase):
     def test_total_map_observations_share_a_checked_baseline(self):
         source = guards.TOTAL_MAP_PUBLIC_SOURCE
         cases = list(guards.TOTAL_MAP_PUBLIC_GUARDS.items())
-        self.assertEqual(len(cases), 10)
+        self.assertEqual(len(cases), 12)
         checks = list(guards.guard_checks(source, guard_batches(source, cases, 16)))
-        self.assertEqual([len(check.spans) for check in checks], [0, 10])
-        self.assertIn("totalAtlasMapEliminate owner singleton (selectedDatumAt region)", checks[0].source)
+        self.assertEqual([len(check.spans) for check in checks], [0, 12])
+        self.assertIn("totalAtlasMapUnderlying (totalAtlasMap owner singleton)", checks[0].source)
+        self.assertIn("proofGuard = totalAtlasMap", cases[-2][1])
+        self.assertIn("totalAtlasMap owner unchecked", cases[-1][1])
+        self.assertIn("totalAtlasMapEliminate owner singleton selectedDatumAt", checks[0].source)
+        self.assertIn("withTotalAtlasMap (totalAtlasMap owner singleton) selectedDatumAt region", checks[0].source)
         for observation in ("/= owner", "/= useMap owner singleton", "/= Just (singletonDominionValue"):
             self.assertIn(observation, checks[1].source)
 
@@ -516,7 +524,7 @@ class FocusedGuardCacheTests(unittest.TestCase):
     def test_failed_rechecks_cannot_leave_successful_stamps(self):
         self.check()
         self.failure = "partial"
-        with self.assertRaisesRegex(SystemExit, "did not reject every case"):
+        with self.assertRaisesRegex(SystemExit, "did not reject every case: test second\\n"):
             self.check(fresh=True)
         self.assertIn("1 compiler call", self.check(dry_run=True))
         self.failure = "baseline"

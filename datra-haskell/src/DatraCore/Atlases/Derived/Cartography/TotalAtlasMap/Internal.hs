@@ -24,7 +24,7 @@ module TotalAtlasMap.Internal
   ) where
 
 import Atlas (AtlasObject, AtlasObjectEquality (..))
-import AtlasMap.Index (atlasMapIdentity, atlasMapIdentityAgrees)
+import AtlasMap.Index (atlasMapIdentity)
 import AtlasMap (AtlasMap, atlasMapRegionValid, atlasMapAcceptsDatum)
 import PageElements.Structure (PageElement)
 
@@ -71,18 +71,30 @@ singletonDominion selected unique = SingletonDominion selected unique
 -- is a singleton.  This refinement is intentionally independent from
 -- Atlas-map federations: some federation kinds, including NaturalRange, have
 -- only total members, but that is not true of federations in general.
--- ALIGN: TOTAL-ATLAS-MAP-UNDERLYING.
 type role TotalAtlasMap nominal
-{-@ data TotalAtlasMap object = TotalAtlasMap
-      { totalAtlasMapUnderlying :: AtlasMap object
-      , totalMapAt :: forall a s d. AtlasObjectEquality object a s d
-          -> {stored:TotalAtlasMapData a s d |
-               atlasMapIdentity (totalMapOwner stored) == atlasMapIdentity totalAtlasMapUnderlying}
-      } @-}
-data TotalAtlasMap object = TotalAtlasMap
-  { totalAtlasMapUnderlying :: AtlasMap object
-  , totalMapAt :: forall a s d. AtlasObjectEquality object a s d -> TotalAtlasMapData a s d
-  }
+{-@ data TotalAtlasMap object where
+      TotalAtlasMap :: owner:AtlasMap object
+        -> AtlasObjectEquality object a s d
+        -> {stored:TotalAtlasMapData a s d |
+             atlasMapIdentity (totalMapOwner stored) == atlasMapIdentity owner}
+        -> TotalAtlasMap object @-}
+data TotalAtlasMap object where
+  TotalAtlasMap :: AtlasMap object -> AtlasObjectEquality object a s d
+    -> TotalAtlasMapData a s d -> TotalAtlasMap object
+
+-- | Compare the complete package across changes of nominal index.
+data TotalIdentity where
+  TotalIdentity :: TotalAtlasMapData a s d -> TotalIdentity
+
+{-@ measure totalIdentity @-}
+totalIdentity :: TotalAtlasMap object -> TotalIdentity
+totalIdentity (TotalAtlasMap _ _ stored) = TotalIdentity stored
+
+-- | Forget singletonhood while preserving the original owner.
+-- ALIGN: TOTAL-ATLAS-MAP-UNDERLYING.
+{-@ measure totalAtlasMapUnderlying @-}
+totalAtlasMapUnderlying :: TotalAtlasMap object -> AtlasMap object
+totalAtlasMapUnderlying (TotalAtlasMap owner _ _) = owner
 
 {-@ type RegionSingletons s d M = forall cell.
       region:{PageElement s cell | atlasMapRegionValid M region}
@@ -103,17 +115,26 @@ data TotalAtlasMapData a s d = TotalAtlasMapData
 -- | Recover the native indices without reconstructing the singleton family.
 {-@ reflect atMapIndex @-}
 {-@ atMapIndex :: stored:TotalAtlasMapData a s d
-      -> AtlasObjectEquality (AtlasObject a s d) b t e
+      -> AtlasObjectEquality (AtlasObject b t e) a s d
       -> {value:TotalAtlasMapData b t e |
-           atlasMapIdentity (totalMapOwner value) == atlasMapIdentity (totalMapOwner stored)} @-}
+           atlasMapIdentity (totalMapOwner value) == atlasMapIdentity (totalMapOwner stored)
+           && TotalIdentity value == TotalIdentity stored} @-}
 atMapIndex :: forall a s d b t e. TotalAtlasMapData a s d
-  -> AtlasObjectEquality (AtlasObject a s d) b t e -> TotalAtlasMapData b t e
+  -> AtlasObjectEquality (AtlasObject b t e) a s d -> TotalAtlasMapData b t e
 atMapIndex stored AtlasObjectEquality = (stored :: TotalAtlasMapData a s d)
+
+{-@ reflect totalMapData @-}
+{-@ totalMapData :: value:TotalAtlasMap (AtlasObject a s d)
+      -> {stored:TotalAtlasMapData a s d | TotalIdentity stored == totalIdentity value
+           && totalMapOwner stored == totalAtlasMapUnderlying value} @-}
+totalMapData :: TotalAtlasMap (AtlasObject a s d) -> TotalAtlasMapData a s d
+totalMapData (TotalAtlasMap _ equality stored) = atMapIndex stored equality
 
 {-@ reflect totalAtlasMap @-}
 {-@ totalAtlasMap :: valueMap:AtlasMap (AtlasObject a s d)
-      -> RegionSingletons s d valueMap
-      -> {value:TotalAtlasMap (AtlasObject a s d) | totalAtlasMapUnderlying value == valueMap} @-}
+      -> family:RegionSingletons s d valueMap
+      -> {value:TotalAtlasMap (AtlasObject a s d) | totalAtlasMapUnderlying value == valueMap
+          && totalIdentity value == TotalIdentity (TotalAtlasMapData valueMap family)} @-}
 -- ALIGN: TOTAL-ATLAS-MAP-CONSTRUCTION.
 -- ALIGN: TOTAL-ATLAS-MAP-INTERPRETATION.
 -- ALIGN: TOTAL-ATLAS-MAP-RAW-INTERPRETATION.
@@ -122,7 +143,7 @@ totalAtlasMap
   -> RegionSingletons s d
   -> TotalAtlasMap (AtlasObject a s d)
 totalAtlasMap valueMap proveSingleton =
-  TotalAtlasMap valueMap (atMapIndex (TotalAtlasMapData valueMap proveSingleton))
+  TotalAtlasMap valueMap AtlasObjectEquality (TotalAtlasMapData valueMap proveSingleton)
 
 -- | Eliminate the map together with its dependent singleton certificates.
 -- The callback receives the actual stored owner, so its final-region and
@@ -138,10 +159,9 @@ withTotalAtlasMap
   :: forall a s d result. TotalAtlasMap (AtlasObject a s d)
   -> (AtlasMap (AtlasObject a s d) -> RegionSingletons s d -> result)
   -> result
-withTotalAtlasMap (TotalAtlasMap owner at) useMap =
-  let stored = at (AtlasObjectEquality :: AtlasObjectEquality (AtlasObject a s d) a s d)
-  in atlasMapIdentityAgrees owner (totalMapOwner stored) `seq`
-     useMap (totalMapOwner stored) (totalMapSingleton stored)
+withTotalAtlasMap value useMap =
+  let stored = totalMapData value
+  in useMap (totalMapOwner stored) (totalMapSingleton stored)
 
 -- | Opening a freshly constructed map supplies the original owner and
 -- singleton family to every observer, including the selected datum lookup.
@@ -150,9 +170,10 @@ withTotalAtlasMap (TotalAtlasMap owner at) useMap =
 {-@ totalAtlasMapEliminate :: owner:AtlasMap (AtlasObject a s d)
       -> singleton:RegionSingletons s d owner
       -> useMap:(stored:AtlasMap (AtlasObject a s d) -> RegionSingletons s d stored -> result)
-      -> {withTotalAtlasMap (totalAtlasMap owner singleton) useMap == useMap owner singleton} @-}
+      -> {withTotalAtlasMap (totalAtlasMap owner singleton) useMap == useMap owner singleton
+          && totalMapData (totalAtlasMap owner singleton) == TotalAtlasMapData owner singleton} @-}
 totalAtlasMapEliminate :: AtlasMap (AtlasObject a s d)
   -> RegionSingletons s d
   -> (AtlasMap (AtlasObject a s d) -> RegionSingletons s d -> result)
   -> ()
-totalAtlasMapEliminate _ _ _ = ()
+totalAtlasMapEliminate owner singleton _ = totalMapData (totalAtlasMap owner singleton) `seq` ()

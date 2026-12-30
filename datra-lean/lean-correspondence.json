@@ -13353,7 +13353,7 @@
         "mapAtlasTransversalMapData"
       ],
       "lean_target": "Datra.Executable.AtlasTransversalMap",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -13463,25 +13463,28 @@
       "module": "TotalAtlasMap.Internal",
       "types": [
         "SingletonDominion",
+        "TotalAtlasMap",
+        "TotalIdentity",
         "TotalAtlasMapData"
       ],
       "reflected": [
+        "atMapIndex",
+        "totalMapData",
         "totalAtlasMap",
-        "totalAtlasMapUnderlying",
         "withTotalAtlasMap"
       ],
       "refinements": [
         "singletonDominionUnique",
         "singletonDominion",
+        "atMapIndex",
+        "totalMapData",
         "totalAtlasMap",
         "withTotalAtlasMap",
         "totalAtlasMapEliminate"
       ],
       "lean_target": "Datra.Executable.TotalAtlasMapData",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [
-        "TotalAtlasMap",
-        "TotalAtlasMapAt",
         "RegionSingletons"
       ],
       "embeddings": [],
@@ -13490,7 +13493,9 @@
         "RegionSingletons"
       ],
       "measures": [
-        "singletonDominionValue"
+        "singletonDominionValue",
+        "totalIdentity",
+        "totalAtlasMapUnderlying"
       ]
     },
     {
@@ -16629,7 +16634,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Action.hs",
       "module": "OrderedAtlasTransposal.Action",
       "lean_target": "Datra.Executable.Atlas.OrderedMorphismAction",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [
         "OrderedMorphismAction"
       ],
@@ -16722,7 +16727,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Application.hs",
       "module": "AtlasTransversal.Image.Application",
       "lean_target": "Datra.Executable.Atlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "coveredMorphismApplication",
         "applicationImage",

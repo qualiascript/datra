@@ -5,7 +5,8 @@
 {-# OPTIONS_GHC -Wno-unused-imports #-}
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
 
 -- | Hidden implementation of the full subcategory of Atlas transversals
 -- whose objects are Atlas maps.
@@ -97,6 +98,7 @@ newtype AtlasTransversalMap source target = AtlasTransversalMap (AtlasTransversa
 -- | Regard an Atlas transversal between Atlas-map objects as an arrow in the
 -- full subcategory.
 -- ALIGN: ATLAS-TRANSVERSAL-MAP-RETAINED-ARROW.
+{-@ ple atlasTransversalMap @-}
 {-@ atlasTransversalMap :: arrow:AtlasTransversal source target
       -> {result:AtlasTransversalMap source target | atlasTransversalMapTransversal result == arrow} @-}
 atlasTransversalMap
@@ -244,11 +246,12 @@ atlasTransversalMapLeftInverse
   :: AtlasTransversalMap source target
   -> OwnedAtlasTransposalElement source
   -> ()
-atlasTransversalMapLeftInverse =
-  atlasTransversalLeftInverse . atlasTransversalMapTransversal
+atlasTransversalMapLeftInverse arrow source =
+  atlasTransversalLeftInverse (atlasTransversalMapTransversal arrow) source
 
 -- | Invoke the inherited strict-order preservation certificate.
 -- ALIGN: ATLAS-TRANSVERSAL-MAP-ORDER.
+{-@ ple atlasTransversalMapPreservesOrder @-}
 {-@ atlasTransversalMapPreservesOrder :: arrow:AtlasTransversalMap source target
       -> left:AtlasTransposalElement source -> right:AtlasTransposalElement source
       -> {atlasTransposalPathValid (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) left

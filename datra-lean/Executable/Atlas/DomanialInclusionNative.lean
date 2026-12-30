@@ -92,8 +92,7 @@ theorem orderedAction_raw_inverse (target : Atlas.TransposalElementData X) :
       constantObjectPreimage (sourceOrigin owner).raw (Atlas.ownedStableOrigin X).raw target := rfl
 
 def ordered : Atlas.OrderedTransposal owner.atlas X :=
-  let action := (orderedAction owner X insertion backward leftInverse).forIndices rfl rfl
-  action.raw.toOrderedTransposal action.hom action.raw_agrees action.preservesOrder
+  ((orderedAction owner X insertion backward leftInverse).forIndices rfl rfl).toOrderedTransposal
 
 theorem ordered_singleton :
     ordered owner X insertion backward leftInverse =

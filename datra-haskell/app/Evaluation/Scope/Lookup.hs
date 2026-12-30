@@ -47,7 +47,7 @@ import DatraTypes.Scope
   , ScopedDependentDeclaration
   , declarationGroupEntries
   )
-import Evaluation.Value
+import Evaluation.Scope.Internal
   ( DeclarationLayerImportPolicy (StrictImport)
   , DependentDeclarationBinding (BoundSyntaxBinding)
   , DependentDeclarationLayer (ImportedLayer)

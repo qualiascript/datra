@@ -652,7 +652,7 @@ private theorem normalizeImage_fromSemanticData (X : Atlas) (source : X.Semantic
   · exact FolioData.ValidElement.normalize_fromFinite X.pages source.1
   · rfl
 
-private theorem mapData_finite {X Y : Atlas} (f : Morphism X Y) (source : X.DataElement) :
+theorem mapData_finite {X Y : Atlas} (f : Morphism X Y) (source : X.DataElement) :
     f.mapData source = fromSemanticData Y
       (mapSemanticData f.finiteSemantics (toSemanticData X source)) := by
   rw [Morphism.mapData_interpretation, fromSemanticData_toSemanticData]

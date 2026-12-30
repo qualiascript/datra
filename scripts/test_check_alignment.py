@@ -1,8 +1,25 @@
-"""Regression checks for indexed correspondence declaration lookup."""
+"""Regression checks for correspondence lookup and component boundaries."""
 import re
 import unittest
 
-from check_alignment import lean_declarations
+from check_alignment import lean_declarations, private_component_imports
+
+
+class ComponentImportTests(unittest.TestCase):
+    def test_scope_constructors_stay_in_their_component(self):
+        source = """module Evaluation.Scope.Frame where
+import DatraTypes.Scope (Scope)
+import Evaluation.Scope.Internal (DeclarationGroup (AdmittedDeclarations))
+"""
+        self.assertEqual(private_component_imports(source), [])
+        outside = source.replace("module Evaluation.Scope.Frame", "module DatraTypes.Scope")
+        self.assertEqual(private_component_imports(outside), ["Evaluation.Scope.Internal"])
+
+    def test_qualified_import_cannot_cross_the_component_boundary(self):
+        source = """module Evaluation.Inverse where
+import qualified DatraTypes.Scope.Internal as Hidden
+"""
+        self.assertEqual(private_component_imports(source), ["DatraTypes.Scope.Internal"])
 
 
 class LeanDeclarationIndexTests(unittest.TestCase):
