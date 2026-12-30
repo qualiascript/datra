@@ -56,8 +56,8 @@ import Evaluation.Function.Generics
 import Evaluation.Inverse (deriveFunctionInverse)
 import Evaluation.Scope
   ( bindParameterSlot
-  , enterScopeWithDeclarations
-  , enterScopeWithReceiver
+  , enterScopeWithDeclarationsM
+  , enterScopeWithReceiverM
   , extendAllocatedDeclarations
   , extendDependentDeclarations
   , handoffScopeValue
@@ -215,13 +215,11 @@ evaluateFunctionBodyM
   -> EvalM (Scope, InterpretedValue, Scope)
 evaluateFunctionBodyM captured bodyResultScope resolved generics ordinarySlots
     bodyResult callerActivation preparedCall = do
-  bodyScopeId <- freshEvalIdentity
-  codomainScopeId <- freshEvalIdentity
   let argument = functionPreparedArgument preparedCall
       selectedBindings = functionPreparedBindings preparedCall
       callCaptured = withDetachedActivation callerActivation captured
-      bodySeed = enterFunctionBlockSeed bodyScopeId callerActivation bodyResultScope
-      (afterGenerics, allocatedGenerics) = reserveDeclarationOccurrences generics bodySeed
+  bodySeed <- enterFunctionBlockSeedM callerActivation bodyResultScope
+  let (afterGenerics, allocatedGenerics) = reserveDeclarationOccurrences generics bodySeed
       genericOccurrences = Map.fromList
         [(genericBinderPosition binder, occ) | (occ, binder) <- allocatedGenerics]
   protectedDomain <- withEvalScope callCaptured $
@@ -251,7 +249,7 @@ evaluateFunctionBodyM captured bodyResultScope resolved generics ordinarySlots
     installResolvedBlock AdmittedBlockFrame resolved bodyBase
   value <- withFreshResolution $
     withEvalScope bodyScope (evalExpression bodyResult)
-  let codomainEvaluationScope = enterScopeWithDeclarations codomainScopeId codomainScope callCaptured
+  codomainEvaluationScope <- enterScopeWithDeclarationsM codomainScope callCaptured
   pure (bodyScope, value, codomainEvaluationScope)
 
 invokeEvaluatedFunctionM
@@ -313,9 +311,8 @@ seedCallableValue frameMode value
           prepare arg = Right (PreparedFunctionArgument arg arg mempty)
       invoke <- captureEval (\(callId, callerActivation, preparedCall) ->
         withEvalIdentity callId $ do
-          bodyScopeId <- freshEvalIdentity
-          let bodySeed = enterFunctionBlockSeed bodyScopeId callerActivation bodyResultScope
-              bodyBase = extendConstantContextualScope ContextualIt
+          bodySeed <- enterFunctionBlockSeedM callerActivation bodyResultScope
+          let bodyBase = extendConstantContextualScope ContextualIt
                 (functionPreparedArgument preparedCall) bodySeed
           bodyScope <- withFreshResolution $
             installResolvedBlock frameMode resolved bodyBase
@@ -326,9 +323,9 @@ seedCallableValue frameMode value
         Nothing (\i a p -> invoke (i, a, p)) Nothing)
   | otherwise = pure value
 
-enterFunctionBlockSeed :: EvaluationIdentity -> ScopeActivation -> Scope -> Scope
-enterFunctionBlockSeed scopeId callerActivation =
-  enterScopeWithReceiver scopeId callerActivation
+enterFunctionBlockSeedM :: ScopeActivation -> Scope -> EvalM Scope
+enterFunctionBlockSeedM callerActivation =
+  enterScopeWithReceiverM callerActivation
     . withDetachedActivation callerActivation
 
 -- | Separate signature-body attachment from overloaded function invocation.

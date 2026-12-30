@@ -42,7 +42,7 @@ import Evaluation.Closure
   , closeExpressionBlockWithRoles
   )
 import Evaluation.Scope
-  ( enterScope
+  ( enterScopeM
   , extendClosedBlockInputs
   , handoffScopeValue
   , pushLocalDeclarationGroup
@@ -253,8 +253,7 @@ installResolvedBlock mode resolved resultBase =
     SharedBlockScope _ ->
       snd <$> admitFrame resultBase decls
     SplitBlockScopes declsScope _ -> do
-      declsId <- freshEvalIdentity
-      let declsBase = enterScope declsId declsScope
+      declsBase <- enterScopeM declsScope
       (admittedGroup, _) <- admitFrame declsBase decls
       withThis <- installThis admittedGroup resultBase
       pure (pushLocalDeclarationGroup admittedGroup withThis)
@@ -273,10 +272,8 @@ executeExpressionBlockM :: EvaluatedExpressionBlock -> EvalM InterpretedValue
 executeExpressionBlockM evaluatedBlock = do
   scope <- askScope
   replayId <- freshEvalIdentity
-  resultScopeId <- freshEvalIdentity
   let resolved = resolveExpressionBlock replayId scope evaluatedBlock
-      liveBase = enterScope resultScopeId
-        (rebindScopeActivation scope (blockResultScope (blockOriginScopes resolved)))
+  liveBase <- enterScopeM (rebindScopeActivation scope (blockResultScope (blockOriginScopes resolved)))
   completed <- installResolvedBlock AdmittedBlockFrame resolved liveBase
   result <- withEvalScope completed (evalExpression (blockOriginResult resolved))
   pure (handoffScopeValue completed result)

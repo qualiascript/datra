@@ -66,9 +66,10 @@ module Evaluation.Scope
   , declarationGroupScope
   , scopeEvaluationIdentity
   , occurrenceEvaluationIdentity
-  , enterScope
-  , enterScopeWithDeclarations
-  , enterScopeWithReceiver
+  , enterScopeAt
+  , enterScopeM
+  , enterScopeWithDeclarationsM
+  , enterScopeWithReceiverM
   , handoffScopeValue
   , scopeProtectedValues
   ) where
@@ -98,6 +99,7 @@ import DatraLanguage.Scoping (isLiteralBranch)
 import DatraLanguage.SlotIndex (atSlot, nextSlot, zeroSlot)
 import Data.List (find)
 import DatraTypes
+import DatraTypes.Evaluation (EvalM, freshEvalIdentity)
 import DatraTypes.Scope
 import DatraTypes.Scope.Internal
 import DatraTypes.Strings qualified as Strings
@@ -692,34 +694,51 @@ occurrenceEvaluationIdentity :: DeclarationOccurrence -> EvaluationIdentity
 occurrenceEvaluationIdentity (DeclarationOccurrence (DynamicScopeLabel owner) slot) =
   slotEvaluationIdentity slot owner
 
-enterScope
+-- | Guarantee a newly entered child activation never reuses an ancestor
+-- 'DynamicScopeLabel' (preventing 'DeclarationOccurrence' collisions across
+-- chained evaluations).
+freshActivationIdentity :: EvaluationIdentity -> ScopeActivation -> EvaluationIdentity
+freshActivationIdentity initial parentActivation = go initial
+  where
+    go candidate
+      | activationContains (DynamicScopeLabel candidate) parentActivation =
+          go (slotEvaluationIdentity zeroSlot candidate)
+      | otherwise = candidate
+
+-- | Pure scope entry for non-'EvalM' boundaries ('SyntaxRewriting' and
+-- closed-block replay). Evaluation code inside 'EvalM' should always use
+-- 'enterScopeM', 'enterScopeWithDeclarationsM', or 'enterScopeWithReceiverM'.
+enterScopeAt
   :: EvaluationIdentity
   -> Scope
   -> Scope
-enterScope identity parent = Scope
+enterScopeAt identity parent = Scope
   { scopeDependentDeclarationLayers = scopeDependentDeclarationLayers parent
   , scopeRetainedDeclarationProviders = scopeRetainedDeclarationProviders parent
-  , scopeActivation = enterScopeActivation identity (scopeActivation parent)
+  , scopeActivation = enterScopeActivation freshId (scopeActivation parent)
   , scopeNextDeclarationSlot = zeroSlot
   , scopeHandoff = Just (scopeActivation parent)
   }
+  where
+    freshId = freshActivationIdentity identity (scopeActivation parent)
 
-enterScopeWithDeclarations
-  :: EvaluationIdentity
-  -> [DependentDeclarationBinding]
-  -> Scope
-  -> Scope
-enterScopeWithDeclarations identity declarations parent =
-  extendDependentDeclarations declarations (enterScope identity parent)
+enterScopeM :: Scope -> EvalM Scope
+enterScopeM parent = (`enterScopeAt` parent) <$> freshEvalIdentity
 
-enterScopeWithReceiver
-  :: EvaluationIdentity
-  -> ScopeActivation
+enterScopeWithDeclarationsM
+  :: [DependentDeclarationBinding]
   -> Scope
+  -> EvalM Scope
+enterScopeWithDeclarationsM declarations parent =
+  extendDependentDeclarations declarations <$> enterScopeM parent
+
+enterScopeWithReceiverM
+  :: ScopeActivation
   -> Scope
-enterScopeWithReceiver identity receiver parent =
-  (enterScope identity parent)
-    { scopeHandoff = Just receiver }
+  -> EvalM Scope
+enterScopeWithReceiverM receiver parent = do
+  entered <- enterScopeM parent
+  pure entered { scopeHandoff = Just receiver }
 
 handoffScopeValue :: Scope -> InterpretedValue -> InterpretedValue
 handoffScopeValue scope value =

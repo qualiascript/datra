@@ -64,7 +64,7 @@ import DatraTypes.Scope
 import Evaluation.Scope
   ( bindBinderName
   , bindParameterSlot
-  , enterScope
+  , enterScopeM
   , extendDependentDeclarations
   , handoffScopeValue
   , withDetachedActivation
@@ -185,8 +185,7 @@ walkDomainTelescope mode generics ordinarySlots supplied = do
   (evalBase, protectScope) <- case mode of
     ValidateDomainOnly _ -> pure (parent, Nothing)
     ValidateAndProtectDomain bodyScope _ -> do
-      domainId <- freshEvalIdentity
-      let ds = enterScope domainId (withDetachedActivation (scopeActivation bodyScope) parent)
+      ds <- enterScopeM (withDetachedActivation (scopeActivation bodyScope) parent)
       pure (ds, Just ds)
 
   let walkGenerics prepared [] = pure prepared

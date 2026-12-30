@@ -9,13 +9,12 @@ import DatraTypes.Evaluation
   ( EvalM
   , askScope
   , evalExpression
-  , freshEvalIdentity
   , withEvalScope
   )
 import Evaluation.Expression.Block (executeExpressionBlockM)
 import Evaluation.Expression.Protected (runProtectedOperationM)
 import Evaluation.Scope
-  ( enterScope
+  ( enterScopeM
   , extendStrictImports
   , handoffScopeValue
   )
@@ -30,7 +29,6 @@ evaluateWithExpressionM withExpression = do
           Just block -> executeExpressionBlockM block
   sources <- traverse evaluate (withExpressionOperands withExpression)
   runProtectedOperationM sources $ \actuals -> do
-    bodyId <- freshEvalIdentity
-    let child = extendStrictImports actuals (enterScope bodyId scope)
+    child <- extendStrictImports actuals <$> enterScopeM scope
     value <- withEvalScope child (evalExpression (withExpressionBody withExpression))
     pure (handoffScopeValue child value)

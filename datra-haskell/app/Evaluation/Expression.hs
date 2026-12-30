@@ -147,8 +147,7 @@ evalInContextualContinuationScopeM
   -> EvalM InterpretedValue
 evalInContextualContinuationScopeM role contextualValue expressionValue = do
   parent <- askScope
-  childId <- freshEvalIdentity
-  let child = extendContextualScope role contextualValue (enterScope childId parent)
+  child <- extendContextualScope role contextualValue <$> enterScopeM parent
   result <- withEvalScope child (evalExpression expressionValue)
   pure (handoffScopeValue child result)
 
@@ -208,8 +207,7 @@ evalExpressionM expressionValue = do
         rightValue <- evalExpression right
         liftEitherEval (checkedProtectedBinary protection operation leftValue rightValue)
       enterOpenedScope actual selectedBody = do
-        openedIdentity <- freshEvalIdentity
-        let child = openIsolatedProvider actual (enterScope openedIdentity scope)
+        child <- openIsolatedProvider actual <$> enterScopeM scope
         value <- withEvalScope child (evalExpression selectedBody)
         pure (handoffScopeValue child value)
       interpretProtectedValues expressions operation = do
@@ -365,9 +363,8 @@ evaluateDeclarationScope
   -> Either InterpretingError Scope
 evaluateDeclarationScope identity enclosing declarations = do
   entries <- traverse admit declarations
-  runEval identity enclosing $ do
-    frameId <- freshEvalIdentity
-    snd <$> admitDeclarationScopeWithinM (enterScope frameId enclosing) entries
+  runEval identity enclosing $
+    enterScopeM enclosing >>= fmap snd . (`admitDeclarationScopeWithinM` entries)
   where
     admit decl = case admitBlockDeclaration decl of
       AdmittedBlockEntry entry -> Right entry

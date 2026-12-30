@@ -39,7 +39,7 @@ import DatraTypes.Scope.Internal
   , ScopedDependentDeclaration (..)
   )
 import Evaluation.Scope
-  ( enterScope
+  ( enterScopeAt
   , pushEmptyLocalLayer
   , pushLocalDeclarationGroup
   , replaceLocalOccurrences
@@ -152,7 +152,7 @@ admitDeclarationFrame contextualize prove finalizeEvidence enclosing entries = d
 
 enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
 enterDependentDeclarationScope identity =
-  pushEmptyLocalLayer . enterScope identity
+  pushEmptyLocalLayer . enterScopeAt identity
 
 -- | Install source declarations in a fresh frame with block-wide @let@
 -- visibility without admission or contextual @this@, returning both the
@@ -165,7 +165,7 @@ installUncheckedDeclarationGroup
 installUncheckedDeclarationGroup identity enclosing entries =
   (group, pushLocalDeclarationGroup group allocated)
   where
-    entered = enterScope identity enclosing
+    entered = enterScopeAt identity enclosing
     (allocated, allocatedEntries) = reserveDeclarationOccurrences entries entered
     publications = map (uncurry DeclarationPublication) allocatedEntries
     group = UncheckedDeclarations (map snd (tieFrameDeclarations allocated publications))

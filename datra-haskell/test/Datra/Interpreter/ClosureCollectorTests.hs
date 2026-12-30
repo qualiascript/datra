@@ -997,16 +997,16 @@ testLazyImplementationMemoization = do
     \(callName, expected) -> do
       val <- either (\err -> fail (callName <> ": " <> show err)) pure (evaluateExpressionInScope paramScope (ref callName))
       assertEqual (callName <> " evaluates to " <> show expected) (Just expected) (interpretedInteger val)
-  -- 3. Lazy def annotation-only demand never forces the memoized implementation.
-  let outerId :& innerId :& _ = forkIdentities rootEvaluationIdentity
-      outerDef = addDeclarationModifier DeclarationDef
+  -- 3. Lazy def annotation-only demand never forces the memoized implementation,
+  -- and chained evaluateDeclarationScope calls at rootEvaluationIdentity never collide.
+  let outerDef = addDeclarationModifier DeclarationDef
         (declareTypedValue (literalIdentifierExpression (ident "guarded")) (ref "Int") (ref "missing"))
       innerDef = addDeclarationModifier DeclarationDef
         (declareTypedValue (literalIdentifierExpression (ident "guarded")) (ref "Int") (natural 5))
   outerScope <- either (fail . show) pure
-    (evaluateDeclarationScope outerId base [outerDef])
+    (evaluateDeclarationScope rootEvaluationIdentity base [outerDef])
   innerScope <- either (fail . show) pure
-    (evaluateDeclarationScope innerId outerScope [innerDef])
+    (evaluateDeclarationScope rootEvaluationIdentity outerScope [innerDef])
   guardedVal <- either (fail . show) pure (evaluateExpressionInScope innerScope (ref "guarded"))
   assertEqual "shadowing consistent def checks outer annotation without forcing outer memo thunk"
     (Just 5) (interpretedInteger guardedVal)
