@@ -196,7 +196,7 @@ classifyEvaluatedIdentifierHead
   :: InterpretedValue
   -> Either InterpretingError (Maybe NamedSlotBinding)
 classifyEvaluatedIdentifierHead raw =
-  case optionalUnderlying raw of
+  case maybeUnderlying raw of
     Just present -> do
       evaluated <- identifierValueFromStringValue present
       traverse (`makeNamedSlotBinding` OptionalSlotName)

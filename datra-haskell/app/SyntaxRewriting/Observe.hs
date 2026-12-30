@@ -40,7 +40,7 @@ import DatraTypes
   , PreparedDependentSlot
   , argumentSchemaBindings
   , argumentSchemaFromValue
-  , decideValueSubfederation
+  , decideCaptureSlotSubfederation
   , preparedDependentSlotExpectedType
   )
 import DatraTypes.Scope (Scope)
@@ -221,7 +221,7 @@ decideCandidate selected =
       where
         checkSemantic expectedType actual = case (actual, expectedType) of
           (SemanticProved actualValue, Just expected) ->
-            case decideValueSubfederation actualValue expected of
+            case decideCaptureSlotSubfederation actualValue expected of
               DecisionProved () -> Right CaptureProved
               DecisionRefuted -> refuteCapture
                 (rejectionDetails slot captureSource

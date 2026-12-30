@@ -786,8 +786,8 @@ testOpaqueIdentifierRules = do
       leftLang = langFor "left"
       rightLang = langFor "right"
       sharedLang = langFor "shared"
-      leftImage = Strings.nonEmptyLangUnion leftLang sharedLang
-      rightImage = Strings.nonEmptyLangUnion rightLang sharedLang
+      leftImage = Strings.nonEmptyLangUnion (leftLang :| [sharedLang])
+      rightImage = Strings.nonEmptyLangUnion (rightLang :| [sharedLang])
       bindingFor lang = Types.requiredNamedSlotBinding (Types.makeBinderName lang)
       blockFor name = Types.makeClosedExpressionBlock
         (Types.makeExpressionBlock [] [] (TestSyntax.asciiString name)) [] []
@@ -870,7 +870,7 @@ testArgumentSchemas = do
         AST.StringTemplate body
           | Just literal <- AST.staticStringTemplate body -> Right (Strings.maybeStringValue literal)
         AST.DeclarationExpression decl
-          | AST.IdentifierExpression (AST.OptionalType inner) <- AST.dependentDeclarationHead decl
+          | AST.OptionalType (AST.IdentifierExpression inner) <- AST.dependentDeclarationHead decl
           , AST.DeclaredType ann <- AST.dependentDeclarationBody decl
           , ann == naturalExpression -> case inner of
               AST.StringTemplate body
@@ -889,8 +889,8 @@ testArgumentSchemas = do
           | otherwise -> Left (Types.UnknownIdentifier "unexpected test expression")
       privateOptional = AST.DeclarationExpression
         (AST.declareType
-          (AST.IdentifierExpression
-            (AST.OptionalType (AST.stringLiteralExpression (Strings.nonEmptyFromText "_value"))))
+          (AST.OptionalType
+            (AST.IdentifierExpression (AST.stringLiteralExpression (Strings.nonEmptyFromText "_value"))))
           naturalExpression)
   assert "private optional parameters use a structured boundary error"
     (case Types.compileParameters evaluateNatural privateOptional of

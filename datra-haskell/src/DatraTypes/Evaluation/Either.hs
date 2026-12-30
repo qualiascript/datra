@@ -42,7 +42,7 @@ import Evaluation.Inhabitation
   , inhabitationRepresentative
   , unionInhabitation
   )
-import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatural)
+import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatural, makeNothing)
 import Evaluation.Error (InterpretingError (EitherAlternativesNotDistinct))
 import Evaluation.Federation.Structure (sequenceOperands)
 import Evaluation.Identifier
@@ -154,10 +154,20 @@ decideFederationDisjointness = decide
           bothDisjoint
             (decide l (evaluatedEitherLeft rightEither))
             (decide l (evaluatedEitherRight rightEither))
-      | Just mPair <- unwrapOptionalPresentPair l r =
-          maybe DisjointnessProved (uncurry decide) mPair
       | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm l = overlapWithAny r
       | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm r = overlapWithAny l
+      | Just NothingForm <- exactValueForm l
+      , Just (JustForm _) <- exactValueForm r = DisjointnessProved
+      | Just (JustForm _) <- exactValueForm l
+      , Just NothingForm <- exactValueForm r = DisjointnessProved
+      | Just NothingForm <- exactValueForm l
+      , Just NothingForm <- exactValueForm r = DisjointnessOverlap (Just l)
+      | Just NothingForm <- exactValueForm l = disjointFromNothing r
+      | Just NothingForm <- exactValueForm r = disjointFromNothing l
+      | Just (JustForm lInner) <- exactValueForm l
+      , Just (JustForm rInner) <- exactValueForm r = decide lInner rInner
+      | Just (JustForm _) <- exactValueForm l = DisjointnessProved
+      | Just (JustForm _) <- exactValueForm r = DisjointnessProved
       | (PrivateDeclarationValue _ lUnderlying, UnnamedValue _) <-
           (classifyDeclarationWrapper l, classifyDeclarationWrapper r) = decide lUnderlying r
       | (UnnamedValue _, PrivateDeclarationValue _ rUnderlying) <-
@@ -220,6 +230,15 @@ decideFederationDisjointness = decide
     isBottom v = case exactValueForm v of
       Just NeverForm -> True
       _ -> maybe False langIsEmpty (stringLanguageOf v)
+
+    disjointFromNothing other =
+      case selectFederationMember emptyMapValue other of
+        DecisionProved _ -> DisjointnessOverlap (Just emptyMapValue)
+        DecisionRefuted -> case selectFederationMember makeNothing other of
+          DecisionProved _ -> DisjointnessOverlap (Just makeNothing)
+          DecisionRefuted -> DisjointnessProved
+          DecisionUndecidable -> DisjointnessUndecidable
+        DecisionUndecidable -> DisjointnessUndecidable
 
     overlapWithAny other = case classifyDeclarationWrapper other of
       PublicRequiredDeclarationValue _ _ -> DisjointnessProved

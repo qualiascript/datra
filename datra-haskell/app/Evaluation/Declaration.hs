@@ -9,7 +9,7 @@ module Evaluation.Declaration
   , captureSelectMember
   , captureDeclarationSchema
   , prepareDependentDeclarationBranch
-  , evaluateDependentDeclarationMember
+  , evaluateDeclarationValueMember
   , evaluatePreparedSourceBranch
   , evaluatePreparedValueBranch
   , attachDeclarationCanonicalEvidence
@@ -27,8 +27,11 @@ import DatraLanguage.AST
 import DatraTypes.Strings qualified as Strings
 import DatraLanguage.Scoping (declarationCaptureHeads)
 import DatraLanguage.DependentDeclaration
-  ( dependentDeclaration, dependentDeclarationBranchOrdinal
-  , dependentDeclarationBranchTemplate )
+  ( ShadowingProtection (..)
+  , dependentDeclaration, dependentDeclarationBranchOrdinal
+  , dependentDeclarationBranchTemplate
+  , foldBlockEntry
+  )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt)
   )
@@ -79,7 +82,7 @@ import Evaluation.Declaration.Branch
   )
 import Evaluation.Expression.Block (BlockFrameMode (UncheckedBlockFrame), constructExpressionBlock)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
-import Evaluation.Expression.Protected (contextuallySpecify, runProtectedOperationM)
+import Evaluation.Expression.Protected (runProtectedOperationM)
 import Evaluation.Function (applyFunction, seedCallableValue)
 import Evaluation.Inverse (prepareDeclarationCanonicalEvidence)
 import Evaluation.Scope
@@ -106,13 +109,21 @@ import Evaluation.Scope
 import Evaluation.Scope.Contextual (evaluateContextualBinding, extendContextualScope)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Lookup
-  ( MemberDemand (..)
-  , SelectMember
+  ( SelectMember (..)
+  , SelectedMember (..)
   , selectForwardedDeclarationSyntax
   , selectLexicalDeclaration
   )
 import Evaluation.Scope.Protection (runProtected2WithContract)
 import StringInterpolation (CaptureSlot)
+
+-- | Internal demand mode distinguishing value evaluation from lazy @def@
+-- shadowing-contract evaluation (which leaves the implementation unevaluated
+-- whenever an explicit type annotation is present).
+data MemberDemand
+  = DemandMemberValue
+  | DemandProtectionAnnotation
+  deriving (Eq, Show)
 
 declarationIdentities
   :: ScopedDependentDeclaration
@@ -178,9 +189,9 @@ evaluateDeclarationPayload applyId demand scoped captured maybeAnnotation implem
     contextualCapture capture value = case preparedDependentSlotName capture of
       Just name -> do
         let rawVal = snd (suppliedArgumentValue value)
-        specified <- specifyValues rawVal schema
+        specified <- specifyCaptureSlot rawVal schema
         pure (namedSlotAssignedValue (requiredNamedSlotBinding name) schema rawVal specified)
-      Nothing -> specifyValues value schema
+      Nothing -> specifyCaptureSlot value schema
       where
         schema = preparedDependentSlotTarget capture
 
@@ -645,32 +656,35 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
     wrapCapture slot val = maybe val (`binderNameTypeValue` val) (preparedDependentSlotName slot)
 
 selectEvaluatedDeclarationMember
-  :: MemberDemand
-  -> ScopedDependentDeclaration
-  -> Maybe InterpretedValue
+  :: ScopedDependentDeclaration
+  -> ShadowingProtection InterpretedValue
   -> EvaluatedDependentDeclarationImplementation
   -> Maybe DeclarationNameEvidence
   -> String
-  -> EvalM (Maybe LazyMember)
-selectEvaluatedDeclarationMember demand scoped maybeAnnVal implementation admitted name = do
+  -> EvalM (Maybe SelectedMember)
+selectEvaluatedDeclarationMember scoped protection implementation admitted name = do
   selected <- selectDeclarationName admitted scoped name
   case selected of
     Nothing -> pure Nothing
-    Just witness -> Just . lazyMember <$> deferEval (concreteMember witness)
+    Just witness -> do
+      valueDemand <- lazyMember <$> deferEval (concreteValue witness)
+      let contractDemand = case protection of
+            UnprotectedDeclaration -> Nothing
+            ProtectedDeclaration Nothing -> Just valueDemand
+            ProtectedDeclaration (Just annVal) ->
+              Just (lazyMember (Right (NamedMember name annVal)))
+      pure (Just (SelectedMember valueDemand contractDemand))
   where
-    concreteMember witness@(DeclarationSourceWitness _ branch values) =
-      case (demand, maybeAnnVal) of
-        (DemandProtectionAnnotation, Just annVal) ->
-          pure (NamedMember name annVal)
-        _ -> case (implementation, values) of
-          (InterpretedDependentDeclarationValue payload, _) -> do
-            let captured = scopedDependentDeclarationScope scoped
-                (_, _, _, applyId) = declarationIdentities scoped
-            result <- liftEitherEval (applyDeclarationCallableToValues applyId captured payload values)
-            NamedMember name <$> attachCanonicalWitness scoped admitted witness result
-          (_, []) ->
-            pure (NamedMember name (preparedDeclarationValue branch implementation))
-          _ -> throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    concreteValue witness@(DeclarationSourceWitness _ branch values) =
+      case (implementation, values) of
+        (InterpretedDependentDeclarationValue payload, _) -> do
+          let captured = scopedDependentDeclarationScope scoped
+              (_, _, _, applyId) = declarationIdentities scoped
+          result <- liftEitherEval (applyDeclarationCallableToValues applyId captured payload values)
+          NamedMember name <$> attachCanonicalWitness scoped admitted witness result
+        (_, []) ->
+          pure (NamedMember name (preparedDeclarationValue branch implementation))
+        _ -> throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 -- | Demand a 0-capture singleton literal declaration directly at an explicit
 -- runtime boundary (such as module preparation) without string re-lookup.
@@ -711,48 +725,90 @@ evaluateSingletonDeclarationValue scoped admitted
           ParameterizedDeclarationBranch {} -> pure Nothing
       _ -> pure Nothing
 
--- | Prepare a name match and retain its payload computation until the caller
--- has resolved competing declarations.
+-- | Prepare a name match and retain both its value demand and optional @def@
+-- shadowing-contract demand until the caller has resolved competing declarations.
 selectDependentDeclarationMember
-  :: MemberDemand
-  -> ScopedDependentDeclaration
+  :: ScopedDependentDeclaration
   -> Maybe DeclarationNameEvidence
   -> String
-  -> EvalM (Maybe LazyMember)
-selectDependentDeclarationMember demand scoped admitted name =
+  -> EvalM (Maybe SelectedMember)
+selectDependentDeclarationMember scoped admitted name =
   case scopedDeclarationBinding scoped of
     BoundParameterBinding _ binder value ->
       pure (if identifierMember name (binderNameLanguage binder)
-        then Just (lazyMember (Right (NamedMember name value)))
+        then Just (SelectedMember (lazyMember (Right (NamedMember name value))) Nothing)
         else Nothing)
     ContextualDeclarationBinding role target chain ->
       pure $ if name == contextualTargetName role target
-        then Just (lazyMember (NamedMember name <$> evaluateContextualBinding target chain))
+        then Just (SelectedMember (lazyMember (NamedMember name <$> evaluateContextualBinding target chain)) Nothing)
         else Nothing
     BoundSyntaxBinding _ binder capturedSyntax implementation ->
       let (_, defId, _, _) = declarationIdentities scoped
       in if identifierMember name (binderNameLanguage binder)
-          then Just . lazyMember <$> deferEval
-            (NamedMember name <$> inEvalContext defId capturedSyntax (evalExpression implementation))
+          then do
+            demand <- lazyMember <$> deferEval
+              (NamedMember name <$> inEvalContext defId capturedSyntax (evalExpression implementation))
+            pure (Just (SelectedMember demand Nothing))
           else pure Nothing
     EvaluatedDeclarationBinding _ mods implementation ->
-      selectEvaluatedDeclarationMember demand scoped
-        (protectionAnnotation (declProtection mods)) implementation admitted name
-    SourceDeclarationBinding {} ->
-      case scopedDependentDeclarationSource scoped of
-        Nothing -> pure Nothing
-        Just (maybeAnn, implementation) -> do
-          selected <- selectDeclarationName admitted scoped name
-          case selected of
-            Nothing -> pure Nothing
-            Just witness -> Just . lazyMember <$> deferEval
-              (evaluateDependentDeclarationMember demand scoped admitted maybeAnn implementation witness name)
+      selectEvaluatedDeclarationMember scoped
+        (declProtection mods) implementation admitted name
+    SourceDeclarationBinding entry ->
+      foldBlockEntry (\_ mods implementation -> do
+        selected <- selectDeclarationName admitted scoped name
+        case selected of
+          Nothing -> pure Nothing
+          Just witness -> do
+            let maybeAnn = protectionAnnotation (declProtection mods)
+            valueDemand <- lazyMember <$> deferEval
+              (evaluateDependentDeclarationMember DemandMemberValue scoped admitted maybeAnn implementation witness name)
+            contractDemand <- case declProtection mods of
+              UnprotectedDeclaration -> pure Nothing
+              ProtectedDeclaration Nothing -> pure (Just valueDemand)
+              ProtectedDeclaration (Just annExpr) ->
+                Just . lazyMember <$> deferEval
+                  (evaluateDependentDeclarationMember DemandProtectionAnnotation scoped admitted (Just annExpr) implementation witness name)
+            pure (Just (SelectedMember valueDemand contractDemand)))
+        entry
     CapturePlaceholderBinding {} -> pure Nothing
+
+-- | Select only a @def@ declaration's lazy shadowing-contract demand, skipping
+-- unprotected declarations in O(1) without forcing their name schemas.
+selectDependentDeclarationContract
+  :: ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
+  -> String
+  -> EvalM (Maybe LazyMember)
+selectDependentDeclarationContract scoped admitted name =
+  case scopedDeclarationBinding scoped of
+    EvaluatedDeclarationBinding _ mods implementation ->
+      case declProtection mods of
+        UnprotectedDeclaration -> pure Nothing
+        protection ->
+          (>>= selectedMemberContract) <$>
+            selectEvaluatedDeclarationMember scoped protection implementation admitted name
+    SourceDeclarationBinding entry ->
+      foldBlockEntry (\_ mods implementation ->
+        case declProtection mods of
+          UnprotectedDeclaration -> pure Nothing
+          ProtectedDeclaration maybeAnn -> do
+            selected <- selectDeclarationName admitted scoped name
+            case selected of
+              Nothing -> pure Nothing
+              Just witness ->
+                Just . lazyMember <$> deferEval
+                  (evaluateDependentDeclarationMember DemandProtectionAnnotation scoped admitted maybeAnn implementation witness name))
+        entry
+    _ -> pure Nothing
 
 captureSelectMember :: EvalM SelectMember
 captureSelectMember = do
-  selectM <- captureEval (\(demand, decl, adm, name) -> selectDependentDeclarationMember demand decl adm name)
-  pure (\dem d a n -> selectM (dem, d, a, n))
+  selectVal <- captureEval (\(decl, adm, name) -> selectDependentDeclarationMember decl adm name)
+  selectContract <- captureEval (\(decl, adm, name) -> selectDependentDeclarationContract decl adm name)
+  pure SelectMember
+    { selectMemberValue = \d a n -> selectVal (d, a, n)
+    , selectProtectionContract = \d a n -> selectContract (d, a, n)
+    }
 
 captureDeclarationSchema :: ScopedDependentDeclaration -> EvalM (CaptureSlot -> Interpreter)
 captureDeclarationSchema scoped = do
@@ -794,6 +850,16 @@ selectDeclarationName admitted scoped name = do
           evalSchema <- captureDeclarationSchema scoped
           liftEitherEval (admitSingleDeclaration evalSchema scoped)
       liftEitherEval (declarationNameSelector evidence name)
+
+evaluateDeclarationValueMember
+  :: ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
+  -> Maybe Expression
+  -> Expression
+  -> DeclarationSourceWitness
+  -> String
+  -> EvalM NamedMember
+evaluateDeclarationValueMember = evaluateDependentDeclarationMember DemandMemberValue
 
 evaluateDependentDeclarationMember
   :: MemberDemand

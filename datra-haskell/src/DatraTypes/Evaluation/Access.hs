@@ -1,6 +1,7 @@
 -- | Checked access through an evaluated insertion capability.
 module Evaluation.Access
   ( accessValues
+  , unconsList
   ) where
 
 import DatraOrdinal
@@ -45,9 +46,10 @@ import Evaluation.Map
   , emptyAtlasMap
   , makeAtlasExpansion
   , makeAtlasMap
+  , makeFlatAtlasMap
   )
 import DatraTypes.Strings.Value (accessStringValue)
-import Evaluation.Construction (makeExplicit, makeFormulation)
+import Evaluation.Construction (makeExplicit, makeFormulation, makeNatural, makeNothing)
 import Evaluation.Numerical (requireIntegerLimit)
 import Evaluation.Access.RangeSelection
   ( AccessSource (..)
@@ -89,6 +91,24 @@ accessValues mapValue insertionValue =
     Right PositiveInfinity ->
       accessValues mapValue (makeExplicit ComputedOrigin (omegaPower 1))
     _ -> accessUncoerced mapValue insertionValue
+
+-- | Split an Atlas map into @Nothing@ when empty or @Just (head, tail)@ when
+-- inhabited, owned here alongside 'accessValues' so @!?@ does not duplicate
+-- map-splitting logic in expression evaluation.
+unconsList
+  :: InterpretedValue
+  -> Either InterpretingError InterpretedValue
+unconsList value = do
+  let orderType = interpretedMapFinalOrderType (interpretedMap value)
+  if isZeroOrdinal orderType
+    then Right makeNothing
+    else do
+      headValue <- accessValues value (makeNatural 0)
+      tailRange <- RangeEvaluation.naturalRangeUpwardsValue 1
+      tailValue <- accessValues value tailRange
+      let pair = makeFlatAtlasMap
+            (map (coalizeMapMemberAt flatAtlasPages) [headValue, tailValue])
+      Right (makeJustValue pair)
 
 accessUncoerced
   :: InterpretedValue

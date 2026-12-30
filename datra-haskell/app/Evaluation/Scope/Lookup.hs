@@ -1,8 +1,8 @@
 -- | Single Zipper-driven lexical visibility, import-precedence, @def@-shadowing,
 -- @rule@-exclusion, and group-selection authority over 'Scope'.
 module Evaluation.Scope.Lookup
-  ( MemberDemand (..)
-  , SelectMember
+  ( SelectedMember (..)
+  , SelectMember (..)
   , scopeLookupNameVisible
   , scopeLookupCandidateKeys
   , resolveIdentifierAccess
@@ -19,7 +19,7 @@ import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.List (partition)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Maybe (isJust, listToMaybe)
+import Data.Maybe (catMaybes, isJust, listToMaybe)
 import DatraLanguage.AST
   ( Expression (..)
   , SimpleIdentifierString (..)
@@ -62,7 +62,6 @@ import Evaluation.Scope
   ( declarationAcceptsName
   , declarationBranchSkeletonLang
   , declarationIsCanonicalValue
-  , declarationIsShadowProtected
   , declarationRole
   , declarationStaticNameLang
   , layerExposesName
@@ -73,23 +72,38 @@ import Evaluation.Scope
   , scopedIdentifierBranches
   )
 
--- | Whether member selection demands the declaration's value or only its
--- @def@ shadowing-protection type annotation (leaving the implementation
--- unevaluated when an explicit annotation is present).
-data MemberDemand
-  = DemandMemberValue
-  | DemandProtectionAnnotation
-  deriving (Eq, Show)
+-- | Lazy demands produced by selecting a declaration member for a name:
+-- 'selectedMemberValue' demands the member's value, while
+-- 'selectedMemberContract' is 'Just' a lazy @def@ shadowing-contract thunk
+-- (annotation when annotated, value when unannotated) or 'Nothing' when
+-- unprotected.
+data SelectedMember = SelectedMember
+  { selectedMemberValue :: !LazyMember
+  , selectedMemberContract :: !(Maybe LazyMember)
+  }
 
-type SelectMember = MemberDemand -> ScopedDependentDeclaration -> Maybe DeclarationNameEvidence -> String
-  -> Either InterpretingError (Maybe LazyMember)
+-- | Opaque member-selection capability supplied by 'Evaluation.Declaration'.
+-- 'selectProtectionContract' skips unprotected declarations in O(1) without
+-- exposing raw boolean predicates to lookup consumers.
+data SelectMember = SelectMember
+  { selectMemberValue
+      :: ScopedDependentDeclaration
+      -> Maybe DeclarationNameEvidence
+      -> String
+      -> Either InterpretingError (Maybe SelectedMember)
+  , selectProtectionContract
+      :: ScopedDependentDeclaration
+      -> Maybe DeclarationNameEvidence
+      -> String
+      -> Either InterpretingError (Maybe LazyMember)
+  }
 
 type DeclarationCandidate = (ScopedDependentDeclaration, Maybe DeclarationNameEvidence)
 
 data LexicalMember = LexicalMember
   { lexicalDeclaration :: Maybe ScopedDependentDeclaration
-  , lexicalDemand :: LazyMember
-  , lexicalProtectedDeclarations :: [DeclarationCandidate]
+  , lexicalSelected :: SelectedMember
+  , lexicalProtectedContracts :: [LazyMember]
   }
 
 isStrictLayer :: DependentDeclarationLayer -> Bool
@@ -112,20 +126,22 @@ resolveIdentifierAccess select scope name = do
   case selection of
     Nothing -> Left (UnknownIdentifier name)
     Just member -> do
-      selected <- namedMemberValue <$> demandNamedMember (lexicalDemand member)
-      mapM_ (validateProtected selected)
-        (lexicalProtectedDeclarations member)
-      pure selected
+      selected <- namedMemberValue <$> demandNamedMember (selectedMemberValue (lexicalSelected member))
+      case lexicalProtectedContracts member of
+        [] -> pure selected
+        outerContracts -> do
+          originals <- traverse (fmap namedMemberValue . demandNamedMember) outerContracts
+          mapM_ (validateAgainst selected) originals
+          case selectedMemberContract (lexicalSelected member) of
+            Nothing -> pure ()
+            Just ownContract -> do
+              ownVal <- namedMemberValue <$> demandNamedMember ownContract
+              mapM_ (validateAgainst ownVal) originals
+          pure selected
   where
-    validateProtected selected (declaration, admitted) = do
-      protected <- select DemandProtectionAnnotation declaration admitted name
-        >>= traverse demandNamedMember
-      case protected of
-        Nothing -> Right ()
-        Just original
-          | DecisionProved () <- decideValueSubfederation selected (namedMemberValue original) ->
-              Right ()
-          | otherwise -> Left (InconsistentShadowing name)
+    validateAgainst candidate original
+      | DecisionProved () <- decideValueSubfederation candidate original = Right ()
+      | otherwise = Left (InconsistentShadowing name)
 
 -- | Select the declaration that owns a free reference without demanding its value.
 selectLexicalDeclaration
@@ -157,7 +173,7 @@ selectUnprotectedDeclaration
   :: SelectMember -> Scope -> String -> Maybe ScopedDependentDeclaration
 selectUnprotectedDeclaration select scope name =
   case selectLexicalMember select scope name of
-    Right (Just member) | null (lexicalProtectedDeclarations member) ->
+    Right (Just member) | null (lexicalProtectedContracts member) ->
       lexicalDeclaration member
     _ -> Nothing
 
@@ -255,16 +271,17 @@ selectLexicalMember
   :: SelectMember -> Scope -> String
   -> Either InterpretingError (Maybe LexicalMember)
 selectLexicalMember select scope name = runMaybeT $ do
-  (Zipper _ layer outer, (declaration, demand)) <-
+  (Zipper _ layer outer, (declaration, selected)) <-
     selectFirstLayer (selectMember name select) (zipperPositions (scopeDependentDeclarationLayers scope))
-  let protected =
+  let outerCandidates =
         [ guarded
         | outerLayer <- outer
         , layerExposesName outerLayer name
         , Just group <- [layerDeclarationGroup outerLayer]
         , guarded <- nameCandidates name group
-        , declarationIsShadowProtected (fst guarded)
         ]
+  protectedContracts <- lift $ catMaybes <$>
+    traverse (\(decl, adm) -> selectProtectionContract select decl adm name) outerCandidates
   if isStrictLayer layer
     then do
       peer <- lift $ runMaybeT $
@@ -274,22 +291,23 @@ selectLexicalMember select scope name = runMaybeT $ do
         Nothing -> pure ()
         Just _ -> lift (Left (AmbiguousStrictImport name))
     else pure ()
-  pure (LexicalMember declaration demand protected)
+  pure (LexicalMember declaration selected protectedContracts)
 
 selectMember
   :: String -> SelectMember -> DependentDeclarationLayer
-  -> Either InterpretingError (Maybe (Maybe ScopedDependentDeclaration, LazyMember))
+  -> Either InterpretingError (Maybe (Maybe ScopedDependentDeclaration, SelectedMember))
 selectMember name select layer
   | not (layerExposesName layer name) = Right Nothing
   | otherwise = case layerContent layer of
       DeclarationGroupLayer group ->
-        fmap (\(decl, demand) -> (Just decl, demand))
+        fmap (\(decl, selected) -> (Just decl, selected))
           <$> selectDeclarationMemberInGroup
-                (\declaration admitted -> select DemandMemberValue declaration admitted name)
+                (\declaration admitted -> selectMemberValue select declaration admitted name)
                 name
                 group
       ValueNamespaceLayer ns ->
-        fmap (Nothing,) <$> selectNamedNamespaceMember ns name
+        fmap (\demand -> (Nothing, SelectedMember demand Nothing))
+          <$> selectNamedNamespaceMember ns name
 
 selectFirstLayer
   :: (DependentDeclarationLayer -> Either InterpretingError (Maybe member))

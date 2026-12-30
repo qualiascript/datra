@@ -302,9 +302,11 @@ module DatraTypes
   , booleanTypeValue
   , eitherValue
   , optionalValue
-  , optionalPresentType
+  , justValue
+  , liftMaybeResult
+  , unconsList
   , justUnderlying
-  , optionalUnderlying
+  , maybeUnderlying
   , nothingValue
   , isNothingValue
   , makeIdentifierExpression
@@ -472,8 +474,11 @@ module DatraTypes
   , validateFunctionInput
   , specifyValues
   , specifyDependentSumElement
+  , contextuallySpecify
   , contextuallySpecifyValues
   , contextualSpecificationValue
+  , decideCaptureSlotSubfederation
+  , specifyCaptureSlot
   , identifierGivenValue
   , identifierIntermediateValue
   , interpretedValueKind
@@ -516,7 +521,7 @@ import Evaluation.Error
   , overloadFailureIsAmbiguous
   )
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Access (accessValues)
+import Evaluation.Access (accessValues, unconsList)
 import Evaluation.Construction
   ( makeIdentifierExpression
   , makeFormulation
@@ -611,10 +616,11 @@ import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Optional
   ( justUnderlying
   , isNothingValue
+  , liftMaybeResult
+  , makeJustValue
+  , makeMaybeValue
   , makeNothing
-  , makeOptionalValue
-  , optionalPresentType
-  , optionalUnderlying
+  , maybeUnderlying
   )
 import Evaluation.Presentation
   ( canonicalValueText
@@ -803,9 +809,12 @@ import Evaluation.OrdinalIndexedFamily
   )
 import Evaluation.Specification
   ( contextualSpecificationValue
+  , contextuallySpecify
   , contextuallySpecifyValues
+  , decideCaptureSlotSubfederation
   , identifierGivenValue
   , identifierIntermediateValue
+  , specifyCaptureSlot
   , specifyValues
   , validateFunctionInput
   )
@@ -1020,7 +1029,10 @@ eitherValue = makeEitherValue
 optionalValue
   :: InterpretedValue
   -> Either InterpretingError InterpretedValue
-optionalValue = makeOptionalValue
+optionalValue = makeMaybeValue
+
+justValue :: InterpretedValue -> InterpretedValue
+justValue = makeJustValue
 
 nothingValue :: InterpretedValue
 nothingValue = makeNothing

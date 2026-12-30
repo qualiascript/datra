@@ -32,7 +32,11 @@ import Evaluation.Scope
   , scopedDependentDeclarationSource
   , scopedIdentifierBranches
   )
-import Evaluation.Scope.Lookup (MemberDemand (DemandMemberValue), selectDeclarationMemberInGroup)
+import Evaluation.Scope.Lookup
+  ( SelectMember (selectMemberValue)
+  , SelectedMember (selectedMemberValue)
+  , selectDeclarationMemberInGroup
+  )
 
 -- | Capture the current 'EvalM' environment once and return a pure, lazy
 -- builder projecting any 'DeclarationGroup' into its 'DependentDeclarationFamily'
@@ -45,8 +49,8 @@ captureDeclarationFamily = do
         where
           entries = declarationGroupEntries group
           namespace = namedNamespaceFromSelector (declarationGroupSkeletonLang group) selectMember
-          selectMember name = fmap snd <$> selectDeclarationMemberInGroup
-            (\decl adm -> selectMemberM DemandMemberValue decl adm name)
+          selectMember name = fmap (selectedMemberValue . snd) <$> selectDeclarationMemberInGroup
+            (\decl adm -> selectMemberValue selectMemberM decl adm name)
             name
             group
           enumeration = combineDeclarationFamilyEnumerations
@@ -62,7 +66,7 @@ captureDeclarationProjections = do
     evaluatePreparedSourceBranch scoped admitted (scopedDependentDeclarationScope scoped)
       branchOrdinal maybeAnn implementation writtenSource branch (preparedDeclarationCaptures branch) [])
   evalSourceMember <- captureEval (\(scoped, admitted, maybeAnn, implementation, witness, name) ->
-    evaluateDependentDeclarationMember DemandMemberValue scoped admitted maybeAnn implementation witness name)
+    evaluateDeclarationValueMember scoped admitted maybeAnn implementation witness name)
   prepBranch <- captureEval (\(scoped, template) ->
     prepareDependentDeclarationBranch scoped template)
   let projectEntry scoped admitted =

@@ -7,8 +7,11 @@
 module Evaluation.Specification
   ( validateFunctionInput
   , specifyValues
+  , contextuallySpecify
   , contextuallySpecifyValues
   , contextualSpecificationValue
+  , decideCaptureSlotSubfederation
+  , specifyCaptureSlot
   , identifierGivenValue
   , identifierIntermediateValue
   ) where
@@ -16,6 +19,7 @@ module Evaluation.Specification
 import Control.Monad (foldM)
 import Data.Maybe (isJust, isNothing)
 import Evaluation.Arguments (argumentAlternatives)
+import Evaluation.Construction (makeNothing)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
   ( AtlasMapFederationRefutation
@@ -23,17 +27,21 @@ import Evaluation.Error
   , FunctionFailure (..)
   , InterpretingError
       ( AtlasMapFederationOperationRefuted
+      , AtlasMapFederationOperationUndecidable
       , FunctionEvaluationFailed
       )
   )
 import Evaluation.Identifier
   ( DeclarationSlotView (..)
+  , DeclarationWrapper (..)
+  , classifyDeclarationWrapper
+  , decideDeclarationHeadSubfederation
   , declarationHeadNamesFor
   , declarationSlotView
   , evaluatedIdentifierNameAndUnderlying
   , namedSlotTypeValue
   )
-import Evaluation.Specification.Decision (Decision (DecisionProved))
+import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Specification.Subfederation
   ( decideValueSubfederation
   )
@@ -119,6 +127,16 @@ specifyValuesWithoutEvidence source target
         source
         target
 
+-- | Single contextual specification entrypoint: applies contextual inference
+-- and materializes the underlying value while preserving proved @Nothing@ /
+-- @Just@ branch tags.
+contextuallySpecify
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+contextuallySpecify source target =
+  contextuallySpecifyValues source target >>= contextualSpecificationValue
+
 -- | Apply an expected type as inference context. Ordinary specification keeps
 -- its explicit semantics; this extension is only for a surrounding construct
 -- whose target makes exactly one named alternative possible.
@@ -133,12 +151,13 @@ contextuallySpecifyValues source target =
       case justUnderlying target of
         Just underlying
           | Nothing <- justUnderlying source
-          , not (isNothingValue source) -> do
+          , not (isNothingValue source)
+          , not (isEmptyMap source) -> do
               prepared <- contextuallySpecifyValues source underlying
               let given = case decideValueSubfederation source underlying of
                     DecisionProved () -> source
                     _ -> prepared
-              pure (makeOptionalPresentValue given)
+              pure (makeJustValue given)
         _ -> case exactValueForm target of
           Just (DependentDeclarationValueForm decl)
             | sourceHasNoIdentifier source -> do
@@ -163,6 +182,63 @@ contextuallySpecifyValues source target =
                 AtlasMapFederationSpecificationHasNoMatchingMember)
           _ -> Left original
 
+-- | Single authority for checking whether a supplied value satisfies a
+-- parameter or capture slot target:
+--   * Public required declaration targets (@x : T@) never forge a required
+--     public name for an unnamed value; when a matching head name is supplied,
+--     the payload may still lift contextually (e.g. @x := \"one\"@ into @x : Tag?@).
+--   * Private / unnamed targets (@_x : T@, @T@) and optional-name payloads
+--     (@a? : T@) allow unique contextual lifting (such as bare @v@ into @Just T@),
+--     preserving Kleene-3 uncertainty.
+decideCaptureSlotSubfederation
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Decision ()
+decideCaptureSlotSubfederation source target =
+  case decideValueSubfederation source target of
+    DecisionProved () -> DecisionProved ()
+    DecisionUndecidable -> DecisionUndecidable
+    DecisionRefuted -> case classifyDeclarationWrapper target of
+      PublicRequiredDeclarationValue tgtDecl underlying ->
+        case classifyDeclarationWrapper source of
+          PublicRequiredDeclarationValue srcDecl srcPayload ->
+            checkNamedPayload srcDecl tgtDecl srcPayload underlying
+          _ -> DecisionRefuted
+      PublicOptionalDeclarationValue tgtDecl underlying ->
+        case classifyDeclarationWrapper source of
+          UnnamedValue _ -> liftDecision source underlying
+          PublicRequiredDeclarationValue srcDecl srcPayload ->
+            checkNamedPayload srcDecl tgtDecl srcPayload underlying
+          PublicOptionalDeclarationValue srcDecl srcPayload ->
+            checkNamedPayload srcDecl tgtDecl srcPayload underlying
+          PrivateDeclarationValue _ srcPayload -> liftDecision srcPayload underlying
+      PrivateDeclarationValue _ underlying -> liftDecision source underlying
+      UnnamedValue _ -> liftDecision source target
+  where
+    checkNamedPayload srcDecl tgtDecl srcPayload underlying =
+      case decideDeclarationHeadSubfederation srcDecl tgtDecl of
+        DecisionProved () -> liftDecision srcPayload underlying
+        DecisionUndecidable -> DecisionUndecidable
+        DecisionRefuted -> DecisionRefuted
+
+    liftDecision s t = case contextuallySpecifyValues s t of
+      Right _ -> DecisionProved ()
+      Left (AtlasMapFederationOperationUndecidable _) -> DecisionUndecidable
+      Left _ -> DecisionRefuted
+
+-- | Specify a supplied value against a capture slot schema using the same
+-- policy as 'decideCaptureSlotSubfederation' (never forging a required public
+-- declaration name for an unnamed argument).
+specifyCaptureSlot
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+specifyCaptureSlot source target = case classifyDeclarationWrapper target of
+  PublicRequiredDeclarationValue _ _
+    | UnnamedValue _ <- classifyDeclarationWrapper source ->
+        specifyValues source target
+  _ -> contextuallySpecifyValues source target
+
 -- | Materialize the underlying source value after contextual specification
 -- without exposing raw specification wrappers outside 'DatraTypes'.
 contextualSpecificationValue
@@ -178,8 +254,14 @@ contextualSpecificationValue value = case interpretedSpecification value of
           then originalSource
           else materialized
       [] -> Right value
-  Just (DirectSpecification spec) ->
-    contextualSpecificationValue (evaluatedSpecificationSourceValue spec)
+  Just (DirectSpecification spec) -> do
+    sourceVal <- contextualSpecificationValue (evaluatedSpecificationSourceValue spec)
+    pure $
+      if isSpecifiedNothing value
+        then makeNothing
+        else case (justUnderlying value, justUnderlying sourceVal) of
+          (Just _, Nothing) -> makeJustValue sourceVal
+          _ -> sourceVal
   Nothing -> Right value
 
 -- | Extract the supplied @(names, value)@ for a diagnostic mismatch on a

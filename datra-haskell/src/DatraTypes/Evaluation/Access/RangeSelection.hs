@@ -74,7 +74,7 @@ accessSource value
         ValuedIntegerRangeForm _ -> rangeSource []
         BooleanForm _ -> ordinarySource []
         NothingForm -> ordinarySource []
-        OptionalPresentForm _ -> ordinarySource []
+        JustForm _ -> ordinarySource []
         EitherForm _ -> ordinarySource []
         SkipForm _ -> ordinarySource []
         ArgumentativeMapForm _ _ -> ordinarySource []
@@ -156,8 +156,8 @@ semanticAccessSource :: ValueSemantics -> AccessSource
 semanticAccessSource semantics =
   case semantics of
     NeverSemantics -> ordinarySource []
-    OptionalAbsentSemantics -> ordinarySource []
-    OptionalPresentSemantics _ -> ordinarySource []
+    NothingSemantics -> ordinarySource []
+    JustSemantics _ -> ordinarySource []
     BooleanSemantics _ -> ordinarySource []
     PrimitiveTypeSemantics _ -> ordinarySource []
     FunctionSemantics {} -> ordinarySource []

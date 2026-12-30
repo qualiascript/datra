@@ -1,12 +1,15 @@
--- | Optional federation construction for Datra's postfix @?@ operator.
+-- | @Maybe@ federation construction (@T? = Nothing | Just T@) for Datra's
+-- postfix @?@ operator, aligned invariant-wise with @nothing := (Nothing? := ())@,
+-- @Just := T@, and @Maybe T := nothing | Just T@.
 module Evaluation.Optional
   ( makeNothing
-  , makeOptionalPresentValue
-  , makeOptionalValue
-  , optionalPresentType
+  , makeJustValue
+  , makeMaybeValue
+  , liftMaybeResult
   , justUnderlying
-  , optionalUnderlying
+  , maybeUnderlying
   , isNothingValue
+  , isSpecifiedNothing
   ) where
 
 import Evaluation.Either (makeEitherValue)
@@ -14,18 +17,19 @@ import Evaluation.Error (InterpretingError)
 import Evaluation.Construction (makeNothing)
 import Evaluation.Value
 
--- | An optional value is definitionally @Nothing | Just T@.
-makeOptionalValue
+-- | A @Maybe@ federation is definitionally @Nothing | Just T@
+-- (with @Just Never === Never@, so @Never? === Nothing@).
+makeMaybeValue
   :: InterpretedValue
   -> Either InterpretingError InterpretedValue
-makeOptionalValue value =
-  makeEitherValue makeNothing (makeOptionalPresentValue value)
+makeMaybeValue value =
+  makeEitherValue makeNothing (makeJustValue value)
 
--- | Recover the tagged present branch of an internal Maybe type.
-optionalPresentType :: InterpretedValue -> Maybe InterpretedValue
-optionalPresentType value = case exactValueForm value of
-  Just (EitherForm alternatives)
-    | Just NothingForm <- exactValueForm (evaluatedEitherLeft alternatives)
-    , let present = evaluatedEitherRight alternatives
-    , Just _ <- justUnderlying present -> Just present
-  _ -> Nothing
+-- | Lift a @!?@ continuation branch result into @Maybe@ without double-wrapping
+-- values that are already @Just@ or @Nothing@.
+liftMaybeResult :: InterpretedValue -> InterpretedValue
+liftMaybeResult result = case justUnderlying result of
+  Just _ -> result
+  Nothing
+    | isNothingValue result -> makeNothing
+    | otherwise -> makeJustValue result

@@ -106,7 +106,7 @@ import Evaluation.Map
   , makeFlatAtlasMapPreservingSingleton
   )
 import Evaluation.Specification
-  ( contextuallySpecifyValues
+  ( specifyCaptureSlot
   , specifyValues
   )
 import Evaluation.Specification.ArgumentativeMap qualified as ArgumentativeMap
@@ -244,11 +244,6 @@ slotRequiresNamedIdentifier slot = case slotKind slot of
   OrdinarySlot {} -> False
   DependentCaptureSlot _ -> True
   GenericSlot _ -> True
-
-slotIsUnnamed :: Slot -> Bool
-slotIsUnnamed slot = case slotOrdinaryBinding slot of
-  Just UnnamedSlot -> True
-  _ -> False
 
 slotIsInferred :: Slot -> Bool
 slotIsInferred slot = case slotKind slot of
@@ -556,7 +551,7 @@ matchSlot acceptsName slot input = do
     positionalFallback (Just _) = []
 
 matchSlotValue :: Slot -> InterpretedValue -> Maybe InterpretedValue
-matchSlotValue slot input = case specifySlot input annotation of
+matchSlotValue slot input = case specifyCaptureSlot input annotation of
   Right prepared
     | hasDependentArgumentFamily annotation -> Just prepared
     | DecisionProved () <- decideValueSubfederation input annotation -> Just input
@@ -564,9 +559,6 @@ matchSlotValue slot input = case specifySlot input annotation of
   Left _ -> Nothing
   where
     annotation = slotAnnotation slot
-    specifySlot
-      | slotIsUnnamed slot = contextuallySpecifyValues
-      | otherwise = specifyValues
 
 suppliedValue :: InterpretedValue -> (Maybe NonEmptyStringLang, InterpretedValue)
 suppliedValue value =

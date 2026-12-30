@@ -74,7 +74,6 @@ import DatraTypes
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.GenericProtection
 import Evaluation.Scope.Protection
-import DatraOrdinal (isZeroOrdinal)
 
 -- | Single private capability knot wiring expression evaluation, declaration
 -- frame admission, and contextual @this@ installation into 'EvalM'.
@@ -243,23 +242,6 @@ evalExpressionM expressionValue = do
           Right (buildAtlasMapFromValues buildMap expressions actuals)
       binaryComparison predicate = checkedBinary $ \actualLeft actualRight ->
         booleanValue . predicate <$> compareIntegerLimitValues actualLeft actualRight
-      liftMaybeResult result = case justUnderlying result of
-        Just _ -> pure result
-        Nothing ->
-          if isNothingValue result
-            then Right nothingValue
-            else optionalValue result >>= contextuallySpecify result
-      unconsList value = do
-        let orderType = interpretedMapFinalOrderType (interpretedMap value)
-        if isZeroOrdinal orderType
-          then Right nothingValue
-          else do
-            headValue <- accessValues value (naturalValue 0)
-            tailRange <- naturalRangeUpwardsValue 1
-            tailValue <- accessValues value tailRange
-            let pair = makeFlatAtlasMap
-                  (map (coalizeMapMemberAt flatAtlasPages) [headValue, tailValue])
-            optionalValue pair >>= contextuallySpecify pair
   case expressionValue of
     EllipsisLiteral -> pure (formulationValue naturalFormulationLevel)
     Skip -> pure skipValue
@@ -294,9 +276,9 @@ evalExpressionM expressionValue = do
       optionalResult <- interpret optional >>= liftEitherEval . unconsList
       runProtected1M optionalResult $ \actualOptional ->
         case justUnderlying actualOptional of
-          Just _ -> do
-            result <- evalInContextualContinuationScopeM secondId ContextualIt (Right actualOptional) branch
-            liftEitherEval (liftMaybeResult result)
+          Just payload -> do
+            result <- evalInContextualContinuationScopeM secondId ContextualIt (Right payload) branch
+            pure (liftMaybeResult result)
           Nothing ->
             if isNothingValue actualOptional
               then pure nothingValue
