@@ -22,7 +22,8 @@ import Datra.TestSupport
   )
 import DatraHost (datraDeclaration)
 import DatraLanguage.AST
-  ( DeclarationBranchProvider (..)
+  ( BranchCapture (..)
+  , DeclarationBranchProvider (..)
   , DeclarationBranchReference (..)
   , DependentDeclaration
   , DependentDeclarationBody (..)
@@ -424,7 +425,7 @@ testDeclarationOwnedRewriting = do
       evaluate _ _ = Right anyTypeValue
       expected = DeclarationBranchApplication
         (DeclarationBranchReference (dependentDeclarationHead declaration) zeroSlot Nothing)
-        [ref "captured"]
+        [ExpressionBranchCapture (ref "captured")]
   case publishDependentDeclaration
       (DeclarationExpression declaration)
       hostScope of
@@ -919,12 +920,12 @@ testActualCaptureChildEffects = mapM_ assertTarget
           Right actual -> case (expectedApplication, actual) of
             ( DeclarationBranchApplication expectedDescriptor _
               , DeclarationBranchApplication actualDescriptor
-                  [_actualCaptured, actualYielded]
+                  [_actualCaptured, ExpressionBranchCapture actualYielded]
               ) -> do
                 assertEqual "the outer declaration remains selected"
                   expectedDescriptor actualDescriptor
                 case actualYielded of
-                  DeclarationBranchApplication _ [arg]
+                  DeclarationBranchApplication _ [ExpressionBranchCapture arg]
                     | staticNaturalLiteral arg == Just 1 -> pure ()
                   _ -> assertFailure
                     ("the actual captured child, not " <> target
@@ -962,7 +963,7 @@ testTemplateCaptureNameIsNotLexical = do
         ("template-local capture rewrite failed: " <> show failure)
       Right actual -> case (expectedApplication, actual) of
         ( DeclarationBranchApplication expectedDescriptor _
-          , DeclarationBranchApplication actualDescriptor [_, actualYielded]
+          , DeclarationBranchApplication actualDescriptor [_, ExpressionBranchCapture actualYielded]
           ) -> do
             assertEqual "the template-local declaration remains selected"
               expectedDescriptor actualDescriptor
@@ -998,7 +999,7 @@ testNamedArgumentCaptureContinuation = do
     Just scope -> case rewriteWithLexicalObserver evaluate scope source of
       Left failure -> assertFailure
         ("named argument continuation failed: " <> show failure)
-      Right (DeclarationBranchApplication actualDescriptor [_, actualYielded]) -> do
+      Right (DeclarationBranchApplication actualDescriptor [_, ExpressionBranchCapture actualYielded]) -> do
         assertEqual "the named continuation declaration remains selected"
           expectedDescriptor actualDescriptor
         assertEqual "the later capture remains the yielded operand"
@@ -1405,7 +1406,7 @@ testAbsentOptionalCaptureContinuation = do
       source = UnresolvedApplication [ref name, ref "yield", probe]
       expected = DeclarationBranchApplication
         (DeclarationBranchReference (dependentDeclarationHead outerRule) (nextSlot zeroSlot) Nothing)
-        [probe]
+        [ExpressionBranchCapture probe]
       evaluate selected expressionValue
         | expressionValue == ref "Block" =
             Right (syntaxCategoryTypeValue BlockAST)
@@ -1466,7 +1467,7 @@ testHostSyntaxCapturesRemainStructural = do
   rewrittenScoped <- either (fail . show) pure
     (rewriteWithLexicalObserver evaluate scope rawScoped)
   case rewrittenScoped of
-    ScopedExpression _ (DeclarationBranchApplication _ [AtlasMap [decl], yielded])
+    ScopedExpression _ (DeclarationBranchApplication _ [BlockBranchCapture (AtlasMap [decl]), ExpressionBranchCapture yielded])
       | isJust (dependentDeclaration decl) ->
           assertEqual "scoped do preserves structural yield capture" (ref "this") yielded
     other -> assertFailure
@@ -1474,7 +1475,7 @@ testHostSyntaxCapturesRemainStructural = do
   rewrittenQualified <- either (fail . show) pure
     (rewriteWithLexicalObserver evaluate scope rawQualified)
   case rewrittenQualified of
-    DeclarationBranchApplication _ [AtlasMap [decl], yielded]
+    DeclarationBranchApplication _ [BlockBranchCapture (AtlasMap [decl]), ExpressionBranchCapture yielded]
       | isJust (dependentDeclaration decl) ->
           assertEqual "qualified do preserves structural yield capture" (ref "this") yielded
     other -> assertFailure
@@ -1499,7 +1500,7 @@ testHostBlockCaptureSlots = do
   let scope = extendDependentDeclarations [host] hostScope
   rewritten <- rewriteFixture scope source
   case rewritten of
-    ScopedExpression _ (DeclarationBranchApplication _ [block, yielded]) -> do
+    ScopedExpression _ (DeclarationBranchApplication _ [BlockBranchCapture block, ExpressionBranchCapture yielded]) -> do
       assertEqual "the block slot contains both declarations"
         2 (length (expressionChildren block))
       assertEqual "the yield occupies its own slot" (ref "this") yielded
@@ -1514,7 +1515,7 @@ testHostBlockCaptureSlots = do
   omittedBlock <- rewriteFixture scope "Datra.(do yield \"scalar\")"
   case (rewritten, omittedBlock) of
     ( ScopedExpression _ (DeclarationBranchApplication supplied _)
-      , ScopedExpression _ (DeclarationBranchApplication omitted [result])
+      , ScopedExpression _ (DeclarationBranchApplication omitted [ExpressionBranchCapture result])
       ) -> do
         assertEqual "omitting the native block retains the same declaration head"
           (declarationReferenceHead supplied) (declarationReferenceHead omitted)
@@ -1572,7 +1573,7 @@ testForwardedCaptureLexicalSelection = do
   rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator provider (locatedValue raw))
   invocation <- case rewritten of
     DeclarationBranchApplication reference [yielded] ->
-      pure (DeclarationBranchApplication (reference { declarationReferenceBranch = zeroSlot }) [ref "input", yielded])
+      pure (DeclarationBranchApplication (reference { declarationReferenceBranch = zeroSlot }) [BlockBranchCapture (ref "input"), yielded])
     _ -> fail ("expected the native do branch, got " <> renderExpression rewritten)
   decoded <- expectRight (parseDatraAstLocatedWithSourceName "forwarding.ast"
     (renderExpression invocation))
@@ -1865,11 +1866,11 @@ testDelegatedBlockCapture = do
         rewritten <- expectRight "rewrite delegate"
           (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
         case rewritten of
-          ScopedExpression _ (DeclarationBranchApplication _ [block, _])
+          ScopedExpression _ (DeclarationBranchApplication _ [BlockBranchCapture block, _])
             | _ : entry : _ <- expressionChildren block
             , Just declaration <- singleDeclaration entry
             , DeclaredValue impl <- dependentDeclarationBody declaration
-            , DeclarationBranchApplication _ [capturedBlock, yieldValue] <-
+            , DeclarationBranchApplication _ [BlockBranchCapture capturedBlock, ExpressionBranchCapture yieldValue] <-
                 unwrapBoundary impl ->
                   assertEqual "rewrite preserves the selected host call in the implementation"
                     [ref "_b", ref "_e"] [capturedBlock, yieldValue]
@@ -1899,7 +1900,7 @@ testDelegatedBlockCapture = do
   where
     unwrapBoundary inner = maybe inner unwrapBoundary (openSyntaxGroup inner)
     singleDeclaration (AtlasMap [entry]) = singleDeclaration entry
-    singleDeclaration (DeclarationBranchApplication _ [entry]) = singleDeclaration entry
+    singleDeclaration (DeclarationBranchApplication _ [ExpressionBranchCapture entry]) = singleDeclaration entry
     singleDeclaration entry = maybe (dependentDeclaration entry) singleDeclaration (openSyntaxGroup entry)
     executeBlock scope value = do
       inner <- maybe (fail "delegate did not produce an expression block") pure
@@ -1957,14 +1958,14 @@ testUnnamedOptionalBlockCapture = do
   where
     verify scope expression = case expression of
       ScopedExpression _ (DeclarationBranchApplication _
-          [_, DeclarationBranchApplication reference captures]) -> do
+          [_, ExpressionBranchCapture (DeclarationBranchApplication reference captures)]) -> do
         value <- expectRight (executeExpressionInScope scope expression)
         assertEqual "the declaration implementation is selected"
           (Right "\"accepted\"") (canonicalValueText value)
         case captures of
-          [arg] | arg == asciiString "argument" ->
+          [ExpressionBranchCapture arg] | arg == asciiString "argument" ->
             pure (slotOffset (declarationReferenceBranch reference) :: Int, Nothing)
-          [block, arg] | arg == asciiString "argument" ->
+          [BlockBranchCapture block, ExpressionBranchCapture arg] | arg == asciiString "argument" ->
             pure (slotOffset (declarationReferenceBranch reference) :: Int, Just block)
           _ -> fail ("unexpected captures: " <> show captures)
       _ -> fail ("expected the block and result captures, got " <> renderExpression expression)
@@ -2002,13 +2003,13 @@ testSemicolonNewlineAndTerminatedBlockRegressions = do
   -- 3. `do x := 1; yield x; 99` terminates yield at `;`, whereas `yield (x; 99)` groups both.
   (rwSplit, _) <- execIn baseScope "Datra.(do x := \"one\"; yield x; \"trailing\")"
   case rwSplit of
-    ScopedExpression _ (AtlasMap [DeclarationBranchApplication _ [_, yielded], trailing]) -> do
+    ScopedExpression _ (AtlasMap [DeclarationBranchApplication _ [_, ExpressionBranchCapture yielded], trailing]) -> do
       assertEqual "yield captures only x before trailing ;" (ref "x") yielded
       assertEqual "trailing element stays sibling after do" (asciiString "trailing") trailing
     other -> assertFailure ("expected (do x := \"one\"; yield x); \"trailing\", got: " <> show other)
   (rwGrouped, groupedRes) <- execIn baseScope "Datra.(do x := \"one\"; yield (x; \"trailing\"))"
   case rwGrouped of
-    ScopedExpression _ (DeclarationBranchApplication _ [_, AtlasMap [firstItem, secondItem]]) -> do
+    ScopedExpression _ (DeclarationBranchApplication _ [_, ExpressionBranchCapture (AtlasMap [firstItem, secondItem])]) -> do
       assertEqual "parenthesized yield preserves first item" (ref "x") firstItem
       assertEqual "parenthesized yield preserves second item" (asciiString "trailing") secondItem
     other -> assertFailure ("expected parenthesized yield AtlasMap, got: " <> show other)
@@ -2033,7 +2034,7 @@ testSemicolonNewlineAndTerminatedBlockRegressions = do
   rwFnApp <- parseAndRewrite wrapBlockScope "(wrap_block make_decl \"arg\" end)"
     >>= either (fail . show) pure
   case rwFnApp of
-    DeclarationBranchApplication _ [AtlasMap [FunctionApplication fn arg]] -> do
+    DeclarationBranchApplication _ [BlockBranchCapture (AtlasMap [FunctionApplication fn arg])] -> do
       assertEqual "function head preserved" (ref "make_decl") fn
       assertEqual "argument preserved" (asciiString "arg") arg
     other -> assertFailure ("BlockAST shattered FunctionApplication in block capture: " <> show other)
@@ -2057,7 +2058,7 @@ testSemicolonNewlineAndTerminatedBlockRegressions = do
         baseScope
   rwPair <- parseAndRewrite pairScope "(pair \"a\"; \"b\")" >>= either (fail . show) pure
   case rwPair of
-    AtlasMap [DeclarationBranchApplication _ [a], b] -> do
+    AtlasMap [DeclarationBranchApplication _ [ExpressionBranchCapture a], b] -> do
       assertEqual "1-arg pair matched cleanly on first item" (asciiString "a") a
       assertEqual "second item preserved after semicolon" (asciiString "b") b
     other -> assertFailure ("(pair \"a\"; \"b\") did not fall through to 1-arg pair: " <> show other)
@@ -3474,7 +3475,7 @@ testDemandPhraseSyntaxGatedByPurpose = do
             else Right anyTypeValue)
         (\_ _ _ _ _ -> Right anyTypeValue)
   case rewriteStandaloneSyntax evaluatorOp outerOpScope sourceOp of
-    Right (AtlasMap [FunctionApplication fnRef (DeclarationBranchApplication _ [n]), _, _])
+    Right (AtlasMap [FunctionApplication fnRef (DeclarationBranchApplication _ [ExpressionBranchCapture n]), _, _])
       | fnRef == ref "fn" ->
       assertEqual "operand candidate wakes via its own blocker without crashing SelectOperand" (natural 1) n
     other -> assertFailure
@@ -3548,7 +3549,7 @@ testWholeCaptureExtentNonMatchAndPositiveControl = do
   rewrittenNum <- either (fail . show) pure
     (rewriteStandaloneSyntax syntaxEvaluator scopeWithNatLit (ref "42"))
   case rewrittenNum of
-    DeclarationBranchApplication _ [captured] -> do
+    DeclarationBranchApplication _ [ExpressionBranchCapture captured] -> do
       assertEqual "NaturalLiteral capture normalizes numeral to string literal"
         (asciiString "42") captured
       evaluated <- either (fail . show) pure (evaluateExpressionInScope scopeWithNatLit rewrittenNum)
@@ -3596,7 +3597,7 @@ testWholeCaptureExtentNonMatchAndPositiveControl = do
   matchedNat <- either (fail . show) pure
     (rewriteStandaloneSyntax syntaxEvaluator scopeWithNatWhole (natural 7))
   case matchedNat of
-    DeclarationBranchApplication _ [arg] ->
+    DeclarationBranchApplication _ [ExpressionBranchCapture arg] ->
       assertEqual "non-string whole-capture rule matches positive Nat" (natural 7) arg
     other -> assertFailure ("expected non-string whole-capture match on 7, got: " <> show other)
   skippedStr <- either (fail . show) pure
@@ -3626,7 +3627,7 @@ testComparisonOperandsEvaluatedAndWoken = do
     (rewriteStandaloneSyntax syntaxEvaluator baseScope
       (UnresolvedApplication [ref "expect_true", groupSyntax (Equality (natural 0) (natural 0))]))
   case matched of
-    DeclarationBranchApplication _ [Equality lhs rhs]
+    DeclarationBranchApplication _ [ExpressionBranchCapture (Equality lhs rhs)]
       | staticNaturalLiteral lhs == Just 0 && staticNaturalLiteral rhs == Just 0 -> pure ()
     other -> assertFailure ("expected concrete 0 == 0 to satisfy TrueOnly, got: " <> show other)
   refuted <- either (fail . show) pure
@@ -3663,7 +3664,7 @@ testComparisonOperandsEvaluatedAndWoken = do
   woken <- either (fail . show) pure
     (rewriteStandaloneSyntax syntaxEvaluator baseScope blockExpr)
   case woken of
-    AtlasMap [DeclarationBranchApplication _ [Equality lhs rhs], _]
+    AtlasMap [DeclarationBranchApplication _ [ExpressionBranchCapture (Equality lhs rhs)], _]
       | lhs == ref "missing_let" && staticNaturalLiteral rhs == Just 0 ->
           pure ()
     other -> assertFailure ("expected forward-blocked comparison to wake on later let, got: " <> show other)
@@ -3717,7 +3718,7 @@ testMutualLetWildcardHeadResolutionAndOverlap = do
     rewritten7 <- either (fail . show) pure
       (rewriteStandaloneSyntax syntaxEvaluator sc (natural 7))
     case rewritten7 of
-      DeclarationBranchApplication _ [arg]
+      DeclarationBranchApplication _ [ExpressionBranchCapture arg]
         | staticNaturalLiteral arg == Just 7 -> pure ()
       other -> assertFailure (label <> ": expected wildcard Nat rule to match 7, got: " <> show other))
     [("unchecked", uncheckedNatScope), ("admitted", admittedNatScope)]
@@ -3763,7 +3764,7 @@ testMutualLetWildcardHeadResolutionAndOverlap = do
   woken <- either (fail . show) pure
     (rewriteStandaloneSyntax syntaxEvaluator hostScope wakeBlock)
   case woken of
-    AtlasMap [_, DeclarationBranchApplication _ [arg], _]
+    AtlasMap [_, DeclarationBranchApplication _ [ExpressionBranchCapture arg], _]
       | staticNaturalLiteral arg == Just 7 -> pure ()
     other -> assertFailure
       ("expected rule blocked on Missing to wake on later let Missing, got: " <> show other)
@@ -3928,14 +3929,16 @@ openedSyntaxCall
   -> Expression
 openedSyntaxCall provider declaration argument = DeclarationBranchApplication
   (DeclarationBranchReference (dependentDeclarationHead declaration) zeroSlot (Just provider))
-  [argument]
+  [ExpressionBranchCapture argument]
 
 declaredSyntaxCallWithCaptures
   :: DependentDeclaration Expression
   -> [Expression]
   -> Expression
-declaredSyntaxCallWithCaptures declaration = DeclarationBranchApplication
-  (DeclarationBranchReference (dependentDeclarationHead declaration) zeroSlot Nothing)
+declaredSyntaxCallWithCaptures declaration =
+  DeclarationBranchApplication
+    (DeclarationBranchReference (dependentDeclarationHead declaration) zeroSlot Nothing)
+    . map ExpressionBranchCapture
 
 testPr2bDeclarationWakingAndOptionalValues :: IO ()
 testPr2bDeclarationWakingAndOptionalValues = do

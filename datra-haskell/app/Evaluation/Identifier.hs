@@ -25,14 +25,17 @@ import DatraTypes.Evaluation
   , tieEvalKnot2
   )
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Declaration (captureStaticScopeContext)
+import Evaluation.Declaration (captureSelectMember)
 import Evaluation.Expression.Block (makeOpenExpressionBlock)
 import Evaluation.Expression.Protected
   ( runProtected2M
   , runProtectedOperationM
   , specifyProtectedValues
   )
-import Evaluation.Scope.Dependency (decideContextualDependency)
+import Evaluation.Scope.OpenFrame
+  ( contextualOpenFrame
+  , decideOpenFrameDependency
+  )
 
 -- | Single authority for evaluating @$expr@ into a strictly nonempty
 -- identifier expression or identifier federation.
@@ -74,10 +77,11 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
       -> EvalM InterpretedValue
     withDeclarationRules headExpr actualHead counterpart bodyExpr actualBody finish = do
       scope <- askScope
-      staticCtx <- captureStaticScopeContext
-      let closeRule = makeOpenExpressionBlock [ContextualIt] staticCtx scope
-          mayDependOnIt =
-            decisionNotRefuted . decideContextualDependency staticCtx scope ContextualIt
+      let mayDependOnIt =
+            decisionNotRefuted . decideOpenFrameDependency (contextualOpenFrame ContextualIt)
+          openItBlock expr = do
+            select <- captureSelectMember
+            pure (makeOpenExpressionBlock [ContextualIt] select scope expr)
       mBinding <- liftEitherEval (classifyEvaluatedIdentifierHead actualHead)
       case mBinding of
         Nothing -> pure neverValue
@@ -85,10 +89,11 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
           headRule <-
             if mayDependOnIt headExpr && not (interpretedValueHasTotalMap counterpart)
               then do
+                block <- openItBlock headExpr
                 headAt <- captureEval (\supplied ->
                   evaluateInIt headId (Right supplied) headExpr
                     >>= liftEitherEval . classifyEvaluatedIdentifierHead)
-                pure (dependentHeadRule (closeRule headExpr) (Just binding) headAt)
+                pure (dependentHeadRule block (Just binding) headAt)
               else pure (constantHeadRule binding)
           let headIsTotalSingleton =
                 not (namedSlotIsOptional binding)
@@ -96,9 +101,10 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
           bodyRule <-
             if mayDependOnIt bodyExpr && not headIsTotalSingleton
               then do
+                block <- openItBlock bodyExpr
                 bodyAt <- captureEval (\suppliedHead ->
                   evaluateInIt bodyId (Right suppliedHead) bodyExpr)
-                pure (dependentBodyRule (closeRule bodyExpr) actualBody bodyAt)
+                pure (dependentBodyRule block actualBody bodyAt)
               else pure (constantBodyRule actualBody)
           finish headRule bodyRule
 

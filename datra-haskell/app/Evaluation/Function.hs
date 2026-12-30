@@ -49,7 +49,7 @@ import Evaluation.Closure
   ( FunctionClosureTarget (..)
   , closeFunctionBlock
   )
-import Evaluation.Scope.Static (StaticScopeContext)
+import Evaluation.Scope.Lookup (SelectMember)
 import Evaluation.Expression.Block
   ( BlockFrameMode (..)
   , blockClosureTargetFor
@@ -131,13 +131,13 @@ evaluateFunctionType protection written signature attachBlock = do
     pure (makeFunctionSignatureValue actualInput actualOutput prepare written attachBlock)
 
 createFunctionWithEvaluatedTypes
-  :: StaticScopeContext
+  :: SelectMember
   -> Maybe DeclarationOccurrence
   -> (Expression, Expression)
   -> PreparedFunctionSignature
   -> EvaluatedExpressionBlock
   -> EvalM InterpretedValue
-createFunctionWithEvaluatedTypes staticCtx declarationSelf
+createFunctionWithEvaluatedTypes select declarationSelf
     annotatedSignature signature evaluatedBlock = do
   identity <- askIdentity
   captured <- askScope
@@ -227,7 +227,7 @@ createFunctionWithEvaluatedTypes staticCtx declarationSelf
       -- Lazy closure collection: constructing a function does not force an
       -- eager AST walk or capture-schema demand until equality inspects the
       -- function's body identity or retained inputs.
-      (bodyIdentity, retainedInputs) = case closeFunctionBlock staticCtx FunctionClosureTarget
+      (bodyIdentity, retainedInputs) = case closeFunctionBlock select FunctionClosureTarget
           { functionClosureSignatureScope = captured
           , functionClosureBlock = blockClosureTargetFor resolved
           , functionClosureSelf = declarationSelf
@@ -292,7 +292,7 @@ createFunctionWithEvaluatedTypes staticCtx declarationSelf
   runInverse <- captureEval (\fn ->
     inEvalContext inverseStaticId bodyResultScope $
       deriveFunctionInverse
-        staticCtx (FunctionInsertionId fnId) generics inverseParameters input output
+        (FunctionInsertionId fnId) generics inverseParameters input output
         bindings result
         (\arg -> fst <$> applyFunction inverseProbeId
           (scopeActivation captured) fn arg))

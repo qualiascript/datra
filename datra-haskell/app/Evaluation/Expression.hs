@@ -43,7 +43,7 @@ import Evaluation.Function
 import Evaluation.Identifier (interpretIdentifierExpression)
 import Evaluation.Identifier qualified as Identifier
 import Evaluation.Scope
-import Evaluation.Scope.Contextual (extendContextualProviderScope, extendContextualScope)
+import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.Frame (admitDeclarationFrame)
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
@@ -58,6 +58,7 @@ import DatraLanguage.AST
   , GenericPolarity (..)
   , SimpleIdentifierString (..)
   , DeclarationBranchReference (..)
+  , branchCaptureExpression
   , DeclarationBranchProvider (..)
   , attachedFunctionSignature
   , functionTypeSignature
@@ -183,10 +184,10 @@ evalExpressionM expressionValue = do
           then Just (scopedDeclarationOccurrence declaration)
           else Nothing
       constructFunction fnIdentity sigPair prepared block = do
-        staticCtx <- captureStaticScopeContext
+        select <- captureSelectMember
         withEvalIdentity fnIdentity $
           createFunctionWithEvaluatedTypes
-            staticCtx
+            select
             declarationSelf
             sigPair
             prepared
@@ -358,7 +359,7 @@ evalExpressionM expressionValue = do
     DeclarationBranchApplication reference captures ->
       withReferencedDeclarationBranch firstId reference $ \selected ->
         withEvalIdentity secondId $
-          invokeSelectedDeclarationApplication reference selected [] (map SourceCapture captures)
+          invokeSelectedDeclarationApplication reference selected [] (map (SourceCapture . branchCaptureExpression) captures)
     DeclarationExpression declaration ->
       Identifier.evaluateStandaloneDeclaration
         identity
@@ -412,9 +413,8 @@ evaluateDeclarationScope identity enclosing declarations = do
 captureBlockThis :: EvalM (DeclarationGroup -> Scope -> Scope)
 captureBlockThis = do
   buildFamily <- captureDeclarationFamily
-  pure (\declarations -> extendContextualProviderScope ContextualThis
-    (Right (dependentDeclarationFamilyValue (buildFamily declarations)))
-    declarations)
+  pure (\declarations -> extendContextualScope ContextualThis
+    (Right (dependentDeclarationFamilyValue (buildFamily declarations))))
 
 withBlockThisM :: DeclarationGroup -> Scope -> EvalM Scope
 withBlockThisM declarations targetScope = do

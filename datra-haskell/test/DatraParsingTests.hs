@@ -10,7 +10,9 @@ import Data.Either (isLeft)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-  ( Expression (..)
+  ( BranchCapture (..)
+  , branchCaptureExpression
+  , Expression (..)
   , DependentDeclaration
   , DependentDeclarationBody (..)
   , LiteralTemplatePart (..)
@@ -235,9 +237,9 @@ testDependentDeclarationBranchOperations = do
           (matchesFor (compileDeclarationBranchMatcher leftBranch)
             (UnresolvedApplication [ref "left", ref "captured"])))
       let reference = DeclarationBranchReference (dependentDeclarationHead declaration) zeroSlot Nothing
-          application = declarationBranchApplication Nothing leftBranch [ref "captured"]
+          application = declarationBranchApplication Nothing leftBranch [ExpressionBranchCapture (ref "captured")]
       assertEqual "dependent syntax applies its selected branch"
-        (DeclarationBranchApplication reference [ref "captured"]) application
+        (DeclarationBranchApplication reference [ExpressionBranchCapture (ref "captured")]) application
       assertAstRoundTrip "selected declaration branch" (renderExpression application)
     [] -> assertFailure "dependent declaration produced no branches"
 
@@ -253,7 +255,7 @@ testDependentDeclarationBranchOperations = do
             (UnresolvedApplication [ref "apply", ref "argument"])))
       assertEqual "simple names apply their ordinary identifier"
         (FunctionApplication (ref "apply") (ref "argument"))
-        (declarationBranchApplication Nothing simpleBranch [ref "argument"])
+        (declarationBranchApplication Nothing simpleBranch [ExpressionBranchCapture (ref "argument")])
     actual -> assertFailure
       ("simple declaration produced unexpected branches: " <> show actual)
 
@@ -268,9 +270,10 @@ testStructuralNormalization = do
       normalizedReference = DeclarationBranchReference
         (IdentifierExpression (EitherType first (EitherType second third))) branchOne Nothing
       capture = Coalization (groupSyntax (AtlasMap [ref "value"]))
-      selected = DeclarationBranchApplication reference [AtlasMap [], capture]
+      selected = DeclarationBranchApplication reference
+        [BlockBranchCapture (AtlasMap []), ExpressionBranchCapture capture]
       normalized = DeclarationBranchApplication normalizedReference
-        [AtlasMap [], Coalization (ref "value")]
+        [BlockBranchCapture (AtlasMap []), ExpressionBranchCapture (Coalization (ref "value"))]
       declaration = declareValue
         (literalIdentifierExpression (ident "local"))
         (ReverseMapSpecification (ref "Nat") selected)
@@ -1339,7 +1342,7 @@ regressionTests = do
         parsed <- parseSource ("(" <> source <> "\n)")
         case parsed of
           Right (FunctionApplication (FunctionType actualInput actualOutput)
-              (DeclarationBranchApplication _ [actualBody]))
+              (DeclarationBranchApplication _ [ExpressionBranchCapture actualBody]))
             | actualInput == expectedInput
             , actualOutput == expectedOutput
             , actualBody == ref "value" -> pure ()
@@ -1707,7 +1710,7 @@ regressionTests = do
         case parsed of
           Right actual@(DeclarationBranchApplication reference captures)
             | slotOffset (declarationReferenceBranch reference) == (expectedBranch :: Int)
-            , map normalizeExpression captures == map normalizeExpression expectedCaptures ->
+            , map (normalizeExpression . branchCaptureExpression) captures == map normalizeExpression expectedCaptures ->
                 assertAstRoundTrip label (renderExpression actual)
           other -> fail (label <> ": unexpected conditional parse result: " <> show other)
   assertConditionalBranch

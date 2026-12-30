@@ -59,24 +59,23 @@ branchSingleIdentifier branch = case dependentDeclarationBranchTemplate branch o
     Just (SimpleIdentifierString literal)
   _ -> Nothing
 
--- | Apply the selected declaration branch to the raw expressions from matching.
--- Captures remain AST here; their schemas constrain candidate selection but
--- do not change their transport representation.
+-- | Apply the selected declaration branch to the typed branch captures from
+-- matching, preserving 'BlockBranchCapture' vs 'ExpressionBranchCapture'.
 declarationBranchApplication
   :: Maybe (DeclarationBranchProvider Expression)
   -> DependentDeclarationBranch
-  -> [Expression]
+  -> [BranchCapture Expression]
   -> Expression
 declarationBranchApplication provider branch captures = case
     (branchSingleIdentifier branch, captures) of
   (Just name, []) -> IdentifierReference name
-  (Just name, [capture]) -> FunctionApplication (IdentifierReference name) capture
+  (Just name, [ExpressionBranchCapture capture]) -> FunctionApplication (IdentifierReference name) capture
   _ -> selectedDeclarationBranchApplication provider branch captures
 
 selectedDeclarationBranchApplication
   :: Maybe (DeclarationBranchProvider Expression)
   -> DependentDeclarationBranch
-  -> [Expression]
+  -> [BranchCapture Expression]
   -> Expression
 selectedDeclarationBranchApplication provider branch captures =
   DeclarationBranchApplication reference captures

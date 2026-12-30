@@ -130,7 +130,7 @@ astForm =
       , astLiteralTemplate
       , astDeclarationBranchReference
       , astCanonicalForm DeclarationBranchApplicationForm *>
-          (DeclarationBranchApplication <$> astBranchReference <*> many astExpression)
+          (DeclarationBranchApplication <$> astBranchReference <*> many astBranchCapture)
       , IdentifierReference <$>
           (astCanonicalForm IdentifierReferenceForm *> astSimpleIdentifier)
       , UnresolvedSyntaxLiteral <$>
@@ -156,6 +156,15 @@ astDeclarationBranchReference :: Parser Expression
 astDeclarationBranchReference =
   flip DeclarationBranchApplication []
     <$> (astCanonicalForm DeclarationBranchForm *> astBranchReference)
+
+astBranchCapture :: Parser (BranchCapture Expression)
+astBranchCapture =
+  try
+    (BlockBranchCapture <$> between
+      (astDelimiter OpenParenthesis)
+      (astDelimiter CloseParenthesis)
+      (astCanonicalForm BlockCaptureForm *> astExpression))
+  <|> (ExpressionBranchCapture <$> astExpression)
 
 astBranchReference :: Parser (DeclarationBranchReference Expression)
 astBranchReference =

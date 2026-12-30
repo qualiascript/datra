@@ -43,7 +43,6 @@ module Evaluation.Scope
   , evaluatedDeclarationBinding
   , evaluatedRuleHookBinding
   , capturePlaceholderBinding
-  , binderPlaceholderBinding
   , isCapturePlaceholderDeclaration
   , provisionalScopedDeclaration
   , bindBinderName
@@ -245,8 +244,7 @@ scopedDependentDeclarationHead scoped = case scopedDeclarationBinding scoped of
   ContextualDeclarationBinding role ContextualSurface _ ->
     Just (literalIdentifierExpression (contextualSurfaceIdentifier role))
   ContextualDeclarationBinding _ ContextualPrivate _ -> Nothing
-  CapturePlaceholderBinding (SyntacticCapturePlaceholder headExpr) -> Just headExpr
-  CapturePlaceholderBinding (BinderCapturePlaceholder _) -> Nothing
+  CapturePlaceholderBinding headExpr -> Just headExpr
 
 -- | Source-backed declaration payload @(maybeProtectionAnnotation, impl)@
 -- for bindings evaluated from source syntax rather than pre-evaluated values.
@@ -298,10 +296,7 @@ scopedIdentifierBranches scoped = case scopedDeclarationBinding scoped of
     [TemplateLiteral (Strings.nonEmptyLangRepresentative (binderNameLanguage binder)) :| []]
   ContextualDeclarationBinding role target _ ->
     [TemplateLiteral (contextualTargetNonEmpty role target) :| []]
-  CapturePlaceholderBinding (SyntacticCapturePlaceholder headExpr) ->
-    identifierExpressionBranches headExpr
-  CapturePlaceholderBinding (BinderCapturePlaceholder binder) ->
-    [TemplateLiteral (Strings.nonEmptyLangRepresentative (binderNameLanguage binder)) :| []]
+  CapturePlaceholderBinding headExpr -> identifierExpressionBranches headExpr
 
 scopedDependentDeclarationEvaluatedImplementation
   :: ScopedDependentDeclaration
@@ -493,13 +488,11 @@ declarationBranchSkeletonLang parts =
 
 -- | Static exact name language for declarations whose name set does not depend
 -- on evaluating capture schemas ('BoundParameterBinding', 'BoundSyntaxBinding',
--- 'BinderCapturePlaceholder', 'ContextualDeclarationBinding').
+-- 'ContextualDeclarationBinding').
 declarationStaticNameLang :: ScopedDependentDeclaration -> Maybe Strings.NonEmptyStringLang
 declarationStaticNameLang scoped = case scopedDeclarationBinding scoped of
   BoundParameterBinding _ binder _ -> Just (binderNameLanguage binder)
   BoundSyntaxBinding _ binder _ _ -> Just (binderNameLanguage binder)
-  CapturePlaceholderBinding (BinderCapturePlaceholder binder) ->
-    Just (binderNameLanguage binder)
   ContextualDeclarationBinding role target _ ->
     Just (Strings.nonEmptyLangLiteral (contextualTargetNonEmpty role target))
   _ -> Nothing
@@ -531,10 +524,7 @@ declarationAcceptsName candidate scoped = case scopedDeclarationBinding scoped o
   SourceDeclarationBinding entry ->
     foldBlockEntry (\headExpr _ _ -> identifierHeadAcceptsName candidate headExpr) entry
   EvaluatedDeclarationBinding headExpr _ _ -> identifierHeadAcceptsName candidate headExpr
-  CapturePlaceholderBinding (SyntacticCapturePlaceholder headExpr) ->
-    identifierHeadAcceptsName candidate headExpr
-  CapturePlaceholderBinding (BinderCapturePlaceholder binder) ->
-    decisionProved (Strings.nonEmptyLangMember (binderNameLanguage binder) candidate)
+  CapturePlaceholderBinding headExpr -> identifierHeadAcceptsName candidate headExpr
 
 -- | Single visibility rule across direct lookup, @~@ lookup, syntax capture,
 -- and canonical presentation: local layers expose all names (including local
@@ -585,10 +575,7 @@ evaluatedRuleHookBinding headExpr hook =
     (NativeDependentDeclarationHook hook)
 
 capturePlaceholderBinding :: Expression -> DependentDeclarationBinding
-capturePlaceholderBinding = CapturePlaceholderBinding . SyntacticCapturePlaceholder
-
-binderPlaceholderBinding :: BinderName -> DependentDeclarationBinding
-binderPlaceholderBinding = CapturePlaceholderBinding . BinderCapturePlaceholder
+capturePlaceholderBinding = CapturePlaceholderBinding
 
 isCapturePlaceholderDeclaration :: ScopedDependentDeclaration -> Bool
 isCapturePlaceholderDeclaration scoped = case scopedDeclarationBinding scoped of

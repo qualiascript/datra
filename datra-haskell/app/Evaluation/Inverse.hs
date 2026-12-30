@@ -13,14 +13,13 @@ module Evaluation.Inverse
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Map.Strict (Map)
-import Data.Map.Strict qualified as Map
 import DatraLanguage.AST
   ( BranchIndex
   , DeclarationBranchReference (..)
   , DependentDeclarationBody (..)
   , Expression (..)
   , StringTemplateInterpolation (..)
+  , branchCaptureExpression
   , staticStringTemplate
   , stringTemplateBodySegments
   , unmodifiedDeclaration
@@ -46,68 +45,43 @@ import DatraTypes.Scope.Internal
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
-  ( binderPlaceholderBinding
-  , extendDependentDeclarationsWithMembers
-  , resolveStaticDeclarationBranch
+  ( resolveStaticDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationHead
   , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
   )
-import Evaluation.Scope.Contextual (extendAbstractContextualScope)
-import Evaluation.Scope.Dependency
-  ( decideContextualDependency
-  , decideOccurrenceDependency
+import Evaluation.Scope.OpenFrame
+  ( OpenFrame
+  , captureOpenFrame
+  , contextualOpenFrame
+  , decideOpenFrameDependency
+  , resolveOpenFrameIdentifier
   )
 import Evaluation.Scope.Presentation (presentValueInScope)
-import Evaluation.Scope.Static (StaticScopeContext (staticSelectLexical))
 import Numeric.Natural (Natural)
 
 data InverterTargetKind
   = InverterCaptureSlot !Natural !PreparedDependentSlot
   | InverterContextualIt
 
--- | Abstract static-analysis scope for inverting a branch or function body:
--- layers an abstract 'ContextualIt' frame underneath binder-placeholder slots
--- so dependency analysis and identifier resolution share 'Scope'\'s exact
--- shadowing and non-singleton 'BinderName' rules.
-data InverterTargets = InverterTargets
-  { inverterTargetScope :: !Scope
-  , inverterTargetKinds :: !(Map DeclarationOccurrence InverterTargetKind)
-  }
+buildInverterFrame :: [PreparedDependentSlot] -> OpenFrame InverterTargetKind
+buildInverterFrame slots =
+  captureOpenFrame
+    [ (name, InverterCaptureSlot (slotOffset slotIdx) slot)
+    | (slotIdx, slot) <- indexedSlots slots
+    , Just name <- [preparedDependentSlotName slot]
+    ]
+    InverterContextualIt
 
-buildInverterTargets :: Scope -> [PreparedDependentSlot] -> InverterTargets
-buildInverterTargets captured slots = InverterTargets
-  { inverterTargetScope = targetScope
-  , inverterTargetKinds = Map.insert itOcc InverterContextualIt slotMap
-  }
-  where
-    (scopeWithIt, itOcc) = extendAbstractContextualScope ContextualIt captured
-    namedSlots =
-      [ (slotOffset slotIdx, name, slot)
-      | (slotIdx, slot) <- indexedSlots slots
-      , Just name <- [preparedDependentSlotName slot]
-      ]
-    (targetScope, members) = extendDependentDeclarationsWithMembers
-      [binderPlaceholderBinding name | (_, name, _) <- namedSlots]
-      scopeWithIt
-    slotMap = Map.fromList
-      [ (scopedDeclarationOccurrence member, InverterCaptureSlot idx slot)
-      | (member, (idx, _, slot)) <- zip members namedSlots
-      ]
-
-isStaticInverterExpr :: StaticScopeContext -> InverterTargets -> Expression -> Bool
-isStaticInverterExpr staticCtx targets =
-  decisionRefuted . decideOccurrenceDependency staticCtx
-    (inverterTargetScope targets)
-    (Map.keysSet (inverterTargetKinds targets))
+isStaticInverterExpr :: OpenFrame InverterTargetKind -> Expression -> Bool
+isStaticInverterExpr frame = decisionRefuted . decideOpenFrameDependency frame
 
 -- | Build a lazy 'FunctionInverseProof' for a source function block.
 -- Ordinary non-@val@ functions never force this computation.
 deriveFunctionInverse
-  :: StaticScopeContext
-  -> InsertionIdentity
+  :: InsertionIdentity
   -> [GenericBinder a]
   -> [(BinderName, InterpretedValue)]
   -> InterpretedValue
@@ -116,7 +90,7 @@ deriveFunctionInverse
   -> Expression
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> EvalM FunctionInverseProof
-deriveFunctionInverse staticCtx insertionId generics parameters
+deriveFunctionInverse insertionId generics parameters
     inputDomain codomain bindings result applyInput
   | not (null generics) = pure FunctionInverseUndecidable
   | not (null bindings) =
@@ -127,9 +101,9 @@ deriveFunctionInverse staticCtx insertionId generics parameters
       let slots = case parameters of
             [] -> [prepareDependentSlot Nothing UnnamedSlot inputDomain]
             _ -> [prepareDependentSlot Nothing (requiredSlotBinding (Just name)) domain | (name, domain) <- parameters]
-          targets = buildInverterTargets captured slots
+          frame = buildInverterFrame slots
       liftEitherEval $ do
-        analyzed <- analyzeExpressionInverter staticCtx captured targets slots evaluateStatic
+        analyzed <- analyzeExpressionInverter captured frame slots evaluateStatic
           (resolveBranchInverse Nothing captured) result
         case analyzed of
           Just inverter -> do
@@ -144,13 +118,12 @@ deriveFunctionInverse staticCtx insertionId generics parameters
 -- | Build a lazy 'DeclarationCanonicalEvidence' for a @val@ declaration from
 -- its prepared name evidence and operational branch evaluator.
 prepareDeclarationCanonicalEvidence
-  :: StaticScopeContext
-  -> (Scope -> Expression -> Either InterpretingError InterpretedValue)
+  :: (Scope -> Expression -> Either InterpretingError InterpretedValue)
   -> (DeclarationSourceWitness -> Either InterpretingError InterpretedValue)
   -> ScopedDependentDeclaration
   -> DeclarationNameEvidence
   -> Either InterpretingError DeclarationCanonicalEvidence
-prepareDeclarationCanonicalEvidence staticCtx evaluateStaticInScope evaluateWitness scoped nameEvidence = do
+prepareDeclarationCanonicalEvidence evaluateStaticInScope evaluateWitness scoped nameEvidence = do
   branches <- sequence (declarationPreparedBranches nameEvidence)
   let occurrence = scopedDeclarationOccurrence scoped
       captured = scopedDependentDeclarationScope scoped
@@ -159,7 +132,7 @@ prepareDeclarationCanonicalEvidence staticCtx evaluateStaticInScope evaluateWitn
         evaluateWitness (DeclarationSourceWitness branchOrdinal branch values)
   candidates <- traverse
     (\(branchSlot, branch) ->
-      proveBranch staticCtx occurrence captured writtenHead evaluateStaticInScope
+      proveBranch occurrence captured writtenHead evaluateStaticInScope
         (evaluateBranchTuple branchSlot branch)
         scoped branchSlot branch)
     (indexedSlots branches)
@@ -171,8 +144,7 @@ prepareDeclarationCanonicalEvidence staticCtx evaluateStaticInScope evaluateWitn
   pure (makeDeclarationCanonicalEvidence occurrence nameEvidence valueImage evaluateWitness)
 
 proveBranch
-  :: StaticScopeContext
-  -> DeclarationOccurrence
+  :: DeclarationOccurrence
   -> Scope
   -> Expression
   -> (Scope -> Expression -> Either InterpretingError InterpretedValue)
@@ -181,7 +153,7 @@ proveBranch
   -> BranchIndex
   -> PreparedDependentDeclaration
   -> Either InterpretingError BranchImageCandidate
-proveBranch staticCtx occurrence captured writtenHead evaluateStaticInScope evaluateTuple scoped branchOrdinal branch = do
+proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple scoped branchOrdinal branch = do
   let providers = Just (writtenHead, writtenHead)
   decision <- case captures of
     -- Unified 0-capture path: singleton source C = {()}.
@@ -226,11 +198,11 @@ proveBranch staticCtx occurrence captured writtenHead evaluateStaticInScope eval
             (constantSlotInverter payload) evaluateTuple
 
     proveSourceExpression impl
-      | isStaticInverterExpr staticCtx targets impl = do
+      | isStaticInverterExpr frame impl = do
           rhsVal <- evaluateStatic impl
           proveEvaluatedPayload rhsVal
       | otherwise = do
-          analyzed <- analyzeExpressionInverter staticCtx captured targets captures evaluateStatic
+          analyzed <- analyzeExpressionInverter captured frame captures evaluateStatic
             (resolveBranchInverse (Just occurrence) captured) impl
           case analyzed of
             Just inverter -> do
@@ -242,28 +214,27 @@ proveBranch staticCtx occurrence captured writtenHead evaluateStaticInScope eval
             Nothing ->
               finiteExhaustiveValueImage branchOrdinal branch evaluateTuple
       where
-        targets = buildInverterTargets captured captures
+        frame = buildInverterFrame captures
 
 --------------------------------------------------------------------------------
 -- Shared structural + common-sense numeric inverter
 --------------------------------------------------------------------------------
 
 analyzeExpressionInverter
-  :: StaticScopeContext
-  -> Scope
-  -> InverterTargets
+  :: Scope
+  -> OpenFrame InverterTargetKind
   -> [PreparedDependentSlot]
   -> (Expression -> Either InterpretingError InterpretedValue)
   -> (DeclarationBranchReference Expression -> Either InterpretingError (Maybe FunctionInverseEvidence))
   -> Expression
   -> Either InterpretingError (Maybe BranchSlotInverter)
-analyzeExpressionInverter staticCtx captured targets slots evaluateStatic resolveBranch = runMaybeT . go
+analyzeExpressionInverter captured frame slots evaluateStatic resolveBranch = runMaybeT . go
   where
-    isStatic = isStaticInverterExpr staticCtx targets
+    isStatic = isStaticInverterExpr frame
     hoistMaybe = MaybeT . pure
     invertTagged nameExpr operand
       | isStatic nameExpr
-      , decisionRefuted (decideContextualDependency staticCtx (inverterTargetScope targets) ContextualIt operand) = do
+      , decisionRefuted (decideOpenFrameDependency (contextualOpenFrame ContextualIt) operand) = do
           tag <- MaybeT (evaluateStaticIdentifierName evaluateStatic nameExpr)
           assignmentSlotInverter tag <$> go operand
       | otherwise = hoistMaybe Nothing
@@ -275,9 +246,8 @@ analyzeExpressionInverter staticCtx captured targets slots evaluateStatic resolv
     go current
       | isStatic current =
           constantSlotInverter <$> lift (evaluateStatic current)
-    go (IdentifierReference refName) = do
-      mScoped <- lift (staticSelectLexical staticCtx (inverterTargetScope targets) refName)
-      case mScoped >>= (`Map.lookup` inverterTargetKinds targets) . scopedDeclarationOccurrence of
+    go (IdentifierReference refName) =
+      case resolveOpenFrameIdentifier frame refName of
         Just (InverterCaptureSlot idx slot) ->
           pure (captureSlotInverter idx (preparedDependentSlotPositionalDomain slot))
         Just InverterContextualIt ->
@@ -363,7 +333,7 @@ analyzeExpressionInverter staticCtx captured targets slots evaluateStatic resolv
       | otherwise = hoistMaybe Nothing
     go (DeclarationBranchApplication ref captureExprs) = do
       inv <- MaybeT (resolveBranch ref)
-      resolved <- traverse go captureExprs
+      resolved <- traverse (go . branchCaptureExpression) captureExprs
       pure (composeInverseSlotInverter inv (orderedProductSlotInverter resolved))
     go _ = hoistMaybe Nothing
 

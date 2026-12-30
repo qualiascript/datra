@@ -27,7 +27,8 @@ import Datra.TestSyntax
   , optionalDependentType
   )
 import DatraLanguage.AST
-  ( DeclarationBranchReference (..)
+  ( BranchCapture (..)
+  , DeclarationBranchReference (..)
   , DeclarationModifier (DeclarationDef, DeclarationRule)
   , DependentDeclaration
   , Expression (..)
@@ -77,7 +78,7 @@ valInjectivityTests =
             (DeclarationBranchApplication
               (DeclarationBranchReference
                 (tplHead [tLit "pair ", tCap "_x" (ref "Int"), tLit " with ", tCap "_y" (ref "Int")]) zeroSlot Nothing)
-              [nat 1, nat 2])
+              [ExpressionBranchCapture (nat 1), ExpressionBranchCapture (nat 2)])
             "pair 1 with 2"
         , testCase "concrete lookup reaches dependent declaration with canonical presentation" $ do
             base <- stdlibFreeScope
@@ -146,7 +147,7 @@ valInjectivityTests =
             , let innerRef = DeclarationBranchReference
                     (tplHead [tLit "inner ", tCap "_x" (ref "Int")]) zeroSlot Nothing
               in declTemplate [tLit "outer ", tCap "y" (ref "Int")]
-                (DeclarationBranchApplication innerRef [ref "y"])
+                (DeclarationBranchApplication innerRef [ExpressionBranchCapture (ref "y")])
             ]
             (ref "outer 5")
             "outer 5"
@@ -248,7 +249,7 @@ valInjectivityTests =
              in [declHead mulHead (Multiplication (ref "x") (nat 0))])
             (DeclarationBranchApplication
               (DeclarationBranchReference (tplHead [tLit "inf_mul ", tCap "x" (ref "IntLimit")]) zeroSlot Nothing)
-              [assignArg "x" (nat 3)])
+              [ExpressionBranchCapture (assignArg "x" (nat 3))])
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
@@ -257,7 +258,7 @@ valInjectivityTests =
              in [declHead addHead (Addition (ref "x") (ref "Infinity"))])
             (DeclarationBranchApplication
               (DeclarationBranchReference (tplHead [tLit "inf_add ", tCap "x" (ref "IntLimit")]) zeroSlot Nothing)
-              [assignArg "x" (nat 3)])
+              [ExpressionBranchCapture (assignArg "x" (nat 3))])
             (\case
               NumericalOperationImpossible _ _ -> True
               _ -> False)
@@ -602,7 +603,7 @@ valInjectivityTests =
             selected <- expectBlock base [pairDecl]
               (DeclarationBranchApplication
                 (DeclarationBranchReference (dependentDeclarationHead pairDecl) zeroSlot Nothing)
-                [nat 1, nat 5])
+                [ExpressionBranchCapture (nat 1), ExpressionBranchCapture (nat 5)])
             assertEqual "multi-branch overlapping positional declaration renders canonically"
               "span 1 to 5" (renderInterpretedValue selected)
         , testCase "positional contextual it on overlapping capture domains preserves ordered 2-slot tuple" $ do
@@ -613,7 +614,7 @@ valInjectivityTests =
             selected <- expectBlock base [overlapDecl]
               (DeclarationBranchApplication
                 (DeclarationBranchReference (dependentDeclarationHead overlapDecl) zeroSlot Nothing)
-                [nat 3, nat 7])
+                [ExpressionBranchCapture (nat 3), ExpressionBranchCapture (nat 7)])
             assertEqual "canonical presentation preserved" "mix 3 and 7" (renderInterpretedValue selected)
             case unpackPositionalArguments 2 selected of
               Just [firstVal, secondVal] -> do

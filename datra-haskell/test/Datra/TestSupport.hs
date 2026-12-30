@@ -46,7 +46,8 @@ module Datra.TestSupport
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import DatraHost (datraDeclaration, datraHostScope, doHead)
 import DatraLanguage.AST
-  ( DeclarationBranchProvider (CallerProvider)
+  ( BranchCapture (..)
+  , DeclarationBranchProvider (CallerProvider)
   , DeclarationBranchReference (..)
   , DependentDeclaration
   , Expression (..)
@@ -311,7 +312,7 @@ stdNaturalLiteral value =
           [TemplateInterpolation (ScopedExpression (ref "Datra") (ref "NaturalLiteral"))]))
       zeroSlot
       Nothing)
-    [asciiString (show value)]
+    [ExpressionBranchCapture (asciiString (show value))]
 
 templateLiteral :: String -> StringTemplateInterpolation Expression
 templateLiteral text =
@@ -342,7 +343,7 @@ hostDoExpression
 hostDoExpression declarations yielded =
   DeclarationBranchApplication
     (DeclarationBranchReference (either (error . show) id doHead) zeroSlot (Just (CallerProvider (ref "Datra"))))
-    [AtlasMap (map DeclarationExpression declarations), yielded]
+    [BlockBranchCapture (AtlasMap (map DeclarationExpression declarations)), ExpressionBranchCapture yielded]
 
 evaluatedDependentDeclaration
   :: String

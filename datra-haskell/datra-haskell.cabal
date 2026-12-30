@@ -579,13 +579,12 @@ library datra-runtime
         Evaluation.Syntax
         Evaluation.Scope
         Evaluation.Scope.Contextual
-        Evaluation.Scope.Dependency
         Evaluation.Scope.Frame
         Evaluation.Scope.GenericProtection
         Evaluation.Scope.Lookup
+        Evaluation.Scope.OpenFrame
         Evaluation.Scope.Presentation
         Evaluation.Scope.Protection
-        Evaluation.Scope.Static
         LibraryFiles
         Parsing
         Parsing.Common

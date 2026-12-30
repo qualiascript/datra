@@ -13,6 +13,8 @@ module DatraLanguage.Scoping
   , genericBinders
   , traverseScopedDeclaration
   , traverseScopedBlockEntry
+  , traverseScopedSequence
+  , traverseScopedBranchCaptures
   , traverseScopedExpressionChildren
   ) where
 
@@ -36,8 +38,15 @@ data ChildScope = ChildScope
   }
   deriving (Eq, Show)
 
+instance Semigroup ChildScope where
+  ChildScope h1 r1 p1 <> ChildScope h2 r2 p2 =
+    ChildScope (h1 <> h2) (r1 <> r2) (p1 || p2)
+
+instance Monoid ChildScope where
+  mempty = ChildScope [] [] False
+
 emptyChildScope :: ChildScope
-emptyChildScope = ChildScope [] [] False
+emptyChildScope = mempty
 
 lexicalChildScope :: [Expression] -> ChildScope
 lexicalChildScope heads = ChildScope heads [] False
@@ -156,6 +165,71 @@ traverseScopedBlockEntry
   -> f (BlockEntry Expression)
 traverseScopedBlockEntry visit = traverseBlockEntry (declarationChildVisitors visit)
 
+-- | Shared block-scoping traversal: items flagged as block-wide (@let@) are
+-- visible across the entire sequence, while sequential items become visible
+-- only to later items. Returns the visited results and all introduced bindings.
+traverseScopedSequence
+  :: (Applicative f, Monoid b)
+  => (item -> Bool)
+  -> (item -> b)
+  -> (b -> item -> f result)
+  -> [item]
+  -> f ([result], b)
+traverseScopedSequence isBlockWide boundOf visit items = step letBound items
+  where
+    letBound = foldMap boundOf (filter isBlockWide items)
+
+    step introduced [] = pure ([], introduced)
+    step introduced (item : rest) =
+      let nextIntroduced
+            | isBlockWide item = introduced
+            | otherwise = boundOf item <> introduced
+      in (\result (restResults, finalIntroduced) -> (result : restResults, finalIntroduced))
+           <$> visit introduced item
+           <*> step nextIntroduced rest
+
+-- | Traverse branch captures, propagating 'ContextualThis' and block-wide
+-- (@let@) / sequential declaration heads introduced by 'BlockBranchCapture'
+-- slots into subsequent items and subsequent captures.
+traverseScopedBranchCaptures
+  :: Applicative f
+  => (ChildScope -> Expression -> f Expression)
+  -> [BranchCapture Expression]
+  -> f [BranchCapture Expression]
+traverseScopedBranchCaptures visit = go emptyChildScope
+  where
+    go _ [] = pure []
+    go acc ((ExpressionBranchCapture expr) : rest) =
+      (:)
+        <$> (ExpressionBranchCapture <$> visit acc expr)
+        <*> go acc rest
+    go acc ((BlockBranchCapture expr) : rest) =
+      let blockScope = contextualChildScope ContextualThis <> acc
+          (traversedCapture, introducedHeads) = traverseBlock blockScope expr
+          nextScope = lexicalChildScope introducedHeads <> blockScope
+      in (:) <$> (BlockBranchCapture <$> traversedCapture) <*> go nextScope rest
+
+    traverseBlock blockScope capture = case capture of
+      DeclarationExpression decl ->
+        ( DeclarationExpression <$> traverseScopedDeclaration (visit . (blockScope <>)) decl
+        , [dependentDeclarationHead decl]
+        )
+      AtlasMap entries ->
+        let isLetEntry (DeclarationExpression decl) = dependentDeclarationIsLet decl
+            isLetEntry _ = False
+            entryHeads (DeclarationExpression decl) = [dependentDeclarationHead decl]
+            entryHeads _ = []
+            visitItem introduced item =
+              let itemScope = lexicalChildScope introduced <> blockScope
+              in case item of
+                  DeclarationExpression decl ->
+                    DeclarationExpression <$> traverseScopedDeclaration (visit . (itemScope <>)) decl
+                  _ -> visit itemScope item
+        in ( AtlasMap . fst <$> traverseScopedSequence isLetEntry entryHeads visitItem entries
+           , foldMap entryHeads entries
+           )
+      _ -> (visit blockScope capture, [])
+
 -- | Traverse the direct executable children of an expression, supplying the
 -- lexical names, local contextual roles, and opened-provider boundary
 -- introduced for each child. Non-scoping constructors delegate directly to
@@ -196,4 +270,9 @@ traverseScopedExpressionChildren visit expression = case expression of
       <*> visit providerChildScope body
   DeclarationExpression declaration ->
     DeclarationExpression <$> traverseScopedDeclaration visit declaration
+  DeclarationBranchApplication reference captures ->
+    DeclarationBranchApplication
+      <$> ((\provider -> reference { declarationReferenceProvider = provider })
+            <$> traverse (traverse (visit emptyChildScope)) (declarationReferenceProvider reference))
+      <*> traverseScopedBranchCaptures visit captures
   _ -> traverseExpressionChildren (visit emptyChildScope) expression

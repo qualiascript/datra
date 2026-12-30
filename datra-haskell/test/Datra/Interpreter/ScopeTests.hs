@@ -88,7 +88,8 @@ import DatraTypes.Module
   )
 import DatraTypes.Module.Source (ModuleSource (..))
 import DatraLanguage.AST
-  ( DeclarationBranchProvider (EnclosingProvider)
+  ( BranchCapture (..)
+  , DeclarationBranchProvider (EnclosingProvider)
   , DeclarationBranchReference (..)
   , DeclarationModifier (..)
   , DependentDeclaration
@@ -116,7 +117,6 @@ import Datra.TestSyntax
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualIt, ContextualThis)
-  , contextualSurfaceDeclaration
   )
 import DatraLanguage.DependentDeclaration
   ( BlockAdmission (InvalidBlockEntryModifiers)
@@ -953,7 +953,7 @@ declarationAdmissionTests = testGroup "block name admission"
         DeclarationBranchApplication reference [yielded] -> do
           let duplicateBlock = DeclarationBranchApplication
                 (reference { declarationReferenceBranch = zeroSlot })
-                [AtlasMap (map DeclarationExpression [literal, literal]), yielded]
+                [BlockBranchCapture (AtlasMap (map DeclarationExpression [literal, literal])), yielded]
           decoded <- either (fail . show) pure
             (parseDatraAstLocatedWithSourceName resource (renderExpression duplicateBlock))
           assertOverlap (Just "item 2")
@@ -1285,9 +1285,6 @@ partBStandaloneTests = testGroup "unified declaration scopes"
         (identifier "this")
         (identifier "inner"))
       30
-  , testCase "the public contextual declaration is unmarked" $
-      assertEqual "contextual surface binding carries no modifiers" []
-        (dependentDeclarationModifierApplications (contextualSurfaceDeclaration ContextualThis))
   , closedScopeIntegerCase
       "a user declaration can shadow public this"
       [[ binding [] "this" (natural 99)

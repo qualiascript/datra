@@ -7,7 +7,6 @@ module Evaluation.Declaration
   , evaluateSingletonDeclarationValue
   , selectDependentDeclarationMember
   , captureSelectMember
-  , captureStaticScopeContext
   , captureDeclarationSchema
   , prepareDependentDeclarationBranch
   , evaluateDeclarationValueMember
@@ -74,8 +73,6 @@ import DatraTypes.Scope.Internal
   ( DependentDeclarationBinding (..)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
-import DatraTypes.Strings qualified as Strings
-import Evaluation.Scope.Static (StaticScopeContext (..))
 import Evaluation.Declaration.Admission (admitSingleDeclaration)
 import Evaluation.Declaration.Branch
   ( prepareDependentDeclarationBranchWith
@@ -93,7 +90,6 @@ import Evaluation.Scope
   , bindSyntaxSlot
   , cachedPreparedDeclarationBranch
   , contextualTargetName
-  , declarationAcceptsName
   , declarationIsCanonicalValue
   , extendDependentDeclarations
   , occurrenceEvaluationIdentity
@@ -115,7 +111,6 @@ import Evaluation.Scope.Lookup
   ( SelectMember (..)
   , SelectedMember (..)
   , selectForwardedDeclarationSyntax
-  , selectLexicalDeclaration
   )
 import Evaluation.Scope.Protection (runProtected2WithContract)
 import StringInterpolation (CaptureSlot)
@@ -279,17 +274,17 @@ applyCallableToCaptures callable captures = do
 
 invokeDeclarationBranch
   :: ForwardedSyntax
-  -> StaticScopeContext
+  -> SelectMember
   -> InterpretedValue
   -> [DeclarationCapture]
   -> EvalM InterpretedValue
-invokeDeclarationBranch forward staticCtx callable captures = do
+invokeDeclarationBranch forward select callable captures = do
   caller <- askScope
   let nativeCapture slot capture = do
         prepared <- liftEitherEval (prepareStructuralDeclarationCapture forward caller slot capture)
         maybe noAlternative pure prepared
       invokeNative ExpressionBlockDeclarationHook prepared =
-        constructExpressionBlock staticCtx prepared
+        constructExpressionBlock select prepared
       noAlternative = throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   case dependentDeclarationBranchApplication callable of
     Just (InvokeNativeDeclarationBranch slots hook)
@@ -298,15 +293,6 @@ invokeDeclarationBranch forward staticCtx callable captures = do
           invokeNative hook prepared
       | otherwise -> noAlternative
     _ -> applyCallableToCaptures callable captures
-
-captureStaticScopeContext :: EvalM StaticScopeContext
-captureStaticScopeContext = do
-  select <- captureSelectMember
-  prepareBranch <- captureEval (`prepareSelectedDeclarationBranch` [])
-  pure StaticScopeContext
-    { staticSelectLexical = selectLexicalDeclaration select
-    , staticPrepareBranch = prepareBranch
-    }
 
 type ForwardedSyntax = Expression -> Either InterpretingError (Maybe (Scope, Expression))
 
@@ -372,10 +358,9 @@ buildDeclarationCanonicalEvidence
   -> DeclarationNameEvidence
   -> EvalM DeclarationCanonicalEvidence
 buildDeclarationCanonicalEvidence scoped nameEvidence = do
-  staticCtx <- captureStaticScopeContext
   evalDef <- captureEval (\(scope, expr) -> evaluateDeclarationDefinitionActive scoped scope expr)
   evalWitness <- captureEval (evaluateCanonicalWitnessPayload scoped)
-  liftEitherEval (prepareDeclarationCanonicalEvidence staticCtx (\s e -> evalDef (s, e)) evalWitness scoped nameEvidence)
+  liftEitherEval (prepareDeclarationCanonicalEvidence (\s e -> evalDef (s, e)) evalWitness scoped nameEvidence)
 
 attachDeclarationCanonicalEvidence
   :: ScopedDependentDeclaration
@@ -480,14 +465,13 @@ invokeSelectedDeclarationApplication reference selected targets captures = do
     Nothing -> do
       prepared <- prepareSelectedDeclarationBranch selected targets
       select <- captureSelectMember
-      staticCtx <- captureStaticScopeContext
       let slots = preparedDeclarationCaptures prepared
           forward = selectForwardedDeclarationSyntax select caller
           apply remainingSlots bindings arguments = do
             callable <- selectedDeclarationBranchValue caller reference selected
               prepared remainingSlots bindings
             withEvalIdentity invokeId $
-              invokeDeclarationBranch forward staticCtx callable arguments
+              invokeDeclarationBranch forward select callable arguments
       case scopedDependentDeclarationSource scoped of
         Just _ | Just pairs <- zipExact slots captures -> do
           classified <- liftEitherEval (traverse (uncurry (classifySlot forward caller)) pairs)
@@ -779,10 +763,7 @@ selectDependentDeclarationMember scoped admitted name =
                   (evaluateDependentDeclarationMember DemandProtectionAnnotation scoped admitted (Just annExpr) implementation witness name)
             pure (Just (SelectedMember valueDemand contractDemand)))
         entry
-    CapturePlaceholderBinding {} ->
-      pure $ if maybe False (`declarationAcceptsName` scoped) (Strings.nonEmptyFromText name)
-        then Just (SelectedMember (lazyMember (Left OperationHasNoEffect)) Nothing)
-        else Nothing
+    CapturePlaceholderBinding {} -> pure Nothing
 
 -- | Select only a @def@ declaration's lazy shadowing-contract demand, skipping
 -- unprotected declarations in O(1) without forcing their name schemas.

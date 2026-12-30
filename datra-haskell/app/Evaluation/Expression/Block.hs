@@ -40,7 +40,6 @@ import Evaluation.Closure
   ( BlockClosureTarget (..)
   , closeExpressionBlockWithRoles
   )
-import Evaluation.Scope.Static (StaticScopeContext)
 import Evaluation.Scope
   ( enterScope
   , extendClosedBlockInputs
@@ -59,6 +58,7 @@ import Evaluation.Scope.Frame
   , tieFrameDeclarations
   )
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
+import Evaluation.Scope.Lookup (SelectMember)
 
 data BlockEntryTag
 type BlockEntrySlot = SlotIndex BlockEntryTag
@@ -97,10 +97,10 @@ makeBlockScopes declarations declarationScope resultScope
 -- lazily and attaching a lazy structural closure for cross-scope replay and
 -- equality.
 constructExpressionBlock
-  :: StaticScopeContext
+  :: SelectMember
   -> [(Scope, Expression)]
   -> EvalM InterpretedValue
-constructExpressionBlock staticCtx prepared = do
+constructExpressionBlock select prepared = do
   entryId <- askIdentity
   evaluateEntry <- captureEval (\(slot, entryScope, entry) ->
     inEvalContext (slotEvaluationIdentity slot entryId) entryScope (evalExpression entry))
@@ -113,28 +113,28 @@ constructExpressionBlock staticCtx prepared = do
       Right (makeBlockScopes declarations blockScope resultScope, declarations, result)
     _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   let origin = makeExpressionBlockOrigin scopes declarations resultExpr
-  pure (makeEvaluatedExpressionBlockValue (closeOriginBlock [] staticCtx origin))
+  pure (makeEvaluatedExpressionBlockValue (closeOriginBlock [] select origin))
 
 closeOriginBlock
   :: [ContextualRole]
-  -> StaticScopeContext
+  -> SelectMember
   -> EvaluatedExpressionBlockOrigin
   -> EvaluatedExpressionBlock
-closeOriginBlock roles staticCtx origin =
+closeOriginBlock roles select origin =
   let lazyClosure = either (const Nothing) id
-        (closeExpressionBlockWithRoles roles staticCtx (blockClosureTargetFor origin))
+        (closeExpressionBlockWithRoles roles select (blockClosureTargetFor origin))
   in makeLiveExpressionBlock origin lazyClosure
 
 -- | Construct an open declaration-rule 'EvaluatedExpressionBlock' over @scope@
 -- with locally bound contextual @roles@ (e.g. @[ContextualIt]@).
 makeOpenExpressionBlock
   :: [ContextualRole]
-  -> StaticScopeContext
+  -> SelectMember
   -> Scope
   -> Expression
   -> EvaluatedExpressionBlock
-makeOpenExpressionBlock roles staticCtx scope expr =
-  closeOriginBlock roles staticCtx
+makeOpenExpressionBlock roles select scope expr =
+  closeOriginBlock roles select
     (makeExpressionBlockOrigin (SharedBlockScope scope) [] expr)
 
 capturedBlockDeclarations

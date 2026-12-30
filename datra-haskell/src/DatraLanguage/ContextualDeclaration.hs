@@ -14,16 +14,12 @@ module DatraLanguage.ContextualDeclaration
   , contextualAccessRole
   , isContextualAccessOf
   , isDirectContextualAccessOf
-  , contextualSurfaceDeclaration
   ) where
 
 import Data.List (find)
 import DatraLanguage.AST
-  ( DependentDeclaration
-  , Expression (..)
+  ( Expression (..)
   , SimpleIdentifierString (SimpleIdentifierString)
-  , declareValue
-  , literalIdentifierExpression
   )
 import DatraLanguage.ContextualRole
 
@@ -77,12 +73,3 @@ isDirectContextualAccessOf role (IdentifierReference ident) =
   contextualSurfaceRoleForIdentifier ident == Just role
 isDirectContextualAccessOf role expression =
   isContextualAccessOf role expression
-
--- | The unmarked surface alias installed beside its private primitive
--- (e.g. @this := _this ()@).
-contextualSurfaceDeclaration
-  :: ContextualRole
-  -> DependentDeclaration Expression
-contextualSurfaceDeclaration role = declareValue
-  (literalIdentifierExpression (contextualSurfaceIdentifier role))
-  (contextualAccess role)

@@ -1,7 +1,6 @@
 module Datra.Interpreter.ClosureCollectorTests (closureCollectorTests) where
 
 import Control.Monad (forM_)
-import Data.Set qualified as Set
 import Datra.TestSupport
   ( blockEntryHead
   , blockEntryImpl
@@ -69,26 +68,21 @@ import DatraTypes.Scope
   , scopedDeclarationOccurrence
   )
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Declaration (captureStaticScopeContext)
 import Evaluation.Expression
   ( evaluateDeclarationScope
   , evaluateExpressionInScope
   , executeExpressionBlock
   , executeExpressionInScope
-  , runEval
   )
 import Evaluation.Scope
   ( extendDependentDeclarations
   , scopeLocalDeclarationMembers
   , scopedDependentDeclarationHead
   )
-import Evaluation.Scope.Contextual
-  ( extendAbstractContextualScope
-  , extendConstantContextualScope
-  )
-import Evaluation.Scope.Dependency
-  ( decideContextualDependency
-  , decideOccurrenceDependency
+import Evaluation.Scope.Contextual (extendConstantContextualScope)
+import Evaluation.Scope.OpenFrame
+  ( contextualOpenFrame
+  , decideOpenFrameDependency
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Test.Tasty (TestTree, testGroup)
@@ -172,8 +166,8 @@ closureCollectorTests = testGroup "structural closure collection"
       testAmbientBranchApplicationCaptured
   , testCase "closing a block referencing recursive Fun this does not diverge"
       testRecursiveFunThisDoesNotDiverge
-  , testCase "PR 1D: occurrence and contextual dependency analysis handles this, it, aliases, lookup, and BlockCapture"
-      testOccurrenceDependencyAnalysis
+  , testCase "PR 1D: open-frame dependency analysis handles this, it, aliases, lookup, and BlockBranchCapture"
+      testOpenFrameDependencyAnalysis
   , testCase "PR 1D: val inverse with capture named it and non-singleton capture head"
       testInverseCaptureShadowingAndNonSingleton
   , testCase "PR 1D: recursive Fun direct this, alias chains, and outer this isolation"
@@ -820,7 +814,7 @@ testAmbientBranchApplicationCaptured = do
         [templateLiteral "wrap ", TemplateInterpolation (optionalDependentType "v" (ref "Nat"))])
       wrapRule = addDeclarationModifier DeclarationRule (declareValue ruleHead (Addition (ref "v") (natural 1)))
       branchRef = DeclarationBranchReference ruleHead zeroSlot Nothing
-      callExpr = DeclarationBranchApplication branchRef [natural 4]
+      callExpr = DeclarationBranchApplication branchRef [ExpressionBranchCapture (natural 4)]
   base <- withHostScope hostScope
   scope <- either (fail . show) pure (evaluateDeclarationScope rootEvaluationIdentity base [wrapRule])
   fnVal <- either (fail . show) pure (evaluateExpressionInScope scope (functionExpression callExpr))
@@ -847,44 +841,32 @@ testRecursiveFunThisDoesNotDiverge = do
     (evaluateExpressionInScope scope (FunctionApplication fnExpr (AtlasMap [])))
   assertEqual "evaluating captured recursive Fun returns 1" (Just 1) (interpretedInteger res)
 
-testOccurrenceDependencyAnalysis :: Assertion
-testOccurrenceDependencyAnalysis = do
-  base <- withHostScope hostScope
-  -- Outer scope defines @outerAlias := it@ under an outer contextual @it@.
-  let (outerItScope, _outerItOcc) = extendAbstractContextualScope ContextualIt base
-      outerAliasDecl = declaration "outerAlias" (ref "it")
-      outerScope = extendDependentDeclarations [sourceDeclarationBinding outerAliasDecl] outerItScope
-      (innerItScope, innerItOcc) = extendAbstractContextualScope ContextualIt outerScope
-      sameScopeAliasDecl = declaration "innerAlias" (ref "it")
-      sameScope = extendDependentDeclarations [sourceDeclarationBinding sameScopeAliasDecl] innerItScope
-  ctx <- either (fail . show) pure
-    (runEval rootEvaluationIdentity sameScope captureStaticScopeContext)
-  assertEqual "direct it under decideContextualDependency ContextualIt"
-    (DecisionProved ()) (decideContextualDependency ctx base ContextualIt (ref "it"))
-  assertEqual "direct this under decideContextualDependency ContextualThis"
-    (DecisionProved ()) (decideContextualDependency ctx base ContextualThis (ref "this"))
-  assertEqual "same-scope alias := it transitively proves inner it occurrence"
-    (DecisionProved ())
-    (decideOccurrenceDependency ctx sameScope (Set.singleton innerItOcc) (ref "innerAlias"))
-  assertEqual "outer alias := it is proved independent of inner it occurrence"
-    DecisionRefuted
-    (decideOccurrenceDependency ctx sameScope (Set.singleton innerItOcc) (ref "outerAlias"))
+testOpenFrameDependencyAnalysis :: Assertion
+testOpenFrameDependencyAnalysis = do
+  let itFrame = contextualOpenFrame ContextualIt
+      thisFrame = contextualOpenFrame ContextualThis
+  assertEqual "direct it under contextualOpenFrame ContextualIt"
+    (DecisionProved ()) (decideOpenFrameDependency itFrame (ref "it"))
+  assertEqual "direct this under contextualOpenFrame ContextualThis"
+    (DecisionProved ()) (decideOpenFrameDependency thisFrame (ref "this"))
+  assertEqual "unrelated outer identifier is refuted without touching Scope"
+    DecisionRefuted (decideOpenFrameDependency itFrame (ref "outerAlias"))
   assertEqual "bare _this does not trigger ContextualIt dependence"
-    DecisionRefuted
-    (decideContextualDependency ctx base ContextualIt (ref "_this"))
+    DecisionRefuted (decideOpenFrameDependency itFrame (ref "_this"))
   assertEqual "bare _it is undecidable under ContextualIt"
-    DecisionUndecidable
-    (decideContextualDependency ctx base ContextualIt (ref "_it"))
+    DecisionUndecidable (decideOpenFrameDependency itFrame (ref "_it"))
   assertEqual "dynamic Lookup is undecidable"
-    DecisionUndecidable
-    (decideContextualDependency ctx base ContextualIt (Lookup (ref "q")))
+    DecisionUndecidable (decideOpenFrameDependency itFrame (Lookup (ref "q")))
   assertEqual "ScopedExpression isolates body from ambient it"
+    DecisionRefuted (decideOpenFrameDependency itFrame (ScopedExpression (natural 1) (ref "it")))
+  assertEqual "BlockBranchCapture local it := 1 shadows outer it in yield"
     DecisionRefuted
-    (decideContextualDependency ctx base ContextualIt (ScopedExpression (natural 1) (ref "it")))
-  assertEqual "BlockCapture local it := 1 shadows outer it in yield"
-    DecisionRefuted
-    (decideContextualDependency ctx base ContextualIt
+    (decideOpenFrameDependency itFrame
       (hostDoExpression [declaration "it" (natural 1)] (ref "it")))
+  assertEqual "BlockBranchCapture let alias := it transitively depends on outer it"
+    (DecisionProved ())
+    (decideOpenFrameDependency itFrame
+      (hostDoExpression [addDeclarationModifier DeclarationLet (declaration "alias" (ref "it"))] (ref "alias")))
 
 testInverseCaptureShadowingAndNonSingleton :: Assertion
 testInverseCaptureShadowingAndNonSingleton = do

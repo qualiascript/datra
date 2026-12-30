@@ -41,7 +41,8 @@ import Datra.TestSupport
   )
 import DatraHost (datraDeclaration)
 import DatraLanguage.AST
-  ( DeclarationBranchReference (..)
+  ( BranchCapture (..)
+  , DeclarationBranchReference (..)
   , DeclarationModifier (DeclarationRule)
   , Expression (..)
   , SimpleIdentifierString (simpleIdentifierNonEmpty)
@@ -1863,7 +1864,7 @@ testCallableBranchSyntax = do
       callable select prefix argument =
         let (bindings, branch) = fixture prefix argument
         in evaluateClosedWithDeclarations bindings (select branch)
-      invoke branch = DeclarationBranchApplication branch [natural 7]
+      invoke branch = DeclarationBranchApplication branch [ExpressionBranchCapture (natural 7)]
       inspect value = Types.interpretedFunction value >>= Types.functionSyntax
   first <- either (fail . show) pure (callable invoke "form " 0)
   same <- either (fail . show) pure (callable invoke "form " 0)
