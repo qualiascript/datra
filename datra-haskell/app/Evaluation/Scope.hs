@@ -445,7 +445,7 @@ retainPreparedModuleWrapper
   -> DeclarationGroup
 retainPreparedModuleWrapper group declaration value = case group of
   AdmittedDeclarations [(_, evidence)] ->
-    AdmittedDeclarations [(wrapper, clearDeclarationCanonicalEvidence evidence)]
+    AdmittedDeclarations [(wrapper, clearDeclarationDerivedEvidence evidence)]
   _ -> UncheckedDeclarations [wrapper]
   where
     wrapper = declaration

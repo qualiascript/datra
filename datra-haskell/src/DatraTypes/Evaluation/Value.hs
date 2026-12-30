@@ -189,7 +189,7 @@ module Evaluation.Value
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
-  , clearDeclarationCanonicalEvidence
+  , clearDeclarationDerivedEvidence
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)
@@ -1700,18 +1700,22 @@ data DeclarationCanonicalWitness = DeclarationCanonicalWitness
 type DeclarationNameSelector = String
   -> Either InterpretingError (Maybe DeclarationSourceWitness)
 
--- | Projections and the name inverse share the prepared branches. Each branch
--- stays individually lazy so selecting one branch or projecting a single
--- descriptor never forces sibling branches.
+-- | Projections, name lookup, canonical evidence, and optional lazy
+-- implementation memoization for one admitted declaration. Every field stays
+-- individually lazy so selecting one branch, checking an annotation, or
+-- projecting a descriptor never forces sibling branches or bodies.
 data DeclarationNameEvidence = DeclarationNameEvidence
   { declarationNameSelector :: DeclarationNameSelector
   , declarationPreparedBranches :: [Either InterpretingError PreparedDependentDeclaration]
   , declarationCanonicalEvidence :: Maybe (Either InterpretingError DeclarationCanonicalEvidence)
+  , declarationMemoizedImplementation :: Maybe (Either InterpretingError InterpretedValue)
   }
 
-clearDeclarationCanonicalEvidence :: DeclarationNameEvidence -> DeclarationNameEvidence
-clearDeclarationCanonicalEvidence evidence =
-  evidence { declarationCanonicalEvidence = Nothing }
+clearDeclarationDerivedEvidence :: DeclarationNameEvidence -> DeclarationNameEvidence
+clearDeclarationDerivedEvidence evidence = evidence
+  { declarationCanonicalEvidence = Nothing
+  , declarationMemoizedImplementation = Nothing
+  }
 
 data EvaluatedDependentDeclarationImplementation
   = InterpretedDependentDeclarationValue InterpretedValue

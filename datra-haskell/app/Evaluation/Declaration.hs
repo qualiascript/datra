@@ -2,6 +2,7 @@
 -- cyclic seeding, and callable application over 'EvalM'.
 module Evaluation.Declaration
   ( MemberDemand (..)
+  , attachDeclarationMemo
   , evaluateDeclarationDefinitionActive
   , evaluateDeclarationSchemaFor
   , captureDeclarationSchema
@@ -37,6 +38,7 @@ import DatraTypes.Evaluation
   ( EvalM
   , Interpreter
   , captureEval
+  , deferEval
   , evalExpression
   , evalPreservingOwner
   , freshEvalIdentity
@@ -46,6 +48,7 @@ import DatraTypes.Evaluation
   , throwEval
   , withDeclarationHeadResolutionM
   , withDeclarationOwner
+  , withEvalIdentity
   , withEvalScope
   )
 import DatraTypes.Scope
@@ -55,7 +58,10 @@ import DatraTypes.Scope
   , scopeActivation
   , scopedDeclarationOccurrence
   )
-import DatraTypes.Scope.Internal (DependentDeclarationBinding (BoundSyntaxBinding))
+import DatraTypes.Scope.Internal
+  ( DependentDeclarationBinding (BoundSyntaxBinding, SourceDeclarationBinding)
+  , ScopedDependentDeclaration (scopedDeclarationBinding)
+  )
 import Evaluation.Declaration.Branch
   ( prepareDependentDeclarationBranchWith
   , prepareDependentDeclarationBranchWithSlots
@@ -80,6 +86,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationSource
   )
 import Evaluation.Scope.Contextual (extendContextualScope)
+import Evaluation.Scope.OpenFrame (captureOpenFrame, decideOpenFrameDependency)
 import Evaluation.Scope.Protection (runProtected2WithContract)
 import StringInterpolation (CaptureSlot)
 
@@ -90,6 +97,24 @@ data MemberDemand
   = DemandMemberValue
   | DemandProtectionAnnotation
   deriving (Eq, Show)
+
+-- | Attach a strictly lazy pre-application implementation memo thunk for an
+-- admitted source declaration when evaluated in an unseeded 'EvalM' context.
+-- Never forces the implementation or capture schemas at admission time.
+attachDeclarationMemo
+  :: ScopedDependentDeclaration
+  -> EvalM (Maybe (Either InterpretingError InterpretedValue))
+attachDeclarationMemo scoped = do
+  unseeded <- isUnseededEval
+  if not unseeded
+    then pure Nothing
+    else case scopedDeclarationBinding scoped of
+      SourceDeclarationBinding _
+        | Just impl <- scopedDependentDeclarationImpl scoped ->
+            Just <$> deferEval
+              (withEvalIdentity (occurrenceEvaluationIdentity (scopedDeclarationOccurrence scoped))
+                (evaluateDeclarationDefinitionActive scoped (scopedDependentDeclarationScope scoped) impl))
+      _ -> pure Nothing
 
 -- | Evaluate a declaration's RHS expression in @captured@ with @scoped@ set as
 -- the active declaration owner.
@@ -180,6 +205,7 @@ prepareSelectedDeclarationBranch selected targets = do
 evaluateDeclarationPayload
   :: MemberDemand
   -> ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
   -> Maybe Scope
   -> Maybe Expression
   -> Expression
@@ -189,7 +215,7 @@ evaluateDeclarationPayload
   -> [DependentDeclarationBinding]
   -> CompiledTemplateResult InterpretedValue
   -> EvalM InterpretedValue
-evaluateDeclarationPayload demand scoped mAbsentScope maybeAnnotation implementation
+evaluateDeclarationPayload demand scoped admitted mAbsentScope maybeAnnotation implementation
     captures values bindings syntaxBindings template = do
   let absentScope = fromMaybe captured mAbsentScope
   absentBindings <- absentBranchCaptureBindings scoped absentScope captures syntaxBindings
@@ -205,7 +231,18 @@ evaluateDeclarationPayload demand scoped mAbsentScope maybeAnnotation implementa
     (DemandProtectionAnnotation, Just annExpr) ->
       evaluateAnnotation annExpr
     _ -> do
-      implementationValue <- evaluateDeclarationDefinitionActive scoped implementationScope implementation
+      unseeded <- isUnseededEval
+      let memoEligible = unseeded &&
+            ( (null captures && null allSyntaxBindings)
+              || let frame = captureOpenFrame
+                       ( [(name, ()) | (name, _) <- bindings]
+                         <> [(b, ()) | BoundSyntaxBinding _ b _ _ <- allSyntaxBindings]
+                       ) ()
+                 in decisionRefuted (decideOpenFrameDependency frame implementation)
+            )
+      implementationValue <- case admitted >>= declarationMemoizedImplementation of
+        Just memoized | memoEligible -> liftEitherEval memoized
+        _ -> evaluateDeclarationDefinitionActive scoped implementationScope implementation
       payload <- if null captures
         then pure implementationValue
         else applyDeclarationCallableToValues implementationScope implementationValue values
@@ -266,26 +303,28 @@ absentBranchCaptureBindings scoped absentScope captures syntaxBindings =
 evaluateSourceWitnessPayload
   :: MemberDemand
   -> ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
   -> Maybe Expression
   -> Expression
   -> PreparedDependentDeclaration
   -> [InterpretedValue]
   -> EvalM InterpretedValue
-evaluateSourceWitnessPayload demand scoped maybeAnnotation implementation branch values = do
+evaluateSourceWitnessPayload demand scoped admitted maybeAnnotation implementation branch values = do
   let captures = preparedDeclarationCaptures branch
       template = preparedDeclarationTemplate branch
   prepared <- liftEitherEval (prepareDependentSlotWitnesses captures values)
   evaluateDeclarationPayload
-    demand scoped Nothing maybeAnnotation implementation captures
+    demand scoped admitted Nothing maybeAnnotation implementation captures
     (preparedDependentSlotValues prepared)
     (matchedNamedBindings (makeMatchedArgumentBindings Map.empty (preparedDependentSlotBindings prepared)))
     [] template
 
 evaluateCanonicalWitnessPayload
   :: ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
   -> DeclarationSourceWitness
   -> EvalM InterpretedValue
-evaluateCanonicalWitnessPayload scoped (DeclarationSourceWitness _ branch values) =
+evaluateCanonicalWitnessPayload scoped admitted (DeclarationSourceWitness _ branch values) =
   case scopedDependentDeclarationEvaluatedImplementation scoped of
     Just (InterpretedDependentDeclarationValue payload) ->
       applyDeclarationCallableToValues (scopedDependentDeclarationScope scoped) payload values
@@ -293,7 +332,7 @@ evaluateCanonicalWitnessPayload scoped (DeclarationSourceWitness _ branch values
     Nothing -> case scopedDependentDeclarationSource scoped of
       Nothing -> throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
       Just (maybeAnn, impl) ->
-        evaluateSourceWitnessPayload DemandMemberValue scoped maybeAnn impl branch values
+        evaluateSourceWitnessPayload DemandMemberValue scoped admitted maybeAnn impl branch values
 
 -- | Apply a declaration's callable payload to positional capture values using
 -- a fresh per-call 'EvaluationIdentity'. Non-function payloads or zero-capture

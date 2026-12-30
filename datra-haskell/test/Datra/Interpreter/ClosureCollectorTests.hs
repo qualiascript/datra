@@ -174,6 +174,8 @@ closureCollectorTests = testGroup "structural closure collection"
       testRecursiveFunDirectThisAndAliases
   , testCase "PR 1D: lookup rejects empty/nullable strings and yields empty map on Never"
       testLookupNonEmptyInvariant
+  , testCase "PR 2B: lazy implementation memoization makes deep let DAGs linear and preserves capture-dependent and lazy def semantics"
+      testLazyImplementationMemoization
   ]
 
 testDoBodyRetainsClosedSource :: Assertion
@@ -955,6 +957,59 @@ testLookupNonEmptyInvariant = do
     (evaluateExpressionInScope neverScope (Lookup (ref "Never")))
   assertBool "lookup on uninhabited Never returns empty map"
     (isEmptyMap neverResult)
+
+testLazyImplementationMemoization :: Assertion
+testLazyImplementationMemoization = do
+  base <- withHostScope hostScope
+  -- 1. 28-step doubling DAG (2^28 = 268435456): exponential without memoization,
+  -- linear with DeclarationNameEvidence.declarationMemoizedImplementation.
+  let stepName :: Int -> String
+      stepName i = "x" <> show i
+      dagDecls =
+        addDeclarationModifier DeclarationLet (declaration (stepName 0) (natural 1))
+        : [ addDeclarationModifier DeclarationLet
+              (declaration (stepName i) (Addition (ref (stepName (i - 1))) (ref (stepName (i - 1)))))
+          | i <- [1 .. 28]
+          ]
+      unusedBroken = addDeclarationModifier DeclarationLet (declaration "unusedBroken" (ref "missing"))
+  dagScope <- either (fail . show) pure
+    (evaluateDeclarationScope rootEvaluationIdentity base (unusedBroken : dagDecls))
+  dagResult <- either (fail . show) pure (evaluateExpressionInScope dagScope (ref (stepName 28)))
+  assertEqual "28-step doubling DAG evaluates to 2^28 without exponential blowup"
+    (Just (2 ^ (28 :: Int))) (interpretedInteger dagResult)
+  -- 2. Capture-independent parameterized declarations reuse memoized RHS while
+  -- capture-dependent declarations evaluate freshly per call.
+  let mkMulFn k = FunctionApplication
+        (FunctionTypeExpression (optionalDependentType "v" (ref "Int")) (ref "Int"))
+        (hostDoExpression [] (Multiplication (ref "v") (natural k)))
+      doubleDecl = declareValue
+        (IdentifierExpression (testStringTemplate [templateLiteral "double ", TemplateInterpolation (ref "Int")]))
+        (mkMulFn 2)
+      tripleDecl = declareValue
+        (IdentifierExpression (testStringTemplate [templateLiteral "triple ", TemplateInterpolation (dependentArgumentType "n" (ref "Int"))]))
+        (mkMulFn 3)
+      shiftDecl = declareValue
+        (IdentifierExpression (testStringTemplate [templateLiteral "shift ", TemplateInterpolation (dependentArgumentType "n" (ref "Int"))]))
+        (Addition (ref "n") (natural 10))
+  paramScope <- either (fail . show) pure
+    (evaluateDeclarationScope rootEvaluationIdentity base [doubleDecl, tripleDecl, shiftDecl])
+  forM_ [("double 3", 6), ("double 7", 14), ("triple 4", 12), ("triple 5", 15), ("shift 1", 11), ("shift 9", 19)] $
+    \(callName, expected) -> do
+      val <- either (\err -> fail (callName <> ": " <> show err)) pure (evaluateExpressionInScope paramScope (ref callName))
+      assertEqual (callName <> " evaluates to " <> show expected) (Just expected) (interpretedInteger val)
+  -- 3. Lazy def annotation-only demand never forces the memoized implementation.
+  let outerId :& innerId :& _ = forkIdentities rootEvaluationIdentity
+      outerDef = addDeclarationModifier DeclarationDef
+        (declareTypedValue (literalIdentifierExpression (ident "guarded")) (ref "Int") (ref "missing"))
+      innerDef = addDeclarationModifier DeclarationDef
+        (declareTypedValue (literalIdentifierExpression (ident "guarded")) (ref "Int") (natural 5))
+  outerScope <- either (fail . show) pure
+    (evaluateDeclarationScope outerId base [outerDef])
+  innerScope <- either (fail . show) pure
+    (evaluateDeclarationScope innerId outerScope [innerDef])
+  guardedVal <- either (fail . show) pure (evaluateExpressionInScope innerScope (ref "guarded"))
+  assertEqual "shadowing consistent def checks outer annotation without forcing outer memo thunk"
+    (Just 5) (interpretedInteger guardedVal)
 
 withHostScope :: Scope -> IO Scope
 withHostScope scope = do

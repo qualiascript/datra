@@ -215,7 +215,7 @@ module DatraTypes
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
-  , clearDeclarationCanonicalEvidence
+  , clearDeclarationDerivedEvidence
   , DisjointnessDecision (..)
   , decideFederationDisjointness
   , interpretedCanonicalValueWitness
@@ -974,7 +974,7 @@ import Evaluation.Value
   , DeclarationCanonicalWitness (..)
   , DeclarationNameSelector
   , DeclarationNameEvidence (..)
-  , clearDeclarationCanonicalEvidence
+  , clearDeclarationDerivedEvidence
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclarationBranch (..)
   , DependentDeclarationBranchApplication (..)

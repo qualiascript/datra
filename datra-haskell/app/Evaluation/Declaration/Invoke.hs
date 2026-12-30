@@ -287,7 +287,7 @@ evaluatePreparedSourceBranch scoped admitted absentScope branchOrdinal
     maybeAnnotation implementation source prepared remainingSlots syntaxBindings =
   case (prepared, remainingSlots) of
     (_, []) -> do
-      raw <- evaluateDeclarationPayload DemandMemberValue scoped (Just absentScope)
+      raw <- evaluateDeclarationPayload DemandMemberValue scoped admitted (Just absentScope)
         maybeAnnotation implementation [] [] [] syntaxBindings (preparedDeclarationTemplate prepared)
       attachCanonicalWitness scoped admitted
         (DeclarationSourceWitness branchOrdinal prepared []) raw
@@ -337,7 +337,7 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
         rawValues = matchedSlotValues bindings
         slotValues = zipWith wrapCapture captures rawValues
     raw <- evaluateDeclarationPayload
-      DemandMemberValue scoped (Just absentScope)
+      DemandMemberValue scoped admitted (Just absentScope)
       maybeAnnotation implementation
       captures slotValues (matchedNamedBindings bindings) syntaxBindings template
     let witness = DeclarationSourceWitness branchOrdinal branch rawValues
@@ -555,7 +555,7 @@ evaluateDependentDeclarationMember demand scoped admitted maybeAnnotation implem
       NamedMember name <$> applyDeclarationCallableToValues
         (scopedDependentDeclarationScope scoped) seeded values
     _ -> do
-      raw <- evaluateSourceWitnessPayload demand scoped maybeAnnotation
+      raw <- evaluateSourceWitnessPayload demand scoped admitted maybeAnnotation
         implementation branch values
       NamedMember name <$> case demand of
         DemandProtectionAnnotation -> pure raw

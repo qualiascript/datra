@@ -20,8 +20,7 @@ import DatraLanguage.AST
   ( Expression
   )
 import DatraTypes
-  ( DeclarationCanonicalEvidence
-  , DeclarationNameEvidence (declarationCanonicalEvidence)
+  ( DeclarationNameEvidence
   , EvaluationIdentity
   , InterpretingError
   )
@@ -123,28 +122,23 @@ installFrameLayer :: Scope -> [ScopedDependentDeclaration] -> Scope
 installFrameLayer base = flip pushLocalDeclarationGroup base . UncheckedDeclarations
 
 -- | Admit a frame of @(isForwardVisible, binding)@ entries: proves name
--- disjointness on provisional scopes, then builds lazy per-branch name and
--- canonical evidence over the finalized 'AdmittedDeclarations' scopes.
+-- disjointness on provisional scopes, then builds lazy per-declaration
+-- evidence (name branches, canonical proof, and implementation memo) over the
+-- finalized 'AdmittedDeclarations' scopes.
 admitDeclarationFrame
   :: (DeclarationGroup -> Scope -> Scope)
   -> ([ScopedDependentDeclaration] -> Either InterpretingError ())
   -> (ScopedDependentDeclaration -> DeclarationNameEvidence)
-  -> (ScopedDependentDeclaration -> DeclarationNameEvidence -> Maybe (Either InterpretingError DeclarationCanonicalEvidence))
   -> Scope
   -> [(Bool, DependentDeclarationBinding)]
   -> Either InterpretingError (DeclarationGroup, Scope)
-admitDeclarationFrame contextualize prove buildEvidence attachCanonical enclosing entries = do
+admitDeclarationFrame contextualize prove finalizeEvidence enclosing entries = do
   prove provisional
   let completed = zipWith complete (frameVisibilitySlices isForward allocatedEntries completed) provisional
       complete visible scoped =
         let finalizedScoped = scoped
               { scopedDeclarationCapturedScope = install (AdmittedDeclarations visible) }
-            rawEvidence = buildEvidence finalizedScoped
-            finalizedEvidence = rawEvidence
-              { declarationCanonicalEvidence =
-                  attachCanonical finalizedScoped finalizedEvidence
-              }
-        in (finalizedScoped, finalizedEvidence)
+        in (finalizedScoped, finalizeEvidence finalizedScoped)
       finalGroup = AdmittedDeclarations completed
   pure (finalGroup, install finalGroup)
   where

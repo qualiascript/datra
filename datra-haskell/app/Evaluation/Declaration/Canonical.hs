@@ -32,7 +32,7 @@ buildDeclarationCanonicalEvidence
   -> EvalM DeclarationCanonicalEvidence
 buildDeclarationCanonicalEvidence scoped nameEvidence = do
   evalDef <- captureEval (\(scope, expr) -> evaluateDeclarationDefinitionActive scoped scope expr)
-  evalWitness <- captureEval (evaluateCanonicalWitnessPayload scoped)
+  evalWitness <- captureEval (evaluateCanonicalWitnessPayload scoped (Just nameEvidence))
   liftEitherEval (prepareDeclarationCanonicalEvidence (\s e -> evalDef (s, e)) evalWitness scoped nameEvidence)
 
 -- | Attach a lazy canonical-value injectivity proof thunk to admitted name

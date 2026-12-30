@@ -3317,7 +3317,6 @@ testInstallBlockPublicationsPreservesAdmittedLayers = do
           (\_ s -> s)
           (const (Right ()))
           (declarationNameEvidenceFor (\_ _ _ -> Right anyTypeValue))
-          (\_ _ -> Nothing)
           hostScope
           [(False, sourceDeclarationBinding declA), (False, sourceDeclarationBinding declB)]
       (allocated, reserved) = reserveDeclarationOccurrences [declC] admittedScope

@@ -46,6 +46,7 @@ import DatraTypes.Evaluation
 import DatraTypes.Scope
 import Evaluation.Declaration
   ( applyDeclarationValue
+  , attachDeclarationMemo
   , captureDeclarationArgument
   , evaluateDeclarationSchemaFor
   )
@@ -364,8 +365,9 @@ evaluateDeclarationScope
   -> Either InterpretingError Scope
 evaluateDeclarationScope identity enclosing declarations = do
   entries <- traverse admit declarations
-  runEval identity enclosing $
-    snd <$> admitDeclarationScopeWithinM (enterScope identity enclosing) entries
+  runEval identity enclosing $ do
+    frameId <- freshEvalIdentity
+    snd <$> admitDeclarationScopeWithinM (enterScope frameId enclosing) entries
   where
     admit decl = case admitBlockDeclaration decl of
       AdmittedBlockEntry entry -> Right entry
@@ -389,13 +391,21 @@ admitDeclarationScopeWithinM
 admitDeclarationScopeWithinM enclosing entries = do
   evalSchema <- captureEval (\(scoped, slot, expr) -> evaluateDeclarationSchemaFor scoped slot expr)
   attachCanonical <- captureEval (\(scoped, evidence) -> attachDeclarationCanonicalEvidence scoped evidence)
+  attachMemo <- captureEval attachDeclarationMemo
   withThis <- captureBlockThis
   let evalSchemaFor scoped slot expr = evalSchema (scoped, slot, expr)
-      attach scoped evidence = either (Just . Left) id (attachCanonical (scoped, evidence))
+      finalizeEvidence scoped =
+        let raw = declarationNameEvidenceFor evalSchemaFor scoped
+            finalized = raw
+              { declarationCanonicalEvidence =
+                  either (Just . Left) id (attachCanonical (scoped, finalized))
+              , declarationMemoizedImplementation =
+                  either (Just . Left) id (attachMemo scoped)
+              }
+        in finalized
   liftEitherEval $ admitDeclarationFrame withThis
     (proveDeclarationNames evalSchemaFor)
-    (declarationNameEvidenceFor evalSchemaFor)
-    attach
+    finalizeEvidence
     enclosing
     [ (blockEntryIsBlockWide entry, blockEntryBinding entry)
     | entry <- entries
