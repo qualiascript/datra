@@ -356,14 +356,11 @@ applyDeclarationValue scope callable supplied = do
   liftEitherEval $
     runProtected2WithContract
       protection decideClosedPublicResultContract contextuallySpecify
-      implementation supplied $ \actualCallable actualSupplied -> do
+      callable supplied $ \actualCallable actualSupplied -> do
         input <- functionArgumentValue actualSupplied
         applyFunction callId protection actualCallable input
   where
     protection = scopeActivation scope
-    implementation = case dependentDeclarationBranchApplication callable of
-      Just (ApplyInterpretedDeclarationBranch value) -> value
-      _ -> callable
 
 -- | Lazily lift a syntactically valid declaration argument to a
 -- 'DeclarationExpressionForm' value when the callable's domain accepts
@@ -381,10 +378,7 @@ captureDeclarationArgument callable argument
   where
     acceptsDeclaration value = any
       (isDeclarationExpressionTarget . functionDomain)
-      (functionAlternatives (unwrapCallable value))
-    unwrapCallable value = case dependentDeclarationBranchApplication value of
-      Just (ApplyInterpretedDeclarationBranch inner) -> inner
-      _ -> value
+      (functionAlternatives value)
 
 preparedDeclarationValue
   :: PreparedDependentDeclaration

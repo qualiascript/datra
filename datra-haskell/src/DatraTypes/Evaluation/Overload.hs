@@ -101,6 +101,7 @@ import Evaluation.Identifier
   , binderNameAdmitsSupplied
   , binderNameTypeValue
   , declarationSlotView
+  , extractSlotFromValue
   , namedSlotAssignedValue
   , namedSlotTypeValue
   )
@@ -650,20 +651,6 @@ templateSlotOrders = orders
 
 nextSlotIndex :: State ParameterSlotIndex ParameterSlotIndex
 nextSlotIndex = state (\next -> (next, nextSlot next))
-
--- | Single authority extracting a validated 'SlotBinding', underlying
--- annotation type (inheriting scope protection), and optional default value
--- from an evaluated named or optional-named expression.
-extractSlotFromValue
-  :: InterpretedValue
-  -> Maybe (SlotBinding, InterpretedValue, Maybe InterpretedValue)
-extractSlotFromValue current = do
-  slot <- declarationSlotView current
-  pure
-    ( NamedSlot (declSlotBinding slot)
-    , inheritScopeProtection current (declSlotBody slot)
-    , declSlotAssigned slot
-    )
 
 namedSlotFromValue :: InterpretedValue -> Maybe (State ParameterSlotIndex ArgumentSchema)
 namedSlotFromValue current = do

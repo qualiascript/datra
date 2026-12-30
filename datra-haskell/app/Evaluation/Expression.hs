@@ -313,10 +313,10 @@ evalExpressionM expressionValue = do
     FunctionApplication function argument -> do
       supplied <- deferEval (evalExpression argument)
       callable <- evalExpression function
-      case dependentDeclarationBranchApplication callable of
-        Just (InvokeNativeDeclarationBranch _ _) ->
+      case interpretedNativeDeclarationHook callable of
+        Just _ ->
           throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-        _ -> do
+        Nothing -> do
           argumentValue <- liftEitherEval $ maybe supplied Right
             (captureDeclarationArgument callable argument)
           applyDeclarationValue scope callable argumentValue

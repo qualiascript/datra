@@ -5,35 +5,29 @@ module ModuleInputs
   ) where
 
 import Control.Exception (IOException, try)
+import Control.Monad (foldM)
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Except (ExceptT (..), runExceptT, throwE)
 import Data.Bifunctor qualified as Bifunctor
 import DatraLanguage.Diagnostics (Located (locatedValue))
-import DatraLanguage.Diagnostics.Application
-  ( ModuleInputFailure (..))
-import Evaluation.Module
-  ( installPreparedModules
-  , prepareModule
-  )
+import DatraLanguage.Diagnostics.Application (ModuleInputFailure (..))
 import DatraTypes.Module
   ( ModuleImportMode (QualifiedModuleImport)
   , PreparedModules
   , appendPreparedModule
   )
 import DatraTypes.Scope (Scope)
+import Evaluation.Module (installPreparedModules, prepareModule)
+import Interpreting.Rewrite (parseAndRewriteSourceInScope, rewrittenLocatedExpression)
 import Interpreting.Source
   ( ModuleSource (..)
   , emptyPreparedModules
   , preparedModuleContains
-  , rewriteDatraSourceInScope
   )
 import LibraryFiles (bundledLibrary)
-import Parsing (parseDatraRawLocatedWithSourceName)
 import Parsing.Common (ensureDatraExtension)
 import System.Directory (canonicalizePath)
-import System.FilePath
-  ( (</>)
-  , takeDirectory
-  , takeFileName
-  )
+import System.FilePath ((</>), takeDirectory, takeFileName)
 import System.IO (readFile')
 import System.IO.Error (isDoesNotExistError)
 
@@ -42,79 +36,68 @@ data ModuleInput = ModuleInput
   , moduleInputSource :: String
   }
 
+data FileResolutionFailure
+  = MissingLocalFile !ModuleInputFailure
+  | HardFileFailure !ModuleInputFailure
+
 loadRequestedModules
   :: Scope
   -> FilePath
   -> [FilePath]
   -> IO (Either ModuleInputFailure PreparedModules)
-loadRequestedModules base origin requested = foldRequested emptyPreparedModules requested
-  where
-    foldRequested prepared [] = pure (Right prepared)
-    foldRequested prepared (next : remaining) = do
-      advanced <- loadRequestedModule base origin prepared next
-      case advanced of
-        Left failure -> pure (Left failure)
-        Right modules -> foldRequested modules remaining
+loadRequestedModules base origin =
+  runExceptT . foldM (loadRequestedModule base origin) emptyPreparedModules
 
 loadRequestedModule
   :: Scope
   -> FilePath
   -> PreparedModules
   -> FilePath
-  -> IO (Either ModuleInputFailure PreparedModules)
+  -> ExceptT ModuleInputFailure IO PreparedModules
 loadRequestedModule base origin prepared requested = do
-  resolved <- resolveModuleInput origin requested
-  case resolved of
-    Left failure -> pure (Left failure)
-    Right input
-      | preparedModuleContains (moduleInputIdentity input) prepared ->
-          pure (Right prepared)
-      | otherwise -> pure (prepareModuleInput base prepared input)
+  input <- resolveModuleInput origin requested
+  if preparedModuleContains (moduleInputIdentity input) prepared
+    then pure prepared
+    else ExceptT (pure (prepareModuleInput base prepared input))
 
 resolveModuleInput
   :: FilePath
   -> FilePath
-  -> IO (Either ModuleInputFailure ModuleInput)
+  -> ExceptT ModuleInputFailure IO ModuleInput
 resolveModuleInput origin requested = do
-  local <- resolveFileModule origin requested
+  local <- lift (resolveFileModule origin requested)
   case local of
-    Right input -> pure (Right input)
-    Left (failure, True) -> do
-      shipped <- bundledLibrary requested
-      pure $ case shipped of
-        Just (path, source) ->
-          Right ModuleInput
-            { moduleInputIdentity = takeFileName path
-            , moduleInputSource = source
-            }
-        Nothing -> Left failure
-    Left (failure, False) -> pure (Left failure)
+    Right input -> pure input
+    Left (MissingLocalFile failure) -> do
+      shipped <- lift (bundledLibrary requested)
+      case shipped of
+        Just (path, source) -> pure ModuleInput
+          { moduleInputIdentity = takeFileName path
+          , moduleInputSource = source
+          }
+        Nothing -> throwE failure
+    Left (HardFileFailure failure) -> throwE failure
 
 resolveFileModule
   :: FilePath
   -> FilePath
-  -> IO (Either (ModuleInputFailure, Bool) ModuleInput)
-resolveFileModule origin requested = do
+  -> IO (Either FileResolutionFailure ModuleInput)
+resolveFileModule origin requested = runExceptT $ do
   let location = takeDirectory origin </> ensureDatraExtension requested
-  resolved <- try (canonicalizePath location)
-    :: IO (Either IOException FilePath)
-  case resolved of
-    Left exception -> pure (Left
-      ( ModulePathResolutionFailed requested location (show exception)
-      , isDoesNotExistError exception
-      ))
-    Right path -> do
-      loaded <- try (readFile' path)
-        :: IO (Either IOException String)
-      pure $ case loaded of
-        Left exception -> Left
-          ( ModuleReadFailed requested path (show exception)
-          , isDoesNotExistError exception
-          )
-        Right source -> Right ModuleInput
-          { moduleInputIdentity = path
-          , moduleInputSource = source
-          }
+  path <- ioStep (ModulePathResolutionFailed requested location) (canonicalizePath location)
+  source <- ioStep (ModuleReadFailed requested path) (readFile' path)
+  pure ModuleInput
+    { moduleInputIdentity = path
+    , moduleInputSource = source
+    }
+  where
+    ioStep :: (String -> ModuleInputFailure) -> IO a -> ExceptT FileResolutionFailure IO a
+    ioStep mkFailure action = ExceptT $ do
+      result <- try @IOException action
+      pure (Bifunctor.first (classifyFailure . (\ex -> (mkFailure (show ex), isDoesNotExistError ex))) result)
+
+    classifyFailure (failure, True) = MissingLocalFile failure
+    classifyFailure (failure, False) = HardFileFailure failure
 
 prepareModuleInput
   :: Scope
@@ -122,12 +105,11 @@ prepareModuleInput
   -> ModuleInput
   -> Either ModuleInputFailure PreparedModules
 prepareModuleInput base prepared input = do
-  located <- Bifunctor.first (ModuleParseFailed identity) $ do
-    raw <- parseDatraRawLocatedWithSourceName identity (moduleInputSource input)
-    rewriteDatraSourceInScope scope raw
+  rewritten <- Bifunctor.first (ModuleParseFailed identity)
+    (parseAndRewriteSourceInScope scope identity (moduleInputSource input))
   loaded <- Bifunctor.first (ModulePreparationFailed identity)
     (prepareModule QualifiedModuleImport scope
-      (ModuleSource identity (locatedValue located)))
+      (ModuleSource identity (locatedValue (rewrittenLocatedExpression rewritten))))
   pure (appendPreparedModule loaded prepared)
   where
     identity = moduleInputIdentity input

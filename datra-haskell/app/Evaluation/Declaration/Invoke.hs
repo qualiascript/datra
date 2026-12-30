@@ -141,13 +141,13 @@ invokeDeclarationBranch forward select callable captures = do
       invokeNative ExpressionBlockDeclarationHook prepared =
         constructExpressionBlock select prepared
       noAlternative = throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-  case dependentDeclarationBranchApplication callable of
-    Just (InvokeNativeDeclarationBranch slots hook)
+  case interpretedNativeDeclarationHook callable of
+    Just (slots, hook)
       | Just pairs <- zipExact slots captures -> do
           prepared <- traverse (uncurry nativeCapture) pairs
           invokeNative hook prepared
       | otherwise -> noAlternative
-    _ -> applyCallableToCaptures callable captures
+    Nothing -> applyCallableToCaptures callable captures
 
 prepareStructuralDeclarationCapture
   :: ForwardedSyntax -> Scope -> PreparedDependentSlot -> DeclarationCapture

@@ -4,23 +4,25 @@ module Interpreting.Source
   , emptyPreparedModules
   , preparedModuleContains
   , StandardLibraryVisibility (..)
-  , rewriteDatraSourceInScope
   , parseDatraSourceLocatedInScope
   , parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   ) where
 
-import Data.Bifunctor qualified as Bifunctor
+import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import DatraLanguage.AST (Expression)
+import DatraLanguage.Diagnostics (Located)
+import DatraLanguage.Diagnostics.Application (ParseFailure)
 import DatraTypes.Module
 import DatraTypes.Module.Source
 import DatraTypes.Scope (Scope)
-import Evaluation.Syntax (syntaxEvaluator)
 import Evaluation.Module (installPreparedModules)
-import Parsing (parseDatraRawLocatedWithSourceName)
+import Interpreting.Rewrite
+  ( parseAndRewriteSourceInScope
+  , parseDatraRawSource
+  , rewriteParsedSourceInScope
+  , rewrittenLocatedExpression
+  )
 import StandardLibrary (standardLibraryScope)
-import SyntaxRewriting (rewriteResourceSyntaxLocated)
-import DatraLanguage.Diagnostics (Located (..))
-import DatraLanguage.Diagnostics.Application (ParseFailure (..))
 
 parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   :: StandardLibraryVisibility
@@ -29,30 +31,16 @@ parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
   -> String
   -> IO (Either ParseFailure (Located Expression))
 parseDatraSourceLocatedWithModulesAndStandardLibraryVisibility
-    standardLibraryVisibility prepared sourceName source =
-  case parseDatraRawLocatedWithSourceName sourceName source of
-    Left failure -> pure (Left failure)
-    Right raw -> do
-      baseResult <- standardLibraryScope standardLibraryVisibility
-      pure $ do
-        base <- baseResult
-        rewriteDatraSourceInScope (installPreparedModules prepared base) raw
+    standardLibraryVisibility prepared sourceName source = runExceptT $ do
+  raw <- ExceptT (pure (parseDatraRawSource sourceName source))
+  base <- ExceptT (standardLibraryScope standardLibraryVisibility)
+  rewritten <- ExceptT (pure (rewriteParsedSourceInScope (installPreparedModules prepared base) raw))
+  pure (rewrittenLocatedExpression rewritten)
 
 parseDatraSourceLocatedInScope
   :: Scope
   -> FilePath
   -> String
   -> Either ParseFailure (Located Expression)
-parseDatraSourceLocatedInScope scope sourceName source = do
-  raw <- parseDatraRawLocatedWithSourceName sourceName source
-  rewriteDatraSourceInScope scope raw
-
-rewriteDatraSourceInScope
-  :: Scope
-  -> Located Expression
-  -> Either ParseFailure (Located Expression)
-rewriteDatraSourceInScope scope raw = do
-  rewritten <- Bifunctor.first SyntaxRewriteParseFailure
-    (rewriteResourceSyntaxLocated syntaxEvaluator scope raw)
-  pure rewritten
-
+parseDatraSourceLocatedInScope scope sourceName source =
+  rewrittenLocatedExpression <$> parseAndRewriteSourceInScope scope sourceName source

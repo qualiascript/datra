@@ -468,20 +468,16 @@ testDependentDeclarationBranchValue = do
   assertEqual "an interpreted branch is semantically transparent"
     (Types.interpretedSemantics payload)
     (Types.interpretedSemantics interpreted)
-  case Types.dependentDeclarationBranchApplication interpreted of
-    Just (Types.ApplyInterpretedDeclarationBranch selected) ->
-      assertEqual "application removes only the interpreted branch envelope"
-        (Types.interpretedSemantics payload)
-        (Types.interpretedSemantics selected)
-    _ -> fail "interpreted branch did not project ordinary application"
-  case Types.dependentDeclarationBranchApplication
+  assertBool "an interpreted branch carries no native declaration hook"
+    (isNothing (Types.interpretedNativeDeclarationHook interpreted))
+  case Types.interpretedNativeDeclarationHook
       (native Types.rangeTypeValue) of
-    Just (Types.InvokeNativeDeclarationBranch captures hook) -> do
+    Just (captures, hook) -> do
       assertEqual "native application retains prepared captures" 1
         (length captures)
       assertEqual "native application retains its structural hook"
         Types.ExpressionBlockDeclarationHook hook
-    _ -> fail "native branch did not project native application"
+    Nothing -> fail "native branch did not project native declaration hook"
   assertBool "native semantic identity includes capture schemas"
     (Types.interpretedSemantics (native Types.rangeTypeValue)
       /= Types.interpretedSemantics (native Types.valuedRangeTypeValue))

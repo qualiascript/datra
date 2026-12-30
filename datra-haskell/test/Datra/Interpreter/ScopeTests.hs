@@ -138,7 +138,7 @@ import Evaluation.Expression
   )
 import Evaluation.Syntax (syntaxEvaluator)
 import Evaluation.Module (installPreparedModules, prepareModule)
-import Interpreting.Source (rewriteDatraSourceInScope)
+import Interpreting.Source (parseDatraSourceLocatedInScope)
 import ModuleInputs (loadRequestedModules)
 import Parsing (parseDatraRawLocatedWithSourceName)
 import Runtime (evaluateLocatedInScope)
@@ -744,8 +744,7 @@ modulePreparationTests = testGroup "module preparation"
           shadowed = extendDependentDeclarations
             [evaluatedDependentDeclaration "First" (naturalValue 99)] imported
       expression <- either (fail . show) pure
-        (parseDatraRawLocatedWithSourceName origin "Second.member"
-          >>= rewriteDatraSourceInScope shadowed)
+        (parseDatraSourceLocatedInScope shadowed origin "Second.member")
       assertEqual "the later module sees the earlier provider"
         (Right "member") (renderInterpretedValue <$>
           evaluateLocatedInScope shadowed expression)
@@ -2231,11 +2230,9 @@ multiScopeExpressionBlockTests stdScope =
           (Just 42) (interpretedInteger fnResult)
     ]
   where
-    parseAndRewrite scope src = do
-      raw <- either (assertFailure . show) pure
-        (parseDatraRawLocatedWithSourceName "pre2-test" src)
+    parseAndRewrite scope src =
       locatedValue <$> either (assertFailure . show) pure
-        (rewriteDatraSourceInScope scope raw)
+        (parseDatraSourceLocatedInScope scope "pre2-test" src)
     evalSourceBlock scope src = do
       expr <- parseAndRewrite scope src
       either (assertFailure . show) pure (executeExpressionInScope scope expr)

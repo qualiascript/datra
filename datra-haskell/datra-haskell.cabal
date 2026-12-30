@@ -469,8 +469,15 @@ library
         Evaluation.TypeFamily.ExpressionBlock
         Evaluation.TypeFamily.DeclarationExpression
         Evaluation.Specification.Projection
+        Evaluation.Slot
         Evaluation.Value
+        Evaluation.Value.Block
+        Evaluation.Value.Declaration
+        Evaluation.Value.Function
+        Evaluation.Value.Optional
+        Evaluation.Value.Range
         Evaluation.Value.Semantics
+        Evaluation.Value.Types
         Evaluation.ValueImage
         Evaluation.Arguments
         DatraTypes.Strings.Internal.Byte
@@ -553,6 +560,7 @@ library datra-runtime
     import:           warnings
     exposed-modules:
         CanonicalParsing
+        Interpreting.Rewrite
         Interpreting.Source
         DatraHost
         ModuleInputs
@@ -633,7 +641,8 @@ executable datra-haskell
         datra-haskell,
         datra-haskell:datra-runtime,
         filepath >= 1.4 && < 1.6,
-        optparse-applicative >= 0.18 && < 0.20
+        optparse-applicative >= 0.18 && < 0.20,
+        transformers >= 0.5 && < 0.7
     hs-source-dirs:   app/cli
     default-language: GHC2021
 

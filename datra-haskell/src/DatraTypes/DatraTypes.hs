@@ -253,7 +253,6 @@ module DatraTypes
   , superEllipsisRangeInverse
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclarationBranch (..)
-  , DependentDeclarationBranchApplication (..)
   , LazyMember (demandNamedMember)
   , lazyMember
   , mapLazyMember
@@ -263,7 +262,7 @@ module DatraTypes
   , DeclarationFamilyEnumeration
   , DependentDeclarationFamily
   , makeDependentDeclarationBranchValue
-  , dependentDeclarationBranchApplication
+  , interpretedNativeDeclarationHook
   , withDependentDeclarationFamily
   , emptyNamedNamespace
   , singletonNamedNamespace
@@ -398,6 +397,7 @@ module DatraTypes
   , dependentBodyRule
   , DeclarationSlotView (..)
   , declarationSlotView
+  , extractSlotFromValue
   , makeDependentDeclarationValue
   , makeAssignedDeclarationValue
   , namedSlotTypeValue
@@ -443,7 +443,6 @@ module DatraTypes
   , ArgumentSchema
   , CompiledOrdinarySlot (..)
   , argumentSchemaFromValue
-  , extractSlotFromValue
   , argumentSlotSchema
   , argumentSchemaOrdinarySlots
   , prepareDependentSlot
@@ -696,7 +695,6 @@ import Evaluation.Overload
   , genericArgumentBinderPosition
   , genericArgumentBinderName
   , argumentSchemaFromValue
-  , extractSlotFromValue
   , argumentSchemaBindings
   , argumentSchemaDomain
   , argumentSchemaBodyDomain
@@ -816,6 +814,7 @@ import Evaluation.Identifier
   , dependentBodyRule
   , DeclarationSlotView (..)
   , declarationSlotView
+  , extractSlotFromValue
   , makeDependentDeclarationValue
   , makeAssignedDeclarationValue
   , namedSlotTypeValue
@@ -977,9 +976,8 @@ import Evaluation.Value
   , clearDeclarationDerivedEvidence
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclarationBranch (..)
-  , DependentDeclarationBranchApplication (..)
   , makeDependentDeclarationBranchValue
-  , dependentDeclarationBranchApplication
+  , interpretedNativeDeclarationHook
   , withDependentDeclarationFamily
   , EvaluationIdentity
   , IdentityFork ((:&))

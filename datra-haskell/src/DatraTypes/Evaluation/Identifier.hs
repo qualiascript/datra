@@ -53,6 +53,7 @@ module Evaluation.Identifier
   , dependentBodyRule
   , DeclarationSlotView (..)
   , declarationSlotView
+  , extractSlotFromValue
   , DeclarationWrapper (..)
   , classifyDeclarationWrapper
   , DeclarationOrdinalView (..)
@@ -362,7 +363,19 @@ declarationSlotView value = case valueView value of
       else Nothing
   _ -> Nothing
 
--- | Total 4-way classification of an evaluated value's outer declaration
+-- | Single authority extracting a validated 'SlotBinding', underlying
+-- annotation type (inheriting scope protection), and optional default value
+-- from an evaluated named or optional-named expression.
+extractSlotFromValue
+  :: InterpretedValue
+  -> Maybe (SlotBinding, InterpretedValue, Maybe InterpretedValue)
+extractSlotFromValue current = do
+  slot <- declarationSlotView current
+  pure
+    ( NamedSlot (declSlotBinding slot)
+    , inheritScopeProtection current (declSlotBody slot)
+    , declSlotAssigned slot
+    )
 -- wrapper, carrying its effective payload (assigned value if assigned,
 -- otherwise body).
 data DeclarationWrapper
