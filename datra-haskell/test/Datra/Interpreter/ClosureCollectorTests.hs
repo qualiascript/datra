@@ -867,6 +867,12 @@ testOpenFrameDependencyAnalysis = do
     (DecisionProved ())
     (decideOpenFrameDependency itFrame
       (hostDoExpression [addDeclarationModifier DeclarationLet (declaration "alias" (ref "it"))] (ref "alias")))
+  let paramDecl = declareValue
+        (IdentifierExpression (testStringTemplate [templateLiteral "tag ", TemplateInterpolation (ref "Int")]))
+        (ref "it")
+  assertEqual "BlockBranchCapture parameterized declaration binds local it and does not depend on outer it"
+    DecisionRefuted
+    (decideOpenFrameDependency itFrame (hostDoExpression [paramDecl] (natural 0)))
 
 testInverseCaptureShadowingAndNonSingleton :: Assertion
 testInverseCaptureShadowingAndNonSingleton = do
@@ -885,14 +891,16 @@ testInverseCaptureShadowingAndNonSingleton = do
       pickAltDecl = declareValue pickAltHead (Addition (ref "a") (natural 1))
   scopeWrap <- either (fail . show) pure
     (evaluateDeclarationScope rootEvaluationIdentity base [wrapItDecl])
-  four <- either (fail . show) pure (evaluateExpressionInScope scopeWrap (natural 4))
+  wrappedFour <- either (fail . show) pure (evaluateExpressionInScope scopeWrap (ref "wrap 3"))
+  assertEqual "wrap 3 evaluates to 4" (Just 4) (interpretedInteger wrappedFour)
   assertEqual "capture named it shadows contextual it and proves injective"
-    (Right "wrap 3") (canonicalValueTextInScope scopeWrap four)
+    (Right "wrap 3") (canonicalValueTextInScope scopeWrap wrappedFour)
   scopeAlt <- either (fail . show) pure
     (evaluateDeclarationScope rootEvaluationIdentity base [pickAltDecl])
-  five <- either (fail . show) pure (evaluateExpressionInScope scopeAlt (natural 5))
+  pickedFive <- either (fail . show) pure (evaluateExpressionInScope scopeAlt (ref "pick 4"))
+  assertEqual "pick 4 evaluates to 5" (Just 5) (interpretedInteger pickedFive)
   assertEqual "non-singleton capture head ($a | $b) : Int proves injective"
-    (Right "pick 4") (canonicalValueTextInScope scopeAlt five)
+    (Right "pick 4") (canonicalValueTextInScope scopeAlt pickedFive)
 
 testRecursiveFunDirectThisAndAliases :: Assertion
 testRecursiveFunDirectThisAndAliases = do
