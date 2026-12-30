@@ -25,9 +25,8 @@ import DatraTypes.Evaluation
   , tieEvalKnot2
   )
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Closure (closeExpressionBlockWithRoles)
 import Evaluation.Declaration (captureStaticScopeContext)
-import Evaluation.Expression.Block (blockClosureTargetFor)
+import Evaluation.Expression.Block (makeOpenExpressionBlock)
 import Evaluation.Expression.Protected
   ( runProtected2M
   , runProtectedOperationM
@@ -76,11 +75,7 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
     withDeclarationRules headExpr actualHead counterpart bodyExpr actualBody finish = do
       scope <- askScope
       staticCtx <- captureStaticScopeContext
-      let closeRule expr =
-            let origin = makeExpressionBlockOrigin (SharedBlockScope scope) [] expr
-                mClosed = either (const Nothing) id
-                  (closeExpressionBlockWithRoles [ContextualIt] staticCtx (blockClosureTargetFor origin))
-            in makeLiveExpressionBlock origin mClosed
+      let closeRule = makeOpenExpressionBlock [ContextualIt] staticCtx scope
           mayDependOnIt =
             decisionNotRefuted . decideContextualDependency staticCtx scope ContextualIt
       mBinding <- liftEitherEval (classifyEvaluatedIdentifierHead actualHead)

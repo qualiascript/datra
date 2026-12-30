@@ -6,6 +6,7 @@ module Evaluation.Expression.Block
   , BlockFrameMode (..)
   , blockClosureTargetFor
   , constructExpressionBlock
+  , makeOpenExpressionBlock
   , resolveExpressionBlock
   , installResolvedBlock
   , executeExpressionBlockM
@@ -15,6 +16,7 @@ import Control.Applicative ((<|>))
 import DatraLanguage.AST
   ( Expression (..)
   )
+import DatraLanguage.ContextualDeclaration (ContextualRole)
 import DatraLanguage.DependentDeclaration
   ( BlockAdmission (AdmittedBlockEntry)
   , admitBlockDeclaration
@@ -36,7 +38,7 @@ import DatraTypes.Evaluation
 import DatraTypes.Scope (BlockEntry, Scope)
 import Evaluation.Closure
   ( BlockClosureTarget (..)
-  , closeExpressionBlockWith
+  , closeExpressionBlockWithRoles
   )
 import Evaluation.Scope.Static (StaticScopeContext)
 import Evaluation.Scope
@@ -111,10 +113,29 @@ constructExpressionBlock staticCtx prepared = do
       Right (makeBlockScopes declarations blockScope resultScope, declarations, result)
     _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   let origin = makeExpressionBlockOrigin scopes declarations resultExpr
-      lazyClosure = either (const Nothing) id
-        (closeExpressionBlockWith staticCtx (blockClosureTargetFor origin))
-  pure (makeEvaluatedExpressionBlockValue
-    (makeLiveExpressionBlock origin lazyClosure))
+  pure (makeEvaluatedExpressionBlockValue (closeOriginBlock [] staticCtx origin))
+
+closeOriginBlock
+  :: [ContextualRole]
+  -> StaticScopeContext
+  -> EvaluatedExpressionBlockOrigin
+  -> EvaluatedExpressionBlock
+closeOriginBlock roles staticCtx origin =
+  let lazyClosure = either (const Nothing) id
+        (closeExpressionBlockWithRoles roles staticCtx (blockClosureTargetFor origin))
+  in makeLiveExpressionBlock origin lazyClosure
+
+-- | Construct an open declaration-rule 'EvaluatedExpressionBlock' over @scope@
+-- with locally bound contextual @roles@ (e.g. @[ContextualIt]@).
+makeOpenExpressionBlock
+  :: [ContextualRole]
+  -> StaticScopeContext
+  -> Scope
+  -> Expression
+  -> EvaluatedExpressionBlock
+makeOpenExpressionBlock roles staticCtx scope expr =
+  closeOriginBlock roles staticCtx
+    (makeExpressionBlockOrigin (SharedBlockScope scope) [] expr)
 
 capturedBlockDeclarations
   :: (BlockEntrySlot -> Scope -> Expression -> Either InterpretingError InterpretedValue)

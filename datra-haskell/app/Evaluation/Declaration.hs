@@ -74,6 +74,7 @@ import DatraTypes.Scope.Internal
   ( DependentDeclarationBinding (..)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
+import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Static (StaticScopeContext (..))
 import Evaluation.Declaration.Admission (admitSingleDeclaration)
 import Evaluation.Declaration.Branch
@@ -92,6 +93,7 @@ import Evaluation.Scope
   , bindSyntaxSlot
   , cachedPreparedDeclarationBranch
   , contextualTargetName
+  , declarationAcceptsName
   , declarationIsCanonicalValue
   , extendDependentDeclarations
   , occurrenceEvaluationIdentity
@@ -777,7 +779,10 @@ selectDependentDeclarationMember scoped admitted name =
                   (evaluateDependentDeclarationMember DemandProtectionAnnotation scoped admitted (Just annExpr) implementation witness name)
             pure (Just (SelectedMember valueDemand contractDemand)))
         entry
-    CapturePlaceholderBinding {} -> pure Nothing
+    CapturePlaceholderBinding {} ->
+      pure $ if maybe False (`declarationAcceptsName` scoped) (Strings.nonEmptyFromText name)
+        then Just (SelectedMember (lazyMember (Left OperationHasNoEffect)) Nothing)
+        else Nothing
 
 -- | Select only a @def@ declaration's lazy shadowing-contract demand, skipping
 -- unprotected declarations in O(1) without forcing their name schemas.

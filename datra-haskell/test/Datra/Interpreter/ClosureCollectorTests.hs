@@ -957,10 +957,10 @@ testLookupNonEmptyInvariant = do
       nullableStr = EitherType emptyStr (asciiString "x")
   assertEqual "lookup on empty string rejects with emptyIdentifierError"
     (Left Strings.emptyIdentifierError)
-    (evaluateExpressionInScope neverScope (Lookup emptyStr))
+    (const () <$> evaluateExpressionInScope neverScope (Lookup emptyStr))
   assertEqual "lookup on nullable string federation rejects with emptyIdentifierError"
     (Left Strings.emptyIdentifierError)
-    (evaluateExpressionInScope neverScope (Lookup nullableStr))
+    (const () <$> evaluateExpressionInScope neverScope (Lookup nullableStr))
   neverResult <- either (fail . show) pure
     (evaluateExpressionInScope neverScope (Lookup (ref "Never")))
   assertBool "lookup on uninhabited Never returns empty map"
