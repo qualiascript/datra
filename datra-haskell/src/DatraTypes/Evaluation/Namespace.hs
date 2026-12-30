@@ -59,8 +59,7 @@ import DatraOrdinal
   , omega
   )
 import DatraTypes.Strings.Internal.Lang
-  ( NonEmptyStringLang
-  , StringLang
+  ( StringLang
   , langEmpty
   , langFiniteEnumeration
   , langIsEmpty
@@ -74,7 +73,7 @@ import DatraTypes.Strings.Internal.Text
   , fromCharString
   )
 import Evaluation.Error (InterpretingError (..), NameOverlap (..))
-import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted, decisionRefuted)
+import Evaluation.Specification.Decision (decisionNotRefuted, decisionRefuted)
 import Evaluation.Value
 import Numeric.Natural (Natural)
 import OrdinalEnumeration (enumerationRank, ordinalAtEnumerationRank, ordinalEnumeration)

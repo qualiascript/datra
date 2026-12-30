@@ -1,6 +1,7 @@
 module Datra.Interpreter.ClosureCollectorTests (closureCollectorTests) where
 
 import Control.Monad (forM_)
+import Data.Set qualified as Set
 import Datra.TestSupport
   ( blockEntryHead
   , blockEntryImpl
@@ -30,15 +31,19 @@ import DatraLanguage.ContextualDeclaration
   , contextualAccess
   )
 import DatraTypes
-  ( ExpressionBlock
+  ( Decision (..)
+  , ExpressionBlock
   , InterpretedValue
   , InterpretingError (TemporaryCanonicalPresentationUnavailable, UnknownIdentifier)
   , accessValues
   , IdentityFork ((:&))
   , canonicalValueText
   , contextualSpecificationValue
+  , decideValueSubfederation
+  , decisionProved
   , forkIdentities
   , moduleEvaluationIdentity
+  , neverValue
   , rootEvaluationIdentity
   , evaluatedExpressionBlockSource
   , expressionBlockBodyDeclarations
@@ -63,18 +68,29 @@ import DatraTypes.Scope
   ( Scope
   , scopedDeclarationOccurrence
   )
+import DatraTypes.Strings qualified as Strings
+import Evaluation.Declaration (captureStaticScopeContext)
 import Evaluation.Expression
   ( evaluateDeclarationScope
   , evaluateExpressionInScope
   , executeExpressionBlock
   , executeExpressionInScope
+  , runEval
   )
 import Evaluation.Scope
   ( extendDependentDeclarations
   , scopeLocalDeclarationMembers
   , scopedDependentDeclarationHead
   )
-import Evaluation.Scope.Contextual (extendConstantContextualScope)
+import Evaluation.Scope.Contextual
+  ( extendAbstractContextualScope
+  , extendConstantContextualScope
+  )
+import Evaluation.Scope.Dependency
+  ( decideContextualDependency
+  , decideOccurrenceDependency
+  )
+import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
 
@@ -156,6 +172,14 @@ closureCollectorTests = testGroup "structural closure collection"
       testAmbientBranchApplicationCaptured
   , testCase "closing a block referencing recursive Fun this does not diverge"
       testRecursiveFunThisDoesNotDiverge
+  , testCase "PR 1D: occurrence and contextual dependency analysis handles this, it, aliases, lookup, and BlockCapture"
+      testOccurrenceDependencyAnalysis
+  , testCase "PR 1D: val inverse with capture named it and non-singleton capture head"
+      testInverseCaptureShadowingAndNonSingleton
+  , testCase "PR 1D: recursive Fun direct this, alias chains, and outer this isolation"
+      testRecursiveFunDirectThisAndAliases
+  , testCase "PR 1D: lookup rejects empty/nullable strings and yields empty map on Never"
+      testLookupNonEmptyInvariant
   ]
 
 testDoBodyRetainsClosedSource :: Assertion
@@ -822,6 +846,125 @@ testRecursiveFunThisDoesNotDiverge = do
   res <- either (fail . show) pure
     (evaluateExpressionInScope scope (FunctionApplication fnExpr (AtlasMap [])))
   assertEqual "evaluating captured recursive Fun returns 1" (Just 1) (interpretedInteger res)
+
+testOccurrenceDependencyAnalysis :: Assertion
+testOccurrenceDependencyAnalysis = do
+  base <- withHostScope hostScope
+  -- Outer scope defines @outerAlias := it@ under an outer contextual @it@.
+  let (outerItScope, _outerItOcc) = extendAbstractContextualScope ContextualIt base
+      outerAliasDecl = declaration "outerAlias" (ref "it")
+      outerScope = extendDependentDeclarations [sourceDeclarationBinding outerAliasDecl] outerItScope
+      (innerItScope, innerItOcc) = extendAbstractContextualScope ContextualIt outerScope
+      sameScopeAliasDecl = declaration "innerAlias" (ref "it")
+      sameScope = extendDependentDeclarations [sourceDeclarationBinding sameScopeAliasDecl] innerItScope
+  ctx <- either (fail . show) pure
+    (runEval rootEvaluationIdentity sameScope captureStaticScopeContext)
+  assertEqual "direct it under decideContextualDependency ContextualIt"
+    (DecisionProved ()) (decideContextualDependency ctx base ContextualIt (ref "it"))
+  assertEqual "direct this under decideContextualDependency ContextualThis"
+    (DecisionProved ()) (decideContextualDependency ctx base ContextualThis (ref "this"))
+  assertEqual "same-scope alias := it transitively proves inner it occurrence"
+    (DecisionProved ())
+    (decideOccurrenceDependency ctx sameScope (Set.singleton innerItOcc) (ref "innerAlias"))
+  assertEqual "outer alias := it is proved independent of inner it occurrence"
+    DecisionRefuted
+    (decideOccurrenceDependency ctx sameScope (Set.singleton innerItOcc) (ref "outerAlias"))
+  assertEqual "bare _this does not trigger ContextualIt dependence"
+    DecisionRefuted
+    (decideContextualDependency ctx base ContextualIt (ref "_this"))
+  assertEqual "bare _it is undecidable under ContextualIt"
+    DecisionUndecidable
+    (decideContextualDependency ctx base ContextualIt (ref "_it"))
+  assertEqual "dynamic Lookup is undecidable"
+    DecisionUndecidable
+    (decideContextualDependency ctx base ContextualIt (Lookup (ref "q")))
+  assertEqual "ScopedExpression isolates body from ambient it"
+    DecisionRefuted
+    (decideContextualDependency ctx base ContextualIt (ScopedExpression (natural 1) (ref "it")))
+  assertEqual "BlockCapture local it := 1 shadows outer it in yield"
+    DecisionRefuted
+    (decideContextualDependency ctx base ContextualIt
+      (hostDoExpression [declaration "it" (natural 1)] (ref "it")))
+
+testInverseCaptureShadowingAndNonSingleton :: Assertion
+testInverseCaptureShadowingAndNonSingleton = do
+  base <- withHostScope hostScope
+  let wrapItHead = IdentifierExpression (testStringTemplate
+        [templateLiteral "wrap ", TemplateInterpolation (dependentArgumentType "it" (ref "Int"))])
+      wrapItDecl = declareValue wrapItHead (Addition (ref "it") (natural 1))
+      pickAltHead = IdentifierExpression (testStringTemplate
+        [ templateLiteral "pick "
+        , TemplateInterpolation (DeclarationExpression (declareType
+            (EitherType
+              (literalIdentifierExpression (ident "a"))
+              (literalIdentifierExpression (ident "b")))
+            (ref "Int")))
+        ])
+      pickAltDecl = declareValue pickAltHead (Addition (ref "a") (natural 1))
+  scopeWrap <- either (fail . show) pure
+    (evaluateDeclarationScope rootEvaluationIdentity base [wrapItDecl])
+  four <- either (fail . show) pure (evaluateExpressionInScope scopeWrap (natural 4))
+  assertEqual "capture named it shadows contextual it and proves injective"
+    (Right "wrap 3") (canonicalValueTextInScope scopeWrap four)
+  scopeAlt <- either (fail . show) pure
+    (evaluateDeclarationScope rootEvaluationIdentity base [pickAltDecl])
+  five <- either (fail . show) pure (evaluateExpressionInScope scopeAlt (natural 5))
+  assertEqual "non-singleton capture head ($a | $b) : Int proves injective"
+    (Right "pick 4") (canonicalValueTextInScope scopeAlt five)
+
+testRecursiveFunDirectThisAndAliases :: Assertion
+testRecursiveFunDirectThisAndAliases = do
+  base <- withHostScope hostScope
+  -- 1. Top-level Fun (() | Int, this) with no outer contextual this recognizes List Int.
+  let listExpr = Fun (MapConcatenation (EitherType (AtlasMap []) (ref "Int")) (ref "this"))
+  listType <- either (fail . show) pure (evaluateExpressionInScope base listExpr)
+  emptyVal <- either (fail . show) pure (evaluateExpressionInScope base (AtlasMap []))
+  pairVal <- either (fail . show) pure
+    (evaluateExpressionInScope base (AtlasMap [natural 1, natural 2]))
+  assertBool "() subtypes top-level Fun (() | Int, this)"
+    (decisionProved (decideValueSubfederation emptyVal listType))
+  assertBool "(1, 2) subtypes top-level Fun (() | Int, this)"
+    (decisionProved (decideValueSubfederation pairVal listType))
+  -- 2. Zero-capture alias chain let self := xs; let xs := (1, self) unfolds lazily.
+  let selfDecl = addDeclarationModifier DeclarationLet (declaration "self" (ref "xs"))
+      xsDecl = addDeclarationModifier DeclarationLet
+        (declaration "xs" (MapConcatenation (natural 1) (ref "self")))
+      cyclicA = addDeclarationModifier DeclarationLet (declaration "cycA" (ref "cycB"))
+      cyclicB = addDeclarationModifier DeclarationLet (declaration "cycB" (ref "cycA"))
+  aliasScope <- either (fail . show) pure
+    (evaluateDeclarationScope rootEvaluationIdentity base [selfDecl, xsDecl, cyclicA, cyclicB])
+  accessed <- either (fail . show) pure
+    (evaluateExpressionInScope aliasScope (MapAccess (ref "xs") (natural 3)))
+  assertEqual "xs[3] unfolds through zero-capture alias self := xs"
+    (Just 1) (interpretedInteger accessed)
+  -- 3. Outer alias := this inside a block is NOT mistaken for inner Fun's this.
+  let outerBlock = hostDoExpression
+        [ declaration "outerVal" (natural 9)
+        , declaration "outerAlias" (ref "this")
+        ]
+        (MapAccess (Fun (MapConcatenation (natural 1) (ref "outerAlias"))) (natural 0))
+  outerRes <- either (fail . show) pure (executeExpressionInScope base outerBlock)
+  assertEqual "outer alias := this does not alias inner Fun this"
+    (Just 1) (interpretedInteger outerRes)
+
+testLookupNonEmptyInvariant :: Assertion
+testLookupNonEmptyInvariant = do
+  base <- withHostScope hostScope
+  let neverScope = extendDependentDeclarations
+        [evaluatedDependentDeclaration "Never" neverValue]
+        base
+      emptyStr = StringTemplate (StringTemplateBody Nothing [])
+      nullableStr = EitherType emptyStr (asciiString "x")
+  assertEqual "lookup on empty string rejects with emptyIdentifierError"
+    (Left Strings.emptyIdentifierError)
+    (evaluateExpressionInScope neverScope (Lookup emptyStr))
+  assertEqual "lookup on nullable string federation rejects with emptyIdentifierError"
+    (Left Strings.emptyIdentifierError)
+    (evaluateExpressionInScope neverScope (Lookup nullableStr))
+  neverResult <- either (fail . show) pure
+    (evaluateExpressionInScope neverScope (Lookup (ref "Never")))
+  assertBool "lookup on uninhabited Never returns empty map"
+    (isEmptyMap neverResult)
 
 withHostScope :: Scope -> IO Scope
 withHostScope scope = do
