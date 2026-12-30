@@ -800,12 +800,6 @@ def ownedImage (target : Y.toAtlas.Element)
 -- ALIGN: ATLAS-MATERIALIZED-IMAGE-OBJECT.
 def imageObject (image : AcceptedImage X Y source) : Y.toAtlas.Element := image.target
 
-def imageSource (_image : AcceptedImage X Y source) : X.toAtlas.Element := source
-
-def imageSourceOwner (_image : AcceptedImage X Y source) : AtlasAllocation SourceOwner := X
-
-def imageTargetOwner (_image : AcceptedImage X Y source) : AtlasAllocation TargetOwner := Y
-
 -- ALIGN: ATLAS-MATERIALIZED-IMAGE-ELIMINATION.
 def withImage {Result : Sort*} (image : AcceptedImage X Y source)
     (useImage : (packet : AcceptedImage X Y source) → packet = image → Result) : Result :=

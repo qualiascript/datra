@@ -8,7 +8,6 @@
 -- 'Evaluation.OrdinalIndexedFamily.ordinalIndexedValueFamily'.
 module DatraTypes.Strings.Internal.Codec
   ( constantStringValue
-  , canonicalTemplateResultText
   , templateOrdinalFamily
   , prepareTemplateEvidence
   , prepareTemplateIdentifierImage
@@ -20,9 +19,8 @@ import AtlasMapFederationExpression
   )
 import Data.Functor.Identity (runIdentity)
 import Data.List (nubBy)
-import DatraLanguage.SlotIndex (listSlotAt, slotOffset)
+import DatraLanguage.SlotIndex (listSlotAt, slotOffset, zipExact)
 import DatraOrdinal (naturalAtOrdinal)
-import DatraLanguage.SlotIndex (zipExact)
 import DatraTypes.Strings.Internal.Decimal
   ( decodeCanonicalInteger
   , encodeInteger
@@ -208,22 +206,6 @@ canonicalTemplateString template values =
     projectSegment (CompiledTemplateCapture slot _ _) = do
       selected <- maybe (Left AmbiguousStringTemplate) Right (listSlotAt (slotOffset slot :: Int) values)
       maybe (Left AmbiguousStringTemplate) Right (constantStringValue selected)
-
-canonicalTemplateText
-  :: CompiledStringTemplate InterpretedValue
-  -> [InterpretedValue]
-  -> Either InterpretingError String
-canonicalTemplateText template values =
-  foldMap nonEmptyStringToText <$> canonicalTemplateString template values
-
-canonicalTemplateResultText
-  :: CompiledTemplateResult InterpretedValue
-  -> [InterpretedValue]
-  -> Either InterpretingError String
-canonicalTemplateResultText (StaticTemplateLiteral literal) _ =
-  Right (foldMap nonEmptyStringToText literal)
-canonicalTemplateResultText (ParameterizedTemplate template) values =
-  canonicalTemplateText template values
 
 -- | Ordinal-indexed product family over the template's capture domains.
 templateOrdinalFamily

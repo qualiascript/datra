@@ -1287,14 +1287,6 @@ theorem coalitionInsertionLeftInverse {A : Type} {Target : Type*} (owner : Domin
   rw [coalitionInsertionPreimage, image_eq, insertion.leftInverse]
   exact congrArg some (dominionCoalitionElement_reconstruct owner source)
 
-/-- The allocated Dominion's coalition equivalence retains the executable
-constructor and value projection over the canonical carrier. -/
-def allocatedCoalitionEquiv {A : Type} (owner : DominionAtlas A) : owner.atlas.Coalition ≃ A where
-  toFun element := coalitionValue owner element.val
-  invFun := dominionCoalitionElement owner
-  left_inv := dominionCoalitionElement_reconstruct owner
-  right_inv := dominionCoalitionElement_value owner
-
 -- ALIGN: DOMINC-CHECKED-COALITION-UNIT.
 def dominionCoalitionUnit {A : Type} (owner : DominionAtlas A) :
     DomanialInsertion A owner.atlas.CoalitionElement where

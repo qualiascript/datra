@@ -242,25 +242,6 @@ theorem domIncToCoa_produced (owner : DominionAtlas A) (arrow : Hom owner target
   rw [domIncToCoa_forward]
   exact map_produced _ _
 
-/-- Reconstruct the public input with the caller's own component decoder.
-The forward range and witness check come from the given arrow. -/
-def homInput (owner : DominionAtlas A) (arrow : Hom owner target)
-    (backward : ∀ occurrence : PageElement target.atlasDescription.pagination.pages,
-      target.atlasDescription.cellData occurrence.cell → Option A)
-    (leftInverse : ∀ (occurrence : target.toAtlas.Element)
-      (same : occurrence = FolioData.ValidElement.originElement target.toAtlas.pages) value,
-      backward occurrence.val
-        (witnessDatum witness sameOwner ((domIncToCoa owner arrow).map value)
-          (domIncToCoa_produced owner arrow value).sourceInvariant.carrier occurrence
-          ((((domIncToCoa owner arrow).map value).toElement
-            (domIncToCoa_produced owner arrow value).sourceInvariant.carrier).source.toOrigin ≫
-            eqToHom same.symm)) = some value) :
-    PublicInsertion A target witness sameOwner where
-  insertion := domIncToCoa owner arrow
-  produced := domIncToCoa_produced owner arrow
-  backward := backward
-  leftInverse := leftInverse
-
 -- ALIGN: DOMINC-HOM-RAW-PREIMAGE.
 theorem domIncToCoa_preimage (owner : DominionAtlas A) (arrow : Hom owner target)
     (raw : Atlas.RawCoalitionData target) :
