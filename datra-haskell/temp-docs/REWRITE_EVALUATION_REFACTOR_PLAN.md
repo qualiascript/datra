@@ -86,18 +86,17 @@ Every PR must preserve the following invariants and boundaries:
 
 ## Part 1 — `Inverse`, `Recursion` & `Concatenation`
 
-### PR 1D — Unified Capture-Reference Analysis, `Inverse.hs`, `Recursion.hs` & `Evaluation.Concatenation`
-- **Single three-valued capture/contextual reference authority (`DatraLanguage.Scoping`)**:
-  - Upgrade `DatraLanguage.Scoping.expressionReferencesScoped` to a three-valued `decideScopedReference :: (SimpleIdentifierString -> Bool) -> Expression -> Decision ()` (`DecisionRefuted` = proved independent of `it` and matched binders; `DecisionProved ()` = definitely references one; `DecisionUndecidable` = may reference dynamically via `Lookup`, bare/dynamic `_it`, `GenericIntroductionExpression`, or dynamic branch captures/providers), fixing `DeclarationBranchApplication` and `BlockCapture` scoping in one place.
-  - Consume this single authority across `Evaluation.Identifier`, `Evaluation.Inverse`, and `PR 2B`'s `DeclarationEvaluationMemo` (zero duplicated expression walkers).
-- **Shared AST & concatenation authorities**:
-  - Consolidate shared block-item scoping traversal between `Closure.hs` and `Scoping.hs`.
-  - Move `checkedConcatenation` redundancy detection out of `app/Evaluation/Expression.hs` into `src/DatraTypes/Evaluation/Concatenation.hs` so expression evaluation never constructs throwaway comparison maps.
+### PR 1D — Occurrence-Driven Scope Dependency, `Inverse.hs`, `Recursion.hs` & Checked Concatenation
+- **Generalized contextual occurrence identity & `Evaluation.Scope.Dependency`**:
+  - Carry `contextualEntryOccurrence :: DeclarationOccurrence` on `ContextualEntry` in `ContextualChain` so both `this`/`_this` and `it`/`_it` frames share uniform occurrence identity across arbitrary depths without hardcoding any contextual role.
+  - Keep `DatraLanguage.Scoping` purely structural: preserve raw `childScopeBindingHeads :: [Expression]` on `ChildScope` (eliminating `[SimpleIdentifierString]` erasure for non-singleton/template heads) and remove syntactic `expressionReferencesScoped`.
+  - Add `Evaluation.Scope.Dependency` (`decideOccurrenceDependency :: ClosureContext -> Scope -> Set DeclarationOccurrence -> Expression -> Decision ()`), sharing `ClosureContext`, `LocalBindings`, and `ContextualDepths` with `Evaluation.Closure`, and consume it across `Evaluation.Identifier`, `Evaluation.Inverse`, and `PR 2B`'s `DeclarationEvaluationMemo`.
+- **Checked concatenation**:
+  - Move `RedundantConcatenation` checking out of `app/Evaluation/Expression.hs` into `app/Evaluation/Expression/Map.hs` (`concatenateExpressionValues`).
 - **`app/Evaluation/Inverse.hs`**:
-  - Fix shadowing precedence in `analyzeExpressionInverter`: check `findSlotFor refName` *before* `ContextualIt` so a capture slot named `it` shadows contextual `it`, and handle `_it` at `itDepth > 0` structurally.
-  - Refactor `analyzeExpressionInverter` onto `MaybeT (Either InterpretingError)` to remove nested `case ... of Nothing -> Right Nothing; Just ...` boilerplate.
+  - Resolve capture slots and `it` through real `Scope` layering (`ContextualIt` underneath capture-slot `BinderName` bindings) and `Map DeclarationOccurrence`, so a capture slot named `it` or a non-singleton capture head shadows contextual `it` naturally, and refactor `analyzeExpressionInverter` onto `MaybeT (Either InterpretingError)`.
 - **`app/Evaluation/Expression/Recursion.hs`**:
-  - Unify zero-capture alias following by `DeclarationOccurrence` (supporting multi-branch heads and `def self := this`), derive `Ord` on `DeclarationOccurrence` to track visited cycles in `Set DeclarationOccurrence` instead of `notElem`, replace manual `repeatExpressions` recursion with `concat . replicate`, and check `ContextualThis` occurrence identity on `withThis`'s layer.
+  - Upgrade `FindDeclaration` and `selectUnprotectedDeclaration` to `SimpleIdentifierString`, unify zero-capture alias following with `Set DeclarationOccurrence` cycles across `Fun` and declaration references, and replace manual `repeatExpressions` with `concat . replicate`.
 
 ---
 
@@ -129,7 +128,7 @@ Every PR must preserve the following invariants and boundaries:
   - Strictly gated via `isUnseededEval` inside opaque `EvalM` for both memo reads and memo installations (never caches provisionally-seeded evaluations; prevents `<<loop>>` on cyclic definitions).
   - Caches pre-application `implementationValue` (before `applyDeclarationCallableToValues` and `withFunctionSyntax`):
     - Zero-capture source declarations (`null captures`): memoize unconditionally when `isUnseededEval`.
-    - Parameterized source declarations (`not (null captures)`): memoize when `isUnseededEval` and `decideScopedReference ... == DecisionRefuted` (`PR 1D`).
+    - Parameterized source declarations (`not (null captures)`): memoize when `isUnseededEval` and `decideOccurrenceDependency ... == DecisionRefuted` (`PR 1D`).
   - Reused across `evaluateDeclarationPayload`, `prepareDependentDeclarationBranch`, `Declaration/Projection.hs`, and `Declaration/Canonical.hs`.
 
 ### PR 2C — Unified Parse/Rewrite Pipeline, Outer Monads & Cleanup
@@ -271,8 +270,8 @@ Wire the remaining `DatraHost` hook families in focused PRs:
 
 ## Remaining PR Checklist
 
-- [ ] **PR 1D — Unified Capture-Reference Analysis, `Inverse.hs`, `Recursion.hs` & `Evaluation.Concatenation`**
-  - Upgrade `DatraLanguage.Scoping.expressionReferencesScoped` to three-valued `decideScopedReference` (shared by `Identifier`, `Inverse`, and `PR 2B` memoization); move `checkedConcatenation` to `Evaluation.Concatenation`; fix `it` shadowing precedence & `MaybeT` in `Inverse.hs`; unify zero-capture alias following with `Set DeclarationOccurrence` cycles in `Recursion.hs`.
+- [ ] **PR 1D — Occurrence-Driven Scope Dependency, `Inverse.hs`, `Recursion.hs` & Checked Concatenation**
+  - Add `contextualEntryOccurrence` to `ContextualEntry`; preserve `childScopeBindingHeads :: [Expression]` on `ChildScope` and remove syntactic `expressionReferencesScoped`; implement `Evaluation.Scope.Dependency` (`decideOccurrenceDependency` over `Set DeclarationOccurrence`, shared with `Closure.hs`); move checked concatenation to `Expression/Map.hs`; resolve `Inverse.hs` captures/`it` via `Scope` occurrences + `MaybeT`; unify `Recursion.hs` alias following over `SimpleIdentifierString` and `Set DeclarationOccurrence`.
 - [ ] **PR 2A — Acyclic Splits, `ScopeProtection` & Monadic `EvalM` Identities**
   - Thread `StateT IdentityFork` in `EvalM` + typed `DeclarationPhase` (deleting `declarationIdentities` 4-tuple and static `applyId`); split `Declaration/{Canonical,Invoke}` and `Scope/DependentDeclarations`; switch `ScopeProtection` to opaque `Set` + direct `activationContains` + delete `Pair`; decompose `Function.hs` (`validateExistentialPackage` / `genericReservationTarget` into `Generics.hs`, separate `attachBodyToSignature`); upgrade `Expression/Block.hs` (`StateT` + `BlockSlot`) and `Declaration/Projection.hs` (typed projection mode).
 - [ ] **PR 2B — Per-Scope Lazy `DeclarationEvaluationMemo`**
