@@ -3,6 +3,7 @@
 This document specifies the current architectural guardrails, open baseline test failures, and remaining PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
 - **Test Migration & PR 2B Verification PR**: Migrate the remaining test suites (`DatraTypesTests.hs`, `DatraParsingTests.hs`, `DatraRewriteStackTests.hs`, `DatraInterpretingTests.hs`, and `test/Datra/Interpreter/{StandardLibraryTests,FunctionTests,ValInjectivityTests,ClosureCollectorTests,ScopeTests}.hs`) onto the unified `DeclarationExpression` / `BlockEntry` / `EvaluatedDependentDeclarationValue` / `Datra.TestSyntax` / opaque `DatraTypes` APIs, add the PR 2B regression suite (bidirectional `it`, `declarationContainerSpec` / `LeafHeldScopeOpen` waking, `def`-guarded typed block admission & top-level optional-head rejection, subtype-based shadowing, optional names vs. optional values, and stratified declaration parsing), and verify the full `-f-liquid` test suite.
+- **[Access and coalized maps](#access-and-coalized-maps)** — Unify explicit access under `@`, keep `a[b]` as a fallback when application to a coalized map is inapplicable, and move coalization into collection definitions. The [end goal](#coalized-captures-and-stdlib-hooks) is to express sibling scopes in declaration heads and run every rule in `libs/std.datra` through the shared declaration machinery.
 - **Part 3 (`PR 3A` – `PR 3C`)**: Generic scoping, hoisted `GenericNames`, `Map`-backed overload/binding tables & `^T` protection (`PR 3A`), lean `ClosureContext` removing `ClosureSelf`, `DefinitionReference`, and `selfRecursive` (`PR 3B`), and shared AST/scope authorities for `Inverse`, `Recursion`, and `Identifier` (`PR 3C`).
 - **Part 4 (`PR 4A` – `PR 4C`)**: Acyclic `Declaration`/`Function`/`Scope` splits, `ScopeProtection` opacity & generic telescope collapse (`PR 4A`), per-scope lazy `DeclarationEvaluationMemo` (`PR 4B`), and unified parse/rewrite pipeline (`Interpreting/Rewrite.hs`) & outer IO/CLI monads (`PR 4C`).
 - **Post-Part-4 Follow-Ups**: Bound parameter inhabitants for open typed expressions and lazy positional indexing/rendering of `this`.
@@ -109,6 +110,146 @@ Every PR must preserve the following invariants and boundaries:
 
 ---
 
+## Access and coalized maps
+
+**Proposed order** — Finish PR 2B-Tests so the old forms have a regression baseline. Land Maps A first and use explicit `@` wherever access must win. Switch bracket parsing in Maps B alongside the ordered rewrite below. If argument matching still discards hard errors, bring forward the relevant PR 3A fix before enabling fallback. After B, the capture work (D–E) can run without the recursive stdlib. Land C as soon as `Datra.fun_body` works, before testing `with` against `List Datra.Expr` in F. Keep the deferred `this` member shape and rendering decision separate.
+
+### PR Maps A — One access operator, two receiver views
+
+Parse one tight, left-associative `@` suffix in `Parsing.accessedTerm`. Give it one surface AST node and one rewrite decision. Keep the right operand as syntax until the receiver's view is known. Parentheses delimit a compound operand on either view. The spelling `@(...)` alone cannot tell us which one we have.
+
+| Current source | Explicit access | What must survive |
+| --- | --- | --- |
+| `a[b][c]` | `a@b@c` | Select from the first result |
+| `a[b[c]]` | `a@(b@c)` | Compute the selector first |
+| `a[b].c` | `a@b.c` | Project from the selection. Use `a@(b.c)` to project inside the selector |
+| `f a.b[i + 1]` | `f a.b@(i + 1)` | Projection and access bind inside application |
+| `slots[0..n]` | `slots@(0..n)` | Select a range from the generic map in `Args` |
+| `a[0; 1..]` | `a@(0; 1..)` | Retain the selected tail as one member |
+| `a[0, 1..]` | `a@(0, 1..)` | Concatenate the selections |
+| `Datra@(do …)` | `Datra@(do …)` | Select syntax from the provider while capturing in the caller |
+
+- **Provider view.** Use the lexical `DeclarationGroup` exposed by `scopedDeclarationGroupForValue`. Reuse `HeldProviderOpen`, qualified candidate search and publication wake-up. Preserve contextual depths and rejected-candidate evidence. Never reinterpret a rejected provider phrase as a value lookup.
+- **Map view.** Rewrite the selector in caller scope and lower to `MapAccess`. Preserve `lazyRecursivePrefix`, checked `accessValues`, clipping, specifications and mapped selectors. Ordinary access must work on an open parameter or a lazy recursive source without first evaluating it to try opening a provider. Keep `.` as isolated namespace projection.
+
+**Check the boundary first.** A declaration family can carry enumeration evidence while `dependentDeclarationFamilyValue` still wraps `emptyAtlasMap`. Conversely, `coalizeDependentDeclarationFamily` can attach that same family to an actual ordinal map. Treat the lexical provider and its projected rows as distinct views. Record which view was exposed at construction or projection if the existing evidence cannot distinguish them lazily. Never dispatch on mere presence of a family or try both operations in order.
+
+Test a plain map, a named map without a lexical group, the host provider, a pending provider and the projected rows of a group. Check which views aliases preserve and whether source can expose both at once. If a receiver genuinely offers both with no way to distinguish them, resolve that case before switching the grammar. Include the future `this@i` in that audit without forcing enumeration on scope creation.
+
+**Exit check** — Route existing bracket access and explicit map access to the same `MapAccess` operation. Keep bracket fixtures as controls for Maps B. Render definite access with `@` and migrate access-sensitive examples, especially `slots@(0..n)` in `libs/std.datra` and the root README. Verify the table, grouped nested selectors and an invalid insertion. Test provider capture, suspension and rejection alongside ordinary access without the stdlib. Preserve separate round trips for source and canonical AST data (`Pretty` / `CanonicalParsing`).
+
+### PR Maps B — Square brackets construct a coalized map
+
+Give `()`, `{}` and `[]` a common sequence parser for atlas, argumentative and coalized maps. Represent the bracketed members alongside `AtlasMap` and `ArgumentativeMap` and preserve the delimiter through syntax matching. Assemble the ordinary atlas contents first, then apply `coalizeValue` once to the whole result. A coalized map occupies one outer position and retains access to its internal positions.
+
+| Target source | Meaning or result |
+| --- | --- |
+| `[]` | Coalize the empty atlas `()` |
+| `[x]` | Coalize `x` once, including when it is already a map |
+| `[a; b]` | Coalize the sequence as a whole |
+| `[a, b]` | Coalize the concatenation as a whole |
+| `([10; 20]; 30)@0@1` | `20` |
+| `([10; 20]; 30)@1` | `30` |
+| `a[b]` | Prefer application to `[b]`. If no call applies, select from `a` using `b` |
+
+Remove unary `><` from source operators, prefix and application parsing, matching and source output. Update AST traversal, inverse matching, canonical parsing and printing together. Keep one semantic coalization implementation. Replace `>< (List Char)` with `[List Char]` and likewise for `InhabitedStr` until Maps C. Migrate the integer definitions immediately.
+
+```datra
+let Int := [Nat; $Complement?]
+let IntLimit := [NatLimit; $Complement?]
+```
+
+#### Preserve `a[b]` through ordered rewriting
+
+Parse the brackets once. Replace the dedicated postfix access parser with a bracketed operand that retains its contents through matching. Keep ordinary declared syntax precedence. Give `a[b]` and `a [b]` the same ordered interpretations. Use `a@b` to force access or `a ([b])` to force application. Only a direct bracket group participates. Passing a variable whose value happens to be coalized is ordinary application.
+
+1. **Application first.** Check whether `a` accepts the single coalized argument `[b]`. If a call applies, commit to it even when `a` also exposes a map view. A failure in the chosen body or its result contract stays a call failure.
+2. **Access second.** Only a definite non-callable receiver or a definite mismatch of every call alternative advances the rewrite. Restore the incoming scope and submit the original bracket contents to the map view from Maps A. Thus `a[0; 1..]` selects with `(0; 1..)`, while `a[0, 1..]` uses concatenation. Remove only the outer bracket boundary, so `a[[b]]` selects with `[b]`. Empty `a[]` has no selector and remains application only.
+
+Keep this choice in `SyntaxRewriting.Stack.Machine` before `ApplyArgFrame` commits a `FunctionApplication`. Share argument preparation and overload selection with `Evaluation.Function.applyFunction`. Preserve the reason for a mismatch before `selectFunctionCandidate` normalizes failures. Catching `NoApplicableFunctionAlternative` after invocation would also catch errors from inside the selected function.
+
+Hold a publication-blocked call and retry it on wake. Ambiguity, undecidable applicability and hard errors give no permission to select. For an open receiver whose view is known only at invocation, retain the ordered choice over rewritten core operands and use the same applicability decision there. Keep surface syntax out of evaluation. Discard speculative call bindings and publications before rewriting the selector in its original scope. Share valid observations without forcing a lazy map or evaluating the receiver twice. If neither candidate succeeds, report the access failure with the rejected call evidence.
+
+**Exit checks**
+
+- Compare `(10; 20)[1]` with `(10; 20)@1`. Give a dual-view receiver distinguishable call and access results. Test a matching domain, a rejected domain and an accepted call whose body fails despite a valid selector.
+- Exercise ambiguity, a forward call that wins after wake and the same open parameter supplied first a function and then a map. Check `a[b][c]`, `f a[b]` grouped as `f (a[b])`, both selector shapes above and round trips for explicit `a@b` and `a ([b])`.
+- Parse, rewrite, evaluate and re-render the coalized map examples. Cover newline separators, grouped arrows, optional names and values, idempotence, overlapping positional operands, named rejection and preserved declaration views. Reject unary `><`.
+
+### PR Maps C — Coalize collections at their definitions
+
+Wrap each completed fixed point. This keeps the empty case, cons step and binding of `this` visible to `recursiveCollection` in `Evaluation.Expression.Recursion`. The nonempty list needs its own outer boundary because it constructs a fresh head/tail pair.
+
+```datra
+let List := (&T? -> Any) (do yield [fun (() | (T; this))])
+InhabitedList := (&T? -> Any) (do yield [T; List T])
+Stream := (&T? -> Any) (do yield [fun (T; this)])
+Collection := (&T? -> Any) (do yield ((List T) | (Stream T)))
+
+let Str := List Char
+let InhabitedStr := InhabitedList Char
+```
+
+**Check the semantic boundary before changing the aliases.** `accessSingleValue` currently dispatches on `DependentSumForm`, while `coalizeValue` exposes `CoalizationForm`. Verify that collection projection and validation still reach the underlying dependent sum through that boundary. Preserve the outer slot when forwarding a collection operation. Reuse `Strings.Value.coalizedCharSequenceLang` for character lists and keep string recognition independent of alias names.
+
+**Exit check** — Compare raw and bracketed fixed points for element access, finite prefixes of streams, membership, specification and invalid elements. Then exercise the actual stdlib definitions. Check empty, singleton and nested lists, split head/tail matching, adjacent collections as separate arguments, `Collection` alternatives, `Str = List Char`, `InhabitedStr = InhabitedList Char`, empty-string exclusion from `InhabitedStr`, and `List Str` preserving two strings. A finite observation of a stream must terminate without traversing its tail.
+
+---
+
+## Coalized captures and stdlib hooks
+
+**End goal** — A declaration author can say which captures inherit from one another. The rewrite stack can then implement the same scoping rule for `if` and a user-defined phrase. Today `do … yield …` needs the second capture to see declarations from the first. The two arms of `if` need the same incoming scope. The current flat sequence of captures specifies only the first relationship.
+
+The proposed `if` rule in `libs/std.datra` groups the arms in its identifier expression.
+
+```datra
+`if %Bool [(then %(Datra.Expr));(else %(Datra.Expr))?]`
+```
+
+Calls still read `if condition then a else b` or `if condition then a`. The brackets and semicolon describe the head. They consume no tokens at the call site. The group occupies one position in the outer sequence and keeps its members individually addressable. Each member starts with the continuation established by the condition.
+
+```text
+caller → condition → shared incoming scope
+                       ├─ then → local effects
+                       └─ else → local effects (if present)
+```
+
+Within a member, ordinary captures still advance left to right. Neither member can publish into its sibling or the next outer capture. Resume the outer sequence from the group entry. Only the enclosing rule's result contributes its usual outward effects. Grouping specifies scope. The hook decides which expressions to demand.
+
+### PR Maps D — Preserve coalized groups through matching and rewriting
+
+1. **Parse both levels.** Add a grouped member form to `LiteralTemplatePart` and `StringParsing`. Keep `%(…)` in expression grammar and the outer `?` on the whole `else` phrase. Handle nesting, nullability, escaped literal delimiters and source/canonical round trips. An absent arm contributes zero captures and zero effects. Reject malformed groups and retain the existing nullable-head check.
+2. **Compile once per alternative.** `DependentDeclaration.templatePartBranches` currently flattens sequences during optional/either expansion. Derive the matching tokens and a nested grouping of `CaptureSlot`s together, before boundaries disappear. Preserve ordinary word spacing, branch ordinals, capture extents and name matching. For the two `if` alternatives the leaves are respectively `condition, [then; else]` and `condition, [then]`. Keep the singleton boundary. The selected declaration head and branch ordinal must recover the same grouping for `DeclarationBranchApplication` without inspecting keyword text.
+3. **Share the continuation transition.** `evaluateCandidateCaptures` currently advances one `CandidateContinuation` after every capture. Save the entry continuation per nested group, run each member from that entry and retain its completed captures and diagnostics separately from its local publications and named bindings. Use the member's scope for target resolution, child and terminal rewrites, and block admission. Keep the existing linear transition for ungrouped captures, including `do`.
+4. **Resume from the same boundary.** Carry the group position and entry effects through `CaptureFrame`, blocked targets, speculation and rollback. Rebase on new caller publications. Use the same transitions in `refreshSelectedCandidate` during wake and verification. A blocked member must never wake on its sibling's declaration. Avoid replaying proved observations or installing the prefix twice.
+
+**Exit check** — In `DatraRewriteStackTests`, compare two otherwise identical user rules with grouped and sequential captures. Publish a local syntax rule in the first member and probe it in the second and after the group. Only the sequential control sees it. Repeat with named bindings, an omitted member, nested groups, a rejected candidate and a forward declaration that wakes the group. Confirm both arms see the caller's new declaration and `do … yield …` still forwards block declarations.
+
+### PR Maps E — Invoke a mixed value and syntax rule with lazy arms
+
+Use `if` as the first end-to-end consumer. `DatraHost` currently registers only `ExpressionBlockDeclarationHook` as a native syntax hook. In `Evaluation.Declaration`, the native path prepares structural captures and ordinary multi-argument application evaluates its supplied arguments. The grouped head needs a checked Boolean plus one group of unevaluated expressions with their caller origins. Preserve slot identity through the structural/semantic split, including unnamed arms. Use the same preparation for rewrite-time observation and runtime invocation.
+
+- Derive the two input shapes from the expanded head. With `else` the hook receives `(Bool; [Datra.Expr; Datra.Expr])`. Without it the hook receives `(Bool; [Datra.Expr])`. Replace the flat three-argument adapter. An absent phrase supplies no `Datra.Expr?` value. Test selection through the original head and through a renamed rule.
+- Evaluate the condition once per invocation. Carry its visible named bindings into both arms. In particular, reducing `1 >= (next : 2)` to `false` alone loses `next`. Preserve that evidence at the point the operands are observed, without re-running the comparison or walking source for names.
+- Select one arm in `if_body`. A false condition with no `else` returns `()`. Structural matching may inspect both arms. Defer value-dependent checks in an unselected arm, including nested rule calls. Keep rewriting in Stage 3 and pass only prepared core expressions into evaluation. Do not construct the group by eagerly evaluating an atlas map.
+
+**Exit check** — Restore the condition-local examples in `ScopeTests` and the lazy cases in `DatraInterpretingTests`. Require `if 1 >= (next : 2) then 1 else next` and `if (next : 2) = 2 then next else 0` to return `2`. Check that `next` stays local. Pair `if true then 7 else (1 and false)` with the selected failing arm once `and` is wired. Also test a non-Boolean condition, nested and missing `else`, qualified calls, forwarding and a counted single evaluation of the condition.
+
+### Maps F — Complete the standard library hooks
+
+Use focused PRs for each remaining hook family. The shared capture machinery supplies scope and demand information. Each hook still owns its operation.
+
+| Hooks | Contract to verify |
+| --- | --- |
+| `fun_body` | Bind recursive `this` lazily. Check `fun 5` and productive prefix access, then run Maps C. |
+| `with_body` | Open strict imports for the body only. Check ambiguity, shadowing and isolation with the coalized list of expressions. |
+| `len_body`, `of_body` | Demand the operands their operations need. Check finite and infinite length, indeterminate length and both subfederation outcomes. |
+| `not_body`, `and_body`, `or_body` | Preserve Boolean checks, precedence and operand demand. Exercise the nested calls in the conditional tests. |
+
+**Completion check** — Load the real `libs/std.datra` from `datraHostScope`, invoke every hook through its declared rule and run the full `-f-liquid` suite against the baseline. Include the existing modifier, literal, range and `do` paths. Keep `Datra.ordinal` in `libs/ordinals.datra` and general evaluation of open typed expressions as separate work.
+
+---
+
 ## Part 3 — Generics, Lean `ClosureContext`, `Inverse` & `Recursion`
 
 ### PR 3A — Generic Scoping, Hoisted `GenericNames`, `Map`-Backed Slot Tables & `^T` Existential Protection
@@ -176,7 +317,7 @@ Every PR must preserve the following invariants and boundaries:
 
 ### Post-Part-4 Follow-Ups
 - **Bound parameter inhabitants for open typed expressions (`if`, boolean ops, arithmetic, calls inside function bodies)**: Distinguish a bound parameter inhabitant (`x : Nat`, an unknown element of domain `D`) from a known federation constant (`let T := Nat`) inside `InterpretedValue` (analogous to `ScopeProtection`), so `evaluateExpressionInScope` evaluates concrete expressions concretely (`0 == 0` -> `true`, `Nat == 0` -> `false`) and open parameter expressions (`x == 0`, `x < 10`, `x + 1`, `a and b`, `f x`) to their codomain/image type without any separate static type-checker or AST shortcut in `Evaluation.Syntax`.
-- **Positional indexing & rendering of `this` (`this[i]` / `yield this`)**: Resolve Open Baseline Failure #1 (`StandardLibraryTests.hs:31–33` and `ScopeTests.hs:228–236`) without reintroducing eager enumeration when constructing `this`: decide the exact `this[i]` member shape (`name : value` tuple vs. raw value, and whether `this[0][2] == "$def"` remains part of the contract), demand `DeclarationFamilyEnumeration` lazily in `accessValues` / `Evaluation.Presentation` rather than inside `dependentDeclarationFamilyValue`, and restore `do x := 7; yield this` and `this[y-x]` coverage.
+- **Positional indexing and rendering of `this` after Maps A** — Resolve Open Baseline Failure #1 (`StandardLibraryTests.hs:31–33` and `ScopeTests.hs:228–236`). Decide whether `this@i` returns a `name : value` tuple or a raw value and whether `this@0@2 == "$def"` remains part of the contract. Demand `DeclarationFamilyEnumeration` lazily in `accessValues` / `Evaluation.Presentation`. Keep construction of `this` lazy and restore `do x := 7; yield this` and `this@(y-x)` coverage.
 
 ---
 
@@ -186,6 +327,12 @@ Every PR must preserve the following invariants and boundaries:
   - Migrate all remaining test suites (`DatraTypesTests.hs`, `DatraParsingTests.hs`, `DatraRewriteStackTests.hs`, `DatraInterpretingTests.hs`, and `test/Datra/Interpreter/{StandardLibraryTests,FunctionTests,ValInjectivityTests,ClosureCollectorTests,ScopeTests}.hs`) onto PR 2B's unified `DeclarationExpression` / `BlockEntry` / `EvaluatedDependentDeclarationValue` / `Datra.TestSyntax` / opaque `DatraTypes` APIs; update obsolete optional-head block-entry tests in `StandardLibraryTests.hs`.
   - Add stdlib-free and stdlib regression suites for bidirectional `it` (required/optional heads, total-counterpart collapse, outer `it` isolation & `_it 1`, inner shadowing & `ScopedExpression` isolation, `declarationContainerSpec` / `LeafHeldScopeOpen` waking, lazy two-sided knot termination, mutually dependent specification & subfederation, Cartesian vs. dependent fibers), `def`-guarded typed block admission & rejections (including top-level optional-head rejection), uniform subtype-based shadowing (including lazy annotation-only demand, parameterized `def`, and nested `def` chain soundness), optional names vs. optional values (`a? : T`, `a? : T := v`, `T?`, `~>`, `<~`, `of`), and stratified declaration parsing.
   - Full `cabal build all --enable-tests -f-liquid` (0 errors, 0 warnings) and full `-f-liquid` test suite verification.
+- [ ] **PR Maps A** — Unify explicit `@` by receiver view and verify provider scope and lazy selectors against bracket access.
+- [ ] **PR Maps B** — Introduce coalized map brackets, retire unary `><` and preserve `a[b]` by trying application before map access.
+- [ ] **PR Maps C** — Once recursive stdlib definitions run, coalize `List`, `InhabitedList` and `Stream`, then simplify both string aliases.
+- [ ] **PR Maps D** — After B, preserve coalized capture groups through template expansion, matching, stack suspension and verification.
+- [ ] **PR Maps E** — Run `if` through the shared capture machinery with one condition scope and lazy sibling arms.
+- [ ] **Maps F** — Wire `fun_body`, unblock C, finish the remaining hook families and verify all of `libs/std.datra` end to end.
 - [ ] **PR 3A — Generic Scoping, `GenericNames`, `Map`-Backed Slot Tables & `^T` Protection**
   - Dynamic/multi-branch/template generic binders shadow outer generics without `domainGenericStaticNames`; `identifierIsPrivate` catches private members in multi-branch optional generic families; ordinary params do not shadow in `domain`/`codomain` or non-block bodies; `^T` protection holds on dynamic, nested-map, and `EitherType` parameters; `Map`-backed `Overload.hs`/`MatchedArgumentBindings` prevent duplicate slot bindings and stop swallowing hard errors in `matchSlotValue`, `inferGenericArgument`, and `isSubfederation`; lazy `FunctionDerivedViews` prevent eager body/bound evaluation at function creation.
 - [ ] **PR 3B — Lean `ClosureContext` & Removal of `ClosureSelf` / `DefinitionReference` / `selfRecursive`**
