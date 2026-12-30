@@ -381,24 +381,6 @@ withSelfCoalizedEnumeration value =
         (ordinalEnumeration (interpretedMapFinalOrderType (interpretedMap value))) })
     value
 
-interpretedInsertionCapability :: InterpretedValue -> InsertionCapability
-interpretedInsertionCapability value = case effectiveCarrier value of
-  NonMapCarrier _ -> NoInsertion
-  TotalMapCarrier capability _ _ _ -> capability
-  FederationMapCarrier capability _ _ _ _ _ -> capability
-
-interpretedMap :: InterpretedValue -> InterpretedMap
-interpretedMap value = case effectiveCarrier value of
-  NonMapCarrier _ -> emptyInterpretedMap
-  TotalMapCarrier _ valueMap _ _ -> valueMap
-  FederationMapCarrier _ valueMap _ _ _ _ -> valueMap
-
-interpretedAtlasMapFederation :: InterpretedValue -> InterpretedAtlasMapFederation
-interpretedAtlasMapFederation value = case effectiveCarrier value of
-  NonMapCarrier _ -> SingletonAtlasMapFederation emptyInterpretedMap
-  TotalMapCarrier _ valueMap _ _ -> SingletonAtlasMapFederation valueMap
-  FederationMapCarrier _ _ federation _ _ _ -> federation
-
 interpretedLengthable :: InterpretedValue -> Maybe Lengthable
 interpretedLengthable value = case effectiveCarrier value of
   NonMapCarrier _ -> Nothing

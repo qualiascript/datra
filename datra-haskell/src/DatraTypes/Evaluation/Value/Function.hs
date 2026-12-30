@@ -38,9 +38,6 @@ module Evaluation.Value.Function
   , mapCollectionDependentSumAccess
   ) where
 
-import AtlasMapFederationExpression
-  ( AtlasMapFederationExpression (SingletonAtlasMapFederation)
-  )
 import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression, normalizeExpression)
 import DatraLanguage.SlotIndex (zipExact)
@@ -406,21 +403,13 @@ makeDependentSumCollectionValue
 makeDependentSumCollectionValue kind semantics staticTarget specify access =
   makeFederationMapValue
     (DependentSumForm (CollectionDependentSum staticTarget specify access kind))
-    capability
-    valueMap
-    federation
+    (interpretedInsertionCapability staticTarget)
+    (interpretedMap staticTarget)
+    (interpretedAtlasMapFederation staticTarget)
     UnknownInhabitation
     IndeterminateInterpretedMapLength
     NoOrderedView
     semantics
-  where
-    (capability, valueMap, federation) = case effectiveCarrier staticTarget of
-      NonMapCarrier _ ->
-        (NoInsertion, emptyInterpretedMap, SingletonAtlasMapFederation emptyInterpretedMap)
-      TotalMapCarrier cap m _ _ ->
-        (cap, m, SingletonAtlasMapFederation m)
-      FederationMapCarrier cap m fed _ _ _ ->
-        (cap, m, fed)
 
 makeListDependentSumValue
   :: InterpretedValue
