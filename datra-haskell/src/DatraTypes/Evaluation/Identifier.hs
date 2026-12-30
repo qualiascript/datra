@@ -96,8 +96,7 @@ import DatraLanguage.AST
   )
 import DatraLanguage.ConcreteSyntax (privateIdentifierPrefixByte)
 import DatraTypes.Strings.Internal.Lang
-  ( langIsEmpty
-  , nonEmptyLangHasBytePrefix
+  ( nonEmptyLangHasBytePrefix
   , nonEmptyLangInhabitation
   , nonEmptyLangIsSubset
   , nonEmptyLangLiteral
@@ -108,7 +107,6 @@ import DatraTypes.Strings.Internal.Lang
   , nonEmptyLangStartsWithByte
   , nonEmptyLangToLang
   , nonEmptyLangUnion
-  , nonEmptyStringLang
   )
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
@@ -116,8 +114,8 @@ import DatraTypes.Strings.Internal.Text
   , nonEmptyStringToText
   )
 import DatraTypes.Strings.Value
-  ( emptyIdentifierError
-  , nonEmptyStringValue
+  ( nonEmptyStringValue
+  , requireNonEmptyStringLang
   , stringFederationValue
   , stringLanguageOf
   , validateNonEmptyDatraString
@@ -251,10 +249,7 @@ identifierValueFromStringValue value
   | NeverForm <- valueFederationForm value = Right neverValue
   | Just _ <- identifierExpressionLang value = Right value
   | Just lang <- stringLanguageOf value =
-      if langIsEmpty lang
-        then Right neverValue
-        else maybe (Left emptyIdentifierError) (Right . makeIdentifierFederationValue)
-          (nonEmptyStringLang lang)
+      maybe neverValue makeIdentifierFederationValue <$> requireNonEmptyStringLang lang
   | otherwise = Left (LookupRequiresString (interpretedValueKind value))
 
 identifierMember :: String -> NonEmptyStringLang -> Bool

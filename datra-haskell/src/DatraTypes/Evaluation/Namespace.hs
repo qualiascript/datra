@@ -59,7 +59,8 @@ import DatraOrdinal
   , omega
   )
 import DatraTypes.Strings.Internal.Lang
-  ( StringLang
+  ( NonEmptyStringLang
+  , StringLang
   , langEmpty
   , langFiniteEnumeration
   , langIsEmpty
@@ -73,7 +74,7 @@ import DatraTypes.Strings.Internal.Text
   , fromCharString
   )
 import Evaluation.Error (InterpretingError (..), NameOverlap (..))
-import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted)
+import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted, decisionRefuted)
 import Evaluation.Value
 import Numeric.Natural (Natural)
 import OrdinalEnumeration (enumerationRank, ordinalAtEnumerationRank, ordinalEnumeration)
@@ -121,17 +122,15 @@ namedNamespaceIsEmpty = langIsEmpty . namedNamespaceKeyDomain
 
 langFiniteKeysOverlapping
   :: StringLang
-  -> StringLang
+  -> NonEmptyStringLang
   -> Either InterpretingError [NonEmptyDatraString]
-langFiniteKeysOverlapping domain queryLang =
-  case langOverlapWitness domain queryLang of
-    DecisionRefuted -> Right []
-    _ -> case langFiniteEnumeration domain of
-      Just (_, keys) -> Right (catMaybes keys)
-      Nothing -> Left AmbiguousStringTemplate
+langFiniteKeysOverlapping domain queryLang
+  | decisionRefuted (langOverlapWitness domain (nonEmptyLangToLang queryLang)) = Right []
+  | Just (_, keys) <- langFiniteEnumeration domain = Right (catMaybes keys)
+  | otherwise = Left AmbiguousStringTemplate
 
 namedNamespaceMatchingKeys
-  :: StringLang
+  :: NonEmptyStringLang
   -> NamedNamespace
   -> Either InterpretingError [NonEmptyDatraString]
 namedNamespaceMatchingKeys queryLang ns =

@@ -57,22 +57,25 @@ evaluateTemplateLookup
   -> Strings.CompiledStringTemplate InterpretedValue
   -> Either InterpretingError InterpretedValue
 evaluateTemplateLookup contains resolve scope template = do
-  inverse <- prepareTemplateNameInverse scope template
-  let queryLang = templateNameLanguage inverse
-      traversal = ordinalEnumeration (templateNameSourceOrder inverse)
-      ranked literal = do
-        witness <- recoverTemplateName inverse literal >>= requireNameWitness
-        case witness of
-          Just (position, _)
-            | Just rank <- enumerationRankOfOrdinal traversal position -> do
-                visible <- contains (Strings.nonEmptyStringToText literal)
-                pure (if visible then Just (rank, literal) else Nothing)
-          _ -> pure Nothing
-  candidates <- case Strings.langFiniteEnumeration queryLang of
-    Just (_, keys) -> pure (catMaybes keys)
-    Nothing -> scopeLookupCandidateKeys queryLang scope
-  matches <- catMaybes <$> traverse ranked (stableUnique candidates)
-  pure (lookupResult resolve (map snd (sortOn fst matches)))
+  mInverse <- prepareTemplateNameInverse scope template
+  case mInverse of
+    Nothing -> pure emptyAtlasMap
+    Just inverse -> do
+      let queryLang = templateNameLanguage inverse
+          traversal = ordinalEnumeration (templateNameSourceOrder inverse)
+          ranked literal = do
+            witness <- recoverTemplateName inverse literal >>= requireNameWitness
+            case witness of
+              Just (position, _)
+                | Just rank <- enumerationRankOfOrdinal traversal position -> do
+                    visible <- contains (Strings.nonEmptyStringToText literal)
+                    pure (if visible then Just (rank, literal) else Nothing)
+              _ -> pure Nothing
+      candidates <- case Strings.nonEmptyLangFiniteKeys queryLang of
+        Just keys -> pure keys
+        Nothing -> scopeLookupCandidateKeys queryLang scope
+      matches <- catMaybes <$> traverse ranked (stableUnique candidates)
+      pure (lookupResult resolve (map snd (sortOn fst matches)))
 
 lookupResult
   :: (String -> Either InterpretingError InterpretedValue)

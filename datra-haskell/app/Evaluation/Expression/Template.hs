@@ -19,26 +19,34 @@ import Evaluation.Scope.Presentation (presentValueInScope)
 
 data PreparedTemplateNameInverse = PreparedTemplateNameInverse
   { templateNameSourceOrder :: Ordinal
-  , templateNameLanguage :: Strings.StringLang
+  , templateNameLanguage :: Strings.NonEmptyStringLang
   , recoverTemplateName
       :: Strings.NonEmptyDatraString
       -> Either InterpretingError (Decision (Ordinal, [InterpretedValue]))
   }
 
--- | Lookup additionally requires positions in the template's source order.
+-- | Prepare a lookup template's strictly non-empty identifier language and
+-- source-order position inverter. Returns 'Right Nothing' when the query
+-- language is uninhabited (e.g. @~ Never@), and rejects queries containing the
+-- empty string with 'Strings.emptyIdentifierError'.
 prepareTemplateNameInverse
   :: Scope
   -> Strings.CompiledStringTemplate InterpretedValue
-  -> Either InterpretingError PreparedTemplateNameInverse
+  -> Either InterpretingError (Maybe PreparedTemplateNameInverse)
 prepareTemplateNameInverse scope template = do
   family <- requireTemplateOrdinalFamily scope template
   evidence <- Strings.prepareTemplateEvidence template (Just family)
-  recover <- maybe (Left AmbiguousStringTemplate) Right
-    (Strings.compiledTemplatePositions evidence)
-  pure (PreparedTemplateNameInverse
-    (ordinalFamilyOrderType family)
+  mNonEmpty <- Strings.requireNonEmptyStringLang
     (Strings.stringFederationLang (Strings.compiledTemplateImage evidence))
-    (recover . Just))
+  traverse
+    (\nonEmptyLang -> do
+      recover <- maybe (Left AmbiguousStringTemplate) Right
+        (Strings.compiledTemplatePositions evidence)
+      pure (PreparedTemplateNameInverse
+        (ordinalFamilyOrderType family)
+        nonEmptyLang
+        (recover . Just)))
+    mNonEmpty
 
 requireNameWitness :: Decision witness -> Either InterpretingError (Maybe witness)
 requireNameWitness decision = case decision of

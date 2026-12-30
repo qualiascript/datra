@@ -12,26 +12,22 @@ module Evaluation.Scope.Dependency
   ) where
 
 import Data.Functor.Const (Const (..))
-import Data.Functor.Identity (runIdentity)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST
-  ( DeclarationBranchProvider (..)
-  , DeclarationBranchReference (..)
+  ( DeclarationBranchReference
   , Expression (..)
-  , SimpleIdentifierString (SimpleIdentifierString)
-  , staticStringTemplate
+  , SimpleIdentifierString
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualAccessArgument (..)
-  , ContextualRole (ContextualThis)
+  , ContextualRole
   , contextualAccessRole
   )
 import DatraLanguage.Scoping
   ( ChildScope (childScopeOpensProvider)
   , traverseScopedBlockEntry
-  , traverseScopedDeclaration
   , traverseScopedExpressionChildren
   )
 import DatraLanguage.SlotIndex (zeroSlot)
@@ -39,7 +35,7 @@ import DatraTypes (Decision (..), decideAny)
 import DatraTypes.Scope
   ( BlockEntry
   , ContextualEntry (contextualEntryOccurrence)
-  , ContextualTarget (ContextualPrivate, ContextualSurface)
+  , ContextualTarget (ContextualPrivate)
   , DeclarationOccurrence
   , Scope
   , ScopedDependentDeclaration
@@ -51,11 +47,7 @@ import DatraTypes.Scope.Internal
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
 import Evaluation.Scope
-  ( openedDeclarationProviderAt
-  , openedDeclarationProviderGroup
-  , resolveDeclarationBranchInGroup
-  , resolveStaticDeclarationBranch
-  , scopedDependentDeclarationEntry
+  ( scopedDependentDeclarationEntry
   , scopedDependentDeclarationScope
   )
 import Evaluation.Scope.Contextual
@@ -64,25 +56,18 @@ import Evaluation.Scope.Contextual
   , extendAbstractContextualScope
   )
 import Evaluation.Scope.Static
-  ( BlockItem (..)
-  , CaptureScoping (..)
-  , LocalBindings
-  , LocalIdentResolution (..)
+  ( LocalIdentResolution (..)
   , LocalScopeState
+  , ResolvedBranchProvider (..)
   , StaticScopeContext (staticSelectLexical)
-  , blockItemBindings
-  , blockItemIsBlockWide
   , classifyBranchCaptures
   , classifyLocalIdent
   , emptyLocalScopeState
   , enterChildLocalScope
-  , isLocalDeclHead
   , localContextualDepth
-  , pushLocalBindings
-  , pushLocalContextual
-  , resolveStaticCallerProvider
-  , toBlockItem
-  , traverseScopedSequence
+  , resolveBranchProvider
+  , staticLookupIdentifier
+  , traverseBranchCaptures
   )
 
 newtype DepDecision = DepDecision { getDepDecision :: Decision () }
@@ -157,12 +142,7 @@ checkExpr env expr = case expr of
   IdentifierReference ident -> checkIdentifier env ident
   Lookup operand ->
     let operandDecision = checkExpr env operand
-        lookupDecision = case operand of
-          StringTemplate body -> case staticStringTemplate body of
-            Just (Just lit) -> checkIdentifier env (SimpleIdentifierString lit)
-            Just Nothing -> DecisionRefuted
-            Nothing -> DecisionUndecidable
-          _ -> DecisionUndecidable
+        lookupDecision = maybe DecisionUndecidable (checkIdentifier env) (staticLookupIdentifier operand)
     in decideAny [operandDecision, lookupDecision]
   GenericIntroductionExpression _ -> DecisionUndecidable
   DeclarationBranchApplication reference captures ->
@@ -178,18 +158,13 @@ enterChildScope :: ChildScope -> DepEnv -> DepEnv
 enterChildScope scope env =
   env { depLocal = enterChildLocalScope scope (depLocal env) }
 
-withEnvLocalBindings :: LocalBindings -> DepEnv -> DepEnv
-withEnvLocalBindings bindings env =
-  env { depLocal = pushLocalBindings bindings (depLocal env) }
-
-withEnvLocalContextual :: ContextualRole -> DepEnv -> DepEnv
-withEnvLocalContextual role env =
-  env { depLocal = pushLocalContextual role (depLocal env) }
-
 checkPrivateContextualChain :: DepEnv -> ContextualRole -> Decision ()
-checkPrivateContextualChain env role
-  | any (`Set.member` depTargets env) (contextualChainOccurrences role (depScope env)) =
-      DecisionUndecidable
+checkPrivateContextualChain env role =
+  checkChainOccurrences (depTargets env) (contextualChainOccurrences role (depScope env))
+
+checkChainOccurrences :: Set DeclarationOccurrence -> [DeclarationOccurrence] -> Decision ()
+checkChainOccurrences targets occurrences
+  | any (`Set.member` targets) occurrences = DecisionUndecidable
   | otherwise = DecisionRefuted
 
 checkIdentifier :: DepEnv -> SimpleIdentifierString -> Decision ()
@@ -208,14 +183,8 @@ checkScopedDeclaration env scoped =
   let occ = scopedDeclarationOccurrence scoped
       targets = depTargets env
   in case scopedDeclarationBinding scoped of
-      ContextualDeclarationBinding _ ContextualSurface chain ->
-        if Set.member (contextualEntryOccurrence (NonEmpty.head chain)) targets
-          then DecisionProved ()
-          else DecisionRefuted
       ContextualDeclarationBinding _ ContextualPrivate chain ->
-        if any (`Set.member` targets . contextualEntryOccurrence) (NonEmpty.toList chain)
-          then DecisionUndecidable
-          else DecisionRefuted
+        checkChainOccurrences targets (map contextualEntryOccurrence (NonEmpty.toList chain))
       SourceDeclarationBinding entry
         | Set.member occ targets -> DecisionProved ()
         | Set.member occ (depVisited env) -> DecisionRefuted
@@ -227,6 +196,8 @@ checkScopedDeclaration env scoped =
             checkEntry (enterDependency env occ (scopedDependentDeclarationScope scoped)) entry
         | otherwise -> DecisionUndecidable
       _
+        -- Covers ContextualSurface (whose occurrence is head entry's occurrence),
+        -- EvaluatedDeclarationBinding, BoundParameterBinding, and CapturePlaceholderBinding.
         | Set.member occ targets -> DecisionProved ()
         | otherwise -> DecisionRefuted
 
@@ -238,22 +209,12 @@ checkBranchApplication
 checkBranchApplication env reference captures =
   decideAny [providerDecision, targetDecision, capturesDecision]
   where
-    (providerDecision, mBranch) = case declarationReferenceProvider reference of
-      Nothing
-        | isLocalDeclHead (declarationReferenceHead reference) (depLocal env) ->
-            (DecisionRefuted, Nothing)
-        | otherwise ->
-            (DecisionRefuted, resolveStaticDeclarationBranch reference (depScope env))
-      Just (EnclosingProvider depth) ->
-        ( DecisionRefuted
-        , openedDeclarationProviderAt depth (depScope env)
-            >>= resolveDeclarationBranchInGroup reference . openedDeclarationProviderGroup
-        )
-      Just (CallerProvider providerExpr) ->
-        ( checkExpr env providerExpr
-        , resolveStaticCallerProvider (depContext env) (depScope env) (depLocal env) providerExpr
-            >>= resolveDeclarationBranchInGroup reference
-        )
+    (providerDecision, mBranch) =
+      case resolveBranchProvider (depContext env) (depScope env) (depLocal env) reference of
+        LocalBranchProvider -> (DecisionRefuted, Nothing)
+        AmbientBranchProvider branch -> (DecisionRefuted, branch)
+        EnclosingBranchProvider resolved -> (DecisionRefuted, resolved >>= snd)
+        CallerBranchProvider providerExpr branch -> (checkExpr env providerExpr, branch)
 
     targetDecision = maybe DecisionRefuted
       (checkScopedDeclaration env . scopedDependentDeclarationBranchDeclaration)
@@ -262,37 +223,13 @@ checkBranchApplication env reference captures =
     capturesDecision = case captures of
       [] -> DecisionRefuted
       _ -> case mBranch >>= \branch -> classifyBranchCaptures (depContext env) branch captures of
-        Just classified -> checkBranchCaptures env classified
+        Just classified ->
+          getDepDecision . getConst $
+            traverseBranchCaptures
+              (\st e -> Const (DepDecision (checkExpr (env { depLocal = st }) e)))
+              (depLocal env)
+              classified
         Nothing -> decideAny (map (checkExpr env) captures)
-
-checkBranchCaptures :: DepEnv -> [(CaptureScoping, Expression)] -> Decision ()
-checkBranchCaptures _ [] = DecisionRefuted
-checkBranchCaptures env ((ExpressionCapture, capture) : rest) =
-  decideAny [checkExpr env capture, checkBranchCaptures env rest]
-checkBranchCaptures env ((BlockCapture, capture) : rest) =
-  let blockEnv = withEnvLocalContextual ContextualThis env
-      (blockDecision, introduced) = checkBlockCapture blockEnv capture
-      restEnv = withEnvLocalBindings introduced blockEnv
-  in decideAny [blockDecision, checkBranchCaptures restEnv rest]
-
-checkBlockCapture :: DepEnv -> Expression -> (Decision (), LocalBindings)
-checkBlockCapture env capture = case capture of
-  DeclarationExpression decl -> checkBlockItems env [BlockDecl decl]
-  AtlasMap entries -> checkBlockItems env (map toBlockItem entries)
-  _ -> (checkExpr env capture, mempty)
-
-checkBlockItems :: DepEnv -> [BlockItem] -> (Decision (), LocalBindings)
-checkBlockItems env items =
-  let (decisions, introduced) = runIdentity $
-        traverseScopedSequence blockItemIsBlockWide blockItemBindings visitItem items
-  in (decideAny decisions, introduced)
-  where
-    visitItem introduced item = pure $
-      let itemEnv = withEnvLocalBindings introduced env
-      in case item of
-          BlockDecl decl ->
-            getDepDecision . getConst $ traverseScopedDeclaration (visitChild itemEnv) decl
-          BlockExpr expr -> checkExpr itemEnv expr
 
 enterDependency :: DepEnv -> DeclarationOccurrence -> Scope -> DepEnv
 enterDependency env occ depScope' = DepEnv

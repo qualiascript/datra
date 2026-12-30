@@ -170,7 +170,9 @@ module DatraTypes
   , ScopeProtectionPolicy (..)
   , ScopeProtection (..)
   , Decision (..)
+  , decideAny
   , decisionProved
+  , decisionRefuted
   , decisionNotRefuted
   , decideValueSubfederation
   , neverValue
@@ -846,7 +848,7 @@ import Evaluation.Specification.Subfederation
   ( decideValueSubfederation
   , requireValueSubfederation
   )
-import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted, decisionProved)
+import Evaluation.Specification.Decision (Decision (..), decideAny, decisionNotRefuted, decisionProved, decisionRefuted)
 import Evaluation.Value
   ( SyntaxCategory (..)
   , NamePrivacy (..)

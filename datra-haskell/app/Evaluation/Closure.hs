@@ -25,7 +25,6 @@ import DatraLanguage.ContextualDeclaration
 import DatraLanguage.Scoping
   ( ChildScope (childScopeOpensProvider)
   , traverseScopedBlockEntry
-  , traverseScopedDeclaration
   , traverseScopedExpressionChildren
   )
 import DatraLanguage.SlotIndex (advanceSlot, zeroSlot)
@@ -59,34 +58,27 @@ import DatraTypes.Scope.Internal
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
 import Evaluation.Scope
-  ( openedDeclarationProviderAt
-  , resolveDeclarationBranchInGroup
-  , resolveStaticDeclarationBranch
-  , scopedDependentDeclarationEntry
+  ( scopedDependentDeclarationEntry
   , scopedDependentDeclarationScope
   )
 import Evaluation.Scope.Static
-  ( BlockItem (..)
-  , CaptureScoping (..)
-  , LocalBindings
+  ( LocalBindings
   , LocalIdentResolution (..)
   , LocalScopeState
+  , ResolvedBranchProvider (..)
   , StaticScopeContext (staticSelectLexical)
   , blockEntryBindings
-  , blockItemBindings
-  , blockItemIsBlockWide
   , classifyBranchCaptures
   , classifyLocalIdent
   , emptyLocalScopeState
   , enterChildLocalScope
-  , fromBlockItem
-  , isLocalDeclHead
   , localContextualDepth
   , pushLocalBindings
   , pushLocalContextual
   , pushLocalStaticNames
-  , resolveStaticCallerProvider
-  , toBlockItem
+  , resolveBranchProvider
+  , staticLookupIdentifier
+  , traverseBranchCaptures
   , traverseScopedSequence
   )
 
@@ -288,12 +280,7 @@ closeExpr expression = case expression of
   IdentifierReference ident -> closeIdentifier ident >> pure expression
   Lookup operand -> do
     closedOperand <- closeExpr operand
-    case operand of
-      StringTemplate body -> case staticStringTemplate body of
-        Just (Just lit) -> closeIdentifier (SimpleIdentifierString lit)
-        Just Nothing -> pure ()
-        Nothing -> markRequiresLiveScope
-      _ -> markRequiresLiveScope
+    maybe markRequiresLiveScope closeIdentifier (staticLookupIdentifier operand)
     pure (Lookup closedOperand)
   DeclarationBranchApplication reference captures ->
     closeBranchApplication reference captures
@@ -352,9 +339,11 @@ closeBranchApplication reference captures = do
         DeclarationBranchApplication closedRef <$> traverse closeExpr captures
       Just branch -> do
         ctx <- asks envContext
+        localState <- asks envLocal
         case classifyBranchCaptures ctx branch captures of
           Just classified ->
-            DeclarationBranchApplication closedRef <$> closeBranchCaptures classified
+            DeclarationBranchApplication closedRef <$>
+              traverseBranchCaptures (\st e -> withLocalState st (closeExpr e)) localState classified
           Nothing -> do
             markRequiresLiveScope
             DeclarationBranchApplication closedRef <$> traverse closeExpr captures
@@ -362,36 +351,26 @@ closeBranchApplication reference captures = do
 resolveAndCloseProvider
   :: DeclarationBranchReference Expression
   -> CloseM (DeclarationBranchReference Expression, Maybe ScopedDependentDeclarationBranch)
-resolveAndCloseProvider reference = case declarationReferenceProvider reference of
-  Nothing -> do
-    localHead <- asks (isLocalDeclHead (declarationReferenceHead reference) . envLocal)
-    if localHead
-      then pure (reference, Nothing)
-      else do
-        scope <- asks envScope
-        let mBranch = resolveStaticDeclarationBranch reference scope
-        maybe (pure ()) (captureScopedDeclaration . scopedDependentDeclarationBranchDeclaration) mBranch
-        pure (reference, mBranch)
-  Just (EnclosingProvider depth) -> do
-    scope <- asks envScope
-    case openedDeclarationProviderAt depth scope of
-      Just opened -> do
-        remappedSlot <- internOpenedProvider opened
-        let closedRef = reference
-              { declarationReferenceProvider = Just (EnclosingProvider remappedSlot) }
-            mBranch = resolveDeclarationBranchInGroup reference (openedDeclarationProviderGroup opened)
-        pure (closedRef, mBranch)
-      Nothing -> pure (reference, Nothing)
-  Just (CallerProvider providerExpr) -> do
-    closedProvider <- closeExpr providerExpr
-    ctx <- asks envContext
-    scope <- asks envScope
-    localState <- asks envLocal
-    let closedRef = reference
-          { declarationReferenceProvider = Just (CallerProvider closedProvider) }
-        mBranch = resolveStaticCallerProvider ctx scope localState providerExpr
-          >>= resolveDeclarationBranchInGroup reference
-    pure (closedRef, mBranch)
+resolveAndCloseProvider reference = do
+  ctx <- asks envContext
+  scope <- asks envScope
+  localState <- asks envLocal
+  case resolveBranchProvider ctx scope localState reference of
+    LocalBranchProvider -> pure (reference, Nothing)
+    AmbientBranchProvider mBranch -> do
+      maybe (pure ()) (captureScopedDeclaration . scopedDependentDeclarationBranchDeclaration) mBranch
+      pure (reference, mBranch)
+    EnclosingBranchProvider Nothing -> pure (reference, Nothing)
+    EnclosingBranchProvider (Just (opened, mBranch)) -> do
+      remappedSlot <- internOpenedProvider opened
+      let closedRef = reference
+            { declarationReferenceProvider = Just (EnclosingProvider remappedSlot) }
+      pure (closedRef, mBranch)
+    CallerBranchProvider providerExpr mBranch -> do
+      closedProvider <- closeExpr providerExpr
+      let closedRef = reference
+            { declarationReferenceProvider = Just (CallerProvider closedProvider) }
+      pure (closedRef, mBranch)
 
 -- | Isolated namespace children ('childScopeOpensProvider') drop all ambient
 -- lexical, contextual, and retained provider layers and remain intact.
@@ -416,48 +395,6 @@ closeBlockEntries =
 closeBlockEntry :: BlockEntry Expression -> CloseM (BlockEntry Expression)
 closeBlockEntry = traverseScopedBlockEntry closeScopedChild
 
--- | Close block items with @let@ declarations visible across the block and
--- ordinary declarations visible to subsequent items.
-closeBlockItems
-  :: [BlockItem]
-  -> CloseM ([BlockItem], LocalBindings)
-closeBlockItems =
-  traverseScopedSequence
-    blockItemIsBlockWide
-    blockItemBindings
-    (\introduced item -> withLocalBindings introduced (closeItem item))
-  where
-    closeItem (BlockDecl decl) = BlockDecl <$> closeDeclaration decl
-    closeItem (BlockExpr expr) = BlockExpr <$> closeExpr expr
-
-closeBranchCaptures :: [(CaptureScoping, Expression)] -> CloseM [Expression]
-closeBranchCaptures [] = pure []
-closeBranchCaptures ((ExpressionCapture, capture) : rest) = do
-  closedCapture <- closeExpr capture
-  closedRest <- closeBranchCaptures rest
-  pure (closedCapture : closedRest)
-closeBranchCaptures ((BlockCapture, capture) : rest) = do
-  (closedCapture, introduced) <- withContextual ContextualThis (closeBlockCapture capture)
-  closedRest <- withContextual ContextualThis (withLocalBindings introduced (closeBranchCaptures rest))
-  pure (closedCapture : closedRest)
-
-closeBlockCapture :: Expression -> CloseM (Expression, LocalBindings)
-closeBlockCapture capture = case capture of
-  DeclarationExpression decl -> do
-    (closedItems, introduced) <- closeBlockItems [BlockDecl decl]
-    case closedItems of
-      [BlockDecl closedDecl] -> pure (DeclarationExpression closedDecl, introduced)
-      _ -> pure (capture, introduced)
-  AtlasMap entries -> do
-    (closedItems, introduced) <- closeBlockItems (map toBlockItem entries)
-    pure (AtlasMap (map fromBlockItem closedItems), introduced)
-  _ -> do
-    closed <- closeExpr capture
-    pure (closed, mempty)
-
-closeDeclaration :: DependentDeclaration Expression -> CloseM (DependentDeclaration Expression)
-closeDeclaration = traverseScopedDeclaration closeScopedChild
-
 collectSourceDependency
   :: DeclarationOccurrence
   -> BlockEntry Expression
@@ -480,6 +417,9 @@ retainEvaluatedInput declaration = modifyState (\st -> st
   { closureEvaluatedInputs =
       insertOrderedTable (scopedDeclarationOccurrence declaration) declaration (closureEvaluatedInputs st)
   })
+
+withLocalState :: LocalScopeState -> CloseM a -> CloseM a
+withLocalState st = local (\env -> env { envLocal = st })
 
 withLocalBindings :: LocalBindings -> CloseM a -> CloseM a
 withLocalBindings bindings =

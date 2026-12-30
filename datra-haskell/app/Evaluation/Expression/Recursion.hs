@@ -18,8 +18,7 @@ import DatraLanguage.AST
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualThis)
-  , contextualSurfaceIdentifier
-  , isContextualAccessOf
+  , isDirectContextualAccessOf
   )
 import DatraOrdinal (naturalAtOrdinal)
 import DatraTypes
@@ -53,9 +52,7 @@ type FindDeclaration = Scope -> SimpleIdentifierString -> Maybe ScopedDependentD
 -- always target the @Fun@ itself, while declarations defined outside the @Fun@
 -- can never capture its @this@.
 isDirectFunThis :: Expression -> Bool
-isDirectFunThis expr =
-  isContextualAccessOf ContextualThis expr
-    || expr == IdentifierReference (contextualSurfaceIdentifier ContextualThis)
+isDirectFunThis = isDirectContextualAccessOf ContextualThis
 
 -- | Follow zero-capture lexical aliases through @findDeclaration@ while
 -- tracking visited 'DeclarationOccurrence's in a 'Set' to guarantee

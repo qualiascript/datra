@@ -13,6 +13,7 @@ module DatraLanguage.ContextualDeclaration
   , contextualAccess
   , contextualAccessRole
   , isContextualAccessOf
+  , isDirectContextualAccessOf
   , contextualSurfaceDeclaration
   ) where
 
@@ -68,6 +69,14 @@ contextualAccessRole _ = Nothing
 isContextualAccessOf :: ContextualRole -> Expression -> Bool
 isContextualAccessOf role expression =
   contextualAccessRole expression == Just (role, ContextualZeroDepth)
+
+-- | Recognize either a depth-0 private accessor (@_this ()@ / @_it ()@) or a
+-- direct surface reference (@this@ / @it@) for @role@.
+isDirectContextualAccessOf :: ContextualRole -> Expression -> Bool
+isDirectContextualAccessOf role (IdentifierReference ident) =
+  contextualSurfaceRoleForIdentifier ident == Just role
+isDirectContextualAccessOf role expression =
+  isContextualAccessOf role expression
 
 -- | The unmarked surface alias installed beside its private primitive
 -- (e.g. @this := _this ()@).

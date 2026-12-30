@@ -15,8 +15,6 @@ import Control.Monad.Trans.Maybe (MaybeT (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Set (Set)
-import Data.Set qualified as Set
 import DatraLanguage.AST
   ( BranchIndex
   , DeclarationBranchReference (..)
@@ -37,8 +35,6 @@ import DatraTypes.Evaluation (EvalM, askScope, captureInterpreter, liftEitherEva
 import DatraTypes.FunctionType (GenericBinder)
 import DatraTypes.Scope
   ( BlockEntry
-  , ContextualEntry (contextualEntryOccurrence)
-  , ContextualTarget (ContextualSurface)
   , DeclarationOccurrence
   , Scope
   , ScopedDependentDeclaration
@@ -68,23 +64,23 @@ import Evaluation.Scope.Presentation (presentValueInScope)
 import Evaluation.Scope.Static (StaticScopeContext (staticSelectLexical))
 import Numeric.Natural (Natural)
 
+data InverterTargetKind
+  = InverterCaptureSlot !Natural !PreparedDependentSlot
+  | InverterContextualIt
+
 -- | Abstract static-analysis scope for inverting a branch or function body:
 -- layers an abstract 'ContextualIt' frame underneath binder-placeholder slots
 -- so dependency analysis and identifier resolution share 'Scope'\'s exact
 -- shadowing and non-singleton 'BinderName' rules.
 data InverterTargets = InverterTargets
   { inverterTargetScope :: !Scope
-  , inverterItOccurrence :: !DeclarationOccurrence
-  , inverterSlotOccurrences :: !(Map DeclarationOccurrence (Natural, PreparedDependentSlot))
-  , inverterAllOccurrences :: !(Set DeclarationOccurrence)
+  , inverterTargetKinds :: !(Map DeclarationOccurrence InverterTargetKind)
   }
 
 buildInverterTargets :: Scope -> [PreparedDependentSlot] -> InverterTargets
 buildInverterTargets captured slots = InverterTargets
   { inverterTargetScope = targetScope
-  , inverterItOccurrence = itOcc
-  , inverterSlotOccurrences = slotOccMap
-  , inverterAllOccurrences = Set.insert itOcc (Map.keysSet slotOccMap)
+  , inverterTargetKinds = Map.insert itOcc InverterContextualIt slotMap
   }
   where
     (scopeWithIt, itOcc) = extendAbstractContextualScope ContextualIt captured
@@ -96,10 +92,16 @@ buildInverterTargets captured slots = InverterTargets
     (targetScope, members) = extendDependentDeclarationsWithMembers
       [binderPlaceholderBinding name | (_, name, _) <- namedSlots]
       scopeWithIt
-    slotOccMap = Map.fromList
-      [ (scopedDeclarationOccurrence member, (idx, slot))
+    slotMap = Map.fromList
+      [ (scopedDeclarationOccurrence member, InverterCaptureSlot idx slot)
       | (member, (idx, _, slot)) <- zip members namedSlots
       ]
+
+isStaticInverterExpr :: StaticScopeContext -> InverterTargets -> Expression -> Bool
+isStaticInverterExpr staticCtx targets =
+  decisionRefuted . decideOccurrenceDependency staticCtx
+    (inverterTargetScope targets)
+    (Map.keysSet (inverterTargetKinds targets))
 
 -- | Build a lazy 'FunctionInverseProof' for a source function block.
 -- Ordinary non-@val@ functions never force this computation.
@@ -224,8 +226,7 @@ proveBranch staticCtx occurrence captured writtenHead evaluateStaticInScope eval
             (constantSlotInverter payload) evaluateTuple
 
     proveSourceExpression impl
-      | decideOccurrenceDependency staticCtx (inverterTargetScope targets) (inverterAllOccurrences targets) impl
-          == DecisionRefuted = do
+      | isStaticInverterExpr staticCtx targets impl = do
           rhsVal <- evaluateStatic impl
           proveEvaluatedPayload rhsVal
       | otherwise = do
@@ -258,14 +259,11 @@ analyzeExpressionInverter
   -> Either InterpretingError (Maybe BranchSlotInverter)
 analyzeExpressionInverter staticCtx captured targets slots evaluateStatic resolveBranch = runMaybeT . go
   where
-    isStatic expr =
-      decideOccurrenceDependency staticCtx (inverterTargetScope targets) (inverterAllOccurrences targets) expr
-        == DecisionRefuted
+    isStatic = isStaticInverterExpr staticCtx targets
     hoistMaybe = MaybeT . pure
     invertTagged nameExpr operand
       | isStatic nameExpr
-      , decideContextualDependency staticCtx (inverterTargetScope targets) ContextualIt operand
-          == DecisionRefuted = do
+      , decisionRefuted (decideContextualDependency staticCtx (inverterTargetScope targets) ContextualIt operand) = do
           tag <- MaybeT (evaluateStaticIdentifierName evaluateStatic nameExpr)
           assignmentSlotInverter tag <$> go operand
       | otherwise = hoistMaybe Nothing
@@ -279,15 +277,12 @@ analyzeExpressionInverter staticCtx captured targets slots evaluateStatic resolv
           constantSlotInverter <$> lift (evaluateStatic current)
     go (IdentifierReference refName) = do
       mScoped <- lift (staticSelectLexical staticCtx (inverterTargetScope targets) refName)
-      case mScoped of
-        Just scoped
-          | Just (idx, slot) <-
-              Map.lookup (scopedDeclarationOccurrence scoped) (inverterSlotOccurrences targets) ->
-              pure (captureSlotInverter idx (preparedDependentSlotPositionalDomain slot))
-          | ContextualDeclarationBinding _ ContextualSurface chain <- scopedDeclarationBinding scoped
-          , contextualEntryOccurrence (NonEmpty.head chain) == inverterItOccurrence targets ->
-              lift (contextualItSlotInverter slots)
-        _ -> hoistMaybe Nothing
+      case mScoped >>= (`Map.lookup` inverterTargetKinds targets) . scopedDeclarationOccurrence of
+        Just (InverterCaptureSlot idx slot) ->
+          pure (captureSlotInverter idx (preparedDependentSlotPositionalDomain slot))
+        Just InverterContextualIt ->
+          lift (contextualItSlotInverter slots)
+        Nothing -> hoistMaybe Nothing
     go (DeclarationExpression declaration)
       | Just (headExpr, body) <- unmodifiedDeclaration declaration =
           case body of

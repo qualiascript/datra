@@ -1,14 +1,12 @@
--- | Shared static-scope context, local lexical/contextual shadowing state,
--- and pure branch/provider resolution shared by closure collection
--- ('Evaluation.Closure'), occurrence dependency analysis
+-- | Shared static-scope context, opaque local lexical/contextual shadowing
+-- state, and pure branch/provider/block-capture traversals shared by closure
+-- collection ('Evaluation.Closure'), occurrence dependency analysis
 -- ('Evaluation.Scope.Dependency'), and inverse proofs ('Evaluation.Inverse').
 module Evaluation.Scope.Static
   ( StaticScopeContext (..)
   , LocalBindings
-  , staticBoundNames
   , headBindings
   , blockEntryBindings
-  , declarationBindings
   , LocalScopeState
   , emptyLocalScopeState
   , pushLocalBindings
@@ -16,20 +14,18 @@ module Evaluation.Scope.Static
   , pushLocalContextual
   , enterChildLocalScope
   , localContextualDepth
-  , isLocalDeclHead
   , LocalIdentResolution (..)
   , classifyLocalIdent
-  , resolveStaticCallerProvider
+  , staticLookupIdentifier
+  , ResolvedBranchProvider (..)
+  , resolveBranchProvider
   , CaptureScoping (..)
   , classifyBranchCaptures
-  , BlockItem (..)
-  , toBlockItem
-  , fromBlockItem
-  , blockItemIsBlockWide
-  , blockItemBindings
   , traverseScopedSequence
+  , traverseBranchCaptures
   ) where
 
+import Control.Monad (join)
 import Data.List (find)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -38,17 +34,20 @@ import Data.Map.Strict qualified as Map
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST
-  ( DependentDeclaration (..)
+  ( DeclarationBranchProvider (..)
+  , DeclarationBranchReference (..)
+  , DependentDeclaration (..)
   , Expression (..)
   , SimpleIdentifierString (SimpleIdentifierString, simpleIdentifierNonEmpty)
   , StringTemplateInterpolation
   , dependentDeclarationIsLet
   , normalizeExpression
+  , staticStringTemplate
   )
 import DatraLanguage.ContextualDeclaration
   ( ContextualAccessArgument (ContextualZeroDepth)
   , ContextualDepth
-  , ContextualRole
+  , ContextualRole (ContextualThis)
   , contextualAccessRole
   , contextualRoleForIdentifier
   , contextualSurfaceRoleForIdentifier
@@ -57,6 +56,7 @@ import DatraLanguage.Scoping
   ( ChildScope (..)
   , nonStaticIdentifierBranches
   , staticIdentifierNames
+  , traverseScopedDeclaration
   )
 import DatraLanguage.SlotIndex (nextSlot, zeroSlot, zipExact)
 import DatraTypes
@@ -65,6 +65,7 @@ import DatraTypes.Scope
   , ContextualEntry (contextualEntryProvider)
   , ContextualTarget (ContextualSurface)
   , DeclarationGroup
+  , OpenedDeclarationProvider (openedDeclarationProviderGroup)
   , Scope
   , ScopedDependentDeclaration
   , ScopedDependentDeclarationBranch
@@ -75,11 +76,13 @@ import DatraTypes.Scope.Internal
   ( DependentDeclarationBinding (ContextualDeclarationBinding)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
-import DatraTypes.Strings (NonEmptyStringLang)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( declarationAcceptsName
   , declarationBranchSkeletonLang
+  , openedDeclarationProviderAt
+  , resolveDeclarationBranchInGroup
+  , resolveStaticDeclarationBranch
   , scopedDeclarationGroupForValue
   , scopedDependentDeclarationEvaluatedImplementation
   )
@@ -197,19 +200,54 @@ classifyLocalIdent ident@(SimpleIdentifierString ne) st
   | Just role <- contextualSurfaceRoleForIdentifier ident
   , localContextualDepth role st > zeroSlot =
       LocalShadowedSurfaceContextual role
-  | any (\lang -> Strings.nonEmptyLangMember lang ne == DecisionProved ())
+  | any (\lang -> decisionProved (Strings.nonEmptyLangMember lang ne))
       (localStaticNames bindings) =
       LocalStaticShadow
-  | any (\branch -> Strings.langMember (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just ne) /= DecisionRefuted)
+  | any (\branch -> decisionNotRefuted (Strings.langMember (declarationBranchSkeletonLang (NonEmpty.toList branch)) (Just ne)))
       (localDynamicHeads bindings) =
       LocalDynamicShadow
   | otherwise = AmbientLexicalIdent
   where
     bindings = localScopeBindings st
 
--- | Purely static resolution of @CallerProvider@ expressions to their
--- 'DeclarationGroup' without evaluating expressions or forcing contextual
--- runtime thunks.
+-- | Extract the single non-empty static identifier targeted by a @Lookup@
+-- operand, or 'Nothing' when the lookup is dynamic (or does not denote a
+-- single non-empty identifier).
+staticLookupIdentifier :: Expression -> Maybe SimpleIdentifierString
+staticLookupIdentifier (StringTemplate body) =
+  SimpleIdentifierString <$> join (staticStringTemplate body)
+staticLookupIdentifier _ = Nothing
+
+-- | Purely static resolution of a 'DeclarationBranchReference'\'s provider and
+-- target branch without evaluating expressions or forcing contextual thunks.
+data ResolvedBranchProvider
+  = LocalBranchProvider
+  | AmbientBranchProvider !(Maybe ScopedDependentDeclarationBranch)
+  | EnclosingBranchProvider !(Maybe (OpenedDeclarationProvider, Maybe ScopedDependentDeclarationBranch))
+  | CallerBranchProvider !Expression !(Maybe ScopedDependentDeclarationBranch)
+
+resolveBranchProvider
+  :: StaticScopeContext
+  -> Scope
+  -> LocalScopeState
+  -> DeclarationBranchReference Expression
+  -> ResolvedBranchProvider
+resolveBranchProvider ctx scope localState reference =
+  case declarationReferenceProvider reference of
+    Nothing
+      | isLocalDeclHead (declarationReferenceHead reference) localState ->
+          LocalBranchProvider
+      | otherwise ->
+          AmbientBranchProvider (resolveStaticDeclarationBranch reference scope)
+    Just (EnclosingProvider depth) ->
+      EnclosingBranchProvider $ do
+        opened <- openedDeclarationProviderAt depth scope
+        pure (opened, resolveDeclarationBranchInGroup reference (openedDeclarationProviderGroup opened))
+    Just (CallerProvider providerExpr) ->
+      CallerBranchProvider providerExpr $
+        resolveStaticCallerProvider ctx scope localState providerExpr
+          >>= resolveDeclarationBranchInGroup reference
+
 resolveStaticCallerProvider
   :: StaticScopeContext
   -> Scope
@@ -293,21 +331,66 @@ blockItemBindings (BlockExpr _) = mempty
 -- visible across the entire sequence, while sequential items become visible
 -- only to later items. Returns the visited results and all introduced bindings.
 traverseScopedSequence
-  :: Monad m
+  :: Applicative f
   => (item -> Bool)
   -> (item -> LocalBindings)
-  -> (LocalBindings -> item -> m result)
+  -> (LocalBindings -> item -> f result)
   -> [item]
-  -> m ([result], LocalBindings)
+  -> f ([result], LocalBindings)
 traverseScopedSequence isBlockWide boundOf visit items = step letBound items
   where
     letBound = foldMap boundOf (filter isBlockWide items)
 
     step introduced [] = pure ([], introduced)
-    step introduced (item : rest) = do
-      result <- visit introduced item
+    step introduced (item : rest) =
       let nextIntroduced
             | isBlockWide item = introduced
             | otherwise = boundOf item <> introduced
-      (restResults, finalIntroduced) <- step nextIntroduced rest
-      pure (result : restResults, finalIntroduced)
+      in (\result (restResults, finalIntroduced) -> (result : restResults, finalIntroduced))
+           <$> visit introduced item
+           <*> step nextIntroduced rest
+
+-- | Shared 'Applicative'-polymorphic traversal over classified branch
+-- captures, propagating 'ContextualThis' and block-introduced 'LocalBindings'
+-- across 'BlockCapture' slots into subsequent captures.
+traverseBranchCaptures
+  :: Applicative f
+  => (LocalScopeState -> Expression -> f Expression)
+  -> LocalScopeState
+  -> [(CaptureScoping, Expression)]
+  -> f [Expression]
+traverseBranchCaptures visitExpr = go
+  where
+    go _ [] = pure []
+    go st ((ExpressionCapture, capture) : rest) =
+      (:) <$> visitExpr st capture <*> go st rest
+    go st ((BlockCapture, capture) : rest) =
+      let blockState = pushLocalContextual ContextualThis st
+          (traversedCapture, introduced) = traverseBlockCapture blockState capture
+          nextState = pushLocalBindings introduced blockState
+      in (:) <$> traversedCapture <*> go nextState rest
+
+    traverseBlockCapture st capture = case capture of
+      DeclarationExpression decl ->
+        ( DeclarationExpression <$> visitBlockDecl st decl
+        , declarationBindings decl
+        )
+      AtlasMap entries ->
+        let items = map toBlockItem entries
+            introduced = foldMap blockItemBindings items
+            traversed = AtlasMap . map fromBlockItem . fst <$>
+              traverseScopedSequence blockItemIsBlockWide blockItemBindings
+                (\localDecls item ->
+                  let itemState = pushLocalBindings localDecls st
+                  in case item of
+                      BlockDecl decl -> BlockDecl <$> visitBlockDecl itemState decl
+                      BlockExpr expr -> BlockExpr <$> visitExpr itemState expr)
+                items
+        in (traversed, introduced)
+      _ -> (visitExpr st capture, mempty)
+
+    visitBlockDecl st =
+      traverseScopedDeclaration $ \childScope child ->
+        if childScopeOpensProvider childScope
+          then pure child
+          else visitExpr (enterChildLocalScope childScope st) child

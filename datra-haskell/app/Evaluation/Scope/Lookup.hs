@@ -28,7 +28,6 @@ import DatraLanguage.Cursor (Zipper (..), zipperPositions)
 import DatraTypes
   ( DeclarationCanonicalEvidence
   , DeclarationNameEvidence (..)
-  , Decision (DecisionProved, DecisionRefuted)
   , InterpretedValue
   , InterpretingError (..)
   , LazyMember (demandNamedMember)
@@ -36,6 +35,8 @@ import DatraTypes
   , NamedMember (..)
   , PreparedDependentDeclaration (..)
   , decideValueSubfederation
+  , decisionProved
+  , decisionRefuted
   , langFiniteKeysOverlapping
   , namedNamespaceMatchingKeys
   , selectNamedNamespaceMember
@@ -140,7 +141,7 @@ resolveIdentifierAccess select scope name = do
           pure selected
   where
     validateAgainst candidate original
-      | DecisionProved () <- decideValueSubfederation candidate original = Right ()
+      | decisionProved (decideValueSubfederation candidate original) = Right ()
       | otherwise = Left (InconsistentShadowing name)
 
 -- | Select the declaration that owns a free reference without demanding its value.
@@ -225,9 +226,9 @@ layerBindsName name layer
       | otherwise = True
 
 -- | Discover all visible, non-@rule@ candidate keys in @scope@ overlapping
--- @queryLang@ for @~@ lookup.
+-- strictly non-empty @queryLang@ for @~@ lookup.
 scopeLookupCandidateKeys
-  :: Strings.StringLang
+  :: Strings.NonEmptyStringLang
   -> Scope
   -> Either InterpretingError [Strings.NonEmptyDatraString]
 scopeLookupCandidateKeys queryLang scope =
@@ -244,7 +245,7 @@ scopeLookupCandidateKeys queryLang scope =
     entryLookupKeys (scoped, mEvidence)
       | declarationRole scoped /= ValueDeclaration = Right []
       | Just domain <- declarationStaticNameLang scoped =
-          langFiniteKeysOverlapping domain queryLang
+          langFiniteKeysOverlapping (Strings.nonEmptyLangToLang domain) queryLang
       | Just evidence <- mEvidence =
           concat <$> traverse branchKeys
             (zip (scopedIdentifierBranches scoped) (declarationPreparedBranches evidence))
@@ -253,10 +254,12 @@ scopeLookupCandidateKeys queryLang scope =
             (\b -> langFiniteKeysOverlapping (declarationBranchSkeletonLang (NonEmpty.toList b)) queryLang)
             (scopedIdentifierBranches scoped)
 
-    branchKeys (writtenBranch, preparedEither) =
-      case Strings.langOverlapWitness (declarationBranchSkeletonLang (NonEmpty.toList writtenBranch)) queryLang of
-        DecisionRefuted -> Right []
-        _ -> do
+    branchKeys (writtenBranch, preparedEither)
+      | decisionRefuted
+          (Strings.langOverlapWitness
+            (declarationBranchSkeletonLang (NonEmpty.toList writtenBranch))
+            (Strings.nonEmptyLangToLang queryLang)) = Right []
+      | otherwise = do
           prepared <- preparedEither
           case prepared of
             LiteralDeclarationBranch lit -> Right [lit]

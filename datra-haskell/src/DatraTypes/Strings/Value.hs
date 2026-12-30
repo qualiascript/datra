@@ -27,6 +27,7 @@ module DatraTypes.Strings.Value
   , stringToSourceLiteral
   , declarationSkeletonLang
   , emptyIdentifierError
+  , requireNonEmptyStringLang
   ) where
 
 import Data.Maybe (isJust)
@@ -85,6 +86,17 @@ emptyStringValue = emptyMapValue
 emptyIdentifierError :: InterpretingError
 emptyIdentifierError =
   AtlasMapFederationOperationRefuted AtlasMapFederationSubfederationHasMissingMember
+
+-- | Single authority for enforcing the non-empty identifier invariant on a
+-- 'StringLang': returns @Right Nothing@ when uninhabited (@Never@),
+-- @Right (Just nonEmpty)@ when all inhabitants are non-empty, and
+-- @Left emptyIdentifierError@ when the empty string is an inhabitant.
+requireNonEmptyStringLang
+  :: StringLang
+  -> Either InterpretingError (Maybe NonEmptyStringLang)
+requireNonEmptyStringLang lang
+  | langIsEmpty lang = Right Nothing
+  | otherwise = maybe (Left emptyIdentifierError) (Right . Just) (nonEmptyStringLang lang)
 
 -- | Construct a validated nonempty string value.
 -- Length-1 strings are single-element 'Char' values; length @>= 2@ strings

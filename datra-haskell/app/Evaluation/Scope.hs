@@ -492,23 +492,23 @@ declarationBranchSkeletonLang parts =
     ]
 
 -- | Static exact name language for declarations whose name set does not depend
--- on evaluating capture schemas ('BoundEvaluatedValue', 'BoundDeclarationSyntax',
--- 'ContextualBinding').
-declarationStaticNameLang :: ScopedDependentDeclaration -> Maybe Strings.StringLang
+-- on evaluating capture schemas ('BoundParameterBinding', 'BoundSyntaxBinding',
+-- 'BinderCapturePlaceholder', 'ContextualDeclarationBinding').
+declarationStaticNameLang :: ScopedDependentDeclaration -> Maybe Strings.NonEmptyStringLang
 declarationStaticNameLang scoped = case scopedDeclarationBinding scoped of
-  BoundParameterBinding _ binder _ -> Just (Strings.nonEmptyLangToLang (binderNameLanguage binder))
-  BoundSyntaxBinding _ binder _ _ -> Just (Strings.nonEmptyLangToLang (binderNameLanguage binder))
+  BoundParameterBinding _ binder _ -> Just (binderNameLanguage binder)
+  BoundSyntaxBinding _ binder _ _ -> Just (binderNameLanguage binder)
   CapturePlaceholderBinding (BinderCapturePlaceholder binder) ->
-    Just (Strings.nonEmptyLangToLang (binderNameLanguage binder))
+    Just (binderNameLanguage binder)
   ContextualDeclarationBinding role target _ ->
-    Just (Strings.langLiteral (contextualTargetNonEmpty role target))
+    Just (Strings.nonEmptyLangLiteral (contextualTargetNonEmpty role target))
   _ -> Nothing
 
 declarationGroupSkeletonLang :: DeclarationGroup -> Strings.StringLang
 declarationGroupSkeletonLang = Strings.langUnion . map entryLang . declarationGroupMembers
   where
     entryLang scoped = case declarationStaticNameLang scoped of
-      Just lang -> lang
+      Just lang -> Strings.nonEmptyLangToLang lang
       Nothing -> Strings.langUnion
         [ declarationBranchSkeletonLang (NonEmpty.toList branch)
         | branch <- scopedIdentifierBranches scoped
