@@ -5000,8 +5000,8 @@ testDependentIdentifierFibres = do
             ("dependent argument specification was rejected: "
               <> show rejection)
         Right specification -> do
-          assert "dependent arguments use the root specification rule"
-            (interpretedValueKind specification == SpecificationValueKind)
+          assert "dependent arguments specify into an assigned declaration"
+            (interpretedValueKind specification == DependentArgumentTypeValueKind)
           case Types.accessValues specification (Types.naturalValue 0) of
             Left rejection ->
               fail
@@ -5009,7 +5009,7 @@ testDependentIdentifierFibres = do
                   <> show rejection)
             Right projectedName ->
               assertEqual "specification projects the matched name at that witness"
-                (canonicalString "n5") (Types.interpretedSemanticResult projectedName)
+                (canonicalIdentifier "n5") (Types.interpretedSemanticResult projectedName)
     _ -> fail "dependent argument setup failed"
 
 testTypedRejections :: (?stdScope :: StandardLibraryScope) => IO ()

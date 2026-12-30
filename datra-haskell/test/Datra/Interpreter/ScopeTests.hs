@@ -1869,11 +1869,11 @@ pr2bRegressionTests =
               (hostDoExpression []
                 (DeclarationExpression
                   (declareValue (IdentifierExpression (EitherType (asciiString "a") (asciiString "b")))
-                    (testConditional (Equality (ref "it") (IdentifierExpression (asciiString "a")))
-                      (contextualAccessAt ContextualIt 1)
-                      (natural 0)))))
+                    (AtlasMap [ref "it", contextualAccessAt ContextualIt 1]))))
         outerRes <- either (fail . show) pure (evaluateExpressionInScope scope (FunctionApplication fnOuterIt (natural 9)))
-        outerResVal <- either (fail . show) pure (evaluateExpressionInScope scope (declarationValue "a" (natural 9)))
+        outerResVal <- either (fail . show) pure
+          (evaluateExpressionInScope scope
+            (declarationValue "a" (AtlasMap [IdentifierExpression (asciiString "a"), natural 9])))
         assertEqual "_it 1 inside declaration body reads enclosing function parameter"
           (DecisionProved ()) (decideValueSubfederation outerResVal outerRes)
         -- Inner shadowing & isolation: nested declaration, do block with local it, scoped source.it
@@ -1948,10 +1948,11 @@ pr2bRegressionTests =
             optHeadA = OptionalType headA
             typedA = declareTypedValue headA (ref "Nat") (natural 5)
         -- Admitted: def a : Nat := 5, let def a : Nat := 5, def rule a : Nat := 5
+        -- (modifier applications are stored innermost-to-outermost: [rule, def, let])
         forM_
           [ ("def a : Nat := 5", [DeclarationDef])
-          , ("let def a : Nat := 5", [DeclarationLet, DeclarationDef])
-          , ("def rule a : Nat := 5", [DeclarationDef, DeclarationRule])
+          , ("let def a : Nat := 5", [DeclarationDef, DeclarationLet])
+          , ("def rule a : Nat := 5", [DeclarationRule, DeclarationDef])
           ] $ \(label, mods) -> do
             res <- either (\e -> fail (label <> ": " <> show e)) pure
               (executeExpressionInScope scope
@@ -1971,10 +1972,10 @@ pr2bRegressionTests =
             case executeExpressionInScope scope (hostDoExpression [decl] (natural 0)) of
               Left OperationHasNoEffect -> pure ()
               other -> assertFailure (label <> ": expected OperationHasNoEffect, got " <> show (fmap interpretedSemanticResult other))
-        -- Invalid modifier order: def let a : Nat := 5
+        -- Invalid modifier order: def let a : Nat := 5 (stored innermost-to-outermost as [let, def])
         assertEqual "def let a : Nat := 5 reports InvalidBlockEntryModifiers"
           (InvalidBlockEntryModifiers [DeclarationDef, DeclarationLet] [DeclarationLet, DeclarationDef])
-          (admitBlockDeclaration (addDeclarationModifiers [DeclarationDef, DeclarationLet] typedA))
+          (admitBlockDeclaration (addDeclarationModifiers [DeclarationLet, DeclarationDef] typedA))
         -- Value outside annotation: def a : Nat := -1
         case executeExpressionInScope scope
             (hostDoExpression [addDeclarationModifier DeclarationDef (declareTypedValue headA (ref "Nat") (Minus (natural 1)))] (ref "a")) of
