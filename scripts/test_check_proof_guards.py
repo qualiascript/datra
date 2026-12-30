@@ -24,6 +24,56 @@ proofGuard value = value
 
 
 class BatchedGuardTests(unittest.TestCase):
+    def test_indexed_image_guard_checks_the_original_witness_and_insertion(self):
+        source = guards.TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE
+        cases = list(guards.TRANSVERSAL_IMAGE_INDEX_PUBLIC_GUARDS.items())
+        baseline, batch = guards.guard_checks(source, guard_batches(source, cases, 20))
+        self.assertIn("atlasOwner owner == atlasWitnessOwner actual", baseline.source)
+        self.assertIn("mapOrderedAtlasTransposalData actual arrow source", baseline.source)
+        self.assertIn("transversalDatumImage actual owner arrow otherSource datum witness", batch.source)
+        self.assertIn("transversalDatumImage actual owner arrow source otherDatum witness", batch.source)
+        self.assertIn("result /= acceptedTransversalImage", batch.source)
+        self.assertIn("result /= transversalImageWitnessCovers", batch.source)
+        self.assertEqual([name for name, _, _ in batch.spans], [name for name, _ in cases])
+
+    def test_image_action_and_normalization_share_the_same_public_client(self):
+        source = guards.ACTION_IMAGE_PUBLIC_SOURCE
+        cases = list(guards.ACTION_IMAGE_PUBLIC_GUARDS.items())
+        baseline, batch = guards.guard_checks(source, guard_batches(source, cases, 27))
+        self.assertEqual(Counter(name.split()[0] for name, _ in cases),
+                         {"composite": 7, "normalized": 8, "evaluated": 11})
+        self.assertIn("observedCompositePayload = compositeTransversalPayload", baseline.source)
+        self.assertIn("observedNormalizedCompositePayload = normalizedCompositePayload", baseline.source)
+        self.assertIn("observedCompositeImage = compositeActionTransversalImage", baseline.source)
+        self.assertEqual([name for name, _, _ in batch.spans], [name for name, _ in cases])
+
+    def test_coalition_observers_batch_at_the_public_boundary(self):
+        clients = (
+            (guards.COALITION_PUBLIC_SOURCE, guards.COALITION_PUBLIC_GUARDS),
+            (guards.COALITION_ELEMENT_PUBLIC_SOURCE, guards.COALITION_ELEMENT_PUBLIC_GUARDS),
+            (guards.COALITION_TRANSPORT_PUBLIC_SOURCE, guards.COALITION_TRANSPORT_PUBLIC_GUARDS),
+            (guards.COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, guards.COALITION_COMPLETE_IMAGE_PUBLIC_GUARDS),
+        )
+        for source, laws in clients:
+            with self.subTest(module=source.split("module ")[1].split()[0]):
+                cases = list(laws.items())
+                self.assertIn("import Coalition.Element\n", source)
+                self.assertNotIn("import Coalition.Element.", source)
+                self.assertNotIn("Internal.", source)
+                self.assertTrue(all("Internal." not in body for _, body in cases))
+                baseline, batch = guards.guard_checks(source, guard_batches(source, cases, 24))
+                self.assertEqual(baseline.spans, [])
+                self.assertEqual([name for name, _, _ in batch.spans], list(laws))
+                self.assertTrue(batch.public_batch)
+
+    def test_private_coalition_reconstruction_stays_isolated(self):
+        source = guards.COALITION_ELEMENT_SOURCE.read_text()
+        cases = list(guards.COALITION_ELEMENT_GUARDS.items())
+        self.assertTrue(any("Internal.coalitionElement" in body for _, body in cases))
+        checks = list(guards.guard_checks(source, guard_batches(source, cases, 24)))
+        self.assertEqual(len(checks), len(cases))
+        self.assertTrue(all(not check.public_batch for check in checks))
+
     def test_public_fixtures_cannot_shadow_existing_coverage(self):
         tree = ast.parse(Path(guards.__file__).read_text())
         names = [target.id for node in tree.body if isinstance(node, ast.Assign)
@@ -206,6 +256,16 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn("proofGuard = domanialInclusionFunctorComposition", case)
         self.assertIn("/= applyInsertion", functor[1])
         self.assertIn("/= preimage", functor[2])
+
+    def test_stable_constructor_checks_owners_and_the_selected_inverse_together(self):
+        source = guards.STABLE_OWNERS_PUBLIC_SOURCE
+        cases = list(guards.STABLE_OWNERS_PUBLIC_GUARDS.items())
+        baseline, batch = guards.guard_checks(source, guard_batches(source, cases, 24))
+        self.assertIn("stableAtlasTransversalHomOwned (atlasWitness sourceOwner)", baseline.source)
+        self.assertIn("result == backward target", baseline.source)
+        self.assertIn("result == otherBackward target", batch.source)
+        self.assertEqual([name for name, _, _ in batch.spans], [name for name, _ in cases])
+        self.assertEqual(len(batch.spans), 22)
 
     def test_stable_normalization_checks_raw_callbacks_alongside_codes_and_owners(self):
         source = guards.STABLE_NORMALIZATION_PUBLIC_SOURCE

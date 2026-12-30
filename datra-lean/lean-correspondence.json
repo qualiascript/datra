@@ -13011,7 +13011,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/StableAtlasTransversal/Core.hs",
       "module": "StableAtlasTransversal.Core",
       "lean_target": "Datra.Executable.Atlas.StableTransversal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [
         "StableAtlasTransversal",
         "StableTransversalAction",
@@ -14992,7 +14992,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/Coalition/Element/Data.hs",
       "module": "Coalition.Element.Data",
       "lean_target": "Datra.Executable.Atlas.CoalitionElement",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "reflected": [
         "Internal.coalitionElement",
@@ -16664,7 +16664,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image.hs",
       "module": "AtlasTransversal.Image",
       "lean_target": "Datra.Executable.Atlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [
@@ -17168,7 +17168,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Payload.hs",
       "module": "AtlasTransversal.Image.Payload",
       "lean_target": "Datra.Executable.Atlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [
         "TransversalImage",
         "TransversalImageIdentity"
@@ -17198,7 +17198,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Action.hs",
       "module": "AtlasTransversal.Image.Action",
       "lean_target": "Datra.Executable.Atlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [],
       "opaque_reflected": [
         "ownedAtlasInsertion"
@@ -17219,7 +17219,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Normalization.hs",
       "module": "AtlasTransversal.Image.Normalization",
       "lean_target": "Datra.Executable.Atlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],
@@ -17239,7 +17239,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Evaluation.hs",
       "module": "AtlasTransversal.Image.Evaluation",
       "lean_target": "Datra.Executable.Atlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "acceptedTransversalImage",
         "acceptedTransversalPayload",
@@ -17262,7 +17262,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Materialized.hs",
       "module": "AtlasTransversal.Image.Materialized",
       "lean_target": "Datra.Executable.Atlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "mapMaterializedTransversalImage"
       ],
@@ -17360,7 +17360,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Symbolic.hs",
       "module": "AtlasTransversal.Image.Symbolic",
       "lean_target": "Datra.Executable.Atlas.Transversal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [],
       "opaque_reflected": [],
       "types": [
@@ -17409,7 +17409,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Native.hs",
       "module": "AtlasTransversal.Image.Native",
       "lean_target": "Datra.Executable.Atlas.Transversal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [],
       "opaque_reflected": [],
       "types": [],
@@ -17905,7 +17905,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Validity.hs",
       "module": "AtlasTransversal.Image.Validity",
       "lean_target": "Datra.Executable.Atlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "aliases": [],
       "reflected": [],

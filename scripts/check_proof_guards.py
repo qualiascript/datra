@@ -2155,6 +2155,36 @@ observedStableCovered = mapStableAtlasTransversalCoveredPageElement
 observedStablePreservesCoverage :: StableAtlasTransversal source target
   -> AtlasCoveredPageElement source -> AtlasCoveredPageElement target
 observedStablePreservesCoverage = stableAtlasTransversalPreservesCoverage
+
+{-@ observedRawLookup :: sourceOwner:Atlas sa ss sd so sf
+      -> targetOwner:Atlas ta ts td to tf
+      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           StableTransversalOwners sourceOwner targetOwner arrow}
+      -> {proof:() | stableOriginPreserved sourceOwner targetOwner arrow}
+      -> backward:(CoalitionData ta ts td -> Maybe ({value:CoalitionData sa ss sd |
+           coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}))
+      -> (value:{CoalitionData sa ss sd | coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}
+           -> {backward (mapCoalitionElement sourceOwner arrow value) == Just value})
+      -> otherBackward:(CoalitionData ta ts td -> Maybe ({value:CoalitionData sa ss sd |
+           coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}))
+      -> (value:{CoalitionData sa ss sd | coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}
+           -> {otherBackward (mapCoalitionElement sourceOwner arrow value) == Just value})
+      -> target:CoalitionData ta ts td -> other:CoalitionData ta ts td
+      -> {result:Maybe (CoalitionData sa ss sd) | result == backward target} @-}
+observedRawLookup :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> ()
+  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
+  -> (CoalitionData sa ss sd -> ())
+  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
+  -> (CoalitionData sa ss sd -> ())
+  -> CoalitionData ta ts td -> CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd)
+observedRawLookup sourceOwner targetOwner arrow origin backward inverse _ _ target _ =
+  stableCoalitionRawPreimage
+    (stableAtlasTransversal sourceOwner targetOwner arrow origin backward inverse) target
 """
 
 
@@ -2203,67 +2233,14 @@ STABLE_OWNERS_PUBLIC_GUARDS = {
         "observedObjects", "transposalWitnessElementValid witness source", "True"),
     "stable object agreement retains the mapped object": stable_owners_guard(
         "observedObjects", "== mapAtlasHomObject", "/= mapAtlasHomObject"),
-}
-
-
-STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module StableRawConstructionPublicGuard where
-import Atlas (Atlas, AtlasObject, atlasPageElements)
-import AtlasTransversal (AtlasTransversal)
-import Coalition.Element
-  (CoalitionData, coalitionElementValid, coalitionElementSource, mapCoalitionElement)
-import PageElements (originPageElement)
-import StableAtlasTransversal
-
-{-@ observedRawLookup :: sourceOwner:Atlas sa ss sd so sf
-      -> targetOwner:Atlas ta ts td to tf
-      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
-           StableTransversalOwners sourceOwner targetOwner arrow}
-      -> {proof:() | stableOriginPreserved sourceOwner targetOwner arrow}
-      -> backward:(CoalitionData ta ts td -> Maybe ({value:CoalitionData sa ss sd |
-           coalitionElementValid sourceOwner value
-           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}))
-      -> (value:{CoalitionData sa ss sd | coalitionElementValid sourceOwner value
-           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}
-           -> {backward (mapCoalitionElement sourceOwner arrow value) == Just value})
-      -> otherBackward:(CoalitionData ta ts td -> Maybe ({value:CoalitionData sa ss sd |
-           coalitionElementValid sourceOwner value
-           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}))
-      -> (value:{CoalitionData sa ss sd | coalitionElementValid sourceOwner value
-           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}
-           -> {otherBackward (mapCoalitionElement sourceOwner arrow value) == Just value})
-      -> target:CoalitionData ta ts td -> other:CoalitionData ta ts td
-      -> {result:Maybe (CoalitionData sa ss sd) | result == backward target} @-}
-observedRawLookup :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
-  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> ()
-  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
-  -> (CoalitionData sa ss sd -> ())
-  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
-  -> (CoalitionData sa ss sd -> ())
-  -> CoalitionData ta ts td -> CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd)
-observedRawLookup sourceOwner targetOwner arrow origin backward inverse _ _ target _ =
-  stableCoalitionRawPreimage
-    (stableAtlasTransversal sourceOwner targetOwner arrow origin backward inverse) target
-"""
-
-STABLE_RAW_CONSTRUCTION_PUBLIC_GUARDS = {
-    'stable raw construction retains the complete original lookup': public_observation_guard(
-        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
-        'result == backward target', 'result /= backward target'),
-    'stable raw construction uses the actual raw target': public_observation_guard(
-        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
-        'result == backward target', 'result == backward other'),
-    'stable raw construction retains the chosen callback among valid inverses': public_observation_guard(
-        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
-        'result == backward target', 'result == otherBackward target'),
-    'stable raw construction cannot discard arbitrary successful lookups': public_observation_guard(
-        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
-        'result == backward target', 'result == Nothing'),
+    "stable raw construction retains the complete original lookup": stable_owners_guard(
+        "observedRawLookup", "result == backward target", "result /= backward target"),
+    "stable raw construction uses the actual raw target": stable_owners_guard(
+        "observedRawLookup", "result == backward target", "result == backward other"),
+    "stable raw construction retains the chosen callback among valid inverses": stable_owners_guard(
+        "observedRawLookup", "result == backward target", "result == otherBackward target"),
+    "stable raw construction cannot discard arbitrary successful lookups": stable_owners_guard(
+        "observedRawLookup", "result == backward target", "result == Nothing"),
 }
 
 
@@ -7812,21 +7789,88 @@ proofGuard targetAtlas targetOccurrence forward =
 }
 
 COALITION_ELEMENT_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/Coalitions/Coalition/Element/Data.hs"
-COALITION_PUBLIC_SOURCE = """
+COALITION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module PublicCoalitionGuard where
 import Coalition.Element
-import Atlas (Atlas, atlasPageElements)
+import Atlas (Atlas, atlasPageElements, atlasAcceptsDatum)
+import AtlasExtent (cellTraceValid)
 import AtlasCoveredPageElement
   ( CoveredPageElement, coveredPageElementValid, coverageWitnessOriginRank
-  , atlasCoveredPageElementWitness )
-import PageElements (originPageElement)
+  , atlasCoveredPageElementWitness, CoverageWitness, coverageWitnessCovers )
+import PageElements (PageElement, pageElementDomain, originPageElement)
+import PageElements.Structure (SomePageElement (..))
+import PageElements.Ownership (OwnedPageElement, ownedPageElement, ownedPageElementDomain)
 {-@ predicate PublicCoalitionValid A E = coalitionElementValid A E
       && coalitionElementSource E == originPageElement (atlasPageElements A) @-}
+
+{-@ observedOwnedCoalition :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && cellTraceValid owner (ownedPageElement source)
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}
+      -> {result:CoalitionData a s d |
+           coalitionElementValid owner result
+           && coalitionElementSource result == SomePageElement (ownedPageElement source)
+           && coalitionElementRank result == coverageWitnessOriginRank witness
+           && viewCoalitionElement result == CoalitionView (ownedPageElement source) datum} @-}
+observedOwnedCoalition :: Atlas a s d o f -> OwnedPageElement s object -> d object
+  -> CoverageWitness a s d -> CoalitionData a s d
+observedOwnedCoalition owner source datum witness =
+  coalitionElementView owner source datum witness `seq`
+  coalitionElementViewSource (coalitionElement owner source datum witness) `seq`
+  coalitionElement owner source datum witness
+
+{-@ observedOwnedElimination :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && cellTraceValid owner (ownedPageElement source)
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}
+      -> useElement:(forall other. PageElement s other -> d other -> result)
+      -> {withCoalitionElement (coalitionElement owner source datum witness) useElement
+           == useElement (ownedPageElement source) datum} @-}
+observedOwnedElimination :: Atlas a s d o f -> OwnedPageElement s object -> d object
+  -> CoverageWitness a s d -> (forall other. PageElement s other -> d other -> result) -> ()
+observedOwnedElimination = coalitionElementEliminate
+
+{-@ observedOwnedIndependent :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && cellTraceValid owner (ownedPageElement source)
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> first:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum first}
+      -> second:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum second}
+      -> {coalitionElement owner source datum first == coalitionElement owner source datum second} @-}
+observedOwnedIndependent :: Atlas a s d o f -> OwnedPageElement s object -> d object
+  -> CoverageWitness a s d -> CoverageWitness a s d -> ()
+observedOwnedIndependent = coalitionElementWitnessIndependent
+
+{-@ observedCertifiedCoalitionView :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | coalitionElementValid owner element
+           && coalitionElementSource element == originPageElement (atlasPageElements owner)}
+      -> {result:CoalitionView s d | result == viewCoalitionElement element} @-}
+observedCertifiedCoalitionView :: Atlas a s d o f -> CoalitionData a s d -> CoalitionView s d
+observedCertifiedCoalitionView owner element =
+  withCoalitionElementOf owner element (\source datum _ -> CoalitionView source datum)
+
+{-@ observedCertifiedCoalitionRank :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | coalitionElementValid owner element
+           && coalitionElementSource element == originPageElement (atlasPageElements owner)}
+      -> {result:Bool | result} @-}
+observedCertifiedCoalitionRank :: Atlas a s d o f -> CoalitionData a s d -> Bool
+observedCertifiedCoalitionRank owner element =
+  withCoalitionElementOf owner element
+    (\_ _ witness -> coverageWitnessOriginRank witness == coalitionElementRank element)
 
 {-@ observedRank :: owner:Atlas a s d o f
       -> left:{CoalitionData a s d | PublicCoalitionValid owner left}
@@ -7848,7 +7892,46 @@ observedViewSource :: CoalitionData a s d -> ()
 observedViewSource = coalitionElementViewSource
 """
 
-COALITION_CANONICAL_GUARDS = {
+COALITION_PUBLIC_GUARDS = {
+    "owned coalition factory requires the actual page domain": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)\n           && ", ""),
+    "owned coalition factory requires the actual origin": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "&& SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)", ""),
+    "owned coalition factory establishes canonical cache validity": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "coalitionElementValid owner result", "not (coalitionElementValid owner result)",
+        delegate_postcondition=True),
+    "owned coalition factory requires coverage of the actual datum": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}",
+        "witness:CoverageWitness a s d"),
+    "owned coalition factory retains the original occurrence": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "coalitionElementSource result == SomePageElement", "coalitionElementSource result /= SomePageElement",
+        delegate_postcondition=True),
+    "owned coalition factory retains the original dependent payload": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "viewCoalitionElement result == CoalitionView", "viewCoalitionElement result /= CoalitionView",
+        delegate_postcondition=True),
+    "owned coalition factory retains the original witness rank": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "coalitionElementRank result == coverageWitnessOriginRank", "coalitionElementRank result /= coverageWitnessOriginRank",
+        delegate_postcondition=True),
+    "owned coalition factory elimination retains the complete payload": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedElimination",
+        "== useElement (ownedPageElement source) datum", "/= useElement (ownedPageElement source) datum"),
+    "owned coalition factory is independent of a valid coverage choice": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedIndependent",
+        "== coalitionElement owner source datum second", "/= coalitionElement owner source datum second"),
+    "owned coalition certified elimination retains the original view": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedCertifiedCoalitionView",
+        "result == viewCoalitionElement element", "result /= viewCoalitionElement element",
+        delegate_postcondition=True),
+    "owned coalition certified elimination retains the witness rank": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedCertifiedCoalitionRank",
+        "{result:Bool | result}", "{result:Bool | not result}", delegate_postcondition=True),
     "coalition canonicalization rank equality requires equal ranks": public_observation_guard(
         COALITION_PUBLIC_SOURCE, "observedRank",
         "coalitionElementRank right == coalitionElementRank left", "True"),
@@ -8822,40 +8905,6 @@ MAPPED_COALITION_IMAGE_PUBLIC_GUARDS = {
         'mapCoalitionElement sourceOwner transversal source == expected', 'mapCoalitionElement sourceOwner transversal source /= expected'),
 }
 
-COALITION_IMAGE_OWNERS_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module CoalitionImageOwnersPublicGuard where
-import Atlas (Atlas, atlasOwner)
-import AtlasCoveredPageElement (CoveredPageElement, coveredPageElementValid)
-import Coalition.Element.Data (coalitionFromCovered)
-import Coalition.Element.Image (coalitionFromCoveredOwners)
-
-{-@ observedOwners :: first:Atlas a s d o f
-      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
-      -> covered:{CoveredPageElement a s d | coveredPageElementValid first covered}
-      -> {coveredPageElementValid second covered
-           && coalitionFromCovered first covered == coalitionFromCovered second covered} @-}
-observedOwners :: Atlas a s d o f -> Atlas a s d o2 f2 -> CoveredPageElement a s d -> ()
-observedOwners = coalitionFromCoveredOwners
-"""
-
-COALITION_IMAGE_OWNERS_PUBLIC_GUARDS = {
-    'coalition image owners require complete owner equality': public_observation_guard(
-        COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, 'observedOwners',
-        'atlasOwner second == atlasOwner first', 'True'),
-    'coalition image owners require valid covered input': public_observation_guard(
-        COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, 'observedOwners',
-        'coveredPageElementValid first covered', 'True'),
-    'coalition image owners retain the whole canonical result': public_observation_guard(
-        COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, 'observedOwners',
-        'coalitionFromCovered first covered == coalitionFromCovered second covered',
-        'coalitionFromCovered first covered /= coalitionFromCovered second covered'),
-}
-
 MATERIALIZED_APPLICATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -8917,6 +8966,14 @@ import Coalition.Element
 import PageElements (originPageElement)
 {-@ predicate PublicCoalitionValid A E = coalitionElementValid A E
       && coalitionElementSource E == originPageElement (atlasPageElements A) @-}
+
+{-@ observedOwners :: first:Atlas a s d o f
+      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
+      -> covered:{CoveredPageElement a s d | coveredPageElementValid first covered}
+      -> {coveredPageElementValid second covered
+           && coalitionFromCovered first covered == coalitionFromCovered second covered} @-}
+observedOwners :: Atlas a s d o f -> Atlas a s d o2 f2 -> CoveredPageElement a s d -> ()
+observedOwners = coalitionFromCoveredOwners
 
 {-@ observedCovered :: owner:Atlas a s d o f
       -> element:{CoalitionData a s d | PublicCoalitionValid owner element}
@@ -9106,6 +9163,16 @@ observedReconstruction = coalitionFromCoveredImage
 """
 
 COALITION_COMPLETE_IMAGE_PUBLIC_GUARDS = {
+    'coalition image owners require complete owner equality': public_observation_guard(
+        COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedOwners',
+        'atlasOwner second == atlasOwner first', 'True'),
+    'coalition image owners require valid covered input': public_observation_guard(
+        COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedOwners',
+        'coveredPageElementValid first covered', 'True'),
+    'coalition image owners retain the whole canonical result': public_observation_guard(
+        COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedOwners',
+        'coalitionFromCovered first covered == coalitionFromCovered second covered',
+        'coalitionFromCovered first covered /= coalitionFromCovered second covered'),
     'coalition complete image requires source validity': public_observation_guard(
         COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCovered',
         'PublicCoalitionValid owner element', 'coalitionElementSource element == originPageElement (atlasPageElements owner)'),
@@ -9441,133 +9508,98 @@ proofGuard = observedCoalitionTarget
 """,
 }
 
-COALITION_OWNED_FACTORY_PUBLIC_SOURCE = r"""
+# Rebuilding private storage needs access to the hidden constructor.
+COALITION_ELEMENT_GUARDS = {
+    "canonical coalition reconstruction preserves the stored carrier": """
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | CoalitionValid owner element}
+      -> {result:CoalitionData a s d | result /= element} @-}
+proofGuard :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d
+proofGuard owner element =
+  withCoalitionElementOf owner element (\\source datum witness ->
+    Internal.coalitionElement source (chartCellData owner source datum witness ())
+      (coverageWitnessOriginRank witness))
+""",
+}
+
+COALITION_ELEMENT_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
-module CoalitionOwnedFactoryPublicGuard where
+module CoalitionElementPublicGuard where
 import Atlas (Atlas, atlasPageElements, atlasAcceptsDatum)
 import AtlasExtent (cellTraceValid)
-import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers, coverageWitnessOriginRank)
+import AtlasCoveredPageElement
+  ( CoverageWitness, coverageWitnessCovers, coverageWitnessOriginRank, atlasOriginImageRank )
 import Coalition.Element
+import Dominion (rank, unrank)
+import Numeric.Natural (Natural)
 import PageElements (PageElement, pageElementDomain, originPageElement)
 import PageElements.Structure (SomePageElement (..))
 import PageElements.Ownership (OwnedPageElement, ownedPageElement, ownedPageElementDomain)
 
-{-@ observedOwnedCoalition :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
-           && cellTraceValid owner (ownedPageElement source)
-           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
-      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
-      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}
-      -> {result:CoalitionData a s d |
-           coalitionElementValid owner result
-           && coalitionElementSource result == SomePageElement (ownedPageElement source)
-           && coalitionElementRank result == coverageWitnessOriginRank witness
-           && viewCoalitionElement result == CoalitionView (ownedPageElement source) datum} @-}
-observedOwnedCoalition :: Atlas a s d o f -> OwnedPageElement s object -> d object
-  -> CoverageWitness a s d -> CoalitionData a s d
-observedOwnedCoalition owner source datum witness =
-  coalitionElementView owner source datum witness `seq`
-  coalitionElementViewSource (coalitionElement owner source datum witness) `seq`
-  coalitionElement owner source datum witness
+{-@ predicate AdmittedCoalition A E = coalitionElementValid A E
+      && coalitionElementSource E == originPageElement (atlasPageElements A) @-}
 
-{-@ observedOwnedElimination :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
-           && cellTraceValid owner (ownedPageElement source)
-           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
-      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
-      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}
-      -> useElement:(forall other. PageElement s other -> d other -> result)
-      -> {withCoalitionElement (coalitionElement owner source datum witness) useElement
-           == useElement (ownedPageElement source) datum} @-}
-observedOwnedElimination :: Atlas a s d o f -> OwnedPageElement s object -> d object
-  -> CoverageWitness a s d -> (forall other. PageElement s other -> d other -> result) -> ()
-observedOwnedElimination = coalitionElementEliminate
+{-@ observedDatum :: owner:Atlas a s d o f
+      -> target:{PageElement s object | cellTraceValid owner target}
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element
+           && coalitionElementReaches element target}
+      -> {datum:d object | atlasAcceptsDatum owner target datum
+           && atlasOriginImageRank owner target datum == coalitionElementRank element} @-}
+observedDatum :: Atlas a s d o f -> PageElement s object -> CoalitionData a s d -> d object
+observedDatum = coalitionElementAt
 
-{-@ observedOwnedIndependent :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
-           && cellTraceValid owner (ownedPageElement source)
-           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
-      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
-      -> first:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum first}
-      -> second:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum second}
-      -> {coalitionElement owner source datum first == coalitionElement owner source datum second} @-}
-observedOwnedIndependent :: Atlas a s d o f -> OwnedPageElement s object -> d object
-  -> CoverageWitness a s d -> CoverageWitness a s d -> ()
-observedOwnedIndependent = coalitionElementWitnessIndependent
+{-@ observedCoverage :: owner:Atlas a s d o f
+      -> target:{PageElement s object | cellTraceValid owner target}
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element
+           && coalitionElementReaches element target}
+      -> {witness:CoverageWitness a s d |
+           coverageWitnessCovers owner target (coalitionElementAt owner target element) witness
+           && coverageWitnessOriginRank witness == coalitionElementRank element} @-}
+observedCoverage :: Atlas a s d o f -> PageElement s object -> CoalitionData a s d -> CoverageWitness a s d
+observedCoverage = coalitionElementCoverageAt
 
-{-@ observedCertifiedCoalitionView :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | coalitionElementValid owner element
-           && coalitionElementSource element == originPageElement (atlasPageElements owner)}
-      -> {result:CoalitionView s d | result == viewCoalitionElement element} @-}
-observedCertifiedCoalitionView :: Atlas a s d o f -> CoalitionData a s d -> CoalitionView s d
-observedCertifiedCoalitionView owner element =
-  withCoalitionElementOf owner element (\source datum _ -> CoalitionView source datum)
+{-@ observedLookup :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element}
+      -> {result:Maybe (CoalitionData a s d) | result == Just element} @-}
+observedLookup :: Atlas a s d o f -> CoalitionData a s d -> Maybe (CoalitionData a s d)
+observedLookup owner element = coalitionRankRoundTrip owner element `seq`
+  unrank (coalition owner) (rank (coalition owner) element)
 
-{-@ observedCertifiedCoalitionRank :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | coalitionElementValid owner element
-           && coalitionElementSource element == originPageElement (atlasPageElements owner)}
-      -> {result:Bool | result} @-}
-observedCertifiedCoalitionRank :: Atlas a s d o f -> CoalitionData a s d -> Bool
-observedCertifiedCoalitionRank owner element =
-  withCoalitionElementOf owner element
-    (\_ _ witness -> coverageWitnessOriginRank witness == coalitionElementRank element)
+{-@ observedDecode :: owner:Atlas a s d o f -> Natural
+      -> Maybe ({element:CoalitionData a s d | AdmittedCoalition owner element}) @-}
+observedDecode :: Atlas a s d o f -> Natural -> Maybe (CoalitionData a s d)
+observedDecode = coalitionUnrank
 
+{-@ observedView :: owner:Atlas a s d o f
+      -> left:{CoalitionData a s d | AdmittedCoalition owner left}
+      -> right:{CoalitionData a s d | AdmittedCoalition owner right
+           && viewCoalitionElement right == viewCoalitionElement left}
+      -> {left == right} @-}
+observedView :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d -> ()
+observedView = coalitionElementExtensionality
+
+{-@ observedOrigin :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element}
+      -> {source:SomePageElement s | source == originPageElement (atlasPageElements owner)} @-}
+observedOrigin :: Atlas a s d o f -> CoalitionData a s d -> SomePageElement s
+observedOrigin owner element =
+  withCoalitionElementOf owner element (\source _ _ -> SomePageElement source)
 """
 
-COALITION_OWNED_FACTORY_PUBLIC_GUARDS = {
-    "owned coalition factory requires the actual page domain": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)\n           && ", ""),
-    "owned coalition factory requires the actual origin": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "&& SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)", ""),
-    "owned coalition factory establishes canonical cache validity": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "coalitionElementValid owner result", "not (coalitionElementValid owner result)",
-        delegate_postcondition=True),
-    "owned coalition factory requires coverage of the actual datum": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}",
-        "witness:CoverageWitness a s d"),
-    "owned coalition factory retains the original occurrence": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "coalitionElementSource result == SomePageElement", "coalitionElementSource result /= SomePageElement",
-        delegate_postcondition=True),
-    "owned coalition factory retains the original dependent payload": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "viewCoalitionElement result == CoalitionView", "viewCoalitionElement result /= CoalitionView",
-        delegate_postcondition=True),
-    "owned coalition factory retains the original witness rank": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "coalitionElementRank result == coverageWitnessOriginRank", "coalitionElementRank result /= coverageWitnessOriginRank",
-        delegate_postcondition=True),
-    "owned coalition factory elimination retains the complete payload": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedElimination",
-        "== useElement (ownedPageElement source) datum", "/= useElement (ownedPageElement source) datum"),
-    "owned coalition factory is independent of a valid coverage choice": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedIndependent",
-        "== coalitionElement owner source datum second", "/= coalitionElement owner source datum second"),
-    "owned coalition certified elimination retains the original view": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedCertifiedCoalitionView",
-        "result == viewCoalitionElement element", "result /= viewCoalitionElement element",
-        delegate_postcondition=True),
-    "owned coalition certified elimination retains the witness rank": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedCertifiedCoalitionRank",
-        "{result:Bool | result}", "{result:Bool | not result}", delegate_postcondition=True),
-}
-
-COALITION_ELEMENT_GUARDS = {
+COALITION_ELEMENT_PUBLIC_GUARDS = {
+    "coalition transport returns an accepted datum": public_observation_guard(
+        COALITION_ELEMENT_PUBLIC_SOURCE, "observedDatum",
+        "atlasAcceptsDatum owner target datum", "not (atlasAcceptsDatum owner target datum)"),
+    "coalition transport returns the stored witness rank": public_observation_guard(
+        COALITION_ELEMENT_PUBLIC_SOURCE, "observedCoverage",
+        "coverageWitnessOriginRank witness ==", "coverageWitnessOriginRank witness /="),
     "coalition transport requires an owning target": """
 {-@ proofGuard :: owner:Atlas a s d o f -> target:PageElement s object
-      -> element:{CoalitionData a s d | CoalitionValid owner element
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element
            && coalitionElementReaches element target} -> d object @-}
 proofGuard :: Atlas a s d o f -> PageElement s object -> CoalitionData a s d -> d object
 proofGuard = coalitionElementAt
@@ -9575,14 +9607,14 @@ proofGuard = coalitionElementAt
     "coalition transport requires an actual arrow": """
 {-@ proofGuard :: owner:Atlas a s d o f
       -> target:{PageElement s object | cellTraceValid owner target}
-      -> {element:CoalitionData a s d | CoalitionValid owner element} -> d object @-}
+      -> {element:CoalitionData a s d | AdmittedCoalition owner element} -> d object @-}
 proofGuard :: Atlas a s d o f -> PageElement s object -> CoalitionData a s d -> d object
 proofGuard = coalitionElementAt
 """,
     "coalition transport preserves the stored origin rank": """
 {-@ proofGuard :: owner:Atlas a s d o f
       -> target:{PageElement s object | cellTraceValid owner target}
-      -> element:{CoalitionData a s d | CoalitionValid owner element
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element
            && coalitionElementReaches element target}
       -> {datum:d object | atlasOriginImageRank owner target datum /= coalitionElementRank element} @-}
 proofGuard :: Atlas a s d o f -> PageElement s object -> CoalitionData a s d -> d object
@@ -9591,7 +9623,7 @@ proofGuard = coalitionElementAt
     "coalition transport retains coverage of its exact datum": """
 {-@ proofGuard :: owner:Atlas a s d o f
       -> target:{PageElement s object | cellTraceValid owner target}
-      -> element:{CoalitionData a s d | CoalitionValid owner element
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element
            && coalitionElementReaches element target}
       -> {witness:CoverageWitness a s d |
            not (coverageWitnessCovers owner target (coalitionElementAt owner target element) witness)} @-}
@@ -9611,7 +9643,7 @@ proofGuard owner = rank (coalition owner)
 """,
     "coalition dominion recovers the exact stored record": """
 {-@ proofGuard :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | CoalitionValid owner element}
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element}
       -> {result:Maybe (CoalitionData a s d) | result /= Just element} @-}
 proofGuard :: Atlas a s d o f -> CoalitionData a s d -> Maybe (CoalitionData a s d)
 proofGuard owner element = coalitionRankRoundTrip owner element `seq`
@@ -9638,8 +9670,8 @@ proofGuard = coalitionUnrank
 """,
     "coalition extensionality requires equal dependent views": """
 {-@ proofGuard :: owner:Atlas a s d o f
-      -> left:{CoalitionData a s d | CoalitionValid owner left}
-      -> right:{CoalitionData a s d | CoalitionValid owner right}
+      -> left:{CoalitionData a s d | AdmittedCoalition owner left}
+      -> right:{CoalitionData a s d | AdmittedCoalition owner right}
       -> {left == right} @-}
 proofGuard :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d -> ()
 proofGuard = coalitionElementExtensionality
@@ -9656,16 +9688,6 @@ proofGuard = coalitionElementExtensionality
 proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> d object -> CoverageWitness a s d -> ()
 proofGuard = coalitionElementView
 """,
-    "canonical coalition reconstruction preserves the stored carrier": """
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | CoalitionValid owner element}
-      -> {result:CoalitionData a s d | result /= element} @-}
-proofGuard :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d
-proofGuard owner element =
-  withCoalitionElementOf owner element (\\source datum witness ->
-    Internal.coalitionElement source (chartCellData owner source datum witness ())
-      (coverageWitnessOriginRank witness))
-""",
     "canonical coalition construction is independent of its witness": """
 {-@ proofGuard :: owner:Atlas a s d o f
       -> source:{OwnedPageElement s object |
@@ -9681,13 +9703,14 @@ proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> d object
 proofGuard = coalitionElementWitnessIndependent
 """,
     "certified coalition elimination requires its owning validity": """
+{-@ proofGuard :: Atlas a s d o f -> CoalitionData a s d -> Bool @-}
 proofGuard :: Atlas a s d o f -> CoalitionData a s d -> Bool
 proofGuard owner element =
   withCoalitionElementOf owner element (\\_ _ _ -> True)
 """,
     "certified coalition elimination retains the cached rank": """
 {-@ proofGuard :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | CoalitionValid owner element}
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element}
       -> {result:Bool | not result} @-}
 proofGuard :: Atlas a s d o f -> CoalitionData a s d -> Bool
 proofGuard owner element =
@@ -9696,7 +9719,7 @@ proofGuard owner element =
 """,
     "certified coalition elimination retains the canonical origin": """
 {-@ proofGuard :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | CoalitionValid owner element}
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element}
       -> {source:SomePageElement s | source /= originPageElement (atlasPageElements owner)} @-}
 proofGuard :: Atlas a s d o f -> CoalitionData a s d -> SomePageElement s
 proofGuard owner element =
@@ -11035,13 +11058,66 @@ TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module TransversalImageIndexPublicGuard where
-import Atlas (Atlas, atlasOwner)
+import Atlas
+  ( Atlas, AtlasObject, atlasOwner, atlasAcceptsDatum, AtlasWitness, atlasWitnessOwner
+  , AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData )
 import Atlas.Witness (AtlasObjectEquality)
 import AtlasCoveredPageElement
-  ( CoveredPageElement, CoveredPageElementIdentity, coveredPageElementIdentity, coveredPageElementValid )
+  ( CoveredPageElement, CoveredPageElementIdentity, coveredPageElementIdentity, coveredPageElementValid
+  , CoverageWitness, coverageWitnessCovers )
+import AtlasExtent (cellTraceValid)
 import AtlasTransposal (atlasTransposalSourceOwner)
-import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalTransposal)
+import OrderedAtlasTransposal
+  ( OrderedAtlasTransposal, orderedAtlasTransposalTransposal, mapOrderedAtlasTransposalData )
 import AtlasTransversal.Image
+import AtlasTransversal.Image.Evaluation (acceptedTransversalImage)
+import PageElements.Structure (PageElement)
+
+{-@ observedDatum :: actual:AtlasWitness origin
+      -> owner:{Atlas (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) so sf |
+           atlasOwner owner == atlasWitnessOwner actual}
+      -> arrow:{OrderedAtlasTransposal origin target |
+           TransposalOwnedBy actual (orderedAtlasTransposalTransposal arrow)}
+      -> source:{PageElement (AtlasObjectPaginationScope origin) object | cellTraceValid owner source}
+      -> datum:{AtlasObjectCellData origin object | atlasAcceptsDatum owner source datum}
+      -> witness:{CoverageWitness (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) |
+           coverageWitnessCovers owner source datum witness}
+      -> {result:TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target) |
+           result == acceptedTransversalImage owner source datum (mapOrderedAtlasTransposalData actual arrow source)} @-}
+observedDatum :: AtlasWitness origin
+  -> Atlas (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) so sf
+  -> OrderedAtlasTransposal origin target -> PageElement (AtlasObjectPaginationScope origin) object
+  -> AtlasObjectCellData origin object
+  -> CoverageWitness (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin)
+  -> TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+observedDatum actual owner arrow source datum witness =
+  transversalDatumImage actual owner arrow source datum witness
+
+{-@ observedOpened :: owner:Atlas sa ss sd so sf
+      -> arrow:{OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransposalCompatible (orderedAtlasTransposalTransposal arrow)
+           && (atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Nothing
+                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Just (atlasOwner owner))}
+      -> covered:{CoveredPageElement sa ss sd | coveredPageElementValid owner covered}
+      -> TransversalImage ts td @-}
+observedOpened :: Atlas sa ss sd so sf
+  -> OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> CoveredPageElement sa ss sd -> TransversalImage ts td
+observedOpened owner arrow covered = withTransversalImage owner arrow covered TransversalImage
+
+{-@ observedCoverage :: sourceEquality:AtlasObjectEquality source sa ss sd
+      -> targetEquality:AtlasObjectEquality target ta ts td
+      -> owner:Atlas sa ss sd so sf -> dest:Atlas ta ts td to tf
+      -> arrow:{OrderedAtlasTransposal source target | TransversalOwners owner dest arrow}
+      -> covered:{CoveredPageElement sa ss sd | coveredPageElementValid owner covered}
+      -> witness:CoverageWitness ta ts td
+      -> {result:Bool | result == transversalImageWitnessCovers dest
+           (transversalImageFor sourceEquality targetEquality owner arrow covered) witness} @-}
+observedCoverage :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> Atlas sa ss sd so sf -> Atlas ta ts td to tf -> OrderedAtlasTransposal source target
+  -> CoveredPageElement sa ss sd -> CoverageWitness ta ts td -> Bool
+observedCoverage sourceEquality targetEquality owner dest arrow covered witness =
+  transversalImageCoveredFor sourceEquality targetEquality owner dest arrow covered witness
 
 {-@ observedInput :: equality:AtlasObjectEquality object a s d -> owner:Atlas a s d o f
       -> covered:{CoveredPageElement a s d | coveredPageElementValid owner covered}
@@ -11077,7 +11153,65 @@ observedImage sourceEquality targetEquality owner arrow covered =
 observedSameImage :: TransversalImage s d -> TransversalImage s d -> TransversalImage s d
 observedSameImage first second = transversalImageIdentityAgrees first second `seq` second
 """
+
+# Coverage already establishes the trace and membership of the original
+# pair. Change one field at a time and test only the call's preconditions.
+TRANSVERSAL_IMAGE_SUBSTITUTION = r"""
+{-@ proofGuard :: actual:AtlasWitness origin
+      -> owner:{Atlas (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) so sf |
+           atlasOwner owner == atlasWitnessOwner actual}
+      -> arrow:{OrderedAtlasTransposal origin target |
+           TransposalOwnedBy actual (orderedAtlasTransposalTransposal arrow)}
+      -> source:{PageElement (AtlasObjectPaginationScope origin) object | cellTraceValid owner source}
+      -> datum:{AtlasObjectCellData origin object | atlasAcceptsDatum owner source datum}
+      -> otherSource:PageElement (AtlasObjectPaginationScope origin) object
+      -> otherDatum:AtlasObjectCellData origin object
+      -> witness:{CoverageWitness (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) |
+           coverageWitnessCovers owner source datum witness}
+      -> TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target) @-}
+proofGuard :: AtlasWitness origin
+  -> Atlas (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) so sf
+  -> OrderedAtlasTransposal origin target -> PageElement (AtlasObjectPaginationScope origin) object
+  -> AtlasObjectCellData origin object -> PageElement (AtlasObjectPaginationScope origin) object
+  -> AtlasObjectCellData origin object
+  -> CoverageWitness (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin)
+  -> TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+proofGuard actual owner arrow source datum otherSource otherDatum witness =
+  transversalDatumImage actual owner arrow source datum witness
+"""
+
 TRANSVERSAL_IMAGE_INDEX_PUBLIC_GUARDS = {
+    "transversal image index datum requires the actual source witness": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedDatum", "atlasOwner owner == atlasWitnessOwner actual", "True"),
+    "transversal image index datum requires the ordered owner": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedDatum",
+        "TransposalOwnedBy actual (orderedAtlasTransposalTransposal arrow)", "True"),
+    "transversal image index datum cannot substitute the occurrence": TRANSVERSAL_IMAGE_SUBSTITUTION.replace(
+        "arrow source datum witness", "arrow otherSource datum witness"),
+    "transversal image index datum cannot substitute the value": TRANSVERSAL_IMAGE_SUBSTITUTION.replace(
+        "arrow source datum witness", "arrow source otherDatum witness"),
+    "transversal image index datum requires the original coverage": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedDatum",
+        "coverageWitnessCovers owner source datum witness", "True"),
+    "transversal image index datum uses the ordered insertion": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedDatum",
+        "result == acceptedTransversalImage", "result /= acceptedTransversalImage"),
+    "transversal image index opening requires compatible owners": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedOpened",
+        "TransposalCompatible (orderedAtlasTransposalTransposal arrow)", "True"),
+    "transversal image index opening requires the ordered owner": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedOpened",
+        "(atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Nothing\n"
+        "                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Just (atlasOwner owner))", "True"),
+    "transversal image index opening requires valid coverage": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedOpened", "coveredPageElementValid owner covered", "True"),
+    "transversal image index coverage requires both owners": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedCoverage", "TransversalOwners owner dest arrow", "True"),
+    "transversal image index coverage requires the original input": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedCoverage", "coveredPageElementValid owner covered", "True"),
+    "transversal image index coverage checks the complete image": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedCoverage",
+        "result == transversalImageWitnessCovers", "result /= transversalImageWitnessCovers"),
     "transversal image index retains the complete source payload": public_observation_guard(
         TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedInput",
         "result == coveredPageElementIdentity covered", "result /= coveredPageElementIdentity covered"),
@@ -12293,19 +12427,123 @@ IDENTITY_PAYLOAD_PUBLIC_GUARDS = {
 }
 
 
-COMPOSITE_PAYLOAD_PUBLIC_SOURCE = r"""
+IMAGE_EVALUATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module ImageEvaluationPublicGuard where
+import Atlas (Atlas, atlasOwner, atlasAcceptsDatum)
+import Atlas.Morphism
+import Atlas.Morphism.Data
+  ( AtlasMorphismImage, materializedImageSource, materializedImageSourceOwner
+  , ownedMorphismImage, mapAtlasMorphismActionData )
+import Atlas.Witness (atlasOwnersMembershipAgrees)
+import AtlasTransversal.Image.Evaluation
+import AtlasTransversal.Image.Payload (TransversalImage (..))
+import DomanialInsertion.Core (applyInsertion)
+import PageElements.Structure (PageElement)
+
+{-@ observedPacket :: owner:Atlas sa ss sd so sf
+      -> source:PageElement ss object
+      -> datum:{sd object | atlasAcceptsDatum owner source datum}
+      -> packet:{OwnedAtlasInsertion sa ss sd so2 sf2 ta ts td to tf object target |
+           ownedInsertionSource packet == source
+           && atlasOwner (ownedInsertionSourceOwner packet) == atlasOwner owner}
+      -> TransversalImage ts td @-}
+observedPacket :: Atlas sa ss sd so sf -> PageElement ss object -> sd object
+  -> OwnedAtlasInsertion sa ss sd so2 sf2 ta ts td to tf object target -> TransversalImage ts td
+observedPacket = acceptedTransversalPayload
+
+{-@ observedImage :: owner:Atlas sa ss sd so sf
+      -> source:PageElement ss object
+      -> datum:{sd object | atlasAcceptsDatum owner source datum}
+      -> image:{AtlasMorphismImage sa ta ss ts sd td object |
+           materializedImageSource image == source && materializedImageSourceOwner image == atlasOwner owner}
+      -> TransversalImage ts td @-}
+observedImage :: Atlas sa ss sd so sf -> PageElement ss object -> sd object
+  -> AtlasMorphismImage sa ta ss ts sd td object -> TransversalImage ts td
+observedImage = acceptedTransversalImage
+
+{-@ observedInsertion :: owner:Atlas sa ss sd so sf
+      -> source:PageElement ss object
+      -> datum:{sd object | atlasAcceptsDatum owner source datum}
+      -> packet:{OwnedAtlasInsertion sa ss sd so2 sf2 ta ts td to tf object target |
+           ownedInsertionSource packet == source
+           && atlasOwner (ownedInsertionSourceOwner packet) == atlasOwner owner}
+      -> {image:TransversalImage ts td |
+           image == acceptedTransversalPayload owner source datum packet
+           && image == TransversalImage (ownedInsertionTarget packet)
+             (applyInsertion (ownedInsertionMapping packet) datum)} @-}
+observedInsertion :: Atlas sa ss sd so sf -> PageElement ss object -> sd object
+  -> OwnedAtlasInsertion sa ss sd so2 sf2 ta ts td to tf object target -> TransversalImage ts td
+observedInsertion owner source datum packet =
+  atlasOwnersMembershipAgrees owner (ownedInsertionSourceOwner packet) source `seq`
+  applyOwnedInsertion packet datum `seq`
+  acceptedTransversalPayload owner source datum packet `seq`
+  acceptedTransversalImage owner source datum (ownedMorphismImage packet)
+
+{-@ observedAction :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
+      -> datum:{sd object | atlasAcceptsDatum (atlasMorphismSource action) source datum}
+      -> {image:TransversalImage ts td |
+           image == acceptedTransversalImage (atlasMorphismSource action) source datum
+             (mapAtlasMorphismActionData action source)} @-}
+observedAction :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> PageElement ss object -> sd object -> TransversalImage ts td
+observedAction action source datum = actionTransversalImage action source datum
+"""
+
+IMAGE_EVALUATION_PUBLIC_GUARDS = {
+    "image evaluation applies the stored insertion at the original target": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedInsertion", "image == TransversalImage", "image /= TransversalImage"),
+    "image evaluation packet requires its original occurrence": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedPacket", "ownedInsertionSource packet == source", "True"),
+    "image evaluation packet requires source membership": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedPacket", "atlasAcceptsDatum owner source datum", "True"),
+    "image evaluation packet requires the original owner": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedPacket",
+        "atlasOwner (ownedInsertionSourceOwner packet) == atlasOwner owner", "True"),
+    "image evaluation opens the complete hidden packet": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedInsertion",
+        "image == acceptedTransversalPayload", "image /= acceptedTransversalPayload"),
+    "image evaluation opening requires the original occurrence": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedImage", "materializedImageSource image == source", "True"),
+    "image evaluation opening requires source membership": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedImage", "atlasAcceptsDatum owner source datum", "True"),
+    "image evaluation opening requires the original owner": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedImage",
+        "materializedImageSourceOwner image == atlasOwner owner", "True"),
+    "image evaluation action uses its actual component packet": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedAction",
+        "image == acceptedTransversalImage", "image /= acceptedTransversalImage"),
+    "image evaluation action requires a valid source": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedAction", "MorphismCellValid (atlasMorphismSource action) source", "True"),
+    "image evaluation action requires accepted data": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedAction",
+        "atlasAcceptsDatum (atlasMorphismSource action) source datum", "True"),
+}
+
+ACTION_IMAGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
-module CompositePayloadPublicGuard where
+module ActionImagePublicGuard where
 import Atlas (atlasAcceptsDatum, normalizeAtlasElement)
 import Atlas.Witness (atlasOwner)
 import Atlas.Morphism
-import AtlasTransversal.Image.Payload (TransversalImage (..))
-import AtlasTransversal.Image.Action (compositeTransversalPayload)
+import AtlasTransversal.Image.Payload (TransversalImage (..), normalizeTransversalImage)
+import AtlasTransversal.Image.Evaluation (actionTransversalImage)
+import AtlasTransversal.Image.Action (actionTransversalImageAgrees, compositeTransversalPayload)
+import AtlasTransversal.Image.Normalization
+  ( normalizedActionPayload, normalizedCompositePayload
+  , actionTransversalImageNormalizedInput, compositeActionTransversalImage )
 import DomanialInsertion.Core (applyInsertion)
 import PageElements.Structure (PageElement)
 
@@ -12333,49 +12571,6 @@ observedCompositePayload
   -> PageElement ss object -> sd object
   -> (forall cell. PageElement ts cell -> td cell -> TransversalImage ts td) -> ()
 observedCompositePayload = compositeTransversalPayload
-"""
-
-COMPOSITE_PAYLOAD_PUBLIC_GUARDS = {
-    "composite payload requires the actual middle owner": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
-    "composite payload requires a valid source occurrence": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "MorphismCellValid (atlasMorphismSource first) source", "True"),
-    "composite payload requires accepted source data": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "atlasAcceptsDatum (atlasMorphismSource first) source datum", "True"),
-    "composite payload requires the exact dependent observer": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "image == TransversalImage occurrence value", "True"),
-    "composite payload retains the full sequential image": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "== TransversalImage\n", "/= TransversalImage\n"),
-    "composite payload retains intermediate normalization": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "(normalizeAtlasElement (atlasMorphismSource second)\n                 (normalizeAtlasElement (atlasMorphismTarget first) (mapAtlasMorphismActionObject first source)))",
-        "(mapAtlasMorphismActionObject first source)"),
-    "composite payload cannot prove False": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "-> {TransversalImage (compositeActionObject", "-> {False && TransversalImage (compositeActionObject"),
-}
-
-
-NORMALIZED_PAYLOAD_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-{-# LANGUAGE RankNTypes #-}
-{-# LANGUAGE TypeFamilies #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--higherorder" @-}
-module NormalizedPayloadPublicGuard where
-import Atlas (atlasAcceptsDatum, normalizeAtlasElement)
-import Atlas.Witness (atlasOwner)
-import Atlas.Morphism
-import AtlasTransversal.Image.Payload (TransversalImage (..), normalizeTransversalImage)
-import AtlasTransversal.Image.Normalization (normalizedActionPayload, normalizedCompositePayload)
-import DomanialInsertion.Core (applyInsertion)
-import PageElements.Structure (PageElement)
 
 {-@ observedNormalizedPayload :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
@@ -12411,54 +12606,6 @@ observedNormalizedCompositePayload
   -> PageElement ss object -> sd object
   -> (forall cell. PageElement ts cell -> td cell -> TransversalImage ts td) -> ()
 observedNormalizedCompositePayload = normalizedCompositePayload
-"""
-
-NORMALIZED_PAYLOAD_PUBLIC_GUARDS = {
-    "normalized action payload requires a valid source occurrence": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedPayload",
-        "MorphismCellValid (atlasMorphismSource action) source", "True"),
-    "normalized action payload requires accepted source data": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedPayload",
-        "atlasAcceptsDatum (atlasMorphismSource action) source datum", "True"),
-    "normalized action payload retains the complete image": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedPayload",
-        "== normalizeTransversalImage", "/= normalizeTransversalImage"),
-    "normalized composite payload requires the actual middle owner": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
-        "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
-    "normalized composite payload requires a valid source occurrence": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
-        "MorphismCellValid (atlasMorphismSource first) source", "True"),
-    "normalized composite payload requires accepted source data": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
-        "atlasAcceptsDatum (atlasMorphismSource first) source datum", "True"),
-    "normalized composite payload requires the exact dependent observer": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
-        "image == TransversalImage occurrence value", "True"),
-    "normalized composite payload retains the full sequential image": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
-        "== TransversalImage (normalizedActionObject second", "/= TransversalImage (normalizedActionObject second"),
-}
-
-
-ACTION_IMAGE_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-{-# LANGUAGE RankNTypes #-}
-{-# LANGUAGE TypeFamilies #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--higherorder" @-}
-module ActionImagePublicGuard where
-import Atlas (atlasAcceptsDatum, normalizeAtlasElement)
-import Atlas.Witness (atlasOwner)
-import Atlas.Morphism
-import AtlasTransversal.Image.Payload (TransversalImage (..))
-import AtlasTransversal.Image.Evaluation (actionTransversalImage)
-import AtlasTransversal.Image.Action (actionTransversalImageAgrees)
-import AtlasTransversal.Image.Normalization
-  (actionTransversalImageNormalizedInput, compositeActionTransversalImage)
-import DomanialInsertion.Core (applyInsertion)
-import PageElements.Structure (PageElement)
 
 {-@ observedActionImage :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
@@ -12498,6 +12645,52 @@ observedCompositeImage = compositeActionTransversalImage
 """
 
 ACTION_IMAGE_PUBLIC_GUARDS = {
+    "composite payload requires the actual middle owner": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
+    "composite payload requires a valid source occurrence": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "MorphismCellValid (atlasMorphismSource first) source", "True"),
+    "composite payload requires accepted source data": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "atlasAcceptsDatum (atlasMorphismSource first) source datum", "True"),
+    "composite payload requires the exact dependent observer": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "image == TransversalImage occurrence value", "True"),
+    "composite payload retains the full sequential image": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "== TransversalImage\n", "/= TransversalImage\n"),
+    "composite payload retains intermediate normalization": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "(normalizeAtlasElement (atlasMorphismSource second)\n                 (normalizeAtlasElement (atlasMorphismTarget first) (mapAtlasMorphismActionObject first source)))",
+        "(mapAtlasMorphismActionObject first source)"),
+    "composite payload cannot prove False": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "-> {TransversalImage (compositeActionObject", "-> {False && TransversalImage (compositeActionObject"),
+    "normalized action payload requires a valid source occurrence": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedPayload",
+        "MorphismCellValid (atlasMorphismSource action) source", "True"),
+    "normalized action payload requires accepted source data": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedPayload",
+        "atlasAcceptsDatum (atlasMorphismSource action) source datum", "True"),
+    "normalized action payload retains the complete image": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedPayload",
+        "== normalizeTransversalImage", "/= normalizeTransversalImage"),
+    "normalized composite payload requires the actual middle owner": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
+        "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
+    "normalized composite payload requires a valid source occurrence": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
+        "MorphismCellValid (atlasMorphismSource first) source", "True"),
+    "normalized composite payload requires accepted source data": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
+        "atlasAcceptsDatum (atlasMorphismSource first) source datum", "True"),
+    "normalized composite payload requires the exact dependent observer": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
+        "image == TransversalImage occurrence value", "True"),
+    "normalized composite payload retains the full sequential image": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
+        "== TransversalImage (normalizedActionObject second", "/= TransversalImage (normalizedActionObject second"),
     "evaluated action image requires a valid source": public_observation_guard(
         ACTION_IMAGE_PUBLIC_SOURCE, "observedActionImage",
         "MorphismCellValid (atlasMorphismSource action) source", "True"),
@@ -25487,13 +25680,12 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             check_group(source_path.read_text(), guards)
 
         check_group(DOMINION_TAGS_PUBLIC_SOURCE, DOMINION_TAGS_PUBLIC_GUARDS)
-        check_group(COALITION_OWNED_FACTORY_PUBLIC_SOURCE, COALITION_OWNED_FACTORY_PUBLIC_GUARDS)
-        check_group(COALITION_PUBLIC_SOURCE, COALITION_CANONICAL_GUARDS)
+        check_group(COALITION_ELEMENT_PUBLIC_SOURCE, COALITION_ELEMENT_PUBLIC_GUARDS)
+        check_group(COALITION_PUBLIC_SOURCE, COALITION_PUBLIC_GUARDS)
         check_group(COALITION_ACTION_PUBLIC_SOURCE, COALITION_ACTION_PUBLIC_GUARDS)
         check_group(COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, COALITION_COMPLETE_IMAGE_PUBLIC_GUARDS)
         check_group(INDEXED_MATERIALIZATION_PUBLIC_SOURCE, INDEXED_MATERIALIZATION_PUBLIC_GUARDS)
         check_group(MATERIALIZED_APPLICATION_PUBLIC_SOURCE, MATERIALIZED_APPLICATION_PUBLIC_GUARDS)
-        check_group(COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, COALITION_IMAGE_OWNERS_PUBLIC_GUARDS)
         check_group(MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, MAPPED_COALITION_IMAGE_PUBLIC_GUARDS)
         check_group(DOMANIAL_COMPONENT_OBSERVATION_PUBLIC_SOURCE, DOMANIAL_COMPONENT_OBSERVATION_PUBLIC_GUARDS)
         check_group(DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_GUARDS)
@@ -25513,7 +25705,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(COALITION_OWNER_TRANSFER_SOURCE, COALITION_OWNER_TRANSFER_GUARDS)
         check_group(STABLE_PREIMAGE_PUBLIC_SOURCE, STABLE_PREIMAGE_PUBLIC_GUARDS)
         check_group(STABLE_OWNERS_PUBLIC_SOURCE, STABLE_OWNERS_PUBLIC_GUARDS)
-        check_group(STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, STABLE_RAW_CONSTRUCTION_PUBLIC_GUARDS)
         check_group(STABLE_ORIGIN_PUBLIC_SOURCE, STABLE_ORIGIN_PUBLIC_GUARDS)
         check_group(OBJECT_IMAGE_INDEX_PUBLIC_SOURCE, OBJECT_IMAGE_INDEX_PUBLIC_GUARDS)
         check_group(CONSTANT_ORIGIN_PUBLIC_SOURCE, CONSTANT_ORIGIN_PUBLIC_GUARDS)
@@ -25585,8 +25776,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, CHARTER_UNIT_ORDERED_PUBLIC_GUARDS)
         check_group(ACCEPTED_INSERTION_PUBLIC_SOURCE, ACCEPTED_INSERTION_PUBLIC_GUARDS)
         check_group(IDENTITY_PAYLOAD_PUBLIC_SOURCE, IDENTITY_PAYLOAD_PUBLIC_GUARDS)
-        check_group(COMPOSITE_PAYLOAD_PUBLIC_SOURCE, COMPOSITE_PAYLOAD_PUBLIC_GUARDS)
-        check_group(NORMALIZED_PAYLOAD_PUBLIC_SOURCE, NORMALIZED_PAYLOAD_PUBLIC_GUARDS)
+        check_group(IMAGE_EVALUATION_PUBLIC_SOURCE, IMAGE_EVALUATION_PUBLIC_GUARDS)
         check_group(ACTION_IMAGE_PUBLIC_SOURCE, ACTION_IMAGE_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_SOURCE, TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_GUARDS)
         check_group(MATERIALIZED_IMAGE_PUBLIC_SOURCE, MATERIALIZED_IMAGE_PUBLIC_GUARDS)
@@ -25701,7 +25891,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHAINED_CANONICAL_PUBLIC_SOURCE, CHAINED_CANONICAL_PUBLIC_GUARDS)
 
         typing_guards = [
-            (COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "owned coalition factory cannot accept a raw occurrence",
+            (COALITION_PUBLIC_SOURCE, "owned coalition factory cannot accept a raw occurrence",
              "proofGuard :: Atlas a s d o f -> PageElement s object -> d object\n"
              "  -> CoverageWitness a s d -> CoalitionData a s d\nproofGuard = coalitionElement\n",
              ("Couldn't match type", "OwnedPageElement")),
