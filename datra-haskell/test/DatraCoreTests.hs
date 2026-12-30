@@ -19,6 +19,7 @@ import EmptyAtlas
 import AtlasCoveredPageElement
 import AtlasMap
 import AtlasMerge
+import qualified AtlasMerge.Data as Merge (AtlasMergeDatum (..))
 import AtlasSequence
 import qualified MapOperators.ConcatOperator as ConcatOperator
 import AtlasTransposal
@@ -2125,10 +2126,28 @@ checkMergeOriginRanks sourceAtlas targetAtlas inclusion encodeRank =
 testAtlasMergeOriginRanks :: IO ()
 testAtlasMergeOriginRanks = withPartialCoverageAtlas $ \input ->
   atlasMerge input input $ \merged -> do
-    checkMergeOriginRanks input merged
-      (atlasMergeLeftOrderedTransposal input input merged) (2 *)
-    checkMergeOriginRanks input merged
-      (atlasMergeRightOrderedTransposal input input merged) (\n -> 2 * n + 1)
+    let left = atlasMergeLeftOrderedTransposal input input merged
+        right = atlasMergeRightOrderedTransposal input input merged
+    checkMergeOriginRanks input merged left (2 *)
+    checkMergeOriginRanks input merged right (\n -> 2 * n + 1)
+    -- The two members are the same Atlas. Every matching rank must still
+    -- be rejected by the other inclusion, even when the datum is identical.
+    case pageElementIndex (atlasPageElements input) 1 (finiteOrdinal 0) of
+      Nothing -> fail "missing merge source cell"
+      Just index -> withPageElement (pageElement index) $ \source -> do
+        let original = atlasCellOriginRankInsertion input source
+        forM_ [(AtlasMergeLeft, left), (AtlasMergeRight, right)] $ \(side, inclusion) ->
+          withAtlasMorphismImage
+            (mapOrderedAtlasTransposalData (atlasWitness input) inclusion source) $ \packet ->
+              forM_ [0 .. 8] $ \n -> do
+                let (same, other) = case side of
+                      AtlasMergeLeft -> (Merge.AtlasMergeLeftDatum n, Merge.AtlasMergeRightDatum n)
+                      AtlasMergeRight -> (Merge.AtlasMergeRightDatum n, Merge.AtlasMergeLeftDatum n)
+                    inverse = preimage (ownedInsertionMapping packet)
+                assert "a merge inclusion keeps the source lookup on its own side"
+                  (inverse same == preimage original n)
+                assert "a merge inclusion rejects ranks from the other occurrence"
+                  (isNothing (inverse other))
 
 testAtlasSequenceOriginRanks :: IO ()
 testAtlasSequenceOriginRanks = withPartialCoverageAtlas $ \input ->
@@ -3407,15 +3426,11 @@ testCharter =
               atlasMap valueAtlas $ \extent extentDatum ->
                 atlasCoverageWitness
                   valueAtlas extent extentDatum extent extentDatum ()
-            transposal =
-              atlasTransposal witness identityAtlasHom Just id Just (const ())
-            ordered = orderedAtlasTransposal transposal (\_ _ -> ())
-            transversal =
-              atlasTransversal
-                valueAtlas
-                valueAtlas
-                ordered
-                atlasCoveredPageElementWitness
+            identityWithInverse backward =
+              let native = atlasTransposal witness identityAtlasHom backward id Just (const ())
+                  ordered = orderedAtlasTransposal native (\_ _ -> ())
+              in atlasTransversal valueAtlas valueAtlas ordered atlasCoveredPageElementWitness
+            transversal = identityWithInverse Just
             chartedMap = charterFunctorObject valueAtlas
             mapped = charterFunctorHom witness witness transversal (onePageChartInverse valueAtlas) (\_ _ -> ())
             deferredMap = charterFunctorHom witness witness undefined undefined undefined
@@ -3512,18 +3527,26 @@ testCharter =
                 (mapAtlasTransversalMapObject lifted unitSource) unitSource
               checkSourceInverse (atlasTransversalMapPreimage lifted)
                 "the composed lift retains a successful off-domain inverse" outsideTarget outside
-              let rejectingNative = atlasTransposal witness identityAtlasHom
-                    (\element -> if atlasTransposalElementValid witness element then Just element else Nothing)
-                    id Just (const ())
-                  rejectingOrdered = orderedAtlasTransposal rejectingNative (\_ _ -> ())
-                  rejectingArrow = atlasTransversal valueAtlas valueAtlas rejectingOrdered
-                    atlasCoveredPageElementWitness
+              let rejectingArrow = identityWithInverse $ \element ->
+                    if atlasTransposalElementValid witness element then Just element else Nothing
+                  recoveringArrow = identityWithInverse $ \element ->
+                    Just (if atlasTransposalElementValid witness element then element else unitSource)
                   rejectingLift = chartLift valueMap witness rejectingArrow
+                  compositeLookup second first =
+                    atlasTransversalMapPreimage (chartLift valueMap witness
+                      (composeAtlasTransversals second first))
               checkSourceInverse (atlasTransversalMapPreimage rejectingLift)
                 "the lift preserves the owning round trip with a rejecting inverse"
                 (mapAtlasTransversalMapObject rejectingLift unitSource) unitSource
               assert "the composed lift retains the original failed off-domain lookup"
                 (isNothing (atlasTransversalMapPreimage rejectingLift outsideTarget))
+              -- The two forward actions agree. Only the order of the chosen
+              -- inverse callbacks distinguishes these composites.
+              checkSourceInverse (compositeLookup recoveringArrow rejectingArrow)
+                "the lift passes the recovered middle occurrence to the first inverse"
+                outsideTarget unitSource
+              assert "the lift stops when the second inverse rejects the target"
+                (isNothing (compositeLookup rejectingArrow recoveringArrow outsideTarget))
               case unrank chartedDom (rank chartedDom charted) of
                 Nothing -> fail "charted Dominion rank did not round-trip"
                 Just roundTripped ->

@@ -85,6 +85,7 @@ data AtlasMergePresentation where
 
 -- Preserve the exact binary grouping. Each interpretation chooses what to
 -- do with the atom's witness and whether to demand either child.
+-- ALIGN: ATLAS-CONFEDERATION-FOLD.
 foldAtlasMergePresentation
   :: a
   -> (forall object. AtlasWitness object -> a)
@@ -98,6 +99,7 @@ foldAtlasMergePresentation onEmpty onAtom onMerge = go
     go (AtlasMergeNode left right) = onMerge (go left) (go right)
 
 -- | Counting occurrences never opens an Atlas witness.
+-- ALIGN: ATLAS-CONFEDERATION-SIZE.
 atlasMergePresentationSize :: AtlasMergePresentation -> Natural
 atlasMergePresentationSize = foldAtlasMergePresentation 0 (const 1) (+)
 
@@ -110,6 +112,9 @@ newtype PresentedAtlas result = PresentedAtlas
 -- | Evaluate a presentation to its concrete Atlas.  The rank-polymorphic
 -- continuation hides the different dependent data family introduced by each
 -- node of the tree.
+-- ALIGN: ATLAS-CONFEDERATION-RESULT.
+-- ALIGN: ATLAS-CONFEDERATION-RESULT-ISO.
+-- ALIGN: ATLAS-CONFEDERATION-RESULT-RANK.
 withAtlasMergePresentationAtlas
   :: AtlasMergePresentation
   -> (forall atlasScope paginationScope cellData origin final.
@@ -198,6 +203,7 @@ atlasConfederationPresentation
   (AtlasConfederation _ _ presentation) = presentation
 
 -- | Evaluate the stored presentation and forget the component tags.
+-- ALIGN: ATLAS-CONFEDERATION-RESULT-LENGTH.
 withAtlasConfederationResultingAtlas
   :: AtlasConfederation confederationScope index
   -> (forall atlasScope paginationScope cellData origin final.
@@ -209,6 +215,7 @@ withAtlasConfederationResultingAtlas confederation =
     (atlasConfederationPresentation confederation)
 
 -- | Semantic alias emphasizing that presentation evaluation discards tags.
+-- ALIGN: ATLAS-CONFEDERATION-FORGET-TAGS.
 forgetAtlasConfederationTags
   :: AtlasConfederation confederationScope index
   -> (forall atlasScope paginationScope cellData origin final.

@@ -1679,7 +1679,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs",
       "haskell_declaration": "mergeCellContains",
       "lean_namespace": "Datra.Executable.AtlasMerge",
-      "lean_declaration": "contains_iff_root_image"
+      "lean_declaration": "resolvedContains_iff"
     },
     {
       "id": "MERGE-DOMINION-ROUNDTRIP",
@@ -1738,30 +1738,79 @@
       "lean_declaration": "dataMap_comp"
     },
     {
+      "id": "MERGE-INCLUSION-TAG",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs",
+      "haskell_declaration": "mergeRankTag",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "rankTag"
+    },
+    {
+      "id": "MERGE-INCLUSION-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs",
+      "haskell_declaration": "mergeRankLookup",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "rankLookup"
+    },
+    {
+      "id": "MERGE-INCLUSION-RANK-LEFT-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs",
+      "haskell_declaration": "mergeRankLeftInverse",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "rankLookup_tag"
+    },
+    {
+      "id": "MERGE-INCLUSION-RANK-INSERTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs",
+      "haskell_declaration": "mergeRankInsertion",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "rankInsertion"
+    },
+    {
+      "id": "MERGE-INCLUSION-RAW-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs",
+      "haskell_declaration": "mergeComponent",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "rawComponent_operations"
+    },
+    {
+      "id": "MERGE-LEFT-COMPONENT-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs",
+      "haskell_declaration": "leftMergeComponentImage",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "leftComponent_image"
+    },
+    {
+      "id": "MERGE-RIGHT-COMPONENT-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs",
+      "haskell_declaration": "rightMergeComponentImage",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "rightComponent_image"
+    },
+    {
       "id": "MERGE-LEFT-COMPONENT",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
-      "haskell_declaration": "leftMergeComponent",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs",
+      "haskell_declaration": "mergeComponent",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "leftComponent"
     },
     {
       "id": "MERGE-RIGHT-COMPONENT",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
-      "haskell_declaration": "rightMergeComponent",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs",
+      "haskell_declaration": "mergeComponent",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "rightComponent"
     },
     {
       "id": "MERGE-LEFT-NATURALITY",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
-      "haskell_declaration": "leftMergeComponent",
+      "haskell_declaration": "atlasMergeLeftOrderedTransposal",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "leftComponent_naturality"
     },
     {
       "id": "MERGE-RIGHT-NATURALITY",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
-      "haskell_declaration": "rightMergeComponent",
+      "haskell_declaration": "atlasMergeRightOrderedTransposal",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "rightComponent_naturality"
     },
@@ -1887,35 +1936,35 @@
     {
       "id": "MERGE-PAGE-RESOLUTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs",
-      "haskell_declaration": "mergeSourceCell",
+      "haskell_declaration": "resolveMergeCell",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "prefixIndex_page"
     },
     {
       "id": "MERGE-PADDED-PAGE-RESOLUTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs",
-      "haskell_declaration": "mergeSourceCell",
+      "haskell_declaration": "resolveMergeCell",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "prefixPageAt_succ"
     },
     {
       "id": "MERGE-COMPONENT-DECODER",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs",
-      "haskell_declaration": "mergeSourceCell",
+      "haskell_declaration": "resolveMergeCell",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "pageDecode_encode"
     },
     {
       "id": "MERGE-SOURCE-RESOLUTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs",
-      "haskell_declaration": "mergeSourceCell",
+      "haskell_declaration": "resolveMergeCell",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "resolveOccurrence"
     },
     {
       "id": "MERGE-SOURCE-RESOLUTION-EQUIV",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs",
-      "haskell_declaration": "mergeSourceCell",
+      "haskell_declaration": "resolveMergeCell",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "occurrenceEquiv"
     },
@@ -1992,9 +2041,9 @@
     {
       "id": "MERGE-NORMALIZED-RESOLUTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs",
-      "haskell_declaration": "mergeSourceCell",
+      "haskell_declaration": "resolveMergeCell",
       "lean_namespace": "Datra.Executable.AtlasMerge",
-      "lean_declaration": "resolveStoredElement_runtime"
+      "lean_declaration": "resolveCellAt_normalized"
     },
     {
       "id": "MERGE-INDEXED-DOMINION",
@@ -2293,14 +2342,14 @@
     {
       "id": "MERGE-LEFT-INDEXED-MEMBERSHIP",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
-      "haskell_declaration": "leftMergeComponent",
+      "haskell_declaration": "atlasMergeLeftOrderedTransposal",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "leftDatum_valid_iff"
     },
     {
       "id": "MERGE-LEFT-INDEXED-COMPONENT",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
-      "haskell_declaration": "leftMergeComponent",
+      "haskell_declaration": "atlasMergeLeftOrderedTransposal",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "leftIndexedComponent"
     },
@@ -2314,14 +2363,14 @@
     {
       "id": "MERGE-RIGHT-INDEXED-MEMBERSHIP",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
-      "haskell_declaration": "rightMergeComponent",
+      "haskell_declaration": "atlasMergeRightOrderedTransposal",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "rightDatum_valid_iff"
     },
     {
       "id": "MERGE-RIGHT-INDEXED-COMPONENT",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
-      "haskell_declaration": "rightMergeComponent",
+      "haskell_declaration": "atlasMergeRightOrderedTransposal",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "rightIndexedComponent"
     },
@@ -4258,6 +4307,27 @@
       "lean_declaration": "contains_transport_retag"
     },
     {
+      "id": "MERGE-RESOLVED-AT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs",
+      "haskell_declaration": "mergeResolvedAt",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "resolvedAt"
+    },
+    {
+      "id": "MERGE-RESOLVER-LOCATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs",
+      "haskell_declaration": "resolveMergeCell",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "resolveCellAt_resolvedAt"
+    },
+    {
+      "id": "MERGE-RESOLVER-OWNING-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs",
+      "haskell_declaration": "resolveMergeCell",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "resolveCellAt_valid"
+    },
+    {
       "id": "MERGE-RESOLVED-LOOKUP-VALUE",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs",
       "haskell_declaration": "resolveMergeCell",
@@ -4529,6 +4599,55 @@
       "haskell_declaration": "atlasMerge",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "rawInterpretationIso"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-FOLD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "foldAtlasMergePresentation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Presentation",
+      "lean_declaration": "fold_fusion"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-SIZE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "atlasMergePresentationSize",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Presentation",
+      "lean_declaration": "size_eq_card"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-RESULT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "withAtlasMergePresentationAtlas",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Presentation",
+      "lean_declaration": "withResult_eq"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-RESULT-ISO",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "withAtlasMergePresentationAtlas",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Presentation",
+      "lean_declaration": "resultIso"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-RESULT-RANK",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "withAtlasMergePresentationAtlas",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Presentation",
+      "lean_declaration": "resultIso_rank"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-RESULT-LENGTH",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "withAtlasConfederationResultingAtlas",
+      "lean_namespace": "Datra.Executable.AtlasConfederation",
+      "lean_declaration": "Family.forgetTags_length"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-FORGET-TAGS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "forgetAtlasConfederationTags",
+      "lean_namespace": "Datra.Executable.AtlasConfederation",
+      "lean_declaration": "Family.forgetTagsIso"
     },
     {
       "id": "PE-TRACE-VALID-ORIGIN",
@@ -8941,6 +9060,13 @@
       "lean_declaration": "relabel_roundTrip"
     },
     {
+      "id": "ATLAS-TRANSPOSAL-OWNING-RELABEL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Reindex.hs",
+      "haskell_declaration": "relabelOwnedTransposalElement",
+      "lean_namespace": "Datra.Executable.Atlas.OwnedTransposalElement",
+      "lean_declaration": "relabel_occurrence"
+    },
+    {
       "id": "CHARTER-UNIT-ALLOCATED-ELEMENTS",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Unit/Ordered.hs",
       "haskell_declaration": "chartUnitElements",
@@ -12588,7 +12714,7 @@
       "reflected": [],
       "refinements": [],
       "lean_target": "Datra.Executable.AtlasConfederation",
-      "coverage": "pending",
+      "coverage": "partial",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -13632,8 +13758,8 @@
         "dominionAdjunction",
         "dominionLemma"
       ],
-      "lean_target": "Datra.Executable.DomanialInclusion",
-      "coverage": "partial",
+      "lean_target": "Datra.Executable.DomanialInclusion.Native",
+      "coverage": "aligned",
       "aliases": [
         "DominionRightInverseLaw",
         "DominionLeftInverseLaw",
@@ -14143,7 +14269,6 @@
       ],
       "refinements": [
         "withMergeNativeCell",
-        "mergeSourceCell",
         "resolveMergeCell",
         "mergeCellContainsDisjoint"
       ],
@@ -14666,7 +14791,7 @@
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs",
       "module": "AtlasMerge.Source",
-      "lean_target": "Datra.Executable.AtlasMerge.SourceCell",
+      "lean_target": "Datra.Executable.AtlasMerge",
       "coverage": "aligned",
       "types": [
         "AtlasMergeSource"
@@ -14676,12 +14801,22 @@
         "leftMergeSource",
         "rightMergeSource",
         "mergeSourceContains",
+        "mergeRankTag",
+        "mergeRankLookup",
+        "mergeRankLeftInverse",
+        "mergeRankInsertion",
+        "mergeComponent",
         "mergeSourceTransport"
       ],
       "refinements": [
         "leftMergeSource",
         "rightMergeSource",
         "mergeSourceContains",
+        "mergeRankLeftInverse",
+        "mergeRankInsertion",
+        "mergeComponent",
+        "leftMergeComponentImage",
+        "rightMergeComponentImage",
         "mergeSourceContainsRetag",
         "mergeSourceContainsPreserved"
       ],

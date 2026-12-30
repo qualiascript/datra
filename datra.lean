@@ -52,6 +52,7 @@ import Executable.Atlas.CharterImage
 import Executable.Atlas.CharterImageEquality
 import Executable.Atlas.CharterMapForget
 import Executable.Atlas.CharterTransversal
+import Executable.Atlas.CharterNativeMap
 import Executable.Atlas.CharterLift
 import Executable.Atlas.CharterLiftOutput
 import Executable.Atlas.CharterLiftWitnessOutput

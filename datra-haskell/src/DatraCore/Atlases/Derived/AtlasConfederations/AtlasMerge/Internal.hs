@@ -32,11 +32,11 @@ import Atlas
   )
 import AtlasMerge.Data
   ( AtlasMergeSide (..)
-  , AtlasMergeDatum (..)
+  , AtlasMergeDatum
   , atlasMergeDatumSide
   , atlasMergeDatumRank
   )
-import AtlasExtent (atlasCellOriginRankInsertion)
+import AtlasMerge.Source (mergeComponent)
 import AtlasMerge.Page (AtlasMergePageCell (..))
 import AtlasMerge.Assembly (atlasMergeLength, atlasMergeFolio)
 import AtlasMerge.Action (atlasMerge)
@@ -54,18 +54,10 @@ import DatraOrdinal
   , addOrdinals
   )
 import DatraOrdinal (subtractOrdinal)
-import DomanialInsertion
-  ( DomanialInsertion
-  , applyInsertion
-  , insertionLeftInverse
-  , domanialInsertion
-  , preimage
-  )
 import Folio (withPageAt)
 import Numeric.Natural (Natural)
 import PageElements
   ( PageElement
-  , pageElement
   )
 import PageElements.Structure
   ( PageElement (..)
@@ -145,50 +137,6 @@ rightMergeElement leftAtlas mergedAtlas source =
         (chainOrderType leftPage)
         (pageElementPosition source))
 
--- ALIGN: MERGE-LEFT-COMPONENT.
--- ALIGN: MERGE-LEFT-NATURALITY.
--- ALIGN: MERGE-LEFT-INDEXED-MEMBERSHIP.
--- ALIGN: MERGE-LEFT-INDEXED-COMPONENT.
-leftMergeComponent
-  :: Atlas leftAtlasScope leftScope leftData leftOrigin leftFinal
-  -> PageElement leftScope sourceObject
-  -> DomanialInsertion
-       (leftData sourceObject)
-       (AtlasMergeDatum AtlasMergePageCell)
-leftMergeComponent leftAtlas source =
-  domanialInsertion
-    (AtlasMergeLeftDatum . applyInsertion sourceInsertion)
-    leftPreimage
-    (insertionLeftInverse sourceInsertion)
-  where
-    sourceInsertion = atlasCellOriginRankInsertion leftAtlas source
-
-    leftPreimage (AtlasMergeLeftDatum valueRank) =
-      preimage sourceInsertion valueRank
-    leftPreimage (AtlasMergeRightDatum _) = Nothing
-
--- ALIGN: MERGE-RIGHT-COMPONENT.
--- ALIGN: MERGE-RIGHT-NATURALITY.
--- ALIGN: MERGE-RIGHT-INDEXED-MEMBERSHIP.
--- ALIGN: MERGE-RIGHT-INDEXED-COMPONENT.
-rightMergeComponent
-  :: Atlas rightAtlasScope rightScope rightData rightOrigin rightFinal
-  -> PageElement rightScope sourceObject
-  -> DomanialInsertion
-       (rightData sourceObject)
-       (AtlasMergeDatum AtlasMergePageCell)
-rightMergeComponent rightAtlas source =
-  domanialInsertion
-    (AtlasMergeRightDatum . applyInsertion sourceInsertion)
-    rightPreimage
-    (insertionLeftInverse sourceInsertion)
-  where
-    sourceInsertion = atlasCellOriginRankInsertion rightAtlas source
-
-    rightPreimage (AtlasMergeLeftDatum _) = Nothing
-    rightPreimage (AtlasMergeRightDatum valueRank) =
-      preimage sourceInsertion valueRank
-
 -- ALIGN: MERGE-LEFT-OBJECT-ROUNDTRIP.
 -- ALIGN: MERGE-LEFT-OBJECT-INVERSE-SOUND.
 -- ALIGN: MERGE-LEFT-OBJECT-OPPOSITE-REJECT.
@@ -257,6 +205,9 @@ rightMergeOwnedPreimage leftAtlas rightAtlas target =
 -- | The canonical order-preserving inclusion of the left Atlas into its
 -- merge. Its extent is sent to element 0 of merge page 1.
 -- ALIGN: MERGE-LEFT-OBJECT-INSERTION.
+-- ALIGN: MERGE-LEFT-NATURALITY.
+-- ALIGN: MERGE-LEFT-INDEXED-COMPONENT.
+-- ALIGN: MERGE-LEFT-INDEXED-MEMBERSHIP.
 -- ALIGN: MERGE-LEFT-ARROW.
 -- ALIGN: MERGE-LEFT-MORPHISM.
 -- ALIGN: MERGE-LEFT-TRANSPOSAL.
@@ -286,7 +237,7 @@ atlasMergeLeftOrderedTransposal leftAtlas _ mergedAtlas =
             leftAtlas
             mergedAtlas
             (leftMergeElement mergedAtlas)
-            (leftMergeComponent leftAtlas)
+            (mergeComponent AtlasMergeLeft leftAtlas)
             (\_ _ -> ())
             (\_ _ -> ())))
 
@@ -305,6 +256,9 @@ atlasMergeLeftOrderedTransposal leftAtlas _ mergedAtlas =
 -- merge. Its extent is sent to element 1 of merge page 1, after the left
 -- extent.
 -- ALIGN: MERGE-RIGHT-OBJECT-INSERTION.
+-- ALIGN: MERGE-RIGHT-NATURALITY.
+-- ALIGN: MERGE-RIGHT-INDEXED-COMPONENT.
+-- ALIGN: MERGE-RIGHT-INDEXED-MEMBERSHIP.
 -- ALIGN: MERGE-RIGHT-ARROW.
 -- ALIGN: MERGE-RIGHT-MORPHISM.
 -- ALIGN: MERGE-RIGHT-TRANSPOSAL.
@@ -334,7 +288,7 @@ atlasMergeRightOrderedTransposal leftAtlas rightAtlas mergedAtlas =
             rightAtlas
             mergedAtlas
             (rightMergeElement leftAtlas mergedAtlas)
-            (rightMergeComponent rightAtlas)
+            (mergeComponent AtlasMergeRight rightAtlas)
             (\_ _ -> ())
             (\_ _ -> ())))
 

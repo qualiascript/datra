@@ -50,6 +50,16 @@ namespace Datra.Executable.Atlas.OwnedTransposalElement
 
 variable {X Y : Atlas}
 
+/-- Changing the datum family at a fixed pagination keeps the entire native
+occurrence. The owning certificate supplies the normalization premise. -/
+-- ALIGN: ATLAS-TRANSPOSAL-OWNING-RELABEL.
+theorem relabel_occurrence (pagination : X.pagination = Y.pagination)
+    (element : OwnedTransposalElement X) :
+    (relabel pagination element).raw.source =
+      cast (congrArg (fun p : Pagination => PageElement p.pages) pagination) element.raw.source := by
+  rw [relabel_raw]
+  exact (TransposalElementData.relabel_valid pagination element.raw element.raw_valid).2
+
 /-- Index and unindex the original owning element, including its folio evidence.
 The inverse is the reverse transport even for owners with identical scalar data. -/
 def forIndex (e : X = Y) : OwnedTransposalElement X ≃ OwnedTransposalElement Y :=

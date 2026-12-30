@@ -474,21 +474,23 @@ chartCounitOrderedAction :: Atlas a s d o f
   -> OrderedMorphismAction IdentityAtlasObjectMap
        (ConstructedAtlasScope ChartedDatum a s d) a s s (ChartedDatum a s d) d o f o f
 chartCounitOrderedAction owner backward leftInverse =
-  orderedMorphismAction (chartCounitAction owner backward leftInverse) (chartCounitPreimage owner)
+  let charted = chartAtlas owner
+      action = chartCounitAction owner backward leftInverse
+  in orderedMorphismAction action (chartCounitPreimage owner)
     (\source ->
       let raw = ownedTransposalElementRaw source
-          target = relabelOwnedTransposalElement (chartAtlas owner) owner source
-      in ownedTransposalElementValidAt (chartAtlas owner) source `seq`
+          target = relabelOwnedTransposalElement charted owner source
+      in ownedTransposalElementValidAt charted source `seq`
          chartCounitObjectSource owner backward leftInverse raw `seq`
          transposalElementsEqual (ownedTransposalElementRaw target)
-           (mapTransposalMorphismElement (chartCounitAction owner backward leftInverse) raw) `seq` target)
+           (mapTransposalMorphismElement action raw) `seq` target)
     (\target ->
-      let source = relabelOwnedTransposalElement owner (chartAtlas owner) target
+      let source = relabelOwnedTransposalElement owner charted target
       in ownedTransposalElementValidAt owner target `seq`
          case chartCounitPreimage owner (ownedTransposalElementRaw target) of
            Nothing -> Just source
            Just original -> transposalElementsEqual (ownedTransposalElementRaw source) original `seq` Just source)
-    (\source -> ownedTransposalElementValidAt (chartAtlas owner) source `seq`
+    (\source -> ownedTransposalElementValidAt charted source `seq`
       chartCounitObjectLeftInverse owner backward leftInverse (ownedTransposalElementRaw source))
     (chartCounitPreservesOrder owner backward leftInverse)
 

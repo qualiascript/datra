@@ -21,6 +21,7 @@ def fold {B : Type*} (emptyCase : B) (atomCase : AtlasWitness → B) (join : B �
   | .merge l r => join (fold emptyCase atomCase join l) (fold emptyCase atomCase join r)
 
 /-- A node-by-node compatibility proof suffices for every stored tree. -/
+-- ALIGN: ATLAS-CONFEDERATION-FOLD.
 theorem fold_fusion {B C : Type*} {e : B} {a : AtlasWitness → B} {m : B → B → B}
     {e' : C} {a' : AtlasWitness → C} {m' : C → C → C}
     (observe : B → C) (emptyCase : observe e = e')
@@ -71,6 +72,7 @@ theorem selected_interpret (t : Presentation) (i : t.Leaf) :
 instance finiteLeaf (t : Presentation) : Finite t.Leaf :=
   Finite.of_equiv t.interpret.Leaf t.occurrences.symm
 
+-- ALIGN: ATLAS-CONFEDERATION-SIZE.
 theorem size_eq_card (t : Presentation) : t.size = Nat.card t.Leaf := by
   induction t with
   | empty => simp [size, fold, Leaf]

@@ -1,6 +1,6 @@
 import Executable.Atlas.Confederation
 import Executable.Atlas.Empty
-import Executable.Atlas.Merge.DataInterpretation
+import Executable.Atlas.Merge.BouquetComparison
 
 namespace Datra.Executable.AtlasConfederation
 open CategoryTheory
@@ -17,6 +17,7 @@ def withResult {B : Type*} : Presentation → (Atlas → B) → B :=
     (fun w use => withAtlasWitness w fun _ x _ => use x)
     (fun left right use => left fun x => right fun y => use (AtlasMerge.rawAtlas x y))
 
+-- ALIGN: ATLAS-CONFEDERATION-RESULT.
 theorem withResult_eq {B : Type*} (t : Presentation) (use : Atlas → B) :
     t.withResult use = use t.result := by
   have h : (fun k : Atlas → B => k t.result) = t.withResult :=
@@ -30,18 +31,52 @@ def pageCount : Presentation → Nat :=
 theorem result_pages (t : Presentation) : t.result.pages.length = t.pageCount :=
   fold_fusion (fun x : Atlas => x.pages.length) rfl (fun _ => rfl) AtlasMerge.folio_length t
 
-theorem semantic_pages (t : Presentation) : t.interpret.toAtlas.Fo.length = t.pageCount := by
-  unfold interpret pageCount
-  apply fold_fusion (fun p : Datra.Semantics.AtlasMergePresentation => p.toAtlas.Fo.length)
-  · rfl
-  · exact fun w => (w.owner.pages.length_eq_depth w.owner.pagination.folio.valid).symm
-  · exact fun _ _ => rfl
+/-- Keep the finite page comparison and the image of each cell in the
+extent. Both are needed by a parent, including at padded pages. -/
+noncomputable def comparison : (t : Presentation) →
+    t.result.OriginComparison t.interpret.toAtlas
+  | .empty =>
+    { folio := ⟨rfl, fun _ => Equiv.refl Unit, fun _ _ => @Subsingleton.elim Unit _ _ _⟩
+      ranks := by
+        intro x
+        ext n
+        constructor
+        · rintro ⟨a, _⟩
+          exact EmptyAtlas.absurdDatum a
+        · rintro ⟨a, _⟩
+          exact Empty.elim a }
+  | .atom _ => ⟨⟨rfl, fun _ => Equiv.refl _, fun _ _ => rfl⟩, fun _ => rfl⟩
+  | .merge l r =>
+    (AtlasMerge.transportedComparison l.comparison r.comparison).toOriginComparison
 
-/-- Each merge is compared to the bouquet of its actual child allocations. -/
-noncomputable def nodeIso (l r : Presentation) :
-    (merge l r).result.toSemantics ≅ Datra.Semantics.AtlMerge
-      l.result.toSemantics r.result.toSemantics :=
-  AtlasMerge.rawInterpretationIso l.result r.result
+theorem semantic_pages (t : Presentation) : t.interpret.toAtlas.Fo.length = t.pageCount :=
+  t.comparison.folio.length_eq.symm.trans
+    ((t.result.pages.length_eq_depth t.result.pagination.folio.valid).symm.trans t.result_pages)
+
+/-- Compare the actual recursive allocation with the written evaluation
+of the same tree. The merge step transports both of its child results. -/
+-- ALIGN: ATLAS-CONFEDERATION-RESULT-ISO.
+noncomputable def resultIso : (t : Presentation) → t.result.toSemantics ≅ t.interpret.toAtlas
+  | .empty => EmptyAtlas.interpretationIso
+  | .atom _ => Iso.refl _
+  | .merge l r => (AtlasMerge.transportedComparison l.comparison r.comparison).iso
+
+theorem resultIso_pages (t : Presentation) :
+    t.resultIso.hom.Pa = t.comparison.folio.elements := by
+  cases t with
+  | empty => exact CategoryTheory.Functor.ext fun _ =>
+      (Datra.Semantics.onePage_cell_unique _).trans (Datra.Semantics.onePage_cell_unique _).symm
+  | atom _ | merge _ _ => rfl
+
+-- ALIGN: ATLAS-CONFEDERATION-RESULT-RANK.
+theorem resultIso_rank (t : Presentation) (x : t.result.toSemantics.El)
+    (a : t.result.toSemantics.Da.obj x) :
+    (t.interpret.toAtlas.Da.obj (t.resultIso.hom.Pa.obj x)).toDom.rank (t.resultIso.hom.Da.app x a) =
+      (t.result.toSemantics.Da.obj x).toDom.rank a := by
+  cases t with
+  | empty => exact EmptyAtlas.absurdDatum a
+  | atom _ => rfl
+  | merge l r => exact (AtlasMerge.transportedComparison l.comparison r.comparison).data_rank x a
 
 /-- Rebracketing is visible even when every atom is the same witness. -/
 theorem four_leaves (w : AtlasWitness) (one : w.owner.pages.length = 1) :
@@ -59,6 +94,14 @@ end Presentation
 def Family.forgetTags {I : Type} {B : Type*} (f : Family I) (use : Atlas → B) : B :=
   f.tree.withResult use
 
+/-- The existential eliminator exposes the Atlas of the original presentation. -/
+-- ALIGN: ATLAS-CONFEDERATION-FORGET-TAGS.
+noncomputable def Family.forgetTagsIso {I : Type} (f : Family I) :
+    f.forgetTags Atlas.toSemantics ≅ f.interpret.forgetTags := by
+  rw [forgetTags, Presentation.withResult_eq]
+  exact f.tree.resultIso
+
+-- ALIGN: ATLAS-CONFEDERATION-RESULT-LENGTH.
 theorem Family.forgetTags_length {I : Type} (f : Family I) :
     f.forgetTags (fun atlas => atlas.pages.length) = f.interpret.forgetTags.Fo.length := by
   rw [forgetTags, Presentation.withResult_eq, Presentation.result_pages]

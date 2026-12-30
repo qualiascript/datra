@@ -1,7 +1,11 @@
 """Source-level checks for following an exported law through its contract."""
+from contextlib import redirect_stdout
+from io import StringIO
 import unittest
+from unittest.mock import patch
 
-from audit_alignment import contracts, coverage_by_area, remaining_for_module, remaining_rows
+from audit_alignment import (Requirement, contracts, coverage_by_area, remaining_for_module,
+                             remaining_rows, report_remaining)
 
 
 class RemainingTests(unittest.TestCase):
@@ -50,10 +54,33 @@ class RemainingTests(unittest.TestCase):
     def test_only_unfinished_modules_in_audit_section(self):
         plan = (self.row + self.header + self.row + "| [B](../src/B.hs) | R + M | check model |\n"
                 + "## References\n" + self.row)
-        names, counts, problems = remaining_rows(self.modules, plan)
+        names, work, problems = remaining_rows(self.modules, plan)
         self.assertEqual(names, {"A", "B"})
-        self.assertEqual(counts, {"P": 1, "R + M": 1})
+        self.assertEqual(work, {"A": Requirement("P", "check action"), "B": Requirement("R + M", "check model")})
         self.assertEqual(problems, [])
+
+    def test_markdown_groups_overlapping_families_without_counting_a_facade(self):
+        entries = [
+            {"module": name, "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/" + name + ".hs",
+             "coverage": status}
+            for name, status in [("A.X", "partial"), ("A.Y", "pending"), ("A.Z", "aligned"), ("AB", "aligned")]
+        ]
+        plan = (self.header +
+                "| [A.X](../src/DatraCore/Atlases/Core/A.X.hs) | P | prove action |\n"
+                "| [A.Y](../src/DatraCore/Atlases/Core/A.Y.hs) | R + M | check model |\n")
+        with patch("pathlib.Path.read_text", return_value=plan), redirect_stdout(StringIO()) as output:
+            self.assertEqual(report_remaining(entries, ["A", "A.X"], markdown=True), 0)
+        report = output.getvalue()
+        self.assertIn("| Atlases/Core | 1/3 | 1 | 1 |", report)
+        self.assertEqual(report.count("[A.X]"), 1)
+        self.assertIn("| Partial | Proof or observation | prove action |", report)
+        self.assertIn("| Pending | Representation and model | check model |", report)
+        self.assertNotIn("[A.Z]", report)
+
+    def test_blank_closure_condition_is_missing(self):
+        plan = self.header + self.row.replace("check action", "")
+        _, _, problems = remaining_rows(self.modules[:1], plan)
+        self.assertEqual(problems, ["missing row: A"])
 
     def test_duplicate_missing_stale_and_misdirected_links(self):
         plan = self.header + self.row + self.row.replace("A.hs", "B.hs") + self.row.replace("A", "C")

@@ -9,6 +9,7 @@ import argparse
 from collections import Counter, defaultdict, deque
 import json
 import re
+from typing import NamedTuple
 
 from check_alignment import CORE, MANIFEST, ROOT, declarations
 from check_liquid_modules import HASKELL, source_modules
@@ -72,13 +73,25 @@ def contracts(source, names):
                 pending.append(aliases[token])
 
 
+class Requirement(NamedTuple):
+    kind: str
+    description: str
+
+    @property
+    def label(self):
+        work = {"P": "Proof or observation", "C": "Construction or contract", "R": "Representation"}
+        kind, _, model = self.kind.partition(" + ")
+        return work[kind] + (" and model" if model else "")
+
+
 def remaining_rows(entries, plan):
     """Compare the audit table with unfinished declarations without running a compiler."""
     unfinished = {entry["module"]: ROOT / entry["haskell_file"] for entry in entries
                   if entry["coverage"] != "aligned"}
     section = plan.partition("\n## Remaining module audit\n")[2].split("\n## ", 1)[0]
-    rows = re.findall(r"^\| \[([\w.]+)\]\(([^)]+)\) \| ([PCR](?: \+ M)?) \|", section, re.M)
-    actual = Counter(name for name, _, _ in rows)
+    rows = re.findall(r"^\| \[([\w.]+)\]\(([^)]+)\) \| ([PCR](?: \+ M)?) \| (\S.*?) \|[ \t]*$",
+                      section, re.M)
+    actual = Counter(name for name, *_ in rows)
     problems = []
     for name in sorted(unfinished.keys() - actual.keys()):
         problems.append(f"missing row: {name}")
@@ -87,37 +100,100 @@ def remaining_rows(entries, plan):
             problems.append(f"unexpected row: {name}")
         if count > 1:
             problems.append(f"duplicate row: {name}")
-    for name, link, _ in rows:
+    requirements = {}
+    for name, link, kind, description in rows:
         if name in unfinished and (PLAN.parent / link).resolve() != unfinished[name].resolve():
             problems.append(f"source link differs: {name}")
-    return unfinished.keys(), Counter(kind for _, _, kind in rows), problems
+        requirements[name] = Requirement(kind, description)
+    return unfinished.keys(), requirements, problems
+
+
+def source_area(entry):
+    parts = (ROOT / entry["haskell_file"]).relative_to(CORE).parts
+    if parts[:2] == ("Atlases", "Derived"):
+        return parts[2]
+    if parts[0] == "Atlases":
+        return "/".join(parts[:2])
+    return parts[0]
 
 
 def coverage_by_area(entries):
     """Count each module once in the source directory that owns its implementation."""
     areas = defaultdict(Counter)
     for entry in entries:
-        parts = (ROOT / entry["haskell_file"]).relative_to(CORE).parts
-        if parts[:2] == ("Atlases", "Derived"):
-            area = parts[2]
-        elif parts[0] == "Atlases":
-            area = "/".join(parts[:2])
-        else:
-            area = parts[0]
-        areas[area][entry["coverage"]] += 1
+        areas[source_area(entry)][entry["coverage"]] += 1
     return areas
+
+
+def remaining_markdown(entries, requirements):
+    """Link each open module to its source and show the plan's closure condition."""
+    areas = coverage_by_area(entries)
+    ordered = sorted(areas, key=lambda area: (-areas[area]["aligned"] / areas[area].total(), area))
+    open_by_area = defaultdict(list)
+    for entry in entries:
+        if entry["coverage"] != "aligned":
+            open_by_area[source_area(entry)].append(entry)
+    count = sum(map(len, open_by_area.values()))
+    yield "# Lean and LiquidHaskell alignment by module"
+    yield ""
+    yield (f"**{len(entries) - count} of {len(entries)} modules aligned.** "
+           f"**{count} open.** Individual proof obligations vary in size.")
+    yield ""
+    yield ("Partial modules have a model with outstanding proof, contract or representation work. "
+           "Pending modules also need an executable model.")
+    yield ""
+    yield f"[Alignment plan]({PLAN}) · [Module inventory]({MANIFEST})"
+    yield ""
+    yield "| Area | Aligned | Partial | Pending |"
+    yield "| --- | ---: | ---: | ---: |"
+    for area in ordered:
+        counts = areas[area]
+        yield f"| {area} | {counts['aligned']}/{counts.total()} | {counts['partial']} | {counts['pending']} |"
+    for area in ordered:
+        if area not in open_by_area:
+            continue
+        yield ""
+        yield f"## {area}"
+        yield ""
+        yield "| Module | Status | Work | Remaining requirement |"
+        yield "| --- | --- | --- | --- |"
+        for entry in sorted(open_by_area[area], key=lambda e: (e["coverage"], e["module"])):
+            name = entry["module"]
+            work = requirements[name]
+            yield (f"| [{name}]({ROOT / entry['haskell_file']}) | {entry['coverage'].capitalize()} "
+                   f"| {work.label} | {work.description} |")
+
+
+def module_family(modules, root):
+    return {name for name in modules if name == root or name.startswith(root + ".")}
 
 
 def remaining_for_module(modules, unfinished, root):
     """Separate open work inside a module family from clients of that family."""
-    selected = {name for name in modules if name == root or name.startswith(root + ".")}
+    selected = module_family(modules, root)
     if not selected:
         return None
     return sorted(selected & unfinished), dependents(modules, selected) & unfinished
 
 
-def report_remaining(entries, roots):
-    unfinished, categories, problems = remaining_rows(entries, PLAN.read_text())
+def report_remaining(entries, roots, markdown=False):
+    unfinished, requirements, problems = remaining_rows(entries, PLAN.read_text())
+    if markdown:
+        if roots:
+            names = {entry["module"] for entry in entries}
+            selected = set()
+            for root in roots:
+                family = module_family(names, root)
+                if not family:
+                    problems.append(f"unknown module: {root}")
+                selected.update(family)
+            entries = [entry for entry in entries if entry["module"] in selected]
+        if problems:
+            print(*problems, sep="\n")
+            return 1
+        print("\n".join(remaining_markdown(entries, requirements)))
+        return 0
+    categories = Counter(work.kind for work in requirements.values())
     coverage = Counter(entry["coverage"] for entry in entries)
     print(f"{len(entries)} modules, {len(unfinished)} unfinished, " +
           ", ".join(f"{count} {kind}" for kind, count in sorted(coverage.items())))
@@ -165,9 +241,9 @@ def refresh_inventory(manifest, selected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("names", nargs="*", help="Haskell identifiers, including constructors")
-    parser.add_argument("--remaining", action="store_true",
+    parser.add_argument("--remaining", nargs="?", const="summary", choices=("summary", "markdown"),
                         help="compare plan rows and source links with unfinished modules, "
-                             "grouped by area or listed within each --module with downstream counts")
+                             "or use markdown to show each module's status and remaining requirement")
     parser.add_argument("--refresh-inventory", nargs="+", metavar="MODULE",
                         help="refresh declaration lists for the named unfinished modules")
     parser.add_argument("--contracts", action="store_true",
@@ -179,7 +255,7 @@ def main():
     if args.remaining:
         if args.names or args.refresh_inventory or args.contracts or args.affected:
             parser.error("use --remaining alone or with --module")
-        raise SystemExit(report_remaining(manifest["modules"], args.module))
+        raise SystemExit(report_remaining(manifest["modules"], args.module, args.remaining == "markdown"))
     if args.refresh_inventory:
         if args.names or args.module or args.contracts or args.affected:
             parser.error("use --refresh-inventory separately from reference searches")

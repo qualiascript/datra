@@ -3,6 +3,7 @@
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
 
 -- | Resolved component cells and their checked membership transport.
 module AtlasMerge.Source
@@ -11,16 +12,25 @@ module AtlasMerge.Source
   , rightMergeSource
   , mergeSourceValid
   , mergeSourceContains
+  , mergeRankTag
+  , mergeRankLookup
+  , mergeRankInsertion
+  , mergeComponent
+  , leftMergeComponentImage
+  , rightMergeComponentImage
   , mergeSourceContainsRetag
   , mergeSourceTransport
   , mergeSourceContainsPreserved
   ) where
 
-import Atlas (Atlas)
+import Atlas (Atlas, atlasAcceptsDatum)
 import qualified AtlasExtent as Extent
   ( cellHasOrigin, cellTraceValid, extentContainsRank, cellContainsRank
-  , cellContainsRankInExtent, cellContainsRankPreserved )
-import AtlasMerge.Data (AtlasMergeDatum (..), retagMergeDatum)
+  , atlasCellOriginRankInsertion, cellContainsRankInExtent, cellContainsRankPreserved )
+import AtlasMerge.Data (AtlasMergeDatum (..), AtlasMergeSide (..), retagMergeDatum)
+import DomanialInsertion.Core
+  ( DomanialInsertion (..), composeInsertions, composeInsertionsApply, composePartialInverses )
+import Numeric.Natural (Natural)
 import PageElements.Structure
   ( PageElement, SomePageElement (..), pageElementPrecedes, pageElementTransported, pageElementArrow )
 
@@ -69,6 +79,82 @@ mergeSourceContains left _ (MergeLeftSource (SomePageElement source)) (AtlasMerg
 mergeSourceContains _ right (MergeRightSource (SomePageElement source)) (AtlasMergeRightDatum rankValue) =
   Extent.cellContainsRank right source rankValue
 mergeSourceContains _ _ _ _ = False
+
+-- The member insertion acts on origin ranks. Both branches keep its
+-- complete inverse, including unsuccessful lookups on the selected side.
+-- ALIGN: MERGE-INCLUSION-TAG.
+{-@ reflect mergeRankTag @-}
+mergeRankTag :: AtlasMergeSide -> Natural -> AtlasMergeDatum target
+mergeRankTag AtlasMergeLeft n = AtlasMergeLeftDatum n
+mergeRankTag AtlasMergeRight n = AtlasMergeRightDatum n
+
+-- ALIGN: MERGE-INCLUSION-LOOKUP.
+{-@ reflect mergeRankLookup @-}
+mergeRankLookup :: AtlasMergeSide -> AtlasMergeDatum target -> Maybe Natural
+mergeRankLookup AtlasMergeLeft (AtlasMergeLeftDatum n) = Just n
+mergeRankLookup AtlasMergeRight (AtlasMergeRightDatum n) = Just n
+mergeRankLookup _ _ = Nothing
+
+-- ALIGN: MERGE-INCLUSION-RANK-LEFT-INVERSE.
+{-@ reflect mergeRankLeftInverse @-}
+{-@ mergeRankLeftInverse :: side:AtlasMergeSide -> n:Natural
+      -> {mergeRankLookup side (mergeRankTag side n) == Just n} @-}
+mergeRankLeftInverse :: AtlasMergeSide -> Natural -> ()
+mergeRankLeftInverse AtlasMergeLeft _ = ()
+mergeRankLeftInverse AtlasMergeRight _ = ()
+
+-- ALIGN: MERGE-INCLUSION-RANK-INSERTION.
+{-@ reflect mergeRankInsertion @-}
+{-@ mergeRankInsertion :: side:AtlasMergeSide
+      -> {mapping:DomanialInsertion Natural (AtlasMergeDatum target) |
+           applyInsertion mapping == mergeRankTag side && preimage mapping == mergeRankLookup side} @-}
+mergeRankInsertion :: AtlasMergeSide -> DomanialInsertion Natural (AtlasMergeDatum target)
+mergeRankInsertion side =
+  DomanialInsertion (mergeRankTag side) (mergeRankLookup side) (mergeRankLeftInverse side)
+
+-- ALIGN: MERGE-LEFT-COMPONENT.
+-- ALIGN: MERGE-RIGHT-COMPONENT.
+-- ALIGN: MERGE-INCLUSION-RAW-COMPONENT.
+{-@ reflect mergeComponent @-}
+{-@ mergeComponent :: side:AtlasMergeSide -> owner:Atlas a s d o f
+      -> source:{PageElement s object | Extent.cellHasOrigin owner source && Extent.cellTraceValid owner source}
+      -> {mapping:DomanialInsertion ({datum:d object | atlasAcceptsDatum owner source datum})
+                    (AtlasMergeDatum target) |
+           mapping == composeInsertions (mergeRankInsertion side) (Extent.atlasCellOriginRankInsertion owner source)
+           && preimage mapping == composePartialInverses
+                (preimage (Extent.atlasCellOriginRankInsertion owner source)) (mergeRankLookup side)} @-}
+mergeComponent :: AtlasMergeSide -> Atlas a s d o f -> PageElement s object
+  -> DomanialInsertion (d object) (AtlasMergeDatum target)
+mergeComponent side owner source =
+  composeInsertions (mergeRankInsertion side) (Extent.atlasCellOriginRankInsertion owner source)
+
+-- ALIGN: MERGE-LEFT-COMPONENT-IMAGE.
+{-@ leftMergeComponentImage :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> source:{PageElement ls object | Extent.cellHasOrigin left source && Extent.cellTraceValid left source}
+      -> datum:{ld object | atlasAcceptsDatum left source datum}
+      -> image:{AtlasMergeDatum target | image == applyInsertion (mergeComponent AtlasMergeLeft left source) datum}
+      -> {mergeSourceContains left right (leftMergeSource left right source) image
+           && image == AtlasMergeLeftDatum (applyInsertion (Extent.atlasCellOriginRankInsertion left source) datum)} @-}
+leftMergeComponentImage :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement ls object -> ld object -> AtlasMergeDatum target -> ()
+leftMergeComponentImage left _ source datum _ =
+  let ranks = Extent.atlasCellOriginRankInsertion left source
+  in composeInsertionsApply (mergeRankInsertion AtlasMergeLeft) ranks datum `seq`
+     insertionLeftInverse ranks datum
+
+-- ALIGN: MERGE-RIGHT-COMPONENT-IMAGE.
+{-@ rightMergeComponentImage :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> source:{PageElement rs object | Extent.cellHasOrigin right source && Extent.cellTraceValid right source}
+      -> datum:{rd object | atlasAcceptsDatum right source datum}
+      -> image:{AtlasMergeDatum target | image == applyInsertion (mergeComponent AtlasMergeRight right source) datum}
+      -> {mergeSourceContains left right (rightMergeSource left right source) image
+           && image == AtlasMergeRightDatum (applyInsertion (Extent.atlasCellOriginRankInsertion right source) datum)} @-}
+rightMergeComponentImage :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement rs object -> rd object -> AtlasMergeDatum target -> ()
+rightMergeComponentImage _ right source datum _ =
+  let ranks = Extent.atlasCellOriginRankInsertion right source
+  in composeInsertionsApply (mergeRankInsertion AtlasMergeRight) ranks datum `seq`
+     insertionLeftInverse ranks datum
 
 -- ALIGN: MERGE-SOURCE-CELL-MEMBERSHIP-RETAG.
 {-@ mergeSourceContainsRetag :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf

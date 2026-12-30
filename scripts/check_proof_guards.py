@@ -12190,7 +12190,9 @@ observedRoundTrip = relabelTransposalRoundTrip
       -> source:{OwnedTransposalElement sa s sd | ownedTransposalElementOwner source == atlasOwner sourceOwner}
       -> {target:OwnedTransposalElement ta s td |
            ownedTransposalElementOwner target == atlasOwner targetOwner
-           && ownedTransposalElementRaw target == relabelTransposalElement sourceOwner targetOwner (ownedTransposalElementRaw source)} @-}
+           && ownedTransposalElementRaw target == relabelTransposalElement sourceOwner targetOwner (ownedTransposalElementRaw source)
+           && transposalElementSource (ownedTransposalElementRaw target)
+                == transposalElementSource (ownedTransposalElementRaw source)} @-}
 observedOwningRelabel :: Atlas sa s sd o f -> Atlas ta s td o f
   -> OwnedTransposalElement sa s sd -> OwnedTransposalElement ta s td
 observedOwningRelabel = relabelOwnedTransposalElement
@@ -12218,6 +12220,10 @@ TRANSPOSAL_RELABEL_PUBLIC_GUARDS = {
         TRANSPOSAL_RELABEL_PUBLIC_SOURCE, 'observedOwningRelabel', 'ownedTransposalElementOwner source == atlasOwner sourceOwner', 'True'),
     'owning transposal relabel preserves the original raw action': public_observation_guard(
         TRANSPOSAL_RELABEL_PUBLIC_SOURCE, 'observedOwningRelabel', 'ownedTransposalElementRaw target ==', 'ownedTransposalElementRaw target /='),
+    'owning transposal relabel preserves the complete occurrence': public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, 'observedOwningRelabel',
+        '== transposalElementSource (ownedTransposalElementRaw source)',
+        '/= transposalElementSource (ownedTransposalElementRaw source)'),
     'owning transposal relabel requires the same pagination': public_observation_guard(
         TRANSPOSAL_RELABEL_PUBLIC_SOURCE, 'observedOwningRelabel', 'atlasPagination targetOwner == atlasPagination sourceOwner', 'True'),
 
@@ -22623,61 +22629,200 @@ proofGuard = memberDominion
 }
 
 
-MERGE_RESOLUTION_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs"
-MERGE_RESOLUTION_GUARDS = {
-    "merge cell disjointness requires distinct positions": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> cell:{PageElement ms a | pageElementPage cell > 0}
-      -> datum:{AtlasMergeDatum c | mergeCellContains left right cell datum}
-      -> {not (mergeCellContains left right cell datum)} @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
-  -> PageElement ms a -> AtlasMergeDatum c -> ()
-proofGuard left right cell datum = mergeCellContainsDisjoint left right cell cell datum
-""",
-    "merge cell disjointness requires one page": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+MERGE_RESOLUTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeResolutionPublicGuard where
+import Atlas (Atlas, atlasFolio)
+import qualified AtlasExtent as Extent
+import AtlasMerge.Data (AtlasMergeDatum)
+import AtlasMerge.Page (AtlasMergePageCell, mergePageContains)
+import AtlasMerge.Resolution
+import AtlasMerge.Source (AtlasMergeSource (..), mergeSourceValid, mergeSourceContains)
+import AtlasMerge.Transport (mergeOccurrenceResolvable, mergeOccurrenceTraceValid)
+import Numeric.Natural (Natural)
+import PageElements (traceLookupPresent)
+import PageElements.Structure (PageElement (..), SomePageElement (..))
+
+{-@ observedResolution :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> occurrence:PageElement ms object
+      -> {resolved:Maybe ({source:AtlasMergeSource ls rs | mergeSourceValid left right source
+           && mergeResolvedAt left occurrence source}) |
+           traceLookupPresent resolved == mergePositionResolvable left right occurrence} @-}
+observedResolution :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> PageElement ms object
+  -> Maybe (AtlasMergeSource ls rs)
+observedResolution = resolveMergeCell
+
+{-@ observedOwning :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> occurrence:{PageElement ms object | mergeOccurrenceTraceValid left right occurrence}
+      -> {resolved:Maybe ({source:AtlasMergeSource ls rs | mergeSourceValid left right source
+           && mergeResolvedAt left occurrence source}) |
+           traceLookupPresent resolved && resolved == resolveMergeCell left right occurrence} @-}
+observedOwning :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> PageElement ms object
+  -> Maybe (AtlasMergeSource ls rs)
+observedOwning left right occurrence =
+  mergeOccurrenceResolvable left right occurrence `seq` resolveMergeCell left right occurrence
+
+{-@ selectedRank :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> PageElement ms object -> Natural -> Maybe Bool @-}
+selectedRank :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> PageElement ms object -> Natural -> Maybe Bool
+selectedRank left right occurrence n =
+  case resolveMergeCell left right occurrence of
+    Just (MergeLeftSource (SomePageElement cell)) -> Just (Extent.cellContainsRank left cell n)
+    Just (MergeRightSource (SomePageElement cell)) -> Just (Extent.cellContainsRank right cell n)
+    _ -> Nothing
+
+{-@ nativeRank :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> page:Natural -> cell:{AtlasMergePageCell | mergePageContains (atlasFolio left) (atlasFolio right) page cell}
+      -> Natural -> {result:Maybe Bool | traceLookupPresent result} @-}
+nativeRank :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> AtlasMergePageCell -> Natural -> Maybe Bool
+nativeRank left right page cell n = withMergeNativeCell left right page cell
+  (\source -> Extent.cellContainsRank left source n)
+  (\source -> Extent.cellContainsRank right source n)
+
+{-@ observedCell :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> occurrence:PageElement ms object -> datum:AtlasMergeDatum cell
+      -> {result:Bool | result == mergeCellContains left right occurrence datum} @-}
+observedCell :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement ms object -> AtlasMergeDatum cell -> Bool
+observedCell left right occurrence datum =
+  case resolveMergeCell left right occurrence of
+    Nothing -> False
+    Just source -> mergeSourceContains left right source datum
+
+{-@ observedDisjoint :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
       -> first:{PageElement ms a | pageElementPage first > 0}
-      -> second:{PageElement ms b | pageElementPosition second /= pageElementPosition first}
-      -> datum:{AtlasMergeDatum c | mergeCellContains left right first datum}
-      -> {not (mergeCellContains left right second datum)} @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
-  -> PageElement ms a -> PageElement ms b -> AtlasMergeDatum c -> ()
-proofGuard = mergeCellContainsDisjoint
-""",
-    "merge cell disjointness requires a positive raw page": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> first:PageElement ms a
       -> second:{PageElement ms b | pageElementPage second == pageElementPage first
            && pageElementPosition second /= pageElementPosition first}
       -> datum:{AtlasMergeDatum c | mergeCellContains left right first datum}
       -> {not (mergeCellContains left right second datum)} @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+observedDisjoint :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
   -> PageElement ms a -> PageElement ms b -> AtlasMergeDatum c -> ()
-proofGuard = mergeCellContainsDisjoint
-""",
-    "native merge resolution requires an accepted cell": """
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> AtlasMergePageCell -> Maybe ()
-proofGuard left right page cell = withMergeNativeCell left right page cell (\\_ -> ()) (\\_ -> ())
-""",
-    "native merge resolution cannot shift the component page": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> page:Natural -> cell:{AtlasMergePageCell | mergePageContains (atlasFolio left) (atlasFolio right) page cell}
-      -> Natural -> Maybe Bool @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> AtlasMergePageCell -> Natural -> Maybe Bool
-proofGuard left right page cell rankValue = withMergeNativeCell left right page cell
-  (\\source -> Extent.cellContainsRank left (source {pageElementPage = page + 1}) rankValue)
-  (\\source -> Extent.cellContainsRank right (source {pageElementPage = page + 1}) rankValue)
-""",
+observedDisjoint = mergeCellContainsDisjoint
+"""
+
+MERGE_RESOLUTION_GUARDS = {
+    "merge resolution rejects a missing cell": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedCell", "Nothing -> False", "Nothing -> True"),
+    "merge resolution uses membership of the selected cell": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedCell", "mergeSourceContains left right source datum",
+        "not (mergeSourceContains left right source datum)"),
+    "merge cell disjointness requires distinct positions": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedDisjoint",
+        "pageElementPosition second /= pageElementPosition first", "True"),
+    "merge cell disjointness requires one page": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedDisjoint",
+        "pageElementPage second == pageElementPage first", "True"),
+    "merge cell disjointness requires a positive raw page": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedDisjoint", "pageElementPage first > 0", "True"),
+    "native merge resolution requires an accepted cell": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "nativeRank",
+        "mergePageContains (atlasFolio left) (atlasFolio right) page cell", "True"),
+    "native merge resolution cannot shift the component page": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "nativeRank", " source n)", " (source {pageElementPage = page + 1}) n)"),
     "merge resolution cannot switch the left cell's owner": """
 {-@ proofGuard :: Atlas la ls ld lo lf -> Atlas la ls ld lo lf
       -> Atlas ra rs rd ro rf -> PageElement ms object -> Maybe Bool @-}
 proofGuard :: Atlas la ls ld lo lf -> Atlas la ls ld lo lf
   -> Atlas ra rs rd ro rf -> PageElement ms object -> Maybe Bool
 proofGuard left other right occurrence =
-  mergeSourceCell left right occurrence False
-    (\\source -> Extent.cellContainsRank other source 0) (\\_ -> False)
+  case resolveMergeCell left right occurrence of
+    Just (MergeLeftSource (SomePageElement source)) -> Just (Extent.cellContainsRank other source 0)
+    _ -> Nothing
+""",
+    "merge resolution cannot switch the right cell's owner": """
+{-@ proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+      -> Atlas ra rs rd ro rf -> PageElement ms object -> Maybe Bool @-}
+proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> Atlas ra rs rd ro rf -> PageElement ms object -> Maybe Bool
+proofGuard left right other occurrence =
+  case resolveMergeCell left right occurrence of
+    Just (MergeRightSource (SomePageElement source)) -> Just (Extent.cellContainsRank other source 0)
+    _ -> Nothing
 """,
 }
+for condition, old, new in [
+    ("requires the correct component", "mergeSourceValid left right source", "not (mergeSourceValid left right source)"),
+    ("keeps the requested location", "mergeResolvedAt left occurrence source", "not (mergeResolvedAt left occurrence source)"),
+    ("preserves failure", "traceLookupPresent resolved == mergePositionResolvable left right occurrence", "traceLookupPresent resolved"),
+    ("preserves success", "traceLookupPresent resolved == mergePositionResolvable left right occurrence", "not (traceLookupPresent resolved)"),
+]:
+    MERGE_RESOLUTION_GUARDS["merge resolution " + condition] = public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedResolution", old, new)
+for condition, old, new in [
+    ("requires a valid trace", "mergeOccurrenceTraceValid left right occurrence", "True"),
+    ("retains the actual lookup", "resolved == resolveMergeCell", "resolved /= resolveMergeCell"),
+    ("succeeds on a valid occurrence", "traceLookupPresent resolved", "not (traceLookupPresent resolved)"),
+]:
+    MERGE_RESOLUTION_GUARDS["merge resolution " + condition] = public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedOwning", old, new)
+
+MERGE_COMPONENT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeComponentPublicGuard where
+import Atlas (Atlas, atlasAcceptsDatum)
+import qualified AtlasExtent as Extent
+import AtlasMerge.Data (AtlasMergeDatum (..), AtlasMergeSide (..))
+import AtlasMerge.Source
+import DomanialInsertion.Core (applyInsertion, preimage, composePartialInverses)
+import PageElements.Structure (PageElement)
+
+{-@ observedLookup :: side:AtlasMergeSide -> owner:Atlas a s d o f
+      -> source:{PageElement s object | Extent.cellHasOrigin owner source && Extent.cellTraceValid owner source}
+      -> target:AtlasMergeDatum cell
+      -> {result:Maybe ({v:d object | atlasAcceptsDatum owner source v}) |
+           result == composePartialInverses (preimage (Extent.atlasCellOriginRankInsertion owner source))
+             (mergeRankLookup side) target} @-}
+observedLookup :: AtlasMergeSide -> Atlas a s d o f -> PageElement s object
+  -> AtlasMergeDatum cell -> Maybe (d object)
+observedLookup side owner source target = preimage (mergeComponent side owner source) target
+
+{-@ observedLeft :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> source:{PageElement ls object | Extent.cellHasOrigin left source && Extent.cellTraceValid left source}
+      -> datum:{ld object | atlasAcceptsDatum left source datum}
+      -> image:{AtlasMergeDatum cell | image == applyInsertion (mergeComponent AtlasMergeLeft left source) datum}
+      -> {mergeSourceContains left right (leftMergeSource left right source) image
+           && image == AtlasMergeLeftDatum (applyInsertion (Extent.atlasCellOriginRankInsertion left source) datum)} @-}
+observedLeft :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement ls object -> ld object -> AtlasMergeDatum cell -> ()
+observedLeft = leftMergeComponentImage
+
+{-@ observedRight :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> source:{PageElement rs object | Extent.cellHasOrigin right source && Extent.cellTraceValid right source}
+      -> datum:{rd object | atlasAcceptsDatum right source datum}
+      -> image:{AtlasMergeDatum cell | image == applyInsertion (mergeComponent AtlasMergeRight right source) datum}
+      -> {mergeSourceContains left right (rightMergeSource left right source) image
+           && image == AtlasMergeRightDatum (applyInsertion (Extent.atlasCellOriginRankInsertion right source) datum)} @-}
+observedRight :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement rs object -> rd object -> AtlasMergeDatum cell -> ()
+observedRight = rightMergeComponentImage
+"""
+
+MERGE_COMPONENT_PUBLIC_GUARDS = {
+    "merge component inverse uses the selected side": public_observation_guard(
+        MERGE_COMPONENT_PUBLIC_SOURCE, "observedLookup", "mergeRankLookup side", "mergeRankLookup AtlasMergeLeft"),
+    "merge component inverse retains the original lookup": public_observation_guard(
+        MERGE_COMPONENT_PUBLIC_SOURCE, "observedLookup", "result == composePartialInverses", "result /= composePartialInverses"),
+}
+for side, other in [("Left", "Right"), ("Right", "Left")]:
+    for condition, old, new in [
+        ("requires the chosen source datum", f"atlasAcceptsDatum {side.lower()} source datum", "True"),
+        ("requires the actual image", f"image == applyInsertion (mergeComponent AtlasMerge{side} {side.lower()} source) datum", "True"),
+        ("keeps its tag", f"image == AtlasMerge{side}Datum", f"image == AtlasMerge{other}Datum"),
+        ("keeps the original rank", f"image == AtlasMerge{side}Datum", f"image /= AtlasMerge{side}Datum"),
+        ("certifies the selected cell", f"mergeSourceContains left right ({side.lower()}MergeSource left right source) image",
+         f"not (mergeSourceContains left right ({side.lower()}MergeSource left right source) image)"),
+    ]:
+        MERGE_COMPONENT_PUBLIC_GUARDS[f"merge component {side.lower()} {condition}"] = public_observation_guard(
+            MERGE_COMPONENT_PUBLIC_SOURCE, "observed" + side, old, new)
 
 MERGE_CELL_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs"
 MERGE_CELL_GUARDS = {
@@ -25753,7 +25898,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (ATLAS_CONSTRUCTION_SOURCE, ATLAS_CONSTRUCTION_GUARDS),
                                     (ATLAS_DATA_SOURCE, ATLAS_DATA_GUARDS),
                                     (MEMBERSHIP_DOMINION_SOURCE, MEMBERSHIP_DOMINION_GUARDS),
-                                    (MERGE_RESOLUTION_SOURCE, MERGE_RESOLUTION_GUARDS),
                                     (MERGE_CELL_SOURCE, MERGE_CELL_GUARDS),
                                     (SEQUENCE_RESOLUTION_SOURCE, SEQUENCE_RESOLUTION_GUARDS)]:
             check_group(source_path.read_text(), guards)
@@ -25830,6 +25974,8 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_GUARDS)
+        check_group(MERGE_RESOLUTION_PUBLIC_SOURCE, MERGE_RESOLUTION_GUARDS)
+        check_group(MERGE_COMPONENT_PUBLIC_SOURCE, MERGE_COMPONENT_PUBLIC_GUARDS)
         check_group(CHARTER_IMAGE_COVERAGE_PUBLIC_SOURCE, CHARTER_IMAGE_COVERAGE_PUBLIC_GUARDS)
         check_group(CHARTER_ORDERED_COVERAGE_PUBLIC_SOURCE, CHARTER_ORDERED_COVERAGE_PUBLIC_GUARDS)
         check_group(CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, CHARTER_OBJECT_PREIMAGE_PUBLIC_GUARDS)
