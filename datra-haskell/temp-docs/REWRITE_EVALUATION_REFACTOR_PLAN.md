@@ -3,6 +3,7 @@
 This document specifies the current architectural guardrails, open baseline test failures, and remaining PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
 - **Test Migration & PR 2B Verification PR**: Migrate the remaining test suites (`DatraTypesTests.hs`, `DatraParsingTests.hs`, `DatraRewriteStackTests.hs`, `DatraInterpretingTests.hs`, and `test/Datra/Interpreter/{StandardLibraryTests,FunctionTests,ValInjectivityTests,ClosureCollectorTests,ScopeTests}.hs`) onto the unified `DeclarationExpression` / `BlockEntry` / `EvaluatedDependentDeclarationValue` / `Datra.TestSyntax` / opaque `DatraTypes` APIs, add the PR 2B regression suite (bidirectional `it`, `declarationContainerSpec` / `LeafHeldScopeOpen` waking, `def`-guarded typed block admission & top-level optional-head rejection, subtype-based shadowing, optional names vs. optional values, and stratified declaration parsing), and verify the full `-f-liquid` test suite.
+- **[Access and coalized maps](#access-and-coalized-maps)** — After PR 2B-Tests, unify access under `@`, free `[]` for coalized maps, then move coalization into the collection definitions. Gate only the collection change on the recursive stdlib path.
 - **Part 3 (`PR 3A` – `PR 3C`)**: Generic scoping, hoisted `GenericNames`, `Map`-backed overload/binding tables & `^T` protection (`PR 3A`), lean `ClosureContext` removing `ClosureSelf`, `DefinitionReference`, and `selfRecursive` (`PR 3B`), and shared AST/scope authorities for `Inverse`, `Recursion`, and `Identifier` (`PR 3C`).
 - **Part 4 (`PR 4A` – `PR 4C`)**: Acyclic `Declaration`/`Function`/`Scope` splits, `ScopeProtection` opacity & generic telescope collapse (`PR 4A`), per-scope lazy `DeclarationEvaluationMemo` (`PR 4B`), and unified parse/rewrite pipeline (`Interpreting/Rewrite.hs`) & outer IO/CLI monads (`PR 4C`).
 - **Post-Part-4 Follow-Ups**: Bound parameter inhabitants for open typed expressions and lazy positional indexing/rendering of `this`.
@@ -109,6 +110,77 @@ Every PR must preserve the following invariants and boundaries:
 
 ---
 
+## Access and coalized maps
+
+**Proposed order** — Finish PR 2B-Tests so the old forms have a regression baseline. Land Maps A and B as consecutive PRs before PR 3A. This retires bracket access before any old call site can silently become application. Maps C changes which values occupy one slot. Run it next if the existing `fun` definitions work through the host. Otherwise continue Part 3 and return to C when `Datra.fun_body` is wired. Keep the deferred `this` member shape and rendering decision separate.
+
+### PR Maps A — One access operator, two receiver views
+
+Parse one tight, left-associative `@` suffix in `Parsing.accessedTerm`. Give it one surface AST node and one rewrite decision. Keep the right operand as syntax until the receiver's view is known. Parentheses delimit a compound operand on either view. The spelling `@(...)` alone cannot tell us which one we have.
+
+| Current source | Target source | What must survive |
+| --- | --- | --- |
+| `a[b][c]` | `a@b@c` | Select from the first result |
+| `a[b[c]]` | `a@(b@c)` | Compute the selector first |
+| `a[b].c` | `a@b.c` | Project from the selection. Use `a@(b.c)` to project inside the selector |
+| `f a.b[i + 1]` | `f a.b@(i + 1)` | Projection and access bind inside application |
+| `slots[0..n]` | `slots@(0..n)` | Select a range from the generic map in `Args` |
+| `a[0; 1..]` | `a@(0; 1..)` | Retain the selected tail as one member |
+| `a[0, 1..]` | `a@(0, 1..)` | Concatenate the selections |
+| `Datra@(do …)` | `Datra@(do …)` | Select syntax from the provider while capturing in the caller |
+
+- **Provider view.** Use the lexical `DeclarationGroup` exposed by `scopedDeclarationGroupForValue`. Reuse `HeldProviderOpen`, qualified candidate search and publication wake-up. Preserve contextual depths and rejected-candidate evidence. Never reinterpret a rejected provider phrase as a value lookup.
+- **Map view.** Rewrite the selector in caller scope and lower to `MapAccess`. Preserve `lazyRecursivePrefix`, checked `accessValues`, clipping, specifications and mapped selectors. Ordinary access must work on an open parameter or a lazy recursive source without first evaluating it to try opening a provider. Keep `.` as isolated namespace projection.
+
+**Check the boundary first.** A declaration family can carry enumeration evidence while `dependentDeclarationFamilyValue` still wraps `emptyAtlasMap`. Conversely, `coalizeDependentDeclarationFamily` can attach that same family to an actual ordinal map. Treat the lexical provider and its projected rows as distinct views. Record which view was exposed at construction or projection if the existing evidence cannot distinguish them lazily. Never dispatch on mere presence of a family or try both operations in order.
+
+Test a plain map, a named map without a lexical group, the host provider, a pending provider and the projected rows of a group. Check which views aliases preserve and whether source can expose both at once. If a receiver genuinely offers both with no way to distinguish them, resolve that case before switching the grammar. Include the future `this@i` in that audit without forcing enumeration on scope creation.
+
+**Exit check** — One surface operator, no postfix bracket parser. Migrate `libs/std.datra`, fixtures, embedded programs, source rendering and the root README's `Args` example in this PR. Verify the table, `a@b.c`, grouped nested selectors and an invalid insertion. Test provider capture, suspension and rejection alongside ordinary access without the stdlib. Preserve separate round trips for source and canonical AST data (`Pretty` / `CanonicalParsing`).
+
+### PR Maps B — Square brackets construct a coalized map
+
+Give `()`, `{}` and `[]` a common sequence parser for atlas, argumentative and coalized maps. Represent the bracketed members alongside `AtlasMap` and `ArgumentativeMap` and preserve the delimiter through syntax matching. Assemble the ordinary atlas contents first, then apply `coalizeValue` once to the whole result. A coalized map occupies one outer position and retains access to its internal positions.
+
+| Target source | Meaning or result |
+| --- | --- |
+| `[]` | Coalize the empty atlas `()` |
+| `[x]` | Coalize `x` once, including when it is already a map |
+| `[a; b]` | Coalize the sequence as a whole |
+| `[a, b]` | Coalize the concatenation as a whole |
+| `([10; 20]; 30)@0@1` | `20` |
+| `([10; 20]; 30)@1` | `30` |
+| `f[x]` | Apply `f` to `[x]`, just like `f [x]`. Access is always `f@x` |
+
+Remove unary `><` from source operators, prefix and application parsing, matching and source output. Update AST traversal, inverse matching, canonical parsing and printing together. Keep one semantic coalization implementation. Replace `>< (List Char)` with `[List Char]` and likewise for `InhabitedStr` until Maps C. Migrate the integer definitions immediately.
+
+```datra
+let Int := [Nat; $Complement?]
+let IntLimit := [NatLimit; $Complement?]
+```
+
+**Exit check** — Parse, rewrite, evaluate and re-render the examples. Cover newline separators, grouped arrows, nested brackets, optional names and optional values. Check idempotence, overlapping positional operands, named rejection, a single function argument and preserved declaration views. Reject unary `><`. No legacy access alias or whitespace exception.
+
+### PR Maps C — Coalize collections at their definitions
+
+Wrap each completed fixed point. This keeps the empty case, cons step and binding of `this` visible to `recursiveCollection` in `Evaluation.Expression.Recursion`. The nonempty list needs its own outer boundary because it constructs a fresh head/tail pair.
+
+```datra
+let List := (&T? -> Any) (do yield [fun (() | (T; this))])
+InhabitedList := (&T? -> Any) (do yield [T; List T])
+Stream := (&T? -> Any) (do yield [fun (T; this)])
+Collection := (&T? -> Any) (do yield ((List T) | (Stream T)))
+
+let Str := List Char
+let InhabitedStr := InhabitedList Char
+```
+
+**Check the semantic boundary before changing the aliases.** `accessSingleValue` currently dispatches on `DependentSumForm`, while `coalizeValue` exposes `CoalizationForm`. Verify that collection projection and validation still reach the underlying dependent sum through that boundary. Preserve the outer slot when forwarding a collection operation. Reuse `Strings.Value.coalizedCharSequenceLang` for character lists and keep string recognition independent of alias names.
+
+**Exit check** — Compare raw and bracketed fixed points for element access, finite prefixes of streams, membership, specification and invalid elements. Then exercise the actual stdlib definitions. Check empty, singleton and nested lists, split head/tail matching, adjacent collections as separate arguments, `Collection` alternatives, `Str = List Char`, `InhabitedStr = InhabitedList Char`, empty-string exclusion from `InhabitedStr`, and `List Str` preserving two strings. A finite observation of a stream must terminate without traversing its tail.
+
+---
+
 ## Part 3 — Generics, Lean `ClosureContext`, `Inverse` & `Recursion`
 
 ### PR 3A — Generic Scoping, Hoisted `GenericNames`, `Map`-Backed Slot Tables & `^T` Existential Protection
@@ -176,7 +248,7 @@ Every PR must preserve the following invariants and boundaries:
 
 ### Post-Part-4 Follow-Ups
 - **Bound parameter inhabitants for open typed expressions (`if`, boolean ops, arithmetic, calls inside function bodies)**: Distinguish a bound parameter inhabitant (`x : Nat`, an unknown element of domain `D`) from a known federation constant (`let T := Nat`) inside `InterpretedValue` (analogous to `ScopeProtection`), so `evaluateExpressionInScope` evaluates concrete expressions concretely (`0 == 0` -> `true`, `Nat == 0` -> `false`) and open parameter expressions (`x == 0`, `x < 10`, `x + 1`, `a and b`, `f x`) to their codomain/image type without any separate static type-checker or AST shortcut in `Evaluation.Syntax`.
-- **Positional indexing & rendering of `this` (`this[i]` / `yield this`)**: Resolve Open Baseline Failure #1 (`StandardLibraryTests.hs:31–33` and `ScopeTests.hs:228–236`) without reintroducing eager enumeration when constructing `this`: decide the exact `this[i]` member shape (`name : value` tuple vs. raw value, and whether `this[0][2] == "$def"` remains part of the contract), demand `DeclarationFamilyEnumeration` lazily in `accessValues` / `Evaluation.Presentation` rather than inside `dependentDeclarationFamilyValue`, and restore `do x := 7; yield this` and `this[y-x]` coverage.
+- **Positional indexing and rendering of `this` after Maps A** — Resolve Open Baseline Failure #1 (`StandardLibraryTests.hs:31–33` and `ScopeTests.hs:228–236`). Decide whether `this@i` returns a `name : value` tuple or a raw value and whether `this@0@2 == "$def"` remains part of the contract. Demand `DeclarationFamilyEnumeration` lazily in `accessValues` / `Evaluation.Presentation`. Keep construction of `this` lazy and restore `do x := 7; yield this` and `this@(y-x)` coverage.
 
 ---
 
@@ -186,6 +258,9 @@ Every PR must preserve the following invariants and boundaries:
   - Migrate all remaining test suites (`DatraTypesTests.hs`, `DatraParsingTests.hs`, `DatraRewriteStackTests.hs`, `DatraInterpretingTests.hs`, and `test/Datra/Interpreter/{StandardLibraryTests,FunctionTests,ValInjectivityTests,ClosureCollectorTests,ScopeTests}.hs`) onto PR 2B's unified `DeclarationExpression` / `BlockEntry` / `EvaluatedDependentDeclarationValue` / `Datra.TestSyntax` / opaque `DatraTypes` APIs; update obsolete optional-head block-entry tests in `StandardLibraryTests.hs`.
   - Add stdlib-free and stdlib regression suites for bidirectional `it` (required/optional heads, total-counterpart collapse, outer `it` isolation & `_it 1`, inner shadowing & `ScopedExpression` isolation, `declarationContainerSpec` / `LeafHeldScopeOpen` waking, lazy two-sided knot termination, mutually dependent specification & subfederation, Cartesian vs. dependent fibers), `def`-guarded typed block admission & rejections (including top-level optional-head rejection), uniform subtype-based shadowing (including lazy annotation-only demand, parameterized `def`, and nested `def` chain soundness), optional names vs. optional values (`a? : T`, `a? : T := v`, `T?`, `~>`, `<~`, `of`), and stratified declaration parsing.
   - Full `cabal build all --enable-tests -f-liquid` (0 errors, 0 warnings) and full `-f-liquid` test suite verification.
+- [ ] **PR Maps A** — Unify `@` by receiver view, migrate all bracket access and verify provider scope and lazy selectors.
+- [ ] **PR Maps B** — Introduce coalized map brackets, retire unary `><` and migrate source output and stdlib definitions.
+- [ ] **PR Maps C** — Once recursive stdlib definitions run, coalize `List`, `InhabitedList` and `Stream`, then simplify both string aliases.
 - [ ] **PR 3A — Generic Scoping, `GenericNames`, `Map`-Backed Slot Tables & `^T` Protection**
   - Dynamic/multi-branch/template generic binders shadow outer generics without `domainGenericStaticNames`; `identifierIsPrivate` catches private members in multi-branch optional generic families; ordinary params do not shadow in `domain`/`codomain` or non-block bodies; `^T` protection holds on dynamic, nested-map, and `EitherType` parameters; `Map`-backed `Overload.hs`/`MatchedArgumentBindings` prevent duplicate slot bindings and stop swallowing hard errors in `matchSlotValue`, `inferGenericArgument`, and `isSubfederation`; lazy `FunctionDerivedViews` prevent eager body/bound evaluation at function creation.
 - [ ] **PR 3B — Lean `ClosureContext` & Removal of `ClosureSelf` / `DefinitionReference` / `selfRecursive`**
