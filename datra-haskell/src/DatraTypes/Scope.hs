@@ -7,6 +7,7 @@ module DatraTypes.Scope
   ( Scope
   , scopeActivation
   , ContextualTarget (..)
+  , ContextualEntry (..)
   , ContextualChain
   , DeclarationVisibility (..)
   , DeclarationRole (..)
@@ -62,6 +63,7 @@ import Evaluation.Value
   ( Scope
   , scopeActivation
   , ContextualTarget (..)
+  , ContextualEntry (..)
   , ContextualChain
   , DependentDeclarationBinding
   , DeclarationOccurrence

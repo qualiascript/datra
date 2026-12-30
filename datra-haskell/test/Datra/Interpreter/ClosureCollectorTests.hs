@@ -24,6 +24,7 @@ import Datra.TestSyntax
   , optionalDependentType
   )
 import DatraLanguage.AST
+import DatraLanguage.SlotIndex (zeroSlot)
 import DatraLanguage.ContextualDeclaration
   ( ContextualRole (ContextualThis, ContextualIt)
   , contextualAccess
@@ -93,7 +94,7 @@ closureCollectorTests = testGroup "structural closure collection"
       testDistinctSlots
   , testCase "captured implementations close transitively"
       testTransitiveCapture
-  , testCase "the actual recursive self edge becomes contextual this"
+  , testCase "recursive self edge terminates without rewriting written reference"
       testRecursiveSelf
   , testCase "block locals remain local instead of becoming captures"
       testBlockLocal
@@ -103,7 +104,7 @@ closureCollectorTests = testGroup "structural closure collection"
       testShadowedRecursiveTail
   , testCase "the evaluator captures a later block-wide let by its root"
       testEvaluatedBlockWideLet
-  , testCase "mutual recursion retains one peer and rewrites the back edge"
+  , testCase "mutual recursion retains one peer and keeps back edge verbatim"
       testEvaluatedMutualRecursion
   , testCase "an equal function implementation cannot impersonate the selected declaration"
       testEqualFunctionImplementations
@@ -143,6 +144,18 @@ closureCollectorTests = testGroup "structural closure collection"
       testMultiBranchLiteralDeclarationScoping
   , testCase "inverse derivation respects local declaration captures and MaybeThen local it"
       testInverseRespectsLocalDeclarationAndMaybeThenScopes
+  , testCase "ScopedExpression isolates body from ambient captures"
+      testScopedExpressionIsolatesBody
+  , testCase "codomain captures outer name even when a parameter shares that name"
+      testCodomainDoesNotBindOrdinaryParameter
+  , testCase "subtype-shadowed def declarations are captured lexically"
+      testShadowedDefCapturedLexically
+  , testCase "bare _this/_it and dynamic Lookup degrade to opaque while static Lookup captures"
+      testBareContextualAndLookupClosure
+  , testCase "ambient DeclarationBranchApplication rule is captured"
+      testAmbientBranchApplicationCaptured
+  , testCase "closing a block referencing recursive Fun this does not diverge"
+      testRecursiveFunThisDoesNotDiverge
   ]
 
 testDoBodyRetainsClosedSource :: Assertion
@@ -157,7 +170,7 @@ testDoBodyRetainsClosedSource = do
       evaluate expression = either (fail . show) pure
         (evaluateExpressionInScope scope expression)
   value <- evaluate attached
-  (_, _, closedBlock) <- requireClosedBlockFunctionSource value
+  (_, closedBlock) <- requireClosedBlockFunctionSource value
   assertEqual "the private transitive dependency survives"
     [dependentDeclarationHead helper, dependentDeclarationHead private]
     (map blockEntryHead (expressionBlockCapturedDeclarations closedBlock))
@@ -180,8 +193,7 @@ testCaptureFreeBodyEquality = do
         (evaluateExpressionInScope scope expression)
   firstValue <- evaluate body
   secondValue <- evaluate body
-  (selfRecursive, _, closedBlock) <- requireClosedBlockFunctionSource firstValue
-  assertEqual "capture-free body is not self-recursive" False selfRecursive
+  (_, closedBlock) <- requireClosedBlockFunctionSource firstValue
   assertEqual "capture-free body has no captures" []
     (expressionBlockCapturedDeclarations closedBlock)
   assertBool "two capture-free do functions compare equal"
@@ -202,7 +214,7 @@ testFunctionCaptureUsesNameEvidence = do
   let body = functionExpression (ref name)
       evaluate = evaluateExpressionInScope scope
   value <- either (fail . show) pure (evaluate body)
-  (_, _, closedBlock) <- requireClosedBlockFunctionSource value
+  (_, closedBlock) <- requireClosedBlockFunctionSource value
   assertEqual "the retained source owns the concrete name"
     [dependentDeclarationHead visible]
     (map blockEntryHead (expressionBlockCapturedDeclarations closedBlock))
@@ -244,8 +256,7 @@ testCaptureFree = do
   let unused = declaration "unused" (natural 9)
       scope = addDeclaration unused hostScope
       body = AtlasMap [natural 1, natural 2]
-  (selfRecursive, _, closed) <- evaluatedFunctionSourceIn scope (functionExpression body)
-  assertEqual "capture-free function is not self-recursive" False selfRecursive
+  (_, closed) <- evaluatedFunctionSourceIn scope (functionExpression body)
   assertEqual "unused ambient declaration is absent" []
     (expressionBlockCapturedDeclarations closed)
   assertEqual "capture-free body is unchanged" body
@@ -256,7 +267,7 @@ testContextualSelector = do
   let selector = declaration "selector" (natural 1)
       scope = addDeclaration selector hostScope
       body = MapAccess (contextualAccess ContextualThis) (ref "selector")
-  (_, _, closed) <- evaluatedFunctionSourceIn scope (functionExpression body)
+  (_, closed) <- evaluatedFunctionSourceIn scope (functionExpression body)
   assertBool "the contextual access is not evaluated or reconstructed"
     (containsExpression body (expressionBlockResultExpression closed))
   assertEqual "the selector dependency is still collected"
@@ -267,7 +278,7 @@ testCaptureOrder = do
   let first = declaration "first" (natural 1)
       second = declaration "second" (natural 2)
       scope = addDeclaration second (addDeclaration first hostScope)
-  (_, _, closed) <- evaluatedFunctionSourceIn scope
+  (_, closed) <- evaluatedFunctionSourceIn scope
     (functionExpression (AtlasMap [ref "second", ref "first", ref "second"]))
   assertEqual "capture order follows the first written reference"
     (map testBlockEntry [second, first]) (expressionBlockCapturedDeclarations closed)
@@ -277,7 +288,7 @@ testQualifiedRoot = do
   let root = declaration "Std" (ref "family")
       scope = addDeclaration root hostScope
       body = qualified "Std" "Int"
-  (_, _, closed) <- evaluatedFunctionSourceIn scope (functionExpression body)
+  (_, closed) <- evaluatedFunctionSourceIn scope (functionExpression body)
   assertBool "written qualified reference"
     (containsExpression body (expressionBlockResultExpression closed))
   assertEqual "complete root declaration" [testBlockEntry root]
@@ -288,7 +299,7 @@ testSharedRoot = do
   let root = declaration "Std" (ref "family")
       scope = addDeclaration root hostScope
       body = AtlasMap [qualified "Std" "Int", qualified "Std" "Bool"]
-  (_, _, closed) <- evaluatedFunctionSourceIn scope (functionExpression body)
+  (_, closed) <- evaluatedFunctionSourceIn scope (functionExpression body)
   assertEqual "one captured declaration" [testBlockEntry root]
     (expressionBlockCapturedDeclarations closed)
   assertBool "both paths remain written"
@@ -303,7 +314,7 @@ testDistinctScopes = do
     (evaluateDeclarationScope outerId hostScope [same, left])
   inner <- either (assertFailure . show) pure
     (evaluateDeclarationScope innerId outer [same])
-  (_, _, closed) <- evaluatedFunctionSourceIn inner
+  (_, closed) <- evaluatedFunctionSourceIn inner
     (functionExpression (AtlasMap [ref "left", ref "same"]))
   assertEqual "scope identity prevents accidental deduplication"
     (map testBlockEntry [left, same, same]) (expressionBlockCapturedDeclarations closed)
@@ -325,7 +336,7 @@ testTransitiveCapture = do
   let inner = declaration "inner" (natural 2)
       outer = declaration "outer" (ref "inner")
       scope = addDeclaration outer (addDeclaration inner hostScope)
-  (_, _, closed) <- evaluatedFunctionSourceIn scope (functionExpression (ref "outer"))
+  (_, closed) <- evaluatedFunctionSourceIn scope (functionExpression (ref "outer"))
   assertEqual "root followed by its private dependency"
     (map testBlockEntry [outer, inner]) (expressionBlockCapturedDeclarations closed)
 
@@ -333,12 +344,11 @@ testRecursiveSelf :: Assertion
 testRecursiveSelf = do
   let definition = functionExpression (FunctionApplication (ref "self") (natural 1))
       selfDecl = addDeclarationModifier DeclarationLet (declaration "self" definition)
-  (selfRecursive, _, closed) <- evaluatedFunctionInBlock [selfDecl] (ref "self")
-  assertEqual "recursive body records self-recursion" True selfRecursive
+  (_, closed) <- evaluatedFunctionInBlock [selfDecl] (ref "self")
   assertEqual "recursive body has no capture"
     [] (expressionBlockCapturedDeclarations closed)
-  assertEqual "only the recursive edge is rewritten"
-    (FunctionApplication (contextualAccess ContextualThis) (natural 1))
+  assertEqual "recursive self reference stays verbatim"
+    (FunctionApplication (ref "self") (natural 1))
     (expressionBlockResultExpression closed)
 
 testBlockLocal :: Assertion
@@ -383,7 +393,7 @@ testEvaluatedBlockWideLet :: Assertion
 testEvaluatedBlockWideLet = do
   let function = functionExpression (qualified "Std" "Int")
       std = addDeclarationModifier DeclarationLet (declaration "Std" (ref "family"))
-  (_, _, closed) <- evaluatedFunctionInBlock [declaration "f" function, std] (ref "f")
+  (_, closed) <- evaluatedFunctionInBlock [declaration "f" function, std] (ref "f")
   assertBool "captured root declaration is present"
     (any ((== literalIdentifierExpression (ident "Std"))
       . blockEntryHead)
@@ -398,20 +408,18 @@ testEvaluatedMutualRecursion = do
       oddFunction = functionExpression (ref "even")
       recursive name implementation =
         addDeclarationModifier DeclarationLet (declaration name implementation)
-  (selfRecursive, _, closed) <- evaluatedFunctionInBlock
+  (_, closed) <- evaluatedFunctionInBlock
     [ recursive "even" evenFunction
     , recursive "odd" oddFunction
     ]
     (ref "even")
-  assertEqual "mutual recursion marks self-recursion via the peer back edge" True selfRecursive
   case expressionBlockCapturedDeclarations closed of
     [peer] -> do
       assertEqual "the peer declaration is retained"
         (literalIdentifierExpression (ident "odd"))
         (blockEntryHead peer)
-      assertBool "the peer's recursive back edge uses contextual this"
-        (containsExpression (contextualAccess ContextualThis)
-          (blockEntryImpl peer))
+      assertBool "the peer's back edge preserves its lexical reference"
+        (containsExpression (ref "even") (blockEntryImpl peer))
       assertBool "the call to the peer keeps its lexical name"
         (containsExpression (ref "odd") (expressionBlockResultExpression closed))
     _ -> assertFailure "expected a single captured peer"
@@ -420,7 +428,7 @@ testEqualFunctionImplementations :: Assertion
 testEqualFunctionImplementations = do
   let implementation = functionExpression (ref "first")
       first = addDeclarationModifier DeclarationLet (declaration "first" implementation)
-  (_, _, closed) <- evaluatedFunctionInBlock
+  (_, closed) <- evaluatedFunctionInBlock
     [first, declaration "selected" implementation]
     (ref "selected")
   assertEqual "the selected function captures the actual referenced slot"
@@ -439,8 +447,7 @@ testContextualNamePairs = do
         , ref "it", contextualAccess ContextualIt
         ]
       source = functionExpression body
-  (selfRecursive, _, closed) <- evaluatedFunctionSourceIn scope source
-  assertEqual "local contextual references do not trigger spurious self-recursion" False selfRecursive
+  (_, closed) <- evaluatedFunctionSourceIn scope source
   assertEqual "local contextual names never capture an outer surface alias" []
     (expressionBlockCapturedDeclarations closed)
   assertEqual "both surface aliases and private accessors stay local" body
@@ -456,7 +463,7 @@ testOuterShadowedParameterEquality = do
   scope2 <- withHostScope (addDeclaration (declaration "x" (natural 2)) hostScope)
   f1 <- either (fail . show) pure (evaluateExpressionInScope scope1 fnExpr)
   f2 <- either (fail . show) pure (evaluateExpressionInScope scope2 fnExpr)
-  (_, _, closed1) <- requireClosedBlockFunctionSource f1
+  (_, closed1) <- requireClosedBlockFunctionSource f1
   assertEqual "shadowed outer x is not captured" [] (expressionBlockCapturedDeclarations closed1)
   assertBool "functions shadowing distinct outer variables compare equal" (valuesProveEqual f1 f2)
   r1 <- either (fail . show) pure (evaluateExpressionInScope scope1 (FunctionApplication fnExpr (natural 7)))
@@ -487,7 +494,7 @@ testNestedDoInCapturedPeer = do
       fnDecl = declaration "f" (functionExpression (ref "peer"))
   fnVal <- either (fail . show) pure
     (executeExpressionInScope scope (hostDoExpression [peerDecl, fnDecl] (ref "f")))
-  (_, _, closed) <- requireClosedBlockFunctionSource fnVal
+  (_, closed) <- requireClosedBlockFunctionSource fnVal
   assertEqual "captured peer declaration is retained"
     [literalIdentifierExpression (ident "peer")]
     (map blockEntryHead (expressionBlockCapturedDeclarations closed))
@@ -521,10 +528,8 @@ testCaptureFreeTopLevelVsNestedEquality = do
   topFn <- either (fail . show) pure (evaluateExpressionInScope scope fnExpr)
   nestedFn <- either (fail . show) pure
     (executeExpressionInScope scope (hostDoExpression [declaration "marker" (natural 1)] fnExpr))
-  (topSelf, _, topClosed) <- requireClosedBlockFunctionSource topFn
-  (nestedSelf, _, nestedClosed) <- requireClosedBlockFunctionSource nestedFn
-  assertEqual "top-level function is not self-recursive" False topSelf
-  assertEqual "nested function is not self-recursive" False nestedSelf
+  (_, topClosed) <- requireClosedBlockFunctionSource topFn
+  (_, nestedClosed) <- requireClosedBlockFunctionSource nestedFn
   assertEqual "top-level function has no captures" [] (expressionBlockCapturedDeclarations topClosed)
   assertEqual "nested function has no captures" [] (expressionBlockCapturedDeclarations nestedClosed)
   assertBool "identical capture-free functions at top level and inside do compare equal"
@@ -535,10 +540,9 @@ testRecursiveSelfPreservesArgument = do
   let definition = functionExpression (FunctionApplication (ref "self") (natural 0))
       selfDecl = (declaration "self" definition)
         { dependentDeclarationModifierApplications = [DeclarationLet] }
-  (selfRecursive, _, closed) <- evaluatedFunctionInBlock [selfDecl] (ref "self")
-  assertEqual "recursive self 0 records self-recursion" True selfRecursive
-  assertEqual "recursive self 0 preserves its literal 0 argument"
-    (FunctionApplication (contextualAccess ContextualThis) (natural 0))
+  (_, closed) <- evaluatedFunctionInBlock [selfDecl] (ref "self")
+  assertEqual "recursive self 0 preserves its written self call and literal 0 argument"
+    (FunctionApplication (ref "self") (natural 0))
     (expressionBlockResultExpression closed)
 
 testOuterContextualRefsPreventFalseEquality :: Assertion
@@ -606,7 +610,7 @@ testUserAuthoredThisInResource = do
         (FunctionTypeExpression (ref "this") (ref "Nat"))
         (hostDoExpression [] (ref "it"))
   val <- either (fail . show) pure (evaluateExpressionInScope scope fnExpr)
-  (_, _, closed) <- requireClosedBlockFunctionSource val
+  (_, closed) <- requireClosedBlockFunctionSource val
   assertEqual "user-authored this := 23 without contextual this is captured from signature"
     [testBlockEntry userThis] (expressionBlockCapturedDeclarations closed)
   res <- either (fail . show) pure (evaluateExpressionInScope scope (FunctionApplication fnExpr (natural 23)))
@@ -716,6 +720,109 @@ testInverseRespectsLocalDeclarationAndMaybeThenScopes = do
   assertEqual "MaybeThen local it does not count as outer capture reference in exprReferencesCaptures"
     (Right "tag 3") (canonicalValueText tagVal)
 
+testScopedExpressionIsolatesBody :: Assertion
+testScopedExpressionIsolatesBody = do
+  let ambientName = declaration "name" (natural 99)
+      scope = addDeclaration ambientName hostScope
+      param = optionalDependentType "p" testAnyExpr
+      fnExpr = FunctionApplication
+        (FunctionTypeExpression param testAnyExpr)
+        (hostDoExpression [] (ScopedExpression (ref "p") (ref "name")))
+  (_, closed) <- evaluatedFunctionSourceIn scope fnExpr
+  assertEqual "isolated ScopedExpression body must not capture ambient name"
+    [] (expressionBlockCapturedDeclarations closed)
+
+testCodomainDoesNotBindOrdinaryParameter :: Assertion
+testCodomainDoesNotBindOrdinaryParameter = do
+  base <- withHostScope hostScope
+  let scope1 = addDeclaration (declaration "x" (ref "Nat")) base
+      scope2 = addDeclaration (declaration "x" (ref "Int")) base
+      param = optionalDependentType "x" (ref "Nat")
+      fnExpr = FunctionApplication
+        (FunctionTypeExpression param (ref "x"))
+        (hostDoExpression [] (ref "x"))
+  f1 <- either (fail . show) pure (evaluateExpressionInScope scope1 fnExpr)
+  f2 <- either (fail . show) pure (evaluateExpressionInScope scope2 fnExpr)
+  (_, closed1) <- requireClosedBlockFunctionSource f1
+  assertEqual "outer x referenced by codomain is captured"
+    [literalIdentifierExpression (ident "x")]
+    (map blockEntryHead (expressionBlockCapturedDeclarations closed1))
+  assertBool "functions with distinct codomain captures do not compare equal"
+    (not (valuesProveEqual f1 f2))
+
+testShadowedDefCapturedLexically :: Assertion
+testShadowedDefCapturedLexically = do
+  base <- withHostScope hostScope
+  let outerDef = addDeclarationModifier DeclarationDef
+        (declareTypedValue (literalIdentifierExpression (ident "x")) (ref "Int") (natural 1))
+      innerDef = addDeclarationModifier DeclarationDef
+        (declareTypedValue (literalIdentifierExpression (ident "x")) (ref "Int") (natural 2))
+      outerId :& innerId :& _ = forkIdentities rootEvaluationIdentity
+  outer <- either (fail . show) pure (evaluateDeclarationScope outerId base [outerDef])
+  inner <- either (fail . show) pure (evaluateDeclarationScope innerId outer [innerDef])
+  let fnExpr = functionExpression (ref "x")
+  fOuter <- either (fail . show) pure (evaluateExpressionInScope outer fnExpr)
+  fInner <- either (fail . show) pure (evaluateExpressionInScope inner fnExpr)
+  assertBool "subtype-shadowed def declarations must be captured lexically and stay distinct"
+    (not (valuesProveEqual fOuter fInner))
+  rOuter <- either (fail . show) pure (evaluateExpressionInScope outer (FunctionApplication fnExpr (AtlasMap [])))
+  rInner <- either (fail . show) pure (evaluateExpressionInScope inner (FunctionApplication fnExpr (AtlasMap [])))
+  assertEqual "outer def evaluates to 1" (Just 1) (interpretedInteger rOuter)
+  assertEqual "inner narrowed def evaluates to 2" (Just 2) (interpretedInteger rInner)
+
+testBareContextualAndLookupClosure :: Assertion
+testBareContextualAndLookupClosure = do
+  let kDecl = declaration "k" (natural 7)
+      scope = addDeclaration kDecl hostScope
+  base <- withHostScope scope
+  let bareThisFn = functionExpression (ref "_this")
+      bareItFn = functionExpression (ref "_it")
+      dynLookupFn = FunctionApplication
+        (FunctionTypeExpression (optionalDependentType "q" testAnyExpr) testAnyExpr)
+        (hostDoExpression [] (Lookup (ref "q")))
+      staticLookupFn = functionExpression (Lookup (asciiString "k"))
+  forM_ [("bare _this", bareThisFn), ("bare _it", bareItFn), ("dynamic Lookup", dynLookupFn)] $ \(label, expr) -> do
+    val <- either (fail . show) pure (evaluateExpressionInScope base expr)
+    assertBool (label <> " degrades cleanly to opaque body")
+      (maybe False (not . functionHasEqualityEvidence) (interpretedFunction val))
+  staticVal <- either (fail . show) pure (evaluateExpressionInScope base staticLookupFn)
+  (_, staticClosed) <- requireClosedBlockFunctionSource staticVal
+  assertEqual "static literal Lookup captures its referenced declaration"
+    [testBlockEntry kDecl] (expressionBlockCapturedDeclarations staticClosed)
+
+testAmbientBranchApplicationCaptured :: Assertion
+testAmbientBranchApplicationCaptured = do
+  let ruleHead = IdentifierExpression (testStringTemplate
+        [templateLiteral "wrap ", TemplateInterpolation (optionalDependentType "v" (ref "Nat"))])
+      wrapRule = addDeclarationModifier DeclarationRule (declareValue ruleHead (Addition (ref "v") (natural 1)))
+      branchRef = DeclarationBranchReference ruleHead zeroSlot Nothing
+      callExpr = DeclarationBranchApplication branchRef [natural 4]
+  base <- withHostScope hostScope
+  scope <- either (fail . show) pure (evaluateDeclarationScope rootEvaluationIdentity base [wrapRule])
+  fnVal <- either (fail . show) pure (evaluateExpressionInScope scope (functionExpression callExpr))
+  (_, closed) <- requireClosedBlockFunctionSource fnVal
+  assertEqual "ambient rule declaration is captured by DeclarationBranchApplication"
+    [ruleHead] (map blockEntryHead (expressionBlockCapturedDeclarations closed))
+  res <- either (fail . show) pure
+    (evaluateExpressionInScope scope (FunctionApplication (functionExpression callExpr) (AtlasMap [])))
+  assertEqual "ambient rule application evaluates to 5" (Just 5) (interpretedInteger res)
+
+testRecursiveFunThisDoesNotDiverge :: Assertion
+testRecursiveFunThisDoesNotDiverge = do
+  base <- withHostScope hostScope
+  let recDecl = addDeclarationModifier DeclarationLet
+        (declaration "ones" (Fun (MapConcatenation (natural 1) (ref "this"))))
+      fnExpr = functionExpression (MapAccess (ref "ones") (natural 3))
+  scope <- either (fail . show) pure (evaluateDeclarationScope rootEvaluationIdentity base [recDecl])
+  fnVal <- either (fail . show) pure (evaluateExpressionInScope scope fnExpr)
+  (_, closed) <- requireClosedBlockFunctionSource fnVal
+  assertEqual "recursive Fun declaration is captured without diverging"
+    [literalIdentifierExpression (ident "ones")]
+    (map blockEntryHead (expressionBlockCapturedDeclarations closed))
+  res <- either (fail . show) pure
+    (evaluateExpressionInScope scope (FunctionApplication fnExpr (AtlasMap [])))
+  assertEqual "evaluating captured recursive Fun returns 1" (Just 1) (interpretedInteger res)
+
 withHostScope :: Scope -> IO Scope
 withHostScope scope = do
   natType <- either (assertFailure . show) pure naturalTypeValue
@@ -728,7 +835,7 @@ withHostScope scope = do
 evaluatedFunctionInBlock
   :: [DependentDeclaration Expression]
   -> Expression
-  -> IO (Bool, Expression, ExpressionBlock)
+  -> IO (Expression, ExpressionBlock)
 evaluatedFunctionInBlock declarations yielded = do
   scope <- withHostScope hostScope
   blockValue <- either (assertFailure . show) pure
@@ -742,14 +849,14 @@ evaluatedFunctionInBlock declarations yielded = do
 evaluatedFunctionSourceIn
   :: Scope
   -> Expression
-  -> IO (Bool, Expression, ExpressionBlock)
+  -> IO (Expression, ExpressionBlock)
 evaluatedFunctionSourceIn scope expression = do
   withHost <- withHostScope scope
   value <- either (assertFailure . show) pure
     (evaluateExpressionInScope withHost expression)
   requireClosedBlockFunctionSource value
 
-requireClosedBlockFunctionSource :: InterpretedValue -> IO (Bool, Expression, ExpressionBlock)
+requireClosedBlockFunctionSource :: InterpretedValue -> IO (Expression, ExpressionBlock)
 requireClosedBlockFunctionSource value = do
   function <- maybe (assertFailure "yielded value is not a function") pure
     (interpretedFunction value)

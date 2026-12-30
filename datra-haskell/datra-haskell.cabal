@@ -173,7 +173,6 @@ library
         DatraLanguage.Scoping
         DatraLanguage.StringTemplate
         DatraTypes
-        DatraTypes.Closure
         DatraTypes.DependentTypes
         DatraTypes.Evaluation
         DatraTypes.Module
@@ -559,7 +558,6 @@ library datra-runtime
         DatraHost
         ModuleInputs
         Evaluation.Closure
-        Evaluation.Closure.Resolver
         Evaluation.Declaration
         Evaluation.Declaration.Admission
         Evaluation.Declaration.Branch

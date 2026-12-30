@@ -2,9 +2,11 @@
 -- as ordinary local declarations backed directly by a 'NonEmpty' 'ContextualChain'.
 module Evaluation.Scope.Contextual
   ( extendContextualScope
+  , extendContextualProviderScope
   , extendContextualScopeWithDeclarations
   , extendConstantContextualScope
   , isolateContextualScope
+  , contextualEntryProviderAt
   , contextualFunction
   , evaluateContextualBinding
   ) where
@@ -15,7 +17,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (listToMaybe, mapMaybe)
 import DatraLanguage.ContextualDeclaration
-import DatraLanguage.SlotIndex (listSlotAt)
+import DatraLanguage.SlotIndex (atSlot, listSlotAt)
 import DatraTypes
 import DatraTypes.Scope
 import DatraTypes.Scope.Internal
@@ -39,19 +41,36 @@ isolateContextualScope = isolateLocalBindings keepLatest
       ContextualDeclarationBinding r t _ -> r == role && t == target
       _ -> False
 
-extendContextualScopeWithDeclarations
+extendContextualEntryWithDeclarations
   :: ContextualRole
-  -> Either InterpretingError InterpretedValue
+  -> ContextualEntry
   -> Scope
   -> (Scope, [ScopedDependentDeclaration])
-extendContextualScopeWithDeclarations role value parent =
+extendContextualEntryWithDeclarations role entry parent =
   let prevChain = findContextualChain role parent
-      chain = value :| maybe [] NonEmpty.toList prevChain
+      chain = entry :| maybe [] NonEmpty.toList prevChain
   in extendDependentDeclarationsWithMembers
        [ ContextualDeclarationBinding role ContextualPrivate chain
        , ContextualDeclarationBinding role ContextualSurface chain
        ]
        parent
+
+extendContextualScopeWithDeclarations
+  :: ContextualRole
+  -> Either InterpretingError InterpretedValue
+  -> Scope
+  -> (Scope, [ScopedDependentDeclaration])
+extendContextualScopeWithDeclarations role value =
+  extendContextualEntryWithDeclarations role (ContextualEntry value Nothing)
+
+extendContextualProviderScope
+  :: ContextualRole
+  -> Either InterpretingError InterpretedValue
+  -> DeclarationGroup
+  -> Scope
+  -> Scope
+extendContextualProviderScope role value group =
+  fst . extendContextualEntryWithDeclarations role (ContextualEntry value (Just group))
 
 extendContextualScope
   :: ContextualRole
@@ -69,6 +88,18 @@ extendConstantContextualScope
 extendConstantContextualScope role value =
   extendContextualScope role (Right value)
 
+-- | Inspect static 'DeclarationGroup' provider metadata for a contextual slot
+-- without forcing its lazy 'contextualEntryValue' thunk.
+contextualEntryProviderAt
+  :: ContextualRole
+  -> ContextualDepth
+  -> Scope
+  -> Maybe DeclarationGroup
+contextualEntryProviderAt role depth scope = do
+  chain <- findContextualChain role scope
+  entry <- atSlot depth (NonEmpty.toList chain)
+  contextualEntryProvider entry
+
 findContextualChain :: ContextualRole -> Scope -> Maybe ContextualChain
 findContextualChain role scope = listToMaybe
   [ chain
@@ -81,7 +112,8 @@ evaluateContextualBinding
   :: ContextualTarget
   -> ContextualChain
   -> Either InterpretingError InterpretedValue
-evaluateContextualBinding ContextualSurface chain = NonEmpty.head chain
+evaluateContextualBinding ContextualSurface chain =
+  contextualEntryValue (NonEmpty.head chain)
 evaluateContextualBinding ContextualPrivate chain = Right (contextualFunction chain)
 
 -- | Materialize a contextual accessor (@_this@/@_it@) directly from its
@@ -103,5 +135,5 @@ contextualFunction chain =
     invoke _ _ prepared = do
       depth <- requireFiniteInteger (functionPreparedArgument prepared)
       case listSlotAt depth (NonEmpty.toList chain) of
-        Just entry -> (\v -> EvaluatedFunctionInvocation v Nothing) <$> entry
+        Just entry -> (\v -> EvaluatedFunctionInvocation v Nothing) <$> contextualEntryValue entry
         Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)

@@ -6,16 +6,17 @@ module DatraLanguage.ContextualDeclaration
   , ContextualAccessArgument (..)
   , contextualSurfaceName
   , contextualPrivateName
-  , contextualRoleNames
   , contextualIdentifier
   , contextualSurfaceIdentifier
   , contextualRoleForIdentifier
+  , contextualSurfaceRoleForIdentifier
   , contextualAccess
   , contextualAccessRole
   , isContextualAccessOf
   , contextualSurfaceDeclaration
   ) where
 
+import Data.List (find)
 import DatraLanguage.AST
   ( DependentDeclaration
   , Expression (..)
@@ -36,14 +37,18 @@ contextualIdentifier = SimpleIdentifierString . contextualPrivateNonEmpty
 contextualSurfaceIdentifier :: ContextualRole -> SimpleIdentifierString
 contextualSurfaceIdentifier = SimpleIdentifierString . contextualSurfaceNonEmpty
 
+findContextualRole
+  :: (ContextualRole -> SimpleIdentifierString)
+  -> SimpleIdentifierString
+  -> Maybe ContextualRole
+findContextualRole project identifier =
+  find ((== identifier) . project) [minBound .. maxBound]
+
 contextualRoleForIdentifier :: SimpleIdentifierString -> Maybe ContextualRole
-contextualRoleForIdentifier identifier = case
-    [ role
-    | role <- [minBound .. maxBound]
-    , contextualIdentifier role == identifier
-    ] of
-  role : _ -> Just role
-  [] -> Nothing
+contextualRoleForIdentifier = findContextualRole contextualIdentifier
+
+contextualSurfaceRoleForIdentifier :: SimpleIdentifierString -> Maybe ContextualRole
+contextualSurfaceRoleForIdentifier = findContextualRole contextualSurfaceIdentifier
 
 contextualAccess :: ContextualRole -> Expression
 contextualAccess role = FunctionApplication

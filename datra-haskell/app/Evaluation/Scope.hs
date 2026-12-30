@@ -20,7 +20,6 @@ module Evaluation.Scope
   , scopedIdentifierBranches
   , scopedDependentDeclarationEvaluatedImplementation
   , declarationRole
-  , declarationIsShadowProtected
   , declarationIsCanonicalValue
   , scopedDeclarationHasNoCaptures
   , contextualTargetName
@@ -88,6 +87,7 @@ import DatraLanguage.DependentDeclaration
   , identifierExpressionBranches
   )
 import DatraLanguage.Identifier (isPrivateIdentifier)
+import DatraLanguage.Scoping (isLiteralBranch)
 import DatraLanguage.SlotIndex (advanceSlot, atSlot, nextSlot, zeroSlot)
 import Data.List (find)
 import DatraTypes
@@ -317,13 +317,6 @@ declarationRole scoped = case scopedDeclarationBinding scoped of
   EvaluatedDeclarationBinding _ mods _ -> declRole mods
   _ -> ValueDeclaration
 
-declarationIsShadowProtected :: ScopedDependentDeclaration -> Bool
-declarationIsShadowProtected scoped = case scopedDeclarationBinding scoped of
-  SourceDeclarationBinding entry ->
-    foldBlockEntry (\_ mods _ -> isShadowProtected (declProtection mods)) entry
-  EvaluatedDeclarationBinding _ mods _ -> isShadowProtected (declProtection mods)
-  _ -> False
-
 declarationIsCanonicalValue :: ScopedDependentDeclaration -> Bool
 declarationIsCanonicalValue scoped
   | declarationRole scoped == SyntaxRuleDeclaration = False
@@ -346,10 +339,7 @@ scopedDeclarationHasNoCaptures :: ScopedDependentDeclaration -> Bool
 scopedDeclarationHasNoCaptures scoped =
   case scopedIdentifierBranches scoped of
     [] -> False
-    branches -> all (all isLiteralSegment) branches
-  where
-    isLiteralSegment (TemplateLiteral _) = True
-    isLiteralSegment _ = False
+    branches -> all isLiteralBranch branches
 
 reserveDeclarationOccurrences :: [a] -> Scope -> (Scope, [(DeclarationOccurrence, a)])
 reserveDeclarationOccurrences items scope =

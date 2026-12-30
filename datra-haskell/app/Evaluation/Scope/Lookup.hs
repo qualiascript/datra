@@ -145,10 +145,10 @@ resolveIdentifierAccess select scope name = do
 
 -- | Select the declaration that owns a free reference without demanding its value.
 selectLexicalDeclaration
-  :: SelectMember -> Scope -> String
+  :: SelectMember -> Scope -> SimpleIdentifierString
   -> Either InterpretingError (Maybe ScopedDependentDeclaration)
-selectLexicalDeclaration select scope name =
-  (>>= lexicalDeclaration) <$> selectLexicalMember select scope name
+selectLexicalDeclaration select scope (SimpleIdentifierString name) =
+  (>>= lexicalDeclaration) <$> selectLexicalMember select scope (Strings.nonEmptyStringToText name)
 
 -- | Only an installed structural capture can be forwarded. Once a visible
 -- candidate exists, ordinary lexical selection determines whether it owns the name.
@@ -157,10 +157,9 @@ selectForwardedDeclarationSyntax
   -> Either InterpretingError (Maybe (Scope, Expression))
 selectForwardedDeclarationSyntax select scope = forward
   where
-    forward (IdentifierReference (SimpleIdentifierString name))
-      | let text = Strings.nonEmptyStringToText name
-      , scopeHasForwardedSyntax text scope = do
-          selected <- selectLexicalDeclaration select scope text
+    forward (IdentifierReference ident@(SimpleIdentifierString name))
+      | scopeHasForwardedSyntax (Strings.nonEmptyStringToText name) scope = do
+          selected <- selectLexicalDeclaration select scope ident
           pure (selected >>= forwardedImplementation)
     forward _ = Right Nothing
 

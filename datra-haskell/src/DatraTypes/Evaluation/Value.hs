@@ -224,6 +224,7 @@ module Evaluation.Value
   , Scope (..)
   , ScopeHandoff (..)
   , ContextualTarget (..)
+  , ContextualEntry (..)
   , ContextualChain
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence (..)
@@ -872,7 +873,7 @@ functionBodyIdentity fn = case functionKind fn of
   PrimitiveFunctionBody bodyId _ _ -> Just bodyId
   _ -> Nothing
 
-functionClosedBlock :: EvaluatedFunction -> Maybe (Bool, Expression, ExpressionBlock)
+functionClosedBlock :: EvaluatedFunction -> Maybe (Expression, ExpressionBlock)
 functionClosedBlock fn = functionBodyIdentity fn >>= functionBodyClosedBlock
 
 functionHasEqualityEvidence :: EvaluatedFunction -> Bool
@@ -1772,8 +1773,17 @@ data ContextualTarget
   | ContextualSurface
   deriving (Eq, Ord, Enum, Bounded, Show)
 
--- | Non-empty enclosing chain of lazy contextual values (head = depth 0).
-type ContextualChain = NonEmpty (Either InterpretingError InterpretedValue)
+-- | One frame in a contextual chain, separating the lazy contextual value
+-- thunk from optional static 'DeclarationGroup' provider metadata (populated
+-- for block @this@, @Nothing@ for value/@Fun@ contextuals) so closure analysis
+-- can inspect static providers without forcing value thunks.
+data ContextualEntry = ContextualEntry
+  { contextualEntryValue :: Either InterpretingError InterpretedValue
+  , contextualEntryProvider :: !(Maybe DeclarationGroup)
+  }
+
+-- | Non-empty enclosing chain of contextual entries (head = depth 0).
+type ContextualChain = NonEmpty ContextualEntry
 
 -- | Normalized runtime binding carried by a scoped declaration.
 -- Eliminates raw modifier lists, value-less block bindings, non-@def@ type

@@ -43,11 +43,13 @@ import DatraTypes.FunctionType
 import DatraTypes.Scope
   ( DeclarationOccurrence
   , Scope
-  , ScopedDependentDeclaration
   , scopeActivation
   )
-import Evaluation.Closure (FunctionClosureTarget (..), closeFunctionBlock)
-import Evaluation.Closure.Resolver (scopeClosureResolver)
+import Evaluation.Closure
+  ( ClosureContext
+  , FunctionClosureTarget (..)
+  , closeFunctionBlock
+  )
 import Evaluation.Expression.Block
   ( BlockFrameMode (..)
   , blockClosureTargetFor
@@ -129,13 +131,13 @@ evaluateFunctionType protection written signature attachBlock = do
     pure (makeFunctionSignatureValue actualInput actualOutput prepare written attachBlock)
 
 createFunctionWithEvaluatedTypes
-  :: (Scope -> String -> Either InterpretingError (Maybe ScopedDependentDeclaration))
+  :: ClosureContext
   -> Maybe DeclarationOccurrence
   -> (Expression, Expression)
   -> PreparedFunctionSignature
   -> EvaluatedExpressionBlock
   -> EvalM InterpretedValue
-createFunctionWithEvaluatedTypes selectCapture declarationSelf
+createFunctionWithEvaluatedTypes closureCtx declarationSelf
     annotatedSignature signature evaluatedBlock = do
   identity <- askIdentity
   captured <- askScope
@@ -222,10 +224,12 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
     specified <- liftEitherEval (contextuallySpecify handed handedOutput)
     pure (EvaluatedFunctionInvocation specified (Just handedOutput)))
   let invokeFn i a p = invoke (i, a, p)
-  resolve <- scopeClosureResolver selectCapture
-  let (bodyIdentity, retainedInputs) = case closeFunctionBlock FunctionClosureTarget
-          { functionClosureSignatureResolver = resolve captured
-          , functionClosureBlock = blockClosureTargetFor resolve resolved
+      -- Lazy closure collection: constructing a function does not force an
+      -- eager AST walk or capture-schema demand until equality inspects the
+      -- function's body identity or retained inputs.
+      (bodyIdentity, retainedInputs) = case closeFunctionBlock closureCtx FunctionClosureTarget
+          { functionClosureSignatureScope = captured
+          , functionClosureBlock = blockClosureTargetFor resolved
           , functionClosureSelf = declarationSelf
           , functionClosureGenericNames = map (binderNameLanguage . namedSlotBinder . genericBinderNames) generics
           , functionClosureParameterNames = map (binderNameLanguage . fst) parameters

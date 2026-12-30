@@ -43,11 +43,10 @@ import Evaluation.Function
 import Evaluation.Identifier (interpretIdentifierExpression)
 import Evaluation.Identifier qualified as Identifier
 import Evaluation.Scope
-import Evaluation.Scope.Contextual (extendContextualScope)
+import Evaluation.Scope.Contextual (extendContextualProviderScope, extendContextualScope)
 import Evaluation.Scope.Frame (admitDeclarationFrame)
 import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
-  , selectLexicalDeclaration
   , selectUnprotectedDeclaration
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
@@ -184,10 +183,10 @@ evalExpressionM expressionValue = do
           then Just (scopedDeclarationOccurrence declaration)
           else Nothing
       constructFunction fnIdentity sigPair prepared block = do
-        selectMember <- captureSelectMember
+        closureCtx <- captureClosureContext
         withEvalIdentity fnIdentity $
           createFunctionWithEvaluatedTypes
-            (selectLexicalDeclaration selectMember)
+            closureCtx
             declarationSelf
             sigPair
             prepared
@@ -438,8 +437,9 @@ evaluateDeclarationScope identity enclosing declarations = do
 captureBlockThis :: EvalM (DeclarationGroup -> Scope -> Scope)
 captureBlockThis = do
   buildFamily <- captureDeclarationFamily
-  pure (\declarations -> extendContextualScope ContextualThis
-    (Right (dependentDeclarationFamilyValue (buildFamily declarations))))
+  pure (\declarations -> extendContextualProviderScope ContextualThis
+    (Right (dependentDeclarationFamilyValue (buildFamily declarations)))
+    declarations)
 
 withBlockThisM :: DeclarationGroup -> Scope -> EvalM Scope
 withBlockThisM declarations targetScope = do

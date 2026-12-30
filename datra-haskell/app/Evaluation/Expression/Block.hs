@@ -22,7 +22,6 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.SlotIndex (SlotIndex, indexedSlots)
 import DatraTypes
-import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation
   ( EvalM
   , admitBlockFrameM
@@ -35,7 +34,11 @@ import DatraTypes.Evaluation
   , liftEitherEval
   )
 import DatraTypes.Scope (BlockEntry, Scope)
-import Evaluation.Closure (BlockClosureTarget (..), closeExpressionBlockWith)
+import Evaluation.Closure
+  ( BlockClosureTarget (..)
+  , ClosureContext
+  , closeExpressionBlockWith
+  )
 import Evaluation.Scope
   ( enterScope
   , extendClosedBlockInputs
@@ -66,13 +69,10 @@ data BlockFrameMode
   | UncheckedBlockFrame
 
 -- | Build a 'BlockClosureTarget' directly from a resolved block origin,
--- preserving shared-vs-split scope structure via 'Functor'.
-blockClosureTargetFor
-  :: (Scope -> Resolver effect)
-  -> EvaluatedExpressionBlockOrigin
-  -> BlockClosureTarget effect
-blockClosureTargetFor resolve origin = BlockClosureTarget
-  { blockClosureScopes = fmap resolve (blockOriginScopes origin)
+-- preserving shared-vs-split scope structure.
+blockClosureTargetFor :: EvaluatedExpressionBlockOrigin -> BlockClosureTarget
+blockClosureTargetFor origin = BlockClosureTarget
+  { blockClosureScopes = blockOriginScopes origin
   , blockClosureDeclarations = blockOriginDeclarations origin
   , blockClosureResult = blockOriginResult origin
   }
@@ -95,10 +95,10 @@ makeBlockScopes declarations declarationScope resultScope
 -- lazily and attaching a lazy structural closure for cross-scope replay and
 -- equality.
 constructExpressionBlock
-  :: (Scope -> Resolver (Either InterpretingError))
+  :: ClosureContext
   -> [(Scope, Expression)]
   -> EvalM InterpretedValue
-constructExpressionBlock resolve prepared = do
+constructExpressionBlock closureCtx prepared = do
   entryId <- askIdentity
   evaluateEntry <- captureEval (\(slot, entryScope, entry) ->
     inEvalContext (slotEvaluationIdentity slot entryId) entryScope (evalExpression entry))
@@ -112,7 +112,7 @@ constructExpressionBlock resolve prepared = do
     _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   let origin = makeExpressionBlockOrigin scopes declarations resultExpr
       lazyClosure = either (const Nothing) id
-        (closeExpressionBlockWith (blockClosureTargetFor resolve origin))
+        (closeExpressionBlockWith closureCtx (blockClosureTargetFor origin))
   pure (makeEvaluatedExpressionBlockValue
     (makeLiveExpressionBlock origin lazyClosure))
 

@@ -9,6 +9,8 @@ module DatraLanguage.Scoping
   , contextualChildScope
   , providerChildScope
   , staticIdentifierNames
+  , isLiteralBranch
+  , nonStaticIdentifierBranches
   , declarationStaticNames
   , blockEntryStaticNames
   , declarationCaptureNames
@@ -66,6 +68,14 @@ contextualChildScope role = ChildScope [] [role] False
 providerChildScope :: ChildScope
 providerChildScope = ChildScope [] [] True
 
+-- | Whether every segment of an identifier branch is a static literal (no
+-- capture interpolations).
+isLiteralBranch :: NonEmpty.NonEmpty (StringTemplateInterpolation Expression) -> Bool
+isLiteralBranch = all isLiteral
+  where
+    isLiteral (TemplateLiteral _) = True
+    isLiteral (TemplateInterpolation _) = False
+
 -- | Collect every statically literal identifier name in an identifier head,
 -- delegating directly to 'identifierExpressionBranches'.
 staticIdentifierNames :: Expression -> [SimpleIdentifierString]
@@ -73,6 +83,15 @@ staticIdentifierNames headExpression =
   [ SimpleIdentifierString literal
   | TemplateLiteral literal NonEmpty.:| [] <- identifierExpressionBranches headExpression
   ]
+
+-- | Non-static identifier branches of a head expression that could dynamically
+-- match names at runtime (parameterized templates or dynamic @$expr@ heads).
+nonStaticIdentifierBranches
+  :: Expression
+  -> [NonEmpty.NonEmpty (StringTemplateInterpolation Expression)]
+nonStaticIdentifierBranches headExpression = case identifierExpressionBranches headExpression of
+  [] -> [TemplateInterpolation headExpression NonEmpty.:| []]
+  branches -> filter (not . isLiteralBranch) branches
 
 -- | Statically literal names bound by a dependent declaration head.
 declarationStaticNames :: DependentDeclaration Expression -> [SimpleIdentifierString]

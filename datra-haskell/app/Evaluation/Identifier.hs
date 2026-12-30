@@ -27,15 +27,13 @@ import DatraTypes.Evaluation
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Closure (closeExpressionBlockWithRoles)
-import Evaluation.Closure.Resolver (scopeClosureResolver)
-import Evaluation.Declaration (captureSelectMember)
+import Evaluation.Declaration (captureClosureContext)
 import Evaluation.Expression.Block (blockClosureTargetFor)
 import Evaluation.Expression.Protected
   ( runProtected2M
   , runProtectedOperationM
   , specifyProtectedValues
   )
-import Evaluation.Scope.Lookup (selectLexicalDeclaration)
 
 -- | Single authority for evaluating @$expr@ into a strictly nonempty
 -- identifier expression or identifier federation.
@@ -123,11 +121,10 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
     closeRule :: Expression -> EvalM EvaluatedExpressionBlock
     closeRule expr = do
       scope <- askScope
-      selectMember <- captureSelectMember
-      resolve <- scopeClosureResolver (selectLexicalDeclaration selectMember)
+      closureCtx <- captureClosureContext
       let origin = makeExpressionBlockOrigin (SharedBlockScope scope) [] expr
           mClosed = either (const Nothing) id
-            (closeExpressionBlockWithRoles [ContextualIt] (blockClosureTargetFor resolve origin))
+            (closeExpressionBlockWithRoles [ContextualIt] closureCtx (blockClosureTargetFor origin))
       pure (makeLiveExpressionBlock origin mClosed)
 
     buildHeadRule

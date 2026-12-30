@@ -10,7 +10,6 @@ module DatraLanguage.ContextualRole
   , contextualPrivateNonEmpty
   , contextualSurfaceName
   , contextualPrivateName
-  , contextualRoleNames
   ) where
 
 import Data.List.NonEmpty (NonEmpty (..))
@@ -50,7 +49,3 @@ contextualSurfaceName = nonEmptyStringToText . contextualSurfaceNonEmpty
 
 contextualPrivateName :: ContextualRole -> String
 contextualPrivateName = nonEmptyStringToText . contextualPrivateNonEmpty
-
-contextualRoleNames :: ContextualRole -> [String]
-contextualRoleNames role =
-  [contextualSurfaceName role, contextualPrivateName role]

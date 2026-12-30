@@ -158,14 +158,14 @@ data PrimitiveFunctionBodyKind
 
 -- | Opaque structural equality identity for concrete function values.
 data FunctionBodyIdentity
-  = ClosedBlockBody Bool Expression ExpressionBlock
+  = ClosedBlockBody Expression ExpressionBlock
   | PrimitiveBody PrimitiveFunctionBodyKind
   | OpaqueBody
   deriving (Eq, Ord, Show)
 
-makeClosedBlockBody :: Bool -> Expression -> ExpressionBlock -> FunctionBodyIdentity
-makeClosedBlockBody selfRecursive signature =
-  ClosedBlockBody selfRecursive (normalizeExpression signature)
+makeClosedBlockBody :: Expression -> ExpressionBlock -> FunctionBodyIdentity
+makeClosedBlockBody signature =
+  ClosedBlockBody (normalizeExpression signature)
 
 makePrimitiveFunctionBodyIdentity :: PrimitiveFunctionBodyKind -> FunctionBodyIdentity
 makePrimitiveFunctionBodyIdentity = PrimitiveBody
@@ -173,9 +173,9 @@ makePrimitiveFunctionBodyIdentity = PrimitiveBody
 opaqueFunctionBodyIdentity :: FunctionBodyIdentity
 opaqueFunctionBodyIdentity = OpaqueBody
 
-functionBodyClosedBlock :: FunctionBodyIdentity -> Maybe (Bool, Expression, ExpressionBlock)
+functionBodyClosedBlock :: FunctionBodyIdentity -> Maybe (Expression, ExpressionBlock)
 functionBodyClosedBlock body = case body of
-  ClosedBlockBody selfRecursive signature block -> Just (selfRecursive, signature, block)
+  ClosedBlockBody signature block -> Just (signature, block)
   _ -> Nothing
 
 functionBodyHasEqualityEvidence :: FunctionBodyIdentity -> Bool

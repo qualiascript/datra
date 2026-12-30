@@ -7,6 +7,7 @@ module Evaluation.Declaration
   , evaluateSingletonDeclarationValue
   , selectDependentDeclarationMember
   , captureSelectMember
+  , captureClosureContext
   , captureDeclarationSchema
   , prepareDependentDeclarationBranch
   , evaluateDeclarationValueMember
@@ -39,7 +40,6 @@ import DatraLanguage.ContextualDeclaration
   )
 import DatraLanguage.SlotIndex (atSlot, indexedSlots, zeroSlot, zipExact)
 import DatraTypes
-import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation
   ( DeclarationCapture (..)
   , EvalM
@@ -75,7 +75,7 @@ import DatraTypes.Scope.Internal
   ( DependentDeclarationBinding (..)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
-import Evaluation.Closure.Resolver (scopeClosureResolver)
+import Evaluation.Closure (ClosureContext (..))
 import Evaluation.Declaration.Admission (admitSingleDeclaration)
 import Evaluation.Declaration.Branch
   ( prepareDependentDeclarationBranchWith
@@ -278,17 +278,17 @@ applyCallableToCaptures callable captures = do
 
 invokeDeclarationBranch
   :: ForwardedSyntax
-  -> (Scope -> Resolver (Either InterpretingError))
+  -> ClosureContext
   -> InterpretedValue
   -> [DeclarationCapture]
   -> EvalM InterpretedValue
-invokeDeclarationBranch forward resolve callable captures = do
+invokeDeclarationBranch forward closureCtx callable captures = do
   caller <- askScope
   let nativeCapture slot capture = do
         prepared <- liftEitherEval (prepareStructuralDeclarationCapture forward caller slot capture)
         maybe noAlternative pure prepared
       invokeNative ExpressionBlockDeclarationHook prepared =
-        constructExpressionBlock resolve prepared
+        constructExpressionBlock closureCtx prepared
       noAlternative = throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   case dependentDeclarationBranchApplication callable of
     Just (InvokeNativeDeclarationBranch slots hook)
@@ -297,6 +297,15 @@ invokeDeclarationBranch forward resolve callable captures = do
           invokeNative hook prepared
       | otherwise -> noAlternative
     _ -> applyCallableToCaptures callable captures
+
+captureClosureContext :: EvalM ClosureContext
+captureClosureContext = do
+  select <- captureSelectMember
+  prepareBranch <- captureEval (`prepareSelectedDeclarationBranch` [])
+  pure ClosureContext
+    { closureSelectLexical = selectLexicalDeclaration select
+    , closurePrepareBranch = prepareBranch
+    }
 
 type ForwardedSyntax = Expression -> Either InterpretingError (Maybe (Scope, Expression))
 
@@ -471,14 +480,14 @@ invokeSelectedDeclarationApplication reference selected targets captures = do
     Nothing -> do
       prepared <- prepareSelectedDeclarationBranch selected targets
       select <- captureSelectMember
-      resolve <- scopeClosureResolver (selectLexicalDeclaration select)
+      closureCtx <- captureClosureContext
       let slots = preparedDeclarationCaptures prepared
           forward = selectForwardedDeclarationSyntax select caller
           apply remainingSlots bindings arguments = do
             callable <- selectedDeclarationBranchValue caller reference selected
               prepared remainingSlots bindings
             withEvalIdentity invokeId $
-              invokeDeclarationBranch forward resolve callable arguments
+              invokeDeclarationBranch forward closureCtx callable arguments
       case scopedDependentDeclarationSource scoped of
         Just _ | Just pairs <- zipExact slots captures -> do
           classified <- liftEitherEval (traverse (uncurry (classifySlot forward caller)) pairs)
