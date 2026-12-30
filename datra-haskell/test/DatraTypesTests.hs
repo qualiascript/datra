@@ -786,8 +786,8 @@ testOpaqueIdentifierRules = do
       leftLang = langFor "left"
       rightLang = langFor "right"
       sharedLang = langFor "shared"
-      leftImage = Strings.nonEmptyLangUnion leftLang sharedLang
-      rightImage = Strings.nonEmptyLangUnion rightLang sharedLang
+      leftImage = Strings.nonEmptyLangUnion (leftLang :| [sharedLang])
+      rightImage = Strings.nonEmptyLangUnion (rightLang :| [sharedLang])
       bindingFor lang = Types.requiredNamedSlotBinding (Types.makeBinderName lang)
       blockFor name = Types.makeClosedExpressionBlock
         (Types.makeExpressionBlock [] [] (TestSyntax.asciiString name)) [] []

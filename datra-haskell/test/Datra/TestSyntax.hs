@@ -3,10 +3,15 @@
 -- | Symbolic Haskell constructors for Datra ASTs (primarily for tests).
 module Datra.TestSyntax
   ( ident
+  , contextualAccessAt
   , natural
+  , staticNaturalLiteral
   , dependentArgumentType
+  , optionalDependentType
   , declarationValue
+  , optionalDeclarationValue
   , typedDeclaration
+  , optionalTypedDeclaration
   , assignment
   , asciiString
   , stringTemplate
@@ -35,6 +40,7 @@ module Datra.TestSyntax
   , (~>)
   ) where
 
+import Data.Char (isDigit)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
@@ -46,11 +52,18 @@ import DatraLanguage.AST
   , declareValue
   , literalIdentifierExpression
   , nonEmptyStringExpression
+  , staticStringTemplate
   , stringLiteralExpression
   , stringTemplateExpression
   )
-import DatraTypes.Strings (encodeNatural, fromCharString, nonEmptyFromText)
+import DatraLanguage.ContextualDeclaration
+  ( ContextualRole
+  , contextualAccess
+  , contextualIdentifier
+  )
+import DatraTypes.Strings (encodeNatural, fromCharString, nonEmptyFromText, nonEmptyStringToText)
 import Numeric.Natural (Natural)
+import Text.Read (readMaybe)
 import Prelude hiding ((+), (-), (*), (^))
 
 ident :: String -> SimpleIdentifierString
@@ -66,20 +79,55 @@ natural value =
       (IdentifierReference (ident "parse_natural_body")))
     (nonEmptyStringExpression (encodeNatural value))
 
+staticNaturalLiteral :: Expression -> Maybe Natural
+staticNaturalLiteral
+    (FunctionApplication
+      (ScopedExpression
+        (IdentifierReference datra)
+        (IdentifierReference parser))
+      (StringTemplate body))
+  | datra == ident "Datra"
+  , parser == ident "parse_natural_body"
+  , Just (Just literal) <- staticStringTemplate body
+  , let digits = nonEmptyStringToText literal
+  , all isDigit digits =
+      readMaybe digits
+staticNaturalLiteral _ = Nothing
+
+contextualAccessAt :: ContextualRole -> Natural -> Expression
+contextualAccessAt role 0 = contextualAccess role
+contextualAccessAt role depth =
+  FunctionApplication (IdentifierReference (contextualIdentifier role)) (natural depth)
+
 dependentArgumentType :: String -> Expression -> Expression
 dependentArgumentType identifierString typeAnnotation =
   DeclarationExpression
     (declareType (literalIdentifierExpression (ident identifierString)) typeAnnotation)
+
+optionalDependentType :: String -> Expression -> Expression
+optionalDependentType identifierString typeAnnotation =
+  DeclarationExpression
+    (declareType (IdentifierExpression (OptionalType (asciiString identifierString))) typeAnnotation)
 
 declarationValue :: String -> Expression -> Expression
 declarationValue identifierString givenValue =
   DeclarationExpression
     (declareValue (literalIdentifierExpression (ident identifierString)) givenValue)
 
+optionalDeclarationValue :: String -> Expression -> Expression
+optionalDeclarationValue identifierString givenValue =
+  DeclarationExpression
+    (declareValue (IdentifierExpression (OptionalType (asciiString identifierString))) givenValue)
+
 typedDeclaration :: String -> Expression -> Expression -> Expression
 typedDeclaration identifierString typeAnnotation givenValue =
   DeclarationExpression
     (declareTypedValue (literalIdentifierExpression (ident identifierString)) typeAnnotation givenValue)
+
+optionalTypedDeclaration :: String -> Expression -> Expression -> Expression
+optionalTypedDeclaration identifierString typeAnnotation givenValue =
+  DeclarationExpression
+    (declareTypedValue (IdentifierExpression (OptionalType (asciiString identifierString))) typeAnnotation givenValue)
 
 assignment :: String -> Expression -> Expression -> Expression
 assignment = typedDeclaration

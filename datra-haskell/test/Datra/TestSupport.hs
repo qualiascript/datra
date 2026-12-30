@@ -30,6 +30,10 @@ module Datra.TestSupport
   , hostBinding
   , hostScope
   , evaluatedDependentDeclaration
+  , sourceDeclarationBinding
+  , testBlockEntry
+  , blockEntryHead
+  , blockEntryImpl
   , testNamedAccessValue
   , testAnyExpr
   , testTrueExpr
@@ -48,7 +52,7 @@ import DatraLanguage.AST
   , Expression (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
-  , declareType
+  , declareValue
   , literalIdentifierExpression
   , staticStringTemplate
   , stringTemplateExpression
@@ -77,6 +81,7 @@ import DatraTypes
   , selectNamedNamespaceMember
   )
 import DatraLanguage.AST.Surface (openSyntaxGroup)
+import DatraLanguage.DependentDeclaration (BlockAdmission (..), BlockEntry, admitBlockDeclaration, foldBlockEntry)
 import DatraLanguage.SlotIndex (zeroSlot)
 import DatraTypes.Module (PreparedModules)
 import DatraTypes.Scope (DependentDeclarationBinding, Scope)
@@ -86,7 +91,8 @@ import Evaluation.Expression
   )
 import Evaluation.Module (installPreparedModules)
 import Evaluation.Scope
-  ( evaluatedDeclarationBinding
+  ( blockEntryBinding
+  , evaluatedDeclarationBinding
   , extendDependentDeclarations
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
@@ -347,6 +353,25 @@ evaluatedDependentDeclaration name value =
     (literalIdentifierExpression (ident name))
     value
 
+testBlockEntry
+  :: DependentDeclaration Expression
+  -> BlockEntry Expression
+testBlockEntry decl = case admitBlockDeclaration decl of
+  AdmittedBlockEntry entry -> entry
+  InvalidBlockEntryModifiers {} -> error ("Datra.TestSupport.testBlockEntry: invalid modifiers in " <> show decl)
+  RejectedBlockEntry -> error ("Datra.TestSupport.testBlockEntry: rejected block declaration " <> show decl)
+
+blockEntryHead :: BlockEntry Expression -> Expression
+blockEntryHead = foldBlockEntry (\headExpr _ _ -> headExpr)
+
+blockEntryImpl :: BlockEntry Expression -> Expression
+blockEntryImpl = foldBlockEntry (\_ _ impl -> impl)
+
+sourceDeclarationBinding
+  :: DependentDeclaration Expression
+  -> DependentDeclarationBinding
+sourceDeclarationBinding = blockEntryBinding . testBlockEntry
+
 testNamedAccessValue
   :: InterpretedValue
   -> String
@@ -374,7 +399,7 @@ testBoolExpr = EitherType testFalseExpr testTrueExpr
 
 testNothingExpr :: Expression
 testNothingExpr = DeclarationExpression
-  (declareType (IdentifierExpression (OptionalType (asciiString "Nothing"))) (AtlasMap []))
+  (declareValue (IdentifierExpression (OptionalType (asciiString "Nothing"))) (AtlasMap []))
 
 testConditional :: Expression -> Expression -> Expression -> Expression
 testConditional condition thenBranch elseBranch =

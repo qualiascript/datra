@@ -3,8 +3,7 @@ module Datra.Interpreter.StandardLibraryTests
   ) where
 
 import Datra.TestSupport
-import DatraLanguage.AST
-  ( SimpleIdentifierString (SimpleIdentifierString) )
+import Datra.TestSyntax (ident)
 import DatraLanguage.Diagnostics.Application
   ( ParseFailure (DatraSourceParseFailure, SyntaxRewriteParseFailure)
   , SyntaxRewriteFailure (DeclarationAdmissionFailure, InvalidDependentDeclarationModifiers)
@@ -21,7 +20,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit (assertFailure, testCase)
 
 canonicalForm :: String -> Either a ValuePresentation
-canonicalForm = Right . DeclarationPresentation . SimpleIdentifierString
+canonicalForm = Right . DeclarationPresentation . ident
 
 standardLibraryTests :: StandardLibraryScope -> TestTree
 standardLibraryTests stdScope =
@@ -45,10 +44,14 @@ standardLibraryTests stdScope =
             "do a := x + 1; let rule x := 10; yield a" "11"
         , programCase "the full declaration modifier form is accepted"
             "do a := x + 1; let def rule x := 10; yield a" "11"
-        , programCase "rule composes with optional names"
-            "do rule x? := 7; yield x + 0" "7"
-        , programCase "def composes with optional names"
-            "do def x? := 7; yield x + 0" "7"
+        , programFailureCase "rule rejects top-level optional names in a block"
+            "do rule x? := 7; yield x + 0"
+            (SourceParseFailure (SyntaxRewriteParseFailure
+              (DeclarationAdmissionFailure OperationHasNoEffect)))
+        , programFailureCase "def rejects top-level optional names in a block"
+            "do def x? := 7; yield x + 0"
+            (SourceParseFailure (SyntaxRewriteParseFailure
+              (DeclarationAdmissionFailure OperationHasNoEffect)))
         , programFailureCase "rule rejects an annotated assignment"
             "do rule x : Nat := 7; yield x"
             (SourceParseFailure

@@ -2,7 +2,14 @@ module Datra.Interpreter.FunctionTests (functionTests) where
 
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import DatraLanguage.AST qualified as AST
-import DatraLanguage.AST.Syntax (asciiString, natural)
+import Datra.TestSyntax
+  ( asciiString
+  , declarationValue
+  , dependentArgumentType
+  , ident
+  , natural
+  , optionalDependentType
+  )
 import DatraLanguage.Diagnostics (locatedValue)
 import DatraLanguage.Pretty (renderExpression)
 import Datra.TestSupport
@@ -810,17 +817,17 @@ nestedGenericConstructionTests =
         declBlock <- either (fail . show) pure $
           executeExpressionInScope hostScope $
             hostDoExpression
-              [ AST.DependentDeclaration
-                  (AST.literalIdentifierExpression (AST.SimpleIdentifierString "second"))
-                  [AST.DeclarationRule]
-                  (natural 2)
-              , AST.DependentDeclaration
-                  (AST.IdentifierExpressionBody (testStringTemplate
-                    [ templateLiteral "expr "
-                    , AST.TemplateInterpolation (AST.ScopedExpression (identifier "Datra") (identifier "Expr"))
-                    ]))
-                  [AST.DeclarationRule]
-                  (natural 3)
+              [ AST.addDeclarationModifier AST.DeclarationRule
+                  (AST.declareValue
+                    (AST.literalIdentifierExpression (ident "second"))
+                    (natural 2))
+              , AST.addDeclarationModifier AST.DeclarationRule
+                  (AST.declareValue
+                    (AST.IdentifierExpression (testStringTemplate
+                      [ templateLiteral "expr "
+                      , AST.TemplateInterpolation (AST.ScopedExpression (identifier "Datra") (identifier "Expr"))
+                      ]))
+                    (natural 3))
               ]
               (identifier "this")
         family <- maybe (fail "expected declaration family") pure
@@ -961,12 +968,11 @@ nestedGenericConstructionTests =
         assertEqual "the projected callable retains the selected witness"
           (interpretedSemanticResult (naturalValue 1)) (interpretedSemanticResult result)
     , HUnit.testCase "generic map filtering preserves optional-name specification" $ do
-        let visible = AST.literalIdentifierExpression (AST.SimpleIdentifierString "visible")
-            target = AST.constructDependentArgument visible True (Just (identifier "Nat")) Nothing
-            plain = AST.MapSpecification (natural 2) (AST.DependentArgument visible Nothing)
+        let target = optionalDependentType "visible" (identifier "Nat")
+            plain = declarationValue "visible" (natural 2)
             filterBody = testConditional
               (AST.Equality reference (natural 1))
-              (AST.AtlasMap []) (AST.MapSpecification reference (AST.DependentArgument visible Nothing))
+              (AST.AtlasMap []) (declarationValue "visible" reference)
             callable = instantiateWith (identifier "rows") filterBody
             selected = AST.MapAccess callable (natural 1)
         bound <- either (fail . show) pure (valuedNaturalRangeValue 1 2)
@@ -999,17 +1005,12 @@ nestedGenericConstructionTests =
           (interpretedSemanticResult (booleanValue True)) (interpretedSemanticResult included)
     ]
   where
-    identifier = AST.IdentifierReference . AST.SimpleIdentifierString
-    parameter name = AST.DependentArgument
-      (AST.literalIdentifierExpression (AST.SimpleIdentifierString name)) . Just
-    assigned name val = AST.MapSpecification val
-      (AST.DependentArgument
-        (AST.literalIdentifierExpression (AST.SimpleIdentifierString name))
-        Nothing)
+    identifier = AST.IdentifierReference . ident
+    parameter = dependentArgumentType
+    assigned = declarationValue
     binder name bound = AST.GenericIntroductionExpression AST.GenericArgument
       { AST.genericArgumentPolarity = AST.GenericProduct
-      , AST.genericArgumentName = AST.literalIdentifierExpression (AST.SimpleIdentifierString name)
-      , AST.genericArgumentOptional = False
+      , AST.genericArgumentName = AST.literalIdentifierExpression (ident name)
       , AST.genericArgumentBound = Just bound
       }
     reference = identifier "entry"
@@ -1033,9 +1034,7 @@ nestedGenericConstructionTests =
           (AST.FunctionTypeExpression domain testAnyExpr)
           (hostDoExpression [] inner)
         domain = AST.ArgumentativeMap
-          [ AST.constructDependentArgument
-              (AST.literalIdentifierExpression (AST.SimpleIdentifierString "entries"))
-              True (Just testAnyExpr) Nothing
+          [ optionalDependentType "entries" testAnyExpr
           ]
         inner = AST.FunctionApplication (innerSignature polarity (identifier "entries"))
           (hostDoExpression [] body)
@@ -1043,8 +1042,7 @@ nestedGenericConstructionTests =
       (AST.GenericIntroductionExpression AST.GenericArgument
           { AST.genericArgumentPolarity = polarity
           , AST.genericArgumentName =
-              AST.literalIdentifierExpression (AST.SimpleIdentifierString "entry")
-          , AST.genericArgumentOptional = True
+              AST.IdentifierExpression (AST.OptionalType (asciiString "entry"))
           , AST.genericArgumentBound = Just bound
           }) testAnyExpr
     evaluate = either (fail . show) pure . evaluateWithRanges
@@ -1112,7 +1110,7 @@ genericDomainOwnershipTests =
           ]
           (bind AST.GenericSum
             (AST.MapAccess
-              (AST.IdentifierReference (AST.SimpleIdentifierString "unusedRows"))
+              (AST.IdentifierReference (ident "unusedRows"))
               (natural 0))) of
           Left failure -> assertFailure (show failure)
           Right value -> assertBool "the result remains callable"
@@ -1222,10 +1220,7 @@ genericDomainOwnershipTests =
               (hostDoExpression [] derived)))
         comparePaths "protected dependent argument" neverValue
           (callable (reference "Never")
-            (AST.MapSpecification derived
-              (AST.DependentArgument
-                (AST.literalIdentifierExpression (AST.SimpleIdentifierString "value"))
-                Nothing)))
+            (declarationValue "value" derived))
     , HUnit.testCase "incompatible open prefixes prove generic disjointness" $ do
         value <- evaluateOpen (twoOpenNames (prefixed "first ") (prefixed "second "))
           >>= either (fail . show) pure
@@ -1246,11 +1241,10 @@ genericDomainOwnershipTests =
       testAnyExpr
     introductionWith polarity names bound = AST.GenericIntroductionExpression AST.GenericArgument
       { AST.genericArgumentPolarity = polarity
-      , AST.genericArgumentName = AST.IdentifierExpressionBody names
-      , AST.genericArgumentOptional = False
+      , AST.genericArgumentName = AST.IdentifierExpression names
       , AST.genericArgumentBound = Just bound
       }
-    reference = AST.IdentifierReference . AST.SimpleIdentifierString
+    reference = AST.IdentifierReference . ident
     witness = reference "second"
     prefixed prefix = AST.MapConcatenation (asciiString prefix) (reference "spellings")
     twoOpenNames left right = AST.FunctionTypeExpression
@@ -1276,10 +1270,7 @@ genericDomainOwnershipTests =
       (AST.FunctionTypeExpression (AST.ArgumentativeMap
         [introduction polarity]) testAnyExpr)
       (hostDoExpression [] result)
-    named name value = AST.MapSpecification (natural value)
-      (AST.DependentArgument
-        (AST.literalIdentifierExpression (AST.SimpleIdentifierString name))
-        Nothing)
+    named name value = declarationValue name (natural value)
     assertWitness expected expressionValue = case evaluateClosedWithDeclarations [hostBinding] expressionValue of
       Left failure -> assertFailure (show failure)
       Right value -> assertEqual "the bound witness" expected (renderInterpretedValue value)

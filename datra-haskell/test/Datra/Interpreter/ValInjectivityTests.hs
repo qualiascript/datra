@@ -17,23 +17,28 @@ import Datra.TestSupport
   , testNamedAccessValue
   , testStringTemplate
   )
+import Datra.TestSyntax
+  ( asciiString
+  , declarationValue
+  , dependentArgumentType
+  , ident
+  , natural
+  , optionalDependentType
+  )
 import DatraLanguage.AST
   ( DeclarationBranchReference (..)
   , DeclarationModifier (DeclarationDef, DeclarationRule)
-  , DependentDeclaration (..)
+  , DependentDeclaration
   , Expression (..)
-  , IdentifierExpression (..)
-  , SimpleIdentifierString (..)
   , StringTemplateInterpolation (..)
-  , constructDependentArgument
+  , addDeclarationModifier
+  , declareValue
+  , dependentDeclarationHead
   , literalIdentifierExpression
   )
-import DatraLanguage.AST.Syntax (asciiString, natural)
 import DatraLanguage.SlotIndex (zeroSlot)
 import DatraOrdinal (finiteOrdinal)
 import DatraTypes
-import DatraTypes.Lookup (lookupValueFieldName)
-import DatraTypes.Strings qualified as Strings
 import DatraTypes.Scope
   ( Scope
   , declarationGroupEntries
@@ -58,7 +63,7 @@ valInjectivityTests =
             (ref "zero")
             "zero"
         , blockRenderedCase "0-capture multi-word declaration renders its unquoted phrase"
-            [declHead (IdentifierExpressionBody (AtlasMap [str "the", str "answer"])) (nat 42)]
+            [declTemplate [tLit "the answer"] (nat 42)]
             (ref "the answer")
             "the answer"
         , blockRenderedCase "n-capture declaration over it renders unquoted canonical phrase"
@@ -79,7 +84,7 @@ valInjectivityTests =
               [declTemplate [tLit "pair ", tCap "_x" (ref "Int"), tLit " with ", tCap "_y" (ref "Int")] (ref "it")]
               (MapAccess (Lookup (str "pair 1 with 2")) (nat 0))
             field <- either (fail . show) pure
-              (testNamedAccessValue row (Strings.nonEmptyStringToText lookupValueFieldName))
+              (testNamedAccessValue row "value")
             let payload = maybe field id (identifierUnderlyingValue field)
             assertEqual "concrete lookup yields canonical presentation"
               "pair 1 with 2" (renderInterpretedValue payload)
@@ -87,7 +92,7 @@ valInjectivityTests =
             [declTemplate [tLit "tagged ", tCap "x" (ref "Int")]
               (MapSpecification
                 (assignArg "tag" (ref "x"))
-                (DependentArgument (litId "tag") (Just (ref "Int"))))]
+                (dependentArgumentType "tag" (ref "Int")))]
             (ref "tagged 9")
             "tagged 9"
         , blockRenderedCase "dependent argument type declaration is proved injective"
@@ -105,10 +110,10 @@ valInjectivityTests =
               (ArgumentativeMap
                 [ MapSpecification
                     (assignArg "a" (ref "x"))
-                    (DependentArgument (litId "a") (Just (ref "Int")))
+                    (dependentArgumentType "a" (ref "Int"))
                 , MapSpecification
                     (assignArg "b" (ref "y"))
-                    (DependentArgument (litId "b") (Just (ref "Int")))
+                    (dependentArgumentType "b" (ref "Int"))
                 ])]
             (ref "argpair 3 4")
             "argpair 3 4"
@@ -274,7 +279,7 @@ valInjectivityTests =
     , testGroup "multi-alternative declarations and unrecovered captures"
         [ blockRenderedCase "multi-alternative declaration with disjoint unnamed numeric ranges succeeds"
             [ declHead
-                (IdentifierExpressionBody
+                (IdentifierExpression
                   (EitherType
                     (tplExpr [tLit "pos ", tUnnamed (ref "irange_up_1")])
                     (tplExpr [tLit "neg ", tUnnamed (ref "irange_down_m1")])))
@@ -284,7 +289,7 @@ valInjectivityTests =
             "pos 4"
         , blockErrorCase "multi-alternative declaration with overlapping numeric ranges reports collision"
             [ declHead
-                (IdentifierExpressionBody
+                (IdentifierExpression
                   (EitherType
                     (tplExpr [tLit "low ", tUnnamed (ref "range_0_5")])
                     (tplExpr [tLit "high ", tUnnamed (ref "range_3_8")])))
@@ -430,13 +435,13 @@ valInjectivityTests =
                   (Right (DecisionProved "optval 3"))
                   (presentCanonicalValue optValCanon plainOptThree)
               _ -> assertFailure "expected admitted optval declaration"
-            let optNameSchema = constructDependentArgument (litId "a") True (Just (ref "Int")) Nothing
+            let optNameSchema = optionalDependentType "a" (ref "Int")
             optName <- expectBlock base
               [declTemplate [tLit "optname ", tCap "x" (ref "Int")]
                 (MapSpecification
                   (MapSpecification
                     (assignArg "a" (ref "x"))
-                    (DependentArgument (litId "a") (Just (ref "Int"))))
+                    (dependentArgumentType "a" (ref "Int")))
                   optNameSchema)]
               (ref "optname 4")
             assertEqual "optname 4 renders canonically" "optname 4" (renderInterpretedValue optName)
@@ -466,10 +471,8 @@ valInjectivityTests =
             base <- stdlibFreeScope
             outerScope <- either (fail . show) pure
               (evaluateDeclarationScope rootEvaluationIdentity base
-                [ DependentDeclaration
-                    (tplHead [tLit "step ", tCap "x" (ref "Int")])
-                    [DeclarationDef]
-                    (Addition (ref "x") (nat 1))
+                [ addDeclarationModifier DeclarationDef
+                    (declTemplate [tLit "step ", tCap "x" (ref "Int")] (Addition (ref "x") (nat 1)))
                 ])
             val <- either (\err -> assertFailure ("unexpected failure: " <> show err)) pure
               (executeExpressionInScope outerScope
@@ -482,7 +485,7 @@ valInjectivityTests =
             base <- stdlibFreeScope
             valFamily <- expectBlock base
               [ declHead
-                  (IdentifierExpressionBody
+                  (IdentifierExpression
                     (EitherType
                       (tplExpr [tLit "pos ", tUnnamed (ref "irange_up_1")])
                       (tplExpr [tLit "neg ", tUnnamed (ref "irange_down_m1")])))
@@ -566,7 +569,7 @@ valInjectivityTests =
             -- overlaps (IntLimit vs ($up | $down)) or ((ref "Int") vs IntLimit):
             -- positional tuple packing must not reject overlapping slot domains.
             let pairDecl = declHead
-                  (IdentifierExpressionBody
+                  (IdentifierExpression
                     (EitherType
                       (tplExpr [tLit "span ", tCap "_a" (ref "Int"), tLit " to ", tCap "_b" (ref "IntLimit")])
                       (tplExpr [tLit "span ", tCap "_a" (ref "Int"), tLit " dir ", tCap "_d" (EitherType (IdentifierExpression (str "up")) (IdentifierExpression (str "down")))])))
@@ -589,10 +592,10 @@ valInjectivityTests =
             assertEqual "canonical presentation preserved" "mix 3 and 7" (renderInterpretedValue selected)
             case unpackPositionalArguments 2 selected of
               Just [firstVal, secondVal] -> do
-                assertEqual "first positional slot" (Just 3)
-                  (interpretedSpecificationSourceValue firstVal >>= interpretedInteger)
-                assertEqual "second positional slot" (Just 7)
-                  (interpretedSpecificationSourceValue secondVal >>= interpretedInteger)
+                assertEqual "first positional slot" (interpretedSemanticResult (naturalValue 3))
+                  (interpretedSemanticResult firstVal)
+                assertEqual "second positional slot" (interpretedSemanticResult (naturalValue 7))
+                  (interpretedSemanticResult secondVal)
               other -> assertFailure
                 ("expected 2-slot positional tuple from contextual it, got: "
                   <> show (fmap (map renderInterpretedValue) other))
@@ -635,7 +638,7 @@ valInjectivityTests =
 --------------------------------------------------------------------------------
 
 ref :: String -> Expression
-ref = IdentifierReference . SimpleIdentifierString
+ref = IdentifierReference . ident
 
 nat :: Integer -> Expression
 nat n
@@ -645,17 +648,17 @@ nat n
 str :: String -> Expression
 str = asciiString
 
-litId :: String -> IdentifierExpression Expression
-litId = literalIdentifierExpression . SimpleIdentifierString
+litId :: String -> Expression
+litId = literalIdentifierExpression . ident
 
 tLit :: String -> StringTemplateInterpolation Expression
 tLit = templateLiteral
 
 assignArg :: String -> Expression -> Expression
-assignArg name value = MapSpecification value (DependentArgument (litId name) Nothing)
+assignArg = declarationValue
 
 tCap :: String -> Expression -> StringTemplateInterpolation Expression
-tCap name domain = TemplateInterpolation (DependentArgument (litId name) (Just domain))
+tCap name domain = TemplateInterpolation (dependentArgumentType name domain)
 
 tCapVal :: String -> Expression -> StringTemplateInterpolation Expression
 tCapVal name value = TemplateInterpolation (assignArg name value)
@@ -666,29 +669,29 @@ tUnnamed = TemplateInterpolation
 tplExpr :: [StringTemplateInterpolation Expression] -> Expression
 tplExpr = testStringTemplate
 
-tplHead :: [StringTemplateInterpolation Expression] -> IdentifierExpression Expression
-tplHead = IdentifierExpressionBody . tplExpr
+tplHead :: [StringTemplateInterpolation Expression] -> Expression
+tplHead = IdentifierExpression . tplExpr
 
-declLit :: String -> Expression -> DependentDeclaration Expression Expression
-declLit name = DependentDeclaration (litId name) []
+declLit :: String -> Expression -> DependentDeclaration Expression
+declLit name = declareValue (litId name)
 
-declHead :: IdentifierExpression Expression -> Expression -> DependentDeclaration Expression Expression
-declHead headExpr = DependentDeclaration headExpr []
+declHead :: Expression -> Expression -> DependentDeclaration Expression
+declHead = declareValue
 
-declTemplate :: [StringTemplateInterpolation Expression] -> Expression -> DependentDeclaration Expression Expression
+declTemplate :: [StringTemplateInterpolation Expression] -> Expression -> DependentDeclaration Expression
 declTemplate parts = declHead (tplHead parts)
 
-ruleLit :: String -> Expression -> DependentDeclaration Expression Expression
-ruleLit name = DependentDeclaration (litId name) [DeclarationRule]
+ruleLit :: String -> Expression -> DependentDeclaration Expression
+ruleLit name = addDeclarationModifier DeclarationRule . declareValue (litId name)
 
-ruleTemplate :: [StringTemplateInterpolation Expression] -> Expression -> DependentDeclaration Expression Expression
-ruleTemplate parts = DependentDeclaration (tplHead parts) [DeclarationRule]
+ruleTemplate :: [StringTemplateInterpolation Expression] -> Expression -> DependentDeclaration Expression
+ruleTemplate parts = addDeclarationModifier DeclarationRule . declareValue (tplHead parts)
 
 fnUnary :: String -> Expression -> Expression -> Expression -> Expression
 fnUnary paramName dom cod body =
   FunctionApplication
     (FunctionTypeExpression
-      (constructDependentArgument (litId paramName) True (Just dom) Nothing)
+      (optionalDependentType paramName dom)
       cod)
     (hostDoExpression [] body)
 
@@ -722,7 +725,7 @@ stdlibFreeScope = do
 
 tryBlock
   :: Scope
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> Expression
   -> Either InterpretingError InterpretedValue
 tryBlock scope decls yielded =
@@ -730,7 +733,7 @@ tryBlock scope decls yielded =
 
 expectBlock
   :: Scope
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> Expression
   -> IO InterpretedValue
 expectBlock scope decls yielded =
@@ -739,7 +742,7 @@ expectBlock scope decls yielded =
 
 blockRenderedCase
   :: String
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> Expression
   -> String
   -> TestTree
@@ -750,7 +753,7 @@ blockRenderedCase label decls yielded expected = testCase label $ do
 
 blockErrorCase
   :: String
-  -> [DependentDeclaration Expression Expression]
+  -> [DependentDeclaration Expression]
   -> Expression
   -> (InterpretingError -> Bool)
   -> TestTree

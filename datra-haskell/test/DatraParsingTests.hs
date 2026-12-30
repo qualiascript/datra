@@ -11,15 +11,20 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( Expression (..)
-  , DependentDeclaration (..)
-  , IdentifierExpression (..)
+  , DependentDeclaration
+  , DependentDeclarationBody (..)
   , LiteralTemplatePart (..)
   , GenericArgument (..)
   , GenericPolarity (..)
   , DeclarationBranchReference (..)
-  , SimpleIdentifierString (SimpleIdentifierString)
+  , SimpleIdentifierString
   , StringTemplateInterpolation (..)
   , pattern FunctionType
+  , declareType
+  , declareTypedValue
+  , declareValue
+  , dependentDeclarationBody
+  , dependentDeclarationHead
   , dependentDeclarationIsRule
   , dependentDeclarationIsDefinition
   , dependentDeclarationIsLet
@@ -33,14 +38,16 @@ import DatraLanguage.Pretty (renderExpression)
 import DatraLanguage.DependentDeclaration
   ( DeclarationModifier (..)
   , addDeclarationModifier
+  , addDeclarationModifiers
   , dependentDeclaration
   , dependentDeclarationBranches
   , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate
   )
-import DatraLanguage.AST.Syntax
+import Datra.TestSyntax
   ( asciiString
+  , ident
   , (...)
   , (<:>)
   , (<+>)
@@ -51,7 +58,7 @@ import DatraLanguage.AST.Syntax
   , (<@>)
   , (~>)
   )
-import DatraLanguage.AST.Syntax qualified as AST
+import Datra.TestSyntax qualified as AST
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.AST.Surface
   ( SequenceSeparator (..)
@@ -89,6 +96,7 @@ import DatraLanguage.Diagnostics.Application
   , ParseFailure (..)
   )
 import DatraLanguage.Identifier qualified as Identifier
+import DatraTypes.Strings qualified as Strings
 import Interpreting.Source
   ( StandardLibraryVisibility (NoStandardLibrary)
   , emptyPreparedModules
@@ -191,9 +199,7 @@ testTree =
 testDependentDeclarationBranchOperations :: IO ()
 testDependentDeclarationBranchOperations = do
   let expressionCapture = ref "Expr"
-      namedCapture = DependentArgument
-        (literalIdentifierExpression (SimpleIdentifierString "item"))
-        (Just expressionCapture)
+      namedCapture = AST.dependentArgumentType "item" expressionCapture
       leftTemplate =
         [ templateLiteral "left "
         , TemplateInterpolation expressionCapture
@@ -202,17 +208,15 @@ testDependentDeclarationBranchOperations = do
         [ templateLiteral "right "
         , TemplateInterpolation expressionCapture
         ]
-      declaration = DependentDeclaration
-        { dependentDeclarationHead = IdentifierExpressionBody
-            (EitherType
-              (testStringTemplate leftTemplate)
-              (testStringTemplate rightTemplate))
-        , dependentDeclarationModifierApplications = []
-        , dependentDeclarationImplementation = ref "implementation"
-        }
+      declaration = declareValue
+        (IdentifierExpression
+          (EitherType
+            (testStringTemplate leftTemplate)
+            (testStringTemplate rightTemplate)))
+        (ref "implementation")
       branches = dependentDeclarationBranches declaration
   assertEqual "one syntactic head recognizer owns named capture slots"
-    (Just (literalIdentifierExpression (SimpleIdentifierString "item")))
+    (Just (literalIdentifierExpression (ident "item")))
     (captureSlotHead namedCapture)
   assertEqual "branch alternatives retain source order"
     [zeroSlot, nextSlot zeroSlot]
@@ -237,12 +241,9 @@ testDependentDeclarationBranchOperations = do
       assertAstRoundTrip "selected declaration branch" (renderExpression application)
     [] -> assertFailure "dependent declaration produced no branches"
 
-  let simpleDeclaration = DependentDeclaration
-        { dependentDeclarationHead = IdentifierExpressionBody
-            (asciiString "apply")
-        , dependentDeclarationModifierApplications = []
-        , dependentDeclarationImplementation = ref "implementation"
-        }
+  let simpleDeclaration = declareValue
+        (IdentifierExpression (asciiString "apply"))
+        (ref "implementation")
   case dependentDeclarationBranches simpleDeclaration of
     [simpleBranch] -> do
       assertEqual "simple names derive identifier application matching"
@@ -263,20 +264,19 @@ testStructuralNormalization = do
       third = asciiString "third"
       branchOne = nextSlot zeroSlot
       reference = DeclarationBranchReference
-        (IdentifierExpressionBody (groupSyntax (EitherType (EitherType first second) third))) branchOne Nothing
+        (IdentifierExpression (groupSyntax (EitherType (EitherType first second) third))) branchOne Nothing
       normalizedReference = DeclarationBranchReference
-        (IdentifierExpressionBody (EitherType first (EitherType second third))) branchOne Nothing
+        (IdentifierExpression (EitherType first (EitherType second third))) branchOne Nothing
       capture = Coalization (groupSyntax (AtlasMap [ref "value"]))
       selected = DeclarationBranchApplication reference [AtlasMap [], capture]
       normalized = DeclarationBranchApplication normalizedReference
         [AtlasMap [], Coalization (ref "value")]
-      declaration = DependentDeclaration
-        { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString "local")
-        , dependentDeclarationModifierApplications = []
-        , dependentDeclarationImplementation = ReverseMapSpecification (ref "Nat") selected
-        }
-      normalizedDeclaration = declaration
-        { dependentDeclarationImplementation = MapSpecification normalized (ref "Nat") }
+      declaration = declareValue
+        (literalIdentifierExpression (ident "local"))
+        (ReverseMapSpecification (ref "Nat") selected)
+      normalizedDeclaration = declareValue
+        (literalIdentifierExpression (ident "local"))
+        (MapSpecification normalized (ref "Nat"))
       body = AtlasMap [DeclarationExpression declaration, selected]
   assertEqual "the selector is metadata for executable expression traversal"
     [AtlasMap [], capture] (expressionChildren selected)
@@ -375,8 +375,8 @@ testLiteralTemplateParsing = do
   assertEqual "parenthesized optional capture stays one branch"
     1
     (length (dependentDeclarationBranches
-      (DependentDeclaration
-        (IdentifierExpressionBody
+      (declareValue
+        (IdentifierExpression
           (LiteralTemplate
             (LiteralTemplateSequence
               ( LiteralTemplateLiteral "fixture"
@@ -384,7 +384,6 @@ testLiteralTemplateParsing = do
                  , LiteralTemplateLiteral "yield"
                  , LiteralTemplateCapture (ref "Expr")
                  ]))))
-        []
         (ref "body"))))
 
 assertTemplateParsed :: String -> String -> Expression -> IO ()
@@ -567,7 +566,7 @@ testUnresolvedPostfixSyntax = do
         , MatcherLiteral "++"
         ]
       identifierApplication = compileIdentifierApplicationMatcher
-        (SimpleIdentifierString "Nat")
+        (ident "Nat")
         AnyExpressionCapture
   assertRaw "numeric-looking heads remain identifiers before declarations"
     "(2++)"
@@ -662,15 +661,13 @@ testStructuralTemplateCaptures = do
   oneLine <- parseRegion "do x := \"ok\" yield this"
   let doRegion = compileLiteralMatcher
         [MatcherLiteral "do ", MatcherCapture (), MatcherLiteral " yield ", MatcherCapture ()]
-      declaration = MapSpecification (asciiString "ok")
-        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) Nothing)
+      declaration = AST.declarationValue "x" (asciiString "ok")
   assertEqual "a delimiter in an assignment's application spine partitions the declaration and yield"
     [[MatchedCapture () declaration ProperCaptureExtent, MatchedCapture () (ref "this") ProperCaptureExtent]]
     (map declarativeMatchCaptures (matchesFor doRegion oneLine))
   onOwnLine <- parseRegion "do\n    x := do _b yield _e\nyield this"
-  let nestedDeclaration = MapSpecification
+  let nestedDeclaration = AST.declarationValue "x"
         (UnresolvedApplication [ref "do", ref "_b", ref "yield", ref "_e"])
-        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "x")) Nothing)
       wholeDeclarationBeforeYield match = case declarativeMatchCaptures match of
         [MatchedCapture () block _, MatchedCapture () yielded _] ->
           block == nestedDeclaration && yielded == ref "this"
@@ -691,10 +688,8 @@ testStructuralTemplateCaptures = do
     (map declarativeMatchCaptures (matchesFor wholeRegion (ref "this")))
   -- Semicolon vs newline separator invariants
   semiDo <- parseRegion "do a := 1; b := 2; yield a"
-  let declA = MapSpecification (ref "1")
-        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "a")) Nothing)
-      declB = MapSpecification (ref "2")
-        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "b")) Nothing)
+  let declA = AST.declarationValue "a" (ref "1")
+      declB = AST.declarationValue "b" (ref "2")
   assertEqual "semicolon-terminated statement capture projects as TerminatedSequence"
     [[MatchedCapture () (terminatedSequence (declA :| [declB])) ProperCaptureExtent, MatchedCapture () (ref "a") ProperCaptureExtent]]
     (map declarativeMatchCaptures (matchesFor doRegion semiDo))
@@ -743,7 +738,7 @@ testGenericAstRepresentation = do
         { genericBinderPosition = zeroSlot
         , genericBinderArgument =
             genericArgument GenericProduct "_T" False (Just (ref "IntLimit"))
-        , genericBinderNames = SimpleIdentifierString "_T" :| []
+        , genericBinderNames = ident "_T" :| []
         }
       declaration = genericIntroduction binder
       reference = ref "_T"
@@ -770,10 +765,8 @@ testGenericAstRepresentation = do
 
 testDependentDeclarationModifierProjection :: IO ()
 testDependentDeclarationModifierProjection = do
-  let declaration = (generatedDeclaration (natural 1))
-        { dependentDeclarationModifierApplications =
-            [DeclarationRule, DeclarationLet]
-        }
+  let declaration = addDeclarationModifiers [DeclarationRule, DeclarationLet]
+        (generatedDeclaration (natural 1))
   assertBool "let is derived from modifier applications"
     (dependentDeclarationIsLet declaration)
   assertBool "rule is derived from modifier applications"
@@ -795,12 +788,11 @@ testGenericSourceParsing = do
   case parsed of
     FunctionWithBinders [binder]
         (ArgumentativeMap
-          [DependentArgument
-            (IdentifierExpressionBody
-              (OptionalType nameExpr))
-            (Just declaration)])
+          [DeclarationExpression decl])
         reference
-      | nameExpr == asciiString "value" -> do
+      | IdentifierExpression (OptionalType nameExpr) <- dependentDeclarationHead decl
+      , DeclaredType declaration <- dependentDeclarationBody decl
+      , nameExpr == asciiString "value" -> do
       assert "optional generic name is stored on the simple identifier"
         (genericBinderArgument binder
           == genericArgument GenericProduct "T" True (Just (ref "Any")))
@@ -851,13 +843,13 @@ testGenericSourceParsing = do
   case forwardDomainUse of
     FunctionWithBinders [binder] domain _
       | AtlasMap
-          [ DependentArgument
-              (IdentifierExpressionBody xHead)
-              (Just firstUse)
-          , DependentArgument
-              (IdentifierExpressionBody yHead)
-              (Just declaration)
+          [ DeclarationExpression xDecl
+          , DeclarationExpression yDecl
           ] <- normalizeExpression domain
+      , IdentifierExpression xHead <- dependentDeclarationHead xDecl
+      , DeclaredType firstUse <- dependentDeclarationBody xDecl
+      , IdentifierExpression yHead <- dependentDeclarationHead yDecl
+      , DeclaredType declaration <- dependentDeclarationBody yDecl
       , xHead == asciiString "x"
       , yHead == asciiString "y" -> do
       assert "ordinary entries may use a generic before its written marker"
@@ -867,14 +859,14 @@ testGenericSourceParsing = do
       case prepareFunctionDomain NonEmpty.head [binder] (normalizeExpression domain) of
         PreparedFunctionDomain PreparedOrderedFunctionDomain
             [ PreparedGenericFunctionDomainMember preparedBinder
-            , PreparedOrdinaryFunctionDomainMember (DependentArgument
-                (IdentifierExpressionBody xPrepared)
-                (Just xType))
-            , PreparedOrdinaryFunctionDomainMember (DependentArgument
-                (IdentifierExpressionBody yPrepared)
-                (Just yType))
+            , PreparedOrdinaryFunctionDomainMember (DeclarationExpression xPrepDecl)
+            , PreparedOrdinaryFunctionDomainMember (DeclarationExpression yPrepDecl)
             ]
-          | xPrepared == asciiString "x"
+          | IdentifierExpression xPrepared <- dependentDeclarationHead xPrepDecl
+          , DeclaredType xType <- dependentDeclarationBody xPrepDecl
+          , IdentifierExpression yPrepared <- dependentDeclarationHead yPrepDecl
+          , DeclaredType yType <- dependentDeclarationBody yPrepDecl
+          , xPrepared == asciiString "x"
           , yPrepared == asciiString "y" -> do
               assertEqual "the prefix retains the actual binder" binder preparedBinder
               assertEqual "both annotations use the same lexical witness" [ref "T", ref "T"] [xType, yType]
@@ -922,7 +914,7 @@ testGenericSourceParsing = do
   case structured of
     FunctionTypeExpression domain _
       | [argument] <- genericBinders domain
-      , IdentifierExpressionBody (StringTemplate _) <- genericArgumentName argument ->
+      , IdentifierExpression (OptionalType (StringTemplate _)) <- genericArgumentName argument ->
           assertAstRoundTrip "generic identifier expressions round trip"
             (renderExpression structured)
     other -> fail ("unexpected structured generic AST: " <> show other)
@@ -947,25 +939,25 @@ testGenericSourceParsing = do
   case collision of
     FunctionWithBinders [_]
         domain@(ArgumentativeMap
-          [ DependentArgument
-              (IdentifierExpressionBody
-                (OptionalType domainHead))
-              (Just _)
-          , DependentArgument
-              (IdentifierExpressionBody (OptionalType _)) (Just _)
+          [ DeclarationExpression tDecl
+          , DeclarationExpression markerDecl
           ])
         codomain
-      | DependentArgument
-          (IdentifierExpressionBody codomainHead)
-          (Just _) <- normalizeExpression codomain -> do
+      | IdentifierExpression (OptionalType domainHead) <- dependentDeclarationHead tDecl
+      , DeclaredType _ <- dependentDeclarationBody tDecl
+      , IdentifierExpression (OptionalType _) <- dependentDeclarationHead markerDecl
+      , DeclaredType _ <- dependentDeclarationBody markerDecl
+      , DeclarationExpression codDecl <- normalizeExpression codomain
+      , IdentifierExpression codomainHead <- dependentDeclarationHead codDecl
+      , DeclaredType _ <- dependentDeclarationBody codDecl -> do
       assert "ordinary collision candidates remain declarations for semantic validation"
         ( domainHead == asciiString "T"
           && codomainHead == asciiString "T"
         )
       assertEqual "parsing classifies complete function-type scope identifiers"
-        [ literalIdentifierExpression (SimpleIdentifierString "T")
-        , literalIdentifierExpression (SimpleIdentifierString "marker")
-        , literalIdentifierExpression (SimpleIdentifierString "T")
+        [ literalIdentifierExpression (ident "T")
+        , literalIdentifierExpression (ident "marker")
+        , literalIdentifierExpression (ident "T")
         ]
         (map fst (functionTypeIdentifiers domain <> functionTypeIdentifiers (normalizeExpression codomain)))
     other -> fail ("generic collision candidates were not retained: "
@@ -1016,8 +1008,10 @@ genericArgument
   -> GenericArgument Expression
 genericArgument polarity name optionalName bound = GenericArgument
   { genericArgumentPolarity = polarity
-  , genericArgumentName = literalIdentifierExpression (SimpleIdentifierString name)
-  , genericArgumentOptional = optionalName
+  , genericArgumentName =
+      if optionalName
+        then IdentifierExpression (OptionalType (asciiString name))
+        else literalIdentifierExpression (ident name)
   , genericArgumentBound = bound
   }
 
@@ -1070,16 +1064,12 @@ testDependentDeclarationPrecedence = do
     "either splits sibling dependent declarations when followed by a declaration head"
     "False := 0 | True := 1"
     (EitherType
-      (MapSpecification (ref "0")
-        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "False")) Nothing))
-      (MapSpecification (ref "1")
-        (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "True")) Nothing)))
+      (AST.declarationValue "False" (ref "0"))
+      (AST.declarationValue "True" (ref "1")))
   assertSourceExpression
     "either stays inside the assigned value when not followed by a declaration head"
     "Alias := Nat | Str"
-    (MapSpecification
-      (EitherType (ref "Nat") (ref "Str"))
-      (DependentArgument (literalIdentifierExpression (SimpleIdentifierString "Alias")) Nothing))
+    (AST.declarationValue "Alias" (EitherType (ref "Nat") (ref "Str")))
   assertSourceExpression
     "reverse specification associates to the right and preserves ReverseMapSpecification"
     "(a) <~ (b) <~ (c)"
@@ -1108,14 +1098,13 @@ testDependentDeclarationPrecedence = do
     _ -> assertFailure "dependent declaration did not expose branches"
   where
     source = "`verify %Expr | hard %Expr` := body"
-    expected = MapSpecification (ref "body")
-      (DependentArgument
-        (IdentifierExpressionBody
-          (LiteralTemplate
-            (LiteralTemplateEither
-              (sequenceValue "verify")
-              (sequenceValue "hard"))))
-        Nothing)
+    expected = DeclarationExpression $ declareValue
+      (IdentifierExpression
+        (LiteralTemplate
+          (LiteralTemplateEither
+            (sequenceValue "verify")
+            (sequenceValue "hard"))))
+      (ref "body")
     sequenceValue literal = LiteralTemplateSequence
       (LiteralTemplateLiteral literal :| [LiteralTemplateCapture (ref "Expr")])
     assertSourceExpression label input wanted =
@@ -1133,21 +1122,20 @@ testDependentDeclarationPrecedence = do
 
 regressionTests :: (?stdScope :: StandardLibraryScope) => IO ()
 regressionTests = do
+  let isPrivate text = maybe False Identifier.isPrivateIdentifier (Strings.nonEmptyFromText text)
   assert "compact underscore identifiers are private"
-    (Identifier.isPrivateIdentifier "_private")
+    (isPrivate "_private")
   assert "apostrophe identifiers are ordinary public identifiers"
-    (not (Identifier.isPrivateIdentifier "'fixed"))
-  assert "natural identifiers retain their full decimal language"
-    (Identifier.identifierNaturalValue "007" == Just 7)
+    (not (isPrivate "'fixed"))
   assert "canonical natural decoding rejects leading zeroes"
-    ( Identifier.canonicalNaturalValue "0" == Just 0
-      && Identifier.canonicalNaturalValue "7" == Just 7
-      && Identifier.canonicalNaturalValue "007" == Nothing
+    ( (Strings.nonEmptyFromText "0" >>= Strings.decodeCanonicalNatural) == Just 0
+      && (Strings.nonEmptyFromText "7" >>= Strings.decodeCanonicalNatural) == Just 7
+      && (Strings.nonEmptyFromText "007" >>= Strings.decodeCanonicalNatural) == Nothing
     )
   assert "quoted private names use the same privacy rule as compact names"
-    (Identifier.isPrivateIdentifier "_ private")
+    (isPrivate "_ private")
   assert "quoted apostrophe names are ordinary public identifiers"
-    (not (Identifier.isPrivateIdentifier "''not compact"))
+    (not (isPrivate "''not compact"))
   assertParsed "an explicit resource does not introduce surface this"
     "this" (ref "this")
   assertParsed "an explicit resource does not introduce surface it"
@@ -1155,12 +1143,12 @@ regressionTests = do
   assertParsed "explicit contextual depth remains an ordinary application"
     "_this 2"
     (FunctionApplication
-      (IdentifierReference (SimpleIdentifierString "_this"))
+      (ref "_this")
       (natural 2))
   assert "contextual depth renders as an ordinary application"
     ( renderSourceExpression
         (FunctionApplication
-          (IdentifierReference (SimpleIdentifierString "_this"))
+          (ref "_this")
           (ref "2"))
         == "_this 2"
     )
@@ -1168,7 +1156,7 @@ regressionTests = do
     "Int -> Int -> Int" (FunctionType (ref "Int") (FunctionType (ref "Int") (ref "Int")))
   assertAstOutput "application associates left before arithmetic"
     "f 2 3 + 4" (Addition
-      (FunctionApplication (FunctionApplication (IdentifierReference (SimpleIdentifierString "f")) (natural 2)) (natural 3))
+      (FunctionApplication (FunctionApplication (ref "f") (natural 2)) (natural 3))
       (natural 4))
   assertAstOutput "left overload"
     "a << b"
@@ -1266,10 +1254,11 @@ regressionTests = do
   case variadic of
     FunctionWithBinders [binder]
         (ArgumentativeMap [MapConcatenation
-          (FunctionApplication (IdentifierReference (SimpleIdentifierString "Args"))
+          (FunctionApplication (IdentifierReference argsName)
             declaration)
           (AtlasMap [])])
-        (OptionalType reference) ->
+        (OptionalType reference)
+      | argsName == ident "Args" ->
       let expectedDeclaration = genericIntroduction binder
           expectedReference = ref "_T"
           actualDeclaration = maybe declaration id (openSyntaxGroup declaration)
@@ -1505,8 +1494,8 @@ regressionTests = do
     "from 2 up"
     (fromUpwards 2)
   assertParsed "unregistered keyword names parse as applications" "within 2 to 5"
-    (foldl FunctionApplication (IdentifierReference (SimpleIdentifierString "within"))
-      [natural 2, IdentifierReference (SimpleIdentifierString "to"), natural 5])
+    (foldl FunctionApplication (ref "within")
+      [natural 2, ref "to", natural 5])
   assertParsed "the range library binding is an ordinary name" "range : Nat"
     (AST.dependentArgumentType "range" (ref "Nat"))
   assertAstOutput
@@ -1718,9 +1707,9 @@ regressionTests = do
     "2 ~> Nat"
     (natural 2 ~> ref "Nat")
   assertParsed "unprefixed range words have ordinary application syntax" "2 to 5"
-    (FunctionApplication (FunctionApplication (natural 2) (IdentifierReference (SimpleIdentifierString "to"))) (natural 5))
+    (FunctionApplication (FunctionApplication (natural 2) (ref "to")) (natural 5))
   assertParsed "unprefixed direction is an ordinary reference" "2 up"
-    (FunctionApplication (natural 2) (IdentifierReference (SimpleIdentifierString "up")))
+    (FunctionApplication (natural 2) (ref "up"))
   assertAstOutput
     "specification can consume access on a concatenated source"
     "(1, 2)[range 0 up] ~> range 0 to 10"
@@ -1870,48 +1859,39 @@ regressionTests = do
   assertAstOutput
     "parenthesized expression heads are deferred to string-subtype checking"
     "(2 + 2) : Nat := 4"
-    (MapSpecification (natural 4)
-      (DependentArgument
-        (IdentifierExpressionBody ((AST.+) (natural 2) (natural 2)))
-        (Just (ref "Nat"))))
+    (DeclarationExpression
+      (declareTypedValue ((AST.+) (natural 2) (natural 2)) (ref "Nat") (natural 4)))
   assertAstOutput
     "parenthesized names evaluate dependent declaration templates"
     "(abc) := 123"
-    (MapSpecification (natural 123)
-      (DependentArgument
-        (IdentifierExpressionBody (ref "abc")) Nothing))
+    (DeclarationExpression (declareValue (ref "abc") (natural 123)))
   assertAstOutput
     "parenthesized names evaluate dependent argument templates"
     "(abc) : Nat"
-    (DependentArgument
-      (IdentifierExpressionBody (ref "abc"))
-      (Just (ref "Nat")))
+    (DeclarationExpression (declareType (ref "abc") (ref "Nat")))
   assertAstOutput
     "bare names remain literal declarations"
     "abc := 123"
-    (AST.assignment "abc" (natural 123) (natural 123))
+    (AST.declarationValue "abc" (natural 123))
   assertAstOutput
     "explicit literal-expression heads are accepted"
     "$x : Nat := 4"
-    (MapSpecification (natural 4)
-      (DependentArgument
-        (IdentifierExpressionBody (asciiString "x"))
-        (Just (ref "Nat"))))
-  assertParsed "bare identifiers are references" "x" (IdentifierReference (SimpleIdentifierString "x"))
+    (AST.typedDeclaration "x" (ref "Nat") (natural 4))
+  assertParsed "bare identifiers are references" "x" (ref "x")
   assertParsed "apostrophe-prefixed identifiers are references"
-    "'x" (IdentifierReference (SimpleIdentifierString "'x"))
+    "'x" (ref "'x")
   assertParsed "apostrophe prefixes may be followed by a digit"
-    "'2x" (IdentifierReference (SimpleIdentifierString "'2x"))
+    "'2x" (ref "'2x")
   assertParsed "underscore prefixes may be followed by a digit"
-    "_2x" (IdentifierReference (SimpleIdentifierString "_2x"))
+    "_2x" (ref "_2x")
   assertParsed "bare identifiers allow separated underscores"
-    "my_pow" (IdentifierReference (SimpleIdentifierString "my_pow"))
+    "my_pow" (ref "my_pow")
   assertAstOutput "separated-underscore identifiers can be declared"
-    "my_pow := 4" (AST.assignment "my_pow" (natural 4) (natural 4))
+    "my_pow := 4" (AST.declarationValue "my_pow" (natural 4))
   assertParsed "bare identifiers allow consecutive underscores"
-    "my__pow" (IdentifierReference (SimpleIdentifierString "my__pow"))
+    "my__pow" (ref "my__pow")
   assertParsed "bare identifiers allow a trailing underscore"
-    "my_pow_" (IdentifierReference (SimpleIdentifierString "my_pow_"))
+    "my_pow_" (ref "my_pow_")
   assertParsed "a bare underscore is an identifier"
     "_" (ref "_")
   assertParsed "leading underscores are unrestricted"
@@ -2071,7 +2051,7 @@ regressionTests = do
     "\"\\?\""
     (asciiString "?")
   assertParsed "simple interpolation can reference the lexical scope" "\"%abc\""
-    (testStringTemplate [TemplateInterpolation (IdentifierReference (SimpleIdentifierString "abc"))])
+    (testStringTemplate [TemplateInterpolation (ref "abc")])
   assertParsed
     "a compact string can itself be interpolated"
     "\"%$abc\""
@@ -2266,14 +2246,10 @@ regressionTests = do
   let alternatives = EitherType (AST.asciiString "up") (AST.asciiString "down")
   assertAstOutput "assignment retains its complete alternative value"
     "x := $up | $down"
-    (MapSpecification alternatives
-      (DependentArgument
-        (IdentifierExpressionBody (asciiString "x")) Nothing))
+    (AST.declarationValue "x" alternatives)
   assert "assignment rendering does not regroup a federation"
     (renderSourceExpression
-      (MapSpecification alternatives
-        (DependentArgument
-          (IdentifierExpressionBody (asciiString "x")) Nothing))
+      (AST.declarationValue "x" alternatives)
       == "x := $up | $down")
   assert "quoted scope selectors are represented explicitly"
     (renderSourceExpression
@@ -2520,10 +2496,10 @@ regressionTests = do
   assertRejected "SimpleIdentifierString rejects an apostrophe without a body" "$'"
   assertRejected "SimpleIdentifierString requires alphanumeric after apostrophe" "$'_bad"
   assertParsed "a hyphen terminates a compact string and starts subtraction" "$bad-name"
-    (Subtraction (asciiString "bad") (IdentifierReference (SimpleIdentifierString "name")))
+    (Subtraction (asciiString "bad") (ref "name"))
   assertRejected "StandardString rejects unsupported escapes" "\"bad\\t\""
   assertParsed "percent introduces a lexical interpolation" "\"bad%value\""
-    (testStringTemplate [templateLiteral "bad", TemplateInterpolation (IdentifierReference (SimpleIdentifierString "value"))])
+    (testStringTemplate [templateLiteral "bad", TemplateInterpolation (ref "value")])
   assertRejected "StandardString rejects the obsolete dollar escape" "\"bad\\$value\""
   assertRejected "StandardString rejects an unterminated literal" "\"bad"
   assertRejected "ASCII strings reject characters outside the ASCII map" "\"λ\""
@@ -2543,7 +2519,7 @@ regressionTests = do
   assertParsed "AST range pattern captures a target expression" "range 1 to (2 + 3)"
     (rangeCall "range" (natural 1) (UpperBound (Addition (natural 2) (natural 3))))
   assertParsed "range-like names remain whole references" "range1to2"
-    (IdentifierReference (SimpleIdentifierString "range1to2"))
+    (ref "range1to2")
   assertAstOutput
     "parentheses permit an explicitly nested range"
     "((1..2)..)"
@@ -2647,9 +2623,9 @@ genExpression =
     , Gen.subterm2 genExpression genExpression MapSpecification
     , Gen.subterm2 genExpression genExpression Overload
     , Gen.subterm2 genExpression genExpression SafeOverload
-    , DependentArgument
+    , fmap DeclarationExpression (declareType
         <$> (literalIdentifierExpression <$> genIdentifierString)
-        <*> (Just <$> genExpression)
+        <*> genExpression)
     ]
 
 genRangeExpression :: H.Gen Expression
@@ -2678,7 +2654,7 @@ genIdentifierString = do
           <> ['a' .. 'z']
           <> ['A' .. 'Z']
           <> ['0' .. '9']))
-  pure (SimpleIdentifierString (prefix <> rest))
+  pure (ident (prefix <> rest))
 
 joinWith :: String -> [String] -> String
 joinWith _ [] = ""
@@ -2855,8 +2831,7 @@ parseSource :: (?stdScope :: StandardLibraryScope) => String -> IO (Either Parse
 parseSource source = pure (parseSourceIn ?stdScope testSourceName source)
 
 scopeAccess :: Expression -> String -> Expression
-scopeAccess source name = ScopedExpression source
-  (IdentifierReference (SimpleIdentifierString name))
+scopeAccess source name = ScopedExpression source (ref name)
 
 modified :: DeclarationModifier -> Expression -> Expression
 modified modifier expressionValue =
@@ -2864,10 +2839,9 @@ modified modifier expressionValue =
     Just result -> result
     Nothing -> error "test declaration modifier is invalid"
 
-generatedDeclaration :: Expression -> DependentDeclaration Expression Expression
-generatedDeclaration = DependentDeclaration
-  (literalIdentifierExpression (SimpleIdentifierString "generated"))
-  []
+generatedDeclaration :: Expression -> DependentDeclaration Expression
+generatedDeclaration = declareValue
+  (literalIdentifierExpression (ident "generated"))
 
 datraRef :: [String] -> Expression
 datraRef = foldl scopeAccess (ref "Datra")
