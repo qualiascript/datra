@@ -4,6 +4,7 @@ This document specifies the current architectural guardrails, open baseline test
 
 - **Test Migration & PR 2B Verification PR**: Migrate the remaining test suites (`DatraTypesTests.hs`, `DatraParsingTests.hs`, `DatraRewriteStackTests.hs`, `DatraInterpretingTests.hs`, and `test/Datra/Interpreter/{StandardLibraryTests,FunctionTests,ValInjectivityTests,ClosureCollectorTests,ScopeTests}.hs`) onto the unified `DeclarationExpression` / `BlockEntry` / `EvaluatedDependentDeclarationValue` / `Datra.TestSyntax` / opaque `DatraTypes` APIs, add the PR 2B regression suite (bidirectional `it`, `declarationContainerSpec` / `LeafHeldScopeOpen` waking, `def`-guarded typed block admission & top-level optional-head rejection, subtype-based shadowing, optional names vs. optional values, and stratified declaration parsing), and verify the full `-f-liquid` test suite.
 - **[Access and coalized maps](#access-and-coalized-maps)** — Unify explicit access under `@`, keep `a[b]` as a fallback when application to a coalized map is inapplicable, and move coalization into collection definitions. The [end goal](#coalized-captures-and-stdlib-hooks) is to express sibling scopes in declaration heads and run every rule in `libs/std.datra` through the shared declaration machinery.
+- **[Argumentative maps in identifier expressions](#argumentative-maps-in-identifier-expressions)** — Let callers reorder whole clauses while the declaration fixes capture identity and scope. Build on the grouped templates in Maps D.
 - **Part 3 (`PR 3A` – `PR 3C`)**: Generic scoping, hoisted `GenericNames`, `Map`-backed overload/binding tables & `^T` protection (`PR 3A`), lean `ClosureContext` removing `ClosureSelf`, `DefinitionReference`, and `selfRecursive` (`PR 3B`), and shared AST/scope authorities for `Inverse`, `Recursion`, and `Identifier` (`PR 3C`).
 - **Part 4 (`PR 4A` – `PR 4C`)**: Acyclic `Declaration`/`Function`/`Scope` splits, `ScopeProtection` opacity & generic telescope collapse (`PR 4A`), per-scope lazy `DeclarationEvaluationMemo` (`PR 4B`), and unified parse/rewrite pipeline (`Interpreting/Rewrite.hs`) & outer IO/CLI monads (`PR 4C`).
 - **Post-Part-4 Follow-Ups**: Bound parameter inhabitants for open typed expressions and lazy positional indexing/rendering of `this`.
@@ -250,6 +251,77 @@ Use focused PRs for each remaining hook family. The shared capture machinery sup
 
 ---
 
+## Argumentative maps in identifier expressions
+
+**Proposal** — In a backtick head, `{…}` specifies which clauses can change places. `[…]` specifies which clauses share an incoming scope. These are independent decisions. Start after Maps D preserves the structure of a head through matching and resumption. The first tests can use ordinary user declarations without waiting for the stdlib hooks.
+
+```datra
+`window {(start %(_lo : Nat)); (step %(_by : Nat))?; (stop %(_hi : Nat))}`
+```
+
+The braces and separating semicolons belong to the declaration. At a call site, each required clause occurs once and each optional clause occurs at most once. A whole clause moves together, including its literals and any number of captures.
+
+| Call | Captures in the selected branch's declaration order |
+| --- | --- |
+| `window start 2 stop 8` | `_lo = 2`, `_hi = 8` |
+| `window stop 8 start 2` | `_lo = 2`, `_hi = 8` |
+| `window stop 8 step 3 start 2` | `_lo = 2`, `_by = 3`, `_hi = 8` |
+
+There are eight call orders across two branches, two without `step` and six with it. Omitting `step` leaves no placeholder. In the last example the matcher encounters slots 2, 1, 0. The body receives 2, 3, 8 in slots 0, 1, 2. All three values satisfy `Nat`, so a type check alone would miss a swapped binding.
+
+### PR Maps G1 — Compile and match whole clauses
+
+- **Parse at the right level.** Extend `StringParsing.literalTemplateAtom` and `LiteralTemplatePart` alongside the Maps D group. Separate members at the current delimiter depth. Keep `%(…)` in expression grammar, including ordinary argumentative maps inside capture types. Preserve template-level choice, optionality and the nullable-head check. An all-optional group may disappear after a required prefix. Reject empty members and ensure every consumed member advances the cursor. Preserve literal brace and semicolon tokens via escaping and test source and canonical round trips.
+- **Assign slots before matching.** `DependentDeclaration.templatePartBranches` expands alternatives and flattens sequences. `Matching.Pattern.compileDeclarationBranchMatcher` currently numbers the flattened captures from left to right. Give each surviving member its declaration position and its ordered `CaptureSlot`s in the selected branch. A permutation is a presentation of that branch. Keep the same `BranchIndex`, including when several members have identical targets or no capture names.
+- **Match incrementally.** Extend `CompiledPattern` with a group step. In `matchCompiledPattern`, track the cursor, remaining members and enclosing suffix. Try eligible members by leading tokens where possible, project captures with `captureSpan`, remove the consumed member and continue. Backtrack over competing boundaries. Reserve room for the suffix and keep whole versus proper capture extent, soft newlines and hard semicolons intact. A keyword inside a grouped argument cannot start a sibling clause. Keep declaration priority, longest-first prefixes and `matcherProposesExtent` for operand matching.
+- **Bound the work.** `Evaluation.Arguments` describes the value semantics using a union of permutations. Use exhaustive permutations as a small test oracle only. Never build one matcher or declaration per ordering. Cache failed structural suffixes only when the group, remaining members, cursor, prefix limit and continuation agree. Keep semantic decisions out of that cache. Ambiguous inputs can still require search.
+
+**Exit check** — Compare matches and slot assignments with exhaustive expansion for small groups. Exercise all eight `window` calls, missing and repeated clauses, multi-capture members, an optional middle member, common prefixes, nested groups, a trailing literal and an enclosing application. Instrument ten distinct keyword clauses in reverse order to catch construction of 3,628,800 permutations before matching.
+
+### PR Maps G2 — Resolve presentations and preserve scope
+
+**Three orders matter.** Keep source spans in call order for diagnostics. Feed captures to `evaluateCandidateCaptures` in declaration order before any continuation advances. Assemble the invocation in that same slot order. `prepareSelectedDeclarationBranch` indexes targets by slot, `invokeSelectedDeclarationApplication` pairs slots and captures with `zipExact`, and closure resolution pairs them again. Verify all three paths agree for unnamed, named and mixed syntax/value captures. Preserve the original caller of forwarded syntax.
+
+| Head fragment | Accepted order | Scope of the two members |
+| --- | --- | --- |
+| `(A B)` | A then B | B inherits A's effects |
+| `{A; B}` | Either | B inherits A's effects even if B was written first |
+| `[A; B]` | A then B | Both start from the group entry |
+| `[{A; B}]` | Either | Both start from the group entry |
+
+For the last row, define the composition explicitly in the head compiler. Each presentation of the sole argumentative group supplies its immediate members to the coalized scope boundary. Keep each member's internal sequence intact. Braces around two independently coalized subgroups instead permute those subgroups as units. This rule concerns capture scopes only. It makes no change to value-level coalization or to which lazy arm a hook demands.
+
+Use a renamed conditional as a composition test. The head below admits both `choose false then 1 else 2` and `choose false else 2 then 1`. Both must select `2` with the same incoming scope. Keep the standard `if` head in Maps E ordered.
+
+```datra
+`choose %Bool [{(then %(Datra.Expr)); (else %(Datra.Expr))?}]`
+```
+
+**Resolve competing matches before committing.** Within the same declaration branch and prefix, follow the written-order preference in `Evaluation.Specification.ArgumentativeMap`. Prefer a valid declaration-order match, otherwise require one distinct valid reorder. Coalesce duplicate paths to the same slot assignment. Preserve existing precedence between unrelated declarations.
+
+For example, consider the head below.
+
+```datra
+`route {(via %(_a : Nat)); (via %(_b : Nat)); (to %(_end : Nat))}`
+```
+
+`route via 1 via 2 to 3` has a valid written-order match. In `route to 3 via 1 via 2` both assignments of the two `via` clauses survive and neither is in written order. Report the ambiguity through the existing candidate diagnostics. The stack currently commits on the first accepted candidate. Resolve competing assignments after capture checks and before demanding the return observation in `selectCandidate`. Never run a body to break the tie.
+
+Blocked targets retain their group position, slot assignment and continuation on wake. An undecidable competitor cannot establish uniqueness. Roll back rejected bindings and publications, then use the same ordering in `refreshSelectedCandidate`, speculative verification and block admission. Keep the existing rejection evidence at the offending source span.
+
+**Exit check** — Use an earlier declared block that publishes syntax consumed by a later clause. Reverse their source order, then wrap the group in brackets and verify isolation in both orders. Repeat with a forward publication, a rejected match, a qualified provider and a closure. Cover a valid written order, a unique typed reorder, two equally valid reorders and a blocked competitor. Count body invocations to catch speculative execution. Check `choose` structurally first, then run it against the hook once Maps E lands.
+
+### PR Maps G3 — Keep identifier lookup and declaration admission consistent
+
+Backtick heads also feed `scopedIdentifierBranches`, name admission, lookup and projection. For heads with a string interpretation, recognize all legal spellings and return captures in declaration order. Share the grouped head and slot assignment with the syntax matcher. Keep AST span matching and `StringLang` membership separate. Preserve the existing treatment of syntax-only captures.
+
+- Update `declarationBranchSkeletonLang` and `identifierHeadAcceptsName` so a reordered name survives cheap refutation without forcing a schema. Use the same remaining-member transitions over literal and capture languages for name recognition. Exact matching in `Evaluation.Declaration.Admission` and `Evaluation.Scope.Lookup` must still reject malformed names and detect collisions that exist only in a reordered spelling. For example, the value head `pair {red; blue}` overlaps `pair blue red`.
+- Keep one prepared branch per genuine alternative. `Declaration.Projection` and lookup currently pair written branches with cached evidence positionally. Enumerate distinct names lazily when enumeration exists, preserving their owning branch. Never require enumeration for membership. Keep quoted string templates and ordinary data maps unchanged.
+
+**Exit check** — Test a finite literal head in both orders, dynamic names with two same-typed captures, collisions, an unavailable ordinal projection, and an unrelated name that refutes without forcing a broken capture target. Verify a selected application survives canonical serialization and replay with the same bindings. Run the parser, rewrite-stack and interpreter suites, then `cabal test all -f-liquid`.
+
+---
+
 ## Part 3 — Generics, Lean `ClosureContext`, `Inverse` & `Recursion`
 
 ### PR 3A — Generic Scoping, Hoisted `GenericNames`, `Map`-Backed Slot Tables & `^T` Existential Protection
@@ -333,6 +405,9 @@ Use focused PRs for each remaining hook family. The shared capture machinery sup
 - [ ] **PR Maps D** — After B, preserve coalized capture groups through template expansion, matching, stack suspension and verification.
 - [ ] **PR Maps E** — Run `if` through the shared capture machinery with one condition scope and lazy sibling arms.
 - [ ] **Maps F** — Wire `fun_body`, unblock C, finish the remaining hook families and verify all of `libs/std.datra` end to end.
+- [ ] **PR Maps G1** — After D, compile argumentative template members once and match whole clauses in any permitted order.
+- [ ] **PR Maps G2** — Resolve competing presentations, bind in declaration order and compose reordering with sibling scopes.
+- [ ] **PR Maps G3** — Verify reordered identifier membership, admission, projection and canonical replay.
 - [ ] **PR 3A — Generic Scoping, `GenericNames`, `Map`-Backed Slot Tables & `^T` Protection**
   - Dynamic/multi-branch/template generic binders shadow outer generics without `domainGenericStaticNames`; `identifierIsPrivate` catches private members in multi-branch optional generic families; ordinary params do not shadow in `domain`/`codomain` or non-block bodies; `^T` protection holds on dynamic, nested-map, and `EitherType` parameters; `Map`-backed `Overload.hs`/`MatchedArgumentBindings` prevent duplicate slot bindings and stop swallowing hard errors in `matchSlotValue`, `inferGenericArgument`, and `isSubfederation`; lazy `FunctionDerivedViews` prevent eager body/bound evaluation at function creation.
 - [ ] **PR 3B — Lean `ClosureContext` & Removal of `ClosureSelf` / `DefinitionReference` / `selfRecursive`**
