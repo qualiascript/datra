@@ -7,6 +7,23 @@ open Atlas CategoryTheory
 
 variable {X M Y : Atlas}
 
+/-- Transport the original owning callback, including its choice of failure. -/
+def chartedPreimage (native : OwnedTransposalSyntax.Syntax X Y)
+    (target : OwnedTransposalElement (cachedAtlas Y)) :
+    Option (OwnedTransposalElement (cachedAtlas X)) :=
+  (OwnedTransposalSyntax.preimageOwned native
+      (OwnedTransposalElement.relabel (X := cachedAtlas Y) (Y := Y) rfl target)).map
+    (OwnedTransposalElement.relabel (X := X) (Y := cachedAtlas X) rfl)
+
+-- ALIGN: CHARTER-MAP-OWNED-PREIMAGE.
+theorem chartedPreimage_raw (native : OwnedTransposalSyntax.Syntax X Y)
+    (target : OwnedTransposalElement (cachedAtlas Y)) :
+    (chartedPreimage native target).map OwnedTransposalElement.raw =
+      cachedObjectPreimage native target.raw := by
+  unfold chartedPreimage cachedObjectPreimage
+  rw [← OwnedTransposalElement.relabel_raw, ← OwnedTransposalSyntax.preimageOwned_raw]
+  simp only [Option.map_map, Function.comp_def, OwnedTransposalElement.relabel_raw]
+
 /-- The native path represents the whole stored transposal, including its
 chosen inverse. Its order certificate also covers trace-valid raw inputs. -/
 structure Represents (arrow : Transversal X Y) (tree : NativeTransposal.Syntax X Y) : Prop where
@@ -184,6 +201,14 @@ theorem observations :
   exact ⟨rfl, lookup, fun _ => rfl, fun target =>
     (NativeTransposal.preimage_retains (mappedTree arrow tree path backward leftInverse) target).trans
       (congrFun lookup (TransposalElementData.ofElement target))⟩
+
+theorem mappedTree_ownedPreimage (target : OwnedTransposalElement (cachedAtlas Y)) :
+    OwnedTransposalSyntax.preimageOwned
+      (NativeTransposal.actions (mappedTree arrow tree path backward leftInverse)) target =
+      chartedPreimage (NativeTransposal.actions tree) target := by
+  apply Option.map_injective OwnedTransposalElement.raw_injective
+  rw [OwnedTransposalSyntax.preimageOwned_raw, chartedPreimage_raw]
+  exact congrFun (observations arrow tree path backward leftInverse).2.1 target.raw
 
 theorem interpretation :
     Datra.Semantics.AtlTravMapInc.map

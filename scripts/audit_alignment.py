@@ -101,9 +101,12 @@ def remaining_rows(entries, plan):
         if count > 1:
             problems.append(f"duplicate row: {name}")
     requirements = {}
+    pending = {entry["module"] for entry in entries if entry["coverage"] == "pending"}
     for name, link, kind, description in rows:
         if name in unfinished and (PLAN.parent / link).resolve() != unfinished[name].resolve():
             problems.append(f"source link differs: {name}")
+        if name in unfinished and kind.endswith(" + M") != (name in pending):
+            problems.append(f"model requirement differs: {name}")
         requirements[name] = Requirement(kind, description)
     return unfinished.keys(), requirements, problems
 
@@ -117,18 +120,32 @@ def source_area(entry):
     return parts[0]
 
 
+def coverage_groups(entries, key):
+    groups = defaultdict(Counter)
+    for entry in entries:
+        groups[key(entry)][entry["coverage"]] += 1
+    return groups
+
+
 def coverage_by_area(entries):
     """Count each module once in the source directory that owns its implementation."""
-    areas = defaultdict(Counter)
-    for entry in entries:
-        areas[source_area(entry)][entry["coverage"]] += 1
-    return areas
+    return coverage_groups(entries, source_area)
+
+
+def coverage_table(label, groups):
+    yield f"| {label} | Aligned | Partial | Pending |"
+    yield "| --- | ---: | ---: | ---: |"
+    for name, counts in groups.items():
+        yield f"| {name} | {counts['aligned']}/{counts.total()} | {counts['partial']} | {counts['pending']} |"
 
 
 def remaining_markdown(entries, requirements):
     """Link each open module to its source and show the plan's closure condition."""
-    areas = coverage_by_area(entries)
-    ordered = sorted(areas, key=lambda area: (-areas[area]["aligned"] / areas[area].total(), area))
+    def by_progress(pair):
+        name, counts = pair
+        return -counts["aligned"] / counts.total(), name
+
+    ordered = dict(sorted(coverage_by_area(entries).items(), key=by_progress))
     open_by_area = defaultdict(list)
     for entry in entries:
         if entry["coverage"] != "aligned":
@@ -144,11 +161,17 @@ def remaining_markdown(entries, requirements):
     yield ""
     yield f"[Alignment plan]({PLAN}) · [Module inventory]({MANIFEST})"
     yield ""
-    yield "| Area | Aligned | Partial | Pending |"
-    yield "| --- | ---: | ---: | ---: |"
-    for area in ordered:
-        counts = areas[area]
-        yield f"| {area} | {counts['aligned']}/{counts.total()} | {counts['partial']} | {counts['pending']} |"
+    yield from coverage_table("Area", ordered)
+    families = coverage_groups(entries, lambda entry: entry["module"].partition(".")[0])
+    open_families = {name: counts for name, counts in sorted(families.items(), key=by_progress)
+                     if counts.total() > 1 and counts["aligned"] < counts.total()}
+    if open_families:
+        yield ""
+        yield "## Open families with multiple modules"
+        yield ""
+        yield "These counts group the same modules by the first part of their Haskell name."
+        yield ""
+        yield from coverage_table("Family", open_families)
     for area in ordered:
         if area not in open_by_area:
             continue
@@ -168,6 +191,29 @@ def module_family(modules, root):
     return {name for name in modules if name == root or name.startswith(root + ".")}
 
 
+def select_families(entries, roots):
+    names = {entry["module"] for entry in entries}
+    selected = set()
+    for root in roots:
+        family = module_family(names, root)
+        if not family:
+            raise SystemExit(f"unknown module: {root}")
+        selected.update(family)
+    return [entry for entry in entries if entry["module"] in selected]
+
+
+def lean_checks(manifest, roots):
+    """Resolve every qualified name once and print axioms for the selected implementations."""
+    chosen = {entry["haskell_file"] for entry in select_families(manifest["modules"], roots)}
+    names = {}
+    for theorem in manifest["theorems"]:
+        name = theorem["lean_namespace"] + "." + theorem["lean_declaration"]
+        names[name] = names.get(name, False) or theorem["haskell_file"] in chosen
+    yield "import datra"
+    for name, audit in sorted(names.items()):
+        yield ("#print axioms " if audit else "#check ") + name
+
+
 def remaining_for_module(modules, unfinished, root):
     """Separate open work inside a module family from clients of that family."""
     selected = module_family(modules, root)
@@ -180,14 +226,7 @@ def report_remaining(entries, roots, markdown=False):
     unfinished, requirements, problems = remaining_rows(entries, PLAN.read_text())
     if markdown:
         if roots:
-            names = {entry["module"] for entry in entries}
-            selected = set()
-            for root in roots:
-                family = module_family(names, root)
-                if not family:
-                    problems.append(f"unknown module: {root}")
-                selected.update(family)
-            entries = [entry for entry in entries if entry["module"] in selected]
+            entries = select_families(entries, roots)
         if problems:
             print(*problems, sep="\n")
             return 1
@@ -241,9 +280,12 @@ def refresh_inventory(manifest, selected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("names", nargs="*", help="Haskell identifiers, including constructors")
-    parser.add_argument("--remaining", nargs="?", const="summary", choices=("summary", "markdown"),
+    report = parser.add_mutually_exclusive_group()
+    report.add_argument("--remaining", nargs="?", const="summary", choices=("summary", "markdown"),
                         help="compare plan rows and source links with unfinished modules, "
-                             "or use markdown to show each module's status and remaining requirement")
+                             "or use markdown for family counts and each module's remaining requirement")
+    report.add_argument("--lean", action="store_true",
+                        help="emit Lean source checking all names and printing axioms for each --module")
     parser.add_argument("--refresh-inventory", nargs="+", metavar="MODULE",
                         help="refresh declaration lists for the named unfinished modules")
     parser.add_argument("--contracts", action="store_true",
@@ -252,9 +294,12 @@ def main():
     parser.add_argument("--module", action="append", help="restrict references to this module or prefix")
     args = parser.parse_args()
     manifest = json.loads(MANIFEST.read_text())
-    if args.remaining:
+    if args.remaining or args.lean:
         if args.names or args.refresh_inventory or args.contracts or args.affected:
-            parser.error("use --remaining alone or with --module")
+            parser.error("use --remaining or --lean alone or with --module")
+        if args.lean:
+            print("\n".join(lean_checks(manifest, args.module or [])))
+            return
         raise SystemExit(report_remaining(manifest["modules"], args.module, args.remaining == "markdown"))
     if args.refresh_inventory:
         if args.names or args.module or args.contracts or args.affected:

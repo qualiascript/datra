@@ -125,12 +125,6 @@ theorem naturality (η : F ⟶ G) (f : Atlas.StableTransversal X Y) (v : Value F
     transform η (step f v) = step f (transform η v) :=
   Value.ext (congrFun (η.naturality (lift f).op) v.payload)
 
-/-- The public component fold can count primitive nodes. -/
-def primitiveCount {X Y : Atlas} : Component X Y → Nat
-  | .identity => 0
-  | .primitive _ => 1
-  | .composite g f => primitiveCount g + primitiveCount f
-
 def observe (v : Value (represented (family X)) X) : Nat :=
   primitiveCount ((run v.payload).component ())
 

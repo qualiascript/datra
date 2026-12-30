@@ -4,7 +4,7 @@ from io import StringIO
 import unittest
 from unittest.mock import patch
 
-from audit_alignment import (Requirement, contracts, coverage_by_area, remaining_for_module,
+from audit_alignment import (Requirement, contracts, coverage_by_area, lean_checks, remaining_for_module,
                              remaining_rows, report_remaining)
 
 
@@ -72,10 +72,17 @@ class RemainingTests(unittest.TestCase):
             self.assertEqual(report_remaining(entries, ["A", "A.X"], markdown=True), 0)
         report = output.getvalue()
         self.assertIn("| Atlases/Core | 1/3 | 1 | 1 |", report)
+        self.assertIn("| A | 1/3 | 1 | 1 |", report)
+        self.assertNotIn("| AB |", report)
         self.assertEqual(report.count("[A.X]"), 1)
         self.assertIn("| Partial | Proof or observation | prove action |", report)
         self.assertIn("| Pending | Representation and model | check model |", report)
         self.assertNotIn("[A.Z]", report)
+
+    def test_model_requirement_matches_module_status_in_both_directions(self):
+        plan = self.header + self.row.replace("| P |", "| P + M |") + self.row.replace("A", "B")
+        _, _, problems = remaining_rows(self.modules, plan)
+        self.assertCountEqual(problems, ["model requirement differs: A", "model requirement differs: B"])
 
     def test_blank_closure_condition_is_missing(self):
         plan = self.header + self.row.replace("check action", "")
@@ -87,6 +94,23 @@ class RemainingTests(unittest.TestCase):
         _, _, problems = remaining_rows(self.modules, plan)
         self.assertCountEqual(problems, ["duplicate row: A", "missing row: B",
                                         "unexpected row: C", "source link differs: A"])
+
+
+class LeanCheckTests(unittest.TestCase):
+    def test_resolve_names_once_and_audit_shared_declarations(self):
+        def claim(file, namespace):
+            return {"haskell_file": file, "lean_namespace": namespace, "lean_declaration": "step"}
+
+        manifest = {
+            "modules": [{"module": "A.Worker", "haskell_file": "worker.hs"},
+                        {"module": "AB", "haskell_file": "other.hs"}],
+            "theorems": [claim("other.hs", "Other"), claim("other.hs", "Shared"),
+                         claim("worker.hs", "Shared"), claim("other.hs", "Shared")],
+        }
+        self.assertEqual(list(lean_checks(manifest, ["A", "A.Worker"])),
+                         ["import datra", "#check Other.step", "#print axioms Shared.step"])
+        self.assertEqual(list(lean_checks(manifest, [])),
+                         ["import datra", "#check Other.step", "#check Shared.step"])
 
 
 class ContractTests(unittest.TestCase):

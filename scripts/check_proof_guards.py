@@ -8,8 +8,8 @@ Run after `make -C datra-haskell verify-liquid`, or select guards with --filter
 and supply --interface-dir after checking their modules with check_liquid_modules.py.
 Use --batch-size to share compiler startup across independent public rejection
 cases. Every case must still produce its own refinement mismatch.
-Filtered runs with checked interfaces reuse successful public baselines and
-exact rejection batches. Use --fresh to recheck them.
+Filtered runs with checked interfaces reuse successful public baselines,
+exact rejection batches and isolated GHC type rejections. Use --fresh to recheck them.
 Filtered plans also show which local module roots cover the selected clients.
 """
 import argparse
@@ -115,13 +115,17 @@ class GuardCheck:
     source: str
     spans: list[tuple[str, int, int]]
     public_batch: bool
+    diagnostics: tuple[str, ...] = ()
 
     def stamp(self, directory, context):
-        if not self.public_batch or context is None:
+        if context is None or not (self.public_batch or self.diagnostics):
             return None
         # Baselines have no spans. A batch is indivisible, including the
         # order, names and exact line ranges used to validate its diagnostics.
-        key = liquid.digest(json.dumps([context, self.source, self.spans]).encode())
+        inputs = [context, self.source, self.spans]
+        if self.diagnostics:
+            inputs.append({"ghc_error_in_guard": self.diagnostics})
+        key = liquid.digest(json.dumps(inputs).encode())
         return directory / ".proof-guards" / (key + ".json")
 
 
@@ -141,7 +145,7 @@ def guard_context(source, directory, command, configuration, modules):
     """Only cache clients whose imports have current focused certificates."""
     imports = liquid.source_imports(source)
     if (configuration is None
-            or set(imports) - modules.keys() - {"Data.Proxy", "Data.Void", "Numeric.Natural"}
+            or set(imports) - modules.keys() - {"Data.Coerce", "Data.Proxy", "Data.Void", "Numeric.Natural"}
             or len(imports) != len(re.findall(r"^\s*import\b", source, re.M))
             or re.search(r'^\s*#(?!include "[^"]*LiquidPlugin.h")', source, re.M)):
         return None
@@ -154,6 +158,14 @@ def guard_context(source, directory, command, configuration, modules):
 
 def compiler_count(count):
     return f"{count} compiler call" + ("" if count == 1 else "s")
+
+
+def type_guard_source(source, guard):
+    """Keep CPP and the checked interfaces, skipping plugin startup for GHC errors."""
+    source = re.sub(r'^#include "(?:[^"\n]*/)?LiquidPlugin\.h"[ \t]*$', '', source, flags=re.M)
+    if "coerce" in guard:
+        source = re.sub(r"^import ", "import Data.Coerce (coerce)\nimport ", source, count=1, flags=re.M)
+    return source
 
 
 def guard_roots(modules, selected):
@@ -170,6 +182,15 @@ def compile_guard(check, target, command):
     result = subprocess.run(command + [str(target)], cwd=HASKELL, text=True, capture_output=True)
     output = result.stdout + result.stderr
     elapsed = time.monotonic() - start
+    if check.diagnostics:
+        (description, first, last), = check.spans
+        errors = list(re.finditer(r"^(.+?):(\d+):\d+: error:", output, re.M))
+        if (result.returncode != 1 or not errors or "<no location info>: error" in output
+                or any(m[1] != str(target) or not first <= int(m[2]) <= last for m in errors)
+                or not all(message in output[errors[0].end():] for message in check.diagnostics)):
+            raise SystemExit(f"Type guard did not produce the required rejection: {description}\n{output}")
+        print(f"Rejected invalid type use: {description} ({elapsed:.1f}s)", flush=True)
+        return
     if not check.spans:
         if result.returncode != 0 or "LIQUID: SAFE" not in output:
             raise SystemExit(f"Public proof-guard baseline failed:\n{output}")
@@ -599,66 +620,6 @@ ENDPOINTS_GUARDS = {
 proofGuard :: OrderedConsolidation a b -> Chain a -> Chain b -> OrderedConsolidation a b
 proofGuard mapping source target =
   withConsolidationEndpoints (const True) (const True) mapping source target (const ()) (const ())
-""",
-}
-
-MERGE_ACTION_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Action.hs"
-MERGE_ACTION_GUARDS = {
-    "public Atlas predicate construction requires action laws": """
-{-@ proofGuard :: pages:Pagination.Pagination scope origin final
-      -> accepts:(forall object. PageElement scope object -> cellData object -> Bool)
-      -> action:{AtlasDataAction scope cellData |
-           atlasActionDomain action == pageElementDomain (Pagination.paginationPageElements pages)
-           && atlasActionMembership action == atlasMembership accepts}
-      -> (forall atlasScope. Atlas atlasScope scope cellData origin final -> result)
-      -> result @-}
-proofGuard :: Pagination.Pagination scope origin final
-  -> (forall object. PageElement scope object -> cellData object -> Bool)
-  -> AtlasDataAction scope cellData
-  -> (forall atlasScope. Atlas atlasScope scope cellData origin final -> result) -> result
-proofGuard pages accepts action useAtlas = atlasForPredicate pages accepts action
-  (\\_ _ -> ()) (\\_ _ _ _ -> ()) (\\_ _ _ _ -> ()) (\\_ _ _ _ _ _ _ -> ()) useAtlas
-""",
-    "merge action composition requires aligned endpoints": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> category:{PageElements ms () (MergeFinalCell left right) | pageElementsFolio category == atlasMergeFolio left right}
-      -> second:{PageElementArrow ms middle target | pageElementTraceValid category (arrowSource second)
-           && pageElementTraceValid category (arrowTarget second)}
-      -> first:{PageElementArrow ms source middle | pageElementTraceValid category (arrowSource first)
-           && pageElementTraceValid category (arrowTarget first)}
-      -> datum:{AtlasMergeDatum source | mergeCellContains left right (normalizePageElement category (arrowSource first)) datum}
-      -> () @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
-  -> PageElements ms () AtlasMergePageCell -> PageElementArrow ms middle target
-  -> PageElementArrow ms source middle -> AtlasMergeDatum source -> ()
-proofGuard left right category second first datum =
-  mergeActionComposition left right category second first () datum
-""",
-    "merge action identity requires accepted source data": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> category:{PageElements ms () (MergeFinalCell left right) | pageElementsFolio category == atlasMergeFolio left right}
-      -> occurrence:{PageElement ms object | pageElementTraceValid category occurrence}
-      -> AtlasMergeDatum object -> () @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
-  -> PageElements ms () AtlasMergePageCell -> PageElement ms object -> AtlasMergeDatum object -> ()
-proofGuard = mergeActionIdentity
-""",
-    "merge action package requires the actual owning folio": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> PageElements ms () (MergeFinalCell left right) -> AtlasDataAction ms AtlasMergeDatum @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
-  -> PageElements ms () AtlasMergePageCell -> AtlasDataAction ms AtlasMergeDatum
-proofGuard = mergeDataAction
-""",
-    "merge data insertion requires both owning traces": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> arrow:PageElementArrow ms s t
-      -> DomanialInsertion
-           ({datum:AtlasMergeDatum s | mergeCellContains left right (arrowSource arrow) datum})
-           ({datum:AtlasMergeDatum t | mergeCellContains left right (arrowTarget arrow) datum}) @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> PageElementArrow ms s t
-  -> DomanialInsertion (AtlasMergeDatum s) (AtlasMergeDatum t)
-proofGuard = mergeDataMap
 """,
 }
 
@@ -1133,30 +1094,619 @@ proofGuard = pageTraceChain
 """,
 }
 
-MERGE_PAGE_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs"
-MERGE_PAGE_GUARDS = {
-    "merge stored forward map cannot change components": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> page:{Natural | page > 0}
-      -> positions:{[Ordinal] | pageTraceContains (atlasFolio left) page positions}
-      -> {result:AtlasMergePageCell | result == AtlasMergeRightCell (previousTrace positions)} @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> [Ordinal] -> AtlasMergePageCell
-proofGuard left right page positions =
-  orderedApply (mergePageTransition left right page (atlasMergePageChain left right (page - 1)))
-    (AtlasMergeLeftCell positions)
-""",
-    "merge stored preimage cannot choose the other component": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> page:{Natural | page > 0}
-      -> positions:{[Ordinal] | pageTraceContains (atlasFolio left) (page - 1) positions}
-      -> {result:AtlasMergePageCell |
-           result == AtlasMergeRightCell (pageTraceNext (atlasFolio left) (page - 1) positions)} @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> [Ordinal] -> AtlasMergePageCell
-proofGuard left right page positions =
-  orderedPreimage (mergePageTransition left right page (atlasMergePageChain left right (page - 1)))
-    (AtlasMergeLeftCell positions)
-""",
+def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
+    declaration = re.search(r"\{-@\s*" + re.escape(name) + r"(?=\s*::)", source)
+    assert declaration is not None
+    block = source[declaration.end():].split("\n{-@", 1)[0]
+    assert old in block
+    guard = "{-@ proofGuard" + re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
+    if delegate_postcondition:
+        # The independently checked baseline proves the original postcondition.
+        # Use this only for result mutations: delegating a weakened precondition
+        # would test the fixture's signature instead of the library's requirement.
+        definition = re.search(r"^proofGuard\b(?!\s*::)", guard, re.M)
+        assert definition is not None
+        guard = guard[:definition.start()] + f"proofGuard = {name}\n"
+    return guard
 
+
+CONFEDERATION_PRESENTATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--etabeta" @-}
+module ConfederationPresentationPublicGuard where
+import AtlasConfederation
+import Atlas (Atlas, AtlasObject, AtlasWitness, atlasWitness)
+import Data.Void (Void)
+import Dominion.Tags (emptyDominion, unitDominion, sumDominions)
+import Dominion (Dominion)
+
+{-@ observedTags :: toPath:(index -> path) -> toIndex:(path -> index)
+      -> (i:index -> {toIndex (toPath i) == i})
+      -> (p:path -> {toPath (toIndex p) == p})
+      -> original:AtlasMergePresentation path
+      -> {result:AtlasMergePresentation index |
+           atlasMergePresentationSize result == atlasMergePresentationSize original} @-}
+observedTags :: (index -> path) -> (path -> index)
+  -> (index -> ()) -> (path -> ()) -> AtlasMergePresentation path -> AtlasMergePresentation index
+observedTags = reindexAtlasMergePresentation
+
+{-@ observedBuild :: forall <p :: result -> Bool>.
+      indices:Dominion index -> tree:AtlasMergePresentation index
+      -> (forall s. family:{AtlasConfederation s index |
+           atlasConfederationIndexDominion family == indices
+           && atlasConfederationPresentation family == tree}
+           -> result<p>) -> result<p> @-}
+observedBuild :: Dominion index -> AtlasMergePresentation index
+  -> (forall s. AtlasConfederation s index -> result) -> result
+observedBuild = atlasConfederation
+
+{-@ observedComponent :: family:AtlasConfederation s i -> tag:i
+      -> {result:AtlasConfederationComponent |
+            result == atlasMergePresentationComponent (atlasConfederationPresentation family) tag} @-}
+observedComponent :: AtlasConfederation s i -> i -> AtlasConfederationComponent
+observedComponent = atlasConfederationComponent
+
+{-@ observedWitness :: forall <p :: result -> Bool>.
+      component:AtlasConfederationComponent
+      -> (forall object. witness:{AtlasWitness object |
+           atlasConfederationComponentWitness witness == component} -> result<p>)
+      -> result<p> @-}
+observedWitness :: AtlasConfederationComponent
+  -> (forall object. AtlasWitness object -> result) -> result
+observedWitness = withAtlasConfederationComponent
+
+{-@ observedEmpty :: {family:AtlasConfederation EmptyAtlasConfederationScope Void |
+      atlasConfederationIndexDominion family == emptyDominion &&
+      atlasMergePresentationSize (atlasConfederationPresentation family) == 0} @-}
+observedEmpty :: AtlasConfederation EmptyAtlasConfederationScope Void
+observedEmpty = emptyAtlasConfederation
+
+{-@ observedSingleton :: value:Atlas a s d o f
+      -> {family:AtlasConfederation (SingletonAtlasConfederationScope (AtlasObject a s d)) () |
+            atlasConfederationIndexDominion family == unitDominion
+            && atlasConfederationPresentation family == atlasMergeAtom (atlasWitness value)
+            && atlasMergePresentationSize (atlasConfederationPresentation family) == 1} @-}
+observedSingleton :: Atlas a s d o f
+  -> AtlasConfederation (SingletonAtlasConfederationScope (AtlasObject a s d)) ()
+observedSingleton = singletonAtlasConfederation
+
+{-@ observedMerge :: left:AtlasConfederation ls li -> right:AtlasConfederation rs ri
+      -> {family:AtlasConfederation (MergedAtlasConfederationScope ls rs) (Either li ri) |
+           atlasConfederationIndexDominion family ==
+             sumDominions (atlasConfederationIndexDominion left) (atlasConfederationIndexDominion right)
+           && atlasConfederationPresentation family ==
+             mergeAtlasPresentations (atlasConfederationPresentation left) (atlasConfederationPresentation right)
+           && atlasMergePresentationSize (atlasConfederationPresentation family) ==
+             atlasMergePresentationSize (atlasConfederationPresentation left)
+             + atlasMergePresentationSize (atlasConfederationPresentation right)} @-}
+observedMerge :: AtlasConfederation ls li -> AtlasConfederation rs ri
+  -> AtlasConfederation (MergedAtlasConfederationScope ls rs) (Either li ri)
+observedMerge = mergeAtlasConfederations
+
+{-@ observedReindexed :: toPath:(index -> path) -> toIndex:(path -> index)
+      -> (i:index -> {toIndex (toPath i) == i})
+      -> (p:path -> {toPath (toIndex p) == p})
+      -> original:AtlasMergePresentation path -> tag:index
+      -> {result:AtlasConfederationComponent |
+            result == atlasMergePresentationComponent original (toPath tag)} @-}
+observedReindexed :: (index -> path) -> (path -> index)
+  -> (index -> ()) -> (path -> ()) -> AtlasMergePresentation path -> index -> AtlasConfederationComponent
+observedReindexed f g fg gf tree tag =
+  atlasMergePresentationComponent (reindexAtlasMergePresentation f g fg gf tree) tag
+
+{-@ observedAtom :: w:AtlasWitness object
+      -> {result:AtlasConfederationComponent | result == atlasConfederationComponentWitness w} @-}
+observedAtom :: AtlasWitness object -> AtlasConfederationComponent
+observedAtom w = atlasMergePresentationComponent (atlasMergeAtom w) ()
+
+{-@ observedLeft :: left:AtlasMergePresentation l -> right:AtlasMergePresentation r -> tag:l
+      -> {result:AtlasConfederationComponent | result == atlasMergePresentationComponent left tag} @-}
+observedLeft :: AtlasMergePresentation l -> AtlasMergePresentation r -> l -> AtlasConfederationComponent
+observedLeft left right tag = atlasMergePresentationComponent (mergeAtlasPresentations left right) (Left tag)
+
+{-@ observedRight :: left:AtlasMergePresentation l -> right:AtlasMergePresentation r -> tag:r
+      -> {result:AtlasConfederationComponent | result == atlasMergePresentationComponent right tag} @-}
+observedRight :: AtlasMergePresentation l -> AtlasMergePresentation r -> r -> AtlasConfederationComponent
+observedRight left right tag = atlasMergePresentationComponent (mergeAtlasPresentations left right) (Right tag)
+"""
+
+CONFEDERATION_PRESENTATION_GUARDS = {
+    "confederation tree cannot duplicate a leaf under two tags": public_observation_guard(
+        CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, "observedTags",
+        "i:index -> {toIndex (toPath i) == i}", "index -> ()"),
+    "confederation tree cannot omit a leaf during reindexing": public_observation_guard(
+        CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, "observedTags",
+        "p:path -> {toPath (toIndex p) == p}", "path -> ()"),
+}
+for label, observer, equation in (
+    ("the retagged leaf count", "observedTags", "atlasMergePresentationSize result =="),
+    ("the supplied Dominion", "observedBuild", "atlasConfederationIndexDominion family =="),
+    ("the supplied tree", "observedBuild", "atlasConfederationPresentation family =="),
+    ("the selected component", "observedComponent", "result =="),
+    ("the selected witness", "observedWitness", "atlasConfederationComponentWitness witness =="),
+    ("the empty leaf count", "observedEmpty", "== 0"),
+    ("the singleton witness", "observedSingleton", "atlasConfederationPresentation family =="),
+    ("the singleton leaf count", "observedSingleton", "== 1"),
+    ("both merged branches", "observedMerge", "atlasConfederationPresentation family =="),
+    ("the sum of leaf counts", "observedMerge", "atlasMergePresentationSize (atlasConfederationPresentation family) =="),
+    ("the retagged witness", "observedReindexed", "result =="),
+    ("the atom witness", "observedAtom", "result =="),
+    ("the left member", "observedLeft", "result =="),
+    ("the right member", "observedRight", "result =="),
+):
+    CONFEDERATION_PRESENTATION_GUARDS["confederation tree retains " + label] = public_observation_guard(
+        CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, observer, equation, equation.replace("==", "/="))
+
+
+CONFEDERATION_COMPONENT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module ConfederationComponentPublicGuard where
+import AtlasConfederation
+import Atlas (AtlasWitness, atlasWitnessOwner)
+import StableAtlasTransversal
+  ( StableAtlasTransversal, identityStableAtlasTransversal
+  , stableCoalitionSourceOwner, stableCoalitionTargetOwner )
+
+{-@ observedPrimitive :: source:AtlasWitness s -> target:AtlasWitness t
+      -> {arrow:StableAtlasTransversal s t |
+          stableCoalitionOwnersCompatible arrow &&
+          ((stableCoalitionSourceOwner arrow == Nothing && stableCoalitionTargetOwner arrow == Nothing
+             && atlasWitnessOwner source == atlasWitnessOwner target)
+           || (stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner source)
+             && stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner target)))}
+      -> {path:AtlasConfederationComponentHom |
+            atlasConfederationComponentSource path == atlasConfederationComponentWitness source
+         && atlasConfederationComponentTarget path == atlasConfederationComponentWitness target
+         && componentPrimitives path == 1} @-}
+observedPrimitive :: AtlasWitness s -> AtlasWitness t -> StableAtlasTransversal s t
+  -> AtlasConfederationComponentHom
+observedPrimitive = atlasConfederationComponentHom
+
+{-@ observedSymbolic :: source:AtlasWitness s
+      -> target:{AtlasWitness s | atlasWitnessOwner source == atlasWitnessOwner target}
+      -> {path:AtlasConfederationComponentHom | componentPrimitives path == 1} @-}
+observedSymbolic :: AtlasWitness s -> AtlasWitness s -> AtlasConfederationComponentHom
+observedSymbolic source target =
+  atlasConfederationComponentHom source target identityStableAtlasTransversal
+
+{-@ observedIdentity :: component:AtlasConfederationComponent
+      -> {path:AtlasConfederationComponentHom |
+            atlasConfederationComponentSource path == component
+         && atlasConfederationComponentTarget path == component
+         && componentPrimitives path == 0} @-}
+observedIdentity :: AtlasConfederationComponent -> AtlasConfederationComponentHom
+observedIdentity = identityAtlasConfederationComponentHom
+
+{-@ observedComposition :: second:AtlasConfederationComponentHom
+      -> first:{AtlasConfederationComponentHom |
+          atlasConfederationComponentTarget first == atlasConfederationComponentSource second}
+      -> {path:AtlasConfederationComponentHom |
+            atlasConfederationComponentSource path == atlasConfederationComponentSource first
+         && atlasConfederationComponentTarget path == atlasConfederationComponentTarget second
+         && componentPrimitives path == componentPrimitives second + componentPrimitives first} @-}
+observedComposition :: AtlasConfederationComponentHom -> AtlasConfederationComponentHom
+  -> AtlasConfederationComponentHom
+observedComposition = composeAtlasConfederationComponentHoms
+
+{-@ observedAfter :: first:AtlasConfederationComponentHom
+      -> middle:{AtlasConfederationComponent | middle == atlasConfederationComponentTarget first}
+      -> {result:AtlasConfederationComponentHom | result == first} @-}
+observedAfter :: AtlasConfederationComponentHom -> AtlasConfederationComponent -> AtlasConfederationComponentHom
+observedAfter first middle =
+  composeAtlasConfederationComponentHoms (identityAtlasConfederationComponentHom middle) first
+
+{-@ observedBefore :: second:AtlasConfederationComponentHom
+      -> middle:{AtlasConfederationComponent | middle == atlasConfederationComponentSource second}
+      -> {result:AtlasConfederationComponentHom |
+            componentPrimitives result == componentPrimitives second} @-}
+observedBefore :: AtlasConfederationComponentHom -> AtlasConfederationComponent -> AtlasConfederationComponentHom
+observedBefore second middle =
+  composeAtlasConfederationComponentHoms second (identityAtlasConfederationComponentHom middle)
+
+{-@ observedFold :: (forall object. AtlasWitness object -> result)
+      -> (forall s t. source:AtlasWitness s -> target:AtlasWitness t
+          -> {arrow:StableAtlasTransversal s t |
+              stableCoalitionOwnersCompatible arrow &&
+              ((stableCoalitionSourceOwner arrow == Nothing && stableCoalitionTargetOwner arrow == Nothing
+                 && atlasWitnessOwner source == atlasWitnessOwner target)
+               || (stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner source)
+                 && stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner target)))}
+          -> result)
+      -> (result -> result -> result) -> AtlasConfederationComponentHom -> result @-}
+observedFold :: (forall object. AtlasWitness object -> result)
+  -> (forall s t. AtlasWitness s -> AtlasWitness t -> StableAtlasTransversal s t -> result)
+  -> (result -> result -> result) -> AtlasConfederationComponentHom -> result
+observedFold = foldAtlasConfederationComponentHom
+"""
+
+CONFEDERATION_COMPONENT_GUARDS = {}
+for label, observer, premise in (
+    ("the stable path joins", "observedPrimitive", "stableCoalitionOwnersCompatible arrow"),
+    ("the stable source", "observedPrimitive", "stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner source)"),
+    ("the stable target", "observedPrimitive", "stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner target)"),
+    ("the symbolic identity owner", "observedSymbolic", "atlasWitnessOwner source == atlasWitnessOwner target"),
+    ("a common middle witness", "observedComposition", "atlasConfederationComponentTarget first == atlasConfederationComponentSource second"),
+    ("the middle before removing a left identity", "observedAfter", "middle == atlasConfederationComponentTarget first"),
+    ("the middle before removing a right identity", "observedBefore", "middle == atlasConfederationComponentSource second"),
+):
+    CONFEDERATION_COMPONENT_GUARDS["confederation component requires " + label] = public_observation_guard(
+        CONFEDERATION_COMPONENT_PUBLIC_SOURCE, observer, premise, "True")
+for kind, observer in (("primitive", "observedPrimitive"), ("identity", "observedIdentity"),
+                       ("composition", "observedComposition")):
+    for field, projection in (("source", "atlasConfederationComponentSource"),
+                              ("target", "atlasConfederationComponentTarget"),
+                              ("count", "componentPrimitives")):
+        CONFEDERATION_COMPONENT_GUARDS[f"confederation component retains {kind} {field}"] = public_observation_guard(
+            CONFEDERATION_COMPONENT_PUBLIC_SOURCE, observer, projection + " path ==", projection + " path /=")
+for field in ("source", "target"):
+    premise = f"stableCoalition{field.title()}Owner arrow == Just (atlasWitnessOwner {field})"
+    CONFEDERATION_COMPONENT_GUARDS[f"confederation component fold retains the stable {field}"] = public_observation_guard(
+        CONFEDERATION_COMPONENT_PUBLIC_SOURCE, "observedFold", premise, premise.replace("==", "/="))
+
+
+CONFEDERATION_HOM_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module ConfederationHomPublicGuard where
+import AtlasConfederation
+
+{-@ observedFamily :: s:AtlasConfederation a i -> t:AtlasConfederation b j
+      -> tags:(i -> j)
+      -> (tag:i -> {p:AtlasConfederationComponentHom |
+            atlasConfederationComponentSource p == atlasConfederationComponent s tag
+         && atlasConfederationComponentTarget p == atlasConfederationComponent t (tags tag)})
+      -> {h:AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject b j) |
+            confederationCompatible h
+         && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness s))
+         && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness t))} @-}
+observedFamily :: AtlasConfederation a i -> AtlasConfederation b j
+  -> (i -> j) -> (i -> AtlasConfederationComponentHom)
+  -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject b j)
+observedFamily = atlasConfederationHom
+
+{-@ observedFamilyIdentity :: {a:AtlasConfederationHom s s |
+      confederationCompatible a && confederationSource a == Nothing && confederationTarget a == Nothing} @-}
+observedFamilyIdentity :: AtlasConfederationHom s s
+observedFamilyIdentity = identityAtlasConfederationHom
+
+{-@ observedPath :: source:AtlasConfederationWitness s
+      -> a:{AtlasConfederationHom s t | confederationCompatible a &&
+          (confederationSource a == Nothing || confederationSource a == Just (atlasConfederationOwner source))}
+      -> tag:AtlasConfederationObjectIndex s
+      -> {p:AtlasConfederationComponentHom |
+          atlasConfederationComponentSource p == atlasConfederationWitnessComponent source tag
+          && atlasConfederationComponentTarget p == atlasConfederationWitnessComponent
+               (targetAtlasConfederationWitness source a) (mapAtlasConfederationIndex source a tag)} @-}
+observedPath :: AtlasConfederationWitness s -> AtlasConfederationHom s t
+  -> AtlasConfederationObjectIndex s -> AtlasConfederationComponentHom
+observedPath = mapAtlasConfederationComponent
+
+{-@ observedFamilyCompose :: g:AtlasConfederationHom m t -> f:AtlasConfederationHom s m
+      -> {p:AtlasConfederationHom s t |
+           confederationSource p == (if confederationSource f == Nothing
+             then confederationSource g else confederationSource f)
+        && confederationTarget p == (if confederationTarget g == Nothing
+             then confederationTarget f else confederationTarget g)
+        && (confederationCompatible p <=> (confederationCompatible f && confederationCompatible g &&
+          (confederationTarget f == Nothing || confederationSource g == Nothing
+           || confederationTarget f == confederationSource g)))} @-}
+observedFamilyCompose :: AtlasConfederationHom m t -> AtlasConfederationHom s m -> AtlasConfederationHom s t
+observedFamilyCompose = composeAtlasConfederationHoms
+
+{-@ observedTarget :: w:AtlasConfederationWitness s -> a:AtlasConfederationHom s t
+      -> {result:AtlasConfederationWitness t |
+            (confederationTarget a == Nothing && atlasConfederationOwner result == atlasConfederationOwner w) || confederationTarget a == Just (atlasConfederationOwner result)} @-}
+observedTarget :: AtlasConfederationWitness s -> AtlasConfederationHom s t -> AtlasConfederationWitness t
+observedTarget = targetAtlasConfederationWitness
+"""
+
+CONFEDERATION_HOM_GUARDS = {}
+for label, observer, condition in (
+    ("callback source", "observedFamily", "atlasConfederationComponentSource p == atlasConfederationComponent s tag"),
+    ("mapped callback target", "observedFamily", "atlasConfederationComponentTarget p == atlasConfederationComponent t (tags tag)"),
+    ("stored source", "observedFamily", "confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness s))"),
+    ("stored target", "observedFamily", "confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness t))"),
+    ("identity source", "observedFamilyIdentity", "confederationSource a == Nothing"),
+    ("identity target", "observedFamilyIdentity", "confederationTarget a == Nothing"),
+    ("path source owner", "observedPath", "confederationSource a == Just (atlasConfederationOwner source)"),
+    ("path source tag", "observedPath", "atlasConfederationComponentSource p == atlasConfederationWitnessComponent source tag"),
+    ("path target tag", "observedPath", "atlasConfederationComponentTarget p == atlasConfederationWitnessComponent"),
+    ("composed source", "observedFamilyCompose", "confederationSource p =="),
+    ("composed target", "observedFamilyCompose", "confederationTarget p =="),
+    ("symbolic target", "observedTarget", "atlasConfederationOwner result == atlasConfederationOwner w"),
+    ("materialized target", "observedTarget", "confederationTarget a == Just (atlasConfederationOwner result)"),
+):
+    weakened = label in ("callback source", "mapped callback target", "path source owner")
+    CONFEDERATION_HOM_GUARDS["confederation hom checks " + label] = public_observation_guard(
+        CONFEDERATION_HOM_PUBLIC_SOURCE, observer, condition, "True" if weakened else condition.replace("==", "/="))
+for label, observer, condition in (
+    ("path compatibility", "observedPath", "confederationCompatible a"),
+    ("first path joins", "observedFamilyCompose", "confederationCompatible f"),
+    ("second path joins", "observedFamilyCompose", "confederationCompatible g"),
+    ("common middle family", "observedFamilyCompose", "confederationTarget f == confederationSource g"),
+):
+    CONFEDERATION_HOM_GUARDS["confederation hom requires " + label] = public_observation_guard(
+        CONFEDERATION_HOM_PUBLIC_SOURCE, observer, condition, "True")
+
+
+MERGE_ACTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeActionPublicGuard where
+import Atlas
+  ( Atlas, atlasFolio, atlasPageElements, atlasDescription, atlasForPredicate
+  , atlasPresentationAction, AtlasDataAction, atlasMembership
+  , atlasActionDomain, atlasActionMembership, atlasActionDataAt, atlasActionMap )
+import AtlasMerge.Action
+import AtlasMerge.Data
+  ( AtlasMergeDatum, atlasMergeDatumRank, mergeDatumLookup, mergeDatumMap, mergeDatumPreimage, retagMergeDatum )
+import AtlasMerge.Assembly (atlasMergeFolio, atlasMergeLength)
+import AtlasMerge.Page (AtlasMergePageCell, mergePageContains)
+import AtlasMerge.Resolution (mergeCellContains)
+import AtlasMerge.Transport (mergeOccurrenceTraceValid, mergeCellContainsPreserved)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
+import Dominion (Dominion, rank, unrank)
+import qualified Pagination as Pagination
+import PageElements (PageElements, pageElementsFolio, pageElementDomain, pageElementTraceValid, normalizePageElement)
+import PageElements.Structure (PageElement, PageElementArrow, arrowSource, arrowTarget)
+
+{-@ type ClientFinalCell L R = {cell:AtlasMergePageCell |
+      mergePageContains (atlasFolio L) (atlasFolio R) (atlasMergeLength L R - 2) cell} @-}
+
+{-@ observedMerge :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> (forall mergeAtlasScope mergeScope.
+           merged:{Atlas mergeAtlasScope mergeScope AtlasMergeDatum () (ClientFinalCell left right) |
+             atlasFolio merged == atlasMergeFolio left right
+             && atlasPresentationAction (atlasDescription merged) == mergeDataAction left right (atlasPageElements merged)
+             && atlasActionMembership (atlasPresentationAction (atlasDescription merged)) == atlasMembership (mergeCellContains left right)
+             && atlasActionDataAt (atlasPresentationAction (atlasDescription merged)) == mergeDominionAt left right
+             && atlasActionMap (atlasPresentationAction (atlasDescription merged)) == mergeDataMap left right}
+           -> result)
+      -> result @-}
+observedMerge :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> (forall a s. Atlas a s AtlasMergeDatum () AtlasMergePageCell -> result) -> result
+observedMerge = atlasMerge
+
+{-@ observedDominion :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> occurrence:PageElement ms object
+      -> {result:Dominion ({datum:AtlasMergeDatum object | mergeCellContains left right occurrence datum}) |
+             rank result == atlasMergeDatumRank
+             && unrank result == mergeDatumLookup (mergeCellContains left right occurrence)} @-}
+observedDominion :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement ms object -> Dominion (AtlasMergeDatum object)
+observedDominion = mergeDominionAt
+
+{-@ observedMap :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> arrow:{PageElementArrow ms source target |
+           mergeOccurrenceTraceValid left right (arrowSource arrow)
+           && mergeOccurrenceTraceValid left right (arrowTarget arrow)}
+      -> {mapping:DomanialInsertion
+           ({datum:AtlasMergeDatum source | mergeCellContains left right (arrowSource arrow) datum})
+           ({datum:AtlasMergeDatum target | mergeCellContains left right (arrowTarget arrow) datum}) |
+           applyInsertion mapping == mergeDatumMap (mergeCellContains left right (arrowSource arrow))
+             (mergeCellContains left right (arrowTarget arrow)) (mergeCellContainsPreserved left right arrow)
+           && preimage mapping == mergeDatumPreimage (mergeCellContains left right (arrowSource arrow))} @-}
+observedMap :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElementArrow ms source target
+  -> DomanialInsertion (AtlasMergeDatum source) (AtlasMergeDatum target)
+observedMap = mergeDataMap
+
+{-@ observedApply :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> arrow:{PageElementArrow ms source target |
+           mergeOccurrenceTraceValid left right (arrowSource arrow)
+           && mergeOccurrenceTraceValid left right (arrowTarget arrow)}
+      -> datum:{AtlasMergeDatum source | mergeCellContains left right (arrowSource arrow) datum}
+      -> {applyInsertion (mergeDataMap left right arrow) datum == retagMergeDatum datum} @-}
+observedApply :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElementArrow ms source target -> AtlasMergeDatum source -> ()
+observedApply = mergeDataMapApply
+
+{-@ observedAction :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> category:{PageElements ms () (ClientFinalCell left right) | pageElementsFolio category == atlasMergeFolio left right}
+      -> {action:AtlasDataAction ms AtlasMergeDatum |
+           atlasActionDomain action == pageElementDomain category
+           && atlasActionMembership action == atlasMembership (mergeCellContains left right)
+           && atlasActionDataAt action == mergeDominionAt left right
+           && atlasActionMap action == mergeDataMap left right} @-}
+observedAction :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElements ms () AtlasMergePageCell -> AtlasDataAction ms AtlasMergeDatum
+observedAction = mergeDataAction
+"""
+
+MERGE_ACTION_GUARDS = {
+    "public Atlas predicate construction requires action laws": """
+{-@ proofGuard :: pages:Pagination.Pagination scope origin final
+      -> accepts:(forall object. PageElement scope object -> cellData object -> Bool)
+      -> action:{AtlasDataAction scope cellData |
+           atlasActionDomain action == pageElementDomain (Pagination.paginationPageElements pages)
+           && atlasActionMembership action == atlasMembership accepts}
+      -> (forall atlasScope. Atlas atlasScope scope cellData origin final -> result)
+      -> result @-}
+proofGuard :: Pagination.Pagination scope origin final
+  -> (forall object. PageElement scope object -> cellData object -> Bool)
+  -> AtlasDataAction scope cellData
+  -> (forall atlasScope. Atlas atlasScope scope cellData origin final -> result) -> result
+proofGuard pages accepts action useAtlas = atlasForPredicate pages accepts action
+  (\\_ _ -> ()) (\\_ _ _ _ -> ()) (\\_ _ _ _ -> ()) (\\_ _ _ _ _ _ _ -> ()) useAtlas
+""",
+    "merge action composition requires aligned endpoints": """
+{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> category:{PageElements ms () (ClientFinalCell left right) | pageElementsFolio category == atlasMergeFolio left right}
+      -> second:{PageElementArrow ms middle target | pageElementTraceValid category (arrowSource second)
+           && pageElementTraceValid category (arrowTarget second)}
+      -> first:{PageElementArrow ms source middle | pageElementTraceValid category (arrowSource first)
+           && pageElementTraceValid category (arrowTarget first)}
+      -> datum:{AtlasMergeDatum source | mergeCellContains left right (normalizePageElement category (arrowSource first)) datum}
+      -> () @-}
+proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElements ms () AtlasMergePageCell -> PageElementArrow ms middle target
+  -> PageElementArrow ms source middle -> AtlasMergeDatum source -> ()
+proofGuard left right category second first datum =
+  mergeActionComposition left right category second first () datum
+""",
+    "merge action identity requires accepted source data": """
+{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> category:{PageElements ms () (ClientFinalCell left right) | pageElementsFolio category == atlasMergeFolio left right}
+      -> occurrence:{PageElement ms object | pageElementTraceValid category occurrence}
+      -> AtlasMergeDatum object -> () @-}
+proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElements ms () AtlasMergePageCell -> PageElement ms object -> AtlasMergeDatum object -> ()
+proofGuard = mergeActionIdentity
+""",
+    "merge action package requires the actual owning folio": """
+{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> PageElements ms () (ClientFinalCell left right) -> AtlasDataAction ms AtlasMergeDatum @-}
+proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElements ms () AtlasMergePageCell -> AtlasDataAction ms AtlasMergeDatum
+proofGuard = mergeDataAction
+""",
+    "merge data insertion requires both owning traces": """
+{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> arrow:PageElementArrow ms s t
+      -> DomanialInsertion
+           ({datum:AtlasMergeDatum s | mergeCellContains left right (arrowSource arrow) datum})
+           ({datum:AtlasMergeDatum t | mergeCellContains left right (arrowTarget arrow) datum}) @-}
+proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> PageElementArrow ms s t
+  -> DomanialInsertion (AtlasMergeDatum s) (AtlasMergeDatum t)
+proofGuard = mergeDataMap
+""",
+}
+
+for label, observer, expression in (
+    ("the merged folio", "observedMerge", "atlasFolio merged"),
+    ("the stored action", "observedMerge", "atlasPresentationAction (atlasDescription merged)"),
+    ("the cell predicate", "observedMerge", "atlasActionMembership (atlasPresentationAction (atlasDescription merged))"),
+    ("the Dominion assignment", "observedMerge", "atlasActionDataAt (atlasPresentationAction (atlasDescription merged))"),
+    ("the arrow assignment", "observedMerge", "atlasActionMap (atlasPresentationAction (atlasDescription merged))"),
+    ("the tagged rank", "observedDominion", "rank result"),
+    ("the filtered lookup", "observedDominion", "unrank result"),
+    ("the forward operation", "observedMap", "applyInsertion mapping"),
+    ("the selected inverse", "observedMap", "preimage mapping"),
+    ("the retagged datum", "observedApply", "applyInsertion (mergeDataMap left right arrow) datum"),
+    ("the page domain", "observedAction", "atlasActionDomain action"),
+):
+    MERGE_ACTION_GUARDS["merge action retains " + label] = public_observation_guard(
+        MERGE_ACTION_PUBLIC_SOURCE, observer, expression + " ==", expression + " /=")
+
+
+MERGE_PAGE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergePagePublicGuard where
+import Atlas (Atlas, atlasFolio)
+import AtlasMerge.Page
+import Chain (Chain, chainPosition)
+import Consolidation.Ordered (OrderedConsolidation, orderedSource, orderedTarget, orderedApply, orderedPreimage)
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+import PageElements (folioPageOrderType)
+import PageElements.TraceChain (pageTraceContains, previousPageTrace, previousTrace, pageTraceNext)
+
+{-@ qualif Accepted(v:@(0), p:func(0, [@(0); bool])) { p v } @-}
+
+{-@ applyAt :: source:(a -> Bool) -> target:(b -> Bool)
+      -> mapping:OrderedConsolidation {x:a | source x} {y:b | target y}
+      -> value:{x:a | source x} -> {y:b | target y && y == orderedApply mapping value} @-}
+applyAt :: (a -> Bool) -> (b -> Bool) -> OrderedConsolidation a b -> a -> b
+applyAt _ _ mapping value = orderedApply mapping value
+
+{-@ preimageAt :: source:(a -> Bool) -> target:(b -> Bool)
+      -> mapping:OrderedConsolidation {x:a | source x} {y:b | target y}
+      -> value:{y:b | target y} -> {x:a | source x && x == orderedPreimage mapping value} @-}
+preimageAt :: (a -> Bool) -> (b -> Bool) -> OrderedConsolidation a b -> b -> a
+preimageAt _ _ mapping value = orderedPreimage mapping value
+
+{-@ observedChain :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf -> page:Natural
+      -> {result:Chain {cell:AtlasMergePageCell |
+           mergePageContains (atlasFolio left) (atlasFolio right) page cell} |
+           chainPosition result == mergePagePosition (folioPageOrderType (atlasFolio left) page)} @-}
+observedChain :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> Chain AtlasMergePageCell
+observedChain = atlasMergePageChain
+
+{-@ observedTransition :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> page:{Natural | page > 0}
+      -> target:{Chain {cell:AtlasMergePageCell |
+           mergePageContains (atlasFolio left) (atlasFolio right) (page - 1) cell} |
+           chainPosition target == mergePagePosition (folioPageOrderType (atlasFolio left) (page - 1))}
+      -> {result:OrderedConsolidation
+           {cell:AtlasMergePageCell | mergePageContains (atlasFolio left) (atlasFolio right) page cell}
+           {cell:AtlasMergePageCell | mergePageContains (atlasFolio left) (atlasFolio right) (page - 1) cell} |
+           chainPosition (orderedSource result) == mergePagePosition (folioPageOrderType (atlasFolio left) page)
+           && orderedTarget result == target
+           && orderedApply result == previousMergeCell left right page
+           && orderedPreimage result == nextMergeCell left right page} @-}
+observedTransition :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> Chain AtlasMergePageCell
+  -> OrderedConsolidation AtlasMergePageCell AtlasMergePageCell
+observedTransition = mergePageTransition
+"""
+
+for side in ("Left", "Right"):
+    owner = side.lower()
+    MERGE_PAGE_PUBLIC_SOURCE += f"""
+{{-@ accepted{side} :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> page:Natural -> positions:[Ordinal]
+      -> {{result:Bool | result == pageTraceContains (atlasFolio {owner}) page positions}} @-}}
+accepted{side} :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> [Ordinal] -> Bool
+accepted{side} left right page positions =
+  mergePageContains (atlasFolio left) (atlasFolio right) page (AtlasMerge{side}Cell positions)
+
+{{-@ forward{side} :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> page:{{Natural | page > 0}}
+      -> positions:{{[Ordinal] | pageTraceContains (atlasFolio {owner}) page positions}}
+      -> {{result:AtlasMergePageCell | result == AtlasMerge{side}Cell (previousTrace positions)}} @-}}
+forward{side} :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> [Ordinal] -> AtlasMergePageCell
+forward{side} left right page positions =
+  let current = mergePageContains (atlasFolio left) (atlasFolio right) page
+      preceding = mergePageContains (atlasFolio left) (atlasFolio right) (page - 1)
+      cell = AtlasMerge{side}Cell positions
+      step = mergePageTransition left right page (atlasMergePageChain left right (page - 1))
+  in current cell `seq` previousPageTrace (atlasFolio {owner}) (page - 1) positions `seq`
+     previousMergeCell left right page cell `seq` applyAt current preceding step cell
+
+{{-@ backward{side} :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> page:{{Natural | page > 0}}
+      -> positions:{{[Ordinal] | pageTraceContains (atlasFolio {owner}) (page - 1) positions}}
+      -> {{result:AtlasMergePageCell |
+           result == AtlasMerge{side}Cell (pageTraceNext (atlasFolio {owner}) (page - 1) positions)}} @-}}
+backward{side} :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> [Ordinal] -> AtlasMergePageCell
+backward{side} left right page positions =
+  let current = mergePageContains (atlasFolio left) (atlasFolio right) page
+      preceding = mergePageContains (atlasFolio left) (atlasFolio right) (page - 1)
+      cell = AtlasMerge{side}Cell positions
+      step = mergePageTransition left right page (atlasMergePageChain left right (page - 1))
+  in preceding cell `seq` nextMergeCell left right page cell `seq`
+     preimageAt current preceding step cell
+"""
+
+MERGE_PAGE_GUARDS = {
+    "merge transitions preserve the chosen target": public_observation_guard(
+        MERGE_PAGE_PUBLIC_SOURCE, "observedTransition", "orderedTarget result == target", "orderedTarget result /= target"),
+    "merge transitions preserve source positions": public_observation_guard(
+        MERGE_PAGE_PUBLIC_SOURCE, "observedTransition", "chainPosition (orderedSource result) ==",
+        "chainPosition (orderedSource result) /="),
+    "merge page chains keep their position function": public_observation_guard(
+        MERGE_PAGE_PUBLIC_SOURCE, "observedChain", "chainPosition result ==", "chainPosition result /="),
     "merge transitions cannot widen their canonical carriers": """
 {-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
       -> page:{Natural | page > 0}
@@ -1213,23 +1763,17 @@ proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> Chain A
 proofGuard = atlasMergePageChain
 """,
 }
-
-
-
-def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
-    declaration = re.search(r"\{-@\s*" + re.escape(name) + r"(?=\s*::)", source)
-    assert declaration is not None
-    block = source[declaration.end():].split("\n{-@", 1)[0]
-    assert old in block
-    guard = "{-@ proofGuard" + re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
-    if delegate_postcondition:
-        # The independently checked baseline proves the original postcondition.
-        # Use this only for result mutations: delegating a weakened precondition
-        # would test the fixture's signature instead of the library's requirement.
-        definition = re.search(r"^proofGuard\b(?!\s*::)", guard, re.M)
-        assert definition is not None
-        guard = guard[:definition.start()] + f"proofGuard = {name}\n"
-    return guard
+for side, other in [("Left", "Right"), ("Right", "Left")]:
+    MERGE_PAGE_GUARDS[f"merge page chains check the {side.lower()} trace"] = public_observation_guard(
+        MERGE_PAGE_PUBLIC_SOURCE, "accepted" + side,
+        f"result == pageTraceContains (atlasFolio {side.lower()})", f"result == pageTraceContains (atlasFolio {other.lower()})")
+    for name, claim in [("forward", "forward map cannot change components"),
+                        ("backward", "preimage cannot choose the other component")]:
+        description = "merge stored " + claim
+        if side == "Right":
+            description += " on the right"
+        MERGE_PAGE_GUARDS[description] = public_observation_guard(
+            MERGE_PAGE_PUBLIC_SOURCE, name + side, f"result == AtlasMerge{side}Cell", f"result == AtlasMerge{other}Cell")
 
 
 STABLE_NORMALIZATION_PUBLIC_SOURCE = r"""
@@ -16310,7 +16854,7 @@ import AtlasTransposal.Element (TransposalElementData, transposalElementValid)
 import AtlasTransposal.Element.Reindex (relabelTransposalElement)
 import Charter.Allocation (chartAtlas)
 import Charter.Map.Preimage
-  ( ChartedObjectElement, chartObjectPreimage, chartObjectPreimageNothing, chartObjectPreimageJust, chartObjectLeftInverse )
+  ( ChartedObjectElement, chartObjectPreimage, chartOwnedObjectPreimage, chartObjectPreimageNothing, chartObjectPreimageJust, chartObjectLeftInverse )
 
 {-@ observedPreimage :: sourceOwner:Atlas sa ss sd so sf
       -> arrow:{AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
@@ -16326,6 +16870,22 @@ observedPreimage :: Atlas sa ss sd so sf
   -> Atlas ta ts td to tf
   -> ChartedObjectElement ta ts td -> Maybe (ChartedObjectElement sa ss sd)
 observedPreimage = chartObjectPreimage
+
+{-@ observedOwning :: source:Atlas sa ss sd so sf
+      -> arrow:{AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransposalOwnedBy (atlasWitness source) arrow}
+      -> target:{Atlas ta ts td to tf |
+           atlasOwner target == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness source) arrow)}
+      -> element:{OwnedTransposalElement (ConstructedAtlasScope ChartedDatum ta ts td) ts (ChartedDatum ta ts td) |
+           ownedTransposalElementOwner element == atlasOwner (chartAtlas target)}
+      -> {result:Maybe ({candidate:OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) |
+           ownedTransposalElementOwner candidate == atlasOwner (chartAtlas source)}) |
+           ownedTransposalPreimageRaw result == chartObjectPreimage source arrow target (ownedTransposalElementRaw element)} @-}
+observedOwning :: Atlas sa ss sd so sf
+  -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> Atlas ta ts td to tf
+  -> OwnedTransposalElement (ConstructedAtlasScope ChartedDatum ta ts td) ts (ChartedDatum ta ts td)
+  -> Maybe (OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd))
+observedOwning = chartOwnedObjectPreimage
 
 {-@ observedNothing :: sourceOwner:Atlas sa ss sd so sf
       -> arrow:{AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
@@ -16377,6 +16937,21 @@ observedLeftInverse = chartObjectLeftInverse
 """
 
 CHARTER_OBJECT_PREIMAGE_PUBLIC_GUARDS = {
+    'charted object preimage owning lookup returns the exact raw lookup': public_observation_guard(
+        CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwning',
+        'ownedTransposalPreimageRaw result ==', 'ownedTransposalPreimageRaw result /='),
+    'charted object preimage owning lookup retains the charted source owner': public_observation_guard(
+        CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwning',
+        'ownedTransposalElementOwner candidate ==', 'ownedTransposalElementOwner candidate /='),
+    'charted object preimage owning lookup requires the charted target owner': public_observation_guard(
+        CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwning',
+        'ownedTransposalElementOwner element == atlasOwner (chartAtlas target)', 'True'),
+    'charted object preimage owning lookup requires the original arrow owner': public_observation_guard(
+        CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwning',
+        'TransposalOwnedBy (atlasWitness source) arrow', 'TransposalCompatible arrow'),
+    'charted object preimage owning lookup ties the original arrow to the target': public_observation_guard(
+        CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwning',
+        'atlasOwner target == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness source) arrow)', 'True'),
     'charted object preimage retains owning candidates': public_observation_guard(
         CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedPreimage',
         '=> transposalElementValid (chartAtlas sourceOwner) source', '=> not (transposalElementValid (chartAtlas sourceOwner) source)'),
@@ -25796,7 +26371,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             return config, planning_modules if planning_modules is not None else liquid.source_modules()
 
         def check_group(source, guards):
-            nonlocal checked, compiler_calls, reused
             selected = [(description, guard) for description, guard in guards.items()
                         if not pattern or re.search(pattern, description)]
             if not selected:
@@ -25804,12 +26378,17 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             source = re.sub(r'#include "[^"]*LiquidPlugin.h"',
                             f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"', source)
             checks = list(guard_checks(source, guard_batches(source, selected, batch_size)))
-            baseline = not checks[0].spans
             module = re.search(r"^module\s+([\w.]+)", source, re.M)
             name = module[1] if module else "fixture"
+            run_checks(name, source, checks, len(selected))
+
+        def run_checks(name, source, checks, case_count):
+            nonlocal checked, compiler_calls, reused
+            baseline = not checks[0].spans
+            cacheable = baseline or bool(checks[0].diagnostics)
 
             def current_context():
-                if pattern and interface_dir is not None and baseline and not (fresh and dry_run):
+                if pattern and interface_dir is not None and cacheable and not (fresh and dry_run):
                     return guard_context(source, interface_dir, command, *proof_inputs())
                 return None
 
@@ -25823,10 +26402,11 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
             hits = len(checks) - len(pending)
             reused += hits
             compiler_calls += len(pending)
-            checked += len(selected)
+            checked += case_count
             if dry_run:
                 include_source(source)
-                print(f"Would check {name}: {len(selected)} cases, {compiler_count(len(pending))} "
+                cases = "1 case" if case_count == 1 else f"{case_count} cases"
+                print(f"Would check {name}: {cases}, {compiler_count(len(pending))} "
                       f"({int(baseline)} separate positive baseline, {hits} reused)")
                 return
             if hits:
@@ -25863,12 +26443,10 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (ENDPOINTS_SOURCE, ENDPOINTS_GUARDS),
                                     (MERGE_ASSEMBLY_SOURCE, MERGE_ASSEMBLY_GUARDS),
                                     (MERGE_TRANSPORT_SOURCE, MERGE_TRANSPORT_GUARDS),
-                                    (MERGE_ACTION_SOURCE, MERGE_ACTION_GUARDS),
                                     (SEQUENCE_MEMBER_SOURCE, SEQUENCE_MEMBER_GUARDS),
                                     (SEQUENCE_PAGE_SOURCE, SEQUENCE_PAGE_GUARDS),
                                     (SEQUENCE_ASSEMBLY_SOURCE, SEQUENCE_ASSEMBLY_GUARDS),
                                     (PAGE_TRACE_SOURCE, PAGE_TRACE_GUARDS),
-                                    (MERGE_PAGE_SOURCE, MERGE_PAGE_GUARDS),
                                     (STABLE_SOURCE, STABLE_GUARDS),
                                     (DOMINC_PRESENTATION_SOURCE, DOMINC_PRESENTATION_GUARDS),
                                     (COALITION_ELEMENT_SOURCE, COALITION_ELEMENT_GUARDS),
@@ -25974,6 +26552,11 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_GUARDS)
+        check_group(CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, CONFEDERATION_PRESENTATION_GUARDS)
+        check_group(CONFEDERATION_COMPONENT_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS)
+        check_group(CONFEDERATION_HOM_PUBLIC_SOURCE, CONFEDERATION_HOM_GUARDS)
+        check_group(MERGE_ACTION_PUBLIC_SOURCE, MERGE_ACTION_GUARDS)
+        check_group(MERGE_PAGE_PUBLIC_SOURCE, MERGE_PAGE_GUARDS)
         check_group(MERGE_RESOLUTION_PUBLIC_SOURCE, MERGE_RESOLUTION_GUARDS)
         check_group(MERGE_COMPONENT_PUBLIC_SOURCE, MERGE_COMPONENT_PUBLIC_GUARDS)
         check_group(CHARTER_IMAGE_COVERAGE_PUBLIC_SOURCE, CHARTER_IMAGE_COVERAGE_PUBLIC_GUARDS)
@@ -26116,6 +26699,13 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHAINED_CANONICAL_PUBLIC_SOURCE, CHAINED_CANONICAL_PUBLIC_GUARDS)
 
         typing_guards = [
+            (CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, "confederation tree cannot give the empty presentation a tag",
+             "proofGuard :: Dominion () -> ()\n"
+             "proofGuard codes = atlasConfederation codes EmptyAtlasMergePresentation (\\_ -> ())\n",
+             ("Couldn't match type", "Void")),
+            (CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, "confederation tree cannot give one atom two tags",
+             "proofGuard :: AtlasWitness object -> AtlasMergePresentation Bool\nproofGuard = atlasMergeAtom\n",
+             ("Couldn't match type", "Bool")),
             (COALITION_PUBLIC_SOURCE, "owned coalition factory cannot accept a raw occurrence",
              "proofGuard :: Atlas a s d o f -> PageElement s object -> d object\n"
              "  -> CoverageWitness a s d -> CoalitionData a s d\nproofGuard = coalitionElement\n",
@@ -26275,26 +26865,12 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         for source_path, description, guard, diagnostics in typing_guards:
             if pattern and not re.search(pattern, description):
                 continue
-            compiler_calls += 1
-            if dry_run:
-                include_source(source_path.read_text() if isinstance(source_path, Path) else source_path)
-                print(f"Would check isolated type guard: {description}")
-                checked += 1
-                continue
-            source = re.sub(r'#include "[^"]*LiquidPlugin.h"',
-                            f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"',
-                            source_path.read_text() if isinstance(source_path, Path) else source_path)
-            if "coerce" in guard:
-                source = re.sub(r"^import ", "import Data.Coerce (coerce)\nimport ", source, count=1, flags=re.M)
-            target.write_text(source + "\n" + guard)
-            result = subprocess.run(command + [str(target)], cwd=HASKELL, text=True, capture_output=True)
-            output = result.stdout + result.stderr
-            error_lines = re.findall(re.escape(str(target)) + r":(\d+):\d+: error:", output)
-            if (result.returncode == 0 or not all(message in output for message in diagnostics)
-                    or not any(int(line) > source.count("\n") for line in error_lines)):
-                raise SystemExit(f"Type guard did not produce the required rejection: {description}\n{output}")
-            print(f"Rejected invalid type use: {description}")
-            checked += 1
+            source = type_guard_source(
+                source_path.read_text() if isinstance(source_path, Path) else source_path, guard)
+            first = source.count("\n") + 2
+            check = GuardCheck(source + "\n" + guard, [(description, first, first + guard.count("\n"))],
+                               False, diagnostics)
+            run_checks("isolated type guard: " + description, check.source, [check], 1)
     if checked == 0:
         raise SystemExit(f"No proof guards matched filter: {pattern!r}")
     if planning_modules is not None:

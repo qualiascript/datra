@@ -3628,6 +3628,104 @@
       "lean_declaration": "traceChain"
     },
     {
+      "id": "MERGE-PAGE-POSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergePagePosition",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "pagePosition"
+    },
+    {
+      "id": "MERGE-CELL-ACCEPTED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergeCellAccepted",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "cellAccepted"
+    },
+    {
+      "id": "MERGE-PAGE-CONTAINS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergePageContains",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "pageContains"
+    },
+    {
+      "id": "MERGE-PAGE-CONTAINS-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergePageContains",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "pageContains_iff"
+    },
+    {
+      "id": "MERGE-CELL-FROM-PARTS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergeCellFromParts",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "cellFromParts"
+    },
+    {
+      "id": "MERGE-CELL-PARTS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergeCellParts",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "cellParts"
+    },
+    {
+      "id": "MERGE-PARTS-ROUNDTRIP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergePartsRoundTrip",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "partsRoundTrip"
+    },
+    {
+      "id": "MERGE-CELL-ROUNDTRIP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergeCellRoundTrip",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "cellRoundTrip"
+    },
+    {
+      "id": "MERGE-NATIVE-PAGE-CHAIN",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergePageChainFromParts",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "nativePageChain"
+    },
+    {
+      "id": "MERGE-NATIVE-PAGE-POSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergePositionEquation",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "nativePageChain_position"
+    },
+    {
+      "id": "MERGE-SUM-TRACE-TRANSITIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "sumTraceTransitions",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "sumTraceTransitions"
+    },
+    {
+      "id": "MERGE-FORWARD-EQUATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergeForwardEquation",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "nativePageTransition_map"
+    },
+    {
+      "id": "MERGE-TRANSITION-SOURCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergePageTransition",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "nativePageTransitionTo_source"
+    },
+    {
+      "id": "MERGE-TRANSITION-TARGET",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
+      "haskell_declaration": "mergePageTransition",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "nativePageTransitionTo_target"
+    },
+    {
       "id": "MERGE-NATIVE-CHAIN-INTERPRETATION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
       "haskell_declaration": "atlasMergePageChain",
@@ -3784,7 +3882,7 @@
     {
       "id": "MERGE-NATIVE-TRANSITION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
-      "haskell_declaration": "mergePageTransition",
+      "haskell_declaration": "mergeTraceTransition",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "nativePageTransition"
     },
@@ -4503,6 +4601,13 @@
       "lean_declaration": "rawDominion"
     },
     {
+      "id": "MERGE-RAW-DOMINION-FUNCTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Action.hs",
+      "haskell_declaration": "mergeDominionAt",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "rawDominion_functions"
+    },
+    {
       "id": "MERGE-RAW-ACTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Action.hs",
       "haskell_declaration": "mergeDataAction",
@@ -4580,6 +4685,20 @@
       "lean_declaration": "toCanonicalAtlas"
     },
     {
+      "id": "MERGE-RAW-PRESENTATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Action.hs",
+      "haskell_declaration": "mergePresentation",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "rawPresentation"
+    },
+    {
+      "id": "MERGE-ALLOCATED-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Action.hs",
+      "haskell_declaration": "atlasMerge",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "allocatedAction"
+    },
+    {
       "id": "MERGE-RAW-ATLAS-CONSTRUCTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Action.hs",
       "haskell_declaration": "atlasMerge",
@@ -4601,18 +4720,137 @@
       "lean_declaration": "rawInterpretationIso"
     },
     {
+      "id": "ATLAS-CONFEDERATION-REINDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
+      "haskell_declaration": "reindexAtlasMergePresentation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Tagged",
+      "lean_declaration": "reindex_observations"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-SELECTED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
+      "haskell_declaration": "atlasMergePresentationComponent",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Tagged",
+      "lean_declaration": "selected"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-TAGGED-FAMILY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
+      "haskell_declaration": "atlasConfederation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Tagged",
+      "lean_declaration": "family"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-TAGGED-MERGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
+      "haskell_declaration": "mergeAtlasConfederations",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Tagged",
+      "lean_declaration": "family_merge"
+    },
+    {
       "id": "ATLAS-CONFEDERATION-FOLD",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
       "haskell_declaration": "foldAtlasMergePresentation",
       "lean_namespace": "Datra.Executable.AtlasConfederation.Presentation",
       "lean_declaration": "fold_fusion"
     },
     {
+      "id": "ATLAS-CONFEDERATION-TAGGED-FOLD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
+      "haskell_declaration": "foldAtlasMergePresentation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Tagged",
+      "lean_declaration": "fold_eq"
+    },
+    {
       "id": "ATLAS-CONFEDERATION-SIZE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
       "haskell_declaration": "atlasMergePresentationSize",
       "lean_namespace": "Datra.Executable.AtlasConfederation.Presentation",
       "lean_declaration": "size_eq_card"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-TAGGED-SIZE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
+      "haskell_declaration": "atlasMergePresentationSize",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Tagged",
+      "lean_declaration": "size_eq_card"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-COMPONENT-PRIMITIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Component.hs",
+      "haskell_declaration": "atlasConfederationComponentHom",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.ComponentPath",
+      "lean_declaration": "primitive_owners"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-COMPONENT-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Component.hs",
+      "haskell_declaration": "identityAtlasConfederationComponentHom",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.ComponentPath",
+      "lean_declaration": "identity"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-COMPONENT-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Component.hs",
+      "haskell_declaration": "composeAtlasConfederationComponentHoms",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.ComponentPath",
+      "lean_declaration": "compose"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-COMPONENT-INTERPRET",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Component.hs",
+      "haskell_declaration": "composeAtlasConfederationComponentHoms",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.ComponentPath",
+      "lean_declaration": "compose_retains"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-COMPONENT-FOLD",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Component.hs",
+      "haskell_declaration": "foldAtlasConfederationComponentHom",
+      "lean_namespace": "Datra.Executable.AtlasConfederation",
+      "lean_declaration": "foldComponent"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-COMPONENT-STABLE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Component.hs",
+      "haskell_declaration": "atlasConfederationComponentHomStable",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.ComponentPath",
+      "lean_declaration": "stable"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-SELECTED-PATHS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Hom.hs",
+      "haskell_declaration": "atlasConfederationHom",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.NativeHom",
+      "lean_declaration": "toHom"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-HOM-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Hom.hs",
+      "haskell_declaration": "identityAtlasConfederationHom",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.NativeHom",
+      "lean_declaration": "toHom_identity"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-HOM-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Hom.hs",
+      "haskell_declaration": "composeAtlasConfederationHoms",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.NativeHom",
+      "lean_declaration": "normalized_owners"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-SELECTED-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Hom.hs",
+      "haskell_declaration": "mapAtlasConfederationComponent",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.NativeHom",
+      "lean_declaration": "toHom_comp"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-SELECTED-INTERPRETATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Hom.hs",
+      "haskell_declaration": "mapAtlasConfederationComponent",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.NativeHom",
+      "lean_declaration": "runPath_project"
     },
     {
       "id": "ATLAS-CONFEDERATION-RESULT",
@@ -10047,6 +10285,13 @@
       "lean_declaration": "indexedOrderedConstruction"
     },
     {
+      "id": "CHARTER-MAP-OWNED-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Preimage.hs",
+      "haskell_declaration": "chartOwnedObjectPreimage",
+      "lean_namespace": "Datra.Executable.Charter.NativeMap",
+      "lean_declaration": "chartedPreimage_raw"
+    },
+    {
       "id": "CHARTER-MAP-ORDERED-CONSTRUCTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/Charter/Map/Ordered.hs",
       "haskell_declaration": "chartOrdered",
@@ -12696,20 +12941,130 @@
       "refinement_aliases": []
     },
     {
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
-      "module": "AtlasConfederation.Internal",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
+      "module": "AtlasConfederation.Presentation",
+      "lean_target": "Datra.Executable.AtlasConfederation.Tagged",
+      "coverage": "aligned",
       "types": [
         "AtlasMergePresentation",
-        "PresentedAtlas",
+        "TagBijection",
         "AtlasConfederationComponent",
         "AtlasConfederation",
         "EmptyAtlasConfederationScope",
-        "AtlasConfederationObject",
-        "AtlasConfederationWitness",
-        "AtlasConfederationComponentHom",
-        "AtlasConfederationHom",
         "SingletonAtlasConfederationScope",
         "MergedAtlasConfederationScope"
+      ],
+      "measures": [
+        "presentationNodes"
+      ],
+      "refinements": [
+        "reindexAtlasMergePresentation",
+        "presentationNodes",
+        "foldAtlasMergePresentation",
+        "withAtlasConfederationComponent",
+        "atlasMergePresentationComponent",
+        "emptyAtlasConfederation",
+        "atlasConfederation",
+        "atlasConfederationComponent",
+        "singletonAtlasConfederation",
+        "mergeAtlasConfederations"
+      ],
+      "reflected": [
+        "mergeAtlasPresentations",
+        "sameTag",
+        "atlasMergeAtom",
+        "reindexAtlasMergePresentation",
+        "foldAtlasMergePresentation",
+        "atomSize",
+        "sumSizes",
+        "atlasMergePresentationSize",
+        "atlasConfederationComponentWitness",
+        "atlasMergePresentationComponent",
+        "atlasConfederationIndexDominion",
+        "atlasConfederationComponent",
+        "atlasConfederationPresentation"
+      ],
+      "opaque_reflected": [
+        "emptyDominion",
+        "unitDominion",
+        "atlasWitness",
+        "sumDominions"
+      ],
+      "embeddings": [
+        "Natural as int"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Component.hs",
+      "module": "AtlasConfederation.Component",
+      "lean_target": "Datra.Executable.AtlasConfederation.ComponentPath",
+      "coverage": "partial",
+      "reflected": [
+        "atlasConfederationComponentHom",
+        "composeAtlasConfederationComponentHoms",
+        "foldAtlasConfederationComponentHom"
+      ],
+      "types": [
+        "AtlasConfederationComponentHom"
+      ],
+      "measures": [
+        "atlasConfederationComponentSource",
+        "atlasConfederationComponentTarget",
+        "componentPrimitives",
+        "isComponentIdentity"
+      ],
+      "predicates": [
+        "StableComponentOwners"
+      ],
+      "refinements": [
+        "atlasConfederationComponentHom",
+        "identityAtlasConfederationComponentHom",
+        "composeAtlasConfederationComponentHoms",
+        "foldAtlasConfederationComponentHom"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Hom.hs",
+      "module": "AtlasConfederation.Hom",
+      "lean_target": "Datra.Executable.AtlasConfederation.NativeHom",
+      "coverage": "partial",
+      "reflected": [
+        "atlasConfederationWitness",
+        "atlasConfederationOwner",
+        "atlasConfederationWitnessComponent",
+        "targetAtlasConfederationWitness",
+        "mapAtlasConfederationIndex"
+      ],
+      "types": [
+        "AtlasConfederationObject",
+        "AtlasConfederationWitness",
+        "AtlasConfederationOwner",
+        "AtlasConfederationAction",
+        "FamilyIdentity",
+        "AtlasConfederationHom"
+      ],
+      "measures": [
+        "confederationSource",
+        "confederationTarget",
+        "confederationCompatible"
+      ],
+      "predicates": [
+        "SelectedPath",
+        "FamilyOwnedBy"
+      ],
+      "refinements": [
+        "atlasConfederationHom",
+        "identityAtlasConfederationHom",
+        "composeAtlasConfederationHoms",
+        "targetAtlasConfederationWitness",
+        "mapAtlasConfederationComponent"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "module": "AtlasConfederation.Internal",
+      "types": [
+        "PresentedAtlas"
       ],
       "reflected": [],
       "refinements": [],
@@ -14214,6 +14569,10 @@
       "predicates": [],
       "refinement_aliases": [
         "MergeDatumIn"
+      ],
+      "opaque_reflected": [
+        "rank",
+        "unrank"
       ]
     },
     {
@@ -14273,7 +14632,7 @@
         "mergeCellContainsDisjoint"
       ],
       "lean_target": "Datra.Executable.AtlasMerge",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
@@ -14370,7 +14729,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs",
       "module": "AtlasMerge.Page",
       "lean_target": "Datra.Executable.AtlasMerge.nativePageChain",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "mergePagePosition",
         "mergePageContains",
@@ -14866,7 +15225,7 @@
       "module": "AtlasMerge.Action",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Action.hs",
       "lean_target": "Datra.Executable.AtlasMerge",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [],
       "reflected": [],
       "refinements": [
@@ -14879,6 +15238,7 @@
         "mergeActionComposition",
         "mergeActionCoherence",
         "mergeActionDisjoint",
+        "mergePresentation",
         "atlasMerge",
         "build"
       ],
@@ -14897,7 +15257,9 @@
         "atlasActionDomain",
         "atlasActionMembership",
         "atlasActionDataAt",
-        "atlasActionMap"
+        "atlasActionMap",
+        "atlasPresentationAction",
+        "atlasPresentationPagination"
       ]
     },
     {
@@ -17775,6 +18137,7 @@
       ],
       "refinements": [
         "chartObjectPreimage",
+        "chartOwnedObjectPreimage",
         "chartObjectPreimageNothing",
         "chartObjectPreimageJust",
         "chartObjectLeftInverse"

@@ -24,6 +24,90 @@ proofGuard value = value
 
 
 class BatchedGuardTests(unittest.TestCase):
+    def test_confederation_hom_checks_the_two_selections_independently(self):
+        cases = guards.CONFEDERATION_HOM_GUARDS
+        source = guards.CONFEDERATION_HOM_PUBLIC_SOURCE
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 18))
+        self.assertIn("observedFamily = atlasConfederationHom", baseline.source)
+        self.assertIn("observedPath = mapAtlasConfederationComponent", baseline.source)
+        self.assertEqual(len(batch.spans), 17)
+        for name, weakened, retained in (("callback source", "s tag", "t (tags tag)"),
+                                          ("mapped callback target", "t (tags tag)", "s tag")):
+            body = cases["confederation hom checks " + name]
+            self.assertNotIn("atlasConfederationComponent " + weakened, body)
+            self.assertIn("atlasConfederationComponent " + retained, body)
+            self.assertIn("proofGuard = atlasConfederationHom", body)
+        middle = cases["confederation hom requires common middle family"]
+        self.assertIn("confederationCompatible f && confederationCompatible g", middle)
+        self.assertNotIn("confederationTarget f == confederationSource g", middle)
+
+    def test_component_guards_reject_wrong_joins_before_identity_removal(self):
+        source = guards.CONFEDERATION_COMPONENT_PUBLIC_SOURCE
+        cases = guards.CONFEDERATION_COMPONENT_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 18))
+        self.assertIn("observedComposition = composeAtlasConfederationComponentHoms", baseline.source)
+        self.assertIn("observedFold = foldAtlasConfederationComponentHom", baseline.source)
+        self.assertEqual(len(batch.spans), 18)
+        for side in ("left", "right"):
+            body = cases[f"confederation component requires the middle before removing a {side} identity"]
+            self.assertIn("middle:{AtlasConfederationComponent | True}", body)
+            self.assertIn("composeAtlasConfederationComponentHoms", body)
+            self.assertIn("identityAtlasConfederationComponentHom middle", body)
+        for kind in ("identity", "primitive", "composition"):
+            for field in ("source", "target", "count"):
+                body = cases[f"confederation component retains {kind} {field}"]
+                self.assertEqual(body.count("/="), 1)
+
+    def test_type_guards_skip_only_plugin_activation(self):
+        source = '#include "../LiquidPlugin.h"\n#ifdef DATRA_LIQUID\n#include "Other.h"\n#endif\nimport Atlas\n'
+        self.assertEqual(guards.type_guard_source(source, "proofGuard = coerce"),
+                         '\n#ifdef DATRA_LIQUID\n#include "Other.h"\n#endif\nimport Data.Coerce (coerce)\nimport Atlas\n')
+        self.assertNotIn("LiquidPlugin.h", guards.type_guard_source(guards.CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, ""))
+
+    def test_confederation_guard_checks_each_inverse_and_branch(self):
+        source = guards.CONFEDERATION_PRESENTATION_PUBLIC_SOURCE
+        cases = guards.CONFEDERATION_PRESENTATION_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertIn('#include "LiquidPlugin.h"', baseline.source)
+        self.assertIn("observedBuild = atlasConfederation", baseline.source)
+        self.assertEqual(len(batch.spans), 16)
+        duplicate = cases["confederation tree cannot duplicate a leaf under two tags"]
+        omitted = cases["confederation tree cannot omit a leaf during reindexing"]
+        self.assertNotIn("toIndex (toPath i) == i", duplicate)
+        self.assertIn("toPath (toIndex p) == p", duplicate)
+        self.assertIn("toIndex (toPath i) == i", omitted)
+        self.assertNotIn("toPath (toIndex p) == p", omitted)
+        for side in ("left", "right"):
+            body = cases[f"confederation tree retains the {side} member"]
+            self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
+            self.assertIn(f"({side.title()} tag)", body)
+
+    def test_merge_allocation_guards_vary_one_observation_at_a_time(self):
+        source = guards.MERGE_ACTION_PUBLIC_SOURCE
+        cases = list(guards.MERGE_ACTION_GUARDS.items())
+        baseline, batch = guards.guard_checks(source, guard_batches(source, cases, 16))
+        self.assertIn("observedMerge = atlasMerge", baseline.source)
+        observations = [body for _, body in cases if "proofGuard = atlasMerge" in body]
+        self.assertEqual(len(set(observations)), 5)
+        for body in observations:
+            self.assertEqual(body.count(" /= "), 1)
+            self.assertEqual(body.count(" == "), 4)
+            self.assertIn(body.replace(" /= ", " == ").replace("proofGuard", "observedMerge").strip(), source)
+        self.assertEqual(len(batch.spans), len(cases))
+
+    def test_charted_owning_lookup_checks_each_owner_and_raw_result(self):
+        source = guards.CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE
+        cases = list(guards.CHARTER_OBJECT_PREIMAGE_PUBLIC_GUARDS.items())
+        baseline, batch = guards.guard_checks(source, guard_batches(source, cases, 16))
+        self.assertIn("observedOwning = chartOwnedObjectPreimage", baseline.source)
+        self.assertIn("ownedTransposalElementOwner candidate /= atlasOwner (chartAtlas source)", batch.source)
+        self.assertIn("ownedTransposalPreimageRaw result /= chartObjectPreimage", batch.source)
+        weakened = guards.CHARTER_OBJECT_PREIMAGE_PUBLIC_GUARDS[
+            "charted object preimage owning lookup requires the charted target owner"]
+        self.assertNotIn("ownedTransposalElementOwner element", weakened)
+        self.assertIn("ownedTransposalElementOwner candidate == atlasOwner (chartAtlas source)", weakened)
+        self.assertIn("ownedTransposalPreimageRaw result == chartObjectPreimage", weakened)
+
     def test_covered_consumer_checks_each_matching_condition_separately(self):
         source = guards.COVERED_CONSUMER_PUBLIC_SOURCE
         cases = guards.COVERED_CONSUMER_PUBLIC_GUARDS
@@ -577,6 +661,46 @@ class FocusedGuardCacheTests(unittest.TestCase):
         self.assertIn("2 compiler calls", self.check(batch_size=1))
         with patch.object(guards, "ORDINAL_PUBLIC_SOURCE", guards.ORDINAL_PUBLIC_SOURCE + "\n"):
             self.assertIn("2 compiler calls", self.check(dry_run=True))
+
+    def test_isolated_type_guard_reuse_needs_exact_diagnostic_and_interface(self):
+        source = 'module ExamplePublicGuard where\n#include "LiquidPlugin.h"\nimport Facade\n'
+
+        def check(**kwargs):
+            self.calls.clear()
+            output = io.StringIO()
+            with patch.object(guards, "CONFEDERATION_PRESENTATION_PUBLIC_SOURCE", source), \
+                    contextlib.redirect_stdout(output):
+                guards.run(pattern="^confederation tree cannot give one", interface_dir=self.cache, **kwargs)
+            return output.getvalue()
+
+        def compiler(command, **kwargs):
+            if command == ["z3", "-version"]:
+                return self.compiler(command, **kwargs)
+            target = Path(command[-1])
+            body = target.read_text()
+            self.calls.append(body)
+            line = body.split("proofGuard =")[0].count("\n") + 1
+            if self.failure == "outside":
+                line = 1
+            expected = "Void" if self.failure == "wrong" else "Bool"
+            return subprocess.CompletedProcess(command, 1, f"{target}:{line}:1: error: Couldn't match type {expected}", "")
+
+        with patch.object(subprocess, "run", side_effect=compiler):
+            self.assertIn("1 compiler call", check())
+            self.assertNotIn("LiquidPlugin.h", self.calls[0])
+            self.assertIn("0 compiler calls", check())
+            self.assertFalse(self.calls)
+            for self.failure in ("outside", "wrong"):
+                with self.assertRaisesRegex(SystemExit, "Type guard did not produce"):
+                    check(fresh=True)
+                self.assertIn("1 compiler call", check(dry_run=True))
+            self.failure = None
+            check()
+            (self.cache / "Leaf.hi").write_bytes(b"changed")
+            self.assertIn("1 compiler call", check(dry_run=True))
+        a = guards.GuardCheck(source, [("name", 1, 1)], False, ("Bool",))
+        b = guards.GuardCheck(source, a.spans, False, ("Void",))
+        self.assertNotEqual(a.stamp(self.cache, "context"), b.stamp(self.cache, "context"))
 
     def test_only_current_transitive_certificates_allow_reuse(self):
         self.check()

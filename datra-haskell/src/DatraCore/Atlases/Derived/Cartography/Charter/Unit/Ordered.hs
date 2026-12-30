@@ -118,6 +118,9 @@ chartUnitPreservesOrder value owner left right =
     (mapTransposalMorphismElement (chartUnitAction value owner) left)
     (mapTransposalMorphismElement (chartUnitAction value owner) right)
 
+{-@ qualif OwningCandidate(v:OwnedTransposalElement a s d, owner:Atlas aa ss dd oo ff) {
+      ownedTransposalElementOwner v == atlasOwner owner } @-}
+
 -- ALIGN: CHARTER-UNIT-ORDERED-ACTION.
 {-@ opaque-reflect chartUnitOrderedAction @-}
 {-@ chartUnitOrderedAction :: value:AtlasMap (AtlasObject a s d)
@@ -130,12 +133,13 @@ chartUnitOrderedAction :: AtlasMap (AtlasObject a s d) -> Atlas a s d o f
   -> OrderedMorphismAction IdentityAtlasObjectMap
        a (ConstructedAtlasScope ChartedDatum a s d) s s d (ChartedDatum a s d) o f o f
 chartUnitOrderedAction value owner =
-  orderedMorphismAction (chartUnitAction value owner) (chartUnitObjectPreimage owner)
+  let charted = chartAtlas owner
+  in orderedMorphismAction (chartUnitAction value owner) (chartUnitObjectPreimage owner)
     (\source -> ownedTransposalElementValidAt owner source `seq`
       chartUnitObjectMap value owner (ownedTransposalElementRaw source) `seq`
-      relabelOwnedTransposalElement owner (chartAtlas owner) source)
+      relabelOwnedTransposalElement owner charted source)
     (\target -> chartUnitObjectPreimage owner (ownedTransposalElementRaw target) `seq`
-      Just (relabelOwnedTransposalElement (chartAtlas owner) owner target))
+      Just (relabelOwnedTransposalElement charted owner target))
     (\source -> ownedTransposalElementValidAt owner source `seq`
       chartUnitObjectLeftInverse value owner (ownedTransposalElementRaw source))
     (chartUnitPreservesOrder value owner)

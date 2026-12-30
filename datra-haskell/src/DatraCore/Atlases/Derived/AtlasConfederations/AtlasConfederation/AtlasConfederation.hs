@@ -1,6 +1,15 @@
--- | Countably tagged Atlas confederations and their stable component maps.
+{-# LANGUAGE CPP #-}
+#include "../../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+
+-- | Finitely presented Atlas confederations and their stable component maps.
 module AtlasConfederation
-  ( AtlasMergePresentation (..)
+  ( AtlasMergePresentation (EmptyAtlasMergePresentation)
+  , atlasMergeAtom
+  , mergeAtlasPresentations
+  , atlasMergePresentationComponent
+  , reindexAtlasMergePresentation
   , atlasMergePresentationSize
   , withAtlasMergePresentationAtlas
   , AtlasConfederationComponent
@@ -19,10 +28,15 @@ module AtlasConfederation
   , AtlasConfederationObjectIndex
   , AtlasConfederationWitness
   , atlasConfederationWitness
+  , AtlasConfederationOwner
+  , atlasConfederationOwner
+  , atlasConfederationWitnessComponent
   , AtlasConfederationComponentHom
   , atlasConfederationComponentHom
   , identityAtlasConfederationComponentHom
   , composeAtlasConfederationComponentHoms
+  , atlasConfederationComponentSource
+  , atlasConfederationComponentTarget
   , foldAtlasConfederationComponentHom
   , atlasConfederationComponentHomStable
   , AtlasConfederationHom
@@ -42,4 +56,7 @@ module AtlasConfederation
   , mergeAtlasConfederationHoms
   ) where
 
+import AtlasConfederation.Component
+import AtlasConfederation.Hom
 import AtlasConfederation.Internal
+import AtlasConfederation.Presentation

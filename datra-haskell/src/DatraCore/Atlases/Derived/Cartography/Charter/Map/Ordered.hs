@@ -25,7 +25,6 @@ import AtlasTransposal.Element
   ( transposalElementsEqual, TransposalElementData, transposalElementValid, transposalWitnessElementValid )
 import AtlasTransposal.Element.Reindex (relabelOwnedTransposalElement)
 import AtlasTransposal.Objects.Index (mapOwnedAtlasObjectTransposal)
-import AtlasTransposal.Objects.Preimage (atlasObjectOwnedPreimage)
 import AtlasTransversal
   ( AtlasTransversal, atlasTransversalTransposal, atlasTransversalHom, atlasTransversalHomOwned )
 import OrderedAtlasTransposal.Index
@@ -36,7 +35,7 @@ import OrderedAtlasTransposal.Index
 import Charter.Map.Order
   ( chartHom, mapAtlasObjectHom, chartHomObjectRelabel, chartHomPreservesOrder
   , chartAtlas, ChartedDatum, ConstructedAtlasScope )
-import Charter.Map.Preimage (chartObjectPreimage, chartObjectLeftInverse)
+import Charter.Map.Preimage (chartObjectPreimage, chartOwnedObjectPreimage, chartObjectLeftInverse)
 import PageElements.Structure (PageElement)
 
 -- ALIGN: CHARTER-MAP-ORDERED-CONSTRUCTION.
@@ -79,6 +78,7 @@ chartOrdered sourceAtlas targetAtlas arrow backward leftInverse =
      materializeAtlasObjectHom witness (atlasTransversalHom arrow) `seq`
      atlasTransposalTargetWitness witness native `seq`
      symbolicHomTargetMatches (atlasWitness sourceChart) hom `seq`
+     materializeAtlasObjectHom (atlasWitness sourceChart) hom `seq`
      orderedAtlasObjectTransposal sourceChart targetChart hom
        (chartObjectPreimage sourceAtlas native targetAtlas)
        (\source ->
@@ -89,12 +89,7 @@ chartOrdered sourceAtlas targetAtlas arrow backward leftInverse =
             chartHomObjectRelabel sourceAtlas targetAtlas arrow backward leftInverse (ownedTransposalElementRaw source) `seq`
             transposalElementsEqual (ownedTransposalElementRaw charted)
               (mapAtlasObjectHom (atlasWitness sourceChart) hom (ownedTransposalElementRaw source)) `seq` charted)
-       (\target ->
-         let original = relabelOwnedTransposalElement targetChart targetAtlas target
-         in case atlasObjectOwnedPreimage sourceAtlas native targetAtlas original of
-           Nothing -> Nothing
-           Just source -> Just (relabelOwnedTransposalElement sourceAtlas sourceChart
-             source))
+       (chartOwnedObjectPreimage sourceAtlas native targetAtlas)
        (chartHomObjectLeftInverse sourceAtlas targetAtlas arrow backward leftInverse)
        (chartHomPreservesOrder sourceAtlas targetAtlas arrow backward leftInverse)
 

@@ -14,6 +14,10 @@ import qualified Atlas.Morphism.Data as MorphismData
 import AtlasExtent
 import AtlasConfederation
 import AtlasFederation
+import qualified EllipsisNatural
+import NaturalRange (upwards)
+import qualified ValuedNaturalRange as Valued
+import qualified RangeFederation as RangeFamily
 import AtlasHorizontalSum
 import EmptyAtlas
 import AtlasCoveredPageElement
@@ -138,6 +142,7 @@ testTree =
         , testCase "concatenation owning transposal" testConcatOwningTransposal
         , testCase "atlas confederation" testAtlasConfederation
         , testCase "atlas federation" testAtlasFederation
+        , testCase "atlas federation range tags and stored operand" testRangeAtlasOperand
         , testCase "atlas map" testAtlasMap
         , testCase "total atlas map accepted final region" testTotalAtlasMap
         , testCase "navigation and expedition" testNavigationAndExpedition
@@ -2665,6 +2670,14 @@ testAtlasConfederation =
                       leftWitness composedHom ()) `seq` pure ()
                   assert "Atlas-confederation component maps compose"
                     (componentCount == 2)
+                  let step = mapAtlasConfederationComponent leftWitness primitiveHom ()
+                      same = mapAtlasConfederationComponent leftWitness identityHom ()
+                  assert "either identity preserves a wrapped primitive"
+                    ( all ((== 1) . componentPrimitiveCount)
+                        [ composeAtlasConfederationComponentHoms step same
+                        , composeAtlasConfederationComponentHoms same step
+                        ]
+                    )
                   let merged = atlasHorizontalSum leftAtom rightAtom
                       lemmaResult = horizontalLemma leftAtom rightAtom
                   do
@@ -2735,7 +2748,7 @@ testAtlasConfederation =
                         && forgetAtlasConfederationTags balanced atlasCardinality == 3
                       )
                     let duplicateCodes = dominion (const 0) (const (Just ())) (const ())
-                    atlasConfederation duplicateCodes (atlasConfederationComponent leftAtom)
+                    atlasConfederation duplicateCodes
                       (atlasConfederationPresentation leftAtom) $ \aliased -> do
                         let codes = atlasConfederationIndexDominion (atlasHorizontalSum aliased rightAtom)
                         assert "checked merge lookup rejects a child decoder's off-image alias"
@@ -2793,8 +2806,7 @@ testAtlasFederation = do
     assert "forgetting empty federation tags produces the empty Atlas"
       (atlasCardinality result == 1)
   emptyAtlas $ \valueAtlas ->
-    let component = atlasConfederationComponentWitness (atlasWitness valueAtlas)
-        atom = AtlasMergeAtom (atlasWitness valueAtlas)
+    let atom = atlasMergeAtom (atlasWitness valueAtlas)
         correspondingPosition = finiteOrdinal 0
         twoTagDominion =
           dominion
@@ -2804,10 +2816,38 @@ testAtlasFederation = do
               1 -> Just True
               _ -> Nothing)
             (const ())
-    in atlasConfederation
-        twoTagDominion
-        (const component)
-        (AtlasMergeNode atom atom) $ \confederation -> do
+        -- Deliberately reverse the coding order relative to the tree.
+        twoTags right =
+          reindexAtlasMergePresentation
+            (\tag -> if tag then Left () else Right ())
+            (either (const True) (const False))
+            (\tag -> case tag of False -> (); True -> ())
+            (\path -> case path of Left () -> (); Right () -> ())
+            (mergeAtlasPresentations atom right)
+    in do
+        atlasMerge valueAtlas valueAtlas $ \merged ->
+          atlasConfederation twoTagDominion (twoTags (atlasMergeAtom (atlasWitness merged))) $ \family -> do
+            let component = componentPageCount . atlasConfederationComponent family
+            assert "the selected component follows the supplied tag bijection"
+              (component False == 2 && component True == 1)
+            let singleton = singletonAtlasConfederation valueAtlas
+                include = leftAtlasConfederationInclusion family singleton
+                swap = atlasBraiderHom family singleton
+                witness = atlasConfederationWitness family
+                route = swap Category.. include
+                endpoints tag =
+                  let path = mapAtlasConfederationComponent witness route tag
+                  in (mapAtlasConfederationIndex witness route tag,
+                      componentPageCount (atlasConfederationComponentSource path),
+                      componentPageCount (atlasConfederationComponentTarget path),
+                      componentPrimitiveCount path)
+            assert "braiding after inclusion retains the selected leaf at both ends"
+              (endpoints False == (Right False, 2, 2, 0)
+                && endpoints True == (Right True, 1, 1, 0))
+            assert "retagging preserves the exact presentation and its depth"
+              (atlasMergePresentationSize (atlasConfederationPresentation family) == 2
+                && forgetAtlasConfederationTags family atlasCardinality == 3)
+        atlasConfederation twoTagDominion (twoTags atom) $ \confederation -> do
           let federation =
                 atlasFederation confederation $ \_ _ ->
                   SeparatedCorrespondingPageElements
@@ -2820,6 +2860,34 @@ testAtlasFederation = do
                   (SeparatedCorrespondingPageElements
                     0 correspondingPosition)
             )
+
+componentPageCount :: AtlasConfederationComponent -> Natural
+componentPageCount component = withAtlasConfederationComponent component $ \witness ->
+  withAtlasWitness witness $ \_ owner -> atlasCardinality owner
+
+-- The range is one operand even when it has multiple singleton members.
+testRangeAtlasOperand :: IO ()
+testRangeAtlasOperand =
+  EllipsisNatural.ellipsisNaturalTotal 0 $ \zero ->
+    EllipsisNatural.ellipsisNaturalTotal 1 $ \one -> do
+      case Valued.valuedNaturalRange zero one snapshot of
+        Nothing -> fail "could not construct the inclusive range from zero to one"
+        Just (tags, pages) -> do
+          assert "both tags select their own singleton Atlas"
+            (tags == [Just (0, 2), Just (1, 2), Nothing])
+          assert "the range keeps the two pages of its original Atlas" (pages == 2)
+      case Valued.valuedNaturalRange zero upwards snapshot of
+        Nothing -> fail "could not construct the unbounded range from zero"
+        Just (tags, pages) ->
+          assert "the unbounded operand has a finite presentation without enumerating tags"
+            (tags == [Just (0, 2), Just (1, 2), Just (2, 2)] && pages == 2)
+  where
+    snapshot valueRange =
+      let family = Valued.valuedNaturalRangeFederation valueRange
+          indices = RangeFamily.rangeFederationIndexDominion family
+          inspect tag = (Valued.valuedNaturalValue tag, componentPageCount (RangeFamily.rangeFederationComponent family tag))
+      in (map (fmap inspect . lookupRank indices) [0, 1, 2],
+          RangeFamily.withRangeFederationAtlas family atlasCardinality)
 
 testTotalAtlasMap :: IO ()
 testTotalAtlasMap =

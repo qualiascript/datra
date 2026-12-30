@@ -32,18 +32,15 @@ module IntegerRange
 
 import AtlasConfederation
   ( AtlasConfederationComponent
-  , AtlasMergePresentation (AtlasMergeAtom)
-  , atlasConfederation
   , atlasConfederationComponentWitness
   )
 import Atlas qualified
+import RangeFederation (RangeFederation, rangeFederation)
 import AtlasFederation
-  ( AtlasFederation
-  , AtlasFederationSeparation
+  ( AtlasFederationSeparation
       ( DifferentPageOrderTypes
       , SeparatedCorrespondingPageElements
       )
-  , atlasFederation
   )
 import DatraOrdinal (finiteOrdinal)
 import Dominion (Dominion, dominion)
@@ -118,7 +115,7 @@ data IntegerRange rangeScope federationScope = IntegerRange
   { integerRangeInsertion
       :: SuperEllipsisInsertion Ellipsis (IntegerElement rangeScope)
   , integerRangeFederation
-      :: AtlasFederation federationScope (IntegerSubrange rangeScope)
+      :: RangeFederation federationScope (IntegerSubrange rangeScope)
   , integerRangeInterval :: IntegerInterval
   }
 
@@ -260,17 +257,15 @@ integerRangeFederationFor
   -> Integer
   -> IntegerRangeTarget
   -> (forall federationScope.
-       AtlasFederation federationScope (IntegerSubrange rangeScope)
+       RangeFederation federationScope (IntegerSubrange rangeScope)
        -> result)
   -> result
 integerRangeFederationFor insertion start target useFederation =
   withIntegerInsertionAtlasWitness insertion $ \rangeWitness ->
-    atlasConfederation
+    rangeFederation
       (subrangeDominion start target)
       subrangeComponent
-      (AtlasMergeAtom rangeWitness) $ \confederation ->
-        useFederation
-          (atlasFederation confederation subrangesSeparated)
+      rangeWitness subrangesSeparated useFederation
 
 subrangeComponent :: IntegerSubrange scope -> AtlasConfederationComponent
 subrangeComponent EmptySubrange =
