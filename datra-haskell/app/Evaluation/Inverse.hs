@@ -51,7 +51,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
   )
-import Evaluation.Scope.Presentation (canonicalValueTextInScope)
+import Evaluation.Scope.Presentation (presentValueInScope)
 import Numeric.Natural (Natural)
 
 -- | Build a lazy 'FunctionInverseProof' for a source function block.
@@ -114,7 +114,8 @@ prepareDeclarationCanonicalEvidence evaluateStaticInScope evaluateWitness scoped
   combined <- sumValueImages candidates
   valueImage <- case combined of
     Right proved -> Right proved
-    Left (providers, decision) -> requireProvedValueImage providers decision
+    Left (providers, decision) ->
+      requireProvedValueImage (presentValueInScope captured) providers decision
   pure (makeDeclarationCanonicalEvidence occurrence nameEvidence valueImage evaluateWitness)
 
 proveBranch
@@ -149,7 +150,7 @@ proveBranch occurrence captured writtenHead evaluateStaticInScope evaluateTuple 
         Right ValueImageUndecided
       ContextualDeclarationBinding {} ->
         Right ValueImageUndecided
-  image <- requireProvedValueImage providers decision
+  image <- requireProvedValueImage (presentValueInScope captured) providers decision
   pure (BranchImageCandidate (Just writtenHead) image)
   where
     captures = preparedDeclarationCaptures branch
@@ -348,7 +349,8 @@ analyzeExpressionInverter captured slots evaluateStatic resolveBranch expr = go 
       mInner <- go innerExpr
       case mInner of
         Nothing -> Right Nothing
-        Just innerInv -> numericalSlotInverter (canonicalValueTextInScope captured) op innerInv
+        Just innerInv ->
+          liftNumericalFailure (presentValueInScope captured) (numericalSlotInverter op innerInv)
 
     applyNumericConstOp mkOp constExpr innerExpr = do
       constVal <- evaluateStatic constExpr

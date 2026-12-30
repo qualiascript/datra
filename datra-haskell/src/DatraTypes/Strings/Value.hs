@@ -194,14 +194,10 @@ parseNaturalFunctionBody naturalType =
           FunctionInverseEvidence
             { inverseInsertionId = PrimitiveInsertionId (PrimitiveFunctionInsertionKey ParseNaturalBody)
             , inverseCodomain = naturalType
-            , inverseRecoverInput = \value -> case interpretedSemanticResult value of
-                CanonicalInteger number
+            , inverseRecoverInput = \value -> case interpretedInteger value of
+                Just number
                   | number >= 0 ->
                       Right (DecisionProved (nonEmptyStringValue (encodeNatural (fromInteger number))))
-                CanonicalExplicit level ordinalValue
-                  | isNaturalFormulationLevel level
-                  , Just number <- naturalAtOrdinal ordinalValue ->
-                      Right (DecisionProved (nonEmptyStringValue (encodeNatural number)))
                 _ -> Right DecisionRefuted
             , inverseApplyInput = parseArgument
             })

@@ -34,10 +34,8 @@ module Evaluation.Value.Semantics
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
   , ValueSemantics (..)
-  , CanonicalResult (..)
-  , canonicalResult
-  , canonicalResultsProveEqual
-  , decideCanonicalEquality
+  , semanticsProveEqual
+  , decideSemanticEquality
   ) where
 
 import DatraTypes.ExpressionBlock (ExpressionBlock)
@@ -181,10 +179,9 @@ functionBodyClosedBlock body = case body of
 functionBodyHasEqualityEvidence :: FunctionBodyIdentity -> Bool
 functionBodyHasEqualityEvidence = (/= OpaqueBody)
 
--- | Semantic provenance retained after existential Atlas witnesses have been
--- erased. Evaluation modules inspect this structure and derive its canonical
--- result directly; preferred presentations belong to @val@ and are not stored
--- on ordinary evaluated values.
+-- | Source-independent semantic identity retained after existential Atlas
+-- witnesses have been erased. Used directly by equality and specification;
+-- source presentation is carried separately by 'Evaluation.Presentation'.
 data ValueSemantics
   = NeverSemantics
   | NothingSemantics
@@ -241,183 +238,48 @@ data ValueSemantics
   | MapSemantics AtlasPageCount [ValueSemantics]
   | ArgumentativeMapSemantics Bool [ValueSemantics]
   | SpecificationSemantics ValueSemantics ValueSemantics
-
--- | A normalized, source-independent representation of an evaluated value.
-data CanonicalResult
-  = CanonicalNever
-  | CanonicalNothing
-  | CanonicalJust CanonicalResult
-  | CanonicalBoolean DatraBoolean
-  | CanonicalPrimitiveType PrimitiveType
-  | CanonicalFunction
-      CanonicalResult
-      CanonicalResult
-      (Either Expression FunctionBodyIdentity)
-      (Maybe [(Either NonEmptyStringLang Expression, [DeclarationModifier], CanonicalResult)])
-  | CanonicalFunctionBody PrimitiveFunctionBodyKind
-  | CanonicalExpressionBlock
-      ExpressionBlock
-      (Maybe [(Either NonEmptyStringLang Expression, [DeclarationModifier], CanonicalResult)])
-  | CanonicalUnresolvedExpressionBlock
-  | CanonicalExpressionBlockType
-  | CanonicalDeclarationExpression (DependentDeclaration Expression)
-  | CanonicalDeclarationExpressionType
-  | CanonicalNativeDependentDeclarationBranch
-      NativeDeclarationHook
-      [Either NonEmptyDatraString Natural]
-      [(Maybe NonEmptyStringLang, CanonicalResult, CanonicalResult)]
-  | CanonicalExplicit FormulationLevel Ordinal
-  | CanonicalInteger Integer
-  | CanonicalFormulation FormulationLevel
-  | CanonicalRange Range.SuperEllipsisRangeDescription
-  | CanonicalNaturalRange Natural NaturalRange.NaturalRangeTarget
-  | CanonicalValuedNaturalRange Natural NaturalRange.NaturalRangeTarget
-  | CanonicalNaturalType
-  | CanonicalIntegerRange Integer IntegerRange.IntegerRangeTarget
-  | CanonicalValuedIntegerRange Integer IntegerRange.IntegerRangeTarget
-  | CanonicalIntegerLimit IntegerLimit
-  | CanonicalIntegerType
-  | CanonicalEither CanonicalResult CanonicalResult
-  | CanonicalSkip CanonicalResult
-  | CanonicalRangeConcatenation [Range.SuperEllipsisRangeDescription]
-  | CanonicalConcatenation [CanonicalResult]
-  | CanonicalNonEmptyString NonEmptyDatraString
-  | CanonicalStringFederation StringLang
-  | CanonicalStringTemplate [Either NonEmptyDatraString CanonicalResult]
-  | CanonicalIdentifierExpression NonEmptyDatraString
-  | CanonicalIdentifierFederation NonEmptyStringLang
-  | CanonicalList CanonicalResult
-  | CanonicalStream CanonicalResult
-  | CanonicalDependentDeclaration
-      !SlotNameRequirement
-      !CanonicalResult
-      !(Maybe CanonicalResult)
-      !CanonicalResult
-      !(Maybe CanonicalResult)
-      !(Maybe CanonicalResult)
-  | CanonicalCoalization CanonicalResult
-  | CanonicalMap AtlasPageCount [CanonicalResult]
-  | CanonicalArgumentativeMap Bool [CanonicalResult]
-  | CanonicalSpecification CanonicalResult CanonicalResult
   deriving (Eq, Show)
 
 -- | Equality used as evidence must hold through composite values as well.
--- A canonical descriptor for an opaque rule carries no equality proof.
-canonicalResultsProveEqual :: CanonicalResult -> CanonicalResult -> Bool
-canonicalResultsProveEqual left right = canonicalResultComparable left && left == right
+-- An opaque body carries no equality proof.
+semanticsProveEqual :: ValueSemantics -> ValueSemantics -> Bool
+semanticsProveEqual left right = semanticsComparable left && left == right
 
-decideCanonicalEquality :: CanonicalResult -> CanonicalResult -> Decision ()
-decideCanonicalEquality left right
-  | not (canonicalResultComparable left && canonicalResultComparable right) = DecisionUndecidable
+decideSemanticEquality :: ValueSemantics -> ValueSemantics -> Decision ()
+decideSemanticEquality left right
+  | not (semanticsComparable left && semanticsComparable right) = DecisionUndecidable
   | left == right = DecisionProved ()
   | otherwise = DecisionRefuted
 
-canonicalResultComparable :: CanonicalResult -> Bool
-canonicalResultComparable value = case value of
-  CanonicalJust present -> comparable present
-  CanonicalFunction domain codomain identity inputs ->
+semanticsComparable :: ValueSemantics -> Bool
+semanticsComparable value = case value of
+  JustSemantics present -> comparable present
+  FunctionSemantics domain codomain identity inputs ->
     comparable domain
       && comparable codomain
       && either (const True) functionBodyHasEqualityEvidence identity
       && maybe False (all (\(_, _, payload) -> comparable payload)) inputs
-  CanonicalFunctionBody _ -> True
-  CanonicalExpressionBlock _ inputs -> maybe False (all (\(_, _, payload) -> comparable payload)) inputs
-  CanonicalUnresolvedExpressionBlock -> False
-  CanonicalNativeDependentDeclarationBranch _ _ captures ->
+  FunctionBodySemantics _ -> True
+  ExpressionBlockSemantics _ inputs -> maybe False (all (\(_, _, payload) -> comparable payload)) inputs
+  UnresolvedExpressionBlockSemantics -> False
+  NativeDependentDeclarationBranchSemantics _ _ captures ->
     all (\(_, schema, bound) -> comparable schema && comparable bound) captures
-  CanonicalEither left right -> comparable left && comparable right
-  CanonicalSkip payload -> comparable payload
-  CanonicalConcatenation members -> all comparable members
-  CanonicalStringTemplate segments -> all (either (const True) comparable) segments
-  CanonicalList element -> comparable element
-  CanonicalStream element -> comparable element
-  CanonicalDependentDeclaration _ headSem headDep bodySem bodyDep assigned ->
+  EitherSemantics left right -> comparable left && comparable right
+  SkipSemantics payload -> comparable payload
+  ConcatenationSemantics members -> all comparable members
+  StringTemplateSemantics segments -> all (either (const True) comparable) segments
+  ListSemantics element -> comparable element
+  StreamSemantics element -> comparable element
+  DependentDeclarationSemantics _ headSem headDep bodySem bodyDep assigned ->
     comparable headSem
       && maybe True comparable headDep
       && comparable bodySem
       && maybe True comparable bodyDep
       && maybe True comparable assigned
-  CanonicalCoalization operand -> comparable operand
-  CanonicalMap _ members -> all comparable members
-  CanonicalArgumentativeMap _ members -> all comparable members
-  CanonicalSpecification source target -> comparable source && comparable target
+  CoalizationSemantics operand -> comparable operand
+  MapSemantics _ members -> all comparable members
+  ArgumentativeMapSemantics _ members -> all comparable members
+  SpecificationSemantics source target -> comparable source && comparable target
   _ -> True
   where
-    comparable = canonicalResultComparable
-
-canonicalResult :: ValueSemantics -> CanonicalResult
-canonicalResult semantics =
-  case semantics of
-    NeverSemantics -> CanonicalNever
-    NothingSemantics -> CanonicalNothing
-    JustSemantics underlying ->
-      CanonicalJust (recur underlying)
-    BooleanSemantics flag -> CanonicalBoolean flag
-    PrimitiveTypeSemantics kind -> CanonicalPrimitiveType kind
-    FunctionSemantics input output body inputs ->
-      CanonicalFunction
-        (recur input)
-        (recur output)
-        body
-        (map (\(name, modifiers, payload) -> (name, modifiers, recur payload)) <$> inputs)
-    FunctionBodySemantics source -> CanonicalFunctionBody source
-    ExpressionBlockSemantics block inputs ->
-      CanonicalExpressionBlock block
-        (map (\(name, modifiers, payload) -> (name, modifiers, recur payload)) <$> inputs)
-    UnresolvedExpressionBlockSemantics -> CanonicalUnresolvedExpressionBlock
-    ExpressionBlockTypeSemantics -> CanonicalExpressionBlockType
-    DeclarationExpressionSemantics declaration -> CanonicalDeclarationExpression declaration
-    DeclarationExpressionTypeSemantics -> CanonicalDeclarationExpressionType
-    NativeDependentDeclarationBranchSemantics hook template captures ->
-      CanonicalNativeDependentDeclarationBranch hook template
-        [ (name, recur schema, recur bound)
-        | (name, schema, bound) <- captures
-        ]
-    ExplicitSemantics level value -> CanonicalExplicit level value
-    IntegerSemantics value -> CanonicalInteger value
-    IntegerLimitSemantics value -> CanonicalIntegerLimit value
-    FormulationSemantics level -> CanonicalFormulation level
-    RangeSemantics description -> CanonicalRange description
-    NaturalRangeSemantics start target -> CanonicalNaturalRange start target
-    ValuedNaturalRangeSemantics start target ->
-      CanonicalValuedNaturalRange start target
-    NaturalTypeSemantics -> CanonicalNaturalType
-    IntegerRangeSemantics start target -> CanonicalIntegerRange start target
-    ValuedIntegerRangeSemantics start target ->
-      CanonicalValuedIntegerRange start target
-    IntegerTypeSemantics -> CanonicalIntegerType
-    EitherSemantics left right ->
-      CanonicalEither (recur left) (recur right)
-    SkipSemantics payload -> CanonicalSkip (recur payload)
-    RangeConcatenationSemantics descriptions ->
-      CanonicalRangeConcatenation descriptions
-    ConcatenationSemantics members ->
-      CanonicalConcatenation (map recur members)
-    NonEmptyStringSemantics text -> CanonicalNonEmptyString text
-    StringFederationSemantics lang -> CanonicalStringFederation lang
-    StringTemplateSemantics segments ->
-      CanonicalStringTemplate (map (fmap recur) segments)
-    IdentifierExpressionSemantics identifier ->
-      CanonicalIdentifierExpression identifier
-    IdentifierFederationSemantics lang ->
-      CanonicalIdentifierFederation lang
-    ListSemantics element -> CanonicalList (recur element)
-    StreamSemantics element -> CanonicalStream (recur element)
-    DependentDeclarationSemantics requirement headSem headDep bodySem bodyDep assigned ->
-      CanonicalDependentDeclaration
-        requirement
-        (recur headSem)
-        (recur <$> headDep)
-        (recur bodySem)
-        (recur <$> bodyDep)
-        (recur <$> assigned)
-    CoalizationSemantics operand ->
-      CanonicalCoalization (recur operand)
-    MapSemantics cardinality components ->
-      CanonicalMap cardinality (map recur components)
-    ArgumentativeMapSemantics totalPages members ->
-      CanonicalArgumentativeMap totalPages (map recur members)
-    SpecificationSemantics source target ->
-      CanonicalSpecification (recur source) (recur target)
-  where
-    recur = canonicalResult
+    comparable = semanticsComparable

@@ -24,10 +24,9 @@ import Data.Map.Strict qualified as Map
 import Data.Maybe (isNothing, mapMaybe)
 import DatraLanguage.AST
   ( BranchIndex, DeclarationBranchReference
-  , Expression (..), SimpleIdentifierString (..), StringTemplateInterpolation
+  , Expression (..), StringTemplateInterpolation
   , attachedFunctionSignature
   )
-import DatraTypes.Strings qualified as Strings
 import DatraLanguage.Scoping (declarationCaptureHeads)
 import DatraLanguage.DependentDeclaration
   ( ShadowingProtection (..)
@@ -450,8 +449,6 @@ attachCanonicalWitness scoped admitted witness payload
       let canonicalWitness = DeclarationCanonicalWitness
             (scopedDeclarationOccurrence scoped)
             witness
-            (SimpleIdentifierString <$>
-              (projectDeclarationSourceName witness >>= Strings.validateNonEmptyDatraString))
       pure (withCanonicalValueWitness canonicalWitness payload)
 
 evaluateDeclarationDefinitionActive

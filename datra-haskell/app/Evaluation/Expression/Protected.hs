@@ -15,7 +15,7 @@ import DatraTypes.Scope (Scope, scopeActivation)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.GenericProtection
   ( genericOperationResultDecision )
-import Evaluation.Scope.Presentation (canonicalValueTextInScope)
+import Evaluation.Scope.Presentation (presentValueInScope)
 import Evaluation.Scope.Protection
   ( runProtected1
   , runProtected1WithContract
@@ -125,12 +125,10 @@ identifierValueMismatch
   -> (InterpretedValue -> Maybe (NonEmptyStringLang, InterpretedValue))
   -> InterpretedValue
   -> InterpretedValue
-  -> Maybe (String, String)
+  -> Maybe (PresentationOutcome, PresentationOutcome)
 identifierValueMismatch scope givenValueFor source target =
   case (givenValueFor source, evaluatedIdentifierNameAndUnderlying target) of
     (Just (givenNames, givenValue), Just (expectedNames, expectedValue))
       | decisionProved (Strings.nonEmptyLangIsSubset givenNames expectedNames) ->
-          case (canonicalValueTextInScope scope expectedValue, canonicalValueTextInScope scope givenValue) of
-            (Right expected, Right given) -> Just (expected, given)
-            _ -> Nothing
+          Just (presentValueInScope scope expectedValue, presentValueInScope scope givenValue)
     _ -> Nothing

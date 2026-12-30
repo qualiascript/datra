@@ -39,6 +39,7 @@ import DatraTypes
   , interpretedDeclarationExpression
   , isBlockCaptureTarget
   , isDeclarationExpressionTarget
+  , presentationValue
   , projectDeclarationBranchText
   , renderValuePresentation
   , selectValuePresentation
@@ -122,7 +123,7 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
           (Right writtenPresentation, Right canonicalPresentation)
     _ -> (Left writtenModifiers, Left canonicalModifiers)
   where
-    selectPresentation = either (const Nothing) Just . selectValuePresentation
+    selectPresentation = presentationValue . selectValuePresentation
     unwindModifierWitnesses [] value = do
       baseDeclaration <- interpretedDeclarationExpression value
       _ <- unmodifiedDeclaration baseDeclaration
@@ -145,7 +146,7 @@ modifierPresentations observed writtenModifiers canonicalModifiers =
       where
         applyStep currentText modifier = do
           branch <- lookup modifier branchesByModifier
-          either (const Nothing) Just (projectDeclarationBranchText branch [currentText])
+          projectDeclarationBranchText branch [currentText]
 
 data PendingCaptureAdmission
   = PendingBlockCaptureAdmission (NonEmpty RewriteDeclarationEffect)

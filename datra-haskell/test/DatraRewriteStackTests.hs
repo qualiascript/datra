@@ -93,6 +93,7 @@ import DatraTypes
   , IntegerLimit (..)
   , InterpretedValue
   , InterpretingError (..)
+  , PresentationOutcome (PresentationUnavailable)
   , NameOverlap (..)
   , SlotBinding (UnnamedSlot)
   , SyntaxCategory (BlockAST)
@@ -1244,7 +1245,7 @@ testTerminalRewriteRejectionEvidence = do
     Left failure -> assertFailure ("unexpected ordinary rewrite failure: " <> show failure)
     Right actual -> assertFailure ("the failed fallback hid the candidate failure: " <> show actual)
   where
-    unavailable (_, Left (TemporaryCanonicalPresentationUnavailable _)) = True
+    unavailable (_, PresentationUnavailable _) = True
     unavailable _ = False
 
 testCaptureTargetObservationReuse :: IO ()

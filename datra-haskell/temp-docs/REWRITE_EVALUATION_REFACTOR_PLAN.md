@@ -2,7 +2,7 @@
 
 This document specifies the current architectural guardrails, open baseline test failures, and remaining PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
-- **[Part 1 (`PR 1C` – `PR 1D`)](#part-1--canonical-isolation-inverse--recursion)**: Full canonical-form isolation from interpreting pipelines, opaque `PresentationOutcome`, and `ValueSemantics`/`CanonicalResult` unification (`PR 1C`); unified three-valued capture-reference analysis, structural `Inverse`, `Set`-backed `Recursion`, and `Evaluation.Concatenation` (`PR 1D`).
+- **[Part 1 (`PR 1D`)](#part-1--inverse-recursion--concatenation)**: Unified three-valued capture-reference analysis, structural `Inverse`, `Set`-backed `Recursion`, and `Evaluation.Concatenation` (`PR 1D`).
 - **[Part 2 (`PR 2A` – `PR 2D`)](#part-2--acyclic-splits-monadic-evalm-identities-lazy-memoization--pipeline)**: Acyclic `Declaration`/`Function`/`Scope` splits, `Set`-backed `ScopeProtection`, collapsed parameter telescope, and monadic `StateT IdentityFork` supply + typed `DeclarationPhase` in `EvalM` (`PR 2A`); per-scope lazy `DeclarationEvaluationMemo` (`PR 2B`); unified opaque parse/rewrite pipeline (`Interpreting/Rewrite.hs`), outer IO/CLI monads, `Evaluation.Slot`, and `DeclarationBranchForm` (`PR 2C`); acyclic decomposition of `Evaluation.Value` into domain submodules (`PR 2D`).
 - **[Part 3 (`PR 3A` – `PR 3F`)](#part-3--access-coalized-maps--stdlib-hooks)**: Unified `@` access with two distinct receiver views (`PR 3A`); square brackets `[…]` for coalized maps, retiring unary `><`, and ordered `a[b]` rewriting (`PR 3B`); coalized capture groups `[…]` in backtick heads (`PR 3C`); mixed value + lazy syntax rules via `if` (`PR 3D`); `fun_body` + coalized `List`/`InhabitedList`/`Stream` definitions (`PR 3E`); remaining `DatraHost` stdlib hooks (`with_body`, `len_body`/`of_body`, `not_body`/`and_body`/`or_body`) and full `libs/std.datra` validation (`PR 3F`).
 - **[Part 4](#part-4--follow-ups)**: Bound parameter inhabitants for open typed expressions, lazy positional indexing and rendering of `this`, test-only dead-code audit, and future stdlib `?` → `Maybe` hookup.
@@ -84,20 +84,7 @@ Every PR must preserve the following invariants and boundaries:
 
 ---
 
-## Part 1 — Canonical Isolation, `Inverse` & `Recursion`
-
-### PR 1C — Canonical-Form Isolation, Opaque `PresentationOutcome` & `ValueSemantics` Unification
-- **Centralize & defer canonical presentation (`Evaluation.Presentation`, `Evaluation.Scope.Presentation`)**:
-  - Introduce opaque `PresentationOutcome` (`Presented !ValuePresentation | PresentationUnavailable !InterpretedValueKind`) as the return type of `presentValueWith`, `selectValuePresentation`, and `presentValueInScope`, with `renderPresentationOutcome :: PresentationOutcome -> Maybe String`.
-  - Confine `TemporaryCanonicalPresentationUnavailable` exclusively to the single outer rendering boundary (`requireCanonicalValueText` / `canonicalValueText` / `canonicalValueTextInScope`), eliminating internal `either (const Nothing) Just` swallowing and establishing one extension point for future closure / block / `this` canonical forms.
-- **Remove canonical-presentation dependencies from core interpreting pipelines**:
-  - **`Evaluation.Declaration.Projection` & `Evaluation.ValueImage`**: Delete `projectDeclarationBranchDescriptor` (use pure AST `renderSourceExpression written` in `declarationDescriptorProjection` so non-canonical schemas never crash family projection). Route `projectDeclarationSourceName` strictly through `DatraTypes.Strings.Internal.Codec.canonicalTemplateResultText` (deleting its duplicate implementation and removing the scope-free `canonicalValueText` fallback and `import Evaluation.Presentation` from `ValueImage.hs`). Remove redundant `canonicalWitnessName :: Either InterpretingError SimpleIdentifierString` from `DeclarationCanonicalWitness` so witness name projection happens lazily solely inside `Evaluation.Presentation` from `canonicalWitnessSource`.
-  - **`Evaluation.Numerical`, `Evaluation.Expression`, `Evaluation.Inverse`**: Remove `type ValuePresenter` (`canonicalValueTextInScope`) from `addValues`, `subtractValues`, `multiplyValues`, and `numericalSlotInverter` completely so arithmetic and inverse derivation never accept scope-bound presentation callbacks and `TemporaryCanonicalPresentationUnavailable` can never swallow `NumericalOperationImpossible`.
-  - **`Evaluation.TypeFamily.Function` (`specifyFunction`)**: Remove `import Evaluation.Presentation` and raw `show (interpretedSemanticResult value)` diagnostic fallback from core function subtyping.
-  - **`Evaluation.Expression.Protected` (`identifierValueMismatch`) & `Evaluation.Expression.Template` (`requireTemplateOrdinalFamily`)**: Decouple mismatch selection and template-family failures from `canonicalValueTextInScope` success/failure so missing canonical forms never alter control flow or embed nested `TemporaryCanonicalPresentationUnavailable` errors.
-- **Eliminate duplicate `CanonicalResult` ADT & zero-caller `interpretedCanonicalResult`**:
-  - Derive `(Eq, Show)` directly on `ValueSemantics` in `Evaluation.Value.Semantics` and delete the 1-to-1 mirror `CanonicalResult` ADT, identity converter `canonicalResult`, and zero-production-caller `interpretedCanonicalResult` / `coalizedMapResult` in `Evaluation.Value` (~190 LoC removed).
-  - Replace `canonicalResultsProveEqual` / `decideCanonicalEquality` with `semanticsProveEqual` / `decideSemanticEquality` over `ValueSemantics`, update `EvaluatedCanonicalTypeMember` / `EvaluatedSingletonAtlasMapMember` to carry `ValueSemantics`, simplify `Strings/Value.hs` (`interpretedInteger`), `Specification/Composition.hs`, and `Value.hs` (`isEmptyMap`), and migrate test comparisons to `valuesProveEqual` / `interpretedSemantics`.
+## Part 1 — `Inverse`, `Recursion` & `Concatenation`
 
 ### PR 1D — Unified Capture-Reference Analysis, `Inverse.hs`, `Recursion.hs` & `Evaluation.Concatenation`
 - **Single three-valued capture/contextual reference authority (`DatraLanguage.Scoping`)**:
@@ -284,8 +271,6 @@ Wire the remaining `DatraHost` hook families in focused PRs:
 
 ## Remaining PR Checklist
 
-- [ ] **PR 1C — Canonical-Form Isolation, Opaque `PresentationOutcome` & `ValueSemantics` Unification**
-  - Introduce opaque `PresentationOutcome` + `foldPresentationOutcome`, confining `TemporaryCanonicalPresentationUnavailable` to `requireCanonicalValueText`; remove all canonical-presentation dependencies from `Numerical`, `ValueImage`, `TypeFamily.Function`, `Declaration.Projection`, `Expression.Protected`, `Expression.Template`, and `SyntaxRewriting.Diagnostics`; replace eager `String`/`Either InterpretingError String` diagnostic fields with `PresentationOutcome`; derive `(Eq, Show)` on `ValueSemantics` and delete `CanonicalResult`, `canonicalResult`, `interpretedCanonicalResult`, and `coalizedMapResult`.
 - [ ] **PR 1D — Unified Capture-Reference Analysis, `Inverse.hs`, `Recursion.hs` & `Evaluation.Concatenation`**
   - Upgrade `DatraLanguage.Scoping.expressionReferencesScoped` to three-valued `decideScopedReference` (shared by `Identifier`, `Inverse`, and `PR 2B` memoization); move `checkedConcatenation` to `Evaluation.Concatenation`; fix `it` shadowing precedence & `MaybeT` in `Inverse.hs`; unify zero-capture alias following with `Set DeclarationOccurrence` cycles in `Recursion.hs`.
 - [ ] **PR 2A — Acyclic Splits, `ScopeProtection` & Monadic `EvalM` Identities**

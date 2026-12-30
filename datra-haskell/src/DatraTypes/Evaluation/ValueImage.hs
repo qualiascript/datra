@@ -3,7 +3,6 @@
 module Evaluation.ValueImage
   ( projectDeclarationSourceName
   , projectDeclarationBranchText
-  , projectDeclarationBranchDescriptor
   , presentCanonicalValue
   , canonicalRecoverValue
   , makeDeclarationCanonicalEvidence
@@ -38,10 +37,10 @@ module Evaluation.ValueImage
 
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import DatraLanguage.AST (BranchIndex, Expression, SimpleIdentifierString (..))
+import DatraLanguage.AST (BranchIndex, Expression)
 import DatraLanguage.SlotIndex
-  ( indexedSlots
-  , listSlotAt
+  ( atSlot
+  , indexedSlots
   , replaceSlotAt
   , slotFromNatural
   , slotOffset
@@ -57,7 +56,7 @@ import Evaluation.Arguments
   , unpackPositionalArgumentsChecked
   )
 import DatraTypes.Strings.Internal.Codec
-  ( constantStringValue
+  ( declarationSourceWitnessName
   , provedStringTemplateValue
   , templateOrdinalFamily
   )
@@ -80,7 +79,6 @@ import DatraTypes.Strings.Internal.Text
 import DatraTypes.Strings.Value
   ( maybeStringValue
   , nonEmptyStringValue
-  , validateNonEmptyDatraString
   , valueString
   )
 import Evaluation.Inhabitation
@@ -101,6 +99,7 @@ import Evaluation.Either
 import Evaluation.Error
   ( DeclarationInjectivityFailure (..)
   , InterpretingError (..)
+  , PresentationOutcome
   , overloadFailureIsAmbiguous
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
@@ -114,10 +113,10 @@ import Evaluation.Map (makeFlatAtlasMap)
 import Evaluation.Numerical
   ( ConstantNumericalAnalysis (..)
   , ConstantNumericalOperation (..)
+  , NumericalFailure (ImpossibleNumericalOperands)
   , analyzeConstantNumericalOperation
   , integerLimitProjection
   , makeIntegerLimit
-  , numericalOperationImpossibleError
   , requireFiniteInteger
   )
 import Evaluation.OrdinalIndexedFamily
@@ -132,7 +131,6 @@ import Evaluation.Overload
   , preparedDependentSlotsArgumentSchema
   , suppliedArgumentValue
   )
-import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Range
   ( boundedRangeValue
   , openMinusRangeValue
@@ -158,31 +156,17 @@ import ValuedNaturalRange qualified
 projectDeclarationSourceName
   :: DeclarationSourceWitness
   -> Either InterpretingError String
-projectDeclarationSourceName witness =
-  renderCompiledTemplate
-    (\index _ -> do
-      selected <- maybe (Left AmbiguousStringTemplate) Right
-        (listSlotAt index (sourceWitnessValues witness))
-      case constantStringValue selected of
-        Just mText -> Right (foldMap nonEmptyStringToText mText)
-        Nothing -> canonicalValueText selected)
-    (preparedDeclarationTemplate (sourceWitnessBranch witness))
+projectDeclarationSourceName =
+  fmap (foldMap nonEmptyStringToText) . declarationSourceWitnessName
 
 projectDeclarationBranchText
   :: PreparedDependentDeclaration
   -> [String]
-  -> Either InterpretingError String
+  -> Maybe String
 projectDeclarationBranchText branch renderedValues =
   renderCompiledTemplate
-    (\index _ -> maybe (Left AmbiguousStringTemplate) Right (listSlotAt index renderedValues))
+    (\slot _ -> atSlot slot renderedValues)
     (preparedDeclarationTemplate branch)
-
-projectDeclarationBranchDescriptor
-  :: PreparedDependentDeclaration
-  -> Either InterpretingError String
-projectDeclarationBranchDescriptor =
-  renderCompiledTemplate (\_ schema -> canonicalValueText schema)
-    . preparedDeclarationTemplate
 
 presentCanonicalValue
   :: DeclarationCanonicalEvidence
@@ -213,13 +197,9 @@ canonicalRecoverValue evidence name = do
     Nothing -> Right DecisionRefuted
     Just witness -> do
       payload <- canonicalEvaluateWitness evidence witness
-      nonEmptyName <- validateNonEmptyDatraString name
       pure (DecisionProved
         (withCanonicalValueWitness
-          (DeclarationCanonicalWitness
-            (canonicalOccurrence evidence)
-            witness
-            (Right (SimpleIdentifierString nonEmptyName)))
+          (DeclarationCanonicalWitness (canonicalOccurrence evidence) witness)
           payload))
 
 -- | Project a proved @val@ declaration's canonical evidence into the general
@@ -255,10 +235,11 @@ declarationCanonicalInverse evidence =
         foldl (\acc next -> either (const anyTypeValue) id (makeEitherValue acc next)) first rest
 
 requireProvedValueImage
-  :: Maybe (Expression, Expression)
+  :: (InterpretedValue -> PresentationOutcome)
+  -> Maybe (Expression, Expression)
   -> ValueImageProofDecision
   -> Either InterpretingError DeclarationValueImage
-requireProvedValueImage providers decision = case decision of
+requireProvedValueImage presentCollisionValue providers decision = case decision of
   ValueImageProved image -> Right image
   ValueImageUndecided ->
     Left (NonInjectiveDeclaration (DeclarationInjectivityUndecidable providers))
@@ -268,9 +249,8 @@ requireProvedValueImage providers decision = case decision of
         (,) <$> projectDeclarationSourceName leftWitness
             <*> projectDeclarationSourceName rightWitness)
       (collisionWitnesses collision)
-    let renderedValue =
-          collisionValue collision >>= either (const Nothing) Just . canonicalValueText
-    Left (NonInjectiveDeclaration (DeclarationValueCollision names renderedValue providers))
+    let presentedValue = presentCollisionValue <$> collisionValue collision
+    Left (NonInjectiveDeclaration (DeclarationValueCollision names presentedValue providers))
 
 -- | Capture-free (0-slot) or single-member value image.
 singletonValueImage
@@ -521,11 +501,10 @@ stringTemplateSlotInverter (ParameterizedTemplate compiled) = do
 -- | Invert or classify a unary/constant-operand numerical operation using the
 -- single authority in 'Evaluation.Numerical.analyzeConstantNumericalOperation'.
 numericalSlotInverter
-  :: (InterpretedValue -> Either InterpretingError String)
-  -> ConstantNumericalOperation
+  :: ConstantNumericalOperation
   -> BranchSlotInverter
-  -> Either InterpretingError (Maybe BranchSlotInverter)
-numericalSlotInverter present op inner =
+  -> Either NumericalFailure (Maybe BranchSlotInverter)
+numericalSlotInverter op inner =
   let domain = descriptorCodomain (branchSlotDescriptor inner)
   in case analyzeConstantNumericalOperation op domain of
     NumericalOperationBijection forward inverse ->
@@ -543,7 +522,7 @@ numericalSlotInverter present op inner =
     NumericalOperationConstant constant ->
       Right (Just (constantSlotInverter (makeIntegerLimit constant)))
     NumericalOperationImpossibleForDomain leftVal rightVal ->
-      numericalOperationImpossibleError present leftVal rightVal
+      Left (ImpossibleNumericalOperands leftVal rightVal)
     NumericalOperationUndecidable ->
       Right Nothing
 

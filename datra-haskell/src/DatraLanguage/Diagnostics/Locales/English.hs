@@ -33,7 +33,7 @@ import DatraLanguage.AST
   )
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.Pretty (renderAsciiStringLiteral)
-import Evaluation.Presentation (renderValuePresentation)
+import Evaluation.Presentation (foldPresentationOutcome, renderValuePresentation)
 import Evaluation.Error
   ( InterpretedValueKind (..)
   , InterpretingError (..)
@@ -174,16 +174,16 @@ localizeCandidateRejectionReport report = LocalizedMessage
     , "reason: " <> candidateRejectionReasonText
         (rejectedCandidateReason report)
     ]
-    <> maybe [] (evidence "expected: ")
+    <> maybe [] (\v -> ["expected: " <> foldPresentationOutcome renderValuePresentation valueKind v])
       (rejectedCandidateExpected report)
-    <> maybe [] (evidence "actual: ")
+    <> maybe [] (\v -> ["actual: " <> foldPresentationOutcome renderValuePresentation valueKind v])
       (rejectedCandidateActual report)
-    <> concat [evidence ("inferred input " <> show index <> ": ") value
-      | (index, value) <- rejectedCandidateInputs report]
+    <> [ "inferred input " <> show index <> ": " <> foldPresentationOutcome renderValuePresentation valueKind value
+       | (index, value) <- rejectedCandidateInputs report
+       ]
     <> concatMap (failureDetails "cause: ") (rejectedCandidateCauses report)
   )
   where
-    evidence prefix = either (failureDetails prefix) (pure . (prefix <>))
     failureDetails prefix failure = case localizeInterpretingError failure of
       LocalizedMessage summary details -> (prefix <> summary) : details
 
@@ -253,7 +253,7 @@ localizeInterpretingError reason =
                   [ "first name: " <> first
                   , "second name: " <> second
                   ]) names
-              <> maybe [] (\valueText -> ["shared value: " <> valueText]) shared
+              <> maybe [] (\outcome -> ["shared value: " <> foldPresentationOutcome renderValuePresentation valueKind outcome]) shared
               <> maybe [] (\(earlier, later) ->
                     [ "first provider: " <> renderSourceExpression earlier
                     , "second provider: " <> renderSourceExpression later
@@ -298,8 +298,8 @@ localizeInterpretingError reason =
     NumericalOperationImpossible left right ->
       LocalizedMessage
         "numerical operation is impossible for these operands"
-        [ "left operand: " <> left
-        , "right operand: " <> right
+        [ "left operand: " <> foldPresentationOutcome renderValuePresentation valueKind left
+        , "right operand: " <> foldPresentationOutcome renderValuePresentation valueKind right
         ]
     ExpectedInsertionOperand actual ->
       LocalizedMessage
@@ -321,8 +321,8 @@ localizeInterpretingError reason =
     GivenValueOutsideTypeAnnotation expected given ->
       LocalizedMessage
         "the given value is outside the type annotation"
-        [ "expected: " <> expected
-        , "given: " <> given
+        [ "expected: " <> foldPresentationOutcome renderValuePresentation valueKind expected
+        , "given: " <> foldPresentationOutcome renderValuePresentation valueKind given
         ]
     IdentifierStringMismatch expected given ->
       LocalizedMessage
@@ -333,8 +333,8 @@ localizeInterpretingError reason =
     IntermediateTypeAnnotationOutsideTarget expected given ->
       LocalizedMessage
         "the intermediate type annotation does not fit in the target type annotation"
-        [ "expected: " <> expected
-        , "given: " <> given
+        [ "expected: " <> foldPresentationOutcome renderValuePresentation valueKind expected
+        , "given: " <> foldPresentationOutcome renderValuePresentation valueKind given
         ]
     AtlasMapFederationOperationRefuted refutation ->
       case refutation of
@@ -378,10 +378,10 @@ localizeInterpretingError reason =
         "lookup operator expects a string expression"
         ["operand kind: " <> valueKind kind]
     LookupCaptureHasNoGenericMapView index capture ->
-      let LocalizedMessage summary details =
-            either localizeInterpretingError (\description -> LocalizedMessage description []) capture
-      in LocalizedMessage "lookup capture has no generic map view"
-        (("capture index: " <> show index) : ("capture: " <> summary) : details)
+      LocalizedMessage "lookup capture has no generic map view"
+        [ "capture index: " <> show index
+        , "capture: " <> foldPresentationOutcome renderValuePresentation valueKind capture
+        ]
     InvalidAsciiStringCharacter character ->
       LocalizedMessage
         "string contains a character outside the ASCII map"
@@ -403,7 +403,9 @@ localizeFunctionFailure failure =
         ["input must be contravariant and output must be covariant"]
     FunctionSpecificationUndecidable source target ->
       LocalizedMessage "function specification cannot be decided"
-        ["source: " <> source, "target: " <> target]
+        [ "source: " <> foldPresentationOutcome renderValuePresentation valueKind source
+        , "target: " <> foldPresentationOutcome renderValuePresentation valueKind target
+        ]
     ExpectedFunctionValue ->
       LocalizedMessage "expected a function value" []
     EmptyFunctionSum ->

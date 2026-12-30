@@ -49,7 +49,7 @@ import Evaluation.Scope.Lookup
   ( resolveIdentifierAccess
   , selectUnprotectedDeclaration
   )
-import Evaluation.Scope.Presentation (canonicalValueTextInScope)
+import Evaluation.Scope.Presentation (presentValueInScope)
 import DatraLanguage.AST.Operator qualified as AST
 import DatraLanguage.AST
   ( DependentDeclaration
@@ -241,6 +241,9 @@ evalExpressionM expressionValue = do
           Right (buildAtlasMapFromValues buildMap expressions actuals)
       binaryComparison predicate = checkedBinary $ \actualLeft actualRight ->
         booleanValue . predicate <$> compareIntegerLimitValues actualLeft actualRight
+      checkedNumerical operation =
+        checkedBinary (\actualLeft actualRight ->
+          liftNumericalFailure (presentValueInScope scope) (operation actualLeft actualRight))
   case expressionValue of
     EllipsisLiteral -> pure (formulationValue naturalFormulationLevel)
     Skip -> pure skipValue
@@ -283,13 +286,13 @@ evalExpressionM expressionValue = do
               then pure nothingValue
               else throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
     Addition left right ->
-      checkedBinary (addValues (canonicalValueTextInScope scope)) left right
+      checkedNumerical addValues left right
     Subtraction left right ->
-      checkedBinary (subtractValues (canonicalValueTextInScope scope)) left right
+      checkedNumerical subtractValues left right
     Plus operand -> checkedUnary plusValue operand
     Minus operand -> checkedUnary minusValue operand
     Multiplication left right ->
-      checkedBinary (multiplyValues (canonicalValueTextInScope scope)) left right
+      checkedNumerical multiplyValues left right
     Exponentiation base exponentValue ->
       checkedBinary exponentiateValues base exponentValue
     Equality left right -> checkedBinary equalValues left right

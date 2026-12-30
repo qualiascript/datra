@@ -9,9 +9,9 @@ import Data.Bifunctor (first)
 import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
+  , PresentationOutcome (PresentationUnavailable)
   , toCallPreparationFailure
   )
-import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Specification.Decision
   ( Decision (..)
   , decideAll
@@ -50,13 +50,9 @@ specifyFunction decideSubfederation specify source target =
           FunctionSignatureVarianceViolation)
         DecisionUndecidable -> Left (FunctionEvaluationFailed
           (FunctionSpecificationUndecidable
-            (describeValue source)
-            (describeValue target)))
+            (PresentationUnavailable (interpretedValueKind source))
+            (PresentationUnavailable (interpretedValueKind target))))
     _ -> Left (FunctionEvaluationFailed ExpectedFunctionValue)
-  where
-    describeValue value =
-      either (const (show (interpretedSemanticResult value))) id
-        (canonicalValueText value)
 
 validateFunctionInput
   :: (InterpretedValue -> InterpretedValue -> Decision ())

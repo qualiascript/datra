@@ -15,7 +15,7 @@ import DatraOrdinal (Ordinal)
 import DatraTypes
 import DatraTypes.Scope (Scope)
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Scope.Presentation (canonicalValueTextInScope)
+import Evaluation.Scope.Presentation (presentValueInScope)
 
 data PreparedTemplateNameInverse = PreparedTemplateNameInverse
   { templateNameSourceOrder :: Ordinal
@@ -53,4 +53,4 @@ requireTemplateOrdinalFamily
 requireTemplateOrdinalFamily scope template = case Strings.templateOrdinalFamily template of
   Right family -> Right family
   Left (index, schema) ->
-    Left (LookupCaptureHasNoGenericMapView index (canonicalValueTextInScope scope schema))
+    Left (LookupCaptureHasNoGenericMapView index (presentValueInScope scope schema))

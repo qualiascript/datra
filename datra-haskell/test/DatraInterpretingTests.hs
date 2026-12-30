@@ -104,8 +104,7 @@ import Evaluation.Expression
   , evaluateExpressionInScope
   )
 import Evaluation.Scope
-  ( evaluatedDeclarationBinding
-  , extendDependentDeclarations
+  ( extendDependentDeclarations
   , scopedDeclarationGroupForValue
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationHead
@@ -282,17 +281,17 @@ testConditionalWithoutElse condition thenBranch =
 pageCountNat :: Types.InterpretedMap -> Natural
 pageCountNat = slotOffset . interpretedMapPageCount
 
-canonicalString :: String -> Types.CanonicalResult
+canonicalString :: String -> Types.ValueSemantics
 canonicalString raw =
-  Types.CanonicalNonEmptyString (maybe (error ("empty string: " <> raw)) id (Strings.nonEmptyFromText raw))
+  Types.NonEmptyStringSemantics (maybe (error ("empty string: " <> raw)) id (Strings.nonEmptyFromText raw))
 
-canonicalIdentifier :: String -> Types.CanonicalResult
+canonicalIdentifier :: String -> Types.ValueSemantics
 canonicalIdentifier raw =
-  Types.CanonicalIdentifierExpression (maybe (error ("empty identifier: " <> raw)) id (Strings.nonEmptyFromText raw))
+  Types.IdentifierExpressionSemantics (maybe (error ("empty identifier: " <> raw)) id (Strings.nonEmptyFromText raw))
 
 hasBoolean :: Bool -> InterpretedValue -> Bool
 hasBoolean expected value =
-  Types.interpretedSemanticResult value == Types.interpretedSemanticResult (Types.booleanValue expected)
+  Types.interpretedSemantics value == Types.interpretedSemantics (Types.booleanValue expected)
 
 matchesRangeExpression :: Expression -> InterpretedValue -> Bool
 matchesRangeExpression expectedExpr actual =
@@ -813,12 +812,12 @@ testIntegers = do
       "signed arithmetic coerces the first transfinite formulation to Infinity"
       ((AST.+) (AST.minus (natural 1)) (...)) $ \value ->
     assert "finite addition preserves positive Infinity"
-      (Types.interpretedSemanticResult value == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
   expectValue
       "unary plus coerces the first transfinite formulation to Infinity"
       (AST.plus (...)) $ \value ->
     assert "unary plus preserves positive Infinity"
-      (Types.interpretedSemanticResult value == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
   assert "negative exponents remain unsupported"
     (case evaluateClosedExpression
         ((AST.^) (natural 2) (AST.minus (natural 1))) of
@@ -830,11 +829,11 @@ testClosedInfiniteValuedRange = do
   let positiveInfinity = Types.makeIntegerLimit Types.PositiveInfinity
       negativeInfinity = Types.makeIntegerLimit Types.NegativeInfinity
   assert "positive infinity has typed integer-limit semantics"
-    (Types.interpretedSemanticResult positiveInfinity
-      == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+    (Types.interpretedSemantics positiveInfinity
+      == Types.IntegerLimitSemantics Types.PositiveInfinity)
   assert "negative infinity has typed integer-limit semantics"
-    (Types.interpretedSemanticResult negativeInfinity
-      == Types.CanonicalIntegerLimit Types.NegativeInfinity)
+    (Types.interpretedSemantics negativeInfinity
+      == Types.IntegerLimitSemantics Types.NegativeInfinity)
   assert "negative infinity is a single-page integer limit"
     (pageCountNat (interpretedMap negativeInfinity) == 1)
   case do
@@ -857,8 +856,8 @@ testClosedInfiniteValuedRange = do
         Right endpoint ->
           assertEqual
             "the ellipsis position selects positive infinity"
-            (Types.CanonicalIntegerLimit Types.PositiveInfinity)
-            (Types.interpretedSemanticResult endpoint)
+            (Types.IntegerLimitSemantics Types.PositiveInfinity)
+            (Types.interpretedSemantics endpoint)
 
 testLiteralsAndArithmetic :: IO ()
 testLiteralsAndArithmetic = do
@@ -919,13 +918,13 @@ testLiteralsAndArithmetic = do
       (hasBoolean True value)
   expectValue "transfinite addition" ((AST.+) (...) (natural 0)) $ \value ->
     assert "the first transfinite formulation coerces to Infinity for addition"
-      (Types.interpretedSemanticResult value == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
   expectValue "transfinite multiplication" ((AST.*) (...) (...)) $ \value ->
     assert "the first transfinite formulation coerces to Infinity for multiplication"
-      (Types.interpretedSemanticResult value == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
   expectValue "transfinite exponentiation" ((AST.^) (...) (natural 2)) $ \value ->
     assert "the first transfinite formulation coerces to Infinity for exponentiation"
-      (Types.interpretedSemanticResult value == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
 
 testArgumentativeMaps :: (?stdScope :: StandardLibraryScope) => IO ()
 testArgumentativeMaps = do
@@ -1144,8 +1143,8 @@ testDo = do
       (Types.requireNonSingletonTypeAnnotation value == Left Types.SingletonTypeAnnotation)
   mapM_ (\(source, expected) -> expectSourceValue source source $ \value ->
     assert (source <> ": " <> renderInterpretedValue value)
-      (Types.interpretedCanonicalResult value
-        == Types.interpretedCanonicalResult (Types.booleanValue expected)))
+      (Types.interpretedSemantics value
+        == Types.interpretedSemantics (Types.booleanValue expected)))
     [ ("(do yield 11) of (do yield 11)", True)
     , ("11 of (do yield 11)", True)
     , ("(do yield 11) of 11", True)
@@ -1185,7 +1184,7 @@ testDo = do
     ]
   mapM_ (\source -> expectSourceValue source source $ \value ->
     assert (source <> ": " <> renderInterpretedValue value)
-      (Types.interpretedCanonicalResult value == Types.interpretedCanonicalResult (Types.booleanValue True)))
+      (Types.interpretedSemantics value == Types.interpretedSemantics (Types.booleanValue True)))
     [ "(do a := 6 yield a) of Nat"
     , "((do a := 6 yield a) ~> Int) = (6 ~> Int)"
     , "(Int <~ (do a := 6 yield a)) = (6 ~> Int)"
@@ -1845,7 +1844,7 @@ testComputedIdentifierRequiresString = do
   value <- either (fail . show) pure (Strings.stringValue "A")
   assertEqual "a computed string is a valid identifier name"
     (Right (canonicalIdentifier "A"))
-    (Types.interpretedSemanticResult <$> evaluateClosedWithDeclarations
+    (Types.interpretedSemantics <$> evaluateClosedWithDeclarations
       [evaluatedDependentDeclaration "name" value]
       (IdentifierExpression (IdentifierReference (ident "name"))))
 
@@ -1881,11 +1880,11 @@ testCallableBranchSyntax = do
     Just (Strings.ParameterizedTemplate _) -> pure ()
     _ -> assertFailure "the selected branch lost its parameterized function syntax"
   assertEqual "equivalent structural templates allow function subfederation"
-    (Right (Types.interpretedSemanticResult (Types.booleanValue True)))
-    (Types.interpretedSemanticResult <$> Types.subfederationValues first same)
+    (Right (Types.interpretedSemantics (Types.booleanValue True)))
+    (Types.interpretedSemantics <$> Types.subfederationValues first same)
   assertEqual "a different template refutes function subfederation"
-    (Right (Types.interpretedSemanticResult (Types.booleanValue False)))
-    (Types.interpretedSemanticResult <$> Types.subfederationValues first sharedDomain)
+    (Right (Types.interpretedSemantics (Types.booleanValue False)))
+    (Types.interpretedSemantics <$> Types.subfederationValues first sharedDomain)
   assertBool "overload alternatives require distinct ordinary domains"
     (case Types.eitherValue first sharedDomain of
       Left EitherAlternativesNotDistinct -> True
@@ -1942,12 +1941,12 @@ testDeclarationDescriptorIsNotAName = do
   let evaluated = sourceDeclarationBinding
         (addDeclarationModifier DeclarationRule (declareValue templateHead (natural 7)))
   assertEqual "evaluated bindings also exclude the descriptor" (Left (UnknownIdentifier descriptor))
-    (Types.interpretedSemanticResult <$>
+    (Types.interpretedSemantics <$>
       evaluateClosedWithDeclarations [domainDeclaration, evaluated]
         (identifierReference descriptor))
   assertEqual "evaluated bindings resolve the concrete name"
-    (Right (Types.interpretedSemanticResult (Types.naturalValue 7)))
-    (Types.interpretedSemanticResult <$>
+    (Right (Types.interpretedSemantics (Types.naturalValue 7)))
+    (Types.interpretedSemantics <$>
       evaluateClosedWithDeclarations [domainDeclaration, evaluated]
         (identifierReference (prefix <> show (2 :: Integer))))
 
@@ -1961,7 +1960,7 @@ testPointwiseTemplateNameEvidence = do
       finite = template (literals "user" "item") ":" (literals "last" "first")
       text = "user:last"
       matched = asciiString text ~> finite
-      captureResult value = Types.interpretedSemanticResult
+      captureResult value = Types.interpretedSemantics
         (either (const value) id (Types.contextualSpecificationValue value))
       recover expression position = captureResult <$>
         evaluateClosedExpression (MapAccess expression (natural position))
@@ -1982,7 +1981,7 @@ testPointwiseTemplateNameEvidence = do
       firstLookupKey = do
         row <- evaluateClosedWithDeclarations bindings (MapAccess (Lookup finite) (natural 0))
         key <- testNamedAccessValue row "key"
-        pure (Types.interpretedSemanticResult (maybe key id (Types.identifierUnderlyingValue key)))
+        pure (Types.interpretedSemantics (maybe key id (Types.identifierUnderlyingValue key)))
   assertEqual "textual lookup uses the same inverse and its source order"
     (Right (canonicalString text)) firstLookupKey
   case evaluateClosedExpression (template (literals "1" "12") "" (literals "3" "23")) of
@@ -2013,10 +2012,10 @@ testPointwiseNumericalTemplate = do
   let bound = vnru 5
       wrapped = testStringTemplate
         [templateLiteral "item:", TemplateInterpolation bound, templateLiteral "."]
-      captureValue value = Types.interpretedSemanticResult
+      captureValue value = Types.interpretedSemantics
         (either (const value) id (Types.contextualSpecificationValue value))
       source = asciiString "item:14."
-      expected = Types.interpretedSemanticResult (Types.naturalValue 14)
+      expected = Types.interpretedSemantics (Types.naturalValue 14)
   mapM_ (\matched -> assertEqual "specification recovers the original numerical witness"
       (Right expected) (captureValue <$> evaluateWithTestRanges (MapAccess matched (natural 1))))
     [source ~> wrapped]
@@ -2046,7 +2045,7 @@ testPointwiseNumericalTemplate = do
   assertEqual "the final decimal determines the cut even when the string contains delimiters"
     (Right (canonicalString "prefix:with:colons")) (recover 1)
   assertEqual "a reverse cut preserves the written order and the sign"
-    (Right (Types.interpretedSemanticResult (Types.integerValue (-14)))) (recover 2)
+    (Right (Types.interpretedSemantics (Types.integerValue (-14)))) (recover 2)
   let flags = testStringTemplate
         (replicate 2 (TemplateInterpolation
           (EitherType (asciiString "false") (asciiString "true"))))
@@ -2085,8 +2084,8 @@ testDeclarationNameImage = do
         Left failure -> assertFailure ("unexpected name decision: " <> show failure)
         Right _ -> assertFailure "the alternatives were admitted without disjointness"
   assertEqual "selection recovers a capture from the second alternative"
-    (Right (Types.interpretedSemanticResult (Types.naturalValue 6)))
-    (Types.interpretedSemanticResult <$>
+    (Right (Types.interpretedSemantics (Types.naturalValue 6)))
+    (Types.interpretedSemantics <$>
       resolve finiteLeft finiteRight (identifierReference "_member") (name 6))
   expectOverlap (Just (name 2))
     (resolve finiteLeft (branch (vnr 2 5)) missingBody (name 0))
@@ -2097,8 +2096,8 @@ testDeclarationNameImage = do
     (resolve (asciiString (name 12)) (openFrom 10) missingBody (name 12))
   expectOverlap (Just "item 10") (resolve (openFrom 0) (openFrom 10) missingBody (name 12))
   assertEqual "an incompatible skeleton leaves its schema undemanded"
-    (Right (Types.interpretedSemanticResult (Types.naturalValue 14)))
-    (Types.interpretedSemanticResult <$> resolveWith [DeclarationRule] []
+    (Right (Types.interpretedSemantics (Types.naturalValue 14)))
+    (Types.interpretedSemantics <$> resolveWith [DeclarationRule] []
       (testStringTemplate
         [templateLiteral "other ", TemplateInterpolation (identifierReference "missing_schema")])
       (asciiString "separate") (natural 14) "separate")
@@ -2114,7 +2113,7 @@ testDeclarationNameImage = do
         ]
   assertEqual "an open string uses the anchored suffix and retains its witness"
     (Right (canonicalString text))
-    (Types.interpretedSemanticResult <$>
+    (Types.interpretedSemantics <$>
       resolveWith [DeclarationRule] [evaluatedDependentDeclaration "TextDomain" textDomain]
         stringBranch (asciiString "fallback") (identifierReference "_member")
         (prefix <> text <> suffix))
@@ -2137,8 +2136,8 @@ testDeclarationWitnessOrder = do
       key = "pair 2 with 8"
       assertResult :: String -> Either InterpretingError InterpretedValue -> IO ()
       assertResult label result = assertEqual label
-        (Right (Types.interpretedSemanticResult (Types.naturalValue 28)))
-        (Types.interpretedSemanticResult <$> result)
+        (Right (Types.interpretedSemantics (Types.naturalValue 28)))
+        (Types.interpretedSemantics <$> result)
       evaluate decl = evaluateClosedWithDeclarations
         (testRangeBindings <> [sourceDeclarationBinding decl])
         (identifierReference key)
@@ -2252,7 +2251,7 @@ testDeclarationWitnessOrder = do
           assertEqual "the named capture comes first" (Just 2) (Types.interpretedInteger first)
           assertEqual "the unnamed capture attaches its annotation to the selected string"
             (canonicalString "none")
-            (Types.interpretedSemanticResult
+            (Types.interpretedSemantics
               (either (const second) id (Types.contextualSpecificationValue second)))
         _ -> assertFailure "mixed captures did not retain their slot boundaries"
     coalizedFamily family = do
@@ -2362,8 +2361,8 @@ testTransfinitePositionRecovery = do
           assertEqual "a value outside the insertion image has no position"
             (Right []) (recover [outside, first])
           assertEqual "recovered positions select the original witness"
-            (Right (Just (map Types.interpretedSemanticResult [distant, first])))
-            (fmap (fmap (map Types.interpretedSemanticResult))
+            (Right (Just (map Types.interpretedSemantics [distant, first])))
+            (fmap (fmap (map Types.interpretedSemantics))
               (Types.ordinalFamilyValueAt productFamily position))
 
 testTransfiniteTemplateLookup :: IO ()
@@ -2638,7 +2637,7 @@ testBooleansAndEither = do
       EitherAlternativesNotDistinct failure
     Right value -> assertFailure
       ("overlapping alternatives unexpectedly produced "
-        <> show (Types.interpretedSemanticResult value))
+        <> show (Types.interpretedSemantics value))
   assert "a union is included when each alternative is in the target"
     (either (const False) (hasBoolean True)
       (do
@@ -3241,17 +3240,15 @@ testPresentationBoundary = do
   named <- either (fail . show) pure selectedVal
   assert "declaration presentation is selected before semantic fallback"
     (case Types.selectValuePresentation named of
-      Right (Types.DeclarationPresentation _) ->
+      Types.Presented (Types.DeclarationPresentation _) ->
         Types.canonicalValueText named == Right "Seven"
       _ -> False)
-  assert "closed blocks have typed presentation failure"
+  assert "closed blocks have typed presentation outcome"
     (Types.selectValuePresentation block
-      == Left
-        (TemporaryCanonicalPresentationUnavailable
-          Types.ExpressionBlockValueKind))
-  assert "presentation-less compounds fail eagerly"
+      == Types.PresentationUnavailable Types.ExpressionBlockValueKind)
+  assert "presentation-less compounds report unavailable outcome"
     (case Types.selectValuePresentation containingBlock of
-      Left (TemporaryCanonicalPresentationUnavailable Types.MapValueKind) ->
+      Types.PresentationUnavailable Types.MapValueKind ->
         True
       _ -> False)
   assert "source declarations own canonical presentation by default"
@@ -3277,7 +3274,8 @@ testPresentationBoundary = do
     (Right (Just 0)) (Types.interpretedInteger <$> withCollidingVal (natural 0))
   case withCollidingVal (identifierReference "A") of
     Left (Types.NonInjectiveDeclaration
-      (Types.DeclarationValueCollision (Just ("A", "B")) (Just "7") _)) -> pure ()
+      (Types.DeclarationValueCollision (Just ("A", "B")) (Just shared) _))
+        | Types.renderPresentationOutcome shared == Just "7" -> pure ()
     Left failure -> assertFailure
       ("colliding declaration produced the wrong failure: " <> show failure)
     Right _ -> assertFailure "colliding declaration unexpectedly produced a value"
@@ -3296,7 +3294,8 @@ testIdentifierMismatchDiagnostics = do
           (assignArg "x" (natural 12))
           (AST.dependentArgumentType "x" (identifierReference "r1_10"))) of
       Left (GivenValueOutsideTypeAnnotation expected given) ->
-        expected == "r1_10" && given == "12"
+        Types.renderPresentationOutcome expected == Just "r1_10"
+          && Types.renderPresentationOutcome given == Just "12"
       _ -> False)
   assert "intermediate annotation diagnostics retain the evaluated target"
     (case evaluateWithCanonicalRanges
@@ -3306,18 +3305,17 @@ testIdentifierMismatchDiagnostics = do
             (AST.dependentArgumentType "x" (identifierReference "r5_20")))
           (AST.dependentArgumentType "x" (identifierReference "r1_10"))) of
       Left (IntermediateTypeAnnotationOutsideTarget expected given) ->
-        expected == "r1_10" && given == "r5_20"
+        Types.renderPresentationOutcome expected == Just "r1_10"
+          && Types.renderPresentationOutcome given == Just "r5_20"
       _ -> False)
-  range <- either (fail . show) pure (Types.valuedNaturalRangeValue 1 10)
-  let rawRange = evaluatedDeclarationBinding
-        (literalIdentifierExpression (ident "raw_range"))
-        range
-      mismatch = (assignArg "x" (natural 12)) ~>
-        (AST.dependentArgumentType "x" (identifierReference "raw_range"))
-  assert "an unavailable presentation keeps the original specification failure"
-    (case evaluateClosedWithDeclarations [rawRange] mismatch of
-      Left (AtlasMapFederationOperationRefuted
-          AtlasMapFederationSpecificationHasNoMatchingMember) -> True
+  let mismatch = (assignArg "x" (natural 12)) ~>
+        (AST.dependentArgumentType "x" (EitherType (natural 1) (natural 2)))
+  assert "an unavailable presentation preserves GivenValueOutsideTypeAnnotation with PresentationUnavailable"
+    (case evaluateClosedWithDeclarations [] mismatch of
+      Left (GivenValueOutsideTypeAnnotation
+          (Types.PresentationUnavailable Types.EitherValueKind)
+          given) ->
+        Types.renderPresentationOutcome given == Just "12"
       _ -> False)
 
 testRendering :: (?stdScope :: StandardLibraryScope) => IO ()
@@ -3394,8 +3392,8 @@ testRendering = do
                   Right roundTripped ->
                     assert
                       "rendered map nesting uniquely determines cardinality"
-                      ( Types.interpretedCanonicalResult original
-                          == Types.interpretedCanonicalResult roundTripped
+                      ( Types.interpretedSemantics original
+                          == Types.interpretedSemantics roundTripped
                         && pageCountNat (interpretedMap original)
                           == pageCountNat
                             (interpretedMap roundTripped)
@@ -3794,8 +3792,8 @@ testAccess = do
         && case interpretedMapValueAt
             (interpretedMap value) (finiteOrdinal 1) of
           Just member ->
-            case Types.interpretedCanonicalResult member of
-              Types.CanonicalCoalization _ -> True
+            case Types.interpretedSemantics member of
+              Types.CoalizationSemantics _ -> True
               _ -> False
           Nothing -> False
       )
@@ -3809,8 +3807,8 @@ testAccess = do
         && case interpretedMapValueAt
             (interpretedMap value) (finiteOrdinal 1) of
           Just member ->
-            case Types.interpretedCanonicalResult member of
-              Types.CanonicalCoalization _ -> True
+            case Types.interpretedSemantics member of
+              Types.CoalizationSemantics _ -> True
               _ -> False
           Nothing -> False
       )
@@ -4935,7 +4933,8 @@ testIdentifiers = do
           (identifier "x" (natural 12))
           (identifier "x" (vnr 1 10))) of
       Left (GivenValueOutsideTypeAnnotation expected given) ->
-        expected == "from 1 to 10" && given == "12"
+        Types.renderPresentationOutcome expected == Just "from 1 to 10"
+          && Types.renderPresentationOutcome given == Just "12"
       _ -> False)
   assert "a failed annotation widening reports the intermediate annotation"
     (case evaluateWithTestRanges
@@ -4945,8 +4944,8 @@ testIdentifiers = do
             (identifier "x" (vnr 5 20)))
           (identifier "x" (vnr 1 10))) of
       Left (IntermediateTypeAnnotationOutsideTarget expected given) ->
-        expected == "from 1 to 10"
-          && given == "from 5 to 20"
+        Types.renderPresentationOutcome expected == Just "from 1 to 10"
+          && Types.renderPresentationOutcome given == Just "from 5 to 20"
       _ -> False)
   assert "an assignment outside its annotation gets a direct type error"
     (case evaluateClosedExpression
@@ -4955,7 +4954,8 @@ testIdentifiers = do
           testNaturalType
           (SuperEllipsisRange (natural 1) (natural 3))) of
       Left (GivenValueOutsideTypeAnnotation expected given) ->
-        expected == "from 0 up" && given == "1..3"
+        Types.renderPresentationOutcome expected == Just "from 0 up"
+          && Types.renderPresentationOutcome given == Just "1..3"
       _ -> False)
 
 testDependentIdentifierFibres :: IO ()
@@ -4966,8 +4966,8 @@ testDependentIdentifierFibres = do
     (Right five, Right naturals) -> do
       let bindingFor lang = Types.requiredNamedSlotBinding (Types.makeBinderName lang)
           dependentArgumentBinding val = Right . Just . bindingFor . testNameLang $
-            case Types.interpretedSemanticResult val of
-              Types.CanonicalExplicit _ ordinalValue ->
+            case Types.interpretedSemantics val of
+              Types.ExplicitSemantics _ ordinalValue ->
                 maybe "transfinite" (("n" <>) . show)
                   (naturalAtOrdinal ordinalValue)
               _ -> "natural"
@@ -4993,7 +4993,7 @@ testDependentIdentifierFibres = do
               <> show rejection)
         Right value ->
           assertEqual "direct access returns the name at the supplied witness"
-            (canonicalIdentifier "n5") (Types.interpretedSemanticResult value)
+            (canonicalIdentifier "n5") (Types.interpretedSemantics value)
       case Types.specifyValues source target of
         Left rejection ->
           fail
@@ -5009,7 +5009,7 @@ testDependentIdentifierFibres = do
                   <> show rejection)
             Right projectedName ->
               assertEqual "specification projects the matched name at that witness"
-                (canonicalIdentifier "n5") (Types.interpretedSemanticResult projectedName)
+                (canonicalIdentifier "n5") (Types.interpretedSemantics projectedName)
     _ -> fail "dependent argument setup failed"
 
 testTypedRejections :: (?stdScope :: StandardLibraryScope) => IO ()
@@ -5279,8 +5279,8 @@ testDependentIdentifierRuleIdentity = do
   widerSample <- either (fail . show) pure (Types.accessValues wider (Types.naturalValue 0))
   otherSample <- either (fail . show) pure (Types.accessValues other (Types.naturalValue 0))
   assertEqual "the wide sample is identical for both rules"
-    (Types.interpretedSemanticResult widerSample)
-    (Types.interpretedSemanticResult otherSample)
+    (Types.interpretedSemantics widerSample)
+    (Types.interpretedSemantics otherSample)
   assertEqual "the same closed rule proves inclusion under bound restriction"
     (Types.DecisionProved ()) (Types.decideValueSubfederation narrower wider)
   assertEqual "the inverse widening direction has a missing witness"
@@ -5297,7 +5297,7 @@ testDependentIdentifierRuleIdentity = do
   zeroName <- either (fail . show) pure (Types.accessValues zero (Types.naturalValue 0))
   assertEqual "the selected name is evaluated at the witness"
     (canonicalString "p_0")
-    (Types.interpretedSemanticResult zeroName)
+    (Types.interpretedSemantics zeroName)
 
 testNamedMapCollisionBeforePayload :: IO ()
 testNamedMapCollisionBeforePayload = do
@@ -5329,8 +5329,8 @@ testNamedMapCollisionBeforePayload = do
         Right value -> assertFailure (renderInterpretedValue value)
       available <- either (fail . show) pure (testNamedAccessValue source "available")
       assertEqual "an unrelated failing body stays deferred"
-        (Types.interpretedSemanticResult expectedAvailable)
-        (Types.interpretedSemanticResult available))
+        (Types.interpretedSemantics expectedAvailable)
+        (Types.interpretedSemantics available))
     [concatenated, ordered]
   let rowFailure = UnknownIdentifier "missing_checked_row"
       checked = Types.makeCheckedLazyMapValue (finiteOrdinal 1) (const (Left rowFailure))

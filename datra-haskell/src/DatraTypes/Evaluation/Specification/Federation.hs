@@ -44,8 +44,8 @@ selectAtomicFederationMember source target =
         (if interpretedValueHasTotalMap source
               && interpretedValueHasTotalMap target
           then
-            mapDecision (const (EvaluatedSingletonAtlasMapMember (interpretedSemanticResult source)))
-              (decideCanonicalEquality (interpretedSemanticResult source) (interpretedSemanticResult target))
+            mapDecision (const (EvaluatedSingletonAtlasMapMember (interpretedSemantics source)))
+              (decideSemanticEquality (interpretedSemantics source) (interpretedSemantics target))
           else DecisionRefuted)
     CoalizedAtlasMapFederation _ -> Nothing
     PrimitiveAtlasMapFederation

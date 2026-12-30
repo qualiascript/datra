@@ -2,6 +2,8 @@
 -- locale selection deliberately live outside this module.
 module Evaluation.Error
   ( InterpretedValueKind (..)
+  , ValuePresentation (..)
+  , PresentationOutcome (..)
   , InterpretingError (..)
   , FunctionFailure (..)
   , ModuleEvaluationFailure (..)
@@ -20,7 +22,7 @@ module Evaluation.Error
   , AtlasMapFederationUncertainty (..)
   ) where
 
-import DatraLanguage.AST (Expression)
+import DatraLanguage.AST (Expression, SimpleIdentifierString)
 import DatraOrdinal (Ordinal)
 import Evaluation.Specification.Decision (Decision (..))
 import MapOperators.AccessOperator (AccessError)
@@ -47,6 +49,25 @@ data InterpretedValueKind
   | DependentArgumentTypeValueKind
   | MapValueKind
   | SpecificationValueKind
+  deriving (Eq, Show)
+
+-- | Source presentation is an explicit capability, independent of semantic
+-- identity. A value can be presented either by the simple identifier supplied
+-- by a non-@rule@ declaration or by normalized Datra syntax.
+data ValuePresentation
+  = DeclarationPresentation SimpleIdentifierString
+  | IntegerPresentation !Integer
+  | NegatedPresentation !ValuePresentation
+  | FunctionTypePresentation !ValuePresentation !ValuePresentation
+  | ASTPresentation Expression
+  deriving (Eq, Show)
+
+-- | Total presentation outcome separating available source presentations from
+-- values without a canonical form yet. Only outer rendering boundaries project
+-- 'PresentationUnavailable' into 'TemporaryCanonicalPresentationUnavailable'.
+data PresentationOutcome
+  = Presented !ValuePresentation
+  | PresentationUnavailable !InterpretedValueKind
   deriving (Eq, Show)
 
 data AtlasMapFederationOperation
@@ -174,7 +195,7 @@ data FunctionFailure
   | AmbiguousFunctionArgumentBindings
   | NoApplicableFunctionAlternative
   | FunctionSignatureVarianceViolation
-  | FunctionSpecificationUndecidable String String
+  | FunctionSpecificationUndecidable !PresentationOutcome !PresentationOutcome
   | ExpectedFunctionValue
   | EmptyFunctionSum
   | NoMatchingFunctionSpecificationAlternative
@@ -196,7 +217,7 @@ data NameOverlap = NameOverlap
 data DeclarationInjectivityFailure
   = DeclarationValueCollision
       { declarationCollisionNames :: Maybe (String, String)
-      , declarationCollisionValue :: Maybe String
+      , declarationCollisionValue :: Maybe PresentationOutcome
       , declarationCollisionProviders :: Maybe (Expression, Expression)
       }
   | DeclarationInjectivityUndecidable
@@ -232,8 +253,8 @@ data InterpretingError
   | ForwardGenericBoundReference String String
   | ExpectedNaturalExponent InterpretedValueKind
   | NumericalOperationImpossible
-      { impossibleNumericalLeftOperand :: String
-      , impossibleNumericalRightOperand :: String
+      { impossibleNumericalLeftOperand :: !PresentationOutcome
+      , impossibleNumericalRightOperand :: !PresentationOutcome
       }
   | ExpectedInsertionOperand InterpretedValueKind
   | ExpectedTotalAtlasMap InterpretedValueKind
@@ -242,23 +263,23 @@ data InterpretingError
   | RedundantConcatenation
   | AccessRejected AccessError
   | GivenValueOutsideTypeAnnotation
-      { expectedTypeAnnotation :: String
-      , givenValue :: String
+      { expectedTypeAnnotation :: !PresentationOutcome
+      , givenValue :: !PresentationOutcome
       }
   | IdentifierStringMismatch
       { expectedIdentifierString :: String
       , givenIdentifierString :: String
       }
   | IntermediateTypeAnnotationOutsideTarget
-      { expectedTargetTypeAnnotation :: String
-      , givenIntermediateTypeAnnotation :: String
+      { expectedTargetTypeAnnotation :: !PresentationOutcome
+      , givenIntermediateTypeAnnotation :: !PresentationOutcome
       }
   | AtlasMapFederationOperationRefuted AtlasMapFederationRefutation
   | AtlasMapFederationOperationUndecidable AtlasMapFederationUncertainty
   | EitherAlternativesNotDistinct
   | AmbiguousStringTemplate
   | LookupRequiresString InterpretedValueKind
-  | LookupCaptureHasNoGenericMapView Natural (Either InterpretingError String)
+  | LookupCaptureHasNoGenericMapView !Natural !PresentationOutcome
   | InvalidAsciiStringCharacter Char
   deriving (Eq, Show)
 

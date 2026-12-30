@@ -147,8 +147,8 @@ module Evaluation.Value
   , DeclarationMemberKind (..)
   , valuesProveEqual
   , decideValueEquality
-  , canonicalResultsProveEqual
-  , decideCanonicalEquality
+  , semanticsProveEqual
+  , decideSemanticEquality
   , CollectionDependentSumKind (..)
   , CollectionDependentSum (..)
   , ExistentialPackageView (..)
@@ -163,7 +163,6 @@ module Evaluation.Value
   , valueSpecificationTarget
   , valueSpecificationSourceValue
   , ValueView (..)
-  , ValuePresentation (..)
   , SomeSuperEllipsisInsertion
   , InsertionCapability (..)
   , OrdinalSequence (..)
@@ -243,7 +242,6 @@ module Evaluation.Value
   , declarationGroupEntries
   , ScopeProtectionPolicy (..)
   , ScopeProtection (..)
-  , CanonicalResult (..)
   , InterpretedValue
   , InterpretedValueLength (..)
   , OrderedViewSpec (..)
@@ -300,8 +298,6 @@ module Evaluation.Value
   , interpretedValueInhabitation
   , uniqueInhabitant
   , requireNonSingletonTypeAnnotation
-  , interpretedCanonicalResult
-  , interpretedSemanticResult
   , isNothingValue
   , isSpecifiedNothing
   , makeJustValue
@@ -340,7 +336,6 @@ module Evaluation.Value
   ) where
 
 import Control.Applicative ((<|>))
-import Control.Monad (guard)
 import BooleanType (DatraBoolean (..))
 import AtlasMapFederationExpression
   ( AtlasMapFederationExpression (SingletonAtlasMapFederation) )
@@ -348,13 +343,12 @@ import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (isJust, isNothing, mapMaybe)
+import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( BranchIndex
   , DeclarationModifier
   , DependentDeclaration
   , Expression
-  , SimpleIdentifierString (..)
   , normalizeExpression
   )
 import DatraLanguage.ConcreteSyntax (privateIdentifierPrefixByte)
@@ -397,7 +391,6 @@ import DatraOrdinal
 import OrdinalEnumeration
   ( OrdinalEnumeration
   , ordinalEnumeration
-  , ordinalEnumerationPositions
   )
 import Evaluation.Error
   ( CallPreparationFailure
@@ -547,13 +540,12 @@ data DeclarationMemberKind
 
 valuesProveEqual :: InterpretedValue -> InterpretedValue -> Bool
 valuesProveEqual left right =
-  canonicalResultsProveEqual (interpretedSemanticResult left) (interpretedSemanticResult right)
+  semanticsProveEqual (interpretedSemantics left) (interpretedSemantics right)
 
 -- | Decide semantic equality between two evaluated values.
 decideValueEquality :: InterpretedValue -> InterpretedValue -> Decision ()
 decideValueEquality left right =
-  decideCanonicalEquality (interpretedSemanticResult left)
-    (interpretedSemanticResult right)
+  decideSemanticEquality (interpretedSemantics left) (interpretedSemantics right)
 
 -- | Structural provenance that remains meaningful after a source-level
 -- declaration has been evaluated.  This records constructors recognized by
@@ -624,8 +616,8 @@ data EvaluatedAtlasMapFederationMember
       !DeclarationMemberKind
       EvaluatedAtlasMapFederationMember
   | EvaluatedDependentSumMember InterpretedValue
-  | EvaluatedCanonicalTypeMember CanonicalResult
-  | EvaluatedSingletonAtlasMapMember CanonicalResult
+  | EvaluatedCanonicalTypeMember ValueSemantics
+  | EvaluatedSingletonAtlasMapMember ValueSemantics
   | EvaluatedSequentialAtlasMapMember [EvaluatedAtlasMapFederationMember]
   | EvaluatedExpansionAtlasMapMember
       EvaluatedAtlasMapFederationMember
@@ -1532,18 +1524,6 @@ data ValueView
   = ExactValue !ValueForm
   | SpecifiedValue !ValueSpecification !ValueForm
 
--- | Source presentation is an explicit capability, independent of semantic
--- identity. A value can be presented either by the simple identifier supplied
--- by a non-@rule@ declaration or by normalized Datra syntax. Values without
--- either capability are not renderable.
-data ValuePresentation
-  = DeclarationPresentation SimpleIdentifierString
-  | IntegerPresentation !Integer
-  | NegatedPresentation !ValuePresentation
-  | FunctionTypePresentation !ValuePresentation !ValuePresentation
-  | ASTPresentation Expression
-  deriving (Eq, Show)
-
 data InsertionCapability
   = NoInsertion
   | ValidInsertion SomeSuperEllipsisInsertion
@@ -1705,11 +1685,11 @@ data DeclarationCanonicalEvidence = DeclarationCanonicalEvidence
   }
 
 -- | Concrete canonical-value witness attached when a @val@ declaration
--- produces a value. Its source name is projected lazily on presentation demand.
+-- produces a value. Its source name is projected lazily on presentation demand
+-- inside 'Evaluation.Presentation'.
 data DeclarationCanonicalWitness = DeclarationCanonicalWitness
   { canonicalWitnessOccurrence :: DeclarationOccurrence
   , canonicalWitnessSource :: DeclarationSourceWitness
-  , canonicalWitnessName :: Either InterpretingError SimpleIdentifierString
   }
 
 type DeclarationNameSelector = String
@@ -2372,7 +2352,7 @@ isEmptyMap :: InterpretedValue -> Bool
 isEmptyMap value =
   interpretedValueHasTotalMap value
     && isEmptyPages (interpretedMapPageCount (interpretedMap value))
-    && interpretedSemanticResult value == CanonicalMap emptyAtlasPages []
+    && interpretedSemantics value == MapSemantics emptyAtlasPages []
 
 makeDependentSumCollectionValue
   :: CollectionDependentSumKind
@@ -2626,34 +2606,6 @@ requireNonSingletonTypeAnnotation :: InterpretedValue -> Either InterpretingErro
 requireNonSingletonTypeAnnotation value = case interpretedValueInhabitation value of
   UniqueInhabitant _ -> Left SingletonTypeAnnotation
   _ -> Right ()
-
-interpretedCanonicalResult :: InterpretedValue -> CanonicalResult
-interpretedCanonicalResult value =
-  case coalizedMapResult value of
-    Just result -> result
-    Nothing -> canonicalResult (interpretedSemantics value)
-
--- | Canonical rendering is a consumer of a coalized map, not part of its
--- construction. It follows the same fair enumeration for every ordinal order:
--- finite enumerations terminate, while transfinite enumerations stay lazy and
--- productive. Functions retain their callable presentation until concatenation
--- produces a map value.
-coalizedMapResult :: InterpretedValue -> Maybe CanonicalResult
-coalizedMapResult value = do
-  guard (isNothing (interpretedDependentDeclarationApplication value))
-  guard (case exactValueForm value of
-    Just (FunctionForm _) -> False
-    _ -> True)
-  coalized <- interpretedCoalizedMapView value
-  let valueMap = interpretedMap (coalizedMapOrdinalValue coalized)
-  pure (CanonicalMap
-    (interpretedMapPageCount valueMap)
-    (mapMaybe (fmap interpretedCanonicalResult . interpretedMapValueAt valueMap)
-      (ordinalEnumerationPositions (coalizedMapEnumeration coalized))))
-
--- | Structural identity for type checks and semantic comparisons.
-interpretedSemanticResult :: InterpretedValue -> CanonicalResult
-interpretedSemanticResult = canonicalResult . interpretedSemantics
 
 isNothingValue :: InterpretedValue -> Bool
 isNothingValue value = case exactValueForm value of

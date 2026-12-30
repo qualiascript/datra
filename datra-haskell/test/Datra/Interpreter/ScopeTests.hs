@@ -47,7 +47,7 @@ import DatraTypes
   , interpretedMap
   , interpretedMapFinalOrderType
   , interpretedMapValueAtChecked
-  , interpretedSemanticResult
+  , interpretedSemantics
   , interpretedScopeProtection
   , interpretedInteger
   , isEmptyMap
@@ -1502,8 +1502,8 @@ scopeProtectionTests =
         case result of
           Left failure -> assertBool (show failure) False
           Right value -> assertEqual "inaccessible observation"
-            (interpretedSemanticResult neverValue)
-            (interpretedSemanticResult value)
+            (interpretedSemantics neverValue)
+            (interpretedSemantics value)
     , testCase "derived results retain normalized policy metadata" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
@@ -1806,7 +1806,7 @@ pr2bRegressionTests =
           (isNothingValue fnEmpty)
         case evaluateExpressionInScope scope (FunctionApplication reqNamedFn (natural 3)) of
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
-          other -> assertFailure ("required named parameter must reject bare 3, got: " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("required named parameter must reject bare 3, got: " <> show (fmap interpretedSemantics other))
         maybeHead <- either (fail . show) pure
           (evaluateExpressionInScope scope (MaybeThen (AtlasMap [natural 7, natural 8]) (MapAccess (ref "it") (natural 0))))
         assertEqual "!? binds unwrapped it so it[0] yields Just 7"
@@ -1976,7 +1976,7 @@ pr2bRegressionTests =
           ] $ \(label, decl) ->
             case executeExpressionInScope scope (hostDoExpression [decl] (natural 0)) of
               Left OperationHasNoEffect -> pure ()
-              other -> assertFailure (label <> ": expected OperationHasNoEffect, got " <> show (fmap interpretedSemanticResult other))
+              other -> assertFailure (label <> ": expected OperationHasNoEffect, got " <> show (fmap interpretedSemantics other))
         -- Invalid modifier order: def let a : Nat := 5 (stored innermost-to-outermost as [let, def])
         assertEqual "def let a : Nat := 5 reports InvalidBlockEntryModifiers"
           (InvalidBlockEntryModifiers [DeclarationDef, DeclarationLet] [DeclarationLet, DeclarationDef])
@@ -1985,17 +1985,17 @@ pr2bRegressionTests =
         case executeExpressionInScope scope
             (hostDoExpression [addDeclarationModifier DeclarationDef (declareTypedValue headA (ref "Nat") (Minus (natural 1)))] (ref "a")) of
           Left (AtlasMapFederationOperationRefuted _) -> pure ()
-          other -> assertFailure ("def a : Nat := -1: expected subfederation refutation, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def a : Nat := -1: expected subfederation refutation, got " <> show (fmap interpretedSemantics other))
         -- Singleton annotation: def a : From00 := 0
         case executeExpressionInScope scope
             (hostDoExpression [addDeclarationModifier DeclarationDef (declareTypedValue headA (ref "From00") (natural 0))] (ref "a")) of
           Left SingletonTypeAnnotation -> pure ()
-          other -> assertFailure ("def a : From00 := 0: expected SingletonTypeAnnotation, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def a : From00 := 0: expected SingletonTypeAnnotation, got " <> show (fmap interpretedSemantics other))
         -- Modified declarations in expression position fail with OperationHasNoEffect
         forM_ [DeclarationDef, DeclarationLet, DeclarationRule] $ \m ->
           case evaluateExpressionInScope scope (DeclarationExpression (addDeclarationModifier m (declareValue headA (natural 5)))) of
             Left OperationHasNoEffect -> pure ()
-            other -> assertFailure (show m <> " in expression position: expected OperationHasNoEffect, got " <> show (fmap interpretedSemanticResult other))
+            other -> assertFailure (show m <> " in expression position: expected OperationHasNoEffect, got " <> show (fmap interpretedSemantics other))
 
     , testCase "uniform subtype-based shadowing and lazy annotation-only demand" $ do
         natType <- either (fail . show) pure naturalTypeValue
@@ -2021,7 +2021,7 @@ pr2bRegressionTests =
         assertEqual "def x : Int := 1 shadowed by x := 2" (Just 2) (interpretedInteger okInt)
         case nestedBlock [defTyped "x" (ref "Nat") (natural 1)] [declareValue (headOf "x") (Minus (natural 1))] (ref "x") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def x : Nat := 1 shadowed by x := -1: expected InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def x : Nat := 1 shadowed by x := -1: expected InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Unannotated def T := Int -> T := Nat / T := 5 succeed; def locked := 1 -> 1 succeeds, 2 fails
         _ <- either (fail . show) pure
           (nestedBlock [defPlain "T" (ref "Int")] [declareValue (headOf "T") (ref "Nat")] (ref "T"))
@@ -2033,7 +2033,7 @@ pr2bRegressionTests =
         assertEqual "def locked := 1 shadowed by locked := 1" (Just 1) (interpretedInteger okLocked)
         case nestedBlock [defPlain "locked" (natural 1)] [declareValue (headOf "locked") (natural 2)] (ref "locked") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def locked := 1 shadowed by locked := 2: expected InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def locked := 1 shadowed by locked := 2: expected InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Lazy annotation-only demand: def x : Nat := broken_undef shadowed by x := 2 does NOT force broken_undef
         lazyRes <- either (fail . show) pure
           (nestedBlock [defTyped "x" (ref "Nat") (ref "broken_undef")] [declareValue (headOf "x") (natural 2)] (ref "x"))
@@ -2055,11 +2055,11 @@ pr2bRegressionTests =
           (Just 2) (interpretedInteger paramOk)
         case nestedBlock [paramDef] [declareValue (headOf "slot_3") (Minus (natural 1))] (ref "slot_3") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("parameterized def shadowed by slot_3 := -1: expected InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("parameterized def shadowed by slot_3 := -1: expected InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Nested def chain soundness: cannot widen Nat to Int, and inner narrowing Nat blocks -5
         case nestedBlock [defTyped "x" (ref "Nat") (natural 1)] [defTyped "x" (ref "Int") (natural 2)] (ref "x") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def x : Nat := 1 shadowed by def x : Int := 2 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def x : Nat := 1 shadowed by def x : Int := 2 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         let threeLevel = executeExpressionInScope scope
               (hostDoExpression [defTyped "x" (ref "Int") (natural 1)]
                 (hostDoExpression [defTyped "x" (ref "Nat") (natural 2)]
@@ -2068,14 +2068,14 @@ pr2bRegressionTests =
               >>= \b2 -> maybe (Left OperationHasNoEffect) (executeExpressionBlock scope) (interpretedExpressionBlock b2)
         case threeLevel of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("nested def Int -> def Nat -> x := -5 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("nested def Int -> def Nat -> x := -5 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Unannotated non-singleton def rejects wider / outside values
         case nestedBlock [defPlain "T" (ref "Nat")] [declareValue (headOf "T") (ref "Int")] (ref "T") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def T := Nat shadowed by T := Int must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def T := Nat shadowed by T := Int must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         case nestedBlock [defPlain "T" (ref "Nat")] [declareValue (headOf "T") (Minus (natural 1))] (ref "T") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def T := Nat shadowed by T := -1 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def T := Nat shadowed by T := -1 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Range narrowing and boundary enforcement
         r05 <- either (fail . show) pure (valuedNaturalRangeValue 0 5)
         r010 <- either (fail . show) pure (valuedNaturalRangeValue 0 10)
@@ -2100,10 +2100,10 @@ pr2bRegressionTests =
           (nestedIn rangeScope [defTyped "r" (ref "R010") (natural 5)] [declareValue (headOf "r") (ref "R05")] (ref "r"))
         case nestedIn rangeScope [defTyped "r" (ref "R010") (natural 5)] [declareValue (headOf "r") (natural 11)] (ref "r") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def r : R010 shadowed by r := 11 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def r : R010 shadowed by r := 11 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         case nestedIn rangeScope [defTyped "r" (ref "R010") (natural 5)] [declareValue (headOf "r") (ref "R012")] (ref "r") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def r : R010 shadowed by r := R012 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def r : R010 shadowed by r := R012 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Optional value (Int?) subtyping in def: () and Just 3 succeed, bare 3 fails
         _ <- either (fail . show) pure
           (nestedIn rangeScope [defTyped "opt" (OptionalType (ref "Int")) (AtlasMap [])] [declareValue (headOf "opt") (AtlasMap [])] (ref "opt"))
@@ -2111,14 +2111,14 @@ pr2bRegressionTests =
           (nestedIn rangeScope [defTyped "opt" (OptionalType (ref "Int")) (AtlasMap [])] [declareValue (headOf "opt") (ref "just_3")] (ref "opt"))
         case nestedIn rangeScope [defTyped "opt" (OptionalType (ref "Int")) (AtlasMap [])] [declareValue (headOf "opt") (natural 3)] (ref "opt") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def opt : Int? shadowed by bare 3 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def opt : Int? shadowed by bare 3 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Inner rule shadowing an enclosing def enforces the same subtype check
         ruleOk <- either (fail . show) pure
           (nestedBlock [defTyped "x" (ref "Nat") (natural 1)] [addDeclarationModifier DeclarationRule (declareValue (headOf "x") (natural 2))] (ref "x"))
         assertEqual "def x : Nat := 1 shadowed by rule x := 2" (Just 2) (interpretedInteger ruleOk)
         case nestedBlock [defTyped "x" (ref "Nat") (natural 1)] [addDeclarationModifier DeclarationRule (declareValue (headOf "x") (Minus (natural 1)))] (ref "x") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("def x : Nat := 1 shadowed by rule x := -1 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("def x : Nat := 1 shadowed by rule x := -1 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Dependent parameterized def $"pick_%(i : Nat)" : (0 | i) := 0 -> pick_3 := 3 succeeds, pick_3 := 2 fails
         let depParamDef = addDeclarationModifier DeclarationDef
               (declareTypedValue
@@ -2135,7 +2135,7 @@ pr2bRegressionTests =
           (Just 3) (interpretedInteger depParamOk)
         case nestedBlock [depParamDef] [declareValue (headOf "pick_3") (natural 2)] (ref "pick_3") of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("dependent parameterized def pick_%(i : Nat) : (0 | i) shadowed by pick_3 := 2 must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("dependent parameterized def pick_%(i : Nat) : (0 | i) shadowed by pick_3 := 2 must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- StrictImport (`with`) shadowing an enclosing def enforces the same subtype check
         okMod <- either (fail . show) pure
           (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "def-sub-ok")
@@ -2156,7 +2156,7 @@ pr2bRegressionTests =
         assertEqual "with OkMod (x := 4) satisfies enclosing def x : Nat" (Just 4) (interpretedInteger withOkVal)
         case withInner "BadMod" of
           Left (InconsistentShadowing _) -> pure ()
-          other -> assertFailure ("with BadMod (x := -4) under def x : Nat must fail InconsistentShadowing, got " <> show (fmap interpretedSemanticResult other))
+          other -> assertFailure ("with BadMod (x := -4) under def x : Nat must fail InconsistentShadowing, got " <> show (fmap interpretedSemantics other))
         -- Positive control: non-def outer binding remains freely shadowable
         freeShadow <- either (fail . show) pure
           (nestedBlock [declareValue (headOf "x") (natural 1)] [declareValue (headOf "x") (Minus (natural 5))] (ref "x"))

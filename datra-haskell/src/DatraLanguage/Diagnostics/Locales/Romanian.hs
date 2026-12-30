@@ -30,7 +30,7 @@ import DatraLanguage.AST
   )
 import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.Pretty (renderAsciiStringLiteral)
-import Evaluation.Presentation (renderValuePresentation)
+import Evaluation.Presentation (foldPresentationOutcome, renderValuePresentation)
 import Evaluation.Error
   ( InterpretedValueKind (..)
   , InterpretingError (..)
@@ -170,16 +170,16 @@ localizeCandidateRejectionReport report = LocalizedMessage
     , "motiv: " <> candidateRejectionReasonText
         (rejectedCandidateReason report)
     ]
-    <> maybe [] (evidence "așteptat: ")
+    <> maybe [] (\v -> ["așteptat: " <> foldPresentationOutcome renderValuePresentation valueKind v])
       (rejectedCandidateExpected report)
-    <> maybe [] (evidence "efectiv: ")
+    <> maybe [] (\v -> ["efectiv: " <> foldPresentationOutcome renderValuePresentation valueKind v])
       (rejectedCandidateActual report)
-    <> concat [evidence ("intrare dedusă " <> show index <> ": ") value
-      | (index, value) <- rejectedCandidateInputs report]
+    <> [ "intrare dedusă " <> show index <> ": " <> foldPresentationOutcome renderValuePresentation valueKind value
+       | (index, value) <- rejectedCandidateInputs report
+       ]
     <> concatMap (failureDetails "cauză: ") (rejectedCandidateCauses report)
   )
   where
-    evidence prefix = either (failureDetails prefix) (pure . (prefix <>))
     failureDetails prefix failure = case localizeInterpretingError failure of
       LocalizedMessage summary details -> (prefix <> summary) : details
 
@@ -252,7 +252,7 @@ localizeInterpretingError reason =
                   [ "primul nume: " <> first
                   , "al doilea nume: " <> second
                   ]) names
-              <> maybe [] (\valueText -> ["valoare comună: " <> valueText]) shared
+              <> maybe [] (\outcome -> ["valoare comună: " <> foldPresentationOutcome renderValuePresentation valueKind outcome]) shared
               <> maybe [] (\(earlier, later) ->
                     [ "prima sursă: " <> renderSourceExpression earlier
                     , "a doua sursă: " <> renderSourceExpression later
@@ -297,8 +297,8 @@ localizeInterpretingError reason =
     NumericalOperationImpossible left right ->
       LocalizedMessage
         "operația numerică este imposibilă pentru acești operanzi"
-        [ "operand stâng: " <> left
-        , "operand drept: " <> right
+        [ "operand stâng: " <> foldPresentationOutcome renderValuePresentation valueKind left
+        , "operand drept: " <> foldPresentationOutcome renderValuePresentation valueKind right
         ]
     ExpectedInsertionOperand actual ->
       LocalizedMessage
@@ -322,8 +322,8 @@ localizeInterpretingError reason =
     GivenValueOutsideTypeAnnotation expected given ->
       LocalizedMessage
         "valoarea dată este în afara adnotării de tip"
-        [ "așteptat: " <> expected
-        , "dat: " <> given
+        [ "așteptat: " <> foldPresentationOutcome renderValuePresentation valueKind expected
+        , "dat: " <> foldPresentationOutcome renderValuePresentation valueKind given
         ]
     IdentifierStringMismatch expected given ->
       LocalizedMessage
@@ -334,8 +334,8 @@ localizeInterpretingError reason =
     IntermediateTypeAnnotationOutsideTarget expected given ->
       LocalizedMessage
         "adnotarea de tip intermediară nu se încadrează în adnotarea de tip țintă"
-        [ "așteptat: " <> expected
-        , "dat: " <> given
+        [ "așteptat: " <> foldPresentationOutcome renderValuePresentation valueKind expected
+        , "dat: " <> foldPresentationOutcome renderValuePresentation valueKind given
         ]
     AtlasMapFederationOperationRefuted refutation ->
       case refutation of
@@ -379,10 +379,10 @@ localizeInterpretingError reason =
         "operatorul de căutare necesită o expresie șir"
         ["tipul operandului: " <> valueKind kind]
     LookupCaptureHasNoGenericMapView index capture ->
-      let LocalizedMessage summary details =
-            either localizeInterpretingError (\description -> LocalizedMessage description []) capture
-      in LocalizedMessage "captura de căutare nu are o vedere de hartă generică"
-        (("indexul capturii: " <> show index) : ("captura: " <> summary) : details)
+      LocalizedMessage "captura de căutare nu are o vedere de hartă generică"
+        [ "indexul capturii: " <> show index
+        , "captura: " <> foldPresentationOutcome renderValuePresentation valueKind capture
+        ]
     InvalidAsciiStringCharacter character ->
       LocalizedMessage
         "șirul conține un caracter din afara hărții ASCII"
@@ -404,7 +404,9 @@ localizeFunctionFailure failure =
         ["intrarea trebuie să fie contravariantă, iar ieșirea covariantă"]
     FunctionSpecificationUndecidable source target ->
       LocalizedMessage "specificația funcției nu poate fi decisă"
-        ["sursă: " <> source, "țintă: " <> target]
+        [ "sursă: " <> foldPresentationOutcome renderValuePresentation valueKind source
+        , "țintă: " <> foldPresentationOutcome renderValuePresentation valueKind target
+        ]
     ExpectedFunctionValue ->
       LocalizedMessage "era așteptată o valoare funcție" []
     EmptyFunctionSum ->

@@ -7,6 +7,7 @@ module Evaluation.Declaration.Projection
 
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST (BranchIndex, Expression, stringTemplateExpression)
+import DatraLanguage.AST.Source (renderSourceExpression)
 import DatraLanguage.SlotIndex (atSlot, indexedSlots, slotFromNatural)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import DatraTypes
@@ -169,6 +170,5 @@ declarationDescriptorProjection branches describe = ordinalProjection
         | let branchIndex = slotFromNatural idx
         , Just (written, preparedBranch) <- atSlot branchIndex branches -> do
             branch <- preparedBranch
-            name <- projectDeclarationBranchDescriptor branch
-            Just <$> describe branchIndex name written branch
+            Just <$> describe branchIndex (renderSourceExpression written) written branch
       _ -> Right Nothing

@@ -34,7 +34,7 @@ import DatraTypes
   , interpretedFunction
   , interpretedMap
   , interpretedMapValueAtChecked
-  , interpretedSemanticResult
+  , interpretedSemantics
   , listTypeValue
   , makeCheckedLazyMapValue
   , naturalTypeValue
@@ -785,8 +785,8 @@ nestedGenericConstructionTests =
               value <- evaluate expression
               function <- maybe (fail "expected a function signature") pure
                 (interpretedFunction value)
-              pure (interpretedSemanticResult (functionDomain function),
-                interpretedSemanticResult (functionCodomain function))
+              pure (interpretedSemantics (functionDomain function),
+                interpretedSemantics (functionCodomain function))
         expected <- contract dependentSignature
         mapM_ (\callable -> do
           actual <- contract callable
@@ -871,11 +871,11 @@ nestedGenericConstructionTests =
             original = instantiateGeneric AST.GenericSum bound (natural 20)
             refined = AST.MapSpecification original (innerSignature AST.GenericSum bound)
             package = AST.AtlasMap [natural 2, natural 20]
-        expected <- interpretedSemanticResult <$> evaluate package
+        expected <- interpretedSemantics <$> evaluate package
         mapM_ (\callable -> do
           result <- evaluate (AST.MapSpecification package callable)
           assertEqual "the dependent sum accepts its witness and fibre"
-            expected (interpretedSemanticResult result))
+            expected (interpretedSemantics result))
           [original, refined]
     , HUnit.testCase "narrowed function refinement cannot use the old projection" $ do
         let refined = AST.MapSpecification (instantiate reference)
@@ -967,7 +967,7 @@ nestedGenericConstructionTests =
           [evaluatedDependentDeclaration "callback" callback]
           (AST.FunctionApplication (identifier "callback") (natural 0)))
         assertEqual "the projected callable retains the selected witness"
-          (interpretedSemanticResult (naturalValue 1)) (interpretedSemanticResult result)
+          (interpretedSemantics (naturalValue 1)) (interpretedSemantics result)
     , HUnit.testCase "generic map filtering preserves optional-name specification" $ do
         let target = optionalDependentType "visible" (identifier "Nat")
             plain = declarationValue "visible" (natural 2)
@@ -992,18 +992,18 @@ nestedGenericConstructionTests =
           >>= maybe (fail "expected the retained visible row") pure
         ordinal <- evaluateWithRows selected
         assertEqual "named and ordinal selection retain the same ordinary value"
-          (interpretedSemanticResult ordinal)
-          (interpretedSemanticResult (namedMemberValue visibleMember))
+          (interpretedSemantics ordinal)
+          (interpretedSemantics (namedMemberValue visibleMember))
         expected <- evaluate (AST.MapSpecification plain target)
         specified <- traverse evaluateWithRows
           [ AST.MapSpecification selected target
           ]
         mapM_ (assertEqual "specification preserves the optional name"
-          (interpretedSemanticResult expected) . interpretedSemanticResult) specified
+          (interpretedSemantics expected) . interpretedSemantics) specified
         optionalTarget <- evaluate target
         included <- either (fail . show) pure (subfederationValues ordinal optionalTarget)
         assertEqual "the retained value inhabits the optional-name family"
-          (interpretedSemanticResult (booleanValue True)) (interpretedSemanticResult included)
+          (interpretedSemantics (booleanValue True)) (interpretedSemantics included)
     ]
   where
     identifier = AST.IdentifierReference . ident
@@ -1100,8 +1100,8 @@ genericDomainOwnershipTests =
             (bind AST.GenericSum (AST.Equality witness witness)) (named "second" 8)) of
           Left failure -> assertFailure (show failure)
           Right value -> assertEqual "the bound witness"
-            (interpretedSemanticResult (booleanValue True))
-            (interpretedSemanticResult value)
+            (interpretedSemantics (booleanValue True))
+            (interpretedSemantics value)
     , HUnit.testCase "constructing a sum without a range envelope leaves its body untouched" $
         case evaluateClosedWithDeclarations
           [ hostBinding
@@ -1169,8 +1169,8 @@ genericDomainOwnershipTests =
         closed <- evaluateOpen (applyBody (AST.Equality witnessValue witnessValue))
           >>= either (fail . show) pure
         assertEqual "a public observation may escape"
-          (interpretedSemanticResult (booleanValue True))
-          (interpretedSemanticResult closed)
+          (interpretedSemantics (booleanValue True))
+          (interpretedSemantics closed)
         escaped <- evaluateOpen (applyBody witnessValue)
         case escaped of
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
@@ -1199,7 +1199,7 @@ genericDomainOwnershipTests =
             access base index = AST.MapAccess base (natural index)
             comparePaths label expected function = do
               let check path = assertEqual (label <> " " <> path)
-                    (interpretedSemanticResult expected) . interpretedSemanticResult
+                    (interpretedSemantics expected) . interpretedSemantics
               direct <- evaluate (label <> " ordinary") [] (ordinary function)
               check "ordinary" direct
               ordinal <- evaluate (label <> " ordinal") [] (access (access function 1) 0)
@@ -1314,14 +1314,14 @@ pr1aGenericAndOverloadTests =
             badPositional = AST.AtlasMap [ref "Nat", natural 3]
         closedObs <- evalBase (AST.FunctionApplication (mkFn testAnyExpr (AST.Equality (ref "x") (natural 3))) arg)
         assertEqual "positive control permits closed observation of inline multi-branch ^T parameter"
-          (interpretedSemanticResult (booleanValue True)) (interpretedSemanticResult closedObs)
+          (interpretedSemantics (booleanValue True)) (interpretedSemantics closedObs)
         posRejected <- evalBaseRaw (AST.FunctionApplication (mkFn testAnyExpr (AST.Equality (ref "x") (natural 3))) badPositional)
         assertEqual "required public name rejects positional argument"
           (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
           (fmap renderInterpretedValue posRejected)
         escaped <- evalBase (AST.FunctionApplication (mkFn (ref "Never") (ref "x")) arg)
         assertEqual "escaping inline multi-branch ^T parameter is blocked as Never"
-          (interpretedSemanticResult neverValue) (interpretedSemanticResult escaped)
+          (interpretedSemantics neverValue) (interpretedSemantics escaped)
 
     , HUnit.testCase "MapConcatenation domain parameters receive telescope validation and ^T protection" $ do
         -- ((^T :: Any), (y : T)) -> Any
@@ -1336,14 +1336,14 @@ pr1aGenericAndOverloadTests =
             badArg = AST.AtlasMap [ref "Nat", declarationValue "y" (asciiString "bad")]
         closedObs <- evalBase (AST.FunctionApplication (mkFn testAnyExpr (AST.Equality (ref "y") (natural 3))) goodArg)
         assertEqual "positive control accepts matching MapConcatenation slot"
-          (interpretedSemanticResult (booleanValue True)) (interpretedSemanticResult closedObs)
+          (interpretedSemantics (booleanValue True)) (interpretedSemantics closedObs)
         badRes <- evalBaseRaw (AST.FunctionApplication (mkFn testAnyExpr (ref "y")) badArg)
         assertEqual "mismatched MapConcatenation slot fails validation"
           (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
           (fmap renderInterpretedValue badRes)
         escaped <- evalBase (AST.FunctionApplication (mkFn (ref "Never") (ref "y")) goodArg)
         assertEqual "MapConcatenation slot inherits ^T protection"
-          (interpretedSemanticResult neverValue) (interpretedSemanticResult escaped)
+          (interpretedSemantics neverValue) (interpretedSemantics escaped)
 
     , HUnit.testCase "EitherType unnamed domain slot validates against instantiated generic" $ do
         -- ((&T :: Any); (T | (tag : Str))) -> Any

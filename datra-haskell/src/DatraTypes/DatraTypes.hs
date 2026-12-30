@@ -147,10 +147,15 @@ module DatraTypes
   , interpretedFunction
   , InterpretedValue
   , ValuePresentation (..)
+  , PresentationOutcome (..)
+  , foldPresentationOutcome
   , canonicalValueText
   , presentValueWith
   , selectValuePresentation
+  , presentationValue
   , renderValuePresentation
+  , renderPresentationOutcome
+  , requireCanonicalValueText
   , EvaluationIdentity
   , IdentityFork ((:&))
   , rootEvaluationIdentity
@@ -172,7 +177,7 @@ module DatraTypes
   , interpretedScopeProtection
   , protectInterpretedValue
   , withoutScopeProtection
-  , CanonicalResult (..)
+  , ValueSemantics (..)
   , InterpretedValueKind (..)
   , InterpretedMap
   , NamedMember (..)
@@ -210,7 +215,6 @@ module DatraTypes
   , withCanonicalValueWitness
   , projectDeclarationSourceName
   , projectDeclarationBranchText
-  , projectDeclarationBranchDescriptor
   , presentCanonicalValue
   , canonicalRecoverValue
   , makeDeclarationCanonicalEvidence
@@ -340,6 +344,8 @@ module DatraTypes
   , plusValue
   , minusValue
   , multiplyValues
+  , NumericalFailure (..)
+  , liftNumericalFailure
   , exponentiateValues
   , compareIntegerLimitValues
   , ordinalSumValues
@@ -492,8 +498,7 @@ module DatraTypes
   , interpretedValueHasTotalMap
   , uniqueInhabitant
   , requireNonSingletonTypeAnnotation
-  , interpretedCanonicalResult
-  , interpretedSemanticResult
+  , interpretedSemantics
   , valuesProveEqual
   , decideValueEquality
   , interpretedExplicitOrdinal
@@ -572,7 +577,6 @@ import Evaluation.Either
 import Evaluation.ValueImage
   ( projectDeclarationSourceName
   , projectDeclarationBranchText
-  , projectDeclarationBranchDescriptor
   , presentCanonicalValue
   , canonicalRecoverValue
   , makeDeclarationCanonicalEvidence
@@ -635,10 +639,16 @@ import Evaluation.Optional
   , maybeUnderlying
   )
 import Evaluation.Presentation
-  ( canonicalValueText
+  ( ValuePresentation (..)
+  , PresentationOutcome (..)
+  , foldPresentationOutcome
+  , canonicalValueText
   , presentValueWith
   , selectValuePresentation
+  , presentationValue
   , renderValuePresentation
+  , renderPresentationOutcome
+  , requireCanonicalValueText
   )
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook (..))
 import Evaluation.Namespace
@@ -713,6 +723,8 @@ import Evaluation.Overload
   )
 import Evaluation.Numerical
   ( addValues
+  , NumericalFailure (..)
+  , liftNumericalFailure
   , compareIntegerLimitValues
   , ConstantNumericalOperation (..)
   , IntegerLimit (..)
@@ -923,10 +935,9 @@ import Evaluation.Value
   , interpretedFunction
   , DeclarationHeadRule
   , DeclarationBodyRule
-  , CanonicalResult (..)
+  , ValueSemantics (..)
   , InterpretedMap
   , InterpretedValue
-  , ValuePresentation (..)
   , NamedMember (..)
   , PreparedDependentSlot
       ( preparedDependentSlotHead
@@ -979,8 +990,7 @@ import Evaluation.Value
   , interpretedScopeProtection
   , protectInterpretedValue
   , withoutScopeProtection
-  , interpretedCanonicalResult
-  , interpretedSemanticResult
+  , interpretedSemantics
   , valuesProveEqual
   , decideValueEquality
   , interpretedCanonicalValueWitness
