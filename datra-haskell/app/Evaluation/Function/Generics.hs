@@ -10,9 +10,9 @@ module Evaluation.Function.Generics
   , genericDomainBindings
   , genericWitnessDeclarations
   , evaluateGenericBound
-  , validateGenericArgumentsExcept
+  , DomainTelescopeMode (..)
+  , walkDomainTelescope
   , inferGenericArgument
-  , prepareProtectedDomain
   , genericFamilyEnvelope
   , genericFunctionCoalizedMapView
   ) where
@@ -60,7 +60,7 @@ import Evaluation.Scope
   , handoffScopeValue
   )
 import Evaluation.Scope.GenericProtection (genericContinuationHandoff, protectGenericExistential)
-import Evaluation.Scope.Protection (currentScopeLabel, protectWithPoliciesOf)
+import Evaluation.Scope.Protection (authorizeProtectedValue, currentScopeLabel, protectWithPoliciesOf)
 
 validateGenericFunctionType
   :: Interpreter
@@ -142,53 +142,93 @@ requireGenericWitness binder bindings =
     Right
     (Map.lookup (genericBinderPosition binder) bindings)
 
--- | Validate the generic telescope from left to right, then validate EVERY
--- matched ordinary parameter slot (named and unnamed) strictly by
--- 'ParameterSlotIndex' in the resulting scope.
-validateGenericArgumentsExcept
-  :: Set GenericBinderIndex
+-- | Mode for the single unified domain-telescope pass:
+--   * 'ValidateDomainOnly': overload-selection validation (skipping trusted
+--     generic positions, validating all remaining generic bounds and ordinary
+--     slot annotations).
+--   * 'ValidateAndProtectDomain': invocation-time pass inside a detached
+--     'bodySeed' that validates ordinary slot annotations (authorizing
+--     @target@ before 'specifyValues') and attaches @^T@ protection to every
+--     generic witness and matched ordinary slot (named and unnamed) in one walk.
+data DomainTelescopeMode
+  = ValidateDomainOnly (Set GenericBinderIndex)
+  | ValidateAndProtectDomain Scope
+
+-- | Single unified telescope walk over generic binders and matched ordinary
+-- slots (named and unnamed), replacing separate validation and protection passes.
+walkDomainTelescope
+  :: DomainTelescopeMode
   -> [GenericBinder NamedSlotBinding]
   -> Map ParameterSlotIndex CompiledOrdinarySlot
   -> MatchedArgumentBindings
-  -> EvalM ()
-validateGenericArgumentsExcept trustedPositions generics ordinarySlots supplied = do
+  -> EvalM MatchedArgumentBindings
+walkDomainTelescope mode generics ordinarySlots supplied = do
   identity <- askIdentity
-  captured <- askScope
-  let genericsId :& slotsId :& _ = forkIdentities identity
-      activeGenerics = activeGenericMap generics (matchedGenericBindings supplied)
+  parent <- askScope
+  let domainId :& genericsId :& slotsId :& _ = forkIdentities identity
+      (evalBase, protectScope) = case mode of
+        ValidateDomainOnly _ -> (parent, Nothing)
+        ValidateAndProtectDomain bodyScope ->
+          let ds = enterScopeWithReceiver domainId (scopeActivation bodyScope)
+                     genericContinuationHandoff parent
+          in (ds, Just ds)
 
-      validateGenerics genericScope [] =
-        withActiveGenericsM activeGenerics $
-          validateSlots genericScope [] (Map.toAscList ordinarySlots)
-      validateGenerics genericScope (binder : remaining) = do
+      walkGenerics prepared [] = pure prepared
+      walkGenerics prepared (binder : remaining) = do
         let position = genericBinderPosition binder
+            dependentScope = genericDomainBindings generics
+              (makeMatchedArgumentBindings prepared Map.empty)
         witness <- liftEitherEval (requireGenericWitness binder (matchedGenericBindings supplied))
-        unless (Set.member position trustedPositions) $ do
-          target <- withEvalIdentity (slotEvaluationIdentity position genericsId)
-            (evaluateGenericBound genericScope binder)
-          () <$ liftEitherEval (specifyValues witness target)
-        validateGenerics
-          (genericWitnessDeclarations binder witness <> genericScope)
-          remaining
+        nextWitness <- case (mode, protectScope) of
+          (ValidateDomainOnly trusted, _) -> do
+            unless (Set.member position trusted) $ do
+              target <- inEvalContext (slotEvaluationIdentity position genericsId) evalBase
+                (evaluateGenericBound dependentScope binder)
+              () <$ liftEitherEval (specifyValues witness target)
+            pure witness
+          (ValidateAndProtectDomain _, Just ds) ->
+            case genericArgumentPolarity (genericBinderArgument binder) of
+              GenericSum ->
+                pure (protectGenericExistential (currentScopeLabel (scopeActivation ds)) witness)
+              GenericProduct -> do
+                target <- inEvalContext (slotEvaluationIdentity position genericsId) ds
+                  (evaluateGenericBound dependentScope binder)
+                pure (protectWithPoliciesOf (scopeActivation ds) [target] witness)
+          _ -> pure witness
+        walkGenerics (Map.insert position nextWitness prepared) remaining
 
-      validateSlots _ _ [] = pure ()
-      validateSlots genericScope priorNamed ((slotIdx, slot) : remaining) = do
-        nextPrior <- case Map.lookup slotIdx (matchedSlotBindings supplied) of
-          Just binding -> do
-            case ordinarySlotAnnotation slot of
-              Just annotation -> do
-                target <- inEvalContext
-                  (slotEvaluationIdentity slotIdx slotsId)
-                  (extendDependentDeclarations (priorNamed <> genericScope) captured)
-                  (evalExpression annotation)
+      walkSlots _ prepared [] = pure prepared
+      walkSlots preparedGenerics prepared ((slotIdx, binding) : remaining) = do
+        nextBinding <- case Map.lookup slotIdx ordinarySlots >>= ordinarySlotAnnotation of
+          Just annotation -> do
+            let slotScope = extendDependentDeclarations
+                  (genericDomainBindings generics
+                    (makeMatchedArgumentBindings preparedGenerics prepared))
+                  evalBase
+            target <- inEvalContext (slotEvaluationIdentity slotIdx slotsId) slotScope
+              (evalExpression annotation)
+            case protectScope of
+              Nothing -> do
                 () <$ liftEitherEval (specifyValues (matchedSlotValue binding) target)
-              Nothing -> pure ()
-            pure $ case matchedSlotName binding of
-              Just name -> bindParameterSlot name (matchedSlotValue binding) : priorNamed
-              Nothing -> priorNamed
-          Nothing -> pure priorNamed
-        validateSlots genericScope nextPrior remaining
-  validateGenerics [] generics
+                pure binding
+              Just ds -> do
+                let activation = scopeActivation ds
+                    authTarget = either id id (authorizeProtectedValue activation target)
+                    authValue = either id id (authorizeProtectedValue activation (matchedSlotValue binding))
+                () <$ liftEitherEval (specifyValues authValue authTarget)
+                let protected = protectWithPoliciesOf activation [target] (matchedSlotValue binding)
+                pure (binding { matchedSlotValue = protected })
+          Nothing -> pure binding
+        walkSlots preparedGenerics (Map.insert slotIdx nextBinding prepared) remaining
+
+  preparedGenerics <- walkGenerics Map.empty generics
+  preparedSlots <- withActiveGenericsM (activeGenericMap generics preparedGenerics) $
+    walkSlots preparedGenerics Map.empty (Map.toAscList (matchedSlotBindings supplied))
+  pure $ case protectScope of
+    Nothing -> makeMatchedArgumentBindings preparedGenerics preparedSlots
+    Just ds -> makeMatchedArgumentBindings
+      (Map.map (handoffScopeValue ds) preparedGenerics)
+      (Map.map (\b -> b { matchedSlotValue = handoffScopeValue ds (matchedSlotValue b) }) preparedSlots)
 
 inferGenericArgument
   :: [GenericBinder NamedSlotBinding]
@@ -315,59 +355,3 @@ genericFamilyEnvelope generics expressionValue
               tell (Any True) >> SuperEllipsisRangePlus <$> go lower
         FunctionTypeExpression {} -> pure current
         _ -> traverseExpressionChildren go current
-
--- | Protect every generic witness and ordinary parameter slot (named and
--- unnamed) by 'ParameterSlotIndex' in telescope order, returning the complete
--- protected 'MatchedArgumentBindings' for body installation.
-prepareProtectedDomain
-  :: Scope
-  -> [GenericBinder NamedSlotBinding]
-  -> Map ParameterSlotIndex CompiledOrdinarySlot
-  -> MatchedArgumentBindings
-  -> EvalM MatchedArgumentBindings
-prepareProtectedDomain bodyScope generics ordinarySlots supplied = do
-  identity <- askIdentity
-  parent <- askScope
-  let domainId :& genericsId :& slotsId :& _ = forkIdentities identity
-      domainScope = enterScopeWithReceiver
-        domainId
-        (scopeActivation bodyScope)
-        genericContinuationHandoff
-        parent
-      domainActivation = scopeActivation domainScope
-      domainLabel = currentScopeLabel domainActivation
-
-      go prepared [] = pure prepared
-      go prepared (binder : remaining) = do
-        let position = genericBinderPosition binder
-            dependentScope = genericDomainBindings generics
-              (makeMatchedArgumentBindings prepared Map.empty)
-        witness <- liftEitherEval (requireGenericWitness binder (matchedGenericBindings supplied))
-        protectedWitness <- case genericArgumentPolarity (genericBinderArgument binder) of
-          GenericSum -> pure (protectGenericExistential domainLabel witness)
-          GenericProduct -> do
-            target <- inEvalContext (slotEvaluationIdentity position genericsId) domainScope
-              (evaluateGenericBound dependentScope binder)
-            pure (protectWithPoliciesOf domainActivation [target] witness)
-        go (Map.insert position protectedWitness prepared) remaining
-
-      protectBindings _ prepared [] = pure prepared
-      protectBindings preparedGenerics prepared ((slotIdx, binding) : remaining) = do
-        protectedBinding <- case Map.lookup slotIdx ordinarySlots >>= ordinarySlotAnnotation of
-          Just annotation -> do
-            target <- inEvalContext
-              (slotEvaluationIdentity slotIdx slotsId)
-              (extendDependentDeclarations
-                (genericDomainBindings generics (makeMatchedArgumentBindings preparedGenerics prepared))
-                domainScope)
-              (evalExpression annotation)
-            let protected = protectWithPoliciesOf domainActivation [target] (matchedSlotValue binding)
-            pure (binding { matchedSlotValue = protected })
-          Nothing -> pure binding
-        protectBindings preparedGenerics (Map.insert slotIdx protectedBinding prepared) remaining
-  preparedGenerics <- go Map.empty generics
-  preparedSlots <- withActiveGenericsM (activeGenericMap generics preparedGenerics) $
-    protectBindings preparedGenerics Map.empty (Map.toAscList (matchedSlotBindings supplied))
-  pure (makeMatchedArgumentBindings
-    (Map.map (handoffScopeValue domainScope) preparedGenerics)
-    (Map.map (\b -> b { matchedSlotValue = handoffScopeValue domainScope (matchedSlotValue b) }) preparedSlots))

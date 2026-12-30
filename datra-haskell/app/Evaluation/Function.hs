@@ -165,7 +165,7 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
     withEvalIdentity inferId (inferGenericArgument generics binder target evidence prior))
   validateArgs <- captureEval (\(trusted, selectedBindings) ->
     withEvalIdentity validateId
-      (validateGenericArgumentsExcept trusted generics ordinarySlots selectedBindings))
+      (() <$ walkDomainTelescope (ValidateDomainOnly trusted) generics ordinarySlots selectedBindings))
   let prepareWith trusted argument = first toCallPreparationFailure $ do
         (prepared, selectedBindings) <-
           overloadArgumentSchemaCompleteWithTrustedGenerics
@@ -180,14 +180,12 @@ createFunctionWithEvaluatedTypes selectCapture declarationSelf
         let argument = functionPreparedArgument preparedCall
             selectedBindings = functionPreparedBindings preparedCall
             callCaptured = withDetachedActivation callerActivation captured
-            bodyScopeId :& bodyDeclsId :& bodyValId :& validateCallId :& domainId :& codomainScopeId :& _ =
+            bodyScopeId :& bodyDeclsId :& bodyValId :& domainId :& codomainScopeId :& _ =
               forkIdentities invocationIdentity
             bodySeed = enterFunctionBlockSeed bodyScopeId callerActivation bodyResultScope
-        inEvalContext validateCallId callCaptured $
-          validateGenericArgumentsExcept (Set.fromList (map genericBinderPosition generics)) generics
-            ordinarySlots selectedBindings
         protectedDomain <- inEvalContext domainId callCaptured $
-          prepareProtectedDomain bodySeed generics ordinarySlots selectedBindings
+          walkDomainTelescope (ValidateAndProtectDomain bodySeed) generics
+            ordinarySlots selectedBindings
         let codomainScope = concat
               [ genericWitnessDeclarations binder value
               | binder <- generics

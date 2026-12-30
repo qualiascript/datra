@@ -24,6 +24,7 @@ import DatraLanguage.SlotIndex (SlotIndex)
 data PreparedFunctionDomainKind
   = PreparedOrderedFunctionDomain
   | PreparedArgumentFunctionDomain
+  | PreparedConcatenatedFunctionDomain
   | PreparedScalarFunctionDomain
   deriving (Eq, Show)
 
@@ -93,7 +94,14 @@ prepareFunctionDomain generics domain =
       case expressionValue of
         AtlasMap entries -> (PreparedOrderedFunctionDomain, ordinaryEntries entries)
         ArgumentativeMap entries -> (PreparedArgumentFunctionDomain, ordinaryEntries entries)
+        MapConcatenation left right ->
+          ( PreparedConcatenatedFunctionDomain
+          , ordinaryEntries (concatenationSegments left <> concatenationSegments right)
+          )
         _ -> (PreparedScalarFunctionDomain, ordinaryEntries [expressionValue])
+    concatenationSegments (MapConcatenation left right) =
+      concatenationSegments left <> concatenationSegments right
+    concatenationSegments expr = [expr]
     ordinaryEntries = filter (not . bareIntroduction)
     bareIntroduction expressionValue = case expressionValue of
       GenericIntroductionExpression introduction ->

@@ -1310,10 +1310,15 @@ pr1aGenericAndOverloadTests =
                 (AST.DeclarationExpression (AST.declareType (AST.IdentifierExpression (asciiString "x")) multiIntro))
                 output)
               (hostDoExpression [] body)
-            arg = AST.AtlasMap [ref "Nat", natural 3]
+            arg = AST.AtlasMap [ref "Nat", declarationValue "x" (natural 3)]
+            badPositional = AST.AtlasMap [ref "Nat", natural 3]
         closedObs <- evalBase (AST.FunctionApplication (mkFn testAnyExpr (AST.Equality (ref "x") (natural 3))) arg)
         assertEqual "positive control permits closed observation of inline multi-branch ^T parameter"
-          "true" (renderInterpretedValue closedObs)
+          (interpretedSemanticResult (booleanValue True)) (interpretedSemanticResult closedObs)
+        posRejected <- evalBaseRaw (AST.FunctionApplication (mkFn testAnyExpr (AST.Equality (ref "x") (natural 3))) badPositional)
+        assertEqual "required public name rejects positional argument"
+          (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+          (fmap renderInterpretedValue posRejected)
         escaped <- evalBase (AST.FunctionApplication (mkFn (ref "Never") (ref "x")) arg)
         assertEqual "escaping inline multi-branch ^T parameter is blocked as Never"
           (interpretedSemanticResult neverValue) (interpretedSemanticResult escaped)
@@ -1327,11 +1332,11 @@ pr1aGenericAndOverloadTests =
                   (dependentArgumentType "y" (ref "T")))
                 output)
               (hostDoExpression [] body)
-            goodArg = AST.AtlasMap [ref "Nat", natural 3]
-            badArg = AST.AtlasMap [ref "Nat", asciiString "bad"]
+            goodArg = AST.AtlasMap [ref "Nat", declarationValue "y" (natural 3)]
+            badArg = AST.AtlasMap [ref "Nat", declarationValue "y" (asciiString "bad")]
         closedObs <- evalBase (AST.FunctionApplication (mkFn testAnyExpr (AST.Equality (ref "y") (natural 3))) goodArg)
         assertEqual "positive control accepts matching MapConcatenation slot"
-          "true" (renderInterpretedValue closedObs)
+          (interpretedSemanticResult (booleanValue True)) (interpretedSemanticResult closedObs)
         badRes <- evalBaseRaw (AST.FunctionApplication (mkFn testAnyExpr (ref "y")) badArg)
         assertEqual "mismatched MapConcatenation slot fails validation"
           (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
@@ -1341,21 +1346,24 @@ pr1aGenericAndOverloadTests =
           (interpretedSemanticResult neverValue) (interpretedSemanticResult escaped)
 
     , HUnit.testCase "EitherType unnamed domain slot validates against instantiated generic" $ do
-        -- ((&T :: Any); (T | Str)) -> Any
+        -- ((&T :: Any); (T | (tag : Str))) -> Any
+        -- Required public name @tag : Str@ is disjoint from @Any@, so the
+        -- static signature @Any | (tag : Str)@ is well-formed while each call
+        -- validates the unnamed slot against the instantiated @T | (tag : Str)@.
         let fn = AST.FunctionApplication
               (AST.FunctionTypeExpression
                 (AST.AtlasMap
                   [ intro AST.GenericProduct "T" testAnyExpr
-                  , AST.EitherType (ref "T") (ref "Str")
+                  , AST.EitherType (ref "T") (dependentArgumentType "tag" (ref "Str"))
                   ])
                 testAnyExpr)
               (hostDoExpression [] (natural 1))
-        okNum <- evalBase (AST.FunctionApplication fn (AST.AtlasMap [ref "Nat", natural 4]))
+        okNum <- evalBase (AST.FunctionApplication fn (AST.AtlasMap [ref "SmallNat", natural 4]))
         assertEqual "positive control accepts left EitherType branch" "1" (renderInterpretedValue okNum)
-        okStr <- evalBase (AST.FunctionApplication fn (AST.AtlasMap [ref "Nat", asciiString "ok"]))
+        okStr <- evalBase (AST.FunctionApplication fn (AST.AtlasMap [ref "SmallNat", declarationValue "tag" (asciiString "ok")]))
         assertEqual "positive control accepts right EitherType branch" "1" (renderInterpretedValue okStr)
-        bad <- evalBaseRaw (AST.FunctionApplication fn (AST.AtlasMap [ref "Nat", ref "Nat"]))
-        assertEqual "EitherType slot rejects value outside instantiated T | Str"
+        bad <- evalBaseRaw (AST.FunctionApplication fn (AST.AtlasMap [ref "SmallNat", natural 7]))
+        assertEqual "EitherType slot rejects value outside instantiated (0..5) | (tag : Str)"
           (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
           (fmap renderInterpretedValue bad)
 
@@ -1420,16 +1428,14 @@ pr1aGenericAndOverloadTests =
           (fmap renderInterpretedValue hardRes)
 
     , HUnit.testCase "creating a generic existential function does not eagerly force its body" $ do
-        -- ((^n :: Nat) -> Any) (do _ := missing_boom; yield 0 .. n)
+        -- ((^n :: Nat) -> Any) (do yield missing_boom .. n)
         -- Exercises both genericFamilyEnvelope (reservationTarget) and
         -- genericFunctionCoalizedMapView without forcing the body at creation.
         let lazyFn = AST.FunctionApplication
               (AST.FunctionTypeExpression
                 (AST.AtlasMap [intro AST.GenericSum "n" (ref "Nat")])
                 testAnyExpr)
-              (hostDoExpression
-                [AST.declareValue (AST.IdentifierExpression (asciiString "_unused")) (ref "missing_boom")]
-                (AST.SuperEllipsisRange (natural 0) (ref "n")))
+              (hostDoExpression [] (AST.SuperEllipsisRange (ref "missing_boom") (ref "n")))
         created <- evalBase lazyFn
         assertBool "function construction succeeds lazily without forcing body"
           (maybe False (const True) (interpretedFunction created))
@@ -1439,7 +1445,6 @@ pr1aGenericAndOverloadTests =
           (fmap renderInterpretedValue demanded)
     ]
   where
-    ref = AST.IdentifierReference . ident
     intro polarity name bound = AST.GenericIntroductionExpression AST.GenericArgument
       { AST.genericArgumentPolarity = polarity
       , AST.genericArgumentName = AST.IdentifierExpression (asciiString name)
@@ -1447,10 +1452,12 @@ pr1aGenericAndOverloadTests =
       }
     evalBaseRaw expr = do
       natType <- either (fail . show) pure naturalTypeValue
+      smallNatType <- either (fail . show) pure (valuedNaturalRangeValue 0 5)
       let strType = coalizeValue (listTypeValue charTypeValue)
       pure (evaluateClosedWithDeclarations
         [ hostBinding
         , evaluatedDependentDeclaration "Nat" natType
+        , evaluatedDependentDeclaration "SmallNat" smallNatType
         , evaluatedDependentDeclaration "Str" strType
         , evaluatedDependentDeclaration "Never" neverValue
         ] expr)

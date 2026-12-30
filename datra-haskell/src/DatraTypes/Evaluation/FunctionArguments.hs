@@ -51,6 +51,8 @@ compileParametersWithGenerics evaluate domain =
   case preparedFunctionDomainKind domain of
     PreparedArgumentFunctionDomain ->
       unorderedArgumentSchema <$> traverse compileMember members
+    PreparedConcatenatedFunctionDomain ->
+      concatenatedArgumentSchema <$> traverse compileConcatMember members
     PreparedScalarFunctionDomain
       | [PreparedOrdinaryFunctionDomainMember expressionValue] <- members ->
           compileWith expressionValue
@@ -66,6 +68,14 @@ compileParametersWithGenerics evaluate domain =
           bound)
       PreparedOrdinaryFunctionDomainMember expressionValue ->
         compileWith expressionValue
+
+    compileConcatMember member = case member of
+      PreparedGenericFunctionDomainMember (binder, bound) ->
+        pure (genericArgumentSlotSchema
+          (genericArgumentBinder (preparedFunctionDomainKind domain) binder)
+          bound)
+      PreparedOrdinaryFunctionDomainMember expressionValue ->
+        compileProjected expressionValue
 
     compileWith writtenValue =
       case writtenValue of
