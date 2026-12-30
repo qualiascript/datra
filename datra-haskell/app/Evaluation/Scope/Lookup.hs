@@ -43,7 +43,7 @@ import DatraTypes
   )
 import DatraTypes.Scope
   ( DeclarationGroup
-  , DeclarationRole (RuleDeclaration, ValueDeclaration)
+  , DeclarationRole (SyntaxRuleDeclaration, ValueDeclaration)
   , Scope
   , ScopedDependentDeclaration
   , declarationGroupEntries
@@ -114,7 +114,7 @@ isStrictLayer _ = False
 isValueDeclaration :: ScopedDependentDeclaration -> Bool
 isValueDeclaration scoped = case declarationRole scoped of
   ValueDeclaration -> True
-  RuleDeclaration -> False
+  SyntaxRuleDeclaration -> False
 
 -- | Whether @name@ is visible to dynamic @~@ lookup in @scope@. Resolves the
 -- innermost lexical owner first so an inner @rule@ shadows outer bindings

@@ -55,6 +55,7 @@ import DatraTypes.Scope
   , scopeActivation
   , scopedDeclarationOccurrence
   )
+import DatraTypes.Scope.Internal (DependentDeclarationBinding (BoundSyntaxBinding))
 import Evaluation.Declaration.Branch
   ( prepareDependentDeclarationBranchWith
   , prepareDependentDeclarationBranchWithSlots

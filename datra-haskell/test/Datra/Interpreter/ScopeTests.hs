@@ -15,7 +15,6 @@ import DatraTypes
   , FunctionFailure (NoApplicableFunctionAlternative)
   , ModuleEvaluationFailure (ModuleRequiresIdentifierBinderFederation)
   , NameOverlap (..)
-  , ScopeProtection
   , scopeProtectionOccurrences
   , protectWithOccurrence
   , InterpretedValue

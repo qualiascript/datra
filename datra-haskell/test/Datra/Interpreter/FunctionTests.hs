@@ -37,6 +37,7 @@ import DatraTypes
   , interpretedSemantics
   , listTypeValue
   , makeCheckedLazyMapValue
+  , makeFlatAtlasMap
   , naturalTypeValue
   , naturalValue
   , neverValue
@@ -45,6 +46,7 @@ import DatraTypes
   , valuedNaturalRangeValue
   , withDependentDeclarationFamily
   )
+import DatraTypes.Strings qualified as Strings
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import Evaluation.Expression (executeExpressionInScope)
 import Numeric.Natural (Natural)
@@ -1181,20 +1183,24 @@ genericDomainOwnershipTests =
     , HUnit.testCase "PR 2A: inner helper preserves outer existential provenance without clobbering" $ do
         let outerSig = AST.FunctionTypeExpression
               (AST.AtlasMap
-                [ introductionWith AST.GenericSum (literalIdentifierExpression (ident "A")) (reference "Nat")
+                [ introductionWith AST.GenericSum (AST.literalIdentifierExpression (ident "A")) (reference "Nat")
                 , dependentArgumentType "a" (reference "A")
                 ])
               testAnyExpr
-            helperSig = AST.FunctionTypeExpression (dependentArgumentType "x" testAnyExpr) testAnyExpr
+            helperSig = AST.FunctionTypeExpression (optionalDependentType "x" testAnyExpr) testAnyExpr
             helperFn = AST.FunctionApplication helperSig
               (hostDoExpression [] (AST.AtlasMap [reference "x", natural 1]))
-            helperDecl = declareValue (literalIdentifierExpression (ident "g")) helperFn
+            helperDecl = AST.declareValue (AST.literalIdentifierExpression (ident "g")) helperFn
             callHelper = AST.FunctionApplication (reference "g") (reference "a")
-            -- Returning a public observation ((g a)[1] == 1) through outer succeeds
-            -- because g preserves A's occurrence instead of clobbering it with g's activation.
+            -- Public observations on (g a) inside outer succeed because g preserves
+            -- A's occurrence instead of clobbering it with g's activation.
             observedOuter = AST.FunctionApplication
               (AST.FunctionApplication outerSig
-                (hostDoExpression [helperDecl] (AST.MapAccess callHelper (natural 1))))
+                (hostDoExpression [helperDecl]
+                  (AST.AtlasMap
+                    [ AST.Equality (AST.MapAccess callHelper (natural 0)) (reference "a")
+                    , AST.Equality (AST.MapAccess callHelper (natural 1)) (natural 1)
+                    ])))
               (AST.AtlasMap [named "A" 7, named "a" 7])
             -- Returning (g a) directly out of outer still rejects because A escapes outer.
             escapingOuter = AST.FunctionApplication
@@ -1203,7 +1209,8 @@ genericDomainOwnershipTests =
               (AST.AtlasMap [named "A" 7, named "a" 7])
         observed <- evaluateOpen observedOuter >>= either (fail . show) pure
         assertEqual "inner helper return stays accessible inside outer existential scope"
-          "1" (renderInterpretedValue observed)
+          (interpretedSemantics (makeFlatAtlasMap [booleanValue True, booleanValue True]))
+          (interpretedSemantics observed)
         escaped <- evaluateOpen escapingOuter
         case escaped of
           Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
