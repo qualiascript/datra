@@ -1939,7 +1939,8 @@ testDeclarationDescriptorIsNotAName = do
     (interpretedMapFinalOrderType . interpretedMap <$> coalized)
   assertEqual "the named view excludes the rendered descriptor" (Right False)
     (maybe False (const True) <$> Types.selectNamedNamespaceMember (Types.dependentDeclarationFamilyNamespace view) descriptor)
-  let evaluated = evaluatedDeclarationBinding templateHead (Types.naturalValue 7)
+  let evaluated = sourceDeclarationBinding
+        (addDeclarationModifier DeclarationRule (declareValue templateHead (natural 7)))
   assertEqual "evaluated bindings also exclude the descriptor" (Left (UnknownIdentifier descriptor))
     (Types.interpretedSemanticResult <$>
       evaluateClosedWithDeclarations [domainDeclaration, evaluated]
@@ -1960,7 +1961,8 @@ testPointwiseTemplateNameEvidence = do
       finite = template (literals "user" "item") ":" (literals "last" "first")
       text = "user:last"
       matched = asciiString text ~> finite
-      captureResult = Types.interpretedSemanticResult
+      captureResult value = Types.interpretedSemanticResult
+        (either (const value) id (Types.contextualSpecificationValue value))
       recover expression position = captureResult <$>
         evaluateClosedExpression (MapAccess expression (natural position))
   assertEqual "the finite image contains complete string members"
@@ -2011,7 +2013,8 @@ testPointwiseNumericalTemplate = do
   let bound = vnru 5
       wrapped = testStringTemplate
         [templateLiteral "item:", TemplateInterpolation bound, templateLiteral "."]
-      captureValue = Types.interpretedSemanticResult
+      captureValue value = Types.interpretedSemanticResult
+        (either (const value) id (Types.contextualSpecificationValue value))
       source = asciiString "item:14."
       expected = Types.interpretedSemanticResult (Types.naturalValue 14)
   mapM_ (\matched -> assertEqual "specification recovers the original numerical witness"
@@ -2249,7 +2252,8 @@ testDeclarationWitnessOrder = do
           assertEqual "the named capture comes first" (Just 2) (Types.interpretedInteger first)
           assertEqual "the unnamed capture attaches its annotation to the selected string"
             (canonicalString "none")
-            (Types.interpretedSemanticResult second)
+            (Types.interpretedSemanticResult
+              (either (const second) id (Types.contextualSpecificationValue second)))
         _ -> assertFailure "mixed captures did not retain their slot boundaries"
     coalizedFamily family = do
       view <- maybe (fail "the declaration family has no named view") pure
@@ -4989,7 +4993,7 @@ testDependentIdentifierFibres = do
               <> show rejection)
         Right value ->
           assertEqual "direct access returns the name at the supplied witness"
-            (canonicalString "n5") (Types.interpretedSemanticResult value)
+            (canonicalIdentifier "n5") (Types.interpretedSemanticResult value)
       case Types.specifyValues source target of
         Left rejection ->
           fail
@@ -5292,8 +5296,8 @@ testDependentIdentifierRuleIdentity = do
   _ <- either (fail . show) pure (Types.specifyValues zero optional)
   zeroName <- either (fail . show) pure (Types.accessValues zero (Types.naturalValue 0))
   assertEqual "the selected name is evaluated at the witness"
-    (Right (Types.interpretedSemanticResult zeroName))
-    (Types.interpretedSemanticResult <$> Types.makeIdentifierExpressionFromString "p_0")
+    (canonicalString "p_0")
+    (Types.interpretedSemanticResult zeroName)
 
 testNamedMapCollisionBeforePayload :: IO ()
 testNamedMapCollisionBeforePayload = do

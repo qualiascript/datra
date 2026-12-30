@@ -79,7 +79,7 @@ import Evaluation.Declaration.Branch
   )
 import Evaluation.Expression.Block (BlockFrameMode (UncheckedBlockFrame), constructExpressionBlock)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
-import Evaluation.Expression.Protected (contextuallySpecify, runProtectedOperationM)
+import Evaluation.Expression.Protected (runProtectedOperationM)
 import Evaluation.Function (applyFunction, seedCallableValue)
 import Evaluation.Inverse (prepareDeclarationCanonicalEvidence)
 import Evaluation.Scope
@@ -178,9 +178,9 @@ evaluateDeclarationPayload applyId demand scoped captured maybeAnnotation implem
     contextualCapture capture value = case preparedDependentSlotName capture of
       Just name -> do
         let rawVal = snd (suppliedArgumentValue value)
-        specified <- specifyValues rawVal schema
+        specified <- specifyCaptureSlot rawVal schema
         pure (namedSlotAssignedValue (requiredNamedSlotBinding name) schema rawVal specified)
-      Nothing -> specifyValues value schema
+      Nothing -> specifyCaptureSlot value schema
       where
         schema = preparedDependentSlotTarget capture
 

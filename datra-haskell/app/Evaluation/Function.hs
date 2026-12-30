@@ -51,7 +51,6 @@ import Evaluation.Expression.Block
   , installResolvedBlock
   , resolveExpressionBlock
   )
-import Evaluation.Expression.Protected (contextuallySpecify)
 import Evaluation.Function.Generics
 import Evaluation.Inverse (deriveFunctionInverse)
 import Evaluation.Scope

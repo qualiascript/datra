@@ -107,7 +107,7 @@ dependentArgumentType identifierString typeAnnotation =
 optionalDependentType :: String -> Expression -> Expression
 optionalDependentType identifierString typeAnnotation =
   DeclarationExpression
-    (declareType (IdentifierExpression (OptionalType (asciiString identifierString))) typeAnnotation)
+    (declareType (OptionalType (literalIdentifierExpression (ident identifierString))) typeAnnotation)
 
 declarationValue :: String -> Expression -> Expression
 declarationValue identifierString givenValue =
@@ -117,7 +117,7 @@ declarationValue identifierString givenValue =
 optionalDeclarationValue :: String -> Expression -> Expression
 optionalDeclarationValue identifierString givenValue =
   DeclarationExpression
-    (declareValue (IdentifierExpression (OptionalType (asciiString identifierString))) givenValue)
+    (declareValue (OptionalType (literalIdentifierExpression (ident identifierString))) givenValue)
 
 typedDeclaration :: String -> Expression -> Expression -> Expression
 typedDeclaration identifierString typeAnnotation givenValue =
@@ -127,7 +127,7 @@ typedDeclaration identifierString typeAnnotation givenValue =
 optionalTypedDeclaration :: String -> Expression -> Expression -> Expression
 optionalTypedDeclaration identifierString typeAnnotation givenValue =
   DeclarationExpression
-    (declareTypedValue (IdentifierExpression (OptionalType (asciiString identifierString))) typeAnnotation givenValue)
+    (declareTypedValue (OptionalType (literalIdentifierExpression (ident identifierString))) typeAnnotation givenValue)
 
 assignment :: String -> Expression -> Expression -> Expression
 assignment = typedDeclaration

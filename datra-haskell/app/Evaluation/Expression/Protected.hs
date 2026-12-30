@@ -3,7 +3,6 @@ module Evaluation.Expression.Protected
   ( checkedProtectedUnary
   , checkedProtectedBinary
   , checkedResult
-  , contextuallySpecify
   , specifyProtectedValues
   , runProtected1M
   , runProtected2M
@@ -52,13 +51,6 @@ runProtectedOperationM values action = do
   scope <- askScope
   k <- captureEval action
   liftEitherEval (runProtectedOperation (scopeActivation scope) values k)
-
-contextuallySpecify
-  :: InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-contextuallySpecify source target =
-  contextuallySpecifyValues source target >>= contextualSpecificationValue
 
 checkedProtectedUnary
   :: ScopeActivation

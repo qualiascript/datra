@@ -759,7 +759,7 @@ testGenericAstRepresentation = do
     (normalizeExpression signature == signature)
   assertEqual
     "canonical function AST stores its introductions in the domain"
-    "(-> (apply-func (ref $Args) (generic-introduction & (ref $_T) (ref $IntLimit))) (ref $_T))"
+    "(-> (apply-func (ref $Args) (generic-introduction & ($ \"_T\") (ref $IntLimit))) (ref $_T))"
     (renderExpression signature)
   assertAstRoundTrip "generic function AST" (renderExpression signature)
 
@@ -790,7 +790,7 @@ testGenericSourceParsing = do
         (ArgumentativeMap
           [DeclarationExpression decl])
         reference
-      | IdentifierExpression (OptionalType nameExpr) <- dependentDeclarationHead decl
+      | OptionalType (IdentifierExpression nameExpr) <- dependentDeclarationHead decl
       , DeclaredType declaration <- dependentDeclarationBody decl
       , nameExpr == asciiString "value" -> do
       assert "optional generic name is stored on the simple identifier"
@@ -914,7 +914,7 @@ testGenericSourceParsing = do
   case structured of
     FunctionTypeExpression domain _
       | [argument] <- genericBinders domain
-      , IdentifierExpression (OptionalType (StringTemplate _)) <- genericArgumentName argument ->
+      , OptionalType (IdentifierExpression (StringTemplate _)) <- genericArgumentName argument ->
           assertAstRoundTrip "generic identifier expressions round trip"
             (renderExpression structured)
     other -> fail ("unexpected structured generic AST: " <> show other)
@@ -943,9 +943,9 @@ testGenericSourceParsing = do
           , DeclarationExpression markerDecl
           ])
         codomain
-      | IdentifierExpression (OptionalType domainHead) <- dependentDeclarationHead tDecl
+      | OptionalType (IdentifierExpression domainHead) <- dependentDeclarationHead tDecl
       , DeclaredType _ <- dependentDeclarationBody tDecl
-      , IdentifierExpression (OptionalType _) <- dependentDeclarationHead markerDecl
+      , OptionalType (IdentifierExpression _) <- dependentDeclarationHead markerDecl
       , DeclaredType _ <- dependentDeclarationBody markerDecl
       , DeclarationExpression codDecl <- normalizeExpression codomain
       , IdentifierExpression codomainHead <- dependentDeclarationHead codDecl
@@ -955,8 +955,8 @@ testGenericSourceParsing = do
           && codomainHead == asciiString "T"
         )
       assertEqual "parsing classifies complete function-type scope identifiers"
-        [ literalIdentifierExpression (ident "T")
-        , literalIdentifierExpression (ident "marker")
+        [ OptionalType (literalIdentifierExpression (ident "T"))
+        , OptionalType (literalIdentifierExpression (ident "marker"))
         , literalIdentifierExpression (ident "T")
         ]
         (map fst (functionTypeIdentifiers domain <> functionTypeIdentifiers (normalizeExpression codomain)))
@@ -1010,7 +1010,7 @@ genericArgument polarity name optionalName bound = GenericArgument
   { genericArgumentPolarity = polarity
   , genericArgumentName =
       if optionalName
-        then IdentifierExpression (OptionalType (asciiString name))
+        then OptionalType (literalIdentifierExpression (ident name))
         else literalIdentifierExpression (ident name)
   , genericArgumentBound = bound
   }
@@ -1070,6 +1070,34 @@ testDependentDeclarationPrecedence = do
     "either stays inside the assigned value when not followed by a declaration head"
     "Alias := Nat | Str"
     (AST.declarationValue "Alias" (EitherType (ref "Nat") (ref "Str")))
+  assertSourceExpression
+    "stratified declaration parses typed value x : Nat := 5"
+    "x : Nat := 5"
+    (AST.typedDeclaration "x" (ref "Nat") (ref "5"))
+  assertSourceExpression
+    "stratified declaration parses phrase type annotation d : from 20 to 40 := 28"
+    "d : from 20 to 40 := 28"
+    (AST.typedDeclaration "d"
+      (UnresolvedApplication [ref "from", ref "20", ref "to", ref "40"])
+      (ref "28"))
+  assertSourceExpression
+    "colon binds tighter than addition and equality in x : 5 + y : 10 = 15"
+    "x : 5 + y : 10 = 15"
+    (Equality
+      (Addition
+        (AST.dependentArgumentType "x" (ref "5"))
+        (AST.dependentArgumentType "y" (ref "10")))
+      (ref "15"))
+  assertSourceExpression
+    "colon binds tighter than addition with exponentiation in x : ...^2 + y : 1 = ...^2 + 1"
+    "x : ...^2 + y : 1 = ...^2 + 1"
+    (Equality
+      (Addition
+        (AST.dependentArgumentType "x" (Exponentiation EllipsisLiteral (ref "2")))
+        (AST.dependentArgumentType "y" (ref "1")))
+      (Addition
+        (Exponentiation EllipsisLiteral (ref "2"))
+        (ref "1")))
   assertSourceExpression
     "reverse specification associates to the right and preserves ReverseMapSpecification"
     "(a) <~ (b) <~ (c)"

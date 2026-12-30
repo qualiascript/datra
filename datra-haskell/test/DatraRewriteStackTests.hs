@@ -97,6 +97,7 @@ import DatraTypes
   , SlotBinding (UnnamedSlot)
   , SyntaxCategory (BlockAST)
   , ValuePresentation (DeclarationPresentation)
+  , accessValues
   , anyTypeValue
   , booleanTypeValue
   , booleanValue
@@ -379,13 +380,15 @@ testTree =
             testComparisonOperandsEvaluatedAndWoken
         , testCase "ResolutionStack prevents wildcard head self-probing while preserving overlap and missing-name diagnostics"
             testMutualLetWildcardHeadResolutionAndOverlap
+        , testCase "PR 2B rewrite-time two-slot declaration waking, LeafHeldScopeOpen, and () optional values"
+            testPr2bDeclarationWakingAndOptionalValues
         ]
     ]
 
 -- | Observe publication of an exact fixture declaration without evaluating it.
 publishedLiteralDeclaration :: String -> Scope -> Maybe ScopedDependentDeclaration
 publishedLiteralDeclaration name scope =
-  find ((== Just (ident name)) . (>>= testStaticHeadName) . scopedDependentDeclarationHead)
+  find (maybe True ((== Just (ident name)) . testStaticHeadName) . scopedDependentDeclarationHead)
     (scopeVisibleDeclarationCandidates name scope)
 
 namedAccessValue :: InterpretedValue -> String -> Either InterpretingError InterpretedValue
@@ -2488,10 +2491,13 @@ testWakePreservesIntermediateScopes = do
           ])
       maybeWait = MaybeThen (natural 1)
         (deferredCaptureCall "wait_here" [natural 0])
-      specWait = MapSpecification
+      declWait = AST.typedDeclaration "param"
+        (ScopedExpression (ref "Datra") (ref "Any"))
         (deferredCaptureCall "wait_here" [natural 0])
-        (dependentArgumentType "param" (ScopedExpression (ref "Datra") (ref "Any")))
-      source = AtlasMap [DeclarationExpression waitRule, scopedWait, maybeWait, specWait, unlockDecl]
+      specWait = MapSpecification
+        (natural 1)
+        (deferredCaptureCall "wait_here" [natural 0])
+      source = AtlasMap [DeclarationExpression waitRule, scopedWait, maybeWait, declWait, specWait, unlockDecl]
       evaluator = makeSyntaxEvaluator
         (\scope expr ->
           if expr == ref "ns"
@@ -2516,9 +2522,12 @@ testWakePreservesIntermediateScopes = do
             ])
       , MaybeThen (natural 1)
           (declaredSyntaxCallWithCaptures waitRule [natural 0])
-      , MapSpecification
+      , AST.typedDeclaration "param"
+          (ScopedExpression (ref "Datra") (ref "Any"))
           (declaredSyntaxCallWithCaptures waitRule [natural 0])
-          (dependentArgumentType "param" (ScopedExpression (ref "Datra") (ref "Any")))
+      , MapSpecification
+          (natural 1)
+          (declaredSyntaxCallWithCaptures waitRule [natural 0])
       , unlockDecl
       ])
     actual
@@ -3926,3 +3935,60 @@ declaredSyntaxCallWithCaptures
   -> Expression
 declaredSyntaxCallWithCaptures declaration = DeclarationBranchApplication
   (DeclarationBranchReference (dependentDeclarationHead declaration) zeroSlot Nothing)
+
+testPr2bDeclarationWakingAndOptionalValues :: IO ()
+testPr2bDeclarationWakingAndOptionalValues = do
+  -- 1. Rewrite-time two-slot declaration waking: head reads it.tag from RHS.
+  (scopeTag, resTag) <- rewriteHostFixture
+    [ "rule `mk %(_t : Str)` := (tag := _t)"
+    , "let Str := \"foo\" | \"bar\""
+    , "entry := ($\"%(it.tag)\" := mk \"foo\")"
+    ]
+    "entry"
+  rewrittenTag <- either (fail . show) pure resTag
+  valTag <- either (fail . show) pure (executeExpressionInScope scopeTag rewrittenTag)
+  headVal <- either (fail . show) pure (accessValues valTag (naturalValue 0))
+  assertEqual "two-slot declaration head wakes and resolves it.tag to \"foo\""
+    (Right "\"foo\"") (canonicalValueText headVal)
+
+  -- 2. LeafHeldScopeOpen waking: forward `let m` in `m.a`.
+  (scopeFwdOpen, resFwdOpen) <- rewriteHostFixture
+    [ "rule use_a := m.a"
+    , "let m := (a := \"opened\")"
+    ]
+    "use_a"
+  rewrittenFwdOpen <- either (fail . show) pure resFwdOpen
+  valFwdOpen <- either (fail . show) pure (executeExpressionInScope scopeFwdOpen rewrittenFwdOpen)
+  assertEqual "forward let m wakes LeafHeldScopeOpen on m.a"
+    (Right "\"opened\"") (canonicalValueText valFwdOpen)
+
+  -- 3. Outer `it` shadowed by pending ContextualIt inside declaration head/body.
+  (scopeShadow, resShadow) <- rewriteHostFixture
+    [ "rule it := \"outer_leak\""
+    , "let Tag := \"a\" | \"b\""
+    , "rule pair := ($\"k_%(it)\" := \"a\")"
+    ]
+    "pair"
+  rewrittenShadow <- either (fail . show) pure resShadow
+  valShadow <- either (fail . show) pure (executeExpressionInScope scopeShadow rewrittenShadow)
+  shadowHead <- either (fail . show) pure (accessValues valShadow (naturalValue 0))
+  assertEqual "pending ContextualIt shadows outer literal binding named it"
+    (Right "\"k_a\"") (canonicalValueText shadowHead)
+
+  -- 4. Optional value () matches Nothing directly in template capture alongside (Never?) and present value.
+  (scopeOpt, resOpt) <- rewriteHostFixture
+    [ "rule optPresent := wrap_opt \"one\" end"
+    , "rule optEmpty := wrap_opt () end"
+    , "rule optNever := wrap_opt (Never?) end"
+    , "let rule `wrap_opt %(_x : Tag?) end` := \"ok\""
+    , "let Tag := \"one\" | \"two\""
+    ]
+    "this"
+  rewrittenOpt <- either (fail . show) pure resOpt
+  valOpt <- either (fail . show) pure (executeExpressionInScope scopeOpt rewrittenOpt)
+  assertEqual "present bare value lifts into Tag?"
+    (Right "\"ok\"") (namedAccessValue valOpt "optPresent" >>= canonicalValueText)
+  assertEqual "() selects Nothing directly in Tag?"
+    (Right "\"ok\"") (namedAccessValue valOpt "optEmpty" >>= canonicalValueText)
+  assertEqual "(Never?) collapses to Nothing in Tag?"
+    (Right "\"ok\"") (namedAccessValue valOpt "optNever" >>= canonicalValueText)

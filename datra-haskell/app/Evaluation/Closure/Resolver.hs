@@ -20,7 +20,7 @@ import DatraTypes
   , preparedDependentSlotTarget
   , forkIdentities
   , isBlockCaptureTarget
-  , optionalUnderlying
+  , maybeUnderlying
   , preparedDeclarationCaptures
   , slotEvaluationIdentity
   )
@@ -117,7 +117,7 @@ pairBranchCaptures
 pairBranchCaptures slots captures =
   pairExact slots captures <|> pairExact requiredSlots captures
   where
-    requiredSlots = filter (isNothing . optionalUnderlying . preparedDependentSlotTarget) slots
+    requiredSlots = filter (isNothing . maybeUnderlying . preparedDependentSlotTarget) slots
 
     pairExact [] [] = Just []
     pairExact (slot : restSlots) (expr : restExprs) =

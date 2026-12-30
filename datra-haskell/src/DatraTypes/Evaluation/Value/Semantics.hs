@@ -187,8 +187,8 @@ functionBodyHasEqualityEvidence = (/= OpaqueBody)
 -- on ordinary evaluated values.
 data ValueSemantics
   = NeverSemantics
-  | OptionalAbsentSemantics
-  | OptionalPresentSemantics ValueSemantics
+  | NothingSemantics
+  | JustSemantics ValueSemantics
   | BooleanSemantics DatraBoolean
   | PrimitiveTypeSemantics PrimitiveType
   | FunctionSemantics
@@ -245,8 +245,8 @@ data ValueSemantics
 -- | A normalized, source-independent representation of an evaluated value.
 data CanonicalResult
   = CanonicalNever
-  | CanonicalOptionalAbsent
-  | CanonicalOptionalPresent CanonicalResult
+  | CanonicalNothing
+  | CanonicalJust CanonicalResult
   | CanonicalBoolean DatraBoolean
   | CanonicalPrimitiveType PrimitiveType
   | CanonicalFunction
@@ -314,7 +314,7 @@ decideCanonicalEquality left right
 
 canonicalResultComparable :: CanonicalResult -> Bool
 canonicalResultComparable value = case value of
-  CanonicalOptionalPresent present -> comparable present
+  CanonicalJust present -> comparable present
   CanonicalFunction domain codomain identity inputs ->
     comparable domain
       && comparable codomain
@@ -349,9 +349,9 @@ canonicalResult :: ValueSemantics -> CanonicalResult
 canonicalResult semantics =
   case semantics of
     NeverSemantics -> CanonicalNever
-    OptionalAbsentSemantics -> CanonicalOptionalAbsent
-    OptionalPresentSemantics underlying ->
-      CanonicalOptionalPresent (recur underlying)
+    NothingSemantics -> CanonicalNothing
+    JustSemantics underlying ->
+      CanonicalJust (recur underlying)
     BooleanSemantics flag -> CanonicalBoolean flag
     PrimitiveTypeSemantics kind -> CanonicalPrimitiveType kind
     FunctionSemantics input output body inputs ->

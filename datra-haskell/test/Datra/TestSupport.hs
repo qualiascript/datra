@@ -399,7 +399,7 @@ testBoolExpr = EitherType testFalseExpr testTrueExpr
 
 testNothingExpr :: Expression
 testNothingExpr = DeclarationExpression
-  (declareValue (IdentifierExpression (OptionalType (asciiString "Nothing"))) (AtlasMap []))
+  (declareValue (OptionalType (literalIdentifierExpression (ident "Nothing"))) (AtlasMap []))
 
 testConditional :: Expression -> Expression -> Expression -> Expression
 testConditional condition thenBranch elseBranch =

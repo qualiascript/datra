@@ -393,10 +393,10 @@ integerLimitSemantics semantics =
               NegativeInfinity -> NegativeInfinity)
       | otherwise = Nothing
 
-    absentComplement OptionalAbsentSemantics = True
+    absentComplement NothingSemantics = True
     absentComplement _ = False
 
-    presentComplement (OptionalPresentSemantics _) = True
+    presentComplement (JustSemantics _) = True
     presentComplement _ = False
 
 -- | Numerical operators first recognize direct numerical values, then view
@@ -522,10 +522,10 @@ optionalComplement semantics =
       flattenEither left <> flattenEither right
     flattenEither member = [member]
 
-    isAbsent OptionalAbsentSemantics = True
+    isAbsent NothingSemantics = True
     isAbsent _ = False
 
-    isComplement (OptionalPresentSemantics _) = True
+    isComplement (JustSemantics _) = True
     isComplement _ = False
 
 finiteInteger :: NumericalProjection -> Maybe Integer

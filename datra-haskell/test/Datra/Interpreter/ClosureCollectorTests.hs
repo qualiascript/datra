@@ -35,6 +35,7 @@ import DatraTypes
   , accessValues
   , IdentityFork ((:&))
   , canonicalValueText
+  , contextualSpecificationValue
   , forkIdentities
   , moduleEvaluationIdentity
   , rootEvaluationIdentity
@@ -48,7 +49,6 @@ import DatraTypes
   , interpretedExpressionBlock
   , interpretedFunction
   , interpretedInteger
-  , interpretedSemanticResult
   , isEmptyMap
   , justUnderlying
   , makeClosedExpressionBlock
@@ -633,9 +633,10 @@ testInverseRecognizesExplicitItZero = do
   directVal <- either (fail . show) pure
     (executeExpressionInScope scope (hostDoExpression [directDecl] (ref "direct 42")))
   directElem <- either (fail . show) pure (accessValues directVal (naturalValue 0))
+  directUnwrapped <- either (fail . show) pure (contextualSpecificationValue directElem)
   assertEqual "direct 42 evaluates to tuple carrying 42 ~> Int"
-    (interpretedSemanticResult (naturalValue 42))
-    (interpretedSemanticResult directElem)
+    (Just 42)
+    (interpretedInteger directUnwrapped)
   assertEqual "explicit _it 0 on declaration RHS proves injective and retains canonical presentation"
     (Right "direct 42") (canonicalValueText directVal)
 

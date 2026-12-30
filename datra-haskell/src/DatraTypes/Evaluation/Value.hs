@@ -288,10 +288,12 @@ module Evaluation.Value
   , interpretedCanonicalResult
   , interpretedSemanticResult
   , isNothingValue
-  , makeOptionalPresentValue
-  , unwrapOptionalPresentPair
+  , isSpecifiedNothing
+  , makeJustValue
+  , MaybeInclusionStep (..)
+  , stepMaybeInclusion
   , justUnderlying
-  , optionalUnderlying
+  , maybeUnderlying
   , withCanonicalValueWitness
   , interpretedValueKind
   , interpretedStringTemplate
@@ -1377,7 +1379,7 @@ data ValueForm
   | IntegerLimitForm IntegerLimit
   | BooleanForm DatraBoolean
   | NothingForm
-  | OptionalPresentForm !InterpretedValue
+  | JustForm !InterpretedValue
   | FormulationForm SomeSuperEllipsis
   | RangeForm EvaluatedRange
   | NaturalRangeForm EvaluatedNaturalRange
@@ -2073,7 +2075,7 @@ formPublicContract form = case form of
   IntegerLimitForm _ -> DecisionProved ()
   BooleanForm _ -> DecisionProved ()
   NothingForm -> DecisionProved ()
-  OptionalPresentForm inner -> decideClosedPublicResultContract inner
+  JustForm inner -> decideClosedPublicResultContract inner
   FormulationForm _ -> DecisionRefuted
   RangeForm _ -> DecisionProved ()
   NaturalRangeForm _ -> DecisionProved ()
@@ -2508,43 +2510,92 @@ isNothingValue value = case exactValueForm value of
   Just NothingForm -> True
   _ -> False
 
--- | Construct the present branch of an optional federation (@T?@) directly
--- with 'OptionalPresentForm' and 'OptionalPresentSemantics'.
-makeOptionalPresentValue :: InterpretedValue -> InterpretedValue
-makeOptionalPresentValue value = value
-  { interpretedStoredForm = OptionalPresentForm value
-  , interpretedSemantics = OptionalPresentSemantics (interpretedSemantics value)
-  , interpretedStructuralPublicContract = decideClosedPublicResultContract value
-  }
+-- | Whether a value was proved to inhabit the @Nothing@ branch of a @Maybe@
+-- federation (directly 'NothingForm', or specified into @Nothing@ / the
+-- @Nothing@ branch of @Nothing | Just T@).
+isSpecifiedNothing :: InterpretedValue -> Bool
+isSpecifiedNothing value = case valueView value of
+  ExactValue NothingForm -> True
+  SpecifiedValue spec _ ->
+    case exactValueForm (valueSpecificationTarget spec) of
+      Just NothingForm -> True
+      Just (EitherForm alts)
+        | DirectSpecification direct <- spec
+        , EvaluatedEitherMember DatraFalse _ <- evaluatedSpecificationMember direct
+        , Just NothingForm <- exactValueForm (evaluatedEitherLeft alts)
+        , Just _ <- justUnderlying (evaluatedEitherRight alts) -> True
+      _ -> False
+  _ -> False
 
--- | Single authority for unwrapping 'OptionalPresentForm' across membership,
--- subfederation, and disjointness. Returns @Just Nothing@ when @NothingForm@
--- meets @OptionalPresentForm@ (provably disjoint / refuted),
--- @Just (Just (l', r'))@ when either side unwraps an 'OptionalPresentForm', or
--- @Nothing@ when neither side is 'OptionalPresentForm'.
-unwrapOptionalPresentPair
+-- | Construct the @Just@ branch of a @Maybe@ federation (@T? = Nothing | Just T@).
+-- Enforces bottom annihilation (@Just Never === Never@) and constructs a clean
+-- exact 'JustForm' value (retaining any specification inside @value@ without
+-- leaking an outer 'annotationSpecification').
+makeJustValue :: InterpretedValue -> InterpretedValue
+makeJustValue value = case exactValueForm value of
+  Just NeverForm -> neverValue
+  _ -> InterpretedValue
+    { interpretedStoredForm = JustForm value
+    , interpretedCarrier = mapCarrierInhabitation makeJustValue (interpretedCarrier value)
+    , interpretedSemantics = JustSemantics (interpretedSemantics value)
+    , interpretedStructuralPublicContract = decideClosedPublicResultContract value
+    , interpretedAnnotations = emptyValueAnnotations
+    }
+  where
+    mapCarrierInhabitation f carrier = case carrier of
+      NonMapCarrier inhabitation -> NonMapCarrier (fmap f inhabitation)
+      TotalMapCarrier cap valueMap len enum -> TotalMapCarrier cap valueMap len enum
+      FederationMapCarrier cap valueMap fed inhabitation len enum ->
+        FederationMapCarrier cap valueMap fed (fmap f inhabitation) len enum
+
+-- | Directional @Maybe@ (@Nothing@ / @Just@) inclusion step for subfederation
+-- and membership (@source@ inside @target@), matching the invariants of
+-- @nothing := (Nothing? := ())@, @Just := T@, and @Maybe T := nothing | Just T@:
+--   * @Nothing@ accepts @Nothing@ and bare @()@ ('isEmptyMap') and refutes
+--     every other value (including @Just _@).
+--   * @Just l@ inside @Just r@ recurses on @(l, r)@.
+--   * @Just _@ is strictly required-tagged: both @Just _@ against a non-@Just@
+--     target and a non-@Just@ source against @Just _@ are refuted.
+data MaybeInclusionStep
+  = MaybeInclusionProved
+  | MaybeInclusionRefuted
+  | MaybeInclusionRecur !InterpretedValue !InterpretedValue
+
+stepMaybeInclusion
   :: InterpretedValue
   -> InterpretedValue
-  -> Maybe (Maybe (InterpretedValue, InterpretedValue))
-unwrapOptionalPresentPair left right =
-  case (exactValueForm left, exactValueForm right) of
-    (Just (OptionalPresentForm l), Just (OptionalPresentForm r)) -> Just (Just (l, r))
-    (Just NothingForm, Just (OptionalPresentForm _)) -> Just Nothing
-    (Just (OptionalPresentForm _), Just NothingForm) -> Just Nothing
-    (Just (OptionalPresentForm l), _) -> Just (Just (l, right))
-    (_, Just (OptionalPresentForm r)) -> Just (Just (left, r))
+  -> Maybe MaybeInclusionStep
+stepMaybeInclusion source target =
+  case (exactValueForm source, exactValueForm target) of
+    (Just NothingForm, Just NothingForm) -> Just MaybeInclusionProved
+    (Just NothingForm, Just (JustForm _)) -> Just MaybeInclusionRefuted
+    (Just (JustForm _), Just NothingForm) -> Just MaybeInclusionRefuted
+    (Just (JustForm l), Just (JustForm r)) -> Just (MaybeInclusionRecur l r)
+    (_, Just NothingForm)
+      | isEmptyMap source -> Just MaybeInclusionProved
+      | otherwise -> Just MaybeInclusionRefuted
+    (_, Just (JustForm _)) -> Just MaybeInclusionRefuted
+    (Just (JustForm _), _) -> Just MaybeInclusionRefuted
     _ -> Nothing
 
 justUnderlying :: InterpretedValue -> Maybe InterpretedValue
 justUnderlying value = case valueView value of
-  ExactValue (OptionalPresentForm inner) -> Just inner
-  SpecifiedValue spec _ -> do
-    _ <- justUnderlying (valueSpecificationTarget spec)
-    Just (valueSpecificationSourceValue spec)
+  ExactValue (JustForm inner) -> Just inner
+  SpecifiedValue spec _ ->
+    case justUnderlying (valueSpecificationTarget spec) of
+      Just _ -> Just (valueSpecificationSourceValue spec)
+      Nothing -> case spec of
+        DirectSpecification direct
+          | EvaluatedEitherMember DatraTrue _ <- evaluatedSpecificationMember direct
+          , Just (EitherForm alts) <- exactValueForm (evaluatedSpecificationTarget direct)
+          , Just NothingForm <- exactValueForm (evaluatedEitherLeft alts)
+          , Just _ <- justUnderlying (evaluatedEitherRight alts) ->
+              Just (evaluatedSpecificationSourceValue direct)
+        _ -> Nothing
   _ -> Nothing
 
-optionalUnderlying :: InterpretedValue -> Maybe InterpretedValue
-optionalUnderlying value = case exactValueForm value of
+maybeUnderlying :: InterpretedValue -> Maybe InterpretedValue
+maybeUnderlying value = case exactValueForm value of
   Just (EitherForm alternatives)
     | Just NothingForm <- exactValueForm (evaluatedEitherLeft alternatives) ->
         let present = evaluatedEitherRight alternatives
@@ -2596,7 +2647,7 @@ interpretedValueKind value
     IntegerLimitForm _ -> IntegerValueKind
     BooleanForm _ -> BooleanValueKind
     NothingForm -> MapValueKind
-    OptionalPresentForm inner -> interpretedValueKind inner
+    JustForm inner -> interpretedValueKind inner
     FormulationForm _ -> FormulationValueKind
     RangeForm _ -> RangeValueKind
     NaturalRangeForm _ -> RangeValueKind

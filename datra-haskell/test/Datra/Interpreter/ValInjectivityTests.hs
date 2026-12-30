@@ -411,30 +411,54 @@ valInjectivityTests =
             subRes <- either (fail . show) pure (subfederationValues step4 intType)
             assertEqual "step 4 of Int is true" (Just True) (either (const Nothing) Just (booleanCondition subRes))
         , testCase "optional value (T?) and optional name (a? : T) work separately with dependent declaration" $ do
-            base <- stdlibFreeScope
-            let optValDecl = declTemplate [tLit "optval ", tCap "x" (ref "Int")]
-                  (MapSpecification (ref "x") (OptionalType (ref "Int")))
-            optVal <- expectBlock base [optValDecl] (ref "optval 3")
+            base0 <- stdlibFreeScope
+            let justThreeBinding = evaluatedDependentDeclaration "just_three" (justValue (naturalValue 3))
+                base = extendDependentDeclarations [justThreeBinding] base0
             optIntType <- expectBlock base [] (OptionalType (ref "Int"))
-            plainOptThree <- expectBlock base [] (MapSpecification (nat 3) (OptionalType (ref "Int")))
+            -- Bare 3 is refuted under strict required Just; () selects Nothing; Just 3 selects Just.
+            case executeExpressionInScope base (hostDoExpression [] (MapSpecification (nat 3) (OptionalType (ref "Int")))) of
+              Left (AtlasMapFederationOperationRefuted AtlasMapFederationSpecificationHasNoMatchingMember) -> pure ()
+              other -> assertFailure ("expected bare 3 ~> Int? to be refuted, got: " <> show (fmap renderInterpretedValue other))
+            emptyOpt <- expectBlock base [] (MapSpecification (AtlasMap []) (OptionalType (ref "Int")))
+            emptyOptSub <- either (fail . show) pure (subfederationValues emptyOpt optIntType)
+            assertEqual "(() ~> Int?) of Int? is true" (Just True)
+              (either (const Nothing) Just (booleanCondition emptyOptSub))
+            plainOptThree <- expectBlock base [] (MapSpecification (ref "just_three") (OptionalType (ref "Int")))
+            plainOptSub <- either (fail . show) pure (subfederationValues plainOptThree optIntType)
+            assertEqual "(just_three ~> Int?) of Int? is true" (Just True)
+              (either (const Nothing) Just (booleanCondition plainOptSub))
+            -- Contextual function return lifts bare Int into Just Int and preserves specification/subfederation.
+            let optValDecl = declTemplate [tLit "optval ", tCap "x" (ref "Int")]
+                  (FunctionApplication
+                    (FunctionApplication
+                      (FunctionTypeExpression (ref "Int") (OptionalType (ref "Int")))
+                      (hostDoExpression [] (ref "it")))
+                    (ref "x"))
+            optVal <- expectBlock base [optValDecl] (ref "optval 3")
             assertEqual "optval 3 renders canonically" "optval 3" (renderInterpretedValue optVal)
-            optValEq <- either (fail . show) pure (equalValues optVal plainOptThree)
-            assertEqual "(optval 3) = (3 ~> Int?)" (Just True)
+            optValEq <- either (fail . show) pure (equalValues optVal (justValue (naturalValue 3)))
+            assertEqual "(optval 3) = Just 3" (Just True)
               (either (const Nothing) Just (booleanCondition optValEq))
             optValSub <- either (fail . show) pure (subfederationValues optVal optIntType)
             assertEqual "(optval 3) of Int? is true" (Just True)
               (either (const Nothing) Just (booleanCondition optValSub))
-            optValThis <- expectBlock base [optValDecl] (ref "this")
-            optValGroup <- maybe (assertFailure "expected admitted optval declaration" >> fail "unreachable") pure
-              (scopedDeclarationGroupForValue optValThis)
-            case declarationGroupEntries optValGroup of
-              [(_, Just optValEv)] -> do
-                optValCanon <- maybe (assertFailure "missing optval canonical evidence")
-                  (either (fail . show) pure) (declarationCanonicalEvidence optValEv)
-                assertEqual "present (3 ~> Int?) recovers optval 3 via specificationSlotInverter"
-                  (Right (DecisionProved "optval 3"))
-                  (presentCanonicalValue optValCanon plainOptThree)
-              _ -> assertFailure "expected admitted optval declaration"
+            -- Specification slot inverter recovers concrete declaration through MapSpecification.
+            let specDecl = declTemplate [tLit "specval ", tCap "x" (ref "Int")]
+                  (MapSpecification (ref "x") (ref "Int"))
+            specVal <- expectBlock base [specDecl] (ref "specval 3")
+            plainSpecThree <- expectBlock base [] (MapSpecification (nat 3) (ref "Int"))
+            assertEqual "specval 3 renders canonically" "specval 3" (renderInterpretedValue specVal)
+            specThis <- expectBlock base [specDecl] (ref "this")
+            specGroup <- maybe (assertFailure "expected admitted specval declaration" >> fail "unreachable") pure
+              (scopedDeclarationGroupForValue specThis)
+            case declarationGroupEntries specGroup of
+              [(_, Just specEv)] -> do
+                specCanon <- maybe (assertFailure "missing specval canonical evidence")
+                  (either (fail . show) pure) (declarationCanonicalEvidence specEv)
+                assertEqual "(3 ~> Int) recovers specval 3 via specificationSlotInverter"
+                  (Right (DecisionProved "specval 3"))
+                  (presentCanonicalValue specCanon plainSpecThree)
+              _ -> assertFailure "expected admitted specval declaration"
             let optNameSchema = optionalDependentType "a" (ref "Int")
             optName <- expectBlock base
               [declTemplate [tLit "optname ", tCap "x" (ref "Int")]
@@ -592,10 +616,10 @@ valInjectivityTests =
             assertEqual "canonical presentation preserved" "mix 3 and 7" (renderInterpretedValue selected)
             case unpackPositionalArguments 2 selected of
               Just [firstVal, secondVal] -> do
-                assertEqual "first positional slot" (interpretedSemanticResult (naturalValue 3))
-                  (interpretedSemanticResult firstVal)
-                assertEqual "second positional slot" (interpretedSemanticResult (naturalValue 7))
-                  (interpretedSemanticResult secondVal)
+                firstUnwrapped <- either (fail . show) pure (contextualSpecificationValue firstVal)
+                secondUnwrapped <- either (fail . show) pure (contextualSpecificationValue secondVal)
+                assertEqual "first positional slot" (Just 3) (interpretedInteger firstUnwrapped)
+                assertEqual "second positional slot" (Just 7) (interpretedInteger secondUnwrapped)
               other -> assertFailure
                 ("expected 2-slot positional tuple from contextual it, got: "
                   <> show (fmap (map renderInterpretedValue) other))

@@ -1042,7 +1042,7 @@ nestedGenericConstructionTests =
       (AST.GenericIntroductionExpression AST.GenericArgument
           { AST.genericArgumentPolarity = polarity
           , AST.genericArgumentName =
-              AST.IdentifierExpression (AST.OptionalType (asciiString "entry"))
+              AST.OptionalType (AST.literalIdentifierExpression (ident "entry"))
           , AST.genericArgumentBound = Just bound
           }) testAnyExpr
     evaluate = either (fail . show) pure . evaluateWithRanges

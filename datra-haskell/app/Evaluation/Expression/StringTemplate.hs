@@ -15,7 +15,7 @@ import DatraTypes
 import DatraTypes.Evaluation (EvalM, askScope, evalExpression, liftEitherEval)
 import DatraTypes.Scope (scopeActivation)
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Expression.Protected (checkedResult, contextuallySpecify)
+import Evaluation.Expression.Protected (checkedResult)
 import Evaluation.Scope.GenericProtection (genericOperationResultDecision)
 import Evaluation.Scope.Protection (runProtectedOperationWithContract)
 import StringInterpolation (captureSlotHead)
