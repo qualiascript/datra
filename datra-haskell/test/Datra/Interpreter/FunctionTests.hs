@@ -58,6 +58,7 @@ functionTests stdScope =
     [ argumentSchemaMatrixTests stdScope
     , nestedGenericConstructionTests
     , genericDomainOwnershipTests
+    , pr1aGenericAndOverloadTests
     , testGroup "application"
         [ programCase "it observes the complete given map"
             (unlines
@@ -1278,6 +1279,182 @@ genericDomainOwnershipTests =
       Left failure -> assertEqual "the existing diagnostic"
         (GenericIntroductionOutsideFunctionType operator) failure
       Right value -> assertFailure (renderInterpretedValue value)
+
+pr1aGenericAndOverloadTests :: TestTree
+pr1aGenericAndOverloadTests =
+  testGroup "PR 1A generic scoping, unified slots, error preservation, and lazy views"
+    [ HUnit.testCase "unnamed generic-dependent parameter validates against instantiated generic" $ do
+        -- ((&T :: Any); T) -> Any
+        let fn = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.AtlasMap [intro AST.GenericProduct "T" testAnyExpr, ref "T"])
+                testAnyExpr)
+              (hostDoExpression [] (natural 1))
+        ok <- evalBase (AST.FunctionApplication fn (AST.AtlasMap [ref "Nat", natural 3]))
+        assertEqual "positive control accepts matching unnamed slot" "1" (renderInterpretedValue ok)
+        err <- evalBaseRaw (AST.FunctionApplication fn (AST.AtlasMap [ref "Nat", asciiString "bad"]))
+        assertEqual "negative control rejects mismatched unnamed slot"
+          (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+          (fmap renderInterpretedValue err)
+
+    , HUnit.testCase "inline multi-branch existential GenericIntroductionExpression enforces ^T protection without synthetic AST rewriting" $ do
+        -- (x : ^($"T" | $"U") :: Any) -> Any
+        let multiIntro = AST.GenericIntroductionExpression AST.GenericArgument
+              { AST.genericArgumentPolarity = AST.GenericSum
+              , AST.genericArgumentName =
+                  AST.IdentifierExpression (AST.EitherType (asciiString "T") (asciiString "U"))
+              , AST.genericArgumentBound = Just testAnyExpr
+              }
+            mkFn output body = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.DeclarationExpression (AST.declareType (AST.IdentifierExpression (asciiString "x")) multiIntro))
+                output)
+              (hostDoExpression [] body)
+            arg = AST.AtlasMap [ref "Nat", natural 3]
+        closedObs <- evalBase (AST.FunctionApplication (mkFn testAnyExpr (AST.Equality (ref "x") (natural 3))) arg)
+        assertEqual "positive control permits closed observation of inline multi-branch ^T parameter"
+          "true" (renderInterpretedValue closedObs)
+        escaped <- evalBase (AST.FunctionApplication (mkFn (ref "Never") (ref "x")) arg)
+        assertEqual "escaping inline multi-branch ^T parameter is blocked as Never"
+          (interpretedSemanticResult neverValue) (interpretedSemanticResult escaped)
+
+    , HUnit.testCase "MapConcatenation domain parameters receive telescope validation and ^T protection" $ do
+        -- ((^T :: Any), (y : T)) -> Any
+        let mkFn output body = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.MapConcatenation
+                  (intro AST.GenericSum "T" testAnyExpr)
+                  (dependentArgumentType "y" (ref "T")))
+                output)
+              (hostDoExpression [] body)
+            goodArg = AST.AtlasMap [ref "Nat", natural 3]
+            badArg = AST.AtlasMap [ref "Nat", asciiString "bad"]
+        closedObs <- evalBase (AST.FunctionApplication (mkFn testAnyExpr (AST.Equality (ref "y") (natural 3))) goodArg)
+        assertEqual "positive control accepts matching MapConcatenation slot"
+          "true" (renderInterpretedValue closedObs)
+        badRes <- evalBaseRaw (AST.FunctionApplication (mkFn testAnyExpr (ref "y")) badArg)
+        assertEqual "mismatched MapConcatenation slot fails validation"
+          (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+          (fmap renderInterpretedValue badRes)
+        escaped <- evalBase (AST.FunctionApplication (mkFn (ref "Never") (ref "y")) goodArg)
+        assertEqual "MapConcatenation slot inherits ^T protection"
+          (interpretedSemanticResult neverValue) (interpretedSemanticResult escaped)
+
+    , HUnit.testCase "EitherType unnamed domain slot validates against instantiated generic" $ do
+        -- ((&T :: Any); (T | Str)) -> Any
+        let fn = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.AtlasMap
+                  [ intro AST.GenericProduct "T" testAnyExpr
+                  , AST.EitherType (ref "T") (ref "Str")
+                  ])
+                testAnyExpr)
+              (hostDoExpression [] (natural 1))
+        okNum <- evalBase (AST.FunctionApplication fn (AST.AtlasMap [ref "Nat", natural 4]))
+        assertEqual "positive control accepts left EitherType branch" "1" (renderInterpretedValue okNum)
+        okStr <- evalBase (AST.FunctionApplication fn (AST.AtlasMap [ref "Nat", asciiString "ok"]))
+        assertEqual "positive control accepts right EitherType branch" "1" (renderInterpretedValue okStr)
+        bad <- evalBaseRaw (AST.FunctionApplication fn (AST.AtlasMap [ref "Nat", ref "Nat"]))
+        assertEqual "EitherType slot rejects value outside instantiated T | Str"
+          (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+          (fmap renderInterpretedValue bad)
+
+    , HUnit.testCase "nested multi-branch generic shadows later outer generic in bound validation" $ do
+        -- (&T :: (&($"U" | $"V") -> U); &U :: Any) -> Any should succeed,
+        -- while (&T :: U; &U :: Any) -> Any must fail ForwardGenericBoundReference.
+        let nestedMultiU = AST.GenericIntroductionExpression AST.GenericArgument
+              { AST.genericArgumentPolarity = AST.GenericProduct
+              , AST.genericArgumentName =
+                  AST.IdentifierExpression (AST.EitherType (asciiString "U") (asciiString "V"))
+              , AST.genericArgumentBound = Just testAnyExpr
+              }
+            shadowedSig = AST.FunctionTypeExpression
+              (AST.AtlasMap
+                [ intro AST.GenericProduct "T" (AST.FunctionTypeExpression nestedMultiU (ref "U"))
+                , intro AST.GenericProduct "U" testAnyExpr
+                ])
+              testAnyExpr
+            forwardSig = AST.FunctionTypeExpression
+              (AST.AtlasMap
+                [ intro AST.GenericProduct "T" (ref "U")
+                , intro AST.GenericProduct "U" testAnyExpr
+                ])
+              testAnyExpr
+        okVal <- evalBase shadowedSig
+        assertBool "shadowed nested multi-branch generic signature is accepted"
+          (maybe False (const True) (interpretedFunction okVal))
+        badRes <- evalBaseRaw forwardSig
+        assertEqual "unshadowed forward generic bound reference still fails"
+          (Left (ForwardGenericBoundReference "T" "U"))
+          (fmap renderInterpretedValue badRes)
+
+    , HUnit.testCase "hard lexical failure in overloaded branch aborts instead of falling through" $ do
+        -- Existential branch whose body fails with UnknownIdentifier "missing_boom"
+        -- combined with a matching Str branch.
+        let brokenExistential = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.AtlasMap [intro AST.GenericSum "T" testAnyExpr])
+                testAnyExpr)
+              (hostDoExpression [] (ref "missing_boom"))
+            branchBroken = AST.FunctionApplication
+              (AST.FunctionTypeExpression brokenExistential testAnyExpr)
+              (hostDoExpression [] (natural 1))
+            branchNat = AST.FunctionApplication
+              (AST.FunctionTypeExpression (ref "Nat") testAnyExpr)
+              (hostDoExpression [] (natural 1))
+            branchStr = AST.FunctionApplication
+              (AST.FunctionTypeExpression (ref "Str") testAnyExpr)
+              (hostDoExpression [] (natural 2))
+            -- Positive control: plain Nat mismatch falls through to Str branch cleanly.
+            okCall = AST.FunctionApplication (AST.EitherType branchNat branchStr) (asciiString "hi")
+            -- Hard failure: evaluating brokenExistential's package triggers UnknownIdentifier.
+            hardCall = AST.FunctionApplication
+              (AST.EitherType branchBroken branchStr)
+              (AST.AtlasMap [ref "Nat", natural 3])
+        okVal <- evalBase okCall
+        assertEqual "positive control selects matching branch on ordinary mismatch"
+          "2" (renderInterpretedValue okVal)
+        hardRes <- evalBaseRaw hardCall
+        assertEqual "hard failure aborts overload selection instead of collapsing to NoApplicableFunctionAlternative"
+          (Left (UnknownIdentifier "missing_boom"))
+          (fmap renderInterpretedValue hardRes)
+
+    , HUnit.testCase "creating a generic existential function does not eagerly force its body" $ do
+        -- ((^n :: Nat) -> Any) (do _ := missing_boom; yield 0 .. n)
+        -- Exercises both genericFamilyEnvelope (reservationTarget) and
+        -- genericFunctionCoalizedMapView without forcing the body at creation.
+        let lazyFn = AST.FunctionApplication
+              (AST.FunctionTypeExpression
+                (AST.AtlasMap [intro AST.GenericSum "n" (ref "Nat")])
+                testAnyExpr)
+              (hostDoExpression
+                [AST.declareValue (AST.IdentifierExpression (asciiString "_unused")) (ref "missing_boom")]
+                (AST.SuperEllipsisRange (natural 0) (ref "n")))
+        created <- evalBase lazyFn
+        assertBool "function construction succeeds lazily without forcing body"
+          (maybe False (const True) (interpretedFunction created))
+        demanded <- evalBaseRaw (AST.FunctionApplication lazyFn (natural 2))
+        assertEqual "positive control: calling the function forces the body and reports UnknownIdentifier"
+          (Left (UnknownIdentifier "missing_boom"))
+          (fmap renderInterpretedValue demanded)
+    ]
+  where
+    ref = AST.IdentifierReference . ident
+    intro polarity name bound = AST.GenericIntroductionExpression AST.GenericArgument
+      { AST.genericArgumentPolarity = polarity
+      , AST.genericArgumentName = AST.IdentifierExpression (asciiString name)
+      , AST.genericArgumentBound = Just bound
+      }
+    evalBaseRaw expr = do
+      natType <- either (fail . show) pure naturalTypeValue
+      let strType = coalizeValue (listTypeValue charTypeValue)
+      pure (evaluateClosedWithDeclarations
+        [ hostBinding
+        , evaluatedDependentDeclaration "Nat" natType
+        , evaluatedDependentDeclaration "Str" strType
+        , evaluatedDependentDeclaration "Never" neverValue
+        ] expr)
+    evalBase expr = evalBaseRaw expr >>= either (fail . show) pure
 
 data ArgumentSchemaCase = ArgumentSchemaCase
   { argumentCaseName :: String

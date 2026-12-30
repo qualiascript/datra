@@ -250,6 +250,7 @@ decideFederationDisjointness = decide
       case collectionKind <$> collectionDependentSumView other of
         Just (ListDependentSum elemT)
           | any (isDisjointProved . (`decide` elemT)) members -> Just DisjointnessProved
+          | otherwise -> Nothing
         Just (StreamDependentSum _) -> Just DisjointnessProved
         Nothing -> Nothing
 

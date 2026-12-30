@@ -593,9 +593,9 @@ evaluatePreparedSourceBranch scoped admitted absentScope branchOrdinal
         maybeAnnotation implementation [] [] [] syntaxBindings (preparedDeclarationTemplate prepared)
       attachCanonicalWitness scoped admitted
         (DeclarationSourceWitness branchOrdinal prepared []) raw
-    (ParameterizedDeclarationBranch _ template, first : rest) ->
+    (ParameterizedDeclarationBranch _ template, firstSlot : rest) ->
       makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
-        maybeAnnotation implementation source (ParameterizedDeclarationBranch (first :| rest) template) syntaxBindings
+        maybeAnnotation implementation source (ParameterizedDeclarationBranch (firstSlot :| rest) template) syntaxBindings
     (LiteralDeclarationBranch _, _) -> throwEval (OverloadError OverloadNoMatch)
 
 evaluatePreparedValueBranch

@@ -208,7 +208,7 @@ inferGenericArgument generics binder _ evidence prior = do
   admissible <- liftEitherEval (collectAdmissible bound evidence)
   liftEitherEval $ case admissible of
     [] -> Left (OverloadError OverloadNoMatch)
-    first : remaining -> foldM combineInferenceEvidence first remaining
+    firstCandidate : remaining -> foldM combineInferenceEvidence firstCandidate remaining
   where
     label = binderNameDiagnosticLabel (genericArgumentBinderName binder)
 
