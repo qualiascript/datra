@@ -10,7 +10,6 @@ module Evaluation.Scope.Refinement
   , decideSubfederationInScope
   , evaluateShortCircuitAnd
   , evaluateShortCircuitOr
-  , evaluateConditionalArms
   , evaluateConditionalInScope
   , evaluateConditionalCall
   ) where
@@ -49,10 +48,10 @@ import DatraTypes.Evaluation
   , askScope
   , evalExpression
   , liftEitherEval
-  , throwEval
   , withEvalScope
   )
 import DatraTypes.Scope (Scope)
+import Evaluation.Scope (scopeEvaluationIdentity)
 import Evaluation.Scope.Internal (scopeConstraints, withScopeConstraints)
 
 data ScopeRefinementOutcome
@@ -162,13 +161,12 @@ evaluateConditionalArms condVal (thenScope, thenExpr) maybeElse = do
       evalElse id
     OpenBoolean condTerm -> do
       trueOutcome <- liftEitherEval (imposeConditionInScope condTerm AssumeTrue thenScope)
-      falseOutcome <- case maybeElse of
-        Nothing -> liftEitherEval (imposeConditionInScope condTerm AssumeFalse thenScope)
-        Just (elseScope, _) -> do
-          callerFalse <- liftEitherEval (imposeConditionInScope condTerm AssumeFalse thenScope)
-          case callerFalse of
-            UnsatisfiableBranch -> pure UnsatisfiableBranch
-            RefinedScope _ -> liftEitherEval (imposeConditionInScope condTerm AssumeFalse elseScope)
+      callerFalse <- liftEitherEval (imposeConditionInScope condTerm AssumeFalse thenScope)
+      falseOutcome <- case (maybeElse, callerFalse) of
+        (Just (elseScope, _), RefinedScope _)
+          | scopeEvaluationIdentity elseScope /= scopeEvaluationIdentity thenScope ->
+              liftEitherEval (imposeConditionInScope condTerm AssumeFalse elseScope)
+        _ -> pure callerFalse
       case (trueOutcome, falseOutcome) of
         (RefinedScope sT, UnsatisfiableBranch) ->
           withEvalScope sT (evalExpression thenExpr)
@@ -202,23 +200,31 @@ evaluateConditionalInScope condVal thenExpr maybeElseExpr = do
 -- or @(Bool; [Datra.Expr])@ and dispatching to 'evaluateConditionalArms'.
 evaluateConditionalCall :: InterpretedValue -> EvalM InterpretedValue
 evaluateConditionalCall arg = do
-  members <- liftEitherEval (finiteMapValuesChecked arg)
+  (condVal, thenArm, maybeElseArm) <- liftEitherEval (extractConditionalCall arg)
+  evaluateConditionalArms condVal thenArm maybeElseArm
+
+extractConditionalCall
+  :: InterpretedValue
+  -> Either InterpretingError (InterpretedValue, (Scope, Expression), Maybe (Scope, Expression))
+extractConditionalCall arg = do
+  members <- finiteMapValuesChecked arg
   case members of
     Just [condVal, armsVal] -> do
-      inner <- maybe noAlt pure (coalizedUnderlyingValue armsVal)
-      case interpretedSyntaxExpression inner of
-        Just thenCap ->
-          evaluateConditionalArms condVal (armPair thenCap) Nothing
-        Nothing -> do
-          armMembers <- liftEitherEval (finiteMapValuesChecked inner)
-          case armMembers of
-            Just [thenVal, elseVal] ->
-              case (interpretedSyntaxExpression thenVal, interpretedSyntaxExpression elseVal) of
-                (Just thenCap, Just elseCap) ->
-                  evaluateConditionalArms condVal (armPair thenCap) (Just (armPair elseCap))
-                _ -> noAlt
-            _ -> noAlt
+      (thenCap, maybeElseCap) <- extractConditionalArms armsVal
+      Right (condVal, armPair thenCap, armPair <$> maybeElseCap)
     _ -> noAlt
   where
     armPair cap = (capturedSyntaxOrigin cap, capturedSyntaxExpression cap)
-    noAlt = throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    noAlt = Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+    extractConditionalArms armsVal = do
+      inner <- maybe noAlt Right (coalizedUnderlyingValue armsVal)
+      case interpretedSyntaxExpression inner of
+        Just thenCap -> Right (thenCap, Nothing)
+        Nothing -> do
+          armMembers <- finiteMapValuesChecked inner
+          case armMembers of
+            Just [thenVal, elseVal] ->
+              maybe noAlt Right $
+                (,) <$> interpretedSyntaxExpression thenVal
+                    <*> (Just <$> interpretedSyntaxExpression elseVal)
+            _ -> noAlt

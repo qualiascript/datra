@@ -24,7 +24,9 @@ module SyntaxRewriting.Types
   , SemanticObservationOf (..)
   , SemanticObservation
   , observationAdvanced
-  , RewriteBinding (..)
+  , RewriteBinding
+  , concreteRewriteBinding
+  , openInhabitantRewriteBinding
   , CandidateContinuation
   , initialCandidateContinuation
   , candidateContinuationScope
@@ -259,6 +261,12 @@ data CandidateContinuation = CandidateContinuation
 data RewriteBinding
   = ConcreteRewriteBinding !BinderName !InterpretedValue
   | OpenInhabitantRewriteBinding !BinderName !InterpretedValue
+
+concreteRewriteBinding :: BinderName -> InterpretedValue -> RewriteBinding
+concreteRewriteBinding = ConcreteRewriteBinding
+
+openInhabitantRewriteBinding :: BinderName -> InterpretedValue -> RewriteBinding
+openInhabitantRewriteBinding = OpenInhabitantRewriteBinding
 
 data CandidateContinuationEffect
   = CandidateBlockPublications [DeclarationPublication]

@@ -21,6 +21,7 @@ module Evaluation.Overload
   , PreparedDependentSlotApplication (..)
   , preparedDependentSlotRawValues
   , prepareDependentSlotApplication
+  , prepareDependentSlotCapture
   , prepareDependentSlotWitnesses
   , genericArgumentSlotSchema
   , genericEvidenceArgumentSchema
@@ -829,6 +830,19 @@ prepareDependentSlotApplication captures supplied = do
   replacements <- resolveReplacements normalized supplied
   completed <- traverse (completeSlot replacements) slots
   pure (finishDependentSlotApplication normalized slots completed)
+
+-- | Validate and prepare a single already-aligned capture argument against
+-- its slot (accepting matching optional/required names as well as positional
+-- values), returning @(rawPayload, wrappedSlotValue)@.
+prepareDependentSlotCapture
+  :: PreparedDependentSlot
+  -> InterpretedValue
+  -> Either InterpretingError (InterpretedValue, InterpretedValue)
+prepareDependentSlotCapture capture supplied = do
+  prepared <- prepareDependentSlotApplication [capture] supplied
+  case (preparedDependentSlotRawValues prepared, preparedDependentSlotValues prepared) of
+    ([rawVal], [slotVal]) -> Right (rawVal, slotVal)
+    _ -> Left (OverloadError OverloadNoMatch)
 
 -- | An inverse or ordinal projection has already selected which value belongs
 -- to each slot. Prepare those values for the written targets in that order.

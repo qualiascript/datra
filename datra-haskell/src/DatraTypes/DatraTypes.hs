@@ -147,6 +147,7 @@ module DatraTypes
   , syntaxCaptureCategory
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
+  , isLazySyntaxCaptureTarget
   , functionAlternatives
   , isFunctionFamily
   , anyTypeValue
@@ -505,6 +506,7 @@ module DatraTypes
   , PreparedDependentSlotApplication (..)
   , preparedDependentSlotRawValues
   , prepareDependentSlotApplication
+  , prepareDependentSlotCapture
   , prepareDependentSlotWitnesses
   , orderedArgumentSchema
   , unorderedArgumentSchema
@@ -614,6 +616,7 @@ import Evaluation.SyntaxCapture
   , syntaxCaptureCategory
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
+  , isLazySyntaxCaptureTarget
   )
 import Evaluation.Boolean
   ( BooleanValueView (..)
@@ -786,6 +789,7 @@ import Evaluation.Overload
   , PreparedDependentSlotApplication (..)
   , preparedDependentSlotRawValues
   , prepareDependentSlotApplication
+  , prepareDependentSlotCapture
   , prepareDependentSlotWitnesses
   , concatenatedArgumentSchema
   , projectedArgumentSchema

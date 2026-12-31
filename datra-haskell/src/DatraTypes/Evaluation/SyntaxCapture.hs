@@ -5,6 +5,7 @@ module Evaluation.SyntaxCapture
   , captureSyntaxExpression
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
+  , isLazySyntaxCaptureTarget
   , syntaxCaptureCategory
   ) where
 
@@ -137,6 +138,14 @@ isDeclarationExpressionTarget target =
 -- optional wrappers) is @Datra.Block@.
 isBlockCaptureTarget :: InterpretedValue -> Bool
 isBlockCaptureTarget target = case syntaxCaptureCategory target of
+  Just BlockAST -> True
+  _ -> False
+
+-- | Test whether a capture target carries unevaluated lazy syntax
+-- (@Datra.Expr@ or @Datra.Block@).
+isLazySyntaxCaptureTarget :: InterpretedValue -> Bool
+isLazySyntaxCaptureTarget target = case syntaxCaptureCategory target of
+  Just ExpressionAST -> True
   Just BlockAST -> True
   _ -> False
 

@@ -107,8 +107,9 @@ runProtectedContainer context project update items operation =
   case traverse (\item -> update item <$> authorizeProtectedValue context (project item)) items of
     Left inaccessible -> Right inaccessible
     Right authorized ->
-      operation authorized >>= finishProtectedResult context noContractDecision noContractValidate
-        (map project (toList items))
+      fmap (, Nothing) (operation authorized)
+        >>= finishProtectedResult context noContractDecision noContractValidate
+          (map project (toList items))
 
 runProtectedOperation
   :: Traversable t

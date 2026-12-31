@@ -367,8 +367,7 @@ tieEvalKnot2 buildA buildB = do
 -- Constructed via 'makeSyntaxEvaluator' or 'makeSyntaxEvaluatorWithBindings'
 -- by 'Evaluation.Syntax'.
 data SyntaxEvaluator = SyntaxEvaluator
-  { observeSyntaxExpression :: Scope -> Interpreter
-  , observeSyntaxExpressionWithBindings
+  { observeSyntaxExpressionWithBindings
       :: Scope -> Expression -> Either InterpretingError (InterpretedValue, [(BinderName, InterpretedValue)])
   -- The owning declaration (whose lexical schema scope and provisional seed
   -- govern capture-target evaluation).
@@ -383,6 +382,10 @@ data SyntaxEvaluator = SyntaxEvaluator
       -> Either InterpretingError InterpretedValue
   }
 
+observeSyntaxExpression :: SyntaxEvaluator -> Scope -> Interpreter
+observeSyntaxExpression evaluate scope expr =
+  fst <$> observeSyntaxExpressionWithBindings evaluate scope expr
+
 makeSyntaxEvaluator
   :: (Scope -> Interpreter)
   -> (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
@@ -394,11 +397,10 @@ makeSyntaxEvaluator
         -> Either InterpretingError InterpretedValue)
   -> SyntaxEvaluator
 makeSyntaxEvaluator observeExpr =
-  makeSyntaxEvaluatorWithBindings observeExpr (\scope expr -> (, []) <$> observeExpr scope expr)
+  makeSyntaxEvaluatorWithBindings (\scope expr -> (, []) <$> observeExpr scope expr)
 
 makeSyntaxEvaluatorWithBindings
-  :: (Scope -> Interpreter)
-  -> (Scope -> Expression -> Either InterpretingError (InterpretedValue, [(BinderName, InterpretedValue)]))
+  :: (Scope -> Expression -> Either InterpretingError (InterpretedValue, [(BinderName, InterpretedValue)]))
   -> (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
   -> (EvaluationIdentity
         -> Scope

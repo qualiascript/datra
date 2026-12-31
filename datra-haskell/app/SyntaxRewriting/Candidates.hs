@@ -246,7 +246,7 @@ applyPreparedCapture
   -> Expression
   -> (SemanticObservation, [RewriteBinding])
   -> Either CapturePreparation (Expression, CompletedCaptureState)
-applyPreparedCapture contScope extent kind expectedPair expr (fallbackSemantic, inlineBindings) =
+applyPreparedCapture contScope extent kind expectedPair expr fallback =
   let expected = preparedDependentSlotTarget . fst <$> expectedPair
   in case prepareCapture contScope extent kind expected expr of
     CaptureSyntaxPrepared preparedExpression ->
@@ -254,7 +254,8 @@ applyPreparedCapture contScope extent kind expectedPair expr (fallbackSemantic, 
     CaptureValuePrepared preparedExpression value ->
       Right (preparedExpression, CaptureSemantic expectedPair (SemanticProved value) [])
     CaptureRequiresSemantic ->
-      Right (expr, CaptureSemantic expectedPair fallbackSemantic inlineBindings)
+      let (fallbackSemantic, inlineBindings) = fallback
+      in Right (expr, CaptureSemantic expectedPair fallbackSemantic inlineBindings)
     other -> Left other
 
 -- | Evaluate all captures of a 'StructuralCandidate' in 'CandidateM',
@@ -313,16 +314,16 @@ evaluateCandidateCaptures evaluate candidate = do
     resolveCapture matched@(MatchedCapture kind _ extent) outcome childRejs resolution = do
       st <- getCandidateState
       let contScope = candidateContinuationScope (csContinuation st)
-          actualForOutcome@(actualObs, actualBindings) =
-            observeOutcomeWithBindings evaluate contScope outcome
+          actualForOutcome = observeOutcomeWithBindings evaluate contScope outcome
           rejectWith reason expected causes =
             rejectCandidate
               (candidateStateRejections st <> childRejs)
               (rejectionDetails matched reason expected causes st)
       case resolution of
         TargetDeferred missing ->
-          recordCapture matched outcome childRejs
-            (CaptureDeferredTarget missing actualObs actualBindings)
+          let (actualObs, actualBindings) = actualForOutcome
+          in recordCapture matched outcome childRejs
+               (CaptureDeferredTarget missing actualObs actualBindings)
         TargetObserved obs -> case obs of
           SemanticPublicationBlocked missing ->
             blockedCaptureTarget kind outcome childRejs missing

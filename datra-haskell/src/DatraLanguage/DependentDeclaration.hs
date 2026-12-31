@@ -43,6 +43,8 @@ module DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate
   , BranchCaptureGroup
+  , emptyBranchCaptureGroup
+  , flatBranchCaptureGroup
   , branchCaptureGroup
   , foldBranchCaptureGroup
   , traverseBranchCaptureGroupWith
@@ -182,13 +184,21 @@ traverseBranchCaptures onItem onGroup (DependentDeclarationBranch _ _ _ parts) i
     goList (PairedGroup members : rest) =
       (<>) <$> onGroup (fmap goList members) <*> goList rest
 
+-- | Empty capture group for zero-capture branches.
+emptyBranchCaptureGroup :: BranchCaptureGroup a
+emptyBranchCaptureGroup = MkBranchCaptureGroup []
+
+-- | Flat ungrouped capture sequence for branches without coalized groups.
+flatBranchCaptureGroup :: [a] -> BranchCaptureGroup a
+flatBranchCaptureGroup = MkBranchCaptureGroup . map PairedLeaf
+
 -- | Pair a flat capture list with a branch's opaque coalized group structure.
 branchCaptureGroup
   :: DependentDeclarationBranch
   -> [a]
   -> BranchCaptureGroup a
 branchCaptureGroup (DependentDeclarationBranch _ _ _ parts) items
-  | not (branchHasCaptures parts) = MkBranchCaptureGroup (map PairedLeaf items)
+  | not (branchHasCaptures parts) = flatBranchCaptureGroup items
   | otherwise = MkBranchCaptureGroup (fst (pairBranchParts parts items))
 
 -- | Fold a 'BranchCaptureGroup' bottom-up by combining each coalized sibling

@@ -51,7 +51,6 @@ import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraLanguage.SlotIndex (indexTraversable)
 import DatraTypes
   ( EvaluationIdentity
-  , InterpretedValue
   , InterpretingError (UnknownIdentifier)
   )
 import DatraTypes.Evaluation (SyntaxEvaluator, observeSyntaxExpression)

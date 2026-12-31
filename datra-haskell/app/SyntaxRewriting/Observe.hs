@@ -50,7 +50,6 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError (FunctionEvaluationFailed, OverloadError, UnknownIdentifier)
   , PreparedDependentSlot
-  , SyntaxCategory (BlockAST, ExpressionAST)
   , argumentSchemaBindings
   , argumentSchemaFromValue
   , decideCaptureSlotSubfederation
@@ -60,8 +59,8 @@ import DatraTypes
   , interpretedFunction
   , interpretedValueHasTotalMap
   , isBlockCaptureTarget
+  , isLazySyntaxCaptureTarget
   , preparedDependentSlotExpectedType
-  , syntaxCaptureCategory
   )
 import DatraTypes.Scope (Scope)
 import DatraTypes.Evaluation
@@ -91,7 +90,8 @@ import Evaluation.Scope
 import Evaluation.Scope.Lookup (scopeNearestVisibleDeclaration)
 import DatraLanguage.SlotIndex (zeroSlot)
 import StringInterpolation
-  ( DeclarativeCapture (..)
+  ( CaptureSlot
+  , DeclarativeCapture (..)
   , declarationBranchApplication
   , declarativeCaptureSlot
   , selectedDeclarationBranchApplication
@@ -113,7 +113,7 @@ import SyntaxRewriting.Types
   , MissingDeclaration (..)
   , OutcomeDeclarations (NoDeclarations)
   , OutcomeSelection (ExactSelection, NoSelection)
-  , RewriteBinding (..)
+  , RewriteBinding
   , RewriteOutcome (..)
   , SelectedCandidate (..)
   , SemanticObservation
@@ -126,9 +126,11 @@ import SyntaxRewriting.Types
   , completedCaptureExpected
   , completedCaptureSlot
   , completedCaptureType
+  , concreteRewriteBinding
   , finalizeHeldRejectionDetails
   , isWholeCaptureCandidate
   , missingDeclarationError
+  , openInhabitantRewriteBinding
   , ordinaryOutcome
   , structuralCandidateContinuation
   , structuralCandidateSource
@@ -171,8 +173,8 @@ classifyInterpretingError failure = SemanticRefuted failure
 rewriteBindingsFromValue :: InterpretedValue -> [RewriteBinding]
 rewriteBindingsFromValue observed =
   [ if interpretedValueHasTotalMap annotation
-      then ConcreteRewriteBinding name annotation
-      else OpenInhabitantRewriteBinding name annotation
+      then concreteRewriteBinding name annotation
+      else openInhabitantRewriteBinding name annotation
   | (name, annotation) <- argumentSchemaBindings (argumentSchemaFromValue observed)
   ]
 
@@ -223,12 +225,7 @@ data HeldSettlement
   | HeldSettleReject !CandidateRejectionDetails
 
 hasLazySyntaxCapture :: [CompletedCandidateCapture] -> Bool
-hasLazySyntaxCapture = any isLazySyntax
-  where
-    isLazySyntax capture = case completedCaptureExpected capture >>= syntaxCaptureCategory of
-      Just ExpressionAST -> True
-      Just BlockAST -> True
-      _ -> False
+hasLazySyntaxCapture = any (maybe False isLazySyntaxCaptureTarget . completedCaptureExpected)
 
 branchDeclaredCodomain :: Scope -> StructuralCandidate -> Maybe InterpretedValue
 branchDeclaredCodomain selectedEnvironment candidate =
@@ -244,6 +241,45 @@ isDispatchRejectionError :: InterpretingError -> Bool
 isDispatchRejectionError (FunctionEvaluationFailed NoApplicableFunctionAlternative) = True
 isDispatchRejectionError (OverloadError _) = True
 isDispatchRejectionError _ = False
+
+-- | Single capture-validation authority shared by 'decideCandidate' and
+-- 'settleHeldCandidate'.
+checkCandidateCapture
+  :: StructuralCandidate
+  -> [(CaptureSlot, InterpretedValue)]
+  -> Maybe BlockedDeclarationPublication
+  -> CompletedCandidateCapture
+  -> Either (Maybe CandidateRejectionDetails) CaptureCheck
+checkCandidateCapture candidate inputs blocked capture =
+  case completedCaptureState capture of
+    CaptureStructural _ -> Right CaptureProved
+    CaptureDeferredTarget _ actual _ -> checkSemantic Nothing actual
+    CaptureSemantic _ actual _ -> checkSemantic (completedCaptureType capture) actual
+  where
+    checkSemantic expectedType actual = case (actual, expectedType) of
+      (SemanticProved actualValue, Just expected) ->
+        checkSubfederation actualValue expected
+      (SemanticRequiresInvocation (Just codomain), Just expected) ->
+        checkSubfederation codomain expected
+      (SemanticRefuted failure, _) -> refuteCapture
+        (rejectionDetails expectedType Nothing [failure])
+      _ -> Right CapturePending
+    checkSubfederation actualValue expected =
+      case decideCaptureSlotSubfederation actualValue expected of
+        DecisionProved () -> Right CaptureProved
+        DecisionRefuted -> refuteCapture
+          (rejectionDetails (Just expected) (Just actualValue) [])
+        DecisionUndecidable -> Right CapturePending
+    matched = completedCaptureDescriptor capture
+    slot = declarativeCaptureSlot (matchedCaptureDescriptor matched)
+    captureSource = matchedCaptureExpression matched
+    refuteCapture details = case matchedCaptureExtent matched of
+      WholeCaptureExtent -> Left Nothing
+      _ -> Left (Just details)
+    rejectionDetails expected actual causes =
+      candidateRejectionDetails
+        (structuralCandidateDeclarationBranch candidate)
+        slot captureSource expected actual inputs TypedHoleMismatch causes blocked
 
 -- | Settle a held candidate that never became unblocked.
 --
@@ -285,18 +321,19 @@ selectedHasOnlyReturnBlocker :: SelectedCandidate -> Bool
 selectedHasOnlyReturnBlocker selected =
   case selectedReturnObservation selected of
     SemanticPublicationBlocked _ ->
-      all captureReady (selectedCaptures selected)
+      case traverse (checkCandidateCapture candidate inputs blocked) captures of
+        Right checks -> all (== CaptureProved) checks
+        Left _ -> False
     _ -> False
   where
-    captureReady capture = case completedCaptureState capture of
-      CaptureStructural _ -> True
-      CaptureSemantic _ (SemanticProved _) _ -> True
-      CaptureSemantic _ (SemanticRequiresInvocation _) _ -> True
-      _ -> False
+    candidate = selectedStructuralCandidate selected
+    captures = selectedCaptures selected
+    inputs = completedCaptureInputValues captures
+    blocked = blockedPublicationFor selected
 
 decideCandidate :: SelectedCandidate -> CandidateDecision
 decideCandidate selected =
-  case traverse checkCapture captures of
+  case traverse (checkCandidateCapture candidate inputs blocked) captures of
     Left Nothing -> CandidateNotApplicable
     Left (Just rejectedDetails) -> CandidateRefuted rejectedDetails
     Right checks -> case returnObservation of
@@ -313,34 +350,6 @@ decideCandidate selected =
     captures = selectedCaptures selected
     inputs = completedCaptureInputValues captures
     blocked = blockedPublicationFor selected
-
-    checkCapture capture = case completedCaptureState capture of
-      CaptureStructural _ -> Right CaptureProved
-      CaptureDeferredTarget _ actual _ -> checkSemantic Nothing actual
-      CaptureSemantic _ actual _ -> checkSemantic (completedCaptureType capture) actual
-      where
-        checkSemantic expectedType actual = case (actual, expectedType) of
-          (SemanticProved actualValue, Just expected) ->
-            checkSubfederation actualValue expected
-          (SemanticRequiresInvocation (Just codomain), Just expected) ->
-            checkSubfederation codomain expected
-          (SemanticRefuted failure, _) -> refuteCapture
-            (rejectionDetails slot captureSource
-              expectedType Nothing TypedHoleMismatch [failure] blocked)
-          _ -> Right CapturePending
-        checkSubfederation actualValue expected =
-          case decideCaptureSlotSubfederation actualValue expected of
-            DecisionProved () -> Right CaptureProved
-            DecisionRefuted -> refuteCapture
-              (rejectionDetails slot captureSource
-                (Just expected) (Just actualValue) TypedHoleMismatch [] blocked)
-            DecisionUndecidable -> Right CapturePending
-        matched = completedCaptureDescriptor capture
-        slot = declarativeCaptureSlot (matchedCaptureDescriptor matched)
-        captureSource = matchedCaptureExpression matched
-        refuteCapture details = case matchedCaptureExtent matched of
-          WholeCaptureExtent -> Left Nothing
-          _ -> Left (Just details)
 
     captureBlockers =
       [ missing
@@ -359,13 +368,10 @@ decideCandidate selected =
       _ -> []
     blockers = captureBlockers <> returnBlockers
 
-    fallback causes blockedPub = rejectionDetails zeroSlot
-      (structuralCandidateSource candidate)
-      Nothing Nothing TypedHoleMismatch causes blockedPub
-    rejectionDetails slot captureSource expected actual reason causes blockedPub =
-      candidateRejectionDetails
-        (structuralCandidateDeclarationBranch candidate)
-        slot captureSource expected actual inputs reason causes blockedPub
+    fallback causes blockedPub = candidateRejectionDetails
+      (structuralCandidateDeclarationBranch candidate)
+      zeroSlot (structuralCandidateSource candidate)
+      Nothing Nothing inputs TypedHoleMismatch causes blockedPub
 
 observeSelectedBranch
   :: SyntaxEvaluator
@@ -460,7 +466,7 @@ observeExpressionWithBindings evaluate environment expressionValue =
   case observeSyntaxExpressionWithBindings evaluate environment expressionValue of
     Left failure -> (classifyInterpretingError failure, [])
     Right (value, bindings) ->
-      (SemanticProved value, map (uncurry ConcreteRewriteBinding) bindings)
+      (SemanticProved value, map (uncurry concreteRewriteBinding) bindings)
 
 observeOutcomeWithBindings
   :: SyntaxEvaluator

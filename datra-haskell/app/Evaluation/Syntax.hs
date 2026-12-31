@@ -31,7 +31,6 @@ import Evaluation.Scope
 
 syntaxEvaluator :: SyntaxEvaluator
 syntaxEvaluator = makeSyntaxEvaluatorWithBindings
-  evaluateExpressionInScope
   evaluateExpressionWithBindingsInScope
   (\scoped slot expr ->
     runEval rootEvaluationIdentity (scopedDependentDeclarationFamilyScope scoped)

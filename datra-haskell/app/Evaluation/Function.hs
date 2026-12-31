@@ -55,11 +55,11 @@ import Evaluation.Expression.Block
 import Evaluation.Function.Generics
 import Evaluation.Inverse (deriveFunctionInverse)
 import Evaluation.Scope
-  ( bindParameterSlot
-  , enterScopeWithDeclarationsM
+  ( enterScopeWithDeclarationsM
   , enterScopeWithReceiverM
   , extendAllocatedDeclarations
   , extendDependentDeclarations
+  , extendParameterBindings
   , handoffScopeValue
   , reserveDeclarationOccurrences
   , scopeProtectedValues
@@ -242,9 +242,7 @@ evaluateFunctionBodyM captured bodyResultScope resolved generics ordinarySlots
         , Just value <- [Map.lookup (genericBinderPosition binder) (matchedGenericBindings protectedDomain)]
         ]
       (withGenerics, _) = extendAllocatedDeclarations allocatedGenericBindings withIt
-      bodyBase = extendDependentDeclarations
-        [bindParameterSlot name value | (name, value) <- matchedNamedBindings protectedDomain]
-        withGenerics
+      bodyBase = extendParameterBindings (matchedNamedBindings protectedDomain) withGenerics
   bodyScope <- withFreshResolution $
     installResolvedBlock AdmittedBlockFrame resolved bodyBase
   value <- withFreshResolution $
