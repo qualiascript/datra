@@ -728,6 +728,7 @@ test-suite datra-interpreting-test
         Datra.Interpreter.IntegrationTests
         Datra.Interpreter.OverloadTests
         Datra.Interpreter.ScopeTests
+        Evaluation.Scope.Fixtures
         Datra.Interpreter.StandardLibraryTests
         Datra.Interpreter.ValInjectivityTests
         Datra.TestSupport

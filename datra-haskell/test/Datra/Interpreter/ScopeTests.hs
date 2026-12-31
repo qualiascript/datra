@@ -159,11 +159,7 @@ import DatraTypes.Scope
   , declarationGroupMembers
   , scopedDeclarationOccurrence
   )
-import Evaluation.Value
-  ( DeclarationGroup (UncheckedDeclarations)
-  , DeclarationOccurrence (DeclarationOccurrence)
-  , DynamicScopeLabel (DynamicScopeLabel)
-  )
+import Evaluation.Scope.Fixtures (activationIdentity, firstOccurrence, withoutAdmission)
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Evaluation.Scope.Protection
 import Test.Tasty (TestTree, testGroup)
@@ -857,7 +853,7 @@ declarationAdmissionTests = testGroup "block name admission"
           assertEqual "the retained inverse recovers the ordered witness"
             (Just [Just 2]) (fmap (map interpretedInteger . sourceWitnessValues . snd) selected)
           case selectDeclarationMemberInGroup observe keyNonEmpty
-              (UncheckedDeclarations (declarationGroupMembers group)) of
+              (withoutAdmission group) of
             Left failure -> assertEqual "an unchecked group carries no inverse"
               (UnknownIdentifier "unexpected_membership_probe") failure
             Right _ -> assertFailure "an unchecked group had admission evidence"
@@ -1474,8 +1470,8 @@ scopeProtectionTests =
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
             grandchild = testChildActivation zeroSlot child
-            DynamicScopeLabel first = currentScopeLabel child
-            DynamicScopeLabel second = currentScopeLabel grandchild
+            first = activationIdentity child
+            second = activationIdentity grandchild
         assertEqual "child occurrence identity"
           (slotEvaluationIdentity zeroSlot rootEvaluationIdentity) first
         assertEqual "grandchild occurrence identity"
@@ -1483,7 +1479,7 @@ scopeProtectionTests =
     , testCase "an active ancestor label authorizes observation" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
-            occ = DeclarationOccurrence (currentScopeLabel child) zeroSlot
+            occ = firstOccurrence child
             protected = protectWithOccurrence occ (naturalValue 3)
         case authorizeProtectedValue child protected of
           Left inaccessible ->
@@ -1495,7 +1491,7 @@ scopeProtectionTests =
     , testCase "an expired label produces Never without running the operation" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
-            occ = DeclarationOccurrence (currentScopeLabel child) zeroSlot
+            occ = firstOccurrence child
             protected = protectWithOccurrence occ (naturalValue 3)
             result = runProtectedOperation root [protected]
               (\_ -> error "inaccessible operation was evaluated")
@@ -1508,7 +1504,7 @@ scopeProtectionTests =
         let root = initialScopeActivation
             parent = testChildActivation zeroSlot root
             child = testChildActivation zeroSlot parent
-            parentOcc = DeclarationOccurrence (currentScopeLabel parent) zeroSlot
+            parentOcc = firstOccurrence parent
             protected = protectWithOccurrence parentOcc (naturalValue 3)
             result = runProtectedOperation child [protected]
               (const (Right (naturalValue 4)))
@@ -1527,7 +1523,7 @@ scopeProtectionTests =
     , testCase "eligible result contracts remove protection after validation" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
-            occ = DeclarationOccurrence (currentScopeLabel child) zeroSlot
+            occ = firstOccurrence child
             protected = protectWithOccurrence occ (naturalValue 3)
             result = runProtectedOperationWithContract child
               (const (DecisionProved ()))
@@ -1543,7 +1539,7 @@ scopeProtectionTests =
     , testCase "undecidable result contracts conservatively retain protection" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
-            occ = DeclarationOccurrence (currentScopeLabel child) zeroSlot
+            occ = firstOccurrence child
             protected = protectWithOccurrence occ (naturalValue 3)
             result = runProtectedOperationWithContract child
               (const DecisionUndecidable)
@@ -1578,7 +1574,7 @@ scopeProtectionTests =
               (\_ -> error "finite lazy map contract must not force members")
             lazyInfinite = makeLazyMapValue omega
               (\_ -> error "infinite lazy map contract must not force members")
-            rootOcc = DeclarationOccurrence (currentScopeLabel initialScopeActivation) zeroSlot
+            rootOcc = firstOccurrence initialScopeActivation
             protectedChild = makeFlatAtlasMap
               [ naturalValue 0
               , protectWithOccurrence rootOcc (naturalValue 1)
@@ -1603,8 +1599,8 @@ scopeProtectionTests =
     , testCase "handoff preserves ancestor-origin values and rejects combined child-origin escape" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
-            rootOcc = DeclarationOccurrence (currentScopeLabel root) zeroSlot
-            childOcc = DeclarationOccurrence (currentScopeLabel child) zeroSlot
+            rootOcc = firstOccurrence root
+            childOcc = firstOccurrence child
             rootProtected = protectWithOccurrence rootOcc (naturalValue 3)
             childProtected = protectWithOccurrence childOcc (naturalValue 4)
             combined = runProtected2 child rootProtected childProtected
@@ -2242,7 +2238,4 @@ multiScopeExpressionBlockTests stdScope =
 
 testChildActivation :: SlotIndex () -> ScopeActivation -> ScopeActivation
 testChildActivation occurrence parent =
-  case currentScopeLabel parent of
-    DynamicScopeLabel identity -> enterScopeActivation
-      (slotEvaluationIdentity occurrence identity)
-      parent
+  enterScopeActivation (slotEvaluationIdentity occurrence (activationIdentity parent)) parent
