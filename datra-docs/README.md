@@ -59,10 +59,14 @@ The table lists the definitions and proofs relevant to each part of the paper.
 | 6–10 | Geometric inclusion, confederations and Day convolution | [Basic](../datra-lean/DatraTopology/Basic.lean) · [Semantics](../datra-lean/Semantics.lean) |
 | 11–13 | Point probes, the fiber over a routing and the natural isomorphism with assignments | [Probes](../datra-lean/DatraTopology/Probes.lean) |
 | 14–18 | Omission sieves, descent of fixed routings, dependent arguments and totality | [Omission](../datra-lean/DatraTopology/Omission.lean) · [Arguments](../datra-lean/DatraTopology/Arguments.lean) · [Dependent](../datra-lean/DatraTopology/Dependent.lean) · [Probes](../datra-lean/DatraTopology/Probes.lean) |
-| 19–24 | Stages, finite merges, horizontal sum, the grid and common cuts | [FolioSum](../datra-lean/DatraTopology/FolioSum.lean) · [Realization](../datra-lean/DatraTopology/Realization.lean) · [MergeDiagram](../datra-lean/DatraTopology/MergeDiagram.lean) · [Examples](../datra-lean/DatraTopology/Examples.lean) · [Cuts](../datra-lean/DatraTopology/Cuts.lean) |
+| 19–24 | Prime support, stages, finite merges, horizontal sum, the grid and common cuts | [FolioSum](../datra-lean/DatraTopology/FolioSum.lean) · [PrimeSupport](../datra-lean/DatraTopology/PrimeSupport.lean) · [Realization](../datra-lean/DatraTopology/Realization.lean) · [MergeDiagram](../datra-lean/DatraTopology/MergeDiagram.lean) · [Examples](../datra-lean/DatraTopology/Examples.lean) · [Cuts](../datra-lean/DatraTopology/Cuts.lean) |
 | 25–29 | Forgetting order, written priority and stable matching | [Argumentative](../datra-lean/DatraTopology/Argumentative.lean) · [WrittenOrder](../datra-lean/DatraTopology/WrittenOrder.lean) · [Matching](../datra-lean/DatraTopology/Matching.lean) |
 | 30 | Equality in the associated sheaf and the chain criterion for forgetting order | [TestObjects](../datra-lean/DatraTopology/TestObjects.lean) · [DependentOrder](../datra-lean/DatraTopology/DependentOrder.lean) |
 | 31 | Two orders of the same assignment with a free, forced or impossible last position | [Election](../datra-lean/DatraTopology/Election.lean) |
+| 32–33 | Fixed-arity descent, the slot pullback and the classification of variable-length assignments | [Args](../datra-lean/DatraTopology/Args.lean) |
+| 34 | The grid of positions and diagonal erasure | [Args](../datra-lean/DatraTopology/Args.lean) |
+| 35–36 | Exact page selection, routing, stability under change of base and the quotient of successful calls | [ArgsMatching](../datra-lean/DatraTopology/ArgsMatching.lean) |
+| 37 | The natural list isomorphism, unique fold and integer examples | [Args](../datra-lean/DatraTopology/Args.lean) · [ArgsMatching](../datra-lean/DatraTopology/ArgsMatching.lean) |
 
 The common step in §§28 and 30 is `testObjects_W_iff`. A map into a sheaf
 exhibits sheafification exactly when it is bijective on the tests.
@@ -71,3 +75,19 @@ The theorem `forgetOrder_isSheafification_iff` gives the criterion for all
 calls and allows any well-founded prerequisite order. The paper gives
 the finite proof. The examples `free_observable` and `certified_equal`
 compare the images of the presentations under the sheafification map.
+
+In §20, `supportRank_injective` and `supportRank_surjective` establish
+the prime-support enumeration. The theorem `canonical_same_sieve`
+relates its finite observations to the diagonal sum. In §34,
+`gridSlots` identifies the universal family with the grid and
+`diagonal_erasure` computes one fiber using the diagonal decoder.
+
+For Part VI start with `page_descent` and `fullPage`. The theorems
+`slots_pullback`, `classify`, `baseChange` and `changeType` identify
+the maps into `Args.obj T` naturally in the context and payload type.
+`page_iff`, `match_iff` and `result_spec` characterize matching after
+type checking and name recognition, with one occurrence per slot.
+`match_map` and `quotient` descend this calculation to DaTra morphisms.
+`listIso` and `initial` give the list object and its recursion principle.
+`examples`, `missing_arg1` and `complete_prefix` check the README cases
+without assuming the correctness of the parser or evaluator.

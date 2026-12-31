@@ -6,14 +6,14 @@ What if we want to keep all three bindings and vary the order in
 which we supply them? This is the question asked by \code{\{\}}.
 
 Consider the integer function \(10x+y\) on
-\code{\{x : Int; y : Int\}}. In a call, \code{y : 3} supplies \(3\)
+\code{\{x : Int; y : Int\}}. In a call, \code{y := 3} supplies \(3\)
 by name. Which argument should we supply first?
 \[
-  \code{(y : 3, x : 2)}\quad\longmapsto\quad
+  \code{(y := 3; x := 2)}\quad\longmapsto\quad
   (x=2,\ y=3)\quad\longmapsto\quad 23 .
 \]
 We would have obtained the same answer had we
-written \code{(x : 2, y : 3)}. So what exactly did we forget? Certainly
+written \code{(x := 2; y := 3)}. So what exactly did we forget? Certainly
 we did not forget which of \(2,3\) was the value of \(x\).
 
 An \textbf{argumentative map} admits the ordered presentations of
@@ -55,8 +55,8 @@ Theorem~\ref{thm:fixed}.
 The question mark in \code{x?} lets us omit the name. In
 \code{\{x? : Int; y? : Int\}} applied to \code{(2; 3)}, declaration
 order breaks the tie, so exchanging the inputs can change the
-assignment. Compare \code{\{x? : 5\}}, where the type has sole value
-\(5\), with \code{\{x? : Nat := 5\}}, where \(5\) is a default and
+assignment. Compare a slot whose type has sole value
+\(5\) with \code{\{x? : Nat := 5\}}, where \(5\) is a default and
 the caller could have supplied another natural number.
 
 One can see the obstruction to gluing the orders themselves with
@@ -151,7 +151,7 @@ The string passes over \(a\) and is taken by \(b\). Thus \(2\) goes to
  \text{restrict, then match}&2&&0
 \end{array}
 \]
-Both answers use written priority. Supply \code{c : 2} instead and
+Both answers use written priority. Supply \code{c := 2} instead and
 the two procedures agree. Supply the unnamed \(0\) and they still agree
 on the values, although the occurrence of \(0\) has changed slots.
 \end{example}

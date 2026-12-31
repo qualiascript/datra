@@ -10,7 +10,9 @@ import DatraTopology.WrittenOrder
 import DatraTopology.Dependent
 import DatraTopology.DependentOrder
 import DatraTopology.Election
+import DatraTopology.ArgsMatching
 import DatraTopology.FolioSum
+import DatraTopology.PrimeSupport
 import DatraTopology.Realization
 import DatraTopology.MergeDiagram
 import DatraTopology.Examples

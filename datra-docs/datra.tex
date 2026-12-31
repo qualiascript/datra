@@ -53,28 +53,28 @@
 \newcommand{\El}{\operatorname{El}}
 \newcommand{\Inc}{\mathsf{DomInc}}
 \newcommand{\pt}{\mathord{*}}
+\newcommand{\Args}{\mathsf{Args}}
+\newcommand{\ListObj}{\mathsf{List}}
+\newcommand{\DT}{\mathsf{DaTra}}
+\newcommand{\Fin}{\operatorname{Fin}}
 \newcommand{\routes}{\mathsf{Fix}}
 \begin{document}
 \maketitle
 \begin{abstract}
-In DaTra, restriction of an argument assignment is an instance of
-precomposition. To see this, we describe structured data by atlases
-and take as probes finite sums of points. Fixing the destinations of
-the points exhibits the presheaf of assignments as a fiber of a
-restricted representable. The horizontal sum of tagged families of
-atlases induces Day convolution on their presheaves. We recover the
-binary sum as a folio sum and use diagonal folio sums to describe
-finite observations of a countable grid.
+What represents an argument assignment when its arity is itself a datum?
+We construct the dependent variadic argumentative map \(\Args(T)\)
+in the category of atlas presheaves. A morphism into \(\Args(T)\)
+amounts to a choice of arity over the source and a single morphism
+to \(T\) from the family of slots obtained by base change. The slots of each positive arity form one diagonal of a single folio sum.
 
-For a well-founded order of prerequisites we determine the finest
-Grothendieck topology for which legal assignments form a sheaf.
-A sieve covers precisely when each position it misses is forced,
-i.e.\ every legal assignment of its prerequisites extends uniquely
-to that position. We give a two-slot test for stability of positional
-routing under restriction. For matched calls we characterize when
-forgetting the order of supply is sheafification. The obstruction
-is a pair of incomparable prerequisites of an unforced position
-at which a legal call exists.
+We derive assignments from point probes into horizontal sums of
+atlases, and determine the finest Grothendieck topology for which
+dependent assignments satisfy descent. This tells us when the order
+of supply can be forgotten. For a finite prefix of homogeneous slots
+we compute the effect of named reservations and written priority.
+We prove that the object classifying these assignments is the
+quotient of successful presentations by equality of bindings and,
+by erasure of the canonical names, the list object on \(T\).
 \end{abstract}
 
 \subsection*{Contents}
@@ -88,6 +88,8 @@ at which a legal call exists.
 {Finite stages, diagonal enumeration, atlas merges and common cuts.}
 \chapterline{sec:braces}{V\quad Argumentative maps}
 {Written priority, base change of matching and observability of order.}
+\chapterline{sec:arity}{VI\quad The object of variadic arguments}
+{The family of slots, diagonal sums, variadic matching and the list object.}
 
 \noindent We use \code{()} for an atlas map, \code{[]} for coalization
 and \code{\{\}} for an argumentative map. Presheaves take values in a
@@ -99,4 +101,5 @@ universe large enough for their base.
 \input{paper/descent}
 \input{paper/folios}
 \input{paper/matching}
+\input{paper/args}
 \end{document}

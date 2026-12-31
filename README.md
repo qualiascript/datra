@@ -11,42 +11,49 @@ Datra is a language for data transformations. This repository contains the
 | 1. [Datra primer](primer.pdf) | An illustrated introduction to maps, grouping and the horizontal sum. | [LaTeX](datra-docs/primer.tex) |
 | 2. [DaTra: Data Transformation Semantics as a Symmetric Monoidal Category on Atlas Presheaves](preprint.pdf) | Dominions, folios, atlases and the category of stable confederal data. | [Literate Lean](datra-lean/Semantics.lean) |
 | 3. [DaTra: A Base Change Semantics for Structured Data and Dependent Arguments](topology.pdf) | Which arguments can we omit? When does matching respect restriction? How do folio sums realize atlas merges? | [LaTeX](datra-docs/topology.tex) · [Lean](datra-lean/DatraTopology.lean) |
-| 4. [DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Calls](datra.pdf) | How do point probes recover assignments, and when does sheafification forget the order of dependent arguments? | [LaTeX](datra-docs/datra.tex) · [Lean](datra-lean/DatraPaper.lean) · [Proof guide](datra-docs/README.md#proof-guide) |
+| 4. [DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Calls](datra.pdf) | From atlas probes and assignment descent to the construction of `Args T` as a dependent variadic object in DaTra. | [LaTeX](datra-docs/datra.tex) · [Lean](datra-lean/DatraPaper.lean) · [Proof guide](datra-docs/README.md#proof-guide) |
 
 ## Factorial example
 
 ```datra
-let factorial := {n? : Int} -> Int do
-  yield if n = 0 then 1 else n * factorial (n - 1)
-assert factorial 5 = 120
+do
+  let factorial := ({n? : Int} -> Int) (do
+    yield if n = 0 then 1 else n * factorial (n - 1))
+  yield factorial 5 = 120
 ```
 
 ## First-class variadic arguments
 
-Variadic arguments need no special handling in Datra. `Args` is a first-class
-type defined entirely in the standard library:
+A value of `Args T` consists of a length `n` and one value of type `T` at
+each of the slots `arg0` through `arg(n-1)`. At length zero there are no
+slots. In `{Args T,}` a caller can name slots or supply values positionally.
+The comma keeps the family as a single member of the argumentative map.
 
 ```datra
-Args := &T? do
-  slots := (^_i :: Nat) do yield "arg%(_i)"? : T
-yield ((^n? :: Nat) do yield slots[0..n])
+do
+  ArgsIntMap := {Args Int,}
+  ListInt := List Int
+  display := (ArgsIntMap -> "%ListInt") (do
+    toList := (ArgsIntMap -> {ListInt,}) (do yield it)
+    yield "%(toList it)")
+  yield (display(); display(1); display(1; 2; 3);
+         display(arg1 := 10; 4); (arg2 := 10; 4) of ArgsIntMap)
 ```
 
-For example, this is a Datra program that utilizes `Args` directly:
+The five results in the [semantics](datra.pdf#page=39) are
+`"()"`, `"1"`, `"(1; 2; 3)"`, `"(4; 10)"` and `false`.
 
-```datra
-ArgsIntMap := {Args Int,}
-ListInt := List Int
-display := ArgsIntMap -> "%ListInt" do
-  toList := ArgsIntMap -> {ListInt,} do yield it
-  yield "%(toList it)"
+The fourth call reserves `arg1` for `10`, so `4` fills `arg0`. In the
+last call, `arg2` requires at least three slots. After `4` fills `arg0`,
+**`arg1` is missing**. Supplying a second positional value fixes the gap.
+For instance, `display(arg2 := 10; 4; 7)` gives `"(4; 7; 10)"`.
 
-assert display() = "()"
-assert display(1) = "1"
-assert display(1, 2, 3) = "(1; 2; 3)"
-assert display(arg1 := 10, 4) = "(4; 10)"
-assert ((arg2 := 10, 4) of ArgsIntMap) = false # missing argument: `arg1`
-```
+[The Lean construction](datra-lean/DatraTopology/Args.lean) classifies
+variable-length assignments over any parameter object.
+[The matching proofs](datra-lean/DatraTopology/ArgsMatching.lean) check
+the examples on typed inputs. The current interpreter still has
+[open standard-library hooks](datra-haskell/temp-docs/TEST_TRIAGE_REPORT.md#deferred-failures--tracked-follow-ups)
+affecting these examples.
 
 See the [Haskell implementation README](datra-haskell/README.md) for Docker
 installation and invocation.
