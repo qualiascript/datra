@@ -15,6 +15,7 @@ import DatraTopology.Telescope
 import DatraTopology.SymmetryZones
 import DatraTopology.FillingLowerBound
 import DatraTopology.FillingCost
+import DatraTopology.CompetitionQueries
 import DatraTopology.ChainArgs
 import DatraTopology.FolioSum
 import DatraTopology.PrimeSupport

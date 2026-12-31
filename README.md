@@ -4,14 +4,16 @@ Datra is a language for data transformations. This repository contains the
 [Haskell implementation](datra-haskell/README.md) and the
 [Lean formalization](datra.lean). The surface language is still evolving.
 
-## Papers
+## Paper
 
-| Reading order | Contents | Source |
-| --- | --- | --- |
-| 1. [Datra primer](primer.pdf) | An illustrated introduction to maps, grouping and the horizontal sum. | [LaTeX](datra-docs/primer.tex) |
-| 2. [DaTra: Data Transformation Semantics as a Symmetric Monoidal Category on Atlas Presheaves](preprint.pdf) | Dominions, folios, atlases and the category of stable confederal data. | [Literate Lean](datra-lean/Semantics.lean) |
-| 3. [DaTra: A Base Change Semantics for Structured Data and Dependent Arguments](topology.pdf) | Which arguments can we omit? When does matching respect restriction? How do folio sums realize atlas merges? | [LaTeX](datra-docs/topology.tex) · [Lean](datra-lean/DatraTopology.lean) |
-| 4. [DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Variadic Arguments](datra.pdf) | From homogeneous `Args T` to sequential and partially ordered dependencies. When is order observable, and when does indexed filling take linear time? | [LaTeX](datra-docs/datra.tex) · [Lean](datra-lean/DatraPaper.lean) · [Proof guide](datra-docs/README.md#proof-guide) |
+[**DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Variadic Arguments**](datra.pdf)
+
+How can the type of an argument depend on earlier choices while some
+arguments may be supplied in either order? The paper develops the answer
+from atlas presheaves through assignment descent, symmetry zones and
+the cost of finding a unique filling.
+
+[LaTeX source](datra-docs/datra.tex) · [Lean formalization](datra-lean/DatraPaper.lean) · [Proof guide](datra-docs/README.md#proof-guide)
 
 ## Factorial example
 
@@ -58,30 +60,17 @@ affecting these examples.
 See the [Haskell implementation README](datra-haskell/README.md) for Docker
 installation and invocation.
 
-## Lean and the preprint
+## Building the paper and proofs
 
-`datra.lean` imports the complete formalization. The mathematical definitions
-and their literate preprint sections live in [datra-lean/Semantics.lean](datra-lean/Semantics.lean).
-The [datra-lean/Executable](datra-lean/Executable) modules model the Haskell representations
-and prove their relationships to those definitions.
+Run `make paper` to rebuild [the paper](datra.pdf) and
+`lake build DatraPaper` to check its mathematical modules.
+`make paper-lean` generates and checks a single Lean file importing
+only Mathlib.
 
-Run `lake build` to check the Lean modules. Run
-`make preprint-full` to build `preprint_full.pdf`, including the Lean source
-relevant to the mathematical exposition. `PREPRINT_SOURCES` in
-`datra-docs/Makefile` explicitly selects `datra-lean/Semantics.lean`; the appendix
-does not expand local imports or include the complete executable alignment layer.
-The preprint rebuilds when its selected sources or extraction tools change.
-
-Run `make topology` to build the [companion paper](topology.pdf) from
-[its LaTeX source](datra-docs/topology.tex). Run `lake build DatraTopology`
-to check the [proofs](datra-lean/DatraTopology.lean) of assignment descent,
-finite folio realization and the binary horizontal sum.
-
-Run `make paper` to rebuild [the unified paper](datra.pdf) and
-`lake build DatraPaper` to check its mathematical modules. Run
-`make paper-lean` to generate and check a single Lean file importing only
-Mathlib. See the [proof guide](datra-docs/README.md#proof-guide) for the
-correspondence between sections and modules.
+Run `lake build` to check the complete formalization imported by
+[`datra.lean`](datra.lean). The [executable modules](datra-lean/Executable)
+model the Haskell representations and prove their relationships to
+the [mathematical definitions](datra-lean/Semantics.lean).
 
 ## Implementation footprint
 

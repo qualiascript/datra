@@ -1,6 +1,6 @@
 # Datra documentation
 
-This folder builds the four papers listed in the [repository index](../README.md#papers).
+This folder contains the sources and build instructions for the [main paper](../datra.pdf), primer, preprint and companion paper.
 
 ## Primer
 
@@ -18,7 +18,11 @@ This writes `../primer.pdf`.
 make preprint
 ```
 
-This writes `../preprint.pdf`.
+This writes [the preprint](../preprint.pdf). Run `make preprint-full`
+at the repository root to build `preprint_full.pdf` with its Lean
+appendix. The source list in [the Makefile](Makefile) selects
+[`Semantics.lean`](../datra-lean/Semantics.lean). The appendix
+omits local imports and the executable alignment modules.
 
 ## Companion paper
 
@@ -76,7 +80,11 @@ The table lists the definitions and proofs relevant to each part of the paper.
 | 47–48 | Maximal symmetry zone, unique placement, indexed override and operation counts | [ZoneFilling](../datra-lean/DatraTopology/ZoneFilling.lean) |
 | 49 | Exact linearity criteria, including rejection, and minimum size of generating lists | [FillingCost](../datra-lean/DatraTopology/FillingCost.lean) |
 | 50 | Pairwise query lower bound and the complete two-block comparison | [FillingLowerBound](../datra-lean/DatraTopology/FillingLowerBound.lean) · [FillingCost](../datra-lean/DatraTopology/FillingCost.lean) |
-| 51 | Recovery of every sequential telescope on the natural number chain | [ChainArgs](../datra-lean/DatraTopology/ChainArgs.lean) |
+| 51 | Written scans, row coverage and arbitrary slot permutations | [ZonePriority](../datra-lean/DatraTopology/ZonePriority.lean) |
+| 52 | Forced destinations and the unique matching criterion | [Competing](../datra-lean/DatraTopology/Competing.lean) |
+| 53 | Worklist updates, cost bounds, written priority and independent blocks | [Competing](../datra-lean/DatraTopology/Competing.lean) · [ZonePriority](../datra-lean/DatraTopology/ZonePriority.lean) |
+| 54 | Quadratic compatibility-query lower bound on a unique instance | [CompetitionQueries](../datra-lean/DatraTopology/CompetitionQueries.lean) |
+| 55 | Recovery of every sequential telescope on the natural number chain | [ChainArgs](../datra-lean/DatraTopology/ChainArgs.lean) |
 
 The common step in §§28 and 30 is `testObjects_W_iff`. A map into a sheaf
 exhibits sheafification exactly when it is bijective on the tests.
@@ -135,6 +143,24 @@ bound for `accepted_linear_iff`. Charge preprocessing and any excess access,
 payload or compatibility costs to `Case.extra`. `generator_budget_iff`
 minimizes explicit generating pairs on the same atoms. `rectangle_iff`
 explains how block structure can change the cost. `PairQueries.quadratic`
-and `no_linear_bound` concern deterministic pair queries. These theorems
-do not give a runtime bound on the interpreter's search among competing
-destinations.
+and `no_linear_bound` concern deterministic pair queries. The cost model
+counts operations of the mathematical algorithm.
+
+For §§51–54, `walk_spec` compares the costed scan with the scan in
+`WrittenOrder`. With fixed tests on distinguishable occurrences,
+`permuted_iff` identifies all possible routes with compatible injections.
+`covered` handles the every-row guard for permuted inputs. `search_iff`
+connects the preferred binding to the deduplicated `Search.pick` rule.
+`single_zone_iff` identifies uniqueness of the compatible injection with
+uniqueness of the source order and embedding for a single source zone.
+
+`forced_exists` and `forced_iff` justify deleting a forced pair.
+`Peel` is a transition relation for worklist executions. `refresh`
+identifies the entries to update. `terminates`, `peel_iff` and
+`success_iff` establish termination and correctness. `fallback_bound`
+counts list visits and removals. `priority_iff`, `written_cost` and
+`priority_bound` combine the branches, and `isolated_iff` factors
+uniqueness over disjoint blocks. `Queries.written_miss`, `unique_iff`
+and `quadratic_fallback` treat compatibility accessed by pairwise
+queries. These are bounds on the specified procedures. The interpreter
+still enumerates alternatives.

@@ -65,19 +65,20 @@
 \maketitle
 \begin{abstract}
 Which arguments may be supplied in either order? When can we
-tell which came first? From point probes and folio sums we obtain
-the list object \(\Args(T)\) and generalize it to dependent variadic
-arguments with partially variable order. An arity is a finite lower
-set of prerequisites. Each argument type is obtained by base change.
-We characterize the symmetry zones in which every permutation is
-legal and the comparisons that survive assignment descent.
+tell which came first? From atlas presheaves and folio sums we
+construct the list object \(\Args(T)\) and generalize it to dependent
+variadic arguments. Types vary by base change over the values of
+prerequisites. We characterize the symmetry zones admitting every
+permutation and the comparisons that survive assignment descent.
 
-For indexed filling with at most one destination per atom, we
-prove that a successful fill of \(n\) slots takes
-\(\Theta(n+e+s)\) time, where \(e\) counts listed prerequisite
-edges and \(s\) counts additional work including index construction.
-With only pairwise access to prerequisites, even a single symmetry
-zone can require quadratically many queries.
+With indexed destinations a successful fill costs
+\(\Theta(n+e+s)\) for \(n\) slots, \(e\) prerequisite edges and
+additional work \(s\). In a symmetry zone with fixed tests and
+distinguishable occurrences, a successful written scan takes one
+pass even with competing destinations. On a miss we decide uniqueness
+in time linear in the size of the explicit compatibility graph.
+Pairwise queries alone can require quadratic time in the number
+of slots, even for a unique filling.
 \end{abstract}
 
 \subsection*{Contents}
@@ -98,7 +99,7 @@ zone can require quadratically many queries.
 {Types over prefixes, the classifying object and descent along the tower.}
 
 \chapterline{sec:shapes}{VIII\quad Partially variable argument order}
-{Finite lower sets, symmetry zones, observable exchanges and indexed filling.}
+{Symmetry zones, observable exchanges and the cost of competing destinations.}
 
 \noindent We use \code{()} for an atlas map, \code{[]} for coalization
 and \code{\{\}} for an argumentative map. Presheaves take values in a

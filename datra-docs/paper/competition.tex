@@ -1,0 +1,197 @@
+\newpage
+\section{Competing destinations in a symmetry zone}\label{sec:compete}
+
+What becomes of the uniqueness requirement if two different slots
+accept the same occurrence? Fix the incoming assignment of a symmetry
+zone. By Theorem~\ref{thm:zone} we can test its positions separately,
+and by Lemma~\ref{lem:zone} we can visit them in any order.
+
+After fixed reservations let \(U\) be the remaining occurrences and
+\(V\) the remaining slots. Draw an edge \(i\sim j\) when \(j\) accepts
+\(i\). Write \(M_i\) for the set of neighbors of \(i\). A
+\textbf{matching} here means an injection
+\[
+       f:U\longrightarrow V,\qquad f(i)\in M_i .
+\]
+Unused slots are allowed. We assume fixed one-token tests, with no
+packing or hard failures. We distinguish occurrences and assume
+different injections give different replacement maps. The written
+input is one row. Other rows, if present, permute its occurrences.
+As in \S\ref{sec:priority}, completion follows the choice of a
+replacement map.
+
+\begin{lemma}[All orders of a zone]\label{lem:all-orders}
+For every input row, the bindings obtained by scanning all slot
+orders are precisely the matchings of this graph.
+\end{lemma}
+\begin{proof}
+A scan consumes each slot at most once and takes an occurrence
+only on acceptance. Conversely, for the row \(i_1,\ldots,i_m\)
+put the slots in the order
+\[
+ f(i_1),\ f(i_2),\ \ldots,\ f(i_m),\quad
+                    \text{all unused slots}.
+\]
+Each test succeeds immediately. This order is allowed in the zone.
+\end{proof}
+
+In particular, a successful written scan supplies a witness for
+\emph{every} row. The guard in \S\ref{sec:priority} is satisfied
+without enumerating the rows. A scan visits each slot at most
+once, even if every occurrence has every slot as a candidate.
+
+There are two questions here. If both slots accept both occurrences,
+the written scan chooses the first occurrence for the first slot
+and the second for the second. There are nevertheless two matchings.
+To decide uniqueness in the sense of \S\ref{sec:zone-fill}, we
+must test it even on written success. For written priority we need
+the test only on a miss.
+
+Indeed, suppose the \emph{source} is a single symmetry zone and
+the target order is fixed. Each matching orders the source uniquely
+by increasing destination. Every such order is admissible, so the
+matchings are in bijection with the filling plans of
+\S\ref{sec:zone-fill}. This time we can allow many destinations
+per atom.
+
+\newpage
+\section{Finding the unique filling}\label{sec:peeling}
+
+Suppose \(U\ne\varnothing\). If \(M_i=\{j\}\), every matching has
+to use \(i\mapsto j\). Delete \(i\) and \(j\) and repeat. Why should
+there be such an \(i\)? A slot with a single possible occupant would
+not suffice, since the slot might remain vacant.
+
+\begin{lemma}[A forced destination]\label{lem:forced-destination}
+If a finite compatibility graph has exactly one matching covering
+the nonempty set of occurrences, some occurrence has just one
+possible destination.
+\end{lemma}
+\begin{proof}
+Let \(f\) be the matching. Otherwise for each \(i\) choose
+\(b(i)\in M_i\) different from \(f(i)\). If any \(b(i)\) is unused
+by \(f\), change that one binding and we are done. Hence there is a
+unique \(g(i)\) with \(b(i)=f(g(i))\).
+
+Start anywhere and iterate \(g\). Finiteness gives a cycle, and
+\(g(i)\ne i\) makes its length at least two. On the cycle use \(b\)
+in place of \(f\). We have merely permuted the slots of the cycle,
+so this gives a second matching.
+\end{proof}
+
+\begin{theorem}[Elimination of forced destinations]\label{thm:peel}
+The process removes every occurrence if and only if the matching
+is unique. In this case the recorded pairs give that matching,
+independently of the order of removals.
+\end{theorem}
+\begin{proof}
+Restriction gives a bijection from matchings before a removal to
+matchings afterwards. The inverse restores the forced pair. The
+empty occurrence set has exactly one matching. A nonempty residual
+graph with no forced pair cannot have exactly one, by
+Lemma~\ref{lem:forced-destination}.
+\end{proof}
+
+For example, take the written order \(x,y,z\) of the slots and
+the row \(a,b,c\) with
+\[
+          M_a=\{x,z\},\qquad M_b=\{x\},\qquad M_c=\{y,z\}.
+\]
+The written scan puts \(a\) at \(x\), leaving no destination for
+\(b\). Elimination first places \(b\) at \(x\), then \(a\) at
+\(z\), and finally \(c\) at \(y\). When elimination stops early,
+both impossibility and ambiguity give an undefined binding. The
+test need not distinguish the two reasons.
+
+\newpage
+\section{The cost of competition}\label{sec:competition-cost}
+
+Let \(m=|U|\), \(n=|V|\), and \(q=\sum_{i\in U}|M_i|\). We count
+one visit to a list entry or one update of a worklist as constant
+work. On a written miss suppose the compatible pairs can be
+enumerated in \(O(m+n+q+1)\) time. Merely being able to test
+a given pair in constant time does not imply this assumption.
+
+\begin{theorem}[Written priority in a zone]\label{thm:priority-zone}
+In the setting of \S\ref{sec:compete}, written success takes one
+scan of the slots. On a miss the unique fallback binding, if any,
+is found in \(O(m+n+q+1)\) time. The same bound decides uniqueness
+without written priority.
+\end{theorem}
+\begin{proof}
+Apply Lemma~\ref{lem:all-orders} to the written scan. If it fails,
+construct the lists \(M_i\) and the reverse lists \(N_j\) of
+occurrences adjacent to each slot. Keep a count of the free
+neighbors of each active occurrence and a worklist of counts equal
+to one. A doubly linked list with a handle at each occurrence allows
+constant time insertion and removal.
+
+Pop \(i\). Scan \(M_i\) to find its sole free slot \(j\). Record
+the pair and mark \(j\) occupied. Only members of \(N_j\) can have
+changed counts. For each active member, decrement its count, adding
+it to the worklist on reaching one and removing it on reaching zero.
+This maintains exactly the forced pairs of Theorem~\ref{thm:peel}.
+
+Each pop deletes one occurrence and one slot. Consequently we scan
+each original list in each direction at most once. The total number
+of pops, adjacency visits and the final stop test is bounded by
+\[
+             1+m+\sum_i |M_i|+\sum_j|N_j|=1+m+2q .
+\]
+Initialization and writing the answer are linear in the input and
+output sizes. A linear number of compatible pairs therefore suffices
+when \(m=O(n)\). No bound on the largest individual list is needed.
+\end{proof}
+
+If the row and the slots split into corresponding consecutive zones,
+with no cross-zone candidates and all within-zone orders admitted
+independently, the matching set is a product. Its being a singleton
+is equivalent to each factor being a singleton. Test written priority
+on the \emph{whole} row first. If it fails, even an earlier zone
+whose written scan succeeded must pass the uniqueness test.
+
+\newpage
+\section{The cost of discovering a competitor}\label{sec:competition-queries}
+
+One might hope that the number of compatible pairs controls the
+time needed to discover them. Consider a single symmetry zone, with
+\(k>0\), in which the two written orders are
+\[
+ \begin{array}{ll}
+ \text{occurrences}&p,\ a_1,\ldots,a_k,\\
+ \text{slots}&x_1,\ldots,x_k,\ y_1,\ldots,y_k,\ z.
+ \end{array}
+\]
+Only \(z\) accepts \(p\). Each \(a_i\) is accepted by \(x_i\) and
+may also be accepted by any of the spare slots \(y_j\). These are
+all the possible edges. The written scan passes over all the
+\(x\)'s and \(y\)'s to bind \(p\) to \(z\). It fails on \(a_1\).
+
+\begin{theorem}[Compatibility queries]\label{thm:compat-queries}
+Every correct deterministic algorithm with only pairwise access
+to compatibility must make at least \(k^2\) queries on the instance
+where none of the spare slots accepts an occurrence. This instance
+has \(k+1\) compatible pairs and a unique filling.
+\end{theorem}
+\begin{proof}
+The pairs \(p\mapsto z\) and \(a_i\mapsto x_i\) give a matching.
+Any additional edge \(a_i\sim y_j\) permits us to change just
+\(a_i\)'s destination, so uniqueness is equivalent to the absence
+of all \(k^2\) optional edges. As in Theorem~\ref{thm:pair-queries},
+altering one unqueried answer leaves the entire computation unchanged.
+The written miss is unchanged as well.
+\end{proof}
+
+There is also a reason for retaining the zone hypothesis. Suppose
+two occurrences \(a<b\) must go in that order into two ordered
+slots, both compatible with both occurrences. The order forces a
+unique increasing placement, although both candidate lists have
+length two. Lemma~\ref{lem:forced-destination} applies to the set
+of all compatible injections. Prerequisites across a proposed
+block can cut this set down further.
+
+Thus there are two ways in which an index enters the argument.
+It may give the destination outright, as in
+Theorem~\ref{thm:linear-filling}, or it may enumerate alternatives
+at a cost proportional to their number. Written priority sometimes
+makes even that enumeration unnecessary.
