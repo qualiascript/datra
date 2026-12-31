@@ -634,8 +634,8 @@ valInjectivityTests =
                 ("expected proved FunctionInverseEvidence on Datra.range_body, got: "
                   <> show (fmap (const "result") other))
                 >> fail "unreachable"
-            let posInf = makeIntegerLimit PositiveInfinity
-                negInf = makeIntegerLimit NegativeInfinity
+            let posInf = makeIntegerLimit positiveInfinityLimit
+                negInf = makeIntegerLimit negativeInfinityLimit
             case inverseRecoverInput evidence posInf of
               Right DecisionRefuted -> pure ()
               Right DecisionUndecidable -> assertFailure "range_body inverse on +Infinity was undecidable"

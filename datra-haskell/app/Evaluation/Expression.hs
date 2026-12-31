@@ -83,6 +83,7 @@ import Evaluation.Scope.Lookup
   )
 import Evaluation.Scope.Presentation (presentValueInScope)
 import Evaluation.Scope.Protection
+import Evaluation.Scope.Refinement (refineValueInScope)
 
 -- | Single private capability knot wiring expression evaluation, declaration
 -- frame admission, and contextual @this@ installation into 'EvalM'.
@@ -215,11 +216,10 @@ evalExpressionM expressionValue = do
         liftEitherEval (runProtectedOperation protection values operation)
       interpretProtectedAtlasMap buildMap expressions =
         interpretProtectedValues expressions (Right . buildAtlasMapFromValues buildMap expressions)
-      binaryComparison predicate = checkedBinary $ \actualLeft actualRight ->
-        booleanValue . predicate <$> compareIntegerLimitValues actualLeft actualRight
       checkedNumerical operation =
         checkedBinary (\actualLeft actualRight ->
-          liftNumericalFailure (presentValueInScope scope) (operation actualLeft actualRight))
+          liftNumericalFailure (presentValueInScope scope) (operation actualLeft actualRight)
+            >>= refineValueInScope scope)
   case expressionValue of
     EllipsisLiteral -> pure (formulationValue naturalFormulationLevel)
     Skip -> pure skipValue
@@ -262,15 +262,20 @@ evalExpressionM expressionValue = do
     Minus operand -> checkedUnary minusValue operand
     Multiplication left right -> checkedNumerical multiplyValues left right
     Exponentiation base exponentValue -> checkedBinary exponentiateValues base exponentValue
-    Equality left right -> checkedBinary equalValues left right
+    Equality left right -> checkedBinary (\l r -> equalValues l r >>= refineValueInScope scope) left right
     Inequality left right ->
       checkedBinary
-        (\actualLeft actualRight -> equalValues actualLeft actualRight >>= booleanNotValue)
+        (\actualLeft actualRight ->
+          equalValues actualLeft actualRight >>= booleanNotValue >>= refineValueInScope scope)
         left right
-    LessThan left right -> binaryComparison (== LT) left right
-    LessThanOrEqual left right -> binaryComparison (/= GT) left right
-    GreaterThan left right -> binaryComparison (== GT) left right
-    GreaterThanOrEqual left right -> binaryComparison (/= LT) left right
+    LessThan left right ->
+      checkedBinary (\l r -> lessThanValues l r >>= refineValueInScope scope) left right
+    LessThanOrEqual left right ->
+      checkedBinary (\l r -> lessOrEqualValues l r >>= refineValueInScope scope) left right
+    GreaterThan left right ->
+      checkedBinary (\l r -> greaterThanValues l r >>= refineValueInScope scope) left right
+    GreaterThanOrEqual left right ->
+      checkedBinary (\l r -> greaterOrEqualValues l r >>= refineValueInScope scope) left right
     Coalization operand -> unary (Right . coalizeValue) operand
     Fun operand ->
       case recursiveCollection operand of

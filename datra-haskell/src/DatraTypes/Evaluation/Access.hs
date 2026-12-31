@@ -88,7 +88,7 @@ accessValues
   -> Either InterpretingError InterpretedValue
 accessValues mapValue insertionValue =
   case requireIntegerLimit insertionValue of
-    Right PositiveInfinity ->
+    Right limit | integerLimitIsPositiveInfinity limit ->
       accessValues mapValue (makeExplicit ComputedOrigin (omegaPower 1))
     _ -> accessUncoerced mapValue insertionValue
 

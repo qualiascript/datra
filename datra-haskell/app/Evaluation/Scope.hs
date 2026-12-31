@@ -47,6 +47,7 @@ module Evaluation.Scope
   , provisionalScopedDeclaration
   , bindBinderName
   , bindParameterSlot
+  , bindOpenInhabitant
   , bindSyntaxSlot
   , extendDependentDeclarations
   , extendDependentDeclarationsWithMembers
@@ -609,6 +610,22 @@ bindParameterSlot
   -> DependentDeclarationBinding
 bindParameterSlot = BoundParameterBinding Nothing
 
+-- | Bind an open inhabitant of @bound@ under @binder@ in @parent@, allocating
+-- a fresh 'DeclarationOccurrence' and registering its declared bound in
+-- 'ScopeConstraints'.
+bindOpenInhabitant
+  :: BinderName
+  -> InterpretedValue
+  -> Scope
+  -> Either InterpretingError (Scope, DeclarationOccurrence)
+bindOpenInhabitant binder bound parent = do
+  let (occ, allocated) = reserveDeclarationOccurrence parent
+      inhabitant = makeOccurrenceInhabitant occ bound
+      binding = BoundParameterBinding Nothing binder inhabitant
+      (scope0, _) = extendAllocatedDeclarations [(occ, binding)] allocated
+  constraints' <- registerOccurrenceBound occ bound (scopeConstraints scope0)
+  pure (withScopeConstraints constraints' scope0, occ)
+
 bindSyntaxSlot
   :: Maybe Expression
   -> BinderName
@@ -669,6 +686,7 @@ emptySeedScope = Scope
   , scopeActivation = initialScopeActivation
   , scopeNextDeclarationSlot = zeroSlot
   , scopeHandoff = Nothing
+  , scopeConstraints = emptyScopeConstraints
   }
 
 -- | Fresh isolated scope anchored at an explicit 'EvaluationIdentity' (used
@@ -718,6 +736,7 @@ enterScopeAt identity parent = Scope
   , scopeActivation = enterScopeActivation freshId (scopeActivation parent)
   , scopeNextDeclarationSlot = zeroSlot
   , scopeHandoff = Just (scopeActivation parent)
+  , scopeConstraints = scopeConstraints parent
   }
   where
     freshId = freshActivationIdentity identity (scopeActivation parent)

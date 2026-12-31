@@ -87,13 +87,16 @@ import DatraLanguage.Diagnostics.Localization
 import DatraLanguage.Pretty (renderExpression)
 import DatraLanguage.SlotIndex (nextSlot, slotOffset, zeroSlot)
 import DatraTypes
-  ( Decision (..)
+  ( BooleanValueView (..)
+  , Decision (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedExpressionBlock
   , FunctionFailure (NoApplicableFunctionAlternative)
-  , IntegerLimit (..)
   , InterpretedValue
   , InterpretingError (..)
+  , SymbolicTermF (..)
+  , negativeInfinityLimit
+  , positiveInfinityLimit
   , PresentationOutcome (PresentationUnavailable)
   , NameOverlap (..)
   , SlotBinding (UnnamedSlot)
@@ -101,22 +104,37 @@ import DatraTypes
   , ValuePresentation (DeclarationPresentation)
   , accessValues
   , anyTypeValue
+  , booleanCondition
+  , booleanNotValue
+  , booleanOrValues
   , booleanTypeValue
   , booleanValue
   , canonicalValueText
+  , classifyBooleanValue
   , decideValueSubfederation
   , declarationExpressionTypeValue
+  , eitherValue
+  , equalValues
   , evaluatedExpressionBlockInputs
   , evaluatedExpressionBlockProviders
+  , greaterOrEqualValues
+  , greaterThanValues
   , identifierTypeValue
+  , integerTypeValue
   , interpretedExpressionBlock
+  , interpretedInhabitant
   , interpretedInteger
+  , justValue
+  , lessOrEqualValues
+  , lessThanValues
   , makeBinderName
+  , makeFlatAtlasMap
   , makeIntegerLimit
   , moduleEvaluationIdentity
   , prepareDependentSlot
   , rootEvaluationIdentity
   , specifyValues
+  , subfederationValues
   , naturalTypeValue
   , naturalValue
   , rangeTypeValue
@@ -149,11 +167,13 @@ import Evaluation.Expression
   , evaluateExpressionInScope
   , executeExpressionBlock
   , executeExpressionInScope
+  , runEval
   )
 import Evaluation.Syntax (syntaxEvaluator)
 import Evaluation.Module (installPreparedModules, prepareModule)
 import Evaluation.Scope
-  ( bindSyntaxSlot
+  ( bindOpenInhabitant
+  , bindSyntaxSlot
   , evaluatedDeclarationBinding
   , evaluatedRuleHookBinding
   , extendDependentDeclarations
@@ -169,6 +189,16 @@ import Evaluation.Scope
   , scopedDependentDeclarationHead
   )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
+import Evaluation.Scope.Refinement
+  ( ScopeRefinementOutcome (..)
+  , TruthPolarity (..)
+  , decideSubfederationInScope
+  , evaluateConditionalInScope
+  , evaluateShortCircuitAnd
+  , evaluateShortCircuitOr
+  , imposeValueConditionInScope
+  , refineValueInScope
+  )
 import Evaluation.Scope.Frame
   ( DeclarationPublication (..)
   , admitDeclarationFrame
@@ -384,6 +414,8 @@ testTree =
             testMutualLetWildcardHeadResolutionAndOverlap
         , testCase "PR 2B rewrite-time two-slot declaration waking, LeafHeldScopeOpen, and () optional values"
             testPr2bDeclarationWakingAndOptionalValues
+        , testCase "PR 3D open inhabitants, sparse OrderGraph/ImplicationStore constraints, and short-circuit refinement"
+            testPr3dOpenInhabitantsAndConstraints
         ]
     ]
 
@@ -2963,8 +2995,8 @@ testRangeHooksAndCyclicStdBlock = do
   rewritten <- either (fail . show) pure rewrittenResult
   executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
   let field name = either (\e -> fail (name <> ": " <> show e)) pure (namedAccessValue executed name)
-      posInf = makeIntegerLimit PositiveInfinity
-      negInf = makeIntegerLimit NegativeInfinity
+      posInf = makeIntegerLimit positiveInfinityLimit
+      negInf = makeIntegerLimit negativeInfinityLimit
   natVal <- field "Nat"
   natLimitVal <- field "NatLimit"
   intVal <- field "Int"
@@ -3995,3 +4027,214 @@ testPr2bDeclarationWakingAndOptionalValues = do
     (Right "\"ok\"") (namedAccessValue valOpt "optEmpty" >>= canonicalValueText)
   assertEqual "(Never?) collapses to Nothing in Tag?"
     (Right "\"ok\"") (namedAccessValue valOpt "optNever" >>= canonicalValueText)
+
+testPr3dOpenInhabitantsAndConstraints :: IO ()
+testPr3dOpenInhabitantsAndConstraints = do
+  let req :: Show e => String -> Either e a -> IO a
+      req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
+      binderOf name = pure (makeBinderName (testNameLang name))
+      expectRefined label scope cond pol = do
+        res <- req label (imposeValueConditionInScope cond pol scope)
+        case res of
+          RefinedScope s' -> pure s'
+          UnsatisfiableBranch -> assertFailure (label <> ": unexpectedly unsatisfiable") >> fail "unreachable"
+      expectUnsat label scope cond pol = do
+        res <- req label (imposeValueConditionInScope cond pol scope)
+        case res of
+          UnsatisfiableBranch -> pure ()
+          RefinedScope _ -> assertFailure (label <> ": expected UnsatisfiableBranch")
+
+  natT <- req "Nat" naturalTypeValue
+  intT <- req "Int" integerTypeValue
+  let strT = Strings.stringLangValue Strings.langStr
+  from11Up <- req "from 11 up" (valuedNaturalRangeUpwardsValue 11)
+  from1Up <- req "from 1 up" (valuedNaturalRangeUpwardsValue 1)
+  from5Up <- req "from 5 up" (valuedNaturalRangeUpwardsValue 5)
+  from0To10 <- req "from 0 to 10" (valuedNaturalRangeValue 0 10)
+  from0To9 <- req "from 0 to 9" (valuedNaturalRangeValue 0 9)
+  from0To5 <- req "from 0 to 5" (valuedNaturalRangeValue 0 5)
+
+  bx <- binderOf "x"
+  by <- binderOf "y"
+  bz <- binderOf "z"
+  ba <- binderOf "a"
+  bu <- binderOf "u"
+
+  -- 1. Federation `let T := Nat` vs open inhabitant `x : Nat` vs `a : Any`.
+  (scopeX, occX) <- req "bind x : Nat" (bindOpenInhabitant bx natT hostScope)
+  (scopeXY, _) <- req "bind y : Nat" (bindOpenInhabitant by natT scopeX)
+  (scopeXYZ, _) <- req "bind z : Nat" (bindOpenInhabitant bz natT scopeXY)
+  (scopeA, occA) <- req "bind a : Any" (bindOpenInhabitant ba anyTypeValue hostScope)
+  xVal <- req "eval x" (evaluateExpressionInScope scopeXYZ (ref "x"))
+  yVal <- req "eval y" (evaluateExpressionInScope scopeXYZ (ref "y"))
+  zVal <- req "eval z" (evaluateExpressionInScope scopeXYZ (ref "z"))
+  aVal <- req "eval a" (evaluateExpressionInScope scopeA (ref "a"))
+
+  zeroOfT <- req "0 of Nat" (subfederationValues (naturalValue 0) natT)
+  assertEqual "0 of T (federation Nat) is concrete true" (Right True) (booleanCondition zeroOfT)
+  tEqNat <- req "Nat = Nat" (equalValues natT natT)
+  assertEqual "T = Nat is concrete true" (Right True) (booleanCondition tEqNat)
+
+  zeroOfX <- req "0 of x" (subfederationValues (naturalValue 0) xVal)
+  case interpretedInhabitant zeroOfX of
+    Just (_, SymbolicEqual (SymbolicConstant _) (SymbolicOccurrence occ)) ->
+      assertEqual "0 of x (Nat-bounded) lowers to SymbolicEqual on x's occurrence" occX occ
+    other -> assertFailure ("expected SymbolicEqual for 0 of x, got: " <> show (fmap (fmap (const ()) . snd) other))
+  xEqNat <- req "x = Nat" (equalValues xVal natT)
+  assertEqual "x = Nat is concrete false" (Right False) (booleanCondition xEqNat)
+
+  zeroOfA <- req "0 of a" (subfederationValues (naturalValue 0) aVal)
+  case interpretedInhabitant zeroOfA of
+    Just (_, SymbolicSubfederation (SymbolicConstant _) _) -> pure ()
+    other -> assertFailure ("expected SymbolicSubfederation for 0 of (a : Any), got: " <> show (fmap (fmap (const ()) . snd) other))
+
+  natOfX <- req "Nat of x" (subfederationValues natT xVal)
+  assertEqual "Nat of (x : Nat) is concrete false" (Right False) (booleanCondition natOfX)
+  natOfA <- req "Nat of a" (subfederationValues natT aVal)
+  case interpretedInhabitant natOfA of
+    Just (_, SymbolicSubfederation (SymbolicConstant _) _) -> pure ()
+    other -> assertFailure ("expected open SymbolicSubfederation for Nat of (a : Any), got: " <> show (fmap (fmap (const ()) . snd) other))
+  natEqA <- req "Nat = a" (equalValues natT aVal)
+  case interpretedInhabitant natEqA of
+    Just (_, SymbolicEqual (SymbolicConstant _) (SymbolicOccurrence occ)) ->
+      assertEqual "Nat = (a : Any) stays open SymbolicEqual on a's occurrence" occA occ
+    other -> assertFailure ("expected open SymbolicEqual for Nat = (a : Any), got: " <> show (fmap (fmap (const ()) . snd) other))
+
+  -- 2. Path-sensitive refinement under `x > 10` and `not (x > 10)`.
+  xGt10 <- req "x > 10" (greaterThanValues xVal (naturalValue 10))
+  scopeXGt10 <- expectRefined "impose x > 10" scopeXYZ xGt10 AssumeTrue
+  assertEqual "x > 10 => x of from 11 up" (Right (DecisionProved ()))
+    (decideSubfederationInScope scopeXGt10 xVal from11Up)
+  assertEqual "x > 10 => x of from 5 up" (Right (DecisionProved ()))
+    (decideSubfederationInScope scopeXGt10 xVal from5Up)
+  assertEqual "x > 10 => not (x of from 0 to 10)" (Right DecisionRefuted)
+    (decideSubfederationInScope scopeXGt10 xVal from0To10)
+  assertEqual "x > 10 => not (x of from 0 to 5)" (Right DecisionRefuted)
+    (decideSubfederationInScope scopeXGt10 xVal from0To5)
+  assertEqual "x > 10 => Just x of Just (from 11 up)" (Right (DecisionProved ()))
+    (decideSubfederationInScope scopeXGt10 (justValue xVal) (justValue from11Up))
+
+  scopeXLe10 <- expectRefined "impose not (x > 10)" scopeXYZ xGt10 AssumeFalse
+  assertEqual "x <= 10 => x of from 0 to 10" (Right (DecisionProved ()))
+    (decideSubfederationInScope scopeXLe10 xVal from0To10)
+  assertEqual "x <= 10 => not (x of from 11 up)" (Right DecisionRefuted)
+    (decideSubfederationInScope scopeXLe10 xVal from11Up)
+
+  -- 3. Collapse via `x >= 10` and `x <= 10`, plus `x != 0` strict-bound tightening.
+  xGe10 <- req "x >= 10" (greaterOrEqualValues xVal (naturalValue 10))
+  scopeXEq10 <- expectRefined "impose x >= 10 under x <= 10" scopeXLe10 xGe10 AssumeTrue
+  refinedX10 <- req "refine x at 10" (refineValueInScope scopeXEq10 xVal)
+  assertEqual "x >= 10 and x <= 10 collapses x to concrete 10" (Just 10) (interpretedInteger refinedX10)
+
+  xEq0 <- req "x = 0" (equalValues xVal (naturalValue 0))
+  xNeq0 <- req "x != 0" (booleanNotValue xEq0)
+  scopeXNeq0 <- expectRefined "impose x != 0" scopeXYZ xNeq0 AssumeTrue
+  assertEqual "x : Nat and x != 0 => x of from 1 up" (Right (DecisionProved ()))
+    (decideSubfederationInScope scopeXNeq0 xVal from1Up)
+
+  -- 4. OrderGraph transitivity & strict-cycle contradiction (`x < y < z` vs `z <= x`).
+  xLtY <- req "x < y" (lessThanValues xVal yVal)
+  yLtZ <- req "y < z" (lessThanValues yVal zVal)
+  zLeX <- req "z <= x" (lessOrEqualValues zVal xVal)
+  scopeChain1 <- expectRefined "impose x < y" scopeXYZ xLtY AssumeTrue
+  scopeChain2 <- expectRefined "impose y < z" scopeChain1 yLtZ AssumeTrue
+  xLtZ <- req "x < z" (lessThanValues xVal zVal)
+  refinedXLtZ <- req "refine x < z" (refineValueInScope scopeChain2 xLtZ)
+  assertEqual "x < y and y < z proves x < z" (Right True) (booleanCondition refinedXLtZ)
+  expectUnsat "x < y and y < z contradicts z <= x" scopeChain2 zLeX AssumeTrue
+
+  -- 5. Aliased condition under shadowing: `let c := x > 10; let x := 0`.
+  let shadowedScope = extendDependentDeclarations
+        [evaluatedDeclarationBinding (literalIdentifierExpression (ident "x")) (naturalValue 0)]
+        scopeXYZ
+  scopeShadowRefined <- expectRefined "impose outer x > 10 under inner x := 0" shadowedScope xGt10 AssumeTrue
+  innerXVal <- req "eval inner x" (evaluateExpressionInScope scopeShadowRefined (ref "x"))
+  assertEqual "inner shadowed x stays concrete 0" (Just 0) (interpretedInteger innerXVal)
+  assertEqual "outer x occurrence still refined to from 11 up" (Right (DecisionProved ()))
+    (decideSubfederationInScope scopeShadowRefined xVal from11Up)
+
+  -- 6. 2-SAT backbone: `(x > 10 or y < 10) and (x > 10 or y >= 10)` forces `x > 10`.
+  yLt10 <- req "y < 10" (lessThanValues yVal (naturalValue 10))
+  yGe10 <- req "y >= 10" (greaterOrEqualValues yVal (naturalValue 10))
+  clause1 <- req "x > 10 or y < 10" (booleanOrValues xGt10 yLt10)
+  clause2 <- req "x > 10 or y >= 10" (booleanOrValues xGt10 yGe10)
+  scopeBackbone1 <- expectRefined "impose clause1" scopeXYZ clause1 AssumeTrue
+  scopeBackbone2 <- expectRefined "impose clause2" scopeBackbone1 clause2 AssumeTrue
+  assertEqual "2-SAT backbone forces x of from 11 up" (Right (DecisionProved ()))
+    (decideSubfederationInScope scopeBackbone2 xVal from11Up)
+
+  -- 7. Cross-variable `(x > 10) or (y < 10)`: unit propagation, contradiction, and joint pair subfederation.
+  scopePropY <- expectRefined "impose x <= 10 under (x > 10 or y < 10)" scopeBackbone1 xGt10 AssumeFalse
+  assertEqual "unit propagation forces y of from 0 to 9" (Right (DecisionProved ()))
+    (decideSubfederationInScope scopePropY yVal from0To9)
+  expectUnsat "(x > 10 or y < 10) and x <= 10 and y >= 10 is unsatisfiable" scopePropY yGe10 AssumeTrue
+
+  let jointLeft = makeFlatAtlasMap [from11Up, natT]
+      jointRight = makeFlatAtlasMap [from0To10, from0To9]
+  jointUnion <- req "joint union" (eitherValue jointLeft jointRight)
+  assertEqual "residual splitting proves (x; y) of ((from 11 up; Nat) | (from 0 to 10; from 0 to 9))"
+    (Right (DecisionProved ()))
+    (decideSubfederationInScope scopeBackbone1 (makeFlatAtlasMap [xVal, yVal]) jointUnion)
+
+  -- 8. k >= 3 clause promotion & unit firing: `(x > 10 or y > 10 or z > 10)`.
+  yGt10 <- req "y > 10" (greaterThanValues yVal (naturalValue 10))
+  zGt10 <- req "z > 10" (greaterThanValues zVal (naturalValue 10))
+  xyOr <- req "x > 10 or y > 10" (booleanOrValues xGt10 yGt10)
+  xyzOr <- req "x > 10 or y > 10 or z > 10" (booleanOrValues xyOr zGt10)
+  scope3_1 <- expectRefined "impose 3-clause" scopeXYZ xyzOr AssumeTrue
+  scope3_2 <- expectRefined "falsify x > 10 (promote to 2-SAT)" scope3_1 xGt10 AssumeFalse
+  scope3_3 <- expectRefined "falsify y > 10 (unit fire z > 10)" scope3_2 yGt10 AssumeFalse
+  assertEqual "k >= 3 worklist promotes and forces z of from 11 up" (Right (DecisionProved ()))
+    (decideSubfederationInScope scope3_3 zVal from11Up)
+
+  -- 9. Heterogeneous short-circuiting: `(a of Int) and (a > 10)` for `a : Any`,
+  --    and `(u of Str) or (u > 10)` for `u : Int | Str`.
+  intOrStr <- req "Int | Str" (eitherValue intT strT)
+  (scopeU, occU) <- req "bind u : Int | Str" (bindOpenInhabitant bu intOrStr hostScope)
+  let mkNamedVal scope' name val = extendDependentDeclarations
+        [ evaluatedDeclarationBinding (literalIdentifierExpression (ident name)) val ]
+        scope'
+  aOfIntVal <- req "a of Int" (subfederationValues aVal intT)
+  let scopeAWithCond = mkNamedVal (mkNamedVal scopeA "is_target" aOfIntVal) "ten" (naturalValue 10)
+  andRes <- req "short-circuit (a of Int) and (a > 10)"
+    (runEval rootEvaluationIdentity scopeAWithCond
+      (evaluateShortCircuitAnd (ref "is_target") (GreaterThan (ref "a") (ref "ten"))))
+  case classifyBooleanValue andRes of
+    Right (OpenBoolean (SymbolicAnd (SymbolicSubfederation (SymbolicOccurrence o1) _) (SymbolicLessThan _ (SymbolicOccurrence o2)))) -> do
+      assertEqual "guarded and preserves a's occurrence on LHS" occA o1
+      assertEqual "guarded and preserves a's occurrence on RHS" occA o2
+    other -> assertFailure ("expected open guarded SymbolicAnd, got: " <> show (fmap (const "ok") other))
+
+  uVal <- req "eval u" (evaluateExpressionInScope scopeU (ref "u"))
+  uOfStrVal <- req "u of Str" (subfederationValues uVal strT)
+  let scopeUWithCond = mkNamedVal (mkNamedVal scopeU "is_target" uOfStrVal) "ten" (naturalValue 10)
+  orRes <- req "short-circuit (u of Str) or (u > 10)"
+    (runEval rootEvaluationIdentity scopeUWithCond
+      (evaluateShortCircuitOr (ref "is_target") (GreaterThan (ref "u") (ref "ten"))))
+  case classifyBooleanValue orRes of
+    Right (OpenBoolean (SymbolicOr (SymbolicSubfederation (SymbolicOccurrence o1) _) (SymbolicLessThan _ (SymbolicOccurrence o2)))) -> do
+      assertEqual "guarded or preserves u's occurrence on LHS" occU o1
+      assertEqual "guarded or preserves u's occurrence on RHS" occU o2
+    other -> assertFailure ("expected open guarded SymbolicOr, got: " <> show (fmap (const "ok") other))
+
+  -- 10. Conditional evaluation: dead-branch pruning vs open branch cover.
+  xGt5 <- req "x > 5" (greaterThanValues xVal (naturalValue 5))
+  let scopePrune = mkNamedVal (mkNamedVal scopeXGt10 "fortyTwo" (naturalValue 42)) "zero" (naturalValue 0)
+  prunedIf <- req "dead-branch pruned if"
+    (runEval rootEvaluationIdentity scopePrune
+      (evaluateConditionalInScope xGt5 (ref "fortyTwo") (Just (LessThan (ref "zero") (asciiString "nope")))))
+  assertEqual "dead else branch is never evaluated under x > 10" (Just 42) (interpretedInteger prunedIf)
+
+  let scopeOpenIf = mkNamedVal scopeXYZ "zero" (naturalValue 0)
+  openIf <- req "open if"
+    (runEval rootEvaluationIdentity scopeOpenIf
+      (evaluateConditionalInScope xGt10 (ref "x") (Just (ref "zero"))))
+  case interpretedInhabitant openIf of
+    Just (coverBound, SymbolicIf _ _ _) ->
+      assertEqual "open if cover is a subfederation of Nat" (DecisionProved ())
+        (decideValueSubfederation coverBound natT)
+    other -> assertFailure ("expected open SymbolicIf inhabitant, got: " <> show (fmap (fmap (const ()) . snd) other))
+  refinedIfFalse <- req "refine openIf under x <= 10" (refineValueInScope scopeXLe10 openIf)
+  assertEqual "open if reduces to concrete 0 under x <= 10" (Just 0) (interpretedInteger refinedIfFalse)
+  assertEqual "open if satisfies from 11 up under x > 10" (Right (DecisionProved ()))
+    (decideSubfederationInScope scopeXGt10 openIf from11Up)

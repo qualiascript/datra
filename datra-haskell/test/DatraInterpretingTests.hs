@@ -813,12 +813,12 @@ testIntegers = do
       "signed arithmetic coerces the first transfinite formulation to Infinity"
       ((AST.+) (AST.minus (natural 1)) (...)) $ \value ->
     assert "finite addition preserves positive Infinity"
-      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.positiveInfinityLimit)
   expectValue
       "unary plus coerces the first transfinite formulation to Infinity"
       (AST.plus (...)) $ \value ->
     assert "unary plus preserves positive Infinity"
-      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.positiveInfinityLimit)
   assert "negative exponents remain unsupported"
     (case evaluateClosedExpression
         ((AST.^) (natural 2) (AST.minus (natural 1))) of
@@ -827,14 +827,14 @@ testIntegers = do
 
 testClosedInfiniteValuedRange :: IO ()
 testClosedInfiniteValuedRange = do
-  let positiveInfinity = Types.makeIntegerLimit Types.PositiveInfinity
-      negativeInfinity = Types.makeIntegerLimit Types.NegativeInfinity
+  let positiveInfinity = Types.makeIntegerLimit Types.positiveInfinityLimit
+      negativeInfinity = Types.makeIntegerLimit Types.negativeInfinityLimit
   assert "positive infinity has typed integer-limit semantics"
     (Types.interpretedSemantics positiveInfinity
-      == Types.IntegerLimitSemantics Types.PositiveInfinity)
+      == Types.IntegerLimitSemantics Types.positiveInfinityLimit)
   assert "negative infinity has typed integer-limit semantics"
     (Types.interpretedSemantics negativeInfinity
-      == Types.IntegerLimitSemantics Types.NegativeInfinity)
+      == Types.IntegerLimitSemantics Types.negativeInfinityLimit)
   assert "negative infinity is a single-page integer limit"
     (pageCountNat (interpretedMap negativeInfinity) == 1)
   case do
@@ -857,7 +857,7 @@ testClosedInfiniteValuedRange = do
         Right endpoint ->
           assertEqual
             "the ellipsis position selects positive infinity"
-            (Types.IntegerLimitSemantics Types.PositiveInfinity)
+            (Types.IntegerLimitSemantics Types.positiveInfinityLimit)
             (Types.interpretedSemantics endpoint)
 
 testLiteralsAndArithmetic :: IO ()
@@ -919,13 +919,13 @@ testLiteralsAndArithmetic = do
       (hasBoolean True value)
   expectValue "transfinite addition" ((AST.+) (...) (natural 0)) $ \value ->
     assert "the first transfinite formulation coerces to Infinity for addition"
-      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.positiveInfinityLimit)
   expectValue "transfinite multiplication" ((AST.*) (...) (...)) $ \value ->
     assert "the first transfinite formulation coerces to Infinity for multiplication"
-      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.positiveInfinityLimit)
   expectValue "transfinite exponentiation" ((AST.^) (...) (natural 2)) $ \value ->
     assert "the first transfinite formulation coerces to Infinity for exponentiation"
-      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.positiveInfinityLimit)
 
 testArgumentativeMaps :: (?stdScope :: StandardLibraryScope) => IO ()
 testArgumentativeMaps = do

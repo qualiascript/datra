@@ -3,7 +3,7 @@ module Evaluation.Syntax
   ( syntaxEvaluator
   ) where
 
-import DatraLanguage.AST (Expression (..))
+import DatraLanguage.AST (Expression (DeclarationBranchApplication))
 import DatraTypes
   ( EvaluationIdentity
   , InterpretedValue

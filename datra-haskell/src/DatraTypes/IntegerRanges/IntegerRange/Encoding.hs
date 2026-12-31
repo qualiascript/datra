@@ -16,10 +16,9 @@ import Chain (chain)
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, omega)
 import Ellipsis (Ellipsis)
 import EllipsisInteger
-  ( pattern Complemented
-  , pattern Direct
+  ( ellipsisInteger
+  , ellipsisIntegerCode
   , integerAtCode
-  , integerCode
   )
 import EmptyAtlas (emptyAtlas)
 import IntegerRange.Interval
@@ -133,7 +132,4 @@ integerRank :: SuperEllipsisRank Ellipsis
 integerRank = nextSuperEllipsisRank dotSuperEllipsisRank
 
 code :: Integer -> Natural
-code value
-  | value >= 0 = integerCode (fromInteger value) Direct
-  | otherwise =
-      integerCode (fromInteger (negate value - 1)) Complemented
+code value = ellipsisInteger value ellipsisIntegerCode

@@ -45,10 +45,18 @@ module Evaluation.Value
   , functionBodyHasEqualityEvidence
   , semanticsProveEqual
   , decideSemanticEquality
-  , IntegerLimit (..)
+  , module IntegerLimit
   , RangeDirection (..)
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
+  , DynamicScopeLabel (..)
+  , DeclarationOccurrenceTag
+  , DeclarationOccurrence (..)
+  , occurrenceScopeLabel
+  , SymbolicTermF (..)
+  , canonicalLessThanTerm
+  , canonicalLessOrEqualTerm
+  , negateSymbolicTerm
   , ValueSemantics (..)
   , CompiledTemplateResult
   , NonEmptyStringLang
@@ -112,6 +120,7 @@ module Evaluation.Value
   , blockOriginDeclarations
   , blockOriginResult
   , EvaluatedExpressionBlock
+  , SymbolicTerm
   , ValueForm (..)
   , ValueSpecification (..)
   , valueSpecificationTarget
@@ -138,17 +147,18 @@ module Evaluation.Value
   , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclarationBranch (..)
-  , DynamicScopeLabel (..)
   , ScopeActivation
   , initialScopeActivation
   , enterScopeActivation
   , currentScopeLabel
   , activationContains
+  , ScopeConstraints
+  , emptyScopeConstraints
+  , scopeConstraintsAreEmpty
   , Scope (..)
   , ContextualTarget (..)
   , ContextualChain
   , DependentDeclarationBinding (..)
-  , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
   , ScopedDependentDeclarationBranch (..)
   , DeclarationLayerImportPolicy (..)
@@ -178,6 +188,15 @@ module Evaluation.Value
   , makeFederationMapValue
   , makeSpecifiedValue
   , neverValue
+  , isNeverValue
+  , federationHasAtomicInhabitants
+  , makeInhabitantValue
+  , makeOccurrenceInhabitant
+  , interpretedInhabitant
+  , inhabitantBound
+  , symbolicTermOf
+  , symbolicTermFreeOccurrences
+  , valueFreeOccurrences
   , isEmptyMap
   , anyTypeValue
   , ordinalTypeValue
@@ -262,6 +281,40 @@ import Evaluation.Value.Function
 import Evaluation.Value.Optional
 import Evaluation.Value.Range
 import Evaluation.Value.Semantics
+import IntegerLimit
+  ( IntegerLimit
+  , foldIntegerLimit
+  , integerLimitAdd
+  , integerLimitComplement
+  , integerLimitDivExact
+  , integerLimitFromComplement
+  , integerLimitFromInteger
+  , integerLimitFromNatural
+  , integerLimitIsFinite
+  , integerLimitIsInfinite
+  , integerLimitIsMinusOne
+  , integerLimitIsNegative
+  , integerLimitIsNegativeInfinity
+  , integerLimitIsNonNegative
+  , integerLimitIsOne
+  , integerLimitIsPositive
+  , integerLimitIsPositiveInfinity
+  , integerLimitIsZero
+  , integerLimitMul
+  , integerLimitNegate
+  , integerLimitPow
+  , integerLimitPred
+  , integerLimitSign
+  , integerLimitSub
+  , integerLimitSucc
+  , integerLimitToFiniteInteger
+  , integerLimitToFiniteNatural
+  , minusOneLimit
+  , negativeInfinityLimit
+  , oneLimit
+  , positiveInfinityLimit
+  , zeroLimit
+  )
 import Evaluation.Value.Types
 import OrdinalEnumeration (ordinalEnumeration)
 import OrdinalSequence

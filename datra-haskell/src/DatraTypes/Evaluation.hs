@@ -316,7 +316,7 @@ tieEvalKnot2 buildA buildB = do
   liftEitherEval ((,) <$> resA <*> resB)
 
 -- | Opaque rewrite-time semantic observation and branch-invocation authority.
--- Constructed solely via 'makeSyntaxEvaluator' by 'Evaluation.Syntax'.
+-- Constructed via 'makeSyntaxEvaluator' by 'Evaluation.Syntax'.
 data SyntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression :: Scope -> Interpreter
   -- The owning declaration (whose lexical schema scope and provisional seed

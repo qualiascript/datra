@@ -181,6 +181,27 @@ module DatraTypes
   , decisionNotRefuted
   , decideValueSubfederation
   , neverValue
+  , SymbolicTermF (..)
+  , SymbolicTerm
+  , makeInhabitantValue
+  , makeOccurrenceInhabitant
+  , interpretedInhabitant
+  , inhabitantBound
+  , symbolicTermOf
+  , symbolicTermFreeOccurrences
+  , valueFreeOccurrences
+  , canonicalLessThanTerm
+  , canonicalLessOrEqualTerm
+  , negateSymbolicTerm
+  , TruthPolarity (..)
+  , ConstraintOutcome (..)
+  , registerOccurrenceBound
+  , imposeConditionConstraints
+  , refineValueWithConstraints
+  , decideSubfederationWithConstraints
+  , narrowFederation
+  , excludeFederation
+  , coverFederations
   , interpretedScopeProtection
   , protectInterpretedValue
   , protectWithOccurrence
@@ -340,7 +361,20 @@ module DatraTypes
   , requireFiniteInteger
   , requireNaturalExponent
   , ConstantNumericalOperation (..)
-  , IntegerLimit (..)
+  , IntegerLimit
+  , zeroLimit
+  , oneLimit
+  , minusOneLimit
+  , positiveInfinityLimit
+  , negativeInfinityLimit
+  , integerLimitFromNatural
+  , integerLimitFromInteger
+  , integerLimitToFiniteInteger
+  , integerLimitToFiniteNatural
+  , integerLimitIsPositiveInfinity
+  , integerLimitIsNegativeInfinity
+  , integerLimitIsFinite
+  , integerLimitIsInfinite
   , integerLimitProjection
   , requireIntegerLimit
   , makeIntegerLimit
@@ -366,6 +400,14 @@ module DatraTypes
   , subfederationValues
   , requireValueSubfederation
   , equalValues
+  , lessThanValues
+  , lessOrEqualValues
+  , greaterThanValues
+  , greaterOrEqualValues
+  , BooleanValueView (..)
+  , classifyBooleanValue
+  , makeBoolean
+  , makeBooleanType
   , booleanAndValues
   , booleanOrValues
   , booleanNotValue
@@ -562,14 +604,28 @@ import Evaluation.SyntaxCapture
   , isBlockCaptureTarget
   )
 import Evaluation.Boolean
-  ( booleanAndValues
+  ( BooleanValueView (..)
+  , booleanAndValues
   , booleanCondition
   , booleanNotValue
   , booleanOrValues
+  , classifyBooleanValue
   , equalValues
+  , greaterOrEqualValues
+  , greaterThanValues
+  , lessOrEqualValues
+  , lessThanValues
   , subfederationValues
   , makeBoolean
   , makeBooleanType
+  )
+import Evaluation.Constraints
+  ( ConstraintOutcome (..)
+  , TruthPolarity (..)
+  , decideSubfederationWithConstraints
+  , imposeConditionConstraints
+  , refineValueWithConstraints
+  , registerOccurrenceBound
   )
 import Evaluation.DependentSum
   ( listTypeValue
@@ -634,6 +690,11 @@ import Evaluation.Arguments
   , packPositionalArguments
   , unpackPositionalArguments
   , unpackPositionalArgumentsChecked
+  )
+import Evaluation.Federation.Lattice
+  ( coverFederations
+  , excludeFederation
+  , narrowFederation
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Optional
@@ -733,7 +794,7 @@ import Evaluation.Numerical
   , liftNumericalFailure
   , compareIntegerLimitValues
   , ConstantNumericalOperation (..)
-  , IntegerLimit (..)
+  , IntegerLimit
   , integerLimitProjection
   , makeIntegerLimit
   , requireIntegerLimit
@@ -856,6 +917,19 @@ import Evaluation.Specification.Subfederation
 import Evaluation.Specification.Decision (Decision (..), decideAny, decisionNotRefuted, decisionProved, decisionRefuted)
 import Evaluation.Value
   ( SyntaxCategory (..)
+  , zeroLimit
+  , oneLimit
+  , minusOneLimit
+  , positiveInfinityLimit
+  , negativeInfinityLimit
+  , integerLimitFromNatural
+  , integerLimitFromInteger
+  , integerLimitToFiniteInteger
+  , integerLimitToFiniteNatural
+  , integerLimitIsPositiveInfinity
+  , integerLimitIsNegativeInfinity
+  , integerLimitIsFinite
+  , integerLimitIsInfinite
   , NamePrivacy (..)
   , BinderName
   , ParameterSlotTag
@@ -998,6 +1072,18 @@ import Evaluation.Value
   , ScopeProtection
   , scopeProtectionOccurrences
   , neverValue
+  , SymbolicTermF (..)
+  , SymbolicTerm
+  , makeInhabitantValue
+  , makeOccurrenceInhabitant
+  , interpretedInhabitant
+  , inhabitantBound
+  , symbolicTermOf
+  , symbolicTermFreeOccurrences
+  , valueFreeOccurrences
+  , canonicalLessThanTerm
+  , canonicalLessOrEqualTerm
+  , negateSymbolicTerm
   , interpretedScopeProtection
   , protectInterpretedValue
   , protectWithOccurrence
@@ -1083,7 +1169,7 @@ parseNaturalFunctionBody :: Either InterpretingError InterpretedValue
 parseNaturalFunctionBody = Strings.parseNaturalFunctionBody <$> naturalTypeValue
 
 positiveInfinityValue :: InterpretedValue
-positiveInfinityValue = makeIntegerLimit PositiveInfinity
+positiveInfinityValue = makeIntegerLimit positiveInfinityLimit
 
 formulationValue :: FormulationLevel -> InterpretedValue
 formulationValue = makeFormulation
