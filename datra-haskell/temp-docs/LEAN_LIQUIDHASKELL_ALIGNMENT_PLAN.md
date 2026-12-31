@@ -10,11 +10,12 @@ The machine-readable module status and declaration inventory live in
 below lists unfinished modules and their closure conditions. Complete coherent
 mathematical boundaries before pursuing module counts.
 
-## Commit and push
+## Local commits
 
-Commit and push new features regularly on `lean-alignment-wip`. Always use
-the exact commit message `lean alignment wip`. Check the staged changes
-and run the focused checks for each feature before pushing.
+Commit new features regularly on `lean-alignment-wip`. Check the staged
+changes and run the focused checks for each feature before committing.
+Always use the exact commit message `lean alignment wip`. Keep commits
+local. Do not push.
 
 ## Audit and immediate priority
 
