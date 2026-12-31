@@ -1050,10 +1050,15 @@ completed Haskell rows to the current audit.
 4. **Argumentative maps.** Fix the chosen alternatives and record the matched
    slot identities before comparing [ordered presentations](../src/DatraTypes/Evaluation/Arguments.hs)
    with [forgetting order](../../datra-lean/DatraTopology/Argumentative.lean).
-   Use the [function tests](../test/Datra/Interpreter/FunctionTests.hs) to
-   distinguish named reordering, positional tie breaking and ambiguous matches.
-   Check that restricting a matched result commutes with forgetting order.
-   Running the matcher again on a smaller input needs a separate argument.
+   The [matcher tests](../test/DatraTypesTests.hs) exercise a deletion that
+   changes the selected slot, a named reservation, equal completed values,
+   written priority and fallback ambiguity. Connect the evaluator's slot tests,
+   row search, replacement equality and completion to
+   [WrittenOrder](../../datra-lean/DatraTopology/WrittenOrder.lean). Its
+   two-slot criterion assumes a fixed flat scan. Test grouped inputs, failures
+   and changing reservations separately. Use original occurrence identities
+   when restricting. Check the [stable graph and singleton test](../../datra-lean/DatraTopology/Matching.lean)
+   for the chosen representation before claiming sheafification.
 
 Apply the same declaration, LiquidHaskell, public-client and fixture checks as
 the core plan when a production boundary exists. Record the relevant companion

@@ -46,12 +46,11 @@ order to recover the inhabitant? We construct the finest Grothendieck
 topology for which assignments to a dependent argument map form a sheaf.
 A position may be hidden precisely when each legal assignment of its
 prerequisites admits a unique value there. For matched argumentative
-maps we show that forgetting the order
-of presentation is sheafification. We characterize total maps and
-consider countable families of arguments. In particular, we show how
-different folio sums induce the
-same sieve of finite observations, and how the binary horizontal sum of
-the Datra preprint arises from two singleton blocks.
+maps we show that forgetting the order of presentation is
+sheafification. We give a two-slot test for stability of the written
+positional scan and characterize when rematching gives the same
+sheafification. Finally, we realize finite folio sums by atlas merges
+and recover the binary horizontal sum of the preprint.
 \end{abstract}
 
 \section{Idea}
@@ -400,13 +399,14 @@ See also \code{Basic} for \code{regionalDecomposition} and \code{PartialSection.
 \newpage
 \section{Argumentative maps}\label{sec:braces}
 
-Why does Datra have the \code{\{\}} operator? Consider the following
-example from the interpreter tests.
-\begin{verbatim}
-  f := ({x : Int; y : Int} -> Int do yield x * 10 + y)
-  yield f (y : 3, x : 2)
-\end{verbatim}
-The answer is \(23\). We would have obtained the same answer had we
+Why does Datra have the \code{\{\}} operator? Take a function
+with domain \code{\{x : Int; y : Int\}} and value \(10x+y\).
+In which order should we supply its arguments?
+\[
+  \code{(y : 3, x : 2)}\quad\longmapsto\quad
+  (x=2,\ y=3)\quad\longmapsto\quad 23 .
+\]
+We would have obtained the same answer had we
 written \code{(x : 2, y : 3)}. So what exactly did we forget? Certainly
 we did not forget which of \(2,3\) was the value of \(x\).
 
@@ -459,8 +459,8 @@ cover, and agree on every intersection. Which member should we
 write first? There is no such member. Forgetting the orders leaves
 a perfectly good call.
 \lean{Argumentative}{\code{forgetOrder\_isSheafification}, \code{two\_orders}.
-For the surface examples see \code{FunctionTests.hs} and for the union see
-\code{Evaluation.Arguments}.}
+For the named bindings see \code{DatraTypesTests.hs} and for the union
+see \code{Evaluation.Arguments}.}
 
 \newpage
 \section{The Charter and the coalition}\label{sec:charter}
@@ -567,11 +567,17 @@ choose representatives of the other fibers arbitrarily. We have
 constructed a section which is not increasing.
 \end{proof}
 
-This was the defining property of a folio in the earlier manuscript.
-In the terminology of the preprint we have obtained one step of a
-folio. To see the distinction, put one cut after each entry of a list
+The projection from occupied ranks to blocks therefore gives
+one step of a folio. To see the distinction, put one cut after each entry of a list
 and then put one cut after each pair. The occurrences and their order
 have stayed the same, but the consolidations differ.
+
+\begin{example}[Vertical sum]
+For \(C>0\) rows take \(r(n,k)=kC+n\), \(0\leq n<C\), and
+\(c_d=dC\). Then \(dC\leq kC+n<(d+1)C\) precisely when \(k=d\).
+Each column is one block, in row order. If we allow infinitely
+many rows, we must find another way of numbering the entries.
+\end{example}
 \lean{FolioSum}{\code{block\_unique}, \code{occurrences}, \code{consolidation}.
 See \code{Basic} for \code{monotone\_iff\_sections\_strictMono}.}
 
@@ -820,66 +826,288 @@ morphism from each such merge to the next, by Theorem~\ref{thm:real}.
 We obtain a diagram of finite confederations. In the opposite direction
 the compatible calls have a limit by \S\ref{sec:prime}. Identifying a colimit of the
 merge diagram in a larger category, if desired, is a separate problem.
-The sheaf condition already answers the question we started with.
+The compatible calls already determine the call on the whole grid.
 
 \lean{Examples}{\code{axes\_cover}, \code{ragged\_merge}, \code{diagonal\_example}.
 See \code{Realization} for \code{no\_infinite\_presentation}.}
 
 \newpage
-\section{Relation to the earlier constructions}
+\section{Common cuts}\label{sec:cuts}
 
-The \href{https://github.com/qualiascript/datra/blob/master/old/datra_maps.md}{earlier manuscript}
-asks in I.1.5 for an increasing enumeration of a given image. It is
-worth separating existence from uniqueness. An image of order type
-\(\omega+1\), for instance, cannot be enumerated increasingly by
-\(\N\). Once the order types agree, the following gives uniqueness.
+Suppose we have written the same three arguments twice, once in the
+order \(ABC\) and once in the order \(BCA\). We should like to put
+brackets around groups of arguments so that the groups occur in the
+same order in both expressions. Where can we close the first bracket?
 
-\begin{lemma}[Ordering Lemma]
-Two strictly increasing maps from a well-order to a linear order with
-the same image are equal.
-\end{lemma}
+\begin{definition}
+A \textbf{common cut} of a family of orders on \(X\) is a subset
+of \(X\) which is an initial segment in every order of the family.
+\end{definition}
+
+On a finite set, a nonempty family of linear orders determines a
+finest such grouping. Indeed the common cuts form a chain, since
+they are initial segments in any one of the orders. Take the
+differences of successive cuts. Any other grouping into the same
+successive sets in all the orders can only join some of these blocks.
+
+In our example the only common cuts are \(\varnothing\) and \(ABC\).
+Delete \(A\). Both orders now read \(BC\), and we can close a bracket
+after \(B\). Where did this cut come from?
+
+Write \(x\to y\) when \(x\) precedes \(y\) in \emph{some} order.
+Write \(x\leadsto_X y\) if we can get from \(x\) to \(y\) by a
+finite string of such arrows in \(X\), allowing the empty string.
+A cut containing \(y\) must contain every \(x\leadsto_X y\).
+
+\begin{theorem}[Extension of cuts]
+Let \(Y\subseteq X\). Every common cut of \(Y\) is the intersection
+with \(Y\) of a common cut of \(X\) if and only if, for \(x,y\in Y\),
+\[
+                 x\leadsto_X y \ \Longrightarrow\ x\leadsto_Y y .
+\]
+\end{theorem}
 \begin{proof}
-At the first disagreement let \(f(i)<g(i)\), say. Then \(f(i)=g(j)\)
-for some \(j<i\). But then \(f(j)=g(j)=f(i)\).
+Suppose every cut extends. Take the cut of all predecessors of \(y\)
+in \(Y\), including \(y\) itself. Its extension must contain \(x\)
+whenever \(x\leadsto_X y\). Thus \(x\) was already in the cut.
+
+Conversely, given a cut \(D\) of \(Y\), put
+\[
+              C=\{x\in X\mid \exists y\in D,\ x\leadsto_X y\}.
+\]
+Then \(C\) is a common cut and contains \(D\). If \(x\in C\cap Y\),
+replace its path to \(y\) by one inside \(Y\). Hence \(x\in D\).
 \end{proof}
 
-This observation and Lemma~\ref{lem:representatives} explain how little
-of I.1 and I.4 is needed to put a folio sum in order. With \(C>0\)
-rows, for example, the vertical sum of II.5.7 is given by
+In the example \(C\to A\to B\), so \(B\) could not be retained
+without \(C\) until we deleted \(A\). Here we knew throughout which
+occurrences corresponded. For an argumentative map we have the
+further problem of finding this correspondence.
+\lean{Cuts}{\code{Cut.restrict}, \code{lower\_cut}, \code{extend\_iff}.}
+
+\newpage
+\section{Which argument did we mean?}\label{sec:priority}
+
+Suppose we are given \(2\) and asked to apply a function with domain
 \[
- r(n,k)=kC+n,\qquad c_d=dC,\qquad 0\leq n<C .
+            \code{\{a? : Int := 0; c? : Int := 0\}}.
 \]
-Indeed \(dC\leq kC+n<(d+1)C\) precisely when \(k=d\). Each column
-therefore makes up one block, in row order. For infinitely many rows
-the proposal in II.5.8 to use integers of a prescribed prime support
-needs a qualification. Only \(1\) has empty prime support. The diagonal
-sum avoids this issue. The example in II.5.9 puts \(B\) and \(D\)
-together, so the index of their diagonal is \(n+k\), correcting the
-printed \(n-k\).
+Which of \(a,c\) have we been given? Either would have accepted \(2\).
+Datra takes \(a\). Thus there is a use for the order of the arguments
+even in a map which admits both orders.
 
-\subsection*{What can be recovered?}
-In I.2--3 the proposed decomposition concerned sheaves on dominions.
-In \S6 we use the disjoint images of the final regions to decompose
-the covered part of one atlas. A family of orders allowed by a chart
-in I.5 and the covered part selected by the Charter answer different
-questions. One cannot deduce the representability assertion of I.6.3
-in the present presheaf category either. The initial presheaf is
-everywhere empty, whereas \(yX(X)\) contains the identity of \(X\).
+\subsection*{The preference for written order}
+Fix one ordinary argument schema. Call a partial map from slots to
+supplied values or explicit skips a \emph{replacement}. A slot passed
+over has no entry in the map. To obtain a replacement the interpreter
+first reserves the admitted names, removing the corresponding slots.
+It reads the remaining inputs from left to right. On a mismatch it
+passes over the slot and tries the same input again. A skip consumes
+a slot. The last slot may accept several values packed together.
 
-The idempotence sought in I.6 has a precise explanation in \S\ref{sec:charter}, in
-the full faithfulness of the direct image. To recover brackets from
-a coalition as in I.8 would require further data. Even the stored
-merge in \S\ref{sec:horizontal} could not tell us where we had put the cut.
+Write \(W\) for the list of replacements obtained in written order.
+For each input row \(u\), write \(L_u\) for the list obtained by
+trying the allowed slot orders. For \code{\{\}} these include the
+permutations of its members. The input can itself present several
+rows. Write \(L\) for the concatenation of the \(L_u\). Remove
+duplicates from \(W\) and \(L\) separately, using the interpreter's
+test for provably equal replacements. We retain the same letters.
 
-There is a similar issue with matching in II. Suppose we put a cut
-wherever two orders have read the same set of positions. The orders
-\(ABC\) and \(BCA\) admit no interior cut. Delete \(A\) and both read
-\(BC\), which admits a cut after \(B\). Thus even this simple way of
-choosing a grouping need not commute with omission. Theorem~\ref{thm:dep}
-applies once we know which argument is which. Can we arrange for
-matching itself to respect base change?
+\begin{definition}[Written priority]
+Provided every \(L_u\) is inhabited, put
+\[
+ \mu(W,L)=
+ \begin{cases}
+ r & W=[r],\\
+ r & W=[]\text{ and }L=[r],\\
+ \text{undefined} & \text{otherwise}.
+ \end{cases}
+\]
+An empty \(L_u\) makes the result undefined whatever \(W\) is.
+\end{definition}
 
-\lean{Basic}{\code{orderedEnumeration\_unique}. The vertical sum and
-the matching example are calculations in the text.}
+This is the success condition of the general branch of
+\code{resolveReplacements}. A successful direct match of a single
+non-inferred slot takes precedence. A hard error aborts the search.
+We write \(M(t)\) for the completed bindings of a successful call,
+leaving \(M(t)\) undefined also when completion fails. Completion
+can use an explicit default, a unique inhabitant, or the empty map
+when accepted. It takes place \emph{after} preference has been decided.
 
+For example, given the arguments \(2,3\) in that order, both
+assignments are possible and the written one wins. Given instead a
+string followed by \(2\) for \code{\{a? : Int; b? : Str\}}, the written
+scan runs out of slots. The other order succeeds uniquely. Inserting
+a second integer slot before \(b\) and supplying a string followed by
+\(2,0\) gives two different reorderings and no written one. The call
+is ambiguous.
+\lean{WrittenOrder}{\code{pick\_iff}, \code{written\_priority},
+\code{uncovered\_row}, \code{completed\_iff}.}
+
+\newpage
+\section{Base change of a match}\label{sec:scan}
+
+To restrict an assignment to \(Y\subseteq X\) we simply forget the
+other slots. To restrict an input list we have to say which entries
+to delete. Fix a successful run and mark each occurrence with the slot
+which consumed it. Keep just the occurrences marked by \(Y\), in
+their original order. The marks tell us what to keep. We erase them
+before asking the matcher to run again. In particular we never
+supply a name which was absent from the call.
+
+\begin{example}
+Take the following schema, and supply a string followed by \(2\).
+\[
+ \code{\{a? : Int := 0; b? : Str; c? : Int := 0\}}
+\]
+The string passes over \(a\) and is taken by \(b\). Thus \(2\) goes to
+\(c\). Now delete \(b\) and its string.
+\[
+\begin{array}{c|ccc}
+ &a&b&c\\\hline
+ \text{match}&0&\text{string}&2\\
+ \text{match, then restrict}&0&&2\\
+ \text{restrict, then match}&2&&0
+\end{array}
+\]
+Both answers use written priority. Supply \code{c : 2} instead and
+the two procedures agree. Supply the unnamed \(0\) and they still agree
+on the values, although the occurrence of \(0\) has changed slots.
+\end{example}
+
+\begin{theorem}[Two-slot test]\label{thm:two}
+Consider a successful written positional scan after fixed named
+reservations. Suppose the remaining slots have fixed one-token
+acceptance tests, with no packing or hard errors. The scan preserves
+its routing under every deletion of slots and their tokens if and
+only if every slot passed over rejects \emph{every} token taken later.
+\end{theorem}
+\begin{proof}
+Suppose the unfilled \(i\) accepts the token taken by \(j>i\).
+Keep only \(i,j\). The token now goes to \(i\).
+
+Conversely, read any retained list of slots. At a previously unfilled
+slot the next remaining token, if any, belonged to a later slot.
+It is rejected. At a previously filled slot its own token is next,
+and is accepted. Continue down the list.
+\end{proof}
+
+For a single deletion we need only test, at each surviving hole,
+the \emph{first} surviving token to its right. Quantifying over all
+deletions is what replaces “first” by “every”. A skip counts as a
+token accepted by every positional slot. For lower-set contexts the
+two-slot witness might be inadmissible. The single-deletion test
+still applies to each allowed view.
+\lean{WrittenOrder}{\code{replay\_hole}, \code{replay\_taken},
+\code{safe\_of\_pairs}, \code{all\_views\_iff}, \code{exposed\_hole}.}
+
+\newpage
+\section{The sheafification of successful calls}\label{sec:graph}
+
+Let \(T(X)\) be a set of inputs with a specified way of taking views,
+as in \S\ref{sec:scan}. We require these views to compose. For instance,
+keep the original marks throughout a succession of deletions. Marking
+the inputs anew at every step would assume part of what we seek to
+prove. We work on the subsets of a fixed signature as in \S4.
+
+The partial functions \(M_X:T(X)\rightharpoonup F_R(X)\) need not
+form a natural transformation. Consider instead
+\[
+ B(X)=\{(t,a)\in T(X)\times F_R(X)\mid
+         \forall Y\subseteq X,\ M_Y(t|_Y)\text{ is defined and equals }a|_Y\}.
+\]
+In particular \(M_X(t)=a\). To test a view, take the successful direct
+replacement if there is one. Otherwise every row must have a route
+and either \(W_Y=[r]\), or \(W_Y=[]\) and \(L_Y=[r]\). In each case
+the selected \(r\) must complete to \(a|_Y\). This gives a necessary
+and sufficient test even when the restricted call uses a different
+branch of the resolver. A hard error or ambiguity fails the test.
+
+\begin{lemma}
+\(B\) is the largest subpresheaf of \(T\times F_R\) contained in the
+graph of successful matching.
+\end{lemma}
+\begin{proof}
+A view of a view is a view. Conversely, any subpresheaf in the graph
+must also be in the graph on every view.
+\end{proof}
+
+\begin{theorem}[Matching and sheafification]\label{thm:matching}
+The projection \(q:B\to F_R\) exhibits \(F_R\) as the sheafification
+of \(B\) for \(J_R\) if and only if
+\[
+       q_{\{i\}}:B(\{i\})\longrightarrow R_i
+       \quad\text{is bijective whenever }R_i\not\cong\one .
+\]
+\end{theorem}
+\begin{proof}
+A map of presheaves becomes invertible on sheafification precisely
+when it is locally injective and locally surjective. For this topology
+the two tests are particularly simple. At a non-forced singleton the
+only cover is maximal, so both must hold there in the ordinary sense.
+Conversely, if two sections have equal images, they agree on every
+such singleton by injectivity. Their sieve of agreement therefore
+covers. Likewise the sieve on which a given section has a preimage
+contains each such singleton by surjectivity, hence covers. Finally
+\(F_R\) is already a sheaf.
+\end{proof}
+\lean{Matching}{\code{Stable.restrict}, \code{maximal},
+\code{answer\_isSheafification\_iff}. See \code{WrittenOrder.stable\_iff}
+for the resolver test.}
+
+\newpage
+\section{What do we want to remember?}
+
+It is tempting at this point to take all the successful spellings of
+a call and expect sheafification to give the arguments. Let us try
+this on a single argument.
+\[
+                    \code{\{c? : Int := 6\}}
+\]
+Supply \(6\), or supply nothing. Both calls give \(6\). Both commute
+with restriction, since the only proper view is empty. Yet they give
+\emph{two} sections over \(\{c\}\) if we remember whether the argument
+was supplied. The integer type has more than one inhabitant. By
+Theorem~\ref{thm:matching}, the map which forgets this distinction
+cannot be the sheafification.
+
+\subsection*{A way of obtaining the arguments}
+Suppose that on a successful call we retain the completed assignment
+and an order of its slots, as in \S\ref{sec:braces}. For example, for
+a call with one token per supplied slot, list those slots in input order
+and append the remaining slots in declaration order. Use the same
+marks on every view. This gives an order compatible with deletion.
+Take the image of the stable calls under this operation, as a
+subpresheaf of \(P_R\).
+
+\begin{corollary}
+For these presentations it suffices that every accepted value at a
+non-forced singleton can be supplied by a stable call there.
+\end{corollary}
+\begin{proof}
+A singleton has only one order, so the map to assignments is already
+injective there. The hypothesis supplies surjectivity. The proof of
+Theorem~\ref{thm:matching} applies to any map into \(F_R\).
+\end{proof}
+
+This also explains the two different roles of order in Datra.
+Before matching, written order can decide which argument we meant.
+After matching, the assignment can be read one position at a time,
+even when the local orders cannot be put together. The folio sum
+makes a similar distinction visible at the level of atlases. We can
+follow an occurrence from one merge to another without recovering
+the cuts used to build either of them.
+
+Let us return to the two views \(AC,BC\) with which we started.
+If one gives \(C\) the value \(8\) and the other gives it \(6\), we
+have no call to glue. If both give it \(8\), we know what the caller
+gave us at \(C\), whichever view we read first. If we are told only
+that \(C\) was allowed to be omitted, we have learned something about
+the function. We have yet to learn what the caller did.
+
+\lean{Matching}{\code{spelling\_obstruction}, \code{normalized\_iff}.
+The examples in \S\S\ref{sec:priority}--\ref{sec:scan} exercise
+\code{overloadArgumentSchemaComplete} in \code{DatraTypesTests.hs}.
+Lean takes the candidate rows, equality test and completion as parameters.
+The correspondence of the full evaluator with those parameters remains open.\par}
 \end{document}
