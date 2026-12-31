@@ -67,6 +67,7 @@ module DatraTypes.Strings
   , decideStringElementsIn
   , declarationSkeletonLang
   , emptyIdentifierError
+  , requireNonEmptyStringLang
     -- * Compiled string templates & semantic codecs
   , CompiledTemplateEvidence (..)
   , CompiledStringTemplate
@@ -145,6 +146,7 @@ import DatraTypes.Strings.Value
   , decideStringElementsIn
   , declarationSkeletonLang
   , emptyIdentifierError
+  , requireNonEmptyStringLang
   , emptyStringValue
   , maybeStringValue
   , naturalLiteralTypeValue

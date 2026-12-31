@@ -5,11 +5,13 @@ module Evaluation.TypeFamily.Function
   , decideFunctionSubfederation
   ) where
 
+import Data.Bifunctor (first)
 import Evaluation.Error
   ( FunctionFailure (..)
   , InterpretingError (FunctionEvaluationFailed)
+  , PresentationOutcome (PresentationUnavailable)
+  , toCallPreparationFailure
   )
-import Evaluation.Presentation (canonicalValueText)
 import Evaluation.Specification.Decision
   ( Decision (..)
   , decideAll
@@ -29,32 +31,28 @@ specifyFunction decideSubfederation specify source target =
   case (interpretedFunction source, interpretedFunction target) of
     (Just original, Just signature) ->
       case decideSubfederation source target of
-        DecisionProved () -> Right (makeRefinedFunctionValue source original signature
-          { functionPrepare = Just (\argument -> do
-              preparedCall <- case functionPrepare original of
-                Just prepare -> prepare argument
-                Nothing -> do
-                  validateFunctionInput
-                    decideSubfederation specify argument
-                    (functionDomain original)
-                  pure (PreparedFunctionArgument argument argument mempty Nothing)
-              validateFunctionInput
-                decideSubfederation specify
-                (functionSuppliedArgument preparedCall)
-                (functionDomain signature)
-              pure preparedCall)
-          })
+        DecisionProved () -> Right (refineFunctionValue source original signature (\argument -> do
+          preparedCall <- case functionPrepare original of
+            Just prepare -> prepare argument
+            Nothing -> do
+              first toCallPreparationFailure $
+                validateFunctionInput
+                  decideSubfederation specify argument
+                  (functionDomain original)
+              pure (PreparedFunctionArgument argument argument mempty)
+          first toCallPreparationFailure $
+            validateFunctionInput
+              decideSubfederation specify
+              (functionSuppliedArgument preparedCall)
+              (functionDomain signature)
+          pure preparedCall))
         DecisionRefuted -> Left (FunctionEvaluationFailed
           FunctionSignatureVarianceViolation)
         DecisionUndecidable -> Left (FunctionEvaluationFailed
           (FunctionSpecificationUndecidable
-            (describeValue source)
-            (describeValue target)))
+            (PresentationUnavailable (interpretedValueKind source))
+            (PresentationUnavailable (interpretedValueKind target))))
     _ -> Left (FunctionEvaluationFailed ExpectedFunctionValue)
-  where
-    describeValue value =
-      either (const (show (interpretedSemanticResult value))) id
-        (canonicalValueText value)
 
 validateFunctionInput
   :: (InterpretedValue -> InterpretedValue -> Decision ())

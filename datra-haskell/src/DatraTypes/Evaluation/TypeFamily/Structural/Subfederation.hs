@@ -36,13 +36,6 @@ decideStructuralSubfederation
   -> InterpretedValue
   -> Decision ()
 decideStructuralSubfederation decideSubfederation source target
-  | Just mPair <- unwrapOptionalPresentPair source target =
-      maybe DecisionRefuted (uncurry decideSubfederation) mPair
-  | Just (SkipForm sourcePayload) <- exactValueForm source
-  , Just (SkipForm targetPayload) <- exactValueForm target =
-      decideSubfederation sourcePayload targetPayload
-  | Just (SkipForm _) <- exactValueForm source = DecisionRefuted
-  | Just (SkipForm _) <- exactValueForm target = DecisionRefuted
   | Just (CoalizationForm sourceOperand) <- exactValueForm source
   , Just (CoalizationForm targetOperand) <- exactValueForm target =
       decideSubfederation sourceOperand targetOperand
@@ -57,8 +50,6 @@ decideStructuralSubfederation decideSubfederation source target
       mapDecision (const ()) (selectFederationMember source target)
   | Just (CoalizationForm targetOperand) <- exactValueForm target =
       decideSubfederation source targetOperand
-  | Just (PrimitiveTypeForm _) <- exactValueForm source = DecisionRefuted
-  | Just _ <- interpretedFunction source = DecisionRefuted
   | (PrivateDeclarationValue _ sourceUnderlying, UnnamedValue _) <-
       (classifyDeclarationWrapper source, classifyDeclarationWrapper target) =
       decideSubfederation sourceUnderlying target
@@ -74,6 +65,18 @@ decideStructuralSubfederation decideSubfederation source target
         else decideSubfederation source underlying
   | Just (ArgumentativeMapForm _ underlying) <- exactValueForm source =
       decideSubfederation underlying target
+  | Just step <- stepMaybeInclusion source target =
+      case step of
+        MaybeInclusionProved -> DecisionProved ()
+        MaybeInclusionRefuted -> DecisionRefuted
+        MaybeInclusionRecur l r -> decideSubfederation l r
+  | Just (SkipForm sourcePayload) <- exactValueForm source
+  , Just (SkipForm targetPayload) <- exactValueForm target =
+      decideSubfederation sourcePayload targetPayload
+  | Just (SkipForm _) <- exactValueForm source = DecisionRefuted
+  | Just (SkipForm _) <- exactValueForm target = DecisionRefuted
+  | Just (PrimitiveTypeForm _) <- exactValueForm source = DecisionRefuted
+  | Just _ <- interpretedFunction source = DecisionRefuted
   | Just targetMembers <- sequenceOperands target =
       decideSequenceSubfederation
         decideSubfederation

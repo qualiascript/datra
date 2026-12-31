@@ -14,7 +14,6 @@ import DatraLanguage.AST
   , unmodifiedDeclaration
   )
 import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
-import DatraLanguage.Scoping (expressionReferencesScoped)
 import DatraTypes
 import DatraTypes.Evaluation
   ( EvalM
@@ -26,16 +25,17 @@ import DatraTypes.Evaluation
   , tieEvalKnot2
   )
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Closure (closeExpressionBlockWithRoles)
-import Evaluation.Closure.Resolver (scopeClosureResolver)
-import Evaluation.Declaration (captureSelectMember)
-import Evaluation.Expression.Block (blockClosureTargetFor)
+import Evaluation.Declaration.Invoke (captureSelectMember)
+import Evaluation.Expression.Block (makeOpenExpressionBlock)
 import Evaluation.Expression.Protected
   ( runProtected2M
   , runProtectedOperationM
   , specifyProtectedValues
   )
-import Evaluation.Scope.Lookup (selectLexicalDeclaration)
+import Evaluation.Scope.OpenFrame
+  ( contextualOpenFrame
+  , decideOpenFrameDependency
+  )
 
 -- | Single authority for evaluating @$expr@ into a strictly nonempty
 -- identifier expression or identifier federation.
@@ -47,14 +47,13 @@ interpretIdentifierExpression body =
 
 -- | Evaluate a standalone dependent declaration expression with unified
 -- bidirectional @it@ (lazy mutual knot via 'tieEvalKnot2'), total-counterpart
--- collapse, closure-backed @it@-dependence via 'closeExpressionWithIt', and
--- @^T@ scope-protection propagation.
+-- collapse, closure-backed @it@-dependence, and @^T@ scope-protection
+-- propagation.
 evaluateStandaloneDeclaration
-  :: EvaluationIdentity
-  -> (EvaluationIdentity -> Either InterpretingError InterpretedValue -> Expression -> EvalM InterpretedValue)
+  :: (Either InterpretingError InterpretedValue -> Expression -> EvalM InterpretedValue)
   -> DependentDeclaration Expression
   -> EvalM InterpretedValue
-evaluateStandaloneDeclaration identity evaluateInIt declaration =
+evaluateStandaloneDeclaration evaluateInIt declaration =
   case unmodifiedDeclaration declaration of
     Nothing -> throwEval OperationHasNoEffect
     Just (headExpr, body) -> case body of
@@ -65,8 +64,6 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
       DeclaredTypedValue annotationExpr valueExpr ->
         evaluateThreePart headExpr annotationExpr valueExpr
   where
-    headId :& bodyId :& valueId :& _ = forkIdentities identity
-
     withDeclarationRules
       :: Expression
       -> InterpretedValue
@@ -76,17 +73,42 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
       -> (DeclarationHeadRule -> DeclarationBodyRule -> EvalM InterpretedValue)
       -> EvalM InterpretedValue
     withDeclarationRules headExpr actualHead counterpart bodyExpr actualBody finish = do
-      mHead <- buildHeadRule headExpr actualHead counterpart
-      case mHead of
+      scope <- askScope
+      let mayDependOnIt =
+            decisionNotRefuted . decideOpenFrameDependency (contextualOpenFrame ContextualIt)
+          openItBlock expr = do
+            select <- captureSelectMember
+            pure (makeOpenExpressionBlock [ContextualIt] select scope expr)
+      mBinding <- liftEitherEval (classifyEvaluatedIdentifierHead actualHead)
+      case mBinding of
         Nothing -> pure neverValue
-        Just (headBinding, headRule) -> do
-          bodyRule <- buildBodyRule bodyExpr actualBody headBinding
+        Just binding -> do
+          headRule <-
+            if mayDependOnIt headExpr && not (interpretedValueHasTotalMap counterpart)
+              then do
+                block <- openItBlock headExpr
+                headAt <- captureEval (\supplied ->
+                  evaluateInIt (Right supplied) headExpr
+                    >>= liftEitherEval . classifyEvaluatedIdentifierHead)
+                pure (dependentHeadRule block (Just binding) headAt)
+              else pure (constantHeadRule binding)
+          let headIsTotalSingleton =
+                not (namedSlotIsOptional binding)
+                  && isJust (Strings.nonEmptyLangSingleLiteral (binderNameLanguage (namedSlotBinder binding)))
+          bodyRule <-
+            if mayDependOnIt bodyExpr && not headIsTotalSingleton
+              then do
+                block <- openItBlock bodyExpr
+                bodyAt <- captureEval (\suppliedHead ->
+                  evaluateInIt (Right suppliedHead) bodyExpr)
+                pure (dependentBodyRule block actualBody bodyAt)
+              else pure (constantBodyRule actualBody)
           finish headRule bodyRule
 
     evaluateTwoPart requireNonSingleton headExpr rhsExpr = do
       (rawHead, rawRhs) <- tieEvalKnot2
-        (\rhs -> evaluateInIt headId rhs headExpr)
-        (\lhs -> evaluateInIt bodyId lhs rhsExpr)
+        (\rhs -> evaluateInIt rhs headExpr)
+        (\lhs -> evaluateInIt lhs rhsExpr)
       runProtected2M rawHead rawRhs $ \actualHead actualRhs -> do
         if requireNonSingleton
           then liftEitherEval (requireNonSingletonTypeAnnotation actualRhs)
@@ -101,10 +123,10 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
           let checked = do
                 (ann, val) <- rhs
                 specifyProtectedValues scope val ann
-          in evaluateInIt headId checked headExpr)
+          in evaluateInIt checked headExpr)
         (\lhs -> do
-          ann <- evaluateInIt bodyId lhs annotationExpr
-          val <- evaluateInIt valueId lhs valueExpr
+          ann <- evaluateInIt lhs annotationExpr
+          val <- evaluateInIt lhs valueExpr
           pure (ann, val))
       runProtectedOperationM [rawHead, rawAnn, rawVal] $ \actuals -> case actuals of
         [actualHead, actualAnn, actualVal] -> do
@@ -119,52 +141,3 @@ evaluateStandaloneDeclaration identity evaluateInIt declaration =
                   targetDecl
             pure (makeAssignedDeclarationValue headRule bodyRule actualVal specifiedVal)
         _ -> throwEval OperationHasNoEffect
-
-    closeRule :: Expression -> EvalM EvaluatedExpressionBlock
-    closeRule expr = do
-      scope <- askScope
-      selectMember <- captureSelectMember
-      resolve <- scopeClosureResolver (selectLexicalDeclaration selectMember)
-      let origin = makeExpressionBlockOrigin (SharedBlockScope scope) [] expr
-          mClosed = either (const Nothing) id
-            (closeExpressionBlockWithRoles [ContextualIt] (blockClosureTargetFor resolve origin))
-      pure (makeLiveExpressionBlock origin mClosed)
-
-    buildHeadRule
-      :: Expression
-      -> InterpretedValue
-      -> InterpretedValue
-      -> EvalM (Maybe (NamedSlotBinding, DeclarationHeadRule))
-    buildHeadRule headExpr actualHead counterpart = do
-      mBinding <- liftEitherEval (classifyEvaluatedIdentifierHead actualHead)
-      case mBinding of
-        Nothing -> pure Nothing
-        Just binding
-          | expressionReferencesScoped (const False) headExpr
-          , not (interpretedValueHasTotalMap counterpart) -> do
-              block <- closeRule headExpr
-              headAt <- captureEval (\supplied ->
-                evaluateInIt headId (Right supplied) headExpr
-                  >>= liftEitherEval . classifyEvaluatedIdentifierHead)
-              pure (Just (binding, dependentHeadRule block (Just binding) headAt))
-          | otherwise ->
-              pure (Just (binding, constantHeadRule binding))
-
-    buildBodyRule
-      :: Expression
-      -> InterpretedValue
-      -> NamedSlotBinding
-      -> EvalM DeclarationBodyRule
-    buildBodyRule bodyExpr actualBody headBinding
-      | expressionReferencesScoped (const False) bodyExpr
-      , not headIsTotalSingleton = do
-          block <- closeRule bodyExpr
-          bodyAt <- captureEval (\suppliedHead ->
-            evaluateInIt bodyId (Right suppliedHead) bodyExpr)
-          pure (dependentBodyRule block actualBody bodyAt)
-      | otherwise =
-          pure (constantBodyRule actualBody)
-      where
-        headIsTotalSingleton =
-          not (namedSlotIsOptional headBinding)
-            && isJust (Strings.nonEmptyLangSingleLiteral (binderNameLanguage (namedSlotBinder headBinding)))

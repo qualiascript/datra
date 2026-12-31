@@ -42,7 +42,7 @@ import Evaluation.Inhabitation
   , inhabitationRepresentative
   , unionInhabitation
   )
-import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatural)
+import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatural, makeNothing)
 import Evaluation.Error (InterpretingError (EitherAlternativesNotDistinct))
 import Evaluation.Federation.Structure (sequenceOperands)
 import Evaluation.Identifier
@@ -154,10 +154,20 @@ decideFederationDisjointness = decide
           bothDisjoint
             (decide l (evaluatedEitherLeft rightEither))
             (decide l (evaluatedEitherRight rightEither))
-      | Just mPair <- unwrapOptionalPresentPair l r =
-          maybe DisjointnessProved (uncurry decide) mPair
       | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm l = overlapWithAny r
       | Just (PrimitiveTypeForm AnyPrimitive) <- exactValueForm r = overlapWithAny l
+      | Just NothingForm <- exactValueForm l
+      , Just (JustForm _) <- exactValueForm r = DisjointnessProved
+      | Just (JustForm _) <- exactValueForm l
+      , Just NothingForm <- exactValueForm r = DisjointnessProved
+      | Just NothingForm <- exactValueForm l
+      , Just NothingForm <- exactValueForm r = DisjointnessOverlap (Just l)
+      | Just NothingForm <- exactValueForm l = disjointFromNothing r
+      | Just NothingForm <- exactValueForm r = disjointFromNothing l
+      | Just (JustForm lInner) <- exactValueForm l
+      , Just (JustForm rInner) <- exactValueForm r = decide lInner rInner
+      | Just (JustForm _) <- exactValueForm l = DisjointnessProved
+      | Just (JustForm _) <- exactValueForm r = DisjointnessProved
       | (PrivateDeclarationValue _ lUnderlying, UnnamedValue _) <-
           (classifyDeclarationWrapper l, classifyDeclarationWrapper r) = decide lUnderlying r
       | (UnnamedValue _, PrivateDeclarationValue _ rUnderlying) <-
@@ -221,6 +231,15 @@ decideFederationDisjointness = decide
       Just NeverForm -> True
       _ -> maybe False langIsEmpty (stringLanguageOf v)
 
+    disjointFromNothing other =
+      case selectFederationMember emptyMapValue other of
+        DecisionProved _ -> DisjointnessOverlap (Just emptyMapValue)
+        DecisionRefuted -> case selectFederationMember makeNothing other of
+          DecisionProved _ -> DisjointnessOverlap (Just makeNothing)
+          DecisionRefuted -> DisjointnessProved
+          DecisionUndecidable -> DisjointnessUndecidable
+        DecisionUndecidable -> DisjointnessUndecidable
+
     overlapWithAny other = case classifyDeclarationWrapper other of
       PublicRequiredDeclarationValue _ _ -> DisjointnessProved
       _ -> case interpretedValueInhabitation other of
@@ -228,11 +247,12 @@ decideFederationDisjointness = decide
         inhabitation -> DisjointnessOverlap (inhabitationRepresentative inhabitation)
 
     decideSequenceAgainstDependentSum members other =
-      case evaluatedDependentSumStructure <$> dependentSumView other of
+      case collectionKind <$> collectionDependentSumView other of
         Just (ListDependentSum elemT)
           | any (isDisjointProved . (`decide` elemT)) members -> Just DisjointnessProved
+          | otherwise -> Nothing
         Just (StreamDependentSum _) -> Just DisjointnessProved
-        _ -> Nothing
+        Nothing -> Nothing
 
     isDisjointProved DisjointnessProved = True
     isDisjointProved _ = False
@@ -296,14 +316,14 @@ decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
           || isIndexRangeFederation other
           || valueProducesStrings other = Just DisjointnessProved
       | Just (StreamDependentSum _) <-
-          evaluatedDependentSumStructure <$> dependentSumView other =
+          collectionKind <$> collectionDependentSumView other =
           Just DisjointnessProved
       | otherwise = Nothing
     declarationAgainstOther decl named other
       | declarationIsOptional decl =
           decideFederationDisjointness (declarationEffectivePayload decl) other
       | Just (ListDependentSum elemT) <-
-          evaluatedDependentSumStructure <$> dependentSumView other =
+          collectionKind <$> collectionDependentSumView other =
           decideFederationDisjointness named elemT
       | otherwise = DisjointnessProved
 
@@ -316,13 +336,13 @@ decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
               then DisjointnessOverlap (Just emptyStringValue)
               else DisjointnessProved
       | Just (ListDependentSum elemT) <-
-          evaluatedDependentSumStructure <$> dependentSumView other =
+          collectionKind <$> collectionDependentSumView other =
           Just $
             if langNullable lang
               then DisjointnessOverlap (Just emptyStringValue)
               else decideFederationDisjointness charTypeValue elemT
       | Just (StreamDependentSum _) <-
-          evaluatedDependentSumStructure <$> dependentSumView other =
+          collectionKind <$> collectionDependentSumView other =
           Just DisjointnessProved
       | Just members <- sequenceOperands other
       , any (\member -> case decideFederationDisjointness member charTypeValue of
@@ -409,10 +429,10 @@ memberMapLengthDomain
   :: InterpretedValue
   -> Maybe MemberMapLengthDomain
 memberMapLengthDomain value =
-  case evaluatedDependentSumStructure <$> dependentSumView value of
+  case collectionKind <$> collectionDependentSumView value of
     Just (ListDependentSum _) -> Just FiniteMemberMapLength
     Just (StreamDependentSum _) -> Just (ExactMemberMapLength omega)
-    _
+    Nothing
       | interpretedValueHasTotalMap value ->
           Just (ExactMemberMapLength
             (interpretedMapFinalOrderType (interpretedMap value)))

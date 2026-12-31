@@ -21,7 +21,8 @@ module SyntaxRewriting.Observe
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
-  ( DeclarationBranchProvider (CallerProvider, EnclosingProvider)
+  ( BranchCapture (BlockBranchCapture, ExpressionBranchCapture)
+  , DeclarationBranchProvider (CallerProvider, EnclosingProvider)
   , DependentDeclaration (dependentDeclarationHead)
   , Expression (FunctionApplication, Skip)
   )
@@ -40,7 +41,8 @@ import DatraTypes
   , PreparedDependentSlot
   , argumentSchemaBindings
   , argumentSchemaFromValue
-  , decideValueSubfederation
+  , decideCaptureSlotSubfederation
+  , isBlockCaptureTarget
   , preparedDependentSlotExpectedType
   )
 import DatraTypes.Scope (Scope)
@@ -95,6 +97,7 @@ import SyntaxRewriting.Types
   , candidateContinuationScope
   , candidateRejectionDetails
   , completedCaptureInputValues
+  , completedCaptureExpected
   , completedCaptureSlot
   , completedCaptureType
   , finalizeHeldRejectionDetails
@@ -116,10 +119,14 @@ candidateApplication
   -> [CompletedCandidateCapture]
   -> Expression
 candidateApplication purpose candidate =
-  apply (scopedDependentDeclarationBranchValue branch)
-    . map (outcomeExpression . completedCaptureOutcome)
+  apply (scopedDependentDeclarationBranchValue branch) . map captureArg
   where
     branch = structuralCandidateDeclarationBranch candidate
+    captureArg completed =
+      let expr = outcomeExpression (completedCaptureOutcome completed)
+      in case completedCaptureExpected completed of
+          Just expected | isBlockCaptureTarget expected -> BlockBranchCapture expr
+          _ -> ExpressionBranchCapture expr
     apply = case purpose of
       RewriteQualifiedPhrase provider ->
         selectedDeclarationBranchApplication (Just (CallerProvider provider))
@@ -221,7 +228,7 @@ decideCandidate selected =
       where
         checkSemantic expectedType actual = case (actual, expectedType) of
           (SemanticProved actualValue, Just expected) ->
-            case decideValueSubfederation actualValue expected of
+            case decideCaptureSlotSubfederation actualValue expected of
               DecisionProved () -> Right CaptureProved
               DecisionRefuted -> refuteCapture
                 (rejectionDetails slot captureSource

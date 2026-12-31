@@ -46,14 +46,13 @@ data AccessSource = AccessSource
   }
 
 accessSource :: InterpretedValue -> AccessSource
-accessSource value
-  | Just _ <- dependentDeclarationBranchApplication value = ordinarySource []
-  | otherwise = case valueView value of
+accessSource value = case valueView value of
       SpecifiedValue _ _ -> ordinarySource []
       ExactValue form -> case form of
         NeverForm -> ordinarySource []
         PrimitiveTypeForm _ -> ordinarySource []
         FunctionForm _ -> ordinarySource []
+        DeclarationBranchForm _ _ -> ordinarySource []
         ExpressionBlockForm _ -> ordinarySource []
         ExpressionBlockTypeForm -> ordinarySource []
         DeclarationExpressionForm _ -> ordinarySource []
@@ -74,7 +73,7 @@ accessSource value
         ValuedIntegerRangeForm _ -> rangeSource []
         BooleanForm _ -> ordinarySource []
         NothingForm -> ordinarySource []
-        OptionalPresentForm _ -> ordinarySource []
+        JustForm _ -> ordinarySource []
         EitherForm _ -> ordinarySource []
         SkipForm _ -> ordinarySource []
         ArgumentativeMapForm _ _ -> ordinarySource []
@@ -156,8 +155,8 @@ semanticAccessSource :: ValueSemantics -> AccessSource
 semanticAccessSource semantics =
   case semantics of
     NeverSemantics -> ordinarySource []
-    OptionalAbsentSemantics -> ordinarySource []
-    OptionalPresentSemantics _ -> ordinarySource []
+    NothingSemantics -> ordinarySource []
+    JustSemantics _ -> ordinarySource []
     BooleanSemantics _ -> ordinarySource []
     PrimitiveTypeSemantics _ -> ordinarySource []
     FunctionSemantics {} -> ordinarySource []

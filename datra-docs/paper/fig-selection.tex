@@ -1,0 +1,33 @@
+\begin{tikzpicture}[node distance=9mm and 9mm]
+  % Source atlas
+  \node[selected node] (sA) {\(\{7\}\)};
+  \node[selected node,right=of sA] (sB) {\(\{2\}\)};
+  \node[selected node,right=of sB] (sC) {\(\{8\}\)};
+  \node[selected node,below=of $(sA)!0.5!(sB)$] (s7) {\(\{7\}\)};
+  \node[selected node,below=of $(sB)!0.5!(sC)$] (s28) {\(\{2,8\}\)};
+  \node[selected node,below=12mm of $(s7)!0.5!(s28)$,
+    minimum width=27mm] (sall) {\(\{7,2,8\}\)};
+  \draw[atlas arrow] (sA)--(s7); \draw[atlas arrow] (sB)--(s28);
+  \draw[atlas arrow] (sC)--(s28); \draw[atlas arrow] (s7)--(sall);
+  \draw[atlas arrow] (s28)--(sall);
+  \node[atlas label,above=4mm of sB] {one entry per region};
+
+  % Target atlas
+  \node[atlas node,right=25mm of sC] (tA) {\(A\)};
+  \node[atlas node,right=of tA] (tB) {\(B\)};
+  \node[atlas node,right=of tB] (tC) {\(C\)};
+  \node[atlas node,below=of $(tA)!0.5!(tB)$] (ta) {\(A\)};
+  \node[atlas node,below=of $(tB)!0.5!(tC)$] (tbc) {\(B\sqcup C\)};
+  \node[atlas node,below=12mm of $(ta)!0.5!(tbc)$,
+    minimum width=32mm] (tall) {\(A\sqcup B\sqcup C\)};
+  \draw[atlas arrow] (tA)--(ta); \draw[atlas arrow] (tB)--(tbc);
+  \draw[atlas arrow] (tC)--(tbc); \draw[atlas arrow] (ta)--(tall);
+  \draw[atlas arrow] (tbc)--(tall);
+  \node[atlas label,above=4mm of tB] {\(\code{(A; (B; C))}\)};
+
+  % The nodewise atlas morphism, summarized between the two trees.
+  \draw[morphism arrow] ([xshift=4mm]s28.east)
+    -- node[above,font=\small] {\(F\)}
+       node[below,font=\scriptsize] {\(7\mapsto7,\;2\mapsto2,\;8\mapsto 8\)}
+       ([xshift=-4mm]ta.west);
+\end{tikzpicture}

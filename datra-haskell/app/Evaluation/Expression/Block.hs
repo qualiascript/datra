@@ -6,15 +6,17 @@ module Evaluation.Expression.Block
   , BlockFrameMode (..)
   , blockClosureTargetFor
   , constructExpressionBlock
+  , makeOpenExpressionBlock
   , resolveExpressionBlock
   , installResolvedBlock
   , executeExpressionBlockM
   ) where
 
 import Control.Applicative ((<|>))
-import DatraLanguage.AST
-  ( Expression (..)
-  )
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.State.Strict (StateT, modify', runStateT, state)
+import DatraLanguage.AST (Expression (..))
+import DatraLanguage.ContextualDeclaration (ContextualRole)
 import DatraLanguage.DependentDeclaration
   ( BlockAdmission (AdmittedBlockEntry)
   , admitBlockDeclaration
@@ -22,22 +24,25 @@ import DatraLanguage.DependentDeclaration
   )
 import DatraLanguage.SlotIndex (SlotIndex, indexedSlots)
 import DatraTypes
-import DatraTypes.Closure (Resolver)
 import DatraTypes.Evaluation
   ( EvalM
   , admitBlockFrameM
-  , askIdentity
   , askScope
   , captureEval
   , evalExpression
+  , freshEvalIdentity
   , inEvalContext
   , installBlockThisM
   , liftEitherEval
+  , withEvalScope
   )
-import DatraTypes.Scope (BlockEntry, Scope)
-import Evaluation.Closure (BlockClosureTarget (..), closeExpressionBlockWith)
+import DatraTypes.Scope (BlockEntry, DeclarationOccurrence, Scope, ScopedDependentDeclaration)
+import Evaluation.Closure
+  ( BlockClosureTarget (..)
+  , closeExpressionBlockWithRoles
+  )
 import Evaluation.Scope
-  ( enterScope
+  ( enterScopeM
   , extendClosedBlockInputs
   , handoffScopeValue
   , pushLocalDeclarationGroup
@@ -53,7 +58,7 @@ import Evaluation.Scope.Frame
   , installUncheckedDeclarationScope
   , tieFrameDeclarations
   )
-import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
+import Evaluation.Scope.Lookup (SelectMember)
 
 data BlockEntryTag
 type BlockEntrySlot = SlotIndex BlockEntryTag
@@ -65,14 +70,22 @@ data BlockFrameMode
   = AdmittedBlockFrame
   | UncheckedBlockFrame
 
+data BlockSlot
+  = PendingBlockSlot !DeclarationOccurrence !BlockEntrySlot !Expression
+  | ResolvedBlockSlot !DeclarationPublication
+
+data ResolutionPassState = ResolutionPassState
+  { passSeenRev :: ![(DeclarationPublication, ScopedDependentDeclaration)]
+  , passRemainingTied :: ![(DeclarationPublication, ScopedDependentDeclaration)]
+  , passProgressed :: !Bool
+  , passFirstError :: !(Maybe InterpretingError)
+  }
+
 -- | Build a 'BlockClosureTarget' directly from a resolved block origin,
--- preserving shared-vs-split scope structure via 'Functor'.
-blockClosureTargetFor
-  :: (Scope -> Resolver effect)
-  -> EvaluatedExpressionBlockOrigin
-  -> BlockClosureTarget effect
-blockClosureTargetFor resolve origin = BlockClosureTarget
-  { blockClosureScopes = fmap resolve (blockOriginScopes origin)
+-- preserving shared-vs-split scope structure.
+blockClosureTargetFor :: EvaluatedExpressionBlockOrigin -> BlockClosureTarget
+blockClosureTargetFor origin = BlockClosureTarget
+  { blockClosureScopes = blockOriginScopes origin
   , blockClosureDeclarations = blockOriginDeclarations origin
   , blockClosureResult = blockOriginResult origin
   }
@@ -95,11 +108,11 @@ makeBlockScopes declarations declarationScope resultScope
 -- lazily and attaching a lazy structural closure for cross-scope replay and
 -- equality.
 constructExpressionBlock
-  :: (Scope -> Resolver (Either InterpretingError))
+  :: SelectMember
   -> [(Scope, Expression)]
   -> EvalM InterpretedValue
-constructExpressionBlock resolve prepared = do
-  entryId <- askIdentity
+constructExpressionBlock select prepared = do
+  entryId <- freshEvalIdentity
   evaluateEntry <- captureEval (\(slot, entryScope, entry) ->
     inEvalContext (slotEvaluationIdentity slot entryId) entryScope (evalExpression entry))
   (scopes, declarations, resultExpr) <- liftEitherEval $ case prepared of
@@ -111,10 +124,29 @@ constructExpressionBlock resolve prepared = do
       Right (makeBlockScopes declarations blockScope resultScope, declarations, result)
     _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
   let origin = makeExpressionBlockOrigin scopes declarations resultExpr
-      lazyClosure = either (const Nothing) id
-        (closeExpressionBlockWith (blockClosureTargetFor resolve origin))
-  pure (makeEvaluatedExpressionBlockValue
-    (makeLiveExpressionBlock origin lazyClosure))
+  pure (makeEvaluatedExpressionBlockValue (closeOriginBlock [] select origin))
+
+closeOriginBlock
+  :: [ContextualRole]
+  -> SelectMember
+  -> EvaluatedExpressionBlockOrigin
+  -> EvaluatedExpressionBlock
+closeOriginBlock roles select origin =
+  let lazyClosure = either (const Nothing) id
+        (closeExpressionBlockWithRoles roles select (blockClosureTargetFor origin))
+  in makeLiveExpressionBlock origin lazyClosure
+
+-- | Construct an open declaration-rule 'EvaluatedExpressionBlock' over @scope@
+-- with locally bound contextual @roles@ (e.g. @[ContextualIt]@).
+makeOpenExpressionBlock
+  :: [ContextualRole]
+  -> SelectMember
+  -> Scope
+  -> Expression
+  -> EvaluatedExpressionBlock
+makeOpenExpressionBlock roles select scope expr =
+  closeOriginBlock roles select
+    (makeExpressionBlockOrigin (SharedBlockScope scope) [] expr)
 
 capturedBlockDeclarations
   :: (BlockEntrySlot -> Scope -> Expression -> Either InterpretingError InterpretedValue)
@@ -128,43 +160,48 @@ capturedBlockDeclarations evaluateEntry blockScope block = do
   resolveAll allocated initial
   where
     classify (occ, (slot, entry)) = case admitBlockExpression entry of
-      Nothing -> Right (Left (occ, slot, entry))
-      Just (AdmittedBlockEntry admitted) -> Right (Right (DeclarationPublication occ admitted))
+      Nothing -> Right (PendingBlockSlot occ slot entry)
+      Just (AdmittedBlockEntry admitted) -> Right (ResolvedBlockSlot (DeclarationPublication occ admitted))
       Just _ -> Left OperationHasNoEffect
 
     resolveAll baseScope slots
-      | null [() | Left _ <- slots] =
-          pure [publicationEntry pub | Right pub <- slots]
+      | all isResolved slots = pure [publicationEntry pub | ResolvedBlockSlot pub <- slots]
       | otherwise = do
-          let resolvedPubs = [pub | Right pub <- slots]
+          let resolvedPubs = [pub | ResolvedBlockSlot pub <- slots]
               tied = tieFrameDeclarations baseScope resolvedPubs
-          (progressed, firstErr, nextSlots) <- pass baseScope [] tied slots
-          if progressed
+              initialPass = ResolutionPassState [] tied False Nothing
+          (nextSlots, finalPass) <- runStateT (traverse (stepSlot baseScope) slots) initialPass
+          if passProgressed finalPass
             then resolveAll baseScope nextSlots
-            else maybe (Left OperationHasNoEffect) Left firstErr
+            else maybe (Left OperationHasNoEffect) Left (passFirstError finalPass)
 
-    pass _ _ _ [] = Right (False, Nothing, [])
-    pass baseScope seenRev remTied (slot : rest) = case slot of
-      Right pub ->
-        let (seenRev', remTied') = case remTied of
-              entry : remaining -> (entry : seenRev, remaining)
-              [] -> (seenRev, [])
-        in do
-          (progressed, firstErr, restSlots) <- pass baseScope seenRev' remTied' rest
-          Right (progressed, firstErr, Right pub : restSlots)
-      Left (occ, idxSlot, entry) ->
-        let slotScope = frameLayerScopeAt baseScope seenRev remTied
-        in case evaluateEntry idxSlot slotScope entry of
-          Right value -> case interpretedDeclarationExpression value of
-            Just decl
-              | AdmittedBlockEntry admitted <- admitBlockDeclaration decl -> do
-                  let pub = DeclarationPublication occ admitted
-                  (_, firstErr, restSlots) <- pass baseScope seenRev remTied rest
-                  Right (True, firstErr, Right pub : restSlots)
-            _ -> Left OperationHasNoEffect
-          Left err -> do
-            (progressed, restErr, restSlots) <- pass baseScope seenRev remTied rest
-            Right (progressed, Just err <|> restErr, Left (occ, idxSlot, entry) : restSlots)
+    isResolved ResolvedBlockSlot {} = True
+    isResolved PendingBlockSlot {} = False
+
+    stepSlot
+      :: Scope
+      -> BlockSlot
+      -> StateT ResolutionPassState (Either InterpretingError) BlockSlot
+    stepSlot _ slot@(ResolvedBlockSlot _) = do
+      modify' $ \st -> case passRemainingTied st of
+        entry : remaining -> st
+          { passSeenRev = entry : passSeenRev st
+          , passRemainingTied = remaining
+          }
+        [] -> st
+      pure slot
+    stepSlot baseScope slot@(PendingBlockSlot occ idxSlot entry) = do
+      slotScope <- state (\st -> (frameLayerScopeAt baseScope (passSeenRev st) (passRemainingTied st), st))
+      case evaluateEntry idxSlot slotScope entry of
+        Right value -> case interpretedDeclarationExpression value of
+          Just decl
+            | AdmittedBlockEntry admitted <- admitBlockDeclaration decl -> do
+                modify' (\st -> st { passProgressed = True })
+                pure (ResolvedBlockSlot (DeclarationPublication occ admitted))
+          _ -> lift (Left OperationHasNoEffect)
+        Left err -> do
+          modify' (\st -> st { passFirstError = passFirstError st <|> Just err })
+          pure slot
 
     blockEntries (AtlasMap entries) = entries
     blockEntries entry = [entry]
@@ -205,24 +242,18 @@ resolveExpressionBlock identity scope =
           (expressionBlockResultExpression block)
 
 -- | Single unified block-frame installer shared by standalone block execution,
--- function bodies, and provisional callable seeding. Dispatches structurally
--- on 'BlockScopes': 'SharedBlockScope' admits directly onto @resultBase@
--- (carrying any function @it@ and parameter bindings), while
--- 'SplitBlockScopes' admits declarations in their own lexical home
--- (@declsScope@) and layers the admitted 'DeclarationGroup' plus block @this@
--- onto @resultBase@.
+-- function bodies, and provisional callable seeding.
 installResolvedBlock
   :: BlockFrameMode
-  -> EvaluationIdentity
   -> EvaluatedExpressionBlockOrigin
   -> Scope
   -> EvalM Scope
-installResolvedBlock mode declsId resolved resultBase =
+installResolvedBlock mode resolved resultBase =
   case blockOriginScopes resolved of
     SharedBlockScope _ ->
       snd <$> admitFrame resultBase decls
     SplitBlockScopes declsScope _ -> do
-      let declsBase = enterScope declsId genericContinuationHandoff declsScope
+      declsBase <- enterScopeM declsScope
       (admittedGroup, _) <- admitFrame declsBase decls
       withThis <- installThis admittedGroup resultBase
       pure (pushLocalDeclarationGroup admittedGroup withThis)
@@ -230,21 +261,19 @@ installResolvedBlock mode declsId resolved resultBase =
     decls = blockOriginDeclarations resolved
     admitFrame base entries = case mode of
       AdmittedBlockFrame -> admitBlockFrameM base entries
-      UncheckedBlockFrame ->
-        let frameId :& _ = forkIdentities (scopeEvaluationIdentity base)
-        in pure (installUncheckedDeclarationGroup frameId base entries)
+      UncheckedBlockFrame -> do
+        frameId <- freshEvalIdentity
+        pure (installUncheckedDeclarationGroup frameId base entries)
     installThis group target = case mode of
       AdmittedBlockFrame -> installBlockThisM group target
       UncheckedBlockFrame -> pure target
 
 executeExpressionBlockM :: EvaluatedExpressionBlock -> EvalM InterpretedValue
 executeExpressionBlockM evaluatedBlock = do
-  identity <- askIdentity
   scope <- askScope
-  let replayId :& resultScopeId :& declsScopeId :& resultId :& _ = forkIdentities identity
-      resolved = resolveExpressionBlock replayId scope evaluatedBlock
-      liveBase = enterScope resultScopeId genericContinuationHandoff
-        (rebindScopeActivation scope (blockResultScope (blockOriginScopes resolved)))
-  completed <- installResolvedBlock AdmittedBlockFrame declsScopeId resolved liveBase
-  result <- inEvalContext resultId completed (evalExpression (blockOriginResult resolved))
+  replayId <- freshEvalIdentity
+  let resolved = resolveExpressionBlock replayId scope evaluatedBlock
+  liveBase <- enterScopeM (rebindScopeActivation scope (blockResultScope (blockOriginScopes resolved)))
+  completed <- installResolvedBlock AdmittedBlockFrame resolved liveBase
+  result <- withEvalScope completed (evalExpression (blockOriginResult resolved))
   pure (handoffScopeValue completed result)

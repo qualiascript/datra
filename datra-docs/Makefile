@@ -39,3 +39,10 @@ preprint_full: $(REPO_ROOT)/preprint_full.pdf
 $(REPO_ROOT)/preprint_full.pdf: preprint_full.tex datra_code.lean tools/tectonic.py
 	$(TECTONIC) --keep-logs --synctex preprint_full.tex
 	cp preprint_full.pdf $@
+
+.PHONY: paper
+paper: $(REPO_ROOT)/datra.pdf
+
+$(REPO_ROOT)/datra.pdf: datra.tex $(wildcard paper/*.tex) tools/tectonic.py
+	$(TECTONIC) --keep-logs --synctex datra.tex
+	cp datra.pdf $@

@@ -70,10 +70,10 @@ import DatraTypes.Strings.Internal.Lang
   )
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
-  , fromCharString
+  , nonEmptyStringToText
   )
 import Evaluation.Error (InterpretingError (..), NameOverlap (..))
-import Evaluation.Specification.Decision (Decision (..), decisionNotRefuted)
+import Evaluation.Specification.Decision (decisionNotRefuted, decisionRefuted)
 import Evaluation.Value
 import Numeric.Natural (Natural)
 import OrdinalEnumeration (enumerationRank, ordinalAtEnumerationRank, ordinalEnumeration)
@@ -90,14 +90,13 @@ mapLazyMember f (LazyMember demand) = LazyMember (demand >>= f)
 emptyNamedNamespace :: NamedNamespace
 emptyNamedNamespace = NamedNamespace langEmpty (const (Right Nothing))
 
-keyInDomain :: StringLang -> String -> Bool
-keyInDomain domain key = case fromCharString key of
-  Right (Just candidate) -> decisionNotRefuted (langMember domain (Just candidate))
-  _ -> False
+keyInDomain :: StringLang -> NonEmptyDatraString -> Bool
+keyInDomain domain candidate =
+  decisionNotRefuted (langMember domain (Just candidate))
 
 singletonNamedNamespace
   :: StringLang
-  -> (String -> Either InterpretingError NamedMember)
+  -> (NonEmptyDatraString -> Either InterpretingError NamedMember)
   -> NamedNamespace
 singletonNamedNamespace domain select = NamedNamespace domain $ \key ->
   if keyInDomain domain key
@@ -106,13 +105,13 @@ singletonNamedNamespace domain select = NamedNamespace domain $ \key ->
 
 namedNamespaceFromSelector
   :: StringLang
-  -> (String -> Either InterpretingError (Maybe LazyMember))
+  -> (NonEmptyDatraString -> Either InterpretingError (Maybe LazyMember))
   -> NamedNamespace
 namedNamespaceFromSelector = NamedNamespace
 
 selectNamedNamespaceMember
   :: NamedNamespace
-  -> String
+  -> NonEmptyDatraString
   -> Either InterpretingError (Maybe LazyMember)
 selectNamedNamespaceMember = namedNamespaceSelectMember
 
@@ -121,17 +120,15 @@ namedNamespaceIsEmpty = langIsEmpty . namedNamespaceKeyDomain
 
 langFiniteKeysOverlapping
   :: StringLang
-  -> StringLang
+  -> NonEmptyStringLang
   -> Either InterpretingError [NonEmptyDatraString]
-langFiniteKeysOverlapping domain queryLang =
-  case langOverlapWitness domain queryLang of
-    DecisionRefuted -> Right []
-    _ -> case langFiniteEnumeration domain of
-      Just (_, keys) -> Right (catMaybes keys)
-      Nothing -> Left AmbiguousStringTemplate
+langFiniteKeysOverlapping domain queryLang
+  | decisionRefuted (langOverlapWitness domain (nonEmptyLangToLang queryLang)) = Right []
+  | Just (_, keys) <- langFiniteEnumeration domain = Right (catMaybes keys)
+  | otherwise = Left AmbiguousStringTemplate
 
 namedNamespaceMatchingKeys
-  :: StringLang
+  :: NonEmptyStringLang
   -> NamedNamespace
   -> Either InterpretingError [NonEmptyDatraString]
 namedNamespaceMatchingKeys queryLang ns =
@@ -162,7 +159,7 @@ filterMapNamedNamespace f ns = NamedNamespace (namedNamespaceKeyDomain ns) $ \ke
       Right (Just member) -> Right (Just (LazyMember (Right member)))
 
 combineNamedNamespaces
-  :: (String -> LazyMember -> LazyMember -> Either InterpretingError LazyMember)
+  :: (NonEmptyDatraString -> LazyMember -> LazyMember -> Either InterpretingError LazyMember)
   -> NamedNamespace
   -> NamedNamespace
   -> NamedNamespace
@@ -181,7 +178,7 @@ combineNamedNamespaces mergeCollision left right = NamedNamespace domain select
 
 appendNamedNamespaces :: NamedNamespace -> NamedNamespace -> NamedNamespace
 appendNamedNamespaces = combineNamedNamespaces $ \key _ _ ->
-  Left (OverlappingNames (NameOverlap (Just key) Nothing))
+  Left (OverlappingNames (NameOverlap (Just (nonEmptyStringToText key)) Nothing))
 
 unionNamedNamespaces
   :: ([InterpretedValue] -> Either InterpretingError InterpretedValue)
@@ -192,7 +189,7 @@ unionNamedNamespaces combine = combineNamedNamespaces $ \key lMember rMember ->
   Right $ LazyMember $ do
     lv <- demandNamedMember lMember
     rv <- demandNamedMember rMember
-    NamedMember key <$> combine [namedMemberValue lv, namedMemberValue rv]
+    NamedMember (nonEmptyStringToText key) <$> combine [namedMemberValue lv, namedMemberValue rv]
 
 ordinalProjection
   :: Ordinal
@@ -306,9 +303,10 @@ indexedDeclarationFamily names lookupAt =
         else case [slot | (slot, (_, lang)) <- indexed, keyInDomain (nonEmptyLangToLang lang) key] of
           [] -> Right Nothing
           [slot] -> Right $ Just $ LazyMember $ do
-            val <- lookupAt (slotOffset slot) >>= maybe (Left (UnknownIdentifier key)) Right
-            Right (NamedMember key val)
-          _ -> Left (OverlappingNames (NameOverlap (Just key) Nothing))
+            let label = nonEmptyStringToText key
+            val <- lookupAt (slotOffset slot) >>= maybe (Left (UnknownIdentifier label)) Right
+            Right (NamedMember label val)
+          _ -> Left (OverlappingNames (NameOverlap (Just (nonEmptyStringToText key)) Nothing))
 
 -- | Shared family transformation helper parameterized by the namespace and
 -- ordinal-projection mappers.
@@ -421,7 +419,8 @@ specifyDependentDeclarationFamily specify sourceValue target member =
               Right $ Just $ LazyMember $ do
                 s <- demandNamedMember sMember
                 t <- demandNamedMember tMember
-                NamedMember key <$> specify (namedMemberValue s) (specificationTargetType (namedMemberValue t))
+                NamedMember (nonEmptyStringToText key)
+                  <$> specify (namedMemberValue s) (specificationTargetType (namedMemberValue t))
             (Just sMember, Nothing) -> Right (Just sMember)
             (Nothing, Just _) -> selectPositional key
             (Nothing, Nothing) -> Right Nothing
@@ -430,15 +429,16 @@ specifyDependentDeclarationFamily specify sourceValue target member =
       case naturalAtOrdinal (interpretedMapFinalOrderType targetMap) of
         Nothing -> Right Nothing
         Just count -> do
+          let label = nonEmptyStringToText key
           matches <- concat <$> traverse (matchSlot key) (naturalsBelow count)
           case matches of
             [] -> Right Nothing
             [(index, tMember)] -> Right $ Just $ LazyMember $ do
               sField <- interpretedMapValueAtChecked sourceMap (finiteOrdinal index)
-                >>= maybe (Left (UnknownIdentifier key)) Right
+                >>= maybe (Left (UnknownIdentifier label)) Right
               tVal <- demandNamedMember tMember
-              NamedMember key <$> specify sField (specificationTargetType (namedMemberValue tVal))
-            _ -> Left (OverlappingNames (NameOverlap (Just key) Nothing))
+              NamedMember label <$> specify sField (specificationTargetType (namedMemberValue tVal))
+            _ -> Left (OverlappingNames (NameOverlap (Just label) Nothing))
 
     matchSlot key index = do
       mField <- interpretedMapValueAtChecked targetMap (finiteOrdinal index)

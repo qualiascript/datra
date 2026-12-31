@@ -27,7 +27,7 @@ import DatraLanguage.AST.Surface
   )
 import DatraLanguage.DependentDeclaration (dependentDeclarationCandidate)
 import Evaluation.Identifier (identifierUnderlyingValue)
-import Evaluation.Optional (optionalUnderlying)
+import Evaluation.Optional (maybeUnderlying)
 import Evaluation.Value
   ( InterpretedValue
   , PrimitiveType (SyntaxPrimitive)
@@ -51,7 +51,7 @@ prepareSyntaxCapture
 prepareSyntaxCapture target captured
   | isTerminatedSequence captured
   , not (isBlockCaptureTarget target) = SyntaxCaptureNotApplicable
-  | otherwise = case optionalUnderlying normalized of
+  | otherwise = case maybeUnderlying normalized of
       Just present -> case prepareSyntaxCapture present captured of
         SyntaxCaptureRejected | AtlasMap [] <- captured -> SyntaxCaptureAccepted captured
         result -> result
@@ -75,7 +75,7 @@ prepareSyntaxCapture target captured
 isSyntaxCaptureTarget :: InterpretedValue -> Bool
 isSyntaxCaptureTarget target =
   let normalized = syntaxCategoryTarget target
-  in case optionalUnderlying normalized of
+  in case maybeUnderlying normalized of
       Just present -> isSyntaxCaptureTarget present
       Nothing -> case valueFederationForm normalized of
         DeclarationExpressionTypeForm -> True
@@ -140,7 +140,7 @@ isBlockCaptureTarget target =
 
 unwrapSyntaxCaptureTarget :: InterpretedValue -> InterpretedValue
 unwrapSyntaxCaptureTarget target =
-  case optionalUnderlying normalized of
+  case maybeUnderlying normalized of
     Just inner -> unwrapSyntaxCaptureTarget inner
     Nothing -> normalized
   where

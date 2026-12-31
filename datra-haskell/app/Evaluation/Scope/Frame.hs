@@ -20,8 +20,7 @@ import DatraLanguage.AST
   ( Expression
   )
 import DatraTypes
-  ( DeclarationCanonicalEvidence
-  , DeclarationNameEvidence (declarationCanonicalEvidence)
+  ( DeclarationNameEvidence
   , EvaluationIdentity
   , InterpretingError
   )
@@ -40,14 +39,13 @@ import Evaluation.Scope.Internal
   , ScopedDependentDeclaration (..)
   )
 import Evaluation.Scope
-  ( enterScope
+  ( enterScopeAt
   , pushEmptyLocalLayer
   , pushLocalDeclarationGroup
   , replaceLocalOccurrences
   , reserveDeclarationOccurrences
   , scopeLocalDeclarationMembers
   )
-import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
 
 -- | An admitted block entry publication, retaining its occurrence and opaque
 -- 'BlockEntry' across scheduler retries and block-capture evaluation.
@@ -124,28 +122,23 @@ installFrameLayer :: Scope -> [ScopedDependentDeclaration] -> Scope
 installFrameLayer base = flip pushLocalDeclarationGroup base . UncheckedDeclarations
 
 -- | Admit a frame of @(isForwardVisible, binding)@ entries: proves name
--- disjointness on provisional scopes, then builds lazy per-branch name and
--- canonical evidence over the finalized 'AdmittedDeclarations' scopes.
+-- disjointness on provisional scopes, then builds lazy per-declaration
+-- evidence (name branches, canonical proof, and implementation memo) over the
+-- finalized 'AdmittedDeclarations' scopes.
 admitDeclarationFrame
   :: (DeclarationGroup -> Scope -> Scope)
   -> ([ScopedDependentDeclaration] -> Either InterpretingError ())
   -> (ScopedDependentDeclaration -> DeclarationNameEvidence)
-  -> (ScopedDependentDeclaration -> DeclarationNameEvidence -> Maybe (Either InterpretingError DeclarationCanonicalEvidence))
   -> Scope
   -> [(Bool, DependentDeclarationBinding)]
   -> Either InterpretingError (DeclarationGroup, Scope)
-admitDeclarationFrame contextualize prove buildEvidence attachCanonical enclosing entries = do
+admitDeclarationFrame contextualize prove finalizeEvidence enclosing entries = do
   prove provisional
   let completed = zipWith complete (frameVisibilitySlices isForward allocatedEntries completed) provisional
       complete visible scoped =
         let finalizedScoped = scoped
               { scopedDeclarationCapturedScope = install (AdmittedDeclarations visible) }
-            rawEvidence = buildEvidence finalizedScoped
-            finalizedEvidence = rawEvidence
-              { declarationCanonicalEvidence =
-                  attachCanonical finalizedScoped finalizedEvidence
-              }
-        in (finalizedScoped, finalizedEvidence)
+        in (finalizedScoped, finalizeEvidence finalizedScoped)
       finalGroup = AdmittedDeclarations completed
   pure (finalGroup, install finalGroup)
   where
@@ -159,7 +152,7 @@ admitDeclarationFrame contextualize prove buildEvidence attachCanonical enclosin
 
 enterDependentDeclarationScope :: EvaluationIdentity -> Scope -> Scope
 enterDependentDeclarationScope identity =
-  pushEmptyLocalLayer . enterScope identity genericContinuationHandoff
+  pushEmptyLocalLayer . enterScopeAt identity
 
 -- | Install source declarations in a fresh frame with block-wide @let@
 -- visibility without admission or contextual @this@, returning both the
@@ -172,7 +165,7 @@ installUncheckedDeclarationGroup
 installUncheckedDeclarationGroup identity enclosing entries =
   (group, pushLocalDeclarationGroup group allocated)
   where
-    entered = enterScope identity genericContinuationHandoff enclosing
+    entered = enterScopeAt identity enclosing
     (allocated, allocatedEntries) = reserveDeclarationOccurrences entries entered
     publications = map (uncurry DeclarationPublication) allocatedEntries
     group = UncheckedDeclarations (map snd (tieFrameDeclarations allocated publications))

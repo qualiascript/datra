@@ -395,4 +395,3 @@ atlasSequence members useSequence =
       build sequencePagination =
         withAtlasPresentation (sequencePresentation members sequencePagination) useSequence
   in Pagination.pagination pages build
-

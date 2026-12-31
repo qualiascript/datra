@@ -30,8 +30,7 @@ decideDeclarationExpressionSubfederation source target =
 
 declarationModifierFunctionBody :: DeclarationModifier -> InterpretedValue
 declarationModifierFunctionBody modifier =
-  withFunctionInverse inverseProof
-    (makePrimitiveFunctionBody (DeclarationModifierBody modifier) applyModifier)
+  makePrimitiveFunctionBody (DeclarationModifierBody modifier) (Just inverseProof) applyModifier
   where
     applyModifier argument = case interpretedDeclarationExpression argument of
       Just declaration -> Right

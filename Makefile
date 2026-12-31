@@ -38,3 +38,12 @@ verify-proof-guards verify-proof-guards-plan:
 
 preprint-full:
 	$(MAKE) -C datra-docs preprint_full
+
+.PHONY: paper
+paper:
+	$(MAKE) -C datra-docs paper
+
+.PHONY: paper-lean
+paper-lean:
+	python3 scripts/paper_lean.py
+	$(LAKE) env lean datra-docs/DatraPaper.lean

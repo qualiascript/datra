@@ -370,11 +370,11 @@ identifierCandidates
   -> [EvaluatedDependentDeclarationValue]
 identifierCandidates value
   | Just dependent <- dependentSumView value =
-      identifierCandidates
-        (maybe
-          (evaluatedDependentSumStaticTarget dependent)
-          id
-          (evaluatedDependentSumReservationTarget dependent))
+      identifierCandidates $ case dependent of
+        CollectionSumView collection -> collectionStaticTarget collection
+        ExistentialSumView existential ->
+          maybe (existentialStaticTarget existential) id
+            (existentialReservationTarget existential)
   | otherwise = case valueView value of
       SpecifiedValue spec _ ->
         identifierCandidates (valueSpecificationTarget spec)

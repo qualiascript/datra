@@ -2,8 +2,8 @@
 -- declaration-evaluation authorities ('Evaluation.Scope*',
 -- 'Evaluation.Declaration*', and 'Evaluation.Inverse').
 module Evaluation.Scope.Internal
-  ( Scope (..)
-  , ScopeHandoff (..)
+  ( DynamicScopeLabel (..)
+  , Scope (..)
   , DeclarationOccurrence (..)
   , DependentDeclarationBinding (..)
   , ScopedDependentDeclaration (..)
@@ -20,8 +20,8 @@ module Evaluation.Scope.Internal
   ) where
 
 import Evaluation.Value
-  ( Scope (..)
-  , ScopeHandoff (..)
+  ( DynamicScopeLabel (..)
+  , Scope (..)
   , ScopedDependentDeclarationBranch (..)
   , DeclarationOccurrence (..)
   , DependentDeclarationBinding (..)

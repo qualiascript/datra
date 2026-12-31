@@ -12,8 +12,7 @@ module DatraLanguage.Diagnostics.Application
 
 import DatraLanguage.AST (DeclarationModifier, Expression)
 import DatraLanguage.Diagnostics (DatraError)
-import Evaluation.Error (InterpretingError)
-import Evaluation.Value (ValuePresentation)
+import Evaluation.Error (InterpretingError, PresentationOutcome, ValuePresentation)
 
 data ParseFailure
   = DatraSourceParseFailure String
@@ -45,9 +44,9 @@ data CandidateRejectionReport = CandidateRejectionReport
   { rejectedCandidateBranch :: Int
   , rejectedCandidateCapture :: Int
   , rejectedCandidateSource :: Expression
-  , rejectedCandidateExpected :: Maybe (Either InterpretingError String)
-  , rejectedCandidateActual :: Maybe (Either InterpretingError String)
-  , rejectedCandidateInputs :: [(Int, Either InterpretingError String)]
+  , rejectedCandidateExpected :: Maybe PresentationOutcome
+  , rejectedCandidateActual :: Maybe PresentationOutcome
+  , rejectedCandidateInputs :: [(Int, PresentationOutcome)]
   , rejectedCandidateReason :: CandidateRejectionReason
   , rejectedCandidateCauses :: [InterpretingError]
   }

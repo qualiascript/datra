@@ -30,6 +30,10 @@ module Datra.TestSupport
   , hostBinding
   , hostScope
   , evaluatedDependentDeclaration
+  , sourceDeclarationBinding
+  , testBlockEntry
+  , blockEntryHead
+  , blockEntryImpl
   , testNamedAccessValue
   , testAnyExpr
   , testTrueExpr
@@ -42,13 +46,14 @@ module Datra.TestSupport
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import DatraHost (datraDeclaration, datraHostScope, doHead)
 import DatraLanguage.AST
-  ( DeclarationBranchProvider (CallerProvider)
+  ( BranchCapture (..)
+  , DeclarationBranchProvider (CallerProvider)
   , DeclarationBranchReference (..)
   , DependentDeclaration
   , Expression (..)
   , SimpleIdentifierString (SimpleIdentifierString)
   , StringTemplateInterpolation (..)
-  , declareType
+  , declareValue
   , literalIdentifierExpression
   , staticStringTemplate
   , stringTemplateExpression
@@ -77,6 +82,7 @@ import DatraTypes
   , selectNamedNamespaceMember
   )
 import DatraLanguage.AST.Surface (openSyntaxGroup)
+import DatraLanguage.DependentDeclaration (BlockAdmission (..), BlockEntry, admitBlockDeclaration, foldBlockEntry)
 import DatraLanguage.SlotIndex (zeroSlot)
 import DatraTypes.Module (PreparedModules)
 import DatraTypes.Scope (DependentDeclarationBinding, Scope)
@@ -86,7 +92,8 @@ import Evaluation.Expression
   )
 import Evaluation.Module (installPreparedModules)
 import Evaluation.Scope
-  ( evaluatedDeclarationBinding
+  ( blockEntryBinding
+  , evaluatedDeclarationBinding
   , extendDependentDeclarations
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
@@ -305,7 +312,7 @@ stdNaturalLiteral value =
           [TemplateInterpolation (ScopedExpression (ref "Datra") (ref "NaturalLiteral"))]))
       zeroSlot
       Nothing)
-    [asciiString (show value)]
+    [ExpressionBranchCapture (asciiString (show value))]
 
 templateLiteral :: String -> StringTemplateInterpolation Expression
 templateLiteral text =
@@ -336,7 +343,7 @@ hostDoExpression
 hostDoExpression declarations yielded =
   DeclarationBranchApplication
     (DeclarationBranchReference (either (error . show) id doHead) zeroSlot (Just (CallerProvider (ref "Datra"))))
-    [AtlasMap (map DeclarationExpression declarations), yielded]
+    [BlockBranchCapture (AtlasMap (map DeclarationExpression declarations)), ExpressionBranchCapture yielded]
 
 evaluatedDependentDeclaration
   :: String
@@ -347,6 +354,25 @@ evaluatedDependentDeclaration name value =
     (literalIdentifierExpression (ident name))
     value
 
+testBlockEntry
+  :: DependentDeclaration Expression
+  -> BlockEntry Expression
+testBlockEntry decl = case admitBlockDeclaration decl of
+  AdmittedBlockEntry entry -> entry
+  InvalidBlockEntryModifiers {} -> error ("Datra.TestSupport.testBlockEntry: invalid modifiers in " <> show decl)
+  RejectedBlockEntry -> error ("Datra.TestSupport.testBlockEntry: rejected block declaration " <> show decl)
+
+blockEntryHead :: BlockEntry Expression -> Expression
+blockEntryHead = foldBlockEntry (\headExpr _ _ -> headExpr)
+
+blockEntryImpl :: BlockEntry Expression -> Expression
+blockEntryImpl = foldBlockEntry (\_ _ impl -> impl)
+
+sourceDeclarationBinding
+  :: DependentDeclaration Expression
+  -> DependentDeclarationBinding
+sourceDeclarationBinding = blockEntryBinding . testBlockEntry
+
 testNamedAccessValue
   :: InterpretedValue
   -> String
@@ -354,11 +380,13 @@ testNamedAccessValue
 testNamedAccessValue value name =
   case interpretedDependentDeclarationFamily value of
     Nothing -> Left (UnknownIdentifier name)
-    Just family -> do
-      matched <- selectNamedNamespaceMember (dependentDeclarationFamilyNamespace family) name
-      case matched of
-        Nothing -> Left (UnknownIdentifier name)
-        Just lazy -> namedMemberValue <$> demandNamedMember lazy
+    Just family -> case Strings.nonEmptyFromText name of
+      Nothing -> Left (UnknownIdentifier name)
+      Just candidate -> do
+        matched <- selectNamedNamespaceMember (dependentDeclarationFamilyNamespace family) candidate
+        case matched of
+          Nothing -> Left (UnknownIdentifier name)
+          Just lazy -> namedMemberValue <$> demandNamedMember lazy
 
 testAnyExpr :: Expression
 testAnyExpr = ScopedExpression (ref "Datra") (ref "Any")
@@ -374,7 +402,7 @@ testBoolExpr = EitherType testFalseExpr testTrueExpr
 
 testNothingExpr :: Expression
 testNothingExpr = DeclarationExpression
-  (declareType (IdentifierExpression (OptionalType (asciiString "Nothing"))) (AtlasMap []))
+  (declareValue (OptionalType (literalIdentifierExpression (ident "Nothing"))) (AtlasMap []))
 
 testConditional :: Expression -> Expression -> Expression -> Expression
 testConditional condition thenBranch elseBranch =

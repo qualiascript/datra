@@ -27,11 +27,13 @@ import Datra.TestSupport
   , parseSourceIn
   , renderInterpretedValue
   , runProgramIn
+  , sourceDeclarationBinding
   , templateLiteral
   , testAnyExpr
   , testBoolExpr
   , testConditional
   , testFalseExpr
+  , testNameLang
   , testNamedAccessValue
   , testStaticHeadName
   , testStringTemplate
@@ -39,20 +41,23 @@ import Datra.TestSupport
   )
 import DatraHost (datraDeclaration)
 import DatraLanguage.AST
-  ( DeclarationBranchReference (..)
+  ( BranchCapture (..)
+  , DeclarationBranchReference (..)
   , DeclarationModifier (DeclarationRule)
-  , DependentDeclaration (..)
   , Expression (..)
-  , IdentifierExpression (..)
-  , SimpleIdentifierString (SimpleIdentifierString)
+  , SimpleIdentifierString (simpleIdentifierNonEmpty)
   , StringTemplateInterpolation (..)
-  , constructDependentArgument
+  , addDeclarationModifier
+  , addDeclarationModifiers
+  , declareType
+  , declareValue
   , literalIdentifierExpression
   , pattern FunctionType
   )
 import DatraLanguage.ContextualDeclaration
-import DatraLanguage.AST.Syntax
+import Datra.TestSyntax
   ( asciiString
+  , ident
   , natural
   , (...)
   , (<:>)
@@ -64,7 +69,7 @@ import DatraLanguage.AST.Syntax
   , (<@>)
   , (~>)
   )
-import DatraLanguage.AST.Syntax qualified as AST
+import Datra.TestSyntax qualified as AST
 import DatraLanguage.SlotIndex (nextSlot, slotOffset, zeroSlot)
 import DatraTypes
   ( AtlasMapFederationOperation (..)
@@ -90,11 +95,9 @@ import DatraTypes.Module
   ( PreparedModules
   )
 import DatraTypes.Scope
-  ( DependentDeclarationBinding (..)
-  , DependentDeclarationImplementation (..)
+  ( DependentDeclarationBinding
   , Scope
   , declarationGroupMembers
-  , scopedDeclarationBinding
   )
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
@@ -102,10 +105,10 @@ import Evaluation.Expression
   , evaluateExpressionInScope
   )
 import Evaluation.Scope
-  ( evaluatedDependentDeclarationBinding
-  , extendDependentDeclarations
+  ( extendDependentDeclarations
   , scopedDeclarationGroupForValue
-  , sourceDependentDeclarationBinding
+  , scopedDependentDeclarationEvaluatedImplementation
+  , scopedDependentDeclarationHead
   )
 import Evaluation.Scope.Presentation (canonicalValueTextInScope)
 import DatraOrdinal
@@ -257,7 +260,7 @@ assert :: String -> Bool -> IO ()
 assert = assertBool
 
 identifierReference :: String -> Expression
-identifierReference = IdentifierReference . SimpleIdentifierString
+identifierReference = IdentifierReference . ident
 
 testNaturalType :: Expression
 testNaturalType = identifierReference "Nat"
@@ -279,17 +282,17 @@ testConditionalWithoutElse condition thenBranch =
 pageCountNat :: Types.InterpretedMap -> Natural
 pageCountNat = slotOffset . interpretedMapPageCount
 
-canonicalString :: String -> Types.CanonicalResult
+canonicalString :: String -> Types.ValueSemantics
 canonicalString raw =
-  Types.CanonicalNonEmptyString (maybe (error ("empty string: " <> raw)) id (Strings.nonEmptyFromText raw))
+  Types.NonEmptyStringSemantics (maybe (error ("empty string: " <> raw)) id (Strings.nonEmptyFromText raw))
 
-canonicalIdentifier :: String -> Types.CanonicalResult
+canonicalIdentifier :: String -> Types.ValueSemantics
 canonicalIdentifier raw =
-  Types.CanonicalIdentifierExpression (maybe (error ("empty identifier: " <> raw)) id (Strings.nonEmptyFromText raw))
+  Types.IdentifierExpressionSemantics (maybe (error ("empty identifier: " <> raw)) id (Strings.nonEmptyFromText raw))
 
 hasBoolean :: Bool -> InterpretedValue -> Bool
 hasBoolean expected value =
-  Types.interpretedSemanticResult value == Types.interpretedSemanticResult (Types.booleanValue expected)
+  Types.interpretedSemantics value == Types.interpretedSemantics (Types.booleanValue expected)
 
 matchesRangeExpression :: Expression -> InterpretedValue -> Bool
 matchesRangeExpression expectedExpr actual =
@@ -299,12 +302,11 @@ matchesRangeExpression expectedExpr actual =
 
 matchesRangeSpecification :: Expression -> Expression -> InterpretedValue -> Bool
 matchesRangeSpecification expectedSourceExpr expectedTargetExpr actual =
-  case (evaluateWithTestRanges expectedSourceExpr, evaluateWithTestRanges expectedTargetExpr, Types.interpretedSpecificationValues actual) of
-    (Right expectedSource, Right expectedTarget, Just (actualSource, actualTarget)) ->
+  case evaluateWithTestRanges (expectedSourceExpr ~> expectedTargetExpr) of
+    Right expected ->
       interpretedValueKind actual == SpecificationValueKind
-        && Types.valuesProveEqual actualSource expectedSource
-        && Types.valuesProveEqual actualTarget expectedTarget
-    _ -> False
+        && Types.valuesProveEqual actual expected
+    Left _ -> False
 
 hostOperator :: String -> [Expression] -> Expression
 hostOperator body arguments =
@@ -339,7 +341,7 @@ sourceIntType :: String
 sourceIntType = "Int"
 
 assignArg :: String -> Expression -> Expression
-assignArg name value = AST.assignment name value value
+assignArg = AST.declarationValue
 
 maybeType :: Expression -> Expression
 maybeType target = AST.eitherType
@@ -536,8 +538,8 @@ testEvalScope =
         hostScope
   in either (error . show) id $
       evaluateDeclarationScope Types.rootEvaluationIdentity base
-        [ DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "true")) [] testTrueExpr
-        , DependentDeclaration (literalIdentifierExpression (SimpleIdentifierString "false")) [] testFalseExpr
+        [ declareValue (literalIdentifierExpression (ident "true")) testTrueExpr
+        , declareValue (literalIdentifierExpression (ident "false")) testFalseExpr
         ]
 
 expectValue :: String -> Expression -> (InterpretedValue -> IO ()) -> IO ()
@@ -811,12 +813,12 @@ testIntegers = do
       "signed arithmetic coerces the first transfinite formulation to Infinity"
       ((AST.+) (AST.minus (natural 1)) (...)) $ \value ->
     assert "finite addition preserves positive Infinity"
-      (Types.interpretedSemanticResult value == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
   expectValue
       "unary plus coerces the first transfinite formulation to Infinity"
       (AST.plus (...)) $ \value ->
     assert "unary plus preserves positive Infinity"
-      (Types.interpretedSemanticResult value == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
   assert "negative exponents remain unsupported"
     (case evaluateClosedExpression
         ((AST.^) (natural 2) (AST.minus (natural 1))) of
@@ -828,11 +830,11 @@ testClosedInfiniteValuedRange = do
   let positiveInfinity = Types.makeIntegerLimit Types.PositiveInfinity
       negativeInfinity = Types.makeIntegerLimit Types.NegativeInfinity
   assert "positive infinity has typed integer-limit semantics"
-    (Types.interpretedSemanticResult positiveInfinity
-      == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+    (Types.interpretedSemantics positiveInfinity
+      == Types.IntegerLimitSemantics Types.PositiveInfinity)
   assert "negative infinity has typed integer-limit semantics"
-    (Types.interpretedSemanticResult negativeInfinity
-      == Types.CanonicalIntegerLimit Types.NegativeInfinity)
+    (Types.interpretedSemantics negativeInfinity
+      == Types.IntegerLimitSemantics Types.NegativeInfinity)
   assert "negative infinity is a single-page integer limit"
     (pageCountNat (interpretedMap negativeInfinity) == 1)
   case do
@@ -855,8 +857,8 @@ testClosedInfiniteValuedRange = do
         Right endpoint ->
           assertEqual
             "the ellipsis position selects positive infinity"
-            (Types.CanonicalIntegerLimit Types.PositiveInfinity)
-            (Types.interpretedSemanticResult endpoint)
+            (Types.IntegerLimitSemantics Types.PositiveInfinity)
+            (Types.interpretedSemantics endpoint)
 
 testLiteralsAndArithmetic :: IO ()
 testLiteralsAndArithmetic = do
@@ -917,13 +919,13 @@ testLiteralsAndArithmetic = do
       (hasBoolean True value)
   expectValue "transfinite addition" ((AST.+) (...) (natural 0)) $ \value ->
     assert "the first transfinite formulation coerces to Infinity for addition"
-      (Types.interpretedSemanticResult value == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
   expectValue "transfinite multiplication" ((AST.*) (...) (...)) $ \value ->
     assert "the first transfinite formulation coerces to Infinity for multiplication"
-      (Types.interpretedSemanticResult value == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
   expectValue "transfinite exponentiation" ((AST.^) (...) (natural 2)) $ \value ->
     assert "the first transfinite formulation coerces to Infinity for exponentiation"
-      (Types.interpretedSemanticResult value == Types.CanonicalIntegerLimit Types.PositiveInfinity)
+      (Types.interpretedSemantics value == Types.IntegerLimitSemantics Types.PositiveInfinity)
 
 testArgumentativeMaps :: (?stdScope :: StandardLibraryScope) => IO ()
 testArgumentativeMaps = do
@@ -1142,8 +1144,8 @@ testDo = do
       (Types.requireNonSingletonTypeAnnotation value == Left Types.SingletonTypeAnnotation)
   mapM_ (\(source, expected) -> expectSourceValue source source $ \value ->
     assert (source <> ": " <> renderInterpretedValue value)
-      (Types.interpretedCanonicalResult value
-        == Types.interpretedCanonicalResult (Types.booleanValue expected)))
+      (Types.interpretedSemantics value
+        == Types.interpretedSemantics (Types.booleanValue expected)))
     [ ("(do yield 11) of (do yield 11)", True)
     , ("11 of (do yield 11)", True)
     , ("(do yield 11) of 11", True)
@@ -1183,7 +1185,7 @@ testDo = do
     ]
   mapM_ (\source -> expectSourceValue source source $ \value ->
     assert (source <> ": " <> renderInterpretedValue value)
-      (Types.interpretedCanonicalResult value == Types.interpretedCanonicalResult (Types.booleanValue True)))
+      (Types.interpretedSemantics value == Types.interpretedSemantics (Types.booleanValue True)))
     [ "(do a := 6 yield a) of Nat"
     , "((do a := 6 yield a) ~> Int) = (6 ~> Int)"
     , "(Int <~ (do a := 6 yield a)) = (6 ~> Int)"
@@ -1788,9 +1790,10 @@ testStringTemplates = do
       _ -> False)
   case Types.naturalTypeValue of
     Right naturals -> do
-      sameStr <- either (fail . show) pure (Strings.stringValue "same")
       let dependentArgument =
-            Types.dependentArgumentTemplateTypeValue Nothing sameStr (const (Right sameStr)) naturals
+            Types.makeDependentDeclarationValue
+              (Types.constantHeadRule (Types.requiredNamedSlotBinding (Types.makeBinderName (testNameLang "same"))))
+              (Types.constantBodyRule naturals)
       assert "dependent argument type carries an injective presentation proof"
         (case canonicalValueTextInScope hostScope dependentArgument of
           Right _ -> True
@@ -1842,29 +1845,26 @@ testComputedIdentifierRequiresString = do
   value <- either (fail . show) pure (Strings.stringValue "A")
   assertEqual "a computed string is a valid identifier name"
     (Right (canonicalIdentifier "A"))
-    (Types.interpretedSemanticResult <$> evaluateClosedWithDeclarations
+    (Types.interpretedSemantics <$> evaluateClosedWithDeclarations
       [evaluatedDependentDeclaration "name" value]
-      (IdentifierExpression (IdentifierReference (SimpleIdentifierString "name"))))
+      (IdentifierExpression (IdentifierReference (ident "name"))))
 
 testCallableBranchSyntax :: IO ()
 testCallableBranchSyntax = do
   let captureSchema = Types.syntaxCategoryTypeValue Types.ExpressionAST
       fixture prefix argument =
-        let headExpression = IdentifierExpressionBody (testStringTemplate
+        let headExpression = IdentifierExpression (testStringTemplate
               [templateLiteral prefix, TemplateInterpolation
                 (identifierReference "capture_schema")])
-            declaration = sourceDependentDeclarationBinding DependentDeclaration
-              { dependentDeclarationHead = headExpression
-              , dependentDeclarationModifierApplications = [DeclarationRule]
-              , dependentDeclarationImplementation = FunctionType
-                  (natural argument) testAnyExpr
-              }
+            declaration = sourceDeclarationBinding
+              (addDeclarationModifier DeclarationRule
+                (declareValue headExpression (FunctionType (natural argument) testAnyExpr)))
             branch = DeclarationBranchReference headExpression zeroSlot Nothing
         in ([evaluatedDependentDeclaration "capture_schema" captureSchema, declaration], branch)
       callable select prefix argument =
         let (bindings, branch) = fixture prefix argument
         in evaluateClosedWithDeclarations bindings (select branch)
-      invoke branch = DeclarationBranchApplication branch [natural 7]
+      invoke branch = DeclarationBranchApplication branch [ExpressionBranchCapture (natural 7)]
       inspect value = Types.interpretedFunction value >>= Types.functionSyntax
   first <- either (fail . show) pure (callable invoke "form " 0)
   same <- either (fail . show) pure (callable invoke "form " 0)
@@ -1881,11 +1881,11 @@ testCallableBranchSyntax = do
     Just (Strings.ParameterizedTemplate _) -> pure ()
     _ -> assertFailure "the selected branch lost its parameterized function syntax"
   assertEqual "equivalent structural templates allow function subfederation"
-    (Right (Types.interpretedSemanticResult (Types.booleanValue True)))
-    (Types.interpretedSemanticResult <$> Types.subfederationValues first same)
+    (Right (Types.interpretedSemantics (Types.booleanValue True)))
+    (Types.interpretedSemantics <$> Types.subfederationValues first same)
   assertEqual "a different template refutes function subfederation"
-    (Right (Types.interpretedSemanticResult (Types.booleanValue False)))
-    (Types.interpretedSemanticResult <$> Types.subfederationValues first sharedDomain)
+    (Right (Types.interpretedSemantics (Types.booleanValue False)))
+    (Types.interpretedSemantics <$> Types.subfederationValues first sharedDomain)
   assertBool "overload alternatives require distinct ordinary domains"
     (case Types.eitherValue first sharedDomain of
       Left EitherAlternativesNotDistinct -> True
@@ -1908,20 +1908,19 @@ testDeclarationDescriptorIsNotAName :: IO ()
 testDeclarationDescriptorIsNotAName = do
   range0Up <- either (fail . show) pure (Types.valuedNaturalRangeUpwardsValue 0)
   let prefix = "item "
-      domainName = SimpleIdentifierString "CaptureDomain"
+      domainName = ident "CaptureDomain"
       domainReference = IdentifierReference domainName
       domainBase = extendDependentDeclarations
         [evaluatedDependentDeclaration "_range0Up" range0Up] hostScope
   domainScope <- either (fail . show) pure $
     evaluateDeclarationScope Types.rootEvaluationIdentity domainBase
-      [ DependentDeclaration (literalIdentifierExpression domainName) [] (identifierReference "_range0Up") ]
+      [ declareValue (literalIdentifierExpression domainName) (identifierReference "_range0Up") ]
   let domainDeclaration = evaluatedDependentDeclaration "CaptureDomain" range0Up
-      declaration = sourceDependentDeclarationBinding DependentDeclaration
-        { dependentDeclarationHead = IdentifierExpressionBody (testStringTemplate
-            [templateLiteral prefix, TemplateInterpolation domainReference])
-        , dependentDeclarationModifierApplications = [DeclarationRule]
-        , dependentDeclarationImplementation = identifierReference "missing_payload"
-        }
+      templateHead = IdentifierExpression (testStringTemplate
+        [templateLiteral prefix, TemplateInterpolation domainReference])
+      declaration = sourceDeclarationBinding
+        (addDeclarationModifier DeclarationRule
+          (declareValue templateHead (identifierReference "missing_payload")))
       bindings = [domainDeclaration, declaration]
   schema <- either (fail . show) pure
     (evaluateExpressionInScope domainScope domainReference)
@@ -1938,19 +1937,18 @@ testDeclarationDescriptorIsNotAName = do
   coalized <- either (fail . show) pure (Types.coalizeDependentDeclarationFamily view)
   assertEqual "the family enumeration matches the member count (1 + omega = omega)" (Just omega)
     (interpretedMapFinalOrderType . interpretedMap <$> coalized)
+  descriptorNonEmpty <- either (fail . show) pure (Strings.validateNonEmptyDatraString descriptor)
   assertEqual "the named view excludes the rendered descriptor" (Right False)
-    (maybe False (const True) <$> Types.selectNamedNamespaceMember (Types.dependentDeclarationFamilyNamespace view) descriptor)
-  let evaluated = declaration
-        { dependentDeclarationBindingImplementation =
-            EvaluatedDependentDeclarationImplementation
-              (Types.InterpretedDependentDeclarationValue (Types.naturalValue 7)) }
+    (maybe False (const True) <$> Types.selectNamedNamespaceMember (Types.dependentDeclarationFamilyNamespace view) descriptorNonEmpty)
+  let evaluated = sourceDeclarationBinding
+        (addDeclarationModifier DeclarationRule (declareValue templateHead (natural 7)))
   assertEqual "evaluated bindings also exclude the descriptor" (Left (UnknownIdentifier descriptor))
-    (Types.interpretedSemanticResult <$>
+    (Types.interpretedSemantics <$>
       evaluateClosedWithDeclarations [domainDeclaration, evaluated]
         (identifierReference descriptor))
   assertEqual "evaluated bindings resolve the concrete name"
-    (Right (Types.interpretedSemanticResult (Types.naturalValue 7)))
-    (Types.interpretedSemanticResult <$>
+    (Right (Types.interpretedSemantics (Types.naturalValue 7)))
+    (Types.interpretedSemantics <$>
       evaluateClosedWithDeclarations [domainDeclaration, evaluated]
         (identifierReference (prefix <> show (2 :: Integer))))
 
@@ -1964,8 +1962,8 @@ testPointwiseTemplateNameEvidence = do
       finite = template (literals "user" "item") ":" (literals "last" "first")
       text = "user:last"
       matched = asciiString text ~> finite
-      captureResult value = Types.interpretedSemanticResult
-        (maybe value id (Types.interpretedSpecificationSourceValue value))
+      captureResult value = Types.interpretedSemantics
+        (either (const value) id (Types.contextualSpecificationValue value))
       recover expression position = captureResult <$>
         evaluateClosedExpression (MapAccess expression (natural position))
   assertEqual "the finite image contains complete string members"
@@ -1985,7 +1983,7 @@ testPointwiseTemplateNameEvidence = do
       firstLookupKey = do
         row <- evaluateClosedWithDeclarations bindings (MapAccess (Lookup finite) (natural 0))
         key <- testNamedAccessValue row "key"
-        pure (Types.interpretedSemanticResult (maybe key id (Types.identifierUnderlyingValue key)))
+        pure (Types.interpretedSemantics (maybe key id (Types.identifierUnderlyingValue key)))
   assertEqual "textual lookup uses the same inverse and its source order"
     (Right (canonicalString text)) firstLookupKey
   case evaluateClosedExpression (template (literals "1" "12") "" (literals "3" "23")) of
@@ -2016,10 +2014,10 @@ testPointwiseNumericalTemplate = do
   let bound = vnru 5
       wrapped = testStringTemplate
         [templateLiteral "item:", TemplateInterpolation bound, templateLiteral "."]
-      captureValue value = Types.interpretedSemanticResult
-        (maybe value id (Types.interpretedSpecificationSourceValue value))
+      captureValue value = Types.interpretedSemantics
+        (either (const value) id (Types.contextualSpecificationValue value))
       source = asciiString "item:14."
-      expected = Types.interpretedSemanticResult (Types.naturalValue 14)
+      expected = Types.interpretedSemantics (Types.naturalValue 14)
   mapM_ (\matched -> assertEqual "specification recovers the original numerical witness"
       (Right expected) (captureValue <$> evaluateWithTestRanges (MapAccess matched (natural 1))))
     [source ~> wrapped]
@@ -2049,7 +2047,7 @@ testPointwiseNumericalTemplate = do
   assertEqual "the final decimal determines the cut even when the string contains delimiters"
     (Right (canonicalString "prefix:with:colons")) (recover 1)
   assertEqual "a reverse cut preserves the written order and the sign"
-    (Right (Types.interpretedSemanticResult (Types.integerValue (-14)))) (recover 2)
+    (Right (Types.interpretedSemantics (Types.integerValue (-14)))) (recover 2)
   let flags = testStringTemplate
         (replicate 2 (TemplateInterpolation
           (EitherType (asciiString "false") (asciiString "true"))))
@@ -2069,11 +2067,9 @@ testDeclarationNameImage = do
       resolve = resolveWith [] []
       resolveWith modifiers outer left right body key =
         evaluateClosedWithDeclarations
-          (testRangeBindings <> outer <> [sourceDependentDeclarationBinding DependentDeclaration
-            { dependentDeclarationHead = IdentifierExpressionBody (EitherType left right)
-            , dependentDeclarationModifierApplications = modifiers
-            , dependentDeclarationImplementation = body
-            }])
+          (testRangeBindings <> outer <> [sourceDeclarationBinding
+            (addDeclarationModifiers modifiers
+              (declareValue (IdentifierExpression (EitherType left right)) body))])
           (identifierReference key)
       finiteLeft = branch (vnr 0 3)
       finiteRight = branch (vnr 5 8)
@@ -2090,8 +2086,8 @@ testDeclarationNameImage = do
         Left failure -> assertFailure ("unexpected name decision: " <> show failure)
         Right _ -> assertFailure "the alternatives were admitted without disjointness"
   assertEqual "selection recovers a capture from the second alternative"
-    (Right (Types.interpretedSemanticResult (Types.naturalValue 6)))
-    (Types.interpretedSemanticResult <$>
+    (Right (Types.interpretedSemantics (Types.naturalValue 6)))
+    (Types.interpretedSemantics <$>
       resolve finiteLeft finiteRight (identifierReference "_member") (name 6))
   expectOverlap (Just (name 2))
     (resolve finiteLeft (branch (vnr 2 5)) missingBody (name 0))
@@ -2102,8 +2098,8 @@ testDeclarationNameImage = do
     (resolve (asciiString (name 12)) (openFrom 10) missingBody (name 12))
   expectOverlap (Just "item 10") (resolve (openFrom 0) (openFrom 10) missingBody (name 12))
   assertEqual "an incompatible skeleton leaves its schema undemanded"
-    (Right (Types.interpretedSemanticResult (Types.naturalValue 14)))
-    (Types.interpretedSemanticResult <$> resolveWith [DeclarationRule] []
+    (Right (Types.interpretedSemantics (Types.naturalValue 14)))
+    (Types.interpretedSemantics <$> resolveWith [DeclarationRule] []
       (testStringTemplate
         [templateLiteral "other ", TemplateInterpolation (identifierReference "missing_schema")])
       (asciiString "separate") (natural 14) "separate")
@@ -2119,7 +2115,7 @@ testDeclarationNameImage = do
         ]
   assertEqual "an open string uses the anchored suffix and retains its witness"
     (Right (canonicalString text))
-    (Types.interpretedSemanticResult <$>
+    (Types.interpretedSemantics <$>
       resolveWith [DeclarationRule] [evaluatedDependentDeclaration "TextDomain" textDomain]
         stringBranch (asciiString "fallback") (identifierReference "_member")
         (prefix <> text <> suffix))
@@ -2133,7 +2129,8 @@ testDeclarationWitnessOrder = do
         , TemplateInterpolation (AST.dependentArgumentType "second" second)
         ]
       declaration first second body =
-        DependentDeclaration (IdentifierExpressionBody (headFor first second)) [DeclarationRule] body
+        addDeclarationModifier DeclarationRule
+          (declareValue (IdentifierExpression (headFor first second)) body)
       positionalResult = Addition
         (Multiplication (natural 10) (identifierReference "_first"))
         (identifierReference "second")
@@ -2141,10 +2138,10 @@ testDeclarationWitnessOrder = do
       key = "pair 2 with 8"
       assertResult :: String -> Either InterpretingError InterpretedValue -> IO ()
       assertResult label result = assertEqual label
-        (Right (Types.interpretedSemanticResult (Types.naturalValue 28)))
-        (Types.interpretedSemanticResult <$> result)
+        (Right (Types.interpretedSemantics (Types.naturalValue 28)))
+        (Types.interpretedSemantics <$> result)
       evaluate decl = evaluateClosedWithDeclarations
-        (testRangeBindings <> [sourceDependentDeclarationBinding decl])
+        (testRangeBindings <> [sourceDeclarationBinding decl])
         (identifierReference key)
       makeFamily decl = either (fail . show) pure
         (evaluateClosedWithDeclarations (hostBinding : testRangeBindings)
@@ -2164,7 +2161,8 @@ testDeclarationWitnessOrder = do
   let alternativeHead = EitherType
         (headFor (vnr 2 3) (vnr 8 9))
         (headFor (vnr 5 6) (vnr 8 9))
-      alternativeDecl = DependentDeclaration (IdentifierExpressionBody alternativeHead) [DeclarationRule] positionalResult
+      alternativeDecl = addDeclarationModifier DeclarationRule
+        (declareValue (IdentifierExpression alternativeHead) positionalResult)
   combinedMap <- makeFamily alternativeDecl >>= coalizedFamily
   let firstOrder = interpretedMapFinalOrderType (interpretedMap ordinalMap)
   laterRow <- either (fail . show) pure
@@ -2182,7 +2180,8 @@ testDeclarationWitnessOrder = do
       transfiniteHead = EitherType
         (headForVal (vnru 2) (vnr 8 8))
         (headForVal (vnr 5 6) (vnr 9 9))
-      transfiniteDecl body = DependentDeclaration (IdentifierExpressionBody transfiniteHead) [DeclarationRule] body
+      transfiniteDecl body = addDeclarationModifier DeclarationRule
+        (declareValue (IdentifierExpression transfiniteHead) body)
   transfiniteMap <- makeFamily (transfiniteDecl positionalResult) >>= coalizedFamily
   laterInfinite <- either (fail . show) pure
     (Types.interpretedMapValueAtChecked (interpretedMap transfiniteMap) (finiteOrdinal 1))
@@ -2207,9 +2206,9 @@ testDeclarationWitnessOrder = do
         , templateLiteral " with "
         , TemplateInterpolation (EitherType (asciiString "none") (asciiString "eight"))
         ]
-      mixedBranch = DeclarationBranchReference (IdentifierExpressionBody mixedHead) zeroSlot Nothing
-      mixedDecl body = DependentDeclaration (IdentifierExpressionBody mixedHead) [] body
-      mixedBinding = sourceDependentDeclarationBinding (mixedDecl (identifierReference "it"))
+      mixedBranch = DeclarationBranchReference (IdentifierExpression mixedHead) zeroSlot Nothing
+      mixedDecl body = declareValue (IdentifierExpression mixedHead) body
+      mixedBinding = sourceDeclarationBinding (mixedDecl (identifierReference "it"))
       mixedKey = "mixed 2 with none"
       at label = either (fail . ((label <> ": ") <>) . show) pure
   mixedFamily <- makeFamily (mixedDecl (identifierReference "it"))
@@ -2225,9 +2224,9 @@ testDeclarationWitnessOrder = do
       (AtlasMap [assignArg "first" (natural 2), asciiString "none"])))
   mapM_ assertMixed [mixedLexical, mixedNamed, mixedMember, mixedApplied]
   let anyFn body = FunctionApplication (FunctionTypeExpression testAnyExpr testAnyExpr) (hostDoExpression [] body)
-      returningCallable = sourceDependentDeclarationBinding
-        (DependentDeclaration (IdentifierExpressionBody mixedHead) [DeclarationRule]
-          (anyFn (anyFn (identifierReference "first"))))
+      returningCallable = sourceDeclarationBinding
+        (addDeclarationModifier DeclarationRule
+          (declareValue (IdentifierExpression mixedHead) (anyFn (anyFn (identifierReference "first")))))
   callableResult <- at "call the mixed declaration's returned function"
     (evaluateClosedWithDeclarations (hostBinding : testRangeBindings <> [returningCallable])
       (FunctionApplication (identifierReference mixedKey) (natural 0)))
@@ -2253,8 +2252,9 @@ testDeclarationWitnessOrder = do
         [(Just "first", first), (Nothing, second)] -> do
           assertEqual "the named capture comes first" (Just 2) (Types.interpretedInteger first)
           assertEqual "the unnamed capture attaches its annotation to the selected string"
-            (Just (canonicalString "none"))
-            (Types.interpretedSemanticResult <$> Types.interpretedSpecificationSourceValue second)
+            (canonicalString "none")
+            (Types.interpretedSemantics
+              (either (const second) id (Types.contextualSpecificationValue second)))
         _ -> assertFailure "mixed captures did not retain their slot boundaries"
     coalizedFamily family = do
       view <- maybe (fail "the declaration family has no named view") pure
@@ -2270,13 +2270,9 @@ testFiniteTemplateLookup = do
         , templateLiteral "."
         , TemplateInterpolation (EitherType (natural 8) (natural 9))
         ]
-      reference = IdentifierReference . SimpleIdentifierString
-      failure = sourceDependentDeclarationBinding DependentDeclaration
-        { dependentDeclarationHead = literalIdentifierExpression
-            (SimpleIdentifierString "cell4.9")
-        , dependentDeclarationModifierApplications = []
-        , dependentDeclarationImplementation = reference "missing_payload"
-        }
+      reference = IdentifierReference . ident
+      failure = sourceDeclarationBinding
+        (declareValue (literalIdentifierExpression (ident "cell4.9")) (reference "missing_payload"))
       provider name = evaluatedDependentDeclaration name (Types.naturalValue 0)
       bindings = [failure, provider "cell2.9", provider "cell4.8", provider "cell5.9"]
       run declarations expression = evaluateClosedWithDeclarations declarations expression
@@ -2367,8 +2363,8 @@ testTransfinitePositionRecovery = do
           assertEqual "a value outside the insertion image has no position"
             (Right []) (recover [outside, first])
           assertEqual "recovered positions select the original witness"
-            (Right (Just (map Types.interpretedSemanticResult [distant, first])))
-            (fmap (fmap (map Types.interpretedSemanticResult))
+            (Right (Just (map Types.interpretedSemantics [distant, first])))
+            (fmap (fmap (map Types.interpretedSemantics))
               (Types.ordinalFamilyValueAt productFamily position))
 
 testTransfiniteTemplateLookup :: IO ()
@@ -2643,7 +2639,7 @@ testBooleansAndEither = do
       EitherAlternativesNotDistinct failure
     Right value -> assertFailure
       ("overlapping alternatives unexpectedly produced "
-        <> show (Types.interpretedSemanticResult value))
+        <> show (Types.interpretedSemantics value))
   assert "a union is included when each alternative is in the target"
     (either (const False) (hasBoolean True)
       (do
@@ -3145,28 +3141,23 @@ testDatraHost = do
       ("datra declaration construction failed: " <> show failure)
       >> fail "unreachable"
     Right binding -> pure binding
-  host <- case dependentDeclarationBindingImplementation declaration of
-    EvaluatedDependentDeclarationImplementation
-        (Types.InterpretedDependentDeclarationValue value) -> pure value
-    _ -> assertFailure "datra is not an ordinary evaluated declaration"
-      >> fail "unreachable"
-  complete <- case fmap (map scopedDeclarationBinding . declarationGroupMembers) (scopedDeclarationGroupForValue host) of
+  host <- either (fail . show) pure $
+    evaluateClosedWithDeclarations [declaration] (identifierReference "Datra")
+  complete <- case declarationGroupMembers <$> scopedDeclarationGroupForValue host of
     Nothing -> assertFailure
       "datra family enumeration failed" >> fail "unreachable"
     Just declarations -> pure declarations
   let names =
-        [ name
+        [ Strings.nonEmptyStringToText (simpleIdentifierNonEmpty name)
         | member <- complete
-        , Just (SimpleIdentifierString name) <-
-            [testStaticHeadName
-              (dependentDeclarationBindingHead member)]
+        , Just name <-
+            [scopedDependentDeclarationHead member >>= testStaticHeadName]
         ]
       unnamed =
         [ member
         | member <- complete
         , Nothing <-
-            [testStaticHeadName
-              (dependentDeclarationBindingHead member)]
+            [scopedDependentDeclarationHead member >>= testStaticHeadName]
         ]
   assertEqual "Datra contains the named host declarations"
     [ "Expr"
@@ -3193,10 +3184,9 @@ testDatraHost = do
     names
   assert "Datra retains one unnamed native do declaration"
     (case unnamed of
-      [member] -> case dependentDeclarationBindingImplementation member of
-        EvaluatedDependentDeclarationImplementation
-            (Types.NativeDependentDeclarationHook
-              Types.ExpressionBlockDeclarationHook) -> True
+      [member] -> case scopedDependentDeclarationEvaluatedImplementation member of
+        Just (Types.NativeDependentDeclarationHook
+          Types.ExpressionBlockDeclarationHook) -> True
         _ -> False
       _ -> False)
   mapM_ (assertNamedType host) names
@@ -3206,11 +3196,7 @@ testDatraHost = do
         evaluateClosedWithDeclarations [declaration]
           (ScopedExpression (identifierReference "Datra") (identifierReference name))
       argument = AST.dependentArgumentType "x" testAnyExpr
-      declarationExpression = DeclarationExpression DependentDeclaration
-        { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString "x")
-        , dependentDeclarationModifierApplications = []
-        , dependentDeclarationImplementation = natural 1
-        }
+      declarationExpression = AST.declarationValue "x" (natural 1)
   opened <- openHost "ExpressionBlock"
   assertEqual "Datra opens through the ordinary declaration-family boundary"
     (Right "ExpressionBlock")
@@ -3238,44 +3224,33 @@ testPresentationBoundary = do
   let block = Types.makeExpressionBlockValue
         (Types.makeExpressionBlock [] [] (natural 4))
       containingBlock = Types.makeAtlasMap Types.singleAtlasPage [Types.naturalValue 1, block]
-      valDeclaration = DependentDeclaration
-        (literalIdentifierExpression (SimpleIdentifierString "Seven"))
-        []
-        (natural 7)
+      valDeclaration = declareValue (literalIdentifierExpression (ident "Seven")) (natural 7)
       selectedVal = evaluateClosedWithDeclarations
-        [sourceDependentDeclarationBinding valDeclaration]
-        (IdentifierReference (SimpleIdentifierString "Seven"))
-      ruleDeclaration = DependentDeclaration
-        (literalIdentifierExpression (SimpleIdentifierString "TransparentSeven"))
-        [DeclarationRule]
-        (natural 7)
+        [sourceDeclarationBinding valDeclaration]
+        (IdentifierReference (ident "Seven"))
+      ruleDeclaration = addDeclarationModifier DeclarationRule
+        (declareValue (literalIdentifierExpression (ident "TransparentSeven")) (natural 7))
       selectedRule = evaluateClosedWithDeclarations
-        [sourceDependentDeclarationBinding ruleDeclaration]
-        (IdentifierReference (SimpleIdentifierString "TransparentSeven"))
-      multiWordVal = DependentDeclaration
-        (IdentifierExpressionBody
-          (AtlasMap [asciiString "A", asciiString "B"]))
-        []
+        [sourceDeclarationBinding ruleDeclaration]
+        (IdentifierReference (ident "TransparentSeven"))
+      multiWordVal = declareValue
+        (IdentifierExpression (testStringTemplate [templateLiteral "A B"]))
         (natural 7)
-      collidingVal = DependentDeclaration
-        (IdentifierExpressionBody
-          (EitherType (asciiString "A") (asciiString "B")))
-        []
+      collidingVal = declareValue
+        (IdentifierExpression (EitherType (asciiString "A") (asciiString "B")))
         (natural 7)
   named <- either (fail . show) pure selectedVal
   assert "declaration presentation is selected before semantic fallback"
     (case Types.selectValuePresentation named of
-      Right (Types.DeclarationPresentation _) ->
+      Types.Presented (Types.DeclarationPresentation _) ->
         Types.canonicalValueText named == Right "Seven"
       _ -> False)
-  assert "closed blocks have typed presentation failure"
+  assert "closed blocks have typed presentation outcome"
     (Types.selectValuePresentation block
-      == Left
-        (TemporaryCanonicalPresentationUnavailable
-          Types.ExpressionBlockValueKind))
-  assert "presentation-less compounds fail eagerly"
+      == Types.PresentationUnavailable Types.ExpressionBlockValueKind)
+  assert "presentation-less compounds report unavailable outcome"
     (case Types.selectValuePresentation containingBlock of
-      Left (TemporaryCanonicalPresentationUnavailable Types.MapValueKind) ->
+      Types.PresentationUnavailable Types.MapValueKind ->
         True
       _ -> False)
   assert "source declarations own canonical presentation by default"
@@ -3291,17 +3266,18 @@ testPresentationBoundary = do
         Types.canonicalValueText selected == Right "7"
       Left _ -> False)
   let withMultiWordVal = evaluateClosedWithDeclarations
-        [sourceDependentDeclarationBinding multiWordVal]
+        [sourceDeclarationBinding multiWordVal]
   assertEqual "multi-word declaration renders its unquoted canonical phrase"
     (Right "A B")
     (withMultiWordVal (identifierReference "A B") >>= Types.canonicalValueText)
   let withCollidingVal = evaluateClosedWithDeclarations
-        [sourceDependentDeclarationBinding collidingVal]
+        [sourceDeclarationBinding collidingVal]
   assertEqual "the colliding declaration proof remains deferred until demanded"
     (Right (Just 0)) (Types.interpretedInteger <$> withCollidingVal (natural 0))
   case withCollidingVal (identifierReference "A") of
     Left (Types.NonInjectiveDeclaration
-      (Types.DeclarationValueCollision (Just ("A", "B")) (Just "7") _)) -> pure ()
+      (Types.DeclarationValueCollision (Just ("A", "B")) (Just shared) _))
+        | Types.renderPresentationOutcome shared == Just "7" -> pure ()
     Left failure -> assertFailure
       ("colliding declaration produced the wrong failure: " <> show failure)
     Right _ -> assertFailure "colliding declaration unexpectedly produced a value"
@@ -3309,16 +3285,8 @@ testPresentationBoundary = do
 testIdentifierMismatchDiagnostics :: IO ()
 testIdentifierMismatchDiagnostics = do
   let canonicalRanges =
-        [ sourceDependentDeclarationBinding DependentDeclaration
-            { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString "r1_10")
-            , dependentDeclarationModifierApplications = []
-            , dependentDeclarationImplementation = vnr 1 10
-            }
-        , sourceDependentDeclarationBinding DependentDeclaration
-            { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString "r5_20")
-            , dependentDeclarationModifierApplications = []
-            , dependentDeclarationImplementation = vnr 5 20
-            }
+        [ sourceDeclarationBinding (declareValue (literalIdentifierExpression (ident "r1_10")) (vnr 1 10))
+        , sourceDeclarationBinding (declareValue (literalIdentifierExpression (ident "r5_20")) (vnr 5 20))
         ]
       evaluateWithCanonicalRanges =
         evaluateClosedWithDeclarations (testRangeBindings <> canonicalRanges)
@@ -3328,7 +3296,8 @@ testIdentifierMismatchDiagnostics = do
           (assignArg "x" (natural 12))
           (AST.dependentArgumentType "x" (identifierReference "r1_10"))) of
       Left (GivenValueOutsideTypeAnnotation expected given) ->
-        expected == "r1_10" && given == "12"
+        Types.renderPresentationOutcome expected == Just "r1_10"
+          && Types.renderPresentationOutcome given == Just "12"
       _ -> False)
   assert "intermediate annotation diagnostics retain the evaluated target"
     (case evaluateWithCanonicalRanges
@@ -3338,20 +3307,17 @@ testIdentifierMismatchDiagnostics = do
             (AST.dependentArgumentType "x" (identifierReference "r5_20")))
           (AST.dependentArgumentType "x" (identifierReference "r1_10"))) of
       Left (IntermediateTypeAnnotationOutsideTarget expected given) ->
-        expected == "r1_10" && given == "r5_20"
+        Types.renderPresentationOutcome expected == Just "r1_10"
+          && Types.renderPresentationOutcome given == Just "r5_20"
       _ -> False)
-  range <- either (fail . show) pure (Types.valuedNaturalRangeValue 1 10)
-  let rawRange = evaluatedDependentDeclarationBinding
-        (DependentDeclaration
-          (literalIdentifierExpression (SimpleIdentifierString "raw_range"))
-          [DeclarationRule]
-          (Types.InterpretedDependentDeclarationValue range))
-      mismatch = (assignArg "x" (natural 12)) ~>
-        (AST.dependentArgumentType "x" (identifierReference "raw_range"))
-  assert "an unavailable presentation keeps the original specification failure"
-    (case evaluateClosedWithDeclarations [rawRange] mismatch of
-      Left (AtlasMapFederationOperationRefuted
-          AtlasMapFederationSpecificationHasNoMatchingMember) -> True
+  let mismatch = (assignArg "x" (natural 12)) ~>
+        (AST.dependentArgumentType "x" (EitherType (natural 1) (natural 2)))
+  assert "an unavailable presentation preserves GivenValueOutsideTypeAnnotation with PresentationUnavailable"
+    (case evaluateClosedWithDeclarations [] mismatch of
+      Left (GivenValueOutsideTypeAnnotation
+          (Types.PresentationUnavailable Types.EitherValueKind)
+          given) ->
+        Types.renderPresentationOutcome given == Just "12"
       _ -> False)
 
 testRendering :: (?stdScope :: StandardLibraryScope) => IO ()
@@ -3428,8 +3394,8 @@ testRendering = do
                   Right roundTripped ->
                     assert
                       "rendered map nesting uniquely determines cardinality"
-                      ( Types.interpretedCanonicalResult original
-                          == Types.interpretedCanonicalResult roundTripped
+                      ( Types.interpretedSemantics original
+                          == Types.interpretedSemantics roundTripped
                         && pageCountNat (interpretedMap original)
                           == pageCountNat
                             (interpretedMap roundTripped)
@@ -3828,8 +3794,8 @@ testAccess = do
         && case interpretedMapValueAt
             (interpretedMap value) (finiteOrdinal 1) of
           Just member ->
-            case Types.interpretedCanonicalResult member of
-              Types.CanonicalCoalization _ -> True
+            case Types.interpretedSemantics member of
+              Types.CoalizationSemantics _ -> True
               _ -> False
           Nothing -> False
       )
@@ -3843,8 +3809,8 @@ testAccess = do
         && case interpretedMapValueAt
             (interpretedMap value) (finiteOrdinal 1) of
           Just member ->
-            case Types.interpretedCanonicalResult member of
-              Types.CanonicalCoalization _ -> True
+            case Types.interpretedSemantics member of
+              Types.CoalizationSemantics _ -> True
               _ -> False
           Nothing -> False
       )
@@ -4729,15 +4695,15 @@ testIdentifiers = do
     \value -> assert "the unnamed optional branch retains a specification witness"
       (interpretedValueKind value == SpecificationValueKind)
   let contextualIt = contextualAccess ContextualIt
-      directName = DependentArgument
-        (IdentifierExpressionBody
+      directName = DeclarationExpression $ declareType
+        (IdentifierExpression
           (testStringTemplate
             [ templateLiteral "x"
             , TemplateInterpolation contextualIt
             ]))
-        (Just testNaturalType)
-      nestedEquivalentName = DependentArgument
-        (IdentifierExpressionBody
+        testNaturalType
+      nestedEquivalentName = DeclarationExpression $ declareType
+        (IdentifierExpression
           (testStringTemplate
             [ TemplateInterpolation
               (testStringTemplate
@@ -4745,7 +4711,7 @@ testIdentifiers = do
                 , TemplateInterpolation contextualIt
                 ])
             ]))
-        (Just testNaturalType)
+        testNaturalType
   assert "different dependent expressions are not assumed disjoint"
     (case evaluateClosedExpression
         (AST.eitherType directName nestedEquivalentName) of
@@ -4766,20 +4732,13 @@ testIdentifiers = do
       in expectSourceValue source source $ \value ->
         assert source (renderInterpretedValue value == "true"))
     ["abc", "Value", "Nothing"]
-  let identifier identifierString typeAnnotation =
-        DependentArgument
-          (literalIdentifierExpression (SimpleIdentifierString identifierString))
-          (Just typeAnnotation)
-      assignment identifierString typeAnnotation givenValue =
-        MapSpecification givenValue
-          (DependentArgument
-            (literalIdentifierExpression (SimpleIdentifierString identifierString))
-            (Just typeAnnotation))
+  let identifier = AST.dependentArgumentType
+      assignment = AST.typedDeclaration
       xNatural = identifier "x" testNaturalType
       xAssignment = assignment "x" testNaturalType (natural 5)
-      valueUnit = identifier "Value" (AtlasMap [])
+      valueUnit = assignArg "Value" (AtlasMap [])
       equivalentSpecification =
-        (identifier "x" (natural 5)) ~> xNatural
+        assignArg "x" (natural 5) ~> xNatural
   case ( evaluateClosedExpression xAssignment
        , evaluateClosedExpression equivalentSpecification
        ) of
@@ -4822,7 +4781,7 @@ testIdentifiers = do
           == finiteOrdinal 2
         && renderInterpretedValue value == "x : from 0 up"
       )
-  let xFive = identifier "x" (natural 5)
+  let xFive = assignArg "x" (natural 5)
   expectValue "total simple identifier type" xFive $ \value ->
     assert "a simple identifier over a total map keeps canonical type syntax"
       ( interpretedValueKind value == DependentArgumentTypeValueKind
@@ -4831,7 +4790,7 @@ testIdentifiers = do
   expectValue
       "total identifier addition"
       (AST.equal
-        ((AST.+) xFive (identifier "y" (natural 10)))
+        ((AST.+) xFive (assignArg "y" (natural 10)))
         (natural 15)) $ \value ->
     assert "total numerical identifier maps participate in addition"
       (renderInterpretedValue value == "true")
@@ -4976,7 +4935,8 @@ testIdentifiers = do
           (identifier "x" (natural 12))
           (identifier "x" (vnr 1 10))) of
       Left (GivenValueOutsideTypeAnnotation expected given) ->
-        expected == "from 1 to 10" && given == "12"
+        Types.renderPresentationOutcome expected == Just "from 1 to 10"
+          && Types.renderPresentationOutcome given == Just "12"
       _ -> False)
   assert "a failed annotation widening reports the intermediate annotation"
     (case evaluateWithTestRanges
@@ -4986,8 +4946,8 @@ testIdentifiers = do
             (identifier "x" (vnr 5 20)))
           (identifier "x" (vnr 1 10))) of
       Left (IntermediateTypeAnnotationOutsideTarget expected given) ->
-        expected == "from 1 to 10"
-          && given == "from 5 to 20"
+        Types.renderPresentationOutcome expected == Just "from 1 to 10"
+          && Types.renderPresentationOutcome given == Just "from 5 to 20"
       _ -> False)
   assert "an assignment outside its annotation gets a direct type error"
     (case evaluateClosedExpression
@@ -4996,7 +4956,8 @@ testIdentifiers = do
           testNaturalType
           (SuperEllipsisRange (natural 1) (natural 3))) of
       Left (GivenValueOutsideTypeAnnotation expected given) ->
-        expected == "from 0 up" && given == "1..3"
+        Types.renderPresentationOutcome expected == Just "from 0 up"
+          && Types.renderPresentationOutcome given == Just "1..3"
       _ -> False)
 
 testDependentIdentifierFibres :: IO ()
@@ -5005,21 +4966,28 @@ testDependentIdentifierFibres = do
        , evaluateExpressionInScope testEvalScope testNaturalType
        ) of
     (Right five, Right naturals) -> do
-      n5Str <- either (fail . show) pure (Strings.stringValue "n5")
-      let dependentArgumentString val =
-            Strings.stringValue $ case Types.interpretedSemanticResult val of
-              Types.CanonicalExplicit _ ordinalValue ->
+      let bindingFor lang = Types.requiredNamedSlotBinding (Types.makeBinderName lang)
+          dependentArgumentBinding val = Right . Just . bindingFor . testNameLang $
+            case Types.interpretedSemantics val of
+              Types.ExplicitSemantics _ ordinalValue ->
                 maybe "transfinite" (("n" <>) . show)
                   (naturalAtOrdinal ordinalValue)
               _ -> "natural"
-          ruleIdentity = Just (testStringTemplate [templateLiteral "n", TemplateInterpolation (identifierReference "it")])
-          namesLang = Strings.stringLangValue (Strings.langConcat [Strings.langLiteral (maybe (error "empty") id (Strings.nonEmptyFromText "n")), Strings.langStr])
+          ruleBlock = Types.makeClosedExpressionBlock
+            (Types.makeExpressionBlock [] []
+              (testStringTemplate [templateLiteral "n", TemplateInterpolation (identifierReference "it")]))
+            [] []
+          namesLang = maybe (error "nonempty n*") id
+            (Strings.nonEmptyStringLang
+              (Strings.langConcat [Strings.langLiteral (maybe (error "empty") id (Strings.nonEmptyFromText "n")), Strings.langStr]))
           source =
-            Types.dependentArgumentTemplateTypeValue
-              ruleIdentity n5Str dependentArgumentString five
+            Types.makeDependentDeclarationValue
+              (Types.dependentHeadRule ruleBlock (Just (bindingFor (testNameLang "n5"))) dependentArgumentBinding)
+              (Types.constantBodyRule five)
           target =
-            Types.dependentArgumentTemplateTypeValue
-              ruleIdentity namesLang dependentArgumentString naturals
+            Types.makeDependentDeclarationValue
+              (Types.dependentHeadRule ruleBlock (Just (bindingFor namesLang)) dependentArgumentBinding)
+              (Types.constantBodyRule naturals)
       case Types.accessValues source (Types.naturalValue 0) of
         Left rejection ->
           fail
@@ -5027,15 +4995,15 @@ testDependentIdentifierFibres = do
               <> show rejection)
         Right value ->
           assertEqual "direct access returns the name at the supplied witness"
-            (canonicalString "n5") (Types.interpretedSemanticResult value)
+            (canonicalIdentifier "n5") (Types.interpretedSemantics value)
       case Types.specifyValues source target of
         Left rejection ->
           fail
             ("dependent argument specification was rejected: "
               <> show rejection)
         Right specification -> do
-          assert "dependent arguments use the root specification rule"
-            (interpretedValueKind specification == SpecificationValueKind)
+          assert "dependent arguments specify into an assigned declaration"
+            (interpretedValueKind specification == DependentArgumentTypeValueKind)
           case Types.accessValues specification (Types.naturalValue 0) of
             Left rejection ->
               fail
@@ -5043,7 +5011,7 @@ testDependentIdentifierFibres = do
                   <> show rejection)
             Right projectedName ->
               assertEqual "specification projects the matched name at that witness"
-                (canonicalString "n5") (Types.interpretedSemanticResult projectedName)
+                (canonicalIdentifier "n5") (Types.interpretedSemantics projectedName)
     _ -> fail "dependent argument setup failed"
 
 testTypedRejections :: (?stdScope :: StandardLibraryScope) => IO ()
@@ -5151,21 +5119,9 @@ testLocatedRejection = do
           ]
       spanPrefix = "test/DatraInterpretingTests.hs:1:5: "
       canonicalRanges =
-        [ sourceDependentDeclarationBinding DependentDeclaration
-            { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString "nat")
-            , dependentDeclarationModifierApplications = []
-            , dependentDeclarationImplementation = testNaturalType
-            }
-        , sourceDependentDeclarationBinding DependentDeclaration
-            { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString "r1_10")
-            , dependentDeclarationModifierApplications = []
-            , dependentDeclarationImplementation = vnr 1 10
-            }
-        , sourceDependentDeclarationBinding DependentDeclaration
-            { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString "r5_20")
-            , dependentDeclarationModifierApplications = []
-            , dependentDeclarationImplementation = vnr 5 20
-            }
+        [ sourceDeclarationBinding (declareValue (literalIdentifierExpression (ident "nat")) testNaturalType)
+        , sourceDeclarationBinding (declareValue (literalIdentifierExpression (ident "r1_10")) (vnr 1 10))
+        , sourceDeclarationBinding (declareValue (literalIdentifierExpression (ident "r5_20")) (vnr 5 20))
         ]
       evaluateLocatedWithCanonicalRanges expr =
         Bifunctor.first (atSourceSpan sourceSpan)
@@ -5189,9 +5145,7 @@ testLocatedRejection = do
   let invalidAssignment =
         MapSpecification
           (assignArg "a" (AST.minus (natural 1)))
-          (DependentArgument
-            (literalIdentifierExpression (SimpleIdentifierString "a"))
-            (Just (identifierReference "nat")))
+          (AST.dependentArgumentType "a" (identifierReference "nat"))
   assert "assignment mismatches have a concise English diagnostic"
     (case evaluateLocatedWithCanonicalRanges invalidAssignment of
       Left valueError ->
@@ -5211,9 +5165,7 @@ testLocatedRejection = do
   let mismatchedIdentifier =
         (~>)
           (assignArg "b" (natural 10))
-          (DependentArgument
-            (literalIdentifierExpression (SimpleIdentifierString "a"))
-            (Just testNaturalType))
+          (AST.dependentArgumentType "a" testNaturalType)
   assert "identifier mismatches show expected and given identifier strings"
     (case evaluateLocatedWithCanonicalRanges mismatchedIdentifier of
       Left valueError ->
@@ -5225,9 +5177,7 @@ testLocatedRejection = do
   let valueOutsideIdentifierAnnotation =
         (~>)
           (assignArg "x" (natural 12))
-          (DependentArgument
-            (literalIdentifierExpression (SimpleIdentifierString "x"))
-            (Just (identifierReference "r1_10")))
+          (AST.dependentArgumentType "x" (identifierReference "r1_10"))
   assert "identifier membership errors show canonical expected and given values"
     (case evaluateLocatedWithCanonicalRanges valueOutsideIdentifierAnnotation of
       Left valueError ->
@@ -5240,12 +5190,8 @@ testLocatedRejection = do
         (~>)
           ((~>)
             (assignArg "x" (natural 8))
-            (DependentArgument
-              (literalIdentifierExpression (SimpleIdentifierString "x"))
-              (Just (identifierReference "r5_20"))))
-          (DependentArgument
-            (literalIdentifierExpression (SimpleIdentifierString "x"))
-            (Just (identifierReference "r1_10")))
+            (AST.dependentArgumentType "x" (identifierReference "r5_20")))
+          (AST.dependentArgumentType "x" (identifierReference "r1_10"))
   assert "failed annotation widening identifies the intermediate federation"
     (case evaluateLocatedWithCanonicalRanges incompatibleIntermediateAnnotation of
       Left valueError ->
@@ -5313,30 +5259,30 @@ testNamedAccess = do
 
 testDependentIdentifierRuleIdentity :: IO ()
 testDependentIdentifierRuleIdentity = do
-  let forwardRule = IdentifierExpressionBody
+  let forwardRule = IdentifierExpression
         (testStringTemplate
           [ templateLiteral "p_"
           , TemplateInterpolation (identifierReference "it")
           ])
-      reversedRule = IdentifierExpressionBody
+      reversedRule = IdentifierExpression
         (MapConcatenation
           (asciiString "p_")
           (testStringTemplate
             [ TemplateInterpolation (identifierReference "it")
             ]))
-      family rule = DependentArgument rule . Just
+      family rule = DeclarationExpression . declareType rule
       widerBound = vnr 0 4
       narrowerBound = vnr 0 2
       evaluate = either (fail . show) pure . evaluateWithTestRanges
   wider <- evaluate (family forwardRule widerBound)
   narrower <- evaluate (family forwardRule narrowerBound)
   other <- evaluate (family reversedRule widerBound)
-  zero <- evaluate (MapSpecification (natural 0) (DependentArgument forwardRule Nothing))
+  zero <- evaluate (DeclarationExpression (declareValue forwardRule (natural 0)))
   widerSample <- either (fail . show) pure (Types.accessValues wider (Types.naturalValue 0))
   otherSample <- either (fail . show) pure (Types.accessValues other (Types.naturalValue 0))
   assertEqual "the wide sample is identical for both rules"
-    (Types.interpretedSemanticResult widerSample)
-    (Types.interpretedSemanticResult otherSample)
+    (Types.interpretedSemantics widerSample)
+    (Types.interpretedSemantics otherSample)
   assertEqual "the same closed rule proves inclusion under bound restriction"
     (Types.DecisionProved ()) (Types.decideValueSubfederation narrower wider)
   assertEqual "the inverse widening direction has a missing witness"
@@ -5348,20 +5294,17 @@ testDependentIdentifierRuleIdentity = do
     Left (Types.AtlasMapFederationOperationRefuted _) -> pure ()
     Left failure -> assertFailure (show failure)
     Right _ -> assertFailure "a larger identifier family specified as a strict subset"
-  optional <- evaluate (constructDependentArgument forwardRule True (Just widerBound) Nothing)
+  optional <- evaluate (DeclarationExpression (declareType (OptionalType forwardRule) widerBound))
   _ <- either (fail . show) pure (Types.specifyValues zero optional)
   zeroName <- either (fail . show) pure (Types.accessValues zero (Types.naturalValue 0))
   assertEqual "the selected name is evaluated at the witness"
-    (Right (Types.interpretedSemanticResult zeroName))
-    (Types.interpretedSemanticResult <$> Types.makeIdentifierExpressionFromString "p_0")
+    (canonicalString "p_0")
+    (Types.interpretedSemantics zeroName)
 
 testNamedMapCollisionBeforePayload :: IO ()
 testNamedMapCollisionBeforePayload = do
-  let binding name body = sourceDependentDeclarationBinding DependentDeclaration
-        { dependentDeclarationHead = literalIdentifierExpression (SimpleIdentifierString name)
-        , dependentDeclarationModifierApplications = []
-        , dependentDeclarationImplementation = body
-        }
+  let binding name body = sourceDeclarationBinding
+        (declareValue (literalIdentifierExpression (ident name)) body)
       shared = "shared"
       missing = "missing_payload"
       project entries = do
@@ -5388,8 +5331,8 @@ testNamedMapCollisionBeforePayload = do
         Right value -> assertFailure (renderInterpretedValue value)
       available <- either (fail . show) pure (testNamedAccessValue source "available")
       assertEqual "an unrelated failing body stays deferred"
-        (Types.interpretedSemanticResult expectedAvailable)
-        (Types.interpretedSemanticResult available))
+        (Types.interpretedSemantics expectedAvailable)
+        (Types.interpretedSemantics available))
     [concatenated, ordered]
   let rowFailure = UnknownIdentifier "missing_checked_row"
       checked = Types.makeCheckedLazyMapValue (finiteOrdinal 1) (const (Left rowFailure))

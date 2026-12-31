@@ -1,0 +1,405 @@
+\section{Folio sums}\label{sec:folios}
+
+A countable sum of countable sets is countable. The ordinal sum of
+countably many copies of \(\omega\), however, has order type
+\(\omega^2\). For instance, concatenating a sequence of reports from
+each of countably many districts puts the first report of the second
+district beyond every finite stage. To obtain finite stages we specify
+an enumeration of occurrences and a grouping of the enumeration.
+
+\begin{definition}[Folio sum]
+Given a set of occurrences \(I\), a \textbf{folio sum} is specified by an
+injection \(r:I\hookrightarrow\N\), called its indexing strategy, and a
+strictly increasing sequence of cuts \(0=c_0<c_1<\cdots\). Its \(d\)th
+block on the occupied set \(X\subseteq I\) is
+\[
+             L_d(X)=\{i\in X\mid c_d\leq r(i)<c_{d+1}\},
+\]
+ordered by \(r\). We retain numerical labels when skipping empty blocks.
+\end{definition}
+
+We count occurrences, so that two entries can be equal and still occur
+twice. The width \(c_{d+1}-c_d\) counts available places. There may be
+fewer entries if some of these are unoccupied.
+
+\begin{lemma}[Regrouping]
+Each block is finite, and forgetting the block index gives a bijection
+\(\coprod_d L_d(X)\cong X\). The map from occupied ranks to occupied
+block indices is a consolidation.
+\end{lemma}
+\begin{proof}
+Given an entry, look for the first cut strictly above its rank. There
+is such a cut since \(c_d\geq d\). The preceding cut gives the unique
+block containing the entry. Each block injects into its finite interval.
+Increasing the rank cannot decrease the number of the block, and every
+occupied block is hit. Both chains are suborders of the spine.
+\end{proof}
+
+\begin{lemma}[Choosing representatives]\label{lem:representatives}
+A surjection \(q:B\to A\) of linear orders is monotone if and only
+if every section of \(q\) is strictly increasing.
+\end{lemma}
+\begin{proof}
+For the forward direction, apply \(q\) to two representatives in the
+wrong order. Conversely suppose \(b\leq b'\) and \(q(b')<q(b)\).
+Choose \(b'\) and \(b\) as representatives of those two fibers and
+choose representatives of the other fibers arbitrarily. We have
+constructed a section which is not increasing.
+\end{proof}
+
+The projection from occupied ranks to blocks therefore gives
+one step of a folio. To see the distinction, put one cut after each entry of a list
+and then put one cut after each pair. The occurrences and their order
+have stayed the same, but the consolidations differ.
+
+\begin{example}[Vertical sum]
+For \(C>0\) rows take \(r(n,k)=kC+n\), \(0\leq n<C\), and
+\(c_d=dC\). Then \(dC\leq kC+n<(d+1)C\) precisely when \(k=d\).
+Each column is one block, in row order. If we allow infinitely
+many rows, we must find another way of numbering the entries.
+\end{example}
+
+\newpage
+\section{Prime and diagonal folio sums}\label{sec:prime}
+
+We call a folio sum on \(I=\N\times\N\) a \textbf{prime folio sum}.
+There can now be countably many rows, each of which can be a sequence.
+
+\subsection*{The canonical prime folio sum}
+
+Why call such a sum prime? Consider the following way of arranging
+the integers \(2,3,4,\ldots\) in rows. Put two integers in the same
+row precisely when they have the same prime divisors. Thus \(12\)
+belongs to the row of \(6\), whereas \(30\) does not.
+
+Number the primes \(p_0=2,p_1=3,p_2=5,\ldots\). Write \(n+1\)
+in binary and take the primes in the positions of its ones, counting
+from the right and beginning with zero. Denote this finite set by
+\(P_n\). Here are the first five rows, each in increasing order.
+\[
+\begin{array}{c|c|c|rrrrrl}
+ n &(n+1)_2&P_n & k=0&1&2&3&4&\\\hline
+ 0&1   &\{2\}   &2 &4 &8 &16 &32 &\cdots\\
+ 1&10  &\{3\}   &3 &9 &27&81 &243&\cdots\\
+ 2&11  &\{2,3\} &6 &12&18&24 &36 &\cdots\\
+ 3&100 &\{5\}   &5 &25&125&625&3125&\cdots\\
+ 4&101 &\{2,5\} &10&20&40&50 &80 &\cdots
+\end{array}
+\]
+The shift by one matters. The empty set of primes would give a row
+consisting of \(1\) alone.
+
+\begin{definition}
+Let \(m_{n,k}\) be entry \(k\) in the increasing enumeration of the
+integers with set of prime divisors exactly \(P_n\). The
+\textbf{canonical prime folio sum} has rank and cuts
+\[
+                  r(n,k)=m_{n,k}-2,\qquad c_d=d .
+\]
+\end{definition}
+
+\begin{lemma}
+The rank is a bijection \(\N\times\N\to\N\).
+\end{lemma}
+\begin{proof}
+Every row is infinite. Indeed, if \(b=\prod_{p\in P_n}p\), all
+positive powers of \(b\) belong to it and \(b>1\).
+Conversely, given a rank \(t\), take the prime divisors of \(t+2\).
+Their indices determine the binary expansion of \(n+1\), and the
+number of smaller integers in that row determines \(k\).
+\end{proof}
+
+For example \(r(2,1)=10\) since \(12=2^2\cdot3\) and only \(6\)
+precedes it in its row. The cuts put one occurrence in each block.
+This construction explains the name. The general definition asks
+only for an injection of the grid into the spine and a sequence of
+cuts. It leaves us free to group several occurrences together.
+
+\newpage
+\subsection*{Diagonal enumeration and finite observations}
+For the \textbf{diagonal sum} put
+\[
+ T_d=\frac{d(d+1)}2,\qquad c_d=T_d,\qquad r(n,k)=T_{n+k}+n .
+\]
+Since \(T_{n+k}\leq r(n,k)<T_{n+k+1}\), the \(d\)th block consists of
+the entries with \(n+k=d\), in increasing order of the row \(n\).
+Here \(k\) is the column, and letters stand for individual reports.
+\[
+\begin{tikzpicture}[x=0.92cm,y=-0.72cm,baseline=(current bounding box.center)]
+ \foreach \a/\b/\v in {0/0/A,1/0/B,2/0/C,0/1/D,1/1/E,0/2/F,1/2/G}{
+   \node[draw,rounded corners=2pt,fill=blue!4,minimum width=7mm,
+       minimum height=5.5mm,inner sep=1pt] at (\a,\b) {\(\v\)};}
+ \foreach \a in {0,1,2}{
+   \node[font=\scriptsize,text=black!65] at (\a,-.68) {\(\a\)};
+   \node[font=\scriptsize,text=black!65] at (-.7,\a) {\(\a\)};}
+ \draw[->,semithick,blue!65!black] (.73,.28)--(.30,.70);
+ \draw[->,semithick,blue!65!black] (1.73,.28)--(1.30,.70);
+ \draw[->,semithick,blue!65!black] (.73,1.28)--(.30,1.70);
+\end{tikzpicture}
+\qquad\longmapsto\qquad
+ \code{((A); (B; D); (C; E; F); (G))}.
+\]
+For instance, \(G\) has rank \(8\). The two unoccupied ranks \(6,7\)
+before it contribute no entries. The diagonal \(d\) of a rank \(t\) is the unique \(d\) with \(T_d\le t<T_{d+1}\). Subtract \(T_d\) to recover \(n\), then subtract \(n\) from \(d\) to recover \(k\).
+
+\begin{definition}[Stage]
+Let \(I\) carry a prerequisite order and let \(X\) be a lower set.
+The \(d\)th stage of a folio sum is
+\(X_d=\down{\{i\in X\mid r(i)<c_d\}}\), where the down arrow denotes
+the set of all predecessors, including the listed entries. On the
+grid ordered coordinatewise the diagonal stages are
+exactly the parts of \(X\) given by \(n+k<d\).
+\end{definition}
+
+\begin{theorem}[Finite observations]\label{thm:finite}
+Suppose every \(P_i\) is finite. Every folio sum generates the same
+sieve on \(X\) by its stages, namely the sieve of all finite lower
+subsets of \(X\). In particular this holds for every prime folio sum
+on the product-ordered grid.
+\end{theorem}
+\begin{proof}
+There are finitely many ranks below a cut. Adding finitely many finite
+prerequisite sets keeps a stage finite. Conversely, the ranks in a
+finite view have a common bound. Take the first cut above it.
+\end{proof}
+
+\begin{corollary}[Gluing the stages]
+For a well-founded prerequisite order and the assignments of \S\ref{sec:dependent},
+\[
+                         F(X)\cong\varprojlim_d F(X_d).
+\]
+\end{corollary}
+\begin{proof}
+Each \(P_i\) occurs by the time we read \(i\), so the stages cover by
+Theorem~\ref{thm:dep}. They are nested, hence a matching family is
+exactly a compatible sequence of stage calls. The proof works even
+when the stages themselves are infinite.
+\end{proof}
+
+\newpage
+\section{Realizing a folio sum as a merge}\label{sec:merge}
+
+Let us return to the brackets. Label each occurrence \(i\) by an atlas
+confederation \(A_i\). An individual atlas can be used by taking its
+one-component confederation. Given a finite occupied set \(X\), can we
+construct an object of \(\Conf\) whose components are precisely the
+components we have been given, grouped according to the folio sum?
+
+\begin{definition}[Realization]
+On a list of presentations put
+\[
+ \begin{aligned}
+ M(\langle\rangle)&=\mathsf{empty}, &M(\langle P\rangle)&=P,\\
+ M(\langle P,Q,\ldots\rangle)&=\mathsf{merge}(P,M(\langle Q,\ldots\rangle)) .
+ \end{aligned}
+\]
+Apply \(M\) to the members of each occupied block in rank order.
+Apply \(M\) again to the resulting list in block order. At each merge
+use the disjoint sum of component tags. Denote the resulting
+confederation by \(\mathcal R_L(X)\).
+\end{definition}
+
+We have chosen to associate to the right in both applications of \(M\).
+In particular we never append an empty merge to a singleton. Doing so
+would add a page to the stored result. For the diagonal sum of \S\ref{sec:prime}
+the binary merge of \S\ref{sec:conf}, written here as parentheses, gives
+\[
+                  (A,((B,D),((C,(E,F)),G))).
+\]
+
+\begin{theorem}[Realization]\label{thm:real}
+Writing \(T(A)\) for the tags of \(A\), we have a canonical bijection
+\[
+                 T(\mathcal R_L(X))\cong\coprod_{i\in X}T(A_i)
+\]
+preserving the component at each tag. Forgetting the tags evaluates
+the same tree with \(\Merge\) at its internal nodes. The assignment
+\(X\mapsto\mathcal R_L(X)\) is a functor on finite subsets ordered by
+inclusion. Any two layouts for the same family give naturally isomorphic
+functors to \(\Conf\).
+\end{theorem}
+\begin{proof}
+Each occurrence appears once by the regrouping lemma. Follow a tag
+down the tree, taking the left or right branch according to the summand
+it inhabits. We arrive at its original occurrence and component.
+Retracing this path gives the inverse. The claim about forgetting tags
+follows by induction on the tree.
+
+For \(X\subseteq Y\), find the very same pair in the tree for \(Y\)
+and take the identity transversal of that component. Following a pair
+twice is the same as following it once. We can even change the layout
+in between. Taking \(X=Y\) and changing the layout in both directions
+gives the claimed natural isomorphism.
+\end{proof}
+
+Give Alder, Brine and Copper ranks \(0,1,2\). A cut after the first
+two districts places Alder and Brine together. Moving it back one
+place gives East. For any presheaf \(D\) on \(\Conf\) we obtain
+\[
+             D(\mathcal R_L(X))\cong D(\mathcal R_{L'}(X))
+\]
+naturally under restriction of \(X\). The isomorphism carries Brine's
+report to Brine's report. It need not identify the two cells on page
+\(1\) of the resulting atlases.
+
+\newpage
+\section{The horizontal sum}\label{sec:horizontal}
+
+\begin{theorem}[Binary realization]
+Take the folio sum \(r(n)=n,\ c_d=d\), occupy \(0,1\), and label the
+two positions by the two projections from \(\Conf\times\Conf\).
+Its realization as a bifunctor is \(\mathsf{AtlHorSum}\). In particular,
+writing \(U\) for object-level tag forgetting, we have
+\[
+        U(\mathcal R(A,B))=\Merge(U(A),U(B)).
+\]
+\end{theorem}
+\begin{proof}
+The occupied blocks are \(\langle 0\rangle\) and \(\langle 1\rangle\). Each inner application of
+\(M\) leaves its input untouched. The outer application produces one
+binary merge, retaining both input presentations. Its tags are
+\(T(A)+T(B)\). On a pair of arrows \((f,g)\) it applies \(f\) on
+the left tags and \(g\) on the right tags. These are exactly the object
+and arrow actions of \(H\) in \S\ref{sec:conf}.
+\end{proof}
+
+In particular, page \(n+1\) of the resulting atlas is the tagged sum
+of the \(n\)th pages of its inputs on their eventually constant spines.
+The shorter atlas keeps supplying its last page.
+
+\subsection*{Passing to presheaves}
+Put \(H=\mathcal R:\Conf\times\Conf\to\Conf\). For stable confederal
+data \(F,G\) the horizontal sum is characterized by the diagram
+\[
+\begin{tikzcd}[column sep=huge,row sep=large]
+ \Conf^{\op}\times\Conf^{\op}
+   \arrow[r,"F\boxtimes G"] \arrow[d,"H^{\op}"']
+   \arrow[dr,phantom,pos=.34,"\scriptstyle\Downarrow\eta" description] & \Set\\
+ \Conf^{\op} \arrow[ur,"F\HorSum G"'] & {}
+\end{tikzcd}
+\]
+or, equivalently, by the coend
+\[
+ (F\HorSum G)(X)\cong
+ \int^{A,B}\Hom_{\Conf}(X,H(A,B))\times F(A)\times G(B).
+\]
+The transformation \(\eta\) sends a pair of reports to the triple
+with identity survey arrow. It exhibits a pointwise left Kan extension. Indeed, substituting the binary
+realization in the survey of \S\ref{sec:day} gives exactly this
+extension. The same two lookup moves give
+\(yA\HorSum yB\cong yH(A,B)\) on representables.
+
+This specifies the sense in which we have recovered horizontal sum.
+The cuts tell us where to use the binary operation. The operation itself
+uses the tagged merge of \S\ref{sec:conf}. To see what is lost, take instead
+\(c_d=2d\) on the very same two positions. There is now one block
+\(\langle 0,1\rangle\). The inner application of \(M\) does the merging and the
+outer one does nothing. We obtain literally the same tree. To observe
+the cut one must retain the cut.
+
+\newpage
+\section{Finite observations and merge presentations}
+
+There is a curious difference between the last two uses of a folio sum.
+For the purpose of recovering a call, every prime indexing strategy on
+the product-ordered grid gives the same finite observations. For the
+purpose of constructing an atlas we must also say how to associate the
+merges. Even natural isomorphism in \(\Conf\) need not identify the
+stored presentations. Forgetting the tags was only defined on objects.
+
+Consider a family of natural numbers \(a_{m,n}\) on this grid. Allow
+arbitrary values on the two axes and require
+\[
+             a_{m+1,n+1}=a_{m,n+1}+a_{m+1,n}.
+\]
+\begin{center}
+\begin{tikzpicture}[x=1.28cm,y=-.80cm,>=stealth]
+ \foreach \i/\j/\v in {0/0/1,1/0/2,2/0/3,3/0/4,0/1/5,0/2/6,0/3/7}
+   \node[draw,rounded corners=2pt,fill=orange!13,minimum width=7mm,
+       minimum height=5mm,inner sep=1pt] (n\i\j) at (\i,\j) {\(\v\)};
+ \foreach \i/\j/\v in {1/1/7,2/1/10,1/2/13}
+   \node[draw,rounded corners=2pt,fill=blue!5,minimum width=7mm,
+       minimum height=5mm,inner sep=1pt] (n\i\j) at (\i,\j) {\(\v\)};
+ \foreach \a/\b in {01/11,10/11,11/21,20/21,11/12,02/12}
+   \draw[->,semithick] (n\a) -- (n\b);
+ \node[anchor=west] at (4,.4) {\(\mathstrut(1)\)};
+ \node[anchor=west] at (4,1.15) {\(\mathstrut(2,5)\)};
+ \node[anchor=west] at (4,1.9) {\(\mathstrut(3,7,6)\)};
+ \node[anchor=west] at (4,2.65) {\(\mathstrut(4,10,13,7)\)};
+\end{tikzpicture}
+\end{center}
+The two parents of an interior position occur on the preceding
+diagonal. This explains how we can compute the displayed values.
+But if we are asking what we have to be given, we have a shorter
+answer. Every interior fiber is a singleton. The axes alone cover the
+grid by Theorem~\ref{thm:dep}. The two axis assignments need agree
+only at the origin.
+
+What is the corresponding merge of all these entries? There is an
+obstruction to answering this question with a single confederation.
+The empty presentation has no leaves, an atom has one and a merge has
+the sum of the numbers of leaves of its two inputs. Thus every stored
+presentation has finitely many leaves. In particular there is no such
+presentation with one leaf per point of the grid.
+
+There is nevertheless a merge at each finite stage and a canonical
+morphism from each such merge to the next, by Theorem~\ref{thm:real}.
+We obtain a diagram of finite confederations. In the opposite direction
+the compatible calls have a limit by \S\ref{sec:prime}. The axes and the finite stages thus describe the same global
+call in two ways. One description tells us what we have to supply.
+The other tells us in which order we can compute it.
+
+\newpage
+\section{Common cuts}\label{sec:cuts}
+
+Suppose we have written the same three arguments twice, once in the
+order \(ABC\) and once in the order \(BCA\). We should like to put
+brackets around groups of arguments so that the groups occur in the
+same order in both expressions. Where can we close the first bracket?
+
+\begin{definition}
+A \textbf{common cut} of a family of orders on \(X\) is a subset
+of \(X\) which is an initial segment in every order of the family.
+\end{definition}
+
+On a finite set, a nonempty family of linear orders determines a
+finest such grouping. Indeed the common cuts form a chain, since
+they are initial segments in any one of the orders. Take the
+differences of successive cuts. Any other grouping into the same
+successive sets in all the orders can only join some of these blocks.
+
+In our example the only common cuts are \(\varnothing\) and \(ABC\).
+Delete \(A\). Both orders now read \(BC\), and we can close a bracket
+after \(B\). Where did this cut come from?
+
+Write \(x\to y\) when \(x\) precedes \(y\) in \emph{some} order.
+Write \(x\leadsto_X y\) if we can get from \(x\) to \(y\) by a
+finite string of such arrows in \(X\), allowing the empty string.
+A cut containing \(y\) must contain every \(x\leadsto_X y\).
+
+\begin{theorem}[Extension of cuts]
+Let \(Y\subseteq X\). Every common cut of \(Y\) is the intersection
+with \(Y\) of a common cut of \(X\) if and only if, for \(x,y\in Y\),
+\[
+                 x\leadsto_X y \ \Longrightarrow\ x\leadsto_Y y .
+\]
+\end{theorem}
+\begin{proof}
+Suppose every cut extends. Take the cut of all predecessors of \(y\)
+in \(Y\), including \(y\) itself. Its extension must contain \(x\)
+whenever \(x\leadsto_X y\). Thus \(x\) was already in the cut.
+
+Conversely, given a cut \(D\) of \(Y\), put
+\[
+              C=\{x\in X\mid \exists y\in D,\ x\leadsto_X y\}.
+\]
+Then \(C\) is a common cut and contains \(D\). If \(x\in C\cap Y\),
+replace its path to \(y\) by one inside \(Y\). Hence \(x\in D\).
+\end{proof}
+
+In the example \(C\to A\to B\), so \(B\) could not be retained
+without \(C\) until we deleted \(A\). Here we knew throughout which
+occurrences corresponded. For an argumentative map we have the
+further problem of finding this correspondence.
+
+\newpage

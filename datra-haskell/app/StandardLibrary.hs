@@ -3,6 +3,8 @@ module StandardLibrary
   ( standardLibraryScope
   ) where
 
+import Control.Monad.Trans.Class (lift)
+import Control.Monad.Trans.Except (ExceptT (..), runExceptT)
 import Data.Bifunctor qualified as Bifunctor
 import DatraHost (datraHostScope)
 import DatraLanguage.Diagnostics (locatedValue)
@@ -10,45 +12,32 @@ import DatraLanguage.Diagnostics.Application (ParseFailure (..))
 import DatraTypes.Module
 import DatraTypes.Module.Source (ModuleSource (ModuleSource))
 import DatraTypes.Scope (Scope)
-import Evaluation.Module
-  ( installPreparedModules
-  , prepareModule
-  )
-import Evaluation.Syntax (syntaxEvaluator)
-import LibraryFiles
-  ( requiredBundledLibrarySource
-  , standardLibraryFileName
-  )
-import Parsing (parseDatraRawLocatedWithSourceName)
-import SyntaxRewriting (rewriteResourceSyntaxLocated)
+import Evaluation.Module (installPreparedModules, prepareModule)
+import Interpreting.Rewrite (parseAndRewriteSourceInScope, rewrittenLocatedExpression)
+import LibraryFiles (requiredBundledLibrarySource, standardLibraryFileName)
 
 standardLibraryScope
   :: StandardLibraryVisibility
   -> IO (Either ParseFailure Scope)
-standardLibraryScope visibility = case visibility of
-  NoStandardLibrary -> pure (Bifunctor.first SyntaxEnvironmentParseFailure datraHostScope)
-  QualifiedStandardLibrary -> install QualifiedModuleImport
-  AllStandardLibrary -> install UnqualifiedModuleImport
+standardLibraryScope visibility = runExceptT $ do
+  base <- ExceptT (pure (Bifunctor.first SyntaxEnvironmentParseFailure datraHostScope))
+  case visibility of
+    NoStandardLibrary -> pure base
+    QualifiedStandardLibrary -> install base QualifiedModuleImport
+    AllStandardLibrary -> install base UnqualifiedModuleImport
   where
-    install mode = do
-      prepared <- prepareStandardLibrary mode
-      pure $ do
-        base <- Bifunctor.first SyntaxEnvironmentParseFailure datraHostScope
-        stdModule <- prepared
-        pure (installPreparedModules (singletonPreparedModules stdModule) base)
+    install base mode = do
+      stdModule <- prepareStandardLibrary base mode
+      pure (installPreparedModules (singletonPreparedModules stdModule) base)
 
 prepareStandardLibrary
-  :: ModuleImportMode
-  -> IO (Either ParseFailure PreparedModule)
-prepareStandardLibrary mode = do
-  sourceText <- requiredBundledLibrarySource standardLibraryFileName
-  pure $ do
-    raw <- Bifunctor.first parseFailure
-      (parseDatraRawLocatedWithSourceName standardLibraryFileName sourceText)
-    base <- Bifunctor.first SyntaxEnvironmentParseFailure datraHostScope
-    rewritten <- Bifunctor.first (parseFailure . SyntaxRewriteParseFailure)
-      (rewriteResourceSyntaxLocated syntaxEvaluator base raw)
-    Bifunctor.first SyntaxEnvironmentParseFailure
-      (prepareModule mode base (ModuleSource standardLibraryFileName (locatedValue rewritten)))
-  where
-    parseFailure = StandardLibraryParseFailure standardLibraryFileName
+  :: Scope
+  -> ModuleImportMode
+  -> ExceptT ParseFailure IO PreparedModule
+prepareStandardLibrary base mode = do
+  sourceText <- lift (requiredBundledLibrarySource standardLibraryFileName)
+  rewritten <- ExceptT . pure . Bifunctor.first (StandardLibraryParseFailure standardLibraryFileName) $
+    parseAndRewriteSourceInScope base standardLibraryFileName sourceText
+  ExceptT . pure . Bifunctor.first SyntaxEnvironmentParseFailure $
+    prepareModule mode base
+      (ModuleSource standardLibraryFileName (locatedValue (rewrittenLocatedExpression rewritten)))

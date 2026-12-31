@@ -1,0 +1,127 @@
+\documentclass[12pt]{article}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{mathtools,amssymb,amsthm}
+\usepackage{tikz-cd}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Variadic Arguments},
+  pdfauthor={@qualiascript and ChatGPT}}
+\title{DaTra: Structured Maps, Atlas Presheaves\\and the Topology of Dependent Variadic Arguments}
+\author{\texttt{@qualiascript} \and ChatGPT}
+\date{}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{example}[definition]{Example}
+\theoremstyle{plain}
+\newtheorem{lemma}[definition]{Lemma}
+\newtheorem{theorem}[definition]{Theorem}
+\newtheorem{corollary}[definition]{Corollary}
+\newcommand{\Set}{\mathsf{Set}}
+\newcommand{\DomIns}{\mathsf{DomIns}}
+\newcommand{\Atl}{\mathsf{Atl}}
+\newcommand{\Conf}{\mathsf{AtlConf}}
+\newcommand{\Trav}{\mathsf{StaAtlTrav}}
+\newcommand{\coal}[1]{\mathopen{[}#1\mathclose{]}}
+\newcommand{\Chr}{\mathsf{Chr}}
+\newcommand{\Merge}{\mathsf{AtlMerge}}
+\newcommand{\HorSum}{\boxplus}
+\newcommand{\Hom}{\operatorname{Hom}}
+\newcommand{\op}{\mathrm{op}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\one}{\mathbf{1}}
+\newcommand{\N}{\mathbb N}
+\newcommand{\C}{\mathcal C}
+\newcommand{\Pow}{\mathcal P}
+\newcommand{\down}[1]{{\downarrow}#1}
+\setlength{\emergencystretch}{1.3em}
+\raggedbottom
+
+\usetikzlibrary{arrows.meta,calc,fit,positioning}
+\tikzset{
+  atlas node/.style={draw,rounded corners=2pt,minimum height=7mm,
+    minimum width=16mm,inner sep=3pt,fill=blue!4},
+  selected node/.style={atlas node,fill=orange!12},
+  atlas arrow/.style={-{Stealth[length=2mm]},semithick},
+  morphism arrow/.style={-{Stealth[length=2mm]},thick,orange!75!black},
+  page label/.style={font=\small\sffamily,text=black!65},
+  atlas label/.style={font=\small\itshape,text=black!70},
+}
+
+
+\newcommand{\chapterline}[5]{%
+  \noindent\makebox[2.8em][l]{\textbf{#2}}%
+  \hyperref[#1]{\textbf{#4}}\hfill
+  \makebox[4.7em][r]{\S\S\,#3}\makebox[2.4em][r]{\pageref{#1}}\par
+  \noindent\hspace*{2.8em}{\footnotesize #5}\par\smallskip}
+\newcommand{\El}{\operatorname{El}}
+\newcommand{\Inc}{\mathsf{DomInc}}
+\newcommand{\pt}{\mathord{*}}
+\newcommand{\Args}{\mathsf{Args}}
+\newcommand{\SeqArgs}{\Args_{\mathrm{seq}}}
+\newcommand{\PosArgs}{\Args_I}
+\newcommand{\OrdArgs}{\Args_I^{\mathrm{ord}}}
+\newcommand{\ListObj}{\mathsf{List}}
+\newcommand{\DT}{\mathsf{DaTra}}
+\newcommand{\Fin}{\operatorname{Fin}}
+\newcommand{\routes}{\mathsf{Fix}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Which arguments may be supplied in either order? When can we
+tell which came first? From atlas presheaves and folio sums we
+construct the list object \(\Args(T)\) and generalize it to dependent
+variadic arguments. Types vary by base change over the values of
+prerequisites. We characterize the symmetry zones admitting every
+permutation and the comparisons that survive assignment descent.
+
+With indexed destinations a successful fill costs
+\(\Theta(n+e+s)\) for \(n\) slots, \(e\) prerequisite edges and
+additional work \(s\). In a symmetry zone we decide uniqueness
+in linear time on the explicit compatibility graph. For arbitrary
+prerequisite orders we characterize simultaneous changes of
+destination. With at most two fixed candidates per atom we decide
+existence and uniqueness in linear time with indexed access.
+With three, 3-SAT reduces
+to deciding whether a given filling has a competitor, even when
+each slot accepts at most two atoms and each prerequisite path
+has at most two edges.
+\end{abstract}
+
+\subsection*{Contents}
+\begingroup\small
+\chapterline{sec:seats}{I}{1--5}{Structured maps}
+{Paginations, atlas morphisms, selections and coalization.}
+\chapterline{sec:reports}{II}{6--10}{Atlas presheaves}
+{The geometric inclusion, confederations and Day convolution.}
+\chapterline{sec:probe}{III}{11--18}{The topology of assignments}
+{Point probes, omission sieves and descent for dependent arguments.}
+\chapterline{sec:folios}{IV}{19--24}{Folio sums}
+{Finite stages, diagonal enumeration, atlas merges and common cuts.}
+\chapterline{sec:braces}{V}{25--31}{Argumentative maps}
+{Written priority, base change of matching and observability of order.}
+\chapterline{sec:arity}{VI}{32--37}{Variadic arguments of a single type}
+{The family of slots, variadic matching and the list object.}
+\chapterline{sec:telescope}{VII}{38--41}{Sequentially dependent arguments}
+{Types over prefixes, the classifying object and descent along the tower.}
+\chapterline{sec:shapes}{VIII}{42--47}{Partially variable argument order}
+{Shapes, the five forms of variadic arguments and symmetry zones.}
+\chapterline{sec:zone-fill}{IX}{48--55}{The cost of filling}
+{Indexed destinations, written priority, forced pairs and query lower bounds.}
+\chapterline{sec:forced-changes}{X}{56--59}{Two candidates and three}
+{Forced changes, the binary algorithm and the reduction from 3-SAT.}
+\endgroup
+
+\noindent We use \code{()} for an atlas map, \code{[]} for coalization
+and \code{\{\}} for an argumentative map. Presheaves take values in a
+universe large enough for their base.
+\newpage
+\input{paper/maps}
+\input{paper/reports}
+\input{paper/probes}
+\input{paper/descent}
+\input{paper/folios}
+\input{paper/matching}
+\input{paper/args}
+\input{paper/telescopes}
+\input{paper/poset-args}
+\end{document}

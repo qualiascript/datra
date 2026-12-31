@@ -4,66 +4,65 @@
 -- traversals.
 module DatraLanguage.Scoping
   ( ChildScope (..)
-  , emptyChildScope
-  , lexicalChildScope
-  , contextualChildScope
-  , providerChildScope
   , staticIdentifierNames
-  , declarationStaticNames
-  , blockEntryStaticNames
-  , declarationCaptureNames
+  , isLiteralBranch
+  , nonStaticIdentifierBranches
   , declarationCaptureHeads
   , DependentBindingKind (..)
   , captureSlotHead
-  , domainGenericStaticNames
-  , domainParameterNames
-  , expressionReferencesScoped
-  , traverseScopedDeclaration
+  , genericBinders
   , traverseScopedBlockEntry
+  , traverseScopedSequence
+  , traverseScopedBranchCaptures
   , traverseScopedExpressionChildren
   ) where
 
-import Data.Functor.Const (Const (..))
 import Data.List (nub)
 import Data.List.NonEmpty qualified as NonEmpty
-import Data.Monoid (Any (..))
-import Data.Set qualified as Set
 import DatraLanguage.AST
-import DatraLanguage.ContextualDeclaration
-  ( ContextualAccessArgument (..)
-  , ContextualDepth
-  , ContextualRole (..)
-  , contextualAccessRole
-  , contextualRoleForIdentifier
-  , contextualSurfaceIdentifier
-  )
+import DatraLanguage.ContextualDeclaration (ContextualRole (..))
 import DatraLanguage.DependentDeclaration
   ( BlockEntry
-  , foldBlockEntry
   , identifierExpressionBranches
   , traverseBlockEntry
   )
-import DatraLanguage.SlotIndex (advanceSlot, zeroSlot)
 
--- | Scope additions introduced by an AST node for one of its direct children.
+-- | Scope additions introduced by an AST node for one of its direct children,
+-- preserving raw binding head expressions without erasing non-singleton or
+-- template heads down to simple identifiers.
 data ChildScope = ChildScope
-  { childScopeLexicalNames :: [SimpleIdentifierString]
+  { childScopeBindingHeads :: [Expression]
   , childScopeContextualRoles :: [ContextualRole]
   , childScopeOpensProvider :: Bool
   }
   deriving (Eq, Show)
 
-emptyChildScope :: ChildScope
-emptyChildScope = ChildScope [] [] False
+instance Semigroup ChildScope where
+  ChildScope h1 r1 p1 <> ChildScope h2 r2 p2 =
+    ChildScope (h1 <> h2) (r1 <> r2) (p1 || p2)
 
-lexicalChildScope :: [SimpleIdentifierString] -> ChildScope
-lexicalChildScope names = ChildScope names [] False
+instance Monoid ChildScope where
+  mempty = ChildScope [] [] False
+
+emptyChildScope :: ChildScope
+emptyChildScope = mempty
+
+lexicalChildScope :: [Expression] -> ChildScope
+lexicalChildScope heads = ChildScope heads [] False
 
 contextualChildScope :: ContextualRole -> ChildScope
 contextualChildScope role = ChildScope [] [role] False
 
 providerChildScope :: ChildScope
 providerChildScope = ChildScope [] [] True
+
+-- | Whether every segment of an identifier branch is a static literal (no
+-- capture interpolations).
+isLiteralBranch :: NonEmpty.NonEmpty (StringTemplateInterpolation Expression) -> Bool
+isLiteralBranch = all isLiteral
+  where
+    isLiteral (TemplateLiteral _) = True
+    isLiteral (TemplateInterpolation _) = False
 
 -- | Collect every statically literal identifier name in an identifier head,
 -- delegating directly to 'identifierExpressionBranches'.
@@ -73,17 +72,14 @@ staticIdentifierNames headExpression =
   | TemplateLiteral literal NonEmpty.:| [] <- identifierExpressionBranches headExpression
   ]
 
--- | Statically literal names bound by a dependent declaration head.
-declarationStaticNames :: DependentDeclaration Expression -> [SimpleIdentifierString]
-declarationStaticNames = staticIdentifierNames . dependentDeclarationHead
-
--- | Statically literal names introduced by an admitted block entry.
-blockEntryStaticNames :: BlockEntry Expression -> [SimpleIdentifierString]
-blockEntryStaticNames = foldBlockEntry (\headExpr _ _ -> staticIdentifierNames headExpr)
-
--- | Named capture slots (@%(x : T)@ or @%(x := v)@) declared in a declaration head.
-declarationCaptureNames :: Expression -> [SimpleIdentifierString]
-declarationCaptureNames = concatMap staticIdentifierNames . declarationCaptureHeads
+-- | Non-static identifier branches of a head expression that could dynamically
+-- match names at runtime (parameterized templates or dynamic @$expr@ heads).
+nonStaticIdentifierBranches
+  :: Expression
+  -> [NonEmpty.NonEmpty (StringTemplateInterpolation Expression)]
+nonStaticIdentifierBranches headExpression = case identifierExpressionBranches headExpression of
+  [] -> [TemplateInterpolation headExpression NonEmpty.:| []]
+  branches -> filter (not . isLiteralBranch) branches
 
 -- | Whether a dependent identifier binding or named template capture slot was
 -- written with @:@ (a type annotation, rejecting singletons) or @:=@ (a value
@@ -110,95 +106,150 @@ declarationCaptureHeads headExpression = nub
   , Just nameExpression <- [captureSlotHead value]
   ]
 
--- | Statically literal generic binder names introduced directly by a function
--- domain (stopping at nested function types).
-domainGenericStaticNames :: Expression -> [SimpleIdentifierString]
-domainGenericStaticNames = go
+-- | The written domain is the sole source of generic introductions.
+-- Nested functions establish a new owner for their domains.
+genericBinders :: Expression -> [GenericArgument Expression]
+genericBinders = go
   where
     go expressionValue = case expressionValue of
       FunctionTypeExpression {} -> []
-      GenericIntroductionExpression introduction ->
-        staticIdentifierNames (genericArgumentName introduction)
+      GenericIntroductionExpression introduction -> [introduction]
       _ -> concatMap go (expressionChildren expressionValue)
 
--- | Statically literal parameter names bound by a function domain (stopping at
--- nested function types and generic introductions).
-domainParameterNames :: Expression -> [SimpleIdentifierString]
-domainParameterNames = go
+-- | Generic binder head expressions introduced directly by a function domain
+-- (stopping at nested function types).
+domainGenericHeads :: Expression -> [Expression]
+domainGenericHeads = map genericArgumentName . genericBinders
+
+-- | Ordinary parameter head expressions bound by a function domain (stopping
+-- at nested function types and generic introductions).
+domainParameterHeads :: Expression -> [Expression]
+domainParameterHeads = go
   where
     go expressionValue = case expressionValue of
       DeclarationExpression declaration ->
-        maybe [] (staticIdentifierNames . fst) (unmodifiedDeclaration declaration)
+        maybe [] (pure . fst) (unmodifiedDeclaration declaration)
       FunctionTypeExpression {} -> []
       GenericIntroductionExpression {} -> []
       _ -> concatMap go (expressionChildren expressionValue)
 
--- | Decide whether an expression may reference depth-0 @ContextualIt@ or any
--- unshadowed identifier accepted by the supplied predicate. Single authority
--- shared by 'Evaluation.Identifier' and 'Evaluation.Inverse' so contextual
--- @it@ depth, lexical shadowing, @Lookup@, and @ScopedExpression@ isolation
--- stay consistent across modules.
-expressionReferencesScoped
-  :: (SimpleIdentifierString -> Bool)
-  -> Expression
-  -> Bool
-expressionReferencesScoped matchesBinder = go zeroSlot Set.empty
-  where
-    itSurface = contextualSurfaceIdentifier ContextualIt
+-- | Whether every branch of a declaration head has at least one capture
+-- interpolation (matching 'Evaluation.Declaration.evaluateDeclarationPayload',
+-- which binds local @ContextualIt@ on the body iff captures are non-empty).
+allBranchesParameterized :: Expression -> Bool
+allBranchesParameterized headExpression = case identifierExpressionBranches headExpression of
+  [] -> False
+  branches -> not (any isLiteralBranch branches)
 
-    go :: ContextualDepth -> Set.Set SimpleIdentifierString -> Expression -> Bool
-    go itDepth shadowed expr
-      | Just (ContextualIt, accessArg) <- contextualAccessRole expr =
-          case accessArg of
-            ContextualZeroDepth -> itDepth == zeroSlot
-            ContextualDynamicDepth -> True
-      | otherwise = case expr of
-          Lookup _ -> True
-          GenericIntroductionExpression _ -> True
-          IdentifierReference refName
-            | Set.member refName shadowed -> False
-            | refName == itSurface -> itDepth == zeroSlot
-            | contextualRoleForIdentifier refName == Just ContextualIt -> True
-            | otherwise -> matchesBinder refName
-          _ -> getAny . getConst $ traverseScopedExpressionChildren visitChild expr
-      where
-        visitChild scope child
-          | childScopeOpensProvider scope = Const (Any False)
-          | otherwise = Const . Any $
-              let nextShadowed = Set.union shadowed (Set.fromList (childScopeLexicalNames scope))
-                  itDelta = length (filter (== ContextualIt) (childScopeContextualRoles scope))
-              in go (advanceSlot itDelta itDepth) nextShadowed child
-
--- | Shared head/body child scopes for declarations and block entries: pushes
--- local @ContextualIt@ on both sides, plus capture-slot names on the body.
-declarationChildVisitors
+-- | Standalone expression declarations (@a : T@, @a := v@, @a : T := v@)
+-- evaluate with bidirectional @ContextualIt@ on both head and body.
+standaloneDeclarationChildVisitors
   :: (ChildScope -> Expression -> f Expression)
   -> Expression
   -> (Expression -> f Expression, Expression -> f Expression)
-declarationChildVisitors visit headExpr =
+standaloneDeclarationChildVisitors visit _ =
   ( visit (contextualChildScope ContextualIt)
-  , visit (ChildScope (declarationCaptureNames headExpr) [ContextualIt] False)
+  , visit (contextualChildScope ContextualIt)
   )
 
--- | Traverse a declaration's head and body, pushing local @ContextualIt@ on
--- both sides (and any capture slot names onto the body).
-traverseScopedDeclaration
+-- | Block declarations never bind bidirectional @ContextualIt@ in their heads,
+-- and bind @ContextualIt@ in their bodies only when every head branch is
+-- parameterized (0-capture block entries inherit enclosing @it@).
+blockDeclarationChildVisitors
+  :: (ChildScope -> Expression -> f Expression)
+  -> Expression
+  -> (Expression -> f Expression, Expression -> f Expression)
+blockDeclarationChildVisitors visit headExpr =
+  ( visit emptyChildScope
+  , visit (ChildScope
+      (declarationCaptureHeads headExpr)
+      [ContextualIt | allBranchesParameterized headExpr]
+      False)
+  )
+
+traverseScopedDeclarationWith
   :: Applicative f
-  => (ChildScope -> Expression -> f Expression)
+  => ((ChildScope -> Expression -> f Expression) -> Expression -> (Expression -> f Expression, Expression -> f Expression))
+  -> (ChildScope -> Expression -> f Expression)
   -> DependentDeclaration Expression
   -> f (DependentDeclaration Expression)
-traverseScopedDeclaration visit decl =
-  let (visitHead, visitBody) = declarationChildVisitors visit (dependentDeclarationHead decl)
+traverseScopedDeclarationWith visitors visit decl =
+  let (visitHead, visitBody) = visitors visit (dependentDeclarationHead decl)
   in traverseDependentDeclaration visitHead visitBody visitBody decl
 
--- | Traverse an admitted block entry's executable children with the exact same
--- @ContextualIt@ and capture-slot scoping.
+-- | Traverse an admitted block entry's executable children with block
+-- declaration scoping (capture-slot heads and parameterized-branch @it@).
 traverseScopedBlockEntry
   :: Applicative f
   => (ChildScope -> Expression -> f Expression)
   -> BlockEntry Expression
   -> f (BlockEntry Expression)
-traverseScopedBlockEntry visit = traverseBlockEntry (declarationChildVisitors visit)
+traverseScopedBlockEntry visit = traverseBlockEntry (blockDeclarationChildVisitors visit)
+
+-- | Shared block-scoping traversal: items flagged as block-wide (@let@) are
+-- visible across the entire sequence, while sequential items become visible
+-- only to later items. Returns the visited results and all introduced bindings.
+traverseScopedSequence
+  :: (Applicative f, Monoid b)
+  => (item -> Bool)
+  -> (item -> b)
+  -> (b -> item -> f result)
+  -> [item]
+  -> f ([result], b)
+traverseScopedSequence isBlockWide boundOf visit items = step letBound items
+  where
+    letBound = foldMap boundOf (filter isBlockWide items)
+
+    step introduced [] = pure ([], introduced)
+    step introduced (item : rest) =
+      let nextIntroduced
+            | isBlockWide item = introduced
+            | otherwise = boundOf item <> introduced
+      in (\result (restResults, finalIntroduced) -> (result : restResults, finalIntroduced))
+           <$> visit introduced item
+           <*> step nextIntroduced rest
+
+-- | Traverse branch captures, propagating 'ContextualThis' and block-wide
+-- (@let@) / sequential declaration heads introduced by 'BlockBranchCapture'
+-- slots into subsequent items and subsequent captures.
+traverseScopedBranchCaptures
+  :: Applicative f
+  => (ChildScope -> Expression -> f Expression)
+  -> [BranchCapture Expression]
+  -> f [BranchCapture Expression]
+traverseScopedBranchCaptures visit = go emptyChildScope
+  where
+    go _ [] = pure []
+    go acc ((ExpressionBranchCapture expr) : rest) =
+      (:)
+        <$> (ExpressionBranchCapture <$> visit acc expr)
+        <*> go acc rest
+    go acc ((BlockBranchCapture expr) : rest) =
+      let blockScope = contextualChildScope ContextualThis <> acc
+          (traversedCapture, introducedHeads) = traverseBlock blockScope expr
+          nextScope = lexicalChildScope introducedHeads <> blockScope
+      in (:) <$> (BlockBranchCapture <$> traversedCapture) <*> go nextScope rest
+
+    traverseBlock blockScope capture = case capture of
+      DeclarationExpression decl ->
+        ( DeclarationExpression <$> traverseScopedDeclarationWith blockDeclarationChildVisitors (visit . (blockScope <>)) decl
+        , [dependentDeclarationHead decl]
+        )
+      AtlasMap entries ->
+        let isLetEntry (DeclarationExpression decl) = dependentDeclarationIsLet decl
+            isLetEntry _ = False
+            entryHeads (DeclarationExpression decl) = [dependentDeclarationHead decl]
+            entryHeads _ = []
+            visitItem introduced item =
+              let itemScope = lexicalChildScope introduced <> blockScope
+              in case item of
+                  DeclarationExpression decl ->
+                    DeclarationExpression <$> traverseScopedDeclarationWith blockDeclarationChildVisitors (visit . (itemScope <>)) decl
+                  _ -> visit itemScope item
+        in ( AtlasMap . fst <$> traverseScopedSequence isLetEntry entryHeads visitItem entries
+           , foldMap entryHeads entries
+           )
+      _ -> (visit blockScope capture, [])
 
 -- | Traverse the direct executable children of an expression, supplying the
 -- lexical names, local contextual roles, and opened-provider boundary
@@ -212,19 +263,19 @@ traverseScopedExpressionChildren
 traverseScopedExpressionChildren visit expression = case expression of
   FunctionApplication sig body
     | Just (domain, codomain) <- functionTypeSignature sig ->
-        let domainNames = domainParameterNames domain <> domainGenericStaticNames domain
-            sigScope = lexicalChildScope domainNames
+        let genericHeads = domainGenericHeads domain
+            sigScope = lexicalChildScope genericHeads
             bodyScope = case body of
-              IdentifierReference {} -> emptyChildScope
-              _ -> ChildScope domainNames [ContextualIt] False
+              DeclarationBranchApplication {} ->
+                ChildScope (domainParameterHeads domain <> genericHeads) [ContextualIt] False
+              _ -> emptyChildScope
         in FunctionApplication
             <$> (FunctionTypeExpression
                   <$> visit sigScope domain
                   <*> visit sigScope codomain)
             <*> visit bodyScope body
   FunctionTypeExpression domain codomain ->
-    let domainNames = domainParameterNames domain <> domainGenericStaticNames domain
-        sigScope = lexicalChildScope domainNames
+    let sigScope = lexicalChildScope (domainGenericHeads domain)
     in FunctionTypeExpression
         <$> visit sigScope domain
         <*> visit sigScope codomain
@@ -239,5 +290,10 @@ traverseScopedExpressionChildren visit expression = case expression of
       <$> visit emptyChildScope source
       <*> visit providerChildScope body
   DeclarationExpression declaration ->
-    DeclarationExpression <$> traverseScopedDeclaration visit declaration
+    DeclarationExpression <$> traverseScopedDeclarationWith standaloneDeclarationChildVisitors visit declaration
+  DeclarationBranchApplication reference captures ->
+    DeclarationBranchApplication
+      <$> ((\provider -> reference { declarationReferenceProvider = provider })
+            <$> traverse (traverse (visit emptyChildScope)) (declarationReferenceProvider reference))
+      <*> traverseScopedBranchCaptures visit captures
   _ -> traverseExpressionChildren (visit emptyChildScope) expression

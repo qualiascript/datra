@@ -8,6 +8,7 @@
 -- 'Evaluation.OrdinalIndexedFamily.ordinalIndexedValueFamily'.
 module DatraTypes.Strings.Internal.Codec
   ( constantStringValue
+  , declarationSourceWitnessName
   , templateOrdinalFamily
   , prepareTemplateEvidence
   , prepareTemplateIdentifierImage
@@ -206,6 +207,15 @@ canonicalTemplateString template values =
     projectSegment (CompiledTemplateCapture slot _ _) = do
       selected <- maybe (Left AmbiguousStringTemplate) Right (listSlotAt (slotOffset slot :: Int) values)
       maybe (Left AmbiguousStringTemplate) Right (constantStringValue selected)
+
+declarationSourceWitnessName
+  :: DeclarationSourceWitness
+  -> Either InterpretingError (Maybe NonEmptyDatraString)
+declarationSourceWitnessName witness =
+  case preparedDeclarationTemplate (sourceWitnessBranch witness) of
+    StaticTemplateLiteral literal -> Right literal
+    ParameterizedTemplate template ->
+      canonicalTemplateString template (sourceWitnessValues witness)
 
 -- | Ordinal-indexed product family over the template's capture domains.
 templateOrdinalFamily

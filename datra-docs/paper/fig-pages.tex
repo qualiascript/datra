@@ -1,0 +1,17 @@
+\begin{tikzpicture}[node distance=12mm and 13mm]
+  \node[atlas node] (a2) {\(\{A\}\)};
+  \node[atlas node,right=of a2] (b2) {\(\{B\}\)};
+  \node[atlas node,right=of b2] (c2) {\(\{C\}\)};
+  \node[atlas node,below=of $(a2)!0.5!(b2)$] (a1) {\(\{A\}\)};
+  \node[atlas node,below=of $(b2)!0.5!(c2)$] (bc1) {\(\{B,C\}\)};
+  \node[atlas node,below=15mm of $(a1)!0.5!(bc1)$,
+    minimum width=27mm] (abc0) {\(\{A,B,C\}\)};
+  \draw[atlas arrow] (a2) -- (a1);
+  \draw[atlas arrow] (b2) -- (bc1);
+  \draw[atlas arrow] (c2) -- (bc1);
+  \draw[atlas arrow] (a1) -- (abc0);
+  \draw[atlas arrow] (bc1) -- (abc0);
+  \node[page label,left=10mm of a2] {page 2};
+  \node[page label,left=10mm of a1] {page 1};
+  \node[page label,left=10mm of abc0] {page 0};
+\end{tikzpicture}

@@ -6,22 +6,20 @@ module DatraLanguage.ContextualDeclaration
   , ContextualAccessArgument (..)
   , contextualSurfaceName
   , contextualPrivateName
-  , contextualRoleNames
   , contextualIdentifier
   , contextualSurfaceIdentifier
   , contextualRoleForIdentifier
+  , contextualSurfaceRoleForIdentifier
   , contextualAccess
   , contextualAccessRole
   , isContextualAccessOf
-  , contextualSurfaceDeclaration
+  , isDirectContextualAccessOf
   ) where
 
+import Data.List (find)
 import DatraLanguage.AST
-  ( DependentDeclaration
-  , Expression (..)
+  ( Expression (..)
   , SimpleIdentifierString (SimpleIdentifierString)
-  , declareValue
-  , literalIdentifierExpression
   )
 import DatraLanguage.ContextualRole
 
@@ -36,14 +34,18 @@ contextualIdentifier = SimpleIdentifierString . contextualPrivateNonEmpty
 contextualSurfaceIdentifier :: ContextualRole -> SimpleIdentifierString
 contextualSurfaceIdentifier = SimpleIdentifierString . contextualSurfaceNonEmpty
 
+findContextualRole
+  :: (ContextualRole -> SimpleIdentifierString)
+  -> SimpleIdentifierString
+  -> Maybe ContextualRole
+findContextualRole project identifier =
+  find ((== identifier) . project) [minBound .. maxBound]
+
 contextualRoleForIdentifier :: SimpleIdentifierString -> Maybe ContextualRole
-contextualRoleForIdentifier identifier = case
-    [ role
-    | role <- [minBound .. maxBound]
-    , contextualIdentifier role == identifier
-    ] of
-  role : _ -> Just role
-  [] -> Nothing
+contextualRoleForIdentifier = findContextualRole contextualIdentifier
+
+contextualSurfaceRoleForIdentifier :: SimpleIdentifierString -> Maybe ContextualRole
+contextualSurfaceRoleForIdentifier = findContextualRole contextualSurfaceIdentifier
 
 contextualAccess :: ContextualRole -> Expression
 contextualAccess role = FunctionApplication
@@ -64,11 +66,10 @@ isContextualAccessOf :: ContextualRole -> Expression -> Bool
 isContextualAccessOf role expression =
   contextualAccessRole expression == Just (role, ContextualZeroDepth)
 
--- | The unmarked surface alias installed beside its private primitive
--- (e.g. @this := _this ()@).
-contextualSurfaceDeclaration
-  :: ContextualRole
-  -> DependentDeclaration Expression
-contextualSurfaceDeclaration role = declareValue
-  (literalIdentifierExpression (contextualSurfaceIdentifier role))
-  (contextualAccess role)
+-- | Recognize either a depth-0 private accessor (@_this ()@ / @_it ()@) or a
+-- direct surface reference (@this@ / @it@) for @role@.
+isDirectContextualAccessOf :: ContextualRole -> Expression -> Bool
+isDirectContextualAccessOf role (IdentifierReference ident) =
+  contextualSurfaceRoleForIdentifier ident == Just role
+isDirectContextualAccessOf role expression =
+  isContextualAccessOf role expression

@@ -1,0 +1,161 @@
+\section{Point probes and routings}\label{sec:probe}
+
+Let \(\pt=\Inc\one\). In view of the adjunction of
+\S\ref{sec:charter}, we have
+\[
+               \Hom_{\Trav}(\pt,A)\cong\coal A .
+\]
+We identify a dominion with its underlying set. Put a copy of \(\pt\) at each position of a finite
+set \(X\) and call the resulting confederation the \textbf{probe}
+\(Q_X\). A \textbf{routing} is a function assigning a destination
+tag to each point of this probe. We may choose
+any binary presentation, provided we remember which leaf is which.
+For \(X=\varnothing\) use the empty presentation.
+
+\begin{theorem}[The fiber of a routing]\label{thm:route}
+Let \(\mathcal A\) have components \(A_i\), \(i\in I\), and put
+\(R_i=\coal{A_i}\). For any function \(r:X\to I\) there is a bijection
+\[
+ \{f:Q_X\to\mathcal A\mid T(f)=r\}
+        \ \cong\ \prod_{x\in X} R_{r(x)} .
+\]
+\end{theorem}
+\begin{proof}
+Having specified the destination of each point we have only to give
+the component arrows \(\pt\to A_{r(x)}\). Read each at its sole entry.
+Conversely insert that entry at the root of its designated component.
+\end{proof}
+
+Suppose we leave the destinations unspecified. Summing over them gives
+\[
+ \Hom_{\Conf}(Q_X,\mathcal A)
+ \cong\coprod_{r:X\to I}\prod_{x\in X}R_{r(x)}
+ \cong\left(\coprod_{i\in I}R_i\right)^X .
+\]
+The last bijection sends \((r,a)\) to \(x\mapsto(r(x),a_x)\).
+Take as components the one-page registers of the three districts.
+\begin{center}
+\begin{tabular}{llr}
+\hline
+Seats & Destination of each seat & Choices\\\hline
+One national seat & Any district & \(3+3+3=9\)\\
+Three district seats & Its own district & \(3\cdot3\cdot3=27\)\\
+Three labelled seats & Any district, independently & \(9^3=729\)\\\hline
+\end{tabular}
+\end{center}
+In the last row it is quite possible to choose \(7\) three times.
+Each component arrow is injective. We never asked for a single
+injection of a three-element dominion. That would have given yet
+another answer, \(9\cdot8\cdot7\).
+
+The middle row is the fiber over the identity routing. Restriction
+to a subset of the seats carries this fiber to the fiber over the
+corresponding inclusion.
+
+\newpage
+\section{Assignments as a pullback}\label{sec:pullback}
+
+Write \(\Pow(I)\) for the subsets of \(I=T(\mathcal A)\), ordered
+by inclusion. For \(Y\subseteq X\subseteq I\) take \(Q_Y\to Q_X\) to be the
+inclusion on tags and the identity at each point. These maps compose,
+whatever the bracketings. Thus \(Q:\Pow(I)\to\Conf\) is a functor.
+Restrict the representable \(y\mathcal A\) along \(Q\) and send an arrow to its function of tags.
+In \(\widehat{\Pow(I)}\) form the pullback
+\[
+\begin{tikzcd}[column sep=huge,row sep=large]
+ \routes_{\mathcal A} \arrow[r,hook] \arrow[d]
+   \arrow[dr,phantom,very near start,"\lrcorner"]&
+ \Hom_{\Conf}(Q_{-},\mathcal A)\arrow[d,"T"]\\
+ \one \arrow[r,"\iota"'] & \Set(-,I) .
+\end{tikzcd}
+\]
+Here \(\iota_X\) selects the inclusion \(X\hookrightarrow I\).
+The lower arrow is natural precisely because restricting an inclusion
+gives the inclusion of the smaller set.
+
+\begin{theorem}[The assignment presheaf]\label{thm:probe}
+There is a natural isomorphism
+\[
+            \routes_{\mathcal A}\cong F_R,\qquad
+            F_R(X)=\prod_{i\in X}\coal{A_i}.
+\]
+\end{theorem}
+\begin{proof}
+Use Theorem~\ref{thm:route} at \(\iota_X\). Precomposing with
+\(Q_Y\to Q_X\) keeps the same component arrows at \(i\in Y\).
+Reading them at their points therefore gives exactly the restriction
+of the assignment to \(Y\).
+\end{proof}
+
+Use the district names as tags and abbreviate \(\{A,C\}\) by \(AC\),
+and similarly for other subsets. The delegation of \S\ref{sec:selection}
+gives an arrow from \(Q_{ABC}\). Precomposing with the inclusions
+of \(Q_{AC}\) and \(Q_{BC}\) gives our two original reports. We now
+know why \(AC\) need not be a page. It is the \emph{source} we
+changed, leaving the country alone.
+
+We have obtained restriction for free by precomposition. There is
+still a question about the reverse direction. Suppose we see the
+delegation only on \(AB\). If Copper has just one candidate we can
+recover the whole arrow in the fiber. Among the unrestricted arrows
+there are still seven choices for the last point. Which families of
+sources suffice to determine an arrow depends on which arrows we
+allow.
+
+\newpage
+\section{Sieves, base change and descent}\label{sec:sheaf}
+
+Given \(F\in\widehat\C\), a family of observations of \(X\) consists
+of arrows \(f:Y\to X\). Whenever we can look along \(f\), we can look
+along \(fg\) for any \(g:Z\to Y\). Closing under this operation
+gives a \textbf{sieve} \(S\hookrightarrow yX\). Pulling the sieve
+back along \(h:W\to X\) gives
+\[
+             h^*S=\{g:Z\to W\mid hg\in S\}.
+\]
+This is the pullback along \(yh\) in the presheaf topos. It makes
+sense even if \(\C\) has no pullbacks.
+
+\begin{definition}
+A \textbf{Grothendieck topology} \(J\) specifies covering sieves
+on each \(X\). The maximal sieve covers, a pullback of a cover
+covers, and a sieve \(R\) covers if there is a cover \(S\) such that
+\(f^*R\) covers for each \(f\in S\).
+\end{definition}
+
+A \textbf{matching family} on \(S\) is a choice of \(a_f\in F(Y)\)
+for each \(f:Y\to X\) in \(S\) such that \(a_{fg}=F(g)a_f\).
+In other words it is a transformation \(S\to F\). We call \(F\)
+a \textbf{sheaf} if for each covering sieve the restriction
+\[
+      F(X)\cong\Hom(yX,F)\longrightarrow\Hom(S,F)
+\]
+is a bijection. This unique gluing property is called \textbf{descent}.
+A family of arrows covers if the sieve it generates covers. We order
+topologies by inclusion of their covering sieves, calling the larger
+one finer. A sieve containing a cover covers by transitivity.
+We seek the finest topology making the pullback
+\(\routes_{\mathcal A}\) of \S\ref{sec:pullback} a sheaf.
+
+For later use, the \textbf{sheafification} of a presheaf \(E\) is
+an arrow \(q:E\to F\) to a sheaf such that for every sheaf \(G\),
+precomposition with \(q\) induces a bijection
+\[
+                   \Hom(F,G)\xrightarrow{\ \sim\ }\Hom(E,G).
+\]
+We call \(F\) the \textbf{associated sheaf} of \(E\).
+
+\subsection*{Stability under base change}
+Try \(R_A=\varnothing\) and \(R_B=\{2,3,5\}\). Observing just \(A\)
+in \(AB\) gives a bijection \(F_R(AB)\to F_R(A)\). Both sets are
+empty. If we accept this test, we have apparently shown that \(B\)
+can be omitted. Pull the same observation back to \(B\) alone.
+We are left with
+\[
+                    \{2,3,5\}\longrightarrow\one .
+\]
+The empty assignment admits three extensions over \(B\). A covering
+sieve must work in every smaller context, including those in which
+an unrelated obstruction to making a choice has disappeared.
+
+\newpage

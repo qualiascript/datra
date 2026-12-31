@@ -147,7 +147,7 @@ mapFromInsertion insertion components =
 makeNothing :: InterpretedValue
 makeNothing = value
   where
-    semantics = OptionalAbsentSemantics
+    semantics = NothingSemantics
     value =
       makeTotalAtlasMapValue
         NothingForm

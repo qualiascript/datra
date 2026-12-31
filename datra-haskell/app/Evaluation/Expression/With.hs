@@ -7,36 +7,28 @@ module Evaluation.Expression.With
 import DatraTypes
 import DatraTypes.Evaluation
   ( EvalM
-  , askIdentity
   , askScope
   , evalExpression
-  , inEvalContext
-  , withEvalIdentity
+  , withEvalScope
   )
 import Evaluation.Expression.Block (executeExpressionBlockM)
 import Evaluation.Expression.Protected (runProtectedOperationM)
 import Evaluation.Scope
-  ( enterScope
+  ( enterScopeM
   , extendStrictImports
   , handoffScopeValue
   )
-import Evaluation.Scope.GenericProtection (genericContinuationHandoff)
 
 evaluateWithExpressionM :: WithExpression -> EvalM InterpretedValue
 evaluateWithExpressionM withExpression = do
-  identity <- askIdentity
   scope <- askScope
-  let operandsId :& bodyId :& _ = forkIdentities identity
-      operands = withExpressionOperands withExpression
-      evaluate (operandIdentity, operand) = withEvalIdentity operandIdentity $ do
+  let evaluate operand = do
         value <- evalExpression operand
         case interpretedExpressionBlock value of
           Nothing -> pure value
           Just block -> executeExpressionBlockM block
-  sources <- traverse evaluate (indexedEvaluationIdentities operandsId operands)
+  sources <- traverse evaluate (withExpressionOperands withExpression)
   runProtectedOperationM sources $ \actuals -> do
-    let child = extendStrictImports actuals
-          (enterScope bodyId genericContinuationHandoff scope)
-        bodyExprId :& _ = forkIdentities bodyId
-    value <- inEvalContext bodyExprId child (evalExpression (withExpressionBody withExpression))
+    child <- extendStrictImports actuals <$> enterScopeM scope
+    value <- withEvalScope child (evalExpression (withExpressionBody withExpression))
     pure (handoffScopeValue child value)

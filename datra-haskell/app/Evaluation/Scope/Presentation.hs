@@ -11,19 +11,20 @@ import DatraTypes
   ( Decision (DecisionProved)
   , InterpretedValue
   , InterpretingError
+  , PresentationOutcome
   , ValuePresentation (DeclarationPresentation)
   , compareIntegerLimitValues
   , minusValue
   , naturalValue
   , presentCanonicalValue
   , presentValueWith
-  , renderValuePresentation
+  , requireCanonicalValueText
   )
 import DatraTypes.Scope (Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Lookup (recoverVisibleDeclarationInScope)
 
-presentValueInScope :: Scope -> InterpretedValue -> Either InterpretingError ValuePresentation
+presentValueInScope :: Scope -> InterpretedValue -> PresentationOutcome
 presentValueInScope scope = presentValueWith (recoverDirectInScope scope) tryNegatedPositive
   where
     tryNegatedPositive value
@@ -32,7 +33,7 @@ presentValueInScope scope = presentValueWith (recoverDirectInScope scope) tryNeg
       | otherwise = Nothing
 
 canonicalValueTextInScope :: Scope -> InterpretedValue -> Either InterpretingError String
-canonicalValueTextInScope scope = fmap renderValuePresentation . presentValueInScope scope
+canonicalValueTextInScope scope = requireCanonicalValueText . presentValueInScope scope
 
 recoverDirectInScope :: Scope -> InterpretedValue -> Maybe ValuePresentation
 recoverDirectInScope scope value =

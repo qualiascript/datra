@@ -188,7 +188,11 @@ prettyExpression (DeclarationBranchApplication reference []) =
     (prettyCanonicalForm DeclarationBranchForm (prettyBranchReference reference))
 prettyExpression (DeclarationBranchApplication reference captures) =
   qualifyBranch reference (prettyCanonicalForm DeclarationBranchApplicationForm
-    (prettyBranchReference reference <> map prettyExpression captures))
+    (prettyBranchReference reference <> map prettyBranchCapture captures))
+  where
+    prettyBranchCapture (ExpressionBranchCapture expr) = prettyExpression expr
+    prettyBranchCapture (BlockBranchCapture expr) =
+      prettyCanonicalForm BlockCaptureForm [prettyExpression expr]
 prettyExpression (IdentifierReference (SimpleIdentifierString name)) =
   prettyCanonicalForm IdentifierReferenceForm
     [pretty (renderNonEmptyIdentifierWithPrefix
