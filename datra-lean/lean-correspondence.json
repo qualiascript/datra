@@ -5833,6 +5833,41 @@
       "lean_declaration": "runPath_project"
     },
     {
+      "id": "ATLAS-CONFEDERATION-SINGLETON-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "singletonAtlasConfederationHom",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.NativeHom",
+      "lean_declaration": "singleton_component"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-LEFT-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "leftAtlasConfederationInclusion",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.NativeHom",
+      "lean_declaration": "left_component"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-RIGHT-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "rightAtlasConfederationInclusion",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.NativeHom",
+      "lean_declaration": "right_component"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-PAIRED-ARROWS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "mergeAtlasConfederationHoms",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.NativeHom",
+      "lean_declaration": "pair_components"
+    },
+    {
+      "id": "ATLAS-CONFEDERATION-PAIRED-TARGETS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_declaration": "mergeAtlasConfederationHoms",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.NativeHom",
+      "lean_declaration": "pair_targets"
+    },
+    {
       "id": "ATLAS-CONFEDERATION-TAGGED-RESULT",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Result.hs",
       "haskell_declaration": "atlasMergePresentationResult",

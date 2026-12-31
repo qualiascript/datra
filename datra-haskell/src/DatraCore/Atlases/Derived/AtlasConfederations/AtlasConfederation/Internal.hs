@@ -13,6 +13,7 @@ import AtlasConfederation.Presentation
 import StableAtlasTransversal.Core (StableAtlasTransversal)
 
 -- | The arrow action of the singleton-confederation embedding.
+-- ALIGN: ATLAS-CONFEDERATION-SINGLETON-ARROW.
 singletonAtlasConfederationHom
   :: Atlas
        sourceAtlasScope sourcePaginationScope sourceCellData
@@ -48,6 +49,7 @@ singletonAtlasConfederationHom sourceAtlas targetAtlas transversal =
 
 -- | Include the left family into a tagged merge using identity component
 -- arrows.
+-- ALIGN: ATLAS-CONFEDERATION-LEFT-ARROW.
 leftAtlasConfederationInclusion
   :: AtlasConfederation leftScope leftIndex
   -> AtlasConfederation rightScope rightIndex
@@ -66,6 +68,7 @@ leftAtlasConfederationInclusion left right =
 
 -- | Include the right family into a tagged merge using identity component
 -- arrows.
+-- ALIGN: ATLAS-CONFEDERATION-RIGHT-ARROW.
 rightAtlasConfederationInclusion
   :: AtlasConfederation leftScope leftIndex
   -> AtlasConfederation rightScope rightIndex
@@ -85,6 +88,8 @@ rightAtlasConfederationInclusion left right =
 -- | Apply two confederation morphisms componentwise to merged
 -- confederations.  The tag map is 'Either'-functorial and each branch retains
 -- the corresponding stable component path.
+-- ALIGN: ATLAS-CONFEDERATION-PAIRED-ARROWS.
+-- ALIGN: ATLAS-CONFEDERATION-PAIRED-TARGETS.
 mergeAtlasConfederationHoms
   :: AtlasConfederation leftSourceScope leftSourceIndex
   -> AtlasConfederation rightSourceScope rightSourceIndex

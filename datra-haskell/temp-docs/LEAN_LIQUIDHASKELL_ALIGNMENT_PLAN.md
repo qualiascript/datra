@@ -495,7 +495,7 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 1,890 registered correspondences and zero
+The inventory check passes with 1,895 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
@@ -508,16 +508,16 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 1,867 distinct qualified Lean names in the
-manifest. It checks the axioms of 676 declarations, including 209 in
-`AtlasMerge`, 20 in `Charter`, 44 in `AtlasConfederation`, 46 in
+The native audit resolves all 1,872 distinct qualified Lean names in the
+manifest. It checks the axioms of 681 declarations, including 209 in
+`AtlasMerge`, 20 in `Charter`, 49 in `AtlasConfederation`, 46 in
 `DataTransformation`, 33 in `AtlasExtent`, 52 in `AtlasCoveredPageElement`
 and 228 in `AtlasSequence` plus four in `AtlasInclusionTrace`,
 five in `AtlasOrderedInclusion`, two in `AtlasTransposal.Element.Order`,
 ten in `OwnedTransposalElement`, five in `OwnedPageElement`, two in `FolioData`,
 eight in `ChainSequence`, four in `Ordinal` and four
 coalization results in `Datra.Semantics`. Of the audited declarations, 49 require
-no axioms. The other 627 use only `propext`,
+no axioms. The other 632 use only `propext`,
 `Classical.choice` and `Quot.sound`.
 
 The native Lean build passes, including the shared inverse
@@ -1751,7 +1751,24 @@ both owners through `atlasConfederationWitness`. The family arrow module
 passes 56 constraints. One public client checks both modules in two compiler
 calls, one for the baseline and one for all 18 component and 17 family
 rejections. An unchanged replay needs no compiler calls. The canonical
-assemblies in `AtlasConfederation.Internal` still need their own proof.
+assemblies in `AtlasConfederation.Internal` still need LiquidHaskell
+endpoint contracts and independent public clients.
+
+[Canonical family arrows](../../datra-lean/Executable/Atlas/ConfederationArrows.lean)
+check the native path before interpreting it. `NativeHom.singleton_component`
+keeps the supplied stable syntax as one primitive. `left_component` and
+`right_component` select the original witness with an identity path.
+`pair_components` keeps each branch's exact tag image and component path
+and gives the same typed Hom as `Hom.pair` after interpretation.
+
+`NativeHom.pair_targets` states the condition on the two target families
+supplied separately to `mergeAtlasConfederationHoms`. For each source tag,
+the supplied branch must select the same witness at the image tag as the
+branch arrow's actual target. This condition is necessary and sufficient
+for the paired path endpoints. It permits differences at unreached tags.
+Whole-family witness equality is sufficient if a caller already has it.
+Check both source owners independently and reject a changed selected
+witness even when the family sizes agree.
 
 In Lean, `NativeHom.comp` obtains the middle equality from
 `first.target i` and `second.source (first.index i)`. The proof
