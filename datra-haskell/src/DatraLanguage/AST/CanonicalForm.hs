@@ -10,6 +10,7 @@ module DatraLanguage.AST.CanonicalForm
 
 data CanonicalForm
   = ArgumentativeMapForm
+  | CoalizedMapForm
   | FunctionForm
   | GenericIntroductionForm
   | IdentifierReferenceForm
@@ -25,6 +26,7 @@ data CanonicalForm
 
 canonicalFormName :: CanonicalForm -> String
 canonicalFormName ArgumentativeMapForm = "argumentative-map"
+canonicalFormName CoalizedMapForm = "coalized-map"
 canonicalFormName FunctionForm = "fun"
 canonicalFormName GenericIntroductionForm = "generic-introduction"
 canonicalFormName IdentifierReferenceForm = "ref"

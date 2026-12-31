@@ -18,6 +18,7 @@ import DatraLanguage.AST
   , LiteralTemplatePart (..)
   , GenericArgument (..)
   , GenericPolarity (..)
+  , DeclarationBranchProvider (CallerProvider)
   , DeclarationBranchReference (..)
   , SimpleIdentifierString
   , StringTemplateInterpolation (..)
@@ -68,7 +69,7 @@ import DatraLanguage.AST.Surface
   , openSyntaxGroup
   , terminatedSequence
   , unresolvedSequence
-  , pattern ProviderQualifiedExpression
+  , pattern AccessExpression
   , pattern ReverseMapSpecification
   , pattern UnresolvedApplication
   , pattern UnresolvedSyntaxLiteral
@@ -189,6 +190,11 @@ testTree =
     , testCase "dependent comment syntax" testDependentCommentSyntax
     , testCase "syntax separator elision" testSyntaxSeparatorElision
     , testCase "unresolved postfix syntax" testUnresolvedPostfixSyntax
+    , testCase "unified tight @ access syntax and rendering" testUnifiedAccessSyntax
+    , testCase "PR 3B generic DeclarationBranchApplication source rendering and SlotIndex precedences"
+        testPr3bSourceReconstructionAndPrecedence
+    , testCase "PR 3C square-bracket coalized maps and >< retirement"
+        testPr3cCoalizedMapBrackets
     , testCase "template captures keep grouped ASTs and split at their own delimiters"
         testStructuralTemplateCaptures
     , testCase "syntax regressions" regressionTests
@@ -269,11 +275,11 @@ testStructuralNormalization = do
         (IdentifierExpression (groupSyntax (EitherType (EitherType first second) third))) branchOne Nothing
       normalizedReference = DeclarationBranchReference
         (IdentifierExpression (EitherType first (EitherType second third))) branchOne Nothing
-      capture = Coalization (groupSyntax (AtlasMap [ref "value"]))
+      capture = CoalizedMap [groupSyntax (AtlasMap [ref "value"])]
       selected = DeclarationBranchApplication reference
         [BlockBranchCapture (AtlasMap []), ExpressionBranchCapture capture]
       normalized = DeclarationBranchApplication normalizedReference
-        [BlockBranchCapture (AtlasMap []), ExpressionBranchCapture (Coalization (ref "value"))]
+        [BlockBranchCapture (AtlasMap []), ExpressionBranchCapture (CoalizedMap [ref "value"])]
       declaration = declareValue
         (literalIdentifierExpression (ident "local"))
         (ReverseMapSpecification (ref "Nat") selected)
@@ -580,17 +586,25 @@ testUnresolvedPostfixSyntax = do
     "(Nat ++)" spaced
   assertRaw "exact syntax is not restricted to a pure identifier"
     "(hello!!!!)" punctuated
-  assertBool "insertion uses brackets instead of an infix at sign"
-    (isLeft (parseSourceExpression "values @ index"))
-  assertRaw "brackets keep a nested insertion together"
+  assertBool "tight @ rejects horizontal spaces around the operator"
+    (isLeft (parseSourceExpression "values @ index")
+      && isLeft (parseSourceExpression "values@ index")
+      && isLeft (parseSourceExpression "values @index"))
+  assertRaw "brackets build a coalized map operand"
     "(values[indices[first]])"
-    (MapAccess (ref "values") (MapAccess (ref "indices") (ref "first")))
-  assertRaw "the at sign builds the provider-qualification AST"
+    (UnresolvedApplication
+      [ ref "values"
+      , CoalizedMap [UnresolvedApplication [ref "indices", CoalizedMap [ref "first"]]]
+      ])
+  assertRaw "the at sign builds the unified access AST"
     "(owner@(phrase))"
-    (ProviderQualifiedExpression (ref "owner") (ref "phrase"))
-  assertEqual "source rendering preserves provider qualification"
-    "owner@(phrase)"
-    (renderSourceExpression (ProviderQualifiedExpression (ref "owner") (ref "phrase")))
+    (AccessExpression (ref "owner") (ref "phrase"))
+  assertEqual "source rendering omits parentheses for an atomic @ selector"
+    "owner@phrase"
+    (renderSourceExpression (AccessExpression (ref "owner") (ref "phrase")))
+  assertEqual "source rendering parenthesizes a compound @ selector"
+    "owner@(do x)"
+    (renderSourceExpression (AccessExpression (ref "owner") (UnresolvedApplication [ref "do", ref "x"])))
   assertRaw "postfix optional stops before a compact sequence separator"
     "(Block?; Expr -> FunctionBody)"
     (FunctionType
@@ -1227,9 +1241,9 @@ regressionTests = do
     (Multiplication Skip Skip)
   assertRejected "bare left skip is ambiguous with multiplication" "* * 7"
   assertRejected "bare right skip is ambiguous with multiplication" "7 * *"
-  assertAstOutput "coalization keeps a map operand at the current level"
-    ">< (1; 2)"
-    (Coalization (AtlasMap [natural 1, natural 2]))
+  assertAstOutput "coalized map brackets keep a sequence at the current level"
+    "[1; 2]"
+    (CoalizedMap [natural 1, natural 2])
   assertAstOutput "skip composes in an ordered map"
     "(*, 3)"
     (MapConcatenation Skip (natural 3))
@@ -1247,7 +1261,7 @@ regressionTests = do
   mapM_ (\value -> assertAstRoundTrip "new syntax AST roundtrip" (renderExpression value))
     [ scopeAccess (ref "_this") "abc"
     , Overload (natural 1) (natural 2)
-    , Coalization (AtlasMap [natural 1, natural 2])
+    , CoalizedMap [natural 1, natural 2]
     , datraRef ["add"]
     , GenericIntroductionExpression
         (genericArgument GenericProduct "T" True Nothing)
@@ -1368,9 +1382,9 @@ regressionTests = do
     "{value? : Any} -> Nat do yield value"
     optionalInput (ref "Nat")
   assertParsedFunctionWithDo "an explicit coalized codomain owns the following body"
-    "{value? : Any} -> >< (Nat; Nat) do yield value"
+    "{value? : Any} -> [Nat; Nat] do yield value"
     optionalInput
-    (Coalization (AtlasMap [ref "Nat", ref "Nat"]))
+    (CoalizedMap [ref "Nat", ref "Nat"])
   categoryHole <- parseSource (unlines
     [ "(Expr := Int"
     , "`take %Expr` := (Int -> Int) Datra.fun_body"
@@ -2270,10 +2284,10 @@ regressionTests = do
     [ (Lookup (ref "a"), "~a")
     , (Lookup (asciiString "a"), "~$a")
     , (Lookup tupleOperand, "~(a , b)")
-    , (MapAccess (Lookup (ref "a")) (natural 0), "~a[0]")
+    , (MapAccess (Lookup (ref "a")) (natural 0), "~a@0")
     , (Lookup (Addition (ref "a") (ref "b")), "~(a + b)")
-    , (MapAccess (scopeAccess (ref "_this") "a") (natural 0), "_this.a[0]")
-    , (MapAccess (scopeAccess (ref "other") "a") (natural 1), "other.a[1]")
+    , (MapAccess (scopeAccess (ref "_this") "a") (natural 0), "_this.a@0")
+    , (MapAccess (scopeAccess (ref "other") "a") (natural 1), "other.a@1")
     ]
   let alternatives = EitherType (AST.asciiString "up") (AST.asciiString "down")
   assertAstOutput "assignment retains its complete alternative value"
@@ -2629,6 +2643,7 @@ genExpression =
     ]
     [ AtlasMap <$> Gen.list (Range.linear 0 6) genExpression
     , ArgumentativeMap <$> Gen.list (Range.linear 0 6) genExpression
+    , CoalizedMap <$> Gen.list (Range.linear 0 6) genExpression
     , pure Skip
     , Gen.subterm2 genExpression genExpression FunctionType
     , Gen.subterm2 genExpression genExpression FunctionApplication
@@ -2792,6 +2807,236 @@ assertAstSyntax = do
     (renderExpression (rangeCall "from" (ref "a") Upwards))
   assert "library types render as identifier references"
     (renderExpression (ref "Nat") == "(ref $Nat)")
+
+testUnifiedAccessSyntax :: IO ()
+testUnifiedAccessSyntax = do
+  let expectRaw label src expected = case parseSourceExpression src of
+        Left failure -> assertFailure (label <> ": unexpected failure: " <> renderParseFailure failure)
+        Right actual -> assertEqual label expected actual
+      expectRejected label src =
+        assertBool (label <> ": expected rejection for " <> show src)
+          (isLeft (parseSourceExpression src))
+      expectSourceRoundTrip label expr expectedSrc = do
+        assertEqual (label <> " (source render)") expectedSrc (renderSourceExpression expr)
+        case parseSourceExpression expectedSrc of
+          Left failure -> assertFailure (label <> " (reparse): " <> renderParseFailure failure)
+          Right _ -> pure ()
+      expectCanonicalRoundTrip label expr = do
+        let rendered = renderExpression expr
+        case parseDatraAst rendered of
+          Left failure -> assertFailure (label <> " (canonical): " <> renderParseFailure failure)
+          Right decoded -> assertEqual (label <> " (canonical round trip)") rendered (renderExpression decoded)
+  -- Full PR 3A access table (raw surface syntax)
+  expectRaw "a@b@c associates left"
+    "a@b@c"
+    (AccessExpression (AccessExpression (ref "a") (ref "b")) (ref "c"))
+  expectRaw "a@(b@c) computes selector first"
+    "a@(b@c)"
+    (AccessExpression (ref "a") (AccessExpression (ref "b") (ref "c")))
+  expectRaw "a@b.c projects from the selection"
+    "a@b.c"
+    (ScopedExpression (AccessExpression (ref "a") (ref "b")) (ref "c"))
+  expectRaw "a@(b.c) projects inside the selector"
+    "a@(b.c)"
+    (AccessExpression (ref "a") (ScopedExpression (ref "b") (ref "c")))
+  expectRaw "f a.b@(i + 1) binds projection and access inside application"
+    "f a.b@(i + 1)"
+    (UnresolvedApplication
+      [ ref "f"
+      , AccessExpression
+          (ScopedExpression (ref "a") (ref "b"))
+          (Addition (ref "i") (ref "1"))
+      ])
+  expectRaw "slots@(0..n) parses a range selector"
+    "slots@(0..n)"
+    (AccessExpression (ref "slots") (SuperEllipsisRange (ref "0") (ref "n")))
+  expectRaw "a@(0; 1..) parses an inline sequence selector"
+    "a@(0; 1..)"
+    (AccessExpression (ref "a")
+      (unresolvedSequence (ref "0")
+        ((SemicolonSeparator, SuperEllipsisRangePlus (ref "1")) :| [])))
+  expectRaw "a@((0; 1)) retains explicit grouped nested selector"
+    "a@((0; 1))"
+    (AccessExpression (ref "a")
+      (groupSyntax
+        (unresolvedSequence (ref "0")
+          ((SemicolonSeparator, ref "1") :| []))))
+  expectRaw "a@(0, 1..) parses a concatenated selector"
+    "a@(0, 1..)"
+    (AccessExpression (ref "a")
+      (MapConcatenation (ref "0") (SuperEllipsisRangePlus (ref "1"))))
+  expectRaw "Datra@(do yield 1) uses the same surface AccessExpression node"
+    "Datra@(do yield 1)"
+    (AccessExpression (ref "Datra")
+      (UnresolvedApplication [ref "do", ref "yield", ref "1"]))
+  expectRaw "~a@0 accesses the lookup result"
+    "~a@0"
+    (AccessExpression (Lookup (ref "a")) (ref "0"))
+  expectRaw "a@(~b) accepts a parenthesized lookup selector"
+    "a@(~b)"
+    (AccessExpression (ref "a") (Lookup (ref "b")))
+  expectRaw "a@\"key\" accepts a string selector without parentheses"
+    "a@\"key\""
+    (AccessExpression (ref "a") (asciiString "key"))
+  -- Tight @ spacing rejections
+  expectRejected "spaces around @" "a @ b"
+  expectRejected "space after @" "a@ b"
+  expectRejected "space before @" "a @b"
+  expectRejected "spaced @ inside application" "f a @ b"
+  -- Definite MapAccess renders with @ at tight postfix precedence
+  expectSourceRoundTrip "MapAccess left chain"
+    ((ref "a" <@> ref "b") <@> ref "c")
+    "a@b@c"
+  expectSourceRoundTrip "MapAccess nested selector"
+    (ref "a" <@> (ref "b" <@> ref "c"))
+    "a@(b@c)"
+  expectSourceRoundTrip "ScopedExpression after MapAccess"
+    (ScopedExpression (ref "a" <@> ref "b") (ref "c"))
+    "a@b.c"
+  expectSourceRoundTrip "MapAccess with ScopedExpression selector"
+    (ref "a" <@> ScopedExpression (ref "b") (ref "c"))
+    "a@(b.c)"
+  expectSourceRoundTrip "FunctionApplication with projection and MapAccess"
+    (FunctionApplication (ref "f")
+      (ScopedExpression (ref "a") (ref "b") <@> Addition (ref "i") (ref "1")))
+    "f a.b@(i + 1)"
+  expectSourceRoundTrip "MapAccess with range selector"
+    (ref "slots" <@> (ref "0" <..> ref "n"))
+    "slots@(0 .. n)"
+  expectSourceRoundTrip "MapAccess with sequence selector avoids double parens"
+    (ref "a" <@> AtlasMap [ref "0", (ref "1" ..+)])
+    "a@(0 ; 1..)"
+  expectSourceRoundTrip "MapAccess with concatenation selector"
+    (ref "a" <@> (ref "0" <.> (ref "1" ..+)))
+    "a@(0 , 1..)"
+  expectSourceRoundTrip "MapAccess on Lookup omits redundant parens"
+    (Lookup (ref "a") <@> ref "0")
+    "~a@0"
+  expectSourceRoundTrip "MapAccess with Lookup selector parenthesizes symbolic prefix"
+    (ref "a" <@> Lookup (ref "b"))
+    "a@(~b)"
+  expectSourceRoundTrip "MapAccess on postfix range parenthesizes receiver"
+    ((ref "a" ..+) <@> ref "0")
+    "(a..)@0"
+  -- Separate Pretty / CanonicalParsing round trips distinguish <@> vs @
+  assertEqual "canonical MapAccess uses <@>"
+    "(<@> (ref $a) (ref $b))"
+    (renderExpression (ref "a" <@> ref "b"))
+  assertEqual "canonical unrewritten AccessExpression uses @"
+    "(@ (ref $a) (ref $b))"
+    (renderExpression (AccessExpression (ref "a") (ref "b")))
+  expectCanonicalRoundTrip "MapAccess canonical round trip" (ref "a" <@> ref "b")
+  expectCanonicalRoundTrip "AccessExpression canonical round trip" (AccessExpression (ref "a") (ref "b"))
+
+testPr3bSourceReconstructionAndPrecedence :: IO ()
+testPr3bSourceReconstructionAndPrecedence = do
+  -- Token-template DeclarationBranchApplication (stdNaturalLiteral) renders atomically.
+  assertEqual "stdNaturalLiteral 0 renders as 0"
+    "0"
+    (renderSourceExpression (natural 0))
+  assertEqual "stdNaturalLiteral 42 renders as 42"
+    "42"
+    (renderSourceExpression (natural 42))
+  assertEqual "Lookup + MapAccess + stdNaturalLiteral renders as ~a@0"
+    "~a@0"
+    (renderSourceExpression (MapAccess (Lookup (ref "a")) (natural 0)))
+  assertEqual "_this.a@0 renders without redundant parens"
+    "_this.a@0"
+    (renderSourceExpression (MapAccess (scopeAccess (ref "_this") "a") (natural 0)))
+  assertEqual "other.a@1 renders without redundant parens"
+    "other.a@1"
+    (renderSourceExpression (MapAccess (scopeAccess (ref "other") "a") (natural 1)))
+  assertEqual "Lookup over ScopedExpression parenthesizes operand"
+    "~(a.b)"
+    (renderSourceExpression (Lookup (scopeAccess (ref "a") "b")))
+  -- Phrase LiteralTemplate DeclarationBranchApplication rendering.
+  let fromHead = LiteralTemplate (LiteralTemplateSequence
+        ( LiteralTemplateLiteral "from"
+        :| [ LiteralTemplateCapture (ref "Int")
+           , LiteralTemplateLiteral "to"
+           , LiteralTemplateCapture (ref "IntLimit")
+           ]
+        ))
+      fromBranch = DeclarationBranchApplication
+        (DeclarationBranchReference fromHead zeroSlot Nothing)
+        [ ExpressionBranchCapture (natural 1)
+        , ExpressionBranchCapture (Addition (natural 2) (natural 3))
+        ]
+  assertEqual "phrase DeclarationBranchApplication interpolates expression captures"
+    "from 1 to (2 + 3)"
+    (renderSourceExpression fromBranch)
+  assertEqual "phrase DeclarationBranchApplication parenthesizes under postfix @"
+    "(from 1 to (2 + 3))@0"
+    (renderSourceExpression (MapAccess fromBranch (natural 0)))
+  let doHead = LiteralTemplate (LiteralTemplateSequence
+        ( LiteralTemplateLiteral "do"
+        :| [ LiteralTemplateOptional (LiteralTemplateCapture (ref "Block"))
+           , LiteralTemplateLiteral "yield"
+           , LiteralTemplateCapture (ref "Expr")
+           ]
+        ))
+      doWithBlock = DeclarationBranchApplication
+        (DeclarationBranchReference doHead zeroSlot Nothing)
+        [ BlockBranchCapture (AtlasMap [DeclarationExpression (declareValue (literalIdentifierExpression (ident "x")) (natural 1))])
+        , ExpressionBranchCapture (ref "x")
+        ]
+      doNoBlock = DeclarationBranchApplication
+        (DeclarationBranchReference doHead (nextSlot zeroSlot) (Just (CallerProvider (ref "Datra"))))
+        [ ExpressionBranchCapture (natural 5) ]
+  assertEqual "phrase branch with BlockBranchCapture renders block statements"
+    "do x := 1 yield x"
+    (renderSourceExpression doWithBlock)
+  assertEqual "CallerProvider-qualified branch wraps with provider@(...)"
+    "Datra@(do yield 5)"
+    (renderSourceExpression doNoBlock)
+
+testPr3cCoalizedMapBrackets :: IO ()
+testPr3cCoalizedMapBrackets = do
+  let expectRaw label src expected = case parseSourceExpression src of
+        Left failure -> assertFailure (label <> ": unexpected failure: " <> renderParseFailure failure)
+        Right actual -> assertEqual label expected actual
+      expectSourceRoundTrip label expr expectedSrc = do
+        assertEqual (label <> " (source render)") expectedSrc (renderSourceExpression expr)
+        case parseSourceExpression expectedSrc of
+          Left failure -> assertFailure (label <> " (reparse): " <> renderParseFailure failure)
+          Right _ -> pure ()
+      expectCanonicalRoundTrip label expr expectedCanon = do
+        assertEqual (label <> " (canonical render)") expectedCanon (renderExpression expr)
+        case parseDatraAst expectedCanon of
+          Left failure -> assertFailure (label <> " (canonical parse): " <> renderParseFailure failure)
+          Right decoded -> assertEqual (label <> " (canonical round trip)") expectedCanon (renderExpression decoded)
+  expectRaw "empty coalized map []" "[]" (CoalizedMap [])
+  expectRaw "singleton coalized map [x]" "[x]" (CoalizedMap [ref "x"])
+  expectRaw "sequence coalized map [a; b]" "[a; b]" (CoalizedMap [ref "a", ref "b"])
+  expectRaw "concatenation coalized map [a, b]" "[a, b]"
+    (CoalizedMap [MapConcatenation (ref "a") (ref "b")])
+  expectRaw "nested coalized map in sequence access ([10; 20]; 30)@0@1"
+    "([10; 20]; 30)@0@1"
+    (AccessExpression
+      (AccessExpression
+        (groupSyntax (unresolvedSequence (CoalizedMap [ref "10", ref "20"])
+          ((SemicolonSeparator, ref "30") :| [])))
+        (ref "0"))
+      (ref "1"))
+  expectRaw "a@[0; 1] parses coalized map selector without extra parens"
+    "a@[0; 1]"
+    (AccessExpression (ref "a") (CoalizedMap [ref "0", ref "1"]))
+  expectRaw "unary >< is retired and no longer builds CoalizedMap"
+    ">< (1; 2)"
+    (UnresolvedApplication
+      [ UnresolvedSyntaxLiteral "><"
+      , groupSyntax (unresolvedSequence (ref "1") ((SemicolonSeparator, ref "2") :| []))
+      ])
+  assertBool "canonical parser rejects retired >< operator"
+    (isLeft (parseDatraAst "(>< (ref $a))"))
+  expectSourceRoundTrip "[]" (CoalizedMap []) "[]"
+  expectSourceRoundTrip "[x]" (CoalizedMap [ref "x"]) "[x]"
+  expectSourceRoundTrip "[a ; b]" (CoalizedMap [ref "a", ref "b"]) "[a ; b]"
+  expectSourceRoundTrip "[a , b]" (CoalizedMap [MapConcatenation (ref "a") (ref "b")]) "[a , b]"
+  expectSourceRoundTrip "a@[0 ; 1]" (ref "a" <@> CoalizedMap [ref "0", ref "1"]) "a@[0 ; 1]"
+  expectCanonicalRoundTrip "empty coalized map" (CoalizedMap []) "(coalized-map)"
+  expectCanonicalRoundTrip "multi-member coalized map" (CoalizedMap [ref "a", ref "b"])
+    "(coalized-map (ref $a) (ref $b))"
 
 assertIdentifierOperatorAstSyntax :: IO ()
 assertIdentifierOperatorAstSyntax = do

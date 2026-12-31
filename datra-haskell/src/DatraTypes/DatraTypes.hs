@@ -284,6 +284,8 @@ module DatraTypes
   , DependentDeclarationFamily
   , makeDependentDeclarationBranchValue
   , interpretedNativeDeclarationHook
+  , withDeclarationGroup
+  , interpretedDeclarationGroup
   , withDependentDeclarationFamily
   , emptyNamedNamespace
   , singletonNamedNamespace
@@ -307,9 +309,8 @@ module DatraTypes
   , combineDeclarationFamilyEnumerations
   , emptyDependentDeclarationFamily
   , valueDeclarationFamily
-  , declarationGroupFamily
+  , enumeratedDeclarationFamily
   , indexedDeclarationFamily
-  , dependentDeclarationFamilyDeclarations
   , dependentDeclarationFamilyNamespace
   , dependentDeclarationFamilyEnumeration
   , mapDependentDeclarationFamily
@@ -372,6 +373,7 @@ module DatraTypes
   , integerLimitToFiniteInteger
   , integerLimitToFiniteNatural
   , integerLimitIsPositiveInfinity
+  , integerLimitIsNegative
   , integerLimitIsNegativeInfinity
   , integerLimitIsFinite
   , integerLimitIsInfinite
@@ -927,6 +929,7 @@ import Evaluation.Value
   , integerLimitToFiniteInteger
   , integerLimitToFiniteNatural
   , integerLimitIsPositiveInfinity
+  , integerLimitIsNegative
   , integerLimitIsNegativeInfinity
   , integerLimitIsFinite
   , integerLimitIsInfinite
@@ -1052,6 +1055,8 @@ import Evaluation.Value
   , EvaluatedDependentDeclarationBranch (..)
   , makeDependentDeclarationBranchValue
   , interpretedNativeDeclarationHook
+  , withDeclarationGroup
+  , interpretedDeclarationGroup
   , withDependentDeclarationFamily
   , EvaluationIdentity
   , IdentityFork ((:&))

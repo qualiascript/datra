@@ -1012,12 +1012,13 @@ data DeclarationFamilyEnumeration = DeclarationFamilyEnumeration
   , familyOrdinalProjection :: Either InterpretingError OrdinalAvailability
   }
 
--- | Single opaque namespace authority on 'InterpretedValue', separating lexical
--- declaration groups, O(|k|)-guarded named member lookup, and optional
--- ordinal enumeration.
+-- | Single opaque namespace authority on 'InterpretedValue', owning
+-- O(|k|)-guarded named member lookup and optional ordinal enumeration.
+-- Lexical provider 'DeclarationGroup's live separately on
+-- 'annotationDeclarationGroup' so coalized and projected row maps can never
+-- carry or impersonate lexical syntax providers.
 data DependentDeclarationFamily = DependentDeclarationFamily
-  { dependentDeclarationFamilyDeclarations :: Maybe DeclarationGroup
-  , dependentDeclarationFamilyNamespace :: NamedNamespace
+  { dependentDeclarationFamilyNamespace :: NamedNamespace
   , dependentDeclarationFamilyEnumeration :: Maybe DeclarationFamilyEnumeration
   }
 
@@ -1081,6 +1082,7 @@ data ValueAnnotations = ValueAnnotations
   , annotationCanonicalWitness :: !(Maybe DeclarationCanonicalWitness)
   , annotationScopeProtection :: !(Maybe ScopeProtection)
   , annotationSpecificationTarget :: !(Maybe InterpretedValue)
+  , annotationDeclarationGroup :: !(Maybe DeclarationGroup)
   , annotationDeclarationFamily :: !(Maybe DependentDeclarationFamily)
   , annotationCoalizedView :: !CoalizedViewState
   , annotationIntegerRangeDescription :: !(Maybe IntegerRangeDescription)
@@ -1092,6 +1094,7 @@ emptyValueAnnotations = ValueAnnotations
   , annotationCanonicalWitness = Nothing
   , annotationScopeProtection = Nothing
   , annotationSpecificationTarget = Nothing
+  , annotationDeclarationGroup = Nothing
   , annotationDeclarationFamily = Nothing
   , annotationCoalizedView = NoCoalizedView
   , annotationIntegerRangeDescription = Nothing

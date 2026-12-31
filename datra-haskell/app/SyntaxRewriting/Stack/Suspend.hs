@@ -34,11 +34,12 @@ import SyntaxRewriting.Candidates
   , refreshSelectedCandidate
   )
 import SyntaxRewriting.Observe
-  ( expectedHole
+  ( accessReceiverAdvanced
+  , classifyAccessReceiver
+  , expectedHole
   , namedBindingsFor
   , openFinalizedIsolatedSource
   , tryOpenFinalizedIsolatedSource
-  , tryOpenFinalizedProviderGroup
   )
 import SyntaxRewriting.Stack.Container
   ( containerSlotCursors
@@ -110,7 +111,8 @@ rootScopeOf (SuspendedWrap f _) = singleFrameScope f
 rootScopeOf (SuspendedContainer _ s _ _ _) = s
 
 singleFrameScope :: SingleChildFrame -> Scope
-singleFrameScope (ProviderFrame s _ _) = s
+singleFrameScope (AccessReceiverFrame s _ _) = s
+singleFrameScope (AccessSelectorFrame s _ _ _) = s
 singleFrameScope (ScopedSourceFrame s _ _ _ _) = s
 singleFrameScope (ScopedBodyFrame s _ _ _ _) = s
 singleFrameScope (CaptureFrame s _ _ _ _ _ _) = s
@@ -178,8 +180,10 @@ subtreeMatchesWake wakeScoped singleDeclScope = go
 
 rebaseSingleFrame :: Scope -> SingleChildFrame -> StackM (SingleChildFrame, Scope)
 rebaseSingleFrame newParentEnv frame = case frame of
-  ProviderFrame _ body occ ->
-    pure (ProviderFrame newParentEnv body occ, newParentEnv)
+  AccessReceiverFrame _ selector occ ->
+    pure (AccessReceiverFrame newParentEnv selector occ, newParentEnv)
+  AccessSelectorFrame _ receiverOutcome occ rejs ->
+    pure (AccessSelectorFrame newParentEnv receiverOutcome occ rejs, newParentEnv)
   ScopedSourceFrame _ body occ rejs ident ->
     pure (ScopedSourceFrame newParentEnv body occ rejs ident, newParentEnv)
   ScopedBodyFrame _ srcOutcome occ rejs ident -> do
@@ -298,12 +302,13 @@ tryWakeHeldScopeOpen wakeScoped newEnv maybeOcc held = runMaybeT $ do
   let prevMissing@(MissingDeclaration name) = heldScopeOpenBlocker held
   guard (declarationAcceptsName name wakeScoped)
   eval <- lift askEvaluator
-  let obs = case heldScopeOpenMode held of
-        HeldProviderOpen _ ->
-          tryOpenFinalizedProviderGroup eval newEnv (heldScopeOpenOutcome held)
-        HeldIsolatedSourceOpen {} ->
-          tryOpenFinalizedIsolatedSource eval newEnv (heldScopeOpenOutcome held)
-  guard (observationAdvanced prevMissing obs)
+  case heldScopeOpenMode held of
+    HeldAccessOpen {} ->
+      guard (accessReceiverAdvanced prevMissing
+        (classifyAccessReceiver eval newEnv (heldScopeOpenOutcome held)))
+    HeldIsolatedSourceOpen {} ->
+      guard (observationAdvanced prevMissing
+        (tryOpenFinalizedIsolatedSource eval newEnv (heldScopeOpenOutcome held)))
   pure (ResumeOpenScope newEnv maybeOcc held)
 
 tryWakeHeldCandidate

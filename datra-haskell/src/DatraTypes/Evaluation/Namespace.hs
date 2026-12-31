@@ -33,9 +33,8 @@ module Evaluation.Namespace
   , emptyDependentDeclarationFamily
   , isEmptyDependentDeclarationFamily
   , valueDeclarationFamily
-  , declarationGroupFamily
+  , enumeratedDeclarationFamily
   , indexedDeclarationFamily
-  , dependentDeclarationFamilyDeclarations
   , dependentDeclarationFamilyNamespace
   , dependentDeclarationFamilyEnumeration
   , mapDependentDeclarationFamily
@@ -45,11 +44,13 @@ module Evaluation.Namespace
   , specificationTargetPresentation
   , specifyDependentDeclarationFamily
   , coalizeDependentDeclarationFamily
+  , coalizeDependentDeclarationFamilyWith
+  , finiteDependentDeclarationFamilyMembers
   , enumerateOrdinalProjection
   ) where
 
 import BooleanType (DatraBoolean (..))
-import Data.Maybe (catMaybes, isNothing)
+import Data.Maybe (catMaybes)
 import DatraLanguage.SlotIndex (indexedSlots, listSlotAt, slotOffset)
 import DatraOrdinal
   ( Ordinal
@@ -263,7 +264,7 @@ combineDeclarationFamilyEnumerations enumerations = Just $
     (appendOrdinalAvailability (map familyOrdinalProjection enumerations))
 
 valueDeclarationFamily :: NamedNamespace -> DependentDeclarationFamily
-valueDeclarationFamily ns = DependentDeclarationFamily Nothing ns Nothing
+valueDeclarationFamily ns = DependentDeclarationFamily ns Nothing
 
 emptyDependentDeclarationFamily :: DependentDeclarationFamily
 emptyDependentDeclarationFamily = valueDeclarationFamily emptyNamedNamespace
@@ -271,22 +272,20 @@ emptyDependentDeclarationFamily = valueDeclarationFamily emptyNamedNamespace
 isEmptyDependentDeclarationFamily :: Maybe DependentDeclarationFamily -> Bool
 isEmptyDependentDeclarationFamily Nothing = True
 isEmptyDependentDeclarationFamily (Just family) =
-  isNothing (dependentDeclarationFamilyDeclarations family)
-    && namedNamespaceIsEmpty (dependentDeclarationFamilyNamespace family)
+  namedNamespaceIsEmpty (dependentDeclarationFamilyNamespace family)
 
-declarationGroupFamily
-  :: DeclarationGroup
-  -> NamedNamespace
+enumeratedDeclarationFamily
+  :: NamedNamespace
   -> Maybe DeclarationFamilyEnumeration
   -> DependentDeclarationFamily
-declarationGroupFamily group = DependentDeclarationFamily (Just group)
+enumeratedDeclarationFamily = DependentDeclarationFamily
 
 indexedDeclarationFamily
   :: [(String, NonEmptyStringLang)]
   -> (Natural -> Either InterpretingError (Maybe InterpretedValue))
   -> DependentDeclarationFamily
 indexedDeclarationFamily names lookupAt =
-  DependentDeclarationFamily Nothing ns (Just enumeration)
+  DependentDeclarationFamily ns (Just enumeration)
   where
     domain = langUnion (map (nonEmptyLangToLang . snd) names)
     indexed = indexedSlots names
@@ -316,7 +315,6 @@ mapDeclarationFamilyWith
   -> DependentDeclarationFamily
   -> DependentDeclarationFamily
 mapDeclarationFamilyWith mapNs mapProj source = DependentDeclarationFamily
-  Nothing
   (mapNs (dependentDeclarationFamilyNamespace source))
   (mapEnum <$> dependentDeclarationFamilyEnumeration source)
   where
@@ -448,10 +446,10 @@ specifyDependentDeclarationFamily specify sourceValue target member =
           matched <- namedNamespaceSelectMember (dependentDeclarationFamilyNamespace fieldFamily) key
           pure [(index, m) | Just m <- [matched]]
 
-coalizeDependentDeclarationFamily
+selectEnumerationProjection
   :: DependentDeclarationFamily
-  -> Either InterpretingError (Maybe InterpretedValue)
-coalizeDependentDeclarationFamily family =
+  -> Either InterpretingError (Maybe OrdinalMemberProjection)
+selectEnumerationProjection family =
   case dependentDeclarationFamilyEnumeration family of
     Nothing -> Right Nothing
     Just enumeration -> do
@@ -459,11 +457,44 @@ coalizeDependentDeclarationFamily family =
       chosen <- case ordinal of
         OrdinalAvailable projection -> pure projection
         OrdinalUnavailable _ -> familyCollectionProjection enumeration
+      pure (Just chosen)
+
+coalizeDependentDeclarationFamilyWith
+  :: (NamedMember -> InterpretedValue)
+  -> DependentDeclarationFamily
+  -> Either InterpretingError (Maybe InterpretedValue)
+coalizeDependentDeclarationFamilyWith projectMember family = do
+  mChosen <- selectEnumerationProjection family
+  pure $ fmap
+    (\chosen ->
       let normalized = enumerateOrdinalProjection chosen
-      pure $ Just $ withDependentDeclarationFamily family $
-        makeCheckedLazyMapValue
-          (ordinalSequenceOrderType normalized)
-          (fmap (fmap namedMemberValue) . ordinalMemberAt normalized)
+      in withDependentDeclarationFamily family $
+          makeCheckedLazyMapValue
+            (ordinalSequenceOrderType normalized)
+            (fmap (fmap projectMember) . ordinalMemberAt normalized))
+    mChosen
+
+coalizeDependentDeclarationFamily
+  :: DependentDeclarationFamily
+  -> Either InterpretingError (Maybe InterpretedValue)
+coalizeDependentDeclarationFamily =
+  coalizeDependentDeclarationFamilyWith namedMemberValue
+
+-- | Materialize a finite list of named members from a declaration family's
+-- enumeration when its ordinal length is finite, returning 'Nothing' for
+-- transfinite families without forcing beyond the finite prefix.
+finiteDependentDeclarationFamilyMembers
+  :: DependentDeclarationFamily
+  -> Either InterpretingError (Maybe [NamedMember])
+finiteDependentDeclarationFamilyMembers family = do
+  mChosen <- selectEnumerationProjection family
+  case mChosen of
+    Nothing -> Right (Just [])
+    Just chosen -> case naturalAtOrdinal (ordinalSequenceOrderType chosen) of
+      Nothing -> Right Nothing
+      Just count -> do
+        members <- traverse (ordinalMemberAt chosen . finiteOrdinal) (naturalsBelow count)
+        pure (sequence members)
 
 enumerateOrdinalProjection :: OrdinalMemberProjection -> OrdinalMemberProjection
 enumerateOrdinalProjection source =

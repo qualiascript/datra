@@ -31,7 +31,6 @@ data Operator
   | LessThanOrEqualOperator
   | GreaterThanOperator
   | GreaterThanOrEqualOperator
-  | CoalizationOperator
   | LookupOperator
   | IdentifierExpressionOperator
   | EitherOperator
@@ -119,7 +118,6 @@ operatorCanonicalSymbol LessThanOperator = "<"
 operatorCanonicalSymbol LessThanOrEqualOperator = "<="
 operatorCanonicalSymbol GreaterThanOperator = ">"
 operatorCanonicalSymbol GreaterThanOrEqualOperator = ">="
-operatorCanonicalSymbol CoalizationOperator = "><"
 operatorCanonicalSymbol LookupOperator = "~"
 operatorCanonicalSymbol IdentifierExpressionOperator = "$"
 operatorCanonicalSymbol EitherOperator = "|"
@@ -164,7 +162,6 @@ operatorSourceSymbol LessThanOrEqualOperator = canonicalSource LessThanOrEqualOp
 operatorSourceSymbol GreaterThanOperator = characterSource GreaterThanCharacterOperator
 operatorSourceSymbol GreaterThanOrEqualOperator =
   canonicalSource GreaterThanOrEqualOperator
-operatorSourceSymbol CoalizationOperator = canonicalSource CoalizationOperator
 operatorSourceSymbol LookupOperator = characterSource LookupCharacterOperator
 operatorSourceSymbol IdentifierExpressionOperator =
   characterSource IdentifierExpressionCharacterOperator

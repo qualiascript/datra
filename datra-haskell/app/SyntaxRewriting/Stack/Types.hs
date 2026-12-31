@@ -238,7 +238,7 @@ newtype HeldPhrase = HeldPhrase
   }
 
 data HeldScopeOpenMode
-  = HeldProviderOpen !Expression
+  = HeldAccessOpen !Expression ![CandidateRejection]
   | HeldIsolatedSourceOpen !Expression ![CandidateRejection] !EvaluationIdentity
 
 data HeldScopeOpen = HeldScopeOpen
@@ -297,7 +297,8 @@ data ApplyArgMode
 -- | Frames that own a single active child and cannot advance past it while it
 -- is suspended.
 data SingleChildFrame
-  = ProviderFrame Scope Expression (Maybe DeclarationOccurrence)
+  = AccessReceiverFrame Scope Expression (Maybe DeclarationOccurrence)
+  | AccessSelectorFrame Scope RewriteOutcome (Maybe DeclarationOccurrence) [CandidateRejection]
   | ScopedSourceFrame Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection] EvaluationIdentity
   | ScopedBodyFrame Scope RewriteOutcome (Maybe DeclarationOccurrence) [CandidateRejection] EvaluationIdentity
   | CaptureFrame
@@ -412,4 +413,5 @@ data StackResume
   | ResumeRejectHeld Scope Expression (Maybe DeclarationOccurrence) HeldCandidate
   | ResumeFallbackPhrase Scope Expression (Maybe DeclarationOccurrence) [CandidateRejection]
   | ResumeOpenScope Scope (Maybe DeclarationOccurrence) HeldScopeOpen
+  | ResumeMapAccess Scope (Maybe DeclarationOccurrence) RewriteOutcome Expression [CandidateRejection]
   | ResumeFailScopeOpen SyntaxRewriteFailure

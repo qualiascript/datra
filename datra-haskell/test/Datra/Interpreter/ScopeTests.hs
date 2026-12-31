@@ -37,7 +37,7 @@ import DatraTypes
   , contextuallySpecify
   , decideClosedPublicResultContract
   , decideValueSubfederation
-  , declarationGroupFamily
+  , enumeratedDeclarationFamily
   , eitherValue
   , emptyNamedNamespace
   , identifierUnderlyingValue
@@ -263,12 +263,12 @@ scopeTests stdScope =
             "2"
         , programCase "computed this projection demands only its selected declaration"
             ( "yield do x := 2; y := 3; "
-                <> "z := this[y-x][1]; yield z"
+                <> "z := this@(y - x)@1; yield z"
             )
             "3"
         , programCase "computed this name projection"
             ( "yield do x := 2; y := 3; "
-                <> "z := this[y-x][0]; yield z"
+                <> "z := this@(y - x)@0; yield z"
             )
             "$y"
         , expressionCase "explicit do sees earlier declarations"
@@ -875,8 +875,8 @@ declarationAdmissionTests = testGroup "block name admission"
         (scopedDeclarationGroupForValue thisVal)
       case declarationGroupEntries group of
         [(owner, Just evidence), _] -> do
-          let admittedFamily = declarationGroupFamily group emptyNamedNamespace (Just (project owner (Just evidence)))
-              uncheckedFamily = declarationGroupFamily group emptyNamedNamespace (Just (project owner Nothing))
+          let admittedFamily = enumeratedDeclarationFamily emptyNamedNamespace (Just (project owner (Just evidence)))
+              uncheckedFamily = enumeratedDeclarationFamily emptyNamedNamespace (Just (project owner Nothing))
           coalized <- either (fail . show) pure (coalizeDependentDeclarationFamily admittedFamily)
           rowsVal <- maybe (assertFailure "the ordinal path discarded the admitted branch" >> fail "unreachable") pure coalized
           assertEqual "the ordinal path has the original capture family" (finiteOrdinal 5)

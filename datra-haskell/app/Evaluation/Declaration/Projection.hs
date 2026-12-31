@@ -60,7 +60,7 @@ captureDeclarationFamily :: EvalM (DeclarationGroup -> DependentDeclarationFamil
 captureDeclarationFamily = do
   selectMemberM <- captureSelectMember
   projectEntry <- captureDeclarationProjections
-  let buildFamily group = declarationGroupFamily group namespace enumeration
+  let buildFamily group = enumeratedDeclarationFamily namespace enumeration
         where
           entries = declarationGroupEntries group
           namespace = namedNamespaceFromSelector (declarationGroupSkeletonLang group) selectMember
