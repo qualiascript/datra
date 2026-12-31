@@ -4,16 +4,13 @@ Datra is a language for data transformations. This repository contains the
 [Haskell implementation](datra-haskell/README.md) and the
 [Lean formalization](datra.lean). The surface language is still evolving.
 
-## Paper
+## Papers
 
-[**DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Variadic Arguments**](datra.pdf)
-
-How can the type of an argument depend on earlier choices while some
-arguments may be supplied in either order? The paper develops the answer
-from atlas presheaves through assignment descent, symmetry zones and
-the cost of finding a unique filling.
-
-[LaTeX source](datra-docs/datra.tex) · [Lean formalization](datra-lean/DatraPaper.lean) · [Proof guide](datra-docs/README.md#proof-guide)
+| Reading order | Contents | Source |
+| --- | --- | --- |
+| 1. [**DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Variadic Arguments**](datra.pdf) | How can argument types depend on earlier choices while some arguments may be supplied in either order? When can we find a unique filling in linear time? | [LaTeX](datra-docs/datra.tex) · [Lean](datra-lean/DatraPaper.lean) · [Proof guide](datra-docs/README.md#proof-guide) |
+| 2. [DaTra: Data Transformation Semantics as a Symmetric Monoidal Category on Atlas Presheaves](preprint.pdf) | The preprint develops dominions, folios and atlases, then constructs the symmetric monoidal category of stable confederal data. | [Literate Lean](datra-lean/Semantics.lean) |
+| 3. [Datra primer](primer.pdf) | An illustrated introduction to maps, grouping and the horizontal sum. | [LaTeX](datra-docs/primer.tex) |
 
 ## Factorial example
 

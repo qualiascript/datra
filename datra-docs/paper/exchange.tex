@@ -236,6 +236,76 @@ at two.
 \end{proof}
 
 \newpage
+\subsection*{The cost of an address}
+
+Suppose we have just put \(x\) in cell \(i\). What is now in
+cell \(j\)? For a table \(t\) the whole answer is
+\[
+       t[i\mapsto x](j)=
+       \begin{cases}x&j=i,\\ t(j)&j\ne i.\end{cases}
+\]
+Together with the value of a blank cell this determines the
+observations of every finite succession of writes. It says nothing
+about the time taken to obtain an observation. Indeed, reading
+the right hand side literally may send us back through every write.
+
+Number the atoms from zero. Give atom \(i\) the six addresses
+\(6i,\ldots,6i+5\), two for its choice and two for each of its
+auxiliary bits \(z_k\). The low bit records the sign. The other tables are
+indexed by atom, slot or component number. Thus the largest
+capacity required is
+\[
+                  S=\max\{6m,n,m+1\}.
+\]
+In particular one table of \(m+1\) representatives suffices
+for \emph{all} slots. Why may we leave the entries of the previous
+slot in place? Every component queried in the second scan of a
+group occurs in its first scan. Its entry has already been replaced.
+
+\begin{lemma}
+Put \(h(s)=\min\{k\in\N\mid s\leq 2^k\}\).
+A table of \(s\) cells admits a representation in which each read
+or write visits precisely \(1+h(s)\) nodes. The number of binary
+choices on the path is least possible among fixed length binary
+addresses.
+\end{lemma}
+\begin{proof}
+Use a binary tree of height \(h(s)\). At address \(i\) take
+the branch \(i\bmod 2\) and continue at \(\lfloor i/2\rfloor\).
+A write rebuilds just this path, sharing the other branch at each
+fork. Two different addresses separate at the first bit where
+they differ. This proves the displayed rule, and counting the
+leaf gives the asserted number of visits. A blank tree shares
+both copies of its child. Finally \(k\) choices distinguish at
+most \(2^k\) cells.
+\end{proof}
+
+To count table operations separately, allow one unit per cell
+and one per header on initialization. For a component search
+\(16V+8E+5\) suffice. There are five tables, four bucket operations
+per arrow and one rank write per vertex. A skipped vertex takes one
+mark test. Discovery and return together pay for a mark test,
+a mark write and an adjacency lookup.
+
+Outside the searches a candidate takes at most two row reads.
+Recovering a destination also takes two literal ranks. In the
+second stage there are at most \(5m+6e\) such requests, for
+occupancy, displacement, unchanged proposals, grouping and
+the three tests on each edge. With \(F\leq D+2m+e\) flags,
+the remaining allowances, including these requests, are
+\[
+\begin{array}{lr}
+\text{Implications, including the preliminary test}&1+21m+2n+16e\\
+\text{Forced changes}&6+34m+3n+27e+3D+F .
+\end{array}
+\]
+Adding the searches and loading \(r\) rows gives at most
+\(18+278m+5n+132e+r\) table operations. Multiplying by
+\(1+h(S)\) bounds the work of navigating the trees. For
+\(S\leq 2^w\) this factor is at most \(w+1\). For growing addresses
+the logarithm measures the price of following one bit at a time.
+
+\newpage
 \section{A third candidate}\label{sec:third}
 
 How much can we infer from sparsity alone? A Boolean formula in
