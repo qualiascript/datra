@@ -124,6 +124,7 @@ import DatraTypes
   , interpretedExpressionBlock
   , interpretedInhabitant
   , interpretedInteger
+  , justValue
   , lessOrEqualValues
   , lessThanValues
   , makeBinderName
@@ -4087,6 +4088,18 @@ testPr3dOpenInhabitantsAndConstraints = do
     Just (_, SymbolicSubfederation (SymbolicConstant _) _) -> pure ()
     other -> assertFailure ("expected SymbolicSubfederation for 0 of (a : Any), got: " <> show (fmap (fmap (const ()) . snd) other))
 
+  natOfX <- req "Nat of x" (subfederationValues natT xVal)
+  assertEqual "Nat of (x : Nat) is concrete false" (Right False) (booleanCondition natOfX)
+  natOfA <- req "Nat of a" (subfederationValues natT aVal)
+  case interpretedInhabitant natOfA of
+    Just (_, SymbolicSubfederation (SymbolicConstant _) _) -> pure ()
+    other -> assertFailure ("expected open SymbolicSubfederation for Nat of (a : Any), got: " <> show (fmap (fmap (const ()) . snd) other))
+  natEqA <- req "Nat = a" (equalValues natT aVal)
+  case interpretedInhabitant natEqA of
+    Just (_, SymbolicEqual (SymbolicConstant _) (SymbolicOccurrence occ)) ->
+      assertEqual "Nat = (a : Any) stays open SymbolicEqual on a's occurrence" occA occ
+    other -> assertFailure ("expected open SymbolicEqual for Nat = (a : Any), got: " <> show (fmap (fmap (const ()) . snd) other))
+
   -- 2. Path-sensitive refinement under `x > 10` and `not (x > 10)`.
   xGt10 <- req "x > 10" (greaterThanValues xVal (naturalValue 10))
   scopeXGt10 <- expectRefined "impose x > 10" scopeXYZ xGt10 AssumeTrue
@@ -4098,6 +4111,8 @@ testPr3dOpenInhabitantsAndConstraints = do
     (decideSubfederationInScope scopeXGt10 xVal from0To10)
   assertEqual "x > 10 => not (x of from 0 to 5)" (Right DecisionRefuted)
     (decideSubfederationInScope scopeXGt10 xVal from0To5)
+  assertEqual "x > 10 => Just x of Just (from 11 up)" (Right (DecisionProved ()))
+    (decideSubfederationInScope scopeXGt10 (justValue xVal) (justValue from11Up))
 
   scopeXLe10 <- expectRefined "impose not (x > 10)" scopeXYZ xGt10 AssumeFalse
   assertEqual "x <= 10 => x of from 0 to 10" (Right (DecisionProved ()))
@@ -4219,3 +4234,7 @@ testPr3dOpenInhabitantsAndConstraints = do
       assertEqual "open if cover is a subfederation of Nat" (DecisionProved ())
         (decideValueSubfederation coverBound natT)
     other -> assertFailure ("expected open SymbolicIf inhabitant, got: " <> show (fmap (fmap (const ()) . snd) other))
+  refinedIfFalse <- req "refine openIf under x <= 10" (refineValueInScope scopeXLe10 openIf)
+  assertEqual "open if reduces to concrete 0 under x <= 10" (Just 0) (interpretedInteger refinedIfFalse)
+  assertEqual "open if satisfies from 11 up under x > 10" (Right (DecisionProved ()))
+    (decideSubfederationInScope scopeXGt10 openIf from11Up)

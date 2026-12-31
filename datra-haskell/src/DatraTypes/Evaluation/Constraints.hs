@@ -596,8 +596,9 @@ refineValueWithConstraints
   -> Either InterpretingError InterpretedValue
 refineValueWithConstraints sc value
   | scopeConstraintsAreEmpty sc = Right value
+  | Just (bound, term) <- interpretedInhabitant value = refineInhabitant sc bound term
   | otherwise = case exactValueForm value of
-      Just (InhabitantForm bound term) -> refineInhabitant sc bound term
+      Just (JustForm inner) -> makeJustValue <$> refineValueWithConstraints sc inner
       Just (SequentialMapForm members) ->
         makeFlatAtlasMap <$> traverse (refineValueWithConstraints sc) members
       _ -> Right value
@@ -608,6 +609,7 @@ refineInhabitant
   -> SymbolicTerm
   -> Either InterpretingError InterpretedValue
 refineInhabitant sc bound term = case term of
+  SymbolicConstant val -> refineValueWithConstraints sc val
   SymbolicOccurrence occ ->
     case collapsedConstantFor occ sc of
       Just concrete -> Right concrete
@@ -616,6 +618,12 @@ refineInhabitant sc bound term = case term of
           Nothing -> Right bound
           Just refined -> narrowFederation bound refined
         Right (makeInhabitantValue narrowed term)
+  SymbolicIf cond tArm fArm -> do
+    dec <- decideTermTruth sc cond
+    case dec of
+      DecisionProved () -> refineInhabitant sc bound tArm
+      DecisionRefuted -> refineInhabitant sc bound fArm
+      DecisionUndecidable -> Right (makeInhabitantValue bound term)
   _ -> case classifyBooleanValue (makeInhabitantValue bound term) of
     Right (OpenBoolean _) -> do
       dec <- decideTermTruth sc term
@@ -863,12 +871,19 @@ decideSubfederationDirect sc source target = do
   case decideValueSubfederation refinedSource target of
     DecisionProved () -> pure (DecisionProved ())
     DecisionRefuted -> pure DecisionRefuted
-    DecisionUndecidable -> case exactValueForm refinedSource of
-      Just (InhabitantForm _ (SymbolicOccurrence occ)) ->
+    DecisionUndecidable -> case interpretedInhabitant refinedSource of
+      Just (_, SymbolicOccurrence occ) ->
         decideOccurrenceInTarget sc occ target
-      Just (SequentialMapForm sMembers) ->
-        decideSequenceInTarget sc sMembers target
-      _ -> pure DecisionUndecidable
+      _ -> case (exactValueForm refinedSource, exactValueForm target) of
+        (Just (JustForm sInner), Just (JustForm tInner)) ->
+          decideSubfederationDirect sc sInner tInner
+        (Just (JustForm _), Just (EitherForm (EvaluatedEither l r))) ->
+          decideDisjunctive
+            (decideSubfederationDirect sc refinedSource l)
+            (decideSubfederationDirect sc refinedSource r)
+        (Just (SequentialMapForm sMembers), _) ->
+          decideSequenceInTarget sc sMembers target
+        _ -> pure DecisionUndecidable
 
 decideSequenceInTarget
   :: ScopeConstraints

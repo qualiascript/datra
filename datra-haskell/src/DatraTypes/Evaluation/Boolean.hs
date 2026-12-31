@@ -112,7 +112,7 @@ equalValues left right
         then Right (makeBoolean DatraTrue)
         else case decideFederationDisjointness (inhabitantBound left) (inhabitantBound right) of
           DisjointnessProved -> Right (makeBoolean DatraFalse)
-          _ | isNonSingletonConstant left || isNonSingletonConstant right ->
+          _ | multiInhabitantCannotEqual left right || multiInhabitantCannotEqual right left ->
                 Right (makeBoolean DatraFalse)
             | otherwise -> do
                 boolType <- makeBooleanType
@@ -133,10 +133,12 @@ equalValues left right
     isSkip value = case exactValueForm value of
       Just (SkipForm _) -> True
       _ -> False
-    isNonSingletonConstant value = case interpretedInhabitant value of
-      Just _ -> False
-      Nothing -> case interpretedValueInhabitation value of
-        MultipleInhabitants {} -> True
+    multiInhabitantCannotEqual constantSide openSide =
+      case (interpretedInhabitant constantSide, interpretedInhabitant openSide) of
+        (Nothing, Just (openBound, _)) ->
+          case interpretedValueInhabitation constantSide of
+            MultipleInhabitants {} -> federationHasAtomicInhabitants openBound
+            _ -> False
         _ -> False
 
 lessThanValues

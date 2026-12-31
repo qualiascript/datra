@@ -52,7 +52,8 @@ decideValueSubfederation source target
           DisjointnessProved -> DecisionRefuted
           _ -> case interpretedValueInhabitation source of
             MultipleInhabitants {}
-              | Nothing <- interpretedInhabitant source -> DecisionRefuted
+              | Nothing <- interpretedInhabitant source
+              , federationHasAtomicInhabitants targetBound -> DecisionRefuted
             _ -> DecisionUndecidable
   | productFederationFormsConflict source target = DecisionRefuted
   | Just _ <- interpretedFunction source

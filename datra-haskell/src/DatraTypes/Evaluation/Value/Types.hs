@@ -1499,8 +1499,11 @@ makeOccurrenceInhabitant occ bound =
   makeInhabitantValue bound (SymbolicOccurrence occ)
 
 interpretedInhabitant :: InterpretedValue -> Maybe (InterpretedValue, SymbolicTerm)
-interpretedInhabitant value = case exactValueForm value of
-  Just (InhabitantForm bound term) -> Just (bound, term)
+interpretedInhabitant value = case valueView value of
+  ExactValue (InhabitantForm bound term) -> Just (bound, term)
+  SpecifiedValue (DirectSpecification spec) _ ->
+    (\(_, term) -> (evaluatedSpecificationTarget spec, term))
+      <$> interpretedInhabitant (evaluatedSpecificationSourceValue spec)
   _ -> Nothing
 
 inhabitantBound :: InterpretedValue -> InterpretedValue
@@ -1535,37 +1538,47 @@ isNeverValue value = case exactValueForm value of
 
 -- | Whether every inhabitant of @bound@ is guaranteed to be a single total
 -- value rather than a multi-inhabitant federation (ruling out @Any@, primitive
--- meta-types, index ranges, and unresolved functions).
+-- meta-types, index ranges, unresolved functions, and containers holding them).
 federationHasAtomicInhabitants :: InterpretedValue -> Bool
-federationHasAtomicInhabitants bound = case exactValueForm bound of
-  Just (EitherForm (EvaluatedEither l r)) ->
+federationHasAtomicInhabitants bound = case valueFederationForm bound of
+  EitherForm (EvaluatedEither l r) ->
     federationHasAtomicInhabitants l && federationHasAtomicInhabitants r
-  Just (JustForm inner) -> federationHasAtomicInhabitants inner
-  Just (CoalizationForm inner) -> federationHasAtomicInhabitants inner
-  Just (PrimitiveTypeForm _) -> False
-  Just (FunctionForm _) -> False
-  Just (DependentDeclarationValueForm _) -> False
-  Just (NaturalRangeForm _) -> False
-  Just (IntegerRangeForm _) -> False
-  Just (RangeForm _) -> False
-  Just (RangeConcatenationForm _ _) -> False
+  JustForm inner -> federationHasAtomicInhabitants inner
+  CoalizationForm inner -> federationHasAtomicInhabitants inner
+  SequentialMapForm members -> all federationHasAtomicInhabitants members
+  ArgumentativeMapForm members _ -> all federationHasAtomicInhabitants members
+  ExpansionMapForm l r ->
+    federationHasAtomicInhabitants l && federationHasAtomicInhabitants r
+  ConcatenatedMapForm l r ->
+    federationHasAtomicInhabitants l && federationHasAtomicInhabitants r
+  PrimitiveTypeForm _ -> False
+  FunctionForm _ -> False
+  DependentDeclarationValueForm _ -> False
+  NaturalRangeForm _ -> False
+  IntegerRangeForm _ -> False
+  RangeForm _ -> False
+  RangeConcatenationForm _ _ -> False
   _ -> True
 
 valueFreeOccurrences :: InterpretedValue -> Set DeclarationOccurrence
-valueFreeOccurrences value = case exactValueForm value of
-  Just (InhabitantForm _ term) -> symbolicTermFreeOccurrences term
-  Just (JustForm inner) -> valueFreeOccurrences inner
-  Just (EitherForm alts) ->
-    Set.union (valueFreeOccurrences (evaluatedEitherLeft alts))
-      (valueFreeOccurrences (evaluatedEitherRight alts))
-  Just (SequentialMapForm members) -> foldMap valueFreeOccurrences members
-  Just (ArgumentativeMapForm members _) -> foldMap valueFreeOccurrences members
-  Just (ExpansionMapForm l r) -> Set.union (valueFreeOccurrences l) (valueFreeOccurrences r)
-  Just (ConcatenatedMapForm l r) -> Set.union (valueFreeOccurrences l) (valueFreeOccurrences r)
-  Just (CoalizationForm inner) -> valueFreeOccurrences inner
-  Just (DependentDeclarationValueForm decl) ->
-    valueFreeOccurrences (declarationEffectivePayload decl)
-  _ -> Set.empty
+valueFreeOccurrences value = case valueView value of
+  SpecifiedValue (DirectSpecification spec) _ ->
+    valueFreeOccurrences (evaluatedSpecificationSourceValue spec)
+  SpecifiedValue (FederationSpecification {}) _ -> Set.empty
+  ExactValue form -> case form of
+    InhabitantForm _ term -> symbolicTermFreeOccurrences term
+    JustForm inner -> valueFreeOccurrences inner
+    EitherForm alts ->
+      Set.union (valueFreeOccurrences (evaluatedEitherLeft alts))
+        (valueFreeOccurrences (evaluatedEitherRight alts))
+    SequentialMapForm members -> foldMap valueFreeOccurrences members
+    ArgumentativeMapForm members _ -> foldMap valueFreeOccurrences members
+    ExpansionMapForm l r -> Set.union (valueFreeOccurrences l) (valueFreeOccurrences r)
+    ConcatenatedMapForm l r -> Set.union (valueFreeOccurrences l) (valueFreeOccurrences r)
+    CoalizationForm inner -> valueFreeOccurrences inner
+    DependentDeclarationValueForm decl ->
+      valueFreeOccurrences (declarationEffectivePayload decl)
+    _ -> Set.empty
 
 primitiveTypeValue :: PrimitiveType -> InterpretedValue
 primitiveTypeValue kind = makeOpenTypeValue
