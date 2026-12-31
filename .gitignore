@@ -31,9 +31,6 @@ output.datra.error
 output.datra.ast
 /datra-haskell/profiles/
 /datra-haskell/dist-runtime/
-/datra-docs/topology.log
-/datra-docs/topology.synctex.gz
-/datra-docs/topology.pdf
 /datra-docs/datra.pdf
 /datra-docs/datra.log
 /datra-docs/datra.synctex.gz

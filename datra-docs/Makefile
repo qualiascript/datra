@@ -6,7 +6,7 @@ REPO_ROOT := ..
 PREPRINT_SOURCES := $(REPO_ROOT)/datra-lean/Semantics.lean
 LEAN_EXTRACTION := $(REPO_ROOT)/scripts/lean_sources.py $(REPO_ROOT)/lakefile.toml
 
-.PHONY: blueprint setup-tex preprint preprint_full primer topology
+.PHONY: blueprint setup-tex preprint preprint_full primer
 
 blueprint: preprint.tex
 
@@ -39,12 +39,6 @@ preprint_full: $(REPO_ROOT)/preprint_full.pdf
 $(REPO_ROOT)/preprint_full.pdf: preprint_full.tex datra_code.lean tools/tectonic.py
 	$(TECTONIC) --keep-logs --synctex preprint_full.tex
 	cp preprint_full.pdf $@
-
-topology: $(REPO_ROOT)/topology.pdf
-
-$(REPO_ROOT)/topology.pdf: topology.tex tools/tectonic.py
-	$(TECTONIC) --keep-logs --synctex topology.tex
-	cp topology.pdf $@
 
 .PHONY: paper
 paper: $(REPO_ROOT)/datra.pdf

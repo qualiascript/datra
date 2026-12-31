@@ -3318,8 +3318,8 @@ An unresolved choice about the written model limits the corresponding final clai
 
 Keep the current audit and closure order intact. Once the core alignment above
 is complete, extend the declaration inventory to the
-[base change companion](../../topology.pdf) and its
-[Lean entry point](../../datra-lean/DatraTopology.lean). The semantic theorems
+base change results in [Parts III–V of the main paper](../../datra.pdf#page=12)
+and the [DatraTopology entry point](../../datra-lean/DatraTopology.lean). The semantic theorems
 below establish targets for runtime correspondence. This phase adds no
 completed Haskell rows to the current audit.
 
@@ -3369,8 +3369,8 @@ completed Haskell rows to the current audit.
    for the chosen representation before claiming sheafification.
 
 Apply the same declaration, LiquidHaskell, public-client and fixture checks as
-the core plan when a production boundary exists. Record the relevant companion
-theorem and assumptions for each interpretation. Keep the preprint source
+the core plan when a production boundary exists. Record the relevant theorem from
+the main paper and assumptions for each interpretation. Keep the preprint source
 selection unchanged.
 
 ## Remaining module audit

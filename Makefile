@@ -1,4 +1,4 @@
-.PHONY: verify-formal verify-alignment verify-fixtures verify-proof-guards verify-proof-guards-plan prepare-liquid-toolchain preprint-full topology
+.PHONY: verify-formal verify-alignment verify-fixtures verify-proof-guards verify-proof-guards-plan prepare-liquid-toolchain preprint-full
 
 ifneq ($(wildcard .elan/bin/lake),)
 LAKE ?= $(CURDIR)/.elan/bin/lake
@@ -38,9 +38,6 @@ verify-proof-guards verify-proof-guards-plan:
 
 preprint-full:
 	$(MAKE) -C datra-docs preprint_full
-
-topology:
-	$(MAKE) -C datra-docs topology
 
 .PHONY: paper
 paper:

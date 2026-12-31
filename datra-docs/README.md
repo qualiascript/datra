@@ -1,6 +1,6 @@
 # Datra documentation
 
-This folder contains the sources and build instructions for the [main paper](../datra.pdf), primer, preprint and companion paper.
+This folder contains the sources and build instructions for the [main paper](../datra.pdf), [preprint](../preprint.pdf) and [primer](../primer.pdf).
 
 ## Primer
 
@@ -24,20 +24,6 @@ appendix. The source list in [the Makefile](Makefile) selects
 [`Semantics.lean`](../datra-lean/Semantics.lean). The appendix
 omits local imports and the executable alignment modules.
 
-## Companion paper
-
-Run `make topology` to build [the companion PDF](../topology.pdf) from
-[topology.tex](topology.tex). The paper characterizes when dependent argument
-assignments glue uniquely, explains how matched `{}` calls forget presentation
-order by sheafification, constructs finite folio sums as atlas merges and
-recovers the horizontal sum from two singleton blocks. Sections 14–18 give
-the extension criterion for common cuts, the written-order rule, a two-slot
-test for positional routing and the sheafification criterion for stable calls.
-
-The [DatraTopology module](../datra-lean/DatraTopology.lean) combines the
-mathematical development with the [executable totality comparison](../datra-lean/DatraTopology/Executable.lean)
-and ordinal arithmetic. Check it from the repository root with `lake build DatraTopology`.
-
 ## Structured Maps, Atlas Presheaves and the Topology of Dependent Variadic Arguments
 
 Run `make paper` here or at the repository root to build [the paper](../datra.pdf)
@@ -45,6 +31,10 @@ from [datra.tex](datra.tex) and its [sections and diagrams](paper/).
 The examples draw on [Reading Datra’s atlases](../datra-haskell/docs/atlas-guide.md).
 The notation uses parentheses for atlas maps, square brackets for coalization
 and braces for argumentative maps.
+
+The [DatraTopology module](../datra-lean/DatraTopology.lean) combines the
+mathematical development with the [executable totality comparison](../datra-lean/DatraTopology/Executable.lean)
+and ordinal arithmetic. Check it from the repository root with `lake build DatraTopology`.
 
 ### Proof guide
 
