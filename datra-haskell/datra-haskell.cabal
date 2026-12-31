@@ -356,12 +356,19 @@ library
         AtlasExtent.Internal
         EmptyAtlas.Internal
         AtlasMerge.Internal
+        AtlasMerge.Inclusion
         AtlasMerge.Action
         AtlasMerge.Page
         AtlasMerge.Resolution
         AtlasMerge.Source
         AtlasMerge.Transport
+        AtlasSequence.Action
+        AtlasSequence.Inclusion
+        AtlasSequence.Morphism
+        AtlasSequence.MemberAction
+        AtlasSequence.Order
         AtlasSequence.Resolution
+        AtlasSequence.Transport
         AtlasConfederation.Component
         AtlasConfederation.Hom
         AtlasConfederation.Internal
@@ -416,6 +423,7 @@ library
         DataTransformationMap.Internal
         Chain.Internal
         Consolidation.Internal
+        DatraOrdinal.Addition
         DatraOrdinal.Internal
         DomanialInsertion.Associativity
         DomanialInsertion.Internal

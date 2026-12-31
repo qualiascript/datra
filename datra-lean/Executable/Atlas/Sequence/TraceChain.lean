@@ -161,7 +161,7 @@ theorem nativePosition_encode {count : Nat} (members : Fin count → Atlas) (pag
     (value : PageValue members page) :
     nativePosition (nativeMembers members) page (pageEncode members page value) =
       (componentSum members page).position value := by
-  rw [nativePosition_prefix _ _ _ (by simpa [nativeMembers, pageEncode] using value.1.isLt), nativeMembers_orders]
+  rw [nativePosition_prefix _ _ _ (by simp [nativeMembers, pageEncode]), nativeMembers_orders]
   cases page <;> rfl
 
 theorem nativePageChain_lookup_outside (members : List Member) (page : Nat) (position : Ordinal)

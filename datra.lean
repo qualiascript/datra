@@ -2,10 +2,12 @@ import Executable.Ordinal.Public
 import Executable.ChainSequence
 import Executable.Atlas.Materialization
 import Executable.OwnedPageElement
+import Executable.PageElements.OwnedLookup
 import Executable.Atlas.OwnedElement
 import Executable.Atlas.CellDominion
 import Executable.Atlas.CoveredObservation
 import Executable.Atlas.TransposalObjectIndex
+import Executable.Atlas.TransposalLookup
 import Executable.StableConfederalData
 import Executable.HorizontalSum.Survey
 import Executable.PageElementSingleton
@@ -22,6 +24,7 @@ import Executable.Atlas.CoveredPath
 import Executable.Atlas.IncludedPagination
 import Executable.Atlas.ImageElimination
 import Executable.Atlas.CoalitionElimination
+import Executable.Atlas.Coalization
 import Executable.Atlas.ChainedDominionCanonical
 import Executable.Atlas.ChainedDominionCoalition
 import Executable.Atlas.RankedDominionCoalition
@@ -46,7 +49,15 @@ import Executable.Atlas.Empty
 import Executable.Atlas.ConfederationResult
 import Executable.Atlas.Federation
 import Executable.Atlas.Merge.InclusionInterpretation
+import Executable.Atlas.Merge.Inclusion
+import Executable.Atlas.Merge.OwnedPreimage
 import Executable.Atlas.Sequence.InclusionInterpretation
+import Executable.Atlas.Sequence.Action
+import Executable.Atlas.Sequence.Inclusion
+import Executable.Atlas.Sequence.Morphism
+import Executable.Atlas.Sequence.MemberAction
+import Executable.Atlas.Sequence.Order
+import Executable.Atlas.Sequence.Ordered
 
 import Executable.DomanialInsertionAccepted
 import Executable.Atlas.CharterMap

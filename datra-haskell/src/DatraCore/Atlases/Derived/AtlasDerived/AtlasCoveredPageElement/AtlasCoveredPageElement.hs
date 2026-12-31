@@ -149,6 +149,7 @@ atlasCoveredByWitness _ source datum witness = Internal.AtlasCoveredPageElement 
            -> result)
       -> {withAtlasCoveredPageElementOf owner (atlasCoveredByWitness owner source datum witness) observe
            == observe source datum witness} @-}
+-- ALIGN: ATLAS-COVERED-RECONSTRUCT.
 coveredObservationAt :: Atlas a s d o f -> PageElement s object -> d object -> CoverageWitness a s d
   -> (forall cell. PageElement s cell -> d cell -> CoverageWitness a s d -> result) -> ()
 coveredObservationAt owner source datum witness observe =
@@ -165,6 +166,8 @@ coveredObservationAt owner source datum witness observe =
       -> {result:Maybe ({element:CoveredPageElement a s d | coveredPageElementValid owner element
            && coveredPageElementSource element == SomePageElement source}) |
            (result == Nothing <=> atlasCoverageAt owner source candidate == Nothing)} @-}
+-- ALIGN: ATLAS-COVERED-DECODE-NONE.
+-- ALIGN: ATLAS-COVERED-DECODE-SOURCE.
 atlasCoveredAt
   :: Atlas a s d o f -> PageElement s object -> Natural
   -> Maybe (CoveredPageElement a s d)
@@ -181,6 +184,8 @@ atlasCoveredAt owner source candidate =
       -> witness:{CoverageWitness a s d | atlasCoverageAt owner source candidate == Just (datum, witness)}
       -> {atlasCoveredAt owner source candidate ==
            Just (atlasCoveredByWitness owner source datum witness)} @-}
+-- ALIGN: ATLAS-COVERED-DECODE-SOME.
+-- ALIGN: ATLAS-COVERED-DECODE-OBSERVE.
 atlasCoveredAtResult :: Atlas a s d o f -> PageElement s object -> Natural
   -> d object -> CoverageWitness a s d -> ()
 atlasCoveredAtResult owner source candidate _ _ =
@@ -266,6 +271,7 @@ coverageWitnessTransport = Internal.coverageWitnessTransport
       -> witness:CoverageWitness a s d
       -> {coverageWitnessCovers owner source datum witness
            == coverageWitnessCovers owner (normalizeAtlasElement owner source) datum witness} @-}
+-- ALIGN: ATLAS-COVERED-NORMALIZATION-SEMANTICS.
 coverageWitnessNormalized :: Atlas a s d o f -> PageElement s object
   -> d object -> CoverageWitness a s d -> ()
 coverageWitnessNormalized owner source datum witness =

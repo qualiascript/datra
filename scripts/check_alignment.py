@@ -12,6 +12,20 @@ CORE = ROOT / "datra-haskell/src/DatraCore"
 MANIFEST = ROOT / "datra-lean/lean-correspondence.json"
 
 
+def record_identifier(identifier, seen, errors):
+    if identifier in seen:
+        errors.append(f"Duplicate theorem identifier: {identifier}")
+    seen.add(identifier)
+
+
+def source_markers(text, seen, errors):
+    """Count each side independently before discarding repeated markers."""
+    identifiers = re.findall(r"ALIGN: ([\w-]+)\.", text)
+    for identifier in identifiers:
+        record_identifier(identifier, seen, errors)
+    return set(identifiers)
+
+
 def trust_directives(source):
     """Include trusted methods nested inside refined class/instance blocks."""
     return [(match[1], match[2])
@@ -89,11 +103,12 @@ def declarations(text):
 
 
 def check(require_complete=False):
+    errors = []
     manifest = json.loads(MANIFEST.read_text())
     sources = project_sources()
     lean = "\n".join(path.read_text() for path in sources)
     lean_names = lean_declarations(lean)
-    lean_markers = set(re.findall(r"ALIGN: ([\w-]+)\.", lean))
+    lean_markers = source_markers(lean, set(), errors)
     source_texts = {}
 
     def source_text(path):
@@ -101,7 +116,6 @@ def check(require_complete=False):
             source_texts[path] = path.read_text()
         return source_texts[path]
 
-    errors = []
     private_imports = []
     haskell_sources = (source for directory in ("src", "test", "app")
                        for source in (ROOT / "datra-haskell" / directory).rglob("*.hs"))
@@ -124,9 +138,7 @@ def check(require_complete=False):
     seen = set()
     for theorem in manifest["theorems"]:
         identifier = theorem["id"]
-        if identifier in seen:
-            errors.append(f"Duplicate theorem identifier: {identifier}")
-        seen.add(identifier)
+        record_identifier(identifier, seen, errors)
         if not theorem.get("lean_namespace"):
             errors.append(f"Missing Lean namespace for {identifier}")
         marker = f"ALIGN: {identifier}."
@@ -150,10 +162,11 @@ def check(require_complete=False):
         if unfinished:
             errors.append("Unfinished representation bridges: " + ", ".join(unfinished))
     expected_modules = {entry["haskell_file"]: entry for entry in manifest["modules"]}
+    haskell_markers = set()
     escapes = []
     for source in sorted(CORE.rglob("*.hs")):
         text = source_text(source)
-        unregistered = set(re.findall(r"ALIGN: ([\w-]+)\.", text)) - seen
+        unregistered = source_markers(text, haskell_markers, errors) - seen
         if unregistered:
             errors.append(f"{source.relative_to(ROOT)}: unregistered correspondences: "
                           + ", ".join(sorted(unregistered)))

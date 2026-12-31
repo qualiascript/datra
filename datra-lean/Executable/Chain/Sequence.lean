@@ -4,11 +4,13 @@ import Executable.Ordinal.Subtraction
 namespace Datra.Executable.ChainSequence
 open Ordinal
 
+-- ALIGN: ORDINAL-ADD-ASSOCIATIVE.
 theorem add_assoc (a b c : Ordinal) :
     addOrdinals (addOrdinals a b) c = addOrdinals a (addOrdinals b c) := by
   apply toSemantics_injective
   simp only [addOrdinals_denote, _root_.add_assoc]
 
+-- ALIGN: ORDINAL-ADD-ZERO-LEFT.
 @[simp] theorem zero_add (a : Ordinal) : addOrdinals (finiteOrdinal 0) a = a := by
   apply toSemantics_injective
   simp
@@ -42,6 +44,7 @@ theorem orderSum_foldl (orders : List Ordinal) :
 
 /-- The runtime prefix accumulator stops at the requested member or the
 end of the member list, whichever comes first. -/
+-- ALIGN: SEQUENCE-PAGE-PREFIX-FROM.
 def prefixFrom : List Ordinal → Nat → Ordinal → Ordinal
   | _, 0, accumulated => accumulated
   | [], _, accumulated => accumulated

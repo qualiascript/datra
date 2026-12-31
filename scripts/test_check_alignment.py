@@ -2,7 +2,23 @@
 import re
 import unittest
 
-from check_alignment import lean_declarations, private_component_imports
+from check_alignment import lean_declarations, private_component_imports, source_markers
+
+
+class SourceMarkerTests(unittest.TestCase):
+    def test_identifiers_are_unique_within_each_language(self):
+        errors = []
+        marker = "-- ALIGN: SEQUENCE-MEMBER-POSITION-ROUNDTRIP.\n"
+        haskell = set()
+        lean = source_markers(marker, set(), errors)
+        self.assertEqual(source_markers(marker, haskell, errors), lean)
+        self.assertEqual(errors, [])
+        # Repeating the same name in another file or twice in one file is an error.
+        source_markers(marker, haskell, errors)
+        self.assertEqual(len(errors), 1)
+        source_markers(marker + marker, set(), errors)
+        self.assertEqual(len(errors), 2)
+        self.assertTrue(all("SEQUENCE-MEMBER-POSITION-ROUNDTRIP" in message for message in errors))
 
 
 class ComponentImportTests(unittest.TestCase):

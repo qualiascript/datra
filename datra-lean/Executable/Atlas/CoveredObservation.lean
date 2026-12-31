@@ -4,6 +4,7 @@ namespace Datra.Executable.Atlas
 
 variable {X : Atlas}
 
+-- ALIGN: ATLAS-COVERED-RECONSTRUCT.
 /-- Repack the occurrence, dependent datum, and cached witness selected
 by the certified eliminator without changing any of the three. -/
 theorem covered_reconstruct (p : X.CoveredPageElement)
@@ -11,19 +12,27 @@ theorem covered_reconstruct (p : X.CoveredPageElement)
     X.withAtlasCoveredPageElementOf p valid
       (fun s d w covers _ _ _ => (X.atlasCoveredByWitness s d w covers).val) = p := rfl
 
+-- ALIGN: ATLAS-COVERED-DECODE-NONE.
 theorem covered_decode_none (s : X.Element) (n : Nat) :
     X.atlasCoveredAt s n = none ↔ X.coverageAt s n = none := by
   unfold atlasCoveredAt
   split <;> simp_all
 
+-- ALIGN: ATLAS-COVERED-DECODE-SOME.
 /-- A successful lookup cannot exchange the witness for another one
 with the same origin rank. The selected candidate determines all fields. -/
 theorem covered_decode_some {s : X.Element} {n : Nat}
     {d : X.cellData s.val.cell} {w : X.CoverageWitness}
     (found : X.coverageAt s n = some (d, w)) :
     X.atlasCoveredAt s n = some (X.atlasCoveredByWitness s d w (coverageAt_sound found).2) := by
-  simp [atlasCoveredAt, found]
+  unfold atlasCoveredAt
+  split
+  · simp_all
+  · rename_i datum witness h
+    cases Option.some.inj (h.symm.trans found)
+    rfl
 
+-- ALIGN: ATLAS-COVERED-DECODE-SOURCE.
 theorem covered_decode_source {s : X.Element} {n : Nat}
     {p : {e : X.CoveredPageElement // e.Valid}} (found : X.atlasCoveredAt s n = some p) :
     p.val.source = s := by
@@ -33,6 +42,7 @@ theorem covered_decode_source {s : X.Element} {n : Nat}
   · cases Option.some.inj found
     rfl
 
+-- ALIGN: ATLAS-COVERED-DECODE-OBSERVE.
 /-- The certified consumer sees the entire selected result on a hit. -/
 theorem covered_decode_observe {R : Sort*} {s : X.Element} {n : Nat}
     {d : X.cellData s.val.cell} {w : X.CoverageWitness}
@@ -54,6 +64,7 @@ private theorem covered_eq {p q : Datra.Semantics.CoveredPageElement X.toSemanti
   cases eq_of_heq datum
   rfl
 
+-- ALIGN: ATLAS-COVERED-NORMALIZATION-SEMANTICS.
 /-- Normalization retains the very same coverage witness and dependent
 datum. Both packages give the same covered page element in the semantics. -/
 theorem covered_normalized_semantics (s : X.Element) (d : X.cellData s.val.cell)

@@ -15,6 +15,7 @@ import AtlasExtent
 import AtlasConfederation
 import AtlasFederation
 import qualified EllipsisNatural
+import NaturalEncoding (encodeNaturalList, pairNatural)
 import NaturalRange (upwards)
 import qualified ValuedNaturalRange as Valued
 import qualified RangeFederation as RangeFamily
@@ -25,6 +26,7 @@ import AtlasMap
 import AtlasMerge
 import qualified AtlasMerge.Data as Merge (AtlasMergeDatum (..))
 import AtlasSequence
+import qualified AtlasSequence.Data as SequenceData
 import qualified MapOperators.ConcatOperator as ConcatOperator
 import AtlasTransposal
 import qualified AtlasTransposal.Action as TransposalAction
@@ -137,7 +139,10 @@ testTree =
         , testCase "atlas merge transfinite pages" testAtlasMergeTransfinitePages
         , testCase "atlas merge chosen preimages" testAtlasMergeChosenPreimages
         , testCase "atlas sequence merge origin ranks" testAtlasSequenceOriginRanks
+        , testCase "atlas sequence selects the owning decoder" testAtlasSequenceSelection
         , testCase "atlas sequence transfinite pages" testAtlasSequenceTransfinitePages
+        , testCase "atlas sequence raw arrows cannot cross member boundaries" testAtlasSequenceRawArrows
+        , testCase "atlas sequence compares at the common page" testAtlasSequenceCommonPage
         , testCase "atlas sequence unequal member depths" testAtlasSequenceUnequalDepths
         , testCase "concatenation owning transposal" testConcatOwningTransposal
         , testCase "atlas confederation" testAtlasConfederation
@@ -927,6 +932,17 @@ testOwnedPageElements = do
       (at 100 5 == Just
         ((100, finiteOrdinal 5, (chainOrderType spine, finiteOrdinal 5), True),
          (2, finiteOrdinal 5, (chainOrderType spine, finiteOrdinal 5), True)))
+    let reindex pages owned =
+          let raw = OwnedPageElement.ownedPageElement owned
+              lookupResult = OwnedPageElement.pageElementLookupResult
+                (pageElementIndex pages (pageElementPage raw) (pageElementPosition raw))
+          in OwnedPageElement.ownedPageElementLookup pages owned `seq`
+               maybe False (\occurrence -> withPageElement occurrence (sameOccurrenceObservations raw)) lookupResult
+    mapM_ (\(page, position) -> assert "native reindex preserves each trace and cell before and after normalization"
+      (OwnedPageElement.withIndexedPageElement category page (finiteOrdinal position)
+        (\_ owned -> reindex category owned && reindex category (OwnedPageElement.normalizeOwnedPageElement owned)) == Just True))
+      [(0, 0), (1, 1), (2, 5), (100, 5)]
+    assert "native reindex preserves the actual origin" (OwnedPageElement.withOriginPageElement category (reindex category))
     assert "owned origin is the actual singleton cell"
       (OwnedPageElement.withOriginPageElement category inspect ==
         (0, finiteOrdinal 0, (chainOrderType unitChain, finiteOrdinal 0), True))
@@ -994,10 +1010,15 @@ testOwnedTransposalElements = do
                 \_ source -> inspectInput (OwnedTransposal.ownedTransposalElementAt owner source)
             intermediate = (1, finiteOrdinal 1, (chainOrderType boolChain, finiteOrdinal 1))
             final = (2, finiteOrdinal 5, (chainOrderType spine, finiteOrdinal 5))
-            rawAt page position =
-              OwnedPageElement.withIndexedPageElement (atlasPageElements owner) page (finiteOrdinal position) $
-                \_ source -> OwnedTransposal.ownedTransposalElementRaw
-                  (OwnedTransposal.ownedTransposalElementAt owner source)
+            lookupAt page position = OwnedTransposal.indexedOwnedTransposal owner page (finiteOrdinal position)
+            rawAt page position = OwnedTransposal.ownedTransposalPreimageRaw (lookupAt page position)
+        assert "owning transposal lookup rejects the first position outside the intermediate page"
+          (isNothing (lookupAt 1 2))
+        mapM_ (\(page, position) -> case lookupAt page position of
+          Nothing -> fail "missing indexed transposal element"
+          Just owned -> OwnedTransposal.ownedTransposalLookup owner owned `seq`
+            assert "native transposal lookup agrees with direct construction on each carrier"
+              (Just (inspectInput owned) == at page position)) [(0, 0), (1, 1), (2, 5), (100, 5)]
         assert "owning transposal retains the original intermediate chain and value"
           (at 1 1 == Just (intermediate, intermediate, True, True))
         assert "owning transposal normalizes padding and retains the actual final cell"
@@ -1534,6 +1555,9 @@ testAtlasMembership =
               assert "coherence preserves accepted data"
                 (normalizeAtlasDatum valueAtlas cell (TestCellData 2) == TestCellData 2)
               let packed = atlasCellDominion valueAtlas cell
+              atlasCellDominionObservation valueAtlas cell
+                (\selected carrier -> sameOccurrenceObservations selected cell
+                  && dominionMembership carrier (TestCellData 2)) `seq` pure ()
               withPageElement (atlasCellDominionElement packed) $ \selected ->
                 assert "cell projection preserves the complete padded occurrence"
                   (sameOccurrenceObservations selected cell)
@@ -1552,13 +1576,51 @@ testAtlasMembership =
                       && cellContainsRank valueAtlas selected 2
                       && not (cellContainsRank valueAtlas selected 3)
               assert "trace lookup retains the chosen origin inverse" (observed == Just True)
+              checkRestrictedCoverage valueAtlas cell
           ) [0, 1, 7]
-        withAtlasCellDominion (atlasExtent valueAtlas) $ \_ extent ->
-          assert "existential extent retains its carrier predicate"
-            (dominionMembership extent (TestCellData 2)
-              && not (dominionMembership extent (TestCellData 3))
-              && isNothing (unrank (memberDominion extent) 3)
-              && extentContainsRank valueAtlas 2 && not (extentContainsRank valueAtlas 3))
+        withPageElement (originPageElement (atlasPageElements valueAtlas)) $ \origin ->
+          atlasExtentObservation valueAtlas origin (\selected _ -> sameOccurrenceObservations selected origin) `seq`
+          withAtlasCellDominion (atlasExtent valueAtlas) (\selected extent ->
+            assert "extent retains its original occurrence, membership and decoder"
+              (sameOccurrenceObservations selected origin
+                && dominionMembership extent (TestCellData 2)
+                && not (dominionMembership extent (TestCellData 3))
+                && unrank (memberDominion extent) 2 == Just (TestCellData 2)
+                && isNothing (unrank (memberDominion extent) 3)
+                && extentContainsRank valueAtlas 2 && not (extentContainsRank valueAtlas 3)))
+
+-- The source may be padded. The certified region of this one-cell Atlas
+-- always lives on page zero, so interchanging the two is observable.
+checkRestrictedCoverage :: Atlas a s TestCellData o f -> PageElement s x -> IO ()
+checkRestrictedCoverage owner source = do
+  let position = encodeNaturalList (ordinalCoefficients (finiteOrdinal 0))
+      hit = pairNatural position 2
+      miss = pairNatural position 3
+      normalized = normalizeAtlasElement owner source
+  assert "covered lookup keeps a hole in the regional decoder"
+    (isNothing (atlasCoverageAt owner source miss) && isNothing (atlasCoveredAt owner source miss))
+  case (atlasCoverageAt owner source hit, atlasCoveredAt owner source hit) of
+    (Just (datum, witness), Just packed) -> do
+      atlasCoveredAtResult owner source hit datum witness `seq`
+        coverageWitnessNormalized owner source datum witness `seq`
+        coverageRankNormalized owner source datum hit `seq` pure ()
+      assert "the decoded region supplies the same canonical rank before and after normalization"
+        (datum == TestCellData 2 && coveredPageElementValid owner packed
+          && coverageWitnessCovers owner source datum witness
+          && coverageWitnessCovers owner normalized datum witness
+          && atlasCoverageRank owner source datum witness == hit
+          && atlasCoverageRank owner normalized datum witness == hit)
+      withAtlasCoveredPageElementOf owner packed $ \selected value evidence -> do
+        assert "covered lookup retains the padded source and dependent datum"
+          (sameOccurrenceObservations selected source && value == TestCellData 2
+            && coverageWitnessCovers owner selected value evidence)
+        withAtlasCoverageWitness owner witness $ \region regional ->
+          withAtlasCoverageWitness owner evidence $ \actual stored ->
+            assert "covered lookup retains the final region, datum and cached rank"
+              (sameOccurrenceObservations actual region && sameOccurrenceObservations actual normalized
+                && regional == TestCellData 2 && stored == TestCellData 2
+                && coverageWitnessOriginRank witness == 2 && coverageWitnessOriginRank evidence == 2)
+    _ -> fail "missing covered datum at a populated region rank"
 
 -- The page offset makes it observable whether 'atlasDataAt' normalized its
 -- input before consulting the canonical data assignment.
@@ -2180,12 +2242,61 @@ testAtlasMergeOriginRanks = withPartialCoverageAtlas $ \input ->
 testAtlasSequenceOriginRanks :: IO ()
 testAtlasSequenceOriginRanks = withPartialCoverageAtlas $ \input ->
   let member = atlasSequenceMember input
-  in mapM_ (\count ->
-      let members = member :| replicate (fromIntegral count - 1) member
-      in atlasSequence members $ \merged ->
-        mapM_ (\memberIndex -> checkMergeOriginRanks input merged
-          (atlasSequenceMemberOrderedTransposal members memberIndex input merged)
-          (\n -> count * n + memberIndex)) [0 .. count - 1]) [1, 2, 3, 5]
+  in case pageElementIndex (atlasPageElements input) 1 (finiteOrdinal 0) of
+      Nothing -> fail "missing sequence inclusion source cell"
+      Just index -> withPageElement (pageElement index) $ \source -> do
+        let original = atlasCellOriginRankInsertion input source
+        forM_ [1, 2, 3, 5] $ \count -> do
+          let members = member :| replicate (fromIntegral count - 1) member
+          atlasSequence members $ \merged ->
+            forM_ [0 .. count - 1] $ \memberIndex -> do
+              let inclusion = atlasSequenceMemberOrderedTransposal members memberIndex input merged
+              checkMergeOriginRanks input merged inclusion (\n -> count * n + memberIndex)
+              withAtlasMorphismImage
+                (mapOrderedAtlasTransposalData (atlasWitness input) inclusion source) $ \packet ->
+                  forM_ [0 .. 8] $ \n -> do
+                    let inverse tag = preimage (ownedInsertionMapping packet) (SequenceData.AtlasSequenceDatum tag n)
+                    assert "a sequence inclusion preserves the source decoder including misses"
+                      (inverse memberIndex == preimage original n)
+                    assert "identical owners at other indices and out-of-range tags have no preimage"
+                      (all (isNothing . inverse) (filter (/= memberIndex) [0 .. count]))
+
+-- Both members have a single cell. Only the second member accepts odd
+-- ranks, so a lookup using the first member for every tag is observable.
+testAtlasSequenceSelection :: IO ()
+testAtlasSequenceSelection =
+  withDominionAtlas evenRanks $ \first ->
+  withDominionAtlas (dominion id Just (const ())) $ \second ->
+  let members = atlasSequenceMember (dominionAtlas first) :| [atlasSequenceMember (dominionAtlas second)]
+  in atlasSequence members $ \owner ->
+    withPageElement (originPageElement (atlasPageElements owner)) $ \origin -> do
+      let accepts tag code = atlasAcceptsDatum owner origin (SequenceData.AtlasSequenceDatum tag code)
+          decoder = atlasDataAt owner origin
+      assert "the fresh origin checks each tag against its own extent"
+        (accepts 0 2 && not (accepts 0 3) && accepts 1 3 && not (accepts 2 2))
+      assert "the origin decoder preserves a hole in only the selected member"
+        (isNothing (unrank decoder 6) && unrank decoder 7 == Just (SequenceData.AtlasSequenceDatum 1 3))
+      forM_ [1, 7] $ \page -> forM_ [0, 1] $ \tag ->
+        case pageElementIndex (atlasPageElements owner) page (finiteOrdinal tag) of
+          Nothing -> fail "missing sequence member occurrence"
+          Just index -> withPageElement (pageElement index) $ \occurrence -> do
+            let acceptsHere i n = atlasAcceptsDatum owner occurrence (SequenceData.AtlasSequenceDatum i n)
+                cell = atlasDataAt owner occurrence
+                value = SequenceData.AtlasSequenceDatum tag 2
+                intoOrigin = mapAtlasData owner (pageElementArrow occurrence origin)
+                image = applyInsertion intoOrigin value
+                other = SequenceData.AtlasSequenceDatum (1 - tag) 2
+            assert "a component checks both the requested tag and that cell's rank"
+              (acceptsHere tag 2 && not (acceptsHere (1 - tag) 2) && not (acceptsHere 2 2)
+                && acceptsHere tag 3 == (tag == 1))
+            dominionCoherence cell value `seq`
+              assert "the sequence action retains the rank and rejects the other member's image"
+                (rank cell value == 4 + tag && unrank cell (4 + tag) == Just value
+                  && rank decoder image == 4 + tag && preimage intoOrigin image == Just value
+                  && atlasAcceptsDatum owner origin other && isNothing (preimage intoOrigin other))
+  where
+    evenRanks :: Dominion Natural
+    evenRanks = dominion (* 2) (\n -> if even n then Just (n `div` 2) else Nothing) (const ())
 
 testAtlasSequenceTransfinitePages :: IO ()
 testAtlasSequenceTransfinitePages =
@@ -2239,17 +2350,123 @@ testAtlasSequenceTransfinitePages =
         (isNothing (pageElementIndex (atlasPageElements sequenceAtlas) page
           (addOrdinals (addOrdinals omega omega) omega)))) [2, 5]
 
+testAtlasSequenceCommonPage :: IO ()
+testAtlasSequenceCommonPage =
+  withRankedDominionAtlas (dominion id Just (const ())) $ \ranked ->
+  let input = rankedDominionAtlas ranked
+      member = atlasSequenceMember input
+      members = member :| [member]
+      pages = atlasPageElements input
+  in atlasSequence members $ \target -> do
+    let inclusion = atlasSequenceMemberOrderedTransposal members 1 input target
+        image = mapOrderedAtlasTransposalObject inclusion
+        at page position = case pageElementIndex pages page (finiteOrdinal position) of
+          Nothing -> fail "missing common-page comparison fixture"
+          Just index -> withPageElement (pageElement index) (pure . atlasTransposalElement (atlasWitness input))
+    origin <- at 0 0
+    lower <- at 1 4
+    upper <- at 4 7
+    forM_ [(origin, upper, False), (upper, origin, False),
+           (lower, upper, True), (upper, lower, False), (upper, upper, False)] $ \(x, y, expected) -> do
+      assert "source order reads the earlier page" (atlasTransposalElementLT x y == expected)
+      assert "the second member reflects ties and strict comparisons"
+        (atlasTransposalElementLT (image x) (image y) == expected)
+
+-- At the origin each member has width one. A raw position of one in
+-- member zero would land on member one's origin if shifted unchecked.
+testAtlasSequenceRawArrows :: IO ()
+testAtlasSequenceRawArrows =
+  withRankedDominionAtlas (dominion id Just (const ())) $ \ranked ->
+  let input = rankedDominionAtlas ranked
+      member = atlasSequenceMember input
+      members = member :| [member]
+      pages = atlasPageElements input
+      zero = finiteOrdinal 0
+      seven = finiteOrdinal 7
+  in atlasSequence members $ \target ->
+    case (pageElementIndex pages 1 seven, pageElementIndex pages 0 zero,
+          pageElementIndex (atlasPageElements target) 2 seven) of
+      (Just high, Just low, Just expected) ->
+        withPageElement (pageElement high) $ \source ->
+        withPageElement (pageElement low) $ \origin ->
+        withPageElement (pageElement expected) $ \indexed -> do
+          let inclusion = atlasSequenceMemberOrderedTransposal members 0 input target
+              malformed = RawPageElement.PageElement 0 (finiteOrdinal 1) [zero]
+                (RawPageElement.pageElementCell origin)
+              raw = atlasTransposalElement (atlasWitness input) malformed
+              lifted = mapOrderedAtlasTransposalObject inclusion raw
+              genuine = mapOrderedAtlasTransposalObject inclusion (atlasTransposalElement (atlasWitness input) source)
+          assert "a raw suffix need not identify a member cell"
+            (RawPageElement.pageElementPrecedes source malformed
+              && RawPageElement.pageElementTransported source malformed
+              && not (atlasTransposalElementValid (atlasWitness input) raw))
+          assert "an invalid member position cannot name the neighbouring origin"
+            (not (atlasTransposalElementValid (atlasWitness target) lifted))
+          withAtlasTransposalElement genuine $ \first ->
+            withAtlasTransposalElement lifted $ \second -> do
+              assert "the valid endpoint keeps its native trace and dependent payload"
+                (sameOccurrenceObservations first indexed)
+              assert "the raw arrow retains page order and trace transport"
+                (RawPageElement.pageElementPrecedes first second
+                  && RawPageElement.pageElementTransported first second
+                  && RawPageElement.pageElementTrace second == [zero, zero]
+                  && pageElementPosition second == finiteOrdinal 2)
+      _ -> fail "missing raw sequence arrow fixture"
+
 -- A shallow member is already padded on a genuine page of the deeper sequence.
 -- Its data insertion must retain membership there, not confuse that page with
 -- the source's distinct final cell or another member's cell.
+checkOwningInclusionAt
+  :: Atlas a s d o f -> OrderedAtlasTransposal (AtlasObject a s d) (AtlasObject b t e)
+  -> Natural -> Ordinal -> IO (OwnedTransposal.OwnedTransposalElement b t e)
+checkOwningInclusionAt owner inclusion page position =
+  case OwnedTransposal.indexedOwnedTransposal owner page position of
+    Nothing -> fail "missing owning member occurrence"
+    Just source -> do
+      let native = orderedAtlasTransposalTransposal inclusion
+          raw = OwnedTransposal.ownedTransposalElementRaw source
+          target = mapOwnedAtlasTransposalObject native source
+          image = mapOrderedAtlasTransposalObject inclusion raw
+      assert "owning member forward retains the complete mapped occurrence"
+        (sameTransposalOccurrence (OwnedTransposal.ownedTransposalElementRaw target) image)
+      assert "owning member inverse retains the original normalized cell"
+        (maybe False (sameTransposalOccurrence raw . OwnedTransposal.ownedTransposalElementRaw)
+          (ownedAtlasTransposalPreimage native target))
+      assert "raw member inverse agrees on the entire recovered occurrence"
+        (maybe False (sameTransposalOccurrence raw) (orderedAtlasTransposalPreimage inclusion image))
+      pure target
+
 testAtlasSequenceUnequalDepths :: IO ()
 testAtlasSequenceUnequalDepths = withPartialCoverageAtlas $ \deep ->
   withRankedDominionAtlas (dominion id Just (const ())) $ \ranked ->
   let shallow = rankedDominionAtlas ranked
       members = atlasSequenceMember shallow :| [atlasSequenceMember deep, atlasSequenceMember shallow]
   in atlasSequence members $ \sequenceAtlas -> do
-    checkMergeOriginRanks deep sequenceAtlas
-      (atlasSequenceMemberOrderedTransposal members 1 deep sequenceAtlas) (\n -> 3 * n + 1)
+    let middle = atlasSequenceMemberOrderedTransposal members 1 deep sequenceAtlas
+        native = orderedAtlasTransposalTransposal middle
+    checkMergeOriginRanks deep sequenceAtlas middle (\n -> 3 * n + 1)
+    forM_ [(0, 0), (1, 0), (2, 1), (6, 1)] $ \(page, position) ->
+      checkOwningInclusionAt deep middle page (finiteOrdinal position)
+    OwnedPageElement.withOriginPageElement (atlasPageElements sequenceAtlas) $ \origin ->
+      assert "the common sequence origin has no member preimage"
+        (isNothing (ownedAtlasTransposalPreimage native
+          (OwnedTransposal.ownedTransposalElementAt sequenceAtlas origin)))
+    forM_ [3, 6] $ \page ->
+      forM_ [(finiteOrdinal 7, Nothing), (omega, Just 0),
+             (addOrdinals omega (finiteOrdinal 1), Just 1),
+             (addOrdinals omega (finiteOrdinal 2), Nothing)] $ \(position, expected) ->
+        case pageElementIndex (atlasPageElements sequenceAtlas) page position of
+          Nothing -> fail "missing sequence interval boundary"
+          Just index -> withPageElement (pageElement index) $ \target -> do
+            let found = orderedAtlasTransposalPreimage middle (atlasTransposalElement (atlasWitness sequenceAtlas) target)
+            case expected of
+              Nothing -> assert "member inverse excludes both adjacent blocks" (isNothing found)
+              Just local ->
+                case pageElementIndex (atlasPageElements deep) (page - 1) (finiteOrdinal local) of
+                  Nothing -> fail "missing member interval source"
+                  Just localIndex -> withPageElement (pageElement localIndex) $ \source ->
+                    assert "member inverse includes both cells in the finite block after omega"
+                      (found == Just (atlasTransposalElement (atlasWitness deep) source))
     mapM_ (\(tag, start) -> do
       let inclusion = atlasSequenceMemberOrderedTransposal members tag shallow sequenceAtlas
           position = addOrdinals start (finiteOrdinal 7)
@@ -2263,8 +2480,28 @@ testAtlasSequenceUnequalDepths = withPartialCoverageAtlas $ \deep ->
                 let targetDominion = atlasDataAt sequenceAtlas target
                     sourceObject = atlasTransposalElement (atlasWitness shallow) source
                     included = mapOrderedAtlasTransposalObject inclusion sourceObject
-                assert "sequence padding retains the shallow member's rank"
-                  (fmap (rank targetDominion) (unrank targetDominion expectedRank) == Just expectedRank)
+                case (unrank targetDominion expectedRank,
+                      pageElementIndex (atlasPageElements sequenceAtlas) 1 (finiteOrdinal tag)) of
+                  (Just value, Just memberIndex) ->
+                    withPageElement (pageElement memberIndex) $ \memberOrigin ->
+                    withPageElement (originPageElement (atlasPageElements sequenceAtlas)) $ \origin -> do
+                      let intoMember = mapAtlasData sequenceAtlas (pageElementArrow target memberOrigin)
+                          fromMember = mapAtlasData sequenceAtlas (pageElementArrow memberOrigin origin)
+                          intoOrigin = mapAtlasData sequenceAtlas (pageElementArrow target origin)
+                          identity = mapAtlasData sequenceAtlas (pageElementArrow target target)
+                          mapped = applyInsertion intoMember value
+                          outside = SequenceData.AtlasSequenceDatum tag 8
+                      assert "sequence padding retains the shallow member's rank and identity"
+                        (rank targetDominion value == expectedRank && applyInsertion identity value == value)
+                      assert "padded transport to the member origin preserves the rank and exact image"
+                        (atlasAcceptsDatum sequenceAtlas memberOrigin mapped
+                          && rank (atlasDataAt sequenceAtlas memberOrigin) mapped == expectedRank
+                          && preimage intoMember mapped == Just value
+                          && atlasAcceptsDatum sequenceAtlas memberOrigin outside
+                          && isNothing (preimage intoMember outside))
+                      assert "padded transport composes through the member origin"
+                        (applyInsertion fromMember mapped == applyInsertion intoOrigin value)
+                  _ -> fail "missing padded datum or member origin"
                 assert "sequence inclusion inverse handles unequal member depths"
                   (orderedAtlasTransposalPreimage inclusion included == Just sourceObject)
                 withAtlasMorphismImage
@@ -2278,8 +2515,23 @@ testAtlasSequenceUnequalDepths = withPartialCoverageAtlas $ \deep ->
                         Just datum -> do
                           let image = applyInsertion component datum
                           assert "sequence padded inclusion retains rank and data inverse"
-                            (rank (atlasDataAt sequenceAtlas imageCell) image == expectedRank
-                              && preimage component image == Just datum)
+                            (atlasAcceptsDatum sequenceAtlas imageCell image
+                              && rank (atlasDataAt sequenceAtlas imageCell) image == expectedRank
+                              && preimage component image == Just datum
+                              && isNothing (preimage component (SequenceData.AtlasSequenceDatum 1 7))
+                              && isNothing (preimage component (SequenceData.AtlasSequenceDatum tag 8)))
+                          withPageElement (atlasOriginCell shallow) $ \sourceOrigin ->
+                            withAtlasMorphismImage
+                              (mapOrderedAtlasTransposalData (atlasWitness shallow) inclusion sourceOrigin) $
+                                \originPacket -> do
+                                  let memberOrigin = ownedInsertionTarget originPacket
+                                      sourceMap = mapAtlasData shallow (pageElementArrow source sourceOrigin)
+                                      targetMap = mapAtlasData sequenceAtlas (pageElementArrow imageCell memberOrigin)
+                                      atOrigin = applyInsertion (ownedInsertionMapping originPacket)
+                                        (applyInsertion sourceMap datum)
+                                  assert "the normalized member square agrees on tag and rank"
+                                    (atlasAcceptsDatum sequenceAtlas memberOrigin atOrigin
+                                      && applyInsertion targetMap image == atOrigin)
           _ -> fail "missing mixed-depth sequence cell") [3, 6])
       [(0, finiteOrdinal 0), (2, addOrdinals omega (finiteOrdinal 2))]
 
@@ -2414,8 +2666,21 @@ testAtlasMergeTransfinitePages :: IO ()
 testAtlasMergeTransfinitePages =
   withRankedDominionAtlas (dominion id Just (const ())) $ \ranked ->
   let input = rankedDominionAtlas ranked
-  in atlasMerge input input $ \merged ->
+  in atlasMerge input input $ \merged -> do
+    let left = atlasMergeLeftOrderedTransposal input input merged
+        right = atlasMergeRightOrderedTransposal input input merged
     mapM_ (\page -> do
+      forM_ [0, 7] $ \n ->
+        forM_ [(left, right, finiteOrdinal n), (right, left, addOrdinals omega (finiteOrdinal n))] $
+          \(inclusion, opposite, expected) -> do
+            target <- checkOwningInclusionAt input inclusion (page - 1) (finiteOrdinal n)
+            let raw = OwnedTransposal.ownedTransposalElementRaw target
+            assert "merge inclusion selects the normalized cell in the correct ordinal interval"
+              (maybe False (sameTransposalOccurrence raw . OwnedTransposal.ownedTransposalElementRaw)
+                (OwnedTransposal.indexedOwnedTransposal merged page expected))
+            assert "the other inclusion rejects the same cell in both inverses"
+              (isNothing (ownedAtlasTransposalPreimage (orderedAtlasTransposalTransposal opposite) target)
+                && isNothing (orderedAtlasTransposalPreimage opposite raw))
       mapM_ (\(position, expectedRank) ->
         case pageElementIndex (atlasPageElements merged) page position of
           Nothing -> fail "missing transfinite merge cell"

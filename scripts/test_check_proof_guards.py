@@ -24,6 +24,263 @@ proofGuard value = value
 
 
 class BatchedGuardTests(unittest.TestCase):
+    def test_sequence_data_guards_distinguish_the_two_halves_of_each_map(self):
+        source = guards.SEQUENCE_DATA_PUBLIC_SOURCE
+        cases = guards.SEQUENCE_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedDecoder = sequenceDatumDominion", baseline.source)
+        self.assertIn("observedInsertion = sequenceDatumInsertion", baseline.source)
+        for name, change, retained in (
+            ("radix", "sequenceDatumRank (count + 1)", "sequenceDatumLookup count"),
+            ("decoder radix", "sequenceDatumLookup (count + 1)", "sequenceDatumRank count"),
+            ("forward function", "applyInsertion mapping /=", "preimage mapping =="),
+            ("chosen preimage", "preimage mapping /=", "applyInsertion mapping =="),
+        ):
+            guard = cases["sequence datum retains " + name]
+            self.assertIn(change, guard)
+            self.assertIn(retained, guard)
+
+    def test_native_lookup_guards_distinguish_trace_payload_and_owner(self):
+        source = guards.OWNING_TRANSPOSAL_PUBLIC_SOURCE
+        cases = guards.OWNING_TRANSPOSAL_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), len(cases)))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedReindex = ownedTransposalLookup", baseline.source)
+        payload = cases["owning transposal indexing requires payload agreement"]
+        self.assertIn("pageElementTraceValid (atlasPageElements owner) source", payload)
+        self.assertNotIn("pageElementLookupResult", payload)
+        self.assertIn("proofGuard = indexedOwnedTransposalAt", payload)
+        owner = cases["owning transposal reindex requires owner equality"]
+        self.assertNotIn("ownedTransposalElementOwner source", owner)
+        self.assertIn("== Just (ownedTransposalElementRaw source)", owner)
+        page = guards.OWNED_PAGE_ELEMENT_PUBLIC_GUARDS
+        padding = page["owned page-element reindex after normalization may discard padding"]
+        self.assertIn("pageElementPage (ownedPageElement (normalizeOwnedPageElement source))", padding)
+        self.assertIn("== Just (SomePageElement (ownedPageElement source))", padding)
+
+    def test_merge_inclusion_checks_index_and_tagged_membership_on_both_sides(self):
+        source = guards.MERGE_INCLUSION_PUBLIC_SOURCE
+        cases = guards.MERGE_INCLUSION_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertIn("withMergePageElementAt merged page position", baseline.source)
+        for side, opposite in (("left", "Right"), ("right", "Left")):
+            indexed = cases[f"merge inclusion {side} retains indexed cell"]
+            self.assertIn("/= Just (SomePageElement result)", indexed)
+            tag = cases[f"merge inclusion {side} retains tag"]
+            self.assertIn(f"image == AtlasMerge{opposite}Datum", tag)
+            missing = cases[f"merge inclusion {side} requires image position"]
+            self.assertNotIn("pageElementPosition target", missing)
+            self.assertIn("mergeOccurrenceTraceValid left right target", missing)
+            self.assertIn(f"proofGuard = {side}MergeIncludedImage", missing)
+
+    def test_sequence_ordered_requires_each_retained_authority(self):
+        source = guards.SEQUENCE_ORDERED_PUBLIC_SOURCE
+        cases = guards.SEQUENCE_ORDERED_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), len(cases)))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedOrdered = atlasSequenceMemberOrderedTransposal", baseline.source)
+        self.assertIn("withSequencePageElementAt target page position", baseline.source)
+        changed = cases["sequence ordered retains object map"]
+        self.assertIn("/= mapTransposalMorphismElement (atlasMorphismActionFor", changed)
+        self.assertIn("sequenceMemberAction atlasObjectMap members i owner target", changed)
+        for label, removed in (("selected member", "memberAt (memberList members)"),
+                               ("target folio", "atlasSequenceFolio members"),
+                               ("target membership", "atlasMembership (sequenceCellContains members)"),
+                               ("target map", "sequenceDataMap members")):
+            weakened = cases["sequence ordered requires " + label]
+            self.assertNotIn(removed, weakened)
+            self.assertIn("proofGuard = atlasSequenceMemberOrderedTransposal", weakened)
+            self.assertIn("== Just (atlasOwner target)", weakened)
+        weakened = cases["sequence ordered requires successful lookup"]
+        self.assertNotIn("traceLookupPresent", weakened)
+        self.assertIn("== Just raw", weakened)
+
+    def test_sequence_order_compares_the_two_lookups_and_both_actual_images(self):
+        source = guards.SEQUENCE_ORDER_PUBLIC_SOURCE
+        cases = guards.SEQUENCE_ORDER_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), len(cases)))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedCommon = transposalOrderAt", baseline.source)
+        self.assertIn("observedPosition = sequenceMemberPositionAt", baseline.source)
+        self.assertIn("observedNormal = sequenceMemberNormalized", baseline.source)
+        missing = cases["sequence order requires first lookup"]
+        self.assertNotIn("positionAtPage page x", missing)
+        self.assertIn("positionAtPage page y == Just q", missing)
+        self.assertIn("proofGuard = transposalOrderAt", missing)
+        missing = cases["sequence order requires second callback"]
+        self.assertNotIn("transposalElementSource second", missing)
+        self.assertIn("transposalElementSource first", missing)
+        self.assertIn("proofGuard = sequencePrimitiveOrder", missing)
+        self.assertIn("/= atlasTransposalElementLT first second", cases["sequence order retains primitive order"])
+
+    def test_sequence_member_action_checks_both_callbacks_and_the_transported_image(self):
+        source = guards.SEQUENCE_MEMBER_ACTION_PUBLIC_SOURCE
+        cases = guards.SEQUENCE_MEMBER_ACTION_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), len(cases)))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedAction = sequenceMemberAction", baseline.source)
+        self.assertIn("observedInverse = sequenceMemberAt", baseline.source)
+        self.assertIn("observedApply = sequenceMemberApply", baseline.source)
+        self.assertIn("observedSquare = sequenceMemberSquare", baseline.source)
+        component = cases["sequence allocated retains component"]
+        self.assertIn("mapAtlasMorphismActionObject action == sequenceMemberObject", component)
+        self.assertIn("mapAtlasMorphismActionComponent action /= componentFor", component)
+        square = cases["sequence allocated requires actual image"]
+        self.assertIn("atlasAcceptsDatum target (arrowSource lifted) image", square)
+        self.assertNotIn("image == applyInsertion", square)
+        self.assertIn("proofGuard = sequenceMemberSquare", square)
+        self.assertIn("preimage mapping /= preimage", cases["sequence allocated retains inverse"])
+
+    def test_sequence_morphism_tests_suffix_direction_and_native_lookup_independently(self):
+        source = guards.SEQUENCE_MORPHISM_PUBLIC_SOURCE
+        cases = guards.SEQUENCE_MORPHISM_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), len(cases)))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedSuffix = sequenceMemberTraceSuffix", baseline.source)
+        self.assertIn("observedPrefix = memberPrefixTrace", baseline.source)
+        self.assertIn("observedTrace = sequenceMemberTraceLookup", baseline.source)
+        reversed_suffix = cases["sequence morphism retains suffix direction"]
+        self.assertIn("traceSuffix xs ys", reversed_suffix)
+        self.assertIn("traceSuffix (sequenceMemberTrace members i ys) (sequenceMemberTrace members i xs)", reversed_suffix)
+        no_suffix = cases["sequence morphism requires source suffix"]
+        self.assertNotIn("traceSuffix xs ys", no_suffix)
+        self.assertIn("proofGuard = sequenceMemberTraceSuffix", no_suffix)
+        no_lookup = cases["sequence morphism requires target trace"]
+        self.assertNotIn("sequenceOccurrenceTraceValid", no_lookup)
+        self.assertIn("pageElementPage target == pageElementPage source + 1", no_lookup)
+        self.assertIn("pageElementPosition target == sequenceMemberPosition", no_lookup)
+        self.assertIn("proofGuard = sequenceMemberTraceLookup", no_lookup)
+        self.assertIn("proofGuard = sequenceMemberArrow", cases["sequence morphism requires source transport"])
+        self.assertIn("proofGuard = sequenceMemberObject", cases["sequence morphism requires object folio"])
+        indexed = cases["sequence morphism retains indexed object"]
+        self.assertIn("Extent.cellTraceValid owner source =>", indexed)
+        self.assertIn("/= Just (SomePageElement result)", indexed)
+        self.assertIn("proofGuard = observedObject", indexed)
+
+    def test_sequence_inclusion_checks_ordinal_interval_and_selected_image(self):
+        source = guards.SEQUENCE_INCLUSION_PUBLIC_SOURCE
+        cases = guards.SEQUENCE_INCLUSION_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), len(cases)))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedInverse = sequenceMemberPositionPreimage", baseline.source)
+        self.assertIn("observedElement = sequenceMemberElement", baseline.source)
+        self.assertIn("observedImage = sequenceMemberIncludedImage", baseline.source)
+        inverse = cases["sequence inclusion retains reconstruction"]
+        self.assertIn("ordinalLT x width", inverse)
+        self.assertIn("x /= position", inverse)
+        self.assertIn("result /= Nothing", inverse)
+        guard = cases["sequence inclusion requires image position"]
+        self.assertNotIn("pageElementPosition target", guard)
+        self.assertIn("sequenceOccurrenceTraceValid members target", guard)
+        self.assertIn("pageElementPage target == pageElementPage source + 1", guard)
+        self.assertIn("proofGuard = sequenceMemberIncludedImage", guard)
+        self.assertNotIn("atlasFolio target", cases["sequence inclusion requires target folio"])
+        self.assertIn("AtlasSequenceDatum (i + 1)", cases["sequence inclusion retains member tag"])
+        indexed = cases["sequence inclusion retains indexed element"]
+        self.assertIn("pageElementLookupResult (pageElementIndex (atlasPageElements target)", indexed)
+        self.assertIn("/= Just (SomePageElement result)", indexed)
+        self.assertIn("proofGuard = observedElement", indexed)
+
+    def test_sequence_action_checks_real_premises_and_both_insertion_directions(self):
+        source = guards.SEQUENCE_ACTION_PUBLIC_SOURCE
+        cases = guards.SEQUENCE_ACTION_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), len(cases)))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedAssembly = atlasSequence", baseline.source)
+        self.assertIn("preimage (sequenceDataMap members arrow) datum", baseline.source)
+        self.assertIn("(sequenceCellContainsPreserved members arrow)", baseline.source)
+        self.assertIn("proofGuard _ _ _ = ()", cases["sequence action requires a preservation proof"])
+        witness = cases["sequence action rejects an empty insertion witness"]
+        self.assertIn("sequenceDatumInsertion", witness)
+        self.assertIn("(const ())", witness)
+        for endpoint, other in (("source", "target"), ("target", "source")):
+            guard = cases[f"sequence action requires {endpoint} trace"]
+            self.assertNotIn(f"sequenceOccurrenceTraceValid members (arrow{endpoint.title()} arrow)", guard)
+            self.assertIn(f"sequenceOccurrenceTraceValid members (arrow{other.title()} arrow)", guard)
+            self.assertIn("proofGuard = sequenceCellContainsPreserved", guard)
+        self.assertIn("datum /= retagSequenceDatum", cases["sequence action retains retagged value"])
+        self.assertIn("result /= sequenceDatumPreimage", cases["sequence action retains source inverse"])
+        allocation = cases["sequence action allocates map"]
+        self.assertIn("proofGuard = atlasSequence", allocation)
+        self.assertIn("/= sequenceDataMap members", allocation)
+        self.assertIn("== sequenceDominionAt members", allocation)
+
+    def test_sequence_resolution_guards_distinguish_tag_rank_and_selected_owner(self):
+        source = guards.SEQUENCE_RESOLUTION_PUBLIC_SOURCE
+        cases = guards.SEQUENCE_RESOLUTION_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), len(cases)))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("import AtlasSequence.Resolution", baseline.source)
+        self.assertIn("observedCellDominion = sequenceDominionAt", baseline.source)
+        self.assertIn("unrank result /= sequenceDatumLookup", cases["sequence selection retains decoder function"])
+        tag = cases["sequence selection retains component tag"]
+        rank = cases["sequence selection retains component rank"]
+        self.assertIn("i /= tag && Extent.cellContainsRank owner source n", tag)
+        self.assertIn("i == tag && Extent.cellContainsRank owner source (n + 1)", rank)
+        self.assertIn("preimage (sequenceMemberComponent i owner source)", baseline.source)
+        other = cases["sequence selection retains other member rejection"]
+        self.assertIn("tag /= i => found /= Nothing", other)
+        self.assertIn("tag == i => found == preimage", other)
+        missing = cases["sequence selection requires inclusion source"]
+        self.assertNotIn("sequenceSourceCell members occurrence", missing)
+        self.assertIn("atlasAcceptsDatum owner source datum", missing)
+        self.assertIn("proofGuard = sequenceMemberImageAt", missing)
+        for key, required, skipped in (
+            ("selected extent owner", "pageElementPage occurrence == 0", "memberAt (memberList members)"),
+            ("origin page", "memberAt (memberList members)", "pageElementPage occurrence == 0"),
+        ):
+            guard = cases["sequence selection requires " + key]
+            self.assertIn(required, guard)
+            self.assertNotIn(skipped, guard)
+            self.assertIn("sequenceCellContains members occurrence", guard)
+
+    def test_nonempty_guard_reuse_requires_current_local_interfaces(self):
+        source = "import Data.List.NonEmpty (NonEmpty)\nimport Atlas\n"
+        modules = {"Atlas": (None, "", [])}
+        with patch.object(liquid, "checked_interfaces", return_value=None) as interfaces:
+            self.assertIsNone(guards.guard_context(source, None, [], {}, modules))
+            interfaces.assert_called_once()
+            interfaces.return_value = {"Atlas": "checked"}
+            self.assertIsNotNone(guards.guard_context(source, None, [], {}, modules))
+            self.assertIsNone(guards.guard_context(source + "import Untracked\n", None, [], {}, modules))
+
+    def test_cell_dominion_checks_membership_and_decoder_owners_independently(self):
+        source = guards.CELL_DOMINION_PUBLIC_SOURCE
+        cases = guards.CELL_DOMINION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedOrigin = atlasExtentObservation", baseline.source)
+        for label, omitted, retained in (("membership", "other", "decoder"), ("decoder", "decoder", "other")):
+            direct = cases[f"cell dominion requires the {label} owner"]
+            self.assertNotIn(omitted + " == owner", direct)
+            self.assertIn(retained + " == owner", direct)
+            self.assertIn("atlasCellDominionObservation owner source use", direct)
+
+    def test_covered_element_clients_share_one_public_baseline(self):
+        source = guards.COVERED_OBSERVATION_PUBLIC_SOURCE
+        cases = guards.COVERED_OBSERVATION_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 50))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertNotIn(".Internal", baseline.source)
+        self.assertIn("observedHit = atlasCoveredAtResult", baseline.source)
+        hit = "atlasCoverageAt owner source candidate == Just (datum, witness)"
+        direct = cases["covered result requires the successful lookup"]
+        self.assertNotIn(hit, direct)
+        self.assertIn("proofGuard = atlasCoveredAtResult", direct)
+        invalid = cases["covered result retains the complete hit"]
+        self.assertIn(hit, invalid)
+        self.assertIn("atlasCoveredAt owner source candidate /=", invalid)
+        self.assertIn("result /= Nothing <=>", cases["covered result retains lookup failure"])
+        concrete = cases["covered-element packaging rejects unrelated coverage evidence"]
+        self.assertIn("-> CoverageWitness a s d -> CoveredPageElement a s d", concrete)
+        direct = cases["covered-element packaging requires coverage at the indexed result"]
+        self.assertIn("-> CoverageWitness a s d -> AtlasCoveredPageElement (AtlasObject a s d)", direct)
+        self.assertIn("let packed = atlasCoveredByWitness owner source datum witness", direct)
+        indexed = cases["covered-element packaging checks evidence before indexed conversion"]
+        self.assertIn("Just (atlasCoveredByWitness owner source datum witness)", indexed)
+
     def test_presheaf_client_requires_both_concrete_middle_actions(self):
         source = guards.PRESHEAF_HOM_PUBLIC_SOURCE
         cases = guards.PRESHEAF_HOM_GUARDS

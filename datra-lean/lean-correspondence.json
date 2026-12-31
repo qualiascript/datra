@@ -93,6 +93,20 @@
       "lean_declaration": "addCoefficients_denote"
     },
     {
+      "id": "ORDINAL-ADD-ASSOCIATIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Addition.hs",
+      "haskell_declaration": "ordinalAddAssociative",
+      "lean_namespace": "Datra.Executable.ChainSequence",
+      "lean_declaration": "add_assoc"
+    },
+    {
+      "id": "ORDINAL-ADD-ZERO-LEFT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Addition.hs",
+      "haskell_declaration": "ordinalAddZeroLeft",
+      "lean_namespace": "Datra.Executable.ChainSequence",
+      "lean_declaration": "zero_add"
+    },
+    {
       "id": "PE-NORMALIZE-ARROW",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Structure.hs",
       "haskell_declaration": "normalizePageElementPreservesArrowAt",
@@ -1970,56 +1984,56 @@
     },
     {
       "id": "MERGE-LEFT-OBJECT",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "leftMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "leftOccurrence"
     },
     {
       "id": "MERGE-LEFT-PAGE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "leftMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "leftOccurrence_page"
     },
     {
       "id": "MERGE-LEFT-POSITION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "leftMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "leftOccurrence_position"
     },
     {
       "id": "MERGE-LEFT-RESOLVED",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "leftMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "resolveOccurrence_left"
     },
     {
       "id": "MERGE-RIGHT-OBJECT",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "rightMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "rightOccurrence"
     },
     {
       "id": "MERGE-RIGHT-PAGE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "rightMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "rightOccurrence_page"
     },
     {
       "id": "MERGE-RIGHT-POSITION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "rightMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "rightOccurrence_position"
     },
     {
       "id": "MERGE-RIGHT-RESOLVED",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "rightMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "resolveOccurrence_right"
@@ -2229,10 +2243,17 @@
     },
     {
       "id": "MERGE-LEFT-CHECKED-LOOKUP",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "leftMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "leftElement_lookup"
+    },
+    {
+      "id": "MERGE-LEFT-INCLUDED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
+      "haskell_declaration": "leftMergeIncludedImage",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "leftIncludedImage"
     },
     {
       "id": "MERGE-LEFT-OBJECT-ROUNDTRIP",
@@ -2263,6 +2284,13 @@
       "lean_declaration": "leftTransposalPreimage_roundtrip"
     },
     {
+      "id": "MERGE-LEFT-OWNED-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_declaration": "leftMergeOwnedPreimage",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "leftOwnedPreimage_agrees"
+    },
+    {
       "id": "MERGE-LEFT-OBJECT-INSERTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
       "haskell_declaration": "atlasMergeLeftOrderedTransposal",
@@ -2271,7 +2299,7 @@
     },
     {
       "id": "MERGE-LEFT-OBJECT-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "leftMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "leftElement_fromFinite"
@@ -2285,10 +2313,17 @@
     },
     {
       "id": "MERGE-RIGHT-CHECKED-LOOKUP",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "rightMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "rightElement_lookup"
+    },
+    {
+      "id": "MERGE-RIGHT-INCLUDED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
+      "haskell_declaration": "rightMergeIncludedImage",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "rightIncludedImage"
     },
     {
       "id": "MERGE-RIGHT-OBJECT-ROUNDTRIP",
@@ -2319,6 +2354,13 @@
       "lean_declaration": "rightTransposalPreimage_roundtrip"
     },
     {
+      "id": "MERGE-RIGHT-OWNED-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_declaration": "rightMergeOwnedPreimage",
+      "lean_namespace": "Datra.Executable.AtlasMerge",
+      "lean_declaration": "rightOwnedPreimage_agrees"
+    },
+    {
       "id": "MERGE-RIGHT-OBJECT-INSERTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
       "haskell_declaration": "atlasMergeRightOrderedTransposal",
@@ -2327,7 +2369,7 @@
     },
     {
       "id": "MERGE-RIGHT-OBJECT-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
       "haskell_declaration": "rightMergeElement",
       "lean_namespace": "Datra.Executable.AtlasMerge",
       "lean_declaration": "rightElement_fromFinite"
@@ -2662,6 +2704,20 @@
       "lean_declaration": "acceptedInsertion"
     },
     {
+      "id": "SEQUENCE-DATUM-DOMINION-FUNCTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Data.hs",
+      "haskell_declaration": "sequenceDatumDominion",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "lookupDominion_functions"
+    },
+    {
+      "id": "SEQUENCE-DATUM-INSERTION-FUNCTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Data.hs",
+      "haskell_declaration": "sequenceDatumInsertion",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "acceptedInsertion_functions"
+    },
+    {
       "id": "SEQUENCE-CELL-MEMBERSHIP",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceCellContains",
@@ -2677,64 +2733,64 @@
     },
     {
       "id": "SEQUENCE-DOMINION-ROUNDTRIP",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceDominionAt",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "dominionAt"
     },
     {
       "id": "SEQUENCE-DOMINION-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceDominionAt",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "interpretationEquiv"
     },
     {
       "id": "SEQUENCE-DOMINION-RANK",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceDominionAt",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "interpretation_rank"
     },
     {
       "id": "SEQUENCE-DATA-INSERTION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "sequenceDataMap",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "dataMap"
     },
     {
       "id": "SEQUENCE-DATA-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "sequenceDataMap",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "dataMap_interpretation"
     },
     {
       "id": "SEQUENCE-DATA-IDENTITY",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "atlasSequence",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "dataMap_identity"
     },
     {
       "id": "SEQUENCE-DATA-COMPOSITION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "atlasSequence",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "dataMap_comp"
     },
     {
       "id": "SEQUENCE-MEMBER-COMPONENT",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceMemberComponent",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "memberComponent"
     },
     {
       "id": "SEQUENCE-MEMBER-NATURALITY",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
-      "haskell_declaration": "sequenceMemberComponent",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceMemberNaturality",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "memberComponent_naturality"
     },
@@ -2747,10 +2803,199 @@
     },
     {
       "id": "SEQUENCE-PAGE-PREFIX-ORDER",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
       "haskell_declaration": "prefixPageOrder",
       "lean_namespace": "Datra.Executable.ChainSequence",
       "lean_declaration": "prefixOrder"
+    },
+    {
+      "id": "SEQUENCE-INCLUSION-POSITION-ROUNDTRIP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
+      "haskell_declaration": "sequenceMemberPositionRoundtrip",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberPositionPreimage_roundtrip"
+    },
+    {
+      "id": "SEQUENCE-PAGE-PREFIX-FROM",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
+      "haskell_declaration": "prefixFrom",
+      "lean_namespace": "Datra.Executable.ChainSequence",
+      "lean_declaration": "prefixFrom"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-PAGE-POSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
+      "haskell_declaration": "sequenceMemberPosition",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberPosition"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-POSITION-ORDER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
+      "haskell_declaration": "sequenceMemberPositionOrder",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberPosition_order"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-POSITION-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
+      "haskell_declaration": "sequenceMemberPositionPreimage",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberPositionPreimage"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-TRACE-POSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
+      "haskell_declaration": "sequenceMemberTracePosition",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberTracePosition"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-NATIVE-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
+      "haskell_declaration": "sequenceMemberLookup",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberLookup"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-INCLUDED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
+      "haskell_declaration": "sequenceMemberIncludedImage",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberIncludedImage"
+    },
+    {
+      "id": "SEQUENCE-OWNER-ACCEPTS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/MemberAction.hs",
+      "haskell_declaration": "sequenceAtlasAccepts",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "sequenceAtlasAccepts"
+    },
+    {
+      "id": "SEQUENCE-OWNER-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/MemberAction.hs",
+      "haskell_declaration": "sequenceAtlasMap",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "sequenceAtlasMap"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-ACCEPTED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/MemberAction.hs",
+      "haskell_declaration": "sequenceMemberAccepted",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberAccepted"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-NORMALIZED-SQUARE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/MemberAction.hs",
+      "haskell_declaration": "sequenceMemberSquare",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberSquare"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-OWNER-INSERTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/MemberAction.hs",
+      "haskell_declaration": "sequenceMemberAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberAtOwner"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-OWNER-APPLY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/MemberAction.hs",
+      "haskell_declaration": "sequenceMemberApply",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberAtOwner_apply"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-ACTION-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/MemberAction.hs",
+      "haskell_declaration": "memberNaturalityFor",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "allocatedNaturality"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-ALLOCATED-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/MemberAction.hs",
+      "haskell_declaration": "sequenceMemberAction",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "allocatedMemberAction"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-PREFIX-POSITION-AT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Order.hs",
+      "haskell_declaration": "memberPrefixPositionAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberPrefixPositionAt"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-COMMON-POSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Order.hs",
+      "haskell_declaration": "sequenceMemberPositionAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberPositionAt"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-ORDER-REFLECTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Order.hs",
+      "haskell_declaration": "sequenceMemberOrder",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberOrder"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-NORMALIZED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Order.hs",
+      "haskell_declaration": "sequenceMemberNormalized",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberNormalized"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-PRIMITIVE-ORDER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Order.hs",
+      "haskell_declaration": "sequencePrimitiveOrder",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "primitiveOrder"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-TRACE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Morphism.hs",
+      "haskell_declaration": "sequenceMemberTrace",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberTrace"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-TRACE-SUFFIX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Morphism.hs",
+      "haskell_declaration": "sequenceMemberTraceSuffix",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberTrace_suffix"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-PREFIX-TRACE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Morphism.hs",
+      "haskell_declaration": "memberPrefixTrace",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberPrefixTrace"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-TRACE-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Morphism.hs",
+      "haskell_declaration": "sequenceMemberTraceLookup",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberTrace_lookup"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-RAW-OBJECT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Morphism.hs",
+      "haskell_declaration": "sequenceMemberObject",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawMemberObject"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-RAW-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Morphism.hs",
+      "haskell_declaration": "sequenceMemberArrow",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawMemberArrow"
     },
     {
       "id": "SEQUENCE-MEMBER-POSITION-RESOLVER",
@@ -2880,28 +3125,28 @@
     },
     {
       "id": "SEQUENCE-MEMBER-OBJECT",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
       "haskell_declaration": "sequenceMemberElement",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "memberOccurrence"
     },
     {
       "id": "SEQUENCE-MEMBER-RESOLVED",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
       "haskell_declaration": "sequenceMemberElement",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "resolveOccurrence_member"
     },
     {
       "id": "SEQUENCE-MEMBER-PAGE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
       "haskell_declaration": "sequenceMemberElement",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "memberOccurrence_page"
     },
     {
       "id": "SEQUENCE-MEMBER-POSITION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
       "haskell_declaration": "sequenceMemberElement",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "memberOccurrence_position"
@@ -2915,7 +3160,7 @@
     },
     {
       "id": "SEQUENCE-RESOLVED-ARROW",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "sequenceDataMap",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "resolveStoredElement_arrow"
@@ -2936,70 +3181,70 @@
     },
     {
       "id": "SEQUENCE-INDEXED-DOMINION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceDominionAt",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "indexedDominion"
     },
     {
       "id": "SEQUENCE-ATLAS-IDENTITY",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "atlasSequence",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "action_identity"
     },
     {
       "id": "SEQUENCE-ATLAS-COMPOSITION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "atlasSequence",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "action_composition"
     },
     {
       "id": "SEQUENCE-ATLAS-COHERENCE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "atlasSequence",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "action_coherence"
     },
     {
       "id": "SEQUENCE-ATLAS-DISJOINT",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "atlasSequence",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "action_disjoint"
     },
     {
       "id": "SEQUENCE-ATLAS-CONSTRUCTION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "atlasSequence",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "atlasSequence"
     },
     {
       "id": "SEQUENCE-INDEXED-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceDominionAt",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "indexedInterpretationEquiv"
     },
     {
       "id": "SEQUENCE-ATLAS-DATA-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "sequenceDataMap",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "atlasSequence_data_interpretation"
     },
     {
       "id": "SEQUENCE-ATLAS-RANK-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceDominionAt",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "atlasSequence_rank_interpretation"
     },
     {
       "id": "SEQUENCE-MEMBER-CHECKED-LOOKUP",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
       "haskell_declaration": "sequenceMemberElement",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "memberElement_lookup"
@@ -3048,14 +3293,14 @@
     },
     {
       "id": "SEQUENCE-MEMBER-INDEXED-MEMBERSHIP",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
-      "haskell_declaration": "sequenceMemberComponent",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceMemberImageAt",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "memberDatum_valid_iff"
     },
     {
       "id": "SEQUENCE-MEMBER-INDEXED-COMPONENT",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceMemberComponent",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "memberIndexedComponent"
@@ -3132,7 +3377,7 @@
     },
     {
       "id": "SEQUENCE-FINITE-ELEMENTS-EQUIVALENCE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "atlasSequence",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "finiteElementsEquivalence"
@@ -3146,42 +3391,42 @@
     },
     {
       "id": "SEQUENCE-FINITE-DATA-DECODE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceDominionAt",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "finiteDataDecode"
     },
     {
       "id": "SEQUENCE-FINITE-DATA-EQUIVALENCE",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceDominionAt",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "finiteDataEquiv"
     },
     {
       "id": "SEQUENCE-FINITE-DATA-RANK",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "sequenceDominionAt",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "finiteDataEquiv_rank"
     },
     {
       "id": "SEQUENCE-FINITE-DATA-NATURALITY",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "sequenceDataMap",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "finiteDataEquiv_naturality"
     },
     {
       "id": "SEQUENCE-ATLAS-ISOMORPHISM",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
       "haskell_declaration": "atlasSequence",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "interpretationIso"
     },
     {
       "id": "SEQUENCE-MEMBER-OBJECT-INTERPRETATION",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
       "haskell_declaration": "sequenceMemberElement",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "memberElement_fromFinite"
@@ -3206,6 +3451,27 @@
       "haskell_declaration": "atlasSequenceMemberOrderedTransposal",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "memberOrderedTransposal_interpretation"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-OWNING-INVERSE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_declaration": "memberInverseAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberObjectInverse_roundtrip"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-ORDERED-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_declaration": "sequenceMemberOrderedAction",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberOrderedAction"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-NATIVE-ORDERED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
+      "haskell_declaration": "atlasSequenceMemberOrderedTransposal",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "nativeOrderedMember"
     },
     {
       "id": "ATLAS-CELL-HAS-ORIGIN",
@@ -3479,6 +3745,20 @@
       "haskell_declaration": "indexInFolio",
       "lean_namespace": "Datra.Executable.FolioData",
       "lean_declaration": "indexInFolio_trace"
+    },
+    {
+      "id": "PE-LOOKUP-OWNING-CELL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
+      "haskell_declaration": "indexInFolio",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "indexInFolio_cell"
+    },
+    {
+      "id": "PE-LOOKUP-NORMALIZED-CELL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
+      "haskell_declaration": "pageElementDomainCellNormalize",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "cellAt_normalize"
     },
     {
       "id": "PE-LOOKUP-STORED-PREFIX",
@@ -4349,6 +4629,20 @@
       "lean_declaration": "withTrace"
     },
     {
+      "id": "SEQUENCE-MEMBER-OBSERVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Member.hs",
+      "haskell_declaration": "withAtlasSequenceMember",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "withMember_observe"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-LOOKUP-BOUND",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Member.hs",
+      "haskell_declaration": "memberAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberAt_present"
+    },
+    {
       "id": "SEQUENCE-NATIVE-CELL-RESOLUTION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "haskell_declaration": "withSequenceNativeCell",
@@ -4361,6 +4655,370 @@
       "haskell_declaration": "withSequenceNativeCell",
       "lean_namespace": "Datra.Executable.AtlasSequence",
       "lean_declaration": "withNativeCell_resolve"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-LOOKUP-HIT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "withMemberAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "withMemberAt_hit"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-LOOKUP-MISS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "withMemberAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "withMemberAt_miss"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-LOOKUP-OWNER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "withMemberAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "withMemberAt_native"
+    },
+    {
+      "id": "SEQUENCE-EXTENT-SELECTED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceExtentContains",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "extentContains_selected"
+    },
+    {
+      "id": "SEQUENCE-EXTENT-MISS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceExtentContains",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "extentContains_miss"
+    },
+    {
+      "id": "SEQUENCE-ORIGIN-CONTAINS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceExtentContains",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "origin_contains"
+    },
+    {
+      "id": "SEQUENCE-POSITION-RESOLVABLE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequencePositionResolvable",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "sourceCell_present"
+    },
+    {
+      "id": "SEQUENCE-SELECTION-EXACT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceSourceCell",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "sourceCell_selected"
+    },
+    {
+      "id": "SEQUENCE-SELECTION-MEMBER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceSourceCell",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "sourceCell_member"
+    },
+    {
+      "id": "SEQUENCE-SELECTION-OCCURRENCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceSourceCell",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "sourceCell_occurrence"
+    },
+    {
+      "id": "SEQUENCE-RESOLVED-MISS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceCellContains",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "cellContains_miss"
+    },
+    {
+      "id": "SEQUENCE-RESOLVED-HIT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceSourceContains",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "cellContains_hit"
+    },
+    {
+      "id": "SEQUENCE-RAW-MEMBERSHIP-STORED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceCellContains",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "cellContains_stored"
+    },
+    {
+      "id": "SEQUENCE-RAW-MEMBERSHIP-VALID",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceCellContains",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "cellContains_valid"
+    },
+    {
+      "id": "SEQUENCE-RAW-MEMBERSHIP-FINITE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceCellContains",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "cellContains_finite"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-COUNT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "memberCount",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberCount_native"
+    },
+    {
+      "id": "SEQUENCE-MEMBERSHIP-BOUND",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceCellContains",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "cellContains_bound"
+    },
+    {
+      "id": "SEQUENCE-RAW-DOMINION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceDominionAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawDominion"
+    },
+    {
+      "id": "SEQUENCE-RAW-DOMINION-FUNCTIONS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceDominionAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawDominion_functions"
+    },
+    {
+      "id": "SEQUENCE-RAW-DOMINION-STORED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceDominionAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawDominion_stored"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-RAW-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceMemberImage",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawMemberImage"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-RAW-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceMemberPreimage",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawMemberPreimage"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-RANK-ROUNDTRIP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceMemberRoundTrip",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberRank_roundtrip"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-RANK-INSERTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceMemberInsertion",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "memberRankInsertion"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-RAW-INSERTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceMemberComponent",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawMemberComponent"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-SELECTED-IMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceMemberImageAt",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawMemberComponent_image"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-RAW-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceMemberNaturality",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawMemberComponent_naturality"
+    },
+    {
+      "id": "SEQUENCE-MEMBER-RAW-INDEXED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
+      "haskell_declaration": "sequenceMemberComponent",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawMemberComponent_indexed"
+    },
+    {
+      "id": "SEQUENCE-PREVIOUS-TRACE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Page.hs",
+      "haskell_declaration": "previousCellTrace",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "previousCell_trace"
+    },
+    {
+      "id": "SEQUENCE-NATIVE-TRANSPORT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Transport.hs",
+      "haskell_declaration": "sequenceNativeTransport",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "nativeTransport"
+    },
+    {
+      "id": "SEQUENCE-PREFIX-NATIVE-TRANSPORT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Transport.hs",
+      "haskell_declaration": "sequencePrefixNativeTransport",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "prefix_nativeTransport"
+    },
+    {
+      "id": "SEQUENCE-PADDED-PREVIOUS-POSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Transport.hs",
+      "haskell_declaration": "sequencePaddedPreviousPosition",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "paddedPreviousPosition"
+    },
+    {
+      "id": "SEQUENCE-FULL-CELL-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Transport.hs",
+      "haskell_declaration": "sequenceFullCellLookup",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "folio_cellLookup_all"
+    },
+    {
+      "id": "SEQUENCE-RAW-TRACE-VALIDITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Transport.hs",
+      "haskell_declaration": "sequenceOccurrenceTraceValid",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawTraceValid"
+    },
+    {
+      "id": "SEQUENCE-RAW-NATIVE-WITNESS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Transport.hs",
+      "haskell_declaration": "sequenceLookupNative",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "lookup_native"
+    },
+    {
+      "id": "SEQUENCE-RAW-RESOLVABLE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Transport.hs",
+      "haskell_declaration": "sequenceOccurrenceResolvable",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "occurrence_resolvable"
+    },
+    {
+      "id": "SEQUENCE-ARROW-NATIVE-TRANSPORT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Transport.hs",
+      "haskell_declaration": "sequenceArrowNativeTransport",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "arrow_nativeTransport"
+    },
+    {
+      "id": "SEQUENCE-RESOLVED-TRANSPORT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequenceResolvedPreserved",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "resolvedTransport"
+    },
+    {
+      "id": "SEQUENCE-RAW-MEMBERSHIP-PRESERVED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequenceCellContainsPreserved",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawContains_preserved"
+    },
+    {
+      "id": "SEQUENCE-RAW-DATA-INSERTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequenceDataMap",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawDataMap"
+    },
+    {
+      "id": "SEQUENCE-RAW-DATA-PREIMAGE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequenceDataMap",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawDataMap_preimage"
+    },
+    {
+      "id": "SEQUENCE-RAW-DATA-APPLY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequenceDataMapApply",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawDataMap_apply"
+    },
+    {
+      "id": "SEQUENCE-RAW-CELL-DISJOINT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequenceCellContainsDisjoint",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawContains_disjoint"
+    },
+    {
+      "id": "SEQUENCE-RAW-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequenceDataAction",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawAction"
+    },
+    {
+      "id": "SEQUENCE-RAW-ACTION-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequenceActionIdentity",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawAction_identity"
+    },
+    {
+      "id": "SEQUENCE-RAW-ACTION-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequenceActionComposition",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawAction_composition"
+    },
+    {
+      "id": "SEQUENCE-RAW-ACTION-COHERENCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequenceActionCoherence",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawAction_coherence"
+    },
+    {
+      "id": "SEQUENCE-RAW-ACTION-DISJOINT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequenceActionDisjoint",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawAction_disjoint"
+    },
+    {
+      "id": "SEQUENCE-RAW-PRESENTATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "sequencePresentation",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawPresentation"
+    },
+    {
+      "id": "SEQUENCE-RAW-ATLAS-CONSTRUCTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "atlasSequence",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawAtlas"
+    },
+    {
+      "id": "SEQUENCE-ALLOCATED-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "atlasSequence",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "allocatedAction"
+    },
+    {
+      "id": "SEQUENCE-RAW-ATLAS-INTERPRETATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "haskell_declaration": "atlasSequence",
+      "lean_namespace": "Datra.Executable.AtlasSequence",
+      "lean_declaration": "rawInterpretationIso"
     },
     {
       "id": "SEQUENCE-NATIVE-MEMBER-SELECTION",
@@ -9403,6 +10061,48 @@
       "lean_declaration": "coveredObservationAt"
     },
     {
+      "id": "ATLAS-COVERED-RECONSTRUCT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs",
+      "haskell_declaration": "coveredObservationAt",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "covered_reconstruct"
+    },
+    {
+      "id": "ATLAS-COVERED-DECODE-NONE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs",
+      "haskell_declaration": "atlasCoveredAt",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "covered_decode_none"
+    },
+    {
+      "id": "ATLAS-COVERED-DECODE-SOME",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs",
+      "haskell_declaration": "atlasCoveredAtResult",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "covered_decode_some"
+    },
+    {
+      "id": "ATLAS-COVERED-DECODE-SOURCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs",
+      "haskell_declaration": "atlasCoveredAt",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "covered_decode_source"
+    },
+    {
+      "id": "ATLAS-COVERED-DECODE-OBSERVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs",
+      "haskell_declaration": "atlasCoveredAtResult",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "covered_decode_observe"
+    },
+    {
+      "id": "ATLAS-COVERED-NORMALIZATION-SEMANTICS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs",
+      "haskell_declaration": "coverageWitnessNormalized",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "covered_normalized_semantics"
+    },
+    {
       "id": "ATLAS-ORDERED-COVERED-APPLICATION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransversal/Image/Application.hs",
       "haskell_declaration": "orderedApplicationImageAgrees",
@@ -11195,6 +11895,13 @@
       "lean_declaration": "normalize_singleton"
     },
     {
+      "id": "PE-OWNED-LOOKUP-ROUNDTRIP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Ownership.hs",
+      "haskell_declaration": "ownedPageElementLookup",
+      "lean_namespace": "Datra.Executable.OwnedPageElement",
+      "lean_declaration": "lookup_roundtrip"
+    },
+    {
       "id": "PE-SINGLETON-PREFIX-POSITION",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
       "haskell_declaration": "singletonPrefixPosition",
@@ -11230,6 +11937,27 @@
       "lean_declaration": "singleton"
     },
     {
+      "id": "ATLAS-TRANSPOSAL-INDEXED-OWNING",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Ownership.hs",
+      "haskell_declaration": "indexedOwnedTransposal",
+      "lean_namespace": "Datra.Executable.Atlas.OwnedTransposalElement",
+      "lean_declaration": "indexed"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-INDEXED-RAW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Ownership.hs",
+      "haskell_declaration": "indexedOwnedTransposalAt",
+      "lean_namespace": "Datra.Executable.Atlas.OwnedTransposalElement",
+      "lean_declaration": "indexed_at"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-OWNING-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Ownership.hs",
+      "haskell_declaration": "ownedTransposalLookup",
+      "lean_namespace": "Datra.Executable.Atlas.OwnedTransposalElement",
+      "lean_declaration": "lookup_roundtrip"
+    },
+    {
       "id": "DOMINC-OBJECT-PREIMAGE-OWNING-INVERSE",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Preimage.hs",
       "haskell_declaration": "constantObjectPreimageOwnedLeftInverse",
@@ -11256,6 +11984,13 @@
       "haskell_declaration": "sameTraceNotLT",
       "lean_namespace": "Datra.Executable.Atlas.TransposalElement",
       "lean_declaration": "sameTraceNotLT"
+    },
+    {
+      "id": "ATLAS-TRANSPOSAL-COMMON-PAGE-ORDER",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Element/Order.hs",
+      "haskell_declaration": "transposalOrderAt",
+      "lean_namespace": "Datra.Executable.Atlas.TransposalElement",
+      "lean_declaration": "transposalOrderAt"
     },
     {
       "id": "DOMINC-SINGLETON-ORDERED-CONSTRUCTION",
@@ -12792,6 +13527,28 @@
       "opaque_reflected": []
     },
     {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Addition.hs",
+      "module": "DatraOrdinal.Addition",
+      "types": [],
+      "reflected": [],
+      "refinements": [
+        "zeroCoefficients",
+        "shorterCoefficients",
+        "coefficientsAssoc",
+        "ordinalAddAssociative",
+        "ordinalAddZeroLeft"
+      ],
+      "lean_target": "Datra.Executable.ChainSequence",
+      "coverage": "aligned",
+      "aliases": [],
+      "embeddings": [
+        "Natural as int"
+      ],
+      "predicates": [],
+      "refinement_aliases": [],
+      "opaque_reflected": []
+    },
+    {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DomanialInsertion/Internal.hs",
       "module": "DomanialInsertion.Internal",
       "types": [
@@ -12978,6 +13735,10 @@
         "pageElementDomainFinalPage",
         "pageElementDomainTraceLimit",
         "pageElementDomainOrigin",
+        "prefixValueCell",
+        "prefixCellLookup",
+        "folioCellLookup",
+        "pageElementDomainCellAt",
         "pageElementsWithScope",
         "pageElementsFolio",
         "folioTraceLookup",
@@ -12993,6 +13754,8 @@
         "pageElementIndexPage",
         "pageElementIndexPosition",
         "pageElementIndexTrace",
+        "pageElementIndexCell",
+        "somePageElementCell",
         "pageElementIndexTraceResult",
         "originPageElement",
         "folioOriginElement",
@@ -13007,6 +13770,7 @@
       ],
       "refinements": [
         "pageElementDomainNormalizeValid",
+        "pageElementDomainCellNormalize",
         "pageElements",
         "pageElementsWithScope",
         "pageElementIndex",
@@ -13381,18 +14145,53 @@
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/AtlasSequence.hs",
       "module": "AtlasSequence",
-      "types": [
-        "AtlasSequenceObjectMap"
+      "types": [],
+      "reflected": [
+        "sequenceMemberOwnedPreimage"
       ],
-      "reflected": [],
-      "refinements": [],
+      "refinements": [
+        "withSequencePageElementAt",
+        "sequenceMemberOwnedPreimage",
+        "sequenceMemberObjectPreimage",
+        "memberInverseAt",
+        "memberImageAt",
+        "ownImage",
+        "memberForwardAt",
+        "memberBackward",
+        "sequenceMemberOrderedAction",
+        "indexOrderedMember",
+        "atlasSequenceMemberOrderedTransposal"
+      ],
       "lean_target": "Datra.Executable.AtlasSequence",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
-      "embeddings": [],
-      "predicates": [],
-      "refinement_aliases": [],
-      "opaque_reflected": []
+      "embeddings": [
+        "Natural as int"
+      ],
+      "predicates": [
+        "MemberOf",
+        "SequenceOf",
+        "MemberCoordinates",
+        "MappedMember"
+      ],
+      "refinement_aliases": [
+        "FinalCell"
+      ],
+      "opaque_reflected": [
+        "pageElementIndex",
+        "pageElement",
+        "indexedOwnedTransposal",
+        "atlasMembership",
+        "atlasActionMembership",
+        "atlasActionMap",
+        "sequenceMemberAction",
+        "sequenceMemberObject",
+        "atlasWitness",
+        "orderedAtlasTransposalFromAction",
+        "sequenceMemberObjectPreimage",
+        "sequenceMemberOrderedAction",
+        "atlasObjectMap"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/Internal.hs",
@@ -13530,7 +14329,7 @@
         "cellContainsRankInExtent"
       ],
       "lean_target": "Datra.Executable.Atlas.CellDominion",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [
         "AtlasCellDominionHandler"
       ],
@@ -14900,6 +15699,10 @@
         "sequenceDatumPreimage",
         "sequenceDatumMap"
       ],
+      "opaque_reflected": [
+        "rank",
+        "unrank"
+      ],
       "refinements": [
         "decodeSequenceDatum",
         "decodeSequenceDatumRank",
@@ -14954,21 +15757,306 @@
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs",
       "module": "AtlasSequence.Resolution",
+      "types": [
+        "SequenceSource"
+      ],
+      "reflected": [
+        "withMemberAt",
+        "sequenceSourceIndex",
+        "sequenceSourceOwner",
+        "sequenceResolvedAt",
+        "sequencePositionResolvable",
+        "sequenceSourceCell",
+        "extentAtRank",
+        "sequenceExtentContains",
+        "sequenceSourceContains",
+        "sequenceCellContains",
+        "sequenceMemberImage",
+        "sequenceMemberPreimage",
+        "sequenceMemberRoundTrip",
+        "sequenceMemberInsertion",
+        "sequenceMemberComponent"
+      ],
+      "refinements": [
+        "withMemberAt",
+        "selectedMember",
+        "withSequenceNativeCell",
+        "componentSource",
+        "resolveNative",
+        "sequenceSourceCell",
+        "sequenceExtentContains",
+        "sequenceSourceContains",
+        "sequenceCellContains",
+        "memberCount",
+        "sequenceDominionAt",
+        "sequenceMemberRoundTrip",
+        "sequenceMemberInsertion",
+        "sequenceMemberComponent",
+        "sequenceMemberImageAt",
+        "sequenceMemberNaturality"
+      ],
+      "lean_target": "Datra.Executable.AtlasSequence",
+      "coverage": "aligned",
+      "aliases": [],
+      "embeddings": [
+        "Natural as int"
+      ],
+      "predicates": [
+        "SequenceResolved"
+      ],
+      "refinement_aliases": [],
+      "opaque_reflected": [
+        "atlasSequencePageChain",
+        "rank",
+        "unrank"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Transport.hs",
+      "module": "AtlasSequence.Transport",
+      "types": [],
+      "reflected": [
+        "sequenceNativeTransport",
+        "sequenceOccurrenceTraceValid"
+      ],
+      "refinements": [
+        "sequencePrefixSamePage",
+        "sequencePrefixNativeTransport",
+        "paddedOwnerOrder",
+        "paddedMemberOrder",
+        "paddedOwnerHead",
+        "paddedMemberHead",
+        "paddedTracePosition",
+        "sequencePaddedPreviousPosition",
+        "sequenceFullCellLookup",
+        "sequenceLookupNative",
+        "prefix",
+        "nativeIndexPresent",
+        "sequenceOccurrenceResolvable",
+        "sequenceOccurrenceTrace",
+        "sequenceArrowNativeTransport"
+      ],
+      "lean_target": "Datra.Executable.AtlasSequence",
+      "coverage": "aligned",
+      "aliases": [],
+      "embeddings": [
+        "Natural as int"
+      ],
+      "predicates": [
+        "SequenceNative"
+      ],
+      "refinement_aliases": [],
+      "opaque_reflected": []
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Action.hs",
+      "module": "AtlasSequence.Action",
       "types": [],
       "reflected": [],
       "refinements": [
-        "withSequenceNativeCell",
-        "resolve",
-        "sequenceSourceCell"
+        "memberRankTransport",
+        "sequenceResolvedPreserved",
+        "sequenceCellContainsPreserved",
+        "sequenceDataPreserves",
+        "sequenceDataMap",
+        "sequenceDataMapApply",
+        "memberRankDisjoint",
+        "sequenceCellContainsDisjoint",
+        "sequenceDataAction",
+        "sequenceActionSameCell",
+        "sequenceActionIdentity",
+        "sequenceActionComposition",
+        "sequenceActionCoherence",
+        "sequenceActionDisjoint",
+        "sequencePresentation",
+        "atlasSequence",
+        "build"
       ],
       "lean_target": "Datra.Executable.AtlasSequence",
-      "coverage": "partial",
+      "coverage": "aligned",
+      "aliases": [],
+      "embeddings": [
+        "Natural as int"
+      ],
+      "predicates": [
+        "SequenceArrow"
+      ],
+      "refinement_aliases": [
+        "SequenceFinalCell",
+        "SequenceCategory"
+      ],
+      "opaque_reflected": [
+        "sequenceDataPreserves",
+        "sequenceDataMap",
+        "sequenceDominionAt",
+        "sequenceDataAction",
+        "atlasMembership",
+        "atlasActionDomain",
+        "atlasActionMembership",
+        "atlasActionDataAt",
+        "atlasActionMap",
+        "atlasPresentationAction",
+        "atlasPresentationPagination"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs",
+      "module": "AtlasSequence.Inclusion",
+      "types": [],
+      "reflected": [
+        "prefixFrom",
+        "prefixPageOrder",
+        "sequenceMemberPosition",
+        "sequenceMemberPositionPreimage"
+      ],
+      "refinements": [
+        "prefixFrom",
+        "sequenceMemberPositionOrder",
+        "sequenceMemberPositionPreimage",
+        "sequenceMemberPositionRoundtrip",
+        "prefixTrace",
+        "sequenceMemberTracePosition",
+        "sequenceMemberLookup",
+        "memberIndexAt",
+        "memberAtIndex",
+        "sequenceMemberElement",
+        "sequenceMemberIncludedImage"
+      ],
+      "lean_target": "Datra.Executable.AtlasSequence",
+      "coverage": "aligned",
+      "aliases": [],
+      "embeddings": [
+        "Natural as int"
+      ],
+      "predicates": [
+        "MemberTarget"
+      ],
+      "refinement_aliases": [
+        "IncludedFinalCell"
+      ],
+      "opaque_reflected": [
+        "pageElementIndex",
+        "pageElement"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Morphism.hs",
+      "module": "AtlasSequence.Morphism",
+      "types": [
+        "AtlasSequenceObjectMap"
+      ],
+      "reflected": [
+        "traceSize",
+        "shiftTrace",
+        "sequenceMemberTrace"
+      ],
+      "refinements": [
+        "traceSize",
+        "shiftTrace",
+        "sequenceMemberTraceSuffix",
+        "memberTraceStep",
+        "memberPrefixTrace",
+        "sequenceMemberTraceLookup",
+        "retainElement",
+        "outsidePage",
+        "outsideElement",
+        "sequenceMemberObject",
+        "normalizeMemberEndpoints",
+        "liftedArrow",
+        "sequenceMemberArrow"
+      ],
+      "lean_target": "Datra.Executable.AtlasSequence",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
       ],
       "predicates": [],
-      "refinement_aliases": []
+      "refinement_aliases": [
+        "SequenceTargetCell"
+      ],
+      "opaque_reflected": [
+        "pageElementIndex",
+        "sequenceMemberObject"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/MemberAction.hs",
+      "module": "AtlasSequence.MemberAction",
+      "types": [],
+      "reflected": [
+        "componentFor"
+      ],
+      "refinements": [
+        "sequenceAtlasAccepts",
+        "sequenceAtlasMap",
+        "sequenceMemberAccepted",
+        "sequenceMemberSquare",
+        "withOrigin",
+        "memberForward",
+        "sequenceMemberAt",
+        "sequenceMemberApply",
+        "componentFor",
+        "memberNaturalityFor",
+        "assembleMember",
+        "sequenceMemberAction"
+      ],
+      "lean_target": "Datra.Executable.AtlasSequence",
+      "coverage": "aligned",
+      "aliases": [],
+      "embeddings": [
+        "Natural as int"
+      ],
+      "predicates": [
+        "SequenceOwner",
+        "ActionMember",
+        "ActionImage"
+      ],
+      "refinement_aliases": [
+        "ActionFinalCell"
+      ],
+      "opaque_reflected": [
+        "atlasMembership",
+        "atlasActionMembership",
+        "atlasActionMap",
+        "memberForward",
+        "sequenceMemberAt"
+      ]
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Order.hs",
+      "module": "AtlasSequence.Order",
+      "lean_target": "Datra.Executable.AtlasSequence",
+      "coverage": "aligned",
+      "types": [],
+      "aliases": [],
+      "reflected": [],
+      "opaque_reflected": [],
+      "measures": [],
+      "predicates": [
+        "OrderedMember",
+        "OrderedImage"
+      ],
+      "refinement_aliases": [
+        "OrderFinal"
+      ],
+      "embeddings": [
+        "Natural as int"
+      ],
+      "variances": [],
+      "refinements": [
+        "traceAtHead",
+        "traceAtPrevious",
+        "memberPrefixPositionAt",
+        "sequenceMemberPositionAt",
+        "sequenceMemberOrder",
+        "memberFits",
+        "normalizedBelow",
+        "normalizedWithin",
+        "sequenceMemberNormalized",
+        "orderViaObject",
+        "sequencePrimitiveOrder"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/TraceChain.hs",
@@ -15271,12 +16359,16 @@
       "coverage": "aligned",
       "reflected": [
         "atlasSequenceMember",
+        "withAtlasSequenceMember",
         "memberAt",
         "memberPageContains",
         "memberPageOrder",
         "memberPreviousTrace",
         "memberPageNext",
         "memberLength"
+      ],
+      "measures": [
+        "memberList"
       ],
       "types": [
         "AtlasSequenceMember"
@@ -15289,6 +16381,7 @@
       ],
       "refinements": [
         "withAtlasSequenceMember",
+        "memberAt",
         "withMemberTrace",
         "memberPageChain",
         "memberPageOrigin",
@@ -15300,8 +16393,7 @@
         "memberList"
       ],
       "opaque_reflected": [
-        "chainOrderType",
-        "memberList"
+        "chainOrderType"
       ]
     },
     {
@@ -15354,6 +16446,7 @@
         "atlasSequencePageChain",
         "sequencePositionEquation",
         "previousSequenceCell",
+        "previousCellTrace",
         "nextSequenceCell",
         "sequenceTraceTransition",
         "consMap",
@@ -15426,7 +16519,6 @@
         "atlasSequenceFolio"
       ],
       "opaque_reflected": [
-        "memberList",
         "firstSequenceSeed"
       ],
       "types": [],
@@ -15740,7 +16832,7 @@
         "atlasCellOriginRankAt"
       ],
       "lean_target": "Datra.Executable.Atlas.CellDominion",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
       "predicates": [],
@@ -15890,7 +16982,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs",
       "module": "AtlasCoveredPageElement",
       "lean_target": "Datra.Executable.Atlas.CoveredPageElement",
-      "coverage": "partial",
+      "coverage": "aligned",
       "types": [
         "CoveredPageElementIdentity"
       ],
@@ -19830,7 +20922,8 @@
       "aliases": [],
       "reflected": [
         "ownedPageElementDomain",
-        "ownedPageElement"
+        "ownedPageElement",
+        "pageElementLookupResult"
       ],
       "opaque_reflected": [
         "pageElementIndex",
@@ -19847,7 +20940,8 @@
         "withIndexedPageElement",
         "withOriginPageElement",
         "normalizeOwnedPageElement",
-        "ownedPageElementSingleton"
+        "ownedPageElementSingleton",
+        "ownedPageElementLookup"
       ]
     },
     {
@@ -19904,18 +20998,30 @@
         "ownedTransposalElementDomain",
         "ownedTransposalElementRaw",
         "ownedTransposalPreimageRaw",
-        "ownerPageElementDomain"
+        "ownerPageElementDomain",
+        "normalizedLookup"
       ],
-      "opaque_reflected": [],
+      "opaque_reflected": [
+        "pageElementIndex",
+        "pageElement",
+        "transposalElementAt",
+        "indexedOwnedTransposal"
+      ],
       "measures": [],
       "predicates": [],
       "refinement_aliases": [],
-      "embeddings": [],
+      "embeddings": [
+        "Natural as int"
+      ],
       "refinements": [
         "ownedTransposalElementAt",
         "withOwnedTransposalElement",
         "ownedTransposalElementSingleton",
-        "ownedTransposalElementValidAt"
+        "ownedTransposalElementValidAt",
+        "indexedOwnedTransposal",
+        "indexedElementAt",
+        "indexedOwnedTransposalAt",
+        "ownedTransposalLookup"
       ]
     },
     {
@@ -19951,9 +21057,12 @@
       "measures": [],
       "predicates": [],
       "refinement_aliases": [],
-      "embeddings": [],
+      "embeddings": [
+        "Natural as int"
+      ],
       "variances": [],
       "refinements": [
+        "transposalOrderAt",
         "sameTraceNotLT"
       ]
     },
@@ -20350,6 +21459,45 @@
         "dominionComponentMapRetains"
       ],
       "measures": []
+    },
+    {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs",
+      "module": "AtlasMerge.Inclusion",
+      "lean_target": "Datra.Executable.AtlasMerge",
+      "coverage": "partial",
+      "reflected": [
+        "rightMergePosition"
+      ],
+      "opaque_reflected": [
+        "pageElementIndex",
+        "pageElement"
+      ],
+      "types": [],
+      "aliases": [],
+      "measures": [],
+      "predicates": [
+        "MergeImage"
+      ],
+      "refinement_aliases": [
+        "MergeTarget"
+      ],
+      "embeddings": [
+        "Natural as int"
+      ],
+      "variances": [],
+      "refined_instances": [],
+      "refinements": [
+        "mergeIndexAt",
+        "withMergePageElementAt",
+        "retypePageElement",
+        "mergeSelectedImage",
+        "leftMergeLookup",
+        "leftMergeElement",
+        "leftMergeIncludedImage",
+        "rightMergeLookup",
+        "rightMergeElement",
+        "rightMergeIncludedImage"
+      ]
     }
   ],
   "trust_boundary": []
