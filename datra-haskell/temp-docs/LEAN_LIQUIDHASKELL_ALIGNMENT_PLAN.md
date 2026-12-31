@@ -2188,6 +2188,43 @@ therefore supplies an object operation. A comparison of layouts in
 `AtlConf` gives no equality of stored pages, and the Haskell endpoint
 and fold proofs remain separate obligations.
 
+### Rechecking a changed target
+
+[OccurrenceIndex](../../datra-lean/DatraTopology/OccurrenceIndex.lean)
+uses [addressed buckets](../../datra-lean/DatraTopology/Addressed.lean)
+to index a fixed tag map by destination. Build the index once from a complete
+enumeration of source occurrences and an injective address for each target
+tag. Keep the original tags in each bucket. Two equal Atlas values can
+have different paths.
+
+* For a replacement target, supply a list covering every changed observation.
+  `reached` drops unused targets from that list. With distinct entries,
+  compare the old and proposed observations once per remaining tag.
+  `recheck_iff` proves equivalence with checking every original endpoint
+  under the old endpoint certificate and the unchanged-outside premise.
+  `necessary` shows that skipping any of these tags can miss a change even
+  for Boolean observations.
+* For a source-dependent obligation, use `affected` to recover all original
+  occurrences. `bucket` preserves their order within a destination.
+  `affected_comp` pulls changes back through two indexes when the intermediate
+  enumeration covers every selected tag. It proves equality of membership.
+  Reordering the complete trace requires a separate order proof.
+* For [native confederation arrows](../../datra-lean/Executable/Atlas/ConfederationRecheck.lean),
+  `recheck_pair` proves the exact target condition from the two branch
+  indexes. Neither a new index for the sum nor equality at unused tags is
+  required. Arbitrary Atlas witnesses still need equality evidence. Rebuild
+  the index if the source enumeration or tag map changes. Revalidate a changed
+  path even when its endpoints stay fixed.
+
+For example, map source tags `0,1,2` to `1,0,1`. If target tags `1,2`
+may have changed, there is one target comparison at `1` and two possible
+path checks at `0,2`. The Lean examples evaluate both lists. The index
+is useful for repeated checks with a known change list. A one-off check
+may cost less as a direct scan. For sparse Dominion ranks, supply a compact
+injective layout or pay for every hole in the table. Never infer a changed
+tag set from equal page counts or erase a raw inverse result. The proof
+checker still requires the full source and interface fingerprints.
+
 ### Where graph constraints help
 
 [StrictOrder](../../datra-lean/DatraTopology/StrictOrder.lean) can refute
@@ -2220,6 +2257,42 @@ hypotheses. `bfgt_sqrt_bound` assumes bounds on both forward and backward
 work. It gives no timing estimate for a compiler invocation or a change
 that removes dependencies. Keep source and interface fingerprints as the
 test reuse criterion.
+
+### Pushing observations through graph propagation
+
+[ProjectedPropagation](../../datra-lean/DatraTopology/ProjectedPropagation.lean)
+gives two ways to run `StrictOrder.propagateForward` on smaller data.
+For a fixed vertex list and edge list, `project_propagation` lets a
+caller compute an observation directly. Supply an `InfHom` preserving
+the meet of constraints and prove that observing the full transfer on
+each edge equals transferring the observation. The proof covers initial
+values, incoming edges and every block update. It needs no injectivity.
+The consistency and enumeration premises of `propagateForward_spec`
+still apply when claiming a greatest valid refinement.
+
+`propagate_coordinate` specializes this to a family of independently
+updated fields, possibly of different types. A caller interested in a
+single field can run just its transfer. A caller needing all fields can
+share the block traversal. This is a candidate for checking a bundle of
+owner, tag and raw lookup observations after proving the two local laws
+for each field. The theorem concerns the graph pass. A full interface
+check is still needed for the Haskell implementation.
+
+A set of correlated choices is a useful refusal case. Project
+`{(owner,0)}` and `{(owner,1)}` to their owners. The projected sets
+intersect at `owner`, but projecting their intersection gives the empty
+set. For an owner-dependent inverse result keep the joint witness or
+work in its fixed fiber. Separate projections could accept an impossible
+answer. Similarly, avoid using the SCC rank as an occurrence key.
+
+For repeated changes, start with the occurrence index when the tag map
+is fixed. Use the projected graph pass when a transfer law factors.
+Combining the two requires proving that the selected change set covers
+all inputs to the projected transfer. Neither result gives a compiler
+speedup estimate. The broader techniques of
+[demand-driven incremental computation](https://www.cs.umd.edu/~mwh/papers/hammer13adapton.html)
+and [incremental view maintenance](https://arxiv.org/abs/2203.16684)
+motivate these questions. The local Lean proofs establish the Datra cases.
 
 ## Order of implementation
 

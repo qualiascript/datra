@@ -47,7 +47,7 @@ import Executable.Atlas.CharterUnitObservation
 import Executable.Atlas.CharterCounitObservation
 import Executable.Atlas.CharterUnitWitness
 import Executable.Atlas.Empty
-import Executable.Atlas.ConfederationArrows
+import Executable.Atlas.ConfederationRecheck
 import Executable.Atlas.ConfederationRealization
 import Executable.Atlas.Federation
 import Executable.Atlas.Merge.InclusionInterpretation

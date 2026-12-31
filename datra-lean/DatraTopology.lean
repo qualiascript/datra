@@ -1,6 +1,6 @@
 import DatraPaper
 import DatraTopology.Executable
-import DatraTopology.StrictOrder
+import DatraTopology.ProjectedPropagation
 import DatraTopology.ForcedLiterals
 import DatraTopology.IncrementalLevels
 import Executable.Ordinal
