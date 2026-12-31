@@ -21,6 +21,7 @@ module DatraOrdinal.Internal
   , naturalAtOrdinal
   , ordinalAtNaturalRank
   , naturalRankOfOrdinal
+  , withProof
   ) where
 
 import Numeric.Natural (Natural)
@@ -28,6 +29,11 @@ import NaturalEncoding (pairNatural, unpairNatural)
 
 {-@ embed Natural as int @-}
 {-@ invariant { value:Natural | value >= 0 } @-}
+
+-- Keep proofs out of the runtime traversal of coefficient lists.
+{-@ reflect withProof @-}
+withProof :: a -> proof -> a
+withProof value _ = value
 
 {-@ reflect canonicalCoefficients @-}
 canonicalCoefficients :: [Natural] -> Bool
@@ -53,13 +59,17 @@ data Ordinal = Ordinal
 
 -- | Construct a canonical ordinal from descending coefficients.
 {-@ reflect ordinal @-}
+{-@ ordinal :: values:[Natural] -> {result:Ordinal | len (coefficients result) <= len values
+      && (canonicalCoefficients values => coefficients result == values)} @-}
 -- ALIGN: ORDINAL-BOUND.
 -- ALIGN: ORDINAL-NORMALIZE-DENOTATION.
 ordinal :: [Natural] -> Ordinal
 ordinal values = Ordinal (dropLeadingZeros values)
 
 {-@ reflect dropLeadingZeros @-}
-{-@ dropLeadingZeros :: [Natural] -> CanonicalCoefficients @-}
+{-@ dropLeadingZeros :: values:[Natural] -> {xs:CanonicalCoefficients |
+      len xs <= len values && (canonicalCoefficients values => xs == values)} @-}
+{-@ ple dropLeadingZeros @-}
 dropLeadingZeros :: [Natural] -> [Natural]
 dropLeadingZeros [] = []
 dropLeadingZeros values@(leading : rest)
@@ -68,8 +78,14 @@ dropLeadingZeros values@(leading : rest)
 
 -- | Embed a natural number as a finite ordinal.
 {-@ reflect finiteOrdinal @-}
+{-@ finiteOrdinal :: value:Natural -> {result:Ordinal |
+      (value == 0 => len (coefficients result) == 0)
+      && (value > 0 => len (coefficients result) == 1
+           && head (coefficients result) == value)} @-}
+{-@ ple finiteOrdinal @-}
 finiteOrdinal :: Natural -> Ordinal
-finiteOrdinal value = ordinal [value]
+finiteOrdinal 0 = Ordinal []
+finiteOrdinal value = Ordinal [value]
 
 -- | The first infinite ordinal.
 {-@ reflect omega @-}
@@ -77,13 +93,17 @@ omega :: Ordinal
 omega = ordinal [1, 0]
 
 -- | The finite power @omega^n@.  In particular, @omega^0 = 1@.
+-- ALIGN: ORDINAL-OMEGA-POWER.
+{-@ reflect omegaPower @-}
+{-@ omegaPower :: power:Natural -> {result:Ordinal | len (coefficients result) == power + 1
+      && coefficients result == consCoefficient 1 (prependZeros power [])} @-}
+{-@ ple omegaPower @-}
 omegaPower :: Natural -> Ordinal
-omegaPower 0 = finiteOrdinal 1
-omegaPower power = ordinal (1 : zeros power)
-  where
-    zeros count
-      | count > 0 = 0 : zeros (count - 1)
-      | otherwise = []
+omegaPower power = ordinal (consCoefficient 1 (prependZeros power []))
+
+{-@ reflect consCoefficient @-}
+consCoefficient :: Natural -> [Natural] -> [Natural]
+consCoefficient value values = value : values
 
 instance Ord Ordinal where
   compare (Ordinal left) (Ordinal right) =
@@ -93,6 +113,10 @@ instance Ord Ordinal where
 -- | A reflected strict comparison that agrees with the 'Ord' instance.
 -- ALIGN: ORDINAL-COMPARE.
 {-@ reflect ordinalLT @-}
+{-@ ordinalLT :: left:Ordinal -> right:Ordinal -> {smaller:Bool |
+      smaller <=> len (coefficients left) < len (coefficients right)
+        || (len (coefficients left) == len (coefficients right)
+          && lexicographicLT (coefficients left) (coefficients right))} @-}
 ordinalLT :: Ordinal -> Ordinal -> Bool
 ordinalLT (Ordinal left) (Ordinal right) = coefficientsLT left right
 
@@ -178,6 +202,9 @@ subtractCoefficients _ _ = Nothing
 
 -- | Decode a finite ordinal as a natural number.
 {-@ reflect naturalAtOrdinal @-}
+{-@ naturalAtOrdinal :: value:Ordinal -> {result:Maybe ({n:Natural | finiteOrdinal n == value}) |
+      result == Nothing <=> len (coefficients value) > 1} @-}
+{-@ ple naturalAtOrdinal @-}
 -- ALIGN: ORDINAL-NATURAL-LOOKUP.
 naturalAtOrdinal :: Ordinal -> Maybe Natural
 naturalAtOrdinal (Ordinal []) = Just 0
@@ -188,38 +215,85 @@ naturalAtOrdinal _ = Nothing
 -- @omega^width@.  A fixed-width coefficient vector is decoded by iterated
 -- Cantor unpairing, then canonicalized by 'ordinal'.
 -- ALIGN: ORDINAL-ENUMERATION-DECODE.
+{-@ reflect ordinalAtNaturalRank @-}
+{-@ ordinalAtNaturalRank :: width:Natural -> code:Natural
+      -> {result:Maybe ({value:Ordinal | len (coefficients value) <= width}) |
+           (result == Nothing <=> width == 0 && code /= 0)} @-}
 ordinalAtNaturalRank :: Natural -> Natural -> Maybe Ordinal
-ordinalAtNaturalRank width code = ordinal <$> coefficientTuple width code
+ordinalAtNaturalRank width code = case coefficientTuple width code of
+  Nothing -> Nothing
+  Just values -> Just (ordinal values)
 
 -- | Encode an ordinal below @omega^width@ in the inverse canonical natural
 -- enumeration.  Ordinals outside that bound are rejected.
 -- ALIGN: ORDINAL-ENUMERATION-ENCODE.
+{-@ reflect naturalRankOfOrdinal @-}
+{-@ naturalRankOfOrdinal :: width:Natural -> value:Ordinal
+      -> {result:Maybe Natural | result == Nothing <=> not (ordinalLT value (omegaPower width))} @-}
 naturalRankOfOrdinal :: Natural -> Ordinal -> Maybe Natural
 naturalRankOfOrdinal width value@(Ordinal values)
   | not (ordinalLT value (omegaPower width)) = Nothing
-  | otherwise = encodeTuple (padCoefficients width values)
+  | otherwise = encodeTuple (padCoefficients width (values `withProof` belowPowerWidth width values))
 
+{-@ belowPowerWidth :: width:Natural -> values:CanonicalCoefficients
+      -> {coefficientsLT values (coefficients (omegaPower width)) => len values <= width} @-}
+{-@ ple belowPowerWidth @-}
+belowPowerWidth :: Natural -> [Natural] -> ()
+belowPowerWidth _ [] = ()
+belowPowerWidth width values@(leading : rest) =
+  coefficientsLT values (coefficients (omegaPower width)) `seq`
+  lexicographicLT values (consCoefficient 1 (prependZeros width [])) `seq`
+  if leading == 1 then notBelowZeros width rest else ()
+
+{-@ notBelowZeros :: width:Natural -> values:[Natural]
+      -> {not (lexicographicLT values (prependZeros width []))} / [width] @-}
+{-@ ple notBelowZeros @-}
+notBelowZeros :: Natural -> [Natural] -> ()
+notBelowZeros 0 values = lexicographicLT values [] `seq` ()
+notBelowZeros _ [] = ()
+notBelowZeros width (value : rest)
+  | value == 0 = notBelowZeros (width - 1) rest
+  | otherwise = ()
+
+{-@ reflect coefficientTuple @-}
+{-@ coefficientTuple :: width:Natural -> code:Natural
+      -> {result:Maybe ({xs:[Natural] | len xs == width}) |
+           result == Nothing <=> width == 0 && code /= 0} / [width] @-}
 coefficientTuple :: Natural -> Natural -> Maybe [Natural]
 coefficientTuple 0 0 = Just []
 coefficientTuple 0 _ = Nothing
 coefficientTuple 1 code = Just [code]
 coefficientTuple width code =
   let (leading, rest) = unpairNatural code
-  in (leading :) <$> coefficientTuple (width - 1) rest
+  in case coefficientTuple (width - 1) rest of
+    Nothing -> Nothing
+    Just values -> Just (leading : values)
 
+{-@ reflect padCoefficients @-}
+{-@ padCoefficients :: width:Natural -> values:{[Natural] | len values <= width}
+      -> {xs:[Natural] | len xs == width} @-}
 padCoefficients :: Natural -> [Natural] -> [Natural]
 padCoefficients width values = prependZeros (width - listNaturalLength values) values
 
+{-@ reflect listNaturalLength @-}
+{-@ listNaturalLength :: values:[a] -> {result:Natural | result == len values} @-}
 listNaturalLength :: [value] -> Natural
 listNaturalLength [] = 0
 listNaturalLength (_ : values) = 1 + listNaturalLength values
 
+{-@ reflect prependZeros @-}
+{-@ prependZeros :: count:Natural -> values:[Natural]
+      -> {xs:[Natural] | len xs == count + len values} / [count] @-}
 prependZeros :: Natural -> [Natural] -> [Natural]
 prependZeros count values
   | count > 0 = 0 : prependZeros (count - 1) values
   | otherwise = values
 
+{-@ reflect encodeTuple @-}
+{-@ encodeTuple :: [Natural] -> {result:Maybe Natural | result /= Nothing} @-}
 encodeTuple :: [Natural] -> Maybe Natural
 encodeTuple [] = Just 0
 encodeTuple [value] = Just value
-encodeTuple (value : values) = pairNatural value <$> encodeTuple values
+encodeTuple (value : values) = case encodeTuple values of
+  Nothing -> Nothing
+  Just rest -> Just (pairNatural value rest)

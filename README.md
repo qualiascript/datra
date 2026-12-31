@@ -1,12 +1,17 @@
 # Datra
 
-Datra is a language for data transformations. The [preprint](preprint.pdf),
-[primer](primer.pdf), and [Lean formalization](datra.lean) live in this
-[repository](https://github.com/qualiascript/datra/). Details on the WIP
-Haskell implementation can be found [here](/datra-haskell).
+Datra is a language for data transformations. This repository contains the
+[Haskell implementation](datra-haskell/README.md) and the
+[Lean formalization](datra.lean). The surface language is still evolving.
 
-Excuse the AI slop, it is temporary until the surface language has a chance
-to stablize, which will allow me to write its documentation in my own words.
+## Papers
+
+| Reading order | Contents | Source |
+| --- | --- | --- |
+| 1. [Datra primer](primer.pdf) | An illustrated introduction to maps, grouping and the horizontal sum. | [LaTeX](datra-docs/primer.tex) |
+| 2. [DaTra: Data Transformation Semantics as a Symmetric Monoidal Category on Atlas Presheaves](preprint.pdf) | Dominions, folios, atlases and the category of stable confederal data. | [Literate Lean](datra-lean/Semantics.lean) |
+| 3. [DaTra: A Base Change Semantics for Structured Data and Dependent Arguments](topology.pdf) | Which arguments can we omit? When does matching respect restriction? How do folio sums realize atlas merges? | [LaTeX](datra-docs/topology.tex) · [Lean](datra-lean/DatraTopology.lean) |
+| 4. [DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Calls](datra.pdf) | How do point probes recover assignments, and when does sheafification forget the order of dependent arguments? | [LaTeX](datra-docs/datra.tex) · [Lean](datra-lean/DatraPaper.lean) · [Proof guide](datra-docs/README.md#proof-guide) |
 
 ## Factorial example
 
@@ -59,6 +64,17 @@ relevant to the mathematical exposition. `PREPRINT_SOURCES` in
 `datra-docs/Makefile` explicitly selects `datra-lean/Semantics.lean`; the appendix
 does not expand local imports or include the complete executable alignment layer.
 The preprint rebuilds when its selected sources or extraction tools change.
+
+Run `make topology` to build the [companion paper](topology.pdf) from
+[its LaTeX source](datra-docs/topology.tex). Run `lake build DatraTopology`
+to check the [proofs](datra-lean/DatraTopology.lean) of assignment descent,
+finite folio realization and the binary horizontal sum.
+
+Run `make paper` to rebuild [the unified paper](datra.pdf) and
+`lake build DatraPaper` to check its mathematical modules. Run
+`make paper-lean` to generate and check a single Lean file importing only
+Mathlib. See the [proof guide](datra-docs/README.md#proof-guide) for the
+correspondence between sections and modules.
 
 ## Implementation footprint
 

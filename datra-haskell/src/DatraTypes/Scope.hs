@@ -1,6 +1,6 @@
 -- | Opaque public scope facade. Raw 'Scope', 'DeclarationGroup',
 -- 'DependentDeclarationLayer', 'DependentDeclarationBinding', and
--- 'ScopedDependentDeclaration' constructors stay in 'DatraTypes.Scope.Internal'
+-- 'ScopedDependentDeclaration' constructors stay in 'Evaluation.Scope.Internal'
 -- so non-scope modules cannot accidentally mutate scope fields, forge admitted
 -- groups, or construct ad hoc bindings/layers.
 module DatraTypes.Scope
@@ -51,15 +51,13 @@ import DatraLanguage.DependentDeclaration
   , protectionAnnotation
   , valueBlockEntry
   )
-import DatraTypes.Scope.Internal
+import Evaluation.Value
   ( ScopedDependentDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchEvidence
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchValue
-  )
-import Evaluation.Value
-  ( Scope
+  , Scope
   , scopeActivation
   , ContextualTarget (..)
   , ContextualChain

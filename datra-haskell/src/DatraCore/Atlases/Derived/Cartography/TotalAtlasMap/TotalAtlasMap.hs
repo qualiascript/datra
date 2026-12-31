@@ -12,6 +12,7 @@ module TotalAtlasMap
   , totalAtlasMap
   , totalAtlasMapUnderlying
   , withTotalAtlasMap
+  , totalAtlasMapEliminate
   ) where
 
 import TotalAtlasMap.Internal
@@ -23,5 +24,6 @@ import TotalAtlasMap.Internal
   , totalAtlasMap
   , totalAtlasMapUnderlying
   , withTotalAtlasMap
+  , totalAtlasMapEliminate
   )
 

@@ -99,6 +99,15 @@ theorem accepted_leftInverse {X Y : Atlas} (action : TransposalAction X Y)
     (source : OwnedTransposalElement X) :
     action.preimage (action.map source.raw) = some source.raw := action.leftInverse source
 
+/-- The raw inverse equation determines the whole owning result because
+the domain is fixed by the actual source Atlas. -/
+theorem owning_leftInverse {X Y : Atlas} (action : TransposalAction X Y)
+    (source : OwnedTransposalElement X) :
+    action.preimageOwned (action.mapOwned source) = some source := by
+  apply Option.map_injective OwnedTransposalElement.raw_injective
+  rw [action.preimageOwned_raw, action.mapOwned_raw, action.leftInverse]
+  rfl
+
 -- ALIGN: ATLAS-TRANSPOSAL-OWNED-IDENTITY.
 def identity (X : Atlas) : TransposalAction X X where
   map := id
@@ -114,6 +123,10 @@ def identity (X : Atlas) : TransposalAction X X where
 -- ALIGN: ATLAS-TRANSPOSAL-OWNED-IDENTITY-CALLBACKS.
 theorem identity_callbacks (X : Atlas) (source : TransposalElementData X) :
     (identity X).map source = source ∧ (identity X).preimage source = some source := ⟨rfl, rfl⟩
+
+theorem identity_owning (X : Atlas) (source : OwnedTransposalElement X) :
+    (identity X).mapOwned source = source ∧ (identity X).preimageOwned source = some source :=
+  ⟨rfl, rfl⟩
 
 -- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-PREIMAGE-VALIDITY.
 theorem identity_preimage_valid (X : Atlas) (target source : TransposalElementData X)
@@ -188,6 +201,33 @@ theorem compAlongOwner_preimage {X Y₁ Y₂ Z : Atlas} (second : TransposalActi
   have sameOwner : Y₁ = Y₂ := congrArg AtlasOwner.value owners
   cases sameOwner
   rfl
+
+/-- The same equality of middle owners is used in both directions.
+The inverse runs the second lookup before passing its result to the first. -/
+theorem compAlongOwner_owning {X Y₁ Y₂ Z : Atlas} (second : TransposalAction Y₂ Z)
+    (first : TransposalAction X Y₁) (owners : atlasOwner Y₁ = atlasOwner Y₂)
+    (source : OwnedTransposalElement X) (target : OwnedTransposalElement Z) :
+    let same : Y₁ = Y₂ := congrArg AtlasOwner.value owners
+    (compAlongOwner second first owners).mapOwned source =
+        second.mapOwned (same ▸ first.mapOwned source) ∧
+      (compAlongOwner second first owners).preimageOwned target =
+        (second.preimageOwned target).bind (fun middle => first.preimageOwned (same.symm ▸ middle)) := by
+  have same : Y₁ = Y₂ := congrArg AtlasOwner.value owners
+  cases same
+  exact ⟨rfl, rfl⟩
+
+theorem compAlongOwner_erase {X Y₁ Y₂ Z : Atlas} (second : TransposalAction Y₂ Z)
+    (first : TransposalAction X Y₁) (owners : atlasOwner Y₁ = atlasOwner Y₂)
+    (source : OwnedTransposalElement X) (target : OwnedTransposalElement Z) :
+    let same : Y₁ = Y₂ := congrArg AtlasOwner.value owners
+    let action := compAlongOwner second first owners
+    (action.mapOwned source).raw = second.map (same ▸ first.map source.raw) ∧
+      (action.preimageOwned target).map OwnedTransposalElement.raw =
+        (second.preimage target.raw).bind (fun middle => first.preimage (same.symm ▸ middle)) :=
+  ⟨((compAlongOwner second first owners).mapOwned_raw source).trans
+      (compAlongOwner_map second first owners source.raw),
+    ((compAlongOwner second first owners).preimageOwned_raw target).trans
+      (compAlongOwner_preimage second first owners target.raw)⟩
 
 end TransposalAction
 

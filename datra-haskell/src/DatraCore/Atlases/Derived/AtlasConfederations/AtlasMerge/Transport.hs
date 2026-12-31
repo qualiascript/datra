@@ -6,28 +6,38 @@
 
 -- | Recover component transport from the constructed merge's native traces.
 module AtlasMerge.Transport
-  ( mergeNativeTransport, mergePrefixNativeTransport
+  ( mergeNativeTransport, mergePrefixNativeTransport, mergeFullCellLookup
   , mergeOccurrenceTraceValid, mergeOccurrenceResolvable, mergeArrowNativeTransport, mergeResolvedTransport
   , mergeCellContainsPreserved ) where
 
 import Atlas (Atlas, atlasFolio)
 import AtlasMerge.Assembly (atlasMergeLength, atlasMergeFolio, atlasMergePrefix, atlasMergePrefixTrace, atlasMergeCellLookup, atlasMergePageLookup)
 import AtlasMerge.Page
-  ( AtlasMergePageCell (..), atlasMergePageChain, mergePageContains, mergePagePosition, previousMergeCell, nextMergeCell )
-import AtlasMerge.Resolution (mergeResolvedAt, mergePositionResolvable, resolveMergeCell, mergeCellContains)
-import AtlasMerge.Source (AtlasMergeSource (..), mergeSourceValid, mergeSourceTransport, mergeSourceContainsPreserved)
-import AtlasMerge.Data (AtlasMergeDatum, retagMergeDatum)
+  ( AtlasMergePageCell (..), atlasMergePageChain, mergePagePosition, previousMergeCell, nextMergeCell )
+import AtlasMerge.Resolution (resolveMergeCell)
+import AtlasMerge.Source (AtlasMergeSource (..), mergeSourceContainsPreserved)
+import AtlasMerge.Data (AtlasMergeDatum)
 import qualified AtlasExtent as Extent (cellNativeTrace)
-import Chain (Chain, chainPositionInjective, chainPositionBelow, chainPositionSurjective, chainPosition, chainLookup, chainIndex)
+import Chain (Chain, chainPositionInjective, chainPositionBelow, chainPositionSurjective, chainPosition, chainLookup)
 import DatraOrdinal (Ordinal)
-import Folio (Folio, folioLength, lastChain)
+import Folio (folioLength)
 import Numeric.Natural (Natural)
-import PageElements (genuinePageElementTrace, folioTraceLookup, folioPageOrderType, folioFinalPrefixLookup, prefixTraceLookup, prefixTraceLookupObject, traceLookupPresent)
+import PageElements (genuinePageElementTrace, folioTraceLookup, folioPageOrderType, folioFinalPrefixLookup, prefixTraceLookup, prefixTraceLookupObject)
 import PageElements.Structure
   ( PageElement (..), PageElementArrow (..), SomePageElement (..)
   , traceSuffix, traceSuffixTransitive, traceSuffixSameLength, traceSuffixDropHead )
 import PageElements.TraceChain
   ( genuineTraceHead, previousTraceSuffix, paddedPreviousHead, folioPageOrderTypePadded, folioLookupPaddedStep, folioLookupPaddedPrevious, previousTrace )
+
+#ifdef DATRA_LIQUID
+import AtlasMerge.Page (mergePageContains)
+import AtlasMerge.Resolution (mergeResolvedAt, mergePositionResolvable, mergeCellContains)
+import AtlasMerge.Source (mergeSourceValid, mergeSourceTransport)
+import AtlasMerge.Data (retagMergeDatum)
+import Chain (chainIndex)
+import Folio (Folio, lastChain)
+import PageElements (traceLookupPresent)
+#endif
 
 {-@ embed Natural as int @-}
 {-@ invariant {value:Natural | value >= 0} @-}
@@ -143,11 +153,11 @@ mergeFullCellLookup left right page cell
   | otherwise =
       let previous = previousMergeCell left right (page - 1) cell
           position = mergePagePosition (folioPageOrderType (atlasFolio left) (page - 1)) cell
-          previousTrace = genuinePageElementTrace (atlasMergePrefix left right (page - 1)) previous
+          positions = genuinePageElementTrace (atlasMergePrefix left right (page - 1)) previous
       in mergePaddedPreviousPosition left right (page - 1) cell `seq`
         mergeFullCellLookup left right (page - 1) previous `seq`
         folioLength (atlasMergeFolio left right) `seq`
-        folioLookupPaddedStep (atlasMergeFolio left right) page position previousTrace `seq`
+        folioLookupPaddedStep (atlasMergeFolio left right) page position positions `seq`
         atlasMergePrefixTrace left right (page - 1) cell
 
 -- ALIGN: MERGE-RAW-TRACE-VALIDITY.

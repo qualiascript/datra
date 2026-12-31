@@ -578,7 +578,6 @@ theorem indexedMorphismElementImage {X Y X' Y' : Atlas}
   cases eq_of_heq same
   rfl
 
--- ALIGN: ATLAS-TRANSPOSAL-HOM-ELEMENT.
 theorem mapTransposalMorphismElement_materialized {X Y : Atlas} (hom : Hom X Y)
     (object : PageElement X.pages → PageElement Y.pages)
     (objectMatches : ∀ source : X.Element,
@@ -589,13 +588,6 @@ theorem mapTransposalMorphismElement_materialized {X Y : Atlas} (hom : Hom X Y)
   change (object source.val.normalize.val).normalize (Y.pages.depth - 1) Y.pages.depth = _
   rw [objectMatches source.val.normalize]
   exact congrArg Subtype.val (hom.materialize.action_object source.val)
-
--- ALIGN: ATLAS-TRANSPOSAL-HOM-IDENTITY-OBJECT.
-theorem materializedIdentity_source {X : Atlas} (hom : Hom X X)
-    (identity : hom.materializesIdentity = true) (source : X.TransposalElement) :
-    (hom.materialize.mapObject source.val).val = source.val.val := by
-  have identityCase : hom.materialize.isIdentity = true := (hom.materialize_identity_case).trans identity
-  rw [Morphism.identity_objects hom.materialize identityCase source.val, source.property]
 
 theorem mapTransposalMorphismElement_primitive {X Y : Atlas}
     (operation : PrimitiveAtlasMorphism X Y)
@@ -643,7 +635,6 @@ variable {X Y : Atlas}
 def fromMorphismAction : Syntax X Y :=
   .primitive (TransposalAction.fromMorphism object preservesTrace backward backwardValid owningForward owningBackward forwardRetains backwardRetains leftInverse)
 
--- ALIGN: ATLAS-TRANSPOSAL-ACTION-CONSTRUCTION.
 theorem fromMorphismAction_retains :
     let arrow := fromMorphismAction object preservesTrace backward backwardValid owningForward owningBackward forwardRetains backwardRetains leftInverse
     sourceOwner arrow = some (atlasOwner X) ∧ targetOwner arrow = some (atlasOwner Y) ∧
@@ -832,13 +823,11 @@ noncomputable def toSemantics {X Y : Atlas} (f : Transposal X Y) :
       (WideSubcategory.mk Y.toSemantics : Datra.Semantics.AtlTrap) :=
   ⟨f.hom.finiteSemantics, f.semantic_injective⟩
 
--- ALIGN: ATLAS-TRANSPOSAL-IDENTITY.
 theorem toSemantics_identity (X : Atlas) :
     (identity X).toSemantics = 𝟙 (WideSubcategory.mk X.toSemantics : Datra.Semantics.AtlTrap) := by
   apply Subtype.ext
   exact Hom.finiteSemantics_identity X
 
--- ALIGN: ATLAS-TRANSPOSAL-COMPOSITION.
 theorem toSemantics_comp {X Y Z : Atlas} (second : Transposal Y Z) (first : Transposal X Y) :
     (comp second first).toSemantics = first.toSemantics ≫ second.toSemantics := by
   apply Subtype.ext
@@ -870,7 +859,6 @@ namespace TransposalAction
 
 /-- The raw object function must agree with the supplied Hom on genuine owning
 cells before its inverse certificate can justify the written transposal. -/
--- ALIGN: ATLAS-TRANSPOSAL-PRIMITIVE-AGREEMENT.
 def Agrees {X Y : Atlas} (action : TransposalAction X Y) (hom : Hom X Y) : Prop :=
   ∀ source : X.TransposalElement,
     action.map (TransposalElementData.ofElement source) =
@@ -883,7 +871,6 @@ theorem indexedConstruction_agrees {X Y : Atlas} (hom : Hom X Y)
 
 /-- A primitive built from one materialized action uses the same normalized
 object map in its raw and owning-cell interpretations. -/
--- ALIGN: ATLAS-TRANSPOSAL-ACTION-HOM-OBJECT.
 theorem fromMorphism_agrees {X Y : Atlas} (operation : PrimitiveAtlasMorphism X Y)
     (object : PageElement X.pages → PageElement Y.pages)
     (objectMatches : ∀ source : X.Element, object source.val = (operation.object source).val)
@@ -990,6 +977,31 @@ theorem toSemantics_comp {X Y Z : Atlas} (second : TransposalAction Y Z) (first 
   apply Subtype.ext
   exact Hom.finiteSemantics_compose secondHom firstHom
 
+/-- Opening the same middle owner twice can give different indices.
+Transport the second action and its Hom together. The interpreted composite
+retains the entire optional inverse as well as the mathematical arrow. -/
+theorem compAlongOwner_interpretation {X Y₁ Y₂ Z : Atlas}
+    (second : TransposalAction Y₂ Z) (first : TransposalAction X Y₁)
+    (owners : atlasOwner Y₁ = atlasOwner Y₂)
+    (secondHom : Hom Y₂ Z) (firstHom : Hom X Y₁)
+    (secondAgrees : second.Agrees secondHom) (firstAgrees : first.Agrees firstHom) :
+    let same : Y₂ = Y₁ := (congrArg AtlasOwner.value owners).symm
+    let next : TransposalAction Y₁ Z := same ▸ second
+    let nextHom : Hom Y₁ Z := same ▸ secondHom
+    let result := compAlongOwner second first owners
+    let hom := AtlasHom.composeAtlasHoms nextHom firstHom
+    ∃ (agrees : next.Agrees nextHom) (composed : result.Agrees hom),
+      (result.toTransposal hom composed).objectInsertion =
+        (Transposal.comp (next.toTransposal nextHom agrees)
+          (first.toTransposal firstHom firstAgrees)).objectInsertion ∧
+      result.toSemantics hom composed =
+        first.toSemantics firstHom firstAgrees ≫ next.toSemantics nextHom agrees := by
+  have same : Y₁ = Y₂ := congrArg AtlasOwner.value owners
+  cases same
+  exact ⟨secondAgrees, comp_agrees second first secondHom firstHom secondAgrees firstAgrees,
+    toTransposal_comp_insertion second first secondHom firstHom secondAgrees firstAgrees,
+    toSemantics_comp second first secondHom firstHom secondAgrees firstAgrees⟩
+
 end TransposalAction
 end Datra.Executable.Atlas
 
@@ -1001,7 +1013,6 @@ variable {Primitive : Atlas → Atlas → Type*}
 
 /-- Inclusion preserves each stored primitive Hom and uses the public symbolic
 composition operation for native composites. -/
--- ALIGN: ATLAS-TRANSPOSAL-INCLUDED-HOM.
 def includeHom (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)
     {X Y} : AtlasHom Primitive X Y → Atlas.Hom X Y
   | .primitive operation => primitiveHom operation
@@ -1010,7 +1021,6 @@ def includeHom (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)
       AtlasHom.composeAtlasHoms (includeHom @primitiveHom second) (includeHom @primitiveHom first)
 
 /-- Retained primitive agreement extends to the entire native tree. -/
--- ALIGN: ATLAS-TRANSPOSAL-NATIVE-HOM-OBJECT.
 theorem includeHom_objects
     (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)
     (forward : ∀ {X Y}, Primitive X Y → TransposalElementData X → TransposalElementData Y)
@@ -1037,7 +1047,6 @@ theorem includeHom_objects
           (AtlasHom.composeAtlasHoms (includeHom @primitiveHom second) (includeHom @primitiveHom first)) source)
       rw [ihFirst, ihSecond, TransposalElement.mapHom_compose]
 
--- ALIGN: ATLAS-TRANSPOSAL-IDENTITY-HOM-OBJECT.
 theorem identity_includeHom_object
     (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)
     (forward : ∀ {X Y}, Primitive X Y → TransposalElementData X → TransposalElementData Y)
@@ -1047,7 +1056,6 @@ theorem identity_includeHom_object
   change source.val.val = source.val.normalize.val
   rw [source.property]
 
--- ALIGN: ATLAS-TRANSPOSAL-INCLUDED-HOM-OWNERS.
 theorem includeHom_owned
     (primitiveHom : ∀ {X Y}, Primitive X Y → Atlas.Hom X Y)
     (primitiveTarget : ∀ {X Y}, Primitive X Y → AtlasWitness)

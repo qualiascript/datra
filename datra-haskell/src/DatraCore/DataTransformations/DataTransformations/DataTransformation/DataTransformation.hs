@@ -1,13 +1,12 @@
--- | Data transformations are presheaves on the category of Atlases.
---
--- Consequently 'DataTransformation' and 'DataTransformationHom' present the
--- presheaf category @[AtlasHom^op, Hask]@ directly. Its categorical structure
--- is inherited pointwise, and the standard presheaf-topos results apply to
--- this representation without additional Atlas-specific laws.
---
--- A presheaf is named by a type-level family symbol. Define its carriers with an
--- injective 'DataTransformationValue' instance; this is the defunctionalized
--- form LiquidHaskell can track through rank-N presheaf actions.
+{-# LANGUAGE CPP #-}
+#include "../../../LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+
+-- | A 'DataTransformation' stores a contravariant action on a value family
+-- and its two functor laws. 'DataTransformationHom' applies pointwise.
+-- Naturality of a composite needs agreement of the actual middle actions,
+-- even when the value families are the same.
 module DataTransformation
   ( DataTransformationValue
   , DataTransformation
@@ -16,9 +15,18 @@ module DataTransformation
   , dataTransformationIdentity
   , dataTransformationComposition
   , DataTransformationHom
+  , PresheafEndpoint
+  , presheafEndpoint
   , dataTransformationHom
   , mapDataTransformationHom
+  , identityDataTransformationHom
+  , composeDataTransformationHoms
+  , dataTransformationHomIdentity
+  , dataTransformationHomLeftIdentity
+  , dataTransformationHomRightIdentity
+  , dataTransformationHomComposition
   , dataTransformationHomNaturality
+  , yonedaMapComponent
   , YonedaPresheaf
   , Yoneda (..)
   , yoneda
@@ -29,12 +37,21 @@ import DataTransformation.Internal
   ( DataTransformation
   , DataTransformationValue
   , DataTransformationHom
+  , PresheafEndpoint
+  , presheafEndpoint
   , YonedaPresheaf
   , Yoneda (..)
   , dataTransformation
   , dataTransformationComposition
   , dataTransformationHom
+  , identityDataTransformationHom
+  , composeDataTransformationHoms
+  , dataTransformationHomIdentity
+  , dataTransformationHomLeftIdentity
+  , dataTransformationHomRightIdentity
+  , dataTransformationHomComposition
   , dataTransformationHomNaturality
+  , yonedaMapComponent
   , dataTransformationIdentity
   , mapDataTransformation
   , mapDataTransformationHom

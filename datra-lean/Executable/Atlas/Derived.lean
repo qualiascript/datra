@@ -132,8 +132,6 @@ theorem Atlas.territory_interpretation (X : Atlas) (index : X.TerritoryIndex) :
   rw [FolioData.ValidElement.lastElement_interpretation]
   rfl
 
-def Atlas.region (X : Atlas) (index : X.TerritoryIndex) : X.CellDominion := X.territory index
-
 def Atlas.originImage (X : Atlas) (x : X.Element) (datum : X.cellData x.val.cell) :
     X.cellData (FolioData.ValidElement.originElement X.pages).val.cell :=
   (X.data.action.normalizedMap x.toOrigin).map datum

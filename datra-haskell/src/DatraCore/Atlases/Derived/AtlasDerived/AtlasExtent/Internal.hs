@@ -7,16 +7,19 @@
 #include "../../../../LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--max-case-expand=4" @-}
 {-@ LIQUID "--higherorder" @-}
 
 -- | Hidden implementation of Atlas extents and dependent cell dominions.
 module AtlasExtent.Internal
-  ( AtlasCellDominion (..)
+  ( AtlasCellDominion
   , AtlasCellDominionHandler
   , atlasExtent
   , atlasCellDominion
   , atlasCellDominionElement
   , withAtlasCellDominion
+  , atlasCellDominionObservation
+  , atlasExtentObservation
   , atlasCellOriginRankInsertion
   , atlasCellOriginRankAt
   , cellHasOrigin
@@ -80,17 +83,22 @@ import qualified PageElements.Structure as Trace
 -- is the Haskell presentation of Lean values such as @extent A@ and
 -- @territory A k@, whose carrier types depend on the selected cell.
 type role AtlasCellDominion nominal nominal
+{-@ data AtlasCellDominion s d where
+      AtlasCellDominion :: forall s d object. source:PageElement s object
+        -> carrier:MembershipDominion (d object) -> AtlasCellDominion s d @-}
 data AtlasCellDominion
   (scope :: Type)
   (cellData :: Type -> Type) where
   AtlasCellDominion
-    :: (PageElement scope object, MembershipDominion (cellData object))
+    :: forall scope cellData object. PageElement scope object
+    -> MembershipDominion (cellData object)
     -> AtlasCellDominion scope cellData
 
 {-@ reflect atlasCellDominionElement @-}
 {-@ ple atlasCellDominionElement @-}
+-- ALIGN: ATLAS-CELL-DOMINION-ELEMENT.
 atlasCellDominionElement :: AtlasCellDominion scope cellData -> SomePageElement scope
-atlasCellDominionElement (AtlasCellDominion (occurrence, _)) = SomePageElement occurrence
+atlasCellDominionElement (AtlasCellDominion occurrence _) = SomePageElement occurrence
 
 -- | A named continuation for consuming a dependent Atlas dominion.
 type AtlasCellDominionHandler scope cellData result =
@@ -99,25 +107,39 @@ type AtlasCellDominionHandler scope cellData result =
     -> MembershipDominion (cellData object)
     -> result
 
--- | Eliminate the hidden page-element identity of an extent or territory.
+-- | Open the exact occurrence and its dependent carrier together.
+{-@ reflect withAtlasCellDominion @-}
+{-@ ple withAtlasCellDominion @-}
+{-@ withAtlasCellDominion :: forall <p :: result -> Bool>. packed:AtlasCellDominion s d
+      -> (forall object. source:{PageElement s object |
+            SomePageElement source == atlasCellDominionElement packed}
+          -> carrier:{MembershipDominion (d object) |
+            AtlasCellDominion source carrier == packed}
+          -> result<p>)
+      -> result<p> @-}
+-- ALIGN: ATLAS-CELL-DOMINION-ELIM.
 withAtlasCellDominion
   :: AtlasCellDominion scope cellData
   -> AtlasCellDominionHandler scope cellData result
   -> result
 withAtlasCellDominion
-  (AtlasCellDominion (occurrence, valueDominion))
+  (AtlasCellDominion occurrence valueDominion)
   useDominion = useDominion occurrence valueDominion
 
 -- | Package the actual dominion of a certified cell in its owning Atlas.
+{-@ reflect atlasCellDominion @-}
 {-@ atlasCellDominion :: owner:Atlas a s d o f
       -> source:{PageElement s object | cellTraceValid owner source}
       -> {result:AtlasCellDominion s d |
            atlasCellDominionElement result == SomePageElement source
            && Elements.somePageElementTraceValid (atlasPageElements owner) (atlasCellDominionElement result)} @-}
 {-@ ple atlasCellDominion @-}
+-- ALIGN: ATLAS-CELL-DOMINION-PACK.
+-- ALIGN: ATLAS-CELL-DOMINION-SEMANTICS.
+-- ALIGN: ATLAS-CELL-DOMINION-RAW.
 atlasCellDominion :: Atlas a s d o f -> PageElement s object -> AtlasCellDominion s d
 atlasCellDominion owner source =
-  AtlasCellDominion (source, membershipDominion
+  AtlasCellDominion source (membershipDominion
     (atlasAcceptsDatum owner source) (atlasDataAt owner source))
 
 -- | The Atlas extent: the dominion attached to its origin cell.
@@ -128,14 +150,48 @@ atlasCellDominion owner source =
            atlasCellDominionElement result == Elements.originPageElement (atlasPageElements owner)
            && Elements.somePageElementTraceValid (atlasPageElements owner) (atlasCellDominionElement result)} @-}
 {-@ ple atlasExtent @-}
+-- ALIGN: ATLAS-EXTENT-ORIGIN-CELL.
 atlasExtent
   :: Atlas atlasScope scope cellData origin final
   -> AtlasCellDominion scope cellData
 atlasExtent valueAtlas =
   case Elements.originPageElement (atlasPageElements valueAtlas) of
-    SomePageElement origin ->
-      AtlasCellDominion (origin, membershipDominion
-        (atlasAcceptsDatum valueAtlas origin) (atlasDataAt valueAtlas origin))
+    SomePageElement origin -> atlasCellDominion valueAtlas origin
+
+-- | Observe the actual membership test and the entire chosen Dominion,
+-- including its decoder on ranks outside the image.
+{-@ ple atlasCellDominionObservation @-}
+{-@ atlasCellDominionObservation :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> observe:(forall cell. PageElement s cell -> MembershipDominion (d cell) -> result)
+      -> {withAtlasCellDominion (atlasCellDominion owner source) observe ==
+          observe source (membershipDominion (atlasAcceptsDatum owner source) (atlasDataAt owner source))} @-}
+-- ALIGN: ATLAS-CELL-DOMINION-OBSERVE.
+-- ALIGN: ATLAS-CELL-DOMINION-RANK.
+-- ALIGN: ATLAS-CELL-DOMINION-UNRANK.
+-- ALIGN: ATLAS-CELL-DOMINION-INDEXED.
+atlasCellDominionObservation :: Atlas a s d o f -> PageElement s object
+  -> AtlasCellDominionHandler s d result -> ()
+atlasCellDominionObservation owner source observe =
+  withAtlasCellDominion (atlasCellDominion owner source) observe `seq`
+  observe source (membershipDominion (atlasAcceptsDatum owner source) (atlasDataAt owner source)) `seq` ()
+
+-- | The extent uses the same package at the true origin of this Atlas.
+{-@ ple atlasExtentObservation @-}
+{-@ atlasExtentObservation :: owner:Atlas a s d o f
+      -> origin:{PageElement s object | cellTraceValid owner origin &&
+                 SomePageElement origin == Elements.originPageElement (atlasPageElements owner)}
+      -> observe:(forall cell. PageElement s cell -> MembershipDominion (d cell) -> result)
+      -> {atlasExtent owner == atlasCellDominion owner origin &&
+          withAtlasCellDominion (atlasExtent owner) observe ==
+          observe origin (membershipDominion (atlasAcceptsDatum owner origin) (atlasDataAt owner origin))} @-}
+-- ALIGN: ATLAS-EXTENT-OBSERVE.
+-- ALIGN: ATLAS-EXTENT-RAW-SEMANTICS.
+atlasExtentObservation :: Atlas a s d o f -> PageElement s object
+  -> AtlasCellDominionHandler s d result -> ()
+atlasExtentObservation owner origin observe =
+  atlasCellDominionObservation owner origin observe `seq`
+  atlasExtent owner `seq` ()
 
 -- | The page-element evidence needed by the origin action. Valid folio
 -- occurrences satisfy it; arbitrary raw traces do not.
@@ -191,7 +247,6 @@ cellLookupTrace (Just source) = Just (Trace.somePageElementTrace source)
 -- | A first-order lookup value shared by the callbacks and membership proofs.
 -- ALIGN: ATLAS-CELL-LOOKUP-VALUE.
 -- ALIGN: ATLAS-CELL-LOOKUP-VALUE-TRACE.
-{-@ opaque-reflect atlasCellAt @-}
 {-@ atlasCellAt :: owner:Atlas atlasScope scope cellData origin final
       -> page:Natural -> position:Ordinal
       -> {resolved:Maybe ({source:SomePageElement scope |
@@ -341,7 +396,7 @@ extentContainsRank
   -> Bool
 extentContainsRank valueAtlas valueRank =
   case atlasExtent valueAtlas of
-    AtlasCellDominion (origin, _) ->
+    AtlasCellDominion origin _ ->
       pageElementTransportedReflexive origin `seq`
         cellContainsRank valueAtlas origin valueRank
 
@@ -400,7 +455,7 @@ cellOriginRankMap
   -> PageElementArrow scope source target -> cellData source -> ()
 cellOriginRankMap valueAtlas arrow datum =
   case atlasExtent valueAtlas of
-    AtlasCellDominion (origin, _) ->
+    AtlasCellDominion origin _ ->
       atlasCompositionWitness valueAtlas
         (pageElementArrow (arrowTarget arrow) origin) arrow datum
 
@@ -480,6 +535,6 @@ cellContainsRankInExtent
   -> PageElement scope object -> Natural -> ()
 cellContainsRankInExtent valueAtlas source valueRank =
   case atlasExtent valueAtlas of
-    AtlasCellDominion (origin, _) ->
+    AtlasCellDominion origin _ ->
       pageElementTransportedReflexive origin `seq`
         cellContainsRankPreserved valueAtlas (pageElementArrow source origin) valueRank

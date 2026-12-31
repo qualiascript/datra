@@ -55,12 +55,15 @@ relabelTransposalRoundTrip sourceOwner targetOwner source =
   in transposalElementsEqual source original
 
 -- | Changing the datum family keeps the original native owning occurrence.
+-- ALIGN: ATLAS-TRANSPOSAL-OWNING-RELABEL.
 {-@ relabelOwnedTransposalElement :: sourceOwner:Atlas sa s sd o f
       -> targetOwner:{Atlas ta s td o f | atlasPagination targetOwner == atlasPagination sourceOwner}
       -> source:{OwnedTransposalElement sa s sd | ownedTransposalElementOwner source == atlasOwner sourceOwner}
       -> {target:OwnedTransposalElement ta s td |
            ownedTransposalElementOwner target == atlasOwner targetOwner
-           && ownedTransposalElementRaw target == relabelTransposalElement sourceOwner targetOwner (ownedTransposalElementRaw source)} @-}
+           && ownedTransposalElementRaw target == relabelTransposalElement sourceOwner targetOwner (ownedTransposalElementRaw source)
+           && transposalElementSource (ownedTransposalElementRaw target)
+                == transposalElementSource (ownedTransposalElementRaw source)} @-}
 relabelOwnedTransposalElement :: Atlas sa s sd o f -> Atlas ta s td o f
   -> OwnedTransposalElement sa s sd -> OwnedTransposalElement ta s td
 relabelOwnedTransposalElement sourceOwner targetOwner source =

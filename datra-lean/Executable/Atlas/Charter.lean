@@ -1050,10 +1050,6 @@ noncomputable def cachedCounitTransposalAction (X : Atlas) :
       exact target.normalized.symm)
     (fun source => cachedCounitObjectLeftInverse X source.raw source.raw_valid)
 
-noncomputable def cachedCounitTransposal (X : Atlas) :
-    Atlas.OwnedTransposalSyntax.Syntax (cachedAtlas X) X :=
-  .primitive (cachedCounitTransposalAction X)
-
 theorem cachedCounitTransposal_agrees (X : Atlas)
     (backward : (source : X.Element) → X.cellData source.val.cell →
       Option (IndexedCachedCellData X source.val.cell))

@@ -24,6 +24,7 @@ import Charter.Map.Construction (chartMapFor, ConstructedAtlasScope)
 import Charter.Unit.Construction (chartUnitFor)
 
 -- ALIGN: CHARTER-LIFT-CACHED-CONSTRUCTION.
+-- ALIGN: CHARTER-LIFT-MAP-RETAINS.
 {-@ opaque-reflect chartLiftFor @-}
 {-@ chartLiftFor :: value:AtlasMap (AtlasObject sa ss sd)
       -> sourceAtlas:{Atlas sa ss sd so sf |

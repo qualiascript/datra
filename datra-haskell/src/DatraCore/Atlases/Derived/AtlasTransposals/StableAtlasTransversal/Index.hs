@@ -49,6 +49,7 @@ stableTransversalIdentityAgrees _ _ = ()
 
 {-@ predicate RestoredStableTarget W A R =
       stableTransversalIdentity R == stableTransversalIdentity A
+      && stablePrimitiveForward R == stablePrimitiveForward A
       && atlasTransversalIdentity (stableAtlasTransversalTransversal R)
            == atlasTransversalIdentity (stableAtlasTransversalTransversal A)
       && stableCoalitionSourceOwner R == stableCoalitionSourceOwner A

@@ -1,0 +1,23 @@
+import Semantics
+import DatraTopology.Basic
+import DatraTopology.Cuts
+import DatraTopology.Omission
+import DatraTopology.Arguments
+import DatraTopology.Probes
+import DatraTopology.Argumentative
+import DatraTopology.Matching
+import DatraTopology.WrittenOrder
+import DatraTopology.Dependent
+import DatraTopology.DependentOrder
+import DatraTopology.Election
+import DatraTopology.FolioSum
+import DatraTopology.Realization
+import DatraTopology.MergeDiagram
+import DatraTopology.Examples
+
+/-!
+# Structured Maps, Atlas Presheaves and the Topology of Dependent Calls
+
+Mathematical entry point. The executable comparison is imported separately
+by DatraTopology. The shared singleton and pairing modules import only Mathlib.
+-/

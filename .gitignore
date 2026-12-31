@@ -17,6 +17,7 @@ preprint.synctex.gz
 primer.log
 primer.synctex.gz
 /datra-docs/preprint.pdf
+/datra-docs/primer.pdf
 preprint.tex
 datra_code.lean
 datra_code_ascii.lean
@@ -30,3 +31,10 @@ output.datra.error
 output.datra.ast
 /datra-haskell/profiles/
 /datra-haskell/dist-runtime/
+/datra-docs/topology.log
+/datra-docs/topology.synctex.gz
+/datra-docs/topology.pdf
+/datra-docs/datra.pdf
+/datra-docs/datra.log
+/datra-docs/datra.synctex.gz
+/datra-docs/DatraPaper.lean

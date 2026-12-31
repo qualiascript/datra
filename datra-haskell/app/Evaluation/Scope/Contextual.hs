@@ -18,7 +18,7 @@ import DatraLanguage.ContextualDeclaration
 import DatraLanguage.SlotIndex (listSlotAt)
 import DatraTypes
 import DatraTypes.Scope
-import DatraTypes.Scope.Internal
+import Evaluation.Scope.Internal
   ( DependentDeclarationBinding (ContextualDeclarationBinding)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )

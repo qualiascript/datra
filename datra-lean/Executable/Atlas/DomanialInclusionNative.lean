@@ -1,7 +1,6 @@
 import Executable.Atlas.DomanialInclusion
 import Executable.Atlas.OrderedMorphism
 import Executable.Atlas.NativeCoalitionSyntax
-import Executable.Atlas.OwnedCoalition
 import Executable.Atlas.CoalitionWitness
 
 namespace Datra.Executable.DomanialInclusion.Native
@@ -93,8 +92,7 @@ theorem orderedAction_raw_inverse (target : Atlas.TransposalElementData X) :
       constantObjectPreimage (sourceOrigin owner).raw (Atlas.ownedStableOrigin X).raw target := rfl
 
 def ordered : Atlas.OrderedTransposal owner.atlas X :=
-  let action := (orderedAction owner X insertion backward leftInverse).forIndices rfl rfl
-  action.raw.toOrderedTransposal action.hom action.raw_agrees action.preservesOrder
+  ((orderedAction owner X insertion backward leftInverse).forIndices rfl rfl).toOrderedTransposal
 
 theorem ordered_singleton :
     ordered owner X insertion backward leftInverse =
@@ -405,6 +403,7 @@ theorem toTransversal_component (source : owner.atlas.Element) :
 
 /-- Both public observations belong to the one assembled arrow. The native
 construction remains the authority for unrestricted raw coalition lookup. -/
+-- ALIGN: DOMINC-NATIVE-CONSTRUCTION-EVIDENCE.
 def evidence :
     DomanialConstruction (Atlas.StableTransversal owner.atlas target.toAtlas) A
       (Atlas.RawCoalitionData target) owner.atlas.Element
@@ -493,6 +492,14 @@ theorem componentLeftInverseAtWitness :
       (Atlas.RawCoalitionData.witnessRange witness sameOwner insertion sources checked) value)
   exact transported.trans original
 
+/-- Opening the target supplies both premises for the native construction.
+Keep its two observation functions together until the public projections. -/
+-- ALIGN: DOMINC-INDEXED-CONSTRUCTION-EVIDENCE.
+def evidenceAtWitness :=
+  evidence owner target insertion
+    (Atlas.RawCoalitionData.witnessRange witness sameOwner insertion sources checked) backward
+    (componentLeftInverseAtWitness target witness sameOwner insertion sources checked backward leftInverse)
+
 /-- The public owner elimination supplies canonical forward range from the
 abstract source invariant and the original witness predicate. Target restoration
 retains the same native primitive and its unrestricted raw inverse interpreter. -/
@@ -522,6 +529,11 @@ theorem atWitness_native :
         (componentLeftInverseAtWitness target witness sameOwner insertion sources checked backward leftInverse) := by
   rw [atWitness, syntaxAtWitness_native, nativeSyntax_toStable]
 
+theorem atWitness_constructionArrow :
+    atWitness owner target witness sameOwner insertion sources checked backward leftInverse =
+      (evidenceAtWitness owner target witness sameOwner insertion sources checked backward leftInverse).constructionArrow :=
+  atWitness_native owner target witness sameOwner insertion sources checked backward leftInverse
+
 theorem syntaxAtWitness_raw_preimage (raw : Atlas.RawCoalitionData target) :
     Atlas.NativeCoalitionSyntax.rawPreimage
         (syntaxAtWitness owner target witness sameOwner insertion sources checked backward leftInverse) raw =
@@ -529,15 +541,16 @@ theorem syntaxAtWitness_raw_preimage (raw : Atlas.RawCoalitionData target) :
   rw [syntaxAtWitness_native, nativeSyntax_raw_preimage]
   rfl
 
+-- ALIGN: DOMINC-INDEXED-CONSTRUCTION-IMAGE.
 theorem atWitness_image (value : A) :
     Atlas.RawCoalitionData.ofElement target
       (Atlas.mapCoalitionElement
         (atWitness owner target witness sameOwner insertion sources checked backward leftInverse).underlying
         (dominionCoalitionElement owner value)).val = insertion.map value := by
-  rw [atWitness_native]
-  exact toTransversal_image owner target insertion
-    (Atlas.RawCoalitionData.witnessRange witness sameOwner insertion sources checked) backward
-    (componentLeftInverseAtWitness target witness sameOwner insertion sources checked backward leftInverse) value
+  rw [atWitness_constructionArrow]
+  have image := constructionImage_retains
+    (evidenceAtWitness owner target witness sameOwner insertion sources checked backward leftInverse) value
+  exact image.1.symm.trans image.2
 
 theorem atWitness_component (source : owner.atlas.Element) :
     dominionComponentMap owner
@@ -545,10 +558,10 @@ theorem atWitness_component (source : owner.atlas.Element) :
       originalComponentInverse owner backward
         (dominionComponentMap owner
           (atWitness owner target witness sameOwner insertion sources checked backward leftInverse).underlying source) := by
-  rw [atWitness_native]
-  exact toTransversal_component owner target insertion
-    (Atlas.RawCoalitionData.witnessRange witness sameOwner insertion sources checked) backward
-    (componentLeftInverseAtWitness target witness sameOwner insertion sources checked backward leftInverse) source
+  rw [atWitness_constructionArrow]
+  have packet := constructionComponent_retains
+    (evidenceAtWitness owner target witness sameOwner insertion sources checked backward leftInverse) source
+  exact packet.1.symm.trans (packet.2.trans (congrArg (originalComponentInverse owner backward) packet.1))
 
 theorem atWitness_semantics (D : Dominion A) :
     (atWitness owner target witness sameOwner insertion sources checked backward leftInverse).toSemantics.val.val =

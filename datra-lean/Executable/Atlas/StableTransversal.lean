@@ -136,14 +136,6 @@ def StableTransversalAction.canonicalInsertion {X Y : Atlas}
   preimage target := action.insertion.preimage target.val
   leftInverse source := action.insertion.leftInverse source
 
-/-- Complete-owner equality permits the requested target's canonical domain. -/
-def StableTransversalAction.insertionForOwner {X Y : Atlas}
-    (action : StableTransversalAction X Y) (target : Atlas)
-    (owners : atlasOwner target = atlasOwner Y) :
-    DomanialInsertion X.Coalition target.Coalition :=
-  let sameOwner : Y = target := (congrArg AtlasOwner.value owners).symm
-  sameOwner ▸ action.canonicalInsertion
-
 @[simp] theorem StableTransversalAction.canonicalInsertion_map {X Y : Atlas}
     (action : StableTransversalAction X Y) (source : X.Coalition) :
     (action.canonicalInsertion.map source).val = action.insertion.map source := rfl

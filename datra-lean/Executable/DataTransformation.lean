@@ -182,4 +182,258 @@ theorem Yoneda.evaluate_mapYonedaNatural (object : Object → C)
       value.evaluate object primitive ≫ AtlasHom.evaluate object primitive arrow :=
   AtlasHom.evaluate_presheafCompose object primitive arrow value.getYoneda
 
+/-- Symbolic natural transformations use the same three constructors as
+Atlas paths. Their objects are indexed value families, so two actions on
+one family still have to agree at a composite's middle object. -/
+abbrev DataTransformationHom (P : Object → Object → Type w) (A B : Object → Type t) :=
+  AtlasHom (DataTransformationNatural (Primitive := P)) A B
+
+namespace DataTransformationHom
+variable {A B D E : Object → Type t}
+
+def source {A B : Object → Type t} : DataTransformationHom Primitive A B →
+    Option (DataTransformation Primitive A)
+  | .primitive a => some a.source
+  | .identity => none
+  | .composite _ f => source f
+
+def target {A B : Object → Type t} : DataTransformationHom Primitive A B →
+    Option (DataTransformation Primitive B)
+  | .primitive a => some a.target
+  | .identity => none
+  | .composite g _ => target g
+
+def Compatible {A B : Object → Type t} : DataTransformationHom Primitive A B → Prop
+  | .primitive _ | .identity => True
+  | .composite g f =>
+      Compatible f ∧ Compatible g ∧ f.identityNode = false ∧
+      g.identityNode = false ∧ target f = source g
+
+theorem materialized (p : DataTransformationHom Primitive A B)
+    (hp : Compatible p) (hn : p.identityNode = false) :
+    ∃ s t, source p = some s ∧ target p = some t := by
+  induction p with
+  | identity => cases hn
+  | primitive a => exact ⟨a.source, a.target, rfl, rfl⟩
+  | composite g f ihg ihf =>
+    obtain ⟨hf, hg, nf, ng, _⟩ := hp
+    obtain ⟨s, _, hs, _⟩ := ihf hf nf
+    obtain ⟨_, t, _, ht⟩ := ihg hg ng
+    exact ⟨s, t, hs, ht⟩
+
+-- ALIGN: PRESHEAF-HOM-PRIMITIVE.
+def ofNatural (a : DataTransformationNatural (Primitive := Primitive) A B) :
+    DataTransformationHom Primitive A B := .primitive a
+
+-- ALIGN: PRESHEAF-HOM-IDENTITY.
+def identityHom (A : Object → Type t) : DataTransformationHom Primitive A A := .identity
+
+-- ALIGN: PRESHEAF-HOM-COMPOSE.
+def compose : DataTransformationHom Primitive B D → DataTransformationHom Primitive A B →
+    DataTransformationHom Primitive A D
+  | .identity, f => f
+  | g, .identity => g
+  | g, f => .composite g f
+
+-- ALIGN: PRESHEAF-HOM-ENDPOINT.
+/-- The Haskell endpoint packages the family index with the entire optional
+action. This permits a comparison across an identity's change of index. -/
+def endpoint (p : Option (DataTransformation Primitive A)) :
+    Σ F : Object → Type t, Option (DataTransformation Primitive F) :=
+  ⟨A, p⟩
+
+-- ALIGN: PRESHEAF-HOM-ENDPOINTS.
+theorem endpoints_compose (g : DataTransformationHom Primitive B D)
+    (f : DataTransformationHom Primitive A B) :
+    (compose g f).identityNode = (f.identityNode && g.identityNode) ∧
+    endpoint (source (compose g f)) =
+      (if f.identityNode then endpoint (source g) else endpoint (source f)) ∧
+    endpoint (target (compose g f)) =
+      (if g.identityNode then endpoint (target f) else endpoint (target g)) ∧
+    (f.identityNode = false → source (compose g f) = source f) ∧
+    (g.identityNode = false → target (compose g f) = target g) := by
+  cases g <;> cases f <;> simp [compose, source, target, AtlasHom.identityNode]
+
+/-- The identity transport compares complete paths, including their
+indices, even before the caller specializes back to one pair of families. -/
+def path (f : DataTransformationHom Primitive A B) :
+    Σ S T : Object → Type t, DataTransformationHom Primitive S T :=
+  ⟨A, B, f⟩
+
+-- ALIGN: PRESHEAF-HOM-ARROW-RETAINED.
+theorem path_compose (g : DataTransformationHom Primitive B D)
+    (f : DataTransformationHom Primitive A B) :
+    (g.identityNode = true → path (compose g f) = path f) ∧
+    (f.identityNode = true → path (compose g f) = path g) := by
+  cases g <;> cases f <;> simp [compose, AtlasHom.identityNode]
+
+-- ALIGN: PRESHEAF-HOM-IDENTITY-UNIQUE.
+theorem identities_agree (f g : DataTransformationHom Primitive A B)
+    (hf : f.identityNode = true) (hg : g.identityNode = true) : f = g := by
+  cases f <;> cases g <;> simp_all [AtlasHom.identityNode]
+
+-- ALIGN: PRESHEAF-HOM-LEFT-UNIT.
+theorem left_identity (f : DataTransformationHom Primitive A B) :
+    compose (identityHom B) f = f := by cases f <;> rfl
+
+-- ALIGN: PRESHEAF-HOM-RIGHT-UNIT.
+theorem right_identity (g : DataTransformationHom Primitive A B) :
+    compose g (identityHom A) = g := by cases g <;> rfl
+
+-- ALIGN: PRESHEAF-HOM-MIDDLE.
+theorem compatible_compose (g : DataTransformationHom Primitive B D)
+    (f : DataTransformationHom Primitive A B) :
+    Compatible (compose g f) ↔ Compatible f ∧ Compatible g ∧
+      (f.identityNode = true ∨ g.identityNode = true ∨ target f = source g) := by
+  cases g <;> cases f <;> simp [Compatible, compose, AtlasHom.identityNode]
+
+-- ALIGN: PRESHEAF-HOM-MAP.
+def component {A B : Object → Type t} {X : Object} :
+    DataTransformationHom Primitive A B → A X → B X
+  | .primitive a, x => a.component x
+  | .identity, x => x
+  | .composite g f, x => component g (component f x)
+
+-- ALIGN: PRESHEAF-HOM-PRIMITIVE-VALUE.
+theorem component_primitive (n : DataTransformationNatural (Primitive := Primitive) A B)
+    {X : Object} (x : A X) : component (ofNatural n) x = n.component x := rfl
+
+-- ALIGN: PRESHEAF-HOM-MAP-IDENTITY.
+theorem component_identity {X : Object} (x : A X) :
+    component (identityHom (Primitive := Primitive) A) x = x := rfl
+
+-- ALIGN: PRESHEAF-HOM-MAP-COMPOSE.
+theorem component_compose (g : DataTransformationHom Primitive B D)
+    (f : DataTransformationHom Primitive A B) {X : Object} (x : A X) :
+    component (compose g f) x = component g (component f x) := by
+  cases g <;> cases f <;> rfl
+
+-- ALIGN: PRESHEAF-HOM-MAP-ASSOC.
+theorem component_assoc (h : DataTransformationHom Primitive D E)
+    (g : DataTransformationHom Primitive B D) (f : DataTransformationHom Primitive A B)
+    {X : Object} (x : A X) :
+    component (compose h (compose g f)) x = component (compose (compose h g) f) x := by
+  simp only [component_compose]
+
+/-- Only compatible paths with stored endpoints can invoke this square.
+The identity has no endpoints and commutes with every action by reduction. -/
+-- ALIGN: PRESHEAF-HOM-NATURALITY.
+theorem naturality (p : DataTransformationHom Primitive A B) (hp : Compatible p)
+    {s : DataTransformation Primitive A} {t : DataTransformation Primitive B}
+    (hs : source p = some s) (ht : target p = some t) {X Y : Object}
+    (a : AtlasHom Primitive X Y) (x : A Y) :
+    component p (s.action a x) = t.action a (component p x) := by
+  induction p with
+  | identity => cases hs
+  | primitive n =>
+    cases Option.some.inj hs
+    cases Option.some.inj ht
+    exact n.naturality a x
+  | composite g f ihg ihf =>
+    obtain ⟨hf, hg, nf, _, join⟩ := hp
+    obtain ⟨_, m, _, hm⟩ := materialized f hf nf
+    rw [component, component, ihf hf hs hm, ihg hg (join.symm.trans hm) ht]
+
+/-- A symbolic identity can be used at any one action. A path with
+stored endpoints must refer to exactly the actions supplied by the caller. -/
+inductive Between : {A B : Object → Type t} → DataTransformationHom Primitive A B →
+    DataTransformation Primitive A → DataTransformation Primitive B → Prop
+  | unit {A : Object → Type t} (s : DataTransformation Primitive A) : Between (identityHom A) s s
+  | concrete {A B : Object → Type t} {p : DataTransformationHom Primitive A B}
+      {s : DataTransformation Primitive A} {t : DataTransformation Primitive B}
+      (hp : Compatible p) (hs : source p = some s) (ht : target p = some t) : Between p s t
+
+-- ALIGN: PRESHEAF-HOM-BETWEEN.
+theorem Between.compose {s : DataTransformation Primitive A}
+    {m : DataTransformation Primitive B} {t : DataTransformation Primitive D}
+    {g : DataTransformationHom Primitive B D} {f : DataTransformationHom Primitive A B}
+    (hg : Between g m t) (hf : Between f s m) : Between (compose g f) s t := by
+  cases hg with
+  | unit => rwa [left_identity]
+  | concrete cg sg tg =>
+    cases hf with
+    | unit => rw [right_identity]; exact .concrete cg sg tg
+    | concrete cf sf tf =>
+      have nf : f.identityNode = false := by cases f <;> simp_all [source, AtlasHom.identityNode]
+      have ng : g.identityNode = false := by cases g <;> simp_all [target, AtlasHom.identityNode]
+      obtain ⟨_, _, _, hs, ht⟩ := endpoints_compose g f
+      exact .concrete ((compatible_compose g f).mpr ⟨cf, cg, .inr (.inr (tf.trans sg.symm))⟩)
+        ((hs nf).trans sf) ((ht ng).trans tg)
+
+-- ALIGN: PRESHEAF-HOM-SQUARE.
+theorem Between.square {s : DataTransformation Primitive A}
+    {t : DataTransformation Primitive B} {p : DataTransformationHom Primitive A B}
+    (hp : Between p s t) {X Y : Object} (a : AtlasHom Primitive X Y) (x : A Y) :
+    component p (s.action a x) = t.action a (component p x) := by
+  cases hp with
+  | unit => rfl
+  | concrete c hs ht => exact naturality _ c hs ht a x
+
+section Semantics
+open Datra.Semantics Opposite
+
+/-- Interpret a symbolic Atlas operation by its actual semantic arrow.
+An arbitrary action on syntax need not factor through evaluation. -/
+abbrev Operation (X Y : Atl) := X ⟶ Y
+
+abbrev Values (S : DaTra.{t}) (X : Atl) := S.obj (op X)
+
+noncomputable def restrict (S : DaTra.{t}) : DataTransformation Operation (Values S) where
+  storedAction := ⟨fun a => S.map (AtlasHom.evaluate id (fun f => f) a).op⟩
+  identity := by
+    intro X x
+    exact congrFun (S.map_id (op X)) x
+  composition := by
+    intro X Y Z g f x
+    change S.map (AtlasHom.evaluate id (fun a => a) (AtlasHom.presheafCompose g f)).op x = _
+    rw [AtlasHom.evaluate_presheafCompose]
+    exact congrFun (S.map_comp _ _) x
+
+variable {S T U : DaTra.{t}}
+
+-- ALIGN: PRESHEAF-HOM-INTERPRET.
+/-- On presheaves whose actions come from the stated semantics, the
+actual executable components give a morphism in the preprint's DaTra. -/
+noncomputable def interpret (p : DataTransformationHom Operation (Values S) (Values T))
+    (hp : Between p (restrict S) (restrict T)) : S ⟶ T where
+  app X := component (X := X.unop) p
+  naturality _ _ a := funext (hp.square (.primitive a.unop))
+
+-- ALIGN: PRESHEAF-HOM-INTERPRET-IDENTITY.
+theorem interpret_identity (S : DaTra.{t}) :
+    interpret (S := S) (T := S) (identityHom _) (.unit _) = 𝟙 S := by
+  apply NatTrans.ext
+  rfl
+
+-- ALIGN: PRESHEAF-HOM-INTERPRET-COMPOSE.
+theorem interpret_compose (g : DataTransformationHom Operation (Values T) (Values U))
+    (f : DataTransformationHom Operation (Values S) (Values T))
+    (hg : Between g (restrict T) (restrict U)) (hf : Between f (restrict S) (restrict T)) :
+    interpret (compose g f) (hg.compose hf) = interpret f hf ≫ interpret g hg := by
+  apply NatTrans.ext
+  funext X x
+  exact component_compose g f (X := X.unop) x
+
+end Semantics
+
+-- ALIGN: YONEDA-HOM.
+def yonedaMap {R S : Object} (a : AtlasHom Primitive R S) :
+    DataTransformationHom Primitive (Yoneda Primitive R) (Yoneda Primitive S) :=
+  ofNatural (yonedaNatural a)
+
+-- ALIGN: YONEDA-HOM-COMPONENT.
+theorem yonedaMap_component {R S X : Object} (a : AtlasHom Primitive R S)
+    (entry : AtlasHom Primitive X R) :
+    component (yonedaMap a) ⟨entry⟩ = ⟨AtlasHom.presheafCompose a entry⟩ := rfl
+
+-- ALIGN: YONEDA-HOM-INTERPRET.
+theorem yonedaMap_interpret (object : Object → C)
+    (primitive : ∀ {X Y}, Primitive X Y → (object X ⟶ object Y))
+    {R S X : Object} (a : AtlasHom Primitive R S) (x : Yoneda Primitive R X) :
+    (component (yonedaMap a) x).evaluate object primitive =
+      x.evaluate object primitive ≫ AtlasHom.evaluate object primitive a :=
+  Yoneda.evaluate_mapYonedaNatural object primitive a x
+
+end DataTransformationHom
+
 end Datra.Executable

@@ -13,15 +13,19 @@ module AtlasMerge.Action
   , mergeActionIdentity, mergeActionComposition, mergeActionCoherence, mergeActionDisjoint ) where
 
 import Atlas
-  ( Atlas, atlasFolio, atlasForPredicate, AtlasDataAction, atlasPredicateDataAction, atlasMembership
+  ( Atlas, atlasFolio, atlasPageElements, atlasDescription
+  , AtlasPresentation, atlasPresentationForPredicate, atlasPresentationPagination
+  , atlasPresentationAction, withAtlasPresentation, AtlasDataAction, atlasPredicateDataAction, atlasMembership
   , atlasActionDomain, atlasActionMembership, atlasActionDataAt, atlasActionMap )
-import AtlasMerge.Data (AtlasMergeDatum (..), mergeDatumInsertion, mergeDatumDominion, mergeDatumMap, mergeDatumPreimage, retagMergeDatum)
+import AtlasMerge.Data
+  ( AtlasMergeDatum (..), atlasMergeDatumRank, mergeDatumLookup, mergeDatumInsertion
+  , mergeDatumDominion, mergeDatumMap, mergeDatumPreimage, retagMergeDatum )
 import AtlasMerge.Assembly (atlasMergeFolio, atlasMergeLength)
 import AtlasMerge.Page (AtlasMergePageCell, mergePageContains)
 import AtlasMerge.Resolution (mergeCellContains, mergeCellContainsDisjoint)
 import AtlasMerge.Transport (mergeOccurrenceTraceValid, mergeCellContainsPreserved)
 import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
-import Dominion (Dominion)
+import Dominion (Dominion, rank, unrank)
 import Folio (folioLength)
 import qualified Pagination as Pagination
 import PageElements
@@ -46,11 +50,14 @@ import PageElements.Structure
 -- ALIGN: MERGE-BOUQUET-DATA-EQUIVALENCE.
 -- ALIGN: MERGE-BOUQUET-DATA-RANK.
 -- ALIGN: MERGE-RAW-DOMINION.
+-- ALIGN: MERGE-RAW-DOMINION-FUNCTIONS.
 {-@ opaque-reflect mergeDominionAt @-}
 {-@ ple mergeDominionAt @-}
 {-@ mergeDominionAt :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
       -> occurrence:PageElement ms object
-      -> Dominion ({datum:AtlasMergeDatum object | mergeCellContains left right occurrence datum}) @-}
+      -> {result:Dominion ({datum:AtlasMergeDatum object | mergeCellContains left right occurrence datum}) |
+             rank result == atlasMergeDatumRank
+             && unrank result == mergeDatumLookup (mergeCellContains left right occurrence)} @-}
 mergeDominionAt
   :: Atlas leftAtlasScope leftScope leftData leftOrigin leftFinal
   -> Atlas rightAtlasScope rightScope rightData rightOrigin rightFinal
@@ -253,6 +260,30 @@ mergeActionDisjoint left right category first second firstArrow secondArrow _ fi
         (AtlasMergeRightDatum _, AtlasMergeLeftDatum _) -> ()
         (AtlasMergeRightDatum _, AtlasMergeRightDatum _) -> ()
 
+-- | The folio, predicate, data assignment and laws all use one pagination.
+-- ALIGN: MERGE-RAW-PRESENTATION.
+{-@ opaque-reflect atlasPresentationAction @-}
+{-@ opaque-reflect atlasPresentationPagination @-}
+{-@ mergePresentation :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> pages:{Pagination.Pagination ms () (MergeFinalCell left right) |
+           pageElementsFolio (Pagination.paginationPageElements pages) == atlasMergeFolio left right}
+      -> {result:AtlasPresentation ms AtlasMergeDatum () (MergeFinalCell left right) |
+           atlasPresentationPagination result == pages
+           && atlasPresentationAction result == mergeDataAction left right (Pagination.paginationPageElements pages)
+           && atlasActionMembership (atlasPresentationAction result) == atlasMembership (mergeCellContains left right)
+           && atlasActionDataAt (atlasPresentationAction result) == mergeDominionAt left right
+           && atlasActionMap (atlasPresentationAction result) == mergeDataMap left right} @-}
+mergePresentation :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> Pagination.Pagination ms () AtlasMergePageCell -> AtlasPresentation ms AtlasMergeDatum () AtlasMergePageCell
+mergePresentation left right pages =
+  let category = Pagination.paginationPageElements pages
+  in atlasPresentationForPredicate pages (mergeCellContains left right)
+       (mergeDataAction left right category)
+       (mergeActionIdentity left right category)
+       (mergeActionComposition left right category)
+       (mergeActionCoherence left right category)
+       (mergeActionDisjoint left right category)
+
 -- | Merge two atlases.  The result has a fresh singleton origin whose
 -- dominion is the disjoint union of the input extents; result page @n + 1@
 -- combines the full-spine page @n@ of each input componentwise.
@@ -265,13 +296,20 @@ mergeActionDisjoint left right category first second firstArrow secondArrow _ fi
 -- ALIGN: MERGE-ATLAS-DISJOINT.
 -- ALIGN: MERGE-ATLAS-CONSTRUCTION.
 -- ALIGN: MERGE-RAW-ATLAS-CONSTRUCTION.
+-- ALIGN: MERGE-ALLOCATED-ACTION.
 -- ALIGN: MERGE-RAW-ATLAS-INTERPRETATION.
 -- ALIGN: MERGE-FINITE-ELEMENTS-EQUIVALENCE.
 -- ALIGN: MERGE-BOUQUET-ATLAS-ISOMORPHISM.
+{-@ ple atlasMerge @-}
 {-@ atlasMerge :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
       -> (forall mergeAtlasScope mergeScope.
-           Atlas mergeAtlasScope mergeScope AtlasMergeDatum ()
-             (MergeFinalCell left right) -> result)
+           merged:{Atlas mergeAtlasScope mergeScope AtlasMergeDatum () (MergeFinalCell left right) |
+             atlasFolio merged == atlasMergeFolio left right
+             && atlasPresentationAction (atlasDescription merged) == mergeDataAction left right (atlasPageElements merged)
+             && atlasActionMembership (atlasPresentationAction (atlasDescription merged)) == atlasMembership (mergeCellContains left right)
+             && atlasActionDataAt (atlasPresentationAction (atlasDescription merged)) == mergeDominionAt left right
+             && atlasActionMap (atlasPresentationAction (atlasDescription merged)) == mergeDataMap left right}
+           -> result)
       -> result @-}
 atlasMerge
   :: forall leftAtlasScope leftScope leftData leftOrigin leftFinal
@@ -293,13 +331,5 @@ atlasMerge left right useMerge =
             pageElementsFolio (Pagination.paginationPageElements value) == atlasMergeFolio left right} -> result @-}
       build :: forall mergeScope. Pagination.Pagination mergeScope () AtlasMergePageCell -> result
       build mergePagination =
-        atlasForPredicate
-          mergePagination
-          (mergeCellContains left right)
-          (mergeDataAction left right (Pagination.paginationPageElements mergePagination))
-          (\occurrence datum -> mergeActionIdentity left right (Pagination.paginationPageElements mergePagination) occurrence datum)
-          (\second first alignment datum -> mergeActionComposition left right (Pagination.paginationPageElements mergePagination) second first alignment datum)
-          (\occurrence arrow conditions datum -> mergeActionCoherence left right (Pagination.paginationPageElements mergePagination) occurrence arrow conditions datum)
-          (\first second firstArrow secondArrow conditions firstDatum secondDatum -> mergeActionDisjoint left right (Pagination.paginationPageElements mergePagination) first second firstArrow secondArrow conditions firstDatum secondDatum)
-          useMerge
+        withAtlasPresentation (mergePresentation left right mergePagination) useMerge
   in Pagination.pagination pages build

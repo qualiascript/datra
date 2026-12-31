@@ -1,57 +1,8 @@
+import DatraMath.Singleton
 import Executable.Atlas.Map
 import Executable.Atlas.Presentation
 
 namespace Datra.Executable
-
-/-- The runtime certificate names an inhabitant and proves equality for every
-value of its carrier. A restricted region requires this carrier to be the
-accepted subtype, rather than merely the ambient Haskell datum type. -/
-structure SingletonDominion (Carrier : Type*) where
-  value : Carrier
-  unique : ∀ candidate, candidate = value
-
-namespace SingletonDominion
-
-theorem ext {Carrier : Type*} {left right : SingletonDominion Carrier}
-    (same : left.value = right.value) : left = right := by
-  cases left
-  cases right
-  cases same
-  rfl
-
--- ALIGN: SINGLETON-DOMINION-UNIQUENESS.
-theorem singletonDominionUnique {Carrier : Type*} (certificate : SingletonDominion Carrier)
-    (candidate : Carrier) : candidate = certificate.value := certificate.unique candidate
-
--- ALIGN: SINGLETON-DOMINION-CONSTRUCTION.
-def singletonDominion {Carrier : Type*} (selected : Carrier)
-    (unique : ∀ candidate, candidate = selected) : SingletonDominion Carrier :=
-  ⟨selected, unique⟩
-
-@[simp] theorem singletonDominion_value {Carrier : Type*} (selected : Carrier)
-    (unique : ∀ candidate, candidate = selected) :
-    (singletonDominion selected unique).value = selected := rfl
-
-theorem nonempty_subsingleton {Carrier : Type*} (certificate : SingletonDominion Carrier) :
-    Nonempty Carrier ∧ Subsingleton Carrier :=
-  ⟨⟨certificate.value⟩, ⟨fun left right =>
-    (certificate.unique left).trans (certificate.unique right).symm⟩⟩
-
-/-- Change the presentation of the certified carrier without choosing a new
-inhabitant or requiring a new uniqueness proof. -/
-def reindex {A B : Type*} (certificate : SingletonDominion A) (equiv : A ≃ B) :
-    SingletonDominion B :=
-  ⟨equiv certificate.value, fun candidate => by
-    simpa using congrArg equiv (certificate.unique (equiv.symm candidate))⟩
-
-@[simp] theorem reindex_value {A B : Type*} (certificate : SingletonDominion A) (equiv : A ≃ B) :
-    (certificate.reindex equiv).value = equiv certificate.value := rfl
-
-@[simp] theorem reindex_symm {A B : Type*} (certificate : SingletonDominion A) (equiv : A ≃ B) :
-    (certificate.reindex equiv).reindex equiv.symm = certificate :=
-  ext (equiv.symm_apply_apply certificate.value)
-
-end SingletonDominion
 
 def AtlasMap.regionValid {X : Atlas} (_value : AtlasMap X) (region : X.Element) : Bool :=
   decide (region.val.page = X.pages.depth - 1)
@@ -162,15 +113,31 @@ def package (owner : AtlasMap allocation.toAtlas)
     (singleton : allocation.RegionSingletons) : TotalAtlasMapData allocation :=
   ⟨owner, singleton⟩
 
+-- ALIGN: TOTAL-ATLAS-MAP-UNDERLYING.
+theorem package_owner (owner : AtlasMap allocation.toAtlas)
+    (singleton : allocation.RegionSingletons) :
+    (package owner singleton).owner = owner := rfl
+
 -- ALIGN: TOTAL-ATLAS-MAP-ELIMINATION.
 def withTotalAtlasMap {Result : Sort*} (value : TotalAtlasMapData allocation)
     (useMap : AtlasMap allocation.toAtlas → allocation.RegionSingletons → Result) : Result :=
   useMap value.owner value.singleton
 
+-- ALIGN: TOTAL-ATLAS-MAP-CONSTRUCTOR-ELIMINATION.
 theorem withTotalAtlasMap_package {Result : Sort*} (owner : AtlasMap allocation.toAtlas)
     (singleton : allocation.RegionSingletons)
     (useMap : AtlasMap allocation.toAtlas → allocation.RegionSingletons → Result) :
     withTotalAtlasMap (package owner singleton) useMap = useMap owner singleton := rfl
+
+/-- Selection at a raw final region retains the accepted datum before any
+conversion to the semantic carrier. -/
+-- ALIGN: TOTAL-ATLAS-MAP-SELECTED-DATUM.
+theorem withTotalAtlasMap_selected (owner : AtlasMap allocation.toAtlas)
+    (singleton : allocation.RegionSingletons) (region)
+    (final : allocation.finalRegionValid region = true) :
+    withTotalAtlasMap (package owner singleton) (fun _ stored => (stored region final).value) =
+      (singleton region final).value :=
+  withTotalAtlasMap_package owner singleton (fun _ stored => (stored region final).value)
 
 /-- Interpret the stored raw certificate through the accepted-carrier
 equivalence. The selected datum and the owning Atlas map are retained. -/

@@ -12,6 +12,20 @@ CORE = ROOT / "datra-haskell/src/DatraCore"
 MANIFEST = ROOT / "datra-lean/lean-correspondence.json"
 
 
+def record_identifier(identifier, seen, errors):
+    if identifier in seen:
+        errors.append(f"Duplicate theorem identifier: {identifier}")
+    seen.add(identifier)
+
+
+def source_markers(text, seen, errors):
+    """Count each side independently before discarding repeated markers."""
+    identifiers = re.findall(r"ALIGN: ([\w-]+)\.", text)
+    for identifier in identifiers:
+        record_identifier(identifier, seen, errors)
+    return set(identifiers)
+
+
 def trust_directives(source):
     """Include trusted methods nested inside refined class/instance blocks."""
     return [(match[1], match[2])
@@ -58,12 +72,43 @@ def lean_declarations(source):
     return names
 
 
+def declarations(text):
+    """Extract the same declaration inventory for auditing and verification."""
+    reflected = re.findall(r"\{-@\s*(?:reflect|inline)\s+([\w.]+)", text)
+    opaque_reflected = re.findall(r"\{-@\s*opaque-reflect\s+([\w.]+)", text)
+    types = re.findall(r"^(?:data|newtype|class)\s+(\w+)", text, re.M)
+    aliases = re.findall(r"^type\s+(?!role\b|family\b|instance\b)(\w+)", text, re.M)
+    measures = re.findall(r"\{-@\s*measure\s+([\w.]+)", text)
+    predicates = re.findall(r"\{-@\s*predicate\s+(\w+)", text)
+    refinement_aliases = re.findall(r"\{-@\s*type\s+(\w+)", text)
+    embeddings = re.findall(r"\{-@\s*embed\s+([^\n]*?)\s*@-\}", text)
+    variances = [" ".join(value.split()) for value in
+                 re.findall(r"\{-@\s*data\s+variance\s+(.+?)\s*@-\}", text, re.S)]
+    refinements = re.findall(r"\{-@\s*(?:assume\s+)?([a-z]\w*)\s*::", text)
+    refined_instances = [" ".join(value.split()) for value in
+                         re.findall(r"\{-@\s*instance\s+(.*?)\s+where\b", text, re.S)]
+    return {
+        "reflected": reflected,
+        "opaque_reflected": opaque_reflected,
+        "types": types,
+        "aliases": aliases,
+        "measures": measures,
+        "predicates": predicates,
+        "refinement_aliases": refinement_aliases,
+        "embeddings": embeddings,
+        "variances": variances,
+        "refined_instances": refined_instances,
+        "refinements": refinements,
+    }
+
+
 def check(require_complete=False):
+    errors = []
     manifest = json.loads(MANIFEST.read_text())
     sources = project_sources()
     lean = "\n".join(path.read_text() for path in sources)
     lean_names = lean_declarations(lean)
-    lean_markers = set(re.findall(r"ALIGN: ([\w-]+)\.", lean))
+    lean_markers = source_markers(lean, set(), errors)
     source_texts = {}
 
     def source_text(path):
@@ -71,7 +116,6 @@ def check(require_complete=False):
             source_texts[path] = path.read_text()
         return source_texts[path]
 
-    errors = []
     private_imports = []
     haskell_sources = (source for directory in ("src", "test", "app")
                        for source in (ROOT / "datra-haskell" / directory).rglob("*.hs"))
@@ -94,9 +138,9 @@ def check(require_complete=False):
     seen = set()
     for theorem in manifest["theorems"]:
         identifier = theorem["id"]
-        if identifier in seen:
-            errors.append(f"Duplicate theorem identifier: {identifier}")
-        seen.add(identifier)
+        record_identifier(identifier, seen, errors)
+        if not theorem.get("lean_namespace"):
+            errors.append(f"Missing Lean namespace for {identifier}")
         marker = f"ALIGN: {identifier}."
         source = ROOT / theorem["haskell_file"]
         text = source_text(source)
@@ -118,40 +162,21 @@ def check(require_complete=False):
         if unfinished:
             errors.append("Unfinished representation bridges: " + ", ".join(unfinished))
     expected_modules = {entry["haskell_file"]: entry for entry in manifest["modules"]}
+    haskell_markers = set()
     escapes = []
     for source in sorted(CORE.rglob("*.hs")):
         text = source_text(source)
-        unregistered = set(re.findall(r"ALIGN: ([\w-]+)\.", text)) - seen
+        unregistered = source_markers(text, haskell_markers, errors) - seen
         if unregistered:
             errors.append(f"{source.relative_to(ROOT)}: unregistered correspondences: "
                           + ", ".join(sorted(unregistered)))
-        reflected = re.findall(r"\{-@\s*(?:reflect|inline)\s+([\w.]+)", text)
-        opaque_reflected = re.findall(r"\{-@\s*opaque-reflect\s+([\w.]+)", text)
-        types = re.findall(r"^(?:data|newtype|class)\s+(\w+)", text, re.M)
-        aliases = re.findall(r"^type\s+(?!role\b|family\b|instance\b)(\w+)", text, re.M)
-        measures = re.findall(r"\{-@\s*measure\s+([\w.]+)", text)
-        predicates = re.findall(r"\{-@\s*predicate\s+(\w+)", text)
-        refinement_aliases = re.findall(r"\{-@\s*type\s+(\w+)", text)
-        embeddings = re.findall(r"\{-@\s*embed\s+([^\n]*?)\s*@-\}", text)
-        variances = [" ".join(value.split()) for value in
-                     re.findall(r"\{-@\s*data\s+variance\s+(.+?)\s*@-\}", text, re.S)]
+        actual = declarations(text)
         path = str(source.relative_to(ROOT))
-        refinements = re.findall(r"\{-@\s*(?:assume\s+)?([a-z]\w*)\s*::", text)
-        refined_instances = [" ".join(value.split()) for value in
-                             re.findall(r"\{-@\s*instance\s+(.*?)\s+where\b", text, re.S)]
         # Function-only modules can still have inventoried assembly obligations.
-        if path in expected_modules or reflected or opaque_reflected or types or aliases or measures or predicates or refinement_aliases or refinements or variances or refined_instances:
+        if path in expected_modules or any(actual.values()):
             expected = expected_modules.pop(path, None)
-            if (expected is None or expected["reflected"] != reflected
-                    or expected.get("opaque_reflected", []) != opaque_reflected
-                    or expected["types"] != types or expected["aliases"] != aliases
-                    or expected.get("measures", []) != measures
-                    or expected["predicates"] != predicates
-                    or expected["refinement_aliases"] != refinement_aliases
-                    or expected["embeddings"] != embeddings
-                    or expected.get("variances", []) != variances
-                    or expected.get("refined_instances", []) != refined_instances
-                    or expected["refinements"] != refinements):
+            if expected is None or any(expected.get(name, []) != entries
+                                       for name, entries in actual.items()):
                 errors.append(f"Correspondence inventory drift: {path}")
         for directive, declaration in trust_directives(text):
             escapes.append({"file": path, "directive": directive, "declaration": declaration})

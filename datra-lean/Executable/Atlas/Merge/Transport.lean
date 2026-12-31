@@ -188,6 +188,7 @@ theorem arrow_nativeTransport {Scope : Type u} {owner : Scope} (X Y : Atlas)
   rw [← sourceTrace, ← targetTrace]
   exact arrow.transported
 
+-- ALIGN: MERGE-RESOLVED-AT.
 def resolvedAt {Scope : Type u} {owner : Scope} (X Y : Atlas) (occurrence : PageElement owner) :
     SourceCell X Y → Prop
   | .origin => occurrence.page = 0
@@ -212,6 +213,7 @@ theorem resolvePageCell_resolvedAt {Scope : Type u} {owner : Scope} (X Y : Atlas
       rw [resolvePageCell_right]
       exact ⟨pageEq, positionEq⟩
 
+-- ALIGN: MERGE-RESOLVER-LOCATION.
 theorem resolveCellAt_resolvedAt {Scope : Type u} {owner : Scope} (X Y : Atlas)
     (occurrence : PageElement owner) (selected : SourceCell X Y)
     (found : resolveCellAt X Y occurrence.page occurrence.position = some selected) :
@@ -231,6 +233,7 @@ theorem resolveCellAt_resolvedAt {Scope : Type u} {owner : Scope} (X Y : Atlas)
           exact resolvePageCell_resolvedAt X Y occurrence page index.object pageEq.symm
             (index.position_eq.trans ((pageChain X Y page).chainIndex_requested _ index indexFound))
 
+-- ALIGN: MERGE-RESOLVER-OWNING-LOOKUP.
 theorem resolveCellAt_valid (X Y : Atlas) (occurrence : (pagination X Y).Element) :
     resolveCellAt X Y occurrence.val.page occurrence.val.position =
       some (resolveOccurrence X Y occurrence.occurrence) := by
@@ -327,6 +330,18 @@ def resolvedContains {Scope : Type u} {owner : Scope} {cell : PageElementCell}
   match resolveCellAt X Y occurrence.page occurrence.position with
   | none => false
   | some selected => contains selected datum
+
+/-- A raw request need not be a genuine occurrence. A hit identifies the
+selected cell and a value whose tagged origin rank is exactly the request. -/
+-- ALIGN: MERGE-CELL-MEMBERSHIP.
+theorem resolvedContains_iff {Scope : Type u} {owner : Scope} {cell : PageElementCell}
+    (X Y : Atlas) (occurrence : PageElement owner) (datum : Datum cell) :
+    resolvedContains X Y occurrence datum = true ↔
+      ∃ selected : SourceCell X Y,
+        resolveCellAt X Y occurrence.page occurrence.position = some selected ∧
+        ∃ value : sourceDomain selected, rootEncode cell (rootMap selected value) = datum := by
+  cases found : resolveCellAt X Y occurrence.page occurrence.position <;>
+    simp [resolvedContains, found, contains_iff_root_image]
 
 @[simp] theorem resolvedContains_retag {Scope : Type u} {owner : Scope} {a b : PageElementCell}
     (X Y : Atlas) (occurrence : PageElement owner) (datum : Datum a) :

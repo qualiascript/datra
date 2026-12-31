@@ -1,0 +1,243 @@
+\section{Presheaves on atlases}\label{sec:reports}
+
+A datum on \(X\) restricts along a morphism \(u:S\to X\) to a
+datum on \(S\). For example, a choice of polling station for each
+candidate restricts to one for each member of a delegation.
+
+For instance let \(L\) be a set of stations. On stable transversals
+take \(F(X)=\Set(\coal X,L)\). The report of a delegate \(s\) is
+\(F(u)(p)(s)=p(\coal u(s))\). If \(h:L\to L'\) gives the street
+address of each station, we can look up the addresses of the whole
+country first, or look up just those of the delegation.
+\[
+\begin{tikzcd}[column sep=huge,row sep=large]
+ \Set(\coal X,L) \arrow[r,"h\circ{-}"] \arrow[d,"F(u)"'] &
+ \Set(\coal X,L') \arrow[d]\\
+ \Set(\coal S,L) \arrow[r,"h\circ{-}"'] & \Set(\coal S,L')
+\end{tikzcd}
+\]
+The use of stable transversals here is deliberate. It is on these
+arrows that we defined \(\coal{-}\).
+
+\begin{definition}
+A \textbf{presheaf} on \(\C\) is a functor \(F:\C^{\op}\to\Set\).
+Thus \(u:S\to X\) gives restriction \(u^*=F(u):F(X)\to F(S)\),
+with \(1^*=1\) and \((uv)^*=v^*u^*\). Write
+\(\widehat{\C}=\Set^{\C^{\op}}\) for the category of presheaves
+and natural transformations. A \textbf{DaTra Set} is
+an object of \(\mathsf{DaTra}=\widehat{\Atl}\). A data transformation
+is a natural transformation. Taking only transversal or only stable
+transversal arrows in the base gives \(\mathsf{DaTrav}\) and
+\(\mathsf{StaDaTrav}=\widehat{\Trav}\), respectively.
+\end{definition}
+
+For any of these bases the presheaf \textbf{represented} by \(X\)
+is \(yX(S)=\Hom(S,X)\), with restriction by precomposition.
+A report on \(X\) with values in \(F\) determines a transformation
+\(yX\to F\) by restriction along every arrow into \(X\). Evaluate at
+the identity of \(X\) to undo this construction. This is the Yoneda
+lemma. In particular, asking how all sources can select from \(X\)
+recovers \(X\) up to isomorphism.
+
+In \(\mathsf{DaTra}\) a \textbf{navigation} is a monomorphism
+\(yX\hookrightarrow F\). The same report on \(X\) now has to
+distinguish any two arrows into \(X\) with common source. A navigation
+is an \textbf{expedition} if \(X\) is an Atlas Map. We call \(F\)
+a \textbf{Data Transformation Map} if every navigation is an
+expedition. This gives a way of asking about coverage even when we
+have not been given one atlas representing \(F\).
+\newpage
+\section{The geometric inclusion induced by coalization}\label{sec:geometric}
+
+The presheaf of polling stations factors through coalization.
+Which sections of a presheaf \(F\) can be distinguished by a
+transformation to \emph{some} presheaf of this form? There is a
+single restriction which answers this question for all of them.
+
+Put \(i=\Inc\) and \(r=\coal{-}\). We have seen that \(i\dashv r\)
+and \(ri\cong\mathrm{id}\). Precomposition gives
+\[
+ i^*:\widehat{\Trav}\ \rightleftarrows\ \widehat{\DomIns}:r^*,
+ \qquad i^*\dashv r^* .
+\]
+Indeed, a transformation \(b:i^*F\to Q\) gives at \(X\) the composite
+\[
+ F(X)\xrightarrow{F(\varepsilon_X)} F(i\coal X)
+                          \xrightarrow{b_{\coal X}} Q(\coal X),
+\]
+where \(\varepsilon_X:i\coal X\to X\) inserts the covered register
+at the root. Conversely restrict a transformation \(F\to r^*Q\)
+to the one-page atlases. Naturality at \(\varepsilon_X\) shows
+that these operations are inverse.
+
+Each presheaf category is a topos. A geometric morphism is an
+adjunction whose left adjoint (inverse image) preserves finite limits.
+It is an inclusion when its right adjoint is fully faithful.
+Thus we have a \textbf{geometric inclusion} of the topos of
+presheaves on domanial insertions into the topos of stable data
+transversals. Indeed the inverse image \(i^*\) preserves finite
+limits pointwise and the counit \(i^*r^*\to\mathrm{id}\) is invertible.
+
+\begin{lemma}[Observation]
+For \(x,y\in F(X)\) the following conditions are equivalent.
+\begin{enumerate}
+\item Every transformation \(a:F\to r^*Q\) gives \(a_X(x)=a_X(y)\).
+\item \(F(\varepsilon_X)x=F(\varepsilon_X)y\).
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+For the first implication use the unit \(F\to r^*i^*F\) itself.
+For the second apply \(b_{\coal X}\) to both sides.
+\end{proof}
+
+For example, take as reports functions from cells to colours, with
+restriction along the cell map. Two colourings that agree at the root
+pass this test even if they disagree at East. If instead we write
+the colour of East into each candidate's record, a national office
+can read that field. Which distinctions survive depends on the
+report as well as the atlas.
+\newpage
+\section{Atlas merges and disjoint sums}\label{sec:mergefirst}
+
+If two countries have both registered a candidate numbered \(7\), how
+many candidates numbered \(7\) are there in their joint register?
+We can retain both by recording the country of issue. The operation
+we need on extents is the disjoint sum.
+
+\begin{definition}
+The \textbf{atlas merge} \(\Merge(X,Y)\) has a new root with extent
+\(E_X\sqcup E_Y\). On page \(n+1\) place page \(n\) of \(X\) before
+page \(n\) of \(Y\), using their full spines and tagging the two
+sides. Store \(1+\max(\ell_X,\ell_Y)\) pages. Use the original
+insertions on each side and the coproduct injections at the new root.
+\end{definition}
+
+Here is what the construction does to the two selections made in
+East. Write \(\HorSum\) for placing the two selections side by side.
+The orange arrow collects their component insertions.
+\begin{center}\input{paper/fig-sum}\end{center}
+
+\begin{lemma}
+\(\coal{\Merge(X,Y)}\cong\coal X\sqcup\coal Y\).
+\end{lemma}
+\begin{proof}
+Follow a regional entry to the root. Its tag tells us which side it
+came from and its origin there is covered. Conversely any witness of
+coverage on either side is still a witness on the repeated last page.
+\end{proof}
+
+We can therefore count the nine candidates from the three registers
+in either grouping. In the stored atlas, however, the question
+“Which cell on page \(1\) contains Brine?” has different answers in
+\code{((A; B); C)} and \code{(A; (B; C))}. Let us retain the recipe
+for building the atlas so that we can follow Brine between the two.
+\newpage
+\section{Confederations}\label{sec:conf}
+
+A \textbf{confederation} \(\mathcal A\) has a finite family of atlases
+\(A_i\) indexed by tags \(i\in T(\mathcal A)\) and a presentation by
+a finite tree. A tree is empty, an \textbf{atom} (one leaf labelled
+by an atlas), or a binary merge of trees. Its leaves correspond
+bijectively to the tags and carry the indicated component atlases.
+Evaluation gives \(U(\mathcal A)\), using \(\Merge\) at a binary node,
+the label at an atom and \(\Inc\varnothing\) at the empty tree.
+The latter has no tags. An atom labelled by \(\Inc\varnothing\) has one.
+
+Thus \code{(A; (B; C))} merges the atoms for \(B,C\)
+first, then merges their result with \(A\).
+
+An arrow \(f:\mathcal A\to\mathcal B\) consists of
+\[
+     T(f)=r:T(\mathcal A)\to T(\mathcal B),\qquad
+     u_i:A_i\longrightarrow B_{r(i)}\quad\text{in }\Trav.
+\]
+Compose the tag functions and follow each component to its destination.
+This gives the category \(\Conf\). Two source tags may perfectly well
+have the same destination. Thus we have only specified \(U\) on
+objects. In particular the two copies of \(7\) could both be sent
+to one copy, a prescription which would fail to insert their merged
+extent.
+
+\subsection*{The horizontal sum}
+Write \(H(\mathcal A,\mathcal B)=\mathcal A\HorSum\mathcal B\)
+for the merge of the two presentations with the disjoint sum of
+their tags. On arrows use the given maps on each summand. This
+gives the bifunctor \(\mathsf{AtlHorSum}\), with the empty tree as
+unit. Swapping summands, reassociating nested tags,
+and deleting an empty summand give the braider, associator and
+unitors. Each uses identity transversals on the component atlases.
+To check coherence follow any tag around either side of a coherence
+diagram. It ends in the same summand with the same component map.
+Thus the horizontal sum is symmetric monoidal.
+
+\subsection*{Federations}
+What if the components themselves have to be distinguishable?
+For a \textbf{federation}, each pair must differ on some page of
+their spines, either in order type or at corresponding cells admitting
+no simultaneous pair of insertions from the one-element dominion.
+The latter condition says that at least one of the two registers is
+empty. Even the disjoint registers \(\{7\}\) and \(\{8\}\) both
+admit a point. The one-page countries bearing those numbers alone
+would fail the test.
+
+Restrict \(y\mathcal A\) to atoms to obtain \(D\in\widehat{\Trav}\).
+For the inclusion \(j:\Trav\to\Atl\), the left Kan extension
+\(j_!D\) along \(j^{\op}\) is characterized by
+\(\Hom(j_!D,F)\cong\Hom(D,j^*F)\) naturally in \(F\), where \(j^*\)
+restricts to stable arrows. A federation is an \textbf{Atlas Map
+Federation} when \(j_!D\) is a Data Transformation Map.
+\newpage
+\section{Day convolution}\label{sec:day}
+
+Given data on \(A\) and \(B\), an arrow \(X\to A\HorSum B\)
+allows the two to be read jointly on \(X\). A restriction of the first
+datum may equally well be made by composing the arrow on the first
+summand. This is the identification in the following construction.
+
+Write \(j:B\to N\) for the inclusion of the Brine register in the
+national register, using one-page atlases as atoms. Let \(p\) give
+polling stations nationally and \(q\) bus routes in Copper. To obtain
+stations for Brine and routes for Copper we can use either row.
+\[
+\begin{array}{c|cc}
+\text{Survey arrow}&\text{Election office}&\text{Transport office}\\\hline
+B\HorSum C\xrightarrow{j\HorSum 1}N\HorSum C&p&q\\[3pt]
+B\HorSum C\xrightarrow{1}B\HorSum C& j^*p&q
+\end{array}
+\]
+The rows are related by \(j\). Mere coincidence of the reported
+stations and routes would give no such identification.
+
+\begin{definition}
+\textbf{Stable confederal data} are presheaves on \(\Conf\). Their
+horizontal sum is the Day convolution
+\[
+ (F\HorSum G)(X)=
+ \int^{A,B}\Hom_{\Conf}(X,H(A,B))\times F(A)\times G(B).
+\]
+\end{definition}
+
+To read the coend, take triples \((u,p,q)\) as in the table and
+impose the equivalence relation generated by
+\[
+ ((j\HorSum 1)u,p,q)\sim(u,F(j)p,q)
+\]
+and the analogous move on the right. Precompose \(u\) to restrict a
+survey. Put \((F\boxtimes G)(A,B)=F(A)\times G(B)\), with restrictions
+in the two factors. The quotient above is the pointwise left Kan
+extension of this external product along \(H^{\op}\).
+
+\begin{lemma}
+\(yA\HorSum yB\cong y(A\HorSum B)\).
+\end{lemma}
+\begin{proof}
+Send \((u,f,g)\) to \((f\HorSum g)u\). Conversely use the two
+identities as the reports. Moving both lookups across the table
+shows that the composites are identities.
+\end{proof}
+
+With unit the representable of the empty confederation this gives
+the symmetric monoidal category \(\mathsf{StaConfDaMon}\).
+We next compute a representable on a family of particularly simple
+sources, namely sums of points.
+\newpage

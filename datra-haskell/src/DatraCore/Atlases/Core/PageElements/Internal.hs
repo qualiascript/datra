@@ -21,6 +21,10 @@ module PageElements.Internal
   , pageElementDomainTraceLimit
   , pageElementDomainOrigin
   , pageElementDomainNormalizeValid
+  , pageElementDomainCellAt
+  , pageElementDomainCellNormalize
+  , pageElementIndexCell
+  , somePageElementCell
   , PageElementIndex
   , PageElement
   , SomePageElement (..)
@@ -202,6 +206,45 @@ pageElementDomainNormalizeValid :: PageElementDomain scope -> PageElement scope 
 pageElementDomainNormalizeValid (PageElementDomain category) occurrence =
   pageElementTraceValidNormalize category occurrence
 
+-- | The selected chain and its actual value. Padding repeats the last
+-- chain, so the cell depends on the prefix but never on the padding count.
+-- At the singleton prefix, use its unique representative. 'pageElement'
+-- proves the selected value gives exactly this cell before erasing its type.
+{-@ reflect prefixValueCell @-}
+prefixValueCell :: Folio origin current -> current -> PageElementCell
+prefixValueCell pages@(OriginFolio _ _ _) _ = PageElementCell (originChain pages) (originValue pages)
+prefixValueCell pages@(SnocPage _) value = PageElementCell (lastChain pages) value
+
+{-@ reflect prefixCellLookup @-}
+prefixCellLookup :: Folio origin current -> Ordinal -> Maybe PageElementCell
+prefixCellLookup prefix position =
+  case chainIndex (lastChain prefix) position of
+    Nothing -> Nothing
+    Just index -> Just (prefixValueCell prefix (chainObjectAt index))
+
+{-@ reflect folioCellLookup @-}
+folioCellLookup :: Folio origin final -> Natural -> Ordinal -> Maybe PageElementCell
+folioCellLookup pages@(OriginFolio _ _ _) _ position = prefixCellLookup pages position
+folioCellLookup pages@(SnocPage (FolioStep _ previous _)) page position
+  | page >= folioLength previous = prefixCellLookup pages position
+  | otherwise = folioCellLookup previous page position
+
+{-@ reflect pageElementDomainCellAt @-}
+pageElementDomainCellAt :: PageElementDomain scope -> Natural -> Ordinal -> Maybe PageElementCell
+pageElementDomainCellAt (PageElementDomain category) page position =
+  folioCellLookup (pageElementsFolio category) page position
+
+-- ALIGN: PE-LOOKUP-NORMALIZED-CELL.
+{-@ pageElementDomainCellNormalize :: domain:PageElementDomain scope -> page:Natural -> position:Ordinal
+      -> {pageElementDomainCellAt domain (Trace.clampPage page (pageElementDomainFinalPage domain)) position
+           == pageElementDomainCellAt domain page position} @-}
+pageElementDomainCellNormalize :: PageElementDomain scope -> Natural -> Ordinal -> ()
+pageElementDomainCellNormalize (PageElementDomain (PageElements pages@(OriginFolio _ _ _))) _ _ =
+  folioLength pages `seq` ()
+pageElementDomainCellNormalize (PageElementDomain (PageElements pages@(SnocPage (FolioStep _ _ _)))) page _
+  | page < folioLength pages = ()
+  | otherwise = ()
+
 -- | Evidence that an ordinal indexes an object of one page on this folio's
 -- infinite spine.  The nominal scope prevents evidence from one folio from
 -- being used to construct an element of another.
@@ -273,6 +316,7 @@ pageElementsFolio (PageElements pages) = pages
            && (folioLength (pageElementsFolio category) == 1 => pageElementIndexLength index == 1)
            && pageElementIndexPage index == page
            && pageElementIndexPosition index == position
+           && pageElementDomainCellAt (pageElementDomain category) page position == Just (pageElementIndexCell index)
            && folioTraceLookup (pageElementsFolio category) page position == Just (pageElementIndexTrace index)}) |
            pageElementIndexTraceResult result == folioTraceLookup (pageElementsFolio category) page position} @-}
 pageElementIndex
@@ -317,7 +361,9 @@ prefixTraceLookupObject prefix position =
 -- | Native prefix lookup reconstructs the trace of every actual final-page value.
 {-@ prefixTraceLookupPosition :: prefix:Folio origin current -> padding:Natural -> value:current
       -> {prefixTraceLookup prefix padding (chainPosition (lastChain prefix) value)
-           == Just (pageElementTraceAt prefix padding value)} @-}
+           == Just (pageElementTraceAt prefix padding value)
+           && prefixCellLookup prefix (chainPosition (lastChain prefix) value)
+             == Just (prefixValueCell prefix value)} @-}
 prefixTraceLookupPosition :: forall origin current. Folio origin current -> Natural -> current -> ()
 prefixTraceLookupPosition prefix _ value =
   let pageChain = lastChain prefix
@@ -416,6 +462,7 @@ folioTraceLookupNormalize pages@(SnocPage (FolioStep _ previous _)) page positio
       prefixTraceLookupTrim pages (page - folioLength previous) position limit
 
 -- ALIGN: PE-LOOKUP-OWNING-TRACE.
+-- ALIGN: PE-LOOKUP-OWNING-CELL.
 -- ALIGN: PE-LOOKUP-STORED-PREFIX.
 -- ALIGN: PE-NATIVE-LOOKUP-POSITION.
 {-@ indexInFolio :: pages:Folio origin final -> page:Natural -> position:Ordinal
@@ -424,6 +471,7 @@ folioTraceLookupNormalize pages@(SnocPage (FolioStep _ previous _)) page positio
            && (folioLength pages == 1 => pageElementIndexLength index == 1)
            && pageElementIndexPage index == page
            && pageElementIndexPosition index == position
+           && folioCellLookup pages page position == Just (pageElementIndexCell index)
            && folioTraceLookup pages page position == Just (pageElementIndexTrace index)}) |
            pageElementIndexTraceResult result == folioTraceLookup pages page position} @-}
 indexInFolio :: Folio origin final -> Natural -> Ordinal -> Maybe (PageElementIndex scope)
@@ -509,6 +557,7 @@ somePageElementTraceValid category (SomePageElement occurrence) =
            && pageElementIndexLength index == folioLength prefix
            && pageElementIndexPage index == page
            && pageElementIndexPosition index == position
+           && prefixCellLookup prefix position == Just (pageElementIndexCell index)
            && prefixTraceLookup prefix padding position == Just (pageElementIndexTrace index)}) |
            pageElementIndexTraceResult result == prefixTraceLookup prefix padding position} @-}
 lookupPrefixIndex
@@ -531,7 +580,7 @@ lookupPrefixIndex page position prefix padding makeTrace =
            && Trace.traceStartsWith (chainPosition (lastChain prefix) value) positions
            && positions == genuinePageElementTrace prefix value}
       -> {index:PageElementIndexData origin current |
-           indexedPage index == page && indexedPrefix index == prefix
+           indexedPage index == page && indexedPrefix index == prefix && indexedValue index == value
            && indexedPosition index == chainPosition (lastChain prefix) value
            && indexedTrace index == pageElementTraceAt prefix padding value} @-}
 indexWithTrace
@@ -565,6 +614,15 @@ pageElementIndexPosition (PageElementIndex index) =
 {-@ reflect pageElementIndexTrace @-}
 pageElementIndexTrace :: PageElementIndex scope -> [Ordinal]
 pageElementIndexTrace (PageElementIndex index) = indexedTrace index
+
+{-@ reflect pageElementIndexCell @-}
+pageElementIndexCell :: PageElementIndex scope -> PageElementCell
+pageElementIndexCell (PageElementIndex index) =
+  prefixValueCell (indexedPrefix index) (indexedValue index)
+
+{-@ reflect somePageElementCell @-}
+somePageElementCell :: SomePageElement scope -> PageElementCell
+somePageElementCell (SomePageElement source) = pageElementCell source
 
 -- | Observe success and failure without exposing either hidden carrier type.
 {-@ reflect pageElementIndexTraceResult @-}
@@ -608,6 +666,7 @@ singletonPrefixPosition pages value =
            && somePageElementTransported element (pageElementIndexOrigin index)
            && Trace.somePageElementPage element == pageElementIndexPage index
            && Trace.somePageElementPosition element == pageElementIndexPosition index
+           && somePageElementCell element == pageElementIndexCell index
            && len (Trace.somePageElementTrace element) == pageElementIndexPage index + 1
            && Trace.traceStartsWith (pageElementIndexPosition index) (Trace.somePageElementTrace element)
            && Trace.somePageElementTrace element == pageElementIndexTrace index} @-}
@@ -633,6 +692,8 @@ pageElement (PageElementIndex (PageElementIndexData page prefix _ _ value positi
 {-@ reflect originPageElement @-}
 {-@ originPageElement :: category:PageElements scope origin final
       -> {origin:SomePageElement scope | somePageElementTraceValid category origin
+           && pageElementDomainCellAt (pageElementDomain category) (Trace.somePageElementPage origin)
+                (Trace.somePageElementPosition origin) == Just (somePageElementCell origin)
            && Trace.somePageElementPosition origin ==
                 chainPosition (originChain (pageElementsFolio category)) (originValue (pageElementsFolio category))} @-}
 originPageElement
@@ -644,7 +705,9 @@ originPageElement (PageElements pages) =
 -- ALIGN: PE-NATIVE-ORIGIN-LOOKUP.
 {-@ folioOriginTraceLookup :: pages:Folio origin final
       -> {folioTraceLookup pages 0 (chainPosition (originChain pages) (originValue pages))
-           == Just (folioOriginTrace pages)} @-}
+           == Just (folioOriginTrace pages)
+           && folioCellLookup pages 0 (chainPosition (originChain pages) (originValue pages))
+             == Just (PageElementCell (originChain pages) (originValue pages))} @-}
 folioOriginTraceLookup :: forall origin final. Folio origin final -> ()
 folioOriginTraceLookup pages@(OriginFolio _ pageChain witness) =
   chainSingletonPosition pageChain (selectedOrigin witness) (singletonOriginUnique witness)

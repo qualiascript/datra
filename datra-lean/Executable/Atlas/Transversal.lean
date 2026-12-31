@@ -646,13 +646,7 @@ def transversalImageCovered {X Y : Atlas} (ordered : OrderedTransposal X Y)
     (covered : X.CertifiedCoveredElement) (witness : Y.CoverageWitness) : Bool :=
   transversalImageWitnessCovers Y (transversalImage ordered covered) witness
 
-private theorem normalizeImage_fromSemanticData (X : Atlas) (source : X.SemanticDataElement) :
-    normalizeTransversalImage X (fromSemanticData X source) = fromSemanticData X source := by
-  apply Sigma.ext
-  · exact FolioData.ValidElement.normalize_fromFinite X.pages source.1
-  · rfl
-
-private theorem mapData_finite {X Y : Atlas} (f : Morphism X Y) (source : X.DataElement) :
+theorem mapData_finite {X Y : Atlas} (f : Morphism X Y) (source : X.DataElement) :
     f.mapData source = fromSemanticData Y
       (mapSemanticData f.finiteSemantics (toSemanticData X source)) := by
   rw [Morphism.mapData_interpretation, fromSemanticData_toSemanticData]

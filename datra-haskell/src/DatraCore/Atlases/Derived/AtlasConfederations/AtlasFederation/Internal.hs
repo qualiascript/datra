@@ -75,7 +75,7 @@ atlasFederationComponent =
 
 atlasFederationPresentation
   :: AtlasFederation confederationScope index
-  -> AtlasMergePresentation
+  -> AtlasMergePresentation index
 atlasFederationPresentation =
   atlasConfederationPresentation . atlasFederationConfederation
 

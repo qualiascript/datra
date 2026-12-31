@@ -21,6 +21,9 @@ module AtlasTransposal.Element.Ownership
   , ownedTransposalElementSingleton
   , ownedTransposalPreimageRaw
   , ownedTransposalElementValidAt
+  , indexedOwnedTransposal
+  , indexedOwnedTransposalAt
+  , ownedTransposalLookup
   ) where
 
 import Data.Kind (Type)
@@ -29,12 +32,29 @@ import Atlas (Atlas, atlasPageElements, normalizeAtlasElement, atlasCoherenceIde
 import Atlas.Ownership (atlasOwnedElement, normalizeAtlasOwnedElement)
 import Atlas.Witness (AtlasOwner, atlasOwner, atlasWitnessData)
 import Atlas.Witness.Projection (projectAtlasWitnessOwner)
-import AtlasTransposal.Element (transposalElementSource, transposalElementValid, transposalOwnersAgree)
+import AtlasTransposal.Element
+  (transposalElementSource, transposalElementValid, transposalElementAt, transposalOwnersAgree, transposalElementsEqual)
 import AtlasTransposal.Element.Internal (TransposalElementData (..))
-import PageElements (PageElementDomain, pageElementDomain, pageElementDomainFinalPage, pageElementDomainOrigin)
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+import PageElements (PageElementDomain, PageElementIndex, pageElementDomain, pageElementDomainFinalPage, pageElementDomainOrigin)
 import PageElements.Ownership
-  (OwnedPageElement, ownedPageElementDomain, ownedPageElement, ownedPageElementSingleton)
-import PageElements.Structure (SomePageElement (..))
+  (OwnedPageElement, ownedPageElementDomain, ownedPageElement, ownedPageElementSingleton,
+   withIndexedPageElement, ownedPageElementLookup)
+import PageElements.Structure (PageElement (..), SomePageElement (..))
+
+#ifdef DATRA_LIQUID
+import Atlas (normalizeSomeAtlasElement)
+import PageElements
+  (pageElementIndex, pageElement, traceLookupPresent, folioTraceLookup, pageElementsFolio, pageElementTraceValid)
+import PageElements.Ownership (pageElementLookupResult)
+import PageElements.Structure (somePageElementPage, somePageElementPosition)
+#endif
+
+{-@ embed Natural as int @-}
+{-@ opaque-reflect pageElementIndex @-}
+{-@ opaque-reflect pageElement @-}
+{-@ opaque-reflect transposalElementAt @-}
 
 type OwnedAtlasTransposalElement object = OwnedTransposalElement
   (AtlasObjectAtlasScope object) (AtlasObjectPaginationScope object) (AtlasObjectCellData object)
@@ -132,3 +152,73 @@ ownedTransposalElementValidAt owner (OwnedTransposalElement stored source) =
   projectAtlasWitnessOwner ownerPageElementDomain (atlasWitnessData stored) owner `seq`
   atlasOwnedElement stored source `seq`
     transposalOwnersAgree stored owner (AtlasTransposalElement (ownedPageElement source))
+
+-- | Introduce an owning transposal element from the actual index, then
+-- normalize it. The erased result still names that particular occurrence.
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-OWNING.
+{-@ opaque-reflect indexedOwnedTransposal @-}
+{-@ indexedOwnedTransposal :: owner:Atlas a s d o f -> page:Natural -> position:Ordinal
+      -> {result:Maybe ({element:OwnedTransposalElement a s d |
+              ownedTransposalElementOwner element == atlasOwner owner
+              && transposalElementValid owner (ownedTransposalElementRaw element)
+              && Just (transposalElementSource (ownedTransposalElementRaw element)) ==
+                   normalizedLookup owner (pageElementLookupResult
+                     (pageElementIndex (atlasPageElements owner) page position))}) |
+            traceLookupPresent result == traceLookupPresent
+              (folioTraceLookup (pageElementsFolio (atlasPageElements owner)) page position)} @-}
+indexedOwnedTransposal :: Atlas a s d o f -> Natural -> Ordinal -> Maybe (OwnedTransposalElement a s d)
+indexedOwnedTransposal owner page position =
+  withIndexedPageElement (atlasPageElements owner) page position (indexedElementAt owner page position)
+
+-- Discharge the equality before the index and its object token leave scope.
+{-@ indexedElementAt :: owner:Atlas a s d o f -> page:Natural -> position:Ordinal
+      -> index:{PageElementIndex s | pageElementIndex (atlasPageElements owner) page position == Just index}
+      -> source:{OwnedPageElement s x |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && SomePageElement (ownedPageElement source) == pageElement index}
+      -> {element:OwnedTransposalElement a s d |
+           ownedTransposalElementOwner element == atlasOwner owner
+           && transposalElementValid owner (ownedTransposalElementRaw element)
+           && Just (transposalElementSource (ownedTransposalElementRaw element)) ==
+                normalizedLookup owner (pageElementLookupResult
+                  (pageElementIndex (atlasPageElements owner) page position))} @-}
+indexedElementAt :: Atlas a s d o f -> Natural -> Ordinal -> PageElementIndex s -> OwnedPageElement s x
+  -> OwnedTransposalElement a s d
+indexedElementAt owner _ _ _ source = ownedTransposalElementAt owner source
+
+#ifdef DATRA_LIQUID
+{-@ reflect normalizedLookup @-}
+normalizedLookup :: Atlas a s d o f -> Maybe (SomePageElement s) -> Maybe (SomePageElement s)
+normalizedLookup _ Nothing = Nothing
+normalizedLookup owner (Just occurrence) = Just (normalizeSomeAtlasElement owner occurrence)
+#endif
+
+-- | A successful native lookup determines the complete normalized result.
+-- ALIGN: ATLAS-TRANSPOSAL-INDEXED-RAW.
+{-@ indexedOwnedTransposalAt :: owner:Atlas a s d o f
+      -> source:{PageElement s x | pageElementTraceValid (atlasPageElements owner) source
+           && pageElementLookupResult (pageElementIndex (atlasPageElements owner)
+                (pageElementPage source) (pageElementPosition source)) == Just (SomePageElement source)}
+      -> {ownedTransposalPreimageRaw (indexedOwnedTransposal owner
+           (pageElementPage source) (pageElementPosition source)) == Just (transposalElementAt owner source)} @-}
+indexedOwnedTransposalAt :: Atlas a s d o f -> PageElement s x -> ()
+indexedOwnedTransposalAt owner source =
+  case indexedOwnedTransposal owner (pageElementPage source) (pageElementPosition source) of
+    Nothing -> ()
+    Just result -> transposalElementsEqual (ownedTransposalElementRaw result) (transposalElementAt owner source)
+
+-- ALIGN: ATLAS-TRANSPOSAL-OWNING-LOOKUP.
+{-@ ownedTransposalLookup :: owner:Atlas a s d o f
+      -> source:{OwnedTransposalElement a s d | ownedTransposalElementOwner source == atlasOwner owner}
+      -> {ownedTransposalPreimageRaw (indexedOwnedTransposal owner
+           (somePageElementPage (transposalElementSource (ownedTransposalElementRaw source)))
+           (somePageElementPosition (transposalElementSource (ownedTransposalElementRaw source))))
+           == Just (ownedTransposalElementRaw source)} @-}
+ownedTransposalLookup :: Atlas a s d o f -> OwnedTransposalElement a s d -> ()
+ownedTransposalLookup owner source@(OwnedTransposalElement _ occurrence) =
+  let raw = ownedTransposalElementRaw source
+      value = ownedPageElement occurrence
+  in ownedTransposalElementValidAt owner source `seq`
+    ownedPageElementLookup (atlasPageElements owner) occurrence `seq`
+      indexedOwnedTransposalAt owner value `seq`
+        transposalElementsEqual raw (transposalElementAt owner value)

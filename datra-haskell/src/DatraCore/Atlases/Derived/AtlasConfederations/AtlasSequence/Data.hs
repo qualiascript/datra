@@ -27,7 +27,7 @@ module AtlasSequence.Data
   ) where
 
 import Numeric.Natural (Natural)
-import Dominion (Dominion, dominion)
+import Dominion (Dominion, dominion, rank, unrank)
 import DomanialInsertion.Core (DomanialInsertion (..))
 
 {-@ embed Natural as int @-}
@@ -110,9 +110,13 @@ sequenceDatumLookupSound count contains combinedRank _
   | otherwise = ()
 
 -- ALIGN: SEQUENCE-ACCEPTED-DOMINION.
+{-@ opaque-reflect rank @-}
+{-@ opaque-reflect unrank @-}
 {-@ sequenceDatumDominion :: count:{v:Natural | v > 0}
       -> contains:(AtlasSequenceDatum object -> Bool)
-      -> Dominion (SequenceDatumIn object {count} {contains}) @-}
+      -> {result:Dominion (SequenceDatumIn object {count} {contains}) |
+            rank result == sequenceDatumRank count && unrank result == sequenceDatumLookup count contains} @-}
+-- ALIGN: SEQUENCE-DATUM-DOMINION-FUNCTIONS.
 sequenceDatumDominion
   :: Natural -> (AtlasSequenceDatum object -> Bool) -> Dominion (AtlasSequenceDatum object)
 sequenceDatumDominion count contains =
@@ -177,8 +181,11 @@ sequenceDatumMap _ _ preserves datum = preserves datum `seq` retagSequenceDatum 
       -> targetContains:(AtlasSequenceDatum target -> Bool)
       -> preserves:(datum:SequenceCellDatum source {sourceContains}
            -> { targetContains (retagSequenceDatum datum) })
-      -> DomanialInsertion (SequenceCellDatum source {sourceContains})
-           (SequenceCellDatum target {targetContains}) @-}
+      -> {mapping:DomanialInsertion (SequenceCellDatum source {sourceContains})
+           (SequenceCellDatum target {targetContains}) |
+           applyInsertion mapping == sequenceDatumMap sourceContains targetContains preserves
+           && preimage mapping == sequenceDatumPreimage sourceContains} @-}
+-- ALIGN: SEQUENCE-DATUM-INSERTION-FUNCTIONS.
 sequenceDatumInsertion
   :: (AtlasSequenceDatum source -> Bool)
   -> (AtlasSequenceDatum target -> Bool) -> (AtlasSequenceDatum source -> ())

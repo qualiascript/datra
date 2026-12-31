@@ -70,7 +70,7 @@ import PageElements.Structure (SomePageElement (..))
 import OrderedAtlasTransposal.Action
   ( orderedMorphismAction, orderedMorphismActionFor, orderedAtlasTransposalFromAction )
 import StableAtlasTransversal.Core
-  ( StableAtlasTransversal, stableAtlasTransversal
+  ( StableAtlasTransversal, stableAtlasTransversal, ForwardIdentity (..)
   , stableAtlasTransversalTransversal
   , stableCoalitionSourceOwner, stableCoalitionTargetOwner
   , stableCoalitionRawInverse, coalitionRawPreimageFunction )
@@ -144,6 +144,7 @@ coalitionToDominionAction sourceOwner targetAtlas target insertion backward left
 
 -- | Assemble the native inverse hom map under its actual target Atlas. The
 -- canonical coalition domain, component inverse and returned image law are explicit.
+-- ALIGN: DOMINC-NATIVE-CONSTRUCTION-EVIDENCE.
 {-@ opaque-reflect coalitionToDominionConstruction @-}
 {-@ coalitionToDominionConstruction
       :: sourceDominion:DominionAtlas owner a
@@ -172,6 +173,8 @@ coalitionToDominionAction sourceOwner targetAtlas target insertion backward left
            (AtlasObject atlasScope scope cellData) |
            StableCoalitionOwned (dominionAtlas sourceDominion) targetAtlas result
            && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
+           && stablePrimitiveForward result == Just (ForwardIdentity
+                (mapCoalitionElement (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)))
            && stableCoalitionTargetOwner result == Just (atlasOwner targetAtlas)
            && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
            && coalitionRawPreimageFunction (stableCoalitionRawInverse result)
@@ -309,6 +312,8 @@ coalitionToDominionConstruction sourceDominion targetAtlas targetOwned insertion
            (AtlasObject atlasScope scope cellData) |
            StableCoalitionOwned (dominionAtlas sourceDominion) targetAtlas result
            && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
+           && stablePrimitiveForward result == Just (ForwardIdentity
+                (mapCoalitionElement (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)))
            && stableCoalitionTargetOwner result == Just (atlasOwner targetAtlas)
            && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
            && DominionComponentsOwned sourceDominion (stableAtlasTransversalTransversal result)

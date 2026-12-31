@@ -1,4 +1,4 @@
-.PHONY: verify-formal verify-alignment verify-fixtures verify-proof-guards verify-proof-guards-plan prepare-liquid-toolchain preprint-full
+.PHONY: verify-formal verify-alignment verify-fixtures verify-proof-guards verify-proof-guards-plan prepare-liquid-toolchain preprint-full topology
 
 ifneq ($(wildcard .elan/bin/lake),)
 LAKE ?= $(CURDIR)/.elan/bin/lake
@@ -34,7 +34,19 @@ prepare-liquid-toolchain:
 	$(LIQUID_CABAL) build lib:datra-haskell -fliquid -j1 --offline --only-configure
 
 verify-proof-guards verify-proof-guards-plan:
-	CABAL_PROJECT="$(LIQUID_PROJECT)" python3 scripts/check_proof_guards.py $(if $(LIQUID_BUILD_DIR),--build-dir "$(LIQUID_BUILD_DIR)") $(if $(GUARD_FILTER),--filter '$(GUARD_FILTER)') $(if $(GUARD_INTERFACES),--interface-dir '$(GUARD_INTERFACES)') $(if $(GUARD_BATCH_SIZE),--batch-size '$(GUARD_BATCH_SIZE)') $(if $(filter verify-proof-guards-plan,$@),--dry-run)
+	CABAL_PROJECT="$(LIQUID_PROJECT)" python3 scripts/check_proof_guards.py $(if $(LIQUID_BUILD_DIR),--build-dir "$(LIQUID_BUILD_DIR)") $(if $(GUARD_FILTER),--filter '$(GUARD_FILTER)') $(if $(GUARD_INTERFACES),--interface-dir '$(GUARD_INTERFACES)') $(if $(GUARD_BATCH_SIZE),--batch-size '$(GUARD_BATCH_SIZE)') $(if $(filter 1,$(GUARD_FRESH)),--fresh) $(if $(filter verify-proof-guards-plan,$@),--dry-run)
 
 preprint-full:
 	$(MAKE) -C datra-docs preprint_full
+
+topology:
+	$(MAKE) -C datra-docs topology
+
+.PHONY: paper
+paper:
+	$(MAKE) -C datra-docs paper
+
+.PHONY: paper-lean
+paper-lean:
+	python3 scripts/paper_lean.py
+	$(LAKE) env lean datra-docs/DatraPaper.lean

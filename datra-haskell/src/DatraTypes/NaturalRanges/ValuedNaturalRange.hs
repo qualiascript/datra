@@ -23,14 +23,11 @@ module ValuedNaturalRange
 
 import AtlasConfederation
   ( AtlasConfederationComponent
-  , AtlasMergePresentation (AtlasMergeAtom)
-  , atlasConfederation
   , atlasConfederationComponentWitness
   )
+import RangeFederation (RangeFederation, rangeFederation)
 import AtlasFederation
-  ( AtlasFederation
-  , AtlasFederationSeparation (SeparatedCorrespondingPageElements)
-  , atlasFederation
+  ( AtlasFederationSeparation (SeparatedCorrespondingPageElements)
   )
 import DatraOrdinal (finiteOrdinal)
 import Dominion (Dominion, dominion)
@@ -76,7 +73,7 @@ newtype ValuedNatural scope = ValuedNatural
 data ValuedNaturalRange rangeScope federationScope = ValuedNaturalRange
   { valuedNaturalRangeEllipsisRange :: EllipsisRange rangeScope
   , valuedNaturalRangeFederation
-      :: AtlasFederation federationScope (ValuedNatural rangeScope)
+      :: RangeFederation federationScope (ValuedNatural rangeScope)
   , valuedNaturalRangeInterval :: NaturalInterval
   }
 
@@ -183,20 +180,18 @@ valuedNaturalRangeIsSubfederationOf source target =
 valuedNaturalRangeFederationFor
   :: NaturalRange rangeScope naturalFederationScope
   -> (forall federationScope.
-       AtlasFederation federationScope (ValuedNatural rangeScope)
+       RangeFederation federationScope (ValuedNatural rangeScope)
        -> result)
   -> result
 valuedNaturalRangeFederationFor outerRange useFederation =
   withRangeAtlasWitness
     (NaturalRange.naturalRangeEllipsisRange outerRange) $ \rangeWitness ->
-      atlasConfederation
+      rangeFederation
         (valuedNaturalDominion
           (NaturalRange.naturalRangeStart outerRange)
           (NaturalRange.naturalRangeTarget outerRange))
         valuedNaturalComponent
-        (AtlasMergeAtom rangeWitness) $ \confederation ->
-          useFederation
-            (atlasFederation confederation valuesSeparated)
+        rangeWitness valuesSeparated useFederation
 
 valuedNaturalComponent
   :: ValuedNatural scope

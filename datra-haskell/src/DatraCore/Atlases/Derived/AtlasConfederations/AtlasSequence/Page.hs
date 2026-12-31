@@ -15,6 +15,7 @@ module AtlasSequence.Page
   , atlasSequencePageChain
   , sequencePageTransition
   , previousSequenceCell
+  , previousCellTrace
   , nextSequenceCell
   ) where
 
@@ -33,7 +34,7 @@ import Consolidation.Sum (sumConsolidations, sumApply, sumPreimage)
 import DatraOrdinal (Ordinal, finiteOrdinal, addOrdinals)
 import DatraOrdinal.Laws (ordinalNotBelowZero)
 import Numeric.Natural (Natural)
-import PageElements.TraceChain (traceHead)
+import PageElements.TraceChain (previousTrace, traceHead)
 
 {-@ opaque-reflect chainOrderType @-}
 
@@ -269,6 +270,20 @@ previousSequenceCell (member : rest) page =
   consMap (memberPageContains member page) (sequencePageContains rest page)
     (memberPageContains member (page - 1)) (sequencePageContains rest (page - 1))
     (memberPreviousTrace member (page - 1)) (previousSequenceCell rest page)
+
+-- The consolidation is built by a nested sum. Its predecessor drops one
+-- trace position without changing which summand supplies the cell.
+-- ALIGN: SEQUENCE-PREVIOUS-TRACE.
+{-@ ple previousCellTrace @-}
+{-@ previousCellTrace :: members:[AtlasSequenceMember] -> page:{Natural | page > 0}
+      -> i:Natural -> positions:{[Ordinal] | sequencePageContains members page (AtlasSequencePageCell i positions)}
+      -> {previousSequenceCell members page (AtlasSequencePageCell i positions)
+           == AtlasSequencePageCell i (previousTrace positions)} / [len members] @-}
+previousCellTrace :: [AtlasSequenceMember] -> Natural -> Natural -> [Ordinal] -> ()
+previousCellTrace [] _ _ _ = ()
+previousCellTrace (member : rest) page i positions
+  | i == 0 = memberPreviousTrace member (page - 1) positions `seq` ()
+  | otherwise = previousCellTrace rest page (i - 1) positions
 
 -- ALIGN: SEQUENCE-CELL-NEXT.
 {-@ reflect nextSequenceCell @-}

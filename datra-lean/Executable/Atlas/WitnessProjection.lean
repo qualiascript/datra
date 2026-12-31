@@ -35,4 +35,20 @@ theorem projectAtlasWitnessWithIndexAt {Result : Sort*} (witness : AtlasWitness)
     cases equality
     rfl
 
+/-- Two witnesses of the same endpoint equality transport exactly the same
+data. An equality must already be supplied to open the nominal index. -/
+theorem objectEqualitiesAgree {Index : Sort*} {object carrier : Index}
+    (stored requested : object = carrier) : stored = requested :=
+  Subsingleton.elim _ _
+
+/-- The erased index argument in the projection can carry the stored proof
+to a callback that transports its result along the actual endpoint equality. -/
+theorem projectAtlasWitnessWithEqualityAt {Index Result : Sort*} {object carrier : Index}
+    (witness : AtlasWitness) (stored requested : object = carrier)
+    (project : object = carrier → (owner : Atlas) → atlasOwner owner = atlasWitnessOwner witness → Result)
+    (owner : Atlas) (same : atlasOwner owner = atlasWitnessOwner witness) :
+    projectAtlasWitnessWithIndex witness (fun _ => project stored) = project requested owner same := by
+  rw [projectAtlasWitnessWithIndexAt witness _ () owner same,
+    objectEqualitiesAgree stored requested]
+
 end Datra.Executable

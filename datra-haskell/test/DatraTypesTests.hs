@@ -33,9 +33,8 @@ import AtlasConfederation
   )
 import AtlasFederation
   ( AtlasFederationSeparation (SeparatedCorrespondingPageElements)
-  , atlasFederationIndexDominion
-  , atlasFederationSeparation
   )
+import RangeFederation (rangeFederationIndexDominion, rangeFederationSeparation)
 import AtlasCoveredPageElement
   ( atlasCoveredPageElement
   , withAtlasCoveredPageElement
@@ -202,6 +201,7 @@ testTree =
             testNumericalSemanticsAgreement
         , testCase "typing abstractions" testTypingAbstractions
         , testCase "argument schemas" testArgumentSchemas
+        , testCase "argumentative matching under restriction" testMatchingRestriction
         , testCase "dependent type constructors" testDependentTypes
         ]
     , testGroup "properties"
@@ -950,6 +950,55 @@ testArgumentSchemas = do
          , ("label", Types.interpretedSemantics text)
          ])
 
+-- Restrict a successful call by deleting b and its input. Keep the
+-- declaration order of a and c and compare the actual completed bindings.
+testMatchingRestriction :: IO ()
+testMatchingRestriction = do
+  int <- expectRight "Int" Types.integerTypeValue
+  text <- expectRight "string" (Strings.stringValue "x")
+  let str = Types.coalizeValue (Types.listTypeValue Strings.charTypeValue)
+      lang name = maybe (error "empty test name") Strings.nonEmptyLangLiteral
+        (Strings.nonEmptyFromText name)
+      makeSlot mode name typ def = do
+        binding <- expectRight name (Types.makeNamedSlotBinding
+          (Types.makeBinderName (lang name)) mode)
+        pure (Types.argumentSlotSchema (Types.NamedSlot binding) typ def)
+      slot = makeSlot Types.OptionalSlotName
+      zero = Types.naturalValue 0
+      two = Types.naturalValue 2
+      check label slots inputs expected = do
+        (_, result) <- expectRight label (Types.overloadArgumentSchemaComplete
+          (Types.unorderedArgumentSchema slots) (Types.makeFlatAtlasMap inputs))
+        assert label (map Types.interpretedSemantics (Types.matchedSlotValues result)
+          == map Types.interpretedSemantics expected)
+  x <- makeSlot Types.RequiredSlotName "x" int Nothing
+  y <- makeSlot Types.RequiredSlotName "y" int Nothing
+  let three = Types.naturalValue 3
+      x2 = Types.identifierTypeValue (lang "x") two
+      y3 = Types.identifierTypeValue (lang "y") three
+  check "written named arguments" [x,y] [x2,y3] [two,three]
+  check "reversed named arguments" [x,y] [y3,x2] [two,three]
+  a <- slot "a" int (Just zero)
+  b <- slot "b" str Nothing
+  c <- slot "c" int (Just zero)
+  check "the string passes a" [a,b,c] [text,two] [zero,text,two]
+  check "deleting b exposes a" [a,c] [two] [two,zero]
+  let named = Types.identifierTypeValue (lang "c") two
+  check "reserve c before scanning" [a,b,c] [text,named] [zero,text,two]
+  check "the reservation survives" [a,c] [named] [zero,two]
+  check "equal payload hides the move" [a,b,c] [text,zero] [zero,text,zero]
+  check "equal completed values" [a,c] [zero] [zero,zero]
+  check "written order beats another valid permutation" [a,c] [two,zero] [two,zero]
+  check "a unique permutation rescues a failed scan" [a,b] [text,two] [two,text]
+  check "omitting a gives its default" [a] [] [zero]
+  check "explicitly supplying that default" [a] [zero] [zero]
+  assert "no written route and two different reorderings are ambiguous"
+    (case Types.overloadArgumentSchemaComplete
+      (Types.unorderedArgumentSchema [a,c,b])
+      (Types.makeFlatAtlasMap [text,two,zero]) of
+      Left (Types.OverloadError Types.OverloadAmbiguousWithoutWrittenOrder) -> True
+      _ -> False)
+
 expectRight :: Show error => String -> Either error value -> IO value
 expectRight label result =
   case result of
@@ -1006,7 +1055,7 @@ testNaturalRange = do
       DatraNatural.ellipsisNatural 2 $ \two ->
         naturalRange zero two $ \valueRange -> do
           let federation = naturalRangeFederation valueRange
-              indices = atlasFederationIndexDominion federation
+              indices = rangeFederationIndexDominion federation
               descriptions =
                 fmap naturalSubrangeDescription
                   <$> traverse (unrank indices) [0 .. 6]
@@ -1033,7 +1082,7 @@ testNaturalRange = do
           assert "equal-sized distinct subranges have a separation witness"
             (case (first, lastSingleton) of
               (Just left, Just right) ->
-                atlasFederationSeparation federation left right
+                rangeFederationSeparation federation left right
                   == Just
                     (SeparatedCorrespondingPageElements
                       1 (finiteOrdinal 0))
@@ -1088,7 +1137,7 @@ testNaturalRange = do
   case DatraNatural.ellipsisNatural 2 $ \two ->
       naturalRange two upwards $ \valueRange ->
         let federation = naturalRangeFederation valueRange
-            indices = atlasFederationIndexDominion federation
+            indices = rangeFederationIndexDominion federation
         in ( SuperRange.superEllipsisRangeTarget
               (naturalRangeEllipsisRange valueRange)
               == SuperRange.PlusSign
@@ -1113,7 +1162,7 @@ testValuedNaturalRange = do
       DatraNatural.ellipsisNaturalTotal 5 $ \five ->
         valuedNaturalRange two five $ \valueRange ->
           let federation = valuedNaturalRangeFederation valueRange
-              indices = atlasFederationIndexDominion federation
+              indices = rangeFederationIndexDominion federation
               values =
                 fmap valuedNaturalValue
                   <$> traverse (unrank indices) [0 .. 3]
@@ -1126,7 +1175,7 @@ testValuedNaturalRange = do
               && not (valuedNaturalRangeContains valueRange 6)
               && case (first, second) of
                   (Just left, Just right) ->
-                    atlasFederationSeparation federation left right
+                    rangeFederationSeparation federation left right
                       == Just
                         (SeparatedCorrespondingPageElements
                           1 (finiteOrdinal 0))
@@ -1142,7 +1191,7 @@ testValuedNaturalRange = do
       DatraNatural.ellipsisNaturalTotal 2 $ \two ->
         valuedNaturalRange five two $ \valueRange ->
           let indices =
-                atlasFederationIndexDominion
+                rangeFederationIndexDominion
                   (valuedNaturalRangeFederation valueRange)
           in fmap valuedNaturalValue
               <$> traverse (unrank indices) [0 .. 3] of
@@ -1154,7 +1203,7 @@ testValuedNaturalRange = do
 
   case NaturalType.naturalType $ \valueRange ->
       let indices =
-            atlasFederationIndexDominion
+            rangeFederationIndexDominion
               (valuedNaturalRangeFederation valueRange)
       in fmap valuedNaturalValue
           <$> traverse (unrank indices) [0 .. 4] of
@@ -1206,7 +1255,7 @@ testIntegerRanges = do
     Nothing -> fail "test setup failed: downward IntegerRange"
   IntegerType.integerType $ \integerValues ->
     let indices =
-          atlasFederationIndexDominion
+          rangeFederationIndexDominion
             (ValuedIntegerRange.valuedIntegerRangeFederation integerValues)
         values =
           fmap ValuedIntegerRange.valuedIntegerValue

@@ -16,6 +16,7 @@ import Atlas (Atlas, AtlasObject, atlasOwner, atlasPageElements)
 import Atlas.Witness
   ( AtlasObjectEquality (..), AtlasWitnessData, atlasWitnessOwner
   , atlasWitnessElementValid, atlasWitnessOwnerAgrees, withAtlasWitnessData )
+import Coalition.Action (mapCoalitionElement)
 import Coalition.Element.Data
   ( CoalitionData, coalitionElementSource, coalitionElementAt )
 import Coalition.Element.Witness
@@ -38,13 +39,14 @@ import PageElements.Structure (SomePageElement (..))
 import PageElements.Ownership
   ( OwnedPageElement, ownedPageElement, ownedPageElementDomain, withOriginPageElement )
 import StableAtlasTransversal.Core
-  ( StableAtlasTransversal, stableCoalitionSourceOwner, stableCoalitionTargetOwner
+  ( StableAtlasTransversal, ForwardIdentity (..), stableCoalitionSourceOwner, stableCoalitionTargetOwner
   , coalitionRawPreimageFunction, stableAtlasTransversalTransversal, stableCoalitionRawInverse )
 import StableAtlasTransversal.Index
   ( stableCoalitionWitnessInverse, restoreStableTarget )
 
 -- | Inverse half of the adjunction. Both existential eliminations retain the
 -- owning witness, original insertion and component inverse equation.
+-- ALIGN: DOMINC-INDEXED-CONSTRUCTION-EVIDENCE.
 {-@ opaque-reflect coaToDomIncConstruction @-}
 {-@ coaToDomIncConstruction
       :: sourceDominion:DominionAtlas owner a
@@ -68,6 +70,8 @@ import StableAtlasTransversal.Index
                         && packet == originalComponentInverse sourceDominion backward packet}>
                    ({result:StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td) |
            stableCoalitionOwnersCompatible result
+           && stablePrimitiveForward result == Just (ForwardIdentity
+                (mapCoalitionElement (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)))
            && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
            && stableCoalitionTargetOwner result == Just (atlasWitnessOwner targetOwner)
            && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
@@ -104,6 +108,8 @@ coaToDomIncConstruction sourceDominion targetOwner insertion backward leftInvers
                         && packet == originalComponentInverse sourceDominion backward packet}>
                    ({result:StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td) |
                stableCoalitionOwnersCompatible result
+               && stablePrimitiveForward result == Just (ForwardIdentity
+                    (mapCoalitionElement (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)))
                && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
                && stableCoalitionTargetOwner result == Just (atlasWitnessOwner targetOwner)
                && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
@@ -135,6 +141,8 @@ coaToDomIncConstruction sourceDominion targetOwner insertion backward leftInvers
                         && packet == originalComponentInverse sourceDominion backward packet}>
                    ({result:StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ta ts td) |
                    stableCoalitionOwnersCompatible result
+                   && stablePrimitiveForward result == Just (ForwardIdentity
+                        (mapCoalitionElement (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)))
                    && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
                    && stableCoalitionTargetOwner result == Just (atlasWitnessOwner targetOwner)
                    && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
@@ -180,6 +188,8 @@ coaToDomIncConstruction sourceDominion targetOwner insertion backward leftInvers
                 (coalitionWitnessDatum targetOwner occurrence (applyInsertion insertion value)) == Just value})
       -> {result:StableAtlasTransversal (DominionAtlasObject owner a) target |
            stableCoalitionOwnersCompatible result
+           && stablePrimitiveForward result == Just (ForwardIdentity
+                (mapCoalitionElement (dominionAtlas sourceDominion) (dominionNativeTransversal targetOwner result)))
            && stableCoalitionSourceOwner result == Just (atlasOwner (dominionAtlas sourceDominion))
            && stableCoalitionTargetOwner result == Just (atlasWitnessOwner targetOwner)
            && CoveredTransversalOwned (dominionAtlas sourceDominion) (stableAtlasTransversalTransversal result)
@@ -200,6 +210,7 @@ coaToDomInc sourceDominion targetOwner insertion backward leftInverse =
   in dominionNativeTransversalRestored targetOwner arrow `seq` restoreStableTarget targetOwner arrow
 
 -- | The actual public arrow maps every Dominion value to the original full coalition.
+-- ALIGN: DOMINC-INDEXED-CONSTRUCTION-IMAGE.
 {-@ coaToDomIncImage
       :: sourceDominion:DominionAtlas owner a
       -> targetOwner:AtlasWitnessData target ta ts td

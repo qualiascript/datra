@@ -9,7 +9,6 @@
 -- | Resolve merge cells while retaining their component's origin evidence.
 module AtlasMerge.Resolution
   ( withMergeNativeCell
-  , mergeSourceCell
   , resolveMergeCell
   , mergeResolvedAt
   , mergePositionResolvable
@@ -52,42 +51,8 @@ withMergeNativeCell left _ page (AtlasMergeLeftCell positions) useLeft _ =
 withMergeNativeCell _ right page (AtlasMergeRightCell positions) _ useRight =
   Extent.withAtlasCellTrace right page positions useRight
 
--- ALIGN: MERGE-PAGE-RESOLUTION.
--- ALIGN: MERGE-PADDED-PAGE-RESOLUTION.
--- ALIGN: MERGE-COMPONENT-DECODER.
--- ALIGN: MERGE-SOURCE-RESOLUTION.
--- ALIGN: MERGE-SOURCE-RESOLUTION-EQUIV.
--- ALIGN: MERGE-NORMALIZED-RESOLUTION.
-{-@ mergeSourceCell
-      :: left:Atlas la ls ld lo lf
-      -> right:Atlas ra rs rd ro rf
-      -> merged:PageElement ms object
-      -> result
-      -> (forall source. cell:{PageElement ls source | Extent.cellHasOrigin left cell && Extent.cellTraceValid left cell
-             && pageElementPage cell + 1 == pageElementPage merged
-             && mergePagePosition (folioPageOrderType (atlasFolio left) (pageElementPage cell))
-                  (AtlasMergeLeftCell (pageElementTrace cell)) == pageElementPosition merged} -> result)
-      -> (forall source. cell:{PageElement rs source | Extent.cellHasOrigin right cell && Extent.cellTraceValid right cell
-             && pageElementPage cell + 1 == pageElementPage merged
-             && mergePagePosition (folioPageOrderType (atlasFolio left) (pageElementPage cell))
-                  (AtlasMergeRightCell (pageElementTrace cell)) == pageElementPosition merged} -> result)
-      -> Maybe result @-}
-mergeSourceCell
-  :: Atlas la ls ld lo lf
-  -> Atlas ra rs rd ro rf
-  -> PageElement ms object
-  -> result
-  -> (forall source. PageElement ls source -> result)
-  -> (forall source. PageElement rs source -> result)
-  -> Maybe result
-mergeSourceCell left right occurrence atOrigin useLeft useRight =
-  case resolveMergeCell left right occurrence of
-    Nothing -> Nothing
-    Just MergeOrigin -> Just atOrigin
-    Just (MergeLeftSource (SomePageElement source)) -> Just (useLeft source)
-    Just (MergeRightSource (SomePageElement source)) -> Just (useRight source)
-
 -- | The resolved cell has the same page and encoded position as the request.
+-- ALIGN: MERGE-RESOLVED-AT.
 {-@ reflect mergeResolvedAt @-}
 mergeResolvedAt :: Atlas la ls ld lo lf -> PageElement ms object -> AtlasMergeSource ls rs -> Bool
 mergeResolvedAt _ occurrence MergeOrigin = pageElementPage occurrence == 0
@@ -110,6 +75,14 @@ mergePositionResolvable left right occurrence
   | otherwise = traceLookupPresent
       (chainIndex (atlasMergePageChain left right (pageElementPage occurrence - 1)) (pageElementPosition occurrence))
 
+-- ALIGN: MERGE-PAGE-RESOLUTION.
+-- ALIGN: MERGE-PADDED-PAGE-RESOLUTION.
+-- ALIGN: MERGE-COMPONENT-DECODER.
+-- ALIGN: MERGE-SOURCE-RESOLUTION.
+-- ALIGN: MERGE-SOURCE-RESOLUTION-EQUIV.
+-- ALIGN: MERGE-NORMALIZED-RESOLUTION.
+-- ALIGN: MERGE-RESOLVER-LOCATION.
+-- ALIGN: MERGE-RESOLVER-OWNING-LOOKUP.
 -- ALIGN: MERGE-RESOLVED-LOOKUP-VALUE.
 -- ALIGN: MERGE-RESOLVER-NATIVE-SUCCESS.
 {-@ opaque-reflect resolveMergeCell @-}

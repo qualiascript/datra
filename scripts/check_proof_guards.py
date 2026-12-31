@@ -8,8 +8,14 @@ Run after `make -C datra-haskell verify-liquid`, or select guards with --filter
 and supply --interface-dir after checking their modules with check_liquid_modules.py.
 Use --batch-size to share compiler startup across independent public rejection
 cases. Every case must still produce its own refinement mismatch.
+Filtered runs with checked interfaces reuse successful public baselines,
+exact rejection batches and isolated GHC type rejections. Use --fresh to recheck them.
+Filtered plans also show which local module roots cover the selected clients.
 """
 import argparse
+from contextlib import nullcontext
+from dataclasses import dataclass
+from functools import cache
 import json
 import os
 import re
@@ -18,8 +24,11 @@ import subprocess
 import tempfile
 import time
 
+import check_liquid_modules as liquid
+
 ROOT = Path(__file__).resolve().parents[1]
 HASKELL = ROOT / "datra-haskell"
+DEFAULT_BATCH_SIZE = 16
 
 
 def independent_guard(guard):
@@ -71,29 +80,222 @@ def guard_batches(source, cases, batch_size):
     return batches
 
 
-def batch_rejected(returncode, output, target, spans):
-    """Accept only refinement mismatches inside every requested case."""
+def missing_rejections(returncode, output, target, spans):
+    """Return cases without a refinement mismatch, in request order.
+
+    A compiler failure or an error outside a case invalidates the entire
+    batch. Repeated mismatches in one case never cover another case.
+    """
+    names = [name for name, _, _ in spans]
     output = re.sub(r"\x1b\[[0-9;]*m", "", output)
     if (returncode != 1 or "LIQUID: ERROR" in output
             or re.search(r"^<no location info>: error", output, re.M)):
-        return False
+        return names
     reported = re.findall(r"^(.+?):\d+:\d+: error:", output, re.M)
     if any(path != str(target) for path in reported):
-        return False
+        return names
     errors = list(re.finditer(re.escape(str(target)) + r":(\d+):\d+: error:", output))
     if not errors:
-        return False
+        return names
     rejected = set()
     for index, error in enumerate(errors):
         end = errors[index + 1].start() if index + 1 < len(errors) else len(output)
         if "Liquid Type Mismatch" not in output[error.end():end]:
-            return False
+            return names
         line = int(error[1])
         case = next((i for i, (_, start, end) in enumerate(spans) if start <= line <= end), None)
         if case is None:
-            return False
+            return names
         rejected.add(case)
-    return len(rejected) == len(spans)
+    return [name for i, name in enumerate(names) if i not in rejected]
+
+
+@dataclass
+class GuardCheck:
+    source: str
+    spans: list[tuple[str, int, int]]
+    public_batch: bool
+    diagnostics: tuple[str, ...] = ()
+
+    def stamp(self, directory, context):
+        if context is None or not (self.public_batch or self.diagnostics):
+            return None
+        # Baselines have no spans. A batch is indivisible, including the
+        # order, names and exact line ranges used to validate its diagnostics.
+        inputs = [context, self.source, self.spans]
+        if self.diagnostics:
+            inputs.append({"ghc_error_in_guard": self.diagnostics})
+        key = liquid.digest(json.dumps(inputs).encode())
+        return directory / ".proof-guards" / (key + ".json")
+
+
+def guard_checks(source, batches):
+    if any(batched for batched, _ in batches):
+        yield GuardCheck(source, [], True)
+    for batched, cases in batches:
+        if batched:
+            yield GuardCheck(*guard_batch(source, cases), True)
+        else:
+            (description, guard), = cases
+            start = source.count("\n") + 2
+            yield GuardCheck(source + "\n" + guard, [(description, start, start + guard.count("\n"))], False)
+
+
+def guard_context(source, directory, command, configuration, modules):
+    """Only cache clients whose imports have current focused certificates."""
+    imports = liquid.source_imports(source)
+    if (configuration is None
+            or set(imports) - modules.keys() - {"Data.Coerce", "Data.List.NonEmpty", "Data.Proxy", "Data.Void", "Numeric.Natural"}
+            or len(imports) != len(re.findall(r"^\s*import\b", source, re.M))
+            or re.search(r'^\s*#(?!include "[^"]*LiquidPlugin.h")', source, re.M)):
+        return None
+    closure = liquid.checked_interfaces(directory, configuration, modules, imports)
+    if closure is None:
+        return None
+    # Bump the protocol when the SAFE or per-case mismatch criteria change.
+    return liquid.digest(json.dumps([1, command, closure]).encode())
+
+
+def compiler_count(count):
+    return f"{count} compiler call" + ("" if count == 1 else "s")
+
+
+def type_guard_source(source, guard):
+    """Keep CPP and the checked interfaces, skipping plugin startup for GHC errors."""
+    source = re.sub(r'^#include "(?:[^"\n]*/)?LiquidPlugin\.h"[ \t]*$', '', source, flags=re.M)
+    if "coerce" in guard:
+        source = re.sub(r"^import ", "import Data.Coerce (coerce)\nimport ", source, count=1, flags=re.M)
+    return source
+
+
+def guard_roots(modules, selected):
+    """Drop roots already covered by another selected module's import closure."""
+    local = sorted(selected.intersection(modules))
+    closure = liquid.dependency_order(modules, local)
+    imported = {dep for name in closure for dep in modules[name][2]}
+    return [name for name in local if name not in imported]
+
+
+def compile_guard(check, target, command):
+    target.write_text(check.source)
+    start = time.monotonic()
+    result = subprocess.run(command + [str(target)], cwd=HASKELL, text=True, capture_output=True)
+    output = result.stdout + result.stderr
+    elapsed = time.monotonic() - start
+    if check.diagnostics:
+        (description, first, last), = check.spans
+        errors = list(re.finditer(r"^(.+?):(\d+):\d+: error:", output, re.M))
+        if (result.returncode != 1 or not errors or "<no location info>: error" in output
+                or any(m[1] != str(target) or not first <= int(m[2]) <= last for m in errors)
+                or not all(message in output[errors[0].end():] for message in check.diagnostics)):
+            raise SystemExit(f"Type guard did not produce the required rejection: {description}\n{output}")
+        print(f"Rejected invalid type use: {description} ({elapsed:.1f}s)", flush=True)
+        return
+    if not check.spans:
+        if result.returncode != 0 or "LIQUID: SAFE" not in output:
+            raise SystemExit(f"Public proof-guard baseline failed:\n{output}")
+        print(f"Passed public proof-guard baseline in {elapsed:.1f}s", flush=True)
+        return
+    missing = missing_rejections(result.returncode, output, target, check.spans)
+    if missing:
+        names = ", ".join(missing)
+        if check.public_batch:
+            raise SystemExit(f"Proof batch did not reject every case: {names}\n{output}")
+        raise SystemExit(f"Proof guard did not produce the required rejection: {names}\n{output}")
+    for description, _, _ in check.spans:
+        timing = "" if check.public_batch else f" ({elapsed:.1f}s)"
+        print(f"Rejected false law: {description}{timing}", flush=True)
+    if check.public_batch:
+        print(f"Batch completed in {elapsed:.1f}s", flush=True)
+
+
+ORDINAL_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module OrdinalPublicGuard where
+import DatraOrdinal
+import Numeric.Natural (Natural)
+
+{-@ observedSplit :: value:Ordinal
+      -> {result:(Ordinal, Natural) | addOrdinals (fst result) (finiteOrdinal (snd result)) == value} @-}
+observedSplit :: Ordinal -> (Ordinal, Natural)
+observedSplit = splitFiniteTail
+
+{-@ observedPositions :: value:Ordinal -> Maybe [{p:Ordinal | ordinalLT p value}] @-}
+observedPositions :: Ordinal -> Maybe [Ordinal]
+observedPositions = finiteOrdinalPositions
+
+{-@ observedProduct :: left:{Ordinal | left == addOrdinals omega (finiteOrdinal 1)} -> {result:Ordinal | result == omegaPower 2} @-}
+observedProduct :: Ordinal -> Ordinal
+observedProduct left = multiplyOrdinals left omega
+"""
+
+ORDINAL_PUBLIC_GUARDS = {
+    "ordinal public split retains the finite tail": r"""
+{-@ proofGuard :: value:Ordinal -> {result:(Ordinal, Natural) | fst result == value} @-}
+proofGuard :: Ordinal -> (Ordinal, Natural)
+proofGuard = splitFiniteTail
+""",
+    "ordinal public enumeration excludes the upper bound": r"""
+{-@ proofGuard :: value:Ordinal -> Maybe [{p:Ordinal | p == value}] @-}
+proofGuard :: Ordinal -> Maybe [Ordinal]
+proofGuard = finiteOrdinalPositions
+""",
+    "ordinal public transfinite classification distinguishes omega": r"""
+{-@ proofGuard :: value:{Ordinal | value == omega} -> {result:Bool | not result} @-}
+proofGuard :: Ordinal -> Bool
+proofGuard = isTransfiniteOrdinal
+""",
+    "ordinal public multiplication distinguishes the absorbed lower coefficient": r"""
+{-@ proofGuard :: left:{Ordinal | left == addOrdinals omega (finiteOrdinal 1)} -> {result:Ordinal | result == multiplyOrdinals omega left} @-}
+proofGuard :: Ordinal -> Ordinal
+proofGuard left = multiplyOrdinals left omega
+""",
+}
+
+INVERSE_ASSOCIATIVITY_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "../src/DatraCore/LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module InverseAssociativityPublicGuard where
+
+import DomanialInsertion.Core (composePartialInverses)
+import DomanialInsertion.Associativity (associatedPartialInverse, partialInverseAssociativeAt)
+
+{-@ observedFunction :: h:(Int -> Maybe Int) -> g:(Int -> Maybe Int) -> f:(Int -> Maybe Int)
+      -> {composePartialInverses h (composePartialInverses g f)
+           == composePartialInverses (composePartialInverses h g) f} @-}
+observedFunction :: (Int -> Maybe Int) -> (Int -> Maybe Int) -> (Int -> Maybe Int) -> ()
+observedFunction = associatedPartialInverse
+
+{-@ observedValue :: h:(Int -> Maybe Int) -> g:(Int -> Maybe Int) -> f:(Int -> Maybe Int) -> x:Int
+      -> {composePartialInverses h (composePartialInverses g f) x
+           == composePartialInverses (composePartialInverses h g) f x} @-}
+observedValue :: (Int -> Maybe Int) -> (Int -> Maybe Int) -> (Int -> Maybe Int) -> Int -> ()
+observedValue = partialInverseAssociativeAt
+"""
+
+INVERSE_ASSOCIATIVITY_GUARDS = {
+    "inverse associativity retains the first callback": r"""
+{-@ proofGuard :: h:(Int -> Maybe Int) -> g:(Int -> Maybe Int) -> f:(Int -> Maybe Int)
+      -> other:(Int -> Maybe Int)
+      -> {composePartialInverses h (composePartialInverses g f)
+           == composePartialInverses (composePartialInverses h g) other} @-}
+proofGuard :: (Int -> Maybe Int) -> (Int -> Maybe Int) -> (Int -> Maybe Int) -> (Int -> Maybe Int) -> ()
+proofGuard h g f _ = observedFunction h g f
+""",
+    "inverse associativity retains the lookup input": r"""
+{-@ proofGuard :: h:(Int -> Maybe Int) -> g:(Int -> Maybe Int) -> f:(Int -> Maybe Int)
+      -> x:Int -> other:Int
+      -> {composePartialInverses h (composePartialInverses g f) x
+           == composePartialInverses (composePartialInverses h g) f other} @-}
+proofGuard :: (Int -> Maybe Int) -> (Int -> Maybe Int) -> (Int -> Maybe Int) -> Int -> Int -> ()
+proofGuard h g f x _ = observedValue h g f x
+""",
+}
 
 
 INSERTION_RANGE_PUBLIC_SOURCE = r"""
@@ -421,66 +623,6 @@ proofGuard mapping source target =
 """,
 }
 
-MERGE_ACTION_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Action.hs"
-MERGE_ACTION_GUARDS = {
-    "public Atlas predicate construction requires action laws": """
-{-@ proofGuard :: pages:Pagination.Pagination scope origin final
-      -> accepts:(forall object. PageElement scope object -> cellData object -> Bool)
-      -> action:{AtlasDataAction scope cellData |
-           atlasActionDomain action == pageElementDomain (Pagination.paginationPageElements pages)
-           && atlasActionMembership action == atlasMembership accepts}
-      -> (forall atlasScope. Atlas atlasScope scope cellData origin final -> result)
-      -> result @-}
-proofGuard :: Pagination.Pagination scope origin final
-  -> (forall object. PageElement scope object -> cellData object -> Bool)
-  -> AtlasDataAction scope cellData
-  -> (forall atlasScope. Atlas atlasScope scope cellData origin final -> result) -> result
-proofGuard pages accepts action useAtlas = atlasForPredicate pages accepts action
-  (\\_ _ -> ()) (\\_ _ _ _ -> ()) (\\_ _ _ _ -> ()) (\\_ _ _ _ _ _ _ -> ()) useAtlas
-""",
-    "merge action composition requires aligned endpoints": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> category:{PageElements ms () (MergeFinalCell left right) | pageElementsFolio category == atlasMergeFolio left right}
-      -> second:{PageElementArrow ms middle target | pageElementTraceValid category (arrowSource second)
-           && pageElementTraceValid category (arrowTarget second)}
-      -> first:{PageElementArrow ms source middle | pageElementTraceValid category (arrowSource first)
-           && pageElementTraceValid category (arrowTarget first)}
-      -> datum:{AtlasMergeDatum source | mergeCellContains left right (normalizePageElement category (arrowSource first)) datum}
-      -> () @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
-  -> PageElements ms () AtlasMergePageCell -> PageElementArrow ms middle target
-  -> PageElementArrow ms source middle -> AtlasMergeDatum source -> ()
-proofGuard left right category second first datum =
-  mergeActionComposition left right category second first () datum
-""",
-    "merge action identity requires accepted source data": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> category:{PageElements ms () (MergeFinalCell left right) | pageElementsFolio category == atlasMergeFolio left right}
-      -> occurrence:{PageElement ms object | pageElementTraceValid category occurrence}
-      -> AtlasMergeDatum object -> () @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
-  -> PageElements ms () AtlasMergePageCell -> PageElement ms object -> AtlasMergeDatum object -> ()
-proofGuard = mergeActionIdentity
-""",
-    "merge action package requires the actual owning folio": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> PageElements ms () (MergeFinalCell left right) -> AtlasDataAction ms AtlasMergeDatum @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
-  -> PageElements ms () AtlasMergePageCell -> AtlasDataAction ms AtlasMergeDatum
-proofGuard = mergeDataAction
-""",
-    "merge data insertion requires both owning traces": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> arrow:PageElementArrow ms s t
-      -> DomanialInsertion
-           ({datum:AtlasMergeDatum s | mergeCellContains left right (arrowSource arrow) datum})
-           ({datum:AtlasMergeDatum t | mergeCellContains left right (arrowTarget arrow) datum}) @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> PageElementArrow ms s t
-  -> DomanialInsertion (AtlasMergeDatum s) (AtlasMergeDatum t)
-proofGuard = mergeDataMap
-""",
-}
-
 MERGE_TRANSPORT_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Transport.hs"
 MERGE_TRANSPORT_GUARDS = {
     "merge raw membership preservation requires target ownership": """
@@ -671,30 +813,6 @@ proofGuard left right page depth pages = appendRemainingPages left right page de
       -> Chain {cell:AtlasMergePageCell | contains cell} -> Chain () -> AtlasMergePageCell -> () @-}
 proofGuard :: (AtlasMergePageCell -> Bool) -> Chain AtlasMergePageCell -> Chain () -> AtlasMergePageCell -> ()
 proofGuard contains source target chosen = collapseToOrigin contains source target chosen `seq` ()
-""",
-}
-
-SEQUENCE_MEMBER_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Member.hs"
-SEQUENCE_MEMBER_GUARDS = {
-    "sequence member predecessors require canonical traces": """
-{-@ proofGuard :: member:AtlasSequenceMember -> page:Natural -> positions:[Ordinal]
-      -> {memberPageContains member page (previousTrace positions)} @-}
-proofGuard :: AtlasSequenceMember -> Natural -> [Ordinal] -> ()
-proofGuard = memberPagePrevious
-""",
-    "sequence member preimages belong to their owning member": """
-{-@ proofGuard :: first:AtlasSequenceMember -> second:AtlasSequenceMember -> page:Natural
-      -> positions:{[Ordinal] | memberPageContains first page positions}
-      -> {result:[Ordinal] | memberPageContains second (page + 1) result} @-}
-proofGuard :: AtlasSequenceMember -> AtlasSequenceMember -> Natural -> [Ordinal] -> [Ordinal]
-proofGuard first _ page positions = memberPageNext first page positions
-""",
-    "sequence member transitions require the actual page positions": """
-{-@ proofGuard :: member:AtlasSequenceMember -> page:Natural
-      -> Chain {positions:[Ordinal] | memberPageContains member (page + 1) positions}
-      -> Chain {positions:[Ordinal] | memberPageContains member page positions} -> () @-}
-proofGuard :: AtlasSequenceMember -> Natural -> Chain [Ordinal] -> Chain [Ordinal] -> ()
-proofGuard member page source target = memberPageTransition member page source target `seq` ()
 """,
 }
 
@@ -952,30 +1070,948 @@ proofGuard = pageTraceChain
 """,
 }
 
-MERGE_PAGE_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Page.hs"
-MERGE_PAGE_GUARDS = {
-    "merge stored forward map cannot change components": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> page:{Natural | page > 0}
-      -> positions:{[Ordinal] | pageTraceContains (atlasFolio left) page positions}
-      -> {result:AtlasMergePageCell | result == AtlasMergeRightCell (previousTrace positions)} @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> [Ordinal] -> AtlasMergePageCell
-proofGuard left right page positions =
-  orderedApply (mergePageTransition left right page (atlasMergePageChain left right (page - 1)))
-    (AtlasMergeLeftCell positions)
-""",
-    "merge stored preimage cannot choose the other component": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> page:{Natural | page > 0}
-      -> positions:{[Ordinal] | pageTraceContains (atlasFolio left) (page - 1) positions}
-      -> {result:AtlasMergePageCell |
-           result == AtlasMergeRightCell (pageTraceNext (atlasFolio left) (page - 1) positions)} @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> [Ordinal] -> AtlasMergePageCell
-proofGuard left right page positions =
-  orderedPreimage (mergePageTransition left right page (atlasMergePageChain left right (page - 1)))
-    (AtlasMergeLeftCell positions)
-""",
+def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
+    declaration = re.search(r"\{-@\s*" + re.escape(name) + r"(?=\s*::)", source)
+    assert declaration is not None
+    block = source[declaration.end():].split("\n{-@", 1)[0]
+    assert old in block
+    guard = "{-@ proofGuard" + re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
+    if delegate_postcondition:
+        # The independently checked baseline proves the original postcondition.
+        # Use this only for result mutations: delegating a weakened precondition
+        # would test the fixture's signature instead of the library's requirement.
+        definition = re.search(r"^proofGuard\b(?!\s*::)", guard, re.M)
+        assert definition is not None
+        guard = guard[:definition.start()] + f"proofGuard = {name}\n"
+    return guard
 
+
+CELL_DOMINION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+module CellDominionPublicGuard where
+import AtlasExtent
+import Atlas (Atlas, atlasPageElements, atlasDataAt, atlasAcceptsDatum, mapAtlasData)
+import Dominion (MembershipDominion, membershipDominion, rank)
+import DomanialInsertion.Core (applyInsertion)
+import PageElements (PageElement, originPageElement, somePageElementTraceValid)
+import PageElements.Structure
+  ( SomePageElement (..), PageElementArrow, pageElementArrow, arrowSource, arrowTarget
+  , pageElementPage, pageElementPosition )
+import Numeric.Natural (Natural)
+
+{-@ opaque-reflect rank @-}
+{-@ opaque-reflect atlasDataAt @-}
+{-@ observedCell :: owner:Atlas a s d o f
+      -> source:{PageElement s x | cellTraceValid owner source}
+      -> {p:AtlasCellDominion s d | atlasCellDominionElement p == SomePageElement source
+            && somePageElementTraceValid (atlasPageElements owner) (atlasCellDominionElement p)} @-}
+observedCell :: Atlas a s d o f -> PageElement s x -> AtlasCellDominion s d
+observedCell = atlasCellDominion
+
+{-@ observedExtent :: owner:Atlas a s d o f
+      -> {p:AtlasCellDominion s d |
+            atlasCellDominionElement p == originPageElement (atlasPageElements owner)
+            && somePageElementTraceValid (atlasPageElements owner) (atlasCellDominionElement p)} @-}
+observedExtent :: Atlas a s d o f -> AtlasCellDominion s d
+observedExtent = atlasExtent
+
+{-@ observedElimination :: p:AtlasCellDominion s d
+      -> {x:SomePageElement s | x == atlasCellDominionElement p} @-}
+observedElimination :: AtlasCellDominion s d -> SomePageElement s
+observedElimination p = withAtlasCellDominion p (\x _ -> SomePageElement x)
+
+{-@ observedCarrier :: owner:Atlas a s d o f
+      -> source:{PageElement s x | cellTraceValid owner source}
+      -> use:(forall cell. PageElement s cell -> MembershipDominion (d cell) -> r)
+      -> {withAtlasCellDominion (atlasCellDominion owner source) use ==
+           use source (membershipDominion (atlasAcceptsDatum owner source) (atlasDataAt owner source))} @-}
+observedCarrier :: Atlas a s d o f -> PageElement s x -> AtlasCellDominionHandler s d r -> ()
+observedCarrier = atlasCellDominionObservation
+
+{-@ observedOrigin :: owner:Atlas a s d o f
+      -> origin:{PageElement s x | cellTraceValid owner origin &&
+            SomePageElement origin == originPageElement (atlasPageElements owner)}
+      -> use:(forall cell. PageElement s cell -> MembershipDominion (d cell) -> r)
+      -> {atlasExtent owner == atlasCellDominion owner origin &&
+          withAtlasCellDominion (atlasExtent owner) use ==
+            use origin (membershipDominion (atlasAcceptsDatum owner origin) (atlasDataAt owner origin))} @-}
+observedOrigin :: Atlas a s d o f -> PageElement s x -> AtlasCellDominionHandler s d r -> ()
+observedOrigin = atlasExtentObservation
+
+{-@ observedOwner :: owner:Atlas a s d o f -> other:{Atlas a s d o f | other == owner}
+      -> decoder:{Atlas a s d o f | decoder == owner}
+      -> source:{PageElement s x | cellTraceValid owner source && cellTraceValid other source && cellTraceValid decoder source}
+      -> use:(forall cell. PageElement s cell -> MembershipDominion (d cell) -> r)
+      -> {withAtlasCellDominion (atlasCellDominion owner source) use ==
+           use source (membershipDominion (atlasAcceptsDatum other source) (atlasDataAt owner source)) &&
+          withAtlasCellDominion (atlasCellDominion owner source) use ==
+           use source (membershipDominion (atlasAcceptsDatum owner source) (atlasDataAt decoder source))} @-}
+observedOwner :: Atlas a s d o f -> Atlas a s d o f -> Atlas a s d o f
+  -> PageElement s x -> AtlasCellDominionHandler s d r -> ()
+observedOwner owner _ _ source use = atlasCellDominionObservation owner source use
+
+{-@ observedTrace :: owner:Atlas a s d o f
+      -> source:{PageElement s x | cellTraceValid owner source}
+      -> {cellHasOrigin owner source} @-}
+observedTrace :: Atlas a s d o f -> PageElement s x -> ()
+observedTrace = cellTraceHasOrigin
+
+{-@ observedRank :: owner:Atlas a s d o f
+      -> source:{PageElement s x | cellTraceValid owner source}
+      -> origin:{PageElement s y | cellTraceValid owner origin &&
+           SomePageElement origin == originPageElement (atlasPageElements owner)}
+      -> datum:{d x | atlasAcceptsDatum owner source datum}
+      -> {applyInsertion (atlasCellOriginRankInsertion owner source) datum
+            == rank (atlasDataAt owner origin)
+                (applyInsertion (mapAtlasData owner (pageElementArrow source origin)) datum)} @-}
+observedRank :: Atlas a s d o f -> PageElement s x -> PageElement s y -> d x -> ()
+observedRank owner source origin datum =
+  cellTraceHasOrigin owner source `seq` atlasCellOriginRankAt owner source origin datum
+
+{-@ observedRankMap :: owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s x y |
+            cellTraceValid owner (arrowSource arrow) && cellTraceValid owner (arrowTarget arrow)}
+      -> datum:{d x | atlasAcceptsDatum owner (arrowSource arrow) datum}
+      -> {applyInsertion (atlasCellOriginRankInsertion owner (arrowTarget arrow))
+            (applyInsertion (mapAtlasData owner arrow) datum)
+            == applyInsertion (atlasCellOriginRankInsertion owner (arrowSource arrow)) datum} @-}
+observedRankMap :: Atlas a s d o f -> PageElementArrow s x y -> d x -> ()
+observedRankMap owner arrow datum =
+  cellTraceHasOrigin owner (arrowSource arrow) `seq`
+  cellTraceHasOrigin owner (arrowTarget arrow) `seq`
+  cellOriginRankMap owner arrow datum
+
+{-@ observedInExtent :: owner:Atlas a s d o f
+      -> source:{PageElement s x | cellTraceValid owner source}
+      -> n:{Natural | cellContainsRank owner source n}
+      -> {extentContainsRank owner n} @-}
+observedInExtent :: Atlas a s d o f -> PageElement s x -> Natural -> ()
+observedInExtent owner source n =
+  cellTraceHasOrigin owner source `seq` cellContainsRankInExtent owner source n
+
+{-@ observedDisjoint :: owner:Atlas a s d o f
+      -> left:{PageElement s x | cellTraceValid owner left}
+      -> right:{PageElement s y | cellTraceValid owner right &&
+           pageElementPage left == pageElementPage right &&
+           pageElementPosition left /= pageElementPosition right}
+      -> n:{Natural | cellContainsRank owner left n}
+      -> {not (cellContainsRank owner right n)} @-}
+observedDisjoint :: Atlas a s d o f -> PageElement s x -> PageElement s y -> Natural -> ()
+observedDisjoint owner left right n =
+  cellTraceHasOrigin owner left `seq` cellTraceHasOrigin owner right `seq`
+  cellContainsRankDisjoint owner left right n
+
+{-@ observedTransport :: owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s x y |
+            cellTraceValid owner (arrowSource arrow) && cellTraceValid owner (arrowTarget arrow)}
+      -> n:{Natural | cellContainsRank owner (arrowSource arrow) n}
+      -> {cellContainsRank owner (arrowTarget arrow) n} @-}
+observedTransport :: Atlas a s d o f -> PageElementArrow s x y -> Natural -> ()
+observedTransport owner arrow n =
+  cellTraceHasOrigin owner (arrowSource arrow) `seq`
+  cellTraceHasOrigin owner (arrowTarget arrow) `seq`
+  cellContainsRankPreserved owner arrow n
+"""
+
+CELL_DOMINION_PUBLIC_GUARDS = {}
+for label, observer, premise in (
+    ("a certified occurrence", "observedCell", "cellTraceValid owner source"),
+    ("a certified observation", "observedCarrier", "cellTraceValid owner source"),
+    ("the membership owner", "observedOwner", "other == owner"),
+    ("the decoder owner", "observedOwner", "decoder == owner"),
+    ("the extent origin", "observedOrigin", "SomePageElement origin == originPageElement (atlasPageElements owner)"),
+    ("a trace for the origin arrow", "observedTrace", "cellTraceValid owner source"),
+    ("the rank origin", "observedRank", "SomePageElement origin == originPageElement (atlasPageElements owner)"),
+    ("accepted data", "observedRank", "atlasAcceptsDatum owner source datum"),
+    ("the rank source", "observedRankMap", "cellTraceValid owner (arrowSource arrow)"),
+    ("the rank target", "observedRankMap", "cellTraceValid owner (arrowTarget arrow)"),
+    ("accepted mapped data", "observedRankMap", "atlasAcceptsDatum owner (arrowSource arrow) datum"),
+    ("a rank in the cell", "observedInExtent", "cellContainsRank owner source n"),
+    ("distinct positions", "observedDisjoint", "pageElementPosition left /= pageElementPosition right"),
+    ("the same page", "observedDisjoint", "pageElementPage left == pageElementPage right"),
+    ("the left rank", "observedDisjoint", "cellContainsRank owner left n"),
+    ("the transported rank", "observedTransport", "cellContainsRank owner (arrowSource arrow) n"),
+):
+    CELL_DOMINION_PUBLIC_GUARDS["cell dominion requires " + label] = public_observation_guard(
+        CELL_DOMINION_PUBLIC_SOURCE, observer, premise, "True")
+for label, observer, equality in (
+    ("selected cell", "observedCell", "atlasCellDominionElement p =="),
+    ("selected origin", "observedExtent", "atlasCellDominionElement p =="),
+    ("eliminated cell", "observedElimination", "x =="),
+    ("cell observation", "observedCarrier", "source) use =="),
+    ("extent package", "observedOrigin", "atlasExtent owner =="),
+    ("extent observation", "observedOrigin", "owner) use =="),
+    ("origin rank", "observedRank", "== rank"),
+    ("mapped rank", "observedRankMap", "== applyInsertion"),
+):
+    CELL_DOMINION_PUBLIC_GUARDS["cell dominion retains " + label] = public_observation_guard(
+        CELL_DOMINION_PUBLIC_SOURCE, observer, equality, equality.replace("==", "/="),
+        delegate_postcondition=True)
+
+
+PRESHEAF_HOM_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module PresheafHomPublicGuard where
+import Atlas.Presheaf (AtlasHom, presheafCompose)
+import DataTransformation
+
+{-@ observedPrimitive :: s:DataTransformation a -> t:DataTransformation b
+      -> c:(forall x. a x -> b x)
+      -> (forall x y. arrow:AtlasHom x y -> v:a y
+          -> {c (mapDataTransformation s arrow v) == mapDataTransformation t arrow (c v)})
+      -> {h:DataTransformationHom a b | presheafCompatible h && not (transformationIdentity h)
+           && presheafSource h == Just s && presheafTarget h == Just t} @-}
+observedPrimitive :: DataTransformation a -> DataTransformation b -> (forall x. a x -> b x)
+  -> (forall x y. AtlasHom x y -> a y -> ()) -> DataTransformationHom a b
+observedPrimitive = dataTransformationHom
+
+{-@ observedPrimitiveValue :: s:DataTransformation a -> t:DataTransformation b
+      -> c:(forall x. a x -> b x)
+      -> (forall x y. arrow:AtlasHom x y -> v:a y
+          -> {c (mapDataTransformation s arrow v) == mapDataTransformation t arrow (c v)})
+      -> v:a z -> {out:b z | out == c v} @-}
+observedPrimitiveValue :: DataTransformation a -> DataTransformation b -> (forall x. a x -> b x)
+  -> (forall x y. AtlasHom x y -> a y -> ()) -> a z -> b z
+observedPrimitiveValue s t c law = mapDataTransformationHom (dataTransformationHom s t c law)
+
+{-@ observedSquare :: s:DataTransformation a -> t:DataTransformation b
+      -> h:{DataTransformationHom a b | presheafCompatible h &&
+            presheafSource h == Just s && presheafTarget h == Just t}
+      -> arrow:AtlasHom x y -> v:a y
+      -> {mapDataTransformationHom h (mapDataTransformation s arrow v)
+           == mapDataTransformation t arrow (mapDataTransformationHom h v)} @-}
+observedSquare :: DataTransformation a -> DataTransformation b -> DataTransformationHom a b
+  -> AtlasHom x y -> a y -> ()
+observedSquare _ _ = dataTransformationHomNaturality
+
+{-@ observedIdentity :: {h:DataTransformationHom a a |
+      transformationIdentity h && presheafCompatible h
+      && presheafSource h == Nothing && presheafTarget h == Nothing} @-}
+observedIdentity :: DataTransformationHom a a
+observedIdentity = identityDataTransformationHom
+
+{-@ observedComposite :: g:{DataTransformationHom m b | presheafCompatible g}
+      -> f:{DataTransformationHom a m | presheafCompatible f &&
+        (transformationIdentity f || transformationIdentity g || presheafTarget f == presheafSource g)}
+      -> {h:DataTransformationHom a b | presheafCompatible h &&
+           (transformationIdentity h <=> (transformationIdentity f && transformationIdentity g)) &&
+           presheafEndpoint (presheafSource h) == (if transformationIdentity f
+             then presheafEndpoint (presheafSource g) else presheafEndpoint (presheafSource f)) &&
+           presheafEndpoint (presheafTarget h) == (if transformationIdentity g
+             then presheafEndpoint (presheafTarget f) else presheafEndpoint (presheafTarget g))} @-}
+observedComposite :: DataTransformationHom m b -> DataTransformationHom a m -> DataTransformationHom a b
+observedComposite = composeDataTransformationHoms
+
+{-@ observedChain :: s:DataTransformation a -> m:DataTransformation c -> t:DataTransformation b
+      -> g:{DataTransformationHom c b | presheafCompatible g &&
+           presheafSource g == Just m && presheafTarget g == Just t}
+      -> f:{DataTransformationHom a c | presheafCompatible f &&
+           presheafSource f == Just s && presheafTarget f == Just m}
+      -> {h:DataTransformationHom a b | presheafCompatible h &&
+           presheafSource h == Just s && presheafTarget h == Just t} @-}
+observedChain :: DataTransformation a -> DataTransformation c -> DataTransformation b
+  -> DataTransformationHom c b -> DataTransformationHom a c -> DataTransformationHom a b
+observedChain _ _ _ = composeDataTransformationHoms
+
+{-@ observedMismatch :: p:DataTransformation m -> q:{DataTransformation m | p /= q}
+      -> g:{DataTransformationHom m b | presheafCompatible g && presheafSource g == Just q}
+      -> f:{DataTransformationHom a m | presheafCompatible f && presheafTarget f == Just p}
+      -> {h:DataTransformationHom a b | not (presheafCompatible h)} @-}
+observedMismatch :: DataTransformation m -> DataTransformation m -> DataTransformationHom m b
+  -> DataTransformationHom a m -> DataTransformationHom a b
+observedMismatch _ _ = composeDataTransformationHoms
+
+{-@ observedAfter :: f:DataTransformationHom a b
+      -> {h:DataTransformationHom a b | (presheafCompatible h <=> presheafCompatible f) && h == f
+          && presheafSource h == presheafSource f && presheafTarget h == presheafTarget f} @-}
+observedAfter :: DataTransformationHom a b -> DataTransformationHom a b
+observedAfter f = dataTransformationHomLeftIdentity f `seq`
+  composeDataTransformationHoms identityDataTransformationHom f
+
+{-@ observedBefore :: g:DataTransformationHom a b
+      -> {h:DataTransformationHom a b | (presheafCompatible h <=> presheafCompatible g) && h == g
+          && presheafSource h == presheafSource g && presheafTarget h == presheafTarget g} @-}
+observedBefore :: DataTransformationHom a b -> DataTransformationHom a b
+observedBefore g = dataTransformationHomRightIdentity g `seq`
+  composeDataTransformationHoms g identityDataTransformationHom
+
+{-@ observedIdentityValue :: v:DataTransformationValue a x -> {mapDataTransformationHom identityDataTransformationHom v == v} @-}
+observedIdentityValue :: DataTransformationValue a x -> ()
+observedIdentityValue = dataTransformationHomIdentity
+
+{-@ observedCompositeValue :: g:DataTransformationHom m b -> f:DataTransformationHom a m -> v:a x
+      -> {mapDataTransformationHom (composeDataTransformationHoms g f) v
+          == mapDataTransformationHom g (mapDataTransformationHom f v)} @-}
+observedCompositeValue :: DataTransformationHom m b -> DataTransformationHom a m -> a x -> ()
+observedCompositeValue = dataTransformationHomComposition
+
+{-@ observedAssociativity :: h:DataTransformationHom n b -> g:DataTransformationHom m n
+      -> f:DataTransformationHom a m -> v:a x
+      -> {mapDataTransformationHom (composeDataTransformationHoms h (composeDataTransformationHoms g f)) v
+         == mapDataTransformationHom (composeDataTransformationHoms (composeDataTransformationHoms h g) f) v} @-}
+observedAssociativity :: DataTransformationHom n b -> DataTransformationHom m n
+  -> DataTransformationHom a m -> a x -> ()
+observedAssociativity h g f v =
+  dataTransformationHomComposition h (composeDataTransformationHoms g f) v `seq`
+  dataTransformationHomComposition g f v `seq`
+  dataTransformationHomComposition (composeDataTransformationHoms h g) f v `seq`
+  dataTransformationHomComposition h g (mapDataTransformationHom f v)
+
+{-@ observedYoneda :: AtlasHom s t
+      -> {h:DataTransformationHom (YonedaPresheaf s) (YonedaPresheaf t) |
+           presheafCompatible h && not (transformationIdentity h) &&
+           presheafSource h == Just yoneda && presheafTarget h == Just yoneda} @-}
+observedYoneda :: AtlasHom s t -> DataTransformationHom (YonedaPresheaf s) (YonedaPresheaf t)
+observedYoneda = yonedaMap
+
+{-@ observedYonedaValue :: arrow:AtlasHom s t -> entry:AtlasHom x s
+      -> {mapDataTransformationHom (yonedaMap arrow) (Yoneda entry)
+           == Yoneda (presheafCompose arrow entry)} @-}
+observedYonedaValue :: AtlasHom s t -> AtlasHom x s -> ()
+observedYonedaValue = yonedaMapComponent
+"""
+
+PRESHEAF_HOM_GUARDS = {}
+for label, observer, premise in (
+    ("constructor naturality", "observedPrimitive",
+     "c (mapDataTransformation s arrow v) == mapDataTransformation t arrow (c v)"),
+    ("square compatibility", "observedSquare", "presheafCompatible h"),
+    ("square source", "observedSquare", "presheafSource h == Just s"),
+    ("square target", "observedSquare", "presheafTarget h == Just t"),
+    ("first compatibility", "observedComposite", "presheafCompatible f"),
+    ("second compatibility", "observedComposite", "presheafCompatible g"),
+    ("same middle presheaf", "observedComposite", "presheafTarget f == presheafSource g"),
+    ("first concrete middle", "observedChain", "presheafTarget f == Just m"),
+    ("second concrete middle", "observedChain", "presheafSource g == Just m"),
+    ("different middle actions", "observedMismatch", "p /= q"),
+):
+    PRESHEAF_HOM_GUARDS["presheaf hom requires " + label] = public_observation_guard(
+        PRESHEAF_HOM_PUBLIC_SOURCE, observer, premise, "True")
+for label, observer, equality in (
+    ("primitive source", "observedPrimitive", "presheafSource h =="),
+    ("primitive target", "observedPrimitive", "presheafTarget h =="),
+    ("primitive application", "observedPrimitiveValue", "out =="),
+    ("naturality square", "observedSquare", "== mapDataTransformation t"),
+    ("empty identity source", "observedIdentity", "presheafSource h =="),
+    ("empty identity target", "observedIdentity", "presheafTarget h =="),
+    ("composed source", "observedComposite", "presheafEndpoint (presheafSource h) =="),
+    ("composed target", "observedComposite", "presheafEndpoint (presheafTarget h) =="),
+    ("typed outer source", "observedChain", "presheafSource h =="),
+    ("typed outer target", "observedChain", "presheafTarget h =="),
+    ("left unit path", "observedAfter", "h == f"),
+    ("right unit path", "observedBefore", "h == g"),
+    ("source through left identity", "observedAfter", "presheafSource h =="),
+    ("target through left identity", "observedAfter", "presheafTarget h =="),
+    ("source through right identity", "observedBefore", "presheafSource h =="),
+    ("target through right identity", "observedBefore", "presheafTarget h =="),
+    ("identity value", "observedIdentityValue", "== v"),
+    ("composition order", "observedCompositeValue", "== mapDataTransformationHom g"),
+    ("associativity", "observedAssociativity", "== mapDataTransformationHom"),
+    ("Yoneda source", "observedYoneda", "presheafSource h =="),
+    ("Yoneda target", "observedYoneda", "presheafTarget h =="),
+    ("Yoneda postcomposition", "observedYonedaValue", "== Yoneda"),
+):
+    PRESHEAF_HOM_GUARDS["presheaf hom retains " + label] = public_observation_guard(
+        PRESHEAF_HOM_PUBLIC_SOURCE, observer, equality, equality.replace("==", "/="),
+        delegate_postcondition=True)
+
+
+CONFEDERATION_PRESENTATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--etabeta" @-}
+module ConfederationPresentationPublicGuard where
+import AtlasConfederation
+import Atlas (Atlas, AtlasObject, AtlasWitness, atlasWitness)
+import Data.Void (Void)
+import Dominion.Tags (emptyDominion, unitDominion, sumDominions)
+import Dominion (Dominion)
+
+{-@ observedTags :: toPath:(index -> path) -> toIndex:(path -> index)
+      -> (i:index -> {toIndex (toPath i) == i})
+      -> (p:path -> {toPath (toIndex p) == p})
+      -> original:AtlasMergePresentation path
+      -> {result:AtlasMergePresentation index |
+           atlasMergePresentationSize result == atlasMergePresentationSize original} @-}
+observedTags :: (index -> path) -> (path -> index)
+  -> (index -> ()) -> (path -> ()) -> AtlasMergePresentation path -> AtlasMergePresentation index
+observedTags = reindexAtlasMergePresentation
+
+{-@ observedBuild :: forall <p :: result -> Bool>.
+      indices:Dominion index -> tree:AtlasMergePresentation index
+      -> (forall s. family:{AtlasConfederation s index |
+           atlasConfederationIndexDominion family == indices
+           && atlasConfederationPresentation family == tree}
+           -> result<p>) -> result<p> @-}
+observedBuild :: Dominion index -> AtlasMergePresentation index
+  -> (forall s. AtlasConfederation s index -> result) -> result
+observedBuild = atlasConfederation
+
+{-@ observedComponent :: family:AtlasConfederation s i -> tag:i
+      -> {result:AtlasConfederationComponent |
+            result == atlasMergePresentationComponent (atlasConfederationPresentation family) tag} @-}
+observedComponent :: AtlasConfederation s i -> i -> AtlasConfederationComponent
+observedComponent = atlasConfederationComponent
+
+{-@ observedWitness :: forall <p :: result -> Bool>.
+      component:AtlasConfederationComponent
+      -> (forall object. witness:{AtlasWitness object |
+           atlasConfederationComponentWitness witness == component} -> result<p>)
+      -> result<p> @-}
+observedWitness :: AtlasConfederationComponent
+  -> (forall object. AtlasWitness object -> result) -> result
+observedWitness = withAtlasConfederationComponent
+
+{-@ observedEmpty :: {family:AtlasConfederation EmptyAtlasConfederationScope Void |
+      atlasConfederationIndexDominion family == emptyDominion &&
+      atlasMergePresentationSize (atlasConfederationPresentation family) == 0} @-}
+observedEmpty :: AtlasConfederation EmptyAtlasConfederationScope Void
+observedEmpty = emptyAtlasConfederation
+
+{-@ observedSingleton :: value:Atlas a s d o f
+      -> {family:AtlasConfederation (SingletonAtlasConfederationScope (AtlasObject a s d)) () |
+            atlasConfederationIndexDominion family == unitDominion
+            && atlasConfederationPresentation family == atlasMergeAtom (atlasWitness value)
+            && atlasMergePresentationSize (atlasConfederationPresentation family) == 1} @-}
+observedSingleton :: Atlas a s d o f
+  -> AtlasConfederation (SingletonAtlasConfederationScope (AtlasObject a s d)) ()
+observedSingleton = singletonAtlasConfederation
+
+{-@ observedMerge :: left:AtlasConfederation ls li -> right:AtlasConfederation rs ri
+      -> {family:AtlasConfederation (MergedAtlasConfederationScope ls rs) (Either li ri) |
+           atlasConfederationIndexDominion family ==
+             sumDominions (atlasConfederationIndexDominion left) (atlasConfederationIndexDominion right)
+           && atlasConfederationPresentation family ==
+             mergeAtlasPresentations (atlasConfederationPresentation left) (atlasConfederationPresentation right)
+           && atlasMergePresentationSize (atlasConfederationPresentation family) ==
+             atlasMergePresentationSize (atlasConfederationPresentation left)
+             + atlasMergePresentationSize (atlasConfederationPresentation right)} @-}
+observedMerge :: AtlasConfederation ls li -> AtlasConfederation rs ri
+  -> AtlasConfederation (MergedAtlasConfederationScope ls rs) (Either li ri)
+observedMerge = mergeAtlasConfederations
+
+{-@ observedReindexed :: toPath:(index -> path) -> toIndex:(path -> index)
+      -> (i:index -> {toIndex (toPath i) == i})
+      -> (p:path -> {toPath (toIndex p) == p})
+      -> original:AtlasMergePresentation path -> tag:index
+      -> {result:AtlasConfederationComponent |
+            result == atlasMergePresentationComponent original (toPath tag)} @-}
+observedReindexed :: (index -> path) -> (path -> index)
+  -> (index -> ()) -> (path -> ()) -> AtlasMergePresentation path -> index -> AtlasConfederationComponent
+observedReindexed f g fg gf tree tag =
+  atlasMergePresentationComponent (reindexAtlasMergePresentation f g fg gf tree) tag
+
+{-@ observedAtom :: w:AtlasWitness object
+      -> {result:AtlasConfederationComponent | result == atlasConfederationComponentWitness w} @-}
+observedAtom :: AtlasWitness object -> AtlasConfederationComponent
+observedAtom w = atlasMergePresentationComponent (atlasMergeAtom w) ()
+
+{-@ observedLeft :: left:AtlasMergePresentation l -> right:AtlasMergePresentation r -> tag:l
+      -> {result:AtlasConfederationComponent | result == atlasMergePresentationComponent left tag} @-}
+observedLeft :: AtlasMergePresentation l -> AtlasMergePresentation r -> l -> AtlasConfederationComponent
+observedLeft left right tag = atlasMergePresentationComponent (mergeAtlasPresentations left right) (Left tag)
+
+{-@ observedRight :: left:AtlasMergePresentation l -> right:AtlasMergePresentation r -> tag:r
+      -> {result:AtlasConfederationComponent | result == atlasMergePresentationComponent right tag} @-}
+observedRight :: AtlasMergePresentation l -> AtlasMergePresentation r -> r -> AtlasConfederationComponent
+observedRight left right tag = atlasMergePresentationComponent (mergeAtlasPresentations left right) (Right tag)
+"""
+
+CONFEDERATION_PRESENTATION_GUARDS = {
+    "confederation tree cannot duplicate a leaf under two tags": public_observation_guard(
+        CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, "observedTags",
+        "i:index -> {toIndex (toPath i) == i}", "index -> ()"),
+    "confederation tree cannot omit a leaf during reindexing": public_observation_guard(
+        CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, "observedTags",
+        "p:path -> {toPath (toIndex p) == p}", "path -> ()"),
+}
+for label, observer, equation in (
+    ("the retagged leaf count", "observedTags", "atlasMergePresentationSize result =="),
+    ("the supplied Dominion", "observedBuild", "atlasConfederationIndexDominion family =="),
+    ("the supplied tree", "observedBuild", "atlasConfederationPresentation family =="),
+    ("the selected component", "observedComponent", "result =="),
+    ("the selected witness", "observedWitness", "atlasConfederationComponentWitness witness =="),
+    ("the empty leaf count", "observedEmpty", "== 0"),
+    ("the singleton witness", "observedSingleton", "atlasConfederationPresentation family =="),
+    ("the singleton leaf count", "observedSingleton", "== 1"),
+    ("both merged branches", "observedMerge", "atlasConfederationPresentation family =="),
+    ("the sum of leaf counts", "observedMerge", "atlasMergePresentationSize (atlasConfederationPresentation family) =="),
+    ("the retagged witness", "observedReindexed", "result =="),
+    ("the atom witness", "observedAtom", "result =="),
+    ("the left member", "observedLeft", "result =="),
+    ("the right member", "observedRight", "result =="),
+):
+    CONFEDERATION_PRESENTATION_GUARDS["confederation tree retains " + label] = public_observation_guard(
+        CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, observer, equation, equation.replace("==", "/="))
+
+
+CONFEDERATION_ARROW_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module ConfederationArrowPublicGuard where
+import AtlasConfederation
+import Atlas (AtlasWitness, atlasWitnessOwner)
+import StableAtlasTransversal
+  ( StableAtlasTransversal, identityStableAtlasTransversal
+  , stableCoalitionSourceOwner, stableCoalitionTargetOwner )
+
+{-@ observedPrimitive :: source:AtlasWitness s -> target:AtlasWitness t
+      -> {arrow:StableAtlasTransversal s t |
+          stableCoalitionOwnersCompatible arrow &&
+          ((stableCoalitionSourceOwner arrow == Nothing && stableCoalitionTargetOwner arrow == Nothing
+             && atlasWitnessOwner source == atlasWitnessOwner target)
+           || (stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner source)
+             && stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner target)))}
+      -> {path:AtlasConfederationComponentHom |
+            atlasConfederationComponentSource path == atlasConfederationComponentWitness source
+         && atlasConfederationComponentTarget path == atlasConfederationComponentWitness target
+         && componentPrimitives path == 1} @-}
+observedPrimitive :: AtlasWitness s -> AtlasWitness t -> StableAtlasTransversal s t
+  -> AtlasConfederationComponentHom
+observedPrimitive = atlasConfederationComponentHom
+
+{-@ observedSymbolic :: source:AtlasWitness s
+      -> target:{AtlasWitness s | atlasWitnessOwner source == atlasWitnessOwner target}
+      -> {path:AtlasConfederationComponentHom | componentPrimitives path == 1} @-}
+observedSymbolic :: AtlasWitness s -> AtlasWitness s -> AtlasConfederationComponentHom
+observedSymbolic source target =
+  atlasConfederationComponentHom source target identityStableAtlasTransversal
+
+{-@ observedIdentity :: component:AtlasConfederationComponent
+      -> {path:AtlasConfederationComponentHom |
+            atlasConfederationComponentSource path == component
+         && atlasConfederationComponentTarget path == component
+         && componentPrimitives path == 0} @-}
+observedIdentity :: AtlasConfederationComponent -> AtlasConfederationComponentHom
+observedIdentity = identityAtlasConfederationComponentHom
+
+{-@ observedComposition :: second:AtlasConfederationComponentHom
+      -> first:{AtlasConfederationComponentHom |
+          atlasConfederationComponentTarget first == atlasConfederationComponentSource second}
+      -> {path:AtlasConfederationComponentHom |
+            atlasConfederationComponentSource path == atlasConfederationComponentSource first
+         && atlasConfederationComponentTarget path == atlasConfederationComponentTarget second
+         && componentPrimitives path == componentPrimitives second + componentPrimitives first} @-}
+observedComposition :: AtlasConfederationComponentHom -> AtlasConfederationComponentHom
+  -> AtlasConfederationComponentHom
+observedComposition = composeAtlasConfederationComponentHoms
+
+{-@ observedAfter :: first:AtlasConfederationComponentHom
+      -> middle:{AtlasConfederationComponent | middle == atlasConfederationComponentTarget first}
+      -> {result:AtlasConfederationComponentHom | result == first} @-}
+observedAfter :: AtlasConfederationComponentHom -> AtlasConfederationComponent -> AtlasConfederationComponentHom
+observedAfter first middle =
+  composeAtlasConfederationComponentHoms (identityAtlasConfederationComponentHom middle) first
+
+{-@ observedBefore :: second:AtlasConfederationComponentHom
+      -> middle:{AtlasConfederationComponent | middle == atlasConfederationComponentSource second}
+      -> {result:AtlasConfederationComponentHom |
+            componentPrimitives result == componentPrimitives second} @-}
+observedBefore :: AtlasConfederationComponentHom -> AtlasConfederationComponent -> AtlasConfederationComponentHom
+observedBefore second middle =
+  composeAtlasConfederationComponentHoms second (identityAtlasConfederationComponentHom middle)
+
+{-@ observedFold :: (forall object. AtlasWitness object -> result)
+      -> (forall s t. source:AtlasWitness s -> target:AtlasWitness t
+          -> {arrow:StableAtlasTransversal s t |
+              stableCoalitionOwnersCompatible arrow &&
+              ((stableCoalitionSourceOwner arrow == Nothing && stableCoalitionTargetOwner arrow == Nothing
+                 && atlasWitnessOwner source == atlasWitnessOwner target)
+               || (stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner source)
+                 && stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner target)))}
+          -> result)
+      -> (result -> result -> result) -> AtlasConfederationComponentHom -> result @-}
+observedFold :: (forall object. AtlasWitness object -> result)
+  -> (forall s t. AtlasWitness s -> AtlasWitness t -> StableAtlasTransversal s t -> result)
+  -> (result -> result -> result) -> AtlasConfederationComponentHom -> result
+observedFold = foldAtlasConfederationComponentHom
+
+{-@ observedFamily :: s:AtlasConfederation a i -> t:AtlasConfederation b j
+      -> tags:(i -> j)
+      -> (tag:i -> {p:AtlasConfederationComponentHom |
+            atlasConfederationComponentSource p == atlasConfederationComponent s tag
+         && atlasConfederationComponentTarget p == atlasConfederationComponent t (tags tag)})
+      -> {h:AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject b j) |
+            confederationCompatible h
+         && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness s))
+         && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness t))} @-}
+observedFamily :: AtlasConfederation a i -> AtlasConfederation b j
+  -> (i -> j) -> (i -> AtlasConfederationComponentHom)
+  -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject b j)
+observedFamily = atlasConfederationHom
+
+{-@ observedFamilyIdentity :: {a:AtlasConfederationHom s s |
+      confederationCompatible a && confederationSource a == Nothing && confederationTarget a == Nothing} @-}
+observedFamilyIdentity :: AtlasConfederationHom s s
+observedFamilyIdentity = identityAtlasConfederationHom
+
+{-@ observedPath :: source:AtlasConfederationWitness s
+      -> a:{AtlasConfederationHom s t | confederationCompatible a &&
+          (confederationSource a == Nothing || confederationSource a == Just (atlasConfederationOwner source))}
+      -> tag:AtlasConfederationObjectIndex s
+      -> {p:AtlasConfederationComponentHom |
+          atlasConfederationComponentSource p == atlasConfederationWitnessComponent source tag
+          && atlasConfederationComponentTarget p == atlasConfederationWitnessComponent
+               (targetAtlasConfederationWitness source a) (mapAtlasConfederationIndex source a tag)} @-}
+observedPath :: AtlasConfederationWitness s -> AtlasConfederationHom s t
+  -> AtlasConfederationObjectIndex s -> AtlasConfederationComponentHom
+observedPath = mapAtlasConfederationComponent
+
+{-@ observedFamilyCompose :: g:AtlasConfederationHom m t -> f:AtlasConfederationHom s m
+      -> {p:AtlasConfederationHom s t |
+           confederationSource p == (if confederationSource f == Nothing
+             then confederationSource g else confederationSource f)
+        && confederationTarget p == (if confederationTarget g == Nothing
+             then confederationTarget f else confederationTarget g)
+        && (confederationCompatible p <=> (confederationCompatible f && confederationCompatible g &&
+          (confederationTarget f == Nothing || confederationSource g == Nothing
+           || confederationTarget f == confederationSource g)))} @-}
+observedFamilyCompose :: AtlasConfederationHom m t -> AtlasConfederationHom s m -> AtlasConfederationHom s t
+observedFamilyCompose = composeAtlasConfederationHoms
+
+{-@ observedTarget :: w:AtlasConfederationWitness s -> a:AtlasConfederationHom s t
+      -> {result:AtlasConfederationWitness t |
+            (confederationTarget a == Nothing && atlasConfederationOwner result == atlasConfederationOwner w) || confederationTarget a == Just (atlasConfederationOwner result)} @-}
+observedTarget :: AtlasConfederationWitness s -> AtlasConfederationHom s t -> AtlasConfederationWitness t
+observedTarget = targetAtlasConfederationWitness
+"""
+
+CONFEDERATION_COMPONENT_GUARDS = {}
+for label, observer, premise in (
+    ("the stable path joins", "observedPrimitive", "stableCoalitionOwnersCompatible arrow"),
+    ("the stable source", "observedPrimitive", "stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner source)"),
+    ("the stable target", "observedPrimitive", "stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner target)"),
+    ("the symbolic identity owner", "observedSymbolic", "atlasWitnessOwner source == atlasWitnessOwner target"),
+    ("a common middle witness", "observedComposition", "atlasConfederationComponentTarget first == atlasConfederationComponentSource second"),
+    ("the middle before removing a left identity", "observedAfter", "middle == atlasConfederationComponentTarget first"),
+    ("the middle before removing a right identity", "observedBefore", "middle == atlasConfederationComponentSource second"),
+):
+    CONFEDERATION_COMPONENT_GUARDS["confederation component requires " + label] = public_observation_guard(
+        CONFEDERATION_ARROW_PUBLIC_SOURCE, observer, premise, "True")
+for kind, observer in (("primitive", "observedPrimitive"), ("identity", "observedIdentity"),
+                       ("composition", "observedComposition")):
+    for field, projection in (("source", "atlasConfederationComponentSource"),
+                              ("target", "atlasConfederationComponentTarget"),
+                              ("count", "componentPrimitives")):
+        CONFEDERATION_COMPONENT_GUARDS[f"confederation component retains {kind} {field}"] = public_observation_guard(
+            CONFEDERATION_ARROW_PUBLIC_SOURCE, observer, projection + " path ==", projection + " path /=")
+for field in ("source", "target"):
+    premise = f"stableCoalition{field.title()}Owner arrow == Just (atlasWitnessOwner {field})"
+    CONFEDERATION_COMPONENT_GUARDS[f"confederation component fold retains the stable {field}"] = public_observation_guard(
+        CONFEDERATION_ARROW_PUBLIC_SOURCE, "observedFold", premise, premise.replace("==", "/="))
+
+
+CONFEDERATION_HOM_GUARDS = {}
+for label, observer, condition in (
+    ("callback source", "observedFamily", "atlasConfederationComponentSource p == atlasConfederationComponent s tag"),
+    ("mapped callback target", "observedFamily", "atlasConfederationComponentTarget p == atlasConfederationComponent t (tags tag)"),
+    ("stored source", "observedFamily", "confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness s))"),
+    ("stored target", "observedFamily", "confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness t))"),
+    ("identity source", "observedFamilyIdentity", "confederationSource a == Nothing"),
+    ("identity target", "observedFamilyIdentity", "confederationTarget a == Nothing"),
+    ("path source owner", "observedPath", "confederationSource a == Just (atlasConfederationOwner source)"),
+    ("path source tag", "observedPath", "atlasConfederationComponentSource p == atlasConfederationWitnessComponent source tag"),
+    ("path target tag", "observedPath", "atlasConfederationComponentTarget p == atlasConfederationWitnessComponent"),
+    ("composed source", "observedFamilyCompose", "confederationSource p =="),
+    ("composed target", "observedFamilyCompose", "confederationTarget p =="),
+    ("symbolic target", "observedTarget", "atlasConfederationOwner result == atlasConfederationOwner w"),
+    ("materialized target", "observedTarget", "confederationTarget a == Just (atlasConfederationOwner result)"),
+):
+    weakened = label in ("callback source", "mapped callback target", "path source owner")
+    CONFEDERATION_HOM_GUARDS["confederation hom checks " + label] = public_observation_guard(
+        CONFEDERATION_ARROW_PUBLIC_SOURCE, observer, condition, "True" if weakened else condition.replace("==", "/="))
+for label, observer, condition in (
+    ("path compatibility", "observedPath", "confederationCompatible a"),
+    ("first path joins", "observedFamilyCompose", "confederationCompatible f"),
+    ("second path joins", "observedFamilyCompose", "confederationCompatible g"),
+    ("common middle family", "observedFamilyCompose", "confederationTarget f == confederationSource g"),
+):
+    CONFEDERATION_HOM_GUARDS["confederation hom requires " + label] = public_observation_guard(
+        CONFEDERATION_ARROW_PUBLIC_SOURCE, observer, condition, "True")
+
+
+MERGE_ACTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeActionPublicGuard where
+import Atlas
+  ( Atlas, atlasFolio, atlasPageElements, atlasDescription, atlasForPredicate
+  , atlasPresentationAction, AtlasDataAction, atlasMembership
+  , atlasActionDomain, atlasActionMembership, atlasActionDataAt, atlasActionMap )
+import AtlasMerge.Action
+import AtlasMerge.Data
+  ( AtlasMergeDatum, atlasMergeDatumRank, mergeDatumLookup, mergeDatumMap, mergeDatumPreimage, retagMergeDatum )
+import AtlasMerge.Assembly (atlasMergeFolio, atlasMergeLength)
+import AtlasMerge.Page (AtlasMergePageCell, mergePageContains)
+import AtlasMerge.Resolution (mergeCellContains)
+import AtlasMerge.Transport (mergeOccurrenceTraceValid, mergeCellContainsPreserved)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
+import Dominion (Dominion, rank, unrank)
+import qualified Pagination as Pagination
+import PageElements (PageElements, pageElementsFolio, pageElementDomain, pageElementTraceValid, normalizePageElement)
+import PageElements.Structure (PageElement, PageElementArrow, arrowSource, arrowTarget)
+
+{-@ type ClientFinalCell L R = {cell:AtlasMergePageCell |
+      mergePageContains (atlasFolio L) (atlasFolio R) (atlasMergeLength L R - 2) cell} @-}
+
+{-@ observedMerge :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> (forall mergeAtlasScope mergeScope.
+           merged:{Atlas mergeAtlasScope mergeScope AtlasMergeDatum () (ClientFinalCell left right) |
+             atlasFolio merged == atlasMergeFolio left right
+             && atlasPresentationAction (atlasDescription merged) == mergeDataAction left right (atlasPageElements merged)
+             && atlasActionMembership (atlasPresentationAction (atlasDescription merged)) == atlasMembership (mergeCellContains left right)
+             && atlasActionDataAt (atlasPresentationAction (atlasDescription merged)) == mergeDominionAt left right
+             && atlasActionMap (atlasPresentationAction (atlasDescription merged)) == mergeDataMap left right}
+           -> result)
+      -> result @-}
+observedMerge :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> (forall a s. Atlas a s AtlasMergeDatum () AtlasMergePageCell -> result) -> result
+observedMerge = atlasMerge
+
+{-@ observedDominion :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> occurrence:PageElement ms object
+      -> {result:Dominion ({datum:AtlasMergeDatum object | mergeCellContains left right occurrence datum}) |
+             rank result == atlasMergeDatumRank
+             && unrank result == mergeDatumLookup (mergeCellContains left right occurrence)} @-}
+observedDominion :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement ms object -> Dominion (AtlasMergeDatum object)
+observedDominion = mergeDominionAt
+
+{-@ observedMap :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> arrow:{PageElementArrow ms source target |
+           mergeOccurrenceTraceValid left right (arrowSource arrow)
+           && mergeOccurrenceTraceValid left right (arrowTarget arrow)}
+      -> {mapping:DomanialInsertion
+           ({datum:AtlasMergeDatum source | mergeCellContains left right (arrowSource arrow) datum})
+           ({datum:AtlasMergeDatum target | mergeCellContains left right (arrowTarget arrow) datum}) |
+           applyInsertion mapping == mergeDatumMap (mergeCellContains left right (arrowSource arrow))
+             (mergeCellContains left right (arrowTarget arrow)) (mergeCellContainsPreserved left right arrow)
+           && preimage mapping == mergeDatumPreimage (mergeCellContains left right (arrowSource arrow))} @-}
+observedMap :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElementArrow ms source target
+  -> DomanialInsertion (AtlasMergeDatum source) (AtlasMergeDatum target)
+observedMap = mergeDataMap
+
+{-@ observedApply :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> arrow:{PageElementArrow ms source target |
+           mergeOccurrenceTraceValid left right (arrowSource arrow)
+           && mergeOccurrenceTraceValid left right (arrowTarget arrow)}
+      -> datum:{AtlasMergeDatum source | mergeCellContains left right (arrowSource arrow) datum}
+      -> {applyInsertion (mergeDataMap left right arrow) datum == retagMergeDatum datum} @-}
+observedApply :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElementArrow ms source target -> AtlasMergeDatum source -> ()
+observedApply = mergeDataMapApply
+
+{-@ observedAction :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> category:{PageElements ms () (ClientFinalCell left right) | pageElementsFolio category == atlasMergeFolio left right}
+      -> {action:AtlasDataAction ms AtlasMergeDatum |
+           atlasActionDomain action == pageElementDomain category
+           && atlasActionMembership action == atlasMembership (mergeCellContains left right)
+           && atlasActionDataAt action == mergeDominionAt left right
+           && atlasActionMap action == mergeDataMap left right} @-}
+observedAction :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElements ms () AtlasMergePageCell -> AtlasDataAction ms AtlasMergeDatum
+observedAction = mergeDataAction
+"""
+
+MERGE_ACTION_GUARDS = {
+    "public Atlas predicate construction requires action laws": """
+{-@ proofGuard :: pages:Pagination.Pagination scope origin final
+      -> accepts:(forall object. PageElement scope object -> cellData object -> Bool)
+      -> action:{AtlasDataAction scope cellData |
+           atlasActionDomain action == pageElementDomain (Pagination.paginationPageElements pages)
+           && atlasActionMembership action == atlasMembership accepts}
+      -> (forall atlasScope. Atlas atlasScope scope cellData origin final -> result)
+      -> result @-}
+proofGuard :: Pagination.Pagination scope origin final
+  -> (forall object. PageElement scope object -> cellData object -> Bool)
+  -> AtlasDataAction scope cellData
+  -> (forall atlasScope. Atlas atlasScope scope cellData origin final -> result) -> result
+proofGuard pages accepts action useAtlas = atlasForPredicate pages accepts action
+  (\\_ _ -> ()) (\\_ _ _ _ -> ()) (\\_ _ _ _ -> ()) (\\_ _ _ _ _ _ _ -> ()) useAtlas
+""",
+    "merge action composition requires aligned endpoints": """
+{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> category:{PageElements ms () (ClientFinalCell left right) | pageElementsFolio category == atlasMergeFolio left right}
+      -> second:{PageElementArrow ms middle target | pageElementTraceValid category (arrowSource second)
+           && pageElementTraceValid category (arrowTarget second)}
+      -> first:{PageElementArrow ms source middle | pageElementTraceValid category (arrowSource first)
+           && pageElementTraceValid category (arrowTarget first)}
+      -> datum:{AtlasMergeDatum source | mergeCellContains left right (normalizePageElement category (arrowSource first)) datum}
+      -> () @-}
+proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElements ms () AtlasMergePageCell -> PageElementArrow ms middle target
+  -> PageElementArrow ms source middle -> AtlasMergeDatum source -> ()
+proofGuard left right category second first datum =
+  mergeActionComposition left right category second first () datum
+""",
+    "merge action identity requires accepted source data": """
+{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> category:{PageElements ms () (ClientFinalCell left right) | pageElementsFolio category == atlasMergeFolio left right}
+      -> occurrence:{PageElement ms object | pageElementTraceValid category occurrence}
+      -> AtlasMergeDatum object -> () @-}
+proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElements ms () AtlasMergePageCell -> PageElement ms object -> AtlasMergeDatum object -> ()
+proofGuard = mergeActionIdentity
+""",
+    "merge action package requires the actual owning folio": """
+{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> PageElements ms () (ClientFinalCell left right) -> AtlasDataAction ms AtlasMergeDatum @-}
+proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElements ms () AtlasMergePageCell -> AtlasDataAction ms AtlasMergeDatum
+proofGuard = mergeDataAction
+""",
+    "merge data insertion requires both owning traces": """
+{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> arrow:PageElementArrow ms s t
+      -> DomanialInsertion
+           ({datum:AtlasMergeDatum s | mergeCellContains left right (arrowSource arrow) datum})
+           ({datum:AtlasMergeDatum t | mergeCellContains left right (arrowTarget arrow) datum}) @-}
+proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> PageElementArrow ms s t
+  -> DomanialInsertion (AtlasMergeDatum s) (AtlasMergeDatum t)
+proofGuard = mergeDataMap
+""",
+}
+
+for label, observer, expression in (
+    ("the merged folio", "observedMerge", "atlasFolio merged"),
+    ("the stored action", "observedMerge", "atlasPresentationAction (atlasDescription merged)"),
+    ("the cell predicate", "observedMerge", "atlasActionMembership (atlasPresentationAction (atlasDescription merged))"),
+    ("the Dominion assignment", "observedMerge", "atlasActionDataAt (atlasPresentationAction (atlasDescription merged))"),
+    ("the arrow assignment", "observedMerge", "atlasActionMap (atlasPresentationAction (atlasDescription merged))"),
+    ("the tagged rank", "observedDominion", "rank result"),
+    ("the filtered lookup", "observedDominion", "unrank result"),
+    ("the forward operation", "observedMap", "applyInsertion mapping"),
+    ("the selected inverse", "observedMap", "preimage mapping"),
+    ("the retagged datum", "observedApply", "applyInsertion (mergeDataMap left right arrow) datum"),
+    ("the page domain", "observedAction", "atlasActionDomain action"),
+):
+    MERGE_ACTION_GUARDS["merge action retains " + label] = public_observation_guard(
+        MERGE_ACTION_PUBLIC_SOURCE, observer, expression + " ==", expression + " /=")
+
+
+MERGE_PAGE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergePagePublicGuard where
+import Atlas (Atlas, atlasFolio)
+import AtlasMerge.Page
+import Chain (Chain, chainPosition)
+import Consolidation.Ordered (OrderedConsolidation, orderedSource, orderedTarget, orderedApply, orderedPreimage)
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+import PageElements (folioPageOrderType)
+import PageElements.TraceChain (pageTraceContains, previousPageTrace, previousTrace, pageTraceNext)
+
+{-@ qualif Accepted(v:@(0), p:func(0, [@(0); bool])) { p v } @-}
+
+{-@ applyAt :: source:(a -> Bool) -> target:(b -> Bool)
+      -> mapping:OrderedConsolidation {x:a | source x} {y:b | target y}
+      -> value:{x:a | source x} -> {y:b | target y && y == orderedApply mapping value} @-}
+applyAt :: (a -> Bool) -> (b -> Bool) -> OrderedConsolidation a b -> a -> b
+applyAt _ _ mapping value = orderedApply mapping value
+
+{-@ preimageAt :: source:(a -> Bool) -> target:(b -> Bool)
+      -> mapping:OrderedConsolidation {x:a | source x} {y:b | target y}
+      -> value:{y:b | target y} -> {x:a | source x && x == orderedPreimage mapping value} @-}
+preimageAt :: (a -> Bool) -> (b -> Bool) -> OrderedConsolidation a b -> b -> a
+preimageAt _ _ mapping value = orderedPreimage mapping value
+
+{-@ observedChain :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf -> page:Natural
+      -> {result:Chain {cell:AtlasMergePageCell |
+           mergePageContains (atlasFolio left) (atlasFolio right) page cell} |
+           chainPosition result == mergePagePosition (folioPageOrderType (atlasFolio left) page)} @-}
+observedChain :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> Chain AtlasMergePageCell
+observedChain = atlasMergePageChain
+
+{-@ observedTransition :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> page:{Natural | page > 0}
+      -> target:{Chain {cell:AtlasMergePageCell |
+           mergePageContains (atlasFolio left) (atlasFolio right) (page - 1) cell} |
+           chainPosition target == mergePagePosition (folioPageOrderType (atlasFolio left) (page - 1))}
+      -> {result:OrderedConsolidation
+           {cell:AtlasMergePageCell | mergePageContains (atlasFolio left) (atlasFolio right) page cell}
+           {cell:AtlasMergePageCell | mergePageContains (atlasFolio left) (atlasFolio right) (page - 1) cell} |
+           chainPosition (orderedSource result) == mergePagePosition (folioPageOrderType (atlasFolio left) page)
+           && orderedTarget result == target
+           && orderedApply result == previousMergeCell left right page
+           && orderedPreimage result == nextMergeCell left right page} @-}
+observedTransition :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> Chain AtlasMergePageCell
+  -> OrderedConsolidation AtlasMergePageCell AtlasMergePageCell
+observedTransition = mergePageTransition
+"""
+
+for side in ("Left", "Right"):
+    owner = side.lower()
+    MERGE_PAGE_PUBLIC_SOURCE += f"""
+{{-@ accepted{side} :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> page:Natural -> positions:[Ordinal]
+      -> {{result:Bool | result == pageTraceContains (atlasFolio {owner}) page positions}} @-}}
+accepted{side} :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> [Ordinal] -> Bool
+accepted{side} left right page positions =
+  mergePageContains (atlasFolio left) (atlasFolio right) page (AtlasMerge{side}Cell positions)
+
+{{-@ forward{side} :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> page:{{Natural | page > 0}}
+      -> positions:{{[Ordinal] | pageTraceContains (atlasFolio {owner}) page positions}}
+      -> {{result:AtlasMergePageCell | result == AtlasMerge{side}Cell (previousTrace positions)}} @-}}
+forward{side} :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> [Ordinal] -> AtlasMergePageCell
+forward{side} left right page positions =
+  let current = mergePageContains (atlasFolio left) (atlasFolio right) page
+      preceding = mergePageContains (atlasFolio left) (atlasFolio right) (page - 1)
+      cell = AtlasMerge{side}Cell positions
+      step = mergePageTransition left right page (atlasMergePageChain left right (page - 1))
+  in current cell `seq` previousPageTrace (atlasFolio {owner}) (page - 1) positions `seq`
+     previousMergeCell left right page cell `seq` applyAt current preceding step cell
+
+{{-@ backward{side} :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> page:{{Natural | page > 0}}
+      -> positions:{{[Ordinal] | pageTraceContains (atlasFolio {owner}) (page - 1) positions}}
+      -> {{result:AtlasMergePageCell |
+           result == AtlasMerge{side}Cell (pageTraceNext (atlasFolio {owner}) (page - 1) positions)}} @-}}
+backward{side} :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> [Ordinal] -> AtlasMergePageCell
+backward{side} left right page positions =
+  let current = mergePageContains (atlasFolio left) (atlasFolio right) page
+      preceding = mergePageContains (atlasFolio left) (atlasFolio right) (page - 1)
+      cell = AtlasMerge{side}Cell positions
+      step = mergePageTransition left right page (atlasMergePageChain left right (page - 1))
+  in preceding cell `seq` nextMergeCell left right page cell `seq`
+     preimageAt current preceding step cell
+"""
+
+MERGE_PAGE_GUARDS = {
+    "merge transitions preserve the chosen target": public_observation_guard(
+        MERGE_PAGE_PUBLIC_SOURCE, "observedTransition", "orderedTarget result == target", "orderedTarget result /= target"),
+    "merge transitions preserve source positions": public_observation_guard(
+        MERGE_PAGE_PUBLIC_SOURCE, "observedTransition", "chainPosition (orderedSource result) ==",
+        "chainPosition (orderedSource result) /="),
+    "merge page chains keep their position function": public_observation_guard(
+        MERGE_PAGE_PUBLIC_SOURCE, "observedChain", "chainPosition result ==", "chainPosition result /="),
     "merge transitions cannot widen their canonical carriers": """
 {-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
       -> page:{Natural | page > 0}
@@ -1032,122 +2068,20 @@ proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> Chain A
 proofGuard = atlasMergePageChain
 """,
 }
-
+for side, other in [("Left", "Right"), ("Right", "Left")]:
+    MERGE_PAGE_GUARDS[f"merge page chains check the {side.lower()} trace"] = public_observation_guard(
+        MERGE_PAGE_PUBLIC_SOURCE, "accepted" + side,
+        f"result == pageTraceContains (atlasFolio {side.lower()})", f"result == pageTraceContains (atlasFolio {other.lower()})")
+    for name, claim in [("forward", "forward map cannot change components"),
+                        ("backward", "preimage cannot choose the other component")]:
+        description = "merge stored " + claim
+        if side == "Right":
+            description += " on the right"
+        MERGE_PAGE_GUARDS[description] = public_observation_guard(
+            MERGE_PAGE_PUBLIC_SOURCE, name + side, f"result == AtlasMerge{side}Cell", f"result == AtlasMerge{other}Cell")
 
 
 STABLE_NORMALIZATION_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module StableNormalizationPublicGuard where
-import StableAtlasTransversal
-
-{-@ observedStableComposition :: second:StableAtlasTransversal middle target
-      -> first:StableAtlasTransversal source middle
-      -> {result:StableAtlasTransversal source target |
-           stableCoalitionSourceOwner result == (if stableCoalitionSourceOwner first == Nothing then stableCoalitionSourceOwner second else stableCoalitionSourceOwner first)
-           && stableCoalitionTargetOwner result == (if stableCoalitionTargetOwner second == Nothing then stableCoalitionTargetOwner first else stableCoalitionTargetOwner second)
-           && (stableCoalitionOwnersCompatible result <=>
-             (stableCoalitionOwnersCompatible first && stableCoalitionOwnersCompatible second
-              && (stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing
-                || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)))} @-}
-observedStableComposition :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
-  -> StableAtlasTransversal source target
-observedStableComposition = composeStableAtlasTransversals
-
-{-@ observedStableCompatible :: second:{StableAtlasTransversal middle target | stableCoalitionOwnersCompatible second}
-      -> first:{StableAtlasTransversal source middle | stableCoalitionOwnersCompatible first
-           && (stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing
-             || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)}
-      -> {result:StableAtlasTransversal source target | stableCoalitionOwnersCompatible result} @-}
-observedStableCompatible :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
-  -> StableAtlasTransversal source target
-observedStableCompatible = observedStableComposition
-"""
-
-
-def stable_normalization_guard(old, new):
-    contract = STABLE_NORMALIZATION_PUBLIC_SOURCE.split("{-@ observedStableCompatible", 1)[1]
-    return ("{-@ proofGuard" + contract.replace("observedStableCompatible", "proofGuard")
-            .replace(old, new).replace("proofGuard = observedStableComposition", "proofGuard = observedStableCompatible"))
-
-
-STABLE_NORMALIZATION_PUBLIC_GUARDS = {
-    "stable normalization requires the first subtree certificate": stable_normalization_guard(
-        "stableCoalitionOwnersCompatible first\n           &&", "True\n           &&"),
-    "stable normalization requires the second subtree certificate": stable_normalization_guard(
-        "stableCoalitionOwnersCompatible second}", "True}"),
-    "stable normalization requires the actual join owner": stable_normalization_guard(
-        "(stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing\n             || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)", "True"),
-    "stable normalization cannot invent an incompatible result": stable_normalization_guard(
-        "| stableCoalitionOwnersCompatible result}", "| not (stableCoalitionOwnersCompatible result)}"),
-    "stable normalization retains its first actual source": r"""
-{-@ proofGuard :: second:StableAtlasTransversal middle target
-      -> first:{StableAtlasTransversal source middle | stableCoalitionSourceOwner first /= Nothing}
-      -> {result:StableAtlasTransversal source target | stableCoalitionSourceOwner result /= stableCoalitionSourceOwner first} @-}
-proofGuard :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
-  -> StableAtlasTransversal source target
-proofGuard = observedStableComposition
-""",
-    "stable normalization retains its last actual mapped target": r"""
-{-@ proofGuard :: second:{StableAtlasTransversal middle target | stableCoalitionTargetOwner second /= Nothing}
-      -> first:StableAtlasTransversal source middle
-      -> {result:StableAtlasTransversal source target | stableCoalitionTargetOwner result /= stableCoalitionTargetOwner second} @-}
-proofGuard :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
-  -> StableAtlasTransversal source target
-proofGuard = observedStableComposition
-""",
-}
-
-
-STABLE_CODE_NORMALIZATION_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module StableCodeNormalizationPublicGuard where
-import Numeric.Natural (Natural)
-import StableAtlasTransversal
-import DomanialInsertion.Core (composePartialInverses)
-
-{-@ observedNormalizedForward :: second:StableAtlasTransversal middle target
-      -> first:StableAtlasTransversal source middle -> code:Natural
-      -> {stableCoalitionForwardCodes (composeStableAtlasTransversals second first) code
-           == composePartialInverses (stableCoalitionForwardCodes second) (stableCoalitionForwardCodes first) code} @-}
-observedNormalizedForward :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle -> Natural -> ()
-observedNormalizedForward = normalizedForwardCodes
-
-{-@ observedNormalizedInverse :: second:StableAtlasTransversal middle target
-      -> first:StableAtlasTransversal source middle -> code:Natural
-      -> {stableCoalitionInverseCodes (composeStableAtlasTransversals second first) code
-           == composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes second) code} @-}
-observedNormalizedInverse :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle -> Natural -> ()
-observedNormalizedInverse = normalizedInverseCodes
-"""
-
-
-def stable_code_normalization_guard(name, old, new):
-    block = STABLE_CODE_NORMALIZATION_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
-    assert old in block
-    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
-
-
-STABLE_CODE_NORMALIZATION_PUBLIC_GUARDS = {
-    "stable code normalization preserves forward composition order": stable_code_normalization_guard(
-        "observedNormalizedForward",
-        "composePartialInverses (stableCoalitionForwardCodes second) (stableCoalitionForwardCodes first)",
-        "composePartialInverses (stableCoalitionForwardCodes first) (stableCoalitionForwardCodes second)"),
-    "stable code normalization preserves inverse composition order": stable_code_normalization_guard(
-        "observedNormalizedInverse",
-        "composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes second)",
-        "composePartialInverses (stableCoalitionInverseCodes second) (stableCoalitionInverseCodes first)"),
-}
-
-
-STABLE_SCOPED_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -1155,7 +2089,9 @@ STABLE_SCOPED_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
-module StableScopedPublicGuard where
+module StableNormalizationPublicGuard where
+import Numeric.Natural (Natural)
+import DomanialInsertion.Core (composePartialInverses)
 import Atlas (Atlas, AtlasObject, atlasPageElements)
 import Atlas.Witness (atlasOwner, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
 import Coalition.Element (CoalitionElement, CoalitionData, coalitionElementValid, coalitionElementSource)
@@ -1222,38 +2158,134 @@ observedScopedBackward targetOwner arrow target useSource =
     case scopedBackwardAt sourceOwner targetOwner insertion target of
       Nothing -> Nothing
       Just source -> Just (useSource sourceOwner source)
+
+{-@ observedNormalizedForward :: second:StableAtlasTransversal middle target
+      -> first:StableAtlasTransversal source middle -> code:Natural
+      -> {stableCoalitionForwardCodes (composeStableAtlasTransversals second first) code
+           == composePartialInverses (stableCoalitionForwardCodes second) (stableCoalitionForwardCodes first) code} @-}
+observedNormalizedForward :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle -> Natural -> ()
+observedNormalizedForward = normalizedForwardCodes
+
+{-@ observedNormalizedInverse :: second:StableAtlasTransversal middle target
+      -> first:StableAtlasTransversal source middle -> code:Natural
+      -> {stableCoalitionInverseCodes (composeStableAtlasTransversals second first) code
+           == composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes second) code} @-}
+observedNormalizedInverse :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle -> Natural -> ()
+observedNormalizedInverse = normalizedInverseCodes
+
+{-@ observedNormalizedRaw
+      :: second:StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+      -> first:StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md)
+      -> raw:CoalitionData ta ts td
+      -> {stableCoalitionRawPreimage (composeStableAtlasTransversals second first) raw
+           == composePartialInverses (stableCoalitionRawPreimage first)
+                (stableCoalitionRawPreimage second) raw} @-}
+observedNormalizedRaw
+  :: StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+  -> StableAtlasTransversal (AtlasObject sa ss sd) (AtlasObject ma ms md)
+  -> CoalitionData ta ts td -> ()
+observedNormalizedRaw = normalizedRawPreimage
+
+{-@ observedStableComposition :: second:StableAtlasTransversal middle target
+      -> first:StableAtlasTransversal source middle
+      -> {result:StableAtlasTransversal source target |
+           stableCoalitionSourceOwner result == (if stableCoalitionSourceOwner first == Nothing then stableCoalitionSourceOwner second else stableCoalitionSourceOwner first)
+           && stableCoalitionTargetOwner result == (if stableCoalitionTargetOwner second == Nothing then stableCoalitionTargetOwner first else stableCoalitionTargetOwner second)
+           && (stableCoalitionOwnersCompatible result <=>
+             (stableCoalitionOwnersCompatible first && stableCoalitionOwnersCompatible second
+              && (stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing
+                || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)))} @-}
+observedStableComposition :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
+  -> StableAtlasTransversal source target
+observedStableComposition = composeStableAtlasTransversals
+
+{-@ observedStableCompatible :: second:{StableAtlasTransversal middle target | stableCoalitionOwnersCompatible second}
+      -> first:{StableAtlasTransversal source middle | stableCoalitionOwnersCompatible first
+           && (stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing
+             || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)}
+      -> {result:StableAtlasTransversal source target | stableCoalitionOwnersCompatible result} @-}
+observedStableCompatible :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
+  -> StableAtlasTransversal source target
+observedStableCompatible = observedStableComposition
 """
 
 
-def stable_scoped_guard(name, old, new):
-    block = STABLE_SCOPED_PUBLIC_SOURCE.split("{-@ " + name + " ::", 1)[1]
-    block = block.split("\n{-@ observedScopedBackward", 1)[0]
-    return ("{-@ proofGuard ::" + block.replace(name, "proofGuard").replace(old, new))
+def stable_normalization_guard(old, new):
+    return public_observation_guard(STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedStableCompatible", old, new).replace(
+        "proofGuard = observedStableComposition", "proofGuard = observedStableCompatible")
 
 
-STABLE_SCOPED_PUBLIC_GUARDS = {
-    "stable scoped insertion requires recursive owner compatibility": stable_scoped_guard(
-        "observedScopedForward", "stableCoalitionOwnersCompatible arrow", "True"),
-    "stable scoped insertion requires its actual terminal owner": stable_scoped_guard(
-        "observedScopedForward",
+STABLE_NORMALIZATION_PUBLIC_GUARDS = {
+    "stable normalization requires the first subtree certificate": stable_normalization_guard(
+        "stableCoalitionOwnersCompatible first\n           &&", "True\n           &&"),
+    "stable normalization requires the second subtree certificate": stable_normalization_guard(
+        "stableCoalitionOwnersCompatible second}", "True}"),
+    "stable normalization requires the actual join owner": stable_normalization_guard(
+        "(stableCoalitionTargetOwner first == Nothing || stableCoalitionSourceOwner second == Nothing\n             || stableCoalitionTargetOwner first == stableCoalitionSourceOwner second)", "True"),
+    "stable normalization cannot invent an incompatible result": stable_normalization_guard(
+        "| stableCoalitionOwnersCompatible result}", "| not (stableCoalitionOwnersCompatible result)}"),
+    "stable normalization retains its first actual source": r"""
+{-@ proofGuard :: second:StableAtlasTransversal middle target
+      -> first:{StableAtlasTransversal source middle | stableCoalitionSourceOwner first /= Nothing}
+      -> {result:StableAtlasTransversal source target | stableCoalitionSourceOwner result /= stableCoalitionSourceOwner first} @-}
+proofGuard :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
+  -> StableAtlasTransversal source target
+proofGuard = observedStableComposition
+""",
+    "stable normalization retains its last actual mapped target": r"""
+{-@ proofGuard :: second:{StableAtlasTransversal middle target | stableCoalitionTargetOwner second /= Nothing}
+      -> first:StableAtlasTransversal source middle
+      -> {result:StableAtlasTransversal source target | stableCoalitionTargetOwner result /= stableCoalitionTargetOwner second} @-}
+proofGuard :: StableAtlasTransversal middle target -> StableAtlasTransversal source middle
+  -> StableAtlasTransversal source target
+proofGuard = observedStableComposition
+""",
+    "stable code normalization preserves forward composition order": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedNormalizedForward",
+        "composePartialInverses (stableCoalitionForwardCodes second) (stableCoalitionForwardCodes first)",
+        "composePartialInverses (stableCoalitionForwardCodes first) (stableCoalitionForwardCodes second)"),
+    "stable code normalization preserves inverse composition order": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedNormalizedInverse",
+        "composePartialInverses (stableCoalitionInverseCodes first) (stableCoalitionInverseCodes second)",
+        "composePartialInverses (stableCoalitionInverseCodes second) (stableCoalitionInverseCodes first)"),
+    "stable raw composition retains a successful off-image result": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedNormalizedRaw",
+        "composePartialInverses (stableCoalitionRawPreimage first)\n                (stableCoalitionRawPreimage second) raw",
+        "Nothing"),
+    "stable raw composition cannot use a different inverse for the second arrow": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedNormalizedRaw",
+        "-> raw:CoalitionData ta ts td",
+        "-> other:StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)\n      -> raw:CoalitionData ta ts td"
+    ).replace("(stableCoalitionRawPreimage second) raw", "(stableCoalitionRawPreimage other) raw")
+     .replace("  -> CoalitionData ta ts td -> ()\nproofGuard = normalizedRawPreimage",
+              "  -> StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)\n"
+              "  -> CoalitionData ta ts td -> ()\nproofGuard second first _ raw = normalizedRawPreimage second first raw"),
+    "stable scoped insertion requires recursive owner compatibility": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedForward", "stableCoalitionOwnersCompatible arrow", "True"),
+    "stable scoped insertion requires its actual terminal owner": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedForward",
         "(stableCoalitionTargetOwner arrow == Nothing || stableCoalitionTargetOwner arrow == Just (atlasOwner targetOwner))", "True"),
-    "stable scoped insertion requires cached source validity": stable_scoped_guard(
-        "observedScopedForward", "PublicCanonical owner source",
+    "stable scoped insertion requires cached source validity": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedForward", "PublicCanonical owner source",
         "coalitionElementSource source == originPageElement (atlasPageElements owner)"),
-    "stable scoped insertion requires the canonical source origin": stable_scoped_guard(
-        "observedScopedForward", "PublicCanonical owner source", "coalitionElementValid owner source"),
-    "stable scoped insertion requires canonical inverse inputs": stable_scoped_guard(
-        "observedScopedBackward", "target:{CoalitionElement target | PublicCanonical targetOwner target}",
+    "stable scoped insertion requires the canonical source origin": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedForward", "PublicCanonical owner source", "coalitionElementValid owner source"),
+    "stable scoped insertion requires canonical inverse inputs": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedBackward", "target:{CoalitionElement target | PublicCanonical targetOwner target}",
         "target:CoalitionElement target"),
-    "stable scoped insertion cannot change the recovered source owner": stable_scoped_guard(
-        "observedScopedBackward", "stableCoalitionSourceOwner arrow == Just (atlasOwner sourceOwner)",
+    "stable scoped insertion cannot change the recovered source owner": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedBackward", "stableCoalitionSourceOwner arrow == Just (atlasOwner sourceOwner)",
         "stableCoalitionSourceOwner arrow /= Just (atlasOwner sourceOwner)"),
-    "stable scoped insertion cannot return a noncanonical inverse": stable_scoped_guard(
-        "observedScopedBackward", "PublicCanonical sourceOwner source", "not (PublicCanonical sourceOwner source)"),
+    "stable scoped insertion cannot return a noncanonical inverse": public_observation_guard(
+        STABLE_NORMALIZATION_PUBLIC_SOURCE, "observedScopedBackward", "PublicCanonical sourceOwner source", "not (PublicCanonical sourceOwner source)"),
 }
+
 
 COALIZING_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE AllowAmbiguousTypes #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
@@ -1263,11 +2295,14 @@ COALIZING_PUBLIC_SOURCE = r"""
 module CoalizingPublicGuard where
 import Atlas (Atlas, AtlasObject, atlasPageElements)
 import Atlas.Witness (atlasOwner, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
-import Coalition.Element (CoalitionElement, CoalitionData, coalitionElementValid, coalitionElementSource)
+import Coalition.Element (CoalitionElement, CoalitionData, coalitionElementValid, coalitionElementSource, coalitionElementCode)
 import DomanialInsertion (DomanialInsertion, applyInsertion, preimage)
+import DomanialInsertion.Core (composePartialInverses)
 import PageElements (originPageElement)
 import StableAtlasTransversal
-import Coalition (coalizingFunctorHom, stableCoalitionMap)
+import Coalition
+  (coalizingFunctorHom, stableCoalitionMap, coalizingIdentityMap, coalizingFunctorIdentity,
+   coalizingFunctorComposition, coalizingFunctorCompositionPreimage)
 
 {-@ predicate PublicCanonical O V = coalitionElementValid O V
       && coalitionElementSource V == originPageElement (atlasPageElements O) @-}
@@ -1320,45 +2355,7 @@ observedCoalizingBackward :: Atlas (AtlasObjectAtlasScope source) (AtlasObjectPa
   -> StableAtlasTransversal source target -> CoalitionElement target -> Maybe (CoalitionElement source)
 observedCoalizingBackward sourceOwner targetOwner arrow =
   scopedBackwardAt sourceOwner targetOwner (stableCoalitionMap sourceOwner targetOwner arrow)
-"""
 
-
-def coalizing_public_guard(name, old, new):
-    block = COALIZING_PUBLIC_SOURCE.split("{-@ " + name + " ::", 1)[1]
-    block = block.split("\n{-@ observedCoalizingBackward", 1)[0]
-    assert old in block, (name, old)
-    return "{-@ proofGuard ::" + block.replace(name, "proofGuard").replace(old, new)
-
-
-COALIZING_PUBLIC_GUARDS = {
-    "coalizing public map requires recursive owner compatibility": coalizing_public_guard(
-        "observedCoalizingForward", "stableCoalitionOwnersCompatible arrow", "True"),
-    "coalizing public map requires its actual source owner": coalizing_public_guard(
-        "observedCoalizingForward",
-        "(stableCoalitionSourceOwner arrow == Just (atlasOwner sourceOwner)\n               || (stableCoalitionSourceOwner arrow == Nothing && atlasOwner sourceOwner == atlasOwner targetOwner))",
-        "True"),
-    "coalizing public map requires its actual target owner": coalizing_public_guard(
-        "observedCoalizingForward",
-        "(stableCoalitionTargetOwner arrow == Nothing\n               || stableCoalitionTargetOwner arrow == Just (atlasOwner targetOwner))", "True"),
-    "coalizing public map requires cached source validity": coalizing_public_guard(
-        "observedCoalizingForward", "PublicCanonical sourceOwner source",
-        "coalitionElementSource source == originPageElement (atlasPageElements sourceOwner)"),
-    "coalizing public map requires the canonical source origin": coalizing_public_guard(
-        "observedCoalizingForward", "PublicCanonical sourceOwner source", "coalitionElementValid sourceOwner source"),
-    "coalizing public inverse requires canonical target inputs": coalizing_public_guard(
-        "observedCoalizingBackward", "target:{CoalitionElement target | PublicCanonical targetOwner target}",
-        "target:CoalitionElement target"),
-    "coalizing public inverse cannot return a noncanonical source": coalizing_public_guard(
-        "observedCoalizingBackward", "PublicCanonical sourceOwner source", "not (PublicCanonical sourceOwner source)"),
-}
-
-
-
-COALIZING_OBSERVATION_SOURCE = COALIZING_PUBLIC_SOURCE.replace(
-    "coalitionElementValid, coalitionElementSource)",
-    "coalitionElementValid, coalitionElementSource, coalitionElementCode)").replace(
-    "import DomanialInsertion (DomanialInsertion, applyInsertion, preimage)",
-    "import DomanialInsertion.Core (DomanialInsertion (..))") + r"""
 {-@ observedCoalizingForwardCodes
       :: sourceOwner:Atlas (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf
       -> targetOwner:Atlas (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) to tf
@@ -1394,37 +2391,7 @@ observedCoalizingInverseCodes sourceOwner targetOwner arrow =
       -> {left == right} @-}
 observedCoalitionCodeEquality :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d -> ()
 observedCoalitionCodeEquality = coalitionCodeExtensionality
-"""
 
-
-def coalizing_observation_guard(name, old, new):
-    prefix = "{-@ " + name
-    block = COALIZING_OBSERVATION_SOURCE.split(prefix, 1)[1]
-    block = block.split("\n{-@", 1)[0]
-    assert old in block, (name, old)
-    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
-
-
-COALIZING_OBSERVATION_GUARDS = {
-    "coalizing observation retains its exact forward result": coalizing_observation_guard(
-        "observedCoalizingForwardCodes", "== Just (coalitionElementCode (applyInsertion",
-        "/= Just (coalitionElementCode (applyInsertion"),
-    "coalizing observation retains every inverse result": coalizing_observation_guard(
-        "observedCoalizingInverseCodes", "== coalitionMaybeCode (preimage",
-        "/= coalitionMaybeCode (preimage"),
-    "coalizing observation needs canonical data for code extensionality": coalizing_observation_guard(
-        "observedCoalitionCodeEquality", "PublicCanonical owner right",
-        "coalitionElementSource right == originPageElement (atlasPageElements owner)"),
-}
-
-
-COALIZING_LAWS_PUBLIC_SOURCE = COALIZING_PUBLIC_SOURCE.split("{-@ scopedForwardAt", 1)[0].replace(
-    "{-# LANGUAGE CPP #-}",
-    "{-# LANGUAGE CPP #-}\n{-# LANGUAGE AllowAmbiguousTypes #-}\n{-# LANGUAGE ScopedTypeVariables #-}\n{-# LANGUAGE TypeApplications #-}").replace(
-    "import DomanialInsertion (DomanialInsertion, applyInsertion, preimage)",
-    "import DomanialInsertion.Core (DomanialInsertion (..), composePartialInverses)").replace(
-    "import Coalition (coalizingFunctorHom, stableCoalitionMap)",
-    "import Coalition (stableCoalitionMap, coalizingIdentityMap, coalizingFunctorIdentity, coalizingFunctorComposition, coalizingFunctorCompositionPreimage)") + r"""
 {-@ observedCoalizingIdentity :: owner:Atlas (AtlasObjectAtlasScope object) (AtlasObjectPaginationScope object) (AtlasObjectCellData object) o f
       -> element:{CoalitionElement object | PublicCanonical owner element}
       -> {applyInsertion (coalizingIdentityMap owner) element == element
@@ -1470,26 +2437,48 @@ observedCoalizingCompositionPreimage = coalizingFunctorCompositionPreimage
 """
 
 
-def coalizing_law_guard(name, old, new):
-    block = COALIZING_LAWS_PUBLIC_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
-    assert old in block, (name, old)
-    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
-
-
-COALIZING_LAWS_PUBLIC_GUARDS = {
-    "coalizing identity preserves its exact forward result": coalizing_law_guard(
-        "observedCoalizingIdentity", "element == element", "element /= element"),
-    "coalizing identity preserves its exact inverse result": coalizing_law_guard(
-        "observedCoalizingIdentity", "element == Just element", "element /= Just element"),
-    "coalizing identity requires canonical input": coalizing_law_guard(
-        "observedCoalizingIdentity", "PublicCanonical owner element", "True"),
-    "coalizing composition preserves its exact forward result": coalizing_law_guard(
-        "observedCoalizingComposition", "== applyInsertion", "/= applyInsertion"),
-    "coalizing composition requires the actual middle owner": coalizing_law_guard(
-        "observedCoalizingComposition", "StableCoalitionOwned middleOwner targetOwner second",
+COALIZING_PUBLIC_GUARDS = {
+    "coalizing public map requires recursive owner compatibility": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForward", "stableCoalitionOwnersCompatible arrow", "True"),
+    "coalizing public map requires its actual source owner": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForward",
+        "(stableCoalitionSourceOwner arrow == Just (atlasOwner sourceOwner)\n               || (stableCoalitionSourceOwner arrow == Nothing && atlasOwner sourceOwner == atlasOwner targetOwner))",
+        "True"),
+    "coalizing public map requires its actual target owner": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForward",
+        "(stableCoalitionTargetOwner arrow == Nothing\n               || stableCoalitionTargetOwner arrow == Just (atlasOwner targetOwner))", "True"),
+    "coalizing public map requires cached source validity": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForward", "PublicCanonical sourceOwner source",
+        "coalitionElementSource source == originPageElement (atlasPageElements sourceOwner)"),
+    "coalizing public map requires the canonical source origin": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForward", "PublicCanonical sourceOwner source", "coalitionElementValid sourceOwner source"),
+    "coalizing public inverse requires canonical target inputs": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingBackward", "target:{CoalitionElement target | PublicCanonical targetOwner target}",
+        "target:CoalitionElement target"),
+    "coalizing public inverse cannot return a noncanonical source": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingBackward", "PublicCanonical sourceOwner source", "not (PublicCanonical sourceOwner source)"),
+    "coalizing observation retains its exact forward result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingForwardCodes", "== Just (coalitionElementCode (applyInsertion",
+        "/= Just (coalitionElementCode (applyInsertion"),
+    "coalizing observation retains every inverse result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingInverseCodes", "== coalitionMaybeCode (preimage",
+        "/= coalitionMaybeCode (preimage"),
+    "coalizing observation needs canonical data for code extensionality": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalitionCodeEquality", "PublicCanonical owner right",
+        "coalitionElementSource right == originPageElement (atlasPageElements owner)"),
+    "coalizing identity preserves its exact forward result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingIdentity", "element == element", "element /= element"),
+    "coalizing identity preserves its exact inverse result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingIdentity", "element == Just element", "element /= Just element"),
+    "coalizing identity requires canonical input": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingIdentity", "PublicCanonical owner element", "True"),
+    "coalizing composition preserves its exact forward result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingComposition", "== applyInsertion", "/= applyInsertion"),
+    "coalizing composition requires the actual middle owner": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingComposition", "StableCoalitionOwned middleOwner targetOwner second",
         "stableCoalitionOwnersCompatible second && (stableCoalitionTargetOwner second == Nothing || stableCoalitionTargetOwner second == Just (atlasOwner targetOwner))"),
-    "coalizing composition preserves every inverse result": coalizing_law_guard(
-        "observedCoalizingCompositionPreimage", "== composePartialInverses", "/= composePartialInverses"),
+    "coalizing composition preserves every inverse result": public_observation_guard(
+        COALIZING_PUBLIC_SOURCE, "observedCoalizingCompositionPreimage", "== composePartialInverses", "/= composePartialInverses"),
 }
 
 
@@ -1589,9 +2578,9 @@ observedMaterializedPrimitive :: AtlasMorphismAction m sa ta ss ts sd td so sf t
 observedMaterializedPrimitive = atlasMorphism
 
 {-@ observedSourceWitness :: morphism:AtlasMorphism sa ta ss ts sd td
-      -> {witness:AtlasWitness (AtlasObject sa ss sd) |
+      -> {witness:AtlasWitnessData (AtlasObject sa ss sd) sa ss sd |
            atlasWitnessOwner witness == morphismSourceOwner morphism} @-}
-observedSourceWitness :: AtlasMorphism sa ta ss ts sd td -> AtlasWitness (AtlasObject sa ss sd)
+observedSourceWitness :: AtlasMorphism sa ta ss ts sd td -> AtlasWitnessData (AtlasObject sa ss sd) sa ss sd
 observedSourceWitness = atlasMorphismSourceWitness
 
 {-@ observedHomSourceWitness :: witness:AtlasWitness source -> hom:AtlasHom source target
@@ -1795,20 +2784,155 @@ proofGuard _ _ _ =
 }
 
 
-def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
-    declaration = re.search(r"\{-@\s*" + re.escape(name) + r"(?=\s*::)", source)
-    assert declaration is not None
-    block = source[declaration.end():].split("\n{-@", 1)[0]
-    assert old in block
-    guard = "{-@ proofGuard" + re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
-    if delegate_postcondition:
-        # The independently checked baseline proves the original postcondition.
-        # Use this only for result mutations: delegating a weakened precondition
-        # would test the fixture's signature instead of the library's requirement.
-        definition = re.search(r"^proofGuard\b(?!\s*::)", guard, re.M)
-        assert definition is not None
-        guard = guard[:definition.start()] + f"proofGuard = {name}\n"
-    return guard
+CHAIN_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple" @-}
+module ChainPublicGuard where
+import Chain
+import Chain.Sum (sumChainPosition, sumChainOrder, sumPrecedes)
+import DatraOrdinal (Ordinal, addOrdinals, finiteOrdinal, omega)
+import Numeric.Natural (Natural)
+
+{-@ observedChain :: size:Ordinal -> pos:(a -> Ordinal) -> get:(Ordinal -> Maybe a)
+      -> (x:a -> {chainOrdinalLT (pos x) size})
+      -> (x:a -> y:a -> {pos x == pos y => x == y})
+      -> (p:Ordinal -> {chainOrdinalLT p size => positionMatches pos p (get p)})
+      -> {c:Chain a | chainOrderType c == size && chainPosition c == pos && chainLookup c == get} @-}
+observedChain :: Ordinal -> (a -> Ordinal) -> (Ordinal -> Maybe a)
+  -> (a -> ()) -> (a -> a -> ()) -> (Ordinal -> ()) -> Chain a
+observedChain = chain
+
+{-@ observedReindex :: accepts:(b -> Bool) -> c:Chain a
+      -> f:(a -> {y:b | accepts y}) -> g:({y:b | accepts y} -> a)
+      -> (x:a -> {g (f x) == x})
+      -> (y:{b | accepts y} -> {f (g y) == y})
+      -> {r:Chain {y:b | accepts y} | chainOrderType r == chainOrderType c &&
+           chainPosition r == reindexedPosition accepts c g} @-}
+observedReindex :: (b -> Bool) -> Chain a -> (a -> b) -> (b -> a)
+  -> (a -> ()) -> (b -> ()) -> Chain b
+observedReindex = reindexChain
+
+{-@ observedSum :: left:Chain a -> right:Chain b
+      -> {c:Chain (Either a b) | chainOrderType c == addOrdinals (chainOrderType left) (chainOrderType right)} @-}
+observedSum :: Chain a -> Chain b -> Chain (Either a b)
+observedSum = sumChains
+
+{-@ reflect branchPosition @-}
+branchPosition :: Chain a -> Chain b -> Either a b -> Ordinal
+branchPosition left _ (Left x) = chainPosition left x
+branchPosition left right (Right y) = addOrdinals (chainOrderType left) (chainPosition right y)
+
+{-@ observedBranch :: left:Chain a -> right:Chain b -> tag:Either a b
+      -> {p:Ordinal | p == branchPosition left right tag} @-}
+observedBranch :: Chain a -> Chain b -> Either a b -> Ordinal
+observedBranch left right tag = case tag of
+  Left x -> observedLeft left right x
+  Right y -> observedRight left right y
+
+{-@ observedLeft :: left:Chain a -> right:Chain b -> x:a
+      -> {p:Ordinal | p == chainPosition left x} @-}
+observedLeft :: Chain a -> Chain b -> a -> Ordinal
+observedLeft left right x =
+  sumChainPosition left right (Left x) `seq` chainPosition (sumChains left right) (Left x)
+
+{-@ observedRight :: left:Chain a -> right:Chain b -> y:b
+      -> {p:Ordinal | p == addOrdinals (chainOrderType left) (chainPosition right y)} @-}
+observedRight :: Chain a -> Chain b -> b -> Ordinal
+observedRight left right y =
+  sumChainPosition left right (Right y) `seq` chainPosition (sumChains left right) (Right y)
+
+{-@ observedOrder :: left:Chain a -> right:Chain b -> x:Either a b -> y:Either a b
+      -> {not (chainOrdinalLT (sumChainPosition left right y) (sumChainPosition left right x))
+           == sumPrecedes left right x y} @-}
+observedOrder :: Chain a -> Chain b -> Either a b -> Either a b -> ()
+observedOrder = sumChainOrder
+
+{-@ observedLookup :: c:Chain a -> p:{Ordinal | chainOrdinalLT p (chainOrderType c)}
+      -> {v:Maybe a | positionMatches (chainPosition c) p v && v == chainLookup c p} @-}
+observedLookup :: Chain a -> Ordinal -> Maybe a
+observedLookup c p = chainPositionSurjective c p `seq` chainLookup c p
+
+{-@ observedHit :: c:Chain a -> x:a -> {v:Maybe a | v == Just x} @-}
+observedHit :: Chain a -> a -> Maybe a
+observedHit c x =
+  chainPositionBelow c x `seq` case observedLookup c (chainPosition c x) of
+    Nothing -> Nothing
+    Just y -> chainPositionInjective c y x `seq` Just y
+
+{-@ observedSumHit :: left:Chain a -> right:Chain b -> x:Either a b
+      -> {v:Maybe (Either a b) | v == Just x} @-}
+observedSumHit :: Chain a -> Chain b -> Either a b -> Maybe (Either a b)
+observedSumHit left right = observedHit (sumChains left right)
+
+{-@ observedIndex :: c:Chain a -> p:Ordinal
+      -> Maybe ({i:ChainIndex a | chainIndexOrderType i == chainOrderType c
+           && chainIndexPosition i == p && chainOrdinalLT p (chainOrderType c)}) @-}
+observedIndex :: Chain a -> Ordinal -> Maybe (ChainIndex a)
+observedIndex = chainIndex
+
+{-@ observedObject :: c:Chain a -> x:a
+      -> {v:a | v == x} @-}
+observedObject :: Chain a -> a -> a
+observedObject c x = chainObjectAt (chainIndexOf c x)
+
+{-@ observedSpine :: n:Natural -> {p:Ordinal | p == finiteOrdinal n && chainOrderType spine == omega} @-}
+observedSpine :: Natural -> Ordinal
+observedSpine n = spinePosition n `seq` chainPosition spine n
+"""
+
+
+def chain_guard(name, old, new):
+    return public_observation_guard(CHAIN_PUBLIC_SOURCE, name, old, new)
+
+
+CHAIN_PUBLIC_GUARDS = {
+    "chain public constructor needs bounded positions": chain_guard(
+        "observedChain", "{chainOrdinalLT (pos x) size}", "()"),
+    "chain public constructor needs injectivity": chain_guard(
+        "observedChain", "{pos x == pos y => x == y}", "()"),
+    "chain public constructor requires successful in-range lookup": chain_guard(
+        "observedChain", "{chainOrdinalLT p size => positionMatches pos p (get p)}", "()"),
+    "chain public constructor keeps the raw callback": chain_guard(
+        "observedChain", "chainLookup c == get", "chainLookup c /= get"),
+    "chain public reindexing requires accepted forward values": chain_guard(
+        "observedReindex", "f:(a -> {y:b | accepts y})", "f:(a -> b)"),
+    "chain public reindexing needs its left inverse": chain_guard(
+        "observedReindex", "{g (f x) == x}", "()"),
+    "chain public reindexing needs its right inverse": chain_guard(
+        "observedReindex", "{f (g y) == y}", "()"),
+    "chain public reindexing uses the supplied position map": chain_guard(
+        "observedReindex", "chainPosition r == reindexedPosition", "chainPosition r /= reindexedPosition"),
+    "chain public sum keeps the total order type": chain_guard(
+        "observedSum", "chainOrderType c ==", "chainOrderType c /="),
+    "chain public sum retains the selected branch": chain_guard(
+        "observedBranch", "p == branchPosition", "p /= branchPosition"),
+    "chain public sum keeps the left position": chain_guard("observedLeft", "p ==", "p /="),
+    "chain public sum compares in the stated direction": chain_guard(
+        "observedOrder", "== sumPrecedes left right x y", "== sumPrecedes left right y x"),
+    "chain public sum shifts the right position by the left order type": chain_guard(
+        "observedRight", "addOrdinals (chainOrderType left) (chainPosition right y)", "chainPosition right y"),
+    "chain public lookup requires its bound": chain_guard(
+        "observedLookup", "{Ordinal | chainOrdinalLT p (chainOrderType c)}", "Ordinal"),
+    "chain public lookup returns the original candidate": chain_guard(
+        "observedLookup", "v == chainLookup c p", "v /= chainLookup c p"),
+    "chain public lookup at an object position recovers that object": chain_guard(
+        "observedHit", "v ==", "v /="),
+    "chain public sum lookup recovers the original tagged object": chain_guard(
+        "observedSumHit", "v ==", "v /="),
+    "chain public index retains its order type": chain_guard(
+        "observedIndex", "chainIndexOrderType i ==", "chainIndexOrderType i /="),
+    "chain public index identifies the requested position": chain_guard(
+        "observedIndex", "chainIndexPosition i ==", "chainIndexPosition i /="),
+    "chain public index excludes the upper bound": chain_guard(
+        "observedIndex", "chainOrdinalLT p (chainOrderType c)", "p == chainOrderType c"),
+    "chain public indexing recovers the original object": chain_guard("observedObject", "v ==", "v /="),
+    "chain public spine uses the finite position": chain_guard("observedSpine", "p ==", "p /="),
+    "chain public spine has order type omega": chain_guard(
+        "observedSpine", "chainOrderType spine ==", "chainOrderType spine /="),
+}
 
 
 STABLE_OWNERS_PUBLIC_SOURCE = r"""
@@ -1880,6 +3004,36 @@ observedStableCovered = mapStableAtlasTransversalCoveredPageElement
 observedStablePreservesCoverage :: StableAtlasTransversal source target
   -> AtlasCoveredPageElement source -> AtlasCoveredPageElement target
 observedStablePreservesCoverage = stableAtlasTransversalPreservesCoverage
+
+{-@ observedRawLookup :: sourceOwner:Atlas sa ss sd so sf
+      -> targetOwner:Atlas ta ts td to tf
+      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           StableTransversalOwners sourceOwner targetOwner arrow}
+      -> {proof:() | stableOriginPreserved sourceOwner targetOwner arrow}
+      -> backward:(CoalitionData ta ts td -> Maybe ({value:CoalitionData sa ss sd |
+           coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}))
+      -> (value:{CoalitionData sa ss sd | coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}
+           -> {backward (mapCoalitionElement sourceOwner arrow value) == Just value})
+      -> otherBackward:(CoalitionData ta ts td -> Maybe ({value:CoalitionData sa ss sd |
+           coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}))
+      -> (value:{CoalitionData sa ss sd | coalitionElementValid sourceOwner value
+           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}
+           -> {otherBackward (mapCoalitionElement sourceOwner arrow value) == Just value})
+      -> target:CoalitionData ta ts td -> other:CoalitionData ta ts td
+      -> {result:Maybe (CoalitionData sa ss sd) | result == backward target} @-}
+observedRawLookup :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> ()
+  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
+  -> (CoalitionData sa ss sd -> ())
+  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
+  -> (CoalitionData sa ss sd -> ())
+  -> CoalitionData ta ts td -> CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd)
+observedRawLookup sourceOwner targetOwner arrow origin backward inverse _ _ target _ =
+  stableCoalitionRawPreimage
+    (stableAtlasTransversal sourceOwner targetOwner arrow origin backward inverse) target
 """
 
 
@@ -1928,67 +3082,14 @@ STABLE_OWNERS_PUBLIC_GUARDS = {
         "observedObjects", "transposalWitnessElementValid witness source", "True"),
     "stable object agreement retains the mapped object": stable_owners_guard(
         "observedObjects", "== mapAtlasHomObject", "/= mapAtlasHomObject"),
-}
-
-
-STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module StableRawConstructionPublicGuard where
-import Atlas (Atlas, AtlasObject, atlasPageElements)
-import AtlasTransversal (AtlasTransversal)
-import Coalition.Element
-  (CoalitionData, coalitionElementValid, coalitionElementSource, mapCoalitionElement)
-import PageElements (originPageElement)
-import StableAtlasTransversal
-
-{-@ observedRawLookup :: sourceOwner:Atlas sa ss sd so sf
-      -> targetOwner:Atlas ta ts td to tf
-      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
-           StableTransversalOwners sourceOwner targetOwner arrow}
-      -> {proof:() | stableOriginPreserved sourceOwner targetOwner arrow}
-      -> backward:(CoalitionData ta ts td -> Maybe ({value:CoalitionData sa ss sd |
-           coalitionElementValid sourceOwner value
-           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}))
-      -> (value:{CoalitionData sa ss sd | coalitionElementValid sourceOwner value
-           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}
-           -> {backward (mapCoalitionElement sourceOwner arrow value) == Just value})
-      -> otherBackward:(CoalitionData ta ts td -> Maybe ({value:CoalitionData sa ss sd |
-           coalitionElementValid sourceOwner value
-           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}))
-      -> (value:{CoalitionData sa ss sd | coalitionElementValid sourceOwner value
-           && coalitionElementSource value == originPageElement (atlasPageElements sourceOwner)}
-           -> {otherBackward (mapCoalitionElement sourceOwner arrow value) == Just value})
-      -> target:CoalitionData ta ts td -> other:CoalitionData ta ts td
-      -> {result:Maybe (CoalitionData sa ss sd) | result == backward target} @-}
-observedRawLookup :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
-  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> ()
-  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
-  -> (CoalitionData sa ss sd -> ())
-  -> (CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd))
-  -> (CoalitionData sa ss sd -> ())
-  -> CoalitionData ta ts td -> CoalitionData ta ts td -> Maybe (CoalitionData sa ss sd)
-observedRawLookup sourceOwner targetOwner arrow origin backward inverse _ _ target _ =
-  stableCoalitionRawPreimage
-    (stableAtlasTransversal sourceOwner targetOwner arrow origin backward inverse) target
-"""
-
-STABLE_RAW_CONSTRUCTION_PUBLIC_GUARDS = {
-    'stable raw construction retains the complete original lookup': public_observation_guard(
-        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
-        'result == backward target', 'result /= backward target'),
-    'stable raw construction uses the actual raw target': public_observation_guard(
-        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
-        'result == backward target', 'result == backward other'),
-    'stable raw construction retains the chosen callback among valid inverses': public_observation_guard(
-        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
-        'result == backward target', 'result == otherBackward target'),
-    'stable raw construction cannot discard arbitrary successful lookups': public_observation_guard(
-        STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, 'observedRawLookup',
-        'result == backward target', 'result == Nothing'),
+    "stable raw construction retains the complete original lookup": stable_owners_guard(
+        "observedRawLookup", "result == backward target", "result /= backward target"),
+    "stable raw construction uses the actual raw target": stable_owners_guard(
+        "observedRawLookup", "result == backward target", "result == backward other"),
+    "stable raw construction retains the chosen callback among valid inverses": stable_owners_guard(
+        "observedRawLookup", "result == backward target", "result == otherBackward target"),
+    "stable raw construction cannot discard arbitrary successful lookups": stable_owners_guard(
+        "observedRawLookup", "result == backward target", "result == Nothing"),
 }
 
 
@@ -2189,22 +3290,97 @@ TRANSVERSAL_MAP_PUBLIC_SOURCE = r"""
 {-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module TransversalMapPublicGuard where
 import Atlas
-import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasMap (AtlasMap, atlasMapAtlas, AtlasMapHom, atlasMapHomUnderlying)
 import Atlas.Witness (atlasWitnessElementValid)
-import AtlasTransposal (atlasTransposalTargetWitness)
+import AtlasTransposal (AtlasTransposal, AtlasTransposalElement, atlasTransposalTargetWitness,
+  atlasTransposalPathValid, atlasTransposalElementLT, atlasTransposalSourceOwner)
+import AtlasTransposal.Element.Ownership
+  (OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw)
+import OrderedAtlasTransposal (OrderedAtlasTransposal)
 import AtlasTransversal
 import AtlasTransversalMap
 import AtlasCoveredPageElement (AtlasCoveredPageElement)
-import PageElements (PageElement)
+import PageElements (PageElement, SomePageElement, PageElementArrow)
+import Pagination (PaginationMorphism, SomePageElementArrow)
 
 {-@ observedWrapper :: arrow:AtlasTransversal source target
       -> {result:AtlasTransversalMap source target | atlasTransversalMapTransversal result == arrow} @-}
 observedWrapper :: AtlasTransversal source target -> AtlasTransversalMap source target
 observedWrapper = atlasTransversalMap
+
+{-@ observedInclusionObject :: value:AtlasMap object
+      -> {witness:AtlasWitness object | witness == atlasMapAtlas value} @-}
+observedInclusionObject :: AtlasMap object -> AtlasWitness object
+observedInclusionObject = atlasTransversalMapInclusionObject atlasTransversalMapInclusionFunctor
+
+{-@ observedInclusionHom :: arrow:AtlasTransversalMap source target
+      -> {result:AtlasTransversal source target | result == atlasTransversalMapTransversal arrow} @-}
+observedInclusionHom :: AtlasTransversalMap source target -> AtlasTransversal source target
+observedInclusionHom = atlasTransversalMapInclusionHom atlasTransversalMapInclusionFunctor
+
+{-@ observedForget :: arrow:AtlasTransversalMap source target
+      -> {result:AtlasMapHom source target |
+           atlasMapHomUnderlying result == atlasTransversalHom (atlasTransversalMapTransversal arrow)} @-}
+observedForget :: AtlasTransversalMap source target -> AtlasMapHom source target
+observedForget = atlasTransversalMapAtlasMapHom
+
+{-@ observedHom :: arrow:AtlasTransversalMap source target
+      -> {result:AtlasHom source target | result == atlasTransversalHom (atlasTransversalMapTransversal arrow)} @-}
+observedHom :: AtlasTransversalMap source target -> AtlasHom source target
+observedHom = atlasTransversalMapHom
+
+{-@ observedOrdered :: arrow:AtlasTransversalMap source target
+      -> {result:OrderedAtlasTransposal source target |
+           result == atlasTransversalOrderedTransposal (atlasTransversalMapTransversal arrow)} @-}
+observedOrdered :: AtlasTransversalMap source target -> OrderedAtlasTransposal source target
+observedOrdered = atlasTransversalMapOrderedTransposal
+
+{-@ observedTransposal :: arrow:AtlasTransversalMap source target
+      -> {result:AtlasTransposal source target |
+           result == atlasTransversalTransposal (atlasTransversalMapTransversal arrow)} @-}
+observedTransposal :: AtlasTransversalMap source target -> AtlasTransposal source target
+observedTransposal = atlasTransversalMapTransposal
+
+{-@ observedObject :: arrow:AtlasTransversalMap source target
+      -> value:AtlasTransposalElement source -> {result:AtlasTransposalElement target |
+           result == mapAtlasTransversalObject (atlasTransversalMapTransversal arrow) value} @-}
+observedObject :: AtlasTransversalMap source target -> AtlasTransposalElement source -> AtlasTransposalElement target
+observedObject = mapAtlasTransversalMapObject
+
+{-@ observedPreimage :: arrow:AtlasTransversalMap source target
+      -> value:AtlasTransposalElement target -> {result:Maybe (AtlasTransposalElement source) |
+           result == atlasTransversalPreimage (atlasTransversalMapTransversal arrow) value} @-}
+observedPreimage :: AtlasTransversalMap source target -> AtlasTransposalElement target -> Maybe (AtlasTransposalElement source)
+observedPreimage = atlasTransversalMapPreimage
+
+{-@ observedInverse :: arrow:{AtlasTransversalMap source target |
+           TransposalCompatible (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))}
+      -> source:{OwnedAtlasTransposalElement source |
+           atlasTransposalSourceOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Nothing
+           || atlasTransposalSourceOwner (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) == Just (ownedTransposalElementOwner source)}
+      -> {atlasTransversalPreimage (atlasTransversalMapTransversal arrow)
+           (mapAtlasTransversalObject (atlasTransversalMapTransversal arrow) (ownedTransposalElementRaw source))
+             == Just (ownedTransposalElementRaw source)} @-}
+observedInverse :: AtlasTransversalMap source target -> OwnedAtlasTransposalElement source -> ()
+observedInverse = atlasTransversalMapLeftInverse
+
+{-@ observedOrder :: arrow:AtlasTransversalMap source target
+      -> left:AtlasTransposalElement source -> right:AtlasTransposalElement source
+      -> {atlasTransposalPathValid (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) left
+           && atlasTransposalPathValid (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) right
+           && atlasTransposalElementLT left right
+           => atlasTransposalElementLT (mapAtlasTransversalObject (atlasTransversalMapTransversal arrow) left)
+                (mapAtlasTransversalObject (atlasTransversalMapTransversal arrow) right)} @-}
+observedOrder :: AtlasTransversalMap source target -> AtlasTransposalElement source -> AtlasTransposalElement source -> ()
+observedOrder = atlasTransversalMapPreservesOrder
+
+{-@ observedIdentity :: {result:AtlasTransversalMap object object |
+      atlasTransversalMapTransversal result == identityAtlasTransversal} @-}
+observedIdentity :: AtlasTransversalMap object object
+observedIdentity = identityAtlasTransversalMap
 
 {-@ observedMapComposition :: second:AtlasTransversalMap middle target -> first:AtlasTransversalMap source middle
       -> {result:AtlasTransversalMap source target | atlasTransversalMapTransversal result
@@ -2213,6 +3389,30 @@ observedMapComposition :: AtlasTransversalMap middle target -> AtlasTransversalM
   -> AtlasTransversalMap source target
 observedMapComposition = composeAtlasTransversalMaps
 
+{-@ observedPagination :: owner:AtlasMap source -> arrow:AtlasTransversalMap source target
+      -> {result:PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target) |
+           result == atlasTransversalPagination (atlasMapAtlas owner) (atlasTransversalMapTransversal arrow)} @-}
+observedPagination :: AtlasMap source -> AtlasTransversalMap source target
+  -> PaginationMorphism (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
+observedPagination = atlasTransversalMapPagination
+
+{-@ observedCell :: owner:AtlasMap source -> arrow:AtlasTransversalMap source target
+      -> cell:PageElement (AtlasObjectPaginationScope source) object
+      -> {result:SomePageElement (AtlasObjectPaginationScope target) |
+           result == mapAtlasTransversalElement (atlasMapAtlas owner) (atlasTransversalMapTransversal arrow) cell} @-}
+observedCell :: AtlasMap source -> AtlasTransversalMap source target
+  -> PageElement (AtlasObjectPaginationScope source) object -> SomePageElement (AtlasObjectPaginationScope target)
+observedCell = mapAtlasTransversalMapElement
+
+{-@ observedEdge :: owner:AtlasMap source -> arrow:AtlasTransversalMap source target
+      -> edge:PageElementArrow (AtlasObjectPaginationScope source) left right
+      -> {result:SomePageElementArrow (AtlasObjectPaginationScope target) |
+           result == mapAtlasTransversalArrow (atlasMapAtlas owner) (atlasTransversalMapTransversal arrow) edge} @-}
+observedEdge :: AtlasMap source -> AtlasTransversalMap source target
+  -> PageElementArrow (AtlasObjectPaginationScope source) left right
+  -> SomePageElementArrow (AtlasObjectPaginationScope target)
+observedEdge = mapAtlasTransversalMapArrow
+
 {-@ observedMapData :: owner:AtlasMap source
       -> arrow:{AtlasTransversalMap source target |
            TransposalOwnedBy (atlasMapAtlas owner) (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))}
@@ -2220,7 +3420,8 @@ observedMapComposition = composeAtlasTransversalMaps
       -> {image:AtlasMorphismImage (AtlasObjectAtlasScope source) (AtlasObjectAtlasScope target)
            (AtlasObjectPaginationScope source) (AtlasObjectPaginationScope target)
            (AtlasObjectCellData source) (AtlasObjectCellData target) object |
-           materializedImageSource image == occurrence
+           image == mapAtlasTransversalData (atlasMapAtlas owner) (atlasTransversalMapTransversal arrow) occurrence
+           && materializedImageSource image == occurrence
            && materializedImageSourceOwner image == atlasWitnessOwner (atlasMapAtlas owner)
            && materializedImageTargetOwner image == atlasWitnessOwner
                 (atlasTransposalTargetWitness (atlasMapAtlas owner)
@@ -2236,10 +3437,21 @@ observedMapData = mapAtlasTransversalMapData
            atlasTransversalCoverageCompatible (atlasTransversalMapTransversal arrow)}
       -> source:{AtlasCoveredPageElement source |
            atlasTransversalCoveredSourceValid (atlasTransversalMapTransversal arrow) source}
-      -> AtlasCoveredPageElement target @-}
+      -> {result:AtlasCoveredPageElement target |
+           result == mapAtlasTransversalCoveredPageElement (atlasTransversalMapTransversal arrow) source} @-}
 observedMapCoverage :: AtlasTransversalMap source target
   -> AtlasCoveredPageElement source -> AtlasCoveredPageElement target
 observedMapCoverage = mapAtlasTransversalMapCoveredPageElement
+
+{-@ observedPreservation :: arrow:{AtlasTransversalMap source target |
+           atlasTransversalCoverageCompatible (atlasTransversalMapTransversal arrow)}
+      -> source:{AtlasCoveredPageElement source |
+           atlasTransversalCoveredSourceValid (atlasTransversalMapTransversal arrow) source}
+      -> {result:AtlasCoveredPageElement target |
+           result == mapAtlasTransversalCoveredPageElement (atlasTransversalMapTransversal arrow) source} @-}
+observedPreservation :: AtlasTransversalMap source target
+  -> AtlasCoveredPageElement source -> AtlasCoveredPageElement target
+observedPreservation = atlasTransversalMapPreservesCoverage
 """
 
 
@@ -2248,6 +3460,44 @@ def transversal_map_guard(name, old, new):
 
 
 TRANSVERSAL_MAP_PUBLIC_GUARDS = {
+    "transversal map pagination uses the original action": transversal_map_guard(
+        "observedPagination", "result ==", "result /="),
+    "transversal map padded element uses the original action": transversal_map_guard(
+        "observedCell", "result ==", "result /="),
+    "transversal map page arrow uses the original action": transversal_map_guard(
+        "observedEdge", "result ==", "result /="),
+    "transversal map inclusion retains the actual witness": transversal_map_guard(
+        "observedInclusionObject", "witness ==", "witness /="),
+    "transversal map inclusion retains the actual transversal": transversal_map_guard(
+        "observedInclusionHom", "result ==", "result /="),
+    "transversal map forgetful routes retain the same Hom": transversal_map_guard(
+        "observedForget", "result ==", "result /="),
+    "transversal map Hom projection retains the symbolic arrow": transversal_map_guard(
+        "observedHom", "result ==", "result /="),
+    "transversal map ordered projection retains the exact arrow": transversal_map_guard(
+        "observedOrdered", "result ==", "result /="),
+    "transversal map transposal projection retains the exact arrow": transversal_map_guard(
+        "observedTransposal", "result ==", "result /="),
+    "transversal map object action retains the original result": transversal_map_guard(
+        "observedObject", "result ==", "result /="),
+    "transversal map inverse retains unrestricted lookups": transversal_map_guard(
+        "observedPreimage", "result ==", "result /="),
+    "transversal map left inverse requires compatible paths": transversal_map_guard(
+        "observedInverse", "TransposalCompatible (atlasTransversalTransposal (atlasTransversalMapTransversal arrow))", "True"),
+    "transversal map left inverse requires the original owner": transversal_map_guard(
+        "observedInverse", "== Just (ownedTransposalElementOwner source)", "/= Just (ownedTransposalElementOwner source)"),
+    "transversal map left inverse recovers the exact source": transversal_map_guard(
+        "observedInverse", "== Just (ownedTransposalElementRaw source)", "/= Just (ownedTransposalElementRaw source)"),
+    "transversal map order requires both valid paths": transversal_map_guard(
+        "observedOrder", "atlasTransposalPathValid (atlasTransversalTransposal (atlasTransversalMapTransversal arrow)) right", "True"),
+    "transversal map identity retains the structural identity": transversal_map_guard(
+        "observedIdentity", "result ==", "result /="),
+    "transversal map coverage retains the complete result": transversal_map_guard(
+        "observedMapCoverage", "result ==", "result /="),
+    "transversal map preservation retains the selected witness": transversal_map_guard(
+        "observedPreservation", "result ==", "result /="),
+    "transversal map data retains the complete dependent image": transversal_map_guard(
+        "observedMapData", "image == mapAtlasTransversalData", "image /= mapAtlasTransversalData"),
     "transversal map wrapper retains its exact arrow": transversal_map_guard(
         "observedWrapper", "atlasTransversalMapTransversal result ==", "atlasTransversalMapTransversal result /="),
     "transversal map composition retains its normalized arrow": transversal_map_guard(
@@ -2392,7 +3642,6 @@ proofGuard sourceAtlas targetAtlas transversal originProof =
 }
 
 
-DOMINC_DATA_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Data.hs"
 DOMINC_PRESENTATION_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/Coalitions/DomanialInclusion/Presentation.hs"
 DOMINC_PRESENTATION_GUARDS = {
     "Dominion owner storage requires constant membership": """
@@ -2419,15 +3668,6 @@ proofGuard :: AtlasPresentation (DominionPaginationScope a) (DominionCellData a)
   -> DominionAtlas owner a
 proofGuard presentation value = retainDominionAtlas presentation value
 """,
-    "Dominion owner accepts every constant datum": """
-{-@ proofGuard :: owner:DominionAtlas ownerScope a
-      -> occurrence:PageElement (DominionPaginationScope a) object
-      -> datum:DominionCellData a object
-      -> {not (atlasAcceptsDatum (dominionAtlas owner) occurrence datum)} @-}
-proofGuard :: DominionAtlas owner a
-  -> PageElement (DominionPaginationScope a) object -> DominionCellData a object -> ()
-proofGuard = dominionAcceptsDatum
-""",
     "Dominion owner storage requires a one-page Atlas": """
 {-@ proofGuard :: presentation:{AtlasPresentation (DominionPaginationScope a) (DominionCellData a) () () |
       atlasActionMembership (atlasPresentationAction presentation) == atlasMembership acceptsConstantDatum
@@ -2440,76 +3680,71 @@ proofGuard :: AtlasPresentation (DominionPaginationScope a) (DominionCellData a)
   -> DominionAtlas owner a
 proofGuard presentation value = retainDominionAtlas presentation value
 """,
-    "Dominion owner observation retains its one-page certificate": """
-{-@ proofGuard :: DominionAtlas owner a
-      -> {value:Atlas owner (DominionPaginationScope a) (DominionCellData a) () () |
-           folioLength (atlasFolio value) /= 1} @-}
-proofGuard :: DominionAtlas owner a
-  -> Atlas owner (DominionPaginationScope a) (DominionCellData a) () ()
-proofGuard = dominionAtlas
-""",
-    "canonical Dominion allocation retains its one-page certificate": """
-{-@ proofGuard :: CanonicalDominion a => Proxy a
-      -> {value:Atlas (CanonicalDominionAtlasScope a) (DominionPaginationScope a) (DominionCellData a) () () |
-           folioLength (atlasFolio value) /= 1} @-}
-proofGuard :: forall a. CanonicalDominion a => Proxy a
-  -> Atlas (CanonicalDominionAtlasScope a) (DominionPaginationScope a) (DominionCellData a) () ()
-proofGuard _ = dominionAtlas (canonicalDominionAtlas @a)
-""",
     "Dominion pagination recipe retains its one-page contract": """
 {-@ proofGuard :: Proxy (DominionPaginationRecipe a)
       -> {pages:Folio () () | folioLength pages /= 1} @-}
 proofGuard :: Proxy (DominionPaginationRecipe a) -> Folio () ()
 proofGuard = pageElementsRecipe
 """,
-    "Dominion presentation retains its one-page recipe": """
-{-@ proofGuard :: Dominion a
-      -> {presentation:AtlasPresentation (DominionPaginationScope a) (DominionCellData a) () () |
-           folioLength (pageElementsFolio (paginationPageElements (atlasPresentationPagination presentation))) > 1} @-}
-proofGuard :: Dominion a -> AtlasPresentation (DominionPaginationScope a) (DominionCellData a) () ()
-proofGuard = dominionPresentation
-""",
-    "constant Atlas presentation requires a one-page folio": """
-{-@ proofGuard :: Pagination scope origin final -> Dominion a
-      -> AtlasPresentation scope (DominionCellData a) origin final @-}
-proofGuard :: Pagination scope origin final -> Dominion a
-  -> AtlasPresentation scope (DominionCellData a) origin final
-proofGuard = constantPresentation
-""",
-    "same-page position requires valid owning traces": """
-{-@ proofGuard :: category:PageElements scope origin final
-      -> arrow:{PageElementArrow scope source target |
-           pageElementPage (arrowSource arrow) == pageElementPage (arrowTarget arrow)}
-      -> {pageElementPosition (arrowSource arrow) == pageElementPosition (arrowTarget arrow)} @-}
-proofGuard :: PageElements scope origin final -> PageElementArrow scope source target -> ()
-proofGuard = samePagePosition
-""",
-    "same-page position requires equal page numbers": """
-{-@ proofGuard :: category:PageElements scope origin final
-      -> arrow:{PageElementArrow scope source target |
-           pageElementTraceValid category (arrowSource arrow)
-           && pageElementTraceValid category (arrowTarget arrow)}
-      -> {pageElementPosition (arrowSource arrow) == pageElementPosition (arrowTarget arrow)} @-}
-proofGuard :: PageElements scope origin final -> PageElementArrow scope source target -> ()
-proofGuard = samePagePosition
-""",
 }
 
 
 DOMINC_TRANSPORT_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeApplications #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
 module DominionTransportPublicGuard where
-import Atlas (Atlas, atlasPageElements, atlasDescription, atlasPresentationAction,
-  atlasActionMap, normalizeAtlasArrow, mapAtlasData, atlasDescriptionMap)
+import Atlas (Atlas, AtlasPresentation, atlasPresentationPagination, atlasPageElements, atlasDescription,
+  atlasFolio, atlasAcceptsDatum, atlasPresentationAction, atlasActionMap, normalizeAtlasArrow,
+  mapAtlasData, atlasDescriptionMap)
 import DomanialInclusion.Presentation
-  (DominionAtlas, DominionPaginationScope, dominionAtlas, dominionMapDataIdentity)
 import DomanialInclusion.Data (DominionCellData, identityCellMap, identityCellPreimage)
 import DomanialInsertion.Core (DomanialInsertion (..))
-import PageElements (pageElementTraceValid)
-import PageElements.Structure (PageElementArrow, arrowSource, arrowTarget)
+import Data.Proxy (Proxy (..))
+import Dominion (Dominion)
+import Folio (folioLength)
+import PageElements (pageElementTraceValid, pageElementsFolio)
+import PageElements.Structure (PageElement, PageElementArrow, arrowSource, arrowTarget)
+import Pagination (Pagination, paginationPageElements)
+
+{-@ observedOwner :: DominionAtlas owner a
+      -> {value:Atlas owner (DominionPaginationScope a) (DominionCellData a) () () |
+           folioLength (atlasFolio value) == 1} @-}
+observedOwner :: DominionAtlas owner a
+  -> Atlas owner (DominionPaginationScope a) (DominionCellData a) () ()
+observedOwner = dominionAtlas
+
+{-@ observedCanonical :: CanonicalDominion a => Proxy a
+      -> {value:Atlas (CanonicalDominionAtlasScope a) (DominionPaginationScope a) (DominionCellData a) () () |
+           folioLength (atlasFolio value) == 1} @-}
+observedCanonical :: forall a. CanonicalDominion a => Proxy a
+  -> Atlas (CanonicalDominionAtlasScope a) (DominionPaginationScope a) (DominionCellData a) () ()
+observedCanonical _ = dominionAtlas (canonicalDominionAtlas @a)
+
+{-@ observedPresentation :: Dominion a
+      -> {p:AtlasPresentation (DominionPaginationScope a) (DominionCellData a) () () |
+           folioLength (pageElementsFolio (paginationPageElements (atlasPresentationPagination p))) == 1} @-}
+observedPresentation :: Dominion a -> AtlasPresentation (DominionPaginationScope a) (DominionCellData a) () ()
+observedPresentation = dominionPresentation
+
+{-@ observedConstant :: pages:{Pagination scope origin final |
+           folioLength (pageElementsFolio (paginationPageElements pages)) == 1}
+      -> Dominion a
+      -> {p:AtlasPresentation scope (DominionCellData a) origin final | atlasPresentationPagination p == pages} @-}
+observedConstant :: Pagination scope origin final -> Dominion a
+  -> AtlasPresentation scope (DominionCellData a) origin final
+observedConstant = constantPresentation
+
+{-@ observedAcceptance :: owner:DominionAtlas ownerScope a
+      -> occurrence:PageElement (DominionPaginationScope a) object
+      -> datum:DominionCellData a object
+      -> {atlasAcceptsDatum (dominionAtlas owner) occurrence datum} @-}
+observedAcceptance :: DominionAtlas owner a
+  -> PageElement (DominionPaginationScope a) object -> DominionCellData a object -> ()
+observedAcceptance = dominionAcceptsDatum
 
 {-@ observedDescriptionMap :: owner:Atlas a s d o f
       -> arrow:{PageElementArrow s source target |
@@ -2531,47 +3766,40 @@ observedTransport :: DominionAtlas owner a
   -> PageElementArrow (DominionPaginationScope a) source target -> ()
 observedTransport = dominionMapDataIdentity
 """
+
+
+def dominion_transport_guard(name, old, new):
+    return public_observation_guard(DOMINC_TRANSPORT_PUBLIC_SOURCE, name, old, new)
+
+
 DOMINC_TRANSPORT_PUBLIC_GUARDS = {
-    "Dominion transport retains the entire identity forward map": r"""
-{-@ proofGuard :: owner:DominionAtlas ownerScope a
-      -> arrow:{PageElementArrow (DominionPaginationScope a) source target |
-           pageElementTraceValid (atlasPageElements (dominionAtlas owner)) (arrowSource arrow)
-           && pageElementTraceValid (atlasPageElements (dominionAtlas owner)) (arrowTarget arrow)}
-      -> {applyInsertion (mapAtlasData (dominionAtlas owner) arrow) /= identityCellMap} @-}
-proofGuard :: DominionAtlas owner a
-  -> PageElementArrow (DominionPaginationScope a) source target -> ()
-proofGuard = observedTransport
-""",
-    "Dominion transport retains the entire identity decoder": r"""
-{-@ proofGuard :: owner:DominionAtlas ownerScope a
-      -> arrow:{PageElementArrow (DominionPaginationScope a) source target |
-           pageElementTraceValid (atlasPageElements (dominionAtlas owner)) (arrowSource arrow)
-           && pageElementTraceValid (atlasPageElements (dominionAtlas owner)) (arrowTarget arrow)}
-      -> {preimage (mapAtlasData (dominionAtlas owner) arrow) /= identityCellPreimage} @-}
-proofGuard :: DominionAtlas owner a
-  -> PageElementArrow (DominionPaginationScope a) source target -> ()
-proofGuard = observedTransport
-""",
-    "Dominion transport requires valid owning traces": r"""
-{-@ proofGuard :: owner:DominionAtlas ownerScope a
-      -> arrow:PageElementArrow (DominionPaginationScope a) source target
-      -> {applyInsertion (mapAtlasData (dominionAtlas owner) arrow) == identityCellMap
-           && preimage (mapAtlasData (dominionAtlas owner) arrow) == identityCellPreimage} @-}
-proofGuard :: DominionAtlas owner a
-  -> PageElementArrow (DominionPaginationScope a) source target -> ()
-proofGuard = observedTransport
-""",
-    "Atlas transport retains the exact normalized presentation insertion": r"""
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> arrow:{PageElementArrow s source target |
-           pageElementTraceValid (atlasPageElements owner) (arrowSource arrow)
-           && pageElementTraceValid (atlasPageElements owner) (arrowTarget arrow)}
-      -> {mapAtlasData owner arrow /=
-           atlasActionMap (atlasPresentationAction (atlasDescription owner))
-             (normalizeAtlasArrow owner arrow)} @-}
-proofGuard :: Atlas a s d o f -> PageElementArrow s source target -> ()
-proofGuard = observedDescriptionMap
-""",
+    "Dominion owner observation retains its one-page certificate": dominion_transport_guard(
+        "observedOwner", "== 1", "/= 1"),
+    "canonical Dominion allocation retains its one-page certificate": dominion_transport_guard(
+        "observedCanonical", "== 1", "/= 1"),
+    "Dominion presentation retains its one-page recipe": dominion_transport_guard(
+        "observedPresentation", "== 1", "/= 1"),
+    "constant Atlas presentation requires a one-page folio": dominion_transport_guard(
+        "observedConstant", "{Pagination scope origin final |\n"
+        "           folioLength (pageElementsFolio (paginationPageElements pages)) == 1}",
+        "Pagination scope origin final"),
+    "constant Atlas presentation preserves the supplied pagination": dominion_transport_guard(
+        "observedConstant", "== pages", "/= pages"),
+    "Dominion owner accepts every constant datum": dominion_transport_guard(
+        "observedAcceptance", "atlasAcceptsDatum (dominionAtlas owner) occurrence datum",
+        "not (atlasAcceptsDatum (dominionAtlas owner) occurrence datum)"),
+    "Dominion transport retains the entire identity forward map": dominion_transport_guard(
+        "observedTransport", "== identityCellMap", "/= identityCellMap"),
+    "Dominion transport retains the entire identity decoder": dominion_transport_guard(
+        "observedTransport", "== identityCellPreimage", "/= identityCellPreimage"),
+    "Dominion transport requires a valid source trace": dominion_transport_guard(
+        "observedTransport", "pageElementTraceValid (atlasPageElements (dominionAtlas owner)) (arrowSource arrow)",
+        "True"),
+    "Dominion transport requires a valid target trace": dominion_transport_guard(
+        "observedTransport", "pageElementTraceValid (atlasPageElements (dominionAtlas owner)) (arrowTarget arrow)",
+        "True"),
+    "Atlas transport retains the exact normalized presentation insertion": dominion_transport_guard(
+        "observedDescriptionMap", "mapAtlasData owner arrow ==", "mapAtlasData owner arrow /="),
 }
 
 
@@ -5232,6 +6460,20 @@ observedOwnerAgreement = atlasWitnessOwnerAgrees
 observedOwner :: AtlasWitness object -> AtlasOwner
 observedOwner witness = withAtlasWitness witness (\AtlasObjectEquality owner -> atlasOwner owner)
 
+{-@ observedReopened :: witness:AtlasWitnessData object a s d
+      -> {result:AtlasWitnessData object a s d | result == witness} @-}
+observedReopened :: AtlasWitnessData object a s d -> AtlasWitnessData object a s d
+observedReopened witness = withAtlasWitnessData witness $ \equality owner ->
+  let rebuilt = atlasWitnessFor equality owner
+  in atlasWitnessOwnersEqual witness rebuilt `seq` rebuilt
+
+{-@ observedRawNormalization :: witness:AtlasWitnessData object a s d
+      -> source:PageElement s cell
+      -> {normalizeAtlasWitnessElement witness (normalizeAtlasWitnessElement witness source)
+           == normalizeAtlasWitnessElement witness source} @-}
+observedRawNormalization :: AtlasWitnessData object a s d -> PageElement s cell -> ()
+observedRawNormalization = atlasWitnessNormalizeValid
+
 {-@ observedWitness :: owner:Atlas a s d o f
       -> {witness:AtlasWitnessData (AtlasObject a s d) a s d | atlasWitnessOwner witness == atlasOwner owner} @-}
 observedWitness :: Atlas a s d o f -> AtlasWitnessData (AtlasObject a s d) a s d
@@ -5260,6 +6502,13 @@ observedNormalized witness source =
   atlasWitnessNormalizeValid witness source `seq` normalizeAtlasWitnessElement witness source
 """
 ATLAS_WITNESS_PUBLIC_GUARDS = {
+    "atlas witness reopening retains the whole witness": public_observation_guard(
+        ATLAS_WITNESS_PUBLIC_SOURCE, "observedReopened", "result == witness", "result /= witness"),
+    "atlas witness reopening cannot prove false": public_observation_guard(
+        ATLAS_WITNESS_PUBLIC_SOURCE, "observedReopened", "result == witness", "False"),
+    "atlas witness normalization is idempotent even without validity": public_observation_guard(
+        ATLAS_WITNESS_PUBLIC_SOURCE, "observedRawNormalization",
+        "== normalizeAtlasWitnessElement witness source", "/= normalizeAtlasWitnessElement witness source"),
     "atlas witness indexed construction does not substitute owners": r"""
 {-@ proofGuard :: first:Atlas a s d o f -> second:Atlas a s d o f
       -> {witness:AtlasWitness (AtlasObject a s d) | atlasWitnessOwner witness == atlasOwner first} @-}
@@ -5497,7 +6746,7 @@ TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
-module TransposalActionConstructionGuard where
+module TransposalActionConstructionPublicGuard where
 import AtlasTransposal.Element.Ownership
 import Atlas (AtlasWitness, AtlasMorphismAction, AtlasObjectAtlasScope, AtlasObjectPaginationScope,
   AtlasObjectCellData, atlasMorphismSource, atlasMorphismTarget, atlasMorphism)
@@ -5632,17 +6881,11 @@ TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE += _constructed_action_hom
 
 
 def transposal_action_hom_guard(old, new):
-    block = TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE.split("{-@ observedActionHom", 1)[1].split("\n{-@", 1)[0]
-    assert old in block
-    return "{-@ proofGuard" + block.replace("observedActionHom", "proofGuard").replace(old, new)
+    return public_observation_guard(TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE, "observedActionHom", old, new)
 
 
 def transposal_action_construction_guard(original, replacement, observed="observedActionConstruction"):
-    declaration = TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE.split("{-@ " + observed, 1)[1].split(
-        "\n" + observed + " = ", 1)[0]
-    assert original in declaration
-    return ("{-@ " + observed + declaration).replace(
-        observed, "proofGuard").replace(original, replacement, 1) + "\nproofGuard = " + observed + "\n"
+    return public_observation_guard(TRANSPOSAL_ACTION_CONSTRUCTION_SOURCE, observed, original, replacement)
 
 
 TRANSPOSAL_ACTION_CONSTRUCTION_GUARDS = {
@@ -5669,6 +6912,16 @@ TRANSPOSAL_ACTION_CONSTRUCTION_GUARDS = {
     "materialized transposal retains its source domain": transposal_action_construction_guard(
         "atlasTransposalSourceValid result == transposalElementValid (atlasMorphismSource action)",
         "atlasTransposalSourceValid result /= transposalElementValid (atlasMorphismSource action)"),
+    "materialized transposal retains its path domain": transposal_action_construction_guard(
+        "atlasTransposalPathValid result ==", "atlasTransposalPathValid result /="),
+    "materialized transposal retains its primitive Hom": transposal_action_construction_guard(
+        "symbolicHomPrimitiveMorphism (atlasTransposalHom result) ==",
+        "symbolicHomPrimitiveMorphism (atlasTransposalHom result) /="),
+    "materialized transposal requires the owning forward image": transposal_action_construction_guard(
+        "ownedTransposalElementRaw target == mapTransposalMorphismElement action (ownedTransposalElementRaw source)",
+        "True"),
+    "materialized transposal requires the owning inverse result": transposal_action_construction_guard(
+        "ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)", "True"),
     "materialized transposal requires its inverse law": transposal_action_construction_guard(
         "{backward (mapTransposalMorphismElement action (ownedTransposalElementRaw source))\n                == Just (ownedTransposalElementRaw source)}", "()"),
     "materialized transposal requires inverse membership": transposal_action_construction_guard(
@@ -5685,7 +6938,7 @@ TRANSPOSAL_HOM_COMPATIBILITY_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
-module TransposalHomCompatibilityGuard where
+module TransposalHomCompatibilityPublicGuard where
 import Atlas (Atlas, AtlasHom, AtlasWitness, materializeAtlasHom, mapAtlasMorphismObject)
 import Atlas.Witness
 import Atlas.Materialization (homSourceOwner, homTargetOwner)
@@ -5722,6 +6975,7 @@ observedStructuralTarget = atlasHomTargetOwner
            && transposalObjectsTargetOwner objects == homTargetOwner witness hom
            && transposalObjectsSource objects == atlasHomSourceValid witness hom
            && transposalObjectsTarget objects == atlasHomTargetValid witness hom
+           && transposalObjectsElement objects == mapAtlasMorphismObject (materializeAtlasHom witness hom)
            && transposalObjectsMap objects == mapAtlasHomObject witness hom} @-}
 observedHomObjects :: AtlasWitness source -> AtlasHom source target
   -> TransposalObjects (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source)
@@ -5741,9 +6995,7 @@ observedHomElement = mapAtlasHomObject
 
 
 def transposal_hom_compatibility_guard(name, old, new):
-    block = TRANSPOSAL_HOM_COMPATIBILITY_SOURCE.split("{-@ " + name, 1)[1].split("\n{-@", 1)[0]
-    assert old in block, (name, old)
-    return "{-@ proofGuard" + block.replace(name, "proofGuard").replace(old, new)
+    return public_observation_guard(TRANSPOSAL_HOM_COMPATIBILITY_SOURCE, name, old, new)
 
 
 TRANSPOSAL_HOM_COMPATIBILITY_GUARDS = {
@@ -5763,6 +7015,12 @@ TRANSPOSAL_HOM_COMPATIBILITY_GUARDS = {
         "observedStructuralTarget", "owner == homTargetOwner witness hom", "owner /= homTargetOwner witness hom"),
     "transposal Hom objects require recursive compatibility": transposal_hom_compatibility_guard(
         "observedHomObjects", "HomCompatible witness hom", "True"),
+    "transposal Hom objects retain the materialized raw function": transposal_hom_compatibility_guard(
+        "observedHomObjects", "transposalObjectsElement objects ==", "transposalObjectsElement objects /="),
+    "transposal Hom objects retain the structural source": transposal_hom_compatibility_guard(
+        "observedHomObjects", "transposalObjectsSourceOwner objects ==", "transposalObjectsSourceOwner objects /="),
+    "transposal Hom objects retain the structural target": transposal_hom_compatibility_guard(
+        "observedHomObjects", "transposalObjectsTargetOwner objects ==", "transposalObjectsTargetOwner objects /="),
     "transposal Hom objects retain the complete source domain": transposal_hom_compatibility_guard(
         "observedHomObjects", "transposalObjectsSource objects == atlasHomSourceValid witness hom",
         "transposalObjectsSource objects /= atlasHomSourceValid witness hom"),
@@ -5895,34 +7153,34 @@ observedNativeElement = atlasTransposalElement
 
 
 {-@ observedNative :: witness:AtlasWitness source
-  -> hom:{AtlasHom source target | HomCompatible witness hom
-       && atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
-  -> backward:(targetElement:AtlasTransposalElement target
-       -> Maybe ({sourceElement:AtlasTransposalElement source |
-            atlasHomTargetValid witness hom targetElement => atlasHomSourceValid witness hom sourceElement}))
-  -> ownedForward:(source:{OwnedAtlasTransposalElement source |
-         ownedTransposalElementOwner source == atlasWitnessOwner witness}
-       -> {target:OwnedAtlasTransposalElement target |
-            ownedTransposalElementOwner target == atlasHomTargetOwner witness hom
-            && ownedTransposalElementRaw target == mapAtlasHomObject witness hom (ownedTransposalElementRaw source)})
-  -> ownedBackward:(target:{OwnedAtlasTransposalElement target |
-         ownedTransposalElementOwner target == atlasHomTargetOwner witness hom}
-       -> {result:Maybe ({source:OwnedAtlasTransposalElement source |
-            ownedTransposalElementOwner source == atlasWitnessOwner witness}) |
-            ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)})
-  -> (sourceElement:{OwnedAtlasTransposalElement source |
-         ownedTransposalElementOwner sourceElement == atlasWitnessOwner witness}
-       -> {backward (mapAtlasHomObject witness hom (ownedTransposalElementRaw sourceElement))
-            == Just (ownedTransposalElementRaw sourceElement)})
-  -> {result:AtlasTransposal source target |
-       TransposalOwnedBy witness result
-       && atlasTransposalHom result == hom
-       && atlasTransposalSourceOwner result == Just (atlasWitnessOwner witness)
-       && atlasTransposalTargetOwner result == Just (atlasHomTargetOwner witness hom)
-       && atlasTransposalSourceValid result == atlasHomSourceValid witness hom
-       && atlasTransposalPathValid result == atlasHomSourceValid witness hom
-       && mapAtlasTransposalObject result == mapAtlasHomObject witness hom
-       && atlasTransposalPreimage result == backward}
+      -> hom:{AtlasHom source target | HomCompatible witness hom
+           && atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
+      -> backward:(targetElement:AtlasTransposalElement target
+           -> Maybe ({sourceElement:AtlasTransposalElement source |
+                atlasHomTargetValid witness hom targetElement => atlasHomSourceValid witness hom sourceElement}))
+      -> ownedForward:(source:{OwnedAtlasTransposalElement source |
+             ownedTransposalElementOwner source == atlasWitnessOwner witness}
+           -> {target:OwnedAtlasTransposalElement target |
+                ownedTransposalElementOwner target == atlasHomTargetOwner witness hom
+                && ownedTransposalElementRaw target == mapAtlasHomObject witness hom (ownedTransposalElementRaw source)})
+      -> ownedBackward:(target:{OwnedAtlasTransposalElement target |
+             ownedTransposalElementOwner target == atlasHomTargetOwner witness hom}
+           -> {result:Maybe ({source:OwnedAtlasTransposalElement source |
+                ownedTransposalElementOwner source == atlasWitnessOwner witness}) |
+                ownedTransposalPreimageRaw result == backward (ownedTransposalElementRaw target)})
+      -> (sourceElement:{OwnedAtlasTransposalElement source |
+             ownedTransposalElementOwner sourceElement == atlasWitnessOwner witness}
+           -> {backward (mapAtlasHomObject witness hom (ownedTransposalElementRaw sourceElement))
+                == Just (ownedTransposalElementRaw sourceElement)})
+      -> {result:AtlasTransposal source target |
+           TransposalOwnedBy witness result
+           && atlasTransposalHom result == hom
+           && atlasTransposalSourceOwner result == Just (atlasWitnessOwner witness)
+           && atlasTransposalTargetOwner result == Just (atlasHomTargetOwner witness hom)
+           && atlasTransposalSourceValid result == atlasHomSourceValid witness hom
+           && atlasTransposalPathValid result == atlasHomSourceValid witness hom
+           && mapAtlasTransposalObject result == mapAtlasHomObject witness hom
+           && atlasTransposalPreimage result == backward}
 @-}
 observedNative
   :: AtlasWitness source
@@ -6006,15 +7264,13 @@ observedNativeTargetMap witness arrow source =
            atlasTransposalPathValid second == atlasHomSourceValid (atlasTransposalTargetWitness witness first) secondHom}
       -> source:{AtlasTransposalElement source |
            atlasTransposalElementValid witness source && atlasTransposalPathValid first source}
-      -> {atlasTransposalPreimage (composeAtlasTransposals second first)
-           (mapAtlasTransposalObject (composeAtlasTransposals second first) source) == Just source} @-}
+      -> {atlasTransposalPathValid second (mapAtlasTransposalObject first source)} @-}
 observedTreeComposite :: AtlasWitness source -> AtlasTransposal source middle -> AtlasHom middle target
   -> AtlasTransposal middle target -> AtlasTransposalElement source -> ()
 observedTreeComposite witness first secondHom second source =
   atlasTransposalMapValid witness first source `seq`
   atlasHomSourceAgrees (atlasTransposalTargetWitness witness first) secondHom
-    (mapAtlasTransposalObject first source) `seq`
-  observedNativeComposite second first source
+    (mapAtlasTransposalObject first source)
 
 {-@ observedHomTargetWitness :: sourceWitness:AtlasWitness source -> hom:AtlasHom source target
       -> {witness:AtlasWitness target | atlasWitnessOwner witness == atlasHomTargetOwner sourceWitness hom} @-}
@@ -6128,20 +7384,11 @@ observedNativeAssociativity = atlasTransposalAssociativity
 
 """
 def native_transposal_guard(original, replacement):
-    signature = TRANSPOSAL_NATIVE_PUBLIC_SOURCE.split("{-@ observedNative ::", 1)[1].split(
-        "\nobservedNative = atlasTransposal", 1)[0]
-    assert original in signature
-    return ("{-@ observedNative ::" + signature).replace("observedNative", "proofGuard").replace(
-        original, replacement, 1) + "\nproofGuard = observedNative\n"
-
+    return public_observation_guard(TRANSPOSAL_NATIVE_PUBLIC_SOURCE, "observedNative", original, replacement)
 
 
 def native_law_guard(observed, original, replacement):
-    signature = TRANSPOSAL_NATIVE_PUBLIC_SOURCE.split("{-@ " + observed + " ::", 1)[1].split(
-        "\n" + observed + " =", 1)[0]
-    assert original in signature
-    return ("{-@ " + observed + " ::" + signature).replace(observed, "proofGuard").replace(
-        original, replacement, 1) + "\nproofGuard = " + observed + "\n"
+    return public_observation_guard(TRANSPOSAL_NATIVE_PUBLIC_SOURCE, observed, original, replacement)
 
 
 TRANSPOSAL_NATIVE_PUBLIC_GUARDS = {
@@ -6149,51 +7396,20 @@ TRANSPOSAL_NATIVE_PUBLIC_GUARDS = {
         "atlasTransposalHom result == hom", "atlasTransposalHom result /= hom"),
     "native transposal constructor requires Hom compatibility": native_transposal_guard(
         "HomCompatible witness hom", "True"),
-    "native transposal owner composition requires the first subtree certificate": r"""
-{-@ proofGuard :: witness:AtlasWitness source -> first:AtlasTransposal source middle
-      -> second:{AtlasTransposal middle target | TransposalOwnedBy (atlasTransposalTargetWitness witness first) second}
-      -> {result:AtlasTransposal source target | TransposalOwnedBy witness result} @-}
-proofGuard :: AtlasWitness source -> AtlasTransposal source middle -> AtlasTransposal middle target
-  -> AtlasTransposal source target
-proofGuard = observedOwnerComposite
-""",
-    "native transposal owner composition requires the second subtree certificate": r"""
-{-@ proofGuard :: witness:AtlasWitness source
-      -> first:{AtlasTransposal source middle | TransposalOwnedBy witness first}
-      -> second:{AtlasTransposal middle target | atlasTransposalSourceOwner second == Nothing
-           || atlasTransposalSourceOwner second == Just (atlasWitnessOwner (atlasTransposalTargetWitness witness first))}
-      -> {result:AtlasTransposal source target | TransposalOwnedBy witness result} @-}
-proofGuard :: AtlasWitness source -> AtlasTransposal source middle -> AtlasTransposal middle target
-  -> AtlasTransposal source target
-proofGuard = observedOwnerComposite
-""",
-    "native transposal owner composition requires the complete middle owner": r"""
-{-@ proofGuard :: witness:AtlasWitness source
-      -> first:{AtlasTransposal source middle | TransposalOwnedBy witness first}
-      -> second:{AtlasTransposal middle target | TransposalCompatible second}
-      -> {result:AtlasTransposal source target | TransposalOwnedBy witness result} @-}
-proofGuard :: AtlasWitness source -> AtlasTransposal source middle -> AtlasTransposal middle target
-  -> AtlasTransposal source target
-proofGuard = observedOwnerComposite
-""",
-    "native transposal tree target membership requires source membership": r"""
-{-@ proofGuard :: witness:AtlasWitness source -> arrow:AtlasTransposal source target
-      -> element:{AtlasTransposalElement source | atlasTransposalPathValid arrow element}
-      -> {result:AtlasTransposalElement target |
-           atlasTransposalElementValid (atlasTransposalTargetWitness witness arrow) result} @-}
-proofGuard :: AtlasWitness source -> AtlasTransposal source target
-  -> AtlasTransposalElement source -> AtlasTransposalElement target
-proofGuard = observedNativeTargetMap
-""",
-    "native transposal tree target membership requires path acceptance": r"""
-{-@ proofGuard :: witness:AtlasWitness source -> arrow:AtlasTransposal source target
-      -> element:{AtlasTransposalElement source | atlasTransposalElementValid witness element}
-      -> {result:AtlasTransposalElement target |
-           atlasTransposalElementValid (atlasTransposalTargetWitness witness arrow) result} @-}
-proofGuard :: AtlasWitness source -> AtlasTransposal source target
-  -> AtlasTransposalElement source -> AtlasTransposalElement target
-proofGuard = observedNativeTargetMap
-""",
+    "native transposal owner composition requires the first subtree certificate": native_law_guard(
+        "observedOwnerComposite", "TransposalOwnedBy witness first", "True"),
+    "native transposal owner composition requires the second subtree certificate": native_law_guard(
+        "observedOwnerComposite", "TransposalOwnedBy (atlasTransposalTargetWitness witness first) second", "atlasTransposalSourceOwner second == Nothing || atlasTransposalSourceOwner second == Just (atlasWitnessOwner (atlasTransposalTargetWitness witness first))"),
+    "native transposal owner composition requires the complete middle owner": native_law_guard(
+        "observedOwnerComposite", "TransposalOwnedBy (atlasTransposalTargetWitness witness first) second", "TransposalCompatible second"),
+    "native transposal tree target membership requires source membership": native_law_guard(
+        "observedNativeTargetMap", "atlasTransposalElementValid witness element", "True"),
+    "native transposal tree target membership requires path acceptance": native_law_guard(
+        "observedNativeTargetMap", "atlasTransposalPathValid arrow element", "True"),
+    "native transposal middle membership requires the second path domain": native_law_guard(
+        "observedTreeComposite", "atlasTransposalPathValid second == atlasHomSourceValid (atlasTransposalTargetWitness witness first) secondHom", "True"),
+    "native transposal middle membership requires the first path": native_law_guard(
+        "observedTreeComposite", "atlasTransposalPathValid first source", "True"),
     "native transposal tree target witness retains the stored owner": r"""
 {-@ proofGuard :: witness:AtlasWitness source
       -> arrow:{AtlasTransposal source target | atlasTransposalTargetOwner arrow /= Nothing}
@@ -6223,23 +7439,10 @@ proofGuard _ second = observedNativeTargetWitness second
 proofGuard :: AtlasWitness source -> AtlasTransposal source target -> AtlasTransposalElement source -> ()
 proofGuard witness arrow source = observedNativeTargetMap witness arrow source `seq` ()
 """,
-    "native transposal target witness membership requires its source owner": r"""
-{-@ proofGuard :: sourceWitness:AtlasWitness source -> hom:{AtlasHom source target | HomCompatible sourceWitness hom}
-      -> sourceElement:{AtlasTransposalElement source | atlasTransposalElementValid sourceWitness sourceElement}
-      -> {targetElement:AtlasTransposalElement target |
-           atlasTransposalElementValid (atlasHomTargetWitness sourceWitness hom) targetElement} @-}
-proofGuard :: AtlasWitness source -> AtlasHom source target -> AtlasTransposalElement source -> AtlasTransposalElement target
-proofGuard = observedTargetMap
-""",
-    "native transposal target witness membership requires source membership": r"""
-{-@ proofGuard :: sourceWitness:AtlasWitness source
-      -> hom:{AtlasHom source target | HomCompatible sourceWitness hom && atlasHomSourceOwner sourceWitness hom == atlasWitnessOwner sourceWitness}
-      -> sourceElement:AtlasTransposalElement source
-      -> {targetElement:AtlasTransposalElement target |
-           atlasTransposalElementValid (atlasHomTargetWitness sourceWitness hom) targetElement} @-}
-proofGuard :: AtlasWitness source -> AtlasHom source target -> AtlasTransposalElement source -> AtlasTransposalElement target
-proofGuard = observedTargetMap
-""",
+    "native transposal target witness membership requires its source owner": native_law_guard(
+        "observedTargetMap", "atlasHomSourceOwner sourceWitness hom == atlasWitnessOwner sourceWitness", "True"),
+    "native transposal target witness membership requires source membership": native_law_guard(
+        "observedTargetMap", "atlasTransposalElementValid sourceWitness sourceElement", "True"),
 
     "native transposal target witness retains the materialized owner": r"""
 {-@ proofGuard :: sourceWitness:AtlasWitness source -> hom:AtlasHom source target
@@ -6299,23 +7502,10 @@ proofGuard sourceWitness hom = observedHomTargetWitness sourceWitness hom `seq` 
         "atlasTransposalPathValid result == atlasHomSourceValid witness hom",
         "atlasTransposalPathValid result /= atlasHomSourceValid witness hom"),
 
-    "native transposal witnessed map requires owner agreement": r"""
-{-@ proofGuard :: witness:AtlasWitness source -> hom:{AtlasHom source target | HomCompatible witness hom}
-      -> sourceElement:{AtlasTransposalElement source | atlasTransposalElementValid witness sourceElement}
-      -> {targetElement:AtlasTransposalElement target | atlasHomTargetValid witness hom targetElement} @-}
-proofGuard :: AtlasWitness source -> AtlasHom source target -> AtlasTransposalElement source
-  -> AtlasTransposalElement target
-proofGuard = observedWitnessedMap
-""",
-    "native transposal witnessed map requires source membership": r"""
-{-@ proofGuard :: witness:AtlasWitness source
-      -> hom:{AtlasHom source target | HomCompatible witness hom && atlasHomSourceOwner witness hom == atlasWitnessOwner witness}
-      -> sourceElement:AtlasTransposalElement source
-      -> {targetElement:AtlasTransposalElement target | atlasHomTargetValid witness hom targetElement} @-}
-proofGuard :: AtlasWitness source -> AtlasHom source target -> AtlasTransposalElement source
-  -> AtlasTransposalElement target
-proofGuard = observedWitnessedMap
-""",
+    "native transposal witnessed map requires owner agreement": native_law_guard(
+        "observedWitnessedMap", "atlasHomSourceOwner witness hom == atlasWitnessOwner witness", "True"),
+    "native transposal witnessed map requires source membership": native_law_guard(
+        "observedWitnessedMap", "atlasTransposalElementValid witness sourceElement", "True"),
     "native transposal retains its materialized source domain": native_transposal_guard(
         "atlasTransposalSourceValid result == atlasHomSourceValid witness hom",
         "atlasTransposalSourceValid result /= atlasHomSourceValid witness hom"),
@@ -6358,6 +7548,7 @@ proofGuard :: AtlasWitness object -> AtlasWitness object -> PageElement (AtlasOb
 proofGuard _ second source = observedNativeElement second source
 """,
     "native transposal rejects unchecked order preservation": r"""
+{-@ proofGuard :: AtlasTransposal source target -> OrderedAtlasTransposal source target @-}
 proofGuard :: AtlasTransposal source target -> OrderedAtlasTransposal source target
 proofGuard transposal = orderedAtlasTransposal transposal (\_ _ -> ())
 """,
@@ -6412,7 +7603,7 @@ proofGuard = observedNativeIdentity
         TRANSPOSAL_NATIVE_PUBLIC_SOURCE, "observedOwnerCompositeInverse", "== Just (ownedTransposalElementRaw source)", "/= Just (ownedTransposalElementRaw source)"),
 
     "native transposal constructor requires the owning inverse law": native_transposal_guard(
-        "{backward (mapAtlasHomObject witness hom (ownedTransposalElementRaw sourceElement))\n            == Just (ownedTransposalElementRaw sourceElement)}", "()"),
+        "{backward (mapAtlasHomObject witness hom (ownedTransposalElementRaw sourceElement))\n                == Just (ownedTransposalElementRaw sourceElement)}", "()"),
     "native transposal constructor retains its owning forward action": native_transposal_guard(
         "ownedTransposalElementRaw target == mapAtlasHomObject witness hom (ownedTransposalElementRaw source)", "True"),
     "native transposal constructor retains every owning inverse result": native_transposal_guard(
@@ -6492,7 +7683,7 @@ TRANSPOSAL_OBJECTS_PUBLIC_GUARDS = {
 proofGuard :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
   -> (SomePageElement ss -> SomePageElement ts) -> (SomePageElement ss -> ())
   -> TransposalObjects sa ss sd ta ts td
-proofGuard = observedObjectAgreement
+proofGuard = transposalObjects
 """,
     "transposal materialization retains the raw element observation": r"""
 {-@ proofGuard :: objects:TransposalObjects sa ss sd ta ts td
@@ -6668,6 +7859,34 @@ observedCompositeMap :: TransposalAction ma ms md mo mf ta ts td to tf
 observedCompositeMap second first source = composeTransposalActionsMap second first source `seq`
   mapTransposalAction (composeTransposalActions second first) source
 
+{-@ observedOwnedMap :: second:TransposalAction ma ms md mo mf ta ts td to tf
+      -> first:{TransposalAction sa ss sd so sf ma ms md mo1 mf1 |
+           atlasOwner (transposalActionTarget first) == atlasOwner (transposalActionSource second)}
+      -> source:OwnedTransposalAt sa ss sd (transposalActionSource first)
+      -> {target:OwnedTransposalAt ta ts td (transposalActionTarget second) |
+           ownedTransposalElementRaw target ==
+             mapTransposalAction second (mapTransposalAction first (ownedTransposalElementRaw source))} @-}
+observedOwnedMap :: TransposalAction ma ms md mo mf ta ts td to tf
+  -> TransposalAction sa ss sd so sf ma ms md mo1 mf1 -> OwnedTransposalElement sa ss sd
+  -> OwnedTransposalElement ta ts td
+observedOwnedMap second first source =
+  composeTransposalActionsMap second first (ownedTransposalElementRaw source) `seq`
+  mapOwnedTransposalAction (composeTransposalActions second first) source
+
+{-@ observedOwnedPreimage :: second:TransposalAction ma ms md mo mf ta ts td to tf
+      -> first:{TransposalAction sa ss sd so sf ma ms md mo1 mf1 |
+           atlasOwner (transposalActionTarget first) == atlasOwner (transposalActionSource second)}
+      -> target:OwnedTransposalAt ta ts td (transposalActionTarget second)
+      -> {result:Maybe (OwnedTransposalAt sa ss sd (transposalActionSource first)) |
+           ownedTransposalPreimageRaw result == composePartialInverses
+             (transposalActionPreimage first) (transposalActionPreimage second) (ownedTransposalElementRaw target)} @-}
+observedOwnedPreimage :: TransposalAction ma ms md mo mf ta ts td to tf
+  -> TransposalAction sa ss sd so sf ma ms md mo1 mf1 -> OwnedTransposalElement ta ts td
+  -> Maybe (OwnedTransposalElement sa ss sd)
+observedOwnedPreimage second first target =
+  composeTransposalActionsPreimage second first (ownedTransposalElementRaw target) `seq`
+  ownedTransposalActionPreimage (composeTransposalActions second first) target
+
 {-@ observedIdentity :: owner:Atlas a s d o f -> source:TransposalElementData a s d
       -> {target:TransposalElementData a s d | target == source} @-}
 observedIdentity :: Atlas a s d o f -> TransposalElementData a s d -> TransposalElementData a s d
@@ -6677,9 +7896,7 @@ observedIdentity owner source = identityTransposalActionRetains owner source `se
 
 
 def transposal_action_guard(old, new):
-    contract = "{-@ observedAction" + TRANSPOSAL_ACTION_PUBLIC_SOURCE.split("{-@ observedAction", 1)[1].split("\n\n{-@ observedForward", 1)[0]
-    assert old in contract
-    return contract.replace(old, new, 1).replace("observedAction", "proofGuard").replace("proofGuard = transposalAction", "proofGuard = observedAction")
+    return public_observation_guard(TRANSPOSAL_ACTION_PUBLIC_SOURCE, "observedAction", old, new)
 
 
 TRANSPOSAL_ACTION_PUBLIC_GUARDS = {
@@ -6712,14 +7929,23 @@ proofGuard = observedWitnessedComposition
     "owned transposal action retains its raw inverse": transposal_action_guard(
         "transposalActionPreimage action == backward", "transposalActionPreimage action /= backward"),
     "owned transposal action requires the actual middle owner": r"""
+{-@ proofGuard :: TransposalAction ma ms md mo mf ta ts td to tf
+      -> TransposalAction sa ss sd so sf ma ms md mo1 mf1 -> TransposalAction sa ss sd so sf ta ts td to tf @-}
 proofGuard :: TransposalAction ma ms md mo mf ta ts td to tf
   -> TransposalAction sa ss sd so sf ma ms md mo1 mf1 -> TransposalAction sa ss sd so sf ta ts td to tf
-proofGuard = observedComposition
+proofGuard = composeTransposalActions
 """,
     "owned transposal action restricts the inverse law to its source domain": r"""
+{-@ proofGuard :: TransposalAction sa ss sd so sf ta ts td to tf -> OwnedTransposalElement sa ss sd -> () @-}
 proofGuard :: TransposalAction sa ss sd so sf ta ts td to tf -> OwnedTransposalElement sa ss sd -> ()
 proofGuard = transposalActionLeftInverse
 """,
+    "owned transposal action retains the entire composed owning map": public_observation_guard(
+        TRANSPOSAL_ACTION_PUBLIC_SOURCE, "observedOwnedMap",
+        "ownedTransposalElementRaw target ==", "ownedTransposalElementRaw target /="),
+    "owned transposal action retains the entire composed owning lookup": public_observation_guard(
+        TRANSPOSAL_ACTION_PUBLIC_SOURCE, "observedOwnedPreimage",
+        "ownedTransposalPreimageRaw result ==", "ownedTransposalPreimageRaw result /="),
     "owned transposal action retains the inverse law": r"""
 {-@ proofGuard :: action:TransposalAction sa ss sd so sf ta ts td to tf
       -> source:OwnedTransposalAt sa ss sd (transposalActionSource action)
@@ -6809,28 +8035,21 @@ observedValid :: Atlas a s d o f -> TransposalElementData a s d -> Bool
 observedValid owner element = withTransposalElementOf owner element
   (pageElementTraceValid (atlasPageElements owner))
 """
+
+
+def element_guard(name, old, new):
+    return public_observation_guard(TRANSPOSAL_ELEMENT_PUBLIC_SOURCE, name, old, new)
+
+
 TRANSPOSAL_ELEMENT_PUBLIC_GUARDS = {
-    "transposal owner transfer requires complete owner equality": r"""
-{-@ proofGuard :: first:Atlas a s d o f -> second:Atlas a s d o2 f2
-      -> element:{TransposalElementData a s d | transposalElementValid first element}
-      -> {result:TransposalElementData a s d | result == element && transposalElementValid second result} @-}
-proofGuard :: Atlas a s d o f -> Atlas a s d o2 f2
-  -> TransposalElementData a s d -> TransposalElementData a s d
-proofGuard = observedOwnerTransfer
-""",
-    "transposal owner transfer requires source membership": r"""
-{-@ proofGuard :: first:Atlas a s d o f
-      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
-      -> element:TransposalElementData a s d
-      -> {result:TransposalElementData a s d | result == element && transposalElementValid second result} @-}
-proofGuard :: Atlas a s d o f -> Atlas a s d o2 f2
-  -> TransposalElementData a s d -> TransposalElementData a s d
-proofGuard = observedOwnerTransfer
-""",
-    "transposal elements require an owning valid source": r"""
-proofGuard :: Atlas a s d o f -> PageElement s object -> TransposalElementData a s d
-proofGuard = observedElement
-""",
+    "transposal owner transfer requires complete owner equality": element_guard(
+        "observedOwnerTransfer", "{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}", "Atlas a s d o2 f2"),
+    "transposal owner transfer requires source membership": element_guard(
+        "observedOwnerTransfer", "{TransposalElementData a s d | transposalElementValid first element}",
+        "TransposalElementData a s d"),
+    "transposal elements require an owning valid source": element_guard(
+        "observedElement", "{PageElement s object | pageElementTraceValid (atlasPageElements owner) source}",
+        "PageElement s object"),
     "transposal elements retain the actual owner": r"""
 {-@ proofGuard :: owner:Atlas a s d o f -> other:Atlas a s d o f
       -> source:{PageElement s object | pageElementTraceValid (atlasPageElements owner) source}
@@ -6846,10 +8065,9 @@ proofGuard owner _ = observedElement owner
 proofGuard :: Atlas a s d o f -> PageElement s object -> TransposalElementData a s d
 proofGuard = observedElement
 """,
-    "transposal elements require validity for elimination": r"""
-proofGuard :: Atlas a s d o f -> TransposalElementData a s d -> SomePageElement s
-proofGuard = observedSource
-""",
+    "transposal elements require validity for elimination": element_guard(
+        "observedSource", "{TransposalElementData a s d | transposalElementValid owner element}",
+        "TransposalElementData a s d"),
     "transposal elements expose the exact stored occurrence": r"""
 {-@ proofGuard :: owner:Atlas a s d o f
       -> element:{TransposalElementData a s d | transposalElementValid owner element}
@@ -6974,31 +8192,94 @@ DOMINC_MORPHISM_PUBLIC_GUARDS[
         DOMINC_MORPHISM_PUBLIC_SOURCE[_page_law_start:_page_law_end],
         "      -> pageLaw:(SomePageElement (DominionPaginationScope a) -> SomePageElement (DominionPaginationScope a) -> ())\n")
 
-DOMINC_DATA_GUARDS = {
-    "constant Dominion preserves the supplied forward rank": """
-{-@ proofGuard :: owner:Dominion a -> value:a
-      -> {result:Natural | result /= rank owner value} @-}
-proofGuard :: Dominion a -> a -> Natural
-proofGuard owner value = rank (constantDominion owner) (dominionCellData value)
-""",
-    "constant Dominion preserves successful decoding outside its rank image too": """
-{-@ proofGuard :: owner:Dominion a -> index:{Natural | unrank owner index /= Nothing}
-      -> {result:Maybe (DominionCellData a object) | result == Nothing} @-}
-proofGuard :: Dominion a -> Natural -> Maybe (DominionCellData a object)
-proofGuard owner index = unrank (constantDominion owner) index
-""",
-    "constant cell insertion cannot change a datum": """
-{-@ proofGuard :: datum:DominionCellData a object
-      -> {result:DominionCellData a object | result /= datum} @-}
-proofGuard :: DominionCellData a object -> DominionCellData a object
-proofGuard datum = applyInsertion identityDominionCellInsertion datum
-""",
-    "constant cell insertion cannot discard its inverse": """
-{-@ proofGuard :: datum:DominionCellData a object
-      -> {result:Maybe (DominionCellData a object) | result == Nothing} @-}
-proofGuard :: DominionCellData a object -> Maybe (DominionCellData a object)
-proofGuard datum = preimage identityDominionCellInsertion datum
-""",
+DOMINC_DATA_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple" @-}
+module DominionCellPublicGuard where
+import DomanialInclusion.Data
+import DomanialInsertion.Core (DomanialInsertion (..))
+import Dominion (Dominion, rank, unrank)
+import Numeric.Natural (Natural)
+
+{-@ observedWrapped :: owner:Dominion a
+      -> {d:Dominion (DominionCellData a object) | rank d == constantCellRank owner
+           && unrank d == constantCellUnrank owner} @-}
+observedWrapped :: Dominion a -> Dominion (DominionCellData a object)
+observedWrapped = constantDominion
+
+{-@ observedRank :: owner:Dominion a -> x:a -> {n:Natural | n == rank owner x} @-}
+observedRank :: Dominion a -> a -> Natural
+observedRank owner x =
+  constantCellRank owner (dominionCellData x) `seq` rank (constantDominion owner) (dominionCellData x)
+
+{-@ reflect wrapCandidate @-}
+wrapCandidate :: Maybe a -> Maybe (DominionCellData a object)
+wrapCandidate Nothing = Nothing
+wrapCandidate (Just x) = Just (dominionCellData x)
+
+{-@ observedDecoder :: owner:Dominion a -> n:Natural
+      -> {v:Maybe (DominionCellData a object) | v == wrapCandidate (unrank owner n)} @-}
+observedDecoder :: Dominion a -> Natural -> Maybe (DominionCellData a object)
+observedDecoder owner n =
+  constantCellUnrank owner n `seq` case unrank owner n of
+    Nothing -> unrank (constantDominion owner) n
+    Just _ -> unrank (constantDominion owner) n
+
+{-@ observedIdentity :: {i:DomanialInsertion (DominionCellData a source) (DominionCellData a target) |
+      applyInsertion i == identityCellMap && preimage i == identityCellPreimage} @-}
+observedIdentity :: DomanialInsertion (DominionCellData a source) (DominionCellData a target)
+observedIdentity = identityDominionCellInsertion
+
+{-@ observedProject :: {i:DomanialInsertion (DominionCellData a object) a |
+      applyInsertion i == dominionCellDataValue && preimage i == dominionCellProjectionPreimage} @-}
+observedProject :: DomanialInsertion (DominionCellData a object) a
+observedProject = dominionCellProjection
+
+{-@ observedReconstruct :: datum:DominionCellData a object
+      -> {dominionCellData (dominionCellDataValue datum) == datum} @-}
+observedReconstruct :: DominionCellData a object -> ()
+observedReconstruct = dominionCellDataReconstruct
+
+{-@ observedMap :: f:(a -> b) -> x:a
+      -> {v:DominionCellData b target | v == dominionCellData (f x)} @-}
+observedMap :: (a -> b) -> a -> DominionCellData b target
+observedMap f x = mapDominionCellData f (dominionCellData x)
+
+{-@ observedFromTo :: f:(DominionCellData a object -> b) -> x:DominionCellData a object
+      -> {domIncHomFromValue (domIncHomToValue f) x == f x} @-}
+observedFromTo :: (DominionCellData a object -> b) -> DominionCellData a object -> ()
+observedFromTo = domIncHomLeftInverseValue
+
+{-@ observedToFrom :: f:(a -> b) -> x:a -> {domIncHomToValue (domIncHomFromValue f) x == f x} @-}
+observedToFrom :: (a -> b) -> a -> ()
+observedToFrom = domIncHomRightInverseValue
+"""
+
+
+def dominion_cell_guard(name, field):
+    return public_observation_guard(DOMINC_DATA_PUBLIC_SOURCE, name, field + " ==", field + " /=")
+
+
+DOMINC_DATA_PUBLIC_GUARDS = {
+    "constant Dominion preserves the entire ranking function": dominion_cell_guard("observedWrapped", "| rank d"),
+    "constant Dominion preserves the entire raw decoder": dominion_cell_guard("observedWrapped", "unrank d"),
+    "constant Dominion preserves the supplied forward rank": dominion_cell_guard("observedRank", "n"),
+    "constant Dominion preserves successful decoding outside its rank image too": dominion_cell_guard(
+        "observedDecoder", "v"),
+    "constant cell insertion cannot change a datum": dominion_cell_guard("observedIdentity", "applyInsertion i"),
+    "constant cell insertion cannot discard its inverse": dominion_cell_guard("observedIdentity", "preimage i"),
+    "constant cell projection retains its payload": dominion_cell_guard("observedProject", "applyInsertion i"),
+    "constant cell projection keeps its total inverse": dominion_cell_guard("observedProject", "preimage i"),
+    "constant cell projection reconstructs the datum": dominion_cell_guard(
+        "observedReconstruct", "dominionCellData (dominionCellDataValue datum)"),
+    "constant cell mapping applies the supplied function": dominion_cell_guard("observedMap", "v"),
+    "constant cell hom left inverse retains the function": dominion_cell_guard(
+        "observedFromTo", "domIncHomFromValue (domIncHomToValue f) x"),
+    "constant cell hom right inverse retains the function": dominion_cell_guard(
+        "observedToFrom", "domIncHomToValue (domIncHomFromValue f) x"),
 }
 
 COALITION_INSERTION_PUBLIC_SOURCE = r"""
@@ -7091,15 +8372,16 @@ module DominionCoalitionPublicGuard where
 import Atlas (Atlas, atlasFolio, atlasPageElements, atlasAcceptsDatum)
 import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers)
 import AtlasExtent (cellTraceValid)
-import Coalition.Element.Data (CoalitionData, coalitionElementValid, coalitionElementSource)
+import Coalition.Element.Data (CoalitionData, coalitionElementValid, coalitionElementSource, coalitionElementAt)
 import DomanialInsertion.Core (DomanialInsertion (..), applyInsertionRange)
 import DomanialInclusion.Coalition
   ( onePageCoverage, dominionCoalitionElement, coalitionValue, coalitionValuePreimage, dominionCoalitionUnit
-  , dominionCoalitionReconstruct, dominionCoalitionCounit, coaDomIncIsoLeftInverse )
-import DomanialInclusion.Data (DominionCellData)
+  , dominionCoalitionReconstruct, dominionCoalitionCounit, coaDomIncIsoLeftInverse, dominionDatumAt )
+import DomanialInclusion.Data (DominionCellData, dominionCellDataValue)
 import DomanialInclusion.Presentation (DominionAtlas, DominionPaginationScope, dominionAtlas)
 import Folio (folioLength)
 import PageElements (PageElement, originPageElement)
+import PageElements.Structure (SomePageElement(..))
 
 {-@ predicate DominionCoalitionValid O E =
       coalitionElementValid (dominionAtlas O) E
@@ -7122,6 +8404,18 @@ observedUnitRawPreimage :: DominionAtlas owner a
   -> CoalitionData owner (DominionPaginationScope a) (DominionCellData a) -> Maybe a
 observedUnitRawPreimage owner element =
   coalitionValuePreimage element `seq` preimage (dominionCoalitionUnit owner) element
+
+{-@ observedOriginDatum :: owner:DominionAtlas ownerScope a
+      -> occurrence:{PageElement (DominionPaginationScope a) object |
+           cellTraceValid (dominionAtlas owner) occurrence
+           && SomePageElement occurrence == originPageElement (atlasPageElements (dominionAtlas owner))}
+      -> element:{CoalitionData ownerScope (DominionPaginationScope a) (DominionCellData a) |
+           DominionCoalitionValid owner element}
+      -> {dominionCellDataValue (coalitionElementAt (dominionAtlas owner) occurrence element)
+           == coalitionValue element} @-}
+observedOriginDatum :: DominionAtlas owner a -> PageElement (DominionPaginationScope a) object
+  -> CoalitionData owner (DominionPaginationScope a) (DominionCellData a) -> ()
+observedOriginDatum = dominionDatumAt
 
 {-@ observedCounitRoundTrip :: owner:DominionAtlas ownerScope a
       -> element:{CoalitionData ownerScope (DominionPaginationScope a) (DominionCellData a) |
@@ -7155,6 +8449,12 @@ DOMINC_COALITION_PUBLIC_GUARDS = {
     'Dominion coalition unit retains its inverse on every raw target': public_observation_guard(
         DOMINC_COALITION_PUBLIC_SOURCE, 'observedUnitRawPreimage',
         'result == Just (coalitionValue element)', 'result == Nothing'),
+    'Dominion coalition transport retains the original dependent value': public_observation_guard(
+        DOMINC_COALITION_PUBLIC_SOURCE, 'observedOriginDatum',
+        '== coalitionValue element', '/= coalitionValue element'),
+    'Dominion coalition transport requires a certified source': public_observation_guard(
+        DOMINC_COALITION_PUBLIC_SOURCE, 'observedOriginDatum',
+        'DominionCoalitionValid owner element', 'True'),
     'one-page coverage covers the complete supplied input': public_observation_guard(
         DOMINC_COALITION_PUBLIC_SOURCE, 'observedCoverage',
         'coverageWitnessCovers owner source datum witness',
@@ -7338,32 +8638,165 @@ proofGuard targetAtlas targetOccurrence forward =
 }
 
 COALITION_ELEMENT_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/Coalitions/Coalition/Element/Data.hs"
-COALITION_PUBLIC_SOURCE = """
+COALITION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module PublicCoalitionGuard where
 import Coalition.Element
-import Atlas (Atlas, atlasPageElements)
+import Atlas (Atlas, atlasPageElements, atlasAcceptsDatum)
+import AtlasExtent (cellTraceValid)
 import AtlasCoveredPageElement
   ( CoveredPageElement, coveredPageElementValid, coverageWitnessOriginRank
-  , atlasCoveredPageElementWitness )
-import PageElements (originPageElement)
+  , atlasCoveredPageElementWitness, CoverageWitness, coverageWitnessCovers )
+import PageElements (PageElement, pageElementDomain, originPageElement)
+import PageElements.Structure (SomePageElement (..))
+import PageElements.Ownership (OwnedPageElement, ownedPageElement, ownedPageElementDomain)
 {-@ predicate PublicCoalitionValid A E = coalitionElementValid A E
       && coalitionElementSource E == originPageElement (atlasPageElements A) @-}
+
+{-@ observedOwnedCoalition :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && cellTraceValid owner (ownedPageElement source)
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}
+      -> {result:CoalitionData a s d |
+           coalitionElementValid owner result
+           && coalitionElementSource result == SomePageElement (ownedPageElement source)
+           && coalitionElementRank result == coverageWitnessOriginRank witness
+           && viewCoalitionElement result == CoalitionView (ownedPageElement source) datum} @-}
+observedOwnedCoalition :: Atlas a s d o f -> OwnedPageElement s object -> d object
+  -> CoverageWitness a s d -> CoalitionData a s d
+observedOwnedCoalition owner source datum witness =
+  coalitionElementView owner source datum witness `seq`
+  coalitionElementViewSource (coalitionElement owner source datum witness) `seq`
+  coalitionElement owner source datum witness
+
+{-@ observedOwnedElimination :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && cellTraceValid owner (ownedPageElement source)
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}
+      -> useElement:(forall other. PageElement s other -> d other -> result)
+      -> {withCoalitionElement (coalitionElement owner source datum witness) useElement
+           == useElement (ownedPageElement source) datum} @-}
+observedOwnedElimination :: Atlas a s d o f -> OwnedPageElement s object -> d object
+  -> CoverageWitness a s d -> (forall other. PageElement s other -> d other -> result) -> ()
+observedOwnedElimination = coalitionElementEliminate
+
+{-@ observedOwnedIndependent :: owner:Atlas a s d o f
+      -> source:{OwnedPageElement s object |
+           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
+           && cellTraceValid owner (ownedPageElement source)
+           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
+      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
+      -> first:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum first}
+      -> second:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum second}
+      -> {coalitionElement owner source datum first == coalitionElement owner source datum second} @-}
+observedOwnedIndependent :: Atlas a s d o f -> OwnedPageElement s object -> d object
+  -> CoverageWitness a s d -> CoverageWitness a s d -> ()
+observedOwnedIndependent = coalitionElementWitnessIndependent
+
+{-@ observedCertifiedCoalitionView :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | coalitionElementValid owner element
+           && coalitionElementSource element == originPageElement (atlasPageElements owner)}
+      -> {result:CoalitionView s d | result == viewCoalitionElement element} @-}
+observedCertifiedCoalitionView :: Atlas a s d o f -> CoalitionData a s d -> CoalitionView s d
+observedCertifiedCoalitionView owner element =
+  withCoalitionElementOf owner element (\source datum _ -> CoalitionView source datum)
+
+{-@ observedCertifiedCoalitionRank :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | coalitionElementValid owner element
+           && coalitionElementSource element == originPageElement (atlasPageElements owner)}
+      -> {result:Bool | result} @-}
+observedCertifiedCoalitionRank :: Atlas a s d o f -> CoalitionData a s d -> Bool
+observedCertifiedCoalitionRank owner element =
+  withCoalitionElementOf owner element
+    (\_ _ witness -> coverageWitnessOriginRank witness == coalitionElementRank element)
+
+{-@ observedRank :: owner:Atlas a s d o f
+      -> left:{CoalitionData a s d | PublicCoalitionValid owner left}
+      -> right:{CoalitionData a s d | PublicCoalitionValid owner right
+           && coalitionElementRank right == coalitionElementRank left}
+      -> {left == right} @-}
+observedRank :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d -> ()
+observedRank = coalitionElementRankExtensionality
+
+{-@ observedCode :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | PublicCoalitionValid owner element}
+      -> {coalitionUnrank owner (coalitionElementCode element) == Just element} @-}
+observedCode :: Atlas a s d o f -> CoalitionData a s d -> ()
+observedCode = coalitionRankRoundTrip
+
+{-@ observedViewSource :: element:CoalitionData a s d
+      -> {coalitionViewSource (viewCoalitionElement element) == coalitionElementSource element} @-}
+observedViewSource :: CoalitionData a s d -> ()
+observedViewSource = coalitionElementViewSource
 """
 
-COALITION_CANONICAL_GUARDS = {
-    "coalition canonicalization rank equality requires equal ranks": """
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> left:{CoalitionData a s d | PublicCoalitionValid owner left}
-      -> right:{CoalitionData a s d | PublicCoalitionValid owner right}
-      -> {left == right} @-}
-proofGuard :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d -> ()
-proofGuard = coalitionElementRankExtensionality
-""",
+COALITION_PUBLIC_GUARDS = {
+    "owned coalition factory requires the actual page domain": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)\n           && ", ""),
+    "owned coalition factory requires the actual origin": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "&& SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)", ""),
+    "owned coalition factory establishes canonical cache validity": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "coalitionElementValid owner result", "not (coalitionElementValid owner result)",
+        delegate_postcondition=True),
+    "owned coalition factory requires coverage of the actual datum": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}",
+        "witness:CoverageWitness a s d"),
+    "owned coalition factory retains the original occurrence": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "coalitionElementSource result == SomePageElement", "coalitionElementSource result /= SomePageElement",
+        delegate_postcondition=True),
+    "owned coalition factory retains the original dependent payload": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "viewCoalitionElement result == CoalitionView", "viewCoalitionElement result /= CoalitionView",
+        delegate_postcondition=True),
+    "owned coalition factory retains the original witness rank": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedCoalition",
+        "coalitionElementRank result == coverageWitnessOriginRank", "coalitionElementRank result /= coverageWitnessOriginRank",
+        delegate_postcondition=True),
+    "owned coalition factory elimination retains the complete payload": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedElimination",
+        "== useElement (ownedPageElement source) datum", "/= useElement (ownedPageElement source) datum"),
+    "owned coalition factory is independent of a valid coverage choice": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedOwnedIndependent",
+        "== coalitionElement owner source datum second", "/= coalitionElement owner source datum second"),
+    "owned coalition certified elimination retains the original view": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedCertifiedCoalitionView",
+        "result == viewCoalitionElement element", "result /= viewCoalitionElement element",
+        delegate_postcondition=True),
+    "owned coalition certified elimination retains the witness rank": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedCertifiedCoalitionRank",
+        "{result:Bool | result}", "{result:Bool | not result}", delegate_postcondition=True),
+    "coalition canonicalization rank equality requires equal ranks": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedRank",
+        "coalitionElementRank right == coalitionElementRank left", "True"),
+    **{
+        f"coalition canonicalization rank equality requires a canonical {side} record": public_observation_guard(
+            COALITION_PUBLIC_SOURCE, "observedRank", f"PublicCoalitionValid owner {side}", "True")
+        for side in ("left", "right")
+    },
+    "coalition canonicalization code recovers the complete record": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedCode", "== Just element", "/= Just element"),
+    "coalition canonicalization code needs both valid caches": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedCode", "PublicCoalitionValid owner element",
+        "coalitionElementSource element == originPageElement (atlasPageElements owner)"),
+    "coalition canonicalization view keeps the raw occurrence": public_observation_guard(
+        COALITION_PUBLIC_SOURCE, "observedViewSource",
+        "== coalitionElementSource element", "/= coalitionElementSource element"),
     "coalition canonicalization round trip preserves the exact record": """
 {-@ proofGuard :: owner:Atlas a s d o f
       -> element:{CoalitionData a s d | PublicCoalitionValid owner element}
@@ -7859,6 +9292,214 @@ DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_GUARDS = {
         'componentInverseSource result == input', 'componentInverseSource result == otherInput'),
 }
 
+DOMANIAL_HOM_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module DomanialHomPublicGuard where
+import Atlas (Atlas, AtlasObject)
+import Atlas.Witness (AtlasObjectEquality(..), AtlasWitness, AtlasWitnessData, atlasWitnessData,
+   atlasWitnessElementValid, atlasWitnessOwner, atlasOwner)
+import DomanialInclusion.Hom (stableCoalitionMapFor)
+import Coalition.Element.Data (CoalitionData, coalitionElementSource)
+import Coalition.Element.Witness (coalitionWitnessValid, coalitionWitnessOrigin, coalitionWitnessDatum)
+import DomanialInclusion
+  (DominionAtlas, DominionAtlasObject, dominionAtlas, dominionMap, dominionTransversalImage,
+   DominionCellData, domanialInclusionFunctorObject, domanialInclusionFunctorHom,
+   domanialInclusionFunctorIdentity, domanialInclusionFunctorComposition,
+   domIncCoaHomEquivTo, domIncCoaHomEquivFrom, domIncCoaHomEquivLeftInverseCanonical,
+   dominionAdjunction, dominionLemma)
+import DomanialInclusion.Coalition (coalitionInsertionPreimage)
+import DomanialInclusion.Presentation (DominionPaginationScope)
+import DomanialInsertion.Core
+  (DomanialInsertion, applyInsertion, preimage, composePartialInverses, identityInsertion, composeInsertions)
+import PageElements.Structure (PageElement, SomePageElement(..))
+import StableAtlasTransversal
+  (StableAtlasTransversal, composeStableAtlasTransversals, identityStableAtlasTransversal, stableCoalitionWitnessPreimage)
+
+{-@ observedObject :: source:DominionAtlas owner a
+      -> {result:AtlasWitness (DominionAtlasObject owner a) |
+           atlasWitnessOwner result == atlasOwner (dominionAtlas source)} @-}
+observedObject :: DominionAtlas owner a -> AtlasWitness (DominionAtlasObject owner a)
+observedObject = domanialInclusionFunctorObject
+
+{-@ observedArrow :: source:DominionAtlas owner a -> target:DominionAtlas targetOwner b
+      -> insertion:DomanialInsertion a b
+      -> {result:StableAtlasTransversal (DominionAtlasObject owner a) (DominionAtlasObject targetOwner b) |
+           result == dominionMap source target insertion
+           && DomanialHomOwned source (atlasWitnessData (dominionAtlas target)) result} @-}
+observedArrow :: DominionAtlas owner a -> DominionAtlas targetOwner b -> DomanialInsertion a b
+  -> StableAtlasTransversal (DominionAtlasObject owner a) (DominionAtlasObject targetOwner b)
+observedArrow = domanialInclusionFunctorHom
+
+{-@ observedRight :: source:DominionAtlas owner a -> witness:AtlasWitnessData target ta ts td
+      -> insertion:DomanialInsertion <{\x -> coalitionWitnessValid witness x
+           && coalitionElementSource x == coalitionWitnessOrigin witness}> a (CoalitionData ta ts td)
+      -> backward:(forall cell. PageElement ts cell -> td cell -> Maybe a)
+      -> leftInverse:(forall cell. occurrence:{PageElement ts cell |
+           atlasWitnessElementValid witness occurrence && SomePageElement occurrence == coalitionWitnessOrigin witness}
+           -> x:a -> {backward occurrence (coalitionWitnessDatum witness occurrence (applyInsertion insertion x)) == Just x})
+      -> value:a -> raw:CoalitionData ta ts td
+      -> {applyInsertion (domIncCoaHomEquivTo source witness
+            (domIncCoaHomEquivFrom source witness insertion backward leftInverse)) value == applyInsertion insertion value
+          && preimage (domIncCoaHomEquivTo source witness
+            (domIncCoaHomEquivFrom source witness insertion backward leftInverse)) raw == preimage insertion raw} @-}
+observedRight :: DominionAtlas owner a -> AtlasWitnessData target ta ts td
+  -> DomanialInsertion a (CoalitionData ta ts td)
+  -> (forall cell. PageElement ts cell -> td cell -> Maybe a)
+  -> (forall cell. PageElement ts cell -> a -> ()) -> a -> CoalitionData ta ts td -> ()
+observedRight = case dominionAdjunction of (_, law, _, _) -> law
+
+{-@ observedLeft :: source:DominionAtlas owner a -> witness:AtlasWitnessData target ta ts td
+      -> arrow:{StableAtlasTransversal (DominionAtlasObject owner a) target | DomanialHomOwned source witness arrow}
+      -> backward:(forall cell. PageElement ts cell -> td cell -> Maybe a)
+      -> leftInverse:(forall cell. occurrence:{PageElement ts cell |
+           atlasWitnessElementValid witness occurrence && SomePageElement occurrence == coalitionWitnessOrigin witness}
+           -> x:a -> {backward occurrence (coalitionWitnessDatum witness occurrence
+                (applyInsertion (domIncCoaHomEquivTo source witness arrow) x)) == Just x})
+      -> value:a -> raw:CoalitionData ta ts td
+      -> {dominionTransversalImage source witness (domIncCoaHomEquivFrom source witness
+            (domIncCoaHomEquivTo source witness arrow) backward leftInverse) value
+              == applyInsertion (domIncCoaHomEquivTo source witness arrow) value
+          && stableCoalitionWitnessPreimage witness (domIncCoaHomEquivFrom source witness
+            (domIncCoaHomEquivTo source witness arrow) backward leftInverse) raw
+              == coalitionInsertionPreimage source (domIncCoaHomEquivTo source witness arrow) raw} @-}
+observedLeft :: DominionAtlas owner a -> AtlasWitnessData target ta ts td
+  -> StableAtlasTransversal (DominionAtlasObject owner a) target
+  -> (forall cell. PageElement ts cell -> td cell -> Maybe a)
+  -> (forall cell. PageElement ts cell -> a -> ()) -> a -> CoalitionData ta ts td -> ()
+observedLeft = case dominionAdjunction of (law, _, _, _) -> law
+
+{-@ observedCanonical :: source:DominionAtlas owner a -> witness:AtlasWitnessData target ta ts td
+      -> arrow:{StableAtlasTransversal (DominionAtlasObject owner a) target | DomanialHomOwned source witness arrow}
+      -> backward:(forall cell. PageElement ts cell -> td cell -> Maybe a)
+      -> leftInverse:(forall cell. occurrence:{PageElement ts cell |
+           atlasWitnessElementValid witness occurrence && SomePageElement occurrence == coalitionWitnessOrigin witness}
+           -> x:a -> {backward occurrence (coalitionWitnessDatum witness occurrence
+                (applyInsertion (domIncCoaHomEquivTo source witness arrow) x)) == Just x})
+      -> raw:{CoalitionData ta ts td | coalitionWitnessValid witness raw && coalitionElementSource raw == coalitionWitnessOrigin witness}
+      -> {stableCoalitionWitnessPreimage witness (domIncCoaHomEquivFrom source witness
+            (domIncCoaHomEquivTo source witness arrow) backward leftInverse) raw
+              == stableCoalitionWitnessPreimage witness arrow raw} @-}
+observedCanonical :: DominionAtlas owner a -> AtlasWitnessData target ta ts td
+  -> StableAtlasTransversal (DominionAtlasObject owner a) target
+  -> (forall cell. PageElement ts cell -> td cell -> Maybe a)
+  -> (forall cell. PageElement ts cell -> a -> ()) -> CoalitionData ta ts td -> ()
+observedCanonical = domIncCoaHomEquivLeftInverseCanonical
+
+{-@ observedNaturalityLeft :: source:DominionAtlas owner a -> middle:DominionAtlas middleOwner b
+      -> target:Atlas ta ts td to tf -> insertion:DomanialInsertion a b
+      -> second:{StableAtlasTransversal (DominionAtlasObject middleOwner b) (AtlasObject ta ts td) |
+           DomanialHomOwned middle (atlasWitnessData target) second}
+      -> value:a -> raw:CoalitionData ta ts td
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData target)
+           (composeStableAtlasTransversals second (dominionMap source middle insertion))) value
+          == applyInsertion (domIncCoaHomEquivTo middle (atlasWitnessData target) second) (applyInsertion insertion value)
+          && preimage (domIncCoaHomEquivTo source (atlasWitnessData target)
+           (composeStableAtlasTransversals second (dominionMap source middle insertion))) raw
+          == composePartialInverses (preimage insertion)
+               (preimage (domIncCoaHomEquivTo middle (atlasWitnessData target) second)) raw} @-}
+observedNaturalityLeft :: DominionAtlas owner a -> DominionAtlas middleOwner b
+  -> Atlas ta ts td to tf -> DomanialInsertion a b
+  -> StableAtlasTransversal (DominionAtlasObject middleOwner b) (AtlasObject ta ts td)
+  -> a -> CoalitionData ta ts td -> ()
+observedNaturalityLeft = case dominionLemma of (_, _, law, _) -> law
+
+{-@ observedNaturalityRight :: source:DominionAtlas owner a
+      -> middle:Atlas ma ms md mo mf -> target:Atlas ta ts td to tf
+      -> first:{StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ma ms md) |
+           DomanialHomOwned source (atlasWitnessData middle) first}
+      -> second:{StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td) |
+           StableCoalitionOwned middle target second}
+      -> value:a -> raw:CoalitionData ta ts td
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData target)
+           (composeStableAtlasTransversals second first)) value
+          == applyInsertion (stableCoalitionMapFor AtlasObjectEquality middle target second)
+               (applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData middle) first) value)
+          && preimage (domIncCoaHomEquivTo source (atlasWitnessData target)
+           (composeStableAtlasTransversals second first)) raw
+          == composePartialInverses (preimage (domIncCoaHomEquivTo source (atlasWitnessData middle) first))
+               (preimage (stableCoalitionMapFor AtlasObjectEquality middle target second)) raw} @-}
+observedNaturalityRight :: DominionAtlas owner a -> Atlas ma ms md mo mf -> Atlas ta ts td to tf
+  -> StableAtlasTransversal (DominionAtlasObject owner a) (AtlasObject ma ms md)
+  -> StableAtlasTransversal (AtlasObject ma ms md) (AtlasObject ta ts td)
+  -> a -> CoalitionData ta ts td -> ()
+observedNaturalityRight = case dominionLemma of (_, _, _, law) -> law
+
+{-@ observedMapIdentity :: source:DominionAtlas owner a -> value:a
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas source))
+            (dominionMap source source identityInsertion)) value
+          == applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas source))
+            identityStableAtlasTransversal) value} @-}
+observedMapIdentity :: DominionAtlas owner a -> a -> ()
+observedMapIdentity = domanialInclusionFunctorIdentity
+
+{-@ observedMapComposition :: source:DominionAtlas owner a -> middle:DominionAtlas middleOwner b
+      -> target:DominionAtlas targetOwner c
+      -> first:DomanialInsertion a b -> second:DomanialInsertion b c -> value:a
+      -> raw:CoalitionData targetOwner (DominionPaginationScope c) (DominionCellData c)
+      -> {applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
+            (dominionMap source target (composeInsertions second first))) value
+          == applyInsertion (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
+            (composeStableAtlasTransversals (dominionMap middle target second)
+              (dominionMap source middle first))) value
+          && preimage (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
+            (dominionMap source target (composeInsertions second first))) raw
+          == preimage (domIncCoaHomEquivTo source (atlasWitnessData (dominionAtlas target))
+            (composeStableAtlasTransversals (dominionMap middle target second)
+              (dominionMap source middle first))) raw} @-}
+observedMapComposition :: DominionAtlas owner a -> DominionAtlas middleOwner b -> DominionAtlas targetOwner c
+  -> DomanialInsertion a b -> DomanialInsertion b c -> a
+  -> CoalitionData targetOwner (DominionPaginationScope c) (DominionCellData c) -> ()
+observedMapComposition = domanialInclusionFunctorComposition
+"""
+
+DOMANIAL_HOM_PUBLIC_GUARDS = {
+    'Domanial hom object retains the original Atlas owner': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedObject',
+        '== atlasOwner (dominionAtlas source)', '/= atlasOwner (dominionAtlas source)'),
+    'Domanial hom action retains the whole mapped arrow': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedArrow',
+        'result == dominionMap source target insertion', 'result /= dominionMap source target insertion'),
+    'Domanial hom right inverse retains the original forward action': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedRight', '== applyInsertion insertion value', '/= applyInsertion insertion value'),
+    'Domanial hom right inverse preserves off-image successes': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedRight', '== preimage insertion raw', '== Nothing'),
+    'Domanial hom left inverse preserves the origin image': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedLeft', '== applyInsertion (domIncCoaHomEquivTo source witness arrow) value',
+        '/= applyInsertion (domIncCoaHomEquivTo source witness arrow) value'),
+    'Domanial hom left inverse reconstructs the source under its owner': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedLeft',
+        '== coalitionInsertionPreimage source (domIncCoaHomEquivTo source witness arrow) raw', '== Nothing'),
+    'Domanial hom canonical left inverse retains the original source': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedCanonical',
+        '== stableCoalitionWitnessPreimage witness arrow raw', '/= stableCoalitionWitnessPreimage witness arrow raw'),
+    'Domanial hom canonical left inverse requires a certified target': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedCanonical',
+        '{CoalitionData ta ts td | coalitionWitnessValid witness raw && coalitionElementSource raw == coalitionWitnessOrigin witness}',
+        'CoalitionData ta ts td'),
+    'Domanial hom left naturality preserves the complete image': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedNaturalityLeft',
+        '== applyInsertion (domIncCoaHomEquivTo middle', '/= applyInsertion (domIncCoaHomEquivTo middle'),
+    'Domanial hom left naturality retains the original inverse': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedNaturalityLeft',
+        '== composePartialInverses (preimage insertion)', '/= composePartialInverses (preimage insertion)'),
+    'Domanial hom right naturality preserves the complete image': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedNaturalityRight',
+        '== applyInsertion (stableCoalitionMapFor AtlasObjectEquality middle', '/= applyInsertion (stableCoalitionMapFor AtlasObjectEquality middle'),
+    'Domanial hom right naturality preserves failure and success': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedNaturalityRight',
+        '== composePartialInverses', '/= composePartialInverses'),
+    'Domanial hom identity preserves the complete result': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedMapIdentity', '== applyInsertion', '/= applyInsertion'),
+    'Domanial hom composition preserves the complete result': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedMapComposition', '== applyInsertion', '/= applyInsertion'),
+    'Domanial hom composition preserves the raw lookup': public_observation_guard(
+        DOMANIAL_HOM_PUBLIC_SOURCE, 'observedMapComposition', '== preimage', '/= preimage'),
+}
+
 DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 #include "LiquidPlugin.h"
@@ -8113,40 +9754,6 @@ MAPPED_COALITION_IMAGE_PUBLIC_GUARDS = {
         'mapCoalitionElement sourceOwner transversal source == expected', 'mapCoalitionElement sourceOwner transversal source /= expected'),
 }
 
-COALITION_IMAGE_OWNERS_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module CoalitionImageOwnersPublicGuard where
-import Atlas (Atlas, atlasOwner)
-import AtlasCoveredPageElement (CoveredPageElement, coveredPageElementValid)
-import Coalition.Element.Data (coalitionFromCovered)
-import Coalition.Element.Image (coalitionFromCoveredOwners)
-
-{-@ observedOwners :: first:Atlas a s d o f
-      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
-      -> covered:{CoveredPageElement a s d | coveredPageElementValid first covered}
-      -> {coveredPageElementValid second covered
-           && coalitionFromCovered first covered == coalitionFromCovered second covered} @-}
-observedOwners :: Atlas a s d o f -> Atlas a s d o2 f2 -> CoveredPageElement a s d -> ()
-observedOwners = coalitionFromCoveredOwners
-"""
-
-COALITION_IMAGE_OWNERS_PUBLIC_GUARDS = {
-    'coalition image owners require complete owner equality': public_observation_guard(
-        COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, 'observedOwners',
-        'atlasOwner second == atlasOwner first', 'True'),
-    'coalition image owners require valid covered input': public_observation_guard(
-        COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, 'observedOwners',
-        'coveredPageElementValid first covered', 'True'),
-    'coalition image owners retain the whole canonical result': public_observation_guard(
-        COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, 'observedOwners',
-        'coalitionFromCovered first covered == coalitionFromCovered second covered',
-        'coalitionFromCovered first covered /= coalitionFromCovered second covered'),
-}
-
 MATERIALIZED_APPLICATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -8208,6 +9815,14 @@ import Coalition.Element
 import PageElements (originPageElement)
 {-@ predicate PublicCoalitionValid A E = coalitionElementValid A E
       && coalitionElementSource E == originPageElement (atlasPageElements A) @-}
+
+{-@ observedOwners :: first:Atlas a s d o f
+      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
+      -> covered:{CoveredPageElement a s d | coveredPageElementValid first covered}
+      -> {coveredPageElementValid second covered
+           && coalitionFromCovered first covered == coalitionFromCovered second covered} @-}
+observedOwners :: Atlas a s d o f -> Atlas a s d o2 f2 -> CoveredPageElement a s d -> ()
+observedOwners = coalitionFromCoveredOwners
 
 {-@ observedCovered :: owner:Atlas a s d o f
       -> element:{CoalitionData a s d | PublicCoalitionValid owner element}
@@ -8397,6 +10012,16 @@ observedReconstruction = coalitionFromCoveredImage
 """
 
 COALITION_COMPLETE_IMAGE_PUBLIC_GUARDS = {
+    'coalition image owners require complete owner equality': public_observation_guard(
+        COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedOwners',
+        'atlasOwner second == atlasOwner first', 'True'),
+    'coalition image owners require valid covered input': public_observation_guard(
+        COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedOwners',
+        'coveredPageElementValid first covered', 'True'),
+    'coalition image owners retain the whole canonical result': public_observation_guard(
+        COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedOwners',
+        'coalitionFromCovered first covered == coalitionFromCovered second covered',
+        'coalitionFromCovered first covered /= coalitionFromCovered second covered'),
     'coalition complete image requires source validity': public_observation_guard(
         COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, 'observedCovered',
         'PublicCoalitionValid owner element', 'coalitionElementSource element == originPageElement (atlasPageElements owner)'),
@@ -8585,6 +10210,26 @@ observedCoalitionTarget owner arrow =
 observedCoalitionIdentityOwner :: Atlas a s d o f -> AtlasOwner
 observedCoalitionIdentityOwner owner =
   withMappedCoalitionAction owner identityAtlasTransversal (\target _ -> atlasOwner target)
+
+{-@ coveredAtOwner :: other:Atlas a s d oo ofinal
+      -> actual:{Atlas a s d o f | atlasOwner actual == atlasOwner other}
+      -> {element:CoalitionData a s d | PublicCoalitionValid actual element}
+      -> CoveredPageElement a s d @-}
+coveredAtOwner :: Atlas a s d oo ofinal -> Atlas a s d o f
+  -> CoalitionData a s d -> CoveredPageElement a s d
+coveredAtOwner other actual element =
+  coalitionOwnersAgree actual other element `seq` coalitionCoveredElement other element
+
+{-@ observedCoveredCoalition :: owner:Atlas sa ss sd so sf
+      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned owner arrow}
+      -> other:{Atlas ta ts td to tf | atlasOwner other == atlasTransversalCoveredTargetOwner owner arrow}
+      -> source:{CoalitionData sa ss sd | PublicCoalitionValid owner source}
+      -> CoveredPageElement ta ts td @-}
+observedCoveredCoalition :: Atlas sa ss sd so sf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> Atlas ta ts td to tf -> CoalitionData sa ss sd -> CoveredPageElement ta ts td
+observedCoveredCoalition owner arrow other source =
+  withMappedCoalitionElement owner arrow source (coveredAtOwner other)
 """
 
 COALITION_ACTION_PUBLIC_GUARDS = {
@@ -8683,23 +10328,17 @@ proofGuard :: Atlas sa ss sd so sf
 proofGuard owner arrow source =
   withMappedCoalitionElement owner arrow source discardMappedCoalition
 """,
-    "owned coalition mapping cannot substitute the retained target": """
-{-@ proofGuard :: owner:Atlas sa ss sd so sf -> other:Atlas ta ts td to tf
-      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned owner arrow}
-      -> source:{CoalitionData sa ss sd | PublicCoalitionValid owner source}
-      -> CoveredPageElement ta ts td @-}
-proofGuard :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
-  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
-  -> CoalitionData sa ss sd -> CoveredPageElement ta ts td
-proofGuard owner other arrow source =
-  withMappedCoalitionElement owner arrow source (wrongCoalitionOwner other)
-
-{-@ wrongCoalitionOwner :: other:Atlas a s d oo ofinal -> actual:Atlas a s d o f
+    "owned coalition mapping cannot substitute the retained target": public_observation_guard(
+        COALITION_ACTION_PUBLIC_SOURCE, "observedCoveredCoalition",
+        "atlasOwner other == atlasTransversalCoveredTargetOwner owner arrow", "True"),
+    # Test the conversion itself as well as the callback's owner premise.
+    "owned coalition mapping cannot reuse validity at another owner": """
+{-@ proofGuard :: other:Atlas a s d oo ofinal -> actual:Atlas a s d o f
       -> {element:CoalitionData a s d | PublicCoalitionValid actual element}
       -> CoveredPageElement a s d @-}
-wrongCoalitionOwner :: Atlas a s d oo ofinal -> Atlas a s d o f
+proofGuard :: Atlas a s d oo ofinal -> Atlas a s d o f
   -> CoalitionData a s d -> CoveredPageElement a s d
-wrongCoalitionOwner other _ element = coalitionCoveredElement other element
+proofGuard other _ element = coalitionCoveredElement other element
 """,
     "coalition action requires an owning compatible transversal": r"""
 {-@ proofGuard :: owner:Atlas sa ss sd so sf
@@ -8718,133 +10357,98 @@ proofGuard = observedCoalitionTarget
 """,
 }
 
-COALITION_OWNED_FACTORY_PUBLIC_SOURCE = r"""
+# Rebuilding private storage needs access to the hidden constructor.
+COALITION_ELEMENT_GUARDS = {
+    "canonical coalition reconstruction preserves the stored carrier": """
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | CoalitionValid owner element}
+      -> {result:CoalitionData a s d | result /= element} @-}
+proofGuard :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d
+proofGuard owner element =
+  withCoalitionElementOf owner element (\\source datum witness ->
+    Internal.coalitionElement source (chartCellData owner source datum witness ())
+      (coverageWitnessOriginRank witness))
+""",
+}
+
+COALITION_ELEMENT_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
-module CoalitionOwnedFactoryPublicGuard where
+module CoalitionElementPublicGuard where
 import Atlas (Atlas, atlasPageElements, atlasAcceptsDatum)
 import AtlasExtent (cellTraceValid)
-import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers, coverageWitnessOriginRank)
+import AtlasCoveredPageElement
+  ( CoverageWitness, coverageWitnessCovers, coverageWitnessOriginRank, atlasOriginImageRank )
 import Coalition.Element
+import Dominion (rank, unrank)
+import Numeric.Natural (Natural)
 import PageElements (PageElement, pageElementDomain, originPageElement)
 import PageElements.Structure (SomePageElement (..))
 import PageElements.Ownership (OwnedPageElement, ownedPageElement, ownedPageElementDomain)
 
-{-@ observedOwnedCoalition :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
-           && cellTraceValid owner (ownedPageElement source)
-           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
-      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
-      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}
-      -> {result:CoalitionData a s d |
-           coalitionElementValid owner result
-           && coalitionElementSource result == SomePageElement (ownedPageElement source)
-           && coalitionElementRank result == coverageWitnessOriginRank witness
-           && viewCoalitionElement result == CoalitionView (ownedPageElement source) datum} @-}
-observedOwnedCoalition :: Atlas a s d o f -> OwnedPageElement s object -> d object
-  -> CoverageWitness a s d -> CoalitionData a s d
-observedOwnedCoalition owner source datum witness =
-  coalitionElementView owner source datum witness `seq`
-  coalitionElementViewSource (coalitionElement owner source datum witness) `seq`
-  coalitionElement owner source datum witness
+{-@ predicate AdmittedCoalition A E = coalitionElementValid A E
+      && coalitionElementSource E == originPageElement (atlasPageElements A) @-}
 
-{-@ observedOwnedElimination :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
-           && cellTraceValid owner (ownedPageElement source)
-           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
-      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
-      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}
-      -> useElement:(forall other. PageElement s other -> d other -> result)
-      -> {withCoalitionElement (coalitionElement owner source datum witness) useElement
-           == useElement (ownedPageElement source) datum} @-}
-observedOwnedElimination :: Atlas a s d o f -> OwnedPageElement s object -> d object
-  -> CoverageWitness a s d -> (forall other. PageElement s other -> d other -> result) -> ()
-observedOwnedElimination = coalitionElementEliminate
+{-@ observedDatum :: owner:Atlas a s d o f
+      -> target:{PageElement s object | cellTraceValid owner target}
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element
+           && coalitionElementReaches element target}
+      -> {datum:d object | atlasAcceptsDatum owner target datum
+           && atlasOriginImageRank owner target datum == coalitionElementRank element} @-}
+observedDatum :: Atlas a s d o f -> PageElement s object -> CoalitionData a s d -> d object
+observedDatum = coalitionElementAt
 
-{-@ observedOwnedIndependent :: owner:Atlas a s d o f
-      -> source:{OwnedPageElement s object |
-           ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)
-           && cellTraceValid owner (ownedPageElement source)
-           && SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)}
-      -> datum:{d object | atlasAcceptsDatum owner (ownedPageElement source) datum}
-      -> first:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum first}
-      -> second:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum second}
-      -> {coalitionElement owner source datum first == coalitionElement owner source datum second} @-}
-observedOwnedIndependent :: Atlas a s d o f -> OwnedPageElement s object -> d object
-  -> CoverageWitness a s d -> CoverageWitness a s d -> ()
-observedOwnedIndependent = coalitionElementWitnessIndependent
+{-@ observedCoverage :: owner:Atlas a s d o f
+      -> target:{PageElement s object | cellTraceValid owner target}
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element
+           && coalitionElementReaches element target}
+      -> {witness:CoverageWitness a s d |
+           coverageWitnessCovers owner target (coalitionElementAt owner target element) witness
+           && coverageWitnessOriginRank witness == coalitionElementRank element} @-}
+observedCoverage :: Atlas a s d o f -> PageElement s object -> CoalitionData a s d -> CoverageWitness a s d
+observedCoverage = coalitionElementCoverageAt
 
-{-@ observedCertifiedCoalitionView :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | coalitionElementValid owner element
-           && coalitionElementSource element == originPageElement (atlasPageElements owner)}
-      -> {result:CoalitionView s d | result == viewCoalitionElement element} @-}
-observedCertifiedCoalitionView :: Atlas a s d o f -> CoalitionData a s d -> CoalitionView s d
-observedCertifiedCoalitionView owner element =
-  withCoalitionElementOf owner element (\source datum _ -> CoalitionView source datum)
+{-@ observedLookup :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element}
+      -> {result:Maybe (CoalitionData a s d) | result == Just element} @-}
+observedLookup :: Atlas a s d o f -> CoalitionData a s d -> Maybe (CoalitionData a s d)
+observedLookup owner element = coalitionRankRoundTrip owner element `seq`
+  unrank (coalition owner) (rank (coalition owner) element)
 
-{-@ observedCertifiedCoalitionRank :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | coalitionElementValid owner element
-           && coalitionElementSource element == originPageElement (atlasPageElements owner)}
-      -> {result:Bool | result} @-}
-observedCertifiedCoalitionRank :: Atlas a s d o f -> CoalitionData a s d -> Bool
-observedCertifiedCoalitionRank owner element =
-  withCoalitionElementOf owner element
-    (\_ _ witness -> coverageWitnessOriginRank witness == coalitionElementRank element)
+{-@ observedDecode :: owner:Atlas a s d o f -> Natural
+      -> Maybe ({element:CoalitionData a s d | AdmittedCoalition owner element}) @-}
+observedDecode :: Atlas a s d o f -> Natural -> Maybe (CoalitionData a s d)
+observedDecode = coalitionUnrank
 
+{-@ observedView :: owner:Atlas a s d o f
+      -> left:{CoalitionData a s d | AdmittedCoalition owner left}
+      -> right:{CoalitionData a s d | AdmittedCoalition owner right
+           && viewCoalitionElement right == viewCoalitionElement left}
+      -> {left == right} @-}
+observedView :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d -> ()
+observedView = coalitionElementExtensionality
+
+{-@ observedOrigin :: owner:Atlas a s d o f
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element}
+      -> {source:SomePageElement s | source == originPageElement (atlasPageElements owner)} @-}
+observedOrigin :: Atlas a s d o f -> CoalitionData a s d -> SomePageElement s
+observedOrigin owner element =
+  withCoalitionElementOf owner element (\source _ _ -> SomePageElement source)
 """
 
-COALITION_OWNED_FACTORY_PUBLIC_GUARDS = {
-    "owned coalition factory requires the actual page domain": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "ownedPageElementDomain source == pageElementDomain (atlasPageElements owner)\n           && ", ""),
-    "owned coalition factory requires the actual origin": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "&& SomePageElement (ownedPageElement source) == originPageElement (atlasPageElements owner)", ""),
-    "owned coalition factory establishes canonical cache validity": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "coalitionElementValid owner result", "not (coalitionElementValid owner result)",
-        delegate_postcondition=True),
-    "owned coalition factory requires coverage of the actual datum": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "witness:{CoverageWitness a s d | coverageWitnessCovers owner (ownedPageElement source) datum witness}",
-        "witness:CoverageWitness a s d"),
-    "owned coalition factory retains the original occurrence": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "coalitionElementSource result == SomePageElement", "coalitionElementSource result /= SomePageElement",
-        delegate_postcondition=True),
-    "owned coalition factory retains the original dependent payload": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "viewCoalitionElement result == CoalitionView", "viewCoalitionElement result /= CoalitionView",
-        delegate_postcondition=True),
-    "owned coalition factory retains the original witness rank": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedCoalition",
-        "coalitionElementRank result == coverageWitnessOriginRank", "coalitionElementRank result /= coverageWitnessOriginRank",
-        delegate_postcondition=True),
-    "owned coalition factory elimination retains the complete payload": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedElimination",
-        "== useElement (ownedPageElement source) datum", "/= useElement (ownedPageElement source) datum"),
-    "owned coalition factory is independent of a valid coverage choice": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedOwnedIndependent",
-        "== coalitionElement owner source datum second", "/= coalitionElement owner source datum second"),
-    "owned coalition certified elimination retains the original view": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedCertifiedCoalitionView",
-        "result == viewCoalitionElement element", "result /= viewCoalitionElement element",
-        delegate_postcondition=True),
-    "owned coalition certified elimination retains the witness rank": public_observation_guard(
-        COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "observedCertifiedCoalitionRank",
-        "{result:Bool | result}", "{result:Bool | not result}", delegate_postcondition=True),
-}
-
-COALITION_ELEMENT_GUARDS = {
+COALITION_ELEMENT_PUBLIC_GUARDS = {
+    "coalition transport returns an accepted datum": public_observation_guard(
+        COALITION_ELEMENT_PUBLIC_SOURCE, "observedDatum",
+        "atlasAcceptsDatum owner target datum", "not (atlasAcceptsDatum owner target datum)"),
+    "coalition transport returns the stored witness rank": public_observation_guard(
+        COALITION_ELEMENT_PUBLIC_SOURCE, "observedCoverage",
+        "coverageWitnessOriginRank witness ==", "coverageWitnessOriginRank witness /="),
     "coalition transport requires an owning target": """
 {-@ proofGuard :: owner:Atlas a s d o f -> target:PageElement s object
-      -> element:{CoalitionData a s d | CoalitionValid owner element
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element
            && coalitionElementReaches element target} -> d object @-}
 proofGuard :: Atlas a s d o f -> PageElement s object -> CoalitionData a s d -> d object
 proofGuard = coalitionElementAt
@@ -8852,14 +10456,14 @@ proofGuard = coalitionElementAt
     "coalition transport requires an actual arrow": """
 {-@ proofGuard :: owner:Atlas a s d o f
       -> target:{PageElement s object | cellTraceValid owner target}
-      -> {element:CoalitionData a s d | CoalitionValid owner element} -> d object @-}
+      -> {element:CoalitionData a s d | AdmittedCoalition owner element} -> d object @-}
 proofGuard :: Atlas a s d o f -> PageElement s object -> CoalitionData a s d -> d object
 proofGuard = coalitionElementAt
 """,
     "coalition transport preserves the stored origin rank": """
 {-@ proofGuard :: owner:Atlas a s d o f
       -> target:{PageElement s object | cellTraceValid owner target}
-      -> element:{CoalitionData a s d | CoalitionValid owner element
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element
            && coalitionElementReaches element target}
       -> {datum:d object | atlasOriginImageRank owner target datum /= coalitionElementRank element} @-}
 proofGuard :: Atlas a s d o f -> PageElement s object -> CoalitionData a s d -> d object
@@ -8868,7 +10472,7 @@ proofGuard = coalitionElementAt
     "coalition transport retains coverage of its exact datum": """
 {-@ proofGuard :: owner:Atlas a s d o f
       -> target:{PageElement s object | cellTraceValid owner target}
-      -> element:{CoalitionData a s d | CoalitionValid owner element
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element
            && coalitionElementReaches element target}
       -> {witness:CoverageWitness a s d |
            not (coverageWitnessCovers owner target (coalitionElementAt owner target element) witness)} @-}
@@ -8888,7 +10492,7 @@ proofGuard owner = rank (coalition owner)
 """,
     "coalition dominion recovers the exact stored record": """
 {-@ proofGuard :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | CoalitionValid owner element}
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element}
       -> {result:Maybe (CoalitionData a s d) | result /= Just element} @-}
 proofGuard :: Atlas a s d o f -> CoalitionData a s d -> Maybe (CoalitionData a s d)
 proofGuard owner element = coalitionRankRoundTrip owner element `seq`
@@ -8915,8 +10519,8 @@ proofGuard = coalitionUnrank
 """,
     "coalition extensionality requires equal dependent views": """
 {-@ proofGuard :: owner:Atlas a s d o f
-      -> left:{CoalitionData a s d | CoalitionValid owner left}
-      -> right:{CoalitionData a s d | CoalitionValid owner right}
+      -> left:{CoalitionData a s d | AdmittedCoalition owner left}
+      -> right:{CoalitionData a s d | AdmittedCoalition owner right}
       -> {left == right} @-}
 proofGuard :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d -> ()
 proofGuard = coalitionElementExtensionality
@@ -8933,16 +10537,6 @@ proofGuard = coalitionElementExtensionality
 proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> d object -> CoverageWitness a s d -> ()
 proofGuard = coalitionElementView
 """,
-    "canonical coalition reconstruction preserves the stored carrier": """
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | CoalitionValid owner element}
-      -> {result:CoalitionData a s d | result /= element} @-}
-proofGuard :: Atlas a s d o f -> CoalitionData a s d -> CoalitionData a s d
-proofGuard owner element =
-  withCoalitionElementOf owner element (\\source datum witness ->
-    Internal.coalitionElement source (chartCellData owner source datum witness ())
-      (coverageWitnessOriginRank witness))
-""",
     "canonical coalition construction is independent of its witness": """
 {-@ proofGuard :: owner:Atlas a s d o f
       -> source:{OwnedPageElement s object |
@@ -8958,13 +10552,14 @@ proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> d object
 proofGuard = coalitionElementWitnessIndependent
 """,
     "certified coalition elimination requires its owning validity": """
+{-@ proofGuard :: Atlas a s d o f -> CoalitionData a s d -> Bool @-}
 proofGuard :: Atlas a s d o f -> CoalitionData a s d -> Bool
 proofGuard owner element =
   withCoalitionElementOf owner element (\\_ _ _ -> True)
 """,
     "certified coalition elimination retains the cached rank": """
 {-@ proofGuard :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | CoalitionValid owner element}
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element}
       -> {result:Bool | not result} @-}
 proofGuard :: Atlas a s d o f -> CoalitionData a s d -> Bool
 proofGuard owner element =
@@ -8973,7 +10568,7 @@ proofGuard owner element =
 """,
     "certified coalition elimination retains the canonical origin": """
 {-@ proofGuard :: owner:Atlas a s d o f
-      -> element:{CoalitionData a s d | CoalitionValid owner element}
+      -> element:{CoalitionData a s d | AdmittedCoalition owner element}
       -> {source:SomePageElement s | source /= originPageElement (atlasPageElements owner)} @-}
 proofGuard :: Atlas a s d o f -> CoalitionData a s d -> SomePageElement s
 proofGuard owner element =
@@ -9256,18 +10851,7 @@ ORDERED_COMPOSITION_PUBLIC_GUARDS = {
         "<=> (atlasTransposalPathValid", "<=> not (atlasTransposalPathValid"),
 }
 
-TRANSVERSAL_ACTION_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-{-# LANGUAGE TypeFamilies #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module TransversalActionPublicGuard where
-import AtlasTransposal
-import AtlasTransversal
-import DomanialInsertion.Core (composePartialInverses)
-
+TRANSVERSAL_ACTION_LAWS = r"""
 {-@ observed :: second:AtlasTransversal middle target -> first:AtlasTransversal source middle
       -> source:AtlasTransposalElement source -> target:AtlasTransposalElement target
       -> {mapAtlasTransversalObject (composeAtlasTransversals second first) source
@@ -9287,6 +10871,20 @@ observed second first source target =
     Nothing -> ()
     Just _ -> ()
 """
+
+
+TRANSVERSAL_ACTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module TransversalActionPublicGuard where
+import AtlasTransposal
+import AtlasTransversal
+import DomanialInsertion.Core (composePartialInverses)
+""" + TRANSVERSAL_ACTION_LAWS
 
 
 TRANSVERSAL_ACTION_PUBLIC_GUARDS = {
@@ -9399,27 +10997,26 @@ def stable_composition_source(source):
             .replace("TransversalCompositionPublicGuard", "StableCompositionPublicGuard"))
 
 
-STABLE_NATIVE_COMPOSITION_PUBLIC_SOURCE = stable_composition_source(TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE) + r"""
+def stable_native_action_source(source):
+    # Expose the intermediate map before it occurs under the native path predicate.
+    return stable_composition_source(source).replace(
+        "  composeStableAtlasTransversalsRetains",
+        "  mapStableAtlasTransversalObject first source `seq`\n  composeStableAtlasTransversalsRetains")
+
+
+STABLE_NATIVE_COMPOSITION_PUBLIC_SOURCE = stable_composition_source(TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE).replace(
+    "import StableAtlasTransversal\n",
+    "import StableAtlasTransversal\nimport DomanialInsertion.Core (composePartialInverses)\n") + r"""
 
 {-@ observedStableIdentity :: witness:AtlasWitness object
       -> {arrow:StableAtlasTransversal object object | TransposalOwnedBy witness (stableAtlasTransversalTransposal arrow)} @-}
 observedStableIdentity :: AtlasWitness object -> StableAtlasTransversal object object
 observedStableIdentity _ = identityStableAtlasTransversal
-"""
+""" + stable_native_action_source(TRANSVERSAL_ACTION_LAWS)
 STABLE_NATIVE_COMPOSITION_PUBLIC_GUARDS = {
     description.replace("transversal", "stable transversal", 1): stable_composition_source(guard)
     for description, guard in TRANSVERSAL_COMPOSITION_PUBLIC_GUARDS.items()
-}
-
-def stable_native_action_source(source):
-    # Expose the intermediate map before it occurs under the native path predicate.
-    return (stable_composition_source(source)
-            .replace("TransversalActionPublicGuard", "StableNativeActionPublicGuard")
-            .replace("  composeStableAtlasTransversalsRetains", "  mapStableAtlasTransversalObject first source `seq`\n  composeStableAtlasTransversalsRetains"))
-
-
-STABLE_NATIVE_ACTION_PUBLIC_SOURCE = stable_native_action_source(TRANSVERSAL_ACTION_PUBLIC_SOURCE)
-STABLE_NATIVE_ACTION_PUBLIC_GUARDS = {
+} | {
     description.replace("transversal", "stable transversal", 1): stable_native_action_source(guard)
     for description, guard in TRANSVERSAL_ACTION_PUBLIC_GUARDS.items()
 }
@@ -9431,7 +11028,7 @@ TRANSVERSAL_COVERAGE_COMPOSITION_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
-module TransversalCoverageCompositionGuard where
+module TransversalCoverageCompositionPublicGuard where
 import Atlas (Atlas, AtlasObject)
 import AtlasTransversal
 
@@ -9499,38 +11096,112 @@ COVERED_CONSUMER_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--fast" @-}
 module CoveredConsumerPublicGuard where
-import Atlas (AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
-import Atlas.Witness (atlasOwner)
-import Atlas.Materialization (morphismSourceOwner, morphismTargetOwner)
-import AtlasTransversal.CoveredAction (CoveredActionData)
+import Atlas (AtlasObject, AtlasObjectEquality, AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData)
+import Atlas.Witness (AtlasWitness, atlasOwner, atlasWitnessOwner)
+import Atlas.Materialization (materializeAtlasHom, morphismSourceOwner, morphismTargetOwner)
+import Atlas.Materialization.Index (materializedMorphismIdentity)
+import AtlasTransversal.CoveredAction (CoveredActionData (..))
 import AtlasTransversal.CoveredAction.Consumer
 
-{-@ observedIdentityConsumer :: consumer:{CoveredActionConsumer a s d o f a s d result |
+{-@ observedIdentityConsumer :: forall <p :: result -> Bool>. consumer:{CoveredActionConsumer a s d o f a s d (result<p>) |
       coveredConsumerTarget consumer == atlasOwner (coveredConsumerSource consumer)
       && morphismIsIdentity (coveredConsumerMorphism consumer)
       && morphismOwnersCompatible (coveredConsumerMorphism consumer)
       && morphismSourceOwner (coveredConsumerMorphism consumer) == atlasOwner (coveredConsumerSource consumer)
       && morphismTargetOwner (coveredConsumerMorphism consumer) == atlasOwner (coveredConsumerSource consumer)}
-      -> result @-}
+      -> result<p> @-}
 observedIdentityConsumer :: CoveredActionConsumer a s d o f a s d result -> result
-observedIdentityConsumer = useIdentityCoveredAction
+observedIdentityConsumer consumer = useIdentityCoveredAction consumer
 
 {-@ observedMappedConsumer :: consumer:CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
       -> action:{CoveredActionData source target so2 sf2 to tf | CoveredConsumerMatches consumer action}
       -> result @-}
 observedMappedConsumer :: CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
   -> CoveredActionData source target so2 sf2 to tf -> result
-observedMappedConsumer = useMappedCoveredAction
+observedMappedConsumer consumer action = useMappedCoveredAction consumer action
+
+{-@ observedMappedFields :: forall <p :: result -> Bool>. consumer:CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) (result<p>)
+      -> action:{CoveredActionData source target so2 sf2 to tf |
+           atlasOwner (coveredActionSource action) == atlasOwner (coveredConsumerSource consumer)
+           && atlasOwner (coveredActionOwner action) == coveredConsumerTarget consumer
+           && materializedMorphismIdentity (coveredConsumerMorphism consumer) ==
+                materializedMorphismIdentity (materializeAtlasHom (coveredActionWitness action) (coveredActionHom action))}
+      -> result<p> @-}
+observedMappedFields :: CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
+  -> CoveredActionData source target so2 sf2 to tf -> result
+observedMappedFields consumer action = useMappedCoveredAction consumer action
+
+{-@ observedTargetConsumer :: AtlasObjectEquality (AtlasObject ta ts td) ta2 ts2 td2
+      -> consumer:CoveredActionConsumer sa ss sd so sf ta ts td result
+      -> {moved:CoveredActionConsumer sa ss sd so sf ta2 ts2 td2 result |
+           coveredConsumerSource moved == coveredConsumerSource consumer
+           && coveredConsumerTarget moved == coveredConsumerTarget consumer
+           && materializedMorphismIdentity (coveredConsumerMorphism moved) == materializedMorphismIdentity (coveredConsumerMorphism consumer)
+           && (morphismIsIdentity (coveredConsumerMorphism moved) <=> morphismIsIdentity (coveredConsumerMorphism consumer))
+           && (morphismOwnersCompatible (coveredConsumerMorphism moved) <=> morphismOwnersCompatible (coveredConsumerMorphism consumer))} @-}
+observedTargetConsumer :: AtlasObjectEquality (AtlasObject ta ts td) ta2 ts2 td2
+  -> CoveredActionConsumer sa ss sd so sf ta ts td result
+  -> CoveredActionConsumer sa ss sd so sf ta2 ts2 td2 result
+observedTargetConsumer target consumer = transportCoveredConsumer target consumer
+
+{-@ observedNativeConsumer :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+      -> consumer:CoveredActionConsumer sa ss sd so sf ta ts td result
+      -> {moved:CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result |
+           atlasOwner (coveredConsumerSource moved) == atlasOwner (coveredConsumerSource consumer)
+           && coveredConsumerTarget moved == coveredConsumerTarget consumer
+           && materializedMorphismIdentity (coveredConsumerMorphism moved) == materializedMorphismIdentity (coveredConsumerMorphism consumer)} @-}
+observedNativeConsumer :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> CoveredActionConsumer sa ss sd so sf ta ts td result
+  -> CoveredActionConsumer (AtlasObjectAtlasScope source) (AtlasObjectPaginationScope source) (AtlasObjectCellData source) so sf (AtlasObjectAtlasScope target) (AtlasObjectPaginationScope target) (AtlasObjectCellData target) result
+observedNativeConsumer source target consumer = nativeCoveredConsumer source target consumer
+
+{-@ observedActionWitness :: witness:AtlasWitness source
+      -> action:{CoveredActionData source target so sf to tf |
+           atlasOwner (coveredActionSource action) == atlasWitnessOwner witness}
+      -> {witness == coveredActionWitness action} @-}
+observedActionWitness :: AtlasWitness source -> CoveredActionData source target so sf to tf -> ()
+observedActionWitness = coveredActionWitnessAgrees
 """
 
+
+def covered_consumer_guard(name, old, new):
+    return public_observation_guard(COVERED_CONSUMER_PUBLIC_SOURCE, name, old, new)
+
+
 COVERED_CONSUMER_PUBLIC_GUARDS = {
-    "covered consumer identity requires an actual identity morphism": public_observation_guard(
-        COVERED_CONSUMER_PUBLIC_SOURCE, "observedIdentityConsumer", "morphismIsIdentity (coveredConsumerMorphism consumer)", "True"),
-    "covered consumer identity requires the actual morphism owner": public_observation_guard(
-        COVERED_CONSUMER_PUBLIC_SOURCE, "observedIdentityConsumer",
+    "covered consumer identity requires an actual identity morphism": covered_consumer_guard(
+        "observedIdentityConsumer", "morphismIsIdentity (coveredConsumerMorphism consumer)", "True"),
+    "covered consumer identity requires the actual morphism owner": covered_consumer_guard(
+        "observedIdentityConsumer",
         "morphismSourceOwner (coveredConsumerMorphism consumer) == atlasOwner (coveredConsumerSource consumer)\n      && morphismTargetOwner (coveredConsumerMorphism consumer) == atlasOwner (coveredConsumerSource consumer)", "True"),
-    "covered consumer mapped elimination requires matching owners and morphism": public_observation_guard(
-        COVERED_CONSUMER_PUBLIC_SOURCE, "observedMappedConsumer", "CoveredConsumerMatches consumer action", "True"),
+    "covered consumer identity retains the result refinement": covered_consumer_guard(
+        "observedIdentityConsumer", "(result<p>)", "result"),
+    "covered consumer mapped elimination requires matching owners and morphism": covered_consumer_guard(
+        "observedMappedConsumer", "CoveredConsumerMatches consumer action", "True"),
+    "covered consumer mapped elimination requires the source owner": covered_consumer_guard(
+        "observedMappedFields", "atlasOwner (coveredActionSource action) == atlasOwner (coveredConsumerSource consumer)", "True"),
+    "covered consumer mapped elimination requires the target owner": covered_consumer_guard(
+        "observedMappedFields", "atlasOwner (coveredActionOwner action) == coveredConsumerTarget consumer", "True"),
+    "covered consumer mapped elimination requires the actual morphism": covered_consumer_guard(
+        "observedMappedFields", "materializedMorphismIdentity (coveredConsumerMorphism consumer) ==\n                materializedMorphismIdentity (materializeAtlasHom (coveredActionWitness action) (coveredActionHom action))", "True"),
+    "covered consumer mapped elimination retains the result refinement": covered_consumer_guard(
+        "observedMappedFields", "(result<p>)", "result"),
+    "covered consumer target transport retains the whole morphism": covered_consumer_guard(
+        "observedTargetConsumer", "moved) == materializedMorphismIdentity", "moved) /= materializedMorphismIdentity"),
+    "covered consumer target transport retains identity": covered_consumer_guard(
+        "observedTargetConsumer", "morphismIsIdentity (coveredConsumerMorphism moved)", "not (morphismIsIdentity (coveredConsumerMorphism moved))"),
+    "covered consumer target transport retains compatibility": covered_consumer_guard(
+        "observedTargetConsumer", "morphismOwnersCompatible (coveredConsumerMorphism moved)", "not (morphismOwnersCompatible (coveredConsumerMorphism moved))"),
+    "covered consumer native transport retains the source owner": covered_consumer_guard(
+        "observedNativeConsumer", "atlasOwner (coveredConsumerSource moved) ==", "atlasOwner (coveredConsumerSource moved) /="),
+    "covered consumer native transport retains the target owner": covered_consumer_guard(
+        "observedNativeConsumer", "coveredConsumerTarget moved ==", "coveredConsumerTarget moved /="),
+    "covered consumer native transport retains the whole morphism": covered_consumer_guard(
+        "observedNativeConsumer", "moved) == materializedMorphismIdentity", "moved) /= materializedMorphismIdentity"),
+    "covered consumer witness comparison requires its owner": covered_consumer_guard(
+        "observedActionWitness", "atlasOwner (coveredActionSource action) == atlasWitnessOwner witness", "True"),
+    "covered consumer witness comparison retains the exact witness": covered_consumer_guard(
+        "observedActionWitness", "witness == coveredActionWitness action", "witness /= coveredActionWitness action"),
 }
 
 TRANSVERSAL_PUBLIC_SOURCE = r"""
@@ -9546,7 +11217,7 @@ import Atlas (Atlas, AtlasObject, atlasWitness)
 import Atlas.Witness (AtlasOwner, atlasOwner)
 import AtlasTransversal (AtlasTransversal, withAtlasTransversalCoveredImage, withAtlasTransversalCoveredAction,
   atlasTransversalCoveredTargetOwner, identityAtlasTransversal, atlasTransversalHom)
-import AtlasCoveredPageElement (CoveredPageElement, coveredPageElementValid)
+import AtlasCoveredPageElement (CoveredPageElement, coveredPageElementValid, coveredPageElementOwnersAgree)
 import Atlas.Materialization.Index (materializeAtlasObjectHom)
 import AtlasTransversal.Image.Payload (coveredTransversalImage, normalizeTransversalImage)
 import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
@@ -9591,6 +11262,25 @@ observedCoveredImage :: Atlas sa ss sd so sf
   -> CoveredPageElement sa ss sd -> Bool
 observedCoveredImage owner arrow source =
   withAtlasTransversalCoveredImage owner arrow source coveredPageElementValid
+
+{-@ checkCoveredOwner :: other:Atlas a s d oo ff
+      -> actual:{Atlas a s d o f | atlasOwner actual == atlasOwner other}
+      -> {image:CoveredPageElement a s d | coveredPageElementValid actual image}
+      -> {result:Bool | result} @-}
+checkCoveredOwner :: Atlas a s d oo ff -> Atlas a s d o f -> CoveredPageElement a s d -> Bool
+checkCoveredOwner other actual image =
+  coveredPageElementOwnersAgree actual other `seq` coveredPageElementValid other image
+
+{-@ observedCoveredOwner :: owner:Atlas sa ss sd so sf
+      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned owner arrow}
+      -> other:{Atlas ta ts td to tf | atlasOwner other == atlasTransversalCoveredTargetOwner owner arrow}
+      -> source:{CoveredPageElement sa ss sd | coveredPageElementValid owner source}
+      -> {result:Bool | result} @-}
+observedCoveredOwner :: Atlas sa ss sd so sf
+  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> Atlas ta ts td to tf
+  -> CoveredPageElement sa ss sd -> Bool
+observedCoveredOwner owner arrow other source =
+  withAtlasTransversalCoveredImage owner arrow source (checkCoveredOwner other)
 
 {-@ observedIdentityOwner :: owner:Atlas a s d o f -> {result:AtlasOwner | result == atlasOwner owner} @-}
 observedIdentityOwner :: Atlas a s d o f -> AtlasOwner
@@ -9699,23 +11389,9 @@ proofGuard :: Atlas sa ss sd so sf
   -> CoveredPageElement sa ss sd -> Bool
 proofGuard = observedCoveredImage
 """,
-    "owned transversal elimination cannot replace the certified target": """
-{-@ proofGuard :: owner:Atlas sa ss sd so sf -> other:Atlas ta ts td to tf
-      -> arrow:{AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td) | CoveredTransversalOwned owner arrow}
-      -> source:{CoveredPageElement sa ss sd | coveredPageElementValid owner source}
-      -> {result:Bool | result} @-}
-proofGuard :: Atlas sa ss sd so sf -> Atlas ta ts td to tf
-  -> AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
-  -> CoveredPageElement sa ss sd -> Bool
-proofGuard owner other arrow source =
-  withAtlasTransversalCoveredImage owner arrow source (wrongOwnerValid other)
-
-{-@ wrongOwnerValid :: other:Atlas a s d oo ofinal -> actual:Atlas a s d o f
-      -> {image:CoveredPageElement a s d | coveredPageElementValid actual image}
-      -> {result:Bool | result} @-}
-wrongOwnerValid :: Atlas a s d oo ofinal -> Atlas a s d o f -> CoveredPageElement a s d -> Bool
-wrongOwnerValid other _ image = coveredPageElementValid other image
-""",
+    "owned transversal elimination cannot replace the certified target": public_observation_guard(
+        TRANSVERSAL_PUBLIC_SOURCE, "observedCoveredOwner",
+        "atlasOwner other == atlasTransversalCoveredTargetOwner owner arrow", "True"),
     "owned transversal operation requires compatible owning source": r"""
 {-@ proofGuard :: owner:Atlas sa ss sd so sf
       -> arrow:AtlasTransversal (AtlasObject sa ss sd) (AtlasObject ta ts td)
@@ -9773,77 +11449,6 @@ proofGuard owner other arrow source =
 wrongOwnerCanonical :: Atlas a s d oo ofinal -> Atlas a s d o f
   -> CoveredPageElement a s d -> CoalitionData a s d
 wrongOwnerCanonical other _ image = coalitionFromCovered other image
-""",
-}
-
-COVERED_OWNER_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--higherorder" @-}
-module CoveredOwnerPublicGuard where
-import Atlas (Atlas)
-import Atlas.Witness (atlasOwner)
-import AtlasCoveredPageElement
-  (CoveredPageElement, coveredPageElementValid, coveredPageElementOwnersAgree)
-
-{-@ observedDomain :: first:Atlas a s d o f
-      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
-      -> {coveredPageElementValid first == coveredPageElementValid second} @-}
-observedDomain :: Atlas a s d o f -> Atlas a s d o2 f2 -> ()
-observedDomain = coveredPageElementOwnersAgree
-
-{-@ observedValidity :: first:Atlas a s d o f
-      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
-      -> covered:CoveredPageElement a s d
-      -> {valid:Bool | valid == coveredPageElementValid first covered
-           && valid == coveredPageElementValid second covered} @-}
-observedValidity :: Atlas a s d o f -> Atlas a s d o2 f2 -> CoveredPageElement a s d -> Bool
-observedValidity first second covered =
-  observedDomain first second `seq` coveredPageElementValid first covered
-"""
-
-COVERED_OWNER_PUBLIC_GUARDS = {
-    "covered owner domain requires complete owner equality": r"""
-{-@ proofGuard :: first:Atlas a s d o f -> second:Atlas a s d o2 f2
-      -> {coveredPageElementValid first == coveredPageElementValid second} @-}
-proofGuard :: Atlas a s d o f -> Atlas a s d o2 f2 -> ()
-proofGuard = observedDomain
-""",
-    "covered owner domain cannot change validity": r"""
-{-@ proofGuard :: first:Atlas a s d o f
-      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
-      -> covered:CoveredPageElement a s d
-      -> {valid:Bool | valid /= coveredPageElementValid second covered} @-}
-proofGuard :: Atlas a s d o f -> Atlas a s d o2 f2 -> CoveredPageElement a s d -> Bool
-proofGuard = observedValidity
-""",
-    "covered owner domain does not certify arbitrary cached data": r"""
-{-@ proofGuard :: first:Atlas a s d o f
-      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
-      -> covered:CoveredPageElement a s d -> {valid:Bool | valid} @-}
-proofGuard :: Atlas a s d o f -> Atlas a s d o2 f2 -> CoveredPageElement a s d -> Bool
-proofGuard = observedValidity
-""",
-}
-
-COVERAGE_PUBLIC_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs"
-COVERAGE_PUBLIC_GUARDS = {
-    "public coverage transport requires valid cells and an accepted datum": """
-{-@ proofGuard :: owner:Atlas a s d o f -> PageElementArrow s source target -> d source -> Natural -> () @-}
-proofGuard :: Atlas a s d o f -> PageElementArrow s source target -> d source -> Natural -> ()
-proofGuard = coverageRankAlongArrow
-""",
-    "public coverage transport cannot shift the preserved code": """
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> arrow:{PageElementArrow s source target |
-           cellTraceValid owner (arrowSource arrow) && cellTraceValid owner (arrowTarget arrow)}
-      -> datum:{d source | atlasAcceptsDatum owner (arrowSource arrow) datum}
-      -> candidate:Natural
-      -> {coverageRankCandidate owner (arrowSource arrow) datum candidate
-           == coverageRankCandidate owner (arrowTarget arrow) (applyInsertion (mapAtlasData owner arrow) datum) (candidate + 1)} @-}
-proofGuard :: Atlas a s d o f -> PageElementArrow s source target -> d source -> Natural -> ()
-proofGuard = coverageRankAlongArrow
 """,
 }
 
@@ -9948,59 +11553,6 @@ proofGuard :: Atlas a s d o f -> PageElement s object -> d object
 proofGuard owner source datum region regionDatum =
   AtlasCoverageWitness (CoverageRegionData region regionDatum
     (coverageFinalPage owner) (atlasOriginImageRank owner source datum))
-""",
-}
-
-COVERED_API_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasDerived/AtlasCoveredPageElement/AtlasCoveredPageElement.hs"
-COVERED_API_GUARDS = {
-    "certified covered elimination retains the exact witness": """
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> element:{CoveredPageElement a s d | coveredPageElementValid owner element}
-      -> {witness:CoverageWitness a s d | witness /= atlasCoveredPageElementWitness element} @-}
-proofGuard :: Atlas a s d o f -> CoveredPageElement a s d -> CoverageWitness a s d
-proofGuard owner element =
-  withAtlasCoveredPageElementOf owner element (\\_ _ witness -> witness)
-""",
-    "certified covered elimination requires its owning validity": """
-proofGuard :: Atlas a s d o f -> CoveredPageElement a s d -> Bool
-proofGuard owner element =
-  withAtlasCoveredPageElementOf owner element (\\_ _ _ -> True)
-""",
-    "covered decoding retains the owning payload validity": """
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{PageElement s object | cellTraceValid owner source} -> Natural
-      -> Maybe ({element:CoveredPageElement a s d | not (coveredPageElementValid owner element)}) @-}
-proofGuard :: Atlas a s d o f -> PageElement s object -> Natural
-  -> Maybe (CoveredPageElement a s d)
-proofGuard = atlasCoveredAt
-""",
-    "coverage elimination rejects an invalid retained region": """
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> witness:{CoverageWitness a s d | not (coverageWitnessValid owner witness)}
-      -> () @-}
-proofGuard :: Atlas a s d o f -> CoverageWitness a s d -> ()
-proofGuard owner witness = withAtlasCoverageWitness owner witness (\\_ _ -> ())
-""",
-    "coverage decoding rejects attaching its witness to another source": """
-{-@ proofGuard :: owner:Atlas a s d o f
-      -> source:{PageElement s object | cellTraceValid owner source}
-      -> other:PageElement s object -> Natural
-      -> Maybe (AtlasCoveredPageElement (AtlasObject a s d)) @-}
-proofGuard :: Atlas a s d o f -> PageElement s object -> PageElement s object -> Natural
-  -> Maybe (AtlasCoveredPageElement (AtlasObject a s d))
-proofGuard owner source other candidate =
-  case atlasCoverageAt owner source candidate of
-    Nothing -> Nothing
-    Just (datum, witness) -> Just (atlasCoveredByWitness owner other datum witness)
-""",
-    "covered-element packaging rejects unrelated coverage evidence": """
-{-@ proofGuard :: owner:Atlas a s d o f -> source:PageElement s object -> datum:d object
-      -> witness:{CoverageWitness a s d |
-           not (coverageWitnessCovers owner source datum witness)}
-      -> AtlasCoveredPageElement (AtlasObject a s d) @-}
-proofGuard :: Atlas a s d o f -> PageElement s object -> d object
-  -> CoverageWitness a s d -> AtlasCoveredPageElement (AtlasObject a s d)
-proofGuard = atlasCoveredByWitness
 """,
 }
 
@@ -10263,45 +11815,6 @@ CHARTER_COVERAGE_PUBLIC_GUARDS = {
 }
 
 
-COVERED_PAYLOAD_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-{-@ LIQUID "--higherorder" @-}
-module CoveredPayloadPublicGuard where
-import Atlas (Atlas)
-import AtlasCoveredPageElement
-  ( CoveredPageElement, coveredPageElementValid
-  , atlasCoveredByWitness, withAtlasCoveredPageElementOf
-  , coveredPageElementIdentity, coveredPageElementIdentityAgrees )
-
-{-@ observedPayload :: owner:Atlas a s d o f
-      -> covered:{CoveredPageElement a s d | coveredPageElementValid owner covered}
-      -> {result:CoveredPageElement a s d | result == covered} @-}
-observedPayload :: Atlas a s d o f -> CoveredPageElement a s d -> CoveredPageElement a s d
-observedPayload owner covered =
-  withAtlasCoveredPageElementOf owner covered (atlasCoveredByWitness owner)
-
-{-@ observedSamePayload :: first:CoveredPageElement a s d
-      -> second:{CoveredPageElement a s d |
-           coveredPageElementIdentity second == coveredPageElementIdentity first}
-      -> {result:CoveredPageElement a s d | result == first} @-}
-observedSamePayload :: CoveredPageElement a s d -> CoveredPageElement a s d -> CoveredPageElement a s d
-observedSamePayload first second = coveredPageElementIdentityAgrees first second `seq` second
-"""
-COVERED_PAYLOAD_PUBLIC_GUARDS = {
-    "covered payload identity recovers the complete payload": public_observation_guard(
-        COVERED_PAYLOAD_PUBLIC_SOURCE, "observedSamePayload", "result == first", "result /= first"),
-    "covered payload identity requires the same stored payload": public_observation_guard(
-        COVERED_PAYLOAD_PUBLIC_SOURCE, "observedSamePayload",
-        "coveredPageElementIdentity second == coveredPageElementIdentity first", "True"),
-    "certified covered payload retains the complete datum": public_observation_guard(
-        COVERED_PAYLOAD_PUBLIC_SOURCE, "observedPayload", "result == covered", "result /= covered"),
-    "certified covered payload requires its owning validity": public_observation_guard(
-        COVERED_PAYLOAD_PUBLIC_SOURCE, "observedPayload", "coveredPageElementValid owner covered", "True"),
-}
-
 TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE TypeFamilies #-}
@@ -10310,13 +11823,66 @@ TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module TransversalImageIndexPublicGuard where
-import Atlas (Atlas, atlasOwner)
+import Atlas
+  ( Atlas, AtlasObject, atlasOwner, atlasAcceptsDatum, AtlasWitness, atlasWitnessOwner
+  , AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData )
 import Atlas.Witness (AtlasObjectEquality)
 import AtlasCoveredPageElement
-  ( CoveredPageElement, CoveredPageElementIdentity, coveredPageElementIdentity, coveredPageElementValid )
+  ( CoveredPageElement, CoveredPageElementIdentity, coveredPageElementIdentity, coveredPageElementValid
+  , CoverageWitness, coverageWitnessCovers )
+import AtlasExtent (cellTraceValid)
 import AtlasTransposal (atlasTransposalSourceOwner)
-import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalTransposal)
+import OrderedAtlasTransposal
+  ( OrderedAtlasTransposal, orderedAtlasTransposalTransposal, mapOrderedAtlasTransposalData )
 import AtlasTransversal.Image
+import AtlasTransversal.Image.Evaluation (acceptedTransversalImage)
+import PageElements.Structure (PageElement)
+
+{-@ observedDatum :: actual:AtlasWitness origin
+      -> owner:{Atlas (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) so sf |
+           atlasOwner owner == atlasWitnessOwner actual}
+      -> arrow:{OrderedAtlasTransposal origin target |
+           TransposalOwnedBy actual (orderedAtlasTransposalTransposal arrow)}
+      -> source:{PageElement (AtlasObjectPaginationScope origin) object | cellTraceValid owner source}
+      -> datum:{AtlasObjectCellData origin object | atlasAcceptsDatum owner source datum}
+      -> witness:{CoverageWitness (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) |
+           coverageWitnessCovers owner source datum witness}
+      -> {result:TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target) |
+           result == acceptedTransversalImage owner source datum (mapOrderedAtlasTransposalData actual arrow source)} @-}
+observedDatum :: AtlasWitness origin
+  -> Atlas (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) so sf
+  -> OrderedAtlasTransposal origin target -> PageElement (AtlasObjectPaginationScope origin) object
+  -> AtlasObjectCellData origin object
+  -> CoverageWitness (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin)
+  -> TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+observedDatum actual owner arrow source datum witness =
+  transversalDatumImage actual owner arrow source datum witness
+
+{-@ observedOpened :: owner:Atlas sa ss sd so sf
+      -> arrow:{OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransposalCompatible (orderedAtlasTransposalTransposal arrow)
+           && (atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Nothing
+                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Just (atlasOwner owner))}
+      -> covered:{CoveredPageElement sa ss sd | coveredPageElementValid owner covered}
+      -> TransversalImage ts td @-}
+observedOpened :: Atlas sa ss sd so sf
+  -> OrderedAtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td)
+  -> CoveredPageElement sa ss sd -> TransversalImage ts td
+observedOpened owner arrow covered = withTransversalImage owner arrow covered TransversalImage
+
+{-@ observedCoverage :: sourceEquality:AtlasObjectEquality source sa ss sd
+      -> targetEquality:AtlasObjectEquality target ta ts td
+      -> owner:Atlas sa ss sd so sf -> dest:Atlas ta ts td to tf
+      -> arrow:{OrderedAtlasTransposal source target | TransversalOwners owner dest arrow}
+      -> covered:{CoveredPageElement sa ss sd | coveredPageElementValid owner covered}
+      -> witness:CoverageWitness ta ts td
+      -> {result:Bool | result == transversalImageWitnessCovers dest
+           (transversalImageFor sourceEquality targetEquality owner arrow covered) witness} @-}
+observedCoverage :: AtlasObjectEquality source sa ss sd -> AtlasObjectEquality target ta ts td
+  -> Atlas sa ss sd so sf -> Atlas ta ts td to tf -> OrderedAtlasTransposal source target
+  -> CoveredPageElement sa ss sd -> CoverageWitness ta ts td -> Bool
+observedCoverage sourceEquality targetEquality owner dest arrow covered witness =
+  transversalImageCoveredFor sourceEquality targetEquality owner dest arrow covered witness
 
 {-@ observedInput :: equality:AtlasObjectEquality object a s d -> owner:Atlas a s d o f
       -> covered:{CoveredPageElement a s d | coveredPageElementValid owner covered}
@@ -10352,7 +11918,65 @@ observedImage sourceEquality targetEquality owner arrow covered =
 observedSameImage :: TransversalImage s d -> TransversalImage s d -> TransversalImage s d
 observedSameImage first second = transversalImageIdentityAgrees first second `seq` second
 """
+
+# Coverage already establishes the trace and membership of the original
+# pair. Change one field at a time and test only the call's preconditions.
+TRANSVERSAL_IMAGE_SUBSTITUTION = r"""
+{-@ proofGuard :: actual:AtlasWitness origin
+      -> owner:{Atlas (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) so sf |
+           atlasOwner owner == atlasWitnessOwner actual}
+      -> arrow:{OrderedAtlasTransposal origin target |
+           TransposalOwnedBy actual (orderedAtlasTransposalTransposal arrow)}
+      -> source:{PageElement (AtlasObjectPaginationScope origin) object | cellTraceValid owner source}
+      -> datum:{AtlasObjectCellData origin object | atlasAcceptsDatum owner source datum}
+      -> otherSource:PageElement (AtlasObjectPaginationScope origin) object
+      -> otherDatum:AtlasObjectCellData origin object
+      -> witness:{CoverageWitness (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) |
+           coverageWitnessCovers owner source datum witness}
+      -> TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target) @-}
+proofGuard :: AtlasWitness origin
+  -> Atlas (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin) so sf
+  -> OrderedAtlasTransposal origin target -> PageElement (AtlasObjectPaginationScope origin) object
+  -> AtlasObjectCellData origin object -> PageElement (AtlasObjectPaginationScope origin) object
+  -> AtlasObjectCellData origin object
+  -> CoverageWitness (AtlasObjectAtlasScope origin) (AtlasObjectPaginationScope origin) (AtlasObjectCellData origin)
+  -> TransversalImage (AtlasObjectPaginationScope target) (AtlasObjectCellData target)
+proofGuard actual owner arrow source datum otherSource otherDatum witness =
+  transversalDatumImage actual owner arrow source datum witness
+"""
+
 TRANSVERSAL_IMAGE_INDEX_PUBLIC_GUARDS = {
+    "transversal image index datum requires the actual source witness": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedDatum", "atlasOwner owner == atlasWitnessOwner actual", "True"),
+    "transversal image index datum requires the ordered owner": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedDatum",
+        "TransposalOwnedBy actual (orderedAtlasTransposalTransposal arrow)", "True"),
+    "transversal image index datum cannot substitute the occurrence": TRANSVERSAL_IMAGE_SUBSTITUTION.replace(
+        "arrow source datum witness", "arrow otherSource datum witness"),
+    "transversal image index datum cannot substitute the value": TRANSVERSAL_IMAGE_SUBSTITUTION.replace(
+        "arrow source datum witness", "arrow source otherDatum witness"),
+    "transversal image index datum requires the original coverage": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedDatum",
+        "coverageWitnessCovers owner source datum witness", "True"),
+    "transversal image index datum uses the ordered insertion": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedDatum",
+        "result == acceptedTransversalImage", "result /= acceptedTransversalImage"),
+    "transversal image index opening requires compatible owners": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedOpened",
+        "TransposalCompatible (orderedAtlasTransposalTransposal arrow)", "True"),
+    "transversal image index opening requires the ordered owner": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedOpened",
+        "(atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Nothing\n"
+        "                || atlasTransposalSourceOwner (orderedAtlasTransposalTransposal arrow) == Just (atlasOwner owner))", "True"),
+    "transversal image index opening requires valid coverage": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedOpened", "coveredPageElementValid owner covered", "True"),
+    "transversal image index coverage requires both owners": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedCoverage", "TransversalOwners owner dest arrow", "True"),
+    "transversal image index coverage requires the original input": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedCoverage", "coveredPageElementValid owner covered", "True"),
+    "transversal image index coverage checks the complete image": public_observation_guard(
+        TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedCoverage",
+        "result == transversalImageWitnessCovers", "result /= transversalImageWitnessCovers"),
     "transversal image index retains the complete source payload": public_observation_guard(
         TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, "observedInput",
         "result == coveredPageElementIdentity covered", "result /= coveredPageElementIdentity covered"),
@@ -11252,7 +12876,9 @@ observedRoundTrip = relabelTransposalRoundTrip
       -> source:{OwnedTransposalElement sa s sd | ownedTransposalElementOwner source == atlasOwner sourceOwner}
       -> {target:OwnedTransposalElement ta s td |
            ownedTransposalElementOwner target == atlasOwner targetOwner
-           && ownedTransposalElementRaw target == relabelTransposalElement sourceOwner targetOwner (ownedTransposalElementRaw source)} @-}
+           && ownedTransposalElementRaw target == relabelTransposalElement sourceOwner targetOwner (ownedTransposalElementRaw source)
+           && transposalElementSource (ownedTransposalElementRaw target)
+                == transposalElementSource (ownedTransposalElementRaw source)} @-}
 observedOwningRelabel :: Atlas sa s sd o f -> Atlas ta s td o f
   -> OwnedTransposalElement sa s sd -> OwnedTransposalElement ta s td
 observedOwningRelabel = relabelOwnedTransposalElement
@@ -11280,6 +12906,10 @@ TRANSPOSAL_RELABEL_PUBLIC_GUARDS = {
         TRANSPOSAL_RELABEL_PUBLIC_SOURCE, 'observedOwningRelabel', 'ownedTransposalElementOwner source == atlasOwner sourceOwner', 'True'),
     'owning transposal relabel preserves the original raw action': public_observation_guard(
         TRANSPOSAL_RELABEL_PUBLIC_SOURCE, 'observedOwningRelabel', 'ownedTransposalElementRaw target ==', 'ownedTransposalElementRaw target /='),
+    'owning transposal relabel preserves the complete occurrence': public_observation_guard(
+        TRANSPOSAL_RELABEL_PUBLIC_SOURCE, 'observedOwningRelabel',
+        '== transposalElementSource (ownedTransposalElementRaw source)',
+        '/= transposalElementSource (ownedTransposalElementRaw source)'),
     'owning transposal relabel requires the same pagination': public_observation_guard(
         TRANSPOSAL_RELABEL_PUBLIC_SOURCE, 'observedOwningRelabel', 'atlasPagination targetOwner == atlasPagination sourceOwner', 'True'),
 
@@ -11568,19 +13198,123 @@ IDENTITY_PAYLOAD_PUBLIC_GUARDS = {
 }
 
 
-COMPOSITE_PAYLOAD_PUBLIC_SOURCE = r"""
+IMAGE_EVALUATION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module ImageEvaluationPublicGuard where
+import Atlas (Atlas, atlasOwner, atlasAcceptsDatum)
+import Atlas.Morphism
+import Atlas.Morphism.Data
+  ( AtlasMorphismImage, materializedImageSource, materializedImageSourceOwner
+  , ownedMorphismImage, mapAtlasMorphismActionData )
+import Atlas.Witness (atlasOwnersMembershipAgrees)
+import AtlasTransversal.Image.Evaluation
+import AtlasTransversal.Image.Payload (TransversalImage (..))
+import DomanialInsertion.Core (applyInsertion)
+import PageElements.Structure (PageElement)
+
+{-@ observedPacket :: owner:Atlas sa ss sd so sf
+      -> source:PageElement ss object
+      -> datum:{sd object | atlasAcceptsDatum owner source datum}
+      -> packet:{OwnedAtlasInsertion sa ss sd so2 sf2 ta ts td to tf object target |
+           ownedInsertionSource packet == source
+           && atlasOwner (ownedInsertionSourceOwner packet) == atlasOwner owner}
+      -> TransversalImage ts td @-}
+observedPacket :: Atlas sa ss sd so sf -> PageElement ss object -> sd object
+  -> OwnedAtlasInsertion sa ss sd so2 sf2 ta ts td to tf object target -> TransversalImage ts td
+observedPacket = acceptedTransversalPayload
+
+{-@ observedImage :: owner:Atlas sa ss sd so sf
+      -> source:PageElement ss object
+      -> datum:{sd object | atlasAcceptsDatum owner source datum}
+      -> image:{AtlasMorphismImage sa ta ss ts sd td object |
+           materializedImageSource image == source && materializedImageSourceOwner image == atlasOwner owner}
+      -> TransversalImage ts td @-}
+observedImage :: Atlas sa ss sd so sf -> PageElement ss object -> sd object
+  -> AtlasMorphismImage sa ta ss ts sd td object -> TransversalImage ts td
+observedImage = acceptedTransversalImage
+
+{-@ observedInsertion :: owner:Atlas sa ss sd so sf
+      -> source:PageElement ss object
+      -> datum:{sd object | atlasAcceptsDatum owner source datum}
+      -> packet:{OwnedAtlasInsertion sa ss sd so2 sf2 ta ts td to tf object target |
+           ownedInsertionSource packet == source
+           && atlasOwner (ownedInsertionSourceOwner packet) == atlasOwner owner}
+      -> {image:TransversalImage ts td |
+           image == acceptedTransversalPayload owner source datum packet
+           && image == TransversalImage (ownedInsertionTarget packet)
+             (applyInsertion (ownedInsertionMapping packet) datum)} @-}
+observedInsertion :: Atlas sa ss sd so sf -> PageElement ss object -> sd object
+  -> OwnedAtlasInsertion sa ss sd so2 sf2 ta ts td to tf object target -> TransversalImage ts td
+observedInsertion owner source datum packet =
+  atlasOwnersMembershipAgrees owner (ownedInsertionSourceOwner packet) source `seq`
+  applyOwnedInsertion packet datum `seq`
+  acceptedTransversalPayload owner source datum packet `seq`
+  acceptedTransversalImage owner source datum (ownedMorphismImage packet)
+
+{-@ observedAction :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+      -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
+      -> datum:{sd object | atlasAcceptsDatum (atlasMorphismSource action) source datum}
+      -> {image:TransversalImage ts td |
+           image == acceptedTransversalImage (atlasMorphismSource action) source datum
+             (mapAtlasMorphismActionData action source)} @-}
+observedAction :: AtlasMorphismAction m sa ta ss ts sd td so sf to tf
+  -> PageElement ss object -> sd object -> TransversalImage ts td
+observedAction action source datum = actionTransversalImage action source datum
+"""
+
+IMAGE_EVALUATION_PUBLIC_GUARDS = {
+    "image evaluation applies the stored insertion at the original target": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedInsertion", "image == TransversalImage", "image /= TransversalImage"),
+    "image evaluation packet requires its original occurrence": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedPacket", "ownedInsertionSource packet == source", "True"),
+    "image evaluation packet requires source membership": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedPacket", "atlasAcceptsDatum owner source datum", "True"),
+    "image evaluation packet requires the original owner": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedPacket",
+        "atlasOwner (ownedInsertionSourceOwner packet) == atlasOwner owner", "True"),
+    "image evaluation opens the complete hidden packet": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedInsertion",
+        "image == acceptedTransversalPayload", "image /= acceptedTransversalPayload"),
+    "image evaluation opening requires the original occurrence": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedImage", "materializedImageSource image == source", "True"),
+    "image evaluation opening requires source membership": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedImage", "atlasAcceptsDatum owner source datum", "True"),
+    "image evaluation opening requires the original owner": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedImage",
+        "materializedImageSourceOwner image == atlasOwner owner", "True"),
+    "image evaluation action uses its actual component packet": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedAction",
+        "image == acceptedTransversalImage", "image /= acceptedTransversalImage"),
+    "image evaluation action requires a valid source": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedAction", "MorphismCellValid (atlasMorphismSource action) source", "True"),
+    "image evaluation action requires accepted data": public_observation_guard(
+        IMAGE_EVALUATION_PUBLIC_SOURCE, "observedAction",
+        "atlasAcceptsDatum (atlasMorphismSource action) source datum", "True"),
+}
+
+ACTION_IMAGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
-module CompositePayloadPublicGuard where
+module ActionImagePublicGuard where
 import Atlas (atlasAcceptsDatum, normalizeAtlasElement)
 import Atlas.Witness (atlasOwner)
 import Atlas.Morphism
-import AtlasTransversal.Image.Payload (TransversalImage (..))
-import AtlasTransversal.Image.Action (compositeTransversalPayload)
+import AtlasTransversal.Image.Payload (TransversalImage (..), normalizeTransversalImage)
+import AtlasTransversal.Image.Evaluation (actionTransversalImage)
+import AtlasTransversal.Image.Action (actionTransversalImageAgrees, compositeTransversalPayload)
+import AtlasTransversal.Image.Normalization
+  ( normalizedActionPayload, normalizedCompositePayload
+  , actionTransversalImageNormalizedInput, compositeActionTransversalImage )
 import DomanialInsertion.Core (applyInsertion)
 import PageElements.Structure (PageElement)
 
@@ -11608,49 +13342,6 @@ observedCompositePayload
   -> PageElement ss object -> sd object
   -> (forall cell. PageElement ts cell -> td cell -> TransversalImage ts td) -> ()
 observedCompositePayload = compositeTransversalPayload
-"""
-
-COMPOSITE_PAYLOAD_PUBLIC_GUARDS = {
-    "composite payload requires the actual middle owner": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
-    "composite payload requires a valid source occurrence": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "MorphismCellValid (atlasMorphismSource first) source", "True"),
-    "composite payload requires accepted source data": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "atlasAcceptsDatum (atlasMorphismSource first) source datum", "True"),
-    "composite payload requires the exact dependent observer": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "image == TransversalImage occurrence value", "True"),
-    "composite payload retains the full sequential image": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "== TransversalImage\n", "/= TransversalImage\n"),
-    "composite payload retains intermediate normalization": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "(normalizeAtlasElement (atlasMorphismSource second)\n                 (normalizeAtlasElement (atlasMorphismTarget first) (mapAtlasMorphismActionObject first source)))",
-        "(mapAtlasMorphismActionObject first source)"),
-    "composite payload cannot prove False": public_observation_guard(
-        COMPOSITE_PAYLOAD_PUBLIC_SOURCE, "observedCompositePayload",
-        "-> {TransversalImage (compositeActionObject", "-> {False && TransversalImage (compositeActionObject"),
-}
-
-
-NORMALIZED_PAYLOAD_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-{-# LANGUAGE RankNTypes #-}
-{-# LANGUAGE TypeFamilies #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--higherorder" @-}
-module NormalizedPayloadPublicGuard where
-import Atlas (atlasAcceptsDatum, normalizeAtlasElement)
-import Atlas.Witness (atlasOwner)
-import Atlas.Morphism
-import AtlasTransversal.Image.Payload (TransversalImage (..), normalizeTransversalImage)
-import AtlasTransversal.Image.Normalization (normalizedActionPayload, normalizedCompositePayload)
-import DomanialInsertion.Core (applyInsertion)
-import PageElements.Structure (PageElement)
 
 {-@ observedNormalizedPayload :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
@@ -11686,54 +13377,6 @@ observedNormalizedCompositePayload
   -> PageElement ss object -> sd object
   -> (forall cell. PageElement ts cell -> td cell -> TransversalImage ts td) -> ()
 observedNormalizedCompositePayload = normalizedCompositePayload
-"""
-
-NORMALIZED_PAYLOAD_PUBLIC_GUARDS = {
-    "normalized action payload requires a valid source occurrence": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedPayload",
-        "MorphismCellValid (atlasMorphismSource action) source", "True"),
-    "normalized action payload requires accepted source data": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedPayload",
-        "atlasAcceptsDatum (atlasMorphismSource action) source datum", "True"),
-    "normalized action payload retains the complete image": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedPayload",
-        "== normalizeTransversalImage", "/= normalizeTransversalImage"),
-    "normalized composite payload requires the actual middle owner": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
-        "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
-    "normalized composite payload requires a valid source occurrence": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
-        "MorphismCellValid (atlasMorphismSource first) source", "True"),
-    "normalized composite payload requires accepted source data": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
-        "atlasAcceptsDatum (atlasMorphismSource first) source datum", "True"),
-    "normalized composite payload requires the exact dependent observer": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
-        "image == TransversalImage occurrence value", "True"),
-    "normalized composite payload retains the full sequential image": public_observation_guard(
-        NORMALIZED_PAYLOAD_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
-        "== TransversalImage (normalizedActionObject second", "/= TransversalImage (normalizedActionObject second"),
-}
-
-
-ACTION_IMAGE_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-{-# LANGUAGE RankNTypes #-}
-{-# LANGUAGE TypeFamilies #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--higherorder" @-}
-module ActionImagePublicGuard where
-import Atlas (atlasAcceptsDatum, normalizeAtlasElement)
-import Atlas.Witness (atlasOwner)
-import Atlas.Morphism
-import AtlasTransversal.Image.Payload (TransversalImage (..))
-import AtlasTransversal.Image.Evaluation (actionTransversalImage)
-import AtlasTransversal.Image.Action (actionTransversalImageAgrees)
-import AtlasTransversal.Image.Normalization
-  (actionTransversalImageNormalizedInput, compositeActionTransversalImage)
-import DomanialInsertion.Core (applyInsertion)
-import PageElements.Structure (PageElement)
 
 {-@ observedActionImage :: action:AtlasMorphismAction m sa ta ss ts sd td so sf to tf
       -> source:{PageElement ss object | MorphismCellValid (atlasMorphismSource action) source}
@@ -11773,6 +13416,52 @@ observedCompositeImage = compositeActionTransversalImage
 """
 
 ACTION_IMAGE_PUBLIC_GUARDS = {
+    "composite payload requires the actual middle owner": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
+    "composite payload requires a valid source occurrence": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "MorphismCellValid (atlasMorphismSource first) source", "True"),
+    "composite payload requires accepted source data": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "atlasAcceptsDatum (atlasMorphismSource first) source datum", "True"),
+    "composite payload requires the exact dependent observer": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "image == TransversalImage occurrence value", "True"),
+    "composite payload retains the full sequential image": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "== TransversalImage\n", "/= TransversalImage\n"),
+    "composite payload retains intermediate normalization": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "(normalizeAtlasElement (atlasMorphismSource second)\n                 (normalizeAtlasElement (atlasMorphismTarget first) (mapAtlasMorphismActionObject first source)))",
+        "(mapAtlasMorphismActionObject first source)"),
+    "composite payload cannot prove False": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedCompositePayload",
+        "-> {TransversalImage (compositeActionObject", "-> {False && TransversalImage (compositeActionObject"),
+    "normalized action payload requires a valid source occurrence": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedPayload",
+        "MorphismCellValid (atlasMorphismSource action) source", "True"),
+    "normalized action payload requires accepted source data": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedPayload",
+        "atlasAcceptsDatum (atlasMorphismSource action) source datum", "True"),
+    "normalized action payload retains the complete image": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedPayload",
+        "== normalizeTransversalImage", "/= normalizeTransversalImage"),
+    "normalized composite payload requires the actual middle owner": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
+        "atlasOwner (atlasMorphismTarget first) == atlasOwner (atlasMorphismSource second)", "True"),
+    "normalized composite payload requires a valid source occurrence": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
+        "MorphismCellValid (atlasMorphismSource first) source", "True"),
+    "normalized composite payload requires accepted source data": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
+        "atlasAcceptsDatum (atlasMorphismSource first) source datum", "True"),
+    "normalized composite payload requires the exact dependent observer": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
+        "image == TransversalImage occurrence value", "True"),
+    "normalized composite payload retains the full sequential image": public_observation_guard(
+        ACTION_IMAGE_PUBLIC_SOURCE, "observedNormalizedCompositePayload",
+        "== TransversalImage (normalizedActionObject second", "/= TransversalImage (normalizedActionObject second"),
     "evaluated action image requires a valid source": public_observation_guard(
         ACTION_IMAGE_PUBLIC_SOURCE, "observedActionImage",
         "MorphismCellValid (atlasMorphismSource action) source", "True"),
@@ -15307,7 +16996,7 @@ import AtlasTransposal.Element (TransposalElementData, transposalElementValid)
 import AtlasTransposal.Element.Reindex (relabelTransposalElement)
 import Charter.Allocation (chartAtlas)
 import Charter.Map.Preimage
-  ( ChartedObjectElement, chartObjectPreimage, chartObjectPreimageNothing, chartObjectPreimageJust, chartObjectLeftInverse )
+  ( ChartedObjectElement, chartObjectPreimage, chartOwnedObjectPreimage, chartObjectPreimageNothing, chartObjectPreimageJust, chartObjectLeftInverse )
 
 {-@ observedPreimage :: sourceOwner:Atlas sa ss sd so sf
       -> arrow:{AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
@@ -15323,6 +17012,22 @@ observedPreimage :: Atlas sa ss sd so sf
   -> Atlas ta ts td to tf
   -> ChartedObjectElement ta ts td -> Maybe (ChartedObjectElement sa ss sd)
 observedPreimage = chartObjectPreimage
+
+{-@ observedOwning :: source:Atlas sa ss sd so sf
+      -> arrow:{AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransposalOwnedBy (atlasWitness source) arrow}
+      -> target:{Atlas ta ts td to tf |
+           atlasOwner target == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness source) arrow)}
+      -> element:{OwnedTransposalElement (ConstructedAtlasScope ChartedDatum ta ts td) ts (ChartedDatum ta ts td) |
+           ownedTransposalElementOwner element == atlasOwner (chartAtlas target)}
+      -> {result:Maybe ({candidate:OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) |
+           ownedTransposalElementOwner candidate == atlasOwner (chartAtlas source)}) |
+           ownedTransposalPreimageRaw result == chartObjectPreimage source arrow target (ownedTransposalElementRaw element)} @-}
+observedOwning :: Atlas sa ss sd so sf
+  -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> Atlas ta ts td to tf
+  -> OwnedTransposalElement (ConstructedAtlasScope ChartedDatum ta ts td) ts (ChartedDatum ta ts td)
+  -> Maybe (OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd))
+observedOwning = chartOwnedObjectPreimage
 
 {-@ observedNothing :: sourceOwner:Atlas sa ss sd so sf
       -> arrow:{AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
@@ -15374,6 +17079,21 @@ observedLeftInverse = chartObjectLeftInverse
 """
 
 CHARTER_OBJECT_PREIMAGE_PUBLIC_GUARDS = {
+    'charted object preimage owning lookup returns the exact raw lookup': public_observation_guard(
+        CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwning',
+        'ownedTransposalPreimageRaw result ==', 'ownedTransposalPreimageRaw result /='),
+    'charted object preimage owning lookup retains the charted source owner': public_observation_guard(
+        CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwning',
+        'ownedTransposalElementOwner candidate ==', 'ownedTransposalElementOwner candidate /='),
+    'charted object preimage owning lookup requires the charted target owner': public_observation_guard(
+        CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwning',
+        'ownedTransposalElementOwner element == atlasOwner (chartAtlas target)', 'True'),
+    'charted object preimage owning lookup requires the original arrow owner': public_observation_guard(
+        CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwning',
+        'TransposalOwnedBy (atlasWitness source) arrow', 'TransposalCompatible arrow'),
+    'charted object preimage owning lookup ties the original arrow to the target': public_observation_guard(
+        CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedOwning',
+        'atlasOwner target == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness source) arrow)', 'True'),
     'charted object preimage retains owning candidates': public_observation_guard(
         CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, 'observedPreimage',
         '=> transposalElementValid (chartAtlas sourceOwner) source', '=> not (transposalElementValid (chartAtlas sourceOwner) source)'),
@@ -15422,7 +17142,12 @@ import Atlas.Witness
 import AtlasTransposal.Element
   ( AtlasTransposalElement, TransposalElementData, transposalWitnessElementValid )
 
-import AtlasTransposal.Element.Index (indexedElementWitness, indexedElementWitnessAgrees, indexTransposalElement, unindexTransposalElement, transposalElementIdentity)
+import AtlasTransposal.Element.Ownership
+  ( OwnedTransposalElement, OwnedAtlasTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw )
+import AtlasTransposal.Element.Index
+  ( indexedElementWitness, indexedElementWitnessAgrees, indexTransposalElement, unindexTransposalElement
+  , transposalElementIdentity, transposalElementIdentityAgrees, indexedTransposalElementsEqual
+  , indexOwnedTransposalElement, unindexOwnedTransposalElement, indexedOwnedTransposalRaw )
 
 {-@ observedWitness :: equality:AtlasObjectEquality object a s d
       -> witness:AtlasWitnessData object a s d
@@ -15474,6 +17199,49 @@ observedRejected = indexTransposalElement
 observedUnindexed :: AtlasObjectEquality object a s d
   -> AtlasTransposalElement object -> TransposalElementData a s d
 observedUnindexed = unindexTransposalElement
+
+{-@ observedRawEquality :: first:TransposalElementData a s d
+      -> second:{TransposalElementData a s d |
+           transposalElementIdentity second == transposalElementIdentity first}
+      -> {first == second} @-}
+observedRawEquality :: TransposalElementData a s d -> TransposalElementData a s d -> ()
+observedRawEquality = transposalElementIdentityAgrees
+
+{-@ observedIndexedEquality :: AtlasObjectEquality object a s d
+      -> first:AtlasTransposalElement object
+      -> second:{AtlasTransposalElement object |
+           transposalElementIdentity second == transposalElementIdentity first}
+      -> {first == second} @-}
+observedIndexedEquality :: AtlasObjectEquality object a s d
+  -> AtlasTransposalElement object -> AtlasTransposalElement object -> ()
+observedIndexedEquality = indexedTransposalElementsEqual
+
+{-@ observedOwnedIndex :: AtlasObjectEquality object a s d
+      -> source:OwnedTransposalElement a s d
+      -> {result:OwnedAtlasTransposalElement object |
+           ownedTransposalElementOwner result == ownedTransposalElementOwner source
+           && transposalElementIdentity (ownedTransposalElementRaw result)
+                == transposalElementIdentity (ownedTransposalElementRaw source)} @-}
+observedOwnedIndex :: AtlasObjectEquality object a s d
+  -> OwnedTransposalElement a s d -> OwnedAtlasTransposalElement object
+observedOwnedIndex = indexOwnedTransposalElement
+
+{-@ observedOwnedUnindex :: AtlasObjectEquality object a s d
+      -> source:OwnedAtlasTransposalElement object
+      -> {result:OwnedTransposalElement a s d |
+           ownedTransposalElementOwner result == ownedTransposalElementOwner source
+           && transposalElementIdentity (ownedTransposalElementRaw result)
+                == transposalElementIdentity (ownedTransposalElementRaw source)} @-}
+observedOwnedUnindex :: AtlasObjectEquality object a s d
+  -> OwnedAtlasTransposalElement object -> OwnedTransposalElement a s d
+observedOwnedUnindex = unindexOwnedTransposalElement
+
+{-@ observedOwnedRaw :: AtlasObjectEquality object a s d
+      -> source:OwnedAtlasTransposalElement object
+      -> {raw:AtlasTransposalElement object | raw == ownedTransposalElementRaw source} @-}
+observedOwnedRaw :: AtlasObjectEquality object a s d
+  -> OwnedAtlasTransposalElement object -> AtlasTransposalElement object
+observedOwnedRaw = indexedOwnedTransposalRaw
 
 """
 
@@ -15596,6 +17364,22 @@ observedRelabel = chartHomObjectRelabel
 """
 
 TRANSPOSAL_ELEMENT_INDEX_PUBLIC_GUARDS = {
+    **{
+        f'indexed transposal element {carrier} equality requires complete identity': public_observation_guard(
+            TRANSPOSAL_ELEMENT_INDEX_PUBLIC_SOURCE, observer,
+            'transposalElementIdentity second == transposalElementIdentity first', 'True')
+        for carrier, observer in [('raw', 'observedRawEquality'), ('indexed', 'observedIndexedEquality')]
+    },
+    **{
+        f'indexed transposal element {direction} retains the original {field}': public_observation_guard(
+            TRANSPOSAL_ELEMENT_INDEX_PUBLIC_SOURCE, observer, comparison, comparison.replace('==', '/='))
+        for direction, observer in [('indexing', 'observedOwnedIndex'), ('unindexing', 'observedOwnedUnindex')]
+        for field, comparison in [('owner', '== ownedTransposalElementOwner source'),
+                                  ('occurrence', '== transposalElementIdentity (ownedTransposalElementRaw source)')]
+    },
+    'indexed transposal element exposes the original owning occurrence': public_observation_guard(
+        TRANSPOSAL_ELEMENT_INDEX_PUBLIC_SOURCE, 'observedOwnedRaw',
+        'raw == ownedTransposalElementRaw source', 'raw /= ownedTransposalElementRaw source'),
     'indexed transposal element unindexing retains its entire value': public_observation_guard(
         TRANSPOSAL_ELEMENT_INDEX_PUBLIC_SOURCE, 'observedUnindexed',
         'transposalElementIdentity source == transposalElementIdentity indexed', 'transposalElementIdentity source /= transposalElementIdentity indexed'),
@@ -17739,15 +19523,48 @@ CHARTER_COUNIT_IMAGE_PUBLIC_GUARDS = {
 COVERED_OBSERVATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
 {-@ LIQUID "--higherorder" @-}
 module CoveredObservationPublicGuard where
-import Atlas (Atlas, atlasAcceptsDatum)
+import Atlas (Atlas, AtlasObject, atlasAcceptsDatum, normalizeAtlasElement, mapAtlasData)
+import Atlas.Witness (atlasOwner)
 import AtlasExtent (cellTraceValid)
 import AtlasCoveredPageElement
-import PageElements.Structure (PageElement)
+import PageElements.Structure (PageElement, SomePageElement (..), PageElementArrow, arrowSource, arrowTarget)
+import DomanialInsertion.Core (applyInsertion)
+import Numeric.Natural (Natural)
+
+{-@ observedDomain :: first:Atlas a s d o f
+      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
+      -> {coveredPageElementValid first == coveredPageElementValid second} @-}
+observedDomain :: Atlas a s d o f -> Atlas a s d o2 f2 -> ()
+observedDomain = coveredPageElementOwnersAgree
+
+{-@ observedValidity :: first:Atlas a s d o f
+      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
+      -> covered:CoveredPageElement a s d
+      -> {valid:Bool | valid == coveredPageElementValid first covered
+           && valid == coveredPageElementValid second covered} @-}
+observedValidity :: Atlas a s d o f -> Atlas a s d o2 f2 -> CoveredPageElement a s d -> Bool
+observedValidity first second covered =
+  observedDomain first second `seq` coveredPageElementValid first covered
+
+{-@ observedPayload :: owner:Atlas a s d o f
+      -> covered:{CoveredPageElement a s d | coveredPageElementValid owner covered}
+      -> {result:CoveredPageElement a s d | result == covered} @-}
+observedPayload :: Atlas a s d o f -> CoveredPageElement a s d -> CoveredPageElement a s d
+observedPayload owner covered =
+  withAtlasCoveredPageElementOf owner covered (atlasCoveredByWitness owner)
+
+{-@ observedSamePayload :: first:CoveredPageElement a s d
+      -> second:{CoveredPageElement a s d |
+           coveredPageElementIdentity second == coveredPageElementIdentity first}
+      -> {result:CoveredPageElement a s d | result == first} @-}
+observedSamePayload :: CoveredPageElement a s d -> CoveredPageElement a s d -> CoveredPageElement a s d
+observedSamePayload first second = coveredPageElementIdentityAgrees first second `seq` second
 
 {-@ observedBeta :: owner:Atlas a s d o f
       -> source:{PageElement s object | cellTraceValid owner source}
@@ -17781,9 +19598,167 @@ observedProof owner input _ prove = withAtlasCoveredPageElementOf owner input pr
 observedReconstruction :: Atlas a s d o f -> CoveredPageElement a s d -> CoveredPageElement a s d
 observedReconstruction owner input = withAtlasCoveredPageElementOf owner input $ \source datum witness ->
   atlasCoveredByWitness owner source datum witness
+
+{-@ observedConstruct :: owner:Atlas a s d o f
+      -> source:PageElement s object -> datum:d object
+      -> witness:{CoverageWitness a s d |
+           coverageWitnessCovers owner source datum witness}
+      -> {element:CoveredPageElement a s d | coveredPageElementValid owner element
+           && coveredPageElementSource element == SomePageElement source
+           && atlasCoveredPageElementWitness element == witness} @-}
+observedConstruct
+  :: Atlas a s d o f -> PageElement s object -> d object
+  -> CoverageWitness a s d -> CoveredPageElement a s d
+observedConstruct = atlasCoveredByWitness
+
+{-@ observedIndexed :: owner:Atlas a s d o f -> source:PageElement s object -> datum:d object
+      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner source datum witness}
+      -> AtlasCoveredPageElement (AtlasObject a s d) @-}
+observedIndexed :: Atlas a s d o f -> PageElement s object -> d object
+  -> CoverageWitness a s d -> AtlasCoveredPageElement (AtlasObject a s d)
+observedIndexed owner source datum witness =
+  let packed = atlasCoveredByWitness owner source datum witness
+  in packed `seq` packed
+
+{-@ observedDecode :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source} -> candidate:Natural
+      -> {result:Maybe ({element:CoveredPageElement a s d | coveredPageElementValid owner element
+           && coveredPageElementSource element == SomePageElement source}) |
+           (result == Nothing <=> atlasCoverageAt owner source candidate == Nothing)} @-}
+observedDecode
+  :: Atlas a s d o f -> PageElement s object -> Natural
+  -> Maybe (CoveredPageElement a s d)
+observedDecode = atlasCoveredAt
+
+{-@ observedHit :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> candidate:Natural -> datum:d object
+      -> witness:{CoverageWitness a s d | atlasCoverageAt owner source candidate == Just (datum, witness)}
+      -> {atlasCoveredAt owner source candidate ==
+           Just (atlasCoveredByWitness owner source datum witness)} @-}
+observedHit :: Atlas a s d o f -> PageElement s object -> Natural
+  -> d object -> CoverageWitness a s d -> ()
+observedHit = atlasCoveredAtResult
+
+{-@ observedBound :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner source datum witness}
+      -> {candidate:Natural | coverageRankCandidate owner source datum candidate} @-}
+observedBound
+  :: Atlas a s d o f -> PageElement s object -> d object -> CoverageWitness a s d -> Natural
+observedBound = coverageWitnessBound
+
+{-@ observedRank :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> witness:{CoverageWitness a s d | coverageWitnessCovers owner source datum witness}
+      -> {found:Natural | coverageRankCandidate owner source datum found
+           && coverageRankCanonical owner source datum found} @-}
+observedRank
+  :: Atlas a s d o f -> PageElement s object -> d object -> CoverageWitness a s d -> Natural
+observedRank = atlasCoverageRank
+
+{-@ observedRankWitness :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> candidate:{Natural | coverageRankCandidate owner source datum candidate}
+      -> {result:Maybe ({witness:CoverageWitness a s d |
+           coverageWitnessCovers owner source datum witness}) | result /= Nothing} @-}
+observedRankWitness
+  :: Atlas a s d o f -> PageElement s object -> d object -> Natural -> Maybe (CoverageWitness a s d)
+observedRankWitness = coverageRankWitness
+
+{-@ observedTransport :: owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s source target |
+           cellTraceValid owner (arrowSource arrow) && cellTraceValid owner (arrowTarget arrow)}
+      -> datum:{d source | atlasAcceptsDatum owner (arrowSource arrow) datum}
+      -> witness:CoverageWitness a s d
+      -> {coverageWitnessCovers owner (arrowSource arrow) datum witness
+           == coverageWitnessCovers owner (arrowTarget arrow)
+                (applyInsertion (mapAtlasData owner arrow) datum) witness} @-}
+observedTransport :: Atlas a s d o f -> PageElementArrow s source target
+  -> d source -> CoverageWitness a s d -> ()
+observedTransport = coverageWitnessTransport
+
+{-@ observedRankAlong :: owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s source target |
+           cellTraceValid owner (arrowSource arrow) && cellTraceValid owner (arrowTarget arrow)}
+      -> datum:{d source | atlasAcceptsDatum owner (arrowSource arrow) datum}
+      -> candidate:Natural
+      -> {coverageRankCandidate owner (arrowSource arrow) datum candidate
+           == coverageRankCandidate owner (arrowTarget arrow) (applyInsertion (mapAtlasData owner arrow) datum) candidate
+           && coverageRankCanonical owner (arrowSource arrow) datum candidate
+           == coverageRankCanonical owner (arrowTarget arrow) (applyInsertion (mapAtlasData owner arrow) datum) candidate} @-}
+observedRankAlong
+  :: Atlas a s d o f -> PageElementArrow s source target -> d source -> Natural -> ()
+observedRankAlong = coverageRankAlongArrow
+
+{-@ observedNormalized :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum}
+      -> witness:CoverageWitness a s d
+      -> {coverageWitnessCovers owner source datum witness
+           == coverageWitnessCovers owner (normalizeAtlasElement owner source) datum witness} @-}
+observedNormalized :: Atlas a s d o f -> PageElement s object
+  -> d object -> CoverageWitness a s d -> ()
+observedNormalized = coverageWitnessNormalized
+
+{-@ observedRankNormalized :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> datum:{d object | atlasAcceptsDatum owner source datum} -> candidate:Natural
+      -> {coverageRankCandidate owner source datum candidate
+           == coverageRankCandidate owner (normalizeAtlasElement owner source) datum candidate
+           && coverageRankCanonical owner source datum candidate
+           == coverageRankCanonical owner (normalizeAtlasElement owner source) datum candidate} @-}
+observedRankNormalized :: Atlas a s d o f -> PageElement s object -> d object -> Natural -> ()
+observedRankNormalized = coverageRankNormalized
+
+{-@ observedSameOrigin :: owner:Atlas a s d o f
+      -> source:{PageElement s sourceObject | cellTraceValid owner source}
+      -> datum:{d sourceObject | atlasAcceptsDatum owner source datum}
+      -> target:{PageElement s targetObject | cellTraceValid owner target}
+      -> targetDatum:{d targetObject | atlasAcceptsDatum owner target targetDatum
+           && atlasOriginImageRank owner source datum == atlasOriginImageRank owner target targetDatum}
+      -> candidate:Natural
+      -> {coverageRankCanonical owner source datum candidate == coverageRankCanonical owner target targetDatum candidate} @-}
+observedSameOrigin
+  :: Atlas a s d o f -> PageElement s sourceObject -> d sourceObject
+  -> PageElement s targetObject -> d targetObject -> Natural -> ()
+observedSameOrigin = coverageRankCanonicalSameOrigin
 """
 
 COVERED_OBSERVATION_PUBLIC_GUARDS = {
+    "covered owner domain requires complete owner equality": r"""
+{-@ proofGuard :: first:Atlas a s d o f -> second:Atlas a s d o2 f2
+      -> {coveredPageElementValid first == coveredPageElementValid second} @-}
+proofGuard :: Atlas a s d o f -> Atlas a s d o2 f2 -> ()
+proofGuard = observedDomain
+""",
+    "covered owner domain cannot change validity": r"""
+{-@ proofGuard :: first:Atlas a s d o f
+      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
+      -> covered:CoveredPageElement a s d
+      -> {valid:Bool | valid /= coveredPageElementValid second covered} @-}
+proofGuard :: Atlas a s d o f -> Atlas a s d o2 f2 -> CoveredPageElement a s d -> Bool
+proofGuard = observedValidity
+""",
+    "covered owner domain does not certify arbitrary cached data": r"""
+{-@ proofGuard :: first:Atlas a s d o f
+      -> second:{Atlas a s d o2 f2 | atlasOwner second == atlasOwner first}
+      -> covered:CoveredPageElement a s d -> {valid:Bool | valid} @-}
+proofGuard :: Atlas a s d o f -> Atlas a s d o2 f2 -> CoveredPageElement a s d -> Bool
+proofGuard = observedValidity
+""",
+    "covered payload identity recovers the complete payload": public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observedSamePayload", "result == first", "result /= first"),
+    "covered payload identity requires the same stored payload": public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observedSamePayload",
+        "coveredPageElementIdentity second == coveredPageElementIdentity first", "True"),
+    "certified covered payload retains the complete datum": public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observedPayload", "result == covered", "result /= covered"),
+    "certified covered payload requires its owning validity": public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observedPayload", "coveredPageElementValid owner covered", "True"),
     "covered observation evaluates the original dependent payload": public_observation_guard(
         COVERED_OBSERVATION_PUBLIC_SOURCE, "observedBeta", "== observe source datum witness", "/= observe source datum witness"),
     "covered observation requires checked coverage": public_observation_guard(
@@ -17794,7 +19769,130 @@ COVERED_OBSERVATION_PUBLIC_GUARDS = {
         COVERED_OBSERVATION_PUBLIC_SOURCE, "observedProof", "-> {claim})", "-> ())"),
     "covered observation retains the whole reconstruction": public_observation_guard(
         COVERED_OBSERVATION_PUBLIC_SOURCE, "observedReconstruction", "result == input", "result /= input"),
+    "certified covered elimination retains the exact witness": """
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> element:{CoveredPageElement a s d | coveredPageElementValid owner element}
+      -> {witness:CoverageWitness a s d | witness /= atlasCoveredPageElementWitness element} @-}
+proofGuard :: Atlas a s d o f -> CoveredPageElement a s d -> CoverageWitness a s d
+proofGuard owner element =
+  withAtlasCoveredPageElementOf owner element (\\_ _ witness -> witness)
+""",
+    "certified covered elimination requires its owning validity": """
+{-@ proofGuard :: Atlas a s d o f -> CoveredPageElement a s d -> Bool @-}
+proofGuard :: Atlas a s d o f -> CoveredPageElement a s d -> Bool
+proofGuard owner element =
+  withAtlasCoveredPageElementOf owner element (\\_ _ _ -> True)
+""",
+    "covered decoding retains the owning payload validity": """
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source} -> Natural
+      -> Maybe ({element:CoveredPageElement a s d | not (coveredPageElementValid owner element)}) @-}
+proofGuard :: Atlas a s d o f -> PageElement s object -> Natural
+  -> Maybe (CoveredPageElement a s d)
+proofGuard = atlasCoveredAt
+""",
+    "coverage elimination rejects an invalid retained region": """
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> witness:{CoverageWitness a s d | not (coverageWitnessValid owner witness)}
+      -> () @-}
+proofGuard :: Atlas a s d o f -> CoverageWitness a s d -> ()
+proofGuard owner witness = withAtlasCoverageWitness owner witness (\\_ _ -> ())
+""",
+    "coverage decoding rejects attaching its witness to another source": """
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> other:PageElement s object -> Natural
+      -> Maybe (AtlasCoveredPageElement (AtlasObject a s d)) @-}
+proofGuard :: Atlas a s d o f -> PageElement s object -> PageElement s object -> Natural
+  -> Maybe (AtlasCoveredPageElement (AtlasObject a s d))
+proofGuard owner source other candidate =
+  case atlasCoverageAt owner source candidate of
+    Nothing -> Nothing
+    Just (datum, witness) -> Just (atlasCoveredByWitness owner other datum witness)
+""",
+    "covered-element packaging rejects unrelated coverage evidence": """
+{-@ proofGuard :: owner:Atlas a s d o f -> source:PageElement s object -> datum:d object
+      -> witness:{CoverageWitness a s d |
+           not (coverageWitnessCovers owner source datum witness)}
+      -> CoveredPageElement a s d @-}
+proofGuard :: Atlas a s d o f -> PageElement s object -> d object
+  -> CoverageWitness a s d -> CoveredPageElement a s d
+proofGuard owner source datum witness = atlasCoveredByWitness owner source datum witness
+""",
+    # Keep the concrete call inside the indexed result. A bare result cast
+    # through the AtlasObject type families can hide the call from Liquid.
+    "covered-element packaging requires coverage at the indexed result": public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observedIndexed", "coverageWitnessCovers owner source datum witness",
+        "not (coverageWitnessCovers owner source datum witness)"),
+    "covered-element packaging checks evidence before indexed conversion": """
+{-@ proofGuard :: owner:Atlas a s d o f -> source:PageElement s object -> datum:d object
+      -> witness:{CoverageWitness a s d |
+           not (coverageWitnessCovers owner source datum witness)}
+      -> Maybe (AtlasCoveredPageElement (AtlasObject a s d)) @-}
+proofGuard :: Atlas a s d o f -> PageElement s object -> d object
+  -> CoverageWitness a s d -> Maybe (AtlasCoveredPageElement (AtlasObject a s d))
+proofGuard owner source datum witness = Just (atlasCoveredByWitness owner source datum witness)
+""",
+    "public coverage transport requires valid cells and an accepted datum": """
+{-@ proofGuard :: owner:Atlas a s d o f -> PageElementArrow s source target -> d source -> Natural -> () @-}
+proofGuard :: Atlas a s d o f -> PageElementArrow s source target -> d source -> Natural -> ()
+proofGuard = coverageRankAlongArrow
+""",
+    "public coverage transport cannot shift the preserved code": """
+{-@ proofGuard :: owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s source target |
+           cellTraceValid owner (arrowSource arrow) && cellTraceValid owner (arrowTarget arrow)}
+      -> datum:{d source | atlasAcceptsDatum owner (arrowSource arrow) datum}
+      -> candidate:Natural
+      -> {coverageRankCandidate owner (arrowSource arrow) datum candidate
+           == coverageRankCandidate owner (arrowTarget arrow) (applyInsertion (mapAtlasData owner arrow) datum) (candidate + 1)} @-}
+proofGuard :: Atlas a s d o f -> PageElementArrow s source target -> d source -> Natural -> ()
+proofGuard = coverageRankAlongArrow
+""",
 }
+
+for label, observer, premise in (
+    ("a valid query", "Decode", "cellTraceValid owner source"),
+    ("the successful lookup", "Hit", "atlasCoverageAt owner source candidate == Just (datum, witness)"),
+    ("coverage to bound the search", "Bound", "coverageWitnessCovers owner source datum witness"),
+    ("coverage to select a rank", "Rank", "coverageWitnessCovers owner source datum witness"),
+    ("a successful candidate", "RankWitness", "coverageRankCandidate owner source datum candidate"),
+    ("a valid source for transport", "Transport", "cellTraceValid owner (arrowSource arrow)"),
+    ("a valid target for transport", "Transport", "cellTraceValid owner (arrowTarget arrow)"),
+    ("an accepted datum for transport", "Transport", "atlasAcceptsDatum owner (arrowSource arrow) datum"),
+    ("a valid occurrence for normalization", "Normalized", "cellTraceValid owner source"),
+    ("an accepted datum for normalization", "Normalized", "atlasAcceptsDatum owner source datum"),
+    ("the same origin rank", "SameOrigin",
+     "atlasOriginImageRank owner source datum == atlasOriginImageRank owner target targetDatum"),
+):
+    COVERED_OBSERVATION_PUBLIC_GUARDS["covered result requires " + label] = public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observed" + observer, premise, "True")
+
+for label, observer, claim, incorrect in (
+    ("constructed validity", "Construct",
+     "coveredPageElementValid owner element", "not (coveredPageElementValid owner element)"),
+    ("constructed source", "Construct", "== SomePageElement source", "/= SomePageElement source"),
+    ("constructed witness", "Construct", "== witness", "/= witness"),
+    ("the queried occurrence", "Decode", "== SomePageElement source", "/= SomePageElement source"),
+    ("lookup failure", "Decode", "result == Nothing", "result /= Nothing"),
+    ("the complete hit", "Hit", "atlasCoveredAt owner source candidate ==",
+     "atlasCoveredAt owner source candidate /="),
+    ("a successful bound", "Bound", "coverageRankCandidate owner source datum candidate",
+     "not (coverageRankCandidate owner source datum candidate)"),
+    ("a successful rank", "Rank", "datum found\n", "datum (found + 1)\n"),
+    ("a canonical rank", "Rank", "datum found}", "datum (found + 1)}"),
+    ("the witness at a successful rank", "RankWitness", "result /= Nothing", "result == Nothing"),
+    ("coverage at a successful rank", "RankWitness", "coverageWitnessCovers owner source datum witness",
+     "not (coverageWitnessCovers owner source datum witness)"),
+    ("transported coverage", "Transport", "== coverageWitnessCovers", "/= coverageWitnessCovers"),
+    ("transported canonicality", "RankAlong", "== coverageRankCanonical", "/= coverageRankCanonical"),
+    ("normalized coverage", "Normalized", "== coverageWitnessCovers", "/= coverageWitnessCovers"),
+    ("normalized success", "RankNormalized", "== coverageRankCandidate", "/= coverageRankCandidate"),
+    ("normalized canonicality", "RankNormalized", "== coverageRankCanonical", "/= coverageRankCanonical"),
+    ("canonicality at equal origin", "SameOrigin", "== coverageRankCanonical", "/= coverageRankCanonical"),
+):
+    COVERED_OBSERVATION_PUBLIC_GUARDS["covered result retains " + label] = public_observation_guard(
+        COVERED_OBSERVATION_PUBLIC_SOURCE, "observed" + observer, claim, incorrect, delegate_postcondition=True)
 
 COVERED_IMAGE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
@@ -19583,8 +21681,15 @@ CHARTER_ADJUNCTION_NATURALITY_RIGHT_PUBLIC_GUARDS = {
     for name, guard in CHARTER_HOM_WITNESS_NATURALITY_RIGHT_PUBLIC_GUARDS.items()
 }
 
-# All four methods share the same assembly closure. One positive fixture
-# establishes every method before their independent rejection cases are batched.
+# Both public bundles must expose the same four refined signatures. Use
+# one baseline and keep each negative case bound to its original projection.
+def cartography_projections(source):
+    methods = source[source.index("{-@ observedPublic"):]
+    lemma = methods.replace("observedPublic", "observedLemma").replace(
+        "Law cartographyAdjunction", "Law cartographyLemma")
+    return methods + "\n" + lemma
+
+
 CHARTER_ADJUNCTION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -19614,16 +21719,16 @@ import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
 import AtlasTransversal.Image.Payload (TransversalImage, transversalImageValid)
 import Charter.Allocation (chartAtlas)
 import Charter.Data (ChartedCellData)
-import Charter.Lift.Witness (chartHomEquivTo)
-import Charter.Lower (chartHomEquivFrom)
-import Charter.Map.Witness (charterFunctorHom)
 import Charter.Object (ChartedAtlasObject)
 import PageElements.Structure (PageElement)
 
-import Charter (cartographyAdjunction, cartographyLeftInverseLaw, cartographyRightInverseLaw, cartographyNaturalityLeftLaw, cartographyNaturalityRightLaw)
+import Charter (cartographyAdjunction, cartographyLemma,
+  cartographyLeftInverseLaw, cartographyRightInverseLaw,
+  cartographyNaturalityLeftLaw, cartographyNaturalityRightLaw,
+  chartHomEquivTo, chartHomEquivFrom, charterFunctorHom)
 
 """ + "\n".join(
-    source[source.index("{-@ observedPublic"):]
+    cartography_projections(source)
     for source in (
         CHARTER_ADJUNCTION_LEFT_INVERSE_PUBLIC_SOURCE,
         CHARTER_ADJUNCTION_RIGHT_INVERSE_PUBLIC_SOURCE,
@@ -20802,24 +22907,79 @@ proofGuard = mergeDatumMap (const True) (const False) (const ())
 }
 
 SEQUENCE_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Data.hs"
+SEQUENCE_DATA_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+module SequenceDataPublicGuard where
+import AtlasSequence.Data
+import Dominion (Dominion, rank, unrank)
+import DomanialInsertion.Core (DomanialInsertion (..))
+import Numeric.Natural (Natural)
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+{-@ opaque-reflect rank @-}
+{-@ opaque-reflect unrank @-}
+{-@ observedDecoder :: count:{v:Natural | v > 0}
+      -> contains:(AtlasSequenceDatum object -> Bool)
+      -> {result:Dominion ({x:AtlasSequenceDatum object | atlasSequenceDatumMember x < count && contains x}) |
+            rank result == sequenceDatumRank count && unrank result == sequenceDatumLookup count contains} @-}
+observedDecoder :: Natural -> (AtlasSequenceDatum object -> Bool) -> Dominion (AtlasSequenceDatum object)
+observedDecoder = sequenceDatumDominion
+
+{-@ observedInsertion :: accepts:(AtlasSequenceDatum source -> Bool)
+      -> admits:(AtlasSequenceDatum target -> Bool)
+      -> preserves:(datum:{AtlasSequenceDatum source | accepts datum}
+           -> {admits (retagSequenceDatum datum)})
+      -> {mapping:DomanialInsertion ({x:AtlasSequenceDatum source | accepts x})
+           ({y:AtlasSequenceDatum target | admits y}) |
+           applyInsertion mapping == sequenceDatumMap accepts admits preserves
+           && preimage mapping == sequenceDatumPreimage accepts} @-}
+observedInsertion :: (AtlasSequenceDatum source -> Bool) -> (AtlasSequenceDatum target -> Bool)
+  -> (AtlasSequenceDatum source -> ()) -> DomanialInsertion (AtlasSequenceDatum source) (AtlasSequenceDatum target)
+observedInsertion = sequenceDatumInsertion
+"""
 SEQUENCE_GUARDS = {
     "sequence decoding requires a positive member count": """
+{-@ proofGuard :: Natural -> AtlasSequenceDatum object @-}
 proofGuard :: Natural -> AtlasSequenceDatum object
 proofGuard = decodeSequenceDatum 0
 """,
     "sequence roundtrips require a bounded member index": """
+{-@ proofGuard :: Natural -> () @-}
 proofGuard :: Natural -> ()
 proofGuard valueRank = decodeSequenceDatumRank 3 (AtlasSequenceDatum 3 valueRank)
 """,
     "sequence unranking requires cell membership": """
+{-@ proofGuard :: Natural -> () @-}
 proofGuard :: Natural -> ()
 proofGuard valueRank = sequenceDatumLookupRoundTrip 3 (const False) (AtlasSequenceDatum 0 valueRank)
 """,
     "sequence insertions require target membership preservation": """
+{-@ proofGuard :: AtlasSequenceDatum source -> AtlasSequenceDatum target @-}
 proofGuard :: AtlasSequenceDatum source -> AtlasSequenceDatum target
 proofGuard = sequenceDatumMap (const True) (const False) (const ())
 """,
+    "sequence datum decoder requires a positive radix": public_observation_guard(
+        SEQUENCE_DATA_PUBLIC_SOURCE, "observedDecoder", "v > 0", "True"),
+    "sequence datum decoder requires bounded input tags": public_observation_guard(
+        SEQUENCE_DATA_PUBLIC_SOURCE, "observedDecoder", "atlasSequenceDatumMember x < count", "True"),
+    "sequence datum insertion requires preservation": public_observation_guard(
+        SEQUENCE_DATA_PUBLIC_SOURCE, "observedInsertion", "{admits (retagSequenceDatum datum)}", "()"),
 }
+
+for label, observer, claim, false_claim in (
+    ("radix", "Decoder", "== sequenceDatumRank count", "== sequenceDatumRank (count + 1)"),
+    ("rank function", "Decoder", "rank result == sequenceDatumRank", "rank result /= sequenceDatumRank"),
+    ("unrank function", "Decoder", "unrank result == sequenceDatumLookup", "unrank result /= sequenceDatumLookup"),
+    ("decoder radix", "Decoder", "== sequenceDatumLookup count", "== sequenceDatumLookup (count + 1)"),
+    ("forward function", "Insertion", "== sequenceDatumMap", "/= sequenceDatumMap"),
+    ("chosen preimage", "Insertion", "== sequenceDatumPreimage", "/= sequenceDatumPreimage"),
+):
+    SEQUENCE_GUARDS["sequence datum retains " + label] = public_observation_guard(
+        SEQUENCE_DATA_PUBLIC_SOURCE, "observed" + observer, claim, false_claim, delegate_postcondition=True)
 
 
 EXTENT_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs"
@@ -21033,6 +23193,100 @@ proofGuard = finalPageElementIndex
 proofGuard :: PageElements scope origin final -> ChainIndex final -> SomePageElement scope
 proofGuard = lastPageElement
 """,
+}
+
+DOMINION_TAGS_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--etabeta" @-}
+module DominionTagsPublicGuard where
+import Data.Void (Void)
+import Dominion (Dominion, rank, unrank, lookupRank, lookupRankRoundTrip)
+import Dominion.Tags
+import Numeric.Natural (Natural)
+
+{-@ observedTagFunctions :: left:Dominion a -> right:Dominion b
+      -> {d:Dominion (Either a b) | rank d == tagRank left right
+           && unrank d == tagUnrank left right} @-}
+observedTagFunctions :: Dominion a -> Dominion b -> Dominion (Either a b)
+observedTagFunctions = sumDominions
+
+{-@ observedLeftRank :: left:Dominion a -> right:Dominion b -> x:a
+      -> {n:Natural | n == 2 * rank left x} @-}
+observedLeftRank :: Dominion a -> Dominion b -> a -> Natural
+observedLeftRank left right x =
+  tagRank left right (Left x) `seq` rank (sumDominions left right) (Left x)
+
+{-@ observedRightRank :: left:Dominion a -> right:Dominion b -> y:b
+      -> {n:Natural | n == 2 * rank right y + 1} @-}
+observedRightRank :: Dominion a -> Dominion b -> b -> Natural
+observedRightRank left right y =
+  tagRank left right (Right y) `seq` rank (sumDominions left right) (Right y)
+
+{-@ observedLeftAlias :: left:Dominion a -> right:Dominion b -> n:Natural
+      -> {x:a | unrank left n == Just x && rank left x /= n}
+      -> {result:Maybe (Either a b) | result == Just (Left x)} @-}
+observedLeftAlias :: Dominion a -> Dominion b -> Natural -> a -> Maybe (Either a b)
+observedLeftAlias left right n _ =
+  tagUnrank left right (2 * n) `seq` unrank (sumDominions left right) (2 * n)
+
+{-@ observedRightAlias :: left:Dominion a -> right:Dominion b -> n:Natural
+      -> {y:b | unrank right n == Just y && rank right y /= n}
+      -> {result:Maybe (Either a b) | result == Just (Right y)} @-}
+observedRightAlias :: Dominion a -> Dominion b -> Natural -> b -> Maybe (Either a b)
+observedRightAlias left right n _ =
+  tagUnrank left right (2 * n + 1) `seq` unrank (sumDominions left right) (2 * n + 1)
+
+{-@ observedTagRoundTrip :: left:Dominion a -> right:Dominion b -> tag:Either a b
+      -> {tagUnrank left right (tagRank left right tag) == Just tag} @-}
+observedTagRoundTrip :: Dominion a -> Dominion b -> Either a b -> ()
+observedTagRoundTrip = tagRoundTrip
+
+{-@ observedCheckedTag :: left:Dominion a -> right:Dominion b -> tag:Either a b
+      -> {result:Maybe (Either a b) | result == Just tag} @-}
+observedCheckedTag :: Dominion a -> Dominion b -> Either a b -> Maybe (Either a b)
+observedCheckedTag left right tag =
+  let tags = sumDominions left right
+  in lookupRankRoundTrip tags tag `seq` lookupRank tags (tagRank left right tag)
+
+{-@ emptyTags :: {d:Dominion Void | unrank d == emptyLookup} @-}
+emptyTags :: Dominion Void
+emptyTags = emptyDominion
+
+{-@ singletonTags :: {d:Dominion () | rank d == unitRank && unrank d == unitLookup} @-}
+singletonTags :: Dominion ()
+singletonTags = unitDominion
+
+{-@ observedEmpty :: Natural -> {result:Maybe Void | result == Nothing} @-}
+observedEmpty :: Natural -> Maybe Void
+observedEmpty n = emptyLookup n `seq` unrank emptyTags n
+
+{-@ observedUnit :: n:Natural -> {result:Maybe () | (result == Nothing) <=> n /= 0} @-}
+observedUnit :: Natural -> Maybe ()
+observedUnit n = unitLookup n `seq` unrank singletonTags n
+"""
+
+
+def tag_guard(name, old, new):
+    return public_observation_guard(DOMINION_TAGS_PUBLIC_SOURCE, name, old, new)
+
+
+DOMINION_TAGS_PUBLIC_GUARDS = {
+    "Dominion tags retain the complete encoder": tag_guard(
+        "observedTagFunctions", "rank d == tagRank", "rank d /= tagRank"),
+    "Dominion tags retain the chosen decoder": tag_guard(
+        "observedTagFunctions", "unrank d ==", "unrank d /="),
+    "Dominion tags use even left codes": tag_guard("observedLeftRank", "n ==", "n /="),
+    "Dominion tags use odd right codes": tag_guard("observedRightRank", "n ==", "n /="),
+    "Dominion tags preserve an off-image left result": tag_guard("observedLeftAlias", "result ==", "result /="),
+    "Dominion tags preserve an off-image right result": tag_guard("observedRightAlias", "result ==", "result /="),
+    "Dominion tags recover the original occurrence": tag_guard("observedTagRoundTrip", "== Just", "/= Just"),
+    "Dominion tags recover the checked occurrence": tag_guard("observedCheckedTag", "== Just", "/= Just"),
+    "Dominion tags have no empty-family candidates": tag_guard("observedEmpty", "result ==", "result /="),
+    "Dominion tags decode only zero for the unit": tag_guard("observedUnit", "result ==", "result /="),
 }
 
 DOMINION_LOOKUP_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Dominion/Dominion.hs"
@@ -21461,61 +23715,315 @@ proofGuard = memberDominion
 }
 
 
-MERGE_RESOLUTION_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Resolution.hs"
-MERGE_RESOLUTION_GUARDS = {
-    "merge cell disjointness requires distinct positions": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> cell:{PageElement ms a | pageElementPage cell > 0}
-      -> datum:{AtlasMergeDatum c | mergeCellContains left right cell datum}
-      -> {not (mergeCellContains left right cell datum)} @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
-  -> PageElement ms a -> AtlasMergeDatum c -> ()
-proofGuard left right cell datum = mergeCellContainsDisjoint left right cell cell datum
-""",
-    "merge cell disjointness requires one page": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+MERGE_RESOLUTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeResolutionPublicGuard where
+import Atlas (Atlas, atlasFolio)
+import qualified AtlasExtent as Extent
+import AtlasMerge.Data (AtlasMergeDatum)
+import AtlasMerge.Page (AtlasMergePageCell, mergePageContains)
+import AtlasMerge.Resolution
+import AtlasMerge.Source (AtlasMergeSource (..), mergeSourceValid, mergeSourceContains)
+import AtlasMerge.Transport (mergeOccurrenceResolvable, mergeOccurrenceTraceValid)
+import Numeric.Natural (Natural)
+import PageElements (traceLookupPresent)
+import PageElements.Structure (PageElement (..), SomePageElement (..))
+
+{-@ observedResolution :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> occurrence:PageElement ms object
+      -> {resolved:Maybe ({source:AtlasMergeSource ls rs | mergeSourceValid left right source
+           && mergeResolvedAt left occurrence source}) |
+           traceLookupPresent resolved == mergePositionResolvable left right occurrence} @-}
+observedResolution :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> PageElement ms object
+  -> Maybe (AtlasMergeSource ls rs)
+observedResolution = resolveMergeCell
+
+{-@ observedOwning :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> occurrence:{PageElement ms object | mergeOccurrenceTraceValid left right occurrence}
+      -> {resolved:Maybe ({source:AtlasMergeSource ls rs | mergeSourceValid left right source
+           && mergeResolvedAt left occurrence source}) |
+           traceLookupPresent resolved && resolved == resolveMergeCell left right occurrence} @-}
+observedOwning :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> PageElement ms object
+  -> Maybe (AtlasMergeSource ls rs)
+observedOwning left right occurrence =
+  mergeOccurrenceResolvable left right occurrence `seq` resolveMergeCell left right occurrence
+
+{-@ selectedRank :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> PageElement ms object -> Natural -> Maybe Bool @-}
+selectedRank :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> PageElement ms object -> Natural -> Maybe Bool
+selectedRank left right occurrence n =
+  case resolveMergeCell left right occurrence of
+    Just (MergeLeftSource (SomePageElement cell)) -> Just (Extent.cellContainsRank left cell n)
+    Just (MergeRightSource (SomePageElement cell)) -> Just (Extent.cellContainsRank right cell n)
+    _ -> Nothing
+
+{-@ nativeRank :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> page:Natural -> cell:{AtlasMergePageCell | mergePageContains (atlasFolio left) (atlasFolio right) page cell}
+      -> Natural -> {result:Maybe Bool | traceLookupPresent result} @-}
+nativeRank :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> AtlasMergePageCell -> Natural -> Maybe Bool
+nativeRank left right page cell n = withMergeNativeCell left right page cell
+  (\source -> Extent.cellContainsRank left source n)
+  (\source -> Extent.cellContainsRank right source n)
+
+{-@ observedCell :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> occurrence:PageElement ms object -> datum:AtlasMergeDatum cell
+      -> {result:Bool | result == mergeCellContains left right occurrence datum} @-}
+observedCell :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement ms object -> AtlasMergeDatum cell -> Bool
+observedCell left right occurrence datum =
+  case resolveMergeCell left right occurrence of
+    Nothing -> False
+    Just source -> mergeSourceContains left right source datum
+
+{-@ observedDisjoint :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
       -> first:{PageElement ms a | pageElementPage first > 0}
-      -> second:{PageElement ms b | pageElementPosition second /= pageElementPosition first}
-      -> datum:{AtlasMergeDatum c | mergeCellContains left right first datum}
-      -> {not (mergeCellContains left right second datum)} @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
-  -> PageElement ms a -> PageElement ms b -> AtlasMergeDatum c -> ()
-proofGuard = mergeCellContainsDisjoint
-""",
-    "merge cell disjointness requires a positive raw page": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> first:PageElement ms a
       -> second:{PageElement ms b | pageElementPage second == pageElementPage first
            && pageElementPosition second /= pageElementPosition first}
       -> datum:{AtlasMergeDatum c | mergeCellContains left right first datum}
       -> {not (mergeCellContains left right second datum)} @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+observedDisjoint :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
   -> PageElement ms a -> PageElement ms b -> AtlasMergeDatum c -> ()
-proofGuard = mergeCellContainsDisjoint
-""",
-    "native merge resolution requires an accepted cell": """
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> AtlasMergePageCell -> Maybe ()
-proofGuard left right page cell = withMergeNativeCell left right page cell (\\_ -> ()) (\\_ -> ())
-""",
-    "native merge resolution cannot shift the component page": """
-{-@ proofGuard :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
-      -> page:Natural -> cell:{AtlasMergePageCell | mergePageContains (atlasFolio left) (atlasFolio right) page cell}
-      -> Natural -> Maybe Bool @-}
-proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Natural -> AtlasMergePageCell -> Natural -> Maybe Bool
-proofGuard left right page cell rankValue = withMergeNativeCell left right page cell
-  (\\source -> Extent.cellContainsRank left (source {pageElementPage = page + 1}) rankValue)
-  (\\source -> Extent.cellContainsRank right (source {pageElementPage = page + 1}) rankValue)
-""",
+observedDisjoint = mergeCellContainsDisjoint
+"""
+
+MERGE_RESOLUTION_GUARDS = {
+    "merge resolution rejects a missing cell": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedCell", "Nothing -> False", "Nothing -> True"),
+    "merge resolution uses membership of the selected cell": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedCell", "mergeSourceContains left right source datum",
+        "not (mergeSourceContains left right source datum)"),
+    "merge cell disjointness requires distinct positions": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedDisjoint",
+        "pageElementPosition second /= pageElementPosition first", "True"),
+    "merge cell disjointness requires one page": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedDisjoint",
+        "pageElementPage second == pageElementPage first", "True"),
+    "merge cell disjointness requires a positive raw page": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedDisjoint", "pageElementPage first > 0", "True"),
+    "native merge resolution requires an accepted cell": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "nativeRank",
+        "mergePageContains (atlasFolio left) (atlasFolio right) page cell", "True"),
+    "native merge resolution cannot shift the component page": public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "nativeRank", " source n)", " (source {pageElementPage = page + 1}) n)"),
     "merge resolution cannot switch the left cell's owner": """
 {-@ proofGuard :: Atlas la ls ld lo lf -> Atlas la ls ld lo lf
       -> Atlas ra rs rd ro rf -> PageElement ms object -> Maybe Bool @-}
 proofGuard :: Atlas la ls ld lo lf -> Atlas la ls ld lo lf
   -> Atlas ra rs rd ro rf -> PageElement ms object -> Maybe Bool
 proofGuard left other right occurrence =
-  mergeSourceCell left right occurrence False
-    (\\source -> Extent.cellContainsRank other source 0) (\\_ -> False)
+  case resolveMergeCell left right occurrence of
+    Just (MergeLeftSource (SomePageElement source)) -> Just (Extent.cellContainsRank other source 0)
+    _ -> Nothing
+""",
+    "merge resolution cannot switch the right cell's owner": """
+{-@ proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+      -> Atlas ra rs rd ro rf -> PageElement ms object -> Maybe Bool @-}
+proofGuard :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> Atlas ra rs rd ro rf -> PageElement ms object -> Maybe Bool
+proofGuard left right other occurrence =
+  case resolveMergeCell left right occurrence of
+    Just (MergeRightSource (SomePageElement source)) -> Just (Extent.cellContainsRank other source 0)
+    _ -> Nothing
 """,
 }
+for condition, old, new in [
+    ("requires the correct component", "mergeSourceValid left right source", "not (mergeSourceValid left right source)"),
+    ("keeps the requested location", "mergeResolvedAt left occurrence source", "not (mergeResolvedAt left occurrence source)"),
+    ("preserves failure", "traceLookupPresent resolved == mergePositionResolvable left right occurrence", "traceLookupPresent resolved"),
+    ("preserves success", "traceLookupPresent resolved == mergePositionResolvable left right occurrence", "not (traceLookupPresent resolved)"),
+]:
+    MERGE_RESOLUTION_GUARDS["merge resolution " + condition] = public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedResolution", old, new)
+for condition, old, new in [
+    ("requires a valid trace", "mergeOccurrenceTraceValid left right occurrence", "True"),
+    ("retains the actual lookup", "resolved == resolveMergeCell", "resolved /= resolveMergeCell"),
+    ("succeeds on a valid occurrence", "traceLookupPresent resolved", "not (traceLookupPresent resolved)"),
+]:
+    MERGE_RESOLUTION_GUARDS["merge resolution " + condition] = public_observation_guard(
+        MERGE_RESOLUTION_PUBLIC_SOURCE, "observedOwning", old, new)
+
+MERGE_INCLUSION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeInclusionPublicGuard where
+import Atlas (Atlas, atlasAcceptsDatum, atlasFolio, atlasPageElements)
+import qualified AtlasExtent as Extent
+import AtlasMerge.Assembly (atlasMergeFolio, atlasMergeLength)
+import AtlasMerge.Data (AtlasMergeDatum (..), AtlasMergeSide (..))
+import AtlasMerge.Inclusion
+import AtlasMerge.Page (AtlasMergePageCell, mergePageContains)
+import AtlasMerge.Resolution (mergeCellContains)
+import AtlasMerge.Source (mergeComponent)
+import AtlasMerge.Transport (mergeOccurrenceTraceValid)
+import DatraOrdinal (Ordinal, addOrdinals)
+import DomanialInsertion.Core (applyInsertion)
+import Numeric.Natural (Natural)
+import PageElements (folioTraceLookup, traceLookupPresent, pageElementIndex, folioPageOrderType)
+import PageElements.Ownership (ownedPageElement, pageElementLookupResult)
+import PageElements.Structure (PageElement (..), SomePageElement (..))
+
+{-@ embed Natural as int @-}
+{-@ opaque-reflect pageElementIndex @-}
+{-@ type ClientMergeCell L R = {cell:AtlasMergePageCell |
+      mergePageContains (atlasFolio L) (atlasFolio R) (atlasMergeLength L R - 2) cell} @-}
+
+{-@ ple observedOffset @-}
+{-@ observedOffset :: left:Atlas la ls ld lo lf -> x:PageElement t v
+      -> {result:Ordinal | result == addOrdinals (folioPageOrderType (atlasFolio left) (pageElementPage x))
+           (pageElementPosition x)} @-}
+observedOffset :: Atlas la ls ld lo lf -> PageElement t v -> Ordinal
+observedOffset left x = rightMergePosition left x
+
+{-@ observedOccurrence :: merged:Atlas b t AtlasMergeDatum () f -> page:Natural
+      -> position:{Ordinal | traceLookupPresent (folioTraceLookup (atlasFolio merged) page position)}
+      -> {raw:SomePageElement t | pageElementLookupResult
+           (pageElementIndex (atlasPageElements merged) page position) == Just raw} @-}
+observedOccurrence :: Atlas b t AtlasMergeDatum () f -> Natural -> Ordinal -> SomePageElement t
+observedOccurrence merged page position =
+  withMergePageElementAt merged page position (\selected -> SomePageElement (ownedPageElement selected))
+"""
+
+for side, scope, pos in (
+    ("Left", "l", "pageElementPosition source"),
+    ("Right", "r", "rightMergePosition left source"),
+):
+    owner = side.lower()
+    MERGE_INCLUSION_PUBLIC_SOURCE += f"""
+{{-@ observed{side}Element :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{{Atlas b t AtlasMergeDatum () (ClientMergeCell left right) | atlasFolio merged == atlasMergeFolio left right}}
+      -> source:{{PageElement {scope}s x | Extent.cellTraceValid {owner} source}}
+      -> {{result:PageElement t AtlasMergePageCell | mergeOccurrenceTraceValid left right result
+           && pageElementPage result == pageElementPage source + 1 && pageElementPosition result == {pos}
+           && pageElementLookupResult (pageElementIndex (atlasPageElements merged)
+                (pageElementPage result) (pageElementPosition result)) == Just (SomePageElement result)}} @-}}
+observed{side}Element :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> Atlas b t AtlasMergeDatum () AtlasMergePageCell -> PageElement {scope}s x -> PageElement t AtlasMergePageCell
+observed{side}Element = {owner}MergeElement
+
+{{-@ observed{side}Image :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> source:{{PageElement {scope}s x | Extent.cellHasOrigin {owner} source && Extent.cellTraceValid {owner} source}}
+      -> target:{{PageElement t y | mergeOccurrenceTraceValid left right target
+           && pageElementPage target == pageElementPage source + 1 && pageElementPosition target == {pos}}}
+      -> datum:{{{scope}d x | atlasAcceptsDatum {owner} source datum}}
+      -> image:{{AtlasMergeDatum y | image == applyInsertion (mergeComponent AtlasMerge{side} {owner} source) datum}}
+      -> {{mergeCellContains left right target image
+           && image == AtlasMerge{side}Datum (applyInsertion (Extent.atlasCellOriginRankInsertion {owner} source) datum)}} @-}}
+observed{side}Image :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement {scope}s x -> PageElement t y -> {scope}d x -> AtlasMergeDatum y -> ()
+observed{side}Image = {owner}MergeIncludedImage
+"""
+
+MERGE_INCLUSION_GUARDS = {}
+for label, observer, claim, altered in (
+    ("right prefix", "Offset", "result == addOrdinals", "result /= addOrdinals"),
+    ("owning occurrence", "Occurrence", "== Just raw", "/= Just raw"),
+):
+    MERGE_INCLUSION_GUARDS["merge inclusion retains " + label] = public_observation_guard(
+        MERGE_INCLUSION_PUBLIC_SOURCE, "observed" + observer, claim, altered, delegate_postcondition=True)
+MERGE_INCLUSION_GUARDS["merge inclusion requires successful index"] = public_observation_guard(
+    MERGE_INCLUSION_PUBLIC_SOURCE, "observedOccurrence",
+    "traceLookupPresent (folioTraceLookup (atlasFolio merged) page position)", "True")
+for side, other, pos in (
+    ("Left", "Right", "pageElementPosition source"),
+    ("Right", "Left", "rightMergePosition left source"),
+):
+    owner = side.lower()
+    for label, method, claim, altered in (
+        ("page", "Element", "pageElementPage source + 1", "pageElementPage source + 2"),
+        ("position", "Element", "pageElementPosition result ==", "pageElementPosition result /="),
+        ("trace", "Element", "mergeOccurrenceTraceValid left right result", "not (mergeOccurrenceTraceValid left right result)"),
+        ("indexed cell", "Element", "== Just (SomePageElement result)", "/= Just (SomePageElement result)"),
+        ("membership", "Image", "mergeCellContains left right target image", "not (mergeCellContains left right target image)"),
+        ("tag", "Image", f"image == AtlasMerge{side}Datum", f"image == AtlasMerge{other}Datum"),
+        ("rank", "Image", f"image == AtlasMerge{side}Datum", f"image /= AtlasMerge{side}Datum"),
+    ):
+        MERGE_INCLUSION_GUARDS[f"merge inclusion {owner} retains {label}"] = public_observation_guard(
+            MERGE_INCLUSION_PUBLIC_SOURCE, f"observed{side}{method}", claim, altered, delegate_postcondition=True)
+    for label, method, premise in (
+        ("folio", "Element", "atlasFolio merged == atlasMergeFolio left right"),
+        ("source trace", "Element", f"Extent.cellTraceValid {owner} source"),
+        ("image trace", "Image", "mergeOccurrenceTraceValid left right target"),
+        ("image page", "Image", "pageElementPage target == pageElementPage source + 1"),
+        ("image position", "Image", f"pageElementPosition target == {pos}"),
+        ("accepted datum", "Image", f"atlasAcceptsDatum {owner} source datum"),
+        ("actual image", "Image", f"image == applyInsertion (mergeComponent AtlasMerge{side} {owner} source) datum"),
+    ):
+        MERGE_INCLUSION_GUARDS[f"merge inclusion {owner} requires {label}"] = public_observation_guard(
+            MERGE_INCLUSION_PUBLIC_SOURCE, f"observed{side}{method}", premise, "True")
+
+
+MERGE_COMPONENT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeComponentPublicGuard where
+import Atlas (Atlas, atlasAcceptsDatum)
+import qualified AtlasExtent as Extent
+import AtlasMerge.Data (AtlasMergeDatum (..), AtlasMergeSide (..))
+import AtlasMerge.Source
+import DomanialInsertion.Core (applyInsertion, preimage, composePartialInverses)
+import PageElements.Structure (PageElement)
+
+{-@ observedLookup :: side:AtlasMergeSide -> owner:Atlas a s d o f
+      -> source:{PageElement s object | Extent.cellHasOrigin owner source && Extent.cellTraceValid owner source}
+      -> target:AtlasMergeDatum cell
+      -> {result:Maybe ({v:d object | atlasAcceptsDatum owner source v}) |
+           result == composePartialInverses (preimage (Extent.atlasCellOriginRankInsertion owner source))
+             (mergeRankLookup side) target} @-}
+observedLookup :: AtlasMergeSide -> Atlas a s d o f -> PageElement s object
+  -> AtlasMergeDatum cell -> Maybe (d object)
+observedLookup side owner source target = preimage (mergeComponent side owner source) target
+
+{-@ observedLeft :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> source:{PageElement ls object | Extent.cellHasOrigin left source && Extent.cellTraceValid left source}
+      -> datum:{ld object | atlasAcceptsDatum left source datum}
+      -> image:{AtlasMergeDatum cell | image == applyInsertion (mergeComponent AtlasMergeLeft left source) datum}
+      -> {mergeSourceContains left right (leftMergeSource left right source) image
+           && image == AtlasMergeLeftDatum (applyInsertion (Extent.atlasCellOriginRankInsertion left source) datum)} @-}
+observedLeft :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement ls object -> ld object -> AtlasMergeDatum cell -> ()
+observedLeft = leftMergeComponentImage
+
+{-@ observedRight :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> source:{PageElement rs object | Extent.cellHasOrigin right source && Extent.cellTraceValid right source}
+      -> datum:{rd object | atlasAcceptsDatum right source datum}
+      -> image:{AtlasMergeDatum cell | image == applyInsertion (mergeComponent AtlasMergeRight right source) datum}
+      -> {mergeSourceContains left right (rightMergeSource left right source) image
+           && image == AtlasMergeRightDatum (applyInsertion (Extent.atlasCellOriginRankInsertion right source) datum)} @-}
+observedRight :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement rs object -> rd object -> AtlasMergeDatum cell -> ()
+observedRight = rightMergeComponentImage
+"""
+
+MERGE_COMPONENT_PUBLIC_GUARDS = {
+    "merge component inverse uses the selected side": public_observation_guard(
+        MERGE_COMPONENT_PUBLIC_SOURCE, "observedLookup", "mergeRankLookup side", "mergeRankLookup AtlasMergeLeft"),
+    "merge component inverse retains the original lookup": public_observation_guard(
+        MERGE_COMPONENT_PUBLIC_SOURCE, "observedLookup", "result == composePartialInverses", "result /= composePartialInverses"),
+}
+for side, other in [("Left", "Right"), ("Right", "Left")]:
+    for condition, old, new in [
+        ("requires the chosen source datum", f"atlasAcceptsDatum {side.lower()} source datum", "True"),
+        ("requires the actual image", f"image == applyInsertion (mergeComponent AtlasMerge{side} {side.lower()} source) datum", "True"),
+        ("keeps its tag", f"image == AtlasMerge{side}Datum", f"image == AtlasMerge{other}Datum"),
+        ("keeps the original rank", f"image == AtlasMerge{side}Datum", f"image /= AtlasMerge{side}Datum"),
+        ("certifies the selected cell", f"mergeSourceContains left right ({side.lower()}MergeSource left right source) image",
+         f"not (mergeSourceContains left right ({side.lower()}MergeSource left right source) image)"),
+    ]:
+        MERGE_COMPONENT_PUBLIC_GUARDS[f"merge component {side.lower()} {condition}"] = public_observation_guard(
+            MERGE_COMPONENT_PUBLIC_SOURCE, "observed" + side, old, new)
 
 MERGE_CELL_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Source.hs"
 MERGE_CELL_GUARDS = {
@@ -21540,9 +24048,214 @@ proofGuard left right source target datum = mergeSourceContainsPreserved left ri
 """,
 }
 
-SEQUENCE_RESOLUTION_SOURCE = HASKELL / "src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs"
+SEQUENCE_RESOLUTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module SequenceResolutionPublicGuard where
+import Atlas (Atlas, atlasAcceptsDatum, mapAtlasData)
+import qualified AtlasExtent as Extent
+import AtlasSequence.Data (AtlasSequenceDatum (..), atlasSequenceDatumMember, sequenceDatumRank, sequenceDatumLookup, retagSequenceDatum)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
+import Dominion (Dominion, rank, unrank)
+import AtlasSequence.Member
+import AtlasSequence.Page
+import AtlasSequence.Resolution
+import Chain (Chain)
+import DatraOrdinal (Ordinal)
+import Data.List.NonEmpty (NonEmpty (..))
+import Numeric.Natural (Natural)
+import PageElements (traceLookupPresent)
+import PageElements.Structure (PageElement (..), PageElementArrow, arrowSource, arrowTarget)
+import PageElements.TraceChain (previousTrace)
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+
+{-@ opaque-reflect rank @-}
+{-@ opaque-reflect unrank @-}
+{-@ ple observedList @-}
+{-@ ple observedMiss @-}
+{-@ ple observedComponent @-}
+{-@ ple observedOrigin @-}
+{-@ ple observedHole @-}
+{-@ selectedAt :: members:[AtlasSequenceMember] -> i:Natural
+      -> {found:Maybe ({selected:AtlasSequenceMember | memberAt members i == Just selected}) |
+          (found == Nothing <=> memberAt members i == Nothing)
+          && (found /= Nothing <=> i < len members)} @-}
+selectedAt :: [AtlasSequenceMember] -> Natural -> Maybe AtlasSequenceMember
+selectedAt members i = withMemberAt members i (\owner -> atlasSequenceMember owner)
+
+{-@ observedMember :: members:[AtlasSequenceMember] -> i:Natural
+      -> {found:Maybe AtlasSequenceMember | found == memberAt members i
+            && (found /= Nothing <=> i < len members)} @-}
+observedMember :: [AtlasSequenceMember] -> Natural -> Maybe AtlasSequenceMember
+observedMember members i = case selectedAt members i of
+  Nothing -> Nothing
+  Just selected -> Just selected
+
+{-@ observedList :: first:AtlasSequenceMember -> rest:[AtlasSequenceMember]
+      -> {xs:[AtlasSequenceMember] | memberAt xs 0 == Just first && len xs == 1 + len rest} @-}
+observedList :: AtlasSequenceMember -> [AtlasSequenceMember] -> [AtlasSequenceMember]
+observedList first rest = memberList (first :| rest)
+
+{-@ observedCallback :: members:[AtlasSequenceMember] -> i:Natural -> claim:Bool
+      -> (forall a s d o f. {owner:Atlas a s d o f |
+           memberAt members i == Just (atlasSequenceMember owner) && i < len members} -> {claim})
+      -> {found:Maybe ({v:() | claim}) | (found == Nothing <=> memberAt members i == Nothing)} @-}
+observedCallback :: [AtlasSequenceMember] -> Natural -> Bool
+  -> (forall a s d o f. Atlas a s d o f -> ()) -> Maybe ()
+observedCallback members i _ use = withMemberAt members i use
+
+{-@ observedLocation :: members:NonEmpty AtlasSequenceMember -> occurrence:PageElement ms x
+      -> {result:Maybe ({selected:SequenceSource |
+          sequenceResolvedAt (memberList members) occurrence selected
+          && (selected /= SequenceOrigin =>
+             (sequenceSourceIndex selected < len (memberList members)
+              && memberAt (memberList members) (sequenceSourceIndex selected) == sequenceSourceOwner selected))}) |
+            traceLookupPresent result == sequencePositionResolvable (memberList members) occurrence
+            && (result == Just SequenceOrigin <=> pageElementPage occurrence == 0)} @-}
+observedLocation :: NonEmpty AtlasSequenceMember -> PageElement ms x -> Maybe SequenceSource
+observedLocation = sequenceSourceCell
+
+{-@ observedNative :: members:[AtlasSequenceMember] -> page:Natural
+      -> cell:{AtlasSequencePageCell | sequencePageContains members page cell}
+      -> {result:Maybe ({found:AtlasSequencePageCell | found == cell}) | traceLookupPresent result} @-}
+observedNative :: [AtlasSequenceMember] -> Natural -> AtlasSequencePageCell -> Maybe AtlasSequencePageCell
+observedNative members page cell = withSequenceNativeCell members page cell
+  (\i _ source -> AtlasSequencePageCell i (pageElementTrace source))
+
+{-@ observedBounds :: members:NonEmpty AtlasSequenceMember -> occurrence:PageElement ms x
+      -> datum:AtlasSequenceDatum y
+      -> {accepted:Bool | accepted => (atlasSequenceDatumMember datum < len (memberList members)
+           && sequencePositionResolvable (memberList members) occurrence)} @-}
+observedBounds :: NonEmpty AtlasSequenceMember -> PageElement ms x -> AtlasSequenceDatum y -> Bool
+observedBounds = sequenceCellContains
+
+{-@ observedMiss :: members:NonEmpty AtlasSequenceMember
+      -> occurrence:{PageElement ms x | sequenceSourceCell members occurrence == Nothing}
+      -> datum:AtlasSequenceDatum y -> {accepted:Bool | not accepted} @-}
+observedMiss :: NonEmpty AtlasSequenceMember -> PageElement ms x -> AtlasSequenceDatum y -> Bool
+observedMiss members occurrence datum = sequenceCellContains members occurrence datum
+
+{-@ observedComponent :: members:NonEmpty AtlasSequenceMember -> occurrence:PageElement ms x
+      -> i:Natural -> owner:Atlas a s d o f
+      -> source:{PageElement s y | Extent.cellHasOrigin owner source && Extent.cellTraceValid owner source
+          && sequenceSourceCell members occurrence == Just (SequenceComponent i owner source)}
+      -> tag:Natural -> n:Natural
+      -> {accepted:Bool | accepted == (i == tag && Extent.cellContainsRank owner source n)} @-}
+observedComponent :: NonEmpty AtlasSequenceMember -> PageElement ms x -> Natural -> Atlas a s d o f
+  -> PageElement s y -> Natural -> Natural -> Bool
+observedComponent members occurrence _ _ _ tag n =
+  sequenceCellContains members occurrence (AtlasSequenceDatum tag n)
+
+{-@ observedOrigin :: members:NonEmpty AtlasSequenceMember
+      -> occurrence:{PageElement ms x | pageElementPage occurrence == 0}
+      -> i:Natural -> owner:{Atlas a s d o f |
+           memberAt (memberList members) i == Just (atlasSequenceMember owner)}
+      -> n:Natural -> {accepted:Bool | accepted == Extent.extentContainsRank owner n} @-}
+observedOrigin :: NonEmpty AtlasSequenceMember -> PageElement ms x -> Natural -> Atlas a s d o f -> Natural -> Bool
+observedOrigin members occurrence i _ n =
+  sequenceSourceCell members occurrence `seq`
+  sequenceCellContains members occurrence (AtlasSequenceDatum i n)
+
+{-@ observedHole :: members:NonEmpty AtlasSequenceMember
+      -> occurrence:PageElement ms x -> i:{Natural | i >= len (memberList members)}
+      -> n:Natural -> {accepted:Bool | not accepted} @-}
+observedHole :: NonEmpty AtlasSequenceMember -> PageElement ms x -> Natural -> Natural -> Bool
+observedHole members occurrence i n = sequenceCellContains members occurrence (AtlasSequenceDatum i n)
+
+{-@ observedCount :: members:NonEmpty AtlasSequenceMember
+      -> {n:Natural | n == len (memberList members) && n > 0} @-}
+observedCount :: NonEmpty AtlasSequenceMember -> Natural
+observedCount = memberCount
+
+{-@ observedCellDominion :: members:NonEmpty AtlasSequenceMember -> occurrence:PageElement ms object
+      -> {result:Dominion ({datum:AtlasSequenceDatum object | sequenceCellContains members occurrence datum}) |
+           rank result == sequenceDatumRank (len (memberList members))
+           && unrank result == sequenceDatumLookup (len (memberList members)) (sequenceCellContains members occurrence)} @-}
+observedCellDominion :: NonEmpty AtlasSequenceMember -> PageElement ms object -> Dominion (AtlasSequenceDatum object)
+observedCellDominion = sequenceDominionAt
+
+{-@ observedInclusion :: i:Natural -> owner:Atlas a s d o f
+      -> source:{PageElement s x | Extent.cellHasOrigin owner source && Extent.cellTraceValid owner source}
+      -> {mapping:DomanialInsertion ({datum:d x | atlasAcceptsDatum owner source datum}) (AtlasSequenceDatum y) |
+           applyInsertion mapping == sequenceMemberImage i (Extent.atlasCellOriginRankInsertion owner source)
+           && preimage mapping == sequenceMemberPreimage i (Extent.atlasCellOriginRankInsertion owner source)} @-}
+observedInclusion :: Natural -> Atlas a s d o f -> PageElement s x -> DomanialInsertion (d x) (AtlasSequenceDatum y)
+observedInclusion = sequenceMemberComponent
+
+{-@ ple taggedLookup @-}
+{-@ taggedLookup :: i:Natural -> ranks:DomanialInsertion a Natural -> tag:Natural -> n:Natural
+      -> {sequenceMemberPreimage i ranks (AtlasSequenceDatum tag n)
+          == (if tag == i then preimage ranks n else Nothing)} @-}
+taggedLookup :: Natural -> DomanialInsertion a Natural -> Natural -> Natural -> ()
+taggedLookup i _ tag _
+  | tag == i = ()
+  | otherwise = ()
+
+{-@ observedInverse :: i:Natural -> owner:Atlas a s d o f
+      -> source:{PageElement s x | Extent.cellHasOrigin owner source && Extent.cellTraceValid owner source}
+      -> tag:Natural -> n:Natural
+      -> {found:Maybe ({v:d x | atlasAcceptsDatum owner source v}) |
+           (tag == i => found == preimage (Extent.atlasCellOriginRankInsertion owner source) n)
+           && (tag /= i => found == Nothing)} @-}
+observedInverse :: Natural -> Atlas a s d o f -> PageElement s x -> Natural -> Natural -> Maybe (d x)
+observedInverse i owner source tag n =
+  taggedLookup i (Extent.atlasCellOriginRankInsertion owner source) tag n `seq`
+  preimage (sequenceMemberComponent i owner source) (AtlasSequenceDatum tag n)
+
+{-@ observedImage :: members:NonEmpty AtlasSequenceMember -> occurrence:PageElement ms y
+      -> i:Natural -> owner:Atlas a s d o f
+      -> source:{PageElement s x | Extent.cellHasOrigin owner source && Extent.cellTraceValid owner source
+            && sequenceSourceCell members occurrence == Just (SequenceComponent i owner source)}
+      -> datum:{d x | atlasAcceptsDatum owner source datum}
+      -> image:{AtlasSequenceDatum y | image == applyInsertion (sequenceMemberComponent i owner source) datum}
+      -> {sequenceCellContains members occurrence image
+           && image == AtlasSequenceDatum i (applyInsertion (Extent.atlasCellOriginRankInsertion owner source) datum)} @-}
+observedImage :: NonEmpty AtlasSequenceMember -> PageElement ms y -> Natural
+  -> Atlas a s d o f -> PageElement s x -> d x -> AtlasSequenceDatum y -> ()
+observedImage = sequenceMemberImageAt
+
+{-@ observedNaturality :: i:Natural -> owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s x z |
+           Extent.cellHasOrigin owner (arrowSource arrow) && Extent.cellTraceValid owner (arrowSource arrow)
+           && Extent.cellHasOrigin owner (arrowTarget arrow) && Extent.cellTraceValid owner (arrowTarget arrow)}
+      -> datum:{d x | atlasAcceptsDatum owner (arrowSource arrow) datum}
+      -> {retagSequenceDatum (applyInsertion (sequenceMemberComponent i owner (arrowSource arrow)) datum)
+           == applyInsertion (sequenceMemberComponent i owner (arrowTarget arrow))
+                (applyInsertion (mapAtlasData owner arrow) datum)} @-}
+observedNaturality :: Natural -> Atlas a s d o f -> PageElementArrow s x z -> d x -> ()
+observedNaturality = sequenceMemberNaturality
+"""
+
 SEQUENCE_RESOLUTION_GUARDS = {
+    "sequence member predecessors require canonical traces": """
+{-@ proofGuard :: member:AtlasSequenceMember -> page:Natural -> positions:[Ordinal]
+      -> {memberPageContains member page (previousTrace positions)} @-}
+proofGuard :: AtlasSequenceMember -> Natural -> [Ordinal] -> ()
+proofGuard = memberPagePrevious
+""",
+    "sequence member preimages belong to their owning member": """
+{-@ proofGuard :: first:AtlasSequenceMember -> second:AtlasSequenceMember -> page:Natural
+      -> positions:{[Ordinal] | memberPageContains first page positions}
+      -> {result:[Ordinal] | memberPageContains second (page + 1) result} @-}
+proofGuard :: AtlasSequenceMember -> AtlasSequenceMember -> Natural -> [Ordinal] -> [Ordinal]
+proofGuard first _ page positions = memberPageNext first page positions
+""",
+    "sequence member transitions require the actual page positions": """
+{-@ proofGuard :: member:AtlasSequenceMember -> page:Natural
+      -> Chain {positions:[Ordinal] | memberPageContains member (page + 1) positions}
+      -> Chain {positions:[Ordinal] | memberPageContains member page positions} -> () @-}
+proofGuard :: AtlasSequenceMember -> Natural -> Chain [Ordinal] -> Chain [Ordinal] -> ()
+proofGuard member page source target = memberPageTransition member page source target `seq` ()
+""",
     "native sequence resolution requires an accepted cell": """
+{-@ proofGuard :: [AtlasSequenceMember] -> Natural -> AtlasSequencePageCell -> Maybe () @-}
 proofGuard :: [AtlasSequenceMember] -> Natural -> AtlasSequencePageCell -> Maybe ()
 proofGuard members page cell = withSequenceNativeCell members page cell (\\_ _ _ -> ())
 """,
@@ -21565,15 +24278,1121 @@ proofGuard members page cell =
 {-@ proofGuard :: NonEmpty AtlasSequenceMember -> PageElement scope object -> Maybe Bool @-}
 proofGuard :: NonEmpty AtlasSequenceMember -> PageElement scope object -> Maybe Bool
 proofGuard members occurrence =
-  sequenceSourceCell members occurrence False proofGuardCallback
-
-{-@ proofGuardCallback :: Natural -> owner:Atlas a s d o f
-      -> source:{PageElement s object | Extent.cellHasOrigin owner source} -> Bool @-}
-proofGuardCallback :: Natural -> Atlas a s d o f -> PageElement s object -> Bool
-proofGuardCallback _ owner source =
-  Extent.cellContainsRank owner (source {pageElementTrace = []}) 0
+  case sequenceSourceCell members occurrence of
+    Just (SequenceComponent _ owner source) ->
+      Just (Extent.cellContainsRank owner (source {pageElementTrace = []}) 0)
+    _ -> Nothing
 """,
 }
+
+for label, observer, claim, incorrect in (
+    ("radix", "Count", "n == len", "n /= len"),
+    ("positive radix", "Count", "n > 0", "n == 0"),
+    ("rank function", "CellDominion", "== sequenceDatumRank", "/= sequenceDatumRank"),
+    ("decoder function", "CellDominion", "== sequenceDatumLookup", "/= sequenceDatumLookup"),
+    ("inclusion forward", "Inclusion", "== sequenceMemberImage", "/= sequenceMemberImage"),
+    ("inclusion inverse", "Inclusion", "== sequenceMemberPreimage", "/= sequenceMemberPreimage"),
+    ("original rank lookup", "Inverse", "found == preimage", "found /= preimage"),
+    ("other member rejection", "Inverse", "found == Nothing", "found /= Nothing"),
+    ("image tag", "Image", "image == AtlasSequenceDatum i", "image == AtlasSequenceDatum (i + 1)"),
+    ("image rank", "Image", "image == AtlasSequenceDatum i", "image /= AtlasSequenceDatum i"),
+    ("image membership", "Image", "sequenceCellContains members occurrence image",
+     "not (sequenceCellContains members occurrence image)"),
+    ("inclusion naturality", "Naturality", "== applyInsertion", "/= applyInsertion"),
+    ("selected owner", "Member", "found == memberAt members i", "found /= memberAt members i"),
+    ("lookup bound", "Member", "i < len members", "i >= len members"),
+    ("nonempty list", "List", "len xs == 1 + len rest", "len xs == len rest"),
+    ("callback evidence", "Callback", "{v:() | claim}", "{v:() | not claim}"),
+    ("callback absence", "Callback", "found == Nothing", "found /= Nothing"),
+    ("owning position", "Location", "sequenceResolvedAt (memberList members) occurrence selected",
+     "not (sequenceResolvedAt (memberList members) occurrence selected)"),
+    ("member bound", "Location", "sequenceSourceIndex selected < len", "sequenceSourceIndex selected >= len"),
+    ("member selection", "Location", "== sequenceSourceOwner selected", "/= sequenceSourceOwner selected"),
+    ("presence", "Location", "== sequencePositionResolvable", "/= sequencePositionResolvable"),
+    ("fresh origin", "Location", "== Just SequenceOrigin", "/= Just SequenceOrigin"),
+    ("native trace", "Native", "found == cell", "found /= cell"),
+    ("native success", "Native", "traceLookupPresent result", "not (traceLookupPresent result)"),
+    ("accepted member", "Bounds", "atlasSequenceDatumMember datum < len", "atlasSequenceDatumMember datum >= len"),
+    ("accepted position", "Bounds", "&& sequencePositionResolvable (memberList members) occurrence",
+     "&& not (sequencePositionResolvable (memberList members) occurrence)"),
+    ("lookup rejection", "Miss", "not accepted", "accepted"),
+    ("component tag", "Component", "i == tag", "i /= tag"),
+    ("component rank", "Component", "owner source n)", "owner source (n + 1))"),
+    ("origin extent", "Origin", "accepted == Extent.extentContainsRank", "accepted /= Extent.extentContainsRank"),
+    ("origin rank", "Origin", "owner n}", "owner (n + 1)}"),
+    ("out-of-range rejection", "Hole", "not accepted", "accepted"),
+):
+    SEQUENCE_RESOLUTION_GUARDS["sequence selection retains " + label] = public_observation_guard(
+        SEQUENCE_RESOLUTION_PUBLIC_SOURCE, "observed" + observer, claim, incorrect, delegate_postcondition=True)
+
+for label, observer, premise in (
+    ("callback proof", "Callback", "-> {claim})"),
+    ("an accepted trace", "Native", "sequencePageContains members page cell"),
+    ("failed lookup", "Miss", "sequenceSourceCell members occurrence == Nothing"),
+    ("selected component", "Component", "sequenceSourceCell members occurrence == Just (SequenceComponent i owner source)"),
+    ("inclusion source", "Image", "sequenceSourceCell members occurrence == Just (SequenceComponent i owner source)"),
+    ("accepted datum", "Image", "atlasAcceptsDatum owner source datum"),
+    ("actual image", "Image", "image == applyInsertion (sequenceMemberComponent i owner source) datum"),
+    ("transported datum", "Naturality", "atlasAcceptsDatum owner (arrowSource arrow) datum"),
+    ("origin page", "Origin", "pageElementPage occurrence == 0"),
+    ("selected extent owner", "Origin", "memberAt (memberList members) i == Just (atlasSequenceMember owner)"),
+    ("invalid tag", "Hole", "i >= len (memberList members)"),
+):
+    SEQUENCE_RESOLUTION_GUARDS["sequence selection requires " + label] = public_observation_guard(
+        SEQUENCE_RESOLUTION_PUBLIC_SOURCE, "observed" + observer, premise, "-> ())" if observer == "Callback" else "True")
+
+
+SEQUENCE_ACTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module SequenceActionPublicGuard where
+import Atlas
+  ( Atlas, atlasFolio, atlasPageElements, atlasDescription, atlasPresentationAction
+  , AtlasDataAction, atlasMembership, atlasActionDomain, atlasActionMembership, atlasActionDataAt, atlasActionMap )
+import AtlasSequence.Action
+import AtlasSequence.Assembly (atlasSequenceFolio, atlasSequenceLength, atlasSequencePrefix, sequenceDepth)
+import AtlasSequence.Data (AtlasSequenceDatum (..), retagSequenceDatum, sequenceDatumPreimage, sequenceDatumInsertion)
+import AtlasSequence.Member (AtlasSequenceMember, memberList, memberAt)
+import AtlasSequence.Page (AtlasSequencePageCell, sequencePageContains, sequencePagePosition, previousSequenceCell)
+import AtlasSequence.Resolution
+  ( SequenceSource (..), sequenceSourceIndex, sequenceSourceOwner, sequenceResolvedAt, sequencePositionResolvable
+  , sequenceSourceContains, sequenceCellContains, sequenceDominionAt )
+import AtlasSequence.Transport
+import Data.List.NonEmpty (NonEmpty (..))
+import DatraOrdinal (Ordinal)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
+import Folio (folioLength)
+import Numeric.Natural (Natural)
+import PageElements
+  ( PageElements, pageElementsFolio, pageElementDomain, pageElementTraceValid, normalizePageElement
+  , normalizePageElementArrow, genuinePageElementTrace, folioTraceLookup, traceLookupPresent )
+import PageElements.Structure
+  ( PageElement (..), PageElementArrow (..), traceSuffix, identityPageElementArrow, composePageElementArrows )
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+
+{-@ type ClientFinalCell MS = {cell:AtlasSequencePageCell |
+      sequencePageContains (memberList MS) (atlasSequenceLength MS - 2) cell} @-}
+{-@ type ClientCategory ms MS = {category:PageElements ms () (ClientFinalCell MS) |
+      pageElementsFolio category == atlasSequenceFolio MS} @-}
+{-@ predicate ClientArrow C F =
+      (pageElementTraceValid C (arrowSource F) && pageElementTraceValid C (arrowTarget F)) @-}
+{-@ predicate ClientNative MS OCC C =
+     (sequencePageContains (memberList MS) (pageElementPage OCC - 1) C
+       && sequencePagePosition (memberList MS) (pageElementPage OCC - 1) C == pageElementPosition OCC) @-}
+{-@ predicate ClientResolved MS OCC X =
+       (sequenceResolvedAt MS OCC X && (X /= SequenceOrigin => (sequenceSourceIndex X < len MS
+         && memberAt MS (sequenceSourceIndex X) == sequenceSourceOwner X))) @-}
+
+{-@ observedPrefix :: members:NonEmpty AtlasSequenceMember
+      -> sourcePage:Natural -> targetPage:{Natural | targetPage <= sourcePage}
+      -> source:{AtlasSequencePageCell | sequencePageContains (memberList members) sourcePage source}
+      -> target:{AtlasSequencePageCell | sequencePageContains (memberList members) targetPage target
+           && traceSuffix (genuinePageElementTrace (atlasSequencePrefix members (sourcePage + 1)) source)
+                (genuinePageElementTrace (atlasSequencePrefix members (targetPage + 1)) target)}
+      -> {sequenceNativeTransport source target} @-}
+observedPrefix :: NonEmpty AtlasSequenceMember -> Natural -> Natural
+  -> AtlasSequencePageCell -> AtlasSequencePageCell -> ()
+observedPrefix = sequencePrefixNativeTransport
+
+{-@ observedPadded :: members:[AtlasSequenceMember]
+      -> page:{Natural | page > 0 && page >= sequenceDepth members}
+      -> cell:{AtlasSequencePageCell | sequencePageContains members page cell}
+      -> {sequencePagePosition members page cell == sequencePagePosition members (page - 1)
+           (previousSequenceCell members page cell)} @-}
+observedPadded :: [AtlasSequenceMember] -> Natural -> AtlasSequencePageCell -> ()
+observedPadded = sequencePaddedPreviousPosition
+
+{-@ observedFull :: members:NonEmpty AtlasSequenceMember -> page:{Natural | page > 0}
+      -> cell:{AtlasSequencePageCell | sequencePageContains (memberList members) (page - 1) cell}
+      -> {folioTraceLookup (atlasSequenceFolio members) page
+             (sequencePagePosition (memberList members) (page - 1) cell)
+           == Just (genuinePageElementTrace (atlasSequencePrefix members page) cell)} @-}
+observedFull :: NonEmpty AtlasSequenceMember -> Natural -> AtlasSequencePageCell -> ()
+observedFull = sequenceFullCellLookup
+
+{-@ observedNative :: members:NonEmpty AtlasSequenceMember
+      -> page:{Natural | page > 0} -> position:Ordinal
+      -> positions:{[Ordinal] | folioTraceLookup (atlasSequenceFolio members) page position == Just positions}
+      -> {result:Maybe {cell:AtlasSequencePageCell |
+           sequencePageContains (memberList members) (page - 1) cell
+           && sequencePagePosition (memberList members) (page - 1) cell == position} |
+           traceLookupPresent result} @-}
+observedNative :: NonEmpty AtlasSequenceMember -> Natural -> Ordinal -> [Ordinal]
+  -> Maybe AtlasSequencePageCell
+observedNative = sequenceLookupNative
+
+{-@ observedResolvable :: members:NonEmpty AtlasSequenceMember
+      -> occurrence:{PageElement ms object | sequenceOccurrenceTraceValid members occurrence}
+      -> {sequencePositionResolvable (memberList members) occurrence} @-}
+observedResolvable :: NonEmpty AtlasSequenceMember -> PageElement ms object -> ()
+observedResolvable = sequenceOccurrenceResolvable
+
+{-@ observedTransport :: members:NonEmpty AtlasSequenceMember
+      -> arrow:{PageElementArrow ms x y | sequenceOccurrenceTraceValid members (arrowSource arrow)
+           && sequenceOccurrenceTraceValid members (arrowTarget arrow) && pageElementPage (arrowTarget arrow) > 0}
+      -> source:{AtlasSequencePageCell | ClientNative members (arrowSource arrow) source}
+      -> target:{AtlasSequencePageCell | ClientNative members (arrowTarget arrow) target}
+      -> {sequenceNativeTransport source target} @-}
+observedTransport :: NonEmpty AtlasSequenceMember -> PageElementArrow ms x y
+  -> AtlasSequencePageCell -> AtlasSequencePageCell -> ()
+observedTransport = sequenceArrowNativeTransport
+
+{-@ observedResolved :: members:NonEmpty AtlasSequenceMember
+      -> arrow:{PageElementArrow ms x y | sequenceOccurrenceTraceValid members (arrowSource arrow)
+           && sequenceOccurrenceTraceValid members (arrowTarget arrow)}
+      -> source:{SequenceSource | ClientResolved (memberList members) (arrowSource arrow) source}
+      -> target:{SequenceSource | ClientResolved (memberList members) (arrowTarget arrow) target}
+      -> datum:{AtlasSequenceDatum x | sequenceSourceContains (memberList members) (arrowSource arrow) source datum}
+      -> {sequenceSourceContains (memberList members) (arrowTarget arrow) target (retagSequenceDatum datum)} @-}
+observedResolved :: NonEmpty AtlasSequenceMember -> PageElementArrow ms x y
+  -> SequenceSource -> SequenceSource -> AtlasSequenceDatum x -> ()
+observedResolved = sequenceResolvedPreserved
+
+{-@ observedPreserves :: members:NonEmpty AtlasSequenceMember
+      -> arrow:{PageElementArrow ms x y | sequenceOccurrenceTraceValid members (arrowSource arrow)
+           && sequenceOccurrenceTraceValid members (arrowTarget arrow)}
+      -> datum:{AtlasSequenceDatum x | sequenceCellContains members (arrowSource arrow) datum}
+      -> {sequenceCellContains members (arrowTarget arrow) (retagSequenceDatum datum)} @-}
+observedPreserves :: NonEmpty AtlasSequenceMember -> PageElementArrow ms x y -> AtlasSequenceDatum x -> ()
+observedPreserves = sequenceCellContainsPreserved
+
+{-@ observedDisjoint :: members:NonEmpty AtlasSequenceMember
+      -> first:{PageElement ms x | pageElementPage first > 0}
+      -> second:{PageElement ms y | pageElementPage second == pageElementPage first
+           && pageElementPosition second /= pageElementPosition first}
+      -> datum:{AtlasSequenceDatum z | sequenceCellContains members first datum}
+      -> {not (sequenceCellContains members second datum)} @-}
+observedDisjoint :: NonEmpty AtlasSequenceMember -> PageElement ms x -> PageElement ms y
+  -> AtlasSequenceDatum z -> ()
+observedDisjoint = sequenceCellContainsDisjoint
+
+{-@ observedApply :: members:NonEmpty AtlasSequenceMember
+      -> arrow:{PageElementArrow ms x y | sequenceOccurrenceTraceValid members (arrowSource arrow)
+           && sequenceOccurrenceTraceValid members (arrowTarget arrow)}
+      -> datum:{AtlasSequenceDatum x | sequenceCellContains members (arrowSource arrow) datum}
+      -> {applyInsertion (sequenceDataMap members arrow) datum == retagSequenceDatum datum} @-}
+observedApply :: NonEmpty AtlasSequenceMember -> PageElementArrow ms x y -> AtlasSequenceDatum x -> ()
+observedApply = sequenceDataMapApply
+
+{-@ observedAction :: members:NonEmpty AtlasSequenceMember
+      -> category:ClientCategory ms {members}
+      -> {action:AtlasDataAction ms AtlasSequenceDatum |
+           atlasActionDomain action == pageElementDomain category
+           && atlasActionMembership action == atlasMembership (sequenceCellContains members)
+           && atlasActionDataAt action == sequenceDominionAt members
+           && atlasActionMap action == sequenceDataMap members} @-}
+observedAction :: NonEmpty AtlasSequenceMember
+  -> PageElements ms () AtlasSequencePageCell -> AtlasDataAction ms AtlasSequenceDatum
+observedAction = sequenceDataAction
+
+{-@ observedIdentity :: members:NonEmpty AtlasSequenceMember
+      -> category:ClientCategory ms {members}
+      -> occurrence:{PageElement ms object | pageElementTraceValid category occurrence}
+      -> datum:{AtlasSequenceDatum object | sequenceCellContains members (normalizePageElement category occurrence) datum}
+      -> {applyInsertion (atlasActionMap (sequenceDataAction members category)
+           (normalizePageElementArrow category (identityPageElementArrow occurrence))) datum == datum} @-}
+observedIdentity :: NonEmpty AtlasSequenceMember
+  -> PageElements ms () AtlasSequencePageCell -> PageElement ms object -> AtlasSequenceDatum object -> ()
+observedIdentity = sequenceActionIdentity
+
+{-@ observedComposition :: members:NonEmpty AtlasSequenceMember
+      -> category:ClientCategory ms {members}
+      -> second:{PageElementArrow ms middle target | ClientArrow category second}
+      -> first:{PageElementArrow ms source middle | ClientArrow category first}
+      -> alignment:{() | arrowTarget first == arrowSource second}
+      -> datum:{AtlasSequenceDatum source | sequenceCellContains members (normalizePageElement category (arrowSource first)) datum}
+      -> {applyInsertion (atlasActionMap (sequenceDataAction members category)
+             (normalizePageElementArrow category (composePageElementArrows second first))) datum
+           == applyInsertion (atlasActionMap (sequenceDataAction members category) (normalizePageElementArrow category second))
+                (applyInsertion (atlasActionMap (sequenceDataAction members category) (normalizePageElementArrow category first)) datum)} @-}
+observedComposition :: NonEmpty AtlasSequenceMember
+  -> PageElements ms () AtlasSequencePageCell -> PageElementArrow ms middle target
+  -> PageElementArrow ms source middle -> () -> AtlasSequenceDatum source -> ()
+observedComposition = sequenceActionComposition
+
+{-@ observedCoherence :: members:NonEmpty AtlasSequenceMember
+      -> category:ClientCategory ms {members}
+      -> occurrence:{PageElement ms object | pageElementTraceValid category occurrence}
+      -> arrow:{PageElementArrow ms object object | ClientArrow category arrow}
+      -> conditions:{() | arrowSource arrow == occurrence && arrowTarget arrow == normalizePageElement category occurrence}
+      -> datum:{AtlasSequenceDatum object | sequenceCellContains members (normalizePageElement category occurrence) datum}
+      -> {applyInsertion (atlasActionMap (sequenceDataAction members category)
+           (normalizePageElementArrow category arrow)) datum == datum} @-}
+observedCoherence :: NonEmpty AtlasSequenceMember
+  -> PageElements ms () AtlasSequencePageCell -> PageElement ms object
+  -> PageElementArrow ms object object -> () -> AtlasSequenceDatum object -> ()
+observedCoherence = sequenceActionCoherence
+
+{-@ observedSeparation :: members:NonEmpty AtlasSequenceMember
+      -> category:ClientCategory ms {members}
+      -> first:{PageElement ms a | pageElementTraceValid category first}
+      -> second:{PageElement ms b | pageElementTraceValid category second}
+      -> firstArrow:{PageElementArrow ms a c | ClientArrow category firstArrow}
+      -> secondArrow:{PageElementArrow ms b c | ClientArrow category secondArrow}
+      -> conditions:{() | pageElementPage second == pageElementPage first
+           && pageElementPosition second /= pageElementPosition first
+           && pageElementPage first <= folioLength (pageElementsFolio category) - 1
+           && arrowSource firstArrow == first && arrowSource secondArrow == second
+           && pageElementPage (arrowTarget firstArrow) == 0
+           && arrowTarget secondArrow == arrowTarget firstArrow}
+      -> firstDatum:{AtlasSequenceDatum a | sequenceCellContains members (normalizePageElement category first) firstDatum}
+      -> secondDatum:{AtlasSequenceDatum b | sequenceCellContains members (normalizePageElement category second) secondDatum}
+      -> {applyInsertion (atlasActionMap (sequenceDataAction members category)
+             (normalizePageElementArrow category firstArrow)) firstDatum
+           /= applyInsertion (atlasActionMap (sequenceDataAction members category)
+             (normalizePageElementArrow category secondArrow)) secondDatum} @-}
+observedSeparation :: NonEmpty AtlasSequenceMember
+  -> PageElements ms () AtlasSequencePageCell -> PageElement ms a -> PageElement ms b
+  -> PageElementArrow ms a c -> PageElementArrow ms b c -> ()
+  -> AtlasSequenceDatum a -> AtlasSequenceDatum b -> ()
+observedSeparation = sequenceActionDisjoint
+
+{-@ observedAssembly :: members:NonEmpty AtlasSequenceMember
+      -> (forall sequenceAtlasScope sequenceScope.
+           resultAtlas:{Atlas sequenceAtlasScope sequenceScope AtlasSequenceDatum () (ClientFinalCell members) |
+             atlasFolio resultAtlas == atlasSequenceFolio members
+             && atlasPresentationAction (atlasDescription resultAtlas) == sequenceDataAction members (atlasPageElements resultAtlas)
+             && atlasActionMembership (atlasPresentationAction (atlasDescription resultAtlas)) == atlasMembership (sequenceCellContains members)
+             && atlasActionDataAt (atlasPresentationAction (atlasDescription resultAtlas)) == sequenceDominionAt members
+             && atlasActionMap (atlasPresentationAction (atlasDescription resultAtlas)) == sequenceDataMap members}
+           -> result)
+      -> result @-}
+observedAssembly :: NonEmpty AtlasSequenceMember
+  -> (forall a s. Atlas a s AtlasSequenceDatum () AtlasSequencePageCell -> result) -> result
+observedAssembly = atlasSequence
+
+{-@ observedInverse :: members:NonEmpty AtlasSequenceMember
+      -> arrow:{PageElementArrow ms x y | sequenceOccurrenceTraceValid members (arrowSource arrow)
+           && sequenceOccurrenceTraceValid members (arrowTarget arrow)}
+      -> datum:{AtlasSequenceDatum y | sequenceCellContains members (arrowTarget arrow) datum}
+      -> {result:Maybe (AtlasSequenceDatum x) |
+           result == sequenceDatumPreimage (sequenceCellContains members (arrowSource arrow)) datum} @-}
+observedInverse :: NonEmpty AtlasSequenceMember -> PageElementArrow ms x y
+  -> AtlasSequenceDatum y -> Maybe (AtlasSequenceDatum x)
+observedInverse members arrow datum = preimage (sequenceDataMap members arrow) datum
+{-@ observedInsertion :: members:NonEmpty AtlasSequenceMember
+      -> arrow:{PageElementArrow ms x y | sequenceOccurrenceTraceValid members (arrowSource arrow)
+           && sequenceOccurrenceTraceValid members (arrowTarget arrow)}
+      -> DomanialInsertion
+           ({datum:AtlasSequenceDatum x | sequenceCellContains members (arrowSource arrow) datum})
+           ({datum:AtlasSequenceDatum y | sequenceCellContains members (arrowTarget arrow) datum}) @-}
+observedInsertion :: NonEmpty AtlasSequenceMember -> PageElementArrow ms x y
+  -> DomanialInsertion (AtlasSequenceDatum x) (AtlasSequenceDatum y)
+observedInsertion members arrow =
+  sequenceDatumInsertion (sequenceCellContains members (arrowSource arrow))
+    (sequenceCellContains members (arrowTarget arrow)) (sequenceCellContainsPreserved members arrow)
+"""
+
+SEQUENCE_ACTION_GUARDS = {}
+for label, observer, claim, incorrect in (
+    ("prefix transport", "Prefix", "{sequenceNativeTransport source target}", "{not (sequenceNativeTransport source target)}"),
+    ("padded position", "Padded", "page cell ==", "page cell /="),
+    ("complete trace", "Full", "== Just", "/= Just"),
+    ("successful lookup", "Native", "traceLookupPresent result", "not (traceLookupPresent result)"),
+    ("native position", "Native", "cell == position", "cell /= position"),
+    ("native membership", "Native", "sequencePageContains (memberList members) (page - 1) cell",
+     "not (sequencePageContains (memberList members) (page - 1) cell)"),
+    ("resolvable occurrence", "Resolvable", "{sequencePositionResolvable (memberList members) occurrence}",
+     "{not (sequencePositionResolvable (memberList members) occurrence)}"),
+    ("native arrow", "Transport", "{sequenceNativeTransport source target}", "{not (sequenceNativeTransport source target)}"),
+    ("resolved membership", "Resolved", "{sequenceSourceContains (memberList members) (arrowTarget arrow) target (retagSequenceDatum datum)}",
+     "{not (sequenceSourceContains (memberList members) (arrowTarget arrow) target (retagSequenceDatum datum))}"),
+    ("transported membership", "Preserves", "{sequenceCellContains members (arrowTarget arrow) (retagSequenceDatum datum)}",
+     "{not (sequenceCellContains members (arrowTarget arrow) (retagSequenceDatum datum))}"),
+    ("cell disjointness", "Disjoint", "not (sequenceCellContains members second datum)", "sequenceCellContains members second datum"),
+    ("retagged value", "Apply", "datum == retagSequenceDatum", "datum /= retagSequenceDatum"),
+    ("source inverse", "Inverse", "result == sequenceDatumPreimage", "result /= sequenceDatumPreimage"),
+    ("domain", "Action", "atlasActionDomain action ==", "atlasActionDomain action /="),
+    ("membership", "Action", "atlasActionMembership action ==", "atlasActionMembership action /="),
+    ("dominion", "Action", "atlasActionDataAt action ==", "atlasActionDataAt action /="),
+    ("data map", "Action", "atlasActionMap action ==", "atlasActionMap action /="),
+    ("identity", "Identity", "datum == datum", "datum /= datum"),
+    ("composition", "Composition", "== applyInsertion", "/= applyInsertion"),
+    ("coherence", "Coherence", "datum == datum", "datum /= datum"),
+    ("disjoint images", "Separation", "/= applyInsertion", "== applyInsertion"),
+):
+    SEQUENCE_ACTION_GUARDS["sequence action retains " + label] = public_observation_guard(
+        SEQUENCE_ACTION_PUBLIC_SOURCE, "observed" + observer, claim, incorrect, delegate_postcondition=True)
+
+for label, observer, premise in (
+    ("source page order", "Prefix", "targetPage <= sourcePage"),
+    ("accepted prefix cell", "Prefix", "sequencePageContains (memberList members) sourcePage source"),
+    ("padding bound", "Padded", "page >= sequenceDepth members"),
+    ("valid padded cell", "Padded", "sequencePageContains members page cell"),
+    ("valid full cell", "Full", "sequencePageContains (memberList members) (page - 1) cell"),
+    ("successful trace", "Native", "folioTraceLookup (atlasSequenceFolio members) page position == Just positions"),
+    ("valid occurrence", "Resolvable", "sequenceOccurrenceTraceValid members occurrence"),
+    ("component target", "Transport", "pageElementPage (arrowTarget arrow) > 0"),
+    ("selected source", "Transport", "ClientNative members (arrowSource arrow) source"),
+    ("selected target", "Transport", "ClientNative members (arrowTarget arrow) target"),
+    ("resolved source", "Resolved", "ClientResolved (memberList members) (arrowSource arrow) source"),
+    ("resolved target", "Resolved", "ClientResolved (memberList members) (arrowTarget arrow) target"),
+    ("source trace", "Preserves", "sequenceOccurrenceTraceValid members (arrowSource arrow)"),
+    ("target trace", "Preserves", "sequenceOccurrenceTraceValid members (arrowTarget arrow)"),
+    ("accepted rank", "Preserves", "sequenceCellContains members (arrowSource arrow) datum"),
+    ("same page", "Disjoint", "pageElementPage second == pageElementPage first"),
+    ("different positions", "Disjoint", "pageElementPosition second /= pageElementPosition first"),
+    ("aligned composition", "Composition", "arrowTarget first == arrowSource second"),
+    ("normalization target", "Coherence", "arrowTarget arrow == normalizePageElement category occurrence"),
+    ("genuine page", "Separation", "pageElementPage first <= folioLength (pageElementsFolio category) - 1"),
+):
+    SEQUENCE_ACTION_GUARDS["sequence action requires " + label] = public_observation_guard(
+        SEQUENCE_ACTION_PUBLIC_SOURCE, "observed" + observer, premise, "True")
+
+for label, observation in (
+    ("folio", "atlasFolio resultAtlas"),
+    ("action", "atlasPresentationAction (atlasDescription resultAtlas)"),
+    ("membership", "atlasActionMembership (atlasPresentationAction (atlasDescription resultAtlas))"),
+    ("dominion", "atlasActionDataAt (atlasPresentationAction (atlasDescription resultAtlas))"),
+    ("map", "atlasActionMap (atlasPresentationAction (atlasDescription resultAtlas))"),
+):
+    SEQUENCE_ACTION_GUARDS["sequence action allocates " + label] = public_observation_guard(
+        SEQUENCE_ACTION_PUBLIC_SOURCE, "observedAssembly", observation + " ==", observation + " /=")
+
+SEQUENCE_ACTION_GUARDS["sequence action requires a preservation proof"] = public_observation_guard(
+    SEQUENCE_ACTION_PUBLIC_SOURCE, "observedPreserves", "= sequenceCellContainsPreserved", "_ _ _ = ()")
+SEQUENCE_ACTION_GUARDS["sequence action rejects an empty insertion witness"] = public_observation_guard(
+    SEQUENCE_ACTION_PUBLIC_SOURCE, "observedInsertion", "(sequenceCellContainsPreserved members arrow)", "(const ())")
+
+
+SEQUENCE_ORDERED_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module SequenceOrderedPublicGuard where
+import Atlas
+import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
+import AtlasSequence
+import AtlasSequence.Action (sequenceDataMap)
+import AtlasSequence.Assembly (atlasSequenceFolio)
+import AtlasSequence.Member (memberAt, memberList)
+import AtlasSequence.MemberAction (sequenceMemberAction)
+import AtlasSequence.Page (sequencePageContains)
+import AtlasSequence.Resolution (sequenceCellContains)
+import AtlasTransposal (atlasTransposalSourceOwner, atlasTransposalTargetOwner, mapAtlasTransposalObject)
+import AtlasTransposal.Action (mapTransposalMorphismElement)
+import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalTransposal)
+import Data.List.NonEmpty (NonEmpty)
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+import PageElements (folioTraceLookup, traceLookupPresent, pageElementIndex, pageElementDomain, PageElementDomain)
+import PageElements.Ownership (ownedPageElement, ownedPageElementDomain, pageElementLookupResult)
+import PageElements.Structure (SomePageElement (..))
+{-@ embed Natural as int @-}
+{-@ opaque-reflect atlasMembership @-}
+{-@ opaque-reflect atlasActionMembership @-}
+{-@ opaque-reflect atlasActionMap @-}
+{-@ opaque-reflect pageElementIndex @-}
+{-@ opaque-reflect sequenceMemberAction @-}
+{-@ opaque-reflect atlasObjectMap @-}
+{-@ type ClientFinal MS = {cell:AtlasSequencePageCell |
+      sequencePageContains (memberList MS) (atlasSequenceLength MS - 2) cell} @-}
+
+{-@ observedOrdered :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | memberAt (memberList members) i == Just (atlasSequenceMember owner)}
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinal members) |
+           atlasFolio target == atlasSequenceFolio members
+           && atlasActionMembership (atlasPresentationAction (atlasDescription target)) == atlasMembership (sequenceCellContains members)
+           && atlasActionMap (atlasPresentationAction (atlasDescription target)) == sequenceDataMap members}
+      -> {result:OrderedAtlasTransposal (AtlasObject a s d) (AtlasObject b t AtlasSequenceDatum) |
+           TransposalCompatible (orderedAtlasTransposalTransposal result)
+           && mapAtlasTransposalObject (orderedAtlasTransposalTransposal result)
+                == mapTransposalMorphismElement (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality
+                     (sequenceMemberAction atlasObjectMap members i owner target))
+           && atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner owner)
+           && atlasTransposalTargetOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner target)} @-}
+observedOrdered :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell
+  -> OrderedAtlasTransposal (AtlasObject a s d) (AtlasObject b t AtlasSequenceDatum)
+observedOrdered = atlasSequenceMemberOrderedTransposal
+
+{-@ observedOccurrence :: target:Atlas b t AtlasSequenceDatum () f -> page:Natural
+      -> position:{Ordinal | traceLookupPresent (folioTraceLookup (atlasFolio target) page position)}
+      -> {raw:SomePageElement t | pageElementLookupResult
+           (pageElementIndex (atlasPageElements target) page position) == Just raw} @-}
+observedOccurrence :: Atlas b t AtlasSequenceDatum () f -> Natural -> Ordinal -> SomePageElement t
+observedOccurrence target page position =
+  withSequencePageElementAt target page position (\selected -> SomePageElement (ownedPageElement selected))
+
+{-@ observedDomain :: target:Atlas b t AtlasSequenceDatum () f -> page:Natural
+      -> position:{Ordinal | traceLookupPresent (folioTraceLookup (atlasFolio target) page position)}
+      -> {domain:PageElementDomain t | domain == pageElementDomain (atlasPageElements target)} @-}
+observedDomain :: Atlas b t AtlasSequenceDatum () f -> Natural -> Ordinal -> PageElementDomain t
+observedDomain target page position = withSequencePageElementAt target page position ownedPageElementDomain
+"""
+
+SEQUENCE_ORDERED_GUARDS = {}
+for label, observer, original, altered in (
+    ("object map", "Ordered", "== mapTransposalMorphismElement", "/= mapTransposalMorphismElement"),
+    ("source owner", "Ordered", "== Just (atlasOwner owner)", "/= Just (atlasOwner owner)"),
+    ("target owner", "Ordered", "== Just (atlasOwner target)", "/= Just (atlasOwner target)"),
+    ("occurrence", "Occurrence", "== Just raw", "/= Just raw"),
+    ("domain", "Domain", "domain == pageElementDomain", "domain /= pageElementDomain"),
+):
+    SEQUENCE_ORDERED_GUARDS["sequence ordered retains " + label] = public_observation_guard(
+        SEQUENCE_ORDERED_PUBLIC_SOURCE, "observed" + observer, original, altered, delegate_postcondition=True)
+for label, observer, premise in (
+    ("selected member", "Ordered", "memberAt (memberList members) i == Just (atlasSequenceMember owner)"),
+    ("target folio", "Ordered", "atlasFolio target == atlasSequenceFolio members"),
+    ("target membership", "Ordered",
+     "atlasActionMembership (atlasPresentationAction (atlasDescription target)) == atlasMembership (sequenceCellContains members)"),
+    ("target map", "Ordered", "atlasActionMap (atlasPresentationAction (atlasDescription target)) == sequenceDataMap members"),
+    ("successful lookup", "Occurrence", "traceLookupPresent (folioTraceLookup (atlasFolio target) page position)"),
+    ("indexed domain", "Domain", "traceLookupPresent (folioTraceLookup (atlasFolio target) page position)"),
+):
+    SEQUENCE_ORDERED_GUARDS["sequence ordered requires " + label] = public_observation_guard(
+        SEQUENCE_ORDERED_PUBLIC_SOURCE, "observed" + observer, premise, "True")
+
+
+SEQUENCE_ORDER_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module SequenceOrderPublicGuard where
+import Atlas (Atlas, AtlasObjectMap, atlasFolio, mapPrimitiveElement, normalizeAtlasElement)
+import qualified AtlasExtent as Extent
+import AtlasSequence.Assembly (atlasSequenceFolio, atlasSequenceLength, atlasSequencePrefix)
+import AtlasSequence.Data (AtlasSequenceDatum)
+import AtlasSequence.Inclusion (sequenceMemberPosition)
+import AtlasSequence.Member (AtlasSequenceMember, atlasSequenceMember, memberAt, memberPageContains, memberList)
+import AtlasSequence.Morphism (AtlasSequenceObjectMap, sequenceMemberObject)
+import AtlasSequence.Order
+import AtlasSequence.Page (AtlasSequencePageCell (..), sequencePageContains)
+import AtlasSequence.Transport (sequenceOccurrenceTraceValid)
+import AtlasTransposal (atlasTransposalElementLT)
+import AtlasTransposal.Element (TransposalElementData, transposalElementSource, transposalElementValid)
+import AtlasTransposal.Element.Order (transposalOrderAt)
+import Data.List.NonEmpty (NonEmpty)
+import DatraOrdinal (Ordinal, ordinalLT)
+import Numeric.Natural (Natural)
+import PageElements (genuinePageElementTrace)
+import PageElements.Structure (PageElement (..), SomePageElement (..), positionAtPage, tracePosition)
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+{-@ type ClientFinal MS = {cell:AtlasSequencePageCell |
+      sequencePageContains (memberList MS) (atlasSequenceLength MS - 2) cell} @-}
+{-@ predicate Selected MS I A = (memberAt (memberList MS) I == Just (atlasSequenceMember A)) @-}
+{-@ predicate Included MS I X Y =
+      (sequenceOccurrenceTraceValid MS Y && pageElementPage Y == pageElementPage X + 1
+        && pageElementPosition Y == sequenceMemberPosition (memberList MS) I (pageElementPage X) (pageElementPosition X)) @-}
+
+{-@ observedCommon :: left:TransposalElementData a s d -> right:TransposalElementData a s d
+      -> x:{PageElement s u | SomePageElement x == transposalElementSource left}
+      -> y:{PageElement s v | SomePageElement y == transposalElementSource right}
+      -> page:{Natural | page == min (pageElementPage x) (pageElementPage y)}
+      -> p:{Ordinal | positionAtPage page x == Just p}
+      -> q:{Ordinal | positionAtPage page y == Just q}
+      -> {atlasTransposalElementLT left right == ordinalLT p q} @-}
+observedCommon :: TransposalElementData a s d -> TransposalElementData a s d
+  -> PageElement s u -> PageElement s v -> Natural -> Ordinal -> Ordinal -> ()
+observedCommon = transposalOrderAt
+
+{-@ observedPrefix :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{AtlasSequenceMember | memberAt (memberList members) i == Just owner}
+      -> page:Natural -> xs:{[Ordinal] | memberPageContains owner page xs && len xs == page + 1}
+      -> offset:{Natural | offset <= page}
+      -> {p:Ordinal | tracePosition offset xs == Just p
+           && tracePosition offset
+                (genuinePageElementTrace (atlasSequencePrefix members (page + 1)) (AtlasSequencePageCell i xs))
+              == Just (sequenceMemberPosition (memberList members) i (page - offset) p)} / [offset] @-}
+observedPrefix :: NonEmpty AtlasSequenceMember -> Natural -> AtlasSequenceMember
+  -> Natural -> [Ordinal] -> Natural -> Ordinal
+observedPrefix = memberPrefixPositionAt
+
+{-@ observedPosition :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | Selected members i owner}
+      -> x:{PageElement s u | Extent.cellTraceValid owner x}
+      -> y:{PageElement t v | Included members i x y}
+      -> page:{Natural | page <= pageElementPage x}
+      -> {p:Ordinal | positionAtPage page x == Just p
+           && positionAtPage (page + 1) y == Just (sequenceMemberPosition (memberList members) i page p)} @-}
+observedPosition :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> PageElement s u -> PageElement t v -> Natural -> Ordinal
+observedPosition = sequenceMemberPositionAt
+
+{-@ observedOrder :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | Selected members i owner}
+      -> left:TransposalElementData a s d -> right:TransposalElementData a s d
+      -> first:TransposalElementData b t e -> second:TransposalElementData b t e
+      -> x:{PageElement s u | Extent.cellTraceValid owner x && SomePageElement x == transposalElementSource left}
+      -> y:{PageElement s v | Extent.cellTraceValid owner y && SomePageElement y == transposalElementSource right}
+      -> p:{PageElement t w | Included members i x p && SomePageElement p == transposalElementSource first}
+      -> q:{PageElement t z | Included members i y q && SomePageElement q == transposalElementSource second}
+      -> {atlasTransposalElementLT left right == atlasTransposalElementLT first second} @-}
+observedOrder :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> TransposalElementData a s d -> TransposalElementData a s d
+  -> TransposalElementData b t e -> TransposalElementData b t e
+  -> PageElement s u -> PageElement s v -> PageElement t w -> PageElement t z -> ()
+observedOrder = sequenceMemberOrder
+
+{-@ observedNormal :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | Selected members i owner}
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinal members) | atlasFolio target == atlasSequenceFolio members}
+      -> x:{PageElement s u | normalizeAtlasElement owner x == x}
+      -> p:{PageElement t v | Extent.cellTraceValid target p && pageElementPage p == pageElementPage x + 1}
+      -> {normalizeAtlasElement target p == p} @-}
+observedNormal :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell -> PageElement s u -> PageElement t v -> ()
+observedNormal = sequenceMemberNormalized
+
+{-@ observedPrimitive :: witness:AtlasObjectMap AtlasSequenceObjectMap
+      -> members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | Selected members i owner}
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinal members) | atlasFolio target == atlasSequenceFolio members}
+      -> left:{TransposalElementData a s d | transposalElementValid owner left}
+      -> right:{TransposalElementData a s d | transposalElementValid owner right}
+      -> first:{TransposalElementData b t AtlasSequenceDatum | transposalElementSource first ==
+           mapPrimitiveElement witness owner target (sequenceMemberObject members i owner target) (transposalElementSource left)}
+      -> second:{TransposalElementData b t AtlasSequenceDatum | transposalElementSource second ==
+           mapPrimitiveElement witness owner target (sequenceMemberObject members i owner target) (transposalElementSource right)}
+      -> {atlasTransposalElementLT left right == atlasTransposalElementLT first second} @-}
+observedPrimitive :: AtlasObjectMap AtlasSequenceObjectMap -> NonEmpty AtlasSequenceMember -> Natural
+  -> Atlas a s d o f -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell
+  -> TransposalElementData a s d -> TransposalElementData a s d
+  -> TransposalElementData b t AtlasSequenceDatum -> TransposalElementData b t AtlasSequenceDatum -> ()
+observedPrimitive = sequencePrimitiveOrder
+"""
+
+SEQUENCE_ORDER_GUARDS = {}
+for label, observer, claim, incorrect in (
+    ("common comparison", "Common", "== ordinalLT p q", "/= ordinalLT p q"),
+    ("source prefix", "Prefix", "tracePosition offset xs == Just p", "tracePosition offset xs /= Just p"),
+    ("prefix shift", "Prefix", "== Just (sequenceMemberPosition", "/= Just (sequenceMemberPosition"),
+    ("source position", "Position", "positionAtPage page x == Just p", "positionAtPage page x /= Just p"),
+    ("target position", "Position", "positionAtPage (page + 1) y ==", "positionAtPage (page + 1) y /="),
+    ("order", "Order", "== atlasTransposalElementLT first second", "/= atlasTransposalElementLT first second"),
+    ("normalization", "Normal", "normalizeAtlasElement target p == p", "normalizeAtlasElement target p /= p"),
+    ("primitive order", "Primitive", "== atlasTransposalElementLT first second", "/= atlasTransposalElementLT first second"),
+):
+    SEQUENCE_ORDER_GUARDS["sequence order retains " + label] = public_observation_guard(
+        SEQUENCE_ORDER_PUBLIC_SOURCE, "observed" + observer, claim, incorrect, delegate_postcondition=True)
+for label, observer, premise in (
+    ("common page", "Common", "page == min (pageElementPage x) (pageElementPage y)"),
+    ("first lookup", "Common", "positionAtPage page x == Just p"),
+    ("second lookup", "Common", "positionAtPage page y == Just q"),
+    ("first occurrence", "Common", "SomePageElement x == transposalElementSource left"),
+    ("second occurrence", "Common", "SomePageElement y == transposalElementSource right"),
+    ("prefix selection", "Prefix", "memberAt (memberList members) i == Just owner"),
+    ("prefix membership", "Prefix", "memberPageContains owner page xs"),
+    ("prefix length", "Prefix", "len xs == page + 1"),
+    ("offset bound", "Prefix", "offset <= page"),
+    ("source trace", "Position", "Extent.cellTraceValid owner x"),
+    ("target coordinates", "Position", "Included members i x y"),
+    ("common bound", "Position", "page <= pageElementPage x"),
+    ("left image", "Order", "Included members i x p"),
+    ("right image", "Order", "Included members i y q"),
+    ("first image occurrence", "Order", "SomePageElement p == transposalElementSource first"),
+    ("second image occurrence", "Order", "SomePageElement q == transposalElementSource second"),
+    ("source normalization", "Normal", "normalizeAtlasElement owner x == x"),
+    ("target validity", "Normal", "Extent.cellTraceValid target p"),
+    ("target page", "Normal", "pageElementPage p == pageElementPage x + 1"),
+    ("sequence folio", "Normal", "atlasFolio target == atlasSequenceFolio members"),
+    ("left domain", "Primitive", "transposalElementValid owner left"),
+    ("right domain", "Primitive", "transposalElementValid owner right"),
+    ("first callback", "Primitive", "transposalElementSource first ==\n"
+     "           mapPrimitiveElement witness owner target (sequenceMemberObject members i owner target) (transposalElementSource left)"),
+    ("second callback", "Primitive", "transposalElementSource second ==\n"
+     "           mapPrimitiveElement witness owner target (sequenceMemberObject members i owner target) (transposalElementSource right)"),
+):
+    SEQUENCE_ORDER_GUARDS["sequence order requires " + label] = public_observation_guard(
+        SEQUENCE_ORDER_PUBLIC_SOURCE, "observed" + observer, premise, "True")
+
+
+SEQUENCE_MEMBER_ACTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module SequenceMemberActionPublicGuard where
+import Atlas
+import qualified AtlasExtent as Extent
+import AtlasSequence.Action (sequenceDataMap)
+import AtlasSequence.Assembly (atlasSequenceLength, atlasSequenceFolio)
+import AtlasSequence.Data (AtlasSequenceDatum, retagSequenceDatum)
+import AtlasSequence.Inclusion (sequenceMemberPosition)
+import AtlasSequence.Member (AtlasSequenceMember, memberList, memberAt, atlasSequenceMember)
+import AtlasSequence.MemberAction
+import AtlasSequence.Morphism (AtlasSequenceObjectMap, sequenceMemberObject)
+import AtlasSequence.Page (AtlasSequencePageCell, sequencePageContains)
+import AtlasSequence.Resolution (sequenceMemberComponent, sequenceCellContains)
+import AtlasSequence.Transport (sequenceOccurrenceTraceValid)
+import Data.List.NonEmpty (NonEmpty)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
+import Numeric.Natural (Natural)
+import PageElements.Structure (PageElement (..), PageElementArrow, arrowSource, arrowTarget)
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+{-@ opaque-reflect atlasMembership @-}
+{-@ opaque-reflect atlasActionMembership @-}
+{-@ opaque-reflect atlasActionMap @-}
+{-@ type ClientFinal MS = {cell:AtlasSequencePageCell |
+      sequencePageContains (memberList MS) (atlasSequenceLength MS - 2) cell} @-}
+{-@ predicate ClientOwner MS A =
+      (atlasFolio A == atlasSequenceFolio MS
+       && atlasActionMembership (atlasPresentationAction (atlasDescription A)) == atlasMembership (sequenceCellContains MS)
+       && atlasActionMap (atlasPresentationAction (atlasDescription A)) == sequenceDataMap MS) @-}
+{-@ predicate Selected MS I A = (memberAt (memberList MS) I == Just (atlasSequenceMember A)) @-}
+{-@ predicate Included MS I X Y =
+      (sequenceOccurrenceTraceValid MS Y && pageElementPage Y == pageElementPage X + 1
+        && pageElementPosition Y == sequenceMemberPosition (memberList MS) I (pageElementPage X) (pageElementPosition X)) @-}
+
+{-@ observedAccepts :: members:NonEmpty AtlasSequenceMember
+      -> target:{Atlas b t AtlasSequenceDatum o f | atlasActionMembership (atlasPresentationAction (atlasDescription target))
+           == atlasMembership (sequenceCellContains members)}
+      -> value:PageElement t y -> datum:AtlasSequenceDatum y
+      -> {atlasAcceptsDatum target value datum == sequenceCellContains members (normalizeAtlasElement target value) datum} @-}
+observedAccepts :: NonEmpty AtlasSequenceMember -> Atlas b t AtlasSequenceDatum o f
+  -> PageElement t y -> AtlasSequenceDatum y -> ()
+observedAccepts = sequenceAtlasAccepts
+
+{-@ observedMap :: members:NonEmpty AtlasSequenceMember
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinal members) | ClientOwner members target}
+      -> arrow:{PageElementArrow t x y | Extent.cellTraceValid target (arrowSource arrow)
+           && Extent.cellTraceValid target (arrowTarget arrow)}
+      -> datum:{AtlasSequenceDatum x | atlasAcceptsDatum target (arrowSource arrow) datum}
+      -> {applyInsertion (mapAtlasData target arrow) datum == retagSequenceDatum datum} @-}
+observedMap :: NonEmpty AtlasSequenceMember -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell
+  -> PageElementArrow t x y -> AtlasSequenceDatum x -> ()
+observedMap = sequenceAtlasMap
+
+{-@ observedSquare :: members:NonEmpty AtlasSequenceMember -> i:Natural -> owner:Atlas a s d o f
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinal members) | ClientOwner members target}
+      -> arrow:{PageElementArrow s x z | Extent.cellTraceValid owner (arrowSource arrow)
+           && Extent.cellTraceValid owner (arrowTarget arrow)}
+      -> lifted:{PageElementArrow t y w | Extent.cellTraceValid target (arrowSource lifted)
+           && Extent.cellTraceValid target (arrowTarget lifted)}
+      -> datum:{d x | atlasAcceptsDatum owner (arrowSource arrow) datum}
+      -> image:{AtlasSequenceDatum y | atlasAcceptsDatum target (arrowSource lifted) image
+           && image == applyInsertion (sequenceMemberComponent i owner (normalizeAtlasElement owner (arrowSource arrow))) datum}
+      -> {applyInsertion (sequenceMemberComponent i owner (normalizeAtlasElement owner (arrowTarget arrow)))
+               (applyInsertion (mapAtlasData owner arrow) datum)
+           == applyInsertion (mapAtlasData target lifted) image} @-}
+observedSquare :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell
+  -> PageElementArrow s x z -> PageElementArrow t y w -> d x -> AtlasSequenceDatum y -> ()
+observedSquare = sequenceMemberSquare
+
+{-@ observedAccepted :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | Selected members i owner}
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinal members) | ClientOwner members target}
+      -> source:{PageElement s x | Extent.cellTraceValid owner source}
+      -> value:{PageElement t y | Included members i source value}
+      -> datum:{d x | atlasAcceptsDatum owner source datum}
+      -> image:{AtlasSequenceDatum y | image == applyInsertion (sequenceMemberComponent i owner source) datum}
+      -> {atlasAcceptsDatum target value image} @-}
+observedAccepted :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell
+  -> PageElement s x -> PageElement t y -> d x -> AtlasSequenceDatum y -> ()
+observedAccepted = sequenceMemberAccepted
+
+{-@ observedInverse :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | Selected members i owner}
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinal members) | ClientOwner members target}
+      -> source:{PageElement s x | Extent.cellTraceValid owner source}
+      -> value:{PageElement t y | Included members i source value}
+      -> {mapping:DomanialInsertion ({datum:d x | atlasAcceptsDatum owner source datum})
+              ({image:AtlasSequenceDatum y | atlasAcceptsDatum target value image}) |
+           preimage mapping == preimage (sequenceMemberComponent i owner source)} @-}
+observedInverse :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell
+  -> PageElement s x -> PageElement t y -> DomanialInsertion (d x) (AtlasSequenceDatum y)
+observedInverse = sequenceMemberAt
+
+{-@ observedApply :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | Selected members i owner}
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinal members) | ClientOwner members target}
+      -> source:{PageElement s x | Extent.cellTraceValid owner source}
+      -> value:{PageElement t y | Included members i source value}
+      -> datum:{d x | atlasAcceptsDatum owner source datum}
+      -> {applyInsertion (sequenceMemberAt members i owner target source value) datum
+            == applyInsertion (sequenceMemberComponent i owner source) datum
+           && atlasAcceptsDatum target value (applyInsertion (sequenceMemberAt members i owner target source value) datum)} @-}
+observedApply :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell
+  -> PageElement s x -> PageElement t y -> d x -> ()
+observedApply = sequenceMemberApply
+
+{-@ observedAction :: witness:AtlasObjectMap AtlasSequenceObjectMap
+      -> members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | Selected members i owner}
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinal members) | ClientOwner members target}
+      -> {action:AtlasMorphismAction AtlasSequenceObjectMap a b s t d AtlasSequenceDatum o f () (ClientFinal members) |
+           atlasMorphismSource action == owner && atlasMorphismTarget action == target
+           && atlasMorphismObjectMapWitness action == witness
+           && mapAtlasMorphismActionObject action == sequenceMemberObject members i owner target
+           && mapAtlasMorphismActionComponent action == componentFor witness members i owner target (sequenceMemberObject members i owner target)} @-}
+observedAction :: AtlasObjectMap AtlasSequenceObjectMap -> NonEmpty AtlasSequenceMember -> Natural
+  -> Atlas a s d o f -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell
+  -> AtlasMorphismAction AtlasSequenceObjectMap a b s t d AtlasSequenceDatum o f () AtlasSequencePageCell
+observedAction = sequenceMemberAction
+"""
+
+SEQUENCE_MEMBER_ACTION_GUARDS = {}
+for label, observer, claim, incorrect in (
+    ("membership", "Accepts", "== sequenceCellContains", "/= sequenceCellContains"),
+    ("transport", "Map", "== retagSequenceDatum", "/= retagSequenceDatum"),
+    ("naturality", "Square", "== applyInsertion (mapAtlasData target", "/= applyInsertion (mapAtlasData target"),
+    ("image", "Accepted", "{atlasAcceptsDatum target value image}", "{not (atlasAcceptsDatum target value image)}"),
+    ("inverse", "Inverse", "preimage mapping ==", "preimage mapping /="),
+    ("forward", "Apply", "== applyInsertion (sequenceMemberComponent", "/= applyInsertion (sequenceMemberComponent"),
+    ("source", "Action", "atlasMorphismSource action ==", "atlasMorphismSource action /="),
+    ("target", "Action", "atlasMorphismTarget action ==", "atlasMorphismTarget action /="),
+    ("map witness", "Action", "atlasMorphismObjectMapWitness action ==", "atlasMorphismObjectMapWitness action /="),
+    ("object", "Action", "mapAtlasMorphismActionObject action ==", "mapAtlasMorphismActionObject action /="),
+    ("component", "Action", "mapAtlasMorphismActionComponent action ==", "mapAtlasMorphismActionComponent action /="),
+):
+    SEQUENCE_MEMBER_ACTION_GUARDS["sequence allocated retains " + label] = public_observation_guard(
+        SEQUENCE_MEMBER_ACTION_PUBLIC_SOURCE, "observed" + observer, claim, incorrect, delegate_postcondition=True)
+for label, observer, premise in (
+    ("predicate", "Accepts", "atlasActionMembership (atlasPresentationAction (atlasDescription target))\n"
+     "           == atlasMembership (sequenceCellContains members)"),
+    ("map owner", "Map", "ClientOwner members target"),
+    ("map source", "Map", "Extent.cellTraceValid target (arrowSource arrow)"),
+    ("map target", "Map", "Extent.cellTraceValid target (arrowTarget arrow)"),
+    ("map membership", "Map", "atlasAcceptsDatum target (arrowSource arrow) datum"),
+    ("source trace", "Square", "Extent.cellTraceValid owner (arrowSource arrow)"),
+    ("target trace", "Square", "Extent.cellTraceValid owner (arrowTarget arrow)"),
+    ("lifted source", "Square", "Extent.cellTraceValid target (arrowSource lifted)"),
+    ("lifted target", "Square", "Extent.cellTraceValid target (arrowTarget lifted)"),
+    ("source datum", "Square", "atlasAcceptsDatum owner (arrowSource arrow) datum"),
+    ("lifted datum", "Square", "atlasAcceptsDatum target (arrowSource lifted) image"),
+    ("actual image", "Square", "image == applyInsertion (sequenceMemberComponent i owner (normalizeAtlasElement owner (arrowSource arrow))) datum"),
+    ("selected source", "Accepted", "Selected members i owner"),
+    ("selected target", "Accepted", "Included members i source value"),
+    ("selected datum", "Accepted", "atlasAcceptsDatum owner source datum"),
+    ("selected image", "Accepted", "image == applyInsertion (sequenceMemberComponent i owner source) datum"),
+    ("inverse source", "Inverse", "Extent.cellTraceValid owner source"),
+    ("inverse target", "Inverse", "Included members i source value"),
+    ("applied datum", "Apply", "atlasAcceptsDatum owner source datum"),
+    ("source atlas", "Action", "Selected members i owner"),
+    ("sequence atlas", "Action", "ClientOwner members target"),
+):
+    SEQUENCE_MEMBER_ACTION_GUARDS["sequence allocated requires " + label] = public_observation_guard(
+        SEQUENCE_MEMBER_ACTION_PUBLIC_SOURCE, "observed" + observer, premise, "True")
+
+
+SEQUENCE_MORPHISM_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module SequenceMorphismPublicGuard where
+import Atlas (Atlas, AtlasMappedObject, AtlasObjectMap, atlasFolio, atlasPageElements, mapPrimitiveElement)
+import qualified AtlasExtent as Extent
+import AtlasSequence.Assembly (atlasSequencePrefix, atlasSequenceFolio, atlasSequenceLength)
+import AtlasSequence.Data (AtlasSequenceDatum)
+import AtlasSequence.Inclusion (sequenceMemberPosition)
+import AtlasSequence.Member (AtlasSequenceMember, memberAt, memberList, memberPageContains, atlasSequenceMember)
+import AtlasSequence.Morphism
+import AtlasSequence.Page (AtlasSequencePageCell (..), sequencePageContains)
+import AtlasSequence.Transport (sequenceOccurrenceTraceValid)
+import Data.List.NonEmpty (NonEmpty)
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+import PageElements (genuinePageElementTrace, pageElementIndex)
+import PageElements.Ownership (pageElementLookupResult)
+import PageElements.Structure
+  ( PageElement (..), SomePageElement (..), somePageElementPrecedes, somePageElementTransported, traceSuffix )
+
+{-@ opaque-reflect pageElementIndex @-}
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+
+{-@ observedSuffix :: members:[AtlasSequenceMember] -> i:Natural
+      -> xs:[Ordinal] -> ys:{[Ordinal] | traceSuffix xs ys}
+      -> {traceSuffix (sequenceMemberTrace members i xs) (sequenceMemberTrace members i ys)} @-}
+observedSuffix :: [AtlasSequenceMember] -> Natural -> [Ordinal] -> [Ordinal] -> ()
+observedSuffix = sequenceMemberTraceSuffix
+
+{-@ observedPrefix :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{AtlasSequenceMember | memberAt (memberList members) i == Just owner}
+      -> page:Natural -> xs:{[Ordinal] | memberPageContains owner page xs && len xs == page + 1}
+      -> {genuinePageElementTrace (atlasSequencePrefix members (page + 1)) (AtlasSequencePageCell i xs)
+           == sequenceMemberTrace (memberList members) i xs} @-}
+observedPrefix :: NonEmpty AtlasSequenceMember -> Natural -> AtlasSequenceMember -> Natural -> [Ordinal] -> ()
+observedPrefix = memberPrefixTrace
+
+{-@ observedTrace :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | memberAt (memberList members) i == Just (atlasSequenceMember owner)}
+      -> source:{PageElement s x | Extent.cellTraceValid owner source}
+      -> target:{PageElement t y | sequenceOccurrenceTraceValid members target
+           && pageElementPage target == pageElementPage source + 1
+           && pageElementPosition target == sequenceMemberPosition (memberList members) i
+                (pageElementPage source) (pageElementPosition source)}
+      -> {pageElementTrace target == sequenceMemberTrace (memberList members) i (pageElementTrace source)} @-}
+observedTrace :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> PageElement s x -> PageElement t y -> ()
+observedTrace = sequenceMemberTraceLookup
+
+{-@ type ClientFinal MS = {cell:AtlasSequencePageCell |
+      sequencePageContains (memberList MS) (atlasSequenceLength MS - 2) cell} @-}
+
+{-@ observedObject :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | memberAt (memberList members) i == Just (atlasSequenceMember owner)}
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinal members) |
+           atlasFolio target == atlasSequenceFolio members}
+      -> source:PageElement s x
+      -> {result:PageElement t (AtlasMappedObject AtlasSequenceObjectMap x) |
+           pageElementPage result == pageElementPage source + 1
+           && pageElementTrace result == sequenceMemberTrace (memberList members) i (pageElementTrace source)
+           && (Extent.cellTraceValid owner source <=> Extent.cellTraceValid target result)
+           && (Extent.cellTraceValid owner source =>
+                  sequenceOccurrenceTraceValid members result
+                  && pageElementLookupResult (pageElementIndex (atlasPageElements target)
+                       (pageElementPage result) (pageElementPosition result)) == Just (SomePageElement result)
+                  && pageElementPosition result == sequenceMemberPosition (memberList members) i
+                       (pageElementPage source) (pageElementPosition source))} @-}
+observedObject :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell
+  -> PageElement s x -> PageElement t (AtlasMappedObject AtlasSequenceObjectMap x)
+observedObject = sequenceMemberObject
+
+{-@ observedArrow :: witness:AtlasObjectMap AtlasSequenceObjectMap
+      -> members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | memberAt (memberList members) i == Just (atlasSequenceMember owner)}
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinal members) |
+           atlasFolio target == atlasSequenceFolio members}
+      -> first:SomePageElement s
+      -> second:{SomePageElement s | somePageElementPrecedes first second && somePageElementTransported first second}
+      -> {(somePageElementPrecedes
+            (mapPrimitiveElement witness owner target (sequenceMemberObject members i owner target) first)
+            (mapPrimitiveElement witness owner target (sequenceMemberObject members i owner target) second))
+           && (somePageElementTransported
+            (mapPrimitiveElement witness owner target (sequenceMemberObject members i owner target) first)
+            (mapPrimitiveElement witness owner target (sequenceMemberObject members i owner target) second))} @-}
+observedArrow :: AtlasObjectMap AtlasSequenceObjectMap
+  -> NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell -> SomePageElement s -> SomePageElement s -> ()
+observedArrow = sequenceMemberArrow
+"""
+
+SEQUENCE_MORPHISM_GUARDS = {}
+for label, observer, claim, incorrect in (
+    ("suffix direction", "Suffix", "traceSuffix (sequenceMemberTrace members i xs) (sequenceMemberTrace members i ys)",
+     "traceSuffix (sequenceMemberTrace members i ys) (sequenceMemberTrace members i xs)"),
+    ("prefix trace", "Prefix", "== sequenceMemberTrace", "/= sequenceMemberTrace"),
+    ("lookup trace", "Trace", "== sequenceMemberTrace", "/= sequenceMemberTrace"),
+    ("raw page", "Object", "pageElementPage source + 1", "pageElementPage source + 2"),
+    ("raw trace", "Object", "pageElementTrace result ==", "pageElementTrace result /="),
+    ("validity reflection", "Object", "Extent.cellTraceValid owner source <=>", "not (Extent.cellTraceValid owner source) <=>"),
+    ("rejects invalid input", "Object", "Extent.cellTraceValid owner source <=> ", ""),
+    ("member position", "Object", "pageElementPosition result ==", "pageElementPosition result /="),
+    ("indexed object", "Object", "== Just (SomePageElement result)", "/= Just (SomePageElement result)"),
+    ("mapped page order", "Arrow", "(somePageElementPrecedes", "not (somePageElementPrecedes"),
+    ("mapped transport", "Arrow", "(somePageElementTransported", "not (somePageElementTransported"),
+):
+    SEQUENCE_MORPHISM_GUARDS["sequence morphism retains " + label] = public_observation_guard(
+        SEQUENCE_MORPHISM_PUBLIC_SOURCE, "observed" + observer, claim, incorrect, delegate_postcondition=True)
+for label, observer, premise in (
+    ("source suffix", "Suffix", "traceSuffix xs ys"),
+    ("prefix owner", "Prefix", "memberAt (memberList members) i == Just owner"),
+    ("prefix membership", "Prefix", "memberPageContains owner page xs"),
+    ("prefix length", "Prefix", "len xs == page + 1"),
+    ("lookup owner", "Trace", "memberAt (memberList members) i == Just (atlasSequenceMember owner)"),
+    ("source trace", "Trace", "Extent.cellTraceValid owner source"),
+    ("target trace", "Trace", "sequenceOccurrenceTraceValid members target"),
+    ("target page", "Trace", "pageElementPage target == pageElementPage source + 1"),
+    ("target position", "Trace", "pageElementPosition target == sequenceMemberPosition (memberList members) i\n"
+     "                (pageElementPage source) (pageElementPosition source)"),
+    ("object owner", "Object", "memberAt (memberList members) i == Just (atlasSequenceMember owner)"),
+    ("object folio", "Object", "atlasFolio target == atlasSequenceFolio members"),
+    ("arrow owner", "Arrow", "memberAt (memberList members) i == Just (atlasSequenceMember owner)"),
+    ("arrow folio", "Arrow", "atlasFolio target == atlasSequenceFolio members"),
+    ("source page order", "Arrow", "somePageElementPrecedes first second"),
+    ("source transport", "Arrow", "somePageElementTransported first second"),
+):
+    SEQUENCE_MORPHISM_GUARDS["sequence morphism requires " + label] = public_observation_guard(
+        SEQUENCE_MORPHISM_PUBLIC_SOURCE, "observed" + observer, premise, "True")
+
+
+SEQUENCE_INCLUSION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module SequenceInclusionPublicGuard where
+import Atlas (Atlas, atlasAcceptsDatum, atlasFolio, atlasPageElements)
+import qualified AtlasExtent as Extent
+import AtlasSequence.Assembly (atlasSequenceFolio, atlasSequenceLength, atlasSequencePrefix)
+import AtlasSequence.Data (AtlasSequenceDatum (..))
+import AtlasSequence.Inclusion
+import AtlasSequence.Member (AtlasSequenceMember, memberAt, memberList, memberPageContains, atlasSequenceMember)
+import AtlasSequence.Page (AtlasSequencePageCell (..), sequencePageContains, sequencePagePosition)
+import AtlasSequence.Resolution (sequenceCellContains, sequenceMemberComponent)
+import AtlasSequence.Transport (sequenceOccurrenceTraceValid)
+import Data.List.NonEmpty (NonEmpty (..))
+import DatraOrdinal (Ordinal, finiteOrdinal, addOrdinals, ordinalLT)
+import DatraOrdinal.Addition
+import DomanialInsertion.Core (applyInsertion)
+import Numeric.Natural (Natural)
+import PageElements (folioTraceLookup, genuinePageElementTrace, pageElementIndex)
+import PageElements.Ownership (pageElementLookupResult)
+import PageElements.Structure (PageElement (..), SomePageElement (..))
+import PageElements.TraceChain (traceHead)
+
+{-@ opaque-reflect pageElementIndex @-}
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+
+{-@ type ClientFinalCell MS = {cell:AtlasSequencePageCell |
+      sequencePageContains (memberList MS) (atlasSequenceLength MS - 2) cell} @-}
+
+{-@ observedAssociate :: a:Ordinal -> b:Ordinal -> c:Ordinal
+      -> {addOrdinals (addOrdinals a b) c == addOrdinals a (addOrdinals b c)} @-}
+observedAssociate :: Ordinal -> Ordinal -> Ordinal -> ()
+observedAssociate = ordinalAddAssociative
+
+{-@ observedZero :: value:Ordinal -> {addOrdinals (finiteOrdinal 0) value == value} @-}
+observedZero :: Ordinal -> ()
+observedZero = ordinalAddZeroLeft
+
+{-@ observedOrder :: members:[AtlasSequenceMember] -> i:Natural -> page:Natural
+      -> x:Ordinal -> y:Ordinal
+      -> {ordinalLT (sequenceMemberPosition members i page x) (sequenceMemberPosition members i page y)
+           == ordinalLT x y} @-}
+observedOrder :: [AtlasSequenceMember] -> Natural -> Natural -> Ordinal -> Ordinal -> ()
+observedOrder = sequenceMemberPositionOrder
+
+{-@ observedInverse :: members:[AtlasSequenceMember] -> i:Natural -> page:Natural
+      -> width:Ordinal -> position:Ordinal
+      -> {result:Maybe {x:Ordinal | ordinalLT x width && sequenceMemberPosition members i page x == position} |
+            (result /= Nothing <=> (not (ordinalLT position (prefixPageOrder members i page))
+               && ordinalLT position (sequenceMemberPosition members i page width)))} @-}
+observedInverse :: [AtlasSequenceMember] -> Natural -> Natural -> Ordinal -> Ordinal -> Maybe Ordinal
+observedInverse = sequenceMemberPositionPreimage
+
+{-@ observedRoundtrip :: members:[AtlasSequenceMember] -> i:Natural -> page:Natural
+      -> width:Ordinal -> x:{Ordinal | ordinalLT x width}
+      -> {sequenceMemberPositionPreimage members i page width (sequenceMemberPosition members i page x) == Just x} @-}
+observedRoundtrip :: [AtlasSequenceMember] -> Natural -> Natural -> Ordinal -> Ordinal -> ()
+observedRoundtrip = sequenceMemberPositionRoundtrip
+
+{-@ observedTrace :: members:[AtlasSequenceMember] -> i:Natural -> page:Natural
+      -> owner:{AtlasSequenceMember | memberAt members i == Just owner}
+      -> xs:{[Ordinal] | memberPageContains owner page xs}
+      -> {sequencePageContains members page (AtlasSequencePageCell i xs)
+           && sequencePagePosition members page (AtlasSequencePageCell i xs)
+                == sequenceMemberPosition members i page (traceHead xs)} @-}
+observedTrace :: [AtlasSequenceMember] -> Natural -> Natural -> AtlasSequenceMember -> [Ordinal] -> ()
+observedTrace = sequenceMemberTracePosition
+
+{-@ observedLookup :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | memberAt (memberList members) i == Just (atlasSequenceMember owner)}
+      -> source:{PageElement s x | Extent.cellTraceValid owner source}
+      -> {sequencePageContains (memberList members) (pageElementPage source)
+             (AtlasSequencePageCell i (pageElementTrace source))
+           && sequencePagePosition (memberList members) (pageElementPage source)
+                (AtlasSequencePageCell i (pageElementTrace source))
+              == sequenceMemberPosition (memberList members) i (pageElementPage source) (pageElementPosition source)
+           && folioTraceLookup (atlasSequenceFolio members) (pageElementPage source + 1)
+                (sequenceMemberPosition (memberList members) i (pageElementPage source) (pageElementPosition source))
+              == Just (genuinePageElementTrace (atlasSequencePrefix members (pageElementPage source + 1))
+                   (AtlasSequencePageCell i (pageElementTrace source)))} @-}
+observedLookup :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f -> PageElement s x -> ()
+observedLookup = sequenceMemberLookup
+
+{-@ observedElement :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | memberAt (memberList members) i == Just (atlasSequenceMember owner)}
+      -> target:{Atlas b t AtlasSequenceDatum () (ClientFinalCell members) |
+           atlasFolio target == atlasSequenceFolio members}
+      -> source:{PageElement s x | Extent.cellTraceValid owner source}
+      -> {result:PageElement t AtlasSequencePageCell | sequenceOccurrenceTraceValid members result
+           && pageElementPage result == pageElementPage source + 1
+           && pageElementLookupResult (pageElementIndex (atlasPageElements target)
+                (pageElementPage result) (pageElementPosition result)) == Just (SomePageElement result)
+           && pageElementPosition result == sequenceMemberPosition (memberList members) i
+                (pageElementPage source) (pageElementPosition source)} @-}
+observedElement :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell -> PageElement s x -> PageElement t AtlasSequencePageCell
+observedElement = sequenceMemberElement
+
+{-@ observedImage :: members:NonEmpty AtlasSequenceMember -> i:Natural
+      -> owner:{Atlas a s d o f | memberAt (memberList members) i == Just (atlasSequenceMember owner)}
+      -> source:{PageElement s x | Extent.cellHasOrigin owner source && Extent.cellTraceValid owner source}
+      -> target:{PageElement t y | sequenceOccurrenceTraceValid members target
+           && pageElementPage target == pageElementPage source + 1
+           && pageElementPosition target == sequenceMemberPosition (memberList members) i
+                (pageElementPage source) (pageElementPosition source)}
+      -> datum:{d x | atlasAcceptsDatum owner source datum}
+      -> image:{AtlasSequenceDatum y | image == applyInsertion (sequenceMemberComponent i owner source) datum}
+      -> {sequenceCellContains members target image
+           && image == AtlasSequenceDatum i (applyInsertion (Extent.atlasCellOriginRankInsertion owner source) datum)} @-}
+observedImage :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
+  -> PageElement s x -> PageElement t y -> d x -> AtlasSequenceDatum y -> ()
+observedImage = sequenceMemberIncludedImage
+"""
+
+SEQUENCE_INCLUSION_GUARDS = {}
+for label, observer, claim, incorrect in (
+    ("associativity", "Associate", "c == addOrdinals", "c /= addOrdinals"),
+    ("zero prefix", "Zero", "value == value", "value /= value"),
+    ("order", "Order", "== ordinalLT x y", "/= ordinalLT x y"),
+    ("interval", "Inverse", "result /= Nothing", "result == Nothing"),
+    ("local bound", "Inverse", "ordinalLT x width", "not (ordinalLT x width)"),
+    ("reconstruction", "Inverse", "x == position", "x /= position"),
+    ("round trip", "Roundtrip", "== Just x", "/= Just x"),
+    ("native cell", "Trace", "sequencePageContains members page (AtlasSequencePageCell i xs)",
+     "not (sequencePageContains members page (AtlasSequencePageCell i xs))"),
+    ("trace position", "Trace", "== sequenceMemberPosition", "/= sequenceMemberPosition"),
+    ("complete trace", "Lookup", "== Just (genuinePageElementTrace", "/= Just (genuinePageElementTrace"),
+    ("page position", "Lookup", "== sequenceMemberPosition", "/= sequenceMemberPosition"),
+    ("target trace", "Element", "sequenceOccurrenceTraceValid members result", "not (sequenceOccurrenceTraceValid members result)"),
+    ("target page", "Element", "pageElementPage source + 1", "pageElementPage source + 2"),
+    ("target position", "Element", "pageElementPosition result ==", "pageElementPosition result /="),
+    ("indexed element", "Element", "== Just (SomePageElement result)", "/= Just (SomePageElement result)"),
+    ("accepted image", "Image", "sequenceCellContains members target image", "not (sequenceCellContains members target image)"),
+    ("member tag", "Image", "image == AtlasSequenceDatum i", "image == AtlasSequenceDatum (i + 1)"),
+    ("origin rank", "Image", "image == AtlasSequenceDatum i (applyInsertion (Extent.atlasCellOriginRankInsertion owner source) datum)",
+     "image == AtlasSequenceDatum i (applyInsertion (Extent.atlasCellOriginRankInsertion owner source) datum + 1)"),
+):
+    SEQUENCE_INCLUSION_GUARDS["sequence inclusion retains " + label] = public_observation_guard(
+        SEQUENCE_INCLUSION_PUBLIC_SOURCE, "observed" + observer, claim, incorrect, delegate_postcondition=True)
+
+for label, observer, premise in (
+    ("local bound", "Roundtrip", "ordinalLT x width"),
+    ("selected owner", "Trace", "memberAt members i == Just owner"),
+    ("valid member trace", "Trace", "memberPageContains owner page xs"),
+    ("lookup index", "Lookup", "memberAt (memberList members) i == Just (atlasSequenceMember owner)"),
+    ("lookup source", "Lookup", "Extent.cellTraceValid owner source"),
+    ("target folio", "Element", "atlasFolio target == atlasSequenceFolio members"),
+    ("source owner", "Element", "memberAt (memberList members) i == Just (atlasSequenceMember owner)"),
+    ("source trace", "Element", "Extent.cellTraceValid owner source"),
+    ("image index", "Image", "memberAt (memberList members) i == Just (atlasSequenceMember owner)"),
+    ("image source", "Image", "Extent.cellTraceValid owner source"),
+    ("image trace", "Image", "sequenceOccurrenceTraceValid members target"),
+    ("image page", "Image", "pageElementPage target == pageElementPage source + 1"),
+    ("image position", "Image", "pageElementPosition target == sequenceMemberPosition (memberList members) i\n"
+     "                (pageElementPage source) (pageElementPosition source)"),
+    ("accepted datum", "Image", "atlasAcceptsDatum owner source datum"),
+    ("actual image", "Image", "image == applyInsertion (sequenceMemberComponent i owner source) datum"),
+):
+    SEQUENCE_INCLUSION_GUARDS["sequence inclusion requires " + label] = public_observation_guard(
+        SEQUENCE_INCLUSION_PUBLIC_SOURCE, "observed" + observer, premise, "True")
 
 
 PRIMITIVE_MORPHISM_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/Atlas/Morphism/LiquidInternal.hs"
@@ -22103,11 +25922,54 @@ TOTAL_MAP_PUBLIC_SOURCE = r"""
 #include "LiquidPlugin.h"
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--ple-local" @-}
 module TotalMapPublicGuard where
 import Atlas (AtlasObject)
 import AtlasMap (AtlasMap, atlasMapRegionValid, atlasMapAcceptsDatum)
 import PageElements.Structure (PageElement)
 import TotalAtlasMap
+
+{-@ type GuardRegions s d M = forall cell.
+      region:{PageElement s cell | atlasMapRegionValid M region}
+      -> SingletonDominion ({datum:d cell | atlasMapAcceptsDatum M region datum}) @-}
+type Regions s d = forall cell. PageElement s cell -> SingletonDominion (d cell)
+
+{-@ observedPackage :: owner:AtlasMap (AtlasObject a s d)
+      -> GuardRegions s d owner
+      -> {value:TotalAtlasMap (AtlasObject a s d) | totalAtlasMapUnderlying value == owner} @-}
+observedPackage :: AtlasMap (AtlasObject a s d) -> Regions s d -> TotalAtlasMap (AtlasObject a s d)
+observedPackage = totalAtlasMap
+
+{-@ observedOwner :: owner:AtlasMap (AtlasObject a s d)
+      -> GuardRegions s d owner
+      -> {value:AtlasMap (AtlasObject a s d) | value == owner} @-}
+observedOwner :: AtlasMap (AtlasObject a s d) -> Regions s d -> AtlasMap (AtlasObject a s d)
+observedOwner owner singleton = totalAtlasMapUnderlying (totalAtlasMap owner singleton)
+
+{-@ observedOpen :: owner:AtlasMap (AtlasObject a s d)
+      -> singleton:GuardRegions s d owner
+      -> useMap:(stored:AtlasMap (AtlasObject a s d) -> GuardRegions s d stored -> result)
+      -> {withTotalAtlasMap (totalAtlasMap owner singleton) useMap == useMap owner singleton} @-}
+observedOpen :: AtlasMap (AtlasObject a s d) -> Regions s d
+  -> (AtlasMap (AtlasObject a s d) -> Regions s d -> result) -> ()
+observedOpen = totalAtlasMapEliminate
+
+{-@ reflect selectedDatumAt @-}
+{-@ selectedDatumAt :: owner:AtlasMap (AtlasObject a s d)
+      -> GuardRegions s d owner -> PageElement s object -> Maybe (d object) @-}
+selectedDatumAt :: AtlasMap (AtlasObject a s d) -> Regions s d -> PageElement s object -> Maybe (d object)
+selectedDatumAt owner singleton region =
+  if atlasMapRegionValid owner region then Just (singletonDominionValue (singleton region)) else Nothing
+
+{-@ ple observedSelected @-}
+{-@ observedSelected :: owner:AtlasMap (AtlasObject a s d)
+      -> singleton:GuardRegions s d owner
+      -> region:{PageElement s object | atlasMapRegionValid owner region}
+      -> {withTotalAtlasMap (totalAtlasMap owner singleton) selectedDatumAt region
+           == Just (singletonDominionValue (singleton region))} @-}
+observedSelected :: AtlasMap (AtlasObject a s d) -> Regions s d -> PageElement s object -> ()
+observedSelected owner singleton region =
+  totalAtlasMapEliminate owner singleton selectedDatumAt
 
 {-@ selectedAt :: owner:AtlasMap (AtlasObject a s d)
       -> (forall cell. region:{PageElement s cell | atlasMapRegionValid owner region}
@@ -22154,7 +26016,16 @@ rebuildTotal :: TotalAtlasMap (AtlasObject a s d) -> TotalAtlasMap (AtlasObject 
 rebuildTotal value = withTotalAtlasMap value totalAtlasMap
 """
 TOTAL_MAP_PUBLIC_GUARDS = {
+    "total map package retains the supplied owner": public_observation_guard(
+        TOTAL_MAP_PUBLIC_SOURCE, "observedPackage", "== owner", "/= owner"),
+    "total map construction retains the supplied owner": public_observation_guard(
+        TOTAL_MAP_PUBLIC_SOURCE, "observedOwner", "== owner", "/= owner"),
+    "total map elimination retains the original callback result": public_observation_guard(
+        TOTAL_MAP_PUBLIC_SOURCE, "observedOpen", "== useMap", "/= useMap"),
+    "total map elimination retains the selected accepted datum": public_observation_guard(
+        TOTAL_MAP_PUBLIC_SOURCE, "observedSelected", "== Just", "/= Just", delegate_postcondition=True),
     "total map singleton construction rejects a dummy uniqueness proof": r"""
+{-@ proofGuard :: Int -> SingletonDominion Int @-}
 proofGuard :: Int -> SingletonDominion Int
 proofGuard selected = singletonDominion selected (\_ -> ())
 """,
@@ -22166,11 +26037,14 @@ proofGuard :: value -> (value -> ()) -> SingletonDominion value
 proofGuard = singletonDominion
 """,
     "total map singleton lookup requires an owning final region": r"""
+{-@ proofGuard :: TotalAtlasMap (AtlasObject a s d) -> PageElement s object -> d object @-}
 proofGuard :: TotalAtlasMap (AtlasObject a s d) -> PageElement s object -> d object
 proofGuard value region = withTotalAtlasMap value $ \_ singleton ->
   singletonDominionValue (singleton region)
 """,
     "total map singleton lookup cannot substitute another owner": r"""
+{-@ proofGuard :: TotalAtlasMap (AtlasObject a s d) -> AtlasMap (AtlasObject a s d)
+      -> PageElement s object -> Maybe (d object) @-}
 proofGuard :: TotalAtlasMap (AtlasObject a s d) -> AtlasMap (AtlasObject a s d)
   -> PageElement s object -> Maybe (d object)
 proofGuard value other region = withTotalAtlasMap value $ \_ singleton ->
@@ -22187,16 +26061,29 @@ proofGuard value region = withTotalAtlasMap value $ \owner singleton ->
     else True
 """,
     "total map singleton uniqueness requires an accepted candidate": r"""
+{-@ proofGuard :: TotalAtlasMap (AtlasObject a s d) -> PageElement s object -> d object -> () @-}
 proofGuard :: TotalAtlasMap (AtlasObject a s d) -> PageElement s object -> d object -> ()
 proofGuard value region candidate = withTotalAtlasMap value $ \owner singleton ->
   if atlasMapRegionValid owner region
     then singletonDominionUnique (singleton region) candidate else ()
 """,
-    "total map construction requires accepted singleton witnesses": r"""
+    "total map constructor alias requires accepted singleton witnesses": r"""
+{-@ proofGuard :: AtlasMap (AtlasObject a s d)
+      -> (forall object. PageElement s object -> SingletonDominion (d object))
+      -> TotalAtlasMap (AtlasObject a s d) @-}
 proofGuard :: AtlasMap (AtlasObject a s d)
   -> (forall object. PageElement s object -> SingletonDominion (d object))
   -> TotalAtlasMap (AtlasObject a s d)
 proofGuard = totalAtlasMap
+""",
+    "total map construction requires accepted singleton witnesses": r"""
+{-@ proofGuard :: AtlasMap (AtlasObject a s d)
+      -> (forall object. PageElement s object -> SingletonDominion (d object))
+      -> TotalAtlasMap (AtlasObject a s d) @-}
+proofGuard :: AtlasMap (AtlasObject a s d)
+  -> (forall object. PageElement s object -> SingletonDominion (d object))
+  -> TotalAtlasMap (AtlasObject a s d)
+proofGuard owner unchecked = totalAtlasMap owner unchecked
 """,
 }
 
@@ -23893,18 +27780,29 @@ OWNED_PAGE_ELEMENT_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module OwnedPageElementPublicGuard where
 import PageElements.Ownership
+{-@ opaque-reflect normalizeOwnedPageElement @-}
 import PageElements
   ( PageElements, PageElementDomain, PageElementIndex, pageElementsFolio
+  , pageElementTraceValid, pageElementSamePagePosition
   , pageElementDomain, pageElementDomainContains, pageElementDomainFinalPage
   , pageElementDomainTraceLimit, pageElementDomainOrigin, pageElementIndex, pageElement, originPageElement
   , folioTraceLookup, traceLookupPresent )
 import PageElements.Structure (PageElement (..), SomePageElement (..), PageElementCell,
-  normalizePageElementAt)
+  PageElementArrow (..), normalizePageElementAt)
 import DatraOrdinal (Ordinal)
 import Numeric.Natural (Natural)
 {-@ embed Natural as int @-}
 {-@ opaque-reflect pageElementIndex @-}
 {-@ opaque-reflect pageElement @-}
+
+{-@ observedSamePage :: category:PageElements scope origin final
+      -> arrow:{PageElementArrow scope source target |
+           pageElementTraceValid category (arrowSource arrow)
+           && pageElementTraceValid category (arrowTarget arrow)
+           && pageElementPage (arrowSource arrow) == pageElementPage (arrowTarget arrow)}
+      -> {pageElementPosition (arrowSource arrow) == pageElementPosition (arrowTarget arrow)} @-}
+observedSamePage :: PageElements scope origin final -> PageElementArrow scope source target -> ()
+observedSamePage = pageElementSamePagePosition
 
 {-@ nativeObservation :: category:PageElements scope origin final -> page:Natural -> position:Ordinal
       -> index:{PageElementIndex scope | pageElementIndex category page position == Just index}
@@ -23922,6 +27820,25 @@ nativeObservation _ _ _ _ owned = ownedPageElement owned `seq` ()
 observedLookup :: PageElements scope origin final -> Natural -> Ordinal -> Maybe ()
 observedLookup category page position =
   withIndexedPageElement category page position (nativeObservation category page position)
+
+{-@ observedReindex :: category:PageElements scope origin final
+      -> source:{OwnedPageElement scope object |
+           ownedPageElementDomain source == pageElementDomain category}
+      -> {pageElementLookupResult (pageElementIndex category
+            (pageElementPage (ownedPageElement source)) (pageElementPosition (ownedPageElement source)))
+           == Just (SomePageElement (ownedPageElement source))} @-}
+observedReindex :: PageElements scope origin final -> OwnedPageElement scope object -> ()
+observedReindex = ownedPageElementLookup
+
+{-@ observedNormalizedIndex :: category:PageElements scope origin final
+      -> source:{OwnedPageElement scope object |
+           ownedPageElementDomain source == pageElementDomain category}
+      -> {pageElementLookupResult (pageElementIndex category
+            (pageElementPage (ownedPageElement (normalizeOwnedPageElement source)))
+            (pageElementPosition (ownedPageElement source)))
+           == Just (SomePageElement (ownedPageElement (normalizeOwnedPageElement source)))} @-}
+observedNormalizedIndex :: PageElements scope origin final -> OwnedPageElement scope object -> ()
+observedNormalizedIndex category source = ownedPageElementLookup category (normalizeOwnedPageElement source)
 
 {-@ observedOrigin :: category:PageElements scope origin final
       -> {source:SomePageElement scope | source == originPageElement category} @-}
@@ -23959,6 +27876,34 @@ observedCell source = rawCell (observedNormalize source)
 """
 
 OWNED_PAGE_ELEMENT_PUBLIC_GUARDS = {
+    "owned page-element reindex requires the actual owner": public_observation_guard(
+        OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "observedReindex",
+        "ownedPageElementDomain source == pageElementDomain category", "True"),
+    "owned page-element reindex returns the entire occurrence": public_observation_guard(
+        OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "observedReindex",
+        "== Just (SomePageElement (ownedPageElement source))", "/= Just (SomePageElement (ownedPageElement source))"),
+    "owned page-element reindex cannot change the page": public_observation_guard(
+        OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "observedReindex",
+        "(pageElementPage (ownedPageElement source))", "(pageElementPage (ownedPageElement source) + 1)"),
+    "owned page-element reindex cannot replace a padded occurrence by its origin": public_observation_guard(
+        OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "observedReindex",
+        "Just (SomePageElement (ownedPageElement source))", "Just (originPageElement category)"),
+    "owned page-element reindex after normalization retains the full occurrence": public_observation_guard(
+        OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "observedNormalizedIndex",
+        "== Just (SomePageElement", "/= Just (SomePageElement"),
+    "owned page-element reindex after normalization may discard padding": public_observation_guard(
+        OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "observedNormalizedIndex",
+        "Just (SomePageElement (ownedPageElement (normalizeOwnedPageElement source)))",
+        "Just (SomePageElement (ownedPageElement source))"),
+    "same-page position requires a valid source trace": public_observation_guard(
+        OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "observedSamePage",
+        "pageElementTraceValid category (arrowSource arrow)", "True"),
+    "same-page position requires a valid target trace": public_observation_guard(
+        OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "observedSamePage",
+        "pageElementTraceValid category (arrowTarget arrow)", "True"),
+    "same-page position requires equal page numbers": public_observation_guard(
+        OWNED_PAGE_ELEMENT_PUBLIC_SOURCE, "observedSamePage",
+        "pageElementPage (arrowSource arrow) == pageElementPage (arrowTarget arrow)", "True"),
     "owned page-element singleton requires one genuine page": r"""
 {-@ proofGuard :: OwnedPageElement scope object -> SomePageElement scope @-}
 proofGuard :: OwnedPageElement scope object -> SomePageElement scope
@@ -24139,11 +28084,45 @@ OWNING_TRANSPOSAL_PUBLIC_SOURCE = r"""
 module OwningTransposalPublicGuard where
 import Atlas (Atlas, atlasPageElements, normalizeAtlasElement)
 import Atlas.Witness (AtlasOwner, atlasOwner)
-import AtlasTransposal.Element (TransposalElementData, transposalElementSource, transposalElementValid)
+import AtlasTransposal.Element (TransposalElementData, transposalElementSource, transposalElementValid, transposalElementAt)
 import AtlasTransposal.Element.Ownership
-import PageElements (PageElementDomain, pageElementDomain, pageElementDomainFinalPage, pageElementDomainOrigin)
-import PageElements.Ownership (OwnedPageElement, ownedPageElementDomain, ownedPageElement)
-import PageElements.Structure (SomePageElement (..))
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+import PageElements (PageElementDomain, pageElementDomain, pageElementDomainFinalPage, pageElementDomainOrigin,
+  pageElementTraceValid, pageElementIndex, pageElementsFolio, folioTraceLookup, traceLookupPresent)
+import PageElements.Ownership (OwnedPageElement, ownedPageElementDomain, ownedPageElement, pageElementLookupResult)
+import PageElements.Structure (PageElement (..), SomePageElement (..), somePageElementPage, somePageElementPosition)
+{-@ embed Natural as int @-}
+{-@ opaque-reflect indexedOwnedTransposal @-}
+{-@ opaque-reflect pageElementIndex @-}
+{-@ opaque-reflect transposalElementAt @-}
+
+{-@ observedNative :: owner:Atlas a s d o f -> page:Natural -> position:Ordinal
+      -> {result:Maybe ({element:OwnedTransposalElement a s d |
+              ownedTransposalElementOwner element == atlasOwner owner
+              && transposalElementValid owner (ownedTransposalElementRaw element)}) |
+            traceLookupPresent result == traceLookupPresent
+              (folioTraceLookup (pageElementsFolio (atlasPageElements owner)) page position)} @-}
+observedNative :: Atlas a s d o f -> Natural -> Ordinal -> Maybe (OwnedTransposalElement a s d)
+observedNative = indexedOwnedTransposal
+
+{-@ observedNativeAt :: owner:Atlas a s d o f
+      -> source:{PageElement s x | pageElementTraceValid (atlasPageElements owner) source
+           && pageElementLookupResult (pageElementIndex (atlasPageElements owner)
+                (pageElementPage source) (pageElementPosition source)) == Just (SomePageElement source)}
+      -> {ownedTransposalPreimageRaw (indexedOwnedTransposal owner
+           (pageElementPage source) (pageElementPosition source)) == Just (transposalElementAt owner source)} @-}
+observedNativeAt :: Atlas a s d o f -> PageElement s x -> ()
+observedNativeAt = indexedOwnedTransposalAt
+
+{-@ observedReindex :: owner:Atlas a s d o f
+      -> source:{OwnedTransposalElement a s d | ownedTransposalElementOwner source == atlasOwner owner}
+      -> {ownedTransposalPreimageRaw (indexedOwnedTransposal owner
+           (somePageElementPage (transposalElementSource (ownedTransposalElementRaw source)))
+           (somePageElementPosition (transposalElementSource (ownedTransposalElementRaw source))))
+           == Just (ownedTransposalElementRaw source)} @-}
+observedReindex :: Atlas a s d o f -> OwnedTransposalElement a s d -> ()
+observedReindex = ownedTransposalLookup
 
 {-@ observedConstruction :: owner:Atlas a s d o f
       -> source:{OwnedPageElement s object |
@@ -24194,6 +28173,29 @@ observedSingleton element = ownedTransposalElementSingleton element `seq`
 """
 
 OWNING_TRANSPOSAL_PUBLIC_GUARDS = {
+    "owning transposal indexing requires the original owner": public_observation_guard(
+        OWNING_TRANSPOSAL_PUBLIC_SOURCE, "observedNative",
+        "ownedTransposalElementOwner element == atlasOwner owner", "ownedTransposalElementOwner element /= atlasOwner owner"),
+    "owning transposal indexing preserves raw validity": public_observation_guard(
+        OWNING_TRANSPOSAL_PUBLIC_SOURCE, "observedNative",
+        "&& transposalElementValid owner (ownedTransposalElementRaw element)",
+        "&& not (transposalElementValid owner (ownedTransposalElementRaw element))"),
+    "owning transposal indexing preserves absence": public_observation_guard(
+        OWNING_TRANSPOSAL_PUBLIC_SOURCE, "observedNative",
+        "traceLookupPresent result == traceLookupPresent", "traceLookupPresent result /= traceLookupPresent"),
+    "owning transposal indexing requires payload agreement": public_observation_guard(
+        OWNING_TRANSPOSAL_PUBLIC_SOURCE, "observedNativeAt",
+        "&& pageElementLookupResult (pageElementIndex (atlasPageElements owner)\n"
+        "                (pageElementPage source) (pageElementPosition source)) == Just (SomePageElement source)", ""),
+    "owning transposal indexing retains the normalized record": public_observation_guard(
+        OWNING_TRANSPOSAL_PUBLIC_SOURCE, "observedNativeAt",
+        "== Just (transposalElementAt owner source)", "/= Just (transposalElementAt owner source)"),
+    "owning transposal reindex requires owner equality": public_observation_guard(
+        OWNING_TRANSPOSAL_PUBLIC_SOURCE, "observedReindex",
+        "ownedTransposalElementOwner source == atlasOwner owner", "True"),
+    "owning transposal reindex recovers the whole source": public_observation_guard(
+        OWNING_TRANSPOSAL_PUBLIC_SOURCE, "observedReindex",
+        "== Just (ownedTransposalElementRaw source)", "/= Just (ownedTransposalElementRaw source)"),
     "owning transposal construction requires the actual domain": r"""
 {-@ proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> OwnedTransposalElement a s d @-}
 proofGuard :: Atlas a s d o f -> OwnedPageElement s object -> OwnedTransposalElement a s d
@@ -24349,22 +28351,23 @@ proofGuard = observedNormalize
 """,
 }
 
-def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir=None):
+def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run=False, build_dir=None, fresh=False):
     if batch_size < 1:
         raise SystemExit("Batch size must be positive")
     if interface_dir is not None and not Path(interface_dir).is_dir():
         raise SystemExit(f"Focused interface directory does not exist: {interface_dir}")
     build = (HASKELL / (build_dir or "dist-newstyle")).resolve()
-    plan = json.loads((build / "cache/plan.json").read_text())
-    library = next(unit for unit in plan["install-plan"]
-                   if unit.get("pkg-name") == "datra-haskell"
-                   and unit.get("component-name") == "lib")
-    if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
-        raise SystemExit("Build the library with -fliquid before checking proof guards")
     project = os.environ.get("CABAL_PROJECT", "cabal.project")
     checked = 0
     compiler_calls = 0
-    with tempfile.TemporaryDirectory(prefix="datra-proof-guards-") as directory:
+    reused = 0
+    if interface_dir is not None:
+        interface_dir = Path(interface_dir).resolve()
+    lock = nullcontext() if dry_run else liquid.compiler_lock()
+    with lock, tempfile.TemporaryDirectory(prefix="datra-proof-guards-") as directory:
+        plan, library = liquid.library_plan(build)
+        if not any(dep.startswith("liquidhaskell-") for dep in library["depends"]):
+            raise SystemExit("Build the library with -fliquid before checking proof guards")
         temporary = Path(directory)
         target = temporary / "LiquidInternal.hs"
         command = ["cabal", f"--project-file={project}"]
@@ -24377,67 +28380,84 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
                    "-i" + str(Path(library["dist-dir"]) / "build")]
         if interface_dir is not None:
             # Prefer freshly checked public refinements over Cabal's interfaces.
-            command.insert(-1, "-i" + str(Path(interface_dir).resolve()))
+            command.insert(-1, "-i" + str(interface_dir))
         for dependency in library["depends"]:
             command.extend(["-package-id", dependency])
+
+        planning_modules = liquid.source_modules() if dry_run and pattern else None
+        selected_modules = set()
+
+        def include_source(source):
+            # A production mutation also needs the unmodified module checked.
+            selected_modules.update(liquid.source_imports(source))
+            selected_modules.update(re.findall(r"^module\s+([\w.]+)", source, re.M))
+
+        @cache
+        def proof_inputs():
+            # Share source and plugin scans across fixtures in a plan. A real
+            # compile must revalidate the inputs before recording a result.
+            try:
+                solver = subprocess.run(["z3", "-version"], text=True, capture_output=True, check=True)
+                config = liquid.verification_configuration(plan, library, project, os.environ, solver.stdout.strip())
+            except (OSError, subprocess.CalledProcessError):
+                return None, {}
+            return config, planning_modules if planning_modules is not None else liquid.source_modules()
+
         def check_group(source, guards):
-            nonlocal checked, compiler_calls
-            source = re.sub(r'#include "[^"]*LiquidPlugin.h"',
-                            f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"',
-                            source)
             selected = [(description, guard) for description, guard in guards.items()
                         if not pattern or re.search(pattern, description)]
-            batches = guard_batches(source, selected, batch_size)
-            baseline_required = any(batched for batched, _ in batches)
-            compiler_calls += len(batches) + baseline_required
-            if dry_run:
-                if selected:
-                    module = re.search(r"^module\s+([\w.]+)", source, re.M)
-                    print(f"Would check {module[1] if module else 'fixture'}: {len(selected)} cases, "
-                          f"{len(batches) + baseline_required} compiler calls "
-                          f"({int(baseline_required)} separate positive baseline)")
-                    checked += len(selected)
+            if not selected:
                 return
-            # Production mutations and cases with extra declarations stay
-            # isolated. Every batched group first checks the unmodified fixture.
-            if baseline_required:
-                target.write_text(source)
-                start = time.monotonic()
-                baseline = subprocess.run(command + [str(target)], cwd=HASKELL,
-                                          text=True, capture_output=True)
-                output = baseline.stdout + baseline.stderr
-                if baseline.returncode != 0 or "LIQUID: SAFE" not in output:
-                    raise SystemExit(f"Public proof-guard baseline failed:\n{output}")
-                print(f"Passed public proof-guard baseline in {time.monotonic() - start:.1f}s", flush=True)
-            for batched, cases in batches:
-                start = time.monotonic()
-                if batched:
-                    text, spans = guard_batch(source, cases)
-                    target.write_text(text)
-                    result = subprocess.run(command + [str(target)], cwd=HASKELL,
-                                            text=True, capture_output=True)
-                    output = result.stdout + result.stderr
-                    if not batch_rejected(result.returncode, output, target, spans):
-                        names = ", ".join(description for description, _ in cases)
-                        raise SystemExit(f"Proof batch did not reject every case: {names}\n{output}")
-                    for description, _ in cases:
-                        print(f"Rejected false law: {description}", flush=True)
-                        checked += 1
-                    print(f"Batch completed in {time.monotonic() - start:.1f}s", flush=True)
-                    continue
-                description, guard = cases[0]
-                target.write_text(source + "\n" + guard)
-                result = subprocess.run(command + [str(target)], cwd=HASKELL,
-                                        text=True, capture_output=True)
-                output = result.stdout + result.stderr
-                guard_start_line = source.count("\n") + 2
-                guard_end_line = guard_start_line + guard.count("\n")
-                if not batch_rejected(result.returncode, output, target,
-                                      [(description, guard_start_line, guard_end_line)]):
-                    raise SystemExit(f"Proof guard did not produce the required rejection: {description}\n{output}")
-                print(f"Rejected false law: {description} ({time.monotonic() - start:.1f}s)", flush=True)
-                checked += 1
+            source = re.sub(r'#include "[^"]*LiquidPlugin.h"',
+                            f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"', source)
+            checks = list(guard_checks(source, guard_batches(source, selected, batch_size)))
+            module = re.search(r"^module\s+([\w.]+)", source, re.M)
+            name = module[1] if module else "fixture"
+            run_checks(name, source, checks, len(selected))
 
+        def run_checks(name, source, checks, case_count):
+            nonlocal checked, compiler_calls, reused
+            baseline = not checks[0].spans
+            cacheable = baseline or bool(checks[0].diagnostics)
+
+            def current_context():
+                if pattern and interface_dir is not None and cacheable and not (fresh and dry_run):
+                    return guard_context(source, interface_dir, command, *proof_inputs())
+                return None
+
+            context = current_context()
+            pending = []
+            for check in checks:
+                stamp = check.stamp(interface_dir, context)
+                if stamp and not fresh and liquid.read_stamp(stamp).get("fingerprint") == stamp.stem:
+                    continue
+                pending.append((check, stamp))
+            hits = len(checks) - len(pending)
+            reused += hits
+            compiler_calls += len(pending)
+            checked += case_count
+            if dry_run:
+                include_source(source)
+                cases = "1 case" if case_count == 1 else f"{case_count} cases"
+                print(f"Would check {name}: {cases}, {compiler_count(len(pending))} "
+                      f"({int(baseline)} separate positive baseline, {hits} reused)")
+                return
+            if hits:
+                print(f"Reused {hits} of {len(checks)} checks for {name}", flush=True)
+            for check, stamp in pending:
+                if stamp:
+                    stamp.unlink(missing_ok=True)
+                compile_guard(check, target, command)
+                proof_inputs.cache_clear()
+                if stamp and current_context() == context:
+                    stamp.parent.mkdir(parents=True, exist_ok=True)
+                    liquid.write_stamp(stamp, fingerprint=stamp.stem)
+
+        check_group(ORDINAL_PUBLIC_SOURCE, ORDINAL_PUBLIC_GUARDS)
+        check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
+        check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
+        check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
+        check_group(INVERSE_ASSOCIATIVITY_SOURCE, INVERSE_ASSOCIATIVITY_GUARDS)
         check_group(INSERTION_RANGE_PUBLIC_SOURCE, INSERTION_RANGE_PUBLIC_GUARDS)
         check_group(COALITION_INSERTION_PUBLIC_SOURCE, COALITION_INSERTION_PUBLIC_GUARDS)
         check_group(DOMINC_COALITION_PUBLIC_SOURCE, DOMINC_COALITION_PUBLIC_GUARDS)
@@ -24458,27 +28478,20 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
                                     (ENDPOINTS_SOURCE, ENDPOINTS_GUARDS),
                                     (MERGE_ASSEMBLY_SOURCE, MERGE_ASSEMBLY_GUARDS),
                                     (MERGE_TRANSPORT_SOURCE, MERGE_TRANSPORT_GUARDS),
-                                    (MERGE_ACTION_SOURCE, MERGE_ACTION_GUARDS),
-                                    (SEQUENCE_MEMBER_SOURCE, SEQUENCE_MEMBER_GUARDS),
                                     (SEQUENCE_PAGE_SOURCE, SEQUENCE_PAGE_GUARDS),
                                     (SEQUENCE_ASSEMBLY_SOURCE, SEQUENCE_ASSEMBLY_GUARDS),
                                     (PAGE_TRACE_SOURCE, PAGE_TRACE_GUARDS),
-                                    (MERGE_PAGE_SOURCE, MERGE_PAGE_GUARDS),
                                     (STABLE_SOURCE, STABLE_GUARDS),
-                                    (DOMINC_DATA_SOURCE, DOMINC_DATA_GUARDS),
                                     (DOMINC_PRESENTATION_SOURCE, DOMINC_PRESENTATION_GUARDS),
                                     (COALITION_ELEMENT_SOURCE, COALITION_ELEMENT_GUARDS),
                                     (TRANSVERSAL_SOURCE, TRANSVERSAL_GUARDS),
-                                    (COVERED_API_SOURCE, COVERED_API_GUARDS),
                                     (COVERAGE_REPRESENTATION_SOURCE, COVERAGE_REPRESENTATION_GUARDS),
-                                    (COVERAGE_PUBLIC_SOURCE, COVERAGE_PUBLIC_GUARDS),
                                     (ATLAS_MAP_SOURCE, ATLAS_MAP_GUARDS),
                                     (ATLAS_MAP_API_SOURCE, ATLAS_MAP_API_GUARDS),
                                     (CHARTER_SOURCE, CHARTER_GUARDS),
                                     (CHARTER_PRESENTATION_SOURCE, CHARTER_PRESENTATION_GUARDS),
                                     (RANK_IMAGE_SOURCE, RANK_IMAGE_GUARDS),
                                     (MERGE_SOURCE, MERGE_GUARDS),
-                                    (SEQUENCE_SOURCE, SEQUENCE_GUARDS),
                                     (EXTENT_SOURCE, EXTENT_GUARDS),
                                     (FOLIO_SOURCE, FOLIO_GUARDS),
                                     (FOLIO_API_SOURCE, FOLIO_API_GUARDS),
@@ -24494,21 +28507,20 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
                                     (ATLAS_CONSTRUCTION_SOURCE, ATLAS_CONSTRUCTION_GUARDS),
                                     (ATLAS_DATA_SOURCE, ATLAS_DATA_GUARDS),
                                     (MEMBERSHIP_DOMINION_SOURCE, MEMBERSHIP_DOMINION_GUARDS),
-                                    (MERGE_RESOLUTION_SOURCE, MERGE_RESOLUTION_GUARDS),
-                                    (MERGE_CELL_SOURCE, MERGE_CELL_GUARDS),
-                                    (SEQUENCE_RESOLUTION_SOURCE, SEQUENCE_RESOLUTION_GUARDS)]:
+                                    (MERGE_CELL_SOURCE, MERGE_CELL_GUARDS)]:
             check_group(source_path.read_text(), guards)
 
-        check_group(COALITION_OWNED_FACTORY_PUBLIC_SOURCE, COALITION_OWNED_FACTORY_PUBLIC_GUARDS)
-        check_group(COALITION_PUBLIC_SOURCE, COALITION_CANONICAL_GUARDS)
+        check_group(DOMINION_TAGS_PUBLIC_SOURCE, DOMINION_TAGS_PUBLIC_GUARDS)
+        check_group(COALITION_ELEMENT_PUBLIC_SOURCE, COALITION_ELEMENT_PUBLIC_GUARDS)
+        check_group(COALITION_PUBLIC_SOURCE, COALITION_PUBLIC_GUARDS)
         check_group(COALITION_ACTION_PUBLIC_SOURCE, COALITION_ACTION_PUBLIC_GUARDS)
         check_group(COALITION_COMPLETE_IMAGE_PUBLIC_SOURCE, COALITION_COMPLETE_IMAGE_PUBLIC_GUARDS)
         check_group(INDEXED_MATERIALIZATION_PUBLIC_SOURCE, INDEXED_MATERIALIZATION_PUBLIC_GUARDS)
         check_group(MATERIALIZED_APPLICATION_PUBLIC_SOURCE, MATERIALIZED_APPLICATION_PUBLIC_GUARDS)
-        check_group(COALITION_IMAGE_OWNERS_PUBLIC_SOURCE, COALITION_IMAGE_OWNERS_PUBLIC_GUARDS)
         check_group(MAPPED_COALITION_IMAGE_PUBLIC_SOURCE, MAPPED_COALITION_IMAGE_PUBLIC_GUARDS)
         check_group(DOMANIAL_COMPONENT_OBSERVATION_PUBLIC_SOURCE, DOMANIAL_COMPONENT_OBSERVATION_PUBLIC_GUARDS)
         check_group(DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_SOURCE, DOMANIAL_INDEXED_CONSTRUCTION_PUBLIC_GUARDS)
+        check_group(DOMANIAL_HOM_PUBLIC_SOURCE, DOMANIAL_HOM_PUBLIC_GUARDS)
         check_group(DOMANIAL_RAW_INVERSE_PUBLIC_SOURCE, DOMANIAL_RAW_INVERSE_PUBLIC_GUARDS)
         check_group(DOMANIAL_COALITION_FORWARD_PUBLIC_SOURCE, DOMANIAL_COALITION_FORWARD_PUBLIC_GUARDS)
         check_group(COALITION_TRANSPORT_PUBLIC_SOURCE, COALITION_TRANSPORT_PUBLIC_GUARDS)
@@ -24519,13 +28531,11 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(TRANSVERSAL_OWNERS_PUBLIC_SOURCE, TRANSVERSAL_OWNERS_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_COMPOSITION_PUBLIC_SOURCE, TRANSVERSAL_COMPOSITION_PUBLIC_GUARDS)
         check_group(STABLE_NATIVE_COMPOSITION_PUBLIC_SOURCE, STABLE_NATIVE_COMPOSITION_PUBLIC_GUARDS)
-        check_group(STABLE_NATIVE_ACTION_PUBLIC_SOURCE, STABLE_NATIVE_ACTION_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_ACTION_PUBLIC_SOURCE, TRANSVERSAL_ACTION_PUBLIC_GUARDS)
         check_group(INSERTION_COMPOSITION_PUBLIC_SOURCE, INSERTION_COMPOSITION_PUBLIC_GUARDS)
         check_group(COALITION_OWNER_TRANSFER_SOURCE, COALITION_OWNER_TRANSFER_GUARDS)
         check_group(STABLE_PREIMAGE_PUBLIC_SOURCE, STABLE_PREIMAGE_PUBLIC_GUARDS)
         check_group(STABLE_OWNERS_PUBLIC_SOURCE, STABLE_OWNERS_PUBLIC_GUARDS)
-        check_group(STABLE_RAW_CONSTRUCTION_PUBLIC_SOURCE, STABLE_RAW_CONSTRUCTION_PUBLIC_GUARDS)
         check_group(STABLE_ORIGIN_PUBLIC_SOURCE, STABLE_ORIGIN_PUBLIC_GUARDS)
         check_group(OBJECT_IMAGE_INDEX_PUBLIC_SOURCE, OBJECT_IMAGE_INDEX_PUBLIC_GUARDS)
         check_group(CONSTANT_ORIGIN_PUBLIC_SOURCE, CONSTANT_ORIGIN_PUBLIC_GUARDS)
@@ -24572,6 +28582,21 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_GUARDS)
+        check_group(CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, CONFEDERATION_PRESENTATION_GUARDS)
+        check_group(CONFEDERATION_ARROW_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS | CONFEDERATION_HOM_GUARDS)
+        check_group(MERGE_ACTION_PUBLIC_SOURCE, MERGE_ACTION_GUARDS)
+        check_group(MERGE_PAGE_PUBLIC_SOURCE, MERGE_PAGE_GUARDS)
+        check_group(MERGE_RESOLUTION_PUBLIC_SOURCE, MERGE_RESOLUTION_GUARDS)
+        check_group(SEQUENCE_DATA_PUBLIC_SOURCE, SEQUENCE_GUARDS)
+        check_group(SEQUENCE_RESOLUTION_PUBLIC_SOURCE, SEQUENCE_RESOLUTION_GUARDS)
+        check_group(SEQUENCE_ACTION_PUBLIC_SOURCE, SEQUENCE_ACTION_GUARDS)
+        check_group(SEQUENCE_INCLUSION_PUBLIC_SOURCE, SEQUENCE_INCLUSION_GUARDS)
+        check_group(SEQUENCE_MORPHISM_PUBLIC_SOURCE, SEQUENCE_MORPHISM_GUARDS)
+        check_group(SEQUENCE_MEMBER_ACTION_PUBLIC_SOURCE, SEQUENCE_MEMBER_ACTION_GUARDS)
+        check_group(SEQUENCE_ORDER_PUBLIC_SOURCE, SEQUENCE_ORDER_GUARDS)
+        check_group(SEQUENCE_ORDERED_PUBLIC_SOURCE, SEQUENCE_ORDERED_GUARDS)
+        check_group(MERGE_COMPONENT_PUBLIC_SOURCE, MERGE_COMPONENT_PUBLIC_GUARDS)
+        check_group(MERGE_INCLUSION_PUBLIC_SOURCE, MERGE_INCLUSION_GUARDS)
         check_group(CHARTER_IMAGE_COVERAGE_PUBLIC_SOURCE, CHARTER_IMAGE_COVERAGE_PUBLIC_GUARDS)
         check_group(CHARTER_ORDERED_COVERAGE_PUBLIC_SOURCE, CHARTER_ORDERED_COVERAGE_PUBLIC_GUARDS)
         check_group(CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, CHARTER_OBJECT_PREIMAGE_PUBLIC_GUARDS)
@@ -24583,7 +28608,6 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(CHARTER_HOM_PUBLIC_SOURCE, CHARTER_HOM_PUBLIC_GUARDS)
         check_group(INDEXED_PRIMITIVE_HOM_PUBLIC_SOURCE, INDEXED_PRIMITIVE_HOM_PUBLIC_GUARDS)
         check_group(ALLOCATED_CHARTED_INSERTION_PUBLIC_SOURCE, ALLOCATED_CHARTED_INSERTION_PUBLIC_GUARDS)
-        check_group(COVERED_PAYLOAD_PUBLIC_SOURCE, COVERED_PAYLOAD_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_IMAGE_INDEX_PUBLIC_SOURCE, TRANSVERSAL_IMAGE_INDEX_PUBLIC_GUARDS)
         check_group(NATIVE_DATA_IMAGE_EXACT_PUBLIC_SOURCE, NATIVE_DATA_IMAGE_EXACT_PUBLIC_GUARDS)
         check_group(ORDERED_PRIMITIVE_DATA_IMAGE_PUBLIC_SOURCE, ORDERED_PRIMITIVE_DATA_IMAGE_PUBLIC_GUARDS)
@@ -24597,8 +28621,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(CHARTER_UNIT_ORDERED_PUBLIC_SOURCE, CHARTER_UNIT_ORDERED_PUBLIC_GUARDS)
         check_group(ACCEPTED_INSERTION_PUBLIC_SOURCE, ACCEPTED_INSERTION_PUBLIC_GUARDS)
         check_group(IDENTITY_PAYLOAD_PUBLIC_SOURCE, IDENTITY_PAYLOAD_PUBLIC_GUARDS)
-        check_group(COMPOSITE_PAYLOAD_PUBLIC_SOURCE, COMPOSITE_PAYLOAD_PUBLIC_GUARDS)
-        check_group(NORMALIZED_PAYLOAD_PUBLIC_SOURCE, NORMALIZED_PAYLOAD_PUBLIC_GUARDS)
+        check_group(IMAGE_EVALUATION_PUBLIC_SOURCE, IMAGE_EVALUATION_PUBLIC_GUARDS)
         check_group(ACTION_IMAGE_PUBLIC_SOURCE, ACTION_IMAGE_PUBLIC_GUARDS)
         check_group(TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_SOURCE, TRANSVERSAL_IMAGE_VALIDITY_PUBLIC_GUARDS)
         check_group(MATERIALIZED_IMAGE_PUBLIC_SOURCE, MATERIALIZED_IMAGE_PUBLIC_GUARDS)
@@ -24667,6 +28690,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(RANKED_COALITION_PUBLIC_SOURCE, RANKED_COALITION_PUBLIC_GUARDS)
         check_group(RANKED_COMPONENT_PUBLIC_SOURCE, RANKED_COMPONENT_PUBLIC_GUARDS)
         check_group(DOMINC_COMPONENT_PUBLIC_SOURCE, DOMINC_COMPONENT_PUBLIC_GUARDS)
+        check_group(DOMINC_DATA_PUBLIC_SOURCE, DOMINC_DATA_PUBLIC_GUARDS)
         check_group(DOMINC_TRANSPORT_PUBLIC_SOURCE, DOMINC_TRANSPORT_PUBLIC_GUARDS)
         check_group(DOMINC_ACTION_PUBLIC_SOURCE, DOMINC_ACTION_PUBLIC_GUARDS)
         check_group(DOMINC_OBJECT_PREIMAGE_PUBLIC_SOURCE, DOMINC_OBJECT_PREIMAGE_PUBLIC_GUARDS)
@@ -24686,7 +28710,6 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(COMPOSITION_LAWS_PUBLIC_SOURCE, COMPOSITION_LAWS_PUBLIC_GUARDS)
         check_group(COMPLETE_IMAGE_PUBLIC_SOURCE, COMPLETE_IMAGE_PUBLIC_GUARDS)
         check_group(NORMALIZED_DATA_PUBLIC_SOURCE, NORMALIZED_DATA_PUBLIC_GUARDS)
-        check_group(COVERED_OWNER_PUBLIC_SOURCE, COVERED_OWNER_PUBLIC_GUARDS)
         check_group(TRANSPOSAL_DATA_PUBLIC_SOURCE, TRANSPOSAL_DATA_PUBLIC_GUARDS)
         check_group(ORDERED_DATA_PUBLIC_SOURCE, ORDERED_DATA_PUBLIC_GUARDS)
         check_group(IDENTITY_OBJECT_PUBLIC_SOURCE, IDENTITY_OBJECT_PUBLIC_GUARDS)
@@ -24704,11 +28727,7 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(ORDERED_TRANSPOSAL_PUBLIC_SOURCE, ORDERED_TRANSPOSAL_PUBLIC_GUARDS)
         check_group(ORDERED_COMPOSITION_PUBLIC_SOURCE, ORDERED_COMPOSITION_PUBLIC_GUARDS)
         check_group(STABLE_NORMALIZATION_PUBLIC_SOURCE, STABLE_NORMALIZATION_PUBLIC_GUARDS)
-        check_group(STABLE_CODE_NORMALIZATION_PUBLIC_SOURCE, STABLE_CODE_NORMALIZATION_PUBLIC_GUARDS)
-        check_group(STABLE_SCOPED_PUBLIC_SOURCE, STABLE_SCOPED_PUBLIC_GUARDS)
         check_group(COALIZING_PUBLIC_SOURCE, COALIZING_PUBLIC_GUARDS)
-        check_group(COALIZING_OBSERVATION_SOURCE, COALIZING_OBSERVATION_GUARDS)
-        check_group(COALIZING_LAWS_PUBLIC_SOURCE, COALIZING_LAWS_PUBLIC_GUARDS)
         check_group(MATERIALIZATION_PUBLIC_SOURCE, MATERIALIZATION_PUBLIC_GUARDS)
         check_group(IDENTITY_MORPHISM_PUBLIC_SOURCE, IDENTITY_MORPHISM_PUBLIC_GUARDS)
         check_group(PRIMITIVE_MORPHISM_SOURCE.read_text(), IDENTITY_MORPHISM_STORAGE_GUARDS)
@@ -24716,7 +28735,14 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         check_group(CHAINED_CANONICAL_PUBLIC_SOURCE, CHAINED_CANONICAL_PUBLIC_GUARDS)
 
         typing_guards = [
-            (COALITION_OWNED_FACTORY_PUBLIC_SOURCE, "owned coalition factory cannot accept a raw occurrence",
+            (CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, "confederation tree cannot give the empty presentation a tag",
+             "proofGuard :: Dominion () -> ()\n"
+             "proofGuard codes = atlasConfederation codes EmptyAtlasMergePresentation (\\_ -> ())\n",
+             ("Couldn't match type", "Void")),
+            (CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, "confederation tree cannot give one atom two tags",
+             "proofGuard :: AtlasWitness object -> AtlasMergePresentation Bool\nproofGuard = atlasMergeAtom\n",
+             ("Couldn't match type", "Bool")),
+            (COALITION_PUBLIC_SOURCE, "owned coalition factory cannot accept a raw occurrence",
              "proofGuard :: Atlas a s d o f -> PageElement s object -> d object\n"
              "  -> CoverageWitness a s d -> CoalitionData a s d\nproofGuard = coalitionElement\n",
              ("Couldn't match type", "OwnedPageElement")),
@@ -24875,28 +28901,20 @@ def run(pattern=None, interface_dir=None, batch_size=8, dry_run=False, build_dir
         for source_path, description, guard, diagnostics in typing_guards:
             if pattern and not re.search(pattern, description):
                 continue
-            compiler_calls += 1
-            if dry_run:
-                print(f"Would check isolated type guard: {description}")
-                checked += 1
-                continue
-            source = re.sub(r'#include "[^"]*LiquidPlugin.h"',
-                            f'#include "{HASKELL / "src/DatraCore/LiquidPlugin.h"}"',
-                            source_path.read_text() if isinstance(source_path, Path) else source_path)
-            if "coerce" in guard:
-                source = re.sub(r"^import ", "import Data.Coerce (coerce)\nimport ", source, count=1, flags=re.M)
-            target.write_text(source + "\n" + guard)
-            result = subprocess.run(command + [str(target)], cwd=HASKELL, text=True, capture_output=True)
-            output = result.stdout + result.stderr
-            error_lines = re.findall(re.escape(str(target)) + r":(\d+):\d+: error:", output)
-            if (result.returncode == 0 or not all(message in output for message in diagnostics)
-                    or not any(int(line) > source.count("\n") for line in error_lines)):
-                raise SystemExit(f"Type guard did not produce the required rejection: {description}\n{output}")
-            print(f"Rejected invalid type use: {description}")
-            checked += 1
+            source = type_guard_source(
+                source_path.read_text() if isinstance(source_path, Path) else source_path, guard)
+            first = source.count("\n") + 2
+            check = GuardCheck(source + "\n" + guard, [(description, first, first + guard.count("\n"))],
+                               False, diagnostics)
+            run_checks("isolated type guard: " + description, check.source, [check], 1)
     if checked == 0:
         raise SystemExit(f"No proof guards matched filter: {pattern!r}")
-    print(f"{'Planned' if dry_run else 'Checked'} {checked} proof guards in {compiler_calls} compiler calls")
+    if planning_modules is not None:
+        roots = guard_roots(planning_modules, selected_modules)
+        if roots:
+            print(f"Local proof plan: make -C datra-haskell verify-liquid-plan MODULES='{' '.join(roots)}'")
+    print(f"{'Planned' if dry_run else 'Checked'} {checked} proof guards in {compiler_count(compiler_calls)}"
+          + (f" ({reused} reused)" if reused else ""))
 
 
 if __name__ == "__main__":
@@ -24904,9 +28922,11 @@ if __name__ == "__main__":
     parser.add_argument("--filter", help="Run only guard descriptions matching this regular expression")
     parser.add_argument("--interface-dir", type=Path,
                         help="Prefer interfaces from a focused LiquidHaskell check")
-    parser.add_argument("--batch-size", type=int, default=8,
-                        help="Batch independent public guards, requiring a mismatch for every case (default: 8; 1 isolates all cases)")
+    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE,
+                        help="Batch independent public guards, requiring a mismatch for every case (default: %(default)s; 1 isolates all cases)")
     parser.add_argument("--dry-run", action="store_true", help="Report selected cases and compiler calls without running checks")
+    parser.add_argument("--fresh", action="store_true", help="Recheck even previously successful focused guard batches")
     parser.add_argument("--build-dir", help="Use the Cabal plan and packages from an isolated toolchain build")
     arguments = parser.parse_args()
-    run(arguments.filter, arguments.interface_dir, arguments.batch_size, arguments.dry_run, arguments.build_dir)
+    run(arguments.filter, arguments.interface_dir, arguments.batch_size, arguments.dry_run, arguments.build_dir,
+        arguments.fresh)

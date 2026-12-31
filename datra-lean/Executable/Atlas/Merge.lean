@@ -291,7 +291,6 @@ theorem rootEncode_rank {X Y : Atlas} (cell : PageElementCell) (value : rootDoma
 
 /-- Membership of a tagged rank is precisely membership in the root map's
 image. This uses the checked rank test, not mere success of a partial inverse. -/
--- ALIGN: MERGE-CELL-MEMBERSHIP.
 theorem contains_iff_root_image {X Y : Atlas} (source : SourceCell X Y) {cell : PageElementCell}
     (datum : Datum cell) :
     contains source datum = true ↔ ∃ value : sourceDomain source, rootEncode cell (rootMap source value) = datum := by
@@ -411,23 +410,69 @@ theorem dataMap_comp {X Y : Atlas} {source middle target : SourceCell X Y}
     · by_cases hm : contains middle datum.val = true <;>
         simp [dataMap, acceptedInsertion, DomanialInsertion.comp, hs, hm]
 
+-- ALIGN: MERGE-INCLUSION-TAG.
+def rankTag {cell : PageElementCell} : Side → Nat → Datum cell
+  | .left => .left
+  | .right => .right
+
+-- ALIGN: MERGE-INCLUSION-LOOKUP.
+def rankLookup {cell : PageElementCell} : Side → Datum cell → Option Nat
+  | .left, .left n | .right, .right n => some n
+  | _, _ => none
+
+-- ALIGN: MERGE-INCLUSION-RANK-LEFT-INVERSE.
+theorem rankLookup_tag (side : Side) (cell : PageElementCell) (n : Nat) :
+    rankLookup side (rankTag (cell := cell) side n) = some n := by
+  cases side <;> rfl
+
+-- ALIGN: MERGE-INCLUSION-RANK-INSERTION.
+def rankInsertion (side : Side) (cell : PageElementCell) :
+    DomanialInsertion Nat (Datum cell) where
+  map := rankTag side
+  preimage := rankLookup side
+  leftInverse := rankLookup_tag side cell
+
+/-- The complete input to the inverse is a tagged rank, with no membership
+assumption. The chosen cell decoder runs only on the matching branch. -/
+def rawComponent (side : Side) (X : Atlas) (source : X.Element) (cell : PageElementCell) :
+    DomanialInsertion (X.cellData source.val.cell) (Datum cell) :=
+  (X.cellOriginRankInsertion source).comp (rankInsertion side cell)
+
+-- ALIGN: MERGE-INCLUSION-RAW-COMPONENT.
+theorem rawComponent_operations (side : Side) (X : Atlas) (source : X.Element)
+    (cell : PageElementCell) :
+    (rawComponent side X source cell).map = (fun a => rankTag side (X.originImageRank source a)) ∧
+      (rawComponent side X source cell).preimage = (fun datum =>
+        (rankLookup side datum).bind (X.cellOriginRankInsertion source).preimage) :=
+  ⟨rfl, rfl⟩
+
+-- ALIGN: MERGE-LEFT-COMPONENT-IMAGE.
+theorem leftComponent_image (X Y : Atlas) (source : X.Element) (cell : PageElementCell)
+    (a : X.cellData source.val.cell) :
+    let image := (rawComponent .left X source cell).map a
+    contains (SourceCell.left (Y := Y) source) image = true ∧ image = .left (X.originImageRank source a) :=
+  ⟨(X.cellContainsRank_iff _ _).mpr ⟨a, rfl⟩, rfl⟩
+
+-- ALIGN: MERGE-RIGHT-COMPONENT-IMAGE.
+theorem rightComponent_image (X Y : Atlas) (source : Y.Element) (cell : PageElementCell)
+    (a : Y.cellData source.val.cell) :
+    let image := (rawComponent .right Y source cell).map a
+    contains (SourceCell.right (X := X) source) image = true ∧ image = .right (Y.originImageRank source a) :=
+  ⟨(Y.cellContainsRank_iff _ _).mpr ⟨a, rfl⟩, rfl⟩
+
 -- ALIGN: MERGE-LEFT-COMPONENT.
 def leftComponent (X Y : Atlas) (source : X.Element) (cell : PageElementCell) :
     DomanialInsertion (X.cellData source.val.cell) (CertifiedDatum (SourceCell.left (Y := Y) source) cell) where
-  map value := ⟨.left (X.originImageRank source value), (X.cellContainsRank_iff _ _).mpr ⟨value, rfl⟩⟩
-  preimage datum := match datum.val with
-    | .left n => (X.cellOriginRankInsertion source).preimage n
-    | .right _ => none
-  leftInverse value := (X.cellOriginRankInsertion source).leftInverse value
+  map value := ⟨(rawComponent .left X source cell).map value, (leftComponent_image X Y source cell value).1⟩
+  preimage datum := (rawComponent .left X source cell).preimage datum.val
+  leftInverse := (rawComponent .left X source cell).leftInverse
 
 -- ALIGN: MERGE-RIGHT-COMPONENT.
 def rightComponent (X Y : Atlas) (source : Y.Element) (cell : PageElementCell) :
     DomanialInsertion (Y.cellData source.val.cell) (CertifiedDatum (SourceCell.right (X := X) source) cell) where
-  map value := ⟨.right (Y.originImageRank source value), (Y.cellContainsRank_iff _ _).mpr ⟨value, rfl⟩⟩
-  preimage datum := match datum.val with
-    | .left _ => none
-    | .right n => (Y.cellOriginRankInsertion source).preimage n
-  leftInverse value := (Y.cellOriginRankInsertion source).leftInverse value
+  map value := ⟨(rawComponent .right Y source cell).map value, (rightComponent_image X Y source cell value).1⟩
+  preimage datum := (rawComponent .right Y source cell).preimage datum.val
+  leftInverse := (rawComponent .right Y source cell).leftInverse
 
 -- ALIGN: MERGE-LEFT-NATURALITY.
 theorem leftComponent_naturality (X Y : Atlas) {source target : X.Element} (arrow : source ⟶ target)

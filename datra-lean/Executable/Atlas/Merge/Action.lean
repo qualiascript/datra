@@ -1,4 +1,5 @@
 import Executable.Atlas.Merge.Transport
+import Executable.Atlas.Presentation
 
 namespace Datra.Executable.AtlasMerge
 
@@ -39,6 +40,13 @@ theorem rawDataMap_preimage {Scope : Type u} {owner : Scope} (X Y : Atlas)
 def rawDominion {Scope : Type u} {owner : Scope} (X Y : Atlas) (occurrence : PageElement owner) :
     Dominion (AcceptedDatum (resolvedContains X Y occurrence : Datum occurrence.cell → Bool)) :=
   lookupDominion (resolvedContains X Y occurrence)
+
+-- ALIGN: MERGE-RAW-DOMINION-FUNCTIONS.
+theorem rawDominion_functions {Scope : Type u} {owner : Scope} (X Y : Atlas) (occurrence : PageElement owner) :
+    (∀ datum, (rawDominion X Y occurrence).rank datum = datumRank datum.val) ∧
+    (∀ n, ((rawDominion X Y occurrence).unrank n).map Subtype.val =
+      lookupDatum (resolvedContains X Y occurrence : Datum occurrence.cell → Bool) n) :=
+  ⟨fun _ => rfl, lookupDominion_unrank _⟩
 
 -- ALIGN: MERGE-RAW-ACTION.
 def rawAction (X Y : Atlas) : AtlasMembershipAction (folio X Y).data Datum :=
@@ -115,10 +123,21 @@ theorem rawAction_laws (X Y : Atlas) : (rawAction X Y).Laws where
     rawAction_disjoint X Y samePage.symm (Ne.symm different) genuine atOrigin
       firstArrow secondArrow firstDatum secondDatum
 
-/-- The runtime merge's checked membership action and four laws assemble into
-an Atlas through the shared normalization interpretation. -/
+-- ALIGN: MERGE-RAW-PRESENTATION.
+def rawPresentation (X Y : Atlas) : AtlasPresentation :=
+  AtlasPresentation.ofAction (pagination X Y) (rawAction X Y) (rawAction_laws X Y)
+
+/-- A fresh scope retains both the exact merged folio and the action
+including its predicate, cell Dominions and both directions of each map. -/
+-- ALIGN: MERGE-ALLOCATED-ACTION.
+theorem allocatedAction (X Y : Atlas) (owner : Type) :
+    let merged := (rawPresentation X Y).allocateStored (Owner := owner)
+    merged.atlasDescription.pagination = pagination X Y ∧
+      merged.atlasDescription.action = rawAction X Y := ⟨rfl, rfl⟩
+
+/-- Interpret the same stored presentation on accepted data. -/
 -- ALIGN: MERGE-RAW-ATLAS-CONSTRUCTION.
 def rawAtlas (X Y : Atlas) : Atlas :=
-  AtlasMembershipAction.toCanonicalAtlas (pagination X Y) (rawAction X Y) (rawAction_laws X Y)
+  (rawPresentation X Y).allocate
 
 end Datra.Executable.AtlasMerge
