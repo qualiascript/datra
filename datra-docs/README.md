@@ -73,7 +73,10 @@ The table lists the definitions and proofs relevant to each part of the paper.
 | 42–43 | Finite lower sets, ordered presentations, assignment classification and base change | [PosetArgs](../datra-lean/DatraTopology/PosetArgs.lean) |
 | 44 | Symmetry zones, antichains, intermediate shapes and the product of choices | [SymmetryZones](../datra-lean/DatraTopology/SymmetryZones.lean) |
 | 45–46 | Common topology, observable comparisons and the adjacent exchange criterion | [PosetArgs](../datra-lean/DatraTopology/PosetArgs.lean) · [SymmetryZones](../datra-lean/DatraTopology/SymmetryZones.lean) |
-| 47 | Recovery of every sequential telescope on the natural number chain | [ChainArgs](../datra-lean/DatraTopology/ChainArgs.lean) |
+| 47–48 | Maximal symmetry zone, unique placement, indexed override and operation counts | [ZoneFilling](../datra-lean/DatraTopology/ZoneFilling.lean) |
+| 49 | Exact linearity criteria, including rejection, and minimum size of generating lists | [FillingCost](../datra-lean/DatraTopology/FillingCost.lean) |
+| 50 | Pairwise query lower bound and the complete two-block comparison | [FillingLowerBound](../datra-lean/DatraTopology/FillingLowerBound.lean) · [FillingCost](../datra-lean/DatraTopology/FillingCost.lean) |
+| 51 | Recovery of every sequential telescope on the natural number chain | [ChainArgs](../datra-lean/DatraTopology/ChainArgs.lean) |
 
 The common step in §§28 and 30 is `testObjects_W_iff`. A map into a sheaf
 exhibits sheafification exactly when it is bijective on the tests.
@@ -118,3 +121,20 @@ topology across all atlases. `sameImage_iff` and `swap_iff` determine which
 comparisons remain visible. The example in §46 illustrates these tests.
 Finally, `initial_bijective` and `chainIso` recover Part VII by storing a
 coherent prefix at each position of the chain.
+
+For §§47–50, `Routing.run` returns a cost and an optional output. Its
+index gives at most one compatible slot per source atom. `probe_frontier_iff`
+reduces the available position test to checks on generating edges.
+`accepts_iff` and `filling_iff` prove uniqueness and the exact override for
+an enumeration of all source atoms without repetitions. `examples` checks
+gaps, collisions, missing targets, both edge directions and empty input.
+
+`run_tight` counts work in the stated random access model. `linear_iff`
+uses actual probes, including on rejection. `fits_target` supplies the size
+bound for `accepted_linear_iff`. Charge preprocessing and any excess access,
+payload or compatibility costs to `Case.extra`. `generator_budget_iff`
+minimizes explicit generating pairs on the same atoms. `rectangle_iff`
+explains how block structure can change the cost. `PairQueries.quadratic`
+and `no_linear_bound` concern deterministic pair queries. These theorems
+do not give a runtime bound on the interpreter's search among competing
+destinations.

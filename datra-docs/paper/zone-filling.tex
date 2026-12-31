@@ -1,0 +1,206 @@
+\newpage
+\section{Filling by symmetry zones}\label{sec:zone-fill}
+
+If a zone has \(k\) positions it may admit \(k!\) orders of supply.
+Must we try them to fill a map? Consider the following finite
+form of the problem. We are given \(m\) source atoms with
+prerequisite order \(I\), and \(n\) target slots in their prescribed
+order \(\Fin(n)\). The admissible restructurings of the source
+are exactly its linear extensions. A filling consists of such an
+order and an increasing embedding into the target, matching each
+atom to a compatible slot. Replace the entries in the image, keeping
+the other entries of the target. We require the order and embedding
+to be unique.
+
+Suppose that compatibility is given by a partial function
+\(d:I\rightharpoonup\Fin(n)\). Thus an atom may have no destination,
+and two atoms may compete for one slot. When \(d\) is total and
+injective, the only possible source order is
+\[
+                 i\prec j\quad\Longleftrightarrow\quad d(i)<d(j).
+\]
+It remains to decide whether this order respects the prerequisites.
+
+\begin{definition}
+For a lower set \(X\) put
+\[
+       H(X)=\{i\in I\mid B_i\subseteq X\}.
+\]
+The \textbf{available positions} at \(X\) are \(H(X)\setminus X\).
+\end{definition}
+
+The set \(H(X)\) is lower and contains \(X\). By
+Lemma~\ref{lem:zone}, \([X,H(X)]\) is the largest symmetry zone
+starting at \(X\). Indeed \(Y\) can end such a zone precisely
+when \(X\subseteq Y\subseteq H(X)\).
+
+\begin{lemma}[The available position test]\label{lem:available}
+For a total injection \(d\), a filling exists if and only if, for
+every \(i\), the cut \(X_i=\{j\mid d(j)<d(i)\}\) is lower and
+\(i\) is available at \(X_i\).
+\end{lemma}
+\begin{proof}
+If \(d\) is strictly monotone, every cut is lower and contains
+\(B_i\). Conversely, if \(j<i\) then availability gives
+\(j\in B_i\subseteq X_i\), so \(d(j)<d(i)\).
+\end{proof}
+
+The test uses just one member of the available zone at a time.
+It does not require a partition into zones or the construction
+of a list of all their members at every cut.
+
+\newpage
+\section{The cost of indexed filling}\label{sec:linear-cost}
+
+Give each atom \(i\) a list of predecessors, with an edge \(j\to i\)
+for each listed \(j\). Require the transitive closure of the edges
+to be the strict prerequisite order. Write \(e\) for the sum of the
+list lengths, including repetitions. We use a random access model
+with constant cost for a destination lookup, a slot access or update,
+a word comparison and a payload reference. Each source atom occurs
+once in the input enumeration.
+
+\begin{theorem}[Indexed filling]\label{thm:linear-filling}
+With these data, existence of the unique filling of
+\S\ref{sec:zone-fill} can be decided and the resulting map written
+in \(O(n+m+e+1)\) operations, on success or rejection.
+\end{theorem}
+\begin{proof}
+Initialize a table of \(n\) vacant slots. Visit the atoms in any
+enumeration. At \(i\), reject an undefined \(d(i)\) or an occupied
+slot \(d(i)\). For each listed predecessor \(j\) require \(d(j)\)
+to be defined and strictly less than \(d(i)\). Record \(i\) at
+\(d(i)\). A predecessor need not have been visited yet, since we
+read its destination from the index. Finally traverse the target,
+taking the new entry at occupied slots and the old entry elsewhere.
+
+By induction the occupied entries are precisely the destinations
+of the atoms processed so far, each pointing back to its atom.
+The inequalities on edges imply the inequalities on paths, hence
+the available position test of Lemma~\ref{lem:available}. Conversely
+a filling satisfies every check. Its embedding is forced by \(d\)
+and so is its order. The final traversal gives exactly the override.
+
+For an explicit count charge \(n+1\) for initialization, one visit
+per atom, at most five operations for reservation, and at most
+\(3r+1\) for a predecessor list of length \(r\). The latter charges
+for the list step, lookup and comparison, and one end test.
+Dispatch, enumeration and emission cost at most
+\(1+(n+1)+(4n+1)\). Thus the cost is at most
+\[
+                  \boxed{6n+7m+3e+4.}
+\]
+\end{proof}
+
+If \(s\) is the cost of presenting the atoms, index and lists,
+then \(s+m+e\leq Cn\) gives at most \((10+7C)n\) operations for
+\(n>0\). Here \(n\) counts slots after refinement. A chain needs
+only \(m-1\) edges for \(m>0\), and an antichain needs none.
+Neither the size of a zone nor the number of linear extensions
+enters the bound.
+
+\newpage
+\section{An exact linearity criterion}\label{sec:exact-linear}
+
+The edge count of \S\ref{sec:linear-cost} charges even for a
+list we never open. Let \(r\) count the entries actually inspected,
+including a possible failing probe. Let \(s\) count setup and all
+additional work beyond the unit charges, including any excess cost
+of access, comparison or copying. Write \(T\) for the total cost.
+We count the traversal of the entire source enumeration, even
+when a check fails.
+
+\begin{theorem}[Linearity of indexed filling]\label{thm:exact-linear}
+For families of instances indexed by target size \(n\), the
+algorithm of Theorem~\ref{thm:linear-filling} satisfies
+\[
+      T=O(n)\quad\Longleftrightarrow\quad s+m+r=O(n).
+\]
+On families of successful fillings the criterion reduces to
+\[
+      \boxed{\quad T=O(n)\quad\Longleftrightarrow\quad s+e=O(n).\quad}
+\]
+\end{theorem}
+\begin{proof}
+Initialization visits \(n\) slots. Every atom and every inspected
+entry costs at least one operation. Counting only visited entries
+in the upper bound gives
+\[
+       s+n+m+r\ \leq\ T\ \leq\ s+6n+7m+3r+4 .
+\]
+On success every probe passes, so \(r=e\) and all charges in the
+upper bound are incurred. The placement is injective, hence
+\(m\leq n\). Both assertions follow.
+\end{proof}
+
+\begin{corollary}[Smallest list of prerequisites]\label{cor:hasse}
+Among presentations by generating pairs on the given atoms the
+minimum \(e\) equals the number of edges in the Hasse diagram.
+\end{corollary}
+\begin{proof}
+If \(i<j\) with no position strictly between, a path from \(i\)
+to \(j\) must be a single edge. Conversely every strict comparison
+in a finite poset is a composite of these covering relations,
+by induction on the size of the interval.
+\end{proof}
+
+Thus, given the Hasse diagram, only its total size matters.
+A position may have arbitrarily many prerequisites. Computing this
+diagram from another representation is a separate charge in \(s\).
+
+\newpage
+\section{How are the prerequisites given?}\label{sec:edge-access}
+
+Suppose instead that we can ask, of two specified positions, whether
+the first is a prerequisite of the second. Even with the destinations
+given, can we still decide the existence of a filling in linear time?
+
+\begin{theorem}[Pairwise queries]\label{thm:pair-queries}
+For every \(k\), there is an input on \(2k\) atoms with distinct
+destinations on which every correct deterministic algorithm using
+only pairwise queries about prerequisites needs at least \(k^2\)
+such queries.
+\end{theorem}
+\begin{proof}
+Take positions \(a_i,b_j\) for \(i,j\in\Fin(k)\). The only possible
+strict relations are \(a_i<b_j\). Any subset of these \(k^2\)
+relations defines a partial order, since there are no paths of
+length two. Give the atoms the destinations
+\[
+                 d(a_i)=k+i,\qquad d(b_j)=j.
+\]
+Every \(b\) comes before every \(a\) in the target. Thus the unique
+candidate is a filling precisely when all \(k^2\) answers are
+negative.
+
+Run the algorithm on the empty relation. If it leaves the pair
+\((i,j)\) unqueried, insert just \(a_i<b_j\). All answers on the
+original path through the decision tree are unchanged. By induction
+the algorithm makes the same queries and returns the same answer,
+a contradiction.
+\end{proof}
+
+On the input of the proof the entire set of positions is a single
+symmetry zone. Given the empty predecessor lists we can fill it in
+one pass over the atoms and one over the target. Given only pairwise
+access, even establishing that the proposed order is admissible
+costs quadratically many queries in the worst case.
+
+Conversely a large Hasse diagram can have a short description.
+If two nonempty antichains \(L,U\) have all of \(L\) below all
+of \(U\), with no other positions, there are \(|L||U|\) covering
+relations. Given these two blocks, their entire order test is
+\[
+                 \max_{i\in L}d(i)<\min_{j\in U}d(j).
+\]
+Two scans suffice. The minimality in Corollary~\ref{cor:hasse}
+concerns explicit generating pairs.
+
+There are two independent issues in applying
+Theorem~\ref{thm:linear-filling}. The representation of the order
+must make its constraints cheap to check. Also, disjointness of
+targets can justify uniqueness of a destination without supplying
+a way to find it cheaply. The cost of constructing the index,
+deciding compatibility and refining compound entries belongs in
+\(s\). Where a value admits several destinations, written priority
+and the search of \S\ref{sec:priority} pose a different problem.

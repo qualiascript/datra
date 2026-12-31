@@ -13,6 +13,8 @@ import DatraTopology.Election
 import DatraTopology.ArgsMatching
 import DatraTopology.Telescope
 import DatraTopology.SymmetryZones
+import DatraTopology.FillingLowerBound
+import DatraTopology.FillingCost
 import DatraTopology.ChainArgs
 import DatraTopology.FolioSum
 import DatraTopology.PrimeSupport
