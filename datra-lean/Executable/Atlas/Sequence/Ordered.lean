@@ -77,18 +77,10 @@ private theorem memberRepresentative (x : PageElement (members i).pages)
     (valid : (members i).pages.traceValid x = true) :
     ∃ e : (members i).Element, e.val.page = x.page ∧ e.val.trace = x.trace ∧
       rawMemberObject positive members i x = (memberElement positive members i e).val := by
-  have folioValid := (members i).pagination.folio.valid
-  obtain ⟨selected, found, trace⟩ :=
-    ((members i).pages.traceValid_iff_index folioValid x).mp valid
-  let e : (members i).Element := ⟨selected.2.toRaw (members i).pages,
-    (members i).pages.indexInFolio_owning folioValid x.page x.position selected found⟩
-  obtain ⟨page, position⟩ := (members i).pages.indexInFolio_page_position folioValid _ _ _ found
-  have ep : e.val.page = x.page := page
-  have et : e.val.trace = x.trace := trace
-  have ex : e.val.position = x.position := selected.2.position_eq.trans position
+  obtain ⟨e, ep, et, ex⟩ := AtlasOrderedInclusion.traceRepresentative (members i) x valid
   refine ⟨e, ep, et, ?_⟩
   rw [← rawMemberObject_indexed]
-  simp only [rawMemberObject, valid, e.traceValid folioValid, if_true, ep, et, ex]
+  simp only [rawMemberObject, valid, e.traceValid (members i).pagination.folio.valid, if_true, ep, et, ex]
 
 theorem rawMemberOrder (x y : TransposalElementData (members i))
     (hx : TransposalElementData.valid (members i) x)
@@ -119,7 +111,7 @@ def memberOrderedAction : OrderedMorphismAction (members i) (rawAtlas positive m
 
 -- ALIGN: SEQUENCE-MEMBER-NATIVE-ORDERED.
 def nativeOrderedMember : OrderedTransposal (members i) (rawAtlas positive members) :=
-  ((memberOrderedAction positive members i).forIndices rfl rfl).toOrderedTransposal
+  AtlasOrderedInclusion.indexOrderedInclusion (memberOrderedAction positive members i)
 
 /-- On every genuine destination, the full optional inverse agrees with
 the member insertion. This covers misses as well as points in its image. -/

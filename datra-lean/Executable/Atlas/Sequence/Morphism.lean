@@ -1,3 +1,4 @@
+import Executable.Atlas.InclusionTrace
 import Executable.Atlas.Sequence.Inclusion
 import Executable.Atlas.Sequence.InclusionObjects
 
@@ -11,17 +12,19 @@ def memberTrace (members : Fin count → Atlas) (i : Nat) : List Ordinal → Lis
   | [] => [Ordinal.finiteOrdinal 0]
   | x :: xs => memberPosition (pageOrders members xs.length) i x :: memberTrace members i xs
 
+theorem memberTrace_eq (members : Fin count → Atlas) (i : Nat) (xs : List Ordinal) :
+    memberTrace members i xs = AtlasInclusionTrace.inclusionTrace
+      (fun page => memberPosition (pageOrders members page) i) xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => rw [memberTrace, AtlasInclusionTrace.inclusionTrace, ih]
+
 -- ALIGN: SEQUENCE-MEMBER-TRACE-SUFFIX.
 theorem memberTrace_suffix (members : Fin count → Atlas) (i : Nat) (xs ys : List Ordinal)
     (suffix : Trace.traceSuffix xs ys = true) :
     Trace.traceSuffix (memberTrace members i xs) (memberTrace members i ys) = true := by
-  rw [Trace.traceSuffix_iff] at suffix ⊢
-  obtain ⟨before, rfl⟩ := suffix
-  induction before with
-  | nil => simp
-  | cons x before ih =>
-    rw [List.cons_append, memberTrace]
-    exact List.suffix_cons_iff.mpr (.inr ih)
+  rw [memberTrace_eq, memberTrace_eq]
+  exact AtlasInclusionTrace.inclusionTraceSuffix _ _ _ suffix
 
 private theorem cell_trace_length (members : Fin count → Atlas) (page : Nat)
     (cell : ValidPageCell members page) : cell.val.trace.length = page + 1 := by
@@ -84,15 +87,7 @@ theorem rawMemberObject_valid (positive : 0 < count) (members : Fin count → At
   cases eq : (members i).pages.traceValid source with
   | false =>
     simp only [rawMemberObject, eq, Bool.false_eq_true, if_false]
-    let pages := (atlasSequence positive members).pages
-    let width := (pages.pageAt (source.page + 1)).chain.orderType
-    have bounded := pages.traceLookup_bounded (atlasSequence positive members).pagination.folio.valid
-      (source.page + 1) width
-    apply Bool.eq_false_iff.mpr
-    intro found
-    change decide (pages.traceLookup (source.page + 1) width = some _) = true at found
-    rw [of_decide_eq_true found] at bounded
-    exact lt_irrefl _ ((Ordinal.ordinalLT_correct _ _).mp bounded.symm)
+    exact AtlasInclusionTrace.outsideElement _ (atlasSequence positive members).pagination.folio.valid _ rfl
   | true =>
     simp only [rawMemberObject, eq, if_true]
     rw [FolioData.traceValid, decide_eq_true_eq,
@@ -133,8 +128,8 @@ def rawMemberArrow (positive : 0 < count) (members : Fin count → Atlas) (i : F
       (rawMemberObject positive members i (PageElement.normalize (source - 1) source v))
     PageElement.Arrow (image x) (image y) := by
   intro source target image
-  have normalized := PageElement.normalizeArrow (source - 1) source arrow
-  exact PageElement.normalizeArrow (target - 1) target
-    ⟨Nat.succ_le_succ normalized.precedes, memberTrace_suffix members i.val _ _ normalized.transported⟩
+  exact AtlasInclusionTrace.liftedArrow (fun page => memberPosition (pageOrders members page) i.val)
+    source target (rawMemberObject positive members i) (fun _ => rfl)
+    (fun v => memberTrace_eq members i.val v.trace) arrow
 
 end Datra.Executable.AtlasSequence

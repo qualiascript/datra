@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[1]
 HASKELL = ROOT / "datra-haskell"
@@ -32,6 +33,26 @@ GHC_OPTIONS = ["-v0", "-c", "-O1", "-fforce-recomp", "-fexpose-all-unfoldings",
 
 def digest(value):
     return hashlib.sha256(value).hexdigest()
+
+
+class CompilerTiming(NamedTuple):
+    wall: float
+    cpu: float
+
+    def __str__(self):
+        return f"{self.wall:.1f}s wall, {self.cpu:.1f}s CPU"
+
+
+def run_compiler(command, **kwargs):
+    """Count the compiler and its children, including solver processes."""
+    start = time.monotonic()
+    before = os.times()
+    result = subprocess.run(command, cwd=HASKELL, **kwargs)
+    elapsed = time.monotonic() - start
+    after = os.times()
+    cpu = (after.children_user - before.children_user
+           + after.children_system - before.children_system)
+    return result, CompilerTiming(elapsed, cpu)
 
 
 def dependency_artifacts(plan, library):
@@ -174,7 +195,7 @@ def checked_interfaces(cache, configuration, modules, imports):
 
 
 def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False, ghc_timings=False,
-          build_dir=None, compact=False, max_checks=None, stack_limit=None, heap_growth=None,
+          build_dir=None, compact=None, max_checks=None, stack_limit=None, heap_growth=None,
           cached_interfaces=False, diagnose_module=False):
     diagnostic = diagnose_module or bool(binders)
     if cached_interfaces and not diagnostic:
@@ -262,9 +283,8 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
                 command += ["--make", "-fno-code", "-O0", "-D__GHCIDE__", "-i" + str(temporary),
                             "-odir", str(temporary), "-hidir", str(temporary)]
                 command += [str(temporary / (name.replace(".", "/") + ".hs")) for name in targets]
-                start = time.monotonic()
-                subprocess.run(command, cwd=HASKELL, env=environment, check=True)
-                print(f"GHC typecheck passed in {time.monotonic() - start:.1f}s; no LiquidHaskell proof certified", flush=True)
+                _, timing = run_compiler(command, env=environment, check=True)
+                print(f"GHC typecheck passed in {timing} (no proof certificate)", flush=True)
             return
         if cached_interfaces:
             missing = [name for name in ordered[:-1]
@@ -292,7 +312,7 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
             resource_hint = read_stamp(resources)
             remembered = resource_hint.get("heap_limit")
             selected_heap = heap_limit or (remembered if remembered in ("24G", "32G", "40G", "48G", "64G") else "24G")
-            selected_compact = compact or resource_hint.get("compact") is True
+            selected_compact = (resource_hint.get("compact") is True if compact is None else compact)
             remembered_stack = resource_hint.get("stack_limit")
             selected_stack = stack_limit or (remembered_stack if remembered_stack in ("512M", "1G", "2G") else None)
             remembered_growth = resource_hint.get("heap_growth")
@@ -321,13 +341,12 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
                         temporary_source = Path(directory) / target.name
                         pragmas = "\n".join('{-@ LIQUID "--check-var=' + binder + '" @-}' for binder in binders or ())
                         temporary_source.write_text((pragmas + "\n" if pragmas else "") + prepared)
-                        start = time.monotonic()
                         # Skip code generation and annotation reports that
                         # would be deleted along with the temporary source.
-                        subprocess.run(module_command + ["-fno-code", "-fplugin-opt=LiquidHaskell:--no-annotations",
-                                                        str(temporary_source)],
-                                       cwd=HASKELL, env=environment, check=True)
-                        print(f"Diagnosed {name} in {time.monotonic() - start:.1f}s (not a full-module certificate)", flush=True)
+                        _, timing = run_compiler(
+                            module_command + ["-fno-code", "-fplugin-opt=LiquidHaskell:--no-annotations",
+                                              str(temporary_source)], env=environment, check=True)
+                        print(f"Diagnosed {name} in {timing} (not a full-module certificate)", flush=True)
                 continue
             stamp = target.with_suffix(".checked.json")
             previous = read_stamp(stamp)
@@ -346,7 +365,11 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
                 seconds = previous.get("seconds")
                 estimated_seconds += seconds or 0
                 unknown_timings += seconds is None
-                duration = f" (previous full check: {seconds:.1f}s)" if seconds is not None else " (no previous timing)"
+                duration = " (no previous timing)"
+                if seconds is not None:
+                    cpu = previous.get("cpu_seconds")
+                    timing = CompilerTiming(seconds, cpu) if cpu is not None else f"{seconds:.1f}s"
+                    duration = f" (previous full check: {timing})"
                 print(f"Would check {name}{duration}; {resource_description}", flush=True)
                 continue
             # A failed/interrupted check must never retain a successful stamp.
@@ -354,16 +377,15 @@ def check(targets, dry_run=False, heap_limit=None, binders=None, typecheck=False
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(prepared)
             print(f"Checking {name} ({path.relative_to(ROOT)}); {resource_description}", flush=True)
-            start = time.monotonic()
-            subprocess.run(module_command + [str(target)], cwd=HASKELL, env=environment, check=True)
-            seconds = round(time.monotonic() - start, 2)
-            write_stamp(stamp, fingerprint=fingerprint, seconds=seconds)
+            _, timing = run_compiler(module_command + [str(target)], env=environment, check=True)
+            write_stamp(stamp, fingerprint=fingerprint, seconds=round(timing.wall, 2),
+                        cpu_seconds=round(timing.cpu, 2))
             pending_resources = resources.with_suffix(".tmp")
             pending_resources.write_text(json.dumps({"heap_limit": selected_heap, "compact": selected_compact,
                                                      **({"stack_limit": selected_stack} if selected_stack else {}),
                                                      **({"heap_growth": selected_growth} if selected_growth else {})}) + "\n")
             pending_resources.replace(resources)
-            print(f"Checked {name} in {seconds:.1f}s", flush=True)
+            print(f"Checked {name} in {timing}", flush=True)
         print(f"{'Planned' if dry_run else 'Checked'} {checked} modules; "
               f"reused {len(ordered) - checked - diagnosed} of {len(ordered)} dependencies/targets.", flush=True)
         if dry_run and checked:
@@ -381,7 +403,8 @@ if __name__ == "__main__":
     parser.add_argument("--heap-limit", help="Override the per-module heap cap (default: 24G, or a remembered successful 32G/40G/48G/64G cap)")
     parser.add_argument("--stack-limit", help="Override the compiler stack cap; remember successful 512M/1G/2G export limits per module")
     parser.add_argument("--heap-growth", help="Set GHC's heap growth factor; remember successful 1.1/1.2/1.5/2 factors without raising the heap cap")
-    parser.add_argument("--compact", action="store_true", help="Use in-place oldest-generation GC; remember it for each successful full export")
+    parser.add_argument("--compact", action=argparse.BooleanOptionalAction,
+                        help="Override the remembered in-place GC setting for new checks")
     diagnostics = parser.add_mutually_exclusive_group()
     diagnostics.add_argument("--diagnose-module", action="store_true",
                              help="Check all definitions in one temporary source without exporting or certifying the target")

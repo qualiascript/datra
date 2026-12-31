@@ -25,8 +25,8 @@ module AtlasSequence
 
 import Atlas
   ( Atlas, AtlasMappedObject, AtlasObject, AtlasObjectMap, atlasObjectMap, atlasFolio
-  , atlasPageElements, atlasWitness )
-import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
+  , atlasPageElements )
+import AtlasOrderedInclusion (ownImage, indexOrderedInclusion)
 import qualified AtlasExtent as Extent
 import AtlasSequence.Action (atlasSequence)
 import AtlasSequence.Assembly (atlasSequenceLength)
@@ -41,9 +41,9 @@ import AtlasSequence.Page (AtlasSequencePageCell, sequencePageContains)
 import AtlasSequence.Resolution (AtlasSequenceMember, atlasSequenceMember, withAtlasSequenceMember)
 import AtlasTransposal.Action (mapTransposalMorphismElement)
 import AtlasTransposal.Element
-  ( TransposalElementData, transposalElementSource, transposalElementsEqual, withTransposalElementOf )
+  ( TransposalElementData, transposalElementSource, withTransposalElementOf )
 import AtlasTransposal.Element.Ownership
-  ( OwnedTransposalElement, ownedTransposalElementAt, ownedTransposalElementRaw
+  ( OwnedTransposalElement, ownedTransposalElementRaw
   , ownedTransposalElementValidAt, indexedOwnedTransposal, ownedTransposalLookup )
 import Chain (chainPositionBelow)
 import Data.List.NonEmpty (NonEmpty)
@@ -51,8 +51,7 @@ import DatraOrdinal (Ordinal)
 import Numeric.Natural (Natural)
 import OrderedAtlasTransposal (OrderedAtlasTransposal)
 import OrderedAtlasTransposal.Action
-  ( OrderedMorphismAction, orderedMorphismAction, orderedMorphism, orderedMorphismActionFor
-  , orderedAtlasTransposalFromAction )
+  ( OrderedMorphismAction, orderedMorphismAction )
 import PageElements (pageElementTraceValidShape)
 import PageElements.Ownership (OwnedPageElement, withIndexedPageElement)
 import PageElements.Structure
@@ -61,9 +60,10 @@ import PageElements.TraceChain (pageTraceChain, traceHeadMatches)
 
 #ifdef DATRA_LIQUID
 import Atlas
-  ( atlasOwner, atlasActionMembership, atlasActionMap, atlasMembership, atlasDescription, atlasPresentationAction
+  ( atlasWitness, atlasOwner, atlasActionMembership, atlasActionMap, atlasMembership, atlasDescription, atlasPresentationAction
   , atlasMorphismSource, atlasMorphismTarget, atlasMorphismObjectMapWitness, mapAtlasMorphismActionObject
   , normalizeAtlasElement, normalizeSomeAtlasElement, mapPrimitiveElement )
+import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
 import AtlasSequence.Action (sequenceDataMap)
 import AtlasSequence.Assembly (atlasSequenceFolio)
 import AtlasSequence.Member (memberAt)
@@ -73,7 +73,9 @@ import AtlasTransposal
 import AtlasTransposal.Element (transposalElementValid)
 import AtlasTransposal.Element.Ownership (ownedTransposalElementOwner, ownedTransposalPreimageRaw)
 import OrderedAtlasTransposal (orderedAtlasTransposalTransposal)
-import OrderedAtlasTransposal.Action (orderedObjectPreimage, orderedObjectPreimageFor)
+import OrderedAtlasTransposal.Action
+  ( orderedObjectPreimage, orderedObjectPreimageFor, orderedMorphism, orderedMorphismActionFor
+  , orderedAtlasTransposalFromAction )
 import PageElements (folioTraceLookup, traceLookupPresent, pageElementIndex, pageElement, pageElementDomain)
 import PageElements.Ownership (ownedPageElement, ownedPageElementDomain, pageElementLookupResult)
 import PageElements.Structure (SomePageElement (..))
@@ -216,22 +218,6 @@ memberImageAt :: AtlasObjectMap m -> NonEmpty AtlasSequenceMember -> Natural
 memberImageAt _ members i owner target lift x =
   sequenceMemberNormalized members i owner target x (lift x)
 
-{-@ ple ownImage @-}
-{-@ ownImage :: target:Atlas b t AtlasSequenceDatum () f
-      -> image:{TransposalElementData b t AtlasSequenceDatum |
-           normalizeSomeAtlasElement target (transposalElementSource image) == transposalElementSource image}
-      -> selected:{OwnedPageElement t v |
-           ownedPageElementDomain selected == pageElementDomain (atlasPageElements target)
-           && SomePageElement (ownedPageElement selected) == transposalElementSource image}
-      -> {result:OwnedTransposalElement b t AtlasSequenceDatum |
-           ownedTransposalElementOwner result == atlasOwner target
-           && ownedTransposalElementRaw result == image} @-}
-ownImage :: Atlas b t AtlasSequenceDatum () f -> TransposalElementData b t AtlasSequenceDatum
-  -> OwnedPageElement t v -> OwnedTransposalElement b t AtlasSequenceDatum
-ownImage target image selected =
-  let result = ownedTransposalElementAt target selected
-  in const result (transposalElementsEqual (ownedTransposalElementRaw result) image)
-
 -- Keep the proof lazy. Computing the mapped object just to check a
 -- successful native lookup would index the destination twice.
 {-@ ple memberForwardAt @-}
@@ -302,32 +288,6 @@ sequenceMemberOrderedAction witness members i owner target =
     (\left right -> sequencePrimitiveOrder witness members i owner target left right
       (mapTransposalMorphismElement action left) (mapTransposalMorphismElement action right))
 
--- Keep the target carrier predicate in scope during both index conversions.
--- Ownership and the operation on each side come from the same packet.
-{-@ indexOrderedMember :: accepts:(g -> Bool) -> owner:Atlas a s d o f
-      -> target:Atlas b t e h {v:g | accepts v}
-      -> packet:{OrderedMorphismAction m a b s t d e o f h {v:g | accepts v} |
-           atlasMorphismSource (orderedMorphism packet) == owner
-           && atlasMorphismTarget (orderedMorphism packet) == target}
-      -> {result:OrderedAtlasTransposal (AtlasObject a s d) (AtlasObject b t e) |
-           result == orderedAtlasTransposalFromAction (atlasWitness owner) (atlasWitness target)
-             (orderedMorphismActionFor atlasObjectEquality atlasObjectEquality packet)
-           && TransposalCompatible (orderedAtlasTransposalTransposal result)
-           && mapAtlasTransposalObject (orderedAtlasTransposalTransposal result)
-                == mapTransposalMorphismElement (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality
-                     (orderedMorphism packet))
-           && atlasTransposalPreimage (orderedAtlasTransposalTransposal result)
-                == orderedObjectPreimageFor atlasObjectEquality atlasObjectEquality packet
-           && atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner owner)
-           && atlasTransposalTargetOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner target)} @-}
-indexOrderedMember :: (g -> Bool) -> Atlas a s d o f -> Atlas b t e h g
-  -> OrderedMorphismAction m a b s t d e o f h g
-  -> OrderedAtlasTransposal (AtlasObject a s d) (AtlasObject b t e)
-indexOrderedMember _ owner target packet =
-  let native = orderedMorphismActionFor atlasObjectEquality atlasObjectEquality packet
-  in atlasMorphismActionFor atlasObjectEquality atlasObjectEquality (orderedMorphism packet) `seq`
-     orderedAtlasTransposalFromAction (atlasWitness owner) (atlasWitness target) native
-
 -- | The order-preserving inclusion of one member into a sequence merge.
 -- Its extent lands at the cell whose page-1 position is its member index.
 -- ALIGN: SEQUENCE-MEMBER-OBJECT-INSERTION.
@@ -362,5 +322,5 @@ atlasSequenceMemberOrderedTransposal :: NonEmpty AtlasSequenceMember -> Natural
   -> Atlas a s d o f -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell
   -> OrderedAtlasTransposal (AtlasObject a s d) (AtlasObject b t AtlasSequenceDatum)
 atlasSequenceMemberOrderedTransposal members i owner target =
-  indexOrderedMember (sequencePageContains (memberList members) (atlasSequenceLength members - 2))
+  indexOrderedInclusion (sequencePageContains (memberList members) (atlasSequenceLength members - 2))
     owner target (sequenceMemberOrderedAction atlasObjectMap members i owner target)

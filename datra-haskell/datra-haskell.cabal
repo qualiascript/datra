@@ -69,6 +69,7 @@ library
         Folio.Assembly
         PageElements.Structure
         PageElements.Construction
+        PageElements.Lookup
         PageElements.Ownership
         PageElements.Singleton
         PageElements.TraceChain
@@ -354,8 +355,17 @@ library
         Atlas.LiquidInternal
         AtlasExtent.Internal
         EmptyAtlas.Internal
+        AtlasInclusionTrace
+        AtlasOrderedInclusion
         AtlasMerge.Internal
         AtlasMerge.Inclusion
+        AtlasMerge.Component
+        AtlasMerge.Order
+        AtlasMerge.Preimage
+        AtlasMerge.Naturality
+        AtlasMerge.Morphism
+        AtlasMerge.InclusionAction
+        AtlasMerge.Primitive
         AtlasMerge.Action
         AtlasMerge.Page
         AtlasMerge.Resolution
@@ -372,6 +382,7 @@ library
         AtlasConfederation.Hom
         AtlasConfederation.Internal
         AtlasConfederation.Presentation
+        AtlasConfederation.Result
         AtlasFederation.Internal
         AtlasMapFederation.Internal
         AtlasHorizontalSum.Internal
@@ -423,6 +434,7 @@ library
         Chain.Internal
         Consolidation.Internal
         DatraOrdinal.Addition
+        DatraOrdinal.Interval
         DatraOrdinal.Internal
         DomanialInsertion.Associativity
         DomanialInsertion.Internal

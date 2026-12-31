@@ -75,6 +75,115 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn("mergeOccurrenceTraceValid left right target", missing)
             self.assertIn(f"proofGuard = {side}MergeIncludedImage", missing)
 
+    def test_merge_owner_restricts_both_injections_without_changing_the_callbacks(self):
+        source = guards.MERGE_OWNER_PUBLIC_SOURCE
+        cases = guards.MERGE_OWNER_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertIn("normalizeAtlasElement merged value", baseline.source)
+        for side, position in (("left", "pageElementPosition source"), ("right", "rightMergePosition left source")):
+            self.assertIn(f"pageElementPosition value == {position}", baseline.source)
+            inverse = cases[f"merge owner {side} retains inverse"]
+            self.assertIn(f"preimage mapping /= preimage (mergeComponent AtlasMerge{side.title()} {side} source)", inverse)
+            actual = cases[f"merge owner {side} requires actual image"]
+            self.assertNotIn("image == applyInsertion", actual)
+            self.assertIn(f"proofGuard = {side}MergeAccepted", actual)
+            missing = cases[f"merge owner {side} requires inverse position"]
+            self.assertNotIn("pageElementPosition value", missing)
+            self.assertIn(f"proofGuard = {side}MergeAt", missing)
+            self.assertIn("not (atlasAcceptsDatum merged value",
+                          cases[f"merge owner {side} retains applied membership"])
+
+    def test_merge_comparison_uses_common_page_and_the_exact_four_occurrences(self):
+        source = guards.MERGE_ORDER_PUBLIC_SOURCE
+        cases = guards.MERGE_ORDER_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertIn("folioPageOrderType (atlasFolio left) page", baseline.source)
+        changed = cases["merge order right retains common width"]
+        self.assertIn("folioPageOrderType (atlasFolio left) (pageElementPage source)", changed)
+        for side in ("left", "right"):
+            for name, var in (("first source", "x"), ("second source", "y"),
+                              ("first target", "p"), ("second target", "q")):
+                missing = cases[f"merge order {side} requires {name}"]
+                self.assertNotIn(f"SomePageElement {var} == transposalElementSource", missing)
+                self.assertIn(f"proofGuard = {side}MergeOrder", missing)
+
+    def test_merge_inverse_observes_interval_owner_and_exact_image(self):
+        source = guards.MERGE_PREIMAGE_PUBLIC_SOURCE
+        cases = guards.MERGE_PREIMAGE_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertIn("observedInterval = intervalPreimage", baseline.source)
+        self.assertIn("proofGuard = intervalRoundtrip", cases["merge inverse interval requires source bound"])
+        for side in ("left", "right"):
+            self.assertIn(f"proofGuard = {side}MergeInverse", cases[f"merge inverse {side} requires owner"])
+            for coordinate in ("page", "position"):
+                missing = cases[f"merge inverse {side} requires image {coordinate}"]
+                self.assertNotIn(f"somePageElement{coordinate.title()} (transposalElementSource image)", missing)
+                self.assertIn(f"proofGuard = {side}MergeInverse", missing)
+            self.assertIn("result /= ownedTransposalPreimageRaw", cases[f"merge inverse {side} retains projection"])
+            for mode in ("owning", "raw"):
+                self.assertIn(">= 0 &&", cases[f"merge inverse {side} retains {mode} root"])
+
+    def test_merge_naturality_requires_the_actual_action_and_accepted_image(self):
+        source = guards.MERGE_NATURAL_PUBLIC_SOURCE
+        cases = guards.MERGE_NATURAL_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertIn("observedSquare = mergeComponentSquare", baseline.source)
+        for label, claim in (("action", "== mergeDataMap left right"),
+                             ("actual image", "image == applyInsertion"),
+                             ("accepted image", "atlasAcceptsDatum merged (arrowSource lifted) image")):
+            missing = cases[f"merge naturality square requires {label}"]
+            self.assertNotIn(claim, missing)
+            self.assertIn("proofGuard = mergeComponentSquare", missing)
+
+    def test_merge_raw_guards_keep_both_inputs_separate(self):
+        source = guards.MERGE_MORPHISM_PUBLIC_SOURCE
+        cases = guards.MERGE_MORPHISM_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedSuffix = inclusionTraceSuffix", baseline.source)
+        for side in ("left", "right"):
+            missing = cases[f"merge morphism {side} requires transport"]
+            self.assertNotIn("somePageElementTransported first second", missing)
+            self.assertIn(f"proofGuard = {side}MergeArrow", missing)
+            self.assertIn("/= Just (SomePageElement result)", cases[f"merge morphism {side} retains indexed object"])
+            self.assertNotIn(f"Extent.cellTraceValid {side} source <=>", cases[f"merge morphism {side} retains invalidity"])
+
+    def test_merge_actions_keep_the_actual_component_and_object_maps(self):
+        source = guards.MERGE_ALLOCATED_PUBLIC_SOURCE
+        cases = guards.MERGE_ALLOCATED_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        for side in ("left", "right"):
+            self.assertIn(f"observed{side.title()}Action = {side}MergeAction", baseline.source)
+            self.assertIn("mapAtlasMorphismActionComponent action /= mergeComponentFor",
+                          cases[f"merge allocated {side} retains component"])
+            self.assertIn(f"mapAtlasMorphismActionObject action /= {side}MergeObject",
+                          cases[f"merge allocated {side} retains object"])
+            for label, requirement in guards.MERGE_ALLOCATED_REQUIREMENTS.items():
+                weakened = cases[f"merge allocated {side} requires {label}"]
+                self.assertNotIn(requirement, weakened)
+                self.assertIn(f"proofGuard = {side}MergeAction", weakened)
+
+    def test_merge_ordered_guards_track_the_packet_and_public_inverse(self):
+        source = guards.MERGE_ORDERED_PUBLIC_SOURCE
+        cases = guards.MERGE_ORDERED_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedNormalized = inclusionNormalized", baseline.source)
+        self.assertNotIn("folioLength (atlasFolio owner)", cases["merge ordered requires depth"])
+        for side in ("left", "right"):
+            self.assertIn(f"orderedObjectPreimage packet /= {side}MergeObjectPreimage",
+                          cases[f"merge ordered {side} retains inverse"])
+            self.assertIn("/= orderedObjectPreimageFor", cases[f"merge ordered {side} retains inverse map"])
+            self.assertIn(f"{side}OrderedAction atlasObjectMap", cases[f"merge ordered {side} retains construction"])
+            for method in ("packet", "ordered"):
+                for label, requirement in guards.MERGE_ALLOCATED_REQUIREMENTS.items():
+                    self.assertNotIn(requirement, cases[f"merge ordered {side} {method} requires {label}"])
+
     def test_sequence_ordered_requires_each_retained_authority(self):
         source = guards.SEQUENCE_ORDERED_PUBLIC_SOURCE
         cases = guards.SEQUENCE_ORDERED_GUARDS
@@ -297,6 +406,66 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn("proofGuard _ _ _ = composeDataTransformationHoms", direct)
         for side, arrow in (("left", "f"), ("right", "g")):
             self.assertIn(f"h /= {arrow}", cases[f"presheaf hom retains {side} unit path"])
+
+    def test_joint_fold_check_shares_both_compiler_calls(self):
+        source, cases = guards.confederation_fold_client(r"^confederation (fusion|result) ")
+        self.assertEqual(len(cases), 15)
+        self.assertEqual(source.count("module "), 1)
+        self.assertNotIn('"--etabeta"', source)
+        baseline, batch = guards.guard_checks(
+            source, guard_batches(source, list(cases.items()), guards.DEFAULT_BATCH_SIZE))
+        self.assertIn("observedFusion = foldAtlasMergePresentationFusion", baseline.source)
+        self.assertIn("observedMergedResult left right", baseline.source)
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertEqual(cases, guards.CONFEDERATION_RESULT_GUARDS | guards.CONFEDERATION_FUSION_GUARDS)
+        self.assertEqual(guards.confederation_fold_client(None), (source, cases))
+
+    def test_focused_fold_checks_retain_their_own_imports_and_certificates(self):
+        self.assertEqual(guards.confederation_fold_client("requires the actual leaf"),
+                         (guards.CONFEDERATION_FUSION_PUBLIC_SOURCE, guards.CONFEDERATION_FUSION_GUARDS))
+        self.assertNotIn("AtlasConfederation.Result", guards.CONFEDERATION_FUSION_PUBLIC_SOURCE)
+        self.assertEqual(guards.confederation_fold_client("drop the left child"),
+                         (guards.CONFEDERATION_RESULT_PUBLIC_SOURCE, guards.CONFEDERATION_RESULT_GUARDS))
+        self.assertNotIn("observedFusion", guards.CONFEDERATION_RESULT_PUBLIC_SOURCE)
+
+    def test_confederation_result_opens_the_original_owner_at_every_entry_point(self):
+        source = guards.CONFEDERATION_RESULT_PUBLIC_SOURCE
+        cases = guards.CONFEDERATION_RESULT_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 10)
+        self.assertIn('LIQUID "--ple-local"', baseline.source)
+        for name in ("observedAtomResult", "observedSingletonResult", "observedReindexedResult"):
+            self.assertIn("ple " + name + " @-}", baseline.source)
+        for call in ("withAtlasMergePresentationAtlas tree", "withAtlasConfederationResultingAtlas family",
+                     "forgetAtlasConfederationTags family"):
+            self.assertIn(call + " atlasOwner", baseline.source)
+        for label, expected in (
+            ("exchange the children", "mergeAtlasPresentations (atlasConfederationPresentation right) (atlasConfederationPresentation left)"),
+            ("drop the right child", "atlasConfederationPresentation left"),
+            ("drop the left child", "atlasConfederationPresentation right"),
+        ):
+            mutation = cases["confederation result cannot " + label]
+            self.assertIn("(" + expected + ")", mutation)
+            self.assertIn("observedFamilyResult (mergeAtlasConfederations left right)", mutation)
+
+    def test_tagged_fold_requires_each_local_equation_and_the_original_order(self):
+        source = guards.CONFEDERATION_FUSION_PUBLIC_SOURCE
+        cases = guards.CONFEDERATION_FUSION_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 5)
+        self.assertIn("observedFusion = foldAtlasMergePresentationFusion", baseline.source)
+        for label, equation in (
+            ("the empty case", "base == observe empty"),
+            ("the actual leaf", "observe (atom w) == leaf w"),
+            ("the binary step", "observe (join x y) == combine (observe x) (observe y)"),
+        ):
+            body = cases["confederation fusion requires " + label]
+            self.assertNotIn(equation, body)
+            self.assertIn("proofGuard = foldAtlasMergePresentationFusion", body)
+        swapped = cases["confederation fusion requires the branch order"]
+        self.assertIn("combine (observe y) (observe x)", swapped)
+        result = cases["confederation fusion requires the complete result"]
+        self.assertIn("/= foldAtlasMergePresentation base leaf combine tree", result)
 
     def test_confederation_arrows_share_a_baseline_and_keep_individual_rejections(self):
         source = guards.CONFEDERATION_ARROW_PUBLIC_SOURCE
@@ -736,6 +905,22 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("proofGuard = constantPresentation",
                       transport["constant Atlas presentation requires a one-page folio"])
 
+    def test_ordered_constructor_checks_both_retention_and_the_callback(self):
+        source = guards.ORDERED_TRANSPOSAL_PUBLIC_SOURCE
+        cases = guards.ORDERED_TRANSPOSAL_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertIn("observedOrderConstructor _ = orderedAtlasTransposal", baseline.source)
+        self.assertIn("raw = ownedTransposalElementRaw left", baseline.source)
+        self.assertIn("orderedAtlasTransposalOwnedOrder witness result raw right", baseline.source)
+        self.assertIn("orderedAtlasTransposalLeftInverse result left", baseline.source)
+        changed = cases["ordered transposal constructor retains the supplied transposal"]
+        self.assertIn("orderedAtlasTransposalTransposal result /= transposal", changed)
+        missing = cases["ordered transposal constructor requires the order guarantee"]
+        self.assertIn("atlasTransposalElementLT left right", missing)
+        self.assertNotIn("mapAtlasTransposalObject transposal", missing)
+        self.assertIn("orderedAtlasTransposalTransposal result == transposal", missing)
+
     def test_transposal_preconditions_are_checked_on_the_library_functions(self):
         elements = list(guards.TRANSPOSAL_ELEMENT_PUBLIC_GUARDS.items())
         self.assertEqual(guard_batches(guards.TRANSPOSAL_ELEMENT_PUBLIC_SOURCE, elements, 16),
@@ -930,6 +1115,15 @@ class FocusedGuardCacheTests(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             guards.run(pattern="^test ", interface_dir=self.cache, **options)
         return output.getvalue()
+
+    def test_compiler_timing_separates_child_cpu_from_elapsed_time(self):
+        # The two children run serially. Unrelated work in this process is excluded.
+        samples = [os.times_result((10, 20, u, s, 0)) for u, s in ((5, 1), (7, 2), (7, 2), (11, 4))]
+        with patch.object(liquid.time, "monotonic", side_effect=[0, 8, 8, 19]), \
+                patch.object(guards.os, "times", side_effect=samples):
+            output = self.check()
+        self.assertIn("8.0s wall, 3.0s CPU", output)
+        self.assertIn("11.0s wall, 6.0s CPU", output)
 
     def test_exact_replay_and_independent_baseline(self):
         self.assertIn("2 compiler calls", self.check(dry_run=True))

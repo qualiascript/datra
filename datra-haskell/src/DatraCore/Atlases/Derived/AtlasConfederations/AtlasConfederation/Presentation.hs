@@ -17,10 +17,12 @@ module AtlasConfederation.Presentation
   , atlasMergeAtom
   , presentationNodes
   , foldAtlasMergePresentation
+  , foldAtlasMergePresentationFusion
   , atlasMergePresentationSize
   , atlasMergePresentationComponent
   , AtlasConfederationComponent
   , atlasConfederationComponentWitness
+  , atlasConfederationComponentOwner
   , withAtlasConfederationComponent
   , AtlasConfederation
   , EmptyAtlasConfederationScope
@@ -35,7 +37,7 @@ module AtlasConfederation.Presentation
   , mergeAtlasConfederations
   ) where
 
-import Atlas (Atlas, AtlasObject, AtlasWitness, atlasWitness)
+import Atlas (Atlas, AtlasObject, AtlasOwner, AtlasWitness, atlasWitness, atlasWitnessOwner)
 import Dominion (Dominion)
 import Dominion.Tags (emptyDominion, unitDominion, sumDominions)
 import Data.Kind (Type)
@@ -123,6 +125,38 @@ foldAtlasMergePresentation empty atom join tree = case tree of
          (foldAtlasMergePresentation empty atom join right)
   Reindexed _ original -> foldAtlasMergePresentation empty atom join original
 
+-- The observer can forget information, provided it agrees at the empty
+-- presentation, on every actual witness, and at each binary node. A
+-- reindex changes only the path to a leaf.
+-- ALIGN: ATLAS-CONFEDERATION-TAGGED-FUSION.
+{-@ foldAtlasMergePresentationFusion :: observe:(a -> b)
+      -> empty:a -> atom:(forall object. AtlasWitness object -> a) -> join:(a -> a -> a)
+      -> base:{b | base == observe empty}
+      -> leaf:(forall object. AtlasWitness object -> b)
+      -> combine:(b -> b -> b)
+      -> (forall object. w:AtlasWitness object -> {observe (atom w) == leaf w})
+      -> (x:a -> y:a -> {observe (join x y) == combine (observe x) (observe y)})
+      -> tree:AtlasMergePresentation index
+      -> {observe (foldAtlasMergePresentation empty atom join tree)
+          == foldAtlasMergePresentation base leaf combine tree} / [presentationNodes tree] @-}
+foldAtlasMergePresentationFusion
+  :: (a -> b)
+  -> a -> (forall object. AtlasWitness object -> a) -> (a -> a -> a)
+  -> b -> (forall object. AtlasWitness object -> b) -> (b -> b -> b)
+  -> (forall object. AtlasWitness object -> ()) -> (a -> a -> ())
+  -> AtlasMergePresentation index -> ()
+foldAtlasMergePresentationFusion observe empty atom join base leaf combine onLeaf onJoin tree =
+  case tree of
+    EmptyAtlasMergePresentation -> ()
+    AtlasMergeAtom witness -> onLeaf witness
+    AtlasMergeNode _ left right ->
+      foldAtlasMergePresentationFusion observe empty atom join base leaf combine onLeaf onJoin left `seq`
+      foldAtlasMergePresentationFusion observe empty atom join base leaf combine onLeaf onJoin right `seq`
+      onJoin (foldAtlasMergePresentation empty atom join left)
+             (foldAtlasMergePresentation empty atom join right)
+    Reindexed _ original ->
+      foldAtlasMergePresentationFusion observe empty atom join base leaf combine onLeaf onJoin original
+
 {-@ reflect atomSize @-}
 atomSize :: AtlasWitness object -> Natural
 atomSize _ = 1
@@ -144,10 +178,15 @@ data AtlasConfederationComponent where
 atlasConfederationComponentWitness :: AtlasWitness object -> AtlasConfederationComponent
 atlasConfederationComponentWitness = AtlasConfederationComponent
 
+{-@ reflect atlasConfederationComponentOwner @-}
+atlasConfederationComponentOwner :: AtlasConfederationComponent -> AtlasOwner
+atlasConfederationComponentOwner (AtlasConfederationComponent witness) = atlasWitnessOwner witness
+
 {-@ withAtlasConfederationComponent :: forall <p :: result -> Bool>.
       component:AtlasConfederationComponent
       -> (forall object. witness:{AtlasWitness object |
-           atlasConfederationComponentWitness witness == component} -> result<p>)
+           atlasConfederationComponentWitness witness == component
+           && atlasWitnessOwner witness == atlasConfederationComponentOwner component} -> result<p>)
       -> result<p> @-}
 withAtlasConfederationComponent
   :: AtlasConfederationComponent

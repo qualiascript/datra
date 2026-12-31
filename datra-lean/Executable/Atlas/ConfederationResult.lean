@@ -12,18 +12,21 @@ or balancing is part of the Haskell eliminator. -/
 def result : Presentation → Atlas :=
   fold EmptyAtlas.emptyAtlas AtlasWitness.owner AtlasMerge.rawAtlas
 
-def withResult {B : Type*} : Presentation → (Atlas → B) → B :=
-  fold (fun use => EmptyAtlas.withEmptyAtlas fun x _ => use x)
-    (fun w use => withAtlasWitness w fun _ x _ => use x)
-    (fun left right use => left fun x => right fun y => use (AtlasMerge.rawAtlas x y))
+def emptyResult : AtlasWitness :=
+  EmptyAtlas.withEmptyAtlas fun x _ => atlasWitness x
+
+def mergeResults (left right : AtlasWitness) : AtlasWitness :=
+  withAtlasWitness left fun _ x _ =>
+    withAtlasWitness right fun _ y _ => atlasWitness (AtlasMerge.rawAtlas x y)
+
+def withResult {B : Type*} (t : Presentation) (use : Atlas → B) : B :=
+  withAtlasWitness (t.fold emptyResult id mergeResults) fun _ x _ => use x
 
 -- ALIGN: ATLAS-CONFEDERATION-RESULT.
 theorem withResult_eq {B : Type*} (t : Presentation) (use : Atlas → B) :
     t.withResult use = use t.result := by
-  have h : (fun k : Atlas → B => k t.result) = t.withResult :=
-    fold_fusion (fun (x : Atlas) (k : Atlas → B) => k x) rfl
-      (fun _ => rfl) (fun _ _ => rfl) t
-  exact (congrFun h use).symm
+  change use (t.fold emptyResult id mergeResults).owner = use t.result
+  exact congrArg use (fold_fusion AtlasWitness.owner rfl (fun _ => rfl) (fun _ _ => rfl) t)
 
 def pageCount : Presentation → Nat :=
   fold 1 (fun w => w.owner.pages.length) (fun x y => max x y + 1)
@@ -90,6 +93,15 @@ theorem four_leaves (w : AtlasWitness) (one : w.owner.pages.length = 1) :
   simp [size, pageCount, fold, one]
 
 end Presentation
+
+/-- Tag permutations preserve the complete owner, even when two leaves agree. -/
+-- ALIGN: ATLAS-CONFEDERATION-TAGGED-RESULT.
+theorem Tagged.result_owner {I : Type} (t : Tagged I) :
+    (t.fold Presentation.emptyResult id Presentation.mergeResults).owner = t.presentation.result := by
+  calc
+    _ = t.fold EmptyAtlas.emptyAtlas AtlasWitness.owner AtlasMerge.rawAtlas :=
+      Tagged.fold_fusion AtlasWitness.owner rfl (fun _ => rfl) (fun _ _ => rfl) t
+    _ = _ := Tagged.fold_eq _ _ _ t
 
 def Family.forgetTags {I : Type} {B : Type*} (f : Family I) (use : Atlas → B) : B :=
   f.tree.withResult use

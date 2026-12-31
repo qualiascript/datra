@@ -22,7 +22,6 @@ import re
 from pathlib import Path
 import subprocess
 import tempfile
-import time
 
 import check_liquid_modules as liquid
 
@@ -178,10 +177,8 @@ def guard_roots(modules, selected):
 
 def compile_guard(check, target, command):
     target.write_text(check.source)
-    start = time.monotonic()
-    result = subprocess.run(command + [str(target)], cwd=HASKELL, text=True, capture_output=True)
+    result, duration = liquid.run_compiler(command + [str(target)], text=True, capture_output=True)
     output = result.stdout + result.stderr
-    elapsed = time.monotonic() - start
     if check.diagnostics:
         (description, first, last), = check.spans
         errors = list(re.finditer(r"^(.+?):(\d+):\d+: error:", output, re.M))
@@ -189,12 +186,12 @@ def compile_guard(check, target, command):
                 or any(m[1] != str(target) or not first <= int(m[2]) <= last for m in errors)
                 or not all(message in output[errors[0].end():] for message in check.diagnostics)):
             raise SystemExit(f"Type guard did not produce the required rejection: {description}\n{output}")
-        print(f"Rejected invalid type use: {description} ({elapsed:.1f}s)", flush=True)
+        print(f"Rejected invalid type use: {description} ({duration})", flush=True)
         return
     if not check.spans:
         if result.returncode != 0 or "LIQUID: SAFE" not in output:
             raise SystemExit(f"Public proof-guard baseline failed:\n{output}")
-        print(f"Passed public proof-guard baseline in {elapsed:.1f}s", flush=True)
+        print(f"Passed public proof-guard baseline in {duration}", flush=True)
         return
     missing = missing_rejections(result.returncode, output, target, check.spans)
     if missing:
@@ -203,10 +200,10 @@ def compile_guard(check, target, command):
             raise SystemExit(f"Proof batch did not reject every case: {names}\n{output}")
         raise SystemExit(f"Proof guard did not produce the required rejection: {names}\n{output}")
     for description, _, _ in check.spans:
-        timing = "" if check.public_batch else f" ({elapsed:.1f}s)"
+        timing = "" if check.public_batch else f" ({duration})"
         print(f"Rejected false law: {description}{timing}", flush=True)
     if check.public_batch:
-        print(f"Batch completed in {elapsed:.1f}s", flush=True)
+        print(f"Batch completed in {duration}", flush=True)
 
 
 ORDINAL_PUBLIC_SOURCE = r"""
@@ -1425,6 +1422,143 @@ for label, observer, equality in (
         delegate_postcondition=True)
 
 
+CONFEDERATION_RESULT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+module ConfederationResultPublicGuard where
+import Atlas (Atlas, AtlasOwner, AtlasWitness, atlasOwner, atlasWitness, atlasWitnessOwner)
+import AtlasConfederation.Presentation
+import AtlasConfederation.Result
+
+{-@ observedResult :: tree:AtlasMergePresentation i
+      -> {v:AtlasOwner | v == atlasConfederationComponentOwner (atlasMergePresentationResult tree)} @-}
+observedResult :: AtlasMergePresentation i -> AtlasOwner
+observedResult tree = withAtlasMergePresentationAtlas tree atlasOwner
+
+{-@ observedFamilyResult :: family:AtlasConfederation s i
+      -> {v:AtlasOwner | v == atlasConfederationComponentOwner
+           (atlasMergePresentationResult (atlasConfederationPresentation family))} @-}
+observedFamilyResult :: AtlasConfederation s i -> AtlasOwner
+observedFamilyResult family = withAtlasConfederationResultingAtlas family atlasOwner
+
+{-@ observedForgetResult :: family:AtlasConfederation s i
+      -> {v:AtlasOwner | v == atlasConfederationComponentOwner
+           (atlasMergePresentationResult (atlasConfederationPresentation family))} @-}
+observedForgetResult :: AtlasConfederation s i -> AtlasOwner
+observedForgetResult family = forgetAtlasConfederationTags family atlasOwner
+
+{-@ ple observedAtomResult @-}
+{-@ observedAtomResult :: w:AtlasWitness object
+      -> {v:AtlasOwner | v == atlasWitnessOwner w} @-}
+observedAtomResult :: AtlasWitness object -> AtlasOwner
+observedAtomResult w = observedResult (atlasMergeAtom w)
+
+{-@ ple observedSingletonResult @-}
+{-@ observedSingletonResult :: owner:Atlas a s d o f
+      -> {v:AtlasOwner | v == atlasOwner owner} @-}
+observedSingletonResult :: Atlas a s d o f -> AtlasOwner
+observedSingletonResult owner =
+  atlasWitness owner `seq` observedForgetResult (singletonAtlasConfederation owner)
+
+{-@ observedMergedResult :: left:AtlasConfederation ls li -> right:AtlasConfederation rs ri
+      -> {v:AtlasOwner | v == atlasConfederationComponentOwner (atlasMergePresentationResult
+            (mergeAtlasPresentations (atlasConfederationPresentation left) (atlasConfederationPresentation right)))} @-}
+observedMergedResult :: AtlasConfederation ls li -> AtlasConfederation rs ri -> AtlasOwner
+observedMergedResult left right = observedFamilyResult (mergeAtlasConfederations left right)
+
+{-@ ple observedReindexedResult @-}
+{-@ observedReindexedResult :: toPath:(index -> path) -> toIndex:(path -> index)
+      -> (i:index -> {toIndex (toPath i) == i})
+      -> (p:path -> {toPath (toIndex p) == p})
+      -> t:AtlasMergePresentation path
+      -> {v:AtlasOwner | v == atlasConfederationComponentOwner (atlasMergePresentationResult t)} @-}
+observedReindexedResult :: (index -> path) -> (path -> index)
+  -> (index -> ()) -> (path -> ()) -> AtlasMergePresentation path -> AtlasOwner
+observedReindexedResult toPath toIndex onIndex onPath t =
+  observedResult (reindexAtlasMergePresentation toPath toIndex onIndex onPath t)
+"""
+CONFEDERATION_RESULT_GUARDS = {
+    "confederation result retains " + label: public_observation_guard(
+        CONFEDERATION_RESULT_PUBLIC_SOURCE, name, "v ==", "v /=")
+    for label, name in (
+        ("the stored tree", "observedResult"),
+        ("the actual family", "observedFamilyResult"),
+        ("the owner after forgetting tags", "observedForgetResult"),
+        ("the original leaf witness", "observedAtomResult"),
+        ("the singleton owner", "observedSingletonResult"),
+        ("the allocated merge", "observedMergedResult"),
+        ("the owner after reindexing", "observedReindexedResult"),
+    )
+}
+for label, replacement in (
+    ("exchange the children", "mergeAtlasPresentations (atlasConfederationPresentation right) (atlasConfederationPresentation left)"),
+    ("drop the right child", "atlasConfederationPresentation left"),
+    ("drop the left child", "atlasConfederationPresentation right"),
+):
+    CONFEDERATION_RESULT_GUARDS["confederation result cannot " + label] = public_observation_guard(
+        CONFEDERATION_RESULT_PUBLIC_SOURCE, "observedMergedResult",
+        "mergeAtlasPresentations (atlasConfederationPresentation left) (atlasConfederationPresentation right)",
+        replacement)
+
+
+CONFEDERATION_FUSION_OBSERVATION = r"""
+{-@ observedFusion :: observe:(a -> b)
+      -> empty:a -> atom:(forall object. AtlasWitness object -> a) -> join:(a -> a -> a)
+      -> base:{b | base == observe empty}
+      -> leaf:(forall object. AtlasWitness object -> b)
+      -> combine:(b -> b -> b)
+      -> (forall object. w:AtlasWitness object -> {observe (atom w) == leaf w})
+      -> (x:a -> y:a -> {observe (join x y) == combine (observe x) (observe y)})
+      -> tree:AtlasMergePresentation index
+      -> {observe (foldAtlasMergePresentation empty atom join tree)
+          == foldAtlasMergePresentation base leaf combine tree} @-}
+observedFusion
+  :: (a -> b)
+  -> a -> (forall object. AtlasWitness object -> a) -> (a -> a -> a)
+  -> b -> (forall object. AtlasWitness object -> b) -> (b -> b -> b)
+  -> (forall object. AtlasWitness object -> ()) -> (a -> a -> ())
+  -> AtlasMergePresentation index -> ()
+observedFusion = foldAtlasMergePresentationFusion
+"""
+CONFEDERATION_FUSION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--etabeta" @-}
+module ConfederationFusionPublicGuard where
+import Atlas (AtlasWitness)
+import AtlasConfederation.Presentation (AtlasMergePresentation, foldAtlasMergePresentation, foldAtlasMergePresentationFusion)
+""" + CONFEDERATION_FUSION_OBSERVATION
+CONFEDERATION_FUSION_GUARDS = {}
+for label, original, change in (
+    ("the empty case", "base == observe empty", "True"),
+    ("the actual leaf", "observe (atom w) == leaf w", "True"),
+    ("the binary step", "observe (join x y) == combine (observe x) (observe y)", "True"),
+    ("the branch order", "combine (observe x) (observe y)", "combine (observe y) (observe x)"),
+    ("the complete result", "== foldAtlasMergePresentation base leaf combine tree",
+     "/= foldAtlasMergePresentation base leaf combine tree"),
+):
+    CONFEDERATION_FUSION_GUARDS["confederation fusion requires " + label] = public_observation_guard(
+        CONFEDERATION_FUSION_PUBLIC_SOURCE, "observedFusion", original, change,
+        delegate_postcondition=label == "the complete result")
+
+
+def confederation_fold_client(pattern):
+    """Share the evaluator imports when checking both halves of the fold."""
+    if pattern and not any(re.search(pattern, name) for name in CONFEDERATION_RESULT_GUARDS):
+        return CONFEDERATION_FUSION_PUBLIC_SOURCE, CONFEDERATION_FUSION_GUARDS
+    if pattern and not any(re.search(pattern, name) for name in CONFEDERATION_FUSION_GUARDS):
+        return CONFEDERATION_RESULT_PUBLIC_SOURCE, CONFEDERATION_RESULT_GUARDS
+    return (CONFEDERATION_RESULT_PUBLIC_SOURCE + CONFEDERATION_FUSION_OBSERVATION,
+            CONFEDERATION_RESULT_GUARDS | CONFEDERATION_FUSION_GUARDS)
+
+
 CONFEDERATION_PRESENTATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -1556,6 +1690,111 @@ for label, observer, equation in (
 ):
     CONFEDERATION_PRESENTATION_GUARDS["confederation tree retains " + label] = public_observation_guard(
         CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, observer, equation, equation.replace("==", "/="))
+
+
+CONFEDERATION_CANONICAL_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+module ConfederationCanonicalPublicGuard where
+import Atlas (Atlas, AtlasObject, atlasWitness, atlasWitnessOwner)
+import AtlasConfederation
+import StableAtlasTransversal.Core
+  ( StableAtlasTransversal, stableCoalitionSourceOwner, stableCoalitionTargetOwner )
+
+{-@ observedSingletonArrow :: source:Atlas a s d o f -> target:Atlas b t e p g
+      -> {arrow:StableAtlasTransversal (AtlasObject a s d) (AtlasObject b t e) |
+          stableCoalitionOwnersCompatible arrow &&
+          ((stableCoalitionSourceOwner arrow == Nothing && stableCoalitionTargetOwner arrow == Nothing
+             && atlasWitnessOwner (atlasWitness source) == atlasWitnessOwner (atlasWitness target))
+           || (stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner (atlasWitness source))
+             && stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner (atlasWitness target))))}
+      -> {h:AtlasConfederationHom
+             (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject a s d)) ())
+             (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject b t e)) ()) |
+             confederationCompatible h
+          && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness (singletonAtlasConfederation source)))
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (singletonAtlasConfederation target)))} @-}
+observedSingletonArrow :: Atlas a s d o f -> Atlas b t e p g
+  -> StableAtlasTransversal (AtlasObject a s d) (AtlasObject b t e)
+  -> AtlasConfederationHom
+       (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject a s d)) ())
+       (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject b t e)) ())
+observedSingletonArrow = singletonAtlasConfederationHom
+
+{-@ observedLeftArrow :: left:AtlasConfederation a i -> right:AtlasConfederation b j
+      -> {h:AtlasConfederationHom (AtlasConfederationObject a i)
+             (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j)) |
+             confederationCompatible h
+          && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness left))
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations left right)))} @-}
+observedLeftArrow :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederationHom (AtlasConfederationObject a i)
+       (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+observedLeftArrow = leftAtlasConfederationInclusion
+
+{-@ observedRightArrow :: left:AtlasConfederation a i -> right:AtlasConfederation b j
+      -> {h:AtlasConfederationHom (AtlasConfederationObject b j)
+             (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j)) |
+             confederationCompatible h
+          && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness right))
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations left right)))} @-}
+observedRightArrow :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederationHom (AtlasConfederationObject b j)
+       (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+observedRightArrow = rightAtlasConfederationInclusion
+
+{-@ observedPairedArrow :: ls:AtlasConfederation a i -> rs:AtlasConfederation b j
+      -> lt:AtlasConfederation c k -> rt:AtlasConfederation d l
+      -> {left:AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k) |
+           confederationCompatible left
+        && (confederationSource left == Nothing || confederationSource left == Just (atlasConfederationOwner (atlasConfederationWitness ls)))
+        && targetAtlasConfederationWitness (atlasConfederationWitness ls) left == atlasConfederationWitness lt}
+      -> {right:AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d l) |
+           confederationCompatible right
+        && (confederationSource right == Nothing || confederationSource right == Just (atlasConfederationOwner (atlasConfederationWitness rs)))
+        && targetAtlasConfederationWitness (atlasConfederationWitness rs) right == atlasConfederationWitness rt}
+      -> {h:AtlasConfederationHom
+             (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+             (AtlasConfederationObject (MergedAtlasConfederationScope c d) (Either k l)) |
+             confederationCompatible h
+          && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations ls rs)))
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations lt rt)))} @-}
+observedPairedArrow :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederation c k -> AtlasConfederation d l
+  -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k)
+  -> AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d l)
+  -> AtlasConfederationHom
+       (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+       (AtlasConfederationObject (MergedAtlasConfederationScope c d) (Either k l))
+observedPairedArrow = mergeAtlasConfederationHoms
+"""
+CONFEDERATION_CANONICAL_GUARDS = {}
+for kind in ("Singleton", "Left", "Right", "Paired"):
+    for law, observation in (("source", "confederationSource h"), ("target", "confederationTarget h")):
+        CONFEDERATION_CANONICAL_GUARDS[f"canonical confederation {kind.lower()} keeps its {law}"] = public_observation_guard(
+            CONFEDERATION_CANONICAL_PUBLIC_SOURCE, f"observed{kind}Arrow",
+            observation + " ==", observation + " /=")
+    CONFEDERATION_CANONICAL_GUARDS[f"canonical confederation {kind.lower()} has a compatible path"] = public_observation_guard(
+        CONFEDERATION_CANONICAL_PUBLIC_SOURCE, f"observed{kind}Arrow",
+        "confederationCompatible h", "not (confederationCompatible h)")
+for label, equation in (
+    ("a joined stable path", "stableCoalitionOwnersCompatible arrow"),
+    ("equal owners for a symbolic identity", "atlasWitnessOwner (atlasWitness source) == atlasWitnessOwner (atlasWitness target)"),
+    ("the original stable source", "stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner (atlasWitness source))"),
+    ("the original stable target", "stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner (atlasWitness target))"),
+):
+    CONFEDERATION_CANONICAL_GUARDS["canonical confederation singleton requires " + label] = public_observation_guard(
+        CONFEDERATION_CANONICAL_PUBLIC_SOURCE, "observedSingletonArrow", equation, "True")
+for side, source, target in (("left", "ls", "lt"), ("right", "rs", "rt")):
+    for label, equation in (
+        ("compatible joins", f"confederationCompatible {side}"),
+        ("source owner", f"confederationSource {side} == Just (atlasConfederationOwner (atlasConfederationWitness {source}))"),
+        ("actual target", f"targetAtlasConfederationWitness (atlasConfederationWitness {source}) {side} == atlasConfederationWitness {target}"),
+    ):
+        CONFEDERATION_CANONICAL_GUARDS[f"canonical confederation pair requires {side} {label}"] = public_observation_guard(
+            CONFEDERATION_CANONICAL_PUBLIC_SOURCE, "observedPairedArrow", equation, "True")
 
 
 CONFEDERATION_ARROW_PUBLIC_SOURCE = r"""
@@ -6603,7 +6842,7 @@ ORDERED_TRANSPOSAL_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module OrderedTransposalPublicGuard where
 import AtlasTransposal.Element.Ownership
-import Atlas (AtlasWitness)
+import Atlas (AtlasWitness, atlasWitnessOwner)
 import AtlasTransposal
 import OrderedAtlasTransposal
 
@@ -6679,19 +6918,22 @@ observedNormalizedOwners = composeOrderedAtlasTransposals
       -> first:{OrderedAtlasTransposal source middle | TransposalOwnedBy witness (orderedAtlasTransposalTransposal first)}
       -> second:{OrderedAtlasTransposal middle target |
            TransposalOwnedBy (atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal first)) (orderedAtlasTransposalTransposal second)}
-      -> left:{AtlasTransposalElement source | atlasTransposalElementValid witness left}
-      -> right:{AtlasTransposalElement source | atlasTransposalElementValid witness right && atlasTransposalElementLT left right}
+      -> left:{OwnedAtlasTransposalElement source |
+           ownedTransposalElementOwner left == atlasWitnessOwner witness
+           && atlasTransposalElementValid witness (ownedTransposalElementRaw left)}
+      -> right:{AtlasTransposalElement source | atlasTransposalElementValid witness right && atlasTransposalElementLT (ownedTransposalElementRaw left) right}
       -> {result:OrderedAtlasTransposal source target |
            TransposalOwnedBy witness (orderedAtlasTransposalTransposal result)
-           && atlasTransposalElementLT (mapOrderedAtlasTransposalObject result left) (mapOrderedAtlasTransposalObject result right)
-           && orderedAtlasTransposalPreimage result (mapOrderedAtlasTransposalObject result left) == Just left} @-}
+           && atlasTransposalElementLT (mapOrderedAtlasTransposalObject result (ownedTransposalElementRaw left)) (mapOrderedAtlasTransposalObject result right)
+           && orderedAtlasTransposalPreimage result (mapOrderedAtlasTransposalObject result (ownedTransposalElementRaw left)) == Just (ownedTransposalElementRaw left)} @-}
 observedComposedLaws :: AtlasWitness source -> OrderedAtlasTransposal source middle
-  -> OrderedAtlasTransposal middle target -> AtlasTransposalElement source -> AtlasTransposalElement source
+  -> OrderedAtlasTransposal middle target -> OwnedAtlasTransposalElement source -> AtlasTransposalElement source
   -> OrderedAtlasTransposal source target
 observedComposedLaws witness first second left right =
   let result = observedOwnedComposition witness first second
-  in orderedAtlasTransposalOwnedOrder witness result left right `seq`
-     atlasTransposalOwnedPath witness (orderedAtlasTransposalTransposal result) left `seq`
+      raw = ownedTransposalElementRaw left
+  in orderedAtlasTransposalOwnedOrder witness result raw right `seq`
+     atlasTransposalOwnedPath witness (orderedAtlasTransposalTransposal result) raw `seq`
      orderedAtlasTransposalLeftInverse result left `seq` result
 """
 
@@ -6705,6 +6947,12 @@ def ordered_transposal_guard(observed, original, replacement="True"):
 
 
 ORDERED_TRANSPOSAL_PUBLIC_GUARDS = {
+    "ordered transposal constructor retains the supplied transposal": ordered_transposal_guard(
+        "observedOrderConstructor", "orderedAtlasTransposalTransposal result == transposal",
+        "orderedAtlasTransposalTransposal result /= transposal"),
+    "ordered transposal constructor requires the order guarantee": ordered_transposal_guard(
+        "observedOrderConstructor", "atlasTransposalElementLT (mapAtlasTransposalObject transposal left) "
+        "(mapAtlasTransposalObject transposal right)"),
     "ordered transposal composition requires the first owner certificate": ordered_transposal_guard(
         "observedOwnedComposition", "TransposalOwnedBy witness (orderedAtlasTransposalTransposal first)"),
     "ordered transposal composition requires the second owner certificate": ordered_transposal_guard(
@@ -23893,10 +24141,11 @@ observedOccurrence merged page position =
   withMergePageElementAt merged page position (\selected -> SomePageElement (ownedPageElement selected))
 """
 
-for side, scope, pos in (
+MERGE_SIDES = (
     ("Left", "l", "pageElementPosition source"),
     ("Right", "r", "rightMergePosition left source"),
-):
+)
+for side, scope, pos in MERGE_SIDES:
     owner = side.lower()
     MERGE_INCLUSION_PUBLIC_SOURCE += f"""
 {{-@ observed{side}Element :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
@@ -23960,6 +24209,745 @@ for side, other, pos in (
     ):
         MERGE_INCLUSION_GUARDS[f"merge inclusion {owner} requires {label}"] = public_observation_guard(
             MERGE_INCLUSION_PUBLIC_SOURCE, f"observed{side}{method}", premise, "True")
+
+
+MERGE_OWNER_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeOwnerPublicGuard where
+import Atlas
+import qualified AtlasExtent as Extent
+import AtlasMerge.Assembly (atlasMergeFolio, atlasMergeLength)
+import AtlasMerge.Component
+import AtlasMerge.Data (AtlasMergeDatum, AtlasMergeSide (..))
+import AtlasMerge.Inclusion (rightMergePosition)
+import AtlasMerge.Page (AtlasMergePageCell, mergePageContains)
+import AtlasMerge.Resolution (mergeCellContains)
+import AtlasMerge.Source (mergeComponent)
+import AtlasMerge.Transport (mergeOccurrenceTraceValid)
+import DomanialInsertion.Core (DomanialInsertion, applyInsertion, preimage)
+import PageElements.Structure (PageElement (..))
+
+{-@ opaque-reflect atlasMembership @-}
+{-@ opaque-reflect atlasActionMembership @-}
+{-@ type OwnerCell L R = {cell:AtlasMergePageCell |
+      mergePageContains (atlasFolio L) (atlasFolio R) (atlasMergeLength L R - 2) cell} @-}
+
+{-@ observedAccepts :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{Atlas b t AtlasMergeDatum o f | atlasActionMembership (atlasPresentationAction (atlasDescription merged))
+           == atlasMembership (mergeCellContains left right)}
+      -> value:PageElement t y -> datum:AtlasMergeDatum y
+      -> {atlasAcceptsDatum merged value datum == mergeCellContains left right (normalizeAtlasElement merged value) datum} @-}
+observedAccepts :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> Atlas b t AtlasMergeDatum o f -> PageElement t y -> AtlasMergeDatum y -> ()
+observedAccepts = mergeAtlasAccepts
+"""
+
+for side, scope, position in MERGE_SIDES:
+    owner = side.lower()
+    premise = f"""left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{{Atlas b t AtlasMergeDatum () (OwnerCell left right) | atlasFolio merged == atlasMergeFolio left right
+           && atlasActionMembership (atlasPresentationAction (atlasDescription merged)) == atlasMembership (mergeCellContains left right)}}
+      -> source:{{PageElement {scope}s x | Extent.cellTraceValid {owner} source}}
+      -> value:{{PageElement t y | mergeOccurrenceTraceValid left right value
+           && pageElementPage value == pageElementPage source + 1 && pageElementPosition value == {position}}}"""
+    arguments = f"""Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> Atlas b t AtlasMergeDatum () AtlasMergePageCell -> PageElement {scope}s x -> PageElement t y"""
+    MERGE_OWNER_PUBLIC_SOURCE += f"""
+{{-@ observed{side}Accepted :: {premise}
+      -> datum:{{{scope}d x | atlasAcceptsDatum {owner} source datum}}
+      -> image:{{AtlasMergeDatum y | image == applyInsertion (mergeComponent AtlasMerge{side} {owner} source) datum}}
+      -> {{atlasAcceptsDatum merged value image}} @-}}
+observed{side}Accepted :: {arguments}
+  -> {scope}d x -> AtlasMergeDatum y -> ()
+observed{side}Accepted = {owner}MergeAccepted
+
+{{-@ observed{side}Inverse :: {premise}
+      -> {{mapping:DomanialInsertion ({{datum:{scope}d x | atlasAcceptsDatum {owner} source datum}})
+             ({{image:AtlasMergeDatum y | atlasAcceptsDatum merged value image}}) |
+           preimage mapping == preimage (mergeComponent AtlasMerge{side} {owner} source)}} @-}}
+observed{side}Inverse :: {arguments}
+  -> DomanialInsertion ({scope}d x) (AtlasMergeDatum y)
+observed{side}Inverse = {owner}MergeAt
+
+{{-@ observed{side}Apply :: {premise}
+      -> datum:{{{scope}d x | atlasAcceptsDatum {owner} source datum}}
+      -> {{applyInsertion ({owner}MergeAt left right merged source value) datum
+           == applyInsertion (mergeComponent AtlasMerge{side} {owner} source) datum
+           && atlasAcceptsDatum merged value (applyInsertion ({owner}MergeAt left right merged source value) datum)}} @-}}
+observed{side}Apply :: {arguments} -> {scope}d x -> ()
+observed{side}Apply = {owner}MergeApply
+"""
+
+MERGE_OWNER_GUARDS = {
+    "merge owner retains normalized membership": public_observation_guard(
+        MERGE_OWNER_PUBLIC_SOURCE, "observedAccepts", "== mergeCellContains", "/= mergeCellContains",
+        delegate_postcondition=True),
+}
+for side, _, position in MERGE_SIDES:
+    owner = side.lower()
+    applied = f"atlasAcceptsDatum merged value (applyInsertion ({owner}MergeAt left right merged source value) datum)"
+    for label, observer, old, new in (
+        ("accepted image", "Accepted", "{atlasAcceptsDatum merged value image}", "{not (atlasAcceptsDatum merged value image)}"),
+        ("inverse", "Inverse", "preimage mapping ==", "preimage mapping /="),
+        ("forward", "Apply", "== applyInsertion (mergeComponent", "/= applyInsertion (mergeComponent"),
+        ("applied membership", "Apply", applied, f"not ({applied})"),
+    ):
+        MERGE_OWNER_GUARDS[f"merge owner {owner} retains {label}"] = public_observation_guard(
+            MERGE_OWNER_PUBLIC_SOURCE, f"observed{side}{observer}", old, new, delegate_postcondition=True)
+    for label, observer, requirement in (
+        ("folio", "Accepted", "atlasFolio merged == atlasMergeFolio left right"),
+        ("membership", "Accepted", "atlasActionMembership (atlasPresentationAction (atlasDescription merged)) == atlasMembership (mergeCellContains left right)"),
+        ("source trace", "Accepted", f"Extent.cellTraceValid {owner} source"),
+        ("image trace", "Accepted", "mergeOccurrenceTraceValid left right value"),
+        ("image page", "Accepted", "pageElementPage value == pageElementPage source + 1"),
+        ("image position", "Accepted", f"pageElementPosition value == {position}"),
+        ("source datum", "Accepted", f"atlasAcceptsDatum {owner} source datum"),
+        ("actual image", "Accepted", f"image == applyInsertion (mergeComponent AtlasMerge{side} {owner} source) datum"),
+        ("inverse source", "Inverse", f"Extent.cellTraceValid {owner} source"),
+        ("inverse position", "Inverse", f"pageElementPosition value == {position}"),
+        ("applied datum", "Apply", f"atlasAcceptsDatum {owner} source datum"),
+    ):
+        MERGE_OWNER_GUARDS[f"merge owner {owner} requires {label}"] = public_observation_guard(
+            MERGE_OWNER_PUBLIC_SOURCE, f"observed{side}{observer}", requirement, "True")
+
+
+MERGE_ORDER_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeOrderPublicGuard where
+import Atlas (Atlas, atlasFolio)
+import qualified AtlasExtent as Extent
+import AtlasMerge.Inclusion (rightMergePosition)
+import AtlasMerge.Order
+import AtlasMerge.Transport (mergeOccurrenceTraceValid)
+import AtlasTransposal (atlasTransposalElementLT)
+import AtlasTransposal.Element (TransposalElementData, transposalElementSource)
+import DatraOrdinal (Ordinal, addOrdinals)
+import Numeric.Natural (Natural)
+import PageElements (folioPageOrderType)
+import PageElements.Structure (PageElement (..), SomePageElement (..), positionAtPage)
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+{-@ predicate AtImage L R X P Y =
+      (mergeOccurrenceTraceValid L R Y
+       && pageElementPage Y == pageElementPage X + 1 && pageElementPosition Y == P) @-}
+"""
+
+for side, scope, position in MERGE_SIDES:
+    owner = side.lower()
+    image = "p" if owner == "left" else "(addOrdinals (folioPageOrderType (atlasFolio left) page) p)"
+    MERGE_ORDER_PUBLIC_SOURCE += f"""
+{{-@ observed{side}At :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> source:{{PageElement {scope}s u | Extent.cellTraceValid {owner} source}}
+      -> target:{{PageElement t v | mergeOccurrenceTraceValid left right target
+           && pageElementPage target == pageElementPage source + 1 && pageElementPosition target == {position}}}
+      -> page:{{Natural | page <= pageElementPage source}}
+      -> {{p:Ordinal | positionAtPage page source == Just p
+           && positionAtPage (page + 1) target == Just {image}}} @-}}
+observed{side}At :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement {scope}s u -> PageElement t v -> Natural -> Ordinal
+observed{side}At = {owner}MergePositionAt
+
+{{-@ observed{side}Order :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> a:TransposalElementData {scope}a {scope}s {scope}d -> b:TransposalElementData {scope}a {scope}s {scope}d
+      -> first:TransposalElementData c t e -> second:TransposalElementData c t e
+      -> x:{{PageElement {scope}s u | Extent.cellTraceValid {owner} x && SomePageElement x == transposalElementSource a}}
+      -> y:{{PageElement {scope}s v | Extent.cellTraceValid {owner} y && SomePageElement y == transposalElementSource b}}
+      -> p:{{PageElement t w | AtImage left right x ({position.replace('source', 'x')}) p && SomePageElement p == transposalElementSource first}}
+      -> q:{{PageElement t z | AtImage left right y ({position.replace('source', 'y')}) q && SomePageElement q == transposalElementSource second}}
+      -> {{atlasTransposalElementLT a b == atlasTransposalElementLT first second}} @-}}
+observed{side}Order :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> TransposalElementData {scope}a {scope}s {scope}d -> TransposalElementData {scope}a {scope}s {scope}d
+  -> TransposalElementData c t e -> TransposalElementData c t e
+  -> PageElement {scope}s u -> PageElement {scope}s v -> PageElement t w -> PageElement t z -> ()
+observed{side}Order = {owner}MergeOrder
+"""
+
+MERGE_ORDER_GUARDS = {}
+for side, _, position in MERGE_SIDES:
+    owner = side.lower()
+    for label, method, old, new in (
+        ("source position", "At", "positionAtPage page source ==", "positionAtPage page source /="),
+        ("image position", "At", "positionAtPage (page + 1) target ==", "positionAtPage (page + 1) target /="),
+        ("order", "Order", "== atlasTransposalElementLT", "/= atlasTransposalElementLT"),
+    ):
+        MERGE_ORDER_GUARDS[f"merge order {owner} retains {label}"] = public_observation_guard(
+            MERGE_ORDER_PUBLIC_SOURCE, f"observed{side}{method}", old, new, delegate_postcondition=True)
+    for label, method, premise in (
+        ("page bound", "At", "page <= pageElementPage source"),
+        ("source trace", "At", f"Extent.cellTraceValid {owner} source"),
+        ("target trace", "At", "mergeOccurrenceTraceValid left right target"),
+        ("target page", "At", "pageElementPage target == pageElementPage source + 1"),
+        ("target position", "At", f"pageElementPosition target == {position}"),
+        ("first source", "Order", "SomePageElement x == transposalElementSource a"),
+        ("second source", "Order", "SomePageElement y == transposalElementSource b"),
+        ("first target", "Order", "SomePageElement p == transposalElementSource first"),
+        ("second target", "Order", "SomePageElement q == transposalElementSource second"),
+        ("first image", "Order", f"AtImage left right x ({position.replace('source', 'x')}) p"),
+        ("second image", "Order", f"AtImage left right y ({position.replace('source', 'y')}) q"),
+    ):
+        MERGE_ORDER_GUARDS[f"merge order {owner} requires {label}"] = public_observation_guard(
+            MERGE_ORDER_PUBLIC_SOURCE, f"observed{side}{method}", premise, "True")
+
+# A right occurrence may have crossed several different left-page widths.
+MERGE_ORDER_GUARDS["merge order right retains common width"] = public_observation_guard(
+    MERGE_ORDER_PUBLIC_SOURCE, "observedRightAt", "folioPageOrderType (atlasFolio left) page",
+    "folioPageOrderType (atlasFolio left) (pageElementPage source)", delegate_postcondition=True)
+
+
+MERGE_PREIMAGE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergePreimagePublicGuard where
+import Atlas (Atlas, atlasFolio, atlasOwner)
+import AtlasMerge.Data (AtlasMergeDatum)
+import AtlasMerge.Preimage
+import AtlasTransposal.Element (TransposalElementData, transposalElementSource, transposalElementValid)
+import AtlasTransposal.Element.Ownership
+  ( OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalPreimageRaw )
+import DatraOrdinal (Ordinal, addOrdinals, ordinalLT)
+import DatraOrdinal.Interval (intervalPreimage, intervalRoundtrip)
+import Numeric.Natural (Natural)
+import PageElements (folioPageOrderType, traceLookupPresent)
+import PageElements.Structure (somePageElementPage, somePageElementPosition)
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+{-@ opaque-reflect leftMergeObjectPreimage @-}
+{-@ opaque-reflect rightMergeObjectPreimage @-}
+
+{-@ observedInterval :: start:Ordinal -> width:Ordinal -> position:Ordinal
+      -> {result:Maybe {x:Ordinal | ordinalLT x width && addOrdinals start x == position} |
+           (result /= Nothing <=> (not (ordinalLT position start)
+             && ordinalLT position (addOrdinals start width)))} @-}
+observedInterval :: Ordinal -> Ordinal -> Ordinal -> Maybe Ordinal
+observedInterval = intervalPreimage
+
+{-@ observedRoundtrip :: start:Ordinal -> width:Ordinal -> x:{Ordinal | ordinalLT x width}
+      -> {intervalPreimage start width (addOrdinals start x) == Just x} @-}
+observedRoundtrip :: Ordinal -> Ordinal -> Ordinal -> ()
+observedRoundtrip = intervalRoundtrip
+"""
+
+MERGE_INVERSE_SOURCE = "(transposalElementSource (ownedTransposalElementRaw source))"
+MERGE_INVERSE_POSITIONS = {}
+for side, scope, _ in MERGE_SIDES:
+    owner = side.lower()
+    atlases = "Atlas la ls ld lo lf -> "
+    named = "left:Atlas la ls ld lo lf -> "
+    args = "left"
+    page = "somePageElementPage (transposalElementSource target)"
+    position = "somePageElementPosition (transposalElementSource target)"
+    start = f"folioPageOrderType (atlasFolio left) ({page} - 1)"
+    source = MERGE_INVERSE_SOURCE
+    image = f"somePageElementPosition {source}"
+    domain = f"{page} > 0 && ordinalLT ({position}) ({start})"
+    if owner == "right":
+        atlases += "Atlas ra rs rd ro rf -> "
+        named += "right:Atlas ra rs rd ro rf -> "
+        args += " right"
+        width = f"folioPageOrderType (atlasFolio right) ({page} - 1)"
+        domain = (f"{page} > 0 && not (ordinalLT ({position}) ({start}))"
+                  f" && ordinalLT ({position}) (addOrdinals ({start}) ({width}))")
+        image = f"addOrdinals (folioPageOrderType (atlasFolio left) (somePageElementPage {source})) ({image})"
+    MERGE_INVERSE_POSITIONS[side] = image
+    owned = f"OwnedTransposalElement {scope}a {scope}s {scope}d"
+    raw = f"TransposalElementData {scope}a {scope}s {scope}d"
+    MERGE_PREIMAGE_PUBLIC_SOURCE += f"""
+{{-@ observed{side}Owned :: {named}target:TransposalElementData b t AtlasMergeDatum
+      -> {{result:Maybe ({{source:{owned} |
+           ownedTransposalElementOwner source == atlasOwner {owner}
+           && transposalElementValid {owner} (ownedTransposalElementRaw source)}}) |
+           traceLookupPresent result == ({domain})}} @-}}
+observed{side}Owned :: {atlases}TransposalElementData b t AtlasMergeDatum -> Maybe ({owned})
+observed{side}Owned = {owner}MergeOwnedPreimage
+
+{{-@ observed{side}Raw :: {named}target:TransposalElementData b t AtlasMergeDatum
+      -> {{result:Maybe ({{source:{raw} | transposalElementValid {owner} source}}) |
+           result == ownedTransposalPreimageRaw ({owner}MergeOwnedPreimage {args} target)
+           && (result /= Nothing <=> ({domain}))}} @-}}
+observed{side}Raw :: {atlases}TransposalElementData b t AtlasMergeDatum -> Maybe ({raw})
+observed{side}Raw = {owner}MergeObjectPreimage
+
+{{-@ observed{side}Inverse :: {named}source:{{{owned} | ownedTransposalElementOwner source == atlasOwner {owner}}}
+      -> image:{{TransposalElementData b t AtlasMergeDatum |
+           somePageElementPage (transposalElementSource image) == somePageElementPage {source} + 1
+           && somePageElementPosition (transposalElementSource image) == {image}}}
+      -> {{{owner}MergeObjectPreimage {args} image == Just (ownedTransposalElementRaw source)}} @-}}
+observed{side}Inverse :: {atlases}{owned} -> TransposalElementData b t AtlasMergeDatum -> ()
+observed{side}Inverse = {owner}MergeInverse
+"""
+
+MERGE_PREIMAGE_GUARDS = {}
+for label, method, old, new in (
+    ("local bound", "Interval", "ordinalLT x width", "not (ordinalLT x width)"),
+    ("reconstruction", "Interval", "== position", "/= position"),
+    ("lower endpoint", "Interval", "not (ordinalLT position start)", "ordinalLT position start"),
+    ("upper endpoint", "Interval", "ordinalLT position (addOrdinals start width)", "True"),
+    ("inverse", "Roundtrip", "== Just x", "/= Just x"),
+):
+    MERGE_PREIMAGE_GUARDS[f"merge inverse interval retains {label}"] = public_observation_guard(
+        MERGE_PREIMAGE_PUBLIC_SOURCE, "observed" + method, old, new, delegate_postcondition=True)
+MERGE_PREIMAGE_GUARDS["merge inverse interval requires source bound"] = public_observation_guard(
+    MERGE_PREIMAGE_PUBLIC_SOURCE, "observedRoundtrip", "ordinalLT x width", "True")
+
+for side, _, _ in MERGE_SIDES:
+    owner = side.lower()
+    for label, method, old, new in (
+        ("owner", "Owned", "== atlasOwner", "/= atlasOwner"),
+        ("validity", "Owned", f"transposalElementValid {owner} (ownedTransposalElementRaw source)",
+         f"not (transposalElementValid {owner} (ownedTransposalElementRaw source))"),
+        ("owning interval", "Owned", "traceLookupPresent result ==", "traceLookupPresent result /="),
+        ("owning root", "Owned", " > 0 &&", " >= 0 &&"),
+        ("raw root", "Raw", " > 0 &&", " >= 0 &&"),
+        ("raw interval", "Raw", "result /= Nothing", "result == Nothing"),
+        ("raw validity", "Raw", f"transposalElementValid {owner} source", f"not (transposalElementValid {owner} source)"),
+        ("projection", "Raw", "result == ownedTransposalPreimageRaw", "result /= ownedTransposalPreimageRaw"),
+        ("original occurrence", "Inverse", "== Just", "/= Just"),
+    ):
+        MERGE_PREIMAGE_GUARDS[f"merge inverse {owner} retains {label}"] = public_observation_guard(
+            MERGE_PREIMAGE_PUBLIC_SOURCE, f"observed{side}{method}", old, new, delegate_postcondition=True)
+    source = MERGE_INVERSE_SOURCE
+    position = MERGE_INVERSE_POSITIONS[side]
+    for label, premise in (
+        ("owner", f"ownedTransposalElementOwner source == atlasOwner {owner}"),
+        ("image page", f"somePageElementPage (transposalElementSource image) == somePageElementPage {source} + 1"),
+        ("image position", f"somePageElementPosition (transposalElementSource image) == {position}"),
+    ):
+        MERGE_PREIMAGE_GUARDS[f"merge inverse {owner} requires {label}"] = public_observation_guard(
+            MERGE_PREIMAGE_PUBLIC_SOURCE, f"observed{side}Inverse", premise, "True")
+
+
+MERGE_NATURAL_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeNaturalPublicGuard where
+import Atlas
+import qualified AtlasExtent as Extent
+import AtlasMerge.Action (mergeDataMap)
+import AtlasMerge.Assembly (atlasMergeFolio, atlasMergeLength)
+import AtlasMerge.Data (AtlasMergeDatum, AtlasMergeSide, retagMergeDatum)
+import AtlasMerge.Naturality
+import AtlasMerge.Page (AtlasMergePageCell, mergePageContains)
+import AtlasMerge.Resolution (mergeCellContains)
+import AtlasMerge.Source (mergeComponent)
+import DomanialInsertion.Core (applyInsertion)
+import Numeric.Natural (Natural)
+import PageElements.Structure (PageElementArrow, arrowSource, arrowTarget)
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+{-@ opaque-reflect atlasMembership @-}
+{-@ opaque-reflect atlasActionMembership @-}
+{-@ opaque-reflect atlasActionMap @-}
+{-@ type NaturalCell L R = {cell:AtlasMergePageCell |
+      mergePageContains (atlasFolio L) (atlasFolio R) (atlasMergeLength L R - 2) cell} @-}
+
+{-@ observedMap :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{Atlas b t AtlasMergeDatum () (NaturalCell left right) |
+           atlasFolio merged == atlasMergeFolio left right
+           && atlasActionMembership (atlasPresentationAction (atlasDescription merged)) == atlasMembership (mergeCellContains left right)
+           && atlasActionMap (atlasPresentationAction (atlasDescription merged)) == mergeDataMap left right}
+      -> arrow:{PageElementArrow t x y | Extent.cellTraceValid merged (arrowSource arrow)
+           && Extent.cellTraceValid merged (arrowTarget arrow)}
+      -> datum:{AtlasMergeDatum x | atlasAcceptsDatum merged (arrowSource arrow) datum}
+      -> {applyInsertion (mapAtlasData merged arrow) datum == retagMergeDatum datum} @-}
+observedMap :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> Atlas b t AtlasMergeDatum () AtlasMergePageCell -> PageElementArrow t x y -> AtlasMergeDatum x -> ()
+observedMap = mergeAtlasMap
+
+{-@ observedRaw :: side:AtlasMergeSide -> owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s x z |
+           Extent.cellHasOrigin owner (arrowSource arrow) && Extent.cellTraceValid owner (arrowSource arrow)
+           && Extent.cellHasOrigin owner (arrowTarget arrow) && Extent.cellTraceValid owner (arrowTarget arrow)}
+      -> datum:{d x | atlasAcceptsDatum owner (arrowSource arrow) datum}
+      -> {retagMergeDatum (applyInsertion (mergeComponent side owner (arrowSource arrow)) datum)
+           == applyInsertion (mergeComponent side owner (arrowTarget arrow))
+                (applyInsertion (mapAtlasData owner arrow) datum)} @-}
+observedRaw :: AtlasMergeSide -> Atlas a s d o f -> PageElementArrow s x z -> d x -> ()
+observedRaw = mergeComponentNaturality
+
+{-@ observedSquare :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{Atlas b t AtlasMergeDatum () (NaturalCell left right) |
+           atlasFolio merged == atlasMergeFolio left right
+           && atlasActionMembership (atlasPresentationAction (atlasDescription merged)) == atlasMembership (mergeCellContains left right)
+           && atlasActionMap (atlasPresentationAction (atlasDescription merged)) == mergeDataMap left right}
+      -> side:AtlasMergeSide -> owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s x z | Extent.cellTraceValid owner (arrowSource arrow)
+           && Extent.cellTraceValid owner (arrowTarget arrow)}
+      -> lifted:{PageElementArrow t y w | Extent.cellTraceValid merged (arrowSource lifted)
+           && Extent.cellTraceValid merged (arrowTarget lifted)}
+      -> datum:{d x | atlasAcceptsDatum owner (arrowSource arrow) datum}
+      -> image:{AtlasMergeDatum y | atlasAcceptsDatum merged (arrowSource lifted) image
+           && image == applyInsertion (mergeComponent side owner (normalizeAtlasElement owner (arrowSource arrow))) datum}
+      -> {applyInsertion (mergeComponent side owner (normalizeAtlasElement owner (arrowTarget arrow)))
+               (applyInsertion (mapAtlasData owner arrow) datum)
+           == applyInsertion (mapAtlasData merged lifted) image} @-}
+observedSquare :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> Atlas b t AtlasMergeDatum () AtlasMergePageCell -> AtlasMergeSide -> Atlas a s d o f
+  -> PageElementArrow s x z -> PageElementArrow t y w -> d x -> AtlasMergeDatum y -> ()
+observedSquare = mergeComponentSquare
+"""
+
+MERGE_NATURAL_GUARDS = {}
+for label, observer, claim, incorrect in (
+    ("transport", "Map", "== retagMergeDatum", "/= retagMergeDatum"),
+    ("origin rank", "Raw", "== applyInsertion (mergeComponent", "/= applyInsertion (mergeComponent"),
+    ("square", "Square", "== applyInsertion (mapAtlasData merged", "/= applyInsertion (mapAtlasData merged"),
+):
+    MERGE_NATURAL_GUARDS[f"merge naturality retains {label}"] = public_observation_guard(
+        MERGE_NATURAL_PUBLIC_SOURCE, f"observed{observer}", claim, incorrect, delegate_postcondition=True)
+for observer in ("Map", "Square"):
+    for label, premise in (
+        ("folio", "atlasFolio merged == atlasMergeFolio left right"),
+        ("membership", "atlasActionMembership (atlasPresentationAction (atlasDescription merged))"
+                       " == atlasMembership (mergeCellContains left right)"),
+        ("action", "atlasActionMap (atlasPresentationAction (atlasDescription merged)) == mergeDataMap left right"),
+    ):
+        MERGE_NATURAL_GUARDS[f"merge naturality {observer.lower()} requires {label}"] = public_observation_guard(
+            MERGE_NATURAL_PUBLIC_SOURCE, f"observed{observer}", premise, "True")
+
+for observer, label, premise in (
+    ("Map", "source", "Extent.cellTraceValid merged (arrowSource arrow)"),
+    ("Map", "destination", "Extent.cellTraceValid merged (arrowTarget arrow)"),
+    ("Map", "datum", "atlasAcceptsDatum merged (arrowSource arrow) datum"),
+    ("Raw", "source origin", "Extent.cellHasOrigin owner (arrowSource arrow)"),
+    ("Raw", "destination origin", "Extent.cellHasOrigin owner (arrowTarget arrow)"),
+    ("Raw", "datum", "atlasAcceptsDatum owner (arrowSource arrow) datum"),
+    ("Square", "source", "Extent.cellTraceValid owner (arrowSource arrow)"),
+    ("Square", "destination", "Extent.cellTraceValid owner (arrowTarget arrow)"),
+    ("Square", "lifted source", "Extent.cellTraceValid merged (arrowSource lifted)"),
+    ("Square", "lifted destination", "Extent.cellTraceValid merged (arrowTarget lifted)"),
+    ("Square", "datum", "atlasAcceptsDatum owner (arrowSource arrow) datum"),
+    ("Square", "accepted image", "atlasAcceptsDatum merged (arrowSource lifted) image"),
+    ("Square", "actual image", "image == applyInsertion (mergeComponent side owner"
+                               " (normalizeAtlasElement owner (arrowSource arrow))) datum"),
+):
+    MERGE_NATURAL_GUARDS[f"merge naturality {observer.lower()} requires {label}"] = public_observation_guard(
+        MERGE_NATURAL_PUBLIC_SOURCE, f"observed{observer}", premise, "True")
+
+
+MERGE_ALLOCATED_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeAllocatedPublicGuard where
+import Atlas
+import AtlasMerge.Action (mergeDataMap)
+import AtlasMerge.Assembly (atlasMergeFolio, atlasMergeLength)
+import AtlasMerge.Component (leftMergeAt, rightMergeAt)
+import AtlasMerge.Data (AtlasMergeDatum, AtlasMergeSide (..))
+import AtlasMerge.InclusionAction
+import AtlasMerge.Morphism
+import AtlasMerge.Page (AtlasMergePageCell, mergePageContains)
+import AtlasMerge.Resolution (mergeCellContains)
+import Numeric.Natural (Natural)
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+{-@ opaque-reflect atlasMembership @-}
+{-@ opaque-reflect atlasActionMembership @-}
+{-@ opaque-reflect atlasActionMap @-}
+{-@ type GuardFinal L R = {cell:AtlasMergePageCell |
+      mergePageContains (atlasFolio L) (atlasFolio R) (atlasMergeLength L R - 2) cell} @-}
+"""
+MERGE_ALLOCATED_REQUIREMENTS = {
+    "folio": "atlasFolio merged == atlasMergeFolio left right",
+    "membership": "atlasActionMembership (atlasPresentationAction (atlasDescription merged)) == atlasMembership (mergeCellContains left right)",
+    "map": "atlasActionMap (atlasPresentationAction (atlasDescription merged)) == mergeDataMap left right",
+}
+MERGE_ALLOCATED_OWNER = "\n           && ".join(MERGE_ALLOCATED_REQUIREMENTS.values())
+
+for side, scope, _ in MERGE_SIDES:
+    owner = side.lower()
+    MERGE_ALLOCATED_PUBLIC_SOURCE += f"""
+{{-@ observed{side}Action :: witness:AtlasObjectMap {side}AtlasMergeObjectMap
+      -> left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{{Atlas b t AtlasMergeDatum () (GuardFinal left right) | {MERGE_ALLOCATED_OWNER}}}
+      -> {{action:AtlasMorphismAction {side}AtlasMergeObjectMap {scope}a b {scope}s t {scope}d AtlasMergeDatum {scope}o {scope}f () (GuardFinal left right) |
+           atlasMorphismSource action == {owner} && atlasMorphismTarget action == merged
+           && atlasMorphismObjectMapWitness action == witness
+           && mapAtlasMorphismActionObject action == {owner}MergeObject left right merged
+           && mapAtlasMorphismActionComponent action == mergeComponentFor witness left right merged AtlasMerge{side} {owner}
+                ({owner}MergeObject left right merged) ({owner}MergeAt left right merged)}} @-}}
+observed{side}Action :: AtlasObjectMap {side}AtlasMergeObjectMap
+  -> Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Atlas b t AtlasMergeDatum () AtlasMergePageCell
+  -> AtlasMorphismAction {side}AtlasMergeObjectMap {scope}a b {scope}s t {scope}d AtlasMergeDatum {scope}o {scope}f () AtlasMergePageCell
+observed{side}Action = {owner}MergeAction
+"""
+
+MERGE_ALLOCATED_GUARDS = {}
+for side, _, _ in MERGE_SIDES:
+    owner = side.lower()
+    for label, expr in (
+        ("source", "atlasMorphismSource action"),
+        ("target", "atlasMorphismTarget action"),
+        ("map witness", "atlasMorphismObjectMapWitness action"),
+        ("object", "mapAtlasMorphismActionObject action"),
+        ("component", "mapAtlasMorphismActionComponent action"),
+    ):
+        MERGE_ALLOCATED_GUARDS[f"merge allocated {owner} retains {label}"] = public_observation_guard(
+            MERGE_ALLOCATED_PUBLIC_SOURCE, f"observed{side}Action", expr + " ==", expr + " /=", delegate_postcondition=True)
+    for label, premise in MERGE_ALLOCATED_REQUIREMENTS.items():
+        MERGE_ALLOCATED_GUARDS[f"merge allocated {owner} requires {label}"] = public_observation_guard(
+            MERGE_ALLOCATED_PUBLIC_SOURCE, f"observed{side}Action", premise, "True")
+
+
+MERGE_ORDERED_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeOrderedPublicGuard where
+import Atlas
+import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
+import qualified AtlasExtent as Extent
+import AtlasMerge
+import AtlasMerge.Action (mergeDataMap)
+import AtlasMerge.InclusionAction (leftMergeAction, rightMergeAction)
+import AtlasMerge.Internal (leftOrderedAction, rightOrderedAction)
+import AtlasMerge.Morphism (LeftAtlasMergeObjectMap, RightAtlasMergeObjectMap)
+import AtlasMerge.Page (mergePageContains)
+import AtlasMerge.Preimage (leftMergeObjectPreimage, rightMergeObjectPreimage)
+import AtlasMerge.Resolution (mergeCellContains)
+import AtlasOrderedInclusion (inclusionNormalized)
+import AtlasTransposal
+  (atlasTransposalSourceOwner, atlasTransposalTargetOwner, mapAtlasTransposalObject, atlasTransposalPreimage)
+import AtlasTransposal.Action (mapTransposalMorphismElement)
+import Folio (folioLength)
+import Numeric.Natural (Natural)
+import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalTransposal)
+import OrderedAtlasTransposal.Action
+  (OrderedMorphismAction, orderedMorphism, orderedObjectPreimage, orderedObjectPreimageFor
+  , orderedMorphismActionFor, orderedAtlasTransposalFromAction)
+import PageElements.Structure (PageElement, pageElementPage)
+{-@ embed Natural as int @-}
+{-@ opaque-reflect atlasMembership @-}
+{-@ opaque-reflect atlasActionMembership @-}
+{-@ opaque-reflect atlasActionMap @-}
+{-@ opaque-reflect leftMergeAction @-}
+{-@ opaque-reflect rightMergeAction @-}
+{-@ opaque-reflect atlasObjectMap @-}
+{-@ opaque-reflect atlasWitness @-}
+{-@ opaque-reflect orderedAtlasTransposalFromAction @-}
+{-@ type GuardFinal L R = {cell:AtlasMergePageCell |
+      mergePageContains (atlasFolio L) (atlasFolio R) (atlasMergeLength L R - 2) cell} @-}
+
+{-@ observedNormalized :: owner:Atlas a s d o f
+      -> target:{Atlas b t e h g | folioLength (atlasFolio owner) < folioLength (atlasFolio target)}
+      -> x:{PageElement s u | normalizeAtlasElement owner x == x}
+      -> p:{PageElement t v | Extent.cellTraceValid target p && pageElementPage p == pageElementPage x + 1}
+      -> {normalizeAtlasElement target p == p} @-}
+observedNormalized :: Atlas a s d o f -> Atlas b t e h g -> PageElement s u -> PageElement t v -> ()
+observedNormalized = inclusionNormalized
+"""
+
+for side, scope, _ in MERGE_SIDES:
+    owner = side.lower()
+    args = "left" if side == "Left" else "left right"
+    MERGE_ORDERED_PUBLIC_SOURCE += f"""
+{{-@ observed{side}Packet :: witness:AtlasObjectMap {side}AtlasMergeObjectMap
+      -> left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{{Atlas b t AtlasMergeDatum () (GuardFinal left right) | {MERGE_ALLOCATED_OWNER}}}
+      -> {{packet:OrderedMorphismAction {side}AtlasMergeObjectMap {scope}a b {scope}s t {scope}d AtlasMergeDatum {scope}o {scope}f () (GuardFinal left right) |
+           orderedMorphism packet == {owner}MergeAction witness left right merged
+           && atlasMorphismSource (orderedMorphism packet) == {owner}
+           && atlasMorphismTarget (orderedMorphism packet) == merged
+           && orderedObjectPreimage packet == {owner}MergeObjectPreimage {args}}} @-}}
+observed{side}Packet :: AtlasObjectMap {side}AtlasMergeObjectMap
+  -> Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Atlas b t AtlasMergeDatum () AtlasMergePageCell
+  -> OrderedMorphismAction {side}AtlasMergeObjectMap {scope}a b {scope}s t {scope}d AtlasMergeDatum {scope}o {scope}f () AtlasMergePageCell
+observed{side}Packet = {owner}OrderedAction
+
+{{-@ observed{side}Ordered :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{{Atlas b t AtlasMergeDatum () (GuardFinal left right) | {MERGE_ALLOCATED_OWNER}}}
+      -> {{result:OrderedAtlasTransposal (AtlasObject {scope}a {scope}s {scope}d) (AtlasObject b t AtlasMergeDatum) |
+           result == orderedAtlasTransposalFromAction (atlasWitness {owner}) (atlasWitness merged)
+             (orderedMorphismActionFor atlasObjectEquality atlasObjectEquality
+               ({owner}OrderedAction atlasObjectMap left right merged))
+           && mapAtlasTransposalObject (orderedAtlasTransposalTransposal result)
+                == mapTransposalMorphismElement (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality
+                     ({owner}MergeAction atlasObjectMap left right merged))
+           && atlasTransposalPreimage (orderedAtlasTransposalTransposal result)
+                == orderedObjectPreimageFor atlasObjectEquality atlasObjectEquality
+                     ({owner}OrderedAction atlasObjectMap left right merged)
+           && atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner {owner})
+           && atlasTransposalTargetOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner merged)}} @-}}
+observed{side}Ordered :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> Atlas b t AtlasMergeDatum () AtlasMergePageCell
+  -> OrderedAtlasTransposal (AtlasObject {scope}a {scope}s {scope}d) (AtlasObject b t AtlasMergeDatum)
+observed{side}Ordered = atlasMerge{side}OrderedTransposal
+"""
+
+MERGE_ORDERED_GUARDS = {
+    "merge ordered retains normalization": public_observation_guard(
+        MERGE_ORDERED_PUBLIC_SOURCE, "observedNormalized", "target p == p", "target p /= p", delegate_postcondition=True),
+    "merge ordered requires depth": public_observation_guard(
+        MERGE_ORDERED_PUBLIC_SOURCE, "observedNormalized", "folioLength (atlasFolio owner) < folioLength (atlasFolio target)", "True"),
+}
+for side, _, _ in MERGE_SIDES:
+    owner = side.lower()
+    for label, method, claim in (
+        ("action", "Packet", "orderedMorphism packet =="),
+        ("source", "Packet", "atlasMorphismSource (orderedMorphism packet) =="),
+        ("target", "Packet", "atlasMorphismTarget (orderedMorphism packet) =="),
+        ("inverse", "Packet", "orderedObjectPreimage packet =="),
+        ("construction", "Ordered", "result == orderedAtlasTransposalFromAction"),
+        ("object map", "Ordered", "== mapTransposalMorphismElement"),
+        ("inverse map", "Ordered", "== orderedObjectPreimageFor"),
+        ("source owner", "Ordered", f"== Just (atlasOwner {owner})"),
+        ("target owner", "Ordered", "== Just (atlasOwner merged)"),
+    ):
+        MERGE_ORDERED_GUARDS[f"merge ordered {owner} retains {label}"] = public_observation_guard(
+            MERGE_ORDERED_PUBLIC_SOURCE, f"observed{side}{method}", claim, claim.replace("==", "/="),
+            delegate_postcondition=True)
+    for method in ("Packet", "Ordered"):
+        for label, premise in MERGE_ALLOCATED_REQUIREMENTS.items():
+            MERGE_ORDERED_GUARDS[f"merge ordered {owner} {method.lower()} requires {label}"] = public_observation_guard(
+                MERGE_ORDERED_PUBLIC_SOURCE, f"observed{side}{method}", premise, "True")
+
+
+MERGE_MORPHISM_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeMorphismPublicGuard where
+import Atlas (Atlas, AtlasMappedObject, AtlasObjectMap, atlasFolio, atlasPageElements, mapPrimitiveElement)
+import qualified AtlasExtent as Extent
+import AtlasInclusionTrace (inclusionTrace, inclusionTraceSuffix)
+import AtlasMerge.Assembly (atlasMergeFolio, atlasMergeLength)
+import AtlasMerge.Data (AtlasMergeDatum, AtlasMergeSide (..))
+import AtlasMerge.Inclusion (rightMergePosition)
+import AtlasMerge.Morphism
+import AtlasMerge.Page (AtlasMergePageCell, mergePageContains)
+import AtlasMerge.Transport (mergeOccurrenceTraceValid)
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+import PageElements (pageElementIndex, folioPageOrderType)
+import PageElements.Ownership (pageElementLookupResult)
+import PageElements.Structure
+  ( PageElement (..), SomePageElement (..), somePageElementPrecedes, somePageElementTransported, traceSuffix )
+
+{-@ opaque-reflect pageElementIndex @-}
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+{-@ type RawFinal L R = {cell:AtlasMergePageCell |
+      mergePageContains (atlasFolio L) (atlasFolio R) (atlasMergeLength L R - 2) cell} @-}
+
+{-@ observedSuffix :: shift:(Natural -> Ordinal -> Ordinal) -> xs:[Ordinal]
+      -> ys:{[Ordinal] | traceSuffix xs ys}
+      -> {traceSuffix (inclusionTrace shift xs) (inclusionTrace shift ys)} @-}
+observedSuffix :: (Natural -> Ordinal -> Ordinal) -> [Ordinal] -> [Ordinal] -> ()
+observedSuffix = inclusionTraceSuffix
+"""
+
+for side, scope, position in MERGE_SIDES:
+    owner = side.lower()
+    shift = f"(mergeShift left AtlasMerge{side})"
+    lifted = f"mapPrimitiveElement witness {owner} merged ({owner}MergeObject left right merged)"
+    MERGE_MORPHISM_PUBLIC_SOURCE += f"""
+{{-@ observed{side}Trace :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> source:{{PageElement {scope}s x | Extent.cellTraceValid {owner} source}}
+      -> target:{{PageElement t y | mergeOccurrenceTraceValid left right target
+           && pageElementPage target == pageElementPage source + 1
+           && pageElementPosition target == {position}}}
+      -> {{pageElementTrace target == inclusionTrace {shift} (pageElementTrace source)}} @-}}
+observed{side}Trace :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> PageElement {scope}s x -> PageElement t y -> ()
+observed{side}Trace = {owner}MergeTraceLookup
+
+{{-@ observed{side}Object :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{{Atlas b t AtlasMergeDatum () (RawFinal left right) | atlasFolio merged == atlasMergeFolio left right}}
+      -> source:PageElement {scope}s x
+      -> {{result:PageElement t (AtlasMappedObject {side}AtlasMergeObjectMap x) |
+           pageElementPage result == pageElementPage source + 1
+           && pageElementTrace result == inclusionTrace {shift} (pageElementTrace source)
+           && (Extent.cellTraceValid {owner} source <=> Extent.cellTraceValid merged result)
+           && (Extent.cellTraceValid {owner} source =>
+                mergeOccurrenceTraceValid left right result
+                && pageElementPosition result == {position}
+                && pageElementLookupResult (pageElementIndex (atlasPageElements merged)
+                   (pageElementPage result) (pageElementPosition result)) == Just (SomePageElement result))}} @-}}
+observed{side}Object :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> Atlas b t AtlasMergeDatum () AtlasMergePageCell
+  -> PageElement {scope}s x -> PageElement t (AtlasMappedObject {side}AtlasMergeObjectMap x)
+observed{side}Object = {owner}MergeObject
+
+{{-@ observed{side}Arrow :: witness:AtlasObjectMap {side}AtlasMergeObjectMap
+      -> left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{{Atlas b t AtlasMergeDatum () (RawFinal left right) | atlasFolio merged == atlasMergeFolio left right}}
+      -> first:SomePageElement {scope}s
+      -> second:{{SomePageElement {scope}s | somePageElementPrecedes first second && somePageElementTransported first second}}
+      -> {{(somePageElementPrecedes ({lifted} first) ({lifted} second))
+           && (somePageElementTransported ({lifted} first) ({lifted} second))}} @-}}
+observed{side}Arrow :: AtlasObjectMap {side}AtlasMergeObjectMap
+  -> Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Atlas b t AtlasMergeDatum () AtlasMergePageCell
+  -> SomePageElement {scope}s -> SomePageElement {scope}s -> ()
+observed{side}Arrow = {owner}MergeArrow
+"""
+
+MERGE_MORPHISM_GUARDS = {
+    "merge morphism retains suffix direction": public_observation_guard(
+        MERGE_MORPHISM_PUBLIC_SOURCE, "observedSuffix",
+        "traceSuffix (inclusionTrace shift xs) (inclusionTrace shift ys)",
+        "traceSuffix (inclusionTrace shift ys) (inclusionTrace shift xs)", delegate_postcondition=True),
+    "merge morphism requires source suffix": public_observation_guard(
+        MERGE_MORPHISM_PUBLIC_SOURCE, "observedSuffix", "traceSuffix xs ys", "True"),
+}
+for side, scope, position in MERGE_SIDES:
+    owner = side.lower()
+    for label, method, old, new in (
+        ("lookup trace", "Trace", "== inclusionTrace", "/= inclusionTrace"),
+        ("page", "Object", "pageElementPage source + 1", "pageElementPage source + 2"),
+        ("trace", "Object", "pageElementTrace result ==", "pageElementTrace result /="),
+        ("invalidity", "Object", f"Extent.cellTraceValid {owner} source <=> ", ""),
+        ("position", "Object", "pageElementPosition result ==", "pageElementPosition result /="),
+        ("indexed object", "Object", "== Just (SomePageElement result)", "/= Just (SomePageElement result)"),
+        ("page order", "Arrow", "(somePageElementPrecedes", "not (somePageElementPrecedes"),
+        ("transport", "Arrow", "(somePageElementTransported", "not (somePageElementTransported"),
+    ):
+        MERGE_MORPHISM_GUARDS[f"merge morphism {owner} retains {label}"] = public_observation_guard(
+            MERGE_MORPHISM_PUBLIC_SOURCE, f"observed{side}{method}", old, new, delegate_postcondition=True)
+    for label, method, premise in (
+        ("source", "Trace", f"Extent.cellTraceValid {owner} source"),
+        ("selected trace", "Trace", "mergeOccurrenceTraceValid left right target"),
+        ("selected page", "Trace", "pageElementPage target == pageElementPage source + 1"),
+        ("selected position", "Trace", f"pageElementPosition target == {position}"),
+        ("folio", "Object", "atlasFolio merged == atlasMergeFolio left right"),
+        ("page order", "Arrow", "somePageElementPrecedes first second"),
+        ("transport", "Arrow", "somePageElementTransported first second"),
+    ):
+        MERGE_MORPHISM_GUARDS[f"merge morphism {owner} requires {label}"] = public_observation_guard(
+            MERGE_MORPHISM_PUBLIC_SOURCE, f"observed{side}{method}", premise, "True")
 
 
 MERGE_COMPONENT_PUBLIC_SOURCE = r"""
@@ -28582,8 +29570,10 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_GUARDS)
+        check_group(*confederation_fold_client(pattern))
         check_group(CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, CONFEDERATION_PRESENTATION_GUARDS)
         check_group(CONFEDERATION_ARROW_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS | CONFEDERATION_HOM_GUARDS)
+        check_group(CONFEDERATION_CANONICAL_PUBLIC_SOURCE, CONFEDERATION_CANONICAL_GUARDS)
         check_group(MERGE_ACTION_PUBLIC_SOURCE, MERGE_ACTION_GUARDS)
         check_group(MERGE_PAGE_PUBLIC_SOURCE, MERGE_PAGE_GUARDS)
         check_group(MERGE_RESOLUTION_PUBLIC_SOURCE, MERGE_RESOLUTION_GUARDS)
@@ -28597,6 +29587,13 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(SEQUENCE_ORDERED_PUBLIC_SOURCE, SEQUENCE_ORDERED_GUARDS)
         check_group(MERGE_COMPONENT_PUBLIC_SOURCE, MERGE_COMPONENT_PUBLIC_GUARDS)
         check_group(MERGE_INCLUSION_PUBLIC_SOURCE, MERGE_INCLUSION_GUARDS)
+        check_group(MERGE_OWNER_PUBLIC_SOURCE, MERGE_OWNER_GUARDS)
+        check_group(MERGE_ORDER_PUBLIC_SOURCE, MERGE_ORDER_GUARDS)
+        check_group(MERGE_PREIMAGE_PUBLIC_SOURCE, MERGE_PREIMAGE_GUARDS)
+        check_group(MERGE_NATURAL_PUBLIC_SOURCE, MERGE_NATURAL_GUARDS)
+        check_group(MERGE_MORPHISM_PUBLIC_SOURCE, MERGE_MORPHISM_GUARDS)
+        check_group(MERGE_ALLOCATED_PUBLIC_SOURCE, MERGE_ALLOCATED_GUARDS)
+        check_group(MERGE_ORDERED_PUBLIC_SOURCE, MERGE_ORDERED_GUARDS)
         check_group(CHARTER_IMAGE_COVERAGE_PUBLIC_SOURCE, CHARTER_IMAGE_COVERAGE_PUBLIC_GUARDS)
         check_group(CHARTER_ORDERED_COVERAGE_PUBLIC_SOURCE, CHARTER_ORDERED_COVERAGE_PUBLIC_GUARDS)
         check_group(CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, CHARTER_OBJECT_PREIMAGE_PUBLIC_GUARDS)
