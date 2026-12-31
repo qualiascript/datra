@@ -3089,6 +3089,23 @@ testAtlasConfederation =
                         , composeAtlasConfederationComponentHoms same step
                         ]
                     )
+                  -- Two occurrences of the same Atlas have indistinguishable owners.
+                  -- The inner tag and path length must still follow the chosen branch.
+                  let twice = mergeAtlasConfederations leftAtom leftAtom
+                      twiceWitness = atlasConfederationWitness twice
+                      includeLeft = leftAtlasConfederationInclusion leftAtom leftAtom
+                      includeRight = rightAtlasConfederationInclusion leftAtom leftAtom
+                      paired = mergeAtlasConfederationHoms leftAtom leftAtom twice twice
+                        (includeRight Category.. composedHom) includeLeft
+                      observe tag =
+                        ( mapAtlasConfederationIndex twiceWitness paired tag
+                        , componentPrimitiveCount
+                            (mapAtlasConfederationComponent twiceWitness paired tag)
+                        )
+                  assert "paired arrows preserve nested tags and paths for repeated Atlas values"
+                    ( observe (Left ()) == (Left (Right ()), 2)
+                      && observe (Right ()) == (Right (Left ()), 0)
+                    )
                   let merged = atlasHorizontalSum leftAtom rightAtom
                       lemmaResult = horizontalLemma leftAtom rightAtom
                   do
