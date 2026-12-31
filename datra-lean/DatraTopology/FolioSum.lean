@@ -1,5 +1,5 @@
 import DatraTopology.Dependent
-import Executable.Ordinal
+import DatraMath.Pairing
 
 /-!
 # Folio sums of indexed occurrences

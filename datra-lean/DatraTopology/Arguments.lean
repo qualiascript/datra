@@ -1,5 +1,5 @@
 import DatraTopology.Omission
-import Executable.Atlas.TotalMap
+import DatraMath.Singleton
 
 /-!
 # The finest topology for matched assignments
@@ -184,12 +184,5 @@ theorem total_iff_omission_descent (A : AtlMap) :
   · intro h k
     obtain ⟨cert⟩ := h k (Set.notMem_empty k)
     exact cert.nonempty_subsingleton
-
-/-- An existing executable total-map certificate supplies descent. -/
-theorem executableTotal_descent {X : Datra.Executable.Atlas}
-    (a : Datra.Executable.TotalAtlasMap X) :
-    Presieve.IsSheaf (omissionTopology (slots (TerritoryIndex a.underlying.toSemantics.obj))
-      (defaults ∅)) (regionalAssignments a.underlying.toSemantics) :=
-  (total_iff_omission_descent _).mp a.isTotalAtlasMap
 
 end Datra.Topology

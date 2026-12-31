@@ -45,3 +45,8 @@ topology:
 .PHONY: paper
 paper:
 	$(MAKE) -C datra-docs paper
+
+.PHONY: paper-lean
+paper-lean:
+	python3 scripts/paper_lean.py
+	$(LAKE) env lean datra-docs/DatraPaper.lean

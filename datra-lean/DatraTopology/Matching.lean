@@ -1,4 +1,5 @@
 import DatraTopology.Argumentative
+import DatraTopology.TestObjects
 
 /-!
 # Base change of a partial matcher
@@ -52,36 +53,18 @@ theorem maximal {P : (Set I)ᵒᵖ ⥤ Type u} (raw : P ⟶ T) (out : P ⟶ assi
   exact (congrArg (m Y) (congrFun (raw.naturality f) p).symm).trans
     ((runs Y (P.map f p)).trans (congrArg some (congrFun (out.naturality f) p)))
 
-attribute [local instance] Types.instFunLike Types.instConcreteCategory
-
 /-- A sheafification test for any proposed presentation of the assignment
 sheaf. Only the non-forced singleton views can detect extra syntax. -/
 theorem sheafification_iff (q : T ⟶ assignments R) :
     (assignmentTopology R).W q ↔
       ∀ i : I, ¬ Nonempty (SingletonDominion (R i)) →
         Function.Bijective (q.app (op ({i} : Set I))) := by
-  rw [GrothendieckTopology.W_iff_isLocallyBijective]
+  unfold assignmentTopology
+  rw [testObjects_W_iff]
   constructor
-  · rintro ⟨inj, surj⟩ i hi
-    let Y : Set I := {i}
-    constructor
-    · intro a b eq
-      have h := inj.equalizerSieve_mem a b eq Y ⟨i, rfl, hi⟩ (𝟙 Y)
-      change T.map (𝟙 Y).op a = T.map (𝟙 Y).op b at h
-      simpa using h
-    · intro a
-      obtain ⟨b,h⟩ := surj.imageSieve_mem (U := Y) a Y ⟨i,rfl,hi⟩ (𝟙 Y)
-      exact ⟨b, by simpa using h⟩
-  · intro h
-    constructor
-    · constructor
-      rintro X a b eq _ ⟨i,rfl,hi⟩ f
-      apply (h i hi).injective
-      exact (congrFun (q.naturality f.op) a).trans
-        ((congrArg ((assignments R).map f.op) eq).trans (congrFun (q.naturality f.op) b).symm)
-    · constructor
-      rintro X a _ ⟨i,rfl,hi⟩ f
-      exact (h i hi).surjective _
+  · exact fun h i hi => h _ ⟨i, rfl, hi⟩
+  · rintro h _ ⟨i, rfl, hi⟩
+    exact h i hi
 
 theorem answer_isSheafification_iff :
     (assignmentTopology R).W (answer m) ↔

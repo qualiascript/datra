@@ -5,8 +5,8 @@ defaultTargets = ["datra"]
 [[lean_lib]]
 name = "Datra"
 srcDir = "datra-lean"
-roots = ["Semantics", "DatraTopology"]
-globs = ["Semantics", "DatraTopology", "DatraTopology.+", "Executable.+"]
+roots = ["Semantics", "DatraPaper", "DatraTopology"]
+globs = ["Semantics", "DatraMath.+", "DatraPaper", "DatraTopology", "DatraTopology.+", "Executable.+"]
 
 [[lean_lib]]
 name = "datra"
