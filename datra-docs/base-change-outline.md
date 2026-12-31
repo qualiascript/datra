@@ -4,6 +4,8 @@
 
 **When do several partial views of a call determine exactly one complete call?**
 
+The [dependent assignment theorem](#6-dependent-assignment-descent) answers this for arguments whose types depend on earlier values. [Folio sums](#7-folio-sums-and-finite-observations) apply it to different ways of reading a countable grid. The [comparison with April](#8-which-parts-of-the-april-construction-survive) records which constructions survive and under what hypotheses.
+
 Take the [primer’s](primer.tex) three regions $A=\{1,4,7\}$, $B=\{2,3,5\}$ and $C=\{6,8,9\}$. Require $A$ and $B$. Give $C$ the default $6$. Two callers supply the following views of the same assignment.
 
 | View | $A$ | $B$ | $C$ |
@@ -18,7 +20,7 @@ These are views of a matched call. A hidden position lies outside a view’s con
 
 ## Abstract
 
-We characterize the finest Grothendieck topology for which assignments to a fixed signature form a sheaf. A sieve covers precisely when each position it fails to observe has exactly one accepted value. This connects descent to the executable singleton certificates used by Datra. We compare two ways to generate covers from permission to omit arguments. Allowing every omission forces all required positions to be uniquely inferable. Allowing families of views that jointly retain the required positions supports arbitrary argument types and explicit overrides. Applied to the final regions of an Atlas Map with no distinguished defaults, unrestricted omission descent is equivalent to the preprint’s totality predicate.
+We characterize the finest Grothendieck topology for assignments over a well-founded order of prerequisites. A sieve covers precisely when each hidden position has exactly one accepted value for every legal assignment of its prerequisites. On a countable grid, every prime folio layout generates the same sieve of finite views as diagonal traversal, provided the cumulative views include prerequisites and each position has finitely many predecessors. This connects descent to the executable singleton certificates used by Datra. We compare two ways to generate covers from permission to omit arguments. Allowing every omission forces all required positions to be uniquely inferable. Allowing families of views that jointly retain the required positions supports arbitrary argument types and explicit overrides. Applied to the final regions of an Atlas Map with no distinguished defaults, unrestricted omission descent is equivalent to the preprint’s totality predicate.
 
 ## 1. The finest topology for matched calls
 
@@ -168,9 +170,129 @@ Every such observation factors through restriction. For the reverse implication,
 
 [Companion proofs](../datra-lean/DatraTopology/Basic.lean) · `covered_map_iff`, `charter_cover_iff`, `observationAdjunction`, `onDominions_leftExact`, `viaCoalition_fullyFaithful`, `observation_iff`.
 
-## 6. Next results for dependent arguments
+## 6. Dependent assignment descent
 
-**First target — gluing with prerequisites.** Suppose the accepted payload type is $R(n)$ for an earlier choice $n$. A view containing the payload alone may not even have a well-defined type. Use contexts closed under prerequisites. The smallest view of the payload now includes $n$. Formulate descent relative to a fixed assignment of the prerequisites, and ask when every hidden fiber has a unique inhabitant. This recovers §1 when the prerequisite relation is empty. A proof must also handle the order in which hidden prerequisites are recovered.
+Suppose a call supplies a number $n$ and an identifier $k$. If the signature requires $k=2n$, a view of $n$ determines the identifier. If it accepts $0\leq k\leq n$, the same is true at $n=0$ and false at $n=1$. A cover of the signature must work over **every valid earlier assignment**. A test at one input cannot establish that.
+
+Let $I$ be a well-founded partially ordered set of positions. Write $j<i$ when $i$ may depend on $j$. Contexts are lower sets. In particular, retaining a payload also retains every prerequisite needed to type it. Write
+
+$$
+B_i=\{j\mid j<i\},\qquad P_i=B_i\cup\{i\}.
+$$
+
+At $i$ fix an ambient type $V_i$ and a rule $R_i(b,v)$ that can inspect all earlier values $b$ on $B_i$. A call on $X$ is a family of values $a_i$ with $R_i(a|_{B_i},a_i)$ at each position. Restricting a call preserves these proofs because the entire prerequisite context stays available. Denote the resulting presheaf by $F$.
+
+**Dependent assignment theorem.** The finest Grothendieck topology for which $F$ is a sheaf has the following covers.
+
+$$
+S\in J_R(X)
+\quad\Longleftrightarrow\quad
+\forall i\in X,\quad P_i\notin S\ \Longrightarrow\
+\forall b\in F(B_i),\quad \exists!\,v\in V_i,\ R_i(b,v).
+$$
+
+The singleton certificate has moved inside the quantifier over earlier calls. The unique value can vary with $b$. If $B_i$ has no legal assignment, the condition there is vacuous. If a legal $b$ admits no extension, the condition fails. With discrete dependencies the prerequisite context is empty, and the criterion reduces to §1.
+
+**Proof.** Look at one restriction $F(P_i)\to F(B_i)$. Its fiber over $b$ consists of precisely the accepted values at $i$. We can extend $b$ by any such value, then read it back at $i$. Thus the restriction is bijective exactly when each of those fibers has a singleton certificate.
+
+Suppose a cover misses $P_i$. Pull it back to $P_i$. Every view left in it misses $i$, since any lower set containing $i$ contains all of $P_i$. Every such view factors through $B_i$. Hence $B_i\hookrightarrow P_i$ generates a cover. Its sheaf condition is the bijection just described. This proves necessity and supplies the test objects for the topology.
+
+Conversely, reconstruct the call by well-founded induction. If $P_i$ is visible, read its local call. Otherwise first reconstruct all predecessor views. Their restrictions agree by uniqueness on smaller views, so they assemble to a legal $b$ on $B_i$. Extend $b$ uniquely to $P_i$. The same overlap argument assembles all principal views into the unique global call. $\square$
+
+The proof allows branching and infinitely many prerequisites. Well-foundedness supplies the induction. Finiteness enters separately when asking for finite observations.
+
+[Lean proof](../datra-lean/DatraTopology/Dependent.lean) · `Call`, `Fiber`, `inferable_iff_bijective`, `assemble`, `assignments_descent`, `assignments_isSheaf_iff_le`. The [checked examples](../datra-lean/DatraTopology/Examples.lean) include `doubled_forced`, `bounded_at_zero` and `bounded_not_forced`.
+
+## 7. Folio sums and finite observations
+
+How much does the order in which we read a countable family matter? Two layouts can give different groups at every step and still tell us exactly the same things about a complete call.
+
+### 7.1. From occurrences to a consolidation
+
+A **folio sum** in this companion consists of an injective rank $r:I\hookrightarrow\mathbb N$ and strictly increasing cuts $0=c_0<c_1<\cdots$. On an occupied set $X\subseteq I$, its $d$th block is
+
+$$
+L_d(X)=\{i\in X\mid c_d\leq r(i)<c_{d+1}\}.
+$$
+
+Read each block in rank order. An unoccupied rank contributes nothing. Empty blocks keep their numerical index until we pass to the chain of occupied blocks. The rank identifies an occurrence, so equal payloads at different positions remain distinct.
+
+**Regrouping lemma.** Every occurrence belongs to exactly one finite block. Consequently $\sum_d L_d(X)\cong X$. To find its block, take the first cut strictly above its rank. Strict growth gives uniqueness and injectivity bounds the block size by its width.
+
+The map from occupied ranks to occupied block indices is monotone and surjective. It therefore gives an actual [consolidation](../datra-lean/Semantics.lean) in the preprint’s sense. Any choice of one representative per nonempty block is strictly increasing. This ties the grouping operation to the elementary section criterion in [`Basic`](../datra-lean/DatraTopology/Basic.lean).
+
+The construction separates three choices. The rank orders occurrences. The cuts group them. The prerequisite order determines which reads are well typed. A folio sum alone specifies no data insertions, pagewise disjointness proofs or atlas merge presentation.
+
+### 7.2. Prime and diagonal sums
+
+A **prime folio sum** uses the grid $I=\mathbb N\times\mathbb N$, allowing countably many rows with countably many positions per row. The [April manuscript, §§II.5.5–9](../old/datra_maps.md?plain=1#L410-L451) requires an injective indexing strategy. The definition works with any such injection. The suggested prime-factor encoding needs an extra convention for the empty prime support, since only $1$ has that support.
+
+For the **diagonal sum**, take
+
+$$
+T_d=\frac{d(d+1)}2,\qquad c_d=T_d,\qquad r(n,k)=T_{n+k}+n.
+$$
+
+The two inequalities $T_{n+k}\leq r(n,k)<T_{n+k+1}$ put each cell in block $n+k$. Within that block the row index increases. This resolves a discrepancy in §II.5.9. Its displayed example uses $n+k$, while the prose gives $n-k$. The example agrees with the existing [executable pairing](../datra-lean/Executable/Ordinal.lean).
+
+| Input row | Column 0 | Column 1 | Column 2 |
+|---|---|---|---|
+| 0 | A | B | C |
+| 1 | D | E | |
+| 2 | F | G | |
+
+The first four blocks are $[A]$, $[B,D]$, $[C,E,F]$, $[G]$. The fifth is empty. The [Lean example](../datra-lean/DatraTopology/Examples.lean) computes the first four with the executable decoder and filters missing cells.
+
+### 7.3. Why different layouts give the same descent data
+
+A single diagonal generally omits prerequisites. Take the **cumulative** view after $d$ blocks and close it under prerequisites.
+
+$$
+X_d=\mathord{\downarrow}\{i\in X\mid r(i)<c_d\}.
+$$
+
+Here $X$ is a lower set. If the raw rows have arbitrary holes, the block construction still applies. Using them as a context additionally requires a dependency order for which the occupied positions are closed.
+
+**Finite-view theorem.** If every principal lower set is finite, the sieve generated by $X_d\hookrightarrow X$ consists exactly of the finite lower subsets of $X$. Every folio layout therefore generates the same sieve.
+
+**Proof.** A finite rank interval sees finitely many occurrences. Adding finitely many finite prerequisite sets keeps the stage finite. Conversely, the ranks in any finite view have a common bound. Take the first cut above that bound. The whole view is present by then. $\square$
+
+**Gluing theorem.** For a well-founded dependency order, a compatible sequence of stage calls $a_d\in F(X_d)$ extends to exactly one call on $X$. Indeed $P_i$ is present as soon as $i$ is read, so the stages cover by §6. This argument even works for infinite principal lower sets, though a stage can then be infinite.
+
+On the product-ordered grid, the diagonal stages are exactly $n+k<d$ inside $X$. Every prime layout generates the same finite-view sieve as the diagonal layout. Their finite prefixes, within-block orders and evaluation costs may differ.
+
+**Example.** Allow arbitrary naturals on the two axes. At each interior position require
+
+$$
+a_{m+1,n+1}=a_{m,n+1}+a_{m+1,n}.
+$$
+
+Both parents occur on the preceding diagonal. Every interior fiber is a singleton, so the axes alone cover the grid. The diagonal order tells us how to compute each new layer. The topology tells us which data suffice to determine it. See [`interior_forced` and `axes_cover`](../datra-lean/DatraTopology/Examples.lean).
+
+[Lean proofs](../datra-lean/DatraTopology/FolioSum.lean) · `occurrences`, `consolidation`, `stageSieve_iff`, `glue`, `diagonal_block`, `diagonal_stage`, `prime_same_sieve`, `mem_readDiagonal`.
+
+## 8. Which parts of the April construction survive?
+
+The [archived manuscript](../old/datra_maps.md) starts with ordered representatives and ends with ways of laying out infinitely many arguments. The strongest continuity is the passage from a tagged occurrence to its group. The new results separate three questions that need different hypotheses. Can we group the occurrences in order? Can we reconstruct a call from the groups? Can we represent the resulting object by a single atlas?
+
+| April claim or construction | What the current mathematics supports |
+|---|---|
+| [I.1.5, Ordering Lemma](../old/datra_maps.md?plain=1#L33-L45) | **Uniqueness survives.** Two increasing enumerations from the same well-order with equal image agree by `orderedEnumeration_unique`. At the first disagreement, the smaller value must already occur earlier in the other enumeration. Existence requires the prescribed image to have the source order type. |
+| [I.2–3, Serenity and atomicity](../old/datra_maps.md?plain=1#L49-L110) | **A concrete decomposition survives.** §3 decomposes the covered extent into tagged final-region data. This uses disjointness and injectivity. It establishes no atomicity theorem for arbitrary sheaves on the proposed dominion site. |
+| [I.4.1–3, Folio](../old/datra_maps.md?plain=1#L111-L119) | **An exact equivalence survives.** For a surjection of linear orders, every section is increasing exactly when the projection is monotone. This is one consolidation in a modern folio. §7 constructs one directly from the cuts. |
+| [I.4.4–I.5.3, Charts and cartography](../old/datra_maps.md?plain=1#L120-L158) | **The test for coverage changes.** April’s chart is a family of orders. Today’s Charter retains covered data. The Charter counit tests coverage on atlas transversals. No equivalence of these sites has been established. |
+| [I.6.1–3, Repagination](../old/datra_maps.md?plain=1#L159-L176) | **Universal representability fails for the current presheaf category.** The initial presheaf is empty everywhere. Every representable has an identity at its representing object. The preprint treats representable navigations separately. |
+| [I.6.4–6, Coalization](../old/datra_maps.md?plain=1#L177-L191) | **The adjunction has a precise successor.** §5 gives a geometric inclusion on stable data transversals. Full faithfulness of the inclusion explains the idempotence. A geometric morphism alone does not imply it. |
+| [I.7–8, Totality and restructuring](../old/datra_maps.md?plain=1#L192-L239) | **Totality acquires a descent criterion.** §§3 and 6 isolate the singleton condition and its dependent version. Equality of coalitions alone cannot reconstruct the grouping or prove existence of a common maximal confederation. |
+| [II.1–4, Values, override and filling](../old/datra_maps.md?plain=1#L245-L393) | **Pointwise override survives after matching.** §4 proves its restriction law. Neither unique restructuring, the proposed operator calculus, nor the interpretation of every literal follows from it. |
+| [II.5, Folio sums](../old/datra_maps.md?plain=1#L394-L451) | **The indexing and grouping construction returns in §7.** The diagonal traversal is executable in Lean. For $C>0$ rows, rank $kC+n$ with $0\leq n<C$ and cuts $dC$ gives the vertical grouping by column. This last specialization is a calculation here. The companion does not identify arbitrary layouts with the preprint’s monoidal horizontal sum. |
+| [Future work, dependent identifiers](../old/datra_maps.md?plain=1#L452-L469) | **A value-dependent identifier can be forced by its prerequisites.** §6 proves exactly when it may be hidden. Deciding which supplied argument has that identifier and bounding the cost of matching remain open. |
+
+## 9. From a folio sum to an atlas
+
+The preprint’s [`AtlasMergePresentation`](../datra-lean/Semantics.lean) records a finite tree of tagged inputs. Its horizontal sum carries that presentation through the confederation construction. A prime folio sum can enumerate infinitely many occurrences without ever supplying such a tree. Equality of finite-view sieves compares what can be recovered by restriction. It gives no equality between merge presentations.
+
+**Next target — realizing a layout.** Start with a finite occupied set. Equip its ranks and blocks with cell data and prove that the induced consolidation extends to a pagination with disjoint insertions. Compare the resulting atlas to a specified merge presentation, keeping the source tags visible. For an infinite layout, identify exactly which finite-stage maps are compatible before asking whether a single atlas realizes the family.
 
 **Second target — matching under restriction.** Separate the order of positions from the assignment of supplied inputs. A monotone surjection between chains is characterized by every section being strictly increasing. Indeed an inversion supplies two representatives in the wrong order. This gives a test for one consolidation. It leaves open whether a matching algorithm can choose the same consolidation after restriction. For example, the orders $ABC$ and $BCA$ have no common interior cut. Delete $A$ and both give $BC$. The finest common grouping now has a cut. This example concerns grouping alone.
 
@@ -184,7 +306,9 @@ The public import [`DatraTopology`](../datra-lean/DatraTopology.lean) is part of
 |---|---|---|
 | [`Semantics`](../datra-lean/Semantics.lean) | [`Basic`](../datra-lean/DatraTopology/Basic.lean) proves the order, coverage, coalition and observation results | Extend the regional equivalence from the root to every cell, naturally in page arrows. |
 | [`Executable.DataTransformation`](../datra-lean/Executable/DataTransformation.lean) checks identity, composition and naturality | [`Omission`](../datra-lean/DatraTopology/Omission.lean) identifies covers and the matching families that need unique gluing | Construct the relevant context functor for an executable action and prove descent for it. |
-| [`Executable.Atlas.TotalMap`](../datra-lean/Executable/Atlas/TotalMap.lean) interprets executable singleton evidence | [`Arguments`](../datra-lean/DatraTopology/Arguments.lean) derives descent directly from that interpretation | Extend the certificate criterion to prerequisite-dependent carriers. |
+| [`Executable.Atlas.TotalMap`](../datra-lean/Executable/Atlas/TotalMap.lean) interprets executable singleton evidence | [`Arguments`](../datra-lean/DatraTopology/Arguments.lean) derives descent directly from that interpretation | Connect production completion to certificates for the accepted fibers of [dependent calls](../datra-lean/DatraTopology/Dependent.lean). |
 | [`Executable.Atlas.CharterAdjunction`](../datra-lean/Executable/Atlas/CharterAdjunction.lean) and [`Executable.Atlas.Coalition`](../datra-lean/Executable/Atlas/Coalition.lean) implement atlas operations | [`Basic`](../datra-lean/DatraTopology/Basic.lean) proves the semantic Charter cover criterion and coalition observation theorem | Relate cached witnesses and executable equality to the resulting observations. |
+
+The [alignment plan](../datra-haskell/temp-docs/LEAN_LIQUIDHASKELL_ALIGNMENT_PLAN.md#follow-up-after-core-alignment--datratopology) schedules runtime correspondence after the core audit. The [folio module](../datra-lean/DatraTopology/FolioSum.lean) already uses the decoder from [`Executable.Ordinal`](../datra-lean/Executable/Ordinal.lean). A proof of the Haskell traversal still needs the ordered, filtered output and its occurrence tags.
 
 Run `lake build DatraTopology` for this companion and `lake build` for the aggregate import.

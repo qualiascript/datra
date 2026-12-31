@@ -23,7 +23,9 @@ This writes `../preprint.pdf`.
 ## Companion paper
 
 The [base change companion](base-change-outline.md) characterizes when local
-argument assignments glue uniquely and relates descent to total atlas maps.
+dependent argument assignments glue uniquely and relates descent to total
+atlas maps, prime folio sums and diagonal traversal. It includes a comparison
+with the [archived April paper](../old/datra_maps.md).
 The [DatraTopology module](../datra-lean/DatraTopology.lean) imports the preprint
 semantics and executable singleton certificates. Check it from the repository root with
 `lake build DatraTopology`.

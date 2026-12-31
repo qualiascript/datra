@@ -1006,6 +1006,49 @@ cross-language core fixtures. Run the alignment core tests with the applicable
 core-only selection. Record which preprint hypotheses each interpretation uses.
 An unresolved choice about the written model limits the corresponding final claim.
 
+## Follow-up after core alignment — DatraTopology
+
+Keep the current audit and closure order intact. Once the core alignment above
+is complete, extend the declaration inventory to the
+[base change companion](../../datra-docs/base-change-outline.md) and its
+[Lean entry point](../../datra-lean/DatraTopology.lean). The semantic theorems
+below establish targets for runtime correspondence. This phase adds no
+completed Haskell rows to the current audit.
+
+1. **Diagonal sums.** Start with the existing
+   [NaturalEncoding](../src/DatraCore/Atlases/Core/NaturalEncoding.hs) and
+   [Executable.Ordinal](../../datra-lean/Executable/Ordinal.lean) pairing.
+   Both add the first coordinate to the triangular number. The separate
+   [NaturalPairing](../src/DatraTypes/NaturalPairing.hs) helper adds the second
+   coordinate. Check the asymmetric cases `(0,1) ↦ 1` and `(1,0) ↦ 2`
+   against the [existing fixture](../test/fixtures/alignment/natural-encoding.json).
+   Tie the actual production traversal to
+   [`diagonalCells` and `readDiagonal`](../../datra-lean/DatraTopology/FolioSum.lean).
+   Check ordered tags and payloads, including gaps, empty blocks and equal
+   values at distinct positions. Use the [ragged rows](../../datra-lean/DatraTopology/Examples.lean)
+   as a cross-language fixture with expected blocks `A / BD / CEF / G`.
+   Pairing round trips alone leave ordering, filtering and grouping unchecked.
+2. **Folio sums.** Specify how a runtime occurrence maps to its source tag,
+   rank, block and within-block order. Prove that bounded reads preserve
+   those occurrences and that cumulative reads include their prerequisites.
+   Check that changing the layout preserves the finite-view sieve under the
+   local finiteness hypothesis. Keep any conversion to a confederation or an
+   atlas merge subject to its own presentation and coherence proofs.
+3. **Dependent arguments.** Connect [matching and completion](../src/DatraTypes/Evaluation/Overload.hs)
+   to a prerequisite-closed context after matching. Interpret each
+   [singleton certificate](../../datra-lean/Executable/Atlas/TotalMap.lean) over the
+   accepted fiber for the actual earlier values. Check missing prerequisites,
+   contradictory overlaps, a uniquely forced identifier and a payload whose
+   fiber changes size. Connect the runtime implementation to
+   [dependent descent](../../datra-lean/DatraTopology/Dependent.lean) only for
+   the rules and restrictions it implements. A chosen default supplies no
+   uniqueness proof.
+
+Apply the same declaration, LiquidHaskell, public-client and fixture checks as
+the core plan when a production boundary exists. Record the relevant companion
+theorem and assumptions for each interpretation. Keep the preprint source
+selection unchanged.
+
 ## Remaining module audit
 
 P means proof/observation coverage; C means construction, contract or dependent
