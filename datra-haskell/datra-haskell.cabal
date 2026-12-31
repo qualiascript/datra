@@ -355,6 +355,7 @@ library
         AtlasExtent.Internal
         EmptyAtlas.Internal
         AtlasInclusionTrace
+        AtlasOrderedInclusion
         AtlasMerge.Internal
         AtlasMerge.Inclusion
         AtlasMerge.Component
@@ -362,6 +363,8 @@ library
         AtlasMerge.Preimage
         AtlasMerge.Naturality
         AtlasMerge.Morphism
+        AtlasMerge.InclusionAction
+        AtlasMerge.Primitive
         AtlasMerge.Action
         AtlasMerge.Page
         AtlasMerge.Resolution

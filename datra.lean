@@ -51,10 +51,9 @@ import Executable.Atlas.ConfederationRealization
 import Executable.Atlas.Federation
 import Executable.Atlas.Merge.InclusionInterpretation
 import Executable.Atlas.Merge.Component
-import Executable.Atlas.Merge.Naturality
 import Executable.Atlas.Merge.Order
 import Executable.Atlas.Merge.Morphism
-import Executable.Atlas.Merge.OwnedPreimage
+import Executable.Atlas.Merge.Ordered
 import Executable.Atlas.Sequence.InclusionInterpretation
 import Executable.Atlas.Sequence.Action
 import Executable.Atlas.Sequence.Inclusion

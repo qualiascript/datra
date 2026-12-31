@@ -1,3 +1,4 @@
+import Executable.Atlas.OrderedInclusion
 import Executable.Atlas.Sequence.Morphism
 import Executable.Atlas.TransposalCommonOrder
 
@@ -77,17 +78,11 @@ theorem memberNormalized (positive : 0 < count) (members : Fin count → Atlas) 
     (page : target.page = source.page + 1) :
     let depth := (atlasSequence positive members).pages.depth
     target.normalize (depth - 1) depth = target := by
-  intro depth
-  have height : depth = sequenceDepth members - 1 + 2 := prefixFolio_depth _ _ _
+  have height : (atlasSequence positive members).pages.depth = sequenceDepth members - 1 + 2 :=
+    prefixFolio_depth _ _ _
   have bound := memberDepth_bound members i
-  have clamped := congrArg PageElement.page normal
-  change min source.page ((members i).pages.depth - 1) = source.page at clamped
-  have inside : target.page ≤ depth - 1 := by omega
-  have shape := ((atlasSequence positive members).pages.traceValid_shape
-    (atlasSequence positive members).pagination.folio.valid target valid).1
-  have size : target.trace.length ≤ depth := by omega
-  simp only [PageElement.normalize, Nat.min_eq_left inside, Trace.trimTrace_eq_drop, Int.toNat_natCast,
-    Nat.sub_eq_zero_of_le size, List.drop_zero]
+  exact AtlasOrderedInclusion.inclusionNormalized (members i) (atlasSequence positive members)
+    (by omega) source normal target valid page
 
 -- ALIGN: SEQUENCE-MEMBER-PRIMITIVE-ORDER.
 theorem primitiveOrder (positive : 0 < count) (members : Fin count → Atlas) (i : Fin count)

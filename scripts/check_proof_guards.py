@@ -6603,7 +6603,7 @@ ORDERED_TRANSPOSAL_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--higherorder" @-}
 module OrderedTransposalPublicGuard where
 import AtlasTransposal.Element.Ownership
-import Atlas (AtlasWitness)
+import Atlas (AtlasWitness, atlasWitnessOwner)
 import AtlasTransposal
 import OrderedAtlasTransposal
 
@@ -6679,19 +6679,22 @@ observedNormalizedOwners = composeOrderedAtlasTransposals
       -> first:{OrderedAtlasTransposal source middle | TransposalOwnedBy witness (orderedAtlasTransposalTransposal first)}
       -> second:{OrderedAtlasTransposal middle target |
            TransposalOwnedBy (atlasTransposalTargetWitness witness (orderedAtlasTransposalTransposal first)) (orderedAtlasTransposalTransposal second)}
-      -> left:{AtlasTransposalElement source | atlasTransposalElementValid witness left}
-      -> right:{AtlasTransposalElement source | atlasTransposalElementValid witness right && atlasTransposalElementLT left right}
+      -> left:{OwnedAtlasTransposalElement source |
+           ownedTransposalElementOwner left == atlasWitnessOwner witness
+           && atlasTransposalElementValid witness (ownedTransposalElementRaw left)}
+      -> right:{AtlasTransposalElement source | atlasTransposalElementValid witness right && atlasTransposalElementLT (ownedTransposalElementRaw left) right}
       -> {result:OrderedAtlasTransposal source target |
            TransposalOwnedBy witness (orderedAtlasTransposalTransposal result)
-           && atlasTransposalElementLT (mapOrderedAtlasTransposalObject result left) (mapOrderedAtlasTransposalObject result right)
-           && orderedAtlasTransposalPreimage result (mapOrderedAtlasTransposalObject result left) == Just left} @-}
+           && atlasTransposalElementLT (mapOrderedAtlasTransposalObject result (ownedTransposalElementRaw left)) (mapOrderedAtlasTransposalObject result right)
+           && orderedAtlasTransposalPreimage result (mapOrderedAtlasTransposalObject result (ownedTransposalElementRaw left)) == Just (ownedTransposalElementRaw left)} @-}
 observedComposedLaws :: AtlasWitness source -> OrderedAtlasTransposal source middle
-  -> OrderedAtlasTransposal middle target -> AtlasTransposalElement source -> AtlasTransposalElement source
+  -> OrderedAtlasTransposal middle target -> OwnedAtlasTransposalElement source -> AtlasTransposalElement source
   -> OrderedAtlasTransposal source target
 observedComposedLaws witness first second left right =
   let result = observedOwnedComposition witness first second
-  in orderedAtlasTransposalOwnedOrder witness result left right `seq`
-     atlasTransposalOwnedPath witness (orderedAtlasTransposalTransposal result) left `seq`
+      raw = ownedTransposalElementRaw left
+  in orderedAtlasTransposalOwnedOrder witness result raw right `seq`
+     atlasTransposalOwnedPath witness (orderedAtlasTransposalTransposal result) raw `seq`
      orderedAtlasTransposalLeftInverse result left `seq` result
 """
 
@@ -6705,6 +6708,12 @@ def ordered_transposal_guard(observed, original, replacement="True"):
 
 
 ORDERED_TRANSPOSAL_PUBLIC_GUARDS = {
+    "ordered transposal constructor retains the supplied transposal": ordered_transposal_guard(
+        "observedOrderConstructor", "orderedAtlasTransposalTransposal result == transposal",
+        "orderedAtlasTransposalTransposal result /= transposal"),
+    "ordered transposal constructor requires the order guarantee": ordered_transposal_guard(
+        "observedOrderConstructor", "atlasTransposalElementLT (mapAtlasTransposalObject transposal left) "
+        "(mapAtlasTransposalObject transposal right)"),
     "ordered transposal composition requires the first owner certificate": ordered_transposal_guard(
         "observedOwnedComposition", "TransposalOwnedBy witness (orderedAtlasTransposalTransposal first)"),
     "ordered transposal composition requires the second owner certificate": ordered_transposal_guard(
@@ -24397,6 +24406,193 @@ for observer, label, premise in (
         MERGE_NATURAL_PUBLIC_SOURCE, f"observed{observer}", premise, "True")
 
 
+MERGE_ALLOCATED_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeAllocatedPublicGuard where
+import Atlas
+import AtlasMerge.Action (mergeDataMap)
+import AtlasMerge.Assembly (atlasMergeFolio, atlasMergeLength)
+import AtlasMerge.Component (leftMergeAt, rightMergeAt)
+import AtlasMerge.Data (AtlasMergeDatum, AtlasMergeSide (..))
+import AtlasMerge.InclusionAction
+import AtlasMerge.Morphism
+import AtlasMerge.Page (AtlasMergePageCell, mergePageContains)
+import AtlasMerge.Resolution (mergeCellContains)
+import Numeric.Natural (Natural)
+
+{-@ embed Natural as int @-}
+{-@ invariant {value:Natural | value >= 0} @-}
+{-@ opaque-reflect atlasMembership @-}
+{-@ opaque-reflect atlasActionMembership @-}
+{-@ opaque-reflect atlasActionMap @-}
+{-@ type GuardFinal L R = {cell:AtlasMergePageCell |
+      mergePageContains (atlasFolio L) (atlasFolio R) (atlasMergeLength L R - 2) cell} @-}
+"""
+MERGE_ALLOCATED_REQUIREMENTS = {
+    "folio": "atlasFolio merged == atlasMergeFolio left right",
+    "membership": "atlasActionMembership (atlasPresentationAction (atlasDescription merged)) == atlasMembership (mergeCellContains left right)",
+    "map": "atlasActionMap (atlasPresentationAction (atlasDescription merged)) == mergeDataMap left right",
+}
+MERGE_ALLOCATED_OWNER = "\n           && ".join(MERGE_ALLOCATED_REQUIREMENTS.values())
+
+for side, scope, _ in MERGE_SIDES:
+    owner = side.lower()
+    MERGE_ALLOCATED_PUBLIC_SOURCE += f"""
+{{-@ observed{side}Action :: witness:AtlasObjectMap {side}AtlasMergeObjectMap
+      -> left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{{Atlas b t AtlasMergeDatum () (GuardFinal left right) | {MERGE_ALLOCATED_OWNER}}}
+      -> {{action:AtlasMorphismAction {side}AtlasMergeObjectMap {scope}a b {scope}s t {scope}d AtlasMergeDatum {scope}o {scope}f () (GuardFinal left right) |
+           atlasMorphismSource action == {owner} && atlasMorphismTarget action == merged
+           && atlasMorphismObjectMapWitness action == witness
+           && mapAtlasMorphismActionObject action == {owner}MergeObject left right merged
+           && mapAtlasMorphismActionComponent action == mergeComponentFor witness left right merged AtlasMerge{side} {owner}
+                ({owner}MergeObject left right merged) ({owner}MergeAt left right merged)}} @-}}
+observed{side}Action :: AtlasObjectMap {side}AtlasMergeObjectMap
+  -> Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Atlas b t AtlasMergeDatum () AtlasMergePageCell
+  -> AtlasMorphismAction {side}AtlasMergeObjectMap {scope}a b {scope}s t {scope}d AtlasMergeDatum {scope}o {scope}f () AtlasMergePageCell
+observed{side}Action = {owner}MergeAction
+"""
+
+MERGE_ALLOCATED_GUARDS = {}
+for side, _, _ in MERGE_SIDES:
+    owner = side.lower()
+    for label, expr in (
+        ("source", "atlasMorphismSource action"),
+        ("target", "atlasMorphismTarget action"),
+        ("map witness", "atlasMorphismObjectMapWitness action"),
+        ("object", "mapAtlasMorphismActionObject action"),
+        ("component", "mapAtlasMorphismActionComponent action"),
+    ):
+        MERGE_ALLOCATED_GUARDS[f"merge allocated {owner} retains {label}"] = public_observation_guard(
+            MERGE_ALLOCATED_PUBLIC_SOURCE, f"observed{side}Action", expr + " ==", expr + " /=", delegate_postcondition=True)
+    for label, premise in MERGE_ALLOCATED_REQUIREMENTS.items():
+        MERGE_ALLOCATED_GUARDS[f"merge allocated {owner} requires {label}"] = public_observation_guard(
+            MERGE_ALLOCATED_PUBLIC_SOURCE, f"observed{side}Action", premise, "True")
+
+
+MERGE_ORDERED_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--higherorder" @-}
+module MergeOrderedPublicGuard where
+import Atlas
+import Atlas.Morphism.Index (atlasObjectEquality, atlasMorphismActionFor)
+import qualified AtlasExtent as Extent
+import AtlasMerge
+import AtlasMerge.Action (mergeDataMap)
+import AtlasMerge.InclusionAction (leftMergeAction, rightMergeAction)
+import AtlasMerge.Internal (leftOrderedAction, rightOrderedAction)
+import AtlasMerge.Morphism (LeftAtlasMergeObjectMap, RightAtlasMergeObjectMap)
+import AtlasMerge.Page (mergePageContains)
+import AtlasMerge.Preimage (leftMergeObjectPreimage, rightMergeObjectPreimage)
+import AtlasMerge.Resolution (mergeCellContains)
+import AtlasOrderedInclusion (inclusionNormalized)
+import AtlasTransposal
+  (atlasTransposalSourceOwner, atlasTransposalTargetOwner, mapAtlasTransposalObject, atlasTransposalPreimage)
+import AtlasTransposal.Action (mapTransposalMorphismElement)
+import Folio (folioLength)
+import Numeric.Natural (Natural)
+import OrderedAtlasTransposal (OrderedAtlasTransposal, orderedAtlasTransposalTransposal)
+import OrderedAtlasTransposal.Action
+  (OrderedMorphismAction, orderedMorphism, orderedObjectPreimage, orderedObjectPreimageFor
+  , orderedMorphismActionFor, orderedAtlasTransposalFromAction)
+import PageElements.Structure (PageElement, pageElementPage)
+{-@ embed Natural as int @-}
+{-@ opaque-reflect atlasMembership @-}
+{-@ opaque-reflect atlasActionMembership @-}
+{-@ opaque-reflect atlasActionMap @-}
+{-@ opaque-reflect leftMergeAction @-}
+{-@ opaque-reflect rightMergeAction @-}
+{-@ opaque-reflect atlasObjectMap @-}
+{-@ opaque-reflect atlasWitness @-}
+{-@ opaque-reflect orderedAtlasTransposalFromAction @-}
+{-@ type GuardFinal L R = {cell:AtlasMergePageCell |
+      mergePageContains (atlasFolio L) (atlasFolio R) (atlasMergeLength L R - 2) cell} @-}
+
+{-@ observedNormalized :: owner:Atlas a s d o f
+      -> target:{Atlas b t e h g | folioLength (atlasFolio owner) < folioLength (atlasFolio target)}
+      -> x:{PageElement s u | normalizeAtlasElement owner x == x}
+      -> p:{PageElement t v | Extent.cellTraceValid target p && pageElementPage p == pageElementPage x + 1}
+      -> {normalizeAtlasElement target p == p} @-}
+observedNormalized :: Atlas a s d o f -> Atlas b t e h g -> PageElement s u -> PageElement t v -> ()
+observedNormalized = inclusionNormalized
+"""
+
+for side, scope, _ in MERGE_SIDES:
+    owner = side.lower()
+    args = "left" if side == "Left" else "left right"
+    MERGE_ORDERED_PUBLIC_SOURCE += f"""
+{{-@ observed{side}Packet :: witness:AtlasObjectMap {side}AtlasMergeObjectMap
+      -> left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{{Atlas b t AtlasMergeDatum () (GuardFinal left right) | {MERGE_ALLOCATED_OWNER}}}
+      -> {{packet:OrderedMorphismAction {side}AtlasMergeObjectMap {scope}a b {scope}s t {scope}d AtlasMergeDatum {scope}o {scope}f () (GuardFinal left right) |
+           orderedMorphism packet == {owner}MergeAction witness left right merged
+           && atlasMorphismSource (orderedMorphism packet) == {owner}
+           && atlasMorphismTarget (orderedMorphism packet) == merged
+           && orderedObjectPreimage packet == {owner}MergeObjectPreimage {args}}} @-}}
+observed{side}Packet :: AtlasObjectMap {side}AtlasMergeObjectMap
+  -> Atlas la ls ld lo lf -> Atlas ra rs rd ro rf -> Atlas b t AtlasMergeDatum () AtlasMergePageCell
+  -> OrderedMorphismAction {side}AtlasMergeObjectMap {scope}a b {scope}s t {scope}d AtlasMergeDatum {scope}o {scope}f () AtlasMergePageCell
+observed{side}Packet = {owner}OrderedAction
+
+{{-@ observed{side}Ordered :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
+      -> merged:{{Atlas b t AtlasMergeDatum () (GuardFinal left right) | {MERGE_ALLOCATED_OWNER}}}
+      -> {{result:OrderedAtlasTransposal (AtlasObject {scope}a {scope}s {scope}d) (AtlasObject b t AtlasMergeDatum) |
+           result == orderedAtlasTransposalFromAction (atlasWitness {owner}) (atlasWitness merged)
+             (orderedMorphismActionFor atlasObjectEquality atlasObjectEquality
+               ({owner}OrderedAction atlasObjectMap left right merged))
+           && mapAtlasTransposalObject (orderedAtlasTransposalTransposal result)
+                == mapTransposalMorphismElement (atlasMorphismActionFor atlasObjectEquality atlasObjectEquality
+                     ({owner}MergeAction atlasObjectMap left right merged))
+           && atlasTransposalPreimage (orderedAtlasTransposalTransposal result)
+                == orderedObjectPreimageFor atlasObjectEquality atlasObjectEquality
+                     ({owner}OrderedAction atlasObjectMap left right merged)
+           && atlasTransposalSourceOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner {owner})
+           && atlasTransposalTargetOwner (orderedAtlasTransposalTransposal result) == Just (atlasOwner merged)}} @-}}
+observed{side}Ordered :: Atlas la ls ld lo lf -> Atlas ra rs rd ro rf
+  -> Atlas b t AtlasMergeDatum () AtlasMergePageCell
+  -> OrderedAtlasTransposal (AtlasObject {scope}a {scope}s {scope}d) (AtlasObject b t AtlasMergeDatum)
+observed{side}Ordered = atlasMerge{side}OrderedTransposal
+"""
+
+MERGE_ORDERED_GUARDS = {
+    "merge ordered retains normalization": public_observation_guard(
+        MERGE_ORDERED_PUBLIC_SOURCE, "observedNormalized", "target p == p", "target p /= p", delegate_postcondition=True),
+    "merge ordered requires depth": public_observation_guard(
+        MERGE_ORDERED_PUBLIC_SOURCE, "observedNormalized", "folioLength (atlasFolio owner) < folioLength (atlasFolio target)", "True"),
+}
+for side, _, _ in MERGE_SIDES:
+    owner = side.lower()
+    for label, method, claim in (
+        ("action", "Packet", "orderedMorphism packet =="),
+        ("source", "Packet", "atlasMorphismSource (orderedMorphism packet) =="),
+        ("target", "Packet", "atlasMorphismTarget (orderedMorphism packet) =="),
+        ("inverse", "Packet", "orderedObjectPreimage packet =="),
+        ("construction", "Ordered", "result == orderedAtlasTransposalFromAction"),
+        ("object map", "Ordered", "== mapTransposalMorphismElement"),
+        ("inverse map", "Ordered", "== orderedObjectPreimageFor"),
+        ("source owner", "Ordered", f"== Just (atlasOwner {owner})"),
+        ("target owner", "Ordered", "== Just (atlasOwner merged)"),
+    ):
+        MERGE_ORDERED_GUARDS[f"merge ordered {owner} retains {label}"] = public_observation_guard(
+            MERGE_ORDERED_PUBLIC_SOURCE, f"observed{side}{method}", claim, claim.replace("==", "/="),
+            delegate_postcondition=True)
+    for method in ("Packet", "Ordered"):
+        for label, premise in MERGE_ALLOCATED_REQUIREMENTS.items():
+            MERGE_ORDERED_GUARDS[f"merge ordered {owner} {method.lower()} requires {label}"] = public_observation_guard(
+                MERGE_ORDERED_PUBLIC_SOURCE, f"observed{side}{method}", premise, "True")
+
+
 MERGE_MORPHISM_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE GADTs #-}
@@ -29155,6 +29351,8 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(MERGE_PREIMAGE_PUBLIC_SOURCE, MERGE_PREIMAGE_GUARDS)
         check_group(MERGE_NATURAL_PUBLIC_SOURCE, MERGE_NATURAL_GUARDS)
         check_group(MERGE_MORPHISM_PUBLIC_SOURCE, MERGE_MORPHISM_GUARDS)
+        check_group(MERGE_ALLOCATED_PUBLIC_SOURCE, MERGE_ALLOCATED_GUARDS)
+        check_group(MERGE_ORDERED_PUBLIC_SOURCE, MERGE_ORDERED_GUARDS)
         check_group(CHARTER_IMAGE_COVERAGE_PUBLIC_SOURCE, CHARTER_IMAGE_COVERAGE_PUBLIC_GUARDS)
         check_group(CHARTER_ORDERED_COVERAGE_PUBLIC_SOURCE, CHARTER_ORDERED_COVERAGE_PUBLIC_GUARDS)
         check_group(CHARTER_OBJECT_PREIMAGE_PUBLIC_SOURCE, CHARTER_OBJECT_PREIMAGE_PUBLIC_GUARDS)

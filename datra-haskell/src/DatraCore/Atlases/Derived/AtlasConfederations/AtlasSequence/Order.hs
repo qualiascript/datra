@@ -13,7 +13,8 @@ module AtlasSequence.Order
   ( memberPrefixPositionAt, sequenceMemberPositionAt, sequenceMemberOrder
   , sequenceMemberNormalized, sequencePrimitiveOrder ) where
 
-import Atlas (Atlas, AtlasMappedObject, AtlasObjectMap, atlasPageElements, atlasFolio, atlasNormalizationAgrees)
+import Atlas (Atlas, AtlasMappedObject, AtlasObjectMap, atlasPageElements)
+import AtlasOrderedInclusion (inclusionNormalized)
 import qualified AtlasExtent as Extent
 import AtlasSequence.Assembly (atlasSequenceFolio, atlasSequencePrefix, atlasSequencePrefixTrace, sequenceDepth)
 import AtlasSequence.Data (AtlasSequenceDatum)
@@ -26,14 +27,13 @@ import AtlasTransposal.Element (TransposalElementData, withTransposalElementOf)
 import AtlasTransposal.Element.Order (transposalOrderAt)
 import Data.List.NonEmpty (NonEmpty)
 import DatraOrdinal (Ordinal)
-import Folio (folioLength)
 import Numeric.Natural (Natural)
-import PageElements (pageElementTraceValidShape, genuinePageElementTrace, normalizePageElement)
-import PageElements.Structure (PageElement (..), trimTraceWithinLength)
+import PageElements (pageElementTraceValidShape, genuinePageElementTrace)
+import PageElements.Structure (PageElement (..))
 import PageElements.TraceChain (genuineTraceHead, traceHead)
 
 #ifdef DATRA_LIQUID
-import Atlas (mapPrimitiveElement, normalizeAtlasElement)
+import Atlas (atlasFolio, mapPrimitiveElement, normalizeAtlasElement)
 import AtlasSequence.Assembly (atlasSequenceLength)
 import AtlasSequence.Member (memberAt, memberPageContains)
 import AtlasSequence.Page (sequencePageContains)
@@ -149,24 +149,6 @@ memberFits (member : rest) i owner =
   max (memberLength member) (sequenceDepth rest) `seq`
     if i == 0 then () else memberFits rest (i - 1) owner
 
-{-@ ple normalizedBelow @-}
-{-@ normalizedBelow :: owner:Atlas a s d o f
-      -> value:{PageElement s x | normalizeAtlasElement owner value == value}
-      -> {pageElementPage value < folioLength (atlasFolio owner)} @-}
-normalizedBelow :: Atlas a s d o f -> PageElement s x -> ()
-normalizedBelow owner value = atlasNormalizationAgrees owner value `seq`
-  normalizePageElement (atlasPageElements owner) value `seq` ()
-
-{-@ ple normalizedWithin @-}
-{-@ normalizedWithin :: owner:Atlas a s d o f
-      -> value:{PageElement s x | Extent.cellTraceValid owner value && pageElementPage value < folioLength (atlasFolio owner)}
-      -> {normalizeAtlasElement owner value == value} @-}
-normalizedWithin :: Atlas a s d o f -> PageElement s x -> ()
-normalizedWithin owner value@(PageElement _ _ xs _) =
-  atlasNormalizationAgrees owner value `seq`
-  pageElementTraceValidShape (atlasPageElements owner) value `seq`
-  trimTraceWithinLength (fromIntegral (folioLength (atlasFolio owner))) xs
-
 -- A genuine member occurrence always lands inside the genuine sequence
 -- spine. A padded input must be normalized before applying this fact.
 -- ALIGN: SEQUENCE-MEMBER-NORMALIZED-IMAGE.
@@ -180,10 +162,9 @@ normalizedWithin owner value@(PageElement _ _ xs _) =
 sequenceMemberNormalized :: NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
   -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell -> PageElement s u -> PageElement t v -> ()
 sequenceMemberNormalized members i owner target x p =
-  normalizedBelow owner x `seq`
   memberFits (memberList members) i (atlasSequenceMember owner) `seq`
   atlasSequenceFolio members `seq`
-  normalizedWithin target p
+  inclusionNormalized owner target x p
 
 {-@ ple orderViaObject @-}
 {-@ orderViaObject :: witness:AtlasObjectMap m -> members:NonEmpty AtlasSequenceMember -> i:Natural

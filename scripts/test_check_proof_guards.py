@@ -152,6 +152,38 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn("/= Just (SomePageElement result)", cases[f"merge morphism {side} retains indexed object"])
             self.assertNotIn(f"Extent.cellTraceValid {side} source <=>", cases[f"merge morphism {side} retains invalidity"])
 
+    def test_merge_actions_keep_the_actual_component_and_object_maps(self):
+        source = guards.MERGE_ALLOCATED_PUBLIC_SOURCE
+        cases = guards.MERGE_ALLOCATED_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        for side in ("left", "right"):
+            self.assertIn(f"observed{side.title()}Action = {side}MergeAction", baseline.source)
+            self.assertIn("mapAtlasMorphismActionComponent action /= mergeComponentFor",
+                          cases[f"merge allocated {side} retains component"])
+            self.assertIn(f"mapAtlasMorphismActionObject action /= {side}MergeObject",
+                          cases[f"merge allocated {side} retains object"])
+            for label, requirement in guards.MERGE_ALLOCATED_REQUIREMENTS.items():
+                weakened = cases[f"merge allocated {side} requires {label}"]
+                self.assertNotIn(requirement, weakened)
+                self.assertIn(f"proofGuard = {side}MergeAction", weakened)
+
+    def test_merge_ordered_guards_track_the_packet_and_public_inverse(self):
+        source = guards.MERGE_ORDERED_PUBLIC_SOURCE
+        cases = guards.MERGE_ORDERED_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedNormalized = inclusionNormalized", baseline.source)
+        self.assertNotIn("folioLength (atlasFolio owner)", cases["merge ordered requires depth"])
+        for side in ("left", "right"):
+            self.assertIn(f"orderedObjectPreimage packet /= {side}MergeObjectPreimage",
+                          cases[f"merge ordered {side} retains inverse"])
+            self.assertIn("/= orderedObjectPreimageFor", cases[f"merge ordered {side} retains inverse map"])
+            self.assertIn(f"{side}OrderedAction atlasObjectMap", cases[f"merge ordered {side} retains construction"])
+            for method in ("packet", "ordered"):
+                for label, requirement in guards.MERGE_ALLOCATED_REQUIREMENTS.items():
+                    self.assertNotIn(requirement, cases[f"merge ordered {side} {method} requires {label}"])
+
     def test_sequence_ordered_requires_each_retained_authority(self):
         source = guards.SEQUENCE_ORDERED_PUBLIC_SOURCE
         cases = guards.SEQUENCE_ORDERED_GUARDS
@@ -812,6 +844,22 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertNotIn(f"(arrow{end.title()} arrow)", guard)
         self.assertIn("proofGuard = constantPresentation",
                       transport["constant Atlas presentation requires a one-page folio"])
+
+    def test_ordered_constructor_checks_both_retention_and_the_callback(self):
+        source = guards.ORDERED_TRANSPOSAL_PUBLIC_SOURCE
+        cases = guards.ORDERED_TRANSPOSAL_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertIn("observedOrderConstructor _ = orderedAtlasTransposal", baseline.source)
+        self.assertIn("raw = ownedTransposalElementRaw left", baseline.source)
+        self.assertIn("orderedAtlasTransposalOwnedOrder witness result raw right", baseline.source)
+        self.assertIn("orderedAtlasTransposalLeftInverse result left", baseline.source)
+        changed = cases["ordered transposal constructor retains the supplied transposal"]
+        self.assertIn("orderedAtlasTransposalTransposal result /= transposal", changed)
+        missing = cases["ordered transposal constructor requires the order guarantee"]
+        self.assertIn("atlasTransposalElementLT left right", missing)
+        self.assertNotIn("mapAtlasTransposalObject transposal", missing)
+        self.assertIn("orderedAtlasTransposalTransposal result == transposal", missing)
 
     def test_transposal_preconditions_are_checked_on_the_library_functions(self):
         elements = list(guards.TRANSPOSAL_ELEMENT_PUBLIC_GUARDS.items())
