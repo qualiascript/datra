@@ -7,8 +7,7 @@
 --
 -- * Generic Datra federation narrowing/exclusion ('Evaluation.Federation.Lattice'),
 -- * Sparse strict/non-strict 'OrderGraph' over occurrences and active ordered
---   constants with BFG-T weak levels and linear Kosaraju SCCs
---   ('Evaluation.Constraints.Order'),
+--   constants with BFG-T weak levels ('Evaluation.Constraints.Order'),
 -- * Linear-time 2-SAT implication graph + reverse-indexed counted @k >= 3@
 --   clause worklist ('Evaluation.Constraints.Implication'), and
 -- * Structurally terminating on-demand splitting strictly on residual clauses
@@ -16,7 +15,6 @@
 --   materialization, zero @Int@/@Integer@ arithmetic inside constraints).
 module Evaluation.Constraints
   ( TruthPolarity (..)
-  , flipTruthPolarity
   , ConstraintOutcome (..)
   , registerOccurrenceBound
   , imposeConditionConstraints
@@ -25,7 +23,6 @@ module Evaluation.Constraints
   ) where
 
 import BooleanType (DatraBoolean (..))
-import Data.List (sortBy)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
 import Data.Set (Set)
@@ -69,7 +66,6 @@ import Evaluation.Federation.Lattice
   ( excludeFederation
   , narrowFederation
   )
-import Evaluation.Inhabitation (FederationInhabitation (..))
 import Evaluation.LimitRange (orderBoundsOfValuedRange)
 import Evaluation.Map (makeFlatAtlasMap)
 import Evaluation.Numerical
@@ -77,7 +73,11 @@ import Evaluation.Numerical
   , discreteNextValue
   , discretePrevValue
   )
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision
+  ( Decision (..)
+  , decisionNotRefuted
+  , decisionProved
+  )
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
 import Evaluation.Value.Types (ConstantId, OrderPoint (..), ScopeConstraints (..))
@@ -88,22 +88,32 @@ data TruthPolarity
   | AssumeFalse
   deriving (Eq, Ord, Enum, Bounded, Show)
 
-flipTruthPolarity :: TruthPolarity -> TruthPolarity
-flipTruthPolarity AssumeTrue = AssumeFalse
-flipTruthPolarity AssumeFalse = AssumeTrue
-
 data ConstantSide
   = ConstantOnLeft
   | ConstantOnRight
   deriving (Eq, Ord, Enum, Bounded, Show)
+
+data OrderAtom
+  = OrderAtomOcc !DeclarationOccurrence
+  | OrderAtomConst !InterpretedValue
 
 data ConstraintOutcome
   = ConstraintsConsistent !ScopeConstraints
   | ConstraintsUnsatisfiable
 
 --------------------------------------------------------------------------------
--- Atom & ordered-constant interning (phantom-tagged SlotMaps)
+-- Unified canonical comparison extraction & atom/constant interning
 --------------------------------------------------------------------------------
+
+extractOrderComparison :: SymbolicTerm -> Maybe (OrderRelation, OrderAtom, OrderAtom)
+extractOrderComparison term = case term of
+  SymbolicLessThan l r -> (StrictOrder,,) <$> toAtom l <*> toAtom r
+  SymbolicLessOrEqual l r -> (NonStrictOrder,,) <$> toAtom l <*> toAtom r
+  _ -> Nothing
+  where
+    toAtom (SymbolicOccurrence occ) = Just (OrderAtomOcc occ)
+    toAtom (SymbolicConstant val) = Just (OrderAtomConst val)
+    toAtom _ = Nothing
 
 canonicalizeLiteralTerm :: SymbolicTerm -> (SymbolicTerm, LitPolarity)
 canonicalizeLiteralTerm (SymbolicNot inner) =
@@ -142,6 +152,12 @@ compareOrderedConstants :: InterpretedValue -> InterpretedValue -> Maybe Orderin
 compareOrderedConstants left right =
   either (const Nothing) Just (compareIntegerLimitValues left right)
 
+findConstantId :: InterpretedValue -> ScopeConstraints -> Maybe ConstantId
+findConstantId val sc =
+  case [cid | (cid, stored) <- toListSlotMap (constraintConstants sc), valuesProveEqual val stored] of
+    cid : _ -> Just cid
+    [] -> Nothing
+
 -- | Intern an ordered constant into 'constraintConstants' and wire ONLY its
 -- immediate predecessor and successor in the sorted constant chain into
 -- 'constraintOrder' (@O(K)@ edges total, never @O(K^2)@).
@@ -150,26 +166,26 @@ internOrderedConstant
   -> ScopeConstraints
   -> Either InterpretingError (Maybe (ConstantId, ScopeConstraints))
 internOrderedConstant val sc =
-  case findExisting of
-    cid : _ -> Right (Just (cid, sc))
-    [] -> do
+  case findConstantId val sc of
+    Just cid -> Right (Just (cid, sc))
+    Nothing -> do
       let cid = constraintNextConstant sc
-          existing = toListSlotMap (constraintConstants sc)
           comparable =
             [ (otherId, otherVal, ord)
-            | (otherId, otherVal) <- existing
+            | (otherId, otherVal) <- toListSlotMap (constraintConstants sc)
             , Just ord <- [compareOrderedConstants otherVal val]
             ]
-          lessers = sortBy (\(_, a, _) (_, b, _) -> maybe EQ id (compareOrderedConstants a b))
-            [(i, v, o) | (i, v, o) <- comparable, o == LT]
-          greaters = sortBy (\(_, a, _) (_, b, _) -> maybe EQ id (compareOrderedConstants a b))
-            [(i, v, o) | (i, v, o) <- comparable, o == GT]
-          predEdge = case reverse lessers of
-            (pId, _, _) : _ -> [(OrderConstant pId, StrictOrder, OrderConstant cid)]
-            [] -> []
-          succEdge = case greaters of
-            (sId, _, _) : _ -> [(OrderConstant cid, StrictOrder, OrderConstant sId)]
-            [] -> []
+          pickBest wanted = foldr
+            (\item -> Just . maybe item (\best ->
+              case (wanted, compareOrderedConstants (snd item) (snd best)) of
+                (GT, Just GT) -> item
+                (LT, Just LT) -> item
+                _ -> best))
+            Nothing
+          lessers = [(i, v) | (i, v, LT) <- comparable]
+          greaters = [(i, v) | (i, v, GT) <- comparable]
+          predEdge = [(OrderConstant pId, StrictOrder, OrderConstant cid) | Just (pId, _) <- [pickBest GT lessers]]
+          succEdge = [(OrderConstant cid, StrictOrder, OrderConstant sId) | Just (sId, _) <- [pickBest LT greaters]]
           sc1 = sc
             { constraintConstants = insertSlotMap cid val (constraintConstants sc)
             , constraintNextConstant = nextSlot cid
@@ -179,17 +195,39 @@ internOrderedConstant val sc =
         ConstraintsUnsatisfiable -> Nothing
         ConstraintsConsistent sc2 -> Just (cid, sc2)
   where
-    findExisting =
-      [ cid
-      | (cid, stored) <- toListSlotMap (constraintConstants sc)
-      , valuesProveEqual val stored
-      ]
-    addEdgeStep (Left err) _ = Left err
-    addEdgeStep (Right ConstraintsUnsatisfiable) _ = Right ConstraintsUnsatisfiable
     addEdgeStep (Right (ConstraintsConsistent cur)) (u, rel, v) =
       case addOrderEdge u rel v (constraintOrder cur) of
         OrderContradiction -> Right ConstraintsUnsatisfiable
         OrderUpdated order' _ -> Right (ConstraintsConsistent cur { constraintOrder = order' })
+    addEdgeStep other _ = other
+
+--------------------------------------------------------------------------------
+-- Shared equivalence-class & range-bound helpers
+--------------------------------------------------------------------------------
+
+updateClassBound
+  :: DeclarationOccurrence
+  -> InterpretedValue
+  -> ScopeConstraints
+  -> ScopeConstraints
+updateClassBound occ bound sc =
+  let members = [o | OrderOccurrence o <- equivalentMembers (OrderOccurrence occ) (constraintOrder sc)]
+      refined' = foldl' (\m k -> Map.insert k bound m) (constraintRefinedTypes sc) members
+  in sc { constraintRefinedTypes = refined' }
+
+imposeOccurrenceOrderBounds
+  :: DeclarationOccurrence
+  -> InterpretedValue
+  -> ScopeConstraints
+  -> Either InterpretingError ConstraintOutcome
+imposeOccurrenceOrderBounds occ bound sc =
+  case orderBoundsOfValuedRange bound of
+    Nothing -> Right (ConstraintsConsistent sc)
+    Just ((loVal, loRel), (hiVal, hiRel)) ->
+      imposePointVsConst (OrderOccurrence occ) loRel loVal ConstantOnLeft sc >>= \case
+        ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
+        ConstraintsConsistent sc1 ->
+          imposePointVsConst (OrderOccurrence occ) hiRel hiVal ConstantOnRight sc1
 
 -- | Seed an occurrence's declared upper-bound federation and any order
 -- boundaries it entails (e.g. @Nat@ -> @0 <= x < +Infinity@) in 'OrderGraph'.
@@ -203,15 +241,9 @@ registerOccurrenceBound occ bound sc0 = do
     Nothing -> Right bound
     Just existing -> narrowFederation existing bound
   let sc1 = sc0 { constraintRefinedTypes = Map.insert occ narrowed (constraintRefinedTypes sc0) }
-  case orderBoundsOfValuedRange narrowed of
-    Nothing -> Right sc1
-    Just ((loVal, loRel), (hiVal, hiRel)) -> do
-      res <- imposePointVsConst (OrderOccurrence occ) loRel loVal ConstantOnLeft sc1 >>= \case
-        ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
-        ConstraintsConsistent sc2 -> imposePointVsConst (OrderOccurrence occ) hiRel hiVal ConstantOnRight sc2
-      pure $ case res of
-        ConstraintsConsistent sc3 -> sc3
-        ConstraintsUnsatisfiable -> sc1
+  imposeOccurrenceOrderBounds occ narrowed sc1 >>= \case
+    ConstraintsConsistent sc2 -> pure sc2
+    ConstraintsUnsatisfiable -> pure sc1
 
 --------------------------------------------------------------------------------
 -- Condition imposition & propagation
@@ -222,11 +254,10 @@ imposeConditionConstraints
   -> TruthPolarity
   -> ScopeConstraints
   -> Either InterpretingError ConstraintOutcome
-imposeConditionConstraints rawTerm polarity sc0 =
-  let oriented = case polarity of
-        AssumeTrue -> rawTerm
-        AssumeFalse -> negateSymbolicTerm rawTerm
-  in imposeOriented oriented sc0
+imposeConditionConstraints rawTerm polarity =
+  imposeOriented $ case polarity of
+    AssumeTrue -> rawTerm
+    AssumeFalse -> negateSymbolicTerm rawTerm
 
 imposeOriented
   :: SymbolicTerm
@@ -249,16 +280,13 @@ imposeOriented term sc0 = case term of
     imposeOriented
       (SymbolicOr (SymbolicAnd cond tArm) (SymbolicAnd (negateSymbolicTerm cond) fArm))
       sc0
-  SymbolicNot (SymbolicAnd left right) ->
-    imposeOriented (SymbolicOr (negateSymbolicTerm left) (negateSymbolicTerm right)) sc0
-  SymbolicNot (SymbolicOr left right) ->
-    imposeOriented (SymbolicAnd (negateSymbolicTerm left) (negateSymbolicTerm right)) sc0
-  SymbolicNot (SymbolicNot inner) ->
-    imposeOriented inner sc0
-  SymbolicNot (SymbolicLessThan a b) ->
-    imposeOriented (SymbolicLessOrEqual b a) sc0
-  SymbolicNot (SymbolicLessOrEqual a b) ->
-    imposeOriented (SymbolicLessThan b a) sc0
+  SymbolicNot inner -> case inner of
+    SymbolicAnd {} -> imposeOriented (negateSymbolicTerm inner) sc0
+    SymbolicOr {} -> imposeOriented (negateSymbolicTerm inner) sc0
+    SymbolicNot {} -> imposeOriented (negateSymbolicTerm inner) sc0
+    SymbolicLessThan {} -> imposeOriented (negateSymbolicTerm inner) sc0
+    SymbolicLessOrEqual {} -> imposeOriented (negateSymbolicTerm inner) sc0
+    _ -> imposeAtom term sc0
   _ -> imposeAtom term sc0
 
 flattenDisjunction :: SymbolicTerm -> [SymbolicTerm]
@@ -273,24 +301,22 @@ imposeClause [] _ = Right ConstraintsUnsatisfiable
 imposeClause [single] sc = imposeOriented single sc
 imposeClause disjuncts sc0 = do
   evaluated <- traverse (\d -> (d,) <$> decideTermTruth sc0 d) disjuncts
-  if any ((== DecisionProved ()) . snd) evaluated
+  if any (decisionProved . snd) evaluated
     then Right (ConstraintsConsistent sc0)
-    else
-      let live = [d | (d, dec) <- evaluated, dec /= DecisionRefuted]
-      in case live of
-          [] -> Right ConstraintsUnsatisfiable
-          [only] -> imposeOriented only sc0
-          many ->
-            let (lits, sc1) = foldl'
-                  (\(acc, st) d ->
-                    let (l, st') = internLiteral d st
-                    in (l : acc, st'))
-                  ([], sc0)
-                  many
-            in case addClauseLits (reverse lits) (constraintImplication sc1) of
-                Nothing -> Right ConstraintsUnsatisfiable
-                Just (imp', newlyForced) ->
-                  applyForcedLits newlyForced (sc1 { constraintImplication = imp' })
+    else case [d | (d, dec) <- evaluated, decisionNotRefuted dec] of
+      [] -> Right ConstraintsUnsatisfiable
+      [only] -> imposeOriented only sc0
+      many ->
+        let (lits, sc1) = foldl'
+              (\(acc, st) d ->
+                let (l, st') = internLiteral d st
+                in (l : acc, st'))
+              ([], sc0)
+              many
+        in case addClauseLits (reverse lits) (constraintImplication sc1) of
+            Nothing -> Right ConstraintsUnsatisfiable
+            Just (imp', newlyForced) ->
+              applyForcedAndPropagate newlyForced (sc1 { constraintImplication = imp' })
 
 imposeAtom
   :: SymbolicTerm
@@ -300,14 +326,20 @@ imposeAtom atom sc0 = do
   let (lit, sc1) = internLiteral atom sc0
   case assertUnitLit lit (constraintImplication sc1) of
     Nothing -> Right ConstraintsUnsatisfiable
-    Just (imp1, newlyForced) -> do
-      let sc2 = sc1 { constraintImplication = imp1 }
-      applyAtomEffect atom sc2 >>= \case
+    Just (imp1, newlyForced) ->
+      applyAtomEffect atom (sc1 { constraintImplication = imp1 }) >>= \case
         ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
-        ConstraintsConsistent sc3 ->
-          applyForcedLits (filter (/= lit) newlyForced) sc3 >>= \case
-            ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
-            ConstraintsConsistent sc4 -> propagateClausesFromDomain sc4
+        ConstraintsConsistent sc2 ->
+          applyForcedAndPropagate (filter (/= lit) newlyForced) sc2
+
+applyForcedAndPropagate
+  :: [LitId]
+  -> ScopeConstraints
+  -> Either InterpretingError ConstraintOutcome
+applyForcedAndPropagate forced sc0 =
+  applyForcedLits forced sc0 >>= \case
+    ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
+    ConstraintsConsistent sc1 -> propagateClausesFromDomain sc1
 
 applyForcedLits
   :: [LitId]
@@ -326,44 +358,53 @@ applyAtomEffect
   :: SymbolicTerm
   -> ScopeConstraints
   -> Either InterpretingError ConstraintOutcome
-applyAtomEffect term sc = case term of
-  SymbolicSubfederation (SymbolicOccurrence occ) target ->
-    narrowOccurrence occ target sc
-  SymbolicNot (SymbolicSubfederation (SymbolicOccurrence occ) target) ->
-    excludeOccurrence occ target sc
-  SymbolicEqual (SymbolicOccurrence occ) (SymbolicConstant val) ->
-    equateOccurrenceWithConst occ val sc
-  SymbolicEqual (SymbolicConstant val) (SymbolicOccurrence occ) ->
-    equateOccurrenceWithConst occ val sc
-  SymbolicNot (SymbolicEqual (SymbolicOccurrence occ) (SymbolicConstant val)) ->
-    forbidOccurrenceConst occ val sc
-  SymbolicNot (SymbolicEqual (SymbolicConstant val) (SymbolicOccurrence occ)) ->
-    forbidOccurrenceConst occ val sc
-  SymbolicEqual (SymbolicOccurrence u) (SymbolicOccurrence v) ->
-    equatePoints (OrderOccurrence u) (OrderOccurrence v) sc
-  SymbolicNot (SymbolicEqual (SymbolicOccurrence u) (SymbolicOccurrence v)) ->
-    if areEquivalent (OrderOccurrence u) (OrderOccurrence v) (constraintOrder sc)
-      then Right ConstraintsUnsatisfiable
-      else Right (ConstraintsConsistent sc)
-  SymbolicLessThan (SymbolicOccurrence u) (SymbolicOccurrence v) ->
-    imposePoints (OrderOccurrence u) StrictOrder (OrderOccurrence v) sc
-  SymbolicLessOrEqual (SymbolicOccurrence u) (SymbolicOccurrence v) ->
-    imposePoints (OrderOccurrence u) NonStrictOrder (OrderOccurrence v) sc
-  SymbolicLessThan (SymbolicOccurrence u) (SymbolicConstant val) ->
-    imposePointVsConst (OrderOccurrence u) StrictOrder val ConstantOnRight sc
-  SymbolicLessOrEqual (SymbolicOccurrence u) (SymbolicConstant val) ->
-    imposePointVsConst (OrderOccurrence u) NonStrictOrder val ConstantOnRight sc
-  SymbolicLessThan (SymbolicConstant val) (SymbolicOccurrence u) ->
-    imposePointVsConst (OrderOccurrence u) StrictOrder val ConstantOnLeft sc
-  SymbolicLessOrEqual (SymbolicConstant val) (SymbolicOccurrence u) ->
-    imposePointVsConst (OrderOccurrence u) NonStrictOrder val ConstantOnLeft sc
-  SymbolicAnd a b ->
-    imposeOriented a sc >>= \case
-      ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
-      ConstraintsConsistent sc' -> imposeOriented b sc'
-  _ -> do
-    dec <- decideTermTruthDirect sc term
-    pure $ case dec of
+applyAtomEffect term sc
+  | Just (rel, leftAtom, rightAtom) <- extractOrderComparison term =
+      imposeOrderComparison rel leftAtom rightAtom sc
+  | otherwise = case term of
+      SymbolicSubfederation (SymbolicOccurrence occ) target ->
+        narrowOccurrence occ target sc
+      SymbolicNot (SymbolicSubfederation (SymbolicOccurrence occ) target) ->
+        excludeOccurrence occ target sc
+      SymbolicEqual (SymbolicOccurrence occ) (SymbolicConstant val) ->
+        equateOccurrenceWithConst occ val sc
+      SymbolicEqual (SymbolicConstant val) (SymbolicOccurrence occ) ->
+        equateOccurrenceWithConst occ val sc
+      SymbolicNot (SymbolicEqual (SymbolicOccurrence occ) (SymbolicConstant val)) ->
+        forbidOccurrenceConst occ val sc
+      SymbolicNot (SymbolicEqual (SymbolicConstant val) (SymbolicOccurrence occ)) ->
+        forbidOccurrenceConst occ val sc
+      SymbolicEqual (SymbolicOccurrence u) (SymbolicOccurrence v) ->
+        equatePoints (OrderOccurrence u) (OrderOccurrence v) sc
+      SymbolicNot (SymbolicEqual (SymbolicOccurrence u) (SymbolicOccurrence v)) ->
+        if areEquivalent (OrderOccurrence u) (OrderOccurrence v) (constraintOrder sc)
+          then Right ConstraintsUnsatisfiable
+          else Right (ConstraintsConsistent sc)
+      SymbolicAnd a b ->
+        imposeOriented a sc >>= \case
+          ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
+          ConstraintsConsistent sc' -> imposeOriented b sc'
+      _ -> do
+        dec <- decideTermTruthDirect sc term
+        pure $ case dec of
+          DecisionRefuted -> ConstraintsUnsatisfiable
+          _ -> ConstraintsConsistent sc
+
+imposeOrderComparison
+  :: OrderRelation
+  -> OrderAtom
+  -> OrderAtom
+  -> ScopeConstraints
+  -> Either InterpretingError ConstraintOutcome
+imposeOrderComparison rel leftAtom rightAtom sc = case (leftAtom, rightAtom) of
+  (OrderAtomOcc u, OrderAtomOcc v) ->
+    imposePoints (OrderOccurrence u) rel (OrderOccurrence v) sc
+  (OrderAtomOcc u, OrderAtomConst val) ->
+    imposePointVsConst (OrderOccurrence u) rel val ConstantOnRight sc
+  (OrderAtomConst val, OrderAtomOcc v) ->
+    imposePointVsConst (OrderOccurrence v) rel val ConstantOnLeft sc
+  (OrderAtomConst lVal, OrderAtomConst rVal) ->
+    pure $ case decideConstOrder rel lVal rVal of
       DecisionRefuted -> ConstraintsUnsatisfiable
       _ -> ConstraintsConsistent sc
 
@@ -426,15 +467,17 @@ forbidOccurrenceConst
   -> Either InterpretingError ConstraintOutcome
 forbidOccurrenceConst occ val sc0 =
   case findConstantId val sc0 of
-    Just cid | areEquivalent (OrderOccurrence occ) (OrderConstant cid) (constraintOrder sc0) ->
-      Right ConstraintsUnsatisfiable
+    Just cid
+      | areEquivalent (OrderOccurrence occ) (OrderConstant cid) (constraintOrder sc0) ->
+          Right ConstraintsUnsatisfiable
+      | Just NonStrictOrder <- queryOrder (OrderOccurrence occ) (OrderConstant cid) (constraintOrder sc0) ->
+          imposePointVsConst (OrderOccurrence occ) StrictOrder val ConstantOnRight sc0 >>= tightenExclude
+      | Just NonStrictOrder <- queryOrder (OrderConstant cid) (OrderOccurrence occ) (constraintOrder sc0) ->
+          imposePointVsConst (OrderOccurrence occ) StrictOrder val ConstantOnLeft sc0 >>= tightenExclude
     _ -> excludeOccurrence occ val sc0
-
-findConstantId :: InterpretedValue -> ScopeConstraints -> Maybe ConstantId
-findConstantId val sc =
-  case [cid | (cid, stored) <- toListSlotMap (constraintConstants sc), valuesProveEqual val stored] of
-    cid : _ -> Just cid
-    [] -> Nothing
+  where
+    tightenExclude ConstraintsUnsatisfiable = Right ConstraintsUnsatisfiable
+    tightenExclude (ConstraintsConsistent sc1) = excludeOccurrence occ val sc1
 
 narrowOccurrence
   :: DeclarationOccurrence
@@ -444,19 +487,9 @@ narrowOccurrence
 narrowOccurrence occ target sc0 = do
   let current = maybe target id (Map.lookup occ (constraintRefinedTypes sc0))
   narrowed <- narrowFederation current target
-  if isNever narrowed
+  if isNeverValue narrowed
     then Right ConstraintsUnsatisfiable
-    else do
-      let members = [o | OrderOccurrence o <- equivalentMembers (OrderOccurrence occ) (constraintOrder sc0)]
-          refined' = foldl' (\m k -> Map.insert k narrowed m) (constraintRefinedTypes sc0) members
-          sc1 = sc0 { constraintRefinedTypes = refined' }
-      -- Also record any order boundaries implied by `target`.
-      case orderBoundsOfValuedRange target of
-        Nothing -> Right (ConstraintsConsistent sc1)
-        Just ((loVal, loRel), (hiVal, hiRel)) ->
-          imposePointVsConst (OrderOccurrence occ) loRel loVal ConstantOnLeft sc1 >>= \case
-            ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
-            ConstraintsConsistent sc2 -> imposePointVsConst (OrderOccurrence occ) hiRel hiVal ConstantOnRight sc2
+    else imposeOccurrenceOrderBounds occ target (updateClassBound occ narrowed sc0)
 
 excludeOccurrence
   :: DeclarationOccurrence
@@ -468,12 +501,9 @@ excludeOccurrence occ cut sc =
     Nothing -> Right (ConstraintsConsistent sc)
     Just current -> do
       excluded <- excludeFederation current cut
-      if isNever excluded
-        then Right ConstraintsUnsatisfiable
-        else
-          let members = [o | OrderOccurrence o <- equivalentMembers (OrderOccurrence occ) (constraintOrder sc)]
-              refined' = foldl' (\m k -> Map.insert k excluded m) (constraintRefinedTypes sc) members
-          in Right (ConstraintsConsistent sc { constraintRefinedTypes = refined' })
+      pure $ if isNeverValue excluded
+        then ConstraintsUnsatisfiable
+        else ConstraintsConsistent (updateClassBound occ excluded sc)
 
 imposePoints
   :: OrderPoint
@@ -504,17 +534,17 @@ applyEquatedPoints
   -> Either InterpretingError ConstraintOutcome
 applyEquatedPoints [] sc = Right (ConstraintsConsistent sc)
 applyEquatedPoints ((a, b) : rest) sc =
-  case (a, b) of
-    (OrderOccurrence u, OrderOccurrence v) -> syncOccPair u v sc >>= continueWith rest
-    (OrderOccurrence u, OrderConstant cid) -> syncOccConst u cid sc >>= continueWith rest
-    (OrderConstant cid, OrderOccurrence u) -> syncOccConst u cid sc >>= continueWith rest
-    (OrderConstant c1, OrderConstant c2) ->
-      case (lookupSlotMap c1 (constraintConstants sc), lookupSlotMap c2 (constraintConstants sc)) of
-        (Just v1, Just v2) | not (valuesProveEqual v1 v2) -> Right ConstraintsUnsatisfiable
-        _ -> applyEquatedPoints rest sc
+  step a b >>= \case
+    ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
+    ConstraintsConsistent sc' -> applyEquatedPoints rest sc'
   where
-    continueWith _ ConstraintsUnsatisfiable = Right ConstraintsUnsatisfiable
-    continueWith remaining (ConstraintsConsistent sc') = applyEquatedPoints remaining sc'
+    step (OrderOccurrence u) (OrderOccurrence v) = syncOccPair u v sc
+    step (OrderOccurrence u) (OrderConstant cid) = syncOccConst u cid sc
+    step (OrderConstant cid) (OrderOccurrence u) = syncOccConst u cid sc
+    step (OrderConstant c1) (OrderConstant c2) =
+      pure $ case (lookupSlotMap c1 (constraintConstants sc), lookupSlotMap c2 (constraintConstants sc)) of
+        (Just v1, Just v2) | not (valuesProveEqual v1 v2) -> ConstraintsUnsatisfiable
+        _ -> ConstraintsConsistent sc
 
     syncOccConst occ cid cur =
       case lookupSlotMap cid (constraintConstants cur) of
@@ -525,16 +555,11 @@ applyEquatedPoints ((a, b) : rest) sc =
       case (Map.lookup u (constraintRefinedTypes cur), Map.lookup v (constraintRefinedTypes cur)) of
         (Just du, Just dv) -> do
           joined <- narrowFederation du dv
-          if isNever joined
-            then Right ConstraintsUnsatisfiable
-            else
-              let members = [o | OrderOccurrence o <- equivalentMembers (OrderOccurrence u) (constraintOrder cur)]
-                  refined' = foldl' (\m k -> Map.insert k joined m) (constraintRefinedTypes cur) members
-              in Right (ConstraintsConsistent cur { constraintRefinedTypes = refined' })
-        (Just du, Nothing) ->
-          Right (ConstraintsConsistent cur { constraintRefinedTypes = Map.insert v du (constraintRefinedTypes cur) })
-        (Nothing, Just dv) ->
-          Right (ConstraintsConsistent cur { constraintRefinedTypes = Map.insert u dv (constraintRefinedTypes cur) })
+          pure $ if isNeverValue joined
+            then ConstraintsUnsatisfiable
+            else ConstraintsConsistent (updateClassBound u joined cur)
+        (Just du, Nothing) -> Right (ConstraintsConsistent (updateClassBound u du cur))
+        (Nothing, Just dv) -> Right (ConstraintsConsistent (updateClassBound v dv cur))
         (Nothing, Nothing) -> Right (ConstraintsConsistent cur)
 
 propagateClausesFromDomain
@@ -550,21 +575,15 @@ propagateClausesFromDomain sc =
         Just term -> do
           dec <- decideTermTruthDirect cur term
           case dec of
-            DecisionProved () ->
-              case assertUnitLit lit (constraintImplication cur) of
-                Nothing -> Right ConstraintsUnsatisfiable
-                Just (imp', forced) ->
-                  applyForcedLits forced (cur { constraintImplication = imp' }) >>= \case
-                    ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
-                    ConstraintsConsistent cur' -> propagateClausesFromDomain cur'
-            DecisionRefuted ->
-              case assertUnitLit (negateLit lit) (constraintImplication cur) of
-                Nothing -> Right ConstraintsUnsatisfiable
-                Just (imp', forced) ->
-                  applyForcedLits forced (cur { constraintImplication = imp' }) >>= \case
-                    ConstraintsUnsatisfiable -> Right ConstraintsUnsatisfiable
-                    ConstraintsConsistent cur' -> propagateClausesFromDomain cur'
+            DecisionProved () -> forceLit lit cur
+            DecisionRefuted -> forceLit (negateLit lit) cur
             DecisionUndecidable -> scanLits rest cur
+
+    forceLit targetLit cur =
+      case assertUnitLit targetLit (constraintImplication cur) of
+        Nothing -> Right ConstraintsUnsatisfiable
+        Just (imp', forced) ->
+          applyForcedAndPropagate forced (cur { constraintImplication = imp' })
 
 --------------------------------------------------------------------------------
 -- Value, condition, and subfederation queries
@@ -589,23 +608,21 @@ refineInhabitant
   -> Either InterpretingError InterpretedValue
 refineInhabitant sc bound term = case term of
   SymbolicOccurrence occ ->
-    -- If `occ` collapsed to a concrete constant in OrderGraph (e.g. `x = 10`),
-    -- return that concrete value directly.
     case collapsedConstantFor occ sc of
       Just concrete -> Right concrete
       Nothing -> do
         narrowed <- case Map.lookup occ (constraintRefinedTypes sc) of
           Nothing -> Right bound
           Just refined -> narrowFederation bound refined
-        Right (collapseOrWrap narrowed term)
-  _ -> do
-    mBool <- case classifyBooleanValue (makeInhabitantValue bound term) of
-      Right (OpenBoolean _) -> Just <$> decideTermTruth sc term
-      _ -> Right Nothing
-    pure $ case mBool of
-      Just (DecisionProved ()) -> makeBoolean DatraTrue
-      Just DecisionRefuted -> makeBoolean DatraFalse
-      _ -> makeInhabitantValue bound term
+        Right (makeInhabitantValue narrowed term)
+  _ -> case classifyBooleanValue (makeInhabitantValue bound term) of
+    Right (OpenBoolean _) -> do
+      dec <- decideTermTruth sc term
+      pure $ case dec of
+        DecisionProved () -> makeBoolean DatraTrue
+        DecisionRefuted -> makeBoolean DatraFalse
+        DecisionUndecidable -> makeInhabitantValue bound term
+    _ -> Right (makeInhabitantValue bound term)
 
 collapsedConstantFor :: DeclarationOccurrence -> ScopeConstraints -> Maybe InterpretedValue
 collapsedConstantFor occ sc =
@@ -614,13 +631,31 @@ collapsedConstantFor occ sc =
     val : _ -> Just val
     [] -> Nothing
 
-collapseOrWrap :: InterpretedValue -> SymbolicTerm -> InterpretedValue
-collapseOrWrap bound term = case interpretedValueInhabitation bound of
-  UniqueInhabitant concrete -> concrete
-  _ -> makeInhabitantValue bound term
+decideConstOrder :: OrderRelation -> InterpretedValue -> InterpretedValue -> Decision ()
+decideConstOrder rel left right = case compareOrderedConstants left right of
+  Nothing -> DecisionUndecidable
+  Just ord -> case (rel, ord) of
+    (StrictOrder, LT) -> DecisionProved ()
+    (StrictOrder, _) -> DecisionRefuted
+    (NonStrictOrder, GT) -> DecisionRefuted
+    (NonStrictOrder, _) -> DecisionProved ()
 
--- | Query @point1 <rel> point2@ against 'OrderGraph', also comparing against
--- active ordered constants when one endpoint is an uninterned constant.
+queryOrderComparison
+  :: ScopeConstraints
+  -> OrderRelation
+  -> OrderAtom
+  -> OrderAtom
+  -> Decision ()
+queryOrderComparison sc rel leftAtom rightAtom = case (leftAtom, rightAtom) of
+  (OrderAtomOcc u, OrderAtomOcc v) ->
+    queryPointOrder sc (OrderOccurrence u) rel (OrderOccurrence v)
+  (OrderAtomOcc occ, OrderAtomConst val) ->
+    queryOccVsConst sc occ rel val ConstantOnRight
+  (OrderAtomConst val, OrderAtomOcc occ) ->
+    queryOccVsConst sc occ rel val ConstantOnLeft
+  (OrderAtomConst lVal, OrderAtomConst rVal) ->
+    decideConstOrder rel lVal rVal
+
 queryPointOrder
   :: ScopeConstraints
   -> OrderPoint
@@ -628,11 +663,11 @@ queryPointOrder
   -> OrderPoint
   -> Decision ()
 queryPointOrder sc u rel v =
-  case (queryOrder u v (constraintOrder sc), queryOrder v u (constraintOrder sc)) of
-    (Just StrictOrder, _) -> DecisionProved ()
-    (Just NonStrictOrder, _) | rel == NonStrictOrder -> DecisionProved ()
-    (_, Just StrictOrder) -> DecisionRefuted
-    (_, Just NonStrictOrder) | rel == StrictOrder -> DecisionRefuted
+  case (queryOrder u v (constraintOrder sc), queryOrder v u (constraintOrder sc), rel) of
+    (Just StrictOrder, _, _) -> DecisionProved ()
+    (Just NonStrictOrder, _, NonStrictOrder) -> DecisionProved ()
+    (_, Just StrictOrder, _) -> DecisionRefuted
+    (_, Just NonStrictOrder, StrictOrder) -> DecisionRefuted
     _ -> DecisionUndecidable
 
 queryOccVsConst
@@ -645,105 +680,98 @@ queryOccVsConst
 queryOccVsConst sc occ rel targetConst side =
   case findConstantId targetConst sc of
     Just cid ->
-      let (u, v) = case side of
-            ConstantOnLeft -> (OrderConstant cid, OrderOccurrence occ)
-            ConstantOnRight -> (OrderOccurrence occ, OrderConstant cid)
+      let (u, v) = orient cid
       in queryPointOrder sc u rel v
     Nothing ->
-      let activeConsts = toListSlotMap (constraintConstants sc)
-          directDecisions = [decideVia cid cVal | (cid, cVal) <- activeConsts]
-      in if any (== DecisionProved ()) directDecisions
-          then DecisionProved ()
-          else if any (== DecisionRefuted) directDecisions
-            then DecisionRefuted
-            else DecisionUndecidable
+      foldr combineDirect DecisionUndecidable
+        [decideVia cid cVal | (cid, cVal) <- toListSlotMap (constraintConstants sc)]
   where
+    orient cid = case side of
+      ConstantOnLeft -> (OrderConstant cid, OrderOccurrence occ)
+      ConstantOnRight -> (OrderOccurrence occ, OrderConstant cid)
+
+    combineDirect (DecisionProved ()) _ = DecisionProved ()
+    combineDirect DecisionRefuted _ = DecisionRefuted
+    combineDirect DecisionUndecidable acc = acc
+
+    -- Normalize to asking whether targetConst <rel> occ (for ConstantOnLeft)
+    -- or flipping the constant ordering for ConstantOnRight so one table
+    -- decides both sides symmetrically.
     decideVia cid cVal =
       case compareOrderedConstants targetConst cVal of
         Nothing -> DecisionUndecidable
-        Just ord -> case side of
-          ConstantOnLeft ->
-            case (ord, queryOrder (OrderConstant cid) (OrderOccurrence occ) (constraintOrder sc),
-                  queryOrder (OrderOccurrence occ) (OrderConstant cid) (constraintOrder sc)) of
-              (LT, Just _, _) -> DecisionProved ()
-              (EQ, Just StrictOrder, _) -> DecisionProved ()
-              (EQ, Just NonStrictOrder, _) | rel == NonStrictOrder -> DecisionProved ()
-              (GT, _, Just _) -> DecisionRefuted
-              (EQ, _, Just StrictOrder) -> DecisionRefuted
-              (EQ, _, Just NonStrictOrder) | rel == StrictOrder -> DecisionRefuted
-              _ -> DecisionUndecidable
-          ConstantOnRight ->
-            case (ord, queryOrder (OrderOccurrence occ) (OrderConstant cid) (constraintOrder sc),
-                  queryOrder (OrderConstant cid) (OrderOccurrence occ) (constraintOrder sc)) of
-              (GT, Just _, _) -> DecisionProved ()
-              (EQ, Just StrictOrder, _) -> DecisionProved ()
-              (EQ, Just NonStrictOrder, _) | rel == NonStrictOrder -> DecisionProved ()
-              (LT, _, Just _) -> DecisionRefuted
-              (EQ, _, Just StrictOrder) -> DecisionRefuted
-              (EQ, _, Just NonStrictOrder) | rel == StrictOrder -> DecisionRefuted
+        Just rawOrd ->
+          let orientedOrd = case side of
+                ConstantOnLeft -> rawOrd
+                ConstantOnRight -> case rawOrd of
+                  LT -> GT
+                  EQ -> EQ
+                  GT -> LT
+              (u, v) = orient cid
+              fwd = queryOrder u v (constraintOrder sc)
+              bwd = queryOrder v u (constraintOrder sc)
+          in case (orientedOrd, fwd, bwd, rel) of
+              (LT, Just _, _, _) -> DecisionProved ()
+              (EQ, Just StrictOrder, _, _) -> DecisionProved ()
+              (EQ, Just NonStrictOrder, _, NonStrictOrder) -> DecisionProved ()
+              (GT, _, Just _, _) -> DecisionRefuted
+              (EQ, _, Just StrictOrder, _) -> DecisionRefuted
+              (EQ, _, Just NonStrictOrder, StrictOrder) -> DecisionRefuted
               _ -> DecisionUndecidable
 
 decideTermTruthDirect
   :: ScopeConstraints
   -> SymbolicTerm
   -> Either InterpretingError (Decision ())
-decideTermTruthDirect sc term = case term of
-  SymbolicConstant val ->
-    pure $ case classifyBooleanValue val of
-      Right (ConcreteBoolean DatraTrue) -> DecisionProved ()
-      Right (ConcreteBoolean DatraFalse) -> DecisionRefuted
-      _ -> DecisionUndecidable
-  SymbolicNot inner -> flipDecision <$> decideTermTruthDirect sc inner
-  SymbolicAnd l r -> do
-    dl <- decideTermTruthDirect sc l
-    case dl of
-      DecisionRefuted -> pure DecisionRefuted
-      DecisionProved () -> decideTermTruthDirect sc r
-      DecisionUndecidable -> do
-        dr <- decideTermTruthDirect sc r
-        pure $ case dr of
-          DecisionRefuted -> DecisionRefuted
+decideTermTruthDirect sc term
+  | Just (rel, leftAtom, rightAtom) <- extractOrderComparison term =
+      pure (queryOrderComparison sc rel leftAtom rightAtom)
+  | otherwise = case term of
+      SymbolicConstant val ->
+        pure $ case classifyBooleanValue val of
+          Right (ConcreteBoolean DatraTrue) -> DecisionProved ()
+          Right (ConcreteBoolean DatraFalse) -> DecisionRefuted
           _ -> DecisionUndecidable
-  SymbolicOr l r -> do
-    dl <- decideTermTruthDirect sc l
-    case dl of
-      DecisionProved () -> pure (DecisionProved ())
-      DecisionRefuted -> decideTermTruthDirect sc r
-      DecisionUndecidable -> do
-        dr <- decideTermTruthDirect sc r
-        pure $ case dr of
-          DecisionProved () -> DecisionProved ()
-          _ -> DecisionUndecidable
-  SymbolicEqual (SymbolicOccurrence u) (SymbolicOccurrence v)
-    | areEquivalent (OrderOccurrence u) (OrderOccurrence v) (constraintOrder sc) ->
-        pure (DecisionProved ())
-    | queryOrder (OrderOccurrence u) (OrderOccurrence v) (constraintOrder sc) == Just StrictOrder
-        || queryOrder (OrderOccurrence v) (OrderOccurrence u) (constraintOrder sc) == Just StrictOrder ->
-        pure DecisionRefuted
-  SymbolicEqual (SymbolicOccurrence occ) (SymbolicConstant val) ->
-    decideOccEqualsConst sc occ val
-  SymbolicEqual (SymbolicConstant val) (SymbolicOccurrence occ) ->
-    decideOccEqualsConst sc occ val
-  SymbolicLessThan (SymbolicOccurrence u) (SymbolicOccurrence v) ->
-    pure (queryPointOrder sc (OrderOccurrence u) StrictOrder (OrderOccurrence v))
-  SymbolicLessOrEqual (SymbolicOccurrence u) (SymbolicOccurrence v) ->
-    pure (queryPointOrder sc (OrderOccurrence u) NonStrictOrder (OrderOccurrence v))
-  SymbolicLessThan (SymbolicOccurrence occ) (SymbolicConstant val) ->
-    pure (queryOccVsConst sc occ StrictOrder val ConstantOnRight)
-  SymbolicLessOrEqual (SymbolicOccurrence occ) (SymbolicConstant val) ->
-    pure (queryOccVsConst sc occ NonStrictOrder val ConstantOnRight)
-  SymbolicLessThan (SymbolicConstant val) (SymbolicOccurrence occ) ->
-    pure (queryOccVsConst sc occ StrictOrder val ConstantOnLeft)
-  SymbolicLessOrEqual (SymbolicConstant val) (SymbolicOccurrence occ) ->
-    pure (queryOccVsConst sc occ NonStrictOrder val ConstantOnLeft)
-  SymbolicSubfederation (SymbolicOccurrence occ) target ->
-    decideOccurrenceInTarget sc occ target
-  _ -> do
-    let (lit, scWithAtom) = internLiteral term sc
-    pure $ case isLiteralForced lit (constraintImplication scWithAtom) of
-      Just LitPositive -> DecisionProved ()
-      Just LitNegative -> DecisionRefuted
-      Nothing -> DecisionUndecidable
+      SymbolicNot inner -> flipDecision <$> decideTermTruthDirect sc inner
+      SymbolicAnd l r -> do
+        dl <- decideTermTruthDirect sc l
+        case dl of
+          DecisionRefuted -> pure DecisionRefuted
+          DecisionProved () -> decideTermTruthDirect sc r
+          DecisionUndecidable -> do
+            dr <- decideTermTruthDirect sc r
+            pure $ case dr of
+              DecisionRefuted -> DecisionRefuted
+              _ -> DecisionUndecidable
+      SymbolicOr l r -> do
+        dl <- decideTermTruthDirect sc l
+        case dl of
+          DecisionProved () -> pure (DecisionProved ())
+          DecisionRefuted -> decideTermTruthDirect sc r
+          DecisionUndecidable -> do
+            dr <- decideTermTruthDirect sc r
+            pure $ case dr of
+              DecisionProved () -> DecisionProved ()
+              _ -> DecisionUndecidable
+      SymbolicEqual (SymbolicOccurrence u) (SymbolicOccurrence v)
+        | areEquivalent (OrderOccurrence u) (OrderOccurrence v) (constraintOrder sc) ->
+            pure (DecisionProved ())
+        | Just StrictOrder <- queryOrder (OrderOccurrence u) (OrderOccurrence v) (constraintOrder sc) ->
+            pure DecisionRefuted
+        | Just StrictOrder <- queryOrder (OrderOccurrence v) (OrderOccurrence u) (constraintOrder sc) ->
+            pure DecisionRefuted
+      SymbolicEqual (SymbolicOccurrence occ) (SymbolicConstant val) ->
+        decideOccEqualsConst sc occ val
+      SymbolicEqual (SymbolicConstant val) (SymbolicOccurrence occ) ->
+        decideOccEqualsConst sc occ val
+      SymbolicSubfederation (SymbolicOccurrence occ) target ->
+        decideOccurrenceInTarget sc occ target
+      _ -> do
+        let (lit, scWithAtom) = internLiteral term sc
+        pure $ case isLiteralForced lit (constraintImplication scWithAtom) of
+          Just LitPositive -> DecisionProved ()
+          Just LitNegative -> DecisionRefuted
+          Nothing -> DecisionUndecidable
 
 decideOccEqualsConst
   :: ScopeConstraints
@@ -755,13 +783,15 @@ decideOccEqualsConst sc occ val =
     Just concrete ->
       pure (if valuesProveEqual concrete val then DecisionProved () else DecisionRefuted)
     Nothing ->
-      case (queryOccVsConst sc occ StrictOrder val ConstantOnRight, queryOccVsConst sc occ StrictOrder val ConstantOnLeft) of
+      case ( queryOccVsConst sc occ StrictOrder val ConstantOnRight
+           , queryOccVsConst sc occ StrictOrder val ConstantOnLeft
+           ) of
         (DecisionProved (), _) -> pure DecisionRefuted
         (_, DecisionProved ()) -> pure DecisionRefuted
         _ -> case Map.lookup occ (constraintRefinedTypes sc) of
           Just refined -> do
             narrowed <- narrowFederation refined val
-            pure (if isNever narrowed then DecisionRefuted else DecisionUndecidable)
+            pure (if isNeverValue narrowed then DecisionRefuted else DecisionUndecidable)
           Nothing -> pure DecisionUndecidable
 
 -- | Decide @occ of target@ using narrowed federations + 'OrderGraph' bounds.
@@ -774,34 +804,40 @@ decideOccurrenceInTarget sc occ target =
   case collapsedConstantFor occ sc of
     Just concrete -> pure (decideValueSubfederation concrete target)
     Nothing -> case exactValueForm target of
-      Just (EitherForm (EvaluatedEither l r)) -> do
-        dl <- decideOccurrenceInTarget sc occ l
-        case dl of
-          DecisionProved () -> pure (DecisionProved ())
-          _ -> do
-            dr <- decideOccurrenceInTarget sc occ r
-            pure $ case (dl, dr) of
-              (_, DecisionProved ()) -> DecisionProved ()
-              (DecisionRefuted, DecisionRefuted) -> DecisionRefuted
-              _ -> DecisionUndecidable
-      _ -> do
-        let fedDec = case Map.lookup occ (constraintRefinedTypes sc) of
-              Nothing -> DecisionUndecidable
-              Just refined -> decideValueSubfederation refined target
-        case fedDec of
-          DecisionProved () -> pure (DecisionProved ())
-          DecisionRefuted -> pure DecisionRefuted
-          DecisionUndecidable ->
-            pure $ case orderBoundsOfValuedRange target of
-              Nothing -> DecisionUndecidable
-              Just ((loVal, loRel), (hiVal, hiRel)) ->
-                let loDec = queryOccVsConst sc occ loRel loVal ConstantOnLeft
-                    hiDec = queryOccVsConst sc occ hiRel hiVal ConstantOnRight
-                in case (loDec, hiDec) of
-                    (DecisionProved (), DecisionProved ()) -> DecisionProved ()
-                    (DecisionRefuted, _) -> DecisionRefuted
-                    (_, DecisionRefuted) -> DecisionRefuted
-                    _ -> DecisionUndecidable
+      Just (EitherForm (EvaluatedEither l r)) ->
+        decideDisjunctive (decideOccurrenceInTarget sc occ l) (decideOccurrenceInTarget sc occ r)
+      _ -> case Map.lookup occ (constraintRefinedTypes sc) >>= (`decideKnown` target) of
+        Just decided -> pure decided
+        Nothing ->
+          pure $ case orderBoundsOfValuedRange target of
+            Nothing -> DecisionUndecidable
+            Just ((loVal, loRel), (hiVal, hiRel)) ->
+              case ( queryOccVsConst sc occ loRel loVal ConstantOnLeft
+                   , queryOccVsConst sc occ hiRel hiVal ConstantOnRight
+                   ) of
+                (DecisionProved (), DecisionProved ()) -> DecisionProved ()
+                (DecisionRefuted, _) -> DecisionRefuted
+                (_, DecisionRefuted) -> DecisionRefuted
+                _ -> DecisionUndecidable
+  where
+    decideKnown refined tgt = case decideValueSubfederation refined tgt of
+      DecisionUndecidable -> Nothing
+      decided -> Just decided
+
+decideDisjunctive
+  :: Either InterpretingError (Decision ())
+  -> Either InterpretingError (Decision ())
+  -> Either InterpretingError (Decision ())
+decideDisjunctive leftAction rightAction = do
+  dl <- leftAction
+  case dl of
+    DecisionProved () -> pure (DecisionProved ())
+    _ -> do
+      dr <- rightAction
+      pure $ case (dl, dr) of
+        (_, DecisionProved ()) -> DecisionProved ()
+        (DecisionRefuted, DecisionRefuted) -> DecisionRefuted
+        _ -> DecisionUndecidable
 
 decideTermTruth
   :: ScopeConstraints
@@ -811,7 +847,7 @@ decideTermTruth sc term = do
   direct <- decideTermTruthDirect sc term
   case direct of
     DecisionUndecidable ->
-      splitResidualFor (termOccurrences term) sc (`decideTermTruthDirect` term)
+      splitResidualFor (symbolicTermFreeOccurrences term) sc (`decideTermTruthDirect` term)
     decided -> pure decided
 
 decideSubfederationDirect
@@ -837,25 +873,17 @@ decideSequenceInTarget
   -> InterpretedValue
   -> Either InterpretingError (Decision ())
 decideSequenceInTarget sc sMembers target = case exactValueForm target of
-  Just (EitherForm (EvaluatedEither l r)) -> do
-    dl <- decideSequenceInTarget sc sMembers l
-    case dl of
-      DecisionProved () -> pure (DecisionProved ())
-      _ -> do
-        dr <- decideSequenceInTarget sc sMembers r
-        pure $ case (dl, dr) of
-          (_, DecisionProved ()) -> DecisionProved ()
-          (DecisionRefuted, DecisionRefuted) -> DecisionRefuted
-          _ -> DecisionUndecidable
+  Just (EitherForm (EvaluatedEither l r)) ->
+    decideDisjunctive (decideSequenceInTarget sc sMembers l) (decideSequenceInTarget sc sMembers r)
   Just (SequentialMapForm tMembers) ->
     case zipExact sMembers tMembers of
       Nothing -> pure DecisionRefuted
       Just pairs -> do
         decs <- traverse (uncurry (decideSubfederationDirect sc)) pairs
         pure $
-          if all (== DecisionProved ()) decs
+          if all decisionProved decs
             then DecisionProved ()
-            else if any (== DecisionRefuted) decs
+            else if any (not . decisionNotRefuted) decs
               then DecisionRefuted
               else DecisionUndecidable
   _ -> pure DecisionUndecidable
@@ -901,46 +929,24 @@ pickRelevantClause relevantOccs sc =
     [ decoded
     | clauseLits <- residualClauses (constraintImplication sc)
     , let decoded = catMaybes (map (decodeLit sc) clauseLits)
-    , length decoded >= 2
+    , hasAtLeastTwo decoded
     , any (intersectsOccs relevantOccs) decoded
     ] of
     firstClause : _ -> Just firstClause
     [] -> Nothing
   where
-    intersectsOccs occs term = not (Set.disjoint occs (termOccurrences term))
+    hasAtLeastTwo (_ : _ : _) = True
+    hasAtLeastTwo _ = False
+    intersectsOccs occs term = not (Set.disjoint occs (symbolicTermFreeOccurrences term))
 
 combineBranchDecisions :: [Decision ()] -> Decision ()
 combineBranchDecisions [] = DecisionRefuted
-combineBranchDecisions (d : ds)
-  | all (== DecisionProved ()) (d : ds) = DecisionProved ()
-  | all (== DecisionRefuted) (d : ds) = DecisionRefuted
+combineBranchDecisions ds
+  | all decisionProved ds = DecisionProved ()
+  | all (not . decisionNotRefuted) ds = DecisionRefuted
   | otherwise = DecisionUndecidable
 
 flipDecision :: Decision () -> Decision ()
 flipDecision (DecisionProved ()) = DecisionRefuted
 flipDecision DecisionRefuted = DecisionProved ()
 flipDecision DecisionUndecidable = DecisionUndecidable
-
-termOccurrences :: SymbolicTerm -> Set DeclarationOccurrence
-termOccurrences term = case term of
-  SymbolicOccurrence occ -> Set.singleton occ
-  SymbolicConstant val -> valueFreeOccurrences val
-  SymbolicNegate a -> termOccurrences a
-  SymbolicAdd a b -> Set.union (termOccurrences a) (termOccurrences b)
-  SymbolicSub a b -> Set.union (termOccurrences a) (termOccurrences b)
-  SymbolicMul a b -> Set.union (termOccurrences a) (termOccurrences b)
-  SymbolicSubfederation a t -> Set.union (termOccurrences a) (valueFreeOccurrences t)
-  SymbolicEqual a b -> Set.union (termOccurrences a) (termOccurrences b)
-  SymbolicLessThan a b -> Set.union (termOccurrences a) (termOccurrences b)
-  SymbolicLessOrEqual a b -> Set.union (termOccurrences a) (termOccurrences b)
-  SymbolicNot a -> termOccurrences a
-  SymbolicAnd a b -> Set.union (termOccurrences a) (termOccurrences b)
-  SymbolicOr a b -> Set.union (termOccurrences a) (termOccurrences b)
-  SymbolicIf c t f -> Set.unions [termOccurrences c, termOccurrences t, termOccurrences f]
-  SymbolicAccess a b -> Set.union (termOccurrences a) (termOccurrences b)
-  SymbolicApplication a b -> Set.union (termOccurrences a) (termOccurrences b)
-
-isNever :: InterpretedValue -> Bool
-isNever value = case exactValueForm value of
-  Just NeverForm -> True
-  _ -> False

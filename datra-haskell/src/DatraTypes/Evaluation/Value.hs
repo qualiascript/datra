@@ -56,9 +56,6 @@ module Evaluation.Value
   , SymbolicTermF (..)
   , canonicalLessThanTerm
   , canonicalLessOrEqualTerm
-  , canonicalGreaterThanTerm
-  , canonicalGreaterOrEqualTerm
-  , canonicalNotEqualTerm
   , negateSymbolicTerm
   , ValueSemantics (..)
   , CompiledTemplateResult
@@ -191,6 +188,8 @@ module Evaluation.Value
   , makeFederationMapValue
   , makeSpecifiedValue
   , neverValue
+  , isNeverValue
+  , federationHasAtomicInhabitants
   , makeInhabitantValue
   , makeOccurrenceInhabitant
   , interpretedInhabitant

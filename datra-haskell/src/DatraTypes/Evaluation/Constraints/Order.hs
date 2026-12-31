@@ -8,9 +8,6 @@
 -- * Strongly connected components collapse @u <= v && v <= u@ into equivalence
 --   classes, and any 'StrictOrder' edge within an SCC is an immediate
 --   contradiction.
--- * Batch construction and global domain bound propagation run in
---   @O((V + E) log V)@ via one Kosaraju SCC pass plus one forward and one
---   backward pass over the condensed DAG.
 -- * Incremental single-edge insertions maintain BFG-T weak topological levels
 --   (@level u <= level v@): forward edges cost @O(log V)@ and @m@ adversarial
 --   insertions cost @O(m^{3/2} log V)@ total.
@@ -22,15 +19,11 @@ module Evaluation.Constraints.Order
   , orderGraphIsEmpty
   , addOrderEdge
   , mergeEquivalent
-  , fromOrderEdges
   , queryOrder
   , areEquivalent
   , equivalentMembers
-  , orderNeighbors
-  , propagateOrderBounds
   ) where
 
-import Data.List (foldl')
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (mapMaybe)
@@ -44,16 +37,12 @@ import DatraLanguage.SlotIndex
   , findWithDefaultSlotMap
   , foldlSlotSet
   , foldlWithKeySlotMap
-  , indexedSlots
   , insertSlotMap
-  , insertWithSlotMap
   , keysSlotMap
   , lookupSlotMap
   , mapSlotMap
   , memberSlotSet
   , nextSlot
-  , retagSlot
-  , slotsBefore
   , slotSqrtCeil
   , toListSlotMap
   , toListSlotSet
@@ -62,7 +51,6 @@ import DatraLanguage.SlotIndex
 import Evaluation.Constraints.Graph
   ( BoundedSearchOutcome (..)
   , boundedSearch
-  , kosarajuSCC
   , reachableFrom
   )
 
@@ -88,6 +76,10 @@ data OrderRelation
 instance Semigroup OrderRelation where
   NonStrictOrder <> NonStrictOrder = NonStrictOrder
   _ <> _ = StrictOrder
+
+isStrictOrder :: OrderRelation -> Bool
+isStrictOrder StrictOrder = True
+isStrictOrder NonStrictOrder = False
 
 -- | Result of inserting an order edge or equating two variables.
 data OrderUpdate var
@@ -126,10 +118,6 @@ emptyOrderGraph = OrderGraph
 orderGraphIsEmpty :: OrderGraph var -> Bool
 orderGraphIsEmpty graph = Map.null (ogVarToId graph)
 
---------------------------------------------------------------------------------
--- Internal representative & edge helpers
---------------------------------------------------------------------------------
-
 findRep :: OrderGraph var -> OrderNode -> OrderNode
 findRep graph = go
   where
@@ -156,6 +144,22 @@ ensureVar defaultLevel var graph =
             }
       in (nodeId, graph')
 
+type AdjacencyMaps =
+  ( SlotMap OrderNodeTag (SlotMap OrderNodeTag OrderRelation)
+  , SlotMap OrderNodeTag (SlotMap OrderNodeTag OrderRelation)
+  , OrderEdgeCount
+  )
+
+insertEdgeMaps :: OrderNode -> OrderRelation -> OrderNode -> AdjacencyMaps -> AdjacencyMaps
+insertEdgeMaps u rel v (oMap, iMap, cnt) =
+  let existing = lookupSlotMap u oMap >>= lookupSlotMap v
+      combined = maybe rel (rel <>) existing
+      cnt' = maybe (nextSlot cnt) (const cnt) existing
+  in ( alterSlotMap (Just . insertSlotMap v combined . maybe emptySlotMap id) u oMap
+     , alterSlotMap (Just . insertSlotMap u combined . maybe emptySlotMap id) v iMap
+     , cnt'
+     )
+
 insertCondensedEdge
   :: OrderNode
   -> OrderRelation
@@ -163,16 +167,9 @@ insertCondensedEdge
   -> OrderGraph var
   -> OrderGraph var
 insertCondensedEdge u rel v graph =
-  let existing = lookupSlotMap u (ogOut graph) >>= lookupSlotMap v
-      combined = maybe rel (rel <>) existing
-      edgeCount' = case existing of
-        Nothing -> nextSlot (ogEdgeCount graph)
-        Just _ -> ogEdgeCount graph
-  in graph
-      { ogOut = alterSlotMap (Just . insertSlotMap v combined . maybe emptySlotMap id) u (ogOut graph)
-      , ogIn = alterSlotMap (Just . insertSlotMap u combined . maybe emptySlotMap id) v (ogIn graph)
-      , ogEdgeCount = edgeCount'
-      }
+  let (out', in', count') =
+        insertEdgeMaps u rel v (ogOut graph, ogIn graph, ogEdgeCount graph)
+  in graph { ogOut = out', ogIn = in', ogEdgeCount = count' }
 
 outAdjList :: OrderGraph var -> SlotMap OrderNodeTag [OrderNode]
 outAdjList = mapSlotMap keysSlotMap . ogOut
@@ -197,9 +194,9 @@ contractSCC newRel keepRep targetLevel comp graph
   where
     compList = toListSlotSet comp
     hasInternalStrictEdge =
-      newRel == StrictOrder
+      isStrictOrder newRel
         || any
-            (\u -> any (\(v, r) -> r == StrictOrder && memberSlotSet v comp)
+            (\u -> any (\(v, r) -> isStrictOrder r && memberSlotSet v comp)
               (toListSlotMap (findWithDefaultSlotMap emptySlotMap u (ogOut graph))))
             compList
 
@@ -230,18 +227,9 @@ contractSCC newRel keepRep targetLevel comp graph
         (\acc u targets ->
           let u' = remapNode u
           in foldlWithKeySlotMap
-              (\(oMap, iMap, cnt) v rel ->
+              (\maps v rel ->
                 let v' = remapNode v
-                in if u' == v'
-                    then (oMap, iMap, cnt)
-                    else
-                      let prev = lookupSlotMap u' oMap >>= lookupSlotMap v'
-                          comb = maybe rel (rel <>) prev
-                          cnt' = maybe (nextSlot cnt) (const cnt) prev
-                      in ( alterSlotMap (Just . insertSlotMap v' comb . maybe emptySlotMap id) u' oMap
-                         , alterSlotMap (Just . insertSlotMap u' comb . maybe emptySlotMap id) v' iMap
-                         , cnt'
-                         ))
+                in if u' == v' then maps else insertEdgeMaps u' rel v' maps)
               acc
               targets)
         (emptySlotMap, emptySlotMap, zeroSlot)
@@ -255,10 +243,6 @@ contractSCC newRel keepRep targetLevel comp graph
       , ogIn = in'
       , ogEdgeCount = count'
       }
-
---------------------------------------------------------------------------------
--- Public incremental & batch construction
---------------------------------------------------------------------------------
 
 -- | Insert @u < v@ or @u <= v@ using BFG-T weak-level incremental maintenance.
 -- Forward edges (@level u < level v@) take @O(log V)@ with zero search.
@@ -352,73 +336,6 @@ mergeEquivalent u v graph0 =
         OrderContradiction -> OrderContradiction
         OrderUpdated graph2 eq2 -> OrderUpdated graph2 (eq1 <> eq2)
 
--- | Batch construction via Kosaraju SCC in @O((V + E) log V)@
--- (@DatraTopology.StrictOrder.consistent_iff_no_strict_in_scc@).
-fromOrderEdges
-  :: Ord var
-  => [(var, OrderRelation, var)]
-  -> Maybe (OrderGraph var)
-fromOrderEdges edges =
-  let (varToId, idToVar, nextId, rawEdges) =
-        foldl' registerEdge (Map.empty, emptySlotMap, zeroSlot, []) edges
-      vertices = slotsBefore nextId
-      fwdAdj = foldl' (\m (u, _, v) -> insertWithSlotMap (++) u [v] m) emptySlotMap rawEdges
-      bwdAdj = foldl' (\m (u, _, v) -> insertWithSlotMap (++) v [u] m) emptySlotMap rawEdges
-      (rankMap, blocks) = kosarajuSCC vertices fwdAdj bwdAdj
-      hasStrictInSCC =
-        any
-          (\(u, r, v) -> r == StrictOrder && lookupSlotMap u rankMap == lookupSlotMap v rankMap)
-          rawEdges
-  in if hasStrictInSCC
-      then Nothing
-      else
-        let (repMap, membersMap, levelMap, compToRep) =
-              foldl'
-                (\(rAcc, mAcc, lAcc, cAcc) (compRank, comp) ->
-                  case comp of
-                    [] -> (rAcc, mAcc, lAcc, cAcc)
-                    repNode : _ ->
-                      ( foldl' (\m x -> insertSlotMap x repNode m) rAcc comp
-                      , insertSlotMap repNode comp mAcc
-                      , insertSlotMap repNode (nextSlot (retagSlot compRank)) lAcc
-                      , insertSlotMap compRank repNode cAcc
-                      ))
-                (emptySlotMap, emptySlotMap, emptySlotMap, emptySlotMap)
-                (indexedSlots blocks)
-            baseGraph = OrderGraph
-              { ogVarToId = varToId
-              , ogIdToVar = idToVar
-              , ogNextId = nextId
-              , ogRep = repMap
-              , ogMembers = membersMap
-              , ogLevel = levelMap
-              , ogOut = emptySlotMap
-              , ogIn = emptySlotMap
-              , ogEdgeCount = zeroSlot
-              }
-            graphFinal =
-              foldl'
-                (\g (u, rel, v) ->
-                  case (lookupSlotMap u rankMap >>= (`lookupSlotMap` compToRep),
-                        lookupSlotMap v rankMap >>= (`lookupSlotMap` compToRep)) of
-                    (Just ru, Just rv) | ru /= rv -> insertCondensedEdge ru rel rv g
-                    _ -> g)
-                baseGraph
-                rawEdges
-        in Just graphFinal
-  where
-    registerVar var (v2i, i2v, nxt) = case Map.lookup var v2i of
-      Just idx -> (idx, (v2i, i2v, nxt))
-      Nothing -> (nxt, (Map.insert var nxt v2i, insertSlotMap nxt var i2v, nextSlot nxt))
-    registerEdge (v2i, i2v, nxt, acc) (u, rel, v) =
-      let (ui, st1) = registerVar u (v2i, i2v, nxt)
-          (vi, (v2i', i2v', nxt')) = registerVar v st1
-      in (v2i', i2v', nxt', (ui, rel, vi) : acc)
-
---------------------------------------------------------------------------------
--- Queries & single-pass topological DAG bound propagation
---------------------------------------------------------------------------------
-
 -- | On-demand pairwise order query:
 --
 -- * Same SCC -> @Just NonStrictOrder@ in @O(log V)@.
@@ -450,7 +367,7 @@ queryOrder uVar vVar graph = do
               (memo', best) = foldl' (step target maxLvl) (memo, Nothing) edges
           in (insertSlotMap node best memo', best)
     step target maxLvl (memo, best) (next, rel)
-      | best == Just StrictOrder = (memo, best)
+      | Just StrictOrder <- best = (memo, best)
       | levelOf graph next > maxLvl = (memo, best)
       | otherwise =
           let (memo', sub) = dfsBest target maxLvl memo next
@@ -474,89 +391,3 @@ equivalentMembers var graph =
       let rep = findRep graph nodeId
           members = findWithDefaultSlotMap [rep] rep (ogMembers graph)
       in mapMaybe (`lookupSlotMap` ogIdToVar graph) members
-
--- | Incoming and outgoing generating edges of @var@'s SCC representative.
-orderNeighbors
-  :: Ord var
-  => var
-  -> OrderGraph var
-  -> ([(var, OrderRelation)], [(var, OrderRelation)])
-orderNeighbors var graph =
-  case Map.lookup var (ogVarToId graph) of
-    Nothing -> ([], [])
-    Just nodeId ->
-      let rep = findRep graph nodeId
-          inc =
-            [ (uVar, rel)
-            | (u, rel) <- toListSlotMap (findWithDefaultSlotMap emptySlotMap rep (ogIn graph))
-            , Just uVar <- [lookupSlotMap u (ogIdToVar graph)]
-            ]
-          out =
-            [ (vVar, rel)
-            | (v, rel) <- toListSlotMap (findWithDefaultSlotMap emptySlotMap rep (ogOut graph))
-            , Just vVar <- [lookupSlotMap v (ogIdToVar graph)]
-            ]
-      in (inc, out)
-
--- | Single-pass forward + single-pass backward topological DAG bound
--- propagation over any domain meet-semilattice (@DatraTopology.StrictOrder.propagateForward_spec@).
--- @fwd rel srcDom tgtDom@ narrows @tgtDom@ under @src <= tgt@ / @src < tgt@;
--- @bwd rel tgtDom srcDom@ narrows @srcDom@ under @src <= tgt@ / @src < tgt@.
--- Zero fixed-point iteration, zero fuel, @O((V + E) log V)@ total.
-propagateOrderBounds
-  :: Ord var
-  => (d -> d -> d)
-  -> (OrderRelation -> d -> d -> d)
-  -> (OrderRelation -> d -> d -> d)
-  -> (var -> d)
-  -> OrderGraph var
-  -> Map var d
-propagateOrderBounds meet fwd bwd initDom graph
-  | orderGraphIsEmpty graph = Map.empty
-  | otherwise =
-      let reps = keysSlotMap (ogMembers graph)
-          (_, blocks) = kosarajuSCC reps (outAdjList graph) (inAdjList graph)
-          topoReps = concat blocks
-          seedRep acc rep =
-            let members = findWithDefaultSlotMap [rep] rep (ogMembers graph)
-                doms = map initDom (mapMaybe (`lookupSlotMap` ogIdToVar graph) members)
-            in case doms of
-                [] -> acc
-                d0 : ds -> insertSlotMap rep (foldl' meet d0 ds) acc
-          seeded = foldl' seedRep emptySlotMap topoReps
-          fwdStep acc rep =
-            case lookupSlotMap rep acc of
-              Nothing -> acc
-              Just cur ->
-                let inc = toListSlotMap (findWithDefaultSlotMap emptySlotMap rep (ogIn graph))
-                    next =
-                      foldl'
-                        (\d (u, rel) -> case lookupSlotMap u acc of
-                          Just du -> fwd rel du d
-                          Nothing -> d)
-                        cur
-                        inc
-                in insertSlotMap rep next acc
-          afterFwd = foldl' fwdStep seeded topoReps
-          bwdStep acc rep =
-            case lookupSlotMap rep acc of
-              Nothing -> acc
-              Just cur ->
-                let out = toListSlotMap (findWithDefaultSlotMap emptySlotMap rep (ogOut graph))
-                    next =
-                      foldl'
-                        (\d (v, rel) -> case lookupSlotMap v acc of
-                          Just dv -> bwd rel dv d
-                          Nothing -> d)
-                        cur
-                        out
-                in insertSlotMap rep next acc
-          afterBwd = foldl' bwdStep afterFwd (reverse topoReps)
-      in Map.foldlWithKey'
-          (\acc var nodeId ->
-            let rep = findRep graph nodeId
-            in case lookupSlotMap rep afterBwd of
-                Just dom -> Map.insert var dom acc
-                Nothing -> acc)
-          Map.empty
-          (ogVarToId graph)

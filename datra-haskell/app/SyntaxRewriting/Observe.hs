@@ -34,6 +34,7 @@ import DatraLanguage.Diagnostics.Application
 import DatraTypes
   ( BinderName
   , Decision (..)
+  , EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue)
   , EvaluationIdentity
   , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
@@ -42,6 +43,8 @@ import DatraTypes
   , argumentSchemaBindings
   , argumentSchemaFromValue
   , decideCaptureSlotSubfederation
+  , functionCodomain
+  , interpretedFunction
   , isBlockCaptureTarget
   , preparedDependentSlotExpectedType
   )
@@ -63,6 +66,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchValue
+  , scopedDependentDeclarationEvaluatedImplementation
   )
 import DatraLanguage.SlotIndex (zeroSlot)
 import StringInterpolation
@@ -213,7 +217,7 @@ decideCandidate selected =
         Just missing -> CandidateHeld missing (fallback [] Nothing)
         Nothing -> case returnObservation of
           SemanticProved _ | all (== CaptureProved) checks -> CandidateAccepted
-          SemanticRequiresInvocation | all (== CaptureProved) checks -> CandidateAccepted
+          SemanticRequiresInvocation _ | all (== CaptureProved) checks -> CandidateAccepted
           _ -> CandidateRefuted (fallback [] blocked)
   where
     candidate = selectedStructuralCandidate selected
@@ -223,22 +227,25 @@ decideCandidate selected =
 
     checkCapture capture = case completedCaptureState capture of
       CaptureStructural _ -> Right CaptureProved
-      CaptureTyped _ observedType -> checkSemantic (completedCaptureType capture) (SemanticProved observedType)
       CaptureDeferredTarget _ actual -> checkSemantic Nothing actual
       CaptureSemantic _ actual -> checkSemantic (completedCaptureType capture) actual
       where
         checkSemantic expectedType actual = case (actual, expectedType) of
           (SemanticProved actualValue, Just expected) ->
-            case decideCaptureSlotSubfederation actualValue expected of
-              DecisionProved () -> Right CaptureProved
-              DecisionRefuted -> refuteCapture
-                (rejectionDetails slot captureSource
-                  (Just expected) (Just actualValue) TypedHoleMismatch [] blocked)
-              DecisionUndecidable -> Right CapturePending
+            checkSubfederation actualValue expected
+          (SemanticRequiresInvocation (Just codomain), Just expected) ->
+            checkSubfederation codomain expected
           (SemanticRefuted failure, _) -> refuteCapture
             (rejectionDetails slot captureSource
               expectedType Nothing TypedHoleMismatch [failure] blocked)
           _ -> Right CapturePending
+        checkSubfederation actualValue expected =
+          case decideCaptureSlotSubfederation actualValue expected of
+            DecisionProved () -> Right CaptureProved
+            DecisionRefuted -> refuteCapture
+              (rejectionDetails slot captureSource
+                (Just expected) (Just actualValue) TypedHoleMismatch [] blocked)
+            DecisionUndecidable -> Right CapturePending
         matched = completedCaptureDescriptor capture
         slot = declarativeCaptureSlot (matchedCaptureDescriptor matched)
         captureSource = matchedCaptureExpression matched
@@ -251,7 +258,6 @@ decideCandidate selected =
       | capture <- captures
       , missing <- case completedCaptureState capture of
           CaptureStructural _ -> []
-          CaptureTyped {} -> []
           CaptureSemantic _ (SemanticPublicationBlocked m) -> [m]
           CaptureSemantic _ _ -> []
           CaptureDeferredTarget targetMissing (SemanticPublicationBlocked actualMissing) ->
@@ -280,14 +286,17 @@ observeSelectedBranch
   -> Expression
   -> [CompletedCandidateCapture]
   -> SemanticObservation
-observeSelectedBranch _ selectedEnvironment _ _ _ captures
-  | any isDeferredCapture captures = SemanticRequiresInvocation
-  where
-    isDeferredCapture capture =
-      isDeclarationCaptureParameter selectedEnvironment (outcomeExpression (completedCaptureOutcome capture))
-        || case completedCaptureState capture of
-            CaptureTyped {} -> True
-            _ -> False
+observeSelectedBranch _ selectedEnvironment _ candidate _ captures
+  | any (isDeclarationCaptureParameter selectedEnvironment . outcomeExpression . completedCaptureOutcome)
+      captures =
+      let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
+            (structuralCandidateDeclarationBranch candidate)
+          maybeCodomain = case scopedDependentDeclarationEvaluatedImplementation
+              (scopedDependentDeclarationBranchDeclaration liveBranch) of
+            Just (InterpretedDependentDeclarationValue val) ->
+              functionCodomain <$> interpretedFunction val
+            _ -> Nothing
+      in SemanticRequiresInvocation maybeCodomain
 observeSelectedBranch evaluate selectedEnvironment invocationIdentity candidate selectedExpr captures =
   let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
         (structuralCandidateDeclarationBranch candidate)

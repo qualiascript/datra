@@ -206,7 +206,7 @@ data SyntaxObservationRequest
 -- Absence is never overloaded to mean failure, deferral, or irrelevance.
 data SemanticObservationOf a
   = SemanticNotRequested
-  | SemanticRequiresInvocation
+  | SemanticRequiresInvocation (Maybe a)
   | SemanticProved a
   | SemanticPublicationBlocked MissingDeclaration
   | SemanticRefuted InterpretingError
@@ -274,7 +274,6 @@ rebaseCandidateContinuation environment continuation = continuation
 -- (such as a deferred target paired with a structural capture).
 data CompletedCaptureState
   = CaptureStructural (Maybe (PreparedDependentSlot, InterpretedValue))
-  | CaptureTyped (Maybe (PreparedDependentSlot, InterpretedValue)) !InterpretedValue
   | CaptureSemantic (Maybe (PreparedDependentSlot, InterpretedValue)) SemanticObservation
   | CaptureDeferredTarget MissingDeclaration SemanticObservation
 
@@ -289,7 +288,6 @@ completedCaptureTargetPair
   -> Maybe (PreparedDependentSlot, InterpretedValue)
 completedCaptureTargetPair capture = case completedCaptureState capture of
   CaptureStructural pair -> pair
-  CaptureTyped pair _ -> pair
   CaptureSemantic pair _ -> pair
   CaptureDeferredTarget {} -> Nothing
 

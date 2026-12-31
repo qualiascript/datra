@@ -40,9 +40,6 @@ module Evaluation.Value.Semantics
   , SymbolicTermF (..)
   , canonicalLessThanTerm
   , canonicalLessOrEqualTerm
-  , canonicalGreaterThanTerm
-  , canonicalGreaterOrEqualTerm
-  , canonicalNotEqualTerm
   , negateSymbolicTerm
   , ValueSemantics (..)
   , semanticsProveEqual
@@ -223,8 +220,6 @@ data SymbolicTermF val
   | SymbolicAnd !(SymbolicTermF val) !(SymbolicTermF val)
   | SymbolicOr !(SymbolicTermF val) !(SymbolicTermF val)
   | SymbolicIf !(SymbolicTermF val) !(SymbolicTermF val) !(SymbolicTermF val)
-  | SymbolicAccess !(SymbolicTermF val) !(SymbolicTermF val)
-  | SymbolicApplication !(SymbolicTermF val) !(SymbolicTermF val)
   deriving (Eq, Show, Functor, Foldable, Traversable)
 
 canonicalLessThanTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
@@ -232,15 +227,6 @@ canonicalLessThanTerm = SymbolicLessThan
 
 canonicalLessOrEqualTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
 canonicalLessOrEqualTerm = SymbolicLessOrEqual
-
-canonicalGreaterThanTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
-canonicalGreaterThanTerm left right = SymbolicLessThan right left
-
-canonicalGreaterOrEqualTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
-canonicalGreaterOrEqualTerm left right = SymbolicLessOrEqual right left
-
-canonicalNotEqualTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
-canonicalNotEqualTerm left right = SymbolicNot (SymbolicEqual left right)
 
 -- | Negate a boolean symbolic term, pushing negation inward via exact
 -- short-circuit De Morgan laws and canonical comparison dualities.

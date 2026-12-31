@@ -12,8 +12,8 @@ module DatraLanguage.SlotIndex
   , slotSpanEndsCovering, slotSpanSplitsLeading, slotSpanRelative
   , indexedSlots, atSlot, listSlotAt, replaceSlotAt, splitAtSlot
   , indexTraversable, replaceTraversableAt, zipExact, matchingSlotIndices
-  , slotsBefore, SlotParity (..), slotBitFlip, slotHalf, slotParity, slotPair, slotSqrtCeil
-  , SlotSet, emptySlotSet, singletonSlotSet, memberSlotSet, notMemberSlotSet
+  , SlotParity (..), slotBitFlip, slotHalf, slotParity, slotPair, slotSqrtCeil
+  , SlotSet, emptySlotSet, singletonSlotSet, memberSlotSet
   , insertSlotSet, deleteSlotSet, unionSlotSet, fromListSlotSet, toListSlotSet
   , foldlSlotSet
   , SlotMap, emptySlotMap, nullSlotMap, lookupSlotMap, findWithDefaultSlotMap
@@ -185,12 +185,6 @@ matchingSlotIndices :: (a -> Bool) -> [a] -> [SlotIndex tag]
 matchingSlotIndices predicate items =
   [index | (index, item) <- indexedSlots items, predicate item]
 
--- | All slots strictly before @limit@ (@[0 .. limit - 1]@).
-slotsBefore :: SlotIndex tag -> [SlotIndex tag]
-slotsBefore (SlotIndex limit)
-  | limit <= 0 = []
-  | otherwise = map SlotIndex [0 .. limit - 1]
-
 -- | Parity bit for paired slot indices (@2*k@ vs @2*k + 1@).
 data SlotParity
   = EvenSlot
@@ -234,9 +228,6 @@ singletonSlotSet (SlotIndex n) = SlotSet (IntSet.singleton n)
 
 memberSlotSet :: SlotIndex tag -> SlotSet tag -> Bool
 memberSlotSet (SlotIndex n) (SlotSet s) = IntSet.member n s
-
-notMemberSlotSet :: SlotIndex tag -> SlotSet tag -> Bool
-notMemberSlotSet (SlotIndex n) (SlotSet s) = IntSet.notMember n s
 
 insertSlotSet :: SlotIndex tag -> SlotSet tag -> SlotSet tag
 insertSlotSet (SlotIndex n) (SlotSet s) = SlotSet (IntSet.insert n s)

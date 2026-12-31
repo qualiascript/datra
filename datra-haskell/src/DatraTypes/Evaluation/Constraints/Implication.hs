@@ -16,8 +16,6 @@ module Evaluation.Constraints.Implication
   , ClauseSlotTag
   , ClauseId
   , makeLit
-  , posLit
-  , negLitOfAtom
   , negateLit
   , litAtom
   , litPolarity
@@ -88,12 +86,6 @@ makeLit :: AtomId -> LitPolarity -> LitId
 makeLit atom LitPositive = slotPair atom EvenSlot
 makeLit atom LitNegative = slotPair atom OddSlot
 
-posLit :: AtomId -> LitId
-posLit atom = makeLit atom LitPositive
-
-negLitOfAtom :: AtomId -> LitId
-negLitOfAtom atom = makeLit atom LitNegative
-
 negateLit :: LitId -> LitId
 negateLit = slotBitFlip
 
@@ -150,7 +142,24 @@ lookupLitTruth lit store =
   case lookupSlotMap (litAtom lit) (impAssigned store) of
     Nothing -> Nothing
     Just assignedPol ->
-      Just (if assignedPol == litPolarity lit then LitPositive else LitNegative)
+      Just $ case (assignedPol, litPolarity lit) of
+        (LitPositive, LitPositive) -> LitPositive
+        (LitNegative, LitNegative) -> LitPositive
+        _ -> LitNegative
+
+litIsTrue :: LitId -> ImplicationStore -> Bool
+litIsTrue lit store = case lookupLitTruth lit store of
+  Just LitPositive -> True
+  _ -> False
+
+litIsFalse :: LitId -> ImplicationStore -> Bool
+litIsFalse lit store = case lookupLitTruth lit store of
+  Just LitNegative -> True
+  _ -> False
+
+hasAtLeastTwo :: [a] -> Bool
+hasAtLeastTwo (_ : _ : _) = True
+hasAtLeastTwo _ = False
 
 -- | Assert @lit@ holds and run linear worklist unit propagation across both
 -- the 2-SAT implication graph and reverse-indexed @k >= 3@ clauses, returning
@@ -195,7 +204,7 @@ propagateQueue (lit : queue) store forcedAcc =
         Nothing -> Just (st, units, bins)
         Just liveSet
           | not (memberSlotSet falseLit liveSet) -> Just (st, units, bins)
-          | any (\l -> lookupLitTruth l st == Just LitPositive) (toListSlotSet liveSet) ->
+          | any (`litIsTrue` st) (toListSlotSet liveSet) ->
               Just (st { impClauses = deleteSlotMap cid (impClauses st) }, units, bins)
           | otherwise ->
               let live' = deleteSlotSet falseLit liveSet
@@ -231,9 +240,9 @@ propagateQueue (lit : queue) store forcedAcc =
 addClauseLits :: [LitId] -> ImplicationStore -> Maybe (ImplicationStore, [LitId])
 addClauseLits rawLits store
   | hasTautology uniqueLits = Just (store, [])
-  | any (\l -> lookupLitTruth l store == Just LitPositive) uniqueLits = Just (store, [])
+  | any (`litIsTrue` store) uniqueLits = Just (store, [])
   | otherwise =
-      case filter (\l -> lookupLitTruth l store /= Just LitNegative) uniqueLits of
+      case filter (not . (`litIsFalse` store)) uniqueLits of
         [] -> Nothing
         [p] -> assertUnitLit p store
         [p, q] -> addBinaryPair p q store
@@ -255,10 +264,9 @@ addBinaryPair :: LitId -> LitId -> ImplicationStore -> Maybe (ImplicationStore, 
 addBinaryPair p q store
   | p == negateLit q = Just (store, [])
   | p == q = assertUnitLit p store
-  | lookupLitTruth p store == Just LitPositive || lookupLitTruth q store == Just LitPositive =
-      Just (store, [])
-  | lookupLitTruth p store == Just LitNegative = assertUnitLit q store
-  | lookupLitTruth q store == Just LitNegative = assertUnitLit p store
+  | litIsTrue p store || litIsTrue q store = Just (store, [])
+  | litIsFalse p store = assertUnitLit q store
+  | litIsFalse q store = assertUnitLit p store
   | otherwise =
       let np = negateLit p
           nq = negateLit q
@@ -335,14 +343,14 @@ residualClauses store = activeBinary ++ activeLarge
     activeBinary =
       [ [p, q]
       | (p, q) <- impBinaryPairs store
-      , lookupLitTruth p store /= Just LitPositive
-      , lookupLitTruth q store /= Just LitPositive
+      , not (litIsTrue p store)
+      , not (litIsTrue q store)
       ]
     activeLarge =
       [ live
       | liveSet <- elemsSlotMap (impClauses store)
       , let ls = toListSlotSet liveSet
-      , not (any (\l -> lookupLitTruth l store == Just LitPositive) ls)
-      , let live = filter (\l -> lookupLitTruth l store /= Just LitNegative) ls
-      , length live >= 2
+      , not (any (`litIsTrue` store) ls)
+      , let live = filter (not . (`litIsFalse` store)) ls
+      , hasAtLeastTwo live
       ]

@@ -27,7 +27,7 @@ narrowFederation
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 narrowFederation left right
-  | isNever left || isNever right = Right neverValue
+  | isNeverValue left || isNeverValue right = Right neverValue
   | valuesProveEqual left right = Right left
   | DecisionProved () <- decideValueSubfederation left right = Right left
   | DecisionProved () <- decideValueSubfederation right left = Right right
@@ -47,7 +47,7 @@ narrowFederation left right
   , Just (SequentialMapForm rMembers) <- exactValueForm right
   , Just pairs <- zipExact lMembers rMembers = do
       narrowed <- traverse (uncurry narrowFederation) pairs
-      if any isNever narrowed
+      if any isNeverValue narrowed
         then Right neverValue
         else Right (makeFlatAtlasMap narrowed)
   | otherwise = Right left
@@ -59,8 +59,8 @@ excludeFederation
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 excludeFederation base cut
-  | isNever base = Right neverValue
-  | isNever cut = Right base
+  | isNeverValue base = Right neverValue
+  | isNeverValue cut = Right base
   | DecisionProved () <- decideValueSubfederation base cut = Right neverValue
   | DisjointnessProved <- decideFederationDisjointness base cut = Right base
   | Just (EitherForm (EvaluatedEither b1 b2)) <- exactValueForm base = do
@@ -81,15 +81,15 @@ coverFederations
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 coverFederations left right
-  | isNever left = Right right
-  | isNever right = Right left
+  | isNeverValue left = Right right
+  | isNeverValue right = Right left
   | DecisionProved () <- decideValueSubfederation left right = Right right
   | DecisionProved () <- decideValueSubfederation right left = Right left
   | DisjointnessProved <- decideFederationDisjointness left right =
       makeDistinctUnion [left, right]
   | otherwise = do
       rightRemainder <- excludeFederation right left
-      if isNever rightRemainder
+      if isNeverValue rightRemainder
         then Right left
         else case decideFederationDisjointness left rightRemainder of
           DisjointnessProved -> makeDistinctUnion [left, rightRemainder]
@@ -97,12 +97,7 @@ coverFederations left right
 
 unionNonNever :: [InterpretedValue] -> Either InterpretingError InterpretedValue
 unionNonNever values =
-  case filter (not . isNever) values of
+  case filter (not . isNeverValue) values of
     [] -> Right neverValue
     [single] -> Right single
     many -> makeDistinctUnion many
-
-isNever :: InterpretedValue -> Bool
-isNever value = case exactValueForm value of
-  Just NeverForm -> True
-  _ -> False

@@ -192,12 +192,8 @@ module DatraTypes
   , valueFreeOccurrences
   , canonicalLessThanTerm
   , canonicalLessOrEqualTerm
-  , canonicalGreaterThanTerm
-  , canonicalGreaterOrEqualTerm
-  , canonicalNotEqualTerm
   , negateSymbolicTerm
   , TruthPolarity (..)
-  , flipTruthPolarity
   , ConstraintOutcome (..)
   , registerOccurrenceBound
   , imposeConditionConstraints
@@ -627,7 +623,6 @@ import Evaluation.Constraints
   ( ConstraintOutcome (..)
   , TruthPolarity (..)
   , decideSubfederationWithConstraints
-  , flipTruthPolarity
   , imposeConditionConstraints
   , refineValueWithConstraints
   , registerOccurrenceBound
@@ -1088,9 +1083,6 @@ import Evaluation.Value
   , valueFreeOccurrences
   , canonicalLessThanTerm
   , canonicalLessOrEqualTerm
-  , canonicalGreaterThanTerm
-  , canonicalGreaterOrEqualTerm
-  , canonicalNotEqualTerm
   , negateSymbolicTerm
   , interpretedScopeProtection
   , protectInterpretedValue

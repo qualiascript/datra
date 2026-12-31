@@ -11,7 +11,6 @@ module Evaluation.Constraints.Graph
   , ComponentRank
   , BoundedSearchOutcome (..)
   , kosarajuSCC
-  , buildAdjacency
   , reachableFrom
   , reachesWithin
   , boundedSearch
@@ -28,7 +27,6 @@ import DatraLanguage.SlotIndex
   , indexedSlots
   , insertSlotMap
   , insertSlotSet
-  , insertWithSlotMap
   , memberSlotSet
   , nextSlot
   , singletonSlotSet
@@ -43,11 +41,6 @@ data BoundedSearchOutcome v
   = SearchExhausted !(SlotSet v)
   | SearchBudgetReached !(SlotSet v)
   deriving (Eq, Show)
-
--- | Build forward adjacency lists from a sparse edge list.
-buildAdjacency :: [(SlotIndex v, SlotIndex v)] -> SlotMap v [SlotIndex v]
-buildAdjacency =
-  foldl' (\acc (u, v) -> insertWithSlotMap (++) u [v] acc) emptySlotMap
 
 -- | Linear-time Kosaraju SCC decomposition returning:
 --

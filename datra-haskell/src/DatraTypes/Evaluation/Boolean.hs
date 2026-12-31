@@ -91,29 +91,11 @@ subfederationValues source target
           boolType <- makeBooleanType
           let term = case interpretedInhabitant target of
                 Just (targetBound, targetTerm)
-                  | boundHasAtomicInhabitants targetBound ->
+                  | federationHasAtomicInhabitants targetBound ->
                       SymbolicEqual (symbolicTermOf source) targetTerm
                 _ -> SymbolicSubfederation (symbolicTermOf source) target
           Right (makeInhabitantValue boolType term)
   | otherwise = Right (makeBoolean (subfederationFlag source target))
-
--- | Whether every inhabitant of @bound@ is guaranteed to be a single total
--- value rather than a multi-inhabitant federation (ruling out @Any@, primitive
--- meta-types, and unresolved functions).
-boundHasAtomicInhabitants :: InterpretedValue -> Bool
-boundHasAtomicInhabitants bound = case exactValueForm bound of
-  Just (EitherForm (EvaluatedEither l r)) ->
-    boundHasAtomicInhabitants l && boundHasAtomicInhabitants r
-  Just (JustForm inner) -> boundHasAtomicInhabitants inner
-  Just (CoalizationForm inner) -> boundHasAtomicInhabitants inner
-  Just (PrimitiveTypeForm _) -> False
-  Just (FunctionForm _) -> False
-  Just (DependentDeclarationValueForm _) -> False
-  Just (NaturalRangeForm _) -> False
-  Just (IntegerRangeForm _) -> False
-  Just (RangeForm _) -> False
-  Just (RangeConcatenationForm _ _) -> False
-  _ -> True
 
 -- | Federation extensional equality is normally mutual @of@. The positional
 -- skip sentinel remains type-distinct, but equality observes its documented

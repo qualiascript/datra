@@ -161,6 +161,8 @@ module Evaluation.Value.Types
   , makeTotalMapValue
   , makeFederationMapValue
   , neverValue
+  , isNeverValue
+  , federationHasAtomicInhabitants
   , makeInhabitantValue
   , makeOccurrenceInhabitant
   , interpretedInhabitant
@@ -1525,8 +1527,29 @@ symbolicTermFreeOccurrences = go
       SymbolicAnd a b -> Set.union (go a) (go b)
       SymbolicOr a b -> Set.union (go a) (go b)
       SymbolicIf c t e -> Set.unions [go c, go t, go e]
-      SymbolicAccess a b -> Set.union (go a) (go b)
-      SymbolicApplication f a -> Set.union (go f) (go a)
+
+isNeverValue :: InterpretedValue -> Bool
+isNeverValue value = case exactValueForm value of
+  Just NeverForm -> True
+  _ -> False
+
+-- | Whether every inhabitant of @bound@ is guaranteed to be a single total
+-- value rather than a multi-inhabitant federation (ruling out @Any@, primitive
+-- meta-types, index ranges, and unresolved functions).
+federationHasAtomicInhabitants :: InterpretedValue -> Bool
+federationHasAtomicInhabitants bound = case exactValueForm bound of
+  Just (EitherForm (EvaluatedEither l r)) ->
+    federationHasAtomicInhabitants l && federationHasAtomicInhabitants r
+  Just (JustForm inner) -> federationHasAtomicInhabitants inner
+  Just (CoalizationForm inner) -> federationHasAtomicInhabitants inner
+  Just (PrimitiveTypeForm _) -> False
+  Just (FunctionForm _) -> False
+  Just (DependentDeclarationValueForm _) -> False
+  Just (NaturalRangeForm _) -> False
+  Just (IntegerRangeForm _) -> False
+  Just (RangeForm _) -> False
+  Just (RangeConcatenationForm _ _) -> False
+  _ -> True
 
 valueFreeOccurrences :: InterpretedValue -> Set DeclarationOccurrence
 valueFreeOccurrences value = case exactValueForm value of
