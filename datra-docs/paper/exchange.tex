@@ -100,7 +100,7 @@ one can distinguish zero, one and several filling plans in
 \(O(1+m+n+e)\) time and space. The prerequisite order is arbitrary.
 \end{theorem}
 \begin{proof}
-Use the indexed operations of \S\ref{sec:zone-fill}. We first
+Use the indexed operations of \S\ref{sec:linear-cost}. We first
 explain how to test a given filling. Tabulate the occupant of
 each slot. A proposal can displace at most one occupant.
 Each prerequisite edge gives two more tests, one at either end.
@@ -109,10 +109,12 @@ Thus at most \(m+2e\) tests generate all the arrows.
 Find the strongly connected components and mark each component
 having an outgoing arrow to another component. In the unmarked
 components test for an unchanged proposal and for a violated
-internal prerequisite edge. To test for collisions, visit one
-component at a time and stamp each proposed slot with the component
-number. Seeing the same stamp twice detects a collision. The table
-is initialized once. By Theorem~\ref{thm:forced-changes} a component
+internal prerequisite edge. Group the proposals by slot. Within each group
+store one atom per component, overwriting earlier entries. On a
+second pass mark the component of each atom which differs from
+its stored representative. This detects exactly the collisions.
+Every cell read was written in the same group, so the groups can
+share one table without clearing it. By Theorem~\ref{thm:forced-changes} a component
 passing all three tests gives a second filling. Otherwise the given
 one is unique.
 
@@ -150,15 +152,73 @@ every arrow \(p\to q\), since for true \(p\)
 Read off the destinations and apply the first part of the proof.
 Two assignments of bits can describe the same filling.
 
-Both graphs admit the same linear procedure. Run depth first
-search, recording vertices on exit. For an arrow between different
-components the largest exit time in the source exceeds the largest
-in the target. Indeed if the source is entered first the search
-can reach the target, and if the target is entered first it cannot
-reach the source. Hence in decreasing exit order a search along
-reversed arrows, ignoring visited vertices, takes one whole remaining
-source component at a time. Both passes visit each vertex once and
-inspect each adjacency list once. This proves the bound.
+It remains to compute the component numbers. Both graphs admit
+the same procedure. A depth first search visits vertices in a
+given list, skipping marked vertices. On encountering a fresh
+vertex, mark it, search its successors and put the vertex at the
+front of an output list on return. Starting with all the vertices
+thus gives a list in decreasing order of exit.
+
+Now reset the marks and read this list from the front. At each
+unmarked vertex start a search along reversed arrows, giving
+all the new vertices of this search the same number. Increase
+the number at each new start. Why are these exactly the components,
+and why do the numbers increase along arrows between them?
+
+\newpage
+\noindent\textit{The first remaining exit.}
+Let \(P\) be the set already numbered. It is closed under
+predecessors, since each reverse search exhausts the predecessors
+of every vertex it adds. Let \(x\) be the first remaining exit and
+suppose that \(y\notin P\) can reach \(x\). We claim that \(x\)
+can reach \(y\).
+
+Among all remaining vertices which can reach \(x\), including
+\(x\) itself, take the first one discovered by the forward search.
+Call it \(z\). Every vertex on a path from \(z\) to \(x\) also
+belongs to this set by closure of \(P\) under predecessors. At
+the discovery of \(z\) all the others are still fresh. The search
+from \(z\) must therefore visit \(x\) before returning. If
+\(z\ne x\), then \(z\) exits later than \(x\), contradicting the
+choice of \(x\).
+
+Thus \(z=x\). In particular if \(y\ne x\), then \(y\) was fresh
+when \(x\) was discovered. It cannot still be fresh when \(x\)
+exits, for then it would exit later. Hence it was visited from
+\(x\), as claimed.
+
+The new reverse search consequently takes exactly the component
+of \(x\). Closure of \(P\) gives the required direction of the
+numbering.
+
+\medskip
+\noindent\textit{Counting the searches.}
+For \(V\) vertices and \(E\) listed arrows, charge a visit to a
+list entry and a return from a newly marked vertex one unit each.
+The first pass costs \(2V+E\). The second costs at most \(3V+E\),
+including a singleton root list for each component. Initializing
+the tables and forming both adjacency lists costs \(4V+3E\),
+and component headers and rank writes cost at most \(2V\).
+Thus \(11V+5E\) units suffice, even with repeated arrows. All lists,
+tables and pending calls occupy linear space.
+
+For clarity, let \(A\leq12m+8e\) be the number of implication
+arrows and \(D\leq m+2e\) the number of forced changes drawn
+as arrows. With lists charged for a full scan even on early
+termination, the following are sufficient allowances.
+\[
+\begin{array}{l|r|r}
+ & \text{component search}& \text{other scans}\\\hline
+ \text{Implications} & 66m+5A &18m+2n+5e+2A\\
+ \text{Forced changes}&11m+5D &14m+4n+4e+4D
+\end{array}
+\]
+The first row enumerates and tests \(6m\) literals, groups the
+incidences, tests four pairs per edge and emits the arrows.
+The second includes the two scans for collisions and storage of
+at most \(D+2m+e\) marks before repetitions are removed.
+Adding \(1+m\) for the empty-list test gives the upper bound
+\(1+210m+6n+90e\) in these units. Rejection can only omit scans.
 \end{proof}
 
 \begin{corollary}

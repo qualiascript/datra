@@ -86,7 +86,10 @@ The table lists the definitions and proofs relevant to each part of the paper.
 | 54 | Worklist updates, cost bounds, written priority and independent blocks | [Competing](../datra-lean/DatraTopology/Competing.lean) · [ZonePriority](../datra-lean/DatraTopology/ZonePriority.lean) |
 | 55 | Quadratic compatibility-query lower bound on a unique instance | [CompetitionQueries](../datra-lean/DatraTopology/CompetitionQueries.lean) |
 | 56 | Simultaneous changes, sink components and the four-atom example | [Exchange](../datra-lean/DatraTopology/Exchange.lean) |
-| 57 | Binary choices, slot guards, component ranks and linear graph bounds | [BinaryFilling](../datra-lean/DatraTopology/BinaryFilling.lean) |
+| 57 | Binary choices, slot guards and implication graph | [BinaryFilling](../datra-lean/DatraTopology/BinaryFilling.lean) · [Implications](../datra-lean/DatraTopology/Implications.lean) |
+| 57 | Depth first search, transpose pass and component numbering | [DepthFirst](../datra-lean/DatraTopology/DepthFirst.lean) · [Components](../datra-lean/DatraTopology/Components.lean) · [Kosaraju](../datra-lean/DatraTopology/Kosaraju.lean) |
+| 57 | Buckets, forcing graph and component tests | [GraphTables](../datra-lean/DatraTopology/GraphTables.lean) · [ExchangeGraph](../datra-lean/DatraTopology/ExchangeGraph.lean) |
+| 57 | Executable classifier and combined work bound | [BinaryDecision](../datra-lean/DatraTopology/BinaryDecision.lean) · [BinaryWork](../datra-lean/DatraTopology/BinaryWork.lean) |
 | 58 | Constant chains and literal vacancies | [ThirdCandidate](../datra-lean/DatraTopology/ThirdCandidate.lean) |
 | 59 | From 3-SAT to a second legal filling, including the supplied plan and size bounds | [ThreeSAT](../datra-lean/DatraTopology/ThreeSAT.lean) · [ThreeSATCorrect](../datra-lean/DatraTopology/ThreeSATCorrect.lean) · [ThreeSATReduction](../datra-lean/DatraTopology/ThreeSATReduction.lean) |
 
@@ -134,7 +137,7 @@ of restriction across a zone. `descent_iff` and `forget_W_iff` use a single
 topology across all atlases. `sameImage_iff` and `swap_iff` determine which
 comparisons remain visible. The example in §47 illustrates these tests.
 
-For §§48–51, `Routing.run` returns a cost and an optional output. Its
+In Part IX (§§48–51), `Routing.run` returns a cost and an optional output. Its
 index gives at most one compatible slot per source atom. `probe_frontier_iff`
 reduces the available position test to checks on generating edges.
 `accepts_iff` and `filling_iff` prove uniqueness and the exact override for
@@ -169,7 +172,7 @@ and `quadratic_fallback` treat compatibility accessed by pairwise
 queries. These are bounds on the specified procedures. The interpreter
 still enumerates alternatives.
 
-For §§56–57, `plan_unique_iff` reduces uniqueness of a plan to uniqueness
+In Part X (§§56–57), `plan_unique_iff` reduces uniqueness of a plan to uniqueness
 of the placement for any generating graph. `change_iff`, `sink_iff` and
 `arbitrary_iff` describe exchanges relative to a legal placement.
 `forced_at_iff` characterizes when a specific atom must stay put.
@@ -178,10 +181,31 @@ of the placement for any generating graph. `change_iff`, `sink_iff` and
 
 `guard_iff`, `clauses_iff` and `seed_iff` relate the binary clauses to
 existence. `binary_plan` tests uniqueness on destinations for any satisfying
-choice of bits. `satisfiable_iff` takes a topological numbering of the
-strongly connected components as input. `capacity` bounds the combined graph
-sizes, and `linear_work` assumes linear graph and table operations. The
-depth first searches and the partition into pairs are described in the paper.
+choice of bits. `Imp.constraints_spec` and `Imp.seed_spec` connect
+the actual implication lists to the placement constraints. `Move.unique_iff`
+checks the four ways to rule out a component using the tables of §57.
+
+`DFS.Walk.pivot` proves the first remaining exit property. `DFS.Sweep.ordered`
+gives the topological order, and `DFS.Walk.exec` and `DFS.Sweep.exec`
+relate both traces to the executable searches. `DFS.executes`, `DFS.correct`
+and `DFS.linear` give termination, correct ranks and the bound `11V + 5E`
+for the decomposition including both adjacency lists. Repeated edges count
+towards `E`. `DFS.rank_bound` bounds the indices used in the mark table.
+
+`Binary.binary_filling` combines the specification of `Binary.classify`
+on actual `Routing.Legal` plans with existence of a cost trace and a bound
+on every trace. It requires enumerations without duplicates of the atoms
+and slots, a list of generating edges and fixed candidate lists of length
+at most two. The bound `1 + 210m + 6n + 90e` counts list visits and
+indexed operations, charging direct table access and update at unit cost.
+Lean functions model the tables. The bound concerns the indexed algorithm,
+and does not estimate elapsed time in Lean or in the interpreter.
+
+After `lake build DatraPaper`, run `lake env lean --run scripts/check_binary_filling.lean`
+to compare the computed components against reachability on all 512 directed
+graphs on three vertices and the classifier against exhaustive enumeration
+on 676 two-atom inputs. The partition into pairs for larger lists is in
+Corollary 57.2.
 
 For §58, `Third.chain_iff` and `Third.vacancy` check the chain and
 literal arguments for existence. The reduction to a *second* filling in

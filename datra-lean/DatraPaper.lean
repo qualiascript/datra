@@ -17,6 +17,7 @@ import DatraTopology.FillingLowerBound
 import DatraTopology.FillingCost
 import DatraTopology.CompetitionQueries
 import DatraTopology.BinaryFilling
+import DatraTopology.BinaryWork
 import DatraTopology.ThirdCandidate
 import DatraTopology.ThreeSATReduction
 import DatraTopology.ChainArgs

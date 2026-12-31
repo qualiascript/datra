@@ -5,7 +5,8 @@ import DatraTopology.Exchange
 
 The slot constraints use a linear number of binary clauses even at
 unbounded in-degree. The graph decision theorem takes a topological
-numbering of the strongly connected components as input.
+numbering of the strongly connected components. Kosaraju constructs it
+and BinaryWork proves the complete indexed decision bound.
 -/
 
 namespace Datra.Topology.Exchange
