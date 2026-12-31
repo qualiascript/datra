@@ -73,12 +73,12 @@ permutation and the comparisons that survive assignment descent.
 
 With indexed destinations a successful fill costs
 \(\Theta(n+e+s)\) for \(n\) slots, \(e\) prerequisite edges and
-additional work \(s\). In a symmetry zone with fixed tests and
-distinguishable occurrences, a successful written scan takes one
-pass even with competing destinations. On a miss we decide uniqueness
-in time linear in the size of the explicit compatibility graph.
-Pairwise queries alone can require quadratic time in the number
-of slots, even for a unique filling.
+additional work \(s\). In a symmetry zone we decide uniqueness
+in linear time on the explicit compatibility graph. For arbitrary
+prerequisite orders we characterize simultaneous changes of
+destination. With at most two fixed candidates per atom we decide
+existence and uniqueness in linear time. With three, 3-SAT reduces
+to deciding whether a given filling admits a second one.
 \end{abstract}
 
 \subsection*{Contents}

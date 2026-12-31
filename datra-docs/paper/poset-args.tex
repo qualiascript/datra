@@ -102,6 +102,60 @@ changing a written priority during matching can change the bindings
 themselves, as in \S\ref{sec:priority}.
 
 \newpage
+\section{The successive forms of variadic arguments}\label{sec:args-forms}
+
+We can now compare the objects by asking what is needed to specify
+a selection over \(\Gamma\). In each row the domain of the choice
+is determined by the datum in the middle column.
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.35}
+\begin{tabular}{@{}lll@{}}
+ Object & Shape over \(\Gamma\) & Data over the shape\\\hline
+ \(T^{\Fin(m)}\) & fixed \(m\) & \(m\) values in \(T\)\\
+ \(\Args(T)\) & \(n:\Gamma\to\underline{\N}\) & one map \(D_n\to T\)\\
+ \(\SeqArgs(P)\) & \(n:\Gamma\to\underline{\N}\) & compatible legal prefixes\\
+ \(\PosArgs(R)\) & \(d:\Gamma\to\underline{K(I)}\) & legal values on the \(\Gamma_i\)\\
+ \(\OrdArgs(R)\) & \(d:\Gamma\to\underline{K(I)}\) & the same and an order of supply
+\end{tabular}
+\end{center}
+
+\begin{theorem}[Recovery of the sequential object]\label{thm:chain-args}
+Every telescope \(P\) determines a rule \(R^P\) on the chain \(\N\)
+with a natural isomorphism of DaTra Sets
+\[
+              \Args_{\N}(R^P)\cong\SeqArgs(P).
+\]
+\end{theorem}
+\begin{proof}
+The finite lower sets of \(\N\) are exactly \(\Fin(m)\). At
+position \(i\) store an entire prefix \(x_i\in P_{i+1}(S)\) of
+the telescope. Require \(p_{i+1,j+1,S}(x_i)=x_j\) for all \(j<i\).
+Naturality of truncation makes this a stable rule.
+
+A prefix \(c\in P_m(S)\) gives all these values at once by
+\(x_i=p_{m,i+1,S}(c)\). If \(m>0\), read back \(x_{m-1}\).
+Every preceding value is recovered by the rule. For \(m=0\)
+use the unique element of \(P_0(S)\). Both operations commute
+with atlas restriction and preserve the chosen length.
+\end{proof}
+
+For \(P_m=T^{\Fin(m)}\), Corollary~\ref{cor:homogeneous} gives
+\(\Args(T)\). This recovers the \emph{assignments}. A chain has
+just one linear extension. To recover the independent orders of
+\S\ref{sec:arity}, let \(A_m\) be \(\Fin(m)\) with the discrete
+prerequisite order. Every permutation is a linear extension.
+Forgetting the order gives the projection
+\[
+ \coprod_{m\in\N} T^{\Fin(m)}\times\underline{\mathcal L(A_m)}
+       \longrightarrow \Args(T).
+\]
+
+A chain admits one order and a discrete poset admits all of
+them. In a general shape, which positions may we supply in any
+order once some of the values have been given?
+
+\newpage
 \section{Symmetry zones}\label{sec:zones}
 
 Fix shapes \(X\subseteq Y\). Having supplied \(X\), we want to
@@ -263,58 +317,4 @@ its comparisons remain fixed.
 
 \input{paper/zone-filling}
 \input{paper/competition}
-\newpage
-\section{The successive forms of variadic arguments}\label{sec:args-forms}
-
-We can now compare the objects by asking what is needed to specify
-a selection over \(\Gamma\). In each row the domain of the choice
-is determined by the datum in the middle column.
-\begin{center}
-\small
-\renewcommand{\arraystretch}{1.35}
-\begin{tabular}{@{}lll@{}}
- Object & Shape over \(\Gamma\) & Data over the shape\\\hline
- \(T^{\Fin(m)}\) & fixed \(m\) & \(m\) values in \(T\)\\
- \(\Args(T)\) & \(n:\Gamma\to\underline{\N}\) & one map \(D_n\to T\)\\
- \(\SeqArgs(P)\) & \(n:\Gamma\to\underline{\N}\) & compatible legal prefixes\\
- \(\PosArgs(R)\) & \(d:\Gamma\to\underline{K(I)}\) & legal values on the \(\Gamma_i\)\\
- \(\OrdArgs(R)\) & \(d:\Gamma\to\underline{K(I)}\) & the same and an order of supply
-\end{tabular}
-\end{center}
-
-\begin{theorem}[Recovery of the sequential object]\label{thm:chain-args}
-Every telescope \(P\) determines a rule \(R^P\) on the chain \(\N\)
-with a natural isomorphism of DaTra Sets
-\[
-              \Args_{\N}(R^P)\cong\SeqArgs(P).
-\]
-\end{theorem}
-\begin{proof}
-The finite lower sets of \(\N\) are exactly \(\Fin(m)\). At
-position \(i\) store an entire prefix \(x_i\in P_{i+1}(S)\) of
-the telescope. Require \(p_{i+1,j+1,S}(x_i)=x_j\) for all \(j<i\).
-Naturality of truncation makes this a stable rule.
-
-A prefix \(c\in P_m(S)\) gives all these values at once by
-\(x_i=p_{m,i+1,S}(c)\). If \(m>0\), read back \(x_{m-1}\).
-Every preceding value is recovered by the rule. For \(m=0\)
-use the unique element of \(P_0(S)\). Both operations commute
-with atlas restriction and preserve the chosen length.
-\end{proof}
-
-For \(P_m=T^{\Fin(m)}\), Corollary~\ref{cor:homogeneous} gives
-\(\Args(T)\). This recovers the \emph{assignments}. A chain has
-just one linear extension. To recover the independent orders of
-\S\ref{sec:arity}, let \(A_m\) be \(\Fin(m)\) with the discrete
-prerequisite order. The entire set is then a symmetry zone over
-the empty view. Forgetting its order gives the projection
-\[
- \coprod_{m\in\N} T^{\Fin(m)}\times\underline{\mathcal L(A_m)}
-       \longrightarrow \Args(T).
-\]
-
-The question of \S\ref{sec:seats} was how to give the domain of
-a selection together with its values. The shape gives the domain,
-its principal views give the types by base change, and its symmetry
-zones give the freedom of supply. Which part of that freedom is
-observable is determined by the covering sieves.
+\input{paper/exchange}

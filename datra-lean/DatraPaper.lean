@@ -16,6 +16,8 @@ import DatraTopology.SymmetryZones
 import DatraTopology.FillingLowerBound
 import DatraTopology.FillingCost
 import DatraTopology.CompetitionQueries
+import DatraTopology.BinaryFilling
+import DatraTopology.ThirdCandidate
 import DatraTopology.ChainArgs
 import DatraTopology.FolioSum
 import DatraTopology.PrimeSupport

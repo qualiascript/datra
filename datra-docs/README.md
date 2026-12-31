@@ -75,16 +75,19 @@ The table lists the definitions and proofs relevant to each part of the paper.
 | 40 | Forced projections and the criterion for descent after every change of prefix | [Telescope](../datra-lean/DatraTopology/Telescope.lean) |
 | 41 | Draws without replacement, choosing the available set and recovery of the homogeneous object | [Telescope](../datra-lean/DatraTopology/Telescope.lean) |
 | 42–43 | Finite lower sets, ordered presentations, assignment classification and base change | [PosetArgs](../datra-lean/DatraTopology/PosetArgs.lean) |
-| 44 | Symmetry zones, antichains, intermediate shapes and the product of choices | [SymmetryZones](../datra-lean/DatraTopology/SymmetryZones.lean) |
-| 45–46 | Common topology, observable comparisons and the adjacent exchange criterion | [PosetArgs](../datra-lean/DatraTopology/PosetArgs.lean) · [SymmetryZones](../datra-lean/DatraTopology/SymmetryZones.lean) |
-| 47–48 | Maximal symmetry zone, unique placement, indexed override and operation counts | [ZoneFilling](../datra-lean/DatraTopology/ZoneFilling.lean) |
-| 49 | Exact linearity criteria, including rejection, and minimum size of generating lists | [FillingCost](../datra-lean/DatraTopology/FillingCost.lean) |
-| 50 | Pairwise query lower bound and the complete two-block comparison | [FillingLowerBound](../datra-lean/DatraTopology/FillingLowerBound.lean) · [FillingCost](../datra-lean/DatraTopology/FillingCost.lean) |
-| 51 | Written scans, row coverage and arbitrary slot permutations | [ZonePriority](../datra-lean/DatraTopology/ZonePriority.lean) |
-| 52 | Forced destinations and the unique matching criterion | [Competing](../datra-lean/DatraTopology/Competing.lean) |
-| 53 | Worklist updates, cost bounds, written priority and independent blocks | [Competing](../datra-lean/DatraTopology/Competing.lean) · [ZonePriority](../datra-lean/DatraTopology/ZonePriority.lean) |
-| 54 | Quadratic compatibility-query lower bound on a unique instance | [CompetitionQueries](../datra-lean/DatraTopology/CompetitionQueries.lean) |
-| 55 | Recovery of every sequential telescope on the natural number chain | [ChainArgs](../datra-lean/DatraTopology/ChainArgs.lean) |
+| 44 | Recovery of every sequential telescope on the natural number chain | [ChainArgs](../datra-lean/DatraTopology/ChainArgs.lean) |
+| 45 | Symmetry zones, antichains, intermediate shapes and the product of choices | [SymmetryZones](../datra-lean/DatraTopology/SymmetryZones.lean) |
+| 46–47 | Common topology, observable comparisons and the adjacent exchange criterion | [PosetArgs](../datra-lean/DatraTopology/PosetArgs.lean) · [SymmetryZones](../datra-lean/DatraTopology/SymmetryZones.lean) |
+| 48–49 | Maximal symmetry zone, unique placement, indexed override and operation counts | [ZoneFilling](../datra-lean/DatraTopology/ZoneFilling.lean) |
+| 50 | Exact linearity criteria, including rejection, and minimum size of generating lists | [FillingCost](../datra-lean/DatraTopology/FillingCost.lean) |
+| 51 | Pairwise query lower bound and the complete two-block comparison | [FillingLowerBound](../datra-lean/DatraTopology/FillingLowerBound.lean) · [FillingCost](../datra-lean/DatraTopology/FillingCost.lean) |
+| 52 | Written scans, row coverage and arbitrary slot permutations | [ZonePriority](../datra-lean/DatraTopology/ZonePriority.lean) |
+| 53 | Forced destinations and the unique matching criterion | [Competing](../datra-lean/DatraTopology/Competing.lean) |
+| 54 | Worklist updates, cost bounds, written priority and independent blocks | [Competing](../datra-lean/DatraTopology/Competing.lean) · [ZonePriority](../datra-lean/DatraTopology/ZonePriority.lean) |
+| 55 | Quadratic compatibility-query lower bound on a unique instance | [CompetitionQueries](../datra-lean/DatraTopology/CompetitionQueries.lean) |
+| 56 | Simultaneous changes, sink components and the four-atom example | [Exchange](../datra-lean/DatraTopology/Exchange.lean) |
+| 57 | Binary choices, slot guards, component ranks and linear graph bounds | [BinaryFilling](../datra-lean/DatraTopology/BinaryFilling.lean) |
+| 58 | Constant chains, literal vacancies and the two halves of a clause | [ThirdCandidate](../datra-lean/DatraTopology/ThirdCandidate.lean) |
 
 The common step in §§28 and 30 is `testObjects_W_iff`. A map into a sheaf
 exhibits sheafification exactly when it is bijective on the tests.
@@ -122,15 +125,15 @@ the object, payload and slot family of Part VI.
 Part VIII uses `PosetArgs.Family.total` for assignments and `ordered` for
 presentations. The section in `present_forget` gives a preferred presentation
 after fixing a linear extension. `classify` and `baseChange` track the locus
-of each position. `zone_iff_antichain` and `zone_iff_subsets` characterize
+of each position. In §44, `initial_bijective` and `chainIso` recover Part VII
+by storing a coherent prefix at each position of the chain.
+`zone_iff_antichain` and `zone_iff_subsets` characterize
 the blocks that can be supplied in any order. `zoneEquiv` computes the fiber
 of restriction across a zone. `descent_iff` and `forget_W_iff` use a single
 topology across all atlases. `sameImage_iff` and `swap_iff` determine which
-comparisons remain visible. The example in §46 illustrates these tests.
-Finally, `initial_bijective` and `chainIso` recover Part VII by storing a
-coherent prefix at each position of the chain.
+comparisons remain visible. The example in §47 illustrates these tests.
 
-For §§47–50, `Routing.run` returns a cost and an optional output. Its
+For §§48–51, `Routing.run` returns a cost and an optional output. Its
 index gives at most one compatible slot per source atom. `probe_frontier_iff`
 reduces the available position test to checks on generating edges.
 `accepts_iff` and `filling_iff` prove uniqueness and the exact override for
@@ -146,7 +149,7 @@ explains how block structure can change the cost. `PairQueries.quadratic`
 and `no_linear_bound` concern deterministic pair queries. The cost model
 counts operations of the mathematical algorithm.
 
-For §§51–54, `walk_spec` compares the costed scan with the scan in
+For §§52–55, `walk_spec` compares the costed scan with the scan in
 `WrittenOrder`. With fixed tests on distinguishable occurrences,
 `permuted_iff` identifies all possible routes with compatible injections.
 `covered` handles the every-row guard for permuted inputs. `search_iff`
@@ -164,3 +167,22 @@ uniqueness over disjoint blocks. `Queries.written_miss`, `unique_iff`
 and `quadratic_fallback` treat compatibility accessed by pairwise
 queries. These are bounds on the specified procedures. The interpreter
 still enumerates alternatives.
+
+For §§56–57, `plan_unique_iff` reduces uniqueness of a plan to uniqueness
+of the placement for any generating graph. `change_iff`, `sink_iff` and
+`arbitrary_iff` describe exchanges relative to a legal placement.
+`forced_at_iff` characterizes when a specific atom must stay put.
+`four_cycle` shows why separate support tests miss joint obstructions.
+`probes_exact` and `probes_length` bound the tests generating the arrows.
+
+`guard_iff`, `clauses_iff` and `seed_iff` relate the binary clauses to
+existence. `binary_plan` tests uniqueness on destinations for any satisfying
+choice of bits. `satisfiable_iff` takes a topological numbering of the
+strongly connected components as input. `capacity` bounds the combined graph
+sizes, and `linear_work` assumes linear graph and table operations. The
+depth first searches and the partition into pairs are described in the paper.
+
+For §58, `chain_iff`, `vacancy`, `low_iff`, `high_iff` and `high_system`
+check the chain and clause arguments after restricting the available slots.
+The paper gives the full reduction, including the arrangement of slots
+and the size of the constructed instance.
