@@ -9,19 +9,19 @@
 -- | The original object inverse, relabeled between the allocated charted owners.
 module Charter.Map.Preimage
   ( ChartedObjectElement, chartObjectPreimage
-  , chartObjectPreimageNothing, chartObjectPreimageJust, chartObjectLeftInverse ) where
+  , chartOwnedObjectPreimage, chartObjectPreimageNothing, chartObjectPreimageJust, chartObjectLeftInverse ) where
 
 import Atlas (Atlas, AtlasObject, atlasOwner, atlasWitness)
 import Atlas.Construction (ConstructedAtlasScope)
 import Atlas.Witness (atlasWitnessOwner)
 import AtlasTransposal (AtlasTransposal, atlasTransposalTargetWitness)
 import AtlasTransposal.Element.Ownership
-  (OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalElementValidAt)
+  (OwnedTransposalElement, ownedTransposalElementOwner, ownedTransposalElementRaw, ownedTransposalElementValidAt, ownedTransposalPreimageRaw)
 import AtlasTransposal.Element (TransposalElementData, transposalElementValid)
 import AtlasTransposal.Element.Reindex (relabelTransposalElement, relabelTransposalRoundTrip, relabelOwnedTransposalElement)
 import AtlasTransposal.Objects.Index (mapAtlasObjectTransposal)
 import AtlasTransposal.Objects.Preimage
-  ( atlasObjectPreimage, atlasObjectTransposalMapValid, atlasObjectTransposalLeftInverse )
+  ( atlasObjectPreimage, atlasObjectOwnedPreimage, atlasObjectTransposalMapValid, atlasObjectTransposalLeftInverse )
 import Charter.Allocation (chartAtlas)
 import Charter.Data (ChartedDatum)
 
@@ -48,6 +48,31 @@ chartObjectPreimage sourceOwner arrow targetOwner target =
   in case atlasObjectPreimage sourceOwner arrow targetOwner original of
        Nothing -> Nothing
        Just source -> Just (relabelTransposalElement sourceOwner (chartAtlas sourceOwner) source)
+
+{-@ qualif ChartedCandidate(v:OwnedTransposalElement a s d, owner:Atlas aa ss dd oo ff) {
+      ownedTransposalElementOwner v == atlasOwner (chartAtlas owner) } @-}
+
+-- | Relabel the owning lookup without evaluating the raw lookup a second time.
+-- ALIGN: CHARTER-MAP-OWNED-PREIMAGE.
+{-@ chartOwnedObjectPreimage :: source:Atlas sa ss sd so sf
+      -> arrow:{AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) |
+           TransposalOwnedBy (atlasWitness source) arrow}
+      -> target:{Atlas ta ts td to tf |
+           atlasOwner target == atlasWitnessOwner (atlasTransposalTargetWitness (atlasWitness source) arrow)}
+      -> element:{OwnedTransposalElement (ConstructedAtlasScope ChartedDatum ta ts td) ts (ChartedDatum ta ts td) |
+           ownedTransposalElementOwner element == atlasOwner (chartAtlas target)}
+      -> {result:Maybe ({candidate:OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) |
+           ownedTransposalElementOwner candidate == atlasOwner (chartAtlas source)}) |
+           ownedTransposalPreimageRaw result == chartObjectPreimage source arrow target (ownedTransposalElementRaw element)} @-}
+chartOwnedObjectPreimage :: Atlas sa ss sd so sf
+  -> AtlasTransposal (AtlasObject sa ss sd) (AtlasObject ta ts td) -> Atlas ta ts td to tf
+  -> OwnedTransposalElement (ConstructedAtlasScope ChartedDatum ta ts td) ts (ChartedDatum ta ts td)
+  -> Maybe (OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd))
+chartOwnedObjectPreimage source arrow target element =
+  let original = relabelOwnedTransposalElement (chartAtlas target) target element
+  in case atlasObjectOwnedPreimage source arrow target original of
+       Nothing -> Nothing
+       Just candidate -> Just (relabelOwnedTransposalElement source (chartAtlas source) candidate)
 
 -- ALIGN: CHARTER-MAP-OBJECT-PREIMAGE-NOTHING.
 {-@ chartObjectPreimageNothing :: sourceOwner:Atlas sa ss sd so sf
@@ -104,13 +129,14 @@ chartObjectLeftInverse :: Atlas sa ss sd so sf
   -> Atlas ta ts td to tf
   -> OwnedTransposalElement (ConstructedAtlasScope ChartedDatum sa ss sd) ss (ChartedDatum sa ss sd) -> ()
 chartObjectLeftInverse sourceOwner arrow targetOwner owning =
+  ownedTransposalElementValidAt (chartAtlas sourceOwner) owning `seq`
+  let ownedOriginal = relabelOwnedTransposalElement (chartAtlas sourceOwner) sourceOwner owning
+  in ownedTransposalElementValidAt sourceOwner ownedOriginal `seq`
   let source = ownedTransposalElementRaw owning
-      ownedOriginal = relabelOwnedTransposalElement (chartAtlas sourceOwner) sourceOwner owning
-      original = relabelTransposalElement (chartAtlas sourceOwner) sourceOwner source
+      original = ownedTransposalElementRaw ownedOriginal
       target = mapAtlasObjectTransposal sourceOwner arrow original
       chartedTarget = relabelTransposalElement targetOwner (chartAtlas targetOwner) target
-  in ownedTransposalElementValidAt (chartAtlas sourceOwner) owning `seq`
-     atlasObjectTransposalMapValid sourceOwner arrow targetOwner original `seq`
+  in atlasObjectTransposalMapValid sourceOwner arrow targetOwner original `seq`
      relabelTransposalRoundTrip targetOwner (chartAtlas targetOwner) target `seq`
      atlasObjectTransposalLeftInverse sourceOwner arrow targetOwner ownedOriginal `seq`
      chartObjectPreimageJust sourceOwner arrow targetOwner chartedTarget original `seq`

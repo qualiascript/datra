@@ -33,12 +33,14 @@ module DomanialInclusion
   , coaDomIncIsoLeftInverse
   , coaDomIncIsoRightInverse
   , domIncToCoa
+  , domIncToCoaPreimage
   , coaToDomInc
   , coaToDomIncImage
   , coaToDomIncComponentInverse
   , domIncCoaHomEquivTo
   , domIncCoaHomEquivFrom
   , domIncCoaHomEquivLeftInverse
+  , domIncCoaHomEquivLeftInverseCanonical
   , domIncCoaHomEquivRightInverse
   , domIncCoaHomEquivNaturalityLeft
   , domIncCoaHomEquivNaturalityRight

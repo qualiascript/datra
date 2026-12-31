@@ -1,4 +1,4 @@
-import Executable.Atlas.RawCoalition
+import Executable.Atlas.OwnedCoalition
 import Executable.Atlas.StableTransversal
 
 namespace Datra.Executable.Atlas.NativeCoalitionSyntax
@@ -68,6 +68,21 @@ def interpreted {X Y : Allocation} : Syntax X Y → StableCoalitionSyntax.Syntax
 def toStable {X Y : Allocation} (arrow : Syntax X Y) : StableTransversal X.2.toAtlas Y.2.toAtlas :=
   StableCoalitionSyntax.toStable (interpreted arrow)
 
+/-- Follow the stored forward computation. Identity keeps its input, a
+primitive uses the owning factory, and composition passes the first result
+to the second action without decoding or replacing its source. -/
+-- ALIGN: COALITION-NATIVE-PRODUCED.
+theorem map_produced {X Y : Allocation} (arrow : Syntax X Y) (source : X.2.toAtlas.Coalition)
+    (produced : RawCoalitionData.Produced X.2 (RawCoalitionData.ofElement X.2 source.val)) :
+    RawCoalitionData.Produced Y.2 (RawCoalitionData.ofElement Y.2
+      ((toStable arrow).coalitionCarrierInsertion.map source).val) := by
+  unfold toStable
+  rw [← StableCoalitionSyntax.scopedInsertion_agrees]
+  induction arrow with
+  | identity => exact produced
+  | primitive action => exact RawCoalitionData.map_produced action.transversal source
+  | composite second first ihSecond ihFirst => exact ihSecond _ (ihFirst source produced)
+
 theorem inverse_canonical {X Y : Allocation} (arrow : Syntax X Y) (target : Y.2.toAtlas.Coalition) :
     (inverse arrow).apply target =
       (StableCoalitionSyntax.scopedInsertion (interpreted arrow)).preimage target := by
@@ -96,6 +111,43 @@ theorem rawPreimage_stable {X Y : Allocation} (arrow : Syntax X Y) (target : Y.2
         (fun value => RawCoalitionData.ofElement X.2 value.val) := by
   rw [rawPreimage_canonical, StableCoalitionSyntax.scopedInsertion_agrees]
   rfl
+
+/-- Every successful inverse lookup has a canonical source exactly when the
+target was canonical or the path contains a primitive. A path of identities
+alone copies every field of an unrestricted record. -/
+theorem rawPreimage_valid_iff {X Y : Allocation} (arrow : Syntax X Y)
+    (raw : RawCoalitionData Y.2) :
+    (∀ source, rawPreimage arrow raw = some source → source.Valid) ↔
+      raw.Valid ∨ StableCoalitionSyntax.sourceOwner (interpreted arrow) ≠ none := by
+  induction arrow with
+  | identity =>
+    simp [rawPreimage_identity, interpreted, StableCoalitionSyntax.sourceOwner,
+      TransposalPath.sourceOwner]
+  | primitive action =>
+    refine ⟨fun _ => .inr (by simp [interpreted, StableCoalitionSyntax.sourceOwner,
+      TransposalPath.sourceOwner]), ?_⟩
+    intro _ source found
+    rw [rawPreimage_primitive] at found
+    obtain ⟨value, _, rfl⟩ := Option.map_eq_some_iff.mp found
+    exact RawCoalitionData.ofCanonical_valid value
+  | composite second first ihSecond ihFirst =>
+    have owners : StableCoalitionSyntax.sourceOwner (interpreted (.composite second first)) =
+        (StableCoalitionSyntax.sourceOwner (interpreted first)).orElse
+          (fun _ => StableCoalitionSyntax.sourceOwner (interpreted second)) :=
+      (TransposalPath.composition_owners (fun {X _} _ => atlasOwner X)
+        (fun {_ Y} _ => atlasOwner Y) (interpreted second) (interpreted first)).1
+    rw [rawPreimage_composite, owners]
+    have mid := ihSecond raw
+    cases lookup : rawPreimage second raw with
+    | none =>
+      have h := mid.mp (by simp [lookup])
+      cases StableCoalitionSyntax.sourceOwner (interpreted first) <;> simp [Option.orElse, h]
+    | some m =>
+      rw [lookup] at mid
+      simp at mid
+      change (∀ source, rawPreimage first m = some source → source.Valid) ↔ _
+      rw [ihFirst m, mid]
+      cases StableCoalitionSyntax.sourceOwner (interpreted first) <;> simp [Option.orElse]
 
 theorem interpreted_comp {X Y Z : Allocation} (second : Syntax Y Z) (first : Syntax X Y) :
     interpreted (AtlasHom.composeAtlasHoms second first) =

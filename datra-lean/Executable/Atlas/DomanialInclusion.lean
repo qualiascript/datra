@@ -6,6 +6,7 @@ import Executable.Atlas.DomanialInclusionPreimage
 import Executable.Atlas.DomanialInclusionOrdered
 import Executable.Atlas.ElementOwnership
 import Executable.Chain.Singleton
+import Executable.DominionTags
 
 namespace Datra.Executable.DomanialInclusion
 open CategoryTheory
@@ -110,7 +111,7 @@ theorem homNaturalityLeft {A A' B : Type} {cell : PageElementCell} (before : A' 
 theorem homNaturalityRight {A B C : Type} {cell : PageElementCell} (f : CellData A cell → B)
     (after : B → C) (value : A) : homToValue (after ∘ f) value = after (homToValue f value) := rfl
 
-def emptyDominion : Dominion Empty := ⟨Empty.elim, fun _ => none, fun x => nomatch x⟩
+abbrev emptyDominion := Dominion.empty
 
 def singletonPage : Page := ⟨Unit, Chain.singletonChain⟩
 
@@ -1279,22 +1280,12 @@ theorem coalitionInsertionPreimage_retains {A : Type} {Target : Type*} (owner : 
     coalitionInsertionPreimage owner insertion target =
       (insertion.preimage target).map (dominionCoalitionElement owner) := rfl
 
--- ALIGN: DOMINC-RAW-COALITION-LEFT-INVERSE.
 theorem coalitionInsertionLeftInverse {A : Type} {Target : Type*} (owner : DominionAtlas A)
     (insertion : DomanialInsertion A Target) (source : owner.atlas.CertifiedCoalitionElement)
     (image : Target) (image_eq : image = insertion.map (coalitionValue owner source.val)) :
     coalitionInsertionPreimage owner insertion image = some source := by
   rw [coalitionInsertionPreimage, image_eq, insertion.leftInverse]
   exact congrArg some (dominionCoalitionElement_reconstruct owner source)
-
-/-- The allocated Dominion's coalition equivalence retains the executable
-constructor and value projection over the canonical carrier. -/
--- ALIGN: DOMINC-COALITION-EQUIVALENCE.
-def allocatedCoalitionEquiv {A : Type} (owner : DominionAtlas A) : owner.atlas.Coalition ≃ A where
-  toFun element := coalitionValue owner element.val
-  invFun := dominionCoalitionElement owner
-  left_inv := dominionCoalitionElement_reconstruct owner
-  right_inv := dominionCoalitionElement_value owner
 
 -- ALIGN: DOMINC-CHECKED-COALITION-UNIT.
 def dominionCoalitionUnit {A : Type} (owner : DominionAtlas A) :
@@ -1486,7 +1477,6 @@ theorem coalitionTransversal_value {A : Type} (D : Dominion A) (X : Atlas)
 
 /-- Observe the insertion's canonical carrier at the target origin. The
 presentation retains exactly the covered value supplied by the insertion. -/
--- ALIGN: DOMINC-ORIGIN-FORWARD.
 def coalitionOriginForward {A : Type} (X : Atlas)
     (insertion : DomanialInsertion A X.CoalitionValue) (value : A) :
     X.CertifiedCoalitionElement := (insertion.map value).presentation

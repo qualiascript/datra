@@ -162,15 +162,31 @@ def package (owner : AtlasMap allocation.toAtlas)
     (singleton : allocation.RegionSingletons) : TotalAtlasMapData allocation :=
   ⟨owner, singleton⟩
 
+-- ALIGN: TOTAL-ATLAS-MAP-UNDERLYING.
+theorem package_owner (owner : AtlasMap allocation.toAtlas)
+    (singleton : allocation.RegionSingletons) :
+    (package owner singleton).owner = owner := rfl
+
 -- ALIGN: TOTAL-ATLAS-MAP-ELIMINATION.
 def withTotalAtlasMap {Result : Sort*} (value : TotalAtlasMapData allocation)
     (useMap : AtlasMap allocation.toAtlas → allocation.RegionSingletons → Result) : Result :=
   useMap value.owner value.singleton
 
+-- ALIGN: TOTAL-ATLAS-MAP-CONSTRUCTOR-ELIMINATION.
 theorem withTotalAtlasMap_package {Result : Sort*} (owner : AtlasMap allocation.toAtlas)
     (singleton : allocation.RegionSingletons)
     (useMap : AtlasMap allocation.toAtlas → allocation.RegionSingletons → Result) :
     withTotalAtlasMap (package owner singleton) useMap = useMap owner singleton := rfl
+
+/-- Selection at a raw final region retains the accepted datum before any
+conversion to the semantic carrier. -/
+-- ALIGN: TOTAL-ATLAS-MAP-SELECTED-DATUM.
+theorem withTotalAtlasMap_selected (owner : AtlasMap allocation.toAtlas)
+    (singleton : allocation.RegionSingletons) (region)
+    (final : allocation.finalRegionValid region = true) :
+    withTotalAtlasMap (package owner singleton) (fun _ stored => (stored region final).value) =
+      (singleton region final).value :=
+  withTotalAtlasMap_package owner singleton (fun _ stored => (stored region final).value)
 
 /-- Interpret the stored raw certificate through the accepted-carrier
 equivalence. The selected datum and the owning Atlas map are retained. -/

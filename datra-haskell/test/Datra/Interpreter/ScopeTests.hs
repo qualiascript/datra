@@ -159,7 +159,7 @@ import DatraTypes.Scope
   , declarationGroupMembers
   , scopedDeclarationOccurrence
   )
-import DatraTypes.Scope.Internal
+import Evaluation.Value
   ( DeclarationGroup (UncheckedDeclarations)
   , DeclarationOccurrence (DeclarationOccurrence)
   , DynamicScopeLabel (DynamicScopeLabel)

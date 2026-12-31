@@ -20,9 +20,8 @@ import AtlasMapFederationExpression
   )
 import Data.Functor.Identity (runIdentity)
 import Data.List (nubBy)
-import DatraLanguage.SlotIndex (listSlotAt, slotOffset)
+import DatraLanguage.SlotIndex (listSlotAt, slotOffset, zipExact)
 import DatraOrdinal (naturalAtOrdinal)
-import DatraLanguage.SlotIndex (zipExact)
 import DatraTypes.Strings.Internal.Decimal
   ( decodeCanonicalInteger
   , encodeInteger

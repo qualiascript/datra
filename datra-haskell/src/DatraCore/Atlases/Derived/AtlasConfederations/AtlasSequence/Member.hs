@@ -57,10 +57,12 @@ atlasSequenceMember
   -> AtlasSequenceMember
 atlasSequenceMember = AtlasSequenceMember
 
-{-@ withAtlasSequenceMember :: member:AtlasSequenceMember
-      -> (forall a s d o f. {owner:Atlas a s d o f | atlasSequenceMember owner == member} -> result)
-      -> result @-}
+{-@ reflect withAtlasSequenceMember @-}
+{-@ withAtlasSequenceMember :: forall <p :: result -> Bool>. member:AtlasSequenceMember
+      -> (forall a s d o f. {owner:Atlas a s d o f | atlasSequenceMember owner == member} -> result<p>)
+      -> result<p> @-}
 {-@ ple withAtlasSequenceMember @-}
+-- ALIGN: SEQUENCE-MEMBER-OBSERVE.
 withAtlasSequenceMember
   :: AtlasSequenceMember
   -> (forall atlasScope paginationScope cellData origin final.
@@ -72,6 +74,10 @@ withAtlasSequenceMember (AtlasSequenceMember valueAtlas) useAtlas =
 
 -- | Retain the selected existential member at its natural-number index.
 {-@ reflect memberAt @-}
+{-@ memberAt :: members:[AtlasSequenceMember] -> index:Natural
+      -> {found:Maybe AtlasSequenceMember | (found /= Nothing <=> index < len members)}
+      / [len members] @-}
+-- ALIGN: SEQUENCE-MEMBER-LOOKUP-BOUND.
 memberAt :: [AtlasSequenceMember] -> Natural -> Maybe AtlasSequenceMember
 memberAt [] _ = Nothing
 memberAt (member : rest) index
@@ -182,7 +188,7 @@ memberLength :: AtlasSequenceMember -> Natural
 memberLength (AtlasSequenceMember valueAtlas) = folioLengthData (atlasFolio valueAtlas)
 
 -- ALIGN: SEQUENCE-MEMBER-LIST.
-{-@ opaque-reflect memberList @-}
+{-@ measure memberList @-}
 {-@ memberList :: NonEmpty AtlasSequenceMember -> {members:[AtlasSequenceMember] | len members > 0} @-}
 memberList :: NonEmpty AtlasSequenceMember -> [AtlasSequenceMember]
 memberList (first :| rest) = first : rest

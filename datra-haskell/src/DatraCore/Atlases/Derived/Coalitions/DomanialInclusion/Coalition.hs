@@ -16,7 +16,7 @@
 module DomanialInclusion.Coalition
   ( onePageCoverage, dominionCoverage, dominionAtlasMap
   , dominionCoalitionElement, coalitionValue, coalitionValuePreimage, dominionCoalitionUnit
-  , dominionCoalitionReconstruct, dominionCoalitionCounit
+  , dominionCoalitionReconstruct, dominionCoalitionCounit, dominionDatumAt
   , coaDomIncIso, coaDomIncIsoLeftInverse, coaDomIncIsoRightInverse
   , coalitionOriginForward, coalitionInsertionPreimage, coalitionInsertionLeftInverse ) where
 
@@ -32,13 +32,16 @@ import Coalition.Element.Data
   , coalitionUnitInsertion, coalitionCounitInsertion
   , coalitionElementExtensionality, coalitionViewSource, coalitionElementViewSource
   , CoalitionView (..), viewCoalitionElement, coalitionElementView
-  , coalitionElementValid, coalitionElementSource, coalitionElementReaches )
+  , coalitionElementValid, coalitionElementSource, coalitionElementReaches
+  , coalitionElementAt, coalitionElementAtView )
 import DomanialInsertion.Core (DomanialInsertion (..), applyInsertionRange)
-import DomanialInclusion.Data (DominionCellData, dominionCellData, dominionCellDataValue, dominionCellDataReconstruct)
+import DomanialInclusion.Data
+  ( DominionCellData, dominionCellData, dominionCellDataValue, dominionCellDataReconstruct, identityCellMapIdentity )
 import DomanialInclusion.Presentation
-  ( DominionAtlas, DominionAtlasObject, DominionPaginationScope, dominionAtlas, dominionAcceptsDatum )
+  ( DominionAtlas, DominionAtlasObject, DominionPaginationScope, dominionAtlas, dominionAcceptsDatum
+  , dominionMapDataIdentity )
 import Folio (folioLength)
-import PageElements (PageElement, pageElementDomain, normalizePageElement, originPageElement)
+import PageElements (PageElement, pageElementDomain, normalizePageElement, originPageElement, pageElementArrow)
 import PageElements.Ownership
   ( OwnedPageElement, ownedPageElement, ownedPageElementDomain, withOriginPageElement )
 import PageElements.Structure
@@ -168,6 +171,7 @@ dominionCoalitionRoundTrip :: DominionAtlas owner a -> a -> ()
 dominionCoalitionRoundTrip owner value = dominionCoalitionElement owner value `seq` ()
 
 -- ALIGN: DOMINC-CHECKED-COALITION-UNIT.
+-- ALIGN: DOMINC-NATIVE-UNIT.
 {-@ dominionCoalitionUnit :: owner:DominionAtlas ownerScope a
       -> {insertion:DomanialInsertion <{\element -> DominionCoalitionValid owner element}> a
            (CoalitionData ownerScope (DominionPaginationScope a) (DominionCellData a)) |
@@ -191,6 +195,7 @@ dominionCoalitionUnit owner =
 
 -- | Constant-data projection determines the whole canonical origin carrier.
 -- ALIGN: DOMINC-COALITION-RECONSTRUCTION.
+-- ALIGN: DOMINC-NATIVE-CHECKED-RECONSTRUCTION.
 {-@ dominionCoalitionReconstruct :: owner:DominionAtlas ownerScope a
       -> element:{CoalitionData ownerScope (DominionPaginationScope a) (DominionCellData a) |
            DominionCoalitionValid owner element}
@@ -205,6 +210,31 @@ dominionCoalitionReconstruct owner element =
      dominionViewReconstruct (viewCoalitionElement element) `seq`
      dominionViewReconstruct (viewCoalitionElement rebuilt) `seq`
      coalitionElementExtensionality valueAtlas rebuilt element
+
+-- | Transport along the retained one-page action preserves the original value.
+-- ALIGN: DOMINC-NATIVE-DATUM-AT.
+{-@ dominionDatumAt :: owner:DominionAtlas ownerScope a
+      -> occurrence:{PageElement (DominionPaginationScope a) object |
+           cellTraceValid (dominionAtlas owner) occurrence
+           && SomePageElement occurrence == originPageElement (atlasPageElements (dominionAtlas owner))}
+      -> element:{CoalitionData ownerScope (DominionPaginationScope a) (DominionCellData a) |
+           DominionCoalitionValid owner element}
+      -> {dominionCellDataValue (coalitionElementAt (dominionAtlas owner) occurrence element)
+           == coalitionValue element} @-}
+{-@ ple dominionDatumAt @-}
+dominionDatumAt :: DominionAtlas owner a -> PageElement (DominionPaginationScope a) object
+  -> CoalitionData owner (DominionPaginationScope a) (DominionCellData a) -> ()
+dominionDatumAt owner occurrence element =
+  somePageElementPrecedesReflexive (SomePageElement occurrence) `seq`
+  somePageElementTransportedReflexive (SomePageElement occurrence) `seq`
+  coalitionElementViewSource element `seq`
+  dominionViewReconstruct (viewCoalitionElement element) `seq`
+  case coalitionElementSource element of
+    SomePageElement source ->
+      dominionMapDataIdentity owner (pageElementArrow source occurrence) `seq`
+      identityCellMapIdentity (dominionCellData (coalitionValue element)) `seq`
+      coalitionElementAtView (dominionAtlas owner) occurrence element source
+        (dominionCellData (coalitionValue element))
 
 {-@ reflect coalitionElementPreimage @-}
 {-@ coalitionElementPreimage :: owner:DominionAtlas ownerScope a -> a
@@ -222,6 +252,8 @@ dominionCoalitionCounitRoundTrip :: DominionAtlas owner a
 dominionCoalitionCounitRoundTrip = dominionCoalitionReconstruct
 
 -- ALIGN: DOMINC-CHECKED-COALITION-COUNIT.
+-- ALIGN: DOMINC-NATIVE-COUNIT-MAP.
+-- ALIGN: DOMINC-NATIVE-COUNIT-PREIMAGE.
 {-@ dominionCoalitionCounit :: owner:DominionAtlas ownerScope a
       -> {insertion:DomanialInsertion
            (DominionCoalition ownerScope a owner) a |

@@ -23,6 +23,7 @@ def cellPosition : PageCell → Ordinal
   | .left trace => trace.headD (Ordinal.finiteOrdinal 0)
   | .right trace => trace.headD (Ordinal.finiteOrdinal 0)
 
+-- ALIGN: MERGE-PAGE-POSITION.
 def pagePosition (X _Y : Atlas) (n : Nat) : PageCell → Ordinal
   | .left trace => cellPosition (.left trace)
   | .right trace => Ordinal.addOrdinals (componentPage X n).chain.orderType (cellPosition (.right trace))

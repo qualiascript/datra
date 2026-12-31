@@ -101,7 +101,7 @@ import Data.List (find)
 import DatraTypes
 import DatraTypes.Evaluation (EvalM, freshEvalIdentity)
 import DatraTypes.Scope
-import DatraTypes.Scope.Internal
+import Evaluation.Scope.Internal
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Protection
 import StringInterpolation (declarationNameSegment)

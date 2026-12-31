@@ -30,7 +30,7 @@ module AtlasMerge.Data
 
 import Numeric.Natural (Natural)
 import Data.Kind (Type)
-import Dominion (Dominion, dominion)
+import Dominion (Dominion, dominion, rank, unrank)
 import DomanialInsertion.Core (DomanialInsertion (..))
 
 {-@ embed Natural as int @-}
@@ -133,8 +133,11 @@ mergeDatumLookupSound contains combinedRank _
   | otherwise = ()
 
 -- | The carrier is restricted to ranks accepted by this cell's predicate.
+{-@ opaque-reflect rank @-}
+{-@ opaque-reflect unrank @-}
 {-@ mergeDatumDominion :: contains:(AtlasMergeDatum object -> Bool)
-      -> Dominion (MergeDatumIn object {contains}) @-}
+      -> {result:Dominion (MergeDatumIn object {contains}) |
+            rank result == atlasMergeDatumRank && unrank result == mergeDatumLookup contains} @-}
 -- ALIGN: MERGE-ACCEPTED-DOMINION.
 mergeDatumDominion :: (AtlasMergeDatum object -> Bool) -> Dominion (AtlasMergeDatum object)
 mergeDatumDominion contains =

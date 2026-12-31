@@ -2,23 +2,87 @@ import Executable.Atlas.Merge.Folio
 
 namespace Datra.Executable.AtlasMerge
 
-/-- Tag the two native trace carriers without changing their stored lists. -/
-noncomputable def nativeCellEquiv (X Y : Atlas) (n : Nat) :
-    Sum (X.pages.TraceCarrier n) (Y.pages.TraceCarrier n) ≃ ValidPageCell X Y n :=
-  (Equiv.sumCongr (X.pages.traceEncodingEquiv X.pagination.folio.valid n).symm
-    (Y.pages.traceEncodingEquiv Y.pagination.folio.valid n).symm).trans (pageEncodingEquiv X Y n)
+-- ALIGN: MERGE-CELL-ACCEPTED.
+def cellAccepted (left right : List Ordinal → Bool) : PageCell → Bool
+  | .left positions => left positions
+  | .right positions => right positions
+
+/-- The tag selects which owner must reconstruct the entire submitted trace. -/
+-- ALIGN: MERGE-PAGE-CONTAINS.
+def pageContains (X Y : Atlas) (n : Nat) : PageCell → Bool :=
+  cellAccepted
+    (fun trace => decide (X.pages.traceLookup n (FolioData.traceHead trace) = some trace))
+    (fun trace => decide (Y.pages.traceLookup n (FolioData.traceHead trace) = some trace))
+
+-- ALIGN: MERGE-PAGE-CONTAINS-IMAGE.
+theorem pageContains_iff (X Y : Atlas) (n : Nat) (cell : PageCell) :
+    pageContains X Y n cell = true ↔ cell ∈ Set.range (pageEncode X Y n) := by
+  constructor
+  · intro accepted
+    cases cell with
+    | left trace =>
+        have valid : X.pages.traceLookup n (FolioData.traceHead trace) = some trace :=
+          of_decide_eq_true accepted
+        obtain ⟨value, same⟩ := (X.pages.encodeTrace_bijective X.pagination.folio.valid n).2 ⟨trace, valid⟩
+        exact ⟨.inl value, congrArg PageCell.left (congrArg Subtype.val same)⟩
+    | right trace =>
+        have valid : Y.pages.traceLookup n (FolioData.traceHead trace) = some trace :=
+          of_decide_eq_true accepted
+        obtain ⟨value, same⟩ := (Y.pages.encodeTrace_bijective Y.pagination.folio.valid n).2 ⟨trace, valid⟩
+        exact ⟨.inr value, congrArg PageCell.right (congrArg Subtype.val same)⟩
+  · rintro ⟨value, rfl⟩
+    cases value with
+    | inl value => exact decide_eq_true (X.pages.encodeTrace X.pagination.folio.valid n value).property
+    | inr value => exact decide_eq_true (Y.pages.encodeTrace Y.pagination.folio.valid n value).property
+
+-- ALIGN: MERGE-CELL-FROM-PARTS.
+def cellFromParts (X Y : Atlas) (n : Nat) :
+    Sum (X.pages.TraceCarrier n) (Y.pages.TraceCarrier n) → ValidPageCell X Y n
+  | .inl trace => ⟨.left trace.val, (pageContains_iff X Y n (.left trace.val)).mp
+      (decide_eq_true trace.property)⟩
+  | .inr trace => ⟨.right trace.val, (pageContains_iff X Y n (.right trace.val)).mp
+      (decide_eq_true trace.property)⟩
+
+theorem leftTrace_accepted (X Y : Atlas) (n : Nat) (trace : List Ordinal)
+    (accepted : PageCell.left trace ∈ Set.range (pageEncode X Y n)) :
+    X.pages.traceLookup n (FolioData.traceHead trace) = some trace :=
+  of_decide_eq_true ((pageContains_iff X Y n (.left trace)).mpr accepted)
+
+theorem rightTrace_accepted (X Y : Atlas) (n : Nat) (trace : List Ordinal)
+    (accepted : PageCell.right trace ∈ Set.range (pageEncode X Y n)) :
+    Y.pages.traceLookup n (FolioData.traceHead trace) = some trace :=
+  of_decide_eq_true ((pageContains_iff X Y n (.right trace)).mpr accepted)
+
+-- ALIGN: MERGE-CELL-PARTS.
+def cellParts (X Y : Atlas) (n : Nat) :
+    ValidPageCell X Y n → Sum (X.pages.TraceCarrier n) (Y.pages.TraceCarrier n)
+  | ⟨.left trace, accepted⟩ => .inl ⟨trace, leftTrace_accepted X Y n trace accepted⟩
+  | ⟨.right trace, accepted⟩ => .inr ⟨trace, rightTrace_accepted X Y n trace accepted⟩
+
+-- ALIGN: MERGE-PARTS-ROUNDTRIP.
+theorem partsRoundTrip (X Y : Atlas) (n : Nat)
+    (parts : Sum (X.pages.TraceCarrier n) (Y.pages.TraceCarrier n)) :
+    cellParts X Y n (cellFromParts X Y n parts) = parts := by
+  cases parts <;> rfl
+
+-- ALIGN: MERGE-CELL-ROUNDTRIP.
+theorem cellRoundTrip (X Y : Atlas) (n : Nat) (cell : ValidPageCell X Y n) :
+    cellFromParts X Y n (cellParts X Y n cell) = cell := by
+  rcases cell with ⟨_ | _, _⟩ <;> rfl
+
+/-- Tagging and untagging leave the stored lists unchanged in both directions. -/
+def nativeCellEquiv (X Y : Atlas) (n : Nat) :
+    Sum (X.pages.TraceCarrier n) (Y.pages.TraceCarrier n) ≃ ValidPageCell X Y n where
+  toFun := cellFromParts X Y n
+  invFun := cellParts X Y n
+  left_inv := partsRoundTrip X Y n
+  right_inv := cellRoundTrip X Y n
 
 theorem nativeCellEquiv_left (X Y : Atlas) (n : Nat) (trace : X.pages.TraceCarrier n) :
-    (nativeCellEquiv X Y n (.inl trace)).val = .left trace.val := by
-  change PageCell.left (X.pages.traceAt n ((X.pages.traceEncodingEquiv X.pagination.folio.valid n).symm trace)) = _
-  exact congrArg PageCell.left (congrArg Subtype.val
-    ((X.pages.traceEncodingEquiv X.pagination.folio.valid n).apply_symm_apply trace))
+    (nativeCellEquiv X Y n (.inl trace)).val = .left trace.val := rfl
 
 theorem nativeCellEquiv_right (X Y : Atlas) (n : Nat) (trace : Y.pages.TraceCarrier n) :
-    (nativeCellEquiv X Y n (.inr trace)).val = .right trace.val := by
-  change PageCell.right (Y.pages.traceAt n ((Y.pages.traceEncodingEquiv Y.pagination.folio.valid n).symm trace)) = _
-  exact congrArg PageCell.right (congrArg Subtype.val
-    ((Y.pages.traceEncodingEquiv Y.pagination.folio.valid n).apply_symm_apply trace))
+    (nativeCellEquiv X Y n (.inr trace)).val = .right trace.val := rfl
 
 -- ALIGN: MERGE-FIRST-CELL.
 theorem nativeFirstPageCell (X Y : Atlas) :
@@ -30,6 +94,7 @@ theorem nativeFirstPageCell (X Y : Atlas) :
     (X.pages.encodeTrace_origin X.pagination.folio.valid (componentZeroValue X))).symm
 
 /-- The Haskell constructor sums the two native trace chains, then retags them. -/
+-- ALIGN: MERGE-NATIVE-PAGE-CHAIN.
 noncomputable def nativePageChain (X Y : Atlas) (n : Nat) : Chain (ValidPageCell X Y n) :=
   (Chain.sumChains (X.pages.traceChain X.pagination.folio.valid n)
     (Y.pages.traceChain Y.pagination.folio.valid n)).reindex (nativeCellEquiv X Y n)
@@ -40,6 +105,7 @@ theorem nativePageChain_order (X Y : Atlas) (n : Nat) :
   rw [FolioData.traceChain_order, FolioData.traceChain_order]
   rfl
 
+-- ALIGN: MERGE-NATIVE-PAGE-POSITION.
 theorem nativePageChain_position (X Y : Atlas) (n : Nat) :
     (nativePageChain X Y n).position = (pageChain X Y n).position := by
   funext cell
@@ -114,18 +180,21 @@ theorem nativeNext_valid (X Y : Atlas) (n : Nat)
       rw [FolioData.next_encodeTrace, nativeCellEquiv_right, nativeCellEquiv_right]
       exact nextPageCell_encode X Y n (.inr value)
 
+-- ALIGN: MERGE-SUM-TRACE-TRANSITIONS.
+noncomputable def sumTraceTransitions (X Y : Atlas) (n : Nat) :=
+  OrderedConsolidation.sum
+    (X.pages.traceTransitionBetween X.pagination.folio.valid n
+      (X.pages.traceChain X.pagination.folio.valid (n + 1))
+      (X.pages.traceChain X.pagination.folio.valid n) rfl rfl)
+    (Y.pages.traceTransitionBetween Y.pagination.folio.valid n
+      (Y.pages.traceChain Y.pagination.folio.valid (n + 1))
+      (Y.pages.traceChain Y.pagination.folio.valid n) rfl rfl)
+
 /-- The native merge transition sums the component trace maps before retagging. -/
 -- ALIGN: MERGE-NATIVE-TRANSITION.
 noncomputable def nativePageTransition (X Y : Atlas) (n : Nat) :
     OrderedConsolidation (ValidPageCell X Y (n + 1)) (ValidPageCell X Y n) :=
-  OrderedConsolidation.reindex
-    (OrderedConsolidation.sum
-      (X.pages.traceTransitionBetween X.pagination.folio.valid n
-        (X.pages.traceChain X.pagination.folio.valid (n + 1))
-        (X.pages.traceChain X.pagination.folio.valid n) rfl rfl)
-      (Y.pages.traceTransitionBetween Y.pagination.folio.valid n
-        (Y.pages.traceChain Y.pagination.folio.valid (n + 1))
-        (Y.pages.traceChain Y.pagination.folio.valid n) rfl rfl))
+  OrderedConsolidation.reindex (sumTraceTransitions X Y n)
     (nativeCellEquiv X Y (n + 1)) (nativeCellEquiv X Y n)
 
 theorem nativePageTransition_source (X Y : Atlas) (n : Nat) :
@@ -136,6 +205,7 @@ theorem nativePageTransition_target (X Y : Atlas) (n : Nat) :
     (nativePageTransition X Y n).target = pageChain X Y n :=
   nativePageChain_eq X Y n
 
+-- ALIGN: MERGE-FORWARD-EQUATION.
 theorem nativePageTransition_map (X Y : Atlas) (n : Nat) (cell : ValidPageCell X Y (n + 1)) :
     (nativePageTransition X Y n).map.map cell = (pageTransition X Y n).map cell := by
   obtain ⟨parts, rfl⟩ := (nativeCellEquiv X Y (n + 1)).surjective cell
@@ -182,6 +252,7 @@ noncomputable def nativePageTransitionTo (X Y : Atlas) (n : Nat)
     rw [targetPosition, nativePageTransition_target]
     rfl)
 
+-- ALIGN: MERGE-TRANSITION-SOURCE.
 theorem nativePageTransitionTo_source (X Y : Atlas) (n : Nat)
     (target : Chain (ValidPageCell X Y n))
     (targetPosition : ∀ cell, target.position cell = pagePosition X Y n cell.val) :
@@ -189,6 +260,7 @@ theorem nativePageTransitionTo_source (X Y : Atlas) (n : Nat)
   simp only [nativePageTransitionTo, OrderedConsolidation.withEndpoints,
     Chain.withPosition_eq, nativePageTransition_source]
 
+-- ALIGN: MERGE-TRANSITION-TARGET.
 theorem nativePageTransitionTo_target (X Y : Atlas) (n : Nat)
     (target : Chain (ValidPageCell X Y n))
     (targetPosition : ∀ cell, target.position cell = pagePosition X Y n cell.val) :

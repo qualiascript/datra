@@ -33,7 +33,7 @@ import DatraTypes.Scope
   , ScopedDependentDeclaration
   , blockEntryIsBlockWide
   )
-import DatraTypes.Scope.Internal
+import Evaluation.Scope.Internal
   ( DeclarationGroup (AdmittedDeclarations, UncheckedDeclarations)
   , DependentDeclarationBinding (SourceDeclarationBinding)
   , ScopedDependentDeclaration (..)

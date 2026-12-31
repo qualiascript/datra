@@ -19,9 +19,6 @@ def TransposalElement (X : Atlas) := {x : X.Element // x.normalize = x}
 def transposalElement (X : Atlas) (x : X.Element) : X.TransposalElement :=
   ⟨x.normalize, x.normalize_idempotent⟩
 
-def withTransposalElement {X : Atlas} {Result : Sort*} (x : X.TransposalElement)
-    (useElement : X.Element → Result) : Result := useElement x.val
-
 /-- The executable existential stores a raw occurrence. Its scalar owner test
 is explicit; identifying its payload with an owning cell is separate evidence. -/
 structure TransposalElementData (X : Atlas) where

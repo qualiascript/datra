@@ -119,11 +119,13 @@ variable {X Y Z : Atlas}
 -- ALIGN: ATLAS-MAP-HOM-RETAINED-ARROW.
 theorem retained_hom (arrow : Atlas.Hom X Y) : (⟨arrow⟩ : Hom X Y).hom = arrow := rfl
 
+def materialize (f : Hom X Y) : Atlas.Morphism X Y := f.hom.materialize
+
 -- ALIGN: ATLAS-MAP-HOM-OWNED-DATA.
 def acceptedImage {SourceOwner TargetOwner : Type}
     {X : AtlasAllocation SourceOwner} {Y : AtlasAllocation TargetOwner}
     (f : Hom X.toAtlas Y.toAtlas) (source : X.toAtlas.Element) :
-    Atlas.Morphism.AcceptedImage X Y source := f.hom.materialize.acceptedImage source
+    Atlas.Morphism.AcceptedImage X Y source := f.materialize.acceptedImage source
 
 def identity (X : Atlas) : Hom X X := ⟨.identity⟩
 
@@ -137,12 +139,7 @@ theorem identity_hom : (identity X).hom = AtlasHom.identity := rfl
 theorem comp_hom (second : Hom Y Z) (first : Hom X Y) :
     (comp second first).hom = AtlasHom.composeAtlasHoms second.hom first.hom := rfl
 
-def materialize (f : Hom X Y) : Atlas.Morphism X Y := f.hom.materialize
-
 def mapObject (f : Hom X Y) : X.Element → Y.Element := f.hom.mapObject
-
-def image (f : Hom X Y) (source : X.Element) : Atlas.Morphism.Image X Y source :=
-  f.materialize.image source
 
 def mapData (f : Hom X Y) : X.DataElement → Y.DataElement := f.hom.mapData
 

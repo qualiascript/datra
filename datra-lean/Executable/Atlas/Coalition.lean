@@ -64,6 +64,16 @@ def coalitionElementAt {X : Atlas} (c : X.CoalitionElement) (target : X.Element)
     (arrow : c.source ⟶ target) : X.cellData target.val.cell :=
   (X.data.action.normalizedMap arrow).map c.datum
 
+-- ALIGN: COALITION-DATUM-VIEW-TRANSPORT.
+theorem coalitionElementAtView {X : Atlas} (c : X.CoalitionElement) (target : X.Element)
+    (view : X.CoalitionView) (same : viewCoalitionElement c = view)
+    (arrow : view.1 ⟶ target) :
+    coalitionElementAt c target (eqToHom (congrArg Sigma.fst same) ≫ arrow) =
+      (X.data.action.normalizedMap arrow).map view.2 := by
+  subst view
+  simp only [eqToHom_refl, Category.id_comp]
+  rfl
+
 def coalitionElementReaches {X : Atlas} (c : X.CoalitionElement) (target : X.Element) : Bool :=
   decide (target.val.page ≤ c.source.val.page) &&
     Trace.traceSuffix c.source.val.trace target.val.trace

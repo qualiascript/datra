@@ -33,9 +33,8 @@ import AtlasConfederation
   )
 import AtlasFederation
   ( AtlasFederationSeparation (SeparatedCorrespondingPageElements)
-  , atlasFederationIndexDominion
-  , atlasFederationSeparation
   )
+import RangeFederation (rangeFederationIndexDominion, rangeFederationSeparation)
 import AtlasCoveredPageElement
   ( atlasCoveredPageElement
   , withAtlasCoveredPageElement
@@ -1056,7 +1055,7 @@ testNaturalRange = do
       DatraNatural.ellipsisNatural 2 $ \two ->
         naturalRange zero two $ \valueRange -> do
           let federation = naturalRangeFederation valueRange
-              indices = atlasFederationIndexDominion federation
+              indices = rangeFederationIndexDominion federation
               descriptions =
                 fmap naturalSubrangeDescription
                   <$> traverse (unrank indices) [0 .. 6]
@@ -1083,7 +1082,7 @@ testNaturalRange = do
           assert "equal-sized distinct subranges have a separation witness"
             (case (first, lastSingleton) of
               (Just left, Just right) ->
-                atlasFederationSeparation federation left right
+                rangeFederationSeparation federation left right
                   == Just
                     (SeparatedCorrespondingPageElements
                       1 (finiteOrdinal 0))
@@ -1138,7 +1137,7 @@ testNaturalRange = do
   case DatraNatural.ellipsisNatural 2 $ \two ->
       naturalRange two upwards $ \valueRange ->
         let federation = naturalRangeFederation valueRange
-            indices = atlasFederationIndexDominion federation
+            indices = rangeFederationIndexDominion federation
         in ( SuperRange.superEllipsisRangeTarget
               (naturalRangeEllipsisRange valueRange)
               == SuperRange.PlusSign
@@ -1163,7 +1162,7 @@ testValuedNaturalRange = do
       DatraNatural.ellipsisNaturalTotal 5 $ \five ->
         valuedNaturalRange two five $ \valueRange ->
           let federation = valuedNaturalRangeFederation valueRange
-              indices = atlasFederationIndexDominion federation
+              indices = rangeFederationIndexDominion federation
               values =
                 fmap valuedNaturalValue
                   <$> traverse (unrank indices) [0 .. 3]
@@ -1176,7 +1175,7 @@ testValuedNaturalRange = do
               && not (valuedNaturalRangeContains valueRange 6)
               && case (first, second) of
                   (Just left, Just right) ->
-                    atlasFederationSeparation federation left right
+                    rangeFederationSeparation federation left right
                       == Just
                         (SeparatedCorrespondingPageElements
                           1 (finiteOrdinal 0))
@@ -1192,7 +1191,7 @@ testValuedNaturalRange = do
       DatraNatural.ellipsisNaturalTotal 2 $ \two ->
         valuedNaturalRange five two $ \valueRange ->
           let indices =
-                atlasFederationIndexDominion
+                rangeFederationIndexDominion
                   (valuedNaturalRangeFederation valueRange)
           in fmap valuedNaturalValue
               <$> traverse (unrank indices) [0 .. 3] of
@@ -1204,7 +1203,7 @@ testValuedNaturalRange = do
 
   case NaturalType.naturalType $ \valueRange ->
       let indices =
-            atlasFederationIndexDominion
+            rangeFederationIndexDominion
               (valuedNaturalRangeFederation valueRange)
       in fmap valuedNaturalValue
           <$> traverse (unrank indices) [0 .. 4] of
@@ -1256,7 +1255,7 @@ testIntegerRanges = do
     Nothing -> fail "test setup failed: downward IntegerRange"
   IntegerType.integerType $ \integerValues ->
     let indices =
-          atlasFederationIndexDominion
+          rangeFederationIndexDominion
             (ValuedIntegerRange.valuedIntegerRangeFederation integerValues)
         values =
           fmap ValuedIntegerRange.valuedIntegerValue

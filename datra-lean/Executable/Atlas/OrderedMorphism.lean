@@ -97,5 +97,48 @@ noncomputable def toSemantics {X Y : Atlas} (action : OrderedMorphismAction X Y)
       (WideSubcategory.mk Y.toSemantics : Datra.Semantics.OrdAtlTrap) :=
   ⟨action.hom.finiteSemantics, action.semantic_order⟩
 
+/-- A single primitive has just its source domain. Changing carrier indices
+preserves the whole callback, including lookups outside that domain. -/
+theorem native_atIndices {X Y X' Y' : Atlas} (source : X = X') (target : Y = Y')
+    (action : OrderedMorphismAction X Y) :
+    let indexed := action.forIndices source target
+    let arrow := indexed.native
+    TransposalPath.OwnersCompatible (Primitive := TransposalAction)
+      (fun {A _} _ => atlasOwner A) (fun {_ B} _ => atlasOwner B) arrow ∧
+    TransposalPath.sourceValid (Primitive := TransposalAction)
+      (fun {A _} _ => TransposalElementData.valid A) arrow = TransposalElementData.valid X' ∧
+    OwnedTransposalSyntax.pathValid arrow = TransposalElementData.valid X' ∧
+    HEq (OwnedTransposalSyntax.mapObject arrow)
+      (mapTransposalMorphismElement (X := X) (Y := Y) action.object) ∧
+    OwnedTransposalSyntax.preimage arrow = action.preimageForIndices source target ∧
+    HEq (OwnedTransposalSyntax.preimage arrow) action.backward := by
+  cases source
+  cases target
+  obtain ⟨_, _, compatible, domain, path, forward, backward⟩ :=
+    OwnedTransposalSyntax.fromMorphismAction_retains action.object action.preservesTrace
+      action.backward action.backwardValid action.owningForward action.owningBackward
+      action.forwardRetains action.backwardRetains action.leftInverse
+  exact ⟨compatible, domain, path, heq_of_eq forward, backward, heq_of_eq backward⟩
+
+/-- Interpret the stored order certificate on the same primitive and inverse. -/
+def toOrderedTransposal {X Y : Atlas} (action : OrderedMorphismAction X Y) : OrderedTransposal X Y :=
+  action.raw.toOrderedTransposal action.hom action.raw_agrees action.preservesOrder
+
+theorem toOrderedTransposal_retains {X Y : Atlas} (action : OrderedMorphismAction X Y) :
+    let arrow := action.toOrderedTransposal
+    arrow.underlying.hom = .primitive (.primitive action.morphism) ∧
+    arrow.toSemantics = action.toSemantics ∧
+    (∀ source, TransposalElementData.ofElement (arrow.mapObject source) =
+      OwnedTransposalSyntax.mapObject action.native (TransposalElementData.ofElement source)) ∧
+    (∀ target, (arrow.underlying.preimage target).map TransposalElementData.ofElement =
+      OwnedTransposalSyntax.preimage action.native (TransposalElementData.ofElement target)) := by
+  refine ⟨rfl, rfl, ?_, action.raw.toOrderedTransposal_preimage_raw
+    action.hom action.raw_agrees action.preservesOrder⟩
+  intro source
+  change TransposalElementData.ofElement
+    (action.toOrderedTransposal.underlying.objectInsertion.map source) = _
+  rw [action.toOrderedTransposal.underlying.object_eq]
+  exact (action.raw_agrees source).symm
+
 end OrderedMorphismAction
 end Datra.Executable.Atlas

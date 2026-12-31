@@ -203,7 +203,6 @@ theorem resolveStoredElement_normalize (X Y : Atlas) (source : (pagination X Y).
   unfold resolveStoredElement
   rw [same, resolveStored_normalize]
 
--- ALIGN: MERGE-NORMALIZED-RESOLUTION.
 theorem resolveStoredElement_runtime (X Y : Atlas) (source : (pagination X Y).Element) :
     resolveStoredElement X Y source = resolveOccurrence X Y source.normalize.occurrence := by
   rw [← resolveStoredElement_normalize X Y source]
@@ -212,12 +211,18 @@ theorem resolveStoredElement_runtime (X Y : Atlas) (source : (pagination X Y).El
   rw [FolioData.ValidElement.occurrence_toRaw]
   exact min_le_right _ _
 
+-- ALIGN: MERGE-NORMALIZED-RESOLUTION.
+theorem resolveCellAt_normalized (X Y : Atlas) (source : (pagination X Y).Element) :
+    resolveCellAt X Y source.normalize.val.page source.normalize.val.position =
+      some (resolveStoredElement X Y source) := by
+  rw [resolveCellAt_valid, ← resolveStoredElement_runtime]
+
 theorem resolvedContains_normalized (X Y : Atlas) (source : (pagination X Y).Element)
     {cell : PageElementCell} (datum : Datum cell) :
     resolvedContains X Y source.normalize.val datum =
       contains (resolveStoredElement X Y source) datum := by
   unfold resolvedContains
-  rw [resolveCellAt_valid, ← resolveStoredElement_runtime]
+  rw [resolveCellAt_normalized]
 
 -- ALIGN: MERGE-RESOLVED-CELL.
 theorem resolveStoredElement_cell_eq (X Y : Atlas) {source target : (pagination X Y).Element}

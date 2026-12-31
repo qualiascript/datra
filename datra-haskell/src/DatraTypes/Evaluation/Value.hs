@@ -150,6 +150,7 @@ module Evaluation.Value
   , DependentDeclarationBinding (..)
   , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
+  , ScopedDependentDeclarationBranch (..)
   , DeclarationLayerImportPolicy (..)
   , DependentDeclarationLayerContent (..)
   , DependentDeclarationLayer (..)

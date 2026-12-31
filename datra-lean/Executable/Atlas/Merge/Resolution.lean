@@ -2,28 +2,6 @@ import Executable.Atlas.Merge
 
 namespace Datra.Executable.AtlasMerge
 
-theorem leftTrace_accepted (X Y : Atlas) (page : Nat) (positions : List Ordinal)
-    (accepted : PageCell.left positions ∈ Set.range (pageEncode X Y page)) :
-    X.pages.traceLookup page (FolioData.traceHead positions) = some positions := by
-  obtain ⟨value, same⟩ := accepted
-  cases value with
-  | inl value =>
-      have traces := PageCell.left.inj same
-      rw [← traces]
-      exact (X.pages.encodeTrace X.pagination.folio.valid page value).property
-  | inr value => cases same
-
-theorem rightTrace_accepted (X Y : Atlas) (page : Nat) (positions : List Ordinal)
-    (accepted : PageCell.right positions ∈ Set.range (pageEncode X Y page)) :
-    Y.pages.traceLookup page (FolioData.traceHead positions) = some positions := by
-  obtain ⟨value, same⟩ := accepted
-  cases value with
-  | inl value => cases same
-  | inr value =>
-      have traces := PageCell.right.inj same
-      rw [← traces]
-      exact (Y.pages.encodeTrace Y.pagination.folio.valid page value).property
-
 -- ALIGN: MERGE-NATIVE-CELL-RESOLUTION.
 def withNativeCell {result : Type*} (X Y : Atlas) (page : Nat) (cell : ValidPageCell X Y page)
     (useLeft : (source : X.Element) → source.val.page = page → cell.val = .left source.val.trace → result)

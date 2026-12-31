@@ -18,7 +18,7 @@ import DatraTypes.Scope
   , ScopedDependentDeclaration
   , declarationGroupEntries
   )
-import DatraTypes.Scope.Internal
+import Evaluation.Scope.Internal
   ( DependentDeclarationBinding (..)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )

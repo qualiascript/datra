@@ -10,6 +10,8 @@
 module DomanialInclusion.Data
   ( DominionCellData
   , constantDominion
+  , constantCellRank
+  , constantCellUnrank
   , identityDominionCellInsertion
   , identityCellMap
   , identityCellPreimage

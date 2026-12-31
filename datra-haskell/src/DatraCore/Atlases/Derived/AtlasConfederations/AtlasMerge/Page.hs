@@ -39,20 +39,25 @@ data AtlasMergePageCell
   | AtlasMergeRightCell [Ordinal]
   deriving (Eq, Show)
 
+-- ALIGN: MERGE-PAGE-POSITION.
 {-@ reflect mergePagePosition @-}
 mergePagePosition :: Ordinal -> AtlasMergePageCell -> Ordinal
 mergePagePosition _ (AtlasMergeLeftCell positions) = traceHead positions
 mergePagePosition leftOrder (AtlasMergeRightCell positions) = addOrdinals leftOrder (traceHead positions)
 
+-- ALIGN: MERGE-PAGE-CONTAINS.
+-- ALIGN: MERGE-PAGE-CONTAINS-IMAGE.
 {-@ reflect mergePageContains @-}
 mergePageContains :: Folio lo lf -> Folio ro rf -> Natural -> AtlasMergePageCell -> Bool
 mergePageContains left right page = mergeCellAccepted (pageTraceContains left page) (pageTraceContains right page)
 
+-- ALIGN: MERGE-CELL-ACCEPTED.
 {-@ reflect mergeCellAccepted @-}
 mergeCellAccepted :: ([Ordinal] -> Bool) -> ([Ordinal] -> Bool) -> AtlasMergePageCell -> Bool
 mergeCellAccepted left _ (AtlasMergeLeftCell positions) = left positions
 mergeCellAccepted _ right (AtlasMergeRightCell positions) = right positions
 
+-- ALIGN: MERGE-CELL-FROM-PARTS.
 {-@ reflect mergeCellFromParts @-}
 {-@ ple mergeCellFromParts @-}
 {-@ mergeCellFromParts :: left:([Ordinal] -> Bool) -> right:([Ordinal] -> Bool)
@@ -63,6 +68,7 @@ mergeCellFromParts :: ([Ordinal] -> Bool) -> ([Ordinal] -> Bool) -> Either [Ordi
 mergeCellFromParts _ _ (Left positions) = AtlasMergeLeftCell positions
 mergeCellFromParts _ _ (Right positions) = AtlasMergeRightCell positions
 
+-- ALIGN: MERGE-CELL-PARTS.
 {-@ reflect mergeCellParts @-}
 {-@ ple mergeCellParts @-}
 {-@ mergeCellParts :: left:([Ordinal] -> Bool) -> right:([Ordinal] -> Bool)
@@ -73,6 +79,7 @@ mergeCellParts :: ([Ordinal] -> Bool) -> ([Ordinal] -> Bool) -> AtlasMergePageCe
 mergeCellParts _ _ (AtlasMergeLeftCell positions) = Left positions
 mergeCellParts _ _ (AtlasMergeRightCell positions) = Right positions
 
+-- ALIGN: MERGE-PARTS-ROUNDTRIP.
 {-@ mergePartsRoundTrip :: left:([Ordinal] -> Bool) -> right:([Ordinal] -> Bool)
       -> parts:Either {positions:[Ordinal] | left positions}
                       {positions:[Ordinal] | right positions}
@@ -82,6 +89,7 @@ mergePartsRoundTrip :: ([Ordinal] -> Bool) -> ([Ordinal] -> Bool) -> Either [Ord
 mergePartsRoundTrip _ _ (Left _) = ()
 mergePartsRoundTrip _ _ (Right _) = ()
 
+-- ALIGN: MERGE-CELL-ROUNDTRIP.
 {-@ mergeCellRoundTrip :: left:([Ordinal] -> Bool) -> right:([Ordinal] -> Bool)
       -> cell:{AtlasMergePageCell | mergeCellAccepted left right cell}
       -> {mergeCellFromParts left right (mergeCellParts left right cell) == cell} @-}
@@ -110,6 +118,7 @@ atlasMergePageChain left right page =
     (pageTraceChain (atlasFolio left) page)
     (pageTraceChain (atlasFolio right) page)
 
+-- ALIGN: MERGE-NATIVE-PAGE-CHAIN.
 {-@ mergePageChainFromParts :: left:([Ordinal] -> Bool) -> right:([Ordinal] -> Bool)
       -> leftChain:{Chain {positions:[Ordinal] | left positions} | chainPosition leftChain == traceHead}
       -> rightChain:{Chain {positions:[Ordinal] | right positions} | chainPosition rightChain == traceHead}
@@ -126,6 +135,7 @@ mergePageChainFromParts left right leftChain rightChain =
   in withChainPosition (mergeCellAccepted left right) native (mergePagePosition (chainOrderType leftChain))
        (mergePositionEquation left right leftChain rightChain summed native)
 
+-- ALIGN: MERGE-NATIVE-PAGE-POSITION.
 {-@ mergePositionEquation :: left:([Ordinal] -> Bool) -> right:([Ordinal] -> Bool)
       -> leftChain:{Chain {positions:[Ordinal] | left positions} | chainPosition leftChain == traceHead}
       -> rightChain:{Chain {positions:[Ordinal] | right positions} | chainPosition rightChain == traceHead}
@@ -184,9 +194,10 @@ nextMergeCell _ right page (AtlasMergeRightCell positions) =
 -- chosen preimages through the merge-cell encoding.
 -- ALIGN: MERGE-PAGE-TRANSITION.
 -- ALIGN: MERGE-PAGE-TRANSITION-INTERPRETATION.
--- ALIGN: MERGE-NATIVE-TRANSITION.
 -- ALIGN: MERGE-TRANSITION-STORED-MAP.
 -- ALIGN: MERGE-TRANSITION-STORED-PREIMAGE.
+-- ALIGN: MERGE-TRANSITION-SOURCE.
+-- ALIGN: MERGE-TRANSITION-TARGET.
 {-@ mergePageTransition :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
       -> page:{Natural | page > 0}
       -> target:{Chain {cell:AtlasMergePageCell |
@@ -209,6 +220,7 @@ mergePageTransition left right page target =
        (mergeCellAccepted (pageTraceContains (atlasFolio left) (page - 1)) (pageTraceContains (atlasFolio right) (page - 1)))
        mapping (orderedSource mapping) target (const ()) (const ())
 
+-- ALIGN: MERGE-NATIVE-TRANSITION.
 {-@ mergeTraceTransition :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
       -> page:{Natural | page > 0}
       -> {result:OrderedConsolidation
@@ -262,6 +274,7 @@ mergeTraceTransition left right page =
   in withConsolidationEndpoints (mergeCellAccepted sourceLeft sourceRight) (mergeCellAccepted targetLeft targetRight)
        exact source target sourcePositions targetPositions
 
+-- ALIGN: MERGE-SUM-TRACE-TRANSITIONS.
 {-@ sumTraceTransitions :: sourceLeft:([Ordinal] -> Bool) -> sourceRight:([Ordinal] -> Bool)
       -> targetLeft:([Ordinal] -> Bool) -> targetRight:([Ordinal] -> Bool)
       -> left:OrderedConsolidation {positions:[Ordinal] | sourceLeft positions} {positions:[Ordinal] | targetLeft positions}
@@ -278,6 +291,7 @@ sumTraceTransitions :: ([Ordinal] -> Bool) -> ([Ordinal] -> Bool) -> ([Ordinal] 
   -> OrderedConsolidation (Either [Ordinal] [Ordinal]) (Either [Ordinal] [Ordinal])
 sumTraceTransitions _ _ _ _ = sumConsolidations
 
+-- ALIGN: MERGE-FORWARD-EQUATION.
 {-@ mergeForwardEquation :: left:Atlas la ls ld lo lf -> right:Atlas ra rs rd ro rf
       -> page:{Natural | page > 0}
       -> leftTransition:{OrderedConsolidation

@@ -35,17 +35,14 @@ module NaturalRange
 import Atlas (atlasWitness)
 import AtlasConfederation
   ( AtlasConfederationComponent
-  , AtlasMergePresentation (AtlasMergeAtom)
-  , atlasConfederation
   , atlasConfederationComponentWitness
   )
+import RangeFederation (RangeFederation, rangeFederation)
 import AtlasFederation
-  ( AtlasFederation
-  , AtlasFederationSeparation
+  ( AtlasFederationSeparation
       ( DifferentPageOrderTypes
       , SeparatedCorrespondingPageElements
       )
-  , atlasFederation
   )
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal)
 import Dominion (Dominion, dominion)
@@ -128,7 +125,7 @@ data NaturalSubrangeDescription
 data NaturalRange rangeScope federationScope = NaturalRange
   { naturalRangeEllipsisRange :: EllipsisRange rangeScope
   , naturalRangeFederation
-      :: AtlasFederation federationScope (NaturalSubrange rangeScope)
+      :: RangeFederation federationScope (NaturalSubrange rangeScope)
   , naturalRangeInterval :: NaturalInterval
   }
 
@@ -375,17 +372,15 @@ naturalRangeFederationFor
   -> Natural
   -> NaturalRangeTarget
   -> (forall federationScope.
-       AtlasFederation federationScope (NaturalSubrange rangeScope)
+       RangeFederation federationScope (NaturalSubrange rangeScope)
        -> result)
   -> result
 naturalRangeFederationFor valueRange start target useFederation =
   withRangeAtlasWitness valueRange $ \rangeWitness ->
-    atlasConfederation
+    rangeFederation
       (subrangeDominion start target)
       subrangeComponent
-      (AtlasMergeAtom rangeWitness) $ \confederation ->
-        useFederation
-          (atlasFederation confederation subrangesSeparated)
+      rangeWitness subrangesSeparated useFederation
 
 subrangeComponent :: NaturalSubrange scope -> AtlasConfederationComponent
 subrangeComponent EmptySubrange = emptyRangeComponent

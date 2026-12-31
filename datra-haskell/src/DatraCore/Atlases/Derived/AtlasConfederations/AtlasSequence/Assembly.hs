@@ -6,8 +6,9 @@
 
 -- | Assemble the sequence folio from checked native page transitions.
 module AtlasSequence.Assembly
-  ( atlasSequenceLength, atlasSequenceFolio, atlasSequencePrefix, atlasSequencePrefixLookup, atlasSequencePageLookup, atlasSequenceCellLookup, atlasSequencePrefixTrace, atlasSequencePrefixOriginTrace
-  , appendRemainingPages, appendRemainingLookup ) where
+  ( sequenceDepth, atlasSequenceLength, atlasSequenceFolio
+  , atlasSequencePrefix, atlasSequencePrefixLookup, atlasSequencePageLookup, atlasSequenceCellLookup
+  , atlasSequencePrefixTrace, atlasSequencePrefixOriginTrace, appendRemainingPages, appendRemainingLookup ) where
 
 import AtlasSequence.Member (AtlasSequenceMember, memberLength, memberList, memberPageOrigin, memberPageContains)
 import AtlasSequence.Page
@@ -20,8 +21,6 @@ import Folio.Presentation (folioLengthData, lastPageData)
 import Numeric.Natural (Natural)
 import DatraOrdinal (Ordinal)
 import PageElements (folioTraceLookup, genuinePageElementTrace, finalPageTraceLookup, prependCopies)
-
-{-@ opaque-reflect memberList @-}
 
 {-@ embed Natural as int @-}
 {-@ invariant {value:Natural | value >= 0} @-}

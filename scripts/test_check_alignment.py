@@ -1,8 +1,41 @@
-"""Regression checks for indexed correspondence declaration lookup."""
+"""Regression checks for correspondence lookup and component boundaries."""
 import re
 import unittest
 
-from check_alignment import lean_declarations
+from check_alignment import lean_declarations, private_component_imports, source_markers
+
+
+class SourceMarkerTests(unittest.TestCase):
+    def test_identifiers_are_unique_within_each_language(self):
+        errors = []
+        marker = "-- ALIGN: SEQUENCE-MEMBER-POSITION-ROUNDTRIP.\n"
+        haskell = set()
+        lean = source_markers(marker, set(), errors)
+        self.assertEqual(source_markers(marker, haskell, errors), lean)
+        self.assertEqual(errors, [])
+        # Repeating the same name in another file or twice in one file is an error.
+        source_markers(marker, haskell, errors)
+        self.assertEqual(len(errors), 1)
+        source_markers(marker + marker, set(), errors)
+        self.assertEqual(len(errors), 2)
+        self.assertTrue(all("SEQUENCE-MEMBER-POSITION-ROUNDTRIP" in message for message in errors))
+
+
+class ComponentImportTests(unittest.TestCase):
+    def test_scope_constructors_stay_in_their_component(self):
+        source = """module Evaluation.Scope.Frame where
+import DatraTypes.Scope (Scope)
+import Evaluation.Scope.Internal (DeclarationGroup (AdmittedDeclarations))
+"""
+        self.assertEqual(private_component_imports(source), [])
+        outside = source.replace("module Evaluation.Scope.Frame", "module DatraTypes.Scope")
+        self.assertEqual(private_component_imports(outside), ["Evaluation.Scope.Internal"])
+
+    def test_qualified_import_cannot_cross_the_component_boundary(self):
+        source = """module Evaluation.Inverse where
+import qualified DatraTypes.Scope.Internal as Hidden
+"""
+        self.assertEqual(private_component_imports(source), ["DatraTypes.Scope.Internal"])
 
 
 class LeanDeclarationIndexTests(unittest.TestCase):

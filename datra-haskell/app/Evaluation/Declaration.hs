@@ -58,7 +58,7 @@ import DatraTypes.Scope
   , scopeActivation
   , scopedDeclarationOccurrence
   )
-import DatraTypes.Scope.Internal
+import Evaluation.Scope.Internal
   ( DependentDeclarationBinding (BoundSyntaxBinding, SourceDeclarationBinding)
   , ScopedDependentDeclaration (scopedDeclarationBinding)
   )
