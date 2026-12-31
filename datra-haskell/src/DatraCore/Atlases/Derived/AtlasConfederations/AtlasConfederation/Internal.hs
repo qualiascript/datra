@@ -21,6 +21,9 @@ import AtlasConfederation.Hom
 import AtlasConfederation.Presentation
 import StableAtlasTransversal.Core (StableAtlasTransversal)
 
+-- Keep the selectors of reflected pair branches consistent with
+-- AtlasConfederation.Presentation and Dominion.Tags in downstream clients.
+{-@ data Either a b = Left { leftTag :: a } | Right { rightTag :: b } @-}
 {-@ opaque-reflect singletonAtlasConfederation @-}
 {-@ opaque-reflect mergeAtlasConfederations @-}
 {-@ predicate FamilyPrimitive S T A =
