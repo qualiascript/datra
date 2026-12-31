@@ -22,7 +22,6 @@ import re
 from pathlib import Path
 import subprocess
 import tempfile
-import time
 
 import check_liquid_modules as liquid
 
@@ -178,15 +177,8 @@ def guard_roots(modules, selected):
 
 def compile_guard(check, target, command):
     target.write_text(check.source)
-    start = time.monotonic()
-    before = os.times()
-    result = subprocess.run(command + [str(target)], cwd=HASKELL, text=True, capture_output=True)
+    result, duration = liquid.run_compiler(command + [str(target)], text=True, capture_output=True)
     output = result.stdout + result.stderr
-    elapsed = time.monotonic() - start
-    after = os.times()
-    cpu = (after.children_user - before.children_user
-           + after.children_system - before.children_system)
-    duration = f"{elapsed:.1f}s wall, {cpu:.1f}s CPU"
     if check.diagnostics:
         (description, first, last), = check.spans
         errors = list(re.finditer(r"^(.+?):(\d+):\d+: error:", output, re.M))

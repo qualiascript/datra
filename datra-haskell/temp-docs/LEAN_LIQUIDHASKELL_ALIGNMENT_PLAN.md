@@ -1270,10 +1270,19 @@ costs about 507 seconds when both need fresh interfaces.
 `AtlasMerge.Internal` checks its assembly through `LiquidPlugin.h`.
 The `AtlasMerge` facade re-exports those checked definitions.
 
+The focused checker and the public clients report elapsed wall time and
+CPU time for the compiler and its children, including the solver. Cooling
+and scheduling delays contribute to wall time. Only wall time enters the
+plan totals. A certificate with just a wall time remains reusable. For a
+small target, `COMPACT_GC=0` or `--no-compact` clears a remembered request
+for in-place garbage collection on the next successful export. Leave the
+setting unset to keep the per-module choice. Use `COMPACT_GC=1` for a
+memory-constrained export. Resource settings alone do not force a check.
+
 | Haskell root | Fresh checks / closure | Previous time for measured checks | Checks without timings |
 | --- | ---: | ---: | ---: |
 | `DatraOrdinal` | 0 / 4 | — | 0 |
-| `AtlasCoveredPageElement` | 3 / 47 | 190 s | 0 |
+| `AtlasCoveredPageElement` | 2 / 47 | 169 s | 0 |
 | `AtlasSequence.Inclusion` | 0 / 59 | — | 0 |
 | `AtlasSequence.Morphism` | 0 / 61 | — | 0 |
 | `AtlasSequence.MemberAction` | 0 / 62 | — | 0 |
@@ -1290,23 +1299,23 @@ The `AtlasMerge` facade re-exports those checked definitions.
 | `AtlasOrderedInclusion` | 0 / 61 | — | 0 |
 | `AtlasMerge.InclusionAction` | 0 / 62 | — | 0 |
 | `AtlasMerge.Primitive` | 0 / 74 | — | 0 |
-| `Coalition.Element` | 22 / 84 | 1,534 s | 0 |
-| `Coalition.Action` | 20 / 82 | 1,330 s | 0 |
-| `StableAtlasTransversal.Core` | 26 / 88 | 1,794 s | 0 |
-| `StableAtlasTransversal` | 32 / 95 | 2,772 s | 0 |
-| `Coalition` | 34 / 97 | 3,041 s | 0 |
-| `DomanialInclusion.LiquidInternal` | 52 / 117 | 4,376 s | 0 |
-| `DomanialInclusion.Internal` | 54 / 119 | 4,595 s | 0 |
-| `DomanialInclusion` | 60 / 127 | 5,906 s | 0 |
-| `Charter.Map.Witness` | 56 / 117 | 3,819 s | 0 |
-| `Charter` | 105 / 167 | 9,462 s | 0 |
-| `DomanialInclusion` + `Charter` | 141 / 208 | 14,004 s | 0 |
+| `Coalition.Element` | 20 / 84 | 1,502 s | 0 |
+| `Coalition.Action` | 18 / 82 | 1,298 s | 0 |
+| `StableAtlasTransversal.Core` | 21 / 88 | 1,646 s | 0 |
+| `StableAtlasTransversal` | 27 / 95 | 2,624 s | 0 |
+| `Coalition` | 29 / 97 | 2,893 s | 0 |
+| `DomanialInclusion.LiquidInternal` | 47 / 117 | 4,228 s | 0 |
+| `DomanialInclusion.Internal` | 49 / 119 | 4,447 s | 0 |
+| `DomanialInclusion` | 55 / 127 | 5,758 s | 0 |
+| `Charter.Map.Witness` | 52 / 117 | 3,737 s | 0 |
+| `Charter` | 101 / 167 | 9,380 s | 0 |
+| `DomanialInclusion` + `Charter` | 136 / 208 | 13,856 s | 0 |
 | `AtlasMerge.Internal` + `AtlasSequence` | 0 / 99 | — | 0 |
 | `AtlasMerge` | 0 / 87 | — | 0 |
 | `AtlasConfederation.Presentation` | 0 / 42 | — | 0 |
 | `AtlasConfederation.Result` | 0 / 60 | — | 0 |
-| `AtlasConfederation.Internal` | 29 / 93 | 1,980 s | 0 |
-| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 40 / 103 | 1,586 s | 15 |
+| `AtlasConfederation.Internal` | 24 / 93 | 1,832 s | 0 |
+| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 38 / 103 | 1,554 s | 15 |
 
 The evaluator depends on `AtlasMerge.Action` and `EmptyAtlas`. Its focused
 plan reuses all 60 certificates. `AtlasConfederation.Internal` imports

@@ -1119,7 +1119,7 @@ class FocusedGuardCacheTests(unittest.TestCase):
     def test_compiler_timing_separates_child_cpu_from_elapsed_time(self):
         # The two children run serially. Unrelated work in this process is excluded.
         samples = [os.times_result((10, 20, u, s, 0)) for u, s in ((5, 1), (7, 2), (7, 2), (11, 4))]
-        with patch.object(guards.time, "monotonic", side_effect=[0, 8, 8, 19]), \
+        with patch.object(liquid.time, "monotonic", side_effect=[0, 8, 8, 19]), \
                 patch.object(guards.os, "times", side_effect=samples):
             output = self.check()
         self.assertIn("8.0s wall, 3.0s CPU", output)

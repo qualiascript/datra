@@ -41,11 +41,12 @@ verify-liquid: $(if $(filter $(LIQUID_TOOLCHAIN_DIR)/cabal.project,$(abspath $(L
 # refinement-sensitive cache entries separately from Cabal's complete build.
 # BINDERS narrows proof diagnostics without certifying the target module.
 # The plan target reports cache misses without invoking the compiler.
-# COMPACT_GC=1 selects in-place collection; successful exports remember it.
+# COMPACT_GC=1 requests in-place collection, 0 clears a remembered request.
+# Leave it unset to reuse the setting from each successful export.
 # STACK_LIMIT overrides the compiler stack cap; successful exports remember it.
 # MAX_CHECKS yields between full modules with exit 2 while the selection is incomplete.
 verify-liquid-focused verify-liquid-plan:
-	CABAL_PROJECT="$(LIQUID_PROJECT)" python3 ../scripts/check_liquid_modules.py $(MODULES) $(if $(LIQUID_BUILD_DIR),--build-dir "$(LIQUID_BUILD_DIR)") $(if $(HEAP_LIMIT),--heap-limit $(HEAP_LIMIT)) $(if $(STACK_LIMIT),--stack-limit $(STACK_LIMIT)) $(if $(filter 1,$(COMPACT_GC)),--compact) $(if $(MAX_CHECKS),--max-checks $(MAX_CHECKS)) $(foreach binder,$(BINDERS),--binder $(binder)) $(if $(filter verify-liquid-plan,$@),--dry-run)
+	CABAL_PROJECT="$(LIQUID_PROJECT)" python3 ../scripts/check_liquid_modules.py $(MODULES) $(if $(LIQUID_BUILD_DIR),--build-dir "$(LIQUID_BUILD_DIR)") $(if $(HEAP_LIMIT),--heap-limit $(HEAP_LIMIT)) $(if $(STACK_LIMIT),--stack-limit $(STACK_LIMIT)) $(if $(filter 1,$(COMPACT_GC)),--compact,$(if $(filter 0,$(COMPACT_GC)),--no-compact)) $(if $(MAX_CHECKS),--max-checks $(MAX_CHECKS)) $(foreach binder,$(BINDERS),--binder $(binder)) $(if $(filter verify-liquid-plan,$@),--dry-run)
 
 # Check the current source closure without the proof plugin or proof-cache writes.
 check-types-focused:

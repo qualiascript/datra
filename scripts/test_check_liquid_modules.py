@@ -66,7 +66,7 @@ class FocusedChecks(unittest.TestCase):
             target.with_suffix(suffix).write_bytes(b"checked test artifact")
 
     def check(self, dry_run=False, heap_limit=None, binders=None, typecheck=False, ghc_timings=False,
-              compact=False, max_checks=None, stack_limit=None):
+              compact=None, max_checks=None, stack_limit=None):
         with contextlib.redirect_stdout(io.StringIO()):
             return driver.check(["Facade"], dry_run=dry_run, heap_limit=heap_limit, binders=binders,
                                 typecheck=typecheck, ghc_timings=ghc_timings, compact=compact,
@@ -225,6 +225,47 @@ class FocusedChecks(unittest.TestCase):
                 self.check()
                 self.assertEqual("-K1G" in self.compiler_commands[-2], hint == "1G")
                 self.assertNotIn("-K999G", self.compiler_commands[-2])
+
+    def test_explicitly_clearing_compaction_requires_a_successful_new_export(self):
+        self.check(compact=True)
+        hints = self.cache / "Leaf.resources.json"
+        self.compiled.clear()
+        self.check(compact=False)
+        self.assertEqual(self.compiled, [])
+        self.assertTrue(json.loads(hints.read_text())["compact"])
+
+        self.leaf.write_text(self.leaf.read_text() + "-- changed\n")
+        self.fail = "Leaf"
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.check(compact=False)
+        self.assertTrue(json.loads(hints.read_text())["compact"])
+        self.fail = None
+        self.compiler_commands.clear()
+        self.check(compact=False)
+        self.assertFalse(json.loads(hints.read_text())["compact"])
+        for cmd in self.compiler_commands:
+            self.assertNotIn("-c", cmd[cmd.index("+RTS"):cmd.index("-RTS")])
+            self.assertIn("-c", cmd[cmd.index("-RTS") + 1:])
+
+    def test_plans_show_cpu_and_wall_time_without_requiring_new_certificates(self):
+        samples = [SimpleNamespace(children_user=u, children_system=s)
+                   for u, s in ((2, 1), (4, 2), (4, 2), (6, 4))]
+        with patch.object(driver.time, "monotonic", side_effect=[0, 10, 10, 17]), \
+                patch.object(driver.os, "times", side_effect=samples):
+            self.check()
+        stamp = self.cache / "Facade.checked.json"
+        old = json.loads(stamp.read_text())
+        self.assertEqual(old.pop("cpu_seconds"), 4.0)
+        stamp.write_text(json.dumps(old))
+        self.compiled.clear()
+        self.check()
+        self.assertEqual(self.compiled, [])
+        self.leaf.write_text(self.leaf.read_text() + "-- changed\n")
+        with contextlib.redirect_stdout(io.StringIO()) as report:
+            driver.check(["Facade"], dry_run=True)
+        self.assertIn("10.0s wall, 3.0s CPU", report.getvalue())
+        self.assertIn("previous full check: 7.0s", report.getvalue())
+        self.assertIn("17.0s total", report.getvalue())
 
     def test_compaction_is_remembered_only_for_successful_exports(self):
         self.fail = "Facade"
