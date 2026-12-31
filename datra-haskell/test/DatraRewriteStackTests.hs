@@ -135,8 +135,11 @@ import DatraTypes
   , makeFlatAtlasMap
   , makeIntegerLimit
   , moduleEvaluationIdentity
+  , namedSlotTypeValue
   , prepareDependentSlot
   , rootEvaluationIdentity
+  , SlotNameRequirement (..)
+  , makeNamedSlotBinding
   , specifyValues
   , subfederationValues
   , naturalTypeValue
@@ -146,6 +149,7 @@ import DatraTypes
   , valuedNaturalRangeUpwardsValue
   , valuedNaturalRangeValue
   , valuedRangeTypeValue
+  , valuesProveEqual
   )
 import DatraTypes.Strings qualified as Strings
 import DatraTypes.Module (ModuleImportMode (..), singletonPreparedModules)
@@ -424,6 +428,8 @@ testTree =
             testPr3dOpenInhabitantsAndConstraints
         , testCase "PR 3A unified @ access across provider and map receiver views"
             testPr3aUnifiedAccessTwoViews
+        , testCase "PR 3B lazy this@i positional indexing and declaration-entry presentation"
+            testPr3bLazyThisIndexingAndPresentation
         ]
     ]
 
@@ -3991,8 +3997,8 @@ testPr2bDeclarationWakingAndOptionalValues = do
   rewrittenTag <- either (fail . show) pure resTag
   valTag <- either (fail . show) pure (executeExpressionInScope scopeTag rewrittenTag)
   headVal <- either (fail . show) pure (accessValues valTag (naturalValue 0))
-  assertEqual "two-slot declaration head wakes and resolves it.tag to \"foo\""
-    (Right "\"foo\"") (canonicalValueText headVal)
+  assertEqual "two-slot declaration head wakes and resolves it.tag to $foo"
+    (Right "$foo") (canonicalValueText headVal)
 
   -- 2. LeafHeldScopeOpen waking: forward `let m` in `m.a`.
   (scopeFwdOpen, resFwdOpen) <- rewriteHostFixture
@@ -4016,7 +4022,7 @@ testPr2bDeclarationWakingAndOptionalValues = do
   valShadow <- either (fail . show) pure (executeExpressionInScope scopeShadow rewrittenShadow)
   shadowHead <- either (fail . show) pure (accessValues valShadow (naturalValue 0))
   assertEqual "pending ContextualIt shadows outer literal binding named it"
-    (Right "\"k_a\"") (canonicalValueText shadowHead)
+    (Right "$k_a") (canonicalValueText shadowHead)
 
   -- 4. Optional value () matches Nothing directly in template capture alongside (Never?) and present value.
   (scopeOpt, resOpt) <- rewriteHostFixture
@@ -4453,3 +4459,95 @@ testPr3aUnifiedAccessTwoViews = do
     Left (ScopedSourceOpenFailed (IdentifierReference name) (UnknownIdentifier "undeclared"))
       | name == ident "undeclared" -> pure ()
     other -> assertFailure ("expected ScopedSourceOpenFailed for undeclared.c, got: " <> show other)
+
+testPr3bLazyThisIndexingAndPresentation :: IO ()
+testPr3bLazyThisIndexingAndPresentation = do
+  let req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
+      declVal name expr = declareValue (literalIdentifierExpression (ident name)) expr
+      evalDo scope decls yieldExpr = do
+        host <- req "datraDeclaration" datraDeclaration
+        let s = extendDependentDeclarations [host] scope
+            doExpr = hostDoExpression decls yieldExpr
+        blockVal <- req "eval do" (evaluateExpressionInScope s doExpr)
+        block <- maybe (assertFailure "expected expression block" >> fail "unreachable") pure
+          (interpretedExpressionBlock blockVal)
+        req "exec do" (executeExpressionBlock s block)
+
+  -- 1. Computed lazy this@(y - x)@1 and this@(y - x)@0 without forcing z or unrelated siblings.
+  let scopeNums = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "zero" (naturalValue 0)
+        , evaluatedDependentDeclaration "one" (naturalValue 1)
+        , evaluatedDependentDeclaration "two" (naturalValue 2)
+        , evaluatedDependentDeclaration "three" (naturalValue 3)
+        , evaluatedDependentDeclaration "seven" (naturalValue 7)
+        , evaluatedDependentDeclaration "eight" (naturalValue 8)
+        ]
+        hostScope
+      lazyDeclsVal =
+        [ declVal "x" (ref "two")
+        , declVal "y" (ref "three")
+        , declVal "z" (MapAccess (MapAccess (ref "this") (Subtraction (ref "y") (ref "x"))) (ref "one"))
+        ]
+      lazyDeclsName =
+        [ declVal "x" (ref "two")
+        , declVal "y" (ref "three")
+        , declVal "z" (MapAccess (MapAccess (ref "this") (Subtraction (ref "y") (ref "x"))) (ref "zero"))
+        ]
+  v3 <- evalDo scopeNums lazyDeclsVal (ref "z")
+  assertEqual "this@(y - x)@1 evaluates lazily to 3" (Just 3) (interpretedInteger v3)
+  vName <- evalDo scopeNums lazyDeclsName (ref "z")
+  vNameDirect <- evalDo scopeNums
+    [ declVal "x" (ref "two")
+    , declVal "y" (ref "three")
+    ]
+    (MapAccess (MapAccess (ref "this") (Subtraction (ref "y") (ref "x"))) (ref "zero"))
+  assertEqual "direct this@(y - x)@0 presents as $y" (Right "$y") (canonicalValueText vNameDirect)
+  assertBool "lazy z := this@(y - x)@0 proves equal to $y without forcing z"
+    (valuesProveEqual vName vNameDirect)
+
+  -- Unrelated failing sibling is never demanded when indexing slot 0.
+  vSkipBad <- evalDo scopeNums
+    [ declVal "ok" (ref "seven")
+    , declVal "broken" (ref "never_defined")
+    ]
+    (MapAccess (MapAccess (ref "this") (ref "zero")) (ref "one"))
+  assertEqual "this@0@1 leaves failing sibling unevaluated" (Just 7) (interpretedInteger vSkipBad)
+
+  -- 2. Uniform 2-slot entries on def declarations (slot 2 retired per Option A).
+  let defDecl = addDeclarationModifier DeclarationDef (declVal "x" (ref "seven"))
+  defSlot0 <- evalDo scopeNums [defDecl] (MapAccess (MapAccess (ref "this") (ref "zero")) (ref "zero"))
+  assertEqual "def entry slot 0 is $x" (Right "$x") (canonicalValueText defSlot0)
+  defSlot1 <- evalDo scopeNums [defDecl] (MapAccess (MapAccess (ref "this") (ref "zero")) (ref "one"))
+  assertEqual "def entry slot 1 is 7" (Just 7) (interpretedInteger defSlot1)
+  host <- req "datraDeclaration" datraDeclaration
+  let defScope = extendDependentDeclarations [host] scopeNums
+  defBlockVal <- req "eval def slot 2 block"
+    (evaluateExpressionInScope defScope
+      (hostDoExpression [defDecl] (MapAccess (MapAccess (ref "this") (ref "zero")) (ref "two"))))
+  defBlock <- maybe (assertFailure "expected block" >> fail "unreachable") pure
+    (interpretedExpressionBlock defBlockVal)
+  case executeExpressionBlock defScope defBlock of
+    Left (AccessRejected _) -> pure ()
+    other -> assertFailure ("expected AccessRejected on this@0@2, got: " <> show (fmap (const "value") other))
+
+  -- 3. Canonical presentation of empty/single/multi-entry this and DependentDeclarationValueForm.
+  thisEmpty <- evalDo scopeNums [] (ref "this")
+  assertEqual "do yield this renders ()" (Right "()") (canonicalValueText thisEmpty)
+  thisSingle <- evalDo scopeNums [declVal "x" (ref "seven")] (ref "this")
+  assertEqual "do x := 7; yield this renders x : 7" (Right "x : 7") (canonicalValueText thisSingle)
+  thisMulti <- evalDo scopeNums [declVal "x" (ref "seven"), declVal "y" (ref "eight")] (ref "this")
+  assertEqual "do x := 7; y := 8; yield this renders (x : 7 ; y : 8)"
+    (Right "(x : 7 ; y : 8)")
+    (canonicalValueText thisMulti)
+
+  let mkNonEmpty txt = maybe (error txt) id (Strings.nonEmptyFromText txt)
+      reqEntry = identifierTypeValue (Strings.nonEmptyLangLiteral (mkNonEmpty "x")) (naturalValue 7)
+      spacedEntry = identifierTypeValue (Strings.nonEmptyLangLiteral (mkNonEmpty "a b")) (naturalValue 7)
+  optSlot <- req "opt slot"
+    (makeNamedSlotBinding (makeBinderName (Strings.nonEmptyLangLiteral (mkNonEmpty "x"))) OptionalSlotName)
+  let optEntry = namedSlotTypeValue optSlot (naturalValue 7)
+  assertEqual "standalone x : 7 presents as x : 7" (Right "x : 7") (canonicalValueText reqEntry)
+  assertEqual "standalone x? : 7 presents as x? : 7" (Right "x? : 7") (canonicalValueText optEntry)
+  assertEqual "standalone non-identifier name presents with $\"...\""
+    (Right "$\"a b\" : 7")
+    (canonicalValueText spacedEntry)

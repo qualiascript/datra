@@ -17,6 +17,7 @@ module Evaluation.Value.Declaration
   , withDependentDeclarationFamily
   , interpretedDependentDeclarationFamily
   , withCanonicalValueWitness
+  , withoutCanonicalValueWitness
   , declarationGroupMembers
   , declarationGroupEntries
   , layerDeclarationGroup
@@ -184,6 +185,10 @@ withCanonicalValueWitness
   -> InterpretedValue
 withCanonicalValueWitness witness =
   modifyAnnotations (\anns -> anns { annotationCanonicalWitness = Just witness })
+
+withoutCanonicalValueWitness :: InterpretedValue -> InterpretedValue
+withoutCanonicalValueWitness =
+  modifyAnnotations (\anns -> anns { annotationCanonicalWitness = Nothing })
 
 declarationGroupMembers :: DeclarationGroup -> [ScopedDependentDeclaration]
 declarationGroupMembers group = case group of

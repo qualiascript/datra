@@ -115,9 +115,7 @@ import DatraTypes.Strings.Internal.Text
   , nonEmptyStringToText
   )
 import DatraTypes.Strings.Value
-  ( nonEmptyStringValue
-  , requireNonEmptyStringLang
-  , stringFederationValue
+  ( requireNonEmptyStringLang
   , stringLanguageOf
   , validateNonEmptyDatraString
   )
@@ -314,18 +312,10 @@ dependentBodyRule block bodyVal bodyAt = DeclarationRule
   , ruleInstantiate = bodyAt
   }
 
-nonEmptyLangNameValue :: NonEmptyStringLang -> InterpretedValue
-nonEmptyLangNameValue names = case nonEmptyLangSingleLiteral names of
-  Just literal -> nonEmptyStringValue literal
-  Nothing -> stringFederationValue (nonEmptyLangToLang names)
-
 headRuleNameValue :: DeclarationHeadRule -> InterpretedValue
-headRuleNameValue rule = case (ruleDependence rule, ruleValue rule) of
-  (Nothing, Just binding) ->
-    nonEmptyLangNameValue (binderNameLanguage (namedSlotBinder binding))
-  (Just _, Just binding) ->
-    makeIdentifierFederationValue (binderNameLanguage (namedSlotBinder binding))
-  (_, Nothing) -> neverValue
+headRuleNameValue rule = case ruleValue rule of
+  Just binding -> makeIdentifierFederationValue (binderNameLanguage (namedSlotBinder binding))
+  Nothing -> neverValue
 
 headRuleImageLang :: DeclarationHeadRule -> Maybe NonEmptyStringLang
 headRuleImageLang = fmap (binderNameLanguage . namedSlotBinder) . ruleValue
@@ -479,9 +469,7 @@ declarationBodyFor = ruleInstantiate . evaluatedDeclBody
 declarationHeadIdentifierValue
   :: EvaluatedDependentDeclarationValue
   -> InterpretedValue
-declarationHeadIdentifierValue decl = case headRuleImageLang (evaluatedDeclHead decl) of
-  Just names -> makeIdentifierFederationValue names
-  Nothing -> evaluatedDeclNameValue decl
+declarationHeadIdentifierValue = evaluatedDeclNameValue
 
 -- | Single authority resolving a target declaration's expected payload for a
 -- given source declaration (returning any assigned target value directly, or

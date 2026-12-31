@@ -1,6 +1,6 @@
 # Evaluation, Declaration, Closure, and Runtime Refactoring Plan
 
-This document specifies the current architectural guardrails, open baseline test failures, and remaining PR-sized implementation plan across `src/`, `app/`, and `test/`:
+This document specifies the current architectural guardrails and remaining PR-sized implementation plan across `src/`, `app/`, and `test/`:
 
 - **[Part 3 (`PR 3A` – `PR 3G`)](#part-3--access-rendering-coalized-maps--stdlib-hooks)**: Unified `@` access with two distinct receiver views (`PR 3A`); slot-based `Source.hs` precedences, generic `DeclarationBranchApplication` source reconstruction, and lazy `this@i` positional indexing & presentation (`PR 3B`); square brackets `[…]` for coalized maps, retiring unary `><`, and ordered `a[b]` rewriting (`PR 3C`); coalized capture groups `[…]` in backtick heads (`PR 3D`); mixed value + lazy syntax rules via `if` with branch refinement (`PR 3E`); `fun_body` + coalized `List`/`InhabitedList`/`Stream` definitions (`PR 3F`); remaining `DatraHost` stdlib hooks (`with_body`, `len_body`/`of_body`, short-circuiting `not_body`/`and_body`/`or_body`) and full `libs/std.datra` validation (`PR 3G`).
 - **[Part 4](#part-4--follow-ups)**: Remaining canonical presentation forms (`ClosedBlockBody`, `EvaluatedExpressionBlock`, structured syntax-template witnesses), test-only dead-code audit, and future deferred syntax/stdlib extensions (`?` → `Maybe`, `{…}` in backtick heads).
@@ -81,16 +81,6 @@ Every PR must preserve the following invariants and boundaries:
    - Pair every static-refutation or negative/exclusion test with a non-vacuous positive control proving the active branch triggers.
    - Exercise ordinary declarations independently of `std.datra`, covering optional names (`a? : T`, `a? : T := v`), optional values (`T?`), non-singleton/template names (`($"a" | $"b") : T`, `$"a_{Nat}" : T`), specification (`~>`/`<~`), and subfederation (`of`).
    - Run focused `-f-liquid` tests after each PR, and one full `cabal test all -f-liquid` check at the end of `PR 3G`.
-
----
-
-## Open Baseline Test Failures
-
-1. **Positional indexing and rendering of `this` (`this@i` / `yield this`) — addressed in `PR 3B`**:
-   - **Symptom**: `StandardLibraryTests.hs:31–32` (`do x := 7; yield this` -> `"x : 7"`, `do def x := 7; yield this[0][2]` -> `"$def"`) and `ScopeTests.hs:264–271` (`this[y-x][1]` -> `"3"`, `this[y-x][0]` -> `"$y"`) fail independently of `WholeCaptureExtent`.
-   - **Root cause**: Three coupled gaps: (a) `dependentDeclarationFamilyValue` (`app/Evaluation/Scope.hs`) wraps `emptyAtlasMap` to keep `this` construction lazy, and `Evaluation.Access` never demands `dependentDeclarationFamilyEnumeration` lazily when indexing it; (b) `Evaluation.Declaration.Projection` produces bare evaluated values in `NamedMember` rather than declaration entries (`name : value` / modifier metadata), whereas namespace projection `this.y` returns the raw value `3` and positional indexing `this@(y - x)` expects a declaration entry (`$y` at `0`, `3` at `1`); and (c) `Evaluation.Presentation.intrinsicPresentation` has no case for `DependentDeclarationValueForm` or non-empty `DependentDeclarationFamily`.
-2. **Source rendering of `DeclarationBranchApplication` — addressed in `PR 3B`**:
-   - **Symptom**: `DatraParsingTests.hs:2273–2276` (`renderSourceExpression` on `MapAccess (Lookup (ref "a")) (natural 0)` expecting `"~a@0"`, `_this.a@0`, `other.a@1`) fails because `natural 0` is `DeclarationBranchApplication` (`$"%(Datra.NaturalLiteral)"`), and `DatraLanguage.AST.Source` falls back to `renderLoweredExpression` (canonical S-expression) for every `DeclarationBranchApplication`.
 
 ---
 
@@ -235,7 +225,7 @@ Wire the remaining `DatraHost` hook families in focused PRs:
 
 - [x] **PR 3A — One Access Operator (`@`), Two Receiver Views**
   - Audit `dependentDeclarationFamilyValue` / `coalizeDependentDeclarationFamily` / `coalizeValue` boundary (`stripDeclarationGroup`, `AccessReceiverView`); parse tight `@` (`sourceOperatorToken`, rejecting `values @ index`); unify explicit `@` by receiver view (lexical provider vs. map access, settling unresolved `HeldAccessOpen` to Map View); migrate `slots@(0..n)` in `libs/std.datra` and verify round trips.
-- [ ] **PR 3B — Slot-Based Source Rendering, `DeclarationBranchApplication` Reconstruction & Lazy `this` Indexing/Presentation**
+- [x] **PR 3B — Slot-Based Source Rendering, `DeclarationBranchApplication` Reconstruction & Lazy `this` Indexing/Presentation**
   - Replace all raw `Int` precedences in `DatraLanguage.AST.Source` with phantom-tagged `SlotIndex` (`SourcePrecedence` / `TemplatePrecedence`) and align `Lookup`/`MapAccess`/range precedences; reconstruct source syntax for `DeclarationBranchApplication` generically from its branch template and captures; implement lazy positional indexing (`this@i`) and `intrinsicPresentation` for `DependentDeclarationValueForm` and finite `DependentDeclarationFamily`.
 - [ ] **PR 3C — Square Brackets Construct Coalized Maps & Ordered `a[b]` Rewriting**
   - Share `()`/`{}`/`[]` sequence parsing; retire unary `><`; migrate `Int`/`IntLimit`; preserve `a[b]` via ordered rewriting (application first, map access fallback on definite non-callable/mismatch).

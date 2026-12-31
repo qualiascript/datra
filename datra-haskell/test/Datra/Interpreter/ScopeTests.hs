@@ -263,12 +263,12 @@ scopeTests stdScope =
             "2"
         , programCase "computed this projection demands only its selected declaration"
             ( "yield do x := 2; y := 3; "
-                <> "z := this[y-x][1]; yield z"
+                <> "z := this@(y - x)@1; yield z"
             )
             "3"
         , programCase "computed this name projection"
             ( "yield do x := 2; y := 3; "
-                <> "z := this[y-x][0]; yield z"
+                <> "z := this@(y - x)@0; yield z"
             )
             "$y"
         , expressionCase "explicit do sees earlier declarations"

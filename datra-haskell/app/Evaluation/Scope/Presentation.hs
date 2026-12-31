@@ -13,12 +13,12 @@ import DatraTypes
   , InterpretingError
   , PresentationOutcome
   , ValuePresentation (DeclarationPresentation)
-  , compareIntegerLimitValues
+  , integerLimitIsNegative
   , minusValue
-  , naturalValue
   , presentCanonicalValue
   , presentValueWith
   , requireCanonicalValueText
+  , requireIntegerLimit
   )
 import DatraTypes.Scope (Scope)
 import DatraTypes.Strings qualified as Strings
@@ -27,10 +27,10 @@ import Evaluation.Scope.Lookup (recoverVisibleDeclarationInScope)
 presentValueInScope :: Scope -> InterpretedValue -> PresentationOutcome
 presentValueInScope scope = presentValueWith (recoverDirectInScope scope) tryNegatedPositive
   where
-    tryNegatedPositive value
-      | compareIntegerLimitValues value (naturalValue 0) == Right LT =
-          either (const Nothing) Just (minusValue value)
-      | otherwise = Nothing
+    tryNegatedPositive value = case requireIntegerLimit value of
+      Right limit | integerLimitIsNegative limit ->
+        either (const Nothing) Just (minusValue value)
+      _ -> Nothing
 
 canonicalValueTextInScope :: Scope -> InterpretedValue -> Either InterpretingError String
 canonicalValueTextInScope scope = requireCanonicalValueText . presentValueInScope scope

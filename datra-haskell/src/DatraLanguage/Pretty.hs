@@ -7,11 +7,18 @@ module DatraLanguage.Pretty
   , renderAsciiStringLiteral
   , renderIdentifierString
   , renderIdentifierNonEmpty
+  , renderStaticIdentifierSource
+  , renderDeclarationHeadIdentifier
+  , renderDelimited
+  , renderParenthesized
+  , renderSpacedOperator
   , renderStringTemplate
+  , renderLiteralTemplateSource
   , compactExpressionStringInterpolation
   ) where
 
 import Data.Char (ord, toUpper)
+import Data.List (intercalate)
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
 import DatraLanguage.AST.CanonicalForm
@@ -25,14 +32,13 @@ import DatraLanguage.AST.Operator
   , SourceCharacterOperator (IdentifierExpressionCharacterOperator)
   , ellipsisSymbol
   , operatorCanonicalSymbol
+  , operatorPreferredSymbol
   , skipSourceSymbol
   , sourceOperatorCharacter
   )
 import DatraLanguage.AST.Surface
-  ( SurfaceSyntaxHandlers (..)
-  , foldSurfaceSyntax
-  , lowerReverseOperator
-  , unresolvedApplicationFrom
+  ( foldSurfaceSyntax
+  , loweredSurfaceHandlers
   )
 import DatraLanguage.ConcreteSyntax
   ( StructuralDelimiter (..)
@@ -41,7 +47,9 @@ import DatraLanguage.ConcreteSyntax
   , escapeCharacter
   , interpolationCharacter
   , lineFeedEscapeCharacter
+  , literalTemplateDelimiterCharacter
   , sourceLineFeedCharacter
+  , sourceSpace
   , stringQuoteCharacter
   )
 import DatraLanguage.Identifier
@@ -50,7 +58,7 @@ import DatraLanguage.Identifier
   , isIdentifierValue
   , isPrintableAsciiCharacter
   )
-import DatraLanguage.SlotIndex (slotOffset)
+import DatraLanguage.SlotIndex (SlotIndex, nextSlot, slotOffset, zeroSlot)
 import DatraTypes.Strings.Internal.Byte (datraByteToChar, zeroByte)
 import DatraTypes.Strings.Internal.Text
   ( NonEmptyDatraString
@@ -81,7 +89,7 @@ prettyExpression :: Expression -> Doc annotation
 prettyExpression EllipsisLiteral = pretty ellipsisSymbol
 prettyExpression Skip = pretty skipSourceSymbol
 prettyExpression (StringTemplate body) = case staticStringTemplate body of
-  Just mValue -> pretty (renderStandardStringLiteral (maybe "" nonEmptyStringToText mValue))
+  Just mValue -> pretty (renderStandardStringLiteral (maybe mempty nonEmptyStringToText mValue))
   Nothing -> prettyCanonicalForm StringTemplateForm
     (map prettyTemplateSegment (stringTemplateBodySegments body))
   where
@@ -120,20 +128,12 @@ prettyExpression (AtlasMap expressions)
     isAtlasMap _ = False
 prettyExpression (ArgumentativeMap expressions) =
   prettyCanonicalForm ArgumentativeMapForm (map prettyExpression expressions)
-prettyExpression (SurfaceExpression surface) = foldSurfaceSyntax SurfaceSyntaxHandlers
-  { onSyntaxGroup = prettyExpression
-  , onUnresolvedSequence = \first rest ->
-      prettyExpression (lowerExpression (AtlasMap (first : map snd (NonEmpty.toList rest))))
-  , onTerminatedSequence = \items ->
-      prettyExpression (lowerExpression (AtlasMap (NonEmpty.toList items)))
-  , onUnresolvedApplication = \expressions ->
-      prettyExpression (lowerExpression (unresolvedApplicationFrom expressions))
-  , onUnresolvedSyntaxLiteral = \literal ->
-      prettyCanonicalForm UnresolvedSyntaxForm [pretty (renderAsciiStringLiteral literal)]
-  , onAccess = prettyBinary DeclarationProviderOperator
-  , onSurfaceReverseInfix = \revOp left right ->
-      prettyExpression (lowerReverseOperator revOp left right)
-  } surface
+prettyExpression (SurfaceExpression surface) = foldSurfaceSyntax
+  (loweredSurfaceHandlers
+    (prettyExpression . lowerExpression)
+    (\literal -> prettyCanonicalForm UnresolvedSyntaxForm [pretty (renderAsciiStringLiteral literal)])
+    (prettyBinary DeclarationProviderOperator))
+  surface
 prettyExpression (MapExpansion left right) =
   prettyBinary ExpansionOperator left right
 prettyExpression (SuperEllipsisRange lowerBound upperBound) =
@@ -175,8 +175,8 @@ prettyExpression (Fun operand) =
   prettyCanonicalForm FunctionForm [prettyExpression operand]
 prettyExpression (GenericIntroductionExpression introduction) =
   prettyCanonicalForm GenericIntroductionForm
-    (pretty (genericPolaritySymbol
-      (genericArgumentPolarity introduction))
+    (pretty (operatorCanonicalSymbol
+      (genericPolarityOperator (genericArgumentPolarity introduction)))
       : prettyGenericArgument introduction)
 prettyExpression (FunctionTypeExpression input output) =
   prettyBinary FunctionTypeOperator input output
@@ -298,11 +298,16 @@ prettyGenericArgument argument =
   prettyExpression (genericArgumentName argument)
     : maybe [] ((: []) . prettyExpression) (genericArgumentBound argument)
 
-genericPolaritySymbol :: GenericPolarity -> String
-genericPolaritySymbol GenericProduct =
-  operatorCanonicalSymbol GenericProductOperator
-genericPolaritySymbol GenericSum =
-  operatorCanonicalSymbol ExponentiationOperator
+renderDelimited :: StructuralDelimiter -> StructuralDelimiter -> String -> String
+renderDelimited opening closing body =
+  delimiterText opening <> body <> delimiterText closing
+
+renderParenthesized :: String -> String
+renderParenthesized = renderDelimited OpenParenthesis CloseParenthesis
+
+renderSpacedOperator :: Operator -> String
+renderSpacedOperator operator =
+  sourceSpace <> operatorPreferredSymbol operator <> sourceSpace
 
 renderNonEmptyIdentifierWithPrefix :: String -> NonEmptyDatraString -> String
 renderNonEmptyIdentifierWithPrefix prefix nonEmpty
@@ -311,7 +316,18 @@ renderNonEmptyIdentifierWithPrefix prefix nonEmpty
 
 -- | Render a canonical identifier expression directly from 'NonEmptyDatraString'.
 renderIdentifierNonEmpty :: NonEmptyDatraString -> String
-renderIdentifierNonEmpty = renderNonEmptyIdentifierWithPrefix ""
+renderIdentifierNonEmpty = renderNonEmptyIdentifierWithPrefix mempty
+
+-- | Render the body of @$...@ for a statically known (possibly empty) string.
+renderStaticIdentifierSource :: Maybe NonEmptyDatraString -> String
+renderStaticIdentifierSource = maybe (renderStandardStringLiteral mempty) renderIdentifierNonEmpty
+
+-- | Render a declaration head name: bare when a valid identifier, otherwise
+-- prefixed with @$@ and quoted.
+renderDeclarationHeadIdentifier :: NonEmptyDatraString -> String
+renderDeclarationHeadIdentifier name
+  | isIdentifierValue name = nonEmptyStringToText name
+  | otherwise = operatorPreferredSymbol IdentifierExpressionOperator <> renderIdentifierNonEmpty name
 
 -- | Render an identifier string when possible, otherwise use the standard
 -- quoted spelling. Standard strings leave the keyboard-visible ASCII range
@@ -333,7 +349,7 @@ renderStandardStringLiteral value =
     <> [stringQuoteCharacter]
 
 renderStringLiteralContents :: String -> String
-renderStringLiteralContents = foldr escape ""
+renderStringLiteralContents = foldr escape mempty
   where
     escape character rest
       | character == sourceLineFeedCharacter =
@@ -351,9 +367,51 @@ renderStringLiteralContents = foldr escape ""
       | otherwise = character : rest
 
     hexadecimalByte character =
-      case map toUpper (showHex (ord character) "") of
+      case map toUpper (showHex (ord character) mempty) of
         [digit] -> [datraByteToChar zeroByte, digit]
         digits -> digits
+
+data TemplatePrecedenceTag
+
+type TemplatePrecedence = SlotIndex TemplatePrecedenceTag
+
+tplEitherPrec, tplSequencePrec, tplAtomPrec :: TemplatePrecedence
+tplEitherPrec = zeroSlot
+tplSequencePrec = nextSlot tplEitherPrec
+tplAtomPrec = nextSlot tplSequencePrec
+
+-- | Render a backtick 'LiteralTemplatePart' using phantom-tagged
+-- 'TemplatePrecedence' slots, sharing escaping and interpolation formatting
+-- with 'renderStringTemplate'.
+renderLiteralTemplateSource
+  :: (Expression -> String)
+  -> LiteralTemplatePart Expression
+  -> String
+renderLiteralTemplateSource renderExpr part =
+  literalTemplateDelimiterCharacter : renderPart tplEitherPrec part
+    <> [literalTemplateDelimiterCharacter]
+  where
+    renderPart precedence current = case current of
+      LiteralTemplateLiteral literal -> concatMap escapeTemplateChar literal
+      LiteralTemplateCapture expressionValue ->
+        interpolationCharacter : case compactExpressionStringInterpolation expressionValue of
+          Just compact -> compact
+          Nothing -> renderParenthesized (renderExpr expressionValue)
+      LiteralTemplateSequence parts ->
+        wrapTemplate precedence tplSequencePrec
+          (intercalate sourceSpace (map (renderPart tplAtomPrec) (NonEmpty.toList parts)))
+      LiteralTemplateEither left right ->
+        wrapTemplate precedence tplEitherPrec
+          (renderPart tplEitherPrec left <> renderSpacedOperator EitherOperator <> renderPart tplEitherPrec right)
+      LiteralTemplateOptional present ->
+        renderPart tplAtomPrec present <> operatorPreferredSymbol OptionalOperator
+    wrapTemplate outer inner text
+      | outer > inner = renderParenthesized text
+      | otherwise = text
+    escapeTemplateChar c
+      | c `elem` [literalTemplateDelimiterCharacter, escapeCharacter, interpolationCharacter, stringQuoteCharacter, commentCharacter] =
+          [escapeCharacter, c]
+      | otherwise = [c]
 
 renderStringTemplate
   :: (expression -> String)

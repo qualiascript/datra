@@ -44,6 +44,8 @@ module Evaluation.Namespace
   , specificationTargetPresentation
   , specifyDependentDeclarationFamily
   , coalizeDependentDeclarationFamily
+  , coalizeDependentDeclarationFamilyWith
+  , finiteDependentDeclarationFamilyMembers
   , enumerateOrdinalProjection
   ) where
 
@@ -444,10 +446,10 @@ specifyDependentDeclarationFamily specify sourceValue target member =
           matched <- namedNamespaceSelectMember (dependentDeclarationFamilyNamespace fieldFamily) key
           pure [(index, m) | Just m <- [matched]]
 
-coalizeDependentDeclarationFamily
+selectEnumerationProjection
   :: DependentDeclarationFamily
-  -> Either InterpretingError (Maybe InterpretedValue)
-coalizeDependentDeclarationFamily family =
+  -> Either InterpretingError (Maybe OrdinalMemberProjection)
+selectEnumerationProjection family =
   case dependentDeclarationFamilyEnumeration family of
     Nothing -> Right Nothing
     Just enumeration -> do
@@ -455,11 +457,44 @@ coalizeDependentDeclarationFamily family =
       chosen <- case ordinal of
         OrdinalAvailable projection -> pure projection
         OrdinalUnavailable _ -> familyCollectionProjection enumeration
+      pure (Just chosen)
+
+coalizeDependentDeclarationFamilyWith
+  :: (NamedMember -> InterpretedValue)
+  -> DependentDeclarationFamily
+  -> Either InterpretingError (Maybe InterpretedValue)
+coalizeDependentDeclarationFamilyWith projectMember family = do
+  mChosen <- selectEnumerationProjection family
+  pure $ fmap
+    (\chosen ->
       let normalized = enumerateOrdinalProjection chosen
-      pure $ Just $ withDependentDeclarationFamily family $
-        makeCheckedLazyMapValue
-          (ordinalSequenceOrderType normalized)
-          (fmap (fmap namedMemberValue) . ordinalMemberAt normalized)
+      in withDependentDeclarationFamily family $
+          makeCheckedLazyMapValue
+            (ordinalSequenceOrderType normalized)
+            (fmap (fmap projectMember) . ordinalMemberAt normalized))
+    mChosen
+
+coalizeDependentDeclarationFamily
+  :: DependentDeclarationFamily
+  -> Either InterpretingError (Maybe InterpretedValue)
+coalizeDependentDeclarationFamily =
+  coalizeDependentDeclarationFamilyWith namedMemberValue
+
+-- | Materialize a finite list of named members from a declaration family's
+-- enumeration when its ordinal length is finite, returning 'Nothing' for
+-- transfinite families without forcing beyond the finite prefix.
+finiteDependentDeclarationFamilyMembers
+  :: DependentDeclarationFamily
+  -> Either InterpretingError (Maybe [NamedMember])
+finiteDependentDeclarationFamilyMembers family = do
+  mChosen <- selectEnumerationProjection family
+  case mChosen of
+    Nothing -> Right (Just [])
+    Just chosen -> case naturalAtOrdinal (ordinalSequenceOrderType chosen) of
+      Nothing -> Right Nothing
+      Just count -> do
+        members <- traverse (ordinalMemberAt chosen . finiteOrdinal) (naturalsBelow count)
+        pure (sequence members)
 
 enumerateOrdinalProjection :: OrdinalMemberProjection -> OrdinalMemberProjection
 enumerateOrdinalProjection source =

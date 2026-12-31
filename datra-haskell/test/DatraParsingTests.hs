@@ -18,6 +18,7 @@ import DatraLanguage.AST
   , LiteralTemplatePart (..)
   , GenericArgument (..)
   , GenericPolarity (..)
+  , DeclarationBranchProvider (CallerProvider)
   , DeclarationBranchReference (..)
   , SimpleIdentifierString
   , StringTemplateInterpolation (..)
@@ -190,6 +191,8 @@ testTree =
     , testCase "syntax separator elision" testSyntaxSeparatorElision
     , testCase "unresolved postfix syntax" testUnresolvedPostfixSyntax
     , testCase "unified tight @ access syntax and rendering" testUnifiedAccessSyntax
+    , testCase "PR 3B generic DeclarationBranchApplication source rendering and SlotIndex precedences"
+        testPr3bSourceReconstructionAndPrecedence
     , testCase "template captures keep grouped ASTs and split at their own delimiters"
         testStructuralTemplateCaptures
     , testCase "syntax regressions" regressionTests
@@ -2918,6 +2921,68 @@ testUnifiedAccessSyntax = do
     (renderExpression (AccessExpression (ref "a") (ref "b")))
   expectCanonicalRoundTrip "MapAccess canonical round trip" (ref "a" <@> ref "b")
   expectCanonicalRoundTrip "AccessExpression canonical round trip" (AccessExpression (ref "a") (ref "b"))
+
+testPr3bSourceReconstructionAndPrecedence :: IO ()
+testPr3bSourceReconstructionAndPrecedence = do
+  -- Token-template DeclarationBranchApplication (stdNaturalLiteral) renders atomically.
+  assertEqual "stdNaturalLiteral 0 renders as 0"
+    "0"
+    (renderSourceExpression (natural 0))
+  assertEqual "stdNaturalLiteral 42 renders as 42"
+    "42"
+    (renderSourceExpression (natural 42))
+  assertEqual "Lookup + MapAccess + stdNaturalLiteral renders as ~a@0"
+    "~a@0"
+    (renderSourceExpression (MapAccess (Lookup (ref "a")) (natural 0)))
+  assertEqual "_this.a@0 renders without redundant parens"
+    "_this.a@0"
+    (renderSourceExpression (MapAccess (scopeAccess (ref "_this") "a") (natural 0)))
+  assertEqual "other.a@1 renders without redundant parens"
+    "other.a@1"
+    (renderSourceExpression (MapAccess (scopeAccess (ref "other") "a") (natural 1)))
+  assertEqual "Lookup over ScopedExpression parenthesizes operand"
+    "~(a.b)"
+    (renderSourceExpression (Lookup (scopeAccess (ref "a") "b")))
+  -- Phrase LiteralTemplate DeclarationBranchApplication rendering.
+  let fromHead = LiteralTemplate (LiteralTemplateSequence
+        ( LiteralTemplateLiteral "from"
+        :| [ LiteralTemplateCapture (ref "Int")
+           , LiteralTemplateLiteral "to"
+           , LiteralTemplateCapture (ref "IntLimit")
+           ]
+        ))
+      fromBranch = DeclarationBranchApplication
+        (DeclarationBranchReference fromHead zeroSlot Nothing)
+        [ ExpressionBranchCapture (natural 1)
+        , ExpressionBranchCapture (Addition (natural 2) (natural 3))
+        ]
+  assertEqual "phrase DeclarationBranchApplication interpolates expression captures"
+    "from 1 to (2 + 3)"
+    (renderSourceExpression fromBranch)
+  assertEqual "phrase DeclarationBranchApplication parenthesizes under postfix @"
+    "(from 1 to (2 + 3))@0"
+    (renderSourceExpression (MapAccess fromBranch (natural 0)))
+  let doHead = LiteralTemplate (LiteralTemplateSequence
+        ( LiteralTemplateLiteral "do"
+        :| [ LiteralTemplateOptional (LiteralTemplateCapture (ref "Block"))
+           , LiteralTemplateLiteral "yield"
+           , LiteralTemplateCapture (ref "Expr")
+           ]
+        ))
+      doWithBlock = DeclarationBranchApplication
+        (DeclarationBranchReference doHead zeroSlot Nothing)
+        [ BlockBranchCapture (AtlasMap [DeclarationExpression (declareValue (literalIdentifierExpression (ident "x")) (natural 1))])
+        , ExpressionBranchCapture (ref "x")
+        ]
+      doNoBlock = DeclarationBranchApplication
+        (DeclarationBranchReference doHead (nextSlot zeroSlot) (Just (CallerProvider (ref "Datra"))))
+        [ ExpressionBranchCapture (natural 5) ]
+  assertEqual "phrase branch with BlockBranchCapture renders block statements"
+    "do x := 1 yield x"
+    (renderSourceExpression doWithBlock)
+  assertEqual "CallerProvider-qualified branch wraps with provider@(...)"
+    "Datra@(do yield 5)"
+    (renderSourceExpression doNoBlock)
 
 assertIdentifierOperatorAstSyntax :: IO ()
 assertIdentifierOperatorAstSyntax = do

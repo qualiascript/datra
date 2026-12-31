@@ -17,17 +17,33 @@ module Evaluation.Presentation
   ) where
 
 import Control.Applicative ((<|>))
-import Data.Maybe (isNothing)
+import Data.List (intercalate)
+import Data.Maybe (isJust, isNothing)
 import DatraLanguage.AST
   ( Expression (AtlasMap, DeclarationExpression, IdentifierExpression, IdentifierReference, Minus, Skip)
   , SimpleIdentifierString (..)
   )
+import DatraLanguage.AST.Operator
+  ( Operator
+      ( DependentArgumentTypeOperator
+      , FunctionTypeOperator
+      , MinusOperator
+      , OptionalOperator
+      , SequentialOperator
+      )
+  , operatorPreferredSymbol
+  )
 import DatraLanguage.AST.Source (renderSourceExpression)
+import DatraLanguage.Pretty
+  ( renderDeclarationHeadIdentifier
+  , renderParenthesized
+  , renderSpacedOperator
+  )
 import DatraLanguage.SlotIndex (atSlot)
 import DatraOrdinal (naturalAtOrdinal)
 import DatraTypes.Strings.Internal.Codec (constantStringValue)
 import DatraTypes.Strings.Internal.Template (renderCompiledTemplate)
-import DatraTypes.Strings.Internal.Text (nonEmptyFromText, nonEmptyStringToText)
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString, nonEmptyFromText, nonEmptyStringToText)
 import DatraTypes.Strings.Value (stringToSourceLiteral)
 import Evaluation.Error
   ( InterpretedValueKind
@@ -35,7 +51,10 @@ import Evaluation.Error
   , PresentationOutcome (..)
   , ValuePresentation (..)
   )
-import Evaluation.Namespace (isEmptyDependentDeclarationFamily)
+import Evaluation.Namespace
+  ( finiteDependentDeclarationFamilyMembers
+  , isEmptyDependentDeclarationFamily
+  )
 import Evaluation.SyntaxCapture (isDeclarationExpressionTarget)
 import Evaluation.Value
 
@@ -79,23 +98,48 @@ presentValueWith resolveInScope tryPositiveOperand value =
     intrinsicPresentation target = case exactValueForm target of
       Just (ExplicitForm explicitValue@(EvaluatedExplicit _ NaturalOrigin _))
         | Just n <- naturalAtOrdinal (snd (explicitOrdinal explicitValue)) ->
-            Just (IntegerPresentation (toInteger n))
-      Just (IntegerForm n) -> Just (IntegerPresentation n)
+            Just (NaturalPresentation n)
+      Just (IntegerForm n) -> presentIntegerLimit (integerLimitFromInteger n)
       Just (NonEmptyStringForm text) -> Just (ASTPresentation (stringToSourceLiteral text))
       Just (IdentifierExpressionForm text) -> Just (ASTPresentation (IdentifierExpression (stringToSourceLiteral text)))
       Just (SkipForm _) -> Just (ASTPresentation Skip)
       Just (DeclarationExpressionForm decl) -> Just (ASTPresentation (DeclarationExpression decl))
+      Just (DependentDeclarationValueForm decl)
+        | isNothing (ruleDependence (evaluatedDeclHead decl))
+        , isNothing (ruleDependence (evaluatedDeclBody decl))
+        , Just (IdentifierExpressionForm nameText) <- exactValueForm (evaluatedDeclNameValue decl) ->
+            DeclarationEntryPresentation nameText (declarationIsOptional decl)
+              <$> presentSub (declarationEffectivePayload decl)
       Just (FunctionForm fn) | not (functionIsValue fn) ->
         FunctionTypePresentation
           <$> presentSub (functionDomain fn)
           <*> presentSub (functionCodomain fn)
       Just (SequentialMapForm [])
         | MapSemantics pages [] <- interpretedSemantics target
-        , isEmptyPages pages
-        , isNothing (interpretedDeclarationGroup target)
-        , isEmptyDependentDeclarationFamily (interpretedDependentDeclarationFamily target) ->
-            Just (ASTPresentation (AtlasMap []))
+        , isEmptyPages pages ->
+            if isJust (interpretedDeclarationGroup target)
+              then presentDeclarationGroup target
+              else if isEmptyDependentDeclarationFamily (interpretedDependentDeclarationFamily target)
+                then Just (ASTPresentation (AtlasMap []))
+                else Nothing
       _ -> Nothing
+    presentDeclarationGroup target =
+      case interpretedDependentDeclarationFamily target of
+        Nothing -> Just (ASTPresentation (AtlasMap []))
+        Just family -> case finiteDependentDeclarationFamilyMembers family of
+          Right (Just []) -> Just (ASTPresentation (AtlasMap []))
+          Right (Just [member]) -> presentNamedMember member
+          Right (Just members) -> SequencePresentation <$> traverse presentNamedMember members
+          _ -> Nothing
+    presentNamedMember (NamedMember label val) = case exactValueForm val of
+      Just DependentDeclarationValueForm {} -> presentSub val
+      _ -> do
+        name <- nonEmptyFromText label
+        let payload = case witnessPresentation val of
+              Just (DeclarationPresentation (SimpleIdentifierString witnessName))
+                | witnessName == name -> withoutCanonicalValueWitness val
+              _ -> val
+        DeclarationEntryPresentation name False <$> presentSub payload
 
 selectValuePresentation :: InterpretedValue -> PresentationOutcome
 selectValuePresentation = presentValueWith (const Nothing) (const Nothing)
@@ -110,8 +154,18 @@ requireCanonicalValueText :: PresentationOutcome -> Either InterpretingError Str
 requireCanonicalValueText =
   foldPresentationOutcome (Right . renderValuePresentation) (Left . TemporaryCanonicalPresentationUnavailable)
 
+presentIntegerLimit :: IntegerLimit -> Maybe ValuePresentation
+presentIntegerLimit limit =
+  case integerLimitToFiniteNatural limit of
+    Just nat -> Just (NaturalPresentation nat)
+    Nothing ->
+      NegatedPresentation . NaturalPresentation
+        <$> integerLimitToFiniteNatural (integerLimitNegate limit)
+
 negateValuePresentation :: ValuePresentation -> ValuePresentation
-negateValuePresentation (IntegerPresentation n) = IntegerPresentation (negate n)
+negateValuePresentation (NaturalPresentation n)
+  | integerLimitIsZero (integerLimitFromNatural n) = NaturalPresentation n
+  | otherwise = NegatedPresentation (NaturalPresentation n)
 negateValuePresentation (NegatedPresentation inner) = inner
 negateValuePresentation (ASTPresentation (Minus inner)) = ASTPresentation inner
 negateValuePresentation other = NegatedPresentation other
@@ -119,31 +173,52 @@ negateValuePresentation other = NegatedPresentation other
 renderValuePresentation :: ValuePresentation -> String
 renderValuePresentation (DeclarationPresentation (SimpleIdentifierString name)) =
   nonEmptyStringToText name
-renderValuePresentation (IntegerPresentation n) = show n
-renderValuePresentation (NegatedPresentation inner) = "-" <> renderNegatedOperand inner
+renderValuePresentation (NaturalPresentation n) = show n
+renderValuePresentation (NegatedPresentation inner) =
+  operatorPreferredSymbol MinusOperator <> renderNegatedOperand inner
 renderValuePresentation (FunctionTypePresentation domain codomain) =
-  renderDomainOperand domain <> " -> " <> renderCodomainOperand codomain
+  renderDomainOperand domain
+    <> renderSpacedOperator FunctionTypeOperator
+    <> renderCodomainOperand codomain
+renderValuePresentation (DeclarationEntryPresentation name isOptional payload) =
+  renderEntryHead name isOptional
+    <> renderSpacedOperator DependentArgumentTypeOperator
+    <> renderEntryPayload payload
+renderValuePresentation (SequencePresentation items) =
+  renderParenthesized
+    (intercalate (renderSpacedOperator SequentialOperator)
+      (map renderValuePresentation items))
 renderValuePresentation (ASTPresentation expr) = renderSourceExpression expr
+
+renderEntryHead :: NonEmptyDatraString -> Bool -> String
+renderEntryHead name isOptional =
+  let base = renderDeclarationHeadIdentifier name
+  in if isOptional then base <> operatorPreferredSymbol OptionalOperator else base
+
+renderEntryPayload :: ValuePresentation -> String
+renderEntryPayload presentation = case presentation of
+  DeclarationEntryPresentation {} -> renderParenthesized (renderValuePresentation presentation)
+  _ -> renderValuePresentation presentation
 
 renderNegatedOperand :: ValuePresentation -> String
 renderNegatedOperand presentation = case presentation of
   DeclarationPresentation (SimpleIdentifierString name) -> nonEmptyStringToText name
-  IntegerPresentation n | n >= 0 -> show n
+  NaturalPresentation n -> show n
   ASTPresentation (IdentifierReference (SimpleIdentifierString name)) -> nonEmptyStringToText name
-  ASTPresentation (AtlasMap []) -> "()"
-  _ -> "(" <> renderValuePresentation presentation <> ")"
+  ASTPresentation (AtlasMap []) -> renderSourceExpression (AtlasMap [])
+  _ -> renderParenthesized (renderValuePresentation presentation)
 
 renderDomainOperand :: ValuePresentation -> String
 renderDomainOperand presentation = case presentation of
-  FunctionTypePresentation {} -> "(" <> renderValuePresentation presentation <> ")"
-  NegatedPresentation {} -> "(" <> renderValuePresentation presentation <> ")"
-  IntegerPresentation n | n < 0 -> "(" <> show n <> ")"
+  FunctionTypePresentation {} -> renderParenthesized (renderValuePresentation presentation)
+  DeclarationEntryPresentation {} -> renderParenthesized (renderValuePresentation presentation)
+  NegatedPresentation {} -> renderParenthesized (renderValuePresentation presentation)
   _ -> renderValuePresentation presentation
 
 renderCodomainOperand :: ValuePresentation -> String
 renderCodomainOperand presentation = case presentation of
-  NegatedPresentation {} -> "(" <> renderValuePresentation presentation <> ")"
-  IntegerPresentation n | n < 0 -> "(" <> show n <> ")"
+  DeclarationEntryPresentation {} -> renderParenthesized (renderValuePresentation presentation)
+  NegatedPresentation {} -> renderParenthesized (renderValuePresentation presentation)
   _ -> renderValuePresentation presentation
 
 canonicalValueText :: InterpretedValue -> Either InterpretingError String

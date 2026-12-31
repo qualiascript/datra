@@ -24,6 +24,7 @@ module Evaluation.Error
 
 import DatraLanguage.AST (Expression, SimpleIdentifierString)
 import DatraOrdinal (Ordinal)
+import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
 import Evaluation.Specification.Decision (Decision (..))
 import MapOperators.AccessOperator (AccessError)
 import Numeric.Natural (Natural)
@@ -56,9 +57,11 @@ data InterpretedValueKind
 -- by a non-@rule@ declaration or by normalized Datra syntax.
 data ValuePresentation
   = DeclarationPresentation SimpleIdentifierString
-  | IntegerPresentation !Integer
+  | NaturalPresentation !Natural
   | NegatedPresentation !ValuePresentation
   | FunctionTypePresentation !ValuePresentation !ValuePresentation
+  | DeclarationEntryPresentation !NonEmptyDatraString !Bool !ValuePresentation
+  | SequencePresentation ![ValuePresentation]
   | ASTPresentation Expression
   deriving (Eq, Show)
 

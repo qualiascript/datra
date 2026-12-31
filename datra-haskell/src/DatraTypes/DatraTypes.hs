@@ -373,6 +373,7 @@ module DatraTypes
   , integerLimitToFiniteInteger
   , integerLimitToFiniteNatural
   , integerLimitIsPositiveInfinity
+  , integerLimitIsNegative
   , integerLimitIsNegativeInfinity
   , integerLimitIsFinite
   , integerLimitIsInfinite
@@ -928,6 +929,7 @@ import Evaluation.Value
   , integerLimitToFiniteInteger
   , integerLimitToFiniteNatural
   , integerLimitIsPositiveInfinity
+  , integerLimitIsNegative
   , integerLimitIsNegativeInfinity
   , integerLimitIsFinite
   , integerLimitIsInfinite

@@ -3,6 +3,7 @@
 module DatraLanguage.AST
   ( SimpleIdentifierString (..)
   , GenericPolarity (..)
+  , genericPolarityOperator
   , GenericArgument (..)
   , StringTemplateInterpolation (..)
   , StringTemplateBody (..)
@@ -84,6 +85,12 @@ import DatraLanguage.StringTemplate
   , stringTemplateBodySegments
   )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
+
+-- | Single operator authority for 'GenericPolarity', shared by canonical
+-- ('Pretty') and source ('AST.Source') renderers.
+genericPolarityOperator :: GenericPolarity -> Operator
+genericPolarityOperator GenericProduct = GenericProductOperator
+genericPolarityOperator GenericSum = ExponentiationOperator
 
 declareType :: expr -> expr -> DependentDeclaration expr
 declareType headExpr annotation =

@@ -29,8 +29,8 @@ standardLibraryTests stdScope =
     [ testGroup "canonical value declarations"
         [ programCase "ordinary declarations retain their named member"
             "do x := 7; yield this" "x : 7"
-        , programCase "def stores the definition marker on its identifier"
-            "do def x := 7; yield this[0][2]" "$def"
+        , programCase "def declarations project uniform 2-slot entries on this"
+            "do def x := 7; yield this@0@1" "7"
         , programCase "ordinary declarations do not imply definition protection"
             "x := 7\nyield do x := 8; yield x" "8"
         , programCase "def does not imply rule transparency"
@@ -760,14 +760,14 @@ integerLimitTests stdScope =
             "yield 0 * Infinity"
             (SourceEvaluationFailure
               (NumericalOperationImpossible
-                (Presented (IntegerPresentation 0))
+                (Presented (NaturalPresentation 0))
                 (Presented (DeclarationPresentation (ident "Infinity")))))
         , programFailureCase "zero times negative infinity is indeterminate"
             "yield -Infinity * 0"
             (SourceEvaluationFailure
               (NumericalOperationImpossible
                 (Presented (NegatedPresentation (DeclarationPresentation (ident "Infinity"))))
-                (Presented (IntegerPresentation 0))))
+                (Presented (NaturalPresentation 0))))
         , programFailureCase "opposite infinities cannot be added"
             "yield Infinity + -Infinity"
             (SourceEvaluationFailure
