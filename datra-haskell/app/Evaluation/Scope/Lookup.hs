@@ -134,7 +134,7 @@ resolveIdentifierAccess select scope name = do
     Nothing -> Left (UnknownIdentifier (Strings.nonEmptyStringToText name))
     Just member -> do
       rawSelected <- namedMemberValue <$> demandNamedMember (selectedMemberValue (lexicalSelected member))
-      let selected = refineValueInScope scope rawSelected
+      selected <- refineValueInScope scope rawSelected
       case lexicalProtectedContracts member of
         [] -> pure selected
         outerContracts -> do

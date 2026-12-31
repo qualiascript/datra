@@ -610,6 +610,22 @@ bindParameterSlot
   -> DependentDeclarationBinding
 bindParameterSlot = BoundParameterBinding Nothing
 
+-- | Bind an open inhabitant of @bound@ under @binder@ in @parent@, allocating
+-- a fresh 'DeclarationOccurrence' and registering its declared bound in
+-- 'ScopeConstraints'.
+bindOpenInhabitant
+  :: BinderName
+  -> InterpretedValue
+  -> Scope
+  -> Either InterpretingError (Scope, DeclarationOccurrence)
+bindOpenInhabitant binder bound parent = do
+  let (allocated, [(occ, _)]) = reserveDeclarationOccurrences [()] parent
+      inhabitant = makeOccurrenceInhabitant bound occ
+      binding = BoundParameterBinding Nothing binder inhabitant
+      (scope0, _) = extendAllocatedDeclarations [(occ, binding)] allocated
+  constraints' <- registerOccurrenceBound occ bound (scopeConstraints scope0)
+  pure (withScopeConstraints constraints' scope0, occ)
+
 bindSyntaxSlot
   :: Maybe Expression
   -> BinderName

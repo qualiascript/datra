@@ -24,13 +24,15 @@ import Data.Sequence qualified as Seq
 import DatraLanguage.AST (Expression)
 import DatraLanguage.AST.Surface (isTerminatedSequence)
 import DatraTypes
-  ( InterpretedValue
+  ( Decision (..)
+  , InterpretedValue
   , PreparedDependentSlot
+  , decideCaptureSlotSubfederation
   , preparedDependentSlotTarget
   , isBlockCaptureTarget
   )
 import DatraTypes.Scope (Scope)
-import DatraTypes.Evaluation (SyntaxEvaluator)
+import DatraTypes.Evaluation (SyntaxEvaluator, observeSyntaxType)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , scopeDependentDeclarationBranches
@@ -197,20 +199,24 @@ advanceCaptureContinuation capture =
       | otherwise = []
     namedBindings = case completedCaptureState capture of
       CaptureStructural _ -> []
+      CaptureTyped {} -> []
       CaptureSemantic _ actual -> bindingsFromObservation actual
       CaptureDeferredTarget _ actual -> bindingsFromObservation actual
 
 -- | Shared capture-preparation state transition used by both initial capture
--- evaluation and wake/verify refresh.
+-- evaluation and wake/verify refresh. Attempts non-forcing type observation
+-- before falling back to full expression evaluation so typed holes (such as
+-- @%Bool@ on @and@/@or@) match without eagerly evaluating their operands.
 applyPreparedCapture
-  :: Scope
+  :: SyntaxEvaluator
+  -> Scope
   -> CaptureExtent
   -> DeclarativeCapture
   -> Maybe (PreparedDependentSlot, InterpretedValue)
   -> Expression
   -> SemanticObservation
   -> Either CapturePreparation (Expression, CompletedCaptureState)
-applyPreparedCapture contScope extent kind expectedPair expr fallbackSemantic =
+applyPreparedCapture evaluate contScope extent kind expectedPair expr fallbackSemantic =
   let expected = preparedDependentSlotTarget . fst <$> expectedPair
   in case prepareCapture contScope extent kind expected expr of
     CaptureSyntaxPrepared preparedExpression ->
@@ -218,7 +224,11 @@ applyPreparedCapture contScope extent kind expectedPair expr fallbackSemantic =
     CaptureValuePrepared preparedExpression value ->
       Right (preparedExpression, CaptureSemantic expectedPair (SemanticProved value))
     CaptureRequiresSemantic ->
-      Right (expr, CaptureSemantic expectedPair fallbackSemantic)
+      case (expectedPair, observeSyntaxType evaluate contScope expr) of
+        (Just (_, expectedType), Right (Just observedType))
+          | DecisionProved () <- decideCaptureSlotSubfederation observedType expectedType ->
+              Right (expr, CaptureTyped expectedPair observedType)
+        _ -> Right (expr, CaptureSemantic expectedPair fallbackSemantic)
     other -> Left other
 
 -- | Evaluate all captures of a 'StructuralCandidate' in straight-line
@@ -280,7 +290,7 @@ evaluateCandidateCaptures evaluate candidate = do
                   SemanticProved pair -> Just pair
                   _ -> Nothing
                 expected = preparedDependentSlotTarget . fst <$> expectedPair
-            in case applyPreparedCapture contScope extent kind expectedPair (outcomeExpression outcome) actualForOutcome of
+            in case applyPreparedCapture evaluate contScope extent kind expectedPair (outcomeExpression outcome) actualForOutcome of
               Right (preparedExpr, captureState) ->
                 recordCapture matched (outcome { outcomeExpression = preparedExpr }) childRejs captureState
               Left CaptureNotApplicable -> notApplicableCandidate
@@ -362,6 +372,7 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
     needsCaptureDelta = any captureNeedsDelta
     captureNeedsDelta capture = case completedCaptureState capture of
       CaptureStructural _ -> False
+      CaptureTyped {} -> False
       CaptureDeferredTarget {} -> True
       CaptureSemantic _ (SemanticPublicationBlocked _) -> True
       CaptureSemantic _ _ -> False
@@ -378,7 +389,7 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
               let fallbackActual = case prevActual of
                     SemanticProved value -> SemanticProved value
                     _ -> observeActual contEnv capExpr
-              in case applyPreparedCapture contEnv capExtent capKind (Just pair) capExpr fallbackActual of
+              in case applyPreparedCapture evaluate contEnv capExtent capKind (Just pair) capExpr fallbackActual of
                 Right (preparedExpr, captureState)
                   | preparedExpr == capExpr ->
                       Just (True, capture { completedCaptureState = captureState })

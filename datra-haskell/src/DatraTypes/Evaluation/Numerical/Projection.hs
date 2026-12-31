@@ -1,5 +1,5 @@
 -- | Single-authority numerical & valued-range projection from evaluated Datra
--- values into 'IntegerLimit', 'NumericalProjection', and 'LimitInterval'.
+-- values into 'IntegerLimit', 'NumericalProjection', and @Interval IntegerLimit@.
 --
 -- Keeps all structural recognition of valued ranges and source-defined
 -- complemented integer families (@[Nat; $Complement?]@, @[NatLimit; $Complement?]@)
@@ -7,9 +7,8 @@
 -- 'Evaluation.Numerical', and 'DatraTypes.Strings.Internal.Codec'.
 module Evaluation.Numerical.Projection
   ( NumericalProjection (..)
-  , limitBoundOfIntegerLimit
-  , integerLimitOfLimitBound
-  , limitIntervalForEndpoint
+  , ComplementedIntegerKind (..)
+  , integerLimitDiscreteOrder
   , valuedLimitIntervalOf
   , isValuedNumericFederation
   , valuedRangeInclusion
@@ -22,72 +21,86 @@ module Evaluation.Numerical.Projection
   , numericalProjection
   , requireIntegerLimit
   , requireFiniteInteger
+  , complementedIntegerKind
   , complementedIntegerTypeIncludesInfinity
-  , nonnegativeMagnitude
   ) where
 
 import Data.Maybe (isJust)
 import DatraOrdinal (Ordinal, finiteOrdinal, naturalAtOrdinal)
-import Evaluation.Constraints.Order (OrderRelation (..))
+import Evaluation.Constraints.Interval
+  ( Bound (..)
+  , DiscreteOrder (..)
+  , Interval
+  , intervalCompare
+  , intervalContainedIn
+  , intervalContains
+  , intervalIntersect
+  , intervalLower
+  , intervalUpper
+  , makeInterval
+  , singletonInterval
+  )
+import Evaluation.Constraints.Order (OrderRelation)
 import Evaluation.Error
   ( FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretingError (FunctionEvaluationFailed)
   )
-import Evaluation.Specification.Decision (Decision (..))
+import Evaluation.Specification.Decision (Decision)
 import Evaluation.Value
-import IntegerRange.Interval
-  ( IntegerRangeTarget (..)
-  , LimitBound (..)
-  , LimitInterval
-  , LimitIntervalComparison (..)
-  , LimitIntervalOrder (..)
-  , integerInterval
-  , limitInterval
-  , limitIntervalCompare
-  , limitIntervalContainedIn
-  , limitIntervalContainsBound
-  , limitIntervalFiniteBounds
-  , limitIntervalFromIntegerInterval
-  , limitIntervalLower
-  , limitIntervalOverlapWitness
-  , limitIntervalUpper
-  , singletonLimitInterval
-  , unboundedFiniteLimitInterval
-  , unboundedLimitInterval
-  )
+import IntegerRange.Interval (IntegerRangeTarget (..), integerInterval, integerIntervalBounds)
 import NaturalRange qualified
 import NaturalRange.Interval (NaturalRangeTarget (..))
 import ValuedIntegerRange qualified
 import ValuedNaturalRange qualified
 
-limitBoundOfIntegerLimit :: IntegerLimit -> LimitBound
-limitBoundOfIntegerLimit NegativeInfinity = NegInfClosed
-limitBoundOfIntegerLimit (FiniteInteger n) = FiniteBound n
-limitBoundOfIntegerLimit PositiveInfinity = PosInfClosed
+data ComplementedIntegerKind
+  = FiniteComplementedIntegers
+  | LimitComplementedIntegers
+  deriving (Eq, Ord, Enum, Bounded, Show)
 
-integerLimitOfLimitBound :: LimitBound -> Maybe IntegerLimit
-integerLimitOfLimitBound NegInfClosed = Just NegativeInfinity
-integerLimitOfLimitBound (FiniteBound n) = Just (FiniteInteger n)
-integerLimitOfLimitBound PosInfClosed = Just PositiveInfinity
-integerLimitOfLimitBound _ = Nothing
+integerLimitDiscreteOrder :: DiscreteOrder IntegerLimit
+integerLimitDiscreteOrder = DiscreteOrder
+  { discretePred = \case
+      FiniteInteger n -> Just (FiniteInteger (n - 1))
+      _ -> Nothing
+  , discreteSucc = \case
+      FiniteInteger n -> Just (FiniteInteger (n + 1))
+      _ -> Nothing
+  }
 
-limitIntervalForEndpoint :: Integer -> IntegerRangeEndpoint -> Maybe LimitInterval
-limitIntervalForEndpoint origin endpoint = case endpoint of
+intervalForEndpoint :: Integer -> IntegerRangeEndpoint -> Maybe (Interval IntegerLimit)
+intervalForEndpoint origin endpoint = case endpoint of
   IntegerRangeBounded (FiniteInteger target) ->
-    limitInterval (FiniteBound (min origin target)) (FiniteBound (max origin target))
+    makeInterval integerLimitDiscreteOrder
+      (Inclusive (FiniteInteger (min origin target)))
+      (Inclusive (FiniteInteger (max origin target)))
   IntegerRangeDirectional RangeUpwards ->
-    limitInterval (FiniteBound origin) PosInfOpen
+    makeInterval integerLimitDiscreteOrder
+      (Inclusive (FiniteInteger origin))
+      (Exclusive PositiveInfinity)
   IntegerRangeBounded PositiveInfinity ->
-    limitInterval (FiniteBound origin) PosInfClosed
+    makeInterval integerLimitDiscreteOrder
+      (Inclusive (FiniteInteger origin))
+      (Inclusive PositiveInfinity)
   IntegerRangeDirectional RangeDownwards ->
-    limitInterval NegInfOpen (FiniteBound origin)
+    makeInterval integerLimitDiscreteOrder
+      (Exclusive NegativeInfinity)
+      (Inclusive (FiniteInteger origin))
   IntegerRangeBounded NegativeInfinity ->
-    limitInterval NegInfClosed (FiniteBound origin)
+    makeInterval integerLimitDiscreteOrder
+      (Inclusive NegativeInfinity)
+      (Inclusive (FiniteInteger origin))
+
+intervalForComplementedKind :: ComplementedIntegerKind -> Maybe (Interval IntegerLimit)
+intervalForComplementedKind FiniteComplementedIntegers =
+  makeInterval integerLimitDiscreteOrder (Exclusive NegativeInfinity) (Exclusive PositiveInfinity)
+intervalForComplementedKind LimitComplementedIntegers =
+  makeInterval integerLimitDiscreteOrder (Inclusive NegativeInfinity) (Inclusive PositiveInfinity)
 
 -- | Project a single contiguous valued numeric federation or atom into its
--- 'LimitInterval'. Deliberately excludes index-only ranges, @()@, @*@,
+-- @Interval IntegerLimit@. Deliberately excludes index-only ranges, @()@, @*@,
 -- booleans, named declarations, 'EitherForm', and open 'InhabitantForm' values.
-valuedLimitIntervalOf :: InterpretedValue -> Maybe LimitInterval
+valuedLimitIntervalOf :: InterpretedValue -> Maybe (Interval IntegerLimit)
 valuedLimitIntervalOf value = case valueView value of
   SpecifiedValue (DirectSpecification spec) _ ->
     valuedLimitIntervalOf (evaluatedSpecificationSourceValue spec)
@@ -102,46 +115,50 @@ valuedLimitIntervalOf value = case valueView value of
     BooleanForm {} -> Nothing
     EitherForm {} -> Nothing
     CoalizationForm operand ->
-      case complementedIntegerTypeIncludesInfinity (interpretedSemantics value) of
-        Just True -> Just unboundedLimitInterval
-        Just False -> Just unboundedFiniteLimitInterval
+      case complementedIntegerKind (interpretedSemantics value) of
+        Just kind -> intervalForComplementedKind kind
         Nothing -> case interpretedIntegerRangeDescription value of
           Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) ->
-            limitIntervalForEndpoint origin endpoint
+            intervalForEndpoint origin endpoint
           _ -> valuedLimitIntervalOf operand
-    IntegerForm n -> Just (singletonLimitInterval (FiniteBound n))
-    IntegerLimitForm limit -> Just (singletonLimitInterval (limitBoundOfIntegerLimit limit))
+    IntegerForm n -> Just (singletonInterval (FiniteInteger n))
+    IntegerLimitForm limit -> Just (singletonInterval limit)
     ExplicitForm explicitValue ->
       let (level, ord) = explicitOrdinal explicitValue
       in if isNaturalFormulationLevel level
-          then singletonLimitInterval . FiniteBound . toInteger <$> naturalAtOrdinal ord
+          then singletonInterval . FiniteInteger . toInteger <$> naturalAtOrdinal ord
           else Nothing
     FormulationForm _ ->
       case interpretedSemantics value of
-        IntegerLimitSemantics PositiveInfinity -> Just (singletonLimitInterval PosInfClosed)
+        IntegerLimitSemantics PositiveInfinity -> Just (singletonInterval PositiveInfinity)
         FormulationSemantics level | isNaturalFormulationLevel level ->
-          Just (singletonLimitInterval PosInfClosed)
+          Just (singletonInterval PositiveInfinity)
         _ -> Nothing
     ValuedNaturalRangeForm (EvaluatedValuedNaturalRange range) ->
       let start = toInteger (ValuedNaturalRange.valuedNaturalRangeStart range)
-          target = case ValuedNaturalRange.valuedNaturalRangeTarget range of
-            FiniteNaturalTarget end -> FiniteIntegerTarget (toInteger end)
-            UpwardsTarget -> UpwardsIntegerTarget
-      in Just (limitIntervalFromIntegerInterval (integerInterval start target))
+      in case ValuedNaturalRange.valuedNaturalRangeTarget range of
+          FiniteNaturalTarget end ->
+            intervalForEndpoint start (IntegerRangeBounded (FiniteInteger (toInteger end)))
+          UpwardsTarget ->
+            intervalForEndpoint start (IntegerRangeDirectional RangeUpwards)
     ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range) ->
-      Just (limitIntervalFromIntegerInterval
-        (integerInterval
-          (ValuedIntegerRange.valuedIntegerRangeStart range)
-          (ValuedIntegerRange.valuedIntegerRangeTarget range)))
+      let (lo, hi) = integerIntervalBounds
+            (integerInterval
+              (ValuedIntegerRange.valuedIntegerRangeStart range)
+              (ValuedIntegerRange.valuedIntegerRangeTarget range))
+      in makeInterval integerLimitDiscreteOrder
+          (maybe (Exclusive NegativeInfinity) (Inclusive . FiniteInteger) lo)
+          (maybe (Exclusive PositiveInfinity) (Inclusive . FiniteInteger) hi)
     _ -> case interpretedIntegerRangeDescription value of
       Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) ->
-        limitIntervalForEndpoint origin endpoint
-      _ -> case complementedIntegerTypeIncludesInfinity (interpretedSemantics value) of
-        Just True -> Just unboundedLimitInterval
-        Just False -> Just unboundedFiniteLimitInterval
-        Nothing -> case nonnegativeMagnitude (interpretedSemantics value) of
-          Just True -> limitInterval (FiniteBound 0) PosInfClosed
-          Just False -> limitInterval (FiniteBound 0) PosInfOpen
+        intervalForEndpoint origin endpoint
+      _ -> case complementedIntegerKind (interpretedSemantics value) of
+        Just kind -> intervalForComplementedKind kind
+        Nothing -> case nonnegativeMagnitudeKind (interpretedSemantics value) of
+          Just FiniteComplementedIntegers ->
+            intervalForEndpoint 0 (IntegerRangeDirectional RangeUpwards)
+          Just LimitComplementedIntegers ->
+            intervalForEndpoint 0 (IntegerRangeBounded PositiveInfinity)
           Nothing -> Nothing
 
 isValuedNumericFederation :: InterpretedValue -> Bool
@@ -152,18 +169,24 @@ isValuedNumericFederation value = case exactValueForm value of
 
 valuedRangeInclusion :: InterpretedValue -> InterpretedValue -> Maybe Bool
 valuedRangeInclusion source target =
-  limitIntervalContainedIn <$> valuedLimitIntervalOf source <*> valuedLimitIntervalOf target
+  intervalContainedIn <$> valuedLimitIntervalOf source <*> valuedLimitIntervalOf target
+
+witnessOfInterval :: Interval IntegerLimit -> Maybe IntegerLimit
+witnessOfInterval iv = case (intervalLower iv, intervalUpper iv) of
+  (Inclusive x, _) -> Just x
+  (_, Inclusive x) -> Just x
+  (Exclusive NegativeInfinity, Exclusive PositiveInfinity) -> Just (FiniteInteger 0)
+  _ -> Nothing
 
 valuedRangeOverlapWitness :: InterpretedValue -> InterpretedValue -> Maybe (Maybe IntegerLimit)
 valuedRangeOverlapWitness left right = do
   lIv <- valuedLimitIntervalOf left
   rIv <- valuedLimitIntervalOf right
-  pure (limitIntervalOverlapWitness lIv rIv >>= integerLimitOfLimitBound)
+  pure (intervalIntersect integerLimitDiscreteOrder lIv rIv >>= witnessOfInterval)
 
 valuedRangeContainsLimit :: IntegerLimit -> InterpretedValue -> Bool
 valuedRangeContainsLimit limit = go
   where
-    target = limitBoundOfIntegerLimit limit
     go value = case valueView value of
       SpecifiedValue (DirectSpecification spec) _ ->
         go (evaluatedSpecificationSourceValue spec)
@@ -172,7 +195,7 @@ valuedRangeContainsLimit limit = go
         EitherForm (EvaluatedEither l r) -> go l || go r
         DependentDeclarationValueForm decl -> go (declarationEffectivePayload decl)
         _ -> case valuedLimitIntervalOf value of
-          Just iv -> limitIntervalContainsBound target iv
+          Just iv -> intervalContains limit iv
           Nothing -> integerLimitProjection value == Just limit
 
 valuedRangeNameImage :: InterpretedValue -> Maybe (Bool, Bool)
@@ -180,26 +203,28 @@ valuedRangeNameImage value
   | interpretedValueHasTotalMap value = Nothing
   | otherwise = do
       iv <- valuedLimitIntervalOf value
-      pure (limitIntervalUpper iv == PosInfClosed, limitIntervalLower iv == NegInfClosed)
+      pure (intervalContains PositiveInfinity iv, intervalContains NegativeInfinity iv)
 
 valuedRangeFiniteSlice :: InterpretedValue -> Maybe (Maybe Integer, Maybe Integer)
-valuedRangeFiniteSlice value = valuedLimitIntervalOf value >>= limitIntervalFiniteBounds
+valuedRangeFiniteSlice value = do
+  iv <- valuedLimitIntervalOf value
+  lo <- case intervalLower iv of
+    Exclusive NegativeInfinity -> Just Nothing
+    Inclusive (FiniteInteger n) -> Just (Just n)
+    _ -> Nothing
+  hi <- case intervalUpper iv of
+    Exclusive PositiveInfinity -> Just Nothing
+    Inclusive (FiniteInteger n) -> Just (Just n)
+    _ -> Nothing
+  pure (lo, hi)
 
 compareSingleValuedRanges
   :: OrderRelation
   -> InterpretedValue
   -> InterpretedValue
   -> Maybe (Decision ())
-compareSingleValuedRanges rel left right = do
-  lIv <- valuedLimitIntervalOf left
-  rIv <- valuedLimitIntervalOf right
-  let ord = case rel of
-        StrictOrder -> LimitOrderStrict
-        NonStrictOrder -> LimitOrderNonStrict
-  pure $ case limitIntervalCompare ord lIv rIv of
-    LimitComparisonAlwaysTrue -> DecisionProved ()
-    LimitComparisonAlwaysFalse -> DecisionRefuted
-    LimitComparisonIndeterminate -> DecisionUndecidable
+compareSingleValuedRanges rel left right =
+  intervalCompare rel <$> valuedLimitIntervalOf left <*> valuedLimitIntervalOf right
 
 --------------------------------------------------------------------------------
 -- Shared numerical coercion & complemented-integer recognition
@@ -288,7 +313,7 @@ numericalSpecification semantics = case semantics of
 
 isValuedNumericalTarget :: ValueSemantics -> Bool
 isValuedNumericalTarget semantics
-  | Just _ <- complementedIntegerTypeIncludesInfinity semantics = True
+  | Just _ <- complementedIntegerKind semantics = True
   | otherwise = case semantics of
       CoalizationSemantics operand -> isValuedNumericalTarget operand
       ExplicitSemantics _ _ -> True
@@ -322,24 +347,29 @@ requireFiniteInteger value = case numericalProjection value >>= finiteInteger of
       | isNaturalFormulationLevel level = toInteger <$> naturalAtOrdinal ordinalValue
     finiteInteger _ = Nothing
 
-complementedIntegerTypeIncludesInfinity :: ValueSemantics -> Maybe Bool
-complementedIntegerTypeIncludesInfinity semantics = case semantics of
-  CoalizationSemantics operand ->
-    complementedIntegerTypeIncludesInfinity operand
+complementedIntegerKind :: ValueSemantics -> Maybe ComplementedIntegerKind
+complementedIntegerKind semantics = case semantics of
+  CoalizationSemantics operand -> complementedIntegerKind operand
   MapSemantics _ [magnitude, complement]
-    | Just includesInfinity <- nonnegativeMagnitude magnitude
-    , optionalComplement complement -> Just includesInfinity
+    | Just kind <- nonnegativeMagnitudeKind magnitude
+    , optionalComplement complement -> Just kind
   _ -> Nothing
 
-nonnegativeMagnitude :: ValueSemantics -> Maybe Bool
-nonnegativeMagnitude semantics = case semantics of
-  CoalizationSemantics operand -> nonnegativeMagnitude operand
-  NaturalTypeSemantics -> Just False
-  ValuedNaturalRangeSemantics 0 NaturalRange.UpwardsTarget -> Just False
+complementedIntegerTypeIncludesInfinity :: ValueSemantics -> Maybe Bool
+complementedIntegerTypeIncludesInfinity =
+  fmap (== LimitComplementedIntegers) . complementedIntegerKind
+
+nonnegativeMagnitudeKind :: ValueSemantics -> Maybe ComplementedIntegerKind
+nonnegativeMagnitudeKind semantics = case semantics of
+  CoalizationSemantics operand -> nonnegativeMagnitudeKind operand
+  NaturalTypeSemantics -> Just FiniteComplementedIntegers
+  ValuedNaturalRangeSemantics start NaturalRange.UpwardsTarget
+    | start == 0 -> Just FiniteComplementedIntegers
   ConcatenationSemantics members
     | any isPositiveInfinity members
     , all (\member -> isPositiveInfinity member
-        || nonnegativeMagnitude member == Just False) members -> Just True
+        || nonnegativeMagnitudeKind member == Just FiniteComplementedIntegers) members ->
+        Just LimitComplementedIntegers
   _ -> Nothing
   where
     isPositiveInfinity (IntegerLimitSemantics PositiveInfinity) = True

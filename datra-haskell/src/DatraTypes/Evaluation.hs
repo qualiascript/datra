@@ -35,6 +35,7 @@ module DatraTypes.Evaluation
   , tieEvalKnot2
   , SyntaxEvaluator
   , makeSyntaxEvaluator
+  , withSyntaxTypeObserver
   , observeSyntaxExpression
   , observeSyntaxType
   , observeSyntaxTarget
@@ -317,11 +318,13 @@ tieEvalKnot2 buildA buildB = do
   liftEitherEval ((,) <$> resA <*> resB)
 
 -- | Opaque rewrite-time semantic observation and branch-invocation authority.
--- Constructed solely via 'makeSyntaxEvaluator' by 'Evaluation.Syntax'.
+-- Constructed via 'makeSyntaxEvaluator' (and optionally enriched with
+-- non-forcing type observation via 'withSyntaxTypeObserver') by
+-- 'Evaluation.Syntax'.
 data SyntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression :: Scope -> Interpreter
   -- Non-forcing type/codomain observation for typed syntax holes (e.g. @%Bool@).
-  , observeSyntaxType :: Scope -> Interpreter
+  , observeSyntaxType :: Scope -> Expression -> Either InterpretingError (Maybe InterpretedValue)
   -- The owning declaration (whose lexical schema scope and provisional seed
   -- govern capture-target evaluation).
   , observeSyntaxTarget
@@ -337,7 +340,6 @@ data SyntaxEvaluator = SyntaxEvaluator
 
 makeSyntaxEvaluator
   :: (Scope -> Interpreter)
-  -> (Scope -> Interpreter)
   -> (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
   -> (EvaluationIdentity
         -> Scope
@@ -346,7 +348,15 @@ makeSyntaxEvaluator
         -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
         -> Either InterpretingError InterpretedValue)
   -> SyntaxEvaluator
-makeSyntaxEvaluator = SyntaxEvaluator
+makeSyntaxEvaluator observeExpr =
+  SyntaxEvaluator observeExpr (\_ _ -> Right Nothing)
+
+withSyntaxTypeObserver
+  :: (Scope -> Expression -> Either InterpretingError (Maybe InterpretedValue))
+  -> SyntaxEvaluator
+  -> SyntaxEvaluator
+withSyntaxTypeObserver observer evaluator =
+  evaluator { observeSyntaxType = observer }
 
 -- | Canonical input supplies source slots. Rewriting can also supply a
 -- semantic value already observed or normalized in the caller.

@@ -218,8 +218,8 @@ evalExpressionM expressionValue = do
         interpretProtectedValues expressions (Right . buildAtlasMapFromValues buildMap expressions)
       checkedNumerical operation =
         checkedBinary (\actualLeft actualRight ->
-          fmap (refineValueInScope scope)
-            (liftNumericalFailure (presentValueInScope scope) (operation actualLeft actualRight)))
+          liftNumericalFailure (presentValueInScope scope) (operation actualLeft actualRight)
+            >>= refineValueInScope scope)
   case expressionValue of
     EllipsisLiteral -> pure (formulationValue naturalFormulationLevel)
     Skip -> pure skipValue
@@ -256,21 +256,26 @@ evalExpressionM expressionValue = do
             if isNothingValue actualOptional
               then pure nothingValue
               else throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-    Addition left right -> checkedNumerical addOpenValues left right
-    Subtraction left right -> checkedNumerical subtractOpenValues left right
-    Plus operand -> checkedUnary plusOpenValue operand
-    Minus operand -> checkedUnary minusOpenValue operand
-    Multiplication left right -> checkedNumerical multiplyOpenValues left right
+    Addition left right -> checkedNumerical addValues left right
+    Subtraction left right -> checkedNumerical subtractValues left right
+    Plus operand -> checkedUnary plusValue operand
+    Minus operand -> checkedUnary minusValue operand
+    Multiplication left right -> checkedNumerical multiplyValues left right
     Exponentiation base exponentValue -> checkedBinary exponentiateValues base exponentValue
-    Equality left right -> checkedBinary equalValues left right
+    Equality left right -> checkedBinary (\l r -> equalValues l r >>= refineValueInScope scope) left right
     Inequality left right ->
       checkedBinary
-        (\actualLeft actualRight -> equalValues actualLeft actualRight >>= booleanNotValue)
+        (\actualLeft actualRight ->
+          equalValues actualLeft actualRight >>= booleanNotValue >>= refineValueInScope scope)
         left right
-    LessThan left right -> checkedBinary compareOpenLessThan left right
-    LessThanOrEqual left right -> checkedBinary compareOpenLessOrEqual left right
-    GreaterThan left right -> checkedBinary compareOpenGreaterThan left right
-    GreaterThanOrEqual left right -> checkedBinary compareOpenGreaterOrEqual left right
+    LessThan left right ->
+      checkedBinary (\l r -> lessThanValues l r >>= refineValueInScope scope) left right
+    LessThanOrEqual left right ->
+      checkedBinary (\l r -> lessOrEqualValues l r >>= refineValueInScope scope) left right
+    GreaterThan left right ->
+      checkedBinary (\l r -> greaterThanValues l r >>= refineValueInScope scope) left right
+    GreaterThanOrEqual left right ->
+      checkedBinary (\l r -> greaterOrEqualValues l r >>= refineValueInScope scope) left right
     Coalization operand -> unary (Right . coalizeValue) operand
     Fun operand ->
       case recursiveCollection operand of

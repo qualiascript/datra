@@ -196,31 +196,16 @@ module DatraTypes
   , canonicalGreaterOrEqualTerm
   , canonicalNotEqualTerm
   , negateSymbolicTerm
-  , IntBound (..)
-  , ValuedIntBounds (..)
-  , valuedIntBoundsOf
-  , valuedIntRangeFromBounds
-  , intersectBounds
-  , subtractBounds
-  , coalesceBounds
-  , compareBoundsLT
-  , compareBoundsLTE
-  , addBounds
-  , subBounds
-  , negateBounds
-  , mulBounds
-  , intersectFederations
-  , subtractFederation
-  , joinFederations
-  , addOpenValues
-  , subtractOpenValues
-  , multiplyOpenValues
-  , plusOpenValue
-  , minusOpenValue
-  , compareOpenLessThan
-  , compareOpenLessOrEqual
-  , compareOpenGreaterThan
-  , compareOpenGreaterOrEqual
+  , TruthPolarity (..)
+  , flipTruthPolarity
+  , ConstraintOutcome (..)
+  , registerOccurrenceBound
+  , imposeConditionConstraints
+  , refineValueWithConstraints
+  , decideSubfederationWithConstraints
+  , narrowFederation
+  , excludeFederation
+  , coverFederations
   , interpretedScopeProtection
   , protectInterpretedValue
   , protectWithOccurrence
@@ -406,6 +391,14 @@ module DatraTypes
   , subfederationValues
   , requireValueSubfederation
   , equalValues
+  , lessThanValues
+  , lessOrEqualValues
+  , greaterThanValues
+  , greaterOrEqualValues
+  , BooleanValueView (..)
+  , classifyBooleanValue
+  , makeBoolean
+  , makeBooleanType
   , booleanAndValues
   , booleanOrValues
   , booleanNotValue
@@ -602,14 +595,29 @@ import Evaluation.SyntaxCapture
   , isBlockCaptureTarget
   )
 import Evaluation.Boolean
-  ( booleanAndValues
+  ( BooleanValueView (..)
+  , booleanAndValues
   , booleanCondition
   , booleanNotValue
   , booleanOrValues
+  , classifyBooleanValue
   , equalValues
+  , greaterOrEqualValues
+  , greaterThanValues
+  , lessOrEqualValues
+  , lessThanValues
   , subfederationValues
   , makeBoolean
   , makeBooleanType
+  )
+import Evaluation.Constraints
+  ( ConstraintOutcome (..)
+  , TruthPolarity (..)
+  , decideSubfederationWithConstraints
+  , flipTruthPolarity
+  , imposeConditionConstraints
+  , refineValueWithConstraints
+  , registerOccurrenceBound
   )
 import Evaluation.DependentSum
   ( listTypeValue
@@ -675,32 +683,10 @@ import Evaluation.Arguments
   , unpackPositionalArguments
   , unpackPositionalArgumentsChecked
   )
-import Evaluation.Federation.Algebra
-  ( IntBound (..)
-  , ValuedIntBounds (..)
-  , valuedIntBoundsOf
-  , valuedIntRangeFromBounds
-  , intersectBounds
-  , subtractBounds
-  , coalesceBounds
-  , compareBoundsLT
-  , compareBoundsLTE
-  , addBounds
-  , subBounds
-  , negateBounds
-  , mulBounds
-  , intersectFederations
-  , subtractFederation
-  , joinFederations
-  , addOpenValues
-  , subtractOpenValues
-  , multiplyOpenValues
-  , plusOpenValue
-  , minusOpenValue
-  , compareOpenLessThan
-  , compareOpenLessOrEqual
-  , compareOpenGreaterThan
-  , compareOpenGreaterOrEqual
+import Evaluation.Federation.Lattice
+  ( coverFederations
+  , excludeFederation
+  , narrowFederation
   )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Optional

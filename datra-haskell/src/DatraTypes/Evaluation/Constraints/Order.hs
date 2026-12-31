@@ -500,12 +500,14 @@ orderNeighbors var graph =
 
 -- | Single-pass forward + single-pass backward topological DAG bound
 -- propagation over any domain meet-semilattice (@DatraTopology.StrictOrder.propagateForward_spec@).
+-- @fwd rel srcDom tgtDom@ narrows @tgtDom@ under @src <= tgt@ / @src < tgt@;
+-- @bwd rel tgtDom srcDom@ narrows @srcDom@ under @src <= tgt@ / @src < tgt@.
 -- Zero fixed-point iteration, zero fuel, @O((V + E) log V)@ total.
 propagateOrderBounds
   :: Ord var
   => (d -> d -> d)
-  -> (OrderRelation -> d -> d)
-  -> (OrderRelation -> d -> d)
+  -> (OrderRelation -> d -> d -> d)
+  -> (OrderRelation -> d -> d -> d)
   -> (var -> d)
   -> OrderGraph var
   -> Map var d
@@ -530,7 +532,7 @@ propagateOrderBounds meet fwd bwd initDom graph
                     next =
                       foldl'
                         (\d (u, rel) -> case lookupSlotMap u acc of
-                          Just du -> meet d (fwd rel du)
+                          Just du -> fwd rel du d
                           Nothing -> d)
                         cur
                         inc
@@ -544,7 +546,7 @@ propagateOrderBounds meet fwd bwd initDom graph
                     next =
                       foldl'
                         (\d (v, rel) -> case lookupSlotMap v acc of
-                          Just dv -> meet d (bwd rel dv)
+                          Just dv -> bwd rel dv d
                           Nothing -> d)
                         cur
                         out

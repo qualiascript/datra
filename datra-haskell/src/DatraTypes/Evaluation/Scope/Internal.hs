@@ -6,6 +6,7 @@ module Evaluation.Scope.Internal
   , ScopeConstraints
   , emptyScopeConstraints
   , scopeConstraintsAreEmpty
+  , withScopeConstraints
   , Scope (..)
   , DeclarationOccurrence (..)
   , DependentDeclarationBinding (..)
@@ -27,6 +28,7 @@ import Evaluation.Value
   , ScopeConstraints
   , emptyScopeConstraints
   , scopeConstraintsAreEmpty
+  , withScopeConstraints
   , Scope (..)
   , ScopedDependentDeclarationBranch (..)
   , DeclarationOccurrence (..)
@@ -42,3 +44,6 @@ import Evaluation.Value
   , layerContentIsEmpty
   , dependentDeclarationLayerMembers
   )
+
+withScopeConstraints :: ScopeConstraints -> Scope -> Scope
+withScopeConstraints constraints scope = scope { scopeConstraints = constraints }

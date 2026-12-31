@@ -1,5 +1,9 @@
 -- | Unified checked numerical coercions, arithmetic, and order comparisons for
 -- both concrete and open 'InhabitantForm' evaluated values.
+--
+-- Single source of truth for 'IntegerLimit' arithmetic rules (@addLimitPair@,
+-- @mulLimitPair@, @negateIntegerLimit@), lifted directly over polymorphic
+-- @Interval IntegerLimit@ for open operands.
 module Evaluation.Numerical
   ( addValues
   , subtractValues
@@ -29,6 +33,18 @@ import DatraOrdinal
   , finiteOrdinal
   , naturalAtOrdinal
   )
+import Evaluation.Constraints.Interval
+  ( Bound (..)
+  , Interval
+  , boundIsInclusive
+  , boundValue
+  , intervalContains
+  , intervalCorners
+  , intervalLower
+  , intervalMapAntitone
+  , intervalUpper
+  , makeInterval
+  )
 import Evaluation.Constraints.Order (OrderRelation (..))
 import Evaluation.Construction
   ( makeExplicit
@@ -42,21 +58,18 @@ import Evaluation.Error
   , InterpretingError (..)
   , PresentationOutcome
   )
-import Evaluation.LimitRange
-  ( ValuedRangeArithmeticOp (..)
-  , ValuedRangeOpResult (..)
-  , arithmeticValuedRange
-  , negateValuedRange
-  )
+import Evaluation.LimitRange (materializeValuedInterval)
 import Evaluation.Numerical.Projection
   ( NumericalProjection (..)
   , compareSingleValuedRanges
   , complementedIntegerTypeIncludesInfinity
+  , integerLimitDiscreteOrder
   , integerLimitProjection
   , isValuedNumericFederation
   , numericalProjection
   , requireFiniteInteger
   , requireIntegerLimit
+  , valuedLimitIntervalOf
   , valuedRangeContainsLimit
   )
 import Evaluation.Ordinal (requireNaturalExponent)
@@ -91,6 +104,51 @@ liftNumericError :: Either InterpretingError a -> Either NumericalFailure a
 liftNumericError = either (Left . NumericalInterpretingError) Right
 
 --------------------------------------------------------------------------------
+-- Single source of truth for IntegerLimit arithmetic
+--------------------------------------------------------------------------------
+
+addLimitPair :: IntegerLimit -> IntegerLimit -> Maybe IntegerLimit
+addLimitPair PositiveInfinity NegativeInfinity = Nothing
+addLimitPair NegativeInfinity PositiveInfinity = Nothing
+addLimitPair PositiveInfinity _ = Just PositiveInfinity
+addLimitPair _ PositiveInfinity = Just PositiveInfinity
+addLimitPair NegativeInfinity _ = Just NegativeInfinity
+addLimitPair _ NegativeInfinity = Just NegativeInfinity
+addLimitPair (FiniteInteger left) (FiniteInteger right) =
+  Just (FiniteInteger (left + right))
+
+mulLimitPair :: IntegerLimit -> IntegerLimit -> Maybe IntegerLimit
+mulLimitPair (FiniteInteger 0) PositiveInfinity = Nothing
+mulLimitPair (FiniteInteger 0) NegativeInfinity = Nothing
+mulLimitPair PositiveInfinity (FiniteInteger 0) = Nothing
+mulLimitPair NegativeInfinity (FiniteInteger 0) = Nothing
+mulLimitPair (FiniteInteger left) (FiniteInteger right) =
+  Just (FiniteInteger (left * right))
+mulLimitPair left right =
+  Just
+    (if integerLimitSign left == integerLimitSign right
+      then PositiveInfinity
+      else NegativeInfinity)
+
+integerLimitSign :: IntegerLimit -> Ordering
+integerLimitSign NegativeInfinity = LT
+integerLimitSign PositiveInfinity = GT
+integerLimitSign (FiniteInteger value) = compare value 0
+
+negateIntegerLimit :: IntegerLimit -> IntegerLimit
+negateIntegerLimit NegativeInfinity = PositiveInfinity
+negateIntegerLimit PositiveInfinity = NegativeInfinity
+negateIntegerLimit (FiniteInteger integer) = FiniteInteger (negate integer)
+
+powerIntegerLimit :: IntegerLimit -> Natural -> IntegerLimit
+powerIntegerLimit _ 0 = FiniteInteger 1
+powerIntegerLimit (FiniteInteger integer) power = FiniteInteger (integer ^ power)
+powerIntegerLimit PositiveInfinity _ = PositiveInfinity
+powerIntegerLimit NegativeInfinity power
+  | even power = PositiveInfinity
+  | otherwise = NegativeInfinity
+
+--------------------------------------------------------------------------------
 -- Unified concrete + open arithmetic
 --------------------------------------------------------------------------------
 
@@ -100,7 +158,7 @@ addValues
   -> Either NumericalFailure InterpretedValue
 addValues left right
   | hasOpenOperand left right =
-      binaryOpenArithmetic RangeAddOp SymbolicAdd left right
+      binaryOpenArithmetic liftAddIntervals SymbolicAdd left right
   | otherwise =
       case (integerLimitProjection left, integerLimitProjection right) of
         (Just leftLimit, Just rightLimit) ->
@@ -119,7 +177,7 @@ subtractValues
   -> Either NumericalFailure InterpretedValue
 subtractValues left right
   | hasOpenOperand left right =
-      binaryOpenArithmetic RangeSubOp SymbolicSub left right
+      binaryOpenArithmetic liftSubIntervals SymbolicSub left right
   | otherwise = do
       leftValue <- liftNumericError (requireIntegerLimit left)
       rightValue <- liftNumericError (requireIntegerLimit right)
@@ -157,7 +215,7 @@ multiplyValues
   -> Either NumericalFailure InterpretedValue
 multiplyValues left right
   | hasOpenOperand left right =
-      binaryOpenArithmetic RangeMulOp SymbolicMul left right
+      binaryOpenArithmetic liftMulIntervals SymbolicMul left right
   | otherwise =
       case (integerLimitProjection left, integerLimitProjection right) of
         (Just leftLimit, Just rightLimit) ->
@@ -190,61 +248,101 @@ hasOpenOperand left right =
     (Nothing, Nothing) -> False
     _ -> True
 
+-- | Lift 'addLimitPair' onto @Interval IntegerLimit@ using the exact same
+-- infinity-indeterminacy rule.
+liftAddIntervals
+  :: Interval IntegerLimit
+  -> Interval IntegerLimit
+  -> Maybe (Interval IntegerLimit)
+liftAddIntervals a b
+  | (intervalContains NegativeInfinity a && intervalContains PositiveInfinity b)
+      || (intervalContains PositiveInfinity a && intervalContains NegativeInfinity b) = Nothing
+  | otherwise = do
+      lo <- combineAddBound NegativeInfinity (intervalLower a) (intervalLower b)
+      hi <- combineAddBound PositiveInfinity (intervalUpper a) (intervalUpper b)
+      makeInterval integerLimitDiscreteOrder lo hi
+  where
+    combineAddBound openFallback x y =
+      case addLimitPair (boundValue x) (boundValue y) of
+        Nothing -> Just (Exclusive openFallback)
+        Just val ->
+          let isInfDominated =
+                (val == NegativeInfinity && ((boundValue x == NegativeInfinity && boundIsInclusive x)
+                  || (boundValue y == NegativeInfinity && boundIsInclusive y)))
+                || (val == PositiveInfinity && ((boundValue x == PositiveInfinity && boundIsInclusive x)
+                  || (boundValue y == PositiveInfinity && boundIsInclusive y)))
+          in Just $
+              if (boundIsInclusive x && boundIsInclusive y) || isInfDominated
+                then Inclusive val
+                else Exclusive val
+
+liftSubIntervals
+  :: Interval IntegerLimit
+  -> Interval IntegerLimit
+  -> Maybe (Interval IntegerLimit)
+liftSubIntervals a b = liftAddIntervals a (intervalMapAntitone negateIntegerLimit b)
+
+-- | Lift 'mulLimitPair' onto @Interval IntegerLimit@ over the 4 endpoint corners.
+liftMulIntervals
+  :: Interval IntegerLimit
+  -> Interval IntegerLimit
+  -> Maybe (Interval IntegerLimit)
+liftMulIntervals a b
+  | (hasZero a && hasClosedInf b) || (hasZero b && hasClosedInf a) = Nothing
+  | otherwise = do
+      corners <- sequence [mulCorner x y | x <- intervalCorners a, y <- intervalCorners b]
+      let loVal = minimum (map boundValue corners)
+          hiVal = maximum (map boundValue corners)
+          loClosed = any (\c -> boundValue c == loVal && boundIsInclusive c) corners
+          hiClosed = any (\c -> boundValue c == hiVal && boundIsInclusive c) corners
+      makeInterval integerLimitDiscreteOrder
+        (if loClosed then Inclusive loVal else Exclusive loVal)
+        (if hiClosed then Inclusive hiVal else Exclusive hiVal)
+  where
+    hasZero = intervalContains (FiniteInteger 0)
+    hasClosedInf iv = intervalContains NegativeInfinity iv || intervalContains PositiveInfinity iv
+    mulCorner x y = case (boundValue x, boundValue y) of
+      (FiniteInteger 0, _) -> Just (Inclusive (FiniteInteger 0))
+      (_, FiniteInteger 0) -> Just (Inclusive (FiniteInteger 0))
+      (vx, vy) -> do
+        val <- mulLimitPair vx vy
+        let isClosed = boundIsInclusive x && boundIsInclusive y
+        pure (if isClosed then Inclusive val else Exclusive val)
+
 binaryOpenArithmetic
-  :: ValuedRangeArithmeticOp
+  :: (Interval IntegerLimit -> Interval IntegerLimit -> Maybe (Interval IntegerLimit))
   -> (SymbolicTerm -> SymbolicTerm -> SymbolicTerm)
   -> InterpretedValue
   -> InterpretedValue
   -> Either NumericalFailure InterpretedValue
-binaryOpenArithmetic op mkTerm left right = do
-  let lBound = inhabitantBound left
-      rBound = inhabitantBound right
-  combined <- combineBoundFederations op lBound rBound
-  case combined of
-    ValuedRangeNotNumeric -> liftNumericError noApplicableAlternative
-    ValuedRangeImpossible -> Left (ImpossibleNumericalOperands left right)
-    ValuedRangeResult res -> do
-      resultBound <- liftNumericError res
-      let term = mkTerm (symbolicTermOf left) (symbolicTermOf right)
-      pure $ case integerLimitProjection resultBound of
-        Just singleLimit | interpretedValueHasTotalMap resultBound ->
-          makeIntegerLimit singleLimit
-        _ -> makeInhabitantValue resultBound term
+binaryOpenArithmetic liftOp mkTerm left right =
+  case (traverse valuedLimitIntervalOf lParts, traverse valuedLimitIntervalOf rParts) of
+    (Just lIvs, Just rIvs) ->
+      case sequence [liftOp lIv rIv | lIv <- lIvs, rIv <- rIvs] of
+        Nothing -> Left (ImpossibleNumericalOperands left right)
+        Just resultIvs -> do
+          resultBound <- liftNumericError (traverse materializeValuedInterval resultIvs >>= makeDistinctUnion)
+          let term = mkTerm (symbolicTermOf left) (symbolicTermOf right)
+          pure $ case integerLimitProjection resultBound of
+            Just singleLimit | interpretedValueHasTotalMap resultBound ->
+              makeIntegerLimit singleLimit
+            _ -> makeInhabitantValue resultBound term
+    _ -> liftNumericError noApplicableAlternative
+  where
+    lParts = flattenEither (inhabitantBound left)
+    rParts = flattenEither (inhabitantBound right)
 
 negateBoundFederation :: InterpretedValue -> Either InterpretingError (Maybe InterpretedValue)
-negateBoundFederation bound = case exactValueForm bound of
-  Just (EitherForm (EvaluatedEither l r)) -> do
-    ml <- negateBoundFederation l
-    mr <- negateBoundFederation r
-    case (ml, mr) of
-      (Just l', Just r') -> Just <$> makeDistinctUnion [l', r']
-      _ -> Right Nothing
-  _ -> negateValuedRange bound
+negateBoundFederation bound =
+  case traverse valuedLimitIntervalOf (flattenEither bound) of
+    Nothing -> Right Nothing
+    Just ivs ->
+      Just <$> (traverse (materializeValuedInterval . intervalMapAntitone negateIntegerLimit) ivs >>= makeDistinctUnion)
 
-combineBoundFederations
-  :: ValuedRangeArithmeticOp
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either NumericalFailure ValuedRangeOpResult
-combineBoundFederations op lBound rBound =
-  let lParts = flattenEitherBound lBound
-      rParts = flattenEitherBound rBound
-      results = [arithmeticValuedRange op lp rp | lp <- lParts, rp <- rParts]
-  in if any isNotNumeric results
-      then Right ValuedRangeNotNumeric
-      else if any isImpossible results
-        then Right ValuedRangeImpossible
-        else Right (ValuedRangeResult (traverse extractVal results >>= makeDistinctUnion))
-  where
-    flattenEitherBound v = case exactValueForm v of
-      Just (EitherForm (EvaluatedEither a b)) -> flattenEitherBound a ++ flattenEitherBound b
-      _ -> [v]
-    isNotNumeric ValuedRangeNotNumeric = True
-    isNotNumeric _ = False
-    isImpossible ValuedRangeImpossible = True
-    isImpossible _ = False
-    extractVal (ValuedRangeResult r) = r
-    extractVal _ = noApplicableAlternative
+flattenEither :: InterpretedValue -> [InterpretedValue]
+flattenEither value = case exactValueForm value of
+  Just (EitherForm (EvaluatedEither a b)) -> flattenEither a ++ flattenEither b
+  _ -> [value]
 
 --------------------------------------------------------------------------------
 -- Unified concrete + open order comparison
@@ -291,18 +389,17 @@ compareBoundFederations
   -> InterpretedValue
   -> Decision ()
 compareBoundFederations rel lBound rBound =
-  let lParts = flattenEitherBound lBound
-      rParts = flattenEitherBound rBound
-      decisions = [maybe DecisionUndecidable id (compareSingleValuedRanges rel lp rp) | lp <- lParts, rp <- rParts]
+  let decisions =
+        [ maybe DecisionUndecidable id (compareSingleValuedRanges rel lp rp)
+        | lp <- flattenEither lBound
+        , rp <- flattenEither rBound
+        ]
   in if all isProved decisions
       then DecisionProved ()
       else if all isRefuted decisions
         then DecisionRefuted
         else DecisionUndecidable
   where
-    flattenEitherBound v = case exactValueForm v of
-      Just (EitherForm (EvaluatedEither a b)) -> flattenEitherBound a ++ flattenEitherBound b
-      _ -> [v]
     isProved (DecisionProved ()) = True
     isProved _ = False
     isRefuted DecisionRefuted = True
@@ -328,16 +425,10 @@ addIntegerLimits
   -> IntegerLimit
   -> IntegerLimit
   -> Either NumericalFailure InterpretedValue
-addIntegerLimits leftValue rightValue PositiveInfinity NegativeInfinity =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-addIntegerLimits leftValue rightValue NegativeInfinity PositiveInfinity =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-addIntegerLimits _ _ PositiveInfinity _ = Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ _ PositiveInfinity = Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ NegativeInfinity _ = Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ _ _ NegativeInfinity = Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
-  Right (makeInteger (left + right))
+addIntegerLimits leftValue rightValue leftLimit rightLimit =
+  case addLimitPair leftLimit rightLimit of
+    Nothing -> Left (ImpossibleNumericalOperands leftValue rightValue)
+    Just result -> Right (makeIntegerLimit result)
 
 multiplyIntegerLimits
   :: InterpretedValue
@@ -345,39 +436,10 @@ multiplyIntegerLimits
   -> IntegerLimit
   -> IntegerLimit
   -> Either NumericalFailure InterpretedValue
-multiplyIntegerLimits leftValue rightValue (FiniteInteger 0) PositiveInfinity =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-multiplyIntegerLimits leftValue rightValue (FiniteInteger 0) NegativeInfinity =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-multiplyIntegerLimits leftValue rightValue PositiveInfinity (FiniteInteger 0) =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-multiplyIntegerLimits leftValue rightValue NegativeInfinity (FiniteInteger 0) =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-multiplyIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
-  Right (makeInteger (left * right))
-multiplyIntegerLimits _ _ left right =
-  Right (makeIntegerLimit
-    (if integerLimitSign left == integerLimitSign right
-      then PositiveInfinity
-      else NegativeInfinity))
-
-integerLimitSign :: IntegerLimit -> Ordering
-integerLimitSign NegativeInfinity = LT
-integerLimitSign PositiveInfinity = GT
-integerLimitSign (FiniteInteger value) = compare value 0
-
-negateIntegerLimit :: IntegerLimit -> IntegerLimit
-negateIntegerLimit NegativeInfinity = PositiveInfinity
-negateIntegerLimit PositiveInfinity = NegativeInfinity
-negateIntegerLimit (FiniteInteger integer) = FiniteInteger (negate integer)
-
-powerIntegerLimit :: IntegerLimit -> Natural -> IntegerLimit
-powerIntegerLimit _ 0 = FiniteInteger 1
-powerIntegerLimit (FiniteInteger integer) power = FiniteInteger (integer ^ power)
-powerIntegerLimit PositiveInfinity _ = PositiveInfinity
-powerIntegerLimit NegativeInfinity power
-  | even power = PositiveInfinity
-  | otherwise = NegativeInfinity
+multiplyIntegerLimits leftValue rightValue leftLimit rightLimit =
+  case mulLimitPair leftLimit rightLimit of
+    Nothing -> Left (ImpossibleNumericalOperands leftValue rightValue)
+    Just result -> Right (makeIntegerLimit result)
 
 requireFiniteNumerical
   :: InterpretedValue
@@ -455,7 +517,9 @@ analyzeConstantNumericalOperation op domain = case op of
   NumericalAddConstant constantVal -> case integerLimitProjection constantVal of
     Nothing -> NumericalOperationUndecidable
     Just (FiniteInteger c) ->
-      NumericalOperationBijection (Just . addFinite c) (Just . addFinite (negate c))
+      NumericalOperationBijection
+        (`addLimitPair` FiniteInteger c)
+        (`addLimitPair` FiniteInteger (negate c))
     Just PositiveInfinity
       | valuedRangeContainsLimit NegativeInfinity domain ->
           NumericalOperationImpossibleForDomain domain constantVal
@@ -467,7 +531,9 @@ analyzeConstantNumericalOperation op domain = case op of
   NumericalSubtractConstant constantVal -> case integerLimitProjection constantVal of
     Nothing -> NumericalOperationUndecidable
     Just (FiniteInteger c) ->
-      NumericalOperationBijection (Just . addFinite (negate c)) (Just . addFinite c)
+      NumericalOperationBijection
+        (`addLimitPair` FiniteInteger (negate c))
+        (`addLimitPair` FiniteInteger c)
     Just PositiveInfinity
       | valuedRangeContainsLimit PositiveInfinity domain ->
           NumericalOperationImpossibleForDomain domain constantVal
@@ -479,7 +545,9 @@ analyzeConstantNumericalOperation op domain = case op of
   NumericalSubtractFromConstant constantVal -> case integerLimitProjection constantVal of
     Nothing -> NumericalOperationUndecidable
     Just (FiniteInteger c) ->
-      NumericalOperationBijection (Just . subFromFinite c) (Just . subFromFinite c)
+      NumericalOperationBijection
+        (\x -> addLimitPair (FiniteInteger c) (negateIntegerLimit x))
+        (\x -> addLimitPair (FiniteInteger c) (negateIntegerLimit x))
     Just PositiveInfinity
       | valuedRangeContainsLimit PositiveInfinity domain ->
           NumericalOperationImpossibleForDomain constantVal domain
@@ -499,7 +567,9 @@ analyzeConstantNumericalOperation op domain = case op of
     Just (FiniteInteger (-1)) ->
       NumericalOperationBijection (Just . negateIntegerLimit) (Just . negateIntegerLimit)
     Just (FiniteInteger c) ->
-      NumericalOperationBijection (Just . mulNonZeroFinite c) (divNonZeroFinite c)
+      NumericalOperationBijection
+        (`mulLimitPair` FiniteInteger c)
+        (divNonZeroFinite c)
     Just PositiveInfinity
       | valuedRangeContainsLimit (FiniteInteger 0) domain ->
           NumericalOperationImpossibleForDomain domain constantVal
@@ -512,18 +582,6 @@ analyzeConstantNumericalOperation op domain = case op of
   NumericalExponentConstant 1 -> NumericalOperationBijection Just Just
   NumericalExponentConstant _ -> NumericalOperationUndecidable
   where
-    addFinite c (FiniteInteger n) = FiniteInteger (n + c)
-    addFinite _ inf = inf
-
-    subFromFinite c (FiniteInteger n) = FiniteInteger (c - n)
-    subFromFinite _ PositiveInfinity = NegativeInfinity
-    subFromFinite _ NegativeInfinity = PositiveInfinity
-
-    mulNonZeroFinite c (FiniteInteger n) = FiniteInteger (n * c)
-    mulNonZeroFinite c inf
-      | c > 0 = inf
-      | otherwise = negateIntegerLimit inf
-
     divNonZeroFinite c (FiniteInteger n)
       | n `mod` c == 0 = Just (FiniteInteger (n `div` c))
       | otherwise = Nothing

@@ -223,6 +223,7 @@ decideCandidate selected =
 
     checkCapture capture = case completedCaptureState capture of
       CaptureStructural _ -> Right CaptureProved
+      CaptureTyped _ observedType -> checkSemantic (completedCaptureType capture) (SemanticProved observedType)
       CaptureDeferredTarget _ actual -> checkSemantic Nothing actual
       CaptureSemantic _ actual -> checkSemantic (completedCaptureType capture) actual
       where
@@ -250,6 +251,7 @@ decideCandidate selected =
       | capture <- captures
       , missing <- case completedCaptureState capture of
           CaptureStructural _ -> []
+          CaptureTyped {} -> []
           CaptureSemantic _ (SemanticPublicationBlocked m) -> [m]
           CaptureSemantic _ _ -> []
           CaptureDeferredTarget targetMissing (SemanticPublicationBlocked actualMissing) ->
@@ -279,8 +281,13 @@ observeSelectedBranch
   -> [CompletedCandidateCapture]
   -> SemanticObservation
 observeSelectedBranch _ selectedEnvironment _ _ _ captures
-  | any (isDeclarationCaptureParameter selectedEnvironment . outcomeExpression . completedCaptureOutcome)
-      captures = SemanticRequiresInvocation
+  | any isDeferredCapture captures = SemanticRequiresInvocation
+  where
+    isDeferredCapture capture =
+      isDeclarationCaptureParameter selectedEnvironment (outcomeExpression (completedCaptureOutcome capture))
+        || case completedCaptureState capture of
+            CaptureTyped {} -> True
+            _ -> False
 observeSelectedBranch evaluate selectedEnvironment invocationIdentity candidate selectedExpr captures =
   let liveBranch = resolveLocalDeclarationBranch selectedEnvironment
         (structuralCandidateDeclarationBranch candidate)
