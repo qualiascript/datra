@@ -16,7 +16,6 @@ module Evaluation.Constraints.Graph
   , boundedSearch
   ) where
 
-import Data.List (foldl')
 import DatraLanguage.SlotIndex
   ( SlotIndex
   , SlotMap

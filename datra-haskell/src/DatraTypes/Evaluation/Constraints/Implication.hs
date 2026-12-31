@@ -30,7 +30,7 @@ module Evaluation.Constraints.Implication
   , residualClauses
   ) where
 
-import Data.List (foldl', nub)
+import Data.List (nub)
 import DatraLanguage.SlotIndex
   ( SlotIndex
   , SlotMap

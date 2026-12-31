@@ -61,6 +61,7 @@ import Evaluation.Constraints.Order
   , mergeEquivalent
   , queryOrder
   )
+import Evaluation.Either (DisjointnessDecision (DisjointnessProved), decideFederationDisjointness)
 import Evaluation.Error (InterpretingError)
 import Evaluation.Federation.Lattice
   ( excludeFederation
@@ -821,8 +822,10 @@ decideOccurrenceInTarget sc occ target =
                 _ -> DecisionUndecidable
   where
     decideKnown refined tgt = case decideValueSubfederation refined tgt of
-      DecisionUndecidable -> Nothing
-      decided -> Just decided
+      DecisionProved () -> Just (DecisionProved ())
+      _ -> case decideFederationDisjointness refined tgt of
+        DisjointnessProved -> Just DecisionRefuted
+        _ -> Nothing
 
 decideDisjunctive
   :: Either InterpretingError (Decision ())
@@ -913,15 +916,20 @@ splitResidualFor relevantOccs sc0 query
   | otherwise =
       case pickRelevantClause relevantOccs sc0 of
         Nothing -> query sc0
-        Just clauseTerms -> do
-          outcomes <- traverse (\litTerm -> do
-            branch <- imposeOriented litTerm sc0
-            case branch of
-              ConstraintsUnsatisfiable -> pure Nothing
-              ConstraintsConsistent branchSc ->
-                Just <$> splitResidualFor relevantOccs branchSc query)
-            clauseTerms
-          pure (combineBranchDecisions (catMaybes outcomes))
+        Just clauseTerms ->
+          combineBranchDecisions <$> splitExhaustive clauseTerms sc0
+  where
+    splitExhaustive [] _ = pure []
+    splitExhaustive (litTerm : rest) curSc = do
+      posResult <- imposeOriented litTerm curSc >>= \case
+        ConstraintsUnsatisfiable -> pure []
+        ConstraintsConsistent posSc -> (: []) <$> splitResidualFor relevantOccs posSc query
+      negResults <- case rest of
+        [] -> pure []
+        _ -> imposeOriented (negateSymbolicTerm litTerm) curSc >>= \case
+          ConstraintsUnsatisfiable -> pure []
+          ConstraintsConsistent negSc -> splitExhaustive rest negSc
+      pure (posResult ++ negResults)
 
 pickRelevantClause :: Set DeclarationOccurrence -> ScopeConstraints -> Maybe [SymbolicTerm]
 pickRelevantClause relevantOccs sc =

@@ -76,24 +76,27 @@ excludeFederation base cut
   | otherwise = Right base
 
 -- | Least upper cover @left ⊔ right@ (e.g. joining reachable @if@ arms).
+-- Lifts open 'InhabitantForm' operands to their federation bounds first.
 coverFederations
   :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
-coverFederations left right
-  | isNeverValue left = Right right
-  | isNeverValue right = Right left
-  | DecisionProved () <- decideValueSubfederation left right = Right right
-  | DecisionProved () <- decideValueSubfederation right left = Right left
-  | DisjointnessProved <- decideFederationDisjointness left right =
-      makeDistinctUnion [left, right]
-  | otherwise = do
-      rightRemainder <- excludeFederation right left
-      if isNeverValue rightRemainder
-        then Right left
-        else case decideFederationDisjointness left rightRemainder of
-          DisjointnessProved -> makeDistinctUnion [left, rightRemainder]
-          _ -> Right anyTypeValue
+coverFederations rawLeft rawRight = go (inhabitantBound rawLeft) (inhabitantBound rawRight)
+  where
+    go left right
+      | isNeverValue left = Right right
+      | isNeverValue right = Right left
+      | DecisionProved () <- decideValueSubfederation left right = Right right
+      | DecisionProved () <- decideValueSubfederation right left = Right left
+      | DisjointnessProved <- decideFederationDisjointness left right =
+          makeDistinctUnion [left, right]
+      | otherwise = do
+          rightRemainder <- excludeFederation right left
+          if isNeverValue rightRemainder
+            then Right left
+            else case decideFederationDisjointness left rightRemainder of
+              DisjointnessProved -> makeDistinctUnion [left, rightRemainder]
+              _ -> Right anyTypeValue
 
 unionNonNever :: [InterpretedValue] -> Either InterpretingError InterpretedValue
 unionNonNever values =
