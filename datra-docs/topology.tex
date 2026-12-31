@@ -1,0 +1,885 @@
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{mathtools,amssymb,amsthm}
+\usepackage{tikz-cd}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={DaTra: A Base Change Semantics for Structured Data and Dependent Arguments},
+  pdfauthor={@qualiascript and ChatGPT}}
+\title{DaTra: A Base Change Semantics for Structured Data and Dependent Arguments}
+\author{\texttt{@qualiascript} \and ChatGPT}
+\date{}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{example}[definition]{Example}
+\theoremstyle{plain}
+\newtheorem{lemma}[definition]{Lemma}
+\newtheorem{theorem}[definition]{Theorem}
+\newtheorem{corollary}[definition]{Corollary}
+\newcommand{\Set}{\mathsf{Set}}
+\newcommand{\DomIns}{\mathsf{DomIns}}
+\newcommand{\Atl}{\mathsf{Atl}}
+\newcommand{\Conf}{\mathsf{AtlConf}}
+\newcommand{\Trav}{\mathsf{StaAtlTrav}}
+\newcommand{\Coa}{\mathsf{Coa}}
+\newcommand{\Chr}{\mathsf{Chr}}
+\newcommand{\Merge}{\mathsf{AtlMerge}}
+\newcommand{\HorSum}{\boxplus}
+\newcommand{\Hom}{\operatorname{Hom}}
+\newcommand{\op}{\mathrm{op}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\lean}[2]{\par\vfill\smallskip\noindent{\footnotesize\raggedright
+  \textit{Lean.} \texttt{DatraTopology.#1}\quad #2\par}}
+\newcommand{\one}{\mathbf{1}}
+\newcommand{\N}{\mathbb N}
+\newcommand{\C}{\mathcal C}
+\newcommand{\Pow}{\mathcal P}
+\newcommand{\down}[1]{{\downarrow}#1}
+\setlength{\emergencystretch}{1.3em}
+\raggedbottom
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Given a Datra map, how much of an inhabitant do we need to be given in
+order to recover the inhabitant? We construct the finest Grothendieck
+topology for which assignments to a dependent argument map form a sheaf.
+A position may be hidden precisely when each legal assignment of its
+prerequisites admits a unique value there. For matched argumentative
+maps we show that forgetting the order
+of presentation is sheafification. We characterize total maps and
+consider countable families of arguments. In particular, we show how
+different folio sums induce the
+same sieve of finite observations, and how the binary horizontal sum of
+the Datra preprint arises from two singleton blocks.
+\end{abstract}
+
+\section{Idea}
+
+Let us take the example from the \href{https://github.com/qualiascript/datra/blob/master/primer.pdf}{Datra primer},
+\[ A=\{1,4,7\},\qquad B=\{2,3,5\},\qquad C=\{6,8,9\}. \]
+Suppose we are given an inhabitant of \code{[A; [B; C]]}, except that
+we are only allowed to look at two of its arguments at a time. In
+particular, suppose that on looking at \(A,C\) and \(B,C\), respectively,
+we obtain
+\[
+  \code{[A := 7; C := 8]}\qquad\text{and}\qquad
+  \code{[B := 2; C := 8]}.
+\]
+Clearly, we can recover \code{[A := 7; [B := 2; C := 8]]}. We know
+where to put the brackets since we started with a given map. We also
+know what to put in the position of \(C\), although we have been given
+its value twice.
+
+Now, suppose that \(C\) has default value \(6\). Can we dispense with
+looking at \(C\) altogether? If we are making a call, we can. If we are
+trying to recover the call just made, we cannot. In fact, we would get
+the wrong answer.
+
+Suppose instead that \(C=\{8\}\). We need never look at \(C\), even if
+we are trying to recover somebody else's call. Let us call a collection
+of ways of looking at a call a \emph{cover} if it suffices to recover the
+call, and continues to suffice on changing the context in which we ask
+the question. It is the last requirement that makes the answer especially
+simple.
+
+We shall ask the same question of the order of the arguments in
+\code{\{x : Int; y : Int\}}, and then of the brackets themselves.
+The answers are different. Two one-argument views know everything
+about the values of \(x,y\) and nothing about which came first.
+Even a drawing of the entire tree of brackets need not tell us how
+we grouped its entries into blocks.
+
+\newpage
+\section{Omission sieves}
+
+\begin{definition}[An argument context]
+Let \(\C\) be a small category, \(K:\C\to\Set\) a functor and
+\(D_X\subseteq K_X\) a selection of positions for each \(X:\C\).
+We think of a morphism \(f:X\to Y\) as a specialization of \(Y\),
+and of \(Kf\) as telling us which argument of \(Y\) each argument of
+\(X\) is. The elements of \(D_X\) have defaults. We say defaults are
+\textbf{persistent} if \((Kf)^{-1}D_Y\subseteq D_X\).
+\end{definition}
+
+In particular we can give a default to an argument which previously had
+none. We have said nothing about what value it is given. In the sequel
+we write \(f^*U=(Kf)^{-1}U\) for sets of positions.
+
+\begin{definition}[The omission sieve]
+For \(U\subseteq K_Y\), let
+\[
+ S_Y(U)=\{f:X\to Y\mid f^*U\subseteq D_X\}.
+\]
+Thus, given the arguments we would like to omit, we obtain all the
+contexts in which we can omit them. An argument which has disappeared
+altogether imposes no condition.
+\end{definition}
+
+\begin{lemma}\label{lem:omit}
+Defaults are persistent if and only if every \(S_Y(U)\) is a sieve.
+In this case \(f^*S_Y(U)=S_X(f^*U)\).
+\end{lemma}
+\begin{proof}
+Suppose \(f\in S_Y(U)\) and \(g:Z\to X\). Then
+\[
+ (fg)^*U=g^*f^*U\subseteq g^*D_X\subseteq D_Z.
+\]
+Conversely, \(\mathrm{id}_Y\in S_Y(D_Y)\). Precompose this one
+morphism with \(f\). Finally, either side of the claimed equality
+contains \(g\) exactly when \(g^*f^*U\subseteq D_Z\).
+\end{proof}
+
+\subsection*{The truth value of an omission}
+There is a second way of obtaining the same formula. In
+\(\widehat\C=[\C^{\op},\Set]\), take the presheaf \(P\) given by
+\(P(Y)=\Pow(K_Y)\) with restriction by inverse image. Persistence
+says exactly that \(O(Y)=\Pow(D_Y)\) defines a subpresheaf of \(P\).
+Consider its classifying square.
+\[
+\begin{tikzcd}[column sep=large,row sep=large]
+ O \arrow[r] \arrow[d,hook] \arrow[dr,phantom,very near start,"\lrcorner"] &
+ \one \arrow[d,"\mathrm{true}"]\\
+ P \arrow[r,"\chi"'] & \Omega
+\end{tikzcd}
+\qquad
+ \chi_Y(U)=\{f:X\to Y\mid P(f)(U)\in O(X)\}=S_Y(U).
+\]
+In particular the base change equation of Lemma~\ref{lem:omit} is the
+naturality of \(\chi\). The answer to the question of whether we may
+omit \(U\) is a sieve. It is maximal precisely when \(U\subseteq D_Y\).
+There remains the question of which sieves we should declare covering.
+\lean{Basic}{\code{persistentDefaults\_iff}, \code{omissionSieve\_pullback},
+\code{omissionSieve\_top\_iff}.}
+
+\newpage
+\section{Topologies determined by observations}\label{sec:tests}
+
+\begin{definition}[The topology of a class of objects]
+Let \(\mathcal T\) be a class of objects of \(\C\). A sieve \(S\) on
+\(X\) is \textbf{covering} for \(J_{\mathcal T}\) if it contains every
+morphism \(T\to X\) with \(T\in\mathcal T\).
+\end{definition}
+
+\begin{lemma}\label{lem:tests}
+\(J_{\mathcal T}\) is a Grothendieck topology. The smallest covering
+sieve on \(X\) consists of the morphisms factoring through some
+\(T\in\mathcal T\).
+\end{lemma}
+\begin{proof}
+The maximal sieve covers. Given \(f:Y\to X\), test \(f^*S\) on
+\(g:T\to Y\) by testing \(S\) on \(fg\). For transitivity, suppose
+\(S\) covers and \(f^*R\) covers for each \(f\in S\). Given \(f:T\to X\)
+with \(T\in\mathcal T\), we have \(f\in S\). Hence
+\(\mathrm{id}_T\in f^*R\), or equivalently \(f\in R\). The last claim
+follows by closing the test morphisms under precomposition.
+\end{proof}
+
+We can now answer a slightly dangerous question. What happens if we
+declare \emph{every} omission sieve covering?
+
+\begin{lemma}[Unrestricted omissions]\label{lem:all}
+The least topology with this property is the topology determined by
+the fully optional contexts, i.e.\ those \(T\) for which \(D_T=K_T\).
+\end{lemma}
+\begin{proof}
+Of all possible requests to omit arguments, the most demanding one is
+to omit them all. But \(f:T\to X\) belongs to \(S_X(K_X)\) exactly when
+\(T\) is fully optional. Thus this sieve is contained in every omission
+sieve and is itself one of them.
+\end{proof}
+
+Let us specialize to a fixed signature with positions \(I\), optional
+positions \(D\), and contexts \(X\subseteq I\) ordered by inclusion.
+We have \(K_X=X\) and \(D_X=X\cap D\). The largest view in \(S_X(U)\)
+is \(X\setminus(U\setminus D)\). In particular the smallest cover is
+generated by the one inclusion \(X\cap D\hookrightarrow X\).
+
+What is a matching family on this cover? Giving its value at
+\(X\cap D\) already gives all the other values by restriction. It
+follows that the sheaf condition on the smallest covers is precisely
+\[
+                    F(X)\xrightarrow{\ \sim\ } F(X\cap D).
+\]
+It suffices to test these covers. Indeed, glue on the smallest cover
+and compare the answer with any further local section after restriction
+to its own smallest cover. Uniqueness there gives equality.
+
+For one required Boolean the displayed map sends both truth values to
+the empty assignment. We have lost exactly the argument we meant to
+supply. Let us instead determine the topology from the assignments.
+\lean{Omission}{\code{omissionTopology\_le\_iff}, \code{omission\_isSheaf\_iff},
+\code{Signature.isSheaf\_iff}.}
+
+
+\newpage
+\section{The assignment topology}
+
+Let \(R_i\) be the type of values accepted at \(i\). The assignments form
+the presheaf \(F_R\) on \(\Pow(I)\) given by
+\[
+                   F_R(X)=\prod_{i\in X}R_i.
+\]
+A sieve on \(X\) is a collection of subsets of \(X\) closed under taking
+subsets. A matching family on it consists of assignments on those subsets
+agreeing on their intersections. The sheaf condition asks for exactly one
+assignment on \(X\) inducing the given ones.
+
+\begin{theorem}[Assignment Descent Theorem]\label{thm:fixed}
+The finest Grothendieck topology for which \(F_R\) is a sheaf is given by
+\[
+ S\in J_R(X)\quad\Longleftrightarrow\quad
+ \forall i\in X,\quad \{i\}\notin S\ \Longrightarrow\ R_i\cong\one.
+\]
+\end{theorem}
+\begin{proof}
+Use Lemma~\ref{lem:tests} with the singleton contexts \(\{i\}\) for
+which \(R_i\) fails to be a singleton. Given a matching family, look for
+\(i\). If we find it, read its value at \(\{i\}\). If we do not find it,
+there is only one value we could possibly have put there. This gives
+an assignment. Compatibility tells us that it restricts to each member
+of the family, and the construction leaves us no choice.
+
+Conversely, suppose \(S\) covers in any topology for which \(F_R\) is a
+sheaf, and \(\{i\}\notin S\). Pull the cover back along
+\(\{i\}\hookrightarrow X\). The only context which could possibly
+remain in it is \(\varnothing\). By upward closure the sieve generated
+by \(\varnothing\hookrightarrow\{i\}\) covers. The empty assignment has
+a unique extension, which is to say \(R_i\cong\one\).
+\end{proof}
+
+Observe that \(R_i=\varnothing\) is also detected by the proof.
+The problem then is existence. This is one reason to insist on base
+change. An empty type elsewhere could have made our original
+comparison a bijection between two empty sets.
+
+\begin{corollary}[Split omissions]
+A nonempty family of omission sieves covers for \(J_R\) precisely when
+each required argument omitted by every member has a unique accepted
+value. If the cover is to work for every choice of the \(R_i\), every
+required position must occur in at least one view.
+\end{corollary}
+\begin{proof}
+Take the union of the sieves. Each optional position remains in every
+largest view. For a missing required position try the Boolean type.
+\end{proof}
+
+With \(D=\{C\}\), the two views in \S1 give the sheaf equation
+\[
+ F(ABC)\ \cong\ F(AC)\times_{F(C)}F(BC).
+\]
+The fiber product is precisely where it matters that we were given
+\(8\) twice.
+\lean{Arguments}{\code{assignments\_isSheaf\_iff\_le}, \code{family\_assignment\_cover\_iff}.}
+
+\newpage
+\section{Dependent arguments}
+
+Consider an argument \(n:\N\) followed by an identifier \(k\) whose value
+is \(2n\). We can recover \(k\) without being given it. Which singleton
+is its type? This depends on what we have put in the position of \(n\).
+
+\begin{definition}[Prerequisites]
+Let \(I\) be a well-founded partially ordered set of positions. A context
+is a lower set. Write \(P_i=\down i\) and \(B_i=P_i\setminus\{i\}\).
+Thus \(P_i\) is the smallest context containing \(i\), and \(B_i\)
+consists of its strict prerequisites. For each \(i\) take a type \(V_i\)
+and a predicate \(R_i(b,v)\) on earlier values \(b\) on \(B_i\) and
+\(v:V_i\). Set
+\[
+ F(X)=\left\{a\in\prod_{i\in X}V_i\ \middle|\
+         \forall i\in X,\ R_i(a|_{B_i},a_i)\right\}.
+\]
+\end{definition}
+
+Since \(X\) is a lower set, we still have every value required to check
+the type of a position retained under restriction. In particular \(F\)
+is a presheaf. The fiber of \(F(P_i)\to F(B_i)\) over a legal call \(b\)
+is simply \(R_i[b]=\{v:V_i\mid R_i(b,v)\}\).
+
+\begin{theorem}[Dependent Assignment Descent Theorem]\label{thm:dep}
+The finest Grothendieck topology for which \(F\) is a sheaf is
+\[
+ S\in J_R(X)\ \Longleftrightarrow\
+ \forall i\in X,\quad P_i\notin S\ \Longrightarrow\
+             \forall b\in F(B_i),\ R_i[b]\cong\one .
+\]
+\end{theorem}
+\begin{proof}
+If a cover misses \(P_i\), pull it back to \(P_i\). Every remaining view
+factors through \(B_i\), since a lower subset of \(P_i\) containing \(i\)
+is \(P_i\) itself. Hence \(B_i\hookrightarrow P_i\) generates a cover.
+The sheaf condition makes \(F(P_i)\to F(B_i)\) a bijection. This proves
+necessity. The formula defines a topology by Lemma~\ref{lem:tests}.
+
+For sufficiency, reconstruct the call on \(P_i\) by well-founded
+induction. If \(P_i\) is visible we already have the call. Otherwise we
+have reconstructed the calls on \(P_j\) for every \(j<i\). They agree
+on overlaps, since at each \(k\) in an overlap both restrict to the
+unique solution on \(P_k\). Together they give a legal \(b\) on \(B_i\).
+There is just one extension over \(i\). Applying the same overlap
+argument to all \(P_i\) in \(X\) gives the required unique call on \(X\).
+\end{proof}
+
+Replace \(k=2n\) by \(0\leq k\leq n\). Over \(0\) we have one choice,
+over \(1\) we have two. A computation at \(0\) would have suggested the
+wrong topology. With the discrete order on \(I\), each \(B_i\) is empty
+and we recover Theorem~\ref{thm:fixed}.
+
+\subsection*{Base change along a call}
+In the slice over \(F(B_i)\) consider the object
+\(p_i:F(P_i)\to F(B_i)\). A legal call \(b:\one\to F(B_i)\)
+gives a base change functor
+\[
+ b^*:\Set/F(B_i)\longrightarrow\Set/\one,\qquad
+ p_i\longmapsto \bigl(\one\times_{F(B_i)}F(P_i)\to\one\bigr).
+\]
+The domain on the right is \(R_i[b]\). Thus the test for hiding \(i\)
+asks whether every such base change of \(p_i\) is terminal. In sets
+this says exactly that \(p_i\) itself is terminal in its slice.
+An operation supplying a default would only give a section of \(p_i\).
+\lean{Dependent}{\code{inferable\_iff\_bijective}, \code{assignments\_isSheaf\_iff\_le}.}
+
+\newpage
+\section{Total maps and partial sections}
+
+Let \(X\) be an atlas in the sense of the \href{https://github.com/qualiascript/datra/blob/master/preprint.pdf}{Datra
+preprint}, with extent \(E\), territory indexed by \(I\) and final regions
+\(R_i\). Write \(U\subseteq E\) for the coalition. We can ask two quite
+different questions about this same family of dominions.
+\[
+ \begin{tikzcd}[row sep=large,column sep=huge]
+ \displaystyle\coprod_{i\in I} R_i \arrow[r,"\sim"] \arrow[d,"p"'] & U\\
+ I \arrow[u,bend left=47,"s"'] &
+ \end{tikzcd}
+ \qquad\quad
+ \{s\mid ps=\mathrm{id}_I\}\cong\prod_{i\in I}R_i .
+\]
+An element of the sum is an entry together with its region. Send it to
+its origin. Coverage gives surjectivity, disjointness of the final page
+fixes the region, and injectivity fixes the entry. On the other hand a
+section chooses one entry in \emph{each} region. In the example of \S1
+we have nine possibilities on the left and twenty-seven on the right.
+
+\begin{corollary}[Totality]\label{cor:total}
+Let \(X\) be an Atlas Map. With no positions marked optional, the
+presheaf of regional assignments is a sheaf for unrestricted omissions
+if and only if \(X\) is a Total Atlas Map.
+\end{corollary}
+\begin{proof}
+Every region is required. By Lemma~\ref{lem:all} and
+Theorem~\ref{thm:fixed}, each must have exactly one inhabitant. This is
+the definition of totality for an Atlas Map.
+\end{proof}
+
+The hypothesis that \(X\) is an Atlas Map supplies \(U=E\). If we
+remove \(9\) from \(C\) alone, an ancestor can still contain \(9\).
+Counting choices in final regions cannot detect such an entry.
+
+\subsection*{Filling a call}
+A default \(d\) and a matched argument \(a\) are partial sections of
+\(p\). Put \(d\triangleleft a\) equal to \(a\) where supplied and to
+\(d\) elsewhere, leaving it undefined where both are undefined. For
+any map of positions \(f:J\to I\), pull back \(p\) along \(f\). Then
+\[
+                  f^*(d\triangleleft a)=f^*d\triangleleft f^*a .
+\]
+Indeed, at \(j\) both sides ask whether \(a\) was supplied at \(f(j)\).
+This explains precisely how far we can take this calculation. If the
+first view of \S1 supplies \(8\) and the second omits \(C\), filling
+separately gives \(8\) and \(6\). They cannot be glued. We have changed
+the supplied sections. They could never have been restrictions of a single partial section.
+
+The calculation begins after matching. A rule which discovers the
+position of a supplied argument by looking at the whole call needs
+its own proof of compatibility with restriction.
+\lean{Arguments}{\code{total\_iff\_omission\_descent}, \code{executableTotal\_descent}.
+See also \code{Basic} for \code{regionalDecomposition} and \code{PartialSection.reindex\_fill}.}
+
+
+\newpage
+\section{Argumentative maps}\label{sec:braces}
+
+Why does Datra have the \code{\{\}} operator? Consider the following
+example from the interpreter tests.
+\begin{verbatim}
+  f := ({x : Int; y : Int} -> Int do yield x * 10 + y)
+  yield f (y : 3, x : 2)
+\end{verbatim}
+The answer is \(23\). We would have obtained the same answer had we
+written \code{(x : 2, y : 3)}. So what exactly did we forget? Certainly
+we did not forget which of \(2,3\) was the value of \(x\).
+
+An argumentative map admits a union of ordered presentations. Fix a
+choice of alternatives, and suppose the members have been matched to
+their slots. Write \(I\) for the slots in declaration order. For a
+view \(X\subseteq I\) put
+\[
+ P_R(X)=F_R(X)\times\operatorname{Ord}(X),
+ \qquad q_X(a,{<})=a ,
+\]
+where \(\operatorname{Ord}(X)\) is the set of strict linear orders on
+\(X\). Restrict both factors to take a smaller view. For finite \(X\)
+the second factor records a permutation of the occurrences. Equal
+payloads are allowed. We have kept the slot identities while forming
+\(P_R\), even when two presentations print alike.
+
+\begin{theorem}[Forgetting order]
+The projection \(q:P_R\to F_R\) exhibits \(F_R\) as the sheafification
+of \(P_R\) for the assignment topology of \S4.
+\end{theorem}
+\begin{proof}
+Putting the members back in declaration order gives a natural section
+\(s\) of \(q\). Given any sheaf \(G\) and a morphism \(a:P_R\to G\),
+the only possible factorization is therefore
+\[
+\begin{tikzcd}[column sep=huge,row sep=large]
+ P_R \arrow[r,"a"] \arrow[d,"q"'] & G\\
+ F_R \arrow[ur,dashed,"a s"'] &
+\end{tikzcd}
+\]
+Does it commute? On the empty view and on each singleton there is
+only one order. Hence \(a s q\) and \(a\) agree there. These views
+cover, so they agree everywhere. Finally \(F_R\) is a sheaf by
+Theorem~\ref{thm:fixed}.
+\end{proof}
+
+Thus we have a universal property for passing from an ordered,
+matched call to its arguments. It matters that we have done the
+matching. In \code{\{x? : Int; y? : Int\}} applied to \code{(2; 3)},
+written order breaks the tie. Interchanging the inputs can change
+the assignment itself. Even the question mark concerns the name.
+Compare \code{\{x? : 5\}}, where the empty call determines \(x\), with
+\code{\{x? : Nat := 5\}}, where a call could have supplied \(6\).
+
+One can see the obstruction to gluing the orders themselves with
+three arguments. Give the pairs the orders \(x<y,\ y<z,\ z<x\),
+keeping the value of each argument fixed. The views of the pairs
+cover, and agree on every intersection. Which member should we
+write first? There is no such member. Forgetting the orders leaves
+a perfectly good call.
+\lean{Argumentative}{\code{forgetOrder\_isSheafification}, \code{two\_orders}.
+For the surface examples see \code{FunctionTests.hs} and for the union see
+\code{Evaluation.Arguments}.}
+
+\newpage
+\section{The Charter and the coalition}\label{sec:charter}
+
+We have been changing the positions visible in a fixed map. What if we
+change the atlas itself? First observe that the same construction already
+occurs \emph{within} the atlas. Write \(D_c\) for the dominion at a cell
+\(c\) and \(i_c:D_c\hookrightarrow E\) for its insertion into the extent.
+On underlying sets the Charter is given by the pullback
+\[
+\begin{tikzcd}[column sep=huge]
+ \Chr(X)_c \arrow[r,hook] \arrow[d]
+     \arrow[dr,phantom,very near start,"\lrcorner"] & D_c \arrow[d,"i_c"]\\
+ U \arrow[r,hook] & E .
+\end{tikzcd}
+\]
+Indeed, following a page arrow does not change the origin of an entry.
+Consequently coverage is both preserved and reflected. A transversal
+between two different atlases need only preserve coverage.
+
+\begin{lemma}[Charter topology]
+On the category of atlas transversals take the topology of
+Lemma~\ref{lem:tests} determined by the Atlas Maps. A sieve on \(X\)
+covers if and only if it contains the chart inclusion
+\(\Chr(X)\to X\), where we suppress the inclusion of Atlas Maps.
+\end{lemma}
+\begin{proof}
+The chart is an Atlas Map. Conversely, every transversal from an Atlas
+Map factors through the chart inclusion by the Cartography Lemma.
+\end{proof}
+
+\subsection*{A geometric inclusion}
+Restrict now to stable atlas transversals. With \(i=\mathsf{DomInc}\)
+and \(r=\Coa\), the preprint's Domanial Inclusion Functor satisfies
+\(i\dashv r\) and \(ri\cong\mathrm{id}\). By precomposition we obtain
+\[
+ i^*:\widehat{\Trav}\ \rightleftarrows\ \widehat{\DomIns}:r^*,
+ \qquad i^*\dashv r^* .
+\]
+Restriction \(i^*\) preserves finite limits pointwise, and the counit
+is invertible. Thus we have a geometric inclusion of the topos on
+domanial insertions into the topos of stable data transversals.
+
+For \(x,y\in F(X)\), when can a domanial observation tell them apart?
+Write \(\varepsilon_X:irX\to X\) for the original counit. We claim
+\[
+ F(\varepsilon_X)x=F(\varepsilon_X)y
+ \quad\Longleftrightarrow\quad
+ a_X(x)=a_X(y)\quad\text{for every }a:F\to r^*Q .
+\]
+Indeed, if \(a\) corresponds to \(b:i^*F\to Q\), then
+\(a_X(x)=b_{rX}(F(\varepsilon_X)x)\). For the converse, use
+\(F\to r^*i^*F\) itself as the observation. Explicitly stored grouping
+information can of course survive as data.
+\lean{Basic}{\code{covered\_map\_iff}, \code{charter\_cover\_iff}, \code{observationAdjunction},
+\code{viaCoalition\_fullyFaithful}, \code{observation\_iff}.}
+
+\newpage
+\section{Folio sums}
+
+Suppose, for instance, that we have a sequence of sequences and would
+like to read all their entries. Concatenation in the usual order would
+have us finish reading the first sequence before looking at the second
+one. Let us choose separately the order in which we read entries and
+where we put the brackets.
+
+\begin{definition}[Folio sum]
+Given a set of occurrences \(I\), a \textbf{folio sum} is specified by an
+injection \(r:I\hookrightarrow\N\), called its indexing strategy, and a
+strictly increasing sequence of cuts \(0=c_0<c_1<\cdots\). Its \(d\)th
+block on the occupied set \(X\subseteq I\) is
+\[
+             L_d(X)=\{i\in X\mid c_d\leq r(i)<c_{d+1}\},
+\]
+ordered by \(r\). We retain numerical labels when skipping empty blocks.
+\end{definition}
+
+We count occurrences, so that two entries can be equal and still occur
+twice. The width \(c_{d+1}-c_d\) counts available places. There may be
+fewer entries if some of these are unoccupied.
+
+\begin{lemma}[Regrouping]
+Each block is finite, and forgetting the block index gives a bijection
+\(\coprod_d L_d(X)\cong X\). The map from occupied ranks to occupied
+block indices is a consolidation.
+\end{lemma}
+\begin{proof}
+Given an entry, look for the first cut strictly above its rank. There
+is such a cut since \(c_d\geq d\). The preceding cut gives the unique
+block containing the entry. Each block injects into its finite interval.
+Increasing the rank cannot decrease the number of the block, and every
+occupied block is hit. Both chains are suborders of the spine.
+\end{proof}
+
+\begin{lemma}[Choosing representatives]\label{lem:representatives}
+A surjection \(q:B\to A\) of linear orders is monotone if and only
+if every section of \(q\) is strictly increasing.
+\end{lemma}
+\begin{proof}
+For the forward direction, apply \(q\) to two representatives in the
+wrong order. Conversely suppose \(b\leq b'\) and \(q(b')<q(b)\).
+Choose \(b'\) and \(b\) as representatives of those two fibers and
+choose representatives of the other fibers arbitrarily. We have
+constructed a section which is not increasing.
+\end{proof}
+
+This was the defining property of a folio in the earlier manuscript.
+In the terminology of the preprint we have obtained one step of a
+folio. To see the distinction, put one cut after each entry of a list
+and then put one cut after each pair. The occurrences and their order
+have stayed the same, but the consolidations differ.
+\lean{FolioSum}{\code{block\_unique}, \code{occurrences}, \code{consolidation}.
+See \code{Basic} for \code{monotone\_iff\_sections\_strictMono}.}
+
+\newpage
+\section{Prime and diagonal folio sums}\label{sec:prime}
+
+We call a folio sum on \(I=\N\times\N\) a \textbf{prime folio sum}.
+There can now be countably many rows, each of which can be a sequence.
+For the \textbf{diagonal sum} put
+\[
+ T_d=\frac{d(d+1)}2,\qquad c_d=T_d,\qquad r(n,k)=T_{n+k}+n .
+\]
+Since \(T_{n+k}\leq r(n,k)<T_{n+k+1}\), the \(d\)th block consists of
+the entries with \(n+k=d\), in increasing order of \(n\).
+\[
+\begin{tikzpicture}[x=0.92cm,y=-0.72cm,baseline=(current bounding box.center)]
+ \foreach \a/\b/\v in {0/0/A,1/0/B,2/0/C,0/1/D,1/1/E,0/2/F,1/2/G}{
+   \node[draw,rounded corners=2pt,fill=blue!4,minimum width=7mm,
+       minimum height=5.5mm,inner sep=1pt] at (\a,\b) {\(\v\)};}
+ \foreach \a in {0,1,2}{
+   \node[font=\scriptsize,text=black!65] at (\a,-.68) {\(\a\)};
+   \node[font=\scriptsize,text=black!65] at (-.7,\a) {\(\a\)};}
+ \draw[->,semithick,blue!65!black] (.73,.28)--(.30,.70);
+ \draw[->,semithick,blue!65!black] (1.73,.28)--(1.30,.70);
+ \draw[->,semithick,blue!65!black] (.73,1.28)--(.30,1.70);
+\end{tikzpicture}
+\qquad\longmapsto\qquad
+ \code{[[A]; [B; D]; [C; E; F]; [G]]}.
+\]
+For instance, \(G\) has rank \(8\). The two unoccupied ranks \(6,7\)
+before it contribute no entries. We have used the same pairing and
+unpairing functions as the executable ordinal model.
+
+\begin{definition}[Stage]
+Let \(I\) carry a prerequisite order and let \(X\) be a lower set.
+The \(d\)th stage of a folio sum is
+\(X_d=\down{\{i\in X\mid r(i)<c_d\}}\), where the down arrow denotes
+lower closure. On the product-ordered grid the diagonal stages are
+exactly the parts of \(X\) given by \(n+k<d\).
+\end{definition}
+
+\begin{theorem}[Finite observations]\label{thm:finite}
+Suppose every \(P_i\) is finite. Every folio sum generates the same
+sieve on \(X\) by its stages, namely the sieve of all finite lower
+subsets of \(X\). In particular this holds for every prime folio sum
+on the product-ordered grid.
+\end{theorem}
+\begin{proof}
+There are finitely many ranks below a cut. Adding finitely many finite
+prerequisite sets keeps a stage finite. Conversely, the ranks in a
+finite view have a common bound. Take the first cut above it.
+\end{proof}
+
+\begin{corollary}[Gluing the stages]
+For a well-founded prerequisite order and the assignments of \S5,
+\[
+                         F(X)\cong\varprojlim_d F(X_d).
+\]
+\end{corollary}
+\begin{proof}
+Each \(P_i\) occurs by the time we read \(i\), so the stages cover by
+Theorem~\ref{thm:dep}. They are nested, hence a matching family is
+exactly a compatible sequence of stage calls. The proof works even
+when the stages themselves are infinite.
+\end{proof}
+\lean{FolioSum}{\code{diagonal\_block}, \code{diagonal\_stage}, \code{prime\_same\_sieve},
+\code{glue}, \code{mem\_readDiagonal}.}
+
+
+\newpage
+\section{Realizing a folio sum as a merge}\label{sec:merge}
+
+Let us return to the brackets. Label each occurrence \(i\) by an atlas
+confederation \(A_i\). An individual atlas can be used by taking its
+one-component confederation. Given a finite occupied set \(X\), can we
+construct an object of \(\Conf\) whose components are precisely the
+components we have been given, grouped according to the folio sum?
+
+\begin{definition}[Realization]
+On a list of presentations put
+\[
+ \begin{aligned}
+ M([])&=\mathsf{empty}, &M([P])&=P,\\
+ M([P,Q,\ldots])&=\mathsf{merge}(P,M([Q,\ldots])) .
+ \end{aligned}
+\]
+Apply \(M\) to the members of each occupied block in rank order.
+Apply \(M\) again to the resulting list in block order. At each merge
+use the disjoint sum of component tags. Denote the resulting
+confederation by \(\mathcal R_L(X)\).
+\end{definition}
+
+We have chosen to associate to the right in both applications of \(M\).
+In particular we never append an empty merge to a singleton. Doing so
+would add a page to the stored result. For the diagonal sum of \S\ref{sec:prime}
+the preprint's binary operation on presentations, written here as
+parentheses, gives
+\[
+                  (A,((B,D),((C,(E,F)),G))).
+\]
+
+\begin{theorem}[Realization]\label{thm:real}
+Writing \(T(A)\) for the tags of \(A\), we have a canonical bijection
+\[
+                 T(\mathcal R_L(X))\cong\coprod_{i\in X}T(A_i)
+\]
+preserving the component at each tag. Forgetting the tags evaluates
+the same tree with \(\Merge\) at its internal nodes. The assignment
+\(X\mapsto\mathcal R_L(X)\) is a functor on finite subsets ordered by
+inclusion. Any two layouts for the same family give naturally isomorphic
+functors to \(\Conf\).
+\end{theorem}
+\begin{proof}
+Each occurrence appears once by the regrouping lemma. Follow a tag
+down the tree, taking the left or right branch according to the summand
+it inhabits. We arrive at its original occurrence and component.
+Retracing this path gives the inverse. The claim about forgetting tags
+follows by induction on the tree.
+
+For \(X\subseteq Y\), find the very same pair in the tree for \(Y\)
+and take the identity transversal of that component. Following a pair
+twice is the same as following it once. We can even change the layout
+in between. Taking \(X=Y\) and changing the layout in both directions
+gives the claimed natural isomorphism.
+\end{proof}
+
+For instance, give the two arguments of \S\ref{sec:braces} ranks \(0,1\)
+and then interchange the ranks. The component tagged \(x\) is carried
+to the component tagged \(x\), which is now on the other side of
+the merge. In general, for any presheaf \(D\) on \(\Conf\) we obtain
+\[
+             D(\mathcal R_L(X))\cong D(\mathcal R_{L'}(X))
+\]
+naturally under restriction of \(X\). Here we have transported data
+along an isomorphism. In \S\ref{sec:braces} the two presentations were
+identified by a quotient. A test on the stored order can distinguish
+them before passing to that quotient.
+\lean{Realization}{\code{tags}, \code{Shape.forget\_realize}.
+See \code{MergeDiagram} for \code{transport\_comp}, \code{diagram} and \code{changeLayout}.}
+
+\newpage
+\section{The horizontal sum}\label{sec:horizontal}
+
+\begin{theorem}[Binary realization]
+Take the folio sum \(r(n)=n,\ c_d=d\), occupy \(0,1\), and label the
+two positions by the two projections from \(\Conf\times\Conf\).
+Its realization as a bifunctor is \(\mathsf{AtlHorSum}\). In particular,
+writing \(U\) for object-level tag forgetting, we have
+\[
+        U(\mathcal R(A,B))=\Merge(U(A),U(B)).
+\]
+\end{theorem}
+\begin{proof}
+The occupied blocks are \([0]\) and \([1]\). Each inner application of
+\(M\) leaves its input untouched. The outer application produces one
+binary merge, retaining both input presentations. Its tags are
+\(T(A)+T(B)\). On a pair of arrows \((f,g)\) it applies \(f\) on
+the left tags and \(g\) on the right tags. These are exactly the object
+and arrow actions of the preprint's bifunctor.
+\end{proof}
+
+In particular, page \(n+1\) of the resulting atlas is the tagged sum
+of the \(n\)th pages of its inputs on their eventually constant spines.
+This is the preprint's merge, even if the two inputs have different
+numbers of stored pages.
+
+\subsection*{Passing to presheaves}
+Put \(H=\mathcal R:\Conf\times\Conf\to\Conf\). For stable confederal
+data \(F,G\) the horizontal sum is characterized by the diagram
+\[
+\begin{tikzcd}[column sep=huge,row sep=large]
+ \Conf^{\op}\times\Conf^{\op}
+   \arrow[r,"F\boxtimes G"] \arrow[d,"H^{\op}"']
+   \arrow[dr,phantom,pos=.34,"\scriptstyle\Downarrow\eta" description] & \Set\\
+ \Conf^{\op} \arrow[ur,"F\HorSum G"'] & {}
+\end{tikzcd}
+\]
+or, equivalently, by the coend
+\[
+ (F\HorSum G)(X)\cong
+ \int^{A,B}\Hom_{\Conf}(X,H(A,B))\times F(A)\times G(B).
+\]
+Here \(\Set\) is taken in a sufficiently large universe. The cell
+exhibits a pointwise left Kan extension. Indeed, substituting the binary
+realization in the Day convolution of the preprint gives exactly this
+extension. On representables the two applications of the co-Yoneda
+lemma give \(yA\HorSum yB\cong yH(A,B)\).
+
+This specifies the sense in which we have recovered horizontal sum.
+The cuts tell us where to use the binary operation. The operation itself
+uses the preprint's tagged merge. To see what is lost, take instead
+\(c_d=2d\) on the very same two positions. There is now one block
+\([0,1]\). The inner application of \(M\) does the merging and the
+outer one does nothing. We obtain literally the same tree. To observe
+the cut one must retain the cut.
+\lean{Realization}{\code{binary\_eq\_atlasHorizontal}, \code{binary\_eq\_horizontal},
+\code{horizontal\_isDay}. See \code{Examples} for \code{lost\_cut}.}
+
+\newpage
+\section{The two roles of a presentation}
+
+There is a curious difference between the last two uses of a folio sum.
+For the purpose of recovering a call, every prime indexing strategy on
+the product-ordered grid gives the same finite observations. For the
+purpose of constructing an atlas we must also say how to associate the
+merges. Even natural isomorphism in \(\Conf\) need not identify the
+stored presentations. Forgetting the tags was only defined on objects.
+
+Consider a family of natural numbers \(a_{m,n}\) on this grid. Allow
+arbitrary values on the two axes and require
+\[
+             a_{m+1,n+1}=a_{m,n+1}+a_{m+1,n}.
+\]
+\begin{center}
+\begin{tikzpicture}[x=1.28cm,y=-.80cm,>=stealth]
+ \foreach \i/\j/\v in {0/0/1,1/0/2,2/0/3,3/0/4,0/1/5,0/2/6,0/3/7}
+   \node[draw,rounded corners=2pt,fill=orange!13,minimum width=7mm,
+       minimum height=5mm,inner sep=1pt] (n\i\j) at (\i,\j) {\(\v\)};
+ \foreach \i/\j/\v in {1/1/7,2/1/10,1/2/13}
+   \node[draw,rounded corners=2pt,fill=blue!5,minimum width=7mm,
+       minimum height=5mm,inner sep=1pt] (n\i\j) at (\i,\j) {\(\v\)};
+ \foreach \a/\b in {01/11,10/11,11/21,20/21,11/12,02/12}
+   \draw[->,semithick] (n\a) -- (n\b);
+ \node[anchor=west] at (4,.4) {\(\mathstrut[1]\)};
+ \node[anchor=west] at (4,1.15) {\(\mathstrut[2,5]\)};
+ \node[anchor=west] at (4,1.9) {\(\mathstrut[3,7,6]\)};
+ \node[anchor=west] at (4,2.65) {\(\mathstrut[4,10,13,7]\)};
+\end{tikzpicture}
+\end{center}
+The two parents of an interior position occur on the preceding
+diagonal. This explains how we can compute the displayed values.
+But if we are asking what we have to be given, we have a shorter
+answer. Every interior fiber is a singleton. The axes alone cover the
+grid by Theorem~\ref{thm:dep}. The two axis assignments need agree
+only at the origin.
+
+What is the corresponding merge of all these entries? There is an
+obstruction to answering this question with a single confederation.
+The empty presentation has no leaves, an atom has one and a merge has
+the sum of the numbers of leaves of its two inputs. Thus every stored
+presentation has finitely many leaves. In particular there is no such
+presentation with one leaf per point of the grid.
+
+There is nevertheless a merge at each finite stage and a canonical
+morphism from each such merge to the next, by Theorem~\ref{thm:real}.
+We obtain a diagram of finite confederations. In the opposite direction
+the compatible calls have a limit by \S\ref{sec:prime}. Identifying a colimit of the
+merge diagram in a larger category, if desired, is a separate problem.
+The sheaf condition already answers the question we started with.
+
+\lean{Examples}{\code{axes\_cover}, \code{ragged\_merge}, \code{diagonal\_example}.
+See \code{Realization} for \code{no\_infinite\_presentation}.}
+
+\newpage
+\section{Relation to the earlier constructions}
+
+The \href{https://github.com/qualiascript/datra/blob/master/old/datra_maps.md}{earlier manuscript}
+asks in I.1.5 for an increasing enumeration of a given image. It is
+worth separating existence from uniqueness. An image of order type
+\(\omega+1\), for instance, cannot be enumerated increasingly by
+\(\N\). Once the order types agree, the following gives uniqueness.
+
+\begin{lemma}[Ordering Lemma]
+Two strictly increasing maps from a well-order to a linear order with
+the same image are equal.
+\end{lemma}
+\begin{proof}
+At the first disagreement let \(f(i)<g(i)\), say. Then \(f(i)=g(j)\)
+for some \(j<i\). But then \(f(j)=g(j)=f(i)\).
+\end{proof}
+
+This observation and Lemma~\ref{lem:representatives} explain how little
+of I.1 and I.4 is needed to put a folio sum in order. With \(C>0\)
+rows, for example, the vertical sum of II.5.7 is given by
+\[
+ r(n,k)=kC+n,\qquad c_d=dC,\qquad 0\leq n<C .
+\]
+Indeed \(dC\leq kC+n<(d+1)C\) precisely when \(k=d\). Each column
+therefore makes up one block, in row order. For infinitely many rows
+the proposal in II.5.8 to use integers of a prescribed prime support
+needs a qualification. Only \(1\) has empty prime support. The diagonal
+sum avoids this issue. The example in II.5.9 puts \(B\) and \(D\)
+together, so the index of their diagonal is \(n+k\), correcting the
+printed \(n-k\).
+
+\subsection*{What can be recovered?}
+In I.2--3 the proposed decomposition concerned sheaves on dominions.
+In \S6 we use the disjoint images of the final regions to decompose
+the covered part of one atlas. A family of orders allowed by a chart
+in I.5 and the covered part selected by the Charter answer different
+questions. One cannot deduce the representability assertion of I.6.3
+in the present presheaf category either. The initial presheaf is
+everywhere empty, whereas \(yX(X)\) contains the identity of \(X\).
+
+The idempotence sought in I.6 has a precise explanation in \S\ref{sec:charter}, in
+the full faithfulness of the direct image. To recover brackets from
+a coalition as in I.8 would require further data. Even the stored
+merge in \S\ref{sec:horizontal} could not tell us where we had put the cut.
+
+There is a similar issue with matching in II. Suppose we put a cut
+wherever two orders have read the same set of positions. The orders
+\(ABC\) and \(BCA\) admit no interior cut. Delete \(A\) and both read
+\(BC\), which admits a cut after \(B\). Thus even this simple way of
+choosing a grouping need not commute with omission. Theorem~\ref{thm:dep}
+applies once we know which argument is which. Can we arrange for
+matching itself to respect base change?
+
+\lean{Basic}{\code{orderedEnumeration\_unique}. The vertical sum and
+the matching example are calculations in the text.}
+
+\end{document}

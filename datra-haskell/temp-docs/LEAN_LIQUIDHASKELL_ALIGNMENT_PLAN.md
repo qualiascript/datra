@@ -1010,7 +1010,7 @@ An unresolved choice about the written model limits the corresponding final clai
 
 Keep the current audit and closure order intact. Once the core alignment above
 is complete, extend the declaration inventory to the
-[base change companion](../../datra-docs/base-change-outline.md) and its
+[base change companion](../../topology.pdf) and its
 [Lean entry point](../../datra-lean/DatraTopology.lean). The semantic theorems
 below establish targets for runtime correspondence. This phase adds no
 completed Haskell rows to the current audit.
@@ -1032,8 +1032,12 @@ completed Haskell rows to the current audit.
    rank, block and within-block order. Prove that bounded reads preserve
    those occurrences and that cumulative reads include their prerequisites.
    Check that changing the layout preserves the finite-view sieve under the
-   local finiteness hypothesis. Keep any conversion to a confederation or an
-   atlas merge subject to its own presentation and coherence proofs.
+   local finiteness hypothesis. Compare the runtime grouping and tag order to
+   [finite merge realization](../../datra-lean/DatraTopology/Realization.lean)
+   and check the maps between stages against the
+   [merge diagram](../../datra-lean/DatraTopology/MergeDiagram.lean).
+   Distinguish equality of stored presentations from isomorphism of their
+   tagged components. Two different cut sequences can give the same tree.
 3. **Dependent arguments.** Connect [matching and completion](../src/DatraTypes/Evaluation/Overload.hs)
    to a prerequisite-closed context after matching. Interpret each
    [singleton certificate](../../datra-lean/Executable/Atlas/TotalMap.lean) over the
@@ -1043,6 +1047,13 @@ completed Haskell rows to the current audit.
    [dependent descent](../../datra-lean/DatraTopology/Dependent.lean) only for
    the rules and restrictions it implements. A chosen default supplies no
    uniqueness proof.
+4. **Argumentative maps.** Fix the chosen alternatives and record the matched
+   slot identities before comparing [ordered presentations](../src/DatraTypes/Evaluation/Arguments.hs)
+   with [forgetting order](../../datra-lean/DatraTopology/Argumentative.lean).
+   Use the [function tests](../test/Datra/Interpreter/FunctionTests.hs) to
+   distinguish named reordering, positional tie breaking and ambiguous matches.
+   Check that restricting a matched result commutes with forgetting order.
+   Running the matcher again on a smaller input needs a separate argument.
 
 Apply the same declaration, LiquidHaskell, public-client and fixture checks as
 the core plan when a production boundary exists. Record the relevant companion

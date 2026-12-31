@@ -1,8 +1,11 @@
 import DatraTopology.Basic
 import DatraTopology.Omission
 import DatraTopology.Arguments
+import DatraTopology.Argumentative
 import DatraTopology.Dependent
 import DatraTopology.FolioSum
+import DatraTopology.Realization
+import DatraTopology.MergeDiagram
 import DatraTopology.Examples
 
 /-!

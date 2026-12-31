@@ -1,7 +1,8 @@
 # Datra
 
 Datra is a language for data transformations. The [preprint](preprint.pdf),
-[primer](primer.pdf), and [Lean formalization](datra.lean) live in this
+[primer](primer.pdf), [topology companion](topology.pdf), and
+[Lean formalization](datra.lean) live in this
 [repository](https://github.com/qualiascript/datra/). Details on the WIP
 Haskell implementation can be found [here](/datra-haskell).
 
@@ -59,6 +60,11 @@ relevant to the mathematical exposition. `PREPRINT_SOURCES` in
 `datra-docs/Makefile` explicitly selects `datra-lean/Semantics.lean`; the appendix
 does not expand local imports or include the complete executable alignment layer.
 The preprint rebuilds when its selected sources or extraction tools change.
+
+Run `make topology` to build the [companion paper](topology.pdf) from
+[its LaTeX source](datra-docs/topology.tex). Run `lake build DatraTopology`
+to check the [proofs](datra-lean/DatraTopology.lean) of assignment descent,
+finite folio realization and the binary horizontal sum.
 
 ## Implementation footprint
 
