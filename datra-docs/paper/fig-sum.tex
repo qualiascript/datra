@@ -1,0 +1,50 @@
+\begin{tikzpicture}[node distance=10mm and 10mm]
+  % Each operand is a morphism between one-node atlases.
+  \node[selected node] (bsource) {\(\{2\}\)};
+  \node[atlas node,right=of bsource,minimum width=31mm] (btarget)
+    {\(B=\{2,3,5\}\)};
+  \draw[morphism arrow] (bsource)--node[above,font=\scriptsize]
+    {\(2\mapsto2\)} (btarget);
+  \node[atlas label,above=5mm of $(bsource)!0.5!(btarget)$]
+    {\(B := 2\)};
+
+  \node[font=\Large,right=11mm of btarget] (plus) {\(\HorSum\)};
+
+  \node[selected node,right=11mm of plus] (csource) {\(\{8\}\)};
+  \node[atlas node,right=of csource,minimum width=31mm] (ctarget)
+    {\(C=\{6,8,9\}\)};
+  \draw[morphism arrow] (csource)--node[above,font=\scriptsize]
+    {\(8\mapsto8\)} (ctarget);
+  \node[atlas label,above=5mm of $(csource)!0.5!(ctarget)$]
+    {\(C := 8\)};
+
+  \node[font=\Large,below=11mm of $(plus)!0.5!(csource)$] (equals) {\(=\)};
+
+  % The sum has one coproduct extent and tagged copies of both positive pages.
+  \node[selected node,below=24mm of equals,xshift=-38mm] (rsourceall)
+    {\(\{2\}\sqcup\{8\}\)};
+  \node[selected node,above left=10mm and 1mm of rsourceall] (rsourceb)
+    {\(\{2\}\)};
+  \node[selected node,above right=10mm and 1mm of rsourceall] (rsourcec)
+    {\(\{8\}\)};
+  \draw[atlas arrow] (rsourceb)--(rsourceall);
+  \draw[atlas arrow] (rsourcec)--(rsourceall);
+
+  \node[atlas node,below=24mm of equals,xshift=38mm,minimum width=28mm]
+    (rtargetall) {\(B\sqcup C\)};
+  \node[atlas node,above left=10mm and 1mm of rtargetall] (rtargetb) {\(B\)};
+  \node[atlas node,above right=10mm and 1mm of rtargetall] (rtargetc) {\(C\)};
+  \draw[atlas arrow] (rtargetb)--(rtargetall);
+  \draw[atlas arrow] (rtargetc)--(rtargetall);
+
+  % One arrow summarizes the nodewise morphism.
+  \node[fit=(rsourceb)(rsourcec)(rsourceall),inner sep=1mm] (rsource) {};
+  \node[fit=(rtargetb)(rtargetc)(rtargetall),inner sep=1mm] (rtarget) {};
+  \draw[morphism arrow] (rsource.east)--node[above,font=\scriptsize]
+    {\(2\mapsto2,\;8\mapsto8\)} (rtarget.west);
+
+  \node[page label,left=6mm of rsourceb] {page 1};
+  \node[page label,left=6mm of rsourceall] {page 0};
+  \node[atlas label,below=5mm of $(rsourceall)!0.5!(rtargetall)$]
+    {\((B := 2) \HorSum (C := 8)\)};
+\end{tikzpicture}

@@ -41,3 +41,7 @@ preprint-full:
 
 topology:
 	$(MAKE) -C datra-docs topology
+
+.PHONY: paper
+paper:
+	$(MAKE) -C datra-docs paper

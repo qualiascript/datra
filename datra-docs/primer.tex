@@ -176,8 +176,10 @@ morphisms.
   \node[atlas label,above=4mm of tB] {\(\code{[A;[B;C]]}\)};
 
   % The nodewise atlas morphism, summarized between the two trees.
-  \draw[morphism arrow] (sC.east) -- node[above,align=center,font=\scriptsize]
-    {\(F\)\\[-1pt]\(7\mapsto7,\;2\mapsto2,\;6\mapsto6\)} (tA.west);
+  \draw[morphism arrow] ([xshift=4mm]s26.east)
+    -- node[above,font=\small] {\(F\)}
+       node[below,font=\scriptsize] {\(7\mapsto7,\;2\mapsto2,\;6\mapsto 6\)}
+       ([xshift=-4mm]ta.west);
 \end{tikzpicture}
 \caption{The atlas morphism denoted by
   \(\code{[A := 7; [B := 2; C := 6]]}\). Orange nodes carry the selected

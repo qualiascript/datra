@@ -2,6 +2,7 @@ import DatraTopology.Basic
 import DatraTopology.Cuts
 import DatraTopology.Omission
 import DatraTopology.Arguments
+import DatraTopology.Probes
 import DatraTopology.Argumentative
 import DatraTopology.Matching
 import DatraTopology.WrittenOrder

@@ -1,0 +1,99 @@
+\documentclass[12pt]{article}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{mathtools,amssymb,amsthm}
+\usepackage{tikz-cd}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Calls},
+  pdfauthor={@qualiascript and ChatGPT}}
+\title{DaTra: Structured Maps, Atlas Presheaves\\and the Topology of Dependent Calls}
+\author{\texttt{@qualiascript} \and ChatGPT}
+\date{}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{example}[definition]{Example}
+\theoremstyle{plain}
+\newtheorem{lemma}[definition]{Lemma}
+\newtheorem{theorem}[definition]{Theorem}
+\newtheorem{corollary}[definition]{Corollary}
+\newcommand{\Set}{\mathsf{Set}}
+\newcommand{\DomIns}{\mathsf{DomIns}}
+\newcommand{\Atl}{\mathsf{Atl}}
+\newcommand{\Conf}{\mathsf{AtlConf}}
+\newcommand{\Trav}{\mathsf{StaAtlTrav}}
+\newcommand{\coal}[1]{\mathopen{[}#1\mathclose{]}}
+\newcommand{\Chr}{\mathsf{Chr}}
+\newcommand{\Merge}{\mathsf{AtlMerge}}
+\newcommand{\HorSum}{\boxplus}
+\newcommand{\Hom}{\operatorname{Hom}}
+\newcommand{\op}{\mathrm{op}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\one}{\mathbf{1}}
+\newcommand{\N}{\mathbb N}
+\newcommand{\C}{\mathcal C}
+\newcommand{\Pow}{\mathcal P}
+\newcommand{\down}[1]{{\downarrow}#1}
+\setlength{\emergencystretch}{1.3em}
+\raggedbottom
+
+\usetikzlibrary{arrows.meta,calc,fit,positioning}
+\tikzset{
+  atlas node/.style={draw,rounded corners=2pt,minimum height=7mm,
+    minimum width=16mm,inner sep=3pt,fill=blue!4},
+  selected node/.style={atlas node,fill=orange!12},
+  atlas arrow/.style={-{Stealth[length=2mm]},semithick},
+  morphism arrow/.style={-{Stealth[length=2mm]},thick,orange!75!black},
+  page label/.style={font=\small\sffamily,text=black!65},
+  atlas label/.style={font=\small\itshape,text=black!70},
+}
+
+
+\newcommand{\chapterline}[3]{\noindent\hyperref[#1]{\textbf{#2}}\hfill
+  \pageref{#1}\par\noindent #3\par\medskip}
+\newcommand{\El}{\operatorname{El}}
+\newcommand{\Inc}{\mathsf{DomInc}}
+\newcommand{\pt}{\mathord{*}}
+\newcommand{\routes}{\mathsf{Fix}}
+\begin{document}
+\maketitle
+\begin{abstract}
+Three districts register three candidates apiece. There are \(9\)
+choices for a national seat, \(27\) for a delegation with one seat per
+district, and \(729\) for three labelled seats if each can go to any
+candidate and repetitions are allowed. Which of
+these questions does a map answer? We describe structured maps by
+atlases and combine their presheaves by Day convolution. Fixing the
+destinations of point probes into a confederation recovers the presheaf
+of argument assignments. We determine the finest Grothendieck topology
+for which these assignments form a sheaf, including the case where
+the type of an argument depends on earlier values. Diagonal folio sums
+give finite views of a call on a countable grid. We give a two-slot
+test for stability of positional matching under written priority.
+For matched calls we characterize when sheafification forgets the
+order of supply and show how a dependency can make the relative
+order of two prerequisites observable.
+\end{abstract}
+
+\subsection*{Contents}
+\chapterline{sec:seats}{I\quad A map of the country}
+{Pages, insertions, selection and the meaning of \code{()} and \code{[]}.}
+\chapterline{sec:reports}{II\quad Reports and their transformations}
+{Atlas presheaves, the horizontal sum and the joint survey.}
+\chapterline{sec:probe}{III\quad Which seat are we filling?}
+{Point probes, fixed destinations and the descent of dependent arguments.}
+\chapterline{sec:folios}{IV\quad Reading a call in stages}
+{Folio sums, diagonal enumeration and the realization of a finite merge.}
+\chapterline{sec:braces}{V\quad The order of a call}
+{Argumentative maps \code{\{\}}, written priority and the limits of rematching.}
+
+\noindent We use \code{()} for an atlas map, \code{[]} for coalization
+and \code{\{\}} for an argumentative map. Presheaves take values in a
+universe large enough for their base.
+\newpage
+\input{paper/maps}
+\input{paper/reports}
+\input{paper/probes}
+\input{paper/descent}
+\input{paper/folios}
+\input{paper/matching}
+\end{document}

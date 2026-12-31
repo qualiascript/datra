@@ -45,3 +45,10 @@ topology: $(REPO_ROOT)/topology.pdf
 $(REPO_ROOT)/topology.pdf: topology.tex tools/tectonic.py
 	$(TECTONIC) --keep-logs --synctex topology.tex
 	cp topology.pdf $@
+
+.PHONY: paper
+paper: $(REPO_ROOT)/datra.pdf
+
+$(REPO_ROOT)/datra.pdf: datra.tex $(wildcard paper/*.tex) tools/tectonic.py
+	$(TECTONIC) --keep-logs --synctex datra.tex
+	cp datra.pdf $@

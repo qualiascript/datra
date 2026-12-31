@@ -1,0 +1,231 @@
+\section{Which way does a report travel?}\label{sec:reports}
+
+Suppose that we have the polling station of every candidate. A
+delegation comes with an arrow \(u:S\to X\) into the census. We can
+now give the polling station of every delegate. The report has gone
+in the direction opposite to the arrow.
+
+For instance let \(L\) be a set of stations. On stable transversals
+take \(F(X)=\Set(\coal X,L)\). The report of a delegate \(s\) is
+\(F(u)(p)(s)=p(\coal u(s))\). If \(h:L\to L'\) gives the street
+address of each station, we can look up the addresses of the whole
+country first, or look up just those of the delegation.
+\[
+\begin{tikzcd}[column sep=huge,row sep=large]
+ \Set(\coal X,L) \arrow[r,"h\circ{-}"] \arrow[d,"F(u)"'] &
+ \Set(\coal X,L') \arrow[d]\\
+ \Set(\coal S,L) \arrow[r,"h\circ{-}"'] & \Set(\coal S,L')
+\end{tikzcd}
+\]
+The use of stable transversals here is deliberate. It is on these
+arrows that we defined \(\coal{-}\).
+
+\begin{definition}
+Write \(\widehat{\C}=\Set^{\C^{\op}}\). A \textbf{DaTra Set} is
+an object of \(\mathsf{DaTra}=\widehat{\Atl}\). A data transformation
+is a natural transformation. Taking only transversal or only stable
+transversal arrows in the base gives \(\mathsf{DaTrav}\) and
+\(\mathsf{StaDaTrav}=\widehat{\Trav}\), respectively.
+\end{definition}
+
+For any of these bases we have the report \(yX(S)=\Hom(S,X)\).
+A report on \(X\) with values in \(F\) determines a transformation
+\(yX\to F\) by restriction along every arrow into \(X\). Evaluate at
+the identity of \(X\) to undo this construction. This is the Yoneda
+lemma. In particular, asking how all sources can select from \(X\)
+recovers \(X\) up to isomorphism.
+
+In \(\mathsf{DaTra}\) a \textbf{navigation} is a monomorphism
+\(yX\hookrightarrow F\). The same report on \(X\) now has to
+distinguish any two arrows into \(X\) with common source. A navigation
+is an \textbf{expedition} if \(X\) is an Atlas Map. We call \(F\)
+a \textbf{Data Transformation Map} if every navigation is an
+expedition. This gives a way of asking about coverage even when we
+have not been given one atlas representing \(F\).
+\newpage
+\section{What can a national office observe?}\label{sec:geometric}
+
+The polling report above was particularly simple. The office could
+obtain it by applying a rule to \(\coal X\) alone. What happens if we
+allow \emph{every} possible rule of this form? In particular, could
+two reports become indistinguishable to every such office?
+
+Put \(i=\Inc\) and \(r=\coal{-}\). We have seen that \(i\dashv r\)
+and \(ri\cong\mathrm{id}\). Precomposition gives
+\[
+ i^*:\widehat{\Trav}\ \rightleftarrows\ \widehat{\DomIns}:r^*,
+ \qquad i^*\dashv r^* .
+\]
+Indeed, a transformation \(b:i^*F\to Q\) gives at \(X\) the composite
+\[
+ F(X)\xrightarrow{F(\varepsilon_X)} F(i\coal X)
+                          \xrightarrow{b_{\coal X}} Q(\coal X),
+\]
+where \(\varepsilon_X:i\coal X\to X\) inserts the covered register
+at the root. Conversely restrict a transformation \(F\to r^*Q\)
+to the one-page atlases. Naturality at \(\varepsilon_X\) shows
+that these operations are inverse.
+
+Thus we have a \textbf{geometric inclusion} of the topos of
+presheaves on domanial insertions into the topos of stable data
+transversals. Indeed the inverse image \(i^*\) preserves finite
+limits pointwise and the counit \(i^*r^*\to\mathrm{id}\) is invertible.
+
+\begin{lemma}[Observation]
+For \(x,y\in F(X)\) the following conditions are equivalent.
+\begin{enumerate}
+\item Every transformation \(a:F\to r^*Q\) gives \(a_X(x)=a_X(y)\).
+\item \(F(\varepsilon_X)x=F(\varepsilon_X)y\).
+\end{enumerate}
+\end{lemma}
+\begin{proof}
+For the first implication use the unit \(F\to r^*i^*F\) itself.
+For the second apply \(b_{\coal X}\) to both sides.
+\end{proof}
+
+For example, take as reports functions from cells to colours, with
+restriction along the cell map. Two colourings that agree at the root
+pass this test even if they disagree at East. If instead we write
+the colour of East into each candidate's record, a national office
+can read that field. Which distinctions survive depends on the
+report as well as the atlas.
+\newpage
+\section{Two entries numbered seven}\label{sec:mergefirst}
+
+If two countries have both registered a candidate numbered \(7\), how
+many candidates numbered \(7\) are there in their joint register?
+We can retain both by recording the country of issue. The operation
+we need on extents is the disjoint sum.
+
+\begin{definition}
+The \textbf{atlas merge} \(\Merge(X,Y)\) has a new root with extent
+\(E_X\sqcup E_Y\). On page \(n+1\) place page \(n\) of \(X\) before
+page \(n\) of \(Y\), using their full spines and tagging the two
+sides. Store \(1+\max(\ell_X,\ell_Y)\) pages. Use the original
+insertions on each side and the coproduct injections at the new root.
+\end{definition}
+
+Here is what the construction does to the two selections made in
+East. We have drawn the component maps together on their merged pages.
+\begin{center}\input{paper/fig-sum}\end{center}
+
+\begin{lemma}
+\(\coal{\Merge(X,Y)}\cong\coal X\sqcup\coal Y\).
+\end{lemma}
+\begin{proof}
+Follow a regional entry to the root. Its tag tells us which side it
+came from and its origin there is covered. Conversely any witness of
+coverage on either side is still a witness on the repeated last page.
+\end{proof}
+
+We can therefore count the nine candidates from the three registers
+in either grouping. In the stored atlas, however, the question
+“Which cell on page \(1\) contains Brine?” has different answers in
+\code{((A; B); C)} and \code{(A; (B; C))}. Let us retain the recipe
+for building the atlas so that we can follow Brine between the two.
+\newpage
+\section{Confederations}\label{sec:conf}
+
+A \textbf{confederation} \(\mathcal A\) has a family of atlases
+\(A_i\) indexed by tags \(i\in T(\mathcal A)\) and a presentation by
+the empty tree, atoms and binary merges, identifying the leaves with
+the tags and the corresponding atlases. Evaluating the tree gives an
+atlas \(U(\mathcal A)\). The empty tree evaluates to
+\(\Inc\varnothing\). It has no tags. An atom labelled by
+\(\Inc\varnothing\) has one.
+
+An arrow \(\mathcal A\to\mathcal B\) consists of
+\[
+     r:T(\mathcal A)\to T(\mathcal B),\qquad
+     u_i:A_i\longrightarrow B_{r(i)}\quad\text{in }\Trav.
+\]
+Compose the tag functions and follow each component to its destination.
+This gives the category \(\Conf\). Two source tags may perfectly well
+have the same destination. Thus we have only specified \(U\) on
+objects. In particular the two copies of \(7\) could both be sent
+to one copy, a prescription which would fail to insert their merged
+extent.
+
+\subsection*{The horizontal sum}
+Write \(H(\mathcal A,\mathcal B)=\mathcal A\HorSum\mathcal B\)
+for the merge of the two presentations with the disjoint sum of
+their tags. On arrows use the given maps on each summand. This
+gives a bifunctor. Swapping summands, reassociating nested tags,
+and deleting an empty summand give the braider, associator and
+unitors. Each uses identity transversals on the component atlases.
+To check coherence follow any tag around either side of a coherence
+diagram. It ends in the same summand with the same component map.
+Thus the horizontal sum is symmetric monoidal.
+
+\subsection*{Federations}
+What if the components themselves have to be distinguishable?
+For a \textbf{federation}, each pair must differ on some page of
+their spines, either in order type or at corresponding cells admitting
+no simultaneous pair of insertions from the one-element dominion.
+The latter condition says that at least one of the two registers is
+empty. Even the disjoint registers \(\{7\}\) and \(\{8\}\) both
+admit a point. The one-page countries bearing those numbers alone
+would fail the test.
+
+A confederation represents a presheaf on \(\Conf\). Restrict this
+presheaf to atoms and left Kan extend along the inclusion of stable
+arrows into all atlas arrows on the opposite categories. A federation
+is an \textbf{Atlas Map Federation} when this DaTra Set is a Data
+Transformation Map. This construction acts on reports and so avoids
+having to define \(U\) on arrows.
+\newpage
+\section{The joint survey}\label{sec:day}
+
+The election office knows where everybody votes. The transport office
+knows which bus Copper's candidates take. We would like Brine's
+polling stations together with Copper's buses. Who should look up
+Brine in the national report?
+
+Write \(j:B\to N\) for the inclusion of the Brine register in the
+national register, using one-page atlases as atoms. Write \(p\) for
+the national report and \(q\) for the bus report on Copper. We can
+describe the whole survey in either of the following ways.
+\[
+\begin{array}{c|cc}
+\text{Survey arrow}&\text{Election office}&\text{Transport office}\\\hline
+B\HorSum C\xrightarrow{j\HorSum 1}N\HorSum C&p&q\\[3pt]
+B\HorSum C\xrightarrow{1}B\HorSum C& j^*p&q
+\end{array}
+\]
+In the first row the survey does the lookup. In the second row the
+election office does it. The value “School / Harbor bus” could also
+happen to be correct for a different district. What relates these
+two rows is the particular arrow \(j\).
+
+\begin{definition}
+\textbf{Stable confederal data} are presheaves on \(\Conf\). Their
+horizontal sum is the Day convolution
+\[
+ (F\HorSum G)(X)=
+ \int^{A,B}\Hom_{\Conf}(X,H(A,B))\times F(A)\times G(B).
+\]
+\end{definition}
+
+To read the coend, take triples \((u,p,q)\) as in the table and
+impose the equivalence relation generated by
+\[
+ ((j\HorSum 1)u,p,q)\sim(u,F(j)p,q)
+\]
+and the analogous move on the right. Precompose \(u\) to restrict a
+survey. Equivalently this is the pointwise left Kan extension of
+\(F\boxtimes G\) along \(H^{\op}\).
+
+\begin{lemma}
+\(yA\HorSum yB\cong y(A\HorSum B)\).
+\end{lemma}
+\begin{proof}
+Send \((u,f,g)\) to \((f\HorSum g)u\). Conversely use the two
+identities as the reports. Moving both lookups across the table
+shows that the composites are identities.
+\end{proof}
+
+With unit the representable of the empty confederation this gives
+the symmetric monoidal category \(\mathsf{StaConfDaMon}\).
+The survey arrow has so far told us where to look up each report.
+Let us now consider \emph{all} the ways of doing the lookup.
+\newpage
