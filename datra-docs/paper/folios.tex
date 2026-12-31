@@ -1,11 +1,11 @@
 \section{Folio sums}\label{sec:folios}
 
-Suppose each district submits a sequence of reports, and that there
-are now countably many districts. We should like to read every report
-after finitely many steps. Concatenation in the usual order would
-have us finish reading the first sequence before looking at the second
-one. Let us choose separately the order in which we read entries and
-where we put the brackets.
+A countable sum of countable sets is countable. The ordinal sum of
+countably many copies of \(\omega\), however, has order type
+\(\omega^2\). For instance, concatenating a sequence of reports from
+each of countably many districts puts the first report of the second
+district beyond every finite stage. To obtain finite stages we specify
+an enumeration of occurrences and a grouping of the enumeration.
 
 \begin{definition}[Folio sum]
 Given a set of occurrences \(I\), a \textbf{folio sum} is specified by an
@@ -69,7 +69,8 @@ For the \textbf{diagonal sum} put
  T_d=\frac{d(d+1)}2,\qquad c_d=T_d,\qquad r(n,k)=T_{n+k}+n .
 \]
 Since \(T_{n+k}\leq r(n,k)<T_{n+k+1}\), the \(d\)th block consists of
-the entries with \(n+k=d\), in increasing order of \(n\).
+the entries with \(n+k=d\), in increasing order of the row \(n\).
+Here \(k\) is the column, and letters stand for individual reports.
 \[
 \begin{tikzpicture}[x=0.92cm,y=-0.72cm,baseline=(current bounding box.center)]
  \foreach \a/\b/\v in {0/0/A,1/0/B,2/0/C,0/1/D,1/1/E,0/2/F,1/2/G}{
@@ -92,7 +93,8 @@ before it contribute no entries. The diagonal \(d\) of a rank \(t\) is the uniqu
 Let \(I\) carry a prerequisite order and let \(X\) be a lower set.
 The \(d\)th stage of a folio sum is
 \(X_d=\down{\{i\in X\mid r(i)<c_d\}}\), where the down arrow denotes
-lower closure. On the product-ordered grid the diagonal stages are
+the set of all predecessors, including the listed entries. On the
+grid ordered coordinatewise the diagonal stages are
 exactly the parts of \(X\) given by \(n+k<d\).
 \end{definition}
 
@@ -228,11 +230,11 @@ or, equivalently, by the coend
  (F\HorSum G)(X)\cong
  \int^{A,B}\Hom_{\Conf}(X,H(A,B))\times F(A)\times G(B).
 \]
-Here \(\Set\) is taken in a sufficiently large universe. The cell
-exhibits a pointwise left Kan extension. Indeed, substituting the binary
+The transformation \(\eta\) sends a pair of reports to the triple
+with identity survey arrow. It exhibits a pointwise left Kan extension. Indeed, substituting the binary
 realization in the survey of \S\ref{sec:day} gives exactly this
-extension. On representables the two applications of the co-Yoneda
-lemma give \(yA\HorSum yB\cong yH(A,B)\).
+extension. The same two lookup moves give
+\(yA\HorSum yB\cong yH(A,B)\) on representables.
 
 This specifies the sense in which we have recovered horizontal sum.
 The cuts tell us where to use the binary operation. The operation itself
@@ -243,7 +245,7 @@ outer one does nothing. We obtain literally the same tree. To observe
 the cut one must retain the cut.
 
 \newpage
-\section{The two roles of a presentation}
+\section{Finite observations and merge presentations}
 
 There is a curious difference between the last two uses of a folio sum.
 For the purpose of recovering a call, every prime indexing strategy on

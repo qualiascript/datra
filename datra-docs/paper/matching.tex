@@ -5,9 +5,9 @@ it gives \code{[7; 2; 8]}, from which we may select an entry.
 What if we want to keep all three bindings and vary the order in
 which we supply them? This is the question asked by \code{\{\}}.
 
-Take a function
-with domain \code{\{x : Int; y : Int\}} and value \(10x+y\).
-In which order should we supply its arguments?
+Consider the integer function \(10x+y\) on
+\code{\{x : Int; y : Int\}}. In a call, \code{y : 3} supplies \(3\)
+by name. Which argument should we supply first?
 \[
   \code{(y : 3, x : 2)}\quad\longmapsto\quad
   (x=2,\ y=3)\quad\longmapsto\quad 23 .
@@ -16,9 +16,11 @@ We would have obtained the same answer had we
 written \code{(x : 2, y : 3)}. So what exactly did we forget? Certainly
 we did not forget which of \(2,3\) was the value of \(x\).
 
-An argumentative map admits a union of ordered presentations. Fix a
-choice of alternatives, and suppose the members have been matched to
-their slots. Write \(I\) for the slots in declaration order. For a
+An \textbf{argumentative map} admits the ordered presentations of
+its members in any permutation. Fix the declarations and write \(I\)
+for their positions, or \textbf{slots}, in declaration order.
+\textbf{Matching} assigns each supplied occurrence to its slot.
+Suppose this is done and all slots have values. For a
 view \(X\subseteq I\) put
 \[
  P_R(X)=F_R(X)\times\operatorname{Ord}(X),
@@ -50,13 +52,12 @@ cover, so they agree everywhere. Finally \(F_R\) is a sheaf by
 Theorem~\ref{thm:fixed}.
 \end{proof}
 
-Thus we have a universal property for passing from an ordered,
-matched call to its arguments. It matters that we have done the
-matching. In \code{\{x? : Int; y? : Int\}} applied to \code{(2; 3)},
-written order breaks the tie. Interchanging the inputs can change
-the assignment itself. Even the question mark concerns the name.
-Compare \code{\{x? : 5\}}, where the empty call determines \(x\), with
-\code{\{x? : Nat := 5\}}, where a call could have supplied \(6\).
+The question mark in \code{x?} lets us omit the name. In
+\code{\{x? : Int; y? : Int\}} applied to \code{(2; 3)}, declaration
+order breaks the tie, so exchanging the inputs can change the
+assignment. Compare \code{\{x? : 5\}}, where the type has sole value
+\(5\), with \code{\{x? : Nat := 5\}}, where \(5\) is a default and
+the caller could have supplied another natural number.
 
 One can see the obstruction to gluing the orders themselves with
 three arguments. Give the pairs the orders \(x<y,\ y<z,\ z<x\),
@@ -66,7 +67,7 @@ write first? There is no such member. Forgetting the orders leaves
 a perfectly good call.
 
 \newpage
-\section{Which argument did we mean?}\label{sec:priority}
+\section{Written priority in matching}\label{sec:priority}
 
 Suppose we are given \(2\) and asked to apply a function with domain
 \[
@@ -76,16 +77,18 @@ Which of \(a,c\) have we been given? Either would have accepted \(2\).
 Datra takes \(a\). Thus there is a use for the order of the arguments
 even in a map which admits both orders.
 
-\subsection*{The preference for written order}
-Fix a finite family of slots in declaration order. Call a partial map from slots to
-supplied values or explicit skips a \emph{replacement}. A slot passed
-over has no entry in the map. First reserve the admitted names, removing the corresponding slots.
-Read the remaining inputs from left to right. On a mismatch pass
-over the slot and try the same input again. A skip consumes
-a slot. The last slot may accept several values packed together.
+\subsection*{Replacements and positional scans}
+Fix a finite family of slots. A \textbf{token} is a supplied value
+or a skip, an instruction to consume a slot without supplying a value.
+A \textbf{replacement} is a partial map from slots to tokens.
+Reserve the named inputs first. For a \textbf{positional scan}, read
+the remaining tokens and slots from left to right. On acceptance,
+consume both. On rejection, leave the slot unfilled and try the same
+token again. A final slot may accept several values packed together.
 
 Write \(W\) for the list of replacements obtained in written order.
-For each ordered presentation \(u\) of the input, called a row, write \(L_u\) for the list obtained by
+For each ordered presentation \(u\) of the input, called a row,
+write \(L_u\) for the list obtained by
 trying the allowed slot orders. For \code{\{\}} these include the
 permutations of its members. The input can itself present several
 rows. Write \(L\) for the concatenation of the \(L_u\). Remove
@@ -116,7 +119,7 @@ when accepted. It takes place \emph{after} preference has been decided.
 
 For example, given the arguments \(2,3\) in that order, both
 assignments are possible and the written one wins. Given instead a
-string followed by \(2\) for \code{\{a? : Int; b? : Str\}}, the written
+string (of type \code{Str}) followed by \(2\) for \code{\{a? : Int; b? : Str\}}, the written
 scan runs out of slots. The other order succeeds uniquely. Inserting
 a second integer slot before \(b\) and supplying a string followed by
 \(2,0\) gives two different reorderings and no written one. The call
@@ -172,8 +175,7 @@ and is accepted. Continue down the list.
 
 For a single deletion we need only test, at each surviving hole,
 the \emph{first} surviving token to its right. Quantifying over all
-deletions is what replaces “first” by “every”. A skip counts as a
-token accepted by every positional slot. For lower-set contexts the
+deletions is what replaces “first” by “every”. A skip is accepted by every positional slot. For lower-set contexts the
 two-slot witness might be inadmissible. The single-deletion test
 still applies to each allowed view.
 
@@ -208,32 +210,39 @@ A view of a view is a view. Conversely, any subpresheaf in the graph
 must also be in the graph on every view.
 \end{proof}
 
+\begin{lemma}[Detection on tests]\label{lem:detection}
+On a poset with the topology of tests of \S\ref{sec:tests}, a map
+\(q:D\to F\) to a sheaf exhibits \(F\) as the sheafification of \(D\)
+if and only if \(q_P\) is bijective at every test \(P\).
+\end{lemma}
+\begin{proof}
+For any set \(K\) put \(G(X)=K\) if \(P\le X\) and \(G(X)=\one\)
+otherwise, with identity or unique restrictions. This is a sheaf,
+since every cover of a view containing \(P\) sees \(P\) itself.
+Restriction gives \(\Hom(D,G)\cong\Set(D(P),K)\). Necessity follows
+from the universal property of \S\ref{sec:sheaf} and Yoneda.
+
+Conversely let \(a:D\to G\) with \(G\) any sheaf. Given \(x\in F(X)\),
+lift \(x|_P\) uniquely at each test \(P\le X\) and apply \(a\).
+These sections agree on every common subview, since they agree
+at every test in it and those tests cover it. They therefore glue
+uniquely. Uniqueness gives naturality and the unique factorization.
+\end{proof}
+
 \begin{theorem}[Matching and sheafification]\label{thm:matching}
 The projection \(q:B\to F_R\) exhibits \(F_R\) as the sheafification
-of \(B\) for \(J_R\) if and only if
-\[
-       q_{\{i\}}:B(\{i\})\longrightarrow R_i
-       \quad\text{is bijective whenever }R_i\not\cong\one .
-\]
+of \(B\) precisely when \(q_{\{i\}}:B(\{i\})\to R_i\) is bijective at
+every unforced singleton.
 \end{theorem}
 \begin{proof}
-A map of presheaves becomes invertible on sheafification precisely
-when it is locally injective and locally surjective. For this topology
-the two tests are particularly simple. At a non-forced singleton the
-only cover is maximal, so both must hold there in the ordinary sense.
-Conversely, if two sections have equal images, they agree on every
-such singleton by injectivity. Their sieve of agreement therefore
-covers. Likewise the sieve on which a given section has a preimage
-contains each such singleton by surjectivity, hence covers. Finally
-\(F_R\) is already a sheaf.
+These are exactly the tests for \(J_R\) by Theorem~\ref{thm:fixed}.
 \end{proof}
 
 \newpage
-\section{What do we want to remember?}
+\section{Presentations of a matched call}
 
-It is tempting at this point to take all the successful spellings of
-a call and expect sheafification to give the arguments. Let us try
-this on a single argument.
+Whether the projection to assignments is a sheafification depends
+on the choice of presentations. Consider the single declaration
 \[
                     \code{\{c? : Int := 6\}}
 \]
@@ -244,7 +253,7 @@ was supplied. The integer type has more than one inhabitant. By
 Theorem~\ref{thm:matching}, the map which forgets this distinction
 cannot be the sheafification.
 
-\subsection*{A way of obtaining the arguments}
+\subsection*{The image in ordered assignments}
 Suppose that on a successful call we retain the completed assignment
 and an order of its slots, as in \S\ref{sec:braces}. For example, for
 a call with one token per supplied slot, list those slots in input order
@@ -254,16 +263,16 @@ Take the image of the stable calls under this operation, as a
 subpresheaf of \(P_R\).
 
 \begin{corollary}
-For these presentations it suffices that every accepted value at a
-non-forced singleton can be supplied by a stable call there.
+For these presentations it suffices that every accepted value at an
+unforced singleton can be supplied by a stable call there.
 \end{corollary}
 \begin{proof}
 A singleton has only one order, so the map to assignments is already
-injective there. The hypothesis supplies surjectivity. The proof of
-Theorem~\ref{thm:matching} applies to any map into \(F_R\).
+injective there. The hypothesis supplies surjectivity. Apply
+Lemma~\ref{lem:detection} to the image presheaf.
 \end{proof}
 
-\subsection*{Which observations can distinguish two orders?}
+\subsection*{Singleton observations}
 Here is another way to read the argument. On a singleton we can
 tell whether the value \(6\) came from a default, if the presentation
 records that fact. We can never tell whether one argument was supplied
@@ -276,65 +285,64 @@ dependent argument alone may not even be a context. We should ask the
 same question with the smallest \emph{legal} observations in its place.
 
 \newpage
-\section{Can a dependency remember an order?}\label{sec:linear}
+\section{Linear extensions and dependent descent}\label{sec:linear}
 
-Suppose that Copper must receive both other returns before it can
-certify the delegation. We may put Alder first or Brine first. A
-view containing Copper must now contain both of them. Can we still
-forget which return came first by sheafification?
+For independent arguments the smallest context containing \(i\) is
+a singleton. In the presence of dependencies it is the principal
+lower set \(P_i\). Two prerequisites of \(i\) may be incomparable
+and yet occur together in every view containing \(i\).
 
-Take a finite prerequisite poset as in \S\ref{sec:dependent}. Write
-\(\mathcal L(X)\) for the linear extensions of its order on \(X\).
-Consider the presheaf of matched presentations
+Take a finite prerequisite poset as in \S\ref{sec:dependent}.
+A \textbf{linear extension} of \(X\) is a strict total order on its
+slots in which \(i<j\) in the prerequisite order implies that \(i\)
+comes first. Write \(\mathcal L(X)\) for these orders. Restricting
+the assignment and the order gives the presheaf of matched presentations
 \[
        E(X)=F(X)\times\mathcal L(X),\qquad q:E\to F .
 \]
-Call \(i\) \emph{forced} if every legal assignment on \(B_i\) has
-exactly one extension to \(P_i\). The tests for \(J_R\) are precisely
-the \(P_i\) with \(i\) unforced.
+By Theorem~\ref{thm:dep} the tests for \(J_R\) are precisely the
+\(P_i\) with \(i\) unforced.
+
+\begin{lemma}[Local equality]\label{lem:order-eq}
+Two presentations of the same call on \(X\) have the same image in
+the associated sheaf if and only if their orders agree on \(P_i\)
+for every unforced \(i\in X\).
+\end{lemma}
+\begin{proof}
+If they agree there, their images agree on a cover, hence everywhere.
+Conversely the sheafification map is bijective on each test by
+Lemma~\ref{lem:detection}. Restrict the equality to each such test.
+\end{proof}
 
 \begin{theorem}[Order and prerequisites]\label{thm:order}
 The projection \(q\) exhibits \(F\) as the sheafification of \(E\)
-for \(J_R\) if and only if \(P_i\) is a chain for every unforced \(i\)
-with \(F(P_i)\ne\varnothing\).
+for \(J_R\) if and only if, for every unforced \(i\) with
+\(F(P_i)\ne\varnothing\), any two elements of \(P_i\) are comparable.
 \end{theorem}
 \begin{proof}
-Fix a linear extension of the whole poset. Restricting it gives a
-natural section \(s\) of \(q\). Under the stated condition \(sq\)
-is the identity on each test, since there is either just one order
-or no presentation. Thus every arrow from \(E\) to a sheaf agrees
-with its composite with \(sq\) on a cover, hence everywhere. This
-gives the unique factorization through \(q\).
+By Lemma~\ref{lem:detection} it suffices to examine the fibers of
+\(q\) on the tests. The fiber over \(a\in F(P_i)\) is
+\(\mathcal L(P_i)\). A finite poset admits a linear extension by
+successive removal of minimal elements. On a chain it is unique.
 
-Conversely write \(P=P_i\) for a test admitting an assignment. If
-two elements of \(P\) are incomparable, we can put them in either
-order and then extend to a linear order, by successively removing
-minimal elements. Take the same assignment in both orders. The two
-presentations can be distinguished by a sheaf. Indeed put
-\[
- G(X)=
- \begin{cases}
- E(P)&P\subseteq X,\\
- \one&\text{otherwise},
- \end{cases}
-\]
-with the evident restrictions. Whenever \(X\) contains \(P\), every
-cover sees \(P\) itself, so a matching family has exactly one value
-to give there. Otherwise all the values are trivial. Thus \(G\) is
-a sheaf. Restriction to \(P\) gives a map \(E\to G\) which separates
-the two presentations at \(P\). It cannot factor through \(q\).
+Conversely suppose \(u,v\in P_i\) are incomparable. Move \(\down u\)
+to the front of a linear extension, preserving order inside each part.
+No prerequisite is violated, since \(\down u\) is lower. This puts
+\(u\) before \(v\). Moving \(\down v\) first reverses the pair. Thus
+the fiber contains at least two elements.
 \end{proof}
 
 The qualification about existence matters. If the last position
-admits no value over any legal prefix, there is no order of a
-completed call there for an observation to distinguish.
+admits no value over any legal prefix, the projection on that test
+is the bijection \(\varnothing\to\varnothing\).
 
 \newpage
-\section{The return from Copper}\label{sec:return}
+\section{Observability of the order of supply}\label{sec:return}
 
-Let us make just one change to the rules of the election. Keep
-the registers of \S\ref{sec:seats} and require \(A<C\) and \(B<C\)
-in the prerequisite order. Compare the two returns
+The smallest example of Lemma~\ref{lem:order-eq} with incomparable
+prerequisites is the poset \(A<C>B\), with \(A,B\) incomparable. Its two linear extensions differ only in the
+order of \(A,B\). With the registers of \S\ref{sec:seats} they give,
+for instance, the following presentations of a single assignment.
 \[
  \code{(A := 7; B := 2; C := 8)}
  \qquad
@@ -363,7 +371,12 @@ separately and recover \(8\). We cannot recover which of \(7\) and
 \(2\) we read first. In fact Theorem~\ref{thm:order} applies, since
 the only tests left are the two singleton districts.
 
-\subsection*{The same three entries}
+As a check, suppose Copper rejects every return. It is unforced,
+since a legal pair has no extension. Yet no completed presentation on
+\(ABC\) exists to witness a difference of orders. This is precisely
+the empty case in Theorem~\ref{thm:order}.
+
+\subsection*{The base category and its topology}
 The map \code{(A; (B; C))} places Brine and Copper together under
 East. From \code{[A; (B; C)]} a single point can select \(8\)
 without selecting either of the other delegates. In a call to
@@ -371,9 +384,9 @@ without selecting either of the other delegates. In a call to
 positions. What it takes to account for \(c\) depends on the rule
 relating it to \(a\) and \(b\).
 
-Our original reports \(AC\) and \(BC\) are no longer legal views
-in either of the last two elections. The country has the same
-borders and the atlas has the same pages. It is the category of
-contexts that changed when we required the other returns, and the
-topology on that category that changed when we made Copper's return
-a consequence of them.
+Passing from the discrete order to \(A<C>B\) changes the category
+of contexts. Neither \(AC\) nor \(BC\) is now a lower set. Passing
+from a free choice at \(C\) to certification leaves this category
+unchanged and changes its topology. The sieve generated by \(A,B\)
+becomes covering. It is along this cover that the two orders become
+locally equal, and hence equal in the associated sheaf.

@@ -1,9 +1,8 @@
-\section{Which way does a report travel?}\label{sec:reports}
+\section{Presheaves on atlases}\label{sec:reports}
 
-Suppose that we have the polling station of every candidate. A
-delegation comes with an arrow \(u:S\to X\) into the census. We can
-now give the polling station of every delegate. The report has gone
-in the direction opposite to the arrow.
+A datum on \(X\) restricts along a morphism \(u:S\to X\) to a
+datum on \(S\). For example, a choice of polling station for each
+candidate restricts to one for each member of a delegation.
 
 For instance let \(L\) be a set of stations. On stable transversals
 take \(F(X)=\Set(\coal X,L)\). The report of a delegate \(s\) is
@@ -21,14 +20,19 @@ The use of stable transversals here is deliberate. It is on these
 arrows that we defined \(\coal{-}\).
 
 \begin{definition}
-Write \(\widehat{\C}=\Set^{\C^{\op}}\). A \textbf{DaTra Set} is
+A \textbf{presheaf} on \(\C\) is a functor \(F:\C^{\op}\to\Set\).
+Thus \(u:S\to X\) gives restriction \(u^*=F(u):F(X)\to F(S)\),
+with \(1^*=1\) and \((uv)^*=v^*u^*\). Write
+\(\widehat{\C}=\Set^{\C^{\op}}\) for the category of presheaves
+and natural transformations. A \textbf{DaTra Set} is
 an object of \(\mathsf{DaTra}=\widehat{\Atl}\). A data transformation
 is a natural transformation. Taking only transversal or only stable
 transversal arrows in the base gives \(\mathsf{DaTrav}\) and
 \(\mathsf{StaDaTrav}=\widehat{\Trav}\), respectively.
 \end{definition}
 
-For any of these bases we have the report \(yX(S)=\Hom(S,X)\).
+For any of these bases the presheaf \textbf{represented} by \(X\)
+is \(yX(S)=\Hom(S,X)\), with restriction by precomposition.
 A report on \(X\) with values in \(F\) determines a transformation
 \(yX\to F\) by restriction along every arrow into \(X\). Evaluate at
 the identity of \(X\) to undo this construction. This is the Yoneda
@@ -43,12 +47,12 @@ a \textbf{Data Transformation Map} if every navigation is an
 expedition. This gives a way of asking about coverage even when we
 have not been given one atlas representing \(F\).
 \newpage
-\section{What can a national office observe?}\label{sec:geometric}
+\section{The geometric inclusion induced by coalization}\label{sec:geometric}
 
-The polling report above was particularly simple. The office could
-obtain it by applying a rule to \(\coal X\) alone. What happens if we
-allow \emph{every} possible rule of this form? In particular, could
-two reports become indistinguishable to every such office?
+The presheaf of polling stations factors through coalization.
+Which sections of a presheaf \(F\) can be distinguished by a
+transformation to \emph{some} presheaf of this form? There is a
+single restriction which answers this question for all of them.
 
 Put \(i=\Inc\) and \(r=\coal{-}\). We have seen that \(i\dashv r\)
 and \(ri\cong\mathrm{id}\). Precomposition gives
@@ -66,6 +70,9 @@ at the root. Conversely restrict a transformation \(F\to r^*Q\)
 to the one-page atlases. Naturality at \(\varepsilon_X\) shows
 that these operations are inverse.
 
+Each presheaf category is a topos. A geometric morphism is an
+adjunction whose left adjoint (inverse image) preserves finite limits.
+It is an inclusion when its right adjoint is fully faithful.
 Thus we have a \textbf{geometric inclusion} of the topos of
 presheaves on domanial insertions into the topos of stable data
 transversals. Indeed the inverse image \(i^*\) preserves finite
@@ -90,7 +97,7 @@ the colour of East into each candidate's record, a national office
 can read that field. Which distinctions survive depends on the
 report as well as the atlas.
 \newpage
-\section{Two entries numbered seven}\label{sec:mergefirst}
+\section{Atlas merges and disjoint sums}\label{sec:mergefirst}
 
 If two countries have both registered a candidate numbered \(7\), how
 many candidates numbered \(7\) are there in their joint register?
@@ -106,7 +113,8 @@ insertions on each side and the coproduct injections at the new root.
 \end{definition}
 
 Here is what the construction does to the two selections made in
-East. We have drawn the component maps together on their merged pages.
+East. Write \(\HorSum\) for placing the two selections side by side.
+The orange arrow collects their component insertions.
 \begin{center}\input{paper/fig-sum}\end{center}
 
 \begin{lemma}
@@ -126,17 +134,21 @@ for building the atlas so that we can follow Brine between the two.
 \newpage
 \section{Confederations}\label{sec:conf}
 
-A \textbf{confederation} \(\mathcal A\) has a family of atlases
+A \textbf{confederation} \(\mathcal A\) has a finite family of atlases
 \(A_i\) indexed by tags \(i\in T(\mathcal A)\) and a presentation by
-the empty tree, atoms and binary merges, identifying the leaves with
-the tags and the corresponding atlases. Evaluating the tree gives an
-atlas \(U(\mathcal A)\). The empty tree evaluates to
-\(\Inc\varnothing\). It has no tags. An atom labelled by
-\(\Inc\varnothing\) has one.
+a finite tree. A tree is empty, an \textbf{atom} (one leaf labelled
+by an atlas), or a binary merge of trees. Its leaves correspond
+bijectively to the tags and carry the indicated component atlases.
+Evaluation gives \(U(\mathcal A)\), using \(\Merge\) at a binary node,
+the label at an atom and \(\Inc\varnothing\) at the empty tree.
+The latter has no tags. An atom labelled by \(\Inc\varnothing\) has one.
 
-An arrow \(\mathcal A\to\mathcal B\) consists of
+Thus \code{(A; (B; C))} merges the atoms for \(B,C\)
+first, then merges their result with \(A\).
+
+An arrow \(f:\mathcal A\to\mathcal B\) consists of
 \[
-     r:T(\mathcal A)\to T(\mathcal B),\qquad
+     T(f)=r:T(\mathcal A)\to T(\mathcal B),\qquad
      u_i:A_i\longrightarrow B_{r(i)}\quad\text{in }\Trav.
 \]
 Compose the tag functions and follow each component to its destination.
@@ -150,7 +162,8 @@ extent.
 Write \(H(\mathcal A,\mathcal B)=\mathcal A\HorSum\mathcal B\)
 for the merge of the two presentations with the disjoint sum of
 their tags. On arrows use the given maps on each summand. This
-gives a bifunctor. Swapping summands, reassociating nested tags,
+gives the bifunctor \(\mathsf{AtlHorSum}\), with the empty tree as
+unit. Swapping summands, reassociating nested tags,
 and deleting an empty summand give the braider, associator and
 unitors. Each uses identity transversals on the component atlases.
 To check coherence follow any tag around either side of a coherence
@@ -167,24 +180,24 @@ empty. Even the disjoint registers \(\{7\}\) and \(\{8\}\) both
 admit a point. The one-page countries bearing those numbers alone
 would fail the test.
 
-A confederation represents a presheaf on \(\Conf\). Restrict this
-presheaf to atoms and left Kan extend along the inclusion of stable
-arrows into all atlas arrows on the opposite categories. A federation
-is an \textbf{Atlas Map Federation} when this DaTra Set is a Data
-Transformation Map. This construction acts on reports and so avoids
-having to define \(U\) on arrows.
+Restrict \(y\mathcal A\) to atoms to obtain \(D\in\widehat{\Trav}\).
+For the inclusion \(j:\Trav\to\Atl\), the left Kan extension
+\(j_!D\) along \(j^{\op}\) is characterized by
+\(\Hom(j_!D,F)\cong\Hom(D,j^*F)\) naturally in \(F\), where \(j^*\)
+restricts to stable arrows. A federation is an \textbf{Atlas Map
+Federation} when \(j_!D\) is a Data Transformation Map.
 \newpage
-\section{The joint survey}\label{sec:day}
+\section{Day convolution}\label{sec:day}
 
-The election office knows where everybody votes. The transport office
-knows which bus Copper's candidates take. We would like Brine's
-polling stations together with Copper's buses. Who should look up
-Brine in the national report?
+Given data on \(A\) and \(B\), an arrow \(X\to A\HorSum B\)
+allows the two to be read jointly on \(X\). A restriction of the first
+datum may equally well be made by composing the arrow on the first
+summand. This is the identification in the following construction.
 
 Write \(j:B\to N\) for the inclusion of the Brine register in the
-national register, using one-page atlases as atoms. Write \(p\) for
-the national report and \(q\) for the bus report on Copper. We can
-describe the whole survey in either of the following ways.
+national register, using one-page atlases as atoms. Let \(p\) give
+polling stations nationally and \(q\) bus routes in Copper. To obtain
+stations for Brine and routes for Copper we can use either row.
 \[
 \begin{array}{c|cc}
 \text{Survey arrow}&\text{Election office}&\text{Transport office}\\\hline
@@ -192,10 +205,8 @@ B\HorSum C\xrightarrow{j\HorSum 1}N\HorSum C&p&q\\[3pt]
 B\HorSum C\xrightarrow{1}B\HorSum C& j^*p&q
 \end{array}
 \]
-In the first row the survey does the lookup. In the second row the
-election office does it. The value “School / Harbor bus” could also
-happen to be correct for a different district. What relates these
-two rows is the particular arrow \(j\).
+The rows are related by \(j\). Mere coincidence of the reported
+stations and routes would give no such identification.
 
 \begin{definition}
 \textbf{Stable confederal data} are presheaves on \(\Conf\). Their
@@ -212,8 +223,9 @@ impose the equivalence relation generated by
  ((j\HorSum 1)u,p,q)\sim(u,F(j)p,q)
 \]
 and the analogous move on the right. Precompose \(u\) to restrict a
-survey. Equivalently this is the pointwise left Kan extension of
-\(F\boxtimes G\) along \(H^{\op}\).
+survey. Put \((F\boxtimes G)(A,B)=F(A)\times G(B)\), with restrictions
+in the two factors. The quotient above is the pointwise left Kan
+extension of this external product along \(H^{\op}\).
 
 \begin{lemma}
 \(yA\HorSum yB\cong y(A\HorSum B)\).
@@ -226,6 +238,6 @@ shows that the composites are identities.
 
 With unit the representable of the empty confederation this gives
 the symmetric monoidal category \(\mathsf{StaConfDaMon}\).
-The survey arrow has so far told us where to look up each report.
-Let us now consider \emph{all} the ways of doing the lookup.
+We next compute a representable on a family of particularly simple
+sources, namely sums of points.
 \newpage

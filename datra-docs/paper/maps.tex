@@ -1,52 +1,56 @@
-\section{How many choices have we?}\label{sec:seats}
+\section{Selections and restrictions}\label{sec:seats}
 
-Let us take a country with three districts, Alder, Brine and Copper.
-The following are the registers of candidates of the three districts.
+\subsection*{Idea}
+There are two elementary ways to select from a family of sets
+\(R_i\). We may choose an element of the disjoint sum
+\(\coprod_i R_i\), or a section of its projection to the index set,
+i.e.\ one element of each \(R_i\). A section restricts to any subset
+of the indices. Must this subset occur in the description of the family?
+
+Consider three districts, Alder, Brine and Copper, with candidate registers
 \[
  A=\{1,4,7\},\qquad B=\{2,3,5\},\qquad C=\{6,8,9\}.
 \]
-Brine and Copper have a common administration, East. We can draw
-a map of this country in at least three ways. We can draw the border
-of the country, add the border of East, and finally add the border
-between Brine and Copper. Let us put the three maps on successive
-pages of an atlas, and draw an arrow from each district to the
-administration to which it reports.
+Brine and Copper form a single administrative
+unit, East. The successive pages of an atlas display first the whole
+country, then its division into Alder and East, then the three districts.
 \begin{center}\input{paper/fig-pages}\end{center}
-If all we want is to elect one person, we might as well have stopped
-at page \(0\). If we want one person from each district, we shall have
-to go all the way to page \(2\). Suppose now that the only reports
-we receive are
+The arrows give inclusions of registers. Suppose we are given two partial
+selections, where \code{A := 7} selects \(7\) from \(A\).
 \[
      \code{(A := 7; C := 8)}\qquad\text{and}\qquad
      \code{(B := 2; C := 8)} .
 \]
-We know the whole delegation. Curiously enough, neither report is
-one of the three pages of our atlas. In particular, Alder and Copper
-are on opposite sides of East's border. How did we manage to use
-these reports?
+They agree on \(C\) and determine a unique delegation. Yet the pair
+\(A,C\) occurs as a unit on no page of the atlas. The distinction is
+between a grouping in the target and a restriction of the source.
 
-\subsection*{Three ways of reading a map}
-We write \code{(A; (B; C))} for the organized registers. We write
-\code{[A; (B; C)]} when we want their \emph{coalition}. One entry
-there answers the national question. Lastly, consider a function to
+\subsection*{Notation}
+A semicolon places registers side by side. Parentheses group
+them, so that \code{(A; (B; C))} displays East as a unit. We write
+\code{[A; (B; C)]} when we want their \emph{coalition}. Choosing one entry
+there fills a single national seat. Lastly, consider a function to
 which we supply the three delegates. In an \emph{argumentative map}
 \code{\{a : A; b : B; c : C\}} we may identify Brine's delegate by
-name even if we supply it first. A coalition lets us pick one entry.
-An argumentative map still has three positions to account for.
+name even if we supply it first. Here \code{b : B} declares a
+position named \(b\) accepting an element of \(B\). In this call all three positions must be accounted for.
 
-We shall ask what information we must give a function in order to
-determine its arguments. To answer this it will be useful first to
-ask what sort of thing a selection is.
+We shall describe the three constructions by varying the source of
+a morphism, and ask which families of restrictions determine it.
 
 \newpage
-\section{The order of the districts}\label{sec:pages}
+\section{Dominions, folios and paginations}\label{sec:pages}
 
 The entries in a register form a \textbf{dominion}, i.e.\ an at most
-countable set. A function can quite reasonably send all three Brine
+countable set. Dominions and all functions between them form
+\(\mathsf{Dom}\), with the evident inclusion into \(\Set\), the category
+of sets and functions. Write \(\one\) for a singleton. A function can quite reasonably send all three Brine
 candidates to the same polling station. It would make a very poor
 registration of these candidates in the national census. We use
 \textbf{domanial insertions}, the injections between dominions, for
-the latter purpose, and denote their category by \(\DomIns\).
+the latter purpose. They form the wide subcategory \(\DomIns\)
+of \(\mathsf{Dom}\), i.e.\ the objects stay the same.
+Its opposite is the category of codomanial insertions.
 
 Consider on the other hand what happens to the \emph{positions}
 of the registers. The two positions Brine and Copper do go to the
@@ -59,9 +63,13 @@ We have used the order on each page. Were we to merge Alder with
 Copper while leaving Brine alone, where would we put Brine?
 
 \begin{definition}
-A \textbf{chain} is a well-order of type less than \(\omega^\omega\),
-regarded as a thin category. A \textbf{consolidation} is a monotone
-surjection of chains. Write \(\mathsf{Con}\) for their category.
+Our pages are well-ordered \textbf{chains} of order type less than
+\(\omega^\omega\), where \(\omega\) is the first infinite ordinal.
+There is one arrow \(i\to j\) just when \(i\le j\).
+The chain \(\N\) of type \(\omega\) is the \textbf{spine}.
+A \textbf{consolidation} is a monotone surjection of chains.
+Write \(\mathsf{Con}\) for their category and
+\(\mathsf{Con}^{\op}\) for the category of coconsolidations.
 A \textbf{folio} of cardinality \(\ell>0\) is a functor
 \[
  F:\{0,\ldots,\ell-1\}\longrightarrow\mathsf{Con}^{\op},
@@ -78,19 +86,23 @@ we store is nevertheless finite. In our example a request for page
 twice. Asking for page \(12\) creates no third occurrence.
 
 \begin{definition}
-A \textbf{pagination} consists of \(F\) and its category of page
+The forgetful functor \(\mathsf{ConTra}:\mathsf{Con}\to\Set\)
+takes a chain to its set of positions and a consolidation to its
+underlying surjection. A \textbf{pagination} consists of \(F\) and
+its category of page
 elements \(\El(F)\). Its objects, or cells, are pairs \((m,k)\) of
 a stored page and a position on it. There is an arrow
 \((m,k)\to(n,l)\) if \(n\le m\) and the consolidation
 \(c_{m,n}\) sends \(k\) to \(l\). A morphism of paginations is a
-functor between their categories of page elements.
+functor between their categories of page elements. This defines the
+category \(\mathsf{Pag}\).
 \end{definition}
 
 Observe the reversal. The page number increases as we add detail.
 The arrows along which we register a candidate go towards page zero.
 The unique cell there, the root, is terminal.
 \newpage
-\section{Following a candidate}\label{sec:atlas}
+\section{Atlases and transversals}\label{sec:atlas}
 
 \begin{definition}
 An \textbf{atlas} \(X\) on a pagination is a functor
@@ -133,18 +145,21 @@ must hold at the common page of their images.
 image of some regional entry. A \textbf{transversal} is an ordered
 transposal carrying covered entries to covered entries.
 \item A \textbf{stable transversal} further takes root to root.
-Their category is denoted by \(\Trav\).
+Write \(\mathsf{AtlTrav}\) for the category of atlases and
+transversals, and \(\Trav\) for its wide subcategory of stable ones.
 \end{enumerate}
 Why require coverage separately? Remove \(9\) from Copper alone.
 There is still a national entry \(9\), and East will vouch for it,
 but we can no longer find its district. Even an insertion of one
 person at the root could now make an illegitimate selection.
 \newpage
-\section{The shape of a selection}\label{sec:selection}
+\section{Selections as stable transversals}\label{sec:selection}
 
 Restore \(9\) to Copper. Our atlas is an \textbf{Atlas Map}, i.e.\
 every entry in the extent is covered. It is a \textbf{Total Atlas
-Map} if in addition every region has exactly one entry.
+Map} if in addition every region has exactly one entry. Taking
+the full subcategory on maps in \(\Atl\) or \(\mathsf{AtlTrav}\)
+gives respectively \(\mathsf{AtlMap}\) or \(\mathsf{AtlMapTrav}\).
 
 What is a delegation? Take the same pagination, put one person in
 each district and register just those people at every ancestor.
@@ -177,17 +192,19 @@ Map & Entries in the extent & Delegations\\\hline
 \code{(A := 7; (B := 2; C := 8))} & 3 & 1\\\hline
 \end{tabular}
 \end{center}
+In this table a binding such as \code{A := 7} restricts the register
+to \(\{7\}\) and makes the corresponding restriction at its ancestors.
 Each row is already a map. Only the last row is total. If instead we
 start with a one-page source containing one person, its root has to
-go to the national root. This explains the first \(9\). What does this
+go to the national root. There are nine such selections. What does this
 one-person test see when the census is incomplete?
 \newpage
-\section{The Charter and square brackets}\label{sec:charter}
+\section{The Charter and coalization}\label{sec:charter}
 
-Once again delete \(9\) from Copper alone. We can correct the map
-without deciding where \(9\) lives. Strike it from East and from the
-extent. The point of doing so is that every selection we could have
-made from a map is still available to us.
+Every transversal from an Atlas Map into an atlas \(X\) factors
+through a canonical Atlas Map on the pagination of \(X\). For instance,
+on deleting \(9\) from Copper we may also delete it from East and the
+extent without changing any such selection.
 
 For any atlas \(X\), put \(U=\bigcup_i i_i(R_i)\subseteq E\), where
 \(i_i\) is the insertion of region \(i\). Form its \textbf{Charter}
@@ -205,8 +222,8 @@ The page arrows restrict since following one leaves the origin
 unchanged. The regions stay as they were.
 
 \begin{lemma}[Cartography]
-The inclusion of Atlas Maps among atlas transversals has right
-adjoint \(\Chr\).
+The inclusion \(\mathsf{AtlMapTrav}\hookrightarrow
+\mathsf{AtlTrav}\) has right adjoint \(\Chr\).
 \end{lemma}
 \begin{proof}
 A transversal from a map has only covered entries to send. Its
@@ -215,18 +232,24 @@ factorizations are unique, and the pagination has not changed.
 \end{proof}
 
 Write \(\coal X\) for the extent of \(\Chr(X)\), the \textbf{coalition}
-of \(X\). For a dominion \(D\) let \(\Inc D\) be the one-page atlas
-with register \(D\). We have a second adjunction, now on stable arrows,
+of \(X\). On a stable transversal \(u:X\to Y\) write
+\(\coal u:\coal X\hookrightarrow\coal Y\) for its root insertion
+restricted to covered entries. Restriction preserves identities and
+composition, giving a functor \(\Trav\to\DomIns\).
+For a dominion \(D\) let \(\Inc D\) be the one-page atlas
+with register \(D\), acting on insertions by the same insertion.
+Writing \(\Hom\) for the set of morphisms, we have naturally in \(D,X\)
 \[
  \Hom_{\Trav}(\Inc D,X)\cong\Hom_{\DomIns}(D,\coal X).
 \]
-Indeed the only cell must go to the root and its entries must be
+Thus \(\Inc\dashv\coal{-}\). Indeed the only cell must go to the root and its entries must be
 covered. These are all the conditions. In particular \(\coal X\)
 consists of the eight remaining candidates in our damaged census.
 
 \subsection*{Notation for coalization}
 In \code{[A; (B; C)]} we assemble \code{(A; (B; C))} first and
-coalize the result once. Likewise \code{[]} coalizes \code{()},
+coalize the result once. Likewise \code{[]} coalizes the empty
+map \code{()},
 \code{[x]} coalizes \(x\) even when \(x\) is a map, and \code{[a, b]}
 coalizes the entire concatenation. In \code{([A; B]; C)} it is only
 the first member that we have coalized. The outer parentheses retain the two
