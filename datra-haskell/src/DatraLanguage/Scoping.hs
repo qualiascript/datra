@@ -229,6 +229,10 @@ traverseScopedBranchCaptures visit = go emptyChildScope
           (traversedCapture, introducedHeads) = traverseBlock blockScope expr
           nextScope = lexicalChildScope introducedHeads <> blockScope
       in (:) <$> (BlockBranchCapture <$> traversedCapture) <*> go nextScope rest
+    go acc ((GroupedBranchCaptures members) : rest) =
+      (:)
+        <$> (GroupedBranchCaptures <$> traverse (go acc) members)
+        <*> go acc rest
 
     traverseBlock blockScope capture = case capture of
       DeclarationExpression decl ->

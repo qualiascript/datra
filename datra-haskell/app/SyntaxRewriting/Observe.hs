@@ -30,7 +30,10 @@ import DatraLanguage.AST
   , Expression (..)
   , SimpleIdentifierString (..)
   )
-import DatraLanguage.DependentDeclaration (dependentDeclaration)
+import DatraLanguage.DependentDeclaration
+  ( dependentDeclaration
+  , groupBranchCaptures
+  )
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (TypedHoleMismatch)
   , SyntaxRewriteFailure (AmbiguousBareSkipApplication, ScopedSourceOpenFailed)
@@ -131,13 +134,14 @@ candidateApplication
   -> StructuralCandidate
   -> [CompletedCandidateCapture]
   -> Expression
-candidateApplication purpose candidate =
-  apply (scopedDependentDeclarationBranchValue branch) . map captureArg
+candidateApplication purpose candidate completed =
+  apply branchValue (groupBranchCaptures branchValue (map captureArg completed))
   where
     branch = structuralCandidateDeclarationBranch candidate
-    captureArg completed =
-      let expr = outcomeExpression (completedCaptureOutcome completed)
-      in case completedCaptureExpected completed of
+    branchValue = scopedDependentDeclarationBranchValue branch
+    captureArg completedCapture =
+      let expr = outcomeExpression (completedCaptureOutcome completedCapture)
+      in case completedCaptureExpected completedCapture of
           Just expected | isBlockCaptureTarget expected -> BlockBranchCapture expr
           _ -> ExpressionBranchCapture expr
     apply = case purpose of

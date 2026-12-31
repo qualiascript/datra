@@ -25,9 +25,9 @@ import Evaluation.Scope (declarationAcceptsName)
 import Evaluation.Scope.Frame (enterDependentDeclarationScope)
 import SyntaxRewriting.Candidates
   ( CandidateM (..)
-  , CandidateState (..)
   , SelectedRefreshMode (RefreshForWake)
   , TargetResolution (TargetObserved)
+  , candidateStateScope
   , candidatesFor
   , enumerateDeclarationStructuralCandidates
   , rebaseCandidateState
@@ -195,7 +195,7 @@ rebaseSingleFrame newParentEnv frame = case frame of
     let rebasedState = rebaseCandidateState newParentEnv cstate
     in pure
          ( CaptureFrame newParentEnv expr occ candidate restSearch k rebasedState
-         , candidateContinuationScope (csContinuation rebasedState)
+         , candidateStateScope rebasedState
          )
   CandidateEnvFrame _ cont ->
     let rebasedCont = rebaseCandidateContinuation newParentEnv cont
@@ -327,7 +327,7 @@ tryWakeHeldCandidate wakeScoped newEnv expr maybeOcc held = runMaybeT $ do
           prevMissing = NonEmpty.head (heldCandidateBlockers held)
           rebasedState = rebaseCandidateState newEnv (bctState blocked)
           obs = expectedHole eval
-            (candidateContinuationScope (csContinuation rebasedState))
+            (candidateStateScope rebasedState)
             candidate
             (bctCapture blocked)
       guard (observationAdvanced prevMissing obs)

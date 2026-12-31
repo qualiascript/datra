@@ -8,7 +8,7 @@ module SyntaxRewriting.Admission
   , finalizeNodeEffects
   ) where
 
-import Control.Monad (foldM)
+import Control.Monad (foldM, void)
 import Data.Bifunctor qualified as Bifunctor
 import Data.List (nub)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -65,6 +65,7 @@ import Evaluation.Scope.Frame
   , publishedDeclarations
   , tieFrameDeclarations
   )
+import SyntaxRewriting.Candidates (advanceCaptureContinuation)
 import SyntaxRewriting.Diagnostics (filterFallbackRejectionsAndBlocked)
 import SyntaxRewriting.Observe (observeSemantic)
 import SyntaxRewriting.Types
@@ -77,11 +78,14 @@ import SyntaxRewriting.Types
   , SelectedCandidate (..)
   , SemanticObservationOf (..)
   , SyntaxObservationRequest (ObserveExpression)
+  , candidateContinuationScope
   , completedCaptureExpected
+  , initialCandidateContinuation
   , outcomeDeclarationEffects
   , outcomeExactSelection
   , outcomeHasSelection
   , publishedDeclarationEffects
+  , walkSelectedCapturesContinuation
   )
 
 declarationEffectsForOutcome
@@ -169,17 +173,22 @@ admitCandidateBlockCaptures
   -> Scope
   -> SelectedCandidate
   -> Either SyntaxRewriteFailure ()
-admitCandidateBlockCaptures evaluate environment selected =
-  mapM_ admitCapture (selectedCaptures selected)
+admitCandidateBlockCaptures evaluate entryScope selected =
+  void $ walkSelectedCapturesContinuation admitCapture
+    (initialCandidateContinuation entryScope)
+    selected
   where
-    admitCapture capture = case pendingCaptureAdmission capture of
-      Just (PendingBlockCaptureAdmission effects) ->
-        let effectList = NonEmpty.toList effects
-            tied = publishedDeclarations (publishedDeclarationEffects effectList) environment
-        in admitRewrittenDeclarations evaluate environment tied effectList
-      Just (PendingSequenceCaptureAdmission effects) ->
-        admitBlockEffects evaluate environment (NonEmpty.toList effects)
-      Nothing -> Right ()
+    admitCapture beforeCont capture =
+      let afterCont = advanceCaptureContinuation capture beforeCont
+      in case pendingCaptureAdmission capture of
+           Just (PendingBlockCaptureAdmission effects) ->
+             let afterScope = candidateContinuationScope afterCont
+                 effectList = NonEmpty.toList effects
+                 tied = publishedDeclarations (publishedDeclarationEffects effectList) afterScope
+             in ((), afterCont) <$ admitRewrittenDeclarations evaluate afterScope tied effectList
+           Just (PendingSequenceCaptureAdmission effects) ->
+             ((), afterCont) <$ admitBlockEffects evaluate (candidateContinuationScope beforeCont) (NonEmpty.toList effects)
+           Nothing -> Right ((), afterCont)
 
 admitBlockEffects
   :: SyntaxEvaluator

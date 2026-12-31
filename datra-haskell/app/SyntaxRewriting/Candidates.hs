@@ -2,27 +2,35 @@ module SyntaxRewriting.Candidates
   ( candidatesFor
   , enumerateDeclarationStructuralCandidates
   , enumerateOperandStructuralCandidates
-  , CandidateState (..)
+  , CandidateState
   , initialCandidateState
+  , candidateStateScope
+  , candidateStateContinuation
   , candidateStateRejections
+  , candidateStateCompleted
+  , candidateStateHasDeferredCapture
+  , candidateStateAtTopLevel
   , rebaseCandidateState
   , TargetResolution (..)
   , CandidateRequest (..)
   , CandidateStep (..)
   , CandidateM (..)
+  , advanceCaptureContinuation
   , evaluateCandidateCaptures
   , SelectedRefreshMode (..)
   , refreshSelectedCandidate
   ) where
 
+import Control.Monad (void)
 import Control.Monad.Trans.Class (lift)
-import Control.Monad.Trans.State.Strict (StateT (..), get, put)
+import Control.Monad.Trans.State.Strict (StateT (..), modify')
 import Data.Foldable (toList)
 import Data.Monoid (Any (..))
 import Data.Sequence (Seq, (|>), (><))
 import Data.Sequence qualified as Seq
 import DatraLanguage.AST (Expression)
 import DatraLanguage.AST.Surface (isTerminatedSequence)
+import DatraLanguage.DependentDeclaration (traverseBranchCaptures)
 import DatraTypes
   ( InterpretedValue
   , PreparedDependentSlot
@@ -80,6 +88,7 @@ import SyntaxRewriting.Types
   , outcomePublishedDeclarations
   , rebaseCandidateContinuation
   , structuralCandidateCaptures
+  , walkSelectedCapturesContinuation
   )
 
 candidatesFor
@@ -90,11 +99,12 @@ candidatesFor
 candidatesFor enumerate environment =
   enumerate (scopeDependentDeclarationBranches environment)
 
--- | Rebasable state threaded through one candidate capture pass.
+-- | Opaque rebasable state threaded through one candidate capture pass.
 -- Passed explicitly into every resumption so suspended continuations never
--- close over a stale lexical scope.
+-- close over a stale lexical scope or leak group-entry internals.
 data CandidateState = CandidateState
   { csContinuation :: CandidateContinuation
+  , csGroupEntries :: ![CandidateContinuation]
   , csCompleted :: Seq CompletedCandidateCapture
   , csRejections :: Seq CandidateRejection
   }
@@ -102,16 +112,38 @@ data CandidateState = CandidateState
 initialCandidateState :: Scope -> CandidateState
 initialCandidateState env = CandidateState
   { csContinuation = initialCandidateContinuation env
+  , csGroupEntries = []
   , csCompleted = Seq.empty
   , csRejections = Seq.empty
   }
 
+candidateStateScope :: CandidateState -> Scope
+candidateStateScope = candidateContinuationScope . csContinuation
+
+candidateStateContinuation :: CandidateState -> CandidateContinuation
+candidateStateContinuation = csContinuation
+
 candidateStateRejections :: CandidateState -> [CandidateRejection]
 candidateStateRejections = toList . csRejections
 
+candidateStateCompleted :: CandidateState -> [CompletedCandidateCapture]
+candidateStateCompleted = toList . csCompleted
+
+candidateStateHasDeferredCapture :: CandidateState -> Bool
+candidateStateHasDeferredCapture = any isDeferred . csCompleted
+  where
+    isDeferred capture = case completedCaptureState capture of
+      CaptureDeferredTarget {} -> True
+      _ -> False
+
+candidateStateAtTopLevel :: CandidateState -> Bool
+candidateStateAtTopLevel = null . csGroupEntries
+
 rebaseCandidateState :: Scope -> CandidateState -> CandidateState
 rebaseCandidateState env st = st
-  { csContinuation = rebaseCandidateContinuation env (csContinuation st) }
+  { csContinuation = rebaseCandidateContinuation env (csContinuation st)
+  , csGroupEntries = map (rebaseCandidateContinuation env) (csGroupEntries st)
+  }
 
 data TargetResolution
   = TargetObserved (SemanticObservationOf (PreparedDependentSlot, InterpretedValue))
@@ -221,17 +253,37 @@ applyPreparedCapture contScope extent kind expectedPair expr fallbackSemantic =
       Right (expr, CaptureSemantic expectedPair fallbackSemantic)
     other -> Left other
 
--- | Evaluate all captures of a 'StructuralCandidate' in straight-line
--- 'CandidateM', suspending only on child rewrites, terminal finalizations, or
--- forward-blocked capture targets.
+-- | Evaluate all captures of a 'StructuralCandidate' in 'CandidateM',
+-- advancing linearly within each sequence, saving and resetting the entry
+-- continuation across coalized sibling groups, and suspending only on child
+-- rewrites, terminal finalizations, or forward-blocked capture targets.
 evaluateCandidateCaptures
   :: SyntaxEvaluator
   -> StructuralCandidate
   -> CandidateM [CompletedCandidateCapture]
 evaluateCandidateCaptures evaluate candidate = do
-  mapM_ stepCapture (structuralCandidateCaptures candidate)
+  void $ traverseBranchCaptures stepCapture runGroup branch (structuralCandidateCaptures candidate)
   toList . csCompleted <$> getCandidateState
   where
+    branch = scopedDependentDeclarationBranchValue (structuralCandidateDeclarationBranch candidate)
+
+    pushGroupEntry = CandidateM $ \st ->
+      CandidateDone () st { csGroupEntries = csContinuation st : csGroupEntries st }
+
+    resetToGroupEntry = CandidateM $ \st -> case csGroupEntries st of
+      entry : _ -> CandidateDone () st { csContinuation = entry }
+      [] -> CandidateDone () st
+
+    popGroupEntry = CandidateM $ \st -> case csGroupEntries st of
+      entry : rest -> CandidateDone () st { csContinuation = entry, csGroupEntries = rest }
+      [] -> CandidateDone () st
+
+    runGroup members = do
+      pushGroupEntry
+      results <- traverse (\member -> resetToGroupEntry *> member) members
+      popGroupEntry
+      pure (concat results)
+
     stepCapture matched@(MatchedCapture kind source extent) = do
       if isTerminatedSequence source
         then do
@@ -332,14 +384,18 @@ refreshSelectedCandidate
   -> SelectedCandidate
   -> Maybe (Bool, SelectedCandidate)
 refreshSelectedCandidate mode evaluate newEnv selected = do
-  (updatedCaptures, (Any capturesAdvanced, finalCont)) <-
+  ((updatedCaptures, finalCont), Any capturesAdvanced) <-
     if needsCaptureDelta (selectedCaptures selected)
       then runStateT
-        (traverse refreshCapture (selectedCaptures selected))
-        (Any False, initialCandidateContinuation newEnv)
+        (walkSelectedCapturesContinuation refreshCapture
+          (initialCandidateContinuation newEnv)
+          selected)
+        (Any False)
       else Just
-        ( selectedCaptures selected
-        , (Any False, rebaseCandidateContinuation newEnv (selectedContinuation selected))
+        ( ( selectedCaptures selected
+          , rebaseCandidateContinuation newEnv (selectedContinuation selected)
+          )
+        , Any False
         )
   let rebasedEnv = candidateContinuationScope finalCont
       withCaptures = selected
@@ -366,8 +422,7 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
       CaptureSemantic _ (SemanticPublicationBlocked _) -> True
       CaptureSemantic _ _ -> False
 
-    refreshCapture capture = do
-      (advanced, cont) <- get
+    refreshCapture cont capture = do
       let contEnv = candidateContinuationScope cont
           MatchedCapture capKind _ capExtent = completedCaptureDescriptor capture
           capExpr = outcomeExpression (completedCaptureOutcome capture)
@@ -397,8 +452,8 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
                , capture { completedCaptureState = CaptureSemantic targetPair obs }
                )
         _ -> Just (False, capture)
-      put (advanced <> Any capAdvanced, advanceCaptureContinuation updatedCapture cont)
-      pure updatedCapture
+      modify' (<> Any capAdvanced)
+      pure (updatedCapture, advanceCaptureContinuation updatedCapture cont)
 
 enumerateDeclarationStructuralCandidates
   :: [ScopedDependentDeclarationBranch]

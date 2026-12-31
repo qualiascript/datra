@@ -92,15 +92,18 @@ data MatcherPart capture
 
 data CompiledStep capture
   = StepTokens !(NonEmpty PatternToken)
-  | StepNoSeparator
   | StepCapture !capture
 
 -- | Normalized matcher compiled once per branch: drops empty literals,
--- pre-merges adjacent literals with shared-space normalization, and separates
--- single-capture patterns ('WholePattern') so extent cannot be miscomputed.
+-- pre-merges adjacent literals with shared-space normalization, separates
+-- single-capture patterns ('WholePattern') so extent cannot be miscomputed,
+-- and separates simple identifier applications ('IdentifierApplicationPattern')
+-- so ordinary function calls stay inside horizontal application phrases rather
+-- than stealing lower-precedence infix operators.
 data CompiledPattern capture
   = InvalidPattern
   | WholePattern !capture
+  | IdentifierApplicationPattern !(NonEmpty PatternToken) !capture
   | StructuredPattern !(NonEmpty (CompiledStep capture))
 
 -- | Opaque compiled matcher produced once per declaration branch.
@@ -139,15 +142,13 @@ compileIdentifierApplicationMatcher
 compileIdentifierApplicationMatcher (SimpleIdentifierString name) capture =
   DeclarativeMatcher $ case tokenizePatternLiteral (nonEmptyStringToText name) of
     Just tokens | Just nonEmptyTokens <- NonEmpty.nonEmpty tokens ->
-      StructuredPattern
-        ( StepTokens nonEmptyTokens
-        :| [StepNoSeparator, StepCapture capture]
-        )
+      IdentifierApplicationPattern nonEmptyTokens capture
     _ -> InvalidPattern
 
 -- | Whether this matcher anchors concrete syntax (at least one literal token)
 -- and can therefore propose an operand extent in ordinary application position.
 matcherProposesExtent :: DeclarativeMatcher capture -> Bool
+matcherProposesExtent (DeclarativeMatcher IdentifierApplicationPattern {}) = True
 matcherProposesExtent (DeclarativeMatcher (StructuredPattern steps)) =
   any isTokensStep steps
   where

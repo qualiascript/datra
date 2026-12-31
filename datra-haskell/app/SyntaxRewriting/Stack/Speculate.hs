@@ -20,9 +20,9 @@ import DatraTypes.Scope (DeclarationOccurrence, Scope)
 import Evaluation.Scope (declarationAcceptsName)
 import SyntaxRewriting.Candidates
   ( CandidateM (..)
-  , CandidateState (..)
   , SelectedRefreshMode (RefreshForVerify)
   , TargetResolution (TargetDeferred)
+  , candidateStateHasDeferredCapture
   , rebaseCandidateState
   , refreshSelectedCandidate
   )
@@ -85,7 +85,6 @@ import SyntaxRewriting.Types
   , MissingDeclaration (..)
   , RewriteOutcome (outcomeExpression)
   , SelectedCandidate (..)
-  , candidateContinuationScope
   , missingDeclarationError
   )
 
@@ -160,13 +159,13 @@ nodeHasDeferredCapture :: SuspendedNode -> Bool
 nodeHasDeferredCapture susp = case susp of
   SuspendedLeaf _ _ _ (LeafHeldCandidate held) -> case heldCandidateStage held of
     HoldingCaptureTarget blocked ->
-      any captureIsDeferred (csCompleted (bctState blocked))
+      candidateStateHasDeferredCapture (bctState blocked)
     HoldingPreparedCandidate selected _ ->
       any captureIsDeferred (selectedCaptures selected)
   SuspendedLeaf _ _ _ (LeafHeldPhrase _) -> False
   SuspendedLeaf _ _ _ (LeafHeldScopeOpen _) -> False
   SuspendedWrap (CaptureFrame _ _ _ _ _ _ cstate) child ->
-    any captureIsDeferred (csCompleted cstate) || nodeHasDeferredCapture child
+    candidateStateHasDeferredCapture cstate || nodeHasDeferredCapture child
   SuspendedWrap _ child -> nodeHasDeferredCapture child
   SuspendedContainer _ _ _ _ slots -> any slotHasDeferredCapture slots
   where
@@ -302,9 +301,8 @@ verifyDeferredSlots baseScope spec speculation synthOcc finalSlots = runMaybeT $
         eval <- lift askEvaluator
         (_, verifiedSelected) <- MaybeT (pure (refreshSelectedCandidate RefreshForVerify eval leafEnv selected))
         guard (case decideCandidate verifiedSelected of CandidateAccepted -> True; _ -> False)
-        let rebasedEnv = candidateContinuationScope (selectedContinuation verifiedSelected)
-            topLevel = if null innerFrames then Just verifiedSelected else Nothing
-        pure (topLevel, VerifiedDeferredWork rebasedEnv (DeferredCandidate innerFrames verifiedSelected))
+        let topLevel = if null innerFrames then Just verifiedSelected else Nothing
+        pure (topLevel, VerifiedDeferredWork leafEnv (DeferredCandidate innerFrames verifiedSelected))
       DeferredSequenceAdmission innerFrames effects -> do
         seqScope <- rebaseInner slotScope innerFrames
         pure (Nothing, VerifiedDeferredWork seqScope (DeferredSequenceAdmission innerFrames effects))

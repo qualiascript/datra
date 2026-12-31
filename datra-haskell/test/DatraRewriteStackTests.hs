@@ -432,6 +432,8 @@ testTree =
             testPr3bLazyThisIndexingAndPresentation
         , testCase "PR 3C square-bracket coalized maps, delimiter matching, and >< retirement"
             testPr3cCoalizedMapSemantics
+        , testCase "PR 3D coalized capture groups [...] in backtick heads"
+            testPr3dCoalizedCaptureGroups
         ]
     ]
 
@@ -4638,3 +4640,256 @@ testPr3cCoalizedMapSemantics = do
     Left OperationHasNoEffect -> pure ()
     other -> assertFailure
       ("expected OperationHasNoEffect for retired unary ><, got: " <> show (fmap (const "value") other))
+
+testPr3dCoalizedCaptureGroups :: IO ()
+testPr3dCoalizedCaptureGroups = do
+  let req label = either (\err -> assertFailure (label <> ": " <> show err)) pure
+      containsBranchAppNamed name = go
+        where
+          go (DeclarationBranchApplication ref' caps) =
+            headHasLiteral name (declarationReferenceHead ref')
+              || any (any go) caps
+          go expr = any go (expressionChildren expr)
+          headHasLiteral target (IdentifierExpression inner) = headHasLiteral target inner
+          headHasLiteral target (LiteralTemplate part) = partHasLiteral target part
+          headHasLiteral _ _ = False
+          partHasLiteral target (LiteralTemplateLiteral s) = s == target
+          partHasLiteral target (LiteralTemplateSequence ps) = any (partHasLiteral target) ps
+          partHasLiteral target (LiteralTemplateCoalizedGroup ms) = any (partHasLiteral target) ms
+          partHasLiteral target (LiteralTemplateEither l r) = partHasLiteral target l || partHasLiteral target r
+          partHasLiteral target (LiteralTemplateOptional p) = partHasLiteral target p
+          partHasLiteral _ _ = False
+      containsGroupedCapture = go
+        where
+          go (DeclarationBranchApplication _ caps) = any hasGroup caps
+          go expr = any go (expressionChildren expr)
+          hasGroup (GroupedBranchCaptures _) = True
+          hasGroup (ExpressionBranchCapture e) = go e
+          hasGroup (BlockBranchCapture e) = go e
+
+  -- 1. Local syntax publication isolation: grouped [...] isolates arm1's local
+  --    syntax rule from arm2 and from outer continuations, whereas an otherwise
+  --    identical sequential rule propagates arm1's rule to arm2 — identically
+  --    for both parenthesized and unparenthesized multiline block forms.
+  mapM_ (\(label, arm1Syntax) -> do
+    (_, groupedPubRes) <- rewriteHostFixture
+      [ "let rule `fork [(arm1 %(_b1 : Block)); (arm2 %(_e2 : Expr))]` := \"matched\""
+      , "rule out := (fork " <> arm1Syntax <> " arm2 (emit_tag \"from_arm1\"))"
+      ]
+      "out"
+    groupedPubExpr <- req ("rewrite grouped fork (" <> label <> ")") groupedPubRes
+    assertBool ("grouped fork preserves GroupedBranchCaptures (" <> label <> ")")
+      (containsGroupedCapture groupedPubExpr)
+    assertBool ("grouped [...] isolates arm1 local syntax rule from arm2 (" <> label <> ")")
+      (not (containsBranchAppNamed "emit_tag" groupedPubExpr))
+
+    (_, seqPubRes) <- rewriteHostFixture
+      [ "let rule `seq_fork (arm1 %(_b1 : Block)) (arm2 %(_e2 : Expr))` := \"matched\""
+      , "rule out := (seq_fork " <> arm1Syntax <> " arm2 (emit_tag \"from_arm1\"))"
+      ]
+      "out"
+    seqPubExpr <- req ("rewrite sequential seq_fork control (" <> label <> ")") seqPubRes
+    assertBool ("sequential control propagates arm1 local syntax rule to arm2 (" <> label <> ")")
+      (containsBranchAppNamed "emit_tag" seqPubExpr)
+
+    (_, groupedAfterRes) <- rewriteHostFixture
+      [ "let rule `fork_after [(arm1 %(_b1 : Block))] %(_after : Expr)` := \"matched\""
+      , "rule out := (fork_after " <> arm1Syntax <> " (emit_tag \"after\"))"
+      ]
+      "out"
+    groupedAfterExpr <- req ("rewrite grouped fork_after (" <> label <> ")") groupedAfterRes
+    assertBool ("grouped fork_after preserves GroupedBranchCaptures (" <> label <> ")")
+      (containsGroupedCapture groupedAfterExpr)
+    assertBool ("grouped [...] isolates arm1 local syntax rule from outer post-group capture (" <> label <> ")")
+      (not (containsBranchAppNamed "emit_tag" groupedAfterExpr)))
+    [ ("parenthesized", "arm1 (let rule `emit_tag %(_v : Any)` := _v)")
+    , ("multiline", "arm1\n  let rule `emit_tag %(_v : Any)` := _v\n ")
+    ]
+
+  -- 2. Named binding isolation (typed captures prove Stage-3 binding visibility):
+  --    pre-group bindings reach BOTH arms, while an arm-local named binding
+  --    stays isolated from sibling arms (unlike the sequential control).
+  (_, preSharedRes) <- rewriteHostFixture
+    [ "let rule `with_pre %(_pre : Any) [(a %(_x := \"ok\")); (b %(_y := \"ok\"))]` := \"matched_both\""
+    , "rule out := with_pre (shared := \"ok\") a shared b shared"
+    ]
+    "out"
+  preSharedExpr <- req "pre-group named binding reaches both grouped arms" preSharedRes
+  assertBool "with_pre matched with pre-group binding visible in both arms"
+    (containsBranchAppNamed "with_pre" preSharedExpr)
+
+  (_, groupedNamedRes) <- rewriteHostFixture
+    [ "let rule `pair_grp [(a %(_x : Any)); (b %(_y := \"ok\"))]` := \"leaked\""
+    , "rule out := pair_grp a (arm1_only := \"ok\") b arm1_only"
+    ]
+    "out"
+  groupedNamedExpr <- req "rewrite grouped pair_grp" groupedNamedRes
+  assertBool "grouped [...] must not propagate arm1 named binding to arm2"
+    (not (containsBranchAppNamed "pair_grp" groupedNamedExpr))
+
+  (_, seqNamedRes) <- rewriteHostFixture
+    [ "let rule `pair_seq (a %(_x : Any)) (b %(_y := \"ok\"))` := \"propagated\""
+    , "rule out := pair_seq a (arm1_only := \"ok\") b arm1_only"
+    ]
+    "out"
+  seqNamedExpr <- req "rewrite sequential pair_seq control" seqNamedRes
+  assertBool "sequential control propagates arm1 named binding to arm2"
+    (containsBranchAppNamed "pair_seq" seqNamedExpr)
+
+  -- 3. Omitted optional member contributes zero captures and zero effects, and
+  --    evaluates cleanly through both branches.
+  (scopeOmit, omitRes) <- rewriteHostFixture
+    [ "let rule `branch %(_c : Any) [(then %(_t : Expr)); (else %(_e : Expr))?]` := _t"
+    , "rule out := branch \"cond\" then \"only_then\""
+    ]
+    "out"
+  omitExpr <- req "rewrite branch without else" omitRes
+  assertBool "omitted optional arm retains GroupedBranchCaptures" (containsGroupedCapture omitExpr)
+  omitVal <- req "eval branch without else" (executeExpressionInScope scopeOmit omitExpr)
+  assertEqual "omitted optional arm returns then capture" (Right "\"only_then\"") (canonicalValueText omitVal)
+
+  (scopeBoth, bothArmsRes) <- rewriteHostFixture
+    [ "let rule `branch %(_c : Any) [(then %(_t : Expr)); (else %(_e : Expr))?]` := _e"
+    , "rule out := branch \"cond\" then \"t_val\" else \"e_val\""
+    ]
+    "out"
+  bothArmsExpr <- req "rewrite branch with else" bothArmsRes
+  bothArmsVal <- req "eval branch with else" (executeExpressionInScope scopeBoth bothArmsExpr)
+  assertEqual "present optional arm returns else capture" (Right "\"e_val\"") (canonicalValueText bothArmsVal)
+
+  -- 4. Nested coalized capture groups preserve exact entry scopes at every depth.
+  (_, nestedPosRes) <- rewriteHostFixture
+    [ "let rule `nest %(_a : Any) [(arm1 %(_b : Any) [(sub1 %(_c : Any)); (sub2 %(_d : Any))] %(_e := (\"A\"; \"B\"))); (arm2 %(_f := \"A\"))] %(_g := \"A\")` := \"ok\""
+    , "rule out := nest (vA := \"A\") arm1 (vB := \"B\") sub1 (vC := \"C\") sub2 (vD := \"D\") (vA; vB) arm2 vA vA"
+    ]
+    "out"
+  nestedPosExpr <- req "rewrite nested positive control" nestedPosRes
+  assertBool "nested group sees vA+vB in _e, vA in _f, and vA in _g"
+    (containsBranchAppNamed "nest" nestedPosExpr)
+
+  -- Negative controls for nested group isolation:
+  -- _e must not see vC from inner sub1; _f must not see vB from arm1; _g must not see vB from arm1.
+  (_, nestedNegE) <- rewriteHostFixture
+    [ "let rule `nest %(_a : Any) [(arm1 %(_b : Any) [(sub1 %(_c : Any)); (sub2 %(_d : Any))] %(_e := \"C\")); (arm2 %(_f : Any))] %(_g : Any)` := \"leaked\""
+    , "rule out := nest (vA := \"A\") arm1 (vB := \"B\") sub1 (vC := \"C\") sub2 (vD := \"D\") vC arm2 vA vA"
+    ]
+    "out"
+  nestedNegEExpr <- req "rewrite nested negative _e" nestedNegE
+  assertBool "nested _e must not see inner sub1 binding vC"
+    (not (containsBranchAppNamed "nest" nestedNegEExpr))
+
+  (_, nestedNegF) <- rewriteHostFixture
+    [ "let rule `nest %(_a : Any) [(arm1 %(_b : Any) [(sub1 %(_c : Any)); (sub2 %(_d : Any))] %(_e : Any)); (arm2 %(_f := \"B\"))] %(_g : Any)` := \"leaked\""
+    , "rule out := nest (vA := \"A\") arm1 (vB := \"B\") sub1 (vC := \"C\") sub2 (vD := \"D\") vB arm2 vB vA"
+    ]
+    "out"
+  nestedNegFExpr <- req "rewrite nested negative _f" nestedNegF
+  assertBool "nested arm2 must not see arm1 binding vB"
+    (not (containsBranchAppNamed "nest" nestedNegFExpr))
+
+  (_, nestedNegG) <- rewriteHostFixture
+    [ "let rule `nest %(_a : Any) [(arm1 %(_b : Any) [(sub1 %(_c : Any)); (sub2 %(_d : Any))] %(_e : Any)); (arm2 %(_f : Any))] %(_g := \"B\")` := \"leaked\""
+    , "rule out := nest (vA := \"A\") arm1 (vB := \"B\") sub1 (vC := \"C\") sub2 (vD := \"D\") vB arm2 vA vB"
+    ]
+    "out"
+  nestedNegGExpr <- req "rewrite nested negative _g" nestedNegG
+  assertBool "nested post-group _g must not see arm1 binding vB"
+    (not (containsBranchAppNamed "nest" nestedNegGExpr))
+
+  -- 5. Rejected candidate inside a grouped rule rolls back cleanly and falls
+  --    back to the next candidate without leaking arm1's bindings.
+  (scopeRej, rejectedFallbackRes) <- rewriteHostFixture
+    [ "let rule `pick [(a %(_x : Any)); (b %(_y := \"exact_only\"))]` := \"wrong_branch\""
+    , "let rule `pick [(a %(_x : Any)); (b %(_y : Any))]` := _y"
+    , "rule out := pick a (leaked := \"nope\") b \"fallback_ok\""
+    ]
+    "out"
+  rejectedFallbackExpr <- req "rewrite rejected grouped candidate fallback" rejectedFallbackRes
+  rejectedFallbackVal <- req "eval rejected grouped candidate fallback"
+    (executeExpressionInScope scopeRej rejectedFallbackExpr)
+  assertEqual "fallback grouped candidate returns arm2"
+    (Right "\"fallback_ok\"") (canonicalValueText rejectedFallbackVal)
+
+  -- 6. Forward wake is visible to BOTH grouped arms (rebasing both csContinuation
+  --    and csGroupEntries), while an arm1-local declaration never wakes arm2.
+  (scopeWake, forwardWakeRes) <- rewriteHostFixture
+    [ "let rule `pair [(first_arm %(_a : Any)); (second_arm %(_b : Any))]` := (_a; _b)"
+    , "rule out := pair first_arm (later_op \"one\") second_arm (later_op \"two\")"
+    , "let rule `later_op %(_x : Any)` := _x"
+    ]
+    "out"
+  forwardWakeExpr <- req "rewrite forward wake across grouped arms" forwardWakeRes
+  forwardWakeVal <- req "eval forward wake across grouped arms"
+    (executeExpressionInScope scopeWake forwardWakeExpr)
+  fw0 <- req "forwardWake@0" (accessValues forwardWakeVal (naturalValue 0))
+  fw1 <- req "forwardWake@1" (accessValues forwardWakeVal (naturalValue 1))
+  assertEqual "first_arm sees forward let rule" (Right "\"one\"") (canonicalValueText fw0)
+  assertEqual "second_arm sees forward let rule" (Right "\"two\"") (canonicalValueText fw1)
+
+  -- 7. do ... yield ... forwarding and independent per-arm block admission:
+  --    two sibling Block arms may each declare `x` without colliding, while a
+  --    collision within one arm is rejected at admission.
+  (scopeFwd, forwardDoRes) <- rewriteHostFixture
+    [ "let rule `fwd_arm [(left %(_b : Block) %(_e : Expr)); (right %(_r : Expr))]` := ((() -> Any) (do _b yield _e)) ()"
+    , "let rule base_val := \"forwarded_ok\""
+    , "rule out := fwd_arm left (rule y := base_val) y right \"unused\""
+    ]
+    "out"
+  forwardDoExpr <- req "rewrite grouped do ... yield ... forwarding" forwardDoRes
+  forwardDoVal <- req "eval grouped do ... yield ... forwarding"
+    (executeExpressionInScope scopeFwd forwardDoExpr)
+  assertEqual "forwarded grouped arm evaluates to expected value"
+    (Right "\"forwarded_ok\"") (canonicalValueText forwardDoVal)
+
+  mapM_ (\(label, okBody, badBody) -> do
+    (scopePerArm, perArmBlockRes) <- rewriteHostFixture
+      [ "let rule `two_blocks [(left %(_b1 : Block)); (right %(_b2 : Block))]` := \"admitted_ok\""
+      , "rule out := (" <> okBody <> ")"
+      ]
+      "out"
+    perArmBlockExpr <- req ("rewrite independent sibling Block arms (" <> label <> ")") perArmBlockRes
+    perArmBlockVal <- req ("eval independent sibling Block arms (" <> label <> ")")
+      (executeExpressionInScope scopePerArm perArmBlockExpr)
+    assertEqual ("independent sibling block arms succeed (" <> label <> ")")
+      (Right "\"admitted_ok\"") (canonicalValueText perArmBlockVal)
+
+    (_, collidingArmRes) <- rewriteHostFixture
+      [ "let rule `two_blocks [(left %(_b1 : Block)); (right %(_b2 : Block))]` := \"bad\""
+      , "rule out := (" <> badBody <> ")"
+      ]
+      "out"
+    case collidingArmRes of
+      Left (DeclarationAdmissionFailure _) -> pure ()
+      other -> assertFailure
+        ("intra-arm duplicate declaration must fail admission (" <> label <> "), got: " <> show (fmap (const "expr") other)))
+    [ ( "parenthesized"
+      , "two_blocks left (x := \"a\") right (x := \"b\")"
+      , "two_blocks left (x := \"a\"; x := \"b\") right (y := \"c\")"
+      )
+    , ( "multiline"
+      , "two_blocks left\n  x := \"a\"\n  right\n  x := \"b\""
+      , "two_blocks left\n  x := \"a\"\n  x := \"b\"\n  right\n  y := \"c\""
+      )
+    ]
+
+  -- 8. Parentheses transparency + identifier application precedence:
+  --    ordinary single-identifier calls stay inside horizontal phrases rather
+  --    than stealing lower-precedence infix operators (`f x | y`, `f x,`).
+  (scopePrec, precBareRes) <- rewriteHostFixture
+    [ "let rule wrap := (Any -> Any) (do yield it)"
+    , "rule out := wrap \"a\" | \"b\""
+    ]
+    "out"
+  precBareExpr <- req "rewrite wrap \"a\" | \"b\"" precBareRes
+  (scopePrecParen, precParenRes) <- rewriteHostFixture
+    [ "let rule wrap := (Any -> Any) (do yield it)"
+    , "rule out := (wrap \"a\" | \"b\")"
+    ]
+    "out"
+  precParenExpr <- req "rewrite (wrap \"a\" | \"b\")" precParenRes
+  assertEqual "parentheses do not change rewriting of wrap \"a\" | \"b\""
+    precBareExpr precParenExpr
+  precBareVal <- req "eval wrap \"a\" | \"b\"" (executeExpressionInScope scopePrec precBareExpr)
+  precParenVal <- req "eval (wrap \"a\" | \"b\")" (executeExpressionInScope scopePrecParen precParenExpr)
+  assertBool "wrap \"a\" | \"b\" equals (wrap \"a\") | \"b\" identically with or without parens"
+    (valuesProveEqual precBareVal precParenVal)

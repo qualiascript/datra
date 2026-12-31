@@ -14,6 +14,7 @@ module StringInterpolation.Matching.Layout
   , CaptureExtent (..)
   , SyntaxNode
   , syntaxNode
+  , syntaxNodeIsPhrase
   , syntaxNodeUnits
   , PrefixCandidate
   , prefixCandidates
@@ -136,6 +137,11 @@ data SyntaxNode = SyntaxNode
 
 syntaxNodeUnits :: SyntaxNode -> [SyntaxUnit]
 syntaxNodeUnits = NonEmpty.toList . nodeUnits
+
+syntaxNodeIsPhrase :: SyntaxNode -> Bool
+syntaxNodeIsPhrase node = case nodeShape node of
+  PhraseNode {} -> True
+  _ -> False
 
 type LayoutM = State (SlotIndex TokenTag, Seq SyntaxUnit)
 

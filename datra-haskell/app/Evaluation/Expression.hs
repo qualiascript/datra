@@ -30,7 +30,7 @@ import DatraLanguage.AST
   , GenericPolarity (..)
   , SimpleIdentifierString (..)
   , attachedFunctionSignature
-  , branchCaptureExpression
+  , branchCaptureExpressions
   , functionTypeSignature
   , stringTemplateBodyFromSegments
   )
@@ -330,7 +330,8 @@ evalExpressionM expressionValue = do
         evaluateSelectedDeclarationBranch reference selected []
     DeclarationBranchApplication reference captures ->
       withReferencedDeclarationBranch reference $ \selected ->
-        invokeSelectedDeclarationApplication reference selected [] (map (SourceCapture . branchCaptureExpression) captures)
+        invokeSelectedDeclarationApplication reference selected []
+          (map SourceCapture (concatMap branchCaptureExpressions captures))
     DeclarationExpression declaration ->
       Identifier.evaluateStandaloneDeclaration
         (evalInContextualContinuationScopeM ContextualIt)

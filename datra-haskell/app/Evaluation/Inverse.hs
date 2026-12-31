@@ -19,7 +19,7 @@ import DatraLanguage.AST
   , DependentDeclarationBody (..)
   , Expression (..)
   , StringTemplateInterpolation (..)
-  , branchCaptureExpression
+  , branchCaptureExpressions
   , staticStringTemplate
   , stringTemplateBodySegments
   , unmodifiedDeclaration
@@ -335,7 +335,7 @@ analyzeExpressionInverter captured frame slots evaluateStatic resolveBranch = ru
       | otherwise = hoistMaybe Nothing
     go (DeclarationBranchApplication ref captureExprs) = do
       inv <- MaybeT (resolveBranch ref)
-      resolved <- traverse (go . branchCaptureExpression) captureExprs
+      resolved <- traverse go (concatMap branchCaptureExpressions captureExprs)
       pure (composeInverseSlotInverter inv (orderedProductSlotInverter resolved))
     go _ = hoistMaybe Nothing
 

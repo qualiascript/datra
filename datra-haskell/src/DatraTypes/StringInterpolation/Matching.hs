@@ -30,7 +30,6 @@ import DatraLanguage.Cursor
   , cursorConsumeWith
   , cursorLater
   , cursorOffset
-  , cursorPeek
   , cursorStart
   )
 import StringInterpolation.Matching.Layout
@@ -44,6 +43,7 @@ import StringInterpolation.Matching.Layout
   , prefixEndOffset
   , prefixExpression
   , syntaxNode
+  , syntaxNodeIsPhrase
   , syntaxNodeUnits
   )
 import StringInterpolation.Matching.Pattern
@@ -51,7 +51,6 @@ import StringInterpolation.Matching.Pattern
   , CompiledStep (..)
   , DeclarativeMatcher
   , MatcherPart (..)
-  , SyntaxUnit (UnitSeparator)
   , compileDeclarationBranchMatcher
   , compileIdentifierApplicationMatcher
   , compileLiteralMatcher
@@ -100,6 +99,13 @@ matchCompiledPattern
 matchCompiledPattern InvalidPattern _ _ = []
 matchCompiledPattern (WholePattern kind) _ prefix =
   [[MatchedCapture kind (prefixExpression prefix) WholeCaptureExtent]]
+matchCompiledPattern (IdentifierApplicationPattern tokens kind) root prefix
+  | syntaxNodeIsPhrase root =
+      matchCompiledPattern
+        (StructuredPattern (StepTokens tokens NonEmpty.:| [StepCapture kind]))
+        root
+        prefix
+  | otherwise = []
 matchCompiledPattern (StructuredPattern steps) root prefix =
   match (NonEmpty.toList steps) (cursorStart unitList)
   where
@@ -114,9 +120,6 @@ matchCompiledPattern (StructuredPattern steps) root prefix =
       , cursorOffset suffix <= limit
       , captures <- match rest suffix
       ]
-    match (StepNoSeparator : rest) cursor
-      | Just (UnitSeparator _) <- cursorPeek cursor = []
-      | otherwise = match rest cursor
     match (StepCapture kind : rest) cursor =
       [ MatchedCapture kind captured extent : captures
       | end <- ends rest cursor

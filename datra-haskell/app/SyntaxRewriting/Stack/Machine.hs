@@ -38,9 +38,10 @@ import SyntaxRewriting.Admission
 import SyntaxRewriting.Candidates
   ( CandidateM (..)
   , CandidateRequest (..)
-  , CandidateState (..)
   , CandidateStep (..)
+  , candidateStateContinuation
   , candidateStateRejections
+  , candidateStateScope
   , candidatesFor
   , enumerateDeclarationStructuralCandidates
   , enumerateOperandStructuralCandidates
@@ -219,11 +220,11 @@ stepCandidate env expr maybeOcc candidate restSearch step frames = do
   case step of
     CandidateAwaiting req cstate -> case req of
       AwaitChild childSource k ->
-        let childEnv = candidateContinuationScope (csContinuation cstate)
+        let childEnv = candidateStateScope cstate
             parent = FrameSingle (CaptureFrame env expr maybeOcc candidate restSearch k cstate)
         in evalExpr childEnv childSource Nothing (pushFrame parent frames)
       AwaitTerminal terminalSource k -> do
-        let progressedEnv = candidateContinuationScope (csContinuation cstate)
+        let progressedEnv = candidateStateScope cstate
         rawTerminal <- liftEither (finalizeOrdinary (finalizeOrdinaryShape terminalSource))
         termOcc <- freshOccurrence
         let (terminalOutcome, _) = finalizeNodeEffects eval progressedEnv terminalSource termOcc rawTerminal []
@@ -243,7 +244,7 @@ stepCandidate env expr maybeOcc candidate restSearch step frames = do
       let observedSelected = selectCandidate eval
             (candidateSearchPurpose restSearch)
             invocationIdentity
-            (csContinuation finalState)
+            (candidateStateContinuation finalState)
             candidate
             completedCaptures
       decidePreparedCandidate env expr maybeOcc restSearch observedSelected (candidateStateRejections finalState) frames
@@ -268,7 +269,7 @@ decidePreparedCandidate env expr maybeOcc restSearch selected captureRejections 
           in commitAcceptedCandidate env expr maybeOcc restSearch selected nextFrames
         else do
           eval <- askEvaluator
-          liftEither (admitCandidateBlockCaptures eval (candidateContinuationScope (selectedContinuation selected)) selected)
+          liftEither (admitCandidateBlockCaptures eval env selected)
           commitAcceptedCandidate env expr maybeOcc restSearch selected frames
     CandidateHeld blockers fallback ->
       let held = HeldCandidate (selectedStructuralCandidate selected) restSearch
@@ -470,6 +471,8 @@ enterChildren env expr maybeOcc rejections frames = do
     LeafExpression leafExpr -> do
       raw <- liftEither (finalizeOrdinary (finalizeOrdinaryShape leafExpr))
       finishLeaf env leafExpr maybeOcc raw rejections frames
+    UnwrapGroup innerExpr ->
+      evalExpr env innerExpr maybeOcc frames
     ScopedContainer sourceExpr bodyExpr -> do
       bodyIdent <- freshIdentity
       let frame = ScopedSourceFrame env bodyExpr maybeOcc rejections bodyIdent

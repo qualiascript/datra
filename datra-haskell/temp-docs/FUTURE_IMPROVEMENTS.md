@@ -22,4 +22,4 @@ Independently review 738 LoC with 0 `app/` callers currently imported only by `t
 
 ## 4. Deferred Syntax & Standard Library Extensions
 - **Surface/stdlib `?` → `Maybe` hookup**: Unify surface optional type syntax with stdlib `Maybe` once core optionality and `libs/std.datra` are ready.
-- **Argumentative maps `{…}` in backtick identifier heads**: Support reordered whole clauses in declaration heads, building on `PR 3D`'s grouped head compiler and matching/resumption machinery.
+- **Argumentative maps `{…}` in backtick identifier heads**: Support reordered whole clauses in declaration heads, building on `LiteralTemplateCoalizedGroup` and `DependentDeclaration`'s grouped head compiler and matching/resumption machinery.

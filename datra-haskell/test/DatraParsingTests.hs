@@ -11,7 +11,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import DatraLanguage.AST
   ( BranchCapture (..)
-  , branchCaptureExpression
+  , branchCaptureExpressions
   , Expression (..)
   , DependentDeclaration
   , DependentDeclarationBody (..)
@@ -47,6 +47,7 @@ import DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate
+  , groupBranchCaptures
   )
 import Datra.TestSyntax
   ( asciiString
@@ -195,6 +196,8 @@ testTree =
         testPr3bSourceReconstructionAndPrecedence
     , testCase "PR 3C square-bracket coalized maps and >< retirement"
         testPr3cCoalizedMapBrackets
+    , testCase "PR 3D coalized capture groups [...] in backtick heads"
+        testPr3dCoalizedCaptureGroupsParsing
     , testCase "template captures keep grouped ASTs and split at their own delimiters"
         testStructuralTemplateCaptures
     , testCase "syntax regressions" regressionTests
@@ -1724,7 +1727,7 @@ regressionTests = do
         case parsed of
           Right actual@(DeclarationBranchApplication reference captures)
             | slotOffset (declarationReferenceBranch reference) == (expectedBranch :: Int)
-            , map (normalizeExpression . branchCaptureExpression) captures == map normalizeExpression expectedCaptures ->
+            , map normalizeExpression (concatMap branchCaptureExpressions captures) == map normalizeExpression expectedCaptures ->
                 assertAstRoundTrip label (renderExpression actual)
           other -> fail (label <> ": unexpected conditional parse result: " <> show other)
   assertConditionalBranch
@@ -2673,6 +2676,19 @@ genExpression =
     , fmap DeclarationExpression (declareType
         <$> (literalIdentifierExpression <$> genIdentifierString)
         <*> genExpression)
+    , Gen.subterm2 genExpression genExpression (\a b ->
+        IdentifierExpression (LiteralTemplate
+          (LiteralTemplateCoalizedGroup
+            (LiteralTemplateCapture a :| [LiteralTemplateCapture b]))))
+    , Gen.subterm2 genExpression genExpression (\a b ->
+        DeclarationBranchApplication
+          (DeclarationBranchReference
+            (IdentifierExpression (LiteralTemplate
+              (LiteralTemplateCoalizedGroup
+                (LiteralTemplateCapture (ref "Any") :| [LiteralTemplateCapture (ref "Any")]))))
+            zeroSlot
+            Nothing)
+          [GroupedBranchCaptures ([ExpressionBranchCapture a] :| [[ExpressionBranchCapture b]])])
     ]
 
 genRangeExpression :: H.Gen Expression
@@ -3037,6 +3053,147 @@ testPr3cCoalizedMapBrackets = do
   expectCanonicalRoundTrip "empty coalized map" (CoalizedMap []) "(coalized-map)"
   expectCanonicalRoundTrip "multi-member coalized map" (CoalizedMap [ref "a", ref "b"])
     "(coalized-map (ref $a) (ref $b))"
+
+testPr3dCoalizedCaptureGroupsParsing :: IO ()
+testPr3dCoalizedCaptureGroupsParsing = do
+  let expectParsed label src expected = case parseSourceExpression src of
+        Left failure -> assertFailure (label <> ": unexpected failure: " <> renderParseFailure failure)
+        Right actual -> assertEqual label expected actual
+      expectFailure label expected src = case parseSourceExpression src of
+        Left (DatraLiteralTemplateParseFailure actual) -> assertEqual (label <> " (" <> src <> ")") expected actual
+        Left failure -> assertFailure (label <> ": wrong failure: " <> renderParseFailure failure)
+        Right actual -> assertFailure (label <> ": unexpectedly parsed as " <> show actual)
+      expectSourceAndCanonicalRoundTrip label expr = do
+        let src = renderSourceExpression expr
+        case parseSourceExpression src of
+          Left failure -> assertFailure (label <> " (source reparse of " <> show src <> "): " <> renderParseFailure failure)
+          Right reparsed -> assertEqual (label <> " (source round trip)") expr reparsed
+        let canon = renderExpression expr
+        case parseDatraAst canon of
+          Left failure -> assertFailure (label <> " (canonical parse of " <> show canon <> "): " <> renderParseFailure failure)
+          Right decoded -> assertEqual (label <> " (canonical round trip)") canon (renderExpression decoded)
+
+  let datraExpr = ScopedExpression (ref "Datra") (ref "Expr")
+      ifHead = IdentifierExpression
+        (LiteralTemplate
+          (LiteralTemplateSequence
+            ( LiteralTemplateLiteral "if"
+            :| [ LiteralTemplateCapture (ref "Bool")
+               , LiteralTemplateCoalizedGroup
+                   ( LiteralTemplateSequence (LiteralTemplateLiteral "then" :| [LiteralTemplateCapture datraExpr])
+                   :| [ LiteralTemplateOptional
+                          (LiteralTemplateSequence (LiteralTemplateLiteral "else" :| [LiteralTemplateCapture datraExpr]))
+                      ]
+                   )
+               ]
+            )))
+  expectParsed "if head with coalized capture group"
+    "`if %Bool [(then %(Datra.Expr)); (else %(Datra.Expr))?]`"
+    ifHead
+  expectSourceAndCanonicalRoundTrip "if head with coalized capture group" ifHead
+
+  -- Branch compilation produces 2 branches with exact spacing and capture grouping.
+  let branches = dependentDeclarationBranches (declareValue ifHead (ref "if_body"))
+  assertEqual "if head expands to 2 branches" 2 (length branches)
+  case branches of
+    [bWithElse, bNoElse] -> do
+      assertEqual "branch 0 groups then/else as 2 sibling members"
+        [ ExpressionBranchCapture (ref "c")
+        , GroupedBranchCaptures
+            ([ExpressionBranchCapture (ref "t")] :| [[ExpressionBranchCapture (ref "e")]])
+        ]
+        (groupBranchCaptures bWithElse
+          [ ExpressionBranchCapture (ref "c")
+          , ExpressionBranchCapture (ref "t")
+          , ExpressionBranchCapture (ref "e")
+          ])
+      assertEqual "branch 1 omits else arm with 1 group member"
+        [ ExpressionBranchCapture (ref "c")
+        , GroupedBranchCaptures ([ExpressionBranchCapture (ref "t")] :| [])
+        ]
+        (groupBranchCaptures bNoElse
+          [ ExpressionBranchCapture (ref "c")
+          , ExpressionBranchCapture (ref "t")
+          ])
+      let withElseApp = DeclarationBranchApplication
+            (DeclarationBranchReference ifHead (dependentDeclarationBranchOrdinal bWithElse) Nothing)
+            [ ExpressionBranchCapture (ref "cond")
+            , GroupedBranchCaptures
+                ([ExpressionBranchCapture (ref "t")] :| [[ExpressionBranchCapture (ref "e")]])
+            ]
+          noElseApp = DeclarationBranchApplication
+            (DeclarationBranchReference ifHead (dependentDeclarationBranchOrdinal bNoElse) Nothing)
+            [ ExpressionBranchCapture (ref "cond")
+            , GroupedBranchCaptures ([ExpressionBranchCapture (ref "t")] :| [])
+            ]
+      assertEqual "source rendering flattens grouped captures cleanly (with else)"
+        "if cond then t else e"
+        (renderSourceExpression withElseApp)
+      assertEqual "source rendering flattens grouped captures cleanly (without else)"
+        "if cond then t"
+        (renderSourceExpression noElseApp)
+      assertAstRoundTrip "canonical round trip of grouped DeclarationBranchApplication (with else)"
+        (renderExpression withElseApp)
+      assertAstRoundTrip "canonical round trip of grouped DeclarationBranchApplication (without else)"
+        (renderExpression noElseApp)
+    _ -> assertFailure "expected 2 branches"
+
+  -- Nested groups and singleton groups.
+  let nestedSrc = "`outer %A [(arm1 %B [(sub1 %C); (sub2 %D)] %E); (arm2 %F)] %G`"
+  case parseSourceExpression nestedSrc of
+    Left failure -> assertFailure ("nested group parse failed: " <> renderParseFailure failure)
+    Right nestedHead -> do
+      expectSourceAndCanonicalRoundTrip "nested coalized capture groups" nestedHead
+      case dependentDeclarationBranches (declareValue nestedHead (ref "body")) of
+        [nestedBranch] ->
+          assertEqual "nested groupBranchCaptures preserves 2-level nesting"
+            [ ExpressionBranchCapture (ref "a")
+            , GroupedBranchCaptures
+                ( [ ExpressionBranchCapture (ref "b")
+                  , GroupedBranchCaptures
+                      ([ExpressionBranchCapture (ref "c")] :| [[ExpressionBranchCapture (ref "d")]])
+                  , ExpressionBranchCapture (ref "e")
+                  ]
+                :| [[ExpressionBranchCapture (ref "f")]]
+                )
+            , ExpressionBranchCapture (ref "g")
+            ]
+            (groupBranchCaptures nestedBranch
+              (map (ExpressionBranchCapture . ref) ["a", "b", "c", "d", "e", "f", "g"]))
+        other -> assertFailure ("expected 1 nested branch, got " <> show (length other))
+
+  -- Escaped literal brackets and semicolons stay literal tokens and round-trip.
+  let escapedHead = IdentifierExpression
+        (LiteralTemplate
+          (LiteralTemplateSequence
+            ( LiteralTemplateLiteral "["
+            :| [ LiteralTemplateCapture (ref "A")
+               , LiteralTemplateLiteral ";"
+               , LiteralTemplateCapture (ref "B")
+               , LiteralTemplateLiteral "]"
+               ]
+            )))
+  expectParsed "escaped literal brackets and semicolon"
+    "`\\[ %A \\; %B \\]`"
+    escapedHead
+  expectSourceAndCanonicalRoundTrip "escaped literal delimiters" escapedHead
+
+  -- Nullability and spacing diagnostics.
+  mapM_ (expectFailure "nullable coalized group" NullableLiteralTemplate)
+    [ "`[a?; b?]`"
+    , "`[a?]`"
+    , "`[[a?]; b?]`"
+    ]
+  case parseSourceExpression "`if %Bool [a?; b?]`" of
+    Left failure -> assertFailure ("non-nullable prefix with nullable group should parse: " <> renderParseFailure failure)
+    Right _ -> pure ()
+  mapM_ (expectFailure "invalid group spacing" InvalidLiteralTemplateSpacing)
+    [ "`[a;b]`"
+    , "`[a;  b]`"
+    , "`[ a; b]`"
+    , "`[a; b ]`"
+    , "`[a ; b]`"
+    ]
 
 assertIdentifierOperatorAstSyntax :: IO ()
 assertIdentifierOperatorAstSyntax = do

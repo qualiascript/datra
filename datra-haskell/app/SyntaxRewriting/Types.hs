@@ -16,6 +16,7 @@ module SyntaxRewriting.Types
   , structuralCandidateContinuation
   , isWholeCaptureCandidate
   , SelectedCandidate (..)
+  , walkSelectedCapturesContinuation
   , CandidateDecision (..)
   , SyntaxObservationRequest (..)
   , MissingDeclaration (..)
@@ -52,12 +53,14 @@ module SyntaxRewriting.Types
   , recordCandidateRejection
   ) where
 
+import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence (Seq, (|>), (><))
 import Data.Sequence qualified as Seq
 import DatraLanguage.AST (DeclarationModifier, Expression)
+import DatraLanguage.DependentDeclaration (traverseBranchCaptures)
 import DatraLanguage.Diagnostics (DatraError)
 import DatraLanguage.Diagnostics.Application
   ( CandidateRejectionReason (..) )
@@ -76,6 +79,7 @@ import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , bindParameterSlot
   , extendDependentDeclarations
+  , scopedDependentDeclarationBranchValue
   )
 import Evaluation.Scope.Frame
   ( DeclarationPublication, installBlockPublications )
@@ -182,6 +186,27 @@ data SelectedCandidate = SelectedCandidate
   , selectedContinuation :: CandidateContinuation
   , selectedInvocationIdentity :: EvaluationIdentity
   }
+
+-- | Shared continuation transition over a selected candidate's captures:
+-- linear left-to-right within each member, resetting to the saved group entry
+-- before each sibling member and upon exiting every coalized capture group.
+walkSelectedCapturesContinuation
+  :: Monad m
+  => (CandidateContinuation -> CompletedCandidateCapture -> m (b, CandidateContinuation))
+  -> CandidateContinuation
+  -> SelectedCandidate
+  -> m ([b], CandidateContinuation)
+walkSelectedCapturesContinuation step initCont selected =
+  runStateT
+    (traverseBranchCaptures stepItem runGroup branch (selectedCaptures selected))
+    initCont
+  where
+    branch = scopedDependentDeclarationBranchValue
+      (structuralCandidateDeclarationBranch (selectedStructuralCandidate selected))
+    stepItem capture = StateT (`step` capture)
+    runGroup members = StateT $ \entryCont -> do
+      results <- traverse (\member -> fst <$> runStateT member entryCont) members
+      pure (concat results, entryCont)
 
 data CandidateDecision
   = CandidateAccepted
