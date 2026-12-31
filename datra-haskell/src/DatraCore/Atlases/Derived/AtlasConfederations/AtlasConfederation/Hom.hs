@@ -153,6 +153,7 @@ data AtlasConfederationHom source target where
 
 -- The two object projections reduce to the four indices of the action.
 -- Transport it as a whole so the tag and its dependent path stay together.
+{-@ reflect indexedAction @-}
 {-@ indexedAction :: action:AtlasConfederationAction a i b j
       -> {v:AtlasConfederationAction
            (AtlasConfederationObjectScope (AtlasConfederationObject a i))
@@ -170,6 +171,7 @@ indexedAction :: AtlasConfederationAction a i b j
 indexedAction action = action
 
 -- ALIGN: ATLAS-CONFEDERATION-SELECTED-PATHS.
+{-@ reflect atlasConfederationHom @-}
 {-@ atlasConfederationHom :: s:AtlasConfederation a i -> t:AtlasConfederation b j
       -> tags:(i -> j)
       -> (tag:i -> {p:AtlasConfederationComponentHom |
@@ -178,7 +180,8 @@ indexedAction action = action
       -> {h:AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject b j) |
             confederationCompatible h
          && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness s))
-         && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness t))} @-}
+         && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness t))
+         && targetAtlasConfederationWitness (atlasConfederationWitness s) h == atlasConfederationWitness t} @-}
 atlasConfederationHom
   :: AtlasConfederation a i -> AtlasConfederation b j
   -> (i -> j) -> (i -> AtlasConfederationComponentHom)
@@ -189,6 +192,7 @@ atlasConfederationHom source target tags paths =
   PrimitiveAtlasConfederationHom (indexedAction (AtlasConfederationAction source target tags paths))
 
 -- ALIGN: ATLAS-CONFEDERATION-HOM-IDENTITY.
+{-@ reflect identityAtlasConfederationHom @-}
 {-@ identityAtlasConfederationHom :: {a:AtlasConfederationHom object object |
       confederationCompatible a && confederationSource a == Nothing && confederationTarget a == Nothing} @-}
 identityAtlasConfederationHom :: AtlasConfederationHom object object
@@ -254,6 +258,8 @@ mapAtlasConfederationIndex source (CompositeAtlasConfederationHom second first) 
 
 -- ALIGN: ATLAS-CONFEDERATION-SELECTED-COMPOSITION.
 -- ALIGN: ATLAS-CONFEDERATION-SELECTED-INTERPRETATION.
+{-@ opaque-reflect identityAtlasConfederationComponentHom @-}
+{-@ reflect mapAtlasConfederationComponent @-}
 {-@ mapAtlasConfederationComponent :: source:AtlasConfederationWitness s
       -> a:{AtlasConfederationHom s t | FamilyOwnedBy source a}
       -> tag:AtlasConfederationObjectIndex s

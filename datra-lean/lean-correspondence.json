@@ -14429,8 +14429,12 @@
         "atlasConfederationWitness",
         "atlasConfederationOwner",
         "atlasConfederationWitnessComponent",
+        "indexedAction",
+        "atlasConfederationHom",
+        "identityAtlasConfederationHom",
         "targetAtlasConfederationWitness",
-        "mapAtlasConfederationIndex"
+        "mapAtlasConfederationIndex",
+        "mapAtlasConfederationComponent"
       ],
       "types": [
         "AtlasConfederationObject",
@@ -14458,6 +14462,9 @@
         "composeAtlasConfederationHoms",
         "targetAtlasConfederationWitness",
         "mapAtlasConfederationComponent"
+      ],
+      "opaque_reflected": [
+        "identityAtlasConfederationComponentHom"
       ]
     },
     {
@@ -14487,12 +14494,41 @@
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
       "module": "AtlasConfederation.Internal",
-      "types": [],
-      "reflected": [],
-      "refinements": [
+      "types": [
+        "Occurrence"
+      ],
+      "reflected": [
         "singletonAtlasConfederationHom",
+        "injectLeft",
+        "injectRight",
+        "inclusionPath",
+        "leftInclusionPath",
+        "rightInclusionPath",
         "leftAtlasConfederationInclusion",
         "rightAtlasConfederationInclusion",
+        "occurrenceTag",
+        "indexedOccurrence",
+        "concreteTag",
+        "branchIndex",
+        "atTarget",
+        "branchPath",
+        "pairedIndex",
+        "pairedPath",
+        "mergeAtlasConfederationHoms"
+      ],
+      "refinements": [
+        "singletonAtlasConfederationHom",
+        "inclusionPath",
+        "leftInclusionPath",
+        "rightInclusionPath",
+        "leftAtlasConfederationInclusion",
+        "rightAtlasConfederationInclusion",
+        "indexedOccurrence",
+        "concreteTag",
+        "branchIndex",
+        "atTarget",
+        "branchPath",
+        "pairedPath",
         "mergeAtlasConfederationHoms"
       ],
       "lean_target": "Datra.Executable.AtlasConfederation",
@@ -14501,6 +14537,7 @@
       "embeddings": [],
       "predicates": [
         "FamilyPrimitive",
+        "MergedMember",
         "FamilyBetween"
       ],
       "refinement_aliases": [],
