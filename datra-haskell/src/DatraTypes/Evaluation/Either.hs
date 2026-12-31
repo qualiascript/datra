@@ -42,7 +42,7 @@ import Evaluation.Inhabitation
   , inhabitationRepresentative
   , unionInhabitation
   )
-import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeIntegerLimit, makeNatural, makeNothing)
+import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatural, makeNothing)
 import Evaluation.Error (InterpretingError (EitherAlternativesNotDistinct))
 import Evaluation.Federation.Structure (sequenceOperands)
 import Evaluation.Identifier
@@ -53,14 +53,18 @@ import Evaluation.Identifier
   , identifierTypeValue
   )
 import Evaluation.Map (emptyAtlasMap, makeFlatAtlasMap)
-import Evaluation.Numerical.Projection
-  ( isValuedNumericFederation
-  , valuedRangeOverlapWitness
-  )
+import Evaluation.Numerical (integerLimitNameImage)
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Namespace (unionDependentDeclarationFamilies)
 import Evaluation.Value
+import IntegerRange.Interval
+  ( IntegerInterval
+  , IntegerRangeTarget (..)
+  , integerInterval
+  , integerIntervalOverlapWitness
+  )
+import NaturalRange.Interval (NaturalRangeTarget (..))
 import ValuedIntegerRange qualified
 import ValuedNaturalRange qualified
 
@@ -357,6 +361,14 @@ decideUniverseDisjointness l r = case (exactValueForm l, exactValueForm r) of
           Just DisjointnessProved
       | otherwise = Nothing
 
+isValuedNumericFederation :: InterpretedValue -> Bool
+isValuedNumericFederation value =
+  isJust (integerLimitNameImage value)
+    || case exactValueForm value of
+      Just (ValuedNaturalRangeForm _) -> True
+      Just (ValuedIntegerRangeForm _) -> True
+      _ -> False
+
 isIndexRangeFederation :: InterpretedValue -> Bool
 isIndexRangeFederation value = case exactValueForm value of
   Just (NaturalRangeForm _) -> True
@@ -521,15 +533,30 @@ memberDisjointness member federation =
     DecisionProved _ -> DisjointnessOverlap (Just member)
     DecisionUndecidable -> DisjointnessUndecidable
 
+valuedIntegerIntervalOf :: InterpretedValue -> Maybe IntegerInterval
+valuedIntegerIntervalOf value = case exactValueForm value of
+  Just (ValuedNaturalRangeForm (EvaluatedValuedNaturalRange range)) ->
+    Just (integerInterval
+      (toInteger (ValuedNaturalRange.valuedNaturalRangeStart range))
+      (case ValuedNaturalRange.valuedNaturalRangeTarget range of
+        UpwardsTarget -> UpwardsIntegerTarget
+        FiniteNaturalTarget target -> FiniteIntegerTarget (toInteger target)))
+  Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range)) ->
+    Just (integerInterval
+      (ValuedIntegerRange.valuedIntegerRangeStart range)
+      (ValuedIntegerRange.valuedIntegerRangeTarget range))
+  _ -> Nothing
+
 rangeAlternativesDisjointness
   :: InterpretedValue
   -> InterpretedValue
   -> DisjointnessDecision
 rangeAlternativesDisjointness left right
-  | Just overlap <- valuedRangeOverlapWitness left right =
-      case overlap of
+  | Just leftInterval <- valuedIntegerIntervalOf left
+  , Just rightInterval <- valuedIntegerIntervalOf right =
+      case integerIntervalOverlapWitness leftInterval rightInterval of
         Nothing -> DisjointnessProved
-        Just witness -> DisjointnessOverlap (Just (makeIntegerLimit witness))
+        Just witness -> DisjointnessOverlap (Just (makeInteger witness))
 rangeAlternativesDisjointness left right =
   case (exactValueForm left, exactValueForm right) of
     ( Just (NaturalRangeForm (EvaluatedNaturalRange naturalRange))

@@ -19,6 +19,7 @@ import Evaluation.Identifier
   )
 import Evaluation.LimitRange (integerRangeKindOf)
 import Evaluation.Map (emptyAtlasMap)
+import Evaluation.Numerical (nonnegativeFederationInComplementedInteger)
 import Evaluation.Specification.Composition (selectFederationMember)
 import Evaluation.Specification.Decision
 import Evaluation.Value
@@ -38,6 +39,10 @@ decideStructuralSubfederation decideSubfederation source target
   | Just (CoalizationForm sourceOperand) <- exactValueForm source
   , Just (CoalizationForm targetOperand) <- exactValueForm target =
       decideSubfederation sourceOperand targetOperand
+  | Just (CoalizationForm _) <- exactValueForm target
+  , Just included <- nonnegativeFederationInComplementedInteger
+      (interpretedSemantics source) (interpretedSemantics target) =
+      if included then DecisionProved () else DecisionRefuted
   | Just (CoalizationForm sourceOperand) <- exactValueForm source =
       decideSubfederation sourceOperand target
   | Just (CoalizationForm _) <- exactValueForm target

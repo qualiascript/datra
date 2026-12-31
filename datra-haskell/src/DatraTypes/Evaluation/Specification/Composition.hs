@@ -28,7 +28,7 @@ import Evaluation.Identifier
   , declarationTargetPayloadFor
   , identifierExpressionLang
   )
-import Evaluation.Numerical.Projection
+import Evaluation.Numerical
   ( complementedIntegerTypeIncludesInfinity )
 import Evaluation.Specification.ArgumentativeMap qualified as ArgumentativeMap
 import Evaluation.Specification.Decision

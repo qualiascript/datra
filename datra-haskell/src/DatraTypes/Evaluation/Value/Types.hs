@@ -86,6 +86,9 @@ module Evaluation.Value.Types
   , EvaluatedDependentDeclarationBranch (..)
     -- * Scopes, layers & namespaces
   , ScopeActivation (..)
+  , ConstantSlotTag
+  , ConstantId
+  , OrderPoint (..)
   , ScopeConstraints (..)
   , emptyScopeConstraints
   , scopeConstraintsAreEmpty
@@ -843,26 +846,39 @@ data EvaluatedDependentDeclarationBranch = EvaluatedDependentDeclarationBranch
 -- mutable allocator.
 data ScopeActivation = ScopeActivation !DynamicScopeLabel !(Maybe ScopeActivation)
 
+data ConstantSlotTag
+type ConstantId = SlotIndex ConstantSlotTag
+
+-- | Vertex in a scope's sparse 'OrderGraph': either a lexical occurrence or
+-- an interned concrete ordered constant.
+data OrderPoint
+  = OrderOccurrence !DeclarationOccurrence
+  | OrderConstant !ConstantId
+  deriving (Eq, Ord, Show)
+
 -- | Opaque path-sensitive type refinements active in a lexical 'Scope'.
 -- Constructors and fields stay private to 'Evaluation.Value.Types' and
 -- 'Evaluation.Constraints'; all other modules observe only the opaque type.
 data ScopeConstraints = ScopeConstraints
   { constraintRefinedTypes :: !(Map DeclarationOccurrence InterpretedValue)
-  , constraintOrder :: !(OrderGraph DeclarationOccurrence)
+  , constraintOrder :: !(OrderGraph OrderPoint)
   , constraintAtoms :: !(SlotMap AtomSlotTag SymbolicTerm)
   , constraintNextAtom :: !AtomId
+  , constraintConstants :: !(SlotMap ConstantSlotTag InterpretedValue)
+  , constraintNextConstant :: !ConstantId
   , constraintImplication :: !ImplicationStore
   }
 
 emptyScopeConstraints :: ScopeConstraints
 emptyScopeConstraints =
-  ScopeConstraints Map.empty emptyOrderGraph emptySlotMap zeroSlot emptyImplicationStore
+  ScopeConstraints Map.empty emptyOrderGraph emptySlotMap zeroSlot emptySlotMap zeroSlot emptyImplicationStore
 
 scopeConstraintsAreEmpty :: ScopeConstraints -> Bool
 scopeConstraintsAreEmpty constraints =
   Map.null (constraintRefinedTypes constraints)
     && orderGraphIsEmpty (constraintOrder constraints)
     && nullSlotMap (constraintAtoms constraints)
+    && nullSlotMap (constraintConstants constraints)
     && implicationStoreIsEmpty (constraintImplication constraints)
 
 -- | A scope owns the declaration layers, path-sensitive refinements, and
