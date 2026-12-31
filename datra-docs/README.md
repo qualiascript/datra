@@ -87,7 +87,8 @@ The table lists the definitions and proofs relevant to each part of the paper.
 | 55 | Quadratic compatibility-query lower bound on a unique instance | [CompetitionQueries](../datra-lean/DatraTopology/CompetitionQueries.lean) |
 | 56 | Simultaneous changes, sink components and the four-atom example | [Exchange](../datra-lean/DatraTopology/Exchange.lean) |
 | 57 | Binary choices, slot guards, component ranks and linear graph bounds | [BinaryFilling](../datra-lean/DatraTopology/BinaryFilling.lean) |
-| 58 | Constant chains, literal vacancies and the two halves of a clause | [ThirdCandidate](../datra-lean/DatraTopology/ThirdCandidate.lean) |
+| 58 | Constant chains and literal vacancies | [ThirdCandidate](../datra-lean/DatraTopology/ThirdCandidate.lean) |
+| 59 | From 3-SAT to a second legal filling, including the supplied plan and size bounds | [ThreeSAT](../datra-lean/DatraTopology/ThreeSAT.lean) · [ThreeSATCorrect](../datra-lean/DatraTopology/ThreeSATCorrect.lean) · [ThreeSATReduction](../datra-lean/DatraTopology/ThreeSATReduction.lean) |
 
 The common step in §§28 and 30 is `testObjects_W_iff`. A map into a sheaf
 exhibits sheafification exactly when it is bijective on the tests.
@@ -182,7 +183,23 @@ strongly connected components as input. `capacity` bounds the combined graph
 sizes, and `linear_work` assumes linear graph and table operations. The
 depth first searches and the partition into pairs are described in the paper.
 
-For §58, `chain_iff`, `vacancy`, `low_iff`, `high_iff` and `high_system`
-check the chain and clause arguments after restricting the available slots.
-The paper gives the full reduction, including the arrangement of slots
-and the size of the constructed instance.
+For §58, `Third.chain_iff` and `Third.vacancy` check the chain and
+literal arguments for existence. The reduction to a *second* filling in
+§59 uses a separate construction with two final atoms.
+
+In `Datra.Topology.Exchange.ThreeSAT`, `compile` takes an indexed formula
+to three tables giving the candidate slots, prerequisite edges and a known
+placement. For fixed variable and clause counts only the edges depend on
+the formula. `compile_correct` proves the supplied placement is valid and
+that another exists exactly when the formula is satisfiable.
+`low_unique` forces the supplied placement in one order of the final atoms.
+`read_high` recovers a satisfying assignment in the other order.
+`lift_valid` constructs a competitor from any assignment and its witnesses.
+`reduction` proves the equivalence for `Routing.Legal` plans.
+
+`row_size`, `row_distinct`, `slot_degree` and `height` bound the lists,
+slot contention and prerequisite paths. `wire_iff` and `wire_inj` check
+the edge enumeration. `atom_count`, `width_eq` and `wire_count` give the
+exact dimensions. `linear_size` counts output cells and `linear_tabulation`
+bounds row and edge dispatches, formula field reads and cell writes in the
+indexed model. These are mathematical operation counts.

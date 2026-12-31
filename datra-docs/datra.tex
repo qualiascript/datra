@@ -48,8 +48,11 @@
 }
 
 
-\newcommand{\chapterline}[3]{\noindent\hyperref[#1]{\textbf{#2}}\hfill
-  \pageref{#1}\par\noindent #3\par\medskip}
+\newcommand{\chapterline}[5]{%
+  \noindent\makebox[2.8em][l]{\textbf{#2}}%
+  \hyperref[#1]{\textbf{#4}}\hfill
+  \makebox[4.7em][r]{\S\S\,#3}\makebox[2.4em][r]{\pageref{#1}}\par
+  \noindent\hspace*{2.8em}{\footnotesize #5}\par\smallskip}
 \newcommand{\El}{\operatorname{El}}
 \newcommand{\Inc}{\mathsf{DomInc}}
 \newcommand{\pt}{\mathord{*}}
@@ -78,28 +81,34 @@ in linear time on the explicit compatibility graph. For arbitrary
 prerequisite orders we characterize simultaneous changes of
 destination. With at most two fixed candidates per atom we decide
 existence and uniqueness in linear time. With three, 3-SAT reduces
-to deciding whether a given filling admits a second one.
+to deciding whether a given filling has a competitor, even when
+each slot accepts at most two atoms and each prerequisite path
+has at most two edges.
 \end{abstract}
 
 \subsection*{Contents}
-\chapterline{sec:seats}{I\quad Structured maps}
+\begingroup\small
+\chapterline{sec:seats}{I}{1--5}{Structured maps}
 {Paginations, atlas morphisms, selections and coalization.}
-\chapterline{sec:reports}{II\quad Atlas presheaves}
+\chapterline{sec:reports}{II}{6--10}{Atlas presheaves}
 {The geometric inclusion, confederations and Day convolution.}
-\chapterline{sec:probe}{III\quad The topology of assignments}
+\chapterline{sec:probe}{III}{11--18}{The topology of assignments}
 {Point probes, omission sieves and descent for dependent arguments.}
-\chapterline{sec:folios}{IV\quad Folio sums}
+\chapterline{sec:folios}{IV}{19--24}{Folio sums}
 {Finite stages, diagonal enumeration, atlas merges and common cuts.}
-\chapterline{sec:braces}{V\quad Argumentative maps}
+\chapterline{sec:braces}{V}{25--31}{Argumentative maps}
 {Written priority, base change of matching and observability of order.}
-\chapterline{sec:arity}{VI\quad Variadic arguments of a single type}
-{The family of slots, diagonal sums, variadic matching and the list object.}
-
-\chapterline{sec:telescope}{VII\quad Sequentially dependent arguments}
+\chapterline{sec:arity}{VI}{32--37}{Variadic arguments of a single type}
+{The family of slots, variadic matching and the list object.}
+\chapterline{sec:telescope}{VII}{38--41}{Sequentially dependent arguments}
 {Types over prefixes, the classifying object and descent along the tower.}
-
-\chapterline{sec:shapes}{VIII\quad Partially variable argument order}
-{Symmetry zones, observable exchanges and the cost of competing destinations.}
+\chapterline{sec:shapes}{VIII}{42--47}{Partially variable argument order}
+{Shapes, the five forms of variadic arguments and symmetry zones.}
+\chapterline{sec:zone-fill}{IX}{48--55}{The cost of filling}
+{Indexed destinations, written priority, forced pairs and query lower bounds.}
+\chapterline{sec:forced-changes}{X}{56--59}{Two candidates and three}
+{Forced changes, the binary algorithm and the reduction from 3-SAT.}
+\endgroup
 
 \noindent We use \code{()} for an atlas map, \code{[]} for coalization
 and \code{\{\}} for an argumentative map. Presheaves take values in a

@@ -233,64 +233,113 @@ filling we arrange for one distinguished filling to be present
 regardless of the truth of the formula.
 
 \newpage
+\section{A given filling and a second one}\label{sec:second}
+
 \begin{theorem}\label{thm:third}
-There is a linear size and linear time reduction from 3-SAT to
-the existence of a second filling, with the first filling given,
-at most three candidates per atom and linearly many prerequisite
-edges.
+There is a linear time reduction from 3-SAT to the existence of
+a second filling, with one filling given. Each atom has at most
+three candidates. Each slot accepts at most two atoms. Every path
+in the generating prerequisite graph has at most two edges.
 \end{theorem}
 \begin{proof}
-Take the instance of Lemma~\ref{lem:three-existence}. Index its atoms by
-\(i=1,\ldots,h\) in an order respecting their prerequisites.
-Make a further chain of the same kind with indices \(0,\ldots,h+1\),
-slots \(L_i,H_i\) and its own independent atom. Arrange the slots
-in the following consecutive bands, each in its indicated order.
+What has to vary with the formula? Fix the numbers \(v,c\) of
+variables and clauses. We shall keep the slots, candidate lists
+and given filling fixed. Only the prerequisites will vary.
+
+Write \(o=(j,k)\) for occurrence \(k\in\{0,1,2\}\) in clause
+\(j\). Write \(x(o)\) for its variable and \(s(o)\) for the bit
+making the literal true. Take one atom \(R_o\) for each occurrence,
+two atoms \(S_{x,0},S_{x,1}\) for each variable, and two atoms
+\(C_j,D_j\) for each clause. Call \(R_o,S_{x,s},C_j\) the
+\emph{principal atoms}. For each principal atom \(i\) add a
+helper \(H_i\). Finally take two atoms \(G_1,G_0\).
+
+The target is the following succession of bands. Each indexed
+letter denotes a family of distinct slots. All bands are disjoint.
 \[
- \underbrace{P_1,\ldots,P_h,\ \text{auxiliary slots}}_{\text{private}}
- \quad < \quad (L_i)_i \quad < \quad
- \text{original slots} \quad < \quad (H_i)_i .
+ (P_i)_i < (A_j)_j < L < (p_o)_o < (B_{x,0})_x
+     < (e_o)_o < (B_{x,1})_x < (Q_i)_i < U .
 \]
-For each \(i\) add a helper accepting \(P_i,H_i\). Give each
-original two-choice atom the additional choice \(P_i\), retaining
-its prerequisites. Replace each clause atom with candidates
-\(a,b,c\) by two atoms with lists
+Among the \(P_i\) put occurrences before signals. Otherwise
+any order within each band will do. The candidates are
 \[
-                \{P_i,a,A_i\},\qquad \{A_i,b,c\},
+\begin{array}{c|lll}
+ i &\multicolumn{3}{c}{\text{candidates}}\\\hline
+ R_o     &P_{R_o}     &p_o & e_o\\
+ S_{x,s} &P_{S_{x,s}} &B_{x,0}& B_{x,1}\\
+ C_j     &P_{C_j}     &p_{(j,0)}& A_j\\
+ D_j     &A_j         &p_{(j,1)}& p_{(j,2)}\\
+ H_i     &P_i         &Q_i&\\
+ G_1,G_0 &L           &U&
+\end{array}
 \]
-where \(A_i\) is a fresh auxiliary slot. Require every original
-atom, including both halves of each clause, to precede the last
-atom of the new chain. Helpers have no such requirement.
+The generating edges are precisely
+\[
+ R_o<S_{x(o),s(o)},\qquad
+ i<G_1\quad(i\text{ principal}),\qquad
+ D_j<G_1,\qquad H_i<G_0 .
+\]
+The table gives the two incidence bounds. The only paths of two
+edges pass through a signal and end at \(G_1\).
 
-When the new chain is low, this last requirement forces all the
-original atoms into the private band. The second half of each
-clause takes \(A_i\), so the first takes \(P_i\). All other original
-atoms take \(P_i\) and the helpers take \(H_i\). This is a unique
-filling in the low case, known without evaluating the formula.
+Since the \(G\)'s use \(L,U\) between them, exactly one of them
+takes \(L\). Suppose it is \(G_1\). Then \(D_j\) must take \(A_j\),
+so each \(C_j\) must take its private slot. The same deadline
+forces every other principal atom \(i\) to take \(P_i\). Hence
+\(H_i\) takes \(Q_i\). This works by our ordering of the private
+slots. It is the unique filling with \(G_1\) at \(L\).
 
-When the chain is high, each helper must take \(P_i\). The two
-halves of a clause can then be filled precisely when one of
-\(a,b,c\) is available, using \(A_i\) for the other half if needed.
-Thus a high filling exists precisely when the original instance
-has a filling.
+\newpage
+Suppose instead that \(G_0\) takes \(L\). The helpers now occupy
+all the \(P_i\). Each variable has exactly one signal at
+\(B_{x,1}\). Define \(b(x)\) to be the sign of that signal.
+The point of the order of the bands is the implication
+\[
+ R_o\text{ takes }e_o\quad\Longrightarrow\quad
+ S_{x(o),s(o)}\text{ takes }B_{x(o),1}
+ \quad\Longrightarrow\quad b(x(o))=s(o).
+\]
+Indeed \(e_o\) lies strictly between the two signal bands. For each
+clause, \(C_j,D_j\) cannot both take \(A_j\). At least one of them
+takes an occurrence slot \(p_o\), forcing \(R_o\) to take \(e_o\).
+Thus \(b\) satisfies every clause.
 
-For \(v\) indexed variables and \(c\) clauses the first instance
-has \(h=3v+4c\) atoms. We added \(h+2\) chain atoms, one independent
-atom, \(h\) helpers and one extra atom per clause. There are
-\(h+c\) new edges to the last atom in addition to the chain edges.
-Every list and every band is obtained in linear time by grouping
-occurrences by variable and scanning the groups.
+Conversely let \(b\) be a satisfying assignment. Put \(S_{x,b(x)}\)
+at \(B_{x,1}\) and the other signal at \(B_{x,0}\). For a true
+literal put \(R_o\) at \(e_o\), and for a false one at \(p_o\).
+Both choices respect the edge to the signal. For each clause
+choose one true occurrence \((j,k)\) and put
+\[
+\begin{array}{c|cc}
+ & C_j & D_j\\\hline
+ k=0 &p_{(j,0)}& A_j\\
+ k=1,2 & A_j &p_{(j,k)}
+\end{array}
+\]
+These choices do not collide, even for repeated literals. This
+gives the required second filling. In either case the increasing
+order of occupied slots recovers the source order uniquely.
+
+There are \(2v+4c\) principal atoms. Counting the rows, bands
+and edges respectively gives
+\[
+ m=4v+9c+2,\qquad n=6v+15c+2,\qquad e=4v+12c .
+\]
+With indexed variables the tables are obtained by one pass over
+their indices. Only the first family of edges reads the formula,
+once per occurrence. No search for a satisfying assignment enters
+the construction of the given filling.
 \end{proof}
 
-Thus a linear test for uniqueness with three candidates would
-give a linear test for 3-SAT. A written preference can select one
-of several fillings without settling uniqueness. Throughout these
-bounds the candidate sets are fixed. Computing them from earlier
-values is a separate problem.
+Theorems~\ref{thm:binary} and~\ref{thm:third} locate the boundary
+for fixed explicit lists. A linear time test with three candidates
+would give a linear time test for 3-SAT. A written preference can
+select one of several fillings without settling uniqueness.
 
-We began with the domain of a selection. Its shape now tells us
-which values have to be given together, and its principal views
-determine the types by base change. A symmetry zone tells us when
-we may vary the order of supply. The covering sieves tell us which
-changes of order we can observe. Even when we forget the order
-altogether, there remains the question of which value goes where.
-It is this last question that the exchange criterion decides.
+We began with the domain of a selection. Its shape tells us which
+values must be given together, and its principal views determine
+the types by base change. A symmetry zone tells us when we may
+vary the order of supply. The covering sieves tell us which changes
+of order we can observe. Even after forgetting the order we can
+still ask which value goes where. It is this last question that
+the exchange criterion decides.
