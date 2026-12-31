@@ -1179,17 +1179,19 @@ testDataTransformation =
     (const ())
     (\_ _ _ -> ())
 
-incrementDataTransformation
-  :: DataTransformationHom
-       TestDataTransformationValue
-       TestDataTransformationValue
-incrementDataTransformation =
+testPresheafEndomorphism
+  :: (Natural -> Natural)
+  -> DataTransformationHom TestDataTransformationValue TestDataTransformationValue
+testPresheafEndomorphism change =
   dataTransformationHom
     testDataTransformation
     testDataTransformation
-    (\(TestDataTransformationValue value) ->
-      TestDataTransformationValue (value + 1))
+    (\(TestDataTransformationValue value) -> TestDataTransformationValue (change value))
     (\_ _ -> ())
+
+incrementDataTransformation
+  :: DataTransformationHom TestDataTransformationValue TestDataTransformationValue
+incrementDataTransformation = testPresheafEndomorphism (+ 1)
 
 -- The initial presheaf has no navigations: evaluating a purported navigation
 -- on the represented Atlas's identity would produce a 'Void'. Consequently
@@ -1531,12 +1533,32 @@ testAtlasMembership =
                   && isNothing (unrank (atlasDataAt valueAtlas cell) 3))
               assert "coherence preserves accepted data"
                 (normalizeAtlasDatum valueAtlas cell (TestCellData 2) == TestCellData 2)
+              let packed = atlasCellDominion valueAtlas cell
+              withPageElement (atlasCellDominionElement packed) $ \selected ->
+                assert "cell projection preserves the complete padded occurrence"
+                  (sameOccurrenceObservations selected cell)
+              withAtlasCellDominion packed $ \selected carrier ->
+                assert "cell elimination preserves its occurrence, predicate and decoder"
+                  ( sameOccurrenceObservations selected cell
+                    && dominionMembership carrier (TestCellData 2)
+                    && not (dominionMembership carrier (TestCellData 3))
+                    && unrank (memberDominion carrier) 2 == Just (TestCellData 2)
+                    && isNothing (unrank (memberDominion carrier) 3)
+                  )
+              let trace = RawPageElement.pageElementTrace cell
+                  observed = withAtlasCellTrace valueAtlas page trace $ \selected ->
+                    sameOccurrenceObservations selected cell
+                      && applyInsertion (atlasCellOriginRankInsertion valueAtlas selected) (TestCellData 2) == 2
+                      && cellContainsRank valueAtlas selected 2
+                      && not (cellContainsRank valueAtlas selected 3)
+              assert "trace lookup retains the chosen origin inverse" (observed == Just True)
           ) [0, 1, 7]
         withAtlasCellDominion (atlasExtent valueAtlas) $ \_ extent ->
           assert "existential extent retains its carrier predicate"
             (dominionMembership extent (TestCellData 2)
               && not (dominionMembership extent (TestCellData 3))
-              && isNothing (unrank (memberDominion extent) 3))
+              && isNothing (unrank (memberDominion extent) 3)
+              && extentContainsRank valueAtlas 2 && not (extentContainsRank valueAtlas 3))
 
 -- The page offset makes it observable whether 'atlasDataAt' normalized its
 -- input before consulting the canonical data assignment.
@@ -2052,6 +2074,7 @@ testAtlas =
                                   assert
                                     "Yoneda acts by presheaf precomposition"
                                     (pageElementPage mapped == 0)
+                      yonedaMapComponent valueHom Category.id `seq` pure ()
                       case mapDataTransformationHom
                         (yonedaMap valueHom)
                         (Yoneda Category.id) of
@@ -3093,6 +3116,9 @@ testNavigationAndExpedition =
 testDataTransformationMap :: IO ()
 testDataTransformationMap = do
   let valueHom = dataTransformationMapHom incrementDataTransformation
+      double = testPresheafEndomorphism (* 2)
+      afterIncrement = composeDataTransformationHoms double incrementDataTransformation
+      afterDouble = incrementDataTransformation Category.. double
       identityHom =
         identityDataTransformationMapHom
           :: DataTransformationMapHom
@@ -3105,6 +3131,18 @@ testDataTransformationMap = do
           dataTransformationMapInclusionFunctor
           (Category.id Category.. valueHom Category.. Category.id)
       input = TestDataTransformationValue 29
+  dataTransformationHomNaturality afterIncrement Category.id input `seq`
+    dataTransformationHomComposition double incrementDataTransformation input `seq`
+      dataTransformationHomIdentity input `seq` pure ()
+  dataTransformationHomLeftIdentity afterIncrement `seq`
+    dataTransformationHomRightIdentity afterIncrement `seq`
+      dataTransformationHomRightIdentity identityDataTransformationHom `seq` pure ()
+  assert "natural transformation composition uses the mapped middle value"
+    ( mapDataTransformationHom afterIncrement input == TestDataTransformationValue 60
+      && mapDataTransformationHom afterDouble input == TestDataTransformationValue 59
+      && mapDataTransformationHom (Category.id Category.. afterIncrement Category.. Category.id) input
+           == TestDataTransformationValue 60
+    )
   dataTransformationMapHomNaturality valueHom Category.id input `seq`
     dataTransformationMapInclusionObject
       dataTransformationMapInclusionFunctor

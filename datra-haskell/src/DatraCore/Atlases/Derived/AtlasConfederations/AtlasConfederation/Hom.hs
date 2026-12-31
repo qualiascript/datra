@@ -48,11 +48,28 @@ type role AtlasConfederationWitness nominal
 data AtlasConfederationWitness object = AtlasConfederationWitness
   (AtlasConfederation (AtlasConfederationObjectScope object) (AtlasConfederationObjectIndex object))
 
+-- Expose the owner equation at the change of index, before packing the
+-- witness. The object projections leave the entire family unchanged.
+{-@ reflect indexedFamily @-}
+{-@ indexedFamily :: family:AtlasConfederation a i
+      -> {v:AtlasConfederation
+           (AtlasConfederationObjectScope (AtlasConfederationObject a i))
+           (AtlasConfederationObjectIndex (AtlasConfederationObject a i)) |
+           AtlasConfederationOwner v == AtlasConfederationOwner family} @-}
+indexedFamily :: AtlasConfederation a i
+  -> AtlasConfederation
+       (AtlasConfederationObjectScope (AtlasConfederationObject a i))
+       (AtlasConfederationObjectIndex (AtlasConfederationObject a i))
+indexedFamily family = family
+
 {-@ reflect atlasConfederationWitness @-}
+{-@ atlasConfederationWitness :: family:AtlasConfederation a i
+      -> {w:AtlasConfederationWitness (AtlasConfederationObject a i) |
+           atlasConfederationOwner w == AtlasConfederationOwner family} @-}
 atlasConfederationWitness
   :: AtlasConfederation scope index
   -> AtlasConfederationWitness (AtlasConfederationObject scope index)
-atlasConfederationWitness family = AtlasConfederationWitness family
+atlasConfederationWitness family = AtlasConfederationWitness (indexedFamily family)
 
 -- A symbolic identity can span two abstract indices. Compare the complete
 -- retained witnesses at a common type, including the original tag coding.
@@ -134,6 +151,24 @@ data AtlasConfederationHom source target where
 {-@ predicate FamilyOwnedBy S A = confederationCompatible A &&
       (confederationSource A == Nothing || confederationSource A == Just (atlasConfederationOwner S)) @-}
 
+-- The two object projections reduce to the four indices of the action.
+-- Transport it as a whole so the tag and its dependent path stay together.
+{-@ indexedAction :: action:AtlasConfederationAction a i b j
+      -> {v:AtlasConfederationAction
+           (AtlasConfederationObjectScope (AtlasConfederationObject a i))
+           (AtlasConfederationObjectIndex (AtlasConfederationObject a i))
+           (AtlasConfederationObjectScope (AtlasConfederationObject b j))
+           (AtlasConfederationObjectIndex (AtlasConfederationObject b j)) |
+          AtlasConfederationOwner (actionSource v) == AtlasConfederationOwner (actionSource action)
+       && AtlasConfederationOwner (actionTarget v) == AtlasConfederationOwner (actionTarget action)} @-}
+indexedAction :: AtlasConfederationAction a i b j
+  -> AtlasConfederationAction
+       (AtlasConfederationObjectScope (AtlasConfederationObject a i))
+       (AtlasConfederationObjectIndex (AtlasConfederationObject a i))
+       (AtlasConfederationObjectScope (AtlasConfederationObject b j))
+       (AtlasConfederationObjectIndex (AtlasConfederationObject b j))
+indexedAction action = action
+
 -- ALIGN: ATLAS-CONFEDERATION-SELECTED-PATHS.
 {-@ atlasConfederationHom :: s:AtlasConfederation a i -> t:AtlasConfederation b j
       -> tags:(i -> j)
@@ -149,7 +184,9 @@ atlasConfederationHom
   -> (i -> j) -> (i -> AtlasConfederationComponentHom)
   -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject b j)
 atlasConfederationHom source target tags paths =
-  PrimitiveAtlasConfederationHom (AtlasConfederationAction source target tags paths)
+  atlasConfederationWitness source `seq`
+  atlasConfederationWitness target `seq`
+  PrimitiveAtlasConfederationHom (indexedAction (AtlasConfederationAction source target tags paths))
 
 -- ALIGN: ATLAS-CONFEDERATION-HOM-IDENTITY.
 {-@ identityAtlasConfederationHom :: {a:AtlasConfederationHom object object |

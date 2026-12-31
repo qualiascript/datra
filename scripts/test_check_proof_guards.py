@@ -24,9 +24,35 @@ proofGuard value = value
 
 
 class BatchedGuardTests(unittest.TestCase):
+    def test_presheaf_client_requires_both_concrete_middle_actions(self):
+        source = guards.PRESHEAF_HOM_PUBLIC_SOURCE
+        cases = guards.PRESHEAF_HOM_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("presheafSource g == Just q", baseline.source)
+        self.assertIn("presheafTarget f == Just p", baseline.source)
+        self.assertIn("not (presheafCompatible h)", baseline.source)
+        for side, omitted, kept in (("first", "presheafTarget f", "presheafSource g"),
+                                    ("second", "presheafSource g", "presheafTarget f")):
+            direct = cases[f"presheaf hom requires {side} concrete middle"]
+            self.assertNotIn(omitted + " == Just m", direct)
+            self.assertIn(kept + " == Just m", direct)
+            self.assertIn("proofGuard _ _ _ = composeDataTransformationHoms", direct)
+        for side, arrow in (("left", "f"), ("right", "g")):
+            self.assertIn(f"h /= {arrow}", cases[f"presheaf hom retains {side} unit path"])
+
+    def test_confederation_arrows_share_a_baseline_and_keep_individual_rejections(self):
+        source = guards.CONFEDERATION_ARROW_PUBLIC_SOURCE
+        cases = guards.CONFEDERATION_COMPONENT_GUARDS | guards.CONFEDERATION_HOM_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 35))
+        self.assertEqual(baseline.source, source)
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertEqual(len(batch.spans), 35)
+        self.assertEqual(source.count('module '), 1)
+
     def test_confederation_hom_checks_the_two_selections_independently(self):
         cases = guards.CONFEDERATION_HOM_GUARDS
-        source = guards.CONFEDERATION_HOM_PUBLIC_SOURCE
+        source = guards.CONFEDERATION_ARROW_PUBLIC_SOURCE
         baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 18))
         self.assertIn("observedFamily = atlasConfederationHom", baseline.source)
         self.assertIn("observedPath = mapAtlasConfederationComponent", baseline.source)
@@ -42,7 +68,7 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertNotIn("confederationTarget f == confederationSource g", middle)
 
     def test_component_guards_reject_wrong_joins_before_identity_removal(self):
-        source = guards.CONFEDERATION_COMPONENT_PUBLIC_SOURCE
+        source = guards.CONFEDERATION_ARROW_PUBLIC_SOURCE
         cases = guards.CONFEDERATION_COMPONENT_GUARDS
         baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 18))
         self.assertIn("observedComposition = composeAtlasConfederationComponentHoms", baseline.source)

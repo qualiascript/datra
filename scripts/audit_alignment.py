@@ -128,8 +128,15 @@ def coverage_groups(entries, key):
 
 
 def coverage_by_area(entries):
-    """Count each module once in the source directory that owns its implementation."""
-    return coverage_groups(entries, source_area)
+    """Prioritize areas with the fewest partial modules, then pending-only and complete areas."""
+    def priority(pair):
+        area, counts = pair
+        partial = counts["partial"]
+        if partial:
+            return 0, partial, area
+        return (1 if counts["pending"] else 2), 0, area
+
+    return dict(sorted(coverage_groups(entries, source_area).items(), key=priority))
 
 
 def coverage_table(label, groups):
@@ -145,7 +152,7 @@ def remaining_markdown(entries, requirements):
         name, counts = pair
         return -counts["aligned"] / counts.total(), name
 
-    ordered = dict(sorted(coverage_by_area(entries).items(), key=by_progress))
+    ordered = coverage_by_area(entries)
     open_by_area = defaultdict(list)
     for entry in entries:
         if entry["coverage"] != "aligned":
@@ -160,6 +167,8 @@ def remaining_markdown(entries, requirements):
            "Pending modules also need an executable model.")
     yield ""
     yield f"[Alignment plan]({PLAN}) · [Module inventory]({MANIFEST})"
+    yield ""
+    yield "Areas with partial modules come first, ordered by increasing partial count."
     yield ""
     yield from coverage_table("Area", ordered)
     families = coverage_groups(entries, lambda entry: entry["module"].partition(".")[0])
@@ -238,7 +247,7 @@ def report_remaining(entries, roots, markdown=False):
           ", ".join(f"{count} {kind}" for kind, count in sorted(coverage.items())))
     print("Plan rows: " + ", ".join(f"{count} {kind}" for kind, count in sorted(categories.items())))
     if not roots:
-        for area, counts in sorted(coverage_by_area(entries).items()):
+        for area, counts in coverage_by_area(entries).items():
             total = sum(counts.values())
             aligned = counts["aligned"]
             print(f"  {area}: {aligned}/{total} aligned ({aligned / total:.1%}), "

@@ -42,6 +42,7 @@ module AtlasCoveredPageElement
   , coverageRankAlongArrow
   , coverageRankNormalized
   , atlasCoveredAt
+  , atlasCoveredAtResult
   , withAtlasCoveredPageElement
   , coveredPageElementValid
   , coveredPageElementOwnersAgree
@@ -154,12 +155,16 @@ coveredObservationAt owner source datum witness observe =
   withAtlasCoveredPageElementOf owner (atlasCoveredByWitness owner source datum witness) observe `seq`
   observe source datum witness `seq` ()
 
--- | Decode one finite enumeration index, retaining its checked coverage.
+-- | Preserve the requested occurrence and the success or failure of the
+-- original finite lookup. A successful result keeps its original witness.
 -- ALIGN: ATLAS-COVERED-DECODE.
+{-@ reflect atlasCoveredAt @-}
 {-@ ple atlasCoveredAt @-}
 {-@ atlasCoveredAt :: owner:Atlas a s d o f
-      -> source:{PageElement s object | cellTraceValid owner source} -> Natural
-      -> Maybe ({element:CoveredPageElement a s d | coveredPageElementValid owner element}) @-}
+      -> source:{PageElement s object | cellTraceValid owner source} -> candidate:Natural
+      -> {result:Maybe ({element:CoveredPageElement a s d | coveredPageElementValid owner element
+           && coveredPageElementSource element == SomePageElement source}) |
+           (result == Nothing <=> atlasCoverageAt owner source candidate == Nothing)} @-}
 atlasCoveredAt
   :: Atlas a s d o f -> PageElement s object -> Natural
   -> Maybe (CoveredPageElement a s d)
@@ -167,6 +172,19 @@ atlasCoveredAt owner source candidate =
   case atlasCoverageAt owner source candidate of
     Nothing -> Nothing
     Just (datum, witness) -> Just (atlasCoveredByWitness owner source datum witness)
+
+-- | Packaging a successful lookup preserves its entire dependent payload.
+{-@ ple atlasCoveredAtResult @-}
+{-@ atlasCoveredAtResult :: owner:Atlas a s d o f
+      -> source:{PageElement s object | cellTraceValid owner source}
+      -> candidate:Natural -> datum:d object
+      -> witness:{CoverageWitness a s d | atlasCoverageAt owner source candidate == Just (datum, witness)}
+      -> {atlasCoveredAt owner source candidate ==
+           Just (atlasCoveredByWitness owner source datum witness)} @-}
+atlasCoveredAtResult :: Atlas a s d o f -> PageElement s object -> Natural
+  -> d object -> CoverageWitness a s d -> ()
+atlasCoveredAtResult owner source candidate _ _ =
+  atlasCoveredAt owner source candidate `seq` ()
 
 -- | A checked successful enumeration bound supplied by coverage evidence.
 {-@ coverageWitnessBound :: owner:Atlas a s d o f

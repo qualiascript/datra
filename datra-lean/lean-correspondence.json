@@ -5448,6 +5448,174 @@
       "lean_declaration": "dataTransformationNaturalNaturality"
     },
     {
+      "id": "PRESHEAF-HOM-PRIMITIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "dataTransformationHom",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "ofNatural"
+    },
+    {
+      "id": "PRESHEAF-HOM-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "mapDataTransformationHom",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "component"
+    },
+    {
+      "id": "PRESHEAF-HOM-NATURALITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "dataTransformationHomNaturality",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "naturality"
+    },
+    {
+      "id": "PRESHEAF-HOM-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "identityDataTransformationHom",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "identityHom"
+    },
+    {
+      "id": "PRESHEAF-HOM-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "composeDataTransformationHoms",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "compose"
+    },
+    {
+      "id": "PRESHEAF-HOM-MIDDLE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "composeDataTransformationHoms",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "compatible_compose"
+    },
+    {
+      "id": "PRESHEAF-HOM-MAP-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "dataTransformationHomIdentity",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "component_identity"
+    },
+    {
+      "id": "PRESHEAF-HOM-MAP-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "dataTransformationHomComposition",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "component_compose"
+    },
+    {
+      "id": "PRESHEAF-HOM-MAP-ASSOC",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "dataTransformationHomComposition",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "component_assoc"
+    },
+    {
+      "id": "PRESHEAF-HOM-ENDPOINT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "presheafEndpoint",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "endpoint"
+    },
+    {
+      "id": "PRESHEAF-HOM-ENDPOINTS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "composeDataTransformationHoms",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "endpoints_compose"
+    },
+    {
+      "id": "PRESHEAF-HOM-LEFT-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "dataTransformationHomLeftIdentity",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "left_identity"
+    },
+    {
+      "id": "PRESHEAF-HOM-RIGHT-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "dataTransformationHomRightIdentity",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "right_identity"
+    },
+    {
+      "id": "PRESHEAF-HOM-IDENTITY-UNIQUE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "identitiesAgree",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "identities_agree"
+    },
+    {
+      "id": "PRESHEAF-HOM-ARROW-RETAINED",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "composeDataTransformationHoms",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "path_compose"
+    },
+    {
+      "id": "PRESHEAF-HOM-PRIMITIVE-VALUE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "mapDataTransformationHom",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "component_primitive"
+    },
+    {
+      "id": "PRESHEAF-HOM-BETWEEN",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "composeDataTransformationHoms",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "Between.compose"
+    },
+    {
+      "id": "PRESHEAF-HOM-SQUARE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "dataTransformationHomNaturality",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "Between.square"
+    },
+    {
+      "id": "PRESHEAF-HOM-INTERPRET",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "dataTransformationHomNaturality",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "interpret"
+    },
+    {
+      "id": "PRESHEAF-HOM-INTERPRET-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "identityDataTransformationHom",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "interpret_identity"
+    },
+    {
+      "id": "PRESHEAF-HOM-INTERPRET-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "composeDataTransformationHoms",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "interpret_compose"
+    },
+    {
+      "id": "YONEDA-HOM",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "yonedaMap",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "yonedaMap"
+    },
+    {
+      "id": "YONEDA-HOM-COMPONENT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "yonedaMapComponent",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "yonedaMap_component"
+    },
+    {
+      "id": "YONEDA-HOM-INTERPRET",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
+      "haskell_declaration": "yonedaMapComponent",
+      "lean_namespace": "Datra.Executable.DataTransformationHom",
+      "lean_declaration": "yonedaMap_interpret"
+    },
+    {
       "id": "YONEDA-PACKAGE-NATURALITY",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/LiquidInternal.hs",
       "haskell_declaration": "yonedaNaturalityForAction",
@@ -7406,6 +7574,90 @@
       "haskell_declaration": "atlasCellOriginRankAt",
       "lean_namespace": "Datra.Executable",
       "lean_declaration": "Atlas.cellOriginRankAt"
+    },
+    {
+      "id": "ATLAS-CELL-DOMINION-PACK",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "atlasCellDominion",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "cellDominion"
+    },
+    {
+      "id": "ATLAS-CELL-DOMINION-ELEMENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "atlasCellDominionElement",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "cellDominion_element"
+    },
+    {
+      "id": "ATLAS-CELL-DOMINION-SEMANTICS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "atlasCellDominion",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "cellDominion_interpretation"
+    },
+    {
+      "id": "ATLAS-EXTENT-ORIGIN-CELL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "atlasExtent",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "extent_cell"
+    },
+    {
+      "id": "ATLAS-CELL-DOMINION-RAW",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "atlasCellDominion",
+      "lean_namespace": "Datra.Executable.RawAtlasOwner",
+      "lean_declaration": "cellDominion"
+    },
+    {
+      "id": "ATLAS-CELL-DOMINION-ELIM",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "withAtlasCellDominion",
+      "lean_namespace": "Datra.Executable.RawAtlasOwner",
+      "lean_declaration": "withCellDominion"
+    },
+    {
+      "id": "ATLAS-CELL-DOMINION-OBSERVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "atlasCellDominionObservation",
+      "lean_namespace": "Datra.Executable.RawAtlasOwner",
+      "lean_declaration": "cell_observation"
+    },
+    {
+      "id": "ATLAS-EXTENT-OBSERVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "atlasExtentObservation",
+      "lean_namespace": "Datra.Executable.RawAtlasOwner",
+      "lean_declaration": "extent_observation"
+    },
+    {
+      "id": "ATLAS-CELL-DOMINION-RANK",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "atlasCellDominionObservation",
+      "lean_namespace": "Datra.Executable.RawAtlasOwner",
+      "lean_declaration": "cell_rank"
+    },
+    {
+      "id": "ATLAS-CELL-DOMINION-UNRANK",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "atlasCellDominionObservation",
+      "lean_namespace": "Datra.Executable.RawAtlasOwner",
+      "lean_declaration": "cell_unrank"
+    },
+    {
+      "id": "ATLAS-CELL-DOMINION-INDEXED",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "atlasCellDominionObservation",
+      "lean_namespace": "Datra.Executable.RawAtlasOwner",
+      "lean_declaration": "cell_toIndexed"
+    },
+    {
+      "id": "ATLAS-EXTENT-RAW-SEMANTICS",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/Internal.hs",
+      "haskell_declaration": "atlasExtentObservation",
+      "lean_namespace": "Datra.Executable.RawAtlasOwner",
+      "lean_declaration": "extent_interpretation"
     },
     {
       "id": "RANKED-COMPONENT-BACKWARD",
@@ -11900,6 +12152,20 @@
       "haskell_declaration": "associatedPartialInverse",
       "lean_namespace": "Datra.Executable.DomanialInsertion",
       "lean_declaration": "associatedPartialInverse"
+    },
+    {
+      "id": "ATLAS-CELL-TRACE-ORIGIN-PUBLIC",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/AtlasExtent.hs",
+      "haskell_declaration": "cellTraceHasOrigin",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "cellTrace_origin"
+    },
+    {
+      "id": "ATLAS-CELL-ORIGIN-RANK-PUBLIC",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasDerived/AtlasExtent/AtlasExtent.hs",
+      "haskell_declaration": "atlasCellOriginRankAt",
+      "lean_namespace": "Datra.Executable.Atlas",
+      "lean_declaration": "cellOriginRank_semantics"
     }
   ],
   "modules": [
@@ -12998,7 +13264,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Component.hs",
       "module": "AtlasConfederation.Component",
       "lean_target": "Datra.Executable.AtlasConfederation.ComponentPath",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "atlasConfederationComponentHom",
         "composeAtlasConfederationComponentHoms",
@@ -13027,8 +13293,9 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Hom.hs",
       "module": "AtlasConfederation.Hom",
       "lean_target": "Datra.Executable.AtlasConfederation.NativeHom",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
+        "indexedFamily",
         "atlasConfederationWitness",
         "atlasConfederationOwner",
         "atlasConfederationWitnessComponent",
@@ -13053,6 +13320,9 @@
         "FamilyOwnedBy"
       ],
       "refinements": [
+        "indexedFamily",
+        "atlasConfederationWitness",
+        "indexedAction",
         "atlasConfederationHom",
         "identityAtlasConfederationHom",
         "composeAtlasConfederationHoms",
@@ -13227,6 +13497,8 @@
       ],
       "reflected": [
         "atlasCellDominionElement",
+        "withAtlasCellDominion",
+        "atlasCellDominion",
         "atlasExtent",
         "cellHasOrigin",
         "cellTraceValid",
@@ -13236,8 +13508,11 @@
         "extentContainsRank"
       ],
       "refinements": [
+        "withAtlasCellDominion",
         "atlasCellDominion",
         "atlasExtent",
+        "atlasCellDominionObservation",
+        "atlasExtentObservation",
         "cellTraceHasOrigin",
         "cellNativeTrace",
         "atlasCellAt",
@@ -13263,8 +13538,7 @@
       "predicates": [],
       "refinement_aliases": [],
       "opaque_reflected": [
-        "rank",
-        "atlasCellAt"
+        "rank"
       ]
     },
     {
@@ -14310,20 +14584,53 @@
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/Internal.hs",
       "module": "DataTransformation.Internal",
       "types": [
-        "DataTransformationHom"
+        "FamilyEquality",
+        "DataTransformationHom",
+        "PresheafPath",
+        "PresheafEndpoint",
+        "IdentityAction"
       ],
       "reflected": [
-        "mapDataTransformationHom"
+        "presheafEndpoint",
+        "transportValue",
+        "reflexiveAction",
+        "identityAction",
+        "dataTransformationHom",
+        "mapDataTransformationHom",
+        "identityDataTransformationHom",
+        "composeDataTransformationHoms",
+        "yonedaMap"
       ],
       "refinements": [
-        "dataTransformationHom"
+        "reflexiveAction",
+        "identityAction",
+        "dataTransformationHom",
+        "dataTransformationHomNaturality",
+        "identityDataTransformationHom",
+        "composeDataTransformationHoms",
+        "dataTransformationHomIdentity",
+        "dataTransformationHomLeftIdentity",
+        "dataTransformationHomRightIdentity",
+        "identitiesAgree",
+        "dataTransformationHomComposition",
+        "yonedaMap",
+        "yonedaMapComponent"
       ],
-      "lean_target": "Datra.Executable.DataTransformation",
-      "coverage": "partial",
+      "lean_target": "Datra.Executable.DataTransformationHom",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [],
-      "predicates": [],
-      "refinement_aliases": []
+      "predicates": [
+        "SamePresheafPath"
+      ],
+      "refinement_aliases": [],
+      "measures": [
+        "presheafSource",
+        "presheafTarget",
+        "transformationIdentity",
+        "presheafCompatible"
+      ],
+      "opaque_reflected": []
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/DataTransformations/DataTransformation/LiquidInternal.hs",
@@ -15429,7 +15736,6 @@
       "types": [],
       "reflected": [],
       "refinements": [
-        "atlasCellDominion",
         "cellTraceHasOrigin",
         "atlasCellOriginRankAt"
       ],
@@ -15590,7 +15896,8 @@
       ],
       "reflected": [
         "coveredPageElementIdentity",
-        "atlasCoveredByWitness"
+        "atlasCoveredByWitness",
+        "atlasCoveredAt"
       ],
       "refinements": [
         "coveredPageElementIdentityAgrees",
@@ -15598,6 +15905,7 @@
         "atlasCoveredByWitness",
         "coveredObservationAt",
         "atlasCoveredAt",
+        "atlasCoveredAtResult",
         "coverageWitnessBound",
         "atlasCoverageRank",
         "coverageRankWitness",

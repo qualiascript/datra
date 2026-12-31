@@ -3,6 +3,8 @@ import Executable.ChainSequence
 import Executable.Atlas.Materialization
 import Executable.OwnedPageElement
 import Executable.Atlas.OwnedElement
+import Executable.Atlas.CellDominion
+import Executable.Atlas.CoveredObservation
 import Executable.Atlas.TransposalObjectIndex
 import Executable.StableConfederalData
 import Executable.HorizontalSum.Survey

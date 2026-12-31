@@ -51,6 +51,24 @@ class RemainingTests(unittest.TestCase):
             "DataTransformations": {"pending": 1, "partial": 1},
         })
 
+    def test_priority_uses_partial_count_even_when_pending_or_aligned_counts_differ(self):
+        entries = [
+            {"haskell_file": f"datra-haskell/src/DatraCore/{area}/{i}.hs", "coverage": status}
+            for area, statuses in [
+                ("Done", ["aligned"]),
+                ("Two", ["partial", "partial", "aligned", "aligned"]),
+                ("Models", ["pending"]),
+                ("B", ["partial", "aligned"]),
+                ("A", ["partial", "pending", "pending"]),
+            ]
+            for i, status in enumerate(statuses)
+        ]
+        self.assertEqual(list(coverage_by_area(entries)), ["A", "B", "Two", "Models", "Done"])
+        for entry in entries:
+            if entry["haskell_file"].endswith("/A/0.hs"):
+                entry["coverage"] = "aligned"
+        self.assertEqual(list(coverage_by_area(entries)), ["B", "Two", "A", "Models", "Done"])
+
     def test_only_unfinished_modules_in_audit_section(self):
         plan = (self.row + self.header + self.row + "| [B](../src/B.hs) | R + M | check model |\n"
                 + "## References\n" + self.row)

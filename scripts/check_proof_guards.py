@@ -1110,6 +1110,345 @@ def public_observation_guard(source, name, old, new, *, delegate_postcondition=F
     return guard
 
 
+CELL_DOMINION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+module CellDominionPublicGuard where
+import AtlasExtent
+import Atlas (Atlas, atlasPageElements, atlasDataAt, atlasAcceptsDatum, mapAtlasData)
+import Dominion (MembershipDominion, membershipDominion, rank)
+import DomanialInsertion.Core (applyInsertion)
+import PageElements (PageElement, originPageElement, somePageElementTraceValid)
+import PageElements.Structure
+  ( SomePageElement (..), PageElementArrow, pageElementArrow, arrowSource, arrowTarget
+  , pageElementPage, pageElementPosition )
+import Numeric.Natural (Natural)
+
+{-@ opaque-reflect rank @-}
+{-@ opaque-reflect atlasDataAt @-}
+{-@ observedCell :: owner:Atlas a s d o f
+      -> source:{PageElement s x | cellTraceValid owner source}
+      -> {p:AtlasCellDominion s d | atlasCellDominionElement p == SomePageElement source
+            && somePageElementTraceValid (atlasPageElements owner) (atlasCellDominionElement p)} @-}
+observedCell :: Atlas a s d o f -> PageElement s x -> AtlasCellDominion s d
+observedCell = atlasCellDominion
+
+{-@ observedExtent :: owner:Atlas a s d o f
+      -> {p:AtlasCellDominion s d |
+            atlasCellDominionElement p == originPageElement (atlasPageElements owner)
+            && somePageElementTraceValid (atlasPageElements owner) (atlasCellDominionElement p)} @-}
+observedExtent :: Atlas a s d o f -> AtlasCellDominion s d
+observedExtent = atlasExtent
+
+{-@ observedElimination :: p:AtlasCellDominion s d
+      -> {x:SomePageElement s | x == atlasCellDominionElement p} @-}
+observedElimination :: AtlasCellDominion s d -> SomePageElement s
+observedElimination p = withAtlasCellDominion p (\x _ -> SomePageElement x)
+
+{-@ observedCarrier :: owner:Atlas a s d o f
+      -> source:{PageElement s x | cellTraceValid owner source}
+      -> use:(forall cell. PageElement s cell -> MembershipDominion (d cell) -> r)
+      -> {withAtlasCellDominion (atlasCellDominion owner source) use ==
+           use source (membershipDominion (atlasAcceptsDatum owner source) (atlasDataAt owner source))} @-}
+observedCarrier :: Atlas a s d o f -> PageElement s x -> AtlasCellDominionHandler s d r -> ()
+observedCarrier = atlasCellDominionObservation
+
+{-@ observedOrigin :: owner:Atlas a s d o f
+      -> origin:{PageElement s x | cellTraceValid owner origin &&
+            SomePageElement origin == originPageElement (atlasPageElements owner)}
+      -> use:(forall cell. PageElement s cell -> MembershipDominion (d cell) -> r)
+      -> {atlasExtent owner == atlasCellDominion owner origin &&
+          withAtlasCellDominion (atlasExtent owner) use ==
+            use origin (membershipDominion (atlasAcceptsDatum owner origin) (atlasDataAt owner origin))} @-}
+observedOrigin :: Atlas a s d o f -> PageElement s x -> AtlasCellDominionHandler s d r -> ()
+observedOrigin = atlasExtentObservation
+
+{-@ observedOwner :: owner:Atlas a s d o f -> other:{Atlas a s d o f | other == owner}
+      -> decoder:{Atlas a s d o f | decoder == owner}
+      -> source:{PageElement s x | cellTraceValid owner source && cellTraceValid other source && cellTraceValid decoder source}
+      -> use:(forall cell. PageElement s cell -> MembershipDominion (d cell) -> r)
+      -> {withAtlasCellDominion (atlasCellDominion owner source) use ==
+           use source (membershipDominion (atlasAcceptsDatum other source) (atlasDataAt owner source)) &&
+          withAtlasCellDominion (atlasCellDominion owner source) use ==
+           use source (membershipDominion (atlasAcceptsDatum owner source) (atlasDataAt decoder source))} @-}
+observedOwner :: Atlas a s d o f -> Atlas a s d o f -> Atlas a s d o f
+  -> PageElement s x -> AtlasCellDominionHandler s d r -> ()
+observedOwner owner _ _ source use = atlasCellDominionObservation owner source use
+
+{-@ observedTrace :: owner:Atlas a s d o f
+      -> source:{PageElement s x | cellTraceValid owner source}
+      -> {cellHasOrigin owner source} @-}
+observedTrace :: Atlas a s d o f -> PageElement s x -> ()
+observedTrace = cellTraceHasOrigin
+
+{-@ observedRank :: owner:Atlas a s d o f
+      -> source:{PageElement s x | cellTraceValid owner source}
+      -> origin:{PageElement s y | cellTraceValid owner origin &&
+           SomePageElement origin == originPageElement (atlasPageElements owner)}
+      -> datum:{d x | atlasAcceptsDatum owner source datum}
+      -> {applyInsertion (atlasCellOriginRankInsertion owner source) datum
+            == rank (atlasDataAt owner origin)
+                (applyInsertion (mapAtlasData owner (pageElementArrow source origin)) datum)} @-}
+observedRank :: Atlas a s d o f -> PageElement s x -> PageElement s y -> d x -> ()
+observedRank owner source origin datum =
+  cellTraceHasOrigin owner source `seq` atlasCellOriginRankAt owner source origin datum
+
+{-@ observedRankMap :: owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s x y |
+            cellTraceValid owner (arrowSource arrow) && cellTraceValid owner (arrowTarget arrow)}
+      -> datum:{d x | atlasAcceptsDatum owner (arrowSource arrow) datum}
+      -> {applyInsertion (atlasCellOriginRankInsertion owner (arrowTarget arrow))
+            (applyInsertion (mapAtlasData owner arrow) datum)
+            == applyInsertion (atlasCellOriginRankInsertion owner (arrowSource arrow)) datum} @-}
+observedRankMap :: Atlas a s d o f -> PageElementArrow s x y -> d x -> ()
+observedRankMap owner arrow datum =
+  cellTraceHasOrigin owner (arrowSource arrow) `seq`
+  cellTraceHasOrigin owner (arrowTarget arrow) `seq`
+  cellOriginRankMap owner arrow datum
+
+{-@ observedInExtent :: owner:Atlas a s d o f
+      -> source:{PageElement s x | cellTraceValid owner source}
+      -> n:{Natural | cellContainsRank owner source n}
+      -> {extentContainsRank owner n} @-}
+observedInExtent :: Atlas a s d o f -> PageElement s x -> Natural -> ()
+observedInExtent owner source n =
+  cellTraceHasOrigin owner source `seq` cellContainsRankInExtent owner source n
+
+{-@ observedDisjoint :: owner:Atlas a s d o f
+      -> left:{PageElement s x | cellTraceValid owner left}
+      -> right:{PageElement s y | cellTraceValid owner right &&
+           pageElementPage left == pageElementPage right &&
+           pageElementPosition left /= pageElementPosition right}
+      -> n:{Natural | cellContainsRank owner left n}
+      -> {not (cellContainsRank owner right n)} @-}
+observedDisjoint :: Atlas a s d o f -> PageElement s x -> PageElement s y -> Natural -> ()
+observedDisjoint owner left right n =
+  cellTraceHasOrigin owner left `seq` cellTraceHasOrigin owner right `seq`
+  cellContainsRankDisjoint owner left right n
+
+{-@ observedTransport :: owner:Atlas a s d o f
+      -> arrow:{PageElementArrow s x y |
+            cellTraceValid owner (arrowSource arrow) && cellTraceValid owner (arrowTarget arrow)}
+      -> n:{Natural | cellContainsRank owner (arrowSource arrow) n}
+      -> {cellContainsRank owner (arrowTarget arrow) n} @-}
+observedTransport :: Atlas a s d o f -> PageElementArrow s x y -> Natural -> ()
+observedTransport owner arrow n =
+  cellTraceHasOrigin owner (arrowSource arrow) `seq`
+  cellTraceHasOrigin owner (arrowTarget arrow) `seq`
+  cellContainsRankPreserved owner arrow n
+"""
+
+CELL_DOMINION_PUBLIC_GUARDS = {}
+for label, observer, premise in (
+    ("a certified occurrence", "observedCell", "cellTraceValid owner source"),
+    ("a certified observation", "observedCarrier", "cellTraceValid owner source"),
+    ("the membership owner", "observedOwner", "other == owner"),
+    ("the decoder owner", "observedOwner", "decoder == owner"),
+    ("the extent origin", "observedOrigin", "SomePageElement origin == originPageElement (atlasPageElements owner)"),
+    ("a trace for the origin arrow", "observedTrace", "cellTraceValid owner source"),
+    ("the rank origin", "observedRank", "SomePageElement origin == originPageElement (atlasPageElements owner)"),
+    ("accepted data", "observedRank", "atlasAcceptsDatum owner source datum"),
+    ("the rank source", "observedRankMap", "cellTraceValid owner (arrowSource arrow)"),
+    ("the rank target", "observedRankMap", "cellTraceValid owner (arrowTarget arrow)"),
+    ("accepted mapped data", "observedRankMap", "atlasAcceptsDatum owner (arrowSource arrow) datum"),
+    ("a rank in the cell", "observedInExtent", "cellContainsRank owner source n"),
+    ("distinct positions", "observedDisjoint", "pageElementPosition left /= pageElementPosition right"),
+    ("the same page", "observedDisjoint", "pageElementPage left == pageElementPage right"),
+    ("the left rank", "observedDisjoint", "cellContainsRank owner left n"),
+    ("the transported rank", "observedTransport", "cellContainsRank owner (arrowSource arrow) n"),
+):
+    CELL_DOMINION_PUBLIC_GUARDS["cell dominion requires " + label] = public_observation_guard(
+        CELL_DOMINION_PUBLIC_SOURCE, observer, premise, "True")
+for label, observer, equality in (
+    ("selected cell", "observedCell", "atlasCellDominionElement p =="),
+    ("selected origin", "observedExtent", "atlasCellDominionElement p =="),
+    ("eliminated cell", "observedElimination", "x =="),
+    ("cell observation", "observedCarrier", "source) use =="),
+    ("extent package", "observedOrigin", "atlasExtent owner =="),
+    ("extent observation", "observedOrigin", "owner) use =="),
+    ("origin rank", "observedRank", "== rank"),
+    ("mapped rank", "observedRankMap", "== applyInsertion"),
+):
+    CELL_DOMINION_PUBLIC_GUARDS["cell dominion retains " + label] = public_observation_guard(
+        CELL_DOMINION_PUBLIC_SOURCE, observer, equality, equality.replace("==", "/="),
+        delegate_postcondition=True)
+
+
+PRESHEAF_HOM_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module PresheafHomPublicGuard where
+import Atlas.Presheaf (AtlasHom, presheafCompose)
+import DataTransformation
+
+{-@ observedPrimitive :: s:DataTransformation a -> t:DataTransformation b
+      -> c:(forall x. a x -> b x)
+      -> (forall x y. arrow:AtlasHom x y -> v:a y
+          -> {c (mapDataTransformation s arrow v) == mapDataTransformation t arrow (c v)})
+      -> {h:DataTransformationHom a b | presheafCompatible h && not (transformationIdentity h)
+           && presheafSource h == Just s && presheafTarget h == Just t} @-}
+observedPrimitive :: DataTransformation a -> DataTransformation b -> (forall x. a x -> b x)
+  -> (forall x y. AtlasHom x y -> a y -> ()) -> DataTransformationHom a b
+observedPrimitive = dataTransformationHom
+
+{-@ observedPrimitiveValue :: s:DataTransformation a -> t:DataTransformation b
+      -> c:(forall x. a x -> b x)
+      -> (forall x y. arrow:AtlasHom x y -> v:a y
+          -> {c (mapDataTransformation s arrow v) == mapDataTransformation t arrow (c v)})
+      -> v:a z -> {out:b z | out == c v} @-}
+observedPrimitiveValue :: DataTransformation a -> DataTransformation b -> (forall x. a x -> b x)
+  -> (forall x y. AtlasHom x y -> a y -> ()) -> a z -> b z
+observedPrimitiveValue s t c law = mapDataTransformationHom (dataTransformationHom s t c law)
+
+{-@ observedSquare :: s:DataTransformation a -> t:DataTransformation b
+      -> h:{DataTransformationHom a b | presheafCompatible h &&
+            presheafSource h == Just s && presheafTarget h == Just t}
+      -> arrow:AtlasHom x y -> v:a y
+      -> {mapDataTransformationHom h (mapDataTransformation s arrow v)
+           == mapDataTransformation t arrow (mapDataTransformationHom h v)} @-}
+observedSquare :: DataTransformation a -> DataTransformation b -> DataTransformationHom a b
+  -> AtlasHom x y -> a y -> ()
+observedSquare _ _ = dataTransformationHomNaturality
+
+{-@ observedIdentity :: {h:DataTransformationHom a a |
+      transformationIdentity h && presheafCompatible h
+      && presheafSource h == Nothing && presheafTarget h == Nothing} @-}
+observedIdentity :: DataTransformationHom a a
+observedIdentity = identityDataTransformationHom
+
+{-@ observedComposite :: g:{DataTransformationHom m b | presheafCompatible g}
+      -> f:{DataTransformationHom a m | presheafCompatible f &&
+        (transformationIdentity f || transformationIdentity g || presheafTarget f == presheafSource g)}
+      -> {h:DataTransformationHom a b | presheafCompatible h &&
+           (transformationIdentity h <=> (transformationIdentity f && transformationIdentity g)) &&
+           presheafEndpoint (presheafSource h) == (if transformationIdentity f
+             then presheafEndpoint (presheafSource g) else presheafEndpoint (presheafSource f)) &&
+           presheafEndpoint (presheafTarget h) == (if transformationIdentity g
+             then presheafEndpoint (presheafTarget f) else presheafEndpoint (presheafTarget g))} @-}
+observedComposite :: DataTransformationHom m b -> DataTransformationHom a m -> DataTransformationHom a b
+observedComposite = composeDataTransformationHoms
+
+{-@ observedChain :: s:DataTransformation a -> m:DataTransformation c -> t:DataTransformation b
+      -> g:{DataTransformationHom c b | presheafCompatible g &&
+           presheafSource g == Just m && presheafTarget g == Just t}
+      -> f:{DataTransformationHom a c | presheafCompatible f &&
+           presheafSource f == Just s && presheafTarget f == Just m}
+      -> {h:DataTransformationHom a b | presheafCompatible h &&
+           presheafSource h == Just s && presheafTarget h == Just t} @-}
+observedChain :: DataTransformation a -> DataTransformation c -> DataTransformation b
+  -> DataTransformationHom c b -> DataTransformationHom a c -> DataTransformationHom a b
+observedChain _ _ _ = composeDataTransformationHoms
+
+{-@ observedMismatch :: p:DataTransformation m -> q:{DataTransformation m | p /= q}
+      -> g:{DataTransformationHom m b | presheafCompatible g && presheafSource g == Just q}
+      -> f:{DataTransformationHom a m | presheafCompatible f && presheafTarget f == Just p}
+      -> {h:DataTransformationHom a b | not (presheafCompatible h)} @-}
+observedMismatch :: DataTransformation m -> DataTransformation m -> DataTransformationHom m b
+  -> DataTransformationHom a m -> DataTransformationHom a b
+observedMismatch _ _ = composeDataTransformationHoms
+
+{-@ observedAfter :: f:DataTransformationHom a b
+      -> {h:DataTransformationHom a b | (presheafCompatible h <=> presheafCompatible f) && h == f
+          && presheafSource h == presheafSource f && presheafTarget h == presheafTarget f} @-}
+observedAfter :: DataTransformationHom a b -> DataTransformationHom a b
+observedAfter f = dataTransformationHomLeftIdentity f `seq`
+  composeDataTransformationHoms identityDataTransformationHom f
+
+{-@ observedBefore :: g:DataTransformationHom a b
+      -> {h:DataTransformationHom a b | (presheafCompatible h <=> presheafCompatible g) && h == g
+          && presheafSource h == presheafSource g && presheafTarget h == presheafTarget g} @-}
+observedBefore :: DataTransformationHom a b -> DataTransformationHom a b
+observedBefore g = dataTransformationHomRightIdentity g `seq`
+  composeDataTransformationHoms g identityDataTransformationHom
+
+{-@ observedIdentityValue :: v:DataTransformationValue a x -> {mapDataTransformationHom identityDataTransformationHom v == v} @-}
+observedIdentityValue :: DataTransformationValue a x -> ()
+observedIdentityValue = dataTransformationHomIdentity
+
+{-@ observedCompositeValue :: g:DataTransformationHom m b -> f:DataTransformationHom a m -> v:a x
+      -> {mapDataTransformationHom (composeDataTransformationHoms g f) v
+          == mapDataTransformationHom g (mapDataTransformationHom f v)} @-}
+observedCompositeValue :: DataTransformationHom m b -> DataTransformationHom a m -> a x -> ()
+observedCompositeValue = dataTransformationHomComposition
+
+{-@ observedAssociativity :: h:DataTransformationHom n b -> g:DataTransformationHom m n
+      -> f:DataTransformationHom a m -> v:a x
+      -> {mapDataTransformationHom (composeDataTransformationHoms h (composeDataTransformationHoms g f)) v
+         == mapDataTransformationHom (composeDataTransformationHoms (composeDataTransformationHoms h g) f) v} @-}
+observedAssociativity :: DataTransformationHom n b -> DataTransformationHom m n
+  -> DataTransformationHom a m -> a x -> ()
+observedAssociativity h g f v =
+  dataTransformationHomComposition h (composeDataTransformationHoms g f) v `seq`
+  dataTransformationHomComposition g f v `seq`
+  dataTransformationHomComposition (composeDataTransformationHoms h g) f v `seq`
+  dataTransformationHomComposition h g (mapDataTransformationHom f v)
+
+{-@ observedYoneda :: AtlasHom s t
+      -> {h:DataTransformationHom (YonedaPresheaf s) (YonedaPresheaf t) |
+           presheafCompatible h && not (transformationIdentity h) &&
+           presheafSource h == Just yoneda && presheafTarget h == Just yoneda} @-}
+observedYoneda :: AtlasHom s t -> DataTransformationHom (YonedaPresheaf s) (YonedaPresheaf t)
+observedYoneda = yonedaMap
+
+{-@ observedYonedaValue :: arrow:AtlasHom s t -> entry:AtlasHom x s
+      -> {mapDataTransformationHom (yonedaMap arrow) (Yoneda entry)
+           == Yoneda (presheafCompose arrow entry)} @-}
+observedYonedaValue :: AtlasHom s t -> AtlasHom x s -> ()
+observedYonedaValue = yonedaMapComponent
+"""
+
+PRESHEAF_HOM_GUARDS = {}
+for label, observer, premise in (
+    ("constructor naturality", "observedPrimitive",
+     "c (mapDataTransformation s arrow v) == mapDataTransformation t arrow (c v)"),
+    ("square compatibility", "observedSquare", "presheafCompatible h"),
+    ("square source", "observedSquare", "presheafSource h == Just s"),
+    ("square target", "observedSquare", "presheafTarget h == Just t"),
+    ("first compatibility", "observedComposite", "presheafCompatible f"),
+    ("second compatibility", "observedComposite", "presheafCompatible g"),
+    ("same middle presheaf", "observedComposite", "presheafTarget f == presheafSource g"),
+    ("first concrete middle", "observedChain", "presheafTarget f == Just m"),
+    ("second concrete middle", "observedChain", "presheafSource g == Just m"),
+    ("different middle actions", "observedMismatch", "p /= q"),
+):
+    PRESHEAF_HOM_GUARDS["presheaf hom requires " + label] = public_observation_guard(
+        PRESHEAF_HOM_PUBLIC_SOURCE, observer, premise, "True")
+for label, observer, equality in (
+    ("primitive source", "observedPrimitive", "presheafSource h =="),
+    ("primitive target", "observedPrimitive", "presheafTarget h =="),
+    ("primitive application", "observedPrimitiveValue", "out =="),
+    ("naturality square", "observedSquare", "== mapDataTransformation t"),
+    ("empty identity source", "observedIdentity", "presheafSource h =="),
+    ("empty identity target", "observedIdentity", "presheafTarget h =="),
+    ("composed source", "observedComposite", "presheafEndpoint (presheafSource h) =="),
+    ("composed target", "observedComposite", "presheafEndpoint (presheafTarget h) =="),
+    ("typed outer source", "observedChain", "presheafSource h =="),
+    ("typed outer target", "observedChain", "presheafTarget h =="),
+    ("left unit path", "observedAfter", "h == f"),
+    ("right unit path", "observedBefore", "h == g"),
+    ("source through left identity", "observedAfter", "presheafSource h =="),
+    ("target through left identity", "observedAfter", "presheafTarget h =="),
+    ("source through right identity", "observedBefore", "presheafSource h =="),
+    ("target through right identity", "observedBefore", "presheafTarget h =="),
+    ("identity value", "observedIdentityValue", "== v"),
+    ("composition order", "observedCompositeValue", "== mapDataTransformationHom g"),
+    ("associativity", "observedAssociativity", "== mapDataTransformationHom"),
+    ("Yoneda source", "observedYoneda", "presheafSource h =="),
+    ("Yoneda target", "observedYoneda", "presheafTarget h =="),
+    ("Yoneda postcomposition", "observedYonedaValue", "== Yoneda"),
+):
+    PRESHEAF_HOM_GUARDS["presheaf hom retains " + label] = public_observation_guard(
+        PRESHEAF_HOM_PUBLIC_SOURCE, observer, equality, equality.replace("==", "/="),
+        delegate_postcondition=True)
+
+
 CONFEDERATION_PRESENTATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -1243,14 +1582,15 @@ for label, observer, equation in (
         CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, observer, equation, equation.replace("==", "/="))
 
 
-CONFEDERATION_COMPONENT_PUBLIC_SOURCE = r"""
+CONFEDERATION_ARROW_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
 #include "LiquidPlugin.h"
 {-@ LIQUID "--higherorder" @-}
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--ple" @-}
-module ConfederationComponentPublicGuard where
+module ConfederationArrowPublicGuard where
 import AtlasConfederation
 import Atlas (AtlasWitness, atlasWitnessOwner)
 import StableAtlasTransversal
@@ -1327,42 +1667,6 @@ observedFold :: (forall object. AtlasWitness object -> result)
   -> (forall s t. AtlasWitness s -> AtlasWitness t -> StableAtlasTransversal s t -> result)
   -> (result -> result -> result) -> AtlasConfederationComponentHom -> result
 observedFold = foldAtlasConfederationComponentHom
-"""
-
-CONFEDERATION_COMPONENT_GUARDS = {}
-for label, observer, premise in (
-    ("the stable path joins", "observedPrimitive", "stableCoalitionOwnersCompatible arrow"),
-    ("the stable source", "observedPrimitive", "stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner source)"),
-    ("the stable target", "observedPrimitive", "stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner target)"),
-    ("the symbolic identity owner", "observedSymbolic", "atlasWitnessOwner source == atlasWitnessOwner target"),
-    ("a common middle witness", "observedComposition", "atlasConfederationComponentTarget first == atlasConfederationComponentSource second"),
-    ("the middle before removing a left identity", "observedAfter", "middle == atlasConfederationComponentTarget first"),
-    ("the middle before removing a right identity", "observedBefore", "middle == atlasConfederationComponentSource second"),
-):
-    CONFEDERATION_COMPONENT_GUARDS["confederation component requires " + label] = public_observation_guard(
-        CONFEDERATION_COMPONENT_PUBLIC_SOURCE, observer, premise, "True")
-for kind, observer in (("primitive", "observedPrimitive"), ("identity", "observedIdentity"),
-                       ("composition", "observedComposition")):
-    for field, projection in (("source", "atlasConfederationComponentSource"),
-                              ("target", "atlasConfederationComponentTarget"),
-                              ("count", "componentPrimitives")):
-        CONFEDERATION_COMPONENT_GUARDS[f"confederation component retains {kind} {field}"] = public_observation_guard(
-            CONFEDERATION_COMPONENT_PUBLIC_SOURCE, observer, projection + " path ==", projection + " path /=")
-for field in ("source", "target"):
-    premise = f"stableCoalition{field.title()}Owner arrow == Just (atlasWitnessOwner {field})"
-    CONFEDERATION_COMPONENT_GUARDS[f"confederation component fold retains the stable {field}"] = public_observation_guard(
-        CONFEDERATION_COMPONENT_PUBLIC_SOURCE, "observedFold", premise, premise.replace("==", "/="))
-
-
-CONFEDERATION_HOM_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-{-# LANGUAGE TypeFamilies #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--higherorder" @-}
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple" @-}
-module ConfederationHomPublicGuard where
-import AtlasConfederation
 
 {-@ observedFamily :: s:AtlasConfederation a i -> t:AtlasConfederation b j
       -> tags:(i -> j)
@@ -1414,6 +1718,31 @@ observedTarget :: AtlasConfederationWitness s -> AtlasConfederationHom s t -> At
 observedTarget = targetAtlasConfederationWitness
 """
 
+CONFEDERATION_COMPONENT_GUARDS = {}
+for label, observer, premise in (
+    ("the stable path joins", "observedPrimitive", "stableCoalitionOwnersCompatible arrow"),
+    ("the stable source", "observedPrimitive", "stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner source)"),
+    ("the stable target", "observedPrimitive", "stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner target)"),
+    ("the symbolic identity owner", "observedSymbolic", "atlasWitnessOwner source == atlasWitnessOwner target"),
+    ("a common middle witness", "observedComposition", "atlasConfederationComponentTarget first == atlasConfederationComponentSource second"),
+    ("the middle before removing a left identity", "observedAfter", "middle == atlasConfederationComponentTarget first"),
+    ("the middle before removing a right identity", "observedBefore", "middle == atlasConfederationComponentSource second"),
+):
+    CONFEDERATION_COMPONENT_GUARDS["confederation component requires " + label] = public_observation_guard(
+        CONFEDERATION_ARROW_PUBLIC_SOURCE, observer, premise, "True")
+for kind, observer in (("primitive", "observedPrimitive"), ("identity", "observedIdentity"),
+                       ("composition", "observedComposition")):
+    for field, projection in (("source", "atlasConfederationComponentSource"),
+                              ("target", "atlasConfederationComponentTarget"),
+                              ("count", "componentPrimitives")):
+        CONFEDERATION_COMPONENT_GUARDS[f"confederation component retains {kind} {field}"] = public_observation_guard(
+            CONFEDERATION_ARROW_PUBLIC_SOURCE, observer, projection + " path ==", projection + " path /=")
+for field in ("source", "target"):
+    premise = f"stableCoalition{field.title()}Owner arrow == Just (atlasWitnessOwner {field})"
+    CONFEDERATION_COMPONENT_GUARDS[f"confederation component fold retains the stable {field}"] = public_observation_guard(
+        CONFEDERATION_ARROW_PUBLIC_SOURCE, "observedFold", premise, premise.replace("==", "/="))
+
+
 CONFEDERATION_HOM_GUARDS = {}
 for label, observer, condition in (
     ("callback source", "observedFamily", "atlasConfederationComponentSource p == atlasConfederationComponent s tag"),
@@ -1432,7 +1761,7 @@ for label, observer, condition in (
 ):
     weakened = label in ("callback source", "mapped callback target", "path source owner")
     CONFEDERATION_HOM_GUARDS["confederation hom checks " + label] = public_observation_guard(
-        CONFEDERATION_HOM_PUBLIC_SOURCE, observer, condition, "True" if weakened else condition.replace("==", "/="))
+        CONFEDERATION_ARROW_PUBLIC_SOURCE, observer, condition, "True" if weakened else condition.replace("==", "/="))
 for label, observer, condition in (
     ("path compatibility", "observedPath", "confederationCompatible a"),
     ("first path joins", "observedFamilyCompose", "confederationCompatible f"),
@@ -1440,7 +1769,7 @@ for label, observer, condition in (
     ("common middle family", "observedFamilyCompose", "confederationTarget f == confederationSource g"),
 ):
     CONFEDERATION_HOM_GUARDS["confederation hom requires " + label] = public_observation_guard(
-        CONFEDERATION_HOM_PUBLIC_SOURCE, observer, condition, "True")
+        CONFEDERATION_ARROW_PUBLIC_SOURCE, observer, condition, "True")
 
 
 MERGE_ACTION_PUBLIC_SOURCE = r"""
@@ -26421,6 +26750,8 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                     liquid.write_stamp(stamp, fingerprint=stamp.stem)
 
         check_group(ORDINAL_PUBLIC_SOURCE, ORDINAL_PUBLIC_GUARDS)
+        check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
+        check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
         check_group(INVERSE_ASSOCIATIVITY_SOURCE, INVERSE_ASSOCIATIVITY_GUARDS)
         check_group(INSERTION_RANGE_PUBLIC_SOURCE, INSERTION_RANGE_PUBLIC_GUARDS)
@@ -26553,8 +26884,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_GUARDS)
         check_group(CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, CONFEDERATION_PRESENTATION_GUARDS)
-        check_group(CONFEDERATION_COMPONENT_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS)
-        check_group(CONFEDERATION_HOM_PUBLIC_SOURCE, CONFEDERATION_HOM_GUARDS)
+        check_group(CONFEDERATION_ARROW_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS | CONFEDERATION_HOM_GUARDS)
         check_group(MERGE_ACTION_PUBLIC_SOURCE, MERGE_ACTION_GUARDS)
         check_group(MERGE_PAGE_PUBLIC_SOURCE, MERGE_PAGE_GUARDS)
         check_group(MERGE_RESOLUTION_PUBLIC_SOURCE, MERGE_RESOLUTION_GUARDS)
