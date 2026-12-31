@@ -504,9 +504,14 @@ module DatraTypes
   , preparedDependentSlotExpectedType
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
+  , PreparedDependentSlotCapture
+  , preparedCaptureSlot
+  , preparedCaptureRawValue
+  , preparedCaptureSlotValue
   , preparedDependentSlotRawValues
   , prepareDependentSlotApplication
   , prepareDependentSlotCapture
+  , prepareDependentSlotWitness
   , prepareDependentSlotWitnesses
   , orderedArgumentSchema
   , unorderedArgumentSchema
@@ -787,9 +792,14 @@ import Evaluation.Overload
   , preparedDependentSlotExpectedType
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
+  , PreparedDependentSlotCapture
+  , preparedCaptureSlot
+  , preparedCaptureRawValue
+  , preparedCaptureSlotValue
   , preparedDependentSlotRawValues
   , prepareDependentSlotApplication
   , prepareDependentSlotCapture
+  , prepareDependentSlotWitness
   , prepareDependentSlotWitnesses
   , concatenatedArgumentSchema
   , projectedArgumentSchema

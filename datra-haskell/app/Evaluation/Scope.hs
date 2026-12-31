@@ -52,6 +52,8 @@ module Evaluation.Scope
   , extendParameterBindings
   , bindOpenInhabitant
   , bindSyntaxSlot
+  , syntaxBindingHead
+  , syntaxBindingBinder
   , extendDependentDeclarations
   , extendDependentDeclarationsWithMembers
   , extendAllocatedDeclarations
@@ -646,6 +648,14 @@ bindSyntaxSlot
   -> Expression
   -> DependentDeclarationBinding
 bindSyntaxSlot = BoundSyntaxBinding
+
+syntaxBindingHead :: DependentDeclarationBinding -> Maybe Expression
+syntaxBindingHead (BoundSyntaxBinding writtenHead _ _ _) = writtenHead
+syntaxBindingHead _ = Nothing
+
+syntaxBindingBinder :: DependentDeclarationBinding -> Maybe BinderName
+syntaxBindingBinder (BoundSyntaxBinding _ binder _ _) = Just binder
+syntaxBindingBinder _ = Nothing
 
 -- | Install bindings with pre-reserved 'DeclarationOccurrence's onto @parent@
 -- (used when occurrences must be referenced by 'ScopeProtection' before the

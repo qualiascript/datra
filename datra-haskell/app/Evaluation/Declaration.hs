@@ -2,8 +2,13 @@
 -- cyclic seeding, and callable application over 'EvalM'.
 module Evaluation.Declaration
   ( MemberDemand (..)
-  , PreparedCaptureArg (..)
-  , DeclarationPayloadInput (..)
+  , PayloadCaptureEntry
+  , semanticPayloadEntry
+  , syntaxPayloadEntry
+  , DeclarationPayloadInput
+  , emptyPayloadInput
+  , groupedPayloadInput
+  , branchPayloadInput
   , attachDeclarationMemo
   , evaluateDeclarationDefinitionActive
   , evaluateDeclarationSchemaFor
@@ -32,13 +37,16 @@ import DatraLanguage.AST
 import DatraLanguage.ContextualDeclaration (ContextualRole (ContextualIt))
 import DatraLanguage.DependentDeclaration
   ( BranchCaptureGroup
+  , DependentDeclarationBranch
+  , branchCaptureGroup
   , dependentDeclaration
   , dependentDeclarationBranchTemplate
+  , emptyBranchCaptureGroup
   , flatBranchCaptureGroup
   , foldBranchCaptureGroup
   )
 import DatraLanguage.Scoping (declarationCaptureHeads)
-import DatraLanguage.SlotIndex (atSlot, indexedSlots)
+import DatraLanguage.SlotIndex (atSlot, indexedSlots, zipExact)
 import DatraTypes
 import DatraTypes.Evaluation
   ( EvalM
@@ -64,10 +72,6 @@ import DatraTypes.Scope
   , scopeActivation
   , scopedDeclarationOccurrence
   )
-import Evaluation.Scope.Internal
-  ( DependentDeclarationBinding (BoundSyntaxBinding, SourceDeclarationBinding)
-  , ScopedDependentDeclaration (scopedDeclarationBinding)
-  )
 import Evaluation.Declaration.Branch
   ( prepareDependentDeclarationBranchWith
   , prepareDependentDeclarationBranchWithSlots
@@ -90,9 +94,11 @@ import Evaluation.Scope
   , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
   , scopedDependentDeclarationSource
+  , syntaxBindingBinder
+  , syntaxBindingHead
   )
 import Evaluation.Scope.Contextual (extendContextualScope)
-import Evaluation.Scope.OpenFrame (captureOpenFrame, decideOpenFrameDependency)
+import Evaluation.Scope.OpenFrame (OpenFrame, captureOpenFrame, decideOpenFrameDependency)
 import Evaluation.Scope.Protection (runProtected2WithContract)
 import StringInterpolation (CaptureSlot)
 
@@ -114,13 +120,12 @@ attachDeclarationMemo scoped = do
   unseeded <- isUnseededEval
   if not unseeded
     then pure Nothing
-    else case scopedDeclarationBinding scoped of
-      SourceDeclarationBinding _
-        | Just impl <- scopedDependentDeclarationImpl scoped ->
-            Just <$> deferEval
-              (withEvalIdentity (occurrenceEvaluationIdentity (scopedDeclarationOccurrence scoped))
-                (evaluateDeclarationDefinitionActive scoped (scopedDependentDeclarationScope scoped) impl))
-      _ -> pure Nothing
+    else case scopedDependentDeclarationSource scoped of
+      Just (_, impl) ->
+        Just <$> deferEval
+          (withEvalIdentity (occurrenceEvaluationIdentity (scopedDeclarationOccurrence scoped))
+            (evaluateDeclarationDefinitionActive scoped (scopedDependentDeclarationScope scoped) impl))
+      Nothing -> pure Nothing
 
 -- | Evaluate a declaration's RHS expression in @captured@ with @scoped@ set as
 -- the active declaration owner.
@@ -203,27 +208,119 @@ prepareSelectedDeclarationBranch selected targets = do
           _ -> prepareDependentSlotWith (evalSchema slot) descriptor)
         (dependentDeclarationBranchTemplate (scopedDependentDeclarationBranchValue selected))
 
--- | Single validated capture entry pairing a slot with its unwrapped payload,
--- slot-wrapped value, and optional lexical value binding (omitted when the
--- slot is already bound as a 'BoundSyntaxBinding').
-data PreparedCaptureArg = PreparedCaptureArg
-  { preparedCaptureSlot :: !PreparedDependentSlot
-  , preparedCaptureRawValue :: !InterpretedValue
-  , preparedCaptureSlotValue :: !InterpretedValue
-  , preparedCaptureNamedBinding :: !(Maybe BinderName)
-  }
+-- | Opaque validated capture entry for 'evaluateDeclarationPayload'.
+-- Semantic entries expose their slot's name as a lexical parameter binding;
+-- syntax entries leave lexical binding ownership to 'BoundSyntaxBinding'.
+data PayloadCaptureEntry
+  = SemanticPayloadEntry !PreparedDependentSlotCapture
+  | SyntaxPayloadEntry !PreparedDependentSlotCapture
 
--- | Single structured input to 'evaluateDeclarationPayload', keeping grouped
--- positional captures and lexical syntax bindings together without parallel
--- list re-alignment.
+semanticPayloadEntry :: PreparedDependentSlotCapture -> PayloadCaptureEntry
+semanticPayloadEntry = SemanticPayloadEntry
+
+syntaxPayloadEntry :: PreparedDependentSlotCapture -> PayloadCaptureEntry
+syntaxPayloadEntry = SyntaxPayloadEntry
+
+entryCapture :: PayloadCaptureEntry -> PreparedDependentSlotCapture
+entryCapture (SemanticPayloadEntry cap) = cap
+entryCapture (SyntaxPayloadEntry cap) = cap
+
+entryNamedBinding :: PayloadCaptureEntry -> Maybe (BinderName, InterpretedValue)
+entryNamedBinding (SyntaxPayloadEntry _) = Nothing
+entryNamedBinding (SemanticPayloadEntry cap) =
+  (, preparedCaptureRawValue cap) <$> preparedDependentSlotName (preparedCaptureSlot cap)
+
+-- | Opaque structured input to 'evaluateDeclarationPayload', keeping grouped
+-- positional captures and lexical syntax bindings together.
 data DeclarationPayloadInput = DeclarationPayloadInput
-  { payloadCaptureGroup :: !(BranchCaptureGroup PreparedCaptureArg)
+  { payloadCaptureGroup :: !(BranchCaptureGroup PayloadCaptureEntry)
   , payloadSyntaxBindings :: ![DependentDeclarationBinding]
   }
+
+emptyPayloadInput :: [DependentDeclarationBinding] -> DeclarationPayloadInput
+emptyPayloadInput = DeclarationPayloadInput emptyBranchCaptureGroup
+
+groupedPayloadInput
+  :: BranchCaptureGroup PayloadCaptureEntry
+  -> [DependentDeclarationBinding]
+  -> DeclarationPayloadInput
+groupedPayloadInput = DeclarationPayloadInput
+
+branchPayloadInput
+  :: Maybe DependentDeclarationBranch
+  -> [PreparedDependentSlotCapture]
+  -> [DependentDeclarationBinding]
+  -> DeclarationPayloadInput
+branchPayloadInput maybeBranch captures =
+  DeclarationPayloadInput
+    (maybe flatBranchCaptureGroup branchCaptureGroup maybeBranch (map semanticPayloadEntry captures))
+
+payloadHasCaptures :: DeclarationPayloadInput -> Bool
+payloadHasCaptures = not . null . payloadCaptureGroup
+
+payloadNamedBindings :: DeclarationPayloadInput -> [(BinderName, InterpretedValue)]
+payloadNamedBindings = mapMaybe entryNamedBinding . toList . payloadCaptureGroup
+
+payloadCallableValues :: DeclarationPayloadInput -> [InterpretedValue]
+payloadCallableValues =
+  foldBranchCaptureGroup packCoalizedCaptureGroup
+    . fmap (preparedCaptureSlotValue . entryCapture)
+    . payloadCaptureGroup
 
 packCoalizedCaptureGroup :: NonEmpty [InterpretedValue] -> InterpretedValue
 packCoalizedCaptureGroup =
   coalizeValue . makeFlatAtlasMap . map makeFlatAtlasMap . NonEmpty.toList
+
+data InstalledPayloadScope = InstalledPayloadScope
+  { installedImplementationScope :: !Scope
+  , installedScopeIsEmpty :: !Bool
+  , installedOpenFrame :: OpenFrame ()
+  }
+
+canUseMemoizedImplementation :: Bool -> InstalledPayloadScope -> Expression -> Bool
+canUseMemoizedImplementation unseeded installed implementation =
+  unseeded
+    && (installedScopeIsEmpty installed
+        || decisionRefuted (decideOpenFrameDependency (installedOpenFrame installed) implementation))
+
+installPayloadScope
+  :: ScopedDependentDeclaration
+  -> Scope
+  -> Scope
+  -> DeclarationPayloadInput
+  -> EvalM InstalledPayloadScope
+installPayloadScope scoped captured absentScope input = do
+  let entries = toList (payloadCaptureGroup input)
+      captures = map (preparedCaptureSlot . entryCapture) entries
+      syntaxBindings = payloadSyntaxBindings input
+      namedBindings = payloadNamedBindings input
+      contextualScope
+        | null entries = captured
+        | otherwise = extendContextualScope ContextualIt contextualArgument captured
+      contextualArgument = packPositionalAggregate <$> traverse contextualCapture entries
+  absentBindings <- absentBranchCaptureBindings scoped absentScope captures syntaxBindings
+  let allSyntaxBindings = syntaxBindings <> absentBindings
+      implementationScope = extendDependentDeclarations allSyntaxBindings
+        (extendParameterBindings namedBindings contextualScope)
+      frameBinders =
+        map fst namedBindings <> mapMaybe syntaxBindingBinder allSyntaxBindings
+  pure InstalledPayloadScope
+    { installedImplementationScope = implementationScope
+    , installedScopeIsEmpty = null entries && null allSyntaxBindings
+    , installedOpenFrame = captureOpenFrame [(binder, ()) | binder <- frameBinders] ()
+    }
+  where
+    contextualCapture entry =
+      let cap = entryCapture entry
+          slot = preparedCaptureSlot cap
+          value = preparedCaptureSlotValue cap
+          schema = preparedDependentSlotTarget slot
+      in case preparedDependentSlotName slot of
+          Just name -> do
+            let rawVal = snd (suppliedArgumentValue value)
+            specified <- specifyCaptureSlot rawVal schema
+            pure (namedSlotAssignedValue (requiredNamedSlotBinding name) schema rawVal specified)
+          Nothing -> specifyCaptureSlot value schema
 
 -- | Evaluate a selected declaration with its prepared bindings (installing
 -- absent-branch syntax defaults at @absentScope@). When 'MemberDemand' is
@@ -243,20 +340,8 @@ evaluateDeclarationPayload
 evaluateDeclarationPayload demand scoped admitted mAbsentScope maybeAnnotation implementation
     input template = do
   let absentScope = fromMaybe captured mAbsentScope
-      captureEntries = toList (payloadCaptureGroup input)
-      captures = map preparedCaptureSlot captureEntries
-      syntaxBindings = payloadSyntaxBindings input
-      bindings =
-        [ (name, preparedCaptureRawValue entry)
-        | entry <- captureEntries
-        , Just name <- [preparedCaptureNamedBinding entry]
-        ]
-      callableValues = foldBranchCaptureGroup packCoalizedCaptureGroup
-        (fmap preparedCaptureSlotValue (payloadCaptureGroup input))
-  absentBindings <- absentBranchCaptureBindings scoped absentScope captures syntaxBindings
-  let allSyntaxBindings = syntaxBindings <> absentBindings
-      implementationScope = extendDependentDeclarations allSyntaxBindings
-        (extendParameterBindings bindings contextualScope)
+  installed <- installPayloadScope scoped captured absentScope input
+  let implementationScope = installedImplementationScope installed
       evaluateAnnotation annExpr = do
         annVal <- withEvalScope implementationScope (evalExpression annExpr)
         liftEitherEval (requireNonSingletonTypeAnnotation annVal)
@@ -266,21 +351,14 @@ evaluateDeclarationPayload demand scoped admitted mAbsentScope maybeAnnotation i
       evaluateAnnotation annExpr
     _ -> do
       unseeded <- isUnseededEval
-      let memoEligible = unseeded &&
-            ( (null captures && null allSyntaxBindings)
-              || let frame = captureOpenFrame
-                       ( [(name, ()) | (name, _) <- bindings]
-                         <> [(b, ()) | BoundSyntaxBinding _ b _ _ <- allSyntaxBindings]
-                       ) ()
-                 in decisionRefuted (decideOpenFrameDependency frame implementation)
-            )
       implementationValue <- case admitted >>= declarationMemoizedImplementation of
-        Just memoized | memoEligible -> liftEitherEval memoized
+        Just memoized | canUseMemoizedImplementation unseeded installed implementation ->
+          liftEitherEval memoized
         _ -> evaluateDeclarationDefinitionActive scoped implementationScope implementation
-      payload <- if null captures
+      payload <- if not (payloadHasCaptures input)
         then pure implementationValue
         else applyDeclarationCallableToValues implementationScope implementationValue
-          callableValues
+          (payloadCallableValues input)
       case maybeAnnotation of
         Just annExpr -> do
           annVal <- evaluateAnnotation annExpr
@@ -289,22 +367,6 @@ evaluateDeclarationPayload demand scoped admitted mAbsentScope maybeAnnotation i
       pure (withFunctionSyntax template payload)
   where
     captured = scopedDependentDeclarationScope scoped
-    captureList = toList (payloadCaptureGroup input)
-    contextualScope
-      | null captureList = captured
-      | otherwise = extendContextualScope ContextualIt contextualArgument captured
-    contextualArgument = packPositionalAggregate <$> traverse contextualCapture captureList
-
-    contextualCapture entry =
-      let capture = preparedCaptureSlot entry
-          value = preparedCaptureSlotValue entry
-          schema = preparedDependentSlotTarget capture
-      in case preparedDependentSlotName capture of
-          Just name -> do
-            let rawVal = snd (suppliedArgumentValue value)
-            specified <- specifyCaptureSlot rawVal schema
-            pure (namedSlotAssignedValue (requiredNamedSlotBinding name) schema rawVal specified)
-          Nothing -> specifyCaptureSlot value schema
 
 -- | Bind any named capture declared in another branch of the same declaration
 -- head to @()@ (@AtlasMap []@) at @absentScope@ so both syntax forwarding and
@@ -321,8 +383,6 @@ absentBranchCaptureBindings scoped absentScope captures syntaxBindings =
     presentHeads =
       mapMaybe preparedDependentSlotHead captures
         <> mapMaybe syntaxBindingHead syntaxBindings
-    syntaxBindingHead (BoundSyntaxBinding writtenHead _ _ _) = writtenHead
-    syntaxBindingHead _ = Nothing
     absentHeads =
       [ headExpr
       | Just ownerHead <- [scopedDependentDeclarationHead scoped]
@@ -347,16 +407,11 @@ evaluateSourceWitnessPayload
 evaluateSourceWitnessPayload demand scoped admitted maybeAnnotation implementation branch values = do
   let captures = preparedDeclarationCaptures branch
       template = preparedDeclarationTemplate branch
-  prepared <- liftEitherEval (prepareDependentSlotWitnesses captures values)
-  let args = zipWith3
-        (\slot rawVal slotVal ->
-          PreparedCaptureArg slot rawVal slotVal (preparedDependentSlotName slot))
-        captures
-        (preparedDependentSlotRawValues prepared)
-        (preparedDependentSlotValues prepared)
+  paired <- liftEitherEval $ maybe (Left (OverloadError OverloadNoMatch)) Right (zipExact captures values)
+  prepared <- liftEitherEval (traverse (uncurry prepareDependentSlotWitness) paired)
   evaluateDeclarationPayload
     demand scoped admitted Nothing maybeAnnotation implementation
-    (DeclarationPayloadInput (flatBranchCaptureGroup args) [])
+    (branchPayloadInput Nothing prepared [])
     template
 
 evaluateCanonicalWitnessPayload

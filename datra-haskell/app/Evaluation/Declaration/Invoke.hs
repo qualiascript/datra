@@ -26,11 +26,8 @@ import DatraLanguage.DependentDeclaration
   ( BranchCaptureGroup
   , DependentDeclarationBranch
   , ShadowingProtection (..)
-  , branchCaptureGroup
   , dependentDeclaration
   , dependentDeclarationBranchOrdinal
-  , emptyBranchCaptureGroup
-  , flatBranchCaptureGroup
   , foldBlockEntry
   , traverseBranchCaptureGroupWith
   )
@@ -67,18 +64,22 @@ import Evaluation.Scope.Internal
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration
-  ( DeclarationPayloadInput (..)
-  , MemberDemand (..)
-  , PreparedCaptureArg (..)
+  ( MemberDemand (..)
+  , PayloadCaptureEntry
   , applyDeclarationCallableToValues
   , applyDeclarationValue
+  , branchPayloadInput
   , captureDeclarationArgument
   , captureDeclarationSchema
+  , emptyPayloadInput
   , evaluateDeclarationPayload
   , evaluateSourceWitnessPayload
+  , groupedPayloadInput
   , prepareDependentDeclarationBranch
   , prepareSelectedDeclarationBranch
   , preparedDeclarationValue
+  , semanticPayloadEntry
+  , syntaxPayloadEntry
   )
 import Evaluation.Declaration.Admission (admitSingleDeclaration)
 import Evaluation.Declaration.Canonical
@@ -188,25 +189,35 @@ invokeSeededDeclarationBranch seed captures = do
     then pure seeded
     else applyCallableToCaptures seeded captures
 
-data DirectBranchArg = DirectBranchArg
-  { directArgSlot :: !PreparedDependentSlot
-  , directArgNamed :: !(Maybe BinderName)
-  , directArgValue :: !InterpretedValue
-  }
+data DirectBranchArg
+  = DirectSemanticArg !PreparedDependentSlot !InterpretedValue
+  | DirectSyntaxArg !PreparedDependentSlot !InterpretedValue
 
-prepareDirectCaptureArg :: DirectBranchArg -> Either InterpretingError PreparedCaptureArg
-prepareDirectCaptureArg arg = do
-  (rawVal, slotVal) <- prepareDependentSlotCapture (directArgSlot arg) (directArgValue arg)
-  pure (PreparedCaptureArg (directArgSlot arg) rawVal slotVal (directArgNamed arg))
+directArgValue :: DirectBranchArg -> InterpretedValue
+directArgValue (DirectSemanticArg _ val) = val
+directArgValue (DirectSyntaxArg _ val) = val
+
+withDirectArgValue :: DirectBranchArg -> InterpretedValue -> DirectBranchArg
+withDirectArgValue (DirectSemanticArg slot _) val = DirectSemanticArg slot val
+withDirectArgValue (DirectSyntaxArg slot _) val = DirectSyntaxArg slot val
+
+prepareDirectArg
+  :: DirectBranchArg
+  -> Either InterpretingError (PreparedDependentSlotCapture, PayloadCaptureEntry)
+prepareDirectArg (DirectSemanticArg slot val) = do
+  prepared <- prepareDependentSlotCapture slot val
+  pure (prepared, semanticPayloadEntry prepared)
+prepareDirectArg (DirectSyntaxArg slot val) = do
+  prepared <- prepareDependentSlotWitness slot val
+  pure (prepared, syntaxPayloadEntry prepared)
 
 declarationBranchWitness
   :: BranchIndex
   -> PreparedDependentDeclaration
-  -> BranchCaptureGroup PreparedCaptureArg
+  -> [PreparedDependentSlotCapture]
   -> DeclarationSourceWitness
-declarationBranchWitness branchOrdinal prepared preparedGroup =
-  let entries = toList preparedGroup
-      witnessBranch = case (prepared, map preparedCaptureSlot entries) of
+declarationBranchWitness branchOrdinal prepared entries =
+  let witnessBranch = case (prepared, map preparedCaptureSlot entries) of
         (ParameterizedDeclarationBranch _ rawTemplate, firstSlot : restSlots) ->
           ParameterizedDeclarationBranch (firstSlot :| restSlots) rawTemplate
         _ -> prepared
@@ -262,8 +273,7 @@ invokeSelectedDeclarationApplication reference selected targets captures = do
                     ]
                   positional = case cat of
                     ExpressionAST ->
-                      Just (DirectBranchArg slot Nothing
-                        (makeSyntaxExpressionValue origin' expressionValue))
+                      Just (DirectSyntaxArg slot (makeSyntaxExpressionValue origin' expressionValue))
                     _ -> Nothing
               in pure ((synBinding, positional), ambientBindings)
             Nothing -> evalSemanticLeaf activeCaller ambientBindings slot capture
@@ -275,8 +285,7 @@ invokeSelectedDeclarationApplication reference selected targets captures = do
                 Just (_, expressionValue)
                   | Just decl <- dependentDeclaration expressionValue ->
                       pure
-                        ( ([], Just (DirectBranchArg slot (preparedDependentSlotName slot)
-                            (makeDeclarationExpressionValue decl)))
+                        ( ([], Just (DirectSemanticArg slot (makeDeclarationExpressionValue decl)))
                         , ambientBindings
                         )
                 _ -> evalSemanticLeaf activeCaller ambientBindings slot capture
@@ -287,10 +296,7 @@ invokeSelectedDeclarationApplication reference selected targets captures = do
         ValueCapture _ value -> pure (value, [])
         SourceCapture expr -> withEvalScope activeCaller
           (collectInlineBindingsM (evalExpression expr))
-      pure
-        ( ([], Just (DirectBranchArg slot (preparedDependentSlotName slot) val))
-        , ambientBindings <> collected
-        )
+      pure (([], Just (DirectSemanticArg slot val)), ambientBindings <> collected)
 
 -- | Validate, scope-authorize, and evaluate a source declaration branch over
 -- its opaque 'BranchCaptureGroup' arguments without constructing a throwaway
@@ -308,14 +314,14 @@ evaluateDirectBranchApplication
   -> EvalM InterpretedValue
 evaluateDirectBranchApplication scoped admitted caller branchOrdinal
     maybeAnn implementation prepared syntaxBindings groupedArgs =
-  runProtectedContainerM directArgValue (\arg v -> arg { directArgValue = v }) groupedArgs $ \authorized -> do
-    preparedGroup <- liftEitherEval (traverse prepareDirectCaptureArg authorized)
+  runProtectedContainerM directArgValue withDirectArgValue groupedArgs $ \authorized -> do
+    preparedGroup <- liftEitherEval (traverse prepareDirectArg authorized)
     raw <- evaluateDeclarationPayload DemandMemberValue scoped admitted (Just caller)
       maybeAnn implementation
-      (DeclarationPayloadInput preparedGroup syntaxBindings)
+      (groupedPayloadInput (fmap snd preparedGroup) syntaxBindings)
       (preparedDeclarationTemplate prepared)
     attachCanonicalWitness scoped admitted
-      (declarationBranchWitness branchOrdinal prepared preparedGroup) raw
+      (declarationBranchWitness branchOrdinal prepared (map fst (toList preparedGroup))) raw
 
 evaluateSelectedDeclarationBranch
   :: DeclarationBranchReference Expression
@@ -396,7 +402,7 @@ evaluatePreparedSourceBranchWithGroup scoped admitted absentScope branchOrdinal
     (_, []) -> do
       raw <- evaluateDeclarationPayload DemandMemberValue scoped admitted (Just absentScope)
         maybeAnnotation implementation
-        (DeclarationPayloadInput emptyBranchCaptureGroup syntaxBindings)
+        (emptyPayloadInput syntaxBindings)
         (preparedDeclarationTemplate prepared)
       attachCanonicalWitness scoped admitted
         (DeclarationSourceWitness branchOrdinal prepared []) raw
@@ -444,18 +450,13 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal maybeBra
           (preparedDependentSlotAggregate prepared)
           (makeMatchedArgumentBindings Map.empty (preparedDependentSlotBindings prepared)))
   invoke <- captureEval $ \(callId, prepared) -> withEvalIdentity callId $ do
-    let bindings = functionPreparedBindings prepared
-        rawValues = matchedSlotValues bindings
-        slotValues = zipWith wrapCapture captures rawValues
-        args = zipWith3
-          (\slot rawVal slotVal ->
-            PreparedCaptureArg slot rawVal slotVal (preparedDependentSlotName slot))
-          captures rawValues slotValues
-        captureGroup = maybe flatBranchCaptureGroup branchCaptureGroup maybeBranch args
+    let rawValues = matchedSlotValues (functionPreparedBindings prepared)
+    paired <- liftEitherEval $ maybe (Left (OverloadError OverloadNoMatch)) Right (zipExact captures rawValues)
+    preparedCaps <- liftEitherEval (traverse (uncurry prepareDependentSlotWitness) paired)
     raw <- evaluateDeclarationPayload
       DemandMemberValue scoped admitted (Just absentScope)
       maybeAnnotation implementation
-      (DeclarationPayloadInput captureGroup syntaxBindings)
+      (branchPayloadInput maybeBranch preparedCaps syntaxBindings)
       template
     let witness = DeclarationSourceWitness branchOrdinal branch rawValues
     payload <- attachCanonicalWitness scoped admitted witness raw
@@ -467,8 +468,6 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal maybeBra
     else pure Nothing
   pure (makeTemplateCallableValue domain anyTypeValue (Just template) (Just prepare)
     (Just source) (\callId _ p -> invoke (callId, p)) lazyInverse)
-  where
-    wrapCapture slot val = maybe val (`binderNameTypeValue` val) (preparedDependentSlotName slot)
 
 selectEvaluatedDeclarationMember
   :: ScopedDependentDeclaration

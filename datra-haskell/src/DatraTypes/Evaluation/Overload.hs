@@ -19,9 +19,14 @@ module Evaluation.Overload
   , preparedDependentSlotExpectedType
   , preparedDependentSlotsArgumentSchema
   , PreparedDependentSlotApplication (..)
+  , PreparedDependentSlotCapture
+  , preparedCaptureSlot
+  , preparedCaptureRawValue
+  , preparedCaptureSlotValue
   , preparedDependentSlotRawValues
   , prepareDependentSlotApplication
   , prepareDependentSlotCapture
+  , prepareDependentSlotWitness
   , prepareDependentSlotWitnesses
   , genericArgumentSlotSchema
   , genericEvidenceArgumentSchema
@@ -831,17 +836,41 @@ prepareDependentSlotApplication captures supplied = do
   completed <- traverse (completeSlot replacements) slots
   pure (finishDependentSlotApplication normalized slots completed)
 
+-- | Opaque validated capture pairing one 'PreparedDependentSlot' with its
+-- unwrapped payload and slot-wrapped value. Constructed solely by
+-- 'prepareDependentSlotCapture' and 'prepareDependentSlotWitness'.
+data PreparedDependentSlotCapture = PreparedDependentSlotCapture
+  { preparedCaptureSlot :: !PreparedDependentSlot
+  , preparedCaptureRawValue :: !InterpretedValue
+  , preparedCaptureSlotValue :: !InterpretedValue
+  }
+
 -- | Validate and prepare a single already-aligned capture argument against
 -- its slot (accepting matching optional/required names as well as positional
--- values), returning @(rawPayload, wrappedSlotValue)@.
+-- values).
 prepareDependentSlotCapture
   :: PreparedDependentSlot
   -> InterpretedValue
-  -> Either InterpretingError (InterpretedValue, InterpretedValue)
+  -> Either InterpretingError PreparedDependentSlotCapture
 prepareDependentSlotCapture capture supplied = do
   prepared <- prepareDependentSlotApplication [capture] supplied
   case (preparedDependentSlotRawValues prepared, preparedDependentSlotValues prepared) of
-    ([rawVal], [slotVal]) -> Right (rawVal, slotVal)
+    ([rawVal], [slotVal]) -> Right (PreparedDependentSlotCapture capture rawVal slotVal)
+    _ -> Left (OverloadError OverloadNoMatch)
+
+-- | Validate and wrap a single already-unwrapped witness payload against its
+-- slot (for inverse/ordinal witness replay and family-function dispatch).
+prepareDependentSlotWitness
+  :: PreparedDependentSlot
+  -> InterpretedValue
+  -> Either InterpretingError PreparedDependentSlotCapture
+prepareDependentSlotWitness capture supplied =
+  case templateSlots (preparedDependentSlotArgumentSchema capture) of
+    [slot] -> case matchSlotValue slot supplied of
+      SlotMatched prepared ->
+        Right (PreparedDependentSlotCapture capture prepared (namedSlotValue slot prepared))
+      SlotMismatch -> Left (OverloadError OverloadNoMatch)
+      SlotHardFailure err -> Left err
     _ -> Left (OverloadError OverloadNoMatch)
 
 -- | An inverse or ordinal projection has already selected which value belongs
