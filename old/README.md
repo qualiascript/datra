@@ -6,5 +6,6 @@ typesetting of the [archived Markdown](datra_maps.md). The mathematical
 claims and examples are preserved as written.
 
 For the current definitions, see the [preprint](../preprint.pdf). The
-[base change companion](../topology.pdf) develops prime and diagonal folio
-sums in §§9–13 and studies common cuts and argument matching in §§14–18.
+[main paper](../datra.pdf) develops prime and diagonal folio sums and
+common cuts in [Part IV](../datra.pdf#page=20), then studies argument
+matching in [Part V](../datra.pdf#page=27).

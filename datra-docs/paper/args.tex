@@ -1,0 +1,346 @@
+\newpage
+\section{The arity of a homogeneous selection}\label{sec:arity}
+
+There is a point about the question of \S\ref{sec:seats} which is
+easy to miss. A section determines a value at every position of
+its domain. It determines its domain as well. Even if there is
+just one possible value, the empty section and the section on a
+singleton are different selections.
+
+Write \(\Fin(n)=\{i\in\N\mid i<n\}\), with its usual order.
+The initial segments of the spine of \S\ref{sec:pages} of finite
+length are precisely the \(\Fin(n)\). Give the position \(i\) the
+name \code{arg}\(i\), beginning with \code{arg0}. For a set \(A\)
+of accepted values consider the first three arities.
+\[
+\begin{array}{c|c|c}
+ n & \text{positions} & \text{assignments}\\\hline
+ 0 & \varnothing & \one\\
+ 1 & \code{arg0} & A\\
+ 2 & \code{arg0},\ \code{arg1} & A\times A
+\end{array}
+\]
+At any length \(n\), the assignment presheaf of \S\ref{sec:assign}
+is \(X\mapsto A^X\) on the subsets of \(\Fin(n)\). In particular
+its value at the full view is \(A^{\Fin(n)}\). For covered entries
+of an atlas this is the fiber of the routing of
+Theorem~\ref{thm:route}, with one copy of the atlas at each tag.
+
+\begin{lemma}[Descent at fixed arity]\label{lem:arity}
+For the assignment topology at length \(n\), the associated sheaf
+of ordered presentations is \(X\mapsto A^X\).
+\end{lemma}
+\begin{proof}
+The slots have discrete prerequisite order. Each principal lower
+set is a singleton. Apply Theorem~\ref{thm:order}.
+\end{proof}
+
+Now let \(T\) be a DaTra Set. Only the length varies here. Every slot has type \(T\). For each atlas \(S\) apply the lemma
+with \(A=T(S)\), take the full view, and allow the length to vary.
+
+\begin{definition}[Homogeneous variadic arguments]\label{def:args}
+The \textbf{object of homogeneous variadic arguments} on \(T\) is given by
+\[
+ \Args(T)(S)=\coprod_{n\in\N} T(S)^{\Fin(n)},\qquad
+ u^*(n,a)=(n,u^*\circ a)\quad (u:S'\to S).
+\]
+\end{definition}
+
+Restriction preserves identities and composition coordinatewise.
+A transformation \(T\to U\) acts by postcomposition on the same
+coordinates, giving an endofunctor of \(\DT\). Notice the order
+of the construction. Slot restriction takes place inside one
+summand. Restricting along an atlas morphism preserves the summand.
+For instance \(\Args(\one)\) is the constant presheaf of natural
+numbers, although every slot at every fixed length is forced.
+
+\newpage
+\section{The universal family of slots}\label{sec:classifier}
+
+What does a generalized element of \(\Args(T)\) consist of?
+Write \(\underline{K}\) for the constant presheaf on a set \(K\).
+The family of all finite positions has projection
+\[
+       p:D=\underline{\{(m,i)\in\N^2\mid i<m\}}
+             \longrightarrow\underline{\N},\qquad (m,i)\longmapsto m .
+\]
+For any presheaf of parameters \(\Gamma\) and morphism
+\(n:\Gamma\to\underline{\N}\), form the pullback in \(\DT\).
+\[
+\begin{tikzcd}[column sep=huge,row sep=large]
+ D_n\arrow[r]\arrow[d,"p_n"']
+     \arrow[dr,phantom,very near start,"\lrcorner"] & D\arrow[d,"p"]\\
+ \Gamma\arrow[r,"n"'] & \underline{\N}
+\end{tikzcd}
+\qquad
+ D_n(S)=\{(x,i)\mid x\in\Gamma(S),\ i<n_S(x)\}.
+\]
+Along \(u:S'\to S\) we have \(u^*(x,i)=(u^*x,i)\), since
+\(n_{S'}(u^*x)=n_S(x)\). Thus the index survives restriction even
+though the parameter may change.
+
+\begin{theorem}[Classification at a single payload type]\label{thm:classify}
+There is a bijection natural in \(\Gamma\) and \(T\)
+\[
+ \boxed{\displaystyle
+ \Hom_{\DT}(\Gamma,\Args(T))\ \cong\
+ \coprod_{n:\Gamma\to\underline{\N}}\Hom_{\DT}(D_n,T).}
+\]
+\end{theorem}
+\begin{proof}
+Write \(a_S(x)=(n_S(x),a_{S,x})\). Naturality of \(a\) says
+precisely that the length is unchanged under restriction and that
+\[
+      a_{S',u^*x}(i)=u^*(a_{S,x}(i)).
+\]
+The first assertion makes \(n\) a morphism. The second makes
+\((x,i)\mapsto a_{S,x}(i)\) a morphism \(v:D_n\to T\).
+Conversely put \(a_S(x)=(n_S(x),i\mapsto v_S(x,i))\).
+
+For \(g:\Delta\to\Gamma\) we have
+\(D_{ng}\cong\Delta\times_\Gamma D_n\). Indeed a pair \((y,i)\)
+corresponds to \((y,(g(y),i))\). Precomposition with \(g\) therefore
+takes \((n,v)\) to \((ng,v\circ D_g)\), where \(D_g(y,i)=(g(y),i)\).
+Postcomposition on values simply composes \(v\) with the given
+transformation. This proves both naturalities.
+\end{proof}
+
+Taking \(\Gamma=yS\) recovers Definition~\ref{def:args} by Yoneda.
+For general \(\Gamma\) it would be incorrect to choose one length
+outside the Hom set. For example the identity of \(\Args(T)\)
+classifies the length of each argument family together with evaluation
+at one of its own positions.
+
+\newpage
+\section{One diagonal for each arity}\label{sec:args-grid}
+
+There is a second description of the domain of the universal family
+of slots. Point to an entry of a finite list. How many entries
+precede it? How many follow it? These two numbers determine both
+the length of the list and the position of the point.
+
+\begin{lemma}[The grid of positions]\label{lem:grid-slots}
+The following functions are mutually inverse.
+\[
+\begin{aligned}
+ \N\times\N &\ \rightleftarrows\ \coprod_{m\in\N}\Fin(m)\\
+ (i,j)&\ \longmapsto\ (i+j+1,i)\\
+ (m,i)&\ \longmapsto\ (i,m-1-i)\quad(i<m).
+\end{aligned}
+\]
+Under this identification the fiber over \(d+1\) is block \(d\)
+of the diagonal folio sum on the whole grid, in its given order.
+\end{lemma}
+\begin{proof}
+Since \(i<m\), there are precisely \(m-1-i\) positions after \(i\).
+This proves the first assertion. For the second, \(i+j+1=d+1\)
+just when \(i+j=d\), and the rank of \((i,j)\) on that diagonal
+is \(T_d+i\) by \S\ref{sec:prime}.
+\end{proof}
+
+\begin{center}
+\begin{tikzpicture}[x=1.60cm,y=-1.12cm,>=stealth]
+ \foreach \i in {0,1,2,3}{
+   \node[font=\small,text=black!65] at (\i,-.78) {\(\i\)};
+   \node[font=\small,text=black!65] at (-.8,\i) {\(\i\)};}
+ \node at (-.8,-.78) {\(i\backslash j\)};
+ \foreach \i/\j/\m in {0/0/1,0/1/2,1/0/2,0/3/4,1/2/4,2/1/4,3/0/4}
+   \node[draw,rounded corners=2pt,fill=blue!5,minimum width=10mm,
+     minimum height=6mm] at (\j,\i) {\((\m,\i)\)};
+ \foreach \i/\j in {0/2,1/1,2/0}
+   \node[draw,rounded corners=2pt,fill=orange!14,minimum width=10mm,
+     minimum height=6mm] (s\i) at (\j,\i) {\((3,\i)\)};
+ \draw[->,semithick,orange!80!black] (s0)--(s1);
+ \draw[->,semithick,orange!80!black] (s1)--(s2);
+ \node[align=left,anchor=west] at (3.7,1.45)
+   {\(\begin{aligned}
+      (3,0)&\longleftrightarrow\code{arg0}\\
+      (3,1)&\longleftrightarrow\code{arg1}\\
+      (3,2)&\longleftrightarrow\code{arg2}
+     \end{aligned}\)};
+\end{tikzpicture}
+\end{center}
+
+The label in a cell is the pair (arity, position). For instance,
+if \(v\) labels the grid by values in \(T(S)\), reading the highlighted
+diagonal gives
+\[
+                         (v(0,2),v(1,1),v(2,0)).
+\]
+In general the indexing function at length \(d+1\) is precisely
+\(i\mapsto v(i,d-i)\). At arity zero there are no cells to label.
+There is nevertheless one assignment, the empty one.
+
+By Theorem~\ref{thm:classify}, a morphism \(\underline{\N}\to\Args(T)\)
+whose arity is the identity amounts to a single labelling \(D\to T\)
+of this grid.
+The canonical prime sum and the diagonal sum observe the same finite
+lower sets by Theorem~\ref{thm:finite}. Only the latter of these two
+groups the positions of each positive arity into one block.
+
+\newpage
+\section{Matching a finite prefix}\label{sec:prefix}
+
+The notation \code{\{Args T,\}} asks for an argumentative presentation
+of a member of \(\Args(T)\). The trailing comma keeps a single
+member in braces. The names of its positions are optional in the
+input. The positions themselves have to be filled.
+
+Fix an atlas \(S\). Consider a finite row of values of \(T(S)\),
+one per occurrence, with the names already recognized. An occurrence
+either reserves \code{arg}\(i\) or is positional. In particular a
+name foreign to the family reserves no position. Write \(R\) for
+the list of reserved pairs \((i,a)\), \(L\) for the positional
+values in written order, and \(m=|R|+|L|\). There are no skips,
+defaults or grouped replacements in this calculation.
+
+\begin{theorem}[Finite prefix criterion]\label{thm:prefix}
+A row matches at arity \(k\) if and only if \(k=m\) and the
+reserved indices are distinct members of \(\Fin(m)\). In that case
+let \((j_t)_{t<|L|}\) enumerate the unreserved positions in increasing order.
+The resulting assignment is given by
+\[
+          a(i)=b\quad ((i,b)\in R),\qquad a(j_t)=L_t .
+\]
+\end{theorem}
+\begin{proof}
+Start with the ordered list \(0,\ldots,k-1\). Each reservation
+removes its index. Removal fails precisely when the index lies
+outside the list or was already removed. The remaining list has
+length \(k-|R|\). The written scan of \S\ref{sec:priority} accepts
+each positional value at the next slot, since all have type \(T\).
+It exhausts both lists precisely when \(k-|R|=|L|\).
+Restoring a removed slot inserts the reserved value at the same
+rank. Induction on the removals gives the displayed formula.
+\end{proof}
+
+\begin{example}[A gap in the names]\label{ex:gap}
+Take \(T=\underline{\mathbb Z}\). Here is the calculation for
+three rows. A dash denotes a position still to be filled.
+\[
+\begin{array}{l|ccc|l}
+  \text{input}&\code{arg0}&\code{arg1}&\code{arg2}&\text{result}\\\hline
+  \code{(arg1 := 10; 4)} &4&10& & (4,10)\\
+  \code{(arg2 := 10; 4)} &4&\text{---}&10&\text{no match}\\
+  \code{(arg2 := 10; 4; 7)} &4&7&10&(4,7,10)
+\end{array}
+\]
+Why can we not take a longer prefix in the middle row? The two
+occurrences require \(k=2\). The reservation requires \(k\geq3\).
+At length three the missing position is \code{arg1}, and every
+longer prefix still contains it.
+\end{example}
+
+\newpage
+\section{The quotient of successful calls}\label{sec:quotient}
+
+Let \(B_T(S)\) consist of the successful rows of \S\ref{sec:prefix}
+paired with their resulting assignments. We have a map of sets
+\[
+        q_S:B_T(S)\longrightarrow\Args(T)(S).
+\]
+Before asking what it forgets, let us determine the sense in which
+it commutes with base change.
+
+\begin{lemma}[Base change of the variadic matcher]\label{lem:args-map}
+Let \(f:A\to A'\) be any function on the values of a typed row.
+Apply \(f\) to every value, leaving the reservation marks in place.
+A row matches if and only if its image matches. If its answer is
+\((n,a)\), the answer of the image is \((n,f\circ a)\).
+\end{lemma}
+\begin{proof}
+The length, the reserved indices and the increasing enumeration of
+their complement are unchanged. Apply Theorem~\ref{thm:prefix}.
+In particular the calculation is valid when \(f\) identifies values.
+\end{proof}
+
+Apply this lemma first to \(u^*:T(S)\to T(S')\). We obtain a presheaf
+\(B_T\) and a morphism \(q:B_T\to\Args(T)\). Applying it to the
+components of \(T\to U\) gives naturality in the type.
+
+There is also a slot restriction. Once the reservations have been
+made, the positional scan has no holes. It therefore replays on
+every sublist by Theorem~\ref{thm:two}. Here one retains the
+identities of the slots. Deleting \code{arg0} and numbering all
+remaining slots afresh would change the meaning of a written name.
+
+\begin{theorem}[Quotient by completed bindings]\label{thm:args-quotient}
+The map \(q\) has a natural section. For every DaTra Set \(U\),
+composition with \(q\) identifies maps \(\Args(T)\to U\) with maps
+\(h:B_T\to U\) taking equal values on any two rows with the same
+completed assignment, including its length.
+\end{theorem}
+\begin{proof}
+Write the values \(a(0),\ldots,a(n-1)\) positionally. This gives
+a section \(s\) by Theorem~\ref{thm:prefix} and is natural by
+Lemma~\ref{lem:args-map}. Necessarily the desired map is \(hs\).
+But \(sq(b)\) and \(b\) have the same bindings, so \(hsq=h\).
+\end{proof}
+
+The two identifications used here have different domains. Within
+a fixed arity, descent identifies orders of an already matched
+assignment. The quotient also identifies the choice of which slots
+were supplied by name. The two rows \code{(4; 10)} and
+\code{(arg1 := 10; 4)} represent the same generalized element.
+
+\newpage
+\section{The list object on a DaTra Set}\label{sec:args-list}
+
+Does forgetting the names lose any information about a member of
+\(\Args(T)\)? Given its length we know every name already. In fact
+we can recover the length as well.
+
+Let \(\ListObj(T)(S)\) be the finite lists in \(T(S)\), restricted
+entry by entry. A \textbf{list object} on \(T\) is an initial algebra
+for \(U\mapsto\one+T\times U\) in \(\DT\). Explicitly, it has an empty
+list and an operation of adjoining a head, and admits a unique
+morphism preserving these operations to any other such algebra.
+
+\begin{theorem}[The homogeneous variadic argumentative map]\label{thm:args-list}
+The object representing homogeneous variadic assignments in
+Theorem~\ref{thm:classify} is a list object on \(T\). Erasing the
+canonical slot names gives a natural isomorphism
+\[
+ \Args(T)\xrightarrow{\ \sim\ }\ListObj(T),\qquad
+ (n,a)\longmapsto (a(0),\ldots,a(n-1)).
+\]
+\end{theorem}
+\begin{proof}
+Take a list to its length and its indexing function. These operations
+are inverse and commute with applying any function to the entries.
+The empty list corresponds to the unique assignment at arity zero.
+Adjoining \(x\) puts \(x\) at \(0\) and moves the old \(i\) to \(i+1\).
+
+Given \(e:\one\to U\) and \(c:T\times U\to U\), the required
+morphism has to satisfy, at each \(S\),
+\[
+       h_S(())=e_S(*),\qquad
+       h_S(x::l)=c_S(x,h_S(l)).
+\]
+These equations define \(h_S\) uniquely by induction on length, with \(x::l\) denoting a list of head \(x\) and tail \(l\).
+The same induction, using naturality of \(e,c\), shows that
+\(h_S\) commutes with restriction. Thus the recursion takes place
+in \(\DT\).
+\end{proof}
+
+\noindent For example, consider the following conversion at integer type.
+\begin{verbatim}
+  ArgsIntMap := {Args Int,}
+  ListInt := List Int
+  display := (ArgsIntMap -> "%ListInt") (do
+    toList := (ArgsIntMap -> {ListInt,}) (do yield it)
+    yield "%(toList it)")
+\end{verbatim}
+The inner braces admit the values in slot order with their names
+erased. The string template prints the empty list as \code{"()"},
+a singleton as its entry and longer lists with semicolons. Thus
+\code{display(1)} gives \code{"1"} and
+\code{display(1; 2; 3)} gives \code{"(1; 2; 3)"}.
+In particular \code{display(arg1 := 10; 4)} gives \code{"(4; 10)"},
+whereas \code{(arg2 := 10; 4) of ArgsIntMap} is false.
+
+We may now answer the question of \S\ref{sec:seats}. Over a parameter
+object \(\Gamma\), the domain of the selection is \(D_n\), obtained by
+base change along the arity \(n\). A choice of values is a section
+of \(D_n\times T\to D_n\). Both the domain and the section are
+specified by one arrow \(\Gamma\to\Args(T)\).

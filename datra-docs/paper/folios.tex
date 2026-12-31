@@ -64,6 +64,59 @@ many rows, we must find another way of numbering the entries.
 
 We call a folio sum on \(I=\N\times\N\) a \textbf{prime folio sum}.
 There can now be countably many rows, each of which can be a sequence.
+
+\subsection*{The canonical prime folio sum}
+
+Why call such a sum prime? Consider the following way of arranging
+the integers \(2,3,4,\ldots\) in rows. Put two integers in the same
+row precisely when they have the same prime divisors. Thus \(12\)
+belongs to the row of \(6\), whereas \(30\) does not.
+
+Number the primes \(p_0=2,p_1=3,p_2=5,\ldots\). Write \(n+1\)
+in binary and take the primes in the positions of its ones, counting
+from the right and beginning with zero. Denote this finite set by
+\(P_n\). Here are the first five rows, each in increasing order.
+\[
+\begin{array}{c|c|c|rrrrrl}
+ n &(n+1)_2&P_n & k=0&1&2&3&4&\\\hline
+ 0&1   &\{2\}   &2 &4 &8 &16 &32 &\cdots\\
+ 1&10  &\{3\}   &3 &9 &27&81 &243&\cdots\\
+ 2&11  &\{2,3\} &6 &12&18&24 &36 &\cdots\\
+ 3&100 &\{5\}   &5 &25&125&625&3125&\cdots\\
+ 4&101 &\{2,5\} &10&20&40&50 &80 &\cdots
+\end{array}
+\]
+The shift by one matters. The empty set of primes would give a row
+consisting of \(1\) alone.
+
+\begin{definition}
+Let \(m_{n,k}\) be entry \(k\) in the increasing enumeration of the
+integers with set of prime divisors exactly \(P_n\). The
+\textbf{canonical prime folio sum} has rank and cuts
+\[
+                  r(n,k)=m_{n,k}-2,\qquad c_d=d .
+\]
+\end{definition}
+
+\begin{lemma}
+The rank is a bijection \(\N\times\N\to\N\).
+\end{lemma}
+\begin{proof}
+Every row is infinite. Indeed, if \(b=\prod_{p\in P_n}p\), all
+positive powers of \(b\) belong to it and \(b>1\).
+Conversely, given a rank \(t\), take the prime divisors of \(t+2\).
+Their indices determine the binary expansion of \(n+1\), and the
+number of smaller integers in that row determines \(k\).
+\end{proof}
+
+For example \(r(2,1)=10\) since \(12=2^2\cdot3\) and only \(6\)
+precedes it in its row. The cuts put one occurrence in each block.
+This construction explains the name. The general definition asks
+only for an injection of the grid into the spine and a sequence of
+cuts. It leaves us free to group several occurrences together.
+
+\newpage
+\subsection*{Diagonal enumeration and finite observations}
 For the \textbf{diagonal sum} put
 \[
  T_d=\frac{d(d+1)}2,\qquad c_d=T_d,\qquad r(n,k)=T_{n+k}+n .

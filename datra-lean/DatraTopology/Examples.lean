@@ -1,6 +1,6 @@
 import DatraTopology.Realization
 
-/-! Checked examples for the base change companion. -/
+/-! Checked examples of folio sums, base change and argument matching. -/
 
 namespace Datra.Topology.Examples
 

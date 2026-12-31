@@ -1,0 +1,475 @@
+\newpage
+\section{Forced changes of destination}\label{sec:forced-changes}
+
+Suppose we know one filling. What else must move if we move
+one atom? Return to the fixed target order of \S\ref{sec:zone-fill}.
+Let \(E\) be any set of generating edges for the prerequisite
+order. Keep the candidate sets \(M_i\) fixed. We may have edges
+between positions of different symmetry zones, and a slot may
+occur in any number of the \(M_i\).
+
+Write \(d_i\) for the destination of \(i\) in the given filling.
+For each \(i\) propose a destination \(a_i\in M_i\), allowing
+\(a_i=d_i\). Call two choices at distinct atoms \emph{compatible}
+if they use distinct slots and respect each edge of \(E\) between
+the atoms. The choices at any other atoms are immaterial to this
+test. All the pair tests together suffice, since strict inequality
+is transitive. By Lemma~\ref{lem:available} the resulting order
+visits an available position at every step.
+
+Draw an arrow
+\[
+ i\longrightarrow j\quad\Longleftrightarrow\quad
+ \text{the proposal at \(i\) is incompatible with keeping \(j\) at \(d_j\)}.
+\]
+Here \(i\ne j\). A set is \emph{closed} if every arrow starting in
+it ends in it. Mutual reachability by paths of arrows partitions
+the vertices into \emph{strongly connected components}. A component
+is a \emph{sink} if it is closed. Call a
+set \emph{free} if each of its proposals changes the destination
+and the proposals in it are pairwise compatible.
+
+\begin{lemma}[Forced changes]\label{lem:forced-changes}
+One can change precisely the atoms of \(S\) to their proposed
+destinations if and only if \(S\) is closed and free.
+\end{lemma}
+\begin{proof}
+Inside \(S\) we test the proposals against one another. Outside
+\(S\) we have the given filling. A failed test across the cut is
+exactly an arrow leaving \(S\).
+\end{proof}
+
+\begin{theorem}[Exchange criterion]\label{thm:forced-changes}
+There is a second filling if and only if some choice of proposals
+has a free sink component. If each atom has at most two candidates,
+one choice suffices. Propose the other candidate whenever there is
+one and repeat the given destination otherwise.
+\end{theorem}
+\begin{proof}
+A free sink component moves by Lemma~\ref{lem:forced-changes}.
+Conversely propose the second filling wherever it differs from
+the first. The set of differences is nonempty, closed and free.
+Take a minimal nonempty closed subset. From each of its vertices
+the reachable set is again nonempty and closed, hence is the whole
+subset. Closure excludes any further mutually reachable vertex.
+Freeness passes to subsets. In the binary case the prescribed
+proposals already agree with every change of the second filling.
+\end{proof}
+
+\begin{corollary}[A forced destination with prerequisites]
+In the binary case \(i\) has the same destination in every filling
+if and only if the set reachable from \(i\), including \(i\) itself,
+is not free.
+\end{corollary}
+\begin{proof}
+This is the least closed set containing \(i\). If free, it moves.
+If it cannot move, no larger closed set containing it can be free.
+\end{proof}
+
+\newpage
+\section{Two candidates per atom}\label{sec:binary}
+
+Consider four atoms with the sole prerequisite \(u<w\). In each
+column we have an injection.
+\[
+\begin{array}{c|cc}
+       &d&a\\\hline
+ u&0&2\\
+ v&1&0\\
+ w&3&1\\
+ x&2&3
+\end{array}
+\qquad
+\begin{tikzcd}[column sep=large,row sep=small]
+ u\arrow[r]&x\arrow[d]\\
+ v\arrow[u]&w\arrow[l]
+\end{tikzcd}
+\]
+The arrows shown are those forced by occupancy alone. Each
+candidate for \(u\) has a later candidate for \(w\), and conversely
+each candidate for \(w\) has an earlier one for \(u\). Yet the
+only sink component is the whole set, and it is not free, since
+\(2\not<1\). Thus even after testing injection and prerequisite
+support separately there need be no singleton list in a uniquely
+fillable instance.
+
+\begin{theorem}[Binary filling]\label{thm:binary}
+For \(m\) atoms, \(n\) ordered slots, \(e\) listed prerequisite
+edges and at most two explicitly given candidates per atom,
+one can distinguish zero, one and several filling plans in
+\(O(1+m+n+e)\) time and space. The prerequisite order is arbitrary.
+\end{theorem}
+\begin{proof}
+Use the indexed operations of \S\ref{sec:linear-cost}. We first
+explain how to test a given filling. Tabulate the occupant of
+each slot. A proposal can displace at most one occupant.
+Each prerequisite edge gives two more tests, one at either end.
+Thus at most \(m+2e\) tests generate all the arrows.
+
+Find the strongly connected components and mark each component
+having an outgoing arrow to another component. In the unmarked
+components test for an unchanged proposal and for a violated
+internal prerequisite edge. Group the proposals by slot. Within each group
+store one atom per component, overwriting earlier entries. On a
+second pass mark the component of each atom which differs from
+its stored representative. This detects exactly the collisions.
+Every cell read was written in the same group, so the groups can
+share one table without clearing it. By Theorem~\ref{thm:forced-changes} a component
+passing all three tests gives a second filling. Otherwise the given
+one is unique.
+
+It remains to obtain the first filling. Reject an empty list and
+duplicate the entry of each singleton. One bit per atom now selects
+a slot. A \emph{literal} is a bit or its negation. For each edge
+forbid each of the at most four pairs of choices that violate its
+strict inequality. Forbidding simultaneous literals \(p,q\) amounts
+to the clause \(\neg p\lor\neg q\).
+
+\newpage
+At a slot with incident literals \(p_1,\ldots,p_t\) we might
+have quadratically many pairs to forbid. Instead put \(z_0\)
+false and introduce one bit \(z_k\) per incidence, requiring
+\[
+ p_k\Rightarrow z_k,\qquad z_{k-1}\Rightarrow z_k,\qquad
+ z_{k-1}\Rightarrow\neg p_k .
+\]
+Once a literal holds, all subsequent literals at the slot are
+false. Conversely, given at most one true literal, take \(z_k\)
+to say that one of the first \(k\) holds. Thus the auxiliary bits
+exist precisely when the choices give an injection. Summed over
+slots there are \(2m\) incidences, hence at most \(6m+4e\) clauses.
+
+For completeness, represent each implication \(p\Rightarrow q\)
+by the arrows \(p\to q\) and \(\neg q\to\neg p\). Drop vacuous
+implications. Number the strongly connected components in
+topological order, writing \(c(p)\) for the number of the component
+of \(p\). If \(c(p)=c(\neg p)\) the implications are inconsistent.
+Otherwise declare \(p\) true when \(c(p)>c(\neg p)\). This satisfies
+every arrow \(p\to q\), since for true \(p\)
+\[
+ c(\neg q)\leq c(\neg p)<c(p)\leq c(q).
+\]
+Read off the destinations and apply the first part of the proof.
+Two assignments of bits can describe the same filling.
+
+It remains to compute the component numbers. Both graphs admit
+the same procedure. A depth first search visits vertices in a
+given list, skipping marked vertices. On encountering a fresh
+vertex, mark it, search its successors and put the vertex at the
+front of an output list on return. Starting with all the vertices
+thus gives a list in decreasing order of exit.
+
+Now reset the marks and read this list from the front. At each
+unmarked vertex start a search along reversed arrows, giving
+all the new vertices of this search the same number. Increase
+the number at each new start. Why are these exactly the components,
+and why do the numbers increase along arrows between them?
+
+\newpage
+\noindent\textit{The first remaining exit.}
+Let \(P\) be the set already numbered. It is closed under
+predecessors, since each reverse search exhausts the predecessors
+of every vertex it adds. Let \(x\) be the first remaining exit and
+suppose that \(y\notin P\) can reach \(x\). We claim that \(x\)
+can reach \(y\).
+
+Among all remaining vertices which can reach \(x\), including
+\(x\) itself, take the first one discovered by the forward search.
+Call it \(z\). Every vertex on a path from \(z\) to \(x\) also
+belongs to this set by closure of \(P\) under predecessors. At
+the discovery of \(z\) all the others are still fresh. The search
+from \(z\) must therefore visit \(x\) before returning. If
+\(z\ne x\), then \(z\) exits later than \(x\), contradicting the
+choice of \(x\).
+
+Thus \(z=x\). In particular if \(y\ne x\), then \(y\) was fresh
+when \(x\) was discovered. It cannot still be fresh when \(x\)
+exits, for then it would exit later. Hence it was visited from
+\(x\), as claimed.
+
+The new reverse search consequently takes exactly the component
+of \(x\). Closure of \(P\) gives the required direction of the
+numbering.
+
+\medskip
+\noindent\textit{Counting the searches.}
+For \(V\) vertices and \(E\) listed arrows, charge a visit to a
+list entry and a return from a newly marked vertex one unit each.
+The first pass costs \(2V+E\). The second costs at most \(3V+E\),
+including a singleton root list for each component. Initializing
+the tables and forming both adjacency lists costs \(4V+3E\),
+and component headers and rank writes cost at most \(2V\).
+Thus \(11V+5E\) units suffice, even with repeated arrows. All lists,
+tables and pending calls occupy linear space.
+
+For clarity, let \(A\leq12m+8e\) be the number of implication
+arrows and \(D\leq m+2e\) the number of forced changes drawn
+as arrows. With lists charged for a full scan even on early
+termination, the following are sufficient allowances.
+\[
+\begin{array}{l|r|r}
+ & \text{component search}& \text{other scans}\\\hline
+ \text{Implications} & 66m+5A &18m+2n+5e+2A\\
+ \text{Forced changes}&11m+5D &14m+4n+4e+4D
+\end{array}
+\]
+The first row enumerates and tests \(6m\) literals, groups the
+incidences, tests four pairs per edge and emits the arrows.
+The second includes the two scans for collisions and storage of
+at most \(D+2m+e\) marks before repetitions are removed.
+Adding \(1+m\) for the empty-list test gives the upper bound
+\(1+210m+6n+90e\) in these units. Rejection can only omit scans.
+\end{proof}
+
+\begin{corollary}
+For arbitrary nonempty explicit lists of total length \(q\), put
+\[
+             B=\prod_i\left\lceil |M_i|/2\right\rceil .
+\]
+The same decision takes \(O(1+q+B(1+m+n+e))\) time.
+\end{corollary}
+\begin{proof}
+Partition each list into pairs and at most one singleton. Choosing
+one part per atom partitions the fillings into \(B\) disjoint sets.
+Apply Theorem~\ref{thm:binary} to each and add the counts, stopping
+at two.
+\end{proof}
+
+\newpage
+\subsection*{The cost of an address}
+
+Suppose we have just put \(x\) in cell \(i\). What is now in
+cell \(j\)? For a table \(t\) the whole answer is
+\[
+       t[i\mapsto x](j)=
+       \begin{cases}x&j=i,\\ t(j)&j\ne i.\end{cases}
+\]
+Together with the value of a blank cell this determines the
+observations of every finite succession of writes. It says nothing
+about the time taken to obtain an observation. Indeed, reading
+the right hand side literally may send us back through every write.
+
+Number the atoms from zero. Give atom \(i\) the six addresses
+\(6i,\ldots,6i+5\), two for its choice and two for each of its
+auxiliary bits \(z_k\). The low bit records the sign. The other tables are
+indexed by atom, slot or component number. Thus the largest
+capacity required is
+\[
+                  S=\max\{6m,n,m+1\}.
+\]
+In particular one table of \(m+1\) representatives suffices
+for \emph{all} slots. Why may we leave the entries of the previous
+slot in place? Every component queried in the second scan of a
+group occurs in its first scan. Its entry has already been replaced.
+
+\begin{lemma}
+Put \(h(s)=\min\{k\in\N\mid s\leq 2^k\}\).
+A table of \(s\) cells admits a representation in which each read
+or write visits precisely \(1+h(s)\) nodes. The number of binary
+choices on the path is least possible among fixed length binary
+addresses.
+\end{lemma}
+\begin{proof}
+Use a binary tree of height \(h(s)\). At address \(i\) take
+the branch \(i\bmod 2\) and continue at \(\lfloor i/2\rfloor\).
+A write rebuilds just this path, sharing the other branch at each
+fork. Two different addresses separate at the first bit where
+they differ. This proves the displayed rule, and counting the
+leaf gives the asserted number of visits. A blank tree shares
+both copies of its child. Finally \(k\) choices distinguish at
+most \(2^k\) cells.
+\end{proof}
+
+To count table operations separately, allow one unit per cell
+and one per header on initialization. For a component search
+\(16V+8E+5\) suffice. There are five tables, four bucket operations
+per arrow and one rank write per vertex. A skipped vertex takes one
+mark test. Discovery and return together pay for a mark test,
+a mark write and an adjacency lookup.
+
+Outside the searches a candidate takes at most two row reads.
+Recovering a destination also takes two literal ranks. In the
+second stage there are at most \(5m+6e\) such requests, for
+occupancy, displacement, unchanged proposals, grouping and
+the three tests on each edge. With \(F\leq D+2m+e\) flags,
+the remaining allowances, including these requests, are
+\[
+\begin{array}{lr}
+\text{Implications, including the preliminary test}&1+21m+2n+16e\\
+\text{Forced changes}&6+34m+3n+27e+3D+F .
+\end{array}
+\]
+Adding the searches and loading \(r\) rows gives at most
+\(18+278m+5n+132e+r\) table operations. Multiplying by
+\(1+h(S)\) bounds the work of navigating the trees. For
+\(S\leq 2^w\) this factor is at most \(w+1\). For growing addresses
+the logarithm measures the price of following one bit at a time.
+
+\newpage
+\section{A third candidate}\label{sec:third}
+
+How much can we infer from sparsity alone? A Boolean formula in
+\emph{3-conjunctive normal form} is a conjunction of clauses, each
+a disjunction of three literals. Deciding whether such a formula
+has a satisfying assignment is called 3-SAT.
+
+\begin{lemma}\label{lem:three-existence}
+A formula in this form determines a filling problem with at most
+three candidates per atom. The prerequisite order is a disjoint
+union of chains, and a filling exists exactly when the formula
+is satisfiable.
+\end{lemma}
+\begin{proof}
+For each variable make
+a chain of atoms, one per occurrence, with an extra first and last
+atom. Each atom has its own low and high slots, increasing along
+the chain in each band, with every low slot before every high slot.
+All these slots are distinct. Add an independent atom accepting
+just the first low and last high slots.
+
+The chain can change only from low to high. Such a change would
+occupy both slots of the independent atom. Hence the chain is
+constant and either constant choice fixes that atom uniquely.
+Read high as true. Give each clause one atom accepting the low
+slot of each positive occurrence and the high slot of each negative
+occurrence. A slot is vacant precisely when its literal is true.
+Different occurrences have different slots, so clauses can choose
+their witnesses independently. Conversely a filling specifies the
+truth value of every variable and exhibits a true literal in every
+clause.
+\end{proof}
+
+\begin{example}
+Suppose \(x\) occurs first positively and then negatively. Write
+\(l_i,h_i\) for the slots of its chain, where \(0,3\) index the
+extra endpoints. The independent atom has candidates \(l_0,h_3\).
+The two occurrences offer \(l_1,h_2\) respectively to their clauses.
+\[
+\begin{array}{c|c|c|c}
+ x&\text{chain}&\text{independent atom}&
+        \text{vacant occurrence slot offered}\\\hline
+ 0&l_0,l_1,l_2,l_3&h_3&h_2\\
+ 1&h_0,h_1,h_2,h_3&l_0&l_1
+\end{array}
+\]
+A mixed choice such as \(l_0,l_1,h_2,h_3\) leaves the independent
+atom nowhere to go.
+\end{example}
+
+A satisfying assignment can have several true literals in one
+clause. Consequently, uniqueness of the truth assignment does
+not imply uniqueness of the filling. To test for a \emph{second}
+filling we arrange for one distinguished filling to be present
+regardless of the truth of the formula.
+
+\newpage
+\section{A given filling and a second one}\label{sec:second}
+
+\begin{theorem}\label{thm:third}
+There is a linear time reduction from 3-SAT to the existence of
+a second filling, with one filling given. Each atom has at most
+three candidates. Each slot accepts at most two atoms. Every path
+in the generating prerequisite graph has at most two edges.
+\end{theorem}
+\begin{proof}
+What has to vary with the formula? Fix the numbers \(v,c\) of
+variables and clauses. We shall keep the slots, candidate lists
+and given filling fixed. Only the prerequisites will vary.
+
+Write \(o=(j,k)\) for occurrence \(k\in\{0,1,2\}\) in clause
+\(j\). Write \(x(o)\) for its variable and \(s(o)\) for the bit
+making the literal true. Take one atom \(R_o\) for each occurrence,
+two atoms \(S_{x,0},S_{x,1}\) for each variable, and two atoms
+\(C_j,D_j\) for each clause. Call \(R_o,S_{x,s},C_j\) the
+\emph{principal atoms}. For each principal atom \(i\) add a
+helper \(H_i\). Finally take two atoms \(G_1,G_0\).
+
+The target is the following succession of bands. Each indexed
+letter denotes a family of distinct slots. All bands are disjoint.
+\[
+ (P_i)_i < (A_j)_j < L < (p_o)_o < (B_{x,0})_x
+     < (e_o)_o < (B_{x,1})_x < (Q_i)_i < U .
+\]
+Among the \(P_i\) put occurrences before signals. Otherwise
+any order within each band will do. The candidates are
+\[
+\begin{array}{c|lll}
+ i &\multicolumn{3}{c}{\text{candidates}}\\\hline
+ R_o     &P_{R_o}     &p_o & e_o\\
+ S_{x,s} &P_{S_{x,s}} &B_{x,0}& B_{x,1}\\
+ C_j     &P_{C_j}     &p_{(j,0)}& A_j\\
+ D_j     &A_j         &p_{(j,1)}& p_{(j,2)}\\
+ H_i     &P_i         &Q_i&\\
+ G_1,G_0 &L           &U&
+\end{array}
+\]
+The generating edges are precisely
+\[
+ R_o<S_{x(o),s(o)},\qquad
+ i<G_1\quad(i\text{ principal}),\qquad
+ D_j<G_1,\qquad H_i<G_0 .
+\]
+The table gives the two incidence bounds. The only paths of two
+edges pass through a signal and end at \(G_1\).
+
+Since the \(G\)'s use \(L,U\) between them, exactly one of them
+takes \(L\). Suppose it is \(G_1\). Then \(D_j\) must take \(A_j\),
+so each \(C_j\) must take its private slot. The same deadline
+forces every other principal atom \(i\) to take \(P_i\). Hence
+\(H_i\) takes \(Q_i\). This works by our ordering of the private
+slots. It is the unique filling with \(G_1\) at \(L\).
+
+\newpage
+Suppose instead that \(G_0\) takes \(L\). The helpers now occupy
+all the \(P_i\). Each variable has exactly one signal at
+\(B_{x,1}\). Define \(b(x)\) to be the sign of that signal.
+The point of the order of the bands is the implication
+\[
+ R_o\text{ takes }e_o\quad\Longrightarrow\quad
+ S_{x(o),s(o)}\text{ takes }B_{x(o),1}
+ \quad\Longrightarrow\quad b(x(o))=s(o).
+\]
+Indeed \(e_o\) lies strictly between the two signal bands. For each
+clause, \(C_j,D_j\) cannot both take \(A_j\). At least one of them
+takes an occurrence slot \(p_o\), forcing \(R_o\) to take \(e_o\).
+Thus \(b\) satisfies every clause.
+
+Conversely let \(b\) be a satisfying assignment. Put \(S_{x,b(x)}\)
+at \(B_{x,1}\) and the other signal at \(B_{x,0}\). For a true
+literal put \(R_o\) at \(e_o\), and for a false one at \(p_o\).
+Both choices respect the edge to the signal. For each clause
+choose one true occurrence \((j,k)\) and put
+\[
+\begin{array}{c|cc}
+ & C_j & D_j\\\hline
+ k=0 &p_{(j,0)}& A_j\\
+ k=1,2 & A_j &p_{(j,k)}
+\end{array}
+\]
+These choices do not collide, even for repeated literals. This
+gives the required second filling. In either case the increasing
+order of occupied slots recovers the source order uniquely.
+
+There are \(2v+4c\) principal atoms. Counting the rows, bands
+and edges respectively gives
+\[
+ m=4v+9c+2,\qquad n=6v+15c+2,\qquad e=4v+12c .
+\]
+With indexed variables the tables are obtained by one pass over
+their indices. Only the first family of edges reads the formula,
+once per occurrence. No search for a satisfying assignment enters
+the construction of the given filling.
+\end{proof}
+
+Theorems~\ref{thm:binary} and~\ref{thm:third} locate the boundary
+for fixed explicit lists. A linear time test with three candidates
+would give a linear time test for 3-SAT. A written preference can
+select one of several fillings without settling uniqueness.
+
+We began with the domain of a selection. Its shape tells us which
+values must be given together, and its principal views determine
+the types by base change. A symmetry zone tells us when we may
+vary the order of supply. The covering sieves tell us which changes
+of order we can observe. Even after forgetting the order we can
+still ask which value goes where. It is this last question that
+the exchange criterion decides.
