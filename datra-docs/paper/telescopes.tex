@@ -1,6 +1,8 @@
 \newpage
-\section{Types over prefixes}\label{sec:telescope}
+\section{Sequential dependence}\label{sec:telescope}
 
+In \(\Args(T)\) the positions vary with the arity. We now let
+the type at a position vary with the preceding values as well.
 Suppose that we are to select two distinct elements of a set \(A\).
 What is the type of the second selection? Over \(a\in A\) it is
 \(A\setminus\{a\}\). The family of all these types is itself quite
@@ -58,16 +60,17 @@ categories this is the canonical isomorphism
 In particular we may substitute an entire family of prefixes at once.
 
 \newpage
-\section{The object of dependent variadic arguments}\label{sec:variadic}
+\section{The object of sequential assignments}\label{sec:variadic}
 
 A prefix may itself be the whole selection. In particular we can
 stop at \(b\) even when \(E_k(S,b)\) is empty. Form the DaTra Set
 \[
- \Args(P)=\coprod_{m\in\N}P_m,\qquad
- \ell:\Args(P)\longrightarrow\underline{\N},\qquad (m,b)\longmapsto m .
+ \SeqArgs(P)=\coprod_{m\in\N}P_m,\qquad
+ \ell:\SeqArgs(P)\longrightarrow\underline{\N},\qquad (m,b)\longmapsto m .
 \]
-Here the notation \(\Args\) is extended from a single type to a
-telescope. Restriction sends \((m,b)\) to \((m,u^*b)\). Truncation
+The subscript records the prerequisite order. There is one
+prefix of positions of each length, and a type over each legal
+assignment to that prefix. Restriction sends \((m,b)\) to \((m,u^*b)\). Truncation
 is a separate operation, since it changes the arity.
 
 For \(n:\Gamma\to\underline{\N}\) let
@@ -87,11 +90,11 @@ family of morphisms \(b_k\) making each square commute.
 \end{tikzcd}
 \]
 
-\begin{theorem}[Dependent variadic classification]\label{thm:telescope}
+\begin{theorem}[Sequential classification]\label{thm:telescope}
 There is a bijection natural in \(\Gamma\)
 \[
  \boxed{\displaystyle
- \Hom_{\DT}(\Gamma,\Args(P))\ \cong\
+ \Hom_{\DT}(\Gamma,\SeqArgs(P))\ \cong\
  \coprod_{n:\Gamma\to\underline{\N}}
  \operatorname{Nat}(\Gamma_{\geq\bullet}^{\,n},P).}
 \]
@@ -202,7 +205,7 @@ being omissible over the whole stage.
 
 \begin{corollary}[With replacement]\label{cor:homogeneous}
 Take \(P_k=T^{\Fin(k)}\) with the last coordinate forgotten at
-each step. Then \(\Args(P)\cong\Args(T)\), and the classification
+each step. Then \(\SeqArgs(P)\cong\Args(T)\), and the classification
 of Theorem~\ref{thm:telescope} reduces to Theorem~\ref{thm:classify}.
 \end{corollary}
 \begin{proof}

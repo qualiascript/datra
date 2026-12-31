@@ -12,6 +12,8 @@ import DatraTopology.DependentOrder
 import DatraTopology.Election
 import DatraTopology.ArgsMatching
 import DatraTopology.Telescope
+import DatraTopology.SymmetryZones
+import DatraTopology.ChainArgs
 import DatraTopology.FolioSum
 import DatraTopology.PrimeSupport
 import DatraTopology.Realization

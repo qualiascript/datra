@@ -1,5 +1,5 @@
 \newpage
-\section{The arity of a selection}\label{sec:arity}
+\section{The arity of a homogeneous selection}\label{sec:arity}
 
 There is a point about the question of \S\ref{sec:seats} which is
 easy to miss. A section determines a value at every position of
@@ -35,11 +35,11 @@ The slots have discrete prerequisite order. Each principal lower
 set is a singleton. Apply Theorem~\ref{thm:order}.
 \end{proof}
 
-Now let \(T\) be a DaTra Set. For each atlas \(S\) apply the lemma
+Now let \(T\) be a DaTra Set. Only the length varies here. Every slot has type \(T\). For each atlas \(S\) apply the lemma
 with \(A=T(S)\), take the full view, and allow the length to vary.
 
-\begin{definition}[Variadic arguments]\label{def:args}
-The \textbf{object of variadic arguments} on \(T\) is given by
+\begin{definition}[Homogeneous variadic arguments]\label{def:args}
+The \textbf{object of homogeneous variadic arguments} on \(T\) is given by
 \[
  \Args(T)(S)=\coprod_{n\in\N} T(S)^{\Fin(n)},\qquad
  u^*(n,a)=(n,u^*\circ a)\quad (u:S'\to S).
@@ -296,8 +296,8 @@ for \(U\mapsto\one+T\times U\) in \(\DT\). Explicitly, it has an empty
 list and an operation of adjoining a head, and admits a unique
 morphism preserving these operations to any other such algebra.
 
-\begin{theorem}[The variadic argumentative map]\label{thm:args-list}
-The object representing dependent variadic assignments in
+\begin{theorem}[The homogeneous variadic argumentative map]\label{thm:args-list}
+The object representing homogeneous variadic assignments in
 Theorem~\ref{thm:classify} is a list object on \(T\). Erasing the
 canonical slot names gives a natural isomorphism
 \[

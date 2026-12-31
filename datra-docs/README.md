@@ -70,6 +70,10 @@ The table lists the definitions and proofs relevant to each part of the paper.
 | 38–39 | Types over legal prefixes, sections of pullbacks and classification of dependent variadic arguments | [Telescope](../datra-lean/DatraTopology/Telescope.lean) |
 | 40 | Forced projections and the criterion for descent after every change of prefix | [Telescope](../datra-lean/DatraTopology/Telescope.lean) |
 | 41 | Draws without replacement, choosing the available set and recovery of the homogeneous object | [Telescope](../datra-lean/DatraTopology/Telescope.lean) |
+| 42–43 | Finite lower sets, ordered presentations, assignment classification and base change | [PosetArgs](../datra-lean/DatraTopology/PosetArgs.lean) |
+| 44 | Symmetry zones, antichains, intermediate shapes and the product of choices | [SymmetryZones](../datra-lean/DatraTopology/SymmetryZones.lean) |
+| 45–46 | Common topology, observable comparisons and the adjacent exchange criterion | [PosetArgs](../datra-lean/DatraTopology/PosetArgs.lean) · [SymmetryZones](../datra-lean/DatraTopology/SymmetryZones.lean) |
+| 47 | Recovery of every sequential telescope on the natural number chain | [ChainArgs](../datra-lean/DatraTopology/ChainArgs.lean) |
 
 The common step in §§28 and 30 is `testObjects_W_iff`. A map into a sheaf
 exhibits sheafification exactly when it is bijective on the tests.
@@ -103,3 +107,14 @@ compares covering sieves with invertibility of every truncation down
 to the visible prefix. `distinctNext` and `poolNext` compute the remaining
 choices. `homogeneousIso`, `homogeneousNext` and `slotCoordinates` recover
 the object, payload and slot family of Part VI.
+
+Part VIII uses `PosetArgs.Family.total` for assignments and `ordered` for
+presentations. The section in `present_forget` gives a preferred presentation
+after fixing a linear extension. `classify` and `baseChange` track the locus
+of each position. `zone_iff_antichain` and `zone_iff_subsets` characterize
+the blocks that can be supplied in any order. `zoneEquiv` computes the fiber
+of restriction across a zone. `descent_iff` and `forget_W_iff` use a single
+topology across all atlases. `sameImage_iff` and `swap_iff` determine which
+comparisons remain visible. The example in §46 illustrates these tests.
+Finally, `initial_bijective` and `chainIso` recover Part VII by storing a
+coherent prefix at each position of the chain.

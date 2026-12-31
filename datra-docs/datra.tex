@@ -54,6 +54,9 @@
 \newcommand{\Inc}{\mathsf{DomInc}}
 \newcommand{\pt}{\mathord{*}}
 \newcommand{\Args}{\mathsf{Args}}
+\newcommand{\SeqArgs}{\Args_{\mathrm{seq}}}
+\newcommand{\PosArgs}{\Args_I}
+\newcommand{\OrdArgs}{\Args_I^{\mathrm{ord}}}
 \newcommand{\ListObj}{\mathsf{List}}
 \newcommand{\DT}{\mathsf{DaTra}}
 \newcommand{\Fin}{\operatorname{Fin}}
@@ -61,20 +64,19 @@
 \begin{document}
 \maketitle
 \begin{abstract}
-What represents a finite selection if each choice determines the
-type of the next? In the category of atlas presheaves we construct
-the object of dependent variadic arguments. A morphism into it
-specifies an arity and a compatible family of legal prefixes.
-Over each prefix the next type is obtained by base change.
+Which arguments may be supplied in either order? When can we
+tell which came first? We construct in the category of atlas
+presheaves the object of dependent variadic arguments with partially
+variable argument order. Its arities are finite lower sets of a
+prerequisite poset. The type at a position is obtained by base
+change along the assignment of its prerequisites.
 
-Starting with point probes into horizontal sums of atlases, we
-determine the finest topology for descent of dependent assignments
-and characterize when written order is observable. For a single
-type \(T\), the slots at each positive arity form a diagonal of a
-folio sum. Their assignments give the list object \(\Args(T)\).
-Allowing the type to vary over the preceding values replaces the
-powers of \(T\) by a tower of dependent sums. We determine exactly
-which steps of this tower may be omitted.
+We pass from point probes and folio sums to the list object
+\(\Args(T)\), then to dependent sums along a chain and finally
+to partially ordered dependencies. We characterize the symmetry
+zones in which every permutation is legal. The finest topology
+for assignment descent determines exactly which comparisons
+survive in the associated sheaf of presentations.
 \end{abstract}
 
 \subsection*{Contents}
@@ -91,8 +93,11 @@ which steps of this tower may be omitted.
 \chapterline{sec:arity}{VI\quad Variadic arguments of a single type}
 {The family of slots, diagonal sums, variadic matching and the list object.}
 
-\chapterline{sec:telescope}{VII\quad Dependent variadic arguments}
+\chapterline{sec:telescope}{VII\quad Sequentially dependent arguments}
 {Types over prefixes, the classifying object and descent along the tower.}
+
+\chapterline{sec:shapes}{VIII\quad Partially variable argument order}
+{Finite lower sets, symmetry zones and the observability of exchanges.}
 
 \noindent We use \code{()} for an atlas map, \code{[]} for coalization
 and \code{\{\}} for an argumentative map. Presheaves take values in a
@@ -106,4 +111,5 @@ universe large enough for their base.
 \input{paper/matching}
 \input{paper/args}
 \input{paper/telescopes}
+\input{paper/poset-args}
 \end{document}
