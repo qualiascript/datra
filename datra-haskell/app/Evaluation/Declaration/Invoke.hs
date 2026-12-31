@@ -88,7 +88,7 @@ import Evaluation.Declaration.Canonical
   )
 import Evaluation.Expression.Block (constructExpressionBlock)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
-import Evaluation.Expression.Protected (runProtectedContainerM, runProtectedOperationM)
+import Evaluation.Expression.Protected (withProtectedScope, withProtectedScopeContainer)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , bindSyntaxSlot
@@ -135,7 +135,7 @@ applyCallableToCaptures callable captures = do
     _ -> do
       values <- traverse semanticCapture captures
       let expressions = map declarationCaptureExpression captures
-      supplied <- runProtectedOperationM values
+      supplied <- withProtectedScope values
         (pure . buildAtlasMapFromValues makeAtlasMap expressions)
       apply supplied
 
@@ -314,7 +314,7 @@ evaluateDirectBranchApplication
   -> EvalM InterpretedValue
 evaluateDirectBranchApplication scoped admitted caller branchOrdinal
     maybeAnn implementation prepared syntaxBindings groupedArgs =
-  runProtectedContainerM directArgValue withDirectArgValue groupedArgs $ \authorized -> do
+  withProtectedScopeContainer directArgValue withDirectArgValue groupedArgs $ \authorized -> do
     preparedGroup <- liftEitherEval (traverse prepareDirectArg authorized)
     raw <- evaluateDeclarationPayload DemandMemberValue scoped admitted (Just caller)
       maybeAnn implementation

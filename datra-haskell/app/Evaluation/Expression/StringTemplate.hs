@@ -15,8 +15,6 @@ import DatraTypes
 import DatraTypes.Evaluation (EvalM, askScope, evalExpression, liftEitherEval)
 import DatraTypes.Scope (scopeActivation)
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Expression.Protected (checkedResult)
-import Evaluation.Scope.Protection (runProtectedOperationWithContract)
 import StringInterpolation (captureSlotHead)
 
 evaluateStringTemplate
@@ -29,20 +27,18 @@ evaluateStringTemplate body =
       scope <- askScope
       let pairs = stringTemplateInterpolations body
       values <- traverse (evalExpression . fst) pairs
-      liftEitherEval $ runProtectedOperationWithContract (scopeActivation scope)
-        decideClosedPublicResultContract contextuallySpecify values $ \actuals -> do
-          let boundPairs = zipWith (\(expr, trail) actual -> ((expr, actual), trail)) pairs actuals
-              boundBody = StringTemplateBody (stringTemplateLeadingLiteral body) boundPairs
-          case NonEmpty.nonEmpty (stringTemplateBodySegments boundBody) of
-            Nothing -> checkedResult (Right Strings.emptyStringValue)
-            Just segments -> do
-              compiled <- Strings.compileStringTemplate classifyPart segments
-              case compiled of
-                Strings.StaticTemplateLiteral literal ->
-                  checkedResult (Right (Strings.maybeStringValue literal))
-                Strings.ParameterizedTemplate plan -> do
-                  family <- Strings.provedStringTemplateValue plan
-                  pure (family, Nothing)
+      liftEitherEval $ withCheckedProtected (scopeActivation scope) values $ \actuals -> do
+        let boundPairs = zipWith (\(expr, trail) actual -> ((expr, actual), trail)) pairs actuals
+            boundBody = StringTemplateBody (stringTemplateLeadingLiteral body) boundPairs
+        case NonEmpty.nonEmpty (stringTemplateBodySegments boundBody) of
+          Nothing -> Right (dischargeProtectedResult Strings.emptyStringValue)
+          Just segments -> do
+            compiled <- Strings.compileStringTemplate classifyPart segments
+            case compiled of
+              Strings.StaticTemplateLiteral literal ->
+                Right (dischargeProtectedResult (Strings.maybeStringValue literal))
+              Strings.ParameterizedTemplate plan ->
+                KeepProtected <$> Strings.provedStringTemplateValue plan
   where
     classifyPart (TemplateLiteral literal) =
       Right (Strings.TemplateLiteralPiece (Just literal))

@@ -29,8 +29,8 @@ import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Invoke (captureSelectMember)
 import Evaluation.Expression.Block (makeOpenExpressionBlock)
 import Evaluation.Expression.Protected
-  ( runProtected2M
-  , runProtectedOperationM
+  ( withProtectedScope2
+  , withProtectedScope
   , specifyProtectedValues
   )
 import Evaluation.Scope.OpenFrame
@@ -110,7 +110,7 @@ evaluateStandaloneDeclaration evaluateInIt declaration =
       (rawHead, rawRhs) <- tieEvalKnot2
         (\rhs -> evaluateInIt rhs headExpr)
         (\lhs -> evaluateInIt lhs rhsExpr)
-      runProtected2M rawHead rawRhs $ \actualHead actualRhs -> do
+      withProtectedScope2 rawHead rawRhs $ \actualHead actualRhs -> do
         if requireNonSingleton
           then liftEitherEval (requireNonSingletonTypeAnnotation actualRhs)
           else pure ()
@@ -132,7 +132,7 @@ evaluateStandaloneDeclaration evaluateInIt declaration =
           ann <- evaluateInIt lhs annotationExpr
           val <- evaluateInIt lhs valueExpr
           pure (ann, val))
-      runProtectedOperationM [rawHead, rawAnn, rawVal] $ \actuals -> case actuals of
+      withProtectedScope [rawHead, rawAnn, rawVal] $ \actuals -> case actuals of
         [actualHead, actualAnn, actualVal] -> do
           liftEitherEval (requireNonSingletonTypeAnnotation actualAnn)
           withDeclarationRules headExpr actualHead actualVal annotationExpr actualAnn $ \binding headRule bodyRule -> do

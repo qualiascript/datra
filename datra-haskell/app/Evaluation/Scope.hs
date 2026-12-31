@@ -109,7 +109,6 @@ import DatraTypes.Evaluation (EvalM, freshEvalIdentity)
 import DatraTypes.Scope
 import Evaluation.Scope.Internal
 import DatraTypes.Strings qualified as Strings
-import Evaluation.Scope.Protection
 import StringInterpolation (declarationNameSegment)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty

@@ -3,7 +3,7 @@
 module Evaluation.Scope.Fixtures (activationIdentity, firstOccurrence, withoutAdmission) where
 
 import DatraLanguage.SlotIndex (zeroSlot)
-import DatraTypes (ScopeActivation)
+import DatraTypes (ScopeActivation, currentScopeLabel)
 import DatraTypes.EvaluationIdentity (EvaluationIdentity)
 import DatraTypes.Scope (declarationGroupMembers)
 import Evaluation.Scope.Internal
@@ -11,7 +11,6 @@ import Evaluation.Scope.Internal
   , DeclarationOccurrence (DeclarationOccurrence)
   , DynamicScopeLabel (DynamicScopeLabel)
   )
-import Evaluation.Scope.Protection (currentScopeLabel)
 
 activationIdentity :: ScopeActivation -> EvaluationIdentity
 activationIdentity activation = case currentScopeLabel activation of

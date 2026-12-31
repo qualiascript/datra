@@ -67,7 +67,6 @@ import Evaluation.Scope
   )
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
 import Evaluation.Scope.Lookup (SelectMember)
-import Evaluation.Scope.Protection (protectWithOriginsOf, runProtected2, valueIsScopeProtected)
 
 data PreparedFunctionSignature = PreparedFunctionSignature
   { signatureParameterSchema :: ArgumentSchema
@@ -120,7 +119,7 @@ evaluateFunctionType protection written signature attachBlock = do
   let prepare argument = first toCallPreparationFailure $ do
         (prepared, bindings) <- overloadArgumentSchemaComplete schema argument
         pure (PreparedFunctionArgument argument prepared bindings)
-  runProtected2 protection input output $ \actualInput actualOutput ->
+  withProtected2 protection input output $ \actualInput actualOutput ->
     pure (makeFunctionSignatureValue actualInput actualOutput prepare written attachBlock)
 
 createFunctionWithEvaluatedTypes

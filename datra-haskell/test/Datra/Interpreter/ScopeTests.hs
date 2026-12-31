@@ -3,10 +3,10 @@ module Datra.Interpreter.ScopeTests (scopeTests) where
 import Datra.TestSupport
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import Control.Monad (forM_)
-import Data.Set qualified as Set
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, omega)
 import DatraTypes
   ( ScopeActivation
+  , ProtectedOutcome (..)
   , Decision (..)
   , DeclarationNameEvidence (..)
   , DeclarationSourceWitness (..)
@@ -15,8 +15,17 @@ import DatraTypes
   , FunctionFailure (NoApplicableFunctionAlternative)
   , ModuleEvaluationFailure (ModuleRequiresIdentifierBinderFederation)
   , NameOverlap (..)
-  , scopeProtectionOccurrences
+  , dischargeProtectedResult
+  , enterScopeActivation
+  , handoffProtectedValue
+  , initialScopeActivation
   , protectWithOccurrence
+  , valueAccessibleIn
+  , valueIsScopeProtected
+  , withCheckedProtected
+  , withProtected
+  , withProtected1
+  , withProtected2
   , InterpretedValue
   , InterpretingError
       ( AmbiguousStrictImport
@@ -47,7 +56,6 @@ import DatraTypes
   , interpretedMapFinalOrderType
   , interpretedMapValueAtChecked
   , interpretedSemantics
-  , interpretedScopeProtection
   , interpretedInteger
   , isEmptyMap
   , isNothingValue
@@ -75,7 +83,6 @@ import DatraTypes
   , IdentityFork ((:&))
   , forkIdentities
   , slotEvaluationIdentity
-  , withoutScopeProtection
   , valuedNaturalRangeUpwardsValue
   , valuedNaturalRangeValue
   )
@@ -161,7 +168,6 @@ import DatraTypes.Scope
   )
 import Evaluation.Scope.Fixtures (activationIdentity, firstOccurrence, withoutAdmission)
 import Evaluation.Scope.Contextual (extendConstantContextualScope)
-import Evaluation.Scope.Protection
 import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
   ( assertBool
@@ -1481,19 +1487,23 @@ scopeProtectionTests =
             child = testChildActivation zeroSlot root
             occ = firstOccurrence child
             protected = protectWithOccurrence occ (naturalValue 3)
-        case authorizeProtectedValue child protected of
-          Left inaccessible ->
-            assertEqual "authorized value became inaccessible"
-              "3" (renderInterpretedValue inaccessible)
-          Right actual ->
-            assertEqual "authorized value did not unwrap temporarily"
+        assertBool "child activation authorizes child occurrence"
+          (valueAccessibleIn child protected)
+        assertBool "root activation rejects child occurrence"
+          (not (valueAccessibleIn root protected))
+        case withProtected1 child protected (Right . id) of
+          Left failure -> assertFailure (show failure)
+          Right actual -> do
+            assertEqual "authorized value observed inside child"
               "3" (renderInterpretedValue actual)
+            assertBool "derived value retains protection"
+              (valueIsScopeProtected actual)
     , testCase "an expired label produces Never without running the operation" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
             occ = firstOccurrence child
             protected = protectWithOccurrence occ (naturalValue 3)
-            result = runProtectedOperation root [protected]
+            result = withProtected root [protected]
               (\_ -> error "inaccessible operation was evaluated")
         case result of
           Left failure -> assertBool (show failure) False
@@ -1506,14 +1516,17 @@ scopeProtectionTests =
             child = testChildActivation zeroSlot parent
             parentOcc = firstOccurrence parent
             protected = protectWithOccurrence parentOcc (naturalValue 3)
-            result = runProtectedOperation child [protected]
+            result = withProtected child [protected]
               (const (Right (naturalValue 4)))
         case result of
           Left failure -> assertBool (show failure) False
           Right value -> do
-            assertEqual "derived value preserves outer parent occurrence instead of child activation"
-              (Just (Set.singleton parentOcc))
-              (scopeProtectionOccurrences <$> interpretedScopeProtection value)
+            assertBool "derived value remains protected"
+              (valueIsScopeProtected value)
+            assertBool "derived value stays accessible in parent (not clobbered by child activation)"
+              (valueAccessibleIn parent value)
+            assertBool "derived value is not accessible in root"
+              (not (valueAccessibleIn root value))
             assertEqual "returning derived value from child to parent survives"
               (interpretedSemantics (naturalValue 4))
               (interpretedSemantics (handoffProtectedValue child parent value))
@@ -1525,27 +1538,22 @@ scopeProtectionTests =
             child = testChildActivation zeroSlot root
             occ = firstOccurrence child
             protected = protectWithOccurrence occ (naturalValue 3)
-            result = runProtectedOperationWithContract child
-              (const (DecisionProved ()))
-              (\actual _ -> Right actual)
-              [protected]
-              (\_ -> Right (naturalValue 4, Just (naturalValue 4)))
+            result = withCheckedProtected child [protected]
+              (\_ -> Right (dischargeProtectedResult (naturalValue 4)))
         case result of
           Left failure -> assertBool (show failure) False
           Right value -> do
             assertEqual "validated result" "4" (renderInterpretedValue value)
-            assertEqual "removed protection" Nothing
-              (interpretedScopeProtection value)
+            assertBool "removed protection" (not (valueIsScopeProtected value))
     , testCase "undecidable result contracts conservatively retain protection" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
             occ = firstOccurrence child
             protected = protectWithOccurrence occ (naturalValue 3)
-            result = runProtectedOperationWithContract child
-              (const DecisionUndecidable)
-              (\_ -> error "undecidable contract was validated")
-              [protected]
-              (\_ -> Right (naturalValue 4, Just (naturalValue 4)))
+            lazyFinite = makeLazyMapValue (finiteOrdinal 2)
+              (\_ -> error "undecidable contract must not force members")
+            result = withCheckedProtected child [protected]
+              (\_ -> Right (DischargeIfClosed (naturalValue 4) lazyFinite))
         case result of
           Left failure -> assertBool (show failure) False
           Right value -> assertBool "missing retained protection"
@@ -1574,13 +1582,17 @@ scopeProtectionTests =
               (\_ -> error "finite lazy map contract must not force members")
             lazyInfinite = makeLazyMapValue omega
               (\_ -> error "infinite lazy map contract must not force members")
-            rootOcc = firstOccurrence initialScopeActivation
+            root = initialScopeActivation
+            rootOcc = firstOccurrence root
             protectedChild = makeFlatAtlasMap
               [ naturalValue 0
               , protectWithOccurrence rootOcc (naturalValue 1)
               ]
-            unwrapped = withoutScopeProtection
-              (protectWithOccurrence rootOcc (naturalValue 3))
+        discharged <- either (assertFailure . show) pure $
+          withCheckedProtected root [protectWithOccurrence rootOcc (naturalValue 3)]
+            (\actuals -> case actuals of
+              [actual] -> Right (dischargeProtectedResult actual)
+              _ -> Right (KeepProtected neverValue))
         assertEqual "arbitrarily deep finite closed map"
           (DecisionProved ())
           (decideClosedPublicResultContract deeplyNested)
@@ -1593,9 +1605,9 @@ scopeProtectionTests =
         assertEqual "map containing protected child is ineligible"
           DecisionRefuted
           (decideClosedPublicResultContract protectedChild)
-        assertEqual "stripping outer protection restores intrinsic contract"
+        assertEqual "discharging closed contract restores intrinsic public contract"
           (DecisionProved ())
-          (decideClosedPublicResultContract unwrapped)
+          (decideClosedPublicResultContract discharged)
     , testCase "handoff preserves ancestor-origin values and rejects combined child-origin escape" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
@@ -1603,15 +1615,16 @@ scopeProtectionTests =
             childOcc = firstOccurrence child
             rootProtected = protectWithOccurrence rootOcc (naturalValue 3)
             childProtected = protectWithOccurrence childOcc (naturalValue 4)
-            combined = runProtected2 child rootProtected childProtected
+            combined = withProtected2 child rootProtected childProtected
               (\l r -> Right (makeFlatAtlasMap [l, r]))
-        assertEqual "preserved ancestor-origin protection"
-          (interpretedScopeProtection rootProtected)
-          (interpretedScopeProtection (handoffProtectedValue child root rootProtected))
+            handedRoot = handoffProtectedValue child root rootProtected
+        assertBool "preserved ancestor-origin protection"
+          (valueIsScopeProtected handedRoot && valueAccessibleIn root handedRoot)
         combinedVal <- either (fail . show) pure combined
-        assertEqual "combined protection tracks both occurrences"
-          (Just (Set.fromList [rootOcc, childOcc]))
-          (scopeProtectionOccurrences <$> interpretedScopeProtection combinedVal)
+        assertBool "combined protection remains accessible in child"
+          (valueIsScopeProtected combinedVal && valueAccessibleIn child combinedVal)
+        assertBool "combined protection is inaccessible in root due to child origin"
+          (not (valueAccessibleIn root combinedVal))
         assertEqual "combined value with child origin collapses to Never on exit to root"
           (interpretedSemantics neverValue)
           (interpretedSemantics (handoffProtectedValue child root combinedVal))

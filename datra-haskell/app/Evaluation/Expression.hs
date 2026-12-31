@@ -83,7 +83,6 @@ import Evaluation.Scope.Lookup
   , selectUnprotectedDeclaration
   )
 import Evaluation.Scope.Presentation (presentValueInScope)
-import Evaluation.Scope.Protection
 import Evaluation.Scope.Refinement (refineValueInScope)
 
 -- | Single private capability knot wiring expression evaluation, declaration
@@ -205,7 +204,7 @@ evalExpressionM expressionValue = do
       binaryWith evaluateLeft evaluateRight operation left right = do
         leftValue <- evaluateLeft left
         rightValue <- evaluateRight right
-        liftEitherEval (runProtected2 protection leftValue rightValue operation)
+        liftEitherEval (withProtected2 protection leftValue rightValue operation)
       checkedUnary operation operand = do
         value <- evalExpression operand
         liftEitherEval (checkedProtectedUnary protection operation value)
@@ -219,7 +218,7 @@ evalExpressionM expressionValue = do
         pure (handoffScopeValue child value)
       interpretProtectedValues expressions operation = do
         values <- traverse evalExpression expressions
-        liftEitherEval (runProtectedOperation protection values operation)
+        liftEitherEval (withProtected protection values operation)
       interpretProtectedAtlasMap buildMap expressions =
         interpretProtectedValues expressions (Right . buildAtlasMapFromValues buildMap expressions)
       checkedNumerical operation =
@@ -256,7 +255,7 @@ evalExpressionM expressionValue = do
     OptionalType operand -> evalPreservingOwner operand >>= liftEitherEval . optionalValue
     MaybeThen optional branch -> do
       optionalResult <- evalExpression optional >>= liftEitherEval . unconsList
-      runProtected1M optionalResult $ \actualOptional ->
+      withProtectedScope1 optionalResult $ \actualOptional ->
         case justUnderlying actualOptional of
           Just payload -> do
             result <- evalInContextualContinuationScopeM ContextualIt (Right payload) branch
@@ -290,7 +289,7 @@ evalExpressionM expressionValue = do
         Just collection -> do
           let element = recursiveCollectionElement collection
           elementType <- evalExpression element
-          liftEitherEval $ runProtected1 protection elementType $ \actualElement ->
+          liftEitherEval $ withProtected1 protection elementType $ \actualElement ->
             pure $ case collection of
               RecursiveList _ -> listTypeValue actualElement
               RecursiveStream _ -> streamTypeValue actualElement
@@ -356,7 +355,7 @@ evalExpressionM expressionValue = do
     SafeOverload defaults supplied -> binary safeOverloadValues defaults supplied
     ScopedExpression operand body -> do
       source <- evalExpression operand
-      runProtected1M source (`enterOpenedScope` body)
+      withProtectedScope1 source (`enterOpenedScope` body)
     MapAccess mapOperand insertionOperand -> do
       selectMember <- captureSelectMember
       case lazyRecursivePrefix (selectUnprotectedDeclaration selectMember) scope mapOperand of
@@ -434,7 +433,7 @@ withReferencedDeclarationBranch reference consume = do
   case declarationReferenceProvider reference of
     Just (CallerProvider provider) -> do
       value <- evalExpression provider
-      runProtected1M value (\actual ->
+      withProtectedScope1 value (\actual ->
         demand (scopedDeclarationGroupForValue actual >>= resolveDeclarationBranchInGroup reference))
     _ -> demand (resolveStaticDeclarationBranch reference scope)
 

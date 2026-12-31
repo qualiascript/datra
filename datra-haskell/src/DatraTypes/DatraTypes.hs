@@ -182,8 +182,6 @@ module DatraTypes
   , currentScopeLabel
   , activationContains
   , occurrenceScopeLabel
-  , ScopeProtection
-  , scopeProtectionOccurrences
   , Decision (..)
   , decideAny
   , decisionProved
@@ -212,10 +210,21 @@ module DatraTypes
   , narrowFederation
   , excludeFederation
   , coverFederations
-  , interpretedScopeProtection
-  , protectInterpretedValue
+  , ProtectedOutcome (..)
+  , dischargeProtectedResult
   , protectWithOccurrence
-  , withoutScopeProtection
+  , protectWithOriginsOf
+  , valueIsScopeProtected
+  , valueAccessibleIn
+  , handoffProtectedValue
+  , withProtectedContainer
+  , withProtected
+  , withProtected1
+  , withProtected2
+  , withCheckedProtected
+  , withCheckedProtected1
+  , withCheckedProtected2
+  , verifyProtected
   , ValueSemantics (..)
   , InterpretedValueKind (..)
   , InterpretedMap
@@ -940,6 +949,7 @@ import Evaluation.Specification.Subfederation
   ( decideValueSubfederation
   , requireValueSubfederation
   )
+import Evaluation.Protection
 import Evaluation.Specification.Decision (Decision (..), decideAny, decisionNotRefuted, decisionProved, decisionRefuted)
 import Evaluation.Value
   ( SyntaxCategory (..)
@@ -1105,8 +1115,6 @@ import Evaluation.Value
   , currentScopeLabel
   , activationContains
   , occurrenceScopeLabel
-  , ScopeProtection
-  , scopeProtectionOccurrences
   , neverValue
   , SymbolicTermF (..)
   , SymbolicTerm
@@ -1120,10 +1128,6 @@ import Evaluation.Value
   , canonicalLessThanTerm
   , canonicalLessOrEqualTerm
   , negateSymbolicTerm
-  , interpretedScopeProtection
-  , protectInterpretedValue
-  , protectWithOccurrence
-  , withoutScopeProtection
   , interpretedSemantics
   , valuesProveEqual
   , decideValueEquality

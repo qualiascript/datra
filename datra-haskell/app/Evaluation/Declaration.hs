@@ -99,7 +99,6 @@ import Evaluation.Scope
   )
 import Evaluation.Scope.Contextual (extendContextualScope)
 import Evaluation.Scope.OpenFrame (OpenFrame, captureOpenFrame, decideOpenFrameDependency)
-import Evaluation.Scope.Protection (runProtected2WithContract)
 import StringInterpolation (CaptureSlot)
 
 -- | Internal demand mode distinguishing value evaluation from lazy @def@
@@ -449,11 +448,10 @@ applyDeclarationValue
 applyDeclarationValue scope callable supplied = do
   callId <- freshEvalIdentity
   liftEitherEval $
-    runProtected2WithContract
-      protection decideClosedPublicResultContract contextuallySpecify
-      callable supplied $ \actualCallable actualSupplied -> do
-        input <- functionArgumentValue actualSupplied
-        applyFunction callId protection actualCallable input
+    withCheckedProtected2 protection callable supplied $ \actualCallable actualSupplied -> do
+      input <- functionArgumentValue actualSupplied
+      (val, mContract) <- applyFunction callId protection actualCallable input
+      pure (maybe (KeepProtected val) (DischargeIfClosed val) mContract)
   where
     protection = scopeActivation scope
 

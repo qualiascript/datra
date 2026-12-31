@@ -12,7 +12,7 @@ import DatraTypes.Evaluation
   , withEvalScope
   )
 import Evaluation.Expression.Block (executeExpressionBlockM)
-import Evaluation.Expression.Protected (runProtectedOperationM)
+import Evaluation.Expression.Protected (withProtectedScope)
 import Evaluation.Scope
   ( enterScopeM
   , extendStrictImports
@@ -28,7 +28,7 @@ evaluateWithExpressionM withExpression = do
           Nothing -> pure value
           Just block -> executeExpressionBlockM block
   sources <- traverse evaluate (withExpressionOperands withExpression)
-  runProtectedOperationM sources $ \actuals -> do
+  withProtectedScope sources $ \actuals -> do
     child <- extendStrictImports actuals <$> enterScopeM scope
     value <- withEvalScope child (evalExpression (withExpressionBody withExpression))
     pure (handoffScopeValue child value)
