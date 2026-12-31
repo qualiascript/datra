@@ -53,7 +53,7 @@ import Evaluation.Identifier
   , identifierTypeValue
   )
 import Evaluation.Map (emptyAtlasMap, makeFlatAtlasMap)
-import Evaluation.Range
+import Evaluation.Numerical.Projection
   ( isValuedNumericFederation
   , valuedRangeOverlapWitness
   )

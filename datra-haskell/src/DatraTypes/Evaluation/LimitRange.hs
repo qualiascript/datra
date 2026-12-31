@@ -1,6 +1,9 @@
 -- | Semantic construction, inverse recovery, subfederation, and opaque
 -- 'InterpretedValue'-level narrowing/exclusion/preimage/arithmetic for integer
 -- ranges with finite origins and bounded, infinite, or directional endpoints.
+--
+-- Reuses 'IntegerRange.Interval.LimitInterval' directly (no duplicate bound
+-- types, no synthetic @0@/@-1@ range splits).
 module Evaluation.LimitRange
   ( IntegerRangeKind (..)
   , RangeDirection (..)
@@ -8,6 +11,7 @@ module Evaluation.LimitRange
   , IntegerRangeDescription (..)
   , RangeTarget (..)
   , RangeDirectionTokens (..)
+  , ValuedRangeArithmeticOp (..)
   , ValuedRangeOpResult (..)
   , integerRangeFunctionBody
   , integerLimitRangeValue
@@ -18,13 +22,13 @@ module Evaluation.LimitRange
   , integerLimitRangeIsSubfederationOf
   , narrowSingleValuedRange
   , excludeSingleValuedRange
-  , orderPreimageValuedRange
+  , narrowValuedRangeByOrder
   , negateValuedRange
   , arithmeticValuedRange
   ) where
 
 import Evaluation.Coalization (coalizeValue)
-import Evaluation.Constraints.Order (OrderRelation)
+import Evaluation.Constraints.Order (OrderRelation (..))
 import Evaluation.Construction (makeInteger, makeIntegerLimit)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
@@ -34,11 +38,33 @@ import Evaluation.Error
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Identifier (identifierUnderlyingValue)
 import Evaluation.Map (concatenateValues, makeFlatAtlasMap)
+import Evaluation.Numerical.Projection
+  ( requireFiniteInteger
+  , requireIntegerLimit
+  , valuedLimitIntervalOf
+  , valuedRangeInclusion
+  )
 import Evaluation.Range
 import Evaluation.Specification.Decision (Decision (DecisionProved, DecisionRefuted))
 import Evaluation.Value
 import IntegerRange qualified
-import IntegerRange.Interval (IntegerRangeTarget (..))
+import IntegerRange.Interval
+  ( IntegerRangeTarget (..)
+  , LimitBound (..)
+  , LimitBoundDirection (..)
+  , LimitInterval
+  , LimitIntervalOrder (..)
+  , limitIntervalAdd
+  , limitIntervalContainedIn
+  , limitIntervalIntersect
+  , limitIntervalLower
+  , limitIntervalMul
+  , limitIntervalNegate
+  , limitIntervalOrderPreimage
+  , limitIntervalSub
+  , limitIntervalSubtract
+  , limitIntervalUpper
+  )
 import NaturalRange qualified
 import NaturalRange (NaturalRangeTarget (..))
 import ValuedIntegerRange qualified
@@ -52,6 +78,12 @@ data RangeDirectionTokens = RangeDirectionTokens
   { rangeUpwardsDirection :: InterpretedValue
   , rangeDownwardsDirection :: InterpretedValue
   }
+
+data ValuedRangeArithmeticOp
+  = RangeAddOp
+  | RangeSubOp
+  | RangeMulOp
+  deriving (Eq, Ord, Enum, Bounded, Show)
 
 data ValuedRangeOpResult
   = ValuedRangeNotNumeric
@@ -115,9 +147,6 @@ integerLimitRangeForTarget kind startValue target = do
       pure (IntegerRangeDirectional direction, range)
   pure (withIntegerRangeDescription (IntegerRangeDescription kind start endpoint) result)
 
--- | Read the canonical finite-origin description of an evaluated range,
--- checking the explicit witness first and falling back to direct finite-origin
--- range forms.
 integerRangeDescriptionOf :: InterpretedValue -> Maybe IntegerRangeDescription
 integerRangeDescriptionOf value
   | Just description <- interpretedIntegerRangeDescription value = Just description
@@ -151,8 +180,6 @@ integerRangeDescriptionOf value
       Just (IntegerRangeDirectional RangeDownwards)
     integerTargetEndpoint AllIntegersTarget = Nothing
 
--- | Recover the canonical @(origin, endpoint)@ input pair from a value
--- produced by 'integerLimitRangeForTarget' of the requested kind.
 recoverIntegerLimitRange
   :: IntegerRangeKind
   -> InterpretedValue
@@ -207,78 +234,102 @@ integerLimitRangeIsSubfederationOf source target
 -- Opaque InterpretedValue-level valued range operations
 --------------------------------------------------------------------------------
 
-materializeValuedRangeSpec :: ValuedRangeSpec -> Either InterpretingError InterpretedValue
-materializeValuedRangeSpec spec = case spec of
-  EmptyValuedRange -> Right neverValue
-  SingletonValuedRange limit -> Right (makeIntegerLimit limit)
-  FiniteOriginValuedRange origin endpoint -> do
-    range <- case endpoint of
-      IntegerRangeBounded limit -> finiteStartRange ValuedIntegerRangeKind origin limit
-      IntegerRangeDirectional dir -> directionalRange ValuedIntegerRangeKind origin dir
-    pure (withIntegerRangeDescription (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) range)
-  AllFiniteIntegers -> Right integerTypeValue
-  AllLimitIntegers -> do
-    nonNeg <- materializeValuedRangeSpec
-      (FiniteOriginValuedRange 0 (IntegerRangeBounded PositiveInfinity))
-    neg <- materializeValuedRangeSpec
-      (FiniteOriginValuedRange (-1) (IntegerRangeBounded NegativeInfinity))
-    makeEitherValue neg nonNeg
-  FiniteAndPositiveInfinity -> do
-    nonNeg <- materializeValuedRangeSpec
-      (FiniteOriginValuedRange 0 (IntegerRangeBounded PositiveInfinity))
-    neg <- materializeValuedRangeSpec
-      (FiniteOriginValuedRange (-1) (IntegerRangeDirectional RangeDownwards))
-    makeEitherValue neg nonNeg
-  NegativeInfinityAndFinite -> do
-    nonNeg <- materializeValuedRangeSpec
-      (FiniteOriginValuedRange 0 (IntegerRangeDirectional RangeUpwards))
-    neg <- materializeValuedRangeSpec
-      (FiniteOriginValuedRange (-1) (IntegerRangeBounded NegativeInfinity))
-    makeEitherValue neg nonNeg
+-- | Materialize a 'LimitInterval' into its canonical Datra 'InterpretedValue'
+-- using finite-origin range constructors and 'integerTypeValue' + infinity
+-- unions (never splitting unbounded ranges around arbitrary @0@/@-1@ pivots).
+materializeLimitInterval :: LimitInterval -> Either InterpretingError InterpretedValue
+materializeLimitInterval iv = case (limitIntervalLower iv, limitIntervalUpper iv) of
+  (NegInfClosed, NegInfClosed) -> Right (makeIntegerLimit NegativeInfinity)
+  (PosInfClosed, PosInfClosed) -> Right (makeIntegerLimit PositiveInfinity)
+  (FiniteBound a, FiniteBound b)
+    | a == b -> Right (makeInteger a)
+    | otherwise -> valuedRangeWith a (IntegerRangeBounded (FiniteInteger b))
+  (FiniteBound a, PosInfOpen) -> valuedRangeWith a (IntegerRangeDirectional RangeUpwards)
+  (FiniteBound a, PosInfClosed) -> valuedRangeWith a (IntegerRangeBounded PositiveInfinity)
+  (NegInfOpen, FiniteBound b) -> valuedRangeWith b (IntegerRangeDirectional RangeDownwards)
+  (NegInfClosed, FiniteBound b) -> valuedRangeWith b (IntegerRangeBounded NegativeInfinity)
+  (NegInfOpen, PosInfOpen) -> Right integerTypeValue
+  (NegInfOpen, PosInfClosed) ->
+    makeEitherValue integerTypeValue (makeIntegerLimit PositiveInfinity)
+  (NegInfClosed, PosInfOpen) ->
+    makeEitherValue (makeIntegerLimit NegativeInfinity) integerTypeValue
+  (NegInfClosed, PosInfClosed) ->
+    makeEitherValue integerTypeValue (makeIntegerLimit PositiveInfinity)
+      >>= makeEitherValue (makeIntegerLimit NegativeInfinity)
+  _ -> Right neverValue
+  where
+    valuedRangeWith origin endpoint = do
+      range <- case endpoint of
+        IntegerRangeBounded limit -> finiteStartRange ValuedIntegerRangeKind origin limit
+        IntegerRangeDirectional dir -> directionalRange ValuedIntegerRangeKind origin dir
+      pure (withIntegerRangeDescription (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) range)
 
 narrowSingleValuedRange
   :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError (Maybe InterpretedValue)
 narrowSingleValuedRange left right =
-  case intersectValuedRangeSpecs left right of
-    Nothing -> Right Nothing
-    Just spec -> Just <$> materializeValuedRangeSpec spec
+  case (valuedLimitIntervalOf left, valuedLimitIntervalOf right) of
+    (Just lIv, Just rIv)
+      | limitIntervalContainedIn lIv rIv -> Right (Just left)
+      | limitIntervalContainedIn rIv lIv -> Right (Just right)
+      | otherwise -> case limitIntervalIntersect lIv rIv of
+          Nothing -> Right (Just neverValue)
+          Just narrowed -> Just <$> materializeLimitInterval narrowed
+    _ -> Right Nothing
 
 excludeSingleValuedRange
   :: InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError (Maybe InterpretedValue)
 excludeSingleValuedRange base cut =
-  case subtractValuedRangeSpecs base cut of
-    Nothing -> Right Nothing
-    Just [] -> Right (Just neverValue)
-    Just [single] -> Just <$> materializeValuedRangeSpec single
-    Just (first : rest) -> do
-      firstVal <- materializeValuedRangeSpec first
-      restVals <- traverse materializeValuedRangeSpec rest
-      Just <$> foldEither firstVal restVals
+  case (valuedLimitIntervalOf base, valuedLimitIntervalOf cut) of
+    (Just baseIv, Just cutIv) ->
+      case limitIntervalSubtract baseIv cutIv of
+        [] -> Right (Just neverValue)
+        [only] | only == baseIv -> Right (Just base)
+        [only] -> Just <$> materializeLimitInterval only
+        first : rest -> do
+          firstVal <- materializeLimitInterval first
+          restVals <- traverse materializeLimitInterval rest
+          Just <$> foldEither firstVal restVals
+    _ -> Right Nothing
   where
     foldEither acc [] = Right acc
     foldEither acc (x : xs) = makeEitherValue acc x >>= (`foldEither` xs)
 
-orderPreimageValuedRange
+-- | Narrow @target@ directly by the order preimage of @source@
+-- (@source < target@ or @source <= target@ for 'LimitBoundLower', or
+-- @target < source@ / @target <= source@ for 'LimitBoundUpper'), preserving
+-- @target@ untouched whenever the constraint does not tighten it.
+narrowValuedRangeByOrder
   :: OrderRelation
-  -> BoundDirection
+  -> LimitBoundDirection
+  -> InterpretedValue
   -> InterpretedValue
   -> Either InterpretingError (Maybe InterpretedValue)
-orderPreimageValuedRange rel dir value =
-  case orderPreimageValuedRangeSpec rel dir value of
-    Nothing -> Right Nothing
-    Just spec -> Just <$> materializeValuedRangeSpec spec
+narrowValuedRangeByOrder rel dir source target =
+  case (valuedLimitIntervalOf source, valuedLimitIntervalOf target) of
+    (Just sourceIv, Just targetIv) ->
+      let ord = case rel of
+            StrictOrder -> LimitOrderStrict
+            NonStrictOrder -> LimitOrderNonStrict
+      in case limitIntervalOrderPreimage ord dir sourceIv of
+          Nothing -> Right (Just neverValue)
+          Just preimage
+            | limitIntervalContainedIn targetIv preimage -> Right (Just target)
+            | otherwise -> case limitIntervalIntersect targetIv preimage of
+                Nothing -> Right (Just neverValue)
+                Just narrowed -> Just <$> materializeLimitInterval narrowed
+    _ -> Right Nothing
 
 negateValuedRange
   :: InterpretedValue
   -> Either InterpretingError (Maybe InterpretedValue)
 negateValuedRange value =
-  case negateValuedRangeSpec value of
+  case valuedLimitIntervalOf value of
     Nothing -> Right Nothing
-    Just spec -> Just <$> materializeValuedRangeSpec spec
+    Just iv -> Just <$> materializeLimitInterval (limitIntervalNegate iv)
 
 arithmeticValuedRange
   :: ValuedRangeArithmeticOp
@@ -286,46 +337,44 @@ arithmeticValuedRange
   -> InterpretedValue
   -> ValuedRangeOpResult
 arithmeticValuedRange op left right =
-  case combineValuedRangeSpecs op left right of
-    RangeOpNotNumeric -> ValuedRangeNotNumeric
-    RangeOpImpossible -> ValuedRangeImpossible
-    RangeOpSpec spec -> ValuedRangeResult (materializeValuedRangeSpec spec)
+  case (valuedLimitIntervalOf left, valuedLimitIntervalOf right) of
+    (Just lIv, Just rIv) ->
+      let combined = case op of
+            RangeAddOp -> limitIntervalAdd lIv rIv
+            RangeSubOp -> limitIntervalSub lIv rIv
+            RangeMulOp -> limitIntervalMul lIv rIv
+      in case combined of
+          Nothing -> ValuedRangeImpossible
+          Just iv -> ValuedRangeResult (materializeLimitInterval iv)
+    _ -> ValuedRangeNotNumeric
 
 --------------------------------------------------------------------------------
 -- Internal directed index-range comparison & construction
 --------------------------------------------------------------------------------
 
-data DirectedBound
-  = DirectedNegInfClosed
-  | DirectedNegInfOpen
-  | DirectedFinite !Integer
-  | DirectedPosInfOpen
-  | DirectedPosInfClosed
-  deriving (Eq, Ord)
-
 ascendingBounds
   :: Integer
   -> IntegerRangeEndpoint
-  -> Maybe (Integer, DirectedBound)
+  -> Maybe (Integer, LimitBound)
 ascendingBounds origin endpoint = case endpoint of
   IntegerRangeBounded (FiniteInteger target)
-    | origin <= target -> Just (origin, DirectedFinite target)
+    | origin <= target -> Just (origin, FiniteBound target)
     | otherwise -> Nothing
-  IntegerRangeDirectional RangeUpwards -> Just (origin, DirectedPosInfOpen)
-  IntegerRangeBounded PositiveInfinity -> Just (origin, DirectedPosInfClosed)
+  IntegerRangeDirectional RangeUpwards -> Just (origin, PosInfOpen)
+  IntegerRangeBounded PositiveInfinity -> Just (origin, PosInfClosed)
   IntegerRangeDirectional RangeDownwards -> Nothing
   IntegerRangeBounded NegativeInfinity -> Nothing
 
 descendingBounds
   :: Integer
   -> IntegerRangeEndpoint
-  -> Maybe (Integer, DirectedBound)
+  -> Maybe (Integer, LimitBound)
 descendingBounds origin endpoint = case endpoint of
   IntegerRangeBounded (FiniteInteger target)
-    | origin >= target -> Just (origin, DirectedFinite target)
+    | origin >= target -> Just (origin, FiniteBound target)
     | otherwise -> Nothing
-  IntegerRangeDirectional RangeDownwards -> Just (origin, DirectedNegInfOpen)
-  IntegerRangeBounded NegativeInfinity -> Just (origin, DirectedNegInfClosed)
+  IntegerRangeDirectional RangeDownwards -> Just (origin, NegInfOpen)
+  IntegerRangeBounded NegativeInfinity -> Just (origin, NegInfClosed)
   IntegerRangeDirectional RangeUpwards -> Nothing
   IntegerRangeBounded PositiveInfinity -> Nothing
 

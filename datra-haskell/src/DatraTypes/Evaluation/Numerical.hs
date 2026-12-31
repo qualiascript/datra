@@ -43,14 +43,13 @@ import Evaluation.Error
   , PresentationOutcome
   )
 import Evaluation.LimitRange
-  ( ValuedRangeOpResult (..)
+  ( ValuedRangeArithmeticOp (..)
+  , ValuedRangeOpResult (..)
   , arithmeticValuedRange
   , negateValuedRange
   )
-import Evaluation.Ordinal (requireNaturalExponent)
-import Evaluation.Range
+import Evaluation.Numerical.Projection
   ( NumericalProjection (..)
-  , ValuedRangeArithmeticOp (..)
   , compareSingleValuedRanges
   , complementedIntegerTypeIncludesInfinity
   , integerLimitProjection
@@ -60,6 +59,7 @@ import Evaluation.Range
   , requireIntegerLimit
   , valuedRangeContainsLimit
   )
+import Evaluation.Ordinal (requireNaturalExponent)
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
 import Numeric.Natural (Natural)

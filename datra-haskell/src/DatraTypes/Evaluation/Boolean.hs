@@ -28,7 +28,7 @@ import Evaluation.Error
   )
 import Evaluation.Inhabitation (FederationInhabitation (..))
 import Evaluation.Numerical (decideOrderComparison, numericallyEquivalent)
-import Evaluation.Range (isValuedNumericFederation)
+import Evaluation.Numerical.Projection (isValuedNumericFederation)
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value

@@ -45,7 +45,7 @@ import Evaluation.Error
   ( InterpretingError (AmbiguousStringTemplate, OverlappingNames)
   , NameOverlap (..)
   )
-import Evaluation.Range
+import Evaluation.Numerical.Projection
   ( integerLimitProjection
   , valuedRangeFiniteSlice
   , valuedRangeNameImage
