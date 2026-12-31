@@ -1,26 +1,31 @@
--- | Semantic construction, inverse recovery, and subfederation for integer
+-- | Semantic construction, inverse recovery, subfederation, and opaque
+-- 'InterpretedValue'-level narrowing/exclusion/preimage/arithmetic for integer
 -- ranges with finite origins and bounded, infinite, or directional endpoints.
 module Evaluation.LimitRange
   ( IntegerRangeKind (..)
   , RangeDirection (..)
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
-  , IntBound (..)
-  , ValuedIntBounds (..)
   , RangeTarget (..)
   , RangeDirectionTokens (..)
+  , ValuedRangeOpResult (..)
   , integerRangeFunctionBody
   , integerLimitRangeValue
   , integerLimitRangeForTarget
   , integerRangeDescriptionOf
   , integerRangeKindOf
-  , valuedRangeBounds
   , recoverIntegerLimitRange
   , integerLimitRangeIsSubfederationOf
+  , narrowSingleValuedRange
+  , excludeSingleValuedRange
+  , orderPreimageValuedRange
+  , negateValuedRange
+  , arithmeticValuedRange
   ) where
 
 import Evaluation.Coalization (coalizeValue)
-import Evaluation.Construction (makeInteger)
+import Evaluation.Constraints.Order (OrderRelation)
+import Evaluation.Construction (makeInteger, makeIntegerLimit)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
   ( FunctionFailure (NoApplicableFunctionAlternative)
@@ -29,11 +34,6 @@ import Evaluation.Error
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Identifier (identifierUnderlyingValue)
 import Evaluation.Map (concatenateValues, makeFlatAtlasMap)
-import Evaluation.Numerical
-  ( makeIntegerLimit
-  , requireFiniteInteger
-  , requireIntegerLimit
-  )
 import Evaluation.Range
 import Evaluation.Specification.Decision (Decision (DecisionProved, DecisionRefuted))
 import Evaluation.Value
@@ -52,6 +52,11 @@ data RangeDirectionTokens = RangeDirectionTokens
   { rangeUpwardsDirection :: InterpretedValue
   , rangeDownwardsDirection :: InterpretedValue
   }
+
+data ValuedRangeOpResult
+  = ValuedRangeNotNumeric
+  | ValuedRangeImpossible
+  | ValuedRangeResult !(Either InterpretingError InterpretedValue)
 
 integerRangeFunctionBody :: RangeDirectionTokens -> IntegerRangeKind -> InterpretedValue
 integerRangeFunctionBody tokens kind =
@@ -170,23 +175,21 @@ integerLimitRangeIsSubfederationOf
   :: InterpretedValue
   -> InterpretedValue
   -> Maybe Bool
-integerLimitRangeIsSubfederationOf source target = do
-  sourceRange <- classifyRange source
-  targetRange <- classifyRange target
-  case (sourceRange, targetRange) of
-    ((sourceKind, _), (targetKind, _))
-      | sourceKind /= targetKind -> Just False
-    ((IntegerRangeKind, sourceSpec), (IntegerRangeKind, targetSpec)) ->
-      Just $ case (sourceSpec, targetSpec) of
-        (_, Nothing) -> True
-        (Nothing, Just _) -> False
-        (Just (sourceOrigin, sourceEndpoint), Just (targetOrigin, targetEndpoint)) ->
-          directedSubrangeFits targetOrigin targetEndpoint sourceOrigin sourceEndpoint
-    ((ValuedIntegerRangeKind, sourceSpec), (ValuedIntegerRangeKind, targetSpec)) ->
-      let ValuedIntBounds sourceLower sourceUpper = valuedSpecBounds sourceSpec
-          ValuedIntBounds targetLower targetUpper = valuedSpecBounds targetSpec
-      in Just (targetLower <= sourceLower && sourceUpper <= targetUpper)
-    _ -> Just False
+integerLimitRangeIsSubfederationOf source target
+  | Just included <- valuedRangeInclusion source target = Just included
+  | otherwise = do
+      sourceRange <- classifyRange source
+      targetRange <- classifyRange target
+      case (sourceRange, targetRange) of
+        ((sourceKind, _), (targetKind, _))
+          | sourceKind /= targetKind -> Just False
+        ((IntegerRangeKind, sourceSpec), (IntegerRangeKind, targetSpec)) ->
+          Just $ case (sourceSpec, targetSpec) of
+            (_, Nothing) -> True
+            (Nothing, Just _) -> False
+            (Just (sourceOrigin, sourceEndpoint), Just (targetOrigin, targetEndpoint)) ->
+              directedSubrangeFits targetOrigin targetEndpoint sourceOrigin sourceEndpoint
+        _ -> Just False
   where
     classifyRange value = case integerRangeDescriptionOf value of
       Just (IntegerRangeDescription kind origin endpoint) ->
@@ -199,49 +202,130 @@ integerLimitRangeIsSubfederationOf source target = do
           | ValuedIntegerRange.valuedIntegerRangeTarget range == AllIntegersTarget ->
               Just (ValuedIntegerRangeKind, Nothing)
         _ -> Nothing
-    valuedSpecBounds Nothing = ValuedIntBounds NegInfExcluded PosInfExcluded
-    valuedSpecBounds (Just (origin, endpoint)) = valuedRangeBounds origin endpoint
 
--- | Totally ordered inclusive endpoint over @Z ∪ {-∞, +∞}@ distinguishing
--- open directional bounds (@down@/@up@, excluding infinities) from closed
--- infinite endpoints (@-Infinity@/@+Infinity@).
-data IntBound
-  = NegInfBound
-  | NegInfExcluded
-  | FiniteBound !Integer
-  | PosInfExcluded
-  | PosInfBound
-  deriving (Eq, Ord, Show)
+--------------------------------------------------------------------------------
+-- Opaque InterpretedValue-level valued range operations
+--------------------------------------------------------------------------------
 
-data ValuedIntBounds = ValuedIntBounds
-  { boundsLower :: !IntBound
-  , boundsUpper :: !IntBound
-  }
-  deriving (Eq, Show)
+materializeValuedRangeSpec :: ValuedRangeSpec -> Either InterpretingError InterpretedValue
+materializeValuedRangeSpec spec = case spec of
+  EmptyValuedRange -> Right neverValue
+  SingletonValuedRange limit -> Right (makeIntegerLimit limit)
+  FiniteOriginValuedRange origin endpoint -> do
+    range <- case endpoint of
+      IntegerRangeBounded limit -> finiteStartRange ValuedIntegerRangeKind origin limit
+      IntegerRangeDirectional dir -> directionalRange ValuedIntegerRangeKind origin dir
+    pure (withIntegerRangeDescription (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) range)
+  AllFiniteIntegers -> Right integerTypeValue
+  AllLimitIntegers -> do
+    nonNeg <- materializeValuedRangeSpec
+      (FiniteOriginValuedRange 0 (IntegerRangeBounded PositiveInfinity))
+    neg <- materializeValuedRangeSpec
+      (FiniteOriginValuedRange (-1) (IntegerRangeBounded NegativeInfinity))
+    makeEitherValue neg nonNeg
+  FiniteAndPositiveInfinity -> do
+    nonNeg <- materializeValuedRangeSpec
+      (FiniteOriginValuedRange 0 (IntegerRangeBounded PositiveInfinity))
+    neg <- materializeValuedRangeSpec
+      (FiniteOriginValuedRange (-1) (IntegerRangeDirectional RangeDownwards))
+    makeEitherValue neg nonNeg
+  NegativeInfinityAndFinite -> do
+    nonNeg <- materializeValuedRangeSpec
+      (FiniteOriginValuedRange 0 (IntegerRangeDirectional RangeUpwards))
+    neg <- materializeValuedRangeSpec
+      (FiniteOriginValuedRange (-1) (IntegerRangeBounded NegativeInfinity))
+    makeEitherValue neg nonNeg
+
+narrowSingleValuedRange
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError (Maybe InterpretedValue)
+narrowSingleValuedRange left right =
+  case intersectValuedRangeSpecs left right of
+    Nothing -> Right Nothing
+    Just spec -> Just <$> materializeValuedRangeSpec spec
+
+excludeSingleValuedRange
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError (Maybe InterpretedValue)
+excludeSingleValuedRange base cut =
+  case subtractValuedRangeSpecs base cut of
+    Nothing -> Right Nothing
+    Just [] -> Right (Just neverValue)
+    Just [single] -> Just <$> materializeValuedRangeSpec single
+    Just (first : rest) -> do
+      firstVal <- materializeValuedRangeSpec first
+      restVals <- traverse materializeValuedRangeSpec rest
+      Just <$> foldEither firstVal restVals
+  where
+    foldEither acc [] = Right acc
+    foldEither acc (x : xs) = makeEitherValue acc x >>= (`foldEither` xs)
+
+orderPreimageValuedRange
+  :: OrderRelation
+  -> BoundDirection
+  -> InterpretedValue
+  -> Either InterpretingError (Maybe InterpretedValue)
+orderPreimageValuedRange rel dir value =
+  case orderPreimageValuedRangeSpec rel dir value of
+    Nothing -> Right Nothing
+    Just spec -> Just <$> materializeValuedRangeSpec spec
+
+negateValuedRange
+  :: InterpretedValue
+  -> Either InterpretingError (Maybe InterpretedValue)
+negateValuedRange value =
+  case negateValuedRangeSpec value of
+    Nothing -> Right Nothing
+    Just spec -> Just <$> materializeValuedRangeSpec spec
+
+arithmeticValuedRange
+  :: ValuedRangeArithmeticOp
+  -> InterpretedValue
+  -> InterpretedValue
+  -> ValuedRangeOpResult
+arithmeticValuedRange op left right =
+  case combineValuedRangeSpecs op left right of
+    RangeOpNotNumeric -> ValuedRangeNotNumeric
+    RangeOpImpossible -> ValuedRangeImpossible
+    RangeOpSpec spec -> ValuedRangeResult (materializeValuedRangeSpec spec)
+
+--------------------------------------------------------------------------------
+-- Internal directed index-range comparison & construction
+--------------------------------------------------------------------------------
+
+data DirectedBound
+  = DirectedNegInfClosed
+  | DirectedNegInfOpen
+  | DirectedFinite !Integer
+  | DirectedPosInfOpen
+  | DirectedPosInfClosed
+  deriving (Eq, Ord)
 
 ascendingBounds
   :: Integer
   -> IntegerRangeEndpoint
-  -> Maybe (Integer, IntBound)
+  -> Maybe (Integer, DirectedBound)
 ascendingBounds origin endpoint = case endpoint of
   IntegerRangeBounded (FiniteInteger target)
-    | origin <= target -> Just (origin, FiniteBound target)
+    | origin <= target -> Just (origin, DirectedFinite target)
     | otherwise -> Nothing
-  IntegerRangeDirectional RangeUpwards -> Just (origin, PosInfExcluded)
-  IntegerRangeBounded PositiveInfinity -> Just (origin, PosInfBound)
+  IntegerRangeDirectional RangeUpwards -> Just (origin, DirectedPosInfOpen)
+  IntegerRangeBounded PositiveInfinity -> Just (origin, DirectedPosInfClosed)
   IntegerRangeDirectional RangeDownwards -> Nothing
   IntegerRangeBounded NegativeInfinity -> Nothing
 
 descendingBounds
   :: Integer
   -> IntegerRangeEndpoint
-  -> Maybe (Integer, IntBound)
+  -> Maybe (Integer, DirectedBound)
 descendingBounds origin endpoint = case endpoint of
   IntegerRangeBounded (FiniteInteger target)
-    | origin >= target -> Just (origin, FiniteBound target)
+    | origin >= target -> Just (origin, DirectedFinite target)
     | otherwise -> Nothing
-  IntegerRangeDirectional RangeDownwards -> Just (origin, NegInfExcluded)
-  IntegerRangeBounded NegativeInfinity -> Just (origin, NegInfBound)
+  IntegerRangeDirectional RangeDownwards -> Just (origin, DirectedNegInfOpen)
+  IntegerRangeBounded NegativeInfinity -> Just (origin, DirectedNegInfClosed)
   IntegerRangeDirectional RangeUpwards -> Nothing
   IntegerRangeBounded PositiveInfinity -> Nothing
 
@@ -266,22 +350,6 @@ directedSubrangeFits outerOrigin outerEndpoint innerOrigin innerEndpoint =
               innerStart <= outerStart && outerLower <= innerLower
             Nothing -> False
         Nothing -> False
-
-valuedRangeBounds
-  :: Integer
-  -> IntegerRangeEndpoint
-  -> ValuedIntBounds
-valuedRangeBounds origin endpoint = case endpoint of
-  IntegerRangeBounded (FiniteInteger target) ->
-    ValuedIntBounds (FiniteBound (min origin target)) (FiniteBound (max origin target))
-  IntegerRangeDirectional RangeUpwards ->
-    ValuedIntBounds (FiniteBound origin) PosInfExcluded
-  IntegerRangeBounded PositiveInfinity ->
-    ValuedIntBounds (FiniteBound origin) PosInfBound
-  IntegerRangeDirectional RangeDownwards ->
-    ValuedIntBounds NegInfExcluded (FiniteBound origin)
-  IntegerRangeBounded NegativeInfinity ->
-    ValuedIntBounds NegInfBound (FiniteBound origin)
 
 directionalRange
   :: IntegerRangeKind

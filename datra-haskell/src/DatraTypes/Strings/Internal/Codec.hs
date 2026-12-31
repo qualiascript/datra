@@ -45,11 +45,10 @@ import Evaluation.Error
   ( InterpretingError (AmbiguousStringTemplate, OverlappingNames)
   , NameOverlap (..)
   )
-import Evaluation.LimitRange (integerRangeDescriptionOf)
-import Evaluation.Numerical
-  ( complementedIntegerTypeIncludesInfinity
-  , integerLimitNameImage
-  , integerLimitProjection
+import Evaluation.Range
+  ( integerLimitProjection
+  , valuedRangeFiniteSlice
+  , valuedRangeNameImage
   )
 import Evaluation.Inhabitation
   ( FederationInhabitation (UnknownInhabitation)
@@ -100,7 +99,7 @@ codecForDomain bound = case valueFederationForm bound of
   _
     | Just lang <- stringLanguageOf bound ->
         Just (stringLangCodec lang)
-    | Just (False, False) <- integerLimitNameImage bound ->
+    | Just (False, False) <- valuedRangeNameImage bound ->
         Just (integerDomainCodec bound)
     | Just text <- constantStringValue bound ->
         Just (singletonCodec text bound)
@@ -163,28 +162,17 @@ integerDomainCodec bound = StringCodec
   , codecInjective = Right ()
   }
   where
-    (finiteLang, inFiniteBounds) = case integerRangeDescriptionOf bound of
-      Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) ->
-        case endpoint of
-          IntegerRangeBounded (FiniteInteger hi) ->
-            let lo' = min origin hi
-                hi' = max origin hi
-            in (langIntegerRange lo' hi', \n -> lo' <= n && n <= hi')
-          IntegerRangeBounded PositiveInfinity ->
-            (langIntegerFrom origin, (>= origin))
-          IntegerRangeDirectional RangeUpwards ->
-            (langIntegerFrom origin, (>= origin))
-          IntegerRangeBounded NegativeInfinity ->
-            (langIntegerDownTo origin, (<= origin))
-          IntegerRangeDirectional RangeDownwards ->
-            (langIntegerDownTo origin, (<= origin))
-      _
-        | Just _ <- complementedIntegerTypeIncludesInfinity (interpretedSemantics bound) ->
-            (langIntegerAll, const True)
-        | Just (ValuedIntegerRangeForm _) <- exactValueForm bound ->
-            (langIntegerAll, const True)
-        | otherwise ->
-            (langNaturalLiteral, (>= 0))
+    (finiteLang, inFiniteBounds) = case valuedRangeFiniteSlice bound of
+      Just (Just lo, Just hi) ->
+        (langIntegerRange lo hi, \n -> lo <= n && n <= hi)
+      Just (Just lo, Nothing) ->
+        (langIntegerFrom lo, (>= lo))
+      Just (Nothing, Just hi) ->
+        (langIntegerDownTo hi, (<= hi))
+      Just (Nothing, Nothing) ->
+        (langIntegerAll, const True)
+      Nothing ->
+        (langNaturalLiteral, (>= 0))
 
 singletonCodec :: Maybe NonEmptyDatraString -> InterpretedValue -> StringCodec
 singletonCodec text value = StringCodec

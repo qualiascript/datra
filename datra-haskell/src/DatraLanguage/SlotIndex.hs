@@ -12,7 +12,7 @@ module DatraLanguage.SlotIndex
   , slotSpanEndsCovering, slotSpanSplitsLeading, slotSpanRelative
   , indexedSlots, atSlot, listSlotAt, replaceSlotAt, splitAtSlot
   , indexTraversable, replaceTraversableAt, zipExact, matchingSlotIndices
-  , slotsBefore, slotBitFlip, slotHalf, slotIsEven, slotDoublePlus
+  , slotsBefore, SlotParity (..), slotBitFlip, slotHalf, slotParity, slotPair, slotSqrtCeil
   , SlotSet, emptySlotSet, singletonSlotSet, memberSlotSet, notMemberSlotSet
   , insertSlotSet, deleteSlotSet, unionSlotSet, fromListSlotSet, toListSlotSet
   , foldlSlotSet
@@ -191,6 +191,12 @@ slotsBefore (SlotIndex limit)
   | limit <= 0 = []
   | otherwise = map SlotIndex [0 .. limit - 1]
 
+-- | Parity bit for paired slot indices (@2*k@ vs @2*k + 1@).
+data SlotParity
+  = EvenSlot
+  | OddSlot
+  deriving stock (Eq, Ord, Enum, Bounded, Show)
+
 -- | Flip the low polarity bit of a paired slot index (@2*k <-> 2*k + 1@).
 slotBitFlip :: SlotIndex tag -> SlotIndex tag
 slotBitFlip (SlotIndex n) = SlotIndex (xor n 1)
@@ -199,13 +205,22 @@ slotBitFlip (SlotIndex n) = SlotIndex (xor n 1)
 slotHalf :: SlotIndex paired -> SlotIndex base
 slotHalf (SlotIndex n) = SlotIndex (n `div` 2)
 
--- | Whether a paired slot index carries an even (low-bit 0) polarity.
-slotIsEven :: SlotIndex tag -> Bool
-slotIsEven (SlotIndex n) = even n
+-- | Inspect the parity bit of a paired slot index.
+slotParity :: SlotIndex tag -> SlotParity
+slotParity (SlotIndex n) = if even n then EvenSlot else OddSlot
 
--- | Pack a base slot and a polarity offset (@0@ or @1@) into a paired slot.
-slotDoublePlus :: SlotIndex base -> Bool -> SlotIndex paired
-slotDoublePlus (SlotIndex n) lowBit = SlotIndex (2 * n + if lowBit then 1 else 0)
+-- | Pack a base slot and its 'SlotParity' into a paired slot.
+slotPair :: SlotIndex base -> SlotParity -> SlotIndex paired
+slotPair (SlotIndex n) EvenSlot = SlotIndex (2 * n)
+slotPair (SlotIndex n) OddSlot = SlotIndex (2 * n + 1)
+
+-- | Ceiling integer square root over non-negative slot counts (at least 1).
+slotSqrtCeil :: SlotIndex tag -> SlotIndex tag
+slotSqrtCeil (SlotIndex n)
+  | n <= 1 = SlotIndex 1
+  | otherwise =
+      let r = floor (sqrt (fromIntegral n :: Double))
+      in SlotIndex (if r * r >= n then r else r + 1)
 
 -- | Opaque phantom-tagged persistent set over 'SlotIndex' (backed by 'IntSet').
 newtype SlotSet tag = SlotSet IntSet

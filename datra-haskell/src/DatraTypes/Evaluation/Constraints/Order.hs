@@ -52,16 +52,16 @@ import DatraLanguage.SlotIndex
   , mapSlotMap
   , memberSlotSet
   , nextSlot
-  , notMemberSlotSet
   , retagSlot
   , slotsBefore
+  , slotSqrtCeil
   , toListSlotMap
   , toListSlotSet
   , zeroSlot
   )
 import Evaluation.Constraints.Graph
-  ( boundedSearch
-  , isqrtCeil
+  ( BoundedSearchOutcome (..)
+  , boundedSearch
   , kosarajuSCC
   , reachableFrom
   )
@@ -71,6 +71,9 @@ type OrderNode = SlotIndex OrderNodeTag
 
 data OrderLevelTag
 type OrderLevel = SlotIndex OrderLevelTag
+
+data OrderEdgeCountTag
+type OrderEdgeCount = SlotIndex OrderEdgeCountTag
 
 initialOrderLevel :: OrderLevel
 initialOrderLevel = nextSlot zeroSlot
@@ -103,7 +106,7 @@ data OrderGraph var = OrderGraph
   , ogLevel :: !(SlotMap OrderNodeTag OrderLevel)
   , ogOut :: !(SlotMap OrderNodeTag (SlotMap OrderNodeTag OrderRelation))
   , ogIn :: !(SlotMap OrderNodeTag (SlotMap OrderNodeTag OrderRelation))
-  , ogEdgeCount :: !Int
+  , ogEdgeCount :: !OrderEdgeCount
   }
   deriving (Eq, Show)
 
@@ -117,7 +120,7 @@ emptyOrderGraph = OrderGraph
   , ogLevel = emptySlotMap
   , ogOut = emptySlotMap
   , ogIn = emptySlotMap
-  , ogEdgeCount = 0
+  , ogEdgeCount = zeroSlot
   }
 
 orderGraphIsEmpty :: OrderGraph var -> Bool
@@ -162,13 +165,13 @@ insertCondensedEdge
 insertCondensedEdge u rel v graph =
   let existing = lookupSlotMap u (ogOut graph) >>= lookupSlotMap v
       combined = maybe rel (rel <>) existing
-      edgeDelta = case existing of
-        Nothing -> 1
-        Just _ -> 0
+      edgeCount' = case existing of
+        Nothing -> nextSlot (ogEdgeCount graph)
+        Just _ -> ogEdgeCount graph
   in graph
       { ogOut = alterSlotMap (Just . insertSlotMap v combined . maybe emptySlotMap id) u (ogOut graph)
       , ogIn = alterSlotMap (Just . insertSlotMap u combined . maybe emptySlotMap id) v (ogIn graph)
-      , ogEdgeCount = ogEdgeCount graph + edgeDelta
+      , ogEdgeCount = edgeCount'
       }
 
 outAdjList :: OrderGraph var -> SlotMap OrderNodeTag [OrderNode]
@@ -234,14 +237,14 @@ contractSCC newRel keepRep targetLevel comp graph
                     else
                       let prev = lookupSlotMap u' oMap >>= lookupSlotMap v'
                           comb = maybe rel (rel <>) prev
-                          delta = maybe 1 (const 0) prev
+                          cnt' = maybe (nextSlot cnt) (const cnt) prev
                       in ( alterSlotMap (Just . insertSlotMap v' comb . maybe emptySlotMap id) u' oMap
                          , alterSlotMap (Just . insertSlotMap u' comb . maybe emptySlotMap id) v' iMap
-                         , cnt + delta
+                         , cnt'
                          ))
               acc
               targets)
-        (emptySlotMap, emptySlotMap, 0)
+        (emptySlotMap, emptySlotMap, zeroSlot)
         (ogOut graph)
 
     graph' = graph
@@ -274,49 +277,64 @@ addOrderEdge uVar rel vVar graph0
   | lvlU < lvlV =
       OrderUpdated (insertCondensedEdge ru rel rv graph2) []
   | otherwise =
-      let delta = max 1 (isqrtCeil (ogEdgeCount graph2 + 1))
+      let delta = slotSqrtCeil (nextSlot (ogEdgeCount graph2))
           inAdj = inAdjList graph2
           outAdj = outAdjList graph2
-          (bwdSet, hitBudget) =
+          searchOutcome =
             boundedSearch delta (\w -> levelOf graph2 w == lvlU) inAdj ru
-      in if lvlU == lvlV && not hitBudget
-          then
+      in case searchOutcome of
+          SearchExhausted bwdSet | lvlU == lvlV ->
             if memberSlotSet rv bwdSet
               then
                 let scc = reachableFrom (`memberSlotSet` bwdSet) outAdj rv
                 in contractSCC rel ru lvlU scc graph2
               else OrderUpdated (insertCondensedEdge ru rel rv graph2) []
-          else
-            let targetLvl = if hitBudget then nextSlot lvlU else lvlU
-                promoted = reachableFrom (\w -> levelOf graph2 w < targetLvl) outAdj rv
+          SearchExhausted bwdSet ->
+            let promoted = reachableFrom (\w -> levelOf graph2 w < lvlU) outAdj rv
                 cycleFound =
-                  if hitBudget
-                    then memberSlotSet ru promoted
-                    else
-                      memberSlotSet ru promoted
-                        || any
-                            (\w -> any (`memberSlotSet` bwdSet)
-                              (findWithDefaultSlotMap [] w outAdj))
-                            (toListSlotSet promoted)
-            in if cycleFound
-                then
-                  let raised = reachableFrom (\w -> levelOf graph2 w < lvlU) outAdj rv
-                      levelRaised =
-                        foldlSlotSet (\m w -> insertSlotMap w lvlU m) (ogLevel graph2) raised
-                      graphRaised = graph2 { ogLevel = levelRaised }
-                      fwdReach = reachableFrom (\w -> levelOf graphRaised w <= lvlU) outAdj rv
-                      scc = reachableFrom (`memberSlotSet` fwdReach) inAdj ru
-                  in contractSCC rel ru lvlU scc graphRaised
-                else
-                  let levelPromoted =
-                        foldlSlotSet (\m w -> insertSlotMap w targetLvl m) (ogLevel graph2) promoted
-                      graphPromoted = graph2 { ogLevel = levelPromoted }
-                  in OrderUpdated (insertCondensedEdge ru rel rv graphPromoted) []
+                  memberSlotSet ru promoted
+                    || any
+                        (\w -> any (`memberSlotSet` bwdSet)
+                          (findWithDefaultSlotMap [] w outAdj))
+                        (toListSlotSet promoted)
+            in finishPromotion rel ru rv lvlU lvlU promoted cycleFound outAdj inAdj graph2
+          SearchBudgetReached _ ->
+            let targetLvl = nextSlot lvlU
+                promoted = reachableFrom (\w -> levelOf graph2 w < targetLvl) outAdj rv
+                cycleFound = memberSlotSet ru promoted
+            in finishPromotion rel ru rv lvlU targetLvl promoted cycleFound outAdj inAdj graph2
   where
     (ru, graph1) = ensureVar initialOrderLevel uVar graph0
     lvlU = levelOf graph1 ru
     (rv, graph2) = ensureVar (nextSlot lvlU) vVar graph1
     lvlV = levelOf graph2 rv
+
+finishPromotion
+  :: OrderRelation
+  -> OrderNode
+  -> OrderNode
+  -> OrderLevel
+  -> OrderLevel
+  -> SlotSet OrderNodeTag
+  -> Bool
+  -> SlotMap OrderNodeTag [OrderNode]
+  -> SlotMap OrderNodeTag [OrderNode]
+  -> OrderGraph var
+  -> OrderUpdate var
+finishPromotion rel ru rv lvlU targetLvl promoted cycleFound outAdj inAdj graph2
+  | cycleFound =
+      let raised = reachableFrom (\w -> levelOf graph2 w < lvlU) outAdj rv
+          levelRaised =
+            foldlSlotSet (\m w -> insertSlotMap w lvlU m) (ogLevel graph2) raised
+          graphRaised = graph2 { ogLevel = levelRaised }
+          fwdReach = reachableFrom (\w -> levelOf graphRaised w <= lvlU) outAdj rv
+          scc = reachableFrom (`memberSlotSet` fwdReach) inAdj ru
+      in contractSCC rel ru lvlU scc graphRaised
+  | otherwise =
+      let levelPromoted =
+            foldlSlotSet (\m w -> insertSlotMap w targetLvl m) (ogLevel graph2) promoted
+          graphPromoted = graph2 { ogLevel = levelPromoted }
+      in OrderUpdated (insertCondensedEdge ru rel rv graphPromoted) []
 
 -- | Equate two variables (@u <= v@ and @v <= u@), returning 'OrderContradiction'
 -- if a strict order path already separates them.
@@ -376,7 +394,7 @@ fromOrderEdges edges =
               , ogLevel = levelMap
               , ogOut = emptySlotMap
               , ogIn = emptySlotMap
-              , ogEdgeCount = 0
+              , ogEdgeCount = zeroSlot
               }
             graphFinal =
               foldl'

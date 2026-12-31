@@ -1,9 +1,16 @@
--- | Datra Boolean values and logical operations.
+-- | Datra Boolean values, logical operations, and unified concrete/open
+-- comparison & classification authority.
 module Evaluation.Boolean
-  ( makeBoolean
+  ( BooleanValueView (..)
+  , classifyBooleanValue
+  , makeBoolean
   , makeBooleanType
   , subfederationValues
   , equalValues
+  , lessThanValues
+  , lessOrEqualValues
+  , greaterThanValues
+  , greaterOrEqualValues
   , booleanAndValues
   , booleanOrValues
   , booleanNotValue
@@ -11,6 +18,8 @@ module Evaluation.Boolean
   ) where
 
 import BooleanType (DatraBoolean (..), booleanNatural)
+import DatraTypes.Strings.Value (stringLanguageOf)
+import Evaluation.Constraints.Order (OrderRelation (..))
 import Evaluation.Construction (makeNatural)
 import Evaluation.Either (DisjointnessDecision (..), decideFederationDisjointness, makeEitherValue)
 import Evaluation.Error
@@ -18,10 +27,33 @@ import Evaluation.Error
   , InterpretingError (FunctionEvaluationFailed)
   )
 import Evaluation.Inhabitation (FederationInhabitation (..))
-import Evaluation.Numerical (numericallyEquivalent)
+import Evaluation.Numerical (decideOrderComparison, numericallyEquivalent)
+import Evaluation.Range (isValuedNumericFederation)
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
+
+-- | Single authoritative view of a Datra Boolean value: either a concrete
+-- truth value or an open 'Bool'-bounded 'InhabitantForm' carrying provenance.
+data BooleanValueView
+  = ConcreteBoolean !DatraBoolean
+  | OpenBoolean !SymbolicTerm
+
+-- | Classify a value as a concrete or open Datra Boolean, rejecting
+-- non-Boolean operands uniformly.
+classifyBooleanValue
+  :: InterpretedValue
+  -> Either InterpretingError BooleanValueView
+classifyBooleanValue value =
+  case booleanFromSemantics (interpretedSemantics value) of
+    Just flag -> Right (ConcreteBoolean flag)
+    Nothing -> case interpretedInhabitant value of
+      Just (bound, term) -> do
+        boolType <- makeBooleanType
+        case decideValueSubfederation bound boolType of
+          DecisionProved () -> Right (OpenBoolean term)
+          _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+      Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 -- | The runtime Boolean carrier mirrors the two one-value branches defined by
 -- std.datra, and deliberately owns no source name or AST presentation.
@@ -44,7 +76,10 @@ makeBooleanType =
 
 -- | Boolean existence of the canonical inclusion morphism. Preserves open
 -- 'InhabitantForm' provenance when subfederation depends on an unknown
--- inhabitant.
+-- inhabitant. Lowers @source of target@ to 'SymbolicEqual' only when @target@'s
+-- bound guarantees atomic/singleton inhabitants (e.g. @Nat@, @Int@, @Bool@,
+-- @Str@), retaining 'SymbolicSubfederation' when @target@ could itself be a
+-- multi-inhabitant federation (e.g. @x : Any@).
 subfederationValues
   :: InterpretedValue
   -> InterpretedValue
@@ -57,10 +92,27 @@ subfederationValues source target
         DecisionUndecidable -> do
           boolType <- makeBooleanType
           let term = case interpretedInhabitant target of
-                Just (_, targetTerm) -> SymbolicEqual (symbolicTermOf source) targetTerm
-                Nothing -> SymbolicSubfederation (symbolicTermOf source) target
+                Just (targetBound, targetTerm)
+                  | boundHasAtomicInhabitants targetBound ->
+                      SymbolicEqual (symbolicTermOf source) targetTerm
+                _ -> SymbolicSubfederation (symbolicTermOf source) target
           Right (makeInhabitantValue boolType term)
   | otherwise = Right (makeBoolean (subfederationFlag source target))
+
+-- | Whether every inhabitant of @bound@ is guaranteed to be a single total
+-- value rather than a multi-inhabitant federation.
+boundHasAtomicInhabitants :: InterpretedValue -> Bool
+boundHasAtomicInhabitants bound = case exactValueForm bound of
+  Just (EitherForm (EvaluatedEither l r)) ->
+    boundHasAtomicInhabitants l && boundHasAtomicInhabitants r
+  Just (JustForm inner) -> boundHasAtomicInhabitants inner
+  Just NothingForm -> True
+  Just BooleanForm {} -> True
+  _ ->
+    isValuedNumericFederation bound
+      || case stringLanguageOf bound of
+          Just _ -> True
+          Nothing -> interpretedValueHasTotalMap bound
 
 -- | Federation extensional equality is normally mutual @of@. The positional
 -- skip sentinel remains type-distinct, but equality observes its documented
@@ -95,16 +147,55 @@ equalValues left right
               (subfederationFlag right left)))
   where
     hasSkipOperand = isSkip left || isSkip right
-    isSkip value =
-      case exactValueForm value of
-        Just (SkipForm _) -> True
+    isSkip value = case exactValueForm value of
+      Just (SkipForm _) -> True
+      _ -> False
+    isNonSingletonConstant value = case interpretedInhabitant value of
+      Just _ -> False
+      Nothing -> case interpretedValueInhabitation value of
+        MultipleInhabitants {} -> True
         _ -> False
-    isNonSingletonConstant value =
-      case interpretedInhabitant value of
-        Just _ -> False
-        Nothing -> case interpretedValueInhabitation value of
-          MultipleInhabitants {} -> True
-          _ -> False
+
+lessThanValues
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+lessThanValues = compareBooleanValues StrictOrder canonicalLessThanTerm
+
+lessOrEqualValues
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+lessOrEqualValues = compareBooleanValues NonStrictOrder canonicalLessOrEqualTerm
+
+greaterThanValues
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+greaterThanValues left right =
+  compareBooleanValues StrictOrder canonicalLessThanTerm right left
+
+greaterOrEqualValues
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+greaterOrEqualValues left right =
+  compareBooleanValues NonStrictOrder canonicalLessOrEqualTerm right left
+
+compareBooleanValues
+  :: OrderRelation
+  -> (SymbolicTerm -> SymbolicTerm -> SymbolicTerm)
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+compareBooleanValues rel mkTerm left right = do
+  decision <- decideOrderComparison rel left right
+  case decision of
+    DecisionProved () -> Right (makeBoolean DatraTrue)
+    DecisionRefuted -> Right (makeBoolean DatraFalse)
+    DecisionUndecidable -> do
+      boolType <- makeBooleanType
+      Right (makeInhabitantValue boolType (mkTerm (symbolicTermOf left) (symbolicTermOf right)))
 
 isOpenValue :: InterpretedValue -> Bool
 isOpenValue value = not (null (valueFreeOccurrences value))
@@ -124,15 +215,15 @@ booleanAndValues
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 booleanAndValues left right = do
-  leftBool <- requireBooleanOrOpen left
-  rightBool <- requireBooleanOrOpen right
+  leftBool <- classifyBooleanValue left
+  rightBool <- classifyBooleanValue right
   case (leftBool, rightBool) of
-    (Left DatraFalse, _) -> pure (makeBoolean DatraFalse)
-    (_, Left DatraFalse) -> pure (makeBoolean DatraFalse)
-    (Left DatraTrue, Left DatraTrue) -> pure (makeBoolean DatraTrue)
-    (Left DatraTrue, Right _) -> pure right
-    (Right _, Left DatraTrue) -> pure left
-    (Right leftTerm, Right rightTerm) -> do
+    (ConcreteBoolean DatraFalse, _) -> pure (makeBoolean DatraFalse)
+    (_, ConcreteBoolean DatraFalse) -> pure (makeBoolean DatraFalse)
+    (ConcreteBoolean DatraTrue, ConcreteBoolean DatraTrue) -> pure (makeBoolean DatraTrue)
+    (ConcreteBoolean DatraTrue, OpenBoolean _) -> pure right
+    (OpenBoolean _, ConcreteBoolean DatraTrue) -> pure left
+    (OpenBoolean leftTerm, OpenBoolean rightTerm) -> do
       boolType <- makeBooleanType
       pure (makeInhabitantValue boolType (SymbolicAnd leftTerm rightTerm))
 
@@ -141,15 +232,15 @@ booleanOrValues
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 booleanOrValues left right = do
-  leftBool <- requireBooleanOrOpen left
-  rightBool <- requireBooleanOrOpen right
+  leftBool <- classifyBooleanValue left
+  rightBool <- classifyBooleanValue right
   case (leftBool, rightBool) of
-    (Left DatraTrue, _) -> pure (makeBoolean DatraTrue)
-    (_, Left DatraTrue) -> pure (makeBoolean DatraTrue)
-    (Left DatraFalse, Left DatraFalse) -> pure (makeBoolean DatraFalse)
-    (Left DatraFalse, Right _) -> pure right
-    (Right _, Left DatraFalse) -> pure left
-    (Right leftTerm, Right rightTerm) -> do
+    (ConcreteBoolean DatraTrue, _) -> pure (makeBoolean DatraTrue)
+    (_, ConcreteBoolean DatraTrue) -> pure (makeBoolean DatraTrue)
+    (ConcreteBoolean DatraFalse, ConcreteBoolean DatraFalse) -> pure (makeBoolean DatraFalse)
+    (ConcreteBoolean DatraFalse, OpenBoolean _) -> pure right
+    (OpenBoolean _, ConcreteBoolean DatraFalse) -> pure left
+    (OpenBoolean leftTerm, OpenBoolean rightTerm) -> do
       boolType <- makeBooleanType
       pure (makeInhabitantValue boolType (SymbolicOr leftTerm rightTerm))
 
@@ -157,11 +248,11 @@ booleanNotValue
   :: InterpretedValue
   -> Either InterpretingError InterpretedValue
 booleanNotValue operand = do
-  operandBool <- requireBooleanOrOpen operand
+  operandBool <- classifyBooleanValue operand
   case operandBool of
-    Left DatraFalse -> pure (makeBoolean DatraTrue)
-    Left DatraTrue -> pure (makeBoolean DatraFalse)
-    Right term -> do
+    ConcreteBoolean DatraFalse -> pure (makeBoolean DatraTrue)
+    ConcreteBoolean DatraTrue -> pure (makeBoolean DatraFalse)
+    OpenBoolean term -> do
       boolType <- makeBooleanType
       pure (makeInhabitantValue boolType (negateSymbolicTerm term))
 
@@ -169,29 +260,13 @@ booleanCondition
   :: InterpretedValue
   -> Either InterpretingError Bool
 booleanCondition value =
-  case booleanFromSemantics (interpretedSemantics value) of
-    Just DatraFalse -> Right False
-    Just DatraTrue -> Right True
-    Nothing -> Left
-      (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-
-requireBooleanOrOpen
-  :: InterpretedValue
-  -> Either InterpretingError (Either DatraBoolean SymbolicTerm)
-requireBooleanOrOpen value =
-  case booleanFromSemantics (interpretedSemantics value) of
-    Just flag -> Right (Left flag)
-    Nothing -> case interpretedInhabitant value of
-      Just (bound, term) -> do
-        boolType <- makeBooleanType
-        case decideValueSubfederation bound boolType of
-          DecisionProved () -> Right (Right term)
-          _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-      Nothing -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+  case classifyBooleanValue value of
+    Right (ConcreteBoolean DatraFalse) -> Right False
+    Right (ConcreteBoolean DatraTrue) -> Right True
+    _ -> Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
 
 booleanFromSemantics :: ValueSemantics -> Maybe DatraBoolean
-booleanFromSemantics semantics =
-  case semantics of
-    BooleanSemantics flag -> Just flag
-    SpecificationSemantics source _ -> booleanFromSemantics source
-    _ -> Nothing
+booleanFromSemantics semantics = case semantics of
+  BooleanSemantics flag -> Just flag
+  SpecificationSemantics source _ -> booleanFromSemantics source
+  _ -> Nothing

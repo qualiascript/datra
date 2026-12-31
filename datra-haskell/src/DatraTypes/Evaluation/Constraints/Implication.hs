@@ -36,6 +36,7 @@ import Data.List (foldl', nub)
 import DatraLanguage.SlotIndex
   ( SlotIndex
   , SlotMap
+  , SlotParity (..)
   , SlotSet
   , deleteSlotMap
   , deleteSlotSet
@@ -51,9 +52,9 @@ import DatraLanguage.SlotIndex
   , nextSlot
   , nullSlotMap
   , slotBitFlip
-  , slotDoublePlus
   , slotHalf
-  , slotIsEven
+  , slotPair
+  , slotParity
   , toListSlotSet
   , unionSlotSet
   , zeroSlot
@@ -84,8 +85,8 @@ flipPolarity LitPositive = LitNegative
 flipPolarity LitNegative = LitPositive
 
 makeLit :: AtomId -> LitPolarity -> LitId
-makeLit atom LitPositive = slotDoublePlus atom False
-makeLit atom LitNegative = slotDoublePlus atom True
+makeLit atom LitPositive = slotPair atom EvenSlot
+makeLit atom LitNegative = slotPair atom OddSlot
 
 posLit :: AtomId -> LitId
 posLit atom = makeLit atom LitPositive
@@ -100,7 +101,9 @@ litAtom :: LitId -> AtomId
 litAtom = slotHalf
 
 litPolarity :: LitId -> LitPolarity
-litPolarity lit = if slotIsEven lit then LitPositive else LitNegative
+litPolarity lit = case slotParity lit of
+  EvenSlot -> LitPositive
+  OddSlot -> LitNegative
 
 -- | Combined 2-SAT implication graph + reverse-indexed @k >= 3@ clause store.
 data ImplicationStore = ImplicationStore

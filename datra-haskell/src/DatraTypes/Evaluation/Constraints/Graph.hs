@@ -9,12 +9,12 @@
 module Evaluation.Constraints.Graph
   ( ComponentRankTag
   , ComponentRank
+  , BoundedSearchOutcome (..)
   , kosarajuSCC
   , buildAdjacency
   , reachableFrom
   , reachesWithin
   , boundedSearch
-  , isqrtCeil
   ) where
 
 import Data.List (foldl')
@@ -30,11 +30,19 @@ import DatraLanguage.SlotIndex
   , insertSlotSet
   , insertWithSlotMap
   , memberSlotSet
+  , nextSlot
   , singletonSlotSet
+  , zeroSlot
   )
 
 data ComponentRankTag
 type ComponentRank = SlotIndex ComponentRankTag
+
+-- | Outcome of a BFG-T arc-budget-bounded search.
+data BoundedSearchOutcome v
+  = SearchExhausted !(SlotSet v)
+  | SearchBudgetReached !(SlotSet v)
+  deriving (Eq, Show)
 
 -- | Build forward adjacency lists from a sparse edge list.
 buildAdjacency :: [(SlotIndex v, SlotIndex v)] -> SlotMap v [SlotIndex v]
@@ -163,33 +171,24 @@ reachesWithin allow adj start target
       | otherwise = scan ns (n : stack) (insertSlotSet n visited)
 
 -- | BFG-T bounded arc-budget search starting at @start@ within vertices
--- satisfying @allow@. Stops as soon as @budget@ arcs have been traversed,
--- returning @(visitedVertices, budgetExhausted)@.
+-- satisfying @allow@. Stops as soon as @budget@ arcs have been traversed.
 boundedSearch
-  :: Int
+  :: SlotIndex budgetTag
   -> (SlotIndex v -> Bool)
   -> SlotMap v [SlotIndex v]
   -> SlotIndex v
-  -> (SlotSet v, Bool)
+  -> BoundedSearchOutcome v
 boundedSearch budget allow adj start
-  | not (allow start) = (emptySlotSet, False)
-  | otherwise = go [start] (singletonSlotSet start) 0
+  | not (allow start) = SearchExhausted emptySlotSet
+  | otherwise = go [start] (singletonSlotSet start) zeroSlot
   where
-    go [] visited _ = (visited, False)
+    go [] visited _ = SearchExhausted visited
     go (v : stack) visited traversed =
       let neighbors = findWithDefaultSlotMap [] v adj
       in scan neighbors stack visited traversed
     scan [] stack visited traversed = go stack visited traversed
     scan (n : ns) stack visited traversed
       | not (allow n) = scan ns stack visited traversed
-      | traversed + 1 >= budget = (insertSlotSet n visited, True)
-      | memberSlotSet n visited = scan ns stack visited (traversed + 1)
-      | otherwise = scan ns (n : stack) (insertSlotSet n visited) (traversed + 1)
-
--- | Ceiling integer square root for positive edge counts (@isqrtCeil 1 = 1@).
-isqrtCeil :: Int -> Int
-isqrtCeil n
-  | n <= 1 = 1
-  | otherwise =
-      let r = floor (sqrt (fromIntegral n :: Double))
-      in if r * r >= n then r else r + 1
+      | nextSlot traversed >= budget = SearchBudgetReached (insertSlotSet n visited)
+      | memberSlotSet n visited = scan ns stack visited (nextSlot traversed)
+      | otherwise = scan ns (n : stack) (insertSlotSet n visited) (nextSlot traversed)
