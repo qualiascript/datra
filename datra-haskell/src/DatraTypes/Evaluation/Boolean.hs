@@ -18,7 +18,6 @@ module Evaluation.Boolean
   ) where
 
 import BooleanType (DatraBoolean (..), booleanNatural)
-import DatraTypes.Strings.Value (stringLanguageOf)
 import Evaluation.Constraints.Order (OrderRelation (..))
 import Evaluation.Construction (makeNatural)
 import Evaluation.Either (DisjointnessDecision (..), decideFederationDisjointness, makeEitherValue)
@@ -28,7 +27,6 @@ import Evaluation.Error
   )
 import Evaluation.Inhabitation (FederationInhabitation (..))
 import Evaluation.Numerical (decideOrderComparison, numericallyEquivalent)
-import Evaluation.Numerical.Projection (isValuedNumericFederation)
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
@@ -100,19 +98,22 @@ subfederationValues source target
   | otherwise = Right (makeBoolean (subfederationFlag source target))
 
 -- | Whether every inhabitant of @bound@ is guaranteed to be a single total
--- value rather than a multi-inhabitant federation.
+-- value rather than a multi-inhabitant federation (ruling out @Any@, primitive
+-- meta-types, and unresolved functions).
 boundHasAtomicInhabitants :: InterpretedValue -> Bool
 boundHasAtomicInhabitants bound = case exactValueForm bound of
   Just (EitherForm (EvaluatedEither l r)) ->
     boundHasAtomicInhabitants l && boundHasAtomicInhabitants r
   Just (JustForm inner) -> boundHasAtomicInhabitants inner
-  Just NothingForm -> True
-  Just BooleanForm {} -> True
-  _ ->
-    isValuedNumericFederation bound
-      || case stringLanguageOf bound of
-          Just _ -> True
-          Nothing -> interpretedValueHasTotalMap bound
+  Just (CoalizationForm inner) -> boundHasAtomicInhabitants inner
+  Just (PrimitiveTypeForm _) -> False
+  Just (FunctionForm _) -> False
+  Just (DependentDeclarationValueForm _) -> False
+  Just (NaturalRangeForm _) -> False
+  Just (IntegerRangeForm _) -> False
+  Just (RangeForm _) -> False
+  Just (RangeConcatenationForm _ _) -> False
+  _ -> True
 
 -- | Federation extensional equality is normally mutual @of@. The positional
 -- skip sentinel remains type-distinct, but equality observes its documented

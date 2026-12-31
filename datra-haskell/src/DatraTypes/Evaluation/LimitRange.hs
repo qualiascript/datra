@@ -14,9 +14,11 @@ module Evaluation.LimitRange
   , integerRangeKindOf
   , recoverIntegerLimitRange
   , integerLimitRangeIsSubfederationOf
+  , orderBoundsOfValuedRange
   ) where
 
 import Evaluation.Coalization (coalizeValue)
+import Evaluation.Constraints.Order (OrderRelation (..))
 import Evaluation.Construction (makeInteger)
 import Evaluation.Either (makeEitherValue)
 import Evaluation.Error
@@ -27,7 +29,9 @@ import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Identifier (identifierUnderlyingValue)
 import Evaluation.Map (concatenateValues, makeFlatAtlasMap)
 import Evaluation.Numerical
-  ( makeIntegerLimit
+  ( complementedIntegerTypeIncludesInfinity
+  , integerLimitProjection
+  , makeIntegerLimit
   , requireFiniteInteger
   , requireIntegerLimit
   )
@@ -162,6 +166,80 @@ integerRangeKindOf value = case integerRangeDescriptionOf value of
     Just (IntegerRangeForm _) -> Just IntegerRangeKind
     Just (ValuedIntegerRangeForm _) -> Just ValuedIntegerRangeKind
     _ -> Nothing
+
+-- | Project a valued range or concrete integer-limit atom into its lower and
+-- upper order inequalities @(lo, rel)@ (@lo <= v@ or @lo < v@) and @(hi, rel)@
+-- (@v <= hi@ or @v < hi@) for sparse 'OrderGraph' reasoning.
+orderBoundsOfValuedRange
+  :: InterpretedValue
+  -> Maybe ((InterpretedValue, OrderRelation), (InterpretedValue, OrderRelation))
+orderBoundsOfValuedRange value = case integerRangeDescriptionOf value of
+  Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) ->
+    Just $ case endpoint of
+      IntegerRangeBounded (FiniteInteger target) ->
+        ( (makeInteger (min origin target), NonStrictOrder)
+        , (makeInteger (max origin target), NonStrictOrder)
+        )
+      IntegerRangeDirectional RangeUpwards ->
+        ( (makeInteger origin, NonStrictOrder)
+        , (makeIntegerLimit PositiveInfinity, StrictOrder)
+        )
+      IntegerRangeBounded PositiveInfinity ->
+        ( (makeInteger origin, NonStrictOrder)
+        , (makeIntegerLimit PositiveInfinity, NonStrictOrder)
+        )
+      IntegerRangeDirectional RangeDownwards ->
+        ( (makeIntegerLimit NegativeInfinity, StrictOrder)
+        , (makeInteger origin, NonStrictOrder)
+        )
+      IntegerRangeBounded NegativeInfinity ->
+        ( (makeIntegerLimit NegativeInfinity, NonStrictOrder)
+        , (makeInteger origin, NonStrictOrder)
+        )
+  _ -> case exactValueForm value of
+    Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range))
+      | ValuedIntegerRange.valuedIntegerRangeTarget range == AllIntegersTarget ->
+          Just
+            ( (makeIntegerLimit NegativeInfinity, StrictOrder)
+            , (makeIntegerLimit PositiveInfinity, StrictOrder)
+            )
+    Just (CoalizationForm operand) ->
+      case complementedIntegerTypeIncludesInfinity (interpretedSemantics value) of
+        Just True ->
+          Just
+            ( (makeIntegerLimit NegativeInfinity, NonStrictOrder)
+            , (makeIntegerLimit PositiveInfinity, NonStrictOrder)
+            )
+        Just False ->
+          Just
+            ( (makeIntegerLimit NegativeInfinity, StrictOrder)
+            , (makeIntegerLimit PositiveInfinity, StrictOrder)
+            )
+        Nothing -> orderBoundsOfValuedRange operand
+    Just (IntegerForm n) ->
+      let v = makeInteger n in Just ((v, NonStrictOrder), (v, NonStrictOrder))
+    Just (IntegerLimitForm lim) ->
+      let v = makeIntegerLimit lim in Just ((v, NonStrictOrder), (v, NonStrictOrder))
+    Just (ExplicitForm _) ->
+      case integerLimitProjection value of
+        Just lim -> let v = makeIntegerLimit lim in Just ((v, NonStrictOrder), (v, NonStrictOrder))
+        Nothing -> Nothing
+    Just (FormulationForm _) ->
+      case integerLimitProjection value of
+        Just lim -> let v = makeIntegerLimit lim in Just ((v, NonStrictOrder), (v, NonStrictOrder))
+        Nothing -> Nothing
+    _ -> case complementedIntegerTypeIncludesInfinity (interpretedSemantics value) of
+      Just True ->
+        Just
+          ( (makeIntegerLimit NegativeInfinity, NonStrictOrder)
+          , (makeIntegerLimit PositiveInfinity, NonStrictOrder)
+          )
+      Just False ->
+        Just
+          ( (makeIntegerLimit NegativeInfinity, StrictOrder)
+          , (makeIntegerLimit PositiveInfinity, StrictOrder)
+          )
+      Nothing -> Nothing
 
 integerLimitRangeIsSubfederationOf
   :: InterpretedValue

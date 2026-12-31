@@ -1,34 +1,24 @@
--- | Domain-agnostic 3-operation federation lattice over 'InterpretedValue'.
+-- | Pure, domain-agnostic 3-operation federation lattice over 'InterpretedValue'.
 --
 -- Applies generic Datra federation laws ('Never', 'Any', subfederation,
--- disjointness, 'EitherForm', 'JustForm', 'SequentialMapForm') first and
--- delegates domain-specific narrowing/exclusion exclusively to opaque
--- domain authorities ('Evaluation.LimitRange', 'DatraTypes.Strings').
--- Contains zero @Int@, @Integer@, @Nat@, or @Str@ internals.
+-- disjointness, 'EitherForm', 'JustForm', 'SequentialMapForm', and exact
+-- 'StringLang' intersection) with zero @Int@, @Integer@, @Nat@, or
+-- 'Evaluation.LimitRange' imports.
 module Evaluation.Federation.Lattice
   ( narrowFederation
   , excludeFederation
   , coverFederations
-  , narrowFederationByOrder
   ) where
 
 import DatraLanguage.SlotIndex (zipExact)
 import DatraTypes.Strings.Internal.Lang (langIntersect, langIsEmpty)
 import DatraTypes.Strings.Value (stringFederationValue, stringLanguageOf)
-import Evaluation.Constraints.Interval (BoundDirection)
-import Evaluation.Constraints.Order (OrderRelation)
 import Evaluation.Either
   ( DisjointnessDecision (..)
-  , argumentAlternatives
   , decideFederationDisjointness
   , makeDistinctUnion
   )
 import Evaluation.Error (InterpretingError)
-import Evaluation.LimitRange
-  ( excludeSingleValuedRange
-  , narrowSingleValuedRange
-  , narrowValuedRangeByOrder
-  )
 import Evaluation.Map (makeFlatAtlasMap)
 import Evaluation.Optional (makeJustValue)
 import Evaluation.Specification.Decision (Decision (..))
@@ -68,11 +58,7 @@ narrowFederation left right
   , Just rLang <- stringLanguageOf right =
       let inter = langIntersect lLang rLang
       in Right (if langIsEmpty inter then neverValue else stringFederationValue inter)
-  | otherwise = do
-      mRange <- narrowSingleValuedRange left right
-      case mRange of
-        Just narrowed -> Right narrowed
-        Nothing -> Right left
+  | otherwise = Right left
 
 -- | Relative complement @base \ cut@ removing every provable member of @cut@
 -- from @base@. Leaves @base@ untouched when subtraction cannot be sharpened.
@@ -95,11 +81,7 @@ excludeFederation base cut
   | Just (JustForm bInner) <- exactValueForm base
   , Just (JustForm cInner) <- exactValueForm cut =
       makeJustValue <$> excludeFederation bInner cInner
-  | otherwise = do
-      mRange <- excludeSingleValuedRange base cut
-      case mRange of
-        Just excluded -> Right excluded
-        Nothing -> Right base
+  | otherwise = Right base
 
 -- | Least upper cover @left ⊔ right@ (e.g. joining reachable @if@ arms).
 coverFederations
@@ -114,43 +96,12 @@ coverFederations left right
   | DisjointnessProved <- decideFederationDisjointness left right =
       makeDistinctUnion [left, right]
   | otherwise = do
-      -- Remove overlap from right before forming the disjoint Either union.
       rightRemainder <- excludeFederation right left
       if isNever rightRemainder
         then Right left
         else case decideFederationDisjointness left rightRemainder of
           DisjointnessProved -> makeDistinctUnion [left, rightRemainder]
           _ -> Right anyTypeValue
-
--- | Narrow @target@ under an order constraint against @source@ (distributing
--- generically over 'EitherForm' and delegating single intervals to
--- 'Evaluation.LimitRange.narrowValuedRangeByOrder').
-narrowFederationByOrder
-  :: OrderRelation
-  -> BoundDirection
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-narrowFederationByOrder rel dir source target
-  | isNever source || isNever target = Right neverValue
-  | Just (EitherForm (EvaluatedEither t1 t2)) <- exactValueForm target = do
-      n1 <- narrowFederationByOrder rel dir source t1
-      n2 <- narrowFederationByOrder rel dir source t2
-      unionNonNever [n1, n2]
-  | Just (EitherForm _) <- exactValueForm source = do
-      -- Exists s in (s1 | s2) relating to t <=> t in preimage(s1) | preimage(s2).
-      parts <- traverse (\s -> narrowFederationByOrder rel dir s target) (argumentAlternatives source)
-      foldCover parts
-  | otherwise = do
-      mNarrowed <- narrowValuedRangeByOrder rel dir source target
-      pure (maybe target id mNarrowed)
-
-foldCover :: [InterpretedValue] -> Either InterpretingError InterpretedValue
-foldCover [] = Right neverValue
-foldCover (x : xs) = go x xs
-  where
-    go acc [] = Right acc
-    go acc (y : ys) = coverFederations acc y >>= (`go` ys)
 
 unionNonNever :: [InterpretedValue] -> Either InterpretingError InterpretedValue
 unionNonNever values =

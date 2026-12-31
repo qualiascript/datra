@@ -7,6 +7,9 @@ module Evaluation.Numerical
   , multiplyValues
   , exponentiateValues
   , compareIntegerLimitValues
+  , decideOrderComparison
+  , discreteNextValue
+  , discretePrevValue
   , IntegerLimit (..)
   , integerLimitProjection
   , requireIntegerLimit
@@ -29,6 +32,7 @@ import DatraOrdinal
   , finiteOrdinal
   , naturalAtOrdinal
   )
+import Evaluation.Constraints.Order (OrderRelation (..))
 import Evaluation.Error
   ( FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretingError (..)
@@ -39,6 +43,9 @@ import Evaluation.Construction
   , makeFormulation
   , makeInteger
   )
+import Evaluation.Ordinal (requireNaturalExponent)
+import Evaluation.Range (integerTypeValue)
+import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
 import IntegerRange.Interval (IntegerRangeTarget (..))
 import NaturalRange qualified
@@ -78,59 +85,134 @@ addValues
   :: InterpretedValue
   -> InterpretedValue
   -> Either NumericalFailure InterpretedValue
-addValues left right = do
-  case (integerLimitProjection left, integerLimitProjection right) of
-    (Just leftLimit, Just rightLimit) ->
-      addIntegerLimits left right leftLimit rightLimit
-    _ -> case (numericalProjection left, numericalProjection right) of
-      (Just (IntegerNumerical _), _) -> liftNumericError (integerBinary (+) left right)
-      (_, Just (IntegerNumerical _)) -> liftNumericError (integerBinary (+) left right)
-      _ -> liftNumericError $ do
-        leftValue <- requireFiniteNumerical left
-        rightValue <- requireFiniteNumerical right
-        pure (makeNumericalResult
-          (addNumericalDenotations leftValue rightValue))
+addValues left right
+  | hasOpenOperand left right = openBinaryNumerical SymbolicAdd left right
+  | otherwise =
+      case (integerLimitProjection left, integerLimitProjection right) of
+        (Just leftLimit, Just rightLimit) ->
+          addIntegerLimits left right leftLimit rightLimit
+        _ -> case (numericalProjection left, numericalProjection right) of
+          (Just (IntegerNumerical _), _) -> liftNumericError (integerBinary (+) left right)
+          (_, Just (IntegerNumerical _)) -> liftNumericError (integerBinary (+) left right)
+          _ -> liftNumericError $ do
+            leftValue <- requireFiniteNumerical left
+            rightValue <- requireFiniteNumerical right
+            pure (makeNumericalResult
+              (addNumericalDenotations leftValue rightValue))
 
 subtractValues
   :: InterpretedValue
   -> InterpretedValue
   -> Either NumericalFailure InterpretedValue
-subtractValues left right = do
-  leftValue <- liftNumericError (requireIntegerLimit left)
-  rightValue <- liftNumericError (requireIntegerLimit right)
-  addIntegerLimits left right leftValue (negateIntegerLimit rightValue)
+subtractValues left right
+  | hasOpenOperand left right = openBinaryNumerical SymbolicSub left right
+  | otherwise = do
+      leftValue <- liftNumericError (requireIntegerLimit left)
+      rightValue <- liftNumericError (requireIntegerLimit right)
+      addIntegerLimits left right leftValue (negateIntegerLimit rightValue)
 
 plusValue
   :: InterpretedValue
   -> Either InterpretingError InterpretedValue
-plusValue value =
-  case integerLimitProjection value of
-    Just integer -> Right (makeIntegerLimit integer)
-    Nothing -> makeNumericalResult <$> requireFiniteNumerical value
+plusValue value
+  | Just (bound, term) <- interpretedInhabitant value =
+      if isValuedNumericalTarget (interpretedSemantics bound)
+        then Right (makeInhabitantValue bound term)
+        else noApplicableAlternative
+  | otherwise =
+      case integerLimitProjection value of
+        Just integer -> Right (makeIntegerLimit integer)
+        Nothing -> makeNumericalResult <$> requireFiniteNumerical value
 
 minusValue
   :: InterpretedValue
   -> Either InterpretingError InterpretedValue
-minusValue value =
-  makeIntegerLimit . negateIntegerLimit
-    <$> requireIntegerLimit value
+minusValue value
+  | Just (bound, term) <- interpretedInhabitant value =
+      if isValuedNumericalTarget (interpretedSemantics bound)
+        then (\intT -> makeInhabitantValue intT (SymbolicNegate term)) <$> integerTypeValue
+        else noApplicableAlternative
+  | otherwise =
+      makeIntegerLimit . negateIntegerLimit
+        <$> requireIntegerLimit value
 
 multiplyValues
   :: InterpretedValue
   -> InterpretedValue
   -> Either NumericalFailure InterpretedValue
-multiplyValues left right = do
-  case (integerLimitProjection left, integerLimitProjection right) of
-    (Just leftLimit, Just rightLimit) ->
-      multiplyIntegerLimits left right leftLimit rightLimit
-    _ -> case (numericalProjection left, numericalProjection right) of
-      (Just (IntegerNumerical _), _) -> liftNumericError (integerBinary (*) left right)
-      (_, Just (IntegerNumerical _)) -> liftNumericError (integerBinary (*) left right)
-      _ -> liftNumericError $ do
-        leftValue <- requireFiniteNumerical left
-        rightValue <- requireFiniteNumerical right
-        pure (makeNumericalResult
-          (multiplyNumericalDenotations leftValue rightValue))
+multiplyValues left right
+  | hasOpenOperand left right = openBinaryNumerical SymbolicMul left right
+  | otherwise =
+      case (integerLimitProjection left, integerLimitProjection right) of
+        (Just leftLimit, Just rightLimit) ->
+          multiplyIntegerLimits left right leftLimit rightLimit
+        _ -> case (numericalProjection left, numericalProjection right) of
+          (Just (IntegerNumerical _), _) -> liftNumericError (integerBinary (*) left right)
+          (_, Just (IntegerNumerical _)) -> liftNumericError (integerBinary (*) left right)
+          _ -> liftNumericError $ do
+            leftValue <- requireFiniteNumerical left
+            rightValue <- requireFiniteNumerical right
+            pure (makeNumericalResult
+              (multiplyNumericalDenotations leftValue rightValue))
+
+hasOpenOperand :: InterpretedValue -> InterpretedValue -> Bool
+hasOpenOperand left right = case (interpretedInhabitant left, interpretedInhabitant right) of
+  (Nothing, Nothing) -> False
+  _ -> True
+
+openBinaryNumerical
+  :: (SymbolicTerm -> SymbolicTerm -> SymbolicTerm)
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Either NumericalFailure InterpretedValue
+openBinaryNumerical mkTerm left right =
+  let lBound = inhabitantBound left
+      rBound = inhabitantBound right
+  in if isValuedNumericalTarget (interpretedSemantics lBound)
+        && isValuedNumericalTarget (interpretedSemantics rBound)
+      then liftNumericError $
+        (\intT -> makeInhabitantValue intT (mkTerm (symbolicTermOf left) (symbolicTermOf right)))
+          <$> integerTypeValue
+      else liftNumericError noApplicableAlternative
+
+-- | Decide @left < right@ ('StrictOrder') or @left <= right@ ('NonStrictOrder')
+-- across concrete integer limits and open 'InhabitantForm' operands.
+decideOrderComparison
+  :: OrderRelation
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError (Decision ())
+decideOrderComparison rel left right
+  | hasOpenOperand left right =
+      let lBound = inhabitantBound left
+          rBound = inhabitantBound right
+      in if not (isValuedNumericalTarget (interpretedSemantics lBound)
+              && isValuedNumericalTarget (interpretedSemantics rBound))
+          then noApplicableAlternative
+          else if valuesProveEqual left right
+            then Right $ case rel of
+              StrictOrder -> DecisionRefuted
+              NonStrictOrder -> DecisionProved ()
+            else Right DecisionUndecidable
+  | otherwise = do
+      ordering <- compareIntegerLimitValues left right
+      pure $ case (rel, ordering) of
+        (StrictOrder, LT) -> DecisionProved ()
+        (StrictOrder, _) -> DecisionRefuted
+        (NonStrictOrder, GT) -> DecisionRefuted
+        (NonStrictOrder, _) -> DecisionProved ()
+
+-- | Discrete immediate successor / predecessor for finite ordered values
+-- (enabling @10 < x => 11 <= x@ and @x < 10 => x <= 9@ in 'OrderGraph').
+discreteNextValue :: InterpretedValue -> Maybe InterpretedValue
+discreteNextValue value = case integerLimitProjection value of
+  Just (FiniteInteger n) -> Just (makeInteger (n + 1))
+  _ -> Nothing
+
+discretePrevValue :: InterpretedValue -> Maybe InterpretedValue
+discretePrevValue value = case integerLimitProjection value of
+  Just (FiniteInteger n) -> Just (makeInteger (n - 1))
+  _ -> Nothing
 
 exponentiateValues
   :: InterpretedValue
@@ -318,20 +400,6 @@ requireFiniteNumerical value =
 noApplicableAlternative :: Either InterpretingError value
 noApplicableAlternative =
   Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-
-requireNaturalExponent
-  :: InterpretedValue
-  -> Either InterpretingError Natural
-requireNaturalExponent value =
-  case numericalProjection value of
-    Just (ExplicitNumerical level ordinalValue)
-      | isNaturalFormulationLevel level ->
-          case naturalAtOrdinal ordinalValue of
-            Just natural -> Right natural
-            Nothing -> rejection
-    _ -> rejection
-  where
-    rejection = Left (ExpectedNaturalExponent (interpretedValueKind value))
 
 -- | Compare the shared numerical projections of two values.  'Nothing'
 -- means at least one operand does not participate in numerical coercion.

@@ -450,7 +450,6 @@ library
         Evaluation.Constraints
         Evaluation.Constraints.Graph
         Evaluation.Constraints.Implication
-        Evaluation.Constraints.Interval
         Evaluation.Constraints.Order
         Evaluation.DependentSum
         Evaluation.Either
@@ -467,7 +466,6 @@ library
         Evaluation.Map
         Evaluation.Namespace
         Evaluation.Numerical
-        Evaluation.Numerical.Projection
         Evaluation.Ordinal
         Evaluation.Optional
         Evaluation.Overload
