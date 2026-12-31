@@ -189,7 +189,7 @@ sequenceMemberNormalized members i owner target x p =
 {-@ orderViaObject :: witness:AtlasObjectMap m -> members:NonEmpty AtlasSequenceMember -> i:Natural
       -> owner:{Atlas a s d o f | OrderedMember members i owner}
       -> target:{Atlas b t AtlasSequenceDatum () (OrderFinal members) | atlasFolio target == atlasSequenceFolio members}
-      -> lift:(forall u. x:PageElement s u -> {p:PageElement t (AtlasMappedObject m u) |
+      -> lift:(forall cell. x:PageElement s cell -> {p:PageElement t (AtlasMappedObject m cell) |
            Extent.cellTraceValid owner x => (Extent.cellTraceValid target p && OrderedImage members i x p)})
       -> left:TransposalElementData a s d -> right:TransposalElementData a s d
       -> first:{TransposalElementData b t AtlasSequenceDatum | transposalElementSource first ==
@@ -203,7 +203,7 @@ sequenceMemberNormalized members i owner target x p =
       -> {atlasTransposalElementLT left right == atlasTransposalElementLT first second} @-}
 orderViaObject :: AtlasObjectMap m -> NonEmpty AtlasSequenceMember -> Natural -> Atlas a s d o f
   -> Atlas b t AtlasSequenceDatum () AtlasSequencePageCell
-  -> (forall u. PageElement s u -> PageElement t (AtlasMappedObject m u))
+  -> (forall cell. PageElement s cell -> PageElement t (AtlasMappedObject m cell))
   -> TransposalElementData a s d -> TransposalElementData a s d
   -> TransposalElementData b t AtlasSequenceDatum -> TransposalElementData b t AtlasSequenceDatum
   -> PageElement s u -> PageElement s v -> ()

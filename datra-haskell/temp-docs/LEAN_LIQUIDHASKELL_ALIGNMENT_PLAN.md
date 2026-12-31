@@ -10,6 +10,12 @@ The machine-readable module status and declaration inventory live in
 below lists unfinished modules and their closure conditions. Complete coherent
 mathematical boundaries before pursuing module counts.
 
+## Commit and push
+
+Commit and push new features regularly on `lean-alignment-wip`. Always use
+the exact commit message `lean alignment wip`. Check the staged changes
+and run the focused checks for each feature before pushing.
+
 ## Audit and immediate priority
 
 Take source areas in **ascending order of nonzero partial module count**.
@@ -18,8 +24,9 @@ to refresh the order. Count partial modules independently of pending models
 and completed modules. Areas with only pending work follow the partial areas.
 Check any necessary prerequisites with the module that uses them.
 
-Start with the three partial modules in `AtlasConfederations`. They are
-`AtlasMerge.Inclusion`, `AtlasMerge.Internal` and `AtlasConfederation.Internal`. All twelve
+Start with the two partial modules in `AtlasConfederations`. Check the
+ordered inclusions in `AtlasMerge.Internal`, then the component owners
+and presentation fold in `AtlasConfederation.Internal`. All twelve
 `AtlasSequence` modules are aligned.
 Next come the four partial modules in `AtlasTransposals`. Break ties by
 area name. `AtlasDerived` has all six modules aligned. `DataTransformations`
@@ -485,12 +492,12 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 1,843 registered correspondences and zero
+The inventory check passes with 1,874 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 276 inventoried modules, 216 are marked aligned,
-47 partial and 13 pending. Of the partial modules, 32 need proof or observation
+Of 283 inventoried modules, 224 are marked aligned,
+46 partial and 13 pending. Of the partial modules, 31 need proof or observation
 coverage, 14 need construction or contract work and one needs a representation
 change. The 13 pending modules all need executable models. Four of them also need changes to the representation,
 six need construction or contract work and three need proof coverage.
@@ -498,15 +505,15 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 1,818 distinct qualified Lean names in the
-manifest. It checks the axioms of 558 declarations, including 114 in
-`AtlasMerge`, 20 in `Charter`, 35 in `AtlasConfederation`, 46 in
+The native audit resolves all 1,851 distinct qualified Lean names in the
+manifest. It checks the axioms of 629 declarations, including 169 in
+`AtlasMerge`, 20 in `Charter`, 42 in `AtlasConfederation`, 46 in
 `DataTransformation`, 33 in `AtlasExtent`, 52 in `AtlasCoveredPageElement`
-and 227 in `AtlasSequence` plus two in `AtlasTransposal.Element.Order`,
+and 228 in `AtlasSequence` plus four in `AtlasInclusionTrace`, two in `AtlasTransposal.Element.Order`,
 ten in `OwnedTransposalElement`, five in `OwnedPageElement`, two in `FolioData`,
-eight in `ChainSequence` and four
-coalization results in `Datra.Semantics`. Forty-eight require
-no axioms. The other 510 use only `propext`,
+eight in `ChainSequence`, four in `Ordinal` and four
+coalization results in `Datra.Semantics`. Of the audited declarations, 49 require
+no axioms. The other 580 use only `propext`,
 `Classical.choice` and `Quot.sound`.
 
 The native Lean build passes, including the shared inverse
@@ -620,7 +627,7 @@ accepts rank 8 at its origin and rejects it in the inverse image of cell 7.
 [`DatraOrdinal.Addition`](../src/DatraCore/Atlases/Core/DatraOrdinal/Addition.hs)
 passes 48 constraints for associativity and the zero left operand.
 [`AtlasSequence.Inclusion`](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Inclusion.hs)
-passes 133 constraints. `sequenceMemberTracePosition` uses associativity
+passes 121 constraints. `sequenceMemberTracePosition` uses associativity
 to identify the running prefix with the position in a nested page sum.
 `sequenceMemberLookup` proves that the full folio contains the resulting
 trace, including on padded pages. `memberIndexAt` identifies the complete
@@ -631,7 +638,13 @@ the proof has established equality of the existential occurrences.
 the accepted rank along the identity at the selected occurrence, so the
 raw caller need not identify the resolver's existential object token.
 
-The inverse checks the half-open interval starting at `prefixPageOrder`
+The [shared interval decoder](../src/DatraCore/Atlases/Core/DatraOrdinal/Interval.hs)
+passes 16 constraints. Its [Lean specification](../../datra-lean/Executable/Ordinal/Interval.lean)
+characterizes a hit by a bounded local position and exact reconstruction.
+`intervalPreimage_eq` identifies the result with subtraction followed by
+the local width check, including both kinds of miss. Merge and sequence
+use the same decoder.
+The sequence inverse checks the half-open interval starting at `prefixPageOrder`
 and ending at the ordinal sum of that prefix and the member's page width.
 `ordinalSubtractBetween` supplies a bounded local position together with
 its reconstruction. In [Lean](../../datra-lean/Executable/Atlas/Sequence/Inclusion.lean),
@@ -643,7 +656,7 @@ plus a separate positive baseline. It includes an altered claim about
 the complete occurrence selected by the target's index.
 
 [`AtlasSequence.Morphism`](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Morphism.hs)
-passes 114 constraints. Each entry of `sequenceMemberTrace` uses the prefix
+passes 62 constraints. Each entry of `sequenceMemberTrace` uses the prefix
 order at the page determined by its remaining suffix. The last entry is
 the sequence origin. This preserves suffixes on arbitrary raw endpoints.
 `sequenceMemberTraceLookup` proves equality with the whole native trace
@@ -718,7 +731,7 @@ The page-element client checks 19 altered claims and four rejected
 constructor or role uses. The transposal client rejects all 17 altered
 claims, including one that keeps trace validity but drops cell agreement.
 
-The [binary merge inverses](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs)
+The [binary merge inverses](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Preimage.hs)
 use this same owning lookup. The left side indexes the unshifted
 position. The right side subtracts the left page's order type before
 indexing. Both reject the common origin.
@@ -741,6 +754,74 @@ identifies the entire selected source on each side. The raw resolver
 recovers the original page, including padded pages. The stored Atlas
 uses `resolveStoredElement_left` and `resolveStoredElement_right` on
 the clamped occurrence.
+
+`AtlasMerge.Inclusion` passes all 112 constraints and exports the checked
+interface. The public client checks both `leftMergeIncludedImage` and
+`rightMergeIncludedImage`. It rejects 31 altered claims in two compiler
+calls including the baseline. These cover the right offset, the selected
+occurrence and its trace, membership of the tagged datum and equality
+with the actual component image. The [allocated components](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Component.hs)
+pass 187 constraints. The public client accepts both insertions and
+rejects 31 altered claims about the original forward maps, inverses,
+source and target requirements and membership after normalization.
+The ordered arrows use those insertions at the
+same occurrences selected by their object maps. `testAtlasMergeUnequalDepths`
+checks the right offset at ω + 1 on genuine and padded pages and
+compares raw and owning inverses. The
+[Lean model](../../datra-lean/Executable/Atlas/Merge/Component.lean)
+specifies the forward and inverse equations for every allocated owner.
+
+The [common-page proofs](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Order.hs)
+pass 136 constraints. For a pair on pages `i` and `j`, set `k = min i j`.
+`mergePrefixPositionAt` follows each trace to `k`. The left inclusion
+keeps both positions and the right adds the width of the left page at
+`k` to both. The [Lean equations](../../datra-lean/Executable/Atlas/Merge/Order.lean)
+and the two LiquidHaskell laws give equality of the source and target
+strict comparisons. `mergeOrderProof` applies these laws to the mapped
+pair when the order callback is demanded. `testAtlasMergeCommonPage`
+checks strict pairs, reversals, ties and padding as the left width grows
+from two to ω. The public client rejects 29 mutations in two compiler
+calls.
+
+The [owned merge inverses](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Preimage.hs)
+use the native bound re-exported by [PageElements.Lookup](../src/DatraCore/Atlases/Core/PageElements/Lookup.hs).
+The common root has no preimage. At a later page the left inverse checks
+the left interval by indexing the original Atlas. The right inverse
+subtracts the left width only inside the right interval. Both raw results
+erase the native selection. Given an owned source and its image coordinates,
+`leftMergeInverse` and `rightMergeInverse` recover the entire normalized
+source. The [Lean proof](../../datra-lean/Executable/Atlas/Merge/OwnedPreimage.lean)
+also identifies each projection with the semantic preimage, including
+failed lookups. LiquidHaskell checks 57 constraints. The public client
+rejects 30 changes to the interval, original owner, projection and image.
+`testAtlasMergeTransfinitePages` checks both inverse APIs at the shared
+root, on each side of ω and on a padded page.
+
+The [merge naturality proof](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Naturality.hs)
+passes 61 constraints. `mergeComponentNaturality` uses `cellOriginRankMap`
+on either side, and `mergeAtlasMap` identifies the merged data map on
+accepted inputs. `mergeComponentSquare` compares the two paths after
+normalizing the endpoints. The [Lean square](../../datra-lean/Executable/Atlas/Merge/Naturality.lean)
+retains the complete tagged datum. `testAtlasMergeNaturality` maps 3 from
+padded page 5 to page 1 on two branches. The intermediate values are 6
+and 3, with origin ranks 12 and 7. It checks the tag and rank on both
+paths for both inclusions. The public client rejects 22 altered claims.
+
+The [shared trace](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasInclusionTrace.hs)
+passes 58 constraints. `inclusionTraceSuffix` counts the entries remaining
+in a suffix to determine the page used by the shift. This preserves raw
+transport even when an endpoint has an invalid position. The
+[binary object maps](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Morphism.hs)
+pass 99 constraints. The [Lean laws](../../datra-lean/Executable/Atlas/Merge/Morphism.lean)
+relate validity in both directions and recover the exact indexed element
+for each valid source. `testAtlasMergeRawArrows` and
+`testAtlasSequenceRawArrows` share the same malformed source at position
+one on page zero. Both send it outside the destination page. In a binary
+merge the two shifted traces are `[0, 0]` and `[1, 0]`, both at position
+two. The inverse rejects the endpoint and the valid source retains its
+native payload. The binary public client rejects 32 changes to these
+contracts. Together the six merge clients check 175 mutations in twelve
+compiler calls at batch size 32. A warm run reuses all twelve checks.
 
 The [native ordered sequence](../../datra-lean/Executable/Atlas/Sequence/Ordered.lean)
 uses the same primitive morphism and inverse on the allocated Atlas.
@@ -1117,6 +1198,7 @@ reflections including `transportObjectApplication`, `stableActionCoalitionInvers
 `coalitionToDominionConstruction`, `coaToDomIncConstruction`,
 `stableCoalitionInsertionData`, `normalizedStableData`, `sequenceDataPreserves`,
 `sequenceDataMap`, `sequenceDataAction`, `indexedOwnedTransposal`, `sequenceMemberObject`,
+`leftMergeForward`, `rightMergeForward`, `leftMergeAt`, `rightMergeAt`,
 `memberForward`, `sequenceMemberAt`, `sequenceMemberObjectPreimage`,
 `sequenceMemberOrderedAction` and the opaque hom
 helpers. The indexed check also leaves two default branches unexpanded
@@ -1149,12 +1231,19 @@ contracts before counting that module as proved.
 | --- | ---: | ---: | ---: |
 | `DatraOrdinal` | 0 / 4 | — | 0 |
 | `AtlasCoveredPageElement` | 3 / 47 | 190 s | 0 |
-| `AtlasSequence.Inclusion` | 0 / 58 | — | 0 |
-| `AtlasSequence.Morphism` | 0 / 59 | — | 0 |
-| `AtlasSequence.MemberAction` | 0 / 60 | — | 0 |
-| `AtlasSequence.Order` | 0 / 72 | — | 0 |
-| `AtlasSequence` | 0 / 79 | — | 0 |
-| `AtlasMerge.Inclusion` | 6 / 56 | 119 s | 1 |
+| `AtlasSequence.Inclusion` | 2 / 58 | 172 s | 0 |
+| `AtlasSequence.Morphism` | 3 / 59 | 229 s | 0 |
+| `AtlasSequence.MemberAction` | 4 / 60 | 301 s | 0 |
+| `AtlasSequence.Order` | 4 / 72 | 316 s | 0 |
+| `AtlasSequence` | 6 / 79 | 503 s | 0 |
+| `AtlasMerge.Inclusion` | 0 / 56 | — | 0 |
+| `AtlasMerge.Component` | 0 / 57 | — | 0 |
+| `AtlasMerge.Order` | 0 / 69 | — | 0 |
+| `DatraOrdinal.Interval` | 0 / 4 | — | 0 |
+| `AtlasMerge.Preimage` | 0 / 50 | — | 0 |
+| `AtlasMerge.Naturality` | 0 / 59 | — | 0 |
+| `AtlasInclusionTrace` | 0 / 47 | — | 0 |
+| `AtlasMerge.Morphism` | 0 / 58 | — | 0 |
 | `Coalition.Element` | 22 / 84 | 1,534 s | 0 |
 | `Coalition.Action` | 20 / 82 | 1,330 s | 0 |
 | `StableAtlasTransversal.Core` | 26 / 88 | 1,794 s | 0 |
@@ -1166,7 +1255,7 @@ contracts before counting that module as proved.
 | `Charter.Map.Witness` | 56 / 117 | 3,819 s | 0 |
 | `Charter` | 105 / 167 | 9,462 s | 0 |
 | `DomanialInclusion` + `Charter` | 141 / 208 | 14,004 s | 0 |
-| `AtlasMerge.Internal` + `AtlasSequence` | 7 / 87 | 159 s | 1 |
+| `AtlasMerge.Internal` + `AtlasSequence` | 8 / 89 | 543 s | 1 |
 | `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 40 / 103 | 1,586 s | 15 |
 
 The indexed adapter shares the stable core and witness indices with the
@@ -1439,7 +1528,7 @@ mathematical hom laws on their genuine carriers.
 
 The audit compares the literate preprint definitions in `Semantics.lean`, the
 executable models, the core manifest, the actual constructor/eliminator bodies,
-public exports and the affected production consumers. The 27 unlisted core
+public exports and the affected production consumers. The 28 unlisted core
 files have no local function signatures and act as re-exports. Concat is a
 production consumer outside the core manifest and remains in the validation
 scope. Parsing and language-interpreter work are outside this alignment goal.
@@ -1931,6 +2020,83 @@ child decoder that returns the tag at both zero and two after merging.
 [Rank and decoder contracts](../src/DatraCore/Atlases/Core/Dominion/Dominion.hs) ·
 [Tagged merge](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs)
 
+### Using the main paper at the current merge boundary
+
+The [merge definition](../../datra-docs/paper/reports.tex#L100) fixes
+two different maps. An ordered inclusion takes page `n` to page `n+1`.
+The right position is `left page width + source position`, in that
+order under ordinal addition.
+The insertion at the new root uses the original origin rank with a side
+tag. On a padded page the stored Atlas normalizes the occurrence.
+`mergeCellContainsPreserved` transports the tagged image along that
+normalization arrow. `leftMergeAt` and `rightMergeAt` use the source's
+original inverse. Neither the numerical rank nor the page offset by
+itself identifies the leaf.
+
+The [realization theorem](../../datra-docs/paper/folios.tex#L180) gives
+a construction for finite occupied sets. Use a leaf's original occurrence
+and local component tag as its identity. Follow the sum injections through
+the two right-associated folds. The empty list contributes no tags, and a
+singleton retains its entire input presentation. An atom carrying the
+empty Atlas still has a tag. Adding a trailing empty merge changes depth.
+
+The [executable realization](../../datra-lean/Executable/Atlas/ConfederationRealization.lean)
+uses `ofTree`, the supplied family and `merge` at those three cases.
+`interpret` compares the resulting family to `Shape.realize`. `tags` and
+`selected` recover the exact input Atlas witness, even when two inputs are equal. `lookup_selected`
+checks that same component through the stored Dominion rank.
+`forgetIso` and `pageCount` compare the allocated result and its depth
+with the same tree evaluated in the paper. `binary` specializes the
+two-slot realization to `AtlHorSum`. The Haskell
+[`testAtlasConfederationRealization`](../test/DatraCoreTests.hs) supplies the
+paper's occupied blocks `A / BD / CEF / G` directly. Their leaves have
+tree ranks `0, 1, 5, 3, 11, 27, 7` in that order. Page widths are
+`1, 2, 3, 5, 6, 7` and then stay at seven. These are tree ranks,
+distinct from the enumeration used to choose blocks.
+
+For `mergeAtlasConfederationHoms` use
+[`move_origin`, `move_component` and `transport_comp`](../../datra-lean/DatraTopology/MergeDiagram.lean)
+as the identity-path case. Select endpoints through the input and output
+presentations. For a general pair of arrows, keep each supplied component
+path and check that its destination is the component at the mapped tag.
+The paper allows distinct tags to share a destination. Forgetting tags
+therefore supplies an object operation. A comparison of layouts in
+`AtlConf` gives no equality of stored pages, and the Haskell endpoint
+and fold proofs remain separate obligations.
+
+### Where graph constraints help
+
+[StrictOrder](../../datra-lean/DatraTopology/StrictOrder.lean) can refute
+inconsistent comparisons on a finite set of occurrences. Enumerate every
+vertex before applying `checkConsistent_iff`. A strict edge `x < y` and a
+return edge `y ≤ x` fail the check. Two weak edges allow a tie. Even a
+single `x < y` passes when the proposed positions are `x = 1` and `y = 0`.
+With a ranking, `satisfiable_iff_consistent` gives existence of a natural
+number assignment. Verifying the supplied assignment requires `Satisfies`.
+For a merge, compare traces at the earlier page and use the actual ordinal
+width there. The graph alone cannot supply a position, a page lookup or a
+witness of membership.
+
+[ForcedLiterals](../../datra-lean/DatraTopology/ForcedLiterals.lean) can
+eliminate alternatives in a satisfiable binary implication system. It
+requires involutive negation, the dual of every edge and distinct ranks
+for each literal and its negation. Under those hypotheses
+`forced_iff_reach_self` detects a forced literal `p` by a path from `¬p`
+to `p`. A new assertion `q` is admissible exactly when there is no path
+from `q` to `¬q`. To use this for a choice of two components, first prove
+that the alternatives exhaust the valid choices. The selected occurrence
+and its owning inverse still require a lookup.
+
+[IncrementalLevels](../../datra-lean/DatraTopology/IncrementalLevels.lean)
+applies when inserting edges into a dependency graph. Given `WeakTopo`,
+a strictly increasing level rules out a return path. For an acyclic graph
+`addEdge_acyclic_iff` reduces the remaining cases to reachability. Level
+promotion and contraction preserve the weak ordering under their stated
+hypotheses. `bfgt_sqrt_bound` assumes bounds on both forward and backward
+work. It gives no timing estimate for a compiler invocation or a change
+that removes dependencies. Keep source and interface fingerprints as the
+test reuse criterion.
+
 ## Order of implementation
 
 1. **Apply the checked owning-image entry path.** The public client begins at
@@ -2021,10 +2187,9 @@ child decoder that returns the tag at both zero and two after merging.
    of the selected component paths. Its twelve axiom-free declarations
    include `rankLookup_tag` and `rankInsertion`.
 
-   Use the Lean inclusion interpretations. Prove that native lookup returns the
-   selected tagged cell and datum under the correct owners, preserves order,
-   and retains the raw and owning inverse results. For valid sources, prove the
-   inclusion's target lookup succeeds. Binary merge and sequence member
+   Use the checked binary object maps and component insertions to assemble
+   each action. Establish the native lookup of the normalized hom image,
+   then apply the inverse and common-page laws to the stored maps. Binary merge and sequence member
    inclusions send page 0 to page 1. Their API promises an ordered transposal.
    Origin stability applies later to confederation arrows *between the selected
    components*. For concat, check the full trace at the deeper sequence page
@@ -2079,13 +2244,13 @@ child decoder that returns the tag at both zero and two after merging.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the 35 P-only rows alongside the constructor that consumes its
+Close each of the 31 P-only rows alongside the constructor that consumes its
 observations where possible. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
 
 The manifest includes the public `DatraOrdinal` workers and the partial
-`Consolidation.Internal` instances. The remaining 27 unlisted
+`Consolidation.Internal` instances. The remaining 28 unlisted
 Haskell files under `src/DatraCore` expose re-exports. Review those exports
 against their defining modules at final integration.
 
@@ -2105,7 +2270,7 @@ against their defining modules at final integration.
 - `Consolidation.Internal` supplies the public `Category` instances for
   consolidation, coconsolidation and transport. Verify their dispatched
   identity and composition equations, including opposite composition order,
-  against the checked workers. Review the other 27 files as re-exports against
+  against the checked workers. Review the other 28 files as re-exports against
   their actual defining modules. [Category instances](../src/DatraCore/Atlases/Core/Consolidation/Internal.hs)
 
 ## Mathematical boundary to preserve
@@ -2896,8 +3061,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 783
-  compiler calls across 2,917 guards. A batch size of eight schedules 923 calls.
+  clients. The default batch of 16 independent public cases schedules 801
+  compiler calls across 3,092 guards. A batch size of eight schedules 952 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3002,27 +3167,36 @@ CABAL_PROJECT="$PWD/.tools/liquid-toolchain/cabal.project" \
   --max-checks 4 --build-dir "$PWD/.tools/liquid-toolchain/dist-newstyle"
 ELAN_HOME="$PWD/.elan" LEAN_NUM_THREADS=1 .elan/bin/lake build TARGET
 # After building datra, resolve all qualified names and audit selected axioms.
-python3 scripts/audit_alignment.py --lean --module AtlasMerge.Inclusion --module AtlasMerge.Page --module AtlasMerge.Source \
+python3 scripts/audit_alignment.py --lean --module AtlasMerge.Component --module AtlasMerge.Order --module AtlasMerge.Preimage \
+  --module AtlasMerge.Naturality --module AtlasInclusionTrace --module AtlasMerge.Morphism \
+  --module AtlasMerge.Inclusion --module AtlasMerge.Page --module AtlasMerge.Source \
   --module AtlasMerge.Resolution --module AtlasMerge.Action --module AtlasMerge.Data \
   --module Charter.Map.Preimage --module Charter.Map.Ordered --module Charter.Map.Witness \
   --module AtlasConfederation --module Charter.Unit.Ordered --module DataTransformation \
   --module AtlasExtent --module AtlasCoveredPageElement --module AtlasSequence.Data \
   --module AtlasSequence.Member --module AtlasSequence.Resolution --module AtlasSequence.Page \
-  --module AtlasSequence.Transport --module AtlasSequence.Action --module DatraOrdinal.Addition \
+  --module AtlasSequence.Transport --module AtlasSequence.Action --module DatraOrdinal.Addition --module DatraOrdinal.Interval \
   --module AtlasSequence.Inclusion --module AtlasSequence.Morphism \
   --module AtlasSequence.MemberAction --module AtlasSequence.Order \
   --module AtlasTransposal.Element.Order --module AtlasSequence --module PageElements.Ownership \
   --module AtlasTransposal.Element.Ownership > /tmp/DatraAuditNames.lean
+for name in interpret forgetIso pageCount tags selected lookup_selected binary; do
+  echo "#print axioms Datra.Executable.AtlasConfederation.Realization.$name" >> /tmp/DatraAuditNames.lean
+done
 for name in cellAt_normalize indexInFolio_cell; do
   echo "#print axioms Datra.Executable.FolioData.$name" >> /tmp/DatraAuditNames.lean
 done
 for name in indexed_raw indexed_present indexed_elementAt; do
   echo "#print axioms Datra.Executable.Atlas.OwnedTransposalElement.$name" >> /tmp/DatraAuditNames.lean
 done
-for name in leftOwnedPreimage_agrees rightOwnedPreimage_agrees leftElement_resolves rightElement_resolves; do
+for name in intervalPreimage_iff intervalPreimage_eq; do
+  echo "#print axioms Datra.Executable.Ordinal.$name" >> /tmp/DatraAuditNames.lean
+done
+for name in leftElement_resolves rightElement_resolves rawObject_valid rawObject_indexed \
+    leftMergeObject_valid rightMergeObject_valid leftMergeObject_indexed rightMergeObject_indexed; do
   echo "#print axioms Datra.Executable.AtlasMerge.$name" >> /tmp/DatraAuditNames.lean
 done
-for name in memberObjectInverse_valid memberImage_source ownedMemberForward_raw rawMemberOrder \
+for name in memberTrace_eq memberObjectInverse_valid memberImage_source ownedMemberForward_raw rawMemberOrder \
     memberObjectInverse_agrees nativeOrderedMember_preimage; do
   echo "#print axioms Datra.Executable.AtlasSequence.$name" >> /tmp/DatraAuditNames.lean
 done
@@ -3221,9 +3395,9 @@ GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^merge (stored |transitions |preimages |predecessors |page chains |component |cell disjointness |resolution )|^native merge resolution ' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-make -C datra-haskell verify-liquid-plan MODULES='AtlasMerge.Inclusion'
+make -C datra-haskell verify-liquid-plan MODULES='AtlasMerge.Component AtlasMerge.Order AtlasMerge.Preimage AtlasMerge.Naturality AtlasMerge.Morphism'
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
-  GUARD_FILTER='^merge inclusion ' GUARD_BATCH_SIZE=32 \
+  GUARD_FILTER='^merge (inclusion|owner|order|inverse|naturality|morphism) ' GUARD_BATCH_SIZE=32 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES='AtlasSequence'
 make verify-proof-guards GUARD_FILTER='^(owned page-element |same-page position )' GUARD_BATCH_SIZE=32 \
@@ -3355,6 +3529,14 @@ completed Haskell rows to the current audit.
    [dependent descent](../../datra-lean/DatraTopology/Dependent.lean) only for
    the rules and restrictions it implements. A chosen default supplies no
    uniqueness proof.
+   For homogeneous variadic inputs, [`Args.classify`](../../datra-lean/DatraTopology/Args.lean)
+   separates a length map from one value per position in its dependent
+   family of slots. `Args.baseChange` preserves that length under Atlas
+   restriction. Restriction to a subset of slots is a different operation
+   inside the fixed length. In the singleton-valued example, length zero
+   and length one remain distinguishable. Use this distinction when
+   testing the original matched slot identities before erasing them to
+   a list. [Arity and slot classification](../../datra-docs/paper/args.tex)
 4. **Argumentative maps.** Fix the chosen alternatives and record the matched
    slot identities before comparing [ordered presentations](../src/DatraTypes/Evaluation/Arguments.hs)
    with [forgetting order](../../datra-lean/DatraTopology/Argumentative.lean).
@@ -3378,7 +3560,7 @@ selection unchanged.
 P means proof or observation coverage. C means construction, contract or
 dependent interpretation work. R means an interface admits mathematically
 invalid data or representatives. The 13 entries with M are pending and require
-executable models. The other 47 entries are partial. Each row describes the
+executable models. The other 46 entries are partial. Each row describes the
 remaining work for that module.
 
 | Module | Work | Closure condition |
@@ -3399,8 +3581,7 @@ remaining work for that module.
 | [PageElements.Structure](../src/DatraCore/Atlases/Core/PageElements/Structure.hs) | P | Close their full scalar-operation coverage and payload-retention equations; this does not by itself solve the owning-payload gap in PageElements.Internal. |
 | [Pagination.Internal](../src/DatraCore/Atlases/Core/Pagination/Internal.hs) | C | Close the public map/coherence/identity/composition wrappers so their observable contracts retain the same owner and action. |
 | [Pagination.LiquidInternal](../src/DatraCore/Atlases/Core/Pagination/LiquidInternal.hs) | C | Finish exact map/normalization/identity/composition result contracts and full correspondence; lack of a local ALIGN marker is not itself a missing algorithm. |
-| [AtlasMerge.Inclusion](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Inclusion.hs) | P | Check both native lookups and their tagged component images, including the public rejection client. |
-| [AtlasMerge.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs) | C | Transfer the checked component images to the allocated Atlas and its normalized data, retain the raw and owning inverses, and certify page order and Atlas laws. |
+| [AtlasMerge.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs) | C | Check the allocated morphism and its normalized naturality square. Connect the actual hom images to their indexed owners, then certify both inverses and strict order on the assembled transposals. |
 | [AtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/AtlasTransposal/Internal.hs) | P | Close remaining pagination/arrow observations and complete representation coverage; caller assembly and the shared payload bridge remain separate dependencies. |
 | [OrderedAtlasTransposal.Internal](../src/DatraCore/Atlases/Derived/AtlasTransposals/OrderedAtlasTransposal/Internal.hs) | P | Close remaining order/pagination/inverse observations and full interpretation coverage. |
 | [AtlasMap.Internal](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs) | P | Close complete public observation/full-subcategory correspondence; derived Atlas-map factories are separate assembly obligations. |

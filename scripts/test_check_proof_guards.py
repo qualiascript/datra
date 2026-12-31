@@ -75,6 +75,83 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn("mergeOccurrenceTraceValid left right target", missing)
             self.assertIn(f"proofGuard = {side}MergeIncludedImage", missing)
 
+    def test_merge_owner_restricts_both_injections_without_changing_the_callbacks(self):
+        source = guards.MERGE_OWNER_PUBLIC_SOURCE
+        cases = guards.MERGE_OWNER_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertIn("normalizeAtlasElement merged value", baseline.source)
+        for side, position in (("left", "pageElementPosition source"), ("right", "rightMergePosition left source")):
+            self.assertIn(f"pageElementPosition value == {position}", baseline.source)
+            inverse = cases[f"merge owner {side} retains inverse"]
+            self.assertIn(f"preimage mapping /= preimage (mergeComponent AtlasMerge{side.title()} {side} source)", inverse)
+            actual = cases[f"merge owner {side} requires actual image"]
+            self.assertNotIn("image == applyInsertion", actual)
+            self.assertIn(f"proofGuard = {side}MergeAccepted", actual)
+            missing = cases[f"merge owner {side} requires inverse position"]
+            self.assertNotIn("pageElementPosition value", missing)
+            self.assertIn(f"proofGuard = {side}MergeAt", missing)
+            self.assertIn("not (atlasAcceptsDatum merged value",
+                          cases[f"merge owner {side} retains applied membership"])
+
+    def test_merge_comparison_uses_common_page_and_the_exact_four_occurrences(self):
+        source = guards.MERGE_ORDER_PUBLIC_SOURCE
+        cases = guards.MERGE_ORDER_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertIn("folioPageOrderType (atlasFolio left) page", baseline.source)
+        changed = cases["merge order right retains common width"]
+        self.assertIn("folioPageOrderType (atlasFolio left) (pageElementPage source)", changed)
+        for side in ("left", "right"):
+            for name, var in (("first source", "x"), ("second source", "y"),
+                              ("first target", "p"), ("second target", "q")):
+                missing = cases[f"merge order {side} requires {name}"]
+                self.assertNotIn(f"SomePageElement {var} == transposalElementSource", missing)
+                self.assertIn(f"proofGuard = {side}MergeOrder", missing)
+
+    def test_merge_inverse_observes_interval_owner_and_exact_image(self):
+        source = guards.MERGE_PREIMAGE_PUBLIC_SOURCE
+        cases = guards.MERGE_PREIMAGE_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertIn("observedInterval = intervalPreimage", baseline.source)
+        self.assertIn("proofGuard = intervalRoundtrip", cases["merge inverse interval requires source bound"])
+        for side in ("left", "right"):
+            self.assertIn(f"proofGuard = {side}MergeInverse", cases[f"merge inverse {side} requires owner"])
+            for coordinate in ("page", "position"):
+                missing = cases[f"merge inverse {side} requires image {coordinate}"]
+                self.assertNotIn(f"somePageElement{coordinate.title()} (transposalElementSource image)", missing)
+                self.assertIn(f"proofGuard = {side}MergeInverse", missing)
+            self.assertIn("result /= ownedTransposalPreimageRaw", cases[f"merge inverse {side} retains projection"])
+            for mode in ("owning", "raw"):
+                self.assertIn(">= 0 &&", cases[f"merge inverse {side} retains {mode} root"])
+
+    def test_merge_naturality_requires_the_actual_action_and_accepted_image(self):
+        source = guards.MERGE_NATURAL_PUBLIC_SOURCE
+        cases = guards.MERGE_NATURAL_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertIn("observedSquare = mergeComponentSquare", baseline.source)
+        for label, claim in (("action", "== mergeDataMap left right"),
+                             ("actual image", "image == applyInsertion"),
+                             ("accepted image", "atlasAcceptsDatum merged (arrowSource lifted) image")):
+            missing = cases[f"merge naturality square requires {label}"]
+            self.assertNotIn(claim, missing)
+            self.assertIn("proofGuard = mergeComponentSquare", missing)
+
+    def test_merge_raw_guards_keep_both_inputs_separate(self):
+        source = guards.MERGE_MORPHISM_PUBLIC_SOURCE
+        cases = guards.MERGE_MORPHISM_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual([name for name, _, _ in batch.spans], list(cases))
+        self.assertIn("observedSuffix = inclusionTraceSuffix", baseline.source)
+        for side in ("left", "right"):
+            missing = cases[f"merge morphism {side} requires transport"]
+            self.assertNotIn("somePageElementTransported first second", missing)
+            self.assertIn(f"proofGuard = {side}MergeArrow", missing)
+            self.assertIn("/= Just (SomePageElement result)", cases[f"merge morphism {side} retains indexed object"])
+            self.assertNotIn(f"Extent.cellTraceValid {side} source <=>", cases[f"merge morphism {side} retains invalidity"])
+
     def test_sequence_ordered_requires_each_retained_authority(self):
         source = guards.SEQUENCE_ORDERED_PUBLIC_SOURCE
         cases = guards.SEQUENCE_ORDERED_GUARDS

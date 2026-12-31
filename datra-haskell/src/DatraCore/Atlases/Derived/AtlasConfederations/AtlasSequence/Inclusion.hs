@@ -21,11 +21,10 @@ import AtlasSequence.Page (AtlasSequencePageCell (..), sequencePagePosition)
 import AtlasSequence.Resolution (SequenceSource (..), sequenceSourceCell)
 import AtlasSequence.Transport (sequenceFullCellLookup, sequenceOccurrenceResolvable)
 import Data.List.NonEmpty (NonEmpty)
-import DatraOrdinal (Ordinal, addOrdinals, finiteOrdinal, ordinalLT)
+import DatraOrdinal (Ordinal, addOrdinals, finiteOrdinal)
 import DatraOrdinal.Addition (ordinalAddAssociative, ordinalAddZeroLeft)
-import DatraOrdinal.Laws
-  ( ordinalAddRightBelow, ordinalAddRightComparison, ordinalAddRightInjective
-  , ordinalAddSeparatesLeft, ordinalSubtractBetween )
+import DatraOrdinal.Interval (intervalPreimage, intervalRoundtrip)
+import DatraOrdinal.Laws (ordinalAddRightComparison)
 import DomanialInsertion.Core (insertionLeftInverse)
 import Numeric.Natural (Natural)
 import PageElements (PageElementIndex, pageElementTraceValidShape, pageElementIndex, pageElement)
@@ -33,6 +32,7 @@ import PageElements.Structure (PageElement (..), SomePageElement (..), identityP
 import PageElements.TraceChain (traceHeadMatches)
 
 #ifdef DATRA_LIQUID
+import DatraOrdinal (ordinalLT)
 import Atlas (atlasAcceptsDatum, atlasFolio)
 import AtlasSequence.Assembly (atlasSequenceFolio, atlasSequenceLength, atlasSequencePrefix)
 import AtlasSequence.Member (memberPageContains)
@@ -91,12 +91,8 @@ sequenceMemberPositionOrder members i page = ordinalAddRightComparison (prefixPa
             (result /= Nothing <=> (not (ordinalLT position (prefixPageOrder members i page))
                && ordinalLT position (sequenceMemberPosition members i page width)))} @-}
 sequenceMemberPositionPreimage :: [AtlasSequenceMember] -> Natural -> Natural -> Ordinal -> Ordinal -> Maybe Ordinal
-sequenceMemberPositionPreimage members i page width position
-  | ordinalLT position prefix = Nothing
-  | ordinalLT position (addOrdinals prefix width) = Just (ordinalSubtractBetween prefix width position)
-  | otherwise = Nothing
-  where
-    prefix = prefixPageOrder members i page
+sequenceMemberPositionPreimage members i page width position =
+  intervalPreimage (prefixPageOrder members i page) width position
 
 -- ALIGN: SEQUENCE-INCLUSION-POSITION-ROUNDTRIP.
 {-@ ple sequenceMemberPositionRoundtrip @-}
@@ -104,15 +100,8 @@ sequenceMemberPositionPreimage members i page width position
       -> width:Ordinal -> x:{Ordinal | ordinalLT x width}
       -> {sequenceMemberPositionPreimage members i page width (sequenceMemberPosition members i page x) == Just x} @-}
 sequenceMemberPositionRoundtrip :: [AtlasSequenceMember] -> Natural -> Natural -> Ordinal -> Ordinal -> ()
-sequenceMemberPositionRoundtrip members i page width x
-  | ordinalLT position prefix = ordinalAddSeparatesLeft prefix position x
-  | otherwise = ordinalAddRightBelow prefix x width `seq`
-      case sequenceMemberPositionPreimage members i page width position of
-        Nothing -> ()
-        Just y -> ordinalAddRightInjective prefix x y
-  where
-    prefix = prefixPageOrder members i page
-    position = sequenceMemberPosition members i page x
+sequenceMemberPositionRoundtrip members i page width x =
+  intervalRoundtrip (prefixPageOrder members i page) width x
 
 {-@ ple prefixTrace @-}
 {-@ prefixTrace :: members:[AtlasSequenceMember] -> i:Natural -> page:Natural

@@ -135,6 +135,10 @@ testTree =
         , testCase "atlas cell membership" testAtlasMembership
         , testCase "atlas merge" testAtlasMerge
         , testCase "atlas merge origin ranks" testAtlasMergeOriginRanks
+        , testCase "atlas merge unequal depths" testAtlasMergeUnequalDepths
+        , testCase "atlas merge common-page order" testAtlasMergeCommonPage
+        , testCase "atlas merge normalized naturality" testAtlasMergeNaturality
+        , testCase "atlas merge raw arrows cannot cross member boundaries" testAtlasMergeRawArrows
         , testCase "atlas merge rejects off-image unranking" testAtlasMergeOffImageUnrank
         , testCase "atlas merge transfinite pages" testAtlasMergeTransfinitePages
         , testCase "atlas merge chosen preimages" testAtlasMergeChosenPreimages
@@ -146,6 +150,7 @@ testTree =
         , testCase "atlas sequence unequal member depths" testAtlasSequenceUnequalDepths
         , testCase "concatenation owning transposal" testConcatOwningTransposal
         , testCase "atlas confederation" testAtlasConfederation
+        , testCase "atlas confederation finite realization" testAtlasConfederationRealization
         , testCase "atlas federation" testAtlasFederation
         , testCase "atlas federation range tags and stored operand" testRangeAtlasOperand
         , testCase "atlas map" testAtlasMap
@@ -2213,6 +2218,55 @@ checkMergeOriginRanks sourceAtlas targetAtlas inclusion encodeRank =
                             == rank targetOriginDominion
                               (applyInsertion originComponent (applyInsertion sourceTransport sourceDatum)))
 
+-- A page can be padded on the left while the right member still has a
+-- genuine cell there. Its offset uses the repeated width of the left page.
+testAtlasMergeUnequalDepths :: IO ()
+testAtlasMergeUnequalDepths = withPartialCoverageAtlas $ \deep ->
+  withRankedDominionAtlas (dominion id Just (const ())) $ \ranked -> do
+    let shallow = rankedDominionAtlas ranked
+    atlasMerge deep shallow $ \merged ->
+      checkMergeOriginRanks deep merged (atlasMergeLeftOrderedTransposal deep shallow merged) (2 *)
+    atlasMerge shallow deep $ \merged -> do
+      let right = atlasMergeRightOrderedTransposal shallow deep merged
+      checkMergeOriginRanks deep merged right (\n -> 2 * n + 1)
+      forM_ [2, 5] $ \page -> do
+        target <- checkOwningInclusionAt deep right page (finiteOrdinal 1)
+        let expected = OwnedTransposal.indexedOwnedTransposal merged (page + 1)
+                         (addOrdinals omega (finiteOrdinal 1))
+        assert "right inclusion retains the selected cell after the repeated left page"
+          (maybe False (sameTransposalOccurrence (OwnedTransposal.ownedTransposalElementRaw target)
+            . OwnedTransposal.ownedTransposalElementRaw) expected)
+
+-- On the zero branch the final-to-middle map doubles the datum. On
+-- the other branch it preserves the datum and the origin rank is odd.
+testAtlasMergeNaturality :: IO ()
+testAtlasMergeNaturality = withPartialCoverageAtlas $ \input ->
+  atlasMerge input input $ \merged -> do
+    let at page pos = pageElement <$> pageElementIndex (atlasPageElements input) page (finiteOrdinal pos)
+        left = atlasMergeLeftOrderedTransposal input input merged
+        right = atlasMergeRightOrderedTransposal input input merged
+    forM_ [(0, 6, 12), (1, 3, 7)] $ \(pos, intermediate, originRank) ->
+      case (at 5 pos, at 1 pos) of
+        (Just padded, Just middle) ->
+          withPageElement padded $ \x -> withPageElement middle $ \y -> do
+            let original = TestCellData 3
+                mapped = applyInsertion (mapAtlasData input (pageElementArrow x y)) original
+            assert "the selected branch uses its own intermediate map" (mapped == TestCellData intermediate)
+            forM_ [(left, AtlasMergeLeft), (right, AtlasMergeRight)] $
+              \(inclusion, side) ->
+                withAtlasMorphismImage (mapOrderedAtlasTransposalData (atlasWitness input) inclusion x) $ \first ->
+                withAtlasMorphismImage (mapOrderedAtlasTransposalData (atlasWitness input) inclusion y) $ \second -> do
+                  let lifted = pageElementArrow (ownedInsertionTarget first) (ownedInsertionTarget second)
+                      firstImage = applyInsertion (ownedInsertionMapping first) original
+                      after = applyInsertion (ownedInsertionMapping second) mapped
+                      before = applyInsertion (mapAtlasData merged lifted) firstImage
+                      expected = case side of
+                        AtlasMergeLeft -> Merge.AtlasMergeLeftDatum originRank
+                        AtlasMergeRight -> Merge.AtlasMergeRightDatum originRank
+                  assert "both merge paths retain the original tag and rank"
+                    (before == after && after == expected)
+        _ -> fail "missing intermediate merge cells"
+
 testAtlasMergeOriginRanks :: IO ()
 testAtlasMergeOriginRanks = withPartialCoverageAtlas $ \input ->
   atlasMerge input input $ \merged -> do
@@ -2372,26 +2426,45 @@ testAtlasSequenceCommonPage =
       assert "the second member reflects ties and strict comparisons"
         (atlasTransposalElementLT (image x) (image y) == expected)
 
--- At the origin each member has width one. A raw position of one in
--- member zero would land on member one's origin if shifted unchecked.
 testAtlasSequenceRawArrows :: IO ()
 testAtlasSequenceRawArrows =
   withRankedDominionAtlas (dominion id Just (const ())) $ \ranked ->
   let input = rankedDominionAtlas ranked
       member = atlasSequenceMember input
       members = member :| [member]
-      pages = atlasPageElements input
+  in atlasSequence members $ \target ->
+    checkRawInclusion input target (atlasSequenceMemberOrderedTransposal members 0 input target)
+      (finiteOrdinal 7) (finiteOrdinal 0)
+
+testAtlasMergeRawArrows :: IO ()
+testAtlasMergeRawArrows =
+  withRankedDominionAtlas (dominion id Just (const ())) $ \ranked ->
+  let input = rankedDominionAtlas ranked
+  in atlasMerge input input $ \target -> do
+    checkRawInclusion input target (atlasMergeLeftOrderedTransposal input input target)
+      (finiteOrdinal 7) (finiteOrdinal 0)
+    checkRawInclusion input target (atlasMergeRightOrderedTransposal input input target)
+      (addOrdinals omega (finiteOrdinal 7)) (finiteOrdinal 1)
+
+-- A raw position of one in the left member's singleton origin would
+-- select the right origin if shifted unchecked. The trace is still a
+-- suffix of the genuine source, so the mapped endpoints must form an arrow.
+checkRawInclusion
+  :: Atlas a s d o f -> Atlas b t e r g
+  -> OrderedAtlasTransposal (AtlasObject a s d) (AtlasObject b t e)
+  -> Ordinal -> Ordinal -> IO ()
+checkRawInclusion input target inclusion expectedPosition expectedOrigin =
+  let pages = atlasPageElements input
       zero = finiteOrdinal 0
       seven = finiteOrdinal 7
-  in atlasSequence members $ \target ->
+  in
     case (pageElementIndex pages 1 seven, pageElementIndex pages 0 zero,
-          pageElementIndex (atlasPageElements target) 2 seven) of
+          pageElementIndex (atlasPageElements target) 2 expectedPosition) of
       (Just high, Just low, Just expected) ->
         withPageElement (pageElement high) $ \source ->
         withPageElement (pageElement low) $ \origin ->
         withPageElement (pageElement expected) $ \indexed -> do
-          let inclusion = atlasSequenceMemberOrderedTransposal members 0 input target
-              malformed = RawPageElement.PageElement 0 (finiteOrdinal 1) [zero]
+          let malformed = RawPageElement.PageElement 0 (finiteOrdinal 1) [zero]
                 (RawPageElement.pageElementCell origin)
               raw = atlasTransposalElement (atlasWitness input) malformed
               lifted = mapOrderedAtlasTransposalObject inclusion raw
@@ -2404,14 +2477,16 @@ testAtlasSequenceRawArrows =
             (not (atlasTransposalElementValid (atlasWitness target) lifted))
           withAtlasTransposalElement genuine $ \first ->
             withAtlasTransposalElement lifted $ \second -> do
+              assert "neither inclusion can unmap an invalid endpoint"
+                (isNothing (orderedAtlasTransposalPreimage inclusion lifted))
               assert "the valid endpoint keeps its native trace and dependent payload"
                 (sameOccurrenceObservations first indexed)
               assert "the raw arrow retains page order and trace transport"
                 (RawPageElement.pageElementPrecedes first second
                   && RawPageElement.pageElementTransported first second
-                  && RawPageElement.pageElementTrace second == [zero, zero]
+                  && RawPageElement.pageElementTrace second == [expectedOrigin, zero]
                   && pageElementPosition second == finiteOrdinal 2)
-      _ -> fail "missing raw sequence arrow fixture"
+      _ -> fail "missing raw inclusion arrow fixture"
 
 -- A shallow member is already padded on a genuine page of the deeper sequence.
 -- Its data insertion must retain membership there, not confuse that page with
@@ -2669,6 +2744,12 @@ testAtlasMergeTransfinitePages =
   in atlasMerge input input $ \merged -> do
     let left = atlasMergeLeftOrderedTransposal input input merged
         right = atlasMergeRightOrderedTransposal input input merged
+    case OwnedTransposal.indexedOwnedTransposal merged 0 (finiteOrdinal 0) of
+      Nothing -> fail "missing common merge root"
+      Just root -> forM_ [left, right] $ \inclusion ->
+        assert "the common root belongs to neither source"
+          (isNothing (ownedAtlasTransposalPreimage (orderedAtlasTransposalTransposal inclusion) root)
+            && isNothing (orderedAtlasTransposalPreimage inclusion (OwnedTransposal.ownedTransposalElementRaw root)))
     mapM_ (\page -> do
       forM_ [0, 7] $ \n ->
         forM_ [(left, right, finiteOrdinal n), (right, left, addOrdinals omega (finiteOrdinal n))] $
@@ -2853,16 +2934,38 @@ testSingletonAtlasMerge =
                               )
                   _ -> fail "test setup failed: expected Atlas merge cells"
 
+withThreePageAtlas
+  :: (forall a s. Atlas a s TestCellData () Natural -> result) -> result
+withThreePageAtlas useAtlas =
+  pagination threePageFolio $ \pages ->
+    atlas pages (atlasDataAction (paginationPageElements pages) testAtlasDataAt testAtlasMapData)
+      testAtlasIdentityLaw testAtlasCompositionLaw testAtlasCoherenceLaw testAtlasDisjointLaw useAtlas
+
+-- The left width is two at page 1 and omega at page 2. Comparing raw
+-- positions at those different widths would turn the tie into a strict pair.
+testAtlasMergeCommonPage :: IO ()
+testAtlasMergeCommonPage = withThreePageAtlas $ \input ->
+  atlasMerge input input $ \merged -> do
+    let at page position = case pageElementIndex (atlasPageElements input) page (finiteOrdinal position) of
+          Nothing -> fail "missing common-page comparison fixture"
+          Just index -> withPageElement (pageElement index) (pure . atlasTransposalElement (atlasWitness input))
+    lower <- at 1 0
+    upper <- at 1 1
+    later <- at 2 7
+    padded <- at 5 7
+    forM_ [atlasMergeLeftOrderedTransposal input input merged,
+           atlasMergeRightOrderedTransposal input input merged] $ \inclusion -> do
+      let image = mapOrderedAtlasTransposalObject inclusion
+      forM_ [(lower, later, True), (later, lower, False), (upper, later, False),
+             (later, upper, False), (later, later, False), (lower, padded, True)] $ \(x, y, expected) -> do
+        assert "merge input order uses the earlier page" (atlasTransposalElementLT x y == expected)
+        orderedAtlasTransposalPreservesOrder inclusion x y `seq` pure ()
+        assert "merge inclusion reflects the common-page comparison"
+          (atlasTransposalElementLT (image x) (image y) == expected)
+
 testDeepAtlasMerge :: IO ()
 testDeepAtlasMerge =
-  pagination threePageFolio $ \leftPagination ->
-    atlas
-      leftPagination
-      (atlasDataAction (paginationPageElements leftPagination) testAtlasDataAt testAtlasMapData)
-      testAtlasIdentityLaw
-      testAtlasCompositionLaw
-      testAtlasCoherenceLaw
-      testAtlasDisjointLaw $ \leftAtlas ->
+  withThreePageAtlas $ \leftAtlas ->
         pagination (singletonFolio unitChain) $ \rightPagination ->
           atlas
             rightPagination
@@ -3081,6 +3184,38 @@ testAtlasConfederation =
                     assert "merging two empty families retains a second page despite having no tags"
                       (atlasMergePresentationSize (atlasConfederationPresentation doubled) == 0
                         && forgetAtlasConfederationTags doubled atlasCardinality == 2)
+
+-- Realize the paper's occupied blocks A / BD / CEF / G. Reusing the same
+-- atom at every occurrence makes a lost or exchanged tag observable by rank.
+testAtlasConfederationRealization :: IO ()
+testAtlasConfederationRealization =
+  emptyAtlas $ \owner -> do
+    let atom = singletonAtlasConfederation owner
+        pair = atlasHorizontalSum atom atom
+        triple = atlasHorizontalSum atom pair
+        family = atlasHorizontalSum atom
+                   (atlasHorizontalSum pair (atlasHorizontalSum triple atom))
+        indices = atlasConfederationIndexDominion family
+        tags = [ Left ()
+               , Right (Left (Left ())), Right (Left (Right ()))
+               , Right (Right (Left (Left ())))
+               , Right (Right (Left (Right (Left ()))))
+               , Right (Right (Left (Right (Right ()))))
+               , Right (Right (Right ()))
+               ]
+        codes = [0, 1, 5, 3, 11, 27, 7]
+    assert "an atom carrying the empty Atlas still contributes one tag"
+      (lookupRank (atlasConfederationIndexDominion atom) 0 == Just ()
+        && forgetAtlasConfederationTags atom atlasCardinality == 1)
+    assert "the seven leaf occurrences survive both levels of grouping"
+      (atlasMergePresentationSize (atlasConfederationPresentation family) == 7
+        && map (rank indices) tags == codes
+        && map (lookupRank indices) codes == map Just tags)
+    withAtlasConfederationResultingAtlas family $ \result ->
+      assert "right association preserves singleton blocks and pads the shorter side"
+        (atlasCardinality result == 6
+          && map (folioPageOrderType (atlasFolio result)) [0, 1, 2, 3, 4, 5, 8]
+             == map finiteOrdinal [1, 2, 3, 5, 6, 7, 7])
 
 testAtlasFederation :: IO ()
 testAtlasFederation = do

@@ -1,3 +1,4 @@
+import Executable.Ordinal.Interval
 import Executable.Atlas.Sequence.Transport
 
 namespace Datra.Executable.AtlasSequence
@@ -17,30 +18,12 @@ theorem memberPosition_order (orders : List Ordinal) (i : Nat) (x y : Ordinal) :
 -- ALIGN: SEQUENCE-MEMBER-POSITION-PREIMAGE.
 /-- The runtime inverse subtracts only inside the selected interval. -/
 def memberPositionPreimage (orders : List Ordinal) (i : Nat) (width x : Ordinal) : Option Ordinal :=
-  let start := ChainSequence.prefixOrder orders i
-  if ordinalLT x start then none
-  else if ordinalLT x (addOrdinals start width) then some (ordinalSubtractBetween start width x)
-  else none
+  intervalPreimage (ChainSequence.prefixOrder orders i) width x
 
 theorem memberPositionPreimage_iff (orders : List Ordinal) (i : Nat) (width x y : Ordinal) :
     memberPositionPreimage orders i width x = some y ↔
-      ordinalLT y width = true ∧ memberPosition orders i y = x := by
-  unfold memberPositionPreimage memberPosition
-  dsimp only
-  constructor
-  · intro h
-    split at h
-    · contradiction
-    · rename_i lower
-      split at h
-      · rename_i upper
-        cases Option.some.inj h
-        exact ordinalSubtractBetween_correct _ _ _ (Bool.eq_false_iff.mpr lower) upper
-      · contradiction
-  · rintro ⟨bounded, rfl⟩
-    rw [ChainSequence.not_below_add, ordinalAddRightComparison, bounded]
-    simp only [Bool.false_eq_true, if_false, if_true, Option.some.injEq]
-    exact ordinalAddRightInjective _ _ _ (ordinalSubtractBetween_add _ _ _ (ChainSequence.not_below_add _ _))
+      ordinalLT y width = true ∧ memberPosition orders i y = x :=
+  intervalPreimage_iff _ _ _ _
 
 -- ALIGN: SEQUENCE-INCLUSION-POSITION-ROUNDTRIP.
 theorem memberPositionPreimage_roundtrip (orders : List Ordinal) (i : Nat) (width x : Ordinal)
@@ -53,19 +36,8 @@ model, before the dependent lookup of the source occurrence. -/
 theorem memberPositionPreimage_eq (orders : List Ordinal) (i : Nat) (width x : Ordinal) :
     memberPositionPreimage orders i width x =
       (subtractOrdinal (ChainSequence.prefixOrder orders i) x).bind
-        (fun y => if ordinalLT y width then some y else none) := by
-  apply Option.ext
-  intro y
-  rw [memberPositionPreimage_iff]
-  constructor
-  · rintro ⟨bounded, rfl⟩
-    rw [memberPosition, subtractOrdinal_add, Option.bind_some, bounded, if_pos rfl]
-  · intro found
-    obtain ⟨z, sub, h⟩ := Option.bind_eq_some_iff.mp found
-    split at h
-    · cases Option.some.inj h
-      exact ⟨by assumption, subtractOrdinal_sound _ _ _ sub⟩
-    · contradiction
+        (fun y => if ordinalLT y width then some y else none) :=
+  intervalPreimage_eq _ _ _
 
 theorem memberObjectPreimage_interval (positive : 0 < count) (members : Fin count → Atlas)
     (i : Fin count) (target : (atlasSequence positive members).Element) :
