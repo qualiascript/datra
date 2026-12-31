@@ -299,7 +299,7 @@ applyBinaryExpressionOperator operator left right = case operator of
   DeclarationProviderOperator -> Just $
     case qualifyDeclarationBranch (CallerProvider left) right of
       Just selected -> selected
-      Nothing -> SurfaceExpression (ProviderQualifiedExpression left right)
+      Nothing -> SurfaceExpression (AccessExpression left right)
   AccessOperator -> Just (MapAccess left right)
   SpecificationOperator -> Just (MapSpecification left right)
   SafeOverloadOperator -> Just (SafeOverload left right)
@@ -439,8 +439,8 @@ lowerExpression expression = case expression of
     UnresolvedApplication expressions ->
       lowerExpression (applicationFrom expressions)
     UnresolvedSyntaxLiteral {} -> expression
-    ProviderQualifiedExpression src body ->
-      SurfaceExpression (ProviderQualifiedExpression (lowerExpression src) (lowerExpression body))
+    AccessExpression receiver selector ->
+      SurfaceExpression (AccessExpression (lowerExpression receiver) (lowerExpression selector))
     SurfaceReverseInfix op left right ->
       lowerReverseOperator op (lowerExpression left) (lowerExpression right)
   _ -> runIdentity (traverseExpressionWith AllSyntaxChildren (Identity . lowerExpression) expression)
@@ -573,8 +573,8 @@ traverseExpressionWith selection visit expression = case expression of
         TerminatedSequence <$> traverse visit items
       UnresolvedApplication xs -> UnresolvedApplication <$> traverse visit xs
       UnresolvedSyntaxLiteral literal -> pure (UnresolvedSyntaxLiteral literal)
-      ProviderQualifiedExpression source body ->
-        ProviderQualifiedExpression <$> visit source <*> visit body
+      AccessExpression receiver selector ->
+        AccessExpression <$> visit receiver <*> visit selector
       SurfaceReverseInfix op left right ->
         SurfaceReverseInfix op <$> visit left <*> visit right
 

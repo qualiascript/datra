@@ -62,7 +62,7 @@ Datra@(
 
             Args := (&T? -> Any) (do
                 slots := ((^_i :: Nat) -> Any) (do yield $"arg%(_i)"? : T)
-            yield (((^n? :: Nat) -> Any) (do yield slots[0..n])))
+            yield (((^n? :: Nat) -> Any) (do yield slots@(0..n))))
 
         yield this)
     yield this

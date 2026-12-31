@@ -130,7 +130,7 @@ prettyExpression (SurfaceExpression surface) = foldSurfaceSyntax SurfaceSyntaxHa
       prettyExpression (lowerExpression (unresolvedApplicationFrom expressions))
   , onUnresolvedSyntaxLiteral = \literal ->
       prettyCanonicalForm UnresolvedSyntaxForm [pretty (renderAsciiStringLiteral literal)]
-  , onProviderQualified = prettyBinary DeclarationProviderOperator
+  , onAccess = prettyBinary DeclarationProviderOperator
   , onSurfaceReverseInfix = \revOp left right ->
       prettyExpression (lowerReverseOperator revOp left right)
   } surface

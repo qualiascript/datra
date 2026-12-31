@@ -75,7 +75,7 @@ import DatraLanguage.AST.Surface
   , openUnresolvedSequence
   , unresolvedApplicationFrom
   , unresolvedSequence
-  , pattern ProviderQualifiedExpression
+  , pattern AccessExpression
   , pattern ReverseMapSpecification
   , pattern ReverseOverload
   , pattern ReverseSafeOverload
@@ -622,9 +622,9 @@ rangeEndpointAtom =
     , identifierReference
     ]
 
--- Bracket access is a postfix part of the primary expression, so it binds
--- before arithmetic and every map-level operator. Repetition associates left:
--- @source[first][second]@ accesses the first result at @second@.
+-- Postfix access, scope projection, and optional suffixes bind before
+-- arithmetic and every map-level operator. Repetition associates left:
+-- @source@first@second@ selects from @source@first@ using @second@.
 accessedTerm :: Parser Expression -> Parser Expression
 accessedTerm atom = do
   source <- atom
@@ -633,13 +633,24 @@ accessedTerm atom = do
     , do
         _ <- operatorToken AST.ScopeAccessOperator
         scopeAccessSuffix
-    , do
-        _ <- operatorToken AST.DeclarationProviderOperator
-        body <- parenthesizedContent
-        pure (\provider -> ProviderQualifiedExpression provider body)
+    , accessSuffix
     , OptionalType <$ optionalTypeSuffix
     ])
   pure (foldl (\value select -> select value) source selections)
+
+accessSuffix :: Parser (Expression -> Expression)
+accessSuffix = do
+  _ <- try (sourceOperatorToken AST.DeclarationProviderOperator <* notFollowedBy space1)
+  selector <- accessOperand
+  pure (\receiver -> AccessExpression receiver selector)
+
+accessOperand :: Parser Expression
+accessOperand = choice
+  [ parenthesizedContent
+  , argumentativeMap
+  , sourceStringTemplateToken
+  , identifierReference
+  ]
 
 scopeAccessSuffix :: Parser (Expression -> Expression)
 scopeAccessSuffix = choice

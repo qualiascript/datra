@@ -17,6 +17,7 @@ module Evaluation.Presentation
   ) where
 
 import Control.Applicative ((<|>))
+import Data.Maybe (isNothing)
 import DatraLanguage.AST
   ( Expression (AtlasMap, DeclarationExpression, IdentifierExpression, IdentifierReference, Minus, Skip)
   , SimpleIdentifierString (..)
@@ -91,6 +92,7 @@ presentValueWith resolveInScope tryPositiveOperand value =
       Just (SequentialMapForm [])
         | MapSemantics pages [] <- interpretedSemantics target
         , isEmptyPages pages
+        , isNothing (interpretedDeclarationGroup target)
         , isEmptyDependentDeclarationFamily (interpretedDependentDeclarationFamily target) ->
             Just (ASTPresentation (AtlasMap []))
       _ -> Nothing

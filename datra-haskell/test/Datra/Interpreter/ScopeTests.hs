@@ -37,7 +37,7 @@ import DatraTypes
   , contextuallySpecify
   , decideClosedPublicResultContract
   , decideValueSubfederation
-  , declarationGroupFamily
+  , enumeratedDeclarationFamily
   , eitherValue
   , emptyNamedNamespace
   , identifierUnderlyingValue
@@ -875,8 +875,8 @@ declarationAdmissionTests = testGroup "block name admission"
         (scopedDeclarationGroupForValue thisVal)
       case declarationGroupEntries group of
         [(owner, Just evidence), _] -> do
-          let admittedFamily = declarationGroupFamily group emptyNamedNamespace (Just (project owner (Just evidence)))
-              uncheckedFamily = declarationGroupFamily group emptyNamedNamespace (Just (project owner Nothing))
+          let admittedFamily = enumeratedDeclarationFamily emptyNamedNamespace (Just (project owner (Just evidence)))
+              uncheckedFamily = enumeratedDeclarationFamily emptyNamedNamespace (Just (project owner Nothing))
           coalized <- either (fail . show) pure (coalizeDependentDeclarationFamily admittedFamily)
           rowsVal <- maybe (assertFailure "the ordinal path discarded the admitted branch" >> fail "unreachable") pure coalized
           assertEqual "the ordinal path has the original capture family" (finiteOrdinal 5)

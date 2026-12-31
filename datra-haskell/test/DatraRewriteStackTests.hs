@@ -9,6 +9,7 @@ import Data.Maybe (isJust)
 import Datra.TestSupport
   ( assertAstRoundTripWithSourceName
   , evaluatedDependentDeclaration
+  , hostDoExpression
   , hostScope
   , parseDatraWithSourceName
   , ref
@@ -46,7 +47,7 @@ import DatraLanguage.AST.Surface
   , groupSyntax
   , openSyntaxGroup
   , unresolvedSequence
-  , pattern ProviderQualifiedExpression
+  , pattern AccessExpression
   , pattern ReverseMapSpecification
   , pattern UnresolvedApplication
   )
@@ -111,6 +112,8 @@ import DatraTypes
   , booleanValue
   , canonicalValueText
   , classifyBooleanValue
+  , coalizeDependentDeclarationFamily
+  , coalizeValue
   , decideValueSubfederation
   , declarationExpressionTypeValue
   , eitherValue
@@ -121,6 +124,7 @@ import DatraTypes
   , greaterThanValues
   , identifierTypeValue
   , integerTypeValue
+  , interpretedDependentDeclarationFamily
   , interpretedExpressionBlock
   , interpretedInhabitant
   , interpretedInteger
@@ -172,7 +176,9 @@ import Evaluation.Expression
 import Evaluation.Syntax (syntaxEvaluator)
 import Evaluation.Module (installPreparedModules, prepareModule)
 import Evaluation.Scope
-  ( bindOpenInhabitant
+  ( AccessReceiverView (..)
+  , accessReceiverView
+  , bindOpenInhabitant
   , bindSyntaxSlot
   , evaluatedDeclarationBinding
   , evaluatedRuleHookBinding
@@ -416,6 +422,8 @@ testTree =
             testPr2bDeclarationWakingAndOptionalValues
         , testCase "PR 3D open inhabitants, sparse OrderGraph/ImplicationStore constraints, and short-circuit refinement"
             testPr3dOpenInhabitantsAndConstraints
+        , testCase "PR 3A unified @ access across provider and map receiver views"
+            testPr3aUnifiedAccessTwoViews
         ]
     ]
 
@@ -798,7 +806,7 @@ testHeldQualifiedProvider = do
         | expressionValue == unlocked = evaluateExpressionInScope selected unlocked
         | otherwise = stackTestType selected expressionValue
       source = AtlasMap
-        [ ProviderQualifiedExpression rawSource (rawSyntaxCall "inside" unlocked)
+        [ AccessExpression rawSource (rawSyntaxCall "inside" unlocked)
         , DeclarationExpression sourceRule
         , DeclarationExpression unlockRule
         ]
@@ -1249,7 +1257,7 @@ testTerminalRewriteRejectionEvidence = do
     (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity providerName) [binding])
   let environment = extendDependentDeclarations
         [binding, evaluatedDependentDeclaration providerName provider] hostScope
-      qualified = ProviderQualifiedExpression (ref providerName) phrase
+      qualified = AccessExpression (ref providerName) phrase
   case rewriteStandaloneSyntax evaluator environment qualified of
     Left failure@(RejectedSyntaxCandidates attempts) -> do
       let reports = map datraErrorReason attempts
@@ -1720,7 +1728,7 @@ testProviderQualifiedContextualDepth = do
           (extendConstantContextualScope ContextualThis (naturalValue 11) hostScope))
       scope = extendDependentDeclarations [host] contextual
       testDepth role expected = do
-        let source = ProviderQualifiedExpression (ref "Datra")
+        let source = AccessExpression (ref "Datra")
               (UnresolvedApplication [ref "do", ref "yield", contextualAccessAt role 1])
         rewritten <- expectRight (rewriteStandaloneSyntax syntaxEvaluator scope source)
         decoded <- expectRight (parseDatraAstLocatedWithSourceName "provider-depth.ast"
@@ -3453,7 +3461,7 @@ testDemandPhraseSyntaxGatedByPurpose = do
   let qualScope = extendDependentDeclarations
         [evaluatedDependentDeclaration "Prov" provVal] hostScope
       sourceQual = AtlasMap
-        [ ProviderQualifiedExpression (ref "Prov") (UnresolvedApplication [ref "qcall", ref "Later"])
+        [ AccessExpression (ref "Prov") (UnresolvedApplication [ref "qcall", ref "Later"])
         , DeclarationExpression localQcallLet
         , DeclarationExpression laterLet
         ]
@@ -4238,3 +4246,210 @@ testPr3dOpenInhabitantsAndConstraints = do
   assertEqual "open if reduces to concrete 0 under x <= 10" (Just 0) (interpretedInteger refinedIfFalse)
   assertEqual "open if satisfies from 11 up under x > 10" (Right (DecisionProved ()))
     (decideSubfederationInScope scopeXGt10 openIf from11Up)
+
+testPr3aUnifiedAccessTwoViews :: IO ()
+testPr3aUnifiedAccessTwoViews = do
+  let req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
+      rewriteSrc scope src = do
+        raw <- req ("parse " <> src) (parseDatraRawLocatedWithSourceName "pr3a" src)
+        req ("rewrite " <> src) (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+      evalSrc scope src = do
+        rewritten <- rewriteSrc scope src
+        req ("eval " <> src) (evaluateExpressionInScope scope rewritten)
+
+  -- 1. Receiver-view boundary: provider vs coalized provider vs coalized row map.
+  host <- req "datraDeclaration" datraDeclaration
+  let entryRule = declareValue
+        (LiteralTemplate (LiteralTemplateSequence
+          (LiteralTemplateLiteral "pcall" :| [LiteralTemplateCapture (ref "one")])))
+        (FunctionApplication
+          (FunctionTypeExpression (ref "one") (ScopedExpression (ref "Datra") (ref "Any")))
+          (hostDoExpression [] (ref "it")))
+      entryVal = evaluatedDependentDeclaration "k" (naturalValue 42)
+  provider <- req "build provider"
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "pr3a-prov")
+      [host, evaluatedDependentDeclaration "one" (naturalValue 1), sourceDeclarationBinding entryRule, entryVal])
+  case accessReceiverView provider of
+    ProviderReceiverView _ -> pure ()
+    MapReceiverView -> assertFailure "provider family value must classify as ProviderReceiverView"
+  case accessReceiverView (coalizeValue provider) of
+    MapReceiverView -> pure ()
+    ProviderReceiverView _ -> assertFailure "coalizeValue on a provider must classify as MapReceiverView"
+  case interpretedDependentDeclarationFamily provider of
+    Nothing -> assertFailure "expected provider to carry DependentDeclarationFamily"
+    Just family -> do
+      coalizedRows <- req "coalizeDependentDeclarationFamily" (coalizeDependentDeclarationFamily family)
+      case coalizedRows of
+        Nothing -> assertFailure "expected coalized row map"
+        Just rowsVal -> case accessReceiverView rowsVal of
+          MapReceiverView -> pure ()
+          ProviderReceiverView _ ->
+            assertFailure "coalizeDependentDeclarationFamily must classify as MapReceiverView"
+
+  -- 2. Provider view vs Map view without stdlib.
+  emptyProv <- req "empty provider"
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "pr3a-empty") [])
+  let ambientRule = syntaxRule [] "ambient_call"
+      baseScope = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "Prov" provider
+        , evaluatedDependentDeclaration "EmptyProv" emptyProv
+        , evaluatedDependentDeclaration "CoalizedProv" (coalizeValue provider)
+        , evaluatedSyntaxRule ambientRule
+        , evaluatedDependentDeclaration "zero" (naturalValue 0)
+        , evaluatedDependentDeclaration "one" (naturalValue 1)
+        , evaluatedDependentDeclaration "two" (naturalValue 2)
+        , evaluatedDependentDeclaration "three" (naturalValue 3)
+        , evaluatedDependentDeclaration "nine" (naturalValue 9)
+        , evaluatedDependentDeclaration "ten" (naturalValue 10)
+        , evaluatedDependentDeclaration "twenty" (naturalValue 20)
+        , evaluatedDependentDeclaration "thirty" (naturalValue 30)
+        ]
+        hostScope
+
+  -- Positive control: Prov@(pcall one) selects Prov's rule with CallerProvider.
+  provRewritten <- rewriteSrc baseScope "Prov@(pcall one)"
+  assertEqual "Provider view selects Prov's qualified branch"
+    (openedSyntaxCall (CallerProvider (ref "Prov")) entryRule (ref "one"))
+    provRewritten
+  -- Negative control: type-rejected provider phrase stays RejectedSyntaxCandidates,
+  -- never falling back to MapAccess.
+  rawRejectedProv <- req "parse Prov@(pcall zero)"
+    (parseDatraRawLocatedWithSourceName "pr3a-rej" "Prov@(pcall zero)")
+  case rewriteStandaloneSyntax syntaxEvaluator baseScope (locatedValue rawRejectedProv) of
+    Left (RejectedSyntaxCandidates _) -> pure ()
+    other -> assertFailure
+      ("rejected provider phrase must stay RejectedSyntaxCandidates, got: " <> show other)
+  -- Canonical Pretty/CanonicalParsing round trip for provider-qualified call.
+  decodedProv <- req "decode provider canonical"
+    (parseDatraAstLocatedWithSourceName "pr3a-prov.ast" (renderExpression provRewritten))
+  assertEqual "provider canonical round trip" (renderExpression provRewritten) (renderExpression (locatedValue decodedProv))
+
+  -- Rejected provider phrase NEVER falls back to MapAccess or ambient rules.
+  rawEmptyCall <- req "parse EmptyProv@(ambient_call zero)"
+    (parseDatraRawLocatedWithSourceName "pr3a-empty" "EmptyProv@(ambient_call zero)")
+  case rewriteStandaloneSyntax syntaxEvaluator baseScope (locatedValue rawEmptyCall) of
+    Left (ScopedSourceOpenFailed (IdentifierReference name)
+        (FunctionEvaluationFailed NoApplicableFunctionAlternative))
+      | name == ident "EmptyProv" -> pure ()
+    other -> assertFailure
+      ("empty provider must reject without falling back to MapAccess or ambient rules, got: " <> show other)
+
+  -- Coalized provider takes Map view (never opens Prov's lexical syntax rules).
+  coalizedRewritten <- rewriteSrc baseScope "CoalizedProv@(pcall zero)"
+  assertEqual "coalized provider routes to MapAccess instead of Provider view"
+    (MapAccess (ref "CoalizedProv") (FunctionApplication (ref "pcall") (ref "zero")))
+    coalizedRewritten
+
+  -- 3. Map view parity with bracket controls, chaining, projection, ranges,
+  --    grouped nested selectors, and invalid insertion.
+  let nestedMap = makeFlatAtlasMap
+        [ coalizeValue (makeFlatAtlasMap [naturalValue 10, naturalValue 20])
+        , naturalValue 30
+        ]
+  recItem <- req "record item"
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "pr3a-rec")
+      [evaluatedDependentDeclaration "c" (naturalValue 77)])
+  idxHolder <- req "index holder"
+    (dependentDeclarationFamilyValueForBindings (moduleEvaluationIdentity "pr3a-idx")
+      [evaluatedDependentDeclaration "c" (naturalValue 1)])
+  let mapScope = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "m" nestedMap
+        , evaluatedDependentDeclaration "arr" (makeFlatAtlasMap [naturalValue 10, naturalValue 20, naturalValue 30, naturalValue 40])
+        , evaluatedDependentDeclaration "idxs" (makeFlatAtlasMap [naturalValue 1, naturalValue 0])
+        , evaluatedDependentDeclaration "recs" (makeFlatAtlasMap [recItem, naturalValue 99])
+        , evaluatedDependentDeclaration "b" idxHolder
+        ]
+        baseScope
+
+  -- Parity between @ and bracket control [...]
+  atRewritten <- rewriteSrc mapScope "arr@one"
+  brRewritten <- rewriteSrc mapScope "arr[one]"
+  assertEqual "@ and bracket control lower to the identical MapAccess" brRewritten atRewritten
+  decodedMap <- req "decode MapAccess canonical"
+    (parseDatraAstLocatedWithSourceName "pr3a-map.ast" (renderExpression atRewritten))
+  assertEqual "MapAccess canonical round trip uses <@>"
+    "(<@> (ref $arr) (ref $one))"
+    (renderExpression (locatedValue decodedMap))
+
+  -- a@b@c vs a@(b@c)
+  vChain <- evalSrc mapScope "m@zero@one"
+  assertEqual "m@zero@one selects from the first result" (Just 20) (interpretedInteger vChain)
+  vNestedSel <- evalSrc mapScope "arr@(idxs@zero)"
+  assertEqual "arr@(idxs@zero) computes selector first" (Just 20) (interpretedInteger vNestedSel)
+
+  -- a@b.c vs a@(b.c)
+  vProjAfter <- evalSrc mapScope "recs@zero.c"
+  assertEqual "recs@zero.c projects from the selection" (Just 77) (interpretedInteger vProjAfter)
+  vProjInside <- evalSrc mapScope "arr@(b.c)"
+  assertEqual "arr@(b.c) projects inside the selector" (Just 20) (interpretedInteger vProjInside)
+
+  -- a@(0; 1..) vs a@(0, 1..) vs grouped nested selector a@((0; 1); 2)
+  vSeqSel <- evalSrc mapScope "arr@(zero; one..)"
+  vSeqHead <- req "seq@0" (accessValues vSeqSel (naturalValue 0))
+  vSeqTail <- req "seq@1" (accessValues vSeqSel (naturalValue 1))
+  vSeqTail0 <- req "seq@1@0" (accessValues vSeqTail (naturalValue 0))
+  assertEqual "arr@(zero; one..)@0" (Just 10) (interpretedInteger vSeqHead)
+  assertEqual "arr@(zero; one..)@1@0 retains tail as one member" (Just 20) (interpretedInteger vSeqTail0)
+
+  vCatSel <- evalSrc mapScope "arr@(zero..one, two..)"
+  vCat0 <- req "cat@0" (accessValues vCatSel (naturalValue 0))
+  vCat1 <- req "cat@1" (accessValues vCatSel (naturalValue 1))
+  vCat2 <- req "cat@2" (accessValues vCatSel (naturalValue 2))
+  assertEqual "arr@(zero..one, two..)@0 concatenates selections" (Just 10) (interpretedInteger vCat0)
+  assertEqual "arr@(zero..one, two..)@1 concatenates selections" (Just 30) (interpretedInteger vCat1)
+  assertEqual "arr@(zero..one, two..)@2 concatenates selections" (Just 40) (interpretedInteger vCat2)
+
+  groupedRewritten <- rewriteSrc mapScope "arr@((zero; one); two)"
+  assertEqual "grouped nested selector preserves inner AtlasMap boundary"
+    (MapAccess (ref "arr") (AtlasMap [AtlasMap [ref "zero", ref "one"], ref "two"]))
+    groupedRewritten
+
+  -- Invalid insertion fails cleanly at evaluation, not rewrite time.
+  oobRewritten <- rewriteSrc mapScope "arr@nine"
+  case evaluateExpressionInScope mapScope oobRewritten of
+    Left (AccessRejected _) -> pure ()
+    other -> assertFailure ("expected AccessRejected on out-of-bounds @, got: " <> show (fmap (const "value") other))
+
+  -- 4. Open parameter and lazy recursive Fun sources rewrite without forcing.
+  natT <- req "Nat" naturalTypeValue
+  let xsBinder = maybe (error "xs") (makeBinderName . Strings.nonEmptyLangLiteral) (Strings.nonEmptyFromText "xs")
+  (openParamScope, _) <- req "bind xs : Nat" (bindOpenInhabitant xsBinder natT baseScope)
+  let panicEval = makeSyntaxEvaluator
+        (\_ expr -> Left (UnknownIdentifier ("forced:" <> show expr)))
+        (\_ _ _ -> Right anyTypeValue)
+        (\_ _ _ _ _ -> Right anyTypeValue)
+  rawOpenParam <- req "parse xs@zero" (parseDatraRawLocatedWithSourceName "pr3a-open" "xs@zero")
+  openParamRewritten <- req "rewrite xs@zero without forcing"
+    (rewriteStandaloneSyntax panicEval openParamScope (locatedValue rawOpenParam))
+  assertEqual "open parameter rewrites to MapAccess without forcing"
+    (MapAccess (ref "xs") (ref "zero"))
+    openParamRewritten
+
+  let streamDecl = declareValue (literalIdentifierExpression (ident "s"))
+        (Fun (AtlasMap [ref "ten", ref "this"]))
+  streamScope <- req "stream scope" (evaluateDeclarationScope (moduleEvaluationIdentity "pr3a-stream") baseScope [streamDecl])
+  rawStreamAlias <- req "parse s@zero" (parseDatraRawLocatedWithSourceName "pr3a-stream" "s@zero")
+  streamAliasRewritten <- req "rewrite s@zero without forcing"
+    (rewriteStandaloneSyntax panicEval streamScope (locatedValue rawStreamAlias))
+  assertEqual "lazy recursive alias rewrites to MapAccess without forcing"
+    (MapAccess (ref "s") (ref "zero"))
+    streamAliasRewritten
+  streamVal <- req "eval s@zero" (evaluateExpressionInScope streamScope streamAliasRewritten)
+  assertEqual "lazy recursive stream evaluates s@zero via lazyRecursivePrefix"
+    (Just 10) (interpretedInteger streamVal)
+
+  -- 5. Unresolved HeldAccessOpen settles to MapAccess (runtime UnknownIdentifier),
+  --    while HeldIsolatedSourceOpen (missing.c) still fails at rewrite time.
+  missingAtRewritten <- rewriteSrc baseScope "undeclared@zero"
+  assertEqual "unresolved @ receiver settles to MapAccess"
+    (MapAccess (ref "undeclared") (ref "zero"))
+    missingAtRewritten
+  case evaluateExpressionInScope baseScope missingAtRewritten of
+    Left (UnknownIdentifier "undeclared") -> pure ()
+    other -> assertFailure ("expected UnknownIdentifier at evaluation for undeclared@zero, got: " <> show (fmap (const "value") other))
+
+  rawMissingDot <- req "parse undeclared.c" (parseDatraRawLocatedWithSourceName "pr3a-dot" "undeclared.c")
+  case rewriteStandaloneSyntax syntaxEvaluator baseScope (locatedValue rawMissingDot) of
+    Left (ScopedSourceOpenFailed (IdentifierReference name) (UnknownIdentifier "undeclared"))
+      | name == ident "undeclared" -> pure ()
+    other -> assertFailure ("expected ScopedSourceOpenFailed for undeclared.c, got: " <> show other)

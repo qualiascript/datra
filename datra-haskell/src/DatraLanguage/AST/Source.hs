@@ -75,13 +75,14 @@ sourceExpression context expression =
       , onUnresolvedApplication = \members ->
           source context (lowerExpression (unresolvedApplicationFrom members))
       , onUnresolvedSyntaxLiteral = id
-      , onProviderQualified = \operand body ->
+      , onAccess = \operand selector ->
           wrapped 12
-            (source 12 operand <> op AST.DeclarationProviderOperator <> scopeBody source body)
+            (source 12 operand <> op AST.DeclarationProviderOperator <> accessSelectorSource selector)
       , onSurfaceReverseInfix = \revOp left right ->
           source context (lowerReverseOperator revOp left right)
       } surface
-    Lookup operand -> unary (op AST.LookupOperator) operand
+    Lookup operand -> wrapped 12
+      (op AST.LookupOperator <> lookupOperandSource operand)
     AtlasMap [] -> atom
     AtlasMap [single] -> source context single
     AtlasMap members
@@ -103,6 +104,10 @@ sourceExpression context expression =
       unary (op AST.CoalizationOperator <> sourceSpace) operand
     OptionalType operand -> wrapped 10
       (source 10 operand <> op AST.OptionalOperator)
+    ScopedExpression operand (IdentifierReference (SimpleIdentifierString name)) ->
+      wrapped 12
+        (source 12 operand <> op AST.ScopeAccessOperator
+          <> nonEmptyStringToText name)
     ScopedExpression operand (IdentifierExpression selector) ->
       wrapped 12
         (source 12 operand <> op AST.ScopeAccessOperator
@@ -110,13 +115,15 @@ sourceExpression context expression =
     ScopedExpression operand body ->
       wrapped 12
         (source 12 operand <> op AST.ScopeAccessOperator <> scopeBody source body)
-    -- Access associates to the left, so a second page selection can continue
-    -- directly as @value[first][second]@.  Operands with genuinely looser
-    -- precedence are still parenthesized by their own renderer.
-    MapAccess operand position -> wrapped 10
-      (source 10 operand <> delimit OpenBracket CloseBracket (source 0 position))
-    SuperEllipsisRangePlus operand -> source 11 operand <> op AST.RangePlusOperator
-    SuperEllipsisRangeMinus operand -> source 11 operand <> op AST.RangeMinusOperator
+    -- Access associates to the left, so a second page selection continues
+    -- directly as @value@first@second@. Compound selectors are parenthesized
+    -- by 'accessSelectorSource'.
+    MapAccess operand position -> wrapped 12
+      (source 12 operand <> op AST.DeclarationProviderOperator <> accessSelectorSource position)
+    SuperEllipsisRangePlus operand -> wrapped 9
+      (source 11 operand <> op AST.RangePlusOperator)
+    SuperEllipsisRangeMinus operand -> wrapped 9
+      (source 11 operand <> op AST.RangeMinusOperator)
     StringTemplate body -> renderStringTemplate
       (source 0) compactExpressionStringInterpolation
       (stringTemplateBodySegments body)
@@ -178,6 +185,17 @@ sourceExpression context expression =
       | c `elem` [literalTemplateDelimiterCharacter, escapeCharacter, interpolationCharacter, stringQuoteCharacter, commentCharacter] =
           [escapeCharacter, c]
       | otherwise = [c]
+    lookupOperandSource operand@Lookup {} = source 12 operand
+    lookupOperandSource operand = source 13 operand
+    accessSelectorSource selector = case selector of
+      IdentifierReference {} -> source 0 selector
+      StringTemplate {} -> source 0 selector
+      ArgumentativeMap {} -> source 0 selector
+      AtlasMap [] -> source 0 selector
+      AtlasMap [single] -> accessSelectorSource single
+      AtlasMap {} -> source 0 selector
+      MapExpansion {} -> source 0 selector
+      _ -> delimit OpenParenthesis CloseParenthesis (source 0 selector)
     scopeSelectorSource selector = case selector of
       StringTemplate body
         | Just (Just name) <- staticStringTemplate body

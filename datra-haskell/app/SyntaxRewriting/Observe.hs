@@ -10,8 +10,10 @@ module SyntaxRewriting.Observe
   , settleHeldRejection
   , observeSemantic
   , observeOutcome
+  , AccessReceiverDecision (..)
+  , classifyAccessReceiver
+  , accessReceiverAdvanced
   , tryOpenFinalizedIsolatedSource
-  , tryOpenFinalizedProviderGroup
   , classifyScopeOpenObservation
   , openFinalizedIsolatedSource
   , finalizeOrdinary
@@ -20,11 +22,13 @@ module SyntaxRewriting.Observe
 
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
+import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( BranchCapture (BlockBranchCapture, ExpressionBranchCapture)
   , DeclarationBranchProvider (CallerProvider, EnclosingProvider)
   , DependentDeclaration (dependentDeclarationHead)
-  , Expression (FunctionApplication, Skip)
+  , Expression (..)
+  , SimpleIdentifierString (..)
   )
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraLanguage.Diagnostics.Application
@@ -58,16 +62,21 @@ import DatraTypes.Evaluation
   )
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Declaration.Branch (prepareDependentSlotWith)
+import Evaluation.Expression.Recursion (lazyRecursivePrefix)
 import Evaluation.Scope
-  ( declarationGroupScope
+  ( AccessReceiverView (..)
+  , accessReceiverView
+  , declarationGroupScope
   , openIsolatedProvider
   , resolveLocalDeclarationBranch
-  , scopedDeclarationGroupForValue
+  , scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationBranchDeclaration
   , scopedDependentDeclarationBranchProvider
   , scopedDependentDeclarationBranchValue
   , scopedDependentDeclarationEvaluatedImplementation
+  , scopedDependentDeclarationImpl
   )
+import Evaluation.Scope.Lookup (scopeNearestVisibleDeclaration)
 import DatraLanguage.SlotIndex (zeroSlot)
 import StringInterpolation
   ( DeclarativeCapture (..)
@@ -393,18 +402,75 @@ tryOpenFinalizedIsolatedSource evaluate environment outcome =
   tryObserveFinalizedSource evaluate environment outcome
     (\value -> SemanticProved (openIsolatedProvider value environment))
 
--- | Attempt syntax-only provider opening for @provider@(body)@, reusing
--- 'SemanticObservationOf'.
-tryOpenFinalizedProviderGroup
+-- | Two-view Stage-3 rewrite decision for an @@ receiver expression.
+data AccessReceiverDecision
+  = AccessAsProvider !Scope
+  | AccessAsMap
+  | AccessReceiverBlocked !MissingDeclaration
+
+-- | Whether re-classifying a blocked @@ receiver advanced past @prevMissing@.
+accessReceiverAdvanced :: MissingDeclaration -> AccessReceiverDecision -> Bool
+accessReceiverAdvanced _ (AccessAsProvider _) = True
+accessReceiverAdvanced _ AccessAsMap = True
+accessReceiverAdvanced prevMissing (AccessReceiverBlocked nextMissing) =
+  nextMissing /= prevMissing
+
+-- | Zero-forcing two-view receiver classification for @@. Syntactic
+-- non-providers, capture placeholders, bound parameter values, and productive
+-- recursive aliases classify without forcing evaluation; only genuine provider
+-- candidates are observed semantically.
+classifyAccessReceiver
   :: SyntaxEvaluator
   -> Scope
   -> RewriteOutcome
-  -> SemanticObservationOf Scope
-tryOpenFinalizedProviderGroup evaluate environment outcome =
-  tryObserveFinalizedSource evaluate environment outcome $ \value ->
-    case scopedDeclarationGroupForValue value of
-      Just group -> SemanticProved (declarationGroupScope group)
-      Nothing -> SemanticRefuted (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+  -> AccessReceiverDecision
+classifyAccessReceiver evaluate environment outcome =
+  case staticAccessReceiverDecision environment (outcomeExpression outcome) of
+    Just decision -> decision
+    Nothing -> case observeOutcome evaluate environment outcome of
+      SemanticProved value -> receiverViewDecision value
+      SemanticPublicationBlocked missing -> AccessReceiverBlocked missing
+      SemanticRequiresInvocation _ -> AccessAsMap
+      SemanticRefuted _ -> AccessAsMap
+      SemanticNotRequested -> AccessAsMap
+  where
+    receiverViewDecision value = case accessReceiverView value of
+      ProviderReceiverView group -> AccessAsProvider (declarationGroupScope group)
+      MapReceiverView -> AccessAsMap
+
+    staticAccessReceiverDecision env expr
+      | not (expressionMayProduceProvider expr) = Just AccessAsMap
+      | isDeclarationCaptureParameter env expr = Just AccessAsMap
+      | isJust (lazyRecursivePrefix findVisibleDecl env expr) = Just AccessAsMap
+      | IdentifierReference name <- expr
+      , Just scoped <- findVisibleDecl env name =
+          case scopedDependentDeclarationEvaluatedImplementation scoped of
+            Just (InterpretedDependentDeclarationValue val) ->
+              Just (receiverViewDecision val)
+            _
+              | scopedDeclarationHasNoCaptures scoped
+              , Just impl <- scopedDependentDeclarationImpl scoped
+              , not (expressionMayProduceProvider impl) -> Just AccessAsMap
+              | otherwise -> Nothing
+      | otherwise = Nothing
+
+    findVisibleDecl env (SimpleIdentifierString name) =
+      scopeNearestVisibleDeclaration (Strings.nonEmptyStringToText name) env
+
+-- | Positive whitelist of core expression forms that can produce or preserve a
+-- lexical provider 'DeclarationGroup'. Every other core form (literals, maps,
+-- ranges, @Fun@, coalization, arithmetic, types, declarations) cannot carry
+-- 'annotationDeclarationGroup' and classifies directly as 'AccessAsMap'.
+expressionMayProduceProvider :: Expression -> Bool
+expressionMayProduceProvider expr = case expr of
+  IdentifierReference {} -> True
+  Lookup {} -> True
+  ScopedExpression {} -> True
+  MapAccess {} -> True
+  FunctionApplication {} -> True
+  DeclarationBranchApplication {} -> True
+  MapSpecification {} -> True
+  _ -> False
 
 -- | Classify a 'SemanticObservationOf Scope' into either a hard
 -- 'SyntaxRewriteFailure', a suspendable 'MissingDeclaration', or the opened

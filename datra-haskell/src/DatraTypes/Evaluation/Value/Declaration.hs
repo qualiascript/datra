@@ -12,6 +12,8 @@ module Evaluation.Value.Declaration
   , clearDeclarationDerivedEvidence
   , makeDependentDeclarationBranchValue
   , interpretedNativeDeclarationHook
+  , withDeclarationGroup
+  , interpretedDeclarationGroup
   , withDependentDeclarationFamily
   , interpretedDependentDeclarationFamily
   , withCanonicalValueWitness
@@ -146,6 +148,20 @@ interpretedNativeDeclarationHook
 interpretedNativeDeclarationHook value = case exactValueForm value of
   Just (DeclarationBranchForm slots hook) -> Just (slots, hook)
   _ -> Nothing
+
+-- | Attach lexical syntax-provider authority ('DeclarationGroup') directly to
+-- a provider value (@Datra@, block @this@). Strictly separate from
+-- 'withDependentDeclarationFamily' so coalized and projected row maps can never
+-- inherit lexical provider authority.
+withDeclarationGroup
+  :: DeclarationGroup
+  -> InterpretedValue
+  -> InterpretedValue
+withDeclarationGroup group =
+  modifyAnnotations (\anns -> anns { annotationDeclarationGroup = Just group })
+
+interpretedDeclarationGroup :: InterpretedValue -> Maybe DeclarationGroup
+interpretedDeclarationGroup = annotationDeclarationGroup . interpretedAnnotations
 
 withDependentDeclarationFamily
   :: DependentDeclarationFamily

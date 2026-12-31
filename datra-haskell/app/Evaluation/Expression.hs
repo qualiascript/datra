@@ -139,7 +139,8 @@ dependentDeclarationFamilyValueForBindings
 dependentDeclarationFamilyValueForBindings identity bindings =
   runEval identity (isolatedScopeAt identity) $ do
     buildFamily <- captureDeclarationFamily
-    pure (dependentDeclarationFamilyValue (buildFamily (uncheckedDeclarationGroup identity bindings)))
+    let group = uncheckedDeclarationGroup identity bindings
+    pure (dependentDeclarationFamilyValue group (buildFamily group))
 
 evalInContextualContinuationScopeM
   :: ContextualRole
@@ -379,7 +380,7 @@ captureBlockThis :: EvalM (DeclarationGroup -> Scope -> Scope)
 captureBlockThis = do
   buildFamily <- captureDeclarationFamily
   pure (\declarations -> extendContextualScope ContextualThis
-    (Right (dependentDeclarationFamilyValue (buildFamily declarations))))
+    (Right (dependentDeclarationFamilyValue declarations (buildFamily declarations))))
 
 withBlockThisM :: DeclarationGroup -> Scope -> EvalM Scope
 withBlockThisM declarations targetScope = do

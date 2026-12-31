@@ -27,6 +27,8 @@ module Evaluation.Scope
   , reserveDeclarationOccurrence
   , reserveDeclarationOccurrences
   , syntheticDeclarationOccurrence
+  , AccessReceiverView (..)
+  , accessReceiverView
   , scopedDeclarationGroupForValue
   , openIsolatedProvider
   , dependentDeclarationFamilyValue
@@ -775,21 +777,33 @@ scopeProtectedValues scope =
   , valueIsScopeProtected value
   ]
 
+-- | Explicit two-view classification of an @@ receiver value: either a lexical
+-- syntax provider carrying a 'DeclarationGroup' or an ordinary map receiver.
+-- Because 'DeclarationGroup' lives on 'annotationDeclarationGroup' strictly
+-- separately from 'DependentDeclarationFamily', coalized and projected row maps
+-- can never carry or impersonate lexical syntax providers.
+data AccessReceiverView
+  = ProviderReceiverView !DeclarationGroup
+  | MapReceiverView
+
+accessReceiverView :: InterpretedValue -> AccessReceiverView
+accessReceiverView = maybe MapReceiverView ProviderReceiverView . interpretedDeclarationGroup
+
 -- | Extract the lexical 'DeclarationGroup' required by syntax qualification
 -- (@provider@(body)@) and module preparation.
 scopedDeclarationGroupForValue :: InterpretedValue -> Maybe DeclarationGroup
-scopedDeclarationGroupForValue value =
-  interpretedDependentDeclarationFamily value >>= dependentDeclarationFamilyDeclarations
+scopedDeclarationGroupForValue = interpretedDeclarationGroup
 
--- | Project any value's 'DependentDeclarationFamily' into a layer content for
--- @with@ imports (non-family values project to an empty namespace).
+-- | Project any value's declaration group or 'DependentDeclarationFamily' into
+-- a layer content for @with@ imports (non-family values project to an empty
+-- namespace).
 dependentDeclarationFamilyLayerContent :: InterpretedValue -> DependentDeclarationLayerContent
 dependentDeclarationFamilyLayerContent value =
-  case interpretedDependentDeclarationFamily value of
-    Nothing -> ValueNamespaceLayer emptyNamedNamespace
-    Just family -> case dependentDeclarationFamilyDeclarations family of
-      Just group -> DeclarationGroupLayer group
-      Nothing -> ValueNamespaceLayer (dependentDeclarationFamilyNamespace family)
+  case interpretedDeclarationGroup value of
+    Just group -> DeclarationGroupLayer group
+    Nothing -> case interpretedDependentDeclarationFamily value of
+      Nothing -> ValueNamespaceLayer emptyNamedNamespace
+      Just family -> ValueNamespaceLayer (dependentDeclarationFamilyNamespace family)
 
 -- | Isolated namespace projection for @source.body@ (@a.b === a.(b)@): drops
 -- all ambient lexical, contextual, and imported layers while preserving the
@@ -801,19 +815,20 @@ openIsolatedProvider value scope = scope
   , scopeNextDeclarationSlot = zeroSlot
   }
   where
-    openedLayers = case interpretedDependentDeclarationFamily value of
-      Nothing -> []
-      Just family -> case dependentDeclarationFamilyDeclarations family of
-        Just group -> [OpenedProviderLayer (scopeEvaluationIdentity scope) group]
-        Nothing ->
+    openedLayers = case interpretedDeclarationGroup value of
+      Just group -> [OpenedProviderLayer (scopeEvaluationIdentity scope) group]
+      Nothing -> case interpretedDependentDeclarationFamily value of
+        Nothing -> []
+        Just family ->
           let content = ValueNamespaceLayer (dependentDeclarationFamilyNamespace family)
           in [ImportedLayer PreferentialImport content | not (layerContentIsEmpty content)]
 
--- | Construct the ordinary Datra value carried by a complete declaration
--- family without forcing declarations or capture schemas.
+-- | Construct the ordinary Datra provider value carried by a complete
+-- declaration group and family without forcing declarations or capture schemas.
 dependentDeclarationFamilyValue
-  :: DependentDeclarationFamily
+  :: DeclarationGroup
+  -> DependentDeclarationFamily
   -> InterpretedValue
-dependentDeclarationFamilyValue family =
-  withDependentDeclarationFamily family emptyAtlasMap
+dependentDeclarationFamilyValue group family =
+  withDeclarationGroup group (withDependentDeclarationFamily family emptyAtlasMap)
 
