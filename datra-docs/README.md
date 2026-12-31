@@ -19,3 +19,11 @@ make preprint
 ```
 
 This writes `../preprint.pdf`.
+
+## Companion paper
+
+The [base change companion](base-change-outline.md) characterizes when local
+argument assignments glue uniquely and relates descent to total atlas maps.
+The [DatraTopology module](../datra-lean/DatraTopology.lean) imports the preprint
+semantics and executable singleton certificates. Check it from the repository root with
+`lake build DatraTopology`.
