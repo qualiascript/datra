@@ -5833,36 +5833,43 @@
       "lean_declaration": "runPath_project"
     },
     {
+      "id": "ATLAS-CONFEDERATION-TAGGED-RESULT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Result.hs",
+      "haskell_declaration": "atlasMergePresentationResult",
+      "lean_namespace": "Datra.Executable.AtlasConfederation",
+      "lean_declaration": "Tagged.result_owner"
+    },
+    {
       "id": "ATLAS-CONFEDERATION-RESULT",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Result.hs",
       "haskell_declaration": "withAtlasMergePresentationAtlas",
       "lean_namespace": "Datra.Executable.AtlasConfederation.Presentation",
       "lean_declaration": "withResult_eq"
     },
     {
       "id": "ATLAS-CONFEDERATION-RESULT-ISO",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Result.hs",
       "haskell_declaration": "withAtlasMergePresentationAtlas",
       "lean_namespace": "Datra.Executable.AtlasConfederation.Presentation",
       "lean_declaration": "resultIso"
     },
     {
       "id": "ATLAS-CONFEDERATION-RESULT-RANK",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Result.hs",
       "haskell_declaration": "withAtlasMergePresentationAtlas",
       "lean_namespace": "Datra.Executable.AtlasConfederation.Presentation",
       "lean_declaration": "resultIso_rank"
     },
     {
       "id": "ATLAS-CONFEDERATION-RESULT-LENGTH",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Result.hs",
       "haskell_declaration": "withAtlasConfederationResultingAtlas",
       "lean_namespace": "Datra.Executable.AtlasConfederation",
       "lean_declaration": "Family.forgetTags_length"
     },
     {
       "id": "ATLAS-CONFEDERATION-FORGET-TAGS",
-      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Result.hs",
       "haskell_declaration": "forgetAtlasConfederationTags",
       "lean_namespace": "Datra.Executable.AtlasConfederation",
       "lean_declaration": "Family.forgetTagsIso"
@@ -14332,6 +14339,7 @@
         "sumSizes",
         "atlasMergePresentationSize",
         "atlasConfederationComponentWitness",
+        "atlasConfederationComponentOwner",
         "atlasMergePresentationComponent",
         "atlasConfederationIndexDominion",
         "atlasConfederationComponent",
@@ -14418,11 +14426,33 @@
       ]
     },
     {
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Result.hs",
+      "module": "AtlasConfederation.Result",
+      "lean_target": "Datra.Executable.AtlasConfederation.Tagged",
+      "coverage": "aligned",
+      "reflected": [
+        "resultWitness",
+        "withResultWitness",
+        "emptyResult",
+        "mergeResults",
+        "atlasMergePresentationResult"
+      ],
+      "opaque_reflected": [
+        "emptyAtlas",
+        "atlasMerge"
+      ],
+      "refinements": [
+        "resultWitness",
+        "withResultWitness",
+        "withAtlasMergePresentationAtlas",
+        "withAtlasConfederationResultingAtlas",
+        "forgetAtlasConfederationTags"
+      ]
+    },
+    {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Internal.hs",
       "module": "AtlasConfederation.Internal",
-      "types": [
-        "PresentedAtlas"
-      ],
+      "types": [],
       "reflected": [],
       "refinements": [],
       "lean_target": "Datra.Executable.AtlasConfederation",

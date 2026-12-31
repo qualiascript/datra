@@ -407,6 +407,26 @@ class BatchedGuardTests(unittest.TestCase):
         for side, arrow in (("left", "f"), ("right", "g")):
             self.assertIn(f"h /= {arrow}", cases[f"presheaf hom retains {side} unit path"])
 
+    def test_confederation_result_opens_the_original_owner_at_every_entry_point(self):
+        source = guards.CONFEDERATION_RESULT_PUBLIC_SOURCE
+        cases = guards.CONFEDERATION_RESULT_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 10)
+        self.assertIn('LIQUID "--ple-local"', baseline.source)
+        for name in ("observedAtomResult", "observedSingletonResult", "observedReindexedResult"):
+            self.assertIn("ple " + name + " @-}", baseline.source)
+        for call in ("withAtlasMergePresentationAtlas tree", "withAtlasConfederationResultingAtlas family",
+                     "forgetAtlasConfederationTags family"):
+            self.assertIn(call + " atlasOwner", baseline.source)
+        for label, expected in (
+            ("exchange the children", "mergeAtlasPresentations (atlasConfederationPresentation right) (atlasConfederationPresentation left)"),
+            ("drop the right child", "atlasConfederationPresentation left"),
+            ("drop the left child", "atlasConfederationPresentation right"),
+        ):
+            mutation = cases["confederation result cannot " + label]
+            self.assertIn("(" + expected + ")", mutation)
+            self.assertIn("observedFamilyResult (mergeAtlasConfederations left right)", mutation)
+
     def test_tagged_fold_requires_each_local_equation_and_the_original_order(self):
         source = guards.CONFEDERATION_FUSION_PUBLIC_SOURCE
         cases = guards.CONFEDERATION_FUSION_GUARDS

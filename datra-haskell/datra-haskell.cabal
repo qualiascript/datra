@@ -381,6 +381,7 @@ library
         AtlasConfederation.Hom
         AtlasConfederation.Internal
         AtlasConfederation.Presentation
+        AtlasConfederation.Result
         AtlasFederation.Internal
         AtlasMapFederation.Internal
         AtlasHorizontalSum.Internal

@@ -3043,6 +3043,26 @@ testAtlasConfederation =
               let leftAtom = singletonAtlasConfederation leftAtlas
                   rightAtom = singletonAtlasConfederation rightAtlas
               in do
+                  let originRanks :: Atlas a s d o f -> [Maybe Natural]
+                      originRanks result =
+                        withPageElement (atlasOriginCell result) $ \origin ->
+                          let values = atlasDataAt result origin
+                          in map (fmap (rank values) . unrank values) [0 .. 5]
+                      onLeft = atlasHorizontalSum leftAtom emptyAtlasConfederation
+                      onRight = atlasHorizontalSum emptyAtlasConfederation leftAtom
+                      leftTree = atlasConfederationPresentation onLeft
+                      retagged =
+                        reindexAtlasMergePresentation
+                          (either Right Left) (either Right Left)
+                          (either absurd (const ())) (either (const ()) absurd)
+                          leftTree
+                      evenRanks = [Just 0, Nothing, Just 2, Nothing, Just 4, Nothing]
+                      oddRanks = [Nothing, Just 1, Nothing, Just 3, Nothing, Just 5]
+                  assert "retagging preserves the occupied ranks while swapping children exchanges them"
+                    ( withAtlasConfederationResultingAtlas onLeft originRanks == evenRanks
+                      && withAtlasMergePresentationAtlas retagged originRanks == evenRanks
+                      && forgetAtlasConfederationTags onRight originRanks == oddRanks
+                    )
                   let leftWitness = atlasConfederationWitness leftAtom
                       identityHom = Category.id
                       primitiveHom =

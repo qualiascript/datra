@@ -1425,6 +1425,89 @@ for label, observer, equality in (
         delegate_postcondition=True)
 
 
+CONFEDERATION_RESULT_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+module ConfederationResultPublicGuard where
+import Atlas (Atlas, AtlasOwner, AtlasWitness, atlasOwner, atlasWitness, atlasWitnessOwner)
+import AtlasConfederation.Presentation
+import AtlasConfederation.Result
+
+{-@ observedResult :: tree:AtlasMergePresentation i
+      -> {v:AtlasOwner | v == atlasConfederationComponentOwner (atlasMergePresentationResult tree)} @-}
+observedResult :: AtlasMergePresentation i -> AtlasOwner
+observedResult tree = withAtlasMergePresentationAtlas tree atlasOwner
+
+{-@ observedFamilyResult :: family:AtlasConfederation s i
+      -> {v:AtlasOwner | v == atlasConfederationComponentOwner
+           (atlasMergePresentationResult (atlasConfederationPresentation family))} @-}
+observedFamilyResult :: AtlasConfederation s i -> AtlasOwner
+observedFamilyResult family = withAtlasConfederationResultingAtlas family atlasOwner
+
+{-@ observedForgetResult :: family:AtlasConfederation s i
+      -> {v:AtlasOwner | v == atlasConfederationComponentOwner
+           (atlasMergePresentationResult (atlasConfederationPresentation family))} @-}
+observedForgetResult :: AtlasConfederation s i -> AtlasOwner
+observedForgetResult family = forgetAtlasConfederationTags family atlasOwner
+
+{-@ ple observedAtomResult @-}
+{-@ observedAtomResult :: w:AtlasWitness object
+      -> {v:AtlasOwner | v == atlasWitnessOwner w} @-}
+observedAtomResult :: AtlasWitness object -> AtlasOwner
+observedAtomResult w = observedResult (atlasMergeAtom w)
+
+{-@ ple observedSingletonResult @-}
+{-@ observedSingletonResult :: owner:Atlas a s d o f
+      -> {v:AtlasOwner | v == atlasOwner owner} @-}
+observedSingletonResult :: Atlas a s d o f -> AtlasOwner
+observedSingletonResult owner =
+  atlasWitness owner `seq` observedForgetResult (singletonAtlasConfederation owner)
+
+{-@ observedMergedResult :: left:AtlasConfederation ls li -> right:AtlasConfederation rs ri
+      -> {v:AtlasOwner | v == atlasConfederationComponentOwner (atlasMergePresentationResult
+            (mergeAtlasPresentations (atlasConfederationPresentation left) (atlasConfederationPresentation right)))} @-}
+observedMergedResult :: AtlasConfederation ls li -> AtlasConfederation rs ri -> AtlasOwner
+observedMergedResult left right = observedFamilyResult (mergeAtlasConfederations left right)
+
+{-@ ple observedReindexedResult @-}
+{-@ observedReindexedResult :: toPath:(index -> path) -> toIndex:(path -> index)
+      -> (i:index -> {toIndex (toPath i) == i})
+      -> (p:path -> {toPath (toIndex p) == p})
+      -> t:AtlasMergePresentation path
+      -> {v:AtlasOwner | v == atlasConfederationComponentOwner (atlasMergePresentationResult t)} @-}
+observedReindexedResult :: (index -> path) -> (path -> index)
+  -> (index -> ()) -> (path -> ()) -> AtlasMergePresentation path -> AtlasOwner
+observedReindexedResult toPath toIndex onIndex onPath t =
+  observedResult (reindexAtlasMergePresentation toPath toIndex onIndex onPath t)
+"""
+CONFEDERATION_RESULT_GUARDS = {
+    "confederation result retains " + label: public_observation_guard(
+        CONFEDERATION_RESULT_PUBLIC_SOURCE, name, "v ==", "v /=")
+    for label, name in (
+        ("the stored tree", "observedResult"),
+        ("the actual family", "observedFamilyResult"),
+        ("the owner after forgetting tags", "observedForgetResult"),
+        ("the original leaf witness", "observedAtomResult"),
+        ("the singleton owner", "observedSingletonResult"),
+        ("the allocated merge", "observedMergedResult"),
+        ("the owner after reindexing", "observedReindexedResult"),
+    )
+}
+for label, replacement in (
+    ("exchange the children", "mergeAtlasPresentations (atlasConfederationPresentation right) (atlasConfederationPresentation left)"),
+    ("drop the right child", "atlasConfederationPresentation left"),
+    ("drop the left child", "atlasConfederationPresentation right"),
+):
+    CONFEDERATION_RESULT_GUARDS["confederation result cannot " + label] = public_observation_guard(
+        CONFEDERATION_RESULT_PUBLIC_SOURCE, "observedMergedResult",
+        "mergeAtlasPresentations (atlasConfederationPresentation left) (atlasConfederationPresentation right)",
+        replacement)
+
+
 CONFEDERATION_FUSION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -29375,6 +29458,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_GUARDS)
         check_group(CONFEDERATION_FUSION_PUBLIC_SOURCE, CONFEDERATION_FUSION_GUARDS)
+        check_group(CONFEDERATION_RESULT_PUBLIC_SOURCE, CONFEDERATION_RESULT_GUARDS)
         check_group(CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, CONFEDERATION_PRESENTATION_GUARDS)
         check_group(CONFEDERATION_ARROW_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS | CONFEDERATION_HOM_GUARDS)
         check_group(MERGE_ACTION_PUBLIC_SOURCE, MERGE_ACTION_GUARDS)

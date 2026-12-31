@@ -1,81 +1,16 @@
-{-# LANGUAGE GADTs #-}
-{-# LANGUAGE RankNTypes #-}
-
--- | Evaluate a stored tree and assemble the canonical family arrows.
+-- | Assemble the canonical arrows between tagged families.
 module AtlasConfederation.Internal
-  ( withAtlasMergePresentationAtlas
-  , withAtlasConfederationResultingAtlas
-  , forgetAtlasConfederationTags
-  , singletonAtlasConfederationHom
+  ( singletonAtlasConfederationHom
   , leftAtlasConfederationInclusion
   , rightAtlasConfederationInclusion
   , mergeAtlasConfederationHoms
   ) where
 
-import Atlas
-  ( AtlasObjectEquality (..)
-  , Atlas
-  , AtlasObject
-  , atlasWitness
-  )
-import Atlas (withAtlasWitness)
-import AtlasMerge.Action (atlasMerge)
+import Atlas (Atlas, AtlasObject, atlasWitness)
 import AtlasConfederation.Component
 import AtlasConfederation.Hom
 import AtlasConfederation.Presentation
-import EmptyAtlas (emptyAtlas)
-import StableAtlasTransversal (StableAtlasTransversal)
-
--- Keep the hidden owner and its dependent family scoped to the callback.
-newtype PresentedAtlas result = PresentedAtlas
-  { openPresentedAtlas ::
-      (forall owner scope d origin final. Atlas owner scope d origin final -> result) -> result
-  }
-
--- | Evaluate a presentation to its concrete Atlas.  The rank-polymorphic
--- continuation hides the different dependent data family introduced by each
--- node of the tree.
--- ALIGN: ATLAS-CONFEDERATION-RESULT.
--- ALIGN: ATLAS-CONFEDERATION-RESULT-ISO.
--- ALIGN: ATLAS-CONFEDERATION-RESULT-RANK.
-withAtlasMergePresentationAtlas
-  :: AtlasMergePresentation index
-  -> (forall atlasScope paginationScope cellData origin final.
-       Atlas atlasScope paginationScope cellData origin final
-       -> result)
-  -> result
-withAtlasMergePresentationAtlas tree =
-  openPresentedAtlas (foldAtlasMergePresentation empty atom merge tree)
-  where
-    empty = PresentedAtlas $ \useAtlas -> emptyAtlas useAtlas
-    atom witness = PresentedAtlas $ \useAtlas ->
-      withAtlasWitness witness (\AtlasObjectEquality owner -> useAtlas owner)
-    merge left right = PresentedAtlas $ \useAtlas ->
-      openPresentedAtlas left $ \leftAtlas ->
-        openPresentedAtlas right $ \rightAtlas ->
-          atlasMerge leftAtlas rightAtlas useAtlas
-
--- | Evaluate the stored presentation and forget the component tags.
--- ALIGN: ATLAS-CONFEDERATION-RESULT-LENGTH.
-withAtlasConfederationResultingAtlas
-  :: AtlasConfederation confederationScope index
-  -> (forall atlasScope paginationScope cellData origin final.
-       Atlas atlasScope paginationScope cellData origin final
-       -> result)
-  -> result
-withAtlasConfederationResultingAtlas confederation =
-  withAtlasMergePresentationAtlas
-    (atlasConfederationPresentation confederation)
-
--- | Semantic alias emphasizing that presentation evaluation discards tags.
--- ALIGN: ATLAS-CONFEDERATION-FORGET-TAGS.
-forgetAtlasConfederationTags
-  :: AtlasConfederation confederationScope index
-  -> (forall atlasScope paginationScope cellData origin final.
-       Atlas atlasScope paginationScope cellData origin final
-       -> result)
-  -> result
-forgetAtlasConfederationTags = withAtlasConfederationResultingAtlas
+import StableAtlasTransversal.Core (StableAtlasTransversal)
 
 -- | The arrow action of the singleton-confederation embedding.
 singletonAtlasConfederationHom

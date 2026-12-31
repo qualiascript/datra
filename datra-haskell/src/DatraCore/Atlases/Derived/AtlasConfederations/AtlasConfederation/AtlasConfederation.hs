@@ -60,3 +60,4 @@ import AtlasConfederation.Component
 import AtlasConfederation.Hom
 import AtlasConfederation.Internal
 import AtlasConfederation.Presentation
+import AtlasConfederation.Result

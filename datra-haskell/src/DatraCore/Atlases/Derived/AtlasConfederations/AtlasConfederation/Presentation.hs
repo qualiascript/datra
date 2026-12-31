@@ -22,6 +22,7 @@ module AtlasConfederation.Presentation
   , atlasMergePresentationComponent
   , AtlasConfederationComponent
   , atlasConfederationComponentWitness
+  , atlasConfederationComponentOwner
   , withAtlasConfederationComponent
   , AtlasConfederation
   , EmptyAtlasConfederationScope
@@ -36,7 +37,7 @@ module AtlasConfederation.Presentation
   , mergeAtlasConfederations
   ) where
 
-import Atlas (Atlas, AtlasObject, AtlasWitness, atlasWitness)
+import Atlas (Atlas, AtlasObject, AtlasOwner, AtlasWitness, atlasWitness, atlasWitnessOwner)
 import Dominion (Dominion)
 import Dominion.Tags (emptyDominion, unitDominion, sumDominions)
 import Data.Kind (Type)
@@ -177,10 +178,15 @@ data AtlasConfederationComponent where
 atlasConfederationComponentWitness :: AtlasWitness object -> AtlasConfederationComponent
 atlasConfederationComponentWitness = AtlasConfederationComponent
 
+{-@ reflect atlasConfederationComponentOwner @-}
+atlasConfederationComponentOwner :: AtlasConfederationComponent -> AtlasOwner
+atlasConfederationComponentOwner (AtlasConfederationComponent witness) = atlasWitnessOwner witness
+
 {-@ withAtlasConfederationComponent :: forall <p :: result -> Bool>.
       component:AtlasConfederationComponent
       -> (forall object. witness:{AtlasWitness object |
-           atlasConfederationComponentWitness witness == component} -> result<p>)
+           atlasConfederationComponentWitness witness == component
+           && atlasWitnessOwner witness == atlasConfederationComponentOwner component} -> result<p>)
       -> result<p> @-}
 withAtlasConfederationComponent
   :: AtlasConfederationComponent
