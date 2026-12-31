@@ -485,7 +485,8 @@ positionalInput acceptsName input =
 positionalContents :: (NonEmptyStringLang -> Bool) -> InterpretedValue -> Maybe InterpretedValue
 positionalContents acceptsName value =
   case exactValueForm value of
-    Just (CoalizationForm operand) -> positionalContents acceptsName operand
+    Just (CoalizationForm operand) ->
+      coalizeValue <$> positionalContents acceptsName operand
     Just (ArgumentativeMapForm members _) ->
       makeFlatAtlasMap <$> traverse (positionalInput acceptsName) members
     Just (SequentialMapForm members) ->

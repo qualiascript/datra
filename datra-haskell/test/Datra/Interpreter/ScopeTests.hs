@@ -425,10 +425,10 @@ scopeTests stdScope =
         ]
     , testGroup "condition-local declarations"
         [ programCase "named comparison operand is available in a branch"
-            "yield if 1 >= (next : 2) then 1 else next"
+            "yield if 1 >= (next := 2) then 1 else next"
             "2"
         , programCase "named condition value works outside comparisons"
-            "yield if (next : 2) = 2 then next else 0"
+            "yield if (next := 2)@1 = 2 then next else 0"
             "2"
         , programCase "Maybe branch aliases it"
             "yield (1; 2; 3) !? do my_it := it; yield my_it[1][0]"

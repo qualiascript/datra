@@ -95,12 +95,9 @@ selectFederationMember source target
         Left (AtlasMapFederationOperationUndecidable _) ->
           DecisionUndecidable
         Left _ -> DecisionRefuted
-  | Just (PrimitiveTypeForm OrdinalPrimitive) <- exactValueForm target =
-      case Primitive.decidePrimitiveSubfederation source OrdinalPrimitive of
-        DecisionProved () -> DecisionProved
-          (EvaluatedCanonicalTypeMember (interpretedSemantics source))
-        DecisionRefuted -> DecisionRefuted
-        DecisionUndecidable -> DecisionUndecidable
+  | Just (PrimitiveTypeForm primitive) <- exactValueForm target =
+      mapDecision (const (EvaluatedCanonicalTypeMember (interpretedSemantics source)))
+        (Primitive.decidePrimitiveSubfederation source primitive)
   | otherwise =
       case exactValueForm target of
         Just (IdentifierFederationForm nonEmptyLang) ->
