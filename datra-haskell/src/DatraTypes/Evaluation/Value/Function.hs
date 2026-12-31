@@ -21,6 +21,7 @@ module Evaluation.Value.Function
   , refineFunctionValue
   , withFunctionSyntax
   , makePrimitiveFunctionBody
+  , makePrimitiveFunctionBodyWithIdentity
   , interpretedFunction
   , interpretedFunctionBody
   , interpretedFunctionBodyValue
@@ -55,7 +56,8 @@ import Evaluation.Value.Semantics
   , ValueSemantics (..)
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
-  , makePrimitiveFunctionBodyIdentity
+  , makePrimitiveFunctionBody
+  , makePrimitiveFunctionBodyWithIdentityIdentity
   , opaqueFunctionBodyIdentity
   )
 import Evaluation.Value.Types
@@ -328,6 +330,14 @@ makePrimitiveFunctionBody
   -> (InterpretedValue -> Either InterpretingError InterpretedValue)
   -> InterpretedValue
 makePrimitiveFunctionBody kind inverseProof body =
+  makePrimitiveFunctionBodyWithIdentity kind inverseProof (\_ _ -> body)
+
+makePrimitiveFunctionBodyWithIdentity
+  :: PrimitiveFunctionBodyKind
+  -> Maybe (Either InterpretingError FunctionInverseProof)
+  -> (EvaluationIdentity -> ScopeActivation -> InterpretedValue -> Either InterpretingError InterpretedValue)
+  -> InterpretedValue
+makePrimitiveFunctionBodyWithIdentity kind inverseProof body =
   buildValue
     (FunctionForm implementation)
     (TotalMapCarrier NoInsertion emptyInterpretedMap IndeterminateInterpretedMapLength Nothing)
@@ -338,8 +348,8 @@ makePrimitiveFunctionBody kind inverseProof body =
       , functionCodomain = anyTypeValue
       , functionKind = PrimitiveFunctionBody
           (makePrimitiveFunctionBodyIdentity kind)
-          (\_ _ prepared -> do
-            value <- body (functionPreparedArgument prepared)
+          (\callId activation prepared -> do
+            value <- body callId activation (functionPreparedArgument prepared)
             pure (EvaluatedFunctionInvocation value Nothing))
           inverseProof
       }

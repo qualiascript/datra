@@ -104,6 +104,7 @@ presentValueWith resolveInScope tryPositiveOperand value =
       Just (IdentifierExpressionForm text) -> Just (ASTPresentation (IdentifierExpression (stringToSourceLiteral text)))
       Just (SkipForm _) -> Just (ASTPresentation Skip)
       Just (DeclarationExpressionForm decl) -> Just (ASTPresentation (DeclarationExpression decl))
+      Just (SyntaxExpressionForm captured) -> Just (ASTPresentation (capturedSyntaxExpression captured))
       Just (DependentDeclarationValueForm decl)
         | isNothing (ruleDependence (evaluatedDeclHead decl))
         , isNothing (ruleDependence (evaluatedDeclBody decl))

@@ -157,6 +157,7 @@ data PrimitiveFunctionBodyKind
   = DeclarationModifierBody DeclarationModifier
   | ParseNaturalBody
   | IntegerRangeBody IntegerRangeKind
+  | ConditionalBody
   deriving (Eq, Ord, Show)
 
 -- | Opaque structural equality identity for concrete function values.
@@ -262,6 +263,7 @@ data ValueSemantics
   | ExpressionBlockTypeSemantics
   | DeclarationExpressionSemantics (DependentDeclaration Expression)
   | DeclarationExpressionTypeSemantics
+  | SyntaxExpressionSemantics Expression
   | NativeDependentDeclarationBranchSemantics
       NativeDeclarationHook
       [Either NonEmptyDatraString Natural]

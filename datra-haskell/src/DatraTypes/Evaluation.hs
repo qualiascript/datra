@@ -28,6 +28,8 @@ module DatraTypes.Evaluation
   , withActiveGenericsM
   , withoutActiveGenericsM
   , lookupActiveGenericM
+  , collectInlineBindingsM
+  , recordInlineBindingM
   , deferEval
   , captureEval
   , captureInterpreter
@@ -35,7 +37,9 @@ module DatraTypes.Evaluation
   , tieEvalKnot2
   , SyntaxEvaluator
   , makeSyntaxEvaluator
+  , makeSyntaxEvaluatorWithBindings
   , observeSyntaxExpression
+  , observeSyntaxExpressionWithBindings
   , observeSyntaxTarget
   , invokeSyntaxBranch
   , DeclarationCapture (..)
@@ -44,15 +48,19 @@ module DatraTypes.Evaluation
 
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Reader (ReaderT (..), ask, asks, local)
-import Control.Monad.Trans.State.Strict (StateT (..), evalStateT, state)
+import Control.Monad.Trans.State.Strict (StateT (..), evalStateT, modify', state)
+import Data.Foldable (toList)
 import Data.Map.Lazy (Map)
 import Data.Map.Lazy qualified as Map
+import Data.Sequence (Seq, (|>))
+import Data.Sequence qualified as Seq
 import Data.Set (Set)
 import Data.Set qualified as Set
 import DatraLanguage.AST (Expression, GenericArgument)
 import DatraLanguage.DependentDeclaration (BlockEntry)
 import DatraTypes
-  ( EvaluationIdentity
+  ( BinderName
+  , EvaluationIdentity
   , IdentityFork ((:&))
   , InterpretedValue
   , InterpretingError
@@ -95,15 +103,26 @@ data EvalEnv = EvalEnv
   , evalActiveGenerics :: !(Map (GenericArgument Expression) InterpretedValue)
   }
 
--- | Opaque evaluation monad threading an 'IdentityFork' supply alongside
--- capabilities, active declaration owner, lexical scope, and active resolution
--- stack.
+data EvalState = EvalState
+  { evalIdentities :: !IdentityFork
+  , evalInlineBindings :: !(Maybe (Seq (BinderName, InterpretedValue)))
+  }
+
+initialEvalState :: EvaluationIdentity -> EvalState
+initialEvalState identity = EvalState
+  { evalIdentities = forkIdentities identity
+  , evalInlineBindings = Nothing
+  }
+
+-- | Opaque evaluation monad threading an 'IdentityFork' supply and scoped
+-- inline-binding accumulator alongside capabilities, active declaration owner,
+-- lexical scope, and active resolution stack.
 --
--- Constructors of 'EvalM', 'EvalEnv', and 'EvalCapabilities' remain private so
--- callers cannot forge environments, bypass 'evalOwner' clearing on ordinary
--- sub-expressions, or silently drop 'ResolutionStack'.
+-- Constructors of 'EvalM', 'EvalEnv', 'EvalState', and 'EvalCapabilities'
+-- remain private so callers cannot forge environments, bypass 'evalOwner'
+-- clearing on ordinary sub-expressions, or silently drop 'ResolutionStack'.
 newtype EvalM a =
-  EvalM (StateT IdentityFork (ReaderT EvalEnv (Either InterpretingError)) a)
+  EvalM { unEvalM :: StateT EvalState (ReaderT EvalEnv (Either InterpretingError)) a }
   deriving (Functor, Applicative, Monad)
 
 runEvalAt
@@ -112,7 +131,7 @@ runEvalAt
   -> EvalM a
   -> Either InterpretingError a
 runEvalAt identity env (EvalM action) =
-  runReaderT (evalStateT action (forkIdentities identity)) env
+  runReaderT (evalStateT action (initialEvalState identity)) env
 
 runEvalM
   :: EvalCapabilities
@@ -161,14 +180,18 @@ isUnseededEval = EvalM (lift (asks (nullResolutionStack . evalResolving)))
 
 -- | Pop the next deterministic 'EvaluationIdentity' from the current supply.
 freshEvalIdentity :: EvalM EvaluationIdentity
-freshEvalIdentity = EvalM (state (\(nextId :& rest) -> (nextId, rest)))
+freshEvalIdentity = EvalM $ state $ \st ->
+  case evalIdentities st of
+    nextId :& rest -> (nextId, st { evalIdentities = rest })
 
 -- | Run an action inside an explicit deterministic identity subtree without
--- perturbing the caller's supply.
+-- perturbing the caller's identity supply, while threading any active inline
+-- binding collector through executed expressions.
 withEvalIdentity :: EvaluationIdentity -> EvalM a -> EvalM a
-withEvalIdentity identity action = do
-  env <- askEnv
-  liftEitherEval (runEvalAt identity env action)
+withEvalIdentity identity action = EvalM $ StateT $ \st -> do
+  (result, st') <- runStateT (unEvalM action)
+    (st { evalIdentities = forkIdentities identity })
+  pure (result, st' { evalIdentities = evalIdentities st })
 
 -- | Pop one child branch identity and run @action@ inside its fresh subtree.
 inFreshBranch :: EvalM a -> EvalM a
@@ -241,14 +264,19 @@ withDeclarationHeadResolutionM occ seedAction body = do
   seed <- deferEval seedAction
   localEnv (\env -> env { evalResolving = withDeclarationHeadResolution occ seed (evalResolving env) }) body
 
--- | Explicitly reset 'evalResolving' and 'evalActiveGenerics' at a fresh
--- execution boundary (such as a function body invocation).
+-- | Explicitly reset 'evalResolving', 'evalActiveGenerics', and any outer
+-- inline-binding collector at a fresh execution boundary (such as a function
+-- body invocation).
 withFreshResolution :: EvalM a -> EvalM a
-withFreshResolution =
-  localEnv (\env -> env
-    { evalResolving = emptyResolutionStack
-    , evalActiveGenerics = Map.empty
-    })
+withFreshResolution action = EvalM $ StateT $ \st ->
+  local
+    (\env -> env
+      { evalResolving = emptyResolutionStack
+      , evalActiveGenerics = Map.empty
+      })
+    (do
+      (result, st') <- runStateT (unEvalM action) (st { evalInlineBindings = Nothing })
+      pure (result, st' { evalInlineBindings = evalInlineBindings st }))
 
 -- | Bind active function-domain generic introductions for evaluating inline
 -- 'GenericIntroductionExpression' nodes inside the owning function's domain
@@ -270,6 +298,26 @@ lookupActiveGenericM
   :: GenericArgument Expression
   -> EvalM (Maybe InterpretedValue)
 lookupActiveGenericM intro = EvalM (lift (asks (Map.lookup intro . evalActiveGenerics)))
+
+-- | Run an evaluation step while collecting inline value bindings
+-- (@next := v@) executed along the live control-flow path. Isolated from any
+-- enclosing collector so nested conditions do not leak into outer conditions.
+collectInlineBindingsM
+  :: EvalM a
+  -> EvalM (a, [(BinderName, InterpretedValue)])
+collectInlineBindingsM action = EvalM $ StateT $ \st -> do
+  let saved = evalInlineBindings st
+  (result, st') <- runStateT (unEvalM action) (st { evalInlineBindings = Just Seq.empty })
+  let collected = maybe [] toList (evalInlineBindings st')
+  pure ((result, collected), st' { evalInlineBindings = saved })
+
+-- | Record one dynamically evaluated inline value binding into the active
+-- 'collectInlineBindingsM' scope, if any. No-op outside collection.
+recordInlineBindingM :: BinderName -> InterpretedValue -> EvalM ()
+recordInlineBindingM binder value = EvalM $ modify' $ \st ->
+  case evalInlineBindings st of
+    Nothing -> st
+    Just acc -> st { evalInlineBindings = Just (acc |> (binder, value)) }
 
 -- | Suspend an 'EvalM' computation into a lazy 'Either' thunk snapshotting the
 -- current 'EvalEnv' and synchronously popping a disjoint branch identity.
@@ -316,9 +364,12 @@ tieEvalKnot2 buildA buildB = do
   liftEitherEval ((,) <$> resA <*> resB)
 
 -- | Opaque rewrite-time semantic observation and branch-invocation authority.
--- Constructed via 'makeSyntaxEvaluator' by 'Evaluation.Syntax'.
+-- Constructed via 'makeSyntaxEvaluator' or 'makeSyntaxEvaluatorWithBindings'
+-- by 'Evaluation.Syntax'.
 data SyntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression :: Scope -> Interpreter
+  , observeSyntaxExpressionWithBindings
+      :: Scope -> Expression -> Either InterpretingError (InterpretedValue, [(BinderName, InterpretedValue)])
   -- The owning declaration (whose lexical schema scope and provisional seed
   -- govern capture-target evaluation).
   , observeSyntaxTarget
@@ -342,7 +393,21 @@ makeSyntaxEvaluator
         -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
         -> Either InterpretingError InterpretedValue)
   -> SyntaxEvaluator
-makeSyntaxEvaluator = SyntaxEvaluator
+makeSyntaxEvaluator observeExpr =
+  makeSyntaxEvaluatorWithBindings observeExpr (\scope expr -> (, []) <$> observeExpr scope expr)
+
+makeSyntaxEvaluatorWithBindings
+  :: (Scope -> Interpreter)
+  -> (Scope -> Expression -> Either InterpretingError (InterpretedValue, [(BinderName, InterpretedValue)]))
+  -> (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
+  -> (EvaluationIdentity
+        -> Scope
+        -> ScopedDependentDeclarationBranch
+        -> Expression
+        -> [(Maybe PreparedDependentSlot, DeclarationCapture)]
+        -> Either InterpretingError InterpretedValue)
+  -> SyntaxEvaluator
+makeSyntaxEvaluatorWithBindings = SyntaxEvaluator
 
 -- | Canonical input supplies source slots. Rewriting can also supply a
 -- semantic value already observed or normalized in the caller.

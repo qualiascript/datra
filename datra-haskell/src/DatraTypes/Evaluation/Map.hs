@@ -363,6 +363,7 @@ canFlattenConcatenationOperand value = case valueView value of
     NeverForm -> False
     ExpressionBlockForm _ -> False
     DeclarationExpressionForm _ -> False
+    SyntaxExpressionForm _ -> False
     FunctionForm _ -> False
     SkipForm _ -> False
     _ -> interpretedValueHasTotalMap value

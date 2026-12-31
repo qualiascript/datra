@@ -4,6 +4,11 @@ module Evaluation.Value.Declaration
   ( makeDeclarationExpressionValue
   , declarationExpressionTypeValue
   , interpretedDeclarationExpression
+  , CapturedSyntaxExpression
+  , capturedSyntaxOrigin
+  , capturedSyntaxExpression
+  , makeSyntaxExpressionValue
+  , interpretedSyntaxExpression
   , preparedDependentSlotName
   , preparedDependentSlotOptional
   , preparedDeclarationCaptures
@@ -29,7 +34,7 @@ module Evaluation.Value.Declaration
 
 import Control.Applicative ((<|>))
 import Data.List.NonEmpty qualified as NonEmpty
-import DatraLanguage.AST (DependentDeclaration, Expression)
+import DatraLanguage.AST (DependentDeclaration, Expression, normalizeExpression)
 import DatraLanguage.SlotIndex (slotOffset, zipExact)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraTypes.Strings.Internal.Lang (langIsEmpty)
@@ -69,6 +74,24 @@ interpretedDeclarationExpression value = case valueSourceForm value of
   DeclarationExpressionForm declaration -> Just declaration
   DependentDeclarationValueForm decl ->
     interpretedDeclarationExpression (declarationEffectivePayload decl)
+  _ -> Nothing
+
+makeSyntaxExpressionValue
+  :: Scope
+  -> Expression
+  -> InterpretedValue
+makeSyntaxExpressionValue origin expression =
+  makeOpaqueSingletonValue
+    (SyntaxExpressionForm (CapturedSyntaxExpression origin expression))
+    (SyntaxExpressionSemantics (normalizeExpression expression))
+
+interpretedSyntaxExpression
+  :: InterpretedValue
+  -> Maybe CapturedSyntaxExpression
+interpretedSyntaxExpression value = case valueSourceForm value of
+  SyntaxExpressionForm captured -> Just captured
+  DependentDeclarationValueForm decl ->
+    interpretedSyntaxExpression (declarationEffectivePayload decl)
   _ -> Nothing
 
 preparedDependentSlotName :: PreparedDependentSlot -> Maybe BinderName

@@ -5,6 +5,7 @@ module Evaluation.SyntaxCapture
   , captureSyntaxExpression
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
+  , syntaxCaptureCategory
   ) where
 
 import Data.List.NonEmpty qualified as NonEmpty
@@ -135,8 +136,14 @@ isDeclarationExpressionTarget target =
 -- | Test whether a capture target (after stripping outer identifier and
 -- optional wrappers) is @Datra.Block@.
 isBlockCaptureTarget :: InterpretedValue -> Bool
-isBlockCaptureTarget target =
-  syntaxCategory (unwrapSyntaxCaptureTarget target) == Just BlockAST
+isBlockCaptureTarget target = case syntaxCaptureCategory target of
+  Just BlockAST -> True
+  _ -> False
+
+-- | Project the underlying 'SyntaxCategory' of a capture target (after
+-- stripping outer identifier and optional wrappers), if any.
+syntaxCaptureCategory :: InterpretedValue -> Maybe SyntaxCategory
+syntaxCaptureCategory = syntaxCategory . unwrapSyntaxCaptureTarget
 
 unwrapSyntaxCaptureTarget :: InterpretedValue -> InterpretedValue
 unwrapSyntaxCaptureTarget target =

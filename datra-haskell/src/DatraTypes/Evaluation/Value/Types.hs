@@ -56,6 +56,7 @@ module Evaluation.Value.Types
   , EvaluatedExpressionBlockOrigin (..)
   , EvaluatedExpressionBlock (..)
     -- * Core value forms & carriers
+  , CapturedSyntaxExpression (..)
   , SymbolicTerm
   , ValueForm (..)
   , ValueSpecification (..)
@@ -608,6 +609,14 @@ data EvaluatedExpressionBlock
       (Maybe EvaluatedExpressionBlockClosure)
   | ClosedExpressionBlock !EvaluatedExpressionBlockClosure
 
+-- | Unevaluated syntax expression paired with its lexical origin scope,
+-- inhabiting @Datra.Expr@ for lazy syntax rules. Constructors are kept private
+-- outside 'Evaluation.Value.*'.
+data CapturedSyntaxExpression = CapturedSyntaxExpression
+  { capturedSyntaxOrigin :: !Scope
+  , capturedSyntaxExpression :: !Expression
+  }
+
 type SymbolicTerm = SymbolicTermF InterpretedValue
 
 data ValueForm
@@ -620,6 +629,7 @@ data ValueForm
   | ExpressionBlockTypeForm
   | DeclarationExpressionForm (DependentDeclaration Expression)
   | DeclarationExpressionTypeForm
+  | SyntaxExpressionForm !CapturedSyntaxExpression
   | ExplicitForm EvaluatedExplicit
   | IntegerForm Integer
   | IntegerLimitForm IntegerLimit
@@ -1221,6 +1231,7 @@ interpretedTypeFamily value
       ExpressionBlockTypeForm -> ExpressionBlockTypeFamily
       DeclarationExpressionForm _ -> DeclarationExpressionTypeFamily
       DeclarationExpressionTypeForm -> DeclarationExpressionTypeFamily
+      SyntaxExpressionForm _ -> PrimitiveTypeFamily (SyntaxPrimitive ExpressionAST)
       CoalizationForm operand -> interpretedTypeFamily operand
       SkipForm payload -> interpretedTypeFamily payload
       _ -> StructuralTypeFamily
@@ -1240,6 +1251,7 @@ interpretedValueKind value
       ExpressionBlockTypeForm -> ExpressionBlockValueKind
       DeclarationExpressionForm _ -> DeclarationExpressionValueKind
       DeclarationExpressionTypeForm -> DeclarationExpressionValueKind
+      SyntaxExpressionForm _ -> DeclarationExpressionValueKind
       ExplicitForm (EvaluatedExplicit _ NaturalOrigin _) -> NaturalValueKind
       ExplicitForm _ -> ExplicitOrdinalValueKind
       IntegerForm _ -> IntegerValueKind
@@ -1323,6 +1335,7 @@ formPublicContract form = case form of
   ExpressionBlockTypeForm -> DecisionRefuted
   DeclarationExpressionForm _ -> DecisionRefuted
   DeclarationExpressionTypeForm -> DecisionRefuted
+  SyntaxExpressionForm _ -> DecisionRefuted
   ExplicitForm _ -> DecisionProved ()
   IntegerForm _ -> DecisionProved ()
   IntegerLimitForm _ -> DecisionProved ()
