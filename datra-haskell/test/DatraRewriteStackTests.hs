@@ -4984,16 +4984,17 @@ testPr3eConditionalAndRefinement = do
         unsafePerformIO $ do
           atomicModifyIORef' condCount (\n -> (n + 1, ()))
           pure (Right (booleanValue True)))
-      bumpBinding = evaluatedDependentDeclaration "bump" bumpBody
-      scopeWithBump = extendDependentDeclarations [bumpBinding] hostScope
-  rawFixture <- req "parse counted condition fixture"
-    (parseDatraRawLocatedWithSourceName "pr3e-count"
-      ("Datra.(do\n" <> unlines (ifPreamble <> ["rule out := if bump () then 10 else 20"]) <> "yield out)"))
-  rwCount <- req "rewrite counted condition fixture"
-    (rewriteStandaloneSyntax syntaxEvaluator scopeWithBump (locatedValue rawFixture))
+      bumpRaw = evaluatedDependentDeclaration "bump_raw" bumpBody
+      boolTyExpr = EitherType (Equality (natural 0) (natural 1)) (Equality (natural 0) (natural 0))
+      bumpFnExpr = FunctionApplication (FunctionTypeExpression (AtlasMap []) boolTyExpr) (ref "bump_raw")
+  (scCount, rwCountRes) <- rewriteHostFixture
+    (ifPreamble <> ["check_once := (f : (() -> Bool) -> Any) (do yield if f () then 10 else 20)"])
+    "check_once"
+  rwCount <- req "rewrite counted condition fixture" rwCountRes
+  let scopeWithBump = extendDependentDeclarations [bumpRaw] scCount
   writeIORef condCount 0
   valCount <- req "eval counted condition fixture"
-    (executeExpressionInScope scopeWithBump rwCount >>= canonicalValueText)
+    (executeExpressionInScope scopeWithBump (FunctionApplication rwCount bumpFnExpr) >>= canonicalValueText)
   finalCount <- readIORef condCount
   assertEqual "counted if evaluates to then arm" "10" valCount
   assertEqual "condition is evaluated exactly once during execution" 1 finalCount

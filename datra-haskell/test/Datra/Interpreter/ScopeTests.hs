@@ -3,6 +3,7 @@ module Datra.Interpreter.ScopeTests (scopeTests) where
 import Datra.TestSupport
 import CanonicalParsing (parseDatraAstLocatedWithSourceName)
 import Control.Monad (forM_)
+import Data.Functor.Identity (Identity (..))
 import DatraOrdinal (finiteOrdinal, naturalAtOrdinal, omega)
 import DatraTypes
   ( ScopeActivation
@@ -1491,48 +1492,41 @@ scopeProtectionTests =
           (valueAccessibleIn child protected)
         assertBool "root activation rejects child occurrence"
           (not (valueAccessibleIn root protected))
-        case withProtected1 child protected (Right . id) of
-          Left failure -> assertFailure (show failure)
-          Right actual -> do
-            assertEqual "authorized value observed inside child"
-              "3" (renderInterpretedValue actual)
-            assertBool "derived value retains protection"
-              (valueIsScopeProtected actual)
+        let actual = runIdentity (withProtected1 child protected Identity)
+        assertEqual "authorized value observed inside child"
+          "3" (renderInterpretedValue actual)
+        assertBool "derived value retains protection"
+          (valueIsScopeProtected actual)
     , testCase "an expired label produces Never without running the operation" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
             occ = firstOccurrence child
             protected = protectWithOccurrence occ (naturalValue 3)
-            result = withProtected root [protected]
+            value = runIdentity $ withProtected root [protected]
               (\_ -> error "inaccessible operation was evaluated")
-        case result of
-          Left failure -> assertBool (show failure) False
-          Right value -> assertEqual "inaccessible observation"
-            (interpretedSemantics neverValue)
-            (interpretedSemantics value)
+        assertEqual "inaccessible observation"
+          (interpretedSemantics neverValue)
+          (interpretedSemantics value)
     , testCase "derived results retain originating declaration occurrences without clobbering" $ do
         let root = initialScopeActivation
             parent = testChildActivation zeroSlot root
             child = testChildActivation zeroSlot parent
             parentOcc = firstOccurrence parent
             protected = protectWithOccurrence parentOcc (naturalValue 3)
-            result = withProtected child [protected]
-              (const (Right (naturalValue 4)))
-        case result of
-          Left failure -> assertBool (show failure) False
-          Right value -> do
-            assertBool "derived value remains protected"
-              (valueIsScopeProtected value)
-            assertBool "derived value stays accessible in parent (not clobbered by child activation)"
-              (valueAccessibleIn parent value)
-            assertBool "derived value is not accessible in root"
-              (not (valueAccessibleIn root value))
-            assertEqual "returning derived value from child to parent survives"
-              (interpretedSemantics (naturalValue 4))
-              (interpretedSemantics (handoffProtectedValue child parent value))
-            assertEqual "returning derived value out of parent collapses to Never"
-              (interpretedSemantics neverValue)
-              (interpretedSemantics (handoffProtectedValue parent root value))
+            value = runIdentity $ withProtected child [protected]
+              (const (Identity (naturalValue 4)))
+        assertBool "derived value remains protected"
+          (valueIsScopeProtected value)
+        assertBool "derived value stays accessible in parent (not clobbered by child activation)"
+          (valueAccessibleIn parent value)
+        assertBool "derived value is not accessible in root"
+          (not (valueAccessibleIn root value))
+        assertEqual "returning derived value from child to parent survives"
+          (interpretedSemantics (naturalValue 4))
+          (interpretedSemantics (handoffProtectedValue child parent value))
+        assertEqual "returning derived value out of parent collapses to Never"
+          (interpretedSemantics neverValue)
+          (interpretedSemantics (handoffProtectedValue parent root value))
     , testCase "eligible result contracts remove protection after validation" $ do
         let root = initialScopeActivation
             child = testChildActivation zeroSlot root
@@ -1615,12 +1609,11 @@ scopeProtectionTests =
             childOcc = firstOccurrence child
             rootProtected = protectWithOccurrence rootOcc (naturalValue 3)
             childProtected = protectWithOccurrence childOcc (naturalValue 4)
-            combined = withProtected2 child rootProtected childProtected
-              (\l r -> Right (makeFlatAtlasMap [l, r]))
+            combinedVal = runIdentity $ withProtected2 child rootProtected childProtected
+              (\l r -> Identity (makeFlatAtlasMap [l, r]))
             handedRoot = handoffProtectedValue child root rootProtected
         assertBool "preserved ancestor-origin protection"
           (valueIsScopeProtected handedRoot && valueAccessibleIn root handedRoot)
-        combinedVal <- either (fail . show) pure combined
         assertBool "combined protection remains accessible in child"
           (valueIsScopeProtected combinedVal && valueAccessibleIn child combinedVal)
         assertBool "combined protection is inaccessible in root due to child origin"
