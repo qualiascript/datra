@@ -12,8 +12,20 @@ module DatraLanguage.SlotIndex
   , slotSpanEndsCovering, slotSpanSplitsLeading, slotSpanRelative
   , indexedSlots, atSlot, listSlotAt, replaceSlotAt, splitAtSlot
   , indexTraversable, replaceTraversableAt, zipExact, matchingSlotIndices
+  , SlotParity (..), slotBitFlip, slotHalf, slotParity, slotPair, slotSqrtCeil
+  , SlotSet, emptySlotSet, singletonSlotSet, memberSlotSet
+  , insertSlotSet, deleteSlotSet, unionSlotSet, fromListSlotSet, toListSlotSet
+  , foldlSlotSet
+  , SlotMap, emptySlotMap, nullSlotMap, lookupSlotMap, findWithDefaultSlotMap
+  , insertSlotMap, insertWithSlotMap, alterSlotMap, deleteSlotMap
+  , keysSlotMap, elemsSlotMap, toListSlotMap, mapSlotMap, foldlWithKeySlotMap
   ) where
 
+import Data.Bits (xor)
+import Data.IntMap.Strict (IntMap)
+import Data.IntMap.Strict qualified as IntMap
+import Data.IntSet (IntSet)
+import Data.IntSet qualified as IntSet
 import Data.List (genericDrop)
 import Data.List.NonEmpty (NonEmpty)
 import Data.List.NonEmpty qualified as NonEmpty
@@ -172,3 +184,109 @@ zipExact _ _ = Nothing
 matchingSlotIndices :: (a -> Bool) -> [a] -> [SlotIndex tag]
 matchingSlotIndices predicate items =
   [index | (index, item) <- indexedSlots items, predicate item]
+
+-- | Parity bit for paired slot indices (@2*k@ vs @2*k + 1@).
+data SlotParity
+  = EvenSlot
+  | OddSlot
+  deriving stock (Eq, Ord, Enum, Bounded, Show)
+
+-- | Flip the low polarity bit of a paired slot index (@2*k <-> 2*k + 1@).
+slotBitFlip :: SlotIndex tag -> SlotIndex tag
+slotBitFlip (SlotIndex n) = SlotIndex (xor n 1)
+
+-- | Project a paired slot index back to its base slot (@n \`div\` 2@).
+slotHalf :: SlotIndex paired -> SlotIndex base
+slotHalf (SlotIndex n) = SlotIndex (n `div` 2)
+
+-- | Inspect the parity bit of a paired slot index.
+slotParity :: SlotIndex tag -> SlotParity
+slotParity (SlotIndex n) = if even n then EvenSlot else OddSlot
+
+-- | Pack a base slot and its 'SlotParity' into a paired slot.
+slotPair :: SlotIndex base -> SlotParity -> SlotIndex paired
+slotPair (SlotIndex n) EvenSlot = SlotIndex (2 * n)
+slotPair (SlotIndex n) OddSlot = SlotIndex (2 * n + 1)
+
+-- | Ceiling integer square root over non-negative slot counts (at least 1).
+slotSqrtCeil :: SlotIndex tag -> SlotIndex tag
+slotSqrtCeil (SlotIndex n)
+  | n <= 1 = SlotIndex 1
+  | otherwise =
+      let r = floor (sqrt (fromIntegral n :: Double))
+      in SlotIndex (if r * r >= n then r else r + 1)
+
+-- | Opaque phantom-tagged persistent set over 'SlotIndex' (backed by 'IntSet').
+newtype SlotSet tag = SlotSet IntSet
+  deriving stock (Eq, Show)
+
+emptySlotSet :: SlotSet tag
+emptySlotSet = SlotSet IntSet.empty
+
+singletonSlotSet :: SlotIndex tag -> SlotSet tag
+singletonSlotSet (SlotIndex n) = SlotSet (IntSet.singleton n)
+
+memberSlotSet :: SlotIndex tag -> SlotSet tag -> Bool
+memberSlotSet (SlotIndex n) (SlotSet s) = IntSet.member n s
+
+insertSlotSet :: SlotIndex tag -> SlotSet tag -> SlotSet tag
+insertSlotSet (SlotIndex n) (SlotSet s) = SlotSet (IntSet.insert n s)
+
+deleteSlotSet :: SlotIndex tag -> SlotSet tag -> SlotSet tag
+deleteSlotSet (SlotIndex n) (SlotSet s) = SlotSet (IntSet.delete n s)
+
+unionSlotSet :: SlotSet tag -> SlotSet tag -> SlotSet tag
+unionSlotSet (SlotSet a) (SlotSet b) = SlotSet (IntSet.union a b)
+
+fromListSlotSet :: [SlotIndex tag] -> SlotSet tag
+fromListSlotSet = SlotSet . IntSet.fromList . map (\(SlotIndex n) -> n)
+
+toListSlotSet :: SlotSet tag -> [SlotIndex tag]
+toListSlotSet (SlotSet s) = map SlotIndex (IntSet.toList s)
+
+foldlSlotSet :: (acc -> SlotIndex tag -> acc) -> acc -> SlotSet tag -> acc
+foldlSlotSet f z (SlotSet s) = IntSet.foldl' (\acc n -> f acc (SlotIndex n)) z s
+
+-- | Opaque phantom-tagged persistent map over 'SlotIndex' (backed by 'IntMap').
+newtype SlotMap tag a = SlotMap (IntMap a)
+  deriving stock (Eq, Show, Functor, Foldable, Traversable)
+
+emptySlotMap :: SlotMap tag a
+emptySlotMap = SlotMap IntMap.empty
+
+nullSlotMap :: SlotMap tag a -> Bool
+nullSlotMap (SlotMap m) = IntMap.null m
+
+lookupSlotMap :: SlotIndex tag -> SlotMap tag a -> Maybe a
+lookupSlotMap (SlotIndex n) (SlotMap m) = IntMap.lookup n m
+
+findWithDefaultSlotMap :: a -> SlotIndex tag -> SlotMap tag a -> a
+findWithDefaultSlotMap def (SlotIndex n) (SlotMap m) = IntMap.findWithDefault def n m
+
+insertSlotMap :: SlotIndex tag -> a -> SlotMap tag a -> SlotMap tag a
+insertSlotMap (SlotIndex n) val (SlotMap m) = SlotMap (IntMap.insert n val m)
+
+insertWithSlotMap :: (a -> a -> a) -> SlotIndex tag -> a -> SlotMap tag a -> SlotMap tag a
+insertWithSlotMap f (SlotIndex n) val (SlotMap m) = SlotMap (IntMap.insertWith f n val m)
+
+alterSlotMap :: (Maybe a -> Maybe a) -> SlotIndex tag -> SlotMap tag a -> SlotMap tag a
+alterSlotMap f (SlotIndex n) (SlotMap m) = SlotMap (IntMap.alter f n m)
+
+deleteSlotMap :: SlotIndex tag -> SlotMap tag a -> SlotMap tag a
+deleteSlotMap (SlotIndex n) (SlotMap m) = SlotMap (IntMap.delete n m)
+
+keysSlotMap :: SlotMap tag a -> [SlotIndex tag]
+keysSlotMap (SlotMap m) = map SlotIndex (IntMap.keys m)
+
+elemsSlotMap :: SlotMap tag a -> [a]
+elemsSlotMap (SlotMap m) = IntMap.elems m
+
+toListSlotMap :: SlotMap tag a -> [(SlotIndex tag, a)]
+toListSlotMap (SlotMap m) = [(SlotIndex k, v) | (k, v) <- IntMap.toList m]
+
+mapSlotMap :: (a -> b) -> SlotMap tag a -> SlotMap tag b
+mapSlotMap f (SlotMap m) = SlotMap (IntMap.map f m)
+
+foldlWithKeySlotMap :: (acc -> SlotIndex tag -> a -> acc) -> acc -> SlotMap tag a -> acc
+foldlWithKeySlotMap f z (SlotMap m) =
+  IntMap.foldlWithKey' (\acc k v -> f acc (SlotIndex k) v) z m

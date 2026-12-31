@@ -53,6 +53,7 @@ accessSource value = case valueView value of
         PrimitiveTypeForm _ -> ordinarySource []
         FunctionForm _ -> ordinarySource []
         DeclarationBranchForm _ _ -> ordinarySource []
+        InhabitantForm _ _ -> ordinarySource []
         ExpressionBlockForm _ -> ordinarySource []
         ExpressionBlockTypeForm -> ordinarySource []
         DeclarationExpressionForm _ -> ordinarySource []
@@ -170,7 +171,7 @@ semanticAccessSource semantics =
     ExplicitSemantics level value ->
       ordinarySource [singletonDescribedRange level value]
     IntegerSemantics _ -> ordinarySource []
-    IntegerLimitSemantics PositiveInfinity ->
+    IntegerLimitSemantics limit | integerLimitIsPositiveInfinity limit ->
       AccessSource
         { sourceDescribedRanges = [formulationDescribedRange naturalFormulationLevel]
         , sourceIsRangeLike = True
@@ -215,6 +216,7 @@ semanticAccessSource semantics =
     ListSemantics _ -> ordinarySource []
     StreamSemantics _ -> ordinarySource []
     CoalizationSemantics operand -> semanticAccessSource operand
+    InhabitantSemantics _ -> ordinarySource []
   where
     ordinarySource ranges = AccessSource ranges False Nothing
     rangeSource ranges = AccessSource ranges True Nothing

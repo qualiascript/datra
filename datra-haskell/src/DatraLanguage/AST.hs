@@ -3,6 +3,7 @@
 module DatraLanguage.AST
   ( SimpleIdentifierString (..)
   , GenericPolarity (..)
+  , genericPolarityOperator
   , GenericArgument (..)
   , StringTemplateInterpolation (..)
   , StringTemplateBody (..)
@@ -84,6 +85,12 @@ import DatraLanguage.StringTemplate
   , stringTemplateBodySegments
   )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
+
+-- | Single operator authority for 'GenericPolarity', shared by canonical
+-- ('Pretty') and source ('AST.Source') renderers.
+genericPolarityOperator :: GenericPolarity -> Operator
+genericPolarityOperator GenericProduct = GenericProductOperator
+genericPolarityOperator GenericSum = ExponentiationOperator
 
 declareType :: expr -> expr -> DependentDeclaration expr
 declareType headExpr annotation =
@@ -226,7 +233,6 @@ unaryExpressionOperators =
   , RangeMinusOperator
   , AdditionOperator
   , MinusOperator
-  , CoalizationOperator
   , LookupOperator
   , OptionalOperator
   ]
@@ -241,7 +247,6 @@ applyUnaryExpressionOperator operator operand = case operator of
   RangeMinusOperator -> Just (SuperEllipsisRangeMinus operand)
   AdditionOperator -> Just (Plus operand)
   MinusOperator -> Just (Minus operand)
-  CoalizationOperator -> Just (Coalization operand)
   LookupOperator -> Just (Lookup operand)
   OptionalOperator -> Just (OptionalType operand)
   _ -> Nothing
@@ -299,7 +304,7 @@ applyBinaryExpressionOperator operator left right = case operator of
   DeclarationProviderOperator -> Just $
     case qualifyDeclarationBranch (CallerProvider left) right of
       Just selected -> selected
-      Nothing -> SurfaceExpression (ProviderQualifiedExpression left right)
+      Nothing -> SurfaceExpression (AccessExpression left right)
   AccessOperator -> Just (MapAccess left right)
   SpecificationOperator -> Just (MapSpecification left right)
   SafeOverloadOperator -> Just (SafeOverload left right)
@@ -439,8 +444,8 @@ lowerExpression expression = case expression of
     UnresolvedApplication expressions ->
       lowerExpression (applicationFrom expressions)
     UnresolvedSyntaxLiteral {} -> expression
-    ProviderQualifiedExpression src body ->
-      SurfaceExpression (ProviderQualifiedExpression (lowerExpression src) (lowerExpression body))
+    AccessExpression receiver selector ->
+      SurfaceExpression (AccessExpression (lowerExpression receiver) (lowerExpression selector))
     SurfaceReverseInfix op left right ->
       lowerReverseOperator op (lowerExpression left) (lowerExpression right)
   _ -> runIdentity (traverseExpressionWith AllSyntaxChildren (Identity . lowerExpression) expression)
@@ -492,10 +497,10 @@ traverseExpressionWith
 traverseExpressionWith selection visit expression = case expression of
   AtlasMap xs -> AtlasMap <$> traverse visit xs
   ArgumentativeMap xs -> ArgumentativeMap <$> traverse visit xs
+  CoalizedMap xs -> CoalizedMap <$> traverse visit xs
   SurfaceExpression surface -> SurfaceExpression <$> traverseSurface surface
   Plus x -> Plus <$> visit x
   Minus x -> Minus <$> visit x
-  Coalization x -> Coalization <$> visit x
   OptionalType x -> OptionalType <$> visit x
   SuperEllipsisRangePlus x -> SuperEllipsisRangePlus <$> visit x
   SuperEllipsisRangeMinus x -> SuperEllipsisRangeMinus <$> visit x
@@ -573,8 +578,8 @@ traverseExpressionWith selection visit expression = case expression of
         TerminatedSequence <$> traverse visit items
       UnresolvedApplication xs -> UnresolvedApplication <$> traverse visit xs
       UnresolvedSyntaxLiteral literal -> pure (UnresolvedSyntaxLiteral literal)
-      ProviderQualifiedExpression source body ->
-        ProviderQualifiedExpression <$> visit source <*> visit body
+      AccessExpression receiver selector ->
+        AccessExpression <$> visit receiver <*> visit selector
       SurfaceReverseInfix op left right ->
         SurfaceReverseInfix op <$> visit left <*> visit right
 

@@ -11,6 +11,7 @@ import AtlasMapFederationExpression
 import Data.Maybe (isJust)
 import DatraTypes.Strings.Internal.Lang (langIsSubset, nonEmptyLangIsSubset)
 import DatraTypes.Strings.Value (stringLanguageOf)
+import Evaluation.Either (DisjointnessDecision (..), decideFederationDisjointness)
 import Evaluation.Error
   ( AtlasMapFederationOperation (AtlasMapFederationSubfederation)
   , AtlasMapFederationRefutation
@@ -21,6 +22,7 @@ import Evaluation.Error
   )
 import Evaluation.Federation (requireFederationDecision)
 import Evaluation.Identifier (identifierExpressionLang)
+import Evaluation.Inhabitation (FederationInhabitation (..))
 import Evaluation.LimitRange (integerLimitRangeIsSubfederationOf)
 import Evaluation.Specification.Decision
 import Evaluation.TypeFamily
@@ -36,6 +38,23 @@ decideValueSubfederation
 decideValueSubfederation source target
   | Just NeverForm <- exactValueForm source = DecisionProved ()
   | Just NeverForm <- exactValueForm target = DecisionRefuted
+  | Just (sourceBound, _) <- interpretedInhabitant source
+  , Nothing <- interpretedInhabitant target =
+      case decideValueSubfederation sourceBound target of
+        DecisionProved () -> DecisionProved ()
+        _ -> case decideFederationDisjointness sourceBound target of
+          DisjointnessProved -> DecisionRefuted
+          _ -> DecisionUndecidable
+  | Just (targetBound, _) <- interpretedInhabitant target =
+      if valuesProveEqual source target
+        then DecisionProved ()
+        else case decideFederationDisjointness (inhabitantBound source) targetBound of
+          DisjointnessProved -> DecisionRefuted
+          _ -> case interpretedValueInhabitation source of
+            MultipleInhabitants {}
+              | Nothing <- interpretedInhabitant source
+              , federationHasAtomicInhabitants targetBound -> DecisionRefuted
+            _ -> DecisionUndecidable
   | productFederationFormsConflict source target = DecisionRefuted
   | Just _ <- interpretedFunction source
   , Just _ <- interpretedFunction target =

@@ -12,6 +12,7 @@ module DatraLanguage.AST.Surface
   , FallbackDecomposition (..)
   , SurfaceSyntaxHandlers (..)
   , foldSurfaceSyntax
+  , loweredSurfaceHandlers
   , groupSyntax
   , openSyntaxGroup
   , isGroupedSyntax
@@ -27,7 +28,7 @@ module DatraLanguage.AST.Surface
   , lowerSurfaceReverseInfix
   , pattern UnresolvedApplication
   , pattern UnresolvedSyntaxLiteral
-  , pattern ProviderQualifiedExpression
+  , pattern AccessExpression
   , pattern ReverseMapSpecification
   , pattern ReverseOverload
   , pattern ReverseSafeOverload
@@ -60,7 +61,7 @@ data SurfaceSyntaxHandlers result = SurfaceSyntaxHandlers
   , onTerminatedSequence :: NonEmpty Expression -> result
   , onUnresolvedApplication :: [Expression] -> result
   , onUnresolvedSyntaxLiteral :: String -> result
-  , onProviderQualified :: Expression -> Expression -> result
+  , onAccess :: Expression -> Expression -> result
   , onSurfaceReverseInfix :: ReverseOperator -> Expression -> Expression -> result
   }
 
@@ -71,8 +72,30 @@ foldSurfaceSyntax handlers surface = case surface of
   Internal.TerminatedSequence items -> onTerminatedSequence handlers items
   Internal.UnresolvedApplication operands -> onUnresolvedApplication handlers operands
   Internal.UnresolvedSyntaxLiteral literal -> onUnresolvedSyntaxLiteral handlers literal
-  Internal.ProviderQualifiedExpression provider body -> onProviderQualified handlers provider body
+  Internal.AccessExpression receiver selector -> onAccess handlers receiver selector
   Internal.SurfaceReverseInfix revOp left right -> onSurfaceReverseInfix handlers revOp left right
+
+-- | Shared lowering handler for renderers ('DatraLanguage.Pretty' and
+-- 'DatraLanguage.AST.Source'): lowers transient grouping, sequence,
+-- application, and reverse-infix boundaries identically while letting each
+-- renderer own only 'UnresolvedSyntaxLiteral' and 'AccessExpression'.
+loweredSurfaceHandlers
+  :: (Expression -> result)
+  -> (String -> result)
+  -> (Expression -> Expression -> result)
+  -> SurfaceSyntaxHandlers result
+loweredSurfaceHandlers onLowered onLiteral onAccessHandler = SurfaceSyntaxHandlers
+  { onSyntaxGroup = onLowered
+  , onUnresolvedSequence = \first rest ->
+      onLowered (AtlasMap (first : map snd (NonEmpty.toList rest)))
+  , onTerminatedSequence = \items ->
+      onLowered (AtlasMap (NonEmpty.toList items))
+  , onUnresolvedApplication = onLowered . unresolvedApplicationFrom
+  , onUnresolvedSyntaxLiteral = onLiteral
+  , onAccess = onAccessHandler
+  , onSurfaceReverseInfix = \revOp left right ->
+      onLowered (lowerReverseOperator revOp left right)
+  }
 
 -- | Wrap an expression in an explicit parenthesized grouping boundary @(expr)@.
 groupSyntax :: Expression -> Expression
@@ -151,9 +174,9 @@ pattern UnresolvedSyntaxLiteral :: String -> Expression
 pattern UnresolvedSyntaxLiteral literal =
   SurfaceExpression (Internal.UnresolvedSyntaxLiteral literal)
 
-pattern ProviderQualifiedExpression :: Expression -> Expression -> Expression
-pattern ProviderQualifiedExpression provider body =
-  SurfaceExpression (Internal.ProviderQualifiedExpression provider body)
+pattern AccessExpression :: Expression -> Expression -> Expression
+pattern AccessExpression receiver selector =
+  SurfaceExpression (Internal.AccessExpression receiver selector)
 
 pattern ReverseMapSpecification :: Expression -> Expression -> Expression
 pattern ReverseMapSpecification target source =

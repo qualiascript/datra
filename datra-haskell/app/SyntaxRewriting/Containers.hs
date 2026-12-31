@@ -208,6 +208,7 @@ classifyExpressionContainer expr = case expr of
 expressionPropagatesNamedBindings :: Expression -> Bool
 expressionPropagatesNamedBindings expr = case expr of
   ArgumentativeMap {} -> True
+  CoalizedMap {} -> True
   MapConcatenation {} -> True
   FunctionTypeExpression {} -> True
   FunctionApplication {} -> True

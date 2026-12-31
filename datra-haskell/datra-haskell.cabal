@@ -208,6 +208,7 @@ library
         RangeFederation
         EllipsisNatural
         EllipsisInteger
+        IntegerLimit
         BooleanType
         NaturalRange
         ValuedNaturalRange
@@ -459,10 +460,15 @@ library
         Evaluation.Construction
         Evaluation.Coalization
         Evaluation.Boolean
+        Evaluation.Constraints
+        Evaluation.Constraints.Graph
+        Evaluation.Constraints.Implication
+        Evaluation.Constraints.Order
         Evaluation.DependentSum
         Evaluation.Either
         Evaluation.Error
         Evaluation.Federation
+        Evaluation.Federation.Lattice
         Evaluation.Federation.Structure
         Evaluation.FunctionArguments
         Evaluation.GenericNames
@@ -619,6 +625,7 @@ library datra-runtime
         Evaluation.Scope.OpenFrame
         Evaluation.Scope.Presentation
         Evaluation.Scope.Protection
+        Evaluation.Scope.Refinement
         LibraryFiles
         Parsing
         Parsing.Common

@@ -10,6 +10,7 @@ module Evaluation.Ordinal
   , ordinalGTEValues
   , requireExplicit
   , requireRangeUpperBoundary
+  , requireNaturalExponent
   ) where
 
 import DatraOrdinal
@@ -17,6 +18,7 @@ import DatraOrdinal
   , addOrdinals
   , finiteOrdinal
   , multiplyOrdinals
+  , naturalAtOrdinal
   , ordinalGT
   , ordinalGTE
   , ordinalLT
@@ -28,10 +30,10 @@ import DatraOrdinal
 import Evaluation.Construction (makeExplicit, makeExplicitValue)
 import Evaluation.Error
   ( FunctionFailure (NoApplicableFunctionAlternative)
-  , InterpretingError (FunctionEvaluationFailed)
+  , InterpretingError (ExpectedNaturalExponent, FunctionEvaluationFailed)
   )
-import Evaluation.Numerical (requireNaturalExponent)
 import Evaluation.Value
+import Numeric.Natural (Natural)
 
 ordinalSumValues
   :: InterpretedValue
@@ -117,6 +119,17 @@ requireRangeUpperBoundary value =
   case ordinalProjection (interpretedSemantics value) of
     Just boundary -> Right boundary
     Nothing -> noApplicableAlternative
+
+requireNaturalExponent
+  :: InterpretedValue
+  -> Either InterpretingError Natural
+requireNaturalExponent value =
+  case ordinalProjection (interpretedSemantics value) of
+    Just (level, ordinalValue)
+      | isNaturalFormulationLevel level ->
+          maybe (Left (ExpectedNaturalExponent (interpretedValueKind value))) Right
+            (naturalAtOrdinal ordinalValue)
+    _ -> Left (ExpectedNaturalExponent (interpretedValueKind value))
 
 noApplicableAlternative :: Either InterpretingError value
 noApplicableAlternative =

@@ -61,6 +61,7 @@ import SyntaxRewriting.Stack.Types
   , HeldCandidateStage (..)
   , HeldPhrase (..)
   , HeldScopeOpen (..)
+  , HeldScopeOpenMode (..)
   , ParentFrame
   , ReadySlot
   , RewriteTree (..)
@@ -129,11 +130,15 @@ settleBlocked rootSusp = do
       | not onlySpec || inSpec = Just (ResumeFallbackPhrase env expr occ (heldPhraseRejections held))
     matchPhrase _ _ _ _ _ _ = Nothing
 
-    matchScopeOpen onlySpec inSpec _ _ _ (LeafHeldScopeOpen held)
-      | not onlySpec || inSpec = Just (ResumeFailScopeOpen
-          (ScopedSourceOpenFailed
-            (outcomeExpression (heldScopeOpenOutcome held))
-            (missingDeclarationError (heldScopeOpenBlocker held))))
+    matchScopeOpen onlySpec inSpec env _ occ (LeafHeldScopeOpen held)
+      | not onlySpec || inSpec = Just $ case heldScopeOpenMode held of
+          HeldAccessOpen selector rejections ->
+            ResumeMapAccess env occ (heldScopeOpenOutcome held) selector rejections
+          HeldIsolatedSourceOpen {} ->
+            ResumeFailScopeOpen
+              (ScopedSourceOpenFailed
+                (outcomeExpression (heldScopeOpenOutcome held))
+                (missingDeclarationError (heldScopeOpenBlocker held)))
     matchScopeOpen _ _ _ _ _ _ = Nothing
 
 trySpeculateSubtree

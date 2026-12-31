@@ -261,10 +261,8 @@ selectCoalizationMember source operand =
       (interpretedSemantics operand) of
     Just includesInfinity ->
       case coalizedIntegerSource source of
-        Just PositiveInfinity
-          | not includesInfinity -> DecisionRefuted
-        Just NegativeInfinity
-          | not includesInfinity -> DecisionRefuted
+        Just limit
+          | not includesInfinity && integerLimitIsInfinite limit -> DecisionRefuted
         Just _ -> DecisionProved
           (EvaluatedSingletonAtlasMapMember
             (interpretedSemantics source))
@@ -293,7 +291,7 @@ selectCoalizationMember source operand =
 coalizedIntegerSource :: InterpretedValue -> Maybe IntegerLimit
 coalizedIntegerSource source =
   case interpretedInteger source of
-    Just integer -> Just (FiniteInteger integer)
+    Just integer -> Just (integerLimitFromInteger integer)
     Nothing ->
       case interpretedSemantics source of
         IntegerLimitSemantics limit -> Just limit

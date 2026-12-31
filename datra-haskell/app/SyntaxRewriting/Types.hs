@@ -206,7 +206,7 @@ data SyntaxObservationRequest
 -- Absence is never overloaded to mean failure, deferral, or irrelevance.
 data SemanticObservationOf a
   = SemanticNotRequested
-  | SemanticRequiresInvocation
+  | SemanticRequiresInvocation (Maybe a)
   | SemanticProved a
   | SemanticPublicationBlocked MissingDeclaration
   | SemanticRefuted InterpretingError

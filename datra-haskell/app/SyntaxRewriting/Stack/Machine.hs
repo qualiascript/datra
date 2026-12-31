@@ -22,7 +22,7 @@ import DatraLanguage.AST.Surface
   ( FallbackDecomposition (..)
   , decomposeUnresolvedFallback
   , unresolvedApplicationFrom
-  , pattern ProviderQualifiedExpression
+  , pattern AccessExpression
   , pattern UnresolvedSyntaxLiteral
   )
 import StringInterpolation.Matching (MatchContinuation (..))
@@ -58,7 +58,9 @@ import SyntaxRewriting.Diagnostics
   , rejectQualifiedSource
   )
 import SyntaxRewriting.Observe
-  ( classifyScopeOpenObservation
+  ( AccessReceiverDecision (..)
+  , classifyAccessReceiver
+  , classifyScopeOpenObservation
   , decideCandidate
   , finalizeOrdinary
   , finalizeOrdinaryWith
@@ -66,7 +68,6 @@ import SyntaxRewriting.Observe
   , selectCandidate
   , settleHeldRejection
   , tryOpenFinalizedIsolatedSource
-  , tryOpenFinalizedProviderGroup
   )
 import SyntaxRewriting.Stack.Container (containerHasOtherPublishingSlot)
 import SyntaxRewriting.Stack.ContainerEngine
@@ -157,6 +158,8 @@ runStack resume frames = case resume of
     continueAfterCandidates DisallowHoldPhrase env expr maybeOcc rejections frames
   ResumeOpenScope env maybeOcc held ->
     openScopeTarget env maybeOcc (heldScopeOpenOutcome held) (heldScopeOpenMode held) frames
+  ResumeMapAccess env maybeOcc receiverOutcome selector rejections ->
+    enterMapAccessSelector env maybeOcc receiverOutcome selector rejections frames
   ResumeFailScopeOpen failure ->
     liftEither (Left failure)
 
@@ -174,9 +177,9 @@ evalExpr
   -> StackFrames
   -> StackM StackResult
 evalExpr env expr maybeOcc frames = case expr of
-  ProviderQualifiedExpression provider body ->
-    let frame = ProviderFrame env body maybeOcc
-    in evalExpr env provider Nothing (pushFrame (FrameSingle frame) frames)
+  AccessExpression receiver selector ->
+    let frame = AccessReceiverFrame env selector maybeOcc
+    in evalExpr env receiver Nothing (pushFrame (FrameSingle frame) frames)
   _ -> case candidatesFor enumerateDeclarationStructuralCandidates env expr of
     [] -> continueAfterCandidates AllowHoldPhrase env expr maybeOcc [] frames
     candidates ->
@@ -543,8 +546,13 @@ returnToSingle single (SuspendedTree susp) restFrames =
   returnTree (SuspendedTree (SuspendedWrap single susp)) restFrames
 returnToSingle single (ReadyTree childOutcome childRejs) restFrames =
   case single of
-    ProviderFrame env body maybeOcc ->
-      openScopeTarget env maybeOcc childOutcome (HeldProviderOpen body) restFrames
+    AccessReceiverFrame env selector maybeOcc ->
+      openScopeTarget env maybeOcc childOutcome (HeldAccessOpen selector childRejs) restFrames
+
+    AccessSelectorFrame env receiverOutcome maybeOcc receiverRejs -> do
+      let expr = MapAccess (outcomeExpression receiverOutcome) (outcomeExpression childOutcome)
+      raw <- liftEither (finalizeOrdinary expr)
+      finishLeaf env expr maybeOcc raw (receiverRejs <> childRejs) restFrames
 
     ScopedSourceFrame env body maybeOcc rejections bodyIdent ->
       openScopeTarget env maybeOcc childOutcome
@@ -594,21 +602,39 @@ openScopeTarget
 openScopeTarget env maybeOcc sourceOutcome mode restFrames = do
   eval <- askEvaluator
   let sourceExpr = outcomeExpression sourceOutcome
-      handle obs onOpened = case classifyScopeOpenObservation sourceOutcome obs of
-        Right opened -> onOpened opened
+  case mode of
+    HeldAccessOpen selector rejections ->
+      case classifyAccessReceiver eval env sourceOutcome of
+        AccessAsProvider providerScope ->
+          let candidates = candidatesFor enumerateDeclarationStructuralCandidates providerScope selector
+              search = initialCandidateSearch (RewriteQualifiedPhrase sourceExpr) candidates
+          in searchCandidates env selector maybeOcc search restFrames
+        AccessAsMap ->
+          enterMapAccessSelector env maybeOcc sourceOutcome selector rejections restFrames
+        AccessReceiverBlocked missing ->
+          let leaf = SuspendedLeaf env sourceExpr maybeOcc
+                (LeafHeldScopeOpen (HeldScopeOpen sourceOutcome mode missing))
+          in returnTree (SuspendedTree leaf) restFrames
+    HeldIsolatedSourceOpen body rejections bodyIdent ->
+      case classifyScopeOpenObservation sourceOutcome (tryOpenFinalizedIsolatedSource eval env sourceOutcome) of
+        Right opened ->
+          let bodyEnv = enterDependentDeclarationScope bodyIdent opened
+              nextFrame = ScopedBodyFrame env sourceOutcome maybeOcc rejections bodyIdent
+          in evalExpr bodyEnv body Nothing (pushFrame (FrameSingle nextFrame) restFrames)
         Left (Left missing) ->
           let leaf = SuspendedLeaf env sourceExpr maybeOcc
                 (LeafHeldScopeOpen (HeldScopeOpen sourceOutcome mode missing))
           in returnTree (SuspendedTree leaf) restFrames
         Left (Right failure) -> liftEither (Left failure)
-  case mode of
-    HeldProviderOpen body ->
-      handle (tryOpenFinalizedProviderGroup eval env sourceOutcome) $ \providerScope ->
-        let candidates = candidatesFor enumerateDeclarationStructuralCandidates providerScope body
-            search = initialCandidateSearch (RewriteQualifiedPhrase sourceExpr) candidates
-        in searchCandidates env body maybeOcc search restFrames
-    HeldIsolatedSourceOpen body rejections bodyIdent ->
-      handle (tryOpenFinalizedIsolatedSource eval env sourceOutcome) $ \opened ->
-        let bodyEnv = enterDependentDeclarationScope bodyIdent opened
-            nextFrame = ScopedBodyFrame env sourceOutcome maybeOcc rejections bodyIdent
-        in evalExpr bodyEnv body Nothing (pushFrame (FrameSingle nextFrame) restFrames)
+
+enterMapAccessSelector
+  :: Scope
+  -> Maybe DeclarationOccurrence
+  -> RewriteOutcome
+  -> Expression
+  -> [CandidateRejection]
+  -> StackFrames
+  -> StackM StackResult
+enterMapAccessSelector env maybeOcc receiverOutcome selector rejections restFrames =
+  let nextFrame = AccessSelectorFrame env receiverOutcome maybeOcc rejections
+  in evalExpr env selector Nothing (pushFrame (FrameSingle nextFrame) restFrames)

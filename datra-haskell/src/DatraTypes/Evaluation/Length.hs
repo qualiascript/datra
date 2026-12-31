@@ -8,13 +8,13 @@ import Evaluation.Error
   , MapLengthFailure (..)
   )
 import Evaluation.Numerical
-  ( IntegerLimit (PositiveInfinity)
-  , makeIntegerLimit
+  ( makeIntegerLimit
   )
 import Evaluation.Value
   ( InterpretedValue
   , interpretedLengthable
   , lengthableOrderType
+  , positiveInfinityLimit
   )
 
 -- | Return the exact ordered length of an object's final Atlas page whenever
@@ -27,7 +27,7 @@ mapLengthValue value = case interpretedLengthable value of
   Nothing -> Left (MapLengthFailed IndeterminateMapLength)
   Just lengthable
     | Just finite <- naturalAtOrdinal orderType -> Right (makeNatural finite)
-    | orderType == omega -> Right (makeIntegerLimit PositiveInfinity)
+    | orderType == omega -> Right (makeIntegerLimit positiveInfinityLimit)
     | otherwise ->
       Left (MapLengthFailed (MapLengthExceedsNaturalLimit orderType))
     where

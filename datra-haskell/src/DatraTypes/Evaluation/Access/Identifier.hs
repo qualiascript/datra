@@ -66,7 +66,7 @@ accessDependentArgumentType original decl insertionValue = do
     valueAt identifierStringValue position
       | isZeroOrdinal position = Just identifierStringValue
       | position == finiteOrdinal 1 = Just underlying
-      | otherwise = interpretedMapValueAt sourceMap position
+      | otherwise = Nothing
 
     sourceMap = interpretedMap original
     sourceOrderType = interpretedMapFinalOrderType sourceMap

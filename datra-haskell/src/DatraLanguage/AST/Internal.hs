@@ -166,9 +166,10 @@ data SurfaceSyntax
   -- | Symbolic word not claimed by the core grammar; resolved by declarative
   -- syntax rewriting.
   | UnresolvedSyntaxLiteral !String
-  -- | Select a syntax branch from the provider on the left while keeping
-  -- capture expressions in the caller's lexical scope.
-  | ProviderQualifiedExpression !Expression !Expression
+  -- | Unified tight @@ access expression. Rewriting classifies the receiver
+  -- lazily into either a lexical syntax provider (qualified phrase selection)
+  -- or an ordinary map receiver (lowered to 'MapAccess').
+  | AccessExpression !Expression !Expression
   -- | Written reverse-order infix operator (@<~@, @>>@, @>>>@), lowered to
   -- 'MapSpecification', 'Overload', or 'SafeOverload' during rewriting.
   | SurfaceReverseInfix !ReverseOperator !Expression !Expression
@@ -184,6 +185,7 @@ data Expression
   | IdentifierExpression Expression
   | AtlasMap [Expression]
   | ArgumentativeMap [Expression]
+  | CoalizedMap [Expression]
   | MapExpansion Expression Expression
   | SuperEllipsisRange Expression Expression
   | SuperEllipsisRangePlus Expression
@@ -201,7 +203,6 @@ data Expression
   | LessThanOrEqual Expression Expression
   | GreaterThan Expression Expression
   | GreaterThanOrEqual Expression Expression
-  | Coalization Expression
   | Fun Expression
   | GenericIntroductionExpression (GenericArgument Expression)
   | FunctionTypeExpression Expression Expression

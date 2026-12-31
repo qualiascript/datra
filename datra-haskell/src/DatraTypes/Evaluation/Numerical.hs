@@ -7,7 +7,10 @@ module Evaluation.Numerical
   , multiplyValues
   , exponentiateValues
   , compareIntegerLimitValues
-  , IntegerLimit (..)
+  , decideOrderComparison
+  , discreteNextValue
+  , discretePrevValue
+  , IntegerLimit
   , integerLimitProjection
   , requireIntegerLimit
   , complementedIntegerTypeIncludesInfinity
@@ -24,11 +27,13 @@ module Evaluation.Numerical
   , liftNumericalFailure
   ) where
 
+import DatraLanguage.SlotIndex (nextSlot, slotOffset, zeroSlot)
 import DatraOrdinal
   ( Ordinal
   , finiteOrdinal
   , naturalAtOrdinal
   )
+import Evaluation.Constraints.Order (OrderRelation (..))
 import Evaluation.Error
   ( FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretingError (..)
@@ -39,6 +44,9 @@ import Evaluation.Construction
   , makeFormulation
   , makeInteger
   )
+import Evaluation.Ordinal (requireNaturalExponent)
+import Evaluation.Range (integerTypeValue)
+import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value
 import IntegerRange.Interval (IntegerRangeTarget (..))
 import NaturalRange qualified
@@ -54,6 +62,10 @@ import NumericalOperators.Semantics
   )
 import NumericalOperators.NumericalOperand (someSuperEllipsis)
 import SuperEllipsisInsertion (fullSomeSuperEllipsisInsertion)
+
+zeroNatural, oneNatural :: Natural
+zeroNatural = slotOffset zeroSlot
+oneNatural = slotOffset (nextSlot zeroSlot)
 
 -- | Pure domain failure for numerical operations, keeping arithmetic decoupled
 -- from scope-bound source presentation. Outer callers lift via
@@ -74,63 +86,140 @@ liftNumericalFailure _ (Right value) = Right value
 liftNumericError :: Either InterpretingError a -> Either NumericalFailure a
 liftNumericError = either (Left . NumericalInterpretingError) Right
 
+liftLimitBinary
+  :: (IntegerLimit -> IntegerLimit -> Maybe IntegerLimit)
+  -> InterpretedValue
+  -> InterpretedValue
+  -> IntegerLimit
+  -> IntegerLimit
+  -> Either NumericalFailure InterpretedValue
+liftLimitBinary op leftValue rightValue leftLimit rightLimit =
+  case op leftLimit rightLimit of
+    Just result -> Right (makeIntegerLimit result)
+    Nothing -> Left (ImpossibleNumericalOperands leftValue rightValue)
+
 addValues
   :: InterpretedValue
   -> InterpretedValue
   -> Either NumericalFailure InterpretedValue
-addValues left right = do
-  case (integerLimitProjection left, integerLimitProjection right) of
-    (Just leftLimit, Just rightLimit) ->
-      addIntegerLimits left right leftLimit rightLimit
-    _ -> case (numericalProjection left, numericalProjection right) of
-      (Just (IntegerNumerical _), _) -> liftNumericError (integerBinary (+) left right)
-      (_, Just (IntegerNumerical _)) -> liftNumericError (integerBinary (+) left right)
-      _ -> liftNumericError $ do
-        leftValue <- requireFiniteNumerical left
-        rightValue <- requireFiniteNumerical right
-        pure (makeNumericalResult
-          (addNumericalDenotations leftValue rightValue))
+addValues left right
+  | hasOpenOperand left right = openBinaryNumerical SymbolicAdd left right
+  | otherwise =
+      case (integerLimitProjection left, integerLimitProjection right) of
+        (Just leftLimit, Just rightLimit) ->
+          liftLimitBinary integerLimitAdd left right leftLimit rightLimit
+        _ -> liftNumericError $ do
+          leftValue <- requireFiniteNumerical left
+          rightValue <- requireFiniteNumerical right
+          pure (makeNumericalResult (addNumericalDenotations leftValue rightValue))
 
 subtractValues
   :: InterpretedValue
   -> InterpretedValue
   -> Either NumericalFailure InterpretedValue
-subtractValues left right = do
-  leftValue <- liftNumericError (requireIntegerLimit left)
-  rightValue <- liftNumericError (requireIntegerLimit right)
-  addIntegerLimits left right leftValue (negateIntegerLimit rightValue)
+subtractValues left right
+  | hasOpenOperand left right = openBinaryNumerical SymbolicSub left right
+  | otherwise = do
+      leftValue <- liftNumericError (requireIntegerLimit left)
+      rightValue <- liftNumericError (requireIntegerLimit right)
+      liftLimitBinary integerLimitSub left right leftValue rightValue
 
 plusValue
   :: InterpretedValue
   -> Either InterpretingError InterpretedValue
-plusValue value =
-  case integerLimitProjection value of
-    Just integer -> Right (makeIntegerLimit integer)
-    Nothing -> makeNumericalResult <$> requireFiniteNumerical value
+plusValue value
+  | Just (bound, term) <- interpretedInhabitant value =
+      if isValuedNumericalTarget (interpretedSemantics bound)
+        then Right (makeInhabitantValue bound term)
+        else noApplicableAlternative
+  | otherwise =
+      case integerLimitProjection value of
+        Just limit -> Right (makeIntegerLimit limit)
+        Nothing -> makeNumericalResult <$> requireFiniteNumerical value
 
 minusValue
   :: InterpretedValue
   -> Either InterpretingError InterpretedValue
-minusValue value =
-  makeIntegerLimit . negateIntegerLimit
-    <$> requireIntegerLimit value
+minusValue value
+  | Just (bound, term) <- interpretedInhabitant value =
+      if isValuedNumericalTarget (interpretedSemantics bound)
+        then (\intT -> makeInhabitantValue intT (SymbolicNegate term)) <$> integerTypeValue
+        else noApplicableAlternative
+  | otherwise =
+      makeIntegerLimit . integerLimitNegate
+        <$> requireIntegerLimit value
 
 multiplyValues
   :: InterpretedValue
   -> InterpretedValue
   -> Either NumericalFailure InterpretedValue
-multiplyValues left right = do
-  case (integerLimitProjection left, integerLimitProjection right) of
-    (Just leftLimit, Just rightLimit) ->
-      multiplyIntegerLimits left right leftLimit rightLimit
-    _ -> case (numericalProjection left, numericalProjection right) of
-      (Just (IntegerNumerical _), _) -> liftNumericError (integerBinary (*) left right)
-      (_, Just (IntegerNumerical _)) -> liftNumericError (integerBinary (*) left right)
-      _ -> liftNumericError $ do
-        leftValue <- requireFiniteNumerical left
-        rightValue <- requireFiniteNumerical right
-        pure (makeNumericalResult
-          (multiplyNumericalDenotations leftValue rightValue))
+multiplyValues left right
+  | hasOpenOperand left right = openBinaryNumerical SymbolicMul left right
+  | otherwise =
+      case (integerLimitProjection left, integerLimitProjection right) of
+        (Just leftLimit, Just rightLimit) ->
+          liftLimitBinary integerLimitMul left right leftLimit rightLimit
+        _ -> liftNumericError $ do
+          leftValue <- requireFiniteNumerical left
+          rightValue <- requireFiniteNumerical right
+          pure (makeNumericalResult (multiplyNumericalDenotations leftValue rightValue))
+
+hasOpenOperand :: InterpretedValue -> InterpretedValue -> Bool
+hasOpenOperand left right = case (interpretedInhabitant left, interpretedInhabitant right) of
+  (Nothing, Nothing) -> False
+  _ -> True
+
+openBinaryNumerical
+  :: (SymbolicTerm -> SymbolicTerm -> SymbolicTerm)
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Either NumericalFailure InterpretedValue
+openBinaryNumerical mkTerm left right =
+  let lBound = inhabitantBound left
+      rBound = inhabitantBound right
+  in if isValuedNumericalTarget (interpretedSemantics lBound)
+        && isValuedNumericalTarget (interpretedSemantics rBound)
+      then liftNumericError $
+        (\intT -> makeInhabitantValue intT (mkTerm (symbolicTermOf left) (symbolicTermOf right)))
+          <$> integerTypeValue
+      else liftNumericError noApplicableAlternative
+
+-- | Decide @left < right@ ('StrictOrder') or @left <= right@ ('NonStrictOrder')
+-- across concrete integer limits and open 'InhabitantForm' operands.
+decideOrderComparison
+  :: OrderRelation
+  -> InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError (Decision ())
+decideOrderComparison rel left right
+  | hasOpenOperand left right =
+      let lBound = inhabitantBound left
+          rBound = inhabitantBound right
+      in if not (isValuedNumericalTarget (interpretedSemantics lBound)
+              && isValuedNumericalTarget (interpretedSemantics rBound))
+          then noApplicableAlternative
+          else if valuesProveEqual left right
+            then Right $ case rel of
+              StrictOrder -> DecisionRefuted
+              NonStrictOrder -> DecisionProved ()
+            else Right DecisionUndecidable
+  | otherwise = do
+      ordering <- compareIntegerLimitValues left right
+      pure $ case (rel, ordering) of
+        (StrictOrder, LT) -> DecisionProved ()
+        (StrictOrder, _) -> DecisionRefuted
+        (NonStrictOrder, GT) -> DecisionRefuted
+        (NonStrictOrder, _) -> DecisionProved ()
+
+-- | Discrete immediate successor / predecessor for finite ordered values
+-- (enabling @10 < x => 11 <= x@ and @x < 10 => x <= 9@ in 'OrderGraph').
+discreteNextValue :: InterpretedValue -> Maybe InterpretedValue
+discreteNextValue value =
+  makeIntegerLimit <$> (integerLimitProjection value >>= integerLimitSucc)
+
+discretePrevValue :: InterpretedValue -> Maybe InterpretedValue
+discretePrevValue value =
+  makeIntegerLimit <$> (integerLimitProjection value >>= integerLimitPred)
 
 exponentiateValues
   :: InterpretedValue
@@ -139,89 +228,16 @@ exponentiateValues
 exponentiateValues base exponentValue = do
   naturalPower <- requireNaturalExponent exponentValue
   case integerLimitProjection base of
-    Just integer ->
-      pure (makeIntegerLimit (powerIntegerLimit integer naturalPower))
+    Just limit ->
+      pure (makeIntegerLimit (integerLimitPow limit naturalPower))
     Nothing -> do
       baseValue <- requireFiniteNumerical base
       pure (makeNumericalResult
         (exponentiateNumericalDenotation baseValue naturalPower))
 
-integerBinary
-  :: (Integer -> Integer -> Integer)
-  -> InterpretedValue
-  -> InterpretedValue
-  -> Either InterpretingError InterpretedValue
-integerBinary operation left right = do
-  leftValue <- requireFiniteInteger left
-  rightValue <- requireFiniteInteger right
-  pure (makeInteger (operation leftValue rightValue))
-
-addIntegerLimits
-  :: InterpretedValue
-  -> InterpretedValue
-  -> IntegerLimit
-  -> IntegerLimit
-  -> Either NumericalFailure InterpretedValue
-addIntegerLimits leftValue rightValue PositiveInfinity NegativeInfinity =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-addIntegerLimits leftValue rightValue NegativeInfinity PositiveInfinity =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-addIntegerLimits _ _ PositiveInfinity _ =
-  Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ _ PositiveInfinity =
-  Right (makeIntegerLimit PositiveInfinity)
-addIntegerLimits _ _ NegativeInfinity _ =
-  Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ _ _ NegativeInfinity =
-  Right (makeIntegerLimit NegativeInfinity)
-addIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
-  Right (makeInteger (left + right))
-
-multiplyIntegerLimits
-  :: InterpretedValue
-  -> InterpretedValue
-  -> IntegerLimit
-  -> IntegerLimit
-  -> Either NumericalFailure InterpretedValue
-multiplyIntegerLimits leftValue rightValue (FiniteInteger 0) PositiveInfinity =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-multiplyIntegerLimits leftValue rightValue (FiniteInteger 0) NegativeInfinity =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-multiplyIntegerLimits leftValue rightValue PositiveInfinity (FiniteInteger 0) =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-multiplyIntegerLimits leftValue rightValue NegativeInfinity (FiniteInteger 0) =
-  Left (ImpossibleNumericalOperands leftValue rightValue)
-multiplyIntegerLimits _ _ (FiniteInteger left) (FiniteInteger right) =
-  Right (makeInteger (left * right))
-multiplyIntegerLimits _ _ left right =
-  Right (makeIntegerLimit
-    (if integerLimitSign left == integerLimitSign right
-      then PositiveInfinity
-      else NegativeInfinity))
-
-integerLimitSign :: IntegerLimit -> Ordering
-integerLimitSign NegativeInfinity = LT
-integerLimitSign PositiveInfinity = GT
-integerLimitSign (FiniteInteger value) = compare value 0
-
-negateIntegerLimit :: IntegerLimit -> IntegerLimit
-negateIntegerLimit NegativeInfinity = PositiveInfinity
-negateIntegerLimit PositiveInfinity = NegativeInfinity
-negateIntegerLimit (FiniteInteger integer) = FiniteInteger (negate integer)
-
-powerIntegerLimit :: IntegerLimit -> Natural -> IntegerLimit
-powerIntegerLimit _ 0 = FiniteInteger 1
-powerIntegerLimit (FiniteInteger integer) power =
-  FiniteInteger (integer ^ power)
-powerIntegerLimit PositiveInfinity _ = PositiveInfinity
-powerIntegerLimit NegativeInfinity power
-  | even power = PositiveInfinity
-  | otherwise = NegativeInfinity
-
 makeIntegerLimit :: IntegerLimit -> InterpretedValue
-makeIntegerLimit NegativeInfinity = makeNegativeInfinity
-makeIntegerLimit PositiveInfinity = makePositiveInfinity
-makeIntegerLimit (FiniteInteger integer) = makeInteger integer
+makeIntegerLimit =
+  foldIntegerLimit makeNegativeInfinity makeInteger makePositiveInfinity
 
 -- Negative infinity is a typed numerical atom. Its sign is semantic data; it
 -- must not be reconstructed through the source spellings of Std.Maybe or a
@@ -229,9 +245,9 @@ makeIntegerLimit (FiniteInteger integer) = makeInteger integer
 makeNegativeInfinity :: InterpretedValue
 makeNegativeInfinity = value
   where
-    semantics = IntegerLimitSemantics NegativeInfinity
+    semantics = IntegerLimitSemantics negativeInfinityLimit
     value = makeTotalAtlasMapValue
-      (IntegerLimitForm NegativeInfinity)
+      (IntegerLimitForm negativeInfinityLimit)
       NoInsertion
       (singletonMap semantics value)
       semantics
@@ -242,11 +258,11 @@ makePositiveInfinity :: InterpretedValue
 makePositiveInfinity = value
   where
     underlying = FormulationSemantics naturalFormulationLevel
-    semantics = IntegerLimitSemantics PositiveInfinity
+    semantics = IntegerLimitSemantics positiveInfinityLimit
     value =
       makeTotalAtlasMapValue
-        (FormulationForm (someSuperEllipsis 1))
-        (ValidInsertion (fullSomeSuperEllipsisInsertion 0))
+        (FormulationForm (someSuperEllipsis (formulationLevelNumber naturalFormulationLevel)))
+        (ValidInsertion (fullSomeSuperEllipsisInsertion (formulationLevelNumber dotFormulationLevel)))
         (singletonMap underlying value)
         semantics
 
@@ -294,8 +310,9 @@ integerLimitNameImage value
   | Just (IntegerRangeDescription ValuedIntegerRangeKind _ endpoint) <-
       interpretedIntegerRangeDescription value =
       case endpoint of
-        IntegerRangeBounded PositiveInfinity -> Just (True, False)
-        IntegerRangeBounded NegativeInfinity -> Just (False, True)
+        IntegerRangeBounded limit
+          | integerLimitIsPositiveInfinity limit -> Just (True, False)
+          | integerLimitIsNegativeInfinity limit -> Just (False, True)
         _ -> Just (False, False)
   | otherwise = Nothing
   where
@@ -308,7 +325,7 @@ requireFiniteNumerical value =
   case numericalProjection value of
     Just (FormulationNumerical level)
       | level == dotFormulationLevel ->
-          Right (ExplicitDenotation (finiteOrdinal 1))
+          Right (ExplicitDenotation (finiteOrdinal oneNatural))
     Just (ExplicitNumerical level ordinalValue)
       | isNaturalFormulationLevel level
       , Just _ <- naturalAtOrdinal ordinalValue ->
@@ -318,20 +335,6 @@ requireFiniteNumerical value =
 noApplicableAlternative :: Either InterpretingError value
 noApplicableAlternative =
   Left (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-
-requireNaturalExponent
-  :: InterpretedValue
-  -> Either InterpretingError Natural
-requireNaturalExponent value =
-  case numericalProjection value of
-    Just (ExplicitNumerical level ordinalValue)
-      | isNaturalFormulationLevel level ->
-          case naturalAtOrdinal ordinalValue of
-            Just natural -> Right natural
-            Nothing -> rejection
-    _ -> rejection
-  where
-    rejection = Left (ExpectedNaturalExponent (interpretedValueKind value))
 
 -- | Compare the shared numerical projections of two values.  'Nothing'
 -- means at least one operand does not participate in numerical coercion.
@@ -360,15 +363,15 @@ integerLimitSemantics :: ValueSemantics -> Maybe IntegerLimit
 integerLimitSemantics semantics =
   case semantics of
     CoalizationSemantics operand -> integerLimitSemantics operand
-    IntegerSemantics integer -> Just (FiniteInteger integer)
+    IntegerSemantics integer -> Just (integerLimitFromInteger integer)
     IntegerLimitSemantics limit -> Just limit
     ExplicitSemantics level ordinalValue
       | isNaturalFormulationLevel level ->
-          FiniteInteger . toInteger <$> naturalAtOrdinal ordinalValue
+          integerLimitFromNatural <$> naturalAtOrdinal ordinalValue
     FormulationSemantics level
-      | isNaturalFormulationLevel level -> Just PositiveInfinity
-    SkipSemantics _ -> Just (FiniteInteger 1)
-    MapSemantics pages [] | isEmptyPages pages -> Just (FiniteInteger 0)
+      | isNaturalFormulationLevel level -> Just positiveInfinityLimit
+    SkipSemantics _ -> Just oneLimit
+    MapSemantics pages [] | isEmptyPages pages -> Just zeroLimit
     MapSemantics _ [magnitude, complement] -> do
       nonnegative <- integerLimitSemantics magnitude >>= requireNonnegative
       complementedIntegerValue nonnegative complement
@@ -378,21 +381,13 @@ integerLimitSemantics semantics =
         then integerLimitSemantics source
         else Nothing
   where
-    requireNonnegative limit =
-      case limit of
-        FiniteInteger integer
-          | integer >= 0 -> Just limit
-        PositiveInfinity -> Just limit
-        _ -> Nothing
+    requireNonnegative limit
+      | integerLimitIsNonNegative limit = Just limit
+      | otherwise = Nothing
 
     complementedIntegerValue magnitude complement
       | absentComplement complement = Just magnitude
-      | presentComplement complement =
-          Just
-            (case magnitude of
-              FiniteInteger integer -> FiniteInteger (negate integer - 1)
-              PositiveInfinity -> NegativeInfinity
-              NegativeInfinity -> NegativeInfinity)
+      | presentComplement complement = Just (integerLimitComplement magnitude)
       | otherwise = Nothing
 
     absentComplement NothingSemantics = True
@@ -415,15 +410,16 @@ numericalSemantics semantics =
     ExplicitSemantics level ordinalValue ->
       Just (ExplicitNumerical level ordinalValue)
     IntegerSemantics integer -> Just (IntegerNumerical integer)
-    IntegerLimitSemantics PositiveInfinity ->
-      Just (FormulationNumerical naturalFormulationLevel)
-    IntegerLimitSemantics NegativeInfinity -> Nothing
-    IntegerLimitSemantics (FiniteInteger integer) ->
-      Just (IntegerNumerical integer)
+    IntegerLimitSemantics limit ->
+      foldIntegerLimit
+        Nothing
+        (Just . IntegerNumerical)
+        (Just (FormulationNumerical naturalFormulationLevel))
+        limit
     FormulationSemantics level -> Just (FormulationNumerical level)
-    SkipSemantics _ -> Just (ExplicitNumerical naturalFormulationLevel (finiteOrdinal 1))
+    SkipSemantics _ -> Just (ExplicitNumerical naturalFormulationLevel (finiteOrdinal oneNatural))
     MapSemantics pages [] | isEmptyPages pages ->
-      Just (ExplicitNumerical naturalFormulationLevel (finiteOrdinal 0))
+      Just (ExplicitNumerical naturalFormulationLevel (finiteOrdinal zeroNatural))
     _ -> do
       (source, target) <- numericalSpecification semantics
       if isValuedNumericalTarget target
@@ -501,14 +497,15 @@ nonnegativeMagnitude semantics =
   case semantics of
     CoalizationSemantics operand -> nonnegativeMagnitude operand
     NaturalTypeSemantics -> Just False
-    ValuedNaturalRangeSemantics 0 NaturalRange.UpwardsTarget -> Just False
+    ValuedNaturalRangeSemantics start NaturalRange.UpwardsTarget
+      | integerLimitIsZero (integerLimitFromNatural start) -> Just False
     ConcatenationSemantics members
       | any isPositiveInfinity members
       , all (\member -> isPositiveInfinity member
           || nonnegativeMagnitude member == Just False) members -> Just True
     _ -> Nothing
   where
-    isPositiveInfinity (IntegerLimitSemantics PositiveInfinity) = True
+    isPositiveInfinity (IntegerLimitSemantics limit) = integerLimitIsPositiveInfinity limit
     isPositiveInfinity (FormulationSemantics level) = isNaturalFormulationLevel level
     isPositiveInfinity _ = False
 
@@ -543,9 +540,8 @@ projectionOrdinal projection =
     ExplicitNumerical _ ordinalValue -> Just ordinalValue
     FormulationNumerical level ->
       Just (numericalDenotationOrdinal (FormulationDenotation (formulationLevelNumber level)))
-    IntegerNumerical integer
-      | integer >= 0 -> Just (finiteOrdinal (fromInteger integer))
-      | otherwise -> Nothing
+    IntegerNumerical integer ->
+      finiteOrdinal <$> integerLimitToFiniteNatural (integerLimitFromInteger integer)
 
 makeNumericalResult :: NumericalDenotation -> InterpretedValue
 makeNumericalResult (ExplicitDenotation value) =
@@ -576,101 +572,82 @@ data ConstantNumericalAnalysis
   | NumericalOperationUndecidable
 
 -- | Single authority classifying a unary or constant-operand binary numerical
--- operation over an operand domain. Shares the exact infinity-indeterminacy
--- rules of 'addIntegerLimits' and 'multiplyIntegerLimits'.
+-- operation over an operand domain. Delegates all arithmetic and infinity
+-- indeterminacy directly to 'IntegerLimit'.
 analyzeConstantNumericalOperation
   :: ConstantNumericalOperation
   -> InterpretedValue
   -> ConstantNumericalAnalysis
 analyzeConstantNumericalOperation op domain = case op of
   NumericalNegateOp ->
-    NumericalOperationBijection (Just . negateIntegerLimit) (Just . negateIntegerLimit)
+    NumericalOperationBijection (Just . integerLimitNegate) (Just . integerLimitNegate)
   NumericalAddConstant constantVal -> case integerLimitProjection constantVal of
     Nothing -> NumericalOperationUndecidable
-    Just (FiniteInteger c) ->
-      NumericalOperationBijection
-        (Just . addFinite c)
-        (Just . addFinite (negate c))
-    Just PositiveInfinity
-      | domainIncludesNegativeInfinity domain ->
-          NumericalOperationImpossibleForDomain domain constantVal
-      | otherwise -> NumericalOperationConstant PositiveInfinity
-    Just NegativeInfinity
-      | domainIncludesPositiveInfinity domain ->
-          NumericalOperationImpossibleForDomain domain constantVal
-      | otherwise -> NumericalOperationConstant NegativeInfinity
+    Just c
+      | integerLimitIsPositiveInfinity c ->
+          if domainIncludesNegativeInfinity domain
+            then NumericalOperationImpossibleForDomain domain constantVal
+            else NumericalOperationConstant positiveInfinityLimit
+      | integerLimitIsNegativeInfinity c ->
+          if domainIncludesPositiveInfinity domain
+            then NumericalOperationImpossibleForDomain domain constantVal
+            else NumericalOperationConstant negativeInfinityLimit
+      | otherwise ->
+          NumericalOperationBijection
+            (integerLimitAdd c)
+            (integerLimitAdd (integerLimitNegate c))
   NumericalSubtractConstant constantVal -> case integerLimitProjection constantVal of
     Nothing -> NumericalOperationUndecidable
-    Just (FiniteInteger c) ->
-      NumericalOperationBijection
-        (Just . addFinite (negate c))
-        (Just . addFinite c)
-    Just PositiveInfinity
-      | domainIncludesPositiveInfinity domain ->
-          NumericalOperationImpossibleForDomain domain constantVal
-      | otherwise -> NumericalOperationConstant NegativeInfinity
-    Just NegativeInfinity
-      | domainIncludesNegativeInfinity domain ->
-          NumericalOperationImpossibleForDomain domain constantVal
-      | otherwise -> NumericalOperationConstant PositiveInfinity
+    Just c
+      | integerLimitIsPositiveInfinity c ->
+          if domainIncludesPositiveInfinity domain
+            then NumericalOperationImpossibleForDomain domain constantVal
+            else NumericalOperationConstant negativeInfinityLimit
+      | integerLimitIsNegativeInfinity c ->
+          if domainIncludesNegativeInfinity domain
+            then NumericalOperationImpossibleForDomain domain constantVal
+            else NumericalOperationConstant positiveInfinityLimit
+      | otherwise ->
+          NumericalOperationBijection
+            (\x -> integerLimitSub x c)
+            (integerLimitAdd c)
   NumericalSubtractFromConstant constantVal -> case integerLimitProjection constantVal of
     Nothing -> NumericalOperationUndecidable
-    Just (FiniteInteger c) ->
-      NumericalOperationBijection
-        (Just . subFromFinite c)
-        (Just . subFromFinite c)
-    Just PositiveInfinity
-      | domainIncludesPositiveInfinity domain ->
-          NumericalOperationImpossibleForDomain constantVal domain
-      | otherwise -> NumericalOperationConstant PositiveInfinity
-    Just NegativeInfinity
-      | domainIncludesNegativeInfinity domain ->
-          NumericalOperationImpossibleForDomain constantVal domain
-      | otherwise -> NumericalOperationConstant NegativeInfinity
+    Just c
+      | integerLimitIsPositiveInfinity c ->
+          if domainIncludesPositiveInfinity domain
+            then NumericalOperationImpossibleForDomain constantVal domain
+            else NumericalOperationConstant positiveInfinityLimit
+      | integerLimitIsNegativeInfinity c ->
+          if domainIncludesNegativeInfinity domain
+            then NumericalOperationImpossibleForDomain constantVal domain
+            else NumericalOperationConstant negativeInfinityLimit
+      | otherwise ->
+          NumericalOperationBijection (integerLimitSub c) (integerLimitSub c)
   NumericalMultiplyConstant constantVal -> case integerLimitProjection constantVal of
     Nothing -> NumericalOperationUndecidable
-    Just (FiniteInteger 0)
-      | domainIncludesAnyInfinity domain ->
-          NumericalOperationImpossibleForDomain domain constantVal
-      | otherwise -> NumericalOperationConstant (FiniteInteger 0)
-    Just (FiniteInteger 1) ->
-      NumericalOperationBijection Just Just
-    Just (FiniteInteger (-1)) ->
-      NumericalOperationBijection (Just . negateIntegerLimit) (Just . negateIntegerLimit)
-    Just (FiniteInteger c) ->
-      NumericalOperationBijection
-        (Just . mulNonZeroFinite c)
-        (divNonZeroFinite c)
-    Just PositiveInfinity
+    Just c
+      | integerLimitIsZero c ->
+          if domainIncludesAnyInfinity domain
+            then NumericalOperationImpossibleForDomain domain constantVal
+            else NumericalOperationConstant zeroLimit
+      | integerLimitIsOne c ->
+          NumericalOperationBijection Just Just
+      | integerLimitIsMinusOne c ->
+          NumericalOperationBijection (Just . integerLimitNegate) (Just . integerLimitNegate)
+      | integerLimitIsFinite c ->
+          NumericalOperationBijection
+            (integerLimitMul c)
+            (\y -> integerLimitDivExact y c)
       | domainIncludesZero domain ->
           NumericalOperationImpossibleForDomain domain constantVal
       | otherwise -> NumericalOperationUndecidable
-    Just NegativeInfinity
-      | domainIncludesZero domain ->
-          NumericalOperationImpossibleForDomain domain constantVal
-      | otherwise -> NumericalOperationUndecidable
-  NumericalExponentConstant 0 -> NumericalOperationConstant (FiniteInteger 1)
-  NumericalExponentConstant 1 -> NumericalOperationBijection Just Just
-  NumericalExponentConstant _ -> NumericalOperationUndecidable
-  where
-    addFinite c (FiniteInteger n) = FiniteInteger (n + c)
-    addFinite _ inf = inf
-
-    subFromFinite c (FiniteInteger n) = FiniteInteger (c - n)
-    subFromFinite _ PositiveInfinity = NegativeInfinity
-    subFromFinite _ NegativeInfinity = PositiveInfinity
-
-    mulNonZeroFinite c (FiniteInteger n) = FiniteInteger (n * c)
-    mulNonZeroFinite c inf
-      | c > 0 = inf
-      | otherwise = negateIntegerLimit inf
-
-    divNonZeroFinite c (FiniteInteger n)
-      | n `mod` c == 0 = Just (FiniteInteger (n `div` c))
-      | otherwise = Nothing
-    divNonZeroFinite c inf
-      | c > 0 = Just inf
-      | otherwise = Just (negateIntegerLimit inf)
+  NumericalExponentConstant power
+    | integerLimitIsZero powerLimit -> NumericalOperationConstant oneLimit
+    | integerLimitIsOne powerLimit -> NumericalOperationBijection Just Just
+    | otherwise -> NumericalOperationUndecidable
+    where
+      powerLimit = integerLimitFromNatural power
 
 domainIncludesAnyInfinity :: InterpretedValue -> Bool
 domainIncludesAnyInfinity domain =
@@ -695,45 +672,53 @@ anyDomainLeaf check = go
 domainIncludesPositiveInfinity :: InterpretedValue -> Bool
 domainIncludesPositiveInfinity = anyDomainLeaf $ \value ->
   case integerLimitProjection value of
-    Just PositiveInfinity -> True
+    Just limit | integerLimitIsPositiveInfinity limit -> True
     _ -> complementedIntegerTypeIncludesInfinity (interpretedSemantics value) == Just True
       || nonnegativeMagnitude (interpretedSemantics value) == Just True
       || case interpretedIntegerRangeDescription value of
-          Just (IntegerRangeDescription ValuedIntegerRangeKind _ (IntegerRangeBounded PositiveInfinity)) -> True
+          Just (IntegerRangeDescription ValuedIntegerRangeKind _ (IntegerRangeBounded limit)) ->
+            integerLimitIsPositiveInfinity limit
           _ -> False
 
 domainIncludesNegativeInfinity :: InterpretedValue -> Bool
 domainIncludesNegativeInfinity = anyDomainLeaf $ \value ->
   case integerLimitProjection value of
-    Just NegativeInfinity -> True
+    Just limit | integerLimitIsNegativeInfinity limit -> True
     _ -> complementedIntegerTypeIncludesInfinity (interpretedSemantics value) == Just True
       || case interpretedIntegerRangeDescription value of
-          Just (IntegerRangeDescription ValuedIntegerRangeKind _ (IntegerRangeBounded NegativeInfinity)) -> True
+          Just (IntegerRangeDescription ValuedIntegerRangeKind _ (IntegerRangeBounded limit)) ->
+            integerLimitIsNegativeInfinity limit
           _ -> False
 
 domainIncludesZero :: InterpretedValue -> Bool
 domainIncludesZero = anyDomainLeaf $ \value ->
   case integerLimitProjection value of
-    Just (FiniteInteger 0) -> True
+    Just limit | integerLimitIsZero limit -> True
     _ -> case (complementedIntegerTypeIncludesInfinity (interpretedSemantics value), nonnegativeMagnitude (interpretedSemantics value)) of
       (Just _, _) -> True
       (_, Just _) -> True
       _ -> case interpretedIntegerRangeDescription value of
         Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) ->
-          case endpoint of
-            IntegerRangeBounded (FiniteInteger target) -> min origin target <= 0 && 0 <= max origin target
-            IntegerRangeBounded PositiveInfinity -> origin <= 0
-            IntegerRangeDirectional RangeUpwards -> origin <= 0
-            IntegerRangeBounded NegativeInfinity -> origin >= 0
-            IntegerRangeDirectional RangeDownwards -> origin >= 0
+          let originLimit = integerLimitFromInteger origin
+          in case endpoint of
+            IntegerRangeBounded target ->
+              min originLimit target <= zeroLimit && zeroLimit <= max originLimit target
+            IntegerRangeDirectional RangeUpwards -> originLimit <= zeroLimit
+            IntegerRangeDirectional RangeDownwards -> zeroLimit <= originLimit
         _ -> case exactValueForm value of
           Just (ValuedNaturalRangeForm (EvaluatedValuedNaturalRange r)) ->
-            ValuedNaturalRange.valuedNaturalRangeStart r == 0
+            let startLimit = integerLimitFromNatural (ValuedNaturalRange.valuedNaturalRangeStart r)
+            in case ValuedNaturalRange.valuedNaturalRangeTarget r of
+              NaturalRange.FiniteNaturalTarget end ->
+                min startLimit (integerLimitFromNatural end) <= zeroLimit
+              NaturalRange.UpwardsTarget -> integerLimitIsZero startLimit
           Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange r)) ->
-            let start = ValuedIntegerRange.valuedIntegerRangeStart r
+            let startLimit = integerLimitFromInteger (ValuedIntegerRange.valuedIntegerRangeStart r)
             in case ValuedIntegerRange.valuedIntegerRangeTarget r of
-              FiniteIntegerTarget end -> min start end <= 0 && 0 <= max start end
-              UpwardsIntegerTarget -> start <= 0
-              DownwardsIntegerTarget -> start >= 0
+              FiniteIntegerTarget end ->
+                let endLimit = integerLimitFromInteger end
+                in min startLimit endLimit <= zeroLimit && zeroLimit <= max startLimit endLimit
+              UpwardsIntegerTarget -> startLimit <= zeroLimit
+              DownwardsIntegerTarget -> zeroLimit <= startLimit
               AllIntegersTarget -> True
           _ -> False

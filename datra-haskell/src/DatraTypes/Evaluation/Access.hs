@@ -41,6 +41,10 @@ import Evaluation.Access.Specification
   ( accessSpecification
   )
 import Evaluation.Access.Identifier (accessDependentArgumentType)
+import Evaluation.Identifier (identifierTypeValue)
+import Evaluation.Namespace (coalizeDependentDeclarationFamilyWith)
+import DatraTypes.Strings.Internal.Lang (nonEmptyLangLiteral)
+import DatraTypes.Strings.Internal.Text (nonEmptyFromText)
 import Evaluation.Map
   ( concatenateValues
   , emptyAtlasMap
@@ -88,7 +92,7 @@ accessValues
   -> Either InterpretingError InterpretedValue
 accessValues mapValue insertionValue =
   case requireIntegerLimit insertionValue of
-    Right PositiveInfinity ->
+    Right limit | integerLimitIsPositiveInfinity limit ->
       accessValues mapValue (makeExplicit ComputedOrigin (omegaPower 1))
     _ -> accessUncoerced mapValue insertionValue
 
@@ -115,6 +119,28 @@ accessUncoerced
   -> InterpretedValue
   -> Either InterpretingError InterpretedValue
 accessUncoerced mapValue insertionValue =
+  case interpretedDeclarationGroup mapValue of
+    Just _
+      | isEmptyPages (interpretedMapPageCount (interpretedMap mapValue))
+      , Just family <- interpretedDependentDeclarationFamily mapValue ->
+          coalizeDependentDeclarationFamilyWith declarationGroupEntryValue family
+            >>= maybe
+                  (accessUncoercedCarrier mapValue insertionValue)
+                  (`accessUncoercedCarrier` insertionValue)
+    _ -> accessUncoercedCarrier mapValue insertionValue
+
+declarationGroupEntryValue :: NamedMember -> InterpretedValue
+declarationGroupEntryValue (NamedMember label val) = case exactValueForm val of
+  Just DependentDeclarationValueForm {} -> val
+  _ -> case nonEmptyFromText label of
+    Just name -> identifierTypeValue (nonEmptyLangLiteral name) val
+    Nothing -> val
+
+accessUncoercedCarrier
+  :: InterpretedValue
+  -> InterpretedValue
+  -> Either InterpretingError InterpretedValue
+accessUncoercedCarrier mapValue insertionValue =
   if isWholeSourceSelector insertionValue
     then Right mapValue
     else case exactValueForm insertionValue of

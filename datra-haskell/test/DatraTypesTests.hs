@@ -101,6 +101,7 @@ import OrdinalEnumeration
 import OrdinalSequence qualified
 import EllipsisNatural qualified as DatraNatural
 import EllipsisInteger qualified as DatraInteger
+import IntegerLimit qualified as IL
 import BooleanType qualified as DatraBoolean
 import IntegerRange qualified
 import IntegerType qualified
@@ -196,6 +197,7 @@ testTree =
         , testCase "natural range" testNaturalRange
         , testCase "valued natural range" testValuedNaturalRange
         , testCase "integer ranges" testIntegerRanges
+        , testCase "opaque IntegerLimit laws" testIntegerLimitLaws
         , testCase "numerical operators" testNumericalOperators
         , testCase "typed and evaluated numerical semantics agree"
             testNumericalSemanticsAgreement
@@ -211,6 +213,8 @@ testTree =
             propArgumentSchemaSkipDefault
         , testProperty "ordinal enumeration positions round-trip"
             propOrdinalEnumerationRoundTrip
+        , testProperty "opaque IntegerLimit arithmetic agrees with Integer"
+            propIntegerLimitArithmeticLaws
         ]
     ]
 
@@ -544,7 +548,7 @@ testMapLength = do
   assert "omega final-page length is positive infinity"
     (case Types.mapLengthValue omegaMap of
       Right value ->
-        Types.integerLimitProjection value == Just Types.PositiveInfinity
+        Types.integerLimitProjection value == Just Types.positiveInfinityLimit
       Left _ -> False)
   assert "host meta-types have indeterminate map length"
     (case Types.mapLengthValue Types.anyTypeValue of
@@ -2876,3 +2880,73 @@ assertNumericalOperator label operator leftValue rightValue expected =
   of
     Just (Just (Just matches)) -> assert label matches
     _ -> fail ("test setup failed: " <> label)
+
+testIntegerLimitLaws :: IO ()
+testIntegerLimitLaws = do
+  let ordered =
+        [ IL.negativeInfinityLimit
+        , IL.integerLimitFromInteger (-10)
+        , IL.integerLimitFromInteger (-2)
+        , IL.minusOneLimit
+        , IL.zeroLimit
+        , IL.oneLimit
+        , IL.integerLimitFromInteger 10
+        , IL.positiveInfinityLimit
+        ]
+  assert "IntegerLimit Ord is strictly increasing across -Inf..+Inf"
+    (and (zipWith (<) ordered (drop 1 ordered)))
+  assert "Direct/Complemented round-trip and sign predicates"
+    ( IL.integerLimitToFiniteInteger IL.minusOneLimit == Just (-1)
+      && IL.integerLimitToFiniteNatural IL.minusOneLimit == Nothing
+      && IL.integerLimitToFiniteNatural IL.zeroLimit == Just 0
+      && IL.integerLimitComplement (IL.integerLimitFromNatural 5) == IL.integerLimitFromInteger (-6)
+      && IL.integerLimitComplement IL.positiveInfinityLimit == IL.negativeInfinityLimit
+      && IL.integerLimitNegate IL.positiveInfinityLimit == IL.negativeInfinityLimit
+      && IL.integerLimitNegate IL.zeroLimit == IL.zeroLimit
+    )
+  assert "succ/pred cross zero and return Nothing on infinities"
+    ( IL.integerLimitSucc IL.minusOneLimit == Just IL.zeroLimit
+      && IL.integerLimitPred IL.zeroLimit == Just IL.minusOneLimit
+      && IL.integerLimitSucc IL.positiveInfinityLimit == Nothing
+      && IL.integerLimitPred IL.negativeInfinityLimit == Nothing
+    )
+  assert "indeterminate infinity operations return Nothing"
+    ( IL.integerLimitAdd IL.positiveInfinityLimit IL.negativeInfinityLimit == Nothing
+      && IL.integerLimitAdd IL.negativeInfinityLimit IL.positiveInfinityLimit == Nothing
+      && IL.integerLimitMul IL.zeroLimit IL.positiveInfinityLimit == Nothing
+      && IL.integerLimitMul IL.negativeInfinityLimit IL.zeroLimit == Nothing
+    )
+  assert "infinite pow and exact division laws"
+    ( IL.integerLimitPow IL.negativeInfinityLimit 2 == IL.positiveInfinityLimit
+      && IL.integerLimitPow IL.negativeInfinityLimit 3 == IL.negativeInfinityLimit
+      && IL.integerLimitPow IL.negativeInfinityLimit 0 == IL.oneLimit
+      && IL.integerLimitDivExact (IL.integerLimitFromInteger (-6)) (IL.integerLimitFromInteger 3)
+          == Just (IL.integerLimitFromInteger (-2))
+      && IL.integerLimitDivExact (IL.integerLimitFromInteger 5) (IL.integerLimitFromInteger 3)
+          == Nothing
+      && IL.integerLimitDivExact IL.positiveInfinityLimit (IL.integerLimitFromInteger (-3))
+          == Just IL.negativeInfinityLimit
+    )
+
+propIntegerLimitArithmeticLaws :: H.Property
+propIntegerLimitArithmeticLaws = H.property $ do
+  a <- H.forAll (Gen.integral (Range.linear (-50 :: Integer) 50))
+  b <- H.forAll (Gen.integral (Range.linear (-50 :: Integer) 50))
+  p <- H.forAll (Gen.integral (Range.linear (0 :: Natural) 5))
+  let la = IL.integerLimitFromInteger a
+      lb = IL.integerLimitFromInteger b
+  IL.integerLimitToFiniteInteger la H.=== Just a
+  compare la lb H.=== compare a b
+  IL.integerLimitSign la H.=== compare a 0
+  (IL.integerLimitSucc la >>= IL.integerLimitToFiniteInteger) H.=== Just (a + 1)
+  (IL.integerLimitPred la >>= IL.integerLimitToFiniteInteger) H.=== Just (a - 1)
+  IL.integerLimitToFiniteInteger (IL.integerLimitNegate la) H.=== Just (negate a)
+  (IL.integerLimitAdd la lb >>= IL.integerLimitToFiniteInteger) H.=== Just (a + b)
+  (IL.integerLimitSub la lb >>= IL.integerLimitToFiniteInteger) H.=== Just (a - b)
+  (IL.integerLimitMul la lb >>= IL.integerLimitToFiniteInteger) H.=== Just (a * b)
+  IL.integerLimitToFiniteInteger (IL.integerLimitPow la p) H.=== Just (a ^ p)
+  if b /= 0
+    then
+      (IL.integerLimitDivExact la lb >>= IL.integerLimitToFiniteInteger)
+        H.=== (if a `mod` b == 0 then Just (a `div` b) else Nothing)
+    else IL.integerLimitDivExact la lb H.=== Nothing
