@@ -4912,15 +4912,19 @@ testPr3eConditionalAndRefinement = do
         , "let NatLimit := from 0 to Infinity"
         , "let Int := [Nat; $Complement?]"
         , "let IntLimit := [NatLimit; $Complement?]"
-        , "rule `do %(_b : Block)? yield %(_e : Expr)` := Datra@(do _b yield _e)"
         , "rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body"
         ]
       evalIf extraDecls exprSrc = do
         (sc, rwRes) <- rewriteHostFixture (ifPreamble <> extraDecls) exprSrc
         rw <- req ("rewrite " <> exprSrc) rwRes
-        req ("eval " <> exprSrc <> " [rw=" <> show rw <> "]") (executeExpressionInScope sc rw >>= canonicalValueText)
+        req ("eval " <> exprSrc) (executeExpressionInScope sc rw >>= canonicalValueText)
 
   -- 1. Concrete branching, missing else -> (), strict laziness on unselected arm.
+  (scDiag, rwDiagRes) <- rewriteHostFixture
+    (ifPreamble <> ["p2 := ((() -> Any) (do rule `if2 %Bool [(then %(Expr)); (else %(Expr))]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body; yield this)) ()"])
+    "p2@(if2 true then 7 else (1 + \"bad\"))"
+  rwDiag <- req "rewrite if2 diag" rwDiagRes
+  _ <- req "eval if2 diag" (executeExpressionInScope scDiag rwDiag >>= canonicalValueText)
   assertEqual "if true skips failing else arm" "7"
     =<< evalIf [] "if true then 7 else (1 + \"bad\")"
   assertEqual "if false skips failing then arm" "9"
@@ -5032,7 +5036,7 @@ testPr3eConditionalAndRefinement = do
   assertEqual "qualified provider@(if ...) stays lazy and resolves in caller scope" "99"
     =<< evalIf
       [ "caller_v := 99"
-      , "prov := do rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body; yield this"
+      , "prov := ((() -> Any) (do rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body; yield this)) ()"
       ]
       "prov@(if true then caller_v else (1 + \"bad\"))"
   assertEqual "forwarding rule preserves condition-local inline bindings" "2"
@@ -5042,7 +5046,7 @@ testPr3eConditionalAndRefinement = do
   assertEqual "mixed-scope forwarding evaluates then in caller scope and else in definer scope"
     "(\"caller_val\"; \"definer_val\")"
     =<< evalIf
-      [ "definer_mod := do fallback := \"definer_val\"; rule `with_default %(_c : Bool) then %(_t : Expr)` := if _c then _t else fallback; yield this"
+      [ "definer_mod := ((() -> Any) (do fallback := \"definer_val\"; rule `with_default %(_c : Bool) then %(_t : Expr)` := if _c then _t else fallback; yield this)) ()"
       , "fallback := \"caller_shadow\""
       , "caller_x := \"caller_val\""
       ]
