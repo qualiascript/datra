@@ -11,7 +11,7 @@ Datra is a language for data transformations. This repository contains the
 | 1. [Datra primer](primer.pdf) | An illustrated introduction to maps, grouping and the horizontal sum. | [LaTeX](datra-docs/primer.tex) |
 | 2. [DaTra: Data Transformation Semantics as a Symmetric Monoidal Category on Atlas Presheaves](preprint.pdf) | Dominions, folios, atlases and the category of stable confederal data. | [Literate Lean](datra-lean/Semantics.lean) |
 | 3. [DaTra: A Base Change Semantics for Structured Data and Dependent Arguments](topology.pdf) | Which arguments can we omit? When does matching respect restriction? How do folio sums realize atlas merges? | [LaTeX](datra-docs/topology.tex) · [Lean](datra-lean/DatraTopology.lean) |
-| 4. [DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Calls](datra.pdf) | From atlas probes and assignment descent to the construction of `Args T` as a dependent variadic object in DaTra. | [LaTeX](datra-docs/datra.tex) · [Lean](datra-lean/DatraPaper.lean) · [Proof guide](datra-docs/README.md#proof-guide) |
+| 4. [DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Variadic Arguments](datra.pdf) | From atlas probes and assignment descent to `Args T` and its generalization to types that depend on the preceding values. | [LaTeX](datra-docs/datra.tex) · [Lean](datra-lean/DatraPaper.lean) · [Proof guide](datra-docs/README.md#proof-guide) |
 
 ## Factorial example
 

@@ -4,9 +4,9 @@
 \usepackage{mathtools,amssymb,amsthm}
 \usepackage{tikz-cd}
 \usepackage[hidelinks]{hyperref}
-\hypersetup{pdftitle={DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Calls},
+\hypersetup{pdftitle={DaTra: Structured Maps, Atlas Presheaves and the Topology of Dependent Variadic Arguments},
   pdfauthor={@qualiascript and ChatGPT}}
-\title{DaTra: Structured Maps, Atlas Presheaves\\and the Topology of Dependent Calls}
+\title{DaTra: Structured Maps, Atlas Presheaves\\and the Topology of Dependent Variadic Arguments}
 \author{\texttt{@qualiascript} \and ChatGPT}
 \date{}
 \theoremstyle{definition}
@@ -61,20 +61,20 @@
 \begin{document}
 \maketitle
 \begin{abstract}
-What represents an argument assignment when its arity is itself a datum?
-We construct the dependent variadic argumentative map \(\Args(T)\)
-in the category of atlas presheaves. A morphism into \(\Args(T)\)
-amounts to a choice of arity over the source and a single morphism
-to \(T\) from the family of slots obtained by base change. The slots of each positive arity form one diagonal of a single folio sum.
+What represents a finite selection if each choice determines the
+type of the next? In the category of atlas presheaves we construct
+the object of dependent variadic arguments. A morphism into it
+specifies an arity and a compatible family of legal prefixes.
+Over each prefix the next type is obtained by base change.
 
-We derive assignments from point probes into horizontal sums of
-atlases, and determine the finest Grothendieck topology for which
-dependent assignments satisfy descent. This tells us when the order
-of supply can be forgotten. For a finite prefix of homogeneous slots
-we compute the effect of named reservations and written priority.
-We prove that the object classifying these assignments is the
-quotient of successful presentations by equality of bindings and,
-by erasure of the canonical names, the list object on \(T\).
+Starting with point probes into horizontal sums of atlases, we
+determine the finest topology for descent of dependent assignments
+and characterize when written order is observable. For a single
+type \(T\), the slots at each positive arity form a diagonal of a
+folio sum. Their assignments give the list object \(\Args(T)\).
+Allowing the type to vary over the preceding values replaces the
+powers of \(T\) by a tower of dependent sums. We determine exactly
+which steps of this tower may be omitted.
 \end{abstract}
 
 \subsection*{Contents}
@@ -88,8 +88,11 @@ by erasure of the canonical names, the list object on \(T\).
 {Finite stages, diagonal enumeration, atlas merges and common cuts.}
 \chapterline{sec:braces}{V\quad Argumentative maps}
 {Written priority, base change of matching and observability of order.}
-\chapterline{sec:arity}{VI\quad The object of variadic arguments}
+\chapterline{sec:arity}{VI\quad Variadic arguments of a single type}
 {The family of slots, diagonal sums, variadic matching and the list object.}
+
+\chapterline{sec:telescope}{VII\quad Dependent variadic arguments}
+{Types over prefixes, the classifying object and descent along the tower.}
 
 \noindent We use \code{()} for an atlas map, \code{[]} for coalization
 and \code{\{\}} for an argumentative map. Presheaves take values in a
@@ -102,4 +105,5 @@ universe large enough for their base.
 \input{paper/folios}
 \input{paper/matching}
 \input{paper/args}
+\input{paper/telescopes}
 \end{document}

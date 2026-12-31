@@ -1,0 +1,225 @@
+\newpage
+\section{Types over prefixes}\label{sec:telescope}
+
+Suppose that we are to select two distinct elements of a set \(A\).
+What is the type of the second selection? Over \(a\in A\) it is
+\(A\setminus\{a\}\). The family of all these types is itself quite
+familiar. It is the first projection
+\[
+      \{(a,b)\in A^2\mid a\ne b\}\longrightarrow A .
+\]
+We may repeat the question after any finite number of selections.
+
+\begin{definition}
+A \textbf{telescope} in \(\DT\) is a diagram
+\[
+ \one\cong P_0 \xleftarrow{p_0} P_1
+       \xleftarrow{p_1} P_2 \xleftarrow{p_2} P_3
+       \xleftarrow{p_3} \cdots .
+\]
+We call \(P_k\) the object of legal prefixes of length \(k\).
+The type of the next argument is the object \(p_k\) of the slice
+\(\DT/P_k\). Write \(p_{m,k}:P_m\to P_k\) for truncation to
+length \(k\leq m\), with \(p_{k,k}=1_{P_k}\).
+\end{definition}
+
+In particular, at an atlas \(S\), put
+\[
+ E_k(S,b)=\{c\in P_{k+1}(S)\mid p_{k,S}(c)=b\}.
+ \qquad P_{k+1}(S)\cong\coprod_{b\in P_k(S)}E_k(S,b).
+\]
+The bijection takes \(c\) to \((p_{k,S}(c),c)\). Along \(u:S'\to S\)
+we have \(u^*c\in E_k(S',u^*b)\) by naturality of \(p_k\).
+This is the restriction law for the dependent sum.
+
+\begin{lemma}[Substitution]\label{lem:substitution}
+For a prefix \(b:\Gamma\to P_k\), its extensions are precisely
+the sections of the left projection in the pullback
+\[
+\begin{tikzcd}[column sep=huge,row sep=large]
+ \Gamma\times_{P_k}P_{k+1}\arrow[r,"q"]\arrow[d,"\pi"']
+ \arrow[dr,phantom,very near start,"\lrcorner"]&P_{k+1}\arrow[d,"p_k"]\\
+ \Gamma\arrow[r,"b"']&P_k .
+\end{tikzcd}
+\]
+\end{lemma}
+\begin{proof}
+Take \(c\) with \(p_kc=b\) to \(\langle 1_\Gamma,c\rangle\).
+Take a section \(s\) to \(qs\). The two projections determine \(s\),
+so these operations are inverse.
+\end{proof}
+
+Substituting \(g:\Delta\to\Gamma\) in this type gives the type
+over \(bg\), by pasting pullbacks. In the notation of the slice
+categories this is the canonical isomorphism
+\[
+                 g^*(b^*p_k)\cong (bg)^*p_k .
+\]
+In particular we may substitute an entire family of prefixes at once.
+
+\newpage
+\section{The object of dependent variadic arguments}\label{sec:variadic}
+
+A prefix may itself be the whole selection. In particular we can
+stop at \(b\) even when \(E_k(S,b)\) is empty. Form the DaTra Set
+\[
+ \Args(P)=\coprod_{m\in\N}P_m,\qquad
+ \ell:\Args(P)\longrightarrow\underline{\N},\qquad (m,b)\longmapsto m .
+\]
+Here the notation \(\Args\) is extended from a single type to a
+telescope. Restriction sends \((m,b)\) to \((m,u^*b)\). Truncation
+is a separate operation, since it changes the arity.
+
+For \(n:\Gamma\to\underline{\N}\) let
+\(\Gamma_{\geq k}(S)=\{x\in\Gamma(S)\mid k\leq n_S(x)\}\).
+These are subpresheaves since restriction preserves \(n\).
+Write \(j_k:\Gamma_{\geq k+1}\hookrightarrow\Gamma_{\geq k}\)
+for the inclusions.
+
+Write \(\Gamma_{\geq\bullet}^{\,n}\) for this tower of subobjects.
+A morphism of towers \(\Gamma_{\geq\bullet}^{\,n}\to P\) is a
+family of morphisms \(b_k\) making each square commute.
+\[
+\begin{tikzcd}[column sep=huge,row sep=large]
+ \Gamma_{\geq k+1}\arrow[r,"b_{k+1}"]\arrow[d,hook,"j_k"']&
+ P_{k+1}\arrow[d,"p_k"]\\
+ \Gamma_{\geq k}\arrow[r,"b_k"']&P_k
+\end{tikzcd}
+\]
+
+\begin{theorem}[Dependent variadic classification]\label{thm:telescope}
+There is a bijection natural in \(\Gamma\)
+\[
+ \boxed{\displaystyle
+ \Hom_{\DT}(\Gamma,\Args(P))\ \cong\
+ \coprod_{n:\Gamma\to\underline{\N}}
+ \operatorname{Nat}(\Gamma_{\geq\bullet}^{\,n},P).}
+\]
+Here both towers are regarded as functors \(\N^{\op}\to\DT\).
+\end{theorem}
+\begin{proof}
+Given \(a\), take \(n=\ell a\). If \(a_S(x)=(m,c)\) and \(k\leq m\),
+put \(b_{k,S}(x)=p_{m,k,S}(c)\). Truncations are morphisms and
+successive truncations compose, giving the required squares.
+
+Conversely, at \(x\in\Gamma(S)\) put \(m=n_S(x)\) and take
+\(a_S(x)=(m,b_{m,S}(x))\). Restriction preserves \(m\) and
+commutes with \(b_m\). Truncating this answer recovers \(b_k(x)\)
+by following the squares from \(m\) down to \(k\). In the other
+direction we truncate to \(m\) itself, which does nothing.
+
+For \(g:\Delta\to\Gamma\) the new arity is \(ng\), so
+\(\Delta_{\geq k}\cong\Delta\times_\Gamma\Gamma_{\geq k}\).
+The new prefixes are the composites with the projections to
+\(\Gamma_{\geq k}\).
+\end{proof}
+
+By Lemma~\ref{lem:substitution} each square chooses a section of
+the type over \(b_kj_k\). Only where another argument is required
+must this section exist. The arities need have no common finite bound.
+
+\newpage
+\section{Omission along a telescope}\label{sec:tower-descent}
+
+There are two restrictions in Theorem~\ref{thm:telescope}.
+We can change atlas, or we can shorten a prefix. Fixing \(S\)
+gives the presheaf \(k\mapsto P_k(S)\) on the chain \(\N\)
+of prefix lengths. Its lower views at length \(m\) are just the
+initial segments of \(\Fin(m)\), ordered by inclusion.
+
+A sieve on \(m\) is determined by the lengths it sees. Let \(r\)
+be the greatest visible length, taking \(r=0\) also for the empty
+sieve. A matching family is determined by its element of \(P_r(S)\)
+and every such element gives one, by restriction. This holds even
+for the empty sieve since \(P_0(S)\) is a singleton.
+
+\begin{theorem}[Descent along a telescope]\label{thm:tower-descent}
+The finest Grothendieck topology on \(\N\) for which all the
+presheaves \(k\mapsto P_k(S)\) are sheaves is given by
+\[
+ \boxed{\quad R\text{ covers }m
+   \quad\Longleftrightarrow\quad
+   p_k\text{ is an isomorphism for every }r\leq k<m .\quad}
+\]
+\end{theorem}
+\begin{proof}
+Equivalently \(R\) must contain each \(k+1\leq m\) for which
+\(p_k\) fails to be invertible. This defines a topology. The maximal
+sieve contains these lengths, pullback keeps those below the new
+bound, and transitivity follows by pulling back to each required
+length. Under the stated condition \(p_{m,r}\) is a composite of
+isomorphisms. Its inverse glues the family.
+
+Conversely, pull a cover back to every \(t\) with \(r\leq t\leq m\).
+The matching families are still given by \(P_r(S)\), so
+\(p_{t,r,S}\) is bijective for every \(S\). Thus \(p_{t,r}\) is
+invertible in \(\DT\). Now \(p_{k+1,r}=p_{k,r}p_k\), whence
+\(p_k\) is invertible as well.
+\end{proof}
+
+This is exactly the forcedness test of Theorem~\ref{thm:dep} on
+a chain. Each \(E_k(S,b)\) must be a singleton for every \(S,b\).
+To see the role of base change, consider the first two steps
+\[
+                \one\longleftarrow\underline{\{a,b\}}
+                   \xleftarrow{\ *\mapsto a\ }\one .
+\]
+There is a unique complete pair over the empty prefix. Yet the
+sieve generated by \(0\to 2\) cannot cover. Its pullback to length
+one would have to reconstruct a choice between \(a\) and \(b\).
+
+\newpage
+\section{Selections with and without replacement}\label{sec:draws}
+
+\begin{example}[Without replacement]
+For a finite set \(A\), let \(P_k\) be the constant presheaf of
+injections \(\Fin(k)\hookrightarrow A\). Truncation restricts an
+injection to an initial segment. For \(b\in P_k(S)\) we have
+\[
+              E_k(S,b)\cong A\setminus\operatorname{im}(b).
+\]
+Indeed an extension has a last value, which occurs nowhere in \(b\).
+Conversely any such value extends \(b\) by one place. Thus the
+next type depends on the whole image of the preceding selection.
+For \(A=\{a,b,c\}\) the prefixes \((a,b)\) and \((a,c)\) force
+different last values. In either case the last choice may be
+omitted. After three draws a fourth is impossible, hence cannot
+be omitted from a request for four draws.
+\end{example}
+
+We may even choose the set to draw from as the first argument.
+For a finite set \(U\) put \(Q_0=\one\) and
+\[
+ Q_{k+1}=\coprod_{A\subseteq U}
+            \underline{\{b:\Fin(k)\hookrightarrow A\}} .
+\]
+The first projection to \(Q_0\) is unique. Subsequent projections
+retain \(A\) and truncate \(b\). If \(U=\{a,b,c\}\), after the two
+arguments \((A,a)\) the next type is empty for \(A=\{a\}\), a
+singleton for \(A=\{a,b\}\), and a two-element set for \(A=U\).
+A choice can therefore be forced over a particular prefix without
+being omissible over the whole stage.
+
+\begin{corollary}[With replacement]\label{cor:homogeneous}
+Take \(P_k=T^{\Fin(k)}\) with the last coordinate forgotten at
+each step. Then \(\Args(P)\cong\Args(T)\), and the classification
+of Theorem~\ref{thm:telescope} reduces to Theorem~\ref{thm:classify}.
+\end{corollary}
+\begin{proof}
+The summands agree at every atlas, as do their restrictions.
+Since \(P_{k+1}\cong P_k\times T\), an extension of \(b_kj_k\)
+is determined by its last coordinate
+\(v_k:\Gamma_{\geq k+1}\to T\). These coordinates assemble into
+one morphism \(D_n\to T\) by the isomorphism
+\[
+      \coprod_{k\in\N}\Gamma_{\geq k+1}\ \cong\ D_n,\qquad
+         (k,x)\longmapsto (x,k).
+\]
+Conversely these same coordinates, read in order, recover every
+prefix.
+\end{proof}
+
+The domain \(D_n\) still tells us where a choice is due in the
+dependent case. To know its type we must also know the selection
+already made. It is precisely this selection that supplies the
+map along which we change base.

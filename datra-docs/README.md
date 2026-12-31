@@ -34,7 +34,7 @@ The [DatraTopology module](../datra-lean/DatraTopology.lean) combines the
 mathematical development with the [executable totality comparison](../datra-lean/DatraTopology/Executable.lean)
 and ordinal arithmetic. Check it from the repository root with `lake build DatraTopology`.
 
-## Structured Maps, Atlas Presheaves and the Topology of Dependent Calls
+## Structured Maps, Atlas Presheaves and the Topology of Dependent Variadic Arguments
 
 Run `make paper` here or at the repository root to build [the paper](../datra.pdf)
 from [datra.tex](datra.tex) and its [sections and diagrams](paper/).
@@ -67,6 +67,9 @@ The table lists the definitions and proofs relevant to each part of the paper.
 | 34 | The grid of positions and diagonal erasure | [Args](../datra-lean/DatraTopology/Args.lean) |
 | 35–36 | Exact page selection, routing, stability under change of base and the quotient of successful calls | [ArgsMatching](../datra-lean/DatraTopology/ArgsMatching.lean) |
 | 37 | The natural list isomorphism, unique fold and integer examples | [Args](../datra-lean/DatraTopology/Args.lean) · [ArgsMatching](../datra-lean/DatraTopology/ArgsMatching.lean) |
+| 38–39 | Types over legal prefixes, sections of pullbacks and classification of dependent variadic arguments | [Telescope](../datra-lean/DatraTopology/Telescope.lean) |
+| 40 | Forced projections and the criterion for descent after every change of prefix | [Telescope](../datra-lean/DatraTopology/Telescope.lean) |
+| 41 | Draws without replacement, choosing the available set and recovery of the homogeneous object | [Telescope](../datra-lean/DatraTopology/Telescope.lean) |
 
 The common step in §§28 and 30 is `testObjects_W_iff`. A map into a sheaf
 exhibits sheafification exactly when it is bijective on the tests.
@@ -91,3 +94,12 @@ type checking and name recognition, with one occurrence per slot.
 `listIso` and `initial` give the list object and its recursion principle.
 `examples`, `missing_arg1` and `complete_prefix` check the README cases
 without assuming the correctness of the parser or evaluator.
+
+For Part VII, `Telescope.step` decomposes a stage into its fibers and
+`sectionEquiv` identifies extensions with sections of a pullback.
+`classify` and `baseChange` describe generalized elements of `total`.
+`forced_iff` tests the fibers of a projection. `stable_descent_iff`
+compares covering sieves with invertibility of every truncation down
+to the visible prefix. `distinctNext` and `poolNext` compute the remaining
+choices. `homogeneousIso`, `homogeneousNext` and `slotCoordinates` recover
+the object, payload and slot family of Part VI.

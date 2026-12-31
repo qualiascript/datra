@@ -11,6 +11,7 @@ import DatraTopology.Dependent
 import DatraTopology.DependentOrder
 import DatraTopology.Election
 import DatraTopology.ArgsMatching
+import DatraTopology.Telescope
 import DatraTopology.FolioSum
 import DatraTopology.PrimeSupport
 import DatraTopology.Realization
@@ -18,7 +19,7 @@ import DatraTopology.MergeDiagram
 import DatraTopology.Examples
 
 /-!
-# Structured Maps, Atlas Presheaves and the Topology of Dependent Calls
+# Structured Maps, Atlas Presheaves and the Topology of Dependent Variadic Arguments
 
 Mathematical entry point. The executable comparison is imported separately
 by DatraTopology. The shared singleton and pairing modules import only Mathlib.
