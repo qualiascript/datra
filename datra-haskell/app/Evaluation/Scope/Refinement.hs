@@ -10,7 +10,9 @@ module Evaluation.Scope.Refinement
   , decideSubfederationInScope
   , evaluateShortCircuitAnd
   , evaluateShortCircuitOr
+  , evaluateConditionalArms
   , evaluateConditionalInScope
+  , evaluateConditionalCall
   ) where
 
 import BooleanType (DatraBoolean (..))
@@ -19,18 +21,24 @@ import DatraTypes
   ( BooleanValueView (..)
   , ConstraintOutcome (..)
   , Decision
+  , FunctionFailure (NoApplicableFunctionAlternative)
   , InterpretedValue
-  , InterpretingError
+  , InterpretingError (FunctionEvaluationFailed)
   , SymbolicTerm
   , SymbolicTermF (SymbolicIf)
   , TruthPolarity (..)
   , booleanAndValues
   , booleanOrValues
+  , capturedSyntaxExpression
+  , capturedSyntaxOrigin
   , classifyBooleanValue
+  , coalizedUnderlyingValue
   , coverFederations
   , decideSubfederationWithConstraints
   , emptyAtlasMap
+  , finiteMapValuesChecked
   , imposeConditionConstraints
+  , interpretedSyntaxExpression
   , makeBoolean
   , makeInhabitantValue
   , refineValueWithConstraints
@@ -41,6 +49,7 @@ import DatraTypes.Evaluation
   , askScope
   , evalExpression
   , liftEitherEval
+  , throwEval
   , withEvalScope
   )
 import DatraTypes.Scope (Scope)
@@ -134,9 +143,52 @@ evaluateShortCircuitOr leftExpr rightExpr = do
             >>= liftEitherEval . refineValueInScope falseScope
           liftEitherEval (booleanOrValues leftVal rightVal)
 
--- | Path-sensitive @if cond then thenArm (else elseArm)?@ evaluation:
--- prunes unsatisfiable branches lazily and merges reachable open branches via
+-- | Path-sensitive @if cond then thenArm (else elseArm)?@ evaluation with
+-- explicit per-arm origin scopes: refines the condition in the active scope,
+-- prunes unsatisfiable branches lazily, and merges reachable open branches via
 -- 'coverFederations' + 'SymbolicIf'.
+evaluateConditionalArms
+  :: InterpretedValue
+  -> (Scope, Expression)
+  -> Maybe (Scope, Expression)
+  -> EvalM InterpretedValue
+evaluateConditionalArms condVal (thenScope, thenExpr) maybeElse = do
+  refinedCond <- liftEitherEval (refineValueInScope thenScope condVal)
+  condView <- liftEitherEval (classifyBooleanValue refinedCond)
+  case condView of
+    ConcreteBoolean DatraTrue ->
+      withEvalScope thenScope (evalExpression thenExpr)
+    ConcreteBoolean DatraFalse ->
+      evalElse id
+    OpenBoolean condTerm -> do
+      trueOutcome <- liftEitherEval (imposeConditionInScope condTerm AssumeTrue thenScope)
+      falseOutcome <- case maybeElse of
+        Nothing -> liftEitherEval (imposeConditionInScope condTerm AssumeFalse thenScope)
+        Just (elseScope, _) -> do
+          callerFalse <- liftEitherEval (imposeConditionInScope condTerm AssumeFalse thenScope)
+          case callerFalse of
+            UnsatisfiableBranch -> pure UnsatisfiableBranch
+            RefinedScope _ -> liftEitherEval (imposeConditionInScope condTerm AssumeFalse elseScope)
+      case (trueOutcome, falseOutcome) of
+        (RefinedScope sT, UnsatisfiableBranch) ->
+          withEvalScope sT (evalExpression thenExpr)
+        (UnsatisfiableBranch, RefinedScope sF) ->
+          evalElse (const sF)
+        (UnsatisfiableBranch, UnsatisfiableBranch) ->
+          pure emptyAtlasMap
+        (RefinedScope sT, RefinedScope sF) -> do
+          thenVal <- withEvalScope sT (evalExpression thenExpr)
+          elseVal <- evalElse (const sF)
+          joined <- liftEitherEval (coverFederations thenVal elseVal)
+          pure (makeInhabitantValue joined
+            (SymbolicIf condTerm (symbolicTermOf thenVal) (symbolicTermOf elseVal)))
+  where
+    evalElse pickScope = case maybeElse of
+      Nothing -> pure emptyAtlasMap
+      Just (elseScope, elseExpr) ->
+        withEvalScope (pickScope elseScope) (evalExpression elseExpr)
+
+-- | Convenience wrapper evaluating both arms in the ambient 'EvalM' scope.
 evaluateConditionalInScope
   :: InterpretedValue
   -> Expression
@@ -144,28 +196,29 @@ evaluateConditionalInScope
   -> EvalM InterpretedValue
 evaluateConditionalInScope condVal thenExpr maybeElseExpr = do
   scope <- askScope
-  refinedCond <- liftEitherEval (refineValueInScope scope condVal)
-  condView <- liftEitherEval (classifyBooleanValue refinedCond)
-  case condView of
-    ConcreteBoolean DatraTrue -> evalExpression thenExpr
-    ConcreteBoolean DatraFalse -> evalElse scope
-    OpenBoolean condTerm -> do
-      trueOutcome <- liftEitherEval (imposeConditionInScope condTerm AssumeTrue scope)
-      falseOutcome <- liftEitherEval (imposeConditionInScope condTerm AssumeFalse scope)
-      case (trueOutcome, falseOutcome) of
-        (RefinedScope sT, UnsatisfiableBranch) ->
-          withEvalScope sT (evalExpression thenExpr)
-        (UnsatisfiableBranch, RefinedScope sF) ->
-          evalElse sF
-        (UnsatisfiableBranch, UnsatisfiableBranch) ->
-          pure emptyAtlasMap
-        (RefinedScope sT, RefinedScope sF) -> do
-          thenVal <- withEvalScope sT (evalExpression thenExpr)
-          elseVal <- evalElse sF
-          joined <- liftEitherEval (coverFederations thenVal elseVal)
-          pure (makeInhabitantValue joined
-            (SymbolicIf condTerm (symbolicTermOf thenVal) (symbolicTermOf elseVal)))
+  evaluateConditionalArms condVal (scope, thenExpr) ((scope,) <$> maybeElseExpr)
+
+-- | Entry point for @Datra.if_body@, unpacking @(Bool; [Datra.Expr; Datra.Expr])@
+-- or @(Bool; [Datra.Expr])@ and dispatching to 'evaluateConditionalArms'.
+evaluateConditionalCall :: InterpretedValue -> EvalM InterpretedValue
+evaluateConditionalCall arg = do
+  members <- liftEitherEval (finiteMapValuesChecked arg)
+  case members of
+    Just [condVal, armsVal] -> do
+      inner <- maybe noAlt pure (coalizedUnderlyingValue armsVal)
+      case interpretedSyntaxExpression inner of
+        Just thenCap ->
+          evaluateConditionalArms condVal (armPair thenCap) Nothing
+        Nothing -> do
+          armMembers <- liftEitherEval (finiteMapValuesChecked inner)
+          case armMembers of
+            Just [thenVal, elseVal] ->
+              case (interpretedSyntaxExpression thenVal, interpretedSyntaxExpression elseVal) of
+                (Just thenCap, Just elseCap) ->
+                  evaluateConditionalArms condVal (armPair thenCap) (Just (armPair elseCap))
+                _ -> noAlt
+            _ -> noAlt
+    _ -> noAlt
   where
-    evalElse targetScope = case maybeElseExpr of
-      Nothing -> pure emptyAtlasMap
-      Just elseExpr -> withEvalScope targetScope (evalExpression elseExpr)
+    armPair cap = (capturedSyntaxOrigin cap, capturedSyntaxExpression cap)
+    noAlt = throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)

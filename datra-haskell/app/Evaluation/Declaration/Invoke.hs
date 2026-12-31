@@ -12,9 +12,11 @@ module Evaluation.Declaration.Invoke
   , evaluateDeclarationValueMember
   ) where
 
+import Control.Monad.Trans.State.Strict (StateT (..), runStateT)
 import Data.Bifunctor (first)
-import Data.Either (partitionEithers)
+import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
+import Data.List.NonEmpty qualified as NonEmpty
 import Data.Map.Strict qualified as Map
 import DatraLanguage.AST
   ( BranchIndex
@@ -22,10 +24,15 @@ import DatraLanguage.AST
   , Expression (..)
   )
 import DatraLanguage.DependentDeclaration
-  ( ShadowingProtection (..)
+  ( BranchCaptureGroup
+  , DependentDeclarationBranch
+  , ShadowingProtection (..)
+  , branchCaptureGroup
   , dependentDeclaration
   , dependentDeclarationBranchOrdinal
   , foldBlockEntry
+  , foldBranchCaptureGroup
+  , traverseBranchCaptureGroupWith
   )
 import DatraLanguage.SlotIndex (atSlot, zeroSlot, zipExact)
 import DatraTypes
@@ -35,6 +42,7 @@ import DatraTypes.Evaluation
   , askDeclarationSeed
   , askScope
   , captureEval
+  , collectInlineBindingsM
   , declarationCaptureExpression
   , deferEval
   , evalExpression
@@ -77,12 +85,13 @@ import Evaluation.Declaration.Canonical
   )
 import Evaluation.Expression.Block (constructExpressionBlock)
 import Evaluation.Expression.Map (buildAtlasMapFromValues)
-import Evaluation.Expression.Protected (runProtectedOperationM)
+import Evaluation.Expression.Protected (runProtectedContainerM, runProtectedOperationM)
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
   , bindSyntaxSlot
   , contextualTargetNonEmpty
   , declarationIsCanonicalValue
+  , extendParameterBindings
   , occurrenceEvaluationIdentity
   , scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationBranchDeclaration
@@ -177,6 +186,10 @@ invokeSeededDeclarationBranch seed captures = do
     then pure seeded
     else applyCallableToCaptures seeded captures
 
+packCoalizedGroup :: NonEmpty [InterpretedValue] -> InterpretedValue
+packCoalizedGroup =
+  coalizeValue . makeFlatAtlasMap . map makeFlatAtlasMap . NonEmpty.toList
+
 invokeSelectedDeclarationApplication
   :: DeclarationBranchReference Expression
   -> ScopedDependentDeclarationBranch
@@ -186,6 +199,7 @@ invokeSelectedDeclarationApplication
 invokeSelectedDeclarationApplication reference selected targets captures = do
   caller <- askScope
   let scoped = scopedDependentDeclarationBranchDeclaration selected
+      branch = scopedDependentDeclarationBranchValue selected
   mSeed <- askDeclarationSeed (scopedDeclarationOccurrence scoped)
   case mSeed of
     Just seed -> invokeSeededDeclarationBranch seed captures
@@ -194,36 +208,103 @@ invokeSelectedDeclarationApplication reference selected targets captures = do
       select <- captureSelectMember
       let slots = preparedDeclarationCaptures prepared
           forward = selectForwardedDeclarationSyntax select caller
-          apply remainingSlots bindings arguments = do
-            callable <- selectedDeclarationBranchValue caller reference selected
-              prepared remainingSlots bindings
-            invokeDeclarationBranch forward select callable arguments
       case scopedDependentDeclarationSource scoped of
-        Just _ | Just pairs <- zipExact slots captures -> do
-          classified <- liftEitherEval (traverse (uncurry (classifySlot forward caller)) pairs)
-          let (structuralArguments, semanticArguments) = partitionEithers classified
-          case structuralArguments of
-            [] -> apply slots [] (map snd semanticArguments)
-            _ -> do
-              let syntaxBindings =
-                    [ bindSyntaxSlot (preparedDependentSlotHead slot) name origin expressionValue
-                    | (slot, origin, expressionValue) <- structuralArguments
-                    , Just name <- [preparedDependentSlotName slot]
-                    ]
-              apply (map fst semanticArguments) syntaxBindings (map snd semanticArguments)
-        _ -> apply slots [] captures
+        Just (maybeAnn, implementation) | Just pairs <- zipExact slots captures -> do
+          ((syntaxBindings, groupedArgs), _) <- runStateT
+            (traverseBranchCaptureGroupWith (classifyLeaf forward caller) isolateSiblings branch pairs)
+            []
+          evaluateDirectBranchApplication scoped (scopedDependentDeclarationBranchEvidence selected)
+            caller (dependentDeclarationBranchOrdinal branch)
+            maybeAnn implementation prepared syntaxBindings groupedArgs
+        _ -> do
+          callable <- selectedDeclarationBranchValue caller reference selected prepared slots []
+          invokeDeclarationBranch forward select callable captures
   where
-    classifySlot forward caller slot capture = do
-      mStructural <- prepareStructuralDeclarationCapture forward caller slot capture
-      pure $ case mStructural of
-        Just (_, expressionValue)
-          | isDeclarationExpressionTarget (preparedDependentSlotTarget slot)
-          , Just decl <- dependentDeclaration expressionValue ->
-              Right (slot, ValueCapture expressionValue (makeDeclarationExpressionValue decl))
-        Just (origin, expressionValue) ->
-          Left (slot, origin, expressionValue)
-        Nothing ->
-          Right (slot, capture)
+    isolateSiblings members = StateT $ \entryBindings -> do
+      results <- traverse (\member -> fst <$> runStateT member entryBindings) members
+      pure (results, entryBindings)
+
+    classifyLeaf forward caller (slot, capture) = StateT $ \ambientBindings -> do
+      let activeCaller = extendParameterBindings ambientBindings caller
+          target = preparedDependentSlotTarget slot
+      case syntaxCaptureCategory target of
+        Just cat -> do
+          mStructural <- liftEitherEval
+            (prepareStructuralDeclarationCapture forward activeCaller slot capture)
+          case mStructural of
+            Just (origin, expressionValue) ->
+              let origin' = extendParameterBindings ambientBindings origin
+                  synBinding =
+                    [ bindSyntaxSlot (preparedDependentSlotHead slot) name origin' expressionValue
+                    | Just name <- [preparedDependentSlotName slot]
+                    ]
+                  positional = case cat of
+                    ExpressionAST ->
+                      Just (slot, Nothing, makeSyntaxExpressionValue origin' expressionValue)
+                    _ -> Nothing
+              in pure ((synBinding, positional), ambientBindings)
+            Nothing -> evalSemanticLeaf activeCaller ambientBindings slot capture
+        Nothing
+          | isDeclarationExpressionTarget target -> do
+              mStructural <- liftEitherEval
+                (prepareStructuralDeclarationCapture forward activeCaller slot capture)
+              case mStructural of
+                Just (_, expressionValue)
+                  | Just decl <- dependentDeclaration expressionValue ->
+                      pure
+                        ( ([], Just (slot, preparedDependentSlotName slot, makeDeclarationExpressionValue decl))
+                        , ambientBindings
+                        )
+                _ -> evalSemanticLeaf activeCaller ambientBindings slot capture
+          | otherwise -> evalSemanticLeaf activeCaller ambientBindings slot capture
+
+    evalSemanticLeaf activeCaller ambientBindings slot capture = do
+      (val, collected) <- case capture of
+        ValueCapture _ value -> pure (value, [])
+        SourceCapture expr -> withEvalScope activeCaller
+          (collectInlineBindingsM (evalExpression expr))
+      pure
+        ( ([], Just (slot, preparedDependentSlotName slot, val))
+        , ambientBindings <> collected
+        )
+
+-- | Validate, scope-authorize, and evaluate a source declaration branch over
+-- its opaque 'BranchCaptureGroup' arguments without constructing a throwaway
+-- closure or re-aligning masks.
+evaluateDirectBranchApplication
+  :: ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
+  -> Scope
+  -> BranchIndex
+  -> Maybe Expression
+  -> Expression
+  -> PreparedDependentDeclaration
+  -> [DependentDeclarationBinding]
+  -> BranchCaptureGroup (PreparedDependentSlot, Maybe BinderName, InterpretedValue)
+  -> EvalM InterpretedValue
+evaluateDirectBranchApplication scoped admitted caller branchOrdinal
+    maybeAnn implementation prepared syntaxBindings groupedArgs =
+  runProtectedContainerM (\(_, _, v) -> v) (\(s, n, _) v -> (s, n, v)) groupedArgs $ \authorized -> do
+    let entries = toList authorized
+        flatSlots = [slot | (slot, _, _) <- entries]
+        flatActuals = [val | (_, _, val) <- entries]
+        template = preparedDeclarationTemplate prepared
+    (specifiedValues, witnessBranch) <- case flatSlots of
+      [] -> pure ([], prepared)
+      firstSlot : restSlots -> do
+        witnessed <- liftEitherEval (prepareDependentSlotWitnesses flatSlots flatActuals)
+        pure
+          ( preparedDependentSlotValues witnessed
+          , ParameterizedDeclarationBranch (firstSlot :| restSlots) template
+          )
+    let namedBindings = [(name, val) | (_, Just name, val) <- entries]
+        callableValues = foldBranchCaptureGroup packCoalizedGroup
+          (fmap (\(slot, _, val) -> maybe val (`binderNameTypeValue` val) (preparedDependentSlotName slot)) authorized)
+    raw <- evaluateDeclarationPayload DemandMemberValue scoped admitted (Just caller)
+      maybeAnn implementation flatSlots specifiedValues callableValues
+      namedBindings syntaxBindings template
+    attachCanonicalWitness scoped admitted
+      (DeclarationSourceWitness branchOrdinal witnessBranch flatActuals) raw
 
 evaluateSelectedDeclarationBranch
   :: DeclarationBranchReference Expression
@@ -251,17 +332,14 @@ selectedDeclarationBranchValue
 selectedDeclarationBranchValue absentScope reference selected prepared remainingSlots syntaxBindings = do
   let scoped = scopedDependentDeclarationBranchDeclaration selected
       admitted = scopedDependentDeclarationBranchEvidence selected
-      branchOrdinal =
-        dependentDeclarationBranchOrdinal (scopedDependentDeclarationBranchValue selected)
+      branch = scopedDependentDeclarationBranchValue selected
+      branchOrdinal = dependentDeclarationBranchOrdinal branch
   case scopedDependentDeclarationSource scoped of
     Just (maybeAnn, implementation) ->
-      evaluatePreparedSourceBranch scoped admitted absentScope branchOrdinal
-        maybeAnn
-        implementation
+      evaluatePreparedSourceBranchWithGroup scoped admitted absentScope branchOrdinal
+        (Just branch) maybeAnn implementation
         (DeclarationBranchApplication reference [])
-        prepared
-        remainingSlots
-        syntaxBindings
+        prepared remainingSlots syntaxBindings
     Nothing -> do
       implementation <- liftEitherEval $
         maybe (Left (FunctionEvaluationFailed NoApplicableFunctionAlternative))
@@ -285,15 +363,34 @@ evaluatePreparedSourceBranch
   -> EvalM InterpretedValue
 evaluatePreparedSourceBranch scoped admitted absentScope branchOrdinal
     maybeAnnotation implementation source prepared remainingSlots syntaxBindings =
+  evaluatePreparedSourceBranchWithGroup scoped admitted absentScope branchOrdinal
+    Nothing maybeAnnotation implementation source prepared remainingSlots syntaxBindings
+
+evaluatePreparedSourceBranchWithGroup
+  :: ScopedDependentDeclaration
+  -> Maybe DeclarationNameEvidence
+  -> Scope
+  -> BranchIndex
+  -> Maybe DependentDeclarationBranch
+  -> Maybe Expression
+  -> Expression
+  -> Expression
+  -> PreparedDependentDeclaration
+  -> [PreparedDependentSlot]
+  -> [DependentDeclarationBinding]
+  -> EvalM InterpretedValue
+evaluatePreparedSourceBranchWithGroup scoped admitted absentScope branchOrdinal
+    maybeBranch maybeAnnotation implementation source prepared remainingSlots syntaxBindings =
   case (prepared, remainingSlots) of
     (_, []) -> do
       raw <- evaluateDeclarationPayload DemandMemberValue scoped admitted (Just absentScope)
-        maybeAnnotation implementation [] [] [] syntaxBindings (preparedDeclarationTemplate prepared)
+        maybeAnnotation implementation [] [] [] [] syntaxBindings (preparedDeclarationTemplate prepared)
       attachCanonicalWitness scoped admitted
         (DeclarationSourceWitness branchOrdinal prepared []) raw
     (ParameterizedDeclarationBranch _ template, firstSlot : rest) ->
-      makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
-        maybeAnnotation implementation source (ParameterizedDeclarationBranch (firstSlot :| rest) template) syntaxBindings
+      makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal maybeBranch
+        maybeAnnotation implementation source (ParameterizedDeclarationBranch (firstSlot :| rest) template)
+        syntaxBindings
     (LiteralDeclarationBranch _, _) -> throwEval (OverloadError OverloadNoMatch)
 
 evaluatePreparedValueBranch
@@ -315,13 +412,14 @@ makeDeclarationFamilyFunction
   -> Maybe DeclarationNameEvidence
   -> Scope
   -> BranchIndex
+  -> Maybe DependentDeclarationBranch
   -> Maybe Expression
   -> Expression
   -> Expression
   -> PreparedDependentDeclaration
   -> [DependentDeclarationBinding]
   -> EvalM InterpretedValue
-makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
+makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal maybeBranch
     maybeAnnotation implementation source branch syntaxBindings = do
   let captures = preparedDeclarationCaptures branch
       schema = preparedDependentSlotsArgumentSchema captures
@@ -336,10 +434,12 @@ makeDeclarationFamilyFunction scoped admitted absentScope branchOrdinal
     let bindings = functionPreparedBindings prepared
         rawValues = matchedSlotValues bindings
         slotValues = zipWith wrapCapture captures rawValues
+        callableValues = maybe slotValues
+          (foldBranchCaptureGroup packCoalizedGroup . (`branchCaptureGroup` slotValues)) maybeBranch
     raw <- evaluateDeclarationPayload
       DemandMemberValue scoped admitted (Just absentScope)
       maybeAnnotation implementation
-      captures slotValues (matchedNamedBindings bindings) syntaxBindings template
+      captures slotValues callableValues (matchedNamedBindings bindings) syntaxBindings template
     let witness = DeclarationSourceWitness branchOrdinal branch rawValues
     payload <- attachCanonicalWitness scoped admitted witness raw
     pure (EvaluatedFunctionInvocation payload Nothing)

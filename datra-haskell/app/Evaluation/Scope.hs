@@ -49,6 +49,7 @@ module Evaluation.Scope
   , provisionalScopedDeclaration
   , bindBinderName
   , bindParameterSlot
+  , extendParameterBindings
   , bindOpenInhabitant
   , bindSyntaxSlot
   , extendDependentDeclarations
@@ -611,6 +612,16 @@ bindParameterSlot
   -> InterpretedValue
   -> DependentDeclarationBinding
 bindParameterSlot = BoundParameterBinding Nothing
+
+-- | Extend @scope@ with concrete parameter bindings in one local layer,
+-- returning @scope@ unchanged when the list is empty.
+extendParameterBindings
+  :: [(BinderName, InterpretedValue)]
+  -> Scope
+  -> Scope
+extendParameterBindings [] scope = scope
+extendParameterBindings bindings scope =
+  extendDependentDeclarations (map (uncurry bindParameterSlot) bindings) scope
 
 -- | Bind an open inhabitant of @bound@ under @binder@ in @parent@, allocating
 -- a fresh 'DeclarationOccurrence' and registering its declared bound in

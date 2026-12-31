@@ -14,13 +14,14 @@ import DatraTypes
 import DatraTypes.Evaluation
   ( DeclarationCapture
   , SyntaxEvaluator
-  , makeSyntaxEvaluator
+  , makeSyntaxEvaluatorWithBindings
   )
 import DatraTypes.Scope (Scope)
 import Evaluation.Declaration (evaluateDeclarationSchemaFor)
 import Evaluation.Declaration.Invoke (invokeSelectedDeclarationApplication)
 import Evaluation.Expression
   ( evaluateExpressionInScope
+  , evaluateExpressionWithBindingsInScope
   , runEval
   )
 import Evaluation.Scope
@@ -29,8 +30,9 @@ import Evaluation.Scope
   )
 
 syntaxEvaluator :: SyntaxEvaluator
-syntaxEvaluator = makeSyntaxEvaluator
+syntaxEvaluator = makeSyntaxEvaluatorWithBindings
   evaluateExpressionInScope
+  evaluateExpressionWithBindingsInScope
   (\scoped slot expr ->
     runEval rootEvaluationIdentity (scopedDependentDeclarationFamilyScope scoped)
       (evaluateDeclarationSchemaFor scoped slot expr))

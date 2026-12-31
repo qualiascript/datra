@@ -35,9 +35,9 @@ import SyntaxRewriting.Candidates
   )
 import SyntaxRewriting.Observe
   ( accessReceiverAdvanced
+  , applicationArgumentBindings
   , classifyAccessReceiver
   , expectedHole
-  , namedBindingsFor
   , openFinalizedIsolatedSource
   , tryOpenFinalizedIsolatedSource
   )
@@ -204,7 +204,7 @@ rebaseSingleFrame newParentEnv frame = case frame of
     pure (ApplyHeadFrame newParentEnv expr occ rejs remaining, newParentEnv)
   ApplyArgFrame _ expr occ rejs fnOutcome argMode later -> do
     eval <- askEvaluator
-    let bindings = namedBindingsFor eval newParentEnv fnOutcome
+    let bindings = applicationArgumentBindings eval newParentEnv fnOutcome
         argEnv = extendNamedBindings bindings newParentEnv
     pure (ApplyArgFrame newParentEnv expr occ rejs fnOutcome argMode later, argEnv)
 

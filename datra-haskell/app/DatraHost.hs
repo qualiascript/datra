@@ -20,13 +20,16 @@ import DatraTypes
 import DatraTypes.Scope (DependentDeclarationBinding, Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression
-  ( dependentDeclarationFamilyValueForBindings )
+  ( dependentDeclarationFamilyValueForBindings
+  , runEval
+  )
 import Evaluation.Scope
   ( evaluatedDeclarationBinding
   , evaluatedRuleHookBinding
   , extendDependentDeclarations
   , isolatedScopeAt
   )
+import Evaluation.Scope.Refinement (evaluateConditionalCall)
 
 datraDeclaration :: Either InterpretingError DependentDeclarationBinding
 datraDeclaration = hostValue >>= canonicalMember "Datra"
@@ -72,6 +75,9 @@ hostDeclarations = do
     , canonicalMember "parse_natural_body" parseNatural
     , canonicalMember "from_body" (integerRangeFunctionBody directionTokens ValuedIntegerRangeKind)
     , canonicalMember "range_body" (integerRangeFunctionBody directionTokens IntegerRangeKind)
+    , canonicalMember "if_body"
+        (makePrimitiveFunctionBodyWithIdentity ConditionalBody Nothing
+          (\callId _ arg -> runEval callId (isolatedScopeAt callId) (evaluateConditionalCall arg)))
     ]
   pure
     ( members

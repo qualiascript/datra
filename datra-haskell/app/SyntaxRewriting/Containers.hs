@@ -50,8 +50,7 @@ import DatraLanguage.AST.Surface
 import DatraLanguage.DependentDeclaration (dependentDeclaration)
 import DatraLanguage.SlotIndex (indexTraversable)
 import DatraTypes
-  ( BinderName
-  , EvaluationIdentity
+  ( EvaluationIdentity
   , InterpretedValue
   , InterpretingError (UnknownIdentifier)
   )
@@ -113,6 +112,7 @@ import SyntaxRewriting.Types
   ( CandidateRejection
   , OutcomeDeclarations (..)
   , OutcomeSelection (ExactSelection, NoSelection)
+  , RewriteBinding
   , RewriteDeclarationEffect (DeclarationInvalidModifiers)
   , RewriteOutcome (..)
   , SelectedCandidate (..)
@@ -496,7 +496,7 @@ analyzeDeclarationSlots eval headId rhsId origHead baseScope declCells =
 
 nonPublishingContainerSpec
   :: (Scope -> f SlotCell -> f Scope)
-  -> (SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, InterpretedValue)])
+  -> (SyntaxEvaluator -> Scope -> RewriteOutcome -> [RewriteBinding])
   -> (Scope -> Maybe DeclarationOccurrence -> [CandidateRejection] -> f ReadySlot -> StackM (RewriteTree, [[ParentFrame] -> SlotDeferredWork]))
   -> ContainerSpec f
 nonPublishingContainerSpec analyzeScopes slotBindings finalize = ContainerSpec

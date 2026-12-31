@@ -60,7 +60,8 @@ import SyntaxRewriting.Capture (forwardsCapturePublications, prepareCapture)
 import SyntaxRewriting.Observe
   ( bindingsFromObservation
   , expectedHole
-  , observeOutcome
+  , observeExpressionWithBindings
+  , observeOutcomeWithBindings
   , observeSemantic
   )
 import SyntaxRewriting.Types
@@ -72,6 +73,7 @@ import SyntaxRewriting.Types
   , CompletedCandidateCapture (..)
   , CompletedCaptureState (..)
   , MissingDeclaration
+  , RewriteBinding
   , RewriteOutcome (..)
   , SelectedCandidate (..)
   , SemanticObservation
@@ -229,8 +231,10 @@ advanceCaptureContinuation capture =
       | otherwise = []
     namedBindings = case completedCaptureState capture of
       CaptureStructural _ -> []
-      CaptureSemantic _ actual -> bindingsFromObservation actual
-      CaptureDeferredTarget _ actual -> bindingsFromObservation actual
+      CaptureSemantic _ actual inlineBindings ->
+        bindingsFromObservation actual <> inlineBindings
+      CaptureDeferredTarget _ actual inlineBindings ->
+        bindingsFromObservation actual <> inlineBindings
 
 -- | Shared capture-preparation state transition used by both initial capture
 -- evaluation and wake/verify refresh.
@@ -240,17 +244,17 @@ applyPreparedCapture
   -> DeclarativeCapture
   -> Maybe (PreparedDependentSlot, InterpretedValue)
   -> Expression
-  -> SemanticObservation
+  -> (SemanticObservation, [RewriteBinding])
   -> Either CapturePreparation (Expression, CompletedCaptureState)
-applyPreparedCapture contScope extent kind expectedPair expr fallbackSemantic =
+applyPreparedCapture contScope extent kind expectedPair expr (fallbackSemantic, inlineBindings) =
   let expected = preparedDependentSlotTarget . fst <$> expectedPair
   in case prepareCapture contScope extent kind expected expr of
     CaptureSyntaxPrepared preparedExpression ->
       Right (preparedExpression, CaptureStructural expectedPair)
     CaptureValuePrepared preparedExpression value ->
-      Right (preparedExpression, CaptureSemantic expectedPair (SemanticProved value))
+      Right (preparedExpression, CaptureSemantic expectedPair (SemanticProved value) [])
     CaptureRequiresSemantic ->
-      Right (expr, CaptureSemantic expectedPair fallbackSemantic)
+      Right (expr, CaptureSemantic expectedPair fallbackSemantic inlineBindings)
     other -> Left other
 
 -- | Evaluate all captures of a 'StructuralCandidate' in 'CandidateM',
@@ -309,7 +313,8 @@ evaluateCandidateCaptures evaluate candidate = do
     resolveCapture matched@(MatchedCapture kind _ extent) outcome childRejs resolution = do
       st <- getCandidateState
       let contScope = candidateContinuationScope (csContinuation st)
-          actualForOutcome = observeOutcome evaluate contScope outcome
+          actualForOutcome@(actualObs, actualBindings) =
+            observeOutcomeWithBindings evaluate contScope outcome
           rejectWith reason expected causes =
             rejectCandidate
               (candidateStateRejections st <> childRejs)
@@ -317,7 +322,7 @@ evaluateCandidateCaptures evaluate candidate = do
       case resolution of
         TargetDeferred missing ->
           recordCapture matched outcome childRejs
-            (CaptureDeferredTarget missing actualForOutcome)
+            (CaptureDeferredTarget missing actualObs actualBindings)
         TargetObserved obs -> case obs of
           SemanticPublicationBlocked missing ->
             blockedCaptureTarget kind outcome childRejs missing
@@ -413,25 +418,25 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
   Just (capturesAdvanced || returnAdvanced, updatedSelected)
   where
     candidate = selectedStructuralCandidate selected
-    observeActual scope expr = observeSemantic evaluate scope (ObserveExpression expr)
+    observeActual scope expr = observeExpressionWithBindings evaluate scope expr
 
     needsCaptureDelta = any captureNeedsDelta
     captureNeedsDelta capture = case completedCaptureState capture of
       CaptureStructural _ -> False
       CaptureDeferredTarget {} -> True
-      CaptureSemantic _ (SemanticPublicationBlocked _) -> True
-      CaptureSemantic _ _ -> False
+      CaptureSemantic _ (SemanticPublicationBlocked _) _ -> True
+      CaptureSemantic {} -> False
 
     refreshCapture cont capture = do
       let contEnv = candidateContinuationScope cont
           MatchedCapture capKind _ capExtent = completedCaptureDescriptor capture
           capExpr = outcomeExpression (completedCaptureOutcome capture)
       (capAdvanced, updatedCapture) <- lift $ case completedCaptureState capture of
-        CaptureDeferredTarget prevMissing prevActual ->
+        CaptureDeferredTarget prevMissing prevActual prevBindings ->
           case expectedHole evaluate contEnv candidate capKind of
             SemanticProved pair ->
               let fallbackActual = case prevActual of
-                    SemanticProved value -> SemanticProved value
+                    SemanticProved value -> (SemanticProved value, prevBindings)
                     _ -> observeActual contEnv capExpr
               in case applyPreparedCapture contEnv capExtent capKind (Just pair) capExpr fallbackActual of
                 Right (preparedExpr, captureState)
@@ -442,14 +447,14 @@ refreshSelectedCandidate mode evaluate newEnv selected = do
               | RefreshForWake <- mode ->
                   Just
                     ( nextMissing /= prevMissing
-                    , capture { completedCaptureState = CaptureDeferredTarget nextMissing prevActual }
+                    , capture { completedCaptureState = CaptureDeferredTarget nextMissing prevActual prevBindings }
                     )
             _ -> Nothing
-        CaptureSemantic targetPair (SemanticPublicationBlocked prevMissing) ->
-          let obs = observeActual contEnv capExpr
+        CaptureSemantic targetPair (SemanticPublicationBlocked prevMissing) _ ->
+          let (obs, inlineBindings) = observeActual contEnv capExpr
           in Just
                ( observationAdvanced prevMissing obs
-               , capture { completedCaptureState = CaptureSemantic targetPair obs }
+               , capture { completedCaptureState = CaptureSemantic targetPair obs inlineBindings }
                )
         _ -> Just (False, capture)
       modify' (<> Any capAdvanced)

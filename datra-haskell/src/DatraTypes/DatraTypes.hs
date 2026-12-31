@@ -110,6 +110,13 @@ module DatraTypes
   , makeDeclarationExpressionValue
   , declarationExpressionTypeValue
   , interpretedDeclarationExpression
+  , CapturedSyntaxExpression
+  , capturedSyntaxOrigin
+  , capturedSyntaxExpression
+  , makeSyntaxExpressionValue
+  , interpretedSyntaxExpression
+  , makePrimitiveFunctionBody
+  , makePrimitiveFunctionBodyWithIdentity
   , declarationModifierFunctionBody
   , parseNaturalFunctionBody
   , RangeDirectionTokens (..)
@@ -132,10 +139,12 @@ module DatraTypes
   , makeLazyMapValue
   , makeCheckedLazyMapValue
   , coalizeValue
+  , coalizedUnderlyingValue
   , coalizeMapMemberAt
   , syntaxCategoryTypeValue
   , SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
+  , syntaxCaptureCategory
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
   , functionAlternatives
@@ -598,10 +607,11 @@ import Evaluation.Construction
   , makeNatural
   , makeInteger
   )
-import Evaluation.Coalization (coalizeMapMemberAt, coalizeValue)
+import Evaluation.Coalization (coalizeMapMemberAt, coalizeValue, coalizedUnderlyingValue)
 import Evaluation.SyntaxCapture
   ( SyntaxCaptureDecision (..)
   , prepareSyntaxCapture
+  , syntaxCaptureCategory
   , isDeclarationExpressionTarget
   , isBlockCaptureTarget
   )
@@ -1001,6 +1011,13 @@ import Evaluation.Value
   , makeDeclarationExpressionValue
   , declarationExpressionTypeValue
   , interpretedDeclarationExpression
+  , CapturedSyntaxExpression
+  , capturedSyntaxOrigin
+  , capturedSyntaxExpression
+  , makeSyntaxExpressionValue
+  , interpretedSyntaxExpression
+  , makePrimitiveFunctionBody
+  , makePrimitiveFunctionBodyWithIdentity
   , ExistentialPackageView
   , makeExistentialPackageView
   , dependentSumElementType

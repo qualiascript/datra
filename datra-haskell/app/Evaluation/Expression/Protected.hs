@@ -7,6 +7,7 @@ module Evaluation.Expression.Protected
   , runProtected1M
   , runProtected2M
   , runProtectedOperationM
+  , runProtectedContainerM
   ) where
 
 import DatraTypes
@@ -19,7 +20,7 @@ import Evaluation.Scope.Protection
   , runProtected1WithContract
   , runProtected2
   , runProtected2WithContract
-  , runProtectedOperation
+  , runProtectedContainer
   )
 
 runProtected1M
@@ -45,10 +46,19 @@ runProtectedOperationM
   :: [InterpretedValue]
   -> ([InterpretedValue] -> EvalM InterpretedValue)
   -> EvalM InterpretedValue
-runProtectedOperationM values action = do
+runProtectedOperationM = runProtectedContainerM id (\_ v -> v)
+
+runProtectedContainerM
+  :: Traversable t
+  => (a -> InterpretedValue)
+  -> (a -> InterpretedValue -> b)
+  -> t a
+  -> (t b -> EvalM InterpretedValue)
+  -> EvalM InterpretedValue
+runProtectedContainerM project update items action = do
   scope <- askScope
   k <- captureEval action
-  liftEitherEval (runProtectedOperation (scopeActivation scope) values k)
+  liftEitherEval (runProtectedContainer (scopeActivation scope) project update items k)
 
 checkedProtectedUnary
   :: ScopeActivation

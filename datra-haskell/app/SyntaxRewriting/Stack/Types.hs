@@ -64,7 +64,7 @@ import DatraLanguage.AST (Expression, traverseRewriteChildren)
 import DatraLanguage.DependentDeclaration (topLevelBranchCaptures)
 import DatraLanguage.Diagnostics.Application (SyntaxRewriteFailure)
 import DatraLanguage.SlotIndex (SlotIndex)
-import DatraTypes (BinderName, EvaluationIdentity, InterpretedValue)
+import DatraTypes (EvaluationIdentity, InterpretedValue)
 import DatraTypes.Evaluation (SyntaxEvaluator)
 import DatraTypes.Scope (DeclarationOccurrence, Scope, ScopedDependentDeclaration)
 import Evaluation.Scope (scopedDependentDeclarationBranchValue)
@@ -86,6 +86,7 @@ import SyntaxRewriting.Types
   , CandidateSearch
   , CompletedCandidateCapture (completedCaptureOutcome)
   , MissingDeclaration
+  , RewriteBinding
   , RewriteDeclarationEffect
   , RewriteOutcome
   , SelectedCandidate (selectedCaptures)
@@ -189,7 +190,7 @@ data ContainerSpeculation f where
 data ContainerSpec f = ContainerSpec
   { containerAnalyzeSlots :: Scope -> f SlotCell -> (f Scope, [(ContainerSlotIndex, SlotPublication)])
   , containerSlotCanPublish :: ContainerSlotIndex -> Bool
-  , containerSlotBindings :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [(BinderName, InterpretedValue)]
+  , containerSlotBindings :: SyntaxEvaluator -> Scope -> RewriteOutcome -> [RewriteBinding]
   , containerProvisionalPublications :: DeclarationOccurrence -> [SlotPublication]
   , containerFinalize
       :: FinalizeMode
@@ -294,7 +295,7 @@ data SlotDeferredWork
 data ContainerSlot = ContainerSlot
   { slotSpliceability :: !SlotSpliceability
   , slotTree :: !RewriteTree
-  , slotBindings :: [(BinderName, InterpretedValue)]
+  , slotBindings :: [RewriteBinding]
   , slotDeferred :: Seq SlotDeferredWork
   }
 

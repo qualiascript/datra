@@ -8,6 +8,7 @@ module Evaluation.Scope.Protection
   , enterScopeActivation
   , currentScopeLabel
   , authorizeProtectedValue
+  , runProtectedContainer
   , runProtectedOperation
   , runProtectedOperationWithContract
   , runProtected1
@@ -91,15 +92,31 @@ runProtectedOperationWithContract context decide validate operands operation =
     Right actuals ->
       operation actuals >>= finishProtectedResult context decide validate (toList operands)
 
+-- | Authorize a 'Traversable' container of entries carrying values, replacing
+-- each entry's value in-place with its authorized value while preserving every
+-- entry's metadata and container shape.
+runProtectedContainer
+  :: Traversable t
+  => ScopeActivation
+  -> (a -> InterpretedValue)
+  -> (a -> InterpretedValue -> b)
+  -> t a
+  -> (t b -> Either InterpretingError InterpretedValue)
+  -> Either InterpretingError InterpretedValue
+runProtectedContainer context project update items operation =
+  case traverse (\item -> update item <$> authorizeProtectedValue context (project item)) items of
+    Left inaccessible -> Right inaccessible
+    Right authorized ->
+      operation authorized >>= finishProtectedResult context noContractDecision noContractValidate
+        (map project (toList items))
+
 runProtectedOperation
   :: Traversable t
   => ScopeActivation
   -> t InterpretedValue
   -> (t InterpretedValue -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError InterpretedValue
-runProtectedOperation context operands operation =
-  runProtectedOperationWithContract context noContractDecision noContractValidate operands
-    (fmap (, Nothing) . operation)
+runProtectedOperation context = runProtectedContainer context id (\_ v -> v)
 
 runProtected1WithContract
   :: ScopeActivation

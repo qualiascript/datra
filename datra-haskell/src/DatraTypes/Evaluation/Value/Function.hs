@@ -42,6 +42,7 @@ module Evaluation.Value.Function
 import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression, normalizeExpression)
 import DatraLanguage.SlotIndex (zipExact)
+import DatraTypes.EvaluationIdentity (EvaluationIdentity)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.Strings.Internal.Template
   ( CompiledTemplateResult
@@ -56,8 +57,7 @@ import Evaluation.Value.Semantics
   , ValueSemantics (..)
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
-  , makePrimitiveFunctionBody
-  , makePrimitiveFunctionBodyWithIdentityIdentity
+  , makePrimitiveFunctionBodyIdentity
   , opaqueFunctionBodyIdentity
   )
 import Evaluation.Value.Types

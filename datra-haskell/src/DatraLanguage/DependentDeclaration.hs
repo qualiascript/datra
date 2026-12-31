@@ -42,6 +42,10 @@ module DatraLanguage.DependentDeclaration
   , dependentDeclarationBranchHead
   , dependentDeclarationBranchOrdinal
   , dependentDeclarationBranchTemplate
+  , BranchCaptureGroup
+  , branchCaptureGroup
+  , foldBranchCaptureGroup
+  , traverseBranchCaptureGroupWith
   , traverseBranchCaptures
   , groupBranchCaptures
   , topLevelBranchCaptures
@@ -51,7 +55,6 @@ module DatraLanguage.DependentDeclaration
   , invalidDependentDeclarationModifiers
   ) where
 
-import Data.Functor.Identity (Identity (..))
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Maybe (isJust, mapMaybe)
@@ -78,6 +81,13 @@ data BranchPart
 data PairedBranchCapture a
   = PairedLeaf !a
   | PairedGroup !(NonEmpty [PairedBranchCapture a])
+  deriving (Functor, Foldable, Traversable)
+
+-- | Opaque grouped capture structure matching a branch's coalized capture
+-- groups. 'Traversable' visits retained capture leaves in left-to-right order
+-- without exposing internal group constructors.
+newtype BranchCaptureGroup a = MkBranchCaptureGroup [PairedBranchCapture a]
+  deriving (Functor, Foldable, Traversable)
 
 branchHasCaptures :: [BranchPart] -> Bool
 branchHasCaptures = any hasCap
@@ -172,6 +182,59 @@ traverseBranchCaptures onItem onGroup (DependentDeclarationBranch _ _ _ parts) i
     goList (PairedGroup members : rest) =
       (<>) <$> onGroup (fmap goList members) <*> goList rest
 
+-- | Pair a flat capture list with a branch's opaque coalized group structure.
+branchCaptureGroup
+  :: DependentDeclarationBranch
+  -> [a]
+  -> BranchCaptureGroup a
+branchCaptureGroup (DependentDeclarationBranch _ _ _ parts) items
+  | not (branchHasCaptures parts) = MkBranchCaptureGroup (map PairedLeaf items)
+  | otherwise = MkBranchCaptureGroup (fst (pairBranchParts parts items))
+
+-- | Fold a 'BranchCaptureGroup' bottom-up by combining each coalized sibling
+-- group with @onGroup@.
+foldBranchCaptureGroup
+  :: (NonEmpty [a] -> a)
+  -> BranchCaptureGroup a
+  -> [a]
+foldBranchCaptureGroup onGroup (MkBranchCaptureGroup items) = go items
+  where
+    go [] = []
+    go (PairedLeaf a : rest) = a : go rest
+    go (PairedGroup members : rest) = onGroup (fmap go members) : go rest
+
+-- | Traverse a branch's captures with an explicit sibling-group combinator
+-- (e.g. isolating scope/inline-binding state across sibling members),
+-- returning both a monoidal side-output and the retained 'BranchCaptureGroup'.
+-- Returning 'Nothing' omits a leaf from the positional group; groups whose
+-- members are all empty are omitted automatically.
+traverseBranchCaptureGroupWith
+  :: (Monad m, Monoid w)
+  => (a -> m (w, Maybe b))
+  -> (forall r. NonEmpty (m r) -> m (NonEmpty r))
+  -> DependentDeclarationBranch
+  -> [a]
+  -> m (w, BranchCaptureGroup b)
+traverseBranchCaptureGroupWith onItem onGroup branch items = do
+  let MkBranchCaptureGroup paired = branchCaptureGroup branch items
+  (w, kept) <- goList paired
+  pure (w, MkBranchCaptureGroup kept)
+  where
+    goList [] = pure (mempty, [])
+    goList (PairedLeaf a : rest) = do
+      (w1, mb) <- onItem a
+      (w2, more) <- goList rest
+      pure (w1 <> w2, maybe more ((: more) . PairedLeaf) mb)
+    goList (PairedGroup members : rest) = do
+      memberResults <- onGroup (fmap goList members)
+      let w1 = foldMap fst memberResults
+          keptMembers = filter (not . null) (map snd (NonEmpty.toList memberResults))
+      (w2, more) <- goList rest
+      let groupItem = case NonEmpty.nonEmpty keptMembers of
+            Nothing -> more
+            Just ne -> PairedGroup ne : more
+      pure (w1 <> w2, groupItem)
+
 -- | Structure a flat list of leaf 'BranchCapture's into the branch's coalized
 -- 'GroupedBranchCaptures' hierarchy for 'DeclarationBranchApplication'.
 groupBranchCaptures
@@ -179,10 +242,7 @@ groupBranchCaptures
   -> [BranchCapture expr]
   -> [BranchCapture expr]
 groupBranchCaptures branch =
-  runIdentity . traverseBranchCaptures
-    Identity
-    (\members -> Identity [GroupedBranchCaptures (fmap runIdentity members)])
-    branch
+  foldBranchCaptureGroup GroupedBranchCaptures . branchCaptureGroup branch
 
 -- | Retain only top-level (ungrouped) captures from a full or partial
 -- left-to-right prefix of a branch's captures.

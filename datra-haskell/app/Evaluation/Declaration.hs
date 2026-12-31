@@ -211,12 +211,13 @@ evaluateDeclarationPayload
   -> Expression
   -> [PreparedDependentSlot]
   -> [InterpretedValue]
+  -> [InterpretedValue]
   -> [(BinderName, InterpretedValue)]
   -> [DependentDeclarationBinding]
   -> CompiledTemplateResult InterpretedValue
   -> EvalM InterpretedValue
 evaluateDeclarationPayload demand scoped admitted mAbsentScope maybeAnnotation implementation
-    captures values bindings syntaxBindings template = do
+    captures values callableValues bindings syntaxBindings template = do
   let absentScope = fromMaybe captured mAbsentScope
   absentBindings <- absentBranchCaptureBindings scoped absentScope captures syntaxBindings
   let allSyntaxBindings = syntaxBindings <> absentBindings
@@ -245,7 +246,8 @@ evaluateDeclarationPayload demand scoped admitted mAbsentScope maybeAnnotation i
         _ -> evaluateDeclarationDefinitionActive scoped implementationScope implementation
       payload <- if null captures
         then pure implementationValue
-        else applyDeclarationCallableToValues implementationScope implementationValue values
+        else applyDeclarationCallableToValues implementationScope implementationValue
+          callableValues
       case maybeAnnotation of
         Just annExpr -> do
           annVal <- evaluateAnnotation annExpr
@@ -315,6 +317,7 @@ evaluateSourceWitnessPayload demand scoped admitted maybeAnnotation implementati
   prepared <- liftEitherEval (prepareDependentSlotWitnesses captures values)
   evaluateDeclarationPayload
     demand scoped admitted Nothing maybeAnnotation implementation captures
+    (preparedDependentSlotValues prepared)
     (preparedDependentSlotValues prepared)
     (matchedNamedBindings (makeMatchedArgumentBindings Map.empty (preparedDependentSlotBindings prepared)))
     [] template

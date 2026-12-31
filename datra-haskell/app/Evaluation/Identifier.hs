@@ -21,6 +21,7 @@ import DatraTypes.Evaluation
   , captureEval
   , evalExpression
   , liftEitherEval
+  , recordInlineBindingM
   , throwEval
   , tieEvalKnot2
   )
@@ -70,7 +71,7 @@ evaluateStandaloneDeclaration evaluateInIt declaration =
       -> InterpretedValue
       -> Expression
       -> InterpretedValue
-      -> (DeclarationHeadRule -> DeclarationBodyRule -> EvalM InterpretedValue)
+      -> (NamedSlotBinding -> DeclarationHeadRule -> DeclarationBodyRule -> EvalM InterpretedValue)
       -> EvalM InterpretedValue
     withDeclarationRules headExpr actualHead counterpart bodyExpr actualBody finish = do
       scope <- askScope
@@ -103,7 +104,7 @@ evaluateStandaloneDeclaration evaluateInIt declaration =
                   evaluateInIt (Right suppliedHead) bodyExpr)
                 pure (dependentBodyRule block actualBody bodyAt)
               else pure (constantBodyRule actualBody)
-          finish headRule bodyRule
+          finish binding headRule bodyRule
 
     evaluateTwoPart requireNonSingleton headExpr rhsExpr = do
       (rawHead, rawRhs) <- tieEvalKnot2
@@ -113,7 +114,10 @@ evaluateStandaloneDeclaration evaluateInIt declaration =
         if requireNonSingleton
           then liftEitherEval (requireNonSingletonTypeAnnotation actualRhs)
           else pure ()
-        withDeclarationRules headExpr actualHead actualRhs rhsExpr actualRhs $ \headRule bodyRule ->
+        withDeclarationRules headExpr actualHead actualRhs rhsExpr actualRhs $ \binding headRule bodyRule -> do
+          if requireNonSingleton
+            then pure ()
+            else recordInlineBindingM (namedSlotBinder binding) actualRhs
           pure (makeDependentDeclarationValue headRule bodyRule)
 
     evaluateThreePart headExpr annotationExpr valueExpr = do
@@ -131,7 +135,7 @@ evaluateStandaloneDeclaration evaluateInIt declaration =
       runProtectedOperationM [rawHead, rawAnn, rawVal] $ \actuals -> case actuals of
         [actualHead, actualAnn, actualVal] -> do
           liftEitherEval (requireNonSingletonTypeAnnotation actualAnn)
-          withDeclarationRules headExpr actualHead actualVal annotationExpr actualAnn $ \headRule bodyRule -> do
+          withDeclarationRules headExpr actualHead actualVal annotationExpr actualAnn $ \binding headRule bodyRule -> do
             let targetDecl = makeDependentDeclarationValue headRule bodyRule
             specifiedVal <- case specifyProtectedValues scope actualVal actualAnn of
               Right spec -> pure spec
@@ -139,5 +143,6 @@ evaluateStandaloneDeclaration evaluateInIt declaration =
                 specifyProtectedValues scope
                   (makeDependentDeclarationValue headRule (constantBodyRule actualVal))
                   targetDecl
+            recordInlineBindingM (namedSlotBinder binding) specifiedVal
             pure (makeAssignedDeclarationValue headRule bodyRule actualVal specifiedVal)
         _ -> throwEval OperationHasNoEffect

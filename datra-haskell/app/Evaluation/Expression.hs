@@ -9,6 +9,7 @@
 module Evaluation.Expression
   ( runEval
   , evaluateExpressionInScope
+  , evaluateExpressionWithBindingsInScope
   , executeExpressionInScope
   , executeExpressionInScopeAt
   , evaluateWithExpression
@@ -108,6 +109,13 @@ evaluateExpressionInScope
   -> Either InterpretingError InterpretedValue
 evaluateExpressionInScope scope expr =
   runEval rootEvaluationIdentity scope (evalExpression expr)
+
+evaluateExpressionWithBindingsInScope
+  :: Scope
+  -> Expression
+  -> Either InterpretingError (InterpretedValue, [(BinderName, InterpretedValue)])
+evaluateExpressionWithBindingsInScope scope expr =
+  runEval rootEvaluationIdentity scope (collectInlineBindingsM (evalExpression expr))
 
 executeExpressionInScope
   :: Scope

@@ -24,6 +24,7 @@ module SyntaxRewriting.Types
   , SemanticObservationOf (..)
   , SemanticObservation
   , observationAdvanced
+  , RewriteBinding (..)
   , CandidateContinuation
   , initialCandidateContinuation
   , candidateContinuationScope
@@ -77,8 +78,8 @@ import DatraTypes.Scope (Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
-  , bindParameterSlot
-  , extendDependentDeclarations
+  , bindOpenInhabitant
+  , extendParameterBindings
   , scopedDependentDeclarationBranchValue
   )
 import Evaluation.Scope.Frame
@@ -250,12 +251,29 @@ data CandidateContinuation = CandidateContinuation
   , candidateContinuationEffects :: Seq CandidateContinuationEffect
   }
 
+-- | Named binding propagated across Stage-3 rewrite continuations:
+-- concrete value bindings (such as @next := 2@) bind directly via
+-- 'bindParameterSlot', while non-singleton typed parameters (such as @x : Nat@
+-- on a function signature) bind as open inhabitants via 'bindOpenInhabitant'
+-- so path-sensitive comparisons and branch refinement work uniformly in Stage 3.
+data RewriteBinding
+  = ConcreteRewriteBinding !BinderName !InterpretedValue
+  | OpenInhabitantRewriteBinding !BinderName !InterpretedValue
+
 data CandidateContinuationEffect
   = CandidateBlockPublications [DeclarationPublication]
-  | CandidateNamedBindings [(BinderName, InterpretedValue)]
+  | CandidateNamedBindings [RewriteBinding]
 
-extendNamedBindings :: [(BinderName, InterpretedValue)] -> Scope -> Scope
-extendNamedBindings = extendDependentDeclarations . map (uncurry bindParameterSlot)
+extendNamedBindings :: [RewriteBinding] -> Scope -> Scope
+extendNamedBindings = flip (foldl' applyBinding)
+  where
+    applyBinding scope binding = case binding of
+      ConcreteRewriteBinding name value ->
+        extendParameterBindings [(name, value)] scope
+      OpenInhabitantRewriteBinding name bound ->
+        case bindOpenInhabitant name bound scope of
+          Right (scope', _) -> scope'
+          Left _ -> extendParameterBindings [(name, bound)] scope
 
 initialCandidateContinuation :: Scope -> CandidateContinuation
 initialCandidateContinuation environment = CandidateContinuation environment Seq.empty
@@ -269,7 +287,7 @@ applyCandidateContinuationEffect environment effect = case effect of
 
 completeCandidateContinuation
   :: [DeclarationPublication]
-  -> [(BinderName, InterpretedValue)]
+  -> [RewriteBinding]
   -> CandidateContinuation
   -> CandidateContinuation
 completeCandidateContinuation publications bindings continuation =
@@ -299,8 +317,8 @@ rebaseCandidateContinuation environment continuation = continuation
 -- (such as a deferred target paired with a structural capture).
 data CompletedCaptureState
   = CaptureStructural (Maybe (PreparedDependentSlot, InterpretedValue))
-  | CaptureSemantic (Maybe (PreparedDependentSlot, InterpretedValue)) SemanticObservation
-  | CaptureDeferredTarget MissingDeclaration SemanticObservation
+  | CaptureSemantic (Maybe (PreparedDependentSlot, InterpretedValue)) SemanticObservation [RewriteBinding]
+  | CaptureDeferredTarget MissingDeclaration SemanticObservation [RewriteBinding]
 
 data CompletedCandidateCapture = CompletedCandidateCapture
   { completedCaptureDescriptor :: !(MatchedCapture DeclarativeCapture)
@@ -313,7 +331,7 @@ completedCaptureTargetPair
   -> Maybe (PreparedDependentSlot, InterpretedValue)
 completedCaptureTargetPair capture = case completedCaptureState capture of
   CaptureStructural pair -> pair
-  CaptureSemantic pair _ -> pair
+  CaptureSemantic pair _ _ -> pair
   CaptureDeferredTarget {} -> Nothing
 
 completedCaptureSlot :: CompletedCandidateCapture -> Maybe PreparedDependentSlot
@@ -330,7 +348,7 @@ completedCaptureInputValues :: [CompletedCandidateCapture] -> [(CaptureSlot, Int
 completedCaptureInputValues captures =
   [ (declarativeCaptureSlot (matchedCaptureDescriptor (completedCaptureDescriptor capture)), actual)
   | capture <- captures
-  , CaptureSemantic _ (SemanticProved actual) <- [completedCaptureState capture]
+  , CaptureSemantic _ (SemanticProved actual) _ <- [completedCaptureState capture]
   ]
 
 data CandidateRejectionDetails = CandidateRejectionDetails

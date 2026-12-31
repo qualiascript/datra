@@ -60,14 +60,15 @@ import SyntaxRewriting.Diagnostics
   )
 import SyntaxRewriting.Observe
   ( AccessReceiverDecision (..)
+  , HeldSettlement (..)
+  , applicationArgumentBindings
   , classifyAccessReceiver
   , classifyScopeOpenObservation
   , decideCandidate
   , finalizeOrdinary
   , finalizeOrdinaryWith
-  , namedBindingsFor
   , selectCandidate
-  , settleHeldRejection
+  , settleHeldCandidate
   , tryOpenFinalizedIsolatedSource
   )
 import SyntaxRewriting.Stack.Container (containerHasOtherPublishingSlot)
@@ -249,6 +250,26 @@ stepCandidate env expr maybeOcc candidate restSearch step frames = do
             completedCaptures
       decidePreparedCandidate env expr maybeOcc restSearch observedSelected (candidateStateRejections finalState) frames
 
+acceptPreparedCandidate
+  :: Scope
+  -> Expression
+  -> Maybe DeclarationOccurrence
+  -> CandidateSearch
+  -> SelectedCandidate
+  -> StackFrames
+  -> StackM StackResult
+acceptPreparedCandidate env expr maybeOcc restSearch selected frames =
+  if isSpeculatingStack frames
+    then
+      let nextFrames = if hasUnadmittedBlockCapture selected
+            then recordSpeculatedWork (`DeferredCandidate` selected) frames
+            else frames
+      in commitAcceptedCandidate env expr maybeOcc restSearch selected nextFrames
+    else do
+      eval <- askEvaluator
+      liftEither (admitCandidateBlockCaptures eval env selected)
+      commitAcceptedCandidate env expr maybeOcc restSearch selected frames
+
 decidePreparedCandidate
   :: Scope
   -> Expression
@@ -261,16 +282,7 @@ decidePreparedCandidate
 decidePreparedCandidate env expr maybeOcc restSearch selected captureRejections frames =
   case decideCandidate selected of
     CandidateAccepted ->
-      if isSpeculatingStack frames
-        then
-          let nextFrames = if hasUnadmittedBlockCapture selected
-                then recordSpeculatedWork (`DeferredCandidate` selected) frames
-                else frames
-          in commitAcceptedCandidate env expr maybeOcc restSearch selected nextFrames
-        else do
-          eval <- askEvaluator
-          liftEither (admitCandidateBlockCaptures eval env selected)
-          commitAcceptedCandidate env expr maybeOcc restSearch selected frames
+      acceptPreparedCandidate env expr maybeOcc restSearch selected frames
     CandidateHeld blockers fallback ->
       let held = HeldCandidate (selectedStructuralCandidate selected) restSearch
             (HoldingPreparedCandidate selected captureRejections) blockers fallback
@@ -372,10 +384,13 @@ rejectHeldCandidate env expr maybeOcc held frames =
   let maybeSelected = case heldCandidateStage held of
         HoldingPreparedCandidate selected _ -> Just selected
         HoldingCaptureTarget _ -> Nothing
-  in case settleHeldRejection (heldCandidate held) maybeSelected
+  in case settleHeldCandidate env (heldCandidate held) maybeSelected
         (heldCandidateBlockers held) (heldCandidateFallback held) of
-      Nothing -> searchCandidates env expr maybeOcc (heldCandidateRest held) frames
-      Just details ->
+      HeldSettleAccept accepted ->
+        acceptPreparedCandidate env expr maybeOcc (heldCandidateRest held) accepted frames
+      HeldSettleNotApplicable ->
+        searchCandidates env expr maybeOcc (heldCandidateRest held) frames
+      HeldSettleReject details ->
         rejectCandidateAttempt env expr maybeOcc (heldCandidateRest held)
           details (heldCandidateChildRejections held) frames
 
@@ -419,7 +434,7 @@ continueApplication env origExpr maybeOcc rejections fnOutcome remaining frames 
     [] -> finishLeaf env origExpr maybeOcc fnOutcome rejections frames
     argument : later -> do
       eval <- askEvaluator
-      let bindings = namedBindingsFor eval env fnOutcome
+      let bindings = applicationArgumentBindings eval env fnOutcome
           argEnv = extendNamedBindings bindings env
           suffix = unresolvedApplicationFrom remaining
       case candidatesFor enumerateOperandStructuralCandidates argEnv suffix of
