@@ -5735,6 +5735,13 @@
       "lean_declaration": "fold_eq"
     },
     {
+      "id": "ATLAS-CONFEDERATION-TAGGED-FUSION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
+      "haskell_declaration": "foldAtlasMergePresentationFusion",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Tagged",
+      "lean_declaration": "fold_fusion"
+    },
+    {
       "id": "ATLAS-CONFEDERATION-SIZE",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasConfederation/Presentation.hs",
       "haskell_declaration": "atlasMergePresentationSize",
@@ -14306,6 +14313,7 @@
         "reindexAtlasMergePresentation",
         "presentationNodes",
         "foldAtlasMergePresentation",
+        "foldAtlasMergePresentationFusion",
         "withAtlasConfederationComponent",
         "atlasMergePresentationComponent",
         "emptyAtlasConfederation",

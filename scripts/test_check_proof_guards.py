@@ -407,6 +407,25 @@ class BatchedGuardTests(unittest.TestCase):
         for side, arrow in (("left", "f"), ("right", "g")):
             self.assertIn(f"h /= {arrow}", cases[f"presheaf hom retains {side} unit path"])
 
+    def test_tagged_fold_requires_each_local_equation_and_the_original_order(self):
+        source = guards.CONFEDERATION_FUSION_PUBLIC_SOURCE
+        cases = guards.CONFEDERATION_FUSION_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 5)
+        self.assertIn("observedFusion = foldAtlasMergePresentationFusion", baseline.source)
+        for label, equation in (
+            ("the empty case", "base == observe empty"),
+            ("the actual leaf", "observe (atom w) == leaf w"),
+            ("the binary step", "observe (join x y) == combine (observe x) (observe y)"),
+        ):
+            body = cases["confederation fusion requires " + label]
+            self.assertNotIn(equation, body)
+            self.assertIn("proofGuard = foldAtlasMergePresentationFusion", body)
+        swapped = cases["confederation fusion requires the branch order"]
+        self.assertIn("combine (observe y) (observe x)", swapped)
+        result = cases["confederation fusion requires the complete result"]
+        self.assertIn("/= foldAtlasMergePresentation base leaf combine tree", result)
+
     def test_confederation_arrows_share_a_baseline_and_keep_individual_rejections(self):
         source = guards.CONFEDERATION_ARROW_PUBLIC_SOURCE
         cases = guards.CONFEDERATION_COMPONENT_GUARDS | guards.CONFEDERATION_HOM_GUARDS

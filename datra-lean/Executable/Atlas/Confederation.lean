@@ -139,6 +139,16 @@ theorem fold_eq {B : Type*} (e : B) (a : AtlasWitness → B) (join : B → B →
   | node _ l r hl hr => exact congrArg₂ join hl hr
   | reindex _ _ ih => exact ih
 
+-- ALIGN: ATLAS-CONFEDERATION-TAGGED-FUSION.
+theorem fold_fusion {B C : Type*} {e : B} {a : AtlasWitness → B} {m : B → B → B}
+    {e' : C} {a' : AtlasWitness → C} {m' : C → C → C}
+    (observe : B → C) (emptyCase : observe e = e')
+    (atomCase : ∀ w, observe (a w) = a' w)
+    (join : ∀ x y, observe (m x y) = m' (observe x) (observe y)) (t : Tagged I) :
+    observe (t.fold e a m) = t.fold e' a' m' := by
+  rw [fold_eq, fold_eq]
+  exact Presentation.fold_fusion observe emptyCase atomCase join t.presentation
+
 def component {I : Type} : Tagged I → I → AtlasWitness
   | .empty => Empty.elim
   | .atom a => fun _ => a

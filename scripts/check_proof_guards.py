@@ -1425,6 +1425,49 @@ for label, observer, equality in (
         delegate_postcondition=True)
 
 
+CONFEDERATION_FUSION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--etabeta" @-}
+module ConfederationFusionPublicGuard where
+import Atlas (AtlasWitness)
+import AtlasConfederation.Presentation (AtlasMergePresentation, foldAtlasMergePresentation, foldAtlasMergePresentationFusion)
+
+{-@ observedFusion :: observe:(a -> b)
+      -> empty:a -> atom:(forall object. AtlasWitness object -> a) -> join:(a -> a -> a)
+      -> base:{b | base == observe empty}
+      -> leaf:(forall object. AtlasWitness object -> b)
+      -> combine:(b -> b -> b)
+      -> (forall object. w:AtlasWitness object -> {observe (atom w) == leaf w})
+      -> (x:a -> y:a -> {observe (join x y) == combine (observe x) (observe y)})
+      -> tree:AtlasMergePresentation index
+      -> {observe (foldAtlasMergePresentation empty atom join tree)
+          == foldAtlasMergePresentation base leaf combine tree} @-}
+observedFusion
+  :: (a -> b)
+  -> a -> (forall object. AtlasWitness object -> a) -> (a -> a -> a)
+  -> b -> (forall object. AtlasWitness object -> b) -> (b -> b -> b)
+  -> (forall object. AtlasWitness object -> ()) -> (a -> a -> ())
+  -> AtlasMergePresentation index -> ()
+observedFusion = foldAtlasMergePresentationFusion
+"""
+CONFEDERATION_FUSION_GUARDS = {}
+for label, original, change in (
+    ("the empty case", "base == observe empty", "True"),
+    ("the actual leaf", "observe (atom w) == leaf w", "True"),
+    ("the binary step", "observe (join x y) == combine (observe x) (observe y)", "True"),
+    ("the branch order", "combine (observe x) (observe y)", "combine (observe y) (observe x)"),
+    ("the complete result", "== foldAtlasMergePresentation base leaf combine tree",
+     "/= foldAtlasMergePresentation base leaf combine tree"),
+):
+    CONFEDERATION_FUSION_GUARDS["confederation fusion requires " + label] = public_observation_guard(
+        CONFEDERATION_FUSION_PUBLIC_SOURCE, "observedFusion", original, change,
+        delegate_postcondition=label == "the complete result")
+
+
 CONFEDERATION_PRESENTATION_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -29331,6 +29374,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_GUARDS)
+        check_group(CONFEDERATION_FUSION_PUBLIC_SOURCE, CONFEDERATION_FUSION_GUARDS)
         check_group(CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, CONFEDERATION_PRESENTATION_GUARDS)
         check_group(CONFEDERATION_ARROW_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS | CONFEDERATION_HOM_GUARDS)
         check_group(MERGE_ACTION_PUBLIC_SOURCE, MERGE_ACTION_GUARDS)

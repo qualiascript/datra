@@ -493,7 +493,7 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 1,888 registered correspondences and zero
+The inventory check passes with 1,889 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
@@ -506,16 +506,16 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 1,865 distinct qualified Lean names in the
-manifest. It checks the axioms of 674 declarations, including 209 in
-`AtlasMerge`, 20 in `Charter`, 42 in `AtlasConfederation`, 46 in
+The native audit resolves all 1,866 distinct qualified Lean names in the
+manifest. It checks the axioms of 675 declarations, including 209 in
+`AtlasMerge`, 20 in `Charter`, 43 in `AtlasConfederation`, 46 in
 `DataTransformation`, 33 in `AtlasExtent`, 52 in `AtlasCoveredPageElement`
 and 228 in `AtlasSequence` plus four in `AtlasInclusionTrace`,
 five in `AtlasOrderedInclusion`, two in `AtlasTransposal.Element.Order`,
 ten in `OwnedTransposalElement`, five in `OwnedPageElement`, two in `FolioData`,
 eight in `ChainSequence`, four in `Ordinal` and four
 coalization results in `Datra.Semantics`. Of the audited declarations, 49 require
-no axioms. The other 625 use only `propext`,
+no axioms. The other 626 use only `propext`,
 `Classical.choice` and `Quot.sound`.
 
 The native Lean build passes, including the shared inverse
@@ -1778,7 +1778,15 @@ failures and aliases. The semantic family uses this same bijection composed
 with `Presentation.occurrences`. Its component equality follows from
 `Tagged.selected` and `Presentation.selected_interpret`.
 
-The full `AtlasConfederation.Presentation` check passes 38 constraints.
+The full `AtlasConfederation.Presentation` check passes 55 constraints.
+`foldAtlasMergePresentationFusion` and `Tagged.fold_fusion` transport an
+observation through the same stored tree. The observer must preserve the
+empty value, each actual witness and the binary step in left-to-right
+order. A reindexing changes only the path to a witness. One client checks
+this law independently of the family arrows. Its baseline passes and all
+five mutations fail, covering each premise, reversed operands and a
+different final value.
+
 The constructor `mergeAtlasPresentations` passes the identity bijection to
 the binary node. Its two `sameTag` functions expose the branch selection to
 LiquidHaskell. `withAtlasConfederationComponent` opens the exact witness.
@@ -3114,8 +3122,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 806
-  compiler calls across 3,142 guards. A batch size of eight schedules 960 calls.
+  clients. The default batch of 16 independent public cases schedules 808
+  compiler calls across 3,147 guards. A batch size of eight schedules 962 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3439,6 +3447,10 @@ GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
 make -C datra-haskell verify-liquid-plan MODULES=Charter
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^unit ordered ' GUARD_BATCH_SIZE=25 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES=AtlasConfederation.Presentation
+GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
+  GUARD_FILTER='^confederation fusion ' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=AtlasConfederation
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
