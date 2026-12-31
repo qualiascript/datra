@@ -14489,13 +14489,25 @@
       "module": "AtlasConfederation.Internal",
       "types": [],
       "reflected": [],
-      "refinements": [],
+      "refinements": [
+        "singletonAtlasConfederationHom",
+        "leftAtlasConfederationInclusion",
+        "rightAtlasConfederationInclusion",
+        "mergeAtlasConfederationHoms"
+      ],
       "lean_target": "Datra.Executable.AtlasConfederation",
       "coverage": "partial",
       "aliases": [],
       "embeddings": [],
-      "predicates": [],
-      "refinement_aliases": []
+      "predicates": [
+        "FamilyPrimitive",
+        "FamilyBetween"
+      ],
+      "refinement_aliases": [],
+      "opaque_reflected": [
+        "singletonAtlasConfederation",
+        "mergeAtlasConfederations"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",

@@ -1692,6 +1692,111 @@ for label, observer, equation in (
         CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, observer, equation, equation.replace("==", "/="))
 
 
+CONFEDERATION_CANONICAL_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+module ConfederationCanonicalPublicGuard where
+import Atlas (Atlas, AtlasObject, atlasWitness, atlasWitnessOwner)
+import AtlasConfederation
+import StableAtlasTransversal.Core
+  ( StableAtlasTransversal, stableCoalitionSourceOwner, stableCoalitionTargetOwner )
+
+{-@ observedSingletonArrow :: source:Atlas a s d o f -> target:Atlas b t e p g
+      -> {arrow:StableAtlasTransversal (AtlasObject a s d) (AtlasObject b t e) |
+          stableCoalitionOwnersCompatible arrow &&
+          ((stableCoalitionSourceOwner arrow == Nothing && stableCoalitionTargetOwner arrow == Nothing
+             && atlasWitnessOwner (atlasWitness source) == atlasWitnessOwner (atlasWitness target))
+           || (stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner (atlasWitness source))
+             && stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner (atlasWitness target))))}
+      -> {h:AtlasConfederationHom
+             (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject a s d)) ())
+             (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject b t e)) ()) |
+             confederationCompatible h
+          && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness (singletonAtlasConfederation source)))
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (singletonAtlasConfederation target)))} @-}
+observedSingletonArrow :: Atlas a s d o f -> Atlas b t e p g
+  -> StableAtlasTransversal (AtlasObject a s d) (AtlasObject b t e)
+  -> AtlasConfederationHom
+       (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject a s d)) ())
+       (AtlasConfederationObject (SingletonAtlasConfederationScope (AtlasObject b t e)) ())
+observedSingletonArrow = singletonAtlasConfederationHom
+
+{-@ observedLeftArrow :: left:AtlasConfederation a i -> right:AtlasConfederation b j
+      -> {h:AtlasConfederationHom (AtlasConfederationObject a i)
+             (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j)) |
+             confederationCompatible h
+          && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness left))
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations left right)))} @-}
+observedLeftArrow :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederationHom (AtlasConfederationObject a i)
+       (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+observedLeftArrow = leftAtlasConfederationInclusion
+
+{-@ observedRightArrow :: left:AtlasConfederation a i -> right:AtlasConfederation b j
+      -> {h:AtlasConfederationHom (AtlasConfederationObject b j)
+             (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j)) |
+             confederationCompatible h
+          && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness right))
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations left right)))} @-}
+observedRightArrow :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederationHom (AtlasConfederationObject b j)
+       (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+observedRightArrow = rightAtlasConfederationInclusion
+
+{-@ observedPairedArrow :: ls:AtlasConfederation a i -> rs:AtlasConfederation b j
+      -> lt:AtlasConfederation c k -> rt:AtlasConfederation d l
+      -> {left:AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k) |
+           confederationCompatible left
+        && (confederationSource left == Nothing || confederationSource left == Just (atlasConfederationOwner (atlasConfederationWitness ls)))
+        && targetAtlasConfederationWitness (atlasConfederationWitness ls) left == atlasConfederationWitness lt}
+      -> {right:AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d l) |
+           confederationCompatible right
+        && (confederationSource right == Nothing || confederationSource right == Just (atlasConfederationOwner (atlasConfederationWitness rs)))
+        && targetAtlasConfederationWitness (atlasConfederationWitness rs) right == atlasConfederationWitness rt}
+      -> {h:AtlasConfederationHom
+             (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+             (AtlasConfederationObject (MergedAtlasConfederationScope c d) (Either k l)) |
+             confederationCompatible h
+          && confederationSource h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations ls rs)))
+          && confederationTarget h == Just (atlasConfederationOwner (atlasConfederationWitness (mergeAtlasConfederations lt rt)))} @-}
+observedPairedArrow :: AtlasConfederation a i -> AtlasConfederation b j
+  -> AtlasConfederation c k -> AtlasConfederation d l
+  -> AtlasConfederationHom (AtlasConfederationObject a i) (AtlasConfederationObject c k)
+  -> AtlasConfederationHom (AtlasConfederationObject b j) (AtlasConfederationObject d l)
+  -> AtlasConfederationHom
+       (AtlasConfederationObject (MergedAtlasConfederationScope a b) (Either i j))
+       (AtlasConfederationObject (MergedAtlasConfederationScope c d) (Either k l))
+observedPairedArrow = mergeAtlasConfederationHoms
+"""
+CONFEDERATION_CANONICAL_GUARDS = {}
+for kind in ("Singleton", "Left", "Right", "Paired"):
+    for law, observation in (("source", "confederationSource h"), ("target", "confederationTarget h")):
+        CONFEDERATION_CANONICAL_GUARDS[f"canonical confederation {kind.lower()} keeps its {law}"] = public_observation_guard(
+            CONFEDERATION_CANONICAL_PUBLIC_SOURCE, f"observed{kind}Arrow",
+            observation + " ==", observation + " /=")
+    CONFEDERATION_CANONICAL_GUARDS[f"canonical confederation {kind.lower()} has a compatible path"] = public_observation_guard(
+        CONFEDERATION_CANONICAL_PUBLIC_SOURCE, f"observed{kind}Arrow",
+        "confederationCompatible h", "not (confederationCompatible h)")
+for label, equation in (
+    ("a joined stable path", "stableCoalitionOwnersCompatible arrow"),
+    ("equal owners for a symbolic identity", "atlasWitnessOwner (atlasWitness source) == atlasWitnessOwner (atlasWitness target)"),
+    ("the original stable source", "stableCoalitionSourceOwner arrow == Just (atlasWitnessOwner (atlasWitness source))"),
+    ("the original stable target", "stableCoalitionTargetOwner arrow == Just (atlasWitnessOwner (atlasWitness target))"),
+):
+    CONFEDERATION_CANONICAL_GUARDS["canonical confederation singleton requires " + label] = public_observation_guard(
+        CONFEDERATION_CANONICAL_PUBLIC_SOURCE, "observedSingletonArrow", equation, "True")
+for side, source, target in (("left", "ls", "lt"), ("right", "rs", "rt")):
+    for label, equation in (
+        ("compatible joins", f"confederationCompatible {side}"),
+        ("source owner", f"confederationSource {side} == Just (atlasConfederationOwner (atlasConfederationWitness {source}))"),
+        ("actual target", f"targetAtlasConfederationWitness (atlasConfederationWitness {source}) {side} == atlasConfederationWitness {target}"),
+    ):
+        CONFEDERATION_CANONICAL_GUARDS[f"canonical confederation pair requires {side} {label}"] = public_observation_guard(
+            CONFEDERATION_CANONICAL_PUBLIC_SOURCE, "observedPairedArrow", equation, "True")
+
+
 CONFEDERATION_ARROW_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -29468,6 +29573,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(*confederation_fold_client(pattern))
         check_group(CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, CONFEDERATION_PRESENTATION_GUARDS)
         check_group(CONFEDERATION_ARROW_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS | CONFEDERATION_HOM_GUARDS)
+        check_group(CONFEDERATION_CANONICAL_PUBLIC_SOURCE, CONFEDERATION_CANONICAL_GUARDS)
         check_group(MERGE_ACTION_PUBLIC_SOURCE, MERGE_ACTION_GUARDS)
         check_group(MERGE_PAGE_PUBLIC_SOURCE, MERGE_PAGE_GUARDS)
         check_group(MERGE_RESOLUTION_PUBLIC_SOURCE, MERGE_RESOLUTION_GUARDS)

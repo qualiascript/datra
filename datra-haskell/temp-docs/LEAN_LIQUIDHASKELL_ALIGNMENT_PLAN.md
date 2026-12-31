@@ -1282,7 +1282,7 @@ memory-constrained export. Resource settings alone do not force a check.
 | Haskell root | Fresh checks / closure | Previous time for measured checks | Checks without timings |
 | --- | ---: | ---: | ---: |
 | `DatraOrdinal` | 0 / 4 | — | 0 |
-| `AtlasCoveredPageElement` | 2 / 47 | 169 s | 0 |
+| `AtlasCoveredPageElement` | 0 / 47 | — | 0 |
 | `AtlasSequence.Inclusion` | 0 / 59 | — | 0 |
 | `AtlasSequence.Morphism` | 0 / 61 | — | 0 |
 | `AtlasSequence.MemberAction` | 0 / 62 | — | 0 |
@@ -1299,23 +1299,23 @@ memory-constrained export. Resource settings alone do not force a check.
 | `AtlasOrderedInclusion` | 0 / 61 | — | 0 |
 | `AtlasMerge.InclusionAction` | 0 / 62 | — | 0 |
 | `AtlasMerge.Primitive` | 0 / 74 | — | 0 |
-| `Coalition.Element` | 20 / 84 | 1,502 s | 0 |
-| `Coalition.Action` | 18 / 82 | 1,298 s | 0 |
-| `StableAtlasTransversal.Core` | 21 / 88 | 1,646 s | 0 |
-| `StableAtlasTransversal` | 27 / 95 | 2,624 s | 0 |
-| `Coalition` | 29 / 97 | 2,893 s | 0 |
-| `DomanialInclusion.LiquidInternal` | 47 / 117 | 4,228 s | 0 |
-| `DomanialInclusion.Internal` | 49 / 119 | 4,447 s | 0 |
-| `DomanialInclusion` | 55 / 127 | 5,758 s | 0 |
-| `Charter.Map.Witness` | 52 / 117 | 3,737 s | 0 |
-| `Charter` | 101 / 167 | 9,380 s | 0 |
-| `DomanialInclusion` + `Charter` | 136 / 208 | 13,856 s | 0 |
+| `Coalition.Element` | 18 / 84 | 1,333 s | 0 |
+| `Coalition.Action` | 16 / 82 | 1,129 s | 0 |
+| `StableAtlasTransversal.Core` | 19 / 88 | 1,477 s | 0 |
+| `StableAtlasTransversal` | 25 / 95 | 2,455 s | 0 |
+| `Coalition` | 27 / 97 | 2,724 s | 0 |
+| `DomanialInclusion.LiquidInternal` | 45 / 117 | 4,059 s | 0 |
+| `DomanialInclusion.Internal` | 47 / 119 | 4,278 s | 0 |
+| `DomanialInclusion` | 53 / 127 | 5,590 s | 0 |
+| `Charter.Map.Witness` | 50 / 117 | 3,568 s | 0 |
+| `Charter` | 99 / 167 | 9,211 s | 0 |
+| `DomanialInclusion` + `Charter` | 134 / 208 | 13,688 s | 0 |
 | `AtlasMerge.Internal` + `AtlasSequence` | 0 / 99 | — | 0 |
 | `AtlasMerge` | 0 / 87 | — | 0 |
 | `AtlasConfederation.Presentation` | 0 / 42 | — | 0 |
 | `AtlasConfederation.Result` | 0 / 60 | — | 0 |
-| `AtlasConfederation.Internal` | 24 / 93 | 1,832 s | 0 |
-| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 38 / 103 | 1,554 s | 15 |
+| `AtlasConfederation.Internal` | 22 / 93 | 1,664 s | 0 |
+| `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 36 / 103 | 1,386 s | 15 |
 
 The evaluator depends on `AtlasMerge.Action` and `EmptyAtlas`. Its focused
 plan reuses all 60 certificates. `AtlasConfederation.Internal` imports
@@ -1760,8 +1760,12 @@ both owners through `atlasConfederationWitness`. The family arrow module
 passes 56 constraints. One public client checks both modules in two compiler
 calls, one for the baseline and one for all 18 component and 17 family
 rejections. An unchanged replay needs no compiler calls. The canonical
-assemblies in `AtlasConfederation.Internal` still need LiquidHaskell
-endpoint contracts and independent public clients.
+assemblies in `AtlasConfederation.Internal` are partial. The proposed
+`FamilyPrimitive` and `FamilyBetween` contracts and the 22 cases selected
+by `^canonical confederation ` still require full verification. The cached
+diagnostic has an incompatible `AtlasCellDominion` field count. Refresh
+the dependencies before running the full module check, then check the
+public baseline and rejection cases together with batch size 22.
 
 [Canonical family arrows](../../datra-lean/Executable/Atlas/ConfederationArrows.lean)
 check the native path before interpreting it. `NativeHom.singleton_component`
@@ -3189,8 +3193,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 808
-  compiler calls across 3,157 guards. A batch size of eight schedules 963 calls.
+  clients. The default batch of 16 independent public cases schedules 811
+  compiler calls across 3,179 guards. A batch size of eight schedules 967 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
