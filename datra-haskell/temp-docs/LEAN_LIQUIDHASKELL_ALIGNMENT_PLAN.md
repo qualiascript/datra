@@ -2005,8 +2005,16 @@ type mismatch, including exchanged children and either missing child.
 Use `--ple-local` for the atom, singleton and reindexing equations.
 Global unfolding can give Liquid Fixpoint a sort error on the
 rank-polymorphic callbacks of `mergeResults`. Such an error invalidates
-the whole batch. Together the result and fold clients replay all 15
-cases in 0.24 seconds with no compiler calls on warm interfaces.
+the whole batch.
+
+Select both result and fusion checks together to share the evaluator
+imports, one positive baseline and one rejection batch. Each of the
+15 mutations has a distinct diagnostic span. With warm module interfaces,
+a cold client run took 63.4 seconds, including 28.6 seconds paused for
+cooling. The two compiler calls used 34.5 CPU seconds in total and peaked
+at about 10 GiB. An unchanged replay took 0.225 seconds with no compiler
+calls. For a fusion-only edit, `^confederation fusion ` uses the 42-module
+presentation closure and its own certificate.
 
 In `testAtlasConfederation`, merging the populated atom on the left with
 the empty tree on the right admits origin ranks 0, 2 and 4 among the
@@ -3155,8 +3163,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 810
-  compiler calls across 3,157 guards. A batch size of eight schedules 965 calls.
+  clients. The default batch of 16 independent public cases schedules 808
+  compiler calls across 3,157 guards. A batch size of eight schedules 963 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3482,7 +3490,7 @@ GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^unit ordered ' GUARD_BATCH_SIZE=25 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=AtlasConfederation.Result
-GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
+GHCRTS='-M48G -K1G -A32m' make verify-proof-guards \
   GUARD_FILTER='^confederation (fusion|result) ' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=AtlasConfederation

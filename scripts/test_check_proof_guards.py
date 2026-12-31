@@ -407,6 +407,27 @@ class BatchedGuardTests(unittest.TestCase):
         for side, arrow in (("left", "f"), ("right", "g")):
             self.assertIn(f"h /= {arrow}", cases[f"presheaf hom retains {side} unit path"])
 
+    def test_joint_fold_check_shares_both_compiler_calls(self):
+        source, cases = guards.confederation_fold_client(r"^confederation (fusion|result) ")
+        self.assertEqual(len(cases), 15)
+        self.assertEqual(source.count("module "), 1)
+        self.assertNotIn('"--etabeta"', source)
+        baseline, batch = guards.guard_checks(
+            source, guard_batches(source, list(cases.items()), guards.DEFAULT_BATCH_SIZE))
+        self.assertIn("observedFusion = foldAtlasMergePresentationFusion", baseline.source)
+        self.assertIn("observedMergedResult left right", baseline.source)
+        self.assertEqual([label for label, _, _ in batch.spans], list(cases))
+        self.assertEqual(cases, guards.CONFEDERATION_RESULT_GUARDS | guards.CONFEDERATION_FUSION_GUARDS)
+        self.assertEqual(guards.confederation_fold_client(None), (source, cases))
+
+    def test_focused_fold_checks_retain_their_own_imports_and_certificates(self):
+        self.assertEqual(guards.confederation_fold_client("requires the actual leaf"),
+                         (guards.CONFEDERATION_FUSION_PUBLIC_SOURCE, guards.CONFEDERATION_FUSION_GUARDS))
+        self.assertNotIn("AtlasConfederation.Result", guards.CONFEDERATION_FUSION_PUBLIC_SOURCE)
+        self.assertEqual(guards.confederation_fold_client("drop the left child"),
+                         (guards.CONFEDERATION_RESULT_PUBLIC_SOURCE, guards.CONFEDERATION_RESULT_GUARDS))
+        self.assertNotIn("observedFusion", guards.CONFEDERATION_RESULT_PUBLIC_SOURCE)
+
     def test_confederation_result_opens_the_original_owner_at_every_entry_point(self):
         source = guards.CONFEDERATION_RESULT_PUBLIC_SOURCE
         cases = guards.CONFEDERATION_RESULT_GUARDS
@@ -1094,6 +1115,15 @@ class FocusedGuardCacheTests(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             guards.run(pattern="^test ", interface_dir=self.cache, **options)
         return output.getvalue()
+
+    def test_compiler_timing_separates_child_cpu_from_elapsed_time(self):
+        # The two children run serially. Unrelated work in this process is excluded.
+        samples = [os.times_result((10, 20, u, s, 0)) for u, s in ((5, 1), (7, 2), (7, 2), (11, 4))]
+        with patch.object(guards.time, "monotonic", side_effect=[0, 8, 8, 19]), \
+                patch.object(guards.os, "times", side_effect=samples):
+            output = self.check()
+        self.assertIn("8.0s wall, 3.0s CPU", output)
+        self.assertIn("11.0s wall, 6.0s CPU", output)
 
     def test_exact_replay_and_independent_baseline(self):
         self.assertIn("2 compiler calls", self.check(dry_run=True))

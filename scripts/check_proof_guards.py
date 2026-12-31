@@ -179,9 +179,14 @@ def guard_roots(modules, selected):
 def compile_guard(check, target, command):
     target.write_text(check.source)
     start = time.monotonic()
+    before = os.times()
     result = subprocess.run(command + [str(target)], cwd=HASKELL, text=True, capture_output=True)
     output = result.stdout + result.stderr
     elapsed = time.monotonic() - start
+    after = os.times()
+    cpu = (after.children_user - before.children_user
+           + after.children_system - before.children_system)
+    duration = f"{elapsed:.1f}s wall, {cpu:.1f}s CPU"
     if check.diagnostics:
         (description, first, last), = check.spans
         errors = list(re.finditer(r"^(.+?):(\d+):\d+: error:", output, re.M))
@@ -189,12 +194,12 @@ def compile_guard(check, target, command):
                 or any(m[1] != str(target) or not first <= int(m[2]) <= last for m in errors)
                 or not all(message in output[errors[0].end():] for message in check.diagnostics)):
             raise SystemExit(f"Type guard did not produce the required rejection: {description}\n{output}")
-        print(f"Rejected invalid type use: {description} ({elapsed:.1f}s)", flush=True)
+        print(f"Rejected invalid type use: {description} ({duration})", flush=True)
         return
     if not check.spans:
         if result.returncode != 0 or "LIQUID: SAFE" not in output:
             raise SystemExit(f"Public proof-guard baseline failed:\n{output}")
-        print(f"Passed public proof-guard baseline in {elapsed:.1f}s", flush=True)
+        print(f"Passed public proof-guard baseline in {duration}", flush=True)
         return
     missing = missing_rejections(result.returncode, output, target, check.spans)
     if missing:
@@ -203,10 +208,10 @@ def compile_guard(check, target, command):
             raise SystemExit(f"Proof batch did not reject every case: {names}\n{output}")
         raise SystemExit(f"Proof guard did not produce the required rejection: {names}\n{output}")
     for description, _, _ in check.spans:
-        timing = "" if check.public_batch else f" ({elapsed:.1f}s)"
+        timing = "" if check.public_batch else f" ({duration})"
         print(f"Rejected false law: {description}{timing}", flush=True)
     if check.public_batch:
-        print(f"Batch completed in {elapsed:.1f}s", flush=True)
+        print(f"Batch completed in {duration}", flush=True)
 
 
 ORDINAL_PUBLIC_SOURCE = r"""
@@ -1508,17 +1513,7 @@ for label, replacement in (
         replacement)
 
 
-CONFEDERATION_FUSION_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-{-# LANGUAGE RankNTypes #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--higherorder" @-}
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--etabeta" @-}
-module ConfederationFusionPublicGuard where
-import Atlas (AtlasWitness)
-import AtlasConfederation.Presentation (AtlasMergePresentation, foldAtlasMergePresentation, foldAtlasMergePresentationFusion)
-
+CONFEDERATION_FUSION_OBSERVATION = r"""
 {-@ observedFusion :: observe:(a -> b)
       -> empty:a -> atom:(forall object. AtlasWitness object -> a) -> join:(a -> a -> a)
       -> base:{b | base == observe empty}
@@ -1537,6 +1532,17 @@ observedFusion
   -> AtlasMergePresentation index -> ()
 observedFusion = foldAtlasMergePresentationFusion
 """
+CONFEDERATION_FUSION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--etabeta" @-}
+module ConfederationFusionPublicGuard where
+import Atlas (AtlasWitness)
+import AtlasConfederation.Presentation (AtlasMergePresentation, foldAtlasMergePresentation, foldAtlasMergePresentationFusion)
+""" + CONFEDERATION_FUSION_OBSERVATION
 CONFEDERATION_FUSION_GUARDS = {}
 for label, original, change in (
     ("the empty case", "base == observe empty", "True"),
@@ -1549,6 +1555,16 @@ for label, original, change in (
     CONFEDERATION_FUSION_GUARDS["confederation fusion requires " + label] = public_observation_guard(
         CONFEDERATION_FUSION_PUBLIC_SOURCE, "observedFusion", original, change,
         delegate_postcondition=label == "the complete result")
+
+
+def confederation_fold_client(pattern):
+    """Share the evaluator imports when checking both halves of the fold."""
+    if pattern and not any(re.search(pattern, name) for name in CONFEDERATION_RESULT_GUARDS):
+        return CONFEDERATION_FUSION_PUBLIC_SOURCE, CONFEDERATION_FUSION_GUARDS
+    if pattern and not any(re.search(pattern, name) for name in CONFEDERATION_FUSION_GUARDS):
+        return CONFEDERATION_RESULT_PUBLIC_SOURCE, CONFEDERATION_RESULT_GUARDS
+    return (CONFEDERATION_RESULT_PUBLIC_SOURCE + CONFEDERATION_FUSION_OBSERVATION,
+            CONFEDERATION_RESULT_GUARDS | CONFEDERATION_FUSION_GUARDS)
 
 
 CONFEDERATION_PRESENTATION_PUBLIC_SOURCE = r"""
@@ -29457,8 +29473,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OBSERVATION_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_OUTPUT_PUBLIC_GUARDS)
         check_group(CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_SOURCE, CHARTER_LIFT_WITNESS_CONSTRUCTION_PUBLIC_GUARDS)
-        check_group(CONFEDERATION_FUSION_PUBLIC_SOURCE, CONFEDERATION_FUSION_GUARDS)
-        check_group(CONFEDERATION_RESULT_PUBLIC_SOURCE, CONFEDERATION_RESULT_GUARDS)
+        check_group(*confederation_fold_client(pattern))
         check_group(CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, CONFEDERATION_PRESENTATION_GUARDS)
         check_group(CONFEDERATION_ARROW_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS | CONFEDERATION_HOM_GUARDS)
         check_group(MERGE_ACTION_PUBLIC_SOURCE, MERGE_ACTION_GUARDS)
