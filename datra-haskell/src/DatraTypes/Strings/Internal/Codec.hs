@@ -20,7 +20,7 @@ import AtlasMapFederationExpression
   )
 import Data.Functor.Identity (runIdentity)
 import Data.List (nubBy)
-import DatraLanguage.SlotIndex (listSlotAt, slotOffset, zipExact)
+import DatraLanguage.SlotIndex (atSlot, slotOffset, zipExact)
 import DatraOrdinal (naturalAtOrdinal)
 import DatraTypes.Strings.Internal.Decimal
   ( decodeCanonicalInteger
@@ -213,7 +213,7 @@ canonicalTemplateString template values =
   where
     projectSegment (CompiledTemplateLiteral literal) = Right (Just literal)
     projectSegment (CompiledTemplateCapture slot _ _) = do
-      selected <- maybe (Left AmbiguousStringTemplate) Right (listSlotAt (slotOffset slot :: Int) values)
+      selected <- maybe (Left AmbiguousStringTemplate) Right (atSlot slot values)
       maybe (Left AmbiguousStringTemplate) Right (constantStringValue selected)
 
 declarationSourceWitnessName
