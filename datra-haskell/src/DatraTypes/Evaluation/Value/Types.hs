@@ -205,7 +205,13 @@ import DatraLanguage.DependentDeclaration
   , DependentDeclarationBranch
   , blockModifiersToList
   )
-import DatraLanguage.SlotIndex (SlotIndex)
+import DatraLanguage.SlotIndex
+  ( SlotIndex
+  , SlotMap
+  , emptySlotMap
+  , nullSlotMap
+  , zeroSlot
+  )
 import DatraOrdinal (Ordinal, naturalAtOrdinal)
 import DatraTypes.EvaluationIdentity (EvaluationIdentity)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
@@ -217,10 +223,17 @@ import DatraTypes.Strings.Internal.Template
   , CompiledTemplateResult
   )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
-import Evaluation.Constraints.Difference
-  ( DifferenceGraph
-  , differenceGraphIsEmpty
-  , emptyDifferenceGraph
+import Evaluation.Constraints.Implication
+  ( AtomId
+  , AtomSlotTag
+  , ImplicationStore
+  , emptyImplicationStore
+  , implicationStoreIsEmpty
+  )
+import Evaluation.Constraints.Order
+  ( OrderGraph
+  , emptyOrderGraph
+  , orderGraphIsEmpty
   )
 import Evaluation.DatraType
 import Evaluation.Error
@@ -835,23 +848,22 @@ data ScopeActivation = ScopeActivation !DynamicScopeLabel !(Maybe ScopeActivatio
 -- 'Evaluation.Constraints'; all other modules observe only the opaque type.
 data ScopeConstraints = ScopeConstraints
   { constraintRefinedTypes :: !(Map DeclarationOccurrence InterpretedValue)
-  , constraintDifferences :: !(DifferenceGraph DeclarationOccurrence)
-  , constraintEqualities :: !(Map DeclarationOccurrence DeclarationOccurrence)
-  , constraintAtoms :: ![SymbolicTerm]
-  , constraintClauses :: ![NonEmpty SymbolicTerm]
+  , constraintOrder :: !(OrderGraph DeclarationOccurrence)
+  , constraintAtoms :: !(SlotMap AtomSlotTag SymbolicTerm)
+  , constraintNextAtom :: !AtomId
+  , constraintImplication :: !ImplicationStore
   }
 
 emptyScopeConstraints :: ScopeConstraints
 emptyScopeConstraints =
-  ScopeConstraints Map.empty emptyDifferenceGraph Map.empty [] []
+  ScopeConstraints Map.empty emptyOrderGraph emptySlotMap zeroSlot emptyImplicationStore
 
 scopeConstraintsAreEmpty :: ScopeConstraints -> Bool
 scopeConstraintsAreEmpty constraints =
   Map.null (constraintRefinedTypes constraints)
-    && differenceGraphIsEmpty (constraintDifferences constraints)
-    && Map.null (constraintEqualities constraints)
-    && null (constraintAtoms constraints)
-    && null (constraintClauses constraints)
+    && orderGraphIsEmpty (constraintOrder constraints)
+    && nullSlotMap (constraintAtoms constraints)
+    && implicationStoreIsEmpty (constraintImplication constraints)
 
 -- | A scope owns the declaration layers, path-sensitive refinements, and
 -- runtime authority active at one lexical point. Syntax visibility uses the

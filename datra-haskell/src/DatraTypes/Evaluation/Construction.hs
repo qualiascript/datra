@@ -3,6 +3,7 @@ module Evaluation.Construction
   ( makeNothing
   , makeNatural
   , makeInteger
+  , makeIntegerLimit
   , makeIdentifierExpression
   , makeExplicit
   , makeExplicitValue
@@ -47,6 +48,34 @@ makeInteger integer
                 (singletonMap semantics value)
                 semantics
         in value
+
+-- | Canonical signed integer-limit value (finite integer, @-Infinity@, or @+Infinity@).
+makeIntegerLimit :: IntegerLimit -> InterpretedValue
+makeIntegerLimit NegativeInfinity = makeNegativeInfinity
+makeIntegerLimit PositiveInfinity = makePositiveInfinity
+makeIntegerLimit (FiniteInteger integer) = makeInteger integer
+
+makeNegativeInfinity :: InterpretedValue
+makeNegativeInfinity = value
+  where
+    semantics = IntegerLimitSemantics NegativeInfinity
+    value = makeTotalAtlasMapValue
+      (IntegerLimitForm NegativeInfinity)
+      NoInsertion
+      (singletonMap semantics value)
+      semantics
+
+makePositiveInfinity :: InterpretedValue
+makePositiveInfinity = value
+  where
+    underlying = FormulationSemantics naturalFormulationLevel
+    semantics = IntegerLimitSemantics PositiveInfinity
+    value =
+      makeTotalAtlasMapValue
+        (FormulationForm (someSuperEllipsis 1))
+        (ValidInsertion (fullSomeSuperEllipsisInsertion 0))
+        (singletonMap underlying value)
+        semantics
 
 makeIdentifierExpression :: NonEmptyDatraString -> InterpretedValue
 makeIdentifierExpression text = value
