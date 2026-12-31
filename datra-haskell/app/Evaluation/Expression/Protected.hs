@@ -10,37 +10,35 @@ module Evaluation.Expression.Protected
   , runProtectedContainerM
   ) where
 
+import Data.Functor.Identity (Identity (..))
 import DatraTypes
-import DatraTypes.Evaluation (EvalM, askScope, captureEval, liftEitherEval)
+import DatraTypes.Evaluation (EvalM, askScope)
 import DatraTypes.Scope (Scope, scopeActivation)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope.Presentation (presentValueInScope)
 import Evaluation.Scope.Protection
-  ( runProtected1
-  , runProtected1WithContract
+  ( runProtected1WithContract
   , runProtected2
   , runProtected2WithContract
-  , runProtectedContainer
+  , runProtectedContainerWith
   )
 
 runProtected1M
   :: InterpretedValue
   -> (InterpretedValue -> EvalM InterpretedValue)
   -> EvalM InterpretedValue
-runProtected1M value action = do
-  scope <- askScope
-  k <- captureEval action
-  liftEitherEval (runProtected1 (scopeActivation scope) value k)
+runProtected1M value action =
+  runProtectedContainerM id (\_ v -> v) (Identity value) (action . runIdentity)
 
 runProtected2M
   :: InterpretedValue
   -> InterpretedValue
   -> (InterpretedValue -> InterpretedValue -> EvalM InterpretedValue)
   -> EvalM InterpretedValue
-runProtected2M left right action = do
-  scope <- askScope
-  k <- captureEval (uncurry action)
-  liftEitherEval (runProtected2 (scopeActivation scope) left right (\l r -> k (l, r)))
+runProtected2M left right action =
+  runProtectedOperationM [left, right] $ \actuals -> case actuals of
+    [actualLeft, actualRight] -> action actualLeft actualRight
+    _ -> pure neverValue
 
 runProtectedOperationM
   :: [InterpretedValue]
@@ -57,8 +55,7 @@ runProtectedContainerM
   -> EvalM InterpretedValue
 runProtectedContainerM project update items action = do
   scope <- askScope
-  k <- captureEval action
-  liftEitherEval (runProtectedContainer (scopeActivation scope) project update items k)
+  runProtectedContainerWith (scopeActivation scope) project update items action
 
 checkedProtectedUnary
   :: ScopeActivation

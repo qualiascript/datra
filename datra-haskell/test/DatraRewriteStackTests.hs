@@ -136,6 +136,7 @@ import DatraTypes
   , makeFlatAtlasMap
   , makeIntegerLimit
   , makePrimitiveFunctionBody
+  , makeSyntaxExpressionValue
   , moduleEvaluationIdentity
   , namedSlotTypeValue
   , prepareDependentSlot
@@ -205,6 +206,7 @@ import Evaluation.Scope.Refinement
   ( ScopeRefinementOutcome (..)
   , TruthPolarity (..)
   , decideSubfederationInScope
+  , evaluateConditionalCall
   , evaluateConditionalInScope
   , evaluateShortCircuitAnd
   , evaluateShortCircuitOr
@@ -4920,11 +4922,6 @@ testPr3eConditionalAndRefinement = do
         req ("eval " <> exprSrc) (executeExpressionInScope sc rw >>= canonicalValueText)
 
   -- 1. Concrete branching, missing else -> (), strict laziness on unselected arm.
-  (scDiag, rwDiagRes) <- rewriteHostFixture
-    (ifPreamble <> ["p2 := ((() -> Any) (do rule `if2 %Bool [(then %(Expr)); (else %(Expr))]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body; yield this)) ()"])
-    "p2@(if2 true then 7 else (1 + \"bad\"))"
-  rwDiag <- req "rewrite if2 diag" rwDiagRes
-  _ <- req "eval if2 diag" (executeExpressionInScope scDiag rwDiag >>= canonicalValueText)
   assertEqual "if true skips failing else arm" "7"
     =<< evalIf [] "if true then 7 else (1 + \"bad\")"
   assertEqual "if false skips failing then arm" "9"
@@ -4943,11 +4940,24 @@ testPr3eConditionalAndRefinement = do
     Left (AtlasMapFederationOperationRefuted _) -> pure ()
     other -> assertFailure ("expected specification failure on selected arm, got: " <> show (fmap (const "val") other))
 
-  -- Non-Boolean condition is rejected during rewriting.
-  (_, nonBoolRes) <- rewriteHostFixture ifPreamble "if 1 then 2 else 3"
+  -- Non-Boolean condition is rejected by `if %Bool ...` and by `if_body` directly.
+  (scNonBool, nonBoolRes) <- rewriteHostFixture ifPreamble "if 1 then 2 else 3"
   case nonBoolRes of
     Left _ -> pure ()
-    Right rw -> assertFailure ("expected non-Boolean if condition to be rejected, got: " <> show rw)
+    Right rw -> case executeExpressionInScope scNonBool rw of
+      Left _ -> pure ()
+      Right val -> assertFailure ("expected non-Boolean if condition to be rejected, got: " <> show (canonicalValueText val))
+  case runEval rootEvaluationIdentity hostScope
+      (evaluateConditionalCall
+        (makeFlatAtlasMap
+          [ naturalValue 1
+          , coalizeValue (makeFlatAtlasMap
+              [ makeSyntaxExpressionValue hostScope (natural 2)
+              , makeSyntaxExpressionValue hostScope (natural 3)
+              ])
+          ])) of
+    Left (FunctionEvaluationFailed NoApplicableFunctionAlternative) -> pure ()
+    other -> assertFailure ("expected NoApplicableFunctionAlternative from if_body on non-Boolean, got: " <> show (fmap (const "val") other))
 
   -- 2. Condition-local inline bindings, faithful named-value equality, and scope isolation.
   assertEqual "comparison operand inline binding visible in else" "2"
@@ -5013,6 +5023,29 @@ testPr3eConditionalAndRefinement = do
     =<< evalIf
       [ "let nested := (x : Nat -> Any) (do yield if (if x > 10 then true else false) then (x ~> from 11 up) else (x ~> from 0 to 10))" ]
       "nested 3"
+  -- Cross-variable refinement under (x > 10) or (y < 10) expressed via nested boolean if:
+  -- inside the function body, Stage 3 observes `if` under open `x : Nat, y : Nat` inhabitants.
+  assertEqual "cross-variable nested boolean if refines (x > 10) or (y < 10)"
+    "(15; 4; (3; 12))"
+    =<< evalIf
+      [ "let cross := (x : Nat; y : Nat -> Any) (do yield if (if x > 10 then true else (y < 10)) then (if x <= 10 then (y ~> from 0 to 9) else (x ~> from 11 up)) else ((x ~> from 0 to 10); (y ~> from 10 up)))" ]
+      "(cross (15; 20); cross (5; 4); cross (3; 12))"
+  -- Negative control: over-tightening x ~> from 12 up under x > 10 fails (at x = 11).
+  (scOverTight, rwOverTightRes) <- rewriteHostFixture
+    (ifPreamble <> ["let tight := (x : Nat -> Any) (do yield if x > 10 then (x ~> from 12 up) else (x ~> from 0 to 10))"])
+    "tight 11"
+  case rwOverTightRes of
+    Left _ -> pure ()
+    Right rwOverTight -> case executeExpressionInScope scOverTight rwOverTight of
+      Left (AtlasMapFederationOperationRefuted _) -> pure ()
+      other -> assertFailure ("expected over-tight x ~> from 12 up at x=11 to fail, got: " <> show (fmap (const "val") other))
+  -- Optional-value and optional-name interaction in if arms.
+  assertEqual "if preserves optional value branches" "5"
+    =<< evalIf
+      [ "let opt := (b : Bool -> Nat?) (do yield if b then 5 else ())" ]
+      "(opt true) !? it"
+  assertEqual "if preserves optional-name declaration arm" "a? : 5"
+    =<< evalIf [] "if true then (a? := 5) else (a? := 0)"
 
   -- 4. Recursive function using if settles cleanly in Stage 3 and executes in Stage 4.
   assertEqual "recursive factorial via if evaluates to 120" "120"

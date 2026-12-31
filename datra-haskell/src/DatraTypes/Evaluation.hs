@@ -48,7 +48,7 @@ module DatraTypes.Evaluation
 
 import Control.Monad.Trans.Class (lift)
 import Control.Monad.Trans.Reader (ReaderT (..), ask, asks, local)
-import Control.Monad.Trans.State.Strict (StateT (..), evalStateT, modify', state)
+import Control.Monad.Trans.State.Strict (StateT (..), evalStateT, gets, modify', state)
 import Data.Foldable (toList)
 import Data.Map.Lazy (Map)
 import Data.Map.Lazy qualified as Map
@@ -339,18 +339,49 @@ captureEval f = do
 captureInterpreter :: EvalM Interpreter
 captureInterpreter = captureEval evalExpression
 
+-- | Run an 'EvalM' computation with an explicit identity and optional inline
+-- binding collection, returning the value alongside any collected bindings.
+runEvalAtCollecting
+  :: Bool
+  -> EvaluationIdentity
+  -> EvalEnv
+  -> EvalM a
+  -> Either InterpretingError (a, Seq (BinderName, InterpretedValue))
+runEvalAtCollecting collecting identity env (EvalM action) = do
+  let st0 = (initialEvalState identity)
+        { evalInlineBindings = if collecting then Just Seq.empty else Nothing }
+  (val, st1) <- runReaderT (runStateT action st0) env
+  pure (val, maybe Seq.empty id (evalInlineBindings st1))
+
+appendInlineBindingsM :: Seq (BinderName, InterpretedValue) -> EvalM ()
+appendInlineBindingsM extra
+  | Seq.null extra = pure ()
+  | otherwise = EvalM $ modify' $ \st ->
+      case evalInlineBindings st of
+        Nothing -> st
+        Just acc -> st { evalInlineBindings = Just (acc <> extra) }
+
+isCollectingInlineBindingsM :: EvalM Bool
+isCollectingInlineBindingsM =
+  EvalM (gets (maybe False (const True) . evalInlineBindings))
+
 -- | Tie a lazy pure 'Either' value knot in the current 'EvalEnv' without
--- strict 'MonadFix' on 'Either'.
+-- strict 'MonadFix' on 'Either', preserving any dynamically evaluated inline
+-- bindings into an active outer 'collectInlineBindingsM' scope.
 tieEvalKnot :: (Either InterpretingError a -> EvalM a) -> EvalM a
 tieEvalKnot build = do
   branchId <- freshEvalIdentity
   env <- askEnv
-  let knot = runEvalAt branchId env (build knot)
-  liftEitherEval knot
+  collecting <- isCollectingInlineBindingsM
+  let knot = runEvalAtCollecting collecting branchId env (build (fst <$> knot))
+  (val, bindings) <- liftEitherEval knot
+  appendInlineBindingsM bindings
+  pure val
 
 -- | Tie a lazy two-sided mutual 'Either' value knot in the current 'EvalEnv'
 -- (used for bidirectional @it@ in 2-part standalone declarations), popping two
--- disjoint branch identities synchronously before building the knot.
+-- disjoint branch identities synchronously before building the knot and
+-- preserving any dynamically evaluated inline bindings.
 tieEvalKnot2
   :: (Either InterpretingError b -> EvalM a)
   -> (Either InterpretingError a -> EvalM b)
@@ -359,9 +390,12 @@ tieEvalKnot2 buildA buildB = do
   idA <- freshEvalIdentity
   idB <- freshEvalIdentity
   env <- askEnv
-  let resA = runEvalAt idA env (buildA resB)
-      resB = runEvalAt idB env (buildB resA)
-  liftEitherEval ((,) <$> resA <*> resB)
+  collecting <- isCollectingInlineBindingsM
+  let resA = runEvalAtCollecting collecting idA env (buildA (fst <$> resB))
+      resB = runEvalAtCollecting collecting idB env (buildB (fst <$> resA))
+  ((valA, bindsA), (valB, bindsB)) <- liftEitherEval ((,) <$> resA <*> resB)
+  appendInlineBindingsM (bindsA <> bindsB)
+  pure (valA, valB)
 
 -- | Opaque rewrite-time semantic observation and branch-invocation authority.
 -- Constructed via 'makeSyntaxEvaluator' or 'makeSyntaxEvaluatorWithBindings'

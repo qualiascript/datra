@@ -9,6 +9,7 @@ module Evaluation.Scope.Protection
   , currentScopeLabel
   , authorizeProtectedValue
   , runProtectedContainer
+  , runProtectedContainerWith
   , runProtectedOperation
   , runProtectedOperationWithContract
   , runProtected1
@@ -40,6 +41,19 @@ authorizeProtectedValue context value =
           (scopeProtectionOccurrences protection) ->
           Right (withoutScopeProtection value)
       | otherwise -> Left neverValue
+
+finishUncheckedProtectedResult
+  :: ScopeActivation
+  -> [InterpretedValue]
+  -> InterpretedValue
+  -> InterpretedValue
+finishUncheckedProtectedResult context operands result =
+  let origins = collectOrigins (result : operands)
+  in if Set.null origins
+      then result
+      else case authorizeProtectedValue context result of
+        Left inaccessible -> inaccessible
+        Right actualResult -> protectInterpretedValue origins actualResult
 
 finishProtectedResult
   :: ScopeActivation
@@ -92,6 +106,24 @@ runProtectedOperationWithContract context decide validate operands operation =
     Right actuals ->
       operation actuals >>= finishProtectedResult context decide validate (toList operands)
 
+-- | Authorize a 'Traversable' container of entries carrying values inside any
+-- monad, replacing each entry's value in-place with its authorized value while
+-- preserving every entry's metadata, container shape, and monadic effects.
+runProtectedContainerWith
+  :: (Traversable t, Monad m)
+  => ScopeActivation
+  -> (a -> InterpretedValue)
+  -> (a -> InterpretedValue -> b)
+  -> t a
+  -> (t b -> m InterpretedValue)
+  -> m InterpretedValue
+runProtectedContainerWith context project update items operation =
+  case traverse (\item -> update item <$> authorizeProtectedValue context (project item)) items of
+    Left inaccessible -> pure inaccessible
+    Right authorized ->
+      finishUncheckedProtectedResult context (map project (toList items))
+        <$> operation authorized
+
 -- | Authorize a 'Traversable' container of entries carrying values, replacing
 -- each entry's value in-place with its authorized value while preserving every
 -- entry's metadata and container shape.
@@ -103,13 +135,7 @@ runProtectedContainer
   -> t a
   -> (t b -> Either InterpretingError InterpretedValue)
   -> Either InterpretingError InterpretedValue
-runProtectedContainer context project update items operation =
-  case traverse (\item -> update item <$> authorizeProtectedValue context (project item)) items of
-    Left inaccessible -> Right inaccessible
-    Right authorized ->
-      fmap (, Nothing) (operation authorized)
-        >>= finishProtectedResult context noContractDecision noContractValidate
-          (map project (toList items))
+runProtectedContainer = runProtectedContainerWith
 
 runProtectedOperation
   :: Traversable t
