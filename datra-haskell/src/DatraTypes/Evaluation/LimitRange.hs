@@ -135,12 +135,12 @@ integerRangeDescriptionOf value
       _ -> Nothing
   where
     naturalTargetEndpoint (FiniteNaturalTarget end) =
-      IntegerRangeBounded (FiniteInteger (toInteger end))
+      IntegerRangeBounded (integerLimitFromNatural end)
     naturalTargetEndpoint UpwardsTarget =
       IntegerRangeDirectional RangeUpwards
 
     integerTargetEndpoint (FiniteIntegerTarget end) =
-      Just (IntegerRangeBounded (FiniteInteger end))
+      Just (IntegerRangeBounded (integerLimitFromInteger end))
     integerTargetEndpoint UpwardsIntegerTarget =
       Just (IntegerRangeDirectional RangeUpwards)
     integerTargetEndpoint DownwardsIntegerTarget =
@@ -176,45 +176,35 @@ orderBoundsOfValuedRange
 orderBoundsOfValuedRange value = case integerRangeDescriptionOf value of
   Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) ->
     Just $ case endpoint of
-      IntegerRangeBounded (FiniteInteger target) ->
-        ( (makeInteger (min origin target), NonStrictOrder)
-        , (makeInteger (max origin target), NonStrictOrder)
-        )
+      IntegerRangeBounded limit ->
+        foldIntegerLimit
+          ( (negInfVal, NonStrictOrder)
+          , (makeInteger origin, NonStrictOrder)
+          )
+          (\target ->
+            ( (makeInteger (min origin target), NonStrictOrder)
+            , (makeInteger (max origin target), NonStrictOrder)
+            ))
+          ( (makeInteger origin, NonStrictOrder)
+          , (posInfVal, NonStrictOrder)
+          )
+          limit
       IntegerRangeDirectional RangeUpwards ->
         ( (makeInteger origin, NonStrictOrder)
-        , (makeIntegerLimit PositiveInfinity, StrictOrder)
-        )
-      IntegerRangeBounded PositiveInfinity ->
-        ( (makeInteger origin, NonStrictOrder)
-        , (makeIntegerLimit PositiveInfinity, NonStrictOrder)
+        , (posInfVal, StrictOrder)
         )
       IntegerRangeDirectional RangeDownwards ->
-        ( (makeIntegerLimit NegativeInfinity, StrictOrder)
-        , (makeInteger origin, NonStrictOrder)
-        )
-      IntegerRangeBounded NegativeInfinity ->
-        ( (makeIntegerLimit NegativeInfinity, NonStrictOrder)
+        ( (negInfVal, StrictOrder)
         , (makeInteger origin, NonStrictOrder)
         )
   _ -> case exactValueForm value of
     Just (ValuedIntegerRangeForm (EvaluatedValuedIntegerRange range))
       | ValuedIntegerRange.valuedIntegerRangeTarget range == AllIntegersTarget ->
-          Just
-            ( (makeIntegerLimit NegativeInfinity, StrictOrder)
-            , (makeIntegerLimit PositiveInfinity, StrictOrder)
-            )
+          Just allFiniteBounds
     Just (CoalizationForm operand) ->
       case complementedIntegerTypeIncludesInfinity (interpretedSemantics value) of
-        Just True ->
-          Just
-            ( (makeIntegerLimit NegativeInfinity, NonStrictOrder)
-            , (makeIntegerLimit PositiveInfinity, NonStrictOrder)
-            )
-        Just False ->
-          Just
-            ( (makeIntegerLimit NegativeInfinity, StrictOrder)
-            , (makeIntegerLimit PositiveInfinity, StrictOrder)
-            )
+        Just True -> Just allLimitBounds
+        Just False -> Just allFiniteBounds
         Nothing -> orderBoundsOfValuedRange operand
     Just (IntegerForm n) ->
       let v = makeInteger n in Just ((v, NonStrictOrder), (v, NonStrictOrder))
@@ -229,17 +219,14 @@ orderBoundsOfValuedRange value = case integerRangeDescriptionOf value of
         Just lim -> let v = makeIntegerLimit lim in Just ((v, NonStrictOrder), (v, NonStrictOrder))
         Nothing -> Nothing
     _ -> case complementedIntegerTypeIncludesInfinity (interpretedSemantics value) of
-      Just True ->
-        Just
-          ( (makeIntegerLimit NegativeInfinity, NonStrictOrder)
-          , (makeIntegerLimit PositiveInfinity, NonStrictOrder)
-          )
-      Just False ->
-        Just
-          ( (makeIntegerLimit NegativeInfinity, StrictOrder)
-          , (makeIntegerLimit PositiveInfinity, StrictOrder)
-          )
+      Just True -> Just allLimitBounds
+      Just False -> Just allFiniteBounds
       Nothing -> Nothing
+  where
+    negInfVal = makeIntegerLimit negativeInfinityLimit
+    posInfVal = makeIntegerLimit positiveInfinityLimit
+    allFiniteBounds = ((negInfVal, StrictOrder), (posInfVal, StrictOrder))
+    allLimitBounds = ((negInfVal, NonStrictOrder), (posInfVal, NonStrictOrder))
 
 integerLimitRangeIsSubfederationOf
   :: InterpretedValue
@@ -294,26 +281,28 @@ ascendingBounds
   -> IntegerRangeEndpoint
   -> Maybe (Integer, RangeUpperBound)
 ascendingBounds origin endpoint = case endpoint of
-  IntegerRangeBounded (FiniteInteger target)
-    | origin <= target -> Just (origin, FiniteUpper target)
-    | otherwise -> Nothing
+  IntegerRangeBounded limit ->
+    foldIntegerLimit
+      Nothing
+      (\target -> if origin <= target then Just (origin, FiniteUpper target) else Nothing)
+      (Just (origin, PositiveInfinityUpper))
+      limit
   IntegerRangeDirectional RangeUpwards -> Just (origin, UpwardsOpenUpper)
-  IntegerRangeBounded PositiveInfinity -> Just (origin, PositiveInfinityUpper)
   IntegerRangeDirectional RangeDownwards -> Nothing
-  IntegerRangeBounded NegativeInfinity -> Nothing
 
 descendingBounds
   :: Integer
   -> IntegerRangeEndpoint
   -> Maybe (Integer, RangeLowerBound)
 descendingBounds origin endpoint = case endpoint of
-  IntegerRangeBounded (FiniteInteger target)
-    | origin >= target -> Just (origin, FiniteLower target)
-    | otherwise -> Nothing
+  IntegerRangeBounded limit ->
+    foldIntegerLimit
+      (Just (origin, NegativeInfinityLower))
+      (\target -> if origin >= target then Just (origin, FiniteLower target) else Nothing)
+      Nothing
+      limit
   IntegerRangeDirectional RangeDownwards -> Just (origin, DownwardsOpenLower)
-  IntegerRangeBounded NegativeInfinity -> Just (origin, NegativeInfinityLower)
   IntegerRangeDirectional RangeUpwards -> Nothing
-  IntegerRangeBounded PositiveInfinity -> Nothing
 
 directedSubrangeFits
   :: Integer
@@ -342,16 +331,16 @@ valuedRangeBounds
   -> IntegerRangeEndpoint
   -> (RangeLowerBound, RangeUpperBound)
 valuedRangeBounds origin endpoint = case endpoint of
-  IntegerRangeBounded (FiniteInteger target) ->
-    (FiniteLower (min origin target), FiniteUpper (max origin target))
+  IntegerRangeBounded limit ->
+    foldIntegerLimit
+      (NegativeInfinityLower, FiniteUpper origin)
+      (\target -> (FiniteLower (min origin target), FiniteUpper (max origin target)))
+      (FiniteLower origin, PositiveInfinityUpper)
+      limit
   IntegerRangeDirectional RangeUpwards ->
     (FiniteLower origin, UpwardsOpenUpper)
-  IntegerRangeBounded PositiveInfinity ->
-    (FiniteLower origin, PositiveInfinityUpper)
   IntegerRangeDirectional RangeDownwards ->
     (DownwardsOpenLower, FiniteUpper origin)
-  IntegerRangeBounded NegativeInfinity ->
-    (NegativeInfinityLower, FiniteUpper origin)
 
 directionalRange
   :: IntegerRangeKind
@@ -362,11 +351,12 @@ directionalRange kind origin RangeUpwards = rangeUpwards kind origin
 directionalRange kind origin RangeDownwards = rangeDownwards kind origin
 
 rangeUpwards :: IntegerRangeKind -> Integer -> Either InterpretingError InterpretedValue
-rangeUpwards kind value
-  | value >= 0 = case kind of
-      IntegerRangeKind -> naturalRangeUpwardsValue (fromInteger value)
-      ValuedIntegerRangeKind -> valuedNaturalRangeUpwardsValue (fromInteger value)
-  | otherwise = case kind of
+rangeUpwards kind value =
+  case integerLimitToFiniteNatural (integerLimitFromInteger value) of
+    Just naturalValue -> case kind of
+      IntegerRangeKind -> naturalRangeUpwardsValue naturalValue
+      ValuedIntegerRangeKind -> valuedNaturalRangeUpwardsValue naturalValue
+    Nothing -> case kind of
       IntegerRangeKind -> integerRangeUpwardsValue value
       ValuedIntegerRangeKind -> valuedIntegerRangeUpwardsValue value
 
@@ -379,15 +369,11 @@ finiteStartRange
   -> Integer
   -> IntegerLimit
   -> Either InterpretingError InterpretedValue
-finiteStartRange kind start endpoint =
-  case endpoint of
-    FiniteInteger target -> bounded start target
-    PositiveInfinity -> do
-      finite <- rangeUpwards kind start
-      includeEndpoint finite PositiveInfinity
-    NegativeInfinity -> do
-      finite <- rangeDownwards kind start
-      includeEndpoint finite NegativeInfinity
+finiteStartRange kind start =
+  foldIntegerLimit
+    (rangeDownwards kind start >>= (`includeEndpoint` negativeInfinityLimit))
+    (bounded start)
+    (rangeUpwards kind start >>= (`includeEndpoint` positiveInfinityLimit))
   where
     includeEndpoint finite limit =
       case kind of
@@ -395,12 +381,15 @@ finiteStartRange kind start endpoint =
           coalizeValue <$> concatenateValues finite (makeIntegerLimit limit)
         IntegerRangeKind ->
           makeEitherValue finite (makeIntegerLimit limit)
-    bounded origin target
-      | origin >= 0 && target >= 0 =
+    bounded origin target =
+      case ( integerLimitToFiniteNatural (integerLimitFromInteger origin)
+           , integerLimitToFiniteNatural (integerLimitFromInteger target)
+           ) of
+        (Just originNat, Just targetNat) ->
           case kind of
-            IntegerRangeKind -> naturalRangeValue (fromInteger origin) (fromInteger target)
-            ValuedIntegerRangeKind -> valuedNaturalRangeValue (fromInteger origin) (fromInteger target)
-      | otherwise =
+            IntegerRangeKind -> naturalRangeValue originNat targetNat
+            ValuedIntegerRangeKind -> valuedNaturalRangeValue originNat targetNat
+        _ ->
           case kind of
             IntegerRangeKind -> integerRangeValue origin target
             ValuedIntegerRangeKind -> valuedIntegerRangeValue origin target

@@ -24,6 +24,7 @@ import DatraLanguage.SlotIndex (listSlotAt, slotOffset, zipExact)
 import DatraOrdinal (naturalAtOrdinal)
 import DatraTypes.Strings.Internal.Decimal
   ( decodeCanonicalInteger
+  , decodeCanonicalNatural
   , encodeInteger
   , langIntegerAll
   , langIntegerDownTo
@@ -40,7 +41,7 @@ import DatraTypes.Strings.Value
   , stringLanguageOf
   , valueString
   )
-import Evaluation.Construction (makeIdentifierExpression, makeInteger)
+import Evaluation.Construction (makeIdentifierExpression, makeInteger, makeNatural)
 import Evaluation.Error
   ( InterpretingError (AmbiguousStringTemplate, OverlappingNames)
   , NameOverlap (..)
@@ -77,7 +78,8 @@ constantStringValue :: InterpretedValue -> Maybe (Maybe NonEmptyDatraString)
 constantStringValue value
   | Just text <- valueString value = Just text
   | Just (IdentifierExpressionForm text) <- exactValueForm value = Just (Just text)
-  | Just (FiniteInteger n) <- integerLimitProjection value =
+  | Just lim <- integerLimitProjection value
+  , Just n <- integerLimitToFiniteInteger lim =
       Just (Just (encodeInteger n))
   | otherwise = Nothing
 
@@ -156,35 +158,41 @@ identifierFederationCodec nonEmptyLang = StringCodec
 integerDomainCodec :: InterpretedValue -> StringCodec
 integerDomainCodec bound = StringCodec
   { codecLanguage = finiteLang
-  , codecDecode = \candidate -> case candidate >>= decodeCanonicalInteger of
-      Just n | inFiniteBounds n -> DecisionProved (makeInteger n)
-      _ -> DecisionRefuted
+  , codecDecode = decodeDomainValue
   , codecOrdinal = ordinalIndexedValueFamily bound
   , codecInjective = Right ()
   }
   where
-    (finiteLang, inFiniteBounds) = case integerRangeDescriptionOf bound of
+    decodeIntegerWith inBounds candidate =
+      case candidate >>= decodeCanonicalInteger of
+        Just n | inBounds n -> DecisionProved (makeInteger n)
+        _ -> DecisionRefuted
+
+    (finiteLang, decodeDomainValue) = case integerRangeDescriptionOf bound of
       Just (IntegerRangeDescription ValuedIntegerRangeKind origin endpoint) ->
         case endpoint of
-          IntegerRangeBounded (FiniteInteger hi) ->
-            let lo' = min origin hi
-                hi' = max origin hi
-            in (langIntegerRange lo' hi', \n -> lo' <= n && n <= hi')
-          IntegerRangeBounded PositiveInfinity ->
-            (langIntegerFrom origin, (>= origin))
+          IntegerRangeBounded limit ->
+            foldIntegerLimit
+              (langIntegerDownTo origin, decodeIntegerWith (<= origin))
+              (\hi ->
+                let lo' = min origin hi
+                    hi' = max origin hi
+                in (langIntegerRange lo' hi', decodeIntegerWith (\n -> lo' <= n && n <= hi')))
+              (langIntegerFrom origin, decodeIntegerWith (>= origin))
+              limit
           IntegerRangeDirectional RangeUpwards ->
-            (langIntegerFrom origin, (>= origin))
-          IntegerRangeBounded NegativeInfinity ->
-            (langIntegerDownTo origin, (<= origin))
+            (langIntegerFrom origin, decodeIntegerWith (>= origin))
           IntegerRangeDirectional RangeDownwards ->
-            (langIntegerDownTo origin, (<= origin))
+            (langIntegerDownTo origin, decodeIntegerWith (<= origin))
       _
         | Just _ <- complementedIntegerTypeIncludesInfinity (interpretedSemantics bound) ->
-            (langIntegerAll, const True)
+            (langIntegerAll, decodeIntegerWith (const True))
         | Just (ValuedIntegerRangeForm _) <- exactValueForm bound ->
-            (langIntegerAll, const True)
+            (langIntegerAll, decodeIntegerWith (const True))
         | otherwise ->
-            (langNaturalLiteral, (>= 0))
+            ( langNaturalLiteral
+            , maybe DecisionRefuted (DecisionProved . makeNatural) . (>>= decodeCanonicalNatural)
+            )
 
 singletonCodec :: Maybe NonEmptyDatraString -> InterpretedValue -> StringCodec
 singletonCodec text value = StringCodec

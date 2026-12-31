@@ -365,7 +365,20 @@ module DatraTypes
   , requireFiniteInteger
   , requireNaturalExponent
   , ConstantNumericalOperation (..)
-  , IntegerLimit (..)
+  , IntegerLimit
+  , zeroLimit
+  , oneLimit
+  , minusOneLimit
+  , positiveInfinityLimit
+  , negativeInfinityLimit
+  , integerLimitFromNatural
+  , integerLimitFromInteger
+  , integerLimitToFiniteInteger
+  , integerLimitToFiniteNatural
+  , integerLimitIsPositiveInfinity
+  , integerLimitIsNegativeInfinity
+  , integerLimitIsFinite
+  , integerLimitIsInfinite
   , integerLimitProjection
   , requireIntegerLimit
   , makeIntegerLimit
@@ -786,7 +799,7 @@ import Evaluation.Numerical
   , liftNumericalFailure
   , compareIntegerLimitValues
   , ConstantNumericalOperation (..)
-  , IntegerLimit (..)
+  , IntegerLimit
   , integerLimitProjection
   , makeIntegerLimit
   , requireIntegerLimit
@@ -909,6 +922,19 @@ import Evaluation.Specification.Subfederation
 import Evaluation.Specification.Decision (Decision (..), decideAny, decisionNotRefuted, decisionProved, decisionRefuted)
 import Evaluation.Value
   ( SyntaxCategory (..)
+  , zeroLimit
+  , oneLimit
+  , minusOneLimit
+  , positiveInfinityLimit
+  , negativeInfinityLimit
+  , integerLimitFromNatural
+  , integerLimitFromInteger
+  , integerLimitToFiniteInteger
+  , integerLimitToFiniteNatural
+  , integerLimitIsPositiveInfinity
+  , integerLimitIsNegativeInfinity
+  , integerLimitIsFinite
+  , integerLimitIsInfinite
   , NamePrivacy (..)
   , BinderName
   , ParameterSlotTag
@@ -1151,7 +1177,7 @@ parseNaturalFunctionBody :: Either InterpretingError InterpretedValue
 parseNaturalFunctionBody = Strings.parseNaturalFunctionBody <$> naturalTypeValue
 
 positiveInfinityValue :: InterpretedValue
-positiveInfinityValue = makeIntegerLimit PositiveInfinity
+positiveInfinityValue = makeIntegerLimit positiveInfinityLimit
 
 formulationValue :: FormulationLevel -> InterpretedValue
 formulationValue = makeFormulation

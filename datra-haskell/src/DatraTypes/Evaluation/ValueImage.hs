@@ -535,9 +535,8 @@ transformNumericalLimitFederation forward domain =
     Just limit -> maybe valuedRangeTypeValue makeIntegerLimit (forward limit)
     Nothing -> transformIntegerFederation forwardFinite domain
   where
-    forwardFinite n = case forward (FiniteInteger n) of
-      Just (FiniteInteger m) -> m
-      _ -> n
+    forwardFinite n =
+      maybe n id (forward (integerLimitFromInteger n) >>= integerLimitToFiniteInteger)
 
 -- | Compose any injective 'FunctionInverseEvidence' (host primitive, ad-hoc
 -- range bridge, or another @val@ declaration) over an input 'BranchSlotInverter'.

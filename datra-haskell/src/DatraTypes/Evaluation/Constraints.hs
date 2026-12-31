@@ -1,3 +1,5 @@
+{-# LANGUAGE LambdaCase #-}
+
 -- | Opaque, pure constraint-backed path-sensitive refinement engine over
 -- 'ScopeConstraints'.
 --
@@ -23,7 +25,7 @@ module Evaluation.Constraints
   ) where
 
 import BooleanType (DatraBoolean (..))
-import Data.List (foldl', sortBy)
+import Data.List (sortBy)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (catMaybes)
 import Data.Set (Set)

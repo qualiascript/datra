@@ -21,12 +21,12 @@ module Evaluation.Value.Range
 import DatraOrdinal (Ordinal, naturalAtOrdinal)
 import Evaluation.Value.Semantics
   ( FormulationLevel
-  , IntegerLimit (FiniteInteger)
   , IntegerRangeDescription
   , formulationLevelFromNatural
   , isNaturalFormulationLevel
   , naturalFormulationLevel
   )
+import IntegerLimit (integerLimitToFiniteInteger)
 import Evaluation.Value.Types
 import NaturalRange qualified
 import NumericalOperators.NumericalOperand (someSuperEllipsisLevel)
@@ -61,7 +61,7 @@ interpretedInteger :: InterpretedValue -> Maybe Integer
 interpretedInteger value =
   case exactValueForm value of
     Just (IntegerForm integer) -> Just integer
-    Just (IntegerLimitForm (FiniteInteger integer)) -> Just integer
+    Just (IntegerLimitForm limit) -> integerLimitToFiniteInteger limit
     Just (ExplicitForm (EvaluatedExplicit level _ explicitValue))
       | isNaturalFormulationLevel level ->
           toInteger <$> naturalAtOrdinal (superEllipsisValueOrdinal explicitValue)

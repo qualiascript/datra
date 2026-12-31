@@ -544,7 +544,7 @@ testMapLength = do
   assert "omega final-page length is positive infinity"
     (case Types.mapLengthValue omegaMap of
       Right value ->
-        Types.integerLimitProjection value == Just Types.PositiveInfinity
+        Types.integerLimitProjection value == Just Types.positiveInfinityLimit
       Left _ -> False)
   assert "host meta-types have indeterminate map length"
     (case Types.mapLengthValue Types.anyTypeValue of

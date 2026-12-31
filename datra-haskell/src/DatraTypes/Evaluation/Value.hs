@@ -45,7 +45,7 @@ module Evaluation.Value
   , functionBodyHasEqualityEvidence
   , semanticsProveEqual
   , decideSemanticEquality
-  , IntegerLimit (..)
+  , module IntegerLimit
   , RangeDirection (..)
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
@@ -282,6 +282,40 @@ import Evaluation.Value.Function
 import Evaluation.Value.Optional
 import Evaluation.Value.Range
 import Evaluation.Value.Semantics
+import IntegerLimit
+  ( IntegerLimit
+  , foldIntegerLimit
+  , integerLimitAdd
+  , integerLimitComplement
+  , integerLimitDivExact
+  , integerLimitFromComplement
+  , integerLimitFromInteger
+  , integerLimitFromNatural
+  , integerLimitIsFinite
+  , integerLimitIsInfinite
+  , integerLimitIsMinusOne
+  , integerLimitIsNegative
+  , integerLimitIsNegativeInfinity
+  , integerLimitIsNonNegative
+  , integerLimitIsOne
+  , integerLimitIsPositive
+  , integerLimitIsPositiveInfinity
+  , integerLimitIsZero
+  , integerLimitMul
+  , integerLimitNegate
+  , integerLimitPow
+  , integerLimitPred
+  , integerLimitSign
+  , integerLimitSub
+  , integerLimitSucc
+  , integerLimitToFiniteInteger
+  , integerLimitToFiniteNatural
+  , minusOneLimit
+  , negativeInfinityLimit
+  , oneLimit
+  , positiveInfinityLimit
+  , zeroLimit
+  )
 import Evaluation.Value.Types
 import OrdinalEnumeration (ordinalEnumeration)
 import OrdinalSequence

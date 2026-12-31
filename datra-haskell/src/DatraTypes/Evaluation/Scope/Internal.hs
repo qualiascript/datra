@@ -28,7 +28,6 @@ import Evaluation.Value
   , ScopeConstraints
   , emptyScopeConstraints
   , scopeConstraintsAreEmpty
-  , withScopeConstraints
   , Scope (..)
   , ScopedDependentDeclarationBranch (..)
   , DeclarationOccurrence (..)

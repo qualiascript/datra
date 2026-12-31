@@ -91,9 +91,10 @@ import DatraTypes
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedExpressionBlock
   , FunctionFailure (NoApplicableFunctionAlternative)
-  , IntegerLimit (..)
   , InterpretedValue
   , InterpretingError (..)
+  , negativeInfinityLimit
+  , positiveInfinityLimit
   , PresentationOutcome (PresentationUnavailable)
   , NameOverlap (..)
   , SlotBinding (UnnamedSlot)
@@ -2963,8 +2964,8 @@ testRangeHooksAndCyclicStdBlock = do
   rewritten <- either (fail . show) pure rewrittenResult
   executed <- either (fail . show) pure (executeExpressionInScope scope rewritten)
   let field name = either (\e -> fail (name <> ": " <> show e)) pure (namedAccessValue executed name)
-      posInf = makeIntegerLimit PositiveInfinity
-      negInf = makeIntegerLimit NegativeInfinity
+      posInf = makeIntegerLimit positiveInfinityLimit
+      negInf = makeIntegerLimit negativeInfinityLimit
   natVal <- field "Nat"
   natLimitVal <- field "NatLimit"
   intVal <- field "Int"

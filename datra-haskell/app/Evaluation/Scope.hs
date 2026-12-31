@@ -619,8 +619,8 @@ bindOpenInhabitant
   -> Scope
   -> Either InterpretingError (Scope, DeclarationOccurrence)
 bindOpenInhabitant binder bound parent = do
-  let (allocated, [(occ, _)]) = reserveDeclarationOccurrences [()] parent
-      inhabitant = makeOccurrenceInhabitant bound occ
+  let (occ, allocated) = reserveDeclarationOccurrence parent
+      inhabitant = makeOccurrenceInhabitant occ bound
       binding = BoundParameterBinding Nothing binder inhabitant
       (scope0, _) = extendAllocatedDeclarations [(occ, binding)] allocated
   constraints' <- registerOccurrenceBound occ bound (scopeConstraints scope0)

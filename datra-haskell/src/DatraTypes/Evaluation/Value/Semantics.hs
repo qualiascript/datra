@@ -21,7 +21,7 @@ module Evaluation.Value.Semantics
   , isNaturalFormulationLevel
   , formulationLevelFromNatural
   , formulationLevelNumber
-  , IntegerLimit (..)
+  , IntegerLimit
   , RangeDirection (..)
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
@@ -75,6 +75,7 @@ import Data.Foldable (toList)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (IntegerRangeKind, PrimitiveType)
 import Evaluation.Specification.Decision (Decision (..))
+import IntegerLimit (IntegerLimit)
 import IntegerRange qualified
 import NaturalRange qualified
 import Numeric.Natural (Natural)
@@ -127,12 +128,6 @@ formulationLevelFromNatural = slotFromNatural
 
 formulationLevelNumber :: FormulationLevel -> Natural
 formulationLevelNumber = slotOffset
-
-data IntegerLimit
-  = NegativeInfinity
-  | FiniteInteger Integer
-  | PositiveInfinity
-  deriving (Eq, Ord, Show)
 
 data RangeDirection
   = RangeUpwards

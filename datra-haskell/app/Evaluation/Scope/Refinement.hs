@@ -22,6 +22,7 @@ import DatraTypes
   , InterpretedValue
   , InterpretingError
   , SymbolicTerm
+  , SymbolicTermF (SymbolicIf)
   , TruthPolarity (..)
   , booleanAndValues
   , booleanOrValues

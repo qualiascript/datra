@@ -1,9 +1,8 @@
 -- | Pure, domain-agnostic 3-operation federation lattice over 'InterpretedValue'.
 --
 -- Applies generic Datra federation laws ('Never', 'Any', subfederation,
--- disjointness, 'EitherForm', 'JustForm', 'SequentialMapForm', and exact
--- 'StringLang' intersection) with zero @Int@, @Integer@, @Nat@, or
--- 'Evaluation.LimitRange' imports.
+-- disjointness, 'EitherForm', 'JustForm', and 'SequentialMapForm') with zero
+-- @Int@, @Integer@, @Nat@, or 'Evaluation.LimitRange' imports.
 module Evaluation.Federation.Lattice
   ( narrowFederation
   , excludeFederation
@@ -11,8 +10,6 @@ module Evaluation.Federation.Lattice
   ) where
 
 import DatraLanguage.SlotIndex (zipExact)
-import DatraTypes.Strings.Internal.Lang (langIntersect, langIsEmpty)
-import DatraTypes.Strings.Value (stringFederationValue, stringLanguageOf)
 import Evaluation.Either
   ( DisjointnessDecision (..)
   , decideFederationDisjointness
@@ -20,7 +17,6 @@ import Evaluation.Either
   )
 import Evaluation.Error (InterpretingError)
 import Evaluation.Map (makeFlatAtlasMap)
-import Evaluation.Optional (makeJustValue)
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Specification.Subfederation (decideValueSubfederation)
 import Evaluation.Value
@@ -54,10 +50,6 @@ narrowFederation left right
       if any isNever narrowed
         then Right neverValue
         else Right (makeFlatAtlasMap narrowed)
-  | Just lLang <- stringLanguageOf left
-  , Just rLang <- stringLanguageOf right =
-      let inter = langIntersect lLang rLang
-      in Right (if langIsEmpty inter then neverValue else stringFederationValue inter)
   | otherwise = Right left
 
 -- | Relative complement @base \ cut@ removing every provable member of @cut@

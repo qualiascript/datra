@@ -7,10 +7,10 @@ module Evaluation.Syntax
 
 import DatraLanguage.AST (Expression (..))
 import DatraTypes
-  ( EvaluationIdentity
+  ( EvaluatedDependentDeclarationImplementation (InterpretedDependentDeclarationValue)
+  , EvaluationIdentity
   , InterpretedValue
   , InterpretingError
-  , NativeDeclarationHook (..)
   , PreparedDependentSlot
   , functionCodomain
   , interpretedFunction
@@ -32,14 +32,10 @@ import Evaluation.Expression
   )
 import Evaluation.Scope
   ( ScopedDependentDeclarationBranch
-  , resolveDeclarationBranchInScope
+  , resolveStaticDeclarationBranch
   , scopedDependentDeclarationBranchDeclaration
+  , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationFamilyScope
-  )
-import Evaluation.Scope.Internal
-  ( DependentDeclarationBinding (..)
-  , EvaluatedDependentDeclarationImplementation (..)
-  , scopedDeclarationBinding
   )
 
 syntaxEvaluator :: SyntaxEvaluator
@@ -67,20 +63,12 @@ observeExpressionType scope expr = case expr of
   Equality {} -> Just <$> makeBooleanType
   Inequality {} -> Just <$> makeBooleanType
   DeclarationBranchApplication reference _ ->
-    case resolveDeclarationBranchInScope reference scope of
-      Just branch ->
-        case scopedDeclarationBinding (scopedDependentDeclarationBranchDeclaration branch) of
-          EvaluatedDeclarationBinding _ _ (NativeDependentDeclarationHook hook) ->
-            case hook of
-              NativeOfHook -> Just <$> makeBooleanType
-              NativeAndHook -> Just <$> makeBooleanType
-              NativeOrHook -> Just <$> makeBooleanType
-              NativeNotHook -> Just <$> makeBooleanType
-              _ -> Right Nothing
-          EvaluatedDeclarationBinding _ _ (EvaluatedDependentDeclarationValue val) ->
-            Right (functionCodomain <$> interpretedFunction val)
-          _ -> Right Nothing
-      Nothing -> Right Nothing
+    Right $ do
+      branch <- resolveStaticDeclarationBranch reference scope
+      InterpretedDependentDeclarationValue val <-
+        scopedDependentDeclarationEvaluatedImplementation
+          (scopedDependentDeclarationBranchDeclaration branch)
+      functionCodomain <$> interpretedFunction val
   _ -> Right Nothing
 
 invokeSelectedSyntax
