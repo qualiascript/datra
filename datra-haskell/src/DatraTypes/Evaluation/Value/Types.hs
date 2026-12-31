@@ -217,6 +217,11 @@ import DatraTypes.Strings.Internal.Template
   , CompiledTemplateResult
   )
 import DatraTypes.Strings.Internal.Text (NonEmptyDatraString)
+import Evaluation.Constraints.Difference
+  ( DifferenceGraph
+  , differenceGraphIsEmpty
+  , emptyDifferenceGraph
+  )
 import Evaluation.DatraType
 import Evaluation.Error
   ( CallPreparationFailure
@@ -825,21 +830,25 @@ data EvaluatedDependentDeclarationBranch = EvaluatedDependentDeclarationBranch
 -- mutable allocator.
 data ScopeActivation = ScopeActivation !DynamicScopeLabel !(Maybe ScopeActivation)
 
--- | Path-sensitive type refinements active in a lexical 'Scope'.
--- Empty ('emptyScopeConstraints') in concrete scopes for an O(1) fast path.
+-- | Opaque path-sensitive type refinements active in a lexical 'Scope'.
+-- Constructors and fields stay private to 'Evaluation.Value.Types' and
+-- 'Evaluation.Constraints'; all other modules observe only the opaque type.
 data ScopeConstraints = ScopeConstraints
   { constraintRefinedTypes :: !(Map DeclarationOccurrence InterpretedValue)
-  , constraintEqualities :: !(Map DeclarationOccurrence SymbolicTerm)
+  , constraintDifferences :: !(DifferenceGraph DeclarationOccurrence)
+  , constraintEqualities :: !(Map DeclarationOccurrence DeclarationOccurrence)
   , constraintAtoms :: ![SymbolicTerm]
   , constraintClauses :: ![NonEmpty SymbolicTerm]
   }
 
 emptyScopeConstraints :: ScopeConstraints
-emptyScopeConstraints = ScopeConstraints Map.empty Map.empty [] []
+emptyScopeConstraints =
+  ScopeConstraints Map.empty emptyDifferenceGraph Map.empty [] []
 
 scopeConstraintsAreEmpty :: ScopeConstraints -> Bool
 scopeConstraintsAreEmpty constraints =
   Map.null (constraintRefinedTypes constraints)
+    && differenceGraphIsEmpty (constraintDifferences constraints)
     && Map.null (constraintEqualities constraints)
     && null (constraintAtoms constraints)
     && null (constraintClauses constraints)

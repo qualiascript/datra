@@ -3,7 +3,7 @@
 -- 'Evaluation.Declaration*', and 'Evaluation.Inverse').
 module Evaluation.Scope.Internal
   ( DynamicScopeLabel (..)
-  , ScopeConstraints (..)
+  , ScopeConstraints
   , emptyScopeConstraints
   , scopeConstraintsAreEmpty
   , Scope (..)
@@ -24,7 +24,7 @@ module Evaluation.Scope.Internal
 
 import Evaluation.Value
   ( DynamicScopeLabel (..)
-  , ScopeConstraints (..)
+  , ScopeConstraints
   , emptyScopeConstraints
   , scopeConstraintsAreEmpty
   , Scope (..)

@@ -155,7 +155,7 @@ module Evaluation.Value
   , enterScopeActivation
   , currentScopeLabel
   , activationContains
-  , ScopeConstraints (..)
+  , ScopeConstraints
   , emptyScopeConstraints
   , scopeConstraintsAreEmpty
   , Scope (..)
