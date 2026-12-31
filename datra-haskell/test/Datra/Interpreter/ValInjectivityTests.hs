@@ -120,7 +120,7 @@ valInjectivityTests =
             (ref "argpair 3 4")
             "argpair 3 4"
         , blockRenderedCase "coalized capture declaration is proved injective"
-            [declTemplate [tLit "coal ", tCap "x" (ref "Int")] (Coalization (ref "x"))]
+            [declTemplate [tLit "coal ", tCap "x" (ref "Int")] (CoalizedMap [ref "x"])]
             (ref "coal 5")
             "coal 5"
         , blockRenderedCase "string template declaration is proved injective"
@@ -190,7 +190,7 @@ valInjectivityTests =
             "only0 0"
         , blockErrorCase "coalized function acts as a constant value and collides on open domain"
             [ declTemplate [tLit "fn_val ", tCap "x" (ref "Int")]
-                (Coalization (fnUnary "y" (ref "Int") (ref "Int") (ref "y")))
+                (CoalizedMap [fnUnary "y" (ref "Int") (ref "Int") (ref "y")])
             ]
             (ref "fn_val 1")
             (\case
@@ -199,7 +199,7 @@ valInjectivityTests =
               _ -> False)
         , blockRenderedCase "coalized function succeeds on singleton declaration domain"
             [ declTemplate [tLit "fn_one ", tCapVal "x" (ref "range_0_0")]
-                (Coalization (fnUnary "y" (ref "Int") (ref "Int") (ref "y")))
+                (CoalizedMap [fnUnary "y" (ref "Int") (ref "Int") (ref "y")])
             ]
             (ref "fn_one 0")
             "fn_one 0"

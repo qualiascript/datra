@@ -430,6 +430,8 @@ testTree =
             testPr3aUnifiedAccessTwoViews
         , testCase "PR 3B lazy this@i positional indexing and declaration-entry presentation"
             testPr3bLazyThisIndexingAndPresentation
+        , testCase "PR 3C square-bracket coalized maps, delimiter matching, and >< retirement"
+            testPr3cCoalizedMapSemantics
         ]
     ]
 
@@ -518,7 +520,7 @@ testRewriteGroupedOperands = mapM_ check
   [ ("a; (b; c)", AtlasMap [ref "a", nested])
   , ("a; b; c", AtlasMap [ref "a", ref "b", ref "c"])
   , ("a; (); (b)", AtlasMap [ref "a", ref "b"])
-  , ("a; >< (b; c)", AtlasMap [ref "a", Coalization nested])
+  , ("a; [b; c]", AtlasMap [ref "a", CoalizedMap [ref "b", ref "c"]])
   ]
   where
     nested = AtlasMap [ref "b", ref "c"]
@@ -2663,7 +2665,7 @@ testCyclicLetWithAndWithoutSignature = do
     [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
     , "let `span %B to %Lim` := ({origin? : B; target? : Lim} -> ValuedRange) from_body"
     , "let Nat := span 0 to Infinity"
-    , "let Lim := >< (Nat; $Complement?)"
+    , "let Lim := [Nat; $Complement?]"
     , "let B := Lim"
     , "rule sample := span 0 to 5"
     ]
@@ -2682,7 +2684,7 @@ testCyclicLetWithAndWithoutSignature = do
     [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
     , "let `span %B to %Lim` := from_body"
     , "let Nat := span 0 to Infinity"
-    , "let Lim := >< (Nat; $Complement?)"
+    , "let Lim := [Nat; $Complement?]"
     , "let B := Lim"
     , "rule sample := span 0 to 5"
     ]
@@ -2725,7 +2727,7 @@ testCoupledStdStyleCycleAndUnrelatedWaiter = do
     , "false := (False := 0)"
     , "let `from %IntLimit to %IntLimit` := ({origin? : IntLimit; target? : IntLimit} -> ValuedRange) from_body"
     , "let Nat := from 0 to Infinity"
-    , "let IntLimit := >< (Nat; $Complement?)"
+    , "let IntLimit := [Nat; $Complement?]"
     , "rule bounded := from 0 to 10"
     ]
     "this"
@@ -2985,8 +2987,8 @@ testRangeHooksAndCyclicStdBlock = do
         , "let range_fn := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> Range) range_body"
         , "let Nat := from 0 up"
         , "let NatLimit := from 0 to Infinity"
-        , "let Int := >< (Nat; $Complement?)"
-        , "let IntLimit := >< (NatLimit; $Complement?)"
+        , "let Int := [Nat; $Complement?]"
+        , "let IntLimit := [NatLimit; $Complement?]"
         ]
   (scope, rewrittenResult) <- rewriteHostFixture
     (stdRangePreamble <>
@@ -4367,10 +4369,9 @@ testPr3aUnifiedAccessTwoViews = do
         ]
         baseScope
 
-  -- Parity between @ and bracket control [...]
+  -- Explicit @ access lowers directly to MapAccess
   atRewritten <- rewriteSrc mapScope "arr@one"
-  brRewritten <- rewriteSrc mapScope "arr[one]"
-  assertEqual "@ and bracket control lower to the identical MapAccess" brRewritten atRewritten
+  assertEqual "@ lowers directly to MapAccess" (MapAccess (ref "arr") (ref "one")) atRewritten
   decodedMap <- req "decode MapAccess canonical"
     (parseDatraAstLocatedWithSourceName "pr3a-map.ast" (renderExpression atRewritten))
   assertEqual "MapAccess canonical round trip uses <@>"
@@ -4551,3 +4552,89 @@ testPr3bLazyThisIndexingAndPresentation = do
   assertEqual "standalone non-identifier name presents with $\"...\""
     (Right "$\"a b\" : 7")
     (canonicalValueText spacedEntry)
+
+testPr3cCoalizedMapSemantics :: IO ()
+testPr3cCoalizedMapSemantics = do
+  let req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
+      rewriteSrc scope src = do
+        raw <- req ("parse " <> src) (parseDatraRawLocatedWithSourceName "pr3c" src)
+        req ("rewrite " <> src) (rewriteStandaloneSyntax syntaxEvaluator scope (locatedValue raw))
+      evalSrc scope src = do
+        rewritten <- rewriteSrc scope src
+        req ("eval " <> src) (evaluateExpressionInScope scope rewritten)
+
+  let scope = extendDependentDeclarations
+        [ evaluatedDependentDeclaration "zero" (naturalValue 0)
+        , evaluatedDependentDeclaration "one" (naturalValue 1)
+        , evaluatedDependentDeclaration "ten" (naturalValue 10)
+        , evaluatedDependentDeclaration "twenty" (naturalValue 20)
+        , evaluatedDependentDeclaration "thirty" (naturalValue 30)
+        , evaluatedDependentDeclaration "pair" (makeFlatAtlasMap [naturalValue 10, naturalValue 20])
+        , evaluatedDependentDeclaration "leftArr" (makeFlatAtlasMap [naturalValue 10, naturalValue 20])
+        , evaluatedDependentDeclaration "rightArr" (makeFlatAtlasMap [naturalValue 30, naturalValue 40])
+        ]
+        hostScope
+
+  -- 1. [] coalizes (), [x] coalizes x once (including maps), [a; b] coalizes sequence,
+  --    [a, b] coalizes concatenation, and [[a; b]] is idempotent.
+  vEmpty <- evalSrc scope "[]"
+  assertBool "[] coalizes the empty atlas" (valuesProveEqual vEmpty (coalizeValue (makeFlatAtlasMap [])))
+  vSingle <- evalSrc scope "[pair]"
+  assertBool "[pair] coalizes an existing map once"
+    (valuesProveEqual vSingle (coalizeValue (makeFlatAtlasMap [naturalValue 10, naturalValue 20])))
+  vSeq <- evalSrc scope "[ten; twenty]"
+  assertBool "[ten; twenty] coalizes sequence as a whole"
+    (valuesProveEqual vSeq vSingle)
+  vIdem <- evalSrc scope "[[ten; twenty]]"
+  assertBool "coalized map brackets are idempotent" (valuesProveEqual vIdem vSeq)
+  vCat <- evalSrc scope "[leftArr, rightArr]"
+  vCat2 <- req "[leftArr, rightArr]@2" (accessValues vCat (naturalValue 2))
+  assertEqual "[leftArr, rightArr] coalizes concatenation as a whole"
+    (Just 30) (interpretedInteger vCat2)
+
+  -- 2. ([10; 20]; 30)@0@1 == 20 and ([10; 20]; 30)@1 == 30.
+  vNested01 <- evalSrc scope "([ten; twenty]; thirty)@zero@one"
+  assertEqual "([ten; twenty]; thirty)@zero@one == 20" (Just 20) (interpretedInteger vNested01)
+  vNested1 <- evalSrc scope "([ten; twenty]; thirty)@one"
+  assertEqual "([ten; twenty]; thirty)@one == 30" (Just 30) (interpretedInteger vNested1)
+
+  -- 3. Delimiter preservation through syntax matching: `[a]` matches a
+  --    bracketed template while `(a)` and `{a}` do not.
+  (scopeMatch, resMatch) <- rewriteHostFixture
+    [ "let rule ten := \"ten_val\""
+    , "let rule $\"box [%(_x : Any)]\" := _x"
+    , "rule matched := box [ten]"
+    ]
+    "matched"
+  rewrittenMatch <- req "rewrite box [ten]" resMatch
+  valMatch <- req "eval box [ten]" (executeExpressionInScope scopeMatch rewrittenMatch)
+  assertEqual "syntax matching preserves [...] delimiters" (Right "\"ten_val\"") (canonicalValueText valMatch)
+  (scopeParen, resParen) <- rewriteHostFixture
+    [ "let rule ten := \"ten_val\""
+    , "let rule $\"box [%(_x : Any)]\" := _x"
+    , "rule unmatched := box (ten)"
+    ]
+    "unmatched"
+  rewrittenParen <- req "rewrite box (ten)" resParen
+  case executeExpressionInScope scopeParen rewrittenParen of
+    Left (UnknownIdentifier _) -> pure ()
+    other -> assertFailure
+      ("expected UnknownIdentifier because box (ten) must not match box [...], got: " <> show (fmap (const "value") other))
+  (scopeBrace, resBrace) <- rewriteHostFixture
+    [ "let rule ten := \"ten_val\""
+    , "let rule $\"box [%(_x : Any)]\" := _x"
+    , "rule unmatched := box {ten}"
+    ]
+    "unmatched"
+  rewrittenBrace <- req "rewrite box {ten}" resBrace
+  case executeExpressionInScope scopeBrace rewrittenBrace of
+    Left (UnknownIdentifier _) -> pure ()
+    other -> assertFailure
+      ("expected UnknownIdentifier because box {ten} must not match box [...], got: " <> show (fmap (const "value") other))
+
+  -- Negative control: retired unary >< fails cleanly at evaluation instead of coalizing.
+  retiredRewritten <- rewriteSrc scope ">< (ten; twenty)"
+  case evaluateExpressionInScope scope retiredRewritten of
+    Left OperationHasNoEffect -> pure ()
+    other -> assertFailure
+      ("expected OperationHasNoEffect for retired unary ><, got: " <> show (fmap (const "value") other))

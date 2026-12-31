@@ -50,15 +50,15 @@ Datra@(
             InhabitedList := (&T? -> Any) (do yield (T; List T))
             let Just := (&T? -> Any) (do yield Just := T)
             let Maybe := (&T? -> Any) (do yield (nothing | Just T))
-            let Str := >< (List Char)
-            let InhabitedStr := >< (InhabitedList Char)
+            let Str := [List Char]
+            let InhabitedStr := [InhabitedList Char]
             Stream := (&T? -> Any) (do yield fun (T ; this))
             Collection := (&T? -> Any) (do yield ((List T) | (Stream T)))
 
             let Nat := from 0 up
             let NatLimit := from 0 to Infinity
-            let Int := >< (Nat; $Complement?)
-            let IntLimit := >< (NatLimit; $Complement?)
+            let Int := [Nat; $Complement?]
+            let IntLimit := [NatLimit; $Complement?]
 
             Args := (&T? -> Any) (do
                 slots := ((^_i :: Nat) -> Any) (do yield $"arg%(_i)"? : T)

@@ -33,11 +33,11 @@ import DatraLanguage.AST
       , IdentifierExpression
       , AtlasMap
       , ArgumentativeMap
+      , CoalizedMap
       , Skip
       , EllipsisLiteral
       , Exponentiation
       , ScopedExpression
-      , MapAccess
       , MapConcatenation
       , MapSpecification
       , Overload
@@ -58,7 +58,6 @@ import DatraLanguage.AST
       , LessThanOrEqual
       , GreaterThan
       , GreaterThanOrEqual
-      , Coalization
       , GenericIntroductionExpression
       , FunctionTypeExpression
       , IdentifierReference
@@ -317,7 +316,6 @@ applyAfter :: (Expression -> Expression) -> Expression -> Expression
 applyAfter construct value = case value of
   UnresolvedApplication (function : arguments) ->
     UnresolvedApplication (construct function : arguments)
-  Coalization operand -> applyAfter (construct . Coalization) operand
   _ -> construct value
 
 -- The arrow likewise owns only the final operand of an application phrase on
@@ -509,9 +507,9 @@ plainApplicationArgument :: Parser Expression
 plainApplicationArgument = accessedTerm (choice
   [ literalOrGroupedExpression
   , argumentativeMap
+  , coalizedMap
   , lookupExpression
   , trailingApplicationSkip
-  , prefixedApplicationArgument
   , sourceAtomicExpressionToken
   , symbolicSyntaxLiteral
   , identifierReference
@@ -527,15 +525,6 @@ trailingApplicationSkip = try $ do
   lookAhead (expressionEnd <|> void eol)
   pure Skip
 
--- Prefix-only operators remain valid at the start of an application operand.
--- Reading them here preserves that structural boundary for later declarative
--- syntax matching; unlike @+@ and @-@, coalization has no competing infix
--- interpretation at this position.
-prefixedApplicationArgument :: Parser Expression
-prefixedApplicationArgument =
-  Coalization
-    <$> (operatorToken AST.CoalizationOperator *> plainPhrase)
-
 termAtom :: Parser Expression
 termAtom =
   choice
@@ -544,6 +533,7 @@ termAtom =
     , literalOrGroupedExpression
     , lookupExpression
     , argumentativeMap
+    , coalizedMap
     , sourceAtomicExpressionToken
     , symbolicSyntaxLiteral
     , identifierReference
@@ -600,15 +590,21 @@ bareSkip = Skip <$ operatorToken AST.MultiplicationOperator
 identifierReference :: Parser Expression
 identifierReference = try (IdentifierReference <$> bareSimpleIdentifier)
 
--- Argumentative maps use the same expression operators and sequence separators as
--- parenthesized maps: comma concatenates within one expression, while a
--- semicolon or newline starts the next argumentative-map member.
+-- Argumentative (@{...}@) and coalized (@[...]@) maps share one sequence
+-- parser with parenthesized maps: comma concatenates within one expression,
+-- while a semicolon or newline starts the next member.
+delimitedMapItems :: StructuralDelimiter -> StructuralDelimiter -> Parser [Expression]
+delimitedMapItems opening closing =
+  between
+    (sourceDelimiter opening <* lineSpaceConsumer)
+    (lineSpaceConsumer *> sourceDelimiter closing)
+    (sequenceItemsList <$> local (const Nothing) elementsUntil)
+
 argumentativeMap :: Parser Expression
-argumentativeMap = do
-  members <- between (sourceDelimiter OpenBrace <* lineSpaceConsumer)
-    (lineSpaceConsumer *> sourceDelimiter CloseBrace)
-    (local (const Nothing) elementsUntil)
-  pure (ArgumentativeMap (sequenceItemsList members))
+argumentativeMap = ArgumentativeMap <$> delimitedMapItems OpenBrace CloseBrace
+
+coalizedMap :: Parser Expression
+coalizedMap = CoalizedMap <$> delimitedMapItems OpenBracket CloseBracket
 
 rangeEndpointTerm :: Parser Expression
 rangeEndpointTerm = accessedTerm rangeEndpointAtom
@@ -629,8 +625,7 @@ accessedTerm :: Parser Expression -> Parser Expression
 accessedTerm atom = do
   source <- atom
   selections <- many (choice
-    [ (\insertion value -> MapAccess value insertion) <$> bracketedInsertion
-    , do
+    [ do
         _ <- operatorToken AST.ScopeAccessOperator
         scopeAccessSuffix
     , accessSuffix
@@ -648,6 +643,7 @@ accessOperand :: Parser Expression
 accessOperand = choice
   [ parenthesizedContent
   , argumentativeMap
+  , coalizedMap
   , sourceStringTemplateToken
   , identifierReference
   ]
@@ -687,21 +683,12 @@ lookupExpression = do
     lookupOperand = choice
       [ lookupExpression
       , argumentativeMap
+      , coalizedMap
       , dollarIdentifierExpression
       , parenthesizedExpression
       , sourceAtomicExpressionToken
       , identifierReference
       ]
-
-bracketedInsertion :: Parser Expression
-bracketedInsertion =
-  between
-    (sourceDelimiter OpenBracket <* lineSpaceConsumer)
-    (lineSpaceConsumer *> sourceDelimiter CloseBracket)
-    (do
-      selections <- local (const Nothing) elementsUntil
-      guard (not (null (sequenceItemsList selections)))
-      pure (openSequenceExpression selections))
 
 -- | Parenthesized body owned by an enclosing syntactic delimiter
 -- (@provider@(...)@, @source.(...)@, @$(...)@, @(head) := ...@). Does not
@@ -798,7 +785,6 @@ arithmeticPrefixOperators :: [(AST.Operator, Expression -> Expression)]
 arithmeticPrefixOperators =
   [ (AST.AdditionOperator, Plus)
   , (AST.MinusOperator, Minus)
-  , (AST.CoalizationOperator, Coalization)
   ]
 
 -- Concatenation binds after ranges. Bracket access is postfix, so accessing

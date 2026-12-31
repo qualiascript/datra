@@ -276,6 +276,9 @@ syntaxNode expression = buildNode expression $ case expression of
   ArgumentativeMap members ->
     emitEnclosed OpenBrace CloseBrace
       (ItemsNode DelimitedSequence ArgumentativeMap <$> emitSeparatedItems members)
+  CoalizedMap members ->
+    emitEnclosed OpenBracket CloseBracket
+      (ItemsNode DelimitedSequence CoalizedMap <$> emitSeparatedItems members)
   DeclarationExpression declaration
     | Just (headExpr, body) <- unmodifiedDeclaration declaration ->
         case body of

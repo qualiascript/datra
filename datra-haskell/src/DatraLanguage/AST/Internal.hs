@@ -185,6 +185,7 @@ data Expression
   | IdentifierExpression Expression
   | AtlasMap [Expression]
   | ArgumentativeMap [Expression]
+  | CoalizedMap [Expression]
   | MapExpansion Expression Expression
   | SuperEllipsisRange Expression Expression
   | SuperEllipsisRangePlus Expression
@@ -202,7 +203,6 @@ data Expression
   | LessThanOrEqual Expression Expression
   | GreaterThan Expression Expression
   | GreaterThanOrEqual Expression Expression
-  | Coalization Expression
   | Fun Expression
   | GenericIntroductionExpression (GenericArgument Expression)
   | FunctionTypeExpression Expression Expression

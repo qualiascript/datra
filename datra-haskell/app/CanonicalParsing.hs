@@ -123,6 +123,8 @@ astForm =
       , astSequence
       , ArgumentativeMap <$>
           (astCanonicalForm ArgumentativeMapForm *> many astExpression)
+      , CoalizedMap <$>
+          (astCanonicalForm CoalizedMapForm *> many astExpression)
       , astAssignment
       , astDependentArgumentType
       , astDeclarationForm

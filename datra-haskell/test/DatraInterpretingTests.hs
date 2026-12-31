@@ -1325,7 +1325,7 @@ testEvalBackedKeywords = do
 testSlotOrdinalDistinctness :: IO ()
 testSlotOrdinalDistinctness = do
   let stringType = Types.listTypeValue Types.charTypeValue
-  let coalizedString = Coalization testStringType
+  let coalizedString = CoalizedMap [testStringType]
       allKeywordDomain = AtlasMap
         [asciiString "all", coalizedString]
       unitFunction domain = FunctionType domain (AtlasMap [])
@@ -3790,7 +3790,7 @@ testAccess = do
         threeValues
         (AtlasMap [natural 0, nru 1])) $ \value ->
     assert "head and tail access retains a semantic coalization boundary"
-      ( renderInterpretedValue value == "(1; >< (2; 3))"
+      ( renderInterpretedValue value == "(1; [2; 3])"
         && case interpretedMapValueAt
             (interpretedMap value) (finiteOrdinal 1) of
           Just member ->
@@ -3805,7 +3805,7 @@ testAccess = do
         (AtlasMap [natural 1])
         (AtlasMap [natural 0, ((..+) (natural 1))])) $ \value ->
     assert "head and empty tail remain two sequence positions"
-      ( renderInterpretedValue value == "(1; >< ())"
+      ( renderInterpretedValue value == "(1; [])"
         && case interpretedMapValueAt
             (interpretedMap value) (finiteOrdinal 1) of
           Just member ->
@@ -3823,7 +3823,7 @@ testAccess = do
           , ((<..>) (natural 1) (natural 10))
           ])) $ \value ->
     assert "sequence overlap preserves both coalition results"
-      (renderInterpretedValue value == "(>< (1; 2); >< (2; 3))")
+      (renderInterpretedValue value == "([1; 2]; [2; 3])")
   expectRangeValue
       "a concatenated selector map concatenates access results"
       ((<@>)

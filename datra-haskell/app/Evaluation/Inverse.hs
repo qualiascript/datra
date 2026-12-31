@@ -264,8 +264,10 @@ analyzeExpressionInverter captured frame slots evaluateStatic resolveBranch = ru
           targetVal <- lift (evaluateStatic targetOperand)
           (`specificationSlotInverter` targetVal) <$> go sourceOperand
       | otherwise = hoistMaybe Nothing
-    go (Coalization inner) =
-      coalizationSlotInverter <$> go inner
+    go (CoalizedMap entries) =
+      coalizationSlotInverter <$> case entries of
+        [single] -> go single
+        _ -> orderedProductSlotInverter <$> traverse go entries
     go (ArgumentativeMap entries) =
       traverse go entries >>= lift . argumentativeProductSlotInverter
     go (AtlasMap entries) =

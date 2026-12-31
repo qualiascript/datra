@@ -233,7 +233,6 @@ unaryExpressionOperators =
   , RangeMinusOperator
   , AdditionOperator
   , MinusOperator
-  , CoalizationOperator
   , LookupOperator
   , OptionalOperator
   ]
@@ -248,7 +247,6 @@ applyUnaryExpressionOperator operator operand = case operator of
   RangeMinusOperator -> Just (SuperEllipsisRangeMinus operand)
   AdditionOperator -> Just (Plus operand)
   MinusOperator -> Just (Minus operand)
-  CoalizationOperator -> Just (Coalization operand)
   LookupOperator -> Just (Lookup operand)
   OptionalOperator -> Just (OptionalType operand)
   _ -> Nothing
@@ -499,10 +497,10 @@ traverseExpressionWith
 traverseExpressionWith selection visit expression = case expression of
   AtlasMap xs -> AtlasMap <$> traverse visit xs
   ArgumentativeMap xs -> ArgumentativeMap <$> traverse visit xs
+  CoalizedMap xs -> CoalizedMap <$> traverse visit xs
   SurfaceExpression surface -> SurfaceExpression <$> traverseSurface surface
   Plus x -> Plus <$> visit x
   Minus x -> Minus <$> visit x
-  Coalization x -> Coalization <$> visit x
   OptionalType x -> OptionalType <$> visit x
   SuperEllipsisRangePlus x -> SuperEllipsisRangePlus <$> visit x
   SuperEllipsisRangeMinus x -> SuperEllipsisRangeMinus <$> visit x

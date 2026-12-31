@@ -193,9 +193,6 @@ evalExpressionM expressionValue = do
           withDeclarationSeedM (scopedDeclarationOccurrence declaration) seedAction
             (evalExpression signature)
         _ -> evalExpression signature
-      unary operation operand = do
-        value <- evalExpression operand
-        liftEitherEval (runProtected1 protection value operation)
       binary = binaryWith evalExpression evalExpression
       binaryWith evaluateLeft evaluateRight operation left right = do
         leftValue <- evaluateLeft left
@@ -238,6 +235,9 @@ evalExpressionM expressionValue = do
     AtlasMap expressions -> interpretProtectedAtlasMap makeAtlasMap expressions
     ArgumentativeMap expressions ->
       interpretProtectedValues expressions makeArgumentativeMapPreservingSingleton
+    CoalizedMap expressions ->
+      interpretProtectedValues expressions
+        (Right . coalizeValue . buildAtlasMapFromValues makeAtlasMap expressions)
     SurfaceExpression _ -> throwEval OperationHasNoEffect
     MapExpansion left right ->
       interpretProtectedValues [left, right] (Right . buildAtlasExpansionFromValues)
@@ -277,7 +277,6 @@ evalExpressionM expressionValue = do
       checkedBinary (\l r -> greaterThanValues l r >>= refineValueInScope scope) left right
     GreaterThanOrEqual left right ->
       checkedBinary (\l r -> greaterOrEqualValues l r >>= refineValueInScope scope) left right
-    Coalization operand -> unary (Right . coalizeValue) operand
     Fun operand ->
       case recursiveCollection operand of
         Just collection -> do

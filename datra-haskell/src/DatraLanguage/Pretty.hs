@@ -128,6 +128,8 @@ prettyExpression (AtlasMap expressions)
     isAtlasMap _ = False
 prettyExpression (ArgumentativeMap expressions) =
   prettyCanonicalForm ArgumentativeMapForm (map prettyExpression expressions)
+prettyExpression (CoalizedMap expressions) =
+  prettyCanonicalForm CoalizedMapForm (map prettyExpression expressions)
 prettyExpression (SurfaceExpression surface) = foldSurfaceSyntax
   (loweredSurfaceHandlers
     (prettyExpression . lowerExpression)
@@ -169,8 +171,6 @@ prettyExpression (Equality left right) =
   prettyBinary EqualityOperator left right
 prettyExpression (Inequality left right) =
   prettyBinary InequalityOperator left right
-prettyExpression (Coalization operand) =
-  prettyUnary CoalizationOperator operand
 prettyExpression (Fun operand) =
   prettyCanonicalForm FunctionForm [prettyExpression operand]
 prettyExpression (GenericIntroductionExpression introduction) =

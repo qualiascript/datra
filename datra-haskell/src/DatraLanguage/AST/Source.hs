@@ -23,7 +23,7 @@ import DatraLanguage.AST.Surface
   , pattern UnresolvedSyntaxLiteral
   )
 import DatraLanguage.ConcreteSyntax
-  ( StructuralDelimiter (CloseBrace, OpenBrace)
+  ( StructuralDelimiter (CloseBrace, CloseBracket, OpenBrace, OpenBracket)
   , sourceSpace
   )
 import DatraLanguage.DependentDeclaration (identifierExpressionBranches)
@@ -115,6 +115,8 @@ sourceExpression context expression =
             (map (source precLowest) members))
     ArgumentativeMap members ->
       renderDelimited OpenBrace CloseBrace (argumentMembers members)
+    CoalizedMap members ->
+      renderDelimited OpenBracket CloseBracket (argumentMembers members)
     MapExpansion left right -> renderParenthesized
       (source precLowest left <> renderSpacedOperator AST.SequentialOperator <> source precLowest right)
     MapConcatenation left (AtlasMap []) -> wrapped precPrefix
@@ -123,8 +125,6 @@ sourceExpression context expression =
       (multiplicand left <> renderSpacedOperator AST.MultiplicationOperator <> multiplicand right)
     Plus operand -> unary (op AST.AdditionOperator) operand
     Minus operand -> unary (op AST.MinusOperator) operand
-    Coalization operand ->
-      unary (op AST.CoalizationOperator <> sourceSpace) operand
     OptionalType operand -> wrapped precPrefix
       (source precPrefix operand <> op AST.OptionalOperator)
     ScopedExpression operand (IdentifierReference (SimpleIdentifierString name)) ->
@@ -194,6 +194,7 @@ sourceExpression context expression =
       IdentifierReference {} -> source precLowest selector
       StringTemplate {} -> source precLowest selector
       ArgumentativeMap {} -> source precLowest selector
+      CoalizedMap {} -> source precLowest selector
       DeclarationBranchApplication reference captures
         | Just (AtomicBranch rendered) <- renderBranchApplication reference captures ->
             rendered
