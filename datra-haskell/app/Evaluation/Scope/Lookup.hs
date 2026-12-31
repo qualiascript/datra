@@ -58,6 +58,7 @@ import Evaluation.Scope.Internal
   , layerContent
   , layerDeclarationGroup
   )
+import Evaluation.Scope.Refinement (refineValueInScope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Scope
   ( declarationAcceptsName
@@ -132,7 +133,8 @@ resolveIdentifierAccess select scope name = do
   case selection of
     Nothing -> Left (UnknownIdentifier (Strings.nonEmptyStringToText name))
     Just member -> do
-      selected <- namedMemberValue <$> demandNamedMember (selectedMemberValue (lexicalSelected member))
+      rawSelected <- namedMemberValue <$> demandNamedMember (selectedMemberValue (lexicalSelected member))
+      let selected = refineValueInScope scope rawSelected
       case lexicalProtectedContracts member of
         [] -> pure selected
         outerContracts -> do

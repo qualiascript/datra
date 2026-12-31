@@ -15,7 +15,6 @@ module Evaluation.Value.Declaration
   , withDependentDeclarationFamily
   , interpretedDependentDeclarationFamily
   , withCanonicalValueWitness
-  , occurrenceScopeLabel
   , declarationGroupMembers
   , declarationGroupEntries
   , layerDeclarationGroup
@@ -169,9 +168,6 @@ withCanonicalValueWitness
   -> InterpretedValue
 withCanonicalValueWitness witness =
   modifyAnnotations (\anns -> anns { annotationCanonicalWitness = Just witness })
-
-occurrenceScopeLabel :: DeclarationOccurrence -> DynamicScopeLabel
-occurrenceScopeLabel (DeclarationOccurrence label _) = label
 
 declarationGroupMembers :: DeclarationGroup -> [ScopedDependentDeclaration]
 declarationGroupMembers group = case group of

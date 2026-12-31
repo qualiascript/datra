@@ -47,6 +47,7 @@ module Evaluation.Scope
   , provisionalScopedDeclaration
   , bindBinderName
   , bindParameterSlot
+  , bindOpenInhabitant
   , bindSyntaxSlot
   , extendDependentDeclarations
   , extendDependentDeclarationsWithMembers
@@ -669,6 +670,7 @@ emptySeedScope = Scope
   , scopeActivation = initialScopeActivation
   , scopeNextDeclarationSlot = zeroSlot
   , scopeHandoff = Nothing
+  , scopeConstraints = emptyScopeConstraints
   }
 
 -- | Fresh isolated scope anchored at an explicit 'EvaluationIdentity' (used
@@ -718,6 +720,7 @@ enterScopeAt identity parent = Scope
   , scopeActivation = enterScopeActivation freshId (scopeActivation parent)
   , scopeNextDeclarationSlot = zeroSlot
   , scopeHandoff = Just (scopeActivation parent)
+  , scopeConstraints = scopeConstraints parent
   }
   where
     freshId = freshActivationIdentity identity (scopeActivation parent)

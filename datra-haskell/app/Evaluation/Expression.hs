@@ -83,6 +83,7 @@ import Evaluation.Scope.Lookup
   )
 import Evaluation.Scope.Presentation (presentValueInScope)
 import Evaluation.Scope.Protection
+import Evaluation.Scope.Refinement (refineValueInScope)
 
 -- | Single private capability knot wiring expression evaluation, declaration
 -- frame admission, and contextual @this@ installation into 'EvalM'.
@@ -215,11 +216,10 @@ evalExpressionM expressionValue = do
         liftEitherEval (runProtectedOperation protection values operation)
       interpretProtectedAtlasMap buildMap expressions =
         interpretProtectedValues expressions (Right . buildAtlasMapFromValues buildMap expressions)
-      binaryComparison predicate = checkedBinary $ \actualLeft actualRight ->
-        booleanValue . predicate <$> compareIntegerLimitValues actualLeft actualRight
       checkedNumerical operation =
         checkedBinary (\actualLeft actualRight ->
-          liftNumericalFailure (presentValueInScope scope) (operation actualLeft actualRight))
+          fmap (refineValueInScope scope)
+            (liftNumericalFailure (presentValueInScope scope) (operation actualLeft actualRight)))
   case expressionValue of
     EllipsisLiteral -> pure (formulationValue naturalFormulationLevel)
     Skip -> pure skipValue
@@ -256,21 +256,21 @@ evalExpressionM expressionValue = do
             if isNothingValue actualOptional
               then pure nothingValue
               else throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
-    Addition left right -> checkedNumerical addValues left right
-    Subtraction left right -> checkedNumerical subtractValues left right
-    Plus operand -> checkedUnary plusValue operand
-    Minus operand -> checkedUnary minusValue operand
-    Multiplication left right -> checkedNumerical multiplyValues left right
+    Addition left right -> checkedNumerical addOpenValues left right
+    Subtraction left right -> checkedNumerical subtractOpenValues left right
+    Plus operand -> checkedUnary plusOpenValue operand
+    Minus operand -> checkedUnary minusOpenValue operand
+    Multiplication left right -> checkedNumerical multiplyOpenValues left right
     Exponentiation base exponentValue -> checkedBinary exponentiateValues base exponentValue
     Equality left right -> checkedBinary equalValues left right
     Inequality left right ->
       checkedBinary
         (\actualLeft actualRight -> equalValues actualLeft actualRight >>= booleanNotValue)
         left right
-    LessThan left right -> binaryComparison (== LT) left right
-    LessThanOrEqual left right -> binaryComparison (/= GT) left right
-    GreaterThan left right -> binaryComparison (== GT) left right
-    GreaterThanOrEqual left right -> binaryComparison (/= LT) left right
+    LessThan left right -> checkedBinary compareOpenLessThan left right
+    LessThanOrEqual left right -> checkedBinary compareOpenLessOrEqual left right
+    GreaterThan left right -> checkedBinary compareOpenGreaterThan left right
+    GreaterThanOrEqual left right -> checkedBinary compareOpenGreaterOrEqual left right
     Coalization operand -> unary (Right . coalizeValue) operand
     Fun operand ->
       case recursiveCollection operand of

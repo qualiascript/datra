@@ -53,6 +53,7 @@ accessSource value = case valueView value of
         PrimitiveTypeForm _ -> ordinarySource []
         FunctionForm _ -> ordinarySource []
         DeclarationBranchForm _ _ -> ordinarySource []
+        InhabitantForm _ _ -> ordinarySource []
         ExpressionBlockForm _ -> ordinarySource []
         ExpressionBlockTypeForm -> ordinarySource []
         DeclarationExpressionForm _ -> ordinarySource []

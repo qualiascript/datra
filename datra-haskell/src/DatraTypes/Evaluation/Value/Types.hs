@@ -56,6 +56,7 @@ module Evaluation.Value.Types
   , EvaluatedExpressionBlockOrigin (..)
   , EvaluatedExpressionBlock (..)
     -- * Core value forms & carriers
+  , SymbolicTerm
   , ValueForm (..)
   , ValueSpecification (..)
   , valueSpecificationTarget
@@ -84,14 +85,14 @@ module Evaluation.Value.Types
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclarationBranch (..)
     -- * Scopes, layers & namespaces
-  , DynamicScopeLabel (..)
   , ScopeActivation (..)
+  , ScopeConstraints (..)
+  , emptyScopeConstraints
+  , scopeConstraintsAreEmpty
   , Scope (..)
   , ContextualTarget (..)
   , ContextualChain
   , DependentDeclarationBinding (..)
-  , DeclarationOccurrenceTag
-  , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
   , ScopedDependentDeclarationBranch (..)
   , DeclarationLayerImportPolicy (..)
@@ -157,6 +158,13 @@ module Evaluation.Value.Types
   , makeTotalMapValue
   , makeFederationMapValue
   , neverValue
+  , makeInhabitantValue
+  , makeOccurrenceInhabitant
+  , interpretedInhabitant
+  , inhabitantBound
+  , symbolicTermOf
+  , symbolicTermFreeOccurrences
+  , valueFreeOccurrences
   , primitiveTypeValue
   , anyTypeValue
   , ordinalTypeValue
@@ -182,6 +190,7 @@ import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Maybe (isJust)
 import Data.Set (Set)
+import Data.Set qualified as Set
 import DatraLanguage.AST
   ( BranchIndex
   , DeclarationModifier
@@ -214,7 +223,7 @@ import Evaluation.Error
   , InterpretedValueKind (..)
   , InterpretingError
   )
-import Evaluation.Inhabitation (FederationInhabitation (..))
+import Evaluation.Inhabitation (FederationInhabitation (..), uniqueInhabitantFrom)
 import Evaluation.Slot
 import Evaluation.Specification.Decision (Decision (..))
 import Evaluation.Value.Semantics
@@ -576,11 +585,14 @@ data EvaluatedExpressionBlock
       (Maybe EvaluatedExpressionBlockClosure)
   | ClosedExpressionBlock !EvaluatedExpressionBlockClosure
 
+type SymbolicTerm = SymbolicTermF InterpretedValue
+
 data ValueForm
   = NeverForm
   | PrimitiveTypeForm PrimitiveType
   | FunctionForm EvaluatedFunction
   | DeclarationBranchForm ![PreparedDependentSlot] !NativeDeclarationHook
+  | InhabitantForm !InterpretedValue !SymbolicTerm
   | ExpressionBlockForm EvaluatedExpressionBlock
   | ExpressionBlockTypeForm
   | DeclarationExpressionForm (DependentDeclaration Expression)
@@ -808,22 +820,40 @@ data EvaluatedDependentDeclarationBranch = EvaluatedDependentDeclarationBranch
       :: EvaluatedDependentDeclarationImplementation
   }
 
-newtype DynamicScopeLabel = DynamicScopeLabel EvaluationIdentity
-  deriving (Eq, Ord, Show)
-
 -- | Runtime identity for one active lexical-scope chain. Identity is supplied
 -- by the evaluator's deterministic occurrence path; activation itself owns no
 -- mutable allocator.
 data ScopeActivation = ScopeActivation !DynamicScopeLabel !(Maybe ScopeActivation)
 
--- | A scope owns the declaration layers and runtime authority active at one
--- lexical point. Syntax visibility uses the same layers.
+-- | Path-sensitive type refinements active in a lexical 'Scope'.
+-- Empty ('emptyScopeConstraints') in concrete scopes for an O(1) fast path.
+data ScopeConstraints = ScopeConstraints
+  { constraintRefinedTypes :: !(Map DeclarationOccurrence InterpretedValue)
+  , constraintEqualities :: !(Map DeclarationOccurrence SymbolicTerm)
+  , constraintAtoms :: ![SymbolicTerm]
+  , constraintClauses :: ![NonEmpty SymbolicTerm]
+  }
+
+emptyScopeConstraints :: ScopeConstraints
+emptyScopeConstraints = ScopeConstraints Map.empty Map.empty [] []
+
+scopeConstraintsAreEmpty :: ScopeConstraints -> Bool
+scopeConstraintsAreEmpty constraints =
+  Map.null (constraintRefinedTypes constraints)
+    && Map.null (constraintEqualities constraints)
+    && null (constraintAtoms constraints)
+    && null (constraintClauses constraints)
+
+-- | A scope owns the declaration layers, path-sensitive refinements, and
+-- runtime authority active at one lexical point. Syntax visibility uses the
+-- same layers.
 data Scope = Scope
   { scopeDependentDeclarationLayers :: [DependentDeclarationLayer]
   , scopeRetainedDeclarationProviders :: [OpenedDeclarationProvider]
   , scopeActivation :: ScopeActivation
   , scopeNextDeclarationSlot :: SlotIndex DeclarationOccurrenceTag
   , scopeHandoff :: Maybe ScopeActivation
+  , scopeConstraints :: !ScopeConstraints
   }
 
 -- | Whether a contextual binding targets the private indexed accessor
@@ -849,13 +879,6 @@ data DependentDeclarationBinding
   | BoundSyntaxBinding !(Maybe Expression) !BinderName !Scope !Expression
   | ContextualDeclarationBinding !ContextualRole !ContextualTarget !ContextualChain
   | CapturePlaceholderBinding !Expression
-
-data DeclarationOccurrenceTag
-
--- | A slot allocated in the owner's lexical activation.
-data DeclarationOccurrence =
-  DeclarationOccurrence DynamicScopeLabel (SlotIndex DeclarationOccurrenceTag)
-  deriving (Eq, Ord, Show)
 
 -- | A declaration occurrence closes one binding over the ordinary and family
 -- scopes at its lexical position. There are no runtime-singleton or projected
@@ -1151,6 +1174,7 @@ interpretedTypeFamily value
             PrimitiveTypeFamily PrimitiveFunctionBodyPrimitive
         | otherwise -> FunctionTypeFamily
       DeclarationBranchForm _ _ -> StructuralTypeFamily
+      InhabitantForm bound _ -> interpretedTypeFamily bound
       ExpressionBlockForm _ -> ExpressionBlockTypeFamily
       ExpressionBlockTypeForm -> ExpressionBlockTypeFamily
       DeclarationExpressionForm _ -> DeclarationExpressionTypeFamily
@@ -1169,6 +1193,7 @@ interpretedValueKind value
       PrimitiveTypeForm _ -> RangeValueKind
       FunctionForm _ -> FunctionValueKind
       DeclarationBranchForm _ _ -> FunctionValueKind
+      InhabitantForm bound _ -> interpretedValueKind bound
       ExpressionBlockForm _ -> ExpressionBlockValueKind
       ExpressionBlockTypeForm -> ExpressionBlockValueKind
       DeclarationExpressionForm _ -> DeclarationExpressionValueKind
@@ -1211,6 +1236,7 @@ formAllowsTotalMap form = case form of
   NeverForm -> False
   PrimitiveTypeForm _ -> False
   DeclarationBranchForm _ _ -> False
+  InhabitantForm _ _ -> False
   ExpressionBlockTypeForm -> False
   DeclarationExpressionTypeForm -> False
   DependentSumForm _ -> False
@@ -1250,6 +1276,7 @@ formPublicContract form = case form of
   PrimitiveTypeForm _ -> DecisionRefuted
   FunctionForm _ -> DecisionRefuted
   DeclarationBranchForm _ _ -> DecisionRefuted
+  InhabitantForm _ _ -> DecisionRefuted
   ExpressionBlockForm _ -> DecisionRefuted
   ExpressionBlockTypeForm -> DecisionRefuted
   DeclarationExpressionForm _ -> DecisionRefuted
@@ -1400,6 +1427,85 @@ neverValue =
     DefinedInterpretedMapLength
     NoOrderedView
     NeverSemantics
+
+-- | Construct an open inhabitant of @bound@ carrying its occurrence-resolved
+-- 'SymbolicTerm' provenance. Collapses 'Never' to 'neverValue' and any
+-- uniquely inhabited federation (e.g. a singleton refinement @x = 0@) to its
+-- concrete inhabitant directly.
+makeInhabitantValue :: InterpretedValue -> SymbolicTerm -> InterpretedValue
+makeInhabitantValue bound term = case exactValueForm bound of
+  Just NeverForm -> neverValue
+  _ -> case carrierUniqueInhabitant bound of
+    Just concrete -> concrete
+    Nothing ->
+      makeOpaqueFederationValue
+        (InhabitantForm bound term)
+        UnknownInhabitation
+        (InhabitantSemantics (fmap interpretedSemantics term))
+  where
+    carrierUniqueInhabitant value = case exactValueForm value of
+      Just (InhabitantForm _ _) -> Nothing
+      Just (FunctionForm fn)
+        | CallableFunction _ _ _ _ _ _ (Just _) _ <- functionKind fn -> Nothing
+      _ -> case effectiveCarrier value of
+        NonMapCarrier inhabitation -> uniqueInhabitantFrom inhabitation
+        TotalMapCarrier {} -> Just value
+        FederationMapCarrier _ _ _ inhabitation _ _ -> uniqueInhabitantFrom inhabitation
+
+makeOccurrenceInhabitant
+  :: DeclarationOccurrence
+  -> InterpretedValue
+  -> InterpretedValue
+makeOccurrenceInhabitant occ bound =
+  makeInhabitantValue bound (SymbolicOccurrence occ)
+
+interpretedInhabitant :: InterpretedValue -> Maybe (InterpretedValue, SymbolicTerm)
+interpretedInhabitant value = case exactValueForm value of
+  Just (InhabitantForm bound term) -> Just (bound, term)
+  _ -> Nothing
+
+inhabitantBound :: InterpretedValue -> InterpretedValue
+inhabitantBound value = maybe value fst (interpretedInhabitant value)
+
+symbolicTermOf :: InterpretedValue -> SymbolicTerm
+symbolicTermOf value = maybe (SymbolicConstant value) snd (interpretedInhabitant value)
+
+symbolicTermFreeOccurrences :: SymbolicTerm -> Set DeclarationOccurrence
+symbolicTermFreeOccurrences = go
+  where
+    go term = case term of
+      SymbolicOccurrence occ -> Set.singleton occ
+      SymbolicConstant val -> valueFreeOccurrences val
+      SymbolicNegate a -> go a
+      SymbolicAdd a b -> Set.union (go a) (go b)
+      SymbolicSub a b -> Set.union (go a) (go b)
+      SymbolicMul a b -> Set.union (go a) (go b)
+      SymbolicSubfederation a t -> Set.union (go a) (valueFreeOccurrences t)
+      SymbolicEqual a b -> Set.union (go a) (go b)
+      SymbolicLessThan a b -> Set.union (go a) (go b)
+      SymbolicLessOrEqual a b -> Set.union (go a) (go b)
+      SymbolicNot a -> go a
+      SymbolicAnd a b -> Set.union (go a) (go b)
+      SymbolicOr a b -> Set.union (go a) (go b)
+      SymbolicIf c t e -> Set.unions [go c, go t, go e]
+      SymbolicAccess a b -> Set.union (go a) (go b)
+      SymbolicApplication f a -> Set.union (go f) (go a)
+
+valueFreeOccurrences :: InterpretedValue -> Set DeclarationOccurrence
+valueFreeOccurrences value = case exactValueForm value of
+  Just (InhabitantForm _ term) -> symbolicTermFreeOccurrences term
+  Just (JustForm inner) -> valueFreeOccurrences inner
+  Just (EitherForm alts) ->
+    Set.union (valueFreeOccurrences (evaluatedEitherLeft alts))
+      (valueFreeOccurrences (evaluatedEitherRight alts))
+  Just (SequentialMapForm members) -> foldMap valueFreeOccurrences members
+  Just (ArgumentativeMapForm members _) -> foldMap valueFreeOccurrences members
+  Just (ExpansionMapForm l r) -> Set.union (valueFreeOccurrences l) (valueFreeOccurrences r)
+  Just (ConcatenatedMapForm l r) -> Set.union (valueFreeOccurrences l) (valueFreeOccurrences r)
+  Just (CoalizationForm inner) -> valueFreeOccurrences inner
+  Just (DependentDeclarationValueForm decl) ->
+    valueFreeOccurrences (declarationEffectivePayload decl)
+  _ -> Set.empty
 
 primitiveTypeValue :: PrimitiveType -> InterpretedValue
 primitiveTypeValue kind = makeOpenTypeValue

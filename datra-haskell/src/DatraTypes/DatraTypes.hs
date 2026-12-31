@@ -181,6 +181,46 @@ module DatraTypes
   , decisionNotRefuted
   , decideValueSubfederation
   , neverValue
+  , SymbolicTermF (..)
+  , SymbolicTerm
+  , makeInhabitantValue
+  , makeOccurrenceInhabitant
+  , interpretedInhabitant
+  , inhabitantBound
+  , symbolicTermOf
+  , symbolicTermFreeOccurrences
+  , valueFreeOccurrences
+  , canonicalLessThanTerm
+  , canonicalLessOrEqualTerm
+  , canonicalGreaterThanTerm
+  , canonicalGreaterOrEqualTerm
+  , canonicalNotEqualTerm
+  , negateSymbolicTerm
+  , IntBound (..)
+  , ValuedIntBounds (..)
+  , valuedIntBoundsOf
+  , valuedIntRangeFromBounds
+  , intersectBounds
+  , subtractBounds
+  , coalesceBounds
+  , compareBoundsLT
+  , compareBoundsLTE
+  , addBounds
+  , subBounds
+  , negateBounds
+  , mulBounds
+  , intersectFederations
+  , subtractFederation
+  , joinFederations
+  , addOpenValues
+  , subtractOpenValues
+  , multiplyOpenValues
+  , plusOpenValue
+  , minusOpenValue
+  , compareOpenLessThan
+  , compareOpenLessOrEqual
+  , compareOpenGreaterThan
+  , compareOpenGreaterOrEqual
   , interpretedScopeProtection
   , protectInterpretedValue
   , protectWithOccurrence
@@ -635,6 +675,33 @@ import Evaluation.Arguments
   , unpackPositionalArguments
   , unpackPositionalArgumentsChecked
   )
+import Evaluation.Federation.Algebra
+  ( IntBound (..)
+  , ValuedIntBounds (..)
+  , valuedIntBoundsOf
+  , valuedIntRangeFromBounds
+  , intersectBounds
+  , subtractBounds
+  , coalesceBounds
+  , compareBoundsLT
+  , compareBoundsLTE
+  , addBounds
+  , subBounds
+  , negateBounds
+  , mulBounds
+  , intersectFederations
+  , subtractFederation
+  , joinFederations
+  , addOpenValues
+  , subtractOpenValues
+  , multiplyOpenValues
+  , plusOpenValue
+  , minusOpenValue
+  , compareOpenLessThan
+  , compareOpenLessOrEqual
+  , compareOpenGreaterThan
+  , compareOpenGreaterOrEqual
+  )
 import Evaluation.Federation.Structure (finiteMapValuesChecked)
 import Evaluation.Optional
   ( justUnderlying
@@ -998,6 +1065,21 @@ import Evaluation.Value
   , ScopeProtection
   , scopeProtectionOccurrences
   , neverValue
+  , SymbolicTermF (..)
+  , SymbolicTerm
+  , makeInhabitantValue
+  , makeOccurrenceInhabitant
+  , interpretedInhabitant
+  , inhabitantBound
+  , symbolicTermOf
+  , symbolicTermFreeOccurrences
+  , valueFreeOccurrences
+  , canonicalLessThanTerm
+  , canonicalLessOrEqualTerm
+  , canonicalGreaterThanTerm
+  , canonicalGreaterOrEqualTerm
+  , canonicalNotEqualTerm
+  , negateSymbolicTerm
   , interpretedScopeProtection
   , protectInterpretedValue
   , protectWithOccurrence

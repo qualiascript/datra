@@ -33,11 +33,23 @@ module Evaluation.Value.Semantics
   , opaqueFunctionBodyIdentity
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
+  , DynamicScopeLabel (..)
+  , DeclarationOccurrenceTag
+  , DeclarationOccurrence (..)
+  , occurrenceScopeLabel
+  , SymbolicTermF (..)
+  , canonicalLessThanTerm
+  , canonicalLessOrEqualTerm
+  , canonicalGreaterThanTerm
+  , canonicalGreaterOrEqualTerm
+  , canonicalNotEqualTerm
+  , negateSymbolicTerm
   , ValueSemantics (..)
   , semanticsProveEqual
   , decideSemanticEquality
   ) where
 
+import DatraTypes.EvaluationIdentity (EvaluationIdentity)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
 import DatraTypes.NativeDeclarationHook (NativeDeclarationHook)
 import DatraTypes.Strings.Internal.Lang
@@ -59,6 +71,7 @@ import DatraLanguage.SlotIndex
   , zeroSlot
   )
 import BooleanType (DatraBoolean)
+import Data.Foldable (toList)
 import DatraOrdinal (Ordinal)
 import Evaluation.DatraType (IntegerRangeKind, PrimitiveType)
 import Evaluation.Specification.Decision (Decision (..))
@@ -179,6 +192,72 @@ functionBodyClosedBlock body = case body of
 functionBodyHasEqualityEvidence :: FunctionBodyIdentity -> Bool
 functionBodyHasEqualityEvidence = (/= OpaqueBody)
 
+newtype DynamicScopeLabel = DynamicScopeLabel EvaluationIdentity
+  deriving (Eq, Ord, Show)
+
+data DeclarationOccurrenceTag
+
+-- | A slot allocated in the owner's lexical activation.
+data DeclarationOccurrence =
+  DeclarationOccurrence DynamicScopeLabel (SlotIndex DeclarationOccurrenceTag)
+  deriving (Eq, Ord, Show)
+
+occurrenceScopeLabel :: DeclarationOccurrence -> DynamicScopeLabel
+occurrenceScopeLabel (DeclarationOccurrence label _) = label
+
+-- | Single unified occurrence-resolved symbolic term and condition provenance,
+-- parameterized by constant payload so 'Evaluation.Value.Types' uses
+-- @SymbolicTermF InterpretedValue@ and 'ValueSemantics' reuses
+-- @SymbolicTermF ValueSemantics@ with zero duplicated AST types.
+--
+-- Comparisons canonicalize @>@ -> @<@, @>=@ -> @<=@, and @/=@ -> @not =@.
+-- 'SymbolicAnd' (@&&_sc@) and 'SymbolicOr' (@||_sc@) carry ordered
+-- short-circuit semantics where De Morgan's laws hold identically.
+data SymbolicTermF val
+  = SymbolicOccurrence !DeclarationOccurrence
+  | SymbolicConstant !val
+  | SymbolicNegate !(SymbolicTermF val)
+  | SymbolicAdd !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicSub !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicMul !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicSubfederation !(SymbolicTermF val) !val
+  | SymbolicEqual !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicLessThan !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicLessOrEqual !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicNot !(SymbolicTermF val)
+  | SymbolicAnd !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicOr !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicIf !(SymbolicTermF val) !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicAccess !(SymbolicTermF val) !(SymbolicTermF val)
+  | SymbolicApplication !(SymbolicTermF val) !(SymbolicTermF val)
+  deriving (Eq, Show, Functor, Foldable, Traversable)
+
+canonicalLessThanTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
+canonicalLessThanTerm = SymbolicLessThan
+
+canonicalLessOrEqualTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
+canonicalLessOrEqualTerm = SymbolicLessOrEqual
+
+canonicalGreaterThanTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
+canonicalGreaterThanTerm left right = SymbolicLessThan right left
+
+canonicalGreaterOrEqualTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
+canonicalGreaterOrEqualTerm left right = SymbolicLessOrEqual right left
+
+canonicalNotEqualTerm :: SymbolicTermF val -> SymbolicTermF val -> SymbolicTermF val
+canonicalNotEqualTerm left right = SymbolicNot (SymbolicEqual left right)
+
+-- | Negate a boolean symbolic term, pushing negation inward via exact
+-- short-circuit De Morgan laws and canonical comparison dualities.
+negateSymbolicTerm :: SymbolicTermF val -> SymbolicTermF val
+negateSymbolicTerm term = case term of
+  SymbolicNot inner -> inner
+  SymbolicLessThan a b -> SymbolicLessOrEqual b a
+  SymbolicLessOrEqual a b -> SymbolicLessThan b a
+  SymbolicAnd a b -> SymbolicOr (negateSymbolicTerm a) (negateSymbolicTerm b)
+  SymbolicOr a b -> SymbolicAnd (negateSymbolicTerm a) (negateSymbolicTerm b)
+  other -> SymbolicNot other
+
 -- | Source-independent semantic identity retained after existential Atlas
 -- witnesses have been erased. Used directly by equality and specification;
 -- source presentation is carried separately by 'Evaluation.Presentation'.
@@ -187,6 +266,7 @@ data ValueSemantics
   | NothingSemantics
   | JustSemantics ValueSemantics
   | BooleanSemantics DatraBoolean
+  | InhabitantSemantics !(SymbolicTermF ValueSemantics)
   | PrimitiveTypeSemantics PrimitiveType
   | FunctionSemantics
       ValueSemantics
@@ -249,10 +329,36 @@ decideSemanticEquality :: ValueSemantics -> ValueSemantics -> Decision ()
 decideSemanticEquality left right
   | not (semanticsComparable left && semanticsComparable right) = DecisionUndecidable
   | left == right = DecisionProved ()
+  | semanticsContainsInhabitant left || semanticsContainsInhabitant right = DecisionUndecidable
   | otherwise = DecisionRefuted
+
+semanticsContainsInhabitant :: ValueSemantics -> Bool
+semanticsContainsInhabitant value = case value of
+  InhabitantSemantics _ -> True
+  JustSemantics present -> semanticsContainsInhabitant present
+  EitherSemantics left right ->
+    semanticsContainsInhabitant left || semanticsContainsInhabitant right
+  SkipSemantics payload -> semanticsContainsInhabitant payload
+  ConcatenationSemantics members -> any semanticsContainsInhabitant members
+  StringTemplateSemantics segments -> any (either (const False) semanticsContainsInhabitant) segments
+  ListSemantics element -> semanticsContainsInhabitant element
+  StreamSemantics element -> semanticsContainsInhabitant element
+  DependentDeclarationSemantics _ headSem headDep bodySem bodyDep assigned ->
+    semanticsContainsInhabitant headSem
+      || maybe False semanticsContainsInhabitant headDep
+      || semanticsContainsInhabitant bodySem
+      || maybe False semanticsContainsInhabitant bodyDep
+      || maybe False semanticsContainsInhabitant assigned
+  CoalizationSemantics operand -> semanticsContainsInhabitant operand
+  MapSemantics _ members -> any semanticsContainsInhabitant members
+  ArgumentativeMapSemantics _ members -> any semanticsContainsInhabitant members
+  SpecificationSemantics source target ->
+    semanticsContainsInhabitant source || semanticsContainsInhabitant target
+  _ -> False
 
 semanticsComparable :: ValueSemantics -> Bool
 semanticsComparable value = case value of
+  InhabitantSemantics term -> all comparable (toList term)
   JustSemantics present -> comparable present
   FunctionSemantics domain codomain identity inputs ->
     comparable domain

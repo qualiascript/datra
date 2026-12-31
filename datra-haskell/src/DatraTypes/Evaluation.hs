@@ -36,6 +36,7 @@ module DatraTypes.Evaluation
   , SyntaxEvaluator
   , makeSyntaxEvaluator
   , observeSyntaxExpression
+  , observeSyntaxType
   , observeSyntaxTarget
   , invokeSyntaxBranch
   , DeclarationCapture (..)
@@ -319,6 +320,8 @@ tieEvalKnot2 buildA buildB = do
 -- Constructed solely via 'makeSyntaxEvaluator' by 'Evaluation.Syntax'.
 data SyntaxEvaluator = SyntaxEvaluator
   { observeSyntaxExpression :: Scope -> Interpreter
+  -- Non-forcing type/codomain observation for typed syntax holes (e.g. @%Bool@).
+  , observeSyntaxType :: Scope -> Interpreter
   -- The owning declaration (whose lexical schema scope and provisional seed
   -- govern capture-target evaluation).
   , observeSyntaxTarget
@@ -334,6 +337,7 @@ data SyntaxEvaluator = SyntaxEvaluator
 
 makeSyntaxEvaluator
   :: (Scope -> Interpreter)
+  -> (Scope -> Interpreter)
   -> (ScopedDependentDeclaration -> CaptureSlot -> Interpreter)
   -> (EvaluationIdentity
         -> Scope

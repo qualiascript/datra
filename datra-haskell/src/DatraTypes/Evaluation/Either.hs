@@ -140,6 +140,16 @@ decideFederationDisjointness = decide
     decide l r
       -- Layer 1: Bottom, Top & Normalization
       | isBottom l || isBottom r = DisjointnessProved
+      | Just (lBound, _) <- interpretedInhabitant l =
+          case decide lBound r of
+            DisjointnessProved -> DisjointnessProved
+            _ | valuesProveEqual l r -> DisjointnessOverlap Nothing
+              | otherwise -> DisjointnessUndecidable
+      | Just (rBound, _) <- interpretedInhabitant r =
+          case decide l rBound of
+            DisjointnessProved -> DisjointnessProved
+            _ | valuesProveEqual l r -> DisjointnessOverlap Nothing
+              | otherwise -> DisjointnessUndecidable
       | Just spec <- interpretedSpecification l = decide (valueSpecificationTarget spec) r
       | Just spec <- interpretedSpecification r = decide l (valueSpecificationTarget spec)
       | Just (CoalizationForm operand) <- exactValueForm l

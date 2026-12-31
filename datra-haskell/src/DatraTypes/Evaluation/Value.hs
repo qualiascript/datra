@@ -49,6 +49,17 @@ module Evaluation.Value
   , RangeDirection (..)
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
+  , DynamicScopeLabel (..)
+  , DeclarationOccurrenceTag
+  , DeclarationOccurrence (..)
+  , occurrenceScopeLabel
+  , SymbolicTermF (..)
+  , canonicalLessThanTerm
+  , canonicalLessOrEqualTerm
+  , canonicalGreaterThanTerm
+  , canonicalGreaterOrEqualTerm
+  , canonicalNotEqualTerm
+  , negateSymbolicTerm
   , ValueSemantics (..)
   , CompiledTemplateResult
   , NonEmptyStringLang
@@ -112,6 +123,7 @@ module Evaluation.Value
   , blockOriginDeclarations
   , blockOriginResult
   , EvaluatedExpressionBlock
+  , SymbolicTerm
   , ValueForm (..)
   , ValueSpecification (..)
   , valueSpecificationTarget
@@ -138,17 +150,18 @@ module Evaluation.Value
   , DeclarationNameEvidence (..)
   , EvaluatedDependentDeclarationImplementation (..)
   , EvaluatedDependentDeclarationBranch (..)
-  , DynamicScopeLabel (..)
   , ScopeActivation
   , initialScopeActivation
   , enterScopeActivation
   , currentScopeLabel
   , activationContains
+  , ScopeConstraints (..)
+  , emptyScopeConstraints
+  , scopeConstraintsAreEmpty
   , Scope (..)
   , ContextualTarget (..)
   , ContextualChain
   , DependentDeclarationBinding (..)
-  , DeclarationOccurrence (..)
   , ScopedDependentDeclaration (..)
   , ScopedDependentDeclarationBranch (..)
   , DeclarationLayerImportPolicy (..)
@@ -178,6 +191,13 @@ module Evaluation.Value
   , makeFederationMapValue
   , makeSpecifiedValue
   , neverValue
+  , makeInhabitantValue
+  , makeOccurrenceInhabitant
+  , interpretedInhabitant
+  , inhabitantBound
+  , symbolicTermOf
+  , symbolicTermFreeOccurrences
+  , valueFreeOccurrences
   , isEmptyMap
   , anyTypeValue
   , ordinalTypeValue

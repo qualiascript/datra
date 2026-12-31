@@ -5,6 +5,8 @@ module Evaluation.LimitRange
   , RangeDirection (..)
   , IntegerRangeEndpoint (..)
   , IntegerRangeDescription (..)
+  , IntBound (..)
+  , ValuedIntBounds (..)
   , RangeTarget (..)
   , RangeDirectionTokens (..)
   , integerRangeFunctionBody
@@ -12,6 +14,7 @@ module Evaluation.LimitRange
   , integerLimitRangeForTarget
   , integerRangeDescriptionOf
   , integerRangeKindOf
+  , valuedRangeBounds
   , recoverIntegerLimitRange
   , integerLimitRangeIsSubfederationOf
   ) where
@@ -180,8 +183,8 @@ integerLimitRangeIsSubfederationOf source target = do
         (Just (sourceOrigin, sourceEndpoint), Just (targetOrigin, targetEndpoint)) ->
           directedSubrangeFits targetOrigin targetEndpoint sourceOrigin sourceEndpoint
     ((ValuedIntegerRangeKind, sourceSpec), (ValuedIntegerRangeKind, targetSpec)) ->
-      let (sourceLower, sourceUpper) = valuedSpecBounds sourceSpec
-          (targetLower, targetUpper) = valuedSpecBounds targetSpec
+      let ValuedIntBounds sourceLower sourceUpper = valuedSpecBounds sourceSpec
+          ValuedIntBounds targetLower targetUpper = valuedSpecBounds targetSpec
       in Just (targetLower <= sourceLower && sourceUpper <= targetUpper)
     _ -> Just False
   where
@@ -196,44 +199,49 @@ integerLimitRangeIsSubfederationOf source target = do
           | ValuedIntegerRange.valuedIntegerRangeTarget range == AllIntegersTarget ->
               Just (ValuedIntegerRangeKind, Nothing)
         _ -> Nothing
-    valuedSpecBounds Nothing = (DownwardsOpenLower, UpwardsOpenUpper)
+    valuedSpecBounds Nothing = ValuedIntBounds NegInfExcluded PosInfExcluded
     valuedSpecBounds (Just (origin, endpoint)) = valuedRangeBounds origin endpoint
 
-data RangeLowerBound
-  = NegativeInfinityLower
-  | DownwardsOpenLower
-  | FiniteLower Integer
-  deriving (Eq, Ord)
+-- | Totally ordered inclusive endpoint over @Z ∪ {-∞, +∞}@ distinguishing
+-- open directional bounds (@down@/@up@, excluding infinities) from closed
+-- infinite endpoints (@-Infinity@/@+Infinity@).
+data IntBound
+  = NegInfBound
+  | NegInfExcluded
+  | FiniteBound !Integer
+  | PosInfExcluded
+  | PosInfBound
+  deriving (Eq, Ord, Show)
 
-data RangeUpperBound
-  = FiniteUpper Integer
-  | UpwardsOpenUpper
-  | PositiveInfinityUpper
-  deriving (Eq, Ord)
+data ValuedIntBounds = ValuedIntBounds
+  { boundsLower :: !IntBound
+  , boundsUpper :: !IntBound
+  }
+  deriving (Eq, Show)
 
 ascendingBounds
   :: Integer
   -> IntegerRangeEndpoint
-  -> Maybe (Integer, RangeUpperBound)
+  -> Maybe (Integer, IntBound)
 ascendingBounds origin endpoint = case endpoint of
   IntegerRangeBounded (FiniteInteger target)
-    | origin <= target -> Just (origin, FiniteUpper target)
+    | origin <= target -> Just (origin, FiniteBound target)
     | otherwise -> Nothing
-  IntegerRangeDirectional RangeUpwards -> Just (origin, UpwardsOpenUpper)
-  IntegerRangeBounded PositiveInfinity -> Just (origin, PositiveInfinityUpper)
+  IntegerRangeDirectional RangeUpwards -> Just (origin, PosInfExcluded)
+  IntegerRangeBounded PositiveInfinity -> Just (origin, PosInfBound)
   IntegerRangeDirectional RangeDownwards -> Nothing
   IntegerRangeBounded NegativeInfinity -> Nothing
 
 descendingBounds
   :: Integer
   -> IntegerRangeEndpoint
-  -> Maybe (Integer, RangeLowerBound)
+  -> Maybe (Integer, IntBound)
 descendingBounds origin endpoint = case endpoint of
   IntegerRangeBounded (FiniteInteger target)
-    | origin >= target -> Just (origin, FiniteLower target)
+    | origin >= target -> Just (origin, FiniteBound target)
     | otherwise -> Nothing
-  IntegerRangeDirectional RangeDownwards -> Just (origin, DownwardsOpenLower)
-  IntegerRangeBounded NegativeInfinity -> Just (origin, NegativeInfinityLower)
+  IntegerRangeDirectional RangeDownwards -> Just (origin, NegInfExcluded)
+  IntegerRangeBounded NegativeInfinity -> Just (origin, NegInfBound)
   IntegerRangeDirectional RangeUpwards -> Nothing
   IntegerRangeBounded PositiveInfinity -> Nothing
 
@@ -262,18 +270,18 @@ directedSubrangeFits outerOrigin outerEndpoint innerOrigin innerEndpoint =
 valuedRangeBounds
   :: Integer
   -> IntegerRangeEndpoint
-  -> (RangeLowerBound, RangeUpperBound)
+  -> ValuedIntBounds
 valuedRangeBounds origin endpoint = case endpoint of
   IntegerRangeBounded (FiniteInteger target) ->
-    (FiniteLower (min origin target), FiniteUpper (max origin target))
+    ValuedIntBounds (FiniteBound (min origin target)) (FiniteBound (max origin target))
   IntegerRangeDirectional RangeUpwards ->
-    (FiniteLower origin, UpwardsOpenUpper)
+    ValuedIntBounds (FiniteBound origin) PosInfExcluded
   IntegerRangeBounded PositiveInfinity ->
-    (FiniteLower origin, PositiveInfinityUpper)
+    ValuedIntBounds (FiniteBound origin) PosInfBound
   IntegerRangeDirectional RangeDownwards ->
-    (DownwardsOpenLower, FiniteUpper origin)
+    ValuedIntBounds NegInfExcluded (FiniteBound origin)
   IntegerRangeBounded NegativeInfinity ->
-    (NegativeInfinityLower, FiniteUpper origin)
+    ValuedIntBounds NegInfBound (FiniteBound origin)
 
 directionalRange
   :: IntegerRangeKind

@@ -3,6 +3,9 @@
 -- 'Evaluation.Declaration*', and 'Evaluation.Inverse').
 module Evaluation.Scope.Internal
   ( DynamicScopeLabel (..)
+  , ScopeConstraints (..)
+  , emptyScopeConstraints
+  , scopeConstraintsAreEmpty
   , Scope (..)
   , DeclarationOccurrence (..)
   , DependentDeclarationBinding (..)
@@ -21,6 +24,9 @@ module Evaluation.Scope.Internal
 
 import Evaluation.Value
   ( DynamicScopeLabel (..)
+  , ScopeConstraints (..)
+  , emptyScopeConstraints
+  , scopeConstraintsAreEmpty
   , Scope (..)
   , ScopedDependentDeclarationBranch (..)
   , DeclarationOccurrence (..)
