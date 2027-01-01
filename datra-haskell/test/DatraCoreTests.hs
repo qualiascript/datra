@@ -3620,14 +3620,23 @@ testAtlasFederation = do
             let component = componentPageCount . atlasConfederationComponent family
             assert "the selected component follows the supplied tag bijection"
               (component False == 2 && component True == 1)
-            let different = atlasFederation family (\_ _ -> DifferentPageOrderTypes 1)
+            let different = atlasFederation family $ \left _ ->
+                  if left then differentPageOrderTypes valueAtlas merged 1
+                          else differentPageOrderTypes merged valueAtlas 1
                 orderAt tag page =
                   withAtlasConfederationComponent (atlasFederationComponent different tag) $ \owner ->
                     withAtlasWitness owner $ \_ value -> folioPageOrderType (atlasFolio value) page
+                checkOrders i j = case atlasFederationEvidence different i j of
+                  Nothing -> False
+                  Just proof -> withAtlasSeparation proof
+                    (\l r n -> n == 1 && folioPageOrderType (atlasFolio l) n == orderAt i n
+                                      && folioPageOrderType (atlasFolio r) n == orderAt j n)
+                    (\_ _ _ _ _ -> False)
             mapM_ (checkForgottenTag different) [False, True]
             assert "the federation separates the actual owners on the first unequal page"
               ( orderAt False 0 == orderAt True 0
                 && orderAt False 1 == finiteOrdinal 2 && orderAt True 1 == finiteOrdinal 1
+                && checkOrders False True && checkOrders True False
                 && atlasFederationSeparation different False True == Just (DifferentPageOrderTypes 1)
                 && atlasFederationSeparation different True False == Just (DifferentPageOrderTypes 1)
                 && withAtlasFederationResultingAtlas different atlasCardinality == 3
@@ -3663,24 +3672,40 @@ testAtlasFederation = do
               (atlasMergePresentationSize (atlasConfederationPresentation family) == 2
                 && forgetAtlasConfederationTags family atlasCardinality == 3)
         atlasConfederation twoTagDominion (twoTags atom) $ \confederation -> do
-          let federation = atlasFederation confederation $ \left _ ->
-                SeparatedCorrespondingPageElements (if left then 7 else 0) correspondingPosition
-              selected tag page position =
-                withAtlasConfederationComponent (atlasFederationComponent federation tag) $ \owner ->
-                  withAtlasWitness owner $ \_ value -> do
-                    index <- pageElementIndex (atlasPageElements value) page position
-                    pure (pageElementIndexPage index, pageElementIndexPosition index)
-              checkPair left right page =
-                case atlasFederationSeparation federation left right of
-                  Just (SeparatedCorrespondingPageElements p position) ->
-                    p == page && position == correspondingPosition
-                      && all (\tag -> selected tag p position == Just (p, position)
-                                   && isNothing (selected tag p (finiteOrdinal 1))) [left, right]
-                  _ -> False
+          let separateAt page =
+                OwnedPageElement.withIndexedPageElement (atlasPageElements valueAtlas) page
+                  correspondingPosition $ \_ cell ->
+                    separatedCorrespondingPageElements valueAtlas valueAtlas cell cell
+                      (\datum _ -> absurdEmptyDatum datum)
+              sameTag = atlasFederation (singletonAtlasConfederation valueAtlas) undefined
+              checkPair federation i j page = do
+                proof <- atlasFederationEvidence federation i j
+                hint <- atlasFederationSeparation federation i j
+                let selected :: Atlas a s d o f -> OwnedPageElement.OwnedPageElement s x -> Bool
+                    selected owner cell =
+                      let raw = OwnedPageElement.ownedPageElement cell
+                          category = atlasPageElements owner
+                      in pageElementPage raw == page && pageElementPosition raw == correspondingPosition
+                         && atlasLookupRecovers owner cell
+                         && isNothing (pageElementIndex category page (finiteOrdinal 1))
+                pure (hint == SeparatedCorrespondingPageElements page correspondingPosition
+                   && separationHint proof == hint
+                   && withAtlasSeparation proof (\_ _ _ -> False)
+                        (\l r u v _ -> selected l u && selected r v))
+              both = do
+                forward <- separateAt 0
+                backward <- separateAt 7
+                let federation = atlasFederation confederation $ \left _ ->
+                      if left then backward else forward
+                first <- checkPair federation False True 0
+                second <- checkPair federation True False 7
+                pure (first && second && all (\tag -> isNothing (atlasFederationSeparation federation tag tag))
+                                      [False, True])
           assert "a federation does not separate a tag from itself"
-            (all (\tag -> isNothing (atlasFederationSeparation federation tag tag)) [False, True])
+            (isNothing (atlasFederationSeparation sameTag () ())
+              && isNothing (atlasFederationEvidence sameTag () ()))
           assert "repeated empty leaves retain the chosen genuine or padded page in each direction"
-            (checkPair False True 0 && checkPair True False 7)
+            (both == Just True)
 
 observeFamilyRoute
   :: AtlasConfederation s i
@@ -4356,7 +4381,7 @@ testForgetStableConfederalData =
         singletonConfederation = singletonAtlasConfederation valueAtlas
         singletonFederation =
           atlasFederation singletonConfederation $ \_ _ ->
-            DifferentPageOrderTypes 0
+            differentPageOrderTypes valueAtlas valueAtlas 0
         embeddedFederationValue =
           embeddedAtlasFederationValue
             identityAtlasConfederationHom

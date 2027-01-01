@@ -147,38 +147,124 @@ theorem self_separation_iff (X : Atlas) :
     exact ⟨.separatedCorrespondingPageElements x.val.page x.val.position, rfl, x, x,
       X.pages.elementAt_roundtrip x, X.pages.elementAt_roundtrip x, Or.inl empty⟩
 
+/-- Opening the cell case retains both object types and an exclusion for
+the data at those exact cells. The two owners need not share a carrier. -/
+inductive CheckedSeparation (X Y : Atlas) where
+  | orders (p : Nat) (different : X.pages.folioPageOrderType p ≠ Y.pages.folioPageOrderType p)
+  | cells (x : X.Element) (y : Y.Element)
+      (page : x.val.page = y.val.page) (position : x.val.position = y.val.position)
+      (order : X.pages.folioPageOrderType x.val.page = Y.pages.folioPageOrderType x.val.page)
+      (exclude : X.cellData x.val.cell → Y.cellData y.val.cell → False)
+
+namespace CheckedSeparation
+variable {X Y : Atlas}
+
+def hint : CheckedSeparation X Y → Separation
+  | .orders p _ => .differentPageOrderTypes p
+  | .cells x _ _ _ _ _ => .separatedCorrespondingPageElements x.val.page x.val.position
+
+/-- Both native lookups recover the original dependent occurrence. -/
+def withSeparation {B : Type*} (c : CheckedSeparation X Y)
+    (orders : ∀ p, X.pages.folioPageOrderType p ≠ Y.pages.folioPageOrderType p → B)
+    (cells : ∀ (x : X.Element) (y : Y.Element),
+      X.pages.elementAt x.val.page x.val.position = some x →
+      Y.pages.elementAt x.val.page x.val.position = some y →
+      X.pages.folioPageOrderType x.val.page = Y.pages.folioPageOrderType x.val.page →
+      (X.cellData x.val.cell → Y.cellData y.val.cell → False) → B) : B :=
+  match c with
+  | .orders p gap => orders p gap
+  | .cells x y page position order exclude =>
+    cells x y (X.pages.elementAt_roundtrip x)
+      (by rw [page, position]; exact Y.pages.elementAt_roundtrip y) order exclude
+
+-- ALIGN: ATLAS-FEDERATION-OPEN.
+theorem withSeparation_hint (c : CheckedSeparation X Y) :
+    c.withSeparation (fun p _ => Separation.differentPageOrderTypes p)
+      (fun x _ _ _ _ _ => .separatedCorrespondingPageElements x.val.page x.val.position) = c.hint := by
+  cases c <;> rfl
+
+-- ALIGN: ATLAS-FEDERATION-HINT.
+theorem checked (c : CheckedSeparation X Y) : c.hint.Checked X Y := by
+  cases c with
+  | orders _ gap => exact gap
+  | cells x y page position order exclude =>
+    refine ⟨order, x, y, X.pages.elementAt_roundtrip x, ?_, ?_⟩
+    · rw [page, position]
+      exact Y.pages.elementAt_roundtrip y
+    · by_cases h : Nonempty (X.cellData x.val.cell)
+      · obtain ⟨u⟩ := h
+        exact .inr ⟨exclude u⟩
+      · exact .inl (not_nonempty_iff.mp h)
+
+/-- A checked hint determines both native hits. Padding never changes
+the page and position returned by the observer. -/
+theorem exists_iff (s : Separation) :
+    (∃ c : CheckedSeparation X Y, c.hint = s) ↔ s.Checked X Y := by
+  constructor
+  · rintro ⟨c, rfl⟩
+    exact c.checked
+  · cases s with
+    | differentPageOrderTypes p => exact fun gap => ⟨.orders p gap, rfl⟩
+    | separatedCorrespondingPageElements p position =>
+      rintro ⟨order, x, y, left, right, empty⟩
+      obtain ⟨px, ox⟩ := X.pages.elementAt_page_position _ _ _ left
+      obtain ⟨py, oy⟩ := Y.pages.elementAt_page_position _ _ _ right
+      have exclude : X.cellData x.val.cell → Y.cellData y.val.cell → False :=
+        fun u v => empty.elim (fun h => h.false u) (fun h => h.false v)
+      refine ⟨.cells x y (px.trans py.symm) (ox.trans oy.symm) (by rw [px]; exact order) exclude, ?_⟩
+      simp only [hint, px, ox]
+
+end CheckedSeparation
+
 variable {I : Type}
 
-/-- The certificate is indexed by the stored family and the two arguments
-of the caller's callback. An equal-rank request never needs the callback. -/
+/-- Each pair of distinct tags supplies one certificate for the selected
+owners. No branch is required when the two ranks agree. -/
 structure Federation (f : Family I) where
-  hint : I → I → Separation
-  checked : ∀ i j, f.indices.rank i ≠ f.indices.rank j →
-    (hint i j).Checked (f.component i).owner (f.component j).owner
+  check : ∀ i j, f.indices.rank i ≠ f.indices.rank j →
+    CheckedSeparation (f.component i).owner (f.component j).owner
 
 namespace Federation
 variable {f : Family I}
 
+def hint (a : Federation f) (i j : I) (distinct : f.indices.rank i ≠ f.indices.rank j) : Separation :=
+  (a.check i j distinct).hint
+
+def evidence (a : Federation f) (i j : I) :
+    Option (CheckedSeparation (f.component i).owner (f.component j).owner) :=
+  separationAt f a.check i j
+
+-- ALIGN: ATLAS-FEDERATION-EVIDENCE.
+theorem evidence_hint (a : Federation f) (i j : I) :
+    (a.evidence i j).map CheckedSeparation.hint =
+      separationAt f (B := fun _ _ => Separation) a.hint i j := by
+  unfold evidence separationAt
+  split <;> rfl
+
 -- ALIGN: ATLAS-FEDERATION-OBSERVED.
 theorem observed (a : Federation f) (i j : I) (result : Separation) :
-    separationAt f a.hint i j = some result ↔
-      f.indices.rank i ≠ f.indices.rank j ∧ result = a.hint i j ∧
-      result.Checked (f.component i).owner (f.component j).owner := by
-  constructor
-  · unfold separationAt
-    split
-    · simp
-    · rename_i distinct
-      intro found
+    (a.evidence i j).map CheckedSeparation.hint = some result ↔
+      ∃ h : f.indices.rank i ≠ f.indices.rank j, result = a.hint i j h ∧
+        result.Checked (f.component i).owner (f.component j).owner := by
+  rw [evidence_hint]
+  unfold separationAt
+  split
+  · rename_i same
+    simp [same]
+  · rename_i distinct
+    constructor
+    · intro found
       cases Option.some.inj found
-      exact ⟨distinct, rfl, a.checked i j distinct⟩
-  · rintro ⟨distinct, rfl, _⟩
-    exact if_neg distinct
+      exact ⟨distinct, rfl, (a.check i j distinct).checked⟩
+    · rintro ⟨_, rfl, _⟩
+      rfl
 
 -- ALIGN: ATLAS-FEDERATION-CONSTRUCTION.
-theorem certifies (a : Federation f) : Certifies f a.hint :=
-  fun i j result found =>
-    (Separation.checked_iff _ _ _).mp (((a.observed i j result).mp found).2.2)
+theorem certifies (a : Federation f) : Certifies f a.hint := by
+  intro i j result found
+  rw [← a.evidence_hint i j] at found
+  obtain ⟨_, _, checked⟩ := (a.observed i j result).mp found
+  exact (Separation.checked_iff _ _ _).mp checked
 
 -- ALIGN: ATLAS-FEDERATION-INTERPRETATION.
 noncomputable def interpret (a : Federation f) : Datra.Semantics.AtlasFederation :=

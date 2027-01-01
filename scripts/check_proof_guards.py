@@ -3425,6 +3425,176 @@ observedHorizontal = horizontalLemma
 ATLAS_HORIZONTAL_SUM_CLIENT = atlas_horizontal_sum_client()
 
 
+def atlas_federation_client():
+    """Check the constructors, the two rank branches and both ways to open the stored owners."""
+    source = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ LIQUID "--etabeta" @-}
+module AtlasFederationPublicGuard where
+import Atlas (Atlas, AtlasOwner, atlasOwner, atlasFolio, atlasAcceptsDatum, atlasPageElements)
+import AtlasConfederation.Presentation
+import AtlasConfederation.Result (atlasMergePresentationResult)
+import AtlasFederation
+import Data.Void (Void)
+import Dominion (Dominion, rank)
+import EmptyAtlas (EmptyAtlasDatum, absurdEmptyDatum)
+import Folio (folioPageOrderType)
+import Numeric.Natural (Natural)
+import PageElements (pageElementDomain)
+import PageElements.Structure (PageElement (..), SomePageElement (..))
+import PageElements.Ownership
+
+{-@ observedOrder :: l:Atlas a s d o f -> r:Atlas b t e p g
+      -> n:{Natural | folioPageOrderType (atlasFolio l) n /= folioPageOrderType (atlasFolio r) n}
+      -> {c:CheckedAtlasSeparation | separationLeftOwner c == atlasOwner l
+          && separationRightOwner c == atlasOwner r && separationHint c == DifferentPageOrderTypes n} @-}
+observedOrder :: Atlas a s d o f -> Atlas b t e p g -> Natural -> CheckedAtlasSeparation
+observedOrder = differentPageOrderTypes
+
+{-@ observedCells :: l:Atlas a s d o f -> r:Atlas b t e p g
+      -> u:{OwnedPageElement s x | ownedPageElementDomain u == pageElementDomain (atlasPageElements l)}
+      -> v:{OwnedPageElement t y | ownedPageElementDomain v == pageElementDomain (atlasPageElements r)
+          && pageElementPage (ownedPageElement u) == pageElementPage (ownedPageElement v)
+          && pageElementPosition (ownedPageElement u) == pageElementPosition (ownedPageElement v)
+          && folioPageOrderType (atlasFolio l) (pageElementPage (ownedPageElement u)) ==
+             folioPageOrderType (atlasFolio r) (pageElementPage (ownedPageElement u))}
+      -> ({left:d x | atlasAcceptsDatum l (ownedPageElement u) left}
+          -> {right:e y | atlasAcceptsDatum r (ownedPageElement v) right}
+          -> {impossible:Void | False})
+      -> {c:CheckedAtlasSeparation | separationLeftOwner c == atlasOwner l
+          && separationRightOwner c == atlasOwner r
+          && separationHint c == SeparatedCorrespondingPageElements
+               (pageElementPage (ownedPageElement u)) (pageElementPosition (ownedPageElement u))} @-}
+observedCells :: Atlas a s d o f -> Atlas b t e p g -> OwnedPageElement s x -> OwnedPageElement t y
+  -> (d x -> e y -> Void) -> CheckedAtlasSeparation
+observedCells = separatedCorrespondingPageElements
+
+{-@ observedEmpty :: l:Atlas a s EmptyAtlasDatum () ()
+      -> u:{OwnedPageElement s x | FederationCell l u}
+      -> {c:CheckedAtlasSeparation | SeparationOwners c l l && CellHint c u} @-}
+observedEmpty :: Atlas a s EmptyAtlasDatum () () -> OwnedPageElement s x -> CheckedAtlasSeparation
+observedEmpty l u = separatedCorrespondingPageElements l l u u (\datum _ -> absurdEmptyDatum datum)
+
+{-@ observedCertificate :: c:CheckedAtlasSeparation
+      -> {h:AtlasFederationSeparation | h == separationHint c} @-}
+observedCertificate :: CheckedAtlasSeparation -> AtlasFederationSeparation
+observedCertificate c = withAtlasSeparation c
+  (\_ _ n -> DifferentPageOrderTypes n)
+  (\_ _ u _ _ -> SeparatedCorrespondingPageElements
+      (pageElementPage (ownedPageElement u)) (pageElementPosition (ownedPageElement u)))
+
+{-@ observedReopen :: c:CheckedAtlasSeparation
+      -> (forall a s d o f b t e p g.
+           l:Atlas a s d o f -> r:Atlas b t e p g
+           -> {n:Natural | DifferentOrders l r n} -> ())
+      -> (forall a s d o f b t e p g x y.
+           l:Atlas a s d o f -> r:{Atlas b t e p g |
+                atlasOwner l == separationLeftOwner c && atlasOwner r == separationRightOwner c}
+           -> u:{OwnedPageElement s x | FederationHit l u}
+           -> v:{OwnedPageElement t y | FederationHit r v}
+           -> ExcludesPair (d x) (e y) l r u v -> ())
+      -> () @-}
+observedReopen :: CheckedAtlasSeparation
+  -> (forall a s d o f b t e p g. Atlas a s d o f -> Atlas b t e p g -> Natural -> ())
+  -> (forall a s d o f b t e p g x y. Atlas a s d o f -> Atlas b t e p g
+      -> OwnedPageElement s x -> OwnedPageElement t y -> (d x -> e y -> Void) -> ())
+  -> ()
+observedReopen c orders cells = withAtlasSeparation c
+  (\l r n -> orders l r n)
+  (\l r u v exclude -> cells l r u v exclude)
+
+{-@ observedConstruction :: family:AtlasConfederation s i
+      -> check:(l:i -> r:{i | DistinctRanks family l r} -> {c:CheckedAtlasSeparation |
+           separationLeftOwner c == atlasConfederationComponentOwner (atlasConfederationComponent family l)
+        && separationRightOwner c == atlasConfederationComponentOwner (atlasConfederationComponent family r)})
+      -> {a:AtlasFederation s i | PacksFederation family check a && atlasFederationConfederation a == family} @-}
+observedConstruction :: AtlasConfederation s i -> (i -> i -> CheckedAtlasSeparation) -> AtlasFederation s i
+observedConstruction = atlasFederation
+
+{-@ observedIndex :: a:AtlasFederation s i -> {d:Dominion i |
+      d == atlasConfederationIndexDominion (atlasFederationConfederation a)} @-}
+observedIndex :: AtlasFederation s i -> Dominion i
+observedIndex = atlasFederationIndexDominion
+
+{-@ observedLeaf :: a:AtlasFederation s i -> tag:i -> {c:AtlasConfederationComponent |
+      c == atlasConfederationComponent (atlasFederationConfederation a) tag} @-}
+observedLeaf :: AtlasFederation s i -> i -> AtlasConfederationComponent
+observedLeaf = atlasFederationComponent
+
+{-@ observedTree :: a:AtlasFederation s i -> {t:AtlasMergePresentation i |
+      t == atlasConfederationPresentation (atlasFederationConfederation a)} @-}
+observedTree :: AtlasFederation s i -> AtlasMergePresentation i
+observedTree = atlasFederationPresentation
+"""
+    cases = {}
+
+    def reject(name, label, old, new):
+        cases["Atlas federation " + label] = public_observation_guard(source, "observed" + name, old, new)
+
+    reject("Order", "requires unequal orders", "n /= folioPageOrderType", "n == folioPageOrderType")
+    for name in ("Order", "Cells"):
+        for field in ("LeftOwner", "RightOwner", "Hint"):
+            term = f"separation{field} c =="
+            reject(name, f"{name} preserves {field}", term, term.replace("==", "/="))
+    for label, premise in (
+        ("left domain", "ownedPageElementDomain u == pageElementDomain (atlasPageElements l)"),
+        ("right domain", "ownedPageElementDomain v == pageElementDomain (atlasPageElements r)"),
+        ("page", "pageElementPage (ownedPageElement u) == pageElementPage (ownedPageElement v)"),
+        ("position", "pageElementPosition (ownedPageElement u) == pageElementPosition (ownedPageElement v)"),
+        ("equal orders", "folioPageOrderType (atlasFolio l) (pageElementPage (ownedPageElement u)) ==\n"
+                         "             folioPageOrderType (atlasFolio r) (pageElementPage (ownedPageElement u))"),
+        ("exclusion", "impossible:Void | False"),
+    ):
+        reject("Cells", "requires " + label, premise, "impossible:Void | True" if label == "exclusion" else "True")
+    for side, owner, cell in (("left", "l", "u"), ("right", "r", "v")):
+        reject("Cells", f"covers every accepted {side} datum",
+               f"atlasAcceptsDatum {owner} (ownedPageElement {cell}) {side}", "False")
+        reject("Construction", f"requires the {side} owner",
+               f"separation{side.title()}Owner c == atlasConfederationComponentOwner (atlasConfederationComponent family {owner})",
+               "True")
+    for name, field in (("Certificate", "h"), ("Index", "d"), ("Leaf", "c"), ("Tree", "t")):
+        reject(name, "preserves " + name, f"{field} == ", f"{field} /= ")
+    for label, fact in (
+        ("unequal orders", "DifferentOrders l r n"),
+        ("left owner", "atlasOwner l == separationLeftOwner c"),
+        ("right owner", "atlasOwner r == separationRightOwner c"),
+        ("left lookup", "FederationHit l u"),
+        ("right lookup", "FederationHit r v"),
+    ):
+        reject("Reopen", "recovers " + label, fact, f"not ({fact})")
+    for name, ty, expected in (("Evidence", "CheckedAtlasSeparation", "(check l r)"),
+                               ("Separation", "AtlasFederationSeparation", "(separationHint (check l r))")):
+        source += rf"""
+{{-@ ple observed{name} @-}}
+{{-@ observed{name} :: family:AtlasConfederation s i -> check:SeparationFor i family -> l:i -> r:i
+      -> {{v:Maybe {ty} |
+           (DistinctRanks family l r => v == Just {expected}) &&
+           (not (DistinctRanks family l r) => v == Nothing)}} @-}}
+observed{name} :: AtlasConfederation s i -> (i -> i -> CheckedAtlasSeparation) -> i -> i -> Maybe {ty}
+observed{name} family check l r = atlasFederation{name} (atlasFederation family check) l r
+"""
+        for branch, result in (("distinct", "Just"), ("equal", "Nothing")):
+            reject(name, f"{name} preserves the {branch} rank result", f"v == {result}", f"v /= {result}")
+    for name, action in (("Result", "withAtlasFederationResultingAtlas"), ("Forget", "forgetAtlasFederationTags")):
+        source += rf"""
+{{-@ observed{name} :: a:AtlasFederation s i
+      -> {{v:AtlasOwner | v == atlasConfederationComponentOwner
+           (atlasMergePresentationResult (atlasConfederationPresentation (atlasFederationConfederation a)))}} @-}}
+observed{name} :: AtlasFederation s i -> AtlasOwner
+observed{name} a = {action} a atlasOwner
+"""
+        reject(name, f"{name} opens the actual owner", "v == ", "v /= ")
+    return source, cases
+
+
+ATLAS_FEDERATION_CLIENT = atlas_federation_client()
+
+
 CONFEDERATION_ARROW_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -32823,6 +32993,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CONFEDERATION_PRESENTATION_PUBLIC_SOURCE, CONFEDERATION_PRESENTATION_GUARDS)
         check_group(CONFEDERATION_ARROW_PUBLIC_SOURCE, CONFEDERATION_COMPONENT_GUARDS | CONFEDERATION_HOM_GUARDS)
         check_group(*ATLAS_HORIZONTAL_SUM_CLIENT)
+        check_group(*ATLAS_FEDERATION_CLIENT)
         check_group(CONFEDERATION_CANONICAL_PUBLIC_SOURCE, CONFEDERATION_CANONICAL_GUARDS)
         check_group(MERGE_ACTION_PUBLIC_SOURCE, MERGE_ACTION_GUARDS)
         check_group(MERGE_PAGE_PUBLIC_SOURCE, MERGE_PAGE_GUARDS)

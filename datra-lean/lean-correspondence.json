@@ -14534,16 +14534,37 @@
       "lean_declaration": "hexagon_reverse"
     },
     {
+      "id": "ATLAS-FEDERATION-HINT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "separationHint",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.CheckedSeparation",
+      "lean_declaration": "checked"
+    },
+    {
+      "id": "ATLAS-FEDERATION-OPEN",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "withAtlasSeparation",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.CheckedSeparation",
+      "lean_declaration": "withSeparation_hint"
+    },
+    {
+      "id": "ATLAS-FEDERATION-EVIDENCE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
+      "haskell_declaration": "atlasFederationEvidence",
+      "lean_namespace": "Datra.Executable.AtlasConfederation.Federation",
+      "lean_declaration": "evidence_hint"
+    },
+    {
       "id": "ATLAS-FEDERATION-EQUAL-RANK",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
-      "haskell_declaration": "atlasFederationSeparation",
+      "haskell_declaration": "atlasFederationEvidence",
       "lean_namespace": "Datra.Executable.AtlasConfederation",
       "lean_declaration": "separationAt_same"
     },
     {
       "id": "ATLAS-FEDERATION-DISTINCT",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs",
-      "haskell_declaration": "atlasFederationSeparation",
+      "haskell_declaration": "atlasFederationEvidence",
       "lean_namespace": "Datra.Executable.AtlasConfederation",
       "lean_declaration": "separationAt_distinct"
     },
@@ -16713,16 +16734,59 @@
       "module": "AtlasFederation.Internal",
       "types": [
         "AtlasFederationSeparation",
+        "CheckedAtlasSeparation",
         "AtlasFederation"
       ],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "atlasFederation",
+        "atlasFederationConfederation",
+        "atlasFederationIndexDominion",
+        "distinctSeparation"
+      ],
+      "refinements": [
+        "differentPageOrderTypes",
+        "separatedCorrespondingPageElements",
+        "withAtlasSeparation",
+        "atlasFederation",
+        "atlasFederationIndexDominion",
+        "atlasFederationComponent",
+        "atlasFederationPresentation",
+        "distinctSeparation",
+        "atlasFederationEvidence",
+        "atlasFederationSeparation",
+        "withAtlasFederationResultingAtlas",
+        "forgetAtlasFederationTags"
+      ],
       "lean_target": "Datra.Executable.AtlasConfederation.Federation",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
-      "embeddings": [],
-      "predicates": [],
-      "refinement_aliases": []
+      "embeddings": [
+        "Natural as int"
+      ],
+      "predicates": [
+        "DifferentOrders",
+        "FederationCell",
+        "CorrespondingCells",
+        "FederationHit",
+        "SeparationOwners",
+        "CellHint",
+        "DistinctRanks",
+        "SeparatesTags",
+        "PacksFederation"
+      ],
+      "refinement_aliases": [
+        "ExcludesPair",
+        "SeparationFor"
+      ],
+      "opaque_reflected": [
+        "rank",
+        "pageElementIndex"
+      ],
+      "measures": [
+        "separationLeftOwner",
+        "separationRightOwner",
+        "separationHint"
+      ]
     },
     {
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasMerge/Internal.hs",
@@ -16969,7 +17033,9 @@
         "EmptyAtlasDatum"
       ],
       "reflected": [],
-      "refinements": [],
+      "refinements": [
+        "absurdEmptyDatum"
+      ],
       "lean_target": "Datra.Executable.EmptyAtlas",
       "coverage": "aligned",
       "aliases": [],
@@ -24952,6 +25018,7 @@
       "Datra.Executable.AtlasConfederation.selected_data",
       "Datra.Executable.AtlasConfederation.exclude_accepted_iff",
       "Datra.Executable.AtlasConfederation.self_separation_iff",
+      "Datra.Executable.AtlasConfederation.CheckedSeparation.exists_iff",
       "Datra.Executable.StableDataTransversal.introduce",
       "Datra.Executable.StableDataTransversal.move",
       "Datra.Executable.StableDataTransversal.eliminate",

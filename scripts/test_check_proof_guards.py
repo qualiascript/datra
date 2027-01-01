@@ -1121,6 +1121,27 @@ class BatchedGuardTests(unittest.TestCase):
         self.assertIn("result /= atlasTransposalPreimage (orderedAtlasTransposalTransposal arrow) y", lookup)
         self.assertIn("proofGuard = orderedAtlasTransposalPreimage", lookup)
 
+    def test_federation_uses_both_owners_lookups_and_the_distinct_rank_callback(self):
+        source, cases = guards.ATLAS_FEDERATION_CLIENT
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 32))
+        self.assertEqual(len(batch.spans), 32)
+        self.assertIn("import AtlasFederation\n", baseline.source)
+        self.assertNotIn("import AtlasFederation.", baseline.source)
+        for side, owner, cell in (("left", "l", "u"), ("right", "r", "v")):
+            weak = cases[f"Atlas federation requires the {side} owner"]
+            self.assertIn("proofGuard = atlasFederation", weak)
+            self.assertNotIn(f"atlasConfederationComponent family {owner})", weak)
+            weak = cases[f"Atlas federation covers every accepted {side} datum"]
+            self.assertIn("proofGuard = separatedCorrespondingPageElements", weak)
+            self.assertNotIn(f"atlasAcceptsDatum {owner} (ownedPageElement {cell})", weak)
+            self.assertIn(f"not (FederationHit {owner} {cell})",
+                          cases[f"Atlas federation recovers {side} lookup"])
+        for name in ("Evidence", "Separation"):
+            for branch, result in (("distinct", "Just"), ("equal", "Nothing")):
+                wrong = cases[f"Atlas federation {name} preserves the {branch} rank result"]
+                self.assertIn(f"v /= {result}", wrong)
+                self.assertIn(f"atlasFederation{name} (atlasFederation family check) l r", wrong)
+
     def test_horizontal_sum_client_observes_each_tag_path_and_inverse_pair(self):
         source, cases = guards.ATLAS_HORIZONTAL_SUM_CLIENT
         baseline, first, second = guards.guard_checks(source, guard_batches(source, list(cases.items()), 24))

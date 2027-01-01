@@ -50,12 +50,12 @@ All 95 Cartography and all 29 coalition modules are aligned. The ranked
 and chained Dominion traversals share 126 modules. Their combined public
 client uses exactly the 139 modules required by the two constructors.
 
-Start with `AtlasFederation.Internal`. All 109 dependencies have current
-interfaces, and `Separation.checked_iff` already covers both mathematical
-cases. Require evidence on the selected pair of owners and retain it
-through the public observer. Check unequal page orders first. For equal
-orders, require both native lookups and exclude a pair of accepted values.
-An equal-rank lookup must leave the supplied callback unevaluated.
+Start with the raw Atlas cell lookup shared by `PageElements.Internal`
+and `Atlas.Internal`. A native index must come from the owner's own
+`pageElementIndex` lookup. Carry the returned cell, including its
+dependent value, through `atlasPageCell` and `atlasCellAt`. Check the
+real origin independently. Reuse the existing ownership and round-trip
+lemmas before changing the more widely imported page construction code.
 
 Keep a single proof cache and plan each root again before its next
 batch of at most four uncached modules.
@@ -64,12 +64,11 @@ Cache timings elsewhere in this plan describe repeat runs on the same
 inputs. Use the focused planner to check which certificates still match
 before choosing the next batch.
 
-`AtlasConfederations` has 36 of 37 modules aligned. The Atlas horizontal
-sum has checked structural arrows, both inverse projections and the full
-native and semantic coherence laws.
-Federation separation has a native proof for both branches. Its Haskell
-constructor still accepts a raw hint without the separation evidence. All twelve
-`AtlasSequence` modules and all six `AtlasDerived` modules are aligned.
+All 37 `AtlasConfederations` modules are aligned. The horizontal sum
+retains each component and its identity path in both directions.
+Federation separation checks the two selected owners and retains the
+certificate for every pair of distinct ranks. All twelve `AtlasSequence`
+modules and all six `AtlasDerived` modules are aligned.
 `DataTransformations` has eight aligned and seven partial modules.
 The [stable Kan extension](#stable-lookups-and-the-kan-extension) and
 [forgetful functor](#singleton-reports-the-day-unit-and-forgotten-federations)
@@ -537,21 +536,21 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 2,196 registered correspondences and zero
+The inventory check passes with 2,199 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-All 289 inventoried modules have executable models. Of these, 276 are
-aligned and 13 are partial. Seven need construction or contract work.
-Four need representation changes for federation separation, stable Kan
-observations, the Day tensor and the commutative monad. Both Kleisli
+All 289 inventoried modules have executable models. Of these, 277 are
+aligned and 12 are partial. Seven need construction or contract work.
+Three need representation changes for stable Kan observations, the
+Day tensor and the commutative monad. Both Kleisli
 modules need proof coverage.
 The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 2,174 distinct qualified Lean names in the
-manifest and checks the axioms of 1,827 declarations. Its selection covers
+The native audit resolves all 2,177 distinct qualified Lean names in the
+manifest and checks the axioms of 1,831 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation, federation and extent
 operations, Charter, data transformations, navigations, expeditions, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
@@ -559,7 +558,7 @@ interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
 materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
 and coalization.
-Of these declarations, 154 require no axioms. The other 1,673 use only
+Of these declarations, 154 require no axioms. The other 1,677 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The [manifest](../../datra-lean/lean-correspondence.json) holds the module
@@ -567,9 +566,8 @@ families and extra declarations in `axiom_audit`. For a routine check,
 `--lean shared` resolves each name and runs Lean's axiom collector with
 one visited set. It reports the union across all selected declarations.
 Use `--lean individual` for attribution and counts per declaration.
-Both modes select the same 1,827 roots and 657 other name checks. The
-shared run with eight individual Dominion checks took 7.3 seconds,
-including 2.3 seconds of cooling.
+Both modes select the same 1,831 roots and 657 other name checks. The
+shared run with 13 individual federation checks takes 5.6 seconds.
 With `--module`, either mode selects just those families and still
 resolves all other names in the correspondence list.
 
@@ -673,13 +671,34 @@ The core fixture checks two owners that first differ at page one, with
 orders two and one. It also checks two occurrences of the empty Atlas.
 Forward and reverse lookups return their chosen pages zero and seven,
 respectively, and both owners reject the next ordinal at those pages.
-These observations cover the Haskell selection behavior. The public
-constructor must still require the checked evidence for each distinct
-pair before the module can close.
+Both observers return `Nothing` for equal ranks without evaluating the
+certificate callback.
 
-The horizontal sum reuses all 111 interfaces, including the 109 shared
-`AtlasConfederation` prerequisites. Check that those fingerprints remain
-current before verifying the federation client.
+[`atlasFederation`](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs)
+requires a `CheckedAtlasSeparation` for the two selected owners.
+Use `differentPageOrderTypes` with the owners and a page where the orders
+differ. Use `separatedCorrespondingPageElements` with two owned occurrences
+at the same page and ordinal on equal-order pages. Its exclusion callback
+takes any two data accepted at those occurrences and returns a contradiction.
+For an empty Atlas, `absurdEmptyDatum` discharges this requirement.
+The raw `AtlasFederationSeparation` constructors remain available for
+observations and independent range descriptions.
+
+`atlasFederationEvidence` observes the original certificate. Opening it
+with `withAtlasSeparation` recovers the two owners and either the order
+inequality or the two full lookup equations and exclusion callback.
+`retainElement` keeps the lookup proofs lazy. `atlasFederationSeparation`
+projects the raw hint from this same certificate. In Lean,
+`CheckedSeparation.exists_iff` characterizes exactly the hints admitted
+by the two constructors. `Federation.evidence_hint` proves agreement on
+both rank branches without supplying a certificate at equal ranks.
+
+`EmptyAtlas.Internal` passes 8 constraints, `AtlasConfederation.Result`
+passes 11 and `AtlasFederation.Internal` passes 64. The
+federation public client reuses 64 interfaces. One baseline and 32
+independent rejections take two compiler calls and 94.8 seconds,
+including 8.2 seconds of cooling. A repeat on the same inputs takes
+0.3 seconds and makes no compiler calls.
 
 [`AtlasSequence.Resolution`](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasSequence/Resolution.hs)
 passes 122 constraints. The supporting checks cover 84 in `Member`, 966 in
@@ -1226,7 +1245,7 @@ The strict doubling inverse then fails and the permissive one returns 42.
 The tests exercise `normalizedRawPreimage` on these records and check the
 results through the public category instance. Composing the category identity
 with the stable identity preserves the original malformed record.
-The 67 selected tests take 1.88 to 2.00 seconds in the built test executable.
+The 67 selected tests take 0.86 to 2.00 seconds in the built test executable.
 The pagination and Atlas evaluation clients reuse all 11 checks for
 57 guards in 0.5 seconds.
 Measure build and cooling time separately.
@@ -1556,20 +1575,20 @@ memory-constrained export. Resource settings alone do not force a check.
 | `StableDataTransversal.Representative` | 0 / 40 | — | 0 |
 | `AtlasCoveredPageElement` | 0 / 47 | — | 0 |
 | `AtlasSequence.Inclusion` | 10 / 59 | 379 s | 0 |
-| `AtlasSequence.Morphism` | 12 / 61 | 451 s | 0 |
-| `AtlasSequence.MemberAction` | 13 / 62 | 511 s | 0 |
-| `AtlasSequence.Order` | 14 / 80 | 629 s | 0 |
-| `AtlasSequence` | 16 / 82 | 790 s | 0 |
+| `AtlasSequence.Morphism` | 11 / 61 | 432 s | 0 |
+| `AtlasSequence.MemberAction` | 12 / 62 | 491 s | 0 |
+| `AtlasSequence.Order` | 13 / 80 | 609 s | 0 |
+| `AtlasSequence` | 15 / 82 | 770 s | 0 |
 | `AtlasMerge.Inclusion` | 1 / 56 | 41 s | 0 |
 | `AtlasMerge.Component` | 2 / 57 | 118 s | 0 |
 | `AtlasMerge.Order` | 2 / 69 | 114 s | 0 |
 | `DatraOrdinal.Interval` | 1 / 5 | 2 s | 0 |
 | `AtlasMerge.Preimage` | 3 / 50 | 31 s | 0 |
 | `AtlasMerge.Naturality` | 3 / 59 | 168 s | 0 |
-| `AtlasInclusionTrace` | 1 / 45 | 20 s | 0 |
-| `AtlasMerge.Morphism` | 3 / 58 | 167 s | 0 |
+| `AtlasInclusionTrace` | 0 / 45 | — | 0 |
+| `AtlasMerge.Morphism` | 2 / 58 | 147 s | 0 |
 | `AtlasOrderedInclusion` | 1 / 61 | 85 s | 0 |
-| `AtlasMerge.InclusionAction` | 6 / 62 | 365 s | 0 |
+| `AtlasMerge.InclusionAction` | 5 / 62 | 345 s | 0 |
 | `AtlasMerge.Primitive` | 3 / 74 | 262 s | 0 |
 | `Coalition.Element` | 0 / 84 | — | 0 |
 | `Coalition.Action` | 0 / 82 | — | 0 |
@@ -1584,15 +1603,16 @@ memory-constrained export. Resource settings alone do not force a check.
 | `Charter.Internal` | 0 / 166 | — | 0 |
 | `Charter` | 0 / 167 | — | 0 |
 | `DomanialInclusion` + `Charter` | 7 / 208 | 1,313 s | 0 |
-| `AtlasMerge.Internal` + `AtlasSequence` | 26 / 99 | 1,487 s | 0 |
-| `AtlasMerge` | 14 / 87 | 814 s | 0 |
+| `AtlasMerge.Internal` + `AtlasSequence` | 25 / 99 | 1,467 s | 0 |
+| `AtlasMerge` | 13 / 87 | 794 s | 0 |
 | `AtlasConfederation.Presentation` | 0 / 42 | — | 0 |
 | `AtlasConfederation.Result` | 0 / 60 | — | 0 |
 | `AtlasConfederation.Internal` | 0 / 93 | — | 0 |
-| `AtlasConfederation` | 0 / 109 | — | 0 |
-| `AtlasHorizontalSum.Internal` | 0 / 110 | — | 0 |
-| `AtlasHorizontalSum` | 0 / 111 | — | 0 |
-| `AtlasFederation.Internal` | 1 / 110 | — | 1 |
+| `AtlasConfederation` | 1 / 109 | 153 s | 0 |
+| `AtlasHorizontalSum.Internal` | 2 / 110 | 344 s | 0 |
+| `AtlasHorizontalSum` | 3 / 111 | 535 s | 0 |
+| `AtlasFederation.Internal` | 0 / 63 | — | 0 |
+| `AtlasFederation` | 0 / 64 | — | 0 |
 | `RankedDominionAtlas.Coalition` + `ChainedDominionAtlas.Coalition` | 0 / 103 | — | 0 |
 | `RankedDominionAtlas` + `ChainedDominionAtlas` | 0 / 139 | — | 0 |
 
@@ -1885,7 +1905,7 @@ scope. Parsing and language-interpreter work are outside this alignment goal.
 | Atlas functors, dependent data and covered images | The owning path and whole-pair image laws are available. Raw scalar validity does not certify the heterogeneous cell: `Eq PageElementCell` ignores its payload. | Use original owning witnesses in production constructors. Keep generic raw-to-semantic interpretation hypotheses explicit; no fabricated-payload equality may close an ownership obligation. |
 | `DomInc ⊣ Coa` and the Cartography adjunction | Lean supplies both semantic adjunctions. The native Domanial worker and indexed `coaToDomInc` adapter pass their full checks. The indexed client checks the `Produced` carrier. Both public hom clients check both inverses and both naturalities on the assembled maps. | Preserve each supplied partial inverse, including its off-image results. Semantic equality alone leaves these choices open. |
 | Confederations and the Atlas tensor | `StableAtlasFamily` requires a tag-to-leaf equivalence and exact component equality. The indexed tree selects the components. The component Hom constructor and composition still admit unrelated owners. | Repair the representation before proving tensor coherence. The existing semantic result covers finite presentations; arbitrary countable merging is not established. |
-| Federations | [`Separation.checked_iff`](../../datra-lean/Executable/Atlas/FederationEvidence.lean) characterizes valid hints by actual page orders, cell lookups and accepted data. `Federation.certifies` proves the predicate required by `Certifies.interpret`. | Check each Haskell hint against those owners, including the page and ordinal of the corresponding cell. Federation evidence is independent of the confederation tensor. |
+| Federations | [`Separation.checked_iff`](../../datra-lean/Executable/Atlas/FederationEvidence.lean) characterizes valid hints by actual page orders, cell lookups and accepted data. `Federation.certifies` proves the predicate required by `Certifies.interpret`. | The Haskell certificate carries both owners and checks the chosen page and ordinal. Its eliminator recovers the original occurrences. Federation evidence is independent of the confederation tensor. |
 | Presheaves, navigations and expeditions | `DataTransversal` checks identity, composition and naturality for the stored actions. `StableDataTransversal` and `StableConfederalData` store unrefined law callbacks. Navigation gives a semantic mono under its observation and decoder laws. Expeditions preserve that navigation at the actual map owner. Data transformation maps require that owner for each navigation into the stored presheaf. | Attach equations to the retained actions and exact owners. The Atlas map federation must provide representative coverage for the actual forgotten presheaf. |
 | Stable Kan extension | [`universal` and `extensionIso`](#stable-lookups-and-the-kan-extension) identify the quotient and arrow action with `StaDaTrav.extendToDaTra`. The native test follows both presentations through a nonidentity lookup. | Require `withLeftKanExtensionValue` to respect stable reindexing. Check the packages and their law callbacks at the same value equality. |
 | Day convolution and its unit | [`Model.comparison`](#day-lookup-and-monadic-sequencing) carries tensor coherence to the quotient of the two reports. `Native.factors_iff` characterizes the operations that descend to this quotient. | Require both lookup laws on public consumers and verify the stored actions against `observe_map`. Check the Haskell unitors at the represented empty family. |
@@ -4797,6 +4817,11 @@ make -C datra-haskell verify-liquid-plan MODULES=Charter
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^unit ordered ' GUARD_BATCH_SIZE=25 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
+make -C datra-haskell verify-liquid-plan MODULES=AtlasFederation
+make typecheck-proof-guards GUARD_CLIENTS=AtlasFederationPublicGuard GUARD_BATCH_SIZE=32
+GHCRTS='-M64G -c -K1G -F1.5' make verify-proof-guards \
+  GUARD_CLIENTS=AtlasFederationPublicGuard GUARD_BATCH_SIZE=32 \
+  GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell verify-liquid-plan MODULES=AtlasHorizontalSum
 make typecheck-proof-guards GUARD_CLIENTS=AtlasHorizontalSumPublicGuard GUARD_BATCH_SIZE=24
 GHCRTS='-M64G -c -K1G -F1.5' make verify-proof-guards \
@@ -4967,7 +4992,6 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [AtlasFederation.Internal](../src/DatraCore/Atlases/Derived/AtlasConfederations/AtlasFederation/Internal.hs) | R | Large | Make `atlasFederation` require `Separation.Checked` on each pair of distinct tags. Preserve both actual owners, the selected hint and its order or cell evidence through the public observer. Keep equal-rank requests independent of the callback. |
 | [PageElements.Internal](../src/DatraCore/Atlases/Core/PageElements/Internal.hs) | C | Large | Complete the raw-interface review. Carry the full native cell through `atlasPageCell` and the remaining Atlas constructors and eliminators. Use a successful lookup or the actual origin as evidence. A matching trace permits a different payload. |
 | [Atlas.LiquidInternal](../src/DatraCore/Atlases/Core/Atlas/LiquidInternal.hs) | C | Large | Close its full dependent action and law boundary against the retained owner and accepted carriers; keep this separate from scalar normalization lemmas. |
 | [Atlas.Internal](../src/DatraCore/Atlases/Core/Atlas/Internal.hs) | C | Large | Finish the complete dependent-payload interpretation and propagate owning-cell premises through remaining action/coherence assembly; scalar trace validity alone is insufficient. |

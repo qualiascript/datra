@@ -8,6 +8,7 @@
 module EmptyAtlas.Internal
   ( EmptyAtlasDatum
   , emptyAtlas
+  , absurdEmptyDatum
   ) where
 
 import Atlas (Atlas, atlas, atlasDataAction)
@@ -21,6 +22,7 @@ import PageElements (PageElement, PageElementArrow)
 import qualified Pagination
 
 -- | The empty Atlas's cell-indexed carrier contains an impossible Void witness.
+{-@ data EmptyAtlasDatum object = EmptyAtlasDatum { noDatum :: {impossible:Void | False} } @-}
 data EmptyAtlasDatum (object :: Type) = EmptyAtlasDatum Void
 
 -- | Introduce the canonical Atlas whose only page has no data.
@@ -62,6 +64,8 @@ emptyAtlas useAtlas =
         (const Nothing)
         absurdEmptyDatum
 
+-- | Eliminate a purported datum without exposing the hidden constructor.
 -- ALIGN: EMPTY-ATLAS-NO-DATA.
+{-@ absurdEmptyDatum :: EmptyAtlasDatum object -> {impossible:result | False} @-}
 absurdEmptyDatum :: EmptyAtlasDatum object -> result
 absurdEmptyDatum (EmptyAtlasDatum impossible) = absurd impossible
