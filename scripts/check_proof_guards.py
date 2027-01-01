@@ -209,12 +209,17 @@ def compile_guard(check, target, command):
         print(f"Batch completed in {duration}", flush=True)
 
 
-def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
+def public_observation(source, name):
+    """Keep the client refinement, Haskell type and implementation together."""
     declaration = re.search(r"\{-@\s*" + re.escape(name) + r"(?=\s*::)", source)
     assert declaration is not None
-    block = source[declaration.end():].split("\n{-@", 1)[0]
+    return "{-@ " + name + source[declaration.end():].split("\n{-@", 1)[0]
+
+
+def public_observation_guard(source, name, old, new, *, delegate_postcondition=False):
+    block = public_observation(source, name)
     assert old in block
-    guard = "{-@ proofGuard" + re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
+    guard = re.sub(r"\b" + re.escape(name) + r"\b", "proofGuard", block).replace(old, new)
     if delegate_postcondition:
         # The independently checked baseline proves the original postcondition.
         # Use this only for result mutations: delegating a weakened precondition
@@ -22879,68 +22884,6 @@ CHARTER_ADJUNCTION_NATURALITY_RIGHT_PUBLIC_GUARDS = {
     for name, guard in CHARTER_HOM_WITNESS_NATURALITY_RIGHT_PUBLIC_GUARDS.items()
 }
 
-# Both public bundles must expose the same four refined signatures. Use
-# one baseline and keep each negative case bound to its original projection.
-def cartography_projections(source):
-    methods = source[source.index("{-@ observedPublic"):]
-    lemma = methods.replace("observedPublic", "observedLemma").replace(
-        "Law cartographyAdjunction", "Law cartographyLemma")
-    return methods + "\n" + lemma
-
-
-CHARTER_ADJUNCTION_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-{-# LANGUAGE RankNTypes #-}
-{-# LANGUAGE TypeFamilies #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--ple-local" @-}
-{-@ opaque-reflect charterFunctorHom @-}
-{-@ LIQUID "--higherorder" @-}
-{-@ LIQUID "--fast" @-}
-
--- | Checked laws of the actual public natural hom equivalence. Each method
--- states its equation about the fixed public constructions and complete input.
-module CharterAdjunctionPublicGuard where
-
-import Atlas
-  ( Atlas, AtlasObjectEquality, AtlasWitness, atlasOwner, atlasWitness, atlasWitnessOwner
-  , AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData )
-import Atlas.Materialization.Index (materializeAtlasObjectHom)
-import Atlas.Morphism.Index (atlasObjectEquality)
-import AtlasMap (AtlasMap, atlasMapAtlas)
-import AtlasTransversal (AtlasTransversal, atlasTransversalHom, composeAtlasTransversals)
-import AtlasTransversal.Index (atlasTransversalFor)
-import AtlasTransversal.Index.Target (atlasTransversalTargetFrom)
-import AtlasTransversalMap (AtlasTransversalMap, atlasTransversalMapTransversal)
-import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
-import AtlasTransversal.Image.Payload (TransversalImage, transversalImageValid)
-import Charter.Allocation (chartAtlas)
-import Charter.Data (ChartedCellData)
-import Charter.Object (ChartedAtlasObject)
-import PageElements.Structure (PageElement)
-
-import Charter (cartographyAdjunction, cartographyLemma,
-  cartographyLeftInverseLaw, cartographyRightInverseLaw,
-  cartographyNaturalityLeftLaw, cartographyNaturalityRightLaw,
-  chartHomEquivTo, chartHomEquivFrom, charterFunctorHom)
-
-""" + "\n".join(
-    cartography_projections(source)
-    for source in (
-        CHARTER_ADJUNCTION_LEFT_INVERSE_PUBLIC_SOURCE,
-        CHARTER_ADJUNCTION_RIGHT_INVERSE_PUBLIC_SOURCE,
-        CHARTER_ADJUNCTION_NATURALITY_LEFT_PUBLIC_SOURCE,
-        CHARTER_ADJUNCTION_NATURALITY_RIGHT_PUBLIC_SOURCE,
-    )
-)
-CHARTER_ADJUNCTION_PUBLIC_GUARDS = {
-    **CHARTER_ADJUNCTION_LEFT_INVERSE_PUBLIC_GUARDS,
-    **CHARTER_ADJUNCTION_RIGHT_INVERSE_PUBLIC_GUARDS,
-    **CHARTER_ADJUNCTION_NATURALITY_LEFT_PUBLIC_GUARDS,
-    **CHARTER_ADJUNCTION_NATURALITY_RIGHT_PUBLIC_GUARDS,
-}
-
 CHARTER_HOM_LEFT_INVERSE_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -23212,6 +23155,98 @@ CHARTER_LOWER_PUBLIC_GUARDS = {
     'charter hom inverse requires inverse evidence': public_observation_guard(
         CHARTER_LOWER_PUBLIC_SOURCE, "observedFrom",
         'leftInverse:CounitLeftInverse a s d owner backward', 'leftInverse:(forall object. PageElement s object -> ChartedDatum a s d object -> ())'),
+}
+
+# Both bundles expose the four laws. The same client calls the functor
+# and both directions of the equivalence through the public facade.
+def cartography_projections(source):
+    methods = source[source.index("{-@ observedPublic"):]
+    lemma = methods.replace("observedPublic", "observedLemma").replace(
+        "Law cartographyAdjunction", "Law cartographyLemma")
+    return methods + "\n" + lemma
+
+
+CHARTER_ADJUNCTION_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple-local" @-}
+{-@ opaque-reflect charterFunctorHom @-}
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--fast" @-}
+
+-- | Checked laws of the actual public natural hom equivalence. Each method
+-- states its equation about the fixed public constructions and complete input.
+module CharterAdjunctionPublicGuard where
+
+import Atlas
+  ( Atlas, AtlasObject, AtlasObjectEquality, AtlasWitness, atlasOwner, atlasWitness, atlasWitnessOwner
+  , AtlasObjectAtlasScope, AtlasObjectPaginationScope, AtlasObjectCellData )
+import Atlas.Construction (ConstructedAtlasScope)
+import Atlas.Materialization.Index (materializeAtlasObjectHom)
+import Atlas.Morphism.Index (atlasObjectEquality)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import AtlasTransposal (atlasTransposalSourceOwner, atlasTransposalTargetOwner)
+import AtlasTransversal
+  ( AtlasTransversal, atlasTransversalHom, composeAtlasTransversals, atlasTransversalTransposal
+  , atlasTransversalCoverageSourceOwner, atlasTransversalCoverageTargetOwner )
+import AtlasTransversal.Index (atlasTransversalFor)
+import AtlasTransversal.Index.Target (atlasTransversalTargetFrom)
+import AtlasTransversalMap (AtlasTransversalMap, atlasTransversalMapTransversal)
+import AtlasTransversal.Image.Materialized (mapMaterializedTransversalImage)
+import AtlasTransversal.Image.Payload (TransversalImage, transversalImageValid)
+import PageElements.Structure (PageElement)
+
+import Charter (cartographyAdjunction, cartographyLemma,
+  cartographyLeftInverseLaw, cartographyRightInverseLaw,
+  cartographyNaturalityLeftLaw, cartographyNaturalityRightLaw,
+  ChartedCellData, ChartedDatum, ChartedAtlasObject, chartAtlas, chartMap, chartLift, chartCounit,
+  chartHomEquivTo, chartHomEquivFrom, charterFunctorHom)
+
+""" + "\n".join(
+    cartography_projections(source)
+    for source in (
+        CHARTER_ADJUNCTION_LEFT_INVERSE_PUBLIC_SOURCE,
+        CHARTER_ADJUNCTION_RIGHT_INVERSE_PUBLIC_SOURCE,
+        CHARTER_ADJUNCTION_NATURALITY_LEFT_PUBLIC_SOURCE,
+        CHARTER_ADJUNCTION_NATURALITY_RIGHT_PUBLIC_SOURCE,
+    )
+) + "\n".join((
+    public_observation(CHARTER_MAP_WITNESS_PUBLIC_SOURCE, "observedFunctor"),
+    public_observation(CHARTER_LIFT_WITNESS_PUBLIC_SOURCE, "observedHomMap"),
+    public_observation(CHARTER_LOWER_PUBLIC_SOURCE, "observedFrom"),
+))
+CHARTER_ADJUNCTION_PUBLIC_GUARDS = {
+    **CHARTER_ADJUNCTION_LEFT_INVERSE_PUBLIC_GUARDS,
+    **CHARTER_ADJUNCTION_RIGHT_INVERSE_PUBLIC_GUARDS,
+    **CHARTER_ADJUNCTION_NATURALITY_LEFT_PUBLIC_GUARDS,
+    **CHARTER_ADJUNCTION_NATURALITY_RIGHT_PUBLIC_GUARDS,
+    **{
+        "charter adjunction lemma " + law: public_observation_guard(
+            CHARTER_ADJUNCTION_PUBLIC_SOURCE, "observedLemma" + method,
+            "== mapMaterializedTransversalImage", "/= mapMaterializedTransversalImage")
+        for law, method in (("left inverse", "LeftInverse"), ("right inverse", "RightInverse"),
+                            ("naturality left", "NaturalityLeft"), ("naturality right", "NaturalityRight"))
+    },
+    **{
+        "charter adjunction " + label: public_observation_guard(
+            CHARTER_ADJUNCTION_PUBLIC_SOURCE, method, old, new)
+        for label, method, old, new in (
+            ("functor keeps the supplied map", "observedFunctor", "result == chartMap", "result /= chartMap"),
+            ("functor requires both owners", "observedFunctor",
+             "CharterWitnessOwned sourceWitness targetWitness arrow", "True"),
+            ("forward retains the lift", "observedHomMap", "result == chartLift", "result /= chartLift"),
+            ("forward requires both owners", "observedHomMap",
+             "CharterWitnessOwned (atlasMapAtlas value) targetWitness arrow", "True"),
+            ("backward retains the counit composite", "observedFrom",
+             "result == composeAtlasTransversals", "result /= composeAtlasTransversals"),
+            ("backward requires inverse evidence", "observedFrom",
+             "leftInverse:CounitLeftInverse a s d owner backward",
+             "leftInverse:(forall object. PageElement s object -> ChartedDatum a s d object -> ())"),
+        )
+    },
 }
 
 CHARTER_COUNIT_NORMALIZED_PUBLIC_SOURCE = r"""

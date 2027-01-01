@@ -43,11 +43,12 @@ and `Charter.Internal` through `Charter`. Keep the supplied inverse on
 off-image successes. Verify both Hom inverses and both naturalities on
 the same record.
 
-The focused plans reuse all 21 modules for `Pagination` and all 40 for
-`Atlas`. They schedule 74 of 117 modules for `Charter.Map.Witness` and
-124 of 167 for `Charter`, including shared dependencies. Count the shared
-checks once and recheck the plan after a source edit. Use the focused
-compiler limit to bound each run.
+All 117 modules needed by `Charter.Map.Witness` also occur in the
+167-module public `Charter` build. The intervening roots
+`Charter.Adjunction` and `Charter.Internal` need 160 and 166 modules.
+Each Dominion constructor shares 84 dependencies with the witness.
+Keep a single proof cache and plan each root again before its next
+batch of at most four uncached modules.
 
 Cache timings elsewhere in this plan describe repeat runs on the same
 inputs. Use the focused planner to check which certificates still match
@@ -967,7 +968,7 @@ At input 29, `testDataTransformationMap` distinguishes increment then
 double (60) from double then increment (59). Both identities preserve the
 result. `testAtlas` exercises `yonedaMapComponent` on the actual Atlas arrow.
 
-The 64 selected core tests include ordinals, chain sums, Folios, public page
+The 65 selected core tests include ordinals, chain sums, Folios, public page
 elements, pagination, owning-folio lookup, owning transposal elements, Charter, binary merge, sequence, confederations, federations, Atlas
 maps, stable confederal restriction and the two survey lookups. The merge
 test uses the same Atlas twice. At ranks 0 through 8 it compares each
@@ -1000,7 +1001,7 @@ The strict doubling inverse then fails and the permissive one returns 42.
 The tests exercise `normalizedRawPreimage` on these records and check the
 results through the public category instance. Composing the category identity
 with the stable identity preserves the original malformed record.
-The 64 selected tests take 0.57 seconds in the built test executable.
+The 65 selected tests take 0.85 seconds in the built test executable.
 The pagination and Atlas evaluation clients reuse all 11 checks for
 57 guards in 0.5 seconds.
 Measure build and cooling time separately.
@@ -1248,7 +1249,7 @@ all four results in 0.215 seconds with zero compiler calls.
 | Owning image and coalition interfaces | The shared image interfaces have full-check evidence; use the cost table to identify required refreshes. The owning-image client passes its baseline and all 14 rejection cases. `Coalition.Element.Witness` has a 41-constraint full check and interface export, plus its refreshed public baseline and all 11 rejection cases. It exposes complete validity-predicate equality through `coalitionWitnessValidityAt`, alongside pointwise validity, origin and transported-datum observations. `witnessValidityAt` preserves the validity function. `witnessTarget_iff` and `witnessOrigin_view` tie the actual origin and transported datum to the abstract input. `witnessRange` and `componentLeftInverseAtWitness` consume this owner evidence in the public adapter. `coaToDomInc` consumes those checked contracts in its passing 156-constraint check. Refresh the coalition unit/counit and one-page coverage client against the complete-image dependencies. |
 | Stable transversals | `StableAtlasTransversal.Core` passes its 347-constraint check and interface export. The constructor retains its original raw callback; `stableCoalitionRawPreimage` observes the same stored inverse at unrestricted targets. `.Index` passes its 31-constraint check and interface export; `stableCoalitionWitnessPreimage` retains the complete raw lookup, and `restoreStableTarget` retains the entire arrow through target-index restoration. Its executable projection and restoration models build; the indexed public client passes its baseline and all 22 cases. The Lean raw interpreter, canonical-view agreement and whole-packet normalization laws build through the production Domanial target. `.Coalition` passes its 408-constraint check and interface export. `.Normalization` passes its 528-constraint check and interface export. Both public clients pass their baselines and reject all 30 invalid composition and insertion claims. The constructor client passes its baseline and 22 rejection cases, including a competing callback with its own valid left-inverse proof. The native tree supplies the original transposal owners, chosen preimage and compatible Hom. The coverage projection identifies the same target even on an identity path. |
 | Coalizing functor | [The allocation-indexed Lean model](../../datra-lean/Executable/Atlas/CoalitionFunctor.lean) transports the charted rank, optional decoder, forward action and original lookup. `hom_comp` proves equality of entire insertions, and `hom_interpretation` identifies the action with `Coa.map`. `domIncToCoa_scoped` composes that insertion with the unit. `Coalition.Internal` passes 239 constraints and interface export in 147.2 seconds. The public `Coalition` re-export passes in 121.6 seconds. The public client passes its baseline and rejects all 16 false owner, code, identity and composition claims in two compiler calls. |
-| Stored convention and production behavior | All 64 selected core tests pass against the current indexed constructor, public hom exports and normalization. The direct and staged inverses recover the same complete source from the malformed rank fixture and both propagate an inner miss. The tests cover stored folio occurrences and cardinality, chain sums under fair traversal, sparse confederation tags, singleton restriction of a represented Atlas map, Domanial/ranked/chained producers, transposal action composition, Atlas transversals and stable Atlas transversals. They exercise off-image decoding, both rejecting and successful supplied component lookups on uncovered data, and failed and successful lookup through the actual Domanial hom maps at a raw coalition with mismatched cached rank. The approved stored-occurrence/page-count convention is retained. Parsing and interpreting tests remain excluded. |
+| Stored convention and production behavior | All 65 selected core tests pass against the current indexed constructor, public hom exports and normalization. The direct and staged inverses recover the same complete source from the malformed rank fixture and both propagate an inner miss. The tests cover stored folio occurrences and cardinality, chain sums under fair traversal, sparse confederation tags, singleton restriction of a represented Atlas map, Domanial/ranked/chained producers, transposal action composition, Atlas transversals and stable Atlas transversals. They exercise off-image decoding, both rejecting and successful supplied component lookups on uncovered data, and failed and successful lookup through the actual Domanial hom maps at a raw coalition with mismatched cached rank. The approved stored-occurrence/page-count convention is retained. Parsing and interpreting tests remain excluded. |
 | Adjunctions | `Charter.Map.Witness` and its client pass. `Charter.Adjunction` and `Charter.Internal` need current-source checks and the combined public client. Both Domanial clients pass, including all four tuple projections, the stronger canonical inverse and both functor laws. |
 
 At a fixed Atlas, `OwnedTransposalElement.elementEquiv` identifies genuine native
@@ -3850,11 +3851,20 @@ counit, map, functor, lift, lower, hom maps, laws and bundle projections.
 It defines no additional operations. The public
 [`Charter`](../src/DatraCore/Atlases/Derived/Cartography/Charter/Charter.hs)
 also exposes allocation and coverage operations and keeps `chartedDatumValid`
-internal. Verify this public root before the combined client. The client
-imports both hom maps and `charterFunctorHom` through the facade and
-projects all four laws from both exports in one baseline. GHC accepts this
-fixture with its 30 negative cases. LiquidHaskell still needs to accept
-the combined baseline and reject all 30 adjunction cases.
+internal. Verify this public root before the combined client. Through
+`Charter` alone, the client applies `charterFunctorHom`, `chartHomEquivTo`
+and `chartHomEquivFrom`. It compares their results with `chartMap`,
+`chartLift` and composition with the counit. Each operation also has a
+case that drops the required owner or inverse evidence. The same client
+projects all four laws from both `cartographyAdjunction` and
+`cartographyLemma`. GHC accepts the baseline and all 40 negative cases.
+LiquidHaskell still needs to accept the baseline and reject each case.
+
+`checkCartographyLaws` applies both inverse laws and both naturality laws
+from each export. It checks the actual images independently, including
+validity, page occurrence, datum and rank. Incrementing zero then doubling
+gives two. Reversing the arrows gives one. The Charter and coalition
+tests share the `onePageTransversal` fixture.
 
 ### Indexed-constructor declaration review
 
@@ -3896,8 +3906,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 800
-  compiler calls across 3,589 guards. A batch size of eight schedules 988 calls.
+  clients. The default batch of 16 independent public cases schedules 801
+  compiler calls across 3,599 guards. A batch size of eight schedules 989 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3910,7 +3920,7 @@ alone cannot establish ownership of an arbitrary payload.
   share cached results when they produce the same ordered checks.
   A filtered plan prints the local `verify-liquid-plan` command. It takes the
   union of the clients' imports and any mutated production modules, then drops
-  modules reached through another selected root. The 78 Domanial and Charter
+  modules reached through another selected root. The 88 Domanial and Charter
   cases need just `DomanialInclusion` and `Charter`. Check their dependency
   plan before running the clients. The [guard driver](../../scripts/check_proof_guards.py) reuses a valid fixture
   separately from each exact ordered batch. It checks the source, diagnostic
@@ -4179,7 +4189,9 @@ make -C datra-haskell verify-liquid-plan MODULES='AtlasTransposal AtlasTransposa
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^(relabel |owning transposal relabel )' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-# The adjunction client imports the public Charter facade.
+# Check the shared witness dependencies before the public adjunction.
+make -C datra-haskell verify-liquid-plan MODULES=Charter.Map.Witness
+make -C datra-haskell verify-liquid-focused MODULES=Charter.Map.Witness MAX_CHECKS=4
 make -C datra-haskell verify-liquid-plan MODULES=Charter
 make -C datra-haskell verify-liquid-focused MODULES=Charter MAX_CHECKS=4
 # Six baselines and 48 rejection cases for the chart and indexed constructors.
@@ -4188,9 +4200,9 @@ make -C datra-haskell verify-liquid-plan \
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
   GUARD_FILTER='^(indexed (native|ordered) construction |charted (ordered|image) coverage |[Cc]harter (coverage |lift inverse ))' \
   GUARD_BATCH_SIZE=20 GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
-# Run after the facade is current. Two baselines and 41 rejection cases.
+# Run once the public facade is current. Two baselines and 51 rejections take five calls.
 GHCRTS='-M48G -c -K1G -F1.5' make verify-proof-guards \
-  GUARD_FILTER='^(charter adjunction |charted map witness )' GUARD_BATCH_SIZE=30 \
+  GUARD_CLIENTS='CharterAdjunctionPublicGuard CharterMapWitnessPublicGuard' GUARD_BATCH_SIZE=20 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 # Exact primitive image and retained owning component (two compiler calls)
 GHCRTS='-M32G -c -K1G -F1.2' make verify-proof-guards \
@@ -4356,7 +4368,7 @@ make verify-proof-guards GUARD_FILTER='^(page structure |arrow position requires
 make verify-proof-guards GUARD_FILTER='(^(folio (presentation |public |steps |origins |append )|opaque folio accessors )|^(trace public |padded trace lookup |trace consolidations |trace monotonicity |trace preimages |trace predecessors |native trace chains ))' GUARD_BATCH_SIZE=16 \
   GUARD_INTERFACES="$PWD/.tools/liquid-toolchain/dist-newstyle/alignment-liquid"
 make -C datra-haskell check-alignment \
-  CORE_TEST_PATTERN='$$NF == "atlas" || $$NF == "folio" || $$NF == "pagination" || /consolidation/ || /atlas cell membership/ || /atlas merge/ || /atlas sequence/ || /domanial inclusion/ || /ranked dominion/ || /chained dominion/ || /transposal action composition/ || /transposal target witness/ || /charter/ || /horizontal sum survey/ || /atlas federation/ || /data transformation map/ || /restricted data transformations/ || /coalition canonicalizes duplicate decoder codes/ || /atlas owned elements/ || /ordered atlas transposal/ || /atlas transversal/ || /stored folio occurrences and cardinality/ || /page elements/ || /page lookup owning folio/ || /owning transposal elements/ || /ordinal/ || /chain sum/ || /atlas confederation/ || /atlas map/ || /forget stable confederal data/'
+  CORE_TEST_PATTERN='$$NF == "atlas" || $$NF == "folio" || $$NF == "pagination" || $$NF == "coalition" || /consolidation/ || /atlas cell membership/ || /atlas merge/ || /atlas sequence/ || /domanial inclusion/ || /ranked dominion/ || /chained dominion/ || /transposal action composition/ || /transposal target witness/ || /charter/ || /horizontal sum survey/ || /atlas federation/ || /data transformation map/ || /restricted data transformations/ || /coalition canonicalizes duplicate decoder codes/ || /atlas owned elements/ || /ordered atlas transposal/ || /atlas transversal/ || /stored folio occurrences and cardinality/ || /page elements/ || /page lookup owning folio/ || /owning transposal elements/ || /ordinal/ || /chain sum/ || /atlas confederation/ || /atlas map/ || /forget stable confederal data/'
 ```
 
 Use `DomanialInclusion.Internal` for work confined to the indexed constructor.

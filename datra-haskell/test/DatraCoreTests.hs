@@ -60,6 +60,7 @@ import qualified Consolidation.Ordered as Ordered
 import Consolidation
 import qualified Control.Category as Category
 import qualified Control.Exception as Exception
+import Data.Kind (Type)
 import DataTransformation
 import DataTransformationMap
 import DataTransversal
@@ -4131,6 +4132,82 @@ testCharterCanonicalCodes =
                 && rank chartedDom recovered == firstCode)
         _ -> fail "test setup failed: expected two decoder codes for one datum"
 
+-- On a singleton folio the object action is identity. The insertion can
+-- still distinguish the two orders of transversal composition on data.
+onePageTransversal
+  :: Atlas a s TestCellData () ()
+  -> (forall (cell :: Type). DomanialInsertion (TestCellData cell) (TestCellData cell))
+  -> AtlasTransversal (AtlasObject a s TestCellData) (AtlasObject a s TestCellData)
+onePageTransversal owner component =
+  let action = atlasMorphismAction identityAtlasObjectMap owner owner id
+        (const component) (\_ _ -> ()) (\_ _ -> ())
+      hom = atlasHomFor AtlasObjectEquality AtlasObjectEquality (atlasMorphism action)
+      native = atlasTransposal (atlasWitness owner) hom Just id Just (const ())
+      ordered = orderedAtlasTransposal native (\_ _ -> ())
+  in atlasTransversal owner owner ordered $ \covered ->
+       withTransversalImage owner ordered covered $ \cell datum ->
+         atlasCoverageWitness owner cell datum cell datum ()
+
+checkCartographyLaws
+  :: Atlas a s TestCellData () () -> AtlasMap (AtlasObject a s TestCellData)
+  -> PageElement s cell -> IO ()
+checkCartographyLaws owner valueMap source = do
+  let witness = atlasWitness owner
+      input = TransversalPayload.TransversalImage source (TestCellData 0)
+      first = onePageTransversal owner (domanialInsertion
+        (\(TestCellData n) -> TestCellData (n + 1))
+        (\(TestCellData n) -> if n == 0 then Nothing else Just (TestCellData (n - 1)))
+        (const ()))
+      second = onePageTransversal owner doubleTestCellData
+      composed = composeAtlasTransversals second first
+      liftArrow = chartHomEquivTo valueMap witness
+      lifted = liftArrow composed
+      lowered = chartHomEquivFrom owner (onePageChartInverse owner) (\_ _ -> ()) lifted
+      mapped = charterFunctorHom witness witness second (onePageChartInverse owner) (\_ _ -> ())
+      chartedOwner = chartAtlas owner
+      image arrow = MaterializedImage.mapMaterializedTransversalImage owner chartedOwner
+        (materializeAtlasHom witness (atlasTransversalHom arrow)) input
+      observe arrow = case image arrow of
+        result@(TransversalPayload.TransversalImage occurrence datum) ->
+          ( TransversalPayload.transversalImageValid chartedOwner result
+          , sameOccurrenceObservations occurrence source
+          , let TestCellData n = chartedCellDataValue datum in n
+          , rank (atlasDataAt chartedOwner occurrence) datum
+          )
+      expected = observe (atlasTransversalMapTransversal lifted)
+      left = composeAtlasTransversals (atlasTransversalMapTransversal (liftArrow second)) first
+      right = composeAtlasTransversals (atlasTransversalMapTransversal mapped)
+        (atlasTransversalMapTransversal (liftArrow first))
+      exercise laws = do
+        cartographyLeftInverseLaw laws valueMap witness composed
+          AtlasObjectEquality owner AtlasObjectEquality owner
+          (onePageChartInverse owner) (\_ _ -> ()) input `seq` pure ()
+        cartographyRightInverseLaw laws valueMap witness
+          AtlasObjectEquality owner AtlasObjectEquality owner lifted
+          (onePageChartInverse owner) (\_ _ -> ()) input `seq` pure ()
+        cartographyNaturalityLeftLaw laws valueMap valueMap witness
+          AtlasObjectEquality owner AtlasObjectEquality owner AtlasObjectEquality owner
+          (atlasTransversalMap first) second input `seq` pure ()
+        cartographyNaturalityRightLaw laws valueMap witness witness
+          AtlasObjectEquality owner AtlasObjectEquality owner AtlasObjectEquality owner
+          first second (onePageChartInverse owner) (\_ _ -> ()) input `seq` pure ()
+  mapM_ exercise [cartographyAdjunction, cartographyLemma]
+  case MaterializedImage.mapMaterializedTransversalImage owner owner
+         (materializeAtlasHom witness (atlasTransversalHom lowered)) input of
+    result@(TransversalPayload.TransversalImage occurrence (TestCellData n)) ->
+      assert "lowering the lifted composite returns the original action"
+        (n == 2 && sameOccurrenceObservations occurrence source
+          && TransversalPayload.transversalImageValid owner result)
+  let (valid, same, value, _) = expected
+      (_, _, reversed, _) = observe (atlasTransversalMapTransversal
+        (liftArrow (composeAtlasTransversals first second)))
+  assert "the lifted composite adds one before doubling"
+    (valid && same && value == 2 && reversed == 1)
+  assert "lifting after lowering recovers the charted datum and its rank"
+    (observe (atlasTransversalMapTransversal (liftArrow lowered)) == expected)
+  assert "Charter is natural on the source and target actions"
+    (observe left == expected && observe right == expected)
+
 testCharter :: IO ()
 testCharter =
   pagination (singletonFolio unitChain) $ \valuePagination ->
@@ -4169,6 +4246,7 @@ testCharter =
             charted : _ -> do
               let TestCellData value = chartedCellDataValue charted
               assert "Charter retains covered cell data" (value == 7)
+              checkCartographyLaws valueAtlas valueMap extent
               assert "charted map owner inspection leaves the arrow and inverse callbacks unevaluated"
                 (isJust (atlasTransversalCoverageSourceOwner (atlasTransversalMapTransversal deferredMap))
                   && isJust (atlasTransversalCoverageTargetOwner (atlasTransversalMapTransversal deferredMap)))
@@ -5263,29 +5341,7 @@ testCoalition =
             stable =
               stableAtlasTransversal
                 valueAtlas valueAtlas transversal () Just (const ())
-            doublingAction =
-              atlasMorphismAction
-                identityAtlasObjectMap
-                valueAtlas
-                valueAtlas
-                id
-                (const doubleTestCellData)
-                (\_ _ -> ())
-                (\_ _ -> ())
-            doublingTransposal =
-              atlasTransposal
-                witness
-                (atlasHomFor AtlasObjectEquality AtlasObjectEquality (atlasMorphism doublingAction))
-                Just id Just
-                (const ())
-            doublingOrdered = orderedAtlasTransposal doublingTransposal (\_ _ -> ())
-            doublingTransversal =
-              atlasTransversal
-                valueAtlas
-                valueAtlas
-                doublingOrdered
-                (\covered -> withTransversalImage valueAtlas doublingOrdered covered $
-                  \occurrence datum -> atlasCoverageWitness valueAtlas occurrence datum occurrence datum ())
+            doublingTransversal = onePageTransversal valueAtlas doubleTestCellData
             doublingStable =
               stableAtlasTransversal
                 valueAtlas valueAtlas doublingTransversal ()
