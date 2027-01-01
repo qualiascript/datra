@@ -18,6 +18,7 @@ module Evaluation.Expression
   , evaluateDeclarationScope
   , executeExpressionBlock
   , executeExpressionBlockAt
+  , evaluateFixedPointCall
   , unseededDeclarationEvidencePolicy
   ) where
 
@@ -237,6 +238,32 @@ evaluateWithExpression
 evaluateWithExpression scope withExpr =
   runEval rootEvaluationIdentity scope (With.evaluateWithExpressionM withExpr)
 
+-- | Shared fixed-point evaluator backing both core 'Fun' and @Datra.fun_body@:
+-- recognizes recursive list/stream functors without forcing their tails and
+-- ties all other fixed points lazily over local 'ContextualThis'.
+evaluateFixedPointM :: Expression -> EvalM InterpretedValue
+evaluateFixedPointM operand =
+  case recursiveCollection operand of
+    Just collection -> do
+      scope <- askScope
+      elementType <- evalExpression (recursiveCollectionElement collection)
+      liftEitherEval $ withProtected1 (scopeActivation scope) elementType $ \actualElement ->
+        pure $ case collection of
+          RecursiveList _ -> listTypeValue actualElement
+          RecursiveStream _ -> streamTypeValue actualElement
+    Nothing ->
+      tieEvalKnot $ \recursive ->
+        evalInContextualContinuationScopeM ContextualThis recursive operand
+
+-- | Entry point for @Datra.fun_body@, unpacking a captured @Datra.Expr@ and
+-- evaluating its fixed point in its captured lexical origin scope.
+evaluateFixedPointCall :: InterpretedValue -> EvalM InterpretedValue
+evaluateFixedPointCall arg = case interpretedSyntaxExpression arg of
+  Just captured ->
+    withEvalScope (capturedSyntaxOrigin captured)
+      (evaluateFixedPointM (capturedSyntaxExpression captured))
+  Nothing -> throwEval (FunctionEvaluationFailed NoApplicableFunctionAlternative)
+
 evalExpressionM :: Expression -> EvalM InterpretedValue
 evalExpressionM expressionValue = do
   owner <- askOwner
@@ -340,18 +367,7 @@ evalExpressionM expressionValue = do
       checkedBinary (\l r -> greaterThanValues l r >>= refineValueInScope scope) left right
     GreaterThanOrEqual left right ->
       checkedBinary (\l r -> greaterOrEqualValues l r >>= refineValueInScope scope) left right
-    Fun operand ->
-      case recursiveCollection operand of
-        Just collection -> do
-          let element = recursiveCollectionElement collection
-          elementType <- evalExpression element
-          liftEitherEval $ withProtected1 protection elementType $ \actualElement ->
-            pure $ case collection of
-              RecursiveList _ -> listTypeValue actualElement
-              RecursiveStream _ -> streamTypeValue actualElement
-        Nothing ->
-          tieEvalKnot $ \recursive ->
-            evalInContextualContinuationScopeM ContextualThis recursive operand
+    Fun operand -> evaluateFixedPointM operand
     GenericIntroductionExpression introduction -> do
       mWitness <- lookupActiveGenericM introduction
       case mWitness of

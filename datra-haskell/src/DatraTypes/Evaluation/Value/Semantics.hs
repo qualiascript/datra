@@ -32,6 +32,7 @@ module Evaluation.Value.Semantics
   , makePrimitiveFunctionBodyIdentity
   , opaqueFunctionBodyIdentity
   , functionBodyClosedBlock
+  , functionBodyPrimitiveKind
   , functionBodyHasEqualityEvidence
   , DynamicScopeLabel (..)
   , DeclarationOccurrenceTag
@@ -158,6 +159,7 @@ data PrimitiveFunctionBodyKind
   | ParseNaturalBody
   | IntegerRangeBody IntegerRangeKind
   | ConditionalBody
+  | FixedPointBody
   deriving (Eq, Ord, Show)
 
 -- | Opaque structural equality identity for concrete function values.
@@ -181,6 +183,10 @@ functionBodyClosedBlock :: FunctionBodyIdentity -> Maybe (Expression, Expression
 functionBodyClosedBlock body = case body of
   ClosedBlockBody signature block -> Just (signature, block)
   _ -> Nothing
+
+functionBodyPrimitiveKind :: FunctionBodyIdentity -> Maybe PrimitiveFunctionBodyKind
+functionBodyPrimitiveKind (PrimitiveBody kind) = Just kind
+functionBodyPrimitiveKind _ = Nothing
 
 functionBodyHasEqualityEvidence :: FunctionBodyIdentity -> Bool
 functionBodyHasEqualityEvidence = (/= OpaqueBody)

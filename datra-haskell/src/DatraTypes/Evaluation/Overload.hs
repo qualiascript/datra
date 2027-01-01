@@ -708,8 +708,8 @@ argumentSchemaFromValueWithExpression topExpr value =
       pure (ArgumentSlotSchema index (OrdinarySlot UnnamedSlot expr Nothing) current)
     fromProjected current
       | isEmptyMap current = pure EmptyArgumentSchema
-      | Just (CoalizationForm operand) <- exactValueForm current = fromValue Nothing operand
       | hasDependentArgumentFamily current = pure (ProjectedArgumentSchema current)
+      | Just (CoalizationForm operand) <- exactValueForm current = fromValue Nothing operand
       | otherwise = fromValue Nothing current
     directSlot current = maybe (positionalSlot Nothing current) id (namedSlotFromValue current)
 

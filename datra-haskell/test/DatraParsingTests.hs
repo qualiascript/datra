@@ -1219,9 +1219,17 @@ regressionTests = do
   assertAstOutput "reverse safe overload reverses operands"
     "a >>> b"
     (SafeOverload (ref "b") (ref "a"))
-  assertAstOutput "fun expands to an inline fixed point"
+  assertAstOutput "fun expands to the declared fixed-point rule application"
     "fun 5"
-    (Fun (natural 5))
+    (DeclarationBranchApplication
+      (DeclarationBranchReference
+        (IdentifierExpression
+          (LiteralTemplate
+            (LiteralTemplateSequence
+              (LiteralTemplateLiteral "fun" :| [LiteralTemplateCapture (datraRef ["Expr"])]))))
+        zeroSlot
+        Nothing)
+      [ExpressionBranchCapture (natural 5)])
   assertParsed "removed with keyword is an ordinary identifier"
     "with T" (FunctionApplication (ref "with") (ref "T"))
   assertParsed "removed for keyword is an ordinary identifier"

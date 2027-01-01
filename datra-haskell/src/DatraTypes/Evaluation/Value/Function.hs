@@ -7,6 +7,7 @@ module Evaluation.Value.Function
   , functionInvoker
   , functionValidatesResult
   , functionBodyIdentity
+  , functionPrimitiveBodyKind
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureAttach
@@ -57,6 +58,7 @@ import Evaluation.Value.Semantics
   , ValueSemantics (..)
   , functionBodyClosedBlock
   , functionBodyHasEqualityEvidence
+  , functionBodyPrimitiveKind
   , makePrimitiveFunctionBodyIdentity
   , opaqueFunctionBodyIdentity
   )
@@ -101,6 +103,10 @@ functionBodyIdentity fn = case functionKind fn of
   CallableFunction _ _ bodyId _ _ _ _ _ -> Just bodyId
   PrimitiveFunctionBody bodyId _ _ -> Just bodyId
   _ -> Nothing
+
+functionPrimitiveBodyKind :: InterpretedValue -> Maybe PrimitiveFunctionBodyKind
+functionPrimitiveBodyKind value =
+  interpretedFunction value >>= functionBodyIdentity >>= functionBodyPrimitiveKind
 
 functionClosedBlock :: EvaluatedFunction -> Maybe (Expression, ExpressionBlock)
 functionClosedBlock fn = functionBodyIdentity fn >>= functionBodyClosedBlock
@@ -456,14 +462,16 @@ collectionDependentSumView :: InterpretedValue -> Maybe CollectionDependentSum
 collectionDependentSumView value =
   case exactValueForm value of
     Just (DependentSumForm dependent) -> Just dependent
+    Just (CoalizationForm inner) -> collectionDependentSumView inner
     _ -> Nothing
 
 dependentSumView :: InterpretedValue -> Maybe DependentSumView
 dependentSumView value =
-  case exactValueForm value of
-    Just (DependentSumForm dependent) -> Just (CollectionSumView dependent)
-    Just (FunctionForm function) -> ExistentialSumView <$> functionExistentialView function
-    _ -> Nothing
+  case collectionDependentSumView value of
+    Just dependent -> Just (CollectionSumView dependent)
+    Nothing -> case exactValueForm value of
+      Just (FunctionForm function) -> ExistentialSumView <$> functionExistentialView function
+      _ -> Nothing
 
 dependentSumElementType :: InterpretedValue -> Maybe InterpretedValue
 dependentSumElementType value =
@@ -512,4 +520,6 @@ mapCollectionDependentSumAccess access value =
   case exactValueForm value of
     Just (DependentSumForm dependent) ->
       updateValueForm (DependentSumForm (dependent { collectionAccess = access })) value
+    Just (CoalizationForm inner) ->
+      updateValueForm (CoalizationForm (mapCollectionDependentSumAccess access inner)) value
     _ -> value

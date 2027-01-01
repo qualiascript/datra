@@ -440,6 +440,7 @@ testTree =
         , testCase "PR 3D coalized capture groups [...] in backtick heads"
             testPr3dCoalizedCaptureGroups
         , pr3eConditionalAndRefinementTests
+        , pr3fFunAndCoalizedCollectionTests
         ]
     ]
 
@@ -5097,3 +5098,154 @@ pr3eConditionalAndRefinementTests =
       (sc, rwRes) <- rewriteHostFixture (ifPreamble <> extraDecls) exprSrc
       rw <- req ("rewrite " <> exprSrc) rwRes
       req ("eval " <> exprSrc) (executeExpressionInScope sc rw >>= canonicalValueText)
+
+pr3fFunAndCoalizedCollectionTests :: TestTree
+pr3fFunAndCoalizedCollectionTests =
+  testGroup "PR 3F fun_body and coalized stdlib collections"
+    [ testCase "fun_body scalar, inline factorial, renamed rule, and productive prefix access" $ do
+        assertEqual "fun 5 evaluates to 5" "5"
+          =<< evalFunText [] "fun 5"
+        assertEqual "fun 5 specifies into Nat" "5 ~> Nat"
+          =<< evalFunText [] "(fun 5) ~> Nat"
+        assertEqual "fun 5 reverse specifies from Nat" "5 ~> Nat"
+          =<< evalFunText [] "Nat <~ (fun 5)"
+        assertEqual "fun 5 works as an optional named argument" "6"
+          =<< evalFunText
+            [ "apply := ({value? : Nat} -> Nat) (do yield value + 1)" ]
+            "apply (fun 5)"
+        assertEqual "inline fun factorial evaluates to 720" "720"
+          =<< evalFunText
+            [ "inlineFact := fun ({n? : Int} -> Int) (do yield if n = 0 then 1 else n * this (n - 1))" ]
+            "inlineFact 6"
+        assertEqual "productive recursive string concatenation unfolds finitely" "\"hi:hi:\""
+          =<< evalFunText
+            [ "name := fun (\"hi:\", this)" ]
+            "name@(range 0 to 5)"
+        assertEqual "productive recursive numeric concatenation unfolds finitely" "(1; 1; 1; 1)"
+          =<< evalFunText
+            [ "vals := fun (1, this)" ]
+            "vals@(range 0 to 3)"
+        assertEqual "productive recursive semicolon sequence unfolds finitely" "(1; 2; 1; 2; 1; 2)"
+          =<< evalFunText
+            [ "vals := fun (1; 2; this)" ]
+            "vals@(range 0 to 5)"
+        assertEqual "renamed fun_body rule preserves productive prefix access" "(1; 1; 1; 1)"
+          =<< evalFunText
+            [ "rule `fix %(Expr)` := (Expr -> Any) fun_body"
+            , "vals := fix (1, this)"
+            ]
+            "vals@(range 0 to 3)"
+        fnA <- evalFunVal [] "(&T? -> Any) (do yield [fun (() | (T; this))])"
+        fnB <- evalFunVal [] "(&T? -> Any) (do yield [fun (() | (T; this))])"
+        assertBool "closure over fun_body treats fun's this as local and proves structural equality"
+          (valuesProveEqual fnA fnB)
+    , testCase "coalized List, InhabitedList, Stream, and Collection access, membership, and subfederation" $ do
+        intVal <- evalFunVal [] "Int"
+        listIntVal <- evalFunVal [] "List Int"
+        streamIntVal <- evalFunVal [] "Stream Int"
+        listNatVal <- evalFunVal [] "List Nat"
+        streamNatVal <- evalFunVal [] "Stream Nat"
+        inhabitedListIntVal <- evalFunVal [] "InhabitedList Int"
+        collectionIntVal <- evalFunVal [] "Collection Int"
+        assertBool "(List Int)@0 reaches element type Int through CoalizationForm"
+          . valuesProveEqual intVal =<< evalFunVal [] "(List Int)@0"
+        assertBool "(Stream Int)@0 reaches element type Int through CoalizationForm"
+          . valuesProveEqual intVal =<< evalFunVal [] "(Stream Int)@0"
+        assertBool "(List Int)@(range 0 up) preserves outer coalized List Int"
+          . valuesProveEqual listIntVal =<< evalFunVal [] "(List Int)@(range 0 up)"
+        assertBool "(Stream Int)@(range 0 up) preserves outer coalized Stream Int"
+          . valuesProveEqual streamIntVal =<< evalFunVal [] "(Stream Int)@(range 0 up)"
+        assertEqual "List Nat of List Int" (DecisionProved ())
+          (decideValueSubfederation listNatVal listIntVal)
+        assertEqual "Stream Nat of Stream Int" (DecisionProved ())
+          (decideValueSubfederation streamNatVal streamIntVal)
+        assertEqual "List Int of Collection Int" (DecisionProved ())
+          (decideValueSubfederation listIntVal collectionIntVal)
+        assertEqual "Stream Int of Collection Int" (DecisionProved ())
+          (decideValueSubfederation streamIntVal collectionIntVal)
+        assertEqual "() of List Int" (DecisionProved ())
+          . (`decideValueSubfederation` listIntVal) =<< evalFunVal [] "()"
+        assertEqual "(1; 2) of List Int" (DecisionProved ())
+          . (`decideValueSubfederation` listIntVal) =<< evalFunVal [] "(1; 2)"
+        assertEqual "[1; 2] of List Int" (DecisionProved ())
+          . (`decideValueSubfederation` listIntVal) =<< evalFunVal [] "[1; 2]"
+        assertEqual "(\"bad\") of List Int is refuted" DecisionRefuted
+          . (`decideValueSubfederation` listIntVal) =<< evalFunVal [] "\"bad\""
+        assertEqual "(1; (2; 3)) of InhabitedList Int" (DecisionProved ())
+          . (`decideValueSubfederation` inhabitedListIntVal) =<< evalFunVal [] "(1; (2; 3))"
+        assertEqual "() of InhabitedList Int is refuted" DecisionRefuted
+          . (`decideValueSubfederation` inhabitedListIntVal) =<< evalFunVal [] "()"
+        assertEqual "fun (1; this) of Stream Int" (DecisionProved ())
+          . (`decideValueSubfederation` streamIntVal) =<< evalFunVal [] "fun (1; this)"
+        assertEqual "(1; 2) of Stream Int is refuted" DecisionRefuted
+          . (`decideValueSubfederation` streamIntVal) =<< evalFunVal [] "(1; 2)"
+        assertEqual "finite prefix access on specified Stream terminates lazily" "1"
+          =<< evalFunText
+            [ "s := (fun (1; this)) ~> Stream Int" ]
+            "s@0"
+        (scBadStream, rwBadStreamRes) <- rewriteHostFixture funCollectionPreamble
+          "((fun (\"bad\"; this)) ~> Stream Int)@0"
+        rwBadStream <- req "rewrite bad stream" rwBadStreamRes
+        case executeExpressionInScope scBadStream rwBadStream of
+          Left _ -> pure ()
+          Right val -> assertFailure ("expected invalid stream element to fail on demand, got: " <> show (canonicalValueText val))
+    , testCase "Str = List Char, InhabitedStr = InhabitedList Char, and List Str" $ do
+        strVal <- evalFunVal [] "Str"
+        listCharVal <- evalFunVal [] "List Char"
+        inhabitedStrVal <- evalFunVal [] "InhabitedStr"
+        inhabitedListCharVal <- evalFunVal [] "InhabitedList Char"
+        listStrVal <- evalFunVal [] "List Str"
+        assertBool "Str equals List Char" (valuesProveEqual strVal listCharVal)
+        assertBool "InhabitedStr equals InhabitedList Char"
+          (valuesProveEqual inhabitedStrVal inhabitedListCharVal)
+        assertEqual "\"hello\" of Str" (DecisionProved ())
+          . (`decideValueSubfederation` strVal) =<< evalFunVal [] "\"hello\""
+        assertEqual "\"\" of Str" (DecisionProved ())
+          . (`decideValueSubfederation` strVal) =<< evalFunVal [] "\"\""
+        assertEqual "\"a\" of InhabitedStr" (DecisionProved ())
+          . (`decideValueSubfederation` inhabitedStrVal) =<< evalFunVal [] "\"a\""
+        assertEqual "\"abc\" of InhabitedStr" (DecisionProved ())
+          . (`decideValueSubfederation` inhabitedStrVal) =<< evalFunVal [] "\"abc\""
+        assertEqual "\"\" of InhabitedStr is refuted" DecisionRefuted
+          . (`decideValueSubfederation` inhabitedStrVal) =<< evalFunVal [] "\"\""
+        assertEqual "(\"ab\"; \"cd\") of List Str" (DecisionProved ())
+          . (`decideValueSubfederation` listStrVal) =<< evalFunVal [] "(\"ab\"; \"cd\")"
+        assertEqual "(\"ab\"; 1) of List Str is refuted" DecisionRefuted
+          . (`decideValueSubfederation` listStrVal) =<< evalFunVal [] "(\"ab\"; 1)"
+        assertEqual "List Str preserves first string element" "\"ab\""
+          =<< evalFunText ["xs := (\"ab\"; \"cd\") ~> List Str"] "xs@0"
+        assertEqual "List Str preserves second string element" "\"cd\""
+          =<< evalFunText ["xs := (\"ab\"; \"cd\") ~> List Str"] "xs@1"
+        assertEqual "coalized [\"ab\"; \"cd\"] ~> List Str preserves both strings" "\"cd\""
+          =<< evalFunText ["xs := [\"ab\"; \"cd\"] ~> List Str"] "xs@1"
+    ]
+  where
+    req label = either (\err -> assertFailure (label <> ": " <> show err) >> fail "unreachable") pure
+    funCollectionPreamble =
+      [ "def $\"%(NaturalLiteral)\" := (NaturalLiteral -> Nat) parse_natural_body"
+      , "false := (0 = 1)"
+      , "true := (0 = 0)"
+      , "Bool := false | true"
+      , "_Direction := $up | $down"
+      , "let `from %Int (to %IntLimit | %_Direction)` := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> ValuedRange) from_body"
+      , "let `range %Int (to %IntLimit | %_Direction)` := ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> Range) range_body"
+      , "let Nat := from 0 up"
+      , "let NatLimit := from 0 to Infinity"
+      , "let Int := [Nat; $Complement?]"
+      , "let IntLimit := [NatLimit; $Complement?]"
+      , "rule `fun %(Expr)` := (Expr -> Any) fun_body"
+      , "rule `if %Bool [(then %(Expr)); (else %(Expr))?]` := (((Bool; [Expr; Expr]) | (Bool; [Expr])) -> Any) if_body"
+      , "let List := (&T? -> Any) (do yield [fun (() | (T; this))])"
+      , "InhabitedList := (&T? -> Any) (do yield [T; List T])"
+      , "let Str := List Char"
+      , "let InhabitedStr := InhabitedList Char"
+      , "Stream := (&T? -> Any) (do yield [fun (T; this)])"
+      , "Collection := (&T? -> Any) (do yield ((List T) | (Stream T)))"
+      ]
+    evalFunVal extraDecls exprSrc = do
+      (sc, rwRes) <- rewriteHostFixture (funCollectionPreamble <> extraDecls) exprSrc
+      rw <- req ("rewrite " <> exprSrc) rwRes
+      req ("eval " <> exprSrc) (executeExpressionInScope sc rw)
+    evalFunText extraDecls exprSrc = do
+      val <- evalFunVal extraDecls exprSrc
+      req ("render " <> exprSrc) (canonicalValueText val)

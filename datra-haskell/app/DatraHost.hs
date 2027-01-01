@@ -21,6 +21,7 @@ import DatraTypes.Scope (DependentDeclarationBinding, Scope)
 import DatraTypes.Strings qualified as Strings
 import Evaluation.Expression
   ( dependentDeclarationFamilyValueForBindings
+  , evaluateFixedPointCall
   , runEval
   , unseededDeclarationEvidencePolicy
   )
@@ -82,6 +83,9 @@ hostDeclarations = do
     , canonicalMember "if_body"
         (makePrimitiveFunctionBodyWithIdentity ConditionalBody Nothing
           (\callId _ arg -> runEval callId (isolatedScopeAt callId) (evaluateConditionalCall arg)))
+    , canonicalMember "fun_body"
+        (makePrimitiveFunctionBodyWithIdentity FixedPointBody Nothing
+          (\callId _ arg -> runEval callId (isolatedScopeAt callId) (evaluateFixedPointCall arg)))
     ]
   pure
     ( members

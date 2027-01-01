@@ -65,6 +65,7 @@ module DatraTypes
   , functionInvoker
   , functionValidatesResult
   , functionBodyIdentity
+  , functionPrimitiveBodyKind
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureAttach
@@ -1009,6 +1010,7 @@ import Evaluation.Value
   , functionInvoker
   , functionValidatesResult
   , functionBodyIdentity
+  , functionPrimitiveBodyKind
   , functionClosedBlock
   , functionHasEqualityEvidence
   , functionSignatureAttach

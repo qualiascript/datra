@@ -33,7 +33,7 @@ Datra@(
                 ({origin? : Int; ((target? : IntLimit) | (direction? : _Direction))} -> Range) Datra.range_body
 
             rule `do %(_b : Datra.Block)? yield %(_e : Datra.Expr)` := Datra@(do _b yield _e)
-            rule `fun %(Datra.Expr)` := (Datra.Expr -> Datra.Expr) Datra.fun_body
+            rule `fun %(Datra.Expr)` := (Datra.Expr -> Any) Datra.fun_body
             rule `if %Bool [(then %(Datra.Expr)); (else %(Datra.Expr))?]` :=
                 (((Bool; [Datra.Expr; Datra.Expr]) | (Bool; [Datra.Expr])) -> Any) Datra.if_body
             rule `len %(Datra.Expr)` := (Any -> NatLimit) Datra.len_body
@@ -46,13 +46,13 @@ Datra@(
             rule `%(Datra.Expr) of %(Datra.Expr)` := (Datra.Expr; Datra.Expr -> Datra.Expr) Datra.of_body
             rule `not %Bool` := (Bool -> Bool) Datra.not_body
 
-            let List := (&T? -> Any) (do yield fun (() | (T; this)))
-            InhabitedList := (&T? -> Any) (do yield (T; List T))
+            let List := (&T? -> Any) (do yield [fun (() | (T; this))])
+            InhabitedList := (&T? -> Any) (do yield [T; List T])
             let Just := (&T? -> Any) (do yield Just := T)
             let Maybe := (&T? -> Any) (do yield (nothing | Just T))
-            let Str := [List Char]
-            let InhabitedStr := [InhabitedList Char]
-            Stream := (&T? -> Any) (do yield fun (T ; this))
+            let Str := List Char
+            let InhabitedStr := InhabitedList Char
+            Stream := (&T? -> Any) (do yield [fun (T; this)])
             Collection := (&T? -> Any) (do yield ((List T) | (Stream T)))
 
             let Nat := from 0 up
