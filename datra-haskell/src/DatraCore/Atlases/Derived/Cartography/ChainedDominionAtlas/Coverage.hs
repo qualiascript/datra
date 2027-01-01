@@ -8,12 +8,12 @@
 module ChainedDominionAtlas.Coverage (chainedDominionCoverage, chainedDominionAtlasMap) where
 
 import Atlas
-  ( atlasFolio, atlasPageElements, atlasAcceptsDatum, mapAtlasData )
+  ( atlasFolio, atlasPageElements, atlasAcceptsDatum, mapAtlasData, atlasOwner, atlasWitnessOwner )
 import AtlasCoveredPageElement
   ( CoverageWitness, coverageWitnessCovers, coverageWitnessTransport )
 import AtlasExtent (cellTraceValid)
 import TwoPageCoverage (twoPageRegionCoverage)
-import AtlasMap (AtlasMap, atlasMap)
+import AtlasMap (AtlasMap, atlasMap, atlasMapAtlas)
 import Chain (chainIndexOf, chainPosition)
 import ChainedDominionAtlas.Action (chainedDominionCell, cellMap)
 import ChainedDominionAtlas.Data (ChainedDominionCellData (..), cellValue, extentAccepts, regionToExtent)
@@ -47,8 +47,9 @@ chainedDominionCoverage owner source datum =
        chainedCoverageAt owner source datum region
 
 -- ALIGN: CHAINED-OWNER-COVERAGE-MAP.
-{-@ chainedDominionAtlasMap :: ChainedDominionAtlas owner scope value
-      -> AtlasMap (ChainedDominionAtlasObject owner scope value) @-}
+{-@ chainedDominionAtlasMap :: retained:ChainedDominionAtlas owner scope value
+      -> {result:AtlasMap (ChainedDominionAtlasObject owner scope value) |
+           atlasWitnessOwner (atlasMapAtlas result) == atlasOwner (chainedDominionAtlas retained)} @-}
 chainedDominionAtlasMap :: ChainedDominionAtlas owner scope value
   -> AtlasMap (ChainedDominionAtlasObject owner scope value)
 chainedDominionAtlasMap owner =

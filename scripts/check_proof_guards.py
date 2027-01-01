@@ -27941,14 +27941,31 @@ CHAINED_PRESENTATION_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
 module ChainedPresentationPublicGuard where
+import Atlas
+  ( AtlasDataAction, atlasActionDomain, AtlasPresentation, atlasPresentationPagination, atlasPresentationAction
+  , atlasActionDataAt, atlasActionMembership, atlasMembership, atlasActionMap )
 import Chain (Chain, chainPosition)
 import ChainedDominionAtlas.Action (chainedDominionCell, chainValueAt, cellPrecedes, cellMap, cellPreimage)
 import ChainedDominionAtlas.Data (ChainedDominionCellData)
 import ChainedDominionAtlas.Presentation
 import DomanialInsertion (applyInsertion, preimage)
-import Folio (folioLength, lastChain)
-import PageElements (PageElements, pageElementsFolio, pageElementTraceValid)
+import Dominion (Dominion)
+import Folio (Folio, folioLength, lastChain)
+import PageElements (PageElements, pageElementsFolio, pageElementDomain, pageElementTraceValid)
 import PageElements.Structure (PageElement, PageElementArrow, pageElementPage, pageElementPosition, arrowSource, arrowTarget)
+import Pagination (Pagination, paginationPageElements)
+
+{-@ observedAction :: category:{PageElements scope origin final |
+           folioLength (pageElementsFolio category) == 2}
+      -> first:value -> owner:Chain value -> valueDominion:Dominion value
+      -> {action:AtlasDataAction scope (ChainedDominionCellData value) |
+           atlasActionDomain action == pageElementDomain category
+           && atlasActionMembership action == atlasMembership (chainedDominionAccepts first owner)
+           && atlasActionDataAt action == chainedDominionAt first owner valueDominion
+           && atlasActionMap action == chainedDominionDataMap category first owner} @-}
+observedAction :: PageElements scope origin final -> value -> Chain value -> Dominion value
+  -> AtlasDataAction scope (ChainedDominionCellData value)
+observedAction = chainedDominionAction
 
 {-@ observedPageForward :: category:{PageElements scope origin final |
            folioLength (pageElementsFolio category) == 2}
@@ -27985,8 +28002,35 @@ observedPageInverse :: PageElements scope origin final -> value -> Chain value
   -> Maybe (ChainedDominionCellData value source)
 observedPageInverse category first owner arrow datum =
   preimage (chainedDominionDataMap category first owner arrow) datum
+
+{-@ observedPresentation :: pages:{Pagination scope origin value |
+           folioLength (pageElementsFolio (paginationPageElements pages)) == 2}
+      -> first:value -> owner:{Chain value | owner == lastChain (pageElementsFolio (paginationPageElements pages))}
+      -> valueDominion:Dominion value
+      -> {result:AtlasPresentation scope (ChainedDominionCellData value) origin value |
+           atlasPresentationPagination result == pages
+           && atlasPresentationAction result == chainedDominionAction (paginationPageElements pages) first owner valueDominion
+           && atlasActionDataAt (atlasPresentationAction result) == chainedDominionAt first owner valueDominion
+           && atlasActionMembership (atlasPresentationAction result) == atlasMembership (chainedDominionAccepts first owner)
+           && atlasActionMap (atlasPresentationAction result) == chainedDominionDataMap (paginationPageElements pages) first owner} @-}
+observedPresentation :: Pagination scope origin value -> value -> Chain value -> Dominion value
+  -> AtlasPresentation scope (ChainedDominionCellData value) origin value
+observedPresentation = chainedDominionPresentation
+
+{-@ observedFolio :: first:value -> owner:Chain value
+      -> {pages:Folio () value | folioLength pages == 2 && lastChain pages == owner} @-}
+observedFolio :: value -> Chain value -> Folio () value
+observedFolio = chainedDominionFolio
 """
 CHAINED_PRESENTATION_PUBLIC_GUARDS = {
+    "chained presentation retains the selected forward map": public_observation_guard(
+        CHAINED_PRESENTATION_PUBLIC_SOURCE, "observedPageForward", "result == cellMap", "result /= cellMap"),
+    "chained presentation retains the selected partial inverse": public_observation_guard(
+        CHAINED_PRESENTATION_PUBLIC_SOURCE, "observedPageInverse", "result == cellPreimage", "result /= cellPreimage"),
+    "chained assembly retains membership": public_observation_guard(
+        CHAINED_PRESENTATION_PUBLIC_SOURCE, "observedPresentation", "== atlasMembership", "/= atlasMembership"),
+    "chained assembly retains its arrow action": public_observation_guard(
+        CHAINED_PRESENTATION_PUBLIC_SOURCE, "observedPresentation", "== chainedDominionDataMap", "/= chainedDominionDataMap"),
     "chained region selection requires the owning final chain": r"""
 {-@ proofGuard :: category:{PageElements scope origin value |
            folioLength (pageElementsFolio category) == 2} -> first:value -> owner:Chain value
@@ -28062,41 +28106,6 @@ proofGuard :: PageElements scope origin final -> value -> Chain value
   -> Maybe (ChainedDominionCellData value source)
 proofGuard = observedPageInverse
 """,
-}
-
-CHAINED_ASSEMBLY_PUBLIC_SOURCE = r"""
-{-# LANGUAGE CPP #-}
-#include "LiquidPlugin.h"
-{-@ LIQUID "--reflection" @-}
-{-@ LIQUID "--higherorder" @-}
-module ChainedAssemblyPublicGuard where
-import Atlas (AtlasPresentation, atlasPresentationPagination, atlasPresentationAction, atlasActionDataAt)
-import Chain (Chain)
-import ChainedDominionAtlas.Data (ChainedDominionCellData)
-import ChainedDominionAtlas.Presentation
-import Dominion (Dominion)
-import Folio (Folio, folioLength, lastChain)
-import PageElements (pageElementsFolio)
-import Pagination (Pagination, paginationPageElements)
-
-{-@ observedPresentation :: pages:{Pagination scope origin value |
-           folioLength (pageElementsFolio (paginationPageElements pages)) == 2}
-      -> first:value -> owner:{Chain value | owner == lastChain (pageElementsFolio (paginationPageElements pages))}
-      -> valueDominion:Dominion value
-      -> {result:AtlasPresentation scope (ChainedDominionCellData value) origin value |
-           atlasPresentationPagination result == pages
-           && atlasPresentationAction result == chainedDominionAction (paginationPageElements pages) first owner valueDominion
-           && atlasActionDataAt (atlasPresentationAction result) == chainedDominionAt first owner valueDominion} @-}
-observedPresentation :: Pagination scope origin value -> value -> Chain value -> Dominion value
-  -> AtlasPresentation scope (ChainedDominionCellData value) origin value
-observedPresentation = chainedDominionPresentation
-
-{-@ observedFolio :: first:value -> owner:Chain value
-      -> {pages:Folio () value | folioLength pages == 2 && lastChain pages == owner} @-}
-observedFolio :: value -> Chain value -> Folio () value
-observedFolio = chainedDominionFolio
-"""
-CHAINED_ASSEMBLY_PUBLIC_GUARDS = {
     "chained assembly requires a two-page folio": r"""
 {-@ proofGuard :: pages:Pagination scope origin value -> first:value
       -> owner:{Chain value | owner == lastChain (pageElementsFolio (paginationPageElements pages))}
@@ -28114,44 +28123,20 @@ proofGuard :: Pagination scope origin value -> value -> Chain value -> Dominion 
   -> AtlasPresentation scope (ChainedDominionCellData value) origin value
 proofGuard = observedPresentation
 """,
-    "chained assembly retains the supplied pagination": r"""
-{-@ proofGuard :: pages:{Pagination scope origin value |
-           folioLength (pageElementsFolio (paginationPageElements pages)) == 2}
-      -> first:value -> owner:{Chain value | owner == lastChain (pageElementsFolio (paginationPageElements pages))}
-      -> Dominion value
-      -> {result:AtlasPresentation scope (ChainedDominionCellData value) origin value |
-           atlasPresentationPagination result /= pages} @-}
-proofGuard :: Pagination scope origin value -> value -> Chain value -> Dominion value
-  -> AtlasPresentation scope (ChainedDominionCellData value) origin value
-proofGuard = observedPresentation
-""",
-    "chained assembly retains the supplied data action": r"""
-{-@ proofGuard :: pages:{Pagination scope origin value |
-           folioLength (pageElementsFolio (paginationPageElements pages)) == 2}
-      -> first:value -> owner:{Chain value | owner == lastChain (pageElementsFolio (paginationPageElements pages))}
-      -> valueDominion:Dominion value
-      -> {result:AtlasPresentation scope (ChainedDominionCellData value) origin value |
-           atlasPresentationAction result /= chainedDominionAction (paginationPageElements pages) first owner valueDominion} @-}
-proofGuard :: Pagination scope origin value -> value -> Chain value -> Dominion value
-  -> AtlasPresentation scope (ChainedDominionCellData value) origin value
-proofGuard = observedPresentation
-""",
-    "chained assembly folio has exactly two pages": r"""
-{-@ proofGuard :: value -> Chain value -> {pages:Folio () value | folioLength pages == 1} @-}
-proofGuard :: value -> Chain value -> Folio () value
-proofGuard = observedFolio
-""",
-    "chained assembly retains the supplied cell Dominions": r"""
-{-@ proofGuard :: pages:{Pagination scope origin value |
-           folioLength (pageElementsFolio (paginationPageElements pages)) == 2}
-      -> first:value -> owner:{Chain value | owner == lastChain (pageElementsFolio (paginationPageElements pages))}
-      -> valueDominion:Dominion value
-      -> {result:AtlasPresentation scope (ChainedDominionCellData value) origin value |
-           atlasActionDataAt (atlasPresentationAction result) /= chainedDominionAt first owner valueDominion} @-}
-proofGuard :: Pagination scope origin value -> value -> Chain value -> Dominion value
-  -> AtlasPresentation scope (ChainedDominionCellData value) origin value
-proofGuard = observedPresentation
-""",
+    "chained assembly retains the supplied pagination": public_observation_guard(
+        CHAINED_PRESENTATION_PUBLIC_SOURCE, "observedPresentation", "== pages", "/= pages"),
+    "chained assembly retains the supplied data action": public_observation_guard(
+        CHAINED_PRESENTATION_PUBLIC_SOURCE, "observedPresentation", "== chainedDominionAction", "/= chainedDominionAction"),
+    "chained assembly retains the supplied cell Dominions": public_observation_guard(
+        CHAINED_PRESENTATION_PUBLIC_SOURCE, "observedPresentation", "== chainedDominionAt", "/= chainedDominionAt"),
+    "chained assembly folio has exactly two pages": public_observation_guard(
+        CHAINED_PRESENTATION_PUBLIC_SOURCE, "observedFolio", "folioLength pages == 2", "folioLength pages == 1"),
+    "chained assembly folio retains the final chain": public_observation_guard(
+        CHAINED_PRESENTATION_PUBLIC_SOURCE, "observedFolio", "lastChain pages ==", "lastChain pages /="),
+    "chained presentation action retains the occurrence domain": public_observation_guard(
+        CHAINED_PRESENTATION_PUBLIC_SOURCE, "observedAction", "== pageElementDomain", "/= pageElementDomain"),
+    "chained presentation action requires a two-page folio": public_observation_guard(
+        CHAINED_PRESENTATION_PUBLIC_SOURCE, "observedAction", "folioLength (pageElementsFolio category) == 2", "True"),
 }
 
 RANKED_OWNER_PUBLIC_SOURCE = r"""
@@ -28408,6 +28393,8 @@ proofGuard :: ChainedDominionAtlas ownerScope scope value
 proofGuard = observedAcceptance
 """,
     "chained owner cannot retain an uncertified Atlas": r"""
+{-@ proofGuard :: value -> Chain value -> Dominion value
+      -> Atlas owner scope (ChainedDominionCellData value) () value -> ChainedDominionAtlas owner scope value @-}
 proofGuard :: value -> Chain value -> Dominion value
   -> Atlas owner scope (ChainedDominionCellData value) () value -> ChainedDominionAtlas owner scope value
 proofGuard = retainChainedDominionAtlas
@@ -28446,6 +28433,7 @@ proofGuard :: ChainedDominionAtlas ownerScope scope value
 proofGuard = observedStoredAction
 """,
     "chained owner cannot substitute its value Dominion": r"""
+{-@ proofGuard :: ChainedDominionAtlas owner scope value -> Dominion value -> ChainedDominionAtlas owner scope value @-}
 proofGuard :: ChainedDominionAtlas owner scope value -> Dominion value -> ChainedDominionAtlas owner scope value
 proofGuard owner replacement =
   retainChainedDominionAtlas (chainedDominionFirst owner) (chainedDominionChain owner)
@@ -28519,12 +28507,11 @@ CHAINED_COVERAGE_PUBLIC_SOURCE = r"""
 {-@ LIQUID "--reflection" @-}
 {-@ LIQUID "--higherorder" @-}
 module ChainedCoveragePublicGuard where
-import Atlas (atlasAcceptsDatum)
+import Atlas (atlasAcceptsDatum, atlasOwner, atlasWitnessOwner)
 import AtlasExtent (cellTraceValid)
 import AtlasCoveredPageElement (CoverageWitness, coverageWitnessCovers)
-import AtlasMap (AtlasMap)
-import ChainedDominionAtlas (chainedDominionAtlasMap)
-import ChainedDominionAtlas.Coverage (chainedDominionCoverage)
+import AtlasMap (AtlasMap, atlasMapAtlas)
+import ChainedDominionAtlas.Coverage (chainedDominionCoverage, chainedDominionAtlasMap)
 import ChainedDominionAtlas.Owner (ChainedDominionAtlas, ChainedDominionAtlasObject, chainedDominionAtlas)
 import ChainedDominionAtlas.Data (ChainedDominionCellData)
 import PageElements (PageElement)
@@ -28539,11 +28526,15 @@ observedCoverage :: ChainedDominionAtlas ownerScope scope value
   -> CoverageWitness ownerScope scope (ChainedDominionCellData value)
 observedCoverage = chainedDominionCoverage
 
-{-@ observedMap :: ChainedDominionAtlas owner scope value -> AtlasMap (ChainedDominionAtlasObject owner scope value) @-}
+{-@ observedMap :: retained:ChainedDominionAtlas owner scope value
+      -> {result:AtlasMap (ChainedDominionAtlasObject owner scope value) |
+           atlasWitnessOwner (atlasMapAtlas result) == atlasOwner (chainedDominionAtlas retained)} @-}
 observedMap :: ChainedDominionAtlas owner scope value -> AtlasMap (ChainedDominionAtlasObject owner scope value)
 observedMap = chainedDominionAtlasMap
 """
 CHAINED_COVERAGE_PUBLIC_GUARDS = {
+    "chained coverage map retains the exact source owner": public_observation_guard(
+        CHAINED_COVERAGE_PUBLIC_SOURCE, "observedMap", "== atlasOwner", "/= atlasOwner"),
     "chained coverage certifies its exact source datum": r"""
 {-@ proofGuard :: owner:ChainedDominionAtlas ownerScope scope value
       -> source:{PageElement scope object | cellTraceValid (chainedDominionAtlas owner) source}
@@ -28951,14 +28942,13 @@ CHAINED_CANONICAL_PUBLIC_SOURCE = r"""
 module ChainedCanonicalPublicGuard where
 import Atlas (Atlas, AtlasPresentation, atlasDescription, atlasPagination, atlasFolio)
 import Chain (Chain)
-import ChainedDominionAtlas
-  ( ChainedDominionAtlas, CanonicalChainedDominion, CanonicalChainedAtlasScope
-  , CanonicalChainedPaginationScope, canonicalChainedDominionAtlas, chainedDominionAtlas )
 import ChainedDominionAtlas.Canonical
-  ( canonicalChainedFirst, canonicalChainedChain, canonicalChainedValueDominion
+  ( CanonicalChainedDominion, CanonicalChainedAtlasScope, CanonicalChainedPaginationScope
+  , canonicalChainedDominionAtlas, canonicalChainedFirst, canonicalChainedChain, canonicalChainedValueDominion
   , canonicalPresentation, canonicalPagination )
 import ChainedDominionAtlas.Data (ChainedDominionCellData)
-import ChainedDominionAtlas.Owner (chainedDominionFirst, chainedDominionChain, chainedDominionValueDominion)
+import ChainedDominionAtlas.Owner
+  ( ChainedDominionAtlas, chainedDominionAtlas, chainedDominionFirst, chainedDominionChain, chainedDominionValueDominion )
 import Data.Proxy (Proxy (..))
 import Folio (lastChain)
 import Pagination (Pagination)
@@ -29956,7 +29946,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(CHAINED_ACTION_PUBLIC_SOURCE, CHAINED_ACTION_PUBLIC_GUARDS)
         check_group(RANKED_PRESENTATION_PUBLIC_SOURCE, RANKED_PRESENTATION_PUBLIC_GUARDS)
         check_group(CHAINED_PRESENTATION_PUBLIC_SOURCE, CHAINED_PRESENTATION_PUBLIC_GUARDS)
-        check_group(CHAINED_ASSEMBLY_PUBLIC_SOURCE, CHAINED_ASSEMBLY_PUBLIC_GUARDS)
         check_group(CHAINED_OWNER_PUBLIC_SOURCE, CHAINED_OWNER_PUBLIC_GUARDS)
         check_group(RANKED_OWNER_PUBLIC_SOURCE, RANKED_OWNER_PUBLIC_GUARDS)
         check_group(CHAINED_COVERAGE_PUBLIC_SOURCE, CHAINED_COVERAGE_PUBLIC_GUARDS)
@@ -30078,22 +30067,22 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
              "coalition carriers retain their page owner",
              "proofGuard :: CoalitionData a first d -> CoalitionData a second d\nproofGuard = coerce\n",
              ("Couldn't match type", "coerce")),
-            ("module PublicChainedGuard where\nimport ChainedDominionAtlas\nimport Chain (Chain)\nimport Dominion (Dominion)\n",
+            ("module PublicChainedGuard where\nimport ChainedDominionAtlas.Owner\nimport Chain (Chain)\nimport Dominion (Dominion)\n",
              "chained Dominion construction cannot escape its owners",
              "proofGuard :: value -> Chain value -> Dominion value -> ChainedDominionAtlas chosen pages value\n"
              "proofGuard first values ranks = withChainedDominionAtlas first values ranks (\\owner -> owner)\n",
              ("Couldn't match type", "withChainedDominionAtlas")),
-            ("module PublicChainedGuard where\nimport ChainedDominionAtlas\nimport Chain (Chain)\nimport Dominion (Dominion)\n",
+            ("module PublicChainedGuard where\nimport ChainedDominionAtlas.Owner\nimport Chain (Chain)\nimport Dominion (Dominion)\n",
              "chained Dominion Atlas owners cannot be coerced together",
              "proofGuard :: ChainedDominionAtlas first pages value -> ChainedDominionAtlas second pages value\n"
              "proofGuard = coerce\n",
              ("Couldn't match type", "coerce")),
-            ("module PublicChainedGuard where\nimport ChainedDominionAtlas\nimport Chain (Chain)\nimport Dominion (Dominion)\n",
+            ("module PublicChainedGuard where\nimport ChainedDominionAtlas.Owner\nimport Chain (Chain)\nimport Dominion (Dominion)\n",
              "chained Dominion pagination owners cannot be coerced together",
              "proofGuard :: ChainedDominionAtlas owner first value -> ChainedDominionAtlas owner second value\n"
              "proofGuard = coerce\n",
              ("Couldn't match type", "coerce")),
-            ("module PublicChainedCanonicalGuard where\nimport ChainedDominionAtlas\nimport Data.Proxy (Proxy)\n",
+            ("module PublicChainedCanonicalGuard where\nimport ChainedDominionAtlas.Canonical\nimport ChainedDominionAtlas.Owner (ChainedDominionAtlas)\nimport Data.Proxy (Proxy)\n",
              "chained canonical construction cannot choose its owner scopes",
              "proofGuard :: CanonicalChainedDominion value => Proxy value -> ChainedDominionAtlas chosen pages value\n"
              "proofGuard _ = canonicalChainedDominionAtlas\n",

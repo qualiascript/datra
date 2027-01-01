@@ -178,4 +178,13 @@ def chainedDominionAtlasMap (owner : RetainedAtlas Owner A) :
     let covers := chainedDominionCoverage_spec owner _ datum
     ⟨chainedDominionCoverage owner _ datum, Atlas.coverageWitnessCovers_valid covers, covers⟩)
 
+/-- Including the map returns the actual Atlas. At its extent the stored
+coverage operation selects the very same witness as the owner's algorithm. -/
+theorem chainedDominionAtlasMap_retains (owner : RetainedAtlas Owner A) :
+    let value := chainedDominionAtlasMap owner
+    (AtlasMap.inclusionFunctor.object value).val = (chainedDominionAtlas owner).toAtlas ∧
+    ∀ datum, (value.coversExtent datum).val =
+      chainedDominionCoverage owner value.extent datum :=
+  ⟨AtlasMap.included_owner _, fun _ => rfl⟩
+
 end Datra.Executable.ChainedDominionAtlas

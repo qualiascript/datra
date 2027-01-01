@@ -17926,7 +17926,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Presentation.hs",
       "module": "ChainedDominionAtlas.Presentation",
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "acceptsValue",
         "chainedDominionAccepts"
@@ -17965,7 +17965,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Owner.hs",
       "module": "ChainedDominionAtlas.Owner",
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "chainedDominionFirst",
         "chainedDominionChain",
@@ -18005,7 +18005,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Canonical.hs",
       "module": "ChainedDominionAtlas.Canonical",
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [
         "canonicalChainedFirst",
         "canonicalChainedChain",
@@ -18045,7 +18045,7 @@
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas/Coverage.hs",
       "module": "ChainedDominionAtlas.Coverage",
       "lean_target": "Datra.Executable.ChainedDominionAtlas",
-      "coverage": "partial",
+      "coverage": "aligned",
       "reflected": [],
       "opaque_reflected": [],
       "types": [],

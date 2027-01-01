@@ -114,6 +114,7 @@ testTree =
         [ testCase "identity insertion" testIdentityInsertion
         , testCase "ordinal enumeration" testDatraOrdinalEnumeration
         , testCase "chained dominion atlas" testChainedDominionAtlas
+        , testCase "canonical chained dominion atlas" testCanonicalChainedAtlas
         , testCase "ranked dominion atlas" testRankedDominionAtlas
         , testCase "ranked dominion rejects off-image decoding" testRankedDominionOffImage
         , testCase "spine" testSpine
@@ -451,6 +452,34 @@ testRankedDominionOffImage =
   where
     sparse :: Dominion Natural
     sparse = dominion (* 2) (Just . (`div` 2)) (const ())
+
+-- Rank and chain order deliberately disagree. The fixed recipe must preserve both.
+data ChainedSample = FirstInChain | FirstInDominion deriving Eq
+
+instance CanonicalChainedDominion ChainedSample where
+  canonicalChainedDominion _ =
+    (FirstInChain, reindexChain (const True) boolChain atPosition (== FirstInDominion)
+       (const ()) (const ()), dominion sampleRank byRank (const ()))
+    where
+      atPosition False = FirstInChain
+      atPosition True = FirstInDominion
+      sampleRank FirstInDominion = 0
+      sampleRank FirstInChain = 1
+      byRank 0 = Just FirstInDominion
+      byRank 1 = Just FirstInChain
+      byRank _ = Nothing
+
+testCanonicalChainedAtlas :: IO ()
+testCanonicalChainedAtlas = do
+  let owner = canonicalChainedDominionAtlas @ChainedSample
+      final = lastChain (atlasFolio (chainedDominionAtlas owner))
+  assert "the canonical final page follows the supplied chain"
+    (map (chainLookup final . finiteOrdinal) [0, 1, 2] ==
+      [Just FirstInChain, Just FirstInDominion, Nothing])
+  withAtlasMapExtent (chainedDominionAtlasMap owner) $ \_ _ extent covers ->
+    assert "the canonical map covers each datum in Dominion rank order"
+      (map (fmap (\datum -> covers datum `seq` ChainedData.cellValue datum) . unrank extent) [0, 1, 2] ==
+        [Just FirstInDominion, Just FirstInChain, Nothing])
 
 testChainedDominionAtlas :: IO ()
 testChainedDominionAtlas = do

@@ -534,6 +534,25 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_chained_workers_check_the_complete_action_without_coalition_imports(self):
+        clients = (
+            (guards.CHAINED_PRESENTATION_PUBLIC_SOURCE, guards.CHAINED_PRESENTATION_PUBLIC_GUARDS, 20),
+            (guards.CHAINED_OWNER_PUBLIC_SOURCE, guards.CHAINED_OWNER_PUBLIC_GUARDS, 9),
+            (guards.CHAINED_CANONICAL_PUBLIC_SOURCE, guards.CHAINED_CANONICAL_PUBLIC_GUARDS, 5),
+            (guards.CHAINED_COVERAGE_PUBLIC_SOURCE, guards.CHAINED_COVERAGE_PUBLIC_GUARDS, 4),
+        )
+        for source, cases, size in clients:
+            baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 20))
+            self.assertEqual(len(batch.spans), size)
+            self.assertNotIn("ChainedDominionAtlas", liquid.source_imports(baseline.source))
+            self.assertNotIn(".Internal", baseline.source)
+        presentation = guards.CHAINED_PRESENTATION_PUBLIC_GUARDS
+        self.assertIn("result /= cellPreimage", presentation["chained presentation retains the selected partial inverse"])
+        self.assertIn("/= chainedDominionDataMap", presentation["chained assembly retains its arrow action"])
+        owner = guards.CHAINED_COVERAGE_PUBLIC_GUARDS["chained coverage map retains the exact source owner"]
+        self.assertIn("atlasWitnessOwner (atlasMapAtlas result) /= atlasOwner (chainedDominionAtlas retained)", owner)
+        self.assertIn("proofGuard = chainedDominionAtlasMap", owner)
+
     def test_index_transport_requires_more_than_equal_owners(self):
         source = guards.INDEXED_MATERIALIZATION_PUBLIC_SOURCE
         cases = guards.INDEXED_MATERIALIZATION_PUBLIC_GUARDS
