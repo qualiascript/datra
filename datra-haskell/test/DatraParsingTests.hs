@@ -1392,7 +1392,7 @@ regressionTests = do
     (CoalizedMap [ref "Nat", ref "Nat"])
   categoryHole <- parseSource (unlines
     [ "(Expr := Int"
-    , "`take %Expr` := (Int -> Int) (do yield 0)"
+    , "rule `take %Expr` := (Int -> Int) (do yield 0)"
     , "take 7"
     , "take Infinity)"
     ])
@@ -1405,7 +1405,7 @@ regressionTests = do
   typedCapture <- parseSource (unlines
     [ "(Capture := Datra.Expr"
     , "CaptureAlias := Capture"
-    , "`take %CaptureAlias` := (Any -> Any) (do yield 0)"
+    , "rule `take %CaptureAlias` := (Any -> Any) (do yield 0)"
     , "take Infinity)"
     ])
   assert "AST capture behavior follows the interpolated value's type" $ case
@@ -1416,72 +1416,37 @@ regressionTests = do
       _ -> False
     _ -> False
   dependentCapture <- parseSource (unlines
-    [ "(Argument := Datra.Argument"
-    , "Expr := Datra.Expr"
-    , "`gate %Argument bound %Expr body %Int` :="
-        <> " ((Any; Any; Int) -> Int) Datra.test.gate"
-    , "gate x bound Int body x)"
+    [ "(rule `gate %Any body %Int` := ((Any; Int) -> Int) (do yield it@1)"
+    , "gate (x : Int) body x)"
     ])
   assert "a dependent argument capture is in scope for later typed captures" $ case
       dependentCapture of
-    Right (AtlasMap [_, _, _, rewritten]) ->
-      rewritten == FunctionApplication (ref "gate")
-        (AtlasMap [ref "x", ref "Int", ref "x"])
+    Right (AtlasMap [_, DeclarationBranchApplication _ [ExpressionBranchCapture boundArg, ExpressionBranchCapture bodyArg]]) ->
+      boundArg == AST.dependentArgumentType "x" (ref "Int")
+        && bodyArg == ref "x"
     _ -> False
-  let dependentArgumentTemplate = testStringTemplate
-        [ templateLiteral "abc"
-        , TemplateInterpolation
-            (ref "it")
-        ]
-  contextualCapture <- parseSource (unlines
-    [ "(Argument := Datra.Argument"
-    , "`capture %Argument` := (Any -> Any) (do yield 0)"
-    , "capture \"abc%(it)\")"
-    ])
-  assert "a dependent argument capture does not introduce contextual it" $ case
-      contextualCapture of
-    Right (AtlasMap [_, _, DeclarationBranchApplication _ [ExpressionBranchCapture captured]]) ->
-      captured == dependentArgumentTemplate
-    _ -> False
-  optionalContextualCapture <- parseSource (unlines
-    [ "(Argument := Datra.Argument"
-    , "`capture %Argument` := (Any -> Any) (do yield 0)"
-    , "capture \"abc%(it)\"?)"
-    ])
-  assert "an optional dependent argument capture does not introduce contextual it" $
-    case optionalContextualCapture of
-      Right (AtlasMap [_, _, DeclarationBranchApplication _ [ExpressionBranchCapture captured]]) ->
-        captured == OptionalType dependentArgumentTemplate
-      _ -> False
   dependentForms <- parseSource (unlines
-      [ "(Argument := Datra.Argument"
-      , "DeclarationExpression := Datra.DeclarationExpression"
-      , "`captureId %Argument` := (Any -> Any) (do yield 0)"
-      , "`captureDeclaration %DeclarationExpression` := (Any -> Any) (do yield 0)"
-      , "captureId x"
-      , "captureId (x : Int)"
+      [ "(DeclarationExpression := Datra.DeclarationExpression"
+      , "rule `captureDeclaration %DeclarationExpression` := (Any -> Any) (do yield 0)"
       , "captureDeclaration x := 1"
       , "captureDeclaration x : Int"
-      , "captureDeclaration x : Int := 1)"
+      , "captureDeclaration x : Int := 1"
+      , "captureDeclaration x)"
       ])
   case dependentForms of
       Right (AtlasMap
-          [ _, _, _, _
-          , DeclarationBranchApplication _ [ExpressionBranchCapture identifier]
-          , DeclarationBranchApplication _ [ExpressionBranchCapture dependent]
+          [ _, _
           , DeclarationBranchApplication _ [ExpressionBranchCapture declaration]
-          , unmatched
+          , DeclarationBranchApplication _ [ExpressionBranchCapture typeDecl]
           , DeclarationBranchApplication _ [ExpressionBranchCapture annotated]
+          , unmatched
           ])
-        | identifier == ref "x"
-          && dependent == AST.dependentArgumentType "x" (ref "Int")
-          && declaration == AST.declarationValue "x" (natural 1)
-          && unmatched == FunctionApplication
-            (ref "captureDeclaration")
-            (AST.dependentArgumentType "x" (ref "Int"))
-          && annotated == AST.assignment "x" (ref "Int") (natural 1) -> pure ()
+        | declaration == AST.declarationValue "x" (natural 1)
+          && typeDecl == AST.dependentArgumentType "x" (ref "Int")
+          && annotated == AST.assignment "x" (ref "Int") (natural 1)
+          && unmatched == FunctionApplication (ref "captureDeclaration") (ref "x") -> pure ()
       actual -> assertFailure
-        ("dependent argument expressions and declarations use distinct captures: "
+        ("declaration captures accept all declaration forms and reject bare identifiers: "
           <> show actual)
   assertParsed "rule requires a declaration capture"
     "rule _it" (FunctionApplication (ref "rule") (ref "_it"))

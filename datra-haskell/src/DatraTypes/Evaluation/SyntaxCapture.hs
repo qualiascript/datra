@@ -14,13 +14,10 @@ import Data.Maybe (isJust)
 import DatraLanguage.AST
   ( Expression
       ( AtlasMap
-      , DeclarationExpression
       , IdentifierExpression
       , IdentifierReference
       , MapConcatenation
-      , OptionalType
       )
-  , unmodifiedDeclaration
   )
 import DatraLanguage.AST.Surface
   ( isTerminatedSequence
@@ -112,15 +109,8 @@ captureSyntaxCategory category captured = case category of
       Nothing -> case unresolvedSequenceItems captured of
         Just items -> AtlasMap (NonEmpty.toList items)
         Nothing -> AtlasMap [captured]
-  DependentArgumentAST -> dependentArgument captured
   IdentifierExpressionAST -> identifierExpression captured
   where
-    dependentArgument value = case value of
-      IdentifierReference {} -> Just value
-      DeclarationExpression declaration
-        | Just _ <- unmodifiedDeclaration declaration -> Just value
-      OptionalType inner -> OptionalType <$> dependentArgument inner
-      _ -> Nothing
     identifierExpression value = case value of
       IdentifierReference {} -> Just value
       IdentifierExpression {} -> Just value

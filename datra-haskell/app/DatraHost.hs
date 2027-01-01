@@ -60,8 +60,6 @@ hostDeclarations = do
   let directionTokens = RangeDirectionTokens upDirection downDirection
   members <- sequence
     [ canonicalMember "Expr" (syntaxCategoryTypeValue ExpressionAST)
-    , canonicalMember "Argument"
-        (syntaxCategoryTypeValue DependentArgumentAST)
     , canonicalMember "DeclarationExpression" declarationExpressionTypeValue
     , canonicalMember "Block" (syntaxCategoryTypeValue BlockAST)
     , canonicalMember "IdentifierExpr"

@@ -13,7 +13,6 @@ module Evaluation.DatraType
 data SyntaxCategory
   = ExpressionAST
   | BlockAST
-  | DependentArgumentAST
   | IdentifierExpressionAST
   deriving (Eq, Show)
 

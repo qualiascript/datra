@@ -341,8 +341,9 @@ decideCandidate selected =
     Left Nothing -> CandidateNotApplicable
     Left (Just rejectedDetails) -> CandidateRefuted rejectedDetails
     Right checks -> case returnObservation of
-      SemanticRefuted failure ->
-        CandidateRefuted (fallback [failure] blocked)
+      SemanticRefuted failure
+        | isIdentifierApplication -> CandidateNotApplicable
+        | otherwise -> CandidateRefuted (fallback [failure] blocked)
       _ -> case NonEmpty.nonEmpty blockers of
         Just missing -> CandidateHeld missing (fallback [] Nothing)
         Nothing -> case returnObservation of
@@ -352,6 +353,11 @@ decideCandidate selected =
   where
     candidate = selectedStructuralCandidate selected
     captures = selectedCaptures selected
+    isIdentifierApplication = case captures of
+      [capture]
+        | AnyExpressionCapture <- matchedCaptureDescriptor (completedCaptureDescriptor capture) ->
+            True
+      _ -> False
     inputs = completedCaptureInputValues captures
     blocked = blockedPublicationFor selected
 
