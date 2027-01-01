@@ -542,6 +542,21 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(retained, case)
             self.assertNotIn(omitted, case)
 
+    def test_horizontal_sum_requires_both_actions_and_balanced_observers(self):
+        source = guards.DAY_PUBLIC_SOURCE
+        cases = guards.DAY_PUBLIC_GUARDS
+        baseline, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual(len(batch.spans), 11)
+        self.assertIn("import HorizontalSum\n", source)
+        self.assertNotIn("HorizontalSum.Internal", source)
+        self.assertIn("h (lookupInSurvey m) == h (lookupInReports l r m)", baseline.source)
+        self.assertIn("withHorizontalSumValue (presentHorizontalSum p)", baseline.source)
+        self.assertIn("horizontalSumObserver l r (\\p -> p) (\\_ -> ())", batch.source)
+        for side, omitted, retained in (("left", "a c f", "b d g"), ("right", "b d g", "a c f")):
+            case = cases[f"Day requires the {side} endpoints"]
+            self.assertNotIn("BetweenConfederalActions " + omitted, case)
+            self.assertIn("BetweenConfederalActions " + retained, case)
+
     def test_transversal_presheaf_checks_actions_and_middle_through_the_facade(self):
         source = guards.DATA_TRANSVERSAL_PUBLIC_SOURCE
         cases = guards.DATA_TRANSVERSAL_PUBLIC_GUARDS

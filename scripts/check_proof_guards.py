@@ -2688,6 +2688,87 @@ CONFEDERAL_PRESHEAF_GUARDS = {
 }
 
 
+DAY_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--etabeta" @-}
+{-@ LIQUID "--ple-local" @-}
+module HorizontalSumPublicGuard where
+import AtlasConfederation
+import HorizontalSum
+import StableConfederalData.Presheaf
+
+{-@ observedBuild :: l:StableConfederalData a -> r:StableConfederalData b
+      -> h:(HorizontalSumGenerator a b x -> z)
+      -> (m:HorizontalSumLookup a b x -> {h (lookupInSurvey m) == h (lookupInReports l r m)})
+      -> {obs:HorizontalSumObserver a b x z | horizontalSumLeft obs == l && horizontalSumRight obs == r} @-}
+observedBuild :: StableConfederalData a -> StableConfederalData b
+  -> (HorizontalSumGenerator a b x -> z) -> (HorizontalSumLookup a b x -> ())
+  -> HorizontalSumObserver a b x z
+observedBuild = horizontalSumObserver
+
+{-@ ple observedRead @-}
+{-@ observedRead :: l:StableConfederalData a -> r:StableConfederalData b
+      -> h:(HorizontalSumGenerator a b x -> z)
+      -> law:(m:HorizontalSumLookup a b x -> {DayLookup l r h m})
+      -> p:HorizontalSumGenerator a b x -> {v:z | v == h p} @-}
+observedRead :: StableConfederalData a -> StableConfederalData b
+  -> (HorizontalSumGenerator a b x -> z) -> (HorizontalSumLookup a b x -> ())
+  -> HorizontalSumGenerator a b x -> z
+observedRead l r h law p = withHorizontalSumValue (presentHorizontalSum p) (horizontalSumObserver l r h law)
+
+{-@ observedMove :: obs:HorizontalSumObserver l r x z -> m:HorizontalSumLookup l r x
+      -> {withHorizontalSumValue (presentHorizontalSum (lookupInSurvey m)) obs ==
+          withHorizontalSumValue (presentHorizontalSum
+            (lookupInReports (horizontalSumLeft obs) (horizontalSumRight obs) m)) obs} @-}
+observedMove :: HorizontalSumObserver l r x z -> HorizontalSumLookup l r x -> ()
+observedMove = horizontalSumObserverLookup
+
+{-@ observedMap :: a:StableConfederalData v -> b:StableConfederalData w
+      -> c:StableConfederalData s -> d:StableConfederalData t
+      -> {f:StableConfederalDataHom v s | BetweenConfederalActions a c f}
+      -> {g:StableConfederalDataHom w t | BetweenConfederalActions b d g}
+      -> {h:StableConfederalDataHom (HorizontalSumValues v w) (HorizontalSumValues s t) |
+           stableConfederalDataCompatible h && not (stableConfederalDataUnit h) &&
+           stableConfederalDataSource h == Just (horizontalSum a b) &&
+           stableConfederalDataTarget h == Just (horizontalSum c d)} @-}
+observedMap :: StableConfederalData v -> StableConfederalData w
+  -> StableConfederalData s -> StableConfederalData t
+  -> StableConfederalDataHom v s -> StableConfederalDataHom w t
+  -> StableConfederalDataHom (HorizontalSumValues v w) (HorizontalSumValues s t)
+observedMap = horizontalSumHom
+"""
+
+
+DAY_PUBLIC_GUARDS = {
+    **{"Day " + label: public_observation_guard(
+           DAY_PUBLIC_SOURCE, "observed" + name, old, new, delegate_postcondition=name == "Read")
+       for label, name, old, new in [
+           ("requires lookup agreement", "Build", "h (lookupInSurvey m) == h (lookupInReports l r m)", "True"),
+           ("retains the left action", "Build", "horizontalSumLeft obs ==", "horizontalSumLeft obs /="),
+           ("retains the right action", "Build", "horizontalSumRight obs ==", "horizontalSumRight obs /="),
+           ("applies the handler", "Read", "v == h p", "v /= h p"),
+           ("respects paired lookups", "Move", "obs ==", "obs /="),
+           ("requires the left endpoints", "Map", "BetweenConfederalActions a c f", "True"),
+           ("requires the right endpoints", "Map", "BetweenConfederalActions b d g", "True"),
+           ("retains both sources", "Map", "stableConfederalDataSource h ==", "stableConfederalDataSource h /="),
+           ("retains both targets", "Map", "stableConfederalDataTarget h ==", "stableConfederalDataTarget h /="),
+           ("maps by a compatible arrow", "Map", "stableConfederalDataCompatible h", "not (stableConfederalDataCompatible h)"),
+       ]},
+    "Day observer cannot recover a representative": r"""
+{-@ proofGuard :: StableConfederalData a -> StableConfederalData b
+      -> HorizontalSumObserver a b x (HorizontalSumGenerator a b x) @-}
+proofGuard :: StableConfederalData a -> StableConfederalData b
+  -> HorizontalSumObserver a b x (HorizontalSumGenerator a b x)
+proofGuard l r = horizontalSumObserver l r (\p -> p) (\_ -> ())
+""",
+}
+
+
 DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE RankNTypes #-}
@@ -33468,6 +33549,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(KAN_REPRESENTATIVE_PUBLIC_SOURCE, KAN_REPRESENTATIVE_PUBLIC_GUARDS)
         check_group(STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE, STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS)
         check_group(CONFEDERAL_PRESHEAF_SOURCE, CONFEDERAL_PRESHEAF_GUARDS)
+        check_group(DAY_PUBLIC_SOURCE, DAY_PUBLIC_GUARDS)
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)

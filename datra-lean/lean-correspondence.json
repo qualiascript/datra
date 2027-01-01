@@ -15572,7 +15572,7 @@
     {
       "id": "HOR-SUM-OBSERVERS",
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
-      "haskell_declaration": "horizontalSumValue",
+      "haskell_declaration": "withHorizontalSumValue",
       "lean_namespace": "Datra.Executable.HorizontalSum.Native",
       "lean_declaration": "factors_iff"
     },
@@ -15589,6 +15589,90 @@
       "haskell_declaration": "horizontalSumHom",
       "lean_namespace": "Datra.Executable.HorizontalSum.Model",
       "lean_declaration": "tensor_map"
+    },
+    {
+      "id": "HOR-SUM-RAW-OBSERVER",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "horizontalSumObserver",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native.Raw",
+      "lean_declaration": "balanced_iff"
+    },
+    {
+      "id": "HOR-SUM-RAW-REINDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "reindexGenerator",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native.Raw.Lookup",
+      "lean_declaration": "reindex"
+    },
+    {
+      "id": "HOR-SUM-RAW-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "mapGenerator",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native.Raw.Lookup",
+      "lean_declaration": "map"
+    },
+    {
+      "id": "HOR-SUM-STORED-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "horizontalSumHom",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native.Raw",
+      "lean_declaration": "observer_natural"
+    },
+    {
+      "id": "HOR-SUM-RAW-PRESENT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "horizontalSumObserverLookup",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native",
+      "lean_declaration": "present_balanced"
+    },
+    {
+      "id": "HOR-SUM-ENCODE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "dayAction",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native.Encoding",
+      "lean_declaration": "encoded"
+    },
+    {
+      "id": "HOR-SUM-ENCODE-REINDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "reindexDay",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native.Encoding",
+      "lean_declaration": "reindex"
+    },
+    {
+      "id": "HOR-SUM-ENCODE-ARROW",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "horizontalSumHom",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native.Encoding",
+      "lean_declaration": "transform"
+    },
+    {
+      "id": "HOR-SUM-ENCODE-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "mapDay",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native.Encoding",
+      "lean_declaration": "component"
+    },
+    {
+      "id": "HOR-SUM-ENCODE-SQUARE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "dayNaturality",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native.Encoding",
+      "lean_declaration": "square"
+    },
+    {
+      "id": "HOR-SUM-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "generatorIdentity",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native",
+      "lean_declaration": "reindex_identity"
+    },
+    {
+      "id": "HOR-SUM-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/HorizontalSum/Internal.hs",
+      "haskell_declaration": "generatorComposition",
+      "lean_namespace": "Datra.Executable.HorizontalSum.Native",
+      "lean_declaration": "reindex_comp"
     },
     {
       "id": "STACONFDA-MONAD-FUNCTOR",
@@ -18941,15 +19025,68 @@
       "module": "HorizontalSum.Internal",
       "types": [
         "HorizontalSumValues",
-        "HorizontalSumValue"
+        "HorizontalSumGenerators",
+        "Survey",
+        "HorizontalSumGenerator",
+        "HorizontalSumValue",
+        "DayEncoding",
+        "ConfederalObject",
+        "OfficeLookup",
+        "SurveyLookups",
+        "HorizontalSumLookup",
+        "HorizontalSumObserver"
       ],
-      "reflected": [],
-      "refinements": [],
+      "reflected": [
+        "presentHorizontalSum",
+        "horizontalSumGenerator",
+        "horizontalSumValue",
+        "reindexGenerator",
+        "generatorIdentity",
+        "generatorComposition",
+        "dayIso",
+        "reindexDay",
+        "dayIdentity",
+        "dayComposition",
+        "dayAction",
+        "generatorIso",
+        "horizontalSumGenerators",
+        "sealedIso",
+        "valueIso",
+        "dayValues",
+        "horizontalSum",
+        "mapGenerator",
+        "generatorNaturality",
+        "mapDay",
+        "dayNaturality",
+        "dayHom",
+        "horizontalSumHom",
+        "lookupInSurvey",
+        "lookupInReports",
+        "horizontalSumObserver",
+        "horizontalSumLeft",
+        "horizontalSumRight",
+        "withHorizontalSumValue"
+      ],
+      "refinements": [
+        "generatorIdentity",
+        "generatorComposition",
+        "dayIdentity",
+        "dayComposition",
+        "generatorNaturality",
+        "dayNaturality",
+        "dayHom",
+        "horizontalSumHom",
+        "horizontalSumObserver",
+        "horizontalSumObserverLookup"
+      ],
       "lean_target": "Datra.Executable.HorizontalSum",
       "coverage": "partial",
       "aliases": [],
       "embeddings": [],
-      "predicates": [],
+      "predicates": [
+        "BetweenConfederalActions",
+        "DayLookup"
+      ],
       "refinement_aliases": []
     },
     {

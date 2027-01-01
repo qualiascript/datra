@@ -3,11 +3,7 @@
 module StableConfederalDataMonoidal
   ( EmptyMapValues
   , emptyMap
-  , HorizontalSumValues
-  , HorizontalSumValue (..)
-  , horizontalSumValue
-  , horizontalSum
-  , horizontalSumHom
+  , module HorizontalSum
   , StableConfederalDataEndofunctor
   , stableConfederalDataEndofunctor
   , mapStableConfederalDataObject

@@ -1609,12 +1609,11 @@ horizontalSumComponents
   :: HorizontalSumValue
        TestRestrictedDataValues TestRestrictedDataValues object
   -> (Natural, Natural)
-horizontalSumComponents
-  (HorizontalSumValue
-    _ _ _
-    (TestRestrictedDataValue left)
-    (TestRestrictedDataValue right)) =
-      (left, right)
+horizontalSumComponents value =
+  withHorizontalSumValue value $
+    horizontalSumObserver testStableConfederalData testStableConfederalData
+      (\(HorizontalSumGenerator (Survey _ _ _ (TestRestrictedDataValue x) (TestRestrictedDataValue y))) -> (x, y))
+      (const ())
 
 data IdentityStableConfederalValues values
 
@@ -1707,25 +1706,16 @@ identityStableConfederalFubini
        (IdentityStableConfederalValues
          (HorizontalSumValues left right))
 identityStableConfederalFubini left right =
-  stableConfederalDataHom
-    ( identityStableConfederalObject left
-      |+| identityStableConfederalObject right
-    )
-    (identityStableConfederalObject (left |+| right))
-    (\(HorizontalSumValue
-        leftConfederation
-        rightConfederation
-        represented
-        (IdentityStableConfederalValue leftValue)
-        (IdentityStableConfederalValue rightValue)) ->
-          IdentityStableConfederalValue
-            (HorizontalSumValue
-              leftConfederation
-              rightConfederation
-              represented
-              leftValue
-              rightValue))
-    (\_ _ -> ())
+  composeStableConfederalDataHoms
+    (identityStableConfederalUnit (left |+| right))
+    (horizontalSumHom
+      (identityStableConfederalObject left) (identityStableConfederalObject right)
+      left right (unwrap left) (unwrap right))
+  where
+    unwrap :: StableConfederalData v -> StableConfederalDataHom (IdentityStableConfederalValues v) v
+    unwrap action =
+      stableConfederalDataHom (identityStableConfederalObject action) action
+        (\(IdentityStableConfederalValue value) -> value) (\_ _ -> ())
 
 identityStableConfederalMonad
   :: CommutativeStableConfederalDataMonad
@@ -4134,17 +4124,22 @@ surveyReports _ =
     (const ())
     (\_ _ _ -> ())
 
--- Read a joint report by following the survey and then both office maps.
+-- Read only the destination tags. Moving a lookup can change the
+-- decomposition of the path even when it preserves every destination.
 surveyDestinations
   :: AtlasConfederation scope index
-  -> HorizontalSumValue
+  -> AtlasConfederationWitness source
+  -> [AtlasConfederationObjectIndex source]
+  -> HorizontalSumObserver
        (SurveyReports (AtlasConfederationObject scope index))
        (SurveyReports (AtlasConfederationObject scope index))
-       source
-  -> AtlasConfederationHom source
-       (AtlasConfederationObject (MergedAtlasConfederationScope scope scope) (Either index index))
-surveyDestinations offices (HorizontalSumValue l r survey (SurveyReport x) (SurveyReport y)) =
-  composeAtlasConfederationHoms (atlasHorizontalSumHom l r offices offices x y) survey
+       source [Either index index]
+surveyDestinations offices source tags =
+  horizontalSumObserver (surveyReports offices) (surveyReports offices)
+    (\(HorizontalSumGenerator (Survey l r survey (SurveyReport x) (SurveyReport y))) ->
+      let path = composeAtlasConfederationHoms (atlasHorizontalSumHom l r offices offices x y) survey
+      in map (mapAtlasConfederationIndex source path) tags)
+    (const ())
 
 testSurveyLookups :: IO ()
 testSurveyLookups =
@@ -4158,9 +4153,10 @@ testSurveyLookups =
         first = leftAtlasConfederationInclusion local local
         second = rightAtlasConfederationInclusion local local
         lookupAt arrow = mapStableConfederalData reports arrow here
-        destinations value =
-          map (mapAtlasConfederationIndex source (surveyDestinations offices value))
-            [Left (), Right ()]
+        observer = surveyDestinations offices source [Left (), Right ()]
+        destinations value = withHorizontalSumValue value observer
+        move = HorizontalSumLookup (SurveyLookups identityAtlasConfederationHom
+          (OfficeLookup local offices second here) (OfficeLookup local offices first here))
         expected = [Left (Right ()), Right (Left ())]
         bothLate = mapStableConfederalData joint
           (atlasHorizontalSumHom local local offices offices second first)
@@ -4174,6 +4170,10 @@ testSurveyLookups =
         early l r = horizontalSumValue local local (lookupAt l) (lookupAt r)
     assert "either office can perform its own lookup"
       (all ((== expected) . destinations) [bothLate, leftEarly, rightEarly, early second first])
+    assert "the observer reads the same destinations on both sides of a paired lookup"
+      (horizontalSumObserverLookup observer move `seq`
+        destinations (presentHorizontalSum (lookupInSurvey move)) == expected
+        && destinations (presentHorizontalSum (lookupInReports reports reports move)) == expected)
     assert "switching one inclusion changes the selected tag"
       (destinations (early first first) == [Left (Left ()), Right (Left ())])
 

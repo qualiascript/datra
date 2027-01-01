@@ -15,7 +15,7 @@ variable {A B C D : Action.{u}} {S T L R L' R' : Object}
 def merged (L R : Object) : Object :=
   ⟨L.Index ⊕ R.Index, AtlasConfederation.merge L.family R.family⟩
 
-/-- The five fields of HorizontalSumValue. The reports are indexed by
+/-- The five fields of HorizontalSumGenerator. The reports are indexed by
 the actual two families at the end of the stored survey. -/
 structure Raw (A B : Action.{u}) (S : Object) where
   left : Object
@@ -34,9 +34,11 @@ def Raw.reindex (f : T ⟶ S) (p : Raw A B S) : Raw A B T :=
 def Raw.map (a : A ⟶ C) (b : B ⟶ D) (p : Raw A B S) : Raw C D S :=
   ⟨p.left, p.right, p.survey, a.app (op p.left) p.first, b.app (op p.right) p.second⟩
 
+-- ALIGN: HOR-SUM-IDENTITY.
 theorem reindex_identity (p : Raw A B S) : p.reindex (𝟙 S) = p := by
   simp [Raw.reindex]
 
+-- ALIGN: HOR-SUM-COMPOSITION.
 theorem reindex_comp {U : Object} (g : T ⟶ S) (f : U ⟶ T) (p : Raw A B S) :
     p.reindex (f ≫ g) = (p.reindex g).reindex f := by
   simp [Raw.reindex]
@@ -63,6 +65,91 @@ with its chosen source and target witnesses. -/
 def paired (a : Path L L') (b : Path R R') : merged L R ⟶ merged L' R' :=
   (AtlasHom.primitive (AtlasConfederation.NativeHom.pair (runPath a) (runPath b)).toHom :
     Syntax (merged L R) (merged L' R'))
+
+namespace Raw
+
+/-- Move the two selected paths between the survey and the reports.
+Either path may be the identity. Pairing acts on the actual component
+maps, even when the two destinations have the same Atlas. -/
+inductive Lookup (A B : Action.{u}) (S : Object) : Raw A B S → Raw A B S → Prop where
+  | restrict {L R L' R' : Object} (survey : S ⟶ merged L R) (a : Path L L') (b : Path R R')
+      (x : A.obj (op L')) (y : B.obj (op R')) :
+      Lookup A B S ⟨L', R', survey ≫ paired a b, x, y⟩
+        ⟨L, R, survey, A.map (Quiver.Hom.op (project a : L ⟶ L')) x,
+          B.map (Quiver.Hom.op (project b : R ⟶ R')) y⟩
+
+variable {Z : Sort*}
+
+def Balanced (read : Raw A B S → Z) : Prop :=
+  ∀ ⦃p q⦄, Lookup A B S p q → read p = read q
+
+-- ALIGN: HOR-SUM-RAW-OBSERVER.
+theorem balanced_iff (read : Raw A B S → Z) :
+    Balanced read ↔ ∃! observe : Quot (Lookup A B S) → Z, ∀ p, observe (Quot.mk _ p) = read p :=
+  quotient_observer_iff _ read
+
+-- ALIGN: HOR-SUM-RAW-REINDEX.
+theorem Lookup.reindex (f : T ⟶ S) {p q : Raw A B S} (h : Lookup A B S p q) :
+    Lookup A B T (p.reindex f) (q.reindex f) := by
+  cases h with
+  | restrict u a b x y =>
+      simp only [Raw.reindex, ← Category.assoc]
+      exact .restrict (f ≫ u) a b x y
+
+-- ALIGN: HOR-SUM-RAW-MAP.
+theorem Lookup.map (α : A ⟶ C) (β : B ⟶ D) {p q : Raw A B S} (h : Lookup A B S p q) :
+    Lookup C D S (p.map α β) (q.map α β) := by
+  cases h with
+  | restrict u a b x y =>
+      have ha := congrFun (α.naturality (Quiver.Hom.op (project a : _ ⟶ _))) x
+      have hb := congrFun (β.naturality (Quiver.Hom.op (project b : _ ⟶ _))) y
+      simp only [types_comp_apply] at ha hb
+      simp only [Raw.map, ha, hb]
+      exact .restrict u a b _ _
+
+open StableConfederalData.Stored
+
+/-- Descent depends on agreement of the actual actions at both ends of
+each component. A symbolic unit requires the same action on both sides. -/
+-- ALIGN: HOR-SUM-STORED-MAP.
+theorem observer_natural {a : Tree A C} {b : Tree B D}
+    (first : BetweenActions A C a) (second : BetweenActions B D b)
+    {read : Raw C D S → Z} (law : Balanced read) :
+    Balanced (fun p : Raw A B S => read (p.map
+      (StableConfederalData.Stored.interpret a first) (StableConfederalData.Stored.interpret b second))) :=
+  fun _ _ h => law (h.map _ _)
+
+end Raw
+
+namespace Encoding
+
+open StableConfederalData (wrap wrapIso)
+variable {V W : Object → Type (max 2 u)}
+  (pack : ∀ X, Raw A B X ≃ V X) (pack' : ∀ X, Raw C D X ≃ W X)
+
+-- ALIGN: HOR-SUM-ENCODE.
+def encoded := wrap (action A B) V pack
+
+-- ALIGN: HOR-SUM-ENCODE-REINDEX.
+theorem reindex (f : T ⟶ S) (v : V S) :
+    (encoded pack).map f.op v = pack T (((pack S).symm v).reindex f) := rfl
+
+-- ALIGN: HOR-SUM-ENCODE-ARROW.
+def transform (a : A ⟶ C) (b : B ⟶ D) : encoded pack ⟶ encoded pack' :=
+  (wrapIso (action A B) V pack).inv ≫ arrow a b ≫ (wrapIso (action C D) W pack').hom
+
+-- ALIGN: HOR-SUM-ENCODE-MAP.
+theorem component (a : A ⟶ C) (b : B ⟶ D) (v : V S) :
+    (transform pack pack' a b).app (op S) v =
+      pack' S (((pack S).symm v).map a b) := rfl
+
+-- ALIGN: HOR-SUM-ENCODE-SQUARE.
+theorem square (a : A ⟶ C) (b : B ⟶ D) (f : T ⟶ S) (v : V S) :
+    (transform pack pack' a b).app (op T) ((encoded pack).map f.op v) =
+      (encoded pack').map f.op ((transform pack pack' a b).app (op S) v) :=
+  congrFun ((transform pack pack' a b).naturality f.op) v
+
+end Encoding
 
 noncomputable section
 
@@ -168,6 +255,14 @@ theorem present_lookup (survey : S ⟶ merged L R) (a : Path L L') (b : Path R R
   simp only [realize, interpretation.map_comp, Category.assoc, paired_interpret, p.along, q.along]
   rw [← Category.assoc]
   exact Move.restrict _ _ _ _ _
+
+/-- Observing the executable reports first requires the two along laws.
+No claim is made that equality of arbitrary generator syntax is semantic equality. -/
+-- ALIGN: HOR-SUM-RAW-PRESENT.
+theorem present_balanced (S : Object) : Raw.Balanced (present p q (S := S)) := by
+  intro v w step
+  cases step with
+  | restrict u a b x y => exact present_lookup p q u a b x y
 
 /-- In particular the Day observation of the native action commutes
 with precomposition at every executable source. -/

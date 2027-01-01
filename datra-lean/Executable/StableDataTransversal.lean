@@ -1,6 +1,20 @@
 import Executable.Atlas.StableTransversal
 import Executable.DataTransversal
 
+/-- A handler descends to the quotient exactly when one generating move
+preserves its result. Used for both Kan extension and Day convolution. -/
+theorem Datra.Executable.quotient_observer_iff {P : Sort*} {R : Sort*} (step : P → P → Prop) (read : P → R) :
+    (∀ ⦃p q⦄, step p q → read p = read q) ↔
+      ∃! observe : Quot step → R, ∀ p, observe (Quot.mk _ p) = read p := by
+  constructor
+  · intro law
+    refine ⟨Quot.lift read (fun _ _ h => law h), fun _ => rfl, ?_⟩
+    intro observe h
+    funext v
+    exact Quot.inductionOn v h
+  · rintro ⟨observe, h, _⟩ p q hstep
+    rw [← h p, ← h q, Quot.sound hstep]
+
 namespace Datra.Executable.StableDataTransversal
 
 open CategoryTheory Opposite
@@ -33,18 +47,6 @@ theorem move (u : X ⟶ StaAtlTravInc.obj B) (a : B ⟶ C) (x : F.obj (op C)) :
   Quot.sound (Move.restrict u a x)
 
 variable {R : Sort*}
-
-private theorem quotient_observer_iff {P : Sort*} (step : P → P → Prop) (read : P → R) :
-    (∀ ⦃p q⦄, step p q → read p = read q) ↔
-      ∃! observe : Quot step → R, ∀ p, observe (Quot.mk _ p) = read p := by
-  constructor
-  · intro law
-    refine ⟨Quot.lift read (fun _ _ h => law h), fun _ => rfl, ?_⟩
-    intro observe h
-    funext v
-    exact Quot.inductionOn v h
-  · rintro ⟨observe, h, _⟩ p q hstep
-    rw [← h p, ← h q, Quot.sound hstep]
 
 /-- The condition on a rank-polymorphic observer of the three fields. -/
 def Respects (read : Representative F X → R) : Prop :=

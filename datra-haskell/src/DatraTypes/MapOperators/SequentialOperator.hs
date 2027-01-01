@@ -39,9 +39,9 @@ import AtlasSequence
 import Data.Kind (Type)
 import Data.List.NonEmpty (NonEmpty (..))
 import HorizontalSum
-  ( HorizontalSumValue (..)
+  ( HorizontalSumGenerator (..), Survey (..)
   , HorizontalSumValues
-  , horizontalSumValue
+  , horizontalSumGenerator, horizontalSumGenerators, presentHorizontalSum
   )
 import HorizontalSum.Syntax ((|+|))
 import Numeric.Natural (Natural)
@@ -64,7 +64,7 @@ data SequentialOperatorValues (left :: Type) (right :: Type)
 type role SequentialOperatorValue nominal nominal nominal
 newtype SequentialOperatorValue left right object =
   SequentialOperatorValue
-    (HorizontalSumValue left right object)
+    (HorizontalSumGenerator left right object)
 
 type instance
   StableConfederalDataValue
@@ -106,7 +106,7 @@ instance {-# OVERLAPPING #-}
     SequentialPresentation (SequentialOperatorValues left right) where
   sequentialPresentationMembers _
       (SequentialOperatorValue
-        (HorizontalSumValue left right _ leftValue rightValue)) =
+        (HorizontalSumGenerator (Survey left right _ leftValue rightValue))) =
     sequentialPresentationMembers left leftValue
       <> sequentialPresentationMembers right rightValue
 
@@ -163,7 +163,7 @@ sequentialValue
          (Either leftIndex rightIndex))
 sequentialValue left right leftValue rightValue =
   SequentialOperatorValue
-    (horizontalSumValue left right leftValue rightValue)
+    (horizontalSumGenerator left right leftValue rightValue)
 
 -- | Form a sequential universal object. Its presheaf action is inherited
 -- from DatraCore's Day convolution; only its Atlas presentation is flattened.
@@ -175,7 +175,7 @@ sequentialOperator
 sequentialOperator left right =
   wrapStableConfederalData summed unwrap SequentialOperatorValue
   where
-    summed = left |+| right
+    summed = horizontalSumGenerators left right
     unwrap (SequentialOperatorValue value) = value
 
 -- | Forget the flattened geometric presentation, retaining the universal
@@ -191,9 +191,7 @@ sequentialToHorizontalSum left right =
   forgetStableConfederalDataWrapper
     (sequentialOperator left right)
     (left |+| right)
-    unwrap
-  where
-    unwrap (SequentialOperatorValue value) = value
+    (\(SequentialOperatorValue value) -> presentHorizontalSum value)
 
 makeTraversal
   :: NonEmpty AtlasSequenceMember
@@ -251,7 +249,7 @@ withSequentialAtlasTraversals
   -> result
 withSequentialAtlasTraversals
     (SequentialOperatorValue
-      (HorizontalSumValue left right _ leftValue rightValue))
+      (HorizontalSumGenerator (Survey left right _ leftValue rightValue)))
     useSequence =
   let members =
         sequentialPresentationMembers left leftValue
