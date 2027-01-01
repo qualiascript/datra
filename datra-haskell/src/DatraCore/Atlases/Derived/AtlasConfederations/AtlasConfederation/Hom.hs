@@ -170,6 +170,15 @@ indexedAction :: AtlasConfederationAction a i b j
        (AtlasConfederationObjectIndex (AtlasConfederationObject b j))
 indexedAction action = action
 
+-- The public projections apply the very functions packed by the
+-- constructor, at a tag of the indexed source object.
+{-@ predicate PacksFamilyAction S T F G H =
+      H == PrimitiveAtlasConfederationHom (indexedAction (AtlasConfederationAction S T F G)) @-}
+{-@ predicate StoredFamilyIndex S T F G I J =
+      J == actionIndex (indexedAction (AtlasConfederationAction S T F G)) I @-}
+{-@ predicate StoredFamilyPath S T F G I P =
+      P == actionPath (indexedAction (AtlasConfederationAction S T F G)) I @-}
+
 -- ALIGN: ATLAS-CONFEDERATION-SELECTED-PATHS.
 {-@ reflect atlasConfederationHom @-}
 {-@ atlasConfederationHom :: s:AtlasConfederation a i -> t:AtlasConfederation b j

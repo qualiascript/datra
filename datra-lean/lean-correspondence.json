@@ -14451,7 +14451,10 @@
       ],
       "predicates": [
         "SelectedPath",
-        "FamilyOwnedBy"
+        "FamilyOwnedBy",
+        "PacksFamilyAction",
+        "StoredFamilyIndex",
+        "StoredFamilyPath"
       ],
       "refinements": [
         "indexedFamily",
@@ -14498,6 +14501,8 @@
         "Occurrence"
       ],
       "reflected": [
+        "singletonTag",
+        "singletonPath",
         "singletonAtlasConfederationHom",
         "injectLeft",
         "injectRight",
@@ -14517,6 +14522,7 @@
         "mergeAtlasConfederationHoms"
       ],
       "refinements": [
+        "singletonPath",
         "singletonAtlasConfederationHom",
         "inclusionPath",
         "leftInclusionPath",
@@ -14537,8 +14543,15 @@
       "embeddings": [],
       "predicates": [
         "FamilyPrimitive",
+        "FamilyActionAt",
+        "SingletonActionAt",
         "MergedMember",
-        "FamilyBetween"
+        "LeftActionAt",
+        "RightActionAt",
+        "FamilyBetween",
+        "BranchTagIs",
+        "BranchPathIs",
+        "PairedActionAt"
       ],
       "refinement_aliases": [],
       "opaque_reflected": [

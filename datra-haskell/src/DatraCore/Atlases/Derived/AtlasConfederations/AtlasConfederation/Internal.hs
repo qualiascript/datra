@@ -32,6 +32,32 @@ import StableAtlasTransversal.Core (StableAtlasTransversal)
       confederationTarget A == Just (atlasConfederationOwner (atlasConfederationWitness T)) &&
       targetAtlasConfederationWitness (atlasConfederationWitness S) A == atlasConfederationWitness T @-}
 
+-- State which functions enter the primitive, and what each returns at
+-- the supplied occurrence, while both indices still have concrete types.
+{-@ predicate FamilyActionAt S T F G H I J P =
+      PacksFamilyAction S T F G H && F I == J && G I == P @-}
+
+{-@ predicate SingletonActionAt S T A H I J P =
+      FamilyActionAt (singletonAtlasConfederation S) (singletonAtlasConfederation T)
+        singletonTag (singletonPath S T A) H I J P @-}
+
+{-@ reflect singletonTag @-}
+singletonTag :: () -> ()
+singletonTag tag = tag
+
+{-@ reflect singletonPath @-}
+{-@ singletonPath :: source:Atlas a s d o f -> target:Atlas b t e p g
+      -> {arrow:StableAtlasTransversal (AtlasObject a s d) (AtlasObject b t e) |
+           StableComponentOwners (atlasWitness source) (atlasWitness target) arrow}
+      -> tag:() -> {path:AtlasConfederationComponentHom |
+           atlasConfederationComponentSource path == atlasConfederationComponentWitness (atlasWitness source)
+        && atlasConfederationComponentTarget path == atlasConfederationComponentWitness (atlasWitness target)} @-}
+singletonPath :: Atlas a s d o f -> Atlas b t e p g
+  -> StableAtlasTransversal (AtlasObject a s d) (AtlasObject b t e)
+  -> () -> AtlasConfederationComponentHom
+singletonPath source target arrow _ =
+  atlasConfederationComponentHom (atlasWitness source) (atlasWitness target) arrow
+
 -- | The arrow action of the singleton-confederation embedding.
 -- ALIGN: ATLAS-CONFEDERATION-SINGLETON-ARROW.
 {-@ reflect singletonAtlasConfederationHom @-}
@@ -69,11 +95,8 @@ singletonAtlasConfederationHom sourceAtlas targetAtlas transversal =
   atlasConfederationHom
     (singletonAtlasConfederation sourceAtlas)
     (singletonAtlasConfederation targetAtlas)
-    (\tag -> tag)
-    (\_ -> atlasConfederationComponentHom
-      (atlasWitness sourceAtlas)
-      (atlasWitness targetAtlas)
-      transversal)
+    singletonTag
+    (singletonPath sourceAtlas targetAtlas transversal)
 
 -- Pass named injections so the dependent path sees the same tag as the
 -- public index projection when the constructor is partially applied.
@@ -116,6 +139,13 @@ leftInclusionPath left _ tag = inclusionPath left tag
 rightInclusionPath :: AtlasConfederation a i -> AtlasConfederation b j
   -> j -> AtlasConfederationComponentHom
 rightInclusionPath _ right tag = inclusionPath right tag
+
+{-@ predicate LeftActionAt L R H I J P =
+      FamilyActionAt L (mergeAtlasConfederations L R)
+        (injectLeft R) (leftInclusionPath L R) H I J P @-}
+{-@ predicate RightActionAt L R H I J P =
+      FamilyActionAt R (mergeAtlasConfederations L R)
+        (injectRight L) (rightInclusionPath L R) H I J P @-}
 
 -- | Include the left family into a tagged merge using identity component
 -- arrows.
@@ -269,6 +299,18 @@ pairedPath :: AtlasConfederation a i -> AtlasConfederation b j
 pairedPath ls rs lt rt left right tag = case tag of
   Left i -> branchPath ls lt left i
   Right j -> branchPath rs rt right j
+
+-- Compare the selected branch with the two projections of its input arrow.
+{-@ predicate BranchTagIs S T H I J =
+      J == concreteTag T (mapAtlasConfederationIndex (atlasConfederationWitness S) H
+                              (occurrenceTag (indexedOccurrence S I))) @-}
+{-@ predicate BranchPathIs S H I P =
+      P == mapAtlasConfederationComponent (atlasConfederationWitness S) H
+               (occurrenceTag (indexedOccurrence S I)) @-}
+
+{-@ predicate PairedActionAt LS RS LT RT A B H I J P =
+      FamilyActionAt (mergeAtlasConfederations LS RS) (mergeAtlasConfederations LT RT)
+        (pairedIndex LS RS LT RT A B) (pairedPath LS RS LT RT A B) H I J P @-}
 
 -- | Apply two confederation morphisms componentwise to merged
 -- confederations.  The tag map is 'Either'-functorial and each branch retains
