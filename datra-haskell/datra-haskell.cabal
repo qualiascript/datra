@@ -426,6 +426,7 @@ library
         DataTransversal.Internal
         StableDataTransversal.Internal
         StableDataTransversal.Representative
+        StableConfederalData.Presheaf
         StableConfederalData.Internal
         HorizontalSum.Internal
         StableConfederalDataMonoidal.Internal

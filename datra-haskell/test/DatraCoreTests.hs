@@ -4249,6 +4249,8 @@ testRestrictedDataTransformations = do
       double = testTransversalEndomorphism (* 2)
       afterIncrement = composeDataTransversalHoms double increment
       afterDouble = increment Category.. double
+      confederalForward = composeStableConfederalDataHoms doubleStableConfederalData incrementStableConfederalData
+      confederalReverse = incrementStableConfederalData Category.. doubleStableConfederalData
       emptyConfederationIdentity =
         identityAtlasConfederationHom
           :: AtlasConfederationHom
@@ -4355,6 +4357,10 @@ testRestrictedDataTransformations = do
           identityAtlasConfederationHom
           input `seq`
             pure ()
+  stableConfederalDataHomComposition doubleStableConfederalData incrementStableConfederalData input `seq`
+    stableConfederalDataHomLeftIdentity confederalForward `seq`
+    stableConfederalDataHomRightIdentity confederalForward `seq`
+    emptyMapLookup emptyConfederationIdentity emptyConfederationIdentity `seq` pure ()
   stableConfederalDataIdentity
       emptyMap emptyConfederationIdentity `seq`
     stableConfederalDataComposition
@@ -4364,7 +4370,7 @@ testRestrictedDataTransformations = do
       emptyConfederationIdentity `seq`
         targetAtlasConfederationWitness
           (atlasConfederationWitness emptyAtlasConfederation)
-          reindexedEmptyMapIdentity `seq`
+          (emptyPath reindexedEmptyMapIdentity) `seq`
             pure ()
   stableConfederalDataIdentity
       summedTransformation summedValue `seq`
@@ -4432,9 +4438,11 @@ testRestrictedDataTransformations = do
         (incrementStableDataTransversal
           Category.. incrementStableDataTransversal)
         input == TestRestrictedDataValue 31
+      && mapStableConfederalDataHom identityStableConfederalDataHom input == input
+      && mapStableConfederalDataHom confederalForward input == TestRestrictedDataValue 60
+      && mapStableConfederalDataHom confederalReverse input == TestRestrictedDataValue 59
       && mapStableConfederalDataHom
-        (incrementStableConfederalData
-          Category.. incrementStableConfederalData)
+        (incrementStableConfederalData Category.. incrementStableConfederalData)
         input == TestRestrictedDataValue 31
       && horizontalSumComponents
         (mapStableConfederalDataHom summedHom summedValue)

@@ -14,17 +14,16 @@ module HorizontalSum.Internal
   , horizontalSumHom
   ) where
 
-import AtlasConfederation
-  ( AtlasConfederation
-  , AtlasConfederationHom
+import AtlasConfederation.Presentation (AtlasConfederation, MergedAtlasConfederationScope)
+import AtlasConfederation.Hom
+  ( AtlasConfederationHom
   , AtlasConfederationObject
-  , MergedAtlasConfederationScope
   , composeAtlasConfederationHoms
   , identityAtlasConfederationHom
   )
 import Data.Kind (Type)
 import Prelude (Either, const)
-import StableConfederalData
+import StableConfederalData.Presheaf
   ( StableConfederalData
   , StableConfederalDataHom
   , StableConfederalDataValue

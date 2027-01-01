@@ -2603,17 +2603,27 @@ DATA_TRANSVERSAL_PUBLIC_GUARDS = {
 }
 
 
-def stable_transversal_fixture(text):
-    """Specialize the same action and transformation checks to stable arrows."""
-    return (text.replace("AtlasTransversal", "StableAtlasTransversal")
-                .replace("DataTransversal", "StableDataTransversal")
-                .replace("dataTransversal", "stableDataTransversal"))
+def presheaf_fixture(text, arrow, carrier):
+    """Instantiate the same laws for each kind of input arrow and report."""
+    return (text.replace("AtlasTransversal", arrow)
+                .replace("DataTransversal", carrier)
+                .replace("dataTransversal", carrier[:1].lower() + carrier[1:]))
+
+
+def presheaf_guards(label, family):
+    return {name.replace("data transversal ", label + " ", 1): presheaf_fixture(case, *family)
+            for name, case in DATA_TRANSVERSAL_PUBLIC_GUARDS.items()}
+
+
+PRESHEAF_OBSERVATIONS = DATA_TRANSVERSAL_PUBLIC_SOURCE.split("import DataTransversal\n", 1)[1]
+STABLE_PRESHEAF = ("StableAtlasTransversal", "StableDataTransversal")
+CONFEDERAL_PRESHEAF = ("AtlasConfederationHom", "StableConfederalData")
 
 
 # The observer and the presheaf depend on the same StableDataTransversal
 # interface. Share one positive client and one batch of rejection cases.
-STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE = KAN_OBSERVER_PUBLIC_SOURCE + stable_transversal_fixture(
-    DATA_TRANSVERSAL_PUBLIC_SOURCE.split("import DataTransversal\n", 1)[1])
+STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE = KAN_OBSERVER_PUBLIC_SOURCE + presheaf_fixture(
+    PRESHEAF_OBSERVATIONS, *STABLE_PRESHEAF)
 STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS = {
     **KAN_OBSERVER_PUBLIC_GUARDS,
     **{"stable extension " + label: public_observation_guard(
@@ -2628,8 +2638,52 @@ STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS = {
            ("applies the arrow action", "Hom", "out ==", "out /="),
            ("rejects mismatched intermediate actions", "Hom", "stableDataTransversalCompatible h", "True"),
        ]},
-    **{"stable " + label: stable_transversal_fixture(case)
-       for label, case in DATA_TRANSVERSAL_PUBLIC_GUARDS.items()},
+    **presheaf_guards("stable data transversal", STABLE_PRESHEAF),
+}
+
+
+CONFEDERAL_PRESHEAF_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE RankNTypes #-}
+{-# LANGUAGE TypeFamilies #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module ConfederalPresheafPublicGuard where
+import AtlasConfederation.Hom (AtlasConfederationHom, composeAtlasConfederationHoms, identityAtlasConfederationHom)
+import StableConfederalData.Presheaf
+
+{-@ observedIso :: pack:(a -> b) -> unpack:(b -> a)
+      -> (x:a -> {unpack (pack x) == x})
+      -> (y:b -> {pack (unpack y) == y}) -> PathIso a b @-}
+observedIso :: (a -> b) -> (b -> a) -> (a -> ()) -> (b -> ()) -> PathIso a b
+observedIso = PathIso
+
+{-@ observedRepresented :: rep:Representation v t -> f:AtlasConfederationHom a b
+      -> x:StableConfederalDataValue v b
+      -> {representedPath rep (mapStableConfederalData (represented rep) f x)
+            == composeAtlasConfederationHoms (representedPath rep x) f} @-}
+observedRepresented :: Representation v t -> AtlasConfederationHom a b -> StableConfederalDataValue v b -> ()
+observedRepresented = representedLookup
+
+{-@ observedEmpty :: f:AtlasConfederationHom a b -> x:StableConfederalDataValue EmptyMapValues b
+      -> {emptyPath (mapStableConfederalData emptyMap f x)
+            == composeAtlasConfederationHoms (emptyPath x) f} @-}
+observedEmpty :: AtlasConfederationHom a b -> StableConfederalDataValue EmptyMapValues b -> ()
+observedEmpty = emptyMapLookup
+""" + presheaf_fixture(PRESHEAF_OBSERVATIONS, *CONFEDERAL_PRESHEAF)
+
+CONFEDERAL_PRESHEAF_GUARDS = {
+    **presheaf_guards("confederal data", CONFEDERAL_PRESHEAF),
+    **{"confederal representation " + label: public_observation_guard(
+        CONFEDERAL_PRESHEAF_SOURCE, "observed" + observer, old, new)
+       for label, observer, old, new in [
+           ("recovers every path", "Iso", "unpack (pack x) == x", "True"),
+           ("recovers every report", "Iso", "pack (unpack y) == y", "True"),
+           ("precomposes paths", "Represented", "== composeAtlasConfederationHoms", "/= composeAtlasConfederationHoms"),
+           ("retains empty paths", "Empty", "== composeAtlasConfederationHoms", "/= composeAtlasConfederationHoms"),
+       ]},
 }
 
 
@@ -33412,6 +33466,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(DATA_TRANSVERSAL_PUBLIC_SOURCE, DATA_TRANSVERSAL_PUBLIC_GUARDS)
         check_group(KAN_REPRESENTATIVE_PUBLIC_SOURCE, KAN_REPRESENTATIVE_PUBLIC_GUARDS)
         check_group(STABLE_DATA_TRANSVERSAL_PUBLIC_SOURCE, STABLE_DATA_TRANSVERSAL_PUBLIC_GUARDS)
+        check_group(CONFEDERAL_PRESHEAF_SOURCE, CONFEDERAL_PRESHEAF_GUARDS)
         check_group(DATA_TRANSFORMATION_MAP_PUBLIC_SOURCE, DATA_TRANSFORMATION_MAP_PUBLIC_GUARDS)
         check_group(EXPEDITION_PUBLIC_SOURCE, EXPEDITION_PUBLIC_GUARDS)
         check_group(NAVIGATION_PUBLIC_SOURCE, NAVIGATION_PUBLIC_GUARDS)

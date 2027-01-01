@@ -10,8 +10,10 @@ module StableConfederalData
   , stableConfederalDataHom
   , mapStableConfederalDataHom
   , stableConfederalDataHomNaturality
-  , EmptyMapValues
-  , emptyMap
+  , identityStableConfederalDataHom, composeStableConfederalDataHoms
+  , stableConfederalDataHomLeftIdentity, stableConfederalDataHomRightIdentity
+  , stableConfederalDataHomComposition
+  , EmptyMapValues, emptyMap, emptyPath, emptyMapLookup
   , EmbeddedAtlasMap
   , embedAtlasMap
   , RestrictedStableConfederalData
@@ -35,36 +37,4 @@ module StableConfederalData
   ) where
 
 import StableConfederalData.Internal
-  ( EmptyMapValues
-  , EmbeddedAtlasFederation
-  , EmbeddedAtlasFederationValue
-  , EmbeddedAtlasMap
-  , ForgottenAtlasFederation
-  , StableConfederalData
-  , StableConfederalDataHom
-  , StableConfederalDataForgetfulFunctor (..)
-  , StableConfederalDataValue
-  , emptyMap
-  , ForgottenStableConfederalData
-  , forgetStableConfederalDataToDataTransformation
-  , forgetStableConfederalDataHomToDataTransformation
-  , forgetAtlasFederationToDataTransformation
-  , embeddedAtlasFederationValue
-  , embedAtlasFederation
-  , embedAtlasMap
-  , mapStableConfederalData
-  , mapStableConfederalDataHom
-  , RestrictedStableConfederalData
-  , RestrictedStableConfederalDataValue
-  , restrictedStableConfederalDataValue
-  , restrictStableConfederalDataToStableAtlases
-  , restrictStableConfederalDataHomToStableAtlases
-  , stableConfederalData
-  , stableConfederalDataComposition
-  , stableConfederalDataHom
-  , stableConfederalDataHomNaturality
-  , stableConfederalDataIdentity
-  , stableConfederalDataForgetfulFunctor
-  , withRestrictedStableConfederalDataValue
-  , withEmbeddedAtlasFederationValue
-  )
+import StableConfederalData.Presheaf

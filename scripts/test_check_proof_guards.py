@@ -523,6 +523,23 @@ class BatchedGuardTests(unittest.TestCase):
         for case in ("requires the actual stable endpoints", "rejects mismatched intermediate actions"):
             self.assertNotIn("stableDataTransversalCompatible h", cases["stable extension " + case])
 
+    def test_confederal_presheaf_shares_the_action_checks_and_tests_each_inverse(self):
+        source = guards.CONFEDERAL_PRESHEAF_SOURCE
+        cases = guards.CONFEDERAL_PRESHEAF_GUARDS
+        _, batch = guards.guard_checks(source, guard_batches(source, list(cases.items()), 25))
+        self.assertEqual(len(batch.spans), 25)
+        self.assertIn("composeAtlasConfederationHoms g f", source)
+        self.assertIn("stableConfederalDataTarget f == stableConfederalDataSource g", source)
+        self.assertNotIn("AtlasTransversal", source)
+        self.assertNotIn("DataTransversal", source)
+        self.assertIn("/= composeAtlasConfederationHoms (representedPath rep x) f", batch.source)
+        self.assertIn("/= composeAtlasConfederationHoms (emptyPath x) f", batch.source)
+        for name, retained, omitted in (("path", "pack (unpack y)", "unpack (pack x)"),
+                                         ("report", "unpack (pack x)", "pack (unpack y)")):
+            case = cases["confederal representation recovers every " + name]
+            self.assertIn(retained, case)
+            self.assertNotIn(omitted, case)
+
     def test_transversal_presheaf_checks_actions_and_middle_through_the_facade(self):
         source = guards.DATA_TRANSVERSAL_PUBLIC_SOURCE
         cases = guards.DATA_TRANSVERSAL_PUBLIC_GUARDS

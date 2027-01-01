@@ -29,7 +29,7 @@ import Data.Kind (Type)
 import HorizontalSum
   ( HorizontalSumValues
   )
-import StableConfederalData
+import StableConfederalData.Presheaf
   ( StableConfederalData
   , StableConfederalDataHom
   )

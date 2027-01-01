@@ -28,5 +28,5 @@ module StableConfederalDataMonoidal
   ) where
 
 import HorizontalSum
-import StableConfederalData (EmptyMapValues, emptyMap)
+import StableConfederalData.Presheaf (EmptyMapValues, emptyMap)
 import StableConfederalDataMonoidal.Internal

@@ -1,4 +1,5 @@
 import Executable.Atlas.Confederation
+import Executable.DataTransversal
 
 namespace Datra.Executable.StableConfederalData
 
@@ -37,6 +38,92 @@ theorem composite_natural (second : G ⟶ H) (first : F ⟶ G)
       H.map f.op (second.app (op Y) (first.app (op Y) x)) :=
   congrFun ((first ≫ second).naturality f.op) x
 
+/-- The native Hom tree has a symbolic unit and primitive transformations
+with actual endpoints. The same path calculus as for transversals applies
+to arrows of families, using normalized composition of those arrows. -/
+def operations : TransversalPresheaf.Operations Syntax :=
+  ⟨.identity, AtlasHom.composeAtlasHoms⟩
+
+namespace Stored
+
+abbrev Values (F : Action.{u}) (X : Object) := F.obj (op X)
+
+private abbrev opposite {X Y : Object} (f : Syntax X Y) : op Y ⟶ op X :=
+  Quiver.Hom.op (show X ⟶ Y from f)
+
+def action (F : Action.{u}) : TransversalPresheaf.Action operations (Values F) where
+  map f x := F.map (opposite f) x
+  identity x := congrFun (F.map_id _) x
+  composition g f x := congrFun (F.map_comp (opposite g) (opposite f)) x
+
+-- ALIGN: STACONFDA-MAP.
+theorem map (f : X ⟶ Y) (y : Values F Y) :
+    (action F).extend.action (.primitive f) y = F.map f.op y := rfl
+
+-- ALIGN: STACONFDA-IDENTITY.
+theorem identity (x : Values F X) :
+    (action F).map .identity x = x := (action F).identity x
+
+-- ALIGN: STACONFDA-COMPOSE.
+theorem composition (g : Y ⟶ Z) (f : X ⟶ Y) (z : Values F Z) :
+    (action F).map (AtlasHom.composeAtlasHoms g f) z =
+      (action F).map f ((action F).map g z) := (action F).composition g f z
+
+open DataTransformationHom
+
+abbrev Tree (F G : Action.{u}) := TransversalPresheaf.Hom Syntax (Values F) (Values G)
+
+def primitive (η : F ⟶ G) : Tree F G :=
+  TransversalPresheaf.hom (action F) (action G) (fun {S} => η.app (op S))
+    (fun f y => congrFun (η.naturality (opposite f)) y)
+
+abbrev BetweenActions (F G : Action.{u}) (p : Tree F G) :=
+  Between p (action F).extend (action G).extend
+
+-- ALIGN: STACONFDA-HOM-ENDPOINTS.
+theorem primitive_between (η : F ⟶ G) : BetweenActions F G (primitive η) :=
+  .concrete trivial rfl rfl
+
+-- ALIGN: STACONFDA-HOM-SQUARE.
+theorem square {p : Tree F G} (actual : BetweenActions F G p) (f : X ⟶ Y) (y : Values F Y) :
+    component (X := X) p (F.map f.op y) = G.map f.op (component (X := Y) p y) :=
+  TransversalPresheaf.square actual f y
+
+-- ALIGN: STACONFDA-HOM-VALUE.
+def interpret (p : Tree F G) (actual : BetweenActions F G p) : F ⟶ G :=
+  hom F G (fun S => component (X := S) p) (fun f x => square actual f x)
+
+-- ALIGN: STACONFDA-HOM-UNIT.
+theorem interpret_unit (F : Action.{u}) :
+    interpret (identityHom (Values F)) (.unit _) = 𝟙 F := by
+  ext X x
+  rfl
+
+-- ALIGN: STACONFDA-HOM-COMPOSE.
+theorem interpret_compose {g : Tree G H} {f : Tree F G}
+    (second : BetweenActions G H g) (first : BetweenActions F G f) :
+    interpret (compose g f) (second.compose first) =
+      interpret f first ≫ interpret g second := by
+  ext X x
+  exact component_compose (X := X.unop) g f x
+
+-- ALIGN: STACONFDA-HOM-MIDDLE.
+theorem middle {g : Tree G H} {f : Tree F G}
+    {s t : TransversalPresheaf.Action operations (Values G)}
+    (hg : Compatible g) (hf : Compatible f)
+    (tg : source g = some t.extend) (tf : target f = some s.extend) :
+    Compatible (compose g f) ↔ s = t := TransversalPresheaf.middle hg hf tg tf
+
+-- ALIGN: STACONFDA-HOM-LEFT-IDENTITY.
+theorem left_identity (p : Tree F G) : compose (identityHom _) p = p :=
+  TransversalPresheaf.left_identity p
+
+-- ALIGN: STACONFDA-HOM-RIGHT-IDENTITY.
+theorem right_identity (p : Tree F G) : compose p (identityHom _) = p :=
+  TransversalPresheaf.right_identity p
+
+end Stored
+
 /-- One layer of wrapping needs two inverse equations at every object. The
 resulting natural isomorphism supplies the roll and unroll transformations. -/
 def wrap (F : Action.{u}) (Value : Object → Type u)
@@ -65,6 +152,42 @@ def represented (r : Object) := CategoryTheory.yoneda.obj r
 -- ALIGN: STACONFDA-YONEDA-LOOKUP.
 theorem represented_map {r : Object} (f : X ⟶ Y) (v : Y ⟶ r) :
     (represented r).map f.op v = AtlasHom.composeAtlasHoms v f := rfl
+
+/-! Every report is a path into one fixed family, possibly wrapped in a
+carrier specific to that family. The inverse laws belong to the representation. -/
+namespace Representation
+
+variable {R : Object} {V : Object → Type 2} (rep : ∀ X, (X ⟶ R) ≃ V X)
+
+-- ALIGN: STACONFDA-REPRESENTED.
+def presheaf := wrap (represented R) V rep
+
+-- ALIGN: STACONFDA-REPRESENTED-ACTION.
+theorem action (f : X ⟶ Y) (y : V Y) :
+    (presheaf rep).map f.op y =
+      rep X (AtlasHom.composeAtlasHoms ((rep Y).symm y) f) := rfl
+
+-- ALIGN: STACONFDA-REPRESENTED-IDENTITY.
+theorem identity (x : V X) : (presheaf rep).map (𝟙 X).op x = x := by
+  rw [action]
+  exact (congrArg (rep X) (AtlasHom.composeAtlasHoms_right_identity ((rep X).symm x))).trans
+    ((rep X).apply_symm_apply x)
+
+-- ALIGN: STACONFDA-REPRESENTED-COMPOSITION.
+theorem composition (g : Y ⟶ Z) (f : X ⟶ Y) (z : V Z) :
+    (presheaf rep).map (f ≫ g).op z =
+      (presheaf rep).map f.op ((presheaf rep).map g.op z) := by
+  simp only [action, Equiv.symm_apply_apply]
+  exact congrArg (rep X) (AtlasHom.composeAtlasHoms_assoc ((rep Z).symm z) g f)
+
+/-- Recover the exact syntax, including every primitive in the selected path. -/
+-- ALIGN: STACONFDA-REPRESENTED-LOOKUP.
+-- ALIGN: STACONFDA-EMPTY-LOOKUP.
+theorem unwrap (f : X ⟶ Y) (y : V Y) :
+    (rep X).symm ((presheaf rep).map f.op y) =
+      AtlasHom.composeAtlasHoms ((rep Y).symm y) f := (rep X).symm_apply_apply _
+
+end Representation
 
 theorem represented_interpretation {r : Object} (f : X ⟶ Y) (v : Y ⟶ r) :
     interpretation.map ((represented r).map f.op v) =

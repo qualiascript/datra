@@ -15143,22 +15143,141 @@
       "lean_declaration": "reindex"
     },
     {
+      "id": "STACONFDA-MAP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "mapStableConfederalData",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Stored",
+      "lean_declaration": "map"
+    },
+    {
+      "id": "STACONFDA-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "stableConfederalDataIdentity",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Stored",
+      "lean_declaration": "identity"
+    },
+    {
+      "id": "STACONFDA-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "stableConfederalDataComposition",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Stored",
+      "lean_declaration": "composition"
+    },
+    {
+      "id": "STACONFDA-HOM-ENDPOINTS",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "stableConfederalDataHom",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Stored",
+      "lean_declaration": "primitive_between"
+    },
+    {
+      "id": "STACONFDA-HOM-SQUARE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "stableConfederalDataHomNaturality",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Stored",
+      "lean_declaration": "square"
+    },
+    {
+      "id": "STACONFDA-HOM-VALUE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "mapStableConfederalDataHom",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Stored",
+      "lean_declaration": "interpret"
+    },
+    {
+      "id": "STACONFDA-HOM-UNIT",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "identityStableConfederalDataHom",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Stored",
+      "lean_declaration": "interpret_unit"
+    },
+    {
+      "id": "STACONFDA-HOM-COMPOSE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "stableConfederalDataHomComposition",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Stored",
+      "lean_declaration": "interpret_compose"
+    },
+    {
+      "id": "STACONFDA-HOM-MIDDLE",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "composeStableConfederalDataHoms",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Stored",
+      "lean_declaration": "middle"
+    },
+    {
+      "id": "STACONFDA-HOM-LEFT-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "stableConfederalDataHomLeftIdentity",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Stored",
+      "lean_declaration": "left_identity"
+    },
+    {
+      "id": "STACONFDA-HOM-RIGHT-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "stableConfederalDataHomRightIdentity",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Stored",
+      "lean_declaration": "right_identity"
+    },
+    {
+      "id": "STACONFDA-REPRESENTED",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "represented",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Representation",
+      "lean_declaration": "presheaf"
+    },
+    {
+      "id": "STACONFDA-REPRESENTED-ACTION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "representedAction",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Representation",
+      "lean_declaration": "action"
+    },
+    {
+      "id": "STACONFDA-REPRESENTED-IDENTITY",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "representedIdentity",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Representation",
+      "lean_declaration": "identity"
+    },
+    {
+      "id": "STACONFDA-REPRESENTED-COMPOSITION",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "representedComposition",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Representation",
+      "lean_declaration": "composition"
+    },
+    {
+      "id": "STACONFDA-REPRESENTED-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "representedLookup",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Representation",
+      "lean_declaration": "unwrap"
+    },
+    {
+      "id": "STACONFDA-EMPTY-LOOKUP",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "emptyMapLookup",
+      "lean_namespace": "Datra.Executable.StableConfederalData.Representation",
+      "lean_declaration": "unwrap"
+    },
+    {
       "id": "STACONFDA-OBJECT",
-      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
       "haskell_declaration": "stableConfederalData",
       "lean_namespace": "Datra.Executable.StableConfederalData",
       "lean_declaration": "checked"
     },
     {
       "id": "STACONFDA-HOM",
-      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
       "haskell_declaration": "stableConfederalDataHom",
       "lean_namespace": "Datra.Executable.StableConfederalData",
       "lean_declaration": "hom"
     },
     {
       "id": "STACONFDA-NATURALITY",
-      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
       "haskell_declaration": "stableConfederalDataHomNaturality",
       "lean_namespace": "Datra.Executable.StableConfederalData",
       "lean_declaration": "composite_natural"
@@ -15172,8 +15291,8 @@
     },
     {
       "id": "STACONFDA-YONEDA-LOOKUP",
-      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
-      "haskell_declaration": "mapStableConfederalData",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "haskell_declaration": "representedAction",
       "lean_namespace": "Datra.Executable.StableConfederalData",
       "lean_declaration": "represented_map"
     },
@@ -15270,21 +15389,21 @@
     },
     {
       "id": "STACONFDA-EMPTY-UNIT",
-      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
       "haskell_declaration": "emptyMap",
       "lean_namespace": "Datra.Executable.StableConfederalData.EmptyMap",
       "lean_declaration": "dayIso"
     },
     {
       "id": "STACONFDA-EMPTY-OBSERVATION",
-      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
       "haskell_declaration": "emptyMap",
       "lean_namespace": "Datra.Executable.StableConfederalData.EmptyMap",
       "lean_declaration": "observe"
     },
     {
       "id": "STACONFDA-EMPTY-ONTO",
-      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
       "haskell_declaration": "emptyMap",
       "lean_namespace": "Datra.Executable.StableConfederalData.EmptyMap",
       "lean_declaration": "onto"
@@ -18834,12 +18953,80 @@
       "refinement_aliases": []
     },
     {
+      "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Presheaf.hs",
+      "module": "StableConfederalData.Presheaf",
+      "lean_target": "Datra.Executable.StableConfederalData",
+      "coverage": "partial",
+      "reflected": [
+        "applyConfederalAction",
+        "stableConfederalData",
+        "mapStableConfederalData",
+        "applyConfederalComponent",
+        "reindexValue",
+        "reflexiveUnit",
+        "unitAction",
+        "stableConfederalDataHom",
+        "mapStableConfederalDataHom",
+        "identityStableConfederalDataHom",
+        "composeStableConfederalDataHoms",
+        "directPath",
+        "pathIso",
+        "representedAction",
+        "representedIdentity",
+        "representedComposition",
+        "represented",
+        "representedPath",
+        "emptyIso",
+        "emptyRepresentation",
+        "emptyMap",
+        "emptyPath"
+      ],
+      "types": [
+        "StableConfederalDataAction",
+        "StableConfederalData",
+        "StableConfederalDataComponent",
+        "StableConfederalDataNatural",
+        "SameFamily",
+        "StableConfederalDataHom",
+        "ConfederalPath",
+        "UnitAction",
+        "PathIso",
+        "Representation",
+        "EmptyMapValues"
+      ],
+      "measures": [
+        "stableConfederalDataSource",
+        "stableConfederalDataTarget",
+        "stableConfederalDataUnit",
+        "stableConfederalDataCompatible"
+      ],
+      "predicates": [
+        "RetainsConfederalPath"
+      ],
+      "refinements": [
+        "stableConfederalData",
+        "stableConfederalDataIdentity",
+        "stableConfederalDataComposition",
+        "reflexiveUnit",
+        "unitAction",
+        "stableConfederalDataHom",
+        "stableConfederalDataHomNaturality",
+        "identityStableConfederalDataHom",
+        "composeStableConfederalDataHoms",
+        "stableConfederalDataHomLeftIdentity",
+        "stableConfederalDataHomRightIdentity",
+        "unitsAgree",
+        "stableConfederalDataHomComposition",
+        "representedIdentity",
+        "representedComposition",
+        "representedLookup",
+        "emptyMapLookup"
+      ]
+    },
+    {
       "haskell_file": "datra-haskell/src/DatraCore/DataTransformations/StableConfederalData/StableConfederalData/Internal.hs",
       "module": "StableConfederalData.Internal",
       "types": [
-        "StableConfederalData",
-        "StableConfederalDataHom",
-        "EmptyMapValues",
         "EmbeddedAtlasMap",
         "RestrictedStableConfederalData",
         "RestrictedStableConfederalDataValue",
@@ -18847,7 +19034,10 @@
         "EmbeddedAtlasFederation",
         "EmbeddedAtlasFederationValue"
       ],
-      "reflected": [],
+      "reflected": [
+        "federationPath",
+        "federationRepresentation"
+      ],
       "refinements": [],
       "lean_target": "Datra.Executable.StableConfederalData",
       "coverage": "partial",

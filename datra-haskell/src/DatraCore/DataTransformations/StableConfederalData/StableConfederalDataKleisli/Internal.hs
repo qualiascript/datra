@@ -14,7 +14,7 @@ module StableConfederalDataKleisli.Internal
   ) where
 
 import Data.Kind (Type)
-import StableConfederalData
+import StableConfederalData.Presheaf
   ( StableConfederalData
   , StableConfederalDataHom
   , StableConfederalDataValue

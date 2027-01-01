@@ -31,7 +31,7 @@ module StableConfederalDataKleisli.Syntax
 import qualified Control.Category as Category
 import Data.Kind (Type)
 import Prelude hiding ((>>), return)
-import StableConfederalData
+import StableConfederalData.Presheaf
   ( StableConfederalData
   , StableConfederalDataHom
   )
