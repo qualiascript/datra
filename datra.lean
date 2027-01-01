@@ -1,5 +1,6 @@
 import DatraTopology
 import Executable.Ordinal.Public
+import Executable.Ordinal.Observations
 import Executable.DominionLookup
 import Executable.ChainSequence
 import Executable.Atlas.Materialization

@@ -86,6 +86,69 @@
       "lean_declaration": "ordinalLT_correct"
     },
     {
+      "id": "ORDINAL-COMPARE-RESULT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
+      "haskell_declaration": "compareOrdinal",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "compareOrdinal_correct"
+    },
+    {
+      "id": "ORDINAL-NATURAL-MISSING",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
+      "haskell_declaration": "naturalAtOrdinal",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "naturalAtOrdinal_none_iff"
+    },
+    {
+      "id": "ORDINAL-NATURAL-EXACT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
+      "haskell_declaration": "naturalAtOrdinal",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "naturalAtOrdinal_some_iff"
+    },
+    {
+      "id": "ORDINAL-ENUMERATION-DECODE-DOMAIN",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
+      "haskell_declaration": "ordinalAtNaturalRank",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "ordinalAtNaturalRank_none_iff"
+    },
+    {
+      "id": "ORDINAL-ENUMERATION-ENCODE-DOMAIN",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
+      "haskell_declaration": "naturalRankOfOrdinal",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "naturalRankOfOrdinal_none_iff"
+    },
+    {
+      "id": "ORDINAL-ORDER-IRREFLEXIVE",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs",
+      "haskell_declaration": "ordinalLTIrreflexive",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "ordinalLT_irrefl"
+    },
+    {
+      "id": "ORDINAL-ORDER-ASYMMETRIC",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs",
+      "haskell_declaration": "ordinalLTAsymmetric",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "ordinalLT_asymm"
+    },
+    {
+      "id": "ORDINAL-ADD-COEFFICIENTS-LIFT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs",
+      "haskell_declaration": "addCoefficientsLift",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "addCoefficients_lift"
+    },
+    {
+      "id": "ORDINAL-LONG-BOUND",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs",
+      "haskell_declaration": "ordinalLongNotBelowOmega",
+      "lean_namespace": "Datra.Executable.Ordinal",
+      "lean_declaration": "long_notBelowOmega"
+    },
+    {
       "id": "ORDINAL-ADD",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs",
       "haskell_declaration": "addCoefficients",
@@ -13860,6 +13923,7 @@
         "omega",
         "omegaPower",
         "consCoefficient",
+        "compareOrdinal",
         "ordinalLT",
         "coefficientsLT",
         "listLength",
@@ -13870,9 +13934,10 @@
         "naturalAtOrdinal",
         "ordinalAtNaturalRank",
         "naturalRankOfOrdinal",
+        "belowPowerWidth",
+        "notBelowZeros",
         "coefficientTuple",
         "padCoefficients",
-        "listNaturalLength",
         "prependZeros",
         "encodeTuple"
       ],
@@ -13881,6 +13946,7 @@
         "dropLeadingZeros",
         "finiteOrdinal",
         "omegaPower",
+        "compareOrdinal",
         "ordinalLT",
         "coefficientsLT",
         "listLength",
@@ -13892,12 +13958,11 @@
         "notBelowZeros",
         "coefficientTuple",
         "padCoefficients",
-        "listNaturalLength",
         "prependZeros",
         "encodeTuple"
       ],
       "lean_target": "Datra.Executable.Ordinal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"
@@ -13949,7 +14014,7 @@
         "naturalAtOrdinalComplete"
       ],
       "lean_target": "Datra.Executable.Ordinal",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"

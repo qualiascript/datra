@@ -534,6 +534,30 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_ordinal_laws_guard_each_side_of_the_interval_and_lift(self):
+        source = guards.ORDINAL_LAWS_PUBLIC_SOURCE
+        cases = guards.ORDINAL_LAWS_PUBLIC_GUARDS
+        baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 8])
+        self.assertNotIn("DatraOrdinal.Internal", baseline.source)
+        lower = "not (ordinalLT x prefix)"
+        upper = "ordinalLT x (addOrdinals prefix suffix)"
+        total = "total == addOrdinals x y"
+        width = "len (ordinalCoefficients total) == len (ordinalCoefficients x)"
+        for label, removed, kept in (
+            ("subtraction requires the lower bound", lower, upper),
+            ("subtraction requires the upper bound", upper, lower),
+            ("lifting requires the actual sum", total, width),
+            ("lifting requires the unchanged width", width, total),
+        ):
+            with self.subTest(label=label):
+                clause = cases["ordinal law " + label]
+                self.assertNotIn(removed, clause)
+                self.assertIn(kept, clause)
+        self.assertIn("addCoefficientsLift leading xs ys zs", baseline.source)
+        self.assertIn("ordinalLongNotBelowOmega (ordinalCoefficients x)", baseline.source)
+        self.assertIn("ordinalAtNaturalRank width code", baseline.source)
+
     def test_ordinal_encoding_checks_each_inverse_through_the_public_api(self):
         source = guards.ORDINAL_PUBLIC_SOURCE
         cases = guards.ORDINAL_PUBLIC_GUARDS

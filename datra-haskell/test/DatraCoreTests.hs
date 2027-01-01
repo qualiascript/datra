@@ -242,6 +242,18 @@ testDatraOrdinalEnumeration = do
           >>= naturalRankOfOrdinal width) == Just code
   assert "bounded ordinal enumeration round-trips natural ranks"
     (and [roundTrips width code | width <- [1 .. 4], code <- codes])
+  assert "width zero admits exactly code zero and the zero ordinal"
+    ( ordinalAtNaturalRank 0 0 == Just (finiteOrdinal 0)
+      && ordinalAtNaturalRank 0 1 == Nothing
+      && naturalRankOfOrdinal 0 (finiteOrdinal 0) == Just 0
+    )
+  assert "fixed-width enumeration rejects its first excluded ordinal"
+    (all (\width -> isNothing (naturalRankOfOrdinal width (omegaPower width))) [0 .. 4])
+  let increasing = zip [0 :: Int ..] [[], [1], [1000], [1, 0], [1, 1], [1, 10], [2, 0], [1, 0, 0]]
+  assert "Ord and strict comparison use canonical width before lexicographic order"
+    (and [ compare left right == compare i j && ordinalLT left right == (i < j)
+         | (i, xs) <- increasing, (j, ys) <- increasing
+         , let left = ordinal (0 : xs), let right = ordinal ys ])
   assert "omegaPower constructs the expected finite hierarchy"
     ( omegaPower 0 == finiteOrdinal 1
       && omegaPower 1 == omega

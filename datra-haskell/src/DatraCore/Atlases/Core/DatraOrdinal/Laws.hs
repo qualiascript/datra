@@ -373,6 +373,7 @@ ordinalLTIrreflexive
   :: value:Ordinal
   -> { proof:() | not (ordinalLT value value) }
 @-}
+-- ALIGN: ORDINAL-ORDER-IRREFLEXIVE.
 ordinalLTIrreflexive :: Ordinal -> ()
 ordinalLTIrreflexive (Ordinal value) = coefficientsLTIrreflexive value
 
@@ -388,6 +389,7 @@ coefficientsLTIrreflexive (_ : values) = coefficientsLTIrreflexive values
 
 {-@ ordinalLTAsymmetric :: left:Ordinal -> right:Ordinal
       -> {ordinalLT left right => not (ordinalLT right left)} @-}
+-- ALIGN: ORDINAL-ORDER-ASYMMETRIC.
 ordinalLTAsymmetric :: Ordinal -> Ordinal -> ()
 ordinalLTAsymmetric (Ordinal left) (Ordinal right)
   | coefficientsLT left right = coefficientsLTAsymmetric left right
@@ -476,6 +478,7 @@ addCoefficientsLift
          == consNatural leading result }
 @-}
 {-@ ple addCoefficientsLift @-}
+-- ALIGN: ORDINAL-ADD-COEFFICIENTS-LIFT.
 addCoefficientsLift :: Natural -> [Natural] -> [Natural] -> [Natural] -> ()
 addCoefficientsLift _ _ [] _ = ()
 addCoefficientsLift leading prefix suffix@(_ : _) result
@@ -540,6 +543,7 @@ ordinalLongNotBelowOmega
   :: values:{CanonicalCoefficients | len values >= 2}
   -> { proof:() | not (ordinalLT (Ordinal values) omega) }
 @-}
+-- ALIGN: ORDINAL-LONG-BOUND.
 ordinalLongNotBelowOmega :: [Natural] -> ()
 ordinalLongNotBelowOmega values@[leading, lower]
   | leading < 1 = canonicalCoefficients values `seq` ()

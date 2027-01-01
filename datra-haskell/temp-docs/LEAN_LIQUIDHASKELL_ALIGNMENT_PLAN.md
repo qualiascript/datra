@@ -34,12 +34,12 @@ to report coverage. They do not determine which module comes next.
 After a closure, remove its row, reconsider the cost of its dependents
 and run `python3 scripts/audit_alignment.py --remaining` again.
 
-All 45 `AtlasTransposals` modules are aligned. Check `DatraOrdinal.Internal`
-and `DatraOrdinal.Laws` next. Their four dependencies and targets already
-have valid proof interfaces. The public ordinal client exercises normalized
-coefficients and shares the fixed-width enumeration model with the core
-tests. Review the exact domains of the remaining comparison, addition
-and lookup laws before moving to the dependent Folio transports.
+All 45 `AtlasTransposals` modules are aligned. Check `Consolidation.Core`
+next. It has a reusable standalone proof interface. Its composition and
+opposite operations can share a public client that observes both stored
+functions, including a chosen preimage that differs from another section
+of the same map. These laws also support the Folio interval transports
+and the three `Category` instances in `Consolidation.Internal`.
 
 `AtlasConfederations` has 35 of 37 modules aligned. The two pending models
 cover horizontal sum coherence and federation separation. All twelve
@@ -503,12 +503,12 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 1,905 registered correspondences and zero
+The inventory check passes with 1,914 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
-Of 287 inventoried modules, 246 are marked aligned,
-28 partial and 13 pending. Of the partial modules, 15 need proof or observation
+Of 287 inventoried modules, 248 are marked aligned,
+26 partial and 13 pending. Of the partial modules, 13 need proof or observation
 coverage and 13 need construction or contract work. All 13 pending modules
 need executable models. Four also need representation changes, six need
 construction or contract work and three need proof coverage.
@@ -516,14 +516,14 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 1,883 distinct qualified Lean names in the
-manifest and checks the axioms of 957 declarations. Its selection covers
+The native audit resolves all 1,892 distinct qualified Lean names in the
+manifest and checks the axioms of 967 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation and extent
 operations, Charter, data transformations, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, page and Atlas construction,
 materialization at fixed indices, chained Dominion Atlases and coalization.
-Of these declarations, 90 require no axioms. The other 867 use only `propext`, `Classical.choice` and
-`Quot.sound`.
+Of these declarations, 90 require no axioms. The other 877 use only
+`propext`, `Classical.choice` and `Quot.sound`.
 
 The native Lean build passes, including the shared inverse
 interpreter, full raw composition, owning coalition factory, actual Domanial
@@ -2474,7 +2474,7 @@ need to be in place to begin a particular proof.
    Preserve the existing join-after-fmap evaluation order. Complete remaining
    observations and public facades by dependency group.
 
-Close each of the 15 P-only rows alongside the constructor that consumes its
+Close each of the 13 P-only rows alongside the constructor that consumes its
 observations where possible. A pure re-export can share its worker's evidence.
 
 ### Public implementations and re-exports
@@ -2486,7 +2486,7 @@ against their defining modules at final integration.
 
 - The exposed `DatraOrdinal` module defines 11 public operations and seven
   private workers. Its full 89-constraint check and the public client pass,
-  including eleven rejection cases. `naturalsFrom_bounds` and `finitePositions`
+  including sixteen rejection cases. `naturalsFrom_bounds` and `finitePositions`
   establish the finite enumeration bounds. `splitCoefficients_exact` proves
   exact coefficient reconstruction, width, leading coefficient and the
   `hasZeroTail` predicate. `splitFiniteTail_zeroTail` preserves the predicate
@@ -2494,7 +2494,6 @@ against their defining modules at final integration.
   and `multiplyCoefficients_width` cover the multiplication helpers, including
   zero factors. `multiplyOrdinals_denote`, `powerOrdinal_denote` and
   `splitFiniteTail_reconstruct` prove the public arithmetic laws below `ω^ω`.
-  Finish the separate `DatraOrdinal.Internal` and `DatraOrdinal.Laws` audits.
   [Executable ordinal arithmetic](../../datra-lean/Executable/Ordinal/Public.lean) ·
   [Public ordinal operations](../src/DatraCore/Atlases/Core/DatraOrdinal/DatraOrdinal.hs)
 - `Consolidation.Internal` supplies the public `Category` instances for
@@ -2609,6 +2608,48 @@ Run the 46 worker guards with `GUARD_BATCH_SIZE=20` and
 The five public clients and four GHC scope checks take 14 compiler calls
 on a cold guard cache and none on an unchanged replay.
 
+### Ordinal order, intervals and fixed-width lookup
+
+[`DatraOrdinal.Internal`](../src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs)
+uses a single `Natural` length for comparison, addition, subtraction and
+padding. The `Ord` instance delegates to `compareOrdinal`. It tests
+`ordinalLT` before structural equality of the canonical lists.
+[`compareOrdinal_correct`](../../datra-lean/Executable/Ordinal/Observations.lean)
+identifies all three outcomes with comparison of the denotations.
+`ordinalLT_irrefl` and `ordinalLT_asymm` follow from `ordinalLT_correct`.
+The runtime fixture checks all 64 ordered pairs from eight increasing
+coefficient lists, inserting a leading zero on one side.
+
+The [ordinal model](../../datra-lean/Executable/Ordinal.lean) normalizes
+by dropping just the leading zeros. Zero has an empty list.
+`omegaPower n` has a leading one and exactly `n` zeros.
+Addition preserves the maximum width and discards lower terms of the
+left operand according to the right width. The public
+[`DatraOrdinal.Laws`](../src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs)
+checks that translation by a fixed prefix preserves and reflects strict
+comparison and is injective. The two summands occupy disjoint intervals.
+`ordinalSubtractBetween` needs both bounds on the right interval. Its
+result is below the suffix and reconstructs the input after translation.
+`addCoefficients_lift` needs the actual lower sum and unchanged width
+even for raw lists. `ordinal_add_lift` proves the public constructor
+version for a positive leading coefficient.
+
+`naturalAtOrdinal_some_iff` and `naturalAtOrdinal_none_iff` identify
+finite lookup with the finite embedding and failure with length above
+one. `long_notBelowOmega` uses canonicality. The empty tuple admits
+only code zero. `ordinalAtNaturalRank_none_iff` proves that this accounts
+for all decoding failures. `naturalRankOfOrdinal_none_iff` identifies
+the exact excluded range at and above `omegaPower width`.
+`naturalRankOfOrdinal_decode` and `ordinalAtNaturalRank_encode` prove both
+round trips for successful results, including normalization and padding.
+
+The full checks pass 105 constraints for the internal operations, 452 for
+the laws, 89 for the public facade, 48 for addition and 16 for intervals.
+The two public clients selected by `GUARD_FILTER='^ordinal (public |law )'`
+check 16 and 24 rejections respectively. They use two baselines and
+three batches at the default size. The subtraction and lifting cases
+remove one premise at a time.
+
 ### Natural encoding and ordinal coefficients
 
 [`NaturalEncoding`](../src/DatraCore/Atlases/Core/NaturalEncoding.hs)
@@ -2638,7 +2679,8 @@ domain. Width zero admits only code zero.
 
 The [ordinal client](../../scripts/check_proof_guards.py) checks both
 coordinate bounds, both directions for pairs and lists and the public
-ordinal round trip. Its eleven cases need one baseline and one batch.
+ordinal round trip. Its seven encoding cases share the baseline and batch with the other
+nine ordinal observations.
 The focused [fixture runner](../../scripts/check_fixtures.py) checks nine
 pairs and nine lists in both languages, including ordinal normalization.
 Run `python3 scripts/check_fixtures.py --natural-encoding` after the
@@ -3523,8 +3565,8 @@ alone cannot establish ownership of an arbitrary payload.
   dependencies. Keep actual checker artifacts in the certificate fingerprint;
   changing the toolchain still requires genuine proof refreshes.
 - Finish a module's full proof/interface export before checking downstream public
-  clients. The default batch of 16 independent public cases schedules 804
-  compiler calls across 3,252 guards. A batch size of eight schedules 968 calls.
+  clients. The default batch of 16 independent public cases schedules 807
+  compiler calls across 3,281 guards. A batch size of eight schedules 972 calls.
   Each case must produce its own mismatch. A partial batch lists the cases
   missing a mismatch. A solver failure or a diagnostic outside the case spans
   invalidates the entire batch. Use `GUARD_BATCH_SIZE=1` to isolate a failure. Keep the same obligations at every batch size.
@@ -3649,7 +3691,7 @@ python3 scripts/audit_alignment.py --lean --module AtlasMerge.Component --module
   --module Dominion --module NaturalEncoding --module DatraOrdinal.Laws --module DatraOrdinal.Internal > /tmp/DatraAuditNames.lean
 for name in Dominion.lookupRank_semantics MembershipDominion.unrank_accepted \
     Ordinal.coefficientTuple_encode Ordinal.encode_coefficientTuple Ordinal.unpairNaturalGo_bounds \
-    Ordinal.pairNatural_injective Ordinal.unpairNatural_second_le; do
+    Ordinal.pairNatural_injective Ordinal.unpairNatural_second_le Ordinal.ordinal_add_lift; do
   echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
 done
 for name in OwnsChainedAllocation.of_action chainedDominionAtlasMap_retains rawCoalition_reconstruct \
@@ -4065,11 +4107,9 @@ The work code describes the obligation independently of its effort.
 
 | Module | Work | Effort | Closure condition |
 | --- | --- | --- | --- |
-| [DatraOrdinal.Internal](../src/DatraCore/Atlases/Core/DatraOrdinal/Internal.hs) | P | Medium | Verify the arithmetic, comparison and fixed-width enumeration declarations with their exact normalization equations. |
-| [DatraOrdinal.Laws](../src/DatraCore/Atlases/Core/DatraOrdinal/Laws.hs) | P | Medium | Close coverage of the exported laws and their precise domains. |
+| [Consolidation.Core](../src/DatraCore/Atlases/Core/Consolidation/Core.hs) | P | Medium | Close the remaining observation/interpretation coverage, preserving the exact chosen preimage as well as forward action. |
 | [Folio.Presentation](../src/DatraCore/Atlases/Core/Folio/Presentation.hs) | P | Medium | Close constructor/eliminator and interval-transport coverage, including the chosen inverse operations. |
 | [Folio.Internal](../src/DatraCore/Atlases/Core/Folio/Internal.hs) | P | Medium | Close all exposed lookup/transport observations against the exact stored spine. |
-| [Consolidation.Core](../src/DatraCore/Atlases/Core/Consolidation/Core.hs) | P | Medium | Close the remaining observation/interpretation coverage, preserving the exact chosen preimage as well as forward action. |
 | [Consolidation.Internal](../src/DatraCore/Atlases/Core/Consolidation/Internal.hs) | P | Medium | Connect all three public Category instances to checked identity/composition workers, retaining the opposite composition order and transport action. |
 | [AtlasMap.Internal](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/Internal.hs) | P | Medium | Close complete public observation/full-subcategory correspondence; derived Atlas-map factories are separate assembly obligations. |
 | [AtlasMap](../src/DatraCore/Atlases/Derived/Cartography/AtlasMap/AtlasMap.hs) | P | Medium | Close public observation coverage using the existing checked owner/coverage interface. |

@@ -275,9 +275,38 @@ observedListCode = encodeDecode
 observedOrdinal :: Ordinal -> Ordinal
 observedOrdinal value =
   ordinalDecodeEncode value `seq` ordinal (decodeNaturalList (encodeNaturalList (ordinalCoefficients value)))
+
+{-@ observedNormalized :: values:[Natural] -> {result:[Natural] | len result <= len values} @-}
+observedNormalized :: [Natural] -> [Natural]
+observedNormalized values = ordinalCoefficients (ordinal values)
+
+{-@ observedNatural :: value:Ordinal -> {result:Maybe ({n:Natural | finiteOrdinal n == value}) |
+      result == Nothing <=> len (ordinalCoefficients value) > 1} @-}
+observedNatural :: Ordinal -> Maybe Natural
+observedNatural value = ordinalCoefficients value `seq` naturalAtOrdinal value
+
+{-@ observedDecode :: width:Natural -> code:Natural
+      -> {result:Maybe Ordinal | result == Nothing <=> width == 0 && code /= 0} @-}
+observedDecode :: Natural -> Natural -> Maybe Ordinal
+observedDecode = ordinalAtNaturalRank
+
+{-@ observedEncode :: width:Natural -> value:Ordinal
+      -> {result:Maybe Natural | result == Nothing <=> not (ordinalLT value (omegaPower width))} @-}
+observedEncode :: Natural -> Ordinal -> Maybe Natural
+observedEncode = naturalRankOfOrdinal
 """
 
 ORDINAL_PUBLIC_GUARDS = {
+    "ordinal public normalization cannot increase width": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedNormalized", "len result <= len values", "len result > len values"),
+    "ordinal public finite lookup returns the given value": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedNatural", "finiteOrdinal n == value", "finiteOrdinal n /= value"),
+    "ordinal public finite lookup rejects all longer ordinals": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedNatural", "> 1", "<= 1"),
+    "ordinal public only the empty tuple can miss a code": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedDecode", "code /= 0", "code == 0"),
+    "ordinal public encoding rejects the exact upper bound": public_observation_guard(
+        ORDINAL_PUBLIC_SOURCE, "observedEncode", "not (ordinalLT", "(ordinalLT"),
     "ordinal public encoding bounds the first coordinate": public_observation_guard(
         ORDINAL_PUBLIC_SOURCE, "observedBounds", "fst result <= code", "fst result > code"),
     "ordinal public encoding bounds the second coordinate": public_observation_guard(
@@ -312,6 +341,167 @@ proofGuard = isTransfiniteOrdinal
 proofGuard :: Ordinal -> Ordinal
 proofGuard left = multiplyOrdinals left omega
 """,
+}
+
+ORDINAL_LAWS_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module OrdinalLawsPublicGuard where
+import DatraOrdinal
+import DatraOrdinal.Laws
+import Numeric.Natural (Natural)
+
+{-@ observedLeft :: prefix:Ordinal -> suffix:Ordinal -> x:{Ordinal | ordinalLT x prefix}
+      -> {ordinalLT x (addOrdinals prefix suffix)} @-}
+observedLeft :: Ordinal -> Ordinal -> Ordinal -> ()
+observedLeft = ordinalAddLeftBelow
+
+{-@ observedRight :: prefix:Ordinal -> left:Ordinal -> right:{Ordinal | ordinalLT left right}
+      -> {ordinalLT (addOrdinals prefix left) (addOrdinals prefix right)} @-}
+observedRight :: Ordinal -> Ordinal -> Ordinal -> ()
+observedRight = ordinalAddRightBelow
+
+{-@ observedInjective :: prefix:Ordinal -> left:Ordinal -> right:Ordinal
+      -> {addOrdinals prefix left == addOrdinals prefix right => left == right} @-}
+observedInjective :: Ordinal -> Ordinal -> Ordinal -> ()
+observedInjective = ordinalAddRightInjective
+
+{-@ observedSeparation :: prefix:Ordinal -> x:{Ordinal | ordinalLT x prefix} -> y:Ordinal
+      -> {x /= addOrdinals prefix y} @-}
+observedSeparation :: Ordinal -> Ordinal -> Ordinal -> ()
+observedSeparation = ordinalAddSeparatesLeft
+
+{-@ observedComparison :: prefix:Ordinal -> left:Ordinal -> right:Ordinal
+      -> {ordinalLT (addOrdinals prefix left) (addOrdinals prefix right) == ordinalLT left right} @-}
+observedComparison :: Ordinal -> Ordinal -> Ordinal -> ()
+observedComparison = ordinalAddRightComparison
+
+{-@ observedDifference :: prefix:Ordinal -> suffix:Ordinal
+      -> x:{Ordinal | not (ordinalLT x prefix) && ordinalLT x (addOrdinals prefix suffix)}
+      -> {d:Ordinal | ordinalLT d suffix && addOrdinals prefix d == x} @-}
+observedDifference :: Ordinal -> Ordinal -> Ordinal -> Ordinal
+observedDifference = ordinalSubtractBetween
+
+{-@ observedIrrefl :: x:Ordinal -> {not (ordinalLT x x)} @-}
+observedIrrefl :: Ordinal -> ()
+observedIrrefl = ordinalLTIrreflexive
+
+{-@ observedAsymm :: x:Ordinal -> y:Ordinal -> {ordinalLT x y => not (ordinalLT y x)} @-}
+observedAsymm :: Ordinal -> Ordinal -> ()
+observedAsymm = ordinalLTAsymmetric
+
+{-@ observedOne :: x:Ordinal -> {ordinalLT x (finiteOrdinal 1) => x == finiteOrdinal 0} @-}
+observedOne :: Ordinal -> ()
+observedOne = ordinalBelowOne
+
+{-@ observedZero :: x:Ordinal -> {not (ordinalLT x (finiteOrdinal 0))} @-}
+observedZero :: Ordinal -> ()
+observedZero = ordinalNotBelowZero
+
+{-@ observedLeast :: x:Ordinal -> {x /= finiteOrdinal 0 => ordinalLT (finiteOrdinal 0) x} @-}
+observedLeast :: Ordinal -> ()
+observedLeast = ordinalZeroLeast
+
+{-@ observedBelow :: n:Natural -> {ordinalLT (finiteOrdinal n) omega} @-}
+observedBelow :: Natural -> ()
+observedBelow = finiteOrdinalBelowOmega
+
+{-@ observedLookup :: n:Natural -> {naturalAtOrdinal (finiteOrdinal n) == Just n} @-}
+observedLookup :: Natural -> ()
+observedLookup = finiteOrdinalLookup
+
+{-@ observedFinite :: n:Natural -> m:Natural -> {finiteOrdinal n == finiteOrdinal m => n == m} @-}
+observedFinite :: Natural -> Natural -> ()
+observedFinite = finiteOrdinalInjective
+
+{-@ observedComplete :: x:Ordinal ->
+      {ordinalLT x omega => naturalOrdinalMatches x (naturalAtOrdinal x)} @-}
+observedComplete :: Ordinal -> ()
+observedComplete = naturalAtOrdinalComplete
+
+{-@ observedLong :: x:{Ordinal | len (ordinalCoefficients x) >= 2}
+      -> {not (ordinalLT x omega)} @-}
+observedLong :: Ordinal -> ()
+observedLong x = ordinalLongNotBelowOmega (ordinalCoefficients x)
+
+{-@ reflect prepend @-}
+prepend :: Natural -> [Natural] -> [Natural]
+prepend n xs = n : xs
+
+{-@ observedLift :: leading:{Natural | leading > 0} -> x:Ordinal -> y:Ordinal
+      -> total:{Ordinal | total == addOrdinals x y && len (ordinalCoefficients total) == len (ordinalCoefficients x)}
+      -> {result:Ordinal | result == ordinal (prepend leading (ordinalCoefficients total))} @-}
+observedLift :: Natural -> Ordinal -> Ordinal -> Ordinal -> Ordinal
+observedLift leading x y total =
+  let xs = ordinalCoefficients x
+      ys = ordinalCoefficients y
+      zs = ordinalCoefficients total
+  in addCoefficientsLift leading xs ys zs `seq`
+       addOrdinals (ordinal (prepend leading xs)) y
+
+{-@ observedTupleWidth :: width:Natural -> code:Natural
+      -> Maybe {value:Ordinal | len (ordinalCoefficients value) <= width} @-}
+observedTupleWidth :: Natural -> Natural -> Maybe Ordinal
+observedTupleWidth width code = case ordinalAtNaturalRank width code of
+  Nothing -> Nothing
+  Just value -> ordinalCoefficients value `seq` Just value
+
+{-@ observedPower :: n:Natural -> {xs:[Natural] | len xs == n + 1} @-}
+observedPower :: Natural -> [Natural]
+observedPower n = ordinalCoefficients (omegaPower n)
+"""
+
+ORDINAL_LAWS_PUBLIC_GUARDS = {
+    "ordinal law decoded coefficients fit the width": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedTupleWidth", "<= width", "> width"),
+    "ordinal law omega powers have the declared width": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedPower", "== n + 1", "/= n + 1"),
+    "ordinal law left interval requires the strict bound": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedLeft", "{Ordinal | ordinalLT x prefix}", "Ordinal"),
+    "ordinal law right interval requires strict order": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedRight", "{Ordinal | ordinalLT left right}", "Ordinal"),
+    "ordinal law addition cancels its fixed prefix": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedInjective", "=> left == right", "=> left /= right"),
+    "ordinal law addition separates the intervals": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedSeparation", "{x /= addOrdinals", "{x == addOrdinals"),
+    "ordinal law addition reflects comparison": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedComparison", "== ordinalLT left right", "/= ordinalLT left right"),
+    "ordinal law subtraction requires the lower bound": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedDifference", "not (ordinalLT x prefix) && ", ""),
+    "ordinal law subtraction requires the upper bound": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedDifference", " && ordinalLT x (addOrdinals prefix suffix)", ""),
+    "ordinal law subtraction returns a smaller remainder": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedDifference", "ordinalLT d suffix", "not (ordinalLT d suffix)"),
+    "ordinal law subtraction reconstructs its input": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedDifference", "prefix d == x", "prefix d /= x"),
+    "ordinal law order is irreflexive": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedIrrefl", "not (ordinalLT x x)", "ordinalLT x x"),
+    "ordinal law order is asymmetric": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedAsymm", "not (ordinalLT y x)", "ordinalLT y x"),
+    "ordinal law one has only zero below it": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedOne", "x == finiteOrdinal 0", "x /= finiteOrdinal 0"),
+    "ordinal law zero has no predecessor": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedZero", "not (ordinalLT x (finiteOrdinal 0))", "ordinalLT x (finiteOrdinal 0)"),
+    "ordinal law zero lies below every other ordinal": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedLeast", "=> ordinalLT (finiteOrdinal 0) x", "=> not (ordinalLT (finiteOrdinal 0) x)"),
+    "ordinal law every natural lies below omega": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedBelow", "{ordinalLT (finiteOrdinal n) omega}", "{not (ordinalLT (finiteOrdinal n) omega)}"),
+    "ordinal law lookup recovers the finite index": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedLookup", "== Just n", "/= Just n"),
+    "ordinal law finite embedding retains distinct indices": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedFinite", "=> n == m", "=> n /= m"),
+    "ordinal law lookup requires the finite domain": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedComplete", "ordinalLT x omega => ", ""),
+    "ordinal law long coefficients require two places": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedLong", ">= 2", ">= 1"),
+    "ordinal law lifting requires the actual sum": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedLift", "total == addOrdinals x y && ", ""),
+    "ordinal law lifting requires the unchanged width": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedLift", " && len (ordinalCoefficients total) == len (ordinalCoefficients x)", ""),
+    "ordinal law lifting retains the leading coefficient": public_observation_guard(
+        ORDINAL_LAWS_PUBLIC_SOURCE, "observedLift", "result == ordinal", "result /= ordinal"),
 }
 
 INVERSE_ASSOCIATIVITY_SOURCE = r"""
@@ -29882,6 +30072,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                     liquid.write_stamp(stamp, fingerprint=stamp.stem)
 
         check_group(ORDINAL_PUBLIC_SOURCE, ORDINAL_PUBLIC_GUARDS)
+        check_group(ORDINAL_LAWS_PUBLIC_SOURCE, ORDINAL_LAWS_PUBLIC_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
         check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
