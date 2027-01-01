@@ -534,6 +534,25 @@ class BatchedGuardTests(unittest.TestCase):
             self.assertIn(f"result /= atlasMergePresentationComponent {side} tag", body)
             self.assertIn(f"({side.title()} tag)", body)
 
+    def test_page_public_client_checks_cells_and_final_index_requirements(self):
+        source = guards.PAGE_PUBLIC_SOURCE
+        cases = guards.PAGE_PUBLIC_GUARDS
+        baseline, *batches = guards.guard_checks(source, guard_batches(source, list(cases.items()), 16))
+        self.assertIn("import PageElements\n", baseline.source)
+        self.assertNotIn(".Internal", baseline.source)
+        self.assertEqual([len(batch.spans) for batch in batches], [16, 16, 16, 7])
+        self.assertIn("result /= see (Trace.pageElementCell x)", cases["page public arbitrary value observer"])
+        self.assertIn("normalizePageElement category x) /=", cases["page public idempotence"])
+        no_page = cases["final region indexing requires a final-page occurrence"]
+        no_trace = cases["page public final index requires a valid trace"]
+        self.assertIn("pageElementTraceValid category occurrence", no_page)
+        self.assertNotIn("Trace.pageElementPage occurrence", no_page)
+        self.assertIn("Trace.pageElementPage occurrence", no_trace)
+        self.assertNotIn("pageElementTraceValid category occurrence", no_trace)
+        for snippet in (no_page, no_trace):
+            self.assertIn("proofGuard = finalPageElementIndex", snippet)
+            self.assertIn("result == chainIndex", snippet)
+
     def test_page_structure_checks_preserve_cells_and_both_hidden_endpoints(self):
         source = guards.PAGE_STRUCTURE_PUBLIC_SOURCE
         cases = guards.PAGE_STRUCTURE_GUARDS

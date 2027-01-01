@@ -155,6 +155,7 @@ pageElements = Internal.pageElements
 
 -- | Decode a prefix position while retaining the checked object and success
 -- contracts across the exposed interface.
+-- ALIGN: PE-PUBLIC-PREFIX.
 {-@ prefixTraceLookupObject :: prefix:Folio origin current -> position:Ordinal
       -> {result:Maybe {value:current | chainPosition (lastChain prefix) value == position} |
            traceLookupPresent result == traceLookupPresent (prefixTraceLookup prefix 0 position)} @-}
@@ -190,6 +191,7 @@ pageElementSamePagePosition category arrow =
     _ : _ -> ()
 
 -- | Select a final-page cell and retain its owning-trace certificate.
+-- ALIGN: PE-PUBLIC-LAST.
 {-@ lastPageElement :: category:PageElements scope origin final
       -> index:{ChainIndex final | chainPosition (lastChain (pageElementsFolio category)) (chainObjectAt index)
            == chainIndexPosition index}
@@ -200,6 +202,7 @@ lastPageElement :: PageElements scope origin final -> ChainIndex final -> SomePa
 lastPageElement = Internal.lastPageElement
 
 -- | Resolve a certified final occurrence through the owning final chain.
+-- ALIGN: PE-PUBLIC-FINAL-INDEX.
 {-@ finalPageElementIndex :: category:PageElements scope origin final
       -> occurrence:{PageElement scope object | pageElementTraceValid category occurrence
            && pageElementPage occurrence == folioLength (pageElementsFolio category) - 1}

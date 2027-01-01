@@ -7086,6 +7086,41 @@
       "lean_declaration": "withPageElements_folio"
     },
     {
+      "id": "PE-VALUE-ELIMINATION",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
+      "haskell_declaration": "withPageElementValue",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "withValue_cell"
+    },
+    {
+      "id": "PE-PUBLIC-IDEMPOTENT",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Internal.hs",
+      "haskell_declaration": "normalizePageElementIdempotent",
+      "lean_namespace": "Datra.Executable.PageElement",
+      "lean_declaration": "normalize_domain_idempotent"
+    },
+    {
+      "id": "PE-PUBLIC-PREFIX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/PageElements.hs",
+      "haskell_declaration": "prefixTraceLookupObject",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "prefix_object_spec"
+    },
+    {
+      "id": "PE-PUBLIC-LAST",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/PageElements.hs",
+      "haskell_declaration": "lastPageElement",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "lastElement_spec"
+    },
+    {
+      "id": "PE-PUBLIC-FINAL-INDEX",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/PageElements.hs",
+      "haskell_declaration": "finalPageElementIndex",
+      "lean_namespace": "Datra.Executable.FolioData",
+      "lean_declaration": "finalIndex_of_traceValid"
+    },
+    {
       "id": "PE-FIXED-FOLIO",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Core/PageElements/Construction.hs",
       "haskell_declaration": "constructPageElements",
@@ -14561,7 +14596,8 @@
         "withPageElementValue",
         "normalizePageElement",
         "normalizeSomePageElement",
-        "normalizePageElementArrow"
+        "normalizePageElementArrow",
+        "normalizePageElementIdempotent"
       ],
       "lean_target": "Datra.Executable.PageElement",
       "coverage": "partial",
@@ -17547,7 +17583,7 @@
         "normalizePageElement"
       ],
       "lean_target": "Datra.Executable.FolioData",
-      "coverage": "partial",
+      "coverage": "aligned",
       "aliases": [],
       "embeddings": [
         "Natural as int"

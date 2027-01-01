@@ -932,6 +932,7 @@ withPageElement (SomePageElement element) useElement = useElement element
 
 -- | Recover the existential page carrier and cell value represented by a page
 -- element for the duration of a rank-2 callback.
+-- ALIGN: PE-VALUE-ELIMINATION.
 {-@ withPageElementValue :: occurrence:PageElement scope object
       -> (forall cell. page:Chain cell
             -> {value:cell | PageElementCell page value == pageElementCell occurrence}
@@ -1003,6 +1004,11 @@ normalizePageElementArrow (PageElements pages) =
     (fromIntegral (folioLength pages))
 
 -- | Pointwise witness that page-element normalization is idempotent.
+-- ALIGN: PE-PUBLIC-IDEMPOTENT.
+{-@ normalizePageElementIdempotent :: category:PageElements scope origin final
+      -> x:PageElement scope object
+      -> {normalizePageElement category (normalizePageElement category x)
+           == normalizePageElement category x} @-}
 normalizePageElementIdempotent
   :: PageElements scope origin final
   -> PageElement scope object

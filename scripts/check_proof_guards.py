@@ -25003,40 +25003,297 @@ proofGuard owner source = withAtlasTerritoryOf owner source $ \_index arrow ->
 """,
 }
 
-PAGE_API_SOURCE = HASKELL / "src/DatraCore/Atlases/Core/PageElements/PageElements.hs"
-PAGE_API_GUARDS = {
-    "public page allocation retains the supplied folio": """
-{-@ proofGuard :: pages:Folio origin final
-      -> {result:Folio origin final | result /= pages} @-}
-proofGuard :: Folio origin final -> Folio origin final
-proofGuard pages = pageElements pages pageElementsFolio
-""",
-    "public normalization retains the final-page bound": """
-{-@ proofGuard :: category:PageElements scope origin final
+PAGE_PUBLIC_SOURCE = r"""
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE GADTs #-}
+{-# LANGUAGE RankNTypes #-}
+#include "LiquidPlugin.h"
+{-@ LIQUID "--higherorder" @-}
+{-@ LIQUID "--reflection" @-}
+{-@ LIQUID "--ple" @-}
+module PageElementsPublicGuard where
+import PageElements
+import qualified PageElements.Structure as Trace
+import Chain (ChainIndex, chainIndex, chainPosition, chainObjectAt, chainIndexPosition,
+              chainIndexOrderType, chainOrderType)
+import Folio (Folio, lastChain, folioLength, originChain, originValue)
+import DatraOrdinal (Ordinal)
+import Numeric.Natural (Natural)
+
+{-@ embed Natural as int @-}
+
+{-@ observedAllocation :: pages:Folio origin final
+      -> {result:Folio origin final | result == pages} @-}
+observedAllocation :: Folio origin final -> Folio origin final
+observedAllocation pages = pageElements pages pageElementsFolio
+
+{-@ observedUnpack :: see:(Trace.PageElementCell -> a)
+      -> selected:SomePageElement scope
+      -> {result:a | result == see (Trace.somePageElementCell selected)} @-}
+observedUnpack :: (Trace.PageElementCell -> a) -> SomePageElement scope -> a
+observedUnpack see selected =
+  withPageElement selected (\x -> see (Trace.pageElementCell x))
+
+{-@ observedValue :: see:(Trace.PageElementCell -> a)
+      -> x:PageElement scope object
+      -> {result:a | result == see (Trace.pageElementCell x)} @-}
+observedValue :: (Trace.PageElementCell -> a) -> PageElement scope object -> a
+observedValue see x = withPageElementValue x (\page value -> see (Trace.PageElementCell page value))
+
+{-@ observedPrefixTraceLookupObject :: prefix:Folio origin current -> position:Ordinal
+      -> {result:Maybe {value:current | chainPosition (lastChain prefix) value == position} |
+           traceLookupPresent result == traceLookupPresent (prefixTraceLookup prefix 0 position)} @-}
+observedPrefixTraceLookupObject :: Folio origin current -> Ordinal -> Maybe current
+observedPrefixTraceLookupObject = prefixTraceLookupObject
+
+{-@ observedPageElementTraceValidOrigin :: category:PageElements scope origin final
+      -> occurrence:{PageElement scope object | pageElementTraceValid category occurrence}
+      -> {Trace.somePageElementPrecedes (Trace.SomePageElement occurrence) (originPageElement category)
+           && Trace.somePageElementTransported (Trace.SomePageElement occurrence) (originPageElement category)} @-}
+observedPageElementTraceValidOrigin :: PageElements scope origin final -> PageElement scope object -> ()
+observedPageElementTraceValidOrigin = pageElementTraceValidOrigin
+
+{-@ observedPageElementSamePagePosition :: category:PageElements scope origin final
+      -> arrow:{PageElementArrow scope source target |
+           pageElementTraceValid category (Trace.arrowSource arrow)
+           && pageElementTraceValid category (Trace.arrowTarget arrow)
+           && Trace.pageElementPage (Trace.arrowSource arrow) == Trace.pageElementPage (Trace.arrowTarget arrow)}
+      -> {Trace.pageElementPosition (Trace.arrowSource arrow) == Trace.pageElementPosition (Trace.arrowTarget arrow)} @-}
+observedPageElementSamePagePosition :: PageElements scope origin final -> PageElementArrow scope source target -> ()
+observedPageElementSamePagePosition = pageElementSamePagePosition
+
+{-@ observedLastPageElement :: category:PageElements scope origin final
+      -> index:{ChainIndex final | chainPosition (lastChain (pageElementsFolio category)) (chainObjectAt index)
+           == chainIndexPosition index}
+      -> {result:SomePageElement scope | somePageElementTraceValid category result
+           && Trace.somePageElementPage result == folioLength (pageElementsFolio category) - 1
+           && Trace.somePageElementPosition result == chainIndexPosition index} @-}
+observedLastPageElement :: PageElements scope origin final -> ChainIndex final -> SomePageElement scope
+observedLastPageElement = lastPageElement
+
+{-@ observedFinalPageElementIndex :: category:PageElements scope origin final
+      -> occurrence:{PageElement scope object | pageElementTraceValid category occurrence
+           && Trace.pageElementPage occurrence == folioLength (pageElementsFolio category) - 1}
+      -> {result:Maybe ({index:ChainIndex final |
+           chainIndexPosition index == Trace.pageElementPosition occurrence
+           && chainIndexOrderType index == chainOrderType (lastChain (pageElementsFolio category))
+           && chainPosition (lastChain (pageElementsFolio category)) (chainObjectAt index)
+                == Trace.pageElementPosition occurrence}) | traceLookupPresent result
+           && result == chainIndex (lastChain (pageElementsFolio category)) (Trace.pageElementPosition occurrence)} @-}
+observedFinalPageElementIndex
+  :: PageElements scope origin final -> PageElement scope object -> Maybe (ChainIndex final)
+observedFinalPageElementIndex = finalPageElementIndex
+
+{-@ observedNormalizePageElement :: category:PageElements scope origin final
       -> occurrence:PageElement scope object
       -> {result:PageElement scope object |
-           pageElementPage result > folioLength (pageElementsFolio category) - 1} @-}
-proofGuard :: PageElements scope origin final -> PageElement scope object -> PageElement scope object
-proofGuard = normalizePageElement
-""",
-    "final region indexing requires a final-page occurrence": """
-{-@ proofGuard :: category:PageElements scope origin final
+           Trace.pageElementPage result <= folioLength (pageElementsFolio category) - 1
+           && Trace.pageElementPage result == Trace.clampPage (Trace.pageElementPage occurrence) (folioLength (pageElementsFolio category) - 1)
+           && Trace.pageElementPosition result == Trace.pageElementPosition occurrence
+           && Trace.pageElementCell result == Trace.pageElementCell occurrence
+           && Trace.pageElementTrace result == Trace.trimTrace (pageElementDomainTraceLimit (pageElementDomain category))
+                (Trace.pageElementTrace occurrence)} @-}
+observedNormalizePageElement :: PageElements scope origin final -> PageElement scope object -> PageElement scope object
+observedNormalizePageElement = normalizePageElement
+
+{-@ observedNormalizeSomePageElement :: category:PageElements scope origin final
+      -> occurrence:SomePageElement scope -> {result:SomePageElement scope |
+           Trace.somePageElementPage result == Trace.clampPage (Trace.somePageElementPage occurrence)
+             (folioLength (pageElementsFolio category) - 1)
+           && Trace.somePageElementPosition result == Trace.somePageElementPosition occurrence
+           && Trace.somePageElementCell result == Trace.somePageElementCell occurrence
+           && Trace.somePageElementTrace result == Trace.trimTrace (pageElementDomainTraceLimit (pageElementDomain category))
+                (Trace.somePageElementTrace occurrence)} @-}
+observedNormalizeSomePageElement
+  :: PageElements scope origin final
+  -> SomePageElement scope
+  -> SomePageElement scope
+observedNormalizeSomePageElement = normalizeSomePageElement
+
+{-@ observedNormalizePageElementArrow :: category:PageElements scope origin final
+      -> arrow:PageElementArrow scope source target
+      -> {result:PageElementArrow scope source target |
+           Trace.arrowSource result == normalizePageElement category (Trace.arrowSource arrow)
+           && Trace.arrowTarget result == normalizePageElement category (Trace.arrowTarget arrow)} @-}
+observedNormalizePageElementArrow
+  :: PageElements scope origin final
+  -> PageElementArrow scope source target
+  -> PageElementArrow scope source target
+observedNormalizePageElementArrow = normalizePageElementArrow
+
+{-@ observedPageElementTraceValidNormalize :: category:PageElements scope origin final
       -> occurrence:{PageElement scope object | pageElementTraceValid category occurrence}
-      -> Maybe (ChainIndex final) @-}
-proofGuard :: PageElements scope origin final -> PageElement scope object -> Maybe (ChainIndex final)
-proofGuard = finalPageElementIndex
-""",
-    "public final page lookup retains the requested chain position": """
-{-@ proofGuard :: category:PageElements scope origin final
-      -> index:{ChainIndex final |
-           chainPosition (lastChain (pageElementsFolio category)) (chainObjectAt index)
-             == chainIndexPosition index}
-      -> {result:SomePageElement scope |
-           Trace.somePageElementPosition result /= chainIndexPosition index} @-}
-proofGuard :: PageElements scope origin final -> ChainIndex final -> SomePageElement scope
-proofGuard = lastPageElement
-""",
+      -> {pageElementTraceValid category (normalizePageElement category occurrence)} @-}
+observedPageElementTraceValidNormalize :: PageElements scope origin final -> PageElement scope object -> ()
+observedPageElementTraceValidNormalize = pageElementTraceValidNormalize
+
+{-@ observedPageElementTraceValidShape :: category:PageElements scope origin final
+      -> occurrence:{PageElement scope object | pageElementTraceValid category occurrence}
+      -> {len (Trace.pageElementTrace occurrence) == Trace.pageElementPage occurrence + 1
+           && Trace.traceStartsWith (Trace.pageElementPosition occurrence) (Trace.pageElementTrace occurrence)} @-}
+observedPageElementTraceValidShape :: PageElements scope origin final -> PageElement scope object -> ()
+observedPageElementTraceValidShape = pageElementTraceValidShape
+
+{-@ observedPageElementValidArrowPosition :: category:PageElements scope origin final
+      -> arrow:{PageElementArrow scope source target |
+           pageElementTraceValid category (Trace.arrowSource arrow)
+           && pageElementTraceValid category (Trace.arrowTarget arrow)}
+      -> {Trace.positionAtPage (Trace.pageElementPage (Trace.arrowTarget arrow)) (Trace.arrowSource arrow)
+           == Just (Trace.pageElementPosition (Trace.arrowTarget arrow))} @-}
+observedPageElementValidArrowPosition
+  :: PageElements scope origin final -> PageElementArrow scope source target -> ()
+observedPageElementValidArrowPosition = pageElementValidArrowPosition
+
+{-@ observedUnpackFields :: selected:SomePageElement scope
+      -> {result:SomePageElement scope | result == selected} @-}
+observedUnpackFields :: SomePageElement scope -> SomePageElement scope
+observedUnpackFields selected = withPageElement selected Trace.somePageElement
+
+{-@ observedIdempotent :: category:PageElements scope origin final
+      -> x:PageElement scope object
+      -> {normalizePageElement category (normalizePageElement category x) == normalizePageElement category x} @-}
+observedIdempotent :: PageElements scope origin final -> PageElement scope object -> ()
+observedIdempotent = normalizePageElementIdempotent
+
+{-@ observedIndex :: category:PageElements scope origin final
+      -> page:Natural -> position:Ordinal
+      -> Maybe ({index:PageElementIndex scope |
+           pageElementIndexOrigin index == originPageElement category
+           && (folioLength (pageElementsFolio category) == 1 => pageElementIndexLength index == 1)
+           && pageElementIndexPage index == page
+           && pageElementIndexPosition index == position
+           && folioTraceLookup (pageElementsFolio category) page position == Just (pageElementIndexTrace index)}) @-}
+observedIndex :: PageElements scope origin final -> Natural -> Ordinal -> Maybe (PageElementIndex scope)
+observedIndex = pageElementIndex
+
+{-@ observedOrigin :: category:PageElements scope origin final
+      -> {origin:SomePageElement scope | somePageElementTraceValid category origin
+           && Trace.somePageElementPosition origin ==
+                chainPosition (originChain (pageElementsFolio category)) (originValue (pageElementsFolio category))} @-}
+observedOrigin :: PageElements scope origin final -> SomePageElement scope
+observedOrigin = originPageElement
+
+{-@ observedDomain :: category:PageElements scope origin final
+      -> x:PageElement scope object
+      -> {result:Bool | result == pageElementTraceValid category x} @-}
+observedDomain :: PageElements scope origin final -> PageElement scope object -> Bool
+observedDomain category x = pageElementDomainContains (pageElementDomain category) x
+
+{-@ observedDomainOrigin :: category:PageElements scope origin final
+      -> {result:SomePageElement scope | result == originPageElement category} @-}
+observedDomainOrigin :: PageElements scope origin final -> SomePageElement scope
+observedDomainOrigin category = pageElementDomainOrigin (pageElementDomain category)
+
+{-@ observedDomainFinal :: category:PageElements scope origin final
+      -> {result:Natural | result == folioLength (pageElementsFolio category) - 1} @-}
+observedDomainFinal :: PageElements scope origin final -> Natural
+observedDomainFinal category = pageElementDomainFinalPage (pageElementDomain category)
+
+{-@ observedPageElement :: index:PageElementIndex scope
+      -> {element:SomePageElement scope |
+           Trace.somePageElementPrecedes element (pageElementIndexOrigin index)
+           && (pageElementIndexLength index == 1 =>
+                Trace.normalizeSomePageElementAt 0 1 element == pageElementIndexOrigin index)
+           && Trace.somePageElementTransported element (pageElementIndexOrigin index)
+           && Trace.somePageElementPage element == pageElementIndexPage index
+           && Trace.somePageElementPosition element == pageElementIndexPosition index
+           && len (Trace.somePageElementTrace element) == pageElementIndexPage index + 1
+           && Trace.traceStartsWith (pageElementIndexPosition index) (Trace.somePageElementTrace element)
+           && Trace.somePageElementTrace element == pageElementIndexTrace index} @-}
+observedPageElement
+  :: PageElementIndex scope
+  -> SomePageElement scope
+observedPageElement = pageElement
+"""
+
+PAGE_PUBLIC_GUARDS = {
+    f"page public {label}": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observed" + observation, field + " ==", field + " /=")
+    for label, observation, field in (
+        ("unpacked payload", "Unpack", "result"),
+        ("unpacked occurrence", "UnpackFields", "result"),
+        ("arbitrary value observer", "Value", "result"),
+        ("prefix position", "PrefixTraceLookupObject", "chainPosition (lastChain prefix) value"),
+        ("prefix presence", "PrefixTraceLookupObject", "traceLookupPresent result"),
+        ("same-page position", "PageElementSamePagePosition", "Trace.pageElementPosition (Trace.arrowSource arrow)"),
+        ("last page", "LastPageElement", "Trace.somePageElementPage result"),
+        ("final position", "FinalPageElementIndex", "chainIndexPosition index"),
+        ("final order type", "FinalPageElementIndex", "chainIndexOrderType index"),
+        ("final decoder", "FinalPageElementIndex", "result"),
+        ("normalized page", "NormalizePageElement", "Trace.pageElementPage result"),
+        ("normalized position", "NormalizePageElement", "Trace.pageElementPosition result"),
+        ("normalized cell", "NormalizePageElement", "Trace.pageElementCell result"),
+        ("normalized trace", "NormalizePageElement", "Trace.pageElementTrace result"),
+        ("hidden normalized page", "NormalizeSomePageElement", "Trace.somePageElementPage result"),
+        ("hidden normalized position", "NormalizeSomePageElement", "Trace.somePageElementPosition result"),
+        ("hidden normalized cell", "NormalizeSomePageElement", "Trace.somePageElementCell result"),
+        ("hidden normalized trace", "NormalizeSomePageElement", "Trace.somePageElementTrace result"),
+        ("normalized source", "NormalizePageElementArrow", "Trace.arrowSource result"),
+        ("normalized target", "NormalizePageElementArrow", "Trace.arrowTarget result"),
+        ("trace length", "PageElementTraceValidShape", "len (Trace.pageElementTrace occurrence)"),
+        ("idempotence", "Idempotent", "normalizePageElement category x)"),
+        ("index origin", "Index", "pageElementIndexOrigin index"),
+        ("singleton length", "Index", "pageElementIndexLength index"),
+        ("index page", "Index", "pageElementIndexPage index"),
+        ("index position", "Index", "pageElementIndexPosition index"),
+        ("index trace", "Index", "folioTraceLookup (pageElementsFolio category) page position"),
+        ("origin position", "Origin", "Trace.somePageElementPosition origin"),
+        ("domain membership", "Domain", "result"),
+        ("domain origin", "DomainOrigin", "result"),
+        ("domain final page", "DomainFinal", "result"),
+        ("singleton origin", "PageElement", "Trace.normalizeSomePageElementAt 0 1 element"),
+        ("constructed page", "PageElement", "Trace.somePageElementPage element"),
+        ("constructed position", "PageElement", "Trace.somePageElementPosition element"),
+        ("constructed length", "PageElement", "len (Trace.somePageElementTrace element)"),
+        ("constructed trace", "PageElement", "Trace.somePageElementTrace element"),
+    )
 }
+PAGE_PUBLIC_GUARDS.update({
+    f"page public {label}": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observed" + observation, expression, f"not ({expression})")
+    for label, observation, expression in (
+        ("origin precedence", "PageElementTraceValidOrigin",
+         "Trace.somePageElementPrecedes (Trace.SomePageElement occurrence) (originPageElement category)"),
+        ("origin transport", "PageElementTraceValidOrigin",
+         "Trace.somePageElementTransported (Trace.SomePageElement occurrence) (originPageElement category)"),
+        ("last trace", "LastPageElement", "somePageElementTraceValid category result"),
+        ("final presence", "FinalPageElementIndex", "traceLookupPresent result"),
+        ("normalized validity", "PageElementTraceValidNormalize",
+         "pageElementTraceValid category (normalizePageElement category occurrence)"),
+        ("trace head", "PageElementTraceValidShape",
+         "Trace.traceStartsWith (Trace.pageElementPosition occurrence) (Trace.pageElementTrace occurrence)"),
+        ("origin validity", "Origin", "somePageElementTraceValid category origin"),
+        ("constructed precedence", "PageElement", "Trace.somePageElementPrecedes element (pageElementIndexOrigin index)"),
+        ("constructed transport", "PageElement", "Trace.somePageElementTransported element (pageElementIndexOrigin index)"),
+        ("constructed head", "PageElement",
+         "Trace.traceStartsWith (pageElementIndexPosition index) (Trace.somePageElementTrace element)"),
+    )
+})
+PAGE_PUBLIC_GUARDS.update({
+    "public page allocation retains the supplied folio": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedAllocation", "result ==", "result /=", delegate_postcondition=True),
+    "public normalization retains the final-page bound": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedNormalizePageElement", "result <=", "result >"),
+    "final region indexing requires a final-page occurrence": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedFinalPageElementIndex",
+        " && Trace.pageElementPage occurrence == folioLength (pageElementsFolio category) - 1", ""),
+    "public final page lookup retains the requested chain position": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedLastPageElement",
+        "Trace.somePageElementPosition result ==", "Trace.somePageElementPosition result /="),
+    "page public final value": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedFinalPageElementIndex",
+        "== Trace.pageElementPosition occurrence})", "/= Trace.pageElementPosition occurrence})"),
+    "page public transported position": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedPageElementValidArrowPosition", "== Just", "/= Just"),
+    "page public origin requires a valid trace": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedPageElementTraceValidOrigin", "pageElementTraceValid category occurrence", "True"),
+    "page public final index requires a valid trace": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedFinalPageElementIndex", "pageElementTraceValid category occurrence", "True"),
+    "page public last lookup requires a checked index": public_observation_guard(
+        PAGE_PUBLIC_SOURCE, "observedLastPageElement",
+        "chainPosition (lastChain (pageElementsFolio category)) (chainObjectAt index)\n"
+        "           == chainIndexPosition index}", "True}"),
+})
 
 DOMINION_TAGS_PUBLIC_SOURCE = r"""
 {-# LANGUAGE CPP #-}
@@ -31119,6 +31376,7 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
         check_group(FOLIO_PUBLIC_SOURCE, FOLIO_PUBLIC_GUARDS)
         check_group(PAGE_TRACE_PUBLIC_SOURCE, PAGE_TRACE_GUARDS)
         check_group(PAGE_STRUCTURE_PUBLIC_SOURCE, PAGE_STRUCTURE_GUARDS)
+        check_group(PAGE_PUBLIC_SOURCE, PAGE_PUBLIC_GUARDS)
         check_group(PRESHEAF_HOM_PUBLIC_SOURCE, PRESHEAF_HOM_GUARDS)
         check_group(CELL_DOMINION_PUBLIC_SOURCE, CELL_DOMINION_PUBLIC_GUARDS)
         check_group(CHAIN_PUBLIC_SOURCE, CHAIN_PUBLIC_GUARDS)
@@ -31157,7 +31415,6 @@ def run(pattern=None, interface_dir=None, batch_size=DEFAULT_BATCH_SIZE, dry_run
                                     (MERGE_SOURCE, MERGE_GUARDS),
                                     (EXTENT_SOURCE, EXTENT_GUARDS),
                                     (TERRITORY_SOURCE, TERRITORY_GUARDS),
-                                    (PAGE_API_SOURCE, PAGE_API_GUARDS),
                                     (PAGINATION_API_SOURCE, PAGINATION_API_GUARDS),
                                     (PAGE_INDEX_SOURCE, PAGE_INDEX_GUARDS),
                                     (ATLAS_SOURCE, ATLAS_GUARDS),
