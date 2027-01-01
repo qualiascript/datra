@@ -12,7 +12,7 @@ mathematical boundaries before pursuing module counts.
 
 ## Local commits
 
-Commit new features regularly on `lean-alignment-wip`. Check the staged
+Commit new features regularly on `lean-alignment`. Check the staged
 changes and run the focused checks for each feature before committing.
 Always use the exact commit message `lean alignment wip`. Keep commits
 local. Do not push.
