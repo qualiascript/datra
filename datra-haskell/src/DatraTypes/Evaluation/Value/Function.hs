@@ -42,6 +42,7 @@ module Evaluation.Value.Function
 
 import Data.Maybe (isJust)
 import DatraLanguage.AST (Expression, normalizeExpression)
+import Control.Applicative ((<|>))
 import DatraLanguage.SlotIndex (zipExact)
 import DatraTypes.EvaluationIdentity (EvaluationIdentity)
 import DatraTypes.ExpressionBlock (ExpressionBlock)
@@ -106,7 +107,9 @@ functionBodyIdentity fn = case functionKind fn of
 
 functionPrimitiveBodyKind :: InterpretedValue -> Maybe PrimitiveFunctionBodyKind
 functionPrimitiveBodyKind value =
-  interpretedFunction value >>= functionBodyIdentity >>= functionBodyPrimitiveKind
+  (interpretedFunction value <|> interpretedFunctionBody value)
+    >>= functionBodyIdentity
+    >>= functionBodyPrimitiveKind
 
 functionClosedBlock :: EvaluatedFunction -> Maybe (Expression, ExpressionBlock)
 functionClosedBlock fn = functionBodyIdentity fn >>= functionBodyClosedBlock

@@ -39,7 +39,7 @@ module Evaluation.Scope
   , declarationAcceptsName
   , layerExposesName
   , scopeVisibleDeclarationCandidates
-  , scopeVisibleDeclarationCandidatesFor
+  , scopeExactDeclarationCandidatesFor
   , scopeHasDeclarationName
   , scopeHasForwardedSyntax
   , blockEntryBinding
@@ -480,6 +480,15 @@ scopeVisibleDeclarationCandidatesFor candidate scope =
   , layerExposesName layer candidate
   , Just group <- [layerDeclarationGroup layer]
   , decl <- declarationGroupNameCandidates candidate group
+  ]
+
+scopeExactDeclarationCandidatesFor :: Strings.NonEmptyDatraString -> Scope -> [ScopedDependentDeclaration]
+scopeExactDeclarationCandidatesFor candidate scope =
+  [ decl
+  | layer <- scopeDependentDeclarationLayers scope
+  , layerExposesName layer candidate
+  , Just group <- [layerDeclarationGroup layer]
+  , decl <- declarationGroupExactNameCandidates candidate group
   ]
 
 scopeVisibleDeclarationCandidates :: String -> Scope -> [ScopedDependentDeclaration]

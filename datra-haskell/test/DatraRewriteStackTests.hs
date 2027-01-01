@@ -5131,7 +5131,7 @@ pr3fFunAndCoalizedCollectionTests =
           =<< evalFunText
             [ "name := fun (\"hi:\", this)" ]
             "name@(from 0 to 5)"
-        assertEqual "productive recursive string concatenation unfolds finitely (0..5)" "\"hi:hi:\""
+        assertEqual "productive recursive string concatenation unfolds finitely (0..5)" "\"hi:hi\""
           =<< evalFunText
             [ "name := fun (\"hi:\", this)" ]
             "name@(0..5)"

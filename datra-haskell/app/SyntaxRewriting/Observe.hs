@@ -88,7 +88,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationEvaluatedImplementation
   , scopedDependentDeclarationImpl
   )
-import Evaluation.Scope.Lookup (scopeNearestVisibleDeclaration)
+import Evaluation.Scope.Lookup (scopeNearestExactDeclaration)
 import DatraLanguage.SlotIndex (zeroSlot)
 import StringInterpolation
   ( CaptureSlot
@@ -588,7 +588,7 @@ classifyAccessReceiver evaluate environment outcome =
       | otherwise = Nothing
 
     findVisibleDecl env (SimpleIdentifierString name) =
-      scopeNearestVisibleDeclaration (Strings.nonEmptyStringToText name) env
+      scopeNearestExactDeclaration name env
 
 -- | Positive whitelist of core expression forms that can produce or preserve a
 -- lexical provider 'DeclarationGroup'. Every other core form (literals, maps,

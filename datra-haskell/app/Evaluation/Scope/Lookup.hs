@@ -10,7 +10,7 @@ module Evaluation.Scope.Lookup
   , selectForwardedDeclarationSyntax
   , selectUnprotectedDeclaration
   , recoverVisibleDeclarationInScope
-  , scopeNearestVisibleDeclaration
+  , scopeNearestExactDeclaration
   , selectDeclarationMemberInGroup
   ) where
 
@@ -73,7 +73,7 @@ import Evaluation.Scope
   , declarationStaticNameLang
   , layerExposesName
   , scopeHasForwardedSyntax
-  , scopeVisibleDeclarationCandidates
+  , scopeExactDeclarationCandidatesFor
   , scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationHead
   , scopedIdentifierBranches
@@ -185,10 +185,13 @@ selectUnprotectedDeclaration select scope (SimpleIdentifierString name) =
       lexicalDeclaration member
     _ -> Nothing
 
--- | Nearest visible declaration candidate for structural checks (e.g. rewrite
--- capture-parameter shadowing), honoring 'layerExposesName'.
-scopeNearestVisibleDeclaration :: String -> Scope -> Maybe ScopedDependentDeclaration
-scopeNearestVisibleDeclaration name = listToMaybe . scopeVisibleDeclarationCandidates name
+-- | Nearest visible exact-literal declaration for non-forcing structural checks
+-- (e.g. capture-parameter shadowing and recursive prefix recognition), honoring
+-- 'layerExposesName' without allowing unrelated wildcard patterns to shadow
+-- exact names.
+scopeNearestExactDeclaration
+  :: Strings.NonEmptyDatraString -> Scope -> Maybe ScopedDependentDeclaration
+scopeNearestExactDeclaration name = listToMaybe . scopeExactDeclarationCandidatesFor name
 
 -- | Recover a canonical declaration name in @scope@ using the exact same
 -- layer-visibility and @StrictImport@ conflict model as identifier resolution.

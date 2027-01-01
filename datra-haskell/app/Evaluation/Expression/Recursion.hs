@@ -35,7 +35,7 @@ import DatraTypes.Scope
   )
 import Evaluation.Scope
   ( resolveStaticDeclarationBranch
-  , scopeVisibleDeclarationCandidatesFor
+  , scopeExactDeclarationCandidatesFor
   , scopedDeclarationGroupForValue
   , scopedDeclarationHasNoCaptures
   , scopedDependentDeclarationBranchDeclaration
@@ -43,7 +43,7 @@ import Evaluation.Scope
   , scopedDependentDeclarationImpl
   , scopedDependentDeclarationScope
   )
-import Evaluation.Scope.Internal (declarationGroupNameCandidates)
+import Evaluation.Scope.Internal (declarationGroupExactNameCandidates)
 import Numeric.Natural (Natural)
 
 data RecursivePrefix
@@ -121,11 +121,11 @@ isFixedPointBranch reference scope =
 
     resolveStaticDecl visited env expr = case expr of
       IdentifierReference (SimpleIdentifierString name) ->
-        singleCandidate (scopeVisibleDeclarationCandidatesFor name env)
+        singleCandidate (scopeExactDeclarationCandidatesFor name env)
       ScopedExpression provider (IdentifierReference (SimpleIdentifierString name)) -> do
         providerVal <- staticEvaluatedValue visited env provider
         group <- scopedDeclarationGroupForValue providerVal
-        singleCandidate (declarationGroupNameCandidates name group)
+        singleCandidate (declarationGroupExactNameCandidates name group)
       _ -> Nothing
 
     staticEvaluatedValue visited env expr = do

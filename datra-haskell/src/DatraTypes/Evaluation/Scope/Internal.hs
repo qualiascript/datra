@@ -27,6 +27,7 @@ module Evaluation.Scope.Internal
   , declarationGroupIsAdmitted
   , declarationGroupMembers
   , declarationGroupNameCandidates
+  , declarationGroupExactNameCandidates
   , declarationGroupLookupOccurrence
   , declarationGroupMatcherIndex
   , declarationGroupHasProtected
@@ -71,6 +72,7 @@ import Evaluation.Value
   , declarationGroupIsAdmitted
   , declarationGroupMembers
   , declarationGroupNameCandidates
+  , declarationGroupExactNameCandidates
   , declarationGroupLookupOccurrence
   , declarationGroupMatcherIndex
   , declarationGroupHasProtected

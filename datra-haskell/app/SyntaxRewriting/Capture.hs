@@ -34,7 +34,7 @@ import Evaluation.Scope
   , extendDependentDeclarations
   , isCapturePlaceholderDeclaration
   )
-import Evaluation.Scope.Lookup (scopeNearestVisibleDeclaration)
+import Evaluation.Scope.Lookup (scopeNearestExactDeclaration)
 import SyntaxRewriting.Types (CapturePreparation (..))
 
 -- | Validate and normalize capture categories whose contracts are purely
@@ -101,7 +101,7 @@ isDeclarationCaptureParameter :: Scope -> Expression -> Bool
 isDeclarationCaptureParameter scope expression = case expression of
   IdentifierReference (SimpleIdentifierString name) ->
     maybe False isCapturePlaceholderDeclaration
-      (scopeNearestVisibleDeclaration (Strings.nonEmptyStringToText name) scope)
+      (scopeNearestExactDeclaration name scope)
   _ -> False
 
 forwardsCapturePublications :: Maybe InterpretedValue -> Bool

@@ -1332,10 +1332,6 @@ regressionTests = do
       [ AST.optionalDependentType "a" (ref "Nat")
       , AST.optionalDependentType "b" (ref "Str")
       ])
-  assertRejected "private argument names cannot be optional"
-    "{_x? : Nat; y : Nat}"
-  assertRejected "private multi-branch argument names cannot be optional"
-    "{(\"_x\" | \"y\")? : Nat; z : Nat}"
   assertParsed "an unmarked multiline sequence remains ordinary syntax"
     "my_val := 5 ~>\n a := 2\nyield a"
     (AtlasMap

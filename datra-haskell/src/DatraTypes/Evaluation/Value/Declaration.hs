@@ -43,6 +43,7 @@ module Evaluation.Value.Declaration
   , declarationGroupIsAdmitted
   , declarationGroupMembers
   , declarationGroupNameCandidates
+  , declarationGroupExactNameCandidates
   , declarationGroupLookupOccurrence
   , declarationGroupMatcherIndex
   , declarationGroupHasProtected
@@ -504,6 +505,19 @@ declarationGroupNameCandidates candidate group =
   queryPriorityKeyIndex
     (Just candidate)
     (\skel -> decisionNotRefuted (langMember skel (Just candidate)))
+    (groupIndexNames (declarationGroupIndex group))
+
+-- | O(log N) exact-literal lookup ignoring parameterized/wildcard declarations
+-- (e.g. @$"%(NaturalLiteral)"@) so non-forcing static resolution never lets an
+-- unrelated wildcard pattern shadow or ambiguate an exact identifier.
+declarationGroupExactNameCandidates
+  :: NonEmptyDatraString
+  -> DeclarationGroup
+  -> [ScopedDependentDeclaration]
+declarationGroupExactNameCandidates candidate group =
+  queryPriorityKeyIndex
+    (Just candidate)
+    (const False)
     (groupIndexNames (declarationGroupIndex group))
 
 declarationGroupLookupOccurrence
