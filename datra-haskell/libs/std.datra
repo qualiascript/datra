@@ -18,9 +18,11 @@ Datra@(
             def $"%(Datra.NaturalLiteral)" :=
                 (Datra.NaturalLiteral -> Nat) Datra.parse_natural_body
             Infinity := Datra.Infinity
-            false := (False := 0)
-            true := (True := 1)
-            nothing := (Nothing? := ())
+            # Temporary: alias host Boolean/Maybe forms until core comparisons
+            # and surface ?/!? unify with stdlib declarations.
+            false := Datra.false
+            true := Datra.true
+            nothing := Datra.nothing
             Bool := false | true
             _Direction := $up | $down
 
@@ -48,7 +50,8 @@ Datra@(
 
             let List := (&T? -> Any) (do yield [fun (() | (T; this))])
             InhabitedList := (&T? -> Any) (do yield [T; List T])
-            let Just := (&T? -> Any) (do yield Just := T)
+            # Temporary: alias host Just form alongside Datra.nothing above.
+            let Just := (Any -> Any) Datra.just_body
             let Maybe := (&T? -> Any) (do yield (nothing | Just T))
             let Str := List Char
             let InhabitedStr := InhabitedList Char

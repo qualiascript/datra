@@ -3170,6 +3170,10 @@ testDatraHost = do
     , "Ordinal"
     , "Char"
     , "Infinity"
+    , "false"
+    , "true"
+    , "nothing"
+    , "just_body"
     , "Range"
     , "ValuedRange"
     , "let_body"
@@ -3191,7 +3195,7 @@ testDatraHost = do
         _ -> False
       _ -> False)
   mapM_ (assertNamedType host) names
-  assertEqual "complete family retains the unnamed descriptor" 23
+  assertEqual "complete family retains the unnamed descriptor" 27
     (length complete)
   let openHost name = either (fail . show) pure $
         evaluateClosedWithDeclarations [declaration]

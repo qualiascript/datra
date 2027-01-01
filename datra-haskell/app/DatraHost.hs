@@ -7,6 +7,7 @@ module DatraHost
   , doHead
   ) where
 
+import BooleanType (DatraBoolean (DatraFalse, DatraTrue))
 import Data.List.NonEmpty (NonEmpty (..))
 import DatraLanguage.AST
   ( DeclarationModifier (..)
@@ -71,6 +72,10 @@ hostDeclarations = do
     , canonicalMember "Ordinal" ordinalTypeValue
     , canonicalMember "Char" charTypeValue
     , canonicalMember "Infinity" positiveInfinityValue
+    , canonicalMember "false" (makeBoolean DatraFalse)
+    , canonicalMember "true" (makeBoolean DatraTrue)
+    , canonicalMember "nothing" nothingValue
+    , canonicalMember "just_body" (hostPrimitiveBody JustBody (pure . justValue))
     , canonicalMember "Range" rangeTypeValue
     , canonicalMember "ValuedRange" valuedRangeTypeValue
     , canonicalMember "let_body" (declarationModifierFunctionBody DeclarationLet)

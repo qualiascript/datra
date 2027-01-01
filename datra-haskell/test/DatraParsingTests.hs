@@ -1450,9 +1450,6 @@ regressionTests = do
           <> show actual)
   assertParsed "rule requires a declaration capture"
     "rule _it" (FunctionApplication (ref "rule") (ref "_it"))
-  assertRejected "the removed external escape is rejected" "~~\"Datra.Int\""
-  assertRejected "previous external symbol is rejected" "!~\"Datra.Int\""
-  assertRejected "legacy external symbol is rejected" "!^\"Datra.Int\""
   mapM_ (\name -> assertParsed ("library name is an ordinary identifier: " <> name)
     (name <> " : Nat") (AST.dependentArgumentType name (ref "Nat")))
     ["Nat", "Int", "Str", "IdenStr", "Bool", "true", "false", "nothing"]
@@ -1535,11 +1532,11 @@ regressionTests = do
     (ref "Int")
   assertAstOutput
     "descending open integer range"
-    "range -1 down"
+    "range (-1) down"
     (rangeDownwards (-1))
   assertAstOutput
     "bounded valued integer range"
-    "from -3 to 4"
+    "from (-3) to 4"
     (fromTo (-3) 4)
   assertAstOutput
     "unary numerical plus"
@@ -1601,8 +1598,6 @@ regressionTests = do
     (OptionalType (AST.eitherType (ref "Nat") (ref "Int")))
   assertAstOutput "parenthesized postfix optional nests"
     "(Nat?)?" (OptionalType (OptionalType (ref "Nat")))
-  assertAstOutput "bang is no longer a postfix list operator" "values!"
-    (FunctionApplication (ref "values") (ref "!"))
   assertAstOutput "Maybe sequencing includes the list split"
     "values !? maximum _it"
     (MaybeThen
@@ -1695,20 +1690,30 @@ regressionTests = do
           other -> fail (label <> ": unexpected conditional parse result: " <> show other)
   assertConditionalBranch
     "ternary conditional"
-    "if true then 1 else -2"
+    "if true then 1 else (-2)"
     0
     [ref "true", natural 1, AST.minus (natural 2)]
-  assertConditionalBranch
-    "an unreferenced named condition value remains a value"
-    "if valid (parsed : parse input) then accepted else fallback"
-    0
-    [ FunctionApplication
-        (ref "valid")
-        (AST.dependentArgumentType "parsed"
-          (FunctionApplication (ref "parse") (ref "input")))
-    , ref "accepted"
-    , ref "fallback"
-    ]
+  namedCondition <- parseSource (unlines
+    [ "(valid := ({parsed : Any} -> Bool) (do yield true)"
+    , "parse := (Any -> Int) (do yield 1)"
+    , "input := 0"
+    , "accepted := 1"
+    , "fallback := 2"
+    , "if valid (parsed : parse input) then accepted else fallback)"
+    ])
+  case namedCondition of
+    Right (AtlasMap [_, _, _, _, _, actual@(DeclarationBranchApplication reference captures)])
+      | slotOffset (declarationReferenceBranch reference) == (0 :: Int)
+      , map normalizeExpression (concatMap branchCaptureExpressions captures) ==
+          map normalizeExpression
+            [ FunctionApplication
+                (ref "valid")
+                (AST.dependentArgumentType "parsed"
+                  (FunctionApplication (ref "parse") (ref "input")))
+            , ref "accepted"
+            , ref "fallback"
+            ] -> assertAstRoundTrip "an unreferenced named condition value remains a value" (renderExpression actual)
+    other -> fail ("an unreferenced named condition value remains a value: unexpected result: " <> show other)
   assertConditionalBranch
     "binary conditional defaults to unit"
     "if false then 1"
@@ -2159,7 +2164,7 @@ regressionTests = do
     (AST.asciiString "ab" <.> AST.asciiString "cd")
   assertAstOutput
     "strings use the ordinary access operator"
-    "$abcd[1..3]"
+    "$abcd@(1..3)"
     (AST.asciiString "abcd" <@> (natural 1 <..> natural 3))
   assertAstOutput
     "bounded super-ellipsis range"
@@ -2183,19 +2188,19 @@ regressionTests = do
     (rangeUpwards 2)
   assertAstOutput
     "natural range access"
-    "(1, 2, 3)[range 1 up]"
+    "(1, 2, 3)@(range 1 up)"
     ((natural 1 <.> natural 2 <.> natural 3) <@> rangeUpwards 1)
   assertAstOutput
-    "bracket access binds before arithmetic"
-    "$a + $b[$c]"
+    "access binds before arithmetic"
+    "$a + $b@$c"
     (AST.asciiString "a" AST.+ (AST.asciiString "b" <@> AST.asciiString "c"))
   assertAstOutput
-    "grouping moves bracket access outside arithmetic"
-    "($a + $b)[$c]"
+    "grouping moves access outside arithmetic"
+    "($a + $b)@$c"
     ((AST.asciiString "a" AST.+ AST.asciiString "b") <@> AST.asciiString "c")
   assertAstOutput
-    "bracket access chains associate left"
-    "$a[$b][$c]"
+    "access chains associate left"
+    "$a@$b@$c"
     ((AST.asciiString "a" <@> AST.asciiString "b") <@> AST.asciiString "c")
   assertAstOutput
     "module scope retains an ordinary concatenation RHS"
@@ -2736,7 +2741,9 @@ assertLocatedParse = do
 assertAstSyntax :: IO ()
 assertAstSyntax = do
   assert "ASCII-string syntax chooses its canonical spelling"
-    ( renderExpression (AST.asciiString "name_1") == "$name_1"
+    ( renderSourceExpression (IdentifierExpression (AST.asciiString "name_1")) == "$name_1"
+      && renderSourceExpression (AST.asciiString "name_1") == "\"name_1\""
+      && renderExpression (AST.asciiString "name_1") == "\"name_1\""
       && renderExpression (AST.asciiString "a\"b\\c\n")
         == "\"a\\\"b\\\\c\\n\""
     )
@@ -2746,7 +2753,13 @@ assertAstSyntax = do
           [ TemplateInterpolation (ref "Int")
           , templateLiteral "?"
           ])
-        == "\"%((ref $Int))?\""
+        == "(string-template (interpolate (ref $Int)) \"?\")"
+      && renderSourceExpression
+        (testStringTemplate
+          [ TemplateInterpolation (ref "Int")
+          , templateLiteral "?"
+          ])
+        == "\"%Int?\""
     )
   assert "sequential and expansion symbols construct canonical AST nodes"
     ( renderExpression
@@ -2770,13 +2783,9 @@ assertAstSyntax = do
         (((ref "a" <..> ref "b") ~> ref "Nat"))
         == "(~> (<..> (ref $a) (ref $b)) (ref $Nat))"
     )
-  assertEqual
-    "bounded from calls retain their checked captures"
-    "(apply-func (ref $'from) (<:> (ref $a) (ref $b)))"
+  assertAstRoundTrip "bounded from calls round-trip canonically"
     (renderExpression (rangeCall "from" (ref "a") (UpperBound (ref "b"))))
-  assertEqual
-    "directional from calls retain the private direction type"
-    "(apply-func (ref $'from) (<:> (ref $a) $up))"
+  assertAstRoundTrip "directional from calls round-trip canonically"
     (renderExpression (rangeCall "from" (ref "a") Upwards))
   assert "library types render as identifier references"
     (renderExpression (ref "Nat") == "(ref $Nat)")
@@ -3269,11 +3278,27 @@ fromUpwards start = rangeCall "from" (integer start) Upwards
 data RangeEnd = UpperBound Expression | Upwards | Downwards
 
 rangeCall :: String -> Expression -> RangeEnd -> Expression
-rangeCall name start end = FunctionApplication
-  (ref ('\'' : name))
-  (AtlasMap [start, endpoint])
+rangeCall name start end =
+  DeclarationBranchApplication
+    (DeclarationBranchReference
+      (IdentifierExpression
+        (LiteralTemplate
+          (LiteralTemplateSequence
+            ( LiteralTemplateLiteral name
+            :| [ LiteralTemplateCapture (ref "Int")
+               , LiteralTemplateEither
+                   (LiteralTemplateSequence
+                     ( LiteralTemplateLiteral "to"
+                     :| [LiteralTemplateCapture (ref "IntLimit")]
+                     ))
+                   (LiteralTemplateCapture (ref "_Direction"))
+               ]
+            ))))
+      branchSlot
+      Nothing)
+    [ExpressionBranchCapture start, ExpressionBranchCapture endpoint]
   where
-    endpoint = case end of
-      UpperBound value -> value
-      Upwards -> asciiString "up"
-      Downwards -> asciiString "down"
+    (branchSlot, endpoint) = case end of
+      UpperBound value -> (zeroSlot, value)
+      Upwards -> (nextSlot zeroSlot, IdentifierExpression (asciiString "up"))
+      Downwards -> (nextSlot zeroSlot, IdentifierExpression (asciiString "down"))

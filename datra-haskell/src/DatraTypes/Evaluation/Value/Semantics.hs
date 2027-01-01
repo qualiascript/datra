@@ -161,6 +161,7 @@ data PrimitiveFunctionBodyKind
   | ConditionalBody
   | FixedPointBody
   | FixedPointTypeBody
+  | JustBody
   deriving (Eq, Ord, Show)
 
 -- | Opaque structural equality identity for concrete function values.
