@@ -516,7 +516,7 @@ These statements give no authority to an unrelated allocation.
 
 ### What is verified
 
-The inventory check passes with 1,979 registered correspondences and zero
+The inventory check passes with 1,980 registered correspondences and zero
 inventoried trust directives. Each identifier occurs once in the manifest,
 once in Haskell and once in Lean. The checker detects repeats within a
 file and across files in the same language.
@@ -529,15 +529,16 @@ The [module audit](#remaining-module-audit) gives the outstanding requirement
 for each one. Use the focused planner for the current fingerprints.
 [Inventory checker](../../scripts/check_alignment.py)
 
-The native audit resolves all 1,957 distinct qualified Lean names in the
-manifest and checks the axioms of 1,329 declarations. Its selection covers
+The native audit resolves all 1,958 distinct qualified Lean names in the
+manifest and checks the axioms of 1,415 declarations. Its selection covers
 Atlas merge, inclusion, transposal, sequence, confederation and extent
 operations, Charter, data transformations, covered page elements, ordinal
 arithmetic, natural encoding, Dominion decoding, consolidation transport, Folio
 interval lookup, native trace chains, raw page elements and hidden arrows,
 public page operations, page and Atlas construction, morphisms,
-materialization, Atlas maps, pagination, chained Dominion Atlases and coalization.
-Of these declarations, 108 require no axioms. The other 1,221 use only
+materialization, Atlas maps, pagination, ranked and chained Dominion Atlases
+and coalization.
+Of these declarations, 125 require no axioms. The other 1,290 use only
 `propext`, `Classical.choice` and `Quot.sound`.
 
 The native Lean build passes, including the shared inverse
@@ -2927,7 +2928,30 @@ The module passes 265 constraints. With `GUARD_FILTER='^chained coalition '`
 the public worker client checks 13 claims in two compiler calls.
 It applies the exported forward and backward functions at the input being
 tested, then observes the corresponding fields of the actual insertion.
-The outer insertion traversal still needs its target and component laws.
+
+### Ranked and chained insertion traversals
+
+[The native constructions](../../datra-lean/Executable/Atlas/DominionTraversal.lean)
+use the target retained by each constructor. `PublicInsertion.ofOrigin`
+applies `witnessOrigin_view` to the produced record. Transport to the
+owning origin preserves the complete occurrence and datum, so the supplied
+component inverse recovers the source on forward outputs.
+
+`domIncToCoa_ranked` and `domIncToCoa_chained` recover the full insertion,
+including its inverse on every raw target. Ranked lookup decodes the
+stored origin rank before applying the supplied inverse. Chained lookup
+reads the stored datum directly. The component equations retain the actual
+target acceptance test and decode the datum in both constructions.
+
+`rankedTraversal_interpretation` identifies the semantic map with the
+covered-value `rankedValueTraversal` after interpreting the source.
+`chainedTraversal_interpretation` uses the certified chained insertion
+transported to coalition values. Both use the same native arrow as the
+raw lookup and component equations.
+
+The outer Haskell constructors still need LiquidHaskell contracts and
+public checks for the target owner, coalition insertion and component
+inverse.
 
 ### Endpoint transport and raw materialization
 
@@ -4030,7 +4054,7 @@ python3 scripts/audit_alignment.py --lean --module AtlasMerge.Component --module
   --module AtlasSequence.Transport --module AtlasSequence.Action --module DatraOrdinal.Addition --module DatraOrdinal.Interval \
   --module AtlasSequence.Inclusion --module AtlasSequence.Morphism \
   --module AtlasSequence.MemberAction --module AtlasSequence.Order \
-  --module AtlasSequence --module PageElements --module Atlas.Construction --module ChainedDominionAtlas \
+  --module AtlasSequence --module PageElements --module Atlas.Construction --module ChainedDominionAtlas --module RankedDominionAtlas \
   --module Atlas.Internal --module Atlas.Morphism --module Atlas.Materialization --module AtlasMap --module Pagination \
   --module AtlasTransposal --module OrderedAtlasTransposal \
   --module Dominion --module NaturalEncoding --module DatraOrdinal.Laws --module DatraOrdinal.Internal \
@@ -4119,11 +4143,19 @@ done
 for name in materialized path restrict; do
   echo "#print axioms Datra.Executable.DataTransformationHom.$name" >> /tmp/DatraAuditNames.lean
 done
+for name in DomanialInclusion.Native.PublicInsertion.ofOrigin RankedDominionAtlas.traversalInput RankedDominionAtlas.rawCoalitionInsertion \
+    RankedDominionAtlas.rawCoalitionInsertion_canonical RankedDominionAtlas.domIncToCoa_ranked \
+    RankedDominionAtlas.rankedTraversal_interpretation RankedDominionAtlas.rankedTraversal_component \
+    ChainedDominionAtlas.traversalInput ChainedDominionAtlas.domIncToCoa_chained \
+    ChainedDominionAtlas.chainedTraversal_interpretation ChainedDominionAtlas.chainedTraversal_component; do
+  echo "#print axioms Datra.Executable.$name" >> /tmp/DatraAuditNames.lean
+done
 ELAN_HOME="$PWD/.elan" LEAN_NUM_THREADS=1 .elan/bin/lake env lean /tmp/DatraAuditNames.lean
 # Check the finite family and native syntax models
 ELAN_HOME="$PWD/.elan" LEAN_NUM_THREADS=1 .elan/bin/lake build \
   Executable.StableConfederalData Executable.Atlas.ConfederationResult \
   Executable.Atlas.TransposalObjectIndex Executable.Atlas.DomanialInclusionObservation \
+  Executable.Atlas.DominionTraversal \
   Executable.Atlas.TransposalElementOrder Executable.ChainSequence \
   Executable.Atlas.DomanialInclusionData
 make verify-proof-guards GUARD_FILTER='^chain public ' GUARD_BATCH_SIZE=24 \

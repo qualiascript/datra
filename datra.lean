@@ -54,6 +54,7 @@ import Executable.Atlas.StableConstructor
 import Executable.Atlas.DomanialInclusionNative
 import Executable.Atlas.DomanialInclusionHom
 import Executable.Atlas.DomanialInclusionObservation
+import Executable.Atlas.DominionTraversal
 import Executable.Atlas.Charter
 import Executable.Atlas.CharterObject
 import Executable.Atlas.CharterUnitObservation

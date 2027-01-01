@@ -8486,6 +8486,13 @@
       "lean_declaration": "rankedDominionInsertionTraversal"
     },
     {
+      "id": "CHAINED-INSERTION-TRAVERSAL",
+      "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/ChainedDominionAtlas.hs",
+      "haskell_declaration": "chainedDominionInsertionTraversal",
+      "lean_namespace": "Datra.Executable.ChainedDominionAtlas",
+      "lean_declaration": "chainedDominionInsertionTraversal"
+    },
+    {
       "id": "RANKED-EXTENT-MEMBERSHIP",
       "haskell_file": "datra-haskell/src/DatraCore/Atlases/Derived/Cartography/RankedDominionAtlas/Data.hs",
       "haskell_declaration": "extentAccepts",

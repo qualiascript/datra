@@ -45,6 +45,7 @@ import StableAtlasTransversal (StableAtlasTransversal)
 
 -- | Lift an insertion between dominions to the stable traversal into a
 -- chained Atlas map.
+-- ALIGN: CHAINED-INSERTION-TRAVERSAL.
 chainedDominionInsertionTraversal
   :: ChainedDominionAtlas owner scope value
   -> DomanialInsertion source value
